@@ -2754,6 +2754,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     {
         PRED_PROFILE_SCOPE("Update: orders");
         UpdateOrders(deltaSeconds);
+        UpdateStowing(deltaSeconds);
     }
     m_particles.Update(m_scene, deltaSeconds);
     m_splashes.Update(deltaSeconds);

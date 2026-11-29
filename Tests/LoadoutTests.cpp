@@ -84,6 +84,12 @@ TEST_CASE("A kit is held to what may be had and what fits", "[loadout]")
     const Loadout tight = Loadouts::Clamp(items, {{sidearm, 1}, {medkit, 2}}, 1);
     CHECK(CountIn(tight, sidearm) == 1);
     CHECK(CountIn(tight, medkit) == 0);
+
+    // In a campaign no limit per person (FIX 756): only the room there is (the armoury's count is held to elsewhere).
+    const Loadout uncapped = Loadouts::Clamp(items, {{medkit, 5}, {medkit, 3}, {keycard, 1}, {sidearm, 2}}, 6, false);
+    CHECK(CountIn(uncapped, medkit) > items.Get(medkit)->loadoutMax);
+    CHECK(CountIn(uncapped, keycard) == 0);
+    CHECK(Loadouts::SlotsFor(items, uncapped) <= 6);
 }
 
 TEST_CASE("Drawing a kit hands back the old one and keeps what was found", "[loadout]")

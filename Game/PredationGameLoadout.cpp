@@ -193,7 +193,8 @@ void PredationGame::DrawKit(const Loadout& wanted)
         Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
         kit = Armoury::Within(m_items, stock, kit);
     }
-    const Loadout drawn = Loadouts::Draw(m_items, m_inventory, kit);
+    // (In a campaign no limit per person: the armoury's count and the belt are the limits -- PROGRESSION_PLAN Q2, FIX 756.)
+    const Loadout drawn = Loadouts::Draw(m_items, m_inventory, kit, !m_campaignOpen);
     if (m_campaignOpen)
     {
         Armoury::Issue(stock, m_items, m_weaponData, m_inventory, drawn);
@@ -232,7 +233,7 @@ void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
     {
         kit.push_back({static_cast<ItemId>(pick.item), pick.count});
     }
-    kit = Loadouts::Clamp(m_items, kit, m_inventory.SlotCount());
+    kit = Loadouts::Clamp(m_items, kit, m_inventory.SlotCount(), !m_campaignOpen);
     // In a campaign, out of the armoury (Phase 8): what they carried of it back in -- and the rounds they say were left in its
     // weapons, no more than those weapons hold -- then only what it has drawn, its weapons loaded from its rounds.
     if (m_campaignOpen)
@@ -263,6 +264,69 @@ void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
         m_host.SetCarried(player, static_cast<uint16_t>(id), found != kit.end() ? found->count : 0);
     }
     PlaySound(m_sounds.locker.Pick(), locker, 0.6f);
+}
+
+void PredationGame::UpdateStowing(float dt)
+{
+    // Anything of the armoury's put down aboard goes back into it (PROGRESSION_PLAN Q2; FIX 756): at once by the locker, otherwise
+    // once nobody has been near it for a little while -- so nothing is lost lying on the ship's floor, or counted twice. The host's
+    // to do, as the count is; everybody sees it taken up.
+    if (!m_campaignOpen || !IsAuthority() || m_map != MapChoice::Ship)
+    {
+        m_stowSince.clear();
+        return;
+    }
+    constexpr float kNobodyNear = 5.0f; // metres
+    constexpr float kLeftFor = 4.0f;    // seconds
+    const glm::vec3 locker = m_ship.LoadoutLocker().position;
+    const std::vector<WorldObjects::Pickup>& pickups = m_world.Pickups();
+    for (int i = 0; i < static_cast<int>(pickups.size()); ++i)
+    {
+        const WorldObjects::Pickup& pickup = pickups[static_cast<size_t>(i)];
+        const ItemDefinition* item = m_items.Get(pickup.item);
+        const Transform* where = pickup.alive ? m_scene.GetTransform(pickup.entity) : nullptr;
+        // (Only what is in the ship's own rooms: the testing area's things stay loaded under it, and are not the armoury's.)
+        if (item == nullptr || item->loadoutMax <= 0 || where == nullptr || !ShipMap::Aboard(where->position))
+        {
+            m_stowSince.erase(i);
+            continue;
+        }
+        const glm::vec3 at = where->position;
+        const bool byLocker = glm::length(glm::vec2(at.x - locker.x, at.z - locker.z)) < kLockerReach && std::abs(at.y - locker.y) < 2.5f;
+        bool near = m_player.State().alive && glm::distance(m_player.State().position, at) < kNobodyNear;
+        for (const RemotePlayerView& remote : RemotePlayers())
+        {
+            near = near || (remote.alive && glm::distance(remote.position, at) < kNobodyNear);
+        }
+        float& since = m_stowSince[i];
+        since = near ? 0.0f : since + dt;
+        if (!byLocker && since < kLeftFor)
+        {
+            continue;
+        }
+        // Back in: the thing, and the rounds a weapon has in it (its own load when never fired).
+        std::map<ItemId, int> carried{{pickup.item, pickup.count}};
+        std::map<ItemId, int> rounds;
+        if (const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(item->key)))
+        {
+            rounds[pickup.item] = std::max(pickup.rounds < 0 ? weapon->magazineSize : pickup.rounds, 0) +
+                                  std::max(pickup.reserve < 0 ? weapon->reserveOnPickup : pickup.reserve, 0);
+        }
+        Armoury::HandBack(Stock(), m_items, carried, rounds);
+        CampaignChanged();
+        PRED_LOG_INFO(Gameplay, "Stowed {} x{} back in the armoury", item->key, pickup.count);
+        m_world.ConsumePickup(i, m_scene, m_app->GetPhysics(), m_interactions);
+        m_stowSince.erase(i);
+        if (m_sessionMode == SessionMode::Host)
+        {
+            WorldEventMessage event;
+            event.kind = WorldEventKind::PickupTaken;
+            event.index = static_cast<uint8_t>(i);
+            event.player = kNobody;
+            event.quiet = true;
+            m_host.Broadcast(event);
+        }
+    }
 }
 
 void PredationGame::DrawLoadoutPanel()
@@ -393,8 +457,9 @@ void PredationGame::DrawLoadoutPanel()
             --pick.count;
         }
         ImGui::EndDisabled();
-        // (The most there may be is the fewer of what one person may take and what the armoury has.)
-        const int most = m_campaignOpen ? std::min(item->loadoutMax, std::max(stock[item->key], 0)) : item->loadoutMax;
+        // (The most there may be: in a campaign, what the armoury has -- taking more leaves less for the others, no rule per person
+        // (FIX 756); anywhere else, the most one person may take.)
+        const int most = m_campaignOpen ? std::max(stock[item->key], 0) : item->loadoutMax;
         const std::string count = std::to_string(pick.count) + " / " + std::to_string(most);
         ImGui::SetCursorScreenPos({controls + 59.0f - ImGui::CalcTextSize(count.c_str()).x * 0.5f, middle});
         ImGui::AlignTextToFramePadding();

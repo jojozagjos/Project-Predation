@@ -65,6 +65,8 @@ means nothing. And the locker is a screen, not a place.
 in total since landing?
 **Q3.** The physical armoury with the ship rework (screen until then)? *(recommended)*
 
+*Answered (2026-11-24): your call to me -- the recommendations taken. Done (FIX 756): no limit per person in a campaign; the armoury's things put down aboard go back into it. The physical armoury waits for the ship rework; kit presets after.*
+
 ---
 
 ## 3. Difficulty in words, not numbers

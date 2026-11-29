@@ -51,7 +51,7 @@ int SlotsFor(const ItemDatabase& items, const Loadout& kit)
     return slots;
 }
 
-Loadout Clamp(const ItemDatabase& items, const Loadout& kit, int slots)
+Loadout Clamp(const ItemDatabase& items, const Loadout& kit, int slots, bool capped)
 {
     Loadout out;
     int used = 0;
@@ -65,7 +65,7 @@ Loadout Clamp(const ItemDatabase& items, const Loadout& kit, int slots)
         // The same thing twice is one pick of both, held to the most there may be.
         auto same = std::find_if(out.begin(), out.end(), [&](const LoadoutPick& o) { return o.item == pick.item; });
         const int before = same != out.end() ? same->count : 0;
-        int count = std::min(before + pick.count, definition->loadoutMax);
+        int count = capped ? std::min(before + pick.count, definition->loadoutMax) : before + pick.count;
         // And only as much as there is room for: a stack at a time.
         while (count > before && used - StacksOf(*definition, before) + StacksOf(*definition, count) > slots)
         {
@@ -99,7 +99,7 @@ int KeptSlots(const ItemDatabase& items, const Inventory& inventory)
     return kept;
 }
 
-Loadout Draw(const ItemDatabase& items, Inventory& inventory, const Loadout& kit)
+Loadout Draw(const ItemDatabase& items, Inventory& inventory, const Loadout& kit, bool capped)
 {
     for (int i = 0; i < inventory.SlotCount(); ++i)
     {
@@ -109,7 +109,7 @@ Loadout Draw(const ItemDatabase& items, Inventory& inventory, const Loadout& kit
             inventory.RemoveFromSlot(i, slot.count);
         }
     }
-    const Loadout drawn = Clamp(items, kit, inventory.SlotCount() - KeptSlots(items, inventory));
+    const Loadout drawn = Clamp(items, kit, inventory.SlotCount() - KeptSlots(items, inventory), capped);
     for (const LoadoutPick& pick : drawn)
     {
         // Fresh from the locker: a weapon's magazine full and its spares with it (-1: its own starting load).

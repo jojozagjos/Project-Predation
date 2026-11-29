@@ -947,6 +947,8 @@ private:
     void CloseLoadout();
     void DrawLoadoutPanel();
     void DrawKit(const Loadout& kit);
+    // The armoury's things put down aboard taken back into it (FIX 756).
+    void UpdateStowing(float dt);
     // Whether the briefing says to take it (MissionPlan::KitWanted, for the site ordered): the locker picks and marks it.
     bool KitWanted(ItemId item) const;
     // The briefing in a campaign (FIX 753; PredationGameBriefing.cpp): it comes in once the ship is over somewhere with work, plays on
@@ -2319,6 +2321,7 @@ private:
     TextureHandle m_loadoutTexture;
     bool m_loadoutOpen = false;
     Loadout m_loadoutChoice;
+    std::map<int, float> m_stowSince; // a pickup's index: how long nobody has been near it, aboard
     // Orders: how they stand, for which site, and (the host's) when the next come in; the briefing's place, its script,
     // what it says about the site and when; and the two screens it plays on.
     OrderState m_order = OrderState::None;
