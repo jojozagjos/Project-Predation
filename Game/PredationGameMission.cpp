@@ -306,11 +306,11 @@ void PredationGame::RegisterMissionCommands()
                                                                     : which == "console"     ? MissionProps::Device::Console
                                                                     : which == "transmitter" ? MissionProps::Device::Transmitter
                                                                     : which == "terminal"    ? MissionProps::Device::ShipTerminal
+                                                                    : which == "workshop"    ? MissionProps::Device::Workshop
                                                                     : which == "keypad"      ? MissionProps::Device::Keypad
                                                                     : which == "note"        ? MissionProps::Device::Note
                                                                     : which == "fusebox"     ? MissionProps::Device::FuseBox
                                                                     : which == "cabinet"     ? MissionProps::Device::Cabinet
-                                                                    : which == "marker"      ? MissionProps::Device::Marker
                                                                     : which == "rack"        ? MissionProps::Device::Rack
                                                                     : which == "beacon"      ? MissionProps::Device::Beacon
                                                                     : which == "filler"      ? MissionProps::Device::Filler
@@ -318,10 +318,6 @@ void PredationGame::RegisterMissionCommands()
                                                                     : which == "valves"      ? MissionProps::Device::Valves
                                                                     : which == "donor"       ? MissionProps::Device::Donor
                                                                                              : MissionProps::Device::None;
-                                if (device == MissionProps::Device::Marker)
-                                {
-                                    m_missionProps.OpenMarker(args.size() >= 3 ? std::atoi(args[2].c_str()) : 0);
-                                }
                                 glm::vec3 eye;
                                 glm::vec3 target;
                                 if (device == MissionProps::Device::None || !DeviceView(device, eye, target))
@@ -395,57 +391,67 @@ void PredationGame::RegisterMissionCommands()
                                 PressTerminal(m_shipTerminal.Hit(std::atoi(args[1].c_str()), std::atoi(args[2].c_str())));
                             });
     console.RegisterCommand("mission_work",
-                            "As the host, work a mission thing as if pressed: mission_work <board 0-7|console 0-3|transmitter 0-2|marker n c|rack 0-6|plant 0-6|beacon 0-3|sample 0-2|keypad 0-11|fusebox 0-8|cabinet 0-3>",
+                            "Work a mission thing as if pressed (a client asks the host, as a click does): mission_work <board 0-7|console 0-3|transmitter 0-2|marker n c|rack 0-6|plant 0-6|beacon 0-3|sample 0-2|keypad 0-11|fusebox 0-8|cabinet 0-3>",
                             [this](const std::vector<std::string>& args)
                             {
-                                if (!IsAuthority() || args.size() < 3)
+                                if (args.size() < 3)
                                 {
                                     m_app->GetConsole().PrintError("usage: mission_work <board|console|transmitter|marker> <control>");
                                     return;
                                 }
                                 const int control = std::atoi(args[2].c_str());
                                 bool done = false;
+                                // (A client's press goes to the host, as a click there does: FIX 759, for testing it.)
+                                const auto work = [this](InteractionKind kind, int payload)
+                                {
+                                    if (IsAuthority())
+                                    {
+                                        return PerformMissionInteraction(kind, payload, LocalPlayerId());
+                                    }
+                                    WorkControl(kind, payload);
+                                    return true;
+                                };
                                 if (args[1] == "board")
                                 {
-                                    done = PerformMissionInteraction(InteractionKind::Breaker, control, LocalPlayerId());
+                                    done = work(InteractionKind::Breaker, control);
                                 }
                                 else if (args[1] == "console" || args[1] == "transmitter")
                                 {
-                                    done = PerformMissionInteraction(InteractionKind::Terminal, control, LocalPlayerId());
+                                    done = work(InteractionKind::Terminal, control);
                                 }
                                 else if (args[1] == "cabinet")
                                 {
-                                    done = PerformMissionInteraction(InteractionKind::Terminal, MissionRules::kCabinetPayload + control, LocalPlayerId());
+                                    done = work(InteractionKind::Terminal, MissionRules::kCabinetPayload + control);
                                 }
                                 else if (args[1] == "fusebox")
                                 {
-                                    done = PerformMissionInteraction(InteractionKind::Terminal, MissionRules::kBoxPayload + control, LocalPlayerId());
+                                    done = work(InteractionKind::Terminal, MissionRules::kBoxPayload + control);
                                 }
                                 else if (args[1] == "beacon")
                                 {
-                                    done = PerformMissionInteraction(InteractionKind::Terminal, MissionRules::kBeaconPayload + control, LocalPlayerId());
+                                    done = work(InteractionKind::Terminal, MissionRules::kBeaconPayload + control);
                                 }
                                 else if (args[1] == "sample")
                                 {
-                                    done = PerformMissionInteraction(InteractionKind::Terminal, MissionRules::kSamplePayload + control, LocalPlayerId());
+                                    done = work(InteractionKind::Terminal, MissionRules::kSamplePayload + control);
                                 }
                                 else if (args[1] == "plant")
                                 {
-                                    done = PerformMissionInteraction(InteractionKind::Terminal, MissionRules::kPlantPayload + control, LocalPlayerId());
+                                    done = work(InteractionKind::Terminal, MissionRules::kPlantPayload + control);
                                 }
                                 else if (args[1] == "rack")
                                 {
-                                    done = PerformMissionInteraction(InteractionKind::Terminal, MissionRules::kRackPayload + control, LocalPlayerId());
+                                    done = work(InteractionKind::Terminal, MissionRules::kRackPayload + control);
                                 }
                                 else if (args[1] == "keypad")
                                 {
-                                    done = PerformMissionInteraction(InteractionKind::Terminal, MissionRules::kKeyPayload + control, LocalPlayerId());
+                                    done = work(InteractionKind::Terminal, MissionRules::kKeyPayload + control);
                                 }
                                 else if (args[1] == "marker")
                                 {
                                     // (Which marker, then which of its controls: mission_work marker <n> <control 0-7>.)
                                     const int which = args.size() >= 4 ? std::atoi(args[3].c_str()) : 0;
-                                    done = PerformMissionInteraction(InteractionKind::Terminal, control * MissionRules::kMarkerControls + which, LocalPlayerId());
+                                    done = work(InteractionKind::Terminal, control * MissionRules::kMarkerControls + which);
                                 }
                                 if (!done)
                                 {
@@ -457,6 +463,7 @@ void PredationGame::RegisterMissionCommands()
 
 void PredationGame::ResetMission()
 {
+    m_deviceHolder.fill(0);
     // The last plan's building lit again first: a circuit left off stays off, whatever is built next.
     for (const int circuit : m_missionPlan.circuits)
     {
@@ -948,6 +955,67 @@ void PredationGame::OnMissionOver()
     }
 }
 
+bool PredationGame::SharedDevice(MissionProps::Device device)
+{
+    return device == MissionProps::Device::ShipTerminal || device == MissionProps::Device::Note || device == MissionProps::Device::Workshop;
+}
+
+void PredationGame::HoldDevice(int device, uint8_t player, bool hold)
+{
+    if (!IsAuthority() || device < 0 || device >= static_cast<int>(m_deviceHolder.size()))
+    {
+        return;
+    }
+    uint8_t& holder = m_deviceHolder[static_cast<size_t>(device)];
+    const uint8_t mine = static_cast<uint8_t>(player + 1);
+    if (hold ? (holder != 0 && holder != mine) : holder != mine)
+    {
+        SendDeviceHolder(device, -1); // (the answer all the same: whoever asked is told who has it)
+        return;
+    }
+    holder = hold ? mine : 0;
+    SendDeviceHolder(device, -1);
+}
+
+void PredationGame::SendDeviceHolder(int device, int player)
+{
+    if (m_sessionMode != SessionMode::Host)
+    {
+        return;
+    }
+    const uint8_t holder = m_deviceHolder[static_cast<size_t>(device)];
+    WorldEventMessage event;
+    event.kind = WorldEventKind::DeviceHeld;
+    event.index = static_cast<uint8_t>(device);
+    event.player = holder == 0 ? 15 : static_cast<uint8_t>(holder - 1);
+    event.quiet = true;
+    if (player >= 0)
+    {
+        m_host.SendTo(static_cast<uint8_t>(player), event);
+    }
+    else
+    {
+        m_host.Broadcast(event);
+    }
+}
+
+void PredationGame::ApplyDeviceHeld(int device, uint8_t player)
+{
+    if (device < 0 || device >= static_cast<int>(m_deviceHolder.size()))
+    {
+        return;
+    }
+    m_deviceHolder[static_cast<size_t>(device)] = player >= kMaxPlayers ? 0 : static_cast<uint8_t>(player + 1);
+    // Somebody else got to it first: stepped back from it.
+    if (DeviceOpen() && !m_deviceLeaving && static_cast<int>(m_device) == device && player < kMaxPlayers && player != LocalPlayerId())
+    {
+        LeaveDevice();
+        m_deviceNote = NameOfPlayer(player) + " is working it.";
+        PRED_LOG_INFO(Gameplay, "Device {}: {}", device, m_deviceNote);
+        m_deviceNoteFor = 3.0f;
+    }
+}
+
 void PredationGame::EnterDevice(MissionProps::Device device)
 {
     glm::vec3 eye;
@@ -955,6 +1023,33 @@ void PredationGame::EnterDevice(MissionProps::Device device)
     if (!DeviceView(device, eye, target))
     {
         return;
+    }
+    // One at a time (FIX 759): somebody else at it already, and it is theirs.
+    const size_t which = static_cast<size_t>(device);
+    if (!SharedDevice(device) && which < m_deviceHolder.size())
+    {
+        const uint8_t holder = m_deviceHolder[which];
+        if (holder != 0 && holder != LocalPlayerId() + 1)
+        {
+            m_deviceNote = NameOfPlayer(static_cast<uint8_t>(holder - 1)) + " is working it.";
+            PRED_LOG_INFO(Gameplay, "Device {}: {}", static_cast<int>(device), m_deviceNote);
+            m_deviceNoteFor = 3.0f;
+            return;
+        }
+        if (IsAuthority())
+        {
+            HoldDevice(static_cast<int>(device), LocalPlayerId(), true);
+        }
+        else
+        {
+            m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Device), static_cast<uint8_t>(device));
+        }
+    }
+    // Hands free to work it: what was held put away, and back in hand on stepping away (FIX 759).
+    if (m_deviceStowedSlot == Inventory::kNoSlot)
+    {
+        m_deviceStowedSlot = m_inventory.SelectedSlot();
+        m_inventory.SelectSlot(Inventory::kNoSlot);
     }
     m_device = device;
     m_deviceLeaving = false;
@@ -971,15 +1066,48 @@ void PredationGame::LeaveDevice()
         return;
     }
     m_deviceLeaving = true;
+    // Stepped away: free for somebody else.
+    if (!SharedDevice(m_device))
+    {
+        if (IsAuthority())
+        {
+            HoldDevice(static_cast<int>(m_device), LocalPlayerId(), false);
+        }
+        else
+        {
+            m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Device), static_cast<uint8_t>(static_cast<unsigned>(m_device) | 0x40u));
+        }
+    }
     m_missionProps.Hover(m_scene, Entity{});
     m_terminalHover = {-1, -1};
     m_terminalDirty = true;
+    m_workshopHover = {-1, -1};
+    m_workshopDirty = true;
     m_wantMouseCaptured = true;
     UpdateMouseCapture();
 }
 
 void PredationGame::UpdateDevice(float dt)
 {
+    // The host: a device left held by somebody gone or dead is free again.
+    if (IsAuthority())
+    {
+        for (size_t device = 0; device < m_deviceHolder.size(); ++device)
+        {
+            const uint8_t holder = m_deviceHolder[device];
+            if (holder == 0 || holder - 1 == LocalPlayerId())
+            {
+                continue;
+            }
+            const std::vector<RemotePlayerView>& remotes = RemotePlayers();
+            const bool there = std::any_of(remotes.begin(), remotes.end(), [&](const RemotePlayerView& remote) { return remote.id == holder - 1 && remote.alive; });
+            if (!there)
+            {
+                m_deviceHolder[device] = 0;
+                SendDeviceHolder(static_cast<int>(device), -1);
+            }
+        }
+    }
     if (!DeviceOpen() || m_deviceBlend < 1.0f)
     {
         m_testerReading.clear();
@@ -996,6 +1124,12 @@ void PredationGame::UpdateDevice(float dt)
         {
             m_device = MissionProps::Device::None;
             m_deviceLeaving = false;
+            // (What was in the hand, back in it -- if nothing else has been taken up meanwhile.)
+            if (m_deviceStowedSlot != Inventory::kNoSlot && m_inventory.SelectedSlot() == Inventory::kNoSlot && !m_inventory.At(m_deviceStowedSlot).IsEmpty())
+            {
+                m_inventory.SelectSlot(m_deviceStowedSlot);
+            }
+            m_deviceStowedSlot = Inventory::kNoSlot;
         }
         return;
     }
@@ -1018,7 +1152,8 @@ void PredationGame::UpdateDevice(float dt)
     }
     // Nothing left to do at it -- the power back, the transmitter down, the station running: a moment to see it, and back.
     const bool terminal = m_device == MissionProps::Device::ShipTerminal;
-    if (terminal ? !(m_campaignOpen && m_map == MapChoice::Ship) : !m_missionProps.Workable(m_device, m_mission))
+    const bool workshop = m_device == MissionProps::Device::Workshop;
+    if (workshop ? !WorkshopHere() : terminal ? !(m_campaignOpen && m_map == MapChoice::Ship) : !m_missionProps.Workable(m_device, m_mission))
     {
         m_missionProps.Hover(m_scene, Entity{});
         m_deviceDoneFor += dt;
@@ -1051,6 +1186,11 @@ void PredationGame::UpdateDevice(float dt)
         TerminalPointer(eye, direction, input.WasActionPressed("fire"), input.WheelDelta());
         return;
     }
+    if (workshop)
+    {
+        WorkshopPointer(eye, direction, input.WasActionPressed("fire"), input.WheelDelta());
+        return;
+    }
     const InteractionSystem::Focus& focus = m_interactions.UpdateFocus(m_scene, m_app->GetPhysics(), eye, direction, 5.0f, true);
     const bool on = focus.valid && m_missionProps.DeviceOf(focus.entity) == m_device;
     m_missionProps.Hover(m_scene, on ? focus.entity : Entity{});
@@ -1063,7 +1203,9 @@ void PredationGame::UpdateDevice(float dt)
 
 bool PredationGame::DeviceView(MissionProps::Device device, glm::vec3& eye, glm::vec3& target) const
 {
-    return device == MissionProps::Device::ShipTerminal ? TerminalPose(eye, target) : m_missionProps.View(device, eye, target);
+    return device == MissionProps::Device::ShipTerminal ? TerminalPose(eye, target)
+           : device == MissionProps::Device::Workshop   ? WorkshopPoseView(eye, target)
+                                                        : m_missionProps.View(device, eye, target);
 }
 
 void PredationGame::DeviceCamera(glm::mat4& view, glm::vec3& eye) const
@@ -1519,7 +1661,9 @@ void PredationGame::UpdateMission(float dt)
 
     m_missionSendIn -= dt;
     UpdateSamples(dt);
-    const bool counting = m_mission.stage == Stage::Downloading || m_mission.Launching() || (m_missionPlan.kind == MissionPlan::Kind::Samples && m_mission.cored != 0);
+    // (And a survey's readings coming in: its progress the objective shows -- left at 0% for everybody but the host: FIX 759.)
+    const bool counting = m_mission.stage == Stage::Downloading || m_mission.Launching() || (m_missionPlan.kind == MissionPlan::Kind::Samples && m_mission.cored != 0) ||
+                          (m_missionPlan.kind == MissionPlan::Kind::Survey && m_mission.attended);
     if (changed || (counting && m_missionSendIn <= 0.0f))
     {
         BroadcastMission();

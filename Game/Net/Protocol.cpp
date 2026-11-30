@@ -591,6 +591,18 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.item, 16);
         break;
 
+    case WorldEventKind::DeviceHeld:
+        writer.WriteBits(message.index & 0x1Fu, 5);
+        writer.WriteBits(message.player & 0xFu, 4);
+        break;
+
+    case WorldEventKind::GiantSound:
+        writer.WriteBits(message.item, 16);
+        writer.WriteQuantised(message.amount, 0.0f, 2.0f, 6);
+        writer.WriteQuantised(message.direction.x, 0.0f, 2.0f, 8);
+        WritePosition(writer, message.position);
+        break;
+
     case WorldEventKind::Seats:
         writer.WriteBits(message.item, 16);
         break;
@@ -628,10 +640,12 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.item, 16);
         writer.WriteQuantised(message.amount, 0.0f, 2.0f, 6);
         WritePosition(writer, message.position);
+        writer.WriteBits(message.other & 0xFu, 4); // (whose it is, plus one: not heard again by them -- their own is in their head)
         break;
 
     case WorldEventKind::FacilityChanged:
         writer.WriteBits(message.item, 16);
+        writer.WriteQuantised(message.amount, -1.0f, 15.0f, 12); // (the host's complication budget for its mission: FIX 765)
         break;
 
     case WorldEventKind::CorpseCarried:
@@ -827,6 +841,18 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.item = static_cast<uint16_t>(reader.ReadBits(16));
         break;
 
+    case WorldEventKind::DeviceHeld:
+        out.index = static_cast<uint8_t>(reader.ReadBits(5));
+        out.player = static_cast<uint8_t>(reader.ReadBits(4));
+        break;
+
+    case WorldEventKind::GiantSound:
+        out.item = static_cast<uint16_t>(reader.ReadBits(16));
+        out.amount = reader.ReadQuantised(0.0f, 2.0f, 6);
+        out.direction.x = reader.ReadQuantised(0.0f, 2.0f, 8);
+        out.position = ReadPosition(reader);
+        break;
+
     case WorldEventKind::Seats:
         out.item = static_cast<uint16_t>(reader.ReadBits(16));
         break;
@@ -860,10 +886,12 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.item = static_cast<uint16_t>(reader.ReadBits(16));
         out.amount = reader.ReadQuantised(0.0f, 2.0f, 6);
         out.position = ReadPosition(reader);
+        out.other = static_cast<uint8_t>(reader.ReadBits(4));
         break;
 
     case WorldEventKind::FacilityChanged:
         out.item = static_cast<uint16_t>(reader.ReadBits(16));
+        out.amount = reader.ReadQuantised(-1.0f, 15.0f, 12);
         break;
 
     case WorldEventKind::CorpseCarried:

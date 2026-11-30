@@ -300,8 +300,8 @@ TEST_CASE("A place's difficulty rises with the work, what is unknown, the threat
     const Difficulty::Read rough = Difficulty::Rate(hard);
     CHECK(rough.rating >= 4);
     // The worst reason first, the kind of work last.
-    CHECK(rough.why.front().find("Threat high") != std::string::npos);
-    CHECK(rough.why.back().find("Station") != std::string::npos);
+    CHECK(rough.why.front().find("plain signs") != std::string::npos);
+    CHECK(rough.why.back().find("station") != std::string::npos);
 
     // Not reading the threat is less than a high threat, more than none.
     Difficulty::Inputs unknown = easy;
@@ -321,7 +321,7 @@ TEST_CASE("A place's difficulty rises with the work, what is unknown, the threat
     bool said = false;
     for (const std::string& why : Difficulty::Rate(far).why)
     {
-        said = said || why.find("Far from home") != std::string::npos;
+        said = said || why.find("Deep out") != std::string::npos;
     }
     CHECK(said);
 }

@@ -791,7 +791,8 @@ void CaveCaches(const SitePlan::Cave& cave, WorldObjects::Placements& placements
 // A cave (SitePlan::Cave): the adit out to it from the building's doorway -- rock walls, floor and roof, timbered every metre or
 // so as the workings' drives are -- and the cave itself, its face where the open space of it meets the rock (SurfaceNets, faced
 // into the open space), the rock's own, felt. Its triangle count kept down; how long it took, logged.
-void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, MapBuilder& builder, const Material& rock, const Material& timber)
+void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std::pair<glm::vec2, glm::vec2>& opening, MapBuilder& builder, const Material& rock,
+               const Material& timber, MeshData& mouthGround)
 {
     // Each adit's boards and timbers; its rock is the cave's own (below), so the one runs into the other. (Built of boxes, the cave's
     // open space came round the outside of their walls where the two met, the rock against one side and a gap down the other.)
@@ -833,9 +834,48 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, MapBuilde
     // The cave: the open space of it outside "the shape", so its face looks into the open space -- and never within two and a half
     // metres of the ground over it, wherever the land dips (its roof flat there, under it).
     const auto started = std::chrono::steady_clock::now();
-    const auto field = [&](const glm::vec3& at) { return -std::max(cave.Distance(at), at.y - (terrain.Height(at.x, at.z) - 2.5f)); };
+    // Over its mouth in the open (FIX 768: SiteTerrain::CaveOpenings), the ground left out there made here instead, of the cave's rock:
+    // open above the ground as well as in the cave under it -- so the face is the ground with the mouth in it, and the way down -- and
+    // a little past where the ground was left out, just under it, so the two meet with no gap.
+    // (With a mouth, everything over the ground is open, so nothing walls it off: the ground that makes everywhere -- four centimetres
+    // under the land, out of sight -- left out afterwards but round the mouth.)
+    const bool opens = opening.second.x > opening.first.x;
+    const auto inOpening = [&](const glm::vec3& at, float pad)
+    {
+        return opens && at.x > opening.first.x - pad && at.x < opening.second.x + pad && at.z > opening.first.y - pad && at.z < opening.second.y + pad;
+    };
+    constexpr float kApron = 1.4f; // how far past where the land is left out its rock runs on, just under it
+    const auto field = [&](const glm::vec3& at)
+    {
+        const float ground = terrain.Height(at.x, at.z);
+        if (!opens)
+        {
+            return -std::max(cave.Distance(at), at.y - (ground - 2.5f));
+        }
+        const float face = ground - (inOpening(at, 0.0f) ? 0.0f : 0.04f);
+        const float roof = inOpening(at, kApron) ? face : ground - 2.5f;
+        return std::max(-std::max(cave.Distance(at), at.y - roof), at.y - face);
+    };
     constexpr float kCellSize = 0.7f;
-    const DistanceGrid grid = SampleDistance(cave.min, cave.max, kCellSize, field);
+    // (Taken out over all of its mouth's ground, and up past it.)
+    glm::vec3 low = cave.min;
+    glm::vec3 high = cave.max;
+    if (opens)
+    {
+        float top = -1.0e9f;
+        float bottom = 1.0e9f;
+        for (float x = opening.first.x - 2.0f; x <= opening.second.x + 2.0f; x += 1.0f)
+        {
+            for (float z = opening.first.y - 2.0f; z <= opening.second.y + 2.0f; z += 1.0f)
+            {
+                top = std::max(top, terrain.Height(x, z));
+                bottom = std::min(bottom, terrain.Height(x, z));
+            }
+        }
+        low = glm::min(low, glm::vec3(opening.first.x - 2.0f, bottom - 3.0f, opening.first.y - 2.0f));
+        high = glm::max(high, glm::vec3(opening.second.x + 2.0f, top + 2.0f, opening.second.y + 2.0f));
+    }
+    const DistanceGrid grid = SampleDistance(low, high, kCellSize, field);
     MeshData surface = SurfaceNets(grid);
     for (MeshVertex& vertex : surface.vertices)
     {
@@ -851,6 +891,37 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, MapBuilde
         p -= gradient(p) * field(p);
         vertex.position = p;
         vertex.normal = gradient(p);
+    }
+    if (opens)
+    {
+        std::vector<uint32_t> kept;
+        kept.reserve(surface.indices.size());
+        for (size_t t = 0; t + 2 < surface.indices.size(); t += 3)
+        {
+            const glm::vec3 c = (surface.vertices[surface.indices[t]].position + surface.vertices[surface.indices[t + 1]].position +
+                                 surface.vertices[surface.indices[t + 2]].position) / 3.0f;
+            const float overGround = c.y - terrain.Height(c.x, c.z);
+            if (!inOpening(c, kApron) && std::abs(overGround + 0.04f) < 0.25f)
+            {
+                continue;
+            }
+            // Round the mouth, its flat ground drawn as the land is, in the land's own colours -- only the way down rock -- so no square
+            // of rock shows where the land was left out.
+            const glm::vec3 a = surface.vertices[surface.indices[t]].position;
+            const glm::vec3 up = glm::cross(surface.vertices[surface.indices[t + 1]].position - a, surface.vertices[surface.indices[t + 2]].position - a);
+            if (std::abs(overGround) < 0.3f && glm::length(up) > 1.0e-8f && std::abs(glm::normalize(up).y) > 0.6f)
+            {
+                const uint32_t first = static_cast<uint32_t>(mouthGround.vertices.size());
+                for (int k = 0; k < 3; ++k)
+                {
+                    mouthGround.vertices.push_back(surface.vertices[surface.indices[t + static_cast<size_t>(k)]]);
+                }
+                mouthGround.indices.insert(mouthGround.indices.end(), {first, first + 1, first + 2});
+                continue;
+            }
+            kept.insert(kept.end(), {surface.indices[t], surface.indices[t + 1], surface.indices[t + 2]});
+        }
+        surface.indices = std::move(kept);
     }
     // Open at each adit's mouth, flush with the building's wall, where its doorway is: the rock behind that (in the wall, and the
     // drive's end past it, into the building) cut away -- a triangle wholly behind it left out, the corners of one across it brought
@@ -906,6 +977,12 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, MapBuilde
         surface = SimplifyMesh(surface, kMostTriangles, 0.05f, kept);
     }
     builder.AddMesh("site_cave", Transform{}, surface, rock, true);
+    if (opens)
+    {
+        PRED_LOG_INFO(Gameplay, "Site cave: its mouth in the open at {:.0f} {:.0f} (the ground left out from {:.0f} {:.0f} to {:.0f} {:.0f})",
+                      (opening.first.x + opening.second.x) * 0.5f, (opening.first.y + opening.second.y) * 0.5f, opening.first.x, opening.first.y, opening.second.x,
+                      opening.second.y);
+    }
     const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
     PRED_LOG_INFO(Gameplay, "Site cave: from {:.0f} {:.0f} {:.0f}, {} passages, {} chambers, {} triangles, in {} ms", cave.mouth.x, cave.mouth.y, cave.mouth.z,
                   cave.passages.size(), cave.chambers.size(), surface.indices.size() / 3, took);
@@ -1667,12 +1744,15 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
     }
     // The caves broken into from a mine's workings (SitePlan::Cave): their adits and the caves themselves.
+    MeshData caveMouthGround; // (the land round a cave's mouth in the open, drawn as the land is once its material is made: below)
     if (!m_plan.caves.empty())
     {
         const Material timber = Surfaces::Apply(Material::Diffuse({0.42f, 0.32f, 0.22f}, 0.85f), "tabletop", 1.2f, 0.45f);
-        for (const SitePlan::Cave& cave : m_plan.caves)
+        for (size_t c = 0; c < m_plan.caves.size(); ++c)
         {
-            BuildCave(cave, m_terrain, builder, rockMaterial, timber);
+            const SitePlan::Cave& cave = m_plan.caves[c];
+            BuildCave(cave, m_terrain, c < m_terrain.CaveOpenings().size() ? m_terrain.CaveOpenings()[c] : std::pair<glm::vec2, glm::vec2>{}, builder, rockMaterial, timber,
+                      caveMouthGround);
             CaveCaches(cave, m_placements);
         }
     }
@@ -1731,6 +1811,19 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         {
             builder.AddMesh("site_ground", Transform{}, piece.mesh, terrainMaterial, piece.shape);
         }
+    }
+    // The land round a cave's mouth in the open (FIX 768), in the land's colours and stood on as it is.
+    if (!caveMouthGround.indices.empty())
+    {
+        for (MeshVertex& vertex : caveMouthGround.vertices)
+        {
+            const glm::vec3 c = glm::clamp(m_terrain.Colour(vertex.position.x, vertex.position.z, vertex.normal, m_look.ground, cliffColour, grassy ? &grownOver : nullptr),
+                                           glm::vec3(0.0f), glm::vec3(1.0f));
+            const auto channel = [](float v) { return static_cast<uint32_t>(v * 255.0f + 0.5f); };
+            vertex.color = channel(c.r) | (channel(c.g) << 8) | (channel(c.b) << 16) | (255u << 24);
+            vertex.uv = {vertex.position.x, vertex.position.z};
+        }
+        builder.AddMesh("site_ground_mouth", Transform{}, caveMouthGround, terrainMaterial, true);
     }
     // The earth banked against any building set into a hillside, drawn as the ground is (SiteTerrain::Bank).
     for (const FacilityLayout& building : m_plan.buildings)

@@ -227,6 +227,10 @@ struct SitePlan
         float FloorUnder(const glm::vec3& at) const;
         // Each of its adits, the first and every other building's, as one.
         Adit First() const { return {building, mouth, out, adit}; }
+        // Its way up to the open, where it has one (you, 2026-11-29: caves should connect to the surface): the passages (indices into
+        // `passages`) climbing from it on up past the ground, at a slope anybody can walk -- where they come out, a cave's mouth in the
+        // open (SiteTerrain leaves the ground out over it, SiteMap makes the rock round it). Empty for none.
+        std::vector<int> opening;
     };
     std::vector<Cave> caves;
     std::vector<Block> blocks;

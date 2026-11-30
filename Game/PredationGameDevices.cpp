@@ -98,6 +98,87 @@ void PredationGame::BuildDeviceFaces()
     }
 }
 
+std::vector<glm::vec3> PredationGame::ObjectivePlaces() const
+{
+    // Every place the mission still wants, as far as the crew knows where it is -- the tracker's upgrade shows them all, the next
+    // brightest (FIX 766). Not what is still to be found: a building's terminal only once there is a map of it or it has been found.
+    std::vector<glm::vec3> places;
+    using Stage = MissionState::Stage;
+    if (!m_facility.Built() || !m_missionPlan.Valid() || m_mission.stage == Stage::None || m_mission.stage == Stage::Over)
+    {
+        return places;
+    }
+    if (m_mission.stage == Stage::Carry)
+    {
+        places.push_back(m_facility.Shuttle().Home().position + glm::vec3(0.0f, 1.0f, 0.0f));
+        return places;
+    }
+    const bool known = m_missionPlan.mapGiven || m_mission.found;
+    if (m_missionPlan.AtMarkers())
+    {
+        for (size_t m = 0; m < m_missionPlan.markers.size(); ++m)
+        {
+            if (m_missionPlan.kind != MissionPlan::Kind::Survey || ((m_mission.readings >> m) & 1u) == 0u)
+            {
+                places.push_back(m_missionPlan.markers[m] + glm::vec3(0.0f, 1.0f, 0.0f));
+            }
+        }
+        return places;
+    }
+    if (m_missionPlan.kind == MissionPlan::Kind::Samples)
+    {
+        for (size_t m = 0; m < m_missionPlan.markers.size(); ++m)
+        {
+            if (((m_mission.cored >> m) & 1u) == 0u)
+            {
+                places.push_back(m_missionPlan.markers[m] + glm::vec3(0.0f, 0.5f, 0.0f));
+            }
+        }
+        return places;
+    }
+    if (m_missionPlan.kind == MissionPlan::Kind::Beacon)
+    {
+        if (!m_missionPlan.markers.empty())
+        {
+            places.push_back(m_missionPlan.markers.front() + glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+        return places;
+    }
+    if (known)
+    {
+        places.push_back(m_missionPlan.terminal);
+        glm::vec3 board;
+        float yaw = 0.0f;
+        if (m_missionPlan.powerOut && !m_mission.powered && MissionBreakerAt(board, yaw))
+        {
+            places.push_back(board);
+        }
+        if (m_missionPlan.Faulted() && !m_mission.supplied)
+        {
+            places.push_back(m_missionPlan.fuseBox);
+        }
+        if (m_missionPlan.chain && !MissionRules::PlantReady(m_mission, m_missionPlan))
+        {
+            places.push_back(m_missionPlan.filler);
+            places.push_back(m_missionPlan.pump);
+            places.push_back(m_missionPlan.valves);
+        }
+        if (m_missionPlan.AtRack() && m_missionPlan.data == MissionPlan::Data::Damaged && (m_mission.rack & MissionState::kDonorTaken) == 0u)
+        {
+            places.push_back(m_missionPlan.donor);
+        }
+    }
+    if (m_missionPlan.feedCut && !m_mission.fed)
+    {
+        places.push_back(m_missionPlan.cabinet + glm::vec3(0.0f, 0.9f, 0.0f));
+    }
+    if (m_missionPlan.Secured() && !m_mission.unlocked && (m_mission.seen & MissionState::kSeenNote) != 0u)
+    {
+        places.push_back(m_missionPlan.clue);
+    }
+    return places;
+}
+
 bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) const
 {
     // Aboard: the shuttle when it is waiting to go, the console where the next site is chosen otherwise.
@@ -470,6 +551,27 @@ void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, flo
     glm::vec3 target;
     char label[32];
     std::string where;
+    // With its upgrade fitted (FIX 766): every other place the mission wants that is known, small and dim, where it is in the fan.
+    if (m_campaignOpen && m_campaign.Upgrade("tracker") > 0)
+    {
+        glm::vec3 next{0.0f};
+        const bool any = ObjectiveTargetFrom(here, next);
+        for (const glm::vec3& place : ObjectivePlaces())
+        {
+            const glm::vec2 to{place.x - here.x, place.z - here.z};
+            const float distance = glm::length(to);
+            if (any && glm::distance(place, next) < 1.0f)
+            {
+                continue;
+            }
+            const float relative = std::remainder(std::atan2(to.x, -to.y) - yaw, glm::two_pi<float>());
+            if (std::abs(relative) <= half)
+            {
+                const float fraction = std::clamp(std::log(1.0f + distance) / std::log(1.0f + 150.0f), 0.1f, 1.0f);
+                canvas.Dot(cx + std::sin(relative) * reach * fraction, cy - std::cos(relative) * reach * fraction, 4.5f, {110, 200, 140});
+            }
+        }
+    }
     if (ObjectiveTargetFrom(here, target, &where))
     {
         const glm::vec2 to{target.x - here.x, target.z - here.z};

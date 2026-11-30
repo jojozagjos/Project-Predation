@@ -94,6 +94,11 @@ void PredationGame::ShareSound(const std::string& name, const glm::vec3& at, flo
 
 void PredationGame::HearSharedSound(const WorldEventMessage& event)
 {
+    // (Somebody's own, sent for the others: they have heard it already, in their head.)
+    if (event.other != 0 && event.other == LocalPlayerId() + 1)
+    {
+        return;
+    }
     const auto found = m_soundKeys.find(event.item);
     if (found != m_soundKeys.end())
     {
@@ -230,22 +235,58 @@ void PredationGame::UpdateWorldSounds(float dt)
         PlayNamed("Player/jump", local.position, 0.3f, 0.95f + 0.1f * Random01(), false);
     }
     m_soundGrounded = local.grounded;
-    // Run until there is nothing left and it is heard, until there is something again.
-    if (local.alive && local.stamina < 0.05f)
+    // Run until there is nothing left and it is heard -- by everybody near, not only in one's own head -- until a little has come back
+    // (a third: at more, it went on long after the running had: you, 2026-11-29; FIX 761). The host keeps everybody's stamina, so it
+    // says when each of the others is out of breath; each hears their own in their head, the rest from them.
+    const SoundVariants& breath = Sounds("Player/out_of_breath");
+    const float breathSeconds = breath.ids.empty() ? 1.2f : m_app->GetAudio().SecondsOf(breath.ids.front());
+    const auto breathe = [&](uint8_t player, float stamina, bool alive)
     {
-        m_exhausted = true;
-    }
-    else if (local.stamina > 0.6f || !local.alive)
-    {
-        m_exhausted = false;
-    }
-    if (m_exhausted && m_soundClock >= m_breathAt)
-    {
-        PlayNamed("Player/out_of_breath", local.position, 0.45f, 0.97f + 0.06f * Random01(), false);
+        bool& exhausted = m_breathless[player];
+        float& next = m_breathNext[player];
+        exhausted = alive && (stamina < 0.05f || (exhausted && stamina <= 0.3f));
+        if (!exhausted || m_soundClock < next)
+        {
+            return;
+        }
         // Again as the last runs out: the recording's own length (a run of breaths), a little less so they meet.
-        const SoundVariants& breath = Sounds("Player/out_of_breath");
-        const float seconds = breath.ids.empty() ? 1.2f : m_app->GetAudio().SecondsOf(breath.ids.front());
-        m_breathAt = m_soundClock + std::max(seconds - 0.2f, 0.8f);
+        next = m_soundClock + std::max(breathSeconds - 0.2f, 0.8f);
+        glm::vec3 at;
+        const bool mine = player == LocalPlayerId();
+        if (mine)
+        {
+            PlayNamed("Player/out_of_breath", local.position, 0.45f, 0.97f + 0.06f * Random01(), false);
+            at = local.position;
+        }
+        else if (PlayerPositionIfKnown(player, at))
+        {
+            PlayNamed("Player/out_of_breath", at + glm::vec3(0.0f, 1.5f, 0.0f), 0.45f);
+        }
+        else
+        {
+            return;
+        }
+        if (m_sessionMode == SessionMode::Host)
+        {
+            WorldEventMessage event;
+            event.kind = WorldEventKind::Sound;
+            event.item = SoundKey("Player/out_of_breath");
+            event.position = at + glm::vec3(0.0f, 1.5f, 0.0f);
+            event.amount = 0.45f;
+            event.other = static_cast<uint8_t>(player + 1);
+            m_host.Broadcast(event);
+        }
+    };
+    breathe(LocalPlayerId(), local.stamina, local.alive);
+    if (m_sessionMode == SessionMode::Host)
+    {
+        for (const RemotePlayerView& remote : RemotePlayers())
+        {
+            if (remote.id < kMaxPlayers)
+            {
+                breathe(remote.id, m_host.StaminaOf(remote.id), remote.alive);
+            }
+        }
     }
 
     // --- Everybody else's --------------------------------------------------------------------------

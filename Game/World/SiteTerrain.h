@@ -142,6 +142,11 @@ public:
     bool InReach(int chunkX, int chunkZ) const;
     // Whether a cell of the ground (column, row) is left out: under a building with basements (see m_holes).
     bool LeftOut(int i, int j) const;
+    // Whether a point (x, z) is over a hole left in the ground: no ground is drawn or stood on there (FIX 763).
+    bool Holed(const glm::vec2& at) const;
+    // Where the ground is left out over each cave's mouth in the open, for its rock to be made there instead (FIX 768): by cave, its
+    // lowest and highest corner; nought to nought where it has none.
+    const std::vector<std::pair<glm::vec2, glm::vec2>>& CaveOpenings() const { return m_openings; }
     // How worn a place is by people going to and fro, 0 to 1: the trails from the pad to each building's door, and out along
     // each valley to its bowl -- bare ground, grass not growing on it.
     float Worn(float x, float z) const;
@@ -250,6 +255,8 @@ private:
     // Where the ground is left out, under buildings with basements (their own floors cover it, and stairs go down through
     // where it would be): each a building's footprint, a little in from its walls.
     std::vector<std::pair<glm::vec2, glm::vec2>> m_holes;
+    // Over a cave's mouth in the open (SitePlan::Cave::opening): where the ground is left out for the cave's own rock, one a cave.
+    std::vector<std::pair<glm::vec2, glm::vec2>> m_openings;
     // The trails worn in the ground, each a straight stretch (Worn).
     std::vector<std::pair<glm::vec2, glm::vec2>> m_trails;
     // The roads, each a run of straight stretches and how wide (Road).

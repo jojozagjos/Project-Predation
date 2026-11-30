@@ -302,6 +302,7 @@ bool PredationGame::OnInit(Application& app)
     // worked out, which has to go round it -- and what sites are called and what the intercom says.
     BuildDeployConsole();
     BuildShipTerminal();
+    BuildWorkshop();
     RegisterSeats(0);
     BuildHelm();
     BuildAirlockControls();
@@ -1038,6 +1039,18 @@ void PredationGame::ChangeFacility(uint16_t seed)
     m_facilityDoorsFirst = m_world.Doors().size(); // (the site's own doors from here on: its lockouts' among them)
     m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
                         m_facility.Placements());
+    // Everybody told of the site before its mission starts: the mission's kit (the shuttle's tools, a survey's markers...) is put
+    // out as it starts, and a client building the site after being told of it cleared what it had been given -- the kit only the
+    // host's (you, 2026-11-29; FIX 758).
+    if (m_sessionMode == SessionMode::Host)
+    {
+        SendSiteChoices(); // (what it was made as, before which it is: the same site everywhere)
+        WorldEventMessage event;
+        event.kind = WorldEventKind::FacilityChanged;
+        event.item = seed;
+        event.amount = ComplicationBudget();
+        m_host.Broadcast(event);
+    }
     ResetMission();
     ClearBulletHoles();
     ClearFlares();
@@ -1046,14 +1059,6 @@ void PredationGame::ChangeFacility(uint16_t seed)
     PRED_LOG_INFO(Gameplay, "Site {} made in {:.0f} ms ({:.0f} of it the site itself)", seed,
                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
                   std::chrono::duration<double, std::milli>(built - started).count());
-    if (m_sessionMode == SessionMode::Host)
-    {
-        SendSiteChoices(); // (what it was made as, before which it is: the same site everywhere)
-        WorldEventMessage event;
-        event.kind = WorldEventKind::FacilityChanged;
-        event.item = seed;
-        m_host.Broadcast(event);
-    }
 }
 
 void PredationGame::EnterWorld()
@@ -1675,13 +1680,6 @@ void PredationGame::TryInteract()
     // A mission device: the camera up to it, to be worked by hand. Here only: nothing is asked of the host until a switch is thrown.
     if (focus.kind == InteractionKind::Device)
     {
-        // (A survey's marker: which of them.)
-        if (focus.payload >= MissionProps::kMarkerDevices)
-        {
-            m_missionProps.OpenMarker(focus.payload - MissionProps::kMarkerDevices);
-            EnterDevice(MissionProps::Device::Marker);
-            return;
-        }
         EnterDevice(static_cast<MissionProps::Device>(focus.payload));
         return;
     }
@@ -2340,6 +2338,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         UpdateCampaign(deltaSeconds);
         UpdateContracts(deltaSeconds);
         UpdateShipTerminal(deltaSeconds);
+        UpdateWorkshop(deltaSeconds);
     }
     {
         PRED_PROFILE_SCOPE("Update: travel");
@@ -3644,8 +3643,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
                                         : kind == Weather::Kind::Ash  ? glm::vec3(0.2f, 0.19f, 0.19f)
                                                                       : glm::vec3(0.5f, 0.54f, 0.58f);
                 const float thick = amount * thickens;
-                // (Snow and dust in the air are lit through: pale, filling the view, not a darkness -- a blizzard was a dark blue murk.)
-                const float glows = kind == Weather::Kind::Snow ? 2.2f : kind == Weather::Kind::Dust ? 1.5f : 1.0f;
+                // (Snow and dust in the air are lit through: pale, filling the view, not a darkness -- a blizzard was a dark blue murk. By
+                // day: at night there is nothing to light it through, and it glowed, brighter than anything round it -- you, 2026-11-29;
+                // FIX 764.)
+                const float daylight = glm::smoothstep(0.0f, 0.3f, -environment.sunDirection.y);
+                const float glows = glm::mix(0.8f, kind == Weather::Kind::Snow ? 2.2f : kind == Weather::Kind::Dust ? 1.5f : 1.0f, daylight);
                 environment.fogColor = glm::mix(environment.fogColor, glm::min(stuff * lit * glows, glm::vec3(1.0f)), thick);
                 // (And it hangs low, under the cloud it falls from: seen down through from high above, far less of it than along the
                 // ground -- coming down, the land and the sea under it were one flat grey sheet until the shuttle was low.)
@@ -4275,10 +4277,15 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const glm::vec3 held = torchEye + torchForward * cv_torchReach.Get() + right * 0.10f - glm::vec3(0.0f, 0.10f, 0.0f);
             const glm::vec3 lens = glm::mix(held, torchEye + glm::vec3(0.0f, 0.06f, 0.0f) - torchForward * 0.1f, DeviceOpen() ? m_deviceBlend : 0.0f);
             float ahead = cv_torchRange.Get();
+            float nearest = ahead;
             if (const RayHit hit = m_app->GetPhysics().RayCastStatic(torchEye, torchForward, ahead))
             {
                 ahead = std::max(hit.distance, 2.5f);
+                nearest = hit.distance;
             }
+            // (How close what it lights is, eased: up close, a bright light falling off as the square of the distance turned whatever it
+            // was on -- a sign, a note, a label -- to white. Dimmed as it nears, as eyes and cameras do: you, 2026-11-29; FIX 764.)
+            m_torchNear = m_torchNear <= 0.0f ? nearest : glm::mix(m_torchNear, nearest, std::min(m_lastFrameSeconds * 6.0f, 1.0f));
             // (Eased to, not jumped to: the view's middle passing the edge of a pillar, from the wall beyond to the pillar and back,
             // swung the beam across by the width of the hand it is held in -- it snapped to the pillar: you, 2026-11-17.)
             m_torchAhead = m_torchAhead <= 0.0f ? ahead : std::exp(glm::mix(std::log(m_torchAhead), std::log(ahead), std::min(m_lastFrameSeconds * 3.0f, 1.0f)));
@@ -4296,7 +4303,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
             torch.direction = wanted;
             torch.color = glm::vec3(1.0f, 0.97f, 0.88f);
             // (Up close to a device, a hand's breadth off it rather than across a room: a fraction of the light is plenty.)
-            torch.intensity = cv_torchIntensity.Get() * TorchStrength() * (glm::mix(1.0f, 0.05f, DeviceOpen() ? m_deviceBlend : 0.0f));
+            const float closeness = std::clamp((m_torchNear / 2.2f) * (m_torchNear / 2.2f), 0.12f, 1.0f);
+            torch.intensity = cv_torchIntensity.Get() * TorchStrength() * (glm::mix(1.0f, 0.05f, DeviceOpen() ? m_deviceBlend : 0.0f)) * closeness;
             torch.range = cv_torchRange.Get();
             torch.innerAngle = cv_torchInner.Get();
             torch.outerAngle = cv_torchOuter.Get();
@@ -4845,7 +4853,8 @@ void PredationGame::OnRender()
         const glm::vec2 middle{plan.origin.x + plan.size * 0.5f, plan.origin.z + plan.size * 0.5f};
         // (As far off as its land is drawn: coming down to it -- the run in begins tens of kilometres out -- the sea was not there until
         // the shuttle was within a couple of kilometres, the sea's floor showing in its place: you, 2026-11-17.)
-        if (glm::distance(glm::vec2(viewPosition.x, viewPosition.z), middle) < (m_map == MapChoice::Facility ? 60000.0f : 2500.0f))
+        // (Never behind the title: the last site's sea stayed there under the ship after leaving an ocean world -- you, 2026-11-29; FIX 762.)
+        if (m_screen != Screen::Title && glm::distance(glm::vec2(viewPosition.x, viewPosition.z), middle) < (m_map == MapChoice::Facility ? 60000.0f : 2500.0f))
         {
             const SiteMap::Look& look = m_facility.GetLook();
             WaterRenderer::Look waterLook;

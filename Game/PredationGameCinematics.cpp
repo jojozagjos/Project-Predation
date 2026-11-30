@@ -237,11 +237,33 @@ PredationGame::SiteStats PredationGame::SiteStatsNow()
 
 bool PredationGame::PlayCinematic(const std::string& name, float from, bool film)
 {
-    const auto found = m_cinematics.find(name);
-    if (found == m_cinematics.end())
+    if (m_cinematics.find(name) == m_cinematics.end())
     {
         m_app->GetConsole().PrintError("No cinematic called '" + name + "' (cine_list says which there are).");
         return false;
+    }
+    StartCinematic(name, from, film, true);
+    if (m_sessionMode == SessionMode::Host)
+    {
+        WorldEventMessage event;
+        event.kind = WorldEventKind::Cinematic;
+        event.item = SoundKey(name);
+        event.flag = true;
+        event.flag2 = film;
+        event.amount = from;
+        m_host.Broadcast(event);
+    }
+    return true;
+}
+
+void PredationGame::StartCinematic(const std::string& name, float from, bool film, bool own)
+{
+    // Started here or told of by the host, the same way: a client started only part of it -- the ship filmed taking off somewhere
+    // else, no outpost round it, its gear and stair as they were (you, 2026-11-29: the launch in a void for the others; FIX 762).
+    const auto found = m_cinematics.find(name);
+    if (found == m_cinematics.end())
+    {
+        return;
     }
     // One taking over from another finds everything where it rests, not where the last left it.
     ParkVehicles();
@@ -254,10 +276,12 @@ bool PredationGame::PlayCinematic(const std::string& name, float from, bool film
     // Taking off, the ship starts on its gear with its stair out; setting down, it comes in with both up.
     m_stageGear = name == "ship_takeoff";
     m_stageStair = name == "ship_takeoff";
-    m_ship.SetGear(ShipLanded(), m_stageGear);
-    m_ship.SetStair(ShipLanded(), m_stageStair);
-    // Going down into a world out of orbit: then onto its field.
-    if (name == "ship_entry")
+    // (Taking off it is on the ground still, whatever a client has been told of its leaving already.)
+    const bool standing = ShipLanded() || name == "ship_takeoff";
+    m_ship.SetGear(standing, m_stageGear);
+    m_ship.SetStair(standing, m_stageStair);
+    // Going down into a world out of orbit: then onto its field. (The host's to go on to: it says so.)
+    if (name == "ship_entry" && own)
     {
         m_cineAfter = "ship_land";
     }
@@ -272,17 +296,6 @@ bool PredationGame::PlayCinematic(const std::string& name, float from, bool film
     m_ship.SnapStage();
     m_cine.Play(found->second, CinematicBindingsNow(), m_scene, m_app->GetMeshes(), *this, from);
     m_cineHandBack = 0.0f;
-    if (m_sessionMode == SessionMode::Host)
-    {
-        WorldEventMessage event;
-        event.kind = WorldEventKind::Cinematic;
-        event.item = SoundKey(name);
-        event.flag = true;
-        event.flag2 = film;
-        event.amount = from;
-        m_host.Broadcast(event);
-    }
-    return true;
 }
 
 void PredationGame::StopCinematic(bool handBack)

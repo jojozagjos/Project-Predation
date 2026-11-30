@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cfloat>
 #include <string>
 
 namespace pred
@@ -58,8 +59,6 @@ MeshData LockerQuad()
     mesh.indices = {0, 3, 2, 0, 2, 1, 0, 1, 2, 0, 2, 3};
     return mesh;
 }
-
-const ImVec4 kAmberText{1.0f, 0.67f, 0.24f, 1.0f};
 
 } // namespace
 
@@ -340,161 +339,297 @@ void PredationGame::DrawLoadoutPanel()
         return;
     }
 
+    // Made over to match the inventory (you, 2026-11-29: rework the loadout screen; FIX 767): the world dimmed behind it; a framed panel,
+    // its header and the belt's room; what the armoury issues as cards, each how many are being taken of how many there are, clicked for
+    // one more (right-clicked for one fewer, or its own buttons); beside them, the one under the pointer in detail; along the foot the
+    // belt as the kit will fill it, and taking it.
     const int slots = m_inventory.SlotCount();
     const int kept = Loadouts::KeptSlots(m_items, m_inventory);
     const int room = slots - kept;
     const int used = Loadouts::SlotsFor(m_items, m_loadoutChoice);
-
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos({viewport->Pos.x + viewport->Size.x * 0.5f, viewport->Pos.y + viewport->Size.y * 0.5f}, ImGuiCond_Always,
-                            {0.5f, 0.5f});
-    ImGui::SetNextWindowSize({600.0f, 0.0f}, ImGuiCond_Always);
-    ImGui::SetNextWindowBgAlpha(0.94f);
-    if (!ImGui::Begin("##Loadout", nullptr,
-                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-                          ImGuiWindowFlags_NoMove))
-    {
-        ImGui::End();
-        return;
-    }
-    ImDrawList* list = ImGui::GetWindowDrawList();
-
-    // The heading, and how full the bag will be: a box a slot, lit for each one the kit takes and grey for each taken by
-    // something found.
-    ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextColored(kAmberText, "LOADOUT");
-    ImGui::SetWindowFontScale(1.0f);
-    {
-        constexpr float kBox = 16.0f;
-        constexpr float kGap = 4.0f;
-        const float width = static_cast<float>(slots) * (kBox + kGap) - kGap;
-        const float right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-        const float top = ImGui::GetWindowPos().y + ImGui::GetStyle().WindowPadding.y + 4.0f;
-        const std::string label = std::to_string(used + kept) + " / " + std::to_string(slots) + " slots";
-        const float labelWidth = ImGui::CalcTextSize(label.c_str()).x;
-        list->AddText({right - width - labelWidth - 10.0f, top}, IM_COL32(200, 204, 212, 255), label.c_str());
-        for (int i = 0; i < slots; ++i)
-        {
-            const float x = right - width + static_cast<float>(i) * (kBox + kGap);
-            const ImU32 colour = i < kept ? IM_COL32(120, 124, 132, 255) : i < kept + used ? IM_COL32(255, 170, 60, 255) : IM_COL32(40, 42, 48, 255);
-            list->AddRectFilled({x, top}, {x + kBox, top + kBox}, colour, 2.0f);
-        }
-    }
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("Choose what you take down. It replaces whatever you had from here; weapons come loaded.");
     // In a campaign, the ship's armoury: how many there are (what you carry of it counts -- it goes back in first), and its rounds.
     std::map<std::string, int> stock;
     if (m_campaignOpen)
     {
         stock = Stock();
         Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
-        std::string rounds;
-        for (const ItemId id : Loadouts::Issued(m_items))
-        {
-            const ItemDefinition* item = m_items.Get(id);
-            if (item != nullptr && m_weaponData.Get(m_weaponData.ForItem(item->key)) != nullptr)
-            {
-                rounds += (rounds.empty() ? "" : ", ") + item->name + " " + std::to_string(std::max(stock[Armoury::AmmoKey(item->key)], 0));
-            }
-        }
-        ImGui::TextDisabled("From the ship's armoury: what is used up or left down there is gone. Restocked at outposts.");
-        if (!rounds.empty())
-        {
-            ImGui::TextDisabled("Rounds in the armoury: %s", rounds.c_str());
-        }
     }
-    ImGui::PopTextWrapPos();
-    ImGui::Separator();
-
-    constexpr float kIcon = 52.0f;
-    for (LoadoutPick& pick : m_loadoutChoice)
+    const auto mostOf = [&](const ItemDefinition& item)
     {
+        // (The most there may be: in a campaign, what the armoury has -- taking more leaves less for the others, no rule per person
+        // (FIX 756); anywhere else, the most one person may take.)
+        return m_campaignOpen ? std::max(stock[item.key], 0) : item.loadoutMax;
+    };
+    const auto canAdd = [&](const LoadoutPick& pick, const ItemDefinition& item)
+    {
+        // More only while it fits: another of something already taken may fit in its stack where a new thing would need a slot.
+        const bool needsSlot = pick.count % std::max(item.maxStack, 1) == 0;
+        return pick.count < mostOf(item) && !(needsSlot && used >= room);
+    };
+
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    constexpr int kColumns = 3;
+    constexpr float kCardW = 168.0f;
+    constexpr float kCardH = 150.0f;
+    constexpr float kGap = 12.0f;
+    constexpr float kPad = 22.0f;
+    constexpr float kDetailWide = 320.0f;
+    const int cards = static_cast<int>(m_loadoutChoice.size());
+    const int rows = std::max((cards + kColumns - 1) / kColumns, 1);
+    const float gridWide = kColumns * kCardW + (kColumns - 1) * kGap;
+    const float gridHigh = static_cast<float>(rows) * kCardH + static_cast<float>(rows - 1) * kGap;
+    const float wide = kPad * 3.0f + gridWide + kDetailWide;
+    const float high = std::min(80.0f + gridHigh + 150.0f, viewport->Size.y - 40.0f);
+    const ImVec2 at{viewport->Pos.x + (viewport->Size.x - wide) * 0.5f, viewport->Pos.y + (viewport->Size.y - high) * 0.5f};
+    const ImVec2 end{at.x + wide, at.y + high};
+
+    ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, {viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y}, IM_COL32(4, 6, 9, 175));
+    ImGui::SetNextWindowPos(at, ImGuiCond_Always);
+    ImGui::SetNextWindowSize({wide, high}, ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    if (!ImGui::Begin("##Loadout", nullptr,
+                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground |
+                          ImGuiWindowFlags_NoScrollWithMouse))
+    {
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+        return;
+    }
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    const ImU32 kGold = IM_COL32(255, 176, 64, 255);
+    const ImU32 kInk = IM_COL32(226, 230, 236, 255);
+    const ImU32 kMuted = IM_COL32(128, 136, 148, 255);
+    const ImU32 kLine = IM_COL32(70, 78, 90, 200);
+    ImFont* font = ImGui::GetFont();
+    const float base = ImGui::GetFontSize();
+
+    // The panel: as the inventory's.
+    list->AddRectFilledMultiColor(at, end, IM_COL32(18, 22, 28, 244), IM_COL32(18, 22, 28, 244), IM_COL32(10, 12, 16, 250), IM_COL32(10, 12, 16, 250));
+    list->AddRect(at, end, kLine, 0.0f, 0, 1.0f);
+    for (const ImVec2 corner : {at, ImVec2{end.x, at.y}, ImVec2{at.x, end.y}, end})
+    {
+        const float sx = corner.x == at.x ? 1.0f : -1.0f;
+        const float sy = corner.y == at.y ? 1.0f : -1.0f;
+        list->AddLine(corner, {corner.x + sx * 22.0f, corner.y}, kGold, 2.0f);
+        list->AddLine(corner, {corner.x, corner.y + sy * 22.0f}, kGold, 2.0f);
+    }
+    list->AddRectFilled({at.x + 1.0f, at.y + 1.0f}, {end.x - 1.0f, at.y + 54.0f}, IM_COL32(30, 22, 10, 200));
+    list->AddLine({at.x, at.y + 54.0f}, {end.x, at.y + 54.0f}, IM_COL32(255, 176, 64, 120), 1.0f);
+    list->AddText(font, base * 1.7f, {at.x + kPad, at.y + 14.0f}, kGold, "LOADOUT");
+    {
+        const char* from = m_campaignOpen ? "THE SHIP'S ARMOURY" : "THE LOCKER";
+        const ImVec2 size = font->CalcTextSizeA(base * 1.05f, FLT_MAX, 0.0f, from);
+        list->AddText(font, base * 1.05f, {end.x - kPad - size.x, at.y + 20.0f}, kMuted, from);
+    }
+
+    // The cards.
+    const ImVec2 grid{at.x + kPad, at.y + 80.0f};
+    list->AddText({grid.x, grid.y - 20.0f}, kMuted, "CLICK to take one more    RIGHT CLICK one fewer");
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    const bool rightClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+    const auto inside = [&](ImVec2 min, ImVec2 max) { return mouse.x >= min.x && mouse.x < max.x && mouse.y >= min.y && mouse.y < max.y; };
+    int hovered = -1;
+    for (int c = 0; c < cards; ++c)
+    {
+        LoadoutPick& pick = m_loadoutChoice[static_cast<size_t>(c)];
         const ItemDefinition* item = m_items.Get(pick.item);
         if (item == nullptr)
         {
             continue;
         }
-        ImGui::PushID(static_cast<int>(pick.item));
-        const ImVec2 rowStart = ImGui::GetCursorScreenPos();
-        if (pick.count > 0)
+        const ImVec2 min{grid.x + static_cast<float>(c % kColumns) * (kCardW + kGap), grid.y + static_cast<float>(c / kColumns) * (kCardH + kGap)};
+        const ImVec2 max{min.x + kCardW, min.y + kCardH};
+        const bool over = inside(min, max);
+        hovered = over ? c : hovered;
+        const int most = mostOf(*item);
+        const bool taken = pick.count > 0;
+        const ItemKindLook kind = KindLookOf(pick.item);
+        // Its buttons, along its foot: fewer, more.
+        const ImVec2 lessMin{min.x + 8.0f, max.y - 30.0f};
+        const ImVec2 lessMax{lessMin.x + 26.0f, lessMin.y + 22.0f};
+        const ImVec2 moreMin{max.x - 34.0f, max.y - 30.0f};
+        const ImVec2 moreMax{moreMin.x + 26.0f, moreMin.y + 22.0f};
+        const bool canLess = pick.count > 0;
+        const bool canMore = canAdd(pick, *item);
+        if (clicked && inside(lessMin, lessMax))
         {
-            list->AddRectFilled({rowStart.x - 4.0f, rowStart.y - 2.0f}, {rowStart.x + ImGui::GetContentRegionAvail().x + 4.0f, rowStart.y + kIcon + 2.0f},
-                                IM_COL32(255, 170, 60, 22), 3.0f);
+            pick.count -= canLess ? 1 : 0;
         }
-        DrawItemIcon(pick.item, kIcon);
-        ImGui::Dummy({kIcon, kIcon});
-        ImGui::SameLine(0.0f, 12.0f);
-        ImGui::BeginGroup();
-        ImGui::TextColored(pick.count > 0 ? ImVec4{0.94f, 0.95f, 0.97f, 1.0f} : ImVec4{0.6f, 0.62f, 0.66f, 1.0f}, "%s", item->name.c_str());
+        else if ((clicked && over && canMore) || (rightClicked && over && canLess))
+        {
+            pick.count += clicked ? 1 : -1;
+        }
+        // The card: lit while taken, brighter under the pointer; its kind's colour along its foot.
+        list->AddRectFilled(min, max, taken ? IM_COL32(52, 40, 20, 235) : over ? IM_COL32(36, 42, 52, 235) : IM_COL32(24, 28, 35, 235), 3.0f);
+        list->AddRect(min, max, taken ? IM_COL32(255, 176, 64, 200) : over ? IM_COL32(120, 130, 146, 220) : kLine, 3.0f, 0, taken ? 2.0f : 1.0f);
+        list->AddRectFilled({min.x + 1.0f, max.y - 4.0f}, {max.x - 1.0f, max.y - 1.0f}, kind.colour);
+        // (On a lit backing, as in the inventory: a dark rifle on a dark card was lost.)
+        const ImVec2 iconMin{min.x + (kCardW - 72.0f) * 0.5f, min.y + 8.0f};
+        list->AddRectFilledMultiColor(iconMin, {iconMin.x + 72.0f, iconMin.y + 64.0f}, IM_COL32(120, 128, 140, 110), IM_COL32(120, 128, 140, 110),
+                                      IM_COL32(50, 56, 66, 110), IM_COL32(50, 56, 66, 110));
+        DrawItemIconAt(list, pick.item, glm::vec2(iconMin.x + 4.0f, iconMin.y), 64.0f, most > 0 ? 1.0f : 0.35f);
         if (KitWanted(pick.item))
         {
-            ImGui::SameLine();
-            ImGui::TextColored(kAmberText, "  FOR THIS MISSION");
+            const char* tag = "FOR THIS MISSION";
+            const ImVec2 size = ImGui::CalcTextSize(tag);
+            list->AddRectFilled({max.x - size.x - 10.0f, min.y + 4.0f}, {max.x - 4.0f, min.y + 6.0f + size.y}, kGold, 2.0f);
+            list->AddText({max.x - size.x - 7.0f, min.y + 5.0f}, IM_COL32(20, 14, 4, 255), tag);
         }
-        std::string detail = item->blurb;
-        if (const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(item->key)))
+        const std::string name = item->name;
+        list->AddText({min.x + (kCardW - ImGui::CalcTextSize(name.c_str()).x) * 0.5f, min.y + 80.0f}, taken ? kInk : IM_COL32(170, 176, 186, 255), name.c_str());
+        // How many: taken of there are.
+        const std::string count = std::to_string(pick.count) + " / " + std::to_string(most);
+        const ImVec2 countSize = font->CalcTextSizeA(base * 1.25f, FLT_MAX, 0.0f, count.c_str());
+        list->AddText(font, base * 1.25f, {min.x + (kCardW - countSize.x) * 0.5f, max.y - 28.0f}, most == 0 ? IM_COL32(200, 90, 72, 255) : taken ? kGold : kMuted,
+                      count.c_str());
+        const auto button = [&](ImVec2 bmin, ImVec2 bmax, const char* label, bool enabled)
         {
-            detail += " " + std::to_string(weapon->magazineSize) + " in the magazine, " + std::to_string(weapon->reserveOnPickup) + " spare.";
+            const bool on = enabled && inside(bmin, bmax);
+            list->AddRectFilled(bmin, bmax, !enabled ? IM_COL32(30, 34, 40, 200) : on ? IM_COL32(255, 176, 64, 230) : IM_COL32(48, 54, 64, 230), 3.0f);
+            const ImVec2 size = ImGui::CalcTextSize(label);
+            list->AddText({bmin.x + (bmax.x - bmin.x - size.x) * 0.5f, bmin.y + (bmax.y - bmin.y - size.y) * 0.5f},
+                          !enabled ? IM_COL32(80, 86, 96, 255) : on ? IM_COL32(20, 14, 4, 255) : kInk, label);
+        };
+        button(lessMin, lessMax, "-", canLess);
+        button(moreMin, moreMax, "+", canMore);
+    }
+
+    // Beside them: the one under the pointer, in detail.
+    const ImVec2 detail{grid.x + gridWide + kPad, grid.y};
+    const ImVec2 detailEnd{end.x - kPad, grid.y + gridHigh};
+    list->AddRectFilled(detail, detailEnd, IM_COL32(14, 17, 22, 220), 3.0f);
+    list->AddRect(detail, detailEnd, kLine, 3.0f);
+    const LoadoutPick* shown = hovered >= 0 ? &m_loadoutChoice[static_cast<size_t>(hovered)] : nullptr;
+    const ItemDefinition* item = shown != nullptr ? m_items.Get(shown->item) : nullptr;
+    if (item == nullptr)
+    {
+        float y = detail.y + 16.0f;
+        list->AddText({detail.x + 16.0f, y}, kMuted, "Point at something to read about it.");
+        y += base + 12.0f;
+        // What the armoury has of rounds, and what is kept (found, not from here) and taking up room.
+        if (m_campaignOpen)
+        {
+            list->AddText({detail.x + 16.0f, y}, kMuted, "ROUNDS IN THE ARMOURY");
+            y += base + 6.0f;
+            for (const ItemId id : Loadouts::Issued(m_items))
+            {
+                const ItemDefinition* weaponItem = m_items.Get(id);
+                if (weaponItem != nullptr && m_weaponData.Get(m_weaponData.ForItem(weaponItem->key)) != nullptr)
+                {
+                    const std::string value = std::to_string(std::max(stock[Armoury::AmmoKey(weaponItem->key)], 0));
+                    list->AddText({detail.x + 16.0f, y}, kInk, weaponItem->name.c_str());
+                    list->AddText({detailEnd.x - 16.0f - ImGui::CalcTextSize(value.c_str()).x, y}, kInk, value.c_str());
+                    y += base + 6.0f;
+                }
+            }
+            y += 6.0f;
+            const float wrap = kDetailWide - 34.0f;
+            const char* note = "What is used up or left down there is gone; the rest goes back in when you come back aboard. Restocked at outposts.";
+            list->AddText(font, base, {detail.x + 16.0f, y}, kMuted, note, nullptr, wrap);
         }
+    }
+    else
+    {
+        const ItemKindLook kind = KindLookOf(shown->item);
+        const float icon = 120.0f;
+        const ImVec2 iconMin{detail.x + (kDetailWide - icon) * 0.5f, detail.y + 12.0f};
+        list->AddRectFilledMultiColor(iconMin, {iconMin.x + icon, iconMin.y + icon}, IM_COL32(120, 128, 140, 120), IM_COL32(120, 128, 140, 120),
+                                      IM_COL32(50, 56, 66, 120), IM_COL32(50, 56, 66, 120));
+        DrawItemIconAt(list, shown->item, glm::vec2(iconMin.x, iconMin.y), icon, 1.0f);
+        float y = iconMin.y + icon + 10.0f;
+        list->AddText(font, base * 1.35f, {detail.x + 16.0f, y}, kInk, item->name.c_str());
+        y += base * 1.35f + 4.0f;
+        list->AddRectFilled({detail.x + 16.0f, y + 3.0f}, {detail.x + 22.0f, y + 13.0f}, kind.colour);
+        list->AddText({detail.x + 28.0f, y}, kind.colour, kind.name);
+        y += base + 10.0f;
+        const float wrap = kDetailWide - 34.0f;
+        if (!item->blurb.empty())
+        {
+            list->AddText(font, base, {detail.x + 16.0f, y}, IM_COL32(186, 192, 202, 255), item->blurb.c_str(), nullptr, wrap);
+            y += font->CalcTextSizeA(base, FLT_MAX, wrap, item->blurb.c_str()).y + 10.0f;
+        }
+        const auto row = [&](const char* name, const std::string& value, ImU32 colour)
+        {
+            list->AddText({detail.x + 16.0f, y}, kMuted, name);
+            list->AddText({detailEnd.x - 16.0f - ImGui::CalcTextSize(value.c_str()).x, y}, colour, value.c_str());
+            list->AddLine({detail.x + 16.0f, y + base + 4.0f}, {detailEnd.x - 16.0f, y + base + 4.0f}, IM_COL32(60, 66, 76, 140));
+            y += base + 9.0f;
+        };
         if (m_campaignOpen)
         {
             const int there = std::max(stock[item->key], 0);
-            detail += there == 0 ? " None in the armoury." : " " + std::to_string(there) + " in the armoury.";
+            row("IN THE ARMOURY", std::to_string(there), there > 0 ? kInk : IM_COL32(230, 100, 80, 255));
         }
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360.0f);
-        ImGui::TextDisabled("%s", detail.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::EndGroup();
-
-        // Fewer, how many of the most there may be, more. More is only there while it fits: another of something already
-        // taken may fit in its stack where a new thing would need a slot.
-        const float controls = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - 118.0f;
-        const float middle = rowStart.y + kIcon * 0.5f - ImGui::GetFrameHeight() * 0.5f;
-        ImGui::SetCursorScreenPos({controls, middle});
-        ImGui::BeginDisabled(pick.count <= 0);
-        if (ImGui::Button("-", {26.0f, 0.0f}))
+        else
         {
-            --pick.count;
+            row("MOST YOU MAY TAKE", std::to_string(item->loadoutMax), kInk);
         }
-        ImGui::EndDisabled();
-        // (The most there may be: in a campaign, what the armoury has -- taking more leaves less for the others, no rule per person
-        // (FIX 756); anywhere else, the most one person may take.)
-        const int most = m_campaignOpen ? std::max(stock[item->key], 0) : item->loadoutMax;
-        const std::string count = std::to_string(pick.count) + " / " + std::to_string(most);
-        ImGui::SetCursorScreenPos({controls + 59.0f - ImGui::CalcTextSize(count.c_str()).x * 0.5f, middle});
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(count.c_str());
-        ImGui::SetCursorScreenPos({controls + 92.0f, middle});
-        const bool needsSlot = pick.count % item->maxStack == 0;
-        ImGui::BeginDisabled(pick.count >= most || (needsSlot && used >= room));
-        if (ImGui::Button("+", {26.0f, 0.0f}))
+        if (const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(item->key)))
         {
-            ++pick.count;
-        }
-        ImGui::EndDisabled();
-        ImGui::SetCursorScreenPos({rowStart.x, rowStart.y + kIcon + 8.0f});
-        ImGui::Dummy({0.0f, 0.0f});
-        ImGui::PopID();
-    }
-
-    // What was found and is not the locker's: it stays, and it is taking up room.
-    if (kept > 0)
-    {
-        ImGui::Separator();
-        std::string names;
-        for (int i = 0; i < slots; ++i)
-        {
-            const ItemDefinition* item = m_items.Get(m_inventory.At(i).item);
-            if (!m_inventory.At(i).IsEmpty() && item != nullptr && item->loadoutMax <= 0)
+            row("COMES LOADED", std::to_string(weapon->magazineSize) + " + " + std::to_string(weapon->reserveOnPickup) + " spare", kInk);
+            if (m_campaignOpen)
             {
-                names += (names.empty() ? "" : ", ") + item->name;
+                row("ROUNDS IN THE ARMOURY", std::to_string(std::max(stock[Armoury::AmmoKey(item->key)], 0)), kInk);
             }
         }
-        ImGui::TextDisabled("Kept (found, not from here): %s", names.c_str());
+        char weight[32];
+        std::snprintf(weight, sizeof(weight), "%.1f kg", item->mass);
+        row("WEIGHT", weight, kInk);
+        if (item->maxStack > 1)
+        {
+            row("TO A SLOT", std::to_string(item->maxStack), kInk);
+        }
+        if (KitWanted(shown->item))
+        {
+            row("THE BRIEFING", "Asked for it", kGold);
+        }
     }
 
-    ImGui::Separator();
-    if (ImGui::Button("Draw kit", {140.0f, 30.0f}))
+    // Along the foot: the belt as the kit will fill it -- what is kept (found here, not the locker's) grey, the kit amber, room dark.
+    const float beltY = grid.y + gridHigh + 28.0f;
+    list->AddText({grid.x, beltY - 18.0f}, kMuted, ("BELT   " + std::to_string(used + kept) + " / " + std::to_string(slots) + " SLOTS").c_str());
+    {
+        constexpr float kBox = 30.0f;
+        for (int i = 0; i < slots; ++i)
+        {
+            const ImVec2 min{grid.x + static_cast<float>(i) * (kBox + 6.0f), beltY};
+            const ImU32 colour = i < kept ? IM_COL32(110, 116, 126, 255) : i < kept + used ? kGold : IM_COL32(34, 38, 46, 255);
+            list->AddRectFilled(min, {min.x + kBox, min.y + kBox}, colour, 3.0f);
+            list->AddRect(min, {min.x + kBox, min.y + kBox}, kLine, 3.0f);
+        }
+        if (kept > 0)
+        {
+            std::string names;
+            for (int i = 0; i < slots; ++i)
+            {
+                const ItemDefinition* keptItem = m_items.Get(m_inventory.At(i).item);
+                if (!m_inventory.At(i).IsEmpty() && keptItem != nullptr && keptItem->loadoutMax <= 0)
+                {
+                    names += (names.empty() ? "" : ", ") + keptItem->name;
+                }
+            }
+            list->AddText({grid.x + static_cast<float>(slots) * (kBox + 6.0f) + 10.0f, beltY + 8.0f}, kMuted, ("Kept: " + names).c_str());
+        }
+    }
+
+    // And the buttons: take it, empty it, the briefing's kit, or not now.
+    const auto bigButton = [&](ImVec2 min, float width, const char* label, bool primary) -> bool
+    {
+        const ImVec2 max{min.x + width, min.y + 34.0f};
+        const bool on = inside(min, max);
+        list->AddRectFilled(min, max, primary ? (on ? IM_COL32(255, 196, 96, 255) : kGold) : (on ? IM_COL32(60, 68, 80, 240) : IM_COL32(40, 46, 56, 240)), 3.0f);
+        if (!primary)
+        {
+            list->AddRect(min, max, kLine, 3.0f);
+        }
+        const ImVec2 size = font->CalcTextSizeA(base * 1.1f, FLT_MAX, 0.0f, label);
+        list->AddText(font, base * 1.1f, {min.x + (width - size.x) * 0.5f, min.y + (34.0f - size.y) * 0.5f}, primary ? IM_COL32(20, 14, 4, 255) : kInk, label);
+        return on && clicked;
+    };
+    const float buttonsY = end.y - 52.0f;
+    if (bigButton({end.x - kPad - 170.0f, buttonsY}, 170.0f, "TAKE KIT", true))
     {
         Loadout kit;
         for (const LoadoutPick& pick : m_loadoutChoice)
@@ -507,14 +642,36 @@ void PredationGame::DrawLoadoutPanel()
         DrawKit(kit);
         CloseLoadout();
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel", {90.0f, 30.0f}))
+    if (bigButton({end.x - kPad - 170.0f - 12.0f - 110.0f, buttonsY}, 110.0f, "CANCEL", false))
     {
         CloseLoadout();
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("  Esc closes");
+    if (bigButton({grid.x, buttonsY}, 110.0f, "CLEAR", false))
+    {
+        for (LoadoutPick& pick : m_loadoutChoice)
+        {
+            pick.count = 0;
+        }
+    }
+    if (bigButton({grid.x + 122.0f, buttonsY}, 170.0f, "BRIEFING'S KIT", false))
+    {
+        // One of each thing the briefing asked for, as far as there is room and the armoury has it.
+        for (LoadoutPick& pick : m_loadoutChoice)
+        {
+            pick.count = 0;
+        }
+        for (LoadoutPick& pick : m_loadoutChoice)
+        {
+            const ItemDefinition* wanted = m_items.Get(pick.item);
+            if (wanted != nullptr && KitWanted(pick.item) && mostOf(*wanted) > 0 && Loadouts::SlotsFor(m_items, m_loadoutChoice) < room)
+            {
+                pick.count = 1;
+            }
+        }
+    }
+    list->AddText({grid.x + 304.0f, buttonsY + 10.0f}, kMuted, "Esc closes");
     ImGui::End();
+    ImGui::PopStyleVar(2);
 }
 
 void PredationGame::RegisterLoadoutCommands()

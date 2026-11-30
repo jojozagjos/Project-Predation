@@ -88,6 +88,10 @@ public:
     };
     // The rules the stores and the refit pages show (none: they are empty).
     void SetArmoury(const ArmouryRules* rules) { m_armoury = rules; }
+    // Which of its pages it shows, and what it calls itself along its top: the ship's own, or an outpost's workshop out on its landing
+    // field with only the stores and the refit (you, 2026-11-29: upgrades at the outpost, outside the ship; FIX 769). All, by default.
+    void SetPages(std::vector<Page> pages, std::string title);
+    const std::vector<Page>& Pages() const { return m_pages; }
 
     // The page drawn; `hover` is a point on the picture under the pointer (none: below nought), lit where it is over a button.
     void Draw(ScreenCanvas& canvas, const CampaignState& campaign, const View& view, const Words& words, int hoverX = -1, int hoverY = -1);
@@ -116,6 +120,8 @@ private:
     };
     std::vector<Button> m_buttons;
     const ArmouryRules* m_armoury = nullptr;
+    std::vector<Page> m_pages{Page::Contracts, Page::Leads, Page::Debrief, Page::Cargo, Page::Stores, Page::Refit};
+    std::string m_title = "SHIP TERMINAL";
 };
 
 } // namespace pred

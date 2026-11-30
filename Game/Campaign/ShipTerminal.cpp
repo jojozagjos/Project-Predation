@@ -199,9 +199,23 @@ int ShipTerminal::RowCount(const CampaignState& campaign, Page page) const
     return 0;
 }
 
+void ShipTerminal::SetPages(std::vector<Page> pages, std::string title)
+{
+    if (!pages.empty())
+    {
+        m_pages = std::move(pages);
+    }
+    m_title = std::move(title);
+}
+
 ShipTerminal::View ShipTerminal::Clamped(const CampaignState& campaign, View view) const
 {
     view.page = static_cast<Page>(std::min(static_cast<int>(view.page), static_cast<int>(Page::Count) - 1));
+    // (One of the pages it shows: the first, otherwise.)
+    if (std::find(m_pages.begin(), m_pages.end(), view.page) == m_pages.end())
+    {
+        view = {m_pages.front(), 0, 0};
+    }
     const int rows = RowCount(campaign, view.page);
     view.selected = std::clamp(view.selected, 0, std::max(rows - 1, 0));
     view.scroll = std::clamp(view.scroll, 0, std::max(rows - kRows, 0));
@@ -245,21 +259,26 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     canvas.Clear(kBack);
     // Along the top: what it is, and the ship's credits.
     fill(0, 0, kWide, 32, kHeader);
-    text(14, 9, "SHIP TERMINAL", kAmber, 2);
+    text(14, 9, m_title, kAmber, 2);
     const std::string credits = "CREDITS " + std::to_string(campaign.credits);
     text(kWide - 14 - canvas.TextWidth(credits.c_str(), 2), 9, credits, kText, 2);
     // The pages, as tabs.
-    const std::array<const char*, 6> pages{"CONTRACTS", "FINDINGS", "DEBRIEF", "CARGO", "STORES", "REFIT"};
-    for (int i = 0; i < 6; ++i)
+    // (Those it shows, as wide as there is room for: six across, a hundred and twenty-four apart.)
+    static const std::array<const char*, 6> kPageNames{"CONTRACTS", "FINDINGS", "DEBRIEF", "CARGO", "STORES", "REFIT"};
+    const int across = static_cast<int>(m_pages.size());
+    const int stride = std::min((kWide - 28 + 6) / std::max(across, 1), 190);
+    for (int i = 0; i < across; ++i)
     {
-        const int x0 = 14 + i * 124;
-        const int x1 = x0 + 118;
-        const bool on = static_cast<int>(view.page) == i;
+        const Page page = m_pages[static_cast<size_t>(i)];
+        const char* name = kPageNames[static_cast<size_t>(page)];
+        const int x0 = 14 + i * stride;
+        const int x1 = x0 + stride - 6;
+        const bool on = view.page == page;
         const bool hot = over(x0, 40, x1, 68);
         fill(x0, 40, x1, 68, on ? kPicked : hot ? Rgb{24, 30, 34} : kPanel);
         box(x0, 40, x1, 68, on ? kAmber : kFaint);
-        canvas.Text((x0 + x1 - canvas.TextWidth(pages[static_cast<size_t>(i)], 2)) / 2, 47, pages[static_cast<size_t>(i)], on ? kAmber : kDim, 2);
-        m_buttons.push_back({x0, 40, x1, 68, {Press::Kind::Page, i}});
+        canvas.Text((x0 + x1 - canvas.TextWidth(name, 2)) / 2, 47, name, on ? kAmber : kDim, 2);
+        m_buttons.push_back({x0, 40, x1, 68, {Press::Kind::Page, static_cast<int>(page)}});
     }
 
     // The list down the left: its rows, the picked one lit, and up and down below it when there are more than fit.

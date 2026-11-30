@@ -686,6 +686,18 @@ void NetHost::RespawnPlayer(uint8_t playerId, const glm::vec3& position)
     }
 }
 
+float NetHost::StaminaOf(uint8_t playerId) const
+{
+    for (const auto& client : m_clients)
+    {
+        if (client->playerId == playerId)
+        {
+            return client->controller.State().stamina;
+        }
+    }
+    return 1.0f;
+}
+
 float NetHost::HealthOf(uint8_t playerId) const
 {
     for (const auto& client : m_clients)
@@ -1958,7 +1970,15 @@ void NetClient::Reconcile(const SnapshotMessage& snapshot, PlayerController& loc
         return;
     }
 
-    const float error = glm::length(mine->position - predicted->state.position);
+    // (Swimming, the waves have the body up and down by the clock -- a little different on each machine, the moment each worked
+    // that step: up and down by less than half a metre is the sea's, not a disagreement, and correcting it every snapshot made
+    // swimming feel behind for everybody but the host: you, 2026-11-29; FIX 762.)
+    glm::vec3 apart = mine->position - predicted->state.position;
+    if (predicted->state.swimming && std::abs(apart.y) < 0.5f)
+    {
+        apart.y = 0.0f;
+    }
+    const float error = glm::length(apart);
     m_lastReconciliation.errorDistance = error;
 
     if (error > m_config.reconciliation.positionTolerance)

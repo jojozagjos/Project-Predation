@@ -766,7 +766,8 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
             }
         }
         Build(maker, fitted.kind, Mix(layout.seed, static_cast<uint32_t>(i)));
-        // A mirror in a building nobody looks after, cracked from where something hit it -- and in a burnt one, sooted over.
+        // A mirror in a building nobody looks after, cracked from where something hit it. (Not sooted over: a flat box over its top,
+        // it showed as a grey block on the glass -- you, 2026-11-29; FIX 764.)
         if ((fitted.kind == Fitting::Basin || fitted.kind == Fitting::Mirror) && layout.condition != FacilityLayout::Condition::Kept)
         {
             const bool basin = fitted.kind == Fitting::Basin;
@@ -799,10 +800,6 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
                     const glm::vec2 middle = hit + way * (reach * 0.5f);
                     maker.Add(Form::Box, Kind::Paper, {middle.x, middle.y, front}, {reach, 0.004f, 0.001f}, glm::angleAxis(a, glm::vec3(0.0f, 0.0f, 1.0f)));
                 }
-            }
-            if (layout.condition == FacilityLayout::Condition::Burnt)
-            {
-                maker.Add(Form::Box, Kind::Soot, {(lo.x + hi.x) * 0.5f, hi.y - (hi.y - lo.y) * 0.3f, front - 0.001f}, {hi.x - lo.x, (hi.y - lo.y) * 0.6f, 0.001f});
             }
         }
         // Felt as what it is made of (Solids), but what hangs on a wall, thin, which is not in anybody's way.

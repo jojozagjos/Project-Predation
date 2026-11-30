@@ -379,7 +379,7 @@ void PredationGame::RecordExpedition()
         ++m_campaign.components[part->key];
         debrief.part = part->key;
         CampaignState::LogEntry& found = m_campaign.AddLog("part", key, area->designation,
-                                                           "A " + part->name + " brought back: kept aboard, for the ship's upgrades (the terminal's REFIT page).");
+                                                           "A " + part->name + " brought back: kept aboard, for the ship's upgrades (fitted at an outpost's workshop).");
         found.time = m_campaign.clock;
         debrief.entries.push_back(found.id);
         PRED_LOG_INFO(Gameplay, "A part came back: {}", part->key);
@@ -519,6 +519,8 @@ void PredationGame::BuildShipTerminal()
 {
     MeshLibrary& meshes = m_app->GetMeshes();
     const CinePose at = m_ship.OpsTerminal();
+    // (Its stores and refit at an outpost's workshop out on the landing field now -- BuildWorkshop, FIX 769.)
+    m_shipTerminal.SetPages({ShipTerminal::Page::Contracts, ShipTerminal::Page::Leads, ShipTerminal::Page::Debrief, ShipTerminal::Page::Cargo}, "SHIP TERMINAL");
     if (!m_terminalTexture.IsValid())
     {
         m_terminalTexture = m_app->GetTextures().CreateDynamic(ShipTerminal::kWide, ShipTerminal::kHigh, "ship_terminal");

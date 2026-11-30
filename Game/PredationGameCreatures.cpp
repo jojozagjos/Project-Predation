@@ -3544,7 +3544,7 @@ void PredationGame::TryGrab(Creature& creature, int target, const std::vector<Se
         }
         creature.Brain().OnGrabbed(player.id, m_creatureClock);
         PlaySound(m_sounds.hurt.Pick(), player.feet + glm::vec3(0.0f, 1.2f, 0.0f), 0.9f, 0.7f);
-        PlayNamed("Creature/grab", creature.Eye(), 0.6f);
+        ShareSound("Creature/grab", creature.Eye(), 0.6f); // (heard by everybody: decided only here -- FIX 762)
         PRED_LOG_INFO(AI, "Creature {} has hold of {} (player {})", creature.NetId(), player.name, player.id);
         LearnFrom(creature, 1.5f, "took somebody");
         if (id == LocalPlayerId())
@@ -3661,7 +3661,7 @@ void PredationGame::UpdateGrips(float dt)
             const bool mauling = creature->Brain().Mauling();
             const float damage = creature->Capabilities().strikeDamage * creature->Toughness() * (mauling ? 0.7f : 0.3f);
             ApplyPlayerDamage(player, damage, kNoKiller, creature->Forward(), "creature");
-            PlayNamed("Creature/bite", creature->Eye(), 0.9f, 0.85f + 0.2f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX));
+            ShareSound("Creature/bite", creature->Eye(), 0.9f); // (heard by everybody: decided only here -- FIX 762)
             const float jitter = 0.8f + 0.4f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX);
             grip.nextBiteAt = m_creatureClock + (mauling ? 1.3f : 2.8f) * jitter;
             PRED_LOG_INFO(AI, "Creature {} bites {} it holds for {:.0f}{}", creature->NetId(), player, damage, mauling ? " (mauling)" : "");

@@ -230,6 +230,7 @@ private:
     bool SpawnGiant(GiantKind kind, uint32_t seed, const glm::vec3& at, float yaw);
     void ClearGiant();
     void UpdateGiant(float dt);
+    void ShareGiant(const std::string& name, const glm::vec3& at, float gain, float pitch);
     void PlayGiant(const std::string& name, const glm::vec3& at, float gain, float pitch);
     void FillGiantState(GiantSnapshot& out) const;
     void ApplyGiantState(const GiantSnapshot& state);
@@ -543,6 +544,13 @@ private:
     // than a stand-in shape: an icon that disagrees with the object is worse than no icon.
     void DrawItemIcon(ItemId item, float boxSize) const;
     // An item's icon drawn into a draw list where it is wanted, square, so faded (the inventory's dragged thing among others).
+    // What a thing is, for the inventory's and the loadout's eye: its kind's name and the colour it is marked in.
+    struct ItemKindLook
+    {
+        const char* name;
+        uint32_t colour; // (ImU32)
+    };
+    ItemKindLook KindLookOf(ItemId id) const;
     void DrawItemIconAt(ImDrawList* list, ItemId item, glm::vec2 min, float size, float alpha) const;
     // The inventory's drag (FIX 740): the slot pressed on, where, and whether it has become a drag.
     int m_invPressed = -1;
@@ -783,6 +791,12 @@ private:
     void UpdateDevice(float dt);
     void DeviceCamera(glm::mat4& view, glm::vec3& eye) const;
     bool DeviceOpen() const { return m_device != MissionProps::Device::None; }
+    // One at a time at a device worked up close (FIX 759): the host keeps who is at each and tells everybody. (The ship's terminal and
+    // a note are only looked at: anybody.)
+    static bool SharedDevice(MissionProps::Device device);
+    void HoldDevice(int device, uint8_t player, bool hold);
+    void SendDeviceHolder(int device, int player);
+    void ApplyDeviceHeld(int device, uint8_t player);
     // A control worked by hand: asked of the host, or done here as the host -- a station's switch with no power only clicks.
     void WorkControl(InteractionKind kind, int payload);
     // Where the camera stands to work a device up close, and what it looks at: a site's (MissionProps) or the ship's terminal.
@@ -809,6 +823,8 @@ private:
     // the building it is in by the name on its sign (`label`), with a map -- and the raw answer, whatever has been seen.
     bool ObjectiveTargetFrom(const glm::vec3& here, glm::vec3& at, std::string* label = nullptr) const;
     bool ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) const;
+    // Every place the mission still wants that the crew knows of (the tracker's upgrade: FIX 766).
+    std::vector<glm::vec3> ObjectivePlaces() const;
     // What has been seen of the mission's things (MissionState::seen): where each is (false: not part of this mission), which building
     // a point is in, and the host's watch over everybody's eyes.
     bool ThingAt(int bit, glm::vec3& at) const;
@@ -999,6 +1015,8 @@ private:
     // players -- its vehicles flown, its sounds, its words, its markers -- each of them seeing it from where they are, in the ship
     // or in their seat: it never has the picture, the black or the players. `film` is a developer playing one to look at it
     // (cine_play, the Cinematic window): then it is filmed, through its own cameras, as it was made.
+    // A cinematic begun here, the host's own or told of by it (`own`: what follows it is this machine's to start).
+    void StartCinematic(const std::string& name, float from, bool film, bool own);
     bool PlayCinematic(const std::string& name, float from = 0.0f, bool film = false);
     // One playing that has the picture (a developer's).
     bool CinematicFilmed() const { return m_cine.Active() && m_cineFilm; }
@@ -1191,6 +1209,14 @@ private:
     ShipTerminal::Words TerminalWords();
     void TerminalPointer(const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel);
     void PressTerminal(const ShipTerminal::Press& press);
+    // An outpost's workshop on its landing field: the stores and the refit, out of the ship (FIX 769; PredationGameWorkshop.cpp).
+    CinePose WorkshopPose() const;
+    void BuildWorkshop();
+    bool WorkshopHere() const;
+    bool WorkshopPoseView(glm::vec3& eye, glm::vec3& target) const;
+    void UpdateWorkshop(float dt);
+    void WorkshopPointer(const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel);
+    void PressWorkshop(const ShipTerminal::Press& press);
     bool DoTerminalAction(uint8_t player, CampaignAction action, int a, int b);
     void BroadcastTerminal(int player = -1);
     void ApplyTerminalEvent(const WorldEventMessage& event);
@@ -2251,6 +2277,16 @@ private:
     // Up close to a mission device (FIX 306): which, how far the camera has come up to it (0 to 1), whether it is on its way
     // back, and how long there has been nothing left to do at it.
     MissionProps::Device m_device = MissionProps::Device::None;
+    std::array<uint8_t, 32> m_deviceHolder{}; // by MissionProps::Device: who is at it, plus one; 0 nobody
+    int m_deviceStowedSlot = -1;
+    // The host: who of the others it holds in a seat, and where they get up from it (FIX 760).
+    float m_hostBudget = -1.0f; // a client: the host's complication budget for the site's mission (FIX 765)
+    bool m_hostBudgetSet = false;
+    float m_torchNear = 0.0f;
+    Entity m_promptEntity;     // what the interaction prompt is on, and how far it has eased in (FIX 770)
+    float m_promptShown = 0.0f; // how far off what the torch lights is, eased (FIX 764)
+    std::array<bool, kMaxPlayers> m_seatPinned{};
+    std::array<glm::vec3, kMaxPlayers> m_seatPinnedAt{};              // what was in the hand going up to one: back in it after
     float m_deviceBlend = 0.0f;
     bool m_deviceLeaving = false;
     float m_deviceDoneFor = 0.0f;
@@ -2266,6 +2302,15 @@ private:
     bool m_terminalDirty = true;
     float m_terminalRedrawIn = 0.0f;
     glm::ivec2 m_terminalHover{-1, -1};
+    ShipTerminal m_workshop;
+    ShipTerminal::View m_workshopView;
+    TextureHandle m_workshopTexture;
+    Entity m_workshopScreen;
+    std::vector<Entity> m_workshopParts;
+    glm::ivec2 m_workshopHover{-1, -1};
+    bool m_workshopDirty = true;
+    bool m_workshopShown = false;
+    float m_workshopRedrawIn = 0.0f;
     Lifts m_lifts;
     // Who is in each lift's car while it goes; and each one's phase as last seen, to
     // hear its doors whatever started them.
@@ -2478,8 +2523,8 @@ private:
     bool m_soundReloading = false;
     float m_soundReload = 0.0f;
     bool m_soundGrounded = true;
-    bool m_exhausted = false;
-    float m_breathAt = 0.0f;
+    std::array<bool, kMaxPlayers> m_breathless{};  // by player: out of breath (the host keeps everybody's; a client its own)
+    std::array<float, kMaxPlayers> m_breathNext{}; // and when the next breaths are heard
     bool m_dryTriggerWas = false;
     // Each creature as it was last heard: what its body was doing, how hurt, and when it next breathes.
     struct HeardCreature

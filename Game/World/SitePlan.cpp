@@ -502,6 +502,49 @@ SitePlan::Cave PlanCave(const SitePlan& plan, int index, const FacilityLayout::E
         const SitePlan::Cave::Passage& last = cave.passages[made - 1];
         chamber(last.b, last.b.y - last.radius * 0.55f, random.Range(6.0f, 9.0f));
     }
+    // Now and then a way up to the open (FIX 768): from part way along the way on, a passage climbing at a slope anybody can walk, away
+    // from the buildings and the pad, on up past the ground -- where it comes out, a cave's mouth in the open. On a draw of its own.
+    {
+        Random opening(Mix(seed, 0x0BE7u));
+        if (made > trunk + 3 && opening.Chance(mine ? 0.45f : 0.65f))
+        {
+            for (int attempt = 0; attempt < 8 && cave.opening.empty(); ++attempt)
+            {
+                const SitePlan::Cave::Passage& from = cave.passages[static_cast<size_t>(opening.Int(static_cast<int>(trunk) + 2, static_cast<int>(made) - 1))];
+                // (Away from the building it was broken into from.)
+                const glm::vec2 away{from.b.x - cave.mouth.x, from.b.z - cave.mouth.z};
+                float climb = std::atan2(away.x, away.y) + opening.Range(-1.2f, 1.2f);
+                glm::vec3 at{from.b.x, from.b.y - from.radius * 0.55f, from.b.z};
+                std::vector<SitePlan::Cave::Passage> up;
+                bool out = false;
+                for (int k = 0; k < 14 && !out; ++k)
+                {
+                    constexpr float kRadius = 2.4f;
+                    const float length = opening.Range(7.0f, 10.0f);
+                    const float next = at.y + length * std::tan(opening.Range(0.36f, 0.46f));
+                    const glm::vec3 a{at.x, at.y + kRadius * 0.55f, at.z};
+                    const glm::vec3 b{at.x + std::sin(climb) * length, next + kRadius * 0.55f, at.z + std::cos(climb) * length};
+                    if (!clear(b, kRadius + 2.0f) || !clear((a + b) * 0.5f, kRadius + 2.0f))
+                    {
+                        break;
+                    }
+                    up.push_back({a, b, kRadius});
+                    at = glm::vec3(b.x, next, b.z);
+                    climb += opening.Range(-0.25f, 0.25f);
+                    out = next > surface + 4.0f;
+                }
+                // (Not out on the pad, nor by it.)
+                if (out && glm::distance(glm::vec2(at.x, at.z), glm::vec2(plan.landing.x, plan.landing.z)) > 30.0f)
+                {
+                    for (const SitePlan::Cave::Passage& passage : up)
+                    {
+                        cave.opening.push_back(static_cast<int>(cave.passages.size()));
+                        cave.passages.push_back(passage);
+                    }
+                }
+            }
+        }
+    }
     // Its lowest floor; and now and then the water standing in it, filling its low ground to a metre or two and more -- where the
     // roof comes down under it, a sump to swim through -- never up to the adit. On a draw of its own.
     CaveBounds(cave);

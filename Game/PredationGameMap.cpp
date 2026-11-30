@@ -1886,6 +1886,13 @@ float PredationGame::RegionSigns(const StarSystem& system, int body, int region)
 
 float PredationGame::ComplicationBudget()
 {
+    // A client builds the mission the host has: the host's budget, sent with the site (FIX 765). Its own reckoning, from what of the
+    // campaign it had been told yet, could differ -- and the mission with it: the host's with its power out, the client's with no
+    // breaker board to restore it at.
+    if (m_sessionMode == SessionMode::Client && m_hostBudgetSet)
+    {
+        return m_hostBudget;
+    }
     if (!m_campaignOpen || m_campaign.body < 0 || m_campaign.travel.region < 0 || !m_siteBiomePreview.empty())
     {
         return -1.0f;

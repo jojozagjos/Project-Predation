@@ -557,11 +557,9 @@ void PredationGame::DrawHud()
                                    : focus.prompt;
     if (!prompt.empty())
     {
-        // On the thing itself: the door, the locker, the crate. A prompt under the crosshair says what
-        // can be done and leaves the player to work out to what; one sitting on the handle says both.
-        // Under the crosshair still when the thing has no place on screen -- leaving a locker from the
-        // inside, or something at the very edge of the view.
-        ImVec2 at{centre.x, centre.y + 42.0f};
+        // Marking the thing itself: the door, the locker, the crate -- where it is on the screen. At the crosshair still when the thing
+        // has no place on screen -- leaving a locker from the inside, or something at the very edge of the view.
+        ImVec2 at{centre.x, centre.y};
         if (m_hidingSpot < 0)
         {
             const Interactable* target = m_interactions.Find(focus.entity);
@@ -583,33 +581,98 @@ void PredationGame::DrawHud()
                 }
             }
         }
-        // A key in a box, then what it does: the look of every prompt, so the eye learns it once.
+        // (Made over -- you, 2026-11-29: it covered what you were looking at; FIX 770.) The thing itself marked, not covered: four small
+        // corner brackets round it, open in the middle. What can be done, beside them, never over it: a key cap, the verb, the thing's
+        // name quieter -- on a backing that fades out rather than a box -- turned to the other side near the screen's edge; eased in as
+        // the thing comes under the eye.
         // A locked door with the keycard in hand is opened by swiping it: the fire button, not interact.
         const bool swipe = m_hidingSpot < 0 && focus.kind == InteractionKind::Door && m_heldItem != kInvalidItem &&
                            m_heldItem == m_items.IdOf("keycard") && m_world.GetDoor(focus.payload) != nullptr &&
                            m_world.GetDoor(focus.payload)->locked;
         const std::string key = KeyFor(m_app->GetInput(), swipe ? "fire" : "interact");
-        // Larger than the rest of the HUD's text, and on a darker backing with an edge to it: it is read
-        // at a glance, against whatever the thing is -- a grey locker in a grey room was the worst of it.
+        const Interactable* target = m_interactions.Find(focus.entity);
+        std::string verb = target != nullptr && !target->verb.empty() ? target->verb : prompt;
+        std::string name = target != nullptr && !target->verb.empty() ? target->name : std::string();
+        if (swipe)
+        {
+            verb = "Swipe keycard";
+            name = "door";
+        }
+        if (!(m_promptEntity == focus.entity))
+        {
+            m_promptEntity = focus.entity;
+            m_promptShown = 0.0f;
+        }
+        m_promptShown = std::min(m_promptShown + ImGui::GetIO().DeltaTime / 0.12f, 1.0f);
+        const float alpha = m_promptShown * m_promptShown * (3.0f - 2.0f * m_promptShown);
+        const auto fade = [alpha](int r, int g, int b, int a) { return IM_COL32(r, g, b, static_cast<int>(static_cast<float>(a) * alpha)); };
         ImFont* font = ImGui::GetFont();
-        const float fontSize = ImGui::GetFontSize() * 1.3f;
+        const float fontSize = ImGui::GetFontSize() * 1.2f;
+        const float nameSize = ImGui::GetFontSize() * 1.0f;
         const ImVec2 keySize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, key.c_str());
-        const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, prompt.c_str());
-        const float pad = 7.0f;
-        const float keyBox = std::max(keySize.x, keySize.y) + pad * 2.0f;
-        const float width = keyBox + pad + textSize.x + pad * 2.0f;
-        const float height = keyBox;
-        const ImVec2 corner{at.x - width * 0.5f, at.y - height * 0.5f};
+        const ImVec2 verbSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, verb.c_str());
+        const ImVec2 nameText = font->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, name.c_str());
         const OverlayLayer layer("##prompt");
         ImDrawList* list = layer.Draw();
-        list->AddRectFilled(corner, {corner.x + width, corner.y + height}, IM_COL32(6, 7, 10, 225), 4.0f);
-        list->AddRect(corner, {corner.x + width, corner.y + height}, IM_COL32(225, 205, 150, 150), 4.0f, 0, 1.5f);
-        list->AddRectFilled({corner.x + 2.0f, corner.y + 2.0f}, {corner.x + keyBox - 2.0f, corner.y + height - 2.0f},
-                            IM_COL32(225, 205, 150, 245), 3.0f);
-        list->AddText(font, fontSize, {corner.x + (keyBox - keySize.x) * 0.5f, corner.y + (height - keySize.y) * 0.5f},
-                      IM_COL32(20, 20, 24, 255), key.c_str());
-        list->AddText(font, fontSize, {corner.x + keyBox + pad, corner.y + (height - textSize.y) * 0.5f},
-                      IM_COL32(245, 245, 248, 255), prompt.c_str());
+        // The brackets, a little in as it eases in.
+        const float ring = 16.0f + 6.0f * (1.0f - alpha);
+        const float arm = 6.0f;
+        const ImU32 bracket = fade(255, 184, 84, 230);
+        for (const ImVec2 sign : {ImVec2{-1.0f, -1.0f}, ImVec2{1.0f, -1.0f}, ImVec2{-1.0f, 1.0f}, ImVec2{1.0f, 1.0f}})
+        {
+            const ImVec2 c{at.x + sign.x * ring, at.y + sign.y * ring};
+            list->AddLine(c, {c.x - sign.x * arm, c.y}, bracket, 2.0f);
+            list->AddLine(c, {c.x, c.y - sign.y * arm}, bracket, 2.0f);
+        }
+        // The label: its key cap, the verb, the name.
+        const float capH = std::max(keySize.y, verbSize.y) + 8.0f;
+        const float capW = std::max(keySize.x + 14.0f, capH);
+        const float space = 8.0f;
+        const float width = capW + space + verbSize.x + (name.empty() ? 0.0f : space + nameText.x) + 16.0f;
+        const bool left = at.x + ring + 14.0f + width > viewport->Pos.x + viewport->Size.x - 24.0f;
+        const float x0 = left ? at.x - ring - 14.0f - width : at.x + ring + 14.0f;
+        const float y0 = at.y - capH * 0.5f;
+        // (Its backing: dark behind the words, readable over a lit screen or a white wall, fading out only past their end.)
+        const ImU32 dark = fade(6, 8, 11, 215);
+        const ImU32 clear = fade(6, 8, 11, 0);
+        constexpr float kTail = 28.0f;
+        const float solidFrom = left ? x0 - 6.0f + kTail : x0 - 6.0f;
+        const float solidTo = left ? x0 + width + 6.0f : x0 + width + 6.0f - kTail;
+        list->AddRectFilled({solidFrom, y0 - 4.0f}, {solidTo, y0 + capH + 4.0f}, dark, left ? 0.0f : 5.0f, left ? ImDrawFlags_RoundCornersRight : ImDrawFlags_RoundCornersLeft);
+        if (left)
+        {
+            list->AddRectFilledMultiColor({x0 - 6.0f, y0 - 4.0f}, {solidFrom, y0 + capH + 4.0f}, clear, dark, dark, clear);
+        }
+        else
+        {
+            list->AddRectFilledMultiColor({solidTo, y0 - 4.0f}, {x0 + width + 6.0f, y0 + capH + 4.0f}, dark, clear, clear, dark);
+        }
+        const float cx = left ? x0 + width - capW : x0;
+        list->AddRectFilled({cx, y0}, {cx + capW, y0 + capH}, fade(16, 18, 22, 235), 4.0f);
+        list->AddRect({cx, y0}, {cx + capW, y0 + capH}, fade(255, 184, 84, 235), 4.0f, 0, 1.5f);
+        list->AddText(font, fontSize, {cx + (capW - keySize.x) * 0.5f, y0 + (capH - keySize.y) * 0.5f}, fade(255, 196, 110, 255), key.c_str());
+        float tx = left ? cx - space - verbSize.x : cx + capW + space;
+        if (left && !name.empty())
+        {
+            tx -= space + nameText.x;
+        }
+        // (Outlined, so it holds against anything behind it.)
+        const float ty = y0 + (capH - verbSize.y) * 0.5f;
+        for (const ImVec2 off : {ImVec2{1.0f, 1.0f}, ImVec2{-1.0f, 1.0f}, ImVec2{1.0f, -1.0f}, ImVec2{-1.0f, -1.0f}})
+        {
+            list->AddText(font, fontSize, {tx + off.x, ty + off.y}, fade(0, 0, 0, 200), verb.c_str());
+        }
+        list->AddText(font, fontSize, {tx, ty}, fade(248, 248, 250, 255), verb.c_str());
+        if (!name.empty())
+        {
+            const float nx = tx + verbSize.x + space;
+            list->AddText(font, nameSize, {nx + 1.0f, y0 + (capH - nameText.y) * 0.5f + 2.0f}, fade(0, 0, 0, 150), name.c_str());
+            list->AddText(font, nameSize, {nx, y0 + (capH - nameText.y) * 0.5f + 1.0f}, fade(170, 178, 190, 255), name.c_str());
+        }
+    }
+    else
+    {
+        m_promptEntity = Entity{};
     }
 
     // Hotbar: one icon per slot, with the selected one picked out and stack counts in the corner.
@@ -852,19 +915,13 @@ void PredationGame::DrawPlayerList()
             ImGui::TextColored({0.62f, 0.40f, 0.38f, 1.0f}, "down");
         }
 
+        // Everybody's ping, the host's too -- no "host" (you, 2026-11-29; FIX 761): its own is nothing, waiting on nobody.
         ImGui::SameLine(200.0f);
-        if (self && pingMs < 0)
-        {
-            // The host is not waiting on anybody, so it has no round trip worth printing.
-            ImGui::TextDisabled("host");
-        }
-        else
-        {
-            const ImVec4 colour = pingMs < 80    ? ImVec4(0.55f, 0.75f, 0.58f, 1.0f)
-                                  : pingMs < 180 ? ImVec4(0.82f, 0.76f, 0.50f, 1.0f)
-                                                 : ImVec4(0.85f, 0.50f, 0.45f, 1.0f);
-            ImGui::TextColored(colour, "%d ms", pingMs);
-        }
+        const int ms = std::max(pingMs, 0);
+        const ImVec4 colour = ms < 80    ? ImVec4(0.55f, 0.75f, 0.58f, 1.0f)
+                              : ms < 180 ? ImVec4(0.82f, 0.76f, 0.50f, 1.0f)
+                                         : ImVec4(0.85f, 0.50f, 0.45f, 1.0f);
+        ImGui::TextColored(colour, "%d ms", ms);
     };
 
     const bool hosting = m_sessionMode == SessionMode::Host;
@@ -873,8 +930,9 @@ void PredationGame::DrawPlayerList()
     for (const RemotePlayerView& other : others)
     {
         const bool watched = m_spectating >= 0 && static_cast<int>(other.id) == m_spectating;
-        row(other.name.c_str(), other.health, other.alive, static_cast<int>(other.pingMs), false,
-            watched);
+        // (The host, seen from a client: the round trip to it.)
+        const int ping = !hosting && other.id == 0 ? static_cast<int>(m_client.PingMs()) : static_cast<int>(other.pingMs);
+        row(other.name.c_str(), other.health, other.alive, ping, false, watched);
     }
 
     ImGui::End();
@@ -939,17 +997,40 @@ void PredationGame::DrawItemIconAt(ImDrawList* list, ItemId item, glm::vec2 min,
                    {min.x + size - inset, min.y + size - inset}, {icon->uv0.x, icon->uv0.y}, {icon->uv1.x, icon->uv1.y}, tint);
 }
 
-namespace
+PredationGame::ItemKindLook PredationGame::KindLookOf(ItemId id) const
 {
-
-// What a thing is, for the inventory's eye: its kind's name and the colour it is marked in.
-struct ItemKindLook
-{
-    const char* name;
-    ImU32 colour;
-};
-
-} // namespace
+    // What a thing is, for the inventory's and the loadout's eye: its kind's name and the colour it is marked in.
+    const ItemDefinition* item = m_items.Get(id);
+    if (item == nullptr)
+    {
+        return {"", IM_COL32(70, 78, 90, 200)};
+    }
+    if (m_weaponData.Get(m_weaponData.ForItem(item->key)) != nullptr)
+    {
+        return {"WEAPON", IM_COL32(230, 92, 70, 255)};
+    }
+    if (item->use.kind == ItemUseKind::Heal)
+    {
+        return {"MEDICAL", IM_COL32(96, 214, 128, 255)};
+    }
+    if (m_armouryRules.FindPart(item->key) != nullptr)
+    {
+        return {"SHIP PART", IM_COL32(90, 200, 230, 255)};
+    }
+    if (IsSample(id))
+    {
+        return {"SAMPLE", IM_COL32(176, 128, 236, 255)};
+    }
+    if (item->loadoutMax > 0 && (item->use.kind == ItemUseKind::Recharge || item->use.kind == ItemUseKind::Flare))
+    {
+        return {"SUPPLY", IM_COL32(236, 206, 92, 255)};
+    }
+    if (item->loadoutMax > 0)
+    {
+        return {"TOOL", IM_COL32(110, 160, 240, 255)};
+    }
+    return {"MISSION KIT", IM_COL32(255, 176, 64, 255)};
+}
 
 void PredationGame::DrawMissionNotes(float right, float top, float high)
 {
@@ -1040,10 +1121,9 @@ void PredationGame::DrawInventoryPanel()
     }
     ImDrawList* list = ImGui::GetWindowDrawList();
     const ImVec2 end{at.x + wide, at.y + high};
-    // The world dimmed behind it: the panel's first layer, out over the whole screen (under the panel, over the rest of what is shown).
-    list->PushClipRect(viewport->Pos, {viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y}, false);
-    list->AddRectFilled(viewport->Pos, {viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y}, IM_COL32(4, 6, 9, 175));
-    list->PopClipRect();
+    // The world dimmed behind it: under every window -- the mission's steps beside it too, which had been under the dim until clicked
+    // (you, 2026-11-29; FIX 761).
+    ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, {viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y}, IM_COL32(4, 6, 9, 175));
     const ImU32 kAmber = IM_COL32(255, 176, 64, 255);
     const ImU32 kAmberSoft = IM_COL32(255, 176, 64, 60);
     const ImU32 kInk = IM_COL32(226, 230, 236, 255);
@@ -1082,40 +1162,7 @@ void PredationGame::DrawInventoryPanel()
     const ImVec2 summarySize = font->CalcTextSizeA(base * 1.05f, FLT_MAX, 0.0f, summary);
     list->AddText(font, base * 1.05f, {end.x - kPad - summarySize.x, at.y + 20.0f}, kMuted, summary);
 
-    // What a thing is.
-    const auto kindOf = [&](ItemId id) -> ItemKindLook
-    {
-        const ItemDefinition* item = m_items.Get(id);
-        if (item == nullptr)
-        {
-            return {"", kLine};
-        }
-        if (m_weaponData.Get(m_weaponData.ForItem(item->key)) != nullptr)
-        {
-            return {"WEAPON", IM_COL32(230, 92, 70, 255)};
-        }
-        if (item->use.kind == ItemUseKind::Heal)
-        {
-            return {"MEDICAL", IM_COL32(96, 214, 128, 255)};
-        }
-        if (m_armouryRules.FindPart(item->key) != nullptr)
-        {
-            return {"SHIP PART", IM_COL32(90, 200, 230, 255)};
-        }
-        if (IsSample(id))
-        {
-            return {"SAMPLE", IM_COL32(176, 128, 236, 255)};
-        }
-        if (item->loadoutMax > 0 && (item->use.kind == ItemUseKind::Recharge || item->use.kind == ItemUseKind::Flare))
-        {
-            return {"SUPPLY", IM_COL32(236, 206, 92, 255)};
-        }
-        if (item->loadoutMax > 0)
-        {
-            return {"TOOL", IM_COL32(110, 160, 240, 255)};
-        }
-        return {"MISSION KIT", kAmber};
-    };
+    const auto kindOf = [this](ItemId id) { return KindLookOf(id); };
 
     // The belt.
     const ImVec2 grid{at.x + kPad, at.y + 80.0f};

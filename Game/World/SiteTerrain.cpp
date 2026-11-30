@@ -1257,6 +1257,38 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             }
         });
     }
+    // A cave's mouth in the open (SitePlan::Cave::opening; FIX 768): the ground left out over where its way up comes near it -- on the
+    // ground's own lines, past it all round -- for the cave's rock to be made there instead, with the mouth in it (SiteMap::BuildCave).
+    // Not under water: the sea would be in it.
+    m_openings.assign(plan.caves.size(), {glm::vec2(0.0f), glm::vec2(0.0f)});
+    for (size_t c = 0; c < plan.caves.size(); ++c)
+    {
+        const SitePlan::Cave& cave = plan.caves[c];
+        glm::vec2 lo{1.0e9f};
+        glm::vec2 hi{-1.0e9f};
+        for (const int index : cave.opening)
+        {
+            const SitePlan::Cave::Passage& passage = cave.passages[static_cast<size_t>(index)];
+            for (int s = 0; s <= 16; ++s)
+            {
+                const glm::vec3 q = glm::mix(passage.a, passage.b, static_cast<float>(s) / 16.0f);
+                const float ground = Height(q.x, q.z);
+                if (q.y + passage.radius > ground - 2.6f && q.y - passage.radius < ground + 0.5f)
+                {
+                    lo = glm::min(lo, glm::vec2(q.x, q.z) - glm::vec2(passage.radius + 2.0f));
+                    hi = glm::max(hi, glm::vec2(q.x, q.z) + glm::vec2(passage.radius + 2.0f));
+                }
+            }
+        }
+        if (lo.x > hi.x || WaterDepth((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f) > 0.0f)
+        {
+            continue;
+        }
+        lo = m_min + glm::floor((lo - m_min) / kCell) * kCell;
+        hi = m_min + glm::ceil((hi - m_min) / kCell) * kCell;
+        m_openings[c] = {lo, hi};
+        m_holes.emplace_back(lo, hi);
+    }
 }
 
 void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
@@ -1752,7 +1784,21 @@ float SiteTerrain::Wildness(float x, float z) const
     // (And none on a road, nor on a trail worn between the pad and the doors: nothing grows there or lies about on it -- you, 2026-11-22:
     // trees and rocks should not be able to generate on the paths.)
     wild = std::min(wild, 1.0f - Worn(x, z));
+    // (Nothing stood in a cave's mouth in the open, nor right at its edge: FIX 768.)
+    for (const auto& [lo, hi] : m_openings)
+    {
+        if (hi.x > lo.x && x > lo.x - 2.0f && x < hi.x + 2.0f && z > lo.y - 2.0f && z < hi.y + 2.0f)
+        {
+            return 0.0f;
+        }
+    }
     return m_roads.empty() ? wild : std::min(wild, Smooth(1.0f, 5.0f, FromRoad(x, z)));
+}
+
+bool SiteTerrain::Holed(const glm::vec2& at) const
+{
+    return std::any_of(m_holes.begin(), m_holes.end(), [&](const auto& hole)
+                       { return at.x > hole.first.x && at.x < hole.second.x && at.y > hole.first.y && at.y < hole.second.y; });
 }
 
 bool SiteTerrain::LeftOut(int i, int j) const
@@ -1826,6 +1872,20 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
             mesh.vertices.push_back(vertex);
         }
     }
+    // A point inside a cell, as the cell has it: its height and its normal blended from its corners -- for a cell cut round a hole.
+    const auto inside = [&](int i, int j, float x, float z)
+    {
+        const float u = std::clamp((x - (m_min.x + static_cast<float>(i) * kCell)) / kCell, 0.0f, 1.0f);
+        const float v = std::clamp((z - (m_min.y + static_cast<float>(j) * kCell)) / kCell, 0.0f, 1.0f);
+        const auto blend = [&](auto a, auto b, auto c, auto d) { return (a * (1.0f - u) + b * u) * (1.0f - v) + (c * (1.0f - u) + d * u) * v; };
+        const auto bedAt = [&](int ii, int jj) { return m_bed[static_cast<size_t>(jj) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(ii)]; };
+        MeshVertex vertex;
+        vertex.position = {x, blend(At(i, j), At(i + 1, j), At(i, j + 1), At(i + 1, j + 1)), z};
+        vertex.normal = glm::normalize(blend(VertexNormal(i, j), VertexNormal(i + 1, j), VertexNormal(i, j + 1), VertexNormal(i + 1, j + 1)));
+        vertex.uv = {x, z};
+        vertex.color = pack(Colour(x, z, vertex.normal, ground, rock, grown), blend(bedAt(i, j), bedAt(i + 1, j), bedAt(i, j + 1), bedAt(i + 1, j + 1)));
+        return vertex;
+    };
     for (int j = j0; j < j1; ++j)
     {
         for (int i = i0; i < i1; ++i)
@@ -1835,12 +1895,65 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
             {
                 continue;
             }
-            // Two triangles, wound to face up.
-            const uint32_t a = static_cast<uint32_t>((j - j0) * across + (i - i0));
-            const uint32_t b = a + 1;
-            const uint32_t c = a + static_cast<uint32_t>(across);
-            const uint32_t d = c + 1;
-            mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
+            const glm::vec2 low = m_min + glm::vec2(static_cast<float>(i), static_cast<float>(j)) * kCell;
+            const glm::vec2 high = low + glm::vec2(kCell);
+            // Partly over one -- a stairwell's well, a cell in under a building -- cut round it: the rest of the cell drawn and stood
+            // on, none of it over the hole. (Whole cells only, the land lay half across a stair going down through it: the building's
+            // cells are three metres, the land's two, and a well's edge never fell on the land's -- you, 2026-11-29; FIX 763.)
+            std::vector<float> xs{low.x, high.x};
+            std::vector<float> zs{low.y, high.y};
+            for (const auto& [from, to] : m_holes)
+            {
+                if (from.x < high.x && to.x > low.x && from.y < high.y && to.y > low.y)
+                {
+                    for (const float x : {from.x, to.x})
+                    {
+                        if (x > low.x && x < high.x)
+                        {
+                            xs.push_back(x);
+                        }
+                    }
+                    for (const float z : {from.y, to.y})
+                    {
+                        if (z > low.y && z < high.y)
+                        {
+                            zs.push_back(z);
+                        }
+                    }
+                }
+            }
+            if (xs.size() == 2 && zs.size() == 2)
+            {
+                // Two triangles, wound to face up.
+                const uint32_t a = static_cast<uint32_t>((j - j0) * across + (i - i0));
+                const uint32_t b = a + 1;
+                const uint32_t c = a + static_cast<uint32_t>(across);
+                const uint32_t d = c + 1;
+                mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
+                continue;
+            }
+            std::sort(xs.begin(), xs.end());
+            std::sort(zs.begin(), zs.end());
+            for (size_t zi = 0; zi + 1 < zs.size(); ++zi)
+            {
+                for (size_t xi = 0; xi + 1 < xs.size(); ++xi)
+                {
+                    if (xs[xi + 1] - xs[xi] < 1e-3f || zs[zi + 1] - zs[zi] < 1e-3f)
+                    {
+                        continue;
+                    }
+                    if (Holed({(xs[xi] + xs[xi + 1]) * 0.5f, (zs[zi] + zs[zi + 1]) * 0.5f}))
+                    {
+                        continue;
+                    }
+                    const uint32_t a = static_cast<uint32_t>(mesh.vertices.size());
+                    mesh.vertices.push_back(inside(i, j, xs[xi], zs[zi]));
+                    mesh.vertices.push_back(inside(i, j, xs[xi + 1], zs[zi]));
+                    mesh.vertices.push_back(inside(i, j, xs[xi], zs[zi + 1]));
+                    mesh.vertices.push_back(inside(i, j, xs[xi + 1], zs[zi + 1]));
+                    mesh.indices.insert(mesh.indices.end(), {a, a + 2, a + 1, a + 1, a + 2, a + 3});
+                }
+            }
         }
     }
     return mesh;

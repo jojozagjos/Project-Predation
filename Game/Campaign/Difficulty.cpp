@@ -11,47 +11,58 @@ Read Rate(const Inputs& inputs)
 {
     // Each thing adds to the score, and says why; the rating is the score rounded, one to five.
     std::vector<std::pair<float, std::string>> parts;
+    // Said as a crew would put it, not as scores (you, 2026-11-24; PROGRESSION_PLAN Q4, FIX 757): the work, what lives there as far
+    // as the sensors can tell, the ground and its weather, how far out.
     // (No work there: nothing but looking round it -- the place itself is all that makes it hard.)
     if (!inputs.work)
     {
-        parts.push_back({0.2f, "No contract: only looking round"});
+        parts.push_back({0.2f, "No contract: a look round only"});
     }
     else switch (inputs.kind)
     {
-    case SitePlan::SiteKind::Survey: parts.push_back({0.6f, "Survey: readings out in the open"}); break;
-    case SitePlan::SiteKind::Signal: parts.push_back({1.0f, "Signal: a transmitter to find and shut down"}); break;
-    case SitePlan::SiteKind::Station: parts.push_back({1.8f, "Station: power and life support to restore inside"}); break;
-    case SitePlan::SiteKind::Wreck: parts.push_back({1.6f, "Wreck: unstable ground and a hull to search"}); break;
-    case SitePlan::SiteKind::Facility: parts.push_back({1.4f, "Facility: data to recover from inside"}); break;
+    case SitePlan::SiteKind::Survey: parts.push_back({0.6f, "The work: readings out in the open"}); break;
+    case SitePlan::SiteKind::Signal: parts.push_back({1.0f, "The work: a transmitter to find and shut down"}); break;
+    case SitePlan::SiteKind::Station: parts.push_back({1.8f, "The work: a station's power and air to get running"}); break;
+    case SitePlan::SiteKind::Wreck: parts.push_back({1.6f, "The work: a wreck to search, on bad ground"}); break;
+    case SitePlan::SiteKind::Facility: parts.push_back({1.4f, "The work: data to bring out from inside"}); break;
     }
     if (!inputs.charted)
     {
-        parts.push_back({0.5f, "Uncharted: little known of the place"});
+        parts.push_back({0.5f, "Uncharted: no plan of the place"});
     }
+    // What lives there: only as plainly as the sensors can say -- never everything.
     if (!inputs.threatKnown)
     {
-        parts.push_back({0.4f, "Threat unknown: the sensors cannot read it"});
+        parts.push_back({0.4f, "What lives there: unknown -- the sensors cannot read it"});
     }
     else if (inputs.signs >= 0.65f)
     {
-        parts.push_back({1.6f, "Threat high: plain signs of the organism"});
+        parts.push_back({1.6f, "What lives there: plain signs, all over"});
     }
     else if (inputs.signs >= 0.35f)
     {
-        parts.push_back({0.8f, "Threat moderate"});
+        parts.push_back({0.8f, "What lives there: signs of something, scattered"});
+    }
+    else
+    {
+        parts.push_back({0.0f, "What lives there: little sign of anything"});
     }
     // Further from home, whatever lives there is bigger and harder to kill (SiteFauna; you, 2026-11-15).
     if (inputs.farOut >= 0.6f)
     {
-        parts.push_back({0.6f, "Far from home: what lives out here is stronger"});
+        parts.push_back({0.6f, "Deep out: what lives this far out is bigger and stronger"});
     }
     else if (inputs.farOut >= 0.35f)
     {
-        parts.push_back({0.3f, "Further out: tougher things live here"});
+        parts.push_back({0.3f, "On the frontier: tougher things live here"});
+    }
+    else
+    {
+        parts.push_back({0.0f, "Close to home"});
     }
     if (inputs.weather >= 0.7f)
     {
-        parts.push_back({0.9f, "Severe weather"});
+        parts.push_back({0.9f, "Storm season: the worst of its weather"});
     }
     else if (inputs.weather >= 0.35f)
     {
@@ -63,11 +74,11 @@ Read Rate(const Inputs& inputs)
     }
     if (inputs.temperature <= -60.0f || inputs.temperature >= 60.0f)
     {
-        parts.push_back({0.4f, inputs.temperature < 0.0f ? "Extreme cold" : "Extreme heat"});
+        parts.push_back({0.4f, inputs.temperature < 0.0f ? "Bitter cold" : "Fierce heat"});
     }
     if (inputs.night)
     {
-        parts.push_back({0.3f, "Night there now"});
+        parts.push_back({0.3f, "Dark there now"});
     }
 
     float score = 0.0f;

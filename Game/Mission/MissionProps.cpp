@@ -918,7 +918,6 @@ void MissionProps::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem&
     m_secured = false;
     m_hovered = Entity{};
     m_survey.clear();
-    m_openMarker = -1;
     m_rack = RackBay{};
     m_donor = DonorBay{};
     m_plant = Plant{};
@@ -1352,21 +1351,6 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
         target = m_donor.at + m_donor.turn * glm::vec3(0.0f, -0.02f, 0.0f);
         eye = m_donor.at + m_donor.turn * glm::vec3(0.0f, 0.22f, -0.68f);
         return true;
-    case Device::Marker:
-    {
-        if (m_openMarker < 0 || m_openMarker >= static_cast<int>(m_survey.size()))
-        {
-            return false;
-        }
-        // Stood in front of it, a little over it, its legs and their clamps and its head all in sight; or, knocked over, down at
-        // it lying there.
-        const SurveyMarker& one = m_survey[static_cast<size_t>(m_openMarker)];
-        const float fall = one.fall;
-        // (From a little over it, so its legs and their clamps are all in sight round the stake.)
-        target = one.foot + one.turn * glm::mix(glm::vec3(0.0f, 0.55f, 0.05f), glm::vec3(0.0f, 0.12f, 0.55f), fall);
-        eye = one.foot + one.turn * glm::mix(glm::vec3(0.25f, 1.75f, -1.05f), glm::vec3(0.0f, 1.25f, -0.55f), fall);
-        return true;
-    }
     case Device::None:
     case Device::ShipTerminal: break;
     }
@@ -1433,15 +1417,6 @@ MissionProps::Device MissionProps::DeviceOf(Entity entity) const
             }
         }
     }
-    if (m_openMarker >= 0 && m_openMarker < static_cast<int>(m_survey.size()))
-    {
-        const SurveyMarker& one = m_survey[static_cast<size_t>(m_openMarker)];
-        if (entity == one.stake || entity == one.switchBase || std::find(one.sleeves.begin(), one.sleeves.end(), entity) != one.sleeves.end() ||
-            std::find(one.clamps.begin(), one.clamps.end(), entity) != one.clamps.end())
-        {
-            return Device::Marker;
-        }
-    }
     if (m_fuseBox.built)
     {
         const auto carrier = [&](const Moving& part) { return part.entity == entity; };
@@ -1474,18 +1449,6 @@ bool MissionProps::Workable(Device device, const MissionState& state) const
     case Device::Pump: return m_plant.built && (state.stage == MissionState::Stage::Find || state.stage == MissionState::Stage::Downloading) && state.primed < MissionSpec::kPrimeStrokes;
     case Device::Valves: return m_plant.built && (state.stage == MissionState::Stage::Find || state.stage == MissionState::Stage::Downloading);
     case Device::Donor: return m_donor.built && state.stage == MissionState::Stage::Find && (state.rack & MissionState::kDonorTaken) == 0u;
-    case Device::Marker:
-    {
-        // Something to do at it: not set up, or knocked over -- or, its reading taken, to be packed up. (Working and still reading:
-        // nothing; whoever set it up steps back from it.)
-        if (m_openMarker < 0 || m_openMarker >= state.markers || state.stage == MissionState::Stage::None || state.stage == MissionState::Stage::Over)
-        {
-            return false;
-        }
-        const MissionState::Marker& one = state.survey[static_cast<size_t>(m_openMarker)];
-        const bool planted = (one.setup & MissionState::kPlanted) != 0u;
-        return planted && (!MissionRules::MarkerWorking(one) || ((state.readings >> m_openMarker) & 1u) != 0u);
-    }
     case Device::None:
     case Device::ShipTerminal: break;
     }
@@ -1617,17 +1580,16 @@ void MissionProps::BuildMarkers(Scene& scene, MeshLibrary& meshes, InteractionSy
             one.sleeves[l] = Part(scene, "survey_sleeve", sleeveMesh, kMarkerPaint, one.foot, one.turn, glm::vec3(0.0f));
             one.clamps[l] = Part(scene, "survey_clamp", clampMesh, kLeverMaterial, one.foot, one.turn, glm::vec3(0.0f));
             one.slides[l] = Part(scene, "survey_slide", slideMesh, kMarkerTube, one.foot, one.turn, glm::vec3(0.0f));
+            // (Worked as it stands, by whoever looks at the part and presses: no close-up -- FIX 759.)
             Control(interactions, one.sleeves[l], InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerLeg + leg,
-                    glm::vec3(0.0f), 1.9f, true);
+                    glm::vec3(0.0f), 2.2f, false);
             Control(interactions, one.clamps[l], InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerClamp + leg,
-                    glm::vec3(0.0f), 1.9f, true);
+                    glm::vec3(0.0f), 2.2f, false);
         }
         Control(interactions, one.stake, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerStake,
-                {0.0f, -0.15f, 0.0f}, 1.9f, true);
+                {0.0f, -0.15f, 0.0f}, 2.2f, false);
         Control(interactions, one.switchBase, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerSwitch,
-                glm::vec3(0.0f), 1.9f, true);
-        // Its head pressed: up close to it.
-        Control(interactions, one.head, InteractionKind::Device, kMarkerDevices + static_cast<int>(m), glm::vec3(0.0f), 2.4f);
+                glm::vec3(0.0f), 2.2f, false);
         for (const Entity part : {one.stake, one.collar, one.head, one.lamp, one.switchBase, one.lever, one.vial, one.ring, one.bubble})
         {
             SetVisible(scene, part, false);
@@ -1641,6 +1603,19 @@ void MissionProps::BuildMarkers(Scene& scene, MeshLibrary& meshes, InteractionSy
         }
         m_survey.push_back(one);
     }
+}
+
+bool MissionProps::MarkerPart(Entity entity) const
+{
+    for (const SurveyMarker& one : m_survey)
+    {
+        if (entity == one.stake || entity == one.switchBase || std::find(one.sleeves.begin(), one.sleeves.end(), entity) != one.sleeves.end() ||
+            std::find(one.clamps.begin(), one.clamps.end(), entity) != one.clamps.end())
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 void MissionProps::BuildCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const VehicleProp& shuttle, size_t markers)
@@ -1712,7 +1687,6 @@ void MissionProps::ShowMarkers(Scene& scene, InteractionSystem& interactions, co
         const bool taken = ((state.readings >> m) & 1u) != 0u;
         const bool working = MissionRules::MarkerWorking(marker);
         const int index = static_cast<int>(m);
-        const bool open = m_openMarker == index;
 
         // The point's flag: there until a marker is planted at it; pressed to plant one.
         SetVisible(scene, one.pin, !planted && !packed);
@@ -1736,8 +1710,6 @@ void MissionProps::ShowMarkers(Scene& scene, InteractionSystem& interactions, co
             // (Pushed in from where it was held, a quarter of a metre, as it is shown.)
             one.plant = planted ? 0.0f : -1.0f;
         }
-        Offer(interactions, one.head, live && planted && (fallen || !working || taken),
-              fallen ? "Stand up" : taken ? "Pack up" : "Set up", "marker");
         if (!planted)
         {
             continue;
@@ -1804,11 +1776,14 @@ void MissionProps::ShowMarkers(Scene& scene, InteractionSystem& interactions, co
             PlaceOn(scene, one.sleeves[l], foot, frame, hinge + down * (kSleeveLength * 0.5f), spin);
             PlaceOn(scene, one.clamps[l], foot, frame, hinge + down * kSleeveLength, spin);
             PlaceOn(scene, one.slides[l], foot, frame, hinge + down * (reach - kSlideLength * 0.5f), spin);
-            interactions.SetEnabled(one.sleeves[l], open && live && !fallen);
-            interactions.SetEnabled(one.clamps[l], open && live && !fallen && (marker.setup & (MissionState::kLegOut << leg)) != 0u);
+            // (Its legs not while it is reading -- a nudge would spoil it -- but folded again once its reading is taken, to pack it.)
+            const bool legOut = (marker.setup & (MissionState::kLegOut << leg)) != 0u;
+            const bool adjustable = live && !fallen && (!working || taken);
+            Offer(interactions, one.sleeves[l], adjustable, legOut ? "Fold" : "Kick out", "leg");
+            Offer(interactions, one.clamps[l], adjustable && !taken && legOut, "Lengthen", "leg");
         }
-        interactions.SetEnabled(one.stake, open && live && (fallen || MissionRules::MarkerPackable(state, index)));
-        interactions.SetEnabled(one.switchBase, open && live && !fallen);
+        Offer(interactions, one.stake, live && (fallen || MissionRules::MarkerPackable(state, index)), fallen ? "Stand up" : "Pack up", "marker");
+        Offer(interactions, one.switchBase, live && !fallen, on ? "Switch off" : "Switch on", "marker");
 
         // Its lamp: dark while off; switched on, a quick amber blink while it cannot read (its legs, its level, fallen); blue and slow
         // while it waits for enough others; a bright blink each second while it reads; and steady once its reading is taken.

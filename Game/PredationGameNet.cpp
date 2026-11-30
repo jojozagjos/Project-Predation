@@ -81,6 +81,12 @@ void PredationGame::ServeClientRequests()
 
     for (const NetHost::InteractRequest& request : m_host.TakeInteractRequests())
     {
+        // Going up to a device, or stepping away from it: who is at it, one at a time (FIX 759). Its own rules, not a reach.
+        if (request.kind == static_cast<uint8_t>(InteractionKind::Device))
+        {
+            HoldDevice(request.index & 0x3Fu, request.player, (request.index & 0x40u) == 0u);
+            continue;
+        }
         // Every kind there is, up to the deploy button. (And a lift's buttons, whose kind came long after.)
         if (request.kind > static_cast<uint8_t>(InteractionKind::Deploy) && request.kind != static_cast<uint8_t>(InteractionKind::Lift) &&
             request.kind != static_cast<uint8_t>(InteractionKind::Seat) && request.kind != static_cast<uint8_t>(InteractionKind::Deposit))
@@ -114,7 +120,8 @@ void PredationGame::ServeClientRequests()
         const bool ownSeat = kind == InteractionKind::Seat && m_seats[static_cast<size_t>(request.index % kSeats)] == request.player;
         if (!ownSeat && glm::distance(focus, from) > target->range + 1.0f)
         {
-            PRED_LOG_DEBUG(Network, "Player {} asked for something out of reach", request.player);
+            PRED_LOG_DEBUG(Network, "Player {} asked for something out of reach: {:.1f} m from it at {:.1f} {:.1f} {:.1f} (its reach {:.1f})", request.player,
+                           glm::distance(focus, from), from.x, from.y, from.z, target->range);
             continue;
         }
         PerformInteraction(kind, request.index, request.player);
@@ -343,12 +350,20 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
         WorldEventMessage facility;
         facility.kind = WorldEventKind::FacilityChanged;
         facility.item = m_facility.Seed();
+        facility.amount = ComplicationBudget();
         facility.quiet = true;
         m_host.SendTo(player, facility);
     }
     // And how the mission stands on it: the power, the download, a launch counting down. And where everybody is.
     BroadcastMission(true, player);
     BroadcastSurvey(true, player);
+    for (int device = 0; device < static_cast<int>(m_deviceHolder.size()); ++device)
+    {
+        if (m_deviceHolder[static_cast<size_t>(device)] != 0)
+        {
+            SendDeviceHolder(device, player);
+        }
+    }
     BroadcastTerminal(player);
     BroadcastSeats(player);
     // How much is left in each deposit out on the site.
@@ -701,6 +716,18 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         }
         break;
 
+    case WorldEventKind::DeviceHeld:
+        ApplyDeviceHeld(event.index, event.player);
+        break;
+
+    case WorldEventKind::GiantSound:
+        if (const auto found = m_soundKeys.find(event.item); found != m_soundKeys.end())
+        {
+            PlayGiant(found->second, event.position, event.amount, event.direction.x);
+            PRED_LOG_DEBUG(Audio, "The host's giant: {}", found->second);
+        }
+        break;
+
     case WorldEventKind::Cinematic:
         // The host has started one (or stopped it): the same one, from the same moment, here.
         if (!event.flag)
@@ -708,19 +735,12 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             StopCinematic(true);
             break;
         }
-        for (const auto& [name, cinematic] : m_cinematics)
+        for (const auto& entry : m_cinematics)
         {
-            if (SoundKey(name) == event.item)
+            if (SoundKey(entry.first) == event.item)
             {
-                ParkVehicles();
                 // (Filmed only when the host's is: a developer playing one to look at it.)
-                m_cineFilm = event.flag2;
-                if (m_cineFilm)
-                {
-                    CloseOverlays();
-                }
-                m_cine.Play(cinematic, CinematicBindingsNow(), m_scene, m_app->GetMeshes(), *this, event.amount);
-                m_cineHandBack = 0.0f;
+                StartCinematic(entry.first, event.amount, event.flag2, false);
                 break;
             }
         }
@@ -771,6 +791,8 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
     case WorldEventKind::FacilityChanged:
         // The host has built another facility: the same one, here, from the same seed -- and from the same campaign: whatever of it
         // has come applied first (it was sent first, but taken only later in the frame).
+        m_hostBudget = event.amount;
+        m_hostBudgetSet = true;
         if (event.item != m_facility.Seed())
         {
             for (NetClient::Document& document : m_client.TakeDocuments())

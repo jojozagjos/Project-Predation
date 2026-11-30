@@ -807,15 +807,25 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                     CHECK(reach.y >= SiteTerrain::kFar - 1.0f);
                 }
 
-                // Every cell drawn, once -- but those left out under buildings with basements.
+                // Every cell drawn -- but those left out under buildings with basements; those partly over a hole cut round it, into more
+                // pieces (FIX 763) -- and nothing drawn over a hole.
                 size_t triangles = 0;
+                size_t overHoles = 0;
                 for (int cz = 0; cz < terrain.Chunks(); ++cz)
                 {
                     for (int cx = 0; cx < terrain.Chunks(); ++cx)
                     {
-                        triangles += terrain.Mesh(cx, cz, glm::vec3(0.5f), glm::vec3(0.3f)).indices.size() / 3;
+                        const MeshData piece = terrain.Mesh(cx, cz, glm::vec3(0.5f), glm::vec3(0.3f));
+                        triangles += piece.indices.size() / 3;
+                        for (size_t t = 0; t + 2 < piece.indices.size(); t += 3)
+                        {
+                            const glm::vec3 middle = (piece.vertices[piece.indices[t]].position + piece.vertices[piece.indices[t + 1]].position +
+                                                      piece.vertices[piece.indices[t + 2]].position) / 3.0f;
+                            overHoles += terrain.Holed({middle.x, middle.z}) ? 1 : 0;
+                        }
                     }
                 }
+                CHECK(overHoles == 0);
                 const size_t cells = static_cast<size_t>(std::lround(terrain.Extent() / SiteTerrain::kCell));
                 size_t leftOut = 0;
                 for (int j = 0; j < static_cast<int>(cells); ++j)
@@ -825,7 +835,7 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                         leftOut += terrain.LeftOut(i, j) ? 1 : 0;
                     }
                 }
-                CHECK(triangles == (cells * cells - leftOut) * 2);
+                CHECK(triangles >= (cells * cells - leftOut) * 2);
 
                 // And the same everywhere from the same seed.
                 SiteTerrain again;

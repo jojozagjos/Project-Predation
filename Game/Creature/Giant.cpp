@@ -3854,7 +3854,9 @@ void Giant::TakeDamage(float amount, int byPlayer, float time, BodyHandle hit)
     {
         found->second = std::max(found->second, 1.0f);
     }
-    if (m_target < 0 && byPlayer >= 0)
+    // (Whoever it was after before: shot by somebody else, it turns on them -- unless it has somebody in its grip. Only ever on the first
+    // it was after, a client's rounds left it after the host: you, 2026-11-29, played together; FIX 762.)
+    if (byPlayer >= 0 && (m_target < 0 || m_holding < 0))
     {
         m_target = byPlayer;
         m_lastSeen = time;

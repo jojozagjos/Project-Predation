@@ -218,7 +218,7 @@ void PredationGame::UpdateGiant(float dt)
             // A leviathan's bite heard as it lands.
             if (blow.damage > 0.0f && m_giant->Kind() == GiantKind::Swimmer)
             {
-                PlayGiant("Creature/bite", blow.at, 1.0f, 0.5f);
+                ShareGiant("Creature/bite", blow.at, 1.0f, 0.5f);
             }
             if (blow.damage > 0.0f)
             {
@@ -235,16 +235,16 @@ void PredationGame::UpdateGiant(float dt)
         if (m_giant->Kind() == GiantKind::Swimmer && !m_giant->Dead() && m_creatureClock >= m_giantMoanAt)
         {
             m_giantMoanAt = m_creatureClock + 18.0f + static_cast<float>(std::rand() % 22);
-            PlayGiant(std::rand() % 2 == 0 ? "Creature/call" : "Creature/growl", m_giant->Head(), 1.0f, 0.22f + 0.06f * static_cast<float>(std::rand() % 4) / 4.0f);
+            ShareGiant(std::rand() % 2 == 0 ? "Creature/call" : "Creature/growl", m_giant->Head(), 1.0f, 0.22f + 0.06f * static_cast<float>(std::rand() % 4) / 4.0f);
         }
         // Its rush heard, a roar coming at you through the water.
         if (m_giant->TakeRush())
         {
-            PlayGiant("Creature/lunge", m_giant->Head(), 1.0f, 0.4f);
+            ShareGiant("Creature/lunge", m_giant->Head(), 1.0f, 0.4f);
         }
         if (m_giant->TakeCall())
         {
-            PlayGiant("Creature/call", m_giant->Head(), 1.0f, m_giant->Kind() == GiantKind::Swimmer ? 0.3f : 0.38f);
+            ShareGiant("Creature/call", m_giant->Head(), 1.0f, m_giant->Kind() == GiantKind::Swimmer ? 0.3f : 0.38f);
         }
     }
     m_giant->Animate(world, m_creatureClock, dt);
@@ -341,6 +341,23 @@ void PredationGame::ReleaseGiantHold(const char* why)
     m_giantHeld = -1;
     PinPlayer(who, kNotHeld, m_giant ? m_giant->HoldPoint() : m_player.State().position, 0.0f);
     PRED_LOG_INFO(AI, "The giant let player {} go: {}", who, why);
+}
+
+void PredationGame::ShareGiant(const std::string& name, const glm::vec3& at, float gain, float pitch)
+{
+    // What the host's giant does is decided only there: its calls, its rush, its bite heard by everybody, as far off as it is here
+    // (you, 2026-11-29: none of its sounds heard playing together; FIX 762).
+    PlayGiant(name, at, gain, pitch);
+    if (m_sessionMode == SessionMode::Host)
+    {
+        WorldEventMessage event;
+        event.kind = WorldEventKind::GiantSound;
+        event.item = SoundKey(name);
+        event.position = at;
+        event.amount = gain;
+        event.direction.x = pitch;
+        m_host.Broadcast(event);
+    }
 }
 
 void PredationGame::PlayGiant(const std::string& name, const glm::vec3& at, float gain, float pitch)

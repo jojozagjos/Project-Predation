@@ -24,6 +24,7 @@ set(PRED_GAME_SOURCES
     PredationGamePlant.cpp
     PredationGameKinds.cpp
     PredationGameArmoury.cpp
+    PredationGameWorkshop.cpp
     PredationGameDiscovery.cpp
     PredationGameContracts.cpp
     PredationGameSeats.cpp

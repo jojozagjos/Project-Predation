@@ -291,6 +291,7 @@ public:
     void ApplyDamageTo(uint8_t playerId, float amount, const char* cause = "gunfire");
     void RespawnPlayer(uint8_t playerId, const glm::vec3& position);
     float HealthOf(uint8_t playerId) const;
+    float StaminaOf(uint8_t playerId) const;
 
     Transport* GetTransport() { return m_transport.get(); }
     const std::vector<RemotePlayerView>& Remotes() const { return m_views; }

@@ -52,19 +52,17 @@ public:
         Note,       // the note its code is written on, on a bench in another room: looked at close, nothing on it to work
         FuseBox,    // a faulted terminal's supply box, on the wall over its bench (Phase 5, repair)
         Cabinet,    // a cut feed's feeder cabinet, outside the building by a door (Phase 5, power routing)
-        Marker,     // a survey's marker, planted at its point (Phase 6): its legs, their clamps, its switch, its stake (OpenMarker: which)
         Rack,       // a server rack's drive bay, where the data is in one (Phase 6): its cover, its drive's sled and board, its port
         Donor,      // another rack's service hatch, a damaged drive's spare board in it (Phase 6)
         Filler,     // a plant's generator filler on a wall, its cap (Phase 6, the chain)
         Pump,       // its hand pump, its lever and its gauge
         Valves,     // its valves on their manifold, and the plate with their line-up
-        Beacon      // a beacon's control box on its mast: its knobs, its switch, its plate and readout (Phase 6)
+        Beacon,     // a beacon's control box on its mast: its knobs, its switch, its plate and readout (Phase 6)
+        Workshop    // (not a site's: an outpost's workshop on its landing field, PredationGame's own -- FIX 769)
     };
-    // A survey marker's head pressed (InteractionKind::Device): its payload this plus which marker.
-    static constexpr int kMarkerDevices = 32;
-    // Which survey marker is up close (Device::Marker); -1 none.
-    void OpenMarker(int marker) { m_openMarker = marker; }
-    int OpenedMarker() const { return m_openMarker; }
+    // Whether something is one of a survey marker's parts worked by hand (its legs, their clamps, its switch, its stake): worked as
+    // it stands, looked at and pressed -- no close-up (you, 2026-11-29; FIX 759).
+    bool MarkerPart(Entity entity) const;
     // A survey's crate in the shuttle (Phase 6): where its markers lie in it (their middles) and how they lie (the shuttle's turn:
     // along its cabin), for the game to put them there. Empty with no crate.
     const std::vector<glm::vec3>& CrateSlots() const { return m_crateSlots; }
@@ -360,7 +358,6 @@ private:
     std::vector<Outcrop> m_outcrops;
     glm::vec3 m_benchSpot{0.0f};
     glm::quat m_benchTurn{1.0f, 0.0f, 0.0f, 0.0f};
-    int m_openMarker = -1;
     // Its crate, on the shuttle's right-hand bench at the back: where the markers lie in it.
     std::vector<glm::vec3> m_crateSlots;
     glm::quat m_crateTurn{1.0f, 0.0f, 0.0f, 0.0f};

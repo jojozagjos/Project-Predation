@@ -63,6 +63,14 @@
       ]
     },
     {
+      "key": "tracker",
+      "name": "Tracker",
+      "blurb": "The objective tracker's screen: every place the mission wants that the crew knows of, not only the next.",
+      "tiers": [
+        {"cost": 1100, "cargo": {"res_copper": 2, "res_crystal": 1}, "says": "Shows every known place the mission wants, the next brightest."}
+      ]
+    },
+    {
       "key": "shuttle",
       "name": "Shuttle",
       "blurb": "How quickly the shuttle gets off the ground once its launch is started.",

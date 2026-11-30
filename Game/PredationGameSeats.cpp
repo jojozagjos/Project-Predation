@@ -359,6 +359,28 @@ void PredationGame::UpdateSeats(float dt)
             const auto taken = std::find(m_seats.begin(), m_seats.end(), remote.id);
             sit(avatar->body, taken == m_seats.end() ? -1 : static_cast<int>(taken - m_seats.begin()), true);
         }
+        // The host's copy of them held in their seat as the shuttle goes, as they hold themselves; and up, put where they get up, in
+        // the aisle beside it, as they put themselves. (Left where it was, the host's copy never came down in the shuttle, and they
+        // were pulled back to it on standing -- you, 2026-11-29: up in the middle of the shuttle; FIX 760.)
+        if (m_sessionMode != SessionMode::Host || remote.id >= kMaxPlayers)
+        {
+            continue;
+        }
+        const auto seated = std::find(m_seats.begin(), m_seats.end(), remote.id);
+        glm::vec3 eye;
+        glm::quat turn;
+        glm::vec3 stand;
+        if (seated != m_seats.end() && SeatPose(static_cast<int>(seated - m_seats.begin()), eye, turn, stand))
+        {
+            m_host.PinPlayer(remote.id, true, stand, 0.0f);
+            m_seatPinned[remote.id] = true;
+            m_seatPinnedAt[remote.id] = stand;
+        }
+        else if (m_seatPinned[remote.id])
+        {
+            m_seatPinned[remote.id] = false;
+            m_host.PinPlayer(remote.id, false, m_seatPinnedAt[remote.id] + glm::vec3(0.0f, 0.05f, 0.0f), 0.0f);
+        }
     }
 
     // The host: everybody up sitting in the hangar's shuttle with the ship over a site, and it sets out on its own.

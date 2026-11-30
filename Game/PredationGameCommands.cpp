@@ -142,6 +142,23 @@ void PredationGame::RegisterCommands()
                                     m_lookPitch = glm::radians(std::strtof(args[5].c_str(), nullptr));
                                 }
                                 PRED_LOG_INFO(Gameplay, "goto {:.2f} {:.2f} {:.2f}", at.x, at.y, at.z);
+                                // (The host takes everybody with it, a step apart -- a player's place is the host's to say: a client's own goto
+                                // is only on its screen. "all" last.)
+                                if (args.back() == "all" && m_sessionMode == SessionMode::Host)
+                                {
+                                    float side = 0.0f;
+                                    for (const RemotePlayerView& remote : m_host.Remotes())
+                                    {
+                                        side += 0.8f;
+                                        const glm::vec3 place = at + glm::vec3(side, 0.0f, 0.0f);
+                                        m_host.RespawnPlayer(remote.id, place);
+                                        WorldEventMessage event;
+                                        event.kind = WorldEventKind::PlayerRespawned;
+                                        event.player = remote.id;
+                                        event.position = place;
+                                        m_host.Broadcast(event);
+                                    }
+                                }
                             });
 
     console.RegisterCommand(
@@ -1596,6 +1613,32 @@ void PredationGame::RegisterNetCommands()
                           m_cine.Active() ? m_cine.Playing().name.c_str() : "-", m_cine.Active() ? m_cine.Time() : 0.0f, m_mySeat, state.position.x,
                           state.position.y, state.position.z, state.alive ? "alive" : "dead", m_campaign.clock);
             std::string all = line;
+            // (And what lies in the shuttle, by item, and how the mission and a survey stand -- to compare the machines' shares of it.)
+            if (m_facility.Built())
+            {
+                std::map<std::string, int> kit;
+                for (const WorldObjects::Pickup& pickup : m_world.Pickups())
+                {
+                    const Transform* where = pickup.alive ? m_scene.GetTransform(pickup.entity) : nullptr;
+                    const ItemDefinition* item = m_items.Get(pickup.item);
+                    if (where != nullptr && item != nullptr && m_facility.Shuttle().Aboard(where->position))
+                    {
+                        kit[item->key] += std::max(pickup.count, 1);
+                    }
+                }
+                all += "; shuttle kit";
+                for (const auto& [key, count] : kit)
+                {
+                    all += " " + key + ":" + std::to_string(count);
+                }
+                all += "; mission stage " + std::to_string(static_cast<int>(m_mission.stage)) + " progress " + std::to_string(m_mission.progress) +
+                       " markers " + std::to_string(m_mission.markers) + " readings " + std::to_string(m_mission.readings);
+                for (int m = 0; m < m_mission.markers; ++m)
+                {
+                    all += " m" + std::to_string(m) + "=" + std::to_string(m_mission.survey[static_cast<size_t>(m)].setup) + "/" +
+                           std::to_string(m_mission.survey[static_cast<size_t>(m)].read);
+                }
+            }
             // (And the giant, as drawn here: where it is, its head, a strand's end -- to put beside the other machines'.)
             if (m_giant)
             {

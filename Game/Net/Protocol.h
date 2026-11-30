@@ -158,6 +158,11 @@ enum class WorldEventKind : uint8_t
     // Something of a player's (`player`) used up in the world by the host -- a marker planted, a board fitted, a copy unit connected
     // (`item`): out of that player's hands, on their own machine.
     ItemSpent,
+    // Who is at a device worked up close (`index`, MissionProps::Device): `player`, or 15 for nobody -- one at a time (FIX 759).
+    DeviceHeld,
+    // A giant's or a leviathan's sound (`item`, a sound's key) where it made it (`position`), its gain (`amount`) and pitch
+    // (`direction.x`): heard a long way off, as the host hears it (FIX 762).
+    GiantSound,
     Count
 };
 
