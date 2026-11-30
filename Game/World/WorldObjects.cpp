@@ -552,6 +552,8 @@ int WorldObjects::AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phy
     // In its own frame: it is turned with it (turned here too, a locker facing any way but one had its focus to the side
     // or behind it).
     interactable.focusOffset = glm::vec3(0.0f, 0.1f, -0.4f);
+    interactable.own = spot.bodies;
+    interactable.own.push_back(m_doors[static_cast<size_t>(spot.doorIndex)].body);
     interactions.Register(interactable);
     return index;
 }

@@ -167,7 +167,9 @@ const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scen
         // Do not offer something through a wall. The trace stops slightly short so the object's own
         // collision does not count as blocking it.
         const RayHit blocked = physics.RayCast(eye, toPoint / distance, distance - 0.15f);
-        if (blocked)
+        // (Nor what is in the way only right at it -- the rock round a core in its drilled hole, the bench a thing lies against: from
+        // anywhere but straight above, a core sunk in the rock was never offered -- FIX 778.)
+        if (blocked && distance - blocked.distance > 0.45f && std::find(interactable.own.begin(), interactable.own.end(), blocked.body) == interactable.own.end())
         {
             continue;
         }

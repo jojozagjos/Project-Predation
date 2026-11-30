@@ -128,6 +128,8 @@ public:
             // A mine's workings (FacilityLayout::workings): the rock round them, and the floor of its drives.
             Rock,
             RockFloor,
+            // Its walls' and roof's boxes, felt only: what is seen of them is their rough faces (FacilityMap's RockFaces; FIX 776).
+            RockShell,
             // A bunker's roof where nothing of it stands over it (FacilityLayout::Massing::Buried): the site's own ground, drawn in its
             // ground's material (FacilityMap::SetEarth), so the land runs on over it.
             Earth
@@ -143,7 +145,7 @@ public:
         {
             return kind == Kind::Floor || kind == Kind::Ceiling || kind == Kind::Wall || kind == Kind::Duct || kind == Kind::Fill ||
                    kind == Kind::Cladding || kind == Kind::Sill || kind == Kind::Roofing || kind == Kind::Foundation || kind == Kind::Rock ||
-                   kind == Kind::RockFloor || kind == Kind::Earth;
+                   kind == Kind::RockFloor || kind == Kind::RockShell || kind == Kind::Earth;
         }
     };
 

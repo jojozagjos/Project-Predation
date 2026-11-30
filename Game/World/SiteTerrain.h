@@ -144,6 +144,9 @@ public:
     bool LeftOut(int i, int j) const;
     // Whether a point (x, z) is over a hole left in the ground: no ground is drawn or stood on there (FIX 763).
     bool Holed(const glm::vec2& at) const;
+    // Whether a point is over a cave's mouth in the open, or within `pad` of where the ground is left out round it: nothing
+    // scattered there -- it would stand over the hole (FIX 772; not by Wildness, which colours the ground too).
+    bool NearOpening(float x, float z, float pad) const;
     // Where the ground is left out over each cave's mouth in the open, for its rock to be made there instead (FIX 768): by cave, its
     // lowest and highest corner; nought to nought where it has none.
     const std::vector<std::pair<glm::vec2, glm::vec2>>& CaveOpenings() const { return m_openings; }

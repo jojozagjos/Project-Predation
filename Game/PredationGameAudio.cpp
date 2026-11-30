@@ -331,6 +331,16 @@ float PredationGame::OcclusionAt(const glm::vec3& at) const
         return 0.0f;
     }
     const bool over = blocked(m_renderEye + glm::vec3(0.0f, 0.8f, 0.0f), source + glm::vec3(0.0f, 0.8f, 0.0f));
+    // Through the earth: one under the ground (a cave, a basement) and the other out over it, the line between them through it.
+    if (m_facility.Built() && m_map == MapChoice::Facility)
+    {
+        const SiteTerrain& ground = m_facility.Terrain();
+        const auto under = [&](const glm::vec3& p) { return p.y < ground.Height(p.x, p.z) - 1.5f; };
+        if (under(source) != under(m_renderEye))
+        {
+            return 1.9f;
+        }
+    }
     return over ? 1.0f : 0.5f;
 }
 

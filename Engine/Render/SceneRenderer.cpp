@@ -1089,7 +1089,7 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
     // Only what can be seen. Everything in the world was drawn every frame -- every room of every map,
     // every patch of a nest behind the player -- and each piece weighed every light in the level.
     scene.ForEachMeshRenderer(
-        [&](Entity, const Transform& transform, const MeshRenderer& renderer)
+        [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
         {
             const Mesh* mesh = meshes.Get(renderer.mesh);
             if (mesh == nullptr || !mesh->IsValid())
@@ -1126,6 +1126,12 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
                 return;
             }
             SubmitMesh(view, *mesh, renderer.material, model, state);
+            if (m_byName)
+            {
+                auto& [draws, triangles] = m_stats.byName[scene.Name(entity)];
+                ++draws;
+                triangles += mesh->indexCount / 3;
+            }
         });
     m_cullEnabled = false;
     m_regionEnabled = false;

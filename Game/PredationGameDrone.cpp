@@ -141,6 +141,45 @@ void PredationGame::RegisterDroneCommands()
                                 m_lookYaw = std::atan2(climb.x, -climb.y);
                                 m_lookPitch = glm::radians(15.0f);
                             });
+    console.RegisterCommand("site_workings", "Stand in a mine's workings, at a corner or a bend of its track if it has one, looking along it: "
+                            "site_workings [nth]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                // (For looking at its rails and rock: the nth cell of corridor there with drives one cell wide two ways at
+                                // right angles -- a corner -- or else any one cell wide.)
+                                const int wanted = args.size() >= 2 ? std::atoi(args[1].c_str()) : 0;
+                                int seen = 0;
+                                for (const FacilityLayout& building : m_facility.Plan().buildings)
+                                {
+                                    const int f = building.workings;
+                                    if (f < 0)
+                                    {
+                                        continue;
+                                    }
+                                    const auto corridor = [&](int x, int z)
+                                    { return x >= 0 && z >= 0 && x < building.width && z < building.depth && building.At(f, x, z) == FacilityLayout::Cell::Corridor; };
+                                    for (int z = 0; z < building.depth; ++z)
+                                    {
+                                        for (int x = 0; x < building.width; ++x)
+                                        {
+                                            const bool corner = corridor(x, z) && corridor(x + 1, z) && corridor(x, z + 1) && !corridor(x + 1, z + 1) &&
+                                                                !corridor(x - 1, z) && !corridor(x, z - 1);
+                                            if (!corner || seen++ != wanted)
+                                            {
+                                                continue;
+                                            }
+                                            // Back down the +z arm, looking at the corner (towards -z).
+                                            const glm::vec3 at = FacilityMap::ToWorld(building, f, glm::vec2(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 3.2f));
+                                            m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
+                                            m_lookYaw = 0.0f;
+                                            m_lookPitch = glm::radians(-28.0f);
+                                            m_app->GetConsole().Print("A corner of the workings at " + std::to_string(at.x) + " " + std::to_string(at.z));
+                                            return;
+                                        }
+                                    }
+                                }
+                                m_app->GetConsole().PrintError("No corner of a mine's workings here (" + std::to_string(seen) + " found).");
+                            });
     console.RegisterCommand("site_ladder", "Stand in front of one of the site's ladders, facing it: site_ladder <ladder> [top]",
                             [this](const std::vector<std::string>& args)
                             {

@@ -7,6 +7,7 @@
 #include "Engine/Core/Loading.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Mesh.h"
+#include "Engine/Render/Sdf.h"
 #include "Engine/Render/MeshSimplify.h"
 #include "Engine/Render/Primitives.h"
 #include "Engine/Render/SurfaceNets.h"
@@ -100,6 +101,116 @@ uint32_t Mix(uint32_t a, uint32_t b)
 }
 
 // A colour for a vertex (MeshVertex::color: linear, opaque).
+// A windsock (FIX 777, you: the cone on the stick not realistic, never changing with the weather, through its pole): its arm out from
+// the swivel at the pole's top to the ring its mouth is held open by, and the sock of cloth -- orange and white bands, narrowing --
+// bending along its length under its own weight: hanging off the ring in a calm, out straight and full in a strong wind, a ripple
+// running down it and its tail swinging as it gusts. Inside and out (it is a tube, seen into from in front). The same number of
+// points every time, in new places: a mesh made once and moved (MeshLibrary::UpdateDynamic). In the world, from `pivot`.
+uint32_t PaintVertex(const glm::vec3& c);
+
+MeshData SockShape(const glm::vec3& pivot, float angle, float strength, float seconds)
+{
+    constexpr int kRings = 12;
+    constexpr int kSides = 12;
+    constexpr float kLength = 2.3f;
+    constexpr float kMouth = 0.3f;
+    constexpr float kTail = 0.11f;
+    constexpr float kArm = 0.42f;
+    const float filled = std::clamp(strength, 0.0f, 1.0f);
+    const glm::vec3 out{std::cos(angle), 0.0f, std::sin(angle)};
+    const glm::vec3 side{-out.z, 0.0f, out.x};
+    MeshData mesh;
+    const auto add = [&](const glm::vec3& p, const glm::vec3& n, uint32_t colour)
+    {
+        MeshVertex v;
+        v.position = p;
+        v.normal = n;
+        v.color = colour;
+        mesh.vertices.push_back(v);
+        return static_cast<uint32_t>(mesh.vertices.size() - 1);
+    };
+    const uint32_t steel = PaintVertex(glm::vec3(0.16f, 0.17f, 0.18f));
+    // The arm, a thin square bar from the swivel out to the ring's top.
+    const glm::vec3 mouth = pivot + out * kArm - glm::vec3(0.0f, kMouth * 0.15f, 0.0f);
+    {
+        const glm::vec3 from = pivot;
+        const glm::vec3 to = mouth + glm::vec3(0.0f, kMouth, 0.0f) * 0.85f;
+        const glm::vec3 a = glm::normalize(to - from);
+        const glm::vec3 u = glm::normalize(glm::cross(a, side)) * 0.02f;
+        const glm::vec3 w = side * 0.02f;
+        const glm::vec3 corners[4] = {u + w, -u + w, -u - w, u - w};
+        const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+        for (int k = 0; k < 4; ++k)
+        {
+            add(from + corners[k], glm::normalize(corners[k]), steel);
+            add(to + corners[k], glm::normalize(corners[k]), steel);
+        }
+        for (uint32_t k = 0; k < 4; ++k)
+        {
+            const uint32_t n = (k + 1) % 4;
+            mesh.indices.insert(mesh.indices.end(), {base + k * 2, base + n * 2, base + k * 2 + 1, base + k * 2 + 1, base + n * 2, base + n * 2 + 1});
+        }
+    }
+    // The spine of the sock: from the ring's middle, each length of it bending further down than the one before -- how far down by how
+    // little wind fills it -- and swinging aside with the gusts, the more towards its tail.
+    std::vector<glm::vec3> spine(static_cast<size_t>(kRings + 1));
+    std::vector<glm::vec3> along(static_cast<size_t>(kRings + 1));
+    spine[0] = mouth;
+    const float sag = glm::mix(1.45f, 0.06f, std::sqrt(filled)); // radians down at its tail, from the line out of the ring
+    for (int i = 0; i <= kRings; ++i)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(kRings);
+        const float down = sag * (0.15f + 0.85f * t * t) + 0.05f * filled * std::sin(seconds * 6.1f - t * 5.0f) * t;
+        const float swing = (0.08f + 0.12f * (1.0f - filled)) * std::sin(seconds * 1.9f + t * 2.0f) * t + 0.06f * filled * std::sin(seconds * 8.3f - t * 7.0f) * t;
+        const glm::vec3 way = glm::normalize(out * std::cos(down) * std::cos(swing) + side * std::sin(swing) - glm::vec3(0.0f, std::sin(down), 0.0f));
+        along[static_cast<size_t>(i)] = way;
+        if (i > 0)
+        {
+            spine[static_cast<size_t>(i)] = spine[static_cast<size_t>(i - 1)] + way * (kLength / static_cast<float>(kRings));
+        }
+    }
+    // Its rings round the spine: narrowing to the tail, and -- the less wind in it -- flattened and pinched, the cloth not held open.
+    const uint32_t outside = static_cast<uint32_t>(mesh.vertices.size());
+    for (int i = 0; i <= kRings; ++i)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(kRings);
+        const glm::vec3 way = along[static_cast<size_t>(i)];
+        const glm::vec3 u = glm::normalize(glm::cross(way, side));
+        const glm::vec3 v = glm::normalize(glm::cross(u, way));
+        const float ripple = 1.0f + 0.06f * filled * std::sin(t * 11.0f - seconds * 10.0f);
+        const float open = i == 0 ? 1.0f : glm::mix(0.35f, 1.0f, std::sqrt(filled));
+        const float radius = glm::mix(kMouth, kTail, t) * ripple;
+        // (Five bands, orange and white, the ring at its mouth dark metal.)
+        const int band = std::min(static_cast<int>(t * 5.0f), 4);
+        const uint32_t colour = i == 0 ? steel : PaintVertex(band % 2 == 0 ? glm::vec3(0.95f, 0.36f, 0.06f) : glm::vec3(0.93f));
+        for (int s = 0; s < kSides; ++s)
+        {
+            const float a = glm::two_pi<float>() * static_cast<float>(s) / static_cast<float>(kSides);
+            const glm::vec3 radial = u * (std::cos(a) * radius * open) + v * (std::sin(a) * radius);
+            add(spine[static_cast<size_t>(i)] + radial, glm::normalize(radial), colour);
+        }
+    }
+    const uint32_t inside = static_cast<uint32_t>(mesh.vertices.size());
+    for (uint32_t k = outside; k < inside; ++k)
+    {
+        const MeshVertex v = mesh.vertices[k];
+        add(v.position, -v.normal, v.color);
+    }
+    for (int i = 0; i < kRings; ++i)
+    {
+        for (int s = 0; s < kSides; ++s)
+        {
+            const uint32_t a = static_cast<uint32_t>(i * kSides + s);
+            const uint32_t b = static_cast<uint32_t>(i * kSides + (s + 1) % kSides);
+            const uint32_t c = a + kSides;
+            const uint32_t d = b + kSides;
+            mesh.indices.insert(mesh.indices.end(), {outside + a, outside + c, outside + b, outside + b, outside + c, outside + d});
+            mesh.indices.insert(mesh.indices.end(), {inside + a, inside + b, inside + c, inside + b, inside + d, inside + c});
+        }
+    }
+    return mesh;
+}
+
 uint32_t PaintVertex(const glm::vec3& c)
 {
     const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
@@ -844,7 +955,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
     {
         return opens && at.x > opening.first.x - pad && at.x < opening.second.x + pad && at.z > opening.first.y - pad && at.z < opening.second.y + pad;
     };
-    constexpr float kApron = 1.4f; // how far past where the land is left out its rock runs on, just under it
+    constexpr float kApron = 2.5f; // how far past where the land is left out its rock runs on, just under it
     const auto field = [&](const glm::vec3& at)
     {
         const float ground = terrain.Height(at.x, at.z);
@@ -853,8 +964,21 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
             return -std::max(cave.Distance(at), at.y - (ground - 2.5f));
         }
         const float face = ground - (inOpening(at, 0.0f) ? 0.0f : 0.04f);
-        const float roof = inOpening(at, kApron) ? face : ground - 2.5f;
-        return std::max(-std::max(cave.Distance(at), at.y - roof), at.y - face);
+        // (The cave's roof let up to the ground over the mouth, and eased back down under it across the apron -- not in one step at its
+        // edge, which stood up as a straight wall of rock.)
+        float outside = 0.0f;
+        if (opens)
+        {
+            const float dx = std::max({opening.first.x - at.x, at.x - opening.second.x, 0.0f});
+            const float dz = std::max({opening.first.y - at.z, at.z - opening.second.y, 0.0f});
+            outside = std::sqrt(dx * dx + dz * dz);
+        }
+        const float roof = glm::mix(face, ground - 2.5f, glm::smoothstep(0.0f, kApron, outside));
+        // (Round the mouth the ground runs down into the way in over a metre or so, a lip, not a crease -- where they met sharp, the
+        // face was saw-toothed along it: you, 2026-11-29; FIX 772.)
+        constexpr float kLip = 1.6f;
+        const float below = std::min(-cave.Distance(at), roof - at.y); // (open: in the cave and under the ground)
+        return -Sdf::SmoothUnion(-below, face - at.y, kLip);
     };
     constexpr float kCellSize = 0.7f;
     // (Taken out over all of its mouth's ground, and up past it.)
@@ -2885,18 +3009,45 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             const MeshData far = SiteScatter::FarTrees(seed, m_look.biome, m_plan, m_terrain, growth * 0.5f, clearings);
             if (!far.indices.empty())
             {
-                const MeshHandle mesh = meshes.Upload(far, m_tag + "_far_trees");
-                m_meshHandles.push_back(mesh);
-                const Entity entity = scene.CreateMeshEntity("site_far_trees", Transform{}, mesh, Material::Diffuse(glm::vec3(1.0f), 0.85f));
-                if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+                // In blocks of ground three hundred metres across, each left out when it is out of sight: as one, all of them were drawn
+                // every frame -- a million and more triangles, most of them behind the eye (FIX 775).
+                constexpr float kBlock = 300.0f;
+                m_farTrees.clear();
+                std::map<std::pair<int, int>, MeshData> blocks;
+                std::map<std::pair<int, int>, std::map<uint32_t, uint32_t>> remap;
+                for (size_t t = 0; t + 2 < far.indices.size(); t += 3)
                 {
-                    renderer->castsShadow = false;
-                    renderer->blocksSky = false;
-                    renderer->farVisible = true;
+                    const glm::vec3& first = far.vertices[far.indices[t]].position;
+                    const std::pair<int, int> key{static_cast<int>(std::floor(first.x / kBlock)), static_cast<int>(std::floor(first.z / kBlock))};
+                    MeshData& block = blocks[key];
+                    std::map<uint32_t, uint32_t>& to = remap[key];
+                    for (size_t k = 0; k < 3; ++k)
+                    {
+                        const uint32_t from = far.indices[t + k];
+                        auto found = to.find(from);
+                        if (found == to.end())
+                        {
+                            found = to.emplace(from, static_cast<uint32_t>(block.vertices.size())).first;
+                            block.vertices.push_back(far.vertices[from]);
+                        }
+                        block.indices.push_back(found->second);
+                    }
                 }
-                m_entities.push_back(entity);
-                m_farTrees = entity;
-                PRED_LOG_INFO(Gameplay, "Site trees: {} near, {} far vertices", std::count_if(scattered.begin(), scattered.end(), [](const SiteScatter::Item& item) { return item.kind == SiteScatter::Kind::Tree; }), far.vertices.size());
+                for (const auto& [key, block] : blocks)
+                {
+                    const MeshHandle mesh = meshes.Upload(block, m_tag + "_far_trees_" + std::to_string(key.first) + "_" + std::to_string(key.second));
+                    m_meshHandles.push_back(mesh);
+                    const Entity entity = scene.CreateMeshEntity("site_far_trees", Transform{}, mesh, Material::Diffuse(glm::vec3(1.0f), 0.85f));
+                    if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+                    {
+                        renderer->castsShadow = false;
+                        renderer->blocksSky = false;
+                        renderer->farVisible = true;
+                    }
+                    m_entities.push_back(entity);
+                    m_farTrees.push_back(entity);
+                }
+                PRED_LOG_INFO(Gameplay, "Site trees: {} near, {} far vertices in {} blocks", std::count_if(scattered.begin(), scattered.end(), [](const SiteScatter::Item& item) { return item.kind == SiteScatter::Kind::Tree; }), far.vertices.size(), blocks.size());
             }
         }
         mark("far trees");
@@ -2954,7 +3105,14 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                                            : landmark.kind == Landmark::Kind::Crystals ? crystal
                                            : landmark.kind == Landmark::Kind::Mast ? hullDebris
                                                                                    : rockMaterial;
-                    builder.AddMesh("site_landmark", Transform{}, Landmark::Shape(landmark, &m_terrain), stone, false);
+                    // (Placed where it stands, its shape about that: given at the world's middle, every landmark of the world went into the one
+                    // batch there -- half a million triangles drawn every frame, never out of sight to leave out: FIX 775.)
+                    MeshData shape = Landmark::Shape(landmark, &m_terrain);
+                    for (MeshVertex& vertex : shape.vertices)
+                    {
+                        vertex.position -= landmark.at;
+                    }
+                    builder.AddMesh("site_landmark", Transform{landmark.at}, shape, stone, false);
                 }
                 PRED_LOG_INFO(Gameplay, "Site landmark: {} {:.0f} m at {:.0f} {:.0f} {:.0f}", Landmark::Name(landmark.kind), landmark.size, landmark.at.x,
                               landmark.at.y, landmark.at.z);
@@ -3891,26 +4049,13 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         builder.SetStructure(physics.NewOverlapGroup());
         builder.AddBox("site_windsock_pole", pole, {0.1f, 5.5f, 0.1f}, poleMaterial);
         builder.SetStructure(0);
-        MeshData sock;
-        constexpr int kBands = 4;
-        for (int band = 0; band < kBands; ++band)
-        {
-            const float t0 = static_cast<float>(band) / kBands;
-            const float t1 = static_cast<float>(band + 1) / kBands;
-            MeshData piece = Primitives::Frustum(glm::mix(0.32f, 0.12f, t0), glm::mix(0.32f, 0.12f, t1), 2.0f / kBands, 12);
-            const uint32_t colour = PaintVertex(band % 2 == 0 ? glm::vec3(0.95f, 0.38f, 0.08f) : glm::vec3(0.92f));
-            for (MeshVertex& vertex : piece.vertices)
-            {
-                vertex.position.y += -1.0f + (static_cast<float>(band) + 0.5f) * (2.0f / kBands);
-                vertex.color = colour;
-            }
-            sock.Append(piece, glm::mat4(1.0f));
-        }
-        const MeshHandle mesh = meshes.Upload(sock, m_tag + "_windsock");
+        m_windsockPivot = foot + glm::vec3(0.0f, 5.45f, 0.0f);
+        PRED_LOG_DEBUG(Gameplay, "Site windsock at {:.1f} {:.1f} {:.1f}", foot.x, foot.y, foot.z);
+        const MeshHandle mesh = meshes.CreateDynamic(SockShape(m_windsockPivot, 0.0f, 0.0f, 0.0f), m_tag + "_windsock");
         m_meshHandles.push_back(mesh);
-        m_windsock = scene.CreateMeshEntity("site_windsock", Transform{}, mesh, Material::Diffuse(glm::vec3(1.0f), 0.8f));
+        m_windsockMesh = mesh;
+        m_windsock = scene.CreateMeshEntity("site_windsock", Transform{}, mesh, Material::Diffuse(glm::vec3(1.0f), 0.85f));
         m_entities.push_back(m_windsock);
-        m_windsockPivot = foot + glm::vec3(0.0f, 5.35f, 0.0f);
     }
     // What stands out on the land round it (an outpost's): each stood on the lowest of the ground under it -- not levelled for it
     // -- all of it drawn as one, solid part by part.
@@ -4115,31 +4260,33 @@ void SiteMap::ShowFarLand(Scene& scene, const glm::vec3& eye, bool there)
     // (Anywhere over its sky -- Overhead: the shuttle comes in from forty-odd kilometres off. Only within the land's own reach of
     // its middle, it came on partway down, the trees and the ground round the site appearing all at once out of a bare plain.)
     const bool over = m_built && there && Overhead(eye);
-    for (const Entity far : {m_farLand, m_farTrees, m_farScatter})
+    std::vector<Entity> far{m_farLand, m_farScatter};
+    far.insert(far.end(), m_farTrees.begin(), m_farTrees.end());
+    for (const Entity each : far)
     {
-        if (MeshRenderer* renderer = scene.GetMeshRenderer(far))
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(each))
         {
             renderer->visible = over;
         }
     }
 }
 
-void SiteMap::PoseWindsock(Scene& scene, float angle, float strength, float seconds)
+void SiteMap::PoseWindsock(Scene& scene, MeshLibrary& meshes, float angle, float strength, float seconds)
 {
-    Transform* placed = m_windsock.IsValid() ? scene.GetTransform(m_windsock) : nullptr;
-    if (placed == nullptr)
+    if (!m_windsock.IsValid() || scene.GetTransform(m_windsock) == nullptr)
     {
         return;
     }
-    // Out downwind, drooping the less there is of it -- hanging nearly straight down in a calm, straight out in a stiff
-    // breeze -- and twitching as it gusts.
+    // Swung round on its swivel to point downwind, slowly (it lags the wind's turns), and the cloth shaped by how much of it there is.
     const float filled = std::clamp(strength, 0.0f, 1.0f);
-    const float turn = angle + 0.08f * filled * std::sin(seconds * 5.3f) + 0.05f * std::sin(seconds * 1.7f);
-    const float droop = (1.0f - filled) * 1.35f + 0.04f * filled * std::sin(seconds * 7.1f);
-    const glm::vec3 way{std::cos(turn) * std::cos(droop), -std::sin(droop), std::sin(turn) * std::cos(droop)};
-    placed->rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), way);
-    // Its narrow end (the frustum's +y) out along the way it points, its wide end at the pole.
-    placed->position = m_windsockPivot + way * 1.0f;
+    m_windsockTurn += std::remainder(angle - m_windsockTurn, glm::two_pi<float>()) * 0.04f;
+    const MeshData sock = SockShape(m_windsockPivot, m_windsockTurn + 0.06f * filled * std::sin(seconds * 3.7f), filled, seconds);
+    AABB bounds;
+    for (const MeshVertex& vertex : sock.vertices)
+    {
+        bounds.Expand(vertex.position);
+    }
+    meshes.UpdateDynamic(m_windsockMesh, sock.vertices, bounds);
 }
 
 glm::vec3 SiteMap::WithinRoam(const glm::vec3& at) const
@@ -4321,9 +4468,9 @@ MeshData SiteMap::CoverAround(const glm::vec3& eye, float detail) const
                 const float z = (static_cast<float>(pz) + hash(px, pz, static_cast<uint32_t>(i * 4 + 1))) * kPatch;
                 // On the site, on ground it could grow on (not too steep), thinning out towards what was levelled for buildings,
                 // pads and the ways between them, and none right up against them.
-                if (m_terrain.WaterDepth(x, z) > -0.1f || m_terrain.BedAt(x, z) > 0.4f)
+                if (m_terrain.WaterDepth(x, z) > -0.1f || m_terrain.BedAt(x, z) > 0.4f || m_terrain.NearOpening(x, z, 2.0f))
                 {
-                    continue; // (none growing in the water)
+                    continue; // (none growing in the water, nor over a cave's mouth)
                 }
                 const float wild = m_terrain.Wildness(x, z);
                 const float cut = 0.15f + 0.45f * hash(px, pz, static_cast<uint32_t>(i * 4 + 900));

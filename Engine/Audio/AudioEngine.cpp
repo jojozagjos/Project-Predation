@@ -161,7 +161,7 @@ void AudioEngine::SetVoiceOcclusion(VoiceId id, float occlusion)
     std::lock_guard lock(m_mutex);
     if (Voice* voice = FindVoice(id))
     {
-        voice->occlusion = std::clamp(occlusion, 0.0f, 1.0f);
+        voice->occlusion = std::clamp(occlusion, 0.0f, 2.0f);
     }
 }
 
@@ -312,7 +312,7 @@ VoiceId AudioEngine::Play(const PlayDesc& desc)
     voice.pitch = std::clamp(desc.pitch, 0.05f, 8.0f);
     voice.nearDistance = std::max(desc.nearDistance, 0.01f);
     voice.farDistance = std::max(desc.farDistance, voice.nearDistance + 0.01f);
-    voice.occlusion = std::clamp(desc.occlusion, 0.0f, 1.0f);
+    voice.occlusion = std::clamp(desc.occlusion, 0.0f, 2.0f);
     voice.helmet = desc.helmet;
     voice.reverbSend = desc.reverbSend >= 0.0f ? std::min(desc.reverbSend, 1.0f) : (desc.positioned ? 1.0f : 0.3f);
     m_voices.push_back(voice);
@@ -593,12 +593,15 @@ void AudioEngine::MixLocked(float* out, int frames)
         // (And under water or in vacuum, everything in the world dull, and quieter, whatever is in the way; not what is heard
         // in the helmet.)
         const float world = voice.helmet ? 0.0f : 1.0f;
-        const float muffle = std::max({voice.positioned ? voice.occlusionMixed : 0.0f, world * m_submergedMixed * 0.96f, world * m_vacuumMixed * 0.95f});
-        const float corner = 18000.0f * std::pow(700.0f / 18000.0f, muffle);
+        // (Past one, through the earth -- a cave or a basement heard from out on the ground, or the other way: far less of it, and only
+        // its lowest -- FIX 779: heard as if through a wall, it carried up through the ground far too well.)
+        const float buried = voice.positioned ? std::clamp(voice.occlusionMixed - 1.0f, 0.0f, 1.0f) : 0.0f;
+        const float muffle = std::max({voice.positioned ? std::min(voice.occlusionMixed, 1.0f) : 0.0f, world * m_submergedMixed * 0.96f, world * m_vacuumMixed * 0.95f});
+        const float corner = 18000.0f * std::pow(700.0f / 18000.0f, muffle) * (1.0f - 0.75f * buried);
         const float smooth = std::exp(-2.0f * 3.14159265f * corner / static_cast<float>(m_settings.sampleRate));
         const float through = 1.0f - world * (1.0f - (1.0f - 0.3f * m_submergedMixed) * (1.0f - 0.35f * m_vacuumMixed));
-        left *= (1.0f - 0.5f * muffle) * through;
-        right *= (1.0f - 0.5f * muffle) * through;
+        left *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
+        right *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
         // What goes to the room: as loud as the sound is where it is, not panned -- the room is all round.
         float send = voice.gain * (m_muted ? 0.0f : m_masterGain) * voice.reverbSend;
         if (voice.positioned)

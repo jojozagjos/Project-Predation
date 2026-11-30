@@ -1275,8 +1275,8 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
                 const float ground = Height(q.x, q.z);
                 if (q.y + passage.radius > ground - 2.6f && q.y - passage.radius < ground + 0.5f)
                 {
-                    lo = glm::min(lo, glm::vec2(q.x, q.z) - glm::vec2(passage.radius + 2.0f));
-                    hi = glm::max(hi, glm::vec2(q.x, q.z) + glm::vec2(passage.radius + 2.0f));
+                    lo = glm::min(lo, glm::vec2(q.x, q.z) - glm::vec2(passage.radius + 4.0f));
+                    hi = glm::max(hi, glm::vec2(q.x, q.z) + glm::vec2(passage.radius + 4.0f));
                 }
             }
         }
@@ -1784,15 +1784,19 @@ float SiteTerrain::Wildness(float x, float z) const
     // (And none on a road, nor on a trail worn between the pad and the doors: nothing grows there or lies about on it -- you, 2026-11-22:
     // trees and rocks should not be able to generate on the paths.)
     wild = std::min(wild, 1.0f - Worn(x, z));
-    // (Nothing stood in a cave's mouth in the open, nor right at its edge: FIX 768.)
+    return m_roads.empty() ? wild : std::min(wild, Smooth(1.0f, 5.0f, FromRoad(x, z)));
+}
+
+bool SiteTerrain::NearOpening(float x, float z, float pad) const
+{
     for (const auto& [lo, hi] : m_openings)
     {
-        if (hi.x > lo.x && x > lo.x - 2.0f && x < hi.x + 2.0f && z > lo.y - 2.0f && z < hi.y + 2.0f)
+        if (hi.x > lo.x && x > lo.x - pad && x < hi.x + pad && z > lo.y - pad && z < hi.y + pad)
         {
-            return 0.0f;
+            return true;
         }
     }
-    return m_roads.empty() ? wild : std::min(wild, Smooth(1.0f, 5.0f, FromRoad(x, z)));
+    return false;
 }
 
 bool SiteTerrain::Holed(const glm::vec2& at) const

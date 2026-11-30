@@ -2617,7 +2617,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 m_app->GetConsole().Print("Both hands are full: put the " + (big != nullptr ? big->name : std::string("load")) + " down first (drop).");
             }
         }
-        else if (HandsAreFree())
+        // (Not while working a screen or a device up close, a map or a panel: the wheel there scrolls it, not the belt -- you, 2026-11-29;
+        // FIX 771.)
+        else if (HandsAreFree() && !DeviceOpen() && !m_mapOpen && !m_loadoutOpen && !m_inventoryOpen && !ImGui::GetIO().WantCaptureMouse)
         {
             for (int slot = 0; slot < std::min(m_inventory.SlotCount(), 8); ++slot)
             {
@@ -2959,9 +2961,14 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // And the plants sway with it: the wind itself, gusting (Environment::wind).
         m_windClock += deltaSeconds;
         const float plantWind = falling ? static_cast<float>(PlaceConditions(here.Plan().sky.fogEnd).wind) * Weather::GustAt(m_windClock) : 0.0f;
-        // And the windsock by the pad, filled by it: straight out by eight metres a second.
-        m_facility.PoseWindsock(m_scene, windAngle, plantWind / 8.0f, m_windClock);
-        m_outpostGround.PoseWindsock(m_scene, windAngle, plantWind / 8.0f, m_windClock);
+        // And the windsock by the pad, filled by it: straight out by eight metres a second -- and by the weather, a storm or a blizzard
+        // filling it as the calm wind of a fine day does not (FIX 777).
+        const SiteMap::Look& sockLook = here.GetLook();
+        const Weather::Kind sockWeather = Weather::KindOf(sockLook.weather);
+        const float stormy = sockWeather == Weather::Kind::None ? 0.0f : std::clamp(sockLook.weatherAmount, 0.0f, 1.0f) * (sockWeather == Weather::Kind::Rain ? 6.0f : 9.0f);
+        const float sockWind = (plantWind + stormy * Weather::GustAt(m_windClock)) / 8.0f;
+        m_facility.PoseWindsock(m_scene, m_app->GetMeshes(), windAngle, sockWind, m_windClock);
+        m_outpostGround.PoseWindsock(m_scene, m_app->GetMeshes(), windAngle, sockWind, m_windClock);
         m_scene.GetEnvironment().wind = glm::vec2(std::cos(windAngle), std::sin(windAngle)) * plantWind;
         m_scene.GetEnvironment().windClock = m_windClock;
         m_windTravel = glm::mod(m_windTravel + m_scene.GetEnvironment().wind * deltaSeconds, glm::vec2(100000.0f));
@@ -4303,7 +4310,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             torch.direction = wanted;
             torch.color = glm::vec3(1.0f, 0.97f, 0.88f);
             // (Up close to a device, a hand's breadth off it rather than across a room: a fraction of the light is plenty.)
-            const float closeness = std::clamp((m_torchNear / 2.2f) * (m_torchNear / 2.2f), 0.12f, 1.0f);
+            const float closeness = std::clamp((m_torchNear / 2.2f) * (m_torchNear / 2.2f), 0.02f, 1.0f);
             torch.intensity = cv_torchIntensity.Get() * TorchStrength() * (glm::mix(1.0f, 0.05f, DeviceOpen() ? m_deviceBlend : 0.0f)) * closeness;
             torch.range = cv_torchRange.Get();
             torch.innerAngle = cv_torchInner.Get();

@@ -2048,6 +2048,15 @@ struct Planner
                 return true;
             }
         }
+        // And the way into a mine's cave, on its lowest floor: nothing stood in front of it (you, 2026-11-29: things were put down in
+        // front of it a lot; FIX 773).
+        for (const FacilityLayout::Exit& cave : plan.caves)
+        {
+            if (floor == 0 && std::abs(cave.cell.x - c.x) + std::abs(cave.cell.y - c.y) <= std::max(reach, 2))
+            {
+                return true;
+            }
+        }
         return false;
     }
 
@@ -2701,6 +2710,13 @@ struct Planner
         for (const FacilityLayout::Exit& exit : plan.exits)
         {
             if (floor == plan.ground && exit.cell == c)
+            {
+                return true;
+            }
+        }
+        for (const FacilityLayout::Exit& cave : plan.caves)
+        {
+            if (floor == 0 && cave.cell == c)
             {
                 return true;
             }

@@ -1280,6 +1280,17 @@ void PredationGame::RegisterCommands()
                                               m_scene.EntityCount(), m_app->GetMeshes().Count(),
                                               stats.meshesSubmitted, stats.trianglesSubmitted);
                                 m_app->GetConsole().Print(buffer);
+                                // (And by what drew them, the most first -- from the frame after it was asked for: scene_stats twice.)
+                                std::vector<std::pair<std::string, std::pair<size_t, size_t>>> named(stats.byName.begin(), stats.byName.end());
+                                std::sort(named.begin(), named.end(), [](const auto& a, const auto& b) { return a.second.second > b.second.second; });
+                                for (size_t i = 0; i < std::min<size_t>(named.size(), 14); ++i)
+                                {
+                                    std::snprintf(buffer, sizeof(buffer), "  %-28s %6zu draws %9zu triangles", named[i].first.c_str(), named[i].second.first,
+                                                  named[i].second.second);
+                                    m_app->GetConsole().Print(buffer);
+                                    PRED_LOG_INFO(Render, "{}", buffer);
+                                }
+                                m_app->GetSceneRenderer().TrianglesByName(true);
                             });
 
     console.RegisterCommand(

@@ -485,7 +485,7 @@ std::vector<glm::vec3> Strikes(uint32_t seed, const std::string& biome, const Si
     for (int tries = 0; tries < wanted * 10 && static_cast<int>(strikes.size()) < wanted; ++tries)
     {
         const glm::vec2 at{plan.origin.x - reach + random.Range(0.0f, plan.size + reach * 2.0f), plan.origin.z - reach + random.Range(0.0f, plan.size + reach * 2.0f)};
-        if (terrain.Wildness(at.x, at.y) < 0.8f || terrain.GroundNormal(at.x, at.y).y < 0.9f || terrain.WaterDepth(at.x, at.y) > -0.3f)
+        if (terrain.Wildness(at.x, at.y) < 0.8f || terrain.GroundNormal(at.x, at.y).y < 0.9f || terrain.WaterDepth(at.x, at.y) > -0.3f || terrain.NearOpening(at.x, at.y, 8.0f))
         {
             continue;
         }

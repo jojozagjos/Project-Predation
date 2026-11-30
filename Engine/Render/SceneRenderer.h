@@ -12,6 +12,8 @@
 
 #include <cstddef>
 #include <utility>
+#include <map>
+#include <string>
 #include <vector>
 
 namespace pred
@@ -72,7 +74,10 @@ public:
     {
         size_t meshesSubmitted = 0;
         size_t trianglesSubmitted = 0;
+        // What drew them, by its entity's name: kept only while asked for (TrianglesByName), for finding what costs the most.
+        std::map<std::string, std::pair<size_t, size_t>> byName; // draws, triangles
     };
+    void TrianglesByName(bool keep) { m_byName = keep; }
 
     bool Init(ShaderLibrary& shaders);
     // Whether the world is drawn as linear light for post-processing to finish, rather than as a
@@ -324,6 +329,7 @@ private:
     // The sides of the view the next Draw culls against (see SetCullFrustum), as planes facing in.
     glm::vec4 m_cullPlanes[5]{};
     bool m_cullEnabled = false;
+    bool m_byName = false;
     bool m_regionEnabled = false;
     std::vector<std::pair<glm::vec3, glm::vec3>> m_hiddenRegions;
     glm::vec3 m_regionCentre{0.0f};

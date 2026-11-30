@@ -228,7 +228,8 @@ void Wildlife::Build(Scene& scene, MeshLibrary& meshes, const Setup& setup)
     const float chance = !setup.air ? 0.0f
                          : b == "jungle" || b == "oceanic" ? 0.9f
                          : b == "temperate" ? 0.85f
-                         : b == "frozen" || b == "rocky" ? 0.5f
+                         // (None over a frozen world: nothing for a bird to live on out on the ice, and birds there looked wrong: FIX 780.)
+                         : b == "rocky" ? 0.5f
                          : b == "desert" ? 0.4f
                          : b == "toxic" ? 0.25f
                                         : 0.0f;
@@ -239,14 +240,10 @@ void Wildlife::Build(Scene& scene, MeshLibrary& meshes, const Setup& setup)
         {
             Flock flock;
             const float pick = random.Unit();
-            // Gulls over the sea and the shore, and over the ice; dark birds and small ones over the land; a hawk high over open country.
+            // Gulls over the sea and the shore; dark birds and small ones over the land; a hawk high over open country.
             if (setup.water && (b == "oceanic" || pick < 0.35f))
             {
                 flock.kind = Kind::Gull;
-            }
-            else if (b == "frozen")
-            {
-                flock.kind = pick < 0.6f ? Kind::Gull : Kind::Hawk;
             }
             else if (b == "desert" || b == "rocky")
             {

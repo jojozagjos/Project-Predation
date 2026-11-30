@@ -1349,7 +1349,11 @@ void main()
 		float soak = max(u_groundParams.w, 1.0);
 		color *= mix(vec3_splat(1.0), exp(-distanceToCamera / soak * vec3(0.9, 0.35, 0.2)), u_mist.z);
 	}
-	color = mix(color, u_fogColor.rgb, fogAmount * fogWhere);
+	// The air it is seen through, indoors, the eye in a building and the thing under its roof: dark, not the daylit haze outside --
+	// far down a corridor it went a glowing grey (you, 2026-11-29; FIX 774). Distance there is lost to the dark instead.
+	float indoorAir = (1.0 - u_fogParams.z) * (1.0 - smoothstep(0.0, 0.35, skyReaches)) * (1.0 - u_mist.z);
+	vec3 fogTint = mix(u_fogColor.rgb, u_fogColor.rgb * 0.06, indoorAir);
+	color = mix(color, fogTint, fogAmount * fogWhere);
 	// High over a site, its land coming round to the colour of the world past it on its way out to its rim -- its middle as it is, its
 	// edge all that colour, which the sky past its rim is too (SkyRenderer): no edge. (Not left out pixel by pixel towards its rim, as
 	// it was: from far off that was a band of speckle along the horizon -- you, 2026-11-22: far away it looks very pixelated.)

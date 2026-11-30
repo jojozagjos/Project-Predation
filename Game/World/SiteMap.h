@@ -156,7 +156,7 @@ public:
     glm::vec3 WithinRoam(const glm::vec3& at) const;
     // The windsock by the pad turned and filled by the wind: blowing towards `angle` (radians, from +x towards +z), `strength`
     // 0 (a calm) to 1 (full), by the clock for its twitching.
-    void PoseWindsock(Scene& scene, float angle, float strength, float seconds);
+    void PoseWindsock(Scene& scene, MeshLibrary& meshes, float angle, float strength, float seconds);
     // The land round the site to the horizon shown only on its own map (`there`), to an eye over it or the land round it (at any
     // height: a shuttle coming down), never from anywhere else.
     void ShowFarLand(Scene& scene, const glm::vec3& eye, bool there);
@@ -219,7 +219,7 @@ private:
     float m_farRimHeight = 0.0f;
     float m_farRimReach = 0.0f;
     glm::vec3 m_farAverage{0.3f};
-    Entity m_farTrees;
+    std::vector<Entity> m_farTrees; // in blocks, each left out when out of sight (FIX 775)
     Entity m_farScatter;
     // The landmarks of the land round it (Landmark).
     std::vector<Landmark::Placed> m_landmarks;
@@ -234,6 +234,8 @@ private:
     std::string m_tag = "site";
     Entity m_windsock;
     glm::vec3 m_windsockPivot{0.0f};
+    MeshHandle m_windsockMesh;
+    float m_windsockTurn = 0.0f;
     MeshHandle m_waterMesh;
     MeshHandle m_indoorWater;
     // Each building's flood, as SiteMap made it (FacilityLayout::flooded, floodDepth): the storey (-1 dry) and how deep.

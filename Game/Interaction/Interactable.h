@@ -1,11 +1,13 @@
 #pragma once
 
+#include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Scene/Entity.h"
 
 #include <glm/vec3.hpp>
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace pred
 {
@@ -71,6 +73,10 @@ struct Interactable
     // Worked only up close (a mission device's switches, FIX 306): never offered to the crosshair, only to the pointer with
     // the camera brought up to the thing it is on (InteractionSystem::UpdateFocus's closeUp).
     bool closeUp = false;
+
+    // Its own parts, which the line from the eye to it may cross without its being out of reach: a locker's shell and its door
+    // standing open across the way to it (FIX 778: F on a locker so often did nothing -- its own open door was in the way).
+    std::vector<BodyHandle> own;
 };
 
 } // namespace pred

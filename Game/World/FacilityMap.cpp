@@ -3,6 +3,7 @@
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Mesh.h"
 #include "Engine/Render/Primitives.h"
+#include "Engine/Render/Sdf.h"
 #include "Game/World/FacilityFurniture.h"
 #include "Game/World/FacilityOutside.h"
 #include "Game/World/FacilityRuin.h"
@@ -2020,6 +2021,8 @@ const char* NameOf(Kind kind)
         return "facility_rock";
     case Kind::RockFloor:
         return "facility_rock_floor";
+    case Kind::RockShell:
+        return "facility_rock";
     case Kind::Earth:
         return "facility_earth";
     }
@@ -2672,10 +2675,97 @@ void MoonPool(const FacilityLayout& layout, Blueprint& out)
     out.ladders.push_back(ladder);
 }
 
+// A rock face made of a box (a mine's wall or roof): each face of it a grid of small squares pushed in and out by the rock's own
+// noise, by where it is in the world (so the faces of walls side by side run on into each other), not at all along its edges (so
+// the faces meet). What is felt is the box still; this is only what is seen (FIX 773).
+MeshData RockFaces(const FacilityMap::Piece& piece, uint32_t seed, bool roof)
+{
+    MeshData mesh;
+    const glm::quat turn = glm::angleAxis(piece.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::vec3 half = piece.size * 0.5f;
+    constexpr float kStep = 0.34f;
+    constexpr float kOut = 0.2f; // the most it stands out from the box's face
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        for (const float sign : {-1.0f, 1.0f})
+        {
+            const int u = (axis + 1) % 3;
+            const int v = (axis + 2) % 3;
+            const int nu = std::max(1, static_cast<int>(std::ceil(piece.size[u] / kStep)));
+            const int nv = std::max(1, static_cast<int>(std::ceil(piece.size[v] / kStep)));
+            glm::vec3 normal{0.0f};
+            normal[axis] = sign;
+            const glm::vec3 out = turn * normal;
+            const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
+            std::vector<glm::vec3> points(static_cast<size_t>((nu + 1) * (nv + 1)));
+            for (int j = 0; j <= nv; ++j)
+            {
+                for (int i = 0; i <= nu; ++i)
+                {
+                    glm::vec3 local{0.0f};
+                    local[axis] = sign * half[axis];
+                    local[u] = -half[u] + piece.size[u] * static_cast<float>(i) / static_cast<float>(nu);
+                    local[v] = -half[v] + piece.size[v] * static_cast<float>(j) / static_cast<float>(nv);
+                    const glm::vec3 world = piece.centre + turn * local;
+                    // Out from the face by the noise there, eased to nothing at its edges.
+                    const float edge = std::min({local[u] + half[u], half[u] - local[u], local[v] + half[v], half[v] - local[v]});
+                    const float lump = Sdf::Fbm(world * 0.75f, seed, 3);
+                    // (Only the faces looking into the workings: a wall's sides, a roof's underside -- a roof's top or a wall's, pushed up,
+                    // came through the floor over it as patches of rock: you, 2026-11-30; FIX 776.)
+                    const bool inward = axis != 1 || (roof && sign < 0.0f);
+                    const float push = inward ? (glm::clamp(lump * 1.25f - 0.15f, 0.0f, 1.0f) * kOut - 0.02f) * glm::smoothstep(0.0f, 0.35f, edge) : 0.0f;
+                    points[static_cast<size_t>(j * (nu + 1) + i)] = world + out * push;
+                }
+            }
+            for (int j = 0; j <= nv; ++j)
+            {
+                for (int i = 0; i <= nu; ++i)
+                {
+                    const auto at = [&](int a, int b) { return points[static_cast<size_t>(std::clamp(b, 0, nv) * (nu + 1) + std::clamp(a, 0, nu))]; };
+                    const glm::vec3 du = at(i + 1, j) - at(i - 1, j);
+                    const glm::vec3 dv = at(i, j + 1) - at(i, j - 1);
+                    glm::vec3 n = glm::cross(du, dv);
+                    n = glm::length(n) > 1.0e-8f ? glm::normalize(n) : out;
+                    if (glm::dot(n, out) < 0.0f)
+                    {
+                        n = -n;
+                    }
+                    MeshVertex vertex;
+                    vertex.position = at(i, j);
+                    vertex.normal = n;
+                    const glm::vec3 world = at(i, j);
+                    vertex.uv = glm::vec2(axis == 0 ? world.z : world.x, axis == 1 ? world.z : world.y) * 0.5f;
+                    mesh.vertices.push_back(vertex);
+                }
+            }
+            for (int j = 0; j < nv; ++j)
+            {
+                for (int i = 0; i < nu; ++i)
+                {
+                    const uint32_t a = first + static_cast<uint32_t>(j * (nu + 1) + i);
+                    const uint32_t b = a + 1;
+                    const uint32_t c = a + static_cast<uint32_t>(nu + 1);
+                    const uint32_t d = c + 1;
+                    // (Wound to face out of the box.)
+                    if (glm::dot(glm::cross(points[b - first] - points[a - first], points[c - first] - points[a - first]), out) > 0.0f)
+                    {
+                        mesh.indices.insert(mesh.indices.end(), {a, b, c, b, d, c});
+                    }
+                    else
+                    {
+                        mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
+                    }
+                }
+            }
+        }
+    }
+    return mesh;
+}
+
 // A mine's workings (FacilityLayout::workings): the floor cut in the rock rather than built -- its walls and ceilings rock (the
 // building's outside wall round it left concrete, a wall holding the ground back), its floor the rock of the drive; along every
 // straight run of corridor a timber set each cell (two posts against its sides, a cap across), and rails down the middle on
-// their sleepers.
+// their sleepers -- on round its corners and through where its drives meet.
 void Workings(const FacilityLayout& layout, Blueprint& out)
 {
     const int f = layout.workings;
@@ -2690,17 +2780,22 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
     {
         const float low = piece.centre.y - piece.size.y * 0.5f;
         const float high = piece.centre.y + piece.size.y * 0.5f;
-        if (piece.kind == Kind::Wall && low >= base - kSlab - 0.01f && high <= over + 0.01f)
+        // (Walls and roof rock as it was dug, rough, not a concrete wall in a rock's colours -- you, 2026-11-29: they looked like
+        // retextured concrete; FIX 773. The box still what is felt: what is seen its rough faces.)
+        const bool wall = piece.kind == Kind::Wall && low >= base - kSlab - 0.01f && high <= over + 0.01f;
+        const bool roof = piece.kind == Kind::Ceiling && std::abs(high - (over - kFinish)) < 0.01f;
+        if (wall || roof)
         {
-            piece.kind = Kind::Rock;
+            Blueprint::Shape face;
+            face.kind = Kind::Rock;
+            face.mesh = RockFaces(piece, layout.seed ^ 0x40C4u, roof);
+            face.solid = false;
+            out.shapes.push_back(std::move(face));
+            piece.kind = Kind::RockShell; // (felt, not drawn: still the building's own)
         }
         else if (piece.kind == Kind::Floor && std::abs(high - base) < 0.01f)
         {
             piece.kind = Kind::RockFloor;
-        }
-        else if (piece.kind == Kind::Ceiling && std::abs(high - (over - kFinish)) < 0.01f)
-        {
-            piece.kind = Kind::Rock;
         }
     }
     const auto draw = [&](Kind kind, glm::vec3 p, glm::vec3 q)
@@ -2709,6 +2804,16 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
         box.kind = kind;
         box.centre = (p + q) * 0.5f;
         box.size = glm::abs(q - p);
+        out.furnishing.push_back(box);
+    };
+    // A box laid along a way on the ground (a rail, a sleeper): its middle, its length along `way`, how wide across, how high.
+    const auto lay = [&](Kind kind, const glm::vec3& centre, const glm::vec3& way, float length, float width, float low, float high)
+    {
+        FacilityMap::Dressing box;
+        box.kind = kind;
+        box.centre = centre + glm::vec3(0.0f, (low + high) * 0.5f, 0.0f);
+        box.size = {width, high - low, length};
+        box.rotation = glm::angleAxis(std::atan2(way.x, way.z), glm::vec3(0.0f, 1.0f, 0.0f));
         out.furnishing.push_back(box);
     };
     // Along each straight run of corridor, a cell at a time: a timber set, and the rails.
@@ -2750,16 +2855,170 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
             }
             draw(Kind::Wood, middle - across * (side + 0.1f) - along * 0.12f + glm::vec3(0.0f, cap, 0.0f),
                  middle + across * (side + 0.1f) + along * 0.12f + glm::vec3(0.0f, cap + 0.24f, 0.0f));
-            for (float t = -kCell * 0.5f + 0.3f; t < kCell * 0.5f; t += 0.6f)
+        }
+    }
+    // The track: through every cell of corridor, each way it goes on from there joined to each other way -- straight on, round a
+    // corner on a curve, both ways through a crossing -- and ended at a stop where it goes no further (FIX 773: only on straight
+    // runs, it stopped short of every corner and every junction).
+    static const glm::ivec2 kWays[4] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+    constexpr float kGauge = 0.45f; // each rail out from the middle
+    const auto track = [&](const std::vector<glm::vec3>& points)
+    {
+        float since = 0.0f;
+        for (size_t p = 0; p + 1 < points.size(); ++p)
+        {
+            const glm::vec3 a = points[p];
+            const glm::vec3 b = points[p + 1];
+            const glm::vec3 run = b - a;
+            const float length = glm::length(run);
+            if (length < 1.0e-4f)
             {
-                const glm::vec3 at = middle + along * t;
-                draw(Kind::Wood, at - across * 0.7f - along * 0.08f + glm::vec3(0.0f, 0.002f, 0.0f), at + across * 0.7f + along * 0.08f + glm::vec3(0.0f, 0.07f, 0.0f));
+                continue;
             }
+            const glm::vec3 way = run / length;
+            const glm::vec3 across{way.z, 0.0f, -way.x};
             for (const float s : {-1.0f, 1.0f})
             {
-                const glm::vec3 rail = middle + across * (s * 0.45f);
-                draw(Kind::Steel, rail - across * 0.03f - along * (kCell * 0.5f) + glm::vec3(0.0f, 0.07f, 0.0f),
-                     rail + across * 0.03f + along * (kCell * 0.5f) + glm::vec3(0.0f, 0.15f, 0.0f));
+                // (End to end, exactly: lengthened to overlap, the rails' faces fought where they met -- FIX 776.)
+                lay(Kind::Steel, (a + b) * 0.5f + across * (s * kGauge), way, length, 0.06f, 0.07f, 0.15f);
+            }
+            for (float t = 0.6f - since; t < length; t += 0.6f)
+            {
+                lay(Kind::Wood, a + way * t, way, 0.16f, 1.4f, 0.002f, 0.07f);
+            }
+            since = std::fmod(since + length, 0.6f);
+        }
+    };
+    // Where the track goes on from one point to the next (`goes`: each of kWays): straight through, round a corner, a stop at its end.
+    const auto node = [&](const glm::vec3& middle, const std::vector<int>& goes)
+    {
+        {
+            const auto edge = [&](int w) { return middle + glm::vec3(static_cast<float>(kWays[w].x), 0.0f, static_cast<float>(kWays[w].y)) * (kCell * 0.5f); };
+            if (goes.size() == 1)
+            {
+                // The end of the line: in to the middle, and a stop across it.
+                track({edge(goes[0]), middle});
+                const glm::vec3 way{static_cast<float>(kWays[goes[0]].x), 0.0f, static_cast<float>(kWays[goes[0]].y)};
+                lay(Kind::Wood, middle - way * 0.15f, way, 0.3f, 1.2f, 0.0f, 0.42f);
+                return;
+            }
+            for (size_t i = 0; i < goes.size(); ++i)
+            {
+                for (size_t k = i + 1; k < goes.size(); ++k)
+                {
+                    const int a = goes[i];
+                    const int b = goes[k];
+                    if ((a + 2) % 4 == b)
+                    {
+                        track({edge(a), edge(b)});
+                        continue;
+                    }
+                    // Round the corner between them: a quarter of a circle about the cell's corner there. (Where three or four ways
+                    // meet, only between ways not both on a straight already, so a crossing is two straight tracks and a junction
+                    // a straight and its two curves.)
+                    if (goes.size() == 4)
+                    {
+                        continue;
+                    }
+                    const glm::vec3 da{static_cast<float>(kWays[a].x), 0.0f, static_cast<float>(kWays[a].y)};
+                    const glm::vec3 db{static_cast<float>(kWays[b].x), 0.0f, static_cast<float>(kWays[b].y)};
+                    const glm::vec3 corner = middle + (da + db) * (kCell * 0.5f);
+                    PRED_LOG_DEBUG(Gameplay, "Workings: the track round a corner at {:.1f} {:.1f} {:.1f}, from {} {} to {} {}", middle.x, middle.y, middle.z,
+                                   kWays[a].x, kWays[a].y, kWays[b].x, kWays[b].y);
+                    std::vector<glm::vec3> arc;
+                    constexpr int kSteps = 12;
+                    for (int s = 0; s <= kSteps; ++s)
+                    {
+                        const float t = static_cast<float>(s) / static_cast<float>(kSteps) * glm::half_pi<float>();
+                        // From the middle of edge a (out from the corner along -db) round to the middle of edge b (out along -da).
+                        arc.push_back(corner - db * (kCell * 0.5f) * std::cos(t) - da * (kCell * 0.5f) * std::sin(t));
+                    }
+                    track(arc);
+                }
+            }
+        }
+    };
+    // A drive one cell wide: the track down the middle of its cells, each way on that is one cell wide too.
+    for (int z = 0; z < layout.depth; ++z)
+    {
+        for (int x = 0; x < layout.width; ++x)
+        {
+            if (!corridor(x, z))
+            {
+                continue;
+            }
+            std::vector<int> goes;
+            for (int w = 0; w < 4; ++w)
+            {
+                const glm::ivec2 to{x + kWays[w].x, z + kWays[w].y};
+                const glm::ivec2 side{kWays[w].y, kWays[w].x};
+                const bool wide = (corridor(x + side.x, z + side.y) && corridor(to.x + side.x, to.y + side.y)) ||
+                                  (corridor(x - side.x, z - side.y) && corridor(to.x - side.x, to.y - side.y));
+                if (corridor(to.x, to.y) && !wide)
+                {
+                    goes.push_back(w);
+                }
+            }
+            if (!goes.empty())
+            {
+                node(FacilityMap::ToWorld(f, glm::vec2(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f)), goes);
+            }
+        }
+    }
+    // A gallery two cells wide: the track down its middle -- along the line between its two lanes, from corner point to corner point
+    // of the cells: a point where four cells of corridor meet that are not part of anything wider (no three by three of corridor round
+    // it), joined to each such point next to it. Round its corners and through where galleries meet, as a drive's.
+    const auto block3 = [&](int x0, int z0)
+    {
+        for (int dz = 0; dz < 3; ++dz)
+        {
+            for (int dx = 0; dx < 3; ++dx)
+            {
+                if (!corridor(x0 + dx, z0 + dz))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    const auto point = [&](int i, int j)
+    {
+        if (!corridor(i - 1, j - 1) || !corridor(i, j - 1) || !corridor(i - 1, j) || !corridor(i, j))
+        {
+            return false;
+        }
+        for (int bz = j - 2; bz <= j - 1; ++bz)
+        {
+            for (int bx = i - 2; bx <= i - 1; ++bx)
+            {
+                if (block3(bx, bz))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    for (int j = 1; j < layout.depth; ++j)
+    {
+        for (int i = 1; i < layout.width; ++i)
+        {
+            if (!point(i, j))
+            {
+                continue;
+            }
+            std::vector<int> goes;
+            for (int w = 0; w < 4; ++w)
+            {
+                if (point(i + kWays[w].x, j + kWays[w].y))
+                {
+                    goes.push_back(w);
+                }
+            }
+            if (!goes.empty())
+            {
+                node(FacilityMap::ToWorld(f, glm::vec2(static_cast<float>(i), static_cast<float>(j))), goes);
             }
         }
     }
@@ -2968,6 +3227,12 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         {
             const BodyHandle body = physics.CreateBox(piece.size * 0.5f, transform, BodyMotion::Static);
             m_bodies.push_back(body);
+            continue;
+        }
+        // (A mine's rock, felt as its box -- part of the building, with it -- and seen as its rough faces: FIX 776.)
+        if (piece.kind == Kind::RockShell)
+        {
+            builder.AddSolid(transform, piece.size);
             continue;
         }
         builder.AddBox(NameOf(piece.kind), transform, piece.size,
