@@ -631,6 +631,18 @@ ShipTerminal::Words PredationGame::TerminalWords()
     };
     words.canSell = [this] { return CanSellCargo(); };
     words.stockName = [this](const std::string& key) { return StockName(key); };
+    words.stockLook = [this](const std::string& key, glm::vec3& size, glm::vec3& colour)
+    {
+        const ItemDefinition* item = m_items.Find(key);
+        if (item == nullptr)
+        {
+            return false;
+        }
+        size = item->size;
+        colour = item->color;
+        return true;
+    };
+    words.seconds = m_time;
     words.outpost = OutpostHere();
     Stock();
     return words;
@@ -659,7 +671,8 @@ void PredationGame::UpdateShipTerminal(float dt)
         return;
     }
     m_terminalDirty = false;
-    m_terminalRedrawIn = 0.5f;
+    // (Quicker on the stores and the refit, whose views turn.)
+    m_terminalRedrawIn = m_terminalView.page == ShipTerminal::Page::Stores || m_terminalView.page == ShipTerminal::Page::Refit ? 0.08f : 0.5f;
     ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
     const bool mine = m_device == MissionProps::Device::ShipTerminal && !m_deviceLeaving;
     m_shipTerminal.Draw(canvas, m_campaign, m_terminalView, TerminalWords(), mine ? m_terminalHover.x : -1, mine ? m_terminalHover.y : -1);

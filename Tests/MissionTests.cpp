@@ -1885,18 +1885,27 @@ TEST_CASE("A feeder cabinet's door, feeds and changeover are each picked out fro
     MeshLibrary meshes;
     meshes.SetHeadless(true);
     InteractionSystem interactions;
+    // (The first facility whose mission has its feed cut once its site is built -- built, which can change its plan from the bare one.)
     uint16_t seed = 0;
+    SiteMap site;
     for (uint16_t base = 1; base < 300 && seed == 0; ++base)
     {
         const uint16_t candidate = SitePlan::SeedFor(base, SitePlan::SiteKind::Facility);
-        if (MissionPlan::Generate(SitePlan::Generate(candidate), candidate).feedCut)
+        if (!MissionPlan::Generate(SitePlan::Generate(candidate), candidate).feedCut)
+        {
+            continue;
+        }
+        site.Build(candidate, scene, meshes, physics, nullptr);
+        if (MissionPlan::Generate(site.Plan(), candidate).feedCut)
         {
             seed = candidate;
         }
+        else
+        {
+            site.Clear(scene, physics, nullptr);
+        }
     }
     REQUIRE(seed != 0);
-    SiteMap site;
-    site.Build(seed, scene, meshes, physics, nullptr);
     MissionPlan plan = MissionPlan::Generate(site.Plan(), seed);
     REQUIRE(plan.feedCut);
     plan.cabinet.y = site.Terrain().Height(plan.cabinet.x, plan.cabinet.z);

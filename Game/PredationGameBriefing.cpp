@@ -16,11 +16,13 @@
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/common.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace pred
 {
@@ -92,28 +94,209 @@ void Frame(ScreenCanvas& canvas, const char* heading, const std::string& right, 
 }
 
 // A planet, banded and turning, lit from one side.
-void Planet(ScreenCanvas& canvas, float cx, float cy, float radius, float turn, Rgb base)
+// A world as the screen shows it from space (FIX 812, you: more 3D on the screens -- the planets): its ground in its own two colours
+// over continents, its seas, ice at its poles, its cloud drifting over it, lit from one side with its night side dark, and its air a
+// glow round its rim -- or banded, a gas giant; turning.
+struct Globe
 {
-    for (int y = static_cast<int>(cy - radius); y <= static_cast<int>(cy + radius); ++y)
+    glm::vec3 groundA{0.5f};
+    glm::vec3 groundB{0.4f};
+    glm::vec3 ocean{0.1f, 0.2f, 0.35f};
+    float sea = 0.0f;
+    float ice = 0.0f;
+    float cloud = 0.0f;
+    glm::vec3 cloudColour{0.95f};
+    bool gas = false;
+    bool air = true;
+    float seed = 0.0f;
+};
+
+float GlobeHash(const glm::vec3& p)
+{
+    return glm::fract(std::sin(glm::dot(p, glm::vec3(127.1f, 311.7f, 74.7f))) * 43758.5453f);
+}
+
+float GlobeNoise(const glm::vec3& p)
+{
+    const glm::vec3 i = glm::floor(p);
+    glm::vec3 f = glm::fract(p);
+    f = f * f * (glm::vec3(3.0f) - 2.0f * f);
+    const auto h = [&](float x, float y, float z) { return GlobeHash(i + glm::vec3(x, y, z)); };
+    return glm::mix(glm::mix(glm::mix(h(0, 0, 0), h(1, 0, 0), f.x), glm::mix(h(0, 1, 0), h(1, 1, 0), f.x), f.y),
+                    glm::mix(glm::mix(h(0, 0, 1), h(1, 0, 1), f.x), glm::mix(h(0, 1, 1), h(1, 1, 1), f.x), f.y), f.z);
+}
+
+float GlobeFbm(glm::vec3 p)
+{
+    float sum = 0.0f;
+    float amount = 0.5f;
+    for (int octave = 0; octave < 4; ++octave)
     {
-        for (int x = static_cast<int>(cx - radius); x <= static_cast<int>(cx + radius); ++x)
+        sum += GlobeNoise(p) * amount;
+        p = p * 2.03f + glm::vec3(1.7f, 9.2f, 3.1f);
+        amount *= 0.5f;
+    }
+    return sum / 0.9375f;
+}
+
+void DrawGlobe(ScreenCanvas& canvas, float cx, float cy, float radius, float turn, const Globe& globe)
+{
+    const glm::vec3 sun = glm::normalize(glm::vec3(0.55f, 0.35f, 0.75f)); // (towards the sun: right, up, towards the eye)
+    const float tilt = 0.35f;
+    const auto toRgb = [](const glm::vec3& c)
+    {
+        const glm::vec3 g = glm::clamp(c, 0.0f, 1.0f);
+        return Rgb{static_cast<uint8_t>(g.r * 255.0f), static_cast<uint8_t>(g.g * 255.0f), static_cast<uint8_t>(g.b * 255.0f)};
+    };
+    const float halo = globe.air ? radius * 1.08f : radius;
+    for (int y = static_cast<int>(cy - halo); y <= static_cast<int>(cy + halo); ++y)
+    {
+        for (int x = static_cast<int>(cx - halo); x <= static_cast<int>(cx + halo); ++x)
         {
             const float dx = (static_cast<float>(x) - cx) / radius;
             const float dy = (static_cast<float>(y) - cy) / radius;
             const float r2 = dx * dx + dy * dy;
             if (r2 > 1.0f)
             {
+                // Its air, a thin glow round the rim on the lit side.
+                const float out = std::sqrt(r2) - 1.0f;
+                if (globe.air && out < 0.08f)
+                {
+                    const float lit = std::clamp(0.4f + (dx * sun.x - dy * sun.y) * 0.8f, 0.0f, 1.0f);
+                    const float glow = (1.0f - out / 0.08f) * lit * 0.55f;
+                    canvas.Put(x, y, toRgb(glm::vec3(0.35f, 0.55f, 0.9f) * glow));
+                }
                 continue;
             }
-            const float dz = std::sqrt(1.0f - r2);
-            const float lon = std::atan2(dx, dz) + turn;
-            const float band = 0.75f + 0.25f * std::sin(dy * 9.0f + std::sin(lon * 3.0f) * 0.8f);
-            const float light = std::clamp(0.15f + 0.95f * (dx * -0.55f + dy * -0.25f + dz * 0.8f), 0.05f, 1.0f);
-            const float k = band * light;
-            canvas.Put(x, y, {static_cast<uint8_t>(base.r * k), static_cast<uint8_t>(base.g * k), static_cast<uint8_t>(base.b * k)});
+            // The point on the sphere, screen-space normal; and the same point on the turning world.
+            const glm::vec3 n{dx, -dy, std::sqrt(1.0f - r2)};
+            const float ct = std::cos(tilt);
+            const float st = std::sin(tilt);
+            const glm::vec3 tilted{n.x, n.y * ct - n.z * st, n.y * st + n.z * ct};
+            const float c = std::cos(turn);
+            const float s = std::sin(turn);
+            const glm::vec3 w{tilted.x * c + tilted.z * s, tilted.y, -tilted.x * s + tilted.z * c};
+            const glm::vec3 q = w * 2.2f + glm::vec3(globe.seed);
+            glm::vec3 colour;
+            if (globe.gas)
+            {
+                const float bands = std::sin(w.y * 14.0f + GlobeFbm(q * 0.8f) * 3.0f);
+                colour = glm::mix(globe.groundA, globe.groundB, 0.5f + 0.5f * bands);
+            }
+            else
+            {
+                const float land = GlobeFbm(q);
+                const bool wet = land < globe.sea * 0.75f + 0.12f && globe.sea > 0.01f;
+                colour = wet ? globe.ocean * (0.8f + 0.4f * land) : glm::mix(globe.groundA, globe.groundB, GlobeFbm(q * 2.7f + glm::vec3(5.0f)));
+                // (No air: pocked with craters.)
+                if (!globe.air)
+                {
+                    colour *= 0.8f + 0.35f * GlobeNoise(q * 7.0f);
+                }
+                // Ice at the poles.
+                if (std::abs(w.y) > 1.0f - globe.ice * 0.6f + (GlobeNoise(q * 4.0f) - 0.5f) * 0.12f)
+                {
+                    colour = glm::vec3(0.88f, 0.92f, 0.96f);
+                }
+            }
+            // Cloud, drifting a little faster than the world turns.
+            if (globe.cloud > 0.0f)
+            {
+                const glm::vec3 drift = glm::vec3(w.x * std::cos(turn * 0.4f) + w.z * std::sin(turn * 0.4f), w.y, -w.x * std::sin(turn * 0.4f) + w.z * std::cos(turn * 0.4f));
+                const float cover = glm::smoothstep(1.0f - globe.cloud, 1.0f - globe.cloud + 0.25f, GlobeFbm(drift * 3.0f + glm::vec3(globe.seed * 2.0f)));
+                colour = glm::mix(colour, globe.cloudColour, cover * 0.85f);
+            }
+            const float lit = std::clamp(glm::dot(n, sun) * 1.1f + 0.05f, 0.02f, 1.0f);
+            canvas.Put(x, y, toRgb(colour * lit));
         }
     }
-    canvas.Arc(cx, cy, radius + 3.0f, -2.2f, 0.9f, kAccent);
+}
+
+// The site from above as the screen shows it (FIX 812): its buildings as blocks as high as they stand, turning slowly, the pad marked.
+void DrawSiteModel(ScreenCanvas& canvas, float left, float top, float size, const SitePlan& plan, float turn)
+{
+    const glm::vec2 middle = glm::vec2(plan.origin.x, plan.origin.z) + glm::vec2(plan.size * 0.5f);
+    const float scale = size / plan.size * 0.82f;
+    const float c = std::cos(turn);
+    const float s = std::sin(turn);
+    const glm::vec2 centre{left + size * 0.5f, top + size * 0.58f};
+    // A point of the world (x, height, z) on the screen: turned about the site's middle, looked down on at an angle.
+    const auto project = [&](float x, float h, float z)
+    {
+        const glm::vec2 d{x - middle.x, z - middle.y};
+        const glm::vec2 r{d.x * c - d.y * s, d.x * s + d.y * c};
+        return glm::vec2(centre.x + r.x * scale, centre.y + r.y * scale * 0.55f - h * scale * 0.9f);
+    };
+    const auto depthOf = [&](float x, float z)
+    {
+        const glm::vec2 d{x - middle.x, z - middle.y};
+        return d.x * s + d.y * c; // (further down the screen is nearer)
+    };
+    // The ground: a grid.
+    for (int k = 0; k <= 8; ++k)
+    {
+        const float t = plan.size * static_cast<float>(k) / 8.0f;
+        const glm::vec2 a = project(plan.origin.x + t, 0.0f, plan.origin.z);
+        const glm::vec2 b = project(plan.origin.x + t, 0.0f, plan.origin.z + plan.size);
+        const glm::vec2 d = project(plan.origin.x, 0.0f, plan.origin.z + t);
+        const glm::vec2 e = project(plan.origin.x + plan.size, 0.0f, plan.origin.z + t);
+        canvas.Line(a.x, a.y, b.x, b.y, {18, 34, 44});
+        canvas.Line(d.x, d.y, e.x, e.y, {18, 34, 44});
+    }
+    // Each building's cells that stand over the ground, as blocks: drawn far to near, so the near hide the far.
+    struct Block
+    {
+        glm::vec2 lo;
+        glm::vec2 hi;
+        float high;
+        float depth;
+    };
+    std::vector<Block> blocks;
+    for (const FacilityLayout& building : plan.buildings)
+    {
+        for (int z = 0; z < building.depth; ++z)
+        {
+            for (int x = 0; x < building.width; ++x)
+            {
+                const int floors = building.Height(x, z) - building.ground;
+                if (floors <= 0)
+                {
+                    continue;
+                }
+                Block block;
+                block.lo = glm::vec2(building.origin.x, building.origin.z) + glm::vec2(static_cast<float>(x), static_cast<float>(z)) * FacilityLayout::kCell;
+                block.hi = block.lo + glm::vec2(FacilityLayout::kCell);
+                block.high = static_cast<float>(floors) * FacilityLayout::kStorey;
+                block.depth = depthOf((block.lo.x + block.hi.x) * 0.5f, (block.lo.y + block.hi.y) * 0.5f);
+                blocks.push_back(block);
+            }
+        }
+    }
+    std::sort(blocks.begin(), blocks.end(), [](const Block& a, const Block& b) { return a.depth < b.depth; });
+    for (const Block& block : blocks)
+    {
+        const glm::vec2 corners[4] = {{block.lo.x, block.lo.y}, {block.hi.x, block.lo.y}, {block.hi.x, block.hi.y}, {block.lo.x, block.hi.y}};
+        // Its sides, the ones facing the eye (nearer than the block's middle), shaded by which way they face.
+        for (int k = 0; k < 4; ++k)
+        {
+            const glm::vec2& a = corners[k];
+            const glm::vec2& b = corners[(k + 1) % 4];
+            const float facing = depthOf((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f) - block.depth;
+            if (facing <= 0.0f)
+            {
+                continue;
+            }
+            const float shade = 0.55f + 0.45f * std::abs(std::sin(turn + static_cast<float>(k) * 1.5708f));
+            const Rgb side{static_cast<uint8_t>(20 * shade), static_cast<uint8_t>(60 * shade), static_cast<uint8_t>(84 * shade)};
+            canvas.FillQuad(project(a.x, 0.0f, a.y), project(b.x, 0.0f, b.y), project(b.x, block.high, b.y), project(a.x, block.high, a.y), side);
+        }
+        canvas.FillQuad(project(corners[0].x, block.high, corners[0].y), project(corners[1].x, block.high, corners[1].y),
+                        project(corners[2].x, block.high, corners[2].y), project(corners[3].x, block.high, corners[3].y), {40, 104, 136});
+    }
+    // The pad.
+    const glm::vec2 pad = project(plan.landing.x, 0.0f, plan.landing.z);
+    canvas.Arc(pad.x, pad.y, 5.0f, 0.0f, glm::two_pi<float>(), kWarn);
+    canvas.Text(static_cast<int>(pad.x) + 8, static_cast<int>(pad.y) - 7, "PAD", kWarn, 1);
 }
 
 } // namespace
@@ -370,6 +553,7 @@ void PredationGame::UpdateOrders(float dt)
                                                                      : glm::vec3(0.12f, 0.25f, 0.4f);
     }
     DrawBriefingScreens();
+    DrawLoadoutFront();
 }
 
 void PredationGame::DrawBriefingScreens()
@@ -500,7 +684,26 @@ void PredationGame::DrawBriefingScreens()
                 }
                 else if (show == "planet" || show == "site")
                 {
-                    Planet(canvas, 150.0f, 132.0f, 78.0f, m_orderClock * 0.25f, {170, 190, 205});
+                    {
+                        // The world itself, as it looks (its biome's colours from space: universe.json), turning.
+                        Globe globe;
+                        const StarSystem* here = m_campaignOpen ? CurrentSystem() : nullptr;
+                        const Body* world = here != nullptr ? here->Find(m_campaign.body) : nullptr;
+                        if (const BiomeDef* biome = world != nullptr ? m_universeData.Biome(world->biome) : nullptr)
+                        {
+                            globe.groundA = biome->groundA;
+                            globe.groundB = biome->groundB;
+                            globe.ocean = biome->ocean;
+                            globe.sea = (biome->oceanAmount.x + biome->oceanAmount.y) * 0.5f;
+                            globe.ice = (biome->ice.x + biome->ice.y) * 0.5f;
+                            globe.cloud = (biome->clouds.x + biome->clouds.y) * 0.5f;
+                            globe.cloudColour = biome->cloudColor;
+                            globe.gas = biome->gas;
+                            globe.air = world->air > 0.0f;
+                            globe.seed = static_cast<float>(world->index % 97) * 0.37f;
+                        }
+                        DrawGlobe(canvas, 150.0f, 132.0f, 78.0f, m_orderClock * 0.18f, globe);
+                    }
                     canvas.Text(280, 70, "DESTINATION", kSoft, 2);
                     canvas.Text(280, 96, Typed(planet, since).c_str(), kText, 3);
                     if (show == "site")
@@ -592,22 +795,7 @@ void PredationGame::DrawBriefingScreens()
                 canvas.Box(mapLeft, mapTop, mapLeft + mapSize, mapTop + mapSize, kFaintLine);
                 if (facts.mapGiven && m_briefingFor == m_orderSite)
                 {
-                    const SitePlan& plan = m_briefingPlan;
-                    const float scale = mapSize / plan.size;
-                    const auto onMap = [&](float x, float z) { return glm::vec2(mapLeft + (x - plan.origin.x) * scale, mapTop + (z - plan.origin.z) * scale); };
-                    for (const FacilityLayout& building : plan.buildings)
-                    {
-                        glm::vec2 lo;
-                        glm::vec2 hi;
-                        SitePlan::Footprint(building, 0.0f, lo, hi);
-                        const glm::vec2 a = onMap(lo.x, lo.y);
-                        const glm::vec2 b = onMap(hi.x, hi.y);
-                        canvas.Fill(a.x, a.y, b.x, b.y, {24, 52, 70});
-                        canvas.Box(a.x, a.y, b.x, b.y, kAccent);
-                    }
-                    const glm::vec2 pad = onMap(plan.landing.x, plan.landing.z);
-                    canvas.Arc(pad.x, pad.y, 5.0f, 0.0f, glm::two_pi<float>(), kWarn);
-                    canvas.Text(static_cast<int>(pad.x) + 8, static_cast<int>(pad.y) - 7, "PAD", kWarn, 1);
+                    DrawSiteModel(canvas, mapLeft, mapTop, mapSize, m_briefingPlan, m_orderClock * 0.12f);
                 }
                 else
                 {

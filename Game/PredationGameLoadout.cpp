@@ -62,37 +62,98 @@ MeshData LockerQuad()
 
 } // namespace
 
-void PredationGame::BuildLoadoutLocker()
+void PredationGame::DrawLoadoutFront()
 {
-    // Its screen: what it is, in letters big enough to read across the room, and what it gives out.
+    // The locker's front (FIX 813, you: rework the front of the loadout): what the armoury holds, live -- each thing the locker issues
+    // as a tile, its count in the armoury beside it and a bar of how much of its full stock is left; what the briefing asked for lit,
+    // marked BRIEFED; along the foot how to use it. Redrawn whenever what it shows changes.
+    if (!m_loadoutTexture.IsValid())
+    {
+        return;
+    }
+    std::string key;
+    const std::vector<ItemId> issued = Loadouts::Issued(m_items);
+    std::map<std::string, int> counts;
+    if (m_campaignOpen)
+    {
+        counts = Stock();
+    }
+    for (const ItemId id : issued)
+    {
+        const ItemDefinition* item = m_items.Get(id);
+        key += item->key + ":" + std::to_string(counts.count(item->key) != 0 ? counts[item->key] : -1) + (KitWanted(id) ? "!" : "") + ";";
+    }
+    if (key == m_loadoutFrontKey)
+    {
+        return;
+    }
+    m_loadoutFrontKey = key;
     ScreenCanvas canvas(kWide, kHigh);
     canvas.Clear({8, 10, 12});
-    canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 64.0f, {44, 26, 8});
-    canvas.Text((kWide - canvas.TextWidth("LOADOUT", 6)) / 2, 11, "LOADOUT", kAmber, 6);
-    canvas.Line(0.0f, 64.0f, static_cast<float>(kWide), 64.0f, kAmberDim, 2);
-    const char* heading = "KIT ISSUE - ALL CREW";
-    canvas.Text((kWide - canvas.TextWidth(heading, 2)) / 2, 78, heading, kSoft, 2);
+    canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 52.0f, {44, 26, 8});
+    canvas.Text(18, 12, "LOADOUT", kAmber, 4);
+    const char* heading = m_campaignOpen ? "ARMOURY STOCK" : "KIT ISSUE";
+    canvas.Text(kWide - canvas.TextWidth(heading, 2) - 18, 20, heading, kSoft, 2);
+    canvas.Line(0.0f, 52.0f, static_cast<float>(kWide), 52.0f, kAmberDim, 2);
+    const std::map<std::string, int> starting = m_armouryRules.Starting();
     int row = 0;
-    for (const ItemId id : Loadouts::Issued(m_items))
+    for (const ItemId id : issued)
     {
         const ItemDefinition* item = m_items.Get(id);
         const int column = row % 2;
         const int line = row / 2;
-        const int x = 24 + column * 248;
-        const int y = 108 + line * 24;
-        canvas.Fill(static_cast<float>(x), static_cast<float>(y + 4), static_cast<float>(x + 6), static_cast<float>(y + 10), kAmberDim);
-        canvas.Text(x + 14, y, Upper(item->name).c_str(), kSoft, 2);
+        const float x = 14.0f + static_cast<float>(column) * 247.0f;
+        const float y = 62.0f + static_cast<float>(line) * 34.0f;
+        if (y + 30.0f > static_cast<float>(kHigh - 44))
+        {
+            break;
+        }
+        const bool briefed = KitWanted(id);
+        const int have = counts.count(item->key) != 0 ? counts[item->key] : -1;
+        // Its tile: lit for what the briefing asked for, dim for none left.
+        const Rgb back = briefed ? Rgb{56, 34, 10} : Rgb{18, 22, 26};
+        canvas.Fill(x, y, x + 237.0f, y + 30.0f, back);
+        canvas.Box(x, y, x + 237.0f, y + 30.0f, briefed ? kAmber : kFaint);
+        // Its kind's colour along its left edge.
+        const glm::vec3 tint = glm::clamp(item->color, 0.0f, 1.0f);
+        canvas.Fill(x + 1.0f, y + 1.0f, x + 5.0f, y + 29.0f, {static_cast<uint8_t>(tint.r * 255.0f), static_cast<uint8_t>(tint.g * 255.0f), static_cast<uint8_t>(tint.b * 255.0f)});
+        const Rgb ink = have == 0 ? kFaint : briefed ? kAmber : kSoft;
+        std::string name = Upper(item->name);
+        if (name.size() > 15)
+        {
+            name.resize(15);
+        }
+        canvas.Text(static_cast<int>(x) + 12, static_cast<int>(y) + 5, name.c_str(), ink, 2);
+        if (briefed)
+        {
+            canvas.Text(static_cast<int>(x) + 12, static_cast<int>(y) + 21, "BRIEFED", kAmber, 1);
+        }
+        if (have >= 0)
+        {
+            const std::string count = "x" + std::to_string(have);
+            canvas.Text(static_cast<int>(x + 230.0f) - canvas.TextWidth(count.c_str(), 2), static_cast<int>(y) + 5, count.c_str(), have == 0 ? kFaint : kSoft, 2);
+            // How much of what it began with is left.
+            const auto full = starting.find(item->key);
+            const float share = full != starting.end() && full->second > 0 ? std::clamp(static_cast<float>(have) / static_cast<float>(full->second), 0.0f, 1.0f) : 1.0f;
+            canvas.Fill(x + 150.0f, y + 23.0f, x + 230.0f, y + 26.0f, {30, 34, 40});
+            canvas.Fill(x + 150.0f, y + 23.0f, x + 150.0f + 80.0f * share, y + 26.0f, share < 0.25f ? Rgb{200, 70, 40} : kAmberDim);
+        }
         ++row;
     }
-    const char* footer = "CHOOSE YOUR KIT HERE";
+    const char* footer = "PRESS F TO CHOOSE YOUR KIT";
     canvas.Fill(0.0f, static_cast<float>(kHigh - 40), static_cast<float>(kWide), static_cast<float>(kHigh), {30, 18, 6});
     canvas.Text((kWide - canvas.TextWidth(footer, 3)) / 2, kHigh - 31, footer, kAmber, 3);
     canvas.Box(1.0f, 1.0f, static_cast<float>(kWide - 2), static_cast<float>(kHigh - 2), kFaint);
     canvas.Lines();
+    m_app->GetTextures().Update(m_loadoutTexture, canvas.image);
+}
 
+void PredationGame::BuildLoadoutLocker()
+{
     TextureLibrary& textures = m_app->GetTextures();
     m_loadoutTexture = textures.CreateDynamic(kWide, kHigh, "loadout_screen");
-    textures.Update(m_loadoutTexture, canvas.image);
+    m_loadoutFrontKey.clear();
+    DrawLoadoutFront();
 
     const CinePose at = m_ship.LoadoutLocker();
     Transform transform;

@@ -330,7 +330,16 @@ TEST_CASE("A building set into a hillside: the land risen behind it, the bank ag
     look.biome = "temperate";
     look.weather = "rain";
     site.SetLook(look);
-    site.Build(3, scene, meshes, physics, nullptr);
+    // (The first site from seed 3 on with a building set into a hillside: which seeds do changes with how the buildings are planned.)
+    uint16_t seed = 3;
+    const auto anyBanked = [&] { return std::any_of(site.Plan().buildings.begin(), site.Plan().buildings.end(), [](const FacilityLayout& b) { return b.bank.side >= 0; }); };
+    site.Build(seed, scene, meshes, physics, nullptr);
+    while (!anyBanked() && seed < 40)
+    {
+        site.Clear(scene, physics, nullptr);
+        site.Build(++seed, scene, meshes, physics, nullptr);
+    }
+    INFO("seed " << seed);
     const SitePlan& plan = site.Plan();
     const SiteTerrain& terrain = site.Terrain();
     int banked = 0;

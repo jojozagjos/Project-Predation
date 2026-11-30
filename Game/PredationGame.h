@@ -2380,6 +2380,8 @@ private:
     // The loadout locker's screen, and the kit being chosen on it while it is open.
     Entity m_loadoutScreen;
     TextureHandle m_loadoutTexture;
+    std::string m_loadoutFrontKey; // what the locker's front last showed (redrawn when it changes: FIX 813)
+    void DrawLoadoutFront();
     bool m_loadoutOpen = false;
     Loadout m_loadoutChoice;
     std::map<int, float> m_stowSince; // a pickup's index: how long nobody has been near it, aboard

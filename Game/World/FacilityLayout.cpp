@@ -787,7 +787,8 @@ struct Planner
             // Now and then a whole block between corridors one hall: the first such block of a floor that is a plain rectangle
             // of the size for one -- under the ground, two, the plant and the stores in a basement being big rooms.
             const bool below = f < plan.ground;
-            const int wanted = below ? 2 : random.Chance(0.6f) ? 1 : 0;
+            // (More of them, and now and then two -- you, 2026-11-29: bigger rooms would help the insides; FIX 811.)
+            const int wanted = below ? 2 : random.Chance(0.3f) ? 2 : random.Chance(0.75f) ? 1 : 0;
             int halls = 0;
             if (wanted > 0)
             {
@@ -879,7 +880,7 @@ struct Planner
                     }
                     deep = std::min(deep, Reach(f) + 1);
                     const float roll = random.Unit();
-                    const int length = roll < 0.2f ? random.Int(7, 9) : roll < 0.65f ? random.Int(4, 6) : 3;
+                    const int length = roll < 0.35f ? random.Int(6, 9) : roll < 0.8f ? random.Int(4, 6) : 3;
                     const auto column = [&](int i)
                     {
                         for (int j = 0; j < deep; ++j)
@@ -954,7 +955,11 @@ struct Planner
         // A hall, now and then, two storeys high: up through the floor over it where nothing is made of that yet, and away from the
         // outside wall up there (where its opening would meet the shell's edge) -- a room to feel
         // the size of.
-        bool open = room.kind == FacilityLayout::RoomKind::Hall && f + 1 < plan.floors && random.Chance(0.45f);
+        // (And not only halls: a plant room, now and then a lab, two storeys high too -- not every ceiling at the one height: FIX 811.)
+        const float rises = room.kind == FacilityLayout::RoomKind::Hall ? 0.6f : room.kind == FacilityLayout::RoomKind::Plant ? 0.3f
+                            : room.kind == FacilityLayout::RoomKind::Lab                                                    ? 0.12f
+                                                                                                                            : 0.0f;
+        bool open = rises > 0.0f && f + 1 < plan.floors && random.Chance(rises);
         for (int z = min.y; open && z <= max.y; ++z)
         {
             for (int x = min.x; open && x <= max.x; ++x)

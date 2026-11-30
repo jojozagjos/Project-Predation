@@ -1,4 +1,6 @@
 #include "Game/Campaign/ShipTerminal.h"
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <array>
@@ -8,6 +10,76 @@
 
 namespace pred
 {
+
+namespace
+{
+
+// A solid box as the screens show things in three dimensions (FIX 814, you: more 3D on the screens -- the refit and the stores): its
+// eight corners turned about the upright by `turn` and tipped towards the eye, flat-shaded by the way each face looks, the faces
+// towards the eye drawn. `centre` and `size` in the model's own units; `scale` pixels to a unit; `at` the screen point of the model's
+// middle.
+void SpinBox(ScreenCanvas& canvas, const glm::vec2& at, float scale, float turn, const glm::vec3& centre, const glm::vec3& size, const glm::vec3& colour)
+{
+    const float c = std::cos(turn);
+    const float s = std::sin(turn);
+    constexpr float kTip = 0.42f;
+    const float ct = std::cos(kTip);
+    const float st = std::sin(kTip);
+    const auto view = [&](const glm::vec3& p)
+    {
+        const glm::vec3 r{p.x * c - p.z * s, p.y, p.x * s + p.z * c};
+        return glm::vec3(r.x, r.y * ct - r.z * st, r.y * st + r.z * ct); // (z towards the eye)
+    };
+    const auto screen = [&](const glm::vec3& v) { return glm::vec2(at.x + v.x * scale, at.y - v.y * scale); };
+    const glm::vec3 h = size * 0.5f;
+    struct Face
+    {
+        glm::vec3 normal;
+        glm::vec3 corners[4];
+    };
+    const Face faces[6] = {
+        {{1, 0, 0}, {{h.x, -h.y, -h.z}, {h.x, h.y, -h.z}, {h.x, h.y, h.z}, {h.x, -h.y, h.z}}},
+        {{-1, 0, 0}, {{-h.x, -h.y, h.z}, {-h.x, h.y, h.z}, {-h.x, h.y, -h.z}, {-h.x, -h.y, -h.z}}},
+        {{0, 1, 0}, {{-h.x, h.y, -h.z}, {-h.x, h.y, h.z}, {h.x, h.y, h.z}, {h.x, h.y, -h.z}}},
+        {{0, -1, 0}, {{-h.x, -h.y, h.z}, {-h.x, -h.y, -h.z}, {h.x, -h.y, -h.z}, {h.x, -h.y, h.z}}},
+        {{0, 0, 1}, {{-h.x, -h.y, h.z}, {h.x, -h.y, h.z}, {h.x, h.y, h.z}, {-h.x, h.y, h.z}}},
+        {{0, 0, -1}, {{h.x, -h.y, -h.z}, {-h.x, -h.y, -h.z}, {-h.x, h.y, -h.z}, {h.x, h.y, -h.z}}}};
+    const glm::vec3 light = glm::normalize(glm::vec3(0.5f, 0.8f, 0.6f));
+    for (const Face& face : faces)
+    {
+        const glm::vec3 n = view(face.normal);
+        if (n.z <= 0.0f)
+        {
+            continue;
+        }
+        const float shade = 0.35f + 0.65f * std::max(glm::dot(n, light), 0.0f);
+        const glm::vec3 lit = glm::clamp(colour * shade, 0.0f, 1.0f);
+        const Rgb rgb{static_cast<uint8_t>(lit.r * 255.0f), static_cast<uint8_t>(lit.g * 255.0f), static_cast<uint8_t>(lit.b * 255.0f)};
+        canvas.FillQuad(screen(view(centre + face.corners[0])), screen(view(centre + face.corners[1])), screen(view(centre + face.corners[2])),
+                        screen(view(centre + face.corners[3])), rgb);
+    }
+}
+
+// Several boxes as one model, drawn far to near so the near hide the far.
+struct ModelBox
+{
+    glm::vec3 centre;
+    glm::vec3 size;
+    glm::vec3 colour;
+};
+
+void SpinModel(ScreenCanvas& canvas, const glm::vec2& at, float scale, float turn, std::vector<ModelBox> boxes)
+{
+    const float c = std::cos(turn);
+    const float s = std::sin(turn);
+    std::sort(boxes.begin(), boxes.end(), [&](const ModelBox& a, const ModelBox& b) { return a.centre.x * s + a.centre.z * c < b.centre.x * s + b.centre.z * c; });
+    for (const ModelBox& box : boxes)
+    {
+        SpinBox(canvas, at, scale, turn, box.centre, box.size, box.colour);
+    }
+}
+
+} // namespace
 
 bool ShipTerminal::Fabricates(const std::string& resource, int tier, std::string& stock, int& count)
 {
@@ -602,6 +674,21 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         details();
         const ArmouryRules::Good& good = goods[static_cast<size_t>(view.selected)];
         heading(Fit(Up(name(good)), letters));
+        // What it is, turning, at the panel's right.
+        {
+            glm::vec3 size{0.2f};
+            glm::vec3 colour{0.6f};
+            const bool rounds = good.key.rfind("ammo:", 0) == 0;
+            if (rounds || !words.stockLook || !words.stockLook(good.key, size, colour))
+            {
+                size = {0.3f, 0.16f, 0.18f};
+                colour = {0.45f, 0.42f, 0.28f};
+            }
+            const float biggest = std::max({size.x, size.y, size.z, 0.01f});
+            canvas.Box(kDetailX1 - 182.0f, kBottom - 190.0f, kDetailX1 - 12.0f, kBottom - 56.0f, kFaint);
+            SpinBox(canvas, {kDetailX1 - 97.0f, kBottom - 120.0f}, 70.0f / biggest, static_cast<float>(words.seconds) * 0.8f, glm::vec3(0.0f), size,
+                    glm::clamp(colour * 1.3f, 0.0f, 1.0f));
+        }
         section("IN THE ARMOURY");
         text(kDetailX0 + 14, y, std::to_string(held(good.key)), held(good.key) > 0 ? kText : kRed, 2);
         y += 18;
@@ -652,6 +739,33 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         details();
         const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(view.selected)];
         const int tier = campaign.Upgrade(upgrade.key);
+        // What it goes on, turning, at the panel's foot on the right: the ship (or for the crew's, a suit), the part it upgrades lit.
+        {
+            const std::string& k = upgrade.key;
+            const bool crew = k == "webbing" || k == "lamp" || k == "tracker" || k == "motion";
+            const glm::vec3 base{0.3f, 0.42f, 0.5f};
+            const glm::vec3 lit{1.0f, 0.62f, 0.2f};
+            const auto part = [&](bool on) { return on ? lit : base; };
+            std::vector<ModelBox> model;
+            if (crew)
+            {
+                model = {{{0.0f, -0.55f, 0.0f}, {0.5f, 0.9f, 0.3f}, base},                      // legs
+                         {{0.0f, 0.3f, 0.0f}, {0.62f, 0.8f, 0.36f}, part(k == "webbing")},       // torso and its webbing
+                         {{0.0f, 0.95f, 0.02f}, {0.36f, 0.4f, 0.36f}, part(k == "lamp")},        // helmet and its lamp
+                         {{0.0f, 0.35f, -0.3f}, {0.46f, 0.6f, 0.24f}, base},                     // pack
+                         {{0.42f, 0.25f, 0.18f}, {0.16f, 0.2f, 0.28f}, part(k == "tracker" || k == "motion")}}; // a device held
+            }
+            else
+            {
+                model = {{{0.0f, 0.0f, 0.0f}, {0.8f, 0.6f, 2.2f}, part(k == "hold")},                         // hull and hold
+                         {{0.0f, 0.12f, 1.35f}, {0.6f, 0.4f, 0.6f}, part(k == "medbay" || k == "fabricator")},  // forward section
+                         {{0.0f, 0.05f, -1.35f}, {0.7f, 0.5f, 0.5f}, part(k == "travel")},                      // drive
+                         {{0.0f, 0.5f, 0.6f}, {0.12f, 0.5f, 0.12f}, part(k == "sensors")},                     // mast
+                         {{0.0f, -0.42f, 0.2f}, {0.5f, 0.24f, 0.9f}, part(k == "shuttle" || k == "locker")}};  // shuttle under
+            }
+            canvas.Box(kDetailX1 - 182.0f, kBottom - 190.0f, kDetailX1 - 12.0f, kBottom - 56.0f, kFaint);
+            SpinModel(canvas, {kDetailX1 - 97.0f, kBottom - 118.0f}, crew ? 50.0f : 44.0f, static_cast<float>(words.seconds) * 0.6f + 0.8f, model);
+        }
         heading(Fit(Up(upgrade.name) + "  TIER " + std::to_string(tier), letters));
         lines(upgrade.blurb, kDim, 2);
         if (tier >= static_cast<int>(upgrade.tiers.size()))

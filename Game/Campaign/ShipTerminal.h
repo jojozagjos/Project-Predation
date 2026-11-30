@@ -3,6 +3,7 @@
 #include "Game/Campaign/Armoury.h"
 #include "Game/Campaign/Campaign.h"
 #include "Game/World/ScreenCanvas.h"
+#include <glm/vec3.hpp>
 
 #include <functional>
 #include <string>
@@ -86,6 +87,10 @@ public:
         // at (CampaignState::RegionKey; empty: none, so nothing is bought or fitted).
         std::function<std::string(const std::string&)> stockName;
         std::string outpost;
+        // How a thing in it looks, for its turning view on the STORES page (FIX 814): its size and colour (false: not known); and the
+        // seconds on the clock, which turn the views.
+        std::function<bool(const std::string&, glm::vec3&, glm::vec3&)> stockLook;
+        double seconds = 0.0;
     };
     // What the Fabricator (Phase 8) makes out of one of a sample, with its tier: the armoury's key and how many (false: nothing yet).
     static bool Fabricates(const std::string& resource, int tier, std::string& stock, int& count);
