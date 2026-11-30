@@ -1357,6 +1357,21 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
     return false;
 }
 
+std::vector<glm::vec3> MissionProps::ControlPoints(Device device, const Scene& scene, const InteractionSystem& interactions) const
+{
+    std::vector<glm::vec3> points;
+    for (const Entity entity : m_controls)
+    {
+        const Transform* transform = scene.GetTransform(entity);
+        const Interactable* interactable = interactions.Find(entity);
+        if (transform != nullptr && interactable != nullptr && DeviceOf(entity) == device)
+        {
+            points.push_back(transform->position + transform->rotation * interactable->focusOffset);
+        }
+    }
+    return points;
+}
+
 MissionProps::Device MissionProps::DeviceOf(Entity entity) const
 {
     if (!entity.IsValid())
@@ -1479,6 +1494,17 @@ void MissionProps::Hover(Scene& scene, Entity entity)
     if (m_hovered.IsValid())
     {
         SetGlow(scene, m_hovered, glm::vec3(0.16f, 0.12f, 0.04f));
+    }
+}
+
+void MissionProps::ShowControls(Scene& scene, Device device, float strength)
+{
+    for (const Entity entity : m_controls)
+    {
+        if (entity != m_hovered && DeviceOf(entity) == device)
+        {
+            SetGlow(scene, entity, glm::vec3(0.12f, 0.09f, 0.03f) * std::clamp(strength, 0.0f, 1.0f));
+        }
     }
 }
 

@@ -271,14 +271,19 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
     }
     for (const SitePlan::Block& thing : plan.blocks)
     {
-        if (thing.size.y < 0.6f || thing.kind == SitePlan::BlockKind::Rock)
+        // (Only what is a solid box: a container, a tank. A fence is round an open yard, a pipe or a gantry up over open ground, a mast or
+        // a dish a frame -- taken as a block as high as each, a branch climbed nothing and grew out over its top in the air, forking at
+        // its end, a great hand held out over the ground: you, 2026-11-30; FIX 788.)
+        if (thing.size.y < 0.6f || (thing.kind != SitePlan::BlockKind::Container && thing.kind != SitePlan::BlockKind::Tank))
         {
             continue;
         }
-        const float half = std::max(thing.size.x, thing.size.z) * 0.5f;
+        // (Its footprint as it is turned, not a square as wide as its longest side.)
+        const glm::vec2 half{0.5f * (std::abs(std::cos(thing.yaw)) * thing.size.x + std::abs(std::sin(thing.yaw)) * thing.size.z),
+                             0.5f * (std::abs(std::sin(thing.yaw)) * thing.size.x + std::abs(std::cos(thing.yaw)) * thing.size.z)};
         Block block;
-        block.lo = glm::vec2(thing.centre.x, thing.centre.z) - glm::vec2(half);
-        block.hi = glm::vec2(thing.centre.x, thing.centre.z) + glm::vec2(half);
+        block.lo = glm::vec2(thing.centre.x, thing.centre.z) - half;
+        block.hi = glm::vec2(thing.centre.x, thing.centre.z) + half;
         block.top = thing.centre.y + thing.size.y * 0.5f;
         if (inReach(block.lo, block.hi))
         {

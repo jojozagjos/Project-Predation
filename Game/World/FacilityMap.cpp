@@ -1218,14 +1218,18 @@ void Things(const FacilityLayout& layout, Blueprint& out)
 // walls, a lower roof under the room's lamps, its far door swinging on on into the room. `inside` how wide and high it is inside,
 // `doorway` its doors' (a vehicle bay's bigger: FacilityLayout::Exit::bay).
 void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec2 outward, float skin, bool outside, glm::vec2 inside, float depth, glm::vec2 doorway, size_t inner, Blueprint& out,
-               bool wayOut = false)
+               bool wayOut = false, float centre = 0.0f)
 {
+    // (centre: where its middle is along the wall from its doorway's -- its far door always straight on from the door into it -- so
+    // one built inside a room reaches the room's own walls, not standing in it with a slot beside it: FIX 783.)
     // (wayOut: a way out's, built inside the building -- into the room behind the door out, the door out its outer door and its own
     // far door, into the room, its inner one: steel all through, and a lockout on the sea's floor as one built out from the wall is.)
     const float base = Base(floor);
     const glm::vec2 along{std::abs(outward.y), std::abs(outward.x)};
     const float front = skin + depth; // its far wall's inside face
     const float half = inside.x * 0.5f;
+    const float lo = centre - half; // its sides, along
+    const float hi = centre + half;
     const float top = base + (outside ? inside.y : inside.y - 0.2f);
     const float kThick = outside ? FacilitySpec::kAirlockWall : wayOut ? 0.18f : 0.1f;
     const Kind shell = outside ? Kind::Cladding : Kind::Wall; // (lined with steel inside, below)
@@ -1255,8 +1259,8 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     if (outside && layout.outside.subsea)
     {
         // (On the sea's floor, the building up on its legs: a steel skid under it, on legs of its own down into the sand.)
-        piece(Kind::DarkSteel, -half - kThick, half + kThick, skin, front + kThick, base - 0.35f, base);
-        for (const float a : {-half, half - 0.25f})
+        piece(Kind::DarkSteel, lo - kThick, hi + kThick, skin, front + kThick, base - 0.35f, base);
+        for (const float a : {lo, hi - 0.25f})
         {
             for (const float o : {skin + 0.3f, front - 0.05f})
             {
@@ -1266,7 +1270,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     }
     else if (outside)
     {
-        piece(Kind::Foundation, -half - kThick, half + kThick, skin, front + kThick, base - 0.6f, base);
+        piece(Kind::Foundation, lo - kThick, hi + kThick, skin, front + kThick, base - 0.6f, base);
     }
     // Outside, ring frames round it, a third and two thirds of the way out: a pressure vessel's, a container's ribs.
     if (outside)
@@ -1275,33 +1279,33 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
         {
             constexpr float kProud = 0.06f;
             constexpr float kWide = 0.16f;
-            dressed(Kind::Trim, -half - kThick - kProud, -half - kThick, at, at + kWide, base + 0.02f, top + kThick + kProud * 0.5f);
-            dressed(Kind::Trim, half + kThick, half + kThick + kProud, at, at + kWide, base + 0.02f, top + kThick + kProud * 0.5f);
-            dressed(Kind::Trim, -half - kThick - kProud, half + kThick + kProud, at, at + kWide, top + kThick, top + kThick + kProud);
+            dressed(Kind::Trim, lo - kThick - kProud, lo - kThick, at, at + kWide, base + 0.02f, top + kThick + kProud * 0.5f);
+            dressed(Kind::Trim, hi + kThick, hi + kThick + kProud, at, at + kWide, base + 0.02f, top + kThick + kProud * 0.5f);
+            dressed(Kind::Trim, lo - kThick - kProud, hi + kThick + kProud, at, at + kWide, top + kThick, top + kThick + kProud);
         }
     }
-    piece(shell, -half - kThick, -half, skin, front + kThick, base, top + kThick);
-    piece(shell, half, half + kThick, skin, front + kThick, base, top + kThick);
-    piece(shell, -half, half, skin, front + kThick, top, top + kThick);
+    piece(shell, lo - kThick, lo, skin, front + kThick, base, top + kThick);
+    piece(shell, hi, hi + kThick, skin, front + kThick, base, top + kThick);
+    piece(shell, lo, hi, skin, front + kThick, top, top + kThick);
     const float door = doorway.x * 0.5f;
-    piece(shell, -half, -door, front, front + kThick, base, top);
-    piece(shell, door, half, front, front + kThick, base, top);
+    piece(shell, lo, -door, front, front + kThick, base, top);
+    piece(shell, door, hi, front, front + kThick, base, top);
     piece(shell, -door, door, front, front + kThick, base + doorway.y, top);
     // Lined inside with steel.
     constexpr float kLine = 0.012f;
-    dressed(Kind::Steel, -half, -half + kLine, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
-    dressed(Kind::Steel, half - kLine, half, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
-    dressed(Kind::Steel, -half + kLine, half - kLine, skin + 0.01f, front - 0.01f, top - kLine, top);
-    dressed(Kind::Steel, -half + kLine, -door, front - kLine, front, base + 0.02f, top - kLine);
-    dressed(Kind::Steel, door, half - kLine, front - kLine, front, base + 0.02f, top - kLine);
+    dressed(Kind::Steel, lo, lo + kLine, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
+    dressed(Kind::Steel, hi - kLine, hi, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
+    dressed(Kind::Steel, lo + kLine, hi - kLine, skin + 0.01f, front - 0.01f, top - kLine, top);
+    dressed(Kind::Steel, lo + kLine, -door, front - kLine, front, base + 0.02f, top - kLine);
+    dressed(Kind::Steel, door, hi - kLine, front - kLine, front, base + 0.02f, top - kLine);
     dressed(Kind::Steel, -door, door, front - kLine, front, base + doorway.y, top - kLine);
     // And the building's wall it is built against, round the inner door's frame: steel, not the cladding of the outside.
     const float jamb = door + 0.12f;
-    dressed(Kind::Steel, -half + kLine, -jamb, skin, skin + kLine, base + 0.02f, top - kLine);
-    dressed(Kind::Steel, jamb, half - kLine, skin, skin + kLine, base + 0.02f, top - kLine);
+    dressed(Kind::Steel, lo + kLine, -jamb, skin, skin + kLine, base + 0.02f, top - kLine);
+    dressed(Kind::Steel, jamb, hi - kLine, skin, skin + kLine, base + 0.02f, top - kLine);
     dressed(Kind::Steel, -jamb, jamb, skin, skin + kLine, base + doorway.y + 0.14f, top - kLine);
     // Its floor a steel plate; hazard stripes across both its thresholds.
-    dressed(Kind::Steel, -half + kLine, half - kLine, skin + 0.01f, front - 0.01f, base, base + 0.006f);
+    dressed(Kind::Steel, lo + kLine, hi - kLine, skin + 0.01f, front - 0.01f, base, base + 0.006f);
     for (const float o : {skin + 0.06f, front - 0.18f})
     {
         for (int i = 0; i < 10; ++i)
@@ -1321,7 +1325,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     const float mid = (skin + front) * 0.5f;
     for (const float s : {-1.0f, 1.0f})
     {
-        const float wall = s * (half - kLine);
+        const float wall = centre + s * (half - kLine);
         const float face = wall - s * 0.05f;
         // (along the wall: from `a0` to `a1` out from it; boxes given by their two along-the-wall extents a and o)
         dressed(Kind::DarkSteel, std::min(wall, face), std::max(wall, face), mid - 0.42f, mid + 0.42f, base + 0.22f, base + 0.62f);
@@ -1374,8 +1378,8 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
             }
         }
         lamp.range = 4.0f;
-        lamp.boundsMin = glm::min(world(-half, skin, base), world(half, front, top));
-        lamp.boundsMax = glm::max(world(-half, skin, base), world(half, front, top));
+        lamp.boundsMin = glm::min(world(lo, skin, base), world(hi, front, top));
+        lamp.boundsMax = glm::max(world(lo, skin, base), world(hi, front, top));
         out.lamps.push_back(lamp);
     }
     // Its own door, in its far wall, opening out; the building's door its inner one, the two never open together.
@@ -1401,8 +1405,8 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     if (outside || wayOut)
     {
         Blueprint::Vestibule room;
-        room.min = glm::min(world(-half, skin, base), world(half, front, top));
-        room.max = glm::max(world(-half, skin, base), world(half, front, top));
+        room.min = glm::min(world(lo, skin, base), world(hi, front, top));
+        room.max = glm::max(world(lo, skin, base), world(hi, front, top));
         room.inner = outside ? inner : out.placements.doors.size();
         room.outer = outside ? out.placements.doors.size() : inner;
         room.inward = outside ? -outward : outward;
@@ -1442,6 +1446,7 @@ void InsideAirlock(const FacilityLayout& layout, const FacilityLayout::Exit& exi
     // room goes in from the door, and along either side of it, in its own cells.
     float depth = FacilitySpec::kInsideAirlockDepth;
     float width = FacilitySpec::kInsideAirlockWidth;
+    float centre = 0.0f;
     {
         const glm::ivec2 in = exit.side == 0 ? glm::ivec2(1, 0) : exit.side == 1 ? glm::ivec2(-1, 0) : exit.side == 2 ? glm::ivec2(0, 1) : glm::ivec2(0, -1);
         const glm::ivec2 sideways{std::abs(in.y), std::abs(in.x)};
@@ -1452,7 +1457,8 @@ void InsideAirlock(const FacilityLayout& layout, const FacilityLayout::Exit& exi
         {
             ++deep;
         }
-        int reach = 8;
+        // How far the room reaches along the wall either way from the door's cell (sideways -1 and +1), over the cells the airlock is in.
+        int reach[2] = {8, 8};
         for (const int s : {-1, 1})
         {
             for (int d = 0; d < 2; ++d)
@@ -1462,26 +1468,43 @@ void InsideAirlock(const FacilityLayout& layout, const FacilityLayout::Exit& exi
                 {
                     ++k;
                 }
-                reach = std::min(reach, k - 1);
+                reach[s < 0 ? 0 : 1] = std::min(reach[s < 0 ? 0 : 1], k - 1);
             }
         }
         // Room inside from the wall's face to the room's far wall, and half its width either side of the door; the airlock's walls taken
         // off them.
         const float roomDeep = static_cast<float>(deep) * FacilityLayout::kCell - (kHalfWall + 0.02f) - kHalfWall - 0.18f;
-        const float roomHalf = (static_cast<float>(reach) + 0.5f) * FacilityLayout::kCell - kHalfWall - 0.18f;
+        // (Along: from the door's middle to the room's wall on each side, its own sideways sign -- which is +x or +z.)
+        const float toWall[2] = {(static_cast<float>(reach[0]) + 0.5f) * FacilityLayout::kCell - kHalfWall - 0.18f,
+                                 (static_cast<float>(reach[1]) + 0.5f) * FacilityLayout::kCell - kHalfWall - 0.18f};
         // Not deeper, though, than leaves room to walk out of its far door into the building: stretched to the room's far wall,
         // its door into the building opened onto that wall (you, 2026-11-17: the airlocks open up to a wall). Shorter instead.
-        if (roomDeep - depth < 1.8f)
+        // A good stride of the room left in front of its far door (you, 2026-11-30: still a box in the room, its door onto a slot) --
+        // the room is three cells deep there at least (FacilityLayout: Exit::roomy), so it always is; shallower where it is not.
+        constexpr float kInFront = 2.6f;
+        if (roomDeep - depth < kInFront)
         {
-            depth = std::max(roomDeep - 1.8f, FacilitySpec::kCleanAirlockDepth + 0.6f);
+            depth = std::max(roomDeep - kInFront, FacilitySpec::kCleanAirlockDepth + 0.6f);
         }
-        if (roomHalf - width * 0.5f < 1.5f)
+        // Either side, out to the room's wall where that is near -- never a strip under a metre and a half beside it. Its middle then
+        // where its sides are (its far door still straight on from the door out).
+        float sideA = -width * 0.5f; // its sides along, from the door's middle (the sideways axis)
+        float sideB = width * 0.5f;
+        if (toWall[0] - width * 0.5f < 1.5f)
         {
-            width = std::max((roomHalf - 0.02f) * 2.0f, width * 0.85f);
+            sideA = -(toWall[0] - 0.02f);
         }
+        if (toWall[1] - width * 0.5f < 1.5f)
+        {
+            sideB = toWall[1] - 0.02f;
+        }
+        width = sideB - sideA;
+        // The sideways axis is +x or +z; the airlock's own "along" axis is its |outward| swapped -- the same, positive -- so the
+        // offset carries over as it is.
+        centre = (sideA + sideB) * 0.5f;
     }
     Vestibule(layout, layout.ground, line, inward, kHalfWall + 0.02f, false, {width, FacilitySpec::kInsideAirlockHeight}, depth,
-              {FacilitySpec::ExitWidth(exit), FacilitySpec::ExitHeight(exit)}, door, out, true);
+              {FacilitySpec::ExitWidth(exit), FacilitySpec::ExitHeight(exit)}, door, out, true, centre);
 }
 
 // A clean room's (FacilityLayout::Room::clean): its vestibule built into the room from its door, the room's door its inner one.
@@ -3137,6 +3160,23 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
             return std::abs(d.centre.x - pool.x) < kPoolHalf + 0.25f && std::abs(d.centre.z - pool.y) < kPoolHalf + 0.25f && d.centre.y < Base(0) + 1.0f;
         };
         out.dressing.erase(std::remove_if(out.dressing.begin() + static_cast<std::ptrdiff_t>(conditionFrom), out.dressing.end(), over), out.dressing.end());
+    }
+    // (Nor in an airlock: it is cycled, and swept by it -- papers lay on its floor and through its walls: you, 2026-11-30; FIX 782.)
+    {
+        const auto inLock = [&](const Dressing& d)
+        {
+            for (const Blueprint::Vestibule& room : out.vestibules)
+            {
+                const glm::vec3 lo = room.min - glm::vec3(0.45f, 0.1f, 0.45f);
+                const glm::vec3 hi = room.max + glm::vec3(0.45f, 0.1f, 0.45f);
+                if (d.centre.x > lo.x && d.centre.x < hi.x && d.centre.y > lo.y && d.centre.y < hi.y && d.centre.z > lo.z && d.centre.z < hi.z)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        out.dressing.erase(std::remove_if(out.dressing.begin() + static_cast<std::ptrdiff_t>(conditionFrom), out.dressing.end(), inLock), out.dressing.end());
     }
     Lamps(layout, out);
     Workings(layout, out);

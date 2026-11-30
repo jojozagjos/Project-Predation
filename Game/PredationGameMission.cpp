@@ -1052,6 +1052,7 @@ void PredationGame::EnterDevice(MissionProps::Device device)
         m_inventory.SelectSlot(Inventory::kNoSlot);
     }
     m_device = device;
+    m_deviceOpenFor = 0.0f;
     m_deviceLeaving = false;
     m_deviceDoneFor = 0.0f;
     // The pointer, to work it with by hand.
@@ -1079,6 +1080,7 @@ void PredationGame::LeaveDevice()
         }
     }
     m_missionProps.Hover(m_scene, Entity{});
+    m_missionProps.ShowControls(m_scene, m_device, 0.0f);
     m_terminalHover = {-1, -1};
     m_terminalDirty = true;
     m_workshopHover = {-1, -1};
@@ -1118,6 +1120,14 @@ void PredationGame::UpdateDevice(float dt)
     }
     // Up to it in half a second, and back as easily.
     m_deviceBlend = m_deviceLeaving ? std::max(m_deviceBlend - dt / 0.5f, 0.0f) : std::min(m_deviceBlend + dt / 0.5f, 1.0f);
+    // Once there, what there is to work at it shown: each of its controls glowing, pulsing twice or so and fading over a couple of
+    // seconds (you, 2026-11-30: hard finding where to click; FIX 792).
+    m_deviceOpenFor += dt;
+    if (!m_deviceLeaving)
+    {
+        const float shown = m_deviceBlend >= 1.0f ? std::clamp(1.0f - (m_deviceOpenFor - 0.5f) / 2.5f, 0.0f, 1.0f) : 0.0f;
+        m_missionProps.ShowControls(m_scene, m_device, shown * (0.55f + 0.45f * std::sin(m_deviceOpenFor * 6.0f)));
+    }
     if (m_deviceLeaving)
     {
         if (m_deviceBlend <= 0.0f)
@@ -1203,9 +1213,49 @@ void PredationGame::UpdateDevice(float dt)
 
 bool PredationGame::DeviceView(MissionProps::Device device, glm::vec3& eye, glm::vec3& target) const
 {
-    return device == MissionProps::Device::ShipTerminal ? TerminalPose(eye, target)
-           : device == MissionProps::Device::Workshop   ? WorkshopPoseView(eye, target)
-                                                        : m_missionProps.View(device, eye, target);
+    if (device == MissionProps::Device::ShipTerminal)
+    {
+        return TerminalPose(eye, target);
+    }
+    if (device == MissionProps::Device::Workshop)
+    {
+        return WorkshopPoseView(eye, target);
+    }
+    if (!m_missionProps.View(device, eye, target))
+    {
+        return false;
+    }
+    // Stood back far enough that every one of its controls is in the picture, well in from its edges, whatever the screen's shape
+    // (you, 2026-11-30: sometimes stuff is off screen; FIX 792) -- never nearer than it was set.
+    const std::vector<glm::vec3> points = m_missionProps.ControlPoints(device, m_scene, m_interactions);
+    if (points.empty())
+    {
+        return true;
+    }
+    const Renderer& renderer = m_app->GetRenderer();
+    const float aspect = static_cast<float>(std::max<int>(renderer.Width(), 1)) / static_cast<float>(std::max<int>(renderer.Height(), 1));
+    constexpr float kKeepIn = 0.8f; // (of the way out to the edge)
+    const float halfHorizontal = std::tan(glm::radians(cv_fov.Get()) * 0.5f) * kKeepIn;
+    const float halfVertical = halfHorizontal / std::max(aspect, 0.1f);
+    const glm::vec3 back = eye - target;
+    for (int step = 0; step < 24; ++step)
+    {
+        const glm::quat turn = glm::quatLookAtRH(glm::normalize(target - eye), glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::quat into = glm::inverse(turn);
+        bool fits = true;
+        for (const glm::vec3& point : points)
+        {
+            const glm::vec3 local = into * (point - eye);
+            const float depth = -local.z;
+            fits = fits && depth > 0.12f && std::abs(local.x) <= depth * halfHorizontal && std::abs(local.y) <= depth * halfVertical;
+        }
+        if (fits)
+        {
+            break;
+        }
+        eye = target + back * std::pow(1.08f, static_cast<float>(step + 1));
+    }
+    return true;
 }
 
 void PredationGame::DeviceCamera(glm::mat4& view, glm::vec3& eye) const

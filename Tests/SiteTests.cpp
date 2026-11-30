@@ -2034,7 +2034,15 @@ TEST_CASE("On a cold world, buildings joined by an insulated tube above the grou
     look.biome = "frozen";
     look.weather = "snow";
     site.SetLook(look);
-    site.Build(7, scene, meshes, physics, nullptr);
+    // (The first site from seed 7 on that has one: which seeds do changes with how the buildings are planned.)
+    uint16_t seed = 7;
+    site.Build(seed, scene, meshes, physics, nullptr);
+    while (site.Plan().tubes.empty() && seed < 40)
+    {
+        site.Clear(scene, physics, nullptr);
+        site.Build(++seed, scene, meshes, physics, nullptr);
+    }
+    INFO("seed " << seed);
     const SitePlan& plan = site.Plan();
     REQUIRE_FALSE(plan.tubes.empty());
     for (const SitePlan::Tube& tube : plan.tubes)

@@ -1776,6 +1776,7 @@ SiteMap::Look PredationGame::SiteLookHere()
         // could get down to it.)
         const bool lakes = look.water == SiteTerrain::Water::Lakes;
         const bool seabed = look.water == SiteTerrain::Water::Seabed;
+        look.temperature = temperature;
         look.liquid = lakes && look.biome == "volcanic" ? SiteMap::Look::Liquid::Lava
                       : lakes && look.biome == "toxic"  ? SiteMap::Look::Liquid::Acid
                       : !seabed && (look.biome == "frozen" || temperature < kFreezes) ? SiteMap::Look::Liquid::Ice

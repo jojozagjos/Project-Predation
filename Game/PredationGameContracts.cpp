@@ -69,6 +69,13 @@ std::string PredationGame::AreaName(uint64_t system, int body, int region)
     return area != nullptr ? area->designation : std::string("UNKNOWN AREA");
 }
 
+bool PredationGame::SeaFloorWorld(uint64_t system, int body)
+{
+    const StarSystem* found = m_universe.System(system);
+    const Body* world = found != nullptr ? found->Find(body) : nullptr;
+    return world != nullptr && world->biome == "oceanic";
+}
+
 std::string PredationGame::WorldName(uint64_t system, int body)
 {
     const StarSystem* found = m_universe.System(system);
@@ -80,7 +87,7 @@ std::string PredationGame::WorldName(uint64_t system, int body)
     return system == m_campaign.system ? world->name : world->name + ", " + found->name;
 }
 
-std::string PredationGame::MissionTemplateOf(const LandingRegion& region)
+std::string PredationGame::MissionTemplateOf(const LandingRegion& region, bool submerged)
 {
     // What the place's mission will be, from what kind of place it is and its seed (MissionPlan::KindFor, as Generate has it): a station
     // restored, a facility's data recovered or its plant got running, survey ground read, a signal shut down or brought back. A wreck
@@ -90,7 +97,7 @@ std::string PredationGame::MissionTemplateOf(const LandingRegion& region)
     {
         return std::string();
     }
-    return Objectives::TemplateFor(MissionPlan::KindFor(SiteSeedOf(region)));
+    return Objectives::TemplateFor(MissionPlan::KindFor(SiteSeedOf(region), submerged));
 }
 
 const CampaignState::Contract* PredationGame::ContractAt(uint64_t system, int body, int region) const
@@ -192,7 +199,7 @@ bool PredationGame::PickArea(uint64_t& system, int& body, int& region, bool forL
                 const std::string key = CampaignState::RegionKey(id, world.index, r);
                 const auto changes = m_campaign.regionChanges.find(key);
                 const bool visited = changes != m_campaign.regionChanges.end() && changes->second.is_object() && changes->second.value("visited", false);
-                if (RegionIsPort(world, r) || MissionTemplateOf(area).empty() || visited || ContractAt(id, world.index, r) != nullptr ||
+                if (RegionIsPort(world, r) || MissionTemplateOf(area, world.biome == "oceanic").empty() || visited || ContractAt(id, world.index, r) != nullptr ||
                     (forLead && LeadAt(id, world.index, r) != nullptr) ||
                     (id == m_campaign.system && world.index == m_campaign.body && r == m_campaign.travel.region))
                 {
@@ -220,7 +227,7 @@ void PredationGame::OfferContract(uint64_t system, int body, int region, int set
     {
         return;
     }
-    const std::string kind = MissionTemplateOf(*area);
+    const std::string kind = MissionTemplateOf(*area, SeaFloorWorld(system, body));
     const CampaignState::Contract& contract = Contracts::Offer(m_campaign, system, body, region, kind, reward, set);
     CampaignState::LogEntry& entry = m_campaign.AddLog("contract", CampaignState::RegionKey(system, body, region), area->designation,
                                                        "Offered: " + m_contractRules.Wanted(kind) + " " + WorldName(system, body) + ". Pays " +
@@ -296,7 +303,7 @@ void PredationGame::UpdateContracts(float dt)
     {
         const LandingRegion* area = FindArea(system, body, region);
         const float fromHome = glm::distance(m_universe.SystemPosition(SystemId::Unpack(system)), m_universe.SystemPosition(m_universe.Home()));
-        OfferContract(system, body, region, -1, m_contractRules.Reward(MissionTemplateOf(*area), fromHome));
+        OfferContract(system, body, region, -1, m_contractRules.Reward(MissionTemplateOf(*area, SeaFloorWorld(system, body)), fromHome));
     }
     CampaignChanged();
 }

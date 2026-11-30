@@ -1438,6 +1438,22 @@ struct Planner
                         }
                     }
                 }
+                // And a third cell of the room straight on behind those, clear, to walk out of its far door into (you, 2026-11-30: an
+                // airlock in a room only a little deeper than it stood with its door onto a slot; FIX 783).
+                const glm::ivec2 ahead = c + inward * 2;
+                if (!InBounds(ahead.x, ahead.y) || CellAt(floor, ahead.x, ahead.y) != FacilityLayout::Cell::Room || OwnerAt(floor, ahead.x, ahead.y) != owner ||
+                    furnished.count({floor, ahead.x, ahead.y}) != 0)
+                {
+                    return false;
+                }
+                for (const FacilityLayout::Door& door : plan.doors)
+                {
+                    const glm::ivec2 other = door.cell + (door.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
+                    if (door.floor == floor && (door.cell == ahead || other == ahead))
+                    {
+                        return false;
+                    }
+                }
                 return true;
             };
             std::vector<glm::ivec2> spacious;
@@ -1459,6 +1475,7 @@ struct Planner
                         furnished.insert({floor, p.x, p.y});
                     }
                 }
+                furnished.insert({floor, edge.x + inward.x * 2, edge.y + inward.y * 2});
                 FacilityLayout::Exit exit{edge, side, OwnerAt(floor, edge.x, edge.y)};
                 exit.roomy = true;
                 made.push_back(exit);

@@ -98,6 +98,18 @@ struct Builder
         out.dressing.push_back(dressing);
     }
 
+    // What stands about the building that is in anybody's way, felt as a box (yawed about y): drawn as its Add-ed parts only, it had
+    // been walked through -- you, 2026-11-30: a box on the roof with no collision; FIX 781.
+    void Felt(glm::vec3 centre, glm::vec3 size, float yaw = 0.0f)
+    {
+        FacilityMap::Piece solid;
+        solid.kind = Kind::Furniture;
+        solid.centre = centre;
+        solid.size = size;
+        solid.yaw = yaw;
+        out.pieces.push_back(solid);
+    }
+
     Face FaceOf(int side, int line, int first, int last, int low, int high) const
     {
         const float past = FacilitySpec::kShellThickness + FacilitySpec::kCladding - FacilitySpec::kHalfWall;
@@ -584,10 +596,13 @@ struct Builder
         Add(Form::Cylinder, Kind::Accent, hatch + glm::vec3(0.0f, 0.32f, 0.0f), glm::vec3(1.1f, 0.08f, 1.1f));
         Add(Form::Cylinder, Kind::DarkSteel, hatch + glm::vec3(0.0f, 0.42f, 0.0f), glm::vec3(0.45f, 0.06f, 0.45f));
         Add(Form::Cylinder, Kind::DarkSteel, hatch + glm::vec3(0.0f, 0.38f, 0.0f), glm::vec3(0.06f, 0.08f, 0.06f));
+        Felt(hatch + glm::vec3(0.0f, 0.18f, 0.0f), glm::vec3(1.2f, 0.36f, 1.2f));
         const glm::vec3 sonar{X(static_cast<float>(sonarAt.x) + 0.5f), roof, Z(static_cast<float>(sonarAt.y) + 0.5f)};
         Add(Form::Box, Kind::Kit, sonar + glm::vec3(0.0f, 0.06f, 0.0f), glm::vec3(0.9f, 0.12f, 0.9f));
         Add(Form::Cylinder, Kind::Steel, sonar + glm::vec3(0.0f, 0.62f, 0.0f), glm::vec3(0.22f, 1.0f, 0.22f));
         Add(Form::Ball, Kind::Kit, sonar + glm::vec3(0.0f, 1.3f, 0.0f), glm::vec3(0.7f));
+        Felt(sonar + glm::vec3(0.0f, 0.06f, 0.0f), glm::vec3(0.9f, 0.12f, 0.9f));
+        Felt(sonar + glm::vec3(0.0f, 0.83f, 0.0f), glm::vec3(0.6f, 1.3f, 0.6f));
     }
 
     // A pier wrapping each outside corner, in the trim's colour, as tall as the corner is.
@@ -795,16 +810,77 @@ struct Builder
         {
             // (Not over a stair between basements under open ground beside the building: its "roof" there is the ground, and a housing
             // stood on the grass against the wall, drawn and not felt.)
+            // (Under the ground is any floor below the ground floor, not only the lowest: a stair between the second basement and the
+            // first stood its housing out on the grass beside the building still -- you, 2026-11-30: boxes outside with no door; FIX 781.)
             if (well.way != FacilityLayout::Stairwell::Way::Flight || well.floor + 2 != layout.Height(well.min.x, well.min.y) ||
-                layout.Height(well.min.x, well.min.y) < 1)
+                layout.Height(well.min.x, well.min.y) <= layout.ground)
             {
                 continue;
             }
             const float roof = Base(well.floor + 2);
-            const glm::vec3 lo{X(static_cast<float>(well.min.x)) + 0.25f, roof, Z(static_cast<float>(well.min.y)) + 0.25f};
-            const glm::vec3 hi{X(static_cast<float>(well.max.x + 1)) - 0.25f, roof + 2.6f, Z(static_cast<float>(well.max.y + 1)) - 0.25f};
+            // (In from its cells' edges by more than a taller part's wall stands out from them, its shell and cladding, beside it.)
+            constexpr float kIn = 0.45f;
+            const glm::vec3 lo{X(static_cast<float>(well.min.x)) + kIn, roof, Z(static_cast<float>(well.min.y)) + kIn};
+            const glm::vec3 hi{X(static_cast<float>(well.max.x + 1)) - kIn, roof + 2.6f, Z(static_cast<float>(well.max.y + 1)) - kIn};
             Add(Form::Box, Kind::Cladding, (lo + hi) * 0.5f, hi - lo);
             Add(Form::Box, Kind::Trim, {(lo.x + hi.x) * 0.5f, hi.y + 0.05f, (lo.z + hi.z) * 0.5f}, {hi.x - lo.x + 0.16f, 0.1f, hi.z - lo.z + 0.16f});
+            Felt((lo + hi) * 0.5f, hi - lo);
+            // Its door out onto the roof (a box with nothing in it looked like nothing at all -- you, 2026-11-30; FIX 781): in the side
+            // facing the most of the roof, shut -- a steel door in its frame, its handle, a kick plate, a step, a lamp over it.
+            {
+                const int top = well.floor + 2;
+                int bestSide = -1;
+                int bestRun = 0;
+                for (int side = 0; side < 4; ++side)
+                {
+                    int run = 0;
+                    for (int step = 1; step <= 4; ++step)
+                    {
+                        const int cx = side == 0 ? well.min.x - step : side == 1 ? well.max.x + step : (well.min.x + well.max.x) / 2;
+                        const int cz = side == 2 ? well.min.y - step : side == 3 ? well.max.y + step : (well.min.y + well.max.y) / 2;
+                        if (layout.Height(cx, cz) != top)
+                        {
+                            break;
+                        }
+                        ++run;
+                    }
+                    if (run > bestRun)
+                    {
+                        bestRun = run;
+                        bestSide = side;
+                    }
+                }
+                if (bestSide >= 0)
+                {
+                    const bool alongX = bestSide >= 2; // (the -z and +z sides run along x)
+                    const float outward = bestSide == 0 || bestSide == 2 ? -1.0f : 1.0f;
+                    const float face = bestSide == 0 ? lo.x : bestSide == 1 ? hi.x : bestSide == 2 ? lo.z : hi.z;
+                    const float mid = alongX ? (lo.x + hi.x) * 0.5f : (lo.z + hi.z) * 0.5f;
+                    const auto at = [&](float along, float y, float away)
+                    {
+                        return alongX ? glm::vec3(mid + along, roof + y, face + outward * away) : glm::vec3(face + outward * away, roof + y, mid + along);
+                    };
+                    const auto size = [&](float along, float high, float deep)
+                    {
+                        return alongX ? glm::vec3(along, high, deep) : glm::vec3(deep, high, along);
+                    };
+                    constexpr float kDoorWide = 0.95f;
+                    constexpr float kDoorHigh = 2.1f;
+                    for (const float s : {-1.0f, 1.0f})
+                    {
+                        Add(Form::Box, Kind::Trim, at(s * (kDoorWide * 0.5f + 0.06f), kDoorHigh * 0.5f + 0.02f, 0.03f), size(0.12f, kDoorHigh + 0.04f, 0.08f));
+                    }
+                    Add(Form::Box, Kind::Trim, at(0.0f, kDoorHigh + 0.07f, 0.03f), size(kDoorWide + 0.24f, 0.12f, 0.08f));
+                    Add(Form::Box, Kind::DarkSteel, at(0.0f, kDoorHigh * 0.5f + 0.02f, 0.012f), size(kDoorWide, kDoorHigh, 0.03f));
+                    Add(Form::Box, Kind::Steel, at(0.0f, 0.17f, 0.03f), size(kDoorWide - 0.06f, 0.28f, 0.012f));
+                    Add(Form::Box, Kind::Steel, at(kDoorWide * 0.5f - 0.13f, 1.02f, 0.06f), size(0.16f, 0.035f, 0.035f));
+                    Add(Form::Box, Kind::Steel, at(kDoorWide * 0.5f - 0.13f, 1.02f, 0.035f), size(0.05f, 0.08f, 0.04f));
+                    Add(Form::Box, Kind::Trim, at(0.0f, 0.06f, 0.25f), size(kDoorWide + 0.4f, 0.12f, 0.5f));
+                    Felt(at(0.0f, 0.06f, 0.25f), size(kDoorWide + 0.4f, 0.12f, 0.5f));
+                    Add(Form::Box, Kind::Trim, at(0.0f, kDoorHigh + 0.3f, 0.07f), size(0.22f, 0.14f, 0.14f));
+                    Add(Form::Box, Kind::Accent, at(0.0f, kDoorHigh + 0.3f, 0.15f), size(0.16f, 0.09f, 0.03f));
+                }
+            }
             taken(well.min.x - 1, well.min.y - 1, well.max.x + 1, well.max.y + 1);
         }
         // An observatory's dome, on a drum: on the highest roof with room for it, as near the middle as it can be.
@@ -836,6 +912,7 @@ struct Builder
             {
                 const glm::vec3 middle = middleOf(best, span, span);
                 Add(Form::Cylinder, Kind::Cladding, middle + glm::vec3(0.0f, 0.7f, 0.0f), {radius * 2.0f, 1.4f, radius * 2.0f});
+                Felt(middle + glm::vec3(0.0f, 0.7f + radius * 0.4f, 0.0f), glm::vec3(radius * 1.6f, 1.4f + radius * 0.8f, radius * 1.6f));
                 Add(Form::Cylinder, Kind::Trim, middle + glm::vec3(0.0f, 1.45f, 0.0f), {radius * 2.0f + 0.2f, 0.1f, radius * 2.0f + 0.2f});
                 Add(Form::Dome, Kind::Kit, middle + glm::vec3(0.0f, 1.5f, 0.0f), {radius, radius * 0.95f, radius});
                 taken(best.x - 1, best.y - 1, best.x + span, best.y + span);
@@ -859,6 +936,7 @@ struct Builder
                 Add(Form::Box, Kind::Trim, middle + glm::vec3(0.0f, 0.06f, s * (deep * 0.5f - 0.15f)), {length + 0.2f, 0.12f, 0.12f});
             }
             Add(Form::Box, Kind::Kit, middle + glm::vec3(0.0f, 0.12f + high * 0.5f, 0.0f), {length, high, deep});
+            Felt(middle + glm::vec3(0.0f, (0.36f + high) * 0.5f, 0.0f), {length + 0.2f, 0.36f + high, deep});
             const int fans = wide ? 2 : 1;
             for (int k = 0; k < fans; ++k)
             {
@@ -881,6 +959,7 @@ struct Builder
             const float across = random.Range(0.25f, 0.45f);
             const float high = random.Range(0.8f, 1.7f);
             Add(Form::Cylinder, Kind::Kit, foot + glm::vec3(0.0f, high * 0.5f, 0.0f), {across, high, across});
+            Felt(foot + glm::vec3(0.0f, high * 0.5f, 0.0f), {across, high, across});
             Add(Form::Cone, Kind::Kit, foot + glm::vec3(0.0f, high + 0.12f, 0.0f), {across * 1.9f, 0.24f, 0.0f});
             taken(at.x, at.y, at.x, at.y);
         }
@@ -899,6 +978,7 @@ struct Builder
             Add(Form::Cylinder, Kind::Accent, foot + glm::vec3(0.0f, high - 1.2f, 0.0f), {across + 0.06f, 0.9f, across + 0.06f});
             Add(Form::Cylinder, Kind::Trim, foot + glm::vec3(0.0f, high + 0.05f, 0.0f), {across + 0.12f, 0.1f, across + 0.12f});
             Add(Form::Cylinder, Kind::Trim, foot + glm::vec3(0.0f, 0.2f, 0.0f), {across + 0.3f, 0.4f, across + 0.3f});
+            Felt(foot + glm::vec3(0.0f, high * 0.5f, 0.0f), {across * 0.8f, high, across * 0.8f});
             taken(at.x - 1, at.y - 1, at.x + 1, at.y + 1);
         }
         // Rows of panels on low frames, tilted up the same way.
@@ -939,6 +1019,8 @@ struct Builder
                 const glm::vec3 foot = middleOf(at, 1, 1);
                 const float high = random.Range(6.0f, 10.0f);
                 Add(Form::Box, Kind::Trim, foot + glm::vec3(0.0f, 0.15f, 0.0f), {0.9f, 0.3f, 0.9f});
+                Felt(foot + glm::vec3(0.0f, 0.15f, 0.0f), {0.9f, 0.3f, 0.9f});
+                Felt(foot + glm::vec3(0.0f, 0.3f + (high - 0.3f) * 0.5f, 0.0f), {0.14f, high - 0.3f, 0.14f}); // (on its foot, not through it)
                 Add(Form::Cylinder, Kind::Kit, foot + glm::vec3(0.0f, high * 0.5f, 0.0f), {0.14f, high, 0.14f});
                 for (int k = 0; k < 3; ++k)
                 {

@@ -1190,7 +1190,8 @@ private:
     // reaches; for a lead, nor one already a lead.
     bool PickArea(uint64_t& system, int& body, int& region, bool forLead);
     float ContractDice();
-    static std::string MissionTemplateOf(const LandingRegion& region);
+    // (`submerged`: on an ocean world, its sites on the sea's floor -- MissionPlan::KindFor.)
+    static std::string MissionTemplateOf(const LandingRegion& region, bool submerged = false);
     // The host, when the shuttle has gone from a site: the debrief, the contract there paid, sometimes a lead, all logged.
     void RecordExpedition();
     // A course plotted to an area, as the map does (across to another system only within the drive's reach); and whether one is.
@@ -1198,6 +1199,8 @@ private:
     bool Plotted(uint64_t system, int body, int region) const;
     const LandingRegion* FindArea(uint64_t system, int body, int region);
     std::string AreaName(uint64_t system, int body, int region);
+    // Whether a world's sites are on the sea's floor (an ocean world's: SiteMap's Water::Seabed).
+    bool SeaFloorWorld(uint64_t system, int body);
     std::string WorldName(uint64_t system, int body);
     // What is open at an area: a contract offered or taken on; a lead not yet followed.
     const CampaignState::Contract* ContractAt(uint64_t system, int body, int region) const;
@@ -2288,6 +2291,7 @@ private:
     std::array<bool, kMaxPlayers> m_seatPinned{};
     std::array<glm::vec3, kMaxPlayers> m_seatPinnedAt{};              // what was in the hand going up to one: back in it after
     float m_deviceBlend = 0.0f;
+    float m_deviceOpenFor = 0.0f; // seconds since it was come up to (its controls shown glowing at first: FIX 792)
     bool m_deviceLeaving = false;
     float m_deviceDoneFor = 0.0f;
     // Contracts' rules (Assets/Data/contracts.json) and the host's dice for them; the ship's terminal -- its screen, the page

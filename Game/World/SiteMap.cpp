@@ -956,7 +956,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
         return opens && at.x > opening.first.x - pad && at.x < opening.second.x + pad && at.z > opening.first.y - pad && at.z < opening.second.y + pad;
     };
     constexpr float kApron = 2.5f; // how far past where the land is left out its rock runs on, just under it
-    const auto field = [&](const glm::vec3& at)
+    const auto open = [&](const glm::vec3& at)
     {
         const float ground = terrain.Height(at.x, at.z);
         if (!opens)
@@ -979,6 +979,25 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
         constexpr float kLip = 1.6f;
         const float below = std::min(-cave.Distance(at), roof - at.y); // (open: in the cave and under the ground)
         return -Sdf::SmoothUnion(-below, face - at.y, kLip);
+    };
+    // And rock along the building's wall at each adit's mouth but for its doorway: where the cave came close to the wall, it went on
+    // through it, and was cut off there triangle by triangle -- a saw-toothed hole round where the cave met the drive (you, 2026-11-30;
+    // FIX 785). Now its face meets the wall flat, and only the doorway's way through is open behind it, cut off clean (below).
+    const auto field = [&](const glm::vec3& at)
+    {
+        float value = open(at);
+        for (const SitePlan::Cave::Adit& adit : adits)
+        {
+            const glm::vec3 local = at - adit.mouth;
+            const float along = glm::dot(local, adit.out);
+            const float side = std::abs(local.x * adit.out.z - local.z * adit.out.x);
+            if (along < 1.5f && along > -12.0f && side < kHalf + 9.0f && local.y > -5.0f && local.y < kHigh + 7.0f)
+            {
+                const float doorway = std::min({kHalf + 0.25f - side, local.y + 0.6f, kHigh + 0.25f - local.y});
+                value = std::min(value, std::max(along - 0.06f, doorway)); // (a little out from the wall, not into it)
+            }
+        }
+        return value;
     };
     constexpr float kCellSize = 0.7f;
     // (Taken out over all of its mouth's ground, and up past it.)
@@ -1872,10 +1891,13 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     if (!m_plan.caves.empty())
     {
         const Material timber = Surfaces::Apply(Material::Diffuse({0.42f, 0.32f, 0.22f}, 0.85f), "tabletop", 1.2f, 0.45f);
+        // The cave's own rock: bedded and cracked, in its world's rock colour lifted to show through the dark stone (you, 2026-11-30: the
+        // caves look like dirt -- the land's mossy cliff face was laid over them; FIX 793).
+        const Material caveRock = Surfaces::Apply(Material::Diffuse(glm::clamp(m_look.rock * 3.2f, glm::vec3(0.35f), glm::vec3(1.0f)), 0.8f), "basalt", 3.0f, 0.5f, true);
         for (size_t c = 0; c < m_plan.caves.size(); ++c)
         {
             const SitePlan::Cave& cave = m_plan.caves[c];
-            BuildCave(cave, m_terrain, c < m_terrain.CaveOpenings().size() ? m_terrain.CaveOpenings()[c] : std::pair<glm::vec2, glm::vec2>{}, builder, rockMaterial, timber,
+            BuildCave(cave, m_terrain, c < m_terrain.CaveOpenings().size() ? m_terrain.CaveOpenings()[c] : std::pair<glm::vec2, glm::vec2>{}, builder, caveRock, timber,
                       caveMouthGround);
             CaveCaches(cave, m_placements);
         }
@@ -3002,6 +3024,140 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 builder.AddMesh("site_kelp", Transform{}, kelp, fronds, false);
                 builder.SetShadows(true);
             }
+        }
+        // On a cold sea (you, 2026-11-30: at a pole, ice floating on it), ice: floes on the water, flat slabs of it broken into
+        // jagged shapes, crowded together here and scattered there; and the colder, a berg or two standing up out of it further off.
+        // Mostly under the water as ice floats, felt (stood on, swum under). Never over the landing, nor a building.
+        if (!groundOnly && m_look.liquid == Look::Liquid::Water && m_look.temperature < 5.0f &&
+            (m_look.water == SiteTerrain::Water::Seabed || m_look.water == SiteTerrain::Water::Coast || m_look.water == SiteTerrain::Water::Island))
+        {
+            const float cold = glm::clamp((5.0f - m_look.temperature) / 15.0f, 0.0f, 1.0f); // (0 just cold enough, 1 bitter)
+            uint32_t draws = 0;
+            const auto range = [&](float low, float high) { return low + (high - low) * Hash01(seed, 0x1CEF1u, draws++); };
+            const float sea = m_terrain.WaterLevel();
+            const glm::vec2 origin{m_plan.origin.x, m_plan.origin.z};
+            const glm::vec2 landing{m_plan.landing.x, m_plan.landing.z};
+            MeshData seaIce;
+            // Faceted, each face its own normal (broken ice): every triangle its own three corners.
+            const auto face = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+            {
+                const glm::vec3 n = glm::normalize(glm::cross(b - a, c - a) + glm::vec3(0.0f, 1.0e-6f, 0.0f));
+                const uint32_t first = static_cast<uint32_t>(seaIce.vertices.size());
+                for (const glm::vec3& p : {a, b, c})
+                {
+                    MeshVertex v;
+                    v.position = p;
+                    v.normal = n;
+                    v.uv = glm::vec2(p.x, p.z) * 0.25f;
+                    seaIce.vertices.push_back(v);
+                }
+                seaIce.indices.insert(seaIce.indices.end(), {first, first + 1, first + 2});
+            };
+            // One piece: a jagged outline of so many corners round its middle, its top over the water by `over` and its foot under it by
+            // `under`; a berg's sides leaning out as they go down, rough, and its top drawn up to a peak off its middle; a floe flat.
+            const auto piece = [&](const glm::vec2& at, float radius, float over, float under, bool berg)
+            {
+                const int corners = berg ? 11 : 9;
+                const int rings = berg ? 6 : 2;
+                std::vector<float> reach(static_cast<size_t>(corners));
+                for (float& r : reach)
+                {
+                    r = radius * range(berg ? 0.55f : 0.6f, 1.0f);
+                }
+                const float turn = range(0.0f, glm::two_pi<float>());
+                // (A berg flat-topped -- a slab broken off a shelf, sheer-sided -- or worn into peaks.)
+                const bool table = berg && range(0.0f, 1.0f) < 0.5f;
+                std::vector<std::vector<glm::vec3>> ring(static_cast<size_t>(rings + 1));
+                for (int k = 0; k <= rings; ++k)
+                {
+                    const float t = static_cast<float>(k) / static_cast<float>(rings);
+                    const float y = sea + over - (over + under) * t;
+                    const float out = table ? glm::mix(0.88f, 1.08f, t) : berg ? glm::mix(0.45f, 1.15f, std::sqrt(t)) : (k == 0 ? 0.96f : 1.0f);
+                    for (int c = 0; c < corners; ++c)
+                    {
+                        const float a = turn + glm::two_pi<float>() * (static_cast<float>(c) + range(-0.25f, 0.25f) * (berg ? 1.0f : 0.5f)) / static_cast<float>(corners);
+                        const float wobble = berg && k > 0 && k < rings ? range(0.85f, 1.15f) : 1.0f;
+                        const float r = reach[static_cast<size_t>(c)] * out * wobble;
+                        ring[static_cast<size_t>(k)].push_back(glm::vec3(at.x + std::cos(a) * r, y, at.y + std::sin(a) * r));
+                    }
+                }
+                const glm::vec3 peak = table  ? glm::vec3(at.x + range(-0.2f, 0.2f) * radius, sea + over * range(1.0f, 1.08f), at.y + range(-0.2f, 0.2f) * radius)
+                                       : berg ? glm::vec3(at.x + range(-0.3f, 0.3f) * radius, sea + over * range(1.15f, 1.4f), at.y + range(-0.3f, 0.3f) * radius)
+                                            : glm::vec3(at.x, sea + over, at.y);
+                for (int c = 0; c < corners; ++c)
+                {
+                    face(peak, ring[0][static_cast<size_t>((c + 1) % corners)], ring[0][static_cast<size_t>(c)]);
+                }
+                for (int k = 0; k < rings; ++k)
+                {
+                    for (int c = 0; c < corners; ++c)
+                    {
+                        const glm::vec3& a = ring[static_cast<size_t>(k)][static_cast<size_t>(c)];
+                        const glm::vec3& b = ring[static_cast<size_t>(k)][static_cast<size_t>((c + 1) % corners)];
+                        const glm::vec3& d = ring[static_cast<size_t>(k + 1)][static_cast<size_t>(c)];
+                        const glm::vec3& e = ring[static_cast<size_t>(k + 1)][static_cast<size_t>((c + 1) % corners)];
+                        face(a, b, d);
+                        face(b, e, d);
+                    }
+                }
+                const glm::vec3 foot{at.x, sea - under, at.y};
+                for (int c = 0; c < corners; ++c)
+                {
+                    face(foot, ring[static_cast<size_t>(rings)][static_cast<size_t>(c)], ring[static_cast<size_t>(rings)][static_cast<size_t>((c + 1) % corners)]);
+                }
+            };
+            // Where none of it may lie: on the landing or round it, over a building, where it is too shallow to float.
+            const auto clear = [&](const glm::vec2& p, float radius)
+            {
+                bool deep = sea - m_terrain.Height(p.x, p.y) > 2.0f;
+                for (const glm::vec2 way : {glm::vec2(1.0f, 0.0f), glm::vec2(-1.0f, 0.0f), glm::vec2(0.0f, 1.0f), glm::vec2(0.0f, -1.0f)})
+                {
+                    const glm::vec2 q = p + way * radius;
+                    deep = deep && sea - m_terrain.Height(q.x, q.y) > 1.0f;
+                }
+                return deep && glm::distance(p, landing) > 30.0f + radius && !m_plan.InBuilding(p, radius + 6.0f);
+            };
+            int floes = 0;
+            int bergs = 0;
+            // Floes, in loose drifts: a few drifts, each a crowd of slabs round where it lies.
+            const int drifts = 3 + static_cast<int>(cold * 5.0f);
+            for (int d = 0; d < drifts; ++d)
+            {
+                const glm::vec2 drift = origin + glm::vec2(range(0.05f, 0.95f), range(0.05f, 0.95f)) * m_plan.size;
+                const int many = static_cast<int>(range(4.0f, 9.0f + cold * 10.0f));
+                for (int f = 0; f < many; ++f)
+                {
+                    const float radius = range(1.2f, 4.5f + cold * 3.0f);
+                    const glm::vec2 at = drift + glm::vec2(range(-1.0f, 1.0f), range(-1.0f, 1.0f)) * (14.0f + cold * 12.0f);
+                    if (!clear(at, radius))
+                    {
+                        continue;
+                    }
+                    const float thick = range(0.35f, 0.9f);
+                    piece(at, radius, thick * 0.12f + 0.05f, thick * 0.88f, false);
+                    ++floes;
+                }
+            }
+            // Bergs, the colder the more: well out from the landing, standing high.
+            const int wanted = cold > 0.25f ? 1 + static_cast<int>(cold * 3.0f) : 0;
+            for (int attempt = 0; attempt < 40 && bergs < wanted; ++attempt)
+            {
+                const glm::vec2 at = origin + glm::vec2(range(0.0f, 1.0f), range(0.0f, 1.0f)) * m_plan.size;
+                const float radius = range(10.0f, 24.0f);
+                if (glm::distance(at, landing) < 70.0f || !clear(at, radius))
+                {
+                    continue;
+                }
+                const float over = range(4.0f, 10.0f) * (0.7f + cold * 0.6f);
+                piece(at, radius, over, std::min(over * 2.5f, std::max(sea - m_terrain.Height(at.x, at.y) - 0.5f, 1.0f)), true);
+                ++bergs;
+            }
+            if (!seaIce.indices.empty())
+            {
+                const Material frozen = Surfaces::Apply(Material::Diffuse(glm::vec3(0.86f, 0.93f, 0.98f), 0.3f), "ice_cliff", 6.0f, 0.15f);
+                builder.AddMesh("site_sea_ice", Transform{}, seaIce, frozen, true);
+            }
+            PRED_LOG_INFO(Gameplay, "Site sea ice ({:.0f} degrees): {} floes, {} bergs", m_look.temperature, floes, bergs);
         }
         // And the trees of the land round it, past the height field, to the horizon (SiteScatter::FarTrees): drawn however far
         // off, nothing to walk into, no shadow worth its cost at that distance.

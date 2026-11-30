@@ -413,7 +413,14 @@ struct Dresser
                 continue;
             }
             const float line = layout.floodDepth;
-            OnWall(face, Kind::Wall, kFaceHalf * 2.0f, line - 0.05f, line + random.Range(0.15f, 0.35f), glm::vec3(0.34f, 0.29f, 0.21f), 0.35f);
+            // (Laid as several of different widths and heights along each face, overlapping, so it runs on unevenly: one to a face, the
+            // same rounded blot came again and again down a corridor -- you, 2026-11-30; FIX 790.)
+            for (int n = random.Int(3, 5); n > 0; --n)
+            {
+                const float shade = random.Range(0.85f, 1.1f);
+                OnWall(face, Kind::Wall, random.Range(0.9f, 2.2f), line - random.Range(0.03f, 0.1f), line + random.Range(0.08f, 0.4f),
+                       glm::vec3(0.34f, 0.29f, 0.21f) * shade + glm::vec3(0.06f), random.Range(0.3f, 0.6f));
+            }
         }
         // And what floats on it, where there is air over it: what the water lifted and carried and left lying on its top -- sodden
         // paper, flattened cardboard, a bottle, a bit of wood, a cup -- drifted most of it into the corners and along the walls.

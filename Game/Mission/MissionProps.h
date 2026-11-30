@@ -79,10 +79,15 @@ public:
     bool View(Device device, glm::vec3& eye, glm::vec3& target) const;
     // Which device something pressed is part of: one of its controls (None: none).
     Device DeviceOf(Entity entity) const;
+    // Where each of a device's controls is, in the world (what the camera working it must keep in sight).
+    std::vector<glm::vec3> ControlPoints(Device device, const Scene& scene, const InteractionSystem& interactions) const;
     // Whether there is anything to do at it now; once there is not, whoever is at it steps back.
     bool Workable(Device device, const MissionState& state) const;
     // The control under the pointer, lit a little (none: Entity{}).
     void Hover(Scene& scene, Entity entity);
+    // Every control of a device glowing a little, `strength` 0 to 1 (0: none) -- what there is to work at it, shown as it is come up
+    // to (the one under the pointer kept as Hover lit it).
+    void ShowControls(Scene& scene, Device device, float strength);
     // Colour-blind safe lamps (the setting, ui.colour_safe): what is right lit blue rather than green and what is wrong orange
     // rather than red -- told apart by those who cannot tell red from green. (Every lamp's state shows in how it lights as well:
     // steady, pulsing or flickering, lit or dark.)

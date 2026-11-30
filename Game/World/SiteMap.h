@@ -84,6 +84,8 @@ public:
         // so many metres over its lowest floor, or (-1) as it comes.
         bool flood = false;
         float floodLevel = -1.0f;
+        // How warm it is there, degrees: on a cold sea (a world's pole), ice floating on it -- floes and bergs (SiteMap, FIX 791).
+        float temperature = 15.0f;
     };
     void SetLook(const Look& look) { m_look = look; }
     // How much of its weather is coming down just now (Look::weatherAmount): its spells come and go.

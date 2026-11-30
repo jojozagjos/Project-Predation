@@ -1159,14 +1159,18 @@ void main()
 		float open = smoothstep(0.55, 0.9, skyReaches);
 		if (under > 0.5 && open > 0.0)
 		{
-			vec3 side = normalize(cross(L, abs(L.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-			vec3 other = cross(L, side);
+			// (Spread along the surface itself, a little off it: across the light's way, one of the two went down into the ground under
+			// it and came back in the ground's own shadow -- the sea's floor in dark squares the shadow map's size: you, 2026-11-30;
+			// FIX 789.)
+			vec3 side = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+			vec3 other = cross(N, side);
 			float radius = min(under * 0.12, 3.0);
+			vec3 lifted = v_worldPos + N * min(radius * 0.15, 0.3);
 			float spread = sunReaches;
-			spread += sunReaching(v_worldPos + side * radius, N, NoL);
-			spread += sunReaching(v_worldPos - side * radius, N, NoL);
-			spread += sunReaching(v_worldPos + other * radius, N, NoL);
-			spread += sunReaching(v_worldPos - other * radius, N, NoL);
+			spread += sunReaching(lifted + side * radius, N, NoL);
+			spread += sunReaching(lifted - side * radius, N, NoL);
+			spread += sunReaching(lifted + other * radius, N, NoL);
+			spread += sunReaching(lifted - other * radius, N, NoL);
 			spread *= 0.2;
 			spread = mix(spread, max(spread, 0.65), smoothstep(2.0, 12.0, under));
 			sunReaches = mix(sunReaches, spread, open * smoothstep(0.5, 2.0, under));

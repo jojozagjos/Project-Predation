@@ -107,7 +107,9 @@ struct MissionPlan
     // Which the mission at a site is, from the site's own seed (the same before the site is made -- a contract's -- as after): a
     // station restored, survey ground read; a facility's data recovered or its systems got running; a signal shut down or
     // brought back. (About half of facilities and signals each way.)
-    static Kind KindFor(uint32_t siteSeed);
+    // On the sea's floor (`submerged`), never a beacon: a dish aimed at the sky from under the sea made no sense (you, 2026-11-30;
+    // FIX 784) -- readings there instead.
+    static Kind KindFor(uint32_t siteSeed, bool submerged = false);
     // Worked at a control console, its systems started in turn (a station's, a facility's).
     static bool AtConsole(Kind kind) { return kind == Kind::Restore || kind == Kind::Activate; }
     bool AtConsole() const { return AtConsole(kind); }

@@ -62,7 +62,7 @@ bool BreakerPanel(const FacilityLayout& building, glm::vec3& at, float& yaw)
     return false;
 }
 
-MissionPlan::Kind MissionPlan::KindFor(uint32_t siteSeed)
+MissionPlan::Kind MissionPlan::KindFor(uint32_t siteSeed, bool submerged)
 {
     // (Which way a facility's or a signal's goes, on a draw of its own from the site's seed.)
     const bool other = SitePlan::OtherWay(siteSeed);
@@ -73,7 +73,7 @@ MissionPlan::Kind MissionPlan::KindFor(uint32_t siteSeed)
     {
         // (Readings most of the time; now and then a beacon to set up, or samples to bring back cold -- on a draw of its own.)
         const uint32_t way = ((static_cast<uint32_t>(siteSeed) * 2654435761u) >> 20) % 5u;
-        return way == 3u ? Kind::Beacon : way == 4u ? Kind::Samples : Kind::Survey;
+        return way == 3u && !submerged ? Kind::Beacon : way == 4u ? Kind::Samples : Kind::Survey;
     }
     case SitePlan::SiteKind::Signal: return other ? Kind::Revive : Kind::Signal;
     case SitePlan::SiteKind::Facility: return other ? Kind::Activate : Kind::Download;
@@ -444,13 +444,14 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     {
         MissionPlan signal;
         signal.seed = seed;
-        signal.kind = KindFor(site.seed);
+        signal.kind = KindFor(site.seed, site.submerged);
         Random where((static_cast<uint64_t>(seed) << 20) ^ 0x516A1ull);
         const glm::vec2 middle = glm::vec2(site.origin.x, site.origin.z) + glm::vec2(site.size * 0.5f);
         const glm::vec2 pad{site.landing.x, site.landing.z};
         // About four in ten (on a draw of their own), set up indoors (you, 2026-11-15: missions that use the place): on the floor of a
-        // room of one of the site's buildings, in front of a bench -- tracked down from outside, then hunted for through the rooms.
-        if (Random((static_cast<uint64_t>(seed) << 20) ^ 0x1D00Bull).Chance(0.4f))
+        // room of one of the site's buildings, in front of a bench -- tracked down from outside, then hunted for through the rooms. On the
+        // sea's floor always (a radio's aerial stood up out of the sand under the sea made no sense: you, 2026-11-30; FIX 784).
+        if (Random((static_cast<uint64_t>(seed) << 20) ^ 0x1D00Bull).Chance(0.4f) || site.submerged)
         {
             const SiteSystems systems = SiteSystems::Survey(site);
             const std::vector<const SiteSystems::Terminal*> benches = systems.OpenTerminals();
@@ -491,7 +492,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     {
         MissionPlan survey;
         survey.seed = seed;
-        survey.kind = KindFor(site.seed);
+        survey.kind = KindFor(site.seed, site.submerged);
         Random markers((static_cast<uint64_t>(seed) << 20) ^ 0x5E7A11ull);
         // A beacon: one place, the site's highest ground (the game finds it, from the land as it is made: its middle stands in until
         // then), and its aim. Samples: three outcrops, well apart.
@@ -541,7 +542,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     // (Something to be got running -- a station's life support, a facility's plant -- only in a building that could still run: not one
     // burnt out, nor one half fallen in. Data can be got off a terminal anywhere it survived.)
     const bool running = SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Station ||
-                         (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Facility && KindFor(site.seed) == Kind::Activate);
+                         (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Facility && KindFor(site.seed, site.submerged) == Kind::Activate);
     const auto couldRun = [&](int b)
     {
         const FacilityLayout& building = site.buildings[static_cast<size_t>(b)];
@@ -742,7 +743,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     // A facility's, half the time, is to get its systems running: its power back where it is out (as for the data), then its plant
     // started at a control console in the terminal's place, a system at a time -- and back to the shuttle, nothing to carry.
     // (Not down a cave: the station there is a survey station on a stand, with data on it.)
-    if (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Facility && KindFor(site.seed) == Kind::Activate && plan.cave < 0)
+    if (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Facility && KindFor(site.seed, site.submerged) == Kind::Activate && plan.cave < 0)
     {
         plan.kind = Kind::Activate;
         plan.downloadSeconds = Random((static_cast<uint64_t>(seed) << 20) ^ 0xAC71ull).Range(22.0f, 34.0f);

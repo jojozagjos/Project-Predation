@@ -3477,7 +3477,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // somewhere else entirely) takes it at once.
         {
             const bool atOutpost = !atSite && m_screen == Screen::Playing && m_outpostGround.Built() && m_outpostGround.Contains(m_renderEye);
-            const float outdoors = (atSite && (m_facility.Indoors(m_renderEye) || m_facility.Shuttle().Aboard(m_renderEye))) ||
+            // (Not the shuttle's cabin, all windows: from in there what is out past them was fogged as a building's rooms are from inside
+            // one -- whatever stood under the trees' crowns, the sky shut out over it, left all but clear and darkened, black trunks
+            // against the white of a blizzard: you, 2026-11-30; FIX 787. The cabin itself is too near to be fogged.)
+            const float outdoors = (atSite && m_facility.Indoors(m_renderEye)) ||
                                            (atOutpost && UnderOutpostRoof(m_renderEye, 0.0f))
                                        ? 0.0f
                                        : 1.0f;
@@ -4090,7 +4093,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 if (m_screen == Screen::Playing && m_facility.Built() && m_facility.Contains(m_renderEye))
                 {
                     const SiteMap::Look& look = m_facility.GetLook();
-                    rain = Weather::KindOf(look.weather) == Weather::Kind::Rain ? std::clamp(look.weatherAmount, 0.0f, 1.0f) * std::clamp(m_eyeOutdoors, 0.0f, 1.0f) : 0.0f;
+                    rain = Weather::KindOf(look.weather) == Weather::Kind::Rain && !cabin ? std::clamp(look.weatherAmount, 0.0f, 1.0f) * std::clamp(m_eyeOutdoors, 0.0f, 1.0f) : 0.0f;
                 }
                 // (None in a cutscene: the camera filming it is not your visor -- you, 2026-11-22.)
                 post.wetLens = m_viewUnder > 0.5f || CinematicFilmed() ? 0.0f : std::max(m_wetLens, rain * 0.2f);

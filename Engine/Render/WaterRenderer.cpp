@@ -67,8 +67,9 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     const float haze = std::clamp(environment.skyHaze, 0.0f, 1.0f);
     const glm::vec3 open{environment.ambientSky.r * 1.9f, environment.ambientSky.g * 1.9f, environment.ambientSky.b * 2.1f};
     const glm::vec3 hazed = environment.fogColor * 2.6f + glm::vec3(0.06f, 0.07f, 0.08f);
-    // (Under a roof, none of it: the room's dark.)
-    const float roof = look.roofed ? 0.08f : 1.0f;
+    // (Under a roof, none of it: the room's dark. A little of it was a pale sheen over all of a flooded floor, brighter than the walls
+    // round it once the eye had opened up to the dark -- you, 2026-11-30; FIX 786.)
+    const float roof = look.roofed ? 0.02f : 1.0f;
     const glm::vec3 zenith = glm::mix(open, hazed * 0.92f, haze) * look.skyBrightness * roof;
     const glm::vec3 horizon = hazed * look.skyBrightness * roof;
     const glm::vec3 towardsSun = glm::normalize(-environment.sunDirection);
@@ -80,9 +81,13 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     const float horizonUniform[4] = {horizon.r, horizon.g, horizon.b, std::max(look.wind, 0.0f)};
     const float sun[4] = {towardsSun.x, towardsSun.y, towardsSun.z, sunReach};
     const float sunColor[4] = {environment.sunColor.r, environment.sunColor.g, environment.sunColor.b, look.linear ? 1.0f : 0.0f};
-    const glm::vec3 ambient = (environment.ambientSky * 0.8f + environment.ambientGround * 0.2f) * (look.roofed ? 0.3f : 1.0f);
+    const glm::vec3 ambient = (environment.ambientSky * 0.8f + environment.ambientGround * 0.2f) * (look.roofed ? 0.05f : 1.0f);
     const float ambientUniform[4] = {ambient.r, ambient.g, ambient.b, environment.exposure};
-    const float fog[4] = {environment.fogColor.r, environment.fogColor.g, environment.fogColor.b, environment.eyeOutdoors};
+    // (Under a roof and the eye in there too, the far end of it lost in the dark, as fs_mesh has it indoors (FIX 774) -- in the day's fog
+    // colour, a flooded corridor's far end glowed white.)
+    const float indoorAir = look.roofed ? (1.0f - std::clamp(environment.eyeOutdoors, 0.0f, 1.0f)) * (1.0f - std::clamp(environment.eyeInMedium, 0.0f, 1.0f)) : 0.0f;
+    const glm::vec3 fogColor = environment.fogColor * glm::mix(1.0f, 0.06f, indoorAir); // (not with the eye under water: the fog there is the water)
+    const float fog[4] = {fogColor.r, fogColor.g, fogColor.b, environment.eyeOutdoors};
     const int ripples = std::min(static_cast<int>(look.ripples.size()), kMostRipples);
     const float fogParams[4] = {environment.fogStart, environment.fogEnd, look.roofed ? 0.0f : std::max(environment.lightning, 0.0f), static_cast<float>(ripples)};
     const float tint[4] = {look.tint.r, look.tint.g, look.tint.b, look.clarity};
