@@ -473,6 +473,18 @@ void AudioEngine::SetMasterGain(float gain)
     m_masterGain = std::clamp(gain, 0.0f, 4.0f);
 }
 
+void AudioEngine::SetWorldHeld(bool held)
+{
+    std::lock_guard lock(m_mutex);
+    for (Voice& voice : m_voices)
+    {
+        voice.frozen = held && !voice.helmet;
+        // (Faded back in from nothing when let go, not stepped in: a click otherwise.)
+        voice.mixedLeft = -1.0f;
+        voice.mixedRight = -1.0f;
+    }
+}
+
 void AudioEngine::SetMuted(bool muted)
 {
     std::lock_guard lock(m_mutex);
@@ -535,6 +547,12 @@ void AudioEngine::MixLocked(float* out, int frames)
         if (stream == nullptr && sound == nullptr)
         {
             m_voices.erase(m_voices.begin() + static_cast<ptrdiff_t>(index));
+            continue;
+        }
+        // (Held still: nothing of it heard, and where it has got to kept.)
+        if (voice.frozen)
+        {
+            ++index;
             continue;
         }
         const int sourceRate = stream != nullptr ? stream->sampleRate : sound->sampleRate;

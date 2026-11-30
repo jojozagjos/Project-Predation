@@ -248,7 +248,7 @@ BriefingScript BriefingScript::Default()
     script.objectives["restore"] = phrase("Briefing/Phrases/objective_restore", "Objective: restore the station's power, restart its life support at the control console, and return to the shuttle.");
     script.objectives["signal"] = phrase("Briefing/Phrases/objective_signal", "Objective: track the signal down with the direction finder from the shuttle, shut the transmitter down, and return to the shuttle.");
     script.objectives["activate"] = phrase("Briefing/Phrases/objective_activate", "Objective: get the facility's plant running at its control console, restoring its power if it is out, and return to the shuttle.");
-    script.objectives["revive"] = phrase("Briefing/Phrases/objective_revive", "Objective: find the transmitter that has gone silent, bring it back on the air, and return to the shuttle.");
+    script.objectives["revive"] = phrase("Briefing/Phrases/objective_revive", "Objective: find the transmitter whose signal is failing, bring it back to full strength, and return to the shuttle.");
     return script;
 }
 

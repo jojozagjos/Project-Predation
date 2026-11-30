@@ -209,6 +209,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         glm::vec2 lo;
         glm::vec2 hi;
         float top;
+        bool building = false; // a building's cell (what is inside it never to show)
     };
     std::vector<Block> blocks;
     // (Each of its cells that stands over the ground, as high as it stands there -- not the whole of its footprint as high as its
@@ -237,6 +238,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
                 block.lo = glm::vec2(building.origin.x, building.origin.z) + glm::vec2(static_cast<float>(cx), static_cast<float>(cz)) * FacilityLayout::kCell;
                 block.hi = block.lo + glm::vec2(FacilityLayout::kCell);
                 block.top = building.origin.y + static_cast<float>(high) * FacilityLayout::kStorey;
+                block.building = true;
                 const glm::vec2 nearest = glm::clamp(glm::vec2(formation.at.x, formation.at.z), block.lo, block.hi);
                 if (glm::distance(nearest, glm::vec2(formation.at.x, formation.at.z)) < formation.size * 1.1f)
                 {
@@ -518,6 +520,28 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         vertex.color = 0xffffffffu;
     }
 
+    // Nor what has come inside a building: up its wall and over its roof the growth is pressed to them, and its far side went in
+    // through them -- a lump of it hanging under a ceiling, through a wall into a room (you, 2026-11-30; FIX 796). Left out wherever
+    // it is in a building's cell under its roof's top: what is left is cut off inside the wall or the roof, never seen.
+    {
+        std::vector<uint32_t> kept;
+        kept.reserve(surface.indices.size());
+        for (size_t t = 0; t + 2 < surface.indices.size(); t += 3)
+        {
+            const glm::vec3 c = (surface.vertices[surface.indices[t]].position + surface.vertices[surface.indices[t + 1]].position +
+                                 surface.vertices[surface.indices[t + 2]].position) / 3.0f;
+            bool within = false;
+            for (const Block& block : blocks)
+            {
+                within = within || (block.building && c.x > block.lo.x && c.x < block.hi.x && c.z > block.lo.y && c.z < block.hi.y && c.y < block.top - 0.05f);
+            }
+            if (!within)
+            {
+                kept.insert(kept.end(), {surface.indices[t], surface.indices[t + 1], surface.indices[t + 2]});
+            }
+        }
+        surface.indices = std::move(kept);
+    }
     // What lies well under the ground is never seen: left out, before it is made simpler.
     {
         std::vector<uint32_t> kept;

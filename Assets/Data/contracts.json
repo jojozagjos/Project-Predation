@@ -18,7 +18,7 @@
     "survey": "Take readings at the markers set out across the area.",
     "signal": "Find the transmitter and shut it down.",
     "activate": "Get the facility's plant running again at its control console.",
-    "revive": "Find the transmitter that has gone silent and bring it back on the air.",
+    "revive": "Find the transmitter whose signal is failing and bring it back to full strength.",
     "beacon": "Set up a beacon on the area's high ground and aim it.",
     "samples": "Bring back cores from three outcrops, kept cold."
   },

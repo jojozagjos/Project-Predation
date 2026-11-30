@@ -382,18 +382,18 @@
       "id": "revive",
       "name": "Bring the signal back",
       "brief": [
-        "FIND THE TRANSMITTER THAT HAS GONE SILENT",
-        "BRING IT BACK ON THE AIR",
+        "FIND THE TRANSMITTER WHOSE SIGNAL IS FAILING",
+        "BRING IT BACK TO FULL STRENGTH",
         "RETURN TO THE SHUTTLE"
       ],
       "done": "SIGNAL BACK ON THE AIR",
-      "failed": "SIGNAL STILL SILENT",
+      "failed": "SIGNAL STILL FAILING",
       "steps": [
         {
           "id": "bring_back",
           "kind": "readings",
-          "text": "Find the silent transmitter and bring it back on the air.",
-          "hint": "The tracker has its last known position.",
+          "text": "Find the failing transmitter and bring it back to full strength.",
+          "hint": "Its signal is faint and comes and goes: the direction finder catches it when it does, and up close you can hear it.",
           "working": "Bringing the transmitter back"
         },
         {

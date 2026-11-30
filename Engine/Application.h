@@ -76,6 +76,10 @@ public:
 
     int Run(Game& game, int argc, char** argv);
     void RequestQuit() { m_quitRequested = true; }
+    // The simulation held still -- no fixed steps, no physics -- while the game is paused with nobody else in it; the frame goes on
+    // (the menu, the picture). Let go, it carries on from where it was, with no steps owed for the time it was held.
+    void SetSimulationHeld(bool held) { m_simulationHeld = held; }
+    bool SimulationHeld() const { return m_simulationHeld; }
     // While the game is getting ready, before its first frame: a loading screen saying what it is making ready (`what`) and
     // how far along it is (0 to 1), drawn now, and the window kept answering.
     void ShowLoading(const std::string& what, float progress);
@@ -173,6 +177,7 @@ private:
     double m_frameStart = 0.0; // when the last frame's cap let go, for the next one's
     size_t m_entityCount = 0;
     int m_fixedStepsLastFrame = 0;
+    bool m_simulationHeld = false;
     bool m_quitRequested = false;
     bool m_subsystemsInitialized = false;
     bool m_sdlInitialized = false;

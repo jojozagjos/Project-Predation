@@ -934,7 +934,7 @@ void PredationGame::UpdateAmbience(float dt)
 
     // A failing lamp buzzes, and the buzz stutters with it: the nearest one within earshot, from where
     // it hangs, as loud as it is lit.
-    m_lightClock += dt;
+    m_lightClock += WorldSeconds(dt);
     const LevelLights::Light* buzzing = nullptr;
     float nearest = 10.0f;
     for (const LevelLights::Light& light : m_levelLights.Lights())

@@ -1357,17 +1357,27 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
     return false;
 }
 
-std::vector<glm::vec3> MissionProps::ControlPoints(Device device, const Scene& scene, const InteractionSystem& interactions) const
+std::vector<std::pair<Entity, glm::vec3>> MissionProps::Controls(Device device, const Scene& scene, const InteractionSystem& interactions, bool workableOnly) const
 {
-    std::vector<glm::vec3> points;
+    std::vector<std::pair<Entity, glm::vec3>> controls;
     for (const Entity entity : m_controls)
     {
         const Transform* transform = scene.GetTransform(entity);
         const Interactable* interactable = interactions.Find(entity);
-        if (transform != nullptr && interactable != nullptr && DeviceOf(entity) == device)
+        if (transform != nullptr && interactable != nullptr && DeviceOf(entity) == device && (!workableOnly || interactable->enabled))
         {
-            points.push_back(transform->position + transform->rotation * interactable->focusOffset);
+            controls.emplace_back(entity, transform->position + transform->rotation * interactable->focusOffset);
         }
+    }
+    return controls;
+}
+
+std::vector<glm::vec3> MissionProps::ControlPoints(Device device, const Scene& scene, const InteractionSystem& interactions) const
+{
+    std::vector<glm::vec3> points;
+    for (const auto& [entity, at] : Controls(device, scene, interactions, false))
+    {
+        points.push_back(at);
     }
     return points;
 }

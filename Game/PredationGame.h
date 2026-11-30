@@ -2291,7 +2291,12 @@ private:
     std::array<bool, kMaxPlayers> m_seatPinned{};
     std::array<glm::vec3, kMaxPlayers> m_seatPinnedAt{};              // what was in the hand going up to one: back in it after
     float m_deviceBlend = 0.0f;
-    float m_deviceOpenFor = 0.0f; // seconds since it was come up to (its controls shown glowing at first: FIX 792)
+    float m_deviceOpenFor = 0.0f;
+    float m_codeSoughtFor = 0.0f;
+    std::map<uint16_t, float> m_hurtCryAt; // when each creature may cry out again, hurt (FIX 802)
+    bool m_worldHeld = false; // paused alone: the world's simulation, sounds and clocks held (FIX 800)
+    // The time a frame moves the world on by: none while it is held.
+    float WorldSeconds(float seconds) const { return m_worldHeld ? 0.0f : seconds; } // seconds a locked terminal's code has been looked for (its hint: FIX 797) // seconds since it was come up to (its controls shown glowing at first: FIX 792)
     bool m_deviceLeaving = false;
     float m_deviceDoneFor = 0.0f;
     // Contracts' rules (Assets/Data/contracts.json) and the host's dice for them; the ship's terminal -- its screen, the page

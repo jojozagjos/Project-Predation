@@ -267,7 +267,7 @@ int Application::Run(Game& game, int argc, char** argv)
         {
             PRED_PROFILE_SCOPE("FixedUpdate");
             m_fixedStep.SetStep(1.0 / static_cast<double>(std::max(1, cv_fixedHz.Get())));
-            m_fixedStepsLastFrame = m_fixedStep.Accumulate(dt);
+            m_fixedStepsLastFrame = m_fixedStep.Accumulate(m_simulationHeld ? 0.0 : dt);
             for (int i = 0; i < m_fixedStepsLastFrame; ++i)
             {
                 // Gameplay decides first, then physics resolves what it asked for. Both run at the

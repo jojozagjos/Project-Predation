@@ -571,6 +571,23 @@ void PredationGame::RegisterDroneCommands()
                                 PRED_LOG_INFO(Gameplay, "site_exit: building {} exit {} at {:.1f} {:.1f} {:.1f}, facing yaw {:.0f}", b, e, at.x, at.y, at.z,
                                               yaw);
                             });
+    console.RegisterCommand("site_windsock", "Stand a little way off the site's windsock, looking up at it: site_windsock",
+                            [this](const std::vector<std::string>&)
+                            {
+                                const glm::vec3 pivot = m_facility.WindsockPivot();
+                                if (glm::length(pivot) <= 0.0f)
+                                {
+                                    m_app->GetConsole().PrintError("The site has no windsock.");
+                                    return;
+                                }
+                                // (From the pad's side: open ground.)
+                                const glm::vec3 pad = m_facility.Plan().landing;
+                                const glm::vec3 at = pivot + glm::normalize(glm::vec3(pad.x - pivot.x, 0.0f, pad.z - pivot.z) + glm::vec3(1.0e-4f, 0.0f, 0.0f)) * 8.0f;
+                                m_player.Teleport(glm::vec3(at.x, m_facility.Terrain().Height(at.x, at.z) + 0.1f, at.z));
+                                const glm::vec3 to = pivot - at;
+                                m_lookYaw = std::atan2(to.x, -to.z);
+                                m_lookPitch = 0.3f;
+                            });
     console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] (adit 0 the mine's, 1 on another building's joined to it)",
                             [this](const std::vector<std::string>& args)
                             {

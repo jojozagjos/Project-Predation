@@ -332,6 +332,11 @@ std::vector<std::string> MissionPlan::KitWanted() const
     {
         kit.emplace_back("circuit_tester");
     }
+    // (A transmitter is tracked down by its signal.)
+    if (AtTransmitter())
+    {
+        kit.emplace_back("direction_finder");
+    }
     return kit;
 }
 

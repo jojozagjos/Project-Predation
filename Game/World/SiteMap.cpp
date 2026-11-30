@@ -3964,7 +3964,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         constexpr float kFlat = 0.75f;  // the roof's flat, from the middle
         constexpr float kShell = 0.14f; // insulated, the shell's thickness
         const Material outer = Surfaces::ApplyWorn(Material::Diffuse({0.8f, 0.81f, 0.78f}, 0.55f), "painted_metal", 2.0f, 0.35f);
-        Material lining = Material::Diffuse({0.62f, 0.64f, 0.66f}, 0.6f);
+        // (Lined with panels, not plain: you, 2026-11-30 -- texture the walkway; FIX 804.)
+        Material lining = Surfaces::Apply(Material::Diffuse({0.95f, 0.96f, 0.98f}, 0.55f), "habitat_shell", 6.0f, 0.55f);
         lining.weathering = 0.0f; // (inside: never rained or snowed on, nor wet by the sea round it)
         // Its joints a little darker than its cladding, as the bare flanges of a pressure tube are.
         const Material joint = Surfaces::ApplyWorn(Material::Diffuse({0.56f, 0.58f, 0.58f}, 0.5f), "painted_metal", 2.0f, 0.45f);
@@ -3972,6 +3973,17 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         grating.weathering = 0.0f;
         // The section as points round it (across, up), from the floor at one side round over the roof to the other.
         const glm::vec2 section[6] = {{-kHalf, 0.0f}, {-kHalf, kWall}, {-kFlat, kTop}, {kFlat, kTop}, {kHalf, kWall}, {kHalf, 0.0f}};
+        // Each part placed where it stands, its shape about that (FIX 804): made at the world's middle, a run of tube was drawn as if it
+        // stood there, kilometres off -- left out of the picture whenever that was out of sight, so from some ways of looking the tube was
+        // not there, only its frames, the snow and the sky through it (you, 2026-11-30: light through the tubes, fix what is wrong).
+        const auto placeAt = [&](const char* name, const glm::vec3& at, MeshData mesh, const Material& material)
+        {
+            for (MeshVertex& vertex : mesh.vertices)
+            {
+                vertex.position -= at;
+            }
+            builder.AddMesh(name, Transform{at}, mesh, material, false);
+        };
         const auto run = [&](const glm::vec3& p, const glm::vec3& q, uint32_t key, bool endsAtP, bool endsAtQ)
         {
             const float length = glm::distance(glm::vec2(p.x, p.z), glm::vec2(q.x, q.z));
@@ -4000,19 +4012,26 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 const glm::vec2 placed = offset(k, grow);
                 return p + along * s + across * placed.x + glm::vec3(0.0f, placed.y, 0.0f);
             };
-            MeshData inside;
-            MeshData skin;
-            for (int k = 0; k < 5; ++k)
+            // (In lengths of a few metres, each placed where it is: a run of ninety metres in one piece was left out of the picture
+            // whenever its near end was -- looked along from inside it, it was not there: FIX 804.)
+            constexpr float kPiece = 6.0f;
+            for (float s0 = 0.0f; s0 < length - 1.0e-3f; s0 += kPiece)
             {
-                const glm::vec2 a = section[k];
-                const glm::vec2 b = section[k + 1];
-                const glm::vec2 n2 = glm::normalize(glm::vec2(b.y - a.y, -(b.x - a.x))); // (towards its middle: round from the left wall)
-                const glm::vec3 inward = across * n2.x + glm::vec3(0.0f, n2.y, 0.0f);
-                AddQuad(inside, at(0.0f, k, 0.0f), at(length, k, 0.0f), at(length, k + 1, 0.0f), at(0.0f, k + 1, 0.0f), inward);
-                AddQuad(skin, at(0.0f, k, kShell), at(length, k, kShell), at(length, k + 1, kShell), at(0.0f, k + 1, kShell), -inward);
+                const float s1 = std::min(s0 + kPiece, length);
+                MeshData inside;
+                MeshData skin;
+                for (int k = 0; k < 5; ++k)
+                {
+                    const glm::vec2 a = section[k];
+                    const glm::vec2 b = section[k + 1];
+                    const glm::vec2 n2 = glm::normalize(glm::vec2(b.y - a.y, -(b.x - a.x))); // (towards its middle: round from the left wall)
+                    const glm::vec3 inward = across * n2.x + glm::vec3(0.0f, n2.y, 0.0f);
+                    AddQuad(inside, at(s0, k, 0.0f), at(s1, k, 0.0f), at(s1, k + 1, 0.0f), at(s0, k + 1, 0.0f), inward);
+                    AddQuad(skin, at(s0, k, kShell), at(s1, k, kShell), at(s1, k + 1, kShell), at(s0, k + 1, kShell), -inward);
+                }
+                placeAt("site_tube", p + along * s0, inside, lining);
+                placeAt("site_tube", p + along * s0, skin, outer);
             }
-            builder.AddMesh("site_tube", Transform{}, inside, lining, false);
-            builder.AddMesh("site_tube", Transform{}, skin, outer, false);
             // Its floor, and what is felt: the floor, its two walls, its roof.
             Transform part;
             part.position = p + along * (length * 0.5f) + glm::vec3(0.0f, -0.1f, 0.0f);
@@ -4068,7 +4087,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                     AddQuad(ring, at(s - kWide, k, kShell + kProud), at(s - kWide, k + 1, kShell + kProud), at(s - kWide, k + 1, kShell), at(s - kWide, k, kShell), -along);
                     AddQuad(ring, at(s + kWide, k + 1, kShell + kProud), at(s + kWide, k, kShell + kProud), at(s + kWide, k, kShell), at(s + kWide, k + 1, kShell), along);
                 }
-                builder.AddMesh("site_tube_frame", Transform{}, ring, joint, false);
+                placeAt("site_tube_frame", p + along * s, ring, joint);
             }
             // Where it runs into a junction, its end closed round to the junction's square: the corners over its bevelled roof and its
             // shell's edge (open, the sea or the snow was seen through them from inside).
@@ -4101,13 +4120,18 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                         AddQuad(*plate, flat(outer6[side]), flat(corner), flat(outer6[side + 1]), flat(outer6[side + 1]), plate == &plateIn ? faces : -faces);
                     }
                 }
-                builder.AddMesh("site_tube_end", Transform{}, plateIn, lining, false);
-                builder.AddMesh("site_tube_end", Transform{}, plateOut, outer, false);
+                placeAt("site_tube_end", p + along * s, plateIn, lining);
+                placeAt("site_tube_end", p + along * s, plateOut, outer);
             }
             for (float s = 3.5f; lights != nullptr && s < length - 1.0f; s += 7.0f)
             {
                 const glm::vec3 lamp = p + along * s + glm::vec3(0.0f, kTop - 0.06f, 0.0f);
-                lights->Add(scene, meshes, LightKind::Ceiling, LightMood::Steady, lamp, glm::vec3(0.0f, -1.0f, 0.0f), 0, Mix(seed, key + static_cast<uint32_t>(s * 10.0f)) | 1u, 5.5f);
+                const int made = lights->Add(scene, meshes, LightKind::Ceiling, LightMood::Steady, lamp, glm::vec3(0.0f, -1.0f, 0.0f), 0, Mix(seed, key + static_cast<uint32_t>(s * 10.0f)) | 1u, 5.5f);
+                // Kept to the inside of its run (you, 2026-11-30: light came through the tubes until you got close -- out past a few metres
+                // nothing casts a lamp's shadow, so it lit the snow round the tube through its shell; FIX 803).
+                const glm::vec3 c0 = p - across * kHalf + glm::vec3(0.0f, -0.05f, 0.0f);
+                const glm::vec3 c1 = p + along * length + across * kHalf + glm::vec3(0.0f, kTop + 0.05f, 0.0f);
+                lights->Bound(made, glm::min(c0, c1), glm::max(c0, c1));
             }
         };
         for (size_t t = 0; t < m_plan.tubes.size(); ++t)
@@ -4157,7 +4181,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                         const glm::vec3 span = glm::vec3(-side.z, 0.0f, side.x) * kHalf;
                         AddQuad(liningFaces, face - span, face + span, face + span + glm::vec3(0.0f, kTop, 0.0f), face - span + glm::vec3(0.0f, kTop, 0.0f), -side);
                     }
-                    builder.AddMesh("site_tube_junction_lining", Transform{}, liningFaces, lining, false);
+                    placeAt("site_tube_junction_lining", corner, liningFaces, lining);
                 }
             }
         }

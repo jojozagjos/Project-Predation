@@ -776,6 +776,15 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
                     other->Brain().OnKinHurt(shooter, result.damage, m_creatureClock, other->MaxHealth());
                 }
             }
+            // And it cries out (you, 2026-11-30: one attacked should tell the others; FIX 802): a call the rest hear as any of them
+            // calling -- out of sight, through walls, as far as a call carries -- and come to. Once in a while, not at every round.
+            float& cried = m_hurtCryAt[creature->NetId()];
+            if (creature->Alive() && m_creatureClock >= cried)
+            {
+                cried = m_creatureClock + 6.0f;
+                m_calls.push_back({creature->Position(), creature->NetId()});
+                PlaySound(m_sounds.death.Pick(), creature->Eye(), 0.7f, 0.7f);
+            }
         }
     }
     result.surface = false;

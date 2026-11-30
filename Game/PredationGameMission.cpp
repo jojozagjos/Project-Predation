@@ -17,6 +17,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <bit>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -470,6 +471,7 @@ void PredationGame::ResetMission()
         m_levelLights.SetPowered(circuit, true);
     }
     m_missionPlan = m_facility.Built() ? MissionPlan::Generate(m_facility.Plan(), m_facility.Seed(), ComplicationBudget()) : MissionPlan{};
+    m_codeSoughtFor = 0.0f;
     if (m_facility.Built())
     {
         PRED_LOG_INFO(Gameplay, "Mission: complications {:.1f} of a budget {:.1f}", m_missionPlan.Complexity(), ComplicationBudget());
@@ -1202,12 +1204,43 @@ void PredationGame::UpdateDevice(float dt)
         return;
     }
     const InteractionSystem::Focus& focus = m_interactions.UpdateFocus(m_scene, m_app->GetPhysics(), eye, direction, 5.0f, true);
-    const bool on = focus.valid && m_missionProps.DeviceOf(focus.entity) == m_device;
-    m_missionProps.Hover(m_scene, on ? focus.entity : Entity{});
-    m_testerReading = on && Carries(LocalPlayerId(), m_items.IdOf("circuit_tester")) ? TesterReading(focus.kind, focus.payload) : std::string();
+    bool on = focus.valid && m_missionProps.DeviceOf(focus.entity) == m_device;
+    Entity under = on ? focus.entity : Entity{};
+    InteractionKind kind = focus.kind;
+    int payload = focus.payload;
+    // Nothing right under the pointer: the control nearest it on the screen, if it is near enough -- a few percent of the screen's
+    // height -- so a switch or a lid is not to be hit to the pixel (you, 2026-11-30: very precise where I click; FIX 799).
+    if (!on)
+    {
+        const glm::quat into = glm::inverse(turn);
+        float best = 0.07f; // (of the screen's height, from the pointer)
+        for (const auto& [entity, at] : m_missionProps.Controls(m_device, m_scene, m_interactions, true))
+        {
+            const glm::vec3 local = into * (at - eye);
+            if (-local.z < 0.05f)
+            {
+                continue;
+            }
+            const glm::vec2 seen{local.x / (-local.z * halfHorizontal), local.y / (-local.z * halfVertical)};
+            const float off = glm::length(glm::vec2((seen.x - x) * (width / height), seen.y - y)) * 0.5f;
+            if (off < best)
+            {
+                if (const Interactable* interactable = m_interactions.Find(entity))
+                {
+                    best = off;
+                    under = entity;
+                    kind = interactable->kind;
+                    payload = interactable->payload;
+                    on = true;
+                }
+            }
+        }
+    }
+    m_missionProps.Hover(m_scene, under);
+    m_testerReading = on && Carries(LocalPlayerId(), m_items.IdOf("circuit_tester")) ? TesterReading(kind, payload) : std::string();
     if (on && input.WasActionPressed("fire"))
     {
-        WorkControl(focus.kind, focus.payload);
+        WorkControl(kind, payload);
     }
 }
 
@@ -1554,11 +1587,23 @@ void PredationGame::UpdateMission(float dt)
     UpdateArrivalAndIntercom(dt);
     ShowMission();
     // A signal's transmitter, while it sends: a beep with each flash of its lamp, to be heard from near it (on every machine, off the
-    // same clock as the lamp).
-    if (m_missionPlan.AtTransmitter() && m_mission.stage != Stage::Over && (m_mission.device & MissionState::kSenderOff) == 0 && !m_missionPlan.markers.empty() && AtSite() &&
-        std::fmod(m_lightClock, 1.6) < static_cast<double>(dt))
+    // same clock as the lamp) -- and by whatever lives there: a thing that beeps on and on draws them to it, and wakes them (you,
+    // 2026-11-30; FIX 801). One failing (a signal to bring back) is never quite silent (you: the transmitter should never be silent): a
+    // faint beep now and then, its carrier coming and going -- what the direction finder picks up, and something near may hear.
+    if (m_missionPlan.AtTransmitter() && m_mission.stage != Stage::Over && !m_missionPlan.markers.empty() && AtSite())
     {
-        PlayNamed("World/terminal_beep", m_missionPlan.markers.front() + glm::vec3(0.0f, 0.5f, 0.0f), 0.3f);
+        const bool sending = (m_mission.device & MissionState::kSenderOff) == 0;
+        const bool failing = !sending && m_missionPlan.kind == MissionPlan::Kind::Revive;
+        const double every = sending ? 1.6 : 4.8;
+        if ((sending || failing) && std::fmod(m_lightClock, every) < static_cast<double>(dt))
+        {
+            const glm::vec3 at = m_missionPlan.markers.front() + glm::vec3(0.0f, 0.5f, 0.0f);
+            PlayNamed("World/terminal_beep", at, sending ? 0.3f : 0.12f);
+            if (IsAuthority())
+            {
+                MakeNoise(NoiseKind::Item, at, sending ? 20.0f : 9.0f, -1);
+            }
+        }
     }
     if (m_mission.stage == Stage::Over)
     {
@@ -1610,7 +1655,7 @@ void PredationGame::UpdateMission(float dt)
     bool changed = was.attended != m_mission.attended || was.stage != m_mission.stage;
     // Where there was no map, the terminal is found once somebody has been in the room with it: the tracker points at it after.
     // (And a signal still sending, once somebody has tracked it down to its transmitter: the tracker knows where it is after.)
-    if (!m_mission.found && m_missionPlan.kind == MissionPlan::Kind::Signal && !m_missionPlan.markers.empty())
+    if (!m_mission.found && m_missionPlan.AtTransmitter() && !m_missionPlan.markers.empty())
     {
         for (const auto& [id, at] : living)
         {
@@ -1881,13 +1926,22 @@ void PredationGame::DrawMissionHud()
             if (step.def->kind == Objectives::Kind::Code && m_mission.found && m_missionPlan.clueRoom >= 0 && m_missionPlan.clueBuilding >= 0 &&
                 m_missionPlan.clueBuilding < static_cast<int>(m_facility.Plan().buildings.size()))
             {
+                // (Not where, exactly -- you, 2026-11-30: it told you just where the code was; FIX 797. That it is written down somewhere;
+                // after a good while of looking, only what kind of room it would be kept in -- never the floor or the building.)
                 const FacilityLayout& building = m_facility.Plan().buildings[static_cast<size_t>(m_missionPlan.clueBuilding)];
-                if (m_missionPlan.clueRoom < static_cast<int>(building.rooms.size()))
+                m_codeSoughtFor += ImGui::GetIO().DeltaTime;
+                if (m_codeSoughtFor > 240.0f && m_missionPlan.clueRoom < static_cast<int>(building.rooms.size()))
                 {
-                    const char* purpose = FacilityLayout::PurposeName(building.rooms[static_cast<size_t>(m_missionPlan.clueRoom)].purpose);
-                    // (In another building, which: by the name on its sign.)
-                    const std::string where = m_missionPlan.clueBuilding != m_missionPlan.building ? " in " + building.outside.label : std::string();
-                    ImGui::TextDisabled("Try the %s%s, %s: a note on a bench, under a lamp.", purpose, where.c_str(), FloorName(m_missionPlan.clueFloor, building.ground).c_str());
+                    std::string purpose = FacilityLayout::PurposeName(building.rooms[static_cast<size_t>(m_missionPlan.clueRoom)].purpose);
+                    for (char& c : purpose)
+                    {
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    }
+                    ImGui::TextDisabled("Somebody wrote it down. Whoever kept the %s would have it to hand.", purpose.c_str());
+                }
+                else
+                {
+                    ImGui::TextDisabled("Somebody who worked here will have written it down.");
                 }
             }
             if (step.def->kind == Objectives::Kind::Carry && m_driveItem != kInvalidItem && m_inventory.CountOf(m_driveItem) > 0)

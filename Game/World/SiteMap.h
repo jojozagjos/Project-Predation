@@ -159,6 +159,8 @@ public:
     // The windsock by the pad turned and filled by the wind: blowing towards `angle` (radians, from +x towards +z), `strength`
     // 0 (a calm) to 1 (full), by the clock for its twitching.
     void PoseWindsock(Scene& scene, MeshLibrary& meshes, float angle, float strength, float seconds);
+    // Where its sock hangs from (nought: the site has none).
+    glm::vec3 WindsockPivot() const { return m_windsockPivot; }
     // The land round the site to the horizon shown only on its own map (`there`), to an eye over it or the land round it (at any
     // height: a shuttle coming down), never from anywhere else.
     void ShowFarLand(Scene& scene, const glm::vec3& eye, bool there);

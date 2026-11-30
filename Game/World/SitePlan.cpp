@@ -1852,10 +1852,18 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             const float yaw = std::atan2(into.x, into.y) + around.Range(-0.08f, 0.08f);
             plan.blocks.push_back({tank ? Kind::Tank : Kind::Container, glm::vec3(at.x, plan.origin.y + size.y * 0.5f, at.y), size, yaw});
         }
-        const glm::vec2 corner = pad + (side - into) * (kPadHalf + 4.0f) * 0.7071f;
-        if (roomFor(corner, 0.8f))
+        // (Off a corner, out past the lamp post there -- the one place it was tried was beside that post, so no site had one: you,
+        // 2026-11-30; FIX 794. The far corners from the ramp first, a little further out each time.)
+        for (const float out : {3.5f, 5.5f, 8.0f})
         {
-            plan.windsock = glm::vec3(corner.x, plan.origin.y, corner.y);
+            for (const glm::vec2 way : {side - into, -side - into, side + into, -side + into})
+            {
+                const glm::vec2 corner = pad + way * (kPadHalf + out);
+                if (glm::length(plan.windsock) <= 0.0f && roomFor(corner, 0.8f))
+                {
+                    plan.windsock = glm::vec3(corner.x, plan.origin.y, corner.y);
+                }
+            }
         }
     }
     // What stands round the buildings by what the place is (SiteStructures), on a draw of its own so nothing else about the site

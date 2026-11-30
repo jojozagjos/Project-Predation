@@ -160,6 +160,9 @@ public:
     void SetMasterGain(float gain);
     // Silence without forgetting the volume: for when the window is behind something else.
     void SetMuted(bool muted);
+    // The world held still (a game paused with nobody else in it): every sound of the world playing now -- not what is in the helmet --
+    // stops where it is, silent, and goes on from there when it is let go. Anything started meanwhile (the menu's clicks) plays.
+    void SetWorldHeld(bool held);
     float MasterGain() const;
 
     // Mixes `frames` of interleaved stereo into `out`, which is overwritten rather than added to.
@@ -210,6 +213,7 @@ private:
         float held = 0.0f;
         float reverbSend = 1.0f;
         bool helmet = false;
+        bool frozen = false; // stopped where it is while the world is held (SetWorldHeld)
     };
 
     // A Schroeder-Moorer reverb (the Freeverb arrangement): eight damped combs in parallel and four

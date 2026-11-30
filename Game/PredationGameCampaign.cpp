@@ -421,8 +421,8 @@ void PredationGame::UpdateCampaign(float dt)
         return;
     }
     // Every machine keeps the clock going -- the planets turn by it -- and the host's is the one that counts.
-    m_campaign.clock += dt;
-    m_campaign.played += dt;
+    m_campaign.clock += WorldSeconds(dt);
+    m_campaign.played += WorldSeconds(dt);
     if (m_sessionMode == SessionMode::Client)
     {
         return;

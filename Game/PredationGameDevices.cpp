@@ -319,7 +319,8 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     // to the tracker until somebody has found it. One gone silent: where it was last heard, from the briefing.)
     if (m_missionPlan.AtTransmitter() && (m_mission.stage == MissionState::Stage::Find || m_mission.stage == MissionState::Stage::Downloading))
     {
-        if (m_missionPlan.kind == MissionPlan::Kind::Signal && !m_mission.found)
+        // (A failing one likewise: tracked down by its faint signal, not handed over -- FIX 801.)
+        if (!m_mission.found)
         {
             return false;
         }
@@ -617,16 +618,23 @@ float PredationGame::SignalStrength(const glm::vec3& here, float yaw, float& see
     // A transmitter still sending (a signal's, its sender and power on), heard out to a few hundred metres -- faintly through walls and
     // floors -- the way it seems to come from swinging wide far off and settling as it gets near.
     seems = 0.0f;
-    const bool sending = m_missionPlan.AtTransmitter() && !m_missionPlan.markers.empty() && m_mission.stage != MissionState::Stage::None &&
-                         m_mission.stage != MissionState::Stage::Over && (m_mission.device & (MissionState::kSenderOff | MissionState::kPowerOff)) == 0u;
-    if (!sending || !AtSite())
+    const bool live = m_missionPlan.AtTransmitter() && !m_missionPlan.markers.empty() && m_mission.stage != MissionState::Stage::None &&
+                      m_mission.stage != MissionState::Stage::Over;
+    const bool sending = live && (m_mission.device & (MissionState::kSenderOff | MissionState::kPowerOff)) == 0u;
+    // (Or failing -- a signal to bring back, not yet brought back: faint, out to a much shorter way, coming and going; FIX 801.)
+    const bool failing = live && !sending && m_missionPlan.kind == MissionPlan::Kind::Revive;
+    if ((!sending && !failing) || !AtSite())
+    {
+        return 0.0f;
+    }
+    if (failing && std::fmod(m_lightClock, 4.8) > 1.4)
     {
         return 0.0f;
     }
     const glm::vec3 source = m_missionPlan.markers.front() + glm::vec3(0.0f, 0.5f, 0.0f);
     const glm::vec2 to{source.x - here.x, source.z - here.z};
     const float distance = glm::length(glm::vec3(source - here));
-    float strength = std::clamp(1.0f - std::log(1.0f + distance) / std::log(1.0f + 420.0f), 0.0f, 1.0f);
+    float strength = std::clamp(1.0f - std::log(1.0f + distance) / std::log(1.0f + (failing ? 220.0f : 420.0f)), 0.0f, 1.0f) * (failing ? 0.6f : 1.0f);
     // (Under different roofs, or a floor or two apart: weaker for it.)
     if (std::abs(source.y - here.y) > 3.0f)
     {

@@ -9,6 +9,7 @@
 
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pred
@@ -81,6 +82,8 @@ public:
     Device DeviceOf(Entity entity) const;
     // Where each of a device's controls is, in the world (what the camera working it must keep in sight).
     std::vector<glm::vec3> ControlPoints(Device device, const Scene& scene, const InteractionSystem& interactions) const;
+    // The same, each with what it is (to be worked: those that can be just now only, when `workableOnly`).
+    std::vector<std::pair<Entity, glm::vec3>> Controls(Device device, const Scene& scene, const InteractionSystem& interactions, bool workableOnly) const;
     // Whether there is anything to do at it now; once there is not, whoever is at it steps back.
     bool Workable(Device device, const MissionState& state) const;
     // The control under the pointer, lit a little (none: Entity{}).

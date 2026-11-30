@@ -495,6 +495,14 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
         const FacilityLayout& building = plan.buildings[static_cast<size_t>(fauna.lairBuilding)];
         for (const FacilityLayout::Exit& exit : building.exits)
         {
+            // (Not where a covered way is built against it: there is no wall there to score.)
+            if (exit.tubed)
+            {
+                continue;
+            }
+            // (Beside the doorway, whatever its width, past its frame: a vehicle bay's shutter is a good deal wider than a door, and marks
+            // a metre out from its middle hung in the air when it was rolled up -- you, 2026-11-30; FIX 795.)
+            const float beside = FacilitySpec::ExitWidth(exit) * 0.5f + 0.45f;
             const glm::vec3 face = FacilityMap::ExitOutside(building, exit, 0.0f);
             glm::vec3 out = FacilityMap::ExitOutside(building, exit, 1.0f) - face;
             out.y = 0.0f;
@@ -514,7 +522,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                 const glm::vec3 across = lean * glm::vec3(1.0f, 0.0f, 0.0f);
                 for (int c = 0; c < 4; ++c)
                 {
-                    const glm::vec3 at = face + along * (s * (1.05f + 0.07f * static_cast<float>(c) * std::max(scale, 0.7f))) + glm::vec3(0.0f, high, 0.0f) + out * 0.012f;
+                    const glm::vec3 at = face + along * (s * (beside + 0.07f * static_cast<float>(c) * std::max(scale, 0.7f))) + glm::vec3(0.0f, high, 0.0f) + out * 0.012f;
                     const float half = b.random.Range(0.2f, 0.35f) * std::max(scale, 0.7f);
                     // (Deepest in its middle: two halves, each fading to nothing at its far end.)
                     const glm::vec3 centre = at + up * b.random.Range(-0.04f, 0.04f);

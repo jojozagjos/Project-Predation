@@ -2293,6 +2293,18 @@ void PredationGame::OnFixedUpdate(double fixedDt)
 
 void PredationGame::OnUpdate(double dt, double alpha)
 {
+    // Paused alone (you, 2026-11-30: paused in a solo game, the lights, the sounds and the rest went on): the world held where it is --
+    // its simulation, every sound of it, its clocks (the day, the lamps' flicker, the wind, the weather) -- until the game goes on.
+    // (With others in it the world cannot stop for one of them.) FIX 800.
+    {
+        const bool held = m_paused && m_sessionMode == SessionMode::Offline && m_screen == Screen::Playing;
+        if (held != m_worldHeld)
+        {
+            m_worldHeld = held;
+            m_app->SetSimulationHeld(held);
+            m_app->GetAudio().SetWorldHeld(held);
+        }
+    }
     m_time += dt;
     // Begun from the title's MULTIPLAYER: opened to others as soon as it is being played.
     if (m_openWhenPlaying && m_screen == Screen::Playing)
@@ -2758,7 +2770,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         UpdateStowing(deltaSeconds);
     }
     m_particles.Update(m_scene, deltaSeconds);
-    m_splashes.Update(deltaSeconds);
+    m_splashes.Update(WorldSeconds(deltaSeconds));
     // Swimming at the surface, a splash with each stroke -- for everybody, each on a beat of their own.
     {
         const double now = m_campaign.clock;
@@ -2945,7 +2957,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const Environment& heavens = m_scene.GetEnvironment();
             const float daylight = glm::smoothstep(-0.05f, 0.15f, -heavens.sunDirection.y);
             const float storm = Weather::KindOf(look.weather) != Weather::Kind::None ? std::clamp(m_climateAmount, 0.0f, 1.0f) : 0.0f;
-            m_facility.UpdateWildlife(m_scene, m_app->GetMeshes(), m_campaign.clock, deltaSeconds, m_renderEye, daylight, storm, m_shotsHeard);
+            m_facility.UpdateWildlife(m_scene, m_app->GetMeshes(), m_campaign.clock, WorldSeconds(deltaSeconds), m_renderEye, daylight, storm, m_shotsHeard);
             const std::vector<glm::vec3>& flocks = m_facility.Animals().FlockCentres();
             if (m_wildlifeFollow >= 0 && m_cameraMode == CameraMode::Fly && static_cast<size_t>(m_wildlifeFollow) < flocks.size())
             {
@@ -2959,7 +2971,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         }
         m_shotsHeard.clear();
         // And the plants sway with it: the wind itself, gusting (Environment::wind).
-        m_windClock += deltaSeconds;
+        m_windClock += WorldSeconds(deltaSeconds);
         const float plantWind = falling ? static_cast<float>(PlaceConditions(here.Plan().sky.fogEnd).wind) * Weather::GustAt(m_windClock) : 0.0f;
         // And the windsock by the pad, filled by it: straight out by eight metres a second -- and by the weather, a storm or a blizzard
         // filling it as the calm wind of a fine day does not (FIX 777).
@@ -3112,7 +3124,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 surface = hit.position.y;
                 return true;
             });
-        m_weather.Update(m_renderEye, ground, deltaSeconds, Weather::KindOf(look.weather), falling ? look.weatherAmount : 0.0f, look.ground,
+        m_weather.Update(m_renderEye, ground, WorldSeconds(deltaSeconds), Weather::KindOf(look.weather), falling ? look.weatherAmount : 0.0f, look.ground,
                          glm::vec3(std::cos(windAngle), 0.0f, std::sin(windAngle)) * windSpeed, light, cv_weatherDetail.Get(),
                          [this, atSite](const glm::vec3& at, float reach)
                          {
@@ -4293,6 +4305,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 ahead = std::max(hit.distance, 2.5f);
                 nearest = hit.distance;
             }
+            // (And anything else in front of it -- a door, a locker, a crate, a note's board: only the level counted, so a door a hand
+            // away was lit as if the wall behind it were what was near. From a little in front of the eye, clear of its own body.)
+            if (const RayHit hit = m_app->GetPhysics().RayCast(torchEye + torchForward * 0.3f, torchForward, nearest))
+            {
+                nearest = std::min(nearest, hit.distance + 0.3f);
+            }
             // (How close what it lights is, eased: up close, a bright light falling off as the square of the distance turned whatever it
             // was on -- a sign, a note, a label -- to white. Dimmed as it nears, as eyes and cameras do: you, 2026-11-29; FIX 764.)
             m_torchNear = m_torchNear <= 0.0f ? nearest : glm::mix(m_torchNear, nearest, std::min(m_lastFrameSeconds * 6.0f, 1.0f));
@@ -4313,7 +4331,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
             torch.direction = wanted;
             torch.color = glm::vec3(1.0f, 0.97f, 0.88f);
             // (Up close to a device, a hand's breadth off it rather than across a room: a fraction of the light is plenty.)
-            const float closeness = std::clamp((m_torchNear / 2.2f) * (m_torchNear / 2.2f), 0.02f, 1.0f);
+            // (Gently, and never below about a third: as the square of the distance it all but went out a metre from a wall, and felt
+            // broken -- you, 2026-11-30; FIX 798.)
+            const float closeness = std::clamp(0.3f + 0.7f * (m_torchNear / 1.6f), 0.3f, 1.0f);
             torch.intensity = cv_torchIntensity.Get() * TorchStrength() * (glm::mix(1.0f, 0.05f, DeviceOpen() ? m_deviceBlend : 0.0f)) * closeness;
             torch.range = cv_torchRange.Get();
             torch.innerAngle = cv_torchInner.Get();
