@@ -95,6 +95,23 @@
     },
     {
       "bench_count": 0,
+      "blurb": "Held up, it pulses and shows what moves ahead of you, out to twenty-five metres -- and its pulse can be heard.",
+      "color": [0.18, 0.32, 0.2],
+      "device": "motion",
+      "emissive": 0.15,
+      "hold_hand": [-0.1, 0.19, -0.05],
+      "hold_offset": [-0.1, 0, 0.02],
+      "hold_rotation": [55, 0, 0],
+      "key": "motion_tracker",
+      "mass": 0.9,
+      "max_stack": 1,
+      "name": "Motion Tracker",
+      "roughness": 0.5,
+      "shape": "box",
+      "size": [0.13, 0.05, 0.17]
+    },
+    {
+      "bench_count": 0,
       "blurb": "Held up, its needle swings towards a signal -- wildly far off, steadier the nearer -- and its bar says how strong.",
       "color": [0.45, 0.38, 0.1],
       "device": "finder",

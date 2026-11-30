@@ -724,6 +724,7 @@ void PredationGame::PressTerminal(const ShipTerminal::Press& press)
     case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value); break;
     case Kind::Fit: AskCampaign(CampaignAction::FitUpgrade, press.value); break;
     case Kind::Study: AskCampaign(CampaignAction::StudySample, press.value); break;
+    case Kind::Make: AskCampaign(CampaignAction::MakeSupply, press.value); break;
     }
     PlayNamed("UI/confirm", m_renderEye, 0.45f, press.kind == Kind::Accept || press.kind == Kind::Plot ? 1.0f : 1.25f, false);
     view = m_shipTerminal.Clamped(m_campaign, view);
@@ -778,6 +779,8 @@ bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int 
         m_terminalDirty = true;
         return FitUpgrade(player, a);
 
+    case CampaignAction::MakeSupply:
+        return MakeSupply(player, a);
     case CampaignAction::StudySample:
         m_terminalDirty = true;
         return StudySample(player, a);

@@ -126,6 +126,11 @@ bool PredationGame::FitUpgrade(uint8_t player, int upgrade)
         return false;
     }
     const int tier = m_campaign.Upgrade(def.key);
+    // A new tool (the motion tracker): what is fitted is a pair of them in the armoury.
+    if (def.key == "motion" && tier == 1)
+    {
+        m_campaign.stock["motion_tracker"] += 2;
+    }
     CampaignState::LogEntry& entry = m_campaign.AddLog("refit", "", def.name + " tier " + std::to_string(tier),
                                                        def.tiers[static_cast<size_t>(tier - 1)].says);
     entry.time = m_campaign.clock;
@@ -158,6 +163,33 @@ bool PredationGame::StudySample(uint8_t player, int row)
         entry.time = m_campaign.clock;
     }
     PRED_LOG_INFO(Gameplay, "Player {} studied a sample of {}{}", player, key, first ? " (the first)" : "");
+    CampaignChanged();
+    return true;
+}
+
+bool PredationGame::MakeSupply(uint8_t player, int row)
+{
+    // The Fabricator (Phase 8): one of it out of the hold, and what it makes into the armoury.
+    const std::vector<std::pair<std::string, int>> rows = ShipTerminal::CargoRows(m_campaign);
+    if (!IsAuthority() || row < 0 || row >= static_cast<int>(rows.size()))
+    {
+        return false;
+    }
+    const std::string key = rows[static_cast<size_t>(row)].first;
+    std::string made;
+    int count = 0;
+    if (!ShipTerminal::Fabricates(key, m_campaign.Upgrade("fabricator"), made, count))
+    {
+        return false;
+    }
+    int& left = m_campaign.cargo[key];
+    if (--left <= 0)
+    {
+        m_campaign.cargo.erase(key);
+    }
+    m_campaign.stock[made] += count;
+    PRED_LOG_INFO(Gameplay, "Player {} fabricated {} {} from {}", player, count, made, key);
+    PlayNamed("UI/confirm", m_renderEye, 0.5f, 1.0f, false);
     CampaignChanged();
     return true;
 }
@@ -221,6 +253,11 @@ void PredationGame::ChargeWipe(CampaignState::Debrief& debrief, const std::strin
 {
     // Everybody lost down there: the crew is got back (Phase 8: your rule) at a cost -- a share of the credits, up to a most.
     debrief.fee = m_armouryRules.WipeFee(m_campaign.credits);
+    // (Half, with the Medical bay's second tier: Phase 8.)
+    if (m_campaign.Upgrade("medbay") > 1)
+    {
+        debrief.fee /= 2;
+    }
     if (debrief.fee <= 0)
     {
         return;

@@ -838,6 +838,8 @@ private:
     // The direction finder (Phase 6, signals tracked down): a dial, its needle towards the signal -- swinging wide far off, steadier the
     // nearer -- and its strength in a bar. How strong a signal is where somebody stands (0: none to hear), and which way it seems.
     void DrawFinderScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const;
+    // The motion tracker's (Phase 8): a fan ahead, and what moves in it out to its reach, lit at each pulse and fading after.
+    void DrawMotionScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const;
     float SignalStrength(const glm::vec3& here, float yaw, float& seems) const;
     void UpdateDevices(float dt);
     // The devices' screens as they look when nobody holds them: for their icons, and on a bench.
@@ -1178,7 +1180,9 @@ private:
         // The briefing (FIX 753): a vote to go down without it (a = 1).
         SkipBriefing,
         // Research (FIX 739): one of a sample in the hold studied (a = its row on the terminal's CARGO page).
-        StudySample
+        StudySample,
+        // The Fabricator (Phase 8): one of a sample in the hold made into supplies (a = its row on the CARGO page).
+        MakeSupply
     };
     // --- Contracts, leads, the debrief and the ship's terminal (PredationGameContracts.cpp, Phase 4) ---
     void LoadContractRules();
@@ -1516,6 +1520,7 @@ private:
     bool BuyGood(uint8_t player, int good);
     bool FitUpgrade(uint8_t player, int upgrade);
     bool StudySample(uint8_t player, int row);
+    bool MakeSupply(uint8_t player, int row);
     // Research's: which of what has been studied is found on a world of that biome, the likeliest first (Resources' biomes).
     std::vector<std::string> StudiedFoundOn(const std::string& biome) const;
     CampaignState CampaignToSave();
@@ -2294,7 +2299,9 @@ private:
     float m_deviceOpenFor = 0.0f;
     float m_codeSoughtFor = 0.0f;
     std::map<uint16_t, float> m_hurtCryAt; // when each creature may cry out again, hurt (FIX 802)
-    bool m_worldHeld = false; // paused alone: the world's simulation, sounds and clocks held (FIX 800)
+    bool m_worldHeld = false;
+    // How many more samples the ship's hold takes (its upgrade, Phase 8).
+    int HoldRoom() const; // paused alone: the world's simulation, sounds and clocks held (FIX 800)
     // The time a frame moves the world on by: none while it is held.
     float WorldSeconds(float seconds) const { return m_worldHeld ? 0.0f : seconds; } // seconds a locked terminal's code has been looked for (its hint: FIX 797) // seconds since it was come up to (its controls shown glowing at first: FIX 792)
     bool m_deviceLeaving = false;

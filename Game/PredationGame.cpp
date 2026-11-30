@@ -4338,6 +4338,17 @@ void PredationGame::OnUpdate(double dt, double alpha)
             torch.range = cv_torchRange.Get();
             torch.innerAngle = cv_torchInner.Get();
             torch.outerAngle = cv_torchOuter.Get();
+            // The Lamp upgrade (Phase 8): brighter and further; then a wider beam.
+            if (const int lamp = m_campaignOpen ? m_campaign.Upgrade("lamp") : 0; lamp > 0)
+            {
+                torch.intensity *= 1.33f;
+                torch.range *= 1.33f;
+                if (lamp > 1)
+                {
+                    torch.innerAngle += 6.0f;
+                    torch.outerAngle += 12.0f;
+                }
+            }
         }
         else
         {

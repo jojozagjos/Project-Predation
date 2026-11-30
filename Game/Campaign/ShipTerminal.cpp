@@ -8,6 +8,31 @@
 
 namespace pred
 {
+
+bool ShipTerminal::Fabricates(const std::string& resource, int tier, std::string& stock, int& count)
+{
+    // (Tier 1: cells and flares; 2: medical kits; 3: rounds.)
+    struct Recipe
+    {
+        const char* resource;
+        int tier;
+        const char* stock;
+        int count;
+    };
+    static const Recipe kRecipes[] = {{"res_copper", 1, "battery", 2},        {"res_sulfur", 1, "flare", 2},
+                                      {"res_biomass", 2, "medkit", 1},       {"res_iron", 3, "ammo:sidearm", 24},
+                                      {"res_helium3", 3, "ammo:carbine", 30}, {"res_rare_earth", 3, "ammo:carbine", 30}};
+    for (const Recipe& recipe : kRecipes)
+    {
+        if (resource == recipe.resource && tier >= recipe.tier)
+        {
+            stock = recipe.stock;
+            count = recipe.count;
+            return true;
+        }
+    }
+    return false;
+}
 namespace
 {
 
@@ -517,6 +542,18 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             lines(studied != campaign.studied.end() ? "Studied: the charts show which worlds it is found on." : "Not yet studied. Study one to find out where it is found.",
                   studied != campaign.studied.end() ? kGreen : kDim, 2);
             button(kDetailX0 + 14, kBottom - 90, kDetailX1 - 14, kBottom - 56, "STUDY ONE", {Press::Kind::Study, view.selected}, false);
+        }
+        // The Fabricator (Phase 8): one of it made into the armoury's supplies.
+        {
+            const auto fitted = campaign.upgrades.find("fabricator");
+            std::string made;
+            int many = 0;
+            if (fitted != campaign.upgrades.end() && Fabricates(key, fitted->second, made, many))
+            {
+                const std::string what = words.stockName ? words.stockName(made) : made;
+                button(kDetailX0 + 14, kBottom - 130, kDetailX1 - 14, kBottom - 96, Fit("MAKE " + std::to_string(many) + " " + Up(what), letters),
+                       {Press::Kind::Make, view.selected}, false);
+            }
         }
         if (words.canSell && words.canSell())
         {

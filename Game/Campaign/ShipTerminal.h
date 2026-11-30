@@ -57,7 +57,8 @@ public:
             Sell,   // the hold sold (at an outpost)
             Buy,    // value: a good (ArmouryRules::Goods), a pack of it bought into the armoury (at an outpost)
             Fit,    // value: an upgrade (ArmouryRules::Upgrades), its next tier fitted (at an outpost)
-            Study   // value: a row of the hold: one of that sample studied (research: anywhere)
+            Study,  // value: a row of the hold: one of that sample studied (research: anywhere)
+            Make    // value: a row of the hold: one of that sample made into supplies (the Fabricator upgrade)
         };
         Kind kind = Kind::None;
         int value = 0;
@@ -86,6 +87,8 @@ public:
         std::function<std::string(const std::string&)> stockName;
         std::string outpost;
     };
+    // What the Fabricator (Phase 8) makes out of one of a sample, with its tier: the armoury's key and how many (false: nothing yet).
+    static bool Fabricates(const std::string& resource, int tier, std::string& stock, int& count);
     // The rules the stores and the refit pages show (none: they are empty).
     void SetArmoury(const ArmouryRules* rules) { m_armoury = rules; }
     // Which of its pages it shows, and what it calls itself along its top: the ship's own, or an outpost's workshop out on its landing

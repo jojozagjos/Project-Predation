@@ -64,7 +64,9 @@ void PredationGame::UpdateItemUse(float dt)
     // The torch runs its cell down while it is on, and goes out when it is flat.
     if (m_torchOn && alive)
     {
-        m_torchCharge = std::max(m_torchCharge - dt / std::max(cv_torchMinutes.Get() * 60.0f, 1.0f), 0.0f);
+        // (A cell lasts half as long again with the Lamp upgrade's second tier.)
+        const float lasts = cv_torchMinutes.Get() * 60.0f * (m_campaignOpen && m_campaign.Upgrade("lamp") > 1 ? 1.5f : 1.0f);
+        m_torchCharge = std::max(m_torchCharge - dt / std::max(lasts, 1.0f), 0.0f);
         if (m_torchCharge <= 0.0f)
         {
             m_torchOn = false;

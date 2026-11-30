@@ -1613,6 +1613,19 @@ void PredationGame::UpdateMission(float dt)
         if (!m_missionDocked && m_map == MapChoice::Ship && !m_cine.Active())
         {
             m_missionDocked = true;
+            // Patched up in the medical bay (Phase 8's upgrade): everybody aboard back to full.
+            if (m_campaignOpen && m_campaign.Upgrade("medbay") > 0 && IsAuthority())
+            {
+                ApplyHeal(LocalPlayerId(), LocalPlayerId(), 1000.0f);
+                if (m_sessionMode == SessionMode::Host)
+                {
+                    for (const RemotePlayerView& remote : RemotePlayers())
+                    {
+                        ApplyHeal(LocalPlayerId(), remote.id, 1000.0f);
+                    }
+                }
+                m_app->GetConsole().Print("The medical bay has patched everybody up.");
+            }
             m_missionOverFor = 0.0f;
             // (That site is done with: the shuttle does not set out for it again because somebody is still sitting in it.)
             m_shipReady = false;

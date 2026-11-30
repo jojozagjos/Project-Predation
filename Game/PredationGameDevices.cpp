@@ -647,6 +647,76 @@ float PredationGame::SignalStrength(const glm::vec3& here, float yaw, float& see
     return strength;
 }
 
+void PredationGame::DrawMotionScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const
+{
+    // A fan ahead as the tracker's, with rings at every eight metres or so; at each pulse a ring sweeping out across it, and whatever
+    // moves in it -- a creature on the move, somebody else walking, a giant whether it moves or not -- a blip, bright at the pulse and
+    // fading. Still, nothing shows: it sees movement, not things.
+    ScreenCanvas canvas(kScreenSize, kScreenSize);
+    canvas.Clear(kGlass);
+    const float cx = kScreenSize * 0.5f;
+    const float cy = kScreenSize - 26.0f;
+    const float reach = kScreenSize - 60.0f;
+    const float half = glm::radians(45.0f);
+    constexpr float kMetres = 25.0f;
+    canvas.Line(cx, cy, cx + std::sin(-half) * reach, cy - std::cos(-half) * reach, kGreen, 2);
+    canvas.Line(cx, cy, cx + std::sin(half) * reach, cy - std::cos(half) * reach, kGreen, 2);
+    canvas.Arc(cx, cy, reach, -half, half, kGreen);
+    for (const float ring : {0.33f, 0.66f})
+    {
+        canvas.Arc(cx, cy, reach * ring, -half, half, kDim);
+    }
+    canvas.Text(12, 10, "MOTION", kGreen);
+    // The pulse going out.
+    if (flash > 0.0f)
+    {
+        canvas.Arc(cx, cy, reach * std::clamp(1.0f - flash, 0.02f, 1.0f), -half, half, kGreen);
+    }
+    int seen = 0;
+    const auto blip = [&](const glm::vec3& at, float size)
+    {
+        const glm::vec2 to{at.x - here.x, at.z - here.z};
+        const float distance = glm::length(to);
+        if (distance > kMetres || distance < 0.5f)
+        {
+            return;
+        }
+        const float bearing = std::remainder(std::atan2(to.x, -to.y) - yaw, glm::two_pi<float>());
+        if (std::abs(bearing) > half)
+        {
+            return;
+        }
+        const float r = distance / kMetres * reach;
+        const float x = cx + std::sin(bearing) * r;
+        const float y = cy - std::cos(bearing) * r;
+        const float lit = 0.25f + 0.75f * flash;
+        canvas.Dot(x, y, size * (0.7f + 0.3f * flash), lit > 0.6f ? kGreen : kDim);
+        ++seen;
+    };
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
+    {
+        if (creature->Alive() && creature->Speed() > 0.4f)
+        {
+            blip(creature->Position(), 7.0f);
+        }
+    }
+    if (m_giant != nullptr && !m_giant->Dead())
+    {
+        blip(m_giant->Position(), 12.0f);
+    }
+    for (const RemotePlayerView& remote : RemotePlayers())
+    {
+        if (remote.alive && glm::length(glm::vec2(remote.velocity.x, remote.velocity.z)) > 0.6f)
+        {
+            blip(remote.position, 5.0f);
+        }
+    }
+    char line[32];
+    std::snprintf(line, sizeof(line), seen > 0 ? "%d MOVING" : "STILL", seen);
+    canvas.Text(12, kScreenSize - 18, line, seen > 0 ? kGreen : kDim);
+    out = std::move(canvas.image);
+}
+
 void PredationGame::DrawFinderScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const
 {
     // A dial: its ring, ahead marked at its top, its needle from the middle the way the signal seems; under it, its strength in bars.
@@ -750,6 +820,23 @@ void PredationGame::UpdateDevices(float dt)
         // Its beep: faster and higher the closer it is -- in your head for your own, from where they stand for others'.
         const bool tracker = holder.item->device == "tracker";
         const bool finder = holder.item->device == "finder";
+        const bool motion = holder.item->device == "motion";
+        // The motion tracker's pulse, a little over once a second: heard by its holder -- and anything near (it is a sound).
+        if (motion && !CinematicHoldsPlayers() && !m_cine.Active())
+        {
+            screen.beepIn -= dt;
+            if (screen.beepIn <= 0.0f)
+            {
+                screen.beepIn = 1.2f;
+                screen.beepAt = m_deviceClock;
+                const bool mine = holder.id == LocalPlayerId();
+                PlayNamed("Items/tracker_beep", holder.at, mine ? 0.35f : 0.22f, 0.55f, !mine);
+                if (IsAuthority())
+                {
+                    MakeNoise(NoiseKind::Item, holder.at, 7.0f, holder.id);
+                }
+            }
+        }
         // The finder's: as quick as the signal is strong, a click of static otherwise.
         float seems = 0.0f;
         const float strength = finder ? SignalStrength(holder.at, holder.yaw, seems) : 0.0f;
@@ -790,6 +877,10 @@ void PredationGame::UpdateDevices(float dt)
             else if (finder)
             {
                 DrawFinderScreen(picture, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f));
+            }
+            else if (motion)
+            {
+                DrawMotionScreen(picture, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 1.1f, 0.0f, 1.0f));
             }
             else
             {

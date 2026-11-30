@@ -71,6 +71,60 @@
       ]
     },
     {
+      "key": "hold",
+      "name": "Hold",
+      "blurb": "The ship's hold: how many samples it takes home, and how they keep (60 without it).",
+      "tiers": [
+        {"cost": 1000, "cargo": {"res_iron": 3}, "says": "Room for 100 samples."},
+        {"cost": 2600, "cargo": {"res_iron": 4, "res_ice": 3}, "says": "Room for 150, sealed and kept cold: they sell for a tenth more."},
+        {"cost": 5200, "cargo": {"res_iron": 6, "res_copper": 3}, "part": "servo_pack", "says": "Room for 200: they sell for a fifth more."}
+      ]
+    },
+    {
+      "key": "fabricator",
+      "name": "Fabricator",
+      "blurb": "Makes the armoury's supplies out of what is in the hold, at the ship's terminal (CARGO).",
+      "tiers": [
+        {"cost": 1600, "cargo": {"res_copper": 3, "res_iron": 3}, "says": "Battery cells from copper, flares from sulfur."},
+        {"cost": 3400, "cargo": {"res_biomass": 3, "res_crystal": 2}, "says": "Medical kits from biomass."},
+        {"cost": 6000, "cargo": {"res_iron": 6, "res_rare_earth": 2}, "part": "servo_pack", "says": "Rounds from iron and helium-3 and rare earths."}
+      ]
+    },
+    {
+      "key": "lamp",
+      "name": "Lamp",
+      "blurb": "The suit's lamp: how bright and how far it throws, and how long a cell lasts in it.",
+      "tiers": [
+        {"cost": 800, "cargo": {"res_copper": 2}, "says": "A brighter lamp: a third brighter, reaching a third further."},
+        {"cost": 2200, "cargo": {"res_copper": 2, "res_crystal": 2}, "part": "servo_pack", "says": "A wider beam, and a cell lasts half as long again."}
+      ]
+    },
+    {
+      "key": "medbay",
+      "name": "Medical bay",
+      "blurb": "A bay aboard the ship to patch the crew up between sites.",
+      "tiers": [
+        {"cost": 1800, "cargo": {"res_biomass": 3}, "says": "Back aboard, everybody is patched up to full."},
+        {"cost": 4200, "cargo": {"res_biomass": 4, "res_crystal": 2}, "part": "servo_pack", "says": "A lost crew got back for half the usual cost."}
+      ]
+    },
+    {
+      "key": "motion",
+      "name": "Motion tracker",
+      "blurb": "A new tool for the crew: it pulses and shows what moves ahead of whoever holds it. Its pulse is heard.",
+      "tiers": [
+        {"cost": 1400, "cargo": {"res_copper": 3, "res_crystal": 2}, "says": "Two motion trackers in the armoury."}
+      ]
+    },
+    {
+      "key": "locker",
+      "name": "Shuttle locker",
+      "blurb": "A locker in the shuttle's cabin: the armoury's kit to hand on a site, to restock without going back to the ship.",
+      "tiers": [
+        {"cost": 1900, "cargo": {"res_iron": 4, "res_copper": 2}, "says": "Aboard the shuttle on a site, your kit can be changed from the armoury (TAB, then SHUTTLE LOCKER)."}
+      ]
+    },
+    {
       "key": "shuttle",
       "name": "Shuttle",
       "blurb": "How quickly the shuttle gets off the ground once its launch is started.",

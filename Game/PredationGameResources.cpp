@@ -225,8 +225,22 @@ bool PredationGame::IsSample(ItemId item) const
     return def != nullptr && m_resourceRules.Find(def->key) != nullptr;
 }
 
+int PredationGame::HoldRoom() const
+{
+    // The hold takes so many samples (Phase 8: its upgrade -- 60, then 100, 150, 200); what will not go in stays with whoever carries it.
+    static constexpr int kRoom[4] = {60, 100, 150, 200};
+    int units = 0;
+    for (const auto& [key, count] : m_campaign.cargo)
+    {
+        units += count;
+    }
+    return std::max(kRoom[std::clamp(m_campaignOpen ? m_campaign.Upgrade("hold") : 0, 0, 3)] - units, 0);
+}
+
 void PredationGame::StowSamples(uint8_t aboard)
 {
+    int room = HoldRoom();
+    int left = 0;
     // Whoever is aboard as the shuttle goes: what they carry of what was taken out of the ground goes into the ship's hold. (Those
     // left behind keep theirs: it is lost with them.)
     int stowed = 0;
@@ -237,12 +251,18 @@ void PredationGame::StowSamples(uint8_t aboard)
         const int count = m_inventory.At(slot).count;
         if (count > 0 && IsSample(item))
         {
-            if (IsAuthority() && m_campaignOpen)
+            const int taken = std::min(count, room);
+            if (IsAuthority() && m_campaignOpen && taken > 0)
             {
-                m_campaign.cargo[m_items.Get(item)->key] += count;
-                stowed += count;
+                m_campaign.cargo[m_items.Get(item)->key] += taken;
+                stowed += taken;
             }
-            m_inventory.RemoveFromSlot(slot, count);
+            room -= taken;
+            left += count - taken;
+            if (taken > 0)
+            {
+                m_inventory.RemoveFromSlot(slot, taken);
+            }
         }
     }
     if (m_sessionMode == SessionMode::Host)
@@ -257,15 +277,18 @@ void PredationGame::StowSamples(uint8_t aboard)
             {
                 const ItemId item = m_items.IdOf(def.key);
                 const int carried = item != kInvalidItem ? m_host.CarriedCount(remote.id, static_cast<uint16_t>(item)) : 0;
-                if (carried > 0)
+                const int taken = std::min(carried, room);
+                if (taken > 0)
                 {
-                    m_host.TakeCarried(remote.id, static_cast<uint16_t>(item), carried);
+                    m_host.TakeCarried(remote.id, static_cast<uint16_t>(item), taken);
                     if (m_campaignOpen)
                     {
-                        m_campaign.cargo[def.key] += carried;
-                        stowed += carried;
+                        m_campaign.cargo[def.key] += taken;
+                        stowed += taken;
                     }
                 }
+                room -= taken;
+                left += carried - taken;
             }
         }
     }
@@ -273,6 +296,10 @@ void PredationGame::StowSamples(uint8_t aboard)
     {
         PRED_LOG_INFO(Gameplay, "{} samples stowed in the hold ({} credits' worth there now)", stowed, m_resourceRules.ValueOf(m_campaign.cargo));
         CampaignChanged();
+    }
+    if (left > 0)
+    {
+        m_app->GetConsole().Print("The hold is full: " + std::to_string(left) + " samples stay with the crew until there is room (sell some at an outpost, or fit a bigger hold).");
     }
 }
 
@@ -288,7 +315,9 @@ void PredationGame::SellCargo()
     {
         return;
     }
-    const int64_t paid = m_resourceRules.ValueOf(m_campaign.cargo);
+    // (Kept sealed and cold in an upgraded hold, they fetch more: a tenth, a fifth.)
+    const int hold = m_campaign.Upgrade("hold");
+    const int64_t paid = m_resourceRules.ValueOf(m_campaign.cargo) * (hold >= 3 ? 120 : hold >= 2 ? 110 : 100) / 100;
     int units = 0;
     for (const auto& [key, count] : m_campaign.cargo)
     {

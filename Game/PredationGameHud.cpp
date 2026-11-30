@@ -1343,6 +1343,23 @@ void PredationGame::DrawInventoryPanel()
         }
     }
 
+    // The shuttle's locker (Phase 8's upgrade): aboard it on a site, the armoury's kit to hand -- the loadout's screen, from here.
+    if (m_campaignOpen && m_campaign.Upgrade("locker") > 0 && AtSite() && m_facility.Shuttle().Aboard(m_player.State().position + glm::vec3(0.0f, 1.0f, 0.0f)))
+    {
+        const ImVec2 b0{end.x - kPad - 200.0f, at.y + 16.0f};
+        const ImVec2 b1{end.x - kPad, at.y + 46.0f};
+        const bool over = mouse.x >= b0.x && mouse.x <= b1.x && mouse.y >= b0.y && mouse.y <= b1.y;
+        list->AddRectFilled(b0, b1, over ? IM_COL32(255, 176, 64, 70) : IM_COL32(30, 34, 42, 220), 3.0f);
+        list->AddRect(b0, b1, kAmber, 3.0f, 0, 1.5f);
+        const char* label = "SHUTTLE LOCKER";
+        const ImVec2 size = ImGui::CalcTextSize(label);
+        list->AddText({(b0.x + b1.x - size.x) * 0.5f, (b0.y + b1.y - size.y) * 0.5f}, kInk, label);
+        if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        {
+            m_inventoryOpen = false;
+            OpenLoadout();
+        }
+    }
     // Along the foot: what the keys and the pointer do.
     const char* help = "CLICK take out / put away    DRAG move    DRAG OFF or RIGHT CLICK put down    TAB close";
     list->AddLine({at.x + kPad, end.y - 40.0f}, {end.x - kPad, end.y - 40.0f}, kLine);

@@ -158,7 +158,8 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     case CampaignAction::SellCargo:
     case CampaignAction::BuyGood:
     case CampaignAction::FitUpgrade:
-    case CampaignAction::StudySample: return DoTerminalAction(player, action, a, b);
+    case CampaignAction::StudySample:
+    case CampaignAction::MakeSupply: return DoTerminalAction(player, action, a, b);
     case CampaignAction::SkipBriefing:
         VoteSkipBriefing(player);
         return true;
