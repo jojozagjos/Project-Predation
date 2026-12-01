@@ -3359,7 +3359,17 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
                 decal.decal = true;
                 return decal;
             }();
-            builder.AddMesh(NameOf(dressing.kind), transform, mesh, mark ? kMark : materialOf(dressing.kind), false);
+            // A window's glass: glass, seen through from outside into the room behind it, a little tinted and giving back some of the sky --
+            // not the dark solid sheet it was, a window painted on (you, 2026-11-30: get rid of the fake windows, see through them; FIX 831).
+            static const Material kWindowGlass = []
+            {
+                Material glass = Material::Metal({0.06f, 0.075f, 0.09f}, 0.08f);
+                glass.glass = 0.28f;
+                glass.weathering = 0.2f;
+                return glass;
+            }();
+            const bool pane = dressing.form == Dressing::Form::Pane && dressing.kind == Kind::Glazing;
+            builder.AddMesh(NameOf(dressing.kind), transform, mesh, mark ? kMark : pane ? kWindowGlass : materialOf(dressing.kind), false);
         }
         builder.SetShadows(true);
     }

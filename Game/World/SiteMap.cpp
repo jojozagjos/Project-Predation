@@ -991,7 +991,9 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
             const glm::vec3 local = at - adit.mouth;
             const float along = glm::dot(local, adit.out);
             const float side = std::abs(local.x * adit.out.z - local.z * adit.out.x);
-            if (along < 1.5f && along > -12.0f && side < kHalf + 9.0f && local.y > -5.0f && local.y < kHigh + 7.0f)
+            // (Under the ground only: with a mouth in the open everything over the ground is open, and this stood a sheet of rock along
+            // the building's wall out in the air, its foot in teeth -- you, 2026-11-30; FIX 816.)
+            if (along < 1.5f && along > -12.0f && side < kHalf + 9.0f && local.y > -5.0f && local.y < kHigh + 7.0f && at.y < terrain.Height(at.x, at.z) - 0.4f)
             {
                 const float doorway = std::min({kHalf + 0.25f - side, local.y + 0.6f, kHigh + 0.25f - local.y});
                 value = std::min(value, std::max(along - 0.06f, doorway)); // (a little out from the wall, not into it)

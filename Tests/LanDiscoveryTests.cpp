@@ -165,6 +165,7 @@ TEST_CASE("A host answers somebody who asks, straight back to them", "[lan][udp]
     // The answer is what gets through a firewall that drops announcements nobody asked for, so it
     // has to arrive at exactly the socket that asked.
     LanBeacon beacon;
+    beacon.SetQuiet(true); // (answering only: its made-up lobby never shown to games on the network)
     REQUIRE(beacon.Start());
     LanLobby mine = Beacon("kitchen", 27015);
     mine.protocol = 7;

@@ -338,14 +338,17 @@ struct Builder
                 const float base = Base(f);
                 const auto add = [&](int bay, float a, float b, float low, float high, bool tall)
                 {
-                    // (None where the ground is banked up against it, a building set into a hillside: FacilityLayout::Bank. Snow drifted
-                    // over one is left to bury it: seen from inside, it is the snow under the drift.)
+                    // (None where the ground is banked up against it, a building set into a hillside: FacilityLayout::Bank. Nor where it is
+                    // snowed under (Outside::drifted): left to be buried, from inside it looked straight out through the drift, which is
+                    // drawn only from outside -- you, 2026-11-30: a window blocked by snow is clear from inside; FIX 830.)
                     // (Nor on the wall left standing where it broke, a building half fallen in -- FacilityLayout::Ruin: it was a wall
                     // inside it.)
                     const glm::vec2 on = face.alongX ? glm::vec2((a + b) * 0.5f, face.skin) : glm::vec2(face.skin, (a + b) * 0.5f);
                     const int past = face.side == 0 || face.side == 2 ? face.line - 1 : face.line;
                     const bool broke = face.alongX ? layout.ruin.Height(bay, past) > 0 : layout.ruin.Height(past, bay) > 0;
-                    if (ShaftBehind(face, f, bay) || broke || layout.GroundLevel() + layout.BankAt(on) > low - 0.15f)
+                    const float drifted = face.side >= 0 && face.side < 4 ? layout.outside.drifted[static_cast<size_t>(face.side)] : 0.0f;
+                    if (ShaftBehind(face, f, bay) || broke || layout.GroundLevel() + layout.BankAt(on) > low - 0.15f ||
+                        (drifted > 0.0f && layout.GroundLevel() + drifted > low + 0.3f))
                     {
                         return;
                     }

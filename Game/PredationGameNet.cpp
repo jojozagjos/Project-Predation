@@ -549,6 +549,22 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
                             static_cast<ItemId>(event.item), static_cast<int>(event.other),
                             event.position, event.direction, LoadFromWire(event.rounds),
                             LoadFromWire(event.reserve), static_cast<int>(event.index));
+        // (A survey marker put in its crate: lying in it as the host's is, held there -- FIX 826.)
+        if (static_cast<ItemId>(event.item) == m_markerItem)
+        {
+            for (const glm::vec3& slot : m_missionProps.CrateSlots())
+            {
+                WorldObjects::Pickup* placed = m_world.GetPickup(static_cast<int>(event.index));
+                if (placed != nullptr && placed->body.IsValid() && glm::distance(slot, event.position) < 0.05f)
+                {
+                    Transform lying;
+                    lying.position = slot;
+                    lying.rotation = m_missionProps.CrateTurn();
+                    m_app->GetPhysics().SetTransform(placed->body, lying);
+                    m_app->GetPhysics().SetHeld(placed->body, true);
+                }
+            }
+        }
         if (!event.quiet)
         {
             PlaySound(m_sounds.drop.Pick(), event.position, 0.7f);
@@ -1073,13 +1089,8 @@ void PredationGame::StartHosting()
     m_sessionMode = SessionMode::Host;
     m_host.SetStarted(false);
 
-    // Every way in at once, so nobody has to know in advance which of them their situation needs.
-    // The network beacon, for anybody in the same house.
-    if (!m_beacon.Start())
-    {
-        PRED_LOG_WARN(Network, "Not announcing the game on the network: {}", m_beacon.Message());
-    }
-    // A code, for everybody else.
+    // (Not announced on the network any more: nobody lists the games there now, and a game shouting what it is to everybody on the
+    // network is more than it needs to say -- FIX 818. A code, or the address typed in.)
     if (LobbyServerConfigured())
     {
         m_lobby.Host(LobbySettings(), LobbyName(), kMaxPlayers,

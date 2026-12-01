@@ -2297,7 +2297,6 @@ private:
     std::array<glm::vec3, kMaxPlayers> m_seatPinnedAt{};              // what was in the hand going up to one: back in it after
     float m_deviceBlend = 0.0f;
     float m_deviceOpenFor = 0.0f;
-    float m_codeSoughtFor = 0.0f;
     std::map<uint16_t, float> m_hurtCryAt; // when each creature may cry out again, hurt (FIX 802)
     bool m_worldHeld = false;
     // How many more samples the ship's hold takes (its upgrade, Phase 8).

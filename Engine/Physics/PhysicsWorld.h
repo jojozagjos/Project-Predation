@@ -143,6 +143,8 @@ public:
     BodyMotion MotionOf(BodyHandle body) const;
     Transform GetTransform(BodyHandle body) const;
     void SetTransform(BodyHandle body, const Transform& transform);
+    // A moving body held where it is -- nothing pushes it, nothing drops it -- or let go again (FIX 826: markers lying in their crate).
+    void SetHeld(BodyHandle body, bool held);
     // Drives a kinematic body towards a transform over one step, giving it a real velocity so it
     // pushes what it meets instead of teleporting through it. This is how doors should move.
     void MoveKinematic(BodyHandle body, const Transform& target, float deltaSeconds);

@@ -759,6 +759,8 @@ void PredationGame::RegisterCommands()
         },
         "editor_reload <reload|empty|double> [seconds]");
 
+    console.RegisterCommand("model_editor", "Open the model editor, as the title's MODEL EDITOR does: model_editor [model]",
+                            [this](const std::vector<std::string>& args) { EnterEditor(args.size() >= 2 ? args[1] : std::string()); });
     console.RegisterCommand("editor_save", "Save the model open in the editor, as its Save button does",
                             [this](const std::vector<std::string>&)
                             {

@@ -72,6 +72,9 @@ void PredationGame::PutMarkersInShuttle()
             lying.position = where;
             lying.rotation = m_missionProps.CrateTurn();
             m_app->GetPhysics().SetTransform(placed->body, lying);
+            // (Held there until taken: loose in it, side by side and a row over the first, they were knocked about by anybody brushing
+            // past and lay every which way, some half out of it -- you, 2026-11-30; FIX 826.)
+            m_app->GetPhysics().SetHeld(placed->body, true);
         }
         if (m_sessionMode == SessionMode::Host && index >= 0)
         {

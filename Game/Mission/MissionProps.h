@@ -78,6 +78,9 @@ public:
     Entity PointFlag(int marker) const;
     // Where the camera stands to work it, and the point it looks at. False when there is none here.
     bool View(Device device, glm::vec3& eye, glm::vec3& target) const;
+    // A secured terminal's: the note stuck on its bench beside it, saying where its code was left (Entity{}: none) -- FIX 824.
+    Entity HintNote() const { return m_hintNote; }
+    const std::string& HintText() const { return m_hintText; }
     // Which device something pressed is part of: one of its controls (None: none).
     Device DeviceOf(Entity entity) const;
     // Where each of a device's controls is, in the world (what the camera working it must keep in sight).
@@ -129,7 +132,8 @@ private:
                        const MissionPlan& plan);
     void BuildTransmitter(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions,
                           const glm::vec3& foot, uint32_t seed);
-    void BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const MissionPlan& plan);
+    void BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const SitePlan& site,
+                     const MissionPlan& plan);
     void BuildFuseBox(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const MissionPlan& plan);
     void ShowFuseBox(Scene& scene, InteractionSystem& interactions, const MissionState& state, float dt);
     void BuildCabinet(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const MissionPlan& plan);
@@ -156,6 +160,8 @@ private:
     std::vector<Entity> m_parts;
     std::vector<BodyHandle> m_colliders;
     std::vector<Entity> m_controls;
+    Entity m_hintNote;
+    std::string m_hintText;
 
     // The breaker board of the terminal's building, where its power is out (and only then): its door, main switch and
     // breakers, and the lamps on it.

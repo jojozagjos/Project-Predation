@@ -100,7 +100,8 @@ void Weather::Make(Kind kind, const glm::vec3& eye)
 {
     m_pieces.clear();
     m_kind = kind;
-    if (kind == Kind::None)
+    // (Snow has no pieces of its own drawn any more -- its air only: FIX 829.)
+    if (kind == Kind::None || kind == Kind::Snow)
     {
         return;
     }
@@ -187,6 +188,12 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
         return glm::mix(colour, light.fogColour, fog);
     };
     int index = 0;
+    // (Snow: the air thick with it -- m_air -- and no flakes drawn: flat cards facing the eye, they were dark specks and slanted shapes
+    // against the lit air in a torch's beam, two-dimensional and wrong -- you, 2026-11-30: get rid of these 2D snow particles; FIX 829.)
+    if (kind == Kind::Snow)
+    {
+        return;
+    }
     for (Piece& piece : m_pieces)
     {
         glm::vec3 local = piece.at - eye;

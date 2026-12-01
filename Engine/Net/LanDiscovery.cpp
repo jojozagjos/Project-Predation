@@ -417,7 +417,7 @@ void LanBeacon::Tick(float dt)
         m_impl->targets = BroadcastTargets();
     }
     m_impl->timer += dt;
-    if (m_impl->timer < kBeaconInterval)
+    if (m_impl->timer < kBeaconInterval || m_quiet)
     {
         return;
     }

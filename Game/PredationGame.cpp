@@ -1684,11 +1684,21 @@ void PredationGame::TryInteract()
         return;
     }
     // A survey point's flag, with no marker to plant there: nothing to ask the host.
+    // (Only where none is planted yet: pressed to pack one up -- or stand one back up -- it said a marker was wanted: you, 2026-11-30; FIX 825.)
+    const size_t markerAt = static_cast<size_t>(focus.payload / MissionRules::kMarkerControls);
+    const bool planted = markerAt < m_mission.survey.size() && (m_mission.survey[markerAt].setup & MissionState::kPlanted) != 0u;
     if (focus.kind == InteractionKind::Terminal && m_missionPlan.kind == MissionPlan::Kind::Survey &&
-        focus.payload % MissionRules::kMarkerControls == MissionRules::kMarkerStake && !Carries(LocalPlayerId(), m_markerItem))
+        focus.payload % MissionRules::kMarkerControls == MissionRules::kMarkerStake && !planted && !Carries(LocalPlayerId(), m_markerItem))
     {
         m_deviceNote = "A marker is wanted: they are in the crate in the shuttle.";
         m_deviceNoteFor = 3.0f;
+        return;
+    }
+    // The note stuck beside a locked terminal (FIX 824): read, here -- what it says, on the screen a while.
+    if (focus.entity.IsValid() && focus.entity == m_missionProps.HintNote())
+    {
+        m_deviceNote = "A note stuck by the terminal: \"" + m_missionProps.HintText() + "\"";
+        m_deviceNoteFor = 6.0f;
         return;
     }
     // The loadout locker is everybody's own: its screen opens here, and only what is drawn from it is told to the host.
@@ -1718,7 +1728,8 @@ void PredationGame::TryInteract()
         return;
     }
     // So is the navigation console, in a campaign: the map opens here, and what is chosen on it is asked of the host.
-    if (focus.kind == InteractionKind::Deploy && m_campaignOpen)
+    // (But with orders in, it plays the briefing: asked of the host below, as anything else is.)
+    if (focus.kind == InteractionKind::Deploy && m_campaignOpen && m_order != OrderState::Incoming)
     {
         // (Somebody else at it already: it opens here as well, watching what they do with it -- MapWatched.)
         m_mapOpen ? CloseSystemMap() : OpenSystemMap();
@@ -4455,15 +4466,17 @@ void PredationGame::OnUpdate(double dt, double alpha)
                         from = seatEye;
                     }
                 }
+                // (Out past their hands, its source small: a hand's breadth in front of them with a source as big as the local torch's,
+                // it lit their own arms, rifle and chest as a glow -- every player with a torch on seemed to shine: you, 2026-11-30; FIX 822.)
                 PunctualLight torch;
-                torch.position = from + forward * cv_torchReach.Get();
+                torch.position = from + forward * std::max(cv_torchReach.Get(), 1.15f);
                 torch.direction = forward;
                 torch.color = glm::vec3(1.0f, 0.97f, 0.88f);
                 torch.intensity = cv_torchIntensity.Get();
                 torch.range = cv_torchRange.Get();
                 torch.innerAngle = cv_torchInner.Get();
                 torch.outerAngle = cv_torchOuter.Get();
-                torch.sourceRadius = cv_torchSourceRadius.Get();
+                torch.sourceRadius = std::min(cv_torchSourceRadius.Get(), 0.2f);
                 consider(torch);
             }
 
@@ -4725,7 +4738,11 @@ void PredationGame::OnRender()
     {
         // The panel first, into its own target: its view id sorts ahead of everything on screen, so
         // what the UI samples this frame is this frame's picture rather than the last one's.
+        app.GetSceneRenderer().SetHiddenRegions({});
         RenderEditorFirstPerson();
+        // (None of the world's places left out of it: the testing area round the world's middle, hidden whenever the world's eye was
+        // far from it, hid the editor's model, its body and its floor, which stand at the middle too -- you, 2026-11-30: the model
+        // editor renders nothing; FIX 827. Cleared above, for its panel too.)
         app.GetSceneRenderer().Draw(Renderer::kViewMain, m_editorScene, app.GetMeshes(),
                                     m_camera.position);
         DrawDebugOverlays();

@@ -1358,6 +1358,17 @@ void main()
 	float indoorAir = (1.0 - u_fogParams.z) * (1.0 - smoothstep(0.0, 0.35, skyReaches)) * (1.0 - u_mist.z);
 	vec3 fogTint = mix(u_fogColor.rgb, u_fogColor.rgb * 0.06, indoorAir);
 	color = mix(color, fogTint, fogAmount * fogWhere);
+	// Seen from a dry room on the sea's floor (the eye under the sea's level but not in the water): whatever is out in the sea, seen
+	// through a window or a hatch, through the sea between -- lost in its murk over a few metres, as from in it. Clear as air, the sea
+	// floor and the buildings round showed sharp through every window (you, 2026-11-30; FIX 832).
+	if (u_groundParams.z > 2.5 && u_shelter.w > -1.0e8 && u_cameraPosition.y < u_shelter.w && u_mist.z < 0.5 && v_worldPos.y < u_shelter.w - 0.1 &&
+	    skyReaches > 0.25)
+	{
+		float soak = max(u_groundParams.w * 0.6, 1.5);
+		float murk = 1.0 - exp(-max(distanceToCamera - 0.8, 0.0) / soak);
+		vec3 sea = vec3(0.012, 0.04, 0.05) * (0.4 + 0.6 * clamp(dot(u_fogColor.rgb, vec3_splat(0.33)) * 4.0, 0.0, 1.5));
+		color = mix(color, sea, murk);
+	}
 	// High over a site, its land coming round to the colour of the world past it on its way out to its rim -- its middle as it is, its
 	// edge all that colour, which the sky past its rim is too (SkyRenderer): no edge. (Not left out pixel by pixel towards its rim, as
 	// it was: from far off that was a band of speckle along the horizon -- you, 2026-11-22: far away it looks very pixelated.)

@@ -161,7 +161,6 @@ bool AnyKeyPressed()
 void PredationGame::DrawTitleBrowse()
 {
     const ImVec2 wide{-1.0f, 34.0f};
-    StartBrowsing();
 
     // Joining with a code, first: it is what most people came to this screen to do.
     ImGui::TextUnformatted("Got a code from a friend?");
@@ -193,71 +192,11 @@ void PredationGame::DrawTitleBrowse()
     ImGui::EndDisabled();
     ImGui::Spacing();
 
-    // The games on this network, which announce themselves.
-    ImGui::TextDisabled("ON YOUR NETWORK");
-
-    // A fixed-height list, so the window does not jump about every time somebody opens or closes a
-    // game while it is being read.
-    int shown = 0;
-    ImGui::BeginChild("##games", {0.0f, 150.0f}, true);
-    const auto row = [&](const std::string& name, int players, int most, bool started, bool joinable,
-                         const char* why)
-    {
-        ImGui::BeginDisabled(!joinable);
-        const bool join = ImGui::Button("Join", {64.0f, 0.0f});
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(name.empty() ? "a game" : name.c_str());
-        ImGui::SameLine(0.0f, 12.0f);
-        ImGui::TextDisabled("%d/%d", players, most);
-        ImGui::SameLine(0.0f, 12.0f);
-        if (why != nullptr)
-        {
-            ImGui::TextColored(kWarning, "%s", why);
-        }
-        else
-        {
-            ImGui::TextDisabled("%s", started ? "in progress" : "in the lobby");
-        }
-        ++shown;
-        return join;
-    };
-
-    {
-        const std::vector<LanLobby>& found = m_browser.Lobbies();
-        for (size_t i = 0; i < found.size(); ++i)
-        {
-            const LanLobby& lobby = found[i];
-            ImGui::PushID(static_cast<int>(i));
-            // A different build is listed and greyed rather than hidden: "their game says it is a
-            // different version" says what to do about it, and "it is not showing up" does not.
-            const bool sameBuild = lobby.protocol == kProtocolVersion;
-            const bool full = lobby.players >= lobby.maxPlayers;
-            const bool join = row(lobby.name, lobby.players, lobby.maxPlayers, lobby.started, sameBuild && !full,
-                                  !sameBuild ? "different version" : (full ? "full" : nullptr));
-            ImGui::PopID();
-            if (join)
-            {
-                const std::string address = lobby.address;
-                const uint16_t port = lobby.port;
-                ImGui::EndChild();
-                JoinAddress(address, port);
-                return;
-            }
-        }
-        if (shown == 0)
-        {
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("Looking for games on your network...");
-            if (!m_browser.Running())
-            {
-                ImGui::TextColored(kWarning, "%s", m_browser.Message().c_str());
-            }
-            ImGui::PopTextWrapPos();
-        }
-    }
-    ImGui::EndChild();
+    // (No list of the games on the network any more -- you, 2026-11-30: get rid of the lobby list, just the code to type; FIX 818. On the same
+    // network, the host's address and port, typed into the box above, as "Other ways to join" on the host's screen says.)
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("On the same network, the host's address works too (it is under \"Other ways to join\" on their screen).");
+    ImGui::PopTextWrapPos();
 
 
     if (!m_titleStatus.empty())
@@ -275,7 +214,7 @@ void PredationGame::DrawInvite()
     ImGui::PushTextWrapPos(0.0f);
     if (!LobbyServerConfigured())
     {
-        ImGui::TextUnformatted("People on your network see this game in their list.");
+        ImGui::TextUnformatted("Friends on your network join with your address (below, under \"Other ways to join\").");
     }
     else
     {

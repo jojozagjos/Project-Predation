@@ -98,6 +98,7 @@ public:
         uint32_t started = 0; // since the engine came up
         uint32_t stolen = 0;  // cut short because everything was busy
         uint32_t clipped = 0; // mixed frames that had to be limited
+        uint32_t recovered = 0; // blocks that had something not a number in them, silenced and the mix started clean (FIX 820)
     };
 
     AudioEngine() = default;

@@ -161,13 +161,18 @@ void AudioEngine::SetVoiceOcclusion(VoiceId id, float occlusion)
     std::lock_guard lock(m_mutex);
     if (Voice* voice = FindVoice(id))
     {
-        voice->occlusion = std::clamp(occlusion, 0.0f, 2.0f);
+        voice->occlusion = std::isfinite(occlusion) ? std::clamp(occlusion, 0.0f, 2.0f) : 0.0f;
     }
 }
 
 void AudioEngine::SetRoom(const Room& room)
 {
     std::lock_guard lock(m_mutex);
+    // (Eased towards, so one value not a number stayed for ever, the reverb with it: kept out -- FIX 820.)
+    if (!std::isfinite(room.size) || !std::isfinite(room.damping) || !std::isfinite(room.wet))
+    {
+        return;
+    }
     m_room.size = std::clamp(room.size, 0.0f, 1.0f);
     m_room.damping = std::clamp(room.damping, 0.0f, 1.0f);
     m_room.wet = std::clamp(room.wet, 0.0f, 1.0f);
@@ -176,13 +181,13 @@ void AudioEngine::SetRoom(const Room& room)
 void AudioEngine::SetSubmerged(float amount)
 {
     std::lock_guard lock(m_mutex);
-    m_submerged = std::clamp(amount, 0.0f, 1.0f);
+    m_submerged = std::isfinite(amount) ? std::clamp(amount, 0.0f, 1.0f) : m_submerged;
 }
 
 void AudioEngine::SetVacuum(float amount)
 {
     std::lock_guard lock(m_mutex);
-    m_vacuum = std::clamp(amount, 0.0f, 1.0f);
+    m_vacuum = std::isfinite(amount) ? std::clamp(amount, 0.0f, 1.0f) : m_vacuum;
 }
 
 void AudioEngine::BuildReverb()
@@ -305,14 +310,16 @@ VoiceId AudioEngine::Play(const PlayDesc& desc)
     }
     voice.sound = desc.sound;
     voice.stream = desc.stream;
-    voice.position = desc.position;
+    // (Played from where it cannot be -- not a number -- it is played where the listener is, never into the mix as that: FIX 820.)
+    const bool placed = std::isfinite(desc.position.x) && std::isfinite(desc.position.y) && std::isfinite(desc.position.z);
+    voice.position = placed ? desc.position : m_listenerPosition;
     voice.positioned = desc.positioned;
     voice.loop = desc.loop;
-    voice.gain = std::max(desc.gain, 0.0f);
-    voice.pitch = std::clamp(desc.pitch, 0.05f, 8.0f);
+    voice.gain = std::isfinite(desc.gain) ? std::max(desc.gain, 0.0f) : 0.0f;
+    voice.pitch = std::isfinite(desc.pitch) ? std::clamp(desc.pitch, 0.05f, 8.0f) : 1.0f;
     voice.nearDistance = std::max(desc.nearDistance, 0.01f);
     voice.farDistance = std::max(desc.farDistance, voice.nearDistance + 0.01f);
-    voice.occlusion = std::clamp(desc.occlusion, 0.0f, 2.0f);
+    voice.occlusion = std::isfinite(desc.occlusion) ? std::clamp(desc.occlusion, 0.0f, 2.0f) : 0.0f;
     voice.helmet = desc.helmet;
     voice.reverbSend = desc.reverbSend >= 0.0f ? std::min(desc.reverbSend, 1.0f) : (desc.positioned ? 1.0f : 0.3f);
     m_voices.push_back(voice);
@@ -364,7 +371,15 @@ void AudioEngine::PushStream(StreamId stream, const float* samples, size_t count
     {
         return;
     }
+    // (A sample that is not a number, or wildly out of range, from somebody's microphone or its decoding, kept out: one of them in
+    // the mix stayed in the reverb's lines for good -- every sound gone for the rest of the game: you, 2026-11-30; FIX 820.)
+    const size_t from = target->pending.size();
     target->pending.insert(target->pending.end(), samples, samples + count);
+    for (size_t i = from; i < target->pending.size(); ++i)
+    {
+        float& sample = target->pending[i];
+        sample = std::isfinite(sample) ? std::clamp(sample, -4.0f, 4.0f) : 0.0f;
+    }
 
     // Past the cap, the oldest go.
     //
@@ -429,7 +444,7 @@ void AudioEngine::StopAll()
 void AudioEngine::SetVoicePosition(VoiceId voice, const glm::vec3& position)
 {
     std::lock_guard lock(m_mutex);
-    if (Voice* found = FindVoice(voice); found != nullptr)
+    if (Voice* found = FindVoice(voice); found != nullptr && std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z))
     {
         found->position = position;
     }
@@ -438,7 +453,7 @@ void AudioEngine::SetVoicePosition(VoiceId voice, const glm::vec3& position)
 void AudioEngine::SetVoiceGain(VoiceId voice, float gain)
 {
     std::lock_guard lock(m_mutex);
-    if (Voice* found = FindVoice(voice); found != nullptr)
+    if (Voice* found = FindVoice(voice); found != nullptr && std::isfinite(gain))
     {
         found->gain = std::max(gain, 0.0f);
     }
@@ -454,6 +469,12 @@ void AudioEngine::SetListener(const glm::vec3& position, const glm::vec3& forwar
                              const glm::vec3& up)
 {
     std::lock_guard lock(m_mutex);
+    // (Not where it cannot be -- a position that is not a number, from a camera between maps: kept where it was.)
+    if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) || !std::isfinite(forward.x) ||
+        !std::isfinite(forward.y) || !std::isfinite(forward.z))
+    {
+        return;
+    }
     m_listenerPosition = position;
     const float length = glm::length(forward);
     m_listenerForward = length > 1e-5f ? forward / length : glm::vec3(0.0f, 0.0f, -1.0f);
@@ -779,6 +800,42 @@ void AudioEngine::MixLocked(float* out, int frames)
     // that would pass the ceiling pulls the gain down to exactly what fits, at once; the gain then
     // recovers over about a tenth of a second. A loud moment gets a little quieter, briefly, and
     // nothing is ever reshaped.
+    // Nothing that is not a number goes on (FIX 820): one such sample in the mix -- a voice at a position that is not a number, a
+    // microphone's bad frame -- went round the reverb's lines for ever, and every sound in the game was gone until it was restarted.
+    // Found, that block is silence, and the reverb and the limiter start again clean.
+    {
+        bool bad = !std::isfinite(m_limiterGain);
+        for (int i = 0; i < frames * 2 && !bad; ++i)
+        {
+            bad = !std::isfinite(out[i]);
+        }
+        for (int i = 0; i < frames && !bad; ++i)
+        {
+            bad = !std::isfinite(m_send[static_cast<size_t>(i)]);
+        }
+        if (bad)
+        {
+            std::fill(out, out + static_cast<size_t>(frames) * 2, 0.0f);
+            std::fill(m_send.begin(), m_send.end(), 0.0f);
+            BuildReverb();
+            m_limiterGain = 1.0f;
+            m_submergedMixed = std::isfinite(m_submergedMixed) ? m_submergedMixed : m_submerged;
+            m_vacuumMixed = std::isfinite(m_vacuumMixed) ? m_vacuumMixed : m_vacuum;
+            for (Voice& voice : m_voices)
+            {
+                if (!std::isfinite(voice.position.x) || !std::isfinite(voice.position.y) || !std::isfinite(voice.position.z) || !std::isfinite(voice.gain))
+                {
+                    voice.position = m_listenerPosition;
+                    voice.gain = 0.0f;
+                }
+                voice.lowpass = 0.0f;
+                voice.mixedLeft = -1.0f;
+                voice.mixedRight = -1.0f;
+                voice.occlusionMixed = -1.0f;
+            }
+            ++m_stats.recovered;
+        }
+    }
     // The room, from everything that was sent to it.
     ProcessReverb(m_send.data(), out, frames);
 
@@ -799,6 +856,18 @@ void AudioEngine::MixLocked(float* out, int frames)
         }
         left *= m_limiterGain;
         right *= m_limiterGain;
+    }
+    // (And once more on the way out, the room's reverb and the limiter in it: FIX 820.)
+    for (int i = 0; i < frames * 2; ++i)
+    {
+        if (!std::isfinite(out[i]))
+        {
+            std::fill(out, out + static_cast<size_t>(frames) * 2, 0.0f);
+            BuildReverb();
+            m_limiterGain = 1.0f;
+            ++m_stats.recovered;
+            break;
+        }
     }
 }
 

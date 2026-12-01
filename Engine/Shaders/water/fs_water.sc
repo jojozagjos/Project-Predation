@@ -273,6 +273,9 @@ void main()
 	vec3 onTop = vec3_splat(0.0);
 	// The torch on it: its light down into the water, and its glint off the surface.
 	vec3 torchGlint = vec3_splat(0.0);
+	// (And how much of the torch reaches here at all, whichever way it faces: what lights ice, a fall, white water in its beam -- left
+	// dark in it, a frozen stream or a fall was a black shape in the lit air: you, 2026-11-30; FIX 828.)
+	vec3 torchHere = vec3_splat(0.0);
 	if (u_waterTorchAt.w > 0.0)
 	{
 		vec3 toTorch = u_waterTorchAt.xyz - v_worldPos;
@@ -281,6 +284,7 @@ void main()
 		float cone = clamp((dot(-Lt, normalize(u_waterTorchAim.xyz)) - u_waterTorchAim.w) / max(u_waterTorchLight.w - u_waterTorchAim.w, 1.0e-4), 0.0, 1.0);
 		float reach = cone * cone * clamp(1.0 - pow(d / u_waterTorchAt.w, 4.0), 0.0, 1.0) / max(d * d, 1.0);
 		body += u_waterTint.rgb * u_waterTorchLight.rgb * reach * 2.0;
+		torchHere = u_waterTorchLight.rgb * reach;
 		onTop += u_waterTorchLight.rgb * reach * max(Lt.y, 0.0);
 		// (And a broad sheen round that glint, as water gives a light near by back: what shows the rings on it in the beam.)
 		torchGlint = u_waterTorchLight.rgb * reach * (pow(max(dot(R, Lt), 0.0), 120.0) * 4.0 + pow(max(dot(R, Lt), 0.0), 10.0) * 0.35);
@@ -550,7 +554,7 @@ void main()
 		vec3 ice = mix(clearIce, vec3(0.8, 0.85, 0.9), frost);
 		ice = mix(ice, vec3(0.75, 0.82, 0.88), cracks * 0.75);
 		ice = mix(ice, vec3(0.85, 0.9, 0.95), bubbles * 0.35);
-		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0);
+		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0) + onTop + torchHere * 0.5;
 		// Its sheen: the clear glossy, never quite a mirror (a faint unevenness over it), the frost and the snow matt.
 		float keepTilt = WaterKeep(0.6, pixel);
 		vec3 level = normalize(vec3((WaterNoise(q * 0.6) - 0.5) * 0.04 * keepTilt, 1.0, (WaterNoise(q * 0.6 + vec2_splat(3.0)) - 0.5) * 0.04 * keepTilt));
@@ -580,7 +584,7 @@ void main()
 		float v2 = v_flow.z - pour2 * 6.0 + 17.0;
 		float streak = mix(WaterNoise(vec2(u * 0.9, v1 * 0.12)) * 0.6 + WaterNoise(vec2(u * 2.4 + 3.0, v1 * 0.3)) * 0.5,
 		                   WaterNoise(vec2(u * 0.9 + 5.0, v2 * 0.12)) * 0.6 + WaterNoise(vec2(u * 2.4 + 8.0, v2 * 0.3)) * 0.5, blend);
-		vec3 white = (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * 0.3) * 0.65;
+		vec3 white = (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * 0.3 + torchHere * 0.8) * 0.65;
 		vec3 pour = mix(body * 1.5 + white * 0.25, white, smoothstep(0.35, 0.85, streak));
 		float falling = smoothstep(0.2, 0.8, v_flow.x);
 		colour = mix(colour, pour, falling);
@@ -599,7 +603,7 @@ void main()
 		vec3 core = vec3(0.32, 0.5, 0.62);
 		vec3 rime = vec3(0.8, 0.86, 0.92);
 		vec3 hung = mix(rime, core, clear * (1.0 - ridge) * 0.8) * mix(0.72, 1.08, ridge);
-		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * (0.35 + 0.4 * ridge);
+		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * (0.35 + 0.4 * ridge) + torchHere * 0.8;
 		float falling = smoothstep(0.2, 0.8, v_flow.x);
 		colour = mix(colour, hung * lit + torchGlint * 0.5, falling);
 		alpha = mix(alpha, 0.97, falling);

@@ -139,14 +139,93 @@ float GlobeFbm(glm::vec3 p)
     return sum / 0.9375f;
 }
 
+// The world's surface and its cloud as maps round it (longitude across, latitude down), worked out once for each world and kept: worked
+// out afresh for every point of the picture at every redraw, the briefing's globe took nine milliseconds a frame -- the game stuttered
+// going round the planet while it played (you, 2026-11-30; FIX 815).
+struct GlobeMaps
+{
+    static constexpr int kWide = 192;
+    static constexpr int kHigh = 96;
+    std::string key;
+    std::vector<glm::vec3> ground;
+    std::vector<float> cloud;
+};
+
+glm::vec3 GlobeSurface(const Globe& globe, const glm::vec3& w)
+{
+    const glm::vec3 q = w * 2.2f + glm::vec3(globe.seed);
+    if (globe.gas)
+    {
+        const float bands = std::sin(w.y * 14.0f + GlobeFbm(q * 0.8f) * 3.0f);
+        return glm::mix(globe.groundA, globe.groundB, 0.5f + 0.5f * bands);
+    }
+    const float land = GlobeFbm(q);
+    const bool wet = land < globe.sea * 0.75f + 0.12f && globe.sea > 0.01f;
+    glm::vec3 colour = wet ? globe.ocean * (0.8f + 0.4f * land) : glm::mix(globe.groundA, globe.groundB, GlobeFbm(q * 2.7f + glm::vec3(5.0f)));
+    // (No air: pocked with craters.)
+    if (!globe.air)
+    {
+        colour *= 0.8f + 0.35f * GlobeNoise(q * 7.0f);
+    }
+    // Ice at the poles.
+    if (std::abs(w.y) > 1.0f - globe.ice * 0.6f + (GlobeNoise(q * 4.0f) - 0.5f) * 0.12f)
+    {
+        colour = glm::vec3(0.88f, 0.92f, 0.96f);
+    }
+    return colour;
+}
+
+const GlobeMaps& MapsOf(const Globe& globe)
+{
+    static GlobeMaps maps;
+    char key[160];
+    std::snprintf(key, sizeof(key), "%.3f %.3f %.3f %.3f %d %d %.3f %.3f %.3f %.3f %.3f %.3f", globe.seed, globe.sea, globe.ice, globe.cloud, globe.gas ? 1 : 0,
+                  globe.air ? 1 : 0, globe.groundA.r, globe.groundA.g, globe.groundB.r, globe.groundB.g, globe.ocean.b, globe.cloudColour.r);
+    if (maps.key == key)
+    {
+        return maps;
+    }
+    maps.key = key;
+    maps.ground.assign(static_cast<size_t>(GlobeMaps::kWide * GlobeMaps::kHigh), glm::vec3(0.0f));
+    maps.cloud.assign(static_cast<size_t>(GlobeMaps::kWide * GlobeMaps::kHigh), 0.0f);
+    for (int v = 0; v < GlobeMaps::kHigh; ++v)
+    {
+        const float lat = (0.5f - (static_cast<float>(v) + 0.5f) / static_cast<float>(GlobeMaps::kHigh)) * glm::pi<float>();
+        for (int u = 0; u < GlobeMaps::kWide; ++u)
+        {
+            const float lon = ((static_cast<float>(u) + 0.5f) / static_cast<float>(GlobeMaps::kWide)) * glm::two_pi<float>() - glm::pi<float>();
+            const glm::vec3 w{std::cos(lat) * std::sin(lon), std::sin(lat), std::cos(lat) * std::cos(lon)};
+            const size_t at = static_cast<size_t>(v * GlobeMaps::kWide + u);
+            maps.ground[at] = GlobeSurface(globe, w);
+            if (globe.cloud > 0.0f)
+            {
+                maps.cloud[at] = glm::smoothstep(1.0f - globe.cloud, 1.0f - globe.cloud + 0.25f, GlobeFbm(w * 3.0f + glm::vec3(globe.seed * 2.0f)));
+            }
+        }
+    }
+    return maps;
+}
+
 void DrawGlobe(ScreenCanvas& canvas, float cx, float cy, float radius, float turn, const Globe& globe)
 {
+    const GlobeMaps& maps = MapsOf(globe);
     const glm::vec3 sun = glm::normalize(glm::vec3(0.55f, 0.35f, 0.75f)); // (towards the sun: right, up, towards the eye)
     const float tilt = 0.35f;
+    const float ct = std::cos(tilt);
+    const float st = std::sin(tilt);
     const auto toRgb = [](const glm::vec3& c)
     {
         const glm::vec3 g = glm::clamp(c, 0.0f, 1.0f);
         return Rgb{static_cast<uint8_t>(g.r * 255.0f), static_cast<uint8_t>(g.g * 255.0f), static_cast<uint8_t>(g.b * 255.0f)};
+    };
+    // A point of a map by where it is round the world (longitude, latitude).
+    const auto sample = [&](float lon, float lat, auto get)
+    {
+        float u = lon / glm::two_pi<float>() + 0.5f;
+        u -= std::floor(u);
+        const int iu = std::min(static_cast<int>(u * GlobeMaps::kWide), GlobeMaps::kWide - 1);
+        const int iv = std::clamp(static_cast<int>((0.5f - lat / glm::pi<float>()) * GlobeMaps::kHigh), 0, GlobeMaps::kHigh - 1);
+        return get(static_cast<size_t>(iv * GlobeMaps::kWide + iu));
     };
     const float halo = globe.air ? radius * 1.08f : radius;
     for (int y = static_cast<int>(cy - halo); y <= static_cast<int>(cy + halo); ++y)
@@ -168,42 +247,16 @@ void DrawGlobe(ScreenCanvas& canvas, float cx, float cy, float radius, float tur
                 }
                 continue;
             }
-            // The point on the sphere, screen-space normal; and the same point on the turning world.
+            // The point on the sphere, screen-space normal; and where that is on the world, tipped and turned.
             const glm::vec3 n{dx, -dy, std::sqrt(1.0f - r2)};
-            const float ct = std::cos(tilt);
-            const float st = std::sin(tilt);
-            const glm::vec3 tilted{n.x, n.y * ct - n.z * st, n.y * st + n.z * ct};
-            const float c = std::cos(turn);
-            const float s = std::sin(turn);
-            const glm::vec3 w{tilted.x * c + tilted.z * s, tilted.y, -tilted.x * s + tilted.z * c};
-            const glm::vec3 q = w * 2.2f + glm::vec3(globe.seed);
-            glm::vec3 colour;
-            if (globe.gas)
-            {
-                const float bands = std::sin(w.y * 14.0f + GlobeFbm(q * 0.8f) * 3.0f);
-                colour = glm::mix(globe.groundA, globe.groundB, 0.5f + 0.5f * bands);
-            }
-            else
-            {
-                const float land = GlobeFbm(q);
-                const bool wet = land < globe.sea * 0.75f + 0.12f && globe.sea > 0.01f;
-                colour = wet ? globe.ocean * (0.8f + 0.4f * land) : glm::mix(globe.groundA, globe.groundB, GlobeFbm(q * 2.7f + glm::vec3(5.0f)));
-                // (No air: pocked with craters.)
-                if (!globe.air)
-                {
-                    colour *= 0.8f + 0.35f * GlobeNoise(q * 7.0f);
-                }
-                // Ice at the poles.
-                if (std::abs(w.y) > 1.0f - globe.ice * 0.6f + (GlobeNoise(q * 4.0f) - 0.5f) * 0.12f)
-                {
-                    colour = glm::vec3(0.88f, 0.92f, 0.96f);
-                }
-            }
+            const glm::vec3 w{n.x, n.y * ct - n.z * st, n.y * st + n.z * ct};
+            const float lat = std::asin(std::clamp(w.y, -1.0f, 1.0f));
+            const float lon = std::atan2(w.x, w.z);
+            glm::vec3 colour = sample(lon + turn, lat, [&](size_t i) { return maps.ground[i]; });
             // Cloud, drifting a little faster than the world turns.
             if (globe.cloud > 0.0f)
             {
-                const glm::vec3 drift = glm::vec3(w.x * std::cos(turn * 0.4f) + w.z * std::sin(turn * 0.4f), w.y, -w.x * std::sin(turn * 0.4f) + w.z * std::cos(turn * 0.4f));
-                const float cover = glm::smoothstep(1.0f - globe.cloud, 1.0f - globe.cloud + 0.25f, GlobeFbm(drift * 3.0f + glm::vec3(globe.seed * 2.0f)));
+                const float cover = sample(lon + turn * 1.4f, lat, [&](size_t i) { return maps.cloud[i]; });
                 colour = glm::mix(colour, globe.cloudColour, cover * 0.85f);
             }
             const float lit = std::clamp(glm::dot(n, sun) * 1.1f + 0.05f, 0.02f, 1.0f);
@@ -461,24 +514,8 @@ void PredationGame::UpdateCampaignBriefing()
         m_skipVotes = 0;
         SendShipState();
     }
-    if (m_order != OrderState::Incoming || m_map != MapChoice::Ship)
-    {
-        return;
-    }
-    float width = 0.0f;
-    const glm::vec3 screens = (m_ship.BriefingScreen(0, width).position + m_ship.BriefingScreen(1, width).position) * 0.5f;
-    // (Anybody in the room: in from its door, not only right under the screens.)
-    constexpr float kInTheRoom = 11.0f;
-    bool somebody = m_player.State().alive && glm::distance(m_player.State().position, screens) < kInTheRoom;
-    for (const RemotePlayerView& remote : RemotePlayers())
-    {
-        somebody = somebody || (remote.alive && glm::distance(remote.position, screens) < kInTheRoom);
-    }
-    if (somebody)
-    {
-        StartBriefing();
-        SendShipState();
-    }
+    // (No longer played by itself as soon as somebody comes into the room: a player starts it, at the navigation console -- you,
+    // 2026-11-30; FIX 819.)
 }
 
 void PredationGame::UpdateOrders(float dt)
@@ -531,7 +568,14 @@ void PredationGame::UpdateOrders(float dt)
     {
         const bool incoming = m_order == OrderState::Incoming;
         const bool ready = m_order == OrderState::Ready && m_shipTravel <= 0.0f && !m_shipReady;
-        if (m_campaignOpen)
+        if (m_campaignOpen && incoming)
+        {
+            // (Orders in: it plays the briefing first.)
+            console->enabled = aboard && !m_cine.Active();
+            console->verb = "Play briefing";
+            console->name = "";
+        }
+        else if (m_campaignOpen)
         {
             console->enabled = aboard && !m_cine.Active();
             const bool theirs = m_mapHolder != kNobody && m_mapHolder != LocalPlayerId();
@@ -665,7 +709,7 @@ void PredationGame::DrawBriefingScreens()
             {
                 centred("INCOMING TRANSMISSION", 80, kWarn, 4);
             }
-            centred(m_campaignOpen ? "TAKE A SEAT: IT PLAYS AS THE CREW COMES IN" : "PLAY AT THE CONSOLE", 150, kSoft, 2);
+            centred("PLAY IT AT THE CONSOLE WHEN THE CREW IS HERE", 150, kSoft, 2);
         }
         else if (m_order == OrderState::Briefing || m_order == OrderState::Ready)
         {

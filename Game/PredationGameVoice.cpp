@@ -82,8 +82,11 @@ void PredationGame::UpdateVoice(float dt)
     // only open while the game is being played and this player is alive: no talking from the pause
     // menu, the console, or a corpse.
     // Not while the loopback test is running either: one microphone, one owner.
+    // (Or dead and flying a drone: heard from its speaker -- you, 2026-11-30: players should be heard as drones; FIX 821.)
+    glm::vec3 droneAt{0.0f};
+    const bool aloud = m_player.State().alive || DroneOf(LocalPlayerId(), droneAt);
     const bool allowed = inSession && cv_voiceEnabled.Get() && !m_micTest && m_screen == Screen::Playing &&
-                         !m_paused && !m_app->IsConsoleOpen() && m_player.State().alive;
+                         !m_paused && !m_app->IsConsoleOpen() && aloud;
     const bool held = m_app->GetInput().IsActionDown("voice");
     // Open mic still needs the microphone open to hear whether anybody is speaking, so it opens on
     // being allowed and the gate below decides what is sent.
@@ -206,8 +209,11 @@ void PredationGame::UpdateVoice(float dt)
         }
         if (speaker.voice != kInvalidVoice)
         {
-            // In a filmed cinematic everybody is heard as if beside you: nobody is anywhere in particular while it plays.
-            const bool beside = CinematicFilmed();
+            // In a filmed cinematic everybody is heard as if beside you: nobody is anywhere in particular while it plays. And both of you
+            // sitting in the shuttle, beside you too: flying, where they are arrives a moment late, which at its speed put them tens of
+            // metres behind it, out of hearing -- nobody heard anybody coming down (you, 2026-11-30; FIX 821).
+            const bool bothSeated = m_mySeat >= 0 && std::find(m_seats.begin(), m_seats.end(), speaker.id) != m_seats.end();
+            const bool beside = CinematicFilmed() || bothSeated;
             audio.SetVoicePosition(speaker.voice, beside ? m_renderEye : SpeakerPosition(speaker));
             // Somebody on the other side of a wall is heard through it: muffled, not cut.
             audio.SetVoiceOcclusion(speaker.voice, beside ? 0.0f : OcclusionAt(SpeakerPosition(speaker)) * 0.8f);

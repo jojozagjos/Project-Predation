@@ -17,7 +17,6 @@
 #include <glm/gtc/constants.hpp>
 
 #include <bit>
-#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -471,7 +470,6 @@ void PredationGame::ResetMission()
         m_levelLights.SetPowered(circuit, true);
     }
     m_missionPlan = m_facility.Built() ? MissionPlan::Generate(m_facility.Plan(), m_facility.Seed(), ComplicationBudget()) : MissionPlan{};
-    m_codeSoughtFor = 0.0f;
     if (m_facility.Built())
     {
         PRED_LOG_INFO(Gameplay, "Mission: complications {:.1f} of a budget {:.1f}", m_missionPlan.Complexity(), ComplicationBudget());
@@ -1104,7 +1102,13 @@ void PredationGame::UpdateDevice(float dt)
                 continue;
             }
             const std::vector<RemotePlayerView>& remotes = RemotePlayers();
-            const bool there = std::any_of(remotes.begin(), remotes.end(), [&](const RemotePlayerView& remote) { return remote.id == holder - 1 && remote.alive; });
+            // (Nor by somebody who has walked away from it: their letting go can reach here before their taking hold did, and it was
+            // theirs for good -- you, 2026-11-30: left the code terminal and the others thought I was still at it; FIX 823.)
+            glm::vec3 eye{0.0f};
+            glm::vec3 target{0.0f};
+            const bool placed = DeviceView(static_cast<MissionProps::Device>(device), eye, target);
+            const bool there = std::any_of(remotes.begin(), remotes.end(), [&](const RemotePlayerView& remote)
+                                           { return remote.id == holder - 1 && remote.alive && (!placed || glm::distance(remote.position, target) < 4.0f); });
             if (!there)
             {
                 m_deviceHolder[device] = 0;
@@ -1540,14 +1544,16 @@ bool PredationGame::PerformMissionInteraction(InteractionKind kind, int index, u
     case InteractionKind::Deploy:
         // Anybody: orders in are played, and once briefed, everybody goes. Not while under way or over a site already.
         (void)player;
+        // (A campaign's: played by whoever presses, the ship over the site with its shuttle ready -- FIX 819.)
+        if (m_order == OrderState::Incoming && (m_campaignOpen || (m_shipTravel <= 0.0f && !m_shipReady)))
+        {
+            StartBriefing();
+            SendShipState();
+            return true;
+        }
         if (m_shipTravel > 0.0f || m_shipReady)
         {
             return false;
-        }
-        if (m_order == OrderState::Incoming)
-        {
-            StartBriefing();
-            return true;
         }
         if (m_order == OrderState::Ready)
         {
@@ -1934,28 +1940,11 @@ void PredationGame::DrawMissionHud()
                 continue;
             }
             ImGui::TextColored(text, "%s%s", Objectives::TextOf(step).c_str(), count.c_str());
-            // A secured terminal's code: where its note will be, once the terminal has been found locked (you, 2026-11-23: it was hard to
-            // find, and easy to miss).
-            if (step.def->kind == Objectives::Kind::Code && m_mission.found && m_missionPlan.clueRoom >= 0 && m_missionPlan.clueBuilding >= 0 &&
-                m_missionPlan.clueBuilding < static_cast<int>(m_facility.Plan().buildings.size()))
+            // A secured terminal's code: not where it is (you, 2026-11-30: it told you just where; FIX 797) -- whoever worked here left
+            // word of it by the terminal, on a note (FIX 824).
+            if (step.def->kind == Objectives::Kind::Code && m_mission.found)
             {
-                // (Not where, exactly -- you, 2026-11-30: it told you just where the code was; FIX 797. That it is written down somewhere;
-                // after a good while of looking, only what kind of room it would be kept in -- never the floor or the building.)
-                const FacilityLayout& building = m_facility.Plan().buildings[static_cast<size_t>(m_missionPlan.clueBuilding)];
-                m_codeSoughtFor += ImGui::GetIO().DeltaTime;
-                if (m_codeSoughtFor > 240.0f && m_missionPlan.clueRoom < static_cast<int>(building.rooms.size()))
-                {
-                    std::string purpose = FacilityLayout::PurposeName(building.rooms[static_cast<size_t>(m_missionPlan.clueRoom)].purpose);
-                    for (char& c : purpose)
-                    {
-                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                    }
-                    ImGui::TextDisabled("Somebody wrote it down. Whoever kept the %s would have it to hand.", purpose.c_str());
-                }
-                else
-                {
-                    ImGui::TextDisabled("Somebody who worked here will have written it down.");
-                }
+                ImGui::TextDisabled("Look round the terminal: somebody left word of where they put it.");
             }
             if (step.def->kind == Objectives::Kind::Carry && m_driveItem != kInvalidItem && m_inventory.CountOf(m_driveItem) > 0)
             {

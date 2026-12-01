@@ -765,6 +765,17 @@ void PhysicsWorld::SetTransform(BodyHandle body, const Transform& transform)
                                             JPH::EActivation::Activate);
 }
 
+void PhysicsWorld::SetHeld(BodyHandle body, bool held)
+{
+    if (!IsValid(body))
+    {
+        return;
+    }
+    const JPH::BodyID id(body.id);
+    m_impl->Bodies().SetMotionType(id, held ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic,
+                                   held ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+}
+
 void PhysicsWorld::MoveKinematic(BodyHandle body, const Transform& target, float deltaSeconds)
 {
     if (!IsValid(body) || deltaSeconds <= 0.0f)

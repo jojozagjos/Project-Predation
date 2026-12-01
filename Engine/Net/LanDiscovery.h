@@ -71,11 +71,15 @@ public:
     void Tick(float dt);
 
     const std::string& Message() const { return m_message; }
+    // Only answering whoever asks, never announcing itself to the whole network: for the tests, whose made-up lobby ("kitchen")
+    // was otherwise shouted to every game on the network while they ran (you, 2026-11-30: a lobby called Kitchen showed up; FIX 817).
+    void SetQuiet(bool quiet) { m_quiet = quiet; }
 
 private:
     struct Impl;
     Impl* m_impl = nullptr;
     std::string m_message;
+    bool m_quiet = false;
 };
 
 // The browsing half. Binds the discovery port and collects what it hears.

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
@@ -355,7 +356,7 @@ void MissionProps::Build(Scene& scene, MeshLibrary& meshes, TextureLibrary* text
     m_secured = plan.Secured() && m_terminal.body.IsValid();
     if (m_secured)
     {
-        BuildKeypad(scene, meshes, physics, interactions, plan);
+        BuildKeypad(scene, meshes, physics, interactions, site, plan);
     }
     if (plan.Faulted() && m_terminal.body.IsValid())
     {
@@ -551,7 +552,8 @@ void MissionProps::BuildTerminal(Scene& scene, MeshLibrary& meshes, TextureLibra
     }
 }
 
-void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const MissionPlan& plan)
+void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const SitePlan& site,
+                               const MissionPlan& plan)
 {
     const glm::quat turn = ThingTurn(plan.terminalYaw);
     const glm::vec3 at = plan.terminal + turn * kPadAt;
@@ -577,6 +579,46 @@ void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     // Its lamp, at the back: red while it is locked, green once it has let them in.
     m_keypad.lamp = Part(scene, "mission_keypad_lamp", meshes.Upload(Primitives::Box({0.03f, 0.008f, 0.012f}), "mission_keypad_lamp"), kGlassMaterial, at,
                          padTurn, {0.0f, kPadSize.y * 0.5f + 0.003f, kPadSize.z * 0.5f - 0.018f}, false);
+
+    // And beside the terminal, on its bench, a small square of paper stuck there by whoever worked here: where they left the code
+    // (you, 2026-11-30: written down next to the terminal where they left it; FIX 824). What it says is the game's to put in words.
+    {
+        Material sticky = Material::Diffuse({0.96f, 0.88f, 0.36f}, 0.85f);
+        sticky.emissive = {0.12f, 0.1f, 0.03f};
+        const glm::vec3 spot = plan.terminal + turn * glm::vec3(0.4f, -MissionSpec::kTerminalSize.y * 0.5f + 0.003f, -0.12f);
+        m_hintNote = Part(scene, "mission_hint_note", meshes.Upload(TopQuad(0.17f, 0.1f), "mission_hint_note"), sticky, spot,
+                          turn * glm::angleAxis(0.35f, glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(0.0f), false);
+        Control(interactions, m_hintNote, InteractionKind::Generic, 0, glm::vec3(0.0f), 2.2f);
+        // (What kind of room, which floor, and the building's name where it is another: "CODE - LAB / FLOOR 2 / BLOCK C".)
+        std::string room = "OFFICE";
+        std::string floor = "";
+        std::string building = "";
+        if (plan.clueBuilding >= 0 && plan.clueBuilding < static_cast<int>(site.buildings.size()))
+        {
+            const FacilityLayout& kept = site.buildings[static_cast<size_t>(plan.clueBuilding)];
+            if (plan.clueRoom >= 0 && plan.clueRoom < static_cast<int>(kept.rooms.size()))
+            {
+                room = FacilityLayout::PurposeName(kept.rooms[static_cast<size_t>(plan.clueRoom)].purpose);
+            }
+            const int up = plan.clueFloor - kept.ground;
+            floor = up == 0 ? "GROUND FLOOR" : up > 0 ? "FLOOR " + std::to_string(up + 1) : "BASEMENT " + std::to_string(-up);
+            building = plan.clueBuilding != plan.building ? kept.outside.label : std::string();
+        }
+        for (char& c : room)
+        {
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        m_hintText = "Code - " + room + ", " + floor + (building.empty() ? std::string() : ", " + building) + ".";
+        MeshData scrawl;
+        scrawl.Append(Lettering::Mesh(("CODE - " + room).c_str(), 0.009f), glm::translate(glm::mat4(1.0f), {0.0f, 0.0015f, 0.025f}) * kLaidFlat);
+        scrawl.Append(Lettering::Mesh(floor.c_str(), 0.009f), glm::translate(glm::mat4(1.0f), {0.0f, 0.0015f, 0.0f}) * kLaidFlat);
+        if (!building.empty())
+        {
+            scrawl.Append(Lettering::Mesh(building.c_str(), 0.009f), glm::translate(glm::mat4(1.0f), {0.0f, 0.0015f, -0.025f}) * kLaidFlat);
+        }
+        Part(scene, "mission_hint_writing", meshes.Upload(scrawl, "mission_hint_writing"), Material::Diffuse({0.08f, 0.08f, 0.2f}, 0.6f), spot,
+             turn * glm::angleAxis(0.35f, glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(0.0f), false);
+    }
 
     // The note with the code on it: a sheet of paper on another bench, a little askew, the code written large under what it is -- big
     // enough to read standing at the bench, a couple of metres off.
@@ -913,6 +955,8 @@ void MissionProps::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem&
     m_transmitter = Transmitter{};
     m_keypad = Keypad{};
     m_note = Note{};
+    m_hintNote = Entity{};
+    m_hintText.clear();
     m_fuseBox = FuseBox{};
     m_cabinet = Cabinet{};
     m_secured = false;
@@ -1064,6 +1108,7 @@ void MissionProps::ShowTerminal(Scene& scene, InteractionSystem& interactions, T
                                       : state.unlocked ? Good()
                                                        : Bad() * (0.65f + 0.35f * std::sin(time * 3.0f)));
         Offer(interactions, m_note.paper, live, "Look at", "note");
+        Offer(interactions, m_hintNote, live, "Read", "note");
     }
     SetGlow(scene, m_terminal.screen, glm::vec3(lit ? 1.15f : 0.0f));
     DrawScreen(textures, state, time);
