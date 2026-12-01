@@ -381,7 +381,7 @@ void PredationGame::UpdateStowing(float dt)
         {
             WorldEventMessage event;
             event.kind = WorldEventKind::PickupTaken;
-            event.index = static_cast<uint8_t>(i);
+            event.index = static_cast<uint16_t>(i);
             event.player = kNobody;
             event.quiet = true;
             m_host.Broadcast(event);

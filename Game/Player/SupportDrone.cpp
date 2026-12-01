@@ -50,6 +50,9 @@ constexpr float kHopSteerSeconds = 0.75f;
 // The highest step it rides up by itself, over its own height, and how fast it is lifted onto it: enough to clear it.
 constexpr float kStepHeight = 0.2f;
 constexpr float kStepClimbSpeed = 2.6f;
+// Under water, on its thrusters: slower than on its tracks, eased into and out of as the water lets it.
+constexpr float kSwimSpeed = 1.5f;
+constexpr float kSwimGrip = 2.5f;
 
 uint32_t Paint(const glm::vec3& colour, float roughness = 1.0f)
 {
@@ -333,6 +336,19 @@ void SupportDrone::Step(PhysicsWorld& physics, const Controls& controls, float d
     glm::vec3 velocity = physics.GetLinearVelocity(m_body);
     glm::vec3 spin = physics.GetAngularVelocity(m_body);
 
+    // Under water -- wholly, with some over it -- it swims on its thrusters (you, 2026-11-30: the drones under water were never
+    // thought about; it sank and crawled the bottom). Back up at the surface it is on its tracks again where it can stand.
+    m_swimming = controls.underBy > (m_swimming ? kHalfExtents.y : kHalfExtents.y + 0.25f);
+    if (m_swimming)
+    {
+        m_upendedFor = 0.0f;
+        m_rightingFor = 0.0f;
+        m_trackSpeed = 0.0f;
+        m_trackTurn = 0.0f;
+        Swim(physics, controls, velocity, spin, dt);
+        return;
+    }
+
     // On its tracks and on the ground, which is the only time they do anything. Under its middle, or under any corner:
     // across the edge of a stair its middle is over the drop, and asking only there it was never on the ground again --
     // tracks off, hull gripping, stuck where it sat. And upright and resting on something is on the ground, whatever
@@ -486,6 +502,53 @@ void SupportDrone::Step(PhysicsWorld& physics, const Controls& controls, float d
     }
     physics.SetLinearVelocity(m_body, forward * m_trackSpeed + up * along);
     spin += up * (-m_trackTurn - glm::dot(spin, up));
+    physics.SetAngularVelocity(m_body, spin);
+}
+
+void SupportDrone::Swim(PhysicsWorld& physics, const Controls& controls, glm::vec3 velocity, glm::vec3 spin, float dt)
+{
+    // Where its driver looks, up and down as well, as somebody swims; up and down by themselves too (jump, crouch). Shut down, it
+    // drifts slowly up, a little lighter than the water.
+    glm::vec3 wish{0.0f};
+    if (!Disabled())
+    {
+        const glm::vec3 look{std::sin(m_lookYaw) * std::cos(m_lookPitch), std::sin(m_lookPitch), -std::cos(m_lookYaw) * std::cos(m_lookPitch)};
+        const glm::vec3 right{std::cos(m_lookYaw), 0.0f, std::sin(m_lookYaw)};
+        wish = look * controls.move.y + right * controls.move.x;
+        if (glm::length(wish) > 1.0f)
+        {
+            wish = glm::normalize(wish);
+        }
+        wish *= kSwimSpeed;
+        wish.y += ((controls.jump ? 1.0f : 0.0f) - (controls.sink ? 1.0f : 0.0f)) * kSwimSpeed * 0.8f;
+    }
+    else
+    {
+        wish.y = 0.15f;
+    }
+    // No higher than just under the surface: there it rides, not out over the top.
+    const float room = controls.surface - kHalfExtents.y - 0.12f - m_position.y;
+    if (wish.y > 0.0f)
+    {
+        wish.y = std::min(wish.y, std::max(room * 2.0f, 0.0f));
+    }
+    velocity += (wish - velocity) * (1.0f - std::exp(-kSwimGrip * dt));
+    // (Held up by the water: against what the physics' gravity is about to add this step.)
+    velocity -= physics.GetGravity() * dt;
+    physics.SetLinearVelocity(m_body, velocity);
+
+    // Kept level, and turned the way its driver looks, slowly, the water holding it.
+    const glm::vec3 worldUp{0.0f, 1.0f, 0.0f};
+    const glm::vec3 up = m_rotation * worldUp;
+    glm::vec3 level{0.0f};
+    const glm::vec3 axis = glm::cross(up, worldUp);
+    if (glm::dot(axis, axis) > 1.0e-6f)
+    {
+        level = glm::normalize(axis) * std::acos(std::clamp(up.y, -1.0f, 1.0f)) * 4.0f;
+    }
+    const float turn = std::clamp(Wrap(m_lookYaw - HeadingOf(m_rotation)) * 3.0f, -kTurnSpeed * 0.6f, kTurnSpeed * 0.6f);
+    const glm::vec3 wanted = level - worldUp * turn;
+    spin += (wanted - spin) * (1.0f - std::exp(-6.0f * dt));
     physics.SetAngularVelocity(m_body, spin);
 }
 

@@ -131,6 +131,8 @@ public:
     // Each leg folding down from its hinge under the belly to stand on, or up against it; the stair swinging down from the
     // boarding door to the ground, or up level and in under the floor. Solid only standing (the stair, all the way out).
     void UpdateFittings(Scene& scene, MeshLibrary& meshes, float dt);
+    // And their pieces put where the ship is shown: each frame after a cinematic has moved it (FIX 840).
+    void PlaceFittings(Scene& scene);
     // A leg's pieces (legs 0 to 3: forward to port and starboard, aft to port and starboard) -- its strut down from the hinge,
     // the piston that runs out of it, the foot on the end, a door of its pod -- and the stair's landing at the door and its
     // ramp, each about its own hinge or end, in the ship's frame: the strut hanging down, the ramp level.

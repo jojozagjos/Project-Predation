@@ -1873,6 +1873,16 @@ void ShipMap::UpdateFittings(Scene& scene, MeshLibrary& meshes, float dt)
             FarVisible(scene, m_stairPosts[0][side]);
         }
     }
+}
+
+void ShipMap::PlaceFittings(Scene& scene)
+{
+    // (Where the ship is shown this frame -- after a cinematic has moved it: placed before, the gear and the stair were where the ship
+    // had been the frame before, trailing it through every take-off and landing -- you, 2026-11-30; FIX 840.)
+    if (!m_built)
+    {
+        return;
+    }
     ShowFittings(scene, 0);
     ShowFittings(scene, 1);
 }

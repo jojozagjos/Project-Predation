@@ -491,17 +491,17 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
     switch (message.kind)
     {
     case WorldEventKind::DoorMoved:
-        writer.WriteBits(message.index, 8);
+        writer.WriteBits(message.index, 16);
         writer.WriteBool(message.flag);
         break;
 
     case WorldEventKind::PickupTaken:
-        writer.WriteBits(message.index, 8);
+        writer.WriteBits(message.index, 16);
         writer.WriteBits(message.player, 3);
         break;
 
     case WorldEventKind::PickupSpawned:
-        writer.WriteBits(message.index, 8);
+        writer.WriteBits(message.index, 16);
         writer.WriteBits(message.item, 8);
         writer.WriteBits(message.other, 6);
         // What it is carrying, so a rifle dropped with three rounds left is picked up with three.
@@ -512,13 +512,13 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         break;
 
     case WorldEventKind::LockerUsed:
-        writer.WriteBits(message.index, 8);
+        writer.WriteBits(message.index, 16);
         writer.WriteBits(message.player, 3);
         writer.WriteBool(message.flag); // getting in, or getting out
         break;
 
     case WorldEventKind::AmmoTaken:
-        writer.WriteBits(message.index, 8);
+        writer.WriteBits(message.index, 16);
         writer.WriteBits(message.player, 3);
         break;
 
@@ -574,7 +574,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         break;
 
     case WorldEventKind::Deposit:
-        writer.WriteBits(message.index, 8);
+        writer.WriteBits(message.index, 16);
         writer.WriteBits(message.other, 8);
         break;
 
@@ -632,7 +632,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         break;
 
     case WorldEventKind::DoorUnlocked:
-        writer.WriteBits(message.index, 8);
+        writer.WriteBits(message.index, 16);
         writer.WriteBits(message.player, 3);
         break;
 
@@ -650,12 +650,12 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
 
     case WorldEventKind::CorpseCarried:
     case WorldEventKind::CorpseDropped:
-        writer.WriteByte(message.index);
+        writer.WriteByte(static_cast<uint8_t>(message.index));
         WritePosition(writer, message.position);
         break;
 
     case WorldEventKind::CorpseBitten:
-        writer.WriteByte(message.index);
+        writer.WriteByte(static_cast<uint8_t>(message.index));
         writer.WriteBool(message.flag);
         writer.WriteQuantised(message.amount, 0.0f, 1.0f, 8);
         WritePosition(writer, message.position);
@@ -740,17 +740,17 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
     switch (out.kind)
     {
     case WorldEventKind::DoorMoved:
-        out.index = static_cast<uint8_t>(reader.ReadBits(8));
+        out.index = static_cast<uint16_t>(reader.ReadBits(16));
         out.flag = reader.ReadBool();
         break;
 
     case WorldEventKind::PickupTaken:
-        out.index = reader.ReadByte();
+        out.index = static_cast<uint16_t>(reader.ReadBits(16));
         out.player = static_cast<uint8_t>(reader.ReadBits(3));
         break;
 
     case WorldEventKind::PickupSpawned:
-        out.index = reader.ReadByte();
+        out.index = static_cast<uint16_t>(reader.ReadBits(16));
         out.item = reader.ReadByte();
         out.other = static_cast<uint8_t>(reader.ReadBits(6));
         out.rounds = static_cast<uint16_t>(reader.ReadBits(9));
@@ -760,13 +760,13 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::LockerUsed:
-        out.index = static_cast<uint8_t>(reader.ReadBits(8));
+        out.index = static_cast<uint16_t>(reader.ReadBits(16));
         out.player = static_cast<uint8_t>(reader.ReadBits(3));
         out.flag = reader.ReadBool();
         break;
 
     case WorldEventKind::AmmoTaken:
-        out.index = static_cast<uint8_t>(reader.ReadBits(8));
+        out.index = static_cast<uint16_t>(reader.ReadBits(16));
         out.player = static_cast<uint8_t>(reader.ReadBits(3));
         break;
 
@@ -800,7 +800,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
     case WorldEventKind::ItemUsed:
         out.player = static_cast<uint8_t>(reader.ReadBits(3));
         out.item = static_cast<uint16_t>(reader.ReadBits(10));
-        out.index = static_cast<uint8_t>(reader.ReadBits(2));
+        out.index = static_cast<uint16_t>(reader.ReadBits(2));
         out.other = static_cast<uint8_t>(reader.ReadBits(8));
         out.amount = reader.ReadQuantised(0.0f, 128.0f, 10);
         break;
@@ -813,23 +813,23 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::DoorUnlocked:
-        out.index = static_cast<uint8_t>(reader.ReadBits(8));
+        out.index = static_cast<uint16_t>(reader.ReadBits(16));
         out.player = static_cast<uint8_t>(reader.ReadBits(3));
         break;
 
     case WorldEventKind::Terminal:
-        out.index = static_cast<uint8_t>(reader.ReadBits(3));
+        out.index = static_cast<uint16_t>(reader.ReadBits(3));
         out.item = static_cast<uint16_t>(reader.ReadBits(12));
         out.rounds = static_cast<uint16_t>(reader.ReadBits(12));
         break;
 
     case WorldEventKind::Deposit:
-        out.index = static_cast<uint8_t>(reader.ReadBits(8));
+        out.index = static_cast<uint16_t>(reader.ReadBits(16));
         out.other = static_cast<uint8_t>(reader.ReadBits(8));
         break;
 
     case WorldEventKind::Survey:
-        out.index = static_cast<uint8_t>(std::min<uint32_t>(reader.ReadBits(3), 6u));
+        out.index = static_cast<uint16_t>(std::min<uint32_t>(reader.ReadBits(3), 6u));
         for (uint32_t m = 0; m < out.index; ++m)
         {
             out.packed[m] = reader.ReadBits(27);
@@ -842,7 +842,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::DeviceHeld:
-        out.index = static_cast<uint8_t>(reader.ReadBits(5));
+        out.index = static_cast<uint16_t>(reader.ReadBits(5));
         out.player = static_cast<uint8_t>(reader.ReadBits(4));
         break;
 
@@ -858,7 +858,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::Lift:
-        out.index = static_cast<uint8_t>(reader.ReadBits(4));
+        out.index = static_cast<uint16_t>(reader.ReadBits(4));
         out.item = static_cast<uint16_t>(reader.ReadBits(4));
         out.other = static_cast<uint8_t>(reader.ReadBits(4));
         out.flag = reader.ReadBool();
@@ -875,7 +875,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
 
     case WorldEventKind::Rules:
         out.flag = reader.ReadBits(1) != 0;
-        out.index = static_cast<uint8_t>(reader.ReadBits(3));
+        out.index = static_cast<uint16_t>(reader.ReadBits(3));
         out.amount = reader.ReadQuantised(0.25f, 4.0f, 8);
         out.flag2 = reader.ReadBits(1) != 0;
         out.direction.x = static_cast<float>(reader.ReadBits(6));
@@ -918,7 +918,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::Mission:
-        out.index = static_cast<uint8_t>(reader.ReadBits(3));
+        out.index = static_cast<uint16_t>(reader.ReadBits(3));
         out.flag = reader.ReadBool();
         out.flag2 = reader.ReadBool();
         out.rounds = reader.ReadBool() ? 1 : 0;
@@ -945,7 +945,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::ShipState:
-        out.index = static_cast<uint8_t>(reader.ReadBits(2));
+        out.index = static_cast<uint16_t>(reader.ReadBits(2));
         out.item = static_cast<uint16_t>(reader.ReadBits(16));
         out.flag = reader.ReadBool();
         out.flag2 = reader.ReadBool();
@@ -1322,13 +1322,13 @@ void WriteInteract(BitWriter& writer, const InteractMessage& message)
 {
     // Five bits: there are more than eight kinds (three bits turned Deploy into Door and Board into Pickup).
     writer.WriteBits(message.kind, 5);
-    writer.WriteBits(message.index, 8);
+    writer.WriteBits(message.index, 16);
 }
 
 bool ReadInteract(BitReader& reader, InteractMessage& out)
 {
     out.kind = static_cast<uint8_t>(reader.ReadBits(5));
-    out.index = reader.ReadByte();
+    out.index = static_cast<uint16_t>(reader.ReadBits(16));
     return !reader.Overran();
 }
 
@@ -1357,7 +1357,7 @@ void WriteWorldState(BitWriter& writer, const WorldStateMessage& message)
     writer.WriteBits(count, 6);
     for (uint8_t i = 0; i < count; ++i)
     {
-        writer.WriteByte(message.bodies[i].id);
+        writer.WriteBits(message.bodies[i].id, 16);
         WritePosition(writer, message.bodies[i].position);
         writer.WriteQuaternion(message.bodies[i].rotation);
     }
@@ -1373,7 +1373,7 @@ bool ReadWorldState(BitReader& reader, WorldStateMessage& out)
     out.count = static_cast<uint8_t>(count);
     for (uint32_t i = 0; i < count; ++i)
     {
-        out.bodies[i].id = reader.ReadByte();
+        out.bodies[i].id = static_cast<uint16_t>(reader.ReadBits(16));
         out.bodies[i].position = ReadPosition(reader);
         out.bodies[i].rotation = reader.ReadQuaternion();
     }

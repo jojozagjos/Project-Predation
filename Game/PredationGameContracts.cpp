@@ -642,7 +642,9 @@ ShipTerminal::Words PredationGame::TerminalWords()
         colour = item->color;
         return true;
     };
-    words.seconds = m_time;
+    // (By the campaign's clock, the same on every machine: by each one's own, the thing turning on STORES or REFIT was turned another
+    // way on everybody's screen -- you, 2026-11-30: the screens should be the same; FIX 839.)
+    words.seconds = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
     words.outpost = OutpostHere();
     Stock();
     return words;

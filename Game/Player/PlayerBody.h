@@ -717,6 +717,7 @@ private:
     // Arms are solved before legs on purpose: writing a global transform rebuilds every bone after
     // it, and the legs come last in the hierarchy, so doing it the other way round would undo the
     // leg IK every frame.
+    void UpdateClimbFades(const PlayerState& state, float dt);
     void UpdateArms(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics, float dt);
     // Poses the right arm to carry a held item and puts the item in the hand.
     void UpdateHeldItem(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics,

@@ -281,7 +281,7 @@ void PredationGame::ServeClientRequests()
             }
             WorldEventMessage event;
             event.kind = WorldEventKind::PickupSpawned;
-            event.index = static_cast<uint8_t>(index);
+            event.index = static_cast<uint16_t>(index);
             event.item = item;
             event.other = static_cast<uint8_t>(count);
             event.position = departure.position + glm::vec3(0.0f, 0.4f, 0.0f);
@@ -330,7 +330,7 @@ void PredationGame::ForgetPlayer(uint8_t player)
         {
             WorldEventMessage event;
             event.kind = WorldEventKind::LockerUsed;
-            event.index = static_cast<uint8_t>(i);
+            event.index = static_cast<uint16_t>(i);
             event.player = player;
             event.flag = false;
             m_host.Broadcast(event);
@@ -386,7 +386,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
         }
         WorldEventMessage event;
         event.kind = WorldEventKind::DoorMoved;
-        event.index = static_cast<uint8_t>(i);
+        event.index = static_cast<uint16_t>(i);
         event.flag = true;
         event.quiet = true;
         m_host.SendTo(player, event);
@@ -404,7 +404,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
         }
         WorldEventMessage event;
         event.kind = WorldEventKind::PickupTaken;
-        event.index = static_cast<uint8_t>(i);
+        event.index = static_cast<uint16_t>(i);
         event.player = 0;
         event.quiet = true;
         m_host.SendTo(player, event);
@@ -419,7 +419,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
         }
         WorldEventMessage event;
         event.kind = WorldEventKind::PickupSpawned;
-        event.index = static_cast<uint8_t>(i);
+        event.index = static_cast<uint16_t>(i);
         event.item = static_cast<uint16_t>(pickup.item);
         event.other = static_cast<uint8_t>(pickup.count);
         event.rounds = LoadToWire(pickup.rounds);
@@ -439,7 +439,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
         }
         WorldEventMessage event;
         event.kind = WorldEventKind::LockerUsed;
-        event.index = static_cast<uint8_t>(i);
+        event.index = static_cast<uint16_t>(i);
         event.player = 0;
         event.flag = true;
         event.quiet = true;
@@ -451,7 +451,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
         {
             WorldEventMessage unlocked;
             unlocked.kind = WorldEventKind::DoorUnlocked;
-            unlocked.index = static_cast<uint8_t>(i);
+            unlocked.index = static_cast<uint16_t>(i);
             unlocked.quiet = true;
             m_host.SendTo(player, unlocked);
         }
@@ -809,7 +809,11 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         // has come applied first (it was sent first, but taken only later in the frame).
         m_hostBudget = event.amount;
         m_hostBudgetSet = true;
-        if (event.item != m_facility.Seed())
+        // (Built again on the host -- the same site again, test_site twice: its doors shut, its items back and numbered from the start
+        // -- built again here too. Kept as it was, every door and item after was another one here than on the host: mined samples
+        // not seen, doors not opening, after a few sites in a row -- you, 2026-11-30; FIX 838. Only the catch-up on joining, quiet, is
+        // of the site already built.)
+        if (event.item != m_facility.Seed() || !event.quiet)
         {
             for (NetClient::Document& document : m_client.TakeDocuments())
             {
@@ -928,7 +932,7 @@ void PredationGame::SendDynamicBodies()
         }
         const Transform transform = physics.GetTransform(pickup.body);
         DynamicBodyState& entry = state.bodies[state.count++];
-        entry.id = static_cast<uint8_t>(i);
+        entry.id = static_cast<uint16_t>(i);
         entry.position = transform.position;
         entry.rotation = transform.rotation;
     }

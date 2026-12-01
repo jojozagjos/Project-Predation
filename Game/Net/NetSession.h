@@ -126,7 +126,7 @@ public:
     {
         uint8_t player = 0;
         uint8_t kind = 0;
-        uint8_t index = 0;
+        uint16_t index = 0;
     };
 
     struct ShotRequest
@@ -462,7 +462,7 @@ public:
     const CreatureStateMessage& LatestCreatureState() const { return m_creatureState; }
     uint32_t CreatureStatesReceived() const { return m_creatureStatesReceived; }
 
-    void SendInteract(uint8_t kind, uint8_t index);
+    void SendInteract(uint8_t kind, uint16_t index);
     // Sent once, after this machine has built its world: only then can the host tell it what has
     // already happened without the answer being thrown away by the build.
     void SendReady();

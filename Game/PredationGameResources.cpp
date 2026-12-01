@@ -178,7 +178,7 @@ bool PredationGame::PerformDepositInteraction(int index, uint8_t player)
         {
             WorldEventMessage spawned;
             spawned.kind = WorldEventKind::PickupSpawned;
-            spawned.index = static_cast<uint8_t>(pickup);
+            spawned.index = static_cast<uint16_t>(pickup);
             spawned.item = static_cast<uint16_t>(item);
             spawned.other = 1;
             spawned.position = at;
@@ -199,7 +199,7 @@ void PredationGame::SendDeposit(int index, int player)
     }
     WorldEventMessage event;
     event.kind = WorldEventKind::Deposit;
-    event.index = static_cast<uint8_t>(index);
+    event.index = static_cast<uint16_t>(index);
     event.other = static_cast<uint8_t>(std::max(m_deposits[static_cast<size_t>(index)].units, 0));
     event.quiet = true;
     if (player >= 0)

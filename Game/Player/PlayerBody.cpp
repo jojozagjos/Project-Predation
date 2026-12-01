@@ -2626,6 +2626,26 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
     return true;
 }
 
+void PlayerBody::UpdateClimbFades(const PlayerState& state, float dt)
+{
+    // Climbing takes both hands, whatever is in them. Nobody hauls themselves over a wall one
+    // handed with a rifle up, and it is the only part of a climb anyone can see from inside it.
+    //
+    // The fade carries on past the end of the climb, because cutting straight back to the normal
+    // arms put the hands somewhere else in a single frame, which is what snapped.
+    //
+    // Worked out every frame, whatever the body is doing: done only with the arms on land, a ladder
+    // left into the water kept the hands "on the ladder" for good, swimming empty handed, and nothing
+    // could be taken out again (you, 2026-11-30; FIX 833).
+    const float mantleTarget = state.mantling ? 1.0f : 0.0f;
+    const float fadeStep = dt / std::max(m_config.mantleArmFadeSeconds, 0.01f);
+    m_mantleFade = mantleTarget > m_mantleFade ? std::min(m_mantleFade + fadeStep * 3.0f, 1.0f)
+                                               : std::max(m_mantleFade - fadeStep, 0.0f);
+    // A ladder the same way: taken hold of quickly, let go of over a moment.
+    const bool onLadder = state.climbing && glm::length(state.ladderOut) > 0.5f;
+    m_ladderFade = onLadder ? std::min(m_ladderFade + fadeStep * 3.0f, 1.0f) : std::max(m_ladderFade - fadeStep, 0.0f);
+}
+
 void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics,
                             float dt)
 {
@@ -2637,19 +2657,7 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
     // and the right arm comes after the left in the skeleton, so the crawl has to be solved first
     // or it wipes the grip it was meant to leave alone. Holding the weapon first is what made the
     // hand let go of it the moment the player lay down.
-    // Climbing takes both hands, whatever is in them. Nobody hauls themselves over a wall one
-    // handed with a rifle up, and it is the only part of a climb anyone can see from inside it.
-    //
-    // The fade carries on past the end of the climb, because cutting straight back to the normal
-    // arms put the hands somewhere else in a single frame, which is what snapped.
-    const float mantleTarget = state.mantling ? 1.0f : 0.0f;
-    const float fadeStep = dt / std::max(m_config.mantleArmFadeSeconds, 0.01f);
-    m_mantleFade = mantleTarget > m_mantleFade ? std::min(m_mantleFade + fadeStep * 3.0f, 1.0f)
-                                               : std::max(m_mantleFade - fadeStep, 0.0f);
-    // A ladder the same way: taken hold of quickly, let go of over a moment.
-    const bool onLadder = state.climbing && glm::length(state.ladderOut) > 0.5f;
-    m_ladderFade = onLadder ? std::min(m_ladderFade + fadeStep * 3.0f, 1.0f) : std::max(m_ladderFade - fadeStep, 0.0f);
-
+    // (How far the hands are into a climb, m_mantleFade and m_ladderFade: UpdateClimbFades, every frame.)
     const bool holding = m_hasWeapon;
 
     // How far through a reload the hands are. The weapon's own movement through one is the model's
@@ -3863,6 +3871,7 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
         m_aimRoom = SmoothTowards(m_aimRoom, m_aimBlocked ? 0.0f : 1.0f, m_config.weaponAimBreakSpeed, dt);
     }
 
+    UpdateClimbFades(state, dt);
     // Swimming: posed for it (UpdateSwim), the hands still on whatever is in them. Out of the water again, the feet are put
     // where the body on land wants them at once; either way the pose is eased over from the one it had (HandOff).
     // Sitting in a seat: the whole body posed for it, as for swimming, and eased in and out of it the same way.

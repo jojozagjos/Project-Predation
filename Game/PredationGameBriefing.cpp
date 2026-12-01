@@ -746,7 +746,9 @@ void PredationGame::DrawBriefingScreens()
                             globe.air = world->air > 0.0f;
                             globe.seed = static_cast<float>(world->index % 97) * 0.37f;
                         }
-                        DrawGlobe(canvas, 150.0f, 132.0f, 78.0f, m_orderClock * 0.18f, globe);
+                        // (Turned by the ship's shared clock, as the site's model below: by each machine's own, every screen aboard
+                        // showed it turned another way -- you, 2026-11-30; FIX 839.)
+                        DrawGlobe(canvas, 150.0f, 132.0f, 78.0f, static_cast<float>(std::fmod(shared, 3600.0)) * 0.18f, globe);
                     }
                     canvas.Text(280, 70, "DESTINATION", kSoft, 2);
                     canvas.Text(280, 96, Typed(planet, since).c_str(), kText, 3);
@@ -839,7 +841,7 @@ void PredationGame::DrawBriefingScreens()
                 canvas.Box(mapLeft, mapTop, mapLeft + mapSize, mapTop + mapSize, kFaintLine);
                 if (facts.mapGiven && m_briefingFor == m_orderSite)
                 {
-                    DrawSiteModel(canvas, mapLeft, mapTop, mapSize, m_briefingPlan, m_orderClock * 0.12f);
+                    DrawSiteModel(canvas, mapLeft, mapTop, mapSize, m_briefingPlan, static_cast<float>(std::fmod(shared, 3600.0)) * 0.12f);
                 }
                 else
                 {

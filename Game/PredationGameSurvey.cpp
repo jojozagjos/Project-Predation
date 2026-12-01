@@ -344,7 +344,7 @@ void PredationGame::BroadcastSurvey(bool quiet, int player)
 
 void PredationGame::ApplySurveyEvent(const WorldEventMessage& event)
 {
-    m_mission.markers = std::min<uint8_t>(event.index, MissionSpec::kMaxMarkers);
+    m_mission.markers = static_cast<uint8_t>(std::min<uint16_t>(event.index, MissionSpec::kMaxMarkers));
     for (size_t m = 0; m < m_mission.markers; ++m)
     {
         m_mission.survey[m] = UnpackMarker(event.packed[m]);

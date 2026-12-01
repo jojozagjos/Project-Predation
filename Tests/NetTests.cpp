@@ -736,16 +736,17 @@ TEST_CASE("World events carry only what their kind needs", "[net][protocol]")
     {
         WorldEventMessage sent;
         sent.kind = WorldEventKind::DoorMoved;
-        sent.index = 3;
+        // (Past 255: a big site has more doors than that, and cut to eight bits the 256th opened the first -- FIX 837.)
+        sent.index = 300;
         sent.flag = true;
 
         BitWriter writer;
         WriteMessageHeader(writer, MessageType::WorldEvent);
         WriteWorldEvent(writer, sent);
         // Five bits of message type, six of event kind, one saying whether it is a catch-up to be
-        // applied without a sound, eight of index (a generated facility has more than sixty-four doors)
+        // applied without a sound, sixteen of index (a site of several buildings has hundreds of doors)
         // and one flag.
-        CHECK(writer.BitsWritten() == 21);
+        CHECK(writer.BitsWritten() == 29);
 
         const std::vector<uint8_t>& bytes = writer.Finish();
         BitReader reader(bytes.data(), bytes.size());
@@ -756,8 +757,37 @@ TEST_CASE("World events carry only what their kind needs", "[net][protocol]")
         WorldEventMessage received;
         REQUIRE(ReadWorldEvent(reader, received));
         CHECK(received.kind == WorldEventKind::DoorMoved);
-        CHECK(received.index == 3);
+        CHECK(received.index == 300);
         CHECK(received.flag);
+    }
+
+    SECTION("a pickup numbered past 255 is still that pickup, taken and where it lies")
+    {
+        WorldEventMessage sent;
+        sent.kind = WorldEventKind::PickupTaken;
+        sent.index = 1000;
+        sent.player = 2;
+        BitWriter writer;
+        WriteWorldEvent(writer, sent);
+        const std::vector<uint8_t>& bytes = writer.Finish();
+        BitReader reader(bytes.data(), bytes.size());
+        WorldEventMessage received;
+        REQUIRE(ReadWorldEvent(reader, received));
+        CHECK(received.index == 1000);
+        CHECK(received.player == 2);
+
+        WorldStateMessage state;
+        state.count = 1;
+        state.bodies[0].id = 700;
+        state.bodies[0].position = {3.0f, 1.0f, -4.0f};
+        BitWriter stateWriter;
+        WriteWorldState(stateWriter, state);
+        const std::vector<uint8_t>& stateBytes = stateWriter.Finish();
+        BitReader stateReader(stateBytes.data(), stateBytes.size());
+        WorldStateMessage stateReceived;
+        REQUIRE(ReadWorldState(stateReader, stateReceived));
+        REQUIRE(stateReceived.count == 1);
+        CHECK(stateReceived.bodies[0].id == 700);
     }
 
     SECTION("a dropped item carries where it was thrown")
@@ -911,8 +941,9 @@ TEST_CASE("Loose objects are sent as state, and stay small", "[net][protocol]")
     BitWriter writer;
     WriteWorldState(writer, sent);
     const std::vector<uint8_t>& bytes = writer.Finish();
-    // Sixteen loose objects in under 230 bytes, at the same rate as a snapshot (positions across 32 km, the sites 6 km out).
-    CHECK(bytes.size() < 230);
+    // Sixteen loose objects in under 246 bytes, at the same rate as a snapshot (positions across 32 km, the sites 6 km out).
+    // (A byte more each than it was: which pickup, in sixteen bits -- FIX 837.)
+    CHECK(bytes.size() < 246);
 
     BitReader reader(bytes.data(), bytes.size());
     WorldStateMessage received;

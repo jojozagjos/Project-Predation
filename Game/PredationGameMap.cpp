@@ -992,7 +992,7 @@ void PredationGame::UpdateAirlocks(float dt)
         {
             WorldEventMessage event;
             event.kind = WorldEventKind::DoorMoved;
-            event.index = static_cast<uint8_t>(index);
+            event.index = static_cast<uint16_t>(index);
             event.flag = false;
             m_host.Broadcast(event);
         }

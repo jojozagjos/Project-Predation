@@ -458,7 +458,7 @@ bool PredationGame::PerformInteraction(InteractionKind kind, int index, uint8_t 
             const WorldObjects::Door* door = m_world.GetDoor(index);
             WorldEventMessage event;
             event.kind = WorldEventKind::DoorMoved;
-            event.index = static_cast<uint8_t>(index);
+            event.index = static_cast<uint16_t>(index);
             // (Opening: on its way, or an airlock's waiting for its air to cycle.)
             event.flag = door != nullptr && (std::abs(door->target - door->closedYaw) > 1e-3f || door->openIn >= 0.0f);
             m_host.Broadcast(event);
@@ -512,7 +512,7 @@ bool PredationGame::PerformInteraction(InteractionKind kind, int index, uint8_t 
                 }
                 WorldEventMessage event;
                 event.kind = WorldEventKind::PickupTaken;
-                event.index = static_cast<uint8_t>(index);
+                event.index = static_cast<uint16_t>(index);
                 event.player = player;
                 m_host.Broadcast(event);
             }
@@ -615,7 +615,7 @@ bool PredationGame::PerformInteraction(InteractionKind kind, int index, uint8_t 
         {
             WorldEventMessage event;
             event.kind = WorldEventKind::LockerUsed;
-            event.index = static_cast<uint8_t>(index);
+            event.index = static_cast<uint16_t>(index);
             event.player = player;
             event.flag = !leaving;
             m_host.Broadcast(event);
@@ -637,7 +637,7 @@ bool PredationGame::PerformInteraction(InteractionKind kind, int index, uint8_t 
         {
             WorldEventMessage event;
             event.kind = WorldEventKind::AmmoTaken;
-            event.index = static_cast<uint8_t>(index);
+            event.index = static_cast<uint16_t>(index);
             event.player = player;
             m_host.Broadcast(event);
         }
@@ -1767,7 +1767,7 @@ void PredationGame::TryInteract()
                                                                   : "Already carrying full spare magazines");
             return;
         }
-        m_client.SendInteract(static_cast<uint8_t>(focus.kind), static_cast<uint8_t>(focus.payload));
+        m_client.SendInteract(static_cast<uint8_t>(focus.kind), static_cast<uint16_t>(focus.payload));
         return;
     }
 
@@ -2758,6 +2758,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
     {
         PRED_PROFILE_SCOPE("Update: cinematic");
         UpdateCinematic(deltaSeconds);
+        // The ship's gear and stair where the cinematic has put the ship this frame, not where it was the last (FIX 840).
+        m_ship.PlaceFittings(m_scene);
         // Who sits where, after the cinematic has moved the shuttle this frame: the seats carry their eyes and bodies with it.
         UpdateSeats(deltaSeconds);
         // And what rides in the shuttles with them: their screens.
@@ -4156,7 +4158,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // (Not from under the water, where the deck was drawn through the surface. There from the first moment over the site -- the
             // burning air, which records its own distance, is never drawn over by it -- not thinned away until the fire died and then
             // appearing.)
-            post.cloudCover = overSite && m_viewUnder < 0.5f ? seen.deckCover : 0.0f;
+            // (Nor from a dry room on the sea's floor: drawn wherever nothing else was, it filled the top of every window down there with
+            // pale cloud over the murk -- FIX 832.)
+            post.cloudCover = overSite && m_viewUnder < 0.5f && !m_eyeSealed ? seen.deckCover : 0.0f;
             // (Its heights over the site's own ground, wherever on a world that is.)
             const float ground = deckOver.Built() ? deckOver.Plan().origin.y : 0.0f;
             post.cloudBase = seen.deckBase + ground;

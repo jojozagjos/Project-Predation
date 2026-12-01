@@ -35,8 +35,13 @@ public:
         float lookYaw = 0.0f;
         float lookPitch = 0.0f;
         bool rightItself = false;
-        // On its tracks: a hop, over a step or a body in the way.
+        // On its tracks: a hop, over a step or a body in the way. Under water: up.
         bool jump = false;
+        // Under water: down.
+        bool sink = false;
+        // How far under the water's surface its middle is (nought or less: not in any), and the surface's height there.
+        float underBy = 0.0f;
+        float surface = 0.0f;
     };
 
     static constexpr float kMaxHealth = 100.0f;
@@ -61,6 +66,9 @@ public:
     void Step(PhysicsWorld& physics, const Controls& controls, float dt);
     // After it: where the body is, onto the drawn pieces.
     void UpdateVisual(Scene& scene, PhysicsWorld& physics, float dt);
+
+    // Under water, it swims (Step): its thrusters, not its tracks.
+    bool Swimming() const { return m_swimming; }
 
     // Struck by something: shoved, and hurt. Enough hurt and it shuts down.
     void Hit(PhysicsWorld& physics, const glm::vec3& impulse, float damage);
@@ -94,8 +102,10 @@ public:
 private:
     void Build(Scene& scene, MeshLibrary& meshes, const Transform& transform);
     glm::quat HeadRotation() const;
+    void Swim(PhysicsWorld& physics, const Controls& controls, glm::vec3 velocity, glm::vec3 spin, float dt);
 
     bool m_active = false;
+    bool m_swimming = false;
     bool m_proxy = false;
     BodyHandle m_body;
     // A proxy's pose as last sent, which it eases towards.

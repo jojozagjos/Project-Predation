@@ -217,7 +217,12 @@ void main()
 			float lost = 1.0 - exp(-lineFar / max(u_waterlineColour.w * 0.45, 0.5));
 			vec2 lineWobble = 0.0015 * vec2(sin(uv.y * 31.0 + u_postLens.w * 1.9), cos(uv.x * 27.0 + u_postLens.w * 1.5));
 			vec3 seen = texture2D(s_scene, uv + lineWobble).rgb;
-			color = mix(color, mix(seen, u_waterlineColour.rgb, max(lost, 0.25)), below);
+			// (Its colours lost with the distance through the water, its red first and then its green, as from wholly under it -- drawn as
+			// in air, and only a quarter lost in the murk, the floor showed through the water half under it as clear as through the air:
+			// you, 2026-11-30; FIX 836.)
+			float soakLine = max(u_waterlineColour.w * 0.45, 0.5);
+			seen *= exp(-min(lineFar, 60.0) / soakLine * vec3(0.9, 0.35, 0.2));
+			color = mix(color, mix(seen, u_waterlineColour.rgb, max(lost, 0.4)), below);
 		}
 		// (The line itself, where the water stands against the lens: a thin brighter edge.)
 		color += u_waterlineColour.rgb * 1.5 * (1.0 - smoothstep(0.0, 0.004, abs(under))) * u_waterline.w;

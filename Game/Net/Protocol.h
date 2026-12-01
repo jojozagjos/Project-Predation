@@ -24,7 +24,7 @@ namespace pred
 
 // Bumped whenever the wire changes shape. Two ends that disagree are refused at the door rather
 // than left to misread each other, which is what a wire mismatch actually looks like from inside.
-inline constexpr uint16_t kProtocolVersion = 59; // (59: a creature standing up on its back legs)
+inline constexpr uint16_t kProtocolVersion = 60; // (60: doors, pickups, lockers and deposits counted in sixteen bits -- FIX 837)
 // How many bits name a message type. Five, so there is room to add one.
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -169,7 +169,9 @@ enum class WorldEventKind : uint8_t
 struct WorldEventMessage
 {
     WorldEventKind kind = WorldEventKind::Count;
-    uint8_t index = 0;    // which door, pickup, locker or crate
+    // Which door, pickup, locker or crate. (Sixteen bits: a big site has more than 255 doors, and the pickups of a few sites run
+    // past that -- cut to eight, the 256th door opened the first on everybody else's machine: FIX 837.)
+    uint16_t index = 0;
     uint8_t player = 0;   // who did it, or who it happened to
     uint8_t other = 0;    // the other party: an occupant, a killer, a stack count
     uint16_t item = 0;    // item id, for a pickup
@@ -335,7 +337,7 @@ bool ReadCommand(BitReader& reader, std::string& out);
 struct InteractMessage
 {
     uint8_t kind = 0; // matches InteractionKind
-    uint8_t index = 0;
+    uint16_t index = 0; // (sixteen bits, as WorldEventMessage's: FIX 837)
 };
 
 // A shot the client has already played for itself. The host re-runs it: it owns the ammunition, the
@@ -391,7 +393,7 @@ inline constexpr uint8_t kMaxDynamicBodies = 32;
 
 struct DynamicBodyState
 {
-    uint8_t id = 0;
+    uint16_t id = 0; // (the pickup: sixteen bits, as WorldEventMessage::index -- FIX 837)
     glm::vec3 position{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
 };

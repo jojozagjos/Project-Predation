@@ -99,7 +99,7 @@ WorldEventMessage MissionEvent(const MissionState& state)
 MissionState MissionFrom(const WorldEventMessage& event)
 {
     MissionState state;
-    state.stage = static_cast<Stage>(std::min<uint8_t>(event.index, static_cast<uint8_t>(Stage::Over)));
+    state.stage = static_cast<Stage>(std::min<uint16_t>(event.index, static_cast<uint16_t>(Stage::Over)));
     state.powered = event.flag;
     state.attended = event.flag2;
     state.progress = event.amount;
@@ -1378,7 +1378,7 @@ void PredationGame::WorkControl(InteractionKind kind, int payload)
     }
     if (m_sessionMode == SessionMode::Client)
     {
-        m_client.SendInteract(static_cast<uint8_t>(kind), static_cast<uint8_t>(payload));
+        m_client.SendInteract(static_cast<uint8_t>(kind), static_cast<uint16_t>(payload));
         return;
     }
     PerformInteraction(kind, payload, LocalPlayerId());

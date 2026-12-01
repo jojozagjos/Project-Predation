@@ -117,6 +117,12 @@ void PredationGame::RegisterCommands()
                                               glm::degrees(m_lookYaw), glm::degrees(m_lookPitch), m_renderEye.y, m_underwater * 100.0f, m_swimWaterSet ? m_swimWater.SurfaceAt(m_renderEye) : 0.0f,
                                               m_seaWaves.count, m_seaWaves.Highest(), m_waveClock, m_facility.Built() ? m_facility.Terrain().WaterDepth(m_renderEye.x, m_renderEye.z) : 0.0f,
                                               m_facility.Built() ? m_facility.Terrain().WaterLineSpacing(m_renderEye.x, m_renderEye.z) : 0.0f);
+                                PRED_LOG_INFO(Gameplay, "The eye {}in a dry room under the sea", m_eyeSealed ? "" : "not ");
+                                if (m_supportDrone.Active())
+                                {
+                                    const glm::vec3 drone = m_supportDrone.Position();
+                                    PRED_LOG_INFO(Gameplay, "Drone at {:.2f} {:.2f} {:.2f}{}", drone.x, drone.y, drone.z, m_supportDrone.Swimming() ? ", swimming" : "");
+                                }
                             });
     // (For looking at what the player's own torch and body do somewhere -- under the water, in a room: the flying camera has neither.)
     console.RegisterCommand("goto", "Put the player's feet at a place, looking a way: goto <x> <y|g> <z> [yaw degrees] [pitch degrees] (g: on the site's ground there)",

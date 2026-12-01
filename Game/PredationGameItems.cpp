@@ -536,7 +536,7 @@ void PredationGame::UnlockDoor(int door, uint8_t player)
     {
         WorldEventMessage event;
         event.kind = WorldEventKind::DoorUnlocked;
-        event.index = static_cast<uint8_t>(door);
+        event.index = static_cast<uint16_t>(door);
         event.player = player;
         m_host.Broadcast(event);
     }

@@ -444,6 +444,11 @@ private:
     float m_passedAt = -1.0f; // (a rush: when it was nearest whoever it went for)
     float m_rushNearest = 1.0e9f;
     float m_runOnUntil = -1.0f;
+    // A leviathan's rushes that never got near whoever it went for, one after another; and, given up on them, where they were and until
+    // when it leaves them be there (FIX 834).
+    int m_rushFails = 0;
+    glm::vec3 m_giveUpAt{0.0f};
+    float m_giveUpUntil = -1.0f;
     std::vector<glm::vec3> m_slamsDown;
     bool m_slammed = false; // (this blow's slam given) // a leviathan past what it rushed at: on, the way it was going, before it turns to come again
 

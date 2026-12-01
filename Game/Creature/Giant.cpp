@@ -3058,6 +3058,8 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
         }
     }
     const bool seenNow = target != nullptr && time - m_lastSeen < 0.5f;
+    // (Given up on where they are, its rushes getting nowhere near them, it leaves them be until they move off from there -- FIX 834.)
+    const bool givenUp = m_kind == GiantKind::Swimmer && target != nullptr && time < m_giveUpUntil && Flat(target->feet, m_giveUpAt) < 14.0f;
     // (Not out of a strike at them: feeling at the way in, or reaching in, it was called off the moment it began.)
     if (m_mode != Mode::Hold && m_mode != Mode::Strike && target != nullptr && target->roofed)
     {
@@ -3066,6 +3068,10 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
     else if (m_mode != Mode::Hold && target != nullptr && m_kind == GiantKind::Swimmer && !target->inWater)
     {
         Enter(Mode::Linger, time, "circling where they left the water");
+    }
+    else if (m_mode != Mode::Hold && m_mode != Mode::Strike && givenUp)
+    {
+        Enter(Mode::Linger, time, "cannot get at it there; drawn off, waiting for it to come out");
     }
 
     switch (m_mode)
@@ -3480,6 +3486,20 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
         }
         if (m_strike >= 1.0f && m_mode == Mode::Strike)
         {
+            // A leviathan's rush that never came near them -- shallows it cannot get into, something in the way: twice running, and it
+            // gives them up there. It went at them again and again, to and fro, getting nowhere (you, 2026-11-30); now it draws off
+            // into the murk and waits for them to come where it can get at them (FIX 834).
+            if (m_kind == GiantKind::Swimmer && target != nullptr && !target->roofed && !m_reachingIn)
+            {
+                const float nearEnough = std::max(9.0f, (m_radius.empty() ? 2.0f : m_radius.front()) * 2.0f);
+                m_rushFails = m_rushNearest > nearEnough ? m_rushFails + 1 : 0;
+                if (m_rushFails >= 2)
+                {
+                    m_rushFails = 0;
+                    m_giveUpAt = target->feet;
+                    m_giveUpUntil = time + 90.0f;
+                }
+            }
             m_rushStarted = false;
             m_strike = 0.0f;
             // (A leviathan, missed: carried on past them by its rush, it goes round again from out there -- not all the way off into the
@@ -3680,14 +3700,15 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
         }
         // (Come out again -- only once it sees them: out by another way, round the far side of the building, it does not know until it
         // does. It went straight to the door they came out of: you, 2026-11-23; FIX 719.)
-        const bool back = target != nullptr && !target->roofed && (m_kind == GiantKind::Walker || target->inWater) && seenNow;
+        const bool back = target != nullptr && !target->roofed && (m_kind == GiantKind::Walker || target->inWater) && seenNow && !givenUp;
         if (back)
         {
             Enter(Mode::Approach, time, "there it is again");
         }
         // (Twenty seconds, not forty-five: it waited by the doors too long and never moved on -- you, 2026-11-17.)
-        // (A leviathan sooner: out of the water they are lost to it -- FIX 733.)
-        else if (time - m_waitSince > (m_kind == GiantKind::Swimmer ? 10.0f : 20.0f))
+        // (A leviathan sooner: out of the water they are lost to it -- FIX 733. But waiting on somebody in the water it cannot get at,
+        // it waits as long as they stay there: FIX 834.)
+        else if (!givenUp && time - m_waitSince > (m_kind == GiantKind::Swimmer ? 10.0f : 20.0f))
         {
             // (Not for good: it comes back in a minute or two to see -- once.)
             if (m_kind == GiantKind::Walker && m_comeBackAt < 0.0f)

@@ -808,6 +808,17 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
     controls.lookPitch = input.pitch;
     controls.rightItself = input.jump;
     controls.jump = input.jump;
+    controls.sink = input.crouchHeld || input.proneHeld;
+    // The water it is in, where the site has any: it swims under it (FIX 835).
+    if (m_swimWaterSet && m_swimWater.depth)
+    {
+        const glm::vec3 at = m_supportDrone.Position();
+        if (m_swimWater.depth(at) > 0.0f)
+        {
+            controls.surface = m_swimWater.SurfaceAt(at);
+            controls.underBy = controls.surface - at.y;
+        }
+    }
     const bool wasDisabled = m_supportDrone.Disabled();
     m_supportDrone.Step(physics, controls, dt);
     if (wasDisabled && !m_supportDrone.Disabled())

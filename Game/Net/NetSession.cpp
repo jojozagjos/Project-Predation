@@ -1624,7 +1624,7 @@ void NetClient::HandlePacket(const NetPacket& packet)
     }
 }
 
-void NetClient::SendInteract(uint8_t kind, uint8_t index)
+void NetClient::SendInteract(uint8_t kind, uint16_t index)
 {
     if (m_transport == nullptr || !m_welcomed)
     {
