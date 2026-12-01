@@ -1308,6 +1308,8 @@ private:
     uint64_t m_spaceSystem = 0;
     glm::quat m_spaceAttitude{1.0f, 0.0f, 0.0f, 0.0f};
     bool m_spaceAttitudeSet = false;
+    // When (the campaign's clock) it was last worked out: away from the ship a while -- a site -- it is worked out afresh (FIX 841).
+    double m_spaceAttitudeAt = -1.0e9;
     // Between the stars last we looked, and just come into a system from there: its star dead ahead as it was coming, turned
     // from there to where it is going rather than all at once.
     bool m_spaceCrossing = false;

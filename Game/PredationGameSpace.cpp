@@ -274,6 +274,14 @@ void PredationGame::SetSpaceSky(Environment& environment)
         m_spaceTurnSpeed = 0.0f;
     }
     m_spaceArrived = false;
+    // (Not worked out while the crew was away -- at a site, the ship going on round its orbit all the while -- it is where it would be
+    // now, not turned there at a ship's pace from where it was when they left: coming back up in the shuttle, the world was off to one
+    // side of them, and slowly swinging round, by however far round the orbit the ship had gone meanwhile -- you, 2026-11-30; FIX 841.)
+    if (m_spaceAttitudeSet && clock - m_spaceAttitudeAt > 2.0)
+    {
+        m_spaceAttitudeSet = false;
+    }
+    m_spaceAttitudeAt = clock;
     if (glm::length(wantForward) > 1.0e-12f)
     {
         const glm::quat want = Facing(wantForward, wantUp);
