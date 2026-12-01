@@ -851,8 +851,8 @@ void PredationGame::EnterEditor(const std::string& modelName)
     {
         // Someone to hold it. Built once and kept, because building a body is not free and the
         // editor is opened and closed a great deal.
-        m_editorBody.Build(m_editorScene, m_app->GetMeshes(), m_player.Config());
         m_editorBody.SetTextureLibrary(m_app->GetTextures());
+        m_editorBody.Build(m_editorScene, m_app->GetMeshes(), m_player.Config());
         m_editorBody.Tuning().hideHead = false;
         m_editorBodyBuilt = true;
     }

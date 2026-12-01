@@ -217,8 +217,9 @@ bool PredationGame::OnInit(Application& app)
         }
     }
 
-    m_body.Build(m_scene, app.GetMeshes(), m_player.Config());
+    // (Its textures before it is built: the suit is made from them.)
     m_body.SetTextureLibrary(app.GetTextures());
+    m_body.Build(m_scene, app.GetMeshes(), m_player.Config());
 
     app.ShowLoading("Loading sounds", 0.7f);
     // Every sound the game makes, from a file on disk. Nothing is generated at run time any more.
@@ -3411,6 +3412,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_localCollapsed = false;
     }
 
+    m_body.SetSuitPrint(m_scene, PlayerName(), LocalPlayerId() + 1);
+    m_body.SetLampLit(m_scene, m_torchOn && m_player.State().alive);
     m_body.Update(m_scene, m_player.State(), m_player.View(), m_player.Config(), app.GetPhysics(),
                   deltaSeconds);
     m_bodyPosedAt = m_player.View().renderPosition;

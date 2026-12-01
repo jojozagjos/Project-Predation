@@ -86,6 +86,8 @@ set(PRED_GAME_SOURCES
     Player/SupportDrone.cpp
     Player/PlayerBody.h
     Player/PlayerBody.cpp
+    Player/SuitAsset.h
+    Player/SuitAsset.cpp
 
     Interaction/Interactable.h
     Interaction/InteractionSystem.h

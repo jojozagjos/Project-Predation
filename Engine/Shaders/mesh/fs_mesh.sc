@@ -9,7 +9,7 @@ SAMPLER2D(s_steepColor, 12);     // a second set where the surface is steep (Mat
 SAMPLER2D(s_steepNormal, 13);
 SAMPLER2D(s_blendNormal, 14);
 uniform vec4 u_blendParams;      // xyz = the second ground set's tint, w = repeats a metre (0: none)
-uniform vec4 u_blendShape;       // x = how much of the ground it is, about; y = metres above open water (u_shelter.w) all of it is
+uniform vec4 u_blendShape;       // x = how much of the ground it is, about; y = metres above open water (u_shelter.w) all of it is; z = the normal map laid by the mesh's own coordinates (1)
 uniform vec4 u_steepParams;      // xyz = its tint, w = repeats a metre (0: none)
 uniform vec4 u_wearParams;       // xyz = bare metal's colour, w = how worn the paint is, the set read as worn paint (0: off; Material::surfaceWear)
 uniform vec4 u_surfaceParams;  // x = repeats a metre of the surface set, laid on from every side (0: off); y = how much of its own colour shows; z = natural ground (1) or laid in a grid (0); w = laid on the thing itself (1) or the world (0)
@@ -951,6 +951,24 @@ void main()
 	if (u_surfaceParams.x > 0.0 && onThing)
 	{
 		N = normalize(mul(u_model[0], vec4(N, 0.0)).xyz);
+	}
+	// Or a model's own baked normal map, by its texture coordinates (Material::normalByUV): its tangent frame worked out here from how
+	// the position and the coordinates change across the pixel (no tangents carried on the vertices). The map is OpenGL style and the
+	// coordinates were turned over (v down) on export, so its green runs the other way.
+	if (u_surfaceParams.x <= 0.0 && u_blendShape.z > 0.5)
+	{
+		vec3 mapN = texture2D(s_normalMap, v_texcoord0).xyz * 2.0 - 1.0;
+		mapN.y = -mapN.y;
+		vec3 dp1 = dFdx(v_worldPos);
+		vec3 dp2 = dFdy(v_worldPos);
+		vec2 duv1 = dFdx(v_texcoord0);
+		vec2 duv2 = dFdy(v_texcoord0);
+		vec3 dp2perp = cross(dp2, N);
+		vec3 dp1perp = cross(N, dp1);
+		vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+		vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+		float invmax = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
+		N = normalize(T * (mapN.x * invmax) + B * (mapN.y * invmax) + N * mapN.z);
 	}
 	vec3 V = normalize(u_cameraPosition.xyz - v_worldPos);
 	// A card is seen from both sides: its back is lit as a front.

@@ -32,3 +32,6 @@ imgui.ini
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# Blender's backup of the file before its last save.
+*.blend1

@@ -1418,8 +1418,8 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         {
             auto fresh = std::make_unique<RemoteAvatar>();
             fresh->id = remote.id;
-            fresh->body.Build(m_scene, m_app->GetMeshes(), config);
             fresh->body.SetTextureLibrary(m_app->GetTextures());
+            fresh->body.Build(m_scene, m_app->GetMeshes(), config);
             // Other people have heads. The body hides its own by default because in first person
             // the camera lives inside it, which is true of exactly one body on this machine at a
             // time, and while spectating it is theirs rather than yours. Set below, every frame.
@@ -1605,6 +1605,8 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
                                          m_cameraMode == CameraMode::FirstPerson &&
                                          static_cast<int>(avatar->id) == m_spectating;
 
+        avatar->body.SetSuitPrint(m_scene, remote.name, remote.id + 1);
+        avatar->body.SetLampLit(m_scene, avatar->torchOn && remote.alive);
         avatar->body.Update(m_scene, avatar->state, avatar->view, config, m_app->GetPhysics(),
                             frameDeltaSeconds);
     }

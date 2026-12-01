@@ -4,6 +4,7 @@
 #include "Engine/Scene/Scene.h"
 #include "Game/Player/PlayerTypes.h"
 #include "Game/Player/Ragdoll.h"
+#include "Game/Player/SuitAsset.h"
 #include "Game/Weapons/WeaponAppearance.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -11,6 +12,7 @@
 #include <glm/vec3.hpp>
 
 #include <array>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -480,6 +482,16 @@ public:
         bool visible = true;
     };
 
+    // The crew suit's colours (SuitLook), before Build: the company's issue unless changed.
+    void SetSuitLook(const SuitLook& look) { m_suitLook = look; }
+    // How far along each of the suit's upgrades this body's wearer is (by the upgrade's name in the suit asset: lamp_head, plating...),
+    // which shows the parts each tier adds. Nought for any not named.
+    void SetSuitTiers(const std::map<std::string, int>& tiers) { m_suitTiers = tiers; }
+    // What the suit's patches print beside the company's mark: the wearer's name and their crew number. Cheap to call every frame:
+    // only a change prints again.
+    void SetSuitPrint(Scene& scene, const std::string& name, int number);
+    // The helmet lamp's lens lit, as the torch is on (only a change does anything).
+    void SetLampLit(Scene& scene, bool lit);
     void Build(Scene& scene, MeshLibrary& meshes, const PlayerConfig& playerConfig);
     // Skeleton only, with nothing to draw. Lets the posing be exercised in tests, which need no
     // renderer and where uploading meshes would mean standing up a GPU device.
@@ -745,6 +757,46 @@ private:
     HumanoidRig m_rig;
     Config m_config;
     std::vector<Part> m_parts;
+
+    // The crew suit (SuitAsset), when it could be read: its pieces in place of the plain parts above. A rigid piece rides its bone, a
+    // skinned one is bent by the bones each frame (its own copy of its mesh, made dynamic).
+    struct SuitPiece
+    {
+        const SuitPartAsset* asset = nullptr;
+        Entity entity;
+        MeshHandle mesh;
+        BoneIndex bone = kInvalidBone; // rigid: the bone it rides
+        bool hiddenInFirstPerson = false;
+        MeshData coloured;             // skinned: as modelled, in this body's look (bent from it every frame)
+    };
+    void BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& suit);
+    void PushSuit(Scene& scene);
+    bool SuitPieceShown(const SuitPiece& piece) const;
+    void PrintSuit(Scene& scene);
+    // The head as the suit is drawn on it: its nod against the chest held to a limit, so the helmet's jaw never drives into the chest
+    // when the wearer looks steeply down (the eye, and the camera, are not held).
+    glm::mat4 SuitHead() const;
+    // Each bone as the suit takes it this frame (m_suitFrames): see the definition for why the limbs' are worked out from their joints.
+    void SuitFrames();
+    void SkinSuitPiece(const SuitPiece& piece, const glm::vec3& origin, std::vector<MeshVertex>& out, AABB& bounds) const;
+    // How far each hand is closed (0 open, 1 gripping), eased to what it is doing: holding a weapon or a thing, on a ladder.
+    void UpdateGrip(float dt);
+    std::vector<SuitPiece> m_suit;
+    std::vector<BoneIndex> m_suitBones;     // the suit asset's bones, as this skeleton's
+    std::vector<glm::mat4> m_suitBind;        // by this skeleton's bones: the A-pose the suit was modelled in
+    std::vector<glm::mat4> m_suitInverseBind; // and undone
+    std::vector<glm::mat4> m_suitFrames;      // by this skeleton's bones: as the suit takes them now (SuitFrames)
+    std::vector<glm::mat4> m_suitSkinning;  // by the asset's bones, this frame
+    std::vector<MeshVertex> m_suitScratch;
+    SuitLook m_suitLook = SuitLook::Issued();
+    std::map<std::string, int> m_suitTiers;
+    std::string m_suitName = "operator";
+    std::string m_suitNumber = "01";
+    std::string m_suitPrinted; // what the patches were last printed with
+    bool m_lampLit = false;
+    std::array<float, 2> m_grip{0.0f, 0.0f}; // left, right
+    mutable MeshData m_suitGripped;           // (scratch) a piece with its hands closed as far as they are, before it is bent
+    MeshLibrary* m_meshes = nullptr;
 
     // One entity per model part, so a reload can take the magazine out and an authored clip can
     // move anything it likes.

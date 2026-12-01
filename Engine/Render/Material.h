@@ -40,6 +40,9 @@ struct Material
     // material is on, from whichever side it faces (0: off, and the mesh's own coordinates are used as ever). For level
     // geometry, which is boxes whose coordinates only stretch one copy over each face.
     TextureHandle normalTexture;
+    // Or, with no surface set laid on (surfaceScale 0), a normal map by the mesh's own coordinates: a model's baked detail -- the crew
+    // suit's folds, seams and fittings -- on a lighter mesh than it was sculpted as. (OpenGL style, as Blender bakes them.)
+    bool normalByUV = false;
     float surfaceScale = 0.0f;
     // How much of the set's own colour shows (1 all; 0 none, only its light and dark): a photograph's paint and rust
     // fighting the colour asked of the surface is let go of.

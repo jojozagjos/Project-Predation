@@ -28,3 +28,4 @@
 *.otf filter=lfs diff=lfs merge=lfs -text
 *.mp4 filter=lfs diff=lfs merge=lfs -text
 *.webm filter=lfs diff=lfs merge=lfs -text
+*.psuit filter=lfs diff=lfs merge=lfs -text

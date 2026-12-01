@@ -511,7 +511,9 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
         bgfx::setTexture(14, m_sBlendNormal,
                          m_textures->Get(blended && material.blendNormalTexture.IsValid() ? material.blendNormalTexture : m_textures->FlatNormal()));
         const glm::vec4 blendParams{material.blendTint, blended ? 1.0f / material.blendScale : 0.0f};
-        const glm::vec4 blendShape{std::clamp(material.blendShare, 0.0f, 1.0f), std::max(material.blendShore, 0.0f), 0.0f, 0.0f};
+        // (z: the normal map by the mesh's own coordinates -- Material::normalByUV.)
+        const glm::vec4 blendShape{std::clamp(material.blendShare, 0.0f, 1.0f), std::max(material.blendShore, 0.0f),
+                                   material.normalByUV && material.surfaceScale <= 0.0f && material.normalTexture.IsValid() ? 1.0f : 0.0f, 0.0f};
         bgfx::setUniform(m_uBlendParams, glm::value_ptr(blendParams));
         bgfx::setUniform(m_uBlendShape, glm::value_ptr(blendShape));
         // Worn paint, the same way: off unless the set is laid on.

@@ -6,6 +6,7 @@ add_executable(PredationTests
     LoadoutTests.cpp
     PlayerTests.cpp
     AnimationTests.cpp
+    SuitTests.cpp
     BodyPoseTests.cpp
     ShadowTests.cpp
     InteractionTests.cpp

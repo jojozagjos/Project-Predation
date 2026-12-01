@@ -279,6 +279,12 @@ void PlayerBody::BuildParts(Scene& scene, MeshLibrary& meshes)
     const float h = m_rig.height;
     m_parts.clear();
     m_pose.ComputeGlobals(m_skeleton, glm::mat4(1.0f));
+    // The crew suit, modelled (Phase 9): in place of the plain pieces below, which stay for when it cannot be read.
+    if (const SuitAsset* suit = SharedSuitAsset(); suit != nullptr && m_textures != nullptr)
+    {
+        BuildSuit(scene, meshes, *suit);
+        return;
+    }
 
     struct PartSpec
     {
@@ -441,6 +447,16 @@ void PlayerBody::Destroy(Scene& scene)
         scene.Destroy(part.entity);
     }
     m_parts.clear();
+    for (const SuitPiece& piece : m_suit)
+    {
+        scene.Destroy(piece.entity);
+        // (A skinned piece's mesh is this body's own: given back.)
+        if (piece.bone == kInvalidBone && m_meshes != nullptr)
+        {
+            m_meshes->Release(piece.mesh);
+        }
+    }
+    m_suit.clear();
     m_built = false;
 }
 
@@ -457,6 +473,15 @@ void PlayerBody::SetVisible(Scene& scene, bool visible)
             renderer->visible = drawn;
             renderer->hiddenFromCamera = part.hiddenInFirstPerson && m_config.hideHead && !m_ragdoll.Active();
             // A body casts a sun shadow and not a sky one: see MeshRenderer::blocksSky.
+            renderer->blocksSky = false;
+        }
+    }
+    for (const SuitPiece& piece : m_suit)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(piece.entity))
+        {
+            renderer->visible = drawn && SuitPieceShown(piece);
+            renderer->hiddenFromCamera = piece.hiddenInFirstPerson && m_config.hideHead && !m_ragdoll.Active();
             renderer->blocksSky = false;
         }
     }
@@ -3285,9 +3310,15 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
                          SegmentFrame(m_rig.upperArm[side], shoulder, ik.jointPosition, hinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side],
                          SegmentFrame(m_rig.lowerArm[side], ik.jointPosition, ik.endPosition, hinge));
+        // The hand flat on the floor, palm down, pointing on the way the forearm reaches. Carried on along the forearm's line it pointed
+        // into the floor, and the elbow's hinge rolled it palm up: the crawl's hands looked backwards (you, 2026-12-01). A hand's palm
+        // faces along its bone's X (the left hand's +X, the right's -X), so its front is set from the way the palm is to face.
+        const glm::vec3 forearm = ik.endPosition - ik.jointPosition;
+        glm::vec3 along = forearm - glm::vec3(0.0f, forearm.y, 0.0f);
+        along = glm::length(along) > 1e-4f ? glm::normalize(along) : facing;
+        const glm::vec3 palmFront = glm::cross(along, glm::vec3(0.0f, side == kLeft ? -1.0f : 1.0f, 0.0f));
         m_pose.SetGlobal(m_skeleton, m_rig.hand[side],
-                         SegmentFrame(m_rig.hand[side], ik.endPosition,
-                                      ik.endPosition + (ik.endPosition - ik.jointPosition), hinge));
+                         SegmentFrame(m_rig.hand[side], ik.endPosition, ik.endPosition + along, glm::cross(along, palmFront)));
     }
 }
 
@@ -3792,6 +3823,7 @@ void PlayerBody::PushToScene(Scene& scene)
         // the bone only.
         transform->scale = glm::vec3(1.0f, part.bindLength > 1e-4f ? length / part.bindLength : 1.0f, 1.0f);
     }
+    PushSuit(scene);
 }
 
 void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView& view,
@@ -3801,6 +3833,7 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
     {
         return;
     }
+    UpdateGrip(dt);
     // A dead body is not posed, it falls. Everything below this is animation, and animation is what
     // stops when somebody dies.
     if (m_ragdoll.Active())
@@ -4260,8 +4293,403 @@ std::vector<Entity> PlayerBody::LeaveCorpse(Scene& scene, glm::vec3& middle) con
         left.push_back(piece);
         sum += copy.position;
     }
+    // The suit's pieces: a rigid one where it is; a bent one frozen as it is now, in a mesh of its own (its own is bent every frame).
+    static int s_corpses = 0;
+    for (const SuitPiece& piece : m_suit)
+    {
+        const Transform* where = scene.GetTransform(piece.entity);
+        const MeshRenderer* renderer = scene.GetMeshRenderer(piece.entity);
+        if (where == nullptr || renderer == nullptr || !renderer->visible)
+        {
+            continue;
+        }
+        MeshHandle mesh = renderer->mesh;
+        if (piece.bone == kInvalidBone && m_meshes != nullptr && !m_suitSkinning.empty())
+        {
+            MeshData frozen = piece.coloured;
+            AABB bounds;
+            SkinSuitPiece(piece, where->position, frozen.vertices, bounds);
+            mesh = m_meshes->Upload(frozen, "corpse_suit_" + std::to_string(s_corpses++));
+        }
+        left.push_back(scene.CreateMeshEntity("corpse", *where, mesh, renderer->material));
+        sum += where->position;
+    }
     middle = left.empty() ? glm::vec3(0.0f) : sum / static_cast<float>(left.size());
     return left;
+}
+
+// --- The crew suit -------------------------------------------------------------------------------------------------------------------
+void PlayerBody::BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& suit)
+{
+    m_meshes = &meshes;
+    // Its bones, by name, as this skeleton's.
+    m_suitBones.assign(suit.bones.size(), kInvalidBone);
+    for (size_t i = 0; i < suit.bones.size(); ++i)
+    {
+        m_suitBones[i] = m_skeleton.Find(suit.bones[i]);
+    }
+    // The pose it was modelled in: the rest pose with each upper arm turned out (about the way the body faces) and each leg a little
+    // apart, the pelvis where it stands -- and each bone's frame there undone, so a piece is carried from it to wherever the bone is.
+    Pose bind = m_pose;
+    bind.ResetToBind(m_skeleton);
+    const float sideSign[2] = {-1.0f, 1.0f};
+    for (int side = 0; side < 2; ++side)
+    {
+        Transform& arm = bind.Local(m_rig.upperArm[side]);
+        arm.rotation = glm::angleAxis(sideSign[side] * glm::radians(suit.armDegrees), glm::vec3(0.0f, 0.0f, 1.0f)) * arm.rotation;
+        Transform& leg = bind.Local(m_rig.upperLeg[side]);
+        leg.rotation = glm::angleAxis(sideSign[side] * glm::radians(suit.legDegrees), glm::vec3(0.0f, 0.0f, 1.0f)) * leg.rotation;
+    }
+    bind.ComputeGlobals(m_skeleton, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, Ratio::kPelvisHeight * m_rig.height, 0.0f)));
+    m_suitBind.resize(static_cast<size_t>(m_skeleton.BoneCount()));
+    m_suitInverseBind.resize(m_suitBind.size());
+    for (int b = 0; b < m_skeleton.BoneCount(); ++b)
+    {
+        m_suitBind[static_cast<size_t>(b)] = bind.Global(static_cast<BoneIndex>(b));
+        m_suitInverseBind[static_cast<size_t>(b)] = glm::inverse(m_suitBind[static_cast<size_t>(b)]);
+    }
+    static int s_bodies = 0;
+    const int self = s_bodies++;
+    const std::string look = m_suitLook.Key();
+    for (const SuitPartAsset& part : suit.parts)
+    {
+        SuitPiece piece;
+        piece.asset = &part;
+        const Material material = SuitMaterial(part, m_suitLook, *m_textures);
+        if (part.bone >= 0 && static_cast<size_t>(part.bone) < m_suitBones.size())
+        {
+            // (Rigid: one mesh for every body in the same look -- Upload gives back the one already made under its name.)
+            piece.bone = m_suitBones[static_cast<size_t>(part.bone)];
+            piece.mesh = meshes.Upload(SuitMesh(suit, part, m_suitLook), "suit_" + part.name + "_" + look);
+        }
+        else
+        {
+            piece.coloured = SuitMesh(suit, part, m_suitLook);
+            piece.mesh = meshes.CreateDynamic(piece.coloured, "suit_" + part.name + "_" + std::to_string(self));
+        }
+        piece.entity = scene.CreateMeshEntity("suit_" + part.name, Transform{}, piece.mesh, material);
+        // Nobody sees their own helmet from inside it, nor the seal under it.
+        piece.hiddenInFirstPerson = piece.bone == m_rig.head || piece.bone == m_rig.neck || part.name == "NeckGaiter";
+        m_suit.push_back(std::move(piece));
+    }
+    m_suitPrinted.clear();
+    PrintSuit(scene);
+    PRED_LOG_INFO(Animation, "Player body: the crew suit, {} pieces", m_suit.size());
+}
+
+void PlayerBody::SetSuitPrint(Scene& scene, const std::string& name, int number)
+{
+    char text[8];
+    std::snprintf(text, sizeof(text), "%02d", std::clamp(number, 0, 99));
+    if (name == m_suitName && text == m_suitNumber)
+    {
+        return;
+    }
+    m_suitName = name;
+    m_suitNumber = text;
+    PrintSuit(scene);
+}
+
+void PlayerBody::SetLampLit(Scene& scene, bool lit)
+{
+    if (lit == m_lampLit)
+    {
+        return;
+    }
+    m_lampLit = lit;
+    for (const SuitPiece& piece : m_suit)
+    {
+        if (piece.asset->finish != SuitPartAsset::Finish::Lit)
+        {
+            continue;
+        }
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(piece.entity))
+        {
+            renderer->material.emissive = lit ? glm::vec3(3.2f, 3.1f, 2.8f) : glm::vec3(0.0f);
+        }
+    }
+}
+
+void PlayerBody::PrintSuit(Scene& scene)
+{
+    // Each printed patch's print: the company's mark, this wearer's name, their crew number.
+    if (m_textures == nullptr)
+    {
+        return;
+    }
+    const std::string printed = m_suitName + "|" + m_suitNumber;
+    if (printed == m_suitPrinted)
+    {
+        return;
+    }
+    m_suitPrinted = printed;
+    for (const SuitPiece& piece : m_suit)
+    {
+        const std::string& print = piece.asset->print;
+        MeshRenderer* renderer = print.empty() ? nullptr : scene.GetMeshRenderer(piece.entity);
+        if (renderer == nullptr)
+        {
+            continue;
+        }
+        const std::string& text = print == "name" ? m_suitName : print == "number" ? m_suitNumber : std::string();
+        renderer->material.baseColorTexture = SuitPrint(print, text, piece.asset->printAspect, *m_textures);
+    }
+}
+
+bool PlayerBody::SuitPieceShown(const SuitPiece& piece) const
+{
+    if (piece.asset == nullptr || piece.asset->upgrade.empty())
+    {
+        return true;
+    }
+    const auto found = m_suitTiers.find(piece.asset->upgrade);
+    const int tier = found != m_suitTiers.end() ? found->second : 0;
+    return tier >= piece.asset->tierMin && tier <= piece.asset->tierMax;
+}
+
+glm::mat4 PlayerBody::SuitHead() const
+{
+    // The head's turn against the chest, as posed and as modelled; past the limit, eased back to it.
+    constexpr float kMostNod = glm::radians(30.0f);
+    const glm::mat4 chest = m_pose.Global(m_rig.chest);
+    const glm::mat4 head = m_pose.Global(m_rig.head);
+    const glm::mat4 bindChest = glm::inverse(m_suitInverseBind[static_cast<size_t>(m_rig.chest)]);
+    const glm::mat4 bindHead = glm::inverse(m_suitInverseBind[static_cast<size_t>(m_rig.head)]);
+    const glm::mat4 restRelative = glm::inverse(bindChest) * bindHead;
+    const glm::mat4 nowRelative = glm::inverse(chest) * head;
+    glm::quat turn = glm::normalize(glm::quat_cast(glm::mat3(nowRelative)) * glm::inverse(glm::quat_cast(glm::mat3(restRelative))));
+    const float angle = 2.0f * std::acos(std::min(std::abs(turn.w), 1.0f));
+    if (angle > kMostNod)
+    {
+        turn = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), turn.w < 0.0f ? -turn : turn, kMostNod / angle));
+    }
+    glm::mat4 held = glm::mat4_cast(turn * glm::quat_cast(glm::mat3(restRelative)));
+    held[3] = nowRelative[3];
+    return chest * held;
+}
+
+void PlayerBody::SkinSuitPiece(const SuitPiece& piece, const glm::vec3& origin, std::vector<MeshVertex>& out, AABB& bounds) const
+{
+    // A bent piece as the bones have it now, about `origin` (where its entity stands); a glove in it closed first, as far as its hand is.
+    const MeshData* source = &piece.coloured;
+    const SuitPartAsset& part = *piece.asset;
+    if (!part.gripMove.empty() && (m_grip[0] > 0.001f || m_grip[1] > 0.001f))
+    {
+        m_suitGripped.vertices = piece.coloured.vertices;
+        for (size_t v = 0; v < m_suitGripped.vertices.size(); ++v)
+        {
+            if (part.hand[v] == 0)
+            {
+                continue;
+            }
+            const float closed = m_grip[part.hand[v] - 1u];
+            MeshVertex& vertex = m_suitGripped.vertices[v];
+            vertex.position += part.gripMove[v] * closed;
+            vertex.normal = glm::normalize(vertex.normal + part.gripTurn[v] * closed);
+        }
+        source = &m_suitGripped;
+    }
+    SkinMesh(*source, part.weights, m_suitSkinning, out, bounds);
+    for (MeshVertex& vertex : out)
+    {
+        vertex.position -= origin;
+    }
+    bounds.min -= origin;
+    bounds.max -= origin;
+}
+
+void PlayerBody::UpdateGrip(float dt)
+{
+    // What each hand closes on: the weapon in the right and its foregrip in the left, a thing carried in the right, the rungs (or the
+    // ledge) in both; a hand flat on the floor in a crawl, a dead hand, half closed; otherwise open, as a hand hangs.
+    const bool climbing = ArmsAreClimbing();
+    const bool lying = m_ragdoll.Active();
+    float want[2] = {0.0f, 0.0f};
+    want[1] = climbing || m_hasWeapon || m_hasHeldItem ? 1.0f : 0.0f;
+    want[0] = climbing ? 1.0f : m_hasWeapon ? 0.85f * m_supportRejoin : 0.0f;
+    for (int side = 0; side < 2; ++side)
+    {
+        if (lying)
+        {
+            want[side] = 0.45f;
+        }
+        // A hand closes in about a tenth of a second and opens a little slower.
+        const float rate = want[side] > m_grip[static_cast<size_t>(side)] ? 12.0f : 7.0f;
+        m_grip[static_cast<size_t>(side)] += (want[side] - m_grip[static_cast<size_t>(side)]) * std::min(dt * rate, 1.0f);
+    }
+}
+
+void PlayerBody::SuitFrames()
+{
+    // Each bone as the suit takes it now. The trunk, the shoulders, the hands and the feet by their own frames (the head's nod held,
+    // SuitHead). The long bones of each limb -- thigh, shin, upper arm, forearm -- from where their joints are: the way the bone ran
+    // as modelled, swung onto the way it runs now, carried on from the bone above it. Their own frames are the limb solvers' (and the
+    // ragdoll's), with their own ways of setting them -- a thigh's 'up' runs down it, its roll is whatever the solve left -- and a
+    // shin carried by its frame folded up inside the thigh.
+    m_suitFrames.resize(static_cast<size_t>(m_skeleton.BoneCount()));
+    for (int b = 0; b < m_skeleton.BoneCount(); ++b)
+    {
+        m_suitFrames[static_cast<size_t>(b)] = m_pose.Global(static_cast<BoneIndex>(b));
+    }
+    if (m_skeleton.IsValid(m_rig.head))
+    {
+        m_suitFrames[static_cast<size_t>(m_rig.head)] = SuitHead();
+    }
+    const auto at = [](const glm::mat4& m) { return glm::vec3(m[3]); };
+    const auto rotationOf = [](const glm::mat4& m) { return glm::normalize(glm::quat_cast(glm::mat3(m))); };
+    // A bone set turned as \`turn\` from the model, where it is now.
+    const auto setTurned = [&](BoneIndex bone, const glm::quat& turn)
+    {
+        glm::mat4 frame = glm::mat4_cast(glm::normalize(turn * rotationOf(m_suitBind[static_cast<size_t>(bone)])));
+        frame[3] = glm::vec4(at(m_pose.Global(bone)), 1.0f);
+        m_suitFrames[static_cast<size_t>(bone)] = frame;
+    };
+    const auto turnOf = [&](BoneIndex bone)
+    {
+        return glm::normalize(rotationOf(m_suitFrames[static_cast<size_t>(bone)]) * glm::inverse(rotationOf(m_suitBind[static_cast<size_t>(bone)])));
+    };
+    if (m_ragdoll.Active())
+    {
+        // Fallen, every bone's frame is the ragdoll's, pointed at its first child -- the chest's at a shoulder -- and a hand's or a foot's
+        // spun as it may: the suit's trunk was torn round on itself. So the trunk from where its joints are: each piece by the way up it
+        // runs and the way across the hips or the shoulders; the head, the shoulders, the hands and the feet carried as they were
+        // modelled on the bone they hang from.
+        const auto basis = [](glm::vec3 up, glm::vec3 across)
+        {
+            up = glm::normalize(up + glm::vec3(1e-6f));
+            across = across - up * glm::dot(across, up);
+            across = glm::length(across) > 1e-5f ? glm::normalize(across) : glm::vec3(1.0f, 0.0f, 0.0f);
+            return glm::normalize(glm::quat_cast(glm::mat3(across, up, glm::cross(across, up))));
+        };
+        const auto bindAt = [&](BoneIndex bone) { return at(m_suitBind[static_cast<size_t>(bone)]); };
+        const auto nowAt = [&](BoneIndex bone) { return at(m_pose.Global(bone)); };
+        const auto trunk = [&](BoneIndex bone, BoneIndex up, BoneIndex acrossFrom, BoneIndex acrossTo)
+        {
+            if (!m_skeleton.IsValid(bone) || !m_skeleton.IsValid(up) || !m_skeleton.IsValid(acrossFrom) || !m_skeleton.IsValid(acrossTo))
+            {
+                return;
+            }
+            const glm::quat then = basis(bindAt(up) - bindAt(bone), bindAt(acrossTo) - bindAt(acrossFrom));
+            const glm::quat now = basis(nowAt(up) - nowAt(bone), nowAt(acrossTo) - nowAt(acrossFrom));
+            setTurned(bone, now * glm::inverse(then));
+        };
+        trunk(m_rig.pelvis, m_rig.spine, m_rig.upperLeg[0], m_rig.upperLeg[1]);
+        trunk(m_rig.spine, m_rig.chest, m_rig.shoulder[0], m_rig.shoulder[1]);
+        trunk(m_rig.chest, m_rig.neck, m_rig.shoulder[0], m_rig.shoulder[1]);
+        trunk(m_rig.neck, m_rig.head, m_rig.shoulder[0], m_rig.shoulder[1]);
+        if (m_skeleton.IsValid(m_rig.head) && m_skeleton.IsValid(m_rig.neck))
+        {
+            setTurned(m_rig.head, turnOf(m_rig.neck));
+        }
+        for (int side = 0; side < 2; ++side)
+        {
+            if (m_skeleton.IsValid(m_rig.shoulder[side]) && m_skeleton.IsValid(m_rig.chest))
+            {
+                setTurned(m_rig.shoulder[side], turnOf(m_rig.chest));
+            }
+        }
+    }
+    // A bone carried on from the one above: the way it ran as modelled (`then`, in the model) swung onto the way it runs now.
+    const auto carry = [&](BoneIndex bone, BoneIndex parent, const glm::vec3& thenWay, const glm::vec3& nowWay)
+    {
+        const size_t b = static_cast<size_t>(bone);
+        const size_t p = static_cast<size_t>(parent);
+        // How the bone above has turned since the model, and the way this one ran then, turned with it.
+        const glm::quat parentTurn = glm::normalize(glm::quat_cast(glm::mat3(m_suitFrames[p])) * glm::inverse(glm::quat_cast(glm::mat3(m_suitBind[p]))));
+        const glm::vec3 then = parentTurn * glm::normalize(thenWay + glm::vec3(1e-6f));
+        const glm::vec3 now = glm::normalize(nowWay + glm::vec3(1e-6f));
+        // Swung the least way from the one to the other: no turn about its own length that the limb did not make.
+        const glm::quat turn = glm::rotation(then, now) * parentTurn;
+        glm::mat4 frame = glm::mat4_cast(glm::normalize(turn * glm::quat_cast(glm::mat3(m_suitBind[b]))));
+        frame[3] = glm::vec4(at(m_pose.Global(bone)), 1.0f);
+        m_suitFrames[b] = frame;
+    };
+    // A long bone: the way from its joint to the next.
+    const auto carryLimb = [&](BoneIndex bone, BoneIndex child, BoneIndex parent)
+    {
+        if (m_skeleton.IsValid(bone) && m_skeleton.IsValid(child) && m_skeleton.IsValid(parent))
+        {
+            carry(bone, parent, at(m_suitBind[static_cast<size_t>(child)]) - at(m_suitBind[static_cast<size_t>(bone)]),
+                  at(m_pose.Global(child)) - at(m_pose.Global(bone)));
+        }
+    };
+    for (int side = 0; side < 2; ++side)
+    {
+        carryLimb(m_rig.upperLeg[side], m_rig.lowerLeg[side], m_rig.pelvis);
+        carryLimb(m_rig.lowerLeg[side], m_rig.foot[side], m_rig.upperLeg[side]);
+        carryLimb(m_rig.upperArm[side], m_rig.lowerArm[side], m_rig.shoulder[side]);
+        carryLimb(m_rig.lowerArm[side], m_rig.hand[side], m_rig.upperArm[side]);
+        // And the foot, by the way its toes point (its front): the legs' solver turns its frame its own way too, and lying down, a boot
+        // bent between the shin and the foot was wrung round between them.
+        const BoneIndex foot = m_rig.foot[side];
+        if (m_skeleton.IsValid(foot) && m_skeleton.IsValid(m_rig.lowerLeg[side]))
+        {
+            carry(foot, m_rig.lowerLeg[side], -glm::vec3(m_suitBind[static_cast<size_t>(foot)][2]), -glm::vec3(m_pose.Global(foot)[2]));
+        }
+        // (Fallen, a hand and a foot go as they were modelled on the forearm and the shin: the ragdoll's own spin them as it may.)
+        if (m_ragdoll.Active())
+        {
+            if (m_skeleton.IsValid(m_rig.hand[side]) && m_skeleton.IsValid(m_rig.lowerArm[side]))
+            {
+                setTurned(m_rig.hand[side], turnOf(m_rig.lowerArm[side]));
+            }
+            if (m_skeleton.IsValid(foot) && m_skeleton.IsValid(m_rig.lowerLeg[side]))
+            {
+                setTurned(foot, turnOf(m_rig.lowerLeg[side]));
+            }
+        }
+    }
+}
+
+void PlayerBody::PushSuit(Scene& scene)
+{
+    if (m_suit.empty() || m_meshes == nullptr)
+    {
+        return;
+    }
+    const SuitAsset* suit = SharedSuitAsset();
+    SuitFrames();
+    m_suitSkinning.assign(suit->bones.size(), glm::mat4(1.0f));
+    for (size_t i = 0; i < suit->bones.size(); ++i)
+    {
+        const BoneIndex bone = m_suitBones[i];
+        if (m_skeleton.IsValid(bone))
+        {
+            m_suitSkinning[i] = m_suitFrames[static_cast<size_t>(bone)] * m_suitInverseBind[static_cast<size_t>(bone)];
+        }
+    }
+    for (const SuitPiece& piece : m_suit)
+    {
+        Transform* transform = scene.GetTransform(piece.entity);
+        MeshRenderer* renderer = scene.GetMeshRenderer(piece.entity);
+        if (transform == nullptr || renderer == nullptr)
+        {
+            continue;
+        }
+        renderer->visible = m_config.visible && m_shown && SuitPieceShown(piece);
+        renderer->hiddenFromCamera = piece.hiddenInFirstPerson && m_config.hideHead && !m_ragdoll.Active();
+        renderer->blocksSky = false;
+        if (!renderer->visible)
+        {
+            continue;
+        }
+        if (piece.bone != kInvalidBone)
+        {
+            const glm::mat4 carried = m_suitFrames[static_cast<size_t>(piece.bone)] * m_suitInverseBind[static_cast<size_t>(piece.bone)];
+            transform->position = glm::vec3(carried[3]);
+            transform->rotation = glm::normalize(glm::quat_cast(glm::mat3(carried)));
+            transform->scale = glm::vec3(1.0f);
+            continue;
+        }
+        // Bent by the bones, about where the body is: placed at the world's middle, it was left out of the picture wherever that was
+        // out of sight or hidden (the testing area round the middle is hidden from anywhere far off), and the cloth went from every body
+        // away from the middle -- in the ship, in a facility -- leaving its plates and boots hanging in the air.
+        *transform = Transform{};
+        transform->position = m_pose.GlobalPosition(m_rig.pelvis);
+        AABB bounds;
+        SkinSuitPiece(piece, transform->position, m_suitScratch, bounds);
+        m_meshes->UpdateDynamic(piece.mesh, m_suitScratch, bounds);
+    }
 }
 
 void PlayerBody::Revive()
