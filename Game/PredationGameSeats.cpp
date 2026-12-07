@@ -36,6 +36,8 @@ constexpr float kLookDown = glm::radians(60.0f);
 constexpr float kLookUp = glm::radians(55.0f);
 // Everybody seated in the hangar: this long before it sets out.
 constexpr float kSeatedLaunchSeconds = 4.0f;
+constexpr float kBayPumpSeconds = 5.5f;  // the bay's air pumped back into its tanks
+constexpr float kBayAbortSeconds = 3.0f; // and back out of them, when somebody gets up before it is empty
 
 } // namespace
 
@@ -383,6 +385,7 @@ void PredationGame::UpdateSeats(float dt)
         }
     }
 
+    UpdateBayLaunch(dt);
     // The host: everybody up sitting in the hangar's shuttle with the ship over a site, and it sets out on its own.
     if (!IsAuthority())
     {
@@ -408,16 +411,7 @@ void PredationGame::UpdateSeats(float dt)
             BroadcastSeats();
         }
     }
-    int everybody = m_player.State().alive ? 1 : 0;
-    int seated = m_player.State().alive && Seated(LocalPlayerId()) ? 1 : 0;
-    for (const RemotePlayerView& remote : RemotePlayers())
-    {
-        everybody += remote.alive ? 1 : 0;
-        seated += remote.alive && Seated(remote.id) ? 1 : 0;
-    }
-    // (And the briefing watched, or voted past: FIX 753.)
-    const bool ready = m_map == MapChoice::Ship && m_shipReady && !m_cine.Active() && everybody > 0 && seated == everybody &&
-                       Travel::SecondsToOver(m_campaign) <= 0.0f && BriefingWatched();
+    const bool ready = ReadyToLaunch();
     if (!ready)
     {
         m_seatLaunchIn = -1.0f;
@@ -429,11 +423,72 @@ void PredationGame::UpdateSeats(float dt)
         ShareSound("World/terminal_beep", m_ship.Shuttle().Home().position + glm::vec3(0.0f, 1.5f, 0.0f), 0.6f);
         PRED_LOG_INFO(Gameplay, "Everybody is seated: the shuttle sets out in {:.0f} s", kSeatedLaunchSeconds);
     }
-    m_seatLaunchIn -= dt;
-    if (m_seatLaunchIn <= 0.0f)
+    m_seatLaunchIn = std::max(m_seatLaunchIn - dt, 0.0f);
+    // (Not before the bay is empty: UpdateBayLaunch.)
+    if (m_seatLaunchIn <= 0.0f && m_ship.BayPressure() <= 0.0f)
     {
         m_seatLaunchIn = -1.0f;
         LaunchFromShip(LocalPlayerId());
+    }
+}
+
+bool PredationGame::ReadyToLaunch() const
+{
+    int everybody = m_player.State().alive ? 1 : 0;
+    int seated = m_player.State().alive && Seated(LocalPlayerId()) ? 1 : 0;
+    for (const RemotePlayerView& remote : RemotePlayers())
+    {
+        everybody += remote.alive ? 1 : 0;
+        seated += remote.alive && Seated(remote.id) ? 1 : 0;
+    }
+    // (And the briefing watched, or voted past: FIX 753.)
+    return m_map == MapChoice::Ship && m_shipReady && !m_cine.Active() && everybody > 0 && seated == everybody &&
+           Travel::SecondsToOver(m_campaign) <= 0.0f && BriefingWatched();
+}
+
+void PredationGame::UpdateBayLaunch(float dt)
+{
+    // The launch has begun (its cinematic keeps the bay empty: ship_launch's "bay empty"); nothing more to do here.
+    if (m_cine.Active())
+    {
+        m_bayLaunching = false;
+        return;
+    }
+    const glm::vec3 bay = m_ship.Shuttle().Home().position + glm::vec3(0.0f, 2.5f, 0.0f);
+    if (!ReadyToLaunch())
+    {
+        // Somebody up before it was empty: the air back in, and the doors open again once it is full.
+        if (m_bayLaunching)
+        {
+            m_bayLaunching = false;
+            m_ship.PumpBay(false, kBayAbortSeconds);
+            PlayNamed("World/airlock_cycle", bay, 0.8f, 1.1f);
+        }
+        return;
+    }
+    if (!m_bayLaunching)
+    {
+        // Everybody seated: the pressure doors shut and lock.
+        m_bayLaunching = true;
+        m_bayHissIn = 0.0f;
+        m_ship.SealBay();
+        PlayNamed("World/door", ShipMap::ToWorld({0.0f, 1.2f, 3.4f}), 1.0f, 0.8f);
+        PRED_LOG_INFO(Gameplay, "Everybody is seated: the bay is sealed, to be pumped down");
+        return;
+    }
+    // Both shut: the pumps start, and are heard until it is empty.
+    if (m_ship.BayDoorsShut() && m_ship.BayPressure() > 0.0f && !m_ship.BayPumping())
+    {
+        m_ship.PumpBay(true, kBayPumpSeconds);
+    }
+    if (m_ship.BayPumping())
+    {
+        m_bayHissIn -= dt;
+        if (m_bayHissIn <= 0.0f)
+        {
+            m_bayHissIn = 2.3f;
+            PlayNamed("World/airlock_cycle", bay, 0.9f, 0.9f);
+        }
     }
 }
 

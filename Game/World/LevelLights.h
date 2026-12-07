@@ -102,6 +102,9 @@ public:
     // lamps kept ready for a place that changes (an outpost's, each one's own) while the lights made after them stay.
     void Retune(int index, const glm::vec3& at, const glm::vec3& direction, const glm::vec3& colour, float intensity, float range, float inner,
                 float outer, int circuit);
+    // Only how bright a light is, changed: a warning beacon turning. Nothing about where it is or its shadow changes, so nothing kept of
+    // it is thrown away (as Retune must).
+    void SetIntensity(int index, float intensity);
     void Clear(Scene& scene);
     // Every light from `first` on, taken away: the ones a map added after everything else, when that
     // map is rebuilt.

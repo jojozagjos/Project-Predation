@@ -899,6 +899,9 @@ private:
     glm::vec3 m_standFrom{0.0f};
     glm::quat m_standFromTurn{1.0f, 0.0f, 0.0f, 0.0f};
     float m_seatLaunchIn = -1.0f;
+    // The bay being sealed and pumped down for the shuttle to set out (UpdateBayLaunch), and when the pumps were last heard.
+    bool m_bayLaunching = false;
+    float m_bayHissIn = 0.0f;
     Entity m_seatParts[2][kSeats];
     VehicleProp& SeatShuttle();
     // A seat's eye, how it is turned (facing the shuttle's front), and where to stand up from it, as the shuttle is now.
@@ -915,6 +918,12 @@ private:
     void ApplySeatsEvent(const WorldEventMessage& event);
     void ApplySeats(const std::array<uint8_t, kSeats>& seats);
     void UpdateSeats(float dt);
+    // Everybody alive seated in the shuttle, with the ship over a site and the briefing seen: the shuttle sets out.
+    bool ReadyToLaunch() const;
+    // On every machine alike, from the seats everybody shares: while everybody is seated the bay's pressure doors shut and it is
+    // pumped down, and the shuttle sets out once it is empty (you, 2026-12-07: no cutscene for it); anybody getting up, it fills
+    // again.
+    void UpdateBayLaunch(float dt);
     void SeatLook(const glm::vec2& delta, float sensitivity, float vertical);
     bool SeatedCamera(glm::mat4& view, glm::vec3& eye);
     // A player's seat given up (leaving the game, or a newcomer given their number).
@@ -1497,7 +1506,8 @@ private:
     // Why the ship cannot leave the ground just now, or nothing: somebody is not aboard. And whether anybody is in the
     // boarding door's way. Checked by the host before it does either, and by whoever asks, to say why not.
     std::string LeavingBlocked() const;
-    bool DoorwayBlocked() const;
+    // (Or, given another doorway, anybody in that one's way: a bay pressure door's, ShipMap::InBayDoorway.)
+    bool DoorwayBlocked(bool (*inDoorway)(const glm::vec3&) = &ShipMap::InDoorway) const;
     // Whether a region is one the ship itself sets down at (a hub's field) rather than the shuttle.
     bool RegionIsPort(const Body& body, int region) const;
     // Whether a cinematic of the ship on the ground is playing (taking off from a hub, setting down at one).

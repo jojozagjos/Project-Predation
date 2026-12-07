@@ -758,6 +758,25 @@ void PredationGame::CineMarker(const pred::Marker& marker)
         m_missionDocked = true;
         m_shipReady = false; // (that site done with: nobody still sitting sets it out again)
     }
+    else if (marker.name == "bay")
+    {
+        // The shuttle bay sealed and pumped (ShipMap::SealBay): "seal", "out <seconds>", "in <seconds>", or "empty".
+        const std::string what = marker.value.substr(0, marker.value.find(' '));
+        const size_t space = marker.value.find(' ');
+        const float seconds = space != std::string::npos ? std::strtof(marker.value.c_str() + space + 1, nullptr) : 5.0f;
+        if (what == "seal")
+        {
+            m_ship.SealBay();
+        }
+        else if (what == "out" || what == "in")
+        {
+            m_ship.PumpBay(what == "out", seconds);
+        }
+        else if (what == "empty")
+        {
+            m_ship.EmptyBay();
+        }
+    }
     else if (marker.name == "gear")
     {
         // The ship's landing gear, up or down, in a cinematic of taking off or setting down.

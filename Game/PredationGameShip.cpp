@@ -109,6 +109,30 @@ void PredationGame::RegisterShipCommands()
                                             }
                                             m_app->GetConsole().Print("Rebuilt " + args[2] + " in " + args[1] + "; it shows from the next build of it.");
                                         });
+    m_app->GetConsole().RegisterCommand("bay", "The shuttle bay, as the cinematics' markers work it: bay <seal | out <seconds> | in <seconds> | empty>",
+                                        [this](const std::vector<std::string>& args)
+                                        {
+                                            const std::string what = args.size() >= 2 ? args[1] : "";
+                                            const float seconds = args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 5.0f;
+                                            if (what == "seal")
+                                            {
+                                                m_ship.SealBay();
+                                            }
+                                            else if (what == "out" || what == "in")
+                                            {
+                                                m_ship.PumpBay(what == "out", seconds);
+                                            }
+                                            else if (what == "empty")
+                                            {
+                                                m_ship.EmptyBay();
+                                            }
+                                            else
+                                            {
+                                                m_app->GetConsole().PrintError("Usage: bay <seal | out <seconds> | in <seconds> | empty>");
+                                                return;
+                                            }
+                                            m_app->GetConsole().Print("bay " + what + ": " + std::to_string(static_cast<int>(m_ship.BayPressure() * 101.0f)) + " kPa");
+                                        });
     m_app->GetConsole().RegisterCommand("seat_look", "Seated, turn the head as the mouse does: seat_look <yaw degrees, left +> [pitch degrees]",
                                         [this](const std::vector<std::string>& args)
                                         {
@@ -503,8 +527,9 @@ void PredationGame::DrawShipHud()
             }
             else
             {
-                ImGui::TextColored(text, "%s", m_seatLaunchIn >= 0.0f || (seated >= everybody && everybody > 0) ? "Everybody is seated: setting out."
-                                                                                                             : "Board the shuttle in the hangar and take a seat.");
+                ImGui::TextColored(text, "%s", m_bayLaunching ? "Everybody is seated: the bay is being pumped down."
+                                               : m_seatLaunchIn >= 0.0f || (seated >= everybody && everybody > 0) ? "Everybody is seated: setting out."
+                                                                                                                  : "Board the shuttle in the hangar and take a seat.");
                 ImGui::TextDisabled("%d of %d seated. It sets out on its own once everybody is.", seated, everybody);
             }
         }

@@ -1308,6 +1308,167 @@ void ShipMap::UpdateAirlock(Scene& scene, MeshLibrary& meshes, float dt, bool bl
     m_airlock.Show(scene, Pose({0.0f, 0.0f, eased * (KestrelStation::kAirlockTo - KestrelStation::kAirlockFrom + 0.05f)}, 0.0f));
 }
 
+namespace
+{
+// A pressure door's bulkhead (0 forward, 1 aft): its two faces along z.
+void PressureDoorFaces(int which, float& z0, float& z1)
+{
+    z0 = which == 0 ? kBayFront - kWallT : kBayBack;
+    z1 = z0 + kWallT;
+}
+constexpr float kPressureDoorSlide = 2.0f * kDoorHalf + 0.05f;
+constexpr float kPressureDoorSeconds = 1.6f; // heavy: slower than the hatch
+constexpr float kBayRefillSeconds = 5.0f;    // filling again by itself, with no cinematic to say how long
+} // namespace
+
+ModelAsset ShipMap::PressureDoorModel(int which)
+{
+    // A slab inside the bulkhead's thickness (on neither face of it, so it never shares one), a little bigger than the doorway so
+    // its edges are in the wall, with hazard paint across both faces at waist height and a heavy bar along its leading edge.
+    float z0 = 0.0f;
+    float z1 = 0.0f;
+    PressureDoorFaces(which, z0, z1);
+    ModelAsset model;
+    model.name = "pressure_door";
+    const float in0 = z0 + 0.04f;
+    const float in1 = z1 - 0.04f;
+    HullBox(model, "pressure_door", {-kDoorHalf - 0.04f, 0.0f, in0}, {kDoorHalf, kDoorTop + 0.04f, in1}, {0.22f, 0.23f, 0.24f}, 0.55f, 0.6f);
+    // (A hair proud of the slab every way, so no face of it lies in one of the slab's.)
+    HullBox(model, "pressure_door_edge", {kDoorHalf - 0.09f, 0.005f, in0 - 0.005f}, {kDoorHalf + 0.005f, kDoorTop + 0.045f, in1 + 0.005f},
+            {0.15f, 0.15f, 0.16f}, 0.5f, 0.7f);
+    // The hazard band: yellow and black blocks, the same on both faces.
+    const int blocks = 7;
+    const float from = -kDoorHalf + 0.06f;
+    const float to = kDoorHalf - 0.12f;
+    for (int i = 0; i < blocks; ++i)
+    {
+        const float x0 = from + (to - from) * static_cast<float>(i) / blocks;
+        const float x1 = from + (to - from) * static_cast<float>(i + 1) / blocks;
+        const glm::vec3 paint = i % 2 == 0 ? glm::vec3(0.85f, 0.62f, 0.1f) : glm::vec3(0.04f, 0.04f, 0.04f);
+        HullBox(model, "pressure_door_band", {x0, 0.95f, in0 - 0.01f}, {x1, 1.2f, in0}, paint, 0.6f);
+        HullBox(model, "pressure_door_band", {x0, 0.95f, in1}, {x1, 1.2f, in1 + 0.01f}, paint, 0.6f);
+    }
+    return model;
+}
+
+void ShipMap::SealBay()
+{
+    m_baySealed = true;
+    m_bayRate = 0.0f;
+}
+
+void ShipMap::PumpBay(bool out, float seconds)
+{
+    m_baySealed = true;
+    m_bayTarget = out ? 0.0f : 1.0f;
+    m_bayRate = 1.0f / std::max(seconds, 0.1f);
+}
+
+void ShipMap::EmptyBay()
+{
+    m_baySealed = true;
+    m_bayPressure = 0.0f;
+    m_bayTarget = 0.0f;
+    m_bayRate = 0.0f;
+    for (PressureDoor& door : m_pressureDoors)
+    {
+        door.slide = std::min(door.slide, 1.0e-3f); // shut at once (made solid by UpdateBay)
+    }
+}
+
+bool ShipMap::InBayDoorway(const glm::vec3& point)
+{
+    const glm::vec3 local = point - kOrigin;
+    if (local.y < -0.6f || local.y > kDoorTop || std::abs(local.x) > kDoorHalf + 0.35f)
+    {
+        return false;
+    }
+    for (int which = 0; which < 2; ++which)
+    {
+        float z0 = 0.0f;
+        float z1 = 0.0f;
+        PressureDoorFaces(which, z0, z1);
+        if (local.z > z0 - 0.45f && local.z < z1 + 0.45f)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ShipMap::UpdateBay(Scene& scene, MeshLibrary& meshes, float dt, bool blocked, bool settle)
+{
+    if (!m_built)
+    {
+        return;
+    }
+    // Left sealed with nothing to finish it -- a cinematic stopped partway -- it fills again: nobody is shut out of the bay.
+    if (settle && m_baySealed && m_bayRate <= 0.0f)
+    {
+        PumpBay(false, kBayRefillSeconds);
+    }
+    // The pumps: out only while both doors are shut (the interlock), back in whenever asked.
+    if (m_bayRate > 0.0f && (m_bayTarget > m_bayPressure || BayDoorsShut()))
+    {
+        const float step = m_bayRate * dt;
+        m_bayPressure = m_bayTarget > m_bayPressure ? std::min(m_bayPressure + step, m_bayTarget) : std::max(m_bayPressure - step, m_bayTarget);
+        if (m_bayPressure == m_bayTarget)
+        {
+            m_bayRate = 0.0f;
+            // Full again: the doors unlock.
+            if (m_bayPressure >= 1.0f)
+            {
+                m_baySealed = false;
+            }
+        }
+    }
+
+    for (int which = 0; which < 2; ++which)
+    {
+        PressureDoor& door = m_pressureDoors[which];
+        // Open while the bay has air and is not sealed; shutting, it goes back open for anybody in its way rather than shut on them
+        // -- unless the bay has no air, where it is locked shut whatever is in the way.
+        const float before = door.slide;
+        const bool opening = (!m_baySealed && m_bayPressure >= 1.0f) || (blocked && door.slide > 0.0f && m_bayPressure >= 1.0f);
+        door.slide = std::clamp(door.slide + (opening ? dt : -dt) / kPressureDoorSeconds, 0.0f, 1.0f);
+        const bool solid = door.slide <= 0.0f;
+        if (!door.prop.Built() || solid != door.solid)
+        {
+            door.prop.Clear(scene, m_physics);
+            door.prop.Build(scene, meshes, solid ? m_physics : nullptr, std::make_shared<ModelAsset>(PressureDoorModel(which)), Pose(glm::vec3(0.0f)),
+                            m_group, which == 0 ? "ship_pressure_fore_" : "ship_pressure_aft_");
+            door.solid = solid;
+            door.prop.SetHidden(scene, m_showingStage);
+        }
+        else if (before == door.slide)
+        {
+            continue;
+        }
+        const float eased = door.slide * door.slide * (3.0f - 2.0f * door.slide);
+        door.prop.Show(scene, Pose({-eased * kPressureDoorSlide, 0.0f, 0.0f}, 0.0f));
+    }
+
+    // The beacons turn while the bay is sealed: a sweep about once a second, as a rotating lamp's beam goes past.
+    const bool warning = m_baySealed;
+    m_bayBeaconClock = warning ? m_bayBeaconClock + dt : 0.0f;
+    const float sweep = 0.15f + 0.85f * std::pow(0.5f + 0.5f * std::cos(m_bayBeaconClock * glm::two_pi<float>() * 1.1f), 2.0f);
+    for (const Entity beacon : m_bayBeacons)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(beacon))
+        {
+            renderer->visible = !m_showingStage;
+            renderer->material.emissive = warning ? glm::vec3(6.0f, 2.6f, 0.3f) * (0.25f + 0.75f * sweep) : glm::vec3(0.25f, 0.12f, 0.02f);
+        }
+    }
+    if (m_lights != nullptr)
+    {
+        for (const int lamp : m_bayWarnLamps)
+        {
+            m_lights->SetIntensity(lamp, warning ? 16.0f * sweep : 0.0f);
+        }
+    }
+}
+
 void ShipMap::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights)
 {
     if (m_built)
@@ -1373,10 +1534,40 @@ void ShipMap::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, Le
         }
     }
     m_fittingsSet = false;
+    // The bay's warning beacons' lenses, over each pressure door on both sides of it, so the warning is seen from outside the bay too.
+    {
+        const MeshHandle lens = meshes.Upload(Primitives::Box({0.22f, 0.14f, 0.1f}), "ship_bay_beacon");
+        Material amber = Material::Diffuse({1.0f, 0.6f, 0.15f}, 0.3f);
+        amber.emissive = {0.25f, 0.12f, 0.02f};
+        for (int which = 0; which < 2; ++which)
+        {
+            float z0 = 0.0f;
+            float z1 = 0.0f;
+            PressureDoorFaces(which, z0, z1);
+            for (const float z : {z0 - 0.05f, z1 + 0.05f})
+            {
+                const Entity beacon = scene.CreateMeshEntity("ship_bay_beacon", Transform{ToWorld({0.0f, kDoorTop + 0.2f, z})}, lens, amber);
+                if (MeshRenderer* renderer = scene.GetMeshRenderer(beacon))
+                {
+                    renderer->castsShadow = false;
+                }
+                m_bayBeacons.push_back(beacon);
+            }
+        }
+    }
     if (lights != nullptr)
     {
         BuildLamps(scene, meshes, *lights, m_bayFloods);
         m_bayLitOpen = false;
+        // The bay's warning beacons, one over each pressure door, shining into the bay: dark until it is sealed.
+        for (int which = 0; which < 2; ++which)
+        {
+            const float into = which == 0 ? 1.0f : -1.0f;
+            const float z = which == 0 ? kBayFront + 0.2f : kBayBack - 0.2f;
+            m_bayWarnLamps[which] = lights->AddLamp(kOrigin + glm::vec3(0.0f, kDoorTop + 0.45f, z), {0.0f, -0.45f, into}, {1.0f, 0.55f, 0.12f}, 0.0f,
+                                                    14.0f, 70.0f, 120.0f);
+            lights->Bound(m_bayWarnLamps[which], kOrigin + glm::vec3(-kBayHalf, -0.05f, kBayFront), kOrigin + glm::vec3(kBayHalf, kBayTop, kBayBack));
+        }
         // And the outpost's, round where it stands, kept ready and aimed as each outpost has them when the ship
         // is there, off until then. Made now, with the ship's own and before any site's, so a site rebuilt never
         // takes them away.
@@ -2051,7 +2242,8 @@ std::vector<ShipMap::Panel> ShipMap::Panels() const
     panels.push_back({PanelPage::Comms, flat({1.5f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
     // On the port wall aft of the boarding hatch, the hatch's own; and in the bay, beside where the crew come in.
     panels.push_back({PanelPage::Hatch, Pose({-kHalf + 0.05f, kDeck + 1.45f, -5.05f}, -90.0f), {1.0f, 0.62f}});
-    panels.push_back({PanelPage::Bay, Pose({-kBayHalf + 0.05f, kDeck + 1.75f, 7.2f}, -90.0f), {1.4f, 0.8f}});
+    // The bay's beside its forward pressure door, on the bay side, where whoever is going to the shuttle passes it.
+    panels.push_back({PanelPage::Bay, Pose({-2.3f, kDeck + 1.6f, kBayFront + 0.05f}, 0.0f), {1.2f, 0.72f}});
     return panels;
 }
 
@@ -2158,6 +2350,13 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye)
     if (m_airlock.Built())
     {
         m_airlock.SetHidden(scene, stage);
+    }
+    for (PressureDoor& door : m_pressureDoors)
+    {
+        if (door.prop.Built())
+        {
+            door.prop.SetHidden(scene, stage);
+        }
     }
 
     m_shuttle.SetHidden(scene, stage);

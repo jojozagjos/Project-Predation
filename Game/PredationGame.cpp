@@ -2382,6 +2382,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
     {
         PRED_PROFILE_SCOPE("Update: travel");
         UpdateTravel(deltaSeconds);
+        // The shuttle bay's pressure and its doors, through cinematics too (the return fills it again); left sealed by neither a
+        // cinematic nor a launch getting ready, it fills again by itself.
+        m_ship.UpdateBay(m_scene, m_app->GetMeshes(), deltaSeconds, DoorwayBlocked(&ShipMap::InBayDoorway), !m_cine.Active() && !m_bayLaunching);
     }
 
     // --- Input that is sampled per frame, not per tick ------------------------------------------

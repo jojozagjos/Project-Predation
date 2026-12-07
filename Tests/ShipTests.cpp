@@ -157,6 +157,67 @@ TEST_CASE("The shuttle stands on the closed bay doors, which swing down out of i
     }
 }
 
+TEST_CASE("The shuttle bay is sealed before its air is pumped out, and nobody is ever shut out of it", "[ship][bay]")
+{
+    // You, 2026-12-07: the shuttle leaving must never open the ship to space. The bay's pressure doors shut and lock first, it is
+    // pumped down only once they are shut, and they open again only once it is full.
+    Aboard aboard;
+    ShipMap& ship = aboard.ship;
+    const auto run = [&](float seconds, bool blocked, bool settle)
+    {
+        for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f)
+        {
+            ship.UpdateBay(aboard.scene, aboard.meshes, 1.0f / 60.0f, blocked, settle);
+        }
+    };
+    // Through the forward doorway, crew section to bay, at chest height: open or not.
+    const auto through = [&]()
+    {
+        const glm::vec3 from = ShipMap::ToWorld({0.0f, 1.3f, 1.5f});
+        return !aboard.physics.RayCast(from, {0.0f, 0.0f, 1.0f}, 4.0f).hit;
+    };
+    run(0.5f, false, true);
+    CHECK(ship.BayPressure() == 1.0f);
+    CHECK_FALSE(ship.BayLocked());
+    CHECK(through());
+
+    // Sealed and told to pump out: nothing goes until both doors are shut.
+    ship.SealBay();
+    ship.PumpBay(true, 3.0f);
+    run(0.8f, false, false);
+    CHECK(ship.BayPressure() == 1.0f);
+    run(6.0f, false, false);
+    CHECK(ship.BayDoorsShut());
+    CHECK(ship.BayPressure() == 0.0f);
+    CHECK_FALSE(through());
+    // Empty, somebody at the door does not open it.
+    run(1.0f, true, false);
+    CHECK_FALSE(through());
+
+    // Left like that with nothing to finish it, it fills again by itself and the doors open.
+    run(8.0f, false, true);
+    CHECK(ship.BayPressure() == 1.0f);
+    CHECK_FALSE(ship.BayLocked());
+    CHECK(through());
+
+    // Sealed with somebody in the doorway: it does not shut on them, so it is not pumped either.
+    ship.SealBay();
+    ship.PumpBay(true, 3.0f);
+    run(3.0f, true, false);
+    CHECK(ship.BayPressure() == 1.0f);
+    CHECK(through());
+
+    // Coming back: empty at once, then filled.
+    ship.EmptyBay();
+    run(0.1f, false, false);
+    CHECK(ship.BayPressure() == 0.0f);
+    CHECK_FALSE(through());
+    ship.PumpBay(false, 2.0f);
+    run(4.0f, false, false);
+    CHECK(ship.BayPressure() == 1.0f);
+    CHECK(through());
+}
+
 TEST_CASE("No two parts of a vehicle share a surface facing the same way, which would flicker", "[ship][vehicle]")
 {
     // Two faces in one plane, facing the same way and overlapping, are drawn in whichever order the depth test happens to
@@ -165,7 +226,7 @@ TEST_CASE("No two parts of a vehicle share a surface facing the same way, which 
     upgraded.drive = 4;
     upgraded.sensors = 4;
     for (const ModelAsset& model : {ShipMap::HullModel(ShipHullLook{}), ShipMap::HullModel(upgraded), ShipMap::HullModel(upgraded, true), Vehicles::ShuttleModel(),
-                                    Vehicles::BayDoorsModel()})
+                                    Vehicles::BayDoorsModel(), ShipMap::PressureDoorModel(0), ShipMap::PressureDoorModel(1)})
     {
         INFO(model.name);
         for (size_t i = 0; i < model.parts.size(); ++i)

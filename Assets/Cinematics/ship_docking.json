@@ -1,6 +1,6 @@
 {
   "name": "ship_docking",
-  "duration": 23.5,
+  "duration": 29,
   "pauses_gameplay": true,
   "blend_out": 0,
   "loop": false,
@@ -125,7 +125,7 @@
           "ease": "linear"
         },
         {
-          "t": 23.5,
+          "t": 29,
           "position": [
             3.2,
             1.7,
@@ -3094,7 +3094,7 @@
           "ease": "linear"
         },
         {
-          "t": 23.5,
+          "t": 29,
           "position": [
             0,
             0,
@@ -3119,19 +3119,19 @@
       "speed": 1
     },
     {
-      "t": 15.8,
-      "actor": "doors",
-      "clip": "doors_closing",
-      "speed": 1
-    },
-    {
       "t": 0,
       "actor": "shuttle",
       "clip": "ramp_closed",
       "speed": 1
     },
     {
-      "t": 21,
+      "t": 15.8,
+      "actor": "doors",
+      "clip": "doors_closing",
+      "speed": 1
+    },
+    {
+      "t": 26.5,
       "actor": "shuttle",
       "clip": "ramp_opening",
       "speed": 1
@@ -3153,7 +3153,21 @@
       "music": false
     },
     {
-      "t": 21,
+      "t": 21.1,
+      "sound": "World/airlock_cycle",
+      "volume": 0.9,
+      "at": "hangar",
+      "music": false
+    },
+    {
+      "t": 23.4,
+      "sound": "World/airlock_cycle",
+      "volume": 0.9,
+      "at": "hangar",
+      "music": false
+    },
+    {
+      "t": 26.5,
       "sound": "World/ramp",
       "volume": 0.9,
       "at": "shuttle",
@@ -3162,12 +3176,22 @@
   ],
   "markers": [
     {
-      "t": 21.8,
+      "t": 0,
+      "name": "bay",
+      "value": "empty"
+    },
+    {
+      "t": 21.1,
+      "name": "bay",
+      "value": "in 5"
+    },
+    {
+      "t": 27.3,
       "name": "say",
       "value": "docked"
     },
     {
-      "t": 23.2,
+      "t": 28.7,
       "name": "docked",
       "value": ""
     }

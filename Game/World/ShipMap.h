@@ -122,6 +122,33 @@ public:
     bool AirlockOpen() const { return m_airlockOpen; }
     // Where the door's controls are: inside on the wall aft of it, and outside on the hull beside it.
     CinePose AirlockControl(bool inside) const;
+
+    // The shuttle bay is a sealed compartment (you, 2026-12-07: the shuttle leaving must never open the ship to space). A pressure
+    // door in each of its bulkheads -- forward to the crew section, aft to the engine room -- stands open while the bay has air,
+    // and shuts and locks before it is pumped down. The air is pumped back into tanks, never let out; the floor doors open only
+    // once it is gone, and the pressure doors only once it is back. The launch and return cinematics drive it by their markers
+    // (PredationGame::CineMarker, "bay"), so every machine runs it alike.
+    // The pressure doors shut and lock.
+    void SealBay();
+    // Its air pumped out to the tanks over `seconds` (only while both pressure doors are shut), or back in. Back in, the doors
+    // unlock and open once it is full.
+    void PumpBay(bool out, float seconds);
+    // No air in it, the doors shut and locked, now: the shuttle is away, and coming back to it.
+    void EmptyBay();
+    // Each frame: the pressure, the doors sliding (never shutting on anybody in a doorway: `blocked`), the warning beacons
+    // turning while the bay is sealed. With no cinematic running (`settle`), a bay left sealed fills again by itself, so
+    // nobody is ever shut out of it.
+    void UpdateBay(Scene& scene, MeshLibrary& meshes, float dt, bool blocked, bool settle);
+    // Its pressure: 1 a full atmosphere, 0 none.
+    float BayPressure() const { return m_bayPressure; }
+    bool BayLocked() const { return m_baySealed; }
+    bool BayPumping() const { return m_bayRate > 0.0f; }
+    bool BayFilling() const { return m_bayRate > 0.0f && m_bayTarget > m_bayPressure; }
+    bool BayDoorsShut() const { return m_pressureDoors[0].slide <= 0.0f && m_pressureDoors[1].slide <= 0.0f; }
+    // Whether a point is in a pressure door's way, where it shutting would catch somebody.
+    static bool InBayDoorway(const glm::vec3& point);
+    // A pressure door (0 forward, 1 aft): the slab, inside its bulkhead, that slides to port into it to open.
+    static ModelAsset PressureDoorModel(int which);
     // The landing gear, wanted down or up, and the boarding stair, out or in: round the rooms (standing at an outpost) and on the
     // stage (as a cinematic has it). They fold and slide there (UpdateFittings) -- the first time at once.
     void SetGear(bool rooms, bool stage);
@@ -272,6 +299,22 @@ private:
     uint32_t m_group = 0;
     uint32_t m_fieldGroup = 0;
     VehicleProp m_airlock;
+    // The bay's pressure doors (forward, aft): how far open each is, 0 shut to 1, and whether it is solid now (all the way shut).
+    struct PressureDoor
+    {
+        VehicleProp prop;
+        float slide = 1.0f;
+        bool solid = false;
+    };
+    PressureDoor m_pressureDoors[2];
+    float m_bayPressure = 1.0f;
+    float m_bayTarget = 1.0f;
+    float m_bayRate = 0.0f; // of a full atmosphere a second; 0 when the pumps are still
+    bool m_baySealed = false;
+    // Its warning beacons: a lamp over each pressure door into the bay (indices into the level's lights), and their lenses.
+    int m_bayWarnLamps[2] = {-1, -1};
+    std::vector<Entity> m_bayBeacons;
+    float m_bayBeaconClock = 0.0f;
     bool m_airlockOpen = false;
     bool m_airlockSolid = false;
     float m_airlockSlide = 0.0f; // 0 shut, 1 open

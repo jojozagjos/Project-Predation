@@ -1,6 +1,6 @@
 {
   "name": "ship_return_empty",
-  "duration": 17.5,
+  "duration": 23,
   "pauses_gameplay": true,
   "blend_out": 0,
   "loop": false,
@@ -125,7 +125,7 @@
           "ease": "linear"
         },
         {
-          "t": 17.5,
+          "t": 23,
           "position": [
             3.2,
             1.7,
@@ -2254,7 +2254,7 @@
           "ease": "linear"
         },
         {
-          "t": 17.5,
+          "t": 23,
           "position": [
             0,
             0,
@@ -2279,19 +2279,19 @@
       "speed": 1
     },
     {
-      "t": 9.8,
-      "actor": "doors",
-      "clip": "doors_closing",
-      "speed": 1
-    },
-    {
       "t": 0,
       "actor": "shuttle",
       "clip": "ramp_closed",
       "speed": 1
     },
     {
-      "t": 15,
+      "t": 9.8,
+      "actor": "doors",
+      "clip": "doors_closing",
+      "speed": 1
+    },
+    {
+      "t": 20.5,
       "actor": "shuttle",
       "clip": "ramp_opening",
       "speed": 1
@@ -2320,7 +2320,21 @@
       "music": false
     },
     {
-      "t": 15,
+      "t": 15.1,
+      "sound": "World/airlock_cycle",
+      "volume": 0.9,
+      "at": "hangar",
+      "music": false
+    },
+    {
+      "t": 17.4,
+      "sound": "World/airlock_cycle",
+      "volume": 0.9,
+      "at": "hangar",
+      "music": false
+    },
+    {
+      "t": 20.5,
       "sound": "World/ramp",
       "volume": 0.9,
       "at": "shuttle",
@@ -2329,12 +2343,22 @@
   ],
   "markers": [
     {
-      "t": 15.8,
+      "t": 0,
+      "name": "bay",
+      "value": "empty"
+    },
+    {
+      "t": 15.1,
+      "name": "bay",
+      "value": "in 5"
+    },
+    {
+      "t": 21.3,
       "name": "say",
       "value": "docked"
     },
     {
-      "t": 17.2,
+      "t": 22.7,
       "name": "docked",
       "value": ""
     }
@@ -2406,12 +2430,12 @@
       "ease": "out"
     },
     {
-      "t": 16.7,
+      "t": 22.2,
       "value": 0,
       "ease": "linear"
     },
     {
-      "t": 17.5,
+      "t": 23,
       "value": 1,
       "ease": "in"
     }

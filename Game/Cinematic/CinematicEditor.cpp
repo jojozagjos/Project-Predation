@@ -2704,12 +2704,13 @@ void CinematicEditor::DrawInspector(Context& context)
         pred::Marker& marker = cinematic.markers[item];
         ImGui::SeparatorText("Marker");
         timeField(marker.time);
-        changed |= DrawChoice("Does", marker.name, {"say", "hold", "release", "go_to_ship"}, true);
+        changed |= DrawChoice("Does", marker.name, {"say", "hold", "release", "go_to_ship", "bay"}, true);
         changed |= InputString("Value", marker.value);
         const char* help = marker.name == "say"          ? "The intercom says a line: its name in intercom.json."
                            : marker.name == "hold"       ? "The players are held from here, aboard."
                            : marker.name == "release"    ? "The players have their bodies back."
                            : marker.name == "go_to_ship" ? "Everybody back to the ship (not while editing)."
+                           : marker.name == "bay"        ? "The shuttle bay: seal, out <seconds>, in <seconds> or empty (not while editing)."
                                                          : "The game decides what this means.";
         ImGui::TextDisabled("%s", help);
         break;

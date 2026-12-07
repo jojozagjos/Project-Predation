@@ -334,6 +334,14 @@ void LevelLights::Retune(int index, const glm::vec3& at, const glm::vec3& direct
     ++m_generation;
 }
 
+void LevelLights::SetIntensity(int index, float intensity)
+{
+    if (index >= 0 && static_cast<size_t>(index) < m_lights.size())
+    {
+        m_lights[static_cast<size_t>(index)].intensity = intensity;
+    }
+}
+
 void LevelLights::Clear(Scene& scene)
 {
     for (const Light& light : m_lights)

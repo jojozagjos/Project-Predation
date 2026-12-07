@@ -567,7 +567,7 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
 - **Outside:** a new modelled hull (Blender, as the suit is), the drive and sensor upgrades still showing on it, landing legs
   and the boarding stair as now. The filmed ship flights kept, re-checked against the new hull.
 - **Inside:** every room modelled and lived in -- cockpit, ops room, bunks, gear room, galley, engine room.
-- **The bay is a sealed compartment (your note):** behind an interlocked pressure door from the crew section. To launch: everybody
+- ✅ **The bay is a sealed compartment (your note; built 2026-12-07, FIX 922 -- pumped down while everybody sits in the shuttle, no cutscene for it, as you said):** behind an interlocked pressure door from the crew section. To launch: everybody
   in the shuttle, the pressure door shuts and locks, the bay is pumped down -- its air pumped back into tanks, not let out,
   warning lights and the hiss of it, a gauge falling -- and only then do the floor doors open and the shuttle drops out.
   Coming back: in through the floor doors, they shut, the bay fills with air again, and only then does the pressure door

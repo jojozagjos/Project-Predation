@@ -127,7 +127,8 @@ void PredationGame::BuildShipPanels()
 
 void PredationGame::DrawShipPanels()
 {
-    if (m_shipPanels.empty() || m_orderClock - m_shipPanelsDrawnAt < kPanelRedraw ||
+    // (Quicker while the bay is being pumped, so its gauge is seen to fall.)
+    if (m_shipPanels.empty() || m_orderClock - m_shipPanelsDrawnAt < (m_ship.BayPumping() ? 0.1f : kPanelRedraw) ||
         glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach)
     {
         return;
@@ -207,15 +208,27 @@ void PredationGame::DrawShipPanels()
         }
         case ShipMap::PanelPage::Bay:
         {
+            // Its air, which is real: the bay is pumped down to launch and filled again after (ShipMap::PumpBay).
             const bool away = ShuttleFlying();
+            const float air = m_ship.BayPressure();
+            const bool sealed = m_ship.BayLocked();
             int aboard = 0;
             int everybody = 0;
             ShuttleAboard(aboard, everybody);
-            Heading(canvas, "SHUTTLE BAY", "", kSoft);
-            Fitted(canvas, kMargin, first + 2, away ? "SHUTTLE AWAY" : "SHUTTLE DOCKED", away ? kWarn : kText, large);
-            std::snprintf(text, sizeof(text), "CREW IN THE SHUTTLE  %d OF %d", aboard, std::max(everybody, 1));
-            Fitted(canvas, kMargin, first + step + 10, text, kSoft, 1);
-            Fitted(canvas, kMargin, first + 2 * step + 6, away ? "FLOOR DOORS OPEN" : "FLOOR DOORS SHUT", away ? kWarn : kSoft, big);
+            Heading(canvas, "SHUTTLE BAY", sealed ? (m_ship.BayFilling() ? "FILLING" : m_ship.BayPumping() ? "PUMPING DOWN" : "SEALED") : "",
+                    kWarn);
+            std::snprintf(text, sizeof(text), "AIR  %d KPA", static_cast<int>(std::lround(air * 101.0f)));
+            Fitted(canvas, kMargin, first, text, air >= 1.0f ? kGood : kWarn, big);
+            // The gauge: how much of a full atmosphere is in it.
+            const float gaugeY = static_cast<float>(first + step - 4);
+            const float gaugeX1 = static_cast<float>(kPanelWide - kMargin);
+            canvas.Fill(static_cast<float>(kMargin), gaugeY, gaugeX1, gaugeY + 8.0f, kFaint);
+            canvas.Fill(static_cast<float>(kMargin), gaugeY, static_cast<float>(kMargin) + (gaugeX1 - kMargin) * std::clamp(air, 0.0f, 1.0f),
+                        gaugeY + 8.0f, air >= 1.0f ? kGood : kWarn);
+            Fitted(canvas, kMargin, first + 2 * step - 6, sealed ? "PRESSURE DOORS LOCKED" : "PRESSURE DOORS OPEN", sealed ? kWarn : kSoft, 1);
+            std::snprintf(text, sizeof(text), "%s  %d OF %d ABOARD", away ? "SHUTTLE AWAY" : "SHUTTLE DOCKED", aboard, std::max(everybody, 1));
+            Fitted(canvas, kMargin, first + 3 * step - 10, text, away ? kWarn : kText, 1);
+            Fitted(canvas, kMargin, first + 3 * step + 2, away ? "FLOOR DOORS OPEN" : "FLOOR DOORS SHUT", away ? kWarn : kSoft, 1);
             break;
         }
         }

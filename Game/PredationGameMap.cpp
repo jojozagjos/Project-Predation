@@ -1416,15 +1416,15 @@ std::string PredationGame::LeavingBlocked() const
     return outside == 1 ? "Not everybody is aboard: one of the crew is still outside" : "Not everybody is aboard: " + std::to_string(outside) + " of the crew are outside";
 }
 
-bool PredationGame::DoorwayBlocked() const
+bool PredationGame::DoorwayBlocked(bool (*inDoorway)(const glm::vec3&)) const
 {
-    if (m_player.State().alive && ShipMap::InDoorway(m_player.State().position))
+    if (m_player.State().alive && inDoorway(m_player.State().position))
     {
         return true;
     }
     for (const RemotePlayerView& remote : RemotePlayers())
     {
-        if (remote.alive && ShipMap::InDoorway(remote.position))
+        if (remote.alive && inDoorway(remote.position))
         {
             return true;
         }
