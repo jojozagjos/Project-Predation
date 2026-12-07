@@ -154,6 +154,26 @@ glm::mat4 SegmentMatrix(const glm::vec3& a, const glm::vec3& b, const glm::vec3&
     return glm::translate(glm::mat4(1.0f), a) * glm::mat4_cast(AlignYWithRoll(b - a, front));
 }
 
+// A foot's frame at the ankle: its toes along its -Z and its top (`up`, about) its +Y -- as a foot stood on the ground is, turned
+// with the body. Placed as a limb bone instead (its +Y down the toes), swimming, sitting, climbing and on a ladder, the boot drawn
+// by it was a quarter turn out: its toes pointing down or up out of the water (you, 2026-12-01: the feet look wrong swimming).
+glm::mat4 FootFrame(const glm::vec3& at, const glm::vec3& toes, const glm::vec3& up)
+{
+    const glm::vec3 back = -glm::normalize(toes + glm::vec3(1e-6f));
+    glm::vec3 top = up - back * glm::dot(up, back);
+    if (glm::length(top) < 1e-4f)
+    {
+        top = glm::vec3(0.0f, 1.0f, 0.0f) - back * back.y;
+        if (glm::length(top) < 1e-4f)
+        {
+            top = glm::vec3(0.0f, 0.0f, 1.0f) - back * back.z;
+        }
+    }
+    top = glm::normalize(top);
+    glm::mat4 frame(glm::vec4(glm::cross(top, back), 0.0f), glm::vec4(top, 0.0f), glm::vec4(back, 0.0f), glm::vec4(at, 1.0f));
+    return frame;
+}
+
 // How long the support hand takes to get back to wherever it belongs after a reload has finished
 // with it. On a weapon that is the handguard; lying down it is the floor. A hand that is holding
 // something is placed rather than smoothed, because it is rigidly attached to it, so this is the
@@ -2646,6 +2666,15 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
                         glm::translate(glm::mat4(1.0f), -ik.endPosition) * handFrame;
         }
         m_pose.SetGlobal(m_skeleton, m_rig.hand[side], handFrame);
+        // The palm on the weapon: the trigger hand's against the right of the grip, the support hand's up under the handguard and
+        // a little round its side. Only the right hand's frame turned it so: the left glove held the handguard with the back of
+        // its hand (you, 2026-12-01). (Not while a reload's clip turns the wrist its own way.)
+        if (!handAuthored[side])
+        {
+            const float sure = side == kLeft ? glm::smoothstep(0.0f, 1.0f, m_supportRejoin) : 1.0f;
+            m_palmFace[static_cast<size_t>(side)] =
+                glm::normalize(side == kRight ? -weaponRight : weaponUp + weaponRight * 0.45f) * sure;
+        }
     }
 
     return true;
@@ -2684,6 +2713,7 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
     // hand let go of it the moment the player lay down.
     // (How far the hands are into a climb, m_mantleFade and m_ladderFade: UpdateClimbFades, every frame.)
     const bool holding = m_hasWeapon;
+    m_palmFace = {glm::vec3(0.0f), glm::vec3(0.0f)};
 
     // How far through a reload the hands are. The weapon's own movement through one is the model's
     // "reload" clip; this is what the support hand follows, which no clip can do because a clip
@@ -2748,6 +2778,11 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
     if (m_ladderFade > 0.001f)
     {
         UpdateLadderArms(state, m_ladderFade);
+    }
+    const float climbing = std::max(m_mantleFade, m_ladderFade);
+    for (glm::vec3& palm : m_palmFace)
+    {
+        palm *= 1.0f - std::clamp(climbing, 0.0f, 1.0f);
     }
 }
 
@@ -2891,6 +2926,11 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
         roll = glm::cross(unit, swing * up);
     }
     m_pose.SetGlobal(m_skeleton, m_rig.hand[kRight], SegmentFrame(m_rig.hand[kRight], ik.endPosition, palm, roll));
+    // Its palm turned to the thing -- every item sits off to the palm's side, the hand holding it by its edge -- and a little up
+    // under it, the fingers closing over it. (Turned up alone, the palm lay open beside a device held up in front of you.)
+    const glm::vec3 toItem = m_heldItemTransform.position - palm;
+    const glm::vec3 side = glm::dot(toItem, toItem) > 1e-6f ? glm::normalize(toItem) : -yawRight;
+    m_palmFace[kRight] = glm::normalize(side + up * 0.3f);
 }
 
 void PlayerBody::UpdateMantleArms(const PlayerState& state, float weight)
@@ -3044,9 +3084,7 @@ void PlayerBody::UpdateMantleLegs(const PlayerState& state, float weight)
                          SegmentFrame(m_rig.upperLeg[side], hip, ik.jointPosition, hinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerLeg[side],
                          SegmentFrame(m_rig.lowerLeg[side], ik.jointPosition, ik.endPosition, hinge));
-        m_pose.SetGlobal(m_skeleton, m_rig.foot[side],
-                         SegmentFrame(m_rig.foot[side], ik.endPosition, ik.endPosition + forward * 0.1f,
-                                      glm::vec3(0.0f, 1.0f, 0.0f)));
+        m_pose.SetGlobal(m_skeleton, m_rig.foot[side], FootFrame(ik.endPosition, forward, glm::vec3(0.0f, 1.0f, 0.0f)));
     }
 }
 
@@ -3156,8 +3194,7 @@ void PlayerBody::UpdateLadderLegs(const PlayerState& state, float weight)
         const glm::vec3 hinge = glm::cross(ik.jointPosition - hip, ik.endPosition - ik.jointPosition);
         m_pose.SetGlobal(m_skeleton, m_rig.upperLeg[side], SegmentFrame(m_rig.upperLeg[side], hip, ik.jointPosition, hinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerLeg[side], SegmentFrame(m_rig.lowerLeg[side], ik.jointPosition, ik.endPosition, hinge));
-        m_pose.SetGlobal(m_skeleton, m_rig.foot[side],
-                         SegmentFrame(m_rig.foot[side], ik.endPosition, ik.endPosition + forward * 0.1f, glm::vec3(0.0f, 1.0f, 0.0f)));
+        m_pose.SetGlobal(m_skeleton, m_rig.foot[side], FootFrame(ik.endPosition, forward, glm::vec3(0.0f, 1.0f, 0.0f)));
     }
 }
 
@@ -3319,6 +3356,8 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         const glm::vec3 palmFront = glm::cross(along, glm::vec3(0.0f, side == kLeft ? -1.0f : 1.0f, 0.0f));
         m_pose.SetGlobal(m_skeleton, m_rig.hand[side],
                          SegmentFrame(m_rig.hand[side], ik.endPosition, ik.endPosition + along, glm::cross(along, palmFront)));
+        // (Set surely as well, for the suit: the frame's roll is eased in over frames, and came round palm down on one side only.)
+        m_palmFace[static_cast<size_t>(side)] = glm::vec3(0.0f, -1.0f, 0.0f) * m_crawlHandReturn;
     }
 }
 
@@ -3384,29 +3423,47 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
         // them. A foot on the ground is on the ground; the leg above it takes up the difference.
         // The plant is given up when the foot has to reach too far for it, which is what turning
         // far enough on the spot does, and a step re-establishes it anyway.
+        //
+        // Stopping, each foot stays where the stride left it -- not slid back under the hips, which is what it did (you, 2026-12-01: the
+        // legs drift back to where they were) -- and one left out of place steps there, one foot at a time, as a person settles.
+        float settleLift = 0.0f;
         if (!walking && m_flatness < 0.5f)
         {
-            const glm::vec2 fromRest{foot.plant.x - rest.x, foot.plant.z - rest.z};
-            if (!foot.holding || glm::length(fromRest) > legSpan * 0.42f)
+            if (!foot.holding)
             {
-                foot.plant = rest;
+                foot.plant = glm::vec3(foot.position.x, rest.y, foot.position.z);
                 foot.holding = true;
-                // And the surface under it is asked about again, because the foot has just been put
-                // somewhere else. A foot keeps the height it landed at so that its target does not
-                // snap up and down the edge of a ledge; here it has deliberately moved, and keeping
-                // the old height means standing on a slope with one foot at the height of a
-                // different part of it. Turning on the spot on a ramp is where it showed: the foot
-                // slid across the slope and kept the height of where it used to be, so one leg
-                // hung in the air and the other went into the ground.
-                foot.standing = false;
+            }
+            const glm::vec2 fromRest{foot.plant.x - rest.x, foot.plant.z - rest.z};
+            const bool otherStepping = m_feet[static_cast<size_t>(1 - side)].settle >= 0.0f;
+            if (foot.settle < 0.0f && !otherStepping && glm::length(fromRest) > m_config.settleDistance * m_rig.height)
+            {
+                foot.settle = 0.0f;
+                foot.swingFrom = foot.plant;
+            }
+            if (foot.settle >= 0.0f)
+            {
+                foot.settle = std::min(foot.settle + dt / std::max(m_config.settleTime, 0.05f), 1.0f);
+                foot.plant = glm::mix(foot.swingFrom, rest, glm::smoothstep(0.0f, 1.0f, foot.settle));
+                settleLift = std::sin(foot.settle * glm::pi<float>()) * m_config.stepHeight * 0.6f;
+                if (foot.settle >= 1.0f)
+                {
+                    foot.settle = -1.0f;
+                    // And the surface under it is asked about again, because the foot has just been put somewhere else. A foot keeps
+                    // the height it landed at so that its target does not snap up and down the edge of a ledge; here it has
+                    // deliberately moved, and keeping the old height means standing on a slope with one foot at the height of a
+                    // different part of it (turning on the spot on a ramp: one leg hung in the air and the other went into the ground).
+                    foot.standing = false;
+                }
             }
             target = glm::vec3(foot.plant.x, rest.y, foot.plant.z);
         }
         else
         {
             foot.holding = false;
+            foot.settle = -1.0f;
         }
-        float lift = 0.0f;
+        float lift = settleLift;
         // Where this foot goes while the body is up on its side, following its own hip instead of
         // the floor. Kept apart from the ground trace below, which answers where the floor is, not
         // how far above it a rolling body has taken the foot.
@@ -3453,8 +3510,9 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
             }
             target = glm::mix(rest, target, gait);
         }
-        else
+        else if (!foot.holding)
         {
+            // (A held foot keeps its plant: set to the rest spot every frame, it never held at all.)
             foot.plant = rest;
         }
         foot.inSwing = inSwing;
@@ -4173,7 +4231,7 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         const float kicking = glm::smoothstep(0.0f, 0.3f, legKey.x + 0.97f);
         const glm::vec3 pointed = glm::normalize(glm::mix(-up, front * 0.3f + right * (sideSign * 0.8f) - up * 0.2f, kicking));
         const glm::vec3 toes = glm::normalize(glm::mix(front, pointed, m_swimStroking));
-        m_pose.SetGlobal(m_skeleton, m_rig.foot[side], SegmentFrame(m_rig.foot[side], leg.endPosition, leg.endPosition + toes * 0.1f, kneeHinge));
+        m_pose.SetGlobal(m_skeleton, m_rig.foot[side], FootFrame(leg.endPosition, toes, up + front));
         FootState& placed = m_feet[static_cast<size_t>(side)];
         placed.position = placed.plant = placed.swingFrom = leg.endPosition;
         placed.planted = false;
@@ -4254,7 +4312,7 @@ void PlayerBody::UpdateSit(const PlayerView& view)
         const glm::vec3 kneeHinge = glm::cross(leg.jointPosition - hip, leg.endPosition - leg.jointPosition);
         m_pose.SetGlobal(m_skeleton, m_rig.upperLeg[side], SegmentFrame(m_rig.upperLeg[side], hip, leg.jointPosition, kneeHinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerLeg[side], SegmentFrame(m_rig.lowerLeg[side], leg.jointPosition, leg.endPosition, kneeHinge));
-        m_pose.SetGlobal(m_skeleton, m_rig.foot[side], SegmentFrame(m_rig.foot[side], leg.endPosition, leg.endPosition + front * 0.12f, kneeHinge));
+        m_pose.SetGlobal(m_skeleton, m_rig.foot[side], FootFrame(leg.endPosition, front, up));
         FootState& placed = m_feet[static_cast<size_t>(side)];
         placed.position = placed.plant = placed.swingFrom = leg.endPosition;
         placed.planted = false;
@@ -4449,8 +4507,11 @@ bool PlayerBody::SuitPieceShown(const SuitPiece& piece) const
 
 glm::mat4 PlayerBody::SuitHead() const
 {
-    // The head's turn against the chest, as posed and as modelled; past the limit, eased back to it.
-    constexpr float kMostNod = glm::radians(30.0f);
+    // The head's turn against the chest, as posed and as modelled; past the limit, eased back to it. The limit is for the chin going
+    // down, where the helmet's jaw meets the chest; looking up (or round) takes it away from the chest, and is let go much further
+    // (held to thirty degrees every way, the head hardly seemed to turn: you, 2026-12-01).
+    constexpr float kMostDown = glm::radians(45.0f);
+    constexpr float kMostOther = glm::radians(75.0f);
     const glm::mat4 chest = m_pose.Global(m_rig.chest);
     const glm::mat4 head = m_pose.Global(m_rig.head);
     const glm::mat4 bindChest = glm::inverse(m_suitInverseBind[static_cast<size_t>(m_rig.chest)]);
@@ -4458,10 +4519,17 @@ glm::mat4 PlayerBody::SuitHead() const
     const glm::mat4 restRelative = glm::inverse(bindChest) * bindHead;
     const glm::mat4 nowRelative = glm::inverse(chest) * head;
     glm::quat turn = glm::normalize(glm::quat_cast(glm::mat3(nowRelative)) * glm::inverse(glm::quat_cast(glm::mat3(restRelative))));
-    const float angle = 2.0f * std::acos(std::min(std::abs(turn.w), 1.0f));
-    if (angle > kMostNod)
+    if (turn.w < 0.0f)
     {
-        turn = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), turn.w < 0.0f ? -turn : turn, kMostNod / angle));
+        turn = -turn;
+    }
+    const float angle = 2.0f * std::acos(std::min(turn.w, 1.0f));
+    // (A turn about the chest's own across-axis the negative way is the chin dropping.)
+    const bool chinDown = turn.x < 0.0f && std::abs(turn.x) > 0.5f * glm::length(glm::vec3(turn.x, turn.y, turn.z));
+    const float most = chinDown ? kMostDown : kMostOther;
+    if (angle > most)
+    {
+        turn = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), turn, most / angle));
     }
     glm::mat4 held = glm::mat4_cast(turn * glm::quat_cast(glm::mat3(restRelative)));
     held[3] = nowRelative[3];
@@ -4625,6 +4693,28 @@ void PlayerBody::SuitFrames()
         if (m_skeleton.IsValid(foot) && m_skeleton.IsValid(m_rig.lowerLeg[side]))
         {
             carry(foot, m_rig.lowerLeg[side], -glm::vec3(m_suitBind[static_cast<size_t>(foot)][2]), -glm::vec3(m_pose.Global(foot)[2]));
+        }
+        // A hand turned about its own length (wrist to fingers, its +Y) till its palm faces the way the hold asked: the left glove's
+        // palm is its frame's +X, the right's its -X. Each hold rolled its hand by its own reckoning, and only one side came out
+        // right (you, 2026-12-01).
+        const BoneIndex hand = m_rig.hand[side];
+        const float sure = glm::length(m_palmFace[static_cast<size_t>(side)]);
+        if (!m_ragdoll.Active() && m_skeleton.IsValid(hand) && sure > 1e-3f)
+        {
+            glm::mat4& frame = m_suitFrames[static_cast<size_t>(hand)];
+            const glm::vec3 along = glm::normalize(glm::vec3(frame[1]));
+            glm::vec3 face = m_palmFace[static_cast<size_t>(side)] / sure;
+            face -= along * glm::dot(face, along);
+            if (glm::length(face) > 0.2f)
+            {
+                const glm::vec3 wanted = glm::normalize(face) * (side == kLeft ? 1.0f : -1.0f);
+                const glm::vec3 mixed = glm::mix(glm::normalize(glm::vec3(frame[0])), wanted, std::min(sure, 1.0f));
+                const glm::vec3 x = glm::length(mixed) > 1e-3f ? mixed : wanted;
+                const glm::vec3 xSquare = glm::normalize(x - along * glm::dot(x, along));
+                frame[0] = glm::vec4(xSquare, 0.0f);
+                frame[1] = glm::vec4(along, 0.0f);
+                frame[2] = glm::vec4(glm::cross(xSquare, along), 0.0f);
+            }
         }
         // (Fallen, a hand and a foot go as they were modelled on the forearm and the shin: the ragdoll's own spin them as it may.)
         if (m_ragdoll.Active())

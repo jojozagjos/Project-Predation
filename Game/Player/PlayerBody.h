@@ -70,6 +70,9 @@ public:
         // And how much of that is left when the body is right down. A crouched foot skims the floor:
         // there is no room under a folded leg to pick it up any further.
         float crouchStepScale = 0.50f;
+        // Stopped with a foot this far from where it stands (of the height), it steps there, taking this long (seconds).
+        float settleDistance = 0.04f;
+        float settleTime = 0.28f;
         float footPlantSmoothing = 22.0f;
         float weaponHandSmoothing = 26.0f;
         // Where the trigger grip sits when a weapon is carried rather than aimed, in the view frame.
@@ -699,6 +702,8 @@ private:
         // ledge as its target crosses it.
         float groundY = 0.0f;
         bool standing = false;
+        // Stopped with this foot out of place, a step to where it stands: how far through (0 to 1), or below 0, not stepping.
+        float settle = -1.0f;
     };
 
     void BuildSkeleton(const PlayerConfig& playerConfig);
@@ -786,6 +791,9 @@ private:
     std::vector<glm::mat4> m_suitBind;        // by this skeleton's bones: the A-pose the suit was modelled in
     std::vector<glm::mat4> m_suitInverseBind; // and undone
     std::vector<glm::mat4> m_suitFrames;      // by this skeleton's bones: as the suit takes them now (SuitFrames)
+    // Which way each hand's palm is to face this frame (the world's way, its length how surely: 0 as the arm left it), set by
+    // whatever is holding the hand -- the weapon, a thing held, the floor crawled on -- and turned to in SuitFrames.
+    std::array<glm::vec3, 2> m_palmFace{};
     std::vector<glm::mat4> m_suitSkinning;  // by the asset's bones, this frame
     std::vector<MeshVertex> m_suitScratch;
     SuitLook m_suitLook = SuitLook::Issued();

@@ -203,7 +203,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     {
         const int next = MissionRules::NextBeaconPart(m_mission);
         at = m_missionPlan.markers.front() + glm::vec3(0.0f, 1.0f, 0.0f);
-        if (next < MissionSpec::kBeaconParts && m_inventory.CountOf(m_beaconItems[static_cast<size_t>(next)]) == 0 && !m_missionProps.CrateSlots().empty())
+        if (next < MissionSpec::kBeaconParts && !CrewCarries(m_beaconItems[static_cast<size_t>(next)]) && !m_missionProps.CrateSlots().empty())
         {
             at = m_missionProps.CrateSlots().front();
         }
@@ -211,7 +211,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     }
     if (m_missionPlan.kind == MissionPlan::Kind::Samples && m_mission.stage == MissionState::Stage::Find)
     {
-        if (m_inventory.CountOf(m_coldItem) == 0)
+        if (!CrewCarries(m_coldItem))
         {
             at = m_missionProps.BenchSpot();
             for (const WorldObjects::Pickup& pickup : m_world.Pickups())
@@ -244,10 +244,11 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     {
         if ((m_mission.plant & MissionState::kFueled) == 0u)
         {
-            at = m_inventory.CountOf(m_fuelItem) > 0 ? m_missionPlan.filler : m_missionPlan.fuelCan;
+            const bool fuelCarried = CrewCarries(m_fuelItem);
+            at = fuelCarried ? m_missionPlan.filler : m_missionPlan.fuelCan;
             for (const WorldObjects::Pickup& pickup : m_world.Pickups())
             {
-                if (m_inventory.CountOf(m_fuelItem) == 0 && pickup.alive && pickup.item == m_fuelItem)
+                if (!fuelCarried && pickup.alive && pickup.item == m_fuelItem)
                 {
                     if (const Transform* where = m_scene.GetTransform(pickup.entity))
                     {
@@ -269,12 +270,12 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     {
         at = m_missionPlan.terminal;
         if (m_mission.stage == MissionState::Stage::Find && m_missionPlan.data == MissionPlan::Data::Damaged && (m_mission.rack & MissionState::kRackBoard) == 0u &&
-            (m_mission.rack & MissionState::kDonorTaken) == 0u && m_inventory.CountOf(m_boardItem) == 0)
+            (m_mission.rack & MissionState::kDonorTaken) == 0u && !CrewCarries(m_boardItem))
         {
             at = m_missionPlan.donor;
         }
         if (m_mission.stage == MissionState::Stage::Find && m_missionPlan.data == MissionPlan::Data::Archive && (m_mission.rack & MissionState::kRackUnit) == 0u &&
-            m_inventory.CountOf(m_copyItem) == 0)
+            !CrewCarries(m_copyItem))
         {
             at = m_missionProps.BenchSpot();
         }

@@ -50,10 +50,15 @@ def build_plates(M):
 def build_harness(M):
     # (The torso only: with the arms out, casting in at the belt hit the arms first.)
     bvh = bvh_masked("SuitHigh", lambda x, y, z: abs(x) < 0.28)
+    # The harness lies on whatever is on top -- the cloth, or the chest and back plates over it -- a little off it, and runs from the belt
+    # at the back (under the pack), over the shoulder, across the chest and down into the belt at the front. (Lifted clear of the
+    # plate everywhere, it stood off the cloth a hand's width round the sides, and stopped short of the belt.)
+    over = bvh_layers([("SuitHigh", lambda x, y, z: abs(x) < 0.28), ("ChestPlate", None), ("BackPlate", None)])
     ax_sh = lambda p: Vector((p.x * 0.2, 0, p.z - (0.2 if p.z > 1.43 else 0.0)))
     for s, side in SIDES:
-        tag(strap("Harness_" + side, bvh, [(s * 0.085, -0.1, 1.43), (s * 0.095, -0.03, 1.49), (s * 0.095, 0.08, 1.46), (s * 0.06, 0.15, 1.37), (-s * 0.02, 0.17, 1.29),
-                                           (-s * 0.07, 0.16, 1.21), (-s * 0.09, 0.15, 1.12)], ax_sh, 0.045, 0.006, 0.028, M["strap"], samples=70), "strap")
+        tag(strap("Harness_" + side, over, [(s * 0.09, -0.15, 1.085), (s * 0.088, -0.14, 1.25), (s * 0.085, -0.1, 1.43), (s * 0.095, -0.03, 1.49),
+                                            (s * 0.09, 0.08, 1.46), (s * 0.045, 0.15, 1.37), (-s * 0.02, 0.17, 1.29), (-s * 0.07, 0.16, 1.21),
+                                            (-s * 0.09, 0.15, 1.085)], ax_sh, 0.045, 0.006, 0.004, M["strap"], samples=90), "strap")
     ring = [(0.22 * math.cos(a), 0.17 * math.sin(a), 1.09) for a in np.linspace(math.pi / 2 + 0.13, math.pi / 2 + 2 * math.pi - 0.13, 48)]
     tag(strap("Belt", bvh, ring, lambda p: Vector((0, 0, p.z)), 0.058, 0.007, 0.004, M["strap"], samples=110), "strap", "pelvis")
 

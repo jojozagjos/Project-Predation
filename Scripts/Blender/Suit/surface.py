@@ -8,12 +8,13 @@
 TEX = r"C:\Dev\Project-Predation\Assets\Textures"
 # By what a part is made of: its texture set, how many times it repeats a metre, how strong its bump is, how much its light and dark
 # shows in the detail.
+# (Coarse and soft enough for the atlas to hold: a weave finer than its texels came out as noise up close.)
 SURFACE = {
-    "SuitCloth": ("suit_fabric", 9.0, 0.35, 0.35), "Pad": ("suit_fabric", 12.0, 0.4, 0.3), "Strap": ("suit_fabric", 22.0, 0.5, 0.3),
-    "Glove": ("glove_rubber", 14.0, 0.4, 0.3), "Rubber": ("glove_rubber", 12.0, 0.35, 0.3), "BootSole": ("glove_rubber", 14.0, 0.4, 0.2),
-    "Hose": ("glove_rubber", 16.0, 0.3, 0.2), "HardShell": ("helmet_composite", 5.0, 0.15, 0.25), "HardDark": ("helmet_composite", 5.0, 0.15, 0.25),
-    "HardAccent": ("helmet_composite", 5.0, 0.15, 0.25), "Tank": ("helmet_composite", 6.0, 0.15, 0.25), "Patch": ("suit_fabric", 30.0, 0.2, 0.15),
-    "Fitting": ("painted_metal", 10.0, 0.2, 0.35),
+    "SuitCloth": ("suit_fabric", 4.0, 0.2, 0.14), "Pad": ("suit_fabric", 5.0, 0.22, 0.12), "Strap": ("suit_fabric", 8.0, 0.25, 0.12),
+    "Glove": ("glove_rubber", 6.0, 0.2, 0.1), "Rubber": ("glove_rubber", 6.0, 0.2, 0.1), "BootSole": ("glove_rubber", 6.0, 0.25, 0.1),
+    "Hose": ("glove_rubber", 8.0, 0.2, 0.1), "HardShell": ("helmet_composite", 3.0, 0.08, 0.1), "HardDark": ("helmet_composite", 3.0, 0.08, 0.1),
+    "HardAccent": ("helmet_composite", 3.0, 0.08, 0.1), "Tank": ("helmet_composite", 3.0, 0.08, 0.1), "Patch": ("suit_fabric", 8.0, 0.1, 0.08),
+    "Fitting": ("painted_metal", 5.0, 0.1, 0.12),
 }
 
 
@@ -130,13 +131,13 @@ def restore_materials():
 
 def build_markings(M):
     # The patches the game prints on (suit_print): the CIRRA logo high on the left chest and on the left sleeve -- the game's own mark,
-    # as its signs draw it (KestrelStation's DrawLogo) -- the wearer's name high on the right chest (both clear of the straps), the
-    # crew number on the helmet. Here only their blank patches; each is its own whole square of its own texture.
+    # as its signs draw it (KestrelStation's DrawLogo) -- the wearer's name high on the right chest (both clear of the straps, and of
+    # the chest plate's rounded edge: out on it, the name's end sank into the plate), the crew number on the helmet. Here only their blank patches; each is its own whole square of its own texture.
     patch = material("Patch", (0.55, 0.55, 0.53), 0.8)
-    cp = plate("ChestPatch", outline(-0.122, 1.375, 0.024, 0.0098, 6.0), Y_, 0.03, 0.4, 0.0006, 0.0014, patch, source="ChestPlate", bevel=0.0005)
+    cp = plate("ChestPatch", outline(-0.104, 1.375, 0.022, 0.0098, 6.0), Y_, 0.03, 0.4, 0.001, 0.0014, patch, source="ChestPlate", bevel=0.0005)
     tag(cp, "hard", "spine")
     cp["suit_print"] = "logo"
-    nt_ = plate("NameTape", outline(0.122, 1.375, 0.024, 0.0098, 6.0), Y_, 0.03, 0.4, 0.0006, 0.0014, patch, source="ChestPlate", bevel=0.0005)
+    nt_ = plate("NameTape", outline(0.104, 1.375, 0.022, 0.0098, 6.0), Y_, 0.03, 0.4, 0.001, 0.0014, patch, source="ChestPlate", bevel=0.0005)
     tag(nt_, "hard", "spine")
     nt_["suit_print"] = "name"
     sp = plate("SleevePatch", outline(0, 1.245, 0.03, 0.022, 5.0, u=Y_, v=Z_), Vector((-1, 0, 0)), 0.2, 0.3, 0.004, 0.0015, patch, post=posed_arm(-1), bevel=0.0005)

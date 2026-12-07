@@ -34,6 +34,16 @@ bool Window::Create(const WindowDesc& desc)
         PRED_LOG_ERROR(Platform, "SDL_CreateWindow failed: {}", SDL_GetError());
         return false;
     }
+    // A size remembered from a larger display (or set by hand) brought down to fit the one it opened on.
+    if (!desc.fullscreen)
+    {
+        int usableWidth = 0;
+        int usableHeight = 0;
+        if (UsableArea(usableWidth, usableHeight) && (desc.width > usableWidth || desc.height > usableHeight))
+        {
+            SetSize(desc.width, desc.height);
+        }
+    }
 
     int pixelWidth = 0;
     int pixelHeight = 0;
@@ -62,34 +72,82 @@ bool Window::IsFullscreen() const
     return m_window != nullptr && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
+bool Window::UsableArea(int& width, int& height) const
+{
+    if (m_window == nullptr)
+    {
+        return false;
+    }
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(m_window);
+    SDL_Rect usable{};
+    if (display == 0 || !SDL_GetDisplayUsableBounds(display, &usable) || usable.w <= 0 || usable.h <= 0)
+    {
+        return false;
+    }
+    width = usable.w;
+    height = usable.h;
+    return true;
+}
+
 void Window::SetSize(int width, int height)
 {
     if (m_window == nullptr)
     {
         return;
     }
-    SDL_SetWindowSize(m_window, std::max(width, 320), std::max(height, 240));
-    // Centred again, so a window made larger does not hang off the bottom of the screen.
-    SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    width = std::max(width, 320);
+    height = std::max(height, 240);
+    // Never larger than the display it is on can show, its title bar included: past that it went off the screen, and its picture
+    // was more than the screen and the graphics card were made for.
+    int usableWidth = 0;
+    int usableHeight = 0;
+    if (UsableArea(usableWidth, usableHeight))
+    {
+        int top = 0;
+        int left = 0;
+        int bottom = 0;
+        int right = 0;
+        SDL_GetWindowBordersSize(m_window, &top, &left, &bottom, &right);
+        width = std::min(width, std::max(usableWidth - left - right, 320));
+        height = std::min(height, std::max(usableHeight - top - bottom, 240));
+    }
+    SDL_SetWindowSize(m_window, width, height);
+    // Centred again on the display it is on, so a window made larger does not hang off the bottom of the screen.
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(m_window);
+    SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED_DISPLAY(display), SDL_WINDOWPOS_CENTERED_DISPLAY(display));
 }
 
-std::vector<std::pair<int, int>> Window::DisplaySizes()
+std::vector<std::pair<int, int>> Window::DisplaySizes() const
 {
     std::vector<std::pair<int, int>> sizes;
-    const SDL_DisplayID display = SDL_GetPrimaryDisplay();
+    const SDL_DisplayID display = m_window != nullptr ? SDL_GetDisplayForWindow(m_window) : SDL_GetPrimaryDisplay();
+    int usableWidth = 1 << 30;
+    int usableHeight = 1 << 30;
+    UsableArea(usableWidth, usableHeight);
     int count = 0;
     SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(display, &count);
     if (modes != nullptr)
     {
         for (int i = 0; i < count; ++i)
         {
-            const std::pair<int, int> size{modes[i]->w, modes[i]->h};
-            if (std::find(sizes.begin(), sizes.end(), size) == sizes.end())
+            // In the window's own units, as its size is set (a display scaled to 150% offers modes in pixels).
+            const float scale = modes[i]->pixel_density > 0.0f ? modes[i]->pixel_density : 1.0f;
+            const std::pair<int, int> size{static_cast<int>(static_cast<float>(modes[i]->w) / scale),
+                                           static_cast<int>(static_cast<float>(modes[i]->h) / scale)};
+            if (size.first <= usableWidth && size.second <= usableHeight && std::find(sizes.begin(), sizes.end(), size) == sizes.end())
             {
                 sizes.push_back(size);
             }
         }
         SDL_free(modes);
+    }
+    // And a few common ones that fit, should the display offer none that do (its full size is never inside the taskbar's space).
+    for (const std::pair<int, int> common : {std::pair<int, int>{1920, 1080}, {1600, 900}, {1366, 768}, {1280, 720}})
+    {
+        if (common.first <= usableWidth && common.second <= usableHeight && std::find(sizes.begin(), sizes.end(), common) == sizes.end())
+        {
+            sizes.push_back(common);
+        }
     }
     std::sort(sizes.begin(), sizes.end(), [](const auto& a, const auto& b)
               { return a.first * a.second > b.first * b.second; });

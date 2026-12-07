@@ -92,11 +92,6 @@ public:
         // Lightning in the deck: how bright the flash is now (0 none) and which way the bolt is (yaw, radians).
         float cloudFlash = 0.0f;
         float cloudBoltYaw = 0.0f;
-        // A picture kept, to dissolve out of: `hold` keeps this frame's (before the finishing touches), `dissolve` lays the kept one
-        // over the picture this much (0 to 1). For a moment the world round the eye is changed for another -- the shuttle coming down
-        // out of space into a site's sky -- so the one runs into the other instead of the one being there and then the other.
-        bool hold = false;
-        float dissolve = 0.0f;
         // The air burning round a craft going into a world's air, seen out of its windows (fs_post_final): how hard it burns (0 none),
         // how nearly it is held closed over everything (0 to 1), and the way it flies in the picture (x, y as the projection has it,
         // -1 to 1; z = 1 when ahead of the eye) -- its tongues stream out from there. Drawn only where the picture looks out past
@@ -194,13 +189,7 @@ private:
     bgfx::UniformHandle m_uLens = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uMood = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFlip = BGFX_INVALID_HANDLE;
-    // The picture kept to dissolve out of (Settings::hold, Settings::dissolve), and whether it has one in it.
-    bgfx::UniformHandle m_sHeld = BGFX_INVALID_HANDLE;
-    bgfx::UniformHandle m_uDissolve = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFire = BGFX_INVALID_HANDLE;
-    bgfx::FrameBufferHandle m_held = BGFX_INVALID_HANDLE;
-    bgfx::TextureHandle m_heldColor = BGFX_INVALID_HANDLE;
-    bool m_heldValid = false;
     bgfx::VertexBufferHandle m_triangle = BGFX_INVALID_HANDLE;
     bgfx::VertexLayout m_layout;
 

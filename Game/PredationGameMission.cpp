@@ -840,6 +840,29 @@ std::string PredationGame::TesterReading(InteractionKind kind, int payload) cons
     return {};
 }
 
+bool PredationGame::CrewCarries(ItemId item) const
+{
+    if (item == kInvalidItem)
+    {
+        return false;
+    }
+    if (m_inventory.CountOf(item) > 0)
+    {
+        return true;
+    }
+    if (m_sessionMode == SessionMode::Host)
+    {
+        const std::vector<RemotePlayerView>& others = RemotePlayers();
+        return std::any_of(others.begin(), others.end(), [&](const RemotePlayerView& other) { return Carries(other.id, item); });
+    }
+    if (m_sessionMode != SessionMode::Client)
+    {
+        return false;
+    }
+    return std::none_of(m_world.Pickups().begin(), m_world.Pickups().end(),
+                        [&](const WorldObjects::Pickup& pickup) { return pickup.alive && pickup.item == item; });
+}
+
 bool PredationGame::CarriesDrive(uint8_t player) const
 {
     if (m_driveItem == kInvalidItem)

@@ -1591,6 +1591,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         {
             avatar->body.Collapse(remote.velocity * 0.5f + glm::vec3(0.0f, 1.0f, 0.0f));
             avatar->collapsed = true;
+            m_fellInSite[remote.id] = m_siteEpoch;
         }
         else if (remote.alive && avatar->collapsed)
         {

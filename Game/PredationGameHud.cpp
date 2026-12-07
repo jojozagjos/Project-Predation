@@ -884,7 +884,7 @@ void PredationGame::DrawPlayerList()
     // One row per player, this machine first. Health as a short bar rather than a number: from
     // across the screen a bar says "hurt" at a glance and a number has to be read.
     const auto row = [](const char* name, float health, bool alive, int pingMs, bool self,
-                        bool spectated)
+                        bool spectated, bool host)
     {
         ImDrawList* list = ImGui::GetWindowDrawList();
         const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -915,8 +915,19 @@ void PredationGame::DrawPlayerList()
             ImGui::TextColored({0.62f, 0.40f, 0.38f, 1.0f}, "down");
         }
 
-        // Everybody's ping, the host's too -- no "host" (you, 2026-11-29; FIX 761): its own is nothing, waiting on nobody.
+        // Everybody's ping (you, 2026-11-29; FIX 761) -- and the host marked "host" again, on everybody's list (you, 2026-12-01): on
+        // its own it had a ping of 0 ms, waiting on nobody, and nobody could tell which of the crew it was. Seen from a client, the
+        // round trip to it after.
         ImGui::SameLine(200.0f);
+        if (host)
+        {
+            ImGui::TextColored({0.62f, 0.72f, 0.86f, 1.0f}, "host");
+            if (pingMs < 0)
+            {
+                return;
+            }
+            ImGui::SameLine();
+        }
         const int ms = std::max(pingMs, 0);
         const ImVec4 colour = ms < 80    ? ImVec4(0.55f, 0.75f, 0.58f, 1.0f)
                               : ms < 180 ? ImVec4(0.82f, 0.76f, 0.50f, 1.0f)
@@ -926,13 +937,13 @@ void PredationGame::DrawPlayerList()
 
     const bool hosting = m_sessionMode == SessionMode::Host;
     row(PlayerName().c_str(), m_player.State().health, m_player.State().alive,
-        hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false);
+        hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false, hosting);
     for (const RemotePlayerView& other : others)
     {
         const bool watched = m_spectating >= 0 && static_cast<int>(other.id) == m_spectating;
         // (The host, seen from a client: the round trip to it.)
         const int ping = !hosting && other.id == 0 ? static_cast<int>(m_client.PingMs()) : static_cast<int>(other.pingMs);
-        row(other.name.c_str(), other.health, other.alive, ping, false, watched);
+        row(other.name.c_str(), other.health, other.alive, ping, false, watched, other.id == 0);
     }
 
     ImGui::End();

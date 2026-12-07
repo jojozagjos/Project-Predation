@@ -190,11 +190,34 @@ Renderer::~Renderer()
     Shutdown();
 }
 
+namespace
+{
+
+// Never a picture past 4K's size, whatever the window: every buffer the frame is drawn through is made this size, and one far larger
+// than the screen asked the graphics card for more than it had (the computer went down: you, 2026-12-06). Past this the picture is
+// stretched to the window instead.
+void FitPictureSize(int& width, int& height)
+{
+    constexpr int kMostWide = 3840;
+    constexpr int kMostHigh = 2160;
+    if (width > kMostWide || height > kMostHigh)
+    {
+        const float fit = std::min(static_cast<float>(kMostWide) / static_cast<float>(width), static_cast<float>(kMostHigh) / static_cast<float>(height));
+        width = std::max(1, static_cast<int>(static_cast<float>(width) * fit));
+        height = std::max(1, static_cast<int>(static_cast<float>(height) * fit));
+    }
+}
+
+} // namespace
+
 bool Renderer::Init(const RendererDesc& desc)
 {
     Impl& impl = *m_impl;
-    impl.width = desc.width;
-    impl.height = desc.height;
+    int width = desc.width;
+    int height = desc.height;
+    FitPictureSize(width, height);
+    impl.width = width;
+    impl.height = height;
     impl.vsync = desc.vsync;
     impl.msaa = desc.msaa;
 
@@ -207,8 +230,8 @@ bool Renderer::Init(const RendererDesc& desc)
     init.vendorId = BGFX_PCI_ID_NONE;
     init.platformData.nwh = desc.nativeWindowHandle;
     init.platformData.ndt = desc.nativeDisplay;
-    init.resolution.width = static_cast<uint32_t>(desc.width);
-    init.resolution.height = static_cast<uint32_t>(desc.height);
+    init.resolution.width = static_cast<uint32_t>(width);
+    init.resolution.height = static_cast<uint32_t>(height);
     init.resolution.reset = impl.ResetFlags();
     init.callback = &impl.callback;
     init.debug = desc.debug;
@@ -223,7 +246,7 @@ bool Renderer::Init(const RendererDesc& desc)
 
     const bgfx::Caps* caps = bgfx::getCaps();
     PRED_LOG_INFO(Render, "Renderer: {} | {}x{} | vsync {} | msaa {} | homogeneousDepth {} | maxTexture {}",
-                  bgfx::getRendererName(caps->rendererType), desc.width, desc.height, desc.vsync, desc.msaa,
+                  bgfx::getRendererName(caps->rendererType), width, height, desc.vsync, desc.msaa,
                   caps->homogeneousDepth, caps->limits.maxTextureSize);
     // (How many of each it can hold: raised past bgfx's own 4096 by the project's build of it, cmake/ports/bgfx.)
     PRED_LOG_INFO(Render, "Renderer limits: {} vertex buffers, {} index buffers, {} dynamic vertex buffers, {} textures, {} draw calls a frame",
@@ -279,6 +302,7 @@ bool Renderer::IsInitialized() const
 void Renderer::Resize(int width, int height)
 {
     Impl& impl = *m_impl;
+    FitPictureSize(width, height);
     if (width <= 0 || height <= 0 || (width == impl.width && height == impl.height))
     {
         return;

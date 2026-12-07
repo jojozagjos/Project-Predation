@@ -1056,6 +1056,7 @@ void PredationGame::ChangeFacility(uint16_t seed)
     ClearBulletHoles();
     ClearFlares();
     ClearCorpses();
+    ++m_siteEpoch;
     RequestNavRebuild();
     PRED_LOG_INFO(Gameplay, "Site {} made in {:.0f} ms ({:.0f} of it the site itself)", seed,
                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
@@ -1216,6 +1217,10 @@ void PredationGame::RespawnLocalPlayer(const glm::vec3& position)
 
 void PredationGame::LeaveCorpse(const PlayerBody& body, uint8_t player)
 {
+    if (const auto fell = m_fellInSite.find(player); fell != m_fellInSite.end() && fell->second != m_siteEpoch)
+    {
+        return;
+    }
     constexpr size_t kMostCorpses = 6;
     if (m_corpses.size() >= kMostCorpses)
     {
@@ -3401,6 +3406,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     {
         m_body.Collapse(m_deathImpulse);
         m_localCollapsed = true;
+        m_fellInSite[LocalPlayerId()] = m_siteEpoch;
         // And the bag goes on the floor. Once, on the frame the player goes down, which is what the
         // collapse latch is already for.
         DropEverything();
@@ -4181,18 +4187,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
             post.cloudFlash = seen.lightning;
             post.cloudBoltYaw = seen.bolt.x;
         }
-        // Through the moment the world round the shuttle is changed for another -- out of space into a site's sky going down, out of
-        // its sky into space coming back up -- the picture before it kept and dissolved out of: on a world with no air to burn round
-        // it (nothing then to hide the change), and under the fire as well, for the windows the fire is thin at.
-        {
-            const bool flying = m_cine.Active();
-            const std::string& name = flying ? m_cine.Playing().name : std::string();
-            const float t = flying ? m_cine.Time() : 0.0f;
-            const float left = flying ? m_cine.Playing().duration - t : 0.0f;
-            // (Going down there is none: the dive comes into the site's sky exactly as it will be there -- SetSpaceSky, DrawSiteGlobe.)
-            post.hold = flying && name == "surface_extraction" && left < 1.2f;
-            post.dissolve = flying && name == "ship_docking" ? 1.0f - glm::smoothstep(0.0f, 1.8f, t) : 0.0f;
-        }
+        // (No picture kept and dissolved out of between the shuttle climbing away from the site and its coming in under the ship: a
+        // cut from the one shot to the next, as between any two. Dissolved, the two were on the screen at once for a second and
+        // more -- you, 2026-12-01: a frame that lingers, double.)
         // The air burning round the shuttle going in (UpdatePlasma): how hard, held closed, and the way it flies in the picture.
         {
             post.fire = glm::length(m_plasmaFlying) > 0.5f ? m_plasmaHeat * m_plasmaHeat : 0.0f;
@@ -4314,8 +4311,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // Aimed in at what is in the middle of the view, from where it is held to the side: so the spot is round the
             // crosshair on whatever wall it is looking at, not always a hand's width off it.
             // (Up close to a mission device, held up by the face: from out at arm's length its spot was a coin on the board.)
-            const glm::vec3 held = torchEye + torchForward * cv_torchReach.Get() + right * 0.10f - glm::vec3(0.0f, 0.10f, 0.0f);
-            const glm::vec3 lens = glm::mix(held, torchEye + glm::vec3(0.0f, 0.06f, 0.0f) - torchForward * 0.1f, DeviceOpen() ? m_deviceBlend : 0.0f);
             float ahead = cv_torchRange.Get();
             float nearest = ahead;
             if (const RayHit hit = m_app->GetPhysics().RayCastStatic(torchEye, torchForward, ahead))
@@ -4329,6 +4324,15 @@ void PredationGame::OnUpdate(double dt, double alpha)
             {
                 nearest = std::min(nearest, hit.distance + 0.3f);
             }
+            // (And the others: a player stood in front of it took the whole beam at full strength and shone -- you, 2026-12-01.)
+            nearest = std::min(nearest, NearestAvatarAlong(torchEye, torchForward, nearest));
+            // Held out in front -- but never past what is nearer than that: there, the light was behind what it lit, and went out (you,
+            // 2026-12-01). Kept a little short of it.
+            constexpr float kClearOf = 0.3f;
+            const float heldOut = std::clamp(std::min(nearest, m_torchNear > 0.0f ? m_torchNear : nearest) - kClearOf, 0.05f, cv_torchReach.Get());
+            const float aside = heldOut / cv_torchReach.Get();
+            const glm::vec3 held = torchEye + torchForward * heldOut + (right * 0.10f - glm::vec3(0.0f, 0.10f, 0.0f)) * aside;
+            const glm::vec3 lens = glm::mix(held, torchEye + glm::vec3(0.0f, 0.06f, 0.0f) - torchForward * 0.1f, DeviceOpen() ? m_deviceBlend : 0.0f);
             // (How close what it lights is, eased: up close, a bright light falling off as the square of the distance turned whatever it
             // was on -- a sign, a note, a label -- to white. Dimmed as it nears, as eyes and cameras do: you, 2026-11-29; FIX 764.)
             m_torchNear = m_torchNear <= 0.0f ? nearest : glm::mix(m_torchNear, nearest, std::min(m_lastFrameSeconds * 6.0f, 1.0f));
@@ -4351,7 +4355,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // (Up close to a device, a hand's breadth off it rather than across a room: a fraction of the light is plenty.)
             // (Gently, and never below about a third: as the square of the distance it all but went out a metre from a wall, and felt
             // broken -- you, 2026-11-30; FIX 798.)
-            const float closeness = std::clamp(0.3f + 0.7f * (m_torchNear / 1.6f), 0.3f, 1.0f);
+            // Dimmed as the square of how far the lens is from what it lights, inside a metre and a half: so the spot stays as bright
+            // up close as across a room, rather than going white on a wall (you, 2026-12-01). (Measured from the lens, drawn back above,
+            // not the eye: from the eye, with the lens out near the wall, it all but went out -- FIX 798.)
+            const float toLit = std::max(m_torchNear - heldOut, kClearOf);
+            const float closeness = std::clamp((toLit * toLit) / (1.5f * 1.5f), 0.03f, 1.0f);
             torch.intensity = cv_torchIntensity.Get() * TorchStrength() * (glm::mix(1.0f, 0.05f, DeviceOpen() ? m_deviceBlend : 0.0f)) * closeness;
             torch.range = cv_torchRange.Get();
             torch.innerAngle = cv_torchInner.Get();

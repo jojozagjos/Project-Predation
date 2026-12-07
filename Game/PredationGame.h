@@ -289,6 +289,11 @@ private:
     };
     std::vector<Corpse> m_corpses;
     int m_nextCorpseId = 1;
+    // Each site made counts one on (ChangeFacility); each player's fall, the site it was on. A body that fell on a site since left
+    // leaves nothing when its player is brought back: the site's bodies were cleared with it, and its corpse was left on the new one
+    // -- where it lay on the old -- the helmet showing through the new site's floor (you, 2026-12-01).
+    int m_siteEpoch = 0;
+    std::map<uint8_t, int> m_fellInSite;
     // Bite wounds, a few ragged variations of a torn crater, made on first use.
     std::vector<MeshHandle> m_biteMeshes;
     // A bite mark on a body, on the face of `part` that looks most upward, towards `near`.
@@ -342,6 +347,9 @@ private:
     // surface, so no bullet hole is left on it. True when it struck a creature.
     bool OnShotResolved(ShotResult& result, const glm::vec3& origin, int shooter);
     float LightAt(const glm::vec3& feet, bool torchOn) const;
+    // How far along a ray (from, unit way) the nearest other player stands, within `within` metres (within when none is): what a
+    // torch beam meets first among the crew, who are not in the physics a ray is cast through.
+    float NearestAvatarAlong(const glm::vec3& from, const glm::vec3& way, float within) const;
     Creature* CreatureForBody(BodyHandle body);
     Creature* CreatureById(uint8_t id);
 
@@ -1081,6 +1089,9 @@ private:
     bool CarriesDrive(uint8_t player) const;
     // Whether somebody has one of these on them (the host's tally for a guest).
     bool Carries(uint8_t player, ItemId item) const;
+    // Whether anybody in the crew carries one: you; the others as the host keeps count of them; or, on a client (which is not told
+    // what the others carry), none of it lying anywhere in the world -- somebody has it.
+    bool CrewCarries(ItemId item) const;
     // What a circuit tester reads off a device's part (Phase 5, diagnosis): empty for a part it reads nothing off.
     std::string TesterReading(InteractionKind kind, int payload) const;
     // The shuttle's tool case: its tools put on its bench (the host, as a mission is laid).

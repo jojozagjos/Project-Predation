@@ -692,7 +692,7 @@ void PredationGame::DrawSettings()
             std::snprintf(current, sizeof(current), "%d x %d", width, height);
             if (ImGui::BeginCombo("##v", current))
             {
-                for (const auto& [w, h] : Window::DisplaySizes())
+                for (const auto& [w, h] : m_app->GetWindow().DisplaySizes())
                 {
                     char label[32];
                     std::snprintf(label, sizeof(label), "%d x %d", w, h);

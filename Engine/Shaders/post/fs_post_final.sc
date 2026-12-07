@@ -15,8 +15,6 @@ uniform vec4 u_postAdapt; // x = the brightness the picture is set for, y = how 
 uniform vec4 u_aoParams; // x = how much the shut-in parts are darkened (0: none)
 uniform vec4 u_postSun;  // xy = where the sun is in the picture (as its texture runs), z = 1 when it is ahead, w = how much it flares
 SAMPLER2D(s_depth, 4);    // the scene's depth, for the air thick with weather to be drawn through
-SAMPLER2D(s_held, 5);     // a picture kept, dissolved out of (PostProcess::Settings::dissolve)
-uniform vec4 u_postDissolve; // x = how much of the kept picture is laid over this one (0: none)
 uniform vec4 u_postFire;     // x = how hard the air burns round the craft (0: none), y = held closed, zw = where it flies, as the texture runs
 uniform vec4 u_postFlip;  // x = 1 when the picture's first row is its bottom; y = 1 to smooth its edges (FXAA)
 uniform mat4 u_aoInvProj; // the picture's projection, back
@@ -181,11 +179,6 @@ void main()
 
 	// (No colour fringe towards the edges any more: it drew things there with red and violet edges.)
 	vec3 color = u_postFlip.y > 0.5 ? Fxaa(uv) : texture2D(s_scene, uv).rgb;
-	// (The world round the eye just changed for another -- out of space into a site's sky: the picture before it, dissolving out.)
-	if (u_postDissolve.x > 0.0)
-	{
-		color = mix(color, texture2D(s_held, uv).rgb, u_postDissolve.x);
-	}
 	// (And softened: nothing is quite sharp through water.)
 	if (water > 0.0)
 	{

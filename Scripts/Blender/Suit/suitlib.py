@@ -234,6 +234,18 @@ def bvh_masked(name, keep):
     return BVHTree.FromPolygons([v.co.copy() for v in me.vertices], polys)
 
 
+def bvh_layers(parts):
+    # The outermost of several surfaces, for laying things onto what is on top: (name, keep or None) each, in the world.
+    verts, polys = [], []
+    for name, keep in parts:
+        ob = bpy.data.objects[name]
+        me = ob.data
+        base = len(verts)
+        verts += [ob.matrix_world @ v.co for v in me.vertices]
+        polys += [tuple(base + i for i in p.vertices) for p in me.polygons if keep is None or keep(*p.center)]
+    return BVHTree.FromPolygons(verts, polys)
+
+
 def onto(bvh, p, axis_point):
     # A surface under a point: cast from well outside, in towards an axis point.
     p = Vector(p)
@@ -261,8 +273,20 @@ def strap(name, bvh, guide, axis_fn, width, thick, lift, mat, samples=60):
         hp, hn = onto(bvh, p, axis_fn(p))
         pts.append(hp + hn * lift)
         nrm.append(hn)
-    for _ in range(3):
-        pts = [pts[0]] + [(pts[i - 1] + pts[i] * 2 + pts[i + 1]) / 4 for i in range(1, len(pts) - 1)] + [pts[-1]]
+    # Smoothed along its length and laid back on the surface, a few times over: a strap is pulled taut, so it bridges a hollow and
+    # rounds a corner rather than following every dip in what is under it (kinked below the chest unit, and where the plates meet the
+    # cloth). Never pushed in under the surface: a point that smoothing took inside is put back on it -- on the outermost surface, cast
+    # in again as it was laid (put on whichever surface was nearest instead, the plate's or the cloth under its edge, it zigzagged).
+    def smoothed(vs):
+        return [vs[0]] + [(vs[i - 1] + vs[i] * 2 + vs[i + 1]) / 4 for i in range(1, len(vs) - 1)] + [vs[-1]]
+    for _ in range(6):
+        for _ in range(3):
+            pts = smoothed(pts)
+            nrm = [n.normalized() for n in smoothed(nrm)]
+        for i, p in enumerate(pts):
+            hp, hn = onto(bvh, p, axis_fn(p))
+            if (p - hp).dot(hn) < lift:
+                pts[i] = hp + hn * lift
     bm = bmesh.new()
     rings = []
     for i, p in enumerate(pts):

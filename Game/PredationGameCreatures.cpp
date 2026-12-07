@@ -791,6 +791,33 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
     return true;
 }
 
+float PredationGame::NearestAvatarAlong(const glm::vec3& from, const glm::vec3& way, float within) const
+{
+    // Each as a standing column about as wide as a person: where the ray passes closest to its middle line, if that is inside it.
+    float nearest = within;
+    for (const auto& avatar : m_avatars)
+    {
+        if (avatar == nullptr || !avatar->built || !avatar->state.alive)
+        {
+            continue;
+        }
+        const glm::vec3 feet = avatar->drawnValid ? avatar->drawn : avatar->state.position;
+        const glm::vec3 middle = feet + glm::vec3(0.0f, 0.9f, 0.0f);
+        const float along = glm::dot(middle - from, way);
+        if (along <= 0.0f || along >= nearest)
+        {
+            continue;
+        }
+        const glm::vec3 closest = from + way * along;
+        const glm::vec2 aside{closest.x - middle.x, closest.z - middle.z};
+        if (glm::length(aside) < 0.4f && std::abs(closest.y - middle.y) < 0.95f)
+        {
+            nearest = std::max(along - 0.3f, 0.0f);
+        }
+    }
+    return nearest;
+}
+
 float PredationGame::LightAt(const glm::vec3& feet, bool torchOn) const
 {
     // Under a roof is dark and under the sky is not. Crude, and right for the level there is: the dark

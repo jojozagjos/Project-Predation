@@ -30,8 +30,9 @@ RAYS = ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmis
 # The light copies' budget (the whole suit about fifteen thousand triangles as issued, a game's crew member): the big soft parts -- the
 # cloth, the hands, the gauntlets, the boots -- remeshed to an even grid of quads this many (as a game's model is built, not the tangle a
 # reducer leaves), every other part reduced to a share of triangles by its size, the helmet's shell (hard and open) by its own.
-QUADS = {"SuitHigh": 1900, "Glove": 1100, "Gauntlet": 170, "Boot": 330}
-TRIS = {"Helmet": 900}
+QUADS = {"SuitHigh": 1900, "Gauntlet": 170, "Boot": 330}
+# (The hands reduced, not remeshed: at the grain a remesh can close, the fingers' gaps closed and two fingers ran into one.)
+TRIS = {"Helmet": 900, "Glove": 2000}
 PER_M2 = 3000
 # How near a part's bake reaches, where the usual reach would catch the next surface: between the fingers, under a thin rim, at a strap's edge.
 CAGE = {"Glove": 0.003, "HelmetJaw": 0.004, "HelmetBrow": 0.004, "VisorGasket": 0.004, "Harness": 0.005, "Belt": 0.005}
@@ -133,6 +134,9 @@ def make_low_one(ob):
         remesh_quads(low, QUADS[kind])
     else:
         decimate_to(low, TRIS.get(kind) or int(np.clip(area(me) * PER_M2, 40, 450)))
+    # Shaded smooth, its hard edges (the plates' rims, the sole's edge) kept sharp: flat, every face showed.
+    low.data.shade_smooth()
+    low.data.set_sharp_from_angle(angle=math.radians(48))
     low["suit_atlas"] = 1 if ob.name == "SuitHigh" else 0
     return low
 
@@ -415,10 +419,10 @@ def distance_weights(co, segs, bones=None, power=6.0):
 # the head; the hose runs from the pack's weights at one end to the head's at the other.
 RIGID = {"head"}
 # (Only half stiff even for a plate: wholly stiff, a plate over a joint -- a thigh pad over the hip -- took a movement halfway between the
-# bones under it and stood off both. The pack, wholly on the back, moves as one box.)
-STIFF = {"HardShell": 0.5, "HardDark": 0.5, "HardAccent": 0.5, "Tank": 1.0, "Fitting": 1.0, "Patch": 0.6, "Pad": 0.3, "Glove": 0.0, "Rubber": 0.3,
+# bones under it and stood off both. A patch follows what it is printed on point by point. The pack and its tanks: one block, on the
+# trunk -- assign_weights.)
+STIFF = {"HardShell": 0.5, "HardDark": 0.5, "HardAccent": 0.5, "Tank": 1.0, "Fitting": 1.0, "Patch": 0.0, "Pad": 0.3, "Glove": 0.0, "Rubber": 0.3,
          "BootSole": 0.6, "Visor": 1.0, "LampLens": 1.0}
-STIFF_PART = {"LP_Pack": 0.9}
 WEIGHTS = {}   # by light piece: (vertices, bones) weights
 
 
@@ -464,16 +468,38 @@ def heat_weights(ob, bones):
     return W
 
 
-def surface_weights(ob, source, stiff):
-    # The weights of the nearest point of `source` (a light piece already weighted), drawn together over the piece by `stiff`.
+def surface_weights(ob, sources, stiff, near=1):
+    # The weights of the nearest point of any of `sources` (light pieces already weighted: the cloth, the plates over it) -- or of the
+    # `near` nearest, the nearer counting the more, for a piece that has to bend evenly along its length -- drawn together over the
+    # piece by `stiff`.
     from mathutils.kdtree import KDTree
-    src_co = vertex_coords(source)
+    src_co = np.concatenate([vertex_coords(src) for src in sources])
+    src_W = np.concatenate([WEIGHTS[src.name] for src in sources])
     tree = KDTree(len(src_co))
     for i, p in enumerate(src_co):
         tree.insert(p, i)
     tree.balance()
-    W = WEIGHTS[source.name][np.array([tree.find(p)[1] for p in vertex_coords(ob)])]
+    if near <= 1:
+        W = src_W[np.array([tree.find(p)[1] for p in vertex_coords(ob)])]
+    else:
+        W = np.zeros((len(ob.data.vertices), src_W.shape[1]), np.float32)
+        for v, p in enumerate(vertex_coords(ob)):
+            found = tree.find_n(p, near)
+            share = np.array([1.0 / max(d, 1e-4) for _, _, d in found], np.float32)
+            W[v] = (share[:, None] * src_W[[i for _, i, _ in found]]).sum(0) / share.sum()
     return stiff * W.mean(0, keepdims=True) + (1.0 - stiff) * W
+
+
+TRUNK = ("pelvis", "spine", "chest")
+
+
+def trunk_only(W):
+    # One set of weights, the trunk's bones' only (the pack would warp with the shoulders and the arms the back's cloth also follows).
+    keep = np.zeros(len(BONES), np.float32)
+    for name in TRUNK:
+        keep[BONES.index(name)] = 1.0
+    w = W.mean(0) * keep
+    return (w / max(float(w.sum()), 1e-9))[None, :]
 
 
 def assign_weights():
@@ -496,8 +522,19 @@ def assign_weights():
         gauntlet = LP.objects["LP_Gauntlet_" + side]
         WEIGHTS[gauntlet.name] = heat_weights(gauntlet, {"lower_arm_" + side, "hand_" + side})
     pack = LP.objects.get("LP_Pack")
-    # (The pack before the hose, which takes its weights at one end.)
-    for ob in sorted(LP.objects, key=lambda o: o.name != "LP_Pack"):
+    # What lies on the body takes the weights of the outermost surface under it: the cloth, or the plates over the cloth (the plates
+    # first, from the cloth), so the patches, the regulator and the harness move with the plate they lie on.
+    plates = [LP.objects[n] for n in ("LP_ChestPlate", "LP_BackPlate") if n in LP.objects]
+    for plate in plates:
+        role = plate.get("suit_role_name", "")
+        WEIGHTS[plate.name] = surface_weights(plate, [cloth], STIFF.get(role, 0.0))
+    # The pack and its tanks as one block on the trunk (each with its own weights, they moved apart, the one through the other).
+    if pack is not None:
+        WEIGHTS[pack.name] = np.repeat(trunk_only(surface_weights(pack, [cloth], 1.0)), len(pack.data.vertices), axis=0)
+        tanks = LP.objects.get("LP_PackTanks")
+        if tanks is not None:
+            WEIGHTS[tanks.name] = np.repeat(WEIGHTS[pack.name][:1], len(tanks.data.vertices), axis=0)
+    for ob in LP.objects:
         if ob.name in WEIGHTS:
             continue
         bone = ob.get("suit_bone", "")
@@ -516,7 +553,7 @@ def assign_weights():
             t = smoothstep(co[:, 2], 1.47, 1.53)[:, None]
             head = np.zeros((1, len(BONES)), np.float32)
             head[0, BONES.index("head")] = 1.0
-            W = (1 - t) * WEIGHTS[pack.name].mean(0, keepdims=True) + t * head
+            W = (1 - t) * WEIGHTS[pack.name][:1] + t * head
         else:
             role = ob.get("suit_role_name", "")
             if bone.startswith("foot_"):
@@ -525,7 +562,12 @@ def assign_weights():
                 source = LP.objects["LP_Glove_" + bone[5:]]
             else:
                 source = cloth
-            W = surface_weights(ob, source, STIFF_PART.get(ob.name, STIFF.get(role, 0.0)))
+            if ob.name.startswith(("LP_Harness", "LP_Belt")):
+                # A strap: from the cloth alone, a few points' worth at a time. (From the nearest point of the cloth or the plates, one
+                # point each, its weights went from the plate's to the cloth's and back along it, and it bent in a zigzag.)
+                W = surface_weights(ob, [cloth], STIFF.get(role, 0.0), near=12)
+            else:
+                W = surface_weights(ob, [source] if source is not cloth else [cloth] + plates, STIFF.get(role, 0.0))
         WEIGHTS[ob.name] = W
     return len(WEIGHTS)
 
