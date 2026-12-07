@@ -390,6 +390,17 @@ void PredationGame::SpawnCreatures()
     // At a site, only what lives there or is passing through (PlaceSiteFauna), there from the start; in the lab kept for watching
     // them, the ones that arrive (ai.creatures). Nothing comes aboard the ship, or into the testing area.
     m_faunaPending = m_map == MapChoice::Facility && m_facility.Built();
+    // Their skins made now, on other threads, while the walkable surface is (a second or two): made when they are placed, three
+    // at once held the game still for a sixth of a second.
+    m_skinsAhead.clear();
+    if (m_faunaPending)
+    {
+        const SiteFauna& fauna = m_facility.Fauna();
+        for (int k = 0; fauna.Any() && k < fauna.count; ++k)
+        {
+            m_skinsAhead.push_back(Creature::MakeSkinAhead(fauna.SeedOf(k)));
+        }
+    }
     m_arrivalsPending = m_map == MapChoice::Lab ? std::clamp(cv_aiCreatures.Get(), 0, static_cast<int>(kMaxCreatures)) : 0;
     // A fixed seed when one is set, so a strange behaviour can be had again; otherwise the clock, so
     // every game is a different animal.
@@ -538,6 +549,7 @@ bool PredationGame::CreaturesBelongHere() const
 void PredationGame::PlaceSiteFauna()
 {
     m_faunaPending = false;
+    m_skinsAhead.clear(); // (each done by now; waited for if not)
     const SiteFauna& fauna = m_facility.Fauna();
     if (!fauna.Any())
     {

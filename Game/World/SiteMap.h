@@ -310,17 +310,33 @@ private:
     bool m_hasLights = false;
     bool m_built = false;
     uint16_t m_seed = 0;
-    // The grass round the eye (UpdateCover): tufts a square metre, its tufts' shapes and material, what it is drawn as, and
-    // the patch of ground the eye was on when it was last made.
+    // The grass round the eye (UpdateCover): tufts a square metre, its tufts' shapes and material, and what it is drawn as -- in
+    // squares of ground (kCoverTile on a side), each made again on its own only when the eye has come far enough nearer it for
+    // more of its tufts to be wanted, so walking never sends the whole of it to the graphics card at once (it was one mesh of a
+    // third of a million corners, sent again every five metres walked: a stutter each time).
+    static constexpr float kCoverTile = 32.0f;
+    struct CoverTile
+    {
+        glm::ivec2 key{0};
+        Entity entity;
+        MeshHandle mesh;
+        glm::vec2 madeAt{-1.0e9f}; // where the eye was (x, z) when it was last made
+        float margin = 0.0f;      // how far the eye may come before it wants making again
+    };
+    struct CoverPiece
+    {
+        glm::ivec2 key{0};
+        MeshData mesh;
+    };
     float m_coverDensity = 0.0f;
     std::vector<MeshData> m_tufts;
     Material m_coverMaterial;
-    Entity m_cover;
-    MeshHandle m_coverMesh;
-    glm::vec2 m_coverAt{-1.0e9f, -1.0e9f}; // where the eye was (x, z) when it was last made
-    // The next one, being made on another thread.
-    std::future<MeshData> m_coverBuild;
-    MeshData CoverAround(const glm::vec3& eye, float detail) const;
+    std::vector<CoverTile> m_coverTiles;
+    // The next few squares, being made on another thread; and those made, sent a couple a frame.
+    std::future<std::vector<CoverPiece>> m_coverBuild;
+    std::vector<CoverPiece> m_coverReady;
+    MeshData CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const;
+    void DropCoverTile(Scene& scene, CoverTile& tile);
     float m_coverDetail = -1.0f;
     Material m_groundMaterial;
     glm::vec3 m_cliffColour{0.3f};

@@ -238,6 +238,7 @@ private:
     // walkable surface they need is ready: nothing arrives and nothing comes back. The host's.
     void PlaceSiteFauna();
     bool m_faunaPending = false;
+    std::vector<std::future<void>> m_skinsAhead; // what lives here, its skins made while the walkable surface is (Creature::MakeSkinAhead)
     // Somewhere far from `awayFrom`, or, when `exactly` is given, on the walkable surface nearest it.
     // (`temperament`: its own, from its seed, unless one is given -- a pack is all of one.)
     // A creature told of the world it is in: the water at the site, and which bodies are doors.

@@ -12,6 +12,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -46,6 +47,9 @@ public:
     Creature(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const NavMesh* nav,
              const CreatureTraits& traits, const glm::vec3& spawn, float healthScale = 1.0f);
     ~Creature();
+    // Its skin made on another thread, ahead of it being made -- the slowest part of making one, tens of milliseconds, a
+    // stutter when a few come at once: made by seed and kept (SkinFor), so the one made then takes it.
+    static std::future<void> MakeSkinAhead(uint32_t seed);
     Creature(const Creature&) = delete;
     Creature& operator=(const Creature&) = delete;
 

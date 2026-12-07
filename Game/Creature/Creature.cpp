@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <future>
 #include <map>
 #include <mutex>
 
@@ -73,17 +74,36 @@ glm::mat4 Unscaled(const glm::mat4& m)
 
 // Skins by seed. Building one is the most expensive thing a creature does -- tens of milliseconds -- and
 // the same seed always builds the same skin, so a creature made again, on this machine or in the next
-// game, takes the one already made. A handful are kept; beyond that the oldest go.
+// game, takes the one already made. A handful are kept; beyond that the oldest go. Made ahead on another thread when
+// it is known what is coming (Creature::MakeSkinAhead): asked for while that is still making it, it waits for that one
+// rather than making a second.
 std::shared_ptr<const CreatureSkin> SkinFor(const CreatureAnatomy& anatomy)
 {
+    using Made = std::shared_future<std::shared_ptr<const CreatureSkin>>;
     static std::mutex lock;
-    static std::map<uint32_t, std::shared_ptr<const CreatureSkin>> made;
+    static std::map<uint32_t, Made> made;
     static std::vector<uint32_t> order;
+    std::promise<std::shared_ptr<const CreatureSkin>> promise;
+    Made already;
     {
         const std::lock_guard<std::mutex> guard(lock);
         if (const auto found = made.find(anatomy.seed); found != made.end())
         {
-            return found->second;
+            already = found->second;
+        }
+    }
+    if (already.valid())
+    {
+        return already.get();
+    }
+    {
+        const std::lock_guard<std::mutex> guard(lock);
+        made[anatomy.seed] = promise.get_future().share();
+        order.push_back(anatomy.seed);
+        while (order.size() > 24)
+        {
+            made.erase(order.front());
+            order.erase(order.begin());
         }
     }
     const auto start = std::chrono::steady_clock::now();
@@ -91,14 +111,7 @@ std::shared_ptr<const CreatureSkin> SkinFor(const CreatureAnatomy& anatomy)
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     PRED_LOG_INFO(AI, "Creature {} skin: {} vertices, {} triangles, {} bones, {:.0f} ms", anatomy.seed,
                   skin->mesh.vertices.size(), skin->mesh.TriangleCount(), skin->bones.size(), ms);
-    const std::lock_guard<std::mutex> guard(lock);
-    made[anatomy.seed] = skin;
-    order.push_back(anatomy.seed);
-    while (order.size() > 24)
-    {
-        made.erase(order.front());
-        order.erase(order.begin());
-    }
+    promise.set_value(skin);
     return skin;
 }
 
@@ -684,6 +697,11 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
     case Cling::Floor:
         break;
     }
+}
+
+std::future<void> Creature::MakeSkinAhead(uint32_t seed)
+{
+    return std::async(std::launch::async, [seed] { SkinFor(CreatureAnatomy::FromSeed(seed)); });
 }
 
 void Creature::BuildVisual(MeshLibrary& meshes)

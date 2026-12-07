@@ -3792,7 +3792,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         // Its colour on the material, the vertices' being wanted for other things (Material::cover); how much lighter or darker
         // each card was made than it kept in them still.
         m_coverMaterial.baseColor = grassColour * 2.4f;
-        m_coverAt = glm::vec2(-1.0e9f);
+        m_coverDetail = -1.0f; // (every square of it made anew)
         PRED_LOG_INFO(Gameplay, "Site scatter: {} things on the ground ({})", scattered.size(), m_look.biome);
     }
 
@@ -4372,11 +4372,12 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
     m_shuttleLamp = -1;
     m_outlying.Clear(scene, &physics);
     m_outlyingDressing.Clear(scene, nullptr);
-    if (m_cover.IsValid())
+    for (CoverTile& tile : m_coverTiles)
     {
-        scene.Destroy(m_cover);
-        m_cover = Entity{};
+        DropCoverTile(scene, tile);
     }
+    m_coverTiles.clear();
+    m_coverReady.clear();
     m_coverDensity = 0.0f;
     for (const Entity entity : m_entities)
     {
@@ -4559,59 +4560,171 @@ bool SiteMap::Overhead(const glm::vec3& at) const
     return m_built && off.x < kOut && off.y < kOut && at.y > m_plan.origin.y - 200.0f && at.y < 60000.0f;
 }
 
+void SiteMap::DropCoverTile(Scene& scene, CoverTile& tile)
+{
+    if (tile.entity.IsValid())
+    {
+        scene.Destroy(tile.entity);
+        tile.entity = Entity{};
+    }
+    if (tile.mesh.IsValid() && m_meshLibrary != nullptr)
+    {
+        m_meshLibrary->Release(tile.mesh);
+    }
+    tile.mesh = MeshHandle{};
+}
+
 void SiteMap::UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& eye, float detail)
 {
     if (!m_built || m_coverDensity <= 0.0f || m_tufts.empty())
     {
         return;
     }
-    // Made on another thread, so walking on never stops for it: drawn when it is ready.
-    if (m_coverBuild.valid() && m_coverBuild.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    constexpr float kReach = 128.0f;
+    const glm::vec2 here{eye.x, eye.z};
+    const auto find = [this](glm::ivec2 key) -> CoverTile*
     {
-        const MeshData mesh = m_coverBuild.get();
-        // None at all (the setting at nought, or bare ground all round): what was drawn put out of sight.
-        if (mesh.vertices.empty())
+        for (CoverTile& tile : m_coverTiles)
         {
-            if (MeshRenderer* renderer = scene.GetMeshRenderer(m_cover))
+            if (tile.key == key)
             {
-                renderer->visible = false;
+                return &tile;
             }
         }
-        else
+        return nullptr;
+    };
+    // How near the eye is to a square's nearest edge.
+    const auto nearest = [&here](glm::ivec2 key)
+    {
+        const glm::vec2 low = glm::vec2(key) * kCoverTile;
+        return glm::distance(here, glm::clamp(here, low, low + kCoverTile));
+    };
+    // Made on another thread, so walking on never stops for it; sent to the graphics card two squares a frame, the nearest first.
+    if (m_coverBuild.valid() && m_coverBuild.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    {
+        std::vector<CoverPiece> made = m_coverBuild.get();
+        for (CoverPiece& piece : made)
         {
-            m_coverMesh = m_coverMesh.IsValid() ? meshes.Replace(m_coverMesh, mesh) : meshes.Upload(mesh, m_tag + "_grass_cover");
-            if (!m_cover.IsValid())
-            {
-                m_cover = scene.CreateMeshEntity("site_grass_cover", Transform{}, m_coverMesh, m_coverMaterial);
-            }
-            if (MeshRenderer* renderer = scene.GetMeshRenderer(m_cover))
+            m_coverReady.push_back(std::move(piece));
+        }
+    }
+    for (int sent = 0; sent < 2 && !m_coverReady.empty(); ++sent)
+    {
+        CoverPiece piece = std::move(m_coverReady.front());
+        m_coverReady.erase(m_coverReady.begin());
+        CoverTile* tile = find(piece.key);
+        if (tile == nullptr)
+        {
+            continue; // (gone out of reach while it was made)
+        }
+        // None at all on it (bare ground, water, buildings): nothing drawn there.
+        if (piece.mesh.vertices.empty())
+        {
+            DropCoverTile(scene, *tile);
+            continue;
+        }
+        tile->mesh = tile->mesh.IsValid() ? meshes.Replace(tile->mesh, piece.mesh)
+                                          : meshes.Upload(piece.mesh, m_tag + "_grass_cover_" + std::to_string(piece.key.x) + "_" + std::to_string(piece.key.y));
+        if (!tile->entity.IsValid() && tile->mesh.IsValid())
+        {
+            tile->entity = scene.CreateMeshEntity("site_grass_cover", Transform{}, tile->mesh, m_coverMaterial);
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(tile->entity))
             {
                 renderer->castsShadow = false;
                 renderer->blocksSky = false;
-                renderer->visible = true;
             }
         }
     }
-    // Made again only when the eye is some metres from where it was last made (and not while one is being made). (By the
-    // distance, not by which square of ground the eye is on: standing on the line between two, the eye's own little
-    // movements took it back and forth across it, and the grass was made again every few frames.)
-    constexpr float kStep = 5.0f;
-    const glm::vec2 here{eye.x, eye.z};
-    if ((glm::distance(here, m_coverAt) < kStep && detail == m_coverDetail) || m_coverBuild.valid())
+    // Squares gone out of reach, given back.
+    for (size_t t = 0; t < m_coverTiles.size();)
+    {
+        if (nearest(m_coverTiles[t].key) > kReach + kCoverTile * 0.5f)
+        {
+            DropCoverTile(scene, m_coverTiles[t]);
+            m_coverTiles[t] = m_coverTiles.back();
+            m_coverTiles.pop_back();
+            continue;
+        }
+        ++t;
+    }
+    // The setting changed: every square made again.
+    if (detail != m_coverDetail)
+    {
+        m_coverDetail = detail;
+        for (CoverTile& tile : m_coverTiles)
+        {
+            tile.margin = 0.0f;
+        }
+    }
+    if (m_coverBuild.valid() || !m_coverReady.empty())
     {
         return;
     }
-    m_coverAt = here;
-    m_coverDetail = detail;
-    m_coverBuild = std::async(std::launch::async, [this, eye, detail] { return CoverAround(eye, detail); });
+    // Which want making (again): new in reach, or the eye come far enough nearer than it was when they were made. How far that
+    // may be grows with how far off the square is (a quarter of it, eight metres at least): its tufts are counted for the eye
+    // that much nearer, the far ones -- a few in a square, wide -- seldom made again. The nearest first, a handful at a time.
+    struct Job
+    {
+        glm::ivec2 key;
+        float distance;
+        float margin;
+    };
+    std::vector<Job> jobs;
+    const glm::ivec2 middle{static_cast<int>(std::floor(here.x / kCoverTile)), static_cast<int>(std::floor(here.y / kCoverTile))};
+    const int reach = static_cast<int>(std::ceil(kReach / kCoverTile));
+    for (int z = middle.y - reach; z <= middle.y + reach; ++z)
+    {
+        for (int x = middle.x - reach; x <= middle.x + reach; ++x)
+        {
+            const glm::ivec2 key{x, z};
+            const float distance = nearest(key);
+            if (distance > kReach)
+            {
+                continue;
+            }
+            const CoverTile* tile = find(key);
+            if (tile != nullptr && glm::distance(here, tile->madeAt) < tile->margin * 0.7f)
+            {
+                continue;
+            }
+            jobs.push_back({key, distance, std::max(8.0f, distance * 0.25f)});
+        }
+    }
+    if (jobs.empty())
+    {
+        return;
+    }
+    std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.distance < b.distance; });
+    jobs.resize(std::min<size_t>(jobs.size(), 6));
+    for (const Job& job : jobs)
+    {
+        CoverTile* tile = find(job.key);
+        if (tile == nullptr)
+        {
+            m_coverTiles.push_back(CoverTile{});
+            tile = &m_coverTiles.back();
+            tile->key = job.key;
+        }
+        tile->madeAt = here;
+        tile->margin = job.margin;
+    }
+    m_coverBuild = std::async(std::launch::async, [this, jobs, here, detail]
+    {
+        std::vector<CoverPiece> made;
+        for (const Job& job : jobs)
+        {
+            made.push_back({job.key, CoverTileAround(job.key, here, job.margin, detail)});
+        }
+        return made;
+    });
 }
 
-MeshData SiteMap::CoverAround(const glm::vec3& eye, float detail) const
+MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const
 {
     // Square metres of ground in patches of two, out to a hundred and twenty metres (thinning as the square of the distance past
     // thirty, so where they come in is far enough off not to be seen coming). Each patch's tufts are where its own numbers put
     // them, the same every time; how many of them show falls with how far off the patch is -- each coming up from nothing as
-    // the eye nears, not all at once.
+    // the eye nears, not all at once. This one square of them (kCoverTile).
     constexpr float kPatch = 2.0f;
     constexpr float kReach = 128.0f;
     const auto hash = [](int x, int z, uint32_t n)
@@ -4623,24 +4736,25 @@ MeshData SiteMap::CoverAround(const glm::vec3& eye, float detail) const
         return static_cast<float>(h & 0xFFFFFFu) / static_cast<float>(0x1000000u);
     };
     MeshData mesh;
-    const int reach = static_cast<int>(kReach / kPatch);
-    const int cx = static_cast<int>(std::floor(eye.x / kPatch));
-    const int cz = static_cast<int>(std::floor(eye.z / kPatch));
+    const int across = static_cast<int>(kCoverTile / kPatch);
+    const int x0 = key.x * across;
+    const int z0 = key.y * across;
     const float density = m_coverDensity * detail;
     const int most = static_cast<int>(std::ceil(density * kPatch * kPatch)) + 1;
-    for (int pz = cz - reach; pz <= cz + reach; ++pz)
+    for (int pz = z0; pz < z0 + across; ++pz)
     {
-        for (int px = cx - reach; px <= cx + reach; ++px)
+        for (int px = x0; px < x0 + across; ++px)
         {
             const glm::vec2 middle{(static_cast<float>(px) + 0.5f) * kPatch, (static_cast<float>(pz) + 0.5f) * kPatch};
-            const float distance = glm::length(middle - glm::vec2(eye.x, eye.z));
+            const float distance = glm::length(middle - eye);
             if (distance > kReach)
             {
                 continue;
             }
-            // How many of its tufts could be up by the time this is made again -- the eye some metres nearer by then -- as
-            // the shader has them (vs_mesh, Material::cover): which of those are, and how far grown, it works out each frame.
-            const float near = std::max(distance - 9.0f, 0.0f);
+            // How many of its tufts could be up by the time this is made again -- the eye as far nearer as it may come first
+            // (margin) -- as the shader has them (vs_mesh, Material::cover): which of those are, and how far grown, it works out
+            // each frame.
+            const float near = std::max(distance - margin, 0.0f);
             const float share = near > 122.0f ? 0.0f : std::clamp(900.0f / std::max(near * near, 1.0f), 0.0f, 1.0f);
             const float all = density * kPatch * kPatch;
             for (int i = 0; i < most; ++i)
