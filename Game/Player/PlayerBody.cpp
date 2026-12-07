@@ -2400,14 +2400,13 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
     // front of the grip: the slide stopped there with the hand still 21 cm short of anything, and
     // the arm drew as a straight bar. The floor is one hand's width ahead of the trigger hand,
     // which is as close as two hands can get without sharing a knuckle.
+    constexpr float kHandsApart = 0.11f;
+    const float nearest = glm::dot(m_weaponVisual.triggerGrip, glm::vec3(0.0f, 0.0f, 1.0f)) + kHandsApart;
     {
         // Solved rather than stepped, for the same reason the aim clamp above is: two centimetres at
         // a time means the answer moves in two-centimetre jumps, and near the limit it takes a step
         // on one frame and not the next, which reads as the support hand shaking.
         const glm::vec3 leftShoulder = m_pose.GlobalPosition(m_rig.shoulder[kLeft]);
-        constexpr float kHandsApart = 0.11f;
-        const float nearest = glm::dot(m_weaponVisual.triggerGrip, glm::vec3(0.0f, 0.0f, 1.0f)) +
-                              kHandsApart;
         const float span = armSpan + kWristBack;
         const glm::vec3 fromShoulder = gripPoints[kLeft] - leftShoulder;
         if (glm::dot(fromShoulder, fromShoulder) > span * span)
@@ -2598,6 +2597,31 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         // Except on the way back. The support hand spends a reload at the magazine well and a crawl
         // on the floor, and putting it back on the handguard in one step is what snapped.
         glm::vec3 wanted = wristFor(gripPoints[side], shoulder);
+        // On a long gun, the support hand round the handguard, not pointing up at it (you: wrap the support hand -- its fingers stood
+        // straight up beside it, by the magazine well). Placed from the gun's own line rather than the socket, which sits beside the
+        // magazine well a hand's depth under the handguard: along the bore (the muzzle's line), a hand's width ahead of the socket,
+        // the wrist under it and to its left, the hand running across under it to its right and a little forward, palm up, so the
+        // fingers close up round its far side and the thumb lies along the near one. (A pistol's support hand cups the other: as was.)
+        const bool longGun = m_weaponVisual.supportGrip.z - m_weaponVisual.triggerGrip.z > 0.08f;
+        const bool wrapping = side == kLeft && !handAuthored[side] && longGun;
+        const glm::vec3 wrapWrist = weaponRight * -0.035f - barrel * 0.02f;
+        const glm::vec3 wrapFingers = wrapWrist + weaponRight * 0.09f + barrel * 0.05f + weaponUp * 0.02f;
+        if (wrapping)
+        {
+            const glm::vec3 underHandguard{m_weaponVisual.muzzle.x, m_weaponVisual.muzzle.y - 0.045f, m_weaponVisual.supportGrip.z + 0.1f};
+            gripPoints[side] = m_weaponTransform.position + rotation * underHandguard;
+            // And back along it as far as the arm needs, as the socket is above, by where this wrist is.
+            const glm::vec3 from = gripPoints[side] + wrapWrist - shoulder;
+            if (glm::dot(from, from) > armSpan * armSpan)
+            {
+                const float along = glm::dot(from, barrel);
+                const float inside = along * along - (glm::dot(from, from) - armSpan * armSpan);
+                const float travel = glm::dot(gripPoints[side] - m_weaponTransform.position, barrel) - nearest;
+                const float back = inside >= 0.0f ? along - std::sqrt(inside) : travel;
+                gripPoints[side] -= barrel * glm::clamp(back, 0.0f, std::max(travel, 0.0f));
+            }
+            wanted = gripPoints[side] + wrapWrist;
+        }
         if (side == kLeft && m_supportRejoin < 1.0f)
         {
             wanted = glm::mix(hand.position, wanted, glm::smoothstep(0.0f, 1.0f, m_supportRejoin));
@@ -2651,7 +2675,9 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         // points on down the forearm the way it did a tick ago while the reload was placing it, and
         // the two directions are most of a right angle apart. Where the fingers point comes back on
         // the same curve the hand itself does.
-        glm::vec3 fingers = gripPoints[side];
+        // (Wrapped, the hand lies the same way on the weapon wherever the wrist got to: aimed from the wrist at the socket, a wrist
+        // short of it turned the hand up on end.)
+        glm::vec3 fingers = wrapping ? ik.endPosition + (wrapFingers - wrapWrist) : gripPoints[side];
         if (side == kLeft && m_supportRejoin < 1.0f)
         {
             const glm::vec3 onward = ik.endPosition + (ik.endPosition - ik.jointPosition);

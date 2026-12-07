@@ -32,7 +32,9 @@ RAYS = ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmis
 # reducer leaves), every other part reduced to a share of triangles by its size, the helmet's shell (hard and open) by its own.
 QUADS = {"SuitHigh": 1900, "Gauntlet": 170, "Boot": 330}
 # (The hands reduced, not remeshed: at the grain a remesh can close, the fingers' gaps closed and two fingers ran into one.)
-TRIS = {"Helmet": 900, "Glove": 2000}
+# (The thin rims and caps their own: by size, the visor's rim kept 88 of its 3900 and its inner edge went jagged, the toe cap 72 and the boot
+# poked through it, the neck's gaiter a ribbed tube with a hole in it -- you, 2026-12-06.)
+TRIS = {"Helmet": 1800, "Glove": 2000, "VisorGasket": 900, "ToeCap": 360, "HeelCap": 260, "NeckGaiter": 1100, "NeckRing": 360, "SealCollar": 360}
 PER_M2 = 3000
 # How near a part's bake reaches, where the usual reach would catch the next surface: between the fingers, under a thin rim, at a strap's edge.
 CAGE = {"Glove": 0.003, "HelmetJaw": 0.004, "HelmetBrow": 0.004, "VisorGasket": 0.004, "Harness": 0.005, "Belt": 0.005}
@@ -150,7 +152,41 @@ def make_low():
         if "suit_part" in ob and ob.type == 'MESH':
             low = make_low_one(ob)
             made.append((low.name, tris(low.data)))
+    lift_prints()
     return made
+
+
+# What each printed patch lies on, in the game's copy, and how far clear of it it is kept.
+PRINTS_ON = {"ChestPatch": ("LP_ChestPlate", 0.0016), "NameTape": ("LP_ChestPlate", 0.0016), "SleevePatch": ("LP_SuitHigh", 0.003),
+             "HelmetNumber": ("LP_Helmet", 0.0012)}
+
+
+def lift_prints():
+    # The printed patches lifted clear of the light copy of what they lie on: that is coarser than the full-detail surface they were laid
+    # on, and bulged up through them -- the end of the CIRRA mark sank into the chest plate (you, 2026-12-06). Each corner is lifted as far
+    # as the furthest-sunk corner within a patch's thickness of it, so the patch's face and back go up together.
+    from mathutils.bvhtree import BVHTree
+    from mathutils.kdtree import KDTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    for name, (under, clear) in PRINTS_ON.items():
+        ob, src = LP.objects.get("LP_" + name), LP.objects.get(under)
+        if ob is None or src is None:
+            continue
+        tree = BVHTree.FromObject(src, dg)
+        vs = ob.data.vertices
+        need, normal = np.zeros(len(vs)), [Vector((0, 0, 0))] * len(vs)
+        for v in vs:
+            p, n, _, _ = tree.find_nearest(v.co)
+            if p is not None:
+                need[v.index] = max(0.0, clear - (v.co - p).dot(n))
+                normal[v.index] = n
+        kd = KDTree(len(vs))
+        for v in vs:
+            kd.insert(v.co, v.index)
+        kd.balance()
+        lifts = [max(need[i] for _, i, _ in kd.find_range(v.co, 0.003)) for v in vs]
+        for v, lift_ in zip(vs, lifts):
+            v.co = v.co + normal[v.index] * lift_
 
 
 def remake_prints():
@@ -158,6 +194,7 @@ def remake_prints():
     # game prints them), so nothing need be baked again for them.
     for ob in [o for o in COLL.objects if "suit_print" in o]:
         low = make_low_one(ob)
+        lift_prints()
         print_uv(low)
         # (An atlas place it never uses, nought wide: a new layer copies the print's, which is the whole square.)
         uv = low.data.uv_layers.new(name="UV")
@@ -375,9 +412,14 @@ def run_in_background(log_path, steps, then_export=False):
             note(next(steps))
             return 0.01
         except StopIteration:
-            if then_export:
-                note("exported %s" % (export_suit(),))
-            note("done")
+            # (A failure in the export written down too: raised from here, it went unseen and the log simply stopped.)
+            try:
+                if then_export:
+                    note("exported %s" % (export_suit(),))
+                note("done")
+            except Exception:
+                import traceback
+                note("FAILED\n" + traceback.format_exc())
         except Exception:
             import traceback
             note("FAILED\n" + traceback.format_exc())
@@ -534,6 +576,13 @@ def assign_weights():
         tanks = LP.objects.get("LP_PackTanks")
         if tanks is not None:
             WEIGHTS[tanks.name] = np.repeat(WEIGHTS[pack.name][:1], len(tanks.data.vertices), axis=0)
+    # Each pouch on the belt, and its flap with it, as one block on the hips: weighted corner by corner from the cloth, it stretched as the
+    # body moved (you, 2026-12-06: the pouches at the back).
+    for pouch in [o for o in LP.objects if o.name.startswith("LP_Pouch_")]:
+        row = trunk_only(surface_weights(pouch, [cloth], 1.0))
+        for piece in (pouch, LP.objects.get(pouch.name.replace("Pouch_", "PouchFlap_"))):
+            if piece is not None:
+                WEIGHTS[piece.name] = np.repeat(row, len(piece.data.vertices), axis=0)
     for ob in LP.objects:
         if ob.name in WEIGHTS:
             continue
@@ -652,6 +701,9 @@ def to_game(v):
 def piece_arrays(ob):
     # A piece's corners as the game's vertices: position, normal, atlas uv (or, printed, its own), what it is made of, its bones.
     me = ob.data
+    # (A mesh still held in edit mode gives no corner data: its UVs read as none. Its edits written back first.)
+    if me.is_editmode:
+        ob.update_from_editmode()
     me.calc_loop_triangles()
     n_loops = len(me.loops)
     pos = np.empty(len(me.vertices) * 3, np.float32)

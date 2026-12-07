@@ -348,19 +348,22 @@ def build_gloves(M):
             digit(bm, joints, [rad, rad * 0.92, rad * 0.86, rad * 0.8])
             bends += [(joints[k], (joints[k + 1] - joints[k - 1]).normalized(), k) for k in (1, 2)]
             digits.append(joints)
-        # The thumb: from its fleshy base low on the palm, down beside the index finger and turned in towards it, as it rests.
-        joints = [Vector((X + inward.x * 0.008, 0.02, 0.852))]
-        for L, dv in ((0.030, (0.8, 0.35, 0.4)), (0.025, (0.6, 0.25, 0.6)), (0.021, (0.5, 0.1, 0.75))):
+        # The thumb as a hand's is: its first bone inside the palm, from the heel of the hand by the wrist down to its knuckle at the palm's
+        # edge a third of the way down (the thumb leaves the palm there, not at the wrist: you, 2026-12-06, the thumb way too far back), then
+        # out and down beside the index finger and turned in a little towards it, its tip about level with the index finger's knuckle.
+        joints = [Vector((X + inward.x * 0.004, 0.016, 0.868)), Vector((X + inward.x * 0.011, 0.036, 0.821))]
+        for L, dv in ((0.031, (0.85, 0.12, 0.5)), (0.025, (0.78, -0.08, 0.62))):
             joints.append(joints[-1] + (down * dv[0] + Vector((0, 1, 0)) * dv[1] + inward * dv[2]).normalized() * L)
-        digit(bm, joints, [0.009, 0.0115, 0.0105, 0.0092])   # (its first bone slim: the mound round it is the thickness there)
+        digit(bm, joints, [0.011, 0.0118, 0.0106, 0.0093])
         digits.append(joints)
-        # Its fleshy base: along the thumb's first bone, on the palm's face, filling from it to the palm, so the bone lies in the hand and
-        # the thumb parts from it only at its knuckle, as a hand's does (on its own, the bone hung beside the palm like a sixth finger).
-        # And the heel of the hand under the little finger.
-        along = (joints[1] - joints[0]).normalized()
-        base = joints[0].lerp(joints[1], 0.45) - Vector((0, 0.008, 0))   # (on the palm's face, spread towards its middle)
-        ellipsoid(bm, tuple(base), (0.0125, 0.021, (joints[1] - joints[0]).length * 0.5 + 0.012), Vector((0, 0, 1)).rotation_difference(along))
-        ellipsoid(bm, (X + inward.x * 0.007, -0.026, 0.838), (0.009, 0.012, 0.022))
+        # Its fleshy base, low and broad: over its first bone and in across the palm's face, mostly inside the palm, so it swells the palm
+        # there rather than sitting on it (stood out as a ball of its own, it was a lump). Laid in the palm's plane. Nothing on the other
+        # edge: the heel of the hand under the little finger is the palm's own width (an egg there stood out as a second lump).
+        along = joints[1] - joints[0]
+        along = Vector((0.0, along.y, along.z)).normalized()
+        base = Vector((X + inward.x * 0.006, 0.016, (joints[0].z + joints[1].z) * 0.5))
+        ellipsoid(bm, tuple(base), (0.0105, 0.02, 0.028), Vector((0, 0, 1)).rotation_difference(along))
+        thenar = (base, 0.03)
         gl = solid(obj_from_bm("Glove_" + side, bm, M["glove"]), voxel=0.0009, smooth=6)
         # The gauntlet over the sleeve's end, cinched where the glove goes in, a strap round it, a rolled lip at its top: a piece of its
         # own (in one with the hand, the game's light copy spent its triangles on the cuff and left the fingers square).
@@ -375,6 +378,8 @@ def build_gloves(M):
         co, nr = arrays(gl.data)
         vg = gl.vertex_groups.new(name="Web")
         web = np.exp(-((co[:, 2] - 0.777) / 0.008) ** 2)
+        # (And the thumb's mound into the palm round it, the same: a join, not a crease.)
+        web = np.maximum(web, 0.8 * np.exp(-(np.linalg.norm(co - np.array(thenar[0]), axis=1) / thenar[1]) ** 2))
         for i in np.nonzero(web > 0.05)[0]:
             vg.add([int(i)], float(web[i]), 'REPLACE')
         sm = gl.modifiers.new("Web", "SMOOTH")

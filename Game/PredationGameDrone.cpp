@@ -621,7 +621,8 @@ void PredationGame::RegisterDroneCommands()
                                 m_lookYaw = std::atan2(to.x, -to.z);
                                 m_lookPitch = 0.3f;
                             });
-    console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] (adit 0 the mine's, 1 on another building's joined to it)",
+    console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] (adit 0 the mine's, 1 on another building's joined to it); "
+                            "site_cave [n] water: over the water in its lowest chamber, if it is flooded",
                             [this](const std::vector<std::string>& args)
                             {
                                 const SitePlan& plan = m_facility.Plan();
@@ -632,6 +633,24 @@ void PredationGame::RegisterDroneCommands()
                                     return;
                                 }
                                 const SitePlan::Cave& cave = plan.caves[c];
+                                if (args.size() >= 3 && args[2] == "water")
+                                {
+                                    const glm::vec4* lowest = nullptr;
+                                    for (const glm::vec4& chamber : cave.chambers)
+                                    {
+                                        lowest = lowest == nullptr || chamber.y - chamber.w * 0.45f < lowest->y - lowest->w * 0.45f ? &chamber : lowest;
+                                    }
+                                    if (lowest == nullptr || cave.water < cave.bottom)
+                                    {
+                                        m_app->GetConsole().PrintError("That cave is not flooded.");
+                                        return;
+                                    }
+                                    const glm::vec3 at{lowest->x, std::min(cave.water + 0.6f, lowest->y), lowest->z}; // (in it, where it is far under)
+                                    m_player.Teleport(at);
+                                    m_lookPitch = -0.2f;
+                                    PRED_LOG_INFO(Gameplay, "site_cave: cave {} over its water at {:.1f} {:.1f} {:.1f} (a chamber {:.1f} across)", c, at.x, at.y, at.z, lowest->w);
+                                    return;
+                                }
                                 const size_t a = args.size() >= 3 ? std::strtoul(args[2].c_str(), nullptr, 10) : 0;
                                 if (a > cave.joins.size())
                                 {

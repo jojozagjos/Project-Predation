@@ -903,7 +903,7 @@ void CaveCaches(const SitePlan::Cave& cave, WorldObjects::Placements& placements
 // so as the workings' drives are -- and the cave itself, its face where the open space of it meets the rock (SurfaceNets, faced
 // into the open space), the rock's own, felt. Its triangle count kept down; how long it took, logged.
 void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std::pair<glm::vec2, glm::vec2>& opening, MapBuilder& builder, const Material& rock,
-               const Material& timber, MeshData& mouthGround)
+               const Material& timber, const Material& steel, const Material& concrete, MeshData& mouthGround)
 {
     // Each adit's boards and timbers; its rock is the cave's own (below), so the one runs into the other. (Built of boxes, the cave's
     // open space came round the outside of their walls where the two met, the rock against one side and a gap down the other.)
@@ -931,14 +931,76 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
                 builder.AddMesh(name, where, Primitives::Box(size), material, false);
             }
         };
-        box("site_adit", 0.0f, adit.length, -kHalf + 0.05f, kHalf - 0.05f, -0.3f, 0.03f, timber, true); // (its boards a step over the rock)
-        for (float a = 0.6f; a < adit.length - 0.1f; a += 1.1f)
+        // How it was driven, each its own (you, 2026-12-06: every way from a building into its cave looked the same) -- by the cave's seed
+        // and the building's, so the same everywhere: a timbered drive; steel arches on a steel deck; a concrete-lined tunnel, ribbed; or
+        // a rough breach, the wall broken through into the rock and never lined, its spoil and a fallen beam left lying.
+        switch (Mix(cave.seed, 0xAD17u + static_cast<uint32_t>(adit.building)) % 4u)
         {
+        case 0:
+            box("site_adit", 0.0f, adit.length, -kHalf + 0.05f, kHalf - 0.05f, -0.3f, 0.03f, timber, true); // (its boards a step over the rock)
+            for (float a = 0.6f; a < adit.length - 0.1f; a += 1.1f)
+            {
+                for (const float s : {-1.0f, 1.0f})
+                {
+                    box("site_adit_timber", a - 0.09f, a + 0.09f, s * (kHalf - 0.2f) - 0.09f, s * (kHalf - 0.2f) + 0.09f, 0.0f, kHigh - 0.24f, timber, false);
+                }
+                box("site_adit_timber", a - 0.11f, a + 0.11f, -kHalf + 0.01f, kHalf - 0.01f, kHigh - 0.24f, kHigh - 0.02f, timber, false);
+            }
+            break;
+        case 1:
+            // Steel sets: each a pair of legs and a three-piece crown (as an arch is built of straight sections), on a deck plate.
+            box("site_adit", 0.0f, adit.length, -kHalf + 0.05f, kHalf - 0.05f, -0.3f, 0.02f, steel, true);
+            for (float a = 0.45f; a < adit.length - 0.1f; a += 0.9f)
+            {
+                for (const float s : {-1.0f, 1.0f})
+                {
+                    box("site_adit_steel", a - 0.06f, a + 0.06f, s * (kHalf - 0.12f) - 0.06f, s * (kHalf - 0.12f) + 0.06f, 0.0f, kHigh - 0.75f, steel, false);
+                    // (A shoulder, stepped in over the leg: two short pieces up and in towards the crown.)
+                    box("site_adit_steel", a - 0.06f, a + 0.06f, s * (kHalf - 0.3f) - 0.2f, s * (kHalf - 0.3f) + 0.2f, kHigh - 0.75f, kHigh - 0.6f, steel, false);
+                    box("site_adit_steel", a - 0.06f, a + 0.06f, s * (kHalf - 0.55f) - 0.2f, s * (kHalf - 0.55f) + 0.2f, kHigh - 0.55f, kHigh - 0.4f, steel, false);
+                }
+                box("site_adit_steel", a - 0.06f, a + 0.06f, -kHalf + 0.7f, kHalf - 0.7f, kHigh - 0.4f, kHigh - 0.26f, steel, false);
+            }
+            break;
+        case 2:
+            // Concrete: a slab floor, its walls and roof cast, a rib every few metres.
+            box("site_adit", 0.0f, adit.length, -kHalf + 0.05f, kHalf - 0.05f, -0.3f, 0.03f, concrete, true); // (as far as the boards go: wider, it was into the doorway's own)
             for (const float s : {-1.0f, 1.0f})
             {
-                box("site_adit_timber", a - 0.09f, a + 0.09f, s * (kHalf - 0.2f) - 0.09f, s * (kHalf - 0.2f) + 0.09f, 0.0f, kHigh - 0.24f, timber, false);
+                box("site_adit_lining", 0.0f, adit.length, s * (kHalf - 0.1f) - 0.08f, s * (kHalf - 0.1f) + 0.08f, 0.03f, kHigh - 0.1f, concrete, false); // (the rock behind it is what stops you)
             }
-            box("site_adit_timber", a - 0.11f, a + 0.11f, -kHalf + 0.01f, kHalf - 0.01f, kHigh - 0.24f, kHigh - 0.02f, timber, false);
+            box("site_adit_lining", 0.0f, adit.length, -kHalf + 0.02f, kHalf - 0.02f, kHigh - 0.18f, kHigh - 0.02f, concrete, false);
+            for (float a = 0.25f; a < adit.length; a += 2.4f)
+            {
+                for (const float s : {-1.0f, 1.0f})
+                {
+                    box("site_adit_lining", a - 0.15f, a + 0.15f, s * (kHalf - 0.22f) - 0.06f, s * (kHalf - 0.22f) + 0.06f, 0.03f, kHigh - 0.18f, concrete, false);
+                }
+                box("site_adit_lining", a - 0.15f, a + 0.15f, -kHalf + 0.1f, kHalf - 0.1f, kHigh - 0.3f, kHigh - 0.18f, concrete, false);
+            }
+            break;
+        default:
+        {
+            // A breach: the rock its own floor, a beam fallen across one side, broken stone heaped along the walls.
+            const uint32_t roll = Mix(cave.seed, 0xB4EAu + static_cast<uint32_t>(adit.building));
+            const float lean = (roll & 1u) != 0u ? 1.0f : -1.0f;
+            Transform beam;
+            beam.position = adit.mouth + adit.out * (adit.length * 0.55f) + across * (lean * (kHalf - 0.35f)) + glm::vec3(0.0f, 0.45f, 0.0f);
+            beam.rotation = glm::angleAxis(std::atan2(adit.out.x, adit.out.z), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(0.38f, glm::vec3(1.0f, 0.0f, 0.0f));
+            builder.AddMesh("site_adit_timber", beam, Primitives::Box(glm::vec3(0.2f, 0.2f, std::min(adit.length * 0.8f, 2.6f))), timber, false);
+            for (int k = 0; k < 9; ++k)
+            {
+                const float along = (static_cast<float>(k) + 0.3f + 0.4f * Hash01(roll, static_cast<uint32_t>(k), 1u)) / 9.0f * adit.length;
+                const float side = (k % 2 == 0 ? 1.0f : -1.0f) * (kHalf - 0.25f - 0.2f * Hash01(roll, static_cast<uint32_t>(k), 2u));
+                const float size = 0.25f + 0.3f * Hash01(roll, static_cast<uint32_t>(k), 3u);
+                Transform stone;
+                stone.position = adit.mouth + adit.out * along + across * side + glm::vec3(0.0f, size * 0.18f, 0.0f);
+                stone.rotation = glm::angleAxis(Hash01(roll, static_cast<uint32_t>(k), 4u) * glm::two_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+                stone.scale = glm::vec3(size, size * 0.7f, size);
+                builder.AddMesh("site_adit_rubble", stone, Pebble(Mix(roll, static_cast<uint32_t>(k))), rock, false);
+            }
+            break;
+        }
         }
     }
 
@@ -1036,6 +1098,95 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
         p -= gradient(p) * field(p);
         vertex.position = p;
         vertex.normal = gradient(p);
+    }
+    // Rock, not a smooth tube in one colour (you, 2026-12-06: the caves too smooth for rock, one texture). Its face brought out into the
+    // cave in lumps and knobs, and along its walls in ledges where its beds run (never back into the rock: so no gap opens behind the
+    // water's edge, or round an adit's lining); its floors not at all, where what is left in the cave is set on the floor as it was (raised,
+    // a crate sank into it). Its colour mottled, stained rust-brown down the walls
+    // where water seeps, its hollows and its roof darker, and dark and wet along a flooded cave's waterline. Not in an adit, which was dug
+    // smooth, nor where it meets the ground round a mouth in the open; and nowhere over the ground there (where the cells of its surface
+    // stood up through the grass in a row of teeth: you, 2026-12-06).
+    {
+        const bool flooded = cave.water > cave.bottom;
+        const auto inAdit = [&](const glm::vec3& p)
+        {
+            for (const SitePlan::Cave::Adit& adit : adits)
+            {
+                const glm::vec3 local = p - adit.mouth;
+                const float along = glm::dot(local, adit.out);
+                const float side = std::abs(local.x * adit.out.z - local.z * adit.out.x);
+                if (along > -2.0f && along < adit.length + 1.5f && side < kHalf + 1.2f && local.y > -1.0f && local.y < kHigh + 1.2f)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (MeshVertex& vertex : surface.vertices)
+        {
+            glm::vec3 p = vertex.position;
+            const glm::vec3 n = vertex.normal; // (out of the rock, into the cave)
+            float keep = inAdit(p) ? 0.0f : 1.0f;
+            const float ground = terrain.Height(p.x, p.z);
+            if (opens)
+            {
+                keep *= glm::smoothstep(0.3f, 1.4f, ground - p.y);
+            }
+            const float floor = glm::smoothstep(0.45f, 0.85f, n.y);
+            const float wall = 1.0f - std::abs(n.y);
+            if (flooded)
+            {
+                keep *= glm::mix(0.25f, 1.0f, glm::smoothstep(0.15f, 0.9f, std::abs(p.y - cave.water))); // (the waterline where the water's edge fades)
+            }
+            const float lumps = glm::smoothstep(0.35f, 0.75f, Sdf::Fbm(p * 0.45f, cave.seed + 3u, 3));
+            const float knobs = Sdf::Fbm(p * 1.4f, cave.seed + 7u, 2);
+            const float bed = 0.5f + 0.5f * std::sin(p.y * 2.7f + Sdf::Fbm(p * 0.2f, cave.seed + 13u, 2) * 9.0f);
+            const float out = 0.32f * lumps + 0.12f * knobs + 0.12f * wall * bed * bed;
+            p += n * (out * keep * (1.0f - floor));
+            if (opens)
+            {
+                p.y = std::min(p.y, ground - (inOpening(p, 0.0f) ? 0.0f : 0.05f));
+            }
+            vertex.position = p;
+
+            float shade = 0.6f + 0.4f * Sdf::Fbm(p * 0.28f, cave.seed + 21u, 3);
+            shade *= 0.8f + 0.2f * lumps;                                     // (the hollows between the lumps darker)
+            shade *= glm::mix(1.0f, 0.78f, glm::smoothstep(0.3f, 0.9f, -n.y)); // (and the roof)
+            glm::vec3 colour(shade);
+            const float seep = glm::smoothstep(0.6f, 0.78f, Sdf::Fbm(glm::vec3(p.x * 0.9f, p.y * 0.12f, p.z * 0.9f), cave.seed + 31u, 3)) * wall;
+            colour *= glm::mix(glm::vec3(1.0f), glm::vec3(0.95f, 0.62f, 0.38f), seep * 0.85f);
+            float rough = 1.0f;
+            if (flooded)
+            {
+                const float wet = 1.0f - glm::smoothstep(0.05f, 0.9f, p.y - cave.water);
+                colour *= glm::mix(1.0f, 0.6f, wet);
+                rough = glm::mix(1.0f, 0.45f, wet);
+            }
+            vertex.color = (PaintVertex(colour) & 0x00FFFFFFu) | (static_cast<uint32_t>(rough * 255.0f + 0.5f) << 24);
+        }
+        // Lit by the face as it now is.
+        std::vector<glm::vec3> normals(surface.vertices.size(), glm::vec3(0.0f));
+        for (size_t t = 0; t + 2 < surface.indices.size(); t += 3)
+        {
+            const uint32_t a = surface.indices[t];
+            const uint32_t b = surface.indices[t + 1];
+            const uint32_t c = surface.indices[t + 2];
+            glm::vec3 face = glm::cross(surface.vertices[b].position - surface.vertices[a].position, surface.vertices[c].position - surface.vertices[a].position);
+            if (glm::dot(face, surface.vertices[a].normal + surface.vertices[b].normal + surface.vertices[c].normal) < 0.0f)
+            {
+                face = -face;
+            }
+            normals[a] += face;
+            normals[b] += face;
+            normals[c] += face;
+        }
+        for (size_t v = 0; v < surface.vertices.size(); ++v)
+        {
+            if (glm::length(normals[v]) > 1.0e-10f)
+            {
+                surface.vertices[v].normal = glm::normalize(normals[v]);
+            }
+        }
     }
     if (opens)
     {
@@ -1893,6 +2044,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     if (!m_plan.caves.empty())
     {
         const Material timber = Surfaces::Apply(Material::Diffuse({0.42f, 0.32f, 0.22f}, 0.85f), "tabletop", 1.2f, 0.45f);
+        const Material adiSteel = Surfaces::ApplyWorn(Material::Diffuse({0.3f, 0.31f, 0.32f}, 0.45f), "painted_metal", 1.5f, 0.35f);
         // The cave's own rock: bedded and cracked, in its world's rock colour lifted to show through the dark stone (you, 2026-11-30: the
         // caves look like dirt -- the land's mossy cliff face was laid over them; FIX 793).
         const Material caveRock = Surfaces::Apply(Material::Diffuse(glm::clamp(m_look.rock * 3.2f, glm::vec3(0.35f), glm::vec3(1.0f)), 0.8f), "basalt", 3.0f, 0.5f, true);
@@ -1900,7 +2052,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         {
             const SitePlan::Cave& cave = m_plan.caves[c];
             BuildCave(cave, m_terrain, c < m_terrain.CaveOpenings().size() ? m_terrain.CaveOpenings()[c] : std::pair<glm::vec2, glm::vec2>{}, builder, caveRock, timber,
-                      caveMouthGround);
+                      adiSteel, padMaterial, caveMouthGround);
             CaveCaches(cave, m_placements);
         }
     }
@@ -2183,7 +2335,10 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                         MeshVertex vertex;
                         vertex.position = {corner.x, cave.water, corner.y};
                         vertex.normal = {0.0f, 1.0f, 0.0f};
-                        vertex.uv = {cave.water - cave.bottom, 0.0f};
+                        // (How deep it is there by how far the rock is -- the floor under it or the wall beside it -- so it thins to nothing
+                        // against the rock, as the water out in the open does at its shore: the whole cave's depth at every corner, its edge
+                        // against the rock was a hard line -- you, 2026-12-06.)
+                        vertex.uv = {std::clamp(-cave.Distance({corner.x, cave.water - 0.02f, corner.y}), 0.0f, cave.water - cave.bottom), 0.0f};
                         indoor.vertices.push_back(vertex);
                     }
                     indoor.indices.insert(indoor.indices.end(), {first, first + 2, first + 1, first + 1, first + 2, first + 3});
@@ -3373,7 +3528,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                     const float angle = Hash01(seed, n, 0x21u) * glm::two_pi<float>();
                     const float out = crown * std::sqrt(Hash01(seed, n, 0x22u));
                     const glm::vec2 at = glm::vec2(item.at.x, item.at.z) + glm::vec2(std::cos(angle), std::sin(angle)) * out;
-                    if (m_plan.OnBuilding(at, 0.5f) || m_terrain.WaterDepth(at.x, at.y) > 0.0f)
+                    // (Nor over a cave's mouth in the open: the ground is left out there, and they hung in the air over it -- you, 2026-12-06.)
+                    if (m_plan.OnBuilding(at, 0.5f) || m_terrain.WaterDepth(at.x, at.y) > 0.0f || m_terrain.NearOpening(at.x, at.y, 0.5f))
                     {
                         continue;
                     }
@@ -3456,7 +3612,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                                     const auto k = static_cast<uint32_t>(p) * 31u;
                                     const float x = m_plan.origin.x - kOut + (static_cast<float>(cx) + Hash01(seed, ux + k, uz * 3u + 1u)) * kCell;
                                     const float z = m_plan.origin.z - kOut + (static_cast<float>(cz) + Hash01(seed, ux + k, uz * 3u + 2u)) * kCell;
-                                    if (m_terrain.PastRoam(x, z) > 6.0f || m_terrain.Normal(x, z).y < 0.8f || m_plan.OnBuilding({x, z}, 0.5f))
+                                    if (m_terrain.PastRoam(x, z) > 6.0f || m_terrain.Normal(x, z).y < 0.8f || m_plan.OnBuilding({x, z}, 0.5f) ||
+                                        m_terrain.NearOpening(x, z, 0.5f)) // (the ground left out over a cave's mouth: they floated)
                                     {
                                         continue;
                                     }
@@ -5119,12 +5276,16 @@ float SiteMap::Flood(float x, float z, float& surface, const float* y) const
             return surface - tunnel.floor;
         }
     }
-    // Or in a flooded cave (SitePlan::Cave::water), where it is open at the water's level -- but not under a lake or the sea, whose
-    // water is the one anybody over it is in.
+    // Or in a flooded cave (SitePlan::Cave::water) -- but not under a lake or the sea, whose water is the one anybody over it is in. At a
+    // height: anywhere in the cave under its water, whatever is over it (only where the cave was open at the water's level, a chamber
+    // far under solid rock was dry, the water seeming to stop -- you, 2026-12-06); with none, where it is open at the water's level.
     for (const SitePlan::Cave& cave : m_plan.caves)
     {
-        if (cave.water > cave.bottom && x > cave.min.x && x < cave.max.x && z > cave.min.z && z < cave.max.z && m_terrain.WaterDepth(x, z) <= 0.0f &&
-            cave.Distance({x, cave.water - 0.02f, z}) < 0.0f && (y == nullptr || cave.Distance({x, *y, z}) < 0.6f))
+        if (cave.water <= cave.bottom || x <= cave.min.x || x >= cave.max.x || z <= cave.min.z || z >= cave.max.z || m_terrain.WaterDepth(x, z) > 0.0f)
+        {
+            continue;
+        }
+        if (y != nullptr ? *y < cave.water + 0.6f && cave.Distance({x, *y, z}) < 0.6f : cave.Distance({x, cave.water - 0.02f, z}) < 0.0f)
         {
             surface = cave.water;
             return cave.water - cave.bottom;
