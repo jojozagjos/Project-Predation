@@ -176,6 +176,9 @@ struct Environment
     float deckTop = 1900.0f;
     float deckCover = 0.0f;
     float deckDensity = 0.006f;
+    // The shadow of the deck drawn over the place, on whatever is under it (cloud_deck.sh): x its underside, y its top (world heights),
+    // z how much of the sky it covers (0: no deck drawn, no shadow), w how far the wind has carried it (metres).
+    glm::vec4 deckShadow{0.0f};
     // Lightning this frame: how bright its flash is (0 none; above 1 near and at its peak), lighting everything under the
     // sky and the clouds from inside; and the bolt itself, which way round the horizon it is (radians, as yaw), how high it
     // reaches up the sky (the sine of its top's elevation), its own seed for its shape, and how bright it is now.
@@ -198,6 +201,11 @@ struct Environment
     float fogFromAmount = 0.0f;
     // And how far out from that point the land is all gone (begun at three fifths of it).
     float fogFromReach = 11000.0f;
+    // The land the site's comes round to at its rim, and the world under it (DrawSiteGlobe) goes on with to the horizon (far_land.sh):
+    // how much of its pattern of woods, open and bare ground there is (0: none -- the sea, or no land made round the eye), and the
+    // site's own offset into that pattern (x, z).
+    float farLand = 0.0f;
+    glm::vec2 farOffset{0.0f};
     // And a nebula of the system's own over its stars, faint: its colour, how much of it there is (0 none), and where it lies
     // (a seed for its shape).
     glm::vec3 nebulaColor{0.5f, 0.3f, 0.6f};

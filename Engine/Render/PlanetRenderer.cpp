@@ -95,6 +95,7 @@ bool PlanetRenderer::Init(ShaderLibrary& shaders)
     m_uTrace = bgfx::createUniform("u_planetTrace", bgfx::UniformType::Vec4);
     m_uBehind = bgfx::createUniform("u_planetBehind", bgfx::UniformType::Vec4);
     m_uBehindFog = bgfx::createUniform("u_planetBehindFog", bgfx::UniformType::Vec4);
+    m_uFar = bgfx::createUniform("u_planetFar", bgfx::UniformType::Vec4, 2);
     m_uSite = bgfx::createUniform("u_planetSite", bgfx::UniformType::Vec4);
     m_uSiteColor = bgfx::createUniform("u_planetSiteColor", bgfx::UniformType::Vec4);
     return true;
@@ -107,7 +108,7 @@ void PlanetRenderer::Shutdown()
         Forget(baked);
     }
     m_baked.clear();
-    for (bgfx::UniformHandle* handle : {&m_uA, &m_uB, &m_uC, &m_uD, &m_uE, &m_uLight, &m_uLightColor, &m_uMode, &m_uEye, &m_uRingPole, &m_uRingSize, &m_uTrace, &m_uBehind, &m_uBehindFog, &m_uSite, &m_uSiteColor, &m_sSurface, &m_sDetail})
+    for (bgfx::UniformHandle* handle : {&m_uA, &m_uB, &m_uC, &m_uD, &m_uE, &m_uLight, &m_uLightColor, &m_uMode, &m_uEye, &m_uRingPole, &m_uRingSize, &m_uTrace, &m_uBehind, &m_uBehindFog, &m_uFar, &m_uSite, &m_uSiteColor, &m_sSurface, &m_sDetail})
     {
         if (bgfx::isValid(*handle))
         {
@@ -278,6 +279,7 @@ void PlanetRenderer::SetLook(const PlanetLook& look, const glm::vec3& towardsLig
     bgfx::setUniform(m_uSite, glm::value_ptr(m_site));
     bgfx::setUniform(m_uBehind, glm::value_ptr(m_behind));
     bgfx::setUniform(m_uBehindFog, glm::value_ptr(m_behindFog));
+    bgfx::setUniform(m_uFar, m_far, 2);
     bgfx::setUniform(m_uSiteColor, glm::value_ptr(m_siteColor));
 }
 
@@ -291,6 +293,16 @@ void PlanetRenderer::SetBehind(bool behind, float depth, const glm::vec4& fog, f
 {
     m_behind = glm::vec4(behind ? 1.0f : 0.0f, depth, behind ? everywhere : 0.0f, 0.0f);
     m_behindFog = behind ? fog : glm::vec4(0.0f);
+    if (!behind)
+    {
+        m_far[0] = m_far[1] = glm::vec4(0.0f);
+    }
+}
+
+void PlanetRenderer::SetFarLand(const glm::vec4& eye, const glm::vec4& fog)
+{
+    m_far[0] = eye;
+    m_far[1] = fog;
 }
 
 void PlanetRenderer::ClearSite()

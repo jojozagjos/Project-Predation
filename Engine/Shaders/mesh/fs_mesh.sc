@@ -1,6 +1,8 @@
 $input v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_localNormal
 
 #include <bgfx_shader.sh>
+#include "planet/far_land.sh"
+#include "post/cloud_deck.sh"
 
 SAMPLER2D(s_baseColor, 0);     // multiplied into the albedo; white when a material has none
 SAMPLER2D(s_normalMap, 10);    // a surface set's normal map (OpenGL style); flat when there is none. (Its roughness is the colour's alpha.)
@@ -25,6 +27,8 @@ uniform vec4 u_fogColor;        // rgb
 uniform vec4 u_mist;            // x = the top of the mist lying in the low ground (world y), y = how thick it is (0: none),
                                 // z = the eye under water (0 to 1)
 uniform vec4 u_fogFrom;         // xy = a point on the ground (x, z) the land fades away round, z = how much, w = how far out it is gone (Environment::fogFrom)
+uniform vec4 u_deck;            // the cloud deck over the place (cloud_deck.sh): x its underside, y its top (world heights), z how much of the sky it covers (0: none), w how far the wind has carried it
+uniform vec4 u_farLand;         // x = how much of the far land's pattern (far_land.sh) its rim comes round to (0: the sea), yz = the site's own offset into it
 uniform vec4 u_fogParams;       // x = start distance, y = end distance, z = how far out in the open air the eye is (0 to 1),
                                 // w = how hazy the air is, for light to show in (Environment::airHaze)
 uniform vec4 u_surfaceWeather;  // x = how wet what is under the sky is, y = how much snow lies on it; z, w = the same under the shuttle (Environment)
@@ -336,8 +340,8 @@ float shadowSlack(float base, float NoL, float mostSlope, float texelWorld, floa
 // a clean limit rather than a thing that pops.
 // The sun's light under shallow water, focused by the waves over it into a net of bright lines on what lies there, moving as they
 // move (caustics): where two of a scatter of drifting points are nearly as near as each other, the light is gathered -- a pattern
-// of its own, two of them a different size crossing. 0 to 1, about a quarter on average; faded out where it is finer than can be
-// drawn (`pixel`: the metres a pixel covers).
+// of its own, two of them a different size crossing. About a tenth on average, thin bright lines; faded out where it is finer than can
+// be drawn (`pixel`: the metres a pixel covers).
 float causticNet(vec2 p, float t)
 {
 	vec2 cell = floor(p);
@@ -363,16 +367,21 @@ float causticNet(vec2 p, float t)
 			}
 		}
 	}
-	return 1.0 - smoothstep(0.0, 0.16, d2 - d1);
+	// (A thin bright line with a soft glow either side, as the light is focused -- a band a sixth of a cell wide, it was a net of thick
+	// cords laid over the floor, a tiled texture rather than light: you, 2026-12-07, asking whether the water looks real.)
+	float e = d2 - d1;
+	return exp(-e * e * 700.0) + 0.25 * exp(-e * e * 60.0);
 }
 float caustics(vec2 xz, float t, float pixel)
 {
-	// (Bent as the waves over it bend the light: lines that wave, not a crazed tile.)
-	xz += 0.35 * sin(xz.yx * vec2(1.3, 1.7) + vec2(t * 0.6, t * 0.5));
-	float big = causticNet(xz / 1.3, t);
-	float small = causticNet(vec2(xz.x * 0.6 - xz.y * 0.8, xz.x * 0.8 + xz.y * 0.6) / 0.8 + vec2(17.0, 31.0), t * 1.3);
-	float fade = 1.0 - smoothstep(0.08, 0.3, pixel);
-	return (big * 0.6 + small * 0.4) * fade + 0.25 * (1.0 - fade);
+	// (Bent as the waves over it bend the light, at two sizes: lines that wave and cells of every shape, not a crazed tile.)
+	xz += 0.45 * sin(xz.yx * vec2(0.9, 1.15) + vec2(t * 0.6, t * 0.5)) + 0.15 * sin(xz * vec2(2.7, 2.3) + vec2(t * 0.9, -t * 0.7));
+	float big = causticNet(xz / 1.5, t);
+	float small = causticNet(vec2(xz.x * 0.6 - xz.y * 0.8, xz.x * 0.8 + xz.y * 0.6) / 0.85 + vec2(17.0, 31.0), t * 1.3);
+	// (Brightest where the two cross, as two focused sheets of light add up.)
+	float net = big * 0.5 + small * 0.4 + big * small * 0.8;
+	float fade = 1.0 - smoothstep(0.05, 0.2, pixel);
+	return net * fade + 0.12 * (1.0 - fade);
 }
 
 float sunReaching(vec3 P, vec3 N, float NoL)
@@ -1162,6 +1171,13 @@ void main()
 	vec3 radiance = u_lightColor.rgb * u_lightColor.w;
 	// Whatever the roof, the wall or the crate in the way is keeping off this surface.
 	float sunReaches = sunReaching(v_worldPos, N, NoL);
+	// And the cloud deck overhead, its shadows going over the land with it -- the deck the picture's last pass draws (cloud_deck.sh).
+	// (Only the sun's own light is kept off: a room is lit as it was.)
+	// (Worked out only where the sun is on it at all.)
+	if (sunReaches > 0.001 && NoL > 0.0)
+	{
+		sunReaches *= DeckShade(v_worldPos, u_lightDirection.xyz, u_deck, u_deck.w);
+	}
 	// Under water (u_shelter.w its level, where a site has any), the sun dies away with depth, scattered: in a lake a few metres
 	// down, little of it and so little of its shadows left; in the open sea, clearer, it reaches down tens of metres (u_groundParams.w).
 	// At full strength the floor's shadows were seen sharp from any distance.
@@ -1202,7 +1218,8 @@ void main()
 			// (Only out under the open water, where the sky reaches: inside a building on the sea's floor, its floor near the surface,
 			// the net of light lay over the floor of a sealed room -- you, 2026-11-16.)
 			float strength = smoothstep(0.02, 0.4, under) * exp(-under / (reach * 1.5)) * smoothstep(0.1, 0.6, N.y) * open;
-			sunReaches *= 1.0 + strength * (caustics(v_worldPos.xz, u_groundParams.y, pixel) * 4.0 - 1.0);
+			// (About as much light on the whole as without it: the lines bright, between them a little darker.)
+			sunReaches *= 1.0 + strength * (caustics(v_worldPos.xz, u_groundParams.y, pixel) * 3.2 - 0.38);
 		}
 	}
 	vec3 color = (diffuse + specular) * radiance * NoL * sunReaches;
@@ -1345,6 +1362,9 @@ void main()
 	// of a hull, a wall under its eaves), or further off than any room, is out in the weather, and fogs as it would from
 	// outside: not left in dark patches through the doorway. In a doorway, between the two (u_fogParams.z eases).
 	float distanceToCamera = length(u_cameraPosition.xyz - v_worldPos);
+	// (How much ground a pixel covers, for the far land's pattern: taken here, where every pixel takes it, not in a branch.)
+	vec2 farSpan = fwidth(v_worldPos.xz);
+	float farFoot = max(farSpan.x, farSpan.y);
 	// The haze thinning with height (u_fogColor.w: one over its scale height, from the ground at nought): the way to it as thick as
 	// the air along it on average is, so a long way down from high up is through far less of it than the same way along the ground.
 	float fogDistance = distanceToCamera;
@@ -1398,7 +1418,15 @@ void main()
 	if (u_fogFrom.z > 0.0)
 	{
 		float outward = smoothstep(u_fogFrom.w * 0.25, u_fogFrom.w * 0.95, length(v_worldPos.xz - u_fogFrom.xy));
-		color = mix(color, u_fogColor.rgb, outward * u_fogFrom.z * smoothstep(300.0, 3000.0, distanceToCamera));
+		float rimAmount = outward * u_fogFrom.z * smoothstep(300.0, 3000.0, distanceToCamera);
+		// (Into the land past it, as the sky draws that on to the horizon (far_land.sh): into the fog's one colour, the land past the site
+		// was a flat sheet to the horizon -- you, 2026-12-07.)
+		vec3 rimColour = u_fogColor.rgb;
+		if (rimAmount > 0.001 && u_farLand.x > 0.0)
+		{
+			rimColour = FarLand(v_worldPos.xz + u_farLand.yz, u_fogColor.rgb, farFoot, u_lightDirection.xyz, u_farLand.x);
+		}
+		color = mix(color, rimColour, rimAmount);
 	}
 	// Mist lying in the low ground (u_mist): what lies under its top lost in it, the more the deeper under it, the further off
 	// and the more of the way to it runs through the mist (all of it, with the eye down in it too) -- a pale layer filling the

@@ -135,6 +135,8 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uFogParams = bgfx::createUniform("u_fogParams", bgfx::UniformType::Vec4);
     m_uMist = bgfx::createUniform("u_mist", bgfx::UniformType::Vec4);
     m_uFogFrom = bgfx::createUniform("u_fogFrom", bgfx::UniformType::Vec4);
+    m_uFarLand = bgfx::createUniform("u_farLand", bgfx::UniformType::Vec4);
+    m_uDeck = bgfx::createUniform("u_deck", bgfx::UniformType::Vec4);
     m_uCameraPosition = bgfx::createUniform("u_cameraPosition", bgfx::UniformType::Vec4);
     m_uGrade = bgfx::createUniform("u_grade", bgfx::UniformType::Vec4);
     m_uOutput = bgfx::createUniform("u_output", bgfx::UniformType::Vec4);
@@ -261,7 +263,7 @@ void SceneRenderer::Shutdown()
     const bgfx::UniformHandle uniforms[] = {
         m_uBaseColor,      m_uMaterialParams,  m_uEmissive,        m_uLightDirection,
         m_uLightColor,     m_uAmbientSky,      m_uAmbientGround,   m_uFogColor,
-        m_uFogParams,      m_uMist,            m_uFogFrom,            m_uCameraPosition,  m_uGrade,           m_uLights,
+        m_uFogParams,      m_uMist,            m_uFogFrom,         m_uFarLand,         m_uDeck,            m_uCameraPosition,  m_uGrade,           m_uLights,
         m_uSunShadowMtx,   m_uSunShadowAxis,   m_uSunShadowParams, m_uSkyShadowMtx,
         m_uSkyShadowAxis,  m_uSkyShadowParams, m_sBaseColor,       m_sSunShadow,
         m_sSkyShadow,      m_uClipPlane,       m_uReflectParams,   m_sReflection,      m_uMirrorPlane,
@@ -279,7 +281,7 @@ void SceneRenderer::Shutdown()
     }
     m_uBaseColor = m_uMaterialParams = m_uEmissive = BGFX_INVALID_HANDLE;
     m_uLightDirection = m_uLightColor = m_uAmbientSky = m_uAmbientGround = BGFX_INVALID_HANDLE;
-    m_uFogColor = m_uFogParams = m_uMist = m_uFogFrom = m_uCameraPosition = BGFX_INVALID_HANDLE;
+    m_uFogColor = m_uFogParams = m_uMist = m_uFogFrom = m_uFarLand = m_uDeck = m_uCameraPosition = BGFX_INVALID_HANDLE;
     m_uGrade = m_uLights = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(m_uOutput))
     {
@@ -354,6 +356,11 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     // (The fog measured from a point on the ground, so much: Environment::fogFrom.)
     const float fogFrom[4] = {environment.fogFrom.x, environment.fogFrom.z, std::clamp(environment.fogFromAmount, 0.0f, 1.0f), std::max(environment.fogFromReach, 1.0f)};
     bgfx::setUniform(m_uFogFrom, fogFrom);
+    // (And what it comes round to there: Environment::farLand.)
+    const float farLand[4] = {std::clamp(environment.farLand, 0.0f, 1.0f), environment.farOffset.x, environment.farOffset.y, 0.0f};
+    bgfx::setUniform(m_uFarLand, farLand);
+    // (And the cloud deck's shadow: Environment::deckShadow.)
+    bgfx::setUniform(m_uDeck, glm::value_ptr(environment.deckShadow));
     bgfx::setUniform(m_uCameraPosition, cameraPos);
     const float wind[4] = {environment.wind.x, environment.wind.y, environment.windClock, 0.0f};
     bgfx::setUniform(m_uWind, wind);

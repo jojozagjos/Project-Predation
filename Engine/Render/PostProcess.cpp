@@ -498,9 +498,9 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         const glm::vec3 toSun = glm::length(s.cloudSun) > 1.0e-4f ? glm::normalize(s.cloudSun) : glm::vec3(0.0f, 1.0f, 0.0f);
         const float sunWay[4] = {toSun.x, toSun.y, toSun.z, s.cloudSunStrength};
         const float light[4] = {s.cloudSunColour.x, s.cloudSunColour.y, s.cloudSunColour.z, s.cloudDrift};
-        const float ambient[4] = {s.cloudAmbient.x, s.cloudAmbient.y, s.cloudAmbient.z, s.cloudEdge};
+        const float ambient[4] = {s.cloudAmbient.x, s.cloudAmbient.y, s.cloudAmbient.z, s.cloudGround};
         const float at[4] = {s.cloudEye.x, s.cloudEye.y, s.cloudEye.z, std::max(s.cloudFlash, 0.0f)};
-        const float middle[4] = {s.cloudMiddle.x, s.cloudMiddle.y, s.cloudBoltYaw, std::max(s.cloudWorldRadius, 0.0f)};
+        const float middle[4] = {0.0f, 0.0f, s.cloudBoltYaw, std::max(s.cloudWorldRadius, 0.0f)};
         bgfx::setUniform(m_uCloudSun, sunWay);
         bgfx::setUniform(m_uCloudLight, light);
         bgfx::setUniform(m_uCloudAmbient, ambient);

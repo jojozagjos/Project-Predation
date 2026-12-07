@@ -1,6 +1,7 @@
 $input v_texcoord0
 
 #include <bgfx_shader.sh>
+#include "post/cloud_deck.sh"
 
 SAMPLER2D(s_scene, 0);
 SAMPLER2D(s_bloom, 1);
@@ -29,9 +30,9 @@ uniform vec4 u_airAt;     // xyz = where the eye is in its clouds (where it is, 
 uniform vec4 u_cloud;        // the cloud deck: x = its underside, y = its top (heights), z = how much of the sky it covers (0: none), w = how thick
 uniform vec4 u_cloudSun;     // xyz = the way towards the sun, w = its strength
 uniform vec4 u_cloudLight;   // rgb = the sun's colour, w = how far the clouds have drifted (metres)
-uniform vec4 u_cloudAmbient; // rgb = the sky's light in them, w = how far round the site's middle its land is made
+uniform vec4 u_cloudAmbient; // rgb = the sky's light in them, w = the height of the ground under them
 uniform vec4 u_cloudAt;      // xyz = where the eye is
-uniform vec4 u_cloudRing;    // xy = the site's middle (x, z), z = which way lightning's bolt is, w = the world's radius (metres; 0 not known)
+uniform vec4 u_cloudRing;    // z = which way lightning's bolt is, w = the world's radius (metres; 0 not known)
 
 // The picture's edges smoothed (FXAA, the quick kind): where its brightness steps from one pixel to the next, the step blended along
 // the way the edge runs -- so a far pole, a tree, the line of a roof against the sky is not a stair of pixels crawling as the view
@@ -71,50 +72,10 @@ vec3 Fxaa(vec2 uv)
 	return (lb < lowest || lb > highest) ? a : b;
 }
 
-// Value noise in three dimensions, for the clouds of it: a number to each whole point, eased between.
-float AirHash(vec3 p)
-{
-	p = fract(p * 0.1031);
-	p += dot(p, p.zyx + 31.32);
-	return fract((p.x + p.y) * p.z);
-}
-
-float AirNoise(vec3 p)
-{
-	vec3 i = floor(p);
-	vec3 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = mix(AirHash(i), AirHash(i + vec3(1.0, 0.0, 0.0)), f.x);
-	float b = mix(AirHash(i + vec3(0.0, 1.0, 0.0)), AirHash(i + vec3(1.0, 1.0, 0.0)), f.x);
-	float c = mix(AirHash(i + vec3(0.0, 0.0, 1.0)), AirHash(i + vec3(1.0, 0.0, 1.0)), f.x);
-	float d = mix(AirHash(i + vec3(0.0, 1.0, 1.0)), AirHash(i + vec3(1.0, 1.0, 1.0)), f.x);
-	return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
-}
-
-// The cloud deck's density at a point of the world: billows of noise thinned to how much of the sky it covers, flat underneath
-// and rounded on top, drifting with the wind -- closing over entirely out past where the site's land is made.
+// The cloud deck's density at a point of the world (cloud_deck.sh), as this deck is.
 float CloudDensity(vec3 w, float detail)
 {
-	float h = (w.y - u_cloud.x) / max(u_cloud.y - u_cloud.x, 1.0);
-	if (h <= 0.0 || h >= 1.0)
-	{
-		return 0.0;
-	}
-	vec3 q = vec3((w.x + u_cloudLight.w) * 0.0009, w.y * 0.0013, (w.z + u_cloudLight.w * 0.35) * 0.0009);
-	float n = AirNoise(q) * 0.62 + AirNoise(q * 2.13 + vec3(1.7, 9.2, 3.1)) * 0.38 * detail;
-	n = n + (AirNoise(q * 5.7 + vec3(8.3, 2.8, 5.9)) - 0.5) * 0.16 * detail;
-	float away = length(w.xz - u_cloudRing.xy);
-	// Seen from over the deck, coming down to it, thinning away past where the site's land is made: the world's own cloud there,
-	// round the globe (closed over solid instead, nothing of the world showed round the site until the shuttle was down through it).
-	float over = smoothstep(u_cloud.y, u_cloud.y + 1500.0, u_cloudAt.y);
-	// (Not thinned at all where the sky is overcast -- a sea world's grey: thinned, the deck stopped short and a band of the bright
-	// world showed between it and the horizon.)
-	float cover = u_cloud.z * (1.0 - smoothstep(u_cloudAmbient.w * 0.8, u_cloudAmbient.w * 2.5, away) * over * (1.0 - smoothstep(0.45, 0.8, u_cloud.z)));
-	// Heaped up: the higher in the deck, the more of the noise it takes to make cloud there -- rounded tops over a flat underside, a
-	// field of separate billows rather than one slab the same all through.
-	float erode = 0.32 * h * h;
-	float profile = smoothstep(0.0, 0.08, h) * smoothstep(1.0, 0.8, h);
-	return clamp((n - (1.0 - cover) - erode + 0.06) * 4.0, 0.0, 1.0) * profile;
+	return DeckDensity(w, detail, u_cloud, u_cloudLight.w);
 }
 
 float Hash(vec2 p)
@@ -285,8 +246,9 @@ void main()
 			float b = (u_cloud.y - eye.y) / way.y;
 			enter = max(min(a, b), 0.0);
 			// (Out to well past where the shuttle comes in from: forty-odd kilometres off and thirty up, the deck is further than sixty
-			// away along the line down to it, and it came on all at once partway down.)
-			leave = min(max(a, b), min(far, 150000.0));
+			// away along the line down to it, and it came on all at once partway down. And on out to the horizon from up there: stopped
+			// at a hundred and fifty, there was a band of bare land between the clouds and the horizon -- you, 2026-12-07.)
+			leave = min(max(a, b), min(far, 800000.0));
 		}
 		else if (eye.y > u_cloud.x && eye.y < u_cloud.y)
 		{
@@ -314,6 +276,15 @@ void main()
 				curve = smoothstep(deckDip * 0.85, deckDip * 1.1, -way.y);
 			}
 		}
+		// Its shadows on the world under it past the land drawn round the site (the globe: fs_mesh shades the land itself), seen from
+		// over it -- dark patches beside each cloud over the land, as from an aircraft. (None: high over the deck the clouds stood on
+		// the land like paint.)
+		if (sky && eye.y > u_cloud.y && way.y < -1.0e-4)
+		{
+			float toGround = (u_cloudAmbient.w - eye.y) / way.y;
+			float shade = DeckShade(eye + way * toGround, u_cloudSun.xyz, u_cloud, u_cloudLight.w);
+			color *= 1.0 - 0.6 * (1.0 - shade) * (1.0 - smoothstep(100000.0, 300000.0, toGround));
+		}
 		if (sky && leave <= enter && (eye.y < u_cloud.x || (eye.y > u_cloud.y && way.y < 1.0e-4)))
 		{
 			vec3 farCloud = u_cloudAmbient.rgb * 0.6 + u_cloudLight.rgb * u_cloudSun.w * (0.2 + 0.25 * max(u_cloudSun.y, 0.0));
@@ -332,7 +303,11 @@ void main()
 			// kilometre, the far clouds came out as blobs striped with where the steps fell -- and as many more of them as that takes,
 			// changing smoothly with how far there is to go: a jump from one count of steps to another drew a line across the sky
 			// where it fell -- you, 2026-11-17.)
-			float step = min((leave - enter) / 24.0, 300.0);
+			// (Fewer of them through a deck a long way off, each pixel a good deal of it: from high over it, two dozen steps at every
+			// pixel of a screen full of the deck to the horizon took the picture under sixty a second.)
+			// (And fewer from over it, looking down: the way through it short, a hundred metres a step is finer than its billows.)
+			float steps = eye.y > u_cloud.y ? 16.0 : 24.0;
+			float step = min((leave - enter) / mix(steps, 10.0, smoothstep(4000.0, 30000.0, enter)), 300.0);
 			float detail = 1.0 - smoothstep(150.0, 560.0, step);
 			float t = enter + step * fract(52.9829189 * fract(0.06711056 * gl_FragCoord.x + 0.00583715 * gl_FragCoord.y));
 			float through = 1.0;
@@ -378,7 +353,11 @@ void main()
 			}
 			// Far off, lost in the haze of the air between -- into the grey of more cloud, as much of the sky as it covers, not into the
 			// clear sky behind it: from under a storm's deck that left a bright line along the whole horizon.
-			float haze = smoothstep(18000.0, 50000.0, enter);
+			// (By how far off it is along the ground, not along the line to it: from high over the deck, looking down through
+			// a few kilometres of air to clouds thirty kilometres below, they were lost in a grey wash -- you, 2026-12-07.)
+			// (And from over the deck, through the thin air up there, much further: from high up the deck near by was a white wash.)
+			float hazeFrom = eye.y > u_cloud.y ? 60000.0 : 18000.0;
+			float haze = smoothstep(hazeFrom, hazeFrom * 4.0, length(way.xz) * enter);
 			vec3 farCloud = u_cloudAmbient.rgb * 0.6 + u_cloudLight.rgb * u_cloudSun.w * (0.2 + 0.25 * max(u_cloudSun.y, 0.0)) + vec3(0.8, 0.85, 1.0) * u_cloudAt.w * 0.6;
 			// What lies past the part marched: as much cloud as covers the sky on average, in its average light.
 			float rest = whole - leave;

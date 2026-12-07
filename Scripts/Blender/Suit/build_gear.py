@@ -444,6 +444,52 @@ def helmet_cage(name):
     return subdivided(obj_from_bm(name, bm), 3)
 
 
+def helmet_base(M):
+    # The helmet's foot closed underneath: a rubber neck seal from just inside the band round its foot in to the gaiter -- from under
+    # the chin there was nothing there but the band's and the shell's edges cut through each other, ragged black holes up into the
+    # helmet (you, 2026-12-07: make under the helmet and the neck look better). Its underside a little under the band's foot and the
+    # shell's, so neither shows through it.
+    jb = bvh_of("HelmetJaw")
+    z0, z1, inner, n = 1.4835, 1.4895, 0.093, 72
+    bm = bmesh.new()
+    # (How far out the band's outer face is at each angle: the furthest of it at the seal's two heights -- its foot is not level, and
+    # cast at one height alone, where it rose over that height the cast went in under it to something further in. Only casts that hit
+    # count: one that passes under the band's foot hits nothing, and taken as where it started, 0.4 m out, the seal stood out past the
+    # shoulders as a great flat disc.)
+    reach = []
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        way = Vector((math.cos(a), math.sin(a), 0.0))
+        far = 0.0
+        for z in (z0, z1):
+            start = Vector((way.x * 0.4, 0.004 + way.y * 0.4, z))
+            d = (Vector((0.0, 0.004, z)) - start).normalized()
+            hit = jb.ray_cast(start - d * 0.5, d)[0]
+            if hit is not None:
+                far = max(far, Vector((hit.x, hit.y - 0.004, 0.0)).length)
+        reach.append(max(far - 0.003, inner + 0.02))
+    rings = []
+    for z in (z0, z1):
+        outer_ring, inner_ring = [], []
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            way = Vector((math.cos(a), math.sin(a), 0.0))
+            outer_ring.append(bm.verts.new((way.x * reach[k], 0.004 + way.y * reach[k], z)))
+            inner_ring.append(bm.verts.new((way.x * inner, 0.004 + way.y * inner, z)))
+        rings.append((outer_ring, inner_ring))
+    (ob_, ib_), (ot_, it_) = rings
+    for k in range(n):
+        j = (k + 1) % n
+        bm.faces.new((ot_[k], ot_[j], it_[j], it_[k]))    # its top, up inside the helmet
+        bm.faces.new((ob_[k], ib_[k], ib_[j], ob_[j]))    # its underside, seen from below
+        bm.faces.new((ob_[k], ob_[j], ot_[j], ot_[k]))    # its outer edge, inside the band
+        bm.faces.new((ib_[k], it_[k], it_[j], ib_[j]))    # its inner edge, round the gaiter
+    bm.normal_update()
+    base = obj_from_bm("HelmetBase", bm, M["rubber"])
+    tag(base, "rubber", "head")
+    return base
+
+
 def build_helmet(M):
     cage = helmet_cage("HelmetCage")
     cage.hide_viewport = True
@@ -551,6 +597,7 @@ def build_helmet(M):
     gaiter["suit_weights"] = "neck"
     ring = prim("torus", "NeckRing", M["metal"], location=(0, 0.004, 1.505), scale=(1, 1.06, 0.8), major_radius=0.113, minor_radius=0.014, major_segments=64, minor_segments=16)
     apply_transform(ring)
+    helmet_base(M)
     for ob, part in ((shell, "hard"), (gl, "visor"), (brow, "hard"), (jaw, "hard"), (stripe, "accent"), (port, "metal"), (ring, "metal")):
         tag(ob, part, "head")
     for ob in ears:

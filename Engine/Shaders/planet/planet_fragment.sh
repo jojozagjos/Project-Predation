@@ -16,6 +16,9 @@ uniform vec4 u_planetRingPole; // xyz = the way its rings face (its pole), in th
 uniform vec4 u_planetTrace;     // a body worked out exactly, a ray to its sphere for each pixel rather than its facets: its middle, w its radius (nought: none)
 uniform vec4 u_planetBehind;     // y = the depth just in front of the cleared one: drawn behind everything else in the picture (fs_planet_behind: the world under a site, round its land)
 uniform vec4 u_planetBehindFog;  // rgb = the colour a site's land fades into at its rim, w = how much (fs_planet_behind only)
+uniform vec4 u_planetFar[2];     // the land past a site's rim (far_land.sh; fs_planet_behind only): [0] xz = the eye (the site's offset into the
+                                 // pattern added), y = its height over the land, w = how much of the pattern (0: none); [1] the fog as the
+                                 // meshes have it -- x start, y end, z one over its scale height -- and w the world's radius (metres)
 uniform vec4 u_planetSite;      // a place on it coming down to: its middle in the body's frame, w the cosine of how far out it is all the land's colour (nought: none)
 uniform vec4 u_planetSiteColor; // the land's colour there, as it is seen from high up; w the cosine of how far out it is gone into the world's own
 uniform vec4 u_planetRingSize; // x, y = its rings, inside and outside, in its radii; z = its seed (their bands)
@@ -182,34 +185,63 @@ void main()
 		// times 0.02, for the storms' flicker below too.)
 		float drift = u_planetMode.z * 0.03;
 		vec3 m = vec3(n.x * cos(drift) - n.z * sin(drift), n.y, n.x * sin(drift) + n.z * cos(drift));
-		surface = vec4(ground.rgb * ground.rgb, texture2D(s_planetDetail, BakedAt(m)).z);
+		// The cloud a layer of its own over the ground, not painted on it (you, 2026-12-07: make it look fully 3D, the clouds outside
+		// of it): seen where the line from the eye crosses that layer, a little nearer the eye than the ground under it -- the more so
+		// the more slanting the look, towards the limb -- and its shadow on the ground beside it, away from the star, as far off as
+		// the star is low.
+		vec3 Lo = normalize(v_lightObj);
+		vec3 Lm = vec3(Lo.x * cos(drift) - Lo.z * sin(drift), Lo.y, Lo.x * sin(drift) + Lo.z * cos(drift));
+		vec3 Vo = normalize(mul(vec4(V, 0.0), u_model[0]).xyz);
+		vec3 Vm = vec3(Vo.x * cos(drift) - Vo.z * sin(drift), Vo.y, Vo.x * sin(drift) + Vo.z * cos(drift));
+		const float kCloudHigh = 0.0025;
+		vec3 cloudAt = normalize(m + (Vm - m * dot(Vm, m)) * kCloudHigh / max(dot(Vm, m), 0.2));
+		surface = vec4(ground.rgb * ground.rgb, texture2D(s_planetDetail, BakedAt(cloudAt)).z);
 		sea = ground.a;
 		vec3 t1 = normalize(cross(n, abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
 		vec3 t2 = cross(n, t1);
 		bumped = normalize(n + t1 * tip.x + t2 * tip.y);
 		// Seen close -- from a low orbit, a texel of its maps bigger than a pixel -- finer than the maps hold, worked out here:
-		// the ground's grain and its roughness in the light, and the cloud's edges broken into wisps. Nothing of it when
-		// the body is small, where the maps already hold more than the screen does.
+		// the ground's grain and its roughness in the light, and the cloud's edges broken into wisps and its tops into billows. Nothing
+		// of it when the body is small, where the maps already hold more than the screen does.
 		float texels = length(fwidth(n)) * 2048.0 / 6.28318530718;
-		float close = 1.0 - smoothstep(0.35, 1.2, texels);
+		float close = 1.0 - smoothstep(0.35, 1.6, texels);
+		vec3 offset = vec3(u_planetMode.y * 1.7, u_planetMode.y * 0.9, u_planetMode.y * 2.3);
+		vec3 sunward = normalize(Lm - cloudAt * dot(Lm, cloudAt));
+		float billows = 0.0;
 		if (close > 0.001)
 		{
-			vec3 offset = vec3(u_planetMode.y * 1.7, u_planetMode.y * 0.9, u_planetMode.y * 2.3);
 			float grain = PlanetFbmN(n * 170.0 + offset, 4);
 			surface.rgb *= mix(1.0, 0.78 + 0.44 * grain, close * (1.0 - sea));
-			float wisps = PlanetFbmN(m * 24.0 + offset * 3.0, 4);
-			float broken = clamp(surface.w + (wisps - 0.5) * 0.35 * (1.0 - abs(surface.w * 2.0 - 1.0) * 0.6), 0.0, 1.0);
-			surface.w = mix(surface.w, smoothstep(0.05, 0.95, broken), close);
+			// (Its edges sharp, a cloud's, not a smear: the maps' soft edge broken by finer and finer wisps, then cut keener.)
+#ifdef PLANET_BEHIND
+			float wisps = PlanetFbmN(cloudAt * 24.0 + offset * 3.0, 4);
+#else
+			float wisps = PlanetFbmN(cloudAt * 24.0 + offset * 3.0, 4) * 0.7 + PlanetFbmN(cloudAt * 70.0 + offset, 2) * 0.3;
+#endif
+			float broken = clamp(surface.w + (wisps - 0.5) * 0.5 * (1.0 - abs(surface.w * 2.0 - 1.0) * 0.5), 0.0, 1.0);
+			surface.w = mix(surface.w, smoothstep(0.2, 0.8, broken), close);
+#ifndef PLANET_BEHIND
+			// Its tops heaped into billows, each lit on its side towards the star and dark in its own lee.
+			// (Big soft ones, a few across a weather system -- at a finer grain they read as a stucco ceiling.)
+			// (Not on the world under a site, seen from in its air: there its own cloud is the deck drawn over the land, and the
+			// globe's far off at the horizon -- every pixel of a screen full of it working them out took the picture under sixty.)
+			vec3 puffSunAt = normalize(cloudAt + sunward * 0.005);
+			float puff = PlanetFbmN(cloudAt * 55.0 + offset * 2.0, 3);
+			float puffSun = PlanetFbmN(puffSunAt * 55.0 + offset * 2.0, 3);
+			billows = clamp((puffSun - puff) * 1.8, -0.25, 0.25) * close * smoothstep(0.1, 0.6, surface.w);
+#endif
 			float rough = PlanetFbmN(n * 240.0 + offset * 0.5, 3) - 0.5;
 			bumped = normalize(bumped + (t1 * rough - t2 * rough * 0.6) * 0.12 * close * (1.0 - sea));
 		}
 		{
-			vec3 Lo = normalize(v_lightObj);
-			vec3 Lm = vec3(Lo.x * cos(drift) - Lo.z * sin(drift), Lo.y, Lo.x * sin(drift) + Lo.z * cos(drift));
-			float sunward = texture2D(s_planetDetail, BakedAt(normalize(m + Lm * 0.012))).z;
-			cloudRelief = clamp(1.0 - (sunward - surface.w) * 1.6, 0.5, 1.2);
-			float over = texture2D(s_planetDetail, BakedAt(normalize(m + Lm * 0.025))).z;
-			cloudShadow = 1.0 - 0.6 * over * (1.0 - surface.w);
+			// (Its thicker heart standing higher than its thin edge: the side towards the star lit, the far side in shade.)
+			float towards = texture2D(s_planetDetail, BakedAt(normalize(cloudAt + sunward * 0.006))).z;
+			cloudRelief = clamp(1.0 - (towards - surface.w) * 1.4 + billows, 0.45, 1.3);
+			// The shadow, on the ground under the line to the star through the layer: further out the lower the star.
+			float sunUp = max(dot(Lm, m), 0.12);
+			vec3 shadowAt = normalize(m + (Lm - m * dot(Lm, m)) * kCloudHigh / sunUp);
+			float over = texture2D(s_planetDetail, BakedAt(shadowAt)).z;
+			cloudShadow = 1.0 - 0.65 * smoothstep(0.15, 0.7, over) * (1.0 - surface.w);
 		}
 	}
 	else
@@ -338,7 +370,56 @@ void main()
 	// a square on a plain of another colour (you, 2026-11-22: I can see the edge of the world).
 	// (Low down, all of it: what of the globe shows past the land then is at the horizon, a hundred kilometres off and more, and left its
 	// own colour it was a dark line along the horizon -- u_planetBehind.z.)
-	colour = mix(colour, u_planetBehindFog.rgb / max(u_planetEye.w, 1e-4), clamp(u_planetBehindFog.w, 0.0, 1.0) * max(siteNear, clamp(u_planetBehind.z, 0.0, 1.0)));
+	// (And not the one colour, though, where the land round the site is: the land going on past its rim to the horizon, round the
+	// curve of the world -- what the site's own land comes round to at its rim (fs_mesh, far_land.sh), lost in the haze with the
+	// distance by the same rule. One flat colour, the land past the site went on to the horizon with nothing on it, as if it were the
+	// edge of the world -- you, 2026-12-07.)
+	vec3 behindColour = u_planetBehindFog.rgb;
+	float farRadius = u_planetFar[1].w;
+	float farHigh = max(u_planetFar[0].y, 1.0);
+	vec3 farRay = normalize(v_worldPos - u_planetEye.xyz);
+	// (Where the line from the eye meets the world's round ground, worked out exactly -- not the globe's facets, kilometres off the
+	// sphere at this size -- in the form that keeps its precision a few metres over a world thousands of kilometres across.)
+	float farB = farRay.y * (farRadius + farHigh);
+	float farC = farHigh * (2.0 * farRadius + farHigh);
+	float farDisc = farB * farB - farC;
+	float farT = (farDisc > 0.0 && farB < 0.0) ? farC / (-farB + sqrt(farDisc)) : -1.0;
+	vec2 farAt = u_planetFar[0].xz + farRay.xz * max(farT, 0.0);
+	vec2 farSpan = fwidth(farAt);
+	// (Past the world's edge as worked out -- a pixel or two along the horizon -- as lost in the haze as the horizon is.)
+	float airFog = farRadius > 1.0 ? 1.0 : 0.0;
+	float siteAmount = clamp(u_planetBehindFog.w, 0.0, 1.0) * max(siteNear, clamp(u_planetBehind.z, 0.0, 1.0));
+	if (farRadius > 1.0 && farT > 0.0)
+	{
+		// Through the haze as fs_mesh has it -- as thick as the air along the way is on average -- but along the way as it is, round
+		// the curve of the world: looking out towards the horizon the line runs low through the thick air for hundreds of kilometres.
+		// (Worked out as if the ground were flat, the globe there came through all but clear, a brown band along the horizon.)
+		float k = u_planetFar[1].z;
+		float thick = 1.0;
+		if (k > 0.0)
+		{
+			float sum = 0.0;
+			for (int i = 0; i < 8; ++i)
+			{
+				float t = farT * (float(i) + 0.5) / 8.0;
+				float high = length(vec3(farRay.x * t, farHigh + farRadius + farRay.y * t, farRay.z * t)) - farRadius;
+				sum += exp(-max(high, 0.0) * k);
+			}
+			thick = sum / 8.0;
+		}
+		// (And never clearer than a clear day's air is, twenty-five kilometres of it as thick as at the ground taking most of the view: the
+		// fog's own reach is put out with the height, so the land straight down is clear from high up, and by that alone the horizon
+		// hundreds of kilometres off came through all but clear.)
+		airFog = max(clamp((farT * thick - u_planetFar[1].x) / max(u_planetFar[1].y - u_planetFar[1].x, 1.0), 0.0, 1.0), 1.0 - exp(-farT * thick / 25000.0));
+		if (u_planetFar[0].w > 0.0 && siteAmount > 0.001)
+		{
+			behindColour = FarLand(farAt, u_planetBehindFog.rgb, max(farSpan.x, farSpan.y), L, u_planetFar[0].w);
+		}
+		behindColour = mix(behindColour, u_planetBehindFog.rgb, airFog);
+	}
+	colour = mix(colour, behindColour / max(u_planetEye.w, 1e-4), siteAmount);
+	// (And the rest of the world, past the land round the site, through the same air.)
+	colour = mix(colour, u_planetBehindFog.rgb / max(u_planetEye.w, 1e-4), airFog * clamp(u_planetBehindFog.w, 0.0, 1.0) * (1.0 - siteAmount));
 #endif
 	gl_FragColor = vec4(Develop(colour), 1.0);
 	// The world under a site: behind all its land wherever that is, near or far -- never a sheet over it.

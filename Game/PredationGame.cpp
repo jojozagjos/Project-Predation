@@ -3568,6 +3568,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         environment.stars = 0.0f;
         environment.starTurn = glm::mat3(1.0f);
         environment.fogFromAmount = 0.0f;
+        environment.farLand = 0.0f;
         environment.planetRadius = 0.0f;
         environment.horizonDip = 0.0f;
         environment.ownRings = glm::vec4(0.0f);
@@ -3797,6 +3798,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
                         environment.fogFrom = plan.origin + glm::vec3(plan.size * 0.5f, 0.0f, plan.size * 0.5f);
                         environment.fogFromAmount = rim;
                         environment.fogFromReach = 11000.0f;
+                        // And past it, the land the site's comes round to, on to the horizon (far_land.sh): woods, open ground and
+                        // bare in patches, the lie of the hills -- not round the sea, which is the sea's own colour all the way.
+                        const SiteTerrain::Water water = groundMap.GetLook().water;
+                        const bool sea = water == SiteTerrain::Water::Coast || water == SiteTerrain::Water::Island || water == SiteTerrain::Water::Seabed;
+                        environment.farLand = sea ? 0.0f : rim;
+                        environment.farOffset = glm::vec2(static_cast<float>(groundMap.Seed() & 63u) * 3137.0f, static_cast<float>((groundMap.Seed() >> 6) & 63u) * 2953.0f);
                         // (The colour its rim comes round to: the globe's round it -- SiteFarSeen, as the globe is painted there.)
                         environment.fogColor = glm::mix(environment.fogColor, SiteFarSeen(), rim);
                     }
@@ -4216,6 +4223,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const float ground = deckOver.Built() ? deckOver.Plan().origin.y : 0.0f;
             post.cloudBase = seen.deckBase + ground;
             post.cloudTop = seen.deckTop + ground;
+            post.cloudGround = ground;
             post.cloudDensity = seen.deckDensity;
             post.cloudSun = -seen.sunDirection;
             post.cloudSunColour = seen.sunColor;
@@ -4223,11 +4231,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
             post.cloudAmbient = seen.ambientSky * glm::mix(1.6f, 0.7f, seen.cloudDark) + seen.fogColor * 0.25f;
             post.cloudEye = m_renderEye;
             post.cloudDrift = static_cast<float>(std::fmod(m_campaignOpen ? m_campaign.clock : m_lightClock, 20000.0) * 3.0);
-            const SitePlan& plan = m_facility.Plan();
-            post.cloudMiddle = glm::vec2(plan.origin.x, plan.origin.z) + glm::vec2(plan.size * 0.5f);
-            post.cloudEdge = SiteTerrain::kFar;
             post.cloudFlash = seen.lightning;
             post.cloudBoltYaw = seen.bolt.x;
+            // Its shadows on the land under it, wherever the deck is over the place (seen from under the water too: the sun on the
+            // land is kept off by it all the same).
+            m_scene.GetEnvironment().deckShadow = glm::vec4(post.cloudBase, post.cloudTop, overSite ? seen.deckCover : 0.0f, post.cloudDrift);
             {
                 glm::mat3 bodyToSite;
                 glm::vec3 centre;

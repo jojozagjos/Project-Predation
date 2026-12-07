@@ -735,6 +735,10 @@ void PredationGame::DrawSiteGlobe()
     // land, the edge of the world -- you, 2026-12-06.)
     m_planets.SetBehind(true, Depth::Reversed() ? 1.0e-9f : 1.0f - 1.0e-7f, glm::vec4(environment.fogColor, 1.0f),
                         1.0f - glm::smoothstep(3000.0f, 15000.0f, high));
+    // (And round the site not that one colour but the land its own comes round to at its rim, on to the horizon: far_land.sh -- from
+    // the eye's height over the globe as it is drawn, so the line to every part of it meets the ground it is worked out on.)
+    m_planets.SetFarLand(glm::vec4(m_renderEye.x + environment.farOffset.x, std::max(distance - radius, 1.0f), m_renderEye.z + environment.farOffset.y, environment.farLand),
+                         glm::vec4(environment.fogStart, environment.fogEnd, environment.fogHeight > 1.0f ? 1.0f / environment.fogHeight : 0.0f, radius));
     m_planets.Body(Renderer::kViewSkyBodies, model, LookOf(*body), towardsStar, light, time * 0.02f);
     m_planets.SetBehind(false, 0.0f);
     m_planets.ClearSite();

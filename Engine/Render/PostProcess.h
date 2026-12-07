@@ -86,9 +86,8 @@ public:
         float cloudSunStrength = 2.0f;
         glm::vec3 cloudAmbient{0.3f};
         glm::vec3 cloudEye{0.0f};
+        float cloudGround = 0.0f;
         float cloudDrift = 0.0f;
-        glm::vec2 cloudMiddle{0.0f};
-        float cloudEdge = 12000.0f;
         // Lightning in the deck: how bright the flash is now (0 none) and which way the bolt is (yaw, radians).
         float cloudFlash = 0.0f;
         float cloudBoltYaw = 0.0f;

@@ -47,6 +47,11 @@ public:
     // (And fog: round the site, so much (w) of the very colour its land fades into at its rim, rgb -- the globe and the land one picture.)
     // (everywhere: so much of it over the whole of the globe, not only round the site -- low down, the globe seen at all is far off.)
     void SetBehind(bool behind, float depth, const glm::vec4& fog = glm::vec4(0.0f), float everywhere = 0.0f);
+    // And there, round the site, the land past its rim on to the horizon (far_land.sh) in place of the one colour it fades into: the
+    // eye over it (x, z: where it is, the site's offset into the pattern added; y: how high over the land), how much of the pattern
+    // (w; 0 none), then the fog as the meshes have it (x start, y end, z one over its scale height) and the world's radius (w, metres).
+    // Until SetBehind(false).
+    void SetFarLand(const glm::vec4& eye, const glm::vec4& fog);
     // A star, and the glow round it (drawn into `glowView`, after the bodies, added on).
     void Star(bgfx::ViewId view, bgfx::ViewId glowView, const glm::vec3& at, float radius, const glm::vec3& color,
               const glm::vec3& cameraRight, const glm::vec3& cameraUp, float time);
@@ -123,6 +128,8 @@ private:
     glm::vec4 m_behind{0.0f};
     bgfx::UniformHandle m_uBehindFog = BGFX_INVALID_HANDLE;
     glm::vec4 m_behindFog{0.0f};
+    bgfx::UniformHandle m_uFar = BGFX_INVALID_HANDLE;
+    glm::vec4 m_far[2]{};
     glm::vec4 m_siteColor{0.0f};
     glm::vec3 m_eye{0.0f};
     float m_exposure = 1.0f;
