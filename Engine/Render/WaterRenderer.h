@@ -85,6 +85,8 @@ private:
     bgfx::UniformHandle m_uPosts = BGFX_INVALID_HANDLE;
     static constexpr int kMostPosts = 8;
     bgfx::UniformHandle m_uLamps = BGFX_INVALID_HANDLE;
+    // x = 1 drawing its depth alone (the nearest surface of the waves, first), 0 its colour.
+    bgfx::UniformHandle m_uPass = BGFX_INVALID_HANDLE;
 };
 
 } // namespace pred

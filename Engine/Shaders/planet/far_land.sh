@@ -4,7 +4,7 @@
 // The land far off, past where a site's own is made: the same colour as its land seen from up high on average (the fog it fades
 // into: SiteFarSeen), broken into what that land is made of -- woods, open ground, bare ground -- in patches kilometres across, and
 // the lie of its hills shaded by the sun. Worked out from where on the ground it is, so the far edge of the site's land (fs_mesh)
-// and the world past it to the horizon (fs_sky) are the one land, drawn the same: high over a site, the land went on to the horizon
+// and the world past it to the horizon (the globe under the site, fs_planet_behind) are the one land, drawn the same: high over a site, the land went on to the horizon
 // as one flat sheet of the fog's colour, as if the world ended at its edge (you, 2026-12-07: make it look like there is stuff
 // everywhere, not just round the site).
 

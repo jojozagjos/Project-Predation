@@ -30,6 +30,7 @@ uniform vec4 u_waterPosts[8];    // what stands up through it (a platform's legs
 uniform vec4 u_waterLamps[16];  // the lamps near by, two each: where and how far it reaches (none: 0); its light and how big it is
 uniform vec4 u_waves[10];       // the big waves, as vs_water has them (Waves): each its way (xy), length (z), height (w)
 uniform vec4 u_waveParams;      // x = how many, y = how sharp their crests
+uniform vec4 u_waterPass;       // x = 1 drawing its depth alone (WaterRenderer: the waves' nearest surface, first), 0 its colour
 
 float WaterHash(vec2 p)
 {
@@ -76,6 +77,17 @@ float WaterPlates(vec2 p)
 float WaterKeep(float frequency, float pixel)
 {
 	return 1.0 - smoothstep(0.18, 0.45, frequency * pixel);
+}
+
+// The shore's foam, how broken it is at a place (0 to 1): lace in two sizes drifting past each other, each on noise turned off the
+// world's axes (on them, cut at a threshold, it came out in squares), the finer left out where a pixel covers it.
+float WaterLace(vec2 p, float t, float pixel)
+{
+	vec2 a = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
+	vec2 b = vec2(p.x * 0.28 + p.y * 0.96, -p.x * 0.96 + p.y * 0.28);
+	float coarse = WaterNoise(a * 1.9 + vec2(t * 0.25, -t * 0.15));
+	float fine = mix(0.5, WaterNoise(b * 5.3 - vec2(t * 0.2, t * 0.3)), WaterKeep(5.3, pixel));
+	return coarse * 0.62 + fine * 0.38;
 }
 
 // How the surface leans here: long swells and short chop, moving with the wind (more and steeper the harder it blows),
@@ -172,6 +184,20 @@ void main()
 	if (depth <= 0.0)
 	{
 		discard;
+	}
+	// Its depth alone, first, so a wave's crest further off is not drawn over a nearer one's face: only where it is a couple of
+	// metres deep or more -- where the waves are tall enough to hide one another. (Over the shallows too, the picture's shading of
+	// the corners things meet in, worked out from that depth after, took the step from the surface down to the sand beside it,
+	// where the water ends -- straight across each square of the grid it is drawn on -- for a corner: a thin dark line ruled
+	// through the shallows along the shore. Two metres down, that step is too far below to count as one.)
+	if (u_waterPass.x > 0.5)
+	{
+		if (depth < 2.0)
+		{
+			discard;
+		}
+		gl_FragColor = vec4_splat(0.0);
+		return;
 	}
 	vec3 toEye = u_waterEye.xyz - v_worldPos;
 	float far = length(toEye);
@@ -377,18 +403,21 @@ void main()
 	// (The shore's foam washing in and out with the swell, not standing in one line.)
 	// (On a stream, both copies of it faded together as the ripples are: the foam carried by one copy only jumped back where
 	// that copy started over, a line moving across the stream through its white edges.)
-	float wash = 0.3 + 0.2 * sin(t * 0.9 + WaterNoise(here * 0.15) * 6.0);
-	float broken = mix(0.5, WaterNoise(here * 2.3 + vec2(t * 0.3, -t * 0.2)), WaterKeep(2.3, pixel)) * WaterNoise(here * 0.6 - vec2(t * 0.1, 0.0));
+	// (A thin lacy band right at the edge, out to a hand's depth or two and back as the swell comes and goes, and a few flecks
+	// left further out -- not a band half a metre deep of blotches: there, and on noise laid along the world's axes, it came out in
+	// squares, grey-white blocks out in the water a few metres from the shore. Its noise turned off the axes, as the chop's is.)
+	float wash = 0.1 + 0.07 * sin(t * 0.9 + WaterNoise(here * 0.15) * 6.0);
+	float broken = WaterLace(here, t, pixel);
 	if (flowing)
 	{
-		float wash2 = 0.3 + 0.2 * sin(t * 0.9 + WaterNoise(here2 * 0.15) * 6.0);
-		float broken2 = mix(0.5, WaterNoise(here2 * 2.3 + vec2(t * 0.3, -t * 0.2)), WaterKeep(2.3, pixel)) * WaterNoise(here2 * 0.6 - vec2(t * 0.1, 0.0));
+		float wash2 = 0.1 + 0.07 * sin(t * 0.9 + WaterNoise(here2 * 0.15) * 6.0);
 		wash = mix(wash, wash2, mixed);
-		broken = mix(broken, broken2, mixed);
+		broken = mix(broken, WaterLace(here2, t, pixel), mixed);
 	}
 	// (None on water that has stood, under a roof: nothing washes up on anything there -- the foam round its steps and the rubble in
 	// it were white splotches on a still pool.)
-	float shore = still ? 0.0 : 1.0 - smoothstep(0.0, wash, depth);
+	float shore = still ? 0.0 : 1.0 - smoothstep(wash * 0.4, wash, depth);
+	float flecks = still ? 0.0 : (1.0 - smoothstep(0.1, 0.45, depth)) * smoothstep(0.74, 0.86, broken) * 0.35;
 	// And round whatever stands up through it -- a platform's legs: the sea broken white against each, more of it as each wave comes
 	// up it and swirled away from it, trailing off downstream of the waves' way.
 	if (!still)
@@ -409,7 +438,7 @@ void main()
 			shore = max(shore, ring * swirl);
 		}
 	}
-	float foam = shore * smoothstep(0.25, 0.6, broken + shore * 0.15) * 0.65;
+	float foam = max(shore * smoothstep(0.42, 0.68, broken + shore * 0.1) * 0.6, flecks);
 	colour = mix(colour, (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * 0.3) * 0.8, foam);
 	alpha = max(alpha, foam * 0.8);
 	// The sea's foam, out of the wind (from a fresh breeze up): whitecaps where the crests fold over and break -- frothing, broken up --
@@ -440,8 +469,14 @@ void main()
 		float thin = smoothstep(0.55, 0.97, crest) * smoothstep(0.05, 0.6, heights);
 		colour += u_waterTint.rgb * vec3(0.6, 1.5, 1.25) * u_waterSunColor.rgb * u_waterSun.w * behind * thin * 2.5 * (1.0 - fresnel) * smoothstep(-0.05, 0.25, L.y);
 	}
-	// And the very edge thin, so the shore does not end on a line.
-	alpha *= smoothstep(0.0, 0.06, depth);
+	// And the very edge thin, so the shore does not end on a line: faded out over the last hand's depth or so, by a little more or
+	// less along it. (Its depth is worked out at the corners of the grid it is drawn on, three metres apart, so where it is gone is
+	// straight across each square; faded out over the last few centimetres, that showed as a ruled line through the water -- a seam,
+	// in straight lengths, inside the wash running up the sand.)
+	vec2 edgeAt = vec2(v_worldPos.x * 0.8 - v_worldPos.z * 0.6, v_worldPos.x * 0.6 + v_worldPos.z * 0.8);
+	float edgeShift = (WaterNoise(edgeAt * 0.45) - 0.5) * 0.1 + (WaterNoise(edgeAt * 1.6 + vec2(3.7, 1.1)) - 0.5) * 0.05;
+	// (The foam along it kept, up to its last few centimetres: faded with the water, the band at the edge went with it.)
+	alpha = max(alpha * smoothstep(0.0, 0.22, depth + edgeShift), foam * 0.8 * smoothstep(0.0, 0.04, depth + edgeShift));
 
 	// Acid: thick and opaque, its own sickly colour more than the sky's (which it gives back yellowed), a little glow of its
 	// own in the murk, its scum and froth yellow.

@@ -1102,9 +1102,14 @@ void main()
 				float covered = smoothstep(edge + 0.01, edge - 0.02, above);
 				wet = max(wet, covered);
 				albedo *= mix(vec3_splat(1.0), vec3(0.7, 0.8, 0.85), covered);
-				// Foam at the edge as it comes up, thinning as it goes back.
-				foam = (1.0 - smoothstep(0.0, 0.035, abs(above - edge))) * mix(1.0, 0.35, smoothstep(0.25, 0.6, cycle)) * step(0.02, edge)
-					* smoothstep(0.3, 0.6, SurfacePatches(v_worldPos.xz * 3.1 + vec2_splat(cycle * 2.0)));
+				// Foam at the edge as it comes up, thinning as it goes back: a line of it, thicker and thinner along the way and only here
+				// and there broken. (Cut at a threshold out of noise laid along the world's axes, it was a row of even dashes round each
+				// pool, like a line drawn round it.)
+				vec2 lace = vec2(v_worldPos.x * 0.8 - v_worldPos.z * 0.6, v_worldPos.x * 0.6 + v_worldPos.z * 0.8);
+				float thick = 0.012 + 0.03 * SurfacePatches(lace * 0.7 + vec2_splat(floor(t) * 3.7));
+				float holes = SurfacePatches(lace * 2.3 + vec2_splat(cycle * 1.5)) * 0.65 + SurfacePatches(vec2(lace.y, -lace.x) * 6.1) * 0.35;
+				foam = (1.0 - smoothstep(thick * 0.4, thick, abs(above - edge))) * mix(1.0, 0.35, smoothstep(0.25, 0.6, cycle)) * step(0.02, edge)
+					* smoothstep(0.34, 0.58, holes);
 			}
 		}
 		// Puddles: only once it is soaked, a few metres across and few, on what is truly flat (the ground itself, not its
