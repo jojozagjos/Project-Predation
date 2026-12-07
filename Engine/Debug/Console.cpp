@@ -2,7 +2,6 @@
 
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
-#include "Engine/Debug/ImGuiLayer.h"
 
 #include <imgui.h>
 #include <spdlog/sinks/base_sink.h>
@@ -299,19 +298,9 @@ void Console::Draw(int displayWidth, int displayHeight)
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                                    ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
                                    ImGuiWindowFlags_NoScrollbar;
-    // In the fixed-width font, so commands, numbers and columns line up.
-    ImFont* mono = ImGuiLayer::MonoFont();
-    if (mono != nullptr)
-    {
-        ImGui::PushFont(mono, 0.0f);
-    }
     if (!ImGui::Begin("##PredationConsole", nullptr, flags))
     {
         ImGui::End();
-        if (mono != nullptr)
-        {
-            ImGui::PopFont();
-        }
         return;
     }
 
@@ -364,10 +353,6 @@ void Console::Draw(int displayWidth, int displayHeight)
     const ImVec2 consolePos = ImGui::GetWindowPos();
     const ImVec2 consoleSize = ImGui::GetWindowSize();
     ImGui::End();
-    if (mono != nullptr)
-    {
-        ImGui::PopFont();
-    }
 
     DrawSuggestions(consolePos.x, consolePos.y + consoleSize.y, consoleSize.x);
 }

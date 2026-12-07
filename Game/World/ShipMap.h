@@ -181,16 +181,14 @@ public:
     // a later ship puts its own where its own rooms want them (you, 2026-12-07: think where each screen goes).
     enum class PanelPage : uint8_t
     {
-        Drive,
         Navigation,
         Comms,
-        LifeSupport,
         Hatch,
         Bay
     };
     struct Panel
     {
-        PanelPage page = PanelPage::Drive;
+        PanelPage page = PanelPage::Navigation;
         CinePose pose;
         glm::vec2 size{0.5f};
     };

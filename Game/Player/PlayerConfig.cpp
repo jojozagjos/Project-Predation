@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 
 namespace pred
@@ -66,6 +67,11 @@ float PlayerConfig::StrideLength(float speed, PlayerStance stance) const
                                                           : 1.0f;
     return std::clamp((strideLengthBase + strideLengthPerSpeed * speed) * scale, 0.28f,
                       strideLengthMax);
+}
+
+glm::vec3 PlayerConfig::LeanEyeShift(float leanAmount, const glm::vec3& right) const
+{
+    return right * (leanAmount * leanSideOffset) - glm::vec3(0.0f, std::abs(leanAmount) * leanDrop, 0.0f);
 }
 
 float PlayerConfig::StanceFraction(float speed) const

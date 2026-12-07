@@ -3283,7 +3283,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const glm::vec3 leanRight{std::cos(watched->yaw), 0.0f, std::sin(watched->yaw)};
             PlayerView spectated;
             spectated.eyePosition = watched->position + glm::vec3(0.0f, m_spectateEyeHeight, 0.0f) +
-                                    leanRight * (watched->leanAmount * m_player.Config().leanSideOffset);
+                                    m_player.Config().LeanEyeShift(watched->leanAmount, leanRight);
             spectated.yaw = watched->yaw;
             spectated.pitch = watched->pitch;
             spectated.leanRoll =

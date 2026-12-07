@@ -1016,7 +1016,7 @@ private:
     void DrawShipPanels();
     struct ShipPanelScreen
     {
-        ShipMap::PanelPage page = ShipMap::PanelPage::Drive;
+        ShipMap::PanelPage page = ShipMap::PanelPage::Navigation;
         TextureHandle texture;
         int high = 128;
     };

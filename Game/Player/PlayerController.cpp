@@ -1251,7 +1251,7 @@ void PlayerController::UpdateView(float dt, float alpha)
         glm::vec3(0.0f, m_view.eyeHeight + m_view.stepOffset + m_view.landingDip + m_view.bobOffset, 0.0f) + mantleShift;
     // Shift the eye sideways as well as rolling it, so leaning actually moves the viewpoint out
     // past cover rather than only tilting the picture.
-    m_view.eyePosition += m_view.Right() * (m_state.leanAmount * m_config.leanSideOffset);
+    m_view.eyePosition += m_config.LeanEyeShift(m_state.leanAmount, m_view.Right());
 
     // And then make sure it is not inside anything.
     //

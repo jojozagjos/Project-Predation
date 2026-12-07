@@ -1536,7 +1536,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         // round a corner while their body stayed squarely behind it: they could see you and you
         // could not see them, which is the worst thing a peek can be.
         const glm::vec3 leanRight{std::cos(remote.yaw), 0.0f, std::sin(remote.yaw)};
-        avatar->view.eyePosition += leanRight * (remote.leanAmount * config.leanSideOffset);
+        avatar->view.eyePosition += config.LeanEyeShift(remote.leanAmount, leanRight);
         // Their torch, which only the wire can say: nothing about a body implies it.
         avatar->torchOn = remote.torchOn;
         avatar->view.yaw = remote.yaw;

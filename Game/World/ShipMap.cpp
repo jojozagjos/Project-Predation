@@ -2044,16 +2044,11 @@ std::vector<ShipMap::Panel> ShipMap::Panels() const
         return pose;
     };
     std::vector<Panel> panels;
-    // The helm: either side of its course screen, the drive and the way ahead to port, the comms and the air to starboard,
-    // read from the seats. Each a little short of its neighbour, so no bezel runs into another.
+    // The helm: either side of its course screen, where the ship is and where it is going to port, its contracts to starboard,
+    // read from the seats in front of them. Only what is true and wanted (you, 2026-12-07: no screens of made-up readings).
     const float helmTop = kDeck + 0.752f;
-    panels.push_back({PanelPage::Drive, flat({-2.27f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
-    panels.push_back({PanelPage::Navigation, flat({-1.22f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
-    panels.push_back({PanelPage::Comms, flat({1.22f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
-    panels.push_back({PanelPage::LifeSupport, flat({2.27f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
-    // The stations behind the seats, worked standing, facing the wall: the drive to port, the air to starboard.
-    panels.push_back({PanelPage::Drive, flat({-kHalf + 0.3f, kDeck + 0.852f, -12.325f}, -90.0f, 0.42f), {0.8f, 0.42f}});
-    panels.push_back({PanelPage::LifeSupport, flat({kHalf - 0.3f, kDeck + 0.852f, -12.325f}, 90.0f, 0.42f), {0.8f, 0.42f}});
+    panels.push_back({PanelPage::Navigation, flat({-1.5f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
+    panels.push_back({PanelPage::Comms, flat({1.5f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
     // On the port wall aft of the boarding hatch, the hatch's own; and in the bay, beside where the crew come in.
     panels.push_back({PanelPage::Hatch, Pose({-kHalf + 0.05f, kDeck + 1.45f, -5.05f}, -90.0f), {1.0f, 0.62f}});
     panels.push_back({PanelPage::Bay, Pose({-kBayHalf + 0.05f, kDeck + 1.75f, 7.2f}, -90.0f), {1.4f, 0.8f}});

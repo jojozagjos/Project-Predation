@@ -1,5 +1,5 @@
 // The ship's lesser screens (you, 2026-12-07: think where each screen goes, nothing cut off, make them look like screens):
-// the helm's either side of its course screen, the stations behind the seats, the boarding hatch's and the bay's. Where each
+// the helm's either side of its course screen, the boarding hatch's and the bay's. Where each
 // is comes from the ship (ShipMap::Panels), so another ship lays out its own; what each shows is drawn here, from the ship's
 // own state, twice a second while anybody is aboard to see it. Every one is housed as every screen is (ScreenHousing).
 //
@@ -74,16 +74,6 @@ void Heading(ScreenCanvas& canvas, const char* title, const std::string& status,
     Fitted(canvas, kMargin, 6, title, kAccent, 2, kPanelWide - kMargin - statusWide - 8);
 }
 
-// A labelled bar: what, the value as text at the right, and the bar under them.
-void Gauge(ScreenCanvas& canvas, int y, const char* label, const std::string& value, float fill, Rgb colour)
-{
-    canvas.Text(kMargin, y, label, kSoft, 1);
-    canvas.Text(kPanelWide - kMargin - canvas.TextWidth(value.c_str(), 1), y, value.c_str(), kText, 1);
-    const float top = static_cast<float>(y + 10);
-    canvas.Fill(static_cast<float>(kMargin), top, static_cast<float>(kPanelWide - kMargin), top + 4.0f, kFaint);
-    canvas.Fill(static_cast<float>(kMargin), top, kMargin + (kPanelWide - 2.0f * kMargin) * std::clamp(fill, 0.0f, 1.0f), top + 4.0f, colour);
-}
-
 } // namespace
 
 void PredationGame::BuildShipPanels()
@@ -148,10 +138,7 @@ void PredationGame::DrawShipPanels()
     const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
     const bool crossing = m_campaignOpen && m_campaign.travel.interstellar;
     const bool underway = m_campaignOpen && (m_campaign.travel.underway || crossing);
-    const bool landed = ShipLanded();
-    const std::string state = !m_campaignOpen ? "STANDING BY" : crossing ? "CROSSING" : underway ? "UNDER WAY" : landed ? "LANDED" : "HOLDING";
-    // A gauge that is alive: the readings wander a little about where they sit, as real ones do.
-    const float wander = 0.5f + 0.5f * std::sin(m_orderClock * 0.7f);
+    const std::string state = !m_campaignOpen ? "STANDING BY" : crossing ? "CROSSING" : underway ? "UNDER WAY" : ShipLanded() ? "LANDED" : "HOLDING";
     char text[64];
 
     for (ShipPanelScreen& screen : m_shipPanels)
@@ -166,26 +153,10 @@ void PredationGame::DrawShipPanels()
         // The big lines a size down where the rows are close, so no line runs into the one under it.
         const int big = step >= 22 ? 2 : 1;
         const int large = step >= 22 ? 3 : 2;
+        // Only what is true of the ship and worth a look (you, 2026-12-07: get rid of what we don't need on the screens):
+        // no made-up readings.
         switch (screen.page)
         {
-        case ShipMap::PanelPage::Drive:
-        {
-            Heading(canvas, "DRIVE", underway ? "ACTIVE" : "IDLE", underway ? kGood : kSoft);
-            Fitted(canvas, kMargin, first, state, underway ? kText : kSoft, big);
-            const float reactor = (underway ? 0.78f : 0.16f) + 0.03f * wander;
-            std::snprintf(text, sizeof(text), "%d%%", static_cast<int>(reactor * 100.0f));
-            Gauge(canvas, first + step, "REACTOR", text, reactor, kAccent);
-            const float thrust = underway ? 0.62f + 0.04f * wander : 0.0f;
-            std::snprintf(text, sizeof(text), "%d%%", static_cast<int>(thrust * 100.0f));
-            Gauge(canvas, first + 2 * step, "THRUST", text, thrust, underway ? kGood : kFaint);
-            if (underway && !crossing)
-            {
-                const int left = static_cast<int>(std::ceil(TravelTimeLeft()));
-                std::snprintf(text, sizeof(text), "ARRIVING %d:%02d", left / 60, left % 60);
-                Fitted(canvas, kMargin, first + 3 * step, text, kText, 1);
-            }
-            break;
-        }
         case ShipMap::PanelPage::Navigation:
         {
             Heading(canvas, "NAVIGATION", state, underway ? kGood : kSoft);
@@ -195,6 +166,12 @@ void PredationGame::DrawShipPanels()
             canvas.Text(kMargin, first + 2 * step, "COURSE", kSoft, 1);
             Fitted(canvas, kMargin, first + 2 * step + 10, m_campaignOpen && m_campaign.plan.set ? Caps(PlanName()) : "NONE PLOTTED",
                    m_campaignOpen && m_campaign.plan.set ? kWarn : kSoft, big);
+            if (underway && !crossing)
+            {
+                const int left = static_cast<int>(std::ceil(TravelTimeLeft()));
+                std::snprintf(text, sizeof(text), "ARRIVING IN %d:%02d", left / 60, left % 60);
+                Fitted(canvas, kMargin, first + 3 * step + 8, text, kText, 1);
+            }
             break;
         }
         case ShipMap::PanelPage::Comms:
@@ -209,36 +186,23 @@ void PredationGame::DrawShipPanels()
                     taken += contract.status == CampaignState::Contract::Status::Accepted ? 1 : 0;
                 }
             }
-            Heading(canvas, "COMMS", m_campaignOpen ? "LINK OK" : "NO LINK", m_campaignOpen ? kGood : kWarn);
-            std::snprintf(text, sizeof(text), "CONTRACTS OFFERED  %d", offered);
-            Fitted(canvas, kMargin, first, text, offered > 0 ? kText : kSoft, 1);
-            std::snprintf(text, sizeof(text), "CONTRACTS TAKEN    %d", taken);
-            Fitted(canvas, kMargin, first + step, text, taken > 0 ? kText : kSoft, 1);
+            Heading(canvas, "CONTRACTS", "", kSoft);
+            std::snprintf(text, sizeof(text), "OFFERED  %d", offered);
+            Fitted(canvas, kMargin, first, text, offered > 0 ? kText : kSoft, big);
+            std::snprintf(text, sizeof(text), "TAKEN ON  %d", taken);
+            Fitted(canvas, kMargin, first + step, text, taken > 0 ? kWarn : kSoft, big);
             canvas.Text(kMargin, first + 2 * step, "CREDITS", kSoft, 1);
             std::snprintf(text, sizeof(text), "%lld", static_cast<long long>(m_campaignOpen ? m_campaign.credits : 0));
             Fitted(canvas, kMargin, first + 2 * step + 10, text, kText, big);
             break;
         }
-        case ShipMap::PanelPage::LifeSupport:
-        {
-            Heading(canvas, "LIFE SUPPORT", "NOMINAL", kGood);
-            std::snprintf(text, sizeof(text), "%.1f%%", 20.8f + 0.2f * wander);
-            Gauge(canvas, first, "OXYGEN", text, 0.84f + 0.02f * wander, kGood);
-            std::snprintf(text, sizeof(text), "%.2f%%", 0.04f + 0.01f * wander);
-            Gauge(canvas, first + step, "CARBON DIOXIDE", text, 0.06f + 0.02f * wander, kAccent);
-            std::snprintf(text, sizeof(text), "%d KPA", 101);
-            Gauge(canvas, first + 2 * step, "PRESSURE", text, 0.7f, kAccent);
-            std::snprintf(text, sizeof(text), "%d C", 21);
-            Gauge(canvas, first + 3 * step, "TEMPERATURE", text, 0.5f, kAccent);
-            break;
-        }
         case ShipMap::PanelPage::Hatch:
         {
             const bool open = m_ship.AirlockOpen();
-            Heading(canvas, "BOARDING HATCH", landed ? "LANDED" : "IN FLIGHT", kSoft);
+            Heading(canvas, "BOARDING HATCH", "", kSoft);
             const char* word = open ? "OPEN" : "SHUT";
-            canvas.Text(kPanelWide / 2 - canvas.TextWidth(word, large + 1) / 2, first + 4, word, open ? kWarn : kGood, large + 1);
-            Gauge(canvas, first + 2 * step + 4, "CABIN PRESSURE", "101 KPA", 0.7f, kAccent);
+            canvas.Text(kPanelWide / 2 - canvas.TextWidth(word, large + 1) / 2, (first + bottom) / 2 - 7 * (large + 1) / 2, word,
+                        open ? kWarn : kGood, large + 1);
             break;
         }
         case ShipMap::PanelPage::Bay:
@@ -247,7 +211,7 @@ void PredationGame::DrawShipPanels()
             int aboard = 0;
             int everybody = 0;
             ShuttleAboard(aboard, everybody);
-            Heading(canvas, "SHUTTLE BAY", away ? "SHUTTLE AWAY" : "SHUTTLE DOCKED", away ? kWarn : kGood);
+            Heading(canvas, "SHUTTLE BAY", "", kSoft);
             Fitted(canvas, kMargin, first + 2, away ? "SHUTTLE AWAY" : "SHUTTLE DOCKED", away ? kWarn : kText, large);
             std::snprintf(text, sizeof(text), "CREW IN THE SHUTTLE  %d OF %d", aboard, std::max(everybody, 1));
             Fitted(canvas, kMargin, first + step + 10, text, kSoft, 1);

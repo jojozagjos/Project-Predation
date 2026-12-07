@@ -819,7 +819,15 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
 
     const float runLean = glm::radians(m_lean) + climbFold;
     // Peek lean: the torso tips sideways so the body follows the camera out past cover.
-    const float peek = state.leanAmount * glm::radians(m_config.leanAngleDegrees);
+    //
+    // Further than the camera rolls, and mostly at the waist. The body is placed so its head is at the eye (UpdatePosture), and
+    // leaning takes the eye a third of a metre out to the side; tipped only as far as the camera rolls, the torso carried the head
+    // a little of that and the hips were slid over for the rest -- further than a standing leg, near enough straight, reaches, so
+    // the feet were pulled in after them and glided over the floor (you, 2026-12-07: when leaning the legs glide; they should stay
+    // planted). Tipped this far the torso carries most of it, and the eye dipping as it goes out (PlayerConfig::leanDrop) gives
+    // the legs the bend to take the hips the rest with the boots where they stand. Upright it is nothing, lying down it is the
+    // crawl's.
+    const float peek = state.leanAmount * glm::radians(playerConfig.leanAngleDegrees) * m_config.leanBodyScale * (1.0f - m_flatness);
 
     // A bladed stance while a weapon is up. Negative about +Y turns the body towards its own right,
     // which is the side the weapon is carried on, and that brings the support shoulder forward and
@@ -851,12 +859,12 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
         glm::angleAxis(-torsoTwist * 0.45f - carryBlade * 0.4f, glm::vec3(0.0f, 1.0f, 0.0f)) *
         glm::angleAxis(-(spineLean * 0.65f + runLean * 0.6f) + proneBreath * 0.6f,
                        glm::vec3(1.0f, 0.0f, 0.0f)) *
-        glm::angleAxis(-peek * 0.55f + crawlRoll * 0.4f, glm::vec3(0.0f, 0.0f, 1.0f));
+        glm::angleAxis(-peek * 0.6f + crawlRoll * 0.4f, glm::vec3(0.0f, 0.0f, 1.0f));
     m_pose.Local(m_rig.chest).rotation =
         glm::angleAxis(-torsoTwist * 0.55f - carryBlade * 0.6f, glm::vec3(0.0f, 1.0f, 0.0f)) *
         glm::angleAxis(-(spineLean * 0.35f + runLean * 0.2f) + proneBreath * 0.4f,
                        glm::vec3(1.0f, 0.0f, 0.0f)) *
-        glm::angleAxis(-peek * 0.45f + crawlRoll * 0.6f, glm::vec3(0.0f, 0.0f, 1.0f));
+        glm::angleAxis(-peek * 0.4f + crawlRoll * 0.6f, glm::vec3(0.0f, 0.0f, 1.0f));
 
     // The neck and head undo whatever the pelvis and spine did, so the head stays level and keeps
     // looking where the player is aiming. Positive here, because it is cancelling a forward pitch.
@@ -867,8 +875,11 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
     // that, rolling over drives the face into the floor it just came off.
     const float torsoPitch = pelvisPitch + spineLean + runLean * 0.8f;
     constexpr float pitchSign = 1.0f;
-    m_pose.Local(m_rig.neck).rotation = glm::angleAxis(
-        pitchSign * torsoPitch * 0.55f + view.pitch * 0.35f, glm::vec3(1.0f, 0.0f, 0.0f));
+    // (And the neck takes back what the torso tips past the camera's roll for a lean, so the head rolls as the view does.)
+    const float peekPastView = peek - state.leanAmount * glm::radians(playerConfig.leanAngleDegrees) * (1.0f - m_flatness);
+    m_pose.Local(m_rig.neck).rotation =
+        glm::angleAxis(pitchSign * torsoPitch * 0.55f + view.pitch * 0.35f, glm::vec3(1.0f, 0.0f, 0.0f)) *
+        glm::angleAxis(peekPastView, glm::vec3(0.0f, 0.0f, 1.0f));
     m_pose.Local(m_rig.head).rotation =
         glm::angleAxis(pitchSign * torsoPitch * 0.45f + view.pitch * 0.5f, glm::vec3(1.0f, 0.0f, 0.0f));
 
@@ -3480,11 +3491,7 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
         // running backwards. Your feet are under where you are standing whatever your back is doing.
         const glm::vec3 stance = view.renderPosition +
                                  right * (sideSign * Ratio::kHipHalfWidth * m_rig.height);
-        // Leaning out, the feet go with the hips: the lean side's a long step out, the other a short one after it. (Left where they
-        // stood, the hips went out over them and the legs were drawn across the floor after them, the feet gliding -- you,
-        // 2026-12-07.)
-        const float leanStep = state.leanAmount * (sideSign * state.leanAmount > 0.0f ? 0.30f : 0.12f) * (1.0f - m_flatness);
-        const glm::vec3 rest = stance - facing * (m_pose_blend.footBackRatio * legSpan) + spread + right * leanStep;
+        const glm::vec3 rest = stance - facing * (m_pose_blend.footBackRatio * legSpan) + spread;
 
         FootState& foot = m_feet[static_cast<size_t>(side)];
         const float cycle = glm::fract(m_stridePhase + (side == kLeft ? 0.0f : 0.5f));

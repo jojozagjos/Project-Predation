@@ -4491,3 +4491,27 @@ TEST_CASE("Standing still after a walk, the feet settle once and then stay", "[b
         CHECK(moved < 0.02f);
     }
 }
+
+TEST_CASE("Leaning from standing still leaves the feet where they stand", "[body][lean]")
+{
+    // You, 2026-12-07: when leaning the legs glide; they should stay planted. The eye goes a third of a metre out to the side and
+    // the body goes after it, but from the hips: the boots stay on the floor where they were.
+    for (const float lean : {1.0f, -1.0f})
+    {
+        BodyHarness harness;
+        harness.Settle();
+        const glm::vec3 before[2] = {harness.Bone(harness.Rig().foot[0]), harness.Bone(harness.Rig().foot[1])};
+        const glm::vec3 headBefore = harness.Bone(harness.Rig().head);
+        harness.input.lean = lean;
+        harness.Settle(120);
+        for (int side = 0; side < 2; ++side)
+        {
+            const glm::vec3 now = harness.Bone(harness.Rig().foot[side]);
+            INFO("lean " << lean << ", foot " << side << " moved " << (now.x - before[side].x) << ", " << (now.y - before[side].y) << ", "
+                         << (now.z - before[side].z) << "; head moved " << (harness.Bone(harness.Rig().head).x - headBefore.x));
+            CHECK(glm::length(now - before[side]) < 0.03f);
+        }
+        // And the head did go with the eye.
+        CHECK(lean * (harness.Bone(harness.Rig().head).x - headBefore.x) > 0.2f);
+    }
+}

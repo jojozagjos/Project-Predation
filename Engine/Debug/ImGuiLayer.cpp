@@ -15,7 +15,6 @@
 #include <imgui_impl_sdl3.h>
 
 #include <algorithm>
-#include <filesystem>
 #include <cfloat>
 #include <cstring>
 
@@ -39,14 +38,7 @@ bgfx::TextureHandle FromTextureId(ImTextureID id)
     return handle;
 }
 
-ImFont* s_monoFont = nullptr;
-
 } // namespace
-
-ImFont* ImGuiLayer::MonoFont()
-{
-    return s_monoFont;
-}
 
 bool ImGuiLayer::Init(Window& window, Renderer& renderer, ShaderLibrary& shaders)
 {
@@ -62,22 +54,11 @@ bool ImGuiLayer::Init(Window& window, Renderer& renderer, ShaderLibrary& shaders
     // active item, which claims the keyboard on its own.
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
     io.BackendRendererName = "predation_bgfx";
-    // The game's own letters (you, 2026-12-07: find a new font): Barlow Condensed, a narrow industrial face like the stencils
-    // and manuals on company equipment, for everything; IBM Plex Mono for the console, where columns line up. Both under the
-    // SIL Open Font License (Assets/Fonts, credited in CREDITS.md). Drawn fresh at whatever size is asked for, so the title and
-    // the cards can draw text three times its size. ImGui's own vector font stands in if the files are missing.
-    const std::filesystem::path fonts = Paths::AssetsRoot() / "Fonts";
-    const std::string mainFont = (fonts / "BarlowCondensed" / "BarlowCondensed-Medium.ttf").string();
-    const std::string monoFont = (fonts / "IBMPlexMono" / "IBMPlexMono-Medium.ttf").string();
-    ImFont* loaded = std::filesystem::exists(mainFont) ? io.Fonts->AddFontFromFileTTF(mainFont.c_str(), 17.0f) : nullptr;
-    if (loaded == nullptr)
-    {
-        PRED_LOG_WARN(Debug, "ImGui: {} did not load; using the built-in font", mainFont);
-        ImFontConfig fontConfig;
-        fontConfig.SizePixels = 14.0f;
-        io.Fonts->AddFontDefaultVector(&fontConfig);
-    }
-    s_monoFont = std::filesystem::exists(monoFont) ? io.Fonts->AddFontFromFileTTF(monoFont.c_str(), 15.0f) : nullptr;
+    // The scalable one, not the pixel font: the title and the cards draw text three times its size, and the pixel font
+    // blown up that far was blocks. This one is drawn fresh at whatever size it is asked for.
+    ImFontConfig fontConfig;
+    fontConfig.SizePixels = 14.0f;
+    io.Fonts->AddFontDefaultVector(&fontConfig);
 
     m_iniPath = (Paths::UserDataDir() / "imgui.ini").string();
     io.IniFilename = m_iniPath.c_str();

@@ -294,6 +294,10 @@ struct PlayerConfig
     // --- Leaning ---
     float leanAngleDegrees = 16.0f; // camera roll at full lean
     float leanSideOffset = 0.32f;   // how far the eye shifts sideways
+    // And how far it dips. Leaning out over one hip lowers the head: the body bends at the waist and the hips go out sideways
+    // over planted feet, and both of those bring the head down. Held level instead, the body could only reach it by sliding
+    // the feet over the floor (you, 2026-12-07: when leaning the legs glide; they should stay planted).
+    float leanDrop = 0.06f;
     float leanSpeed = 9.0f;
     bool leanEnabled = true;
 
@@ -319,6 +323,8 @@ struct PlayerConfig
     // Share of the cycle a foot is on the ground, blending from a walk towards a run.
     float StanceFraction(float speed) const;
     float SpeedForStance(PlayerStance stance, bool sprint, bool walk) const;
+    // Where a lean takes the eye from where it would be upright, given the view's right: out to the side and a little down.
+    glm::vec3 LeanEyeShift(float leanAmount, const glm::vec3& right) const;
 };
 
 } // namespace pred

@@ -606,8 +606,10 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   shimmer, dust and debris thrown off the pad, a camera that follows with lag and a little shake rather than sitting rigid,
   and the ship's own lights. Still no fades (the original cutscenes for boarding and leaving are kept, as you chose).
 
-**Ship names -- proposed for your approval (you, 2026-12-07: "sci-fi 80s ship names", a real name and nicknames).** Nothing
-here is used until you pick. Each ship model has a maker's class, a registered name painted on the hull and on the screens,
+**Ship names (you, 2026-12-07: "sci-fi 80s ship names", a real name and nicknames; then "you pick").** Picked: the first of
+each pair -- **MV Halloran's Promise** ("the Promise", "the Broken Promise") for the starter, **CSV Corwin's Lantern** ("the
+Lamp"), **MV Galloway Star** ("Gally"), **ESV Long Watch** ("the Watch") and **CHV Atlas Benedict** ("Big Ben"); the second
+of each kept as a spare. The table as proposed: Each ship model has a maker's class, a registered name painted on the hull and on the screens,
 and the nickname its crews actually call it. Two choices per ship, starter first, biggest last:
 
 | Ship | Class (maker's) | Registered name | Nickname(s) |

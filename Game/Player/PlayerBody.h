@@ -452,10 +452,9 @@ public:
         float airArmDegrees = 46.0f;    // how far the arms come out
         float airLeanDegrees = 9.0f;    // torso tips back rising, forward falling
 
-        // Leaning to peek round cover.
-        float leanAngleDegrees = 16.0f;
-        float leanOffset = 0.32f; // metres the eye shifts sideways at full lean
-        float leanSpeed = 9.0f;
+        // Leaning to peek round cover: the torso tips this many times the camera's roll, bending most at the waist, so it carries
+        // most of the way the eye goes out and the hips the little a planted leg can reach.
+        float leanBodyScale = 2.4f;
 
         // Presentation
         float responsiveness = 14.0f; // smoothing rate for posture changes
