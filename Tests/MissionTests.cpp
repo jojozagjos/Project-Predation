@@ -2274,9 +2274,10 @@ TEST_CASE("A beacon is put together in order -- mast, dish, cell -- aimed as its
     CHECK(state.stage == MissionState::Stage::Carry);
 }
 
-TEST_CASE("Samples: a core at each outcrop drilled into the cold case, four turns each; spoiled, they are all to drill again", "[mission]")
+TEST_CASE("Samples: the core drill set up on each outcrop, fed down with pauses to cool, each core into the cold case aboard", "[mission]")
 {
     using MissionRules::Worked;
+    using namespace MissionRules;
     MissionPlan plan;
     plan.kind = MissionPlan::Kind::Samples;
     for (int k = 0; k < MissionSpec::kSampleSites; ++k)
@@ -2284,20 +2285,65 @@ TEST_CASE("Samples: a core at each outcrop drilled into the cold case, four turn
         plan.markers.emplace_back(static_cast<float>(k) * 30.0f, 0.0f, 0.0f);
     }
     MissionState state = MissionRules::Start(plan);
-    CHECK(MissionRules::DrillSample(state, plan, 0, false) == Worked::Nothing); // (no cold case carried)
+    bool spoiled = false;
+    CHECK(WorkSamples(state, plan, kSampleSet, false) == Worked::Nothing); // (no drill carried)
+    CHECK(WorkSamples(state, plan, kDrillMotor, false) == Worked::Nothing); // (not set up)
     for (int site = 0; site < MissionSpec::kSampleSites; ++site)
     {
-        for (int turn = 1; turn < MissionSpec::kDrillTurns; ++turn)
+        INFO("site " << site);
+        CHECK(WorkSamples(state, plan, kSampleSet + site, true) == Worked::Opened);
+        CHECK(WorkSamples(state, plan, kSampleSet + (site + 1) % 3, true) == Worked::Nothing); // (one drill, set up here)
+        CHECK(WorkSamples(state, plan, kDrillFeed, false) == Worked::Nothing);                // (its motor off)
+        CHECK(WorkSamples(state, plan, kDrillMotor, false) == Worked::Switched);
+        // Fed without a pause, the bit binds: the motor stalls and will not start till it has cooled right down.
+        CHECK(WorkSamples(state, plan, kDrillFeed, false) == Worked::Switched);
+        CHECK(WorkSamples(state, plan, kDrillFeed, false) == Worked::Switched);
+        CHECK(WorkSamples(state, plan, kDrillFeed, false) == Worked::Tripped);
+        CHECK(state.bound);
+        CHECK_FALSE(state.motor);
+        CHECK(state.depth == 2);
+        CHECK(WorkSamples(state, plan, kDrillMotor, false) == Worked::Nothing);
+        while (CoolDrill(state))
         {
-            CHECK(MissionRules::DrillSample(state, plan, site, true) == Worked::Switched);
         }
-        CHECK(MissionRules::DrillSample(state, plan, site, true) == Worked::Done);
-        CHECK(MissionRules::DrillSample(state, plan, site, true) == Worked::Nothing); // (cored)
+        CHECK_FALSE(state.bound);
+        CHECK(WorkSamples(state, plan, kDrillMotor, false) == Worked::Switched);
+        // Fed with a pause after each: down to the core's depth.
+        while (state.depth < MissionSpec::kCoreDepth)
+        {
+            REQUIRE(WorkSamples(state, plan, kDrillFeed, false) == Worked::Switched);
+            CoolDrill(state);
+        }
+        CHECK(WorkSamples(state, plan, kDrillFeed, false) == Worked::Nothing); // (as deep as it goes)
+        CHECK(WorkSamples(state, plan, kDrillCore, false) == Worked::Nothing); // (its motor running)
+        CHECK(WorkSamples(state, plan, kDrillMotor, false) == Worked::Switched);
+        CHECK(WorkSamples(state, plan, kDrillCore, false) == Worked::Opened);
+        CHECK(((state.cored >> site) & 1u) != 0u);
+        CHECK(WorkSamples(state, plan, kDrillPack, false) == Worked::Switched);
+        CHECK(state.drillAt == 0);
+        CHECK(WorkSamples(state, plan, kSampleSet + site, true) == Worked::Nothing); // (cored)
+        if (site == 0 && !spoiled)
+        {
+            spoiled = true;
+            // Warmed through before it went in the case: lost, to drill again.
+            SpoilSamples(state);
+            CHECK(state.cored == 0);
+            --site;
+            continue;
+        }
+        if (site == 1)
+        {
+            CHECK(WorkSamples(state, plan, kColdCase, false) == Worked::Nothing); // (the drill not carried)
+            CHECK(WorkSamples(state, plan, kColdCase, true) == Worked::Switched);
+            CHECK(LooseCores(state) == 0);
+            SpoilSamples(state); // (those in the case keep)
+            CHECK(state.cored == state.cased);
+            CHECK(state.cased != 0);
+        }
     }
-    CHECK(state.stage == MissionState::Stage::Carry);
-    MissionRules::SpoilSamples(state);
-    CHECK(state.cored == 0);
     CHECK(state.stage == MissionState::Stage::Find);
+    CHECK(WorkSamples(state, plan, kColdCase, true) == Worked::Done);
+    CHECK(state.stage == MissionState::Stage::Carry);
 }
 
 TEST_CASE("The complication budget: a mission has no more trouble than it allows, the same on every machine; a station keeps its power out", "[mission]")

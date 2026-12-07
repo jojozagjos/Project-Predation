@@ -39,7 +39,7 @@ enum class Kind : uint8_t
     Valves,       // its valves set to the line-up on their plate
     Parts,        // a beacon's parts carried up to its place and fitted (Phase 6)
     Aim,          // and aimed as its plate says and switched on
-    Cores         // samples: a core drilled at each outcrop into the cold case (Phase 6)
+    Cores         // samples: a core drilled at each outcrop and put in the cold case (Phase 6)
 };
 
 struct StepDef

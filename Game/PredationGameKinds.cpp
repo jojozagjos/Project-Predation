@@ -1,8 +1,9 @@
 // Two kinds of mission on survey ground (Phase 6, new kinds). A beacon: its three parts -- mast, dish, power cell -- in the crate in the
 // shuttle, each carried up (both hands) to the site's highest ground and fitted in turn, then its dish aimed up close with its knobs to
-// the bearing on its plate and switched on. Samples: the cold case from the shuttle's bench carried to each of three outcrops, a core
-// drilled at each straight into it -- loud -- and back aboard before it warms: away from the shuttle it keeps them cold five minutes,
-// and warmed through they spoil and must be drilled again. The host works both and says how they stand with the mission.
+// the bearing on its plate and switched on. Samples: the core drill from the shuttle's bench carried to each of three outcrops, set up on
+// it and worked up close -- its motor on, its lever fed down a step at a time with a pause for the bit to cool (fed hot, it binds), its
+// core let up into its rack -- packed up and carried on; the cores put in the cold case aboard before they warm (five minutes in the
+// rack). The host works both and says how they stand with the mission.
 
 #include "Game/PredationGame.h"
 
@@ -115,22 +116,76 @@ bool PredationGame::PerformBeaconInteraction(int control, uint8_t player)
     return true;
 }
 
-bool PredationGame::PerformSampleInteraction(int site, uint8_t player)
+bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
 {
-    const bool carrying = Carries(player, m_coldItem);
-    const MissionRules::Worked worked = MissionRules::DrillSample(m_mission, m_missionPlan, site, carrying);
+    const bool carrying = Carries(player, m_drillItem);
+    const MissionState before = m_mission;
+    const MissionRules::Worked worked = MissionRules::WorkSamples(m_mission, m_missionPlan, control, carrying);
     if (worked == MissionRules::Worked::Nothing)
     {
         return false;
     }
-    const glm::vec3 at = m_missionPlan.markers[static_cast<size_t>(site)] + glm::vec3(0.0f, 0.8f, 0.0f);
-    // The drill biting into the rock: heard a long way.
-    ShareSound("World/door_bash", at, 0.6f);
-    MakeNoise(NoiseKind::Door, at, 28.0f, player);
-    if (worked == MissionRules::Worked::Done)
+    const int site = control < MissionSpec::kSampleSites ? control : before.drillAt - 1;
+    const glm::vec3 foot = site >= 0 && site < static_cast<int>(m_missionPlan.markers.size()) ? m_missionPlan.markers[static_cast<size_t>(site)] : glm::vec3(0.0f);
+    const glm::vec3 head = foot + glm::vec3(0.0f, 1.3f, 0.0f);
+    if (control < MissionSpec::kSampleSites)
     {
-        ShareSound("World/pickup", at, 0.7f);
-        PRED_LOG_INFO(Gameplay, "Player {} drilled a core at outcrop {} ({} of {})", player, site, std::popcount(static_cast<unsigned>(m_mission.cored)),
+        // Set up on the outcrop: out of whoever carried it's hands.
+        SpendItem(player, m_drillItem);
+        ShareSound("World/crate_close", foot + glm::vec3(0.0f, 0.8f, 0.0f), 0.7f);
+        MakeNoise(NoiseKind::Item, foot, 12.0f, player);
+        PRED_LOG_INFO(Gameplay, "Player {} set the core drill up on outcrop {}", player, site);
+    }
+    else if (control == MissionRules::kDrillMotor)
+    {
+        ShareSound("World/switch", head, 0.6f);
+        PRED_LOG_INFO(Gameplay, "Player {} switched the core drill {}", player, m_mission.motor ? "on" : "off");
+    }
+    else if (control == MissionRules::kDrillFeed)
+    {
+        // The bit biting into the rock: heard a long way. Fed again before it cooled, it binds -- the motor stalls with a bang.
+        m_drillCoolIn = MissionSpec::kDrillCoolSeconds;
+        if (worked == MissionRules::Worked::Tripped)
+        {
+            ShareSound("World/spark", head, 0.9f);
+            ShareSound("World/breaker", head, 0.8f);
+            MakeNoise(NoiseKind::Door, foot, 32.0f, player);
+            PRED_LOG_INFO(Gameplay, "Player {} fed the core drill too fast: its bit is bound", player);
+        }
+        else
+        {
+            ShareSound("World/door_bash", foot + glm::vec3(0.0f, 0.8f, 0.0f), 0.55f);
+            MakeNoise(NoiseKind::Door, foot, 28.0f, player);
+        }
+    }
+    else if (control == MissionRules::kDrillCore)
+    {
+        ShareSound("World/crate_open", head, 0.6f);
+        ShareSound("World/pickup", head, 0.6f);
+        PRED_LOG_INFO(Gameplay, "Player {} took a core from outcrop {} ({} taken, {} in the cold case)", player, site, std::popcount(static_cast<unsigned>(m_mission.cored)),
+                      std::popcount(static_cast<unsigned>(m_mission.cased)));
+    }
+    else if (control == MissionRules::kDrillPack)
+    {
+        // Packed up: laid on the ground beside the outcrop, for whoever is to carry it on.
+        const glm::vec3 beside = foot + glm::vec3(0.9f, 0.3f, 0.4f);
+        const int pickup = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_drillItem, 1, beside, glm::vec3(0.0f), -1, -1);
+        if (m_sessionMode == SessionMode::Host && pickup >= 0)
+        {
+            m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(pickup), static_cast<uint16_t>(m_drillItem), 1, LoadToWire(-1), LoadToWire(-1), beside, glm::vec3(0.0f)));
+        }
+        ShareSound("World/crate_close", foot + glm::vec3(0.0f, 0.8f, 0.0f), 0.7f);
+        PRED_LOG_INFO(Gameplay, "Player {} packed the core drill up", player);
+    }
+    else if (control == MissionRules::kColdCase)
+    {
+        const glm::vec3 at = m_missionProps.ColdCaseAt();
+        ShareSound("World/crate_close", at, 0.7f);
+        if (worked == MissionRules::Worked::Done)
+        {
+            ShareSound("World/terminal_done", at, 0.9f);
+        }
+        PRED_LOG_INFO(Gameplay, "Player {} put the drill's cores in the cold case ({} of {})", player, std::popcount(static_cast<unsigned>(m_mission.cased)),
                       m_missionPlan.markers.size());
     }
     BroadcastMission();
@@ -139,10 +194,30 @@ bool PredationGame::PerformSampleInteraction(int site, uint8_t player)
 
 void PredationGame::UpdateSamples(float dt)
 {
-    // The cold case: chilled aboard the shuttle (four times as fast), warming anywhere else -- and warmed through, its cores spoil.
-    if (m_missionPlan.kind != MissionPlan::Kind::Samples || !IsAuthority() ||
-        (m_mission.stage != MissionState::Stage::Find && m_mission.stage != MissionState::Stage::Carry))
+    // The drill's bit cooling a step at a time since it was last fed (bound, it comes free once cooled right down); the cores in its
+    // rack warming, out of the cold case -- except aboard the shuttle -- and warmed through, spoiled.
+    if (m_missionPlan.kind != MissionPlan::Kind::Samples || !IsAuthority() || m_mission.stage != MissionState::Stage::Find)
     {
+        return;
+    }
+    m_drillCoolIn -= dt;
+    if (m_drillCoolIn <= 0.0f)
+    {
+        m_drillCoolIn = MissionSpec::kDrillCoolSeconds;
+        const bool bound = m_mission.bound;
+        if (MissionRules::CoolDrill(m_mission))
+        {
+            if (bound && !m_mission.bound && m_mission.drillAt != 0)
+            {
+                ShareSound("World/terminal_beep", m_missionPlan.markers[static_cast<size_t>(m_mission.drillAt - 1)] + glm::vec3(0.0f, 1.3f, 0.0f), 0.5f);
+                PRED_LOG_INFO(Gameplay, "The core drill's bit has cooled and come free");
+            }
+            BroadcastMission();
+        }
+    }
+    if (MissionRules::LooseCores(m_mission) == 0u)
+    {
+        m_mission.cold = MissionSpec::kColdSeconds;
         return;
     }
     uint8_t aboard = 0;
@@ -157,13 +232,7 @@ void PredationGame::UpdateSamples(float dt)
             aboard = static_cast<uint8_t>(aboard | (1u << remote.id));
         }
     }
-    const bool chilled = CountAboard(m_coldItem, aboard) > 0;
-    if (chilled)
-    {
-        m_mission.cold = std::min(m_mission.cold + dt * 4.0f, MissionSpec::kColdSeconds);
-        return;
-    }
-    if (m_mission.cored == 0)
+    if (m_mission.drillAt == 0 && AboardShuttle(m_drillItem, aboard))
     {
         return;
     }
@@ -172,7 +241,7 @@ void PredationGame::UpdateSamples(float dt)
     {
         MissionRules::SpoilSamples(m_mission);
         ShareSound("World/terminal_dead", m_facility.Shuttle().Home().position, 0.6f);
-        PRED_LOG_INFO(Gameplay, "The cold case warmed through: the cores are spoiled");
+        PRED_LOG_INFO(Gameplay, "The cores in the drill's rack warmed through: spoiled");
         BroadcastMission();
     }
 }

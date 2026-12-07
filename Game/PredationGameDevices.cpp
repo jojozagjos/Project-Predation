@@ -197,8 +197,8 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     {
         return false;
     }
-    // A beacon (Phase 6): the crate for its next part, unless that is carried; then its place. Samples: the cold case, unless it is carried;
-    // then the nearest outcrop not cored.
+    // A beacon (Phase 6): the crate for its next part, unless that is carried; then its place. Samples: the drill where it is set up; with
+    // not carried, where it lies; carried, the nearest outcrop not cored -- or, all cored, the cold case.
     if (m_missionPlan.kind == MissionPlan::Kind::Beacon && m_mission.stage == MissionState::Stage::Find && !m_missionPlan.markers.empty())
     {
         const int next = MissionRules::NextBeaconPart(m_mission);
@@ -211,12 +211,17 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     }
     if (m_missionPlan.kind == MissionPlan::Kind::Samples && m_mission.stage == MissionState::Stage::Find)
     {
-        if (!CrewCarries(m_coldItem))
+        if (m_mission.drillAt != 0 && static_cast<size_t>(m_mission.drillAt - 1) < m_missionPlan.markers.size())
+        {
+            at = m_missionPlan.markers[static_cast<size_t>(m_mission.drillAt - 1)] + glm::vec3(0.0f, 1.2f, 0.0f);
+            return true;
+        }
+        if (!CrewCarries(m_drillItem))
         {
             at = m_missionProps.BenchSpot();
             for (const WorldObjects::Pickup& pickup : m_world.Pickups())
             {
-                if (pickup.alive && pickup.item == m_coldItem)
+                if (pickup.alive && pickup.item == m_drillItem)
                 {
                     if (const Transform* where = m_scene.GetTransform(pickup.entity))
                     {
@@ -235,6 +240,11 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
                 best = d;
                 at = m_missionPlan.markers[m] + glm::vec3(0.0f, 0.5f, 0.0f);
             }
+        }
+        if (best >= 1.0e9f && MissionRules::LooseCores(m_mission) != 0u)
+        {
+            at = m_missionProps.ColdCaseAt();
+            return true;
         }
         return best < 1.0e9f;
     }

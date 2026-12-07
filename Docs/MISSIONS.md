@@ -94,9 +94,13 @@ the dish points, two knobs turn it round and up a step at a time, and the switch
 
 ## 8. Bring back samples (survey ground, one in five)
 
-Three outcrops, flagged. The cold case is on the bench in the shuttle: carrying it, drill a core at each (four turns, loud) straight
-into it. Away from the shuttle it keeps them cold five minutes (counted down on the objective); aboard it chills again. Warmed through,
-the cores spoil and all three are drilled again. Done with the case aboard holding all three.
+Three outcrops, flagged. The core drill is on the bench in the shuttle (both hands). Set it up on an outcrop, then up close: switch
+its motor on and feed its lever down a step at a time until the carriage reaches the cyan mark on the column (six feeds, loud). Each
+feed heats the bit (the lamp: green, then amber); fed while amber it binds with a bang, the motor stalls, and it only starts again once
+the bit has cooled (the lamp red until then). Pause between feeds. Motor off, the red latch lets the core up into the drill's rack;
+pack the drill up by its handle and carry it on. Cores in the rack keep cold five minutes (on the objective; the clock stops aboard);
+warmed through, they spoil and those outcrops are drilled again. Aboard, the cold case on the bench takes the rack's cores (a lamp lit
+for each). Done once it holds all three; then launch.
 
 ## Not yet
 - **Wrecks:** no missions until Phase 11B (crashed ship/station models).

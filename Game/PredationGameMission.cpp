@@ -86,13 +86,14 @@ WorldEventMessage MissionEvent(const MissionState& state)
     // (And over that, whether the optional goal's records drive went with the shuttle.)
     event.reserve |= static_cast<uint16_t>(state.extra ? 1u << 8 : 0u);
     // (A plant's chain.)
-    // (A beacon's and samples': its parts and switch, its aim; cores, drill turns, and the cold left, in two seconds.)
+    // (A beacon's and samples': its parts and switch, its aim; cores, and the cold left, in two seconds.)
     event.packed[1] = (state.beacon & 0xFu) | (static_cast<uint32_t>(state.bearing & 0x1Fu) << 4) | (static_cast<uint32_t>(state.tilt & 0x7u) << 9) |
-                      (static_cast<uint32_t>(state.cored & 0x7u) << 12) | (static_cast<uint32_t>(state.drilled & 0x3Fu) << 15) |
+                      (static_cast<uint32_t>(state.cored & 0x7u) << 12) | (static_cast<uint32_t>(state.cased & 0x7u) << 15) |
                       (static_cast<uint32_t>(std::clamp(state.cold * 0.5f, 0.0f, 255.0f)) << 21);
     event.packed[0] = (state.plant & 0xFu) | (static_cast<uint32_t>(std::min<uint8_t>(state.primed, 15)) << 4) | (static_cast<uint32_t>(state.valves & 0xFu) << 8);
-    // (What the crew has seen: FIX 742.)
-    event.packed[2] = state.seen & 0xFFFu;
+    // (What the crew has seen: FIX 742. And the core drill: where it is set up, how deep and hot, its motor, its bit bound.)
+    event.packed[2] = (state.seen & 0xFFFu) | (static_cast<uint32_t>(state.drillAt & 0x3u) << 12) | (static_cast<uint32_t>(state.depth & 0x7u) << 14) |
+                      (static_cast<uint32_t>(state.heat & 0x3u) << 17) | (state.motor ? 1u << 19 : 0u) | (state.bound ? 1u << 20 : 0u);
     return event;
 }
 
@@ -113,7 +114,12 @@ MissionState MissionFrom(const WorldEventMessage& event)
     state.bearing = static_cast<uint8_t>((event.packed[1] >> 4) & 0x1Fu);
     state.tilt = static_cast<uint8_t>((event.packed[1] >> 9) & 0x7u);
     state.cored = static_cast<uint8_t>((event.packed[1] >> 12) & 0x7u);
-    state.drilled = static_cast<uint8_t>((event.packed[1] >> 15) & 0x3Fu);
+    state.cased = static_cast<uint8_t>((event.packed[1] >> 15) & 0x7u);
+    state.drillAt = static_cast<uint8_t>((event.packed[2] >> 12) & 0x3u);
+    state.depth = static_cast<uint8_t>((event.packed[2] >> 14) & 0x7u);
+    state.heat = static_cast<uint8_t>((event.packed[2] >> 17) & 0x3u);
+    state.motor = ((event.packed[2] >> 19) & 1u) != 0u;
+    state.bound = ((event.packed[2] >> 20) & 1u) != 0u;
     state.cold = static_cast<float>((event.packed[1] >> 21) & 0xFFu) * 2.0f;
     state.primed = static_cast<uint8_t>((event.packed[0] >> 4) & 0xFu);
     state.valves = static_cast<uint8_t>((event.packed[0] >> 8) & 0xFu);
@@ -317,6 +323,7 @@ void PredationGame::RegisterMissionCommands()
                                                                     : which == "pump"        ? MissionProps::Device::Pump
                                                                     : which == "valves"      ? MissionProps::Device::Valves
                                                                     : which == "donor"       ? MissionProps::Device::Donor
+                                                                    : which == "drill"       ? MissionProps::Device::Drill
                                                                                              : MissionProps::Device::None;
                                 glm::vec3 eye;
                                 glm::vec3 target;
@@ -391,7 +398,7 @@ void PredationGame::RegisterMissionCommands()
                                 PressTerminal(m_shipTerminal.Hit(std::atoi(args[1].c_str()), std::atoi(args[2].c_str())));
                             });
     console.RegisterCommand("mission_work",
-                            "Work a mission thing as if pressed (a client asks the host, as a click does): mission_work <board 0-7|console 0-3|transmitter 0-2|marker n c|rack 0-6|plant 0-6|beacon 0-3|sample 0-2|keypad 0-11|fusebox 0-8|cabinet 0-3>",
+                            "Work a mission thing as if pressed (a client asks the host, as a click does): mission_work <board 0-7|console 0-3|transmitter 0-2|marker n c|rack 0-6|plant 0-6|beacon 0-3|sample 0-7 (set 0-2, motor 3, feed 4, core 5, pack 6, cold case 7)|keypad 0-11|fusebox 0-8|cabinet 0-3>",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 3)
@@ -539,11 +546,8 @@ void PredationGame::ResetMission()
     // (A station's chain: a fresh scrubber cartridge where a plant's has its fuel -- FIX 724.)
     m_fuelItem = m_items.IdOf(m_missionPlan.kind == MissionPlan::Kind::Restore ? "scrubber_cartridge" : "fuel_can");
     m_beaconItems = {m_items.IdOf("beacon_mast"), m_items.IdOf("beacon_dish"), m_items.IdOf("beacon_cell")};
-    m_coldItem = m_items.IdOf("cold_case");
-    if (m_missionPlan.kind == MissionPlan::Kind::Samples)
-    {
-        m_driveItem = m_coldItem;
-    }
+    m_drillItem = m_items.IdOf("core_drill");
+    m_drillCoolIn = MissionSpec::kDrillCoolSeconds;
     m_markerItem = m_items.IdOf("survey_marker");
     m_surveySent = m_mission;
     m_surveyPingIn = 0.0f;
@@ -555,9 +559,9 @@ void PredationGame::ResetMission()
         PutMarkersInShuttle();
         PutCopyUnitInShuttle();
         PutBeaconParts();
-        if (m_missionPlan.kind == MissionPlan::Kind::Samples && m_coldItem != kInvalidItem)
+        if (m_missionPlan.kind == MissionPlan::Kind::Samples && m_drillItem != kInvalidItem)
         {
-            DropIntoWorld(m_coldItem, 1, -1, -1, m_missionProps.BenchSpot(), glm::vec3(0.0f));
+            DropIntoWorld(m_drillItem, 1, -1, -1, m_missionProps.BenchSpot(), glm::vec3(0.0f));
         }
         // A signal still sending is tracked down with a direction finder: one on the shuttle's bench.
         if (m_missionPlan.kind == MissionPlan::Kind::Signal && m_items.IdOf("direction_finder") != kInvalidItem)
@@ -599,6 +603,8 @@ void PredationGame::ResetMission()
         {
             PRED_LOG_INFO(Gameplay, "Mission: samples -- outcrop {} at {:.1f} {:.1f} {:.1f}", m, m_missionPlan.markers[m].x, m_missionPlan.markers[m].y, m_missionPlan.markers[m].z);
         }
+        const glm::vec3 cold = m_missionProps.ColdCaseAt();
+        PRED_LOG_INFO(Gameplay, "Mission: samples -- the core drill on the shuttle's bench, the cold case at {:.2f} {:.2f} {:.2f}", cold.x, cold.y, cold.z);
     }
     else if (m_missionPlan.AtRack())
     {
@@ -943,7 +949,7 @@ void PredationGame::OnMissionOver()
     StowSamples(m_mission.aboard);
     // The drive (and the records drive) is the Company's now, or lost with the site: nobody still has it.
     for (const ItemId handedIn : {m_driveItem, m_recordsItem, m_markerItem, m_boardItem, m_copyItem, m_fuelItem, m_items.IdOf("direction_finder"), m_beaconItems[0],
-                                  m_beaconItems[1], m_beaconItems[2], m_coldItem})
+                                  m_beaconItems[1], m_beaconItems[2], m_drillItem})
     {
         if (handedIn == kInvalidItem)
         {
@@ -1469,7 +1475,7 @@ bool PredationGame::PerformMissionInteraction(InteractionKind kind, int index, u
         {
             return PerformBeaconInteraction(index - MissionRules::kBeaconPayload, player);
         }
-        if (index >= MissionRules::kSamplePayload && index < MissionRules::kSamplePayload + MissionSpec::kSampleSites)
+        if (index >= MissionRules::kSamplePayload && index < MissionRules::kSamplePayload + MissionRules::kSampleControls)
         {
             return PerformSampleInteraction(index - MissionRules::kSamplePayload, player);
         }
@@ -1781,14 +1787,10 @@ void PredationGame::UpdateMission(float dt)
         const bool records = m_missionPlan.HasExtra() && AboardShuttle(m_recordsItem, aboard);
         // (Nothing to carry but the download's drive: a survey's readings, a station restored or a signal shut down are done once
         // done, and go with whoever is aboard.)
-        // (Samples: the cold case itself, aboard.)
-        if (m_missionPlan.kind != MissionPlan::Kind::Download && m_missionPlan.kind != MissionPlan::Kind::Samples)
+        // (Samples likewise: the cores in the cold case, which is the shuttle's.)
+        if (m_missionPlan.kind != MissionPlan::Kind::Download)
         {
             drive = m_mission.stage == Stage::Carry && aboard != 0;
-        }
-        else if (m_missionPlan.kind == MissionPlan::Kind::Samples)
-        {
-            drive = drive && m_mission.stage == Stage::Carry;
         }
         // Everybody aboard into a seat for the flight up.
         SeatAboard(aboard);
@@ -1800,7 +1802,7 @@ void PredationGame::UpdateMission(float dt)
     m_missionSendIn -= dt;
     UpdateSamples(dt);
     // (And a survey's readings coming in: its progress the objective shows -- left at 0% for everybody but the host: FIX 759.)
-    const bool counting = m_mission.stage == Stage::Downloading || m_mission.Launching() || (m_missionPlan.kind == MissionPlan::Kind::Samples && m_mission.cored != 0) ||
+    const bool counting = m_mission.stage == Stage::Downloading || m_mission.Launching() || (m_missionPlan.kind == MissionPlan::Kind::Samples && MissionRules::LooseCores(m_mission) != 0u) ||
                           (m_missionPlan.kind == MissionPlan::Kind::Survey && m_mission.attended);
     if (changed || (counting && m_missionSendIn <= 0.0f))
     {
@@ -2008,12 +2010,16 @@ void PredationGame::DrawMissionHud()
                                     static_cast<long long>(m_contractRules.extraReward));
             }
         }
-        // Samples: how long the cold case keeps them yet.
-        if (m_missionPlan.kind == MissionPlan::Kind::Samples && m_mission.cored != 0 && (m_mission.stage == Stage::Find || m_mission.stage == Stage::Carry))
+        // Samples: the cores in the cold case, and those in the drill's rack and how long they keep cold yet.
+        if (m_missionPlan.kind == MissionPlan::Kind::Samples && m_mission.cored != 0 && m_mission.stage == Stage::Find)
         {
-            const int left = static_cast<int>(std::ceil(m_mission.cold));
-            ImGui::TextColored(left < 60 ? warning : text, "Cold case: %d of %d cores, cold for %d:%02d more", std::popcount(static_cast<unsigned>(m_mission.cored)),
-                               MissionSpec::kSampleSites, left / 60, left % 60);
+            const int loose = std::popcount(static_cast<unsigned>(MissionRules::LooseCores(m_mission)));
+            ImGui::TextColored(text, "Cold case: %d of %d cores", std::popcount(static_cast<unsigned>(m_mission.cased)), MissionSpec::kSampleSites);
+            if (loose > 0)
+            {
+                const int left = static_cast<int>(std::ceil(m_mission.cold));
+                ImGui::TextColored(left < 60 ? warning : text, "In the drill's rack: %d, cold for %d:%02d more", loose, left / 60, left % 60);
+            }
         }
         // A survey's markers: left where they stand, or packed up and brought back aboard -- each one back pays. (Once the readings are
         // in: until then the markers are the work.)

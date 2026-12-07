@@ -468,9 +468,9 @@
       "id": "samples",
       "name": "Bring back samples",
       "brief": [
-        "TAKE THE COLD CASE FROM THE SHUTTLE",
+        "TAKE THE CORE DRILL FROM THE SHUTTLE",
         "DRILL A CORE AT EACH OF THE THREE OUTCROPS",
-        "BRING THE CASE BACK BEFORE IT WARMS"
+        "PUT THE CORES IN THE COLD CASE BEFORE THEY WARM"
       ],
       "done": "SAMPLES RECOVERED",
       "failed": "SAMPLES NOT RECOVERED",
@@ -478,8 +478,8 @@
         {
           "id": "cores",
           "kind": "cores",
-          "text": "Drill a core at each of the three outcrops, straight into the cold case.",
-          "hint": "The cold case is on the bench in the shuttle. Away from the shuttle it keeps them cold only so long."
+          "text": "Drill a core at each of the three outcrops and put them in the cold case in the shuttle.",
+          "hint": "The core drill is on the bench in the shuttle. Feed it down a step at a time and let the bit cool between: fed hot, it binds. Cores in its rack keep cold only five minutes."
         },
         {
           "id": "carry",
@@ -487,8 +487,8 @@
           "after": [
             "cores"
           ],
-          "text": "Bring the cold case back aboard the shuttle before it warms.",
-          "hint": "Warmed through, the cores spoil and must be drilled again."
+          "text": "Back aboard the shuttle and launch.",
+          "hint": "The cores in the cold case keep."
         }
       ]
     }

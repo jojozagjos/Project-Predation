@@ -58,13 +58,16 @@ inline constexpr glm::vec3 kManifoldSize{0.9f, 0.3f, 0.12f};
 inline constexpr int kPrimeStrokes = 8;
 inline constexpr int kPlantValves = 4;
 // A beacon (Phase 6): its parts -- mast, dish, power cell -- fitted in that order at its place; its dish turned in steps of 15
-// degrees round and 10 up, to the bearing on its plate. And samples kept cold: so many cores, each so many turns of the drill, and how
-// long the cold case keeps them cold away from the shuttle (back aboard it is chilled again, four times as fast).
+// degrees round and 10 up, to the bearing on its plate. And samples: so many cores, each drilled so many feeds of the core drill's
+// lever deep; its bit as hot after so many feeds without a pause as binds it in the rock, and a step cooler every so long; and how long
+// cores out of the cold case (in the drill's rack) keep cold.
 inline constexpr int kBeaconParts = 3;
 inline constexpr int kAimSteps = 24;
 inline constexpr int kTiltSteps = 6;
 inline constexpr int kSampleSites = 3;
-inline constexpr int kDrillTurns = 4;
+inline constexpr int kCoreDepth = 6;
+inline constexpr int kDrillBinds = 3;
+inline constexpr float kDrillCoolSeconds = 1.5f;
 inline constexpr float kColdSeconds = 300.0f;
 // The kinds of part for the ship's upgrades that are found on sites (Phase 8; armoury.json's "parts"), and how often the optional find
 // is one of them rather than a records drive.
@@ -99,7 +102,7 @@ struct MissionPlan
         Revive,   // a signal gone dead: its transmitter found and brought back on the air (markers: its one), then back to the shuttle
         Explore,  // no work there (you, 2026-11-13: missions only on contracts): the place looked round, what it has gathered, and back
         Beacon,   // survey ground's, now and then (Phase 6): a beacon carried up to its highest ground in parts, put together and aimed
-        Samples   // survey ground's, now and then (Phase 6): cores drilled at three outcrops into a cold case, back before it warms
+        Samples   // survey ground's, now and then (Phase 6): a core drilled at each of three outcrops, each into the shuttle's cold case before it warms
     };
     // A place gone down to with no contract and no finding there: nothing to do but look round it, gather what it has, and go.
     static MissionPlan Exploring(uint32_t seed);
@@ -309,10 +312,16 @@ struct MissionState
     uint8_t bearing = 0;
     uint8_t tilt = 0;
     static constexpr uint8_t kBeaconOn = 8;
-    // Samples (Samples): the cores taken (a bit a site), each site's drill turns so far (two bits each), and how long the cold case
-    // keeps them cold yet.
+    // Samples (Samples): the cores taken (a bit a site), and of them those put in the cold case aboard the shuttle; the core drill --
+    // the outcrop it is set up on (that one plus one; 0: not set up), how deep its bit is (feeds), how hot (steps; kDrillBinds: bound
+    // in the rock), its motor running, its bit bound; how long the cores still in its rack keep cold yet.
     uint8_t cored = 0;
-    uint8_t drilled = 0;
+    uint8_t cased = 0;
+    uint8_t drillAt = 0;
+    uint8_t depth = 0;
+    uint8_t heat = 0;
+    bool motor = false;
+    bool bound = false;
     float cold = MissionSpec::kColdSeconds;
     // The breaker board of the terminal's building: its door open, its main switch on, and which of its breakers are on (a bit
     // each).
@@ -491,10 +500,25 @@ Worked WorkBeacon(MissionState& state, const MissionPlan& plan, int control, boo
 // Which of its parts it wants next (0 mast, 1 dish, 2 cell; kBeaconParts: none).
 int NextBeaconPart(const MissionState& state);
 bool BeaconAimed(const MissionState& state, const MissionPlan& plan);
-// A core drilled at a sample site (Phase 6): a turn of the drill, the cold case carried to take it; Done on the last turn (and all of
-// them: back to the shuttle). Spoiled: the cold case warmed through -- every core lost, to be drilled again.
+// Samples (Phase 6), with the core drill carried out from the shuttle: set up on an outcrop (kSampleSet + which: the drill carried);
+// up close, its motor switched on (kDrillMotor), its lever fed down a step at a time (kDrillFeed) to the core's depth -- each feed
+// heats the bit, and fed again hot it binds in the rock (Tripped: the motor stalls, and starts again only once the bit has cooled);
+// its motor off, its barrel's latch (kDrillCore) lets the core up into the drill's rack; packed up by its handle (kDrillPack) to carry
+// on. Aboard, the cold case on the bench (kColdCase, the drill carried) takes the cores in its rack; Done once it holds all three.
+inline constexpr int kSampleSet = 0;
+inline constexpr int kDrillMotor = MissionSpec::kSampleSites;
+inline constexpr int kDrillFeed = kDrillMotor + 1;
+inline constexpr int kDrillCore = kDrillMotor + 2;
+inline constexpr int kDrillPack = kDrillMotor + 3;
+inline constexpr int kColdCase = kDrillMotor + 4;
+inline constexpr int kSampleControls = kDrillMotor + 5;
 inline constexpr int kSamplePayload = 210;
-Worked DrillSample(MissionState& state, const MissionPlan& plan, int site, bool carrying);
+Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bool carrying);
+// The drill's bit a step cooler (the host, every kDrillCoolSeconds); cooled right down, no longer bound. Whether it changed.
+bool CoolDrill(MissionState& state);
+// The cores taken and not yet in the cold case (a bit a site).
+uint8_t LooseCores(const MissionState& state);
+// Those warmed through: lost, their outcrops to drill again. (The cold case's keep.)
 void SpoilSamples(MissionState& state);
 // Planted at its point: `ground` how far down the ground under each foot is (two bits a leg, 0 to 2).
 Worked PlantMarker(MissionState& state, const MissionPlan& plan, int marker, uint8_t ground);

@@ -1255,38 +1255,122 @@ Worked WorkBeacon(MissionState& state, const MissionPlan& plan, int control, boo
     return worked;
 }
 
-Worked DrillSample(MissionState& state, const MissionPlan& plan, int site, bool carrying)
+Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bool carrying)
 {
-    if (plan.kind != MissionPlan::Kind::Samples || state.stage != MissionState::Stage::Find || site < 0 || site >= static_cast<int>(plan.markers.size()) ||
-        site >= MissionSpec::kSampleSites || ((state.cored >> site) & 1u) != 0u || !carrying)
+    if (plan.kind != MissionPlan::Kind::Samples || state.stage != MissionState::Stage::Find)
     {
         return Worked::Nothing;
     }
-    const int turns = ((state.drilled >> (site * 2)) & 3) + 1;
-    if (turns < MissionSpec::kDrillTurns)
+    const int sites = std::min(static_cast<int>(plan.markers.size()), MissionSpec::kSampleSites);
+    const unsigned all = (1u << sites) - 1u;
+    // Set up on an outcrop not yet cored, carried there.
+    if (control >= kSampleSet && control < kSampleSet + MissionSpec::kSampleSites)
     {
-        state.drilled = static_cast<uint8_t>((state.drilled & ~(3u << (site * 2))) | (static_cast<unsigned>(turns) << (site * 2)));
+        const int site = control - kSampleSet;
+        if (site >= sites || ((state.cored >> site) & 1u) != 0u || state.drillAt != 0 || !carrying)
+        {
+            return Worked::Nothing;
+        }
+        state.drillAt = static_cast<uint8_t>(site + 1);
+        state.depth = 0;
+        state.heat = 0;
+        state.motor = false;
+        state.bound = false;
+        return Worked::Opened;
+    }
+    // Its cores into the cold case aboard.
+    if (control == kColdCase)
+    {
+        if (!carrying || LooseCores(state) == 0u)
+        {
+            return Worked::Nothing;
+        }
+        state.cased = static_cast<uint8_t>(state.cased | state.cored);
+        state.cold = MissionSpec::kColdSeconds;
+        if ((state.cased & all) == all)
+        {
+            state.stage = MissionState::Stage::Carry;
+            state.progress = 1.0f;
+            return Worked::Done;
+        }
         return Worked::Switched;
     }
-    state.cored = static_cast<uint8_t>(state.cored | (1u << site));
-    state.drilled = static_cast<uint8_t>(state.drilled & ~(3u << (site * 2)));
-    if (std::popcount(static_cast<unsigned>(state.cored)) >= static_cast<int>(plan.markers.size()))
+    if (state.drillAt == 0)
     {
-        state.stage = MissionState::Stage::Carry;
-        state.progress = 1.0f;
+        return Worked::Nothing;
     }
-    return Worked::Done;
+    const int site = state.drillAt - 1;
+    switch (control)
+    {
+    case kDrillMotor:
+        // (Bound, it will not start until the bit has cooled and come free.)
+        if (state.bound)
+        {
+            return Worked::Nothing;
+        }
+        state.motor = !state.motor;
+        return Worked::Switched;
+    case kDrillFeed:
+        if (!state.motor || state.bound || state.depth >= MissionSpec::kCoreDepth)
+        {
+            return Worked::Nothing;
+        }
+        if (state.heat + 1 >= MissionSpec::kDrillBinds)
+        {
+            state.heat = static_cast<uint8_t>(MissionSpec::kDrillBinds);
+            state.bound = true;
+            state.motor = false;
+            return Worked::Tripped;
+        }
+        ++state.depth;
+        ++state.heat;
+        return Worked::Switched;
+    case kDrillCore:
+        if (state.motor || state.depth < MissionSpec::kCoreDepth)
+        {
+            return Worked::Nothing;
+        }
+        state.cored = static_cast<uint8_t>(state.cored | (1u << site));
+        state.depth = 0;
+        return Worked::Opened;
+    case kDrillPack:
+        // (Its motor off first. A hole left part drilled is not gone back to: the next is started fresh.)
+        if (state.motor)
+        {
+            return Worked::Nothing;
+        }
+        state.drillAt = 0;
+        state.depth = 0;
+        state.heat = 0;
+        state.bound = false;
+        return Worked::Switched;
+    default: return Worked::Nothing;
+    }
+}
+
+bool CoolDrill(MissionState& state)
+{
+    if (state.heat == 0)
+    {
+        return false;
+    }
+    --state.heat;
+    if (state.heat == 0)
+    {
+        state.bound = false;
+    }
+    return true;
+}
+
+uint8_t LooseCores(const MissionState& state)
+{
+    return static_cast<uint8_t>(state.cored & ~state.cased);
 }
 
 void SpoilSamples(MissionState& state)
 {
-    state.cored = 0;
-    state.drilled = 0;
-    if (state.stage == MissionState::Stage::Carry)
-    {
-        state.stage = MissionState::Stage::Find;
-        state.progress = 0.0f;
-    }
+    state.cored = state.cased;
+    state.cold = MissionSpec::kColdSeconds;
 }
 
 bool PlantReady(const MissionState& state, const MissionPlan& plan)

@@ -2287,14 +2287,15 @@ private:
     bool PerformPlantInteraction(int control, uint8_t player);
     ItemId m_fuelItem = kInvalidItem;
     // A beacon and samples (Phase 6; PredationGameKinds.cpp): the beacon's place found on the land, its parts put in the crate, worked;
-    // a core drilled; the cold case's cold kept (on the host).
+    // samples' core drill worked, its bit cooled and the cores in its rack kept cold (on the host).
     glm::vec3 HighGround() const;
     void PutBeaconParts();
     bool PerformBeaconInteraction(int control, uint8_t player);
-    bool PerformSampleInteraction(int site, uint8_t player);
+    bool PerformSampleInteraction(int control, uint8_t player);
     void UpdateSamples(float dt);
     std::array<ItemId, 3> m_beaconItems{kInvalidItem, kInvalidItem, kInvalidItem};
-    ItemId m_coldItem = kInvalidItem;
+    ItemId m_drillItem = kInvalidItem;
+    float m_drillCoolIn = 0.0f;
     ItemId m_boardItem = kInvalidItem;
     ItemId m_copyItem = kInvalidItem;
     uint8_t DealGround();

@@ -181,18 +181,20 @@
     },
     {
       "bench_count": 0,
-      "blurb": "A cold case: cores drilled straight into it are kept cold -- for a while, away from the shuttle.",
-      "color": [0.86, 0.88, 0.9],
+      "blurb": "A portable core drill, folded for carrying. Set it up on an outcrop; its rack holds the cores till they go in the shuttle's cold case.",
+      "color": [0.78, 0.6, 0.1],
+      "hold_hand": [0.0, -0.12, -0.02],
       "hold_offset": [-0.2, 0, 0],
       "hold_rotation": [0, 0, 0],
-      "key": "cold_case",
-      "mass": 8.0,
+      "key": "core_drill",
+      "two_handed": true,
+      "mass": 16.0,
       "max_stack": 1,
-      "metallic": 0.2,
-      "name": "Cold Case",
-      "roughness": 0.4,
+      "metallic": 0.3,
+      "name": "Core Drill",
+      "roughness": 0.5,
       "shape": "box",
-      "size": [0.48, 0.3, 0.34]
+      "size": [0.5, 0.36, 0.3]
     },
     {
       "bench_count": 0,

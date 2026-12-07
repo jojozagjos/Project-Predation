@@ -59,7 +59,8 @@ public:
         Pump,       // its hand pump, its lever and its gauge
         Valves,     // its valves on their manifold, and the plate with their line-up
         Beacon,     // a beacon's control box on its mast: its knobs, its switch, its plate and readout (Phase 6)
-        Workshop    // (not a site's: an outpost's workshop on its landing field, PredationGame's own -- FIX 769)
+        Workshop,   // (not a site's: an outpost's workshop on its landing field, PredationGame's own -- FIX 769)
+        Drill       // samples' core drill set up on an outcrop: its motor switch, its feed lever, its barrel's latch (FIX 892)
     };
     // Whether something is one of a survey marker's parts worked by hand (its legs, their clamps, its switch, its stake): worked as
     // it stands, looked at and pressed -- no close-up (you, 2026-11-29; FIX 759).
@@ -70,6 +71,8 @@ public:
     const glm::quat& CrateTurn() const { return m_crateTurn; }
     // On the shuttle cabin's right-hand bench, where something brought for the work is left (the copy unit), and how it lies.
     const glm::vec3& BenchSpot() const { return m_benchSpot; }
+    // Samples: the cold case on the shuttle's bench (its middle), that the drill's cores are put into.
+    glm::vec3 ColdCaseAt() const { return m_coldCase.at; }
     const glm::quat& BenchTurn() const { return m_benchTurn; }
     // Where the copy unit stands connected to a rack (its middle), and where a donor rack's board comes out.
     glm::vec3 UnitAt() const;
@@ -148,8 +151,8 @@ private:
     void ShowPlant(Scene& scene, InteractionSystem& interactions, const MissionState& state, float dt);
     void BuildBeacon(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, InteractionSystem& interactions, const MissionPlan& plan);
     void ShowBeacon(Scene& scene, InteractionSystem& interactions, TextureLibrary* textures, const MissionState& state, float time, float dt);
-    void BuildOutcrops(Scene& scene, MeshLibrary& meshes, InteractionSystem& interactions, const MissionPlan& plan);
-    void ShowOutcrops(Scene& scene, InteractionSystem& interactions, const MissionState& state);
+    void BuildOutcrops(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const MissionPlan& plan, const VehicleProp& shuttle);
+    void ShowOutcrops(Scene& scene, InteractionSystem& interactions, const MissionState& state, float time, float dt);
     void BuildCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const VehicleProp& shuttle, size_t markers);
     void ShowMarkers(Scene& scene, InteractionSystem& interactions, const MissionState& state, float time, float dt);
     // A part of a marker put where it is: in the marker's frame (its foot, turned and leaning or fallen), at `local` turned `spin`.
@@ -370,6 +373,41 @@ private:
         Entity hole;
     };
     std::vector<Outcrop> m_outcrops;
+    std::vector<glm::vec3> m_outcropAt;
+    std::vector<glm::quat> m_outcropTurn;
+    // The core drill (FIX 892): one, shown on whichever outcrop it is set up on. Each part where it is on the drill (and how turned),
+    // those on its carriage carried down the column as the bit goes deeper.
+    struct DrillPart
+    {
+        Entity entity;
+        glm::vec3 local{0.0f};
+        glm::quat spin{1.0f, 0.0f, 0.0f, 0.0f};
+        bool onCarriage = false;
+    };
+    struct DrillRig
+    {
+        bool built = false;
+        std::vector<DrillPart> parts;
+        Entity carriage;
+        Entity switchBase;
+        Entity switchLever;
+        Entity feedLever;
+        Entity latch;
+        Entity lamp;
+        Entity handle;
+        std::array<Entity, MissionSpec::kSampleSites> tubes{};
+        float shownDrop = 0.0f;
+        float feedSwing = 0.0f; // the lever pulled down on a feed, coming back up (1 to 0)
+        float switchShown = 0.0f;
+        uint8_t lastDepth = 0;
+        int drawnAt = -1; // (the outcrop it was last drawn on; -1 none)
+    } m_drill;
+    struct ColdCase
+    {
+        glm::vec3 at{0.0f};
+        Entity body;
+        std::array<Entity, MissionSpec::kSampleSites> lamps{};
+    } m_coldCase;
     glm::vec3 m_benchSpot{0.0f};
     glm::quat m_benchTurn{1.0f, 0.0f, 0.0f, 0.0f};
     // Its crate, on the shuttle's right-hand bench at the back: where the markers lie in it.

@@ -694,7 +694,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         // (And a plant's chain: its filler, its pump's strokes, its valves. And a beacon's or samples': PredationGameMission's MissionEvent.)
         writer.WriteBits(message.packed[0] & 0xFFFu, 12);
         writer.WriteBits(message.packed[1] & 0x1FFFFFFFu, 29);
-        writer.WriteBits(message.packed[2] & 0xFFFu, 12); // (what the crew has seen)
+        writer.WriteBits(message.packed[2] & 0x1FFFFFu, 21); // (what the crew has seen; the core drill)
         break;
 
     case WorldEventKind::Cinematic:
@@ -934,7 +934,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.position.z = static_cast<float>(reader.ReadBits(16));
         out.packed[0] = reader.ReadBits(12);
         out.packed[1] = reader.ReadBits(29);
-        out.packed[2] = reader.ReadBits(12);
+        out.packed[2] = reader.ReadBits(21);
         break;
 
     case WorldEventKind::Cinematic:

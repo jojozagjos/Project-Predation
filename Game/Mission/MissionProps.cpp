@@ -397,7 +397,7 @@ void MissionProps::Build(Scene& scene, MeshLibrary& meshes, TextureLibrary* text
     }
     if (plan.kind == MissionPlan::Kind::Samples)
     {
-        BuildOutcrops(scene, meshes, interactions, plan);
+        BuildOutcrops(scene, meshes, physics, interactions, plan, shuttle);
     }
     // A signal's transmitter.
     if (plan.AtTransmitter() && !plan.markers.empty())
@@ -974,6 +974,10 @@ void MissionProps::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem&
     m_plant = Plant{};
     m_beacon = BeaconRig{};
     m_outcrops.clear();
+    m_outcropAt.clear();
+    m_outcropTurn.clear();
+    m_drill = DrillRig{};
+    m_coldCase = ColdCase{};
     m_crateSlots.clear();
     if (m_console.IsValid())
     {
@@ -1029,7 +1033,7 @@ void MissionProps::Show(Scene& scene, InteractionSystem& interactions, TextureLi
     }
     if (!m_outcrops.empty())
     {
-        ShowOutcrops(scene, interactions, state);
+        ShowOutcrops(scene, interactions, state, time, dt);
     }
 
     // The shuttle's console: steady, or counting down in red.
@@ -1403,6 +1407,19 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
         target = m_donor.at + m_donor.turn * glm::vec3(0.0f, -0.02f, 0.0f);
         eye = m_donor.at + m_donor.turn * glm::vec3(0.0f, 0.22f, -0.68f);
         return true;
+    case Device::Drill:
+    {
+        // In front of it and a little to the lever's side, its carriage, its switch and its latch in sight, the mark on its column below.
+        if (!m_drill.built || m_drill.drawnAt < 0)
+        {
+            return false;
+        }
+        const glm::vec3& at = m_outcropAt[static_cast<size_t>(m_drill.drawnAt)];
+        const glm::quat& turn = m_outcropTurn[static_cast<size_t>(m_drill.drawnAt)];
+        target = at + turn * glm::vec3(0.04f, 1.32f - m_drill.shownDrop * 0.5f, 0.0f);
+        eye = at + turn * glm::vec3(0.32f, 1.62f, -0.95f);
+        return true;
+    }
     case Device::None:
     case Device::ShipTerminal: break;
     }
@@ -1472,6 +1489,10 @@ MissionProps::Device MissionProps::DeviceOf(Entity entity) const
     {
         return Device::Donor;
     }
+    if (m_drill.built && (entity == m_drill.switchBase || entity == m_drill.feedLever || entity == m_drill.latch))
+    {
+        return Device::Drill;
+    }
     if (m_beacon.built && (entity == m_beacon.bearingKnob || entity == m_beacon.tiltKnob || entity == m_beacon.switchBase))
     {
         return Device::Beacon;
@@ -1522,6 +1543,7 @@ bool MissionProps::Workable(Device device, const MissionState& state) const
     case Device::Rack:
         return m_rack.built && (state.stage == MissionState::Stage::Find || ((state.rack & MissionState::kRackUnit) != 0u && state.stage == MissionState::Stage::Carry));
     case Device::Beacon: return m_beacon.built && state.stage == MissionState::Stage::Find && MissionRules::NextBeaconPart(state) >= 2;
+    case Device::Drill: return m_drill.built && state.stage == MissionState::Stage::Find && state.drillAt != 0;
     case Device::Filler: return m_plant.built && (state.stage == MissionState::Stage::Find || state.stage == MissionState::Stage::Downloading) && (state.plant & MissionState::kFueled) == 0u;
     case Device::Pump: return m_plant.built && (state.stage == MissionState::Stage::Find || state.stage == MissionState::Stage::Downloading) && state.primed < MissionSpec::kPrimeStrokes;
     case Device::Valves: return m_plant.built && (state.stage == MissionState::Stage::Find || state.stage == MissionState::Stage::Downloading);
@@ -2429,7 +2451,8 @@ void MissionProps::ShowBeacon(Scene& scene, InteractionSystem& interactions, Tex
     Offer(interactions, m_beacon.box, find && dish, "Use", "beacon");
 }
 
-void MissionProps::BuildOutcrops(Scene& scene, MeshLibrary& meshes, InteractionSystem& interactions, const MissionPlan& plan)
+void MissionProps::BuildOutcrops(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const MissionPlan& plan,
+                                 const VehicleProp& shuttle)
 {
     Material vein = Material::Diffuse({0.35f, 0.75f, 0.85f}, 0.25f);
     vein.emissive = {0.05f, 0.25f, 0.32f};
@@ -2456,31 +2479,209 @@ void MissionProps::BuildOutcrops(Scene& scene, MeshLibrary& meshes, InteractionS
                                                              glm::scale(glm::mat4(1.0f), glm::vec3(sizes[r].x * 0.57f, 0.03f, sizes[r].z * 0.57f)));
             out.veins.push_back(Part(scene, "outcrop_vein", meshes.Upload(seam, "outcrop_vein"), vein, at, lie, rocks[r] - glm::vec3(0.0f, sizes[r].y * 0.1f, 0.0f), false));
         }
-        Control(interactions, out.rock.front(), InteractionKind::Terminal, MissionRules::kSamplePayload + static_cast<int>(m), {0.0f, 0.5f, 0.0f}, 2.6f);
+        Control(interactions, out.rock.front(), InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kSampleSet + static_cast<int>(m), {0.0f, 0.5f, 0.0f},
+                2.6f);
         out.pin = Part(scene, "outcrop_pin", meshes.Upload(Primitives::Box({0.012f, 0.62f, 0.012f}), "survey_pin"), kSteelMaterial, at, turn, {0.8f, 0.26f, -0.6f});
         out.flag = Part(scene, "outcrop_flag", meshes.Upload(Primitives::Box({0.2f, 0.12f, 0.004f}), "survey_flag"), Material::Diffuse({0.2f, 0.55f, 0.95f}, 0.85f),
                         at, turn, {0.9f, 0.5f, -0.6f});
         out.hole = Part(scene, "outcrop_hole", meshes.Upload(Primitives::Cylinder(0.05f, 0.04f, 12), "outcrop_hole"), Material::Diffuse({0.02f, 0.02f, 0.02f}, 0.9f),
-                        at, turn, {0.0f, 0.81f, 0.0f}, false);
+                        at, turn, {0.0f, 0.71f, 0.0f}, false);
         SetVisible(scene, out.hole, false);
         m_outcrops.push_back(out);
+        m_outcropAt.push_back(at);
+        m_outcropTurn.push_back(turn);
+    }
+    if (m_outcrops.empty())
+    {
+        return;
+    }
+
+    // The core drill, made once and shown on whichever outcrop it stands (on the main rock's top, 0.72 up): its base plate and the two
+    // legs that brace it back to the ground; a column at the back with the mark the carriage comes down to at the core's depth, and the
+    // handle it is carried by on top; the carriage -- motor over it, barrel under it, its switch, lamp and latch on the front, its feed
+    // lever out to the right -- run down the column as the bit goes in; a rack of three tubes on the plate's left for the cores.
+    m_drill.built = true;
+    const glm::vec3 nowhere = m_outcropAt.front();
+    const glm::quat level{1.0f, 0.0f, 0.0f, 0.0f};
+    const Material yellow = Material::Diffuse({0.78f, 0.6f, 0.1f}, 0.55f);
+    Material mark = Material::Diffuse({0.3f, 0.75f, 0.85f}, 0.4f);
+    mark.emissive = {0.08f, 0.3f, 0.36f};
+    const auto part = [&](const char* name, const MeshData& mesh, const Material& material, const glm::vec3& local, bool onCarriage,
+                          const glm::quat& spin = glm::quat(1.0f, 0.0f, 0.0f, 0.0f))
+    {
+        const Entity entity = Part(scene, name, meshes.Upload(mesh, name), material, nowhere, level, local, onCarriage);
+        m_drill.parts.push_back({entity, local, spin, onCarriage});
+        SetVisible(scene, entity, false);
+        return entity;
+    };
+    constexpr float kTop = 1.5f; // (the carriage's middle, its bit not yet in)
+    part("drill_base", Boxes({{{0.5f, 0.04f, 0.42f}, {0.0f, 0.0f, 0.0f}}}), kLeverMaterial, {0.0f, 0.74f, 0.0f}, false);
+    for (const float side : {-1.0f, 1.0f})
+    {
+        // (Down and out behind to the ground.)
+        part("drill_leg", Boxes({{{0.035f, 0.85f, 0.035f}, {0.0f, 0.0f, 0.0f}}}), kSteelMaterial, {side * 0.3f, 0.36f, 0.32f}, false,
+             glm::angleAxis(-0.35f, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(side * 0.25f, glm::vec3(0.0f, 0.0f, 1.0f)));
+    }
+    part("drill_column", Boxes({{{0.07f, 1.1f, 0.07f}, {0.0f, 0.0f, 0.0f}}}), kSteelMaterial, {0.0f, 1.31f, 0.12f}, false);
+    part("drill_mark", Boxes({{{0.075f, 0.02f, 0.075f}, {0.0f, 0.0f, 0.0f}}}), mark, {0.0f, kTop - 0.36f - 0.12f, 0.12f}, false);
+    m_drill.handle = part("drill_handle", Boxes({{{0.3f, 0.03f, 0.03f}, {0.0f, 0.09f, 0.0f}}, {{0.03f, 0.09f, 0.03f}, {-0.135f, 0.045f, 0.0f}}, {{0.03f, 0.09f, 0.03f}, {0.135f, 0.045f, 0.0f}}}),
+                          kLeverMaterial, {0.0f, 1.86f, 0.12f}, false);
+    m_drill.carriage = part("drill_carriage", Boxes({{{0.22f, 0.24f, 0.2f}, {0.0f, 0.0f, 0.0f}}, {{0.12f, 0.05f, 0.06f}, {0.0f, 0.0f, 0.12f}}}), yellow, {0.0f, kTop, 0.0f}, true);
+    {
+        MeshData motor;
+        motor.Append(Primitives::Cylinder(0.08f, 0.16f, 16), glm::mat4(1.0f));
+        part("drill_motor", motor, kLeverMaterial, {0.0f, kTop + 0.2f, 0.0f}, true);
+        MeshData barrel;
+        barrel.Append(Primitives::Cylinder(0.04f, 0.6f, 14), glm::mat4(1.0f));
+        part("drill_barrel", barrel, kSteelMaterial, {0.0f, kTop - 0.42f, 0.0f}, true);
+    }
+    m_drill.lamp = part("drill_lamp", Boxes({{{0.03f, 0.03f, 0.01f}, {0.0f, 0.0f, 0.0f}}}), kGlassMaterial, {-0.06f, kTop + 0.06f, -0.102f}, true);
+    m_drill.switchBase = part("drill_switch", Boxes({{{0.05f, 0.05f, 0.012f}, {0.0f, 0.0f, 0.0f}}}), kLeverMaterial, {0.05f, kTop + 0.06f, -0.106f}, true);
+    m_drill.switchLever = part("drill_switch_lever", Boxes({{{0.014f, 0.014f, 0.05f}, {0.0f, 0.0f, -0.025f}}}), kRedMaterial, {0.05f, kTop + 0.06f, -0.112f}, true);
+    m_drill.latch = part("drill_latch", Boxes({{{0.07f, 0.04f, 0.03f}, {0.0f, 0.0f, 0.0f}}}), kRedMaterial, {0.0f, kTop - 0.16f, -0.055f}, true);
+    m_drill.feedLever = part("drill_feed", Boxes({{{0.025f, 0.025f, 0.38f}, {0.0f, 0.0f, -0.19f}}, {{0.045f, 0.045f, 0.1f}, {0.0f, 0.0f, -0.38f}}}), kLeverMaterial,
+                             {0.13f, kTop, 0.0f}, true);
+    for (int t = 0; t < MissionSpec::kSampleSites; ++t)
+    {
+        MeshData tube;
+        tube.Append(Primitives::Cylinder(0.026f, 0.22f, 10), glm::mat4(1.0f));
+        m_drill.tubes[static_cast<size_t>(t)] = part("drill_core", tube, Material::Diffuse({0.75f, 0.8f, 0.85f}, 0.3f), {-0.21f, 0.87f, -0.09f + 0.09f * static_cast<float>(t)}, false);
+    }
+    Control(interactions, m_drill.carriage, InteractionKind::Device, static_cast<int>(Device::Drill), {0.0f, 0.0f, -0.1f}, 2.4f);
+    Control(interactions, m_drill.switchBase, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillMotor, glm::vec3(0.0f), 1.9f, true);
+    Control(interactions, m_drill.feedLever, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillFeed, {0.0f, 0.0f, -0.38f}, 1.9f, true);
+    Control(interactions, m_drill.latch, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillCore, glm::vec3(0.0f), 1.9f, true);
+    Control(interactions, m_drill.handle, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillPack, {0.0f, 0.09f, 0.0f}, 2.4f);
+
+    // The cold case, strapped down on the cabin's right-hand bench forward of where things are left: white, its lid blue, a lamp for each
+    // core in it on the side facing the cabin.
+    if (shuttle.Built())
+    {
+        const CinePose& home = shuttle.Home();
+        const glm::vec3 size{0.4f, 0.26f, 0.5f};
+        const glm::vec3 middle{1.55f, 0.7f + 0.45f + size.y * 0.5f + 0.002f, -0.55f};
+        m_coldCase.at = home.Apply(middle);
+        m_coldCase.body = Part(scene, "cold_case", meshes.Upload(Boxes({{size, {0.0f, 0.0f, 0.0f}}}), "cold_case"), Material::Diffuse({0.86f, 0.88f, 0.9f}, 0.5f),
+                               m_coldCase.at, home.rotation, glm::vec3(0.0f));
+        Part(scene, "cold_case_lid", meshes.Upload(Boxes({{{size.x + 0.01f, 0.04f, size.z + 0.01f}, {0.0f, 0.0f, 0.0f}}}), "cold_case_lid"),
+             Material::Diffuse({0.15f, 0.35f, 0.7f}, 0.45f), m_coldCase.at, home.rotation, {0.0f, size.y * 0.5f, 0.0f});
+        for (int l = 0; l < MissionSpec::kSampleSites; ++l)
+        {
+            m_coldCase.lamps[static_cast<size_t>(l)] = Part(scene, "cold_case_lamp", meshes.Upload(Boxes({{{0.01f, 0.03f, 0.03f}, {0.0f, 0.0f, 0.0f}}}), "cold_case_lamp"),
+                                                            kGlassMaterial, m_coldCase.at, home.rotation, {-size.x * 0.5f - 0.004f, 0.05f, -0.08f + 0.08f * static_cast<float>(l)}, false);
+        }
+        Collider(physics, size, m_coldCase.at, home.rotation);
+        Control(interactions, m_coldCase.body, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kColdCase, {-size.x * 0.5f, 0.0f, 0.0f}, 2.2f);
     }
 }
 
-void MissionProps::ShowOutcrops(Scene& scene, InteractionSystem& interactions, const MissionState& state)
+void MissionProps::ShowOutcrops(Scene& scene, InteractionSystem& interactions, const MissionState& state, float time, float dt)
 {
     const bool find = state.stage == MissionState::Stage::Find;
+    const int rigAt = state.drillAt == 0 ? -1 : std::min<int>(state.drillAt - 1, static_cast<int>(m_outcrops.size()) - 1);
     for (size_t m = 0; m < m_outcrops.size(); ++m)
     {
         const Outcrop& out = m_outcrops[m];
         const bool cored = ((state.cored >> m) & 1u) != 0u;
-        const int turns = (state.drilled >> (m * 2)) & 3;
-        SetVisible(scene, out.hole, cored || turns > 0);
+        SetVisible(scene, out.hole, cored && rigAt != static_cast<int>(m));
         SetVisible(scene, out.flag, !cored);
         SetVisible(scene, out.pin, !cored);
-        static const char* const kDrill[] = {"Drill core", "Drill core (1/4)", "Drill core (2/4)", "Drill core (3/4)"};
-        Offer(interactions, out.rock.front(), find && !cored, kDrill[turns], "");
+        Offer(interactions, out.rock.front(), find && !cored && state.drillAt == 0, "Set up drill", "");
     }
+    // The cold case's lamps: one lit for each core in it.
+    for (size_t l = 0; l < m_coldCase.lamps.size(); ++l)
+    {
+        SetGlow(scene, m_coldCase.lamps[l], ((state.cased >> l) & 1u) != 0u ? Good() : glm::vec3(0.0f));
+    }
+    if (m_coldCase.body.IsValid())
+    {
+        Offer(interactions, m_coldCase.body, find && MissionRules::LooseCores(state) != 0u, "Put cores in", "cold case");
+    }
+    if (!m_drill.built)
+    {
+        return;
+    }
+    // The drill: where it stands, its carriage as far down the column as its bit is in, eased there.
+    const bool shown = rigAt >= 0;
+    if (rigAt != m_drill.drawnAt)
+    {
+        m_drill.drawnAt = rigAt;
+        m_drill.shownDrop = 0.36f * static_cast<float>(state.depth) / static_cast<float>(MissionSpec::kCoreDepth);
+        m_drill.lastDepth = state.depth;
+    }
+    if (state.depth > m_drill.lastDepth)
+    {
+        m_drill.feedSwing = 1.0f;
+    }
+    m_drill.lastDepth = state.depth;
+    const float drop = 0.36f * static_cast<float>(state.depth) / static_cast<float>(MissionSpec::kCoreDepth);
+    m_drill.shownDrop += (drop - m_drill.shownDrop) * std::min(dt * 6.0f, 1.0f);
+    m_drill.feedSwing = std::max(m_drill.feedSwing - dt * 2.5f, 0.0f);
+    m_drill.switchShown += ((state.motor ? 1.0f : 0.0f) - m_drill.switchShown) * std::min(dt * 14.0f, 1.0f);
+    // (Running, it shakes a little.)
+    const float shake = state.motor ? 0.0025f * std::sin(time * 83.0f) : 0.0f;
+    const glm::vec3 at = shown ? m_outcropAt[static_cast<size_t>(rigAt)] : glm::vec3(0.0f);
+    const glm::quat turn = shown ? m_outcropTurn[static_cast<size_t>(rigAt)] : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    const uint8_t loose = MissionRules::LooseCores(state);
+    for (const DrillPart& piece : m_drill.parts)
+    {
+        bool visible = shown;
+        for (size_t t = 0; t < m_drill.tubes.size(); ++t)
+        {
+            if (piece.entity == m_drill.tubes[t])
+            {
+                visible = shown && ((loose >> t) & 1u) != 0u;
+            }
+        }
+        SetVisible(scene, piece.entity, visible);
+        if (!shown)
+        {
+            continue;
+        }
+        glm::quat spin = piece.spin;
+        if (piece.entity == m_drill.feedLever)
+        {
+            // Up a little at rest; pulled down on a feed and let come back.
+            const float pull = std::sin(std::min(m_drill.feedSwing, 1.0f) * glm::pi<float>());
+            spin = glm::angleAxis(0.35f - 0.9f * pull, glm::vec3(1.0f, 0.0f, 0.0f));
+        }
+        else if (piece.entity == m_drill.switchLever)
+        {
+            spin = glm::angleAxis(0.55f - 1.1f * m_drill.switchShown, glm::vec3(1.0f, 0.0f, 0.0f));
+        }
+        if (Transform* transform = scene.GetTransform(piece.entity))
+        {
+            const glm::vec3 local = piece.local - (piece.onCarriage ? glm::vec3(shake, m_drill.shownDrop, 0.0f) : glm::vec3(0.0f));
+            transform->position = at + turn * local;
+            transform->rotation = turn * spin;
+        }
+    }
+    // Its lamp: dark, off and cool; green running; amber hot (one more feed binds it); red, flashing, bound; dim amber cooling, off.
+    glm::vec3 glow{0.0f};
+    if (state.bound)
+    {
+        glow = Bad() * (0.5f + 0.5f * std::abs(std::sin(time * 6.0f)));
+    }
+    else if (state.heat + 1 >= MissionSpec::kDrillBinds)
+    {
+        glow = glm::vec3(0.95f, 0.55f, 0.06f);
+    }
+    else if (state.motor)
+    {
+        glow = Good();
+    }
+    else if (state.heat > 0)
+    {
+        glow = glm::vec3(0.4f, 0.24f, 0.03f);
+    }
+    SetGlow(scene, m_drill.lamp, glow);
+    const bool working = find && shown;
+    Offer(interactions, m_drill.carriage, working, "Use", "core drill");
+    Offer(interactions, m_drill.handle, working && !state.motor, "Pack up drill", "");
+    interactions.SetEnabled(m_drill.switchBase, working && !state.bound);
+    interactions.SetEnabled(m_drill.feedLever, working && state.motor && state.depth < MissionSpec::kCoreDepth);
+    interactions.SetEnabled(m_drill.latch, working && !state.motor && state.depth >= MissionSpec::kCoreDepth);
 }
+
 
 } // namespace pred
