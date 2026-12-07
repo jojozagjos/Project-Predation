@@ -54,6 +54,9 @@ struct MeshRenderer
     // Drawn even inside a place not drawn (SceneRenderer::SetHiddenRegions): the ship's outside, filmed standing where its inside is
     // and its inside hidden.
     bool ignoresHiddenRegions = false;
+    // Not drawn past this far from the camera (0: however far): the pebbles on the ground, each a few centimetres, which past a
+    // few tens of metres are under a pixel and were half a million triangles drawn every frame.
+    float drawDistance = 0.0f;
 };
 
 // A light that has a place, as opposed to the sun, which only has a direction.

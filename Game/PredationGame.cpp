@@ -1705,6 +1705,7 @@ void PredationGame::TryInteract()
     {
         m_deviceNote = "A note stuck by the terminal: \"" + m_missionProps.HintText() + "\"";
         m_deviceNoteFor = 6.0f;
+        m_hintRead = true;
         return;
     }
     // The loadout locker is everybody's own: its screen opens here, and only what is drawn from it is told to the host.

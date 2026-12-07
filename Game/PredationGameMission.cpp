@@ -464,6 +464,7 @@ void PredationGame::RegisterMissionCommands()
 void PredationGame::ResetMission()
 {
     m_deviceHolder.fill(0);
+    m_hintRead = false;
     // The last plan's building lit again first: a circuit left off stays off, whatever is built next.
     for (const int circuit : m_missionPlan.circuits)
     {
@@ -1965,9 +1966,17 @@ void PredationGame::DrawMissionHud()
             ImGui::TextColored(text, "%s%s", Objectives::TextOf(step).c_str(), count.c_str());
             // A secured terminal's code: not where it is (you, 2026-11-30: it told you just where; FIX 797) -- whoever worked here left
             // word of it by the terminal, on a note (FIX 824).
+            // Once read, what it says, beside the objective (you, 2026-12-06: tell me there, "left the code in this building, on this floor").
             if (step.def->kind == Objectives::Kind::Code && m_mission.found)
             {
-                ImGui::TextDisabled("Look round the terminal: somebody left word of where they put it.");
+                if (m_hintRead && !m_missionProps.HintText().empty())
+                {
+                    ImGui::TextDisabled("The note by the terminal: \"%s\"", m_missionProps.HintText().c_str());
+                }
+                else
+                {
+                    ImGui::TextDisabled("There is a note stuck on the bench by the terminal: where they left the code.");
+                }
             }
             if (step.def->kind == Objectives::Kind::Carry && m_driveItem != kInvalidItem && m_inventory.CountOf(m_driveItem) > 0)
             {

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -77,6 +78,7 @@ public:
                 renderer->castsShadow = batch.shadows;
                 renderer->levelGeometry = batch.shadows;
                 renderer->blocksSky = batch.blocksSky;
+                renderer->drawDistance = batch.drawDistance;
             }
         }
         m_batches.clear();
@@ -104,6 +106,8 @@ public:
     // And whether it counts as a roof over what is under it, for the light from the sky (MeshRenderer::blocksSky): off for a thing
     // up in the air that hides little of the sky -- a dish on its pedestal, which made a dark blot of the ground round its foot.
     void SetBlocksSky(bool blocks) { m_blocksSky = blocks; }
+    // And how far off it is still drawn, when batched (MeshRenderer::drawDistance; 0: however far).
+    void SetDrawDistance(float distance) { m_drawDistance = distance; }
 
     // Box: rendered as a box mesh, collided as a box shape. Cheaper and more robust than a
     // triangle mesh, and exact for this shape.
@@ -177,7 +181,17 @@ public:
     {
         if (m_batchCell > 0.0f)
         {
-            AddToBatch(name, data, transform.Matrix(), transform.position, material);
+            // In the cell of its own middle: a mesh made in world space (Transform{}) all went into the cell at the origin, and
+            // a site's pebbles, made in blocks so the far ones could be let go of, were drawn as one.
+            glm::vec3 low{std::numeric_limits<float>::max()};
+            glm::vec3 high{std::numeric_limits<float>::lowest()};
+            for (const MeshVertex& vertex : data.vertices)
+            {
+                low = glm::min(low, vertex.position);
+                high = glm::max(high, vertex.position);
+            }
+            const glm::vec3 middle = data.vertices.empty() ? transform.position : glm::vec3(transform.Matrix() * glm::vec4((low + high) * 0.5f, 1.0f));
+            AddToBatch(name, data, transform.Matrix(), middle, material);
         }
         else
         {
@@ -248,6 +262,7 @@ private:
         MeshData mesh;
         bool shadows = true;
         bool blocksSky = true;
+        float drawDistance = 0.0f;
     };
 
     static bool SameMaterial(const Material& a, const Material& b)
@@ -273,7 +288,8 @@ private:
         for (const size_t index : here)
         {
             Batch& batch = m_batches[index];
-            if (batch.cell == cell && batch.cellSize == m_batchCell && batch.shadows == m_shadows && batch.blocksSky == m_blocksSky && SameMaterial(batch.material, material))
+            if (batch.cell == cell && batch.cellSize == m_batchCell && batch.shadows == m_shadows && batch.blocksSky == m_blocksSky &&
+                batch.drawDistance == m_drawDistance && SameMaterial(batch.material, material))
             {
                 batch.mesh.Append(data, transform);
                 return;
@@ -286,6 +302,7 @@ private:
         batch.cellSize = m_batchCell;
         batch.shadows = m_shadows;
         batch.blocksSky = m_blocksSky;
+        batch.drawDistance = m_drawDistance;
         batch.mesh.Append(data, transform);
         here.push_back(m_batches.size());
         m_batches.push_back(std::move(batch));
@@ -349,6 +366,7 @@ private:
     uint32_t m_overlapGroup = 0;
     bool m_shadows = true;
     bool m_blocksSky = true;
+    float m_drawDistance = 0.0f;
     std::vector<Batch> m_batches;
     // The batches by their cell and whether they cast shadows, so one is found without comparing against every one there is.
     std::unordered_map<uint64_t, std::vector<size_t>> m_batchIndex;

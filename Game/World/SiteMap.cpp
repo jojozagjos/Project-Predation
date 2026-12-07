@@ -3491,6 +3491,9 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             {
                 done.get();
             }
+            // Each block a draw of its own, and none drawn past where a stone is still more than a pixel or two.
+            builder.BeginBatching(kCell * kBlockCells, true);
+            builder.SetDrawDistance(60.0f);
             for (const std::vector<MeshData>& row : blocks)
             {
                 for (const MeshData& block : row)
@@ -3501,6 +3504,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                     }
                 }
             }
+            builder.SetDrawDistance(0.0f);
+            builder.BeginBatching(96.0f, true);
         }
         mark("pebbles");
         // Drifts against the buildings on a snow or sand world: the wind piling it against the walls -- deepest on the side it

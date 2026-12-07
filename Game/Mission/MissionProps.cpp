@@ -602,13 +602,20 @@ void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
             }
             const int up = plan.clueFloor - kept.ground;
             floor = up == 0 ? "GROUND FLOOR" : up > 0 ? "FLOOR " + std::to_string(up + 1) : "BASEMENT " + std::to_string(-up);
-            building = plan.clueBuilding != plan.building ? kept.outside.label : std::string();
+            // (Said either way, so it is never a guess which building: this one, or the other's name.)
+            building = plan.clueBuilding != plan.building ? kept.outside.label : std::string("THIS BUILDING");
         }
         for (char& c : room)
         {
             c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         }
-        m_hintText = "Code - " + room + ", " + floor + (building.empty() ? std::string() : ", " + building) + ".";
+        std::string roomWords = room;
+        for (size_t c = 1; c < roomWords.size(); ++c)
+        {
+            roomWords[c] = static_cast<char>(std::tolower(static_cast<unsigned char>(roomWords[c])));
+        }
+        m_hintText = "Left the code in the " + roomWords + (floor.empty() ? std::string() : ", " + floor) +
+                     (building.empty() ? std::string() : ", " + building) + ".";
         MeshData scrawl;
         scrawl.Append(Lettering::Mesh(("CODE - " + room).c_str(), 0.009f), glm::translate(glm::mat4(1.0f), {0.0f, 0.0015f, 0.025f}) * kLaidFlat);
         scrawl.Append(Lettering::Mesh(floor.c_str(), 0.009f), glm::translate(glm::mat4(1.0f), {0.0f, 0.0015f, 0.0f}) * kLaidFlat);

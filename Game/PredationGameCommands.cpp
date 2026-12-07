@@ -441,8 +441,35 @@ void PredationGame::RegisterCommands()
         },
         "cam_pos [x y z [yaw pitch]]");
 
+    // For looking at the body from close by, wherever it is: the free camera put beside the player, by the way the player looks, and
+    // turned on a point of them -- a height over the feet, so many metres out in front.
     console.RegisterCommand(
-        "wildlife_view", "Follow one of the site's flocks of birds with the free camera, looking at it: wildlife_view [flock] [metres] (wildlife_view off to stop)",
+        "cam_near", "Put the free camera near the player and look at them: cam_near <right> <up> <forward> [look at height] [look at forward] (metres, by the player's view)",
+        [this](const std::vector<std::string>& args)
+        {
+            if (args.size() < 4)
+            {
+                m_app->GetConsole().PrintError("Usage: cam_near <right> <up> <forward> [look at height] [look at forward]");
+                return;
+            }
+            const PlayerView& view = m_player.View();
+            const glm::vec3 forward{std::sin(view.yaw), 0.0f, -std::cos(view.yaw)};
+            const glm::vec3 right{std::cos(view.yaw), 0.0f, std::sin(view.yaw)};
+            const glm::vec3 feet = view.renderPosition;
+            const glm::vec3 from = feet + right * std::strtof(args[1].c_str(), nullptr) + glm::vec3(0.0f, std::strtof(args[2].c_str(), nullptr), 0.0f) +
+                                   forward * std::strtof(args[3].c_str(), nullptr);
+            const float height = args.size() >= 5 ? std::strtof(args[4].c_str(), nullptr) : 1.2f;
+            const float ahead = args.size() >= 6 ? std::strtof(args[5].c_str(), nullptr) : 0.0f;
+            const glm::vec3 to = feet + glm::vec3(0.0f, height, 0.0f) + forward * ahead - from;
+            m_camera.position = from;
+            m_cameraMode = CameraMode::Fly;
+            m_lookYaw = std::atan2(to.x, -to.z);
+            m_lookPitch = std::atan2(to.y, std::max(glm::length(glm::vec2(to.x, to.z)), 1e-4f));
+        },
+        "cam_near <right> <up> <forward> [height] [ahead]");
+
+    console.RegisterCommand(
+        "wildlife_view","Follow one of the site's flocks of birds with the free camera, looking at it: wildlife_view [flock] [metres] (wildlife_view off to stop)",
         [this](const std::vector<std::string>& args)
         {
             const std::vector<glm::vec3>& flocks = m_facility.Animals().FlockCentres();

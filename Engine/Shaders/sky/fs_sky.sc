@@ -506,7 +506,10 @@ void main()
 	// (Its places along the ray closer together near the eye, where the beam is brightest, as fs_mesh's: the two agree.)
 	if (u_skyTorch[1].w > 0.001)
 	{
-		float medium = u_skyTorch[3].z;
+		// (From a dry room on the sea's floor -- the sea behind everything, the eye in air -- what it shines out into is the sea: as in it,
+		// and dimmer, the glass and the murk between. Lit as thirty metres of air, a window glowed in the beam: you, 2026-12-06.)
+		float sealedSea = u_skyFog.w > 0.5 && u_skyTorch[3].z < 0.5 ? 1.0 : 0.0;
+		float medium = max(u_skyTorch[3].z, sealedSea);
 		float soak = max(u_skyTorch[3].w * 0.5, 0.8);
 		// (In water, only the first few metres of the beam glow -- what lies past them is lost in the murk all the same, and nothing out
 		// there stands black against a shaft lit right up to it behind: you, 2026-11-17, a creature's silhouette far too plain.)
@@ -525,7 +528,7 @@ void main()
 			lit += cone * cone * window * absorbed * 2.0 * u / max(d * d, 9.0);
 		}
 		vec3 tint = mix(vec3_splat(1.0), vec3(0.55, 0.85, 1.0), medium);
-		color += u_skyTorch[1].rgb * tint * lit * (max(reach - 0.5, 0.0) / 16.0) * u_skyTorch[1].w * 0.0035 * (1.0 + 1.2 * medium) * 0.5;
+		color += u_skyTorch[1].rgb * tint * lit * (max(reach - 0.5, 0.0) / 16.0) * u_skyTorch[1].w * 0.0035 * (1.0 + 1.2 * u_skyTorch[3].z) * 0.5 * (1.0 - 0.75 * sealedSea);
 	}
 
 	// High over a site whose land fades away at its rim (u_skyGround.w), under the horizon -- past its rim -- is the very colour it

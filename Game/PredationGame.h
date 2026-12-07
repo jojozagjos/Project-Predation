@@ -2361,6 +2361,8 @@ private:
     std::string m_testerReading;
     std::string m_deviceNote;
     float m_deviceNoteFor = 0.0f;
+    // The note by a locked terminal read (FIX 824): what it says is kept under the objective from then on.
+    bool m_hintRead = false;
     // The held devices' screens, one for each player holding one -- theirs as well as ours, so everybody sees what is
     // on everybody's: the texture it is painted into, its next beep, and when it was last painted, and with what.
     struct DeviceScreen

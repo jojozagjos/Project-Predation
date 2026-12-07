@@ -246,6 +246,7 @@ void Ragdoll::Step(PhysicsWorld& physics, float dt)
         }
     }
 
+    const std::vector<glm::vec3> swept = m_positions;
     for (int pass = 0; pass < m_settings.iterations; ++pass)
     {
         for (const Constraint& constraint : m_constraints)
@@ -267,6 +268,25 @@ void Ragdoll::Step(PhysicsWorld& physics, float dt)
             const glm::vec3 correction = delta * ((distance - constraint.length) / distance) * 0.5f;
             a += correction;
             b -= correction;
+        }
+    }
+    // And not pushed back into a wall by them. The sweep above kept each joint out of what its own speed carried it into, and then
+    // the limbs, pulled straight, dragged a hand or a foot on through the wall it had just stopped at (a body knocked against a
+    // wall lay with a foot ten centimetres into it). Walls only: the floor is the trace below, and putting a joint back on it here
+    // is the endless settling the sweep above is careful to avoid.
+    for (size_t i = 0; i < m_positions.size(); ++i)
+    {
+        const glm::vec3 pulled = m_positions[i] - swept[i];
+        const float distance = glm::length(pulled);
+        if (distance < 0.005f)
+        {
+            continue;
+        }
+        const float clearance = i < m_jointRadius.size() ? m_jointRadius[i] : m_settings.radius;
+        const RayHit wall = physics.RayCast(swept[i], pulled / distance, distance + clearance);
+        if (wall && std::abs(wall.normal.y) < 0.7f && glm::dot(wall.normal, pulled) < 0.0f)
+        {
+            m_positions[i] = wall.position + wall.normal * clearance;
         }
     }
 

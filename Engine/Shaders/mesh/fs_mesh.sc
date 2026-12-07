@@ -1382,11 +1382,15 @@ void main()
 	// (Whatever it is, however high it stands -- the land far off rising over the sea's level too: the way to it is through the sea all
 	// the same. Only what was under the level was taken, and the far land and its trees showed pale over the murk. And into the sea's
 	// own murk, the fog's colour there, as the sky behind is: not a colour of its own.)
+	// (Thicker than it was: half the water's own reach, a few metres -- you, 2026-12-06: through a window you could see as far as you
+	// liked, as if there were no fog out there at all.)
+	float seaBeyond = 0.0;
 	if (u_groundParams.z > 2.5 && u_shelter.w > -1.0e8 && u_cameraPosition.y < u_shelter.w && u_mist.z < 0.5 && skyReaches > 0.25)
 	{
-		float soak = max(u_groundParams.w * 0.6, 1.5);
+		float soak = max(u_groundParams.w * 0.3, 1.5);
 		float murk = 1.0 - exp(-max(distanceToCamera - 0.8, 0.0) / soak);
 		color = mix(color, u_fogColor.rgb, murk);
+		seaBeyond = 1.0;
 	}
 	// High over a site, its land coming round to the colour of the world past it on its way out to its rim -- its middle as it is, its
 	// edge all that colour, which the sky past its rim is too (SkyRenderer): no edge. (Not left out pixel by pixel towards its rim, as
@@ -1422,7 +1426,10 @@ void main()
 		vec3 ray = v_worldPos - u_cameraPosition.xyz;
 		// (In water, only the first few metres of the beam glow -- what lies past them is lost in the murk all the same, and nothing out
 		// there stands black against a shaft lit right up to it behind: you, 2026-11-17, a creature's silhouette far too plain.)
-		float reach = min(length(ray), min(u_lights[0].w, mix(30.0, 7.0, u_mist.z)));
+		// (Out of a window of a dry room on the sea's floor, into the sea as well: beyond the glass it is water the beam goes through, not
+		// the room's air -- thirty metres of it lit as air, the window glowed: you, 2026-12-06.)
+		float medium = max(u_mist.z, seaBeyond);
+		float reach = min(length(ray), min(u_lights[0].w, mix(30.0, 7.0, medium)));
 		vec3 way = ray / max(length(ray), 1e-4);
 		vec3 aim = normalize(u_lights[2].xyz);
 		float lit = 0.0;
@@ -1437,11 +1444,12 @@ void main()
 			float d = length(fromLight);
 			float cone = clamp((dot(fromLight / max(d, 1e-3), aim) - u_lights[3].x) / max(u_lights[2].w - u_lights[3].x, 1e-4), 0.0, 1.0);
 			float window = clamp(1.0 - pow(d / max(u_lights[0].w, 1e-3), 4.0), 0.0, 1.0);
-			float absorbed = mix(1.0, exp(-2.0 * t / soak), u_mist.z);
+			float absorbed = mix(1.0, exp(-2.0 * t / soak), medium);
 			lit += cone * cone * window * absorbed * 2.0 * u / max(d * d, 9.0);
 		}
-		vec3 tint = mix(vec3_splat(1.0), vec3(0.55, 0.85, 1.0), u_mist.z);
-		color += u_lights[1].rgb * tint * u_lights[1].w * lit * (max(reach - 0.5, 0.0) / 16.0) * u_fogParams.w * 0.0035 * (1.0 + 1.2 * u_mist.z) * (1.0 - fogAmount * 0.5);
+		vec3 tint = mix(vec3_splat(1.0), vec3(0.55, 0.85, 1.0), medium);
+		color += u_lights[1].rgb * tint * u_lights[1].w * lit * (max(reach - 0.5, 0.0) / 16.0) * u_fogParams.w * 0.0035 * (1.0 + 1.2 * u_mist.z) *
+		         (1.0 - fogAmount * 0.5) * (1.0 - 0.75 * seaBeyond);
 	}
 	// Fullbright: the surface's own colour, with a little shading by which way it faces so edges still read.
 	if (u_fullbright.x > 0.5)

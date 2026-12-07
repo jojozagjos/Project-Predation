@@ -7,6 +7,7 @@
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Debug/FrameStats.h"
+#include "Game/World/FacilityOutside.h"
 
 #include <bgfx/bgfx.h>
 
@@ -570,6 +571,38 @@ void PredationGame::RegisterDroneCommands()
                                 m_lookPitch = 0.0f;
                                 PRED_LOG_INFO(Gameplay, "site_exit: building {} exit {} at {:.1f} {:.1f} {:.1f}, facing yaw {:.0f}", b, e, at.x, at.y, at.z,
                                               yaw);
+                            });
+    // In the room behind one of the site's windows, a couple of metres back from it, looking out of it (the site's windows that look
+    // out of somewhere, counted building by building).
+    console.RegisterCommand("site_window", "Stand in the room behind one of the site's windows, looking out of it: site_window [n]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const size_t wanted = args.size() >= 2 ? std::strtoul(args[1].c_str(), nullptr, 10) : 0;
+                                size_t n = 0;
+                                for (const FacilityLayout& building : m_facility.Plan().buildings)
+                                {
+                                    for (const FacilityOutside::Window& window : FacilityOutside::Windows(building))
+                                    {
+                                        if (!window.open || n++ != wanted)
+                                        {
+                                            continue;
+                                        }
+                                        // Sides: 0 the -x wall, 1 the +x, 2 the -z, 3 the +z (its line of cells' edges); out of it that way.
+                                        const bool alongX = window.side >= 2;
+                                        const float line = (alongX ? building.origin.z : building.origin.x) + static_cast<float>(window.line) * FacilityLayout::kCell;
+                                        const float along = (window.a + window.b) * 0.5f;
+                                        const glm::vec3 out = window.side == 0 ? glm::vec3(-1, 0, 0) : window.side == 1 ? glm::vec3(1, 0, 0) : window.side == 2 ? glm::vec3(0, 0, -1) : glm::vec3(0, 0, 1);
+                                        const glm::vec3 wall = alongX ? glm::vec3(along, 0.0f, line) : glm::vec3(line, 0.0f, along);
+                                        const float floorY = building.origin.y + static_cast<float>(window.floor) * FacilityLayout::kStorey;
+                                        const glm::vec3 at = glm::vec3(wall.x, floorY + 0.1f, wall.z) - out * 2.0f;
+                                        m_player.Teleport(at);
+                                        m_lookYaw = std::atan2(out.x, -out.z);
+                                        m_lookPitch = 0.0f;
+                                        PRED_LOG_INFO(Gameplay, "site_window {}: at {:.1f} {:.1f} {:.1f}, looking out of the {} wall", wanted, at.x, at.y, at.z, window.side);
+                                        return;
+                                    }
+                                }
+                                m_app->GetConsole().PrintError("No such window: the site has " + std::to_string(n) + " that look out.");
                             });
     console.RegisterCommand("site_windsock", "Stand a little way off the site's windsock, looking up at it: site_windsock",
                             [this](const std::vector<std::string>&)

@@ -831,6 +831,41 @@ void PredationGame::RegisterCampaignCommands()
                                       ". site_weather and day_hour set the weather and the time; test_site again for another.");
             PRED_LOG_INFO(Gameplay, "test_site: seed {} {} {}; {}", seed, TestSiteKindName(siteKind), SitePlan::TypeName(siteType), has);
         });
+    // Where you are, as test_site would make it again: its seed, its world's biome, ground and water, and the line to type -- so a
+    // site with something wrong in it can be passed on and gone straight back to.
+    console.RegisterCommand(
+        "site_seed", "The site you are on: its seed, biome, ground and water, and the test_site line that makes it again",
+        [this](const std::vector<std::string>&)
+        {
+            if (m_facility.Seed() == 0)
+            {
+                m_app->GetConsole().PrintError("Not on a site.");
+                return;
+            }
+            const uint16_t seed = m_facility.Seed();
+            const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
+            const Body* body = system != nullptr ? system->Find(m_campaign.body) : nullptr;
+            const SiteMap::Look& look = m_facility.GetLook();
+            std::string terrain = !m_siteTerrainPreview.empty() ? m_siteTerrainPreview : body != nullptr ? body->terrain : std::string();
+            if (terrain.empty())
+            {
+                terrain = "any";
+            }
+            const char* water = look.water == SiteTerrain::Water::Lakes    ? "lakes"
+                                : look.water == SiteTerrain::Water::Coast  ? "coast"
+                                : look.water == SiteTerrain::Water::Island ? "island"
+                                : look.water == SiteTerrain::Water::Seabed ? "seabed"
+                                                                           : "none";
+            const std::string biome = look.biome.empty() ? std::string("temperate") : look.biome;
+            const SitePlan::SiteKind kind = SitePlan::KindOf(seed);
+            const SitePlan::FacilityType type = SitePlan::TypeOf(seed, kind);
+            const std::string line = "test_site " + biome + " " + terrain + " " + water + " any " + std::to_string(seed);
+            m_app->GetConsole().Print("Site " + std::to_string(seed) + ": " + TestSiteKindName(kind) +
+                                      (type == SitePlan::FacilityType::None ? std::string() : std::string(", ") + SitePlan::TypeName(type)) + ", " +
+                                      biome + ", " + terrain + ", water " + water + (body != nullptr ? ", on " + body->name : std::string()));
+            m_app->GetConsole().Print("Made again by: " + line);
+            PRED_LOG_INFO(Gameplay, "site_seed: {}", line);
+        });
     // What each of them can be, offered under the console's input as it is typed.
     {
         const auto biomes = [this]

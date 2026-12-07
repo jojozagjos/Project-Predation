@@ -70,8 +70,11 @@ public:
         // And how much of that is left when the body is right down. A crouched foot skims the floor:
         // there is no room under a folded leg to pick it up any further.
         float crouchStepScale = 0.50f;
-        // Stopped with a foot this far from where it stands (of the height), it steps there, taking this long (seconds).
-        float settleDistance = 0.04f;
+        // Stopped with a foot this far from where it stands (of the height), it steps there, taking this long (seconds) -- and not
+        // again for settleWait seconds, unless twice as far out. Four centimetres in a body's height, every little sway and turn of
+        // the hips was a step, one foot and then the other, over and over: legs shuffling back and forth standing still (you, 2026-12-06).
+        float settleDistance = 0.07f;
+        float settleWait = 0.8f;
         float settleTime = 0.28f;
         float footPlantSmoothing = 22.0f;
         float weaponHandSmoothing = 26.0f;
@@ -704,6 +707,8 @@ private:
         bool standing = false;
         // Stopped with this foot out of place, a step to where it stands: how far through (0 to 1), or below 0, not stepping.
         float settle = -1.0f;
+        // And how long since it last stepped into place: one just put down is left there a moment, unless far out of place.
+        float settleRest = 0.0f;
     };
 
     void BuildSkeleton(const PlayerConfig& playerConfig);
@@ -785,7 +790,7 @@ private:
     void SuitFrames();
     void SkinSuitPiece(const SuitPiece& piece, const glm::vec3& origin, std::vector<MeshVertex>& out, AABB& bounds) const;
     // How far each hand is closed (0 open, 1 gripping), eased to what it is doing: holding a weapon or a thing, on a ladder.
-    void UpdateGrip(float dt);
+    void UpdateGrip(float dt, bool swimming);
     std::vector<SuitPiece> m_suit;
     std::vector<BoneIndex> m_suitBones;     // the suit asset's bones, as this skeleton's
     std::vector<glm::mat4> m_suitBind;        // by this skeleton's bones: the A-pose the suit was modelled in

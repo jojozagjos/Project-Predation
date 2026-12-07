@@ -4432,3 +4432,35 @@ TEST_CASE("A body that dies under something stays under it", "[body][ragdoll]")
         CHECK(harness.Bone(bone).y < 1.0f);
     }
 }
+
+TEST_CASE("Standing still after a walk, the feet settle once and then stay", "[body][gait]")
+{
+    // You, 2026-12-06: holding still, the legs kept shuffling back and forth. After stopping, each foot may take one step to
+    // come under the hips; after that, standing still, nothing should move.
+    for (const float yawDegrees : {0.0f, 30.0f})
+    {
+        BodyHarness harness;
+        harness.input.yaw = glm::radians(yawDegrees);
+        harness.Settle();
+        harness.SetTravel({0.0f, 0.0f, -1.0f});
+        harness.Settle(100);
+        harness.SetTravel(glm::vec3(0.0f));
+        harness.Settle(90); // the stop, and the settling steps it takes
+
+        float moved = 0.0f;
+        glm::vec3 previous[2] = {harness.Bone(harness.Rig().foot[0]), harness.Bone(harness.Rig().foot[1])};
+        for (int i = 0; i < 600; ++i)
+        {
+            harness.Tick();
+            harness.Render(0.5f, kTick);
+            for (int side = 0; side < 2; ++side)
+            {
+                const glm::vec3 now = harness.Bone(harness.Rig().foot[side]);
+                moved += glm::length(now - previous[side]);
+                previous[side] = now;
+            }
+        }
+        INFO("yaw " << yawDegrees << ": feet moved " << moved << " m in ten seconds of standing still");
+        REQUIRE(moved < 0.02f);
+    }
+}

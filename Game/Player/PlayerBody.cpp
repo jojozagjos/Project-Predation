@@ -2770,7 +2770,13 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
 
     // Last, and blended over whatever the arms were already doing. Solving the climb first and
     // returning meant the transition out of it was a cut; blending onto the pose the arms would
-    // otherwise be in means there is nothing to cut between.
+    // otherwise be in means there is nothing to cut between. (The palms the same: the climb's own
+    // added over what is left of the others'.)
+    const float climbing = std::max(m_mantleFade, m_ladderFade);
+    for (glm::vec3& palm : m_palmFace)
+    {
+        palm *= 1.0f - std::clamp(climbing, 0.0f, 1.0f);
+    }
     if (m_mantleFade > 0.001f)
     {
         UpdateMantleArms(state, m_mantleFade);
@@ -2778,11 +2784,6 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
     if (m_ladderFade > 0.001f)
     {
         UpdateLadderArms(state, m_ladderFade);
-    }
-    const float climbing = std::max(m_mantleFade, m_ladderFade);
-    for (glm::vec3& palm : m_palmFace)
-    {
-        palm *= 1.0f - std::clamp(climbing, 0.0f, 1.0f);
     }
 }
 
@@ -2953,17 +2954,13 @@ void PlayerBody::UpdateMantleArms(const PlayerState& state, float weight)
     const float release = glm::smoothstep(m_config.mantleReleaseAt, 1.0f, t);
     const float grip = (1.0f - release) * weight;
 
-    // Where the trigger hand actually finished, as opposed to where it was aimed.
-    glm::vec3 triggerWrist{0.0f};
-    glm::vec3 triggerPalm{0.0f, 1.0f, 0.0f};
-    bool solvedTrigger = false;
-
     for (int side = 0; side < 2; ++side)
     {
         const float sideSign = side == kLeft ? -1.0f : 1.0f;
         const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
 
-        const glm::vec3 held = lip + right * (sideSign * m_config.mantleGripSpread * m_rig.height);
+        // The wrist just short of the edge and a little over it: the hand itself goes on over onto the top.
+        const glm::vec3 held = lip + right * (sideSign * m_config.mantleGripSpread * m_rig.height) - forward * 0.03f + glm::vec3(0.0f, 0.04f, 0.0f);
         // Blended onto wherever the arms already are, which for a released hand is exactly where it
         // is going anyway. That is what makes the end of a climb a fade rather than a cut.
         const glm::vec3 natural = m_pose.GlobalPosition(m_rig.hand[side]);
@@ -2985,28 +2982,14 @@ void PlayerBody::UpdateMantleArms(const PlayerState& state, float weight)
                          SegmentFrame(m_rig.upperArm[side], shoulder, ik.jointPosition, hinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side],
                          SegmentFrame(m_rig.lowerArm[side], ik.jointPosition, ik.endPosition, hinge));
-        m_pose.SetGlobal(m_skeleton, m_rig.hand[side],
-                         SegmentFrame(m_rig.hand[side], ik.endPosition,
-                                      ik.endPosition + (ik.endPosition - ik.jointPosition), hinge));
-
-        if (side == kRight)
-        {
-            triggerWrist = ik.endPosition;
-            triggerPalm = glm::normalize(ik.endPosition - ik.jointPosition + glm::vec3(1e-5f));
-            solvedTrigger = true;
-        }
+        // Holding, the hand laid forward over the top, palm down on it (run on along the forearm, it pointed up past the lip
+        // with its palm turned out: you, 2026-12-06); let go, as the arm leaves it.
+        const glm::vec3 forearm = ik.endPosition - ik.jointPosition;
+        const glm::vec3 over = glm::normalize(forward - glm::vec3(0.0f, 0.2f, 0.0f));
+        const glm::vec3 along = glm::length(forearm) > 1e-5f ? glm::normalize(glm::mix(glm::normalize(forearm), over, grip)) : over;
+        m_pose.SetGlobal(m_skeleton, m_rig.hand[side], SegmentFrame(m_rig.hand[side], ik.endPosition, ik.endPosition + along, hinge));
+        m_palmFace[static_cast<size_t>(side)] += glm::vec3(0.0f, -1.0f, 0.0f) * grip;
     }
-
-    // Nothing is carried up a ledge any more, because nothing is in the hands to carry.
-    //
-    // A climb puts away whatever was out and takes it back at the top, so all of the machinery that
-    // used to drag a weapon and a held item along with a hand on its way to a lip has gone with it.
-    // That machinery is where the sliding came from: the item was being pulled towards the ledge on
-    // one curve while the hand went there on another, so partway through it sat between the palm
-    // and the stone.
-    (void)solvedTrigger;
-    (void)triggerWrist;
-    (void)triggerPalm;
 }
 
 void PlayerBody::UpdateMantleLegs(const PlayerState& state, float weight)
@@ -3148,6 +3131,12 @@ void PlayerBody::UpdateLadderArms(const PlayerState& state, float weight)
                 held = glm::mix(held, m_pose.GlobalPosition(m_rig.hand[side]), glm::smoothstep(0.6f, 1.0f, state.ladderExit));
             }
         }
+        // The wrist in front of the rung and a little under it, the hand over it (at the rung itself, the hand went through it).
+        const bool onRails = state.ladderHeight > 0.0f && held.y > top + 0.3f;
+        if (!onRails)
+        {
+            held += rungs.out * 0.06f - glm::vec3(0.0f, 0.03f, 0.0f);
+        }
         const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
         const glm::vec3 natural = m_pose.GlobalPosition(m_rig.hand[side]);
         FootState& hand = m_hands[static_cast<size_t>(side)];
@@ -3159,8 +3148,14 @@ void PlayerBody::UpdateLadderArms(const PlayerState& state, float weight)
         const glm::vec3 hinge = glm::cross(ik.jointPosition - shoulder, ik.endPosition - ik.jointPosition);
         m_pose.SetGlobal(m_skeleton, m_rig.upperArm[side], SegmentFrame(m_rig.upperArm[side], shoulder, ik.jointPosition, hinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side], SegmentFrame(m_rig.lowerArm[side], ik.jointPosition, ik.endPosition, hinge));
-        m_pose.SetGlobal(m_skeleton, m_rig.hand[side],
-                         SegmentFrame(m_rig.hand[side], ik.endPosition, ik.endPosition + (ik.endPosition - ik.jointPosition), hinge));
+        // Over the rung, the fingers towards the ladder and up, the palm to it and down: the overhand grip a ladder is climbed by. On
+        // the rails above it, round the rail, palm to it. (Run on along the forearm, the palm was turned out, away from the ladder.)
+        const glm::vec3 forearm = ik.endPosition - ik.jointPosition;
+        const glm::vec3 grip = onRails ? glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - rungs.out * 0.3f) : glm::normalize(glm::vec3(0.0f, 0.6f, 0.0f) - rungs.out * 0.8f);
+        const glm::vec3 along = glm::length(forearm) > 1e-5f ? glm::normalize(glm::mix(glm::normalize(forearm), grip, weight)) : grip;
+        m_pose.SetGlobal(m_skeleton, m_rig.hand[side], SegmentFrame(m_rig.hand[side], ik.endPosition, ik.endPosition + along, hinge));
+        const glm::vec3 palm = onRails ? -rungs.right * sideSign : glm::normalize(-rungs.out * 0.6f - glm::vec3(0.0f, 0.8f, 0.0f));
+        m_palmFace[static_cast<size_t>(side)] += palm * weight;
     }
 }
 
@@ -3436,7 +3431,9 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
             }
             const glm::vec2 fromRest{foot.plant.x - rest.x, foot.plant.z - rest.z};
             const bool otherStepping = m_feet[static_cast<size_t>(1 - side)].settle >= 0.0f;
-            if (foot.settle < 0.0f && !otherStepping && glm::length(fromRest) > m_config.settleDistance * m_rig.height)
+            const float outOfPlace = glm::length(fromRest) / std::max(m_config.settleDistance * m_rig.height, 1e-3f);
+            foot.settleRest += dt;
+            if (foot.settle < 0.0f && !otherStepping && (outOfPlace > 2.0f || (outOfPlace > 1.0f && foot.settleRest > m_config.settleWait)))
             {
                 foot.settle = 0.0f;
                 foot.swingFrom = foot.plant;
@@ -3449,6 +3446,7 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
                 if (foot.settle >= 1.0f)
                 {
                     foot.settle = -1.0f;
+                    foot.settleRest = 0.0f;
                     // And the surface under it is asked about again, because the foot has just been put somewhere else. A foot keeps
                     // the height it landed at so that its target does not snap up and down the edge of a ledge; here it has
                     // deliberately moved, and keeping the old height means standing on a slope with one foot at the height of a
@@ -3891,7 +3889,7 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
     {
         return;
     }
-    UpdateGrip(dt);
+    UpdateGrip(dt, state.swimming);
     // A dead body is not posed, it falls. Everything below this is animation, and animation is what
     // stops when somebody dies.
     if (m_ragdoll.Active())
@@ -4119,6 +4117,7 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
     m_swimTread += dt;
     m_flatness = std::clamp(m_swimLie / glm::half_pi<float>(), 0.0f, 1.0f);
     m_crouchness = 0.0f;
+    m_palmFace = {glm::vec3(0.0f), glm::vec3(0.0f)};
     m_groundNormal = glm::vec3(0.0f, 1.0f, 0.0f);
     m_swayClock += dt;
 
@@ -4200,6 +4199,11 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         m_pose.SetGlobal(m_skeleton, m_rig.hand[side],
                          SegmentFrame(m_rig.hand[side], arm.endPosition, arm.endPosition + (arm.endPosition - arm.jointPosition), elbowHinge));
         m_hands[static_cast<size_t>(side)].position = arm.endPosition;
+        // The palms down, treading water, sculling it; stroking, to the water ahead and out, as they part it and pull (left as the
+        // arm left them, they faced any way at all).
+        const glm::vec3 treadPalm = glm::vec3(0.0f, -1.0f, 0.0f);
+        const glm::vec3 strokePalm = glm::normalize(front * 0.7f + right * (sideSign * 0.7f) - up * 0.2f);
+        m_palmFace[static_cast<size_t>(side)] = glm::normalize(glm::mix(treadPalm, strokePalm, m_swimStroking));
     }
     // Something in its hands: held as on land, over the stroke -- a weapon in both, an item in the one (the other swims on);
     // the legs kick on.
@@ -4566,7 +4570,7 @@ void PlayerBody::SkinSuitPiece(const SuitPiece& piece, const glm::vec3& origin, 
     bounds.max -= origin;
 }
 
-void PlayerBody::UpdateGrip(float dt)
+void PlayerBody::UpdateGrip(float dt, bool swimming)
 {
     // What each hand closes on: the weapon in the right and its foregrip in the left, a thing carried in the right, the rungs (or the
     // ledge) in both; a hand flat on the floor in a crawl, a dead hand, half closed; otherwise open, as a hand hangs.
@@ -4577,6 +4581,11 @@ void PlayerBody::UpdateGrip(float dt)
     want[0] = climbing ? 1.0f : m_hasWeapon ? 0.85f * m_supportRejoin : 0.0f;
     for (int side = 0; side < 2; ++side)
     {
+        // Swimming, an empty hand cupped a little, the fingers together, as a hand is that pulls water (open, they splayed).
+        if (swimming && want[side] < 0.3f)
+        {
+            want[side] = 0.3f;
+        }
         if (lying)
         {
             want[side] = 0.45f;

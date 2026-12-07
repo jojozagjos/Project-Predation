@@ -76,6 +76,11 @@ constexpr uint16_t kSpotShadowSize = 1024;
 // level stands outside it and gets quietly clipped out of its shadow -- a tall building or the rock round a site with the sun
 // low, three hundred metres off along the light. (Metres in a float, so depth costs nothing in precision.)
 constexpr float kShadowDepthRange = 600.0f;
+// Too small to be worth a draw: anything under this radius (metres) that is smaller than this fraction of its distance -- about two
+// pixels across on a 1080-line picture with the usual field of view. (Only the small: what is merged into a building or a site
+// stands however far off it is, and is a draw either way.)
+constexpr float kTinyCullRadius = 3.0f;
+constexpr float kTinyCullRatio = 0.004f;
 
 // A mesh as a sphere in the world: its box's middle and the distance to its farthest corner, grown by
 // however much the transform scales it. False when it has no box to go by.
@@ -1107,6 +1112,18 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
             float radius = 0.0f;
             // Not a mesh whose vertices move (a skinned body): its box is its rest pose, not where it is.
             if (m_cullEnabled && !mesh->IsDynamic() && WorldSphere(*mesh, model, centre, radius) && !InView(centre, radius))
+            {
+                return;
+            }
+            // Nor what is too small at its distance to be seen: under a couple of pixels across, a ceiling lamp's housing across the
+            // site, a door three buildings off. A draw each all the same -- a thousand of the lamps' alone, every frame, at a site.
+            if (m_cullEnabled && !mesh->IsDynamic() && radius > 0.0f && radius < kTinyCullRadius &&
+                radius < glm::distance(centre, cameraPosition) * kTinyCullRatio)
+            {
+                return;
+            }
+            if (m_cullEnabled && renderer.drawDistance > 0.0f && radius > 0.0f &&
+                glm::distance(centre, cameraPosition) - radius > renderer.drawDistance)
             {
                 return;
             }

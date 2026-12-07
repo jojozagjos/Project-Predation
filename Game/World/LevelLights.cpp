@@ -286,6 +286,9 @@ int LevelLights::Add(Scene& scene, MeshLibrary& meshes, LightKind kind, LightMoo
         if (MeshRenderer* renderer = scene.GetMeshRenderer(light.housing))
         {
             renderer->castsShadow = false;
+            // A dark shell round the lamp, under its glow: past a few rooms off nobody sees it, and a building's lamps were
+            // hundreds of draws each, seen through its windows from out on the site.
+            renderer->drawDistance = 35.0f;
         }
     }
     m_lights.push_back(light);
