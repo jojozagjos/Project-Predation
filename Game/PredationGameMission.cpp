@@ -2,6 +2,7 @@
 // the breaker, the download, the drive, the launch -- and shown on every machine. The plan and the rules are in
 // Game/Mission/Mission.h; the terminal, the panels and the console in the world are MissionProps.
 
+#include "Game/World/ScreenHousing.h"
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
 
@@ -2160,13 +2161,17 @@ void PredationGame::BuildHelm()
         quad.vertices.push_back(MeshVertex{{-w, -h, 0.0f}, normal, {0.0f, 1.0f}});
         quad.indices = {0, 3, 2, 0, 2, 1};
         Transform screen = transform;
-        screen.position += glm::vec3(0.0f, 0.017f, 0.0f);
-        // Laid flat, facing up, the picture's top towards the bow.
-        screen.rotation = transform.rotation * glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+        // Facing up, the picture's top towards the bow, and tipped up towards the seats as the screens either side of it are
+        // (ShipMap::Panels): lying flat it showed the pilots the windscreen's daylight. Raised so its near edge sits on the panel.
+        constexpr float kTilt = 25.0f;
+        screen.position += glm::vec3(0.0f, 0.017f + h * std::sin(glm::radians(kTilt)), 0.0f);
+        screen.rotation = transform.rotation * glm::angleAxis(glm::radians(kTilt - 90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
         Material glass = Material::Diffuse(glm::vec3(1.0f), 0.3f);
         glass.baseColorTexture = m_helmTexture;
         glass.emissive = glm::vec3(1.2f);
         glass.emissiveTextured = true;
+        MakeScreenGlass(glass, 0.3f); // (face up under the windscreen: see DrawShipPanels' console screens)
+        AddScreenHousing(m_scene, meshes, screen, {2.0f * w, 2.0f * h}, ScreenHousingStyle{0.035f, 0.05f, 0.03f + h * 0.84f, true});
         m_helmScreen = m_scene.CreateMeshEntity("helm_screen", screen, meshes.Upload(quad, "helm_screen"), glass);
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_helmScreen))
         {

@@ -4,7 +4,7 @@ $output v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_lo
 #include <bgfx_shader.sh>
 
 uniform vec4 u_organic;     // see Material::organic
-uniform vec4 u_organicBeat; // see Material::organicBeat
+uniform vec4 u_organicBeat; // see Material::organicBeat; w = Material::drawnNearer, metres
 uniform vec4 u_materialParams; // w = 1 cut out (Material::cutout): a plant's card, which sways
 uniform vec4 u_wind;           // xy = the wind, metres a second along x and z; z = a clock it gusts by (Environment::wind)
 uniform vec4 u_surfaceWeather;  // y = how much snow lies (Environment::snowCover): ground cover half buried in it
@@ -95,5 +95,8 @@ void main()
 	v_texcoord0 = a_texcoord0;
 	v_color0 = colour;
 
-	gl_Position = mul(u_viewProj, worldPosition);
+	// (Drawn nearer the eye by Material::drawnNearer, lit where it is.)
+	vec3 toEye = mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz - worldPosition.xyz;
+	vec3 drawnAt = worldPosition.xyz + toEye * (u_organicBeat.w / max(length(toEye), 1.0e-3));
+	gl_Position = mul(u_viewProj, vec4(drawnAt, 1.0));
 }

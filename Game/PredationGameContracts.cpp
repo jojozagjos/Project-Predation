@@ -4,6 +4,7 @@
 // with the pointer (the camera brought to it as to a site's devices), and on the map. What they say and pay is data
 // (Assets/Data/contracts.json); the rules are Game/Campaign/Contracts, the screen Game/Campaign/ShipTerminal.
 
+#include "Game/World/ScreenHousing.h"
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
 
@@ -532,20 +533,19 @@ void PredationGame::BuildShipTerminal()
     {
         m_terminalTexture = m_app->GetTextures().CreateDynamic(ShipTerminal::kWide, ShipTerminal::kHigh, "ship_terminal");
     }
-    // Its frame, a hand's breadth bigger than the screen, standing off the wall; the screen on its face.
-    Transform frame;
-    frame.position = at.position;
-    frame.rotation = TerminalTurn(at);
-    m_terminalFrame = m_scene.CreateMeshEntity("ship_terminal_frame", frame,
-                                               meshes.Upload(Primitives::Box({ShipMap::kTerminalWide + 0.1f, ShipMap::kTerminalHigh + 0.1f, 0.05f}),
-                                                             "ship_terminal_frame"),
-                                               Material::Metal({0.12f, 0.125f, 0.13f}, 0.5f));
-    Transform screen = frame;
+    // The screen standing off the wall, in its housing (ScreenHousing: the same case as every screen's).
+    Transform screen;
+    screen.rotation = TerminalTurn(at);
     screen.position = at.position + TerminalTurn(at) * glm::vec3(0.0f, 0.0f, -0.027f);
+    Transform housing = screen;
+    housing.rotation = at.rotation; // (the housing faces +z; the terminal's own frame faces -z)
+    m_terminalFrame = AddScreenHousing(m_scene, meshes, housing, {ShipMap::kTerminalWide, ShipMap::kTerminalHigh},
+                                       ScreenHousingStyle{0.05f, 0.07f, 0.04f, true});
     Material picture = Material::Diffuse(glm::vec3(1.0f), 0.35f);
     picture.baseColorTexture = m_terminalTexture;
     picture.emissive = glm::vec3(1.1f);
     picture.emissiveTextured = true;
+    MakeScreenGlass(picture);
     m_terminalScreen = m_scene.CreateMeshEntity("ship_terminal_screen", screen,
                                                 meshes.Upload(TerminalQuad(ShipMap::kTerminalWide, ShipMap::kTerminalHigh), "ship_terminal_screen"), picture);
     if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_terminalScreen))

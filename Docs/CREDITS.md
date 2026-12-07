@@ -119,6 +119,18 @@ the codec every voice application uses and there is no obligation beyond keeping
 **libjuice** (MPL-2.0) was here and is gone. It did hole punching; the game now does its own, simpler
 kind through the lobby server (ADR-067), so the only copyleft obligation in the project went with it.
 
+## Fonts -- `Assets/Fonts/`
+
+Both under the **SIL Open Font License 1.1**, which allows them to be bundled with the game; each folder keeps its `OFL.txt`.
+Taken from Google Fonts' repository (github.com/google/fonts), 2026-12-07.
+
+| Font | Used for |
+| --- | --- |
+| **Barlow Condensed** (Medium), The Barlow Project Authors (github.com/jpt/barlow) | the menus, the HUD, subtitles: every screen-space text |
+| **IBM Plex Mono** (Medium), IBM Corp. | the console |
+
+(The pictures on the in-world screens keep the game's own 5 by 7 letters, ScreenCanvas.)
+
 ## Everything else
 
 Models, textures and all other assets in this repository are original to the project.

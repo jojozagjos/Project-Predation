@@ -723,10 +723,18 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
         const glm::vec3 facing{std::sin(m_bodyYaw), 0.0f, -std::cos(m_bodyYaw)};
         const glm::vec3 side{std::cos(m_bodyYaw), 0.0f, std::sin(m_bodyYaw)};
         // (And sideways too, the reach-and-pull going on as it shuffles across: counted only along the body, crawling sideways
-        // moved nothing -- you, 2026-11-24; FIX 751.)
+        // moved nothing -- you, 2026-11-24; FIX 751. By how fast the body goes, not the two ways added: at an angle that ran the
+        // crawl half as fast again as the body went -- you, 2026-12-07.)
         const float along = glm::dot(flat, facing);
-        const float across = std::abs(glm::dot(flat, side));
-        m_crawlDistance += (along + (along < 0.0f ? -across : across)) * dt;
+        const float across = glm::dot(flat, side);
+        const bool backing = along < -0.25f * planarSpeed;
+        m_crawlDistance += (backing ? -planarSpeed : planarSpeed) * dt;
+        if (planarSpeed > 0.05f)
+        {
+            const glm::vec2 way = glm::vec2(across, along) / planarSpeed * (backing ? -1.0f : 1.0f);
+            m_crawlWay = glm::mix(m_crawlWay, way, 1.0f - std::exp(-8.0f * dt));
+            m_crawlWay = glm::length(m_crawlWay) > 1e-3f ? glm::normalize(m_crawlWay) : glm::vec2(0.0f, 1.0f);
+        }
     }
 
     // The clock the breathing runs on. Here rather than in the weapon hold, because a body breathes
@@ -3272,8 +3280,10 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         const float cycle = glm::fract(crawlPhase / glm::two_pi<float>() + (side == kLeft ? 0.0f : 0.5f));
         const float stroke = cycleLength * 0.5f;
         const glm::vec3 out = right * (sideSign * m_config.crawlElbowOut);
-        const glm::vec3 ahead = shoulder + facing * (0.02f + stroke * 0.5f) + out;
-        const glm::vec3 behind = shoulder + facing * (0.02f - stroke * 0.5f) + out * 1.1f;
+        // (Reaching the way the body is going: out to the side crawling sideways, not ahead while it slid across -- m_crawlWay.)
+        const glm::vec3 way = right * m_crawlWay.x + facing * m_crawlWay.y;
+        const glm::vec3 ahead = shoulder + facing * 0.02f + way * (stroke * 0.5f) + out;
+        const glm::vec3 behind = shoulder + facing * 0.02f - way * (stroke * 0.5f) + out * 1.1f;
         glm::vec3 elbow;
         float lift = 0.0f;
         if (cycle < 0.5f)
@@ -3382,14 +3392,18 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
                                             m_rig.upperArmLength, m_rig.lowerArmLength);
         // Aimed down at the floor, an arm folded tight (the hand brought in close, as coming back from a reload) bends its elbow on
         // through the floor; then it is bent out level instead.
-        if (ik.jointPosition.y < floor + 0.04f)
+        // (Eased over the last few centimetres, not switched on the floor's line: switched, the elbow jumped between the two -- the
+        // crawl's arms snapping, you, 2026-12-07.)
+        const float under = std::clamp((floor + 0.08f - ik.jointPosition.y) / 0.06f, 0.0f, 1.0f);
+        if (under > 0.0f)
         {
-            elbowPole.y = 0.0f;
-            if (glm::length(elbowPole) < 1e-4f)
+            glm::vec3 level{elbowPole.x, 0.0f, elbowPole.z};
+            if (glm::length(level) < 1e-4f)
             {
-                elbowPole = out;
+                level = out;
             }
-            ik = SolveTwoBoneIK(shoulder, hand.position, elbowPole, m_rig.upperArmLength, m_rig.lowerArmLength);
+            const glm::vec3 eased = glm::mix(elbowPole, level, glm::smoothstep(0.0f, 1.0f, under));
+            ik = SolveTwoBoneIK(shoulder, hand.position, glm::length(eased) > 1e-4f ? eased : out, m_rig.upperArmLength, m_rig.lowerArmLength);
         }
 
         const glm::vec3 hinge =
@@ -3405,10 +3419,17 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         glm::vec3 along = forearm - glm::vec3(0.0f, forearm.y, 0.0f);
         along = glm::length(along) > 1e-4f ? glm::normalize(along) : facing;
         const glm::vec3 palmFront = glm::cross(along, glm::vec3(0.0f, side == kLeft ? -1.0f : 1.0f, 0.0f));
-        m_pose.SetGlobal(m_skeleton, m_rig.hand[side],
-                         SegmentFrame(m_rig.hand[side], ik.endPosition, ik.endPosition + along, glm::cross(along, palmFront)));
+        // Only as the body comes down onto the floor: the hand turned from the way the forearm carries it to flat on the floor by how
+        // flat the body is, the shorter way round. Set flat all the way, while the arm still hung the forearm's line along the floor was
+        // nearly nothing, and the hand spun round going down, stood out straight getting up, and snapped back as the crawl let go of
+        // it (you, 2026-12-07).
+        const glm::mat4 carried = m_pose.Global(m_rig.hand[side]);
+        const glm::mat4 flat = SegmentFrame(m_rig.hand[side], ik.endPosition, ik.endPosition + along, glm::cross(along, palmFront));
+        const float down = glm::smoothstep(0.35f, 0.9f, m_flatness);
+        const glm::quat turn = glm::slerp(glm::normalize(glm::quat_cast(glm::mat3(carried))), glm::normalize(glm::quat_cast(glm::mat3(flat))), down);
+        m_pose.SetGlobal(m_skeleton, m_rig.hand[side], glm::translate(glm::mat4(1.0f), ik.endPosition) * glm::mat4_cast(turn));
         // (Set surely as well, for the suit: the frame's roll is eased in over frames, and came round palm down on one side only.)
-        m_palmFace[static_cast<size_t>(side)] = glm::vec3(0.0f, -1.0f, 0.0f) * m_crawlHandReturn;
+        m_palmFace[static_cast<size_t>(side)] = glm::vec3(0.0f, -1.0f, 0.0f) * (m_crawlHandReturn * down);
     }
 }
 
@@ -3459,7 +3480,11 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
         // running backwards. Your feet are under where you are standing whatever your back is doing.
         const glm::vec3 stance = view.renderPosition +
                                  right * (sideSign * Ratio::kHipHalfWidth * m_rig.height);
-        const glm::vec3 rest = stance - facing * (m_pose_blend.footBackRatio * legSpan) + spread;
+        // Leaning out, the feet go with the hips: the lean side's a long step out, the other a short one after it. (Left where they
+        // stood, the hips went out over them and the legs were drawn across the floor after them, the feet gliding -- you,
+        // 2026-12-07.)
+        const float leanStep = state.leanAmount * (sideSign * state.leanAmount > 0.0f ? 0.30f : 0.12f) * (1.0f - m_flatness);
+        const glm::vec3 rest = stance - facing * (m_pose_blend.footBackRatio * legSpan) + spread + right * leanStep;
 
         FootState& foot = m_feet[static_cast<size_t>(side)];
         const float cycle = glm::fract(m_stridePhase + (side == kLeft ? 0.0f : 0.5f));
@@ -3494,7 +3519,10 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
             const float turned = std::acos(std::clamp(glm::dot(facing, foot.plantFacing), -1.0f, 1.0f));
             const float turnedOut = turned / glm::radians(std::max(m_config.settleTurn, 1.0f));
             const glm::vec3 fromMiddle = foot.plant - view.renderPosition;
-            const bool crossed = sideSign * glm::dot(glm::vec3(fromMiddle.x, 0.0f, fromMiddle.z), right) < 0.25f * Ratio::kHipHalfWidth * m_rig.height;
+            // (Never at its own rest: leaning, the far foot's rest comes in towards the middle, and counted as crossed there it stepped
+            // to the very place it stood, again and again.)
+            const bool crossed = outOfPlace > 0.25f &&
+                                 sideSign * glm::dot(glm::vec3(fromMiddle.x, 0.0f, fromMiddle.z), right) < 0.25f * Ratio::kHipHalfWidth * m_rig.height;
             foot.settleRest += dt;
             const bool due = outOfPlace > 2.0f || turnedOut > 2.0f || crossed ||
                              ((outOfPlace > 1.0f || turnedOut > 1.0f) && foot.settleRest > m_config.settleWait);
@@ -3602,10 +3630,14 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
             const float legCycle = glm::fract(crawlPhase / glm::two_pi<float>() + (side == kLeft ? 0.5f : 0.0f));
             const float drawn = (legCycle < 0.5f ? glm::smoothstep(0.0f, 1.0f, legCycle / 0.5f) : 1.0f - (legCycle - 0.5f) / 0.5f) * m_gaitWeight;
             // (Drawn up by as much as the body goes in half a cycle: no more, or the push slid the foot back along the floor.)
-            const float back = 0.96f * legSpan - drawn * std::min(m_config.crawlCycleLength * 0.5f, 0.45f * legSpan);
+            // (Along the way the body goes: crawling sideways, the feet are pushed off from and brought across to the side -- the
+            // knees drawn up less -- rather than drawn up ahead while the body slid across: m_crawlWay.)
+            const float stroke = std::min(m_config.crawlCycleLength * 0.5f, 0.45f * legSpan);
+            const float back = 0.96f * legSpan - drawn * stroke * std::max(m_crawlWay.y, 0.0f);
 
             // How far this foot sits out to the side of the body, in the body's own frame.
-            const float lateral = sideSign * drawn * m_config.crawlLegDraw * legSpan +
+            const float lateral = m_crawlWay.x * (drawn - 0.5f * m_gaitWeight) * stroke +
+                                  sideSign * drawn * m_config.crawlLegDraw * legSpan * (0.4f + 0.6f * std::max(m_crawlWay.y, 0.0f)) +
                                   sideSign * (m_pose_blend.footSpread - 1.0f) * Ratio::kHipHalfWidth *
                                       m_rig.height;
 
@@ -3874,9 +3906,21 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
                          SegmentFrame(m_rig.lowerLeg[side], ik.jointPosition, ik.endPosition, hinge));
         // (Turned about the upright from the body's way to the way it points: see FootState::pointing.)
         const float footTurn = std::atan2(glm::dot(glm::cross(facing, foot.pointing), glm::vec3(0.0f, 1.0f, 0.0f)), glm::dot(facing, foot.pointing));
+        glm::quat footRotation = glm::angleAxis(footTurn, glm::vec3(0.0f, 1.0f, 0.0f)) * bodyRotation;
+        // Lying down, the ankle stretched out along the shin, the toes back and down to the floor and the top of the foot towards it,
+        // as a body lies on its front. Square to the body as it stands, the foot of a leg lying out behind pointed straight down into
+        // the floor, and turned with the leg drawn up to the side (you, 2026-12-07: the feet bent unrealistically).
+        if (m_flatness > 0.001f)
+        {
+            const glm::vec3 shin = ik.endPosition - ik.jointPosition;
+            const glm::vec3 toes = glm::normalize((glm::length(shin) > 1e-4f ? glm::normalize(shin) : -facing) + glm::vec3(0.0f, -0.45f, 0.0f));
+            glm::vec3 instep = glm::vec3(0.0f, -1.0f, 0.0f) - toes * -toes.y;
+            instep = glm::length(instep) > 1e-4f ? glm::normalize(instep) : facing;
+            const glm::mat3 lying(glm::cross(instep, -toes), instep, -toes);
+            footRotation = glm::slerp(footRotation, glm::normalize(glm::quat_cast(lying)), glm::smoothstep(0.3f, 0.9f, m_flatness));
+        }
         m_pose.SetGlobal(m_skeleton, m_rig.foot[side],
-                         glm::translate(glm::mat4(1.0f), ik.endPosition) *
-                             glm::mat4_cast(glm::angleAxis(footTurn, glm::vec3(0.0f, 1.0f, 0.0f)) * bodyRotation));
+                         glm::translate(glm::mat4(1.0f), ik.endPosition) * glm::mat4_cast(footRotation));
     }
 }
 

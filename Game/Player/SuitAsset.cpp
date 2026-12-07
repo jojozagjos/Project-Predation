@@ -350,6 +350,8 @@ Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLi
     material.weathering = 0.0f;
     if (!part.print.empty())
     {
+        // (Kept clear of the plate or the sleeve it lies on as they bend: Material::drawnNearer.)
+        material.drawnNearer = 0.004f;
         return material;
     }
     const std::filesystem::path folder = Paths::AssetsRoot() / "Textures" / "suit";

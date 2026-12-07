@@ -933,6 +933,9 @@ private:
     // Signed distance crawled along the body. Negative when backing up, which runs the reach and
     // pull the other way round.
     float m_crawlDistance = 0.0f;
+    // Which way the crawl reaches, in the body's own frame (x across it to the right, y along it ahead): the way it is going,
+    // turned to the front half when backing up (when the distance above runs backwards). Sideways, the arms reach out to the side.
+    glm::vec2 m_crawlWay{0.0f, 1.0f};
     // Swimming: how far over the body lies (radians from upright; past a right angle, head down), how far it leans to the
     // side, how much of it is the stroke rather than treading water, how far through the stroke it is (0 to 1), how near
     // the floor is under it (levelling out over it), and the treading's clock. And whether it was swimming last frame, to

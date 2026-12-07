@@ -1,6 +1,7 @@
 // The loadout locker: the gear room's one place for kit. Everybody chooses what they take down on a screen of their own,
 // and draws it, handing back whatever they had from the locker before.
 
+#include "Game/World/ScreenHousing.h"
 #include "Game/PredationGame.h"
 
 #include "Engine/Core/CVar.h"
@@ -163,6 +164,8 @@ void PredationGame::BuildLoadoutLocker()
     material.baseColorTexture = m_loadoutTexture;
     material.emissive = glm::vec3(1.25f);
     material.emissiveTextured = true;
+    MakeScreenGlass(material);
+    AddScreenHousing(m_scene, m_app->GetMeshes(), transform, {kScreenW, kScreenH}, ScreenHousingStyle{0.04f, 0.06f, 0.012f, true});
     m_loadoutScreen = m_scene.CreateMeshEntity("loadout_screen", transform, m_app->GetMeshes().Upload(LockerQuad(), "loadout_screen"),
                                                material);
     if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_loadoutScreen))

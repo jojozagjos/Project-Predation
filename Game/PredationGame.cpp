@@ -309,6 +309,7 @@ bool PredationGame::OnInit(Application& app)
     BuildAirlockControls();
     BuildLoadoutLocker();
     BuildBriefingScreens();
+    BuildShipPanels();
     LoadBriefing();
     // Somebody joining is made where they belong now: aboard, at the site, or at the spawn.
     m_host.SetSpawnFor([this](uint8_t player) { return ArrivalFor(player); });
@@ -1452,7 +1453,7 @@ void PredationGame::UpdateGrabbedView(float dt)
     }
 }
 
-void PredationGame::SampleLook(float /*dt*/)
+void PredationGame::SampleLook(float dt)
 {
     Input& input = m_app->GetInput();
     // Sitting in the shuttle: looking round from the seat, a cinematic carrying it or not. (Seen from outside -- a developer's
@@ -1506,7 +1507,14 @@ void PredationGame::SampleLook(float /*dt*/)
     }
 
     m_lookYaw += delta.x * sensitivity;
-    m_lookPitch = std::clamp(m_lookPitch + vertical, -downLimit, limit);
+    // (The lower limit soft: never pushed further down past it, and eased back up to it from below -- clamped, a view below it
+    // (come down there out of prone, or as the stance changed for a moment crawling over a lip) was thrown up to it on the next
+    // movement of the mouse: the camera snapping up, looking down crawling (you, 2026-12-07).)
+    m_lookPitch = std::clamp(m_lookPitch + vertical, std::min(-downLimit, m_lookPitch), limit);
+    if (m_lookPitch < -downLimit)
+    {
+        m_lookPitch += (-downLimit - m_lookPitch) * (1.0f - std::exp(-4.0f * dt));
+    }
     // Shut in a locker there is only the door in front of you and the slits in it: the view goes a little
     // way either side and up and down, to look out along them, and no further. Turning round in there
     // to stare at the back of it was never something a body in a locker could do.
@@ -2122,8 +2130,8 @@ void PredationGame::OnFixedUpdate(double fixedDt)
         // The free camera is an inspection tool, not a different game mode. The player keeps
         // simulating underneath it, standing still and holding its own facing, so the body stays
         // alive and stances can be examined from outside. Skipping the step entirely froze the
-        // player and made every stance look identical.
-        input.move = glm::vec2(0.0f);
+        // player and made every stance look identical. (Moved only by the console's move, to watch a walk or a crawl from outside.)
+        input.move = m_debugMove;
         input.jump = false;
         input.yaw = m_player.State().yaw;
         input.pitch = m_player.State().pitch;

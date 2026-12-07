@@ -541,6 +541,16 @@ without it. Proposal (best for play, for you to confirm):
   you):** air, cold, heat, radiation and how a suit stands up to them, remade with the suit tiers and their hazard
   ratings. (What it was: air that recycles and tears that seal, cold and heat over minutes, radiation in spells, bars by the
   health bar while something is wrong.)
+- **Still to do (you, 2026-12-07: "don't we still need suit upgrades you can see, a visor, customization?"), from
+  CUSTOMIZATION_PLAN.md:** the suit body, markings and the helmet lamp are in; left are --
+  1. **The suit locker** beside the loadout locker (and at a new campaign): the suit turning in front of you, parts on one
+     side (helmet shell, torso cut, pack, gloves, boots) and colours and pattern on the other, the visor's tint (clear,
+     smoke, gold, amber).
+  2. **The visor in first person:** a faint tint and the rim of the visor at the screen's edge, with a setting to turn it off.
+  3. **Suit upgrades you can see,** fitted at the outposts: lamp cell and lamp head (the lamp's tiers are already in the
+     model), plating, insulation, seals -- each showing on the suit and giving its benefit.
+  4. **The unsuited body** (work clothes) for the start, before the suit is put on.
+  5. **What each world throws at you** against the suit (above), with the suit's ratings.
 
 ---
 
@@ -577,6 +587,98 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   clearly signed walk from the landing pads.
 - **Landing pads sized for the largest ship (you, 2026-12-07):** every outpost pad (and any site pad a ship lands on) made
   big enough for the biggest ship in the game, not just the starter.
+- **The screens, planned (you, 2026-12-07: where each goes, nothing cut off, look like screens):**
+  - *Where each goes on the starter ship:* the two briefing screens on the ops room's forward wall, seen from every seat; the
+    contract terminal at standing height on the starboard wall over its desk; the loadout locker's screen at eye height on its
+    door; in the cockpit, the helm's course screen in the middle of the console and a systems screen (drive, fuel, hull, air)
+    either side of it, tilted up to the seats; the boarding airlock's panel beside its inner door (both doors, the pressure
+    and the cycle); the bay's panel beside the pressure door (bay pressure, the floor doors, the shuttle). No blank coloured
+    panels: everything that looks like a screen shows something.
+  - *Nothing cut off:* every screen gets a safe margin inside its bezel that nothing is drawn in, text too long for its space
+    is wrapped or made smaller rather than clipped ("SURVEY SITE 28, VAL..." on the terminal today), and each screen is
+    checked from where it is used (seated, standing at it, walking past) so no frame, wall or fitting covers part of it.
+  - *Looking like a screen:* a real housing -- a bezel with depth and a recessed glass face, rounded corners, a small status
+    light and a maker's strip, mounted on a bracket or set into the panel it belongs to -- dark glass with a faint reflection
+    when it is off or dim, the picture slightly inset and glowing with a soft edge, a fine pixel and scan-line texture close
+    up. One housing used by every screen in the game (ship, shuttle, outposts, sites) so they all improve together.
+- **Ship flying improved (you, 2026-12-07):** the filmed flights (leaving the pad, arriving in orbit, entry, landing) given
+  weight: a slow spool-up and lift with the legs unloading, the hull settling and swaying under thrust, engine glow and heat
+  shimmer, dust and debris thrown off the pad, a camera that follows with lag and a little shake rather than sitting rigid,
+  and the ship's own lights. Still no fades (the original cutscenes for boarding and leaving are kept, as you chose).
+
+**Ship names -- proposed for your approval (you, 2026-12-07: "sci-fi 80s ship names", a real name and nicknames).** Nothing
+here is used until you pick. Each ship model has a maker's class, a registered name painted on the hull and on the screens,
+and the nickname its crews actually call it. Two choices per ship, starter first, biggest last:
+
+| Ship | Class (maker's) | Registered name | Nickname(s) |
+| --- | --- | --- | --- |
+| Starter hauler (the worst) | Brennan-Holt BH-9 utility hauler | **MV Halloran's Promise** | "the Promise" -- "the Broken Promise" when it acts up |
+| (or) | | **MV Kettering Ann** | "Old Annie", "the Kettle" |
+| Light survey ship | Sable-class survey tender | **CSV Corwin's Lantern** | "the Lamp" |
+| (or) | | **CSV Vanguard Reach** | "the Reach" |
+| Contractor workhorse | Tarrant T-60 heavy contractor | **MV Galloway Star** | "Gally" |
+| (or) | | **ISV Iron Covenant** | "the Cov" |
+| Long-range expedition ship | Meridian-class deep tender | **ESV Long Watch** | "the Watch" |
+| (or) | | **ESV Calder Horizon** | "Cal" |
+| Biggest (carrier hauler) | Atlas-class heavy carrier | **CHV Atlas Benedict** | "Big Ben" |
+| (or) | | **CHV Sovereign Tide** | "the Tide" |
+
+(The prefixes are the usual kind: MV merchant vessel, CSV contract survey vessel, ISV independent service vessel, ESV
+expedition support vessel, CHV contract heavy vessel. All of it changeable: names, makers, prefixes.)
+
+---
+
+## Phase 10B -- Facility generation finished (you, 2026-12-07: after the ship phase, "it's not done")
+
+Proposed: ideas to add, and what would need improving for each when we get there. Yours to keep, change or drop.
+
+**Inside the buildings**
+1. **Big spaces, not corridor-room-stairs:** atriums open through several floors, mezzanines and galleries over a hall,
+   open-plan labs and offices, warehouse floors with racking aisles, spiral stairs and ramps. *Needs:* the layout planner
+   (FacilityLayout) to plan spaces across floors rather than floor by floor; lighting that copes with tall spaces (more
+   shadowed lights, or baked light); creature navigation over open drops.
+2. **Rooms that belong together by type:** each kind of place a chain of rooms that makes sense -- a lab's airlock, gowning,
+   clean room and sample store; a mine's lamp room, cage and processing; a refinery's control room overlooking its plant;
+   a relay's equipment hall and the dish's base. *Needs:* per-type recipes moved into data (JSON) instead of code, so
+   adding a kind of place is writing a file.
+3. **Dressing by purpose, denser:** clutter that tells you what happened -- papers, cups, tools put down, chairs pushed
+   back, open lockers, a meal left -- and kit specific to each room. *Needs:* merging small props into one draw per room
+   (instancing) so dense rooms stay above 60 fps; more modelled props (Blender, as the suit) instead of boxes.
+4. **What happened here, readable:** scenes left behind -- a barricade, a sealed door with scratches, an evacuation in a
+   hurry, a breach, a lab accident -- picked to suit the site's condition and the creatures there. *Needs:* a "scene"
+   layer placed after furnishing; the story's lore clues will later use the same slots (Phase 17, nothing written now).
+5. **Vents and service ways you can use:** crawlable ducts and maintenance crawlways between rooms (prone fits), access
+   hatches, and the creatures' vent travel (AI review) through the same network. *Needs:* the duct network laid out as a
+   real graph, crawl-height navigation for players and creatures, sound through ducts.
+6. **Power you can see and follow:** cable runs from the generator to the breakers to the rooms, lights and doors going
+   out room by room as circuits fail, emergency lighting on its own circuit, flicker on a failing one. *Needs:* lights
+   tied to SiteSystems circuits (not just on/off for the site), more shadowed lights budgeted per room.
+7. **Damage that changes the layout:** collapsed corridors forcing another way round, holed floors to drop through,
+   depressurised sections behind sealed doors (decompression if opened), flooded lower floors (beyond basements),
+   fire-gutted wings. *Needs:* the planner to guarantee every objective stays reachable by some route; physics and
+   navigation updated for holes and debris.
+8. **Windows and views that matter:** control rooms overlooking plant, observation decks, interior windows between labs.
+   *Needs:* glass (transparent) rendering and the reflection already used for mirrors.
+9. **Wayfinding:** deck plans on walls, room numbers, floor numbers by the stairs and lifts, hazard markings, painted
+   lines to areas. Functional text only. *Needs:* Signs/Lettering placed from the plan, and the minimap matching them.
+
+**Outside**
+10. **Each site a small campus:** roads and tracks between buildings, parked vehicles, fences and gates, a pad for the
+    shuttle, cargo yards, perimeter lights, covered walkways between buildings (some above ground, some below). *Needs:*
+    a site-wide plan above the buildings' plans; terrain flattened under roads and pads.
+11. **More silhouettes:** towers, domes, cliff-face and canyon-bridge facilities, buildings in a sinkhole or crater wall,
+    half-buried habitat modules. *Needs:* building shapes beyond extruded footprints (curved walls, domes) in the mesh builder.
+12. **Condition from outside:** scorch, rust streaks, collapsed roof sections, broken windows, frost, overgrowth, nest growth
+    on the walls, matching inside. *Needs:* decals and material variation by condition across the whole site.
+
+**Under the hood**
+13. **Performance:** interiors built as you near them (as outposts already do), rooms hidden when out of sight (portals),
+    distant buildings simplified. Needed before any of the bigger spaces above.
+14. **A review gallery:** a test command that builds many seeds of each type and photographs them, so every change is
+    checked across dozens of sites rather than one (and the same seed is always the same site on every machine).
+15. **Missions reading the new parts:** SiteSystems listing ducts, circuits, scenes and the campus, so jobs can use them.
+
+Suggested order when we reach it: 13 and 14 first (they make the rest safe), then 2, 1, 3, 6, 10, 7, then the rest.
 
 ---
 

@@ -493,7 +493,8 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
     bgfx::setUniform(m_uMaterialParams, materialParams);
     bgfx::setUniform(m_uEmissive, emissive);
     bgfx::setUniform(m_uOrganic, glm::value_ptr(material.organic));
-    bgfx::setUniform(m_uOrganicBeat, glm::value_ptr(material.organicBeat));
+    const glm::vec4 organicBeat(glm::vec3(material.organicBeat), material.drawnNearer);
+    bgfx::setUniform(m_uOrganicBeat, glm::value_ptr(organicBeat));
     const bool onScreen = view < Renderer::kViewOffscreenFirst;
     const float output[4] = {m_linearOutput && onScreen ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
     bgfx::setUniform(m_uOutput, output);

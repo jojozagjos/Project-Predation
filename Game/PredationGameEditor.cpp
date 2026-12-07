@@ -240,7 +240,8 @@ void PredationGame::DrawWeaponBench()
     ImGui::SliderFloat("Sights", &m_editorAim, 0.0f, 1.0f, "%.2f");
     ImGui::Checkbox("Follow the timeline", &m_benchFollowTimeline);
     ImGui::SetItemTooltip("%s", "Plays the clip open in the Animation panel at its playhead, so scrubbing "
-                                "the timeline moves the hands in front of you.");
+                                "the timeline moves the hands in front of you. Reload, equip, unequip and fire "
+                                "play the way the game plays them, hands and all.");
 
     if (ImGui::Button("Reload"))
     {
@@ -253,7 +254,8 @@ void PredationGame::DrawWeaponBench()
         m_editorReload = 0.0f;
         m_editorReloadEmpty = true;
     }
-    ImGui::SameLine();
+    // A second row: on one, the last buttons ran off the right edge of the panel and could not be
+    // pressed (you, 2026-12-07).
     if (ImGui::Button("Draw"))
     {
         m_editorDraw = 0.0f;
@@ -320,8 +322,9 @@ void PredationGame::DrawWeaponBench()
 
     ImGui::Separator();
     if (m_editorBody.HasWeapon())
-        {
-        ImGui::Checkbox("Draw sockets and the hands they belong to", &m_benchSockets);
+    {
+        ImGui::Checkbox("Show sockets and hands", &m_benchSockets);
+        ImGui::SetItemTooltip("%s", "Draws each socket and a line to the hand that belongs on it.");
         ImGui::TextDisabled("The carry socket is where the weapon sits: move it and the gun moves on "
                             "the screen. The grip is where the trigger hand closes: move that and the "
                             "hand moves along the weapon. Neither drags the other any more.");
@@ -719,13 +722,24 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
         }
         if (geometryChanged || !m_editorBody.HasWeapon())
         {
+            // The weapon that wears this model, when one does, so what is held here is that weapon
+            // -- its size, its timings -- rather than a stand-in with made-up numbers. A model no
+            // weapon wears yet gets the stand-in.
             m_editorPreviewWeapon = WeaponDefinition{};
+            m_editorPreviewWeapon.reloadSeconds = 2.2f;
+            m_editorPreviewWeapon.magazineSize = 30;
+            for (const WeaponDefinition& weapon : m_weaponData.All())
+            {
+                if (!model.name.empty() && weapon.model == model.name)
+                {
+                    m_editorPreviewWeapon = weapon;
+                    break;
+                }
+            }
             m_editorPreviewWeapon.id = static_cast<WeaponId>(1);
             m_editorPreviewWeapon.key = model.name.empty() ? "preview" : model.name;
             m_editorPreviewWeapon.name = m_editorPreviewWeapon.key;
             m_editorPreviewWeapon.model = model.name;
-            m_editorPreviewWeapon.reloadSeconds = 2.2f;
-            m_editorPreviewWeapon.magazineSize = 30;
             ApplyClipTimings(m_editorPreviewWeapon, model);
             ForgetWeaponModels();
             m_editorBody.SetWeaponFromModel(m_editorScene, m_app->GetMeshes(), m_editorPreviewWeapon,
@@ -757,19 +771,61 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
     pose.reloading = m_editorReload >= 0.0f;
     pose.reload = m_editorReload;
     pose.reloadEmpty = m_editorReloadEmpty;
-    pose.clip = m_editorClip;
-    pose.clipProgress = m_editorClipTime;
-    // What the timeline has open, at the playhead, unless a clip or a movement is being played from
-    // here. Scrubbing the timeline then scrubs the hands in front of you.
-    if (m_benchFollowTimeline && m_editorClip.empty() && m_editorReload < 0.0f)
+    pose.holster = m_editorHolster;
+    // A clip shown here is shown the way the game would play it. The game never asks for "reload"
+    // by name: it says the weapon is reloading and how far through, and the body plays the clip AND
+    // moves the support hand out to the magazine and back. Asked for by name, only the clip ran, so
+    // the magazine left the gun while the hand stayed where it was and the hands came off the weapon
+    // in a way they never do in the game (you, 2026-12-07). Only a clip with no moment of its own in
+    // the game is still played by name.
+    const auto showClip = [&pose](const std::string& name, float progress)
     {
+        progress = std::clamp(progress, 0.0f, 1.0f);
+        if (name == "reload" || name == "reload_empty")
+        {
+            pose.reloading = true;
+            pose.reload = progress;
+            pose.reloadEmpty = name == "reload_empty";
+        }
+        else if (name == "equip")
+        {
+            pose.draw = progress;
+        }
+        else if (name == "unequip")
+        {
+            pose.holster = 1.0f - progress;
+        }
+        else if (name == "fire")
+        {
+            pose.kick = 1.0f - progress;
+        }
+        else if (name == "empty")
+        {
+            pose.emptyHold = true;
+        }
+        else
+        {
+            pose.clip = name;
+            pose.clipProgress = progress;
+        }
+    };
+    // The buttons above it are movements played once; while one runs it has the hands.
+    const bool buttonPlaying =
+        m_editorReload >= 0.0f || m_editorDraw < 1.0f || m_editorHolstering || m_editorKick > 0.0f;
+    if (!m_editorClip.empty())
+    {
+        showClip(m_editorClip, m_editorClipTime);
+    }
+    else if (m_benchFollowTimeline && !buttonPlaying)
+    {
+        // What the timeline has open, at the playhead. Scrubbing the timeline then scrubs the hands
+        // in front of you.
         if (const AnimationClip* editing = m_editor.SelectedClip())
         {
-            pose.clip = editing->name;
-            pose.clipProgress = editing->duration > 0.0f ? m_editor.Playhead() / editing->duration : 0.0f;
+            showClip(editing->name,
+                     editing->duration > 0.0f ? m_editor.Playhead() / editing->duration : 0.0f);
         }
     }
-    pose.holster = m_editorHolster;
     m_editorBody.SetWeaponPose(pose);
 
     m_editorDraw = std::min(m_editorDraw + frameDeltaSeconds * 1.6f, 1.0f);

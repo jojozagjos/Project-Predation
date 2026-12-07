@@ -342,6 +342,19 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     const auto fill = [&](int x0, int y0, int x1, int y1, Rgb colour)
     { canvas.Fill(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x1), static_cast<float>(y1), colour); };
     const auto text = [&](int x, int y, const std::string& line, Rgb colour, int scale) { canvas.Text(x, y, Up(line).c_str(), colour, scale); };
+    // A list row's name: at its size when it fits the row, in the small letters (twice as many to the row) when it does not, and
+    // only cut short past that -- long names were cut at 21 letters (you, 2026-12-07: nothing cut off).
+    const auto rowName = [&](int x, int y, const std::string& line, Rgb colour)
+    {
+        if (static_cast<int>(line.size()) <= 21)
+        {
+            text(x, y, line, colour, 2);
+        }
+        else
+        {
+            text(x, y + 4, Fit(line, 43), colour, 1);
+        }
+    };
     // A button: lit under the pointer, and what pressing it asks.
     const auto button = [&](int x0, int y0, int x1, int y1, const std::string& label, Press press, bool strong)
     {
@@ -416,10 +429,16 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     // The details down the right: lines of text from the top, a section's name over each part.
     int y = kTop + 14;
     const int letters = (kDetailX1 - kDetailX0 - 28) / 12;
-    const auto heading = [&](const std::string& line)
+    // A name too long for one line goes onto a second rather than being cut short (you, 2026-12-07: "SURVEY SITE 28, VAL.." --
+    // nothing cut off the screens); only a third would be, and no name runs to one.
+    const auto heading = [&](const std::string& title)
     {
-        text(kDetailX0 + 14, y, line, kAmber, 2);
-        y += 22;
+        const std::vector<std::string> wrapped = Wrap(title, letters);
+        for (size_t i = 0; i < std::min<size_t>(wrapped.size(), 2); ++i)
+        {
+            text(kDetailX0 + 14, y, i == 1 && wrapped.size() > 2 ? Fit(wrapped[1] + " " + wrapped[2], letters) : wrapped[i], kAmber, 2);
+            y += 22;
+        }
     };
     const auto section = [&](const std::string& name)
     {
@@ -488,7 +507,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
              [&](int row, int x, int yy, bool)
              {
                  const CampaignState::Contract& c = *rows[static_cast<size_t>(row)];
-                 text(x, yy, Fit(Up(words.area(c.system, c.body, c.region)), 21), c.Closed() ? kDim : kText, 2);
+                 rowName(x, yy, Up(words.area(c.system, c.body, c.region)), c.Closed() ? kDim : kText);
                  const char* tag = c.status == Status::Accepted ? "TAKEN ON" : c.status == Status::Done ? "DONE" : c.status == Status::Failed ? "FAILED" : "OFFERED";
                  text(x, yy + 19, tag, c.status == Status::Accepted ? kAmber : c.status == Status::Done ? kGreen : c.status == Status::Failed ? kRed : kDim, 1);
                  const std::string pays = std::to_string(c.reward) + " CR";
@@ -501,7 +520,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             break;
         }
         const CampaignState::Contract& c = *rows[static_cast<size_t>(view.selected)];
-        heading(Fit(Up(words.area(c.system, c.body, c.region)), letters));
+        heading(Up(words.area(c.system, c.body, c.region)));
         text(kDetailX0 + 14, y, Up(words.world(c.system, c.body)), kDim, 1);
         y += 14;
         section("WANTED");
@@ -546,7 +565,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
              {
                  const CampaignState::LogEntry& e = *rows[static_cast<size_t>(row)];
                  // (A note found, as it was found: not the ship's word on it -- FIX 743.)
-                 text(x, yy, Fit(Up(e.title), 21), kText, 2);
+                 rowName(x, yy, Up(e.title), kText);
                  text(x, yy + 19, Stamp(e.time), kDim, 1);
              });
         details();
@@ -558,7 +577,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             break;
         }
         const CampaignState::LogEntry& e = *rows[static_cast<size_t>(view.selected)];
-        heading(Fit(Up(e.title), letters));
+        heading(Up(e.title));
         text(kDetailX0 + 14, y, Stamp(e.time), kDim, 1);
         y += 14;
         // A clue as it was found -- what the note says, nothing more: not whether anybody has been there, nor the ship's read of it
@@ -579,7 +598,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
              [&](int row, int x, int yy, bool)
              {
                  const auto& [key, count] = rows[static_cast<size_t>(row)];
-                 text(x, yy, Fit(Up(name(key)), 21), kText, 2);
+                 rowName(x, yy, Up(name(key)), kText);
                  text(x, yy + 19, "x " + std::to_string(count), kDim, 1);
                  const std::string worth = std::to_string(value(key) * count) + " CR";
                  text(kListX1 - 14 - canvas.TextWidth(worth.c_str(), 1), yy + 19, worth, kDim, 1);
@@ -597,7 +616,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             break;
         }
         const auto& [key, count] = rows[static_cast<size_t>(view.selected)];
-        heading(Fit(Up(name(key)), letters));
+        heading(Up(name(key)));
         section("IN THE HOLD");
         text(kDetailX0 + 14, y, std::to_string(count) + (count == 1 ? " SAMPLE" : " SAMPLES"), kText, 2);
         y += 18;
@@ -663,7 +682,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
              [&](int row, int x, int yy, bool)
              {
                  const ArmouryRules::Good& good = goods[static_cast<size_t>(row)];
-                 text(x, yy, Fit(Up(name(good)), 21), kText, 2);
+                 rowName(x, yy, Up(name(good)), kText);
                  text(x, yy + 19, "IN ARMOURY " + std::to_string(held(good.key)), held(good.key) > 0 ? kDim : kRed, 1);
                  if (const ArmouryRules::Offer* o = offer(row))
                  {
@@ -673,7 +692,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
              });
         details();
         const ArmouryRules::Good& good = goods[static_cast<size_t>(view.selected)];
-        heading(Fit(Up(name(good)), letters));
+        heading(Up(name(good)));
         // What it is, turning, at the panel's right.
         {
             glm::vec3 size{0.2f};
@@ -733,7 +752,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
              {
                  const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(row)];
                  const int tier = campaign.Upgrade(upgrade.key);
-                 text(x, yy, Fit(Up(upgrade.name), 21), kText, 2);
+                 rowName(x, yy, Up(upgrade.name), kText);
                  text(x, yy + 19, "TIER " + std::to_string(tier) + " OF " + std::to_string(upgrade.tiers.size()), kDim, 1);
              });
         details();
@@ -766,7 +785,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             canvas.Box(kDetailX1 - 182.0f, kBottom - 190.0f, kDetailX1 - 12.0f, kBottom - 56.0f, kFaint);
             SpinModel(canvas, {kDetailX1 - 97.0f, kBottom - 118.0f}, crew ? 50.0f : 44.0f, static_cast<float>(words.seconds) * 0.6f + 0.8f, model);
         }
-        heading(Fit(Up(upgrade.name) + "  TIER " + std::to_string(tier), letters));
+        heading(Up(upgrade.name) + "  TIER " + std::to_string(tier));
         lines(upgrade.blurb, kDim, 2);
         if (tier >= static_cast<int>(upgrade.tiers.size()))
         {

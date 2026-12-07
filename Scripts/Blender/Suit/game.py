@@ -34,7 +34,10 @@ QUADS = {"SuitHigh": 1900, "Gauntlet": 170, "Boot": 330}
 # (The hands reduced, not remeshed: at the grain a remesh can close, the fingers' gaps closed and two fingers ran into one.)
 # (The thin rims and caps their own: by size, the visor's rim kept 88 of its 3900 and its inner edge went jagged, the toe cap 72 and the boot
 # poked through it, the neck's gaiter a ribbed tube with a hole in it -- you, 2026-12-06.)
-TRIS = {"Helmet": 1800, "Glove": 2000, "VisorGasket": 900, "ToeCap": 360, "HeelCap": 260, "NeckGaiter": 1100, "NeckRing": 360, "SealCollar": 360, "HelmetBase": 300}
+TRIS = {"Helmet": 1800, "Glove": 2000, "VisorGasket": 900, "ToeCap": 360, "HeelCap": 260, "NeckGaiter": 1100, "NeckRing": 360, "SealCollar": 360, "HelmetBase": 300,
+        # (The printed patches fine enough to follow the curve under them: at forty triangles a patch was its rim and its middle, flat
+        # between, and across the arm the sleeve came up through all of it but the middle -- you, 2026-12-07.)
+        "ChestPatch": 500, "NameTape": 500, "SleevePatch": 600, "HelmetNumber": 200}
 PER_M2 = 3000
 # How near a part's bake reaches, where the usual reach would catch the next surface: between the fingers, under a thin rim, at a strap's edge.
 CAGE = {"Glove": 0.003, "HelmetJaw": 0.004, "HelmetBrow": 0.004, "VisorGasket": 0.004, "Harness": 0.005, "Belt": 0.005}

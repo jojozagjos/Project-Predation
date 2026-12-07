@@ -11,6 +11,7 @@
 #include "Engine/Core/Paths.h"
 #include "Engine/Render/TextureLibrary.h"
 #include "Game/World/ScreenCanvas.h"
+#include "Game/World/ScreenHousing.h"
 
 #include <imgui.h>
 
@@ -383,7 +384,9 @@ void PredationGame::BuildBriefingScreens()
         material.baseColorTexture = m_briefingTextures[i];
         material.emissive = glm::vec3(1.25f);
         material.emissiveTextured = true;
+        MakeScreenGlass(material);
         m_briefingScreens[i] = m_scene.CreateMeshEntity("briefing_screen", at, quad, material);
+        AddScreenHousing(m_scene, meshes, at, {width, height}, ScreenHousingStyle{0.06f, 0.085f, 0.045f, true});
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_briefingScreens[i]))
         {
             renderer->castsShadow = false;
@@ -597,6 +600,7 @@ void PredationGame::UpdateOrders(float dt)
                                                                      : glm::vec3(0.12f, 0.25f, 0.4f);
     }
     DrawBriefingScreens();
+    DrawShipPanels();
     DrawLoadoutFront();
 }
 

@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+struct ImFont;
+
 union SDL_Event;
 struct SDL_Window;
 struct ImDrawData;
@@ -57,6 +59,8 @@ public:
     // targets without knowing the encoding. Zero is ImGui's "no texture", hence the offset. Typed
     // as uint64_t so imgui.h stays out of the engine headers; it is ImTextureID's own type.
     static uint64_t TextureId(bgfx::TextureHandle handle);
+    // The fixed-width font, for the console and anything set out in columns; null if it did not load (use the default).
+    static ImFont* MonoFont();
 
 private:
     void RenderDrawData(ImDrawData* drawData);

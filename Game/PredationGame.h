@@ -1011,6 +1011,17 @@ private:
     void PrepareBriefing(uint16_t site);
     void UpdateOrders(float dt);
     void DrawBriefingScreens();
+    // The ship's lesser screens (ShipMap::Panels), drawn from its state (PredationGameShipPanels).
+    void BuildShipPanels();
+    void DrawShipPanels();
+    struct ShipPanelScreen
+    {
+        ShipMap::PanelPage page = ShipMap::PanelPage::Drive;
+        TextureHandle texture;
+        int high = 128;
+    };
+    std::vector<ShipPanelScreen> m_shipPanels;
+    float m_shipPanelsDrawnAt = -10.0f;
     // The helm's screen: the course plotted or under way, and how long is left.
     void DrawHelmScreen(const std::string& clock);
 

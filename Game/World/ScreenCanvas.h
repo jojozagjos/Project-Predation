@@ -268,17 +268,34 @@ struct ScreenCanvas
             }
         }
     }
-    // Scan lines, for the look of an old tube.
+    // Scan lines, for the look of an old tube, and the picture falling off a little towards its edges, as a lit panel
+    // behind glass does: without it the picture ran hard up to the bezel and read as a painted rectangle (you,
+    // 2026-12-07). Only the outermost few percent are touched, so nothing drawn near an edge is lost. A device's case
+    // corner (PaintCase, alpha nought) is left alone.
     void Lines()
     {
-        for (int y = 0; y < height; y += 3)
+        const float bandX = std::max(static_cast<float>(width) * 0.035f, 3.0f);
+        const float bandY = std::max(static_cast<float>(height) * 0.05f, 3.0f);
+        for (int y = 0; y < height; ++y)
         {
+            const float line = y % 3 == 0 ? 0.7f : 1.0f;
+            const float edgeY = std::min(static_cast<float>(std::min(y, height - 1 - y)) / bandY, 1.0f);
             for (int x = 0; x < width; ++x)
             {
                 uint8_t* p = &image.pixels[static_cast<size_t>((y * width + x) * 4)];
-                p[0] = static_cast<uint8_t>(p[0] * 0.7f);
-                p[1] = static_cast<uint8_t>(p[1] * 0.7f);
-                p[2] = static_cast<uint8_t>(p[2] * 0.7f);
+                if (p[3] == 0)
+                {
+                    continue;
+                }
+                const float edgeX = std::min(static_cast<float>(std::min(x, width - 1 - x)) / bandX, 1.0f);
+                const float edge = std::min(edgeX, edgeY);
+                const float scale = line * (0.6f + 0.4f * edge * (2.0f - edge));
+                if (scale < 0.999f)
+                {
+                    p[0] = static_cast<uint8_t>(p[0] * scale);
+                    p[1] = static_cast<uint8_t>(p[1] * scale);
+                    p[2] = static_cast<uint8_t>(p[2] * scale);
+                }
             }
         }
     }

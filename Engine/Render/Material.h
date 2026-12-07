@@ -83,7 +83,7 @@ struct Material
     // far death has come out (negative: alive), w = how far behind the death it has rotted down.
     glm::vec4 organic{0.0f};
     // x = where the beat is (0..1), y = how hard it beats, z = how long the beat takes to cross a metre
-    // (in beats), w unused.
+    // (in beats); w is drawnNearer (SceneRenderer packs it in).
     glm::vec4 organicBeat{0.0f};
     // Cut out by its base colour texture's alpha (below a half is not there at all), seen from both sides, and lit through
     // from behind a little: a leaf, a blade of grass, on a flat card (Game/World/Foliage). Its shadow is cut out the same.
@@ -112,6 +112,10 @@ struct Material
     // it goes up from nought (a shuttle just come down), and never at nought: anything that moves about -- a body, a
     // creature, what is held -- which would be white the moment it stepped outside.
     float weathering = 1.0f;
+    // Drawn this many metres nearer the eye than it is (lit where it is): a printed patch lying on a curved plate, whose surface,
+    // straight between its corners, bulged up through the patch's middle -- the end of a CIRRA mark sank into the chest (you,
+    // 2026-12-07). Kept to a few millimetres, so it never shows over what is really in front of it.
+    float drawnNearer = 0.0f;
 
     static Material Diffuse(const glm::vec3& color, float roughness = 0.85f)
     {

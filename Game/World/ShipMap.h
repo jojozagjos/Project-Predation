@@ -176,6 +176,25 @@ public:
     CinePose LoadoutLocker() const;
     // Where the navigation console stands (the deployment console, without a campaign), facing where people stand at it.
     CinePose BriefingConsole() const;
+    // The ship's lesser screens, each showing one thing (the game draws them, PredationGameShipPanels): where it is -- its
+    // picture's face along the pose's +z -- its picture's size, and whether it lies flat in a console. Laid out per ship, so
+    // a later ship puts its own where its own rooms want them (you, 2026-12-07: think where each screen goes).
+    enum class PanelPage : uint8_t
+    {
+        Drive,
+        Navigation,
+        Comms,
+        LifeSupport,
+        Hatch,
+        Bay
+    };
+    struct Panel
+    {
+        PanelPage page = PanelPage::Drive;
+        CinePose pose;
+        glm::vec2 size{0.5f};
+    };
+    std::vector<Panel> Panels() const;
     // The middle of the helm's top, in the cockpit, between the seats.
     CinePose Helm() const;
     // The ship's terminal (Phase 4): the middle of its screen on the ops room's starboard wall, over its desk, facing the room; and

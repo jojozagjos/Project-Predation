@@ -55,8 +55,6 @@ Material Glow(const glm::vec3& colour, float strength)
     return material;
 }
 
-const Material kScreen = Glow({0.06f, 0.16f, 0.26f}, 0.45f);
-const Material kScreenWarm = Glow({0.30f, 0.20f, 0.08f}, 0.45f);
 const Material kIndicator = Glow({0.2f, 0.9f, 0.4f}, 2.0f);
 const Material kReactorGlow = Glow({0.35f, 0.6f, 1.0f}, 1.6f);
 
@@ -423,11 +421,7 @@ void BuildRooms(Builder& b)
 {
     // --- The cockpit: the helm under the windscreen, two seats at it, the overhead panel --------------------------
     b.Solid("ship_helm", {-2.9f, 0.0f, kNose}, {2.9f, 0.75f, kNose + 0.8f}, kFurniture);
-    // Two screens either side; the middle left for the helm's own (the game's: where a course is set out on).
-    for (const float x : {-2.75f, -1.7f, 0.75f, 1.8f})
-    {
-        b.Decal("ship_helm_screen", {x, 0.751f, kNose + 0.1f}, {x + 0.95f, 0.76f, kNose + 0.7f}, x < -2.0f || x > 1.0f ? kScreen : kScreenWarm);
-    }
+    // Two screens either side of the helm's own, the game's (Panels), as are the stations' and the walls'.
     for (const float x : {-1.1f, 1.1f})
     {
         Chair(b, x, kNose + 1.9f, 0.0f);
@@ -442,16 +436,10 @@ void BuildRooms(Builder& b)
     {
         const float x0 = side < 0.0f ? -kHalf : kHalf - 0.6f;
         b.Solid("ship_station", {x0, 0.0f, -12.9f}, {x0 + 0.6f, 0.85f, -11.75f}, kFurniture);
-        b.Decal("ship_station_screen", {x0 + 0.08f, 0.851f, -12.8f}, {x0 + 0.52f, 0.86f, -11.85f}, kScreen);
     }
 
     // --- The ops room: the navigation table in the middle (the game's console), the screens ahead, a galley and a bench
-    for (const float side : {-1.0f, 1.0f})
-    {
-        const float centre = side * kScreenX;
-        b.Shape("ship_screen_frame", {centre - kScreenWidth * 0.5f - 0.08f, kScreenY - 0.5f, kOpsFront + kWallT * 0.5f},
-                {centre + kScreenWidth * 0.5f + 0.08f, kScreenY + 0.5f, kOpsFront + kWallT * 0.5f + 0.04f}, kFrame);
-    }
+    // (The two screens ahead are housed by the game, ScreenHousing, as every screen is.)
     b.Solid("ship_counter", {-kHalf, 0.0f, -11.0f}, {-kHalf + 0.65f, 0.9f, -8.6f}, kFurniture);
     b.Solid("ship_counter_top", {-kHalf, 0.9f, -11.05f}, {-kHalf + 0.7f, 0.94f, -8.55f}, kTableTop);
     // (Short of the front wall, so it does not hide the port screen's edge from the seats -- FIX 755.)
@@ -466,7 +454,6 @@ void BuildRooms(Builder& b)
     b.Solid("ship_table_top", {kHalf - 1.25f, 0.72f, -6.45f}, {kHalf - 0.55f, 0.76f, -4.85f}, kTableTop);
     b.Decal("ship_mug", {kHalf - 1.0f, 0.76f, -5.5f}, {kHalf - 0.9f, 0.86f, -5.4f}, kHazardYellow);
     // A screen on the port wall, aft of the boarding door; and the door's lamp over it and its control beside it.
-    b.Decal("ship_wall_screen", {-kHalf, 0.95f, -5.7f}, {-kHalf + 0.03f, 1.9f, -4.4f}, kScreen);
     b.Decal("ship_airlock_lamp", {-kHalf, kDoorTop + 0.08f, KestrelStation::kAirlockFrom + 0.45f}, {-kHalf + 0.03f, kDoorTop + 0.18f,
                                                                                                       KestrelStation::kAirlockTo - 0.45f},
             Glow({1.0f, 0.45f, 0.12f}, 2.0f));
@@ -529,7 +516,6 @@ void BuildRooms(Builder& b)
     b.Prop("ship_drum", Cargo::Drum({0.06f, 0.12f, 0.3f}), {kBayHalf - 0.38f, 0.0f, kBayBack - 0.96f}, 75.0f);
     b.Prop("ship_gas", Cargo::GasRack(2, {0.1f, 0.3f, 0.12f}), {kBayHalf - 0.25f, 0.0f, kBayBack - 1.65f}, -90.0f);
     // Between two of the wall's ribs; the conduit along the other wall in front of them.
-    b.Decal("ship_bay_panel", {-kBayHalf, 1.2f, 6.3f}, {-kBayHalf + 0.03f, 2.3f, 8.1f}, kScreenWarm);
     Conduit(b, {kBayHalf - 0.4f, 1.2f, kBayFront + 0.3f}, {kBayHalf - 0.4f, 1.2f, kBayBack - 2.0f}, 0.18f);
 
     // --- The engine room: the reactor in the middle, its glow through a band round it, and the machinery round it ------
@@ -2043,6 +2029,35 @@ CinePose ShipMap::AirlockControl(bool inside) const
 CinePose ShipMap::Helm() const
 {
     return Pose({0.0f, kDeck + 0.765f, kNose + 0.45f}, 0.0f);
+}
+
+std::vector<ShipMap::Panel> ShipMap::Panels() const
+{
+    // Set into a console: the picture facing up, its top away from whoever stands or sits at it (yaw: which way that is), and
+    // tipped up towards them, as cockpit screens are -- lying flat, it showed them the daylight from the windscreen instead of
+    // its picture. Raised by as much as its far edge rises, so its near edge sits on the console.
+    constexpr float kTilt = 25.0f;
+    const auto flat = [](const glm::vec3& local, float yawDegrees, float high)
+    {
+        CinePose pose = Pose(local + glm::vec3(0.0f, high * 0.5f * std::sin(glm::radians(kTilt)), 0.0f), yawDegrees);
+        pose.rotation = pose.rotation * glm::angleAxis(glm::radians(kTilt - 90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+        return pose;
+    };
+    std::vector<Panel> panels;
+    // The helm: either side of its course screen, the drive and the way ahead to port, the comms and the air to starboard,
+    // read from the seats. Each a little short of its neighbour, so no bezel runs into another.
+    const float helmTop = kDeck + 0.752f;
+    panels.push_back({PanelPage::Drive, flat({-2.27f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
+    panels.push_back({PanelPage::Navigation, flat({-1.22f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
+    panels.push_back({PanelPage::Comms, flat({1.22f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
+    panels.push_back({PanelPage::LifeSupport, flat({2.27f, helmTop, kNose + 0.42f}, 0.0f, 0.46f), {0.82f, 0.46f}});
+    // The stations behind the seats, worked standing, facing the wall: the drive to port, the air to starboard.
+    panels.push_back({PanelPage::Drive, flat({-kHalf + 0.3f, kDeck + 0.852f, -12.325f}, -90.0f, 0.42f), {0.8f, 0.42f}});
+    panels.push_back({PanelPage::LifeSupport, flat({kHalf - 0.3f, kDeck + 0.852f, -12.325f}, 90.0f, 0.42f), {0.8f, 0.42f}});
+    // On the port wall aft of the boarding hatch, the hatch's own; and in the bay, beside where the crew come in.
+    panels.push_back({PanelPage::Hatch, Pose({-kHalf + 0.05f, kDeck + 1.45f, -5.05f}, -90.0f), {1.0f, 0.62f}});
+    panels.push_back({PanelPage::Bay, Pose({-kBayHalf + 0.05f, kDeck + 1.75f, 7.2f}, -90.0f), {1.4f, 0.8f}});
+    return panels;
 }
 
 CinePose ShipMap::BriefingConsole() const

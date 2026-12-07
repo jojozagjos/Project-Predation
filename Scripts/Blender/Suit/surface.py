@@ -132,12 +132,13 @@ def restore_materials():
 def build_markings(M):
     # The patches the game prints on (suit_print): the CIRRA logo high on the left chest and on the left sleeve -- the game's own mark,
     # as its signs draw it (KestrelStation's DrawLogo) -- the wearer's name high on the right chest (both clear of the straps, and of
-    # the chest plate's rounded edge: out on it, the name's end sank into the plate), the crew number on the helmet. Here only their blank patches; each is its own whole square of its own texture.
+    # the chest plate's rounded edge: out on it, the name's end sank into the plate; and low enough that the harness does not cross the
+    # CIRRA mark -- you, 2026-12-07), the crew number on the helmet. Here only their blank patches; each is its own whole square of its own texture.
     patch = material("Patch", (0.55, 0.55, 0.53), 0.8)
-    cp = plate("ChestPatch", outline(-0.104, 1.375, 0.022, 0.0098, 6.0), Y_, 0.03, 0.4, 0.001, 0.0014, patch, source="ChestPlate", bevel=0.0005)
+    cp = plate("ChestPatch", outline(-0.108, 1.36, 0.022, 0.0098, 6.0), Y_, 0.03, 0.4, 0.001, 0.0014, patch, source="ChestPlate", bevel=0.0005)
     tag(cp, "hard", "spine")
     cp["suit_print"] = "logo"
-    nt_ = plate("NameTape", outline(0.104, 1.375, 0.022, 0.0098, 6.0), Y_, 0.03, 0.4, 0.001, 0.0014, patch, source="ChestPlate", bevel=0.0005)
+    nt_ = plate("NameTape", outline(0.108, 1.36, 0.022, 0.0098, 6.0), Y_, 0.03, 0.4, 0.001, 0.0014, patch, source="ChestPlate", bevel=0.0005)
     tag(nt_, "hard", "spine")
     nt_["suit_print"] = "name"
     sp = plate("SleevePatch", outline(0, 1.245, 0.03, 0.022, 5.0, u=Y_, v=Z_), Vector((-1, 0, 0)), 0.2, 0.3, 0.004, 0.0015, patch, post=posed_arm(-1), bevel=0.0005)

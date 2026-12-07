@@ -32,6 +32,7 @@ set(PRED_GAME_SOURCES
     PredationGameCinematics.cpp
     PredationGameShip.cpp
     PredationGameBriefing.cpp
+    PredationGameShipPanels.cpp
     PredationGameLoadout.cpp
     PredationGameDevices.cpp
     PredationGameCampaign.cpp
@@ -202,6 +203,8 @@ set(PRED_GAME_SOURCES
     World/Vehicles.cpp
     World/Lifts.h
     World/Lifts.cpp
+    World/ScreenHousing.h
+    World/ScreenHousing.cpp
     World/Lettering.h
     World/Lettering.cpp
     World/FacilityServices.h

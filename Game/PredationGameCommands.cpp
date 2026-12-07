@@ -219,6 +219,10 @@ void PredationGame::RegisterCommands()
             const std::string which = args.size() > 1 ? args[1] : "auto";
             m_forceCrouch = which == "crouch";
             m_forceProne = which == "prone";
+            // (And the toggles with them: they follow the stance the body is in, so after "prone" they held it down and "stand"
+            // never got it up.)
+            m_crouchToggleState = m_forceCrouch;
+            m_proneToggleState = m_forceProne;
             if (which != "stand" && which != "crouch" && which != "prone" && which != "auto")
             {
                 m_app->GetConsole().PrintError("usage: stance <stand|crouch|prone|auto>");
@@ -816,6 +820,13 @@ void PredationGame::RegisterCommands()
                             {
                                 const bool saved = m_editor.IsOpen() && m_editor.Save();
                                 PRED_LOG_INFO(Asset, "editor_save: {}", saved ? "saved" : "nothing saved");
+                            });
+    console.RegisterCommand("editor_clip", "Hold the editor's body at a clip, as its Play button and scrubber do: editor_clip <clip> [0..1], or editor_clip off",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                m_editorClip = args.size() >= 2 && args[1] != "off" ? args[1] : std::string();
+                                m_editorClipTime = args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.0f;
+                                m_editorClipPlaying = false;
                             });
 
     console.RegisterCommand(
