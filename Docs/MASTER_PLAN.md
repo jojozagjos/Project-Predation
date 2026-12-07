@@ -568,6 +568,15 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   seats -- its screen's details reworked, and its own small airlock at the back so its cabin is not opened to an airless or
   poisonous site either.
 - Later ships (bigger, more sections: armoury, lab, workshop) come after, as upgrades.
+- **Big ships, never inconvenient (you, 2026-12-07):** later ships get very big, but never tiresome to live in -- short routes
+  between the rooms used most (cockpit, gear room, bay), lifts and ladders where there are decks, the contract terminal and
+  the gear locker near the boarding airlock, nothing that needs a long walk every trip.
+- **Ship names:** each kind of ship gets a fitting in-world name -- I propose a list for you to approve before any is used.
+- **Shops at the outposts (you, 2026-12-07):** the ship yard, the gear and item shops and the rest in different districts of
+  each outpost, laid out by the outpost's procedural generation so no two are alike, but never inconvenient -- each a short,
+  clearly signed walk from the landing pads.
+- **Landing pads sized for the largest ship (you, 2026-12-07):** every outpost pad (and any site pad a ship lands on) made
+  big enough for the biggest ship in the game, not just the starter.
 
 ---
 

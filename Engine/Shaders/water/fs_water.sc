@@ -466,8 +466,12 @@ void main()
 		// And the light through the crests: the sun behind a wave shining through its thin top, blue-green, as a breaking sea glows.
 		float behind = pow(max(dot(normalize(vec3(-V.x, 0.0, -V.z) + vec3(0.0, 1.0e-4, 0.0)), normalize(vec3(L.x, 0.0, L.z) + vec3(0.0, 1.0e-4, 0.0))), 0.0), 3.0);
 		// (Only the thin tops of the crests -- the sea's flanks are thick, and lit only by what the sky gives them.)
-		float thin = smoothstep(0.55, 0.97, crest) * smoothstep(0.05, 0.6, heights);
-		colour += u_waterTint.rgb * vec3(0.6, 1.5, 1.25) * u_waterSunColor.rgb * u_waterSun.w * behind * thin * 2.5 * (1.0 - fresnel) * smoothstep(-0.05, 0.25, L.y);
+		// Seen only looking across the sea, through a crest, not down on it from over it; and faint, a little greener than the water,
+		// all along the crest. (Strong, sharp-edged at the very tops and seen from any height, the crests glowed cyan in dashes, row on
+		// row across the sea, like lamps under it: you, 2026-12-07.)
+		float thin = smoothstep(0.35, 1.0, crest) * smoothstep(0.05, 0.6, heights);
+		float across = 1.0 - smoothstep(0.06, 0.25, V.y);
+		colour += u_waterTint.rgb * vec3(0.8, 1.2, 1.1) * u_waterSunColor.rgb * u_waterSun.w * behind * thin * across * 0.9 * (1.0 - fresnel) * smoothstep(-0.05, 0.25, L.y);
 	}
 	// And the very edge thin, so the shore does not end on a line: faded out over the last hand's depth or so, by a little more or
 	// less along it. (Its depth is worked out at the corners of the grid it is drawn on, three metres apart, so where it is gone is

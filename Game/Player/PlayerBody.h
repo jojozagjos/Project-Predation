@@ -76,6 +76,10 @@ public:
         float settleDistance = 0.07f;
         float settleWait = 0.8f;
         float settleTime = 0.28f;
+        // And with the body turned this far (degrees) from where a standing foot was put down: it steps round, at once if twice as far
+        // -- or at once, whatever the turn, with the legs crossing. (By how far out of place a foot was alone, turning on the spot left
+        // the feet where they were, turned with the body and spun on the floor, the legs twisting in to cross: you, 2026-12-07.)
+        float settleTurn = 35.0f;
         float footPlantSmoothing = 22.0f;
         float weaponHandSmoothing = 26.0f;
         // Where the trigger grip sits when a weapon is carried rather than aimed, in the view frame.
@@ -710,6 +714,10 @@ private:
         float settle = -1.0f;
         // And how long since it last stepped into place: one just put down is left there a moment, unless far out of place.
         float settleRest = 0.0f;
+        // Which way the body faced when this foot was put down standing (level), and which way the foot itself points now: a planted
+        // foot keeps pointing where it was put, as the body turns above it, until it steps round.
+        glm::vec3 plantFacing{0.0f, 0.0f, -1.0f};
+        glm::vec3 pointing{0.0f, 0.0f, -1.0f};
     };
 
     void BuildSkeleton(const PlayerConfig& playerConfig);

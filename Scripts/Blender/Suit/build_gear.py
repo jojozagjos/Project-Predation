@@ -512,9 +512,10 @@ def build_helmet(M):
     bo.object = gc
     bo.use_hole_tolerant = True
     bake_modifiers(gl)
-    # The brow, ending in points before the ears (it stood out past them, square-ended).
-    top = [(-0.124, 1.732), (-0.105, 1.756), (-0.05, 1.77), (0, 1.773), (0.05, 1.77), (0.105, 1.756), (0.124, 1.732)]
-    bot = [(0.118, 1.73), (0.10, 1.744), (0.05, 1.752), (0, 1.754), (-0.05, 1.752), (-0.10, 1.744), (-0.118, 1.73)]
+    # The brow, ending in points before the ears (it stood out past them, square-ended), just clear above the visor's gasket (laid
+    # across it, the gasket came through it -- you, 2026-12-07: the top of the visor).
+    top = [(-0.124, 1.748), (-0.105, 1.772), (-0.05, 1.784), (0, 1.787), (0.05, 1.784), (0.105, 1.772), (0.124, 1.748)]
+    bot = [(0.118, 1.745), (0.10, 1.757), (0.05, 1.7665), (0, 1.768), (-0.05, 1.7665), (-0.10, 1.757), (-0.118, 1.745)]
     brow = plate("HelmetBrow", [Vector((x, 0, z)) for x, z in top + bot], Y_, 0.0, 0.3, 0.002, 0.009, M["hard_dark"], source="HelmetCage", bevel=0.0022)
     # The band round the helmet's foot, in one piece (you, 2026-12-01: everything should connect -- a jaw guard and a separate neck guard
     # met under the ear in a lump): high at the chin, sweeping back under the ears and round the nape.

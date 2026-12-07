@@ -3484,12 +3484,21 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
             {
                 foot.plant = glm::vec3(foot.position.x, rest.y, foot.position.z);
                 foot.holding = true;
+                foot.plantFacing = facing;
             }
             const glm::vec2 fromRest{foot.plant.x - rest.x, foot.plant.z - rest.z};
             const bool otherStepping = m_feet[static_cast<size_t>(1 - side)].settle >= 0.0f;
             const float outOfPlace = glm::length(fromRest) / std::max(m_config.settleDistance * m_rig.height, 1e-3f);
+            // How far the body has turned since this foot was put down, as a share of settleTurn; and whether the foot has ended up on
+            // the far side of the body's middle -- the legs crossed.
+            const float turned = std::acos(std::clamp(glm::dot(facing, foot.plantFacing), -1.0f, 1.0f));
+            const float turnedOut = turned / glm::radians(std::max(m_config.settleTurn, 1.0f));
+            const glm::vec3 fromMiddle = foot.plant - view.renderPosition;
+            const bool crossed = sideSign * glm::dot(glm::vec3(fromMiddle.x, 0.0f, fromMiddle.z), right) < 0.25f * Ratio::kHipHalfWidth * m_rig.height;
             foot.settleRest += dt;
-            if (foot.settle < 0.0f && !otherStepping && (outOfPlace > 2.0f || (outOfPlace > 1.0f && foot.settleRest > m_config.settleWait)))
+            const bool due = outOfPlace > 2.0f || turnedOut > 2.0f || crossed ||
+                             ((outOfPlace > 1.0f || turnedOut > 1.0f) && foot.settleRest > m_config.settleWait);
+            if (foot.settle < 0.0f && !otherStepping && due)
             {
                 foot.settle = 0.0f;
                 foot.swingFrom = foot.plant;
@@ -3503,6 +3512,7 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
                 {
                     foot.settle = -1.0f;
                     foot.settleRest = 0.0f;
+                    foot.plantFacing = facing;
                     // And the surface under it is asked about again, because the foot has just been put somewhere else. A foot keeps
                     // the height it landed at so that its target does not snap up and down the edge of a ledge; here it has
                     // deliberately moved, and keeping the old height means standing on a slope with one foot at the height of a
@@ -3516,6 +3526,16 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
         {
             foot.holding = false;
             foot.settle = -1.0f;
+        }
+        // Which way it points: where it was put while it stands there, turning round to the body's way as it steps.
+        if (foot.holding)
+        {
+            const glm::vec3 turning = glm::mix(foot.plantFacing, facing, foot.settle >= 0.0f ? glm::smoothstep(0.0f, 1.0f, foot.settle) : 0.0f);
+            foot.pointing = glm::length(turning) > 1e-3f ? glm::normalize(turning) : facing;
+        }
+        else
+        {
+            foot.pointing = facing;
         }
         float lift = settleLift;
         // Where this foot goes while the body is up on its side, following its own hip instead of
@@ -3852,8 +3872,11 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
                          SegmentFrame(m_rig.upperLeg[side], hip, ik.jointPosition, hinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerLeg[side],
                          SegmentFrame(m_rig.lowerLeg[side], ik.jointPosition, ik.endPosition, hinge));
+        // (Turned about the upright from the body's way to the way it points: see FootState::pointing.)
+        const float footTurn = std::atan2(glm::dot(glm::cross(facing, foot.pointing), glm::vec3(0.0f, 1.0f, 0.0f)), glm::dot(facing, foot.pointing));
         m_pose.SetGlobal(m_skeleton, m_rig.foot[side],
-                         glm::translate(glm::mat4(1.0f), ik.endPosition) * glm::mat4_cast(bodyRotation));
+                         glm::translate(glm::mat4(1.0f), ik.endPosition) *
+                             glm::mat4_cast(glm::angleAxis(footTurn, glm::vec3(0.0f, 1.0f, 0.0f)) * bodyRotation));
     }
 }
 

@@ -511,25 +511,52 @@ def heat_weights(ob, bones):
 
 
 def surface_weights(ob, sources, stiff, near=1):
-    # The weights of the nearest point of any of `sources` (light pieces already weighted: the cloth, the plates over it) -- or of the
-    # `near` nearest, the nearer counting the more, for a piece that has to bend evenly along its length -- drawn together over the
-    # piece by `stiff`.
+    # The weights of the nearest point on any of `sources`' surfaces (light pieces already weighted: the cloth, the plates over it),
+    # blended from the corners of the face it lies in -- or of the `near` nearest corners, the nearer counting the more, for a piece
+    # that has to bend evenly along its length -- drawn together over the piece by `stiff`. (From the one nearest corner, a print on
+    # the sleeve moved as that corner did while the cloth under it moved as its face did, and the two went through each other --
+    # you, 2026-12-07: the CIRRA mark on the arm.)
     from mathutils.kdtree import KDTree
-    src_co = np.concatenate([vertex_coords(src) for src in sources])
-    src_W = np.concatenate([WEIGHTS[src.name] for src in sources])
-    tree = KDTree(len(src_co))
-    for i, p in enumerate(src_co):
-        tree.insert(p, i)
-    tree.balance()
     if near <= 1:
-        W = src_W[np.array([tree.find(p)[1] for p in vertex_coords(ob)])]
+        at = surface_sampler(sources)
+        W = np.array([at(p)[0] for p in vertex_coords(ob)], np.float32)
     else:
+        src_co = np.concatenate([vertex_coords(src) for src in sources])
+        src_W = np.concatenate([WEIGHTS[src.name] for src in sources])
+        tree = KDTree(len(src_co))
+        for i, p in enumerate(src_co):
+            tree.insert(p, i)
+        tree.balance()
         W = np.zeros((len(ob.data.vertices), src_W.shape[1]), np.float32)
         for v, p in enumerate(vertex_coords(ob)):
             found = tree.find_n(p, near)
             share = np.array([1.0 / max(d, 1e-4) for _, _, d in found], np.float32)
             W[v] = (share[:, None] * src_W[[i for _, i, _ in found]]).sum(0) / share.sum()
     return stiff * W.mean(0, keepdims=True) + (1.0 - stiff) * W
+
+
+def surface_sampler(sources):
+    # A lookup for the nearest point on any of `sources`' faces: the weights there (its corners' blended by where in the face it
+    # lies) and how far it is.
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    from mathutils.interpolate import poly_3d_calc
+    surfaces = []
+    for src in sources:
+        co = vertex_coords(src)
+        faces = [tuple(p.vertices) for p in src.data.polygons]
+        surfaces.append((BVHTree.FromPolygons([Vector(c) for c in co], faces), co, faces, WEIGHTS[src.name]))
+
+    def at(p):
+        best = None
+        for tree, co, faces, W in surfaces:
+            hit, _, face, d = tree.find_nearest(Vector(p))
+            if hit is not None and (best is None or d < best[0]):
+                corners = faces[face]
+                share = np.array(poly_3d_calc([Vector(co[i]) for i in corners], hit), np.float32)
+                best = (d, (share[:, None] * W[list(corners)]).sum(0))
+        return best[1], best[0]
+    return at
 
 
 TRUNK = ("pelvis", "spine", "chest")
@@ -542,6 +569,32 @@ def trunk_only(W):
         keep[BONES.index(name)] = 1.0
     w = W.mean(0) * keep
     return (w / max(float(w.sum()), 1e-9))[None, :]
+
+
+# What is fixed to the chest plate, and moves as it does, not with the cloth.
+PLATE_BORNE = ("LP_ChestPatch", "LP_NameTape", "LP_ChestUnit", "LP_Rebreather")
+
+
+def under_plates(cloth, plates):
+    # The cloth's points behind a plate (straight in from the front or the back) take its weights, and those near its edge some of them,
+    # so the plate and the cloth under it never move apart and the cloth never comes up through it.
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    W = WEIGHTS[cloth.name]
+    co = vertex_coords(cloth)
+    trees = [(BVHTree.FromPolygons([Vector(c) for c in vertex_coords(p)], [tuple(f.vertices) for f in p.data.polygons]), WEIGHTS[p.name][0])
+             for p in plates]
+    for v, p in enumerate(co):
+        p = Vector(p)
+        best = None
+        for tree, row in trees:
+            hit, _, _, d = tree.find_nearest(p)
+            if hit is not None and (best is None or d < best[0]):
+                ahead = Vector((0.0, 1.0 if hit.y > p.y else -1.0, 0.0))
+                best = (d, row, tree.ray_cast(p, ahead, 0.05)[0] is not None)
+        d, row, behind = best
+        t = 1.0 if behind and d < 0.03 else 1.0 - float(smoothstep(np.array([d]), 0.01, 0.06)[0])
+        W[v] = t * row + (1.0 - t) * W[v]
 
 
 def assign_weights():
@@ -567,15 +620,21 @@ def assign_weights():
     # What lies on the body takes the weights of the outermost surface under it: the cloth, or the plates over the cloth (the plates
     # first, from the cloth), so the patches, the regulator and the harness move with the plate they lie on.
     plates = [LP.objects[n] for n in ("LP_ChestPlate", "LP_BackPlate") if n in LP.objects]
+    # Each plate one hard block on the trunk, and the cloth under it with it (half-stiff, the plate bent with the cloth, the name tape on
+    # it and the regulator moving about -- you, 2026-12-07), eased back to the cloth's own over a few centimetres past its edge.
     for plate in plates:
-        role = plate.get("suit_role_name", "")
-        WEIGHTS[plate.name] = surface_weights(plate, [cloth], STIFF.get(role, 0.0))
+        WEIGHTS[plate.name] = np.repeat(trunk_only(surface_weights(plate, [cloth], 1.0)), len(plate.data.vertices), axis=0)
+    if plates:
+        under_plates(cloth, plates)
+    for name in PLATE_BORNE:
+        piece = LP.objects.get(name)
+        if piece is not None:
+            WEIGHTS[name] = np.repeat(WEIGHTS["LP_ChestPlate"][:1], len(piece.data.vertices), axis=0)
     # The pack and its tanks as one block on the trunk (each with its own weights, they moved apart, the one through the other).
     if pack is not None:
         WEIGHTS[pack.name] = np.repeat(trunk_only(surface_weights(pack, [cloth], 1.0)), len(pack.data.vertices), axis=0)
-        tanks = LP.objects.get("LP_PackTanks")
-        if tanks is not None:
-            WEIGHTS[tanks.name] = np.repeat(WEIGHTS[pack.name][:1], len(tanks.data.vertices), axis=0)
+        for piece in [o for o in LP.objects if o.name == "LP_PackTanks" or o.name.startswith("LP_LampCell")]:
+            WEIGHTS[piece.name] = np.repeat(WEIGHTS[pack.name][:1], len(piece.data.vertices), axis=0)
     # Each pouch on the belt, and its flap with it, as one block on the hips: weighted corner by corner from the cloth, it stretched as the
     # body moved (you, 2026-12-06: the pouches at the back).
     for pouch in [o for o in LP.objects if o.name.startswith("LP_Pouch_")]:

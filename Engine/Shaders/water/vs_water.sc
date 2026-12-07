@@ -22,7 +22,8 @@ void main()
 	float away = max(off.x, off.y);
 	// (Eased from the fine lines to the coarse ones over the outer half of the fine reach -- not at its edge in one step, where every
 	// wave too short for the coarse lines stopped at once and the last of their crests stood up in a row along the sea.)
-	float spacing = mix(3.0, clamp(away * 0.03, 4.0, 220.0), smoothstep(u_waterKind.z * 0.5, u_waterKind.z, away));
+	// (2: a cell of the site's ground apart, SiteTerrain::WaterMesh's lines over its field.)
+	float spacing = mix(2.0, clamp(away * 0.03, 4.0, 220.0), smoothstep(u_waterKind.z * 0.5, u_waterKind.z, away));
 	vec3 moved = vec3_splat(0.0);
 	vec2 slope = vec2_splat(0.0);
 	float crest = 0.0;

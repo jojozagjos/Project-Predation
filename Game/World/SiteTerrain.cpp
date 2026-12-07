@@ -2254,11 +2254,11 @@ float SiteTerrain::WaterDepth(float x, float z) const
 
 float SiteTerrain::WaterLineSpacing(float x, float z) const
 {
-    // As WaterMesh lays them: three metres apart out to the fine reach, then three hundredths of the way out (4 to 220 m).
+    // As WaterMesh lays them: a cell apart over the field (kCell), then three hundredths of the way out (4 to 220 m).
     const glm::vec2 off = glm::abs(glm::vec2(x, z) - WaterMiddle());
     const float away = std::max(off.x, off.y);
     // (Eased from the one to the other over the outer half of the fine reach, as vs_water has it.)
-    return glm::mix(3.0f, std::clamp(away * 0.03f, 4.0f, 220.0f), glm::smoothstep(WaterFineReach() * 0.5f, WaterFineReach(), away));
+    return glm::mix(kCell, std::clamp(away * 0.03f, 4.0f, 220.0f), glm::smoothstep(WaterFineReach() * 0.5f, WaterFineReach(), away));
 }
 
 MeshData SiteTerrain::WaterMesh() const
@@ -2498,23 +2498,34 @@ MeshData SiteTerrain::WaterMesh() const
         ribbons();
         return mesh;
     }
-    // Lines a few metres apart over the height field, so the shore follows the ground closely where it is walked; further
-    // and further apart out to the horizon, as the land round it is (FarMesh).
+    // Over the height field, on its own lines -- a corner at every corner of its cells, each square cut corner to corner the way the
+    // ground's is (Height) -- so how deep the water is anywhere is worked out from the very ground that is drawn, and it ends exactly
+    // where that comes up out of it. (Laid on lines of its own, three metres apart, it ended in straight lengths across its squares
+    // wherever the ground between their corners bent: sand drawn under the water's level with no water over it, wet and dark, and
+    // the foam cut off along a ruled line -- you, 2026-12-07.) Past the field, further and further apart out to the horizon, as the
+    // land round it is (FarMesh).
     const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
-    const float inner = Extent() * 0.5f;
-    std::vector<float> offsets{0.0f};
-    for (float o = 0.0f; o < kFar;)
-    {
-        // (Coarser gently, so the waves on the open sea still have lines enough to move: Waves, vs_water.)
-        o += o < inner ? 3.0f : std::clamp(o * 0.03f, 4.0f, 220.0f);
-        offsets.push_back(std::min(o, kFar));
-    }
+    // (The field's corner from the middle, the same along x and z.)
+    const float fieldFrom = m_min.x - middle.x;
+    const float fieldTo = fieldFrom + Extent();
     std::vector<float> lines;
-    for (auto it = offsets.rbegin(); it != offsets.rend(); ++it)
+    for (int k = 0; k <= m_cells; ++k)
     {
-        lines.push_back(-*it);
+        lines.push_back(fieldFrom + static_cast<float>(k) * kCell);
     }
-    lines.insert(lines.end(), offsets.begin() + 1, offsets.end());
+    // (Coarser gently, so the waves on the open sea still have lines enough to move: Waves, vs_water.)
+    std::vector<float> before;
+    for (float o = fieldFrom; o > -kFar;)
+    {
+        o -= std::clamp(-o * 0.03f, 4.0f, 220.0f);
+        before.push_back(std::max(o, -kFar));
+    }
+    lines.insert(lines.begin(), before.rbegin(), before.rend());
+    for (float o = fieldTo; o < kFar;)
+    {
+        o += std::clamp(o * 0.03f, 4.0f, 220.0f);
+        lines.push_back(std::min(o, kFar));
+    }
     const auto n = static_cast<int>(lines.size());
     std::vector<float> depths(static_cast<size_t>(n) * static_cast<size_t>(n));
     for (int j = 0; j < n; ++j)
