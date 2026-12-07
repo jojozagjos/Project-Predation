@@ -404,7 +404,7 @@ void PredationGame::UpdateSounds(float dt)
     };
 
     const auto footfalls = [&](float phase, float& previous, const glm::vec3& where, const glm::vec3& velocity, float facing, bool moving,
-                               float gain, bool positioned, int player, float reach)
+                               float gain, bool positioned, int player, float reach, const PlayerBody* body, PlayerStance stance)
     {
         if (!moving)
         {
@@ -470,7 +470,8 @@ void PredationGame::UpdateSounds(float dt)
                 const bool natural = underfoot != "metal" && underfoot != "concrete" && underfoot != "wood";
                 const bool snowedOver = natural && m_surfaceSnow > 0.3f;
                 const bool muddy = m_surfaceWet > 0.5f && (underfoot == "grass" || underfoot == "dirt");
-                if (onGround && depth < 0.02f && (soft || snowedOver || muddy))
+                // (Not lying down: a crawl drags, it does not step, and prints laid by the stride's clock fell beside the body.)
+                if (onGround && depth < 0.02f && (soft || snowedOver || muddy) && stance != PlayerStance::Prone)
                 {
                     const SiteMap::Look& look = ground->GetLook();
                     const Weather::Kind kind = Weather::KindOf(look.weather);
@@ -488,7 +489,19 @@ void PredationGame::UpdateSounds(float dt)
                     {
                         last = glm::mix(Footprints::kLast, 70.0, static_cast<double>(amount));
                     }
-                    m_footprints.Leave(*ground, where, facing, crossed(0.0f), m_campaign.clock, last);
+                    // Where that foot is, turned the way the body is: laid a foot's width off the middle of the body, by the view, the
+                    // prints walked off to the side of a crouched step and of anybody looking one way and going another (you,
+                    // 2026-12-06). Leave puts it a foot's width out from the point it is given, so given back that much.
+                    const bool left = crossed(0.0f);
+                    glm::vec3 at = where;
+                    float turned = facing;
+                    if (body != nullptr)
+                    {
+                        turned = body->BodyYaw();
+                        const glm::vec3 across{std::cos(turned), 0.0f, std::sin(turned)};
+                        at = body->GetPose().GlobalPosition(body->Rig().foot[left ? 0 : 1]) + across * (left ? 0.09f : -0.09f);
+                    }
+                    m_footprints.Leave(*ground, at, turned, left, m_campaign.clock, last);
                 }
             }
         }
@@ -502,7 +515,7 @@ void PredationGame::UpdateSounds(float dt)
     // them puts your own feet in one ear.
     footfalls(local.stridePhase, m_lastStridePhase, local.position, local.velocity, local.yaw, localMoving,
               0.30f * StanceLoudness(local.stance), false, LocalPlayerId(),
-              stepReach(local.stance, local.velocity));
+              stepReach(local.stance, local.velocity), &m_body, local.stance);
 
     for (const std::unique_ptr<RemoteAvatar>& avatar : m_avatars)
     {
@@ -511,7 +524,7 @@ void PredationGame::UpdateSounds(float dt)
                                                   avatar->state.velocity.z)) > 0.8f;
         footfalls(avatar->state.stridePhase, avatar->lastStridePhase, avatar->drawn, avatar->state.velocity, avatar->state.yaw, moving,
                   0.75f * StanceLoudness(avatar->state.stance), true, avatar->id,
-                  stepReach(avatar->state.stance, avatar->state.velocity));
+                  stepReach(avatar->state.stance, avatar->state.velocity), &avatar->body, avatar->state.stance);
     }
 
     // And landing, which is an event rather than a phase.

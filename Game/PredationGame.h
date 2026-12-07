@@ -2001,6 +2001,15 @@ private:
     bool m_pronePressLatch = false;
     // Debug stance override, so stances can be inspected without holding a key.
     glm::vec2 m_debugMove{0.0f};
+    // feet_check: seconds left to watch the feet, and what they did while the player stood still.
+    float m_feetCheckLeft = 0.0f;
+    float m_feetCheckMoved = 0.0f;
+    float m_feetCheckRose = 0.0f;
+    float m_feetCheckStill = 0.0f;
+    bool m_feetCheckHad = false;
+    float m_feetCheckEye = 0.0f;
+    float m_feetCheckEyeJump = 0.0f;
+    glm::vec3 m_feetCheckLast[2]{};
     // A reload request holds for a moment rather than a single tick, so pressing it while the
     // trigger is down or mid-shot still reloads as soon as the weapon can accept it.
     int m_reloadLatch = 0;

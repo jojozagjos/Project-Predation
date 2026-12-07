@@ -1138,7 +1138,10 @@ void PlayerController::UpdateView(float dt, float alpha)
         const float wanted = m_state.swimming ? m_config.swimEyeHeight : m_config.EyeHeightForStance(m_state.stance) - slopeCrouch;
         const float eased = SmoothTowards(m_view.eyeHeight, wanted,
                                           m_config.eyeTransitionSpeed, dt);
-        m_view.eyeHeight += std::clamp(eased - m_view.eyeHeight, -kMostEyeSpeed * dt, kMostEyeSpeed * dt);
+        // (And no more than a thirtieth of a second's worth in one frame, however long the frame: a frame held up -- something loaded the
+        // first time it was wanted -- dropped the eye half the way to the floor at once, the camera snapping down on going prone.)
+        const float most = kMostEyeSpeed * std::min(dt, 1.0f / 30.0f);
+        m_view.eyeHeight += std::clamp(eased - m_view.eyeHeight, -most, most);
     }
 
     // Absorb any stair step recorded by the simulation, then decay the offset away.

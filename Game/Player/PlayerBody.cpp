@@ -2757,7 +2757,23 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
     // driving it the reload had no hand to do anything with and nothing moved at all.
     if (m_flatness >= 0.02f && !reloadHasCrawlArm && !state.swimming)
     {
+        // Starting from where the hands are now. The crawl keeps its own hand positions and only while lying down, so going down
+        // again they began wherever the last crawl left them -- metres off, across the room -- and the arms were flung out straight
+        // towards that and swung in: the hands snapping to strange places going down, worst the first time in a while (you,
+        // 2026-12-06).
+        if (!m_crawlArmsOn)
+        {
+            for (int side = 0; side < 2; ++side)
+            {
+                m_hands[static_cast<size_t>(side)].position = m_pose.GlobalPosition(m_rig.hand[side]);
+            }
+        }
+        m_crawlArmsOn = true;
         UpdateCrawlArms(state, view, physics, dt, holding);
+    }
+    else
+    {
+        m_crawlArmsOn = false;
     }
     if (holding)
     {
@@ -3024,8 +3040,11 @@ void PlayerBody::UpdateMantleLegs(const PlayerState& state, float weight)
         const float up = glm::smoothstep(m_config.mantleKneeAt + lead,
                                          m_config.mantleKneeAt + lead + 0.26f, t);
 
-        // Hanging, then drawn up and forward onto the top of the ledge.
-        const glm::vec3 hanging = hip - glm::vec3(0.0f, legSpan * 0.72f, 0.0f) - forward * 0.04f;
+        // Hanging nearly straight, the toes against the wall under the hands, then drawn up and forward onto the top of the ledge.
+        // (Folded under the body and kneed forward, a climb looked like kneeling in the air in front of the wall: you, 2026-12-06.)
+        // The trailing leg a little lower and behind, still hanging when the other is up.
+        const glm::vec3 hanging = hip - glm::vec3(0.0f, legSpan * (side == kRight ? 0.86f : 0.9f), 0.0f) +
+                                  forward * (side == kRight ? 0.16f : 0.08f);
         const glm::vec3 planted = lip + forward * (m_config.mantleFootAhead * m_rig.height) +
                                   right * (sideSign * Ratio::kHipHalfWidth * m_rig.height) +
                                   glm::vec3(0.0f, m_rig.ankleHeight, 0.0f);
@@ -3058,7 +3077,8 @@ void PlayerBody::UpdateMantleLegs(const PlayerState& state, float weight)
 
         // The knee goes forward and up towards the ledge while the leg is folded, which is the whole
         // shape of a mantle: a pole that pointed straight ahead put the knee through the wall.
-        const glm::vec3 kneePole = glm::normalize(forward * 1.0f + glm::vec3(0.0f, 0.55f, 0.0f) +
+        // (Hanging, forward and a little down, the knees just bent against the wall; up only as the leg is drawn onto the top.)
+        const glm::vec3 kneePole = glm::normalize(forward * 1.0f + glm::vec3(0.0f, glm::mix(-0.25f, 0.55f, up), 0.0f) +
                                                   right * (sideSign * 0.25f));
         const TwoBoneIKResult ik = SolveTwoBoneIK(hip, foot.position, kneePole,
                                                   m_rig.upperLegLength, m_rig.lowerLegLength);
@@ -3577,7 +3597,9 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
                     const float allowed = std::max(blocked.distance - 0.10f, 0.0f);
                     target.x = knee.x + toTarget.x / span * allowed;
                     target.z = knee.z + toTarget.z / span * allowed;
-                    if (!inSwing)
+                    // (Not while standing: the foot is drawn short of the wall and keeps its place. Moved there, it was out of place,
+                    // stepped back, and was moved again -- the feet stepping over and over by a wall, standing still.)
+                    if (!inSwing && !foot.holding)
                     {
                         foot.plant = target;
                     }
@@ -3587,7 +3609,17 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
 
         // Trace for the real ground under the foot so it lands on stairs and slopes instead of
         // hovering at the character's own base height.
-        const glm::vec3 traceStart{target.x, view.renderPosition.y + 0.9f, target.z};
+        glm::vec3 traceStart{target.x, view.renderPosition.y + 0.9f, target.z};
+        // From under whatever is over the foot, not from inside it: crawling under the shuttle, the trace began up in its hull, found
+        // the hull, and the leg went up into it (you, 2026-12-06). Looked for from the hips' height, which is always clear.
+        {
+            const glm::vec3 low{target.x, std::min(hip.y, traceStart.y), target.z};
+            const RayHit over = physics.RayCast(low, glm::vec3(0.0f, 1.0f, 0.0f), traceStart.y - low.y);
+            if (over && over.distance > 0.02f)
+            {
+                traceStart.y = over.position.y - 0.02f;
+            }
+        }
         const RayHit hit = physics.RayCast(traceStart, glm::vec3(0.0f, -1.0f, 0.0f), 2.0f);
         // Clamped to what the character could actually have stepped onto. Without this a trace that
         // lands on top of something tall puts the foot up there while the player stands beside it.
@@ -3731,8 +3763,11 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
             {
                 target.y -= (moved.x * groundNormal.x + moved.y * groundNormal.z) / groundNormal.y;
             }
-            // The foot has slipped, so this is where it now stands.
-            if (!inSwing)
+            // The foot has slipped, so this is where it now stands -- walking. Standing, it is only drawn pulled in, and keeps its
+            // place: leaning takes the hips out to the side past where the leg reaches, and a foot moved in to them was out of
+            // place, stepped back out, and was pulled in again, the legs walking on the spot for as long as the lean was held (you,
+            // 2026-12-06).
+            if (!inSwing && !foot.holding)
             {
                 foot.plant = target;
             }
@@ -3750,13 +3785,15 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
         foot.planted = !inSwing;
 
         // Knees bend towards the body's front while upright. Once the pelvis is laid flat that axis
-        // points at the sky, which folds the legs upwards, so the pole swings out to the side and
-        // down: that is the direction a knee actually goes when you draw it up to crawl.
+        // points at the sky, which folds the legs upwards, so the pole swings out to the side, along
+        // the floor: that is the direction a knee actually goes when you draw it up to crawl.
         // On the back the knee goes the other way, because the leg is now the other way up. Left and
         // right swap with it, for the same reason.
         constexpr float rollSign = 1.0f;
-        const glm::vec3 pronePole = glm::normalize(right * (sideSign * rollSign * 0.78f) +
-                                                   glm::vec3(0.0f, -0.62f * rollSign, 0.0f));
+        // (Level, a little up: lying flat the hips are a hand off the floor, and a knee sent down from there went into it -- the
+        // shin under the floor and the boot left lying beside the leg.)
+        const glm::vec3 pronePole = glm::normalize(right * (sideSign * rollSign * 0.95f) +
+                                                   glm::vec3(0.0f, 0.08f * rollSign, 0.0f));
         // A knee bends forward and down, and the more the leg is folded the more of it is down. A
         // purely forward pole sends the knee straight out in front of a crouching hip and ends up
         // above it, which is a leg bending the wrong way.
@@ -4302,7 +4339,13 @@ void PlayerBody::UpdateSit(const PlayerView& view)
         const glm::vec3 elbowHinge = glm::cross(arm.jointPosition - shoulder, arm.endPosition - arm.jointPosition);
         m_pose.SetGlobal(m_skeleton, m_rig.upperArm[side], SegmentFrame(m_rig.upperArm[side], shoulder, arm.jointPosition, elbowHinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side], SegmentFrame(m_rig.lowerArm[side], arm.jointPosition, arm.endPosition, elbowHinge));
-        m_pose.SetGlobal(m_skeleton, m_rig.hand[side], SegmentFrame(m_rig.hand[side], arm.endPosition, arm.endPosition + front * 0.1f, elbowHinge));
+        // Palm down on the thigh, the fingers on along it towards the knee (rolled by the elbow's hinge, it came round palm up,
+        // the fingers splayed in the air: you, 2026-12-06). Its palm faces along its bone's X, as the crawl's does (UpdateCrawlArms).
+        const glm::vec3 along = glm::normalize(front - up * 0.25f);
+        const glm::vec3 palmFront = glm::cross(along, up * (side == kLeft ? -1.0f : 1.0f));
+        m_pose.SetGlobal(m_skeleton, m_rig.hand[side],
+                         SegmentFrame(m_rig.hand[side], arm.endPosition, arm.endPosition + along * 0.1f, glm::cross(along, palmFront)));
+        m_palmFace[static_cast<size_t>(side)] = -up;
         m_hands[static_cast<size_t>(side)].position = arm.endPosition;
     }
     // The legs: the knees forward over the seat's edge, the feet down on the floor under them.
@@ -4589,6 +4632,11 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
         if (lying)
         {
             want[side] = 0.45f;
+        }
+        // Sitting, resting on the thighs: loosely curled, as a hand at rest is.
+        if (m_seated)
+        {
+            want[side] = 0.4f;
         }
         // A hand closes in about a tenth of a second and opens a little slower.
         const float rate = want[side] > m_grip[static_cast<size_t>(side)] ? 12.0f : 7.0f;

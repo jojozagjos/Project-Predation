@@ -663,7 +663,7 @@ public:
     glm::vec3 DebugSkullCentre() const;
 
     // Which way the body is lying or facing. Exposed for tests; nothing in the game reads it.
-    float DebugBodyYaw() const { return m_bodyYaw; }
+    float BodyYaw() const { return m_bodyYaw; }
 
 private:
     // How a piece of gear is oriented. Limb bones are re-solved by IK and end up with an arbitrary
@@ -916,6 +916,8 @@ private:
     glm::vec3 m_rootPosition{0.0f};
     float m_bodyYaw = 0.0f;
     float m_lean = 0.0f;
+    // Whether the crawl had the arms last frame (UpdateArms: its hands start from where they are when it takes them).
+    bool m_crawlArmsOn = false;
     // The live posture, smoothed towards the target stance so transitions animate rather than snap.
     Config::StancePose m_pose_blend;
     float m_stridePhase = 0.0f;

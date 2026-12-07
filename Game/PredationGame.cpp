@@ -3424,6 +3424,40 @@ void PredationGame::OnUpdate(double dt, double alpha)
     m_body.Update(m_scene, m_player.State(), m_player.View(), m_player.Config(), app.GetPhysics(),
                   deltaSeconds);
     m_bodyPosedAt = m_player.View().renderPosition;
+    // (feet_check: how far the feet go while the player stands still -- they should not.)
+    if (m_feetCheckLeft > 0.0f)
+    {
+        const glm::vec3 velocity = m_player.State().velocity;
+        const bool still = glm::length(glm::vec2(velocity.x, velocity.z)) < 0.05f;
+        for (int side = 0; side < 2; ++side)
+        {
+            const glm::vec3 foot = m_body.GetPose().GlobalPosition(m_body.Rig().foot[side]);
+            if (still && m_feetCheckHad)
+            {
+                m_feetCheckMoved += glm::length(foot - m_feetCheckLast[side]);
+                m_feetCheckRose += std::abs(foot.y - m_feetCheckLast[side].y);
+            }
+            m_feetCheckLast[side] = foot;
+        }
+        // And the eye: the most it moved in one frame, which is a snap if it is much over what easing gives.
+        const float eye = m_player.View().eyePosition.y;
+        if (m_feetCheckHad)
+        {
+            m_feetCheckEyeJump = std::max(m_feetCheckEyeJump, std::abs(eye - m_feetCheckEye));
+        }
+        m_feetCheckEye = eye;
+        m_feetCheckHad = true;
+        m_feetCheckStill += still ? deltaSeconds : 0.0f;
+        m_feetCheckLeft -= deltaSeconds;
+        if (m_feetCheckLeft <= 0.0f)
+        {
+            char line[200];
+            std::snprintf(line, sizeof(line), "feet_check: %.3f m moved (%.3f m up and down) over %.1f s standing still; the eye's biggest move in a frame %.3f m",
+                          m_feetCheckMoved, m_feetCheckRose, m_feetCheckStill, m_feetCheckEyeJump);
+            app.GetConsole().Print(line);
+            PRED_LOG_INFO(Gameplay, "{}", line);
+        }
+    }
 
     UpdateSpectating();
 

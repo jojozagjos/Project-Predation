@@ -641,6 +641,23 @@ void PredationGame::RegisterCommands()
         });
 
     console.RegisterCommand(
+        "jump", "Jump (or climb what is ahead) as the key does, for inspecting animation: jump",
+        [this](const std::vector<std::string>&) { m_jumpLatch = true; }, "jump");
+
+    console.RegisterCommand(
+        "feet_check", "Watch the feet for a while and say how far they moved while you stood still (they should not): feet_check [seconds]",
+        [this](const std::vector<std::string>& args)
+        {
+            m_feetCheckLeft = args.size() >= 2 ? std::max(std::strtof(args[1].c_str(), nullptr), 0.1f) : 5.0f;
+            m_feetCheckMoved = 0.0f;
+            m_feetCheckRose = 0.0f;
+            m_feetCheckStill = 0.0f;
+            m_feetCheckHad = false;
+            m_feetCheckEyeJump = 0.0f;
+        },
+        "feet_check [seconds]");
+
+    console.RegisterCommand(
         "move", "Drive the player from the console, for inspecting animation: move <x> <y> (-1..1)",
         [this](const std::vector<std::string>& args)
         {

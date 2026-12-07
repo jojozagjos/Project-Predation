@@ -286,7 +286,14 @@ void Ragdoll::Step(PhysicsWorld& physics, float dt)
         const RayHit wall = physics.RayCast(swept[i], pulled / distance, distance + clearance);
         if (wall && std::abs(wall.normal.y) < 0.7f && glm::dot(wall.normal, pulled) < 0.0f)
         {
-            m_positions[i] = wall.position + wall.normal * clearance;
+            // Back out across the floor only, never up: put back along a wall's slant, a joint dragged against the side of a crate
+            // was lifted up it.
+            const glm::vec3 across = glm::normalize(glm::vec3(wall.normal.x, 0.0f, wall.normal.z));
+            const float inside = glm::dot(wall.position + wall.normal * clearance - m_positions[i], across);
+            if (inside > 0.0f)
+            {
+                m_positions[i] += across * inside;
+            }
         }
     }
 

@@ -902,13 +902,13 @@ TEST_CASE("Crawling backwards keeps the body facing forward", "[body][pose]")
     harness.SetStance(PlayerStance::Prone);
     harness.Settle(300);
 
-    const float facingBefore = harness.body.DebugBodyYaw();
+    const float facingBefore = harness.body.BodyYaw();
 
     // Push straight backwards for two seconds.
     harness.input.move = {0.0f, -1.0f};
     harness.Settle(120);
 
-    const float turned = std::abs(WrapAngle(harness.body.DebugBodyYaw() - facingBefore));
+    const float turned = std::abs(WrapAngle(harness.body.BodyYaw() - facingBefore));
     INFO("body turned " << glm::degrees(turned) << " degrees while backing up");
     CHECK(turned < glm::radians(25.0f));
 
@@ -1148,11 +1148,11 @@ TEST_CASE("A prone body ends up facing where you turned", "[body][pose]")
     harness.SetStance(PlayerStance::Prone);
     harness.Settle(300);
 
-    const float before = harness.body.DebugBodyYaw();
+    const float before = harness.body.BodyYaw();
     harness.input.yaw = WrapAngle(before + glm::radians(150.0f));
     harness.Settle(400);
 
-    const float turned = WrapAngle(harness.body.DebugBodyYaw() - before);
+    const float turned = WrapAngle(harness.body.BodyYaw() - before);
     INFO("body turned " << glm::degrees(turned) << " degrees");
     // It shuffles round to within the slack it is allowed to leave, and it goes the way you turned.
     CHECK(turned > glm::radians(60.0f));
@@ -4435,32 +4435,59 @@ TEST_CASE("A body that dies under something stays under it", "[body][ragdoll]")
 
 TEST_CASE("Standing still after a walk, the feet settle once and then stay", "[body][gait]")
 {
-    // You, 2026-12-06: holding still, the legs kept shuffling back and forth. After stopping, each foot may take one step to
-    // come under the hips; after that, standing still, nothing should move.
-    for (const float yawDegrees : {0.0f, 30.0f})
+    // You, 2026-12-06: holding still, the legs kept shuffling back and forth -- after walking at an angle and stopping, on the ship,
+    // the feet went up and down. After stopping, each foot may take one step to come under the hips; after that, standing still,
+    // nothing should move. Rendered as the game does, several frames to a tick at varying alpha.
+    struct Case
     {
-        BodyHarness harness;
-        harness.input.yaw = glm::radians(yawDegrees);
+        float yaw;
+        glm::vec3 travel;
+        float lean;
+        bool wall = false;
+        float slope = 0.0f;
+    };
+    const Case cases[] = {{0.0f, {0.0f, 0.0f, -1.0f}, 0.0f}, {30.0f, {0.0f, 0.0f, -1.0f}, 0.0f}, {0.0f, {1.0f, 0.0f, -1.0f}, 0.0f},
+                          {45.0f, {-1.0f, 0.0f, -1.0f}, 0.0f}, {0.0f, {1.0f, 0.0f, 1.0f}, 0.0f}, {0.0f, {0.0f, 0.0f, -1.0f}, 1.0f},
+                          {0.0f, {1.0f, 0.0f, -1.0f}, 0.0f, true}, {20.0f, {1.0f, 0.0f, -0.4f}, 0.0f, true},
+                          {0.0f, {1.0f, 0.0f, -1.0f}, 0.0f, false, 12.0f}, {60.0f, {-1.0f, 0.0f, 1.0f}, 0.0f, false, 18.0f},
+                          {90.0f, {0.3f, 0.0f, -1.0f}, 0.0f, false, 15.0f}};
+    for (const Case& walk : cases)
+    {
+        BodyHarness harness(walk.slope);
+        if (walk.wall)
+        {
+            // Walked into at an angle and stopped against: a wall a metre to the right.
+            harness.physics.CreateBox({0.2f, 1.5f, 10.0f}, Transform{{1.2f, 1.5f, 0.0f}}, BodyMotion::Static);
+            harness.physics.OptimizeBroadPhase();
+        }
+        harness.input.yaw = glm::radians(walk.yaw);
         harness.Settle();
-        harness.SetTravel({0.0f, 0.0f, -1.0f});
+        harness.SetTravel(walk.travel);
         harness.Settle(100);
         harness.SetTravel(glm::vec3(0.0f));
-        harness.Settle(90); // the stop, and the settling steps it takes
+        harness.input.lean = walk.lean;
+        harness.Settle(120); // the stop, and the settling steps it takes
 
         float moved = 0.0f;
+        float rose = 0.0f;
         glm::vec3 previous[2] = {harness.Bone(harness.Rig().foot[0]), harness.Bone(harness.Rig().foot[1])};
         for (int i = 0; i < 600; ++i)
         {
             harness.Tick();
-            harness.Render(0.5f, kTick);
-            for (int side = 0; side < 2; ++side)
+            for (const float alpha : {0.3f, 0.6f, 0.9f})
             {
-                const glm::vec3 now = harness.Bone(harness.Rig().foot[side]);
-                moved += glm::length(now - previous[side]);
-                previous[side] = now;
+                harness.Render(alpha, kTick / 3.0f);
+                for (int side = 0; side < 2; ++side)
+                {
+                    const glm::vec3 now = harness.Bone(harness.Rig().foot[side]);
+                    moved += glm::length(now - previous[side]);
+                    rose += std::abs(now.y - previous[side].y);
+                    previous[side] = now;
+                }
             }
         }
-        INFO("yaw " << yawDegrees << ": feet moved " << moved << " m in ten seconds of standing still");
-        REQUIRE(moved < 0.02f);
+        INFO("yaw " << walk.yaw << ", travel " << walk.travel.x << " " << walk.travel.z << ", lean " << walk.lean << (walk.wall ? ", by a wall" : "") << ", slope " << walk.slope << ": feet moved "
+                    << moved << " m (" << rose << " m up and down) in ten seconds of standing still");
+        CHECK(moved < 0.02f);
     }
 }
