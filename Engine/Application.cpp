@@ -33,6 +33,7 @@ namespace
 
 CVar<int> cv_fixedHz{"app.fixed_hz", 60, "Fixed simulation tick rate in Hz"};
 CVar<int> cv_maxFrames{"app.max_frames", 0, "Exit after this many frames (0 = run until closed)"};
+CVar<float> cv_timeScale{"app.time_scale", 1.0f, "How fast the game's time runs (0.05 to 4): slowed right down, to watch a movement through frame by frame"};
 CVar<int> cv_width{"r.width", 1600, "Window width", CVarFlags::Archive};
 CVar<int> cv_height{"r.height", 900, "Window height", CVarFlags::Archive};
 CVar<bool> cv_fullscreen{"r.fullscreen", false, "Fullscreen window (applied at startup)", CVarFlags::Archive};
@@ -252,7 +253,7 @@ int Application::Run(Game& game, int argc, char** argv)
     while (!m_quitRequested)
     {
         stats.BeginFrame();
-        const double dt = m_clock.Tick();
+        const double dt = m_clock.Tick() * static_cast<double>(std::clamp(cv_timeScale.Get(), 0.05f, 4.0f));
         RunExecQueue();
 
         {

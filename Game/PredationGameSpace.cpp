@@ -730,7 +730,10 @@ void PredationGame::DrawSiteGlobe()
     // Behind all the land, wherever it is: the globe is drawn only where there is none (its shell would otherwise lie over the land
     // seen from above it, until the shuttle came down through it).
     const float high = m_renderEye.y - m_facility.Plan().origin.y;
-    m_planets.SetBehind(true, Depth::Reversed() ? 1.0e-9f : 1.0f - 1.0e-7f, glm::vec4(environment.fogColor, environment.fogFromAmount),
+    // (All of it that colour, low down -- not by how far the land is faded at its rim, which is nothing under a hundred and fifty
+    // metres up: from the ground and coming in to land the globe was left its own lit colour, a pale band along the horizon over the
+    // land, the edge of the world -- you, 2026-12-06.)
+    m_planets.SetBehind(true, Depth::Reversed() ? 1.0e-9f : 1.0f - 1.0e-7f, glm::vec4(environment.fogColor, 1.0f),
                         1.0f - glm::smoothstep(3000.0f, 15000.0f, high));
     m_planets.Body(Renderer::kViewSkyBodies, model, LookOf(*body), towardsStar, light, time * 0.02f);
     m_planets.SetBehind(false, 0.0f);

@@ -6,6 +6,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include <limits>
 #include <vector>
 
 namespace pred
@@ -52,6 +53,8 @@ public:
 
     // Fixed-rate simulation. Everything that affects gameplay happens here.
     void Step(const PlayerInput& input, float fixedDeltaSeconds);
+    // Which way the body lies, lying down (PlayerBody::BodyYaw): its legs out behind it that way, kept out of walls (Step).
+    void SetBodyHeading(float yaw) { m_bodyHeading = yaw; }
 
     // Per-frame presentation. Camera smoothing only; never changes PlayerState.
     // `alpha` is the fraction between the previous and current simulation states, so rendering
@@ -138,6 +141,7 @@ private:
 
     CharacterController m_character;
     PhysicsWorld* m_physics = nullptr;
+    float m_bodyHeading = std::numeric_limits<float>::quiet_NaN();
     PlayerConfig m_config;
     PlayerState m_state;
     PlayerView m_view;

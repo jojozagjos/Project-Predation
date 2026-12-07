@@ -388,10 +388,11 @@ public:
 
         // Crawling. Prone movement is driven by the arms: the hands reach forward, plant, and pull
         // the body along, with the legs pushing on the opposite beat.
-        float crawlCycleLength = 1.1f; // metres of travel per full reach-and-pull cycle
-        float crawlReach = 0.30f;      // how far the hands swing fore and aft
-        float crawlLift = 0.10f;       // how far a hand lifts while swinging forward
-        float crawlHandForward = 0.42f; // where the hands plant relative to the shoulders
+        // Metres of travel per full cycle, both arms: each forearm lies on the floor for half of it while the body goes over it,
+        // so half of this is how far an elbow travels back along the body from where it was put down.
+        float crawlCycleLength = 0.75f;
+        float crawlLift = 0.08f;       // how far a forearm lifts while it reaches forward
+        float crawlElbowOut = 0.17f;   // how far out from the shoulder an elbow is put down
         // How much air a crawling hand leaves between itself and whatever it is reaching into. A
         // crawl reaches forward and out, which in a vent is into the wall either side.
         float crawlHandClearance = 0.09f;
@@ -420,7 +421,7 @@ public:
         // comes over the top.
 
         float mantleGripSpread = 0.13f;  // how far apart the hands go, as a fraction of height
-        float mantleReleaseAt = 0.62f;   // how far through the climb the hands let go
+        float mantleReleaseAt = 0.78f;   // how far through the climb the hands let go (pushing down on the top until the body is over)
         // How long the hands take to come off the ledge after the climb ends. Cutting straight back
         // to the normal arms moved them somewhere else in a single frame.
         float mantleArmFadeSeconds = 0.28f;
@@ -435,7 +436,7 @@ public:
         // out behind the player at the top.
         float mantleLegRelease = 0.70f;
         // How far the torso folds forward over the ledge at the middle of the pull.
-        float mantleFoldDegrees = 34.0f;
+        float mantleFoldDegrees = 50.0f;
 
         // In the air. Legs tuck on the way up and reach on the way down; the arms come out either
         // way. Without any of this the legs simply stretch straight down towards a floor that is

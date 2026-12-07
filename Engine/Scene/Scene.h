@@ -222,6 +222,9 @@ struct Environment
     glm::vec3 skyAirColor{0.35f, 0.55f, 0.95f};
     glm::vec3 planetDirection{0.0f, -1.0f, 0.0f};
     float planetRadius = 0.0f;
+    // How far under the level the horizon is from where the eye is (the sine of the angle): over a world's ground, the higher the
+    // further, as it curves away. The sky's own horizon put there, where its ground ends.
+    float horizonDip = 0.0f;
     // The rings of the world underfoot, seen from its ground: xyz = its pole over the place (the sky's frame), w = 1 when it has
     // rings to see (their size and colour in `planet`, as a near planet's are).
     glm::vec4 ownRings{0.0f};

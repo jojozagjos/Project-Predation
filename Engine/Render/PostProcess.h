@@ -92,6 +92,8 @@ public:
         // Lightning in the deck: how bright the flash is now (0 none) and which way the bolt is (yaw, radians).
         float cloudFlash = 0.0f;
         float cloudBoltYaw = 0.0f;
+        // The world's radius (metres; 0 not known): the deck and the ground both curving away under the horizon, never seen past it.
+        float cloudWorldRadius = 0.0f;
         // The air burning round a craft going into a world's air, seen out of its windows (fs_post_final): how hard it burns (0 none),
         // how nearly it is held closed over everything (0 to 1), and the way it flies in the picture (x, y as the projection has it,
         // -1 to 1; z = 1 when ahead of the eye) -- its tongues stream out from there. Drawn only where the picture looks out past

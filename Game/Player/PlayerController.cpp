@@ -269,8 +269,8 @@ void PlayerController::StepMantle(float dt)
     // Up first, then over. Doing both at once slides the body through the corner of the ledge,
     // which is what a straight line between two points looks like when there is a solid between
     // them. Rising early and stepping across late is also what the movement actually is.
-    const float rise = glm::smoothstep(0.0f, 0.65f, t);
-    const float across = glm::smoothstep(0.35f, 1.0f, t);
+    const float rise = glm::smoothstep(0.0f, 0.6f, t);
+    const float across = glm::smoothstep(0.3f, 0.95f, t);
 
     glm::vec3 position = m_state.mantleFrom;
     position.y = glm::mix(m_state.mantleFrom.y, m_state.mantleTo.y, rise);
@@ -963,6 +963,44 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         horizontal += ClampLength(targetVelocity - horizontal, m_config.airAcceleration * dt);
     }
 
+    // Lying down, the body is out behind the eye a metre and a half, and the capsule is only round the eye: nothing kept the legs out of
+    // a wall behind -- backing up, or the body coming round as it turns -- and they went through it (you, 2026-12-06: crawling clips into
+    // walls). Traced back along the body at the height of the legs: no further back into what is there, and eased forward out of it if
+    // the legs are already in it.
+    if (m_state.stance == PlayerStance::Prone && m_state.grounded && m_physics != nullptr)
+    {
+        const float heading = std::isfinite(m_bodyHeading) ? m_bodyHeading : m_state.yaw;
+        const glm::vec2 along{std::sin(heading), -std::cos(heading)};
+        const glm::vec3 back{-along.x, 0.0f, -along.y};
+        const glm::vec3 across{std::cos(heading), 0.0f, std::sin(heading)};
+        constexpr float kBody = 1.45f; // from under the eye back to the boots
+        float nearest = kBody;
+        for (const float side : {-0.14f, 0.0f, 0.14f})
+        {
+            const glm::vec3 from = m_state.position + glm::vec3(0.0f, 0.24f, 0.0f) + across * side;
+            const RayHit hit = m_physics->RayCastStatic(from, back, kBody);
+            // (A wall, not the slope of the floor behind.)
+            if (hit && std::abs(hit.normal.y) < 0.7f)
+            {
+                nearest = std::min(nearest, hit.distance);
+            }
+        }
+        if (nearest < kBody)
+        {
+            const float backward = -glm::dot(horizontal, along);
+            if (backward > 0.0f)
+            {
+                horizontal += along * backward;
+            }
+            const float push = std::min((kBody - nearest) * 3.0f, 0.9f);
+            const float forward = glm::dot(horizontal, along);
+            if (forward < push)
+            {
+                horizontal += along * (push - forward);
+            }
+        }
+    }
+
     // --- Vertical velocity -------------------------------------------------------------------------
     float verticalVelocity = m_state.velocity.y;
     const float risingGravity = kEarthGravity * m_config.gravityScale;
@@ -1196,9 +1234,21 @@ void PlayerController::UpdateView(float dt, float alpha)
     // into the lean instead of with it.
     m_view.leanRoll = m_state.leanAmount * glm::radians(m_config.leanAngleDegrees);
 
+    // Climbing a ledge, low over the top -- crouched on it, leaning out over the hands -- before standing up on it, not hoisted up the
+    // wall to a standing height while still in front of it (you, 2026-12-06: rework the climb). Out over the top a little too.
+    glm::vec3 mantleShift{0.0f};
+    if (m_state.mantling)
+    {
+        const float t = std::clamp(m_state.mantleTime / std::max(m_state.mantleDuration, 0.05f), 0.0f, 1.0f);
+        const glm::vec3 travel = m_state.mantleTo - m_state.mantleFrom;
+        const glm::vec3 flat{travel.x, 0.0f, travel.z};
+        const glm::vec3 over = glm::length(flat) > 1e-4f ? glm::normalize(flat) : glm::vec3(0.0f);
+        const float low = std::sin(glm::pi<float>() * std::pow(t, 0.8f));
+        mantleShift = glm::vec3(0.0f, -0.42f * low, 0.0f) + over * (0.12f * low);
+    }
     m_view.eyePosition =
         renderPosition +
-        glm::vec3(0.0f, m_view.eyeHeight + m_view.stepOffset + m_view.landingDip + m_view.bobOffset, 0.0f);
+        glm::vec3(0.0f, m_view.eyeHeight + m_view.stepOffset + m_view.landingDip + m_view.bobOffset, 0.0f) + mantleShift;
     // Shift the eye sideways as well as rolling it, so leaning actually moves the viewpoint out
     // past cover rather than only tilting the picture.
     m_view.eyePosition += m_view.Right() * (m_state.leanAmount * m_config.leanSideOffset);

@@ -31,7 +31,7 @@ uniform vec4 u_cloudSun;     // xyz = the way towards the sun, w = its strength
 uniform vec4 u_cloudLight;   // rgb = the sun's colour, w = how far the clouds have drifted (metres)
 uniform vec4 u_cloudAmbient; // rgb = the sky's light in them, w = how far round the site's middle its land is made
 uniform vec4 u_cloudAt;      // xyz = where the eye is
-uniform vec4 u_cloudRing;    // xy = the site's middle (x, z)
+uniform vec4 u_cloudRing;    // xy = the site's middle (x, z), z = which way lightning's bolt is, w = the world's radius (metres; 0 not known)
 
 // The picture's edges smoothed (FXAA, the quick kind): where its brightness steps from one pixel to the next, the step blended along
 // the way the edge runs -- so a far pole, a tree, the line of a roof against the sky is not a stair of pixels crawling as the view
@@ -296,10 +296,30 @@ void main()
 		// cloud, as the distant part of what is reached is (a bright band of clear sky along the horizon otherwise) -- and, under it, any
 		// sky seen level or below level past the edge of the ground and the sea (a bright line along the horizon otherwise).
 		bool sky = far > 1.0e5;
+		// The world curving away: from under the deck, nothing of it looking down past the level -- the ground there, and past the
+		// edge of the land the world going on round to its horizon (the globe), or the sky over that; from over it, nothing looking
+		// further out than where the deck itself curves away under the horizon. Faded out over the last of it, not cut. (Painted the
+		// far deck's colour, everything seen past the land's edge up to the level was a pale band along the whole horizon, the edge of
+		// the map -- you, 2026-12-06.)
+		float curve = 1.0;
+		if (sky && u_cloudRing.w > 1.0)
+		{
+			if (eye.y < u_cloud.x)
+			{
+				curve = smoothstep(-0.004, 0.0, way.y);
+			}
+			else if (eye.y > u_cloud.y)
+			{
+				float deckDip = sqrt(2.0 * (eye.y - u_cloud.y) / u_cloudRing.w);
+				curve = smoothstep(deckDip * 0.85, deckDip * 1.1, -way.y);
+			}
+		}
 		if (sky && leave <= enter && (eye.y < u_cloud.x || (eye.y > u_cloud.y && way.y < 1.0e-4)))
 		{
 			vec3 farCloud = u_cloudAmbient.rgb * 0.6 + u_cloudLight.rgb * u_cloudSun.w * (0.2 + 0.25 * max(u_cloudSun.y, 0.0));
-			color = mix(color, farCloud, u_cloud.z);
+			// (Lost in the fog as the part marched is, past where the fog ends: beyond reach, all of it -- left as it was, it was a
+			// pale line along the horizon over the far deck that had been fogged away just above it -- you, 2026-12-06.)
+			color = mix(color, farCloud, u_cloud.z * (u_aoFog.y >= 1.0 ? 0.0 : 1.0));
 		}
 		if (leave > enter)
 		{
@@ -326,7 +346,9 @@ void main()
 					break;
 				}
 				vec3 p = eye + way * t;
-				float d = CloudDensity(p, detail);
+				// (Lost in the fog by how far off it is, each step of it: from in the deck looking level, fourteen kilometres of thin cloud
+				// all counted were a white wall along the horizon -- you, 2026-12-06.)
+				float d = CloudDensity(p, detail) * (1.0 - clamp((t - u_aoFog.x) / max(u_aoFog.y - u_aoFog.x, 1.0), 0.0, 1.0) * (u_aoFog.y >= 1.0 ? 1.0 : 0.0));
 				if (d > 0.002)
 				{
 					// The sun through what of it lies towards the sun, from this point; the sky's light more at the top.
@@ -371,6 +393,7 @@ void main()
 			float fogged = clamp((enter - u_aoFog.x) / max(u_aoFog.y - u_aoFog.x, 1.0), 0.0, 1.0) * (u_aoFog.y >= 1.0 ? 1.0 : 0.0);
 			color = mix(color, cloudless, fogged);
 		}
+		color = mix(cloudless, color, curve);
 	}
 
 	// The air burning round a craft going in, seen out of its windows: tongues of it streaming out from the way it flies, torn back

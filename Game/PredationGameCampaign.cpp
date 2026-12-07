@@ -966,6 +966,7 @@ void PredationGame::RegisterCampaignCommands()
                                 PRED_LOG_INFO(Gameplay, "env: fog {:.3f} {:.3f} {:.3f} from {:.0f} to {:.0f} m, {:.0f} m deep, faded at its rim {:.2f}; cloud {:.2f} deck {:.2f} dark {:.2f}; haze {:.2f}",
                                               e.fogColor.x, e.fogColor.y, e.fogColor.z, e.fogStart, e.fogEnd, e.fogHeight, e.fogFromAmount, e.cloudCover, e.deckCover,
                                               e.cloudDark, e.skyHaze);
+                                PRED_LOG_INFO(Gameplay, "env: the horizon {:.2f} degrees under the level", glm::degrees(std::asin(std::clamp(e.horizonDip, 0.0f, 1.0f))));
                                 PRED_LOG_INFO(Gameplay, "env: weather {} climate {:.2f} spell {:.2f} at clock {:.0f}", m_facility.GetLook().weather,
                                               m_climateAmount, Weather::SpellAt(m_facility.Seed(), m_campaign.clock), m_campaign.clock);
                             });

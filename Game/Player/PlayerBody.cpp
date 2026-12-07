@@ -803,8 +803,10 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
         const float duration = std::max(state.mantleDuration, 0.05f);
         const float t = std::clamp(state.mantleTime / duration, 0.0f, 1.0f);
         // Most of the fold in the middle of the pull, gone by the time you stand up on top.
+        // (At its most a little past the middle: leaning out over the top as the arms push, not as they first pull -- you, 2026-12-06:
+        // rework the climb; the body went up the wall bolt upright.)
         climbFold = glm::radians(m_config.mantleFoldDegrees) *
-                    std::sin(t * glm::pi<float>()) * std::max(m_mantleFade, state.mantling ? 1.0f : 0.0f);
+                    std::sin(std::pow(t, 1.2f) * glm::pi<float>()) * std::max(m_mantleFade, state.mantling ? 1.0f : 0.0f);
     }
 
     const float runLean = glm::radians(m_lean) + climbFold;
@@ -2986,9 +2988,11 @@ void PlayerBody::UpdateMantleArms(const PlayerState& state, float weight)
         hand.position = target;
         hand.planted = grip > 0.5f;
 
-        // Elbows out and down while pulling, which is what taking your own weight looks like.
-        const glm::vec3 elbowPole = glm::normalize(right * (sideSign * 1.0f) -
-                                                   glm::vec3(0.0f, 0.7f, 0.0f) - forward * 0.3f);
+        // Elbows out and down while pulling, which is what taking your own weight looks like; once the shoulders are up over the hands,
+        // back behind them, the arms straight, pushing down on the top as the knee comes up onto it.
+        const float pushing = glm::smoothstep(-0.05f, 0.25f, shoulder.y - lip.y);
+        const glm::vec3 elbowPole = glm::normalize(glm::mix(right * (sideSign * 1.0f) - glm::vec3(0.0f, 0.7f, 0.0f) - forward * 0.3f,
+                                                            right * (sideSign * 0.35f) - forward * 1.0f, pushing));
         const TwoBoneIKResult ik = SolveTwoBoneIK(shoulder, hand.position, elbowPole,
                                                   m_rig.upperArmLength, m_rig.lowerArmLength);
 
@@ -3233,49 +3237,47 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
     {
         const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
         const float sideSign = side == kLeft ? -1.0f : 1.0f;
-        const float phase = crawlPhase + (side == kLeft ? 0.0f : glm::pi<float>());
-
-        // Negative cosine, and the sign is the whole of what made the crawl look like a crawl
-        // backwards.
-        //
-        // `reach` is how far forward of the shoulder the hand sits, and `lift` says when it is off
-        // the floor. A crawl is: swing the hand forward while it is in the air, plant it, then let
-        // the body travel over it -- which from the shoulder's point of view is the hand moving
-        // backward while it is planted.
-        //
-        // With a positive cosine those two ran the wrong way round. The hand swung backward through
-        // the air and then pushed forward along the floor while planted, and a planted hand pushing
-        // forward drives the body backwards. The player was walking one way and their arms were
-        // rowing the other, which is exactly what "the crawl forward looks more like a crawl
-        // backwards, like you push yourself back" is.
-        //
-        // Negated, the lift and the reach agree: hand forward while in the air over (0, pi), planted
-        // and travelling back over (pi, 2pi).
-        const float reach = -std::cos(phase) * m_config.crawlReach * m_gaitWeight;
-        const float lift = std::max(0.0f, std::sin(phase)) * m_config.crawlLift * m_gaitWeight;
-
-        // On the back you do not reach ahead and pull; you dig your elbows in beside you and push.
-        // The arms come back to the hips and the reach shortens as the roll completes.
-        constexpr float onBack = 0.0f;
-        const float forwardReach = glm::mix(m_config.crawlHandForward + reach, -0.06f, onBack);
-        const float outward = glm::mix(0.16f, 0.30f, onBack) * m_rig.height;
-
-        // The hand's offset out to the side swings up and over as the body rolls, the same way the
-        // feet do. On your side the upper arm is genuinely in the air, not still pressed flat
-        // against a floor the shoulder has left.
-        const float lateral = sideSign * outward;
-        constexpr float rollRise = 0.0f;
-
-        glm::vec3 target = shoulder + facing * forwardReach +
-                           right * lateral;
-        target.y = view.renderPosition.y + 0.05f + lift * (1.0f - onBack) + rollRise;
-
-        // Plant the hand on whatever is actually underneath it, unless the roll has lifted it clear.
-        const RayHit hit = physics.RayCast(target + glm::vec3(0.0f, 0.5f, 0.0f),
-                                           glm::vec3(0.0f, -1.0f, 0.0f), 1.2f);
-        if (hit)
+        // A low crawl on the forearms (you, 2026-12-06: the crawl needs a rework -- it was the arms flung out straight ahead and rowed
+        // back along the floor, as a swimmer's). Each forearm is put down flat, its elbow a little ahead of the shoulder and out from
+        // it, the hand in front of it turned in; the body goes over it -- the elbow travelling back along the body exactly as fast as
+        // the body goes, so it stays where it was put on the floor -- until it is behind the shoulder; then it lifts and reaches
+        // forward again in the air while the other arm pulls. Half a cycle each. (Backing up, the same run the other way: put down
+        // behind, pushed on, lifted and taken back.)
+        const float cycle = glm::fract(crawlPhase / glm::two_pi<float>() + (side == kLeft ? 0.0f : 0.5f));
+        const float stroke = cycleLength * 0.5f;
+        const glm::vec3 out = right * (sideSign * m_config.crawlElbowOut);
+        const glm::vec3 ahead = shoulder + facing * (0.02f + stroke * 0.5f) + out;
+        const glm::vec3 behind = shoulder + facing * (0.02f - stroke * 0.5f) + out * 1.1f;
+        glm::vec3 elbow;
+        float lift = 0.0f;
+        if (cycle < 0.5f)
         {
-            target.y = std::max(target.y, hit.position.y + 0.05f + lift);
+            const float swing = cycle / 0.5f;
+            elbow = glm::mix(behind, ahead, glm::smoothstep(0.0f, 1.0f, swing));
+            lift = std::sin(swing * glm::pi<float>()) * m_config.crawlLift;
+        }
+        else
+        {
+            elbow = glm::mix(ahead, behind, (cycle - 0.5f) / 0.5f);
+        }
+        // Lying still, both down, propped on the elbows a little ahead of the shoulders.
+        const glm::vec3 still = shoulder + facing * 0.10f + out;
+        elbow = glm::mix(still, elbow, m_gaitWeight);
+        lift *= m_gaitWeight;
+        // The forearm along the floor from it, forward and turned in towards the head.
+        const glm::vec3 inward = glm::normalize(facing * 0.85f - right * (sideSign * 0.5f));
+        glm::vec3 target = elbow + inward * (m_rig.lowerArmLength * 0.95f);
+        // On whatever is under the hand, a forearm's thickness over it.
+        const float floor = view.renderPosition.y;
+        target.y = floor + 0.035f + lift * 0.8f;
+        elbow.y = floor + 0.05f + lift;
+        if (const RayHit hit = physics.RayCast(target + glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f))
+        {
+            target.y = std::max(target.y, hit.position.y + 0.035f + lift * 0.8f);
+        }
+        if (const RayHit hit = physics.RayCast(elbow + glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f))
+        {
+            elbow.y = std::max(elbow.y, hit.position.y + 0.05f + lift);
         }
 
         // And out of the walls. A crawl reaches forward and out to the side, which in a vent is
@@ -3348,13 +3350,21 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         }
         hand.planted = lift < 0.01f;
 
-        // Elbows bend backwards and outwards, away from the body's front. Rolled onto the back the
-        // arm is the other way up, so the elbow drops instead of lifting.
-        constexpr float elbowSign = 1.0f;
-        const glm::vec3 elbowPole = -facing * 0.6f + right * (sideSign * elbowSign * 0.8f) +
-                                    glm::vec3(0.0f, 0.4f * elbowSign, 0.0f);
-        const TwoBoneIKResult ik = SolveTwoBoneIK(shoulder, hand.position, elbowPole,
-                                                  m_rig.upperArmLength, m_rig.lowerArmLength);
+        // The elbow down on the floor where it was put, the upper arm coming down to it from the shoulder.
+        glm::vec3 elbowPole = elbow - (shoulder + hand.position) * 0.5f;
+        TwoBoneIKResult ik = SolveTwoBoneIK(shoulder, hand.position, elbowPole,
+                                            m_rig.upperArmLength, m_rig.lowerArmLength);
+        // Aimed down at the floor, an arm folded tight (the hand brought in close, as coming back from a reload) bends its elbow on
+        // through the floor; then it is bent out level instead.
+        if (ik.jointPosition.y < floor + 0.04f)
+        {
+            elbowPole.y = 0.0f;
+            if (glm::length(elbowPole) < 1e-4f)
+            {
+                elbowPole = out;
+            }
+            ik = SolveTwoBoneIK(shoulder, hand.position, elbowPole, m_rig.upperArmLength, m_rig.lowerArmLength);
+        }
 
         const glm::vec3 hinge =
             glm::cross(ik.jointPosition - shoulder, ik.endPosition - ik.jointPosition);
@@ -3539,13 +3549,14 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
         // legs work like a frog kick, alternately drawing up and pushing back.
         if (m_flatness > 0.001f)
         {
-            // Opposite arm, opposite leg, which is how anybody actually crawls: the left arm reaches
-            // with the right knee. The sides are swapped from what they were because the arms' own
-            // phase has been corrected above, and the pairing is relative to that.
-            const float drawn =
-                (std::cos(crawlPhase + (side == kLeft ? 0.0f : glm::pi<float>())) * 0.5f + 0.5f) *
-                m_gaitWeight;
-            const float back = glm::mix(0.96f, 0.56f, drawn) * legSpan;
+            // Opposite arm, opposite leg, which is how anybody actually crawls: the right knee is drawn up and out while the left
+            // forearm reaches, and pushes -- the foot's inside edge on the floor, the leg straightening -- while that forearm pulls
+            // (UpdateCrawlArms: the same cycle). Pushing, the foot goes back along the body as fast as the body goes, so it stays put
+            // on the floor; drawn up, it comes forward in the air.
+            const float legCycle = glm::fract(crawlPhase / glm::two_pi<float>() + (side == kLeft ? 0.5f : 0.0f));
+            const float drawn = (legCycle < 0.5f ? glm::smoothstep(0.0f, 1.0f, legCycle / 0.5f) : 1.0f - (legCycle - 0.5f) / 0.5f) * m_gaitWeight;
+            // (Drawn up by as much as the body goes in half a cycle: no more, or the push slid the foot back along the floor.)
+            const float back = 0.96f * legSpan - drawn * std::min(m_config.crawlCycleLength * 0.5f, 0.45f * legSpan);
 
             // How far this foot sits out to the side of the body, in the body's own frame.
             const float lateral = sideSign * drawn * m_config.crawlLegDraw * legSpan +
@@ -4632,6 +4643,11 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
         if (lying)
         {
             want[side] = 0.45f;
+        }
+        // Flat on a forearm crawling, the fingers relaxed and together (open, they stood up off the floor like claws).
+        if (m_flatness > 0.5f && want[side] < 0.25f)
+        {
+            want[side] = 0.25f;
         }
         // Sitting, resting on the thighs: loosely curled, as a hand at rest is.
         if (m_seated)

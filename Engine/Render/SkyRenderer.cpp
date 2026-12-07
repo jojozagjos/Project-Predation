@@ -161,7 +161,7 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     bgfx::setUniform(m_uSun2, glm::value_ptr(environment.secondSun));
     bgfx::setUniform(m_uSun2Color, glm::value_ptr(environment.secondSunColor));
     bgfx::setUniform(m_uSunColor, sunColor);
-    const float grade[4] = {environment.exposure, environment.contrast, 0.0f,
+    const float grade[4] = {environment.exposure, environment.contrast, std::max(environment.horizonDip, 0.0f),
                             m_linear && view < Renderer::kViewOffscreenFirst ? 1.0f : 0.0f};
     bgfx::setUniform(m_uGrade, grade);
     // Space: the stars and a planet, turned down with the rest.

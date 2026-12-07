@@ -244,9 +244,9 @@ struct PlayerConfig
     // the legs being flung rather than walking. Shortening the stride raises the cadence to match,
     // because the phase is integrated from distance travelled over stride length.
     float strideCrouchScale = 0.58f;
-    // Crawling: a stride as long as one whole reach and pull of both arms (PlayerBody's crawl cycle, 1.1 m), so a sound is heard
-    // as each hand comes down, not twice as often.
-    float strideProneScale = 1.12f;
+    // Crawling: a stride as long as one whole reach and pull of both arms (PlayerBody's crawl cycle, 0.75 m), so a sound is heard
+    // as each forearm comes down, not twice as often.
+    float strideProneScale = 0.76f;
     // Share of the cycle each foot spends on the ground, from a walk to a run. Below 0.5 the two
     // stances no longer overlap, which is what makes a run a run.
     float stanceFractionWalk = 0.56f;
@@ -283,8 +283,8 @@ struct PlayerConfig
     // A low vault is quick and a full pull-up is not, so the time scales with the height. Being
     // stuck in a climb is the cost of using one, and it is what stops mantling being strictly
     // better than walking round.
-    float mantleSecondsLow = 0.32f;
-    float mantleSecondsHigh = 0.85f;
+    float mantleSecondsLow = 0.36f;
+    float mantleSecondsHigh = 0.95f;
 
     // --- Ladders ---
     float climbSpeed = 1.9f;      // up or down, metres per second

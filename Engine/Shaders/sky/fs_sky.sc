@@ -9,7 +9,7 @@ uniform vec4 u_skySun;     // xyz = direction towards the sun, w = how sharp the
 uniform vec4 u_skySunColor; // rgb, w = how bright
 uniform vec4 u_skySun2;      // a second sun (a companion star): xyz which way, w its radius on the sky (radians; 0 none)
 uniform vec4 u_skySun2Color; // rgb, w = how bright, as u_skySunColor.w is
-uniform vec4 u_skyGrade;    // x = exposure, y = contrast
+uniform vec4 u_skyGrade;    // x = exposure, y = contrast, z = how far under the level the horizon lies from up here (the sine of it: Environment::horizonDip)
 uniform vec4 u_skySpace;       // x = stars (0 none, 1 all), y = a planet's radius on the sky (radians; 0 none), z = its air, w = brightness
 uniform vec4 u_skyPlanet;      // xyz = towards the planet's middle, w = how warm its air glows (0 blue, 1 amber)
 uniform vec4 u_skyAir;         // rgb = the colour of the air the sky is seen through, w = how much (0 none: space, or no air)
@@ -147,7 +147,10 @@ void main()
 	// underfoot: it is brightest just above the horizon, where the light has most air to scatter
 	// through, and the ground below is a different colour entirely. A single lerp from zenith to
 	// ground gives the flat grey band that says "programmer sky" from across a room.
-	float up = ray.y;
+	// (Over the true horizon, which from any height over a world's ground lies under the level -- the more the higher, the world curving
+	// away: up from the level, the sliver between the two was the sky's colour under its horizon, a pale band all along the horizon
+	// over the land and the world past it, as if it were the edge of the map -- you, 2026-12-06.)
+	float up = ray.y + max(u_skyGrade.z, 0.0);
 	float height = pow(clamp(up, 0.0, 1.0), 0.45);
 	vec3 color = mix(u_skyHorizon.rgb, u_skyZenith.rgb, height);
 	// Below the horizon it turns towards the ground colour over a few degrees rather than at a line,

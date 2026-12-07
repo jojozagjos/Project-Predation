@@ -2158,6 +2158,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     // In a session the host and the client each own how the local player is stepped: the host runs
     // it directly and then everyone else, the client runs it inside prediction so that the first
     // guess and every replay of it go through exactly the same code.
+    m_player.SetBodyHeading(m_body.BodyYaw());
     if (!StepSession(input, dt))
     {
         m_player.Step(input, dt);
@@ -3568,6 +3569,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         environment.starTurn = glm::mat3(1.0f);
         environment.fogFromAmount = 0.0f;
         environment.planetRadius = 0.0f;
+        environment.horizonDip = 0.0f;
         environment.ownRings = glm::vec4(0.0f);
         environment.planetAirWarm = 0.0f;
         environment.fogHeight = 0.0f;
@@ -3747,6 +3749,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 float radius = 0.0f;
                 if (SiteGlobe(bodyToSite, centre, radius))
                 {
+                    // The horizon where the world under the land curves away from the eye (the globe, DrawSiteGlobe).
+                    // (In doubles: a few metres over a world thousands of kilometres across.)
+                    const double apart = glm::length(glm::dvec3(m_renderEye) - glm::dvec3(centre));
+                    const double over = apart - static_cast<double>(radius);
+                    environment.horizonDip = over > 0.0 ? static_cast<float>(std::sqrt(over * (apart + radius)) / apart) : 0.0f;
                     glm::mat3 fromBody;
                     for (int i = 0; i < 3; ++i)
                     {
@@ -4221,6 +4228,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
             post.cloudEdge = SiteTerrain::kFar;
             post.cloudFlash = seen.lightning;
             post.cloudBoltYaw = seen.bolt.x;
+            {
+                glm::mat3 bodyToSite;
+                glm::vec3 centre;
+                float radius = 0.0f;
+                post.cloudWorldRadius = SiteGlobe(bodyToSite, centre, radius) ? radius : 0.0f;
+            }
         }
         // (No picture kept and dissolved out of between the shuttle climbing away from the site and its coming in under the ship: a
         // cut from the one shot to the next, as between any two. Dissolved, the two were on the screen at once for a second and
