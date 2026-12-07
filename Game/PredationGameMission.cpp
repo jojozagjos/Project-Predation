@@ -2116,16 +2116,17 @@ void PredationGame::BuildDeployConsole()
 
 void PredationGame::BuildAirlockControls()
 {
-    // A small lit panel either side of the boarding door: inside, on the wall aft of it; outside, on the hull.
-    for (int i = 0; i < 2; ++i)
+    // A small lit panel at each of the airlock's doors: in its chamber, on the wall aft of the hatch; outside, on the hull; and in
+    // the ops room by the inner door.
+    for (int i = 0; i < ShipMap::kAirlockControls; ++i)
     {
-        const CinePose at = m_ship.AirlockControl(i == 0);
+        const CinePose at = m_ship.AirlockControl(i);
         Transform transform;
         transform.position = at.position;
         transform.rotation = at.rotation;
         Material panel = Material::Diffuse({0.08f, 0.08f, 0.09f}, 0.4f);
         panel.emissive = {0.5f, 0.3f, 0.06f};
-        m_airlockControls[i] = m_scene.CreateMeshEntity(i == 0 ? "airlock_control_in" : "airlock_control_out", transform,
+        m_airlockControls[i] = m_scene.CreateMeshEntity(i == 0 ? "airlock_control_in" : i == 1 ? "airlock_control_out" : "airlock_control_room", transform,
                                                         m_app->GetMeshes().Upload(Primitives::Box({0.22f, 0.32f, 0.05f}), "airlock_control"), panel);
         Interactable interactable;
         interactable.entity = m_airlockControls[i];

@@ -451,7 +451,9 @@ CampaignState CampaignState::Begin(const std::string& campaignName, uint64_t see
     CampaignState state;
     state.name = campaignName;
     state.universeSeed = seed;
-    state.credits = 1500;
+    // Enough for ammunition and supplies, and short of the cheapest upgrade (800): an upgrade is earned with a contract or two first,
+    // never bought the moment a campaign begins (you, 2026-12-07).
+    state.credits = kStartingCredits;
     state.system = universe.Home().Packed();
     const StarSystem* home = universe.System(universe.Home());
     if (home == nullptr)

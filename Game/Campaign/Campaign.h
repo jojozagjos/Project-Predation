@@ -152,6 +152,7 @@ struct CampaignState
     double clock = 0.0;      // the campaign's own clock, seconds: what the planets turn by
     double played = 0.0;     // seconds actually played
     int64_t credits = 0;
+    static constexpr int64_t kStartingCredits = 500;
     std::map<std::string, int> components;     // special parts, by id, and how many
     std::map<std::string, int> upgrades;       // ship upgrades, by category, at which tier
     Colors colors;

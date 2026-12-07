@@ -987,13 +987,10 @@ private:
     void UpdateStowing(float dt);
     // Whether the briefing says to take it (MissionPlan::KitWanted, for the site ordered): the locker picks and marks it.
     bool KitWanted(ItemId item) const;
-    // The briefing in a campaign (FIX 753; PredationGameBriefing.cpp): it comes in once the ship is over somewhere with work, plays on
-    // the briefing room's screens when somebody goes in, and the shuttle does not go down until it has -- or everybody has voted to go
-    // without it (`m_skipVotes`, a bit a player).
+    // The briefing in a campaign (FIX 753; PredationGameBriefing.cpp): it comes in once the ship is over somewhere with work and plays
+    // on the briefing room's screens when somebody starts it. Watching it is up to the crew: the shuttle does not wait for it, and
+    // there is nothing to press to skip it (you, 2026-12-07).
     void UpdateCampaignBriefing();
-    bool BriefingWatched() const;
-    void VoteSkipBriefing(uint8_t player);
-    uint8_t m_skipVotes = 0;
     // Why something cannot be taken: hands full with something big, or no room on the belt.
     std::string NoRoomFor(ItemId item) const;
     // The belt as long as the Webbing upgrade makes it (six slots, and one or two more): kept so as the campaign goes.
@@ -1209,8 +1206,6 @@ private:
         // next tier fitted (a = the upgrade).
         BuyGood,
         FitUpgrade,
-        // The briefing (FIX 753): a vote to go down without it (a = 1).
-        SkipBriefing,
         // Research (FIX 739): one of a sample in the hold studied (a = its row on the terminal's CARGO page).
         StudySample,
         // The Fabricator (Phase 8): one of a sample in the hold made into supplies (a = its row on the CARGO page).
@@ -1261,7 +1256,7 @@ private:
     void ApplyTerminalEvent(const WorldEventMessage& event);
     // The boarding door's controls, inside and out.
     void BuildAirlockControls();
-    Entity m_airlockControls[2];
+    Entity m_airlockControls[ShipMap::kAirlockControls];
     // What a plotted course is to, in a few words ("KEPLER-91 IV"); empty for none.
     std::string PlanName();
     // The sky's part of the scene's environment -- its light, air, stars and what hangs in it -- for going over from one sky to

@@ -113,15 +113,22 @@ public:
     // The outside for a look, in the ship's frame. The stage's has no rooms inside it, so it is filled: a dark core in every
     // section, the boarding door's hatch shut, and lit glass in the cockpit's windows -- or every gap in it was a hole to the sky.
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
-    // The boarding door's hatch, in the ops room's port wall.
+    // The boarding airlock (you, 2026-11-09: interlocked): a small chamber against the ops room's port wall, the hatch in the hull
+    // its outer door and a sliding door from the ops room its inner one. Only one is ever open: either opens only once the other
+    // is all the way shut. Asked open (`open`) the outer is wanted open and the inner shut; asked shut, the other way round -- so
+    // aboard, the inner stands open. (The ship sets down only at outposts, which always have air: there is nothing to cycle yet.)
     static ModelAsset AirlockModel();
-    // Asked open or shut; it slides there (UpdateAirlock), solid only when shut -- and, shutting, it goes back open while
-    // anybody is in the doorway (`blocked`), as a door with a sensor does, rather than shutting on them.
+    static ModelAsset AirlockInnerModel();
     void SetAirlockOpen(Scene& scene, MeshLibrary& meshes, bool open);
-    void UpdateAirlock(Scene& scene, MeshLibrary& meshes, float dt, bool blocked);
+    // Each slides where it is asked to be, solid only when shut -- and, shutting, goes back open while anybody is in its doorway
+    // (`blocked` the outer's, `innerBlocked` the inner's) rather than shutting on them.
+    void UpdateAirlock(Scene& scene, MeshLibrary& meshes, float dt, bool blocked, bool innerBlocked);
     bool AirlockOpen() const { return m_airlockOpen; }
-    // Where the door's controls are: inside on the wall aft of it, and outside on the hull beside it.
-    CinePose AirlockControl(bool inside) const;
+    // Where its controls are: 0 in the chamber, aft of the hatch; 1 outside on the hull beside it; 2 in the ops room beside the
+    // inner door.
+    static constexpr int kAirlockControls = 3;
+    CinePose AirlockControl(int which) const;
+    static bool InInnerDoorway(const glm::vec3& point);
 
     // The shuttle bay is a sealed compartment (you, 2026-12-07: the shuttle leaving must never open the ship to space). A pressure
     // door in each of its bulkheads -- forward to the crew section, aft to the engine room -- stands open while the bay has air,
@@ -318,6 +325,9 @@ private:
     bool m_airlockOpen = false;
     bool m_airlockSolid = false;
     float m_airlockSlide = 0.0f; // 0 shut, 1 open
+    VehicleProp m_airlockInner;
+    bool m_innerSolid = false;
+    float m_innerSlide = 1.0f;
     VehicleProp m_fieldDressing;
     // The outpost's beacons: a light in each, flashing, each at its own moment.
     std::vector<Entity> m_fieldBeacons;

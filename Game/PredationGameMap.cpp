@@ -160,9 +160,6 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     case CampaignAction::FitUpgrade:
     case CampaignAction::StudySample:
     case CampaignAction::MakeSupply: return DoTerminalAction(player, action, a, b);
-    case CampaignAction::SkipBriefing:
-        VoteSkipBriefing(player);
-        return true;
     default: break;
     }
     const StarSystem* system = CurrentSystem();
@@ -694,14 +691,18 @@ void PredationGame::UpdateTravel(float dt)
         m_travelSeen = true;
     }
     UpdateShipGround();
-    m_ship.UpdateAirlock(m_scene, m_app->GetMeshes(), dt, DoorwayBlocked());
+    m_ship.UpdateAirlock(m_scene, m_app->GetMeshes(), dt, DoorwayBlocked(), DoorwayBlocked(&ShipMap::InInnerDoorway));
     m_ship.UpdateFittings(m_scene, m_app->GetMeshes(), dt);
-    for (const Entity control : m_airlockControls)
+    // The airlock's controls each say what pressing it does. One door is open at a time: open is the hatch open (and the inner door
+    // shut), shut is the other way round. In the chamber it swaps them; outside, the hatch; in the ops room, only the inner door's
+    // opening (shutting it would open the hatch).
+    for (int i = 0; i < ShipMap::kAirlockControls; ++i)
     {
-        if (Interactable* door = m_interactions.Find(control))
+        if (Interactable* door = m_interactions.Find(m_airlockControls[i]))
         {
-            door->enabled = m_map == MapChoice::Ship && !m_cine.Active() && (ShipLanded() || m_campaign.doorOpen);
-            door->verb = m_campaign.doorOpen ? "Close" : "Open";
+            const bool can = m_map == MapChoice::Ship && !m_cine.Active() && (ShipLanded() || m_campaign.doorOpen);
+            door->enabled = can && (i != 2 || m_campaign.doorOpen);
+            door->verb = i == 0 ? (m_campaign.doorOpen ? "Open the inner door" : "Open the hatch") : i == 1 ? (m_campaign.doorOpen ? "Close" : "Open") : "Open";
         }
     }
     if (Interactable* helm = m_interactions.Find(m_helm))

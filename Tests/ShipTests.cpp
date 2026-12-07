@@ -218,6 +218,49 @@ TEST_CASE("The shuttle bay is sealed before its air is pumped out, and nobody is
     CHECK(through());
 }
 
+TEST_CASE("The boarding airlock never has both its doors open", "[ship][airlock]")
+{
+    // You, 2026-11-09: the airlock interlocked -- the inner door shut before the outer opens, and the other way round.
+    Aboard aboard;
+    ShipMap& ship = aboard.ship;
+    const auto clear = [&](const glm::vec3& from, const glm::vec3& towards, float length)
+    { return !aboard.physics.RayCast(ShipMap::ToWorld(from), towards, length).hit; };
+    // Through the inner door, from the ops room into the chamber; and through the hatch, from the chamber out.
+    const auto innerOpen = [&]() { return clear({-1.2f, 1.3f, -6.9f}, {-1.0f, 0.0f, 0.0f}, 1.4f); };
+    const auto outerOpen = [&]() { return clear({-2.9f, 1.3f, -6.9f}, {-1.0f, 0.0f, 0.0f}, 1.4f); };
+    bool both = false;
+    const auto run = [&](float seconds, bool blocked, bool innerBlocked)
+    {
+        for (float t = 0.0f; t < seconds; t += 1.0f / 30.0f)
+        {
+            ship.UpdateAirlock(aboard.scene, aboard.meshes, 1.0f / 30.0f, blocked, innerBlocked);
+            both = both || (innerOpen() && outerOpen());
+        }
+    };
+    // Aboard: the inner door open, the hatch shut.
+    run(2.0f, false, false);
+    CHECK(innerOpen());
+    CHECK_FALSE(outerOpen());
+    // Asked open: the inner shuts first, then the hatch opens.
+    ship.SetAirlockOpen(aboard.scene, aboard.meshes, true);
+    run(3.0f, false, false);
+    CHECK_FALSE(innerOpen());
+    CHECK(outerOpen());
+    // And back.
+    ship.SetAirlockOpen(aboard.scene, aboard.meshes, false);
+    run(3.0f, false, false);
+    CHECK(innerOpen());
+    CHECK_FALSE(outerOpen());
+    // Somebody standing in the inner doorway: it does not shut on them, so the hatch waits.
+    ship.SetAirlockOpen(aboard.scene, aboard.meshes, true);
+    run(3.0f, false, true);
+    CHECK(innerOpen());
+    CHECK_FALSE(outerOpen());
+    run(3.0f, false, false);
+    CHECK(outerOpen());
+    CHECK_FALSE(both);
+}
+
 TEST_CASE("No two parts of a vehicle share a surface facing the same way, which would flicker", "[ship][vehicle]")
 {
     // Two faces in one plane, facing the same way and overlapping, are drawn in whichever order the depth test happens to

@@ -1,3 +1,4 @@
+#include "Game/Campaign/Armoury.h"
 #include "Game/Campaign/Campaign.h"
 #include "Game/Campaign/Contracts.h"
 #include "Game/Campaign/Difficulty.h"
@@ -9,7 +10,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 
+#include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <set>
 
 using namespace pred;
@@ -345,4 +348,26 @@ TEST_CASE("A contract taken on and the crew lost fails, unpaid; one only offered
     CHECK(Contracts::OpenAt(campaign, 5, 1, 0) == nullptr);
     CHECK(Contracts::Complete(campaign, 5, 1, 0) == nullptr);
     CHECK(campaign.credits == 100);
+}
+
+TEST_CASE("A new campaign cannot buy an upgrade straight away", "[campaign][armoury]")
+{
+    // You, 2026-12-07: the player should not start with enough credits to do an upgrade at once.
+    ArmouryRules armoury;
+    REQUIRE(armoury.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "armoury.json"));
+    int64_t cheapest = std::numeric_limits<int64_t>::max();
+    for (const ArmouryRules::Upgrade& upgrade : armoury.Upgrades())
+    {
+        REQUIRE_FALSE(upgrade.tiers.empty());
+        cheapest = std::min(cheapest, upgrade.tiers.front().cost);
+    }
+    CHECK(CampaignState::kStartingCredits < cheapest);
+    // And still enough for a pack of anything always on the shelf.
+    for (const ArmouryRules::Good& good : armoury.Goods())
+    {
+        if (good.always)
+        {
+            CHECK(good.price <= CampaignState::kStartingCredits);
+        }
+    }
 }

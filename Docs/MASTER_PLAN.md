@@ -572,11 +572,13 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   warning lights and the hiss of it, a gauge falling -- and only then do the floor doors open and the shuttle drops out.
   Coming back: in through the floor doors, they shut, the bay fills with air again, and only then does the pressure door
   unlock. The bay sized for the reworked shuttle.
-- **The boarding airlock interlocked (you, 2026-11-09):** the inner door shut before the outer opens, and the other way round,
+- ✅ **The boarding airlock interlocked (you, 2026-11-09; built 2026-12-07, FIX 925 -- a chamber in the ops room for now, laid out again with the new rooms):** the inner door shut before the outer opens, and the other way round,
   and it cycles where the air outside is not breathable.
 - **Then the shuttle:** a new model and a real inside -- cockpit ahead, cabin and hold behind, a bit bigger than now, still four
   seats -- its screen's details reworked, and its own small airlock at the back so its cabin is not opened to an airless or
   poisonous site either.
+  - *Its back door worked by hand (you, 2026-12-07):* the ramp at the back is opened and shut by the crew, not by itself -- a
+    control by it inside and out -- and the shuttle will not take off from a site, nor leave the ship, until it is shut.
 - Later ships (bigger, more sections: armoury, lab, workshop) come after, as upgrades.
 - **Big ships, never inconvenient (you, 2026-12-07):** later ships get very big, but never tiresome to live in -- short routes
   between the rooms used most (cockpit, gear room, bay), lifts and ladders where there are decks, the contract terminal and
@@ -601,6 +603,9 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
     light and a maker's strip, mounted on a bracket or set into the panel it belongs to -- dark glass with a faint reflection
     when it is off or dim, the picture slightly inset and glowing with a soft edge, a fine pixel and scan-line texture close
     up. One housing used by every screen in the game (ship, shuttle, outposts, sites) so they all improve together.
+- **Every ship cutscene reworked (you, 2026-12-07: "rework all ship cutscenes, like entering the planet"):** taking off,
+  leaving the pad, arriving in orbit, going into a world's air, landing, the shuttle's launch and docking -- each filmed again
+  against the new hull, with the weight below.
 - **Ship flying improved (you, 2026-12-07):** the filmed flights (leaving the pad, arriving in orbit, entry, landing) given
   weight: a slow spool-up and lift with the legs unloading, the hull settling and swaying under thrust, engine glow and heat
   shimmer, dust and debris thrown off the pad, a camera that follows with lag and a little shake rather than sitting rigid,

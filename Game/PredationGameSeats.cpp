@@ -441,9 +441,9 @@ bool PredationGame::ReadyToLaunch() const
         everybody += remote.alive ? 1 : 0;
         seated += remote.alive && Seated(remote.id) ? 1 : 0;
     }
-    // (And the briefing watched, or voted past: FIX 753.)
+    // (Not waiting for the briefing: watching it is up to the crew -- you, 2026-12-07.)
     return m_map == MapChoice::Ship && m_shipReady && !m_cine.Active() && everybody > 0 && seated == everybody &&
-           Travel::SecondsToOver(m_campaign) <= 0.0f && BriefingWatched();
+           Travel::SecondsToOver(m_campaign) <= 0.0f;
 }
 
 void PredationGame::UpdateBayLaunch(float dt)
