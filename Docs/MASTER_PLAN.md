@@ -544,12 +544,30 @@ without it. Proposal (best for play, for you to confirm):
 
 ---
 
-## Phase 10 -- The ship grows
+## Phase 10 -- The ship and the shuttle reworked (you, 2026-12-07: ship first, then the shuttle)
 
-- New sections along the spine with upgrades (armoury first, then lab, workshop); the ship's inside dressed to match
-  (lived-in crew quarters, the mess, equipment).
-- **The airlock shuts (you, 2026-11-09):** when the ships are redone, the boarding airlock works as one -- the inner door shut
-  before the outer opens, and the other way round -- so the ship's air is not let out each time the door is opened, as it is now.
+**Your answers (2026-12-07):** the ship before the shuttle, so the shuttle fits inside it; there will be several kinds of ship
+and this one is the worst -- the starter, not meant to be nice; everything must make sense and be realistic (the shuttle
+leaving must never open the ship to space); the shuttle's flights stay automatic; the rest left to me.
+
+**My picks:**
+- **The starter ship:** a cramped, second-hand contractor hauler -- one deck, about the length it is now, worn paint, patched
+  plates, exposed pipes and cable trays, CIRRA stencils. Every later ship is a step up from it, so it is built so more ship
+  models can be added: its rooms, doors, seats, screens and anchors read from the model, not written into the code.
+- **Outside:** a new modelled hull (Blender, as the suit is), the drive and sensor upgrades still showing on it, landing legs
+  and the boarding stair as now. The filmed ship flights kept, re-checked against the new hull.
+- **Inside:** every room modelled and lived in -- cockpit, ops room, bunks, gear room, galley, engine room.
+- **The bay is a sealed compartment (your note):** behind an interlocked pressure door from the crew section. To launch: everybody
+  in the shuttle, the pressure door shuts and locks, the bay is pumped down -- its air pumped back into tanks, not let out,
+  warning lights and the hiss of it, a gauge falling -- and only then do the floor doors open and the shuttle drops out.
+  Coming back: in through the floor doors, they shut, the bay fills with air again, and only then does the pressure door
+  unlock. The bay sized for the reworked shuttle.
+- **The boarding airlock interlocked (you, 2026-11-09):** the inner door shut before the outer opens, and the other way round,
+  and it cycles where the air outside is not breathable.
+- **Then the shuttle:** a new model and a real inside -- cockpit ahead, cabin and hold behind, a bit bigger than now, still four
+  seats -- its screen's details reworked, and its own small airlock at the back so its cabin is not opened to an airless or
+  poisonous site either.
+- Later ships (bigger, more sections: armoury, lab, workshop) come after, as upgrades.
 
 ---
 
