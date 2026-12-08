@@ -194,7 +194,9 @@ set(PRED_GAME_SOURCES
     World/Particles.cpp
     World/Splashes.h
     World/Splashes.cpp
+    World/ShipLayout.h
     World/ShipMap.h
+    World/ShipLayout.cpp
     World/ShipMap.cpp
     World/KestrelStation.cpp
     World/Outpost.cpp

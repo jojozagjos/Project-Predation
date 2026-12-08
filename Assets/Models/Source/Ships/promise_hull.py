@@ -230,8 +230,8 @@ for sgn in (-1.0, 1.0):
             s.turned_box("radiator_fin", ((x0 + x1) / 2, 6.36, z0 + 0.3 + k * 0.28), (x1 - x0 - 0.18, 0.2, 0.03), 0.0, frame, pitch=40.0)
 s.box("mast", (-0.08, 3.7, -8.08), (0.08, 5.55, -7.92), frame)
 s.box("fx_mast_light", (-0.1, 5.55, -8.1), (0.1, 5.7, -7.9), red)
-for x, z, h in ((-2.4, -2.0, 1.4), (2.6, 0.5, 1.0), (-3.0, 21.0, 1.2)):
-    y = 3.35 if z < 3 or z > 20 else 6.2
+for x, z, h in ((-2.4, -2.0, 1.4), (2.6, 0.5, 1.0)):
+    y = 3.35
     s.cyl("whip", (x, y + h / 2, z), 0.018, h, "y", frame, segments=6)
     s.cyl("whip_base", (x, y + 0.05, z), 0.07, 0.1, "y", frame, segments=10)
 

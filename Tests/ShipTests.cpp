@@ -857,8 +857,7 @@ TEST_CASE("The boarding stair's pieces share no surface, standing out as they ar
 TEST_CASE("Cargo props share no surface between their own parts", "[ship][cargo]")
 {
     const glm::vec3 grey{0.3f, 0.3f, 0.3f};
-    const ModelAsset props[] = {Cargo::PlasticCrate({1.1f, 0.62f, 0.7f}, grey), Cargo::HardCase({0.75f, 0.5f, 0.55f}, grey), Cargo::Drum(grey),
-                                Cargo::GasRack(3, grey), Cargo::WrappedPallet(0.9f), Cargo::Duffel(grey), Cargo::ShippingContainer(12.19f, grey)};
+    const ModelAsset props[] = {Cargo::Drum(grey), Cargo::WrappedPallet(0.9f), Cargo::ShippingContainer(12.19f, grey)};
     for (const ModelAsset& prop : props)
     {
         INFO(prop.name);

@@ -66,7 +66,7 @@ std::map<std::string, T> ReadMap(const nlohmann::json& object, const char* key)
 // The keys this version reads; everything else at the top level is kept in `extra`.
 const std::set<std::string>& KnownKeys()
 {
-    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits",     "components",
+    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship",     "components",
                                              "upgrades", "colors",  "location",      "travel", "known",   "regionChanges",
                                              "log",     "nextLogId", "story",        "storyComplete", "cargo",     "stock",  "studied", "plan",
                                              "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned"};
@@ -167,6 +167,7 @@ nlohmann::json CampaignState::ToJson() const
     out["learned"] = learned;
     out["played"] = played;
     out["credits"] = credits;
+    out["ship"] = ship;
     out["components"] = components;
     out["stock"] = stock;
     out["studied"] = studied;
@@ -251,6 +252,7 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         state.learned = json.contains("learned") && json["learned"].is_object() ? json["learned"] : nlohmann::json::object();
         state.played = json.value("played", 0.0);
         state.credits = json.value("credits", int64_t{0});
+        state.ship = json.value("ship", std::string("promise"));
         state.components = ReadMap<int>(json, "components");
         state.stock = ReadMap<int>(json, "stock");
         state.studied = ReadMap<int>(json, "studied");

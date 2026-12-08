@@ -270,6 +270,9 @@ class Scene
 {
 public:
     Entity Create(std::string name = {});
+    // Every entity made from here on also written into this list, until it is set back to nothing: what a caller makes in a
+    // run of calls it did not write, to be destroyed together later (PredationGame::BuildShipControls).
+    void Record(std::vector<Entity>* into) { m_record = into; }
     void Destroy(Entity entity);
     void Clear();
 
@@ -369,6 +372,7 @@ private:
     std::vector<std::optional<MeshRenderer>> m_meshRenderers;
     std::vector<std::string> m_names;
     size_t m_aliveCount = 0;
+    std::vector<Entity>* m_record = nullptr;
 
     Environment m_environment;
 };

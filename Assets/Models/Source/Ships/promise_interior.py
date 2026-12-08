@@ -299,8 +299,6 @@ for p in range(8):
 s.socket("lamp_ceiling_0", (0.0, TOP - 0.04, -9.5))
 s.socket("lamp_ceiling_1", (0.0, TOP - 0.04, -6.0))
 cable_tray(HALF - 0.35, HALF - 0.05, TOP, -11.3, -4.2)
-pipe_run([(-HALF + 0.12, TOP - 0.12, -11.3), (-HALF + 0.12, TOP - 0.12, -8.6)], 0.05, pipe_blue)
-clamps("z", (-HALF + 0.12, TOP - 0.12, 0), [-11.0, -9.6], 0.05)
 # The boarding hatch (the game's, ShipMap): its control inside on the wall aft of it and outside on the hull, its panel by it.
 socket("hatch_control_0", (-HALF + 0.03, 1.25, -5.75), -90.0)
 socket("hatch_control_1", (-HALF - 0.25 - 0.3, 1.25, -5.85), 90.0)
@@ -345,8 +343,6 @@ for b_i, (z0, z1) in enumerate(((-3.8, -1.8), (-1.72, 0.28))):
     solid((-HALF, 0.0, z0), (-HALF + 0.97, 0.47, z1))
     solid((-HALF, 1.45, z0), (-HALF + 0.97, 1.57, z1))
 s.socket("lamp_wall_2", (-2.1, TOP - 0.14, -1.8))
-pipe_run([(-HALF + 0.1, TOP - 0.1, CREW_FRONT + 0.1), (-HALF + 0.1, TOP - 0.1, BUNK_ROOM_BACK - 0.1)], 0.045, pipe)
-clamps("z", (-HALF + 0.1, TOP - 0.1, 0), [-3.0, -1.0], 0.045)
 
 # --- The galley: a counter along the hull with a sink and a hotplate, cupboards over it either side of the porthole, a fridge,
 # a fold-down table on the aft bulkhead and two stools --------------------------------------------------------------------

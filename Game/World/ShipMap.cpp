@@ -2,7 +2,6 @@
 
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
-#include "Game/World/Cargo.h"
 #include "Game/World/KestrelStation.h"
 #include "Game/World/LevelLights.h"
 #include "Game/World/MapBuilder.h"
@@ -151,21 +150,14 @@ public:
     {
         m_map.AddBox(name, At(centre, yawDegrees), size, Laid(material));
     }
-    // A prop (Cargo) stood at `at`, turned `yawDegrees` about up: drawn, its parts gathered by what they are made of, and
-    // solid as the box round it.
-    void Prop(const char* name, const ModelAsset& prop, const glm::vec3& at, float yawDegrees)
+    // A flight of stairs, solid as it is shaped (FacilityMap's are made the same way).
+    void Stairs(const char* name, const ShipLayout::Flight& flight, const Material& material)
     {
-        for (const auto& [material, mesh] : Cargo::Drawn(prop))
-        {
-            m_map.AddMesh(name, At(at, yawDegrees), mesh, material, false);
-        }
-        glm::vec3 lo;
-        glm::vec3 hi;
-        Cargo::Bounds(prop, lo, hi);
-        const glm::vec3 middle = glm::angleAxis(glm::radians(yawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)) * ((lo + hi) * 0.5f);
-        const BodyHandle body = m_physics.CreateBox(glm::max((hi - lo) * 0.5f, glm::vec3(0.01f)), At(at + middle, yawDegrees), BodyMotion::Static);
-        m_physics.SetOverlapGroup(body, m_group);
-        m_bodies.push_back(body);
+        Transform transform;
+        transform.position = flight.foot;
+        transform.rotation = glm::angleAxis(flight.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+        const float steps = static_cast<float>(flight.steps);
+        m_map.AddMesh(name, transform, Primitives::Stairs(flight.steps, flight.width, flight.rise / steps, flight.run / steps), Laid(material), true);
     }
     // Solid only: the glass in a window, which is not drawn, or the hull's skin outside (HullModel draws it).
     void Barrier(const glm::vec3& lo, const glm::vec3& hi)
@@ -280,6 +272,9 @@ constexpr size_t kFieldLamps = Outpost::kMaxLamps;
 constexpr Opening kSideWindow{-16.3f, -13.0f, 1.0f, 2.1f};
 // The two screens on the ops room's forward wall, either side of the door.
 constexpr float kScreenWidth = 2.4f;
+
+void BayDressing(Builder& b);
+void HatchFrame(Builder& b, const glm::vec3& shift);
 
 void BuildStructure(Builder& b)
 {
@@ -399,6 +394,89 @@ void BuildStructure(Builder& b)
         const float x0 = side < 0.0f ? -bayOuter : kBayHalf;
         const float x1 = side < 0.0f ? -kBayHalf : bayOuter;
         b.Solid("ship_bay_wall", {x0, 0.0f, kBayFront}, {x1, kBayTop, kBayBack}, kBayWall);
+    }
+    BayDressing(b);
+}
+
+// A later ship's rooms, as Builder builds them from its model's markers (ShipLayout), finished in its own way (ShipStyle): the walls,
+// the floors and ceilings, glass in the windows, frames round the doorways, and the flights of stairs.
+void BuildLayout(Builder& b, const ShipLayout& layout, const ShipStyle& style)
+{
+    const auto painted = [&](const glm::vec3& colour)
+    {
+        return style.wallWear > 0.0f ? Surfaces::ApplyWorn(Material::Diffuse(colour, 0.75f), style.wallSurface, style.wallMetres, style.wallWear)
+                                     : Surfaces::Apply(Material::Diffuse(colour, 0.8f), style.wallSurface, style.wallMetres, style.wallKeep);
+    };
+    const Material wall = painted(style.wall);
+    const Material bayWall = Surfaces::Apply(Material::Diffuse(style.bayWall, 0.8f), "bay_panel", 8.0f, 0.2f);
+    const Material deck = Surfaces::Apply(Material::Diffuse(style.deck, 0.9f), style.deckSurface, style.deckMetres, style.deckKeep);
+    const Material bayDeck = Surfaces::Apply(kBayDeck, "deck_plate", 1.6f, 0.6f);
+    const Material ceiling = painted(style.ceiling);
+    const Material frame = Surfaces::Apply(Material::Metal(style.frame, 0.55f), "hull_dark", 2.0f, 0.3f);
+    for (const ShipLayout::Wall& piece : layout.Walls())
+    {
+        b.Solid(piece.bay ? "ship_bay_wall" : "ship_wall", piece.min, piece.max, piece.bay ? bayWall : wall);
+    }
+    for (const ShipLayout::Slab& slab : layout.Slabs())
+    {
+        b.Solid(slab.floor ? "ship_deck" : "ship_roof", slab.min, slab.max, slab.floor ? (slab.bay ? bayDeck : deck) : ceiling);
+    }
+    for (const ShipLayout::Box& window : layout.windows)
+    {
+        b.Barrier(window.min, window.max);
+    }
+    // A frame round each doorway on both faces of its wall (the hatch's is its own: HatchFrame).
+    for (const ShipLayout::Box& door : layout.doors)
+    {
+        if (door.name == "door_hatch")
+        {
+            continue;
+        }
+        const glm::vec3 size = door.max - door.min;
+        const bool acrossZ = size.z <= size.x; // its wall runs along x, and it is walked through along z
+        const float a0 = acrossZ ? door.min.x : door.min.z;
+        const float a1 = acrossZ ? door.max.x : door.max.z;
+        const float top = door.max.y;
+        for (const float face : {acrossZ ? door.min.z : door.min.x, acrossZ ? door.max.z : door.max.x})
+        {
+            const float out = face == (acrossZ ? door.min.z : door.min.x) ? -0.03f : 0.03f;
+            const float f0 = std::min(face, face + out);
+            const float f1 = std::max(face, face + out);
+            const auto piece = [&](float u0, float u1, float y0, float y1)
+            {
+                if (acrossZ)
+                {
+                    b.Shape("ship_door_frame", {u0, y0, f0}, {u1, y1, f1}, frame);
+                }
+                else
+                {
+                    b.Shape("ship_door_frame", {f0, y0, u0}, {f1, y1, u1}, frame);
+                }
+            };
+            piece(a0 - 0.14f, a0 + 0.02f, door.min.y, top + 0.14f);
+            piece(a1 - 0.02f, a1 + 0.14f, door.min.y, top + 0.14f);
+            piece(a0 + 0.02f, a1 - 0.02f, top - 0.02f, top + 0.14f);
+        }
+        // A pressure door's slot, dark in the doorway's port side, that it slides into.
+        if (door.name.rfind("door_pressure", 0) == 0)
+        {
+            b.Decal("ship_door_slot", {-kDoorHalf - 0.002f, 0.0f, door.min.z + 0.03f}, {-kDoorHalf + 0.004f, kDoorTop + 0.05f, door.max.z - 0.03f},
+                    Glow(glm::vec3(0.02f), 0.0f));
+        }
+    }
+    const Material treads = Surfaces::Apply(Material::Metal(style.frame * 1.3f, 0.6f), "metal_grate", 0.8f, 0.5f);
+    for (const ShipLayout::Flight& flight : layout.flights)
+    {
+        b.Stairs("ship_stairs", flight, treads);
+    }
+}
+
+// The bay's own: ribs down its walls and girders over it, hazard paint round its floor doors and the shaft under them lined, and the
+// pressure doors' frames on both faces of their bulkheads -- the same bay in every ship, the shuttle being the same.
+void BayDressing(Builder& b)
+{
+    for (const float side : {-1.0f, 1.0f})
+    {
         for (float z = kBayFront + 2.0f; z < kBayBack - 1.0f; z += 3.5f)
         {
             const float r0 = side < 0.0f ? -kBayHalf : kBayHalf - 0.2f;
@@ -427,76 +505,20 @@ void BuildStructure(Builder& b)
     b.Shape("ship_bay_shaft", {kDoorsHalfX, -0.9f, kDoorsFront}, {kDoorsHalfX + 0.05f, -kSlab, kDoorsBack}, kHullDark);
 }
 
-// What the rooms have in them that is the game's own rather than the fittings' model: the airlock's chamber walls and its lamp,
-// and the loose things -- the cargo in the bay, the bags and the footlocker in the bunk room -- each a prop (Cargo), solid.
-void BuildRooms(Builder& b)
+// The hatch's frame inside, and the slot it slides aft into (HatchModel), dark in the doorway's aft side; the door's lamp over it.
+// Where the starter has its hatch, moved as far as this kind of ship's is from it (`shift`).
+void HatchFrame(Builder& b, const glm::vec3& shift)
 {
-    // The hatch's frame inside, and the slot it slides aft into (HatchModel), dark in the doorway's aft side.
-    {
-        const float from = KestrelStation::kAirlockFrom;
-        const float to = KestrelStation::kAirlockTo;
-        b.Shape("ship_door_frame", {-kHalf, 0.0f, from - 0.14f}, {-kHalf + 0.03f, kDoorTop + 0.14f, from + 0.02f}, kFrame);
-        b.Shape("ship_door_frame", {-kHalf, 0.0f, to - 0.02f}, {-kHalf + 0.03f, kDoorTop + 0.14f, to + 0.14f}, kFrame);
-        b.Shape("ship_door_frame", {-kHalf, kDoorTop - 0.02f, from + 0.02f}, {-kHalf + 0.03f, kDoorTop + 0.14f, to - 0.02f}, kFrame);
-        b.Decal("ship_door_slot", {-kHalf - kWallT + 0.02f, 0.0f, to - 0.004f}, {-kHalf - 0.02f, kDoorTop + 0.01f, to + 0.002f}, Glow(glm::vec3(0.02f), 0.0f));
-    }
-    // The door's lamp over the hatch.
-    b.Decal("ship_hatch_lamp", {-kHalf + 0.03f, kDoorTop + 0.2f, KestrelStation::kAirlockFrom + 0.45f}, {-kHalf + 0.05f, kDoorTop + 0.28f,
-                                                                                                   KestrelStation::kAirlockTo - 0.45f},
+    const float from = KestrelStation::kAirlockFrom;
+    const float to = KestrelStation::kAirlockTo;
+    const float x = -kHalf;
+    b.Shape("ship_door_frame", shift + glm::vec3(x, 0.0f, from - 0.14f), shift + glm::vec3(x + 0.03f, kDoorTop + 0.14f, from + 0.02f), kFrame);
+    b.Shape("ship_door_frame", shift + glm::vec3(x, 0.0f, to - 0.02f), shift + glm::vec3(x + 0.03f, kDoorTop + 0.14f, to + 0.14f), kFrame);
+    b.Shape("ship_door_frame", shift + glm::vec3(x, kDoorTop - 0.02f, from + 0.02f), shift + glm::vec3(x + 0.03f, kDoorTop + 0.14f, to - 0.02f), kFrame);
+    b.Decal("ship_door_slot", shift + glm::vec3(x - kWallT + 0.02f, 0.0f, to - 0.004f), shift + glm::vec3(x - 0.02f, kDoorTop + 0.01f, to + 0.002f),
+            Glow(glm::vec3(0.02f), 0.0f));
+    b.Decal("ship_hatch_lamp", shift + glm::vec3(x + 0.03f, kDoorTop + 0.2f, from + 0.45f), shift + glm::vec3(x + 0.05f, kDoorTop + 0.28f, to - 0.45f),
             Glow({1.0f, 0.45f, 0.12f}, 2.0f));
-    // In the bunk room: two kitbags on the floor and a footlocker against the forward bulkhead.
-    b.Prop("ship_bag", Cargo::Duffel({0.17f, 0.19f, 0.12f}), {-2.0f, 0.0f, -0.05f}, 84.0f);
-    b.Prop("ship_bag", Cargo::Duffel({0.08f, 0.1f, 0.16f}), {-1.55f, 0.0f, 0.1f}, 97.0f);
-    b.Prop("ship_footlocker", Cargo::HardCase({1.0f, 0.45f, 0.7f}, {0.14f, 0.16f, 0.1f}), {-1.65f, 0.0f, -3.45f}, 0.0f);
-
-    // --- The bay: cargo against the walls aft, out of the way of the doors ------------------------------------------------
-    // Crates stacked against the wall aft to port, a hard case in front of them; drums and a rack of gas bottles to starboard.
-    b.Prop("ship_crate", Cargo::PlasticCrate({1.1f, 0.62f, 0.7f}, {0.2f, 0.23f, 0.15f}), {-kBayHalf + 0.4f, 0.0f, kBayBack - 0.65f}, 90.0f);
-    b.Prop("ship_crate", Cargo::PlasticCrate({1.1f, 0.62f, 0.7f}, {0.12f, 0.13f, 0.14f}), {-kBayHalf + 0.4f, 0.632f, kBayBack - 0.68f}, 92.0f);
-    b.Prop("ship_case", Cargo::HardCase({0.75f, 0.5f, 0.55f}, {0.1f, 0.11f, 0.1f}), {-kBayHalf + 0.38f, 0.0f, kBayBack - 1.75f}, 90.0f);
-    b.Prop("ship_drum", Cargo::Drum({0.06f, 0.12f, 0.3f}), {kBayHalf - 0.38f, 0.0f, kBayBack - 0.35f}, 20.0f);
-    b.Prop("ship_drum", Cargo::Drum({0.06f, 0.12f, 0.3f}), {kBayHalf - 0.38f, 0.0f, kBayBack - 0.96f}, 75.0f);
-    b.Prop("ship_gas", Cargo::GasRack(2, {0.1f, 0.3f, 0.12f}), {kBayHalf - 0.25f, 0.0f, kBayBack - 1.65f}, -90.0f);
-}
-
-// The ship's lamps, where its fittings' model has them (sockets lamp_ceiling_..., lamp_wall_..., lamp_flood_...): each lighting
-// the room it is in -- the smallest of the deck's rooms round it -- and no further; the bay's floods kept (bayFloods), to light
-// down through its floor doors while they hang open.
-void BuildLamps(Scene& scene, MeshLibrary& meshes, LevelLights& lights, const ModelAsset& fittings, std::vector<int>& bayFloods)
-{
-    bayFloods.clear();
-    const std::vector<glm::vec4> rooms = ShipMap::DeckPlan(0);
-    for (const ModelSocket& socket : fittings.sockets)
-    {
-        const bool ceiling = socket.name.rfind("lamp_ceiling", 0) == 0;
-        const bool wall = socket.name.rfind("lamp_wall", 0) == 0;
-        const bool flood = socket.name.rfind("lamp_flood", 0) == 0;
-        if (!ceiling && !wall && !flood)
-        {
-            continue;
-        }
-        const glm::vec3 at = socket.position;
-        glm::vec4 room{-kHalf, kNose, kHalf, kStern};
-        float smallest = 1.0e9f;
-        for (const glm::vec4& r : rooms)
-        {
-            const float area = (r.z - r.x) * (r.w - r.y);
-            if (at.x >= r.x && at.x <= r.z && at.z >= r.y && at.z <= r.w && area < smallest)
-            {
-                smallest = area;
-                room = r;
-            }
-        }
-        const float top = flood ? kBayTop : kTop;
-        const LightKind kind = flood ? LightKind::Flood : wall ? LightKind::Wall : LightKind::Ceiling;
-        const float range = flood ? 14.0f : wall ? 6.0f : 7.5f;
-        const int index = lights.Add(scene, meshes, kind, LightMood::Steady, kOrigin + at, {0.0f, -1.0f, 0.0f}, 0, 0, range);
-        lights.Bound(index, kOrigin + glm::vec3(room.x, -0.05f, room.y), kOrigin + glm::vec3(room.z, top, room.w));
-        if (flood)
-        {
-            bayFloods.push_back(index);
-        }
-    }
 }
 
 // --- The outside --------------------------------------------------------------------------------------------------
@@ -586,6 +608,31 @@ std::shared_ptr<const ModelAsset> ShipModel(const std::string& name)
     return model;
 }
 
+// The kind of ship it is (ShipMap::SetKind), and each later kind's rooms as its model lays them out, read once.
+const ShipKind* g_kind = &kShipKinds[0];
+
+const ShipLayout* LayoutOf(const ShipKind& kind)
+{
+    if (kind.starter)
+    {
+        return nullptr;
+    }
+    static std::map<std::string, ShipLayout> read;
+    const auto found = read.find(kind.id);
+    if (found != read.end())
+    {
+        return &found->second;
+    }
+    return &(read[kind.id] = ShipLayout::Read(*ShipModel(kind.interiorModel)));
+}
+
+// How far this kind's boarding hatch is from where the starter has it: the hatch, its frame and the stair under it moved by that.
+glm::vec3 HatchShift()
+{
+    const ShipLayout* layout = LayoutOf(*g_kind);
+    return layout != nullptr ? layout->hatchShift : glm::vec3(0.0f);
+}
+
 // Whether a part of the hull's model is on the ship with this look (its name's start: "driveN_" at drive tier N and up,
 // "driveltN_" under it, "sensorsN_" at sensor tier N and up), and its name without that.
 bool ShownForLook(std::string& name, const ShipHullLook& look)
@@ -623,7 +670,7 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
     // boarding door's linings and the stair's slot, the legs' pods, and on the stage the rooms' dark core, lit glass and the hatch.
     ModelAsset model;
     model.name = "ship_hull";
-    for (const ModelPart& from : ShipModel(kStarterShip.hullModel)->parts)
+    for (const ModelPart& from : ShipModel(g_kind->hullModel)->parts)
     {
         std::string partName = from.name;
         // ("stage_": only on the stage, where there are no rooms behind it -- the windscreen's lit glass.)
@@ -662,6 +709,8 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
     const float outer = kHalf + kWallT;
     const float bayOuter = kBayHalf + kWallT;
     const float skinX = -(outer + 0.25f); // the body's side, where the door is (the model's)
+    const glm::vec3 shift = HatchShift();
+    const size_t liningFrom = model.parts.size();
     {
         // The boarding door's opening lined, the skin to the wall, its sill a block of its own; the stair's slot under it dark
         // inside, its roof and floor and ends, and at its back (in the floor, where nothing of the rooms is) a wall the stair goes
@@ -689,10 +738,19 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         HullBox(model, name("door_frame"), {skinX - 0.06f, kStairSlotTop + 0.015f, doorTo}, {skinX + 0.02f, kDoorTop + 0.22f, doorTo + 0.12f}, accent, 0.6f);
         HullBox(model, name("door_frame"), {skinX - 0.065f, kDoorTop + 0.105f, doorFrom + 0.005f}, {skinX + 0.025f, kDoorTop + 0.235f, doorTo - 0.005f}, accent,
                 0.6f);
+        // (Where this kind has its hatch.)
+        for (size_t i = liningFrom; i < model.parts.size(); ++i)
+        {
+            model.parts[i].position += shift;
+        }
         // The windows' and the portholes' openings lined, the skin to the wall, so nothing is seen past their edges: inside the
         // opening (back to back with the skin's and the wall's own edges there, never in a plane with one facing the same way).
         for (const float s : {-1.0f, 1.0f})
         {
+            if (!g_kind->starter)
+            {
+                break; // (a later kind's windows are lined in its model)
+            }
             const float x0 = s < 0.0f ? skinX + 0.003f : outer;
             const float x1 = s < 0.0f ? -outer : -skinX - 0.003f;
             const auto line = [&](const Opening& o)
@@ -714,7 +772,26 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         }
     }
 
-    if (stage)
+    if (stage && !g_kind->starter)
+    {
+        // A later kind's rooms on the stage: a dark box for each, out to the middle of its walls (where the next one's meets it), so
+        // every window and gap in the hull shows a dark inside; its lit glass is its model's (stage_). The hatch shut.
+        const glm::vec3 coreColour{0.05f, 0.05f, 0.06f};
+        constexpr float half = ShipLayout::kWall * 0.5f;
+        for (const ShipLayout::Room& room : LayoutOf(*g_kind)->rooms)
+        {
+            const float bottom = room.low == 0 ? -kSlab + 0.05f : room.min.y - 0.02f;
+            const float top = ShipLayout::DeckFloor(room.high + 1) - 0.02f;
+            HullBox(model, name("core"), {room.min.x - half, bottom, room.min.z - half}, {room.max.x + half, top, room.max.z + half}, coreColour, 0.9f);
+        }
+        for (const ModelPart& part : HatchModel().parts)
+        {
+            model.parts.push_back(part);
+            model.parts.back().name = name(part.name.c_str());
+            model.parts.back().position += shift;
+        }
+    }
+    else if (stage)
     {
         // What the rooms are on the stage: a dark core just inside the walls -- the cockpit and crew sections, the bay, the
         // engine room, each meeting the next back to back -- so the bay doors' shaft and every other gap shows a dark inside.
@@ -930,7 +1007,7 @@ void ShipMap::UpdateHatch(Scene& scene, MeshLibrary& meshes, float dt, bool bloc
     }
     // Eased, as a heavy thing on runners moves.
     const float eased = m_hatchSlide * m_hatchSlide * (3.0f - 2.0f * m_hatchSlide);
-    m_hatch.Show(scene, Pose({0.0f, 0.0f, eased * (KestrelStation::kAirlockTo - KestrelStation::kAirlockFrom + 0.05f)}, 0.0f));
+    m_hatch.Show(scene, Pose(HatchShift() + glm::vec3(0.0f, 0.0f, eased * (KestrelStation::kAirlockTo - KestrelStation::kAirlockFrom + 0.05f)), 0.0f));
 }
 
 namespace
@@ -1094,6 +1171,35 @@ void ShipMap::UpdateBay(Scene& scene, MeshLibrary& meshes, float dt, bool blocke
     }
 }
 
+const ShipKind* FindShipKind(const std::string& id)
+{
+    for (const ShipKind& kind : kShipKinds)
+    {
+        if (id == kind.id)
+        {
+            return &kind;
+        }
+    }
+    return nullptr;
+}
+
+const ShipKind& ShipMap::Kind()
+{
+    return *g_kind;
+}
+
+const ShipLayout* ShipMap::Layout()
+{
+    return LayoutOf(*g_kind);
+}
+
+namespace
+{
+// The circuit a ship's lamps put away are on: never powered, so they give no light.
+constexpr int kParkedCircuit = 9005;
+constexpr size_t kLampPool[3] = {80, 40, 8}; // ceiling, wall, flood
+} // namespace
+
 void ShipMap::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights)
 {
     if (m_built)
@@ -1105,19 +1211,195 @@ void ShipMap::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, Le
     m_lights = lights;
     m_group = group;
     m_fieldGroup = physics.NewOverlapGroup();
+    m_meshLibrary = &meshes;
+    // The bay's warning beacons' lenses, over each pressure door on both sides of it, so the warning is seen from outside the bay too.
+    {
+        const MeshHandle lens = meshes.Upload(Primitives::Box({0.22f, 0.14f, 0.1f}), "ship_bay_beacon");
+        Material amber = Material::Diffuse({1.0f, 0.6f, 0.15f}, 0.3f);
+        amber.emissive = {0.25f, 0.12f, 0.02f};
+        for (int which = 0; which < 2; ++which)
+        {
+            float z0 = 0.0f;
+            float z1 = 0.0f;
+            PressureDoorFaces(which, z0, z1);
+            for (const float z : {z0 - 0.05f, z1 + 0.05f})
+            {
+                const Entity beacon = scene.CreateMeshEntity("ship_bay_beacon", Transform{ToWorld({0.0f, kDoorTop + 0.2f, z})}, lens, amber);
+                if (MeshRenderer* renderer = scene.GetMeshRenderer(beacon))
+                {
+                    renderer->castsShadow = false;
+                }
+                m_bayBeacons.push_back(beacon);
+            }
+        }
+    }
+    if (lights != nullptr)
+    {
+        // The lamps for its rooms, kept ready (whichever kind of ship it is puts them where it wants them: BuildKind).
+        lights->SetPowered(kParkedCircuit, false);
+        constexpr LightKind kKinds[3] = {LightKind::Ceiling, LightKind::Wall, LightKind::Flood};
+        for (int k = 0; k < 3; ++k)
+        {
+            for (size_t i = 0; i < kLampPool[k]; ++i)
+            {
+                const int index = lights->Add(scene, meshes, kKinds[k], LightMood::Steady, kOrigin, {0.0f, -1.0f, 0.0f}, kParkedCircuit);
+                lights->Park(scene, index, kParkedCircuit);
+                m_lampPool[k].push_back(index);
+            }
+        }
+        // The bay's warning beacons, one over each pressure door, shining into the bay: dark until it is sealed.
+        for (int which = 0; which < 2; ++which)
+        {
+            const float into = which == 0 ? 1.0f : -1.0f;
+            const float z = which == 0 ? kBayFront + 0.2f : kBayBack - 0.2f;
+            m_bayWarnLamps[which] = lights->AddLamp(kOrigin + glm::vec3(0.0f, kDoorTop + 0.45f, z), {0.0f, -0.45f, into}, {1.0f, 0.55f, 0.12f}, 0.0f,
+                                                    14.0f, 70.0f, 120.0f);
+            lights->Bound(m_bayWarnLamps[which], kOrigin + glm::vec3(-kBayHalf, -0.05f, kBayFront), kOrigin + glm::vec3(kBayHalf, kBayTop, kBayBack));
+        }
+        // And the outpost's, round where it stands, kept ready and aimed as each outpost has them when the ship
+        // is there, off until then. Made now, with the ship's own and before any site's, so a site rebuilt never
+        // takes them away.
+        m_fieldLamps.clear();
+        for (size_t i = 0; i < kFieldLamps; ++i)
+        {
+            m_fieldLamps.push_back(lights->AddLamp(kOrigin, {0.0f, -1.0f, 0.0f}, glm::vec3(0.0f), 0.0f, 1.0f, 60.0f, 90.0f, kSpareFieldCircuit));
+        }
+        lights->SetPowered(kFieldCircuit, false);
+        lights->SetPowered(kSpareFieldCircuit, false);
+    }
+
+    // The bay doors in its floor, and the shuttle standing on them nose forward, its ramp down aft.
+    m_bayDoors.Build(scene, meshes, &physics, Vehicles::Load("hangar_doors"), Pose({0.0f, kDeck, (kDoorsFront + kDoorsBack) * 0.5f}), group,
+                     "ship_bay_");
+    // The doors shut keep the bay's light in: none of it on the ground under the ship.
+    m_bayDoors.SetLevel(scene);
+    m_shuttle.Build(scene, meshes, &physics, Vehicles::Load("shuttle"), Pose(kShuttleHome), group, "ship_shuttle_");
+    // And a lamp lit in its cabin, which goes with it when it flies (the game moves it: ShuttleLamp).
+    CinePose cabin;
+    if (lights != nullptr && m_shuttle.Socket("lamp", cabin))
+    {
+        m_shuttleLamp = ShipSpec::AddShuttleLamp(*lights, cabin.position);
+        lights->Place(scene, m_shuttleLamp, cabin.position, glm::vec3(0.0f, -1.0f, 0.0f));
+        glm::vec3 low;
+        glm::vec3 high;
+        ShuttleCabinBounds(cabin, low, high);
+        lights->Bound(m_shuttleLamp, low, high);
+    }
+    BuildKind(scene, meshes);
+    m_built = true;
+    PRED_LOG_INFO(Gameplay, "The ship ({}): {} bodies, {} entities", g_kind->registered, m_bodies.size(), m_entities.size());
+}
+
+void ShipMap::SetKind(Scene& scene, MeshLibrary& meshes, const std::string& id)
+{
+    const ShipKind* kind = FindShipKind(id);
+    if (kind == nullptr)
+    {
+        PRED_LOG_WARN(Gameplay, "No kind of ship called {}: the {} kept", id, g_kind->id);
+        return;
+    }
+    if (kind == g_kind)
+    {
+        return;
+    }
+    g_kind = kind;
+    if (!m_built)
+    {
+        return;
+    }
+    ClearKind(scene);
+    BuildKind(scene, meshes);
+    PRED_LOG_INFO(Gameplay, "The ship is now the {} ({}): {} bodies, {} entities", g_kind->registered, g_kind->maker, m_bodies.size(), m_entities.size());
+}
+
+void ShipMap::ClearKind(Scene& scene)
+{
+    for (const Entity entity : m_entities)
+    {
+        scene.Destroy(entity);
+    }
+    m_entities.clear();
+    for (const BodyHandle body : m_bodies)
+    {
+        m_physics->DestroyBody(body);
+    }
+    m_bodies.clear();
+    if (m_meshLibrary != nullptr)
+    {
+        for (const MeshHandle mesh : m_meshes)
+        {
+            m_meshLibrary->Release(mesh);
+        }
+    }
+    m_meshes.clear();
+    m_fittings.Clear(scene, nullptr);
+    m_hull.Clear(scene, nullptr);
+    m_stageHull.Clear(scene, nullptr);
+    m_hatch.Clear(scene, m_physics);
+    for (int which = 0; which < 2; ++which)
+    {
+        for (int leg = 0; leg < 4; ++leg)
+        {
+            m_struts[which][leg].Clear(scene, nullptr);
+            m_pistons[which][leg].Clear(scene, nullptr);
+            m_feet[which][leg].Clear(scene, nullptr);
+            for (VehicleProp& door : m_podDoors[which][leg])
+            {
+                door.Clear(scene, nullptr);
+            }
+        }
+        m_stairLanding[which].Clear(scene, m_physics);
+        m_stairRamp[which].Clear(scene, m_physics);
+        m_stairFlap[which].Clear(scene, nullptr);
+        for (int side = 0; side < 2; ++side)
+        {
+            m_stairRails[which][side].Clear(scene, m_physics);
+            m_stairPosts[which][side].Clear(scene, m_physics);
+        }
+    }
+    m_stairSolid = false;
+    if (m_lights != nullptr)
+    {
+        for (const std::vector<int>& pool : m_lampPool)
+        {
+            for (const int index : pool)
+            {
+                m_lights->Park(scene, index, kParkedCircuit);
+            }
+        }
+    }
+    m_bayFloods.clear();
+    m_placements = {};
+    m_ladders.clear();
+}
+
+void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
+{
+    PhysicsWorld& physics = *m_physics;
+    const uint32_t group = m_group;
+    const ShipLayout* layout = LayoutOf(*g_kind);
     {
         MapBuilder map(scene, meshes, &physics, "ship_");
         map.BeginBatching();
-        map.Track(&m_entities, &m_bodies);
+        map.Track(&m_entities, &m_bodies, &m_meshes);
         map.SetStructure(group);
         Builder b(map, physics, group, m_bodies);
-        BuildStructure(b);
-        BuildRooms(b);
+        if (layout == nullptr)
+        {
+            BuildStructure(b);
+            HatchFrame(b, glm::vec3(0.0f));
+        }
+        else
+        {
+            BuildLayout(b, *layout, g_kind->style);
+            BayDressing(b);
+            HatchFrame(b, layout->hatchShift);
+        }
     }
     // What is in the rooms (Blender: Assets/Models/Source/Ships): drawn as it is modelled, gathered by what it is made of; solid
     // where its solid_ boxes are.
+    const std::shared_ptr<const ModelAsset> fittings = ShipModel(g_kind->interiorModel);
     {
-        const std::shared_ptr<const ModelAsset> fittings = ShipModel(kStarterShip.interiorModel);
         m_fittings.SetMerged(true);
         m_fittings.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(*fittings), Pose(glm::vec3(0.0f)), 0, "ship_fittings_");
         for (const ModelPart& part : fittings->parts)
@@ -1179,77 +1461,103 @@ void ShipMap::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, Le
         }
     }
     m_fittingsSet = false;
-    // The bay's warning beacons' lenses, over each pressure door on both sides of it, so the warning is seen from outside the bay too.
+    m_hullsFar = false;
+    m_showSet = false;
+    SetEngines(scene, m_burn);
+    SetLift(scene, m_lift);
+
+    // Its lamps, where its fittings' model has them (sockets lamp_ceiling_..., lamp_wall_..., lamp_flood_...): each lighting the room it
+    // is in and no further, in this kind's light; the bay's floods kept, to light down through its floor doors while they hang open.
+    m_bayFloods.clear();
+    m_bayLitOpen = false;
+    if (m_lights != nullptr)
     {
-        const MeshHandle lens = meshes.Upload(Primitives::Box({0.22f, 0.14f, 0.1f}), "ship_bay_beacon");
-        Material amber = Material::Diffuse({1.0f, 0.6f, 0.15f}, 0.3f);
-        amber.emissive = {0.25f, 0.12f, 0.02f};
-        for (int which = 0; which < 2; ++which)
+        size_t used[3] = {0, 0, 0};
+        const std::vector<glm::vec4> plan = DeckPlan(0);
+        for (const ModelSocket& socket : fittings->sockets)
         {
-            float z0 = 0.0f;
-            float z1 = 0.0f;
-            PressureDoorFaces(which, z0, z1);
-            for (const float z : {z0 - 0.05f, z1 + 0.05f})
+            const bool ceiling = socket.name.rfind("lamp_ceiling", 0) == 0;
+            const bool wall = socket.name.rfind("lamp_wall", 0) == 0;
+            const bool flood = socket.name.rfind("lamp_flood", 0) == 0;
+            if (!ceiling && !wall && !flood)
             {
-                const Entity beacon = scene.CreateMeshEntity("ship_bay_beacon", Transform{ToWorld({0.0f, kDoorTop + 0.2f, z})}, lens, amber);
-                if (MeshRenderer* renderer = scene.GetMeshRenderer(beacon))
+                continue;
+            }
+            const int k = flood ? 2 : wall ? 1 : 0;
+            if (used[k] >= m_lampPool[k].size())
+            {
+                PRED_LOG_WARN(Gameplay, "The {} has more lamps than are kept ready: {} left dark", g_kind->registered, socket.name);
+                continue;
+            }
+            const int index = m_lampPool[k][used[k]++];
+            const glm::vec3 at = socket.position;
+            glm::vec3 low;
+            glm::vec3 high;
+            if (layout != nullptr)
+            {
+                // Its room (the smallest round it), from its floor to its ceiling.
+                const ShipLayout::Room* room = layout->RoomAt(at);
+                low = room != nullptr ? room->min - glm::vec3(0.0f, 0.05f, 0.0f) : at - glm::vec3(3.0f);
+                high = room != nullptr ? room->max : at + glm::vec3(3.0f);
+            }
+            else
+            {
+                glm::vec4 r{-kHalf, kNose, kHalf, kStern};
+                float smallest = 1.0e9f;
+                for (const glm::vec4& p : plan)
                 {
-                    renderer->castsShadow = false;
+                    const float area = (p.z - p.x) * (p.w - p.y);
+                    if (at.x >= p.x && at.x <= p.z && at.z >= p.y && at.z <= p.w && area < smallest)
+                    {
+                        smallest = area;
+                        r = p;
+                    }
                 }
-                m_bayBeacons.push_back(beacon);
+                low = {r.x, -0.05f, r.y};
+                high = {r.z, flood ? kBayTop : kTop, r.w};
+            }
+            const float range = flood ? 14.0f : wall ? 6.0f : 7.5f;
+            const ShipStyle& style = g_kind->style;
+            m_lights->Refit(scene, index, kOrigin + at, {0.0f, -1.0f, 0.0f}, range, flood ? glm::vec3(1.0f) : style.lampTint, flood ? 1.0f : style.lampBright, 0);
+            m_lights->Bound(index, kOrigin + low, kOrigin + high);
+            if (flood)
+            {
+                m_bayFloods.push_back(index);
             }
         }
     }
-    if (lights != nullptr)
-    {
-        BuildLamps(scene, meshes, *lights, *ShipModel(kStarterShip.interiorModel), m_bayFloods);
-        m_bayLitOpen = false;
-        // The bay's warning beacons, one over each pressure door, shining into the bay: dark until it is sealed.
-        for (int which = 0; which < 2; ++which)
-        {
-            const float into = which == 0 ? 1.0f : -1.0f;
-            const float z = which == 0 ? kBayFront + 0.2f : kBayBack - 0.2f;
-            m_bayWarnLamps[which] = lights->AddLamp(kOrigin + glm::vec3(0.0f, kDoorTop + 0.45f, z), {0.0f, -0.45f, into}, {1.0f, 0.55f, 0.12f}, 0.0f,
-                                                    14.0f, 70.0f, 120.0f);
-            lights->Bound(m_bayWarnLamps[which], kOrigin + glm::vec3(-kBayHalf, -0.05f, kBayFront), kOrigin + glm::vec3(kBayHalf, kBayTop, kBayBack));
-        }
-        // And the outpost's, round where it stands, kept ready and aimed as each outpost has them when the ship
-        // is there, off until then. Made now, with the ship's own and before any site's, so a site rebuilt never
-        // takes them away.
-        m_fieldLamps.clear();
-        for (size_t i = 0; i < kFieldLamps; ++i)
-        {
-            m_fieldLamps.push_back(lights->AddLamp(kOrigin, {0.0f, -1.0f, 0.0f}, glm::vec3(0.0f), 0.0f, 1.0f, 60.0f, 90.0f, kSpareFieldCircuit));
-        }
-        lights->SetPowered(kFieldCircuit, false);
-        lights->SetPowered(kSpareFieldCircuit, false);
-    }
-
-    // The bay doors in its floor, and the shuttle standing on them nose forward, its ramp down aft.
-    m_bayDoors.Build(scene, meshes, &physics, Vehicles::Load("hangar_doors"), Pose({0.0f, kDeck, (kDoorsFront + kDoorsBack) * 0.5f}), group,
-                     "ship_bay_");
-    // The doors shut keep the bay's light in: none of it on the ground under the ship.
-    m_bayDoors.SetLevel(scene);
-    m_shuttle.Build(scene, meshes, &physics, Vehicles::Load("shuttle"), Pose(kShuttleHome), group, "ship_shuttle_");
-    // And a lamp lit in its cabin, which goes with it when it flies (the game moves it: ShuttleLamp).
-    CinePose cabin;
-    if (lights != nullptr && m_shuttle.Socket("lamp", cabin))
-    {
-        m_shuttleLamp = ShipSpec::AddShuttleLamp(*lights, cabin.position);
-        lights->Place(scene, m_shuttleLamp, cabin.position, glm::vec3(0.0f, -1.0f, 0.0f));
-        glm::vec3 low;
-        glm::vec3 high;
-        ShuttleCabinBounds(cabin, low, high);
-        lights->Bound(m_shuttleLamp, low, high);
-    }
 
     // What WorldObjects puts aboard: a locker in the gear room, against its aft wall, its door to the room (you, 2026-12-07: one,
-    // clear of everything) -- and the ammunition by its bench. The kit is drawn at the loadout locker.
-    m_placements.lockers.push_back({ToWorld({2.1f, kDeck, kGearBack - 0.47f}), 0.0f});
-    m_placements.ammoCrates.push_back({ToWorld({1.45f, kDeck, -2.75f}), 0.0f});
-    m_placements.ammoCrates.push_back({ToWorld({2.25f, kDeck, -2.75f}), 0.0f});
-    m_built = true;
-    PRED_LOG_INFO(Gameplay, "The ship: {} bodies, {} entities", m_bodies.size(), m_entities.size());
+    // clear of everything) -- and the ammunition by its bench (a later kind's where its model has them: locker, ammo_0, ammo_1).
+    // The kit is drawn at the loadout locker.
+    if (layout == nullptr)
+    {
+        m_placements.lockers.push_back({ToWorld({2.1f, kDeck, kGearBack - 0.47f}), 0.0f});
+        m_placements.ammoCrates.push_back({ToWorld({1.45f, kDeck, -2.75f}), 0.0f});
+        m_placements.ammoCrates.push_back({ToWorld({2.25f, kDeck, -2.75f}), 0.0f});
+    }
+    else
+    {
+        for (const ModelSocket& socket : fittings->sockets)
+        {
+            // (Which way it faces out: the socket's front, its -z.)
+            const glm::vec3 front = socket.Rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+            const float yaw = std::atan2(-front.x, -front.z);
+            if (socket.name == "locker")
+            {
+                m_placements.lockers.push_back({kOrigin + socket.position, yaw});
+            }
+            else if (socket.name.rfind("ammo_", 0) == 0)
+            {
+                m_placements.ammoCrates.push_back({kOrigin + socket.position, yaw});
+            }
+        }
+        for (Ladder ladder : layout->ladders)
+        {
+            ladder.foot += kOrigin;
+            m_ladders.push_back(ladder);
+        }
+    }
 }
 
 void ShipMap::SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& look)
@@ -1332,7 +1640,9 @@ float Eased(float t)
 
 glm::vec3 ShipMap::GearHinge(int leg)
 {
-    const glm::vec2 at = kLegs[std::clamp(leg, 0, 3)];
+    // (A later kind's where its model has them.)
+    const ShipLayout* layout = LayoutOf(*g_kind);
+    const glm::vec2 at = layout != nullptr ? layout->legs[std::clamp(leg, 0, 3)] : kLegs[std::clamp(leg, 0, 3)];
     return {at.x, kLegTop, at.y};
 }
 
@@ -1673,7 +1983,7 @@ void ShipMap::UpdateFittings(Scene& scene, MeshLibrary& meshes, float dt)
         m_stairLanding[0].Clear(scene, m_physics);
         m_stairRamp[0].Clear(scene, m_physics);
         PhysicsWorld* physics = solid ? m_physics : nullptr;
-        const CinePose home = Pose(glm::vec3(0.0f));
+        const CinePose home = Pose(HatchShift());
         m_stairLanding[0].Build(scene, meshes, physics, std::make_shared<ModelAsset>(StairLandingModel()), home, m_group, "ship_stair_landing_");
         CinePose ramp = home;
         ramp.position = home.Apply({kStairEdge, kStairTop, 0.0f});
@@ -1762,10 +2072,11 @@ void ShipMap::ShowFittings(Scene& scene, int which)
     const float slide = (1.0f - Eased((out - 0.11f) / 0.41f)) * kStairSlide;
     const float folded = 1.0f - Eased((out - 0.52f) / 0.16f);
     const float swing = Eased((out - 0.68f) / 0.32f) * kStairSlope;
-    const glm::vec3 shift{slide, 0.0f, 0.0f};
+    const glm::vec3 hatch = HatchShift();
+    const glm::vec3 shift = hatch + glm::vec3(slide, 0.0f, 0.0f);
     const bool away = out <= 0.0f;
     m_stairFlap[which].SetHidden(scene, hidden);
-    m_stairFlap[which].Show(scene, place({kPortSkin, kStairSlotLow, 0.0f}, glm::angleAxis(flap, glm::vec3(0.0f, 0.0f, 1.0f))));
+    m_stairFlap[which].Show(scene, place(hatch + glm::vec3(kPortSkin, kStairSlotLow, 0.0f), glm::angleAxis(flap, glm::vec3(0.0f, 0.0f, 1.0f))));
     m_stairLanding[which].SetHidden(scene, hidden || away);
     m_stairRamp[which].SetHidden(scene, hidden || away);
     m_stairLanding[which].Show(scene, place(shift, glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
@@ -1787,6 +2098,10 @@ void ShipMap::ShowFittings(Scene& scene, int which)
 
 std::vector<glm::vec4> ShipMap::DeckPlan(int deck)
 {
+    if (const ShipLayout* layout = LayoutOf(*g_kind))
+    {
+        return layout->Plan(deck);
+    }
     if (deck != 0)
     {
         return {};
@@ -1821,7 +2136,7 @@ bool ShipMap::InHangar(const glm::vec3& point) const
 CinePose ShipMap::Fitting(const std::string& name)
 {
     // Where the fittings' model has it (an empty of that name, in the ship's frame), in the world.
-    for (const ModelSocket& socket : ShipModel(kStarterShip.interiorModel)->sockets)
+    for (const ModelSocket& socket : ShipModel(g_kind->interiorModel)->sockets)
     {
         if (socket.name == name)
         {
@@ -1852,6 +2167,10 @@ CinePose ShipMap::LoadoutLocker() const
 bool ShipMap::Aboard(const glm::vec3& point)
 {
     const glm::vec3 local = point - kOrigin;
+    if (const ShipLayout* layout = LayoutOf(*g_kind))
+    {
+        return layout->Inside(local);
+    }
     if (local.y < -0.6f || local.y > kBayTop)
     {
         return false;
@@ -1868,7 +2187,7 @@ bool ShipMap::Aboard(const glm::vec3& point)
 
 bool ShipMap::InDoorway(const glm::vec3& point)
 {
-    const glm::vec3 local = point - kOrigin;
+    const glm::vec3 local = point - kOrigin - HatchShift();
     return local.y > -0.6f && local.y < kDoorTop && local.x > -kHalf - kWallT - 0.5f && local.x < -kHalf + 0.5f &&
            local.z > KestrelStation::kAirlockFrom - 0.35f && local.z < KestrelStation::kAirlockTo + 0.35f;
 }
@@ -1944,7 +2263,7 @@ CinePose ShipMap::BriefingScreen(int index, float& width) const
     return Fitting(index == 0 ? "briefing_screen_0" : "briefing_screen_1");
 }
 
-void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye)
+void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye, bool title)
 {
     if (!m_built)
     {
@@ -1992,14 +2311,16 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye)
     }
     // (Or the stage where the ship stands, taking off or setting down: SetStageAtShip.)
     const bool stage = m_stageAtShip || glm::distance(eye, kStage) < glm::distance(eye, kOrigin);
-    if (m_showSet && stage == m_showingStage)
+    if (m_showSet && stage == m_showingStage && title == m_showingTitle)
     {
         return;
     }
     m_showSet = true;
     m_showingStage = stage;
-    // Looking at the stage: its ship, and nothing of the one everybody is standing in -- rooms, bay, shuttle and all.
-    m_stageHull.SetHidden(scene, !stage);
+    m_showingTitle = title;
+    // Looking at the stage: its ship, and nothing of the one everybody is standing in -- rooms, bay, shuttle and all. (Its gear and
+    // stair go with its hull: ShowFittings.)
+    m_stageHull.SetHidden(scene, !stage || title);
     m_hull.SetHidden(scene, stage);
     if (m_field.Built())
     {
@@ -2209,7 +2530,7 @@ void ShipMap::Anchors(std::map<std::string, CinePose>& anchors) const
     anchors["ship_shuttle_home"] = m_shuttle.Home();
     anchors["cockpit"] = Fitting("anchor_cockpit");
     anchors["briefing"] = Fitting("anchor_briefing");
-    anchors["engines"] = Pose({0.0f, 1.3f, kStern + 6.0f});
+    anchors["engines"] = g_kind->starter ? Pose({0.0f, 1.3f, kStern + 6.0f}) : Fitting("anchor_engines");
     anchors["stage"] = {m_stageAtShip ? kOrigin : kStage, {1.0f, 0.0f, 0.0f, 0.0f}};
 }
 

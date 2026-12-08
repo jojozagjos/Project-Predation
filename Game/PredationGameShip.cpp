@@ -62,6 +62,24 @@ void PredationGame::RegisterShipCommands()
                 at = ShipMap::ToWorld({0.0f, 0.1f, 20.4f});
                 yaw = glm::pi<float>();
             }
+            // A ship laid out by its model (ShipLayout): any of its rooms by name, in the middle of its floor, facing the bow.
+            if (const ShipLayout* layout = ShipMap::Layout(); layout != nullptr && where != "shuttle" && where != "hangar" && where != "bay")
+            {
+                const std::string room = where == "cockpit" ? "flight" : where == "loadout" || where == "gear" ? "entry" : where;
+                const auto found = std::find_if(layout->rooms.begin(), layout->rooms.end(), [&](const ShipLayout::Room& r) { return r.name == room; });
+                if (found == layout->rooms.end())
+                {
+                    std::string names;
+                    for (const ShipLayout::Room& r : layout->rooms)
+                    {
+                        names += " " + r.name;
+                    }
+                    m_app->GetConsole().PrintError("No room called that aboard; there are:" + names);
+                    return;
+                }
+                at = ShipMap::ToWorld({(found->min.x + found->max.x) * 0.5f, found->min.y + 0.1f, (found->min.z + found->max.z) * 0.5f});
+                yaw = 0.0f;
+            }
             if (m_map != MapChoice::Ship)
             {
                 m_app->GetConsole().PrintError("Only aboard: go aboard with ship first.");
@@ -90,6 +108,36 @@ void PredationGame::RegisterShipCommands()
                 }
             }
         });
+    // The campaign's ship changed by hand, as buying one at a yard does: ship_kind <promise|lantern|galloway|longwatch|atlas>.
+    m_app->GetConsole().RegisterCommand("ship_kind", "As the host with a campaign open, make the crew's ship another kind: ship_kind <id>",
+                                        [this](const std::vector<std::string>& args)
+                                        {
+                                            if (args.size() < 2 || FindShipKind(args[1]) == nullptr || !m_campaignOpen || m_sessionMode == SessionMode::Client)
+                                            {
+                                                std::string ids;
+                                                for (const ShipKind& kind : kShipKinds)
+                                                {
+                                                    ids += std::string(" ") + kind.id;
+                                                }
+                                                m_app->GetConsole().PrintError("Usage, on the host with a campaign open: ship_kind <id>, one of" + ids);
+                                                return;
+                                            }
+                                            m_campaign.ship = args[1];
+                                            CampaignChanged();
+                                        });
+    m_app->GetConsole().SetCompleter("ship_kind",
+                                     [](size_t argument)
+                                     {
+                                         std::vector<std::string> ids;
+                                         for (const ShipKind& kind : kShipKinds)
+                                         {
+                                             if (argument == 1)
+                                             {
+                                                 ids.emplace_back(kind.id);
+                                             }
+                                         }
+                                         return ids;
+                                     });
     m_app->GetConsole().RegisterCommand("ship_travel", "As the host, under way: this many seconds left of the journey: ship_travel <seconds>",
                                         [this](const std::vector<std::string>& args)
                                         {

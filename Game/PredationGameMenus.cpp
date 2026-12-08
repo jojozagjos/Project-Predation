@@ -1353,8 +1353,8 @@ void PredationGame::UpdateTitleCamera(float frameDeltaSeconds)
     m_titleStep = m_titleStep <= 0.0f ? frameDeltaSeconds : glm::mix(m_titleStep, std::min(frameDeltaSeconds, 0.05f), 0.02f);
     m_titleClock += m_titleStep;
 
-    // The ship in orbit -- the one cinematics fly, on the stage, so nothing of anybody's is near it -- and the camera
-    // drifting slowly round it, the planet's lit face below. Held for a long time, as a title's shot is.
+    // Out in orbit -- the stage, so nothing of anybody's is near -- the camera drifting slowly round an empty point, the planet's lit
+    // face below; no ship in the shot (ShipMap::ShowFor). Held for a long time, as a title's shot is.
     const glm::vec3 centre = ShipSpec::kStage + glm::vec3(0.0f, 2.5f, 4.0f);
     const float angle = kTitleAngle + 0.32f * std::sin(m_titleClock * 0.018f);
     const float lift = 11.0f + 3.5f * std::sin(m_titleClock * 0.013f + 0.7f);
@@ -1365,7 +1365,6 @@ void PredationGame::UpdateTitleCamera(float frameDeltaSeconds)
     const glm::vec3 look = glm::normalize(centre - across * 19.0f + glm::vec3(0.0f, -6.5f, 0.0f) - m_camera.position);
     m_camera.yaw = std::atan2(look.x, -look.z);
     m_camera.pitch = std::asin(glm::clamp(look.y, -1.0f, 1.0f));
-    m_ship.SetEngines(m_scene, 0.22f);
 }
 
 void PredationGame::DrawTitleScreen()

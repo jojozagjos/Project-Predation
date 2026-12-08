@@ -5,6 +5,7 @@
 #include "Game/Cinematic/Cinematic.h"
 #include "Game/World/LevelLights.h"
 #include "Game/World/OutpostStyle.h"
+#include "Game/World/ShipLayout.h"
 #include "Game/World/Vehicles.h"
 #include "Game/World/WorldObjects.h"
 
@@ -70,9 +71,33 @@ inline constexpr glm::vec3 kStage{-1500.0f, 300.0f, -2600.0f};
 inline constexpr float kStageReach = 900.0f;
 } // namespace ShipSpec
 
+// How a kind of ship's rooms are finished, where the game builds them (ShipLayout): its walls, floors and ceilings, the bay's
+// panels, its door frames, and the colour and strength of its lamps -- so no two ships' rooms feel alike.
+struct ShipStyle
+{
+    glm::vec3 wall{0.30f, 0.33f, 0.33f};
+    const char* wallSurface = "ship_panel";
+    float wallMetres = 10.0f;
+    float wallKeep = 0.1f;
+    glm::vec3 deck{0.16f, 0.17f, 0.18f};
+    const char* deckSurface = "deck_plate";
+    float deckMetres = 1.6f;
+    float deckKeep = 0.6f;
+    glm::vec3 ceiling{0.21f, 0.22f, 0.23f};
+    glm::vec3 bayWall{0.36f, 0.37f, 0.36f};
+    glm::vec3 frame{0.14f, 0.14f, 0.15f};
+    // Each lamp's light against the starter's (LevelLights' own for its kind): its colour, and how bright.
+    glm::vec3 lampTint{1.0f};
+    float lampBright = 1.0f;
+    // Painted walls and ceilings, worn (Surfaces::ApplyWorn: a photograph of painted metal, the paint taking `wall`) by this much; 0: the
+    // surface laid on plain, `wallKeep` of its own colour showing.
+    float wallWear = 0.0f;
+};
+
 // A kind of ship (you, 2026-12-07: several kinds, each looking and feeling its own; the starter the worst of them): what it is
 // called, who made it, and its models -- the hull's outside and what is in its rooms, made in Blender (Assets/Models/Source/Ships,
-// a script each) and read as made, their empties where the game puts things (ShipMap::Fitting).
+// a script each) and read as made, their empties where the game puts things (ShipMap::Fitting). The starter's rooms are laid by
+// hand (ShipMap); every later ship's are read from the markers in its fittings' model (ShipLayout).
 struct ShipKind
 {
     const char* id;
@@ -81,9 +106,36 @@ struct ShipKind
     const char* maker;
     const char* hullModel;
     const char* interiorModel;
+    int64_t price = 0;        // new, at a ship yard
+    const char* summary = ""; // what it has, as the yard lists it
+    ShipStyle style{};
+    bool starter = false;     // laid out by hand (ShipMap's own rooms), not from its model's markers
 };
 inline constexpr ShipKind kStarterShip{"promise", "MV Halloran's Promise", "the Promise", "Brennan-Holt BH-9 utility hauler", "promise_hull",
-                                       "promise_interior"};
+                                       "promise_interior", 0, "One deck. Cockpit, ops room, four bunks, galley, gear room, bay, engine room.",
+                                       ShipStyle{}, true};
+// The later ships, smallest first (MASTER_PLAN, Phase 10).
+inline const ShipKind kShipKinds[] = {
+    kStarterShip,
+    {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class survey tender", "lantern_hull", "lantern_interior", 18000,
+     "One deck and a sensor loft. Flight deck, survey lab, four cabins, wardroom, gear room by the hatch, bay, engine room.",
+     ShipStyle{{0.74f, 0.76f, 0.77f}, "ship_panel", 6.0f, 0.12f, {0.30f, 0.34f, 0.37f}, "deck_plate", 1.4f, 0.45f, {0.80f, 0.82f, 0.83f},
+               {0.62f, 0.64f, 0.65f}, {0.42f, 0.47f, 0.5f}, {0.86f, 0.95f, 1.08f}, 1.15f}},
+    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 heavy contractor", "galloway_hull", "galloway_interior", 42000,
+     "Two decks. Bridge and bunk room up a stair; cargo hold, ops room, gear room by the hatch, mess, bay, engine room.",
+     ShipStyle{{0.4f, 0.4f, 0.37f}, "painted_metal", 3.0f, 0.0f, {0.2f, 0.19f, 0.17f}, "metal_grate", 1.0f, 0.55f, {0.2f, 0.2f, 0.19f},
+               {0.42f, 0.38f, 0.28f}, {0.62f, 0.46f, 0.1f}, {1.12f, 0.88f, 0.62f}, 1.1f, 0.35f}},
+    {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class deep tender", "longwatch_hull", "longwatch_interior", 85000,
+     "Three decks and a lift. Bridge and lounge over the wardroom and cabins, medbay, workshop and stores by the hatch, bay, engine room.",
+     ShipStyle{{0.62f, 0.57f, 0.48f}, "ship_panel", 8.0f, 0.12f, {0.24f, 0.17f, 0.12f}, "worktop", 2.0f, 0.5f, {0.55f, 0.51f, 0.44f},
+               {0.34f, 0.36f, 0.4f}, {0.36f, 0.28f, 0.16f}, {1.15f, 0.92f, 0.7f}, 0.95f}},
+    {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class heavy carrier", "atlas_hull", "atlas_interior", 160000,
+     "Three decks, two lifts. Command bridge, briefing hall, mess, quarters, medbay; armoury, lab, workshop and holds round the bay.",
+     ShipStyle{{0.4f, 0.42f, 0.4f}, "facility_wall", 4.0f, 0.3f, {0.13f, 0.15f, 0.18f}, "deck_plate", 1.8f, 0.6f, {0.3f, 0.32f, 0.33f},
+               {0.3f, 0.33f, 0.3f}, {0.2f, 0.24f, 0.2f}, {0.85f, 0.95f, 1.12f}, 1.25f}},
+};
+// A kind by its id, or null.
+const ShipKind* FindShipKind(const std::string& id);
 
 // How the ship's outside looks: its colours, and what its upgrades have put on it. A different look is a new outside.
 struct ShipHullLook
@@ -128,6 +180,14 @@ class ShipMap
 public:
     // Before the site is built: a site that is rebuilt takes away every lamp added after its own.
     void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights);
+    // The kind of ship everybody is aboard (the campaign's, kShipKinds): its rooms, its outside and its fittings. Another kind is
+    // built in its place -- the bay, the shuttle in it and the outpost round it staying as they are (every kind's bay is the same).
+    static const ShipKind& Kind();
+    void SetKind(Scene& scene, MeshLibrary& meshes, const std::string& id);
+    // A later kind's rooms, as its model lays them out; null for the starter, whose rooms are laid out here by hand.
+    static const ShipLayout* Layout();
+    // Its ladders, in the world: climbed as a site's are (PlayerController::SetLadders).
+    const std::vector<Ladder>& Ladders() const { return m_ladders; }
     // Its outside made again for a look (colours, engines, sensors); nothing when it already looks so.
     void SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& look);
     const ShipHullLook& Look() const { return m_look; }
@@ -269,8 +329,9 @@ public:
     VehicleProp& StageHull() { return m_stageHull; }
 
     // Only the ship that belongs in the picture taken from `eye`: the one round the rooms, or the one on the stage. Each is
-    // in the distance behind the other, so a shot of one showed the other in its background.
-    void ShowFor(Scene& scene, const glm::vec3& eye);
+    // in the distance behind the other, so a shot of one showed the other in its background. On the title (`title`), neither: the
+    // planet alone (you, 2026-12-08).
+    void ShowFor(Scene& scene, const glm::vec3& eye, bool title = false);
 
     // Under way: specks of dust going past the windows at `speed` metres a second (0, none), which is how it is seen that
     // the ship is moving at all -- the stars are too far to. They stream straight down its length, bow to stern.
@@ -294,6 +355,16 @@ public:
 
 private:
     bool m_built = false;
+    // What the kind of ship it is now is built of, apart from what every kind shares (the bay's doors, the shuttle, the outpost):
+    // built by BuildKind, taken away by ClearKind.
+    void BuildKind(Scene& scene, MeshLibrary& meshes);
+    void ClearKind(Scene& scene);
+    std::vector<MeshHandle> m_meshes;
+    MeshLibrary* m_meshLibrary = nullptr;
+    std::vector<Ladder> m_ladders;
+    // Its lamps, kept ready when it is first built -- of each kind (ceiling, wall, flood) more than any ship has -- and put where
+    // the kind of ship it is wants them (LevelLights::Refit), so changing it never moves the lights made after them (a site's).
+    std::vector<int> m_lampPool[3];
     WorldObjects::Placements m_placements;
     VehicleProp m_shuttle;
     int m_shuttleLamp = -1;
@@ -368,6 +439,7 @@ private:
     float m_lift = 0.0f;
     // Which ship is being shown: the one round the rooms (false), or the one on the stage.
     bool m_showingStage = true;
+    bool m_showingTitle = false;
     // Whether the stage is where the ship stands, for taking off and setting down (SetStageAtShip).
     bool m_stageAtShip = false;
     bool m_showSet = false;

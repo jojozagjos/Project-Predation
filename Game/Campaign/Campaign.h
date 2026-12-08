@@ -152,6 +152,7 @@ struct CampaignState
     double clock = 0.0;      // the campaign's own clock, seconds: what the planets turn by
     double played = 0.0;     // seconds actually played
     int64_t credits = 0;
+    std::string ship = "promise"; // which ship the crew has (ShipKind::id: the starter until another is bought at a yard)
     static constexpr int64_t kStartingCredits = 500;
     std::map<std::string, int> components;     // special parts, by id, and how many
     std::map<std::string, int> upgrades;       // ship upgrades, by category, at which tier

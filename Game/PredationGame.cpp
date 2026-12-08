@@ -182,8 +182,8 @@ bool PredationGame::OnInit(Application& app)
     m_player.SetWater(&m_swimWater);
     m_host.SetWater(&m_swimWater);
     // And the ladders of whatever site is built, the list kept in place by the site as it comes and goes.
-    m_player.SetLadders(&m_facility.Ladders());
-    m_host.SetLadders(&m_facility.Ladders());
+    m_player.SetLadders(&m_ladders);
+    m_host.SetLadders(&m_ladders);
 
     // The pool of bullet holes, made once and moved about thereafter.
     //
@@ -301,16 +301,10 @@ bool PredationGame::OnInit(Application& app)
     m_spawnYaw = m_ship.SpawnYaw();
     // The ship's deployment console, standing in the testing area until there is a ship -- before the walkable surface is
     // worked out, which has to go round it -- and what sites are called and what the intercom says.
-    BuildDeployConsole();
-    BuildShipTerminal();
+    BuildShipControls();
     BuildWorkshop();
     RegisterSeats(0);
     RegisterShuttleDoors(0);
-    BuildHelm();
-    BuildHatchControls();
-    BuildLoadoutLocker();
-    BuildBriefingScreens();
-    BuildShipPanels();
     LoadBriefing();
     // Somebody joining is made where they belong now: aboard, at the site, or at the spawn.
     m_host.SetSpawnFor([this](uint8_t player) { return ArrivalFor(player); });
@@ -865,13 +859,7 @@ void PredationGame::ResetWorld()
     m_deadForGood = false;
     m_wipeTimer = 0.0f;
     ClearOutpostInteriors(); // (made again as they were, one after another: UpdateShipGround)
-    m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions);
-    m_world.Build(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
-                  &m_weaponData);
-    m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_ship.Placements());
-    m_facilityDoorsFirst = m_world.Doors().size(); // (the site's own doors from here on: its lockouts' among them)
-    m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
-                        m_facility.Placements());
+    RebuildWorldObjects();
     ResetMission();
     ClearFlares();
     m_torchCharge = 1.0f;
@@ -1039,13 +1027,7 @@ void PredationGame::ChangeFacility(uint16_t seed)
     const auto built = std::chrono::steady_clock::now();
     // Its doors, lockers, crates and items went with it; everything that can be used up comes back with
     // the new one, in the same order on every machine. What people are carrying they keep.
-    m_hidingSpot = -1;
-    m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions);
-    m_world.Build(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, &m_weaponData);
-    m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_ship.Placements());
-    m_facilityDoorsFirst = m_world.Doors().size(); // (the site's own doors from here on: its lockouts' among them)
-    m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
-                        m_facility.Placements());
+    RebuildWorldObjects();
     // Everybody told of the site before its mission starts: the mission's kit (the shuttle's tools, a survey's markers...) is put
     // out as it starts, and a client building the site after being told of it cleared what it had been given -- the kit only the
     // host's (you, 2026-11-29; FIX 758).
@@ -1067,6 +1049,64 @@ void PredationGame::ChangeFacility(uint16_t seed)
     PRED_LOG_INFO(Gameplay, "Site {} made in {:.0f} ms ({:.0f} of it the site itself)", seed,
                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
                   std::chrono::duration<double, std::milli>(built - started).count());
+}
+
+void PredationGame::RebuildWorldObjects()
+{
+    m_hidingSpot = -1;
+    m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions);
+    m_world.Build(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, &m_weaponData);
+    m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_ship.Placements());
+    m_facilityDoorsFirst = m_world.Doors().size(); // (the site's own doors from here on: its lockouts' among them)
+    m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_facility.Placements());
+}
+
+void PredationGame::BuildShipControls()
+{
+    // (Every entity they make written down as it is made: Scene::Record.)
+    m_scene.Record(&m_shipControls);
+    BuildDeployConsole();
+    BuildShipTerminal();
+    BuildHelm();
+    BuildHatchControls();
+    BuildLoadoutLocker();
+    BuildBriefingScreens();
+    BuildShipPanels();
+    m_scene.Record(nullptr);
+}
+
+void PredationGame::ClearShipControls()
+{
+    for (const Entity entity : m_shipControls)
+    {
+        m_interactions.Unregister(entity);
+        m_scene.Destroy(entity);
+    }
+    m_shipControls.clear();
+}
+
+void PredationGame::ApplyShipKind(const std::string& id)
+{
+    const ShipKind* kind = FindShipKind(id);
+    if (kind == nullptr || std::string(ShipMap::Kind().id) == kind->id)
+    {
+        return;
+    }
+    const bool aboard = ShipMap::Aboard(m_player.State().position);
+    ClearShipControls();
+    m_ship.SetKind(m_scene, m_app->GetMeshes(), kind->id);
+    BuildShipControls();
+    RebuildWorldObjects();
+    m_spawnPoint = m_ship.Spawn(0);
+    m_spawnYaw = m_ship.SpawnYaw();
+    if (aboard)
+    {
+        m_player.Teleport(m_ship.Spawn(LocalPlayerId()));
+        m_lookYaw = m_ship.SpawnYaw();
+        m_player.State().yaw = m_lookYaw;
+    }
+    RequestNavRebuild();
+    PRED_LOG_INFO(Gameplay, "The ship is now the {} ({})", kind->registered, kind->id);
 }
 
 void PredationGame::EnterWorld()
@@ -2385,6 +2425,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
     }
     {
         PRED_PROFILE_SCOPE("Update: travel");
+        // The ship the campaign has (bought at a yard), and every ladder to climb: the site's, then the ship's.
+        ApplyShipKind(m_campaignOpen ? m_campaign.ship : std::string("promise"));
+        m_ladders = m_facility.Ladders();
+        m_ladders.insert(m_ladders.end(), m_ship.Ladders().begin(), m_ship.Ladders().end());
         UpdateTravel(deltaSeconds);
         // The shuttle bay's pressure and its doors, through cinematics too (the return fills it again); left sealed by neither a
         // cinematic nor a launch getting ready, it fills again by itself.
@@ -3567,7 +3611,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         const bool title = m_screen == Screen::Title;
         const bool inShip = !atSite && (title || m_ship.Contains(m_renderEye));
         // One ship in the picture, the one it is taken of.
-        m_ship.ShowFor(m_scene, m_renderEye);
+        m_ship.ShowFor(m_scene, m_renderEye, title);
         m_ship.LightBayDoors(m_scene, m_levelLights);
         environment.stars = 0.0f;
         environment.starTurn = glm::mat3(1.0f);

@@ -39,6 +39,10 @@ Entity Scene::Create(std::string name)
     m_meshRenderers[index].reset();
     m_names[index] = std::move(name);
     ++m_aliveCount;
+    if (m_record != nullptr)
+    {
+        m_record->push_back(Entity{index, slot.generation});
+    }
 
     return Entity{index, slot.generation};
 }

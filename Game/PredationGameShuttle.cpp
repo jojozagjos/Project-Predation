@@ -25,9 +25,8 @@ namespace
 constexpr glm::vec3 kRampSweepLow{-1.9f, -0.5f, 3.3f};
 constexpr glm::vec3 kRampSweepHigh{1.9f, 2.6f, 6.2f};
 constexpr glm::vec3 kRampHeard{0.0f, 1.5f, 3.6f};
-// The control outside is the ramp itself, pressed from a little further off than a button.
+// How near a control's button has to be to press it, inside or out.
 constexpr float kControlRange = 1.8f;
-constexpr float kRampRange = 2.6f;
 
 bool Inside(const glm::vec3& p, const glm::vec3& low, const glm::vec3& high)
 {
@@ -60,7 +59,7 @@ void PredationGame::RegisterShuttleDoors(int shuttle)
         interactable.payload = shuttle * Shuttle::kDoorControls + i;
         interactable.verb = "Open the ramp";
         interactable.name = "";
-        interactable.range = i == 0 ? kControlRange : kRampRange;
+        interactable.range = kControlRange;
         m_interactions.Register(interactable);
     }
     doors.shut = shuttle != 0;
@@ -218,7 +217,7 @@ void PredationGame::UpdateShuttleDoors(float dt)
         prop.SetPartSolid(physics, "solid_ramp_shut", doors.at >= kRampHalfway);
         prop.SetRest(m_scene, Shuttle::kDoorsClip, doors.at);
 
-        // The controls: what pressing does, and the lamp by the one inside -- amber, flashing, while the ramp moves; red while it
+        // The controls: what pressing does, and the lamp on each -- amber, flashing, while the ramp moves; red while it
         // cannot be worked (flying, or the bay without its air); green ready.
         const bool moving = doors.at != target;
         const bool locked = m_cine.Active() || (s == 0 && m_ship.BayPressure() < 1.0f);

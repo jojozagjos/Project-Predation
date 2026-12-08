@@ -1315,6 +1315,19 @@ private:
     float TravelTimeLeft();
     float m_timeLeft = 0.0f;
     double m_timeLeftAt = -1.0;
+    // Everything the game puts on the ship's fittings -- the deploy console, the terminal, the helm, the hatch controls, the
+    // loadout locker, the briefing screens, the panels -- made together and kept as a list, so a ship of another kind (bought at a
+    // yard: ShipMap::SetKind) has them put on its own fittings instead.
+    void BuildShipControls();
+    void ClearShipControls();
+    std::vector<Entity> m_shipControls;
+    // The ship the campaign has, made if it is not the one there is: its controls, lockers and crates with it; whoever was aboard
+    // put at a spawn in the new one.
+    void ApplyShipKind(const std::string& id);
+    // Every ladder there is to climb: the site's, then the ship's (PlayerController::SetLadders), gathered each frame.
+    std::vector<Ladder> m_ladders;
+    // What can be used up, as it was made: the doors, lockers, crates and items of the ship and the site, every one made again.
+    void RebuildWorldObjects();
     // The helm, in the cockpit: where a plotted course is set out on.
     void BuildHelm();
     Entity m_helm;

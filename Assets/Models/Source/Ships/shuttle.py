@@ -7,7 +7,7 @@ that, and at the back the one door: the ramp, hinged at its foot (no airlock -- 
 The game reads, by name (Game/World/Vehicles.h):
   sockets   arrival, console, lamp, cabin_min, cabin_max
   boxes     seat_left, seat_right, seat_rear_left, seat_rear_right, seat_riser, console, dash_top, tool_shelf,
-            door_control_0 (inside, by the ramp) / _1 (outside: the ramp itself, nothing drawn)   -- never drawn
+            door_control_0 (inside, by the ramp) / _1 (outside, on the stern beside it)   -- never drawn
             fx_ramp_hinge   -- what the ramp swings about (Vehicles.cpp)
             solid_...   what is walked into; solid_ramp (the ramp down), solid_ramp_shut (up); the hull a slab on every face
   drawn     fx_windscreen (the glass: rain runs on it), fx_console_screen, fx_door_lamp_0, fx_engine_glow_*, ramp_*
@@ -398,9 +398,9 @@ boxpart("solid_tool_shelf", (SHELF_X + 0.01, 1.65, -0.8), (0.3, 0.05, 0.86))
 for x in (-0.9, 0.9):
     box("tie_rail", (x - 0.04, DECK, -2.7), (x + 0.04, DECK + 0.015, STERN - 0.1), bare)
 
-# --- The door control inside, by the ramp ------------------------------------------------------------------------------------------
-# A small housing on the port wall with a lit lamp the game colours (fx_door_lamp_0) and a big button. Outside nothing is drawn
-# (you, 2026-12-07): the ramp itself is what is pressed (door_control_1, a box at its middle).
+# --- The door controls: inside by the ramp, and outside on the stern beside it ----------------------------------------------------
+# Each a small housing with a lit lamp the game colours (fx_door_lamp_N) and a big button: only the button works the ramp (you,
+# 2026-12-08), never the ramp itself.
 def control(i, centre, yaw):
     turned("door_panel", centre, (0.24, 0.34, 0.05), yaw, casing, bevel=0.01)
     t = math.radians(yaw)
@@ -412,7 +412,7 @@ def control(i, centre, yaw):
 
 
 control(0, (-half_at(2.0, 1.45) + 0.03, 1.45, 2.0), 90.0)
-boxpart("door_control_1", (0.0, 1.5, STERN + 0.2), (1.2, 1.2, 0.1), yaw=180.0, hidden=True)
+control(1, (-1.97, 1.45, STERN + 0.025), 180.0)
 
 # --- The ramp: hinged at its foot behind the stern, modelled shut (Vehicles.cpp swings it down open) ----------------------------
 hz = HINGE[2]

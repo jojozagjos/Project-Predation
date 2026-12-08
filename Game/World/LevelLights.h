@@ -105,6 +105,11 @@ public:
     // Only how bright a light is, changed: a warning beacon turning. Nothing about where it is or its shadow changes, so nothing kept of
     // it is thrown away (as Retune must).
     void SetIntensity(int index, float intensity);
+    // A lamp from Add moved to be another one of its kind: where it is, which way it shines and how far, its colour and brightness
+    // against its kind's own, on `circuit`, its fitting shown. For lamps kept ready for rooms that change (a ship's, when it is another
+    // kind) while the lights made after them stay where they are. Or put away (Park): its fitting hidden, on a circuit with no power.
+    void Refit(Scene& scene, int index, const glm::vec3& at, const glm::vec3& direction, float range, const glm::vec3& tint, float bright, int circuit);
+    void Park(Scene& scene, int index, int circuit);
     void Clear(Scene& scene);
     // Every light from `first` on, taken away: the ones a map added after everything else, when that
     // map is rebuilt.

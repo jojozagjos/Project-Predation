@@ -334,6 +334,61 @@ void LevelLights::Retune(int index, const glm::vec3& at, const glm::vec3& direct
     ++m_generation;
 }
 
+void LevelLights::Refit(Scene& scene, int index, const glm::vec3& at, const glm::vec3& direction, float range, const glm::vec3& tint, float bright,
+                        int circuit)
+{
+    if (index < 0 || static_cast<size_t>(index) >= m_lights.size())
+    {
+        return;
+    }
+    Light& light = m_lights[static_cast<size_t>(index)];
+    const KindLook look = LookOf(light.kind);
+    light.direction = glm::length(direction) > 1e-4f ? glm::normalize(direction) : glm::vec3(0.0f, -1.0f, 0.0f);
+    light.position = at + light.direction * 0.12f;
+    light.color = look.color * tint;
+    light.intensity = look.intensity * bright;
+    light.range = range > 0.0f ? range : look.range;
+    light.glow = light.color * (light.kind == LightKind::Emergency ? 2.5f : 1.8f);
+    light.circuit = circuit;
+    light.bounded = false;
+    for (const Entity part : {light.fitting, light.housing})
+    {
+        if (Transform* transform = scene.GetTransform(part))
+        {
+            transform->position = at;
+            const glm::vec3 down(0.0f, -1.0f, 0.0f);
+            const float along = glm::dot(down, light.direction);
+            transform->rotation = along > 0.999f  ? glm::quat(1.0f, 0.0f, 0.0f, 0.0f)
+                                  : along < -0.999f ? glm::angleAxis(3.14159265f, glm::vec3(1.0f, 0.0f, 0.0f))
+                                                    : glm::rotation(down, light.direction);
+        }
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        {
+            renderer->visible = true;
+        }
+    }
+    // Its shadow was of where it was: none kept is any good now.
+    ++m_generation;
+}
+
+void LevelLights::Park(Scene& scene, int index, int circuit)
+{
+    if (index < 0 || static_cast<size_t>(index) >= m_lights.size())
+    {
+        return;
+    }
+    Light& light = m_lights[static_cast<size_t>(index)];
+    light.circuit = circuit;
+    for (const Entity part : {light.fitting, light.housing})
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        {
+            renderer->visible = false;
+        }
+    }
+    ++m_generation;
+}
+
 void LevelLights::SetIntensity(int index, float intensity)
 {
     if (index >= 0 && static_cast<size_t>(index) < m_lights.size())
