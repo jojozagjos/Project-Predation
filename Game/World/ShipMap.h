@@ -66,6 +66,21 @@ inline constexpr glm::vec3 kStage{-1500.0f, 300.0f, -2600.0f};
 inline constexpr float kStageReach = 900.0f;
 } // namespace ShipSpec
 
+// A kind of ship (you, 2026-12-07: several kinds, each looking and feeling its own; the starter the worst of them): what it is
+// called, who made it, and its models -- the hull's outside and what is in its rooms, made in Blender (Assets/Models/Source/Ships,
+// a script each) and read as made, their empties where the game puts things (ShipMap::Fitting).
+struct ShipKind
+{
+    const char* id;
+    const char* registered; // painted on the hull, and on the screens
+    const char* nickname;   // what its crews call it
+    const char* maker;
+    const char* hullModel;
+    const char* interiorModel;
+};
+inline constexpr ShipKind kStarterShip{"promise", "MV Halloran's Promise", "the Promise", "Brennan-Holt BH-9 utility hauler", "promise_hull",
+                                       "promise_interior"};
+
 // How the ship's outside looks: its colours, and what its upgrades have put on it. A different look is a new outside.
 struct ShipHullLook
 {
@@ -94,14 +109,16 @@ struct FieldLook
 // One deck, laid out along its spine in the ship's own frame with its bow towards -z, a section after another:
 //   cockpit       the helm under the windows, two seats, windows ahead and to either side
 //   ops room      the navigation table (the console the system map opens at), the two screens on its forward wall,
-//                 a galley counter and a bench
-//   crew section  a corridor between the bunks to port and the gear room to starboard (the loadout locker, lockers,
-//                 ammunition)
-//   shuttle bay   twice as tall, the shuttle parked on the bay doors in its floor
+//                 the terminal desk, jump seats, a mess bench; the boarding airlock's chamber against its port wall
+//   crew section  a corridor between the bunks and the galley to port and the gear room (the loadout locker, lockers,
+//                 ammunition) and the closet with the air tanks to starboard
+//   shuttle bay   twice as tall and sealed, the shuttle parked on the bay doors in its floor
 //   engine room   aft, the reactor and the machinery
-// The hull is built round all of it from its look (ShipHullModel), so a cinematic outside sees the ship everybody is
-// standing in: the shuttle drops out through its belly, and the cockpit's windows are windows in it. Upgrades are to
-// add sections along the spine; its outside is made again whenever its look changes.
+// The engine lays out the rooms (walls, floors, doors, what is solid); the models made in Blender are the hull outside and
+// the fittings inside (kStarterShip's hullModel and interiorModel), and the markers in them say where the screens, seats,
+// lockers, lamps and the crew's places are. The hull is that model in the ship's look (HullModel), so a cinematic outside
+// sees the ship everybody is standing in: the shuttle drops out through its belly, and the cockpit's windows are windows in
+// it. Upgrades are to add sections along the spine; its outside is made again whenever its look changes.
 class ShipMap
 {
 public:
@@ -260,12 +277,16 @@ public:
     // the ship is moving at all -- the stars are too far to. They stream straight down its length, bow to stern.
     void UpdateDust(Scene& scene, MeshLibrary& meshes, float speed, float dt);
 
-    // The engines' glow: 0 cold, 1 at full burn.
+    // The engines' glow: 0 cold, 1 at full burn. And the lift jets' under the belly, that hold it up off a pad, the same way.
     void SetEngines(Scene& scene, float burn);
     float Engines() const { return m_burn; }
+    void SetLift(Scene& scene, float lift);
+    float Lift() const { return m_lift; }
 
     // What a cinematic measures from aboard: the ship itself, the hangar, the cockpit, the briefing room.
     void Anchors(std::map<std::string, CinePose>& anchors) const;
+    // Where the fittings' model puts something by name (a screen, a control, a spawn, an anchor), in the world.
+    static CinePose Fitting(const std::string& name);
 
     static glm::vec3 ToWorld(const glm::vec3& local) { return ShipSpec::kOrigin + local; }
     // The rooms of a deck (0 lower, 1 upper), as rectangles in the ship's frame (x0, z0, x1, z1): its map. The hangar is
@@ -278,6 +299,8 @@ private:
     VehicleProp m_shuttle;
     int m_shuttleLamp = -1;
     VehicleProp m_bayDoors;
+    // What is in the rooms: the fittings' model (kStarterShip.interiorModel).
+    VehicleProp m_fittings;
     VehicleProp m_hull;
     VehicleProp m_stageHull;
     // The gear and the stair round the rooms ([0]) and on the stage ([1]): their pieces, how far down or out each is (0 to 1),
@@ -346,6 +369,7 @@ private:
     bool m_bayLitOpen = false;
     std::vector<BodyHandle> m_bodies;
     float m_burn = 0.0f;
+    float m_lift = 0.0f;
     // Which ship is being shown: the one round the rooms (false), or the one on the stage.
     bool m_showingStage = true;
     // Whether the stage is where the ship stands, for taking off and setting down (SetStageAtShip).

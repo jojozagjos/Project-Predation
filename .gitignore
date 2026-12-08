@@ -35,3 +35,6 @@ imgui.ini
 
 # Blender's backup of the file before its last save.
 *.blend1
+
+# Python byte-code (Blender scripts that import one another).
+__pycache__/

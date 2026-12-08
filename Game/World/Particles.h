@@ -30,6 +30,7 @@ struct ParticleLook
     float bounce = 0.3f;     // off the floor it meets: how much of its fall it keeps (0: stops)
     bool streak = false;
     bool vanishOnLanding = false; // gone the moment it reaches the floor (a drop of water), rather than lying there
+    bool filmed = false;          // thrown in a cinematic: drawn even where the place is hidden (the ship's outside filmed where its inside is)
 };
 
 // Sparks, chips, smoke-less bits: small things thrown off something that has just happened, drawn as little boxes from a
@@ -50,6 +51,7 @@ public:
     static ParticleLook FlareSparks();
     static ParticleLook Exhaust();
     static ParticleLook SnowSpray();
+    static ParticleLook PadGrit(const glm::vec3& ground);
 
 private:
     struct Particle

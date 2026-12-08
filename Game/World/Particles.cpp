@@ -113,6 +113,24 @@ ParticleLook Particles::SnowSpray()
     return look;
 }
 
+ParticleLook Particles::PadGrit(const glm::vec3& ground)
+{
+    // Grit and dust blown off a pad (or the ground) by a ship's lift jets: the ground's own colour, thrown low and outwards,
+    // skittering along it.
+    ParticleLook look;
+    look.colour = ground * 1.15f;
+    look.endColour = ground * 0.9f;
+    look.size = 0.045f;
+    look.endSize = 0.025f;
+    look.life = 1.6f;
+    look.speed = 11.0f;
+    look.spread = 0.35f;
+    look.gravity = 2.0f;
+    look.drag = 1.1f;
+    look.bounce = 0.2f;
+    return look;
+}
+
 Particles::Particle* Particles::Take(Scene& scene, MeshLibrary& meshes)
 {
     if (m_pool.empty())
@@ -179,6 +197,7 @@ void Particles::Emit(Scene& scene, MeshLibrary& meshes, const glm::vec3& at, con
         if (MeshRenderer* renderer = scene.GetMeshRenderer(particle->entity))
         {
             renderer->visible = true;
+            renderer->ignoresHiddenRegions = look.filmed;
             renderer->material.baseColor = look.colour;
             renderer->material.emissive = look.colour * look.glow;
         }

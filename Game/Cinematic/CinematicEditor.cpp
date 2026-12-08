@@ -2432,6 +2432,10 @@ void CinematicEditor::DrawInspector(Context& context)
         {
             changed |= ImGui::DragFloat3("Look offset", &camera.lookOffset.x, 0.05f);
         }
+        if (cinematic.FindActor(camera.anchor) != nullptr)
+        {
+            changed |= ImGui::DragFloat("Lag behind it (s)", &camera.lag, 0.02f, 0.0f, 3.0f);
+        }
         ImGui::TextDisabled("%zu keys", camera.keys.size());
         rowButton("Key at playhead (K)", Pick::Camera, m_selected.track);
         ImGui::SameLine();

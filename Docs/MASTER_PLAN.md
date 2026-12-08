@@ -564,9 +564,15 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
 - **The starter ship:** a cramped, second-hand contractor hauler -- one deck, about the length it is now, worn paint, patched
   plates, exposed pipes and cable trays, CIRRA stencils. Every later ship is a step up from it, so it is built so more ship
   models can be added: its rooms, doors, seats, screens and anchors read from the model, not written into the code.
-- **Outside:** a new modelled hull (Blender, as the suit is), the drive and sensor upgrades still showing on it, landing legs
+- ✅ **Outside (built 2026-12-07, FIX 926):** a new modelled hull (Blender, as the suit is), the drive and sensor upgrades still showing on it, landing legs
   and the boarding stair as now. The filmed ship flights kept, re-checked against the new hull.
-- **Inside:** every room modelled and lived in -- cockpit, ops room, bunks, gear room, galley, engine room.
+- ✅ **Inside (built 2026-12-07, FIX 926):** every room modelled and lived in -- cockpit, ops room, bunks, gear room, galley, engine room
+  (and a utility closet with the air tanks).
+- **How a ship is made (you, 2026-12-07):** the engine lays out the rooms (walls, floors, doors, collision); Blender makes the
+  models (the hull outside, the furniture and fittings), with markers (empties) in them saying where the screens, seats,
+  lamps, spawn points and lockers go. The scripts that build them are in Assets/Models/Source/Ships.
+- **Every ship its own (you, 2026-12-07):** each kind of ship must look and feel different -- its own shape, layout, materials
+  and character, never the starter repainted.
 - ✅ **The bay is a sealed compartment (your note; built 2026-12-07, FIX 922 -- pumped down while everybody sits in the shuttle, no cutscene for it, as you said):** behind an interlocked pressure door from the crew section. To launch: everybody
   in the shuttle, the pressure door shuts and locks, the bay is pumped down -- its air pumped back into tanks, not let out,
   warning lights and the hiss of it, a gauge falling -- and only then do the floor doors open and the shuttle drops out.
@@ -603,7 +609,7 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
     light and a maker's strip, mounted on a bracket or set into the panel it belongs to -- dark glass with a faint reflection
     when it is off or dim, the picture slightly inset and glowing with a soft edge, a fine pixel and scan-line texture close
     up. One housing used by every screen in the game (ship, shuttle, outposts, sites) so they all improve together.
-- **Every ship cutscene reworked (you, 2026-12-07: "rework all ship cutscenes, like entering the planet"):** taking off,
+- **Every ship cutscene reworked (you, 2026-12-07: "rework all ship cutscenes, like entering the planet"; the take-off and the landing done 2026-12-07, FIX 927 -- lift jets, grit off the pad, sway, a lagging chase camera):** taking off,
   leaving the pad, arriving in orbit, going into a world's air, landing, the shuttle's launch and docking -- each filmed again
   against the new hull, with the weight below.
 - **Ship flying improved (you, 2026-12-07):** the filmed flights (leaving the pad, arriving in orbit, entry, landing) given

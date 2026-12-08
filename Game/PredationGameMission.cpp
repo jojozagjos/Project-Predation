@@ -2090,14 +2090,19 @@ void PredationGame::LoadMissionData()
 void PredationGame::BuildDeployConsole()
 {
     MeshLibrary& meshes = m_app->GetMeshes();
-    // In the ship's briefing room, before its screen, its front towards the room.
+    // In the ship's ops room, its front towards the room: the navigation table is the ship's own fitting (its model, solid), so
+    // this is only what is used there -- the screen on its top, and the console to look at and press.
     const CinePose at = m_ship.BriefingConsole();
     Transform transform;
     transform.position = at.position + glm::vec3(0.0f, kDeployConsoleSize.y * 0.5f, 0.0f);
     transform.rotation = at.rotation;
     m_deployConsole = m_scene.CreateMeshEntity("deploy_console", transform, meshes.Upload(Primitives::Box(kDeployConsoleSize), "deploy_console"),
                                                Material::Metal({0.22f, 0.23f, 0.25f}, 0.5f));
-    m_app->GetPhysics().CreateBox(kDeployConsoleSize * 0.5f, transform, BodyMotion::Static);
+    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_deployConsole))
+    {
+        renderer->visible = false;
+        renderer->castsShadow = false;
+    }
     Transform screen = transform;
     screen.position += transform.rotation * glm::vec3(0.0f, kDeployConsoleSize.y * 0.5f + 0.006f, -0.03f);
     Material glass = Material::Diffuse({0.03f, 0.035f, 0.04f}, 0.25f);

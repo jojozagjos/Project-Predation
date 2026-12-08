@@ -47,6 +47,12 @@ struct GltfImportOptions
     // because the whole file is fitted to one size they also shrink the weapon itself to make room
     // for them. Removing them afterwards fixes the first and not the second.
     std::vector<std::string> skipParts;
+    // Read as the model was made, for one made for the game (the ship's hull and its fittings, Blender): not scaled, not
+    // centred, no guessed weapon sockets -- and every empty in it (a node with a name and no mesh) a socket of that name where
+    // it is, which is how a model says where things go on it (a console's screen, a seat). Its materials' custom properties
+    // (glTF extras) lay a surface set on it: "surface", "surface_scale", "surface_keep", "surface_wear", "surface_on_thing",
+    // "glass"; and its emission is its glow.
+    bool asAuthored = false;
 };
 
 // Returns false and leaves `out` untouched when the file cannot be read or holds no triangles.

@@ -85,12 +85,16 @@ struct FloatKey
 
 // A camera: where it is and where it points, over time. `anchor` is what its keys are measured from; `lookAt`, when
 // given, is an actor or an anchor it keeps pointed at (plus `lookOffset`, in that thing's own frame).
+// `lag`, in seconds, is for a camera measured from an actor: it follows where the actor was that long ago (smoothed), as a
+// camera operator chasing something does -- left behind when it sets off, catching up as it settles -- while still pointed
+// at where it is now.
 struct CameraTrack
 {
     std::string name;
     std::string anchor;
     std::string lookAt;
     glm::vec3 lookOffset{0.0f};
+    float lag = 0.0f;
     std::vector<CameraKey> keys;
 };
 

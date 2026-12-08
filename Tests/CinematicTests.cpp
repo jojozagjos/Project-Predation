@@ -5,6 +5,8 @@
 #include <glm/geometric.hpp>
 
 #include <cmath>
+#include <filesystem>
+#include <string>
 
 using namespace pred;
 
@@ -336,4 +338,61 @@ TEST_CASE("Something backing along a path faces the way it came from", "[cinemat
     Cinematic back;
     REQUIRE(back.FromJsonText(cinematic.ToJsonText()));
     CHECK(back.paths[0].reverse);
+}
+
+TEST_CASE("A camera lagging behind its actor follows where it was, and still looks at where it is", "[cinematic]")
+{
+    // A ship going along -z at 10 m/s from the start; a camera 5 m behind it (+z), half a second late.
+    Cinematic cinematic;
+    cinematic.actors.push_back({"ship", "", ""});
+    ActorTrack flight;
+    flight.actor = "ship";
+    flight.keys.push_back({0.0f, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, Linear()});
+    flight.keys.push_back({10.0f, {0.0f, 0.0f, -100.0f}, {0.0f, 0.0f, 0.0f}, Linear()});
+    cinematic.actorTracks.push_back(flight);
+    CameraTrack chase;
+    chase.name = "chase";
+    chase.anchor = "ship";
+    chase.lookAt = "ship";
+    chase.lag = 0.5f;
+    chase.keys.push_back({0.0f, {0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, 0.0f}, 50.0f, 0.0f, Linear()});
+    cinematic.cameras.push_back(chase);
+    const CinematicSampler sampler(cinematic, CinematicBindings{});
+
+    // Going steadily, it is where the ship was half a second ago (5 m back), plus its 5 m: 10 m behind.
+    const CameraState steady = sampler.Camera(cinematic.cameras.front(), 5.0f);
+    CHECK(Near(steady.position, {0.0f, 0.0f, -40.0f}, 0.05f));
+    CHECK(Near(steady.rotation * glm::vec3(0.0f, 0.0f, -1.0f), {0.0f, 0.0f, -1.0f}, 0.01f));
+    // Without the lag, 5 m behind; and before it sets off it waits where the ship stands.
+    cinematic.cameras.front().lag = 0.0f;
+    CHECK(Near(CinematicSampler(cinematic, CinematicBindings{}).Camera(cinematic.cameras.front(), 5.0f).position, {0.0f, 0.0f, -45.0f}));
+    cinematic.cameras.front().lag = 0.5f;
+    CHECK(Near(CinematicSampler(cinematic, CinematicBindings{}).Camera(cinematic.cameras.front(), 0.0f).position, {0.0f, 0.0f, 5.0f}));
+    // Written and read back, the lag is kept.
+    Cinematic again;
+    REQUIRE(again.FromJsonText(cinematic.ToJsonText()));
+    CHECK(again.cameras.front().lag == 0.5f);
+}
+
+TEST_CASE("The ship's take-off and landing keep every camera inside the pad's walls", "[cinematic]")
+{
+    // An outpost's pads have walls and lamp posts down both long sides (Kestrel's at 17 m either side of the ship's middle): a
+    // camera measured from the pad (the stage) stays within 14 m of her middle across, or it films the inside of a wall.
+    for (const char* name : {"ship_takeoff", "ship_land"})
+    {
+        Cinematic cinematic;
+        REQUIRE(cinematic.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Cinematics" / (std::string(name) + ".json")));
+        for (const CameraTrack& camera : cinematic.cameras)
+        {
+            if (camera.anchor != "stage")
+            {
+                continue;
+            }
+            for (const CameraKey& key : camera.keys)
+            {
+                INFO(name << " " << camera.name << " at " << key.time);
+                CHECK(std::abs(key.position.x) <= 14.0f);
+            }
+        }
+    }
 }

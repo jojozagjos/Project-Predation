@@ -1,4 +1,5 @@
 #include "Engine/Assets/ModelAsset.h"
+#include "Engine/Assets/GltfImport.h"
 #include "Engine/Core/JsonText.h"
 
 #include "Engine/Core/Log.h"
@@ -346,6 +347,20 @@ glm::mat4 ModelAsset::PartMatrixAt(const ModelPart& part, const AnimationClip* c
 
 bool ModelAsset::LoadFromFile(const std::filesystem::path& file)
 {
+    // A model made for the game in Blender (the ship's hull and fittings) is read straight from its .glb, as it was made.
+    if (IsGltfFile(file))
+    {
+        GltfImportOptions options;
+        options.asAuthored = true;
+        ModelAsset read;
+        if (!LoadGlbModel(file, options, read))
+        {
+            return false;
+        }
+        *this = std::move(read);
+        name = file.stem().string();
+        return true;
+    }
     std::ifstream stream(file);
     if (!stream.is_open())
     {
@@ -695,7 +710,8 @@ Index& ModelIndex()
         {
             break;
         }
-        if (!entry->is_regular_file(ec) || entry->path().extension() != ".json")
+        const bool glb = entry->path().extension() == ".glb";
+        if (!entry->is_regular_file(ec) || (entry->path().extension() != ".json" && !glb))
         {
             continue;
         }
@@ -713,6 +729,17 @@ Index& ModelIndex()
 
         const std::string name = entry->path().stem().string();
         const auto [existing, added] = index.byName.emplace(name, entry->path());
+        // A .glb (made in Blender) and a .json of the same name beside it: the .json is it saved from the model editor, which
+        // is the one wanted.
+        if (!added && existing->second.parent_path() == entry->path().parent_path() &&
+            (glb || existing->second.extension() == ".glb"))
+        {
+            if (!glb)
+            {
+                existing->second = entry->path();
+            }
+            continue;
+        }
         if (!added)
         {
             // Said out loud rather than settled by whichever the directory walk reached first. Two
@@ -745,6 +772,11 @@ std::filesystem::path ModelPathFor(const std::string& name, const std::string& f
     // saved it is the kind of helpfulness nobody asked for.
     if (const std::filesystem::path existing = ModelPath(name); !existing.empty())
     {
+        // Never over a .glb: saved from the editor it goes beside it, as a .json that is then read instead.
+        if (existing.extension() == ".glb")
+        {
+            return std::filesystem::path(existing).replace_extension(".json");
+        }
         return existing;
     }
     std::filesystem::path directory = ModelDirectory();

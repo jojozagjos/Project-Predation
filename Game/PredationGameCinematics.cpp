@@ -17,6 +17,7 @@
 #include <imgui.h>
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -359,6 +360,7 @@ void PredationGame::ParkVehicles()
         m_ship.Hull().GoHome(m_scene);
         m_ship.StageHull().GoHome(m_scene);
         m_ship.SetEngines(m_scene, 0.0f);
+        m_ship.SetLift(m_scene, 0.0f);
     }
     UpdateVehicleLamps();
 }
@@ -853,16 +855,42 @@ void PredationGame::UpdatePlasma(float dt)
 
 void PredationGame::CineParticle(const ParticleEvent& particle, const glm::vec3& at)
 {
-    // By the kind of effect: an engine's exhaust -- hot, fast, down and back -- or snow thrown up off the ground.
+    // By the kind of effect: an engine's exhaust -- hot, fast, down and back -- grit blown off the ground under a ship's lift jets,
+    // or snow thrown up off the ground.
     const bool exhaust = particle.effect.find("exhaust") != std::string::npos || particle.effect.find("thrust") != std::string::npos;
     const int bursts = std::max(1, static_cast<int>(particle.duration * 4.0f));
+    if (particle.effect.find("dust") != std::string::npos)
+    {
+        // Out every way along the ground under it, more the nearer it is (nothing from twenty metres up). (One a jet.)
+        constexpr float kReach = 20.0f;
+        const RayHit ground = m_app->GetPhysics().RayCastStatic(at, {0.0f, -1.0f, 0.0f}, kReach);
+        if (!ground)
+        {
+            return;
+        }
+        const float near = 1.0f - std::clamp((at.y - ground.position.y) / kReach, 0.0f, 1.0f);
+        const int each = static_cast<int>(std::round(2.0f * near * static_cast<float>(bursts)));
+        ParticleLook grit = Particles::PadGrit({0.33f, 0.32f, 0.3f});
+        grit.filmed = true;
+        for (int k = 0; k < 8 && each > 0; ++k)
+        {
+            const float angle = glm::two_pi<float>() * (static_cast<float>(k) + 0.5f) / 8.0f;
+            const glm::vec3 out{std::cos(angle), 0.12f, std::sin(angle)};
+            Burst(ground.position + glm::vec3(0.0f, 0.12f, 0.0f) + glm::vec3(out.x, 0.0f, out.z) * 0.8f, glm::normalize(out), each, grit);
+        }
+        return;
+    }
     if (exhaust)
     {
-        Burst(at, {0.0f, -1.0f, 0.0f}, 24 * bursts, Particles::Exhaust());
+        ParticleLook look = Particles::Exhaust();
+        look.filmed = true;
+        Burst(at, {0.0f, -1.0f, 0.0f}, 24 * bursts, look);
     }
     else
     {
-        Burst(at, {0.0f, 1.0f, 0.0f}, 40 * bursts, Particles::SnowSpray());
+        ParticleLook look = Particles::SnowSpray();
+        look.filmed = true;
+        Burst(at, {0.0f, 1.0f, 0.0f}, 40 * bursts, look);
     }
 }
 
@@ -882,6 +910,10 @@ void PredationGame::CineLight(const std::string& light, float intensity)
     if (light == "ship_engines")
     {
         m_ship.SetEngines(m_scene, intensity);
+    }
+    else if (light == "ship_lift")
+    {
+        m_ship.SetLift(m_scene, intensity);
     }
 }
 

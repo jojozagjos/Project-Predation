@@ -412,6 +412,47 @@ void ApplyMaterial(const nlohmann::json& document, int material, ModelPart& part
     part.metallic = pbr->value("metallicFactor", 0.25f);
 }
 
+// What a model made for the game says about its material beyond the standard: its glow, and the surface set laid on it.
+void ApplyAuthoredMaterial(const nlohmann::json& document, int material, ModelPart& part)
+{
+    if (material < 0 || !document.contains("materials") || static_cast<size_t>(material) >= document["materials"].size())
+    {
+        return;
+    }
+    const nlohmann::json& entry = document["materials"][static_cast<size_t>(material)];
+    // Glow: the emissive colour over the base colour, times its strength (KHR_materials_emissive_strength), as one number.
+    if (const auto it = entry.find("emissiveFactor"); it != entry.end() && it->size() >= 3)
+    {
+        const glm::vec3 glow{it->at(0).get<float>(), it->at(1).get<float>(), it->at(2).get<float>()};
+        float strength = 1.0f;
+        if (const auto ext = entry.find("extensions"); ext != entry.end())
+        {
+            if (const auto s = ext->find("KHR_materials_emissive_strength"); s != ext->end())
+            {
+                strength = s->value("emissiveStrength", 1.0f);
+            }
+        }
+        const float brightest = std::max({glow.x, glow.y, glow.z});
+        if (brightest > 0.0f)
+        {
+            // The part's own colour is what glows (the renderer's emissive is colour times it): the glow's colour, then.
+            part.color = glow / brightest;
+            part.emissive = brightest * strength;
+        }
+    }
+    const auto extras = entry.find("extras");
+    if (extras == entry.end() || !extras->is_object())
+    {
+        return;
+    }
+    part.surface = extras->value("surface", part.surface);
+    part.surfaceScale = extras->value("surface_scale", part.surfaceScale);
+    part.surfaceKeep = extras->value("surface_keep", part.surfaceKeep);
+    part.surfaceWear = extras->value("surface_wear", part.surfaceWear);
+    part.surfaceOnThing = extras->value("surface_on_thing", 0) != 0 || part.surfaceOnThing;
+    part.glass = extras->value("glass", part.glass);
+}
+
 // Reads one primitive into a part, in the frame the node puts it in.
 bool ReadPrimitive(const nlohmann::json& document, const std::vector<uint8_t>& binary,
                    const nlohmann::json& primitive, const glm::mat4& world, MeshData& out)
@@ -504,7 +545,8 @@ bool ReadPrimitive(const nlohmann::json& document, const std::vector<uint8_t>& b
 
 // Walks the node tree, accumulating transforms, and calls `visit` for every node that has a mesh.
 void VisitNodes(const nlohmann::json& document, int nodeIndex, const glm::mat4& parent, int depth,
-                const std::function<void(const nlohmann::json&, const glm::mat4&)>& visit)
+                const std::function<void(const nlohmann::json&, const glm::mat4&)>& visit,
+                const std::function<void(const nlohmann::json&, const glm::mat4&)>& empty = {})
 {
     // A malformed file can name itself as its own child. Depth is what stops that being a hang.
     if (depth > 64 || !document.contains("nodes"))
@@ -523,11 +565,15 @@ void VisitNodes(const nlohmann::json& document, int nodeIndex, const glm::mat4& 
     {
         visit(node, world);
     }
+    else if (empty && !node.contains("camera") && !node.contains("skin"))
+    {
+        empty(node, world);
+    }
     if (const auto it = node.find("children"); it != node.end())
     {
         for (const auto& child : *it)
         {
-            VisitNodes(document, child.get<int>(), world, depth + 1, visit);
+            VisitNodes(document, child.get<int>(), world, depth + 1, visit, empty);
         }
     }
 }
@@ -665,11 +711,45 @@ bool LoadGlbModel(const std::filesystem::path& file, const GltfImportOptions& op
                 continue;
             }
             ApplyMaterial(document, material, part);
+            if (options.asAuthored)
+            {
+                ApplyAuthoredMaterial(document, material, part);
+            }
             part.texture =
                 ExtractBaseColorTexture(document, binary, material, options, writtenTextures);
             built.parts.push_back(std::move(part));
         }
     };
+
+    // An empty is a socket, in a model made for the game: where it is and how it is turned (its scale is no part of it).
+    std::function<void(const nlohmann::json&, const glm::mat4&)> addEmpty;
+    if (options.asAuthored)
+    {
+        addEmpty = [&](const nlohmann::json& node, const glm::mat4& world)
+        {
+            const std::string socketName = node.value("name", std::string());
+            if (socketName.empty())
+            {
+                return;
+            }
+            const glm::mat4 placed = correction * world;
+            ModelSocket socket;
+            socket.name = socketName;
+            socket.position = glm::vec3(placed[3]);
+            glm::mat3 turn(placed);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const float length = glm::length(turn[axis]);
+                turn[axis] = length > 1e-6f ? turn[axis] / length : glm::vec3(0.0f);
+            }
+            float z = 0.0f;
+            float y = 0.0f;
+            float x = 0.0f;
+            glm::extractEulerAngleZYX(glm::mat4(turn), z, y, x);
+            socket.rotation = glm::degrees(glm::vec3(x, y, z));
+            built.sockets.push_back(socket);
+        };
+    }
 
     const auto& scenes = document.contains("scenes") ? document["scenes"] : nlohmann::json::array();
     const size_t sceneIndex = document.value("scene", size_t{0});
@@ -677,7 +757,7 @@ bool LoadGlbModel(const std::filesystem::path& file, const GltfImportOptions& op
     {
         for (const auto& root : scenes[sceneIndex]["nodes"])
         {
-            VisitNodes(document, root.get<int>(), glm::mat4(1.0f), 0, addNode);
+            VisitNodes(document, root.get<int>(), glm::mat4(1.0f), 0, addNode, addEmpty);
         }
     }
     else if (document.contains("nodes"))
@@ -685,13 +765,21 @@ bool LoadGlbModel(const std::filesystem::path& file, const GltfImportOptions& op
         // No scene, which is legal. Every node is treated as a root, which is what a viewer does.
         for (size_t i = 0; i < document["nodes"].size(); ++i)
         {
-            VisitNodes(document, static_cast<int>(i), glm::mat4(1.0f), 0, addNode);
+            VisitNodes(document, static_cast<int>(i), glm::mat4(1.0f), 0, addNode, addEmpty);
         }
     }
 
     if (built.parts.empty())
     {
         return fail("no triangles: the file may use strips, skinning or a compression extension");
+    }
+
+    // Made for the game: as it was made, where it was made, its sockets its own.
+    if (options.asAuthored)
+    {
+        PRED_LOG_INFO(Asset, "Read {}: {} parts, {} sockets", file.filename().string(), built.parts.size(), built.sockets.size());
+        out = std::move(built);
+        return true;
     }
 
     // Scaled and centred as one thing, not part by part, or the pieces come apart.

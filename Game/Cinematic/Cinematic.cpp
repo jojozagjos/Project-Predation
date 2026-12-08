@@ -342,7 +342,22 @@ CameraState CinematicSampler::Camera(const CameraTrack& camera, float time) cons
     Segment(camera.keys, time, from, to, t);
     const CameraKey& a = camera.keys[from];
     const CameraKey& b = camera.keys[to];
-    const CinePose frame = Frame(camera.anchor, time);
+    CinePose frame = Frame(camera.anchor, time);
+    if (camera.lag > 0.0f && m_cinematic.FindActor(camera.anchor) != nullptr)
+    {
+        // Behind its actor: where it was over the last two lags, weighted to the middle (so lag seconds ago on the whole), and
+        // turned as it was a lag ago. Only a function of the time, so seeking anywhere gives the same picture.
+        glm::vec3 sum{0.0f};
+        float weights = 0.0f;
+        for (int k = 0; k <= 8; ++k)
+        {
+            const float w = 1.0f - std::abs(static_cast<float>(k) - 4.0f) / 5.0f;
+            sum += Frame(camera.anchor, time - camera.lag * static_cast<float>(k) / 4.0f).position * w;
+            weights += w;
+        }
+        frame.position = sum / weights;
+        frame.rotation = Frame(camera.anchor, time - camera.lag).rotation;
+    }
     const glm::vec3 degrees = glm::mix(a.rotation, b.rotation, t);
     state.position = frame.Apply(glm::mix(a.position, b.position, t));
     state.fov = a.fov + (b.fov - a.fov) * t;
@@ -703,6 +718,7 @@ bool Cinematic::FromJsonText(const std::string& text, std::string* error)
         camera.anchor = entry.value("anchor", std::string());
         camera.lookAt = entry.value("look_at", std::string());
         camera.lookOffset = ReadVec(entry, "look_offset", glm::vec3(0.0f));
+        camera.lag = std::max(entry.value("lag", 0.0f), 0.0f);
         for (const json& key : ListOr<CameraKey>(entry, "keys"))
         {
             camera.keys.push_back({key.value("t", 0.0f), ReadVec(key, "position", glm::vec3(0.0f)), ReadVec(key, "rotation", glm::vec3(0.0f)),
@@ -805,6 +821,10 @@ std::string Cinematic::ToJsonText() const
     for (const CameraTrack& camera : cameras)
     {
         json entry{{"name", camera.name}, {"anchor", camera.anchor}, {"look_at", camera.lookAt}, {"look_offset", Vec(camera.lookOffset)}};
+        if (camera.lag > 0.0f)
+        {
+            entry["lag"] = camera.lag;
+        }
         entry["keys"] = json::array();
         for (const CameraKey& key : camera.keys)
         {

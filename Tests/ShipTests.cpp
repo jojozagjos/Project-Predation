@@ -1,3 +1,4 @@
+#include "Engine/Core/Paths.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Render/Mesh.h"
 #include "Engine/Scene/Scene.h"
@@ -29,6 +30,12 @@ using namespace pred;
 namespace
 {
 
+// The ship is modelled (Assets/Models/Ships): found where the game finds it.
+void UseAssets()
+{
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+}
+
 struct Aboard
 {
     PhysicsWorld physics;
@@ -41,6 +48,7 @@ struct Aboard
 
     Aboard()
     {
+        UseAssets();
         PhysicsWorld::Settings settings;
         settings.workerThreads = 2;
         REQUIRE(physics.Init(settings));
@@ -263,6 +271,7 @@ TEST_CASE("The boarding airlock never has both its doors open", "[ship][airlock]
 
 TEST_CASE("No two parts of a vehicle share a surface facing the same way, which would flicker", "[ship][vehicle]")
 {
+    UseAssets();
     // Two faces in one plane, facing the same way and overlapping, are drawn in whichever order the depth test happens to
     // pick from pixel to pixel: the flickering seen on the back of the ship. Faces touching back to back are fine.
     ShipHullLook upgraded;
@@ -428,6 +437,7 @@ std::vector<std::string> SharedFaces(const std::vector<const ModelAsset*>& model
 
 TEST_CASE("Kestrel Station and the ship standing in it share no surface, which would flicker", "[ship][kestrel]")
 {
+    UseAssets();
     const ModelAsset hull = ShipMap::HullModel(ShipHullLook{});
     const ModelAsset solid = KestrelStation::Solid();
     const ModelAsset dressing = KestrelStation::Dressing();
@@ -559,6 +569,7 @@ TEST_CASE("An outpost has its name to put up, lamps enough to light it, and noth
 
 TEST_CASE("Outposts and the ship standing in them share no surface, which would flicker", "[ship][outpost]")
 {
+    UseAssets();
     const ModelAsset hull = ShipMap::HullModel(ShipHullLook{});
     for (int i = 0; i < 10; ++i)
     {
@@ -732,6 +743,7 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
 
 TEST_CASE("An outpost looks as its owner has it: CIRRA's marked and walled, one nobody keeps dark", "[ship][outpost]")
 {
+    UseAssets();
     OutpostStyle cirra;
     cirra.mark = true;
     cirra.standard = true;
