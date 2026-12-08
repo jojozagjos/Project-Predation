@@ -305,6 +305,7 @@ bool PredationGame::OnInit(Application& app)
     BuildShipTerminal();
     BuildWorkshop();
     RegisterSeats(0);
+    RegisterShuttleDoors(0);
     BuildHelm();
     BuildAirlockControls();
     BuildLoadoutLocker();
@@ -662,6 +663,10 @@ bool PredationGame::PerformInteraction(InteractionKind kind, int index, uint8_t 
 
     case InteractionKind::Lift:
         return PerformLiftInteraction(index, player);
+
+    // A shuttle's back door (PredationGameShuttle.cpp).
+    case InteractionKind::ShuttleDoor:
+        return PerformShuttleDoorInteraction(index, player);
 
     case InteractionKind::Generic:
     default:
@@ -1704,8 +1709,6 @@ void PredationGame::TryInteract()
     if (focus.kind == InteractionKind::Terminal && m_missionPlan.kind == MissionPlan::Kind::Survey &&
         focus.payload % MissionRules::kMarkerControls == MissionRules::kMarkerStake && !planted && !Carries(LocalPlayerId(), m_markerItem))
     {
-        m_deviceNote = "A marker is wanted: they are in the crate in the shuttle.";
-        m_deviceNoteFor = 3.0f;
         return;
     }
     // The note stuck beside a locked terminal (FIX 824): read, here -- what it says, on the screen a while.
@@ -2172,7 +2175,8 @@ void PredationGame::OnFixedUpdate(double fixedDt)
         m_player.Step(input, dt);
     }
     // Nor further round an outpost than its ground goes (BuildOutpostGround): the land runs on past it, seen, not walked -- told
-    // so as at a site, by the ship's comms (the limit to be reworked, with the walls round it).
+    // so as at a site, by the ship's comms (the limit to be reworked, with the walls round it). (The one bit of text of this kind
+    // kept: you, 2026-12-07.)
     // (Never anybody being flown in or out -- sitting in the shuttle as it comes down, aboard the ship as it does: carried in from far
     // out, they were taken for walking past the edge, put back, and told so.)
     const bool carried = m_mySeat >= 0 || m_cine.Active();
@@ -2768,6 +2772,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_ship.PlaceFittings(m_scene);
         // Who sits where, after the cinematic has moved the shuttle this frame: the seats carry their eyes and bodies with it.
         UpdateSeats(deltaSeconds);
+        // The shuttles' back doors, where they are wanted (and shown so, wherever the cinematic has the shuttle).
+        UpdateShuttleDoors(deltaSeconds);
         // And what rides in the shuttles with them: their screens.
         UpdateShuttleScreens(deltaSeconds);
         // And the heat round them going into the air.

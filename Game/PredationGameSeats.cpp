@@ -442,7 +442,8 @@ bool PredationGame::ReadyToLaunch() const
         seated += remote.alive && Seated(remote.id) ? 1 : 0;
     }
     // (Not waiting for the briefing: watching it is up to the crew -- you, 2026-12-07.)
-    return m_map == MapChoice::Ship && m_shipReady && !m_cine.Active() && everybody > 0 && seated == everybody &&
+    // (Nor with its ramp down: it is shut by hand -- you, 2026-12-07.)
+    return m_map == MapChoice::Ship && m_shipReady && !m_cine.Active() && everybody > 0 && seated == everybody && ShuttleShut(0) &&
            Travel::SecondsToOver(m_campaign) <= 0.0f;
 }
 

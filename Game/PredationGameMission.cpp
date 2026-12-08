@@ -529,6 +529,7 @@ void PredationGame::ResetMission()
     // And what can be taken out of the ground there (Resources).
     BuildDeposits();
     RegisterSeats(1);
+    RegisterShuttleDoors(1);
     BuildLifts();
     m_driveItem = m_items.IdOf("data_drive");
     m_recordsItem = m_items.IdOf("records_drive");
@@ -1041,9 +1042,7 @@ void PredationGame::ApplyDeviceHeld(int device, uint8_t player)
     if (DeviceOpen() && !m_deviceLeaving && static_cast<int>(m_device) == device && player < kMaxPlayers && player != LocalPlayerId())
     {
         LeaveDevice();
-        m_deviceNote = NameOfPlayer(player) + " is working it.";
-        PRED_LOG_INFO(Gameplay, "Device {}: {}", device, m_deviceNote);
-        m_deviceNoteFor = 3.0f;
+        PRED_LOG_INFO(Gameplay, "Device {}: {} is working it", device, NameOfPlayer(player));
     }
 }
 
@@ -1062,9 +1061,7 @@ void PredationGame::EnterDevice(MissionProps::Device device)
         const uint8_t holder = m_deviceHolder[which];
         if (holder != 0 && holder != LocalPlayerId() + 1)
         {
-            m_deviceNote = NameOfPlayer(static_cast<uint8_t>(holder - 1)) + " is working it.";
-            PRED_LOG_INFO(Gameplay, "Device {}: {}", static_cast<int>(device), m_deviceNote);
-            m_deviceNoteFor = 3.0f;
+            PRED_LOG_INFO(Gameplay, "Device {}: {} is working it", static_cast<int>(device), NameOfPlayer(static_cast<uint8_t>(holder - 1)));
             return;
         }
         if (IsAuthority())
@@ -1351,24 +1348,16 @@ void PredationGame::WorkControl(InteractionKind kind, int payload)
     if (kind == InteractionKind::Terminal && payload == MissionRules::kPlantPayload + MissionRules::kFillerPour && !Carries(LocalPlayerId(), m_fuelItem) &&
         (m_missionPlan.kind != MissionPlan::Kind::Restore || (m_mission.plant & MissionState::kSpentOut) != 0u))
     {
-        m_deviceNote = m_missionPlan.kind == MissionPlan::Kind::Restore ? "A fresh cartridge is wanted: they are kept on a bench elsewhere."
-                                                                         : "A fuel can is wanted: it is kept on a bench elsewhere.";
-        m_deviceNoteFor = 3.0f;
         return;
     }
     if (kind == InteractionKind::Terminal && payload == MissionRules::kPlantPayload + MissionRules::kFillerPour && Carries(LocalPlayerId(), m_fuelItem) &&
         m_missionPlan.kind == MissionPlan::Kind::Restore && (m_mission.plant & MissionState::kSpentOut) == 0u)
     {
-        m_deviceNote = "The spent cartridge is still in: pull it out first.";
-        m_deviceNoteFor = 3.0f;
         return;
     }
     if (kind == InteractionKind::Terminal && m_missionPlan.AtConsole() && payload >= 1 && payload <= MissionRules::kConsoleSystems &&
         !MissionRules::PlantReady(m_mission, m_missionPlan))
     {
-        m_deviceNote = m_missionPlan.kind == MissionPlan::Kind::Restore ? "Nothing starts: the scrubber wants a fresh cartridge, the coolant pump priming and the air valves setting first."
-                                                                         : "Nothing starts: the generator wants fuel, the pump priming and the valves setting first.";
-        m_deviceNoteFor = 3.5f;
         PlayNamed("World/terminal_dead", m_missionPlan.terminal, 0.6f);
         return;
     }
@@ -1376,15 +1365,12 @@ void PredationGame::WorkControl(InteractionKind kind, int payload)
     if (kind == InteractionKind::Terminal && payload >= MissionRules::kRackPayload && payload < MissionRules::kRackPayload + MissionRules::kRackControls)
     {
         const int control = payload - MissionRules::kRackPayload;
-        const char* wanted = control == MissionRules::kRackSlot && !Carries(LocalPlayerId(), m_boardItem) ? "A controller board is wanted: another rack's service hatch has one."
-                             : control == MissionRules::kRackPort && !Carries(LocalPlayerId(), m_copyItem) ? "The copy unit is wanted: it is on the bench in the shuttle."
-                             : control == MissionRules::kDonorBoard && !Carries(LocalPlayerId(), m_items.IdOf("multitool")) ? "The board is screwed in: a multitool takes it out."
-                             : control == MissionRules::kRackSled && m_missionPlan.data == MissionPlan::Data::Archive ? "The archive is too big for the drive: copy it."
-                                                                                                                    : nullptr;
-        if (wanted != nullptr)
+        const bool wanting = (control == MissionRules::kRackSlot && !Carries(LocalPlayerId(), m_boardItem)) ||
+                             (control == MissionRules::kRackPort && !Carries(LocalPlayerId(), m_copyItem)) ||
+                             (control == MissionRules::kDonorBoard && !Carries(LocalPlayerId(), m_items.IdOf("multitool"))) ||
+                             (control == MissionRules::kRackSled && m_missionPlan.data == MissionPlan::Data::Archive);
+        if (wanting)
         {
-            m_deviceNote = wanted;
-            m_deviceNoteFor = 3.0f;
             PlayNamed("World/door_locked", m_missionPlan.terminal, 0.4f);
             return;
         }
@@ -1394,8 +1380,6 @@ void PredationGame::WorkControl(InteractionKind kind, int payload)
     if (kind == InteractionKind::Terminal && boxControl >= MissionRules::kBoxScrew && boxControl < MissionRules::kBoxIsolator &&
         !Carries(LocalPlayerId(), m_items.IdOf("multitool")))
     {
-        m_deviceNote = "The cover's screws need a multitool.";
-        m_deviceNoteFor = 3.0f;
         PlayNamed("World/door_locked", m_missionPlan.fuseBox, 0.5f);
         return;
     }
@@ -1599,6 +1583,16 @@ bool PredationGame::PerformMissionInteraction(InteractionKind kind, int index, u
     {
         // (The Shuttle upgrade's: 20 s as built, 15 and then 10 -- Phase 8.)
         const float countdown = MissionSpec::kLaunchSeconds - 5.0f * static_cast<float>(std::clamp(m_campaignOpen ? m_campaign.Upgrade("shuttle") : 0, 0, 2));
+        // Not with the ramp down (holding a launch already counting is always allowed).
+        if (!m_mission.Launching() && !ShuttleShut(1))
+        {
+            // (Refused with the console's dead buzz, nothing written.)
+            if (const Transform* console = m_scene.GetTransform(m_facility.Shuttle().Part("console")); console != nullptr && player == LocalPlayerId())
+            {
+                PlayNamed("World/terminal_dead", console->position, 0.5f);
+            }
+            return false;
+        }
         if (!MissionRules::ToggleLaunch(m_mission, countdown))
         {
             return false;

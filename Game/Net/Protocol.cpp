@@ -607,6 +607,13 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.item, 16);
         break;
 
+    case WorldEventKind::ShuttleDoors:
+        writer.WriteBits(message.index & 0x1u, 1);
+        writer.WriteBits(message.flag ? 1u : 0u, 1);
+        writer.WriteBits(message.flag2 ? 1u : 0u, 1);
+        writer.WriteQuantised(std::clamp(message.amount, 0.0f, 4.0f), 0.0f, 4.0f, 8);
+        break;
+
     case WorldEventKind::Lift:
         writer.WriteBits(std::min<uint32_t>(message.index, 15u), 4);
         writer.WriteBits(std::min<uint32_t>(message.item, 15u), 4);
@@ -855,6 +862,13 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
 
     case WorldEventKind::Seats:
         out.item = static_cast<uint16_t>(reader.ReadBits(16));
+        break;
+
+    case WorldEventKind::ShuttleDoors:
+        out.index = static_cast<uint16_t>(reader.ReadBits(1));
+        out.flag = reader.ReadBits(1) != 0;
+        out.flag2 = reader.ReadBits(1) != 0;
+        out.amount = reader.ReadQuantised(0.0f, 4.0f, 8);
         break;
 
     case WorldEventKind::Lift:

@@ -89,7 +89,8 @@ void PredationGame::ServeClientRequests()
         }
         // Every kind there is, up to the deploy button. (And a lift's buttons, whose kind came long after.)
         if (request.kind > static_cast<uint8_t>(InteractionKind::Deploy) && request.kind != static_cast<uint8_t>(InteractionKind::Lift) &&
-            request.kind != static_cast<uint8_t>(InteractionKind::Seat) && request.kind != static_cast<uint8_t>(InteractionKind::Deposit))
+            request.kind != static_cast<uint8_t>(InteractionKind::Seat) && request.kind != static_cast<uint8_t>(InteractionKind::Deposit) &&
+            request.kind != static_cast<uint8_t>(InteractionKind::ShuttleDoor))
         {
             continue;
         }
@@ -366,6 +367,8 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
     }
     BroadcastTerminal(player);
     BroadcastSeats(player);
+    BroadcastShuttleDoors(0, player);
+    BroadcastShuttleDoors(1, player);
     // How much is left in each deposit out on the site.
     for (int deposit = 0; deposit < static_cast<int>(m_deposits.size()); ++deposit)
     {
@@ -711,6 +714,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
 
     case WorldEventKind::Seats:
         ApplySeatsEvent(event);
+        break;
+
+    case WorldEventKind::ShuttleDoors:
+        ApplyShuttleDoorsEvent(event);
         break;
 
     case WorldEventKind::Terminal:

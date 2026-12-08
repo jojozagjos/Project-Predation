@@ -40,7 +40,10 @@ enum class InteractionKind : uint8_t
     // A seat in a shuttle (payload: which, four a shuttle -- the hangar's first, then the site's): sat in, or got up from.
     Seat,
     // A deposit on a site's ground (payload: which): a sample taken out of it (Resources).
-    Deposit
+    Deposit,
+    // A shuttle's back door's controls (payload: which shuttle, the hangar's then the site's, times Shuttle::kDoorControls, and
+    // which control): its ramp shut and the airlock's inner door opened, or the other way.
+    ShuttleDoor
 };
 
 const char* InteractionKindName(InteractionKind kind);

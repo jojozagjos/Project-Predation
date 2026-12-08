@@ -3051,12 +3051,6 @@
   "paths": [],
   "clips": [
     {
-      "t": 0.4,
-      "actor": "shuttle",
-      "clip": "ramp_closing",
-      "speed": 1
-    },
-    {
       "t": 3,
       "actor": "doors",
       "clip": "doors_opening",

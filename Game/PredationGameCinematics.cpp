@@ -292,6 +292,19 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
         m_diveApproach = 0.0f;
         m_diveApproachSet = false;
     }
+    // The shuttle flies with its ramp up (it could not set out otherwise); left behind on a site with nobody to shut it, it shuts
+    // as it goes. (On every machine alike: each plays the same film.)
+    if (name == "ship_launch" || name == "surface_insertion" || name == "surface_extraction" || name == "ship_docking" || name == "ship_return_empty")
+    {
+        const int which = name == "ship_launch" || name == "ship_docking" || name == "ship_return_empty" ? 0 : 1;
+        ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(which)];
+        doors.shut = true;
+        doors.at = std::max(doors.at, Shuttle::kRampShut);
+    }
+    if (name == "site_lost")
+    {
+        m_shuttleDoors[1].shut = true;
+    }
     // Taking off and setting down are filmed where the ship stands, on the outpost itself (SetStageAtShip).
     m_ship.SetStageAtShip(name == "ship_takeoff" || name == "ship_land");
     m_ship.SnapStage();

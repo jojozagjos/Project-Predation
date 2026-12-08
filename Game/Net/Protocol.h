@@ -163,6 +163,9 @@ enum class WorldEventKind : uint8_t
     // A giant's or a leviathan's sound (`item`, a sound's key) where it made it (`position`), its gain (`amount`) and pitch
     // (`direction.x`): heard a long way off, as the host hears it (FIX 762).
     GiantSound,
+    // A shuttle's back door (`index`: the hangar's 0, the site's 1): wanted shut (`flag`), and -- put there at once (`flag2`: a
+    // cinematic's, or somebody joining) -- how far along its doors stand (`amount`, Shuttle::kDoorsClip).
+    ShuttleDoors,
     Count
 };
 

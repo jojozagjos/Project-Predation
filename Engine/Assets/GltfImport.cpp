@@ -13,6 +13,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -705,6 +706,12 @@ bool LoadGlbModel(const std::filesystem::path& file, const GltfImportOptions& op
                 continue;
             }
             part.name = PartName(document, node, i, material);
+            // Made for the game, an object of one material is called what it was called: the game asks for it by that name (the
+            // shuttle's windscreen, its console's screen).
+            if (options.asAuthored && primitives->size() == 1 && !node.value("name", std::string()).empty())
+            {
+                part.name = node.value("name", std::string());
+            }
             if (std::find(options.skipParts.begin(), options.skipParts.end(), part.name) !=
                 options.skipParts.end())
             {
@@ -727,7 +734,16 @@ bool LoadGlbModel(const std::filesystem::path& file, const GltfImportOptions& op
     {
         addEmpty = [&](const nlohmann::json& node, const glm::mat4& world)
         {
-            const std::string socketName = node.value("name", std::string());
+            std::string socketName = node.value("name", std::string());
+            // Blender gives a second object of one name ".001": a marker sharing its name with a part (the console's place and
+            // the console) keeps the name it was given.
+            if (const size_t dot = socketName.size() >= 5 ? socketName.size() - 4 : std::string::npos;
+                dot != std::string::npos && socketName[dot] == '.' &&
+                std::isdigit(static_cast<unsigned char>(socketName[dot + 1])) != 0 && std::isdigit(static_cast<unsigned char>(socketName[dot + 2])) != 0 &&
+                std::isdigit(static_cast<unsigned char>(socketName[dot + 3])) != 0)
+            {
+                socketName.resize(dot);
+            }
             if (socketName.empty())
             {
                 return;
@@ -747,6 +763,24 @@ bool LoadGlbModel(const std::filesystem::path& file, const GltfImportOptions& op
             float x = 0.0f;
             glm::extractEulerAngleZYX(glm::mat4(turn), z, y, x);
             socket.rotation = glm::degrees(glm::vec3(x, y, z));
+            // One carrying a size ("box": its extras) is a box where it is, turned as it is: something solid that is never drawn
+            // (solid_...), or a place the game asks for by name and moves with the model -- a seat, a console -- never drawn
+            // ("hidden").
+            const nlohmann::json extras = node.value("extras", nlohmann::json::object());
+            const nlohmann::json size = extras.is_object() ? extras.value("box", nlohmann::json()) : nlohmann::json();
+            if (size.is_array() && size.size() == 3 && size[0].is_number() && size[1].is_number() && size[2].is_number())
+            {
+                ModelPart part;
+                part.name = socketName;
+                part.shape = PartShape::Box;
+                part.sourceFile = file.filename().string();
+                part.position = socket.position;
+                part.rotation = socket.rotation;
+                part.size = {size[0].get<float>(), size[1].get<float>(), size[2].get<float>()};
+                part.visible = extras.value("hidden", 0) == 0;
+                built.parts.push_back(std::move(part));
+                return;
+            }
             built.sockets.push_back(socket);
         };
     }

@@ -926,6 +926,27 @@ private:
     void UpdateBayLaunch(float dt);
     void SeatLook(const glm::vec2& delta, float sensitivity, float vertical);
     bool SeatedCamera(glm::mat4& view, glm::vec3& eye);
+    // The shuttles' back doors (PredationGameShuttle.cpp), [0] the hangar's and [1] the site's: the ramp, the airlock's outer
+    // door, and its inner door, worked by hand at three controls -- in the airlock, outside by the ramp, in the cabin -- and never
+    // open together. Which way they are wanted is the host's, told everybody; each machine moves them there alike.
+    struct ShuttleDoors
+    {
+        bool shut = false;   // wanted: the ramp up and the inner door open
+        float at = 0.0f;     // how far along Shuttle::kDoorsClip they stand
+        float was = -1.0f;   // and last frame (what is heard starting)
+        Entity controls[Shuttle::kDoorControls];
+    };
+    std::array<ShuttleDoors, 2> m_shuttleDoors;
+    VehicleProp& DoorShuttle(int shuttle) { return shuttle == 0 ? m_ship.Shuttle() : m_facility.Shuttle(); }
+    void RegisterShuttleDoors(int shuttle);
+    bool PerformShuttleDoorInteraction(int payload, uint8_t player);
+    // The host: one wanted shut or open (atOnce: there already, as a cinematic leaves it), and everybody told.
+    void SetShuttleDoors(int shuttle, bool shut, bool atOnce);
+    void BroadcastShuttleDoors(int shuttle, int player = -1);
+    void ApplyShuttleDoorsEvent(const WorldEventMessage& event);
+    void UpdateShuttleDoors(float dt);
+    // Its ramp up and its airlock sealed: it may fly.
+    bool ShuttleShut(int shuttle) const { return m_shuttleDoors[static_cast<size_t>(shuttle)].shut && m_shuttleDoors[static_cast<size_t>(shuttle)].at >= Shuttle::kRampShut; }
     // A player's seat given up (leaving the game, or a newcomer given their number).
     void FreeSeatOf(uint8_t player);
     // Rain on the site shuttle's windscreen (drops streaked by the air in flight, running down it landed).

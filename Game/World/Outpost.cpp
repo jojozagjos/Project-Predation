@@ -660,26 +660,25 @@ private:
                 }
             }
             // On some of the others, a craft standing: a shuttle set down there, its ramp up.
-            if (p > 0 && m_random.Chance(m_style.abandoned ? 0.3f : 0.6f))
+            static const std::shared_ptr<ModelAsset> model = Vehicles::Load("shuttle");
+            if (p > 0 && model != nullptr && m_random.Chance(m_style.abandoned ? 0.3f : 0.6f))
             {
-                const ModelAsset shuttle = Vehicles::ShuttleModel();
+                // Held as it is flying, its ramp up.
+                static const ModelAsset shuttle = Vehicles::Posed(*model, "ramp_closed", 0.0f);
                 const glm::vec3 at{cx + m_random.Range(-10.0f, 10.0f), s, m_random.Range(-20.0f, 20.0f)};
+                glm::vec3 low{1.0e9f};
+                glm::vec3 high{-1.0e9f};
                 for (ModelPart part : shuttle.parts)
                 {
-                    if (!part.parent.empty() || part.name.rfind("ramp", 0) == 0)
+                    if (part.shape == PartShape::Mesh)
                     {
-                        continue;
+                        const AABB bounds = part.mesh.ComputeBounds();
+                        low = glm::min(low, part.position + bounds.min);
+                        high = glm::max(high, part.position + bounds.max);
                     }
                     part.position += at;
                     part.name = "parked_" + part.name;
-                    m_dress.model.parts.push_back(part);
-                }
-                glm::vec3 low{1.0e9f};
-                glm::vec3 high{-1.0e9f};
-                for (const ModelPart& part : shuttle.parts)
-                {
-                    low = glm::min(low, part.position - part.size * 0.5f);
-                    high = glm::max(high, part.position + part.size * 0.5f);
+                    m_dress.model.parts.push_back(std::move(part));
                 }
                 m_solid.Box("solid_parked", at + glm::vec3(low.x, std::max(low.y, 0.0f), low.z), at + high, kSteelDark);
             }

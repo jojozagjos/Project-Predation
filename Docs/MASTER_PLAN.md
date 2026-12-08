@@ -580,10 +580,10 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   unlock. The bay sized for the reworked shuttle.
 - ✅ **The boarding airlock interlocked (you, 2026-11-09; built 2026-12-07, FIX 925 -- a chamber in the ops room for now, laid out again with the new rooms):** the inner door shut before the outer opens, and the other way round,
   and it cycles where the air outside is not breathable.
-- **Then the shuttle:** a new model and a real inside -- cockpit ahead, cabin and hold behind, a bit bigger than now, still four
+- ✅ **Then the shuttle (built 2026-12-07, FIX 930 -- the model, the inside, the airlock and the hand-worked ramp; its screen's details still to do, below):** a new model and a real inside -- cockpit ahead, cabin and hold behind, a bit bigger than now, still four
   seats -- its screen's details reworked, and its own small airlock at the back so its cabin is not opened to an airless or
   poisonous site either.
-  - *Its back door worked by hand (you, 2026-12-07):* the ramp at the back is opened and shut by the crew, not by itself -- a
+  - ✅ *Its back door worked by hand (you, 2026-12-07; FIX 930):* the ramp at the back is opened and shut by the crew, not by itself -- a
     control by it inside and out -- and the shuttle will not take off from a site, nor leave the ship, until it is shut.
 - Later ships (bigger, more sections: armoury, lab, workshop) come after, as upgrades.
 - **Big ships, never inconvenient (you, 2026-12-07):** later ships get very big, but never tiresome to live in -- short routes

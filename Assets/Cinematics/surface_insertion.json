@@ -6341,20 +6341,6 @@
     }
   ],
   "paths": [],
-  "clips": [
-    {
-      "t": 0,
-      "actor": "shuttle",
-      "clip": "ramp_closed",
-      "speed": 1
-    },
-    {
-      "t": 44.5,
-      "actor": "shuttle",
-      "clip": "ramp_opening",
-      "speed": 1
-    }
-  ],
   "sounds": [
     {
       "t": 43.5,

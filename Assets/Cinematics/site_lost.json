@@ -1455,14 +1455,6 @@
     }
   ],
   "paths": [],
-  "clips": [
-    {
-      "t": 0.3,
-      "actor": "shuttle",
-      "clip": "ramp_closing",
-      "speed": 1
-    }
-  ],
   "sounds": [
     {
       "t": 0.3,

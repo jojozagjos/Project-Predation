@@ -350,6 +350,9 @@ TEST_CASE("How the mission stands crosses the wire unchanged", "[mission][net][p
 
 TEST_CASE("The shuttle stands on its legs with its ramp down to the pad", "[mission][vehicle]")
 {
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    const std::shared_ptr<ModelAsset> model = Vehicles::Load("shuttle");
+    REQUIRE(model != nullptr);
     PhysicsWorld physics;
     PhysicsWorld::Settings settings;
     settings.workerThreads = 1;
@@ -359,17 +362,28 @@ TEST_CASE("The shuttle stands on its legs with its ramp down to the pad", "[miss
     meshes.SetHeadless(true);
     const CinePose home{{0.0f, 0.1f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}};
     VehicleProp shuttle;
-    REQUIRE(shuttle.Build(scene, meshes, &physics, std::make_shared<ModelAsset>(Vehicles::ShuttleModel()), home, physics.NewOverlapGroup(), "test_"));
+    REQUIRE(shuttle.Build(scene, meshes, &physics, model, home, physics.NewOverlapGroup(), "test_"));
+    // Its ramp let down: the shut ramp's body put away, as the doors do.
+    shuttle.SetPartSolid(physics, "solid_ramp_shut", false);
+    CHECK_FALSE(shuttle.PartSolid("solid_ramp_shut"));
     CinePose arrival;
     REQUIRE(shuttle.Socket("arrival", arrival));
     const RayHit deck = physics.RayCast(arrival.position + glm::vec3(0.0f, 1.0f, 0.0f), {0.0f, -1.0f, 0.0f}, 3.0f);
     REQUIRE(deck.hit);
     CHECK(std::abs(deck.position.y - 0.8f) < 0.02f);
     // Halfway down the ramp, somewhere between the cabin floor and the pad.
-    const RayHit ramp = physics.RayCast({0.0f, 3.0f, 3.75f}, {0.0f, -1.0f, 0.0f}, 4.0f);
+    const RayHit ramp = physics.RayCast({0.0f, 3.0f, 4.6f}, {0.0f, -1.0f, 0.0f}, 4.0f);
     REQUIRE(ramp.hit);
-    CHECK(ramp.position.y > 0.1f + 0.25f);
+    CHECK(ramp.position.y > 0.1f + 0.2f);
     CHECK(ramp.position.y < 0.8f - 0.2f);
+    // Shut, the ramp closes the back: walking out of the hold meets it.
+    shuttle.SetPartSolid(physics, "solid_ramp", false);
+    shuttle.SetPartSolid(physics, "solid_ramp_shut", true);
+    const RayHit back = physics.RayCast({0.0f, 1.5f, 2.0f}, {0.0f, 0.0f, 1.0f}, 3.0f);
+    REQUIRE(back.hit);
+    CHECK(back.position.z > 3.2f);
+    CHECK(back.position.z < 3.6f);
+    CHECK_FALSE(physics.RayCast({0.0f, 3.0f, 4.6f}, {0.0f, -1.0f, 0.0f}, 2.5f).hit);
     // Its launch console at the front, on the flight deck, facing back down the shuttle, with room to stand at it.
     CinePose console;
     REQUIRE(shuttle.Socket("console", console));
@@ -598,6 +612,9 @@ TEST_CASE("Standing in front of the terminal or the breaker board and looking at
 }
 TEST_CASE("The shuttle's sides are solid at its skin, so nobody puts their head through into it", "[mission][vehicle]")
 {
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    const std::shared_ptr<ModelAsset> model = Vehicles::Load("shuttle");
+    REQUIRE(model != nullptr);
     PhysicsWorld physics;
     PhysicsWorld::Settings settings;
     settings.workerThreads = 1;
@@ -607,15 +624,16 @@ TEST_CASE("The shuttle's sides are solid at its skin, so nobody puts their head 
     meshes.SetHeadless(true);
     const CinePose home{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}};
     VehicleProp shuttle;
-    REQUIRE(shuttle.Build(scene, meshes, &physics, std::make_shared<ModelAsset>(Vehicles::ShuttleModel()), home, physics.NewOverlapGroup(), "test_"));
-    // The skin's half width and the height of its straight sides along its length (Vehicles::ShuttleModel's sections).
+    REQUIRE(shuttle.Build(scene, meshes, &physics, model, home, physics.NewOverlapGroup(), "test_"));
+    // The skin's half width and the height of its straight sides along its length (shuttle.py's SECTIONS).
     struct Section
     {
         float z, half, low, high;
     };
-    const Section sections[] = {{-5.75f, 1.45f, 0.78f, 1.3f}, {-5.05f, 1.9f, 0.8f, 2.3f}, {-4.4f, 2.12f, 0.75f, 3.05f}, {2.2f, 2.12f, 0.75f, 3.05f}};
+    const Section sections[] = {{-6.45f, 1.45f, 0.92f, 1.3f}, {-5.4f, 2.05f, 0.83f, 2.35f}, {-4.5f, 2.3f, 0.85f, 2.75f},
+                                {0.0f, 2.34f, 0.83f, 2.78f},   {2.5f, 2.3f, 0.85f, 2.75f},   {3.3f, 2.15f, 0.9f, 2.7f}};
     int tested = 0;
-    for (float z = -5.6f; z < 2.2f; z += 0.25f)
+    for (float z = -6.3f; z < 3.2f; z += 0.25f)
     {
         size_t i = 0;
         while (sections[i + 1].z < z)

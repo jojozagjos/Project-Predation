@@ -182,7 +182,8 @@ TEST_CASE("The shuttle bay is sealed before its air is pumped out, and nobody is
     const auto through = [&]()
     {
         const glm::vec3 from = ShipMap::ToWorld({0.0f, 1.3f, 1.5f});
-        return !aboard.physics.RayCast(from, {0.0f, 0.0f, 1.0f}, 4.0f).hit;
+        // (Not as far as the shuttle's nose, a metre into the bay.)
+        return !aboard.physics.RayCast(from, {0.0f, 0.0f, 1.0f}, 2.6f).hit;
     };
     run(0.5f, false, true);
     CHECK(ship.BayPressure() == 1.0f);
@@ -277,7 +278,7 @@ TEST_CASE("No two parts of a vehicle share a surface facing the same way, which 
     ShipHullLook upgraded;
     upgraded.drive = 4;
     upgraded.sensors = 4;
-    for (const ModelAsset& model : {ShipMap::HullModel(ShipHullLook{}), ShipMap::HullModel(upgraded), ShipMap::HullModel(upgraded, true), Vehicles::ShuttleModel(),
+    for (const ModelAsset& model : {ShipMap::HullModel(ShipHullLook{}), ShipMap::HullModel(upgraded), ShipMap::HullModel(upgraded, true),
                                     Vehicles::BayDoorsModel(), ShipMap::PressureDoorModel(0), ShipMap::PressureDoorModel(1)})
     {
         INFO(model.name);

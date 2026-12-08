@@ -139,6 +139,16 @@ void PredationGame::RegisterShipCommands()
                                             m_seatLookYaw = glm::radians(args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 0.0f);
                                             m_seatLookPitch = glm::radians(args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.0f);
                                         });
+    m_app->GetConsole().RegisterCommand("shuttle_doors", "As the host, open or shut a shuttle's ramp as its controls do (0: the ship's, 1: the site's): shuttle_doors <0|1> <open|shut> [now]",
+                                        [this](const std::vector<std::string>& args)
+                                        {
+                                            if (!IsAuthority() || args.size() < 3)
+                                            {
+                                                m_app->GetConsole().PrintError("Usage (host): shuttle_doors <0|1> <open|shut> [now]");
+                                                return;
+                                            }
+                                            SetShuttleDoors(std::clamp(std::atoi(args[1].c_str()), 0, 1), args[2] == "shut", args.size() >= 4 && args[3] == "now");
+                                        });
     m_app->GetConsole().RegisterCommand("seat", "Sit down in a seat of the shuttle where you are, as using it does (stand: seat -1): seat <0-3> -- the host at once, a client asking the host as using it does",
                                         [this](const std::vector<std::string>& args)
                                         {

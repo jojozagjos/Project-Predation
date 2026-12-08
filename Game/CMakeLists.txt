@@ -28,6 +28,7 @@ set(PRED_GAME_SOURCES
     PredationGameDiscovery.cpp
     PredationGameContracts.cpp
     PredationGameSeats.cpp
+    PredationGameShuttle.cpp
     PredationGameRain.cpp
     PredationGameCinematics.cpp
     PredationGameShip.cpp

@@ -2279,21 +2279,9 @@
       "speed": 1
     },
     {
-      "t": 0,
-      "actor": "shuttle",
-      "clip": "ramp_closed",
-      "speed": 1
-    },
-    {
       "t": 9.8,
       "actor": "doors",
       "clip": "doors_closing",
-      "speed": 1
-    },
-    {
-      "t": 20.5,
-      "actor": "shuttle",
-      "clip": "ramp_opening",
       "speed": 1
     }
   ],

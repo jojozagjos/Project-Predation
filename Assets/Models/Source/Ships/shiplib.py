@@ -6,11 +6,15 @@ exporter turns Blender's frame back into the game's.
 
 Conventions the game reads (Game/World/ShipMap.cpp, Engine/Assets/GltfImport.cpp):
   * An EMPTY is a socket: where something goes (a screen on a console, a seat). Its name is the socket's name.
+  * An EMPTY with a size (boxpart) is a box instead: solid where it is if named "solid_...", or a place the game asks for by
+    name and that moves with the model (a seat, a console), never drawn ("hidden").
   * An object named "solid_..." is never drawn: only something to walk into, as the box round it.
   * An object named "fx_..." is drawn and never solid: glass, glow, lamps. "fx_engine_glow..." is what a burn lights.
   * A material's custom properties lay a surface set on it: surface, surface_scale, surface_keep, surface_wear,
     surface_on_thing, glass. Its emission is its glow.
   * The hull's paint: materials named paint_primary / paint_secondary / paint_accent are coloured by the campaign's look.
+  * An object of one material is called what it is named, so the game can ask for it (fx_windscreen, fx_console_screen).
+  * Objects named "ramp_..." or "innerdoor_..." (the shuttle's back door and airlock door) are kept apart from the rest, to move.
   * On the hull, an object whose name starts "driveN_" shows only at drive tier N or more, "driveltN_" only under it,
     "sensorsN_" at sensor tier N or more, "stage_" only on the ship cinematics fly (its rooms filled in).
 
@@ -216,6 +220,18 @@ def socket(name, at, yaw=0.0, pitch=0.0, roll=0.0):
     return e
 
 
+def boxpart(name, centre, size, yaw=0.0, pitch=0.0, roll=0.0, hidden=False):
+    """A box the game makes a part of (GltfImport): its middle, its size in the game's frame, turned as socket() turns."""
+    e = socket(name, centre, yaw, pitch, roll)
+    e.empty_display_type = "CUBE"
+    e.empty_display_size = 1.0
+    e.matrix_world = e.matrix_world @ Matrix.Diagonal((size[0] / 2, size[2] / 2, size[1] / 2, 1.0))
+    e["box"] = [float(size[0]), float(size[1]), float(size[2])]
+    if hidden:
+        e["hidden"] = 1
+    return e
+
+
 def mirror_x(obj, name=None):
     """A copy of an object mirrored across the ship's middle (port to starboard)."""
     copy = obj.copy()
@@ -241,7 +257,7 @@ def finish(glb_path, blend_path, join=True):
         for o in [o for o in scene.objects if o.type == "MESH"]:
             if o.name.startswith("solid_") or "fx_" in o.name:
                 continue
-            prefix = o.name.split("_", 1)[0] + "_" if any(o.name.startswith(p) for p in ("drive", "sensors", "stage_", "rooms_")) else ""
+            prefix = o.name.split("_", 1)[0] + "_" if any(o.name.startswith(p) for p in ("drive", "sensors", "stage_", "rooms_", "ramp_", "innerdoor_")) else ""
             key = (prefix, o.data.materials[0].name if o.data.materials else "")
             groups.setdefault(key, []).append(o)
         for (prefix, material), objs in groups.items():

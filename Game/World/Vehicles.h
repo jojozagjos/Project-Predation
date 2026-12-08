@@ -17,18 +17,19 @@ namespace pred
 
 class MeshLibrary;
 
-// The vehicles of a deployment, as models the editor keeps (Assets/Models/Vehicles): the shuttle that sets the team
-// down on a site and takes them off it again. The first time one is wanted and
-// there is no file, it is made from the numbers here and written there; from then on the file is the vehicle, and it is
-// edited in the model editor like any other model.
+// The vehicles of a deployment, as models (Assets/Models/Vehicles): the shuttle that sets the team down on a site and takes
+// them off it again -- modelled in Blender (Assets/Models/Source/Ships/shuttle.py) -- and the ship's hangar doors, made from
+// the numbers here the first time they are wanted and written there.
 //
 // A vehicle model faces -z, stands on y = 0, and names what the game needs in it with sockets and clips:
 //   sockets   "arrival"      where somebody stands in it when a cinematic hands them control, facing the way out
-//             "console"      where its launch console stands (the shuttle, at the front of its cabin)
+//             "console"      where its launch console is stood at (the shuttle, at the front of its cockpit)
 //             "cabin_min"/"cabin_max"   two corners of the space that counts as aboard
 //             "lamp"         where its cabin lamp hangs
 //             "light_..."    a lamp that goes with it, shining down its socket's -z: headlights, a landing light
-//   clips     "ramp_closed", "ramp_opening", "ramp_closing"
+//   parts     the seats, "seat_riser", "console", "dash_top", "tool_shelf", "door_control_N" (never drawn: where they are);
+//             "fx_windscreen", "fx_console_screen", "fx_door_lamp_N"; the doors' pieces, "ramp_..." and "innerdoor_..."
+//   clips     "doors" (Shuttle::), "ramp_closed" (flying)
 // The ship's outside is made by ShipMap from its look (ShipMap::HullModel): parts named "fx_engine_glow..." are what a
 // burn lights up.
 // The ship's hangar doors are one of these too: two leaves in the floor, hinged at their outer edges, swinging down --
@@ -36,8 +37,10 @@ class MeshLibrary;
 // Parts whose names begin "fx_" -- glass, lamps, glow -- are drawn and never solid.
 namespace Vehicles
 {
-ModelAsset ShuttleModel();
 ModelAsset BayDoorsModel();
+// A model held still where one of its clips has it at a moment: each part where it is then, moving with nothing (a craft parked
+// at an outpost, its ramp up). Its solid_ and hidden parts left out.
+ModelAsset Posed(const ModelAsset& model, const std::string& clip, float time);
 // The model by name, from its file, or made and written when there is no file yet. Null for a name it does not know.
 std::shared_ptr<ModelAsset> Load(const std::string& name);
 // One part of a model's file made again by the code that first made it (its shape and where it is), the rest of the file as it
@@ -45,13 +48,27 @@ std::shared_ptr<ModelAsset> Load(const std::string& name);
 bool RebuildPart(const std::string& name, const std::string& part);
 } // namespace Vehicles
 
+// The shuttle's doors, as its model and Vehicles::Load have them: the ramp at the back (the airlock's outer door), hinged at its
+// foot, and the airlock's inner door, sliding. Its "doors" clip runs them through everything they do, in order -- the ramp up shut
+// by kRampShut, the airlock sealed by kSealed, the inner door open by kInnerOpen -- so wherever along it they stand, the two are
+// never open together. 0 is the ramp down and the inner door shut.
+namespace Shuttle
+{
+inline constexpr const char* kDoorsClip = "doors";
+inline constexpr float kRampShut = 2.5f;
+inline constexpr float kSealed = 3.0f;
+inline constexpr float kInnerOpen = 3.8f;
+inline constexpr float kRampOpen = 104.364f;    // degrees it swings down from shut (shuttle.py: RAMP_OPEN)
+inline constexpr float kInnerDoorSlide = 1.2f;  // metres to starboard (shuttle.py: DOOR_SLIDE)
+inline constexpr int kDoorControls = 3;         // door_control_0 in the airlock, _1 outside by the ramp, _2 in the cabin
+} // namespace Shuttle
+
 // One of them standing in the world: its parts drawn one by one, so a cinematic can move it and play its clips, and solid
 // where it rests -- its home -- so people can walk in and out of it. A cinematic moves only the picture of it; the solid
 // parts stay home, which is always where it comes to rest.
 class VehicleProp
 {
 public:
-    // `restClip` at `restTime` is how it is solid and how it rests (empty: its model as built -- ramps down).
     bool Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, std::shared_ptr<ModelAsset> model, const CinePose& home,
                uint32_t overlapGroup, const std::string& prefix);
     void Clear(Scene& scene, PhysicsWorld* physics);
@@ -59,6 +76,11 @@ public:
     void Show(Scene& scene, const CinePose& pose, const std::string& clip = std::string(), float clipTime = 0.0f);
     void ShowClip(Scene& scene, const std::string& clip, float clipTime) { Show(scene, m_shown, clip, clipTime); }
     void GoHome(Scene& scene) { Show(scene, m_home); }
+    // How it is shown whenever no clip is asked for: one of its clips held at a moment (the shuttle's doors, as they stand).
+    void SetRest(Scene& scene, const std::string& clip, float time);
+    // One of its solid parts there to be walked into or not (a door's, open or shut).
+    void SetPartSolid(PhysicsWorld& physics, const std::string& name, bool solid);
+    bool PartSolid(const std::string& name) const;
     // Out of sight altogether, or back: the ship's two outsides, only one of which belongs in any picture.
     void SetHidden(Scene& scene, bool hidden);
     bool Hidden() const { return m_hidden; }
@@ -109,6 +131,11 @@ private:
     std::vector<std::string> m_hiddenPrefixes;
     std::vector<Entity> m_parts;
     std::vector<BodyHandle> m_bodies;
+    std::vector<size_t> m_bodyParts;           // which part each body is
+    std::vector<Transform> m_bodyAt;           // and where it stands when solid
+    std::vector<uint8_t> m_bodyOff;            // put out of the way (SetPartSolid)
+    std::string m_restClip;
+    float m_restTime = 0.0f;
     glm::vec3 m_lo{0.0f};
     glm::vec3 m_hi{0.0f};
 };
