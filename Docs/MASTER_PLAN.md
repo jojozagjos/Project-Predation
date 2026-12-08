@@ -616,6 +616,7 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
 - **Every ship cutscene reworked (you, 2026-12-07: "rework all ship cutscenes, like entering the planet"; the take-off and the landing done 2026-12-07, FIX 927 -- lift jets, grit off the pad, sway, a lagging chase camera):** taking off,
   leaving the pad, arriving in orbit, going into a world's air, landing, the shuttle's launch and docking -- each filmed again
   against the new hull, with the weight below.
+  The ship always arrives in orbit bow first -- no stern-first braking burn and turn (you, 2026-12-08).
 - **Ship flying improved (you, 2026-12-07):** the filmed flights (leaving the pad, arriving in orbit, entry, landing) given
   weight: a slow spool-up and lift with the legs unloading, the hull settling and swaying under thrust, engine glow and heat
   shimmer, dust and debris thrown off the pad, a camera that follows with lag and a little shake rather than sitting rigid,
