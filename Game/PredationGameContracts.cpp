@@ -866,6 +866,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
             picture.baseColorTexture = m_shuttleScreenTexture;
             picture.emissive = glm::vec3(1.05f);
             picture.emissiveTextured = true;
+            MakeScreenGlass(picture);
             screen = m_scene.CreateMeshEntity("shuttle_site_screen", Transform{}, m_app->GetMeshes().Upload(TerminalQuad(kScreenWide, kScreenHigh), "shuttle_site_screen"),
                                               picture);
             if (MeshRenderer* renderer = m_scene.GetMeshRenderer(screen))
@@ -889,18 +890,23 @@ void PredationGame::UpdateShuttleScreens(float dt)
     {
         return;
     }
-    m_shuttleScreenIn = 1.0f;
+    m_shuttleScreenIn = 0.5f;
 
-    // What it shows: the site gone to, or about to be.
+    // What it shows: on the left the site gone to, or about to be, its weather and what is wanted there; on the right only what
+    // decides whether the shuttle goes -- its ramp, the crew, and the launch. (Nothing more: you, 2026-12-07.)
     ScreenCanvas canvas(kWide, kHigh);
     const Rgb back{6, 12, 16};
     const Rgb ink{214, 226, 232};
     const Rgb dim{104, 124, 134};
     const Rgb amber{255, 176, 64};
+    const Rgb good{110, 220, 150};
+    const Rgb bad{255, 96, 72};
     const Rgb line{36, 60, 72};
     canvas.Clear(back);
-    canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 26.0f, {16, 30, 38});
-    canvas.Text(10, 7, "SHUTTLE NAVIGATION - SITE DATA", ink, 2);
+    canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 22.0f, {16, 30, 38});
+    canvas.Text(10, 4, "SHUTTLE - FLIGHT DECK", ink, 2);
+    constexpr int kSplit = 312;
+    canvas.Line(static_cast<float>(kSplit - 8), 30.0f, static_cast<float>(kSplit - 8), static_cast<float>(kHigh - 8), line);
     const auto up = [](std::string text)
     {
         std::string out;
@@ -914,39 +920,84 @@ void PredationGame::UpdateShuttleScreens(float dt)
         }
         return out;
     };
+    // Words wrapped to a width in letters, down from y while there is room.
+    const auto wrapped = [&](std::string rest, int x, int& y, size_t letters, Rgb colour)
+    {
+        while (!rest.empty() && y < kHigh - 9)
+        {
+            size_t cut = rest.size() <= letters ? rest.size() : rest.rfind(' ', letters);
+            cut = cut == std::string::npos || cut == 0 ? std::min(letters, rest.size()) : cut;
+            canvas.Text(x, y, rest.substr(0, cut).c_str(), colour, 1);
+            rest = cut < rest.size() ? rest.substr(cut + 1) : std::string();
+            y += 10;
+        }
+    };
+
+    // The left: where to.
     const bool going = m_facility.Built() && (m_map == MapChoice::Facility || m_shipReady || m_shipOrbiting != 0);
+    canvas.Text(10, 32, "DESTINATION", dim, 1);
     if (!going)
     {
-        canvas.Text(10, 44, "NO DESTINATION SET", dim, 2);
-        canvas.Text(10, 70, "CHOOSE ONE ON THE NAVIGATION MAP", dim, 1);
+        canvas.Text(10, 44, "NONE SET", dim, 2);
     }
     else
     {
         const SiteStats stats = SiteStatsNow();
-        canvas.Text(10, 36, up(stats.site).substr(0, 40).c_str(), amber, 2);
-        canvas.Text(10, 56, up(stats.planet).c_str(), dim, 1);
-        canvas.Line(10.0f, 70.0f, static_cast<float>(kWide - 10), 70.0f, line);
-        int y = 80;
+        canvas.Text(10, 44, up(stats.site).substr(0, 24).c_str(), amber, 2);
+        canvas.Line(10.0f, 64.0f, static_cast<float>(kSplit - 18), 64.0f, line);
+        int y = 72;
         for (const std::string& row : {stats.localTime, stats.temperature, stats.wind, stats.visibility})
         {
-            canvas.Text(10, y, up(row).c_str(), ink, 2);
-            y += 20;
+            canvas.Text(10, y, up(row).substr(0, 24).c_str(), ink, 2);
+            y += 18;
         }
-        canvas.Text(10, y + 2, m_missionPlan.mapGiven ? "MAP DATA ON FILE" : "NO MAP DATA", m_missionPlan.mapGiven ? dim : amber, 1);
-        // What is wanted there, wrapped to the screen.
-        int wy = y + 18;
+        y += 6;
         for (const std::string& brief : LandingBrief())
         {
-            std::string rest = up(brief);
-            while (!rest.empty() && wy < kHigh - 10)
-            {
-                size_t cut = rest.size() <= 80 ? rest.size() : rest.rfind(' ', 80);
-                cut = cut == std::string::npos || cut == 0 ? std::min<size_t>(80, rest.size()) : cut;
-                canvas.Text(10, wy, rest.substr(0, cut).c_str(), amber, 1);
-                rest = cut < rest.size() ? rest.substr(cut + 1) : std::string();
-                wy += 10;
-            }
+            wrapped(up(brief), 10, y, 48, amber);
         }
+    }
+
+    // The right: this shuttle -- the site's when on a site, the ship's aboard it.
+    const int which = m_map == MapChoice::Facility ? 1 : 0;
+    const ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(which)];
+    const VehicleProp& here = DoorShuttle(which);
+    int ry = 32;
+    const auto row = [&](const char* label, const std::string& value, Rgb colour)
+    {
+        canvas.Text(kSplit, ry, label, dim, 1);
+        canvas.Text(kSplit, ry + 10, value.substr(0, 16).c_str(), colour, 2);
+        ry += 58;
+    };
+    const bool moving = doors.at != doors.was;
+    row("RAMP", doors.at <= 0.0f ? "OPEN" : doors.at >= Shuttle::kRampShut ? "SHUT" : moving ? "MOVING" : "PART OPEN",
+        doors.at >= Shuttle::kRampShut ? good : amber);
+    // The crew: seated, aboard the ship (where everybody sits to go); aboard, on a site.
+    int everybody = m_player.State().alive ? 1 : 0;
+    int counted = m_player.State().alive && (which == 0 ? Seated(LocalPlayerId()) : here.Aboard(m_player.State().position)) ? 1 : 0;
+    for (const RemotePlayerView& remote : RemotePlayers())
+    {
+        everybody += remote.alive ? 1 : 0;
+        counted += remote.alive && (which == 0 ? Seated(remote.id) : here.Aboard(PlayerPosition(remote.id))) ? 1 : 0;
+    }
+    row(which == 0 ? "CREW SEATED" : "CREW ABOARD", std::to_string(counted) + " OF " + std::to_string(everybody), counted == everybody ? good : amber);
+    // Whether it may go, and why not.
+    if (which == 1)
+    {
+        row("DEPARTURE", m_mission.Launching() ? "T-" + std::to_string(static_cast<int>(std::ceil(m_mission.launchIn))) + " S"
+                         : !ShuttleShut(1)      ? "RAMP OPEN"
+                                                : "READY",
+            m_mission.Launching() ? amber : ShuttleShut(1) ? good : bad);
+    }
+    else
+    {
+        row("LAUNCH", !going                                       ? "NO COURSE"
+                      : Travel::SecondsToOver(m_campaign) > 0.0f   ? "IN TRANSIT"
+                      : !ShuttleShut(0)                            ? "RAMP OPEN"
+                      : counted < everybody                        ? "CREW STANDING"
+                      : m_ship.BayPressure() < 1.0f                ? "BAY EMPTYING"
+                                                                   : "READY",
+            ReadyToLaunch() ? good : amber);
     }
     canvas.Lines();
     m_app->GetTextures().Update(m_shuttleScreenTexture, canvas.image);

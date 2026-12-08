@@ -34,7 +34,7 @@ box, cyl, socket, turned, boxpart = s.box, s.cyl, s.socket, s.turned_box, s.boxp
 paint = s.mat("shuttle_paint", (0.26, 0.27, 0.285), 0.6, 0.4, surface="painted_metal", surface_scale=1.4, surface_on_thing=1, surface_wear=0.65)
 trim = s.mat("shuttle_trim", (0.07, 0.075, 0.08), 0.55, 0.55, surface="painted_metal", surface_scale=0.9, surface_on_thing=1, surface_wear=0.4)
 patch = s.mat("shuttle_patch", (0.30, 0.33, 0.28), 0.7, 0.35, surface="painted_metal", surface_scale=1.2, surface_on_thing=1, surface_wear=0.75)
-lining = s.mat("shuttle_lining", (0.47, 0.48, 0.48), 0.6, 0.3, surface="ship_panel", surface_scale=1.2, surface_on_thing=1, surface_keep=0.5)
+lining = s.mat("shuttle_lining", (0.47, 0.48, 0.48), 0.6, 0.3, surface="ship_panel", surface_scale=8.0, surface_on_thing=1, surface_keep=0.2)
 wall = s.mat("shuttle_wall", (0.42, 0.43, 0.42), 0.6, 0.3, surface="painted_metal", surface_scale=1.5, surface_on_thing=1, surface_wear=0.3)
 deck = s.mat("shuttle_deck", (0.44, 0.45, 0.43), 0.6, 0.4, surface="deck_plate", surface_scale=1.6, surface_on_thing=1, surface_keep=0.6)
 grate = s.mat("shuttle_grate", (0.26, 0.27, 0.28), 0.5, 0.7, surface="metal_grate", surface_scale=0.6, surface_on_thing=1, surface_keep=0.4)
@@ -325,12 +325,16 @@ for sx in (-1, 1):
     cyl("pipe", (sx * 2.05, 2.95, -1.6), 0.03, 5.2, "z", s.mat("shuttle_pipe", (0.42, 0.42, 0.43), 0.45, 0.85, surface="pipe_steel", surface_scale=1.0, surface_on_thing=1, surface_keep=0.3), segments=8)
 
 # --- The cockpit: the console under the windscreen, its dash sloping up to the glass, two seats at it and two raised behind ------
-box("console_body", (-1.25, DECK, -6.12), (1.25, 1.25, -5.75), casing, bevel=0.02)
 DASH_TILT = 38.0
 DASH_LONG = 0.7
+DASH_WIDE = 2.0  # between the side consoles
 dash_mid = (0.0, 1.42 - DASH_LONG * 0.5 * math.sin(math.radians(DASH_TILT)), -6.08 + DASH_LONG * 0.5 * math.cos(math.radians(DASH_TILT)))
-turned("dash", dash_mid, (2.5, 0.06, DASH_LONG), 0.0, casing, bevel=0.01, pitch=DASH_TILT)
-boxpart("dash_top", dash_mid, (2.5, 0.06, DASH_LONG), pitch=DASH_TILT, hidden=True)
+# The console under it: its body only up to the dash's low edge (any higher and it comes up through the dash, across the screen),
+# a panel closing the back of it under the dash's high edge.
+box("console_body", (-DASH_WIDE / 2, DECK, -6.12), (DASH_WIDE / 2, 0.96, -5.5), casing, bevel=0.02)
+box("console_back", (-DASH_WIDE / 2, 0.96, -6.14), (DASH_WIDE / 2, 1.4, -6.06), casing)
+turned("dash", dash_mid, (DASH_WIDE, 0.06, DASH_LONG), 0.0, casing, bevel=0.01, pitch=DASH_TILT)
+boxpart("dash_top", dash_mid, (DASH_WIDE, 0.06, DASH_LONG), pitch=DASH_TILT, hidden=True)
 
 
 def on_dash(over, along, across=0.0):
@@ -343,12 +347,12 @@ def on_dash(over, along, across=0.0):
 # The site's screen sits in a bezel in the middle (PredationGameContracts: at dash_top); switches on either side of it, and the
 # launch console's lit strip along its top edge.
 turned("dash_bezel", on_dash(0.036, 0.02), (1.02, 0.012, 0.52), 0.0, hazard_k, pitch=DASH_TILT)
-turned("fx_console_screen", on_dash(0.036, -0.27), (1.7, 0.008, 0.03), 0.0, screen_glow, pitch=DASH_TILT)
+turned("fx_console_screen", on_dash(0.036, -0.27), (DASH_WIDE - 0.2, 0.008, 0.03), 0.0, screen_glow, pitch=DASH_TILT)
 for sx in (-1, 1):
     for r in range(3):
         for i in range(4):
             m = glow_green if (i + r) % 4 == 0 else glow_amber if (i * 3 + r) % 7 == 0 else trim
-            turned("dash_switch", on_dash(0.04, -0.12 + r * 0.11, sx * (0.68 + i * 0.1)), (0.05, 0.02, 0.05), 0.0, m, pitch=DASH_TILT)
+            turned("dash_switch", on_dash(0.04, -0.12 + r * 0.11, sx * (0.62 + i * 0.08)), (0.05, 0.02, 0.05), 0.0, m, pitch=DASH_TILT)
 boxpart("console", (0.0, 1.05, -5.9), (0.9, 0.4, 0.4), hidden=True)
 # The overhead panel along the windscreen's top, and a grab bar under it.
 turned("overhead", (0.0, 2.8, -5.12), (2.2, 0.08, 0.36), 0.0, casing, pitch=-20.0)
@@ -382,7 +386,7 @@ for name, x, y, z in SEATS:
         turned("seat_strap", (x + sx * 0.13, y + 0.62, z + 0.235), (0.05, 0.75, 0.012), 0.0, strap, pitch=8.0)
 # What is walked into in the cockpit: the console, its sides, the seats, the step.
 boxpart("solid_console", (0.0, 0.97, -5.93), (2.7, 0.55, 0.4))
-boxpart("solid_dash", dash_mid, (2.5, 0.08, DASH_LONG), pitch=DASH_TILT)
+boxpart("solid_dash", dash_mid, (DASH_WIDE, 0.08, DASH_LONG), pitch=DASH_TILT)
 for sx in (-1, 1):
     boxpart("solid_side_console", (sx * 1.275, 0.975, -4.95), (0.55, 0.55, 1.6))
 for name, x, y, z in SEATS:
