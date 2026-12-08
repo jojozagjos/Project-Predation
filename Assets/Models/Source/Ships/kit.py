@@ -86,12 +86,13 @@ def legs(points):
         s.socket("leg_%d" % i, (x, 0.0, z))
 
 
-def ramp(name, x0, x1, z0, z1, down, thick=0.9):
+def ramp(name, x0, x1, z0, z1, down, thick=0.9, stair=False):
     """A way in through the first deck's floor: the hole it lies in shut, from the floor's top down through the belly; `down` the way
-    it runs down to the ground ('-z', '+z', '-x', '+x'), hinged along its other end (ShipLayout reads its box's own +z)."""
+    it runs down to the ground ('-z', '+z', '-x', '+x'), hinged along its other end (ShipLayout reads its box's own +z). A stair
+    (stair=True) is a flight of steps that folds down the same way (the game draws the steps): for a smaller ship's way in."""
     yaw = {"+z": 0.0, "-x": 90.0, "-z": 180.0, "+x": -90.0}[down]
     across, along = (x1 - x0, z1 - z0) if down in ("+z", "-z") else (z1 - z0, x1 - x0)
-    s.boxpart("ramp_" + name, ((x0 + x1) / 2, -thick / 2, (z0 + z1) / 2), (across, thick, along), yaw=yaw, hidden=True)
+    s.boxpart(("airstair_" if stair else "ramp_") + name, ((x0 + x1) / 2, -thick / 2, (z0 + z1) / 2), (across, thick, along), yaw=yaw, hidden=True)
 
 
 SHAFT = 1.4  # half the inside of a lift's shaft (ShipLayout::kShaftHalf)

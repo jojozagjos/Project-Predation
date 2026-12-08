@@ -1015,6 +1015,41 @@ ModelAsset ShipMap::RampModel(const ShipLayout::Ramp& ramp, const glm::vec3& pai
     const float half = ramp.width * 0.5f;
     const float thick = std::max(ramp.max.y - ramp.min.y, 0.12f);
     constexpr float kPlate = 0.06f;
+    if (ramp.style == ShipLayout::Ramp::Style::Stair)
+    {
+        // A folding stair: a stringer down each side in the paint, and treads between them, each level when it is down (laid out as it
+        // stands down, from the hinge to its foot, and turned back into the ramp's own frame); a hand rail up each side.
+        const float drop = RampDrop(ramp);
+        const float rise = ramp.length * std::sin(drop);
+        const int steps = std::max(static_cast<int>(std::ceil(rise / 0.2f)), 2);
+        const float stepRise = rise / static_cast<float>(steps);
+        const float stepRun = ramp.length * std::cos(drop) / static_cast<float>(steps);
+        const glm::quat back = glm::angleAxis(-drop, glm::vec3(1.0f, 0.0f, 0.0f));
+        for (int k = 0; k + 1 < steps; ++k)
+        {
+            const glm::vec3 nose{0.0f, -stepRise * static_cast<float>(k + 1), stepRun * static_cast<float>(k + 1)};
+            ModelPart& tread = HullBox(model, "stair_tread", nose + glm::vec3(-half + 0.1f, -0.05f, -stepRun - 0.03f), nose + glm::vec3(half - 0.1f, 0.0f, 0.0f),
+                                       {0.2f, 0.21f, 0.21f}, 0.85f, 0.4f);
+            tread.position = back * tread.position;
+            tread.rotation = {-glm::degrees(drop), 0.0f, 0.0f};
+            ModelPart& edge = HullBox(model, "stair_nosing", nose + glm::vec3(-half + 0.12f, -0.002f, -0.06f), nose + glm::vec3(half - 0.12f, 0.003f, -0.01f),
+                                      {0.72f, 0.55f, 0.1f}, 0.7f);
+            edge.position = back * edge.position;
+            edge.rotation = tread.rotation;
+        }
+        for (const float side : {-1.0f, 1.0f})
+        {
+            HullBox(model, "stair_stringer", {side * half - 0.05f, -0.34f, 0.0f}, {side * half + 0.05f, 0.0f, ramp.length}, paint, 0.6f);
+            HullBox(model, "stair_rail", {side * half - 0.025f, 0.85f, 0.3f}, {side * half + 0.025f, 0.9f, ramp.length - 0.2f}, {0.15f, 0.16f, 0.17f}, 0.5f, 0.6f);
+            for (const float at : {0.35f, ramp.length * 0.5f, ramp.length - 0.3f})
+            {
+                HullBox(model, "stair_post", {side * half - 0.025f, 0.0f, at - 0.025f}, {side * half + 0.025f, 0.88f, at + 0.025f}, {0.15f, 0.16f, 0.17f}, 0.5f, 0.6f);
+            }
+            HullCylinder(model, "stair_hinge", {side * (half - 0.2f), -0.17f, 0.1f}, 0.16f, 0.3f, {0.0f, 0.0f, 90.0f}, {0.15f, 0.16f, 0.17f}, 0.8f);
+        }
+        Weathered(model);
+        return model;
+    }
     HullBox(model, "ramp_deck", {-half, -kPlate, 0.0f}, {half, 0.0f, ramp.length}, {0.2f, 0.21f, 0.21f}, 0.85f, 0.4f);
     ModelPart wedge;
     wedge.name = "ramp_paint";
@@ -1083,7 +1118,8 @@ void ShipMap::UpdateRamps(Scene& scene, MeshLibrary& meshes, float dt, bool bloc
     }
     (void)meshes;
     // Swinging down to the ground or up shut over a few seconds, heavy; never up onto anybody -- somebody on it or under where it
-    // swings sends it back down. Solid as the floor shut and as a slope down, and not while it moves.
+    // swings sends it back down. Solid all the way (you, 2026-12-08: it was felt only shut and down, not while it swung): a slab as
+    // thick as the floor it lies in, its top the deck, moved with it.
     constexpr float kRampSeconds = 4.0f;
     for (size_t i = 0; i < m_ramps.size() && i < layout->ramps.size(); ++i)
     {
@@ -1094,35 +1130,19 @@ void ShipMap::UpdateRamps(Scene& scene, MeshLibrary& meshes, float dt, bool bloc
         door.down = std::clamp(door.down + (opening ? dt : -dt) / kRampSeconds, 0.0f, 1.0f);
         const float angle = Eased(door.down) * RampDrop(ramp);
         const glm::quat turn = RampTurn(ramp) * glm::angleAxis(angle, glm::vec3(1.0f, 0.0f, 0.0f));
-        const int solidAs = door.down <= 0.0f ? 0 : door.down >= 1.0f ? 1 : -1;
-        if (solidAs != door.solidAs)
+        const float thick = std::max(ramp.max.y - ramp.min.y, 0.2f);
+        Transform at;
+        at.position = kOrigin + ramp.hinge + turn * glm::vec3(0.0f, -thick * 0.5f, ramp.length * 0.5f);
+        at.rotation = turn;
+        if (!door.body.IsValid())
         {
-            if (door.body.IsValid())
-            {
-                m_physics->DestroyBody(door.body);
-                door.body = {};
-            }
-            if (solidAs >= 0)
-            {
-                Transform at;
-                glm::vec3 half;
-                if (solidAs == 0)
-                {
-                    at.position = kOrigin + (ramp.min + ramp.max) * 0.5f;
-                    half = (ramp.max - ramp.min) * 0.5f;
-                }
-                else
-                {
-                    // (Its deck, a slab under its top, down the slope.)
-                    at.position = kOrigin + ramp.hinge + turn * glm::vec3(0.0f, -0.1f, ramp.length * 0.5f);
-                    at.rotation = turn;
-                    half = {ramp.width * 0.5f, 0.1f, ramp.length * 0.5f};
-                }
-                door.body = m_physics->CreateBox(half, at, BodyMotion::Static);
-                m_physics->SetOverlapGroup(door.body, m_group);
-                m_physics->SetTag(door.body, Surfaces::StepOfSet("deck_plate", true));
-            }
-            door.solidAs = solidAs;
+            door.body = m_physics->CreateBox({ramp.width * 0.5f, thick * 0.5f, ramp.length * 0.5f}, at, BodyMotion::Kinematic);
+            m_physics->SetOverlapGroup(door.body, m_group);
+            m_physics->SetTag(door.body, Surfaces::StepOfSet("deck_plate", true));
+        }
+        else if (before != door.down)
+        {
+            m_physics->SetTransform(door.body, at); // (set, not driven: a slow swing, and no speed left over once it stops)
         }
         if (before != door.down || !door.shown)
         {

@@ -139,10 +139,11 @@ ShipLayout ShipLayout::Read(const ModelAsset& interior)
             Box box{name, Snap(min), Snap(max)};
             (Starts(name, "door_") ? layout.doors : Starts(name, "window_") ? layout.windows : layout.wells).push_back(box);
         }
-        else if (Starts(name, "ramp_"))
+        else if (Starts(name, "ramp_") || Starts(name, "airstair_"))
         {
             const glm::quat turn = Turn(part);
             Ramp ramp;
+            ramp.style = Starts(name, "airstair_") ? Ramp::Style::Stair : Ramp::Style::Ramp;
             ramp.min = Snap(min);
             ramp.max = Snap(max);
             ramp.down = turn * glm::vec3(0.0f, 0.0f, 1.0f);

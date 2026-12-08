@@ -389,13 +389,12 @@ private:
     uint32_t m_group = 0;
     uint32_t m_fieldGroup = 0;
     VehicleProp m_hatch;
-    // A later kind's ramps: each how far down it is (0 shut, 1 on the ground), and what of it is solid now -- the floor it is shut, the
-    // slope it is down, nothing while it swings (UpdateHatch).
+    // A later kind's ramps: each how far down it is (0 shut, 1 on the ground), and its body -- solid all the way, shut, swinging and
+    // down (UpdateHatch).
     struct RampDoor
     {
         VehicleProp prop;
         float down = 0.0f;
-        int solidAs = -1; // 0 shut, 1 down, -1 neither
         BodyHandle body;
         bool shown = false;
     };
