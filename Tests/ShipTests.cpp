@@ -1151,7 +1151,10 @@ TEST_CASE("Every screen in a later ship faces into a room, and her way in's cont
             INFO(socket.name);
             if (screen)
             {
-                CHECK(layout.RoomAt(socket.position + glm::normalize(glm::vec3(faces.x, 0.0f, faces.z)) * 0.6f) != nullptr);
+                // (Into the room it is in, not through its wall into the next.)
+                const ShipLayout::Room* in = layout.RoomAt(socket.position);
+                CHECK(in != nullptr);
+                CHECK(layout.RoomAt(socket.position + glm::normalize(glm::vec3(faces.x, 0.0f, faces.z)) * 0.6f) == in);
             }
             else if (socket.name == "console")
             {

@@ -190,7 +190,7 @@ def entry_kit(terminal, loadout_box, loadout_face, suit, locker, ammo, pal):
     the loadout locker, the suit locker, the gear locker and the ammunition (sockets: (x, z, yaw))."""
     x0, x1, z0, z1, screen_yaw = terminal
     desk(x0, x1, z0, z1, pal)
-    face = {0.0: (0.0, -1.0), 180.0: (0.0, 1.0), 90.0: (-1.0, 0.0), -90.0: (1.0, 0.0)}[screen_yaw]
+    face = {0.0: (0.0, 1.0), 180.0: (0.0, -1.0), 90.0: (-1.0, 0.0), -90.0: (1.0, 0.0)}[screen_yaw]  # (its face: hatch_controls)
     # The screen on the wall behind the desk, facing out over it.
     mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
     wall = (x0 if face[0] > 0 else x1 if face[0] < 0 else mx, z0 if face[1] > 0 else z1 if face[1] < 0 else mz)

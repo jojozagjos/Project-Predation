@@ -205,8 +205,8 @@ s.socket("anchor_briefing", (7.0, D, 16.5))
 s.box("control_post", (-7.85, 0.0, 26.25), (-7.55, 1.15, 26.55), pal["casing"], bevel=0.02)
 kit.solid((-7.85, 0.0, 26.25), (-7.55, 1.15, 26.55))
 OUTSIDE = ((-13.6, -1.15, 21.9), 90.0)  # atlas_hull.py's post under her port side, by the ramp's forward corner, facing out
-kit.hatch_controls((-7.53, 1.3, 26.4), -90.0, OUTSIDE[0], OUTSIDE[1], (-9.0, 1.65, p.H[1] - 0.03), 0.0)
-kit.entry_kit(terminal=(-13.0, -11.4, p.H[1] - 0.55, p.H[1], 0.0), loadout_box=(-HW, -HW + 0.55, 26.7, 28.4), loadout_face="x1",
+kit.hatch_controls((-7.53, 1.3, 26.4), -90.0, OUTSIDE[0], OUTSIDE[1], (-9.0, 1.65, p.H[1] - 0.03), 180.0)
+kit.entry_kit(terminal=(-13.0, -11.4, p.H[1] - 0.55, p.H[1], 180.0), loadout_box=(-HW, -HW + 0.55, 26.7, 28.4), loadout_face="x1",
               suit=(-HW, 20.6, -90.0), locker=(-HW + 0.46, 21.6, 90.0), ammo=[(-10.6, p.H[1] - 0.3, 0.0), (-9.85, p.H[1] - 0.3, 0.0)], pal=pal)
 
 s.socket("anchor_engines", (0.0, 1.3, 58.0))
