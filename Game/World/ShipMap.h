@@ -37,9 +37,13 @@ inline constexpr glm::vec3 kShuttleHome{0.0f, 0.0f, 11.5f};
 // Under way to a site the ship flies bow first at the planet: dead ahead, a touch low, in the cockpit's windows.
 // Not quite a unit vector; normalise it.
 inline constexpr glm::vec3 kTravelHeading{0.0f, -0.08f, -1.0f};
-// The shuttle's cabin, from its lamp: all its lamp lights, so none of it comes through the roof.
-inline constexpr glm::vec3 kShuttleCabinMin{-1.9f, -2.3f, -2.8f};
-inline constexpr glm::vec3 kShuttleCabinMax{1.9f, 0.05f, 3.3f};
+// The shuttle's cabin, from its lamp (shuttle.py: the lamp at 0 3.3 -1, the deck at 0.7, the inside of the roof 3.39, from the
+// cockpit's nose to the airlock's outer door): all its lamp lights, so none of it comes through the roof.
+inline constexpr glm::vec3 kShuttleCabinMin{-2.25f, -2.7f, -5.6f};
+inline constexpr glm::vec3 kShuttleCabinMax{2.25f, 0.08f, 4.3f};
+// The biggest ship there will be, as it stands at a pad (x0, z0, x1, z1 in the ship's frame, its stern where this one's is): twice
+// this one's length and about three times its beam. Every pad a ship sets down on holds it, and nothing tall stands on it (a test).
+inline constexpr glm::vec4 kLargestShip{-20.0f, -66.0f, 20.0f, 30.0f};
 // The light of the shuttle's cabin lamp: the warm white of the panel in its ceiling it shines from (the model's
 // fx_cabin_light). Only the light -- the panel is the model's own, so no fitting of its own as well.
 inline int AddShuttleLamp(LevelLights& lights, const glm::vec3& at)

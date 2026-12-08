@@ -94,7 +94,7 @@ std::vector<Post> StreetPosts()
 
 // The floodlight masts at the bay's corners, and the apron's.
 const glm::vec2 kBayMasts[] = {{-20.5f, -37.0f}, {20.5f, -37.0f}, {-12.0f, 33.6f}, {12.0f, 33.6f}};
-const glm::vec2 kApronMasts[] = {{-10.0f, -62.0f}, {20.0f, -100.0f}, {-15.0f, -130.0f}, {60.0f, -140.0f}};
+const glm::vec2 kApronMasts[] = {{-21.0f, -64.0f}, {20.0f, -100.0f}, {-15.0f, -130.0f}, {60.0f, -140.0f}};
 // Where pipes cross the street, carried on trestles.
 const float kPipeBridges[] = {-22.0f, 14.0f};
 
@@ -121,8 +121,9 @@ void WindowsX(PartBuilder& b, float x, float z0, float z1, float y0, float y1, f
 
 // --- Kestrel's pad --------------------------------------------------------------------------------------------------
 
-// The pad the ship stands on (x0, z0, x1, z1), poured into the slab round it rather than laid on it.
-constexpr glm::vec4 kPad{-17.0f, -30.0f, 17.0f, 34.0f};
+// The pad the ship stands on (x0, z0, x1, z1), poured into the slab round it rather than laid on it: the bay's floor and on out of
+// its mouth across the apron, long enough for the biggest ship there will be (ShipSpec::kLargestShip; you, 2026-12-07).
+constexpr glm::vec4 kPad{-17.0f, -72.0f, 17.0f, 34.0f};
 
 void Pad(PartBuilder& b)
 {
@@ -140,20 +141,18 @@ void PadDressing(PartBuilder& b)
 {
     const float s = kSlabTop;
     const float paint = s + kPaint;
-    // A hazard border round the pad, its sides whole and its ends between them; lamps sunk outside the border; and the guide
-    // line out ahead.
-    b.Box("pad_edge", {-17.45f, s, -30.45f}, {-16.55f, paint, 34.45f}, kHazard, 0.7f);
-    b.Box("pad_edge", {16.55f, s, -30.45f}, {17.45f, paint, 34.45f}, kHazard, 0.7f);
-    b.Box("pad_edge", {-16.55f, s, -30.45f}, {16.55f, paint, -29.55f}, kHazard, 0.7f);
-    b.Box("pad_edge", {-16.55f, s, 33.55f}, {16.55f, paint, 34.45f}, kHazard, 0.7f);
-    for (const float x : {-17.9f, 17.9f})
+    // A hazard border round the pad, its sides whole and its ends between them; and lamps sunk outside the border.
+    b.Box("pad_edge", {kPad.x - 0.45f, s, kPad.y - 0.45f}, {kPad.x + 0.45f, paint, kPad.w + 0.45f}, kHazard, 0.7f);
+    b.Box("pad_edge", {kPad.z - 0.45f, s, kPad.y - 0.45f}, {kPad.z + 0.45f, paint, kPad.w + 0.45f}, kHazard, 0.7f);
+    b.Box("pad_edge", {kPad.x + 0.45f, s, kPad.y - 0.45f}, {kPad.z - 0.45f, paint, kPad.y + 0.45f}, kHazard, 0.7f);
+    b.Box("pad_edge", {kPad.x + 0.45f, s, kPad.w - 0.45f}, {kPad.z - 0.45f, paint, kPad.w + 0.45f}, kHazard, 0.7f);
+    for (const float x : {kPad.x - 0.9f, kPad.z + 0.9f})
     {
-        for (float z = -28.0f; z <= 33.0f; z += 8.0f)
+        for (float z = kPad.y + 2.0f; z <= kPad.w - 1.0f; z += 8.0f)
         {
             b.Box("fx_pad_lamp", {x - 0.2f, s, z - 0.2f}, {x + 0.2f, s + 0.1f, z + 0.2f}, kFlood, 0.3f, 0.0f, 3.0f);
         }
     }
-    b.Box("pad_line", {-0.2f, s, kBayOpen}, {0.2f, paint, -31.0f}, kWhitePaint, 0.7f);
     // The supply's cable across to the ship.
     b.Box("bay_cable", {-10.8f, s + 0.02f, 3.6f}, {-5.6f, s + 0.12f, 3.75f}, kSteelDark, 0.7f, 0.2f);
 }
@@ -189,6 +188,49 @@ std::vector<Lamp> PadMastLamps()
     }
     return lamps;
 }
+
+// The station widened about the bay (you, 2026-12-07: "the pad needs to be wider for the ships"): it was laid out round a pad
+// 34 m across between walls 48 m apart; everything further than kWidenFrom from the bay's middle line is moved kWiden further out
+// to its own side -- the walls, the booth, the masts, the street and the town to port, Shipworks and beyond to starboard -- and
+// whatever crosses that line (the pad, the back wall, the slab, the fence, the walkway to the gate) is stretched across the gap.
+// Each box's two sides are moved apart, so it stays square; turned parts are only moved.
+constexpr float kWidenFrom = 15.0f;
+constexpr float kWiden = 12.0f;
+
+float WidenX(float x)
+{
+    return x > kWidenFrom ? x + kWiden : x < -kWidenFrom ? x - kWiden : x;
+}
+
+glm::vec3 Widened(const glm::vec3& p)
+{
+    return {WidenX(p.x), p.y, p.z};
+}
+
+glm::vec4 Widened(const glm::vec4& rect)
+{
+    return {WidenX(rect.x), rect.y, WidenX(rect.z), rect.w};
+}
+
+void Widen(ModelAsset& model)
+{
+    for (ModelPart& part : model.parts)
+    {
+        if (part.shape == PartShape::Box && part.rotation.y == 0.0f && part.rotation.z == 0.0f)
+        {
+            const float low = WidenX(part.position.x - part.size.x * 0.5f);
+            const float high = WidenX(part.position.x + part.size.x * 0.5f);
+            part.position.x = (low + high) * 0.5f;
+            part.size.x = high - low;
+        }
+        else
+        {
+            part.position = Widened(part.position);
+        }
+    }
+}
+
+std::vector<Lamp> LampsAsLaidOut();
 
 } // namespace
 
@@ -417,6 +459,7 @@ ModelAsset Solid()
             b.Box("fence", lo, hi, kSteelDark * 1.3f, 0.6f, 0.5f);
         }
     }
+    Widen(model);
     return model;
 }
 
@@ -432,7 +475,7 @@ ModelAsset Dressing()
 
     // --- The bay's floor ------------------------------------------------------------------------------------------------
     // The pad (poured in the slab: Solid) has a hazard border round it, its sides whole and its ends between them; lamps
-    // sunk outside the border; the guide line out to the apron; the walkway from the stair to the gate, broken where it
+    // sunk outside the border; the walkway from the stair to the gate, broken where it
     // crosses the border.
     PadDressing(b);
 
@@ -473,7 +516,7 @@ ModelAsset Dressing()
     }
     b.Box("conduit", {-16.0f, s + 2.0f, kBackWall - 0.95f}, {kWorksWall, s + 2.5f, kBackWall - 0.6f}, kRust, 0.6f, 0.5f);
     // The floodlights on the masts: a crossbar and two heads on each, and lamps over the gate and along the gantry.
-    LampHeads(b, Lamps());
+    LampHeads(b, LampsAsLaidOut());
     PadMastBars(b);
     // The booth's windows on the pad, and its door.
     b.Box("fx_window", {-23.2f, s + 6.2f, 27.72f}, {-21.0f, s + 7.8f, 27.86f}, kWindow, 0.3f, 0.0f, 0.9f);
@@ -629,7 +672,8 @@ ModelAsset Dressing()
     b.Box("crane_bridge", {95.5f, s + 15.0f, -90.0f}, {137.5f, s + 16.0f, -88.5f}, kOrange * 0.9f, 0.6f, 0.4f);
     b.Box("crane_hoist", {114.0f, s + 9.0f, -89.6f}, {115.4f, s + 15.0f, -88.9f}, kSteelDark, 0.5f, 0.6f);
     // The apron's taxi line from the bay out past Salvage Intake.
-    b.Box("apron_line", {-0.2f, s, -150.0f}, {0.2f, paint, kBayOpen - 0.5f}, kHazard * 0.9f, 0.7f);
+    b.Box("apron_line", {-0.2f, s, -150.0f}, {0.2f, paint, kPad.y - 1.2f}, kHazard * 0.9f, 0.7f);
+    Widen(model);
     return model;
 }
 
@@ -644,11 +688,33 @@ void Footprint(glm::vec4& slab, std::vector<glm::vec4>& levelled, std::vector<Si
     road.line = {{gate, -158.0f}, {gate, -230.0f}, {gate - 30.0f, -360.0f}, {gate - 10.0f, -520.0f}, {gate + 40.0f, -700.0f}};
     road.width = kPavementEast - kPavementWest - 5.0f;
     roads = {road};
+    for (glm::vec4& rect : levelled)
+    {
+        rect = Widened(rect);
+    }
+    slab = Widened(slab);
+    for (glm::vec2& point : roads[0].line)
+    {
+        point.x = WidenX(point.x);
+    }
 }
 
 // --- Its lamps -------------------------------------------------------------------------------------------------------
 
 std::vector<Lamp> Lamps()
+{
+    std::vector<Lamp> lamps = LampsAsLaidOut();
+    for (Lamp& lamp : lamps)
+    {
+        lamp.at = Widened(lamp.at);
+    }
+    return lamps;
+}
+
+namespace
+{
+
+std::vector<Lamp> LampsAsLaidOut()
 {
     const float s = kSlabTop;
     // The bay's masts, two heads each, on the pad.
@@ -694,6 +760,8 @@ std::vector<Lamp> Lamps()
     return lamps;
 }
 
+} // namespace
+
 // --- Signs -----------------------------------------------------------------------------------------------------------
 
 std::vector<Sign> Signs(bool named)
@@ -719,6 +787,10 @@ std::vector<Sign> Signs(bool named)
     signs.push_back({"row_street", {"HANGAR ROW", "BAY 02"}, {kPortWall - 1.05f, s + 4.2f, 8.0f}, -90.0f, 5.2f, 2.1f, Sign::Style::Painted});
     signs.push_back({"bay_number", {"02"}, {0.0f, s + kPaint + 0.01f, -24.0f}, 180.0f, 8.0f, 5.0f, Sign::Style::Floor});
     signs.push_back({"bay_logo", {}, {0.0f, s + 6.2f, kBackWall - 0.62f}, 180.0f, 9.0f, 2.2f, Sign::Style::Logo});
+    for (Sign& sign : signs)
+    {
+        sign.at = Widened(sign.at);
+    }
     return signs;
 }
 

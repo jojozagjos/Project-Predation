@@ -476,6 +476,66 @@ uint32_t OutpostSeed(int i)
 
 } // namespace
 
+TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, with nothing tall standing in its way", "[ship][outpost]")
+{
+    // You, 2026-12-07: the pads sized for the largest ship, not just the starter. Kestrel's and every outpost's: its footprint
+    // (ShipSpec::kLargestShip) all on the pad, and nothing on it higher than a ship's belly clears.
+    const glm::vec4 ship = ShipSpec::kLargestShip;
+    const auto check = [&](const ModelAsset& solid, const char* where)
+    {
+        INFO(where);
+        // On the pad: its corners, the middle of each side and its middle each on a piece of it.
+        int off = 0;
+        for (const float u : {0.0f, 0.5f, 1.0f})
+        {
+            for (const float v : {0.0f, 0.5f, 1.0f})
+            {
+                const glm::vec2 point{ship.x + (ship.z - ship.x) * u, ship.y + (ship.w - ship.y) * v};
+                const bool on = std::any_of(solid.parts.begin(), solid.parts.end(),
+                                            [&](const ModelPart& part)
+                                            {
+                                                // (A piece of the pad: "pad", numbered -- not its edge, its lines or its lamps.)
+                                                const bool piece = part.name == "pad" || (part.name.rfind("pad_", 0) == 0 &&
+                                                                                          part.name.find_first_not_of("0123456789", 4) == std::string::npos);
+                                                return piece &&
+                                                       std::abs(point.x - part.position.x) <= part.size.x * 0.5f + 0.01f &&
+                                                       std::abs(point.y - part.position.z) <= part.size.z * 0.5f + 0.01f;
+                                            });
+                if (!on)
+                {
+                    UNSCOPED_INFO("off the pad at " << point.x << " " << point.y);
+                    ++off;
+                }
+            }
+        }
+        CHECK(off == 0);
+        // Nothing standing higher than 1.5 m over the slab inside it.
+        for (const ModelPart& part : solid.parts)
+        {
+            glm::vec3 low = part.position - part.size * 0.5f;
+            glm::vec3 high = part.position + part.size * 0.5f;
+            if (part.shape == PartShape::Mesh)
+            {
+                const AABB bounds = part.mesh.ComputeBounds();
+                low = part.position + bounds.min;
+                high = part.position + bounds.max;
+            }
+            const bool inside = high.x > ship.x && low.x < ship.z && high.z > ship.y && low.z < ship.w;
+            if (inside && high.y > KestrelStation::kSlabTop + 1.5f)
+            {
+                FAIL_CHECK(part.name << " stands in the way, " << low.x << " " << low.z << " to " << high.x << " " << high.z << ", " << high.y - KestrelStation::kSlabTop
+                                     << " m high");
+            }
+        }
+    };
+    check(KestrelStation::Solid(), "Kestrel");
+    for (int i = 0; i < 12; ++i)
+    {
+        const std::string name = "outpost " + std::to_string(i);
+        check(Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f)).solid, name.c_str());
+    }
+}
+
 TEST_CASE("Every outpost but Kestrel is its own, planned the same from the same seed", "[ship][outpost]")
 {
     const glm::vec3 ground{0.4f};
@@ -594,9 +654,10 @@ TEST_CASE("The cinematics of setting down and taking off see the ship, at Kestre
         glm::vec3 eye;
         glm::vec3 ship;
     };
-    const Sight sights[] = {{{-40.0f, 3.0f, -22.0f}, {0.0f, 16.0f, 0.0f}}, {{-38.0f, 3.4f, -18.0f}, {0.0f, 16.0f, 0.0f}},
-                            {{-19.0f, 1.6f, -18.0f}, {0.0f, 1.0f, 0.0f}},  {{-18.5f, 1.8f, -14.0f}, {0.0f, 1.0f, 0.0f}},
-                            {{-42.0f, 2.2f, -78.0f}, {0.0f, 4.0f, 0.0f}},  {{-44.0f, 2.0f, -74.0f}, {0.0f, 4.0f, 0.0f}},
+    // (The old landing film's two from the street, over the port wall, went with that film: FIX 927's cameras go with the ship and
+    // are kept inside the pad's walls by CinematicTests.)
+    const Sight sights[] = {{{-19.0f, 1.6f, -18.0f}, {0.0f, 1.0f, 0.0f}}, {{-18.5f, 1.8f, -14.0f}, {0.0f, 1.0f, 0.0f}},
+                            {{-42.0f, 2.2f, -78.0f}, {0.0f, 4.0f, 0.0f}}, {{-44.0f, 2.0f, -74.0f}, {0.0f, 4.0f, 0.0f}},
                             {{18.0f, 10.0f, 42.0f}, {0.0f, 4.0f, -6.0f}}, {{16.0f, 16.0f, 30.0f}, {0.0f, 8.0f, -6.0f}}};
     const auto check = [&](const ModelAsset& solid, const ModelAsset& dressing, const std::string& where)
     {
