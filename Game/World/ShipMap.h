@@ -113,7 +113,7 @@ struct FieldLook
 // One deck, laid out along its spine in the ship's own frame with its bow towards -z, a section after another:
 //   cockpit       the helm under the windows, two seats, windows ahead and to either side
 //   ops room      the navigation table (the console the system map opens at), the two screens on its forward wall,
-//                 the terminal desk, jump seats, a mess bench; the boarding airlock's chamber against its port wall
+//                 the terminal desk, jump seats, a mess bench; the boarding hatch in its port side
 //   crew section  a corridor between the bunks and the galley to port and the gear room (the loadout locker, lockers,
 //                 ammunition) and the closet with the air tanks to starboard
 //   shuttle bay   twice as tall and sealed, the shuttle parked on the bay doors in its floor
@@ -134,22 +134,17 @@ public:
     // The outside for a look, in the ship's frame. The stage's has no rooms inside it, so it is filled: a dark core in every
     // section, the boarding door's hatch shut, and lit glass in the cockpit's windows -- or every gap in it was a hole to the sky.
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
-    // The boarding airlock (you, 2026-11-09: interlocked): a small chamber against the ops room's port wall, the hatch in the hull
-    // its outer door and a sliding door from the ops room its inner one. Only one is ever open: either opens only once the other
-    // is all the way shut. Asked open (`open`) the outer is wanted open and the inner shut; asked shut, the other way round -- so
-    // aboard, the inner stands open. (The ship sets down only at outposts, which always have air: there is nothing to cycle yet.)
-    static ModelAsset AirlockModel();
-    static ModelAsset AirlockInnerModel();
-    void SetAirlockOpen(Scene& scene, MeshLibrary& meshes, bool open);
-    // Each slides where it is asked to be, solid only when shut -- and, shutting, goes back open while anybody is in its doorway
-    // (`blocked` the outer's, `innerBlocked` the inner's) rather than shutting on them.
-    void UpdateAirlock(Scene& scene, MeshLibrary& meshes, float dt, bool blocked, bool innerBlocked);
-    bool AirlockOpen() const { return m_airlockOpen; }
-    // Where its controls are: 0 in the chamber, aft of the hatch; 1 outside on the hull beside it; 2 in the ops room beside the
-    // inner door.
-    static constexpr int kAirlockControls = 3;
-    CinePose AirlockControl(int which) const;
-    static bool InInnerDoorway(const glm::vec3& point);
+    // The boarding hatch in the ops room's port side: one door, no airlock (you, 2026-12-07 -- the ship sets down only at outposts
+    // and Kestrel, which always have air). It slides aft into its pocket in the wall to open.
+    static ModelAsset HatchModel();
+    void SetHatchOpen(bool open) { m_hatchOpen = open; }
+    // It slides where it is asked to be, solid only when shut -- and, shutting, goes back open while anybody is in its doorway
+    // (`blocked`) rather than shutting on them.
+    void UpdateHatch(Scene& scene, MeshLibrary& meshes, float dt, bool blocked);
+    bool HatchOpen() const { return m_hatchOpen; }
+    // Where its controls are: 0 inside on the wall aft of it; 1 outside on the hull beside it.
+    static constexpr int kHatchControls = 2;
+    CinePose HatchControl(int which) const;
 
     // The shuttle bay is a sealed compartment (you, 2026-12-07: the shuttle leaving must never open the ship to space). A pressure
     // door in each of its bulkheads -- forward to the crew section, aft to the engine room -- stands open while the bay has air,
@@ -332,7 +327,7 @@ private:
     LevelLights* m_lights = nullptr;
     uint32_t m_group = 0;
     uint32_t m_fieldGroup = 0;
-    VehicleProp m_airlock;
+    VehicleProp m_hatch;
     // The bay's pressure doors (forward, aft): how far open each is, 0 shut to 1, and whether it is solid now (all the way shut).
     struct PressureDoor
     {
@@ -349,12 +344,9 @@ private:
     int m_bayWarnLamps[2] = {-1, -1};
     std::vector<Entity> m_bayBeacons;
     float m_bayBeaconClock = 0.0f;
-    bool m_airlockOpen = false;
-    bool m_airlockSolid = false;
-    float m_airlockSlide = 0.0f; // 0 shut, 1 open
-    VehicleProp m_airlockInner;
-    bool m_innerSolid = false;
-    float m_innerSlide = 1.0f;
+    bool m_hatchOpen = false;
+    bool m_hatchSolid = false;
+    float m_hatchSlide = 0.0f; // 0 shut, 1 open
     VehicleProp m_fieldDressing;
     // The outpost's beacons: a light in each, flashing, each at its own moment.
     std::vector<Entity> m_fieldBeacons;

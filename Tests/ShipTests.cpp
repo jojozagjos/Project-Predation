@@ -66,8 +66,14 @@ TEST_CASE("The ship, and the lockers and crates put aboard it, are inside nothin
     REQUIRE(aboard.ship.Built());
     aboard.world.AddFacility(aboard.scene, aboard.meshes, aboard.physics, aboard.interactions, aboard.items, aboard.ship.Placements());
     const std::vector<PhysicsWorld::StaticOverlap> overlaps = aboard.physics.FindStaticOverlaps(0.01f);
+    for (const PhysicsWorld::StaticOverlap& overlap : overlaps)
+    {
+        const glm::vec3 at = overlap.position - ShipMap::ToWorld(glm::vec3(0.0f));
+        UNSCOPED_INFO("overlap at " << at.x << " " << at.y << " " << at.z << " by " << overlap.penetration);
+    }
     CHECK(overlaps.empty());
-    CHECK(aboard.ship.Placements().lockers.size() == 3);
+    // (One locker, clear of everything: you, 2026-12-07.)
+    CHECK(aboard.ship.Placements().lockers.size() == 1);
     CHECK(aboard.ship.Placements().ammoCrates.size() == 2);
     // Nothing is laid out on the benches: the kit is drawn at the loadout locker.
     CHECK(aboard.ship.Placements().items.empty());
@@ -227,47 +233,31 @@ TEST_CASE("The shuttle bay is sealed before its air is pumped out, and nobody is
     CHECK(through());
 }
 
-TEST_CASE("The boarding airlock never has both its doors open", "[ship][airlock]")
+TEST_CASE("The boarding hatch opens and shuts, and never shuts on anybody in it", "[ship][hatch]")
 {
-    // You, 2026-11-09: the airlock interlocked -- the inner door shut before the outer opens, and the other way round.
+    // You, 2026-12-07: one door, no airlock.
     Aboard aboard;
     ShipMap& ship = aboard.ship;
-    const auto clear = [&](const glm::vec3& from, const glm::vec3& towards, float length)
-    { return !aboard.physics.RayCast(ShipMap::ToWorld(from), towards, length).hit; };
-    // Through the inner door, from the ops room into the chamber; and through the hatch, from the chamber out.
-    const auto innerOpen = [&]() { return clear({-1.2f, 1.3f, -6.9f}, {-1.0f, 0.0f, 0.0f}, 1.4f); };
-    const auto outerOpen = [&]() { return clear({-2.9f, 1.3f, -6.9f}, {-1.0f, 0.0f, 0.0f}, 1.4f); };
-    bool both = false;
-    const auto run = [&](float seconds, bool blocked, bool innerBlocked)
+    // Through the hatch, from the ops room out.
+    const auto open = [&]() { return !aboard.physics.RayCast(ShipMap::ToWorld({-2.9f, 1.3f, -6.9f}), {-1.0f, 0.0f, 0.0f}, 1.4f).hit; };
+    const auto run = [&](float seconds, bool blocked)
     {
         for (float t = 0.0f; t < seconds; t += 1.0f / 30.0f)
         {
-            ship.UpdateAirlock(aboard.scene, aboard.meshes, 1.0f / 30.0f, blocked, innerBlocked);
-            both = both || (innerOpen() && outerOpen());
+            ship.UpdateHatch(aboard.scene, aboard.meshes, 1.0f / 30.0f, blocked);
         }
     };
-    // Aboard: the inner door open, the hatch shut.
-    run(2.0f, false, false);
-    CHECK(innerOpen());
-    CHECK_FALSE(outerOpen());
-    // Asked open: the inner shuts first, then the hatch opens.
-    ship.SetAirlockOpen(aboard.scene, aboard.meshes, true);
-    run(3.0f, false, false);
-    CHECK_FALSE(innerOpen());
-    CHECK(outerOpen());
-    // And back.
-    ship.SetAirlockOpen(aboard.scene, aboard.meshes, false);
-    run(3.0f, false, false);
-    CHECK(innerOpen());
-    CHECK_FALSE(outerOpen());
-    // Somebody standing in the inner doorway: it does not shut on them, so the hatch waits.
-    ship.SetAirlockOpen(aboard.scene, aboard.meshes, true);
-    run(3.0f, false, true);
-    CHECK(innerOpen());
-    CHECK_FALSE(outerOpen());
-    run(3.0f, false, false);
-    CHECK(outerOpen());
-    CHECK_FALSE(both);
+    run(2.0f, false);
+    CHECK_FALSE(open());
+    ship.SetHatchOpen(true);
+    run(3.0f, false);
+    CHECK(open());
+    // Asked shut with somebody in the doorway: it waits open.
+    ship.SetHatchOpen(false);
+    run(3.0f, true);
+    CHECK(open());
+    run(3.0f, false);
+    CHECK_FALSE(open());
 }
 
 TEST_CASE("No two parts of a vehicle share a surface facing the same way, which would flicker", "[ship][vehicle]")

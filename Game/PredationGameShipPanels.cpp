@@ -199,7 +199,7 @@ void PredationGame::DrawShipPanels()
         }
         case ShipMap::PanelPage::Hatch:
         {
-            const bool open = m_ship.AirlockOpen();
+            const bool open = m_ship.HatchOpen();
             Heading(canvas, "BOARDING HATCH", "", kSoft);
             const char* word = open ? "OPEN" : "SHUT";
             canvas.Text(kPanelWide / 2 - canvas.TextWidth(word, large + 1) / 2, (first + bottom) / 2 - 7 * (large + 1) / 2, word,

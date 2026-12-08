@@ -259,7 +259,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
 
     case CampaignAction::Door:
         // Only on the ground does it open; it can always be shut -- and, shutting, it waits open while anybody stands in it
-        // (ShipMap::UpdateAirlock).
+        // (ShipMap::UpdateHatch).
         if (a != 0 && !ShipLanded())
         {
             return false;
@@ -691,18 +691,15 @@ void PredationGame::UpdateTravel(float dt)
         m_travelSeen = true;
     }
     UpdateShipGround();
-    m_ship.UpdateAirlock(m_scene, m_app->GetMeshes(), dt, DoorwayBlocked(), DoorwayBlocked(&ShipMap::InInnerDoorway));
+    m_ship.UpdateHatch(m_scene, m_app->GetMeshes(), dt, DoorwayBlocked());
     m_ship.UpdateFittings(m_scene, m_app->GetMeshes(), dt);
-    // The airlock's controls each say what pressing it does. One door is open at a time: open is the hatch open (and the inner door
-    // shut), shut is the other way round. In the chamber it swaps them; outside, the hatch; in the ops room, only the inner door's
-    // opening (shutting it would open the hatch).
-    for (int i = 0; i < ShipMap::kAirlockControls; ++i)
+    // The hatch's controls, inside and out: each opens it or shuts it.
+    for (const Entity control : m_hatchControls)
     {
-        if (Interactable* door = m_interactions.Find(m_airlockControls[i]))
+        if (Interactable* door = m_interactions.Find(control))
         {
-            const bool can = m_map == MapChoice::Ship && !m_cine.Active() && (ShipLanded() || m_campaign.doorOpen);
-            door->enabled = can && (i != 2 || m_campaign.doorOpen);
-            door->verb = i == 0 ? (m_campaign.doorOpen ? "Open the inner door" : "Open the hatch") : i == 1 ? (m_campaign.doorOpen ? "Close" : "Open") : "Open";
+            door->enabled = m_map == MapChoice::Ship && !m_cine.Active() && (ShipLanded() || m_campaign.doorOpen);
+            door->verb = m_campaign.doorOpen ? "Close" : "Open";
         }
     }
     if (Interactable* helm = m_interactions.Find(m_helm))
@@ -1221,7 +1218,7 @@ void PredationGame::UpdateShipGround()
         m_ship.SetStageAtShip(GroundCinematic());
         m_ship.SetGear(landed, GroundCinematic() && m_stageGear);
         m_ship.SetStair(landed, GroundCinematic() && m_stageStair);
-        m_ship.SetAirlockOpen(m_scene, m_app->GetMeshes(), landed && m_campaign.doorOpen);
+        m_ship.SetHatchOpen(landed && m_campaign.doorOpen);
         UpdateHubSigns(landed, field, name);
     }
 }

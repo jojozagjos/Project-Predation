@@ -28,7 +28,7 @@ class MeshLibrary;
 //             "lamp"         where its cabin lamp hangs
 //             "light_..."    a lamp that goes with it, shining down its socket's -z: headlights, a landing light
 //   parts     the seats, "seat_riser", "console", "dash_top", "tool_shelf", "door_control_N" (never drawn: where they are);
-//             "fx_windscreen", "fx_console_screen", "fx_door_lamp_N"; the doors' pieces, "ramp_..." and "innerdoor_..."
+//             "fx_windscreen", "fx_console_screen", "fx_door_lamp_N"; the ramp's pieces, "ramp_..."
 //   clips     "doors" (Shuttle::), "ramp_closed" (flying)
 // The ship's outside is made by ShipMap from its look (ShipMap::HullModel): parts named "fx_engine_glow..." are what a
 // burn lights up.
@@ -48,19 +48,14 @@ std::shared_ptr<ModelAsset> Load(const std::string& name);
 bool RebuildPart(const std::string& name, const std::string& part);
 } // namespace Vehicles
 
-// The shuttle's doors, as its model and Vehicles::Load have them: the ramp at the back (the airlock's outer door), hinged at its
-// foot, and the airlock's inner door, sliding. Its "doors" clip runs them through everything they do, in order -- the ramp up shut
-// by kRampShut, the airlock sealed by kSealed, the inner door open by kInnerOpen -- so wherever along it they stand, the two are
-// never open together. 0 is the ramp down and the inner door shut.
+// The shuttle's one door, as its model and Vehicles::Load have it: the ramp at the back, hinged at its foot (no airlock -- you,
+// 2026-12-07). Its "doors" clip swings it from down (0) to up and shut (kRampShut), a second a second.
 namespace Shuttle
 {
 inline constexpr const char* kDoorsClip = "doors";
 inline constexpr float kRampShut = 2.5f;
-inline constexpr float kSealed = 3.0f;
-inline constexpr float kInnerOpen = 3.8f;
-inline constexpr float kRampOpen = 104.364f;    // degrees it swings down from shut (shuttle.py: RAMP_OPEN)
-inline constexpr float kInnerDoorSlide = 1.2f;  // metres to starboard (shuttle.py: DOOR_SLIDE)
-inline constexpr int kDoorControls = 3;         // door_control_0 in the airlock, _1 outside by the ramp, _2 in the cabin
+inline constexpr float kRampOpen = 104.364f;  // degrees it swings down from shut (shuttle.py: RAMP_OPEN)
+inline constexpr int kDoorControls = 2;       // door_control_0 inside by the ramp, _1 outside (the ramp itself: nothing drawn)
 } // namespace Shuttle
 
 // One of them standing in the world: its parts drawn one by one, so a cinematic can move it and play its clips, and solid

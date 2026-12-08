@@ -307,7 +307,7 @@ bool PredationGame::OnInit(Application& app)
     RegisterSeats(0);
     RegisterShuttleDoors(0);
     BuildHelm();
-    BuildAirlockControls();
+    BuildHatchControls();
     BuildLoadoutLocker();
     BuildBriefingScreens();
     BuildShipPanels();
@@ -1726,8 +1726,8 @@ void PredationGame::TryInteract()
         return;
     }
     // The boarding door: opened (only on the ground) or shut, asked of the host. Shut with somebody in it, it waits until
-    // they are clear (ShipMap::UpdateAirlock).
-    if (focus.kind == InteractionKind::Airlock)
+    // they are clear (ShipMap::UpdateHatch).
+    if (focus.kind == InteractionKind::Hatch)
     {
         if (m_campaignOpen)
         {

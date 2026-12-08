@@ -57,22 +57,16 @@ namespace Vehicles
 
 void FitShuttle(ModelAsset& model)
 {
-    // Its back door and its airlock's inner door move about the two parts the model puts where they hinge and slide
-    // (Assets/Models/Source/Ships/shuttle.py): the ramp's pieces swing with fx_ramp_hinge, the inner door's slide with
-    // fx_innerdoor_slide.
+    // Its one door, the ramp, swings about the part the model puts where it is hinged (Assets/Models/Source/Ships/shuttle.py):
+    // its pieces go with fx_ramp_hinge.
     for (ModelPart& part : model.parts)
     {
         if (part.name.rfind("ramp_", 0) == 0 && part.name != "ramp_hinge_barrel")
         {
             part.parent = "fx_ramp_hinge";
         }
-        else if (part.name.rfind("innerdoor_", 0) == 0)
-        {
-            part.parent = "fx_innerdoor_slide";
-        }
     }
-    // One clip runs the doors through everything they do, in order: the ramp swinging up shut, the airlock sealed, the inner door
-    // sliding open -- and backwards, the other way. So the two are never open together, wherever along it they stand.
+    // One clip swings it from down (0) up shut (kRampShut), and backwards, down.
     const auto key = [](float time, const glm::vec3& position, const glm::vec3& rotation)
     {
         AnimationKey k;
@@ -82,19 +76,16 @@ void FitShuttle(ModelAsset& model)
         return k;
     };
     const glm::vec3 open{Shuttle::kRampOpen, 0.0f, 0.0f};
-    const glm::vec3 slid{Shuttle::kInnerDoorSlide, 0.0f, 0.0f};
     AnimationClip doors;
     doors.name = Shuttle::kDoorsClip;
-    doors.duration = Shuttle::kInnerOpen;
-    doors.tracks.push_back({"fx_ramp_hinge", {key(0.0f, {}, open), key(Shuttle::kRampShut, {}, {}), key(Shuttle::kInnerOpen, {}, {})}});
-    doors.tracks.push_back({"fx_innerdoor_slide", {key(0.0f, {}, {}), key(Shuttle::kSealed, {}, {}), key(Shuttle::kInnerOpen, slid, {})}});
+    doors.duration = Shuttle::kRampShut;
+    doors.tracks.push_back({"fx_ramp_hinge", {key(0.0f, {}, open), key(Shuttle::kRampShut, {}, {})}});
     model.clips.push_back(doors);
-    // Flying: the ramp up, the inner door open (the cinematics).
+    // Flying: the ramp up (the cinematics).
     AnimationClip flying;
     flying.name = "ramp_closed";
     flying.duration = 0.1f;
     flying.tracks.push_back({"fx_ramp_hinge", {key(0.0f, {}, {})}});
-    flying.tracks.push_back({"fx_innerdoor_slide", {key(0.0f, slid, {})}});
     model.clips.push_back(flying);
 }
 

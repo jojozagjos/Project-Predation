@@ -1,15 +1,17 @@
 """MV Halloran's Promise -- what is in her rooms (the rooms themselves, floors, walls and doors, are the game's: ShipMap).
 
 In the ship's frame, the same numbers as Game/World/ShipMap.cpp: walls' inside faces at x +-3.4 (the bay +-5.4), the deck at 0,
-ceilings at 2.7 (the bay 5.6); the cockpit from the nose wall at z -17 to its bulkhead at -11.625, the ops room to -4.125, the
+ceilings at 2.7 (the bay 5.6); the cockpit from the nose (its floor on under the windscreen to z -19.05) to its bulkhead at
+-11.625, the ops room to -4.125, the
 crew section to 3.25 (a corridor +-0.8 down it: the bunks and the galley to port, the gear room and the utility closet to
 starboard), the bay 3.5 to 19.5, the engine room 19.75 to 24.5.
 
-Worn and second-hand: chipped paint, mismatched replacement panels, cable run where it was easiest, tape on the handles.
+Worn and second-hand, but kept clear (you, 2026-12-07): chipped paint, cable run where it was easiest; no notices, boards or
+papers on the walls, nothing hung across a doorway.
 
 The game reads, by name:
   sockets   helm, panel_nav, panel_comms, panel_hatch, panel_bay, terminal_screen, loadout_screen, console,
-            briefing_screen_0/1, airlock_control_0/1/2, spawn_0..7, suit_locker, anchor_cockpit, anchor_briefing,
+            briefing_screen_0/1, hatch_control_0/1, spawn_0..7, suit_locker, anchor_cockpit, anchor_briefing,
             lamp_ceiling_*, lamp_wall_*, lamp_flood_* (the bay's)
   solid_*   what is walked into (boxes)
 
@@ -20,6 +22,8 @@ import math
 import os
 import sys
 
+import bpy
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shiplib as s  # noqa: E402
 
@@ -29,8 +33,6 @@ box, cyl, socket, turned = s.box, s.cyl, s.socket, s.turned_box
 # --- Materials -----------------------------------------------------------------------------------------------------------
 furniture = s.mat("furniture", (0.27, 0.29, 0.3), 0.6, 0.5, surface="painted_metal", surface_scale=1.2, surface_wear=0.45)
 casing = s.mat("console_casing", (0.24, 0.25, 0.27), 0.55, 0.5, surface="console_casing", surface_scale=1.2, surface_keep=0.3)
-painted = s.mat("painted_wall", (0.33, 0.35, 0.34), 0.7, 0.3, surface="painted_metal", surface_scale=1.5, surface_wear=0.55)
-patch = s.mat("patch_panel", (0.30, 0.33, 0.27), 0.7, 0.3, surface="painted_metal", surface_scale=1.2, surface_wear=0.7)
 bare = s.mat("bare_steel", (0.45, 0.45, 0.46), 0.45, 0.85, surface="cut_metal", surface_scale=1.0, surface_keep=0.4)
 dark = s.mat("frame_dark", (0.13, 0.13, 0.14), 0.55, 0.8, surface="hull_dark", surface_scale=1.5, surface_keep=0.3)
 pipe = s.mat("pipe", (0.42, 0.42, 0.43), 0.45, 0.85, surface="pipe_steel", surface_scale=1.0, surface_keep=0.3)
@@ -48,7 +50,6 @@ blankets = [s.mat("blanket_%d" % i, c, 0.95, 0.0, surface="fabric_cushion", surf
 curtain = s.mat("curtain", (0.24, 0.27, 0.22), 0.95, 0.0, surface="fabric_cushion", surface_scale=0.7, surface_keep=0.35)
 hazard = s.mat("hazard", (0.72, 0.55, 0.10), 0.7, 0.1, surface="painted_metal", surface_scale=0.8, surface_wear=0.6)
 rubber = s.mat("rubber", (0.05, 0.05, 0.05), 0.95, 0.0)
-tape = s.mat("tape", (0.12, 0.12, 0.13), 0.9, 0.0)
 white_paint = s.mat("white_paint", (0.7, 0.7, 0.66), 0.6, 0.2, surface="painted_metal", surface_scale=1.0, surface_wear=0.45)
 glow_green = s.mat("glow_green", (0.2, 0.9, 0.4), 0.4, 0.0, glow=(0.2, 0.9, 0.4), glow_strength=2.0)
 glow_amber = s.mat("glow_amber", (1.0, 0.6, 0.15), 0.4, 0.0, glow=(1.0, 0.6, 0.15), glow_strength=2.0)
@@ -56,8 +57,6 @@ glow_red = s.mat("glow_red", (1.0, 0.15, 0.1), 0.4, 0.0, glow=(1.0, 0.15, 0.1), 
 glow_blue = s.mat("glow_blue", (0.12, 0.3, 0.7), 0.4, 0.0, glow=(0.12, 0.3, 0.7), glow_strength=0.35)
 glow_warm = s.mat("glow_warm", (1.0, 0.85, 0.6), 0.4, 0.0, glow=(1.0, 0.85, 0.6), glow_strength=1.5)
 gauge_face = s.mat("gauge_face", (0.82, 0.8, 0.72), 0.5, 0.0)
-cork = s.mat("cork", (0.42, 0.3, 0.18), 0.9, 0.0)
-paper = s.mat("paper", (0.85, 0.83, 0.76), 0.9, 0.0)
 mug = s.mat("mug", (0.72, 0.55, 0.10), 0.5, 0.0)
 
 TOP = 2.7
@@ -118,8 +117,8 @@ def clamps(axis, fixed, along, radius, material=dark):
         cyl("clamp", tuple(p), radius * 1.4, 0.05, axis, material, segments=8)
 
 
-def cable_tray(x0, x1, y, z0, z1):
-    """A tray of cables along the ceiling (from x0..x1 across, z0..z1 along) on hangers."""
+def cable_tray(x0, x1, y, z0, z1, ceiling=TOP):
+    """A tray of cables along the ceiling (from x0..x1 across, z0..z1 along) on hangers up to it."""
     box("tray", (x0, y - 0.06, z0), (x1, y - 0.05, z1), tray)
     box("tray_lip", (x0, y - 0.06, z0), (x0 + 0.01, y, z1), tray)
     box("tray_lip", (x1 - 0.01, y - 0.06, z0), (x1, y, z1), tray)
@@ -130,13 +129,8 @@ def cable_tray(x0, x1, y, z0, z1):
     n = max(1, int((z1 - z0) / 1.2))
     for i in range(n + 1):
         z = z0 + (z1 - z0) * i / n
-        box("hanger", (x0 - 0.01, y - 0.065, z - 0.015), (x1 + 0.01, TOP, z + 0.015), dark)
+        box("hanger", (x0 - 0.01, y - 0.065, z - 0.015), (x1 + 0.01, ceiling, z + 0.015), dark)
 
-
-def wall_patch(x, y0, y1, z0, z1, material=patch):
-    """A replacement panel riveted over a wall's inside face at x (its sign: which wall), a little proud of it."""
-    sg = 1.0 if x > 0 else -1.0
-    box("wall_patch", (x - sg * 0.012, y0, z0), (x, y1, z1), material, bevel=0.004)
 
 
 def seat(x, z, yaw, tall=False):
@@ -162,70 +156,99 @@ def seat(x, z, yaw, tall=False):
 # =========================================================================================================================
 # The cockpit
 # =========================================================================================================================
+# Open into the nose (you, 2026-12-07: walk right up to the windscreen): the floor runs on under the sloping glass (ShipMap: to
+# z -19.05), the nose lined inside, its three panes cut through the lining. The helm under the glass, narrower than the nose so
+# there is room either side of it to stand at the outer panes; the two pilots' seats behind it.
 NOSE = -17.0
-# The helm: a console across the front under the windscreen; its top level where the screens lie in it, rising at the back to
-# a ledge of switches under the glass; a kick recess along its foot.
-box("helm_body", (-2.9, 0.12, NOSE), (2.9, 0.75, -16.2), casing, bevel=0.02)
-box("helm_kick", (-2.85, 0.0, NOSE), (2.85, 0.12, -16.3), dark)
-box("helm_ledge", (-2.9, 0.75, NOSE), (2.9, 0.92, -16.78), casing, bevel=0.015)
-box("helm_edge", (-2.92, 0.72, -16.24), (2.92, 0.76, -16.16), rubber, bevel=0.01)
-# Through the front wall, the nose (the hull raked forward under its sloping windscreen): the glare shield running on into it
-# to the foot of the glass, dark so it does not reflect, with what collects on a dash -- a clipboard, a mug, a tray of odds.
-box("nose_shield", (-2.6, 0.8, -19.1), (2.6, 0.93, NOSE), dark)
-box("nose_shield_lip", (-2.6, 0.93, -19.1), (2.6, 1.0, -19.02), rubber)
-box("dash_clipboard", (-1.9, 0.93, -18.2), (-1.55, 0.95, -17.75), casing)
-box("dash_clipboard_paper", (-1.88, 0.95, -18.18), (-1.57, 0.955, -17.77), paper)
-cyl("dash_mug", (1.4, 1.0, -17.6), 0.045, 0.13, "y", casing, segments=10)
-box("dash_tray", (0.4, 0.93, -18.6), (0.95, 0.98, -18.25), rubber)
-switches(-2.7, -2.05, 0.8, -16.78, rows=2)
-switches(-0.6, 0.6, 0.8, -16.78, rows=2)
-switches(2.05, 2.7, 0.8, -16.78, rows=2)
-# Throttles between the seats and either side, and a gauge or two that are real dials.
-for x in (-0.75, 0.75):
-    box("throttle_base", (x - 0.09, 0.75, -16.45), (x + 0.09, 0.8, -16.25), dark, bevel=0.01)
-    turned("throttle_lever", (x, 0.88, -16.36), (0.03, 0.18, 0.03), 0.0, bare, pitch=-20.0)
-    turned("throttle_knob", (x, 0.97, -16.32), (0.07, 0.04, 0.05), 0.0, rubber, bevel=0.01, pitch=-20.0)
-for x in (-2.35, 2.35):
-    gauge((x, 0.86, -16.775), 180.0, 0.055)
-# Tape over a cracked corner, a mug left on the ledge.
-box("tape", (2.55, 0.92, -16.95), (2.8, 0.923, -16.85), tape)
-cyl("mug", (-2.6, 0.97, -16.88), 0.045, 0.1, "y", mug, segments=12)
-solid((-2.9, 0.0, NOSE), (2.9, 0.75, -16.2))
-socket("helm", (0.0, 0.765, -16.55))
+NOSE_FLOOR = -19.05
+
+
+def nose_outline(half, low, high, top_cut, bottom_cut):
+    """promise_hull.py's outline: eight points round a section across the ship."""
+    return [(-half + bottom_cut, low), (-half, low + bottom_cut), (-half, high - top_cut), (-half + top_cut, high),
+            (half - top_cut, high), (half, high - top_cut), (half, low + bottom_cut), (half - bottom_cut, low)]
+
+
+def drawn_in(points, by):
+    mid = (min(y for _, y in points) + max(y for _, y in points)) / 2.0
+    return [(x - by * (1 if x > 0 else -1), y - by * (1 if y > mid else -1)) for x, y in points]
+
+
+# The hull's nose sections (promise_hull.py's NOSE), the lining 0.12 inside them, from the cockpit's sides forward.
+HULL_NOSE = [(-20.0, nose_outline(2.3, -0.3, 1.2, 0.55, 0.5)), (-19.4, nose_outline(3.2, -0.6, 2.2, 1.1, 0.8)),
+             (-18.4, nose_outline(3.75, -0.9, 3.0, 0.9, 0.7))]
+nose_lining = s.mat("nose_lining", (0.30, 0.33, 0.33), 0.8, 0.0, surface="ship_panel", surface_scale=10.0, surface_keep=0.1)
+nose_deck = s.mat("nose_deck", (0.16, 0.17, 0.18), 0.9, 0.0, surface="deck_plate", surface_scale=1.6, surface_keep=0.6)
+room = nose_outline(HALF, -0.3, TOP, 0.02, 0.02)
+lining = s.loft("nose_lining", [(z, drawn_in(o, 0.12)) for z, o in HULL_NOSE] + [(NOSE, room)], nose_lining, closed=True, cap_start=True)
+lining.data.flip_normals()  # (seen from inside)
+thick = lining.modifiers.new("thick", "SOLIDIFY")
+thick.thickness = 0.03
+thick.offset = 1.0
+for i, (lo, hi) in enumerate((((-2.25, 1.35, -19.95), (-0.85, 2.85, -18.2)), ((-0.75, 1.35, -19.95), (0.75, 2.85, -18.2)),
+                              ((0.85, 1.35, -19.95), (2.25, 2.85, -18.2)))):
+    pane = box("pane_cutter_%d" % i, lo, hi, None)
+    cut = lining.modifiers.new("pane_%d" % i, "BOOLEAN")
+    cut.operation = "DIFFERENCE"
+    cut.solver = "EXACT"
+    cut.object = pane
+bpy.context.view_layer.objects.active = lining
+for m in list(lining.modifiers):
+    bpy.ops.object.modifier_apply(modifier=m.name)
+for o in [o for o in bpy.context.scene.objects if o.name.startswith("pane_cutter_")]:
+    bpy.data.objects.remove(o, do_unlink=True)
+# Its floor, out to the lining at the deck's height.
+floor = lambda half: [(-half, -0.1), (half, -0.1), (half, 0.0), (-half, 0.0)]  # noqa: E731
+s.loft("nose_deck", [(NOSE_FLOOR - 0.05, floor(3.1)), (-18.4, floor(3.66)), (NOSE, floor(HALF + 0.02))], nose_deck, closed=True, cap_start=True,
+       cap_end=True)
+# The windscreen's mullions and its sill, inside.
+for x in (-0.8, 0.8):
+    s.plate("windscreen_mullion", [(x - 0.05, 1.35, -19.9), (x + 0.05, 1.35, -19.9), (x + 0.05, 2.85, -18.59), (x - 0.05, 2.85, -18.59)], 0.04, dark)
+
+# The helm: a console under the glass, its top level where the screens lie in it, a ledge of switches along its front under the
+# glass, a kick recess along its foot.
+HELM_FRONT, HELM_BACK, HELM_HALF = -19.5, -18.75, 1.75
+box("helm_body", (-HELM_HALF, 0.12, HELM_FRONT), (HELM_HALF, 0.78, HELM_BACK), casing, bevel=0.02)
+box("helm_kick", (-HELM_HALF + 0.05, 0.0, HELM_FRONT + 0.05), (HELM_HALF - 0.05, 0.12, HELM_BACK - 0.1), dark)
+box("helm_ledge", (-HELM_HALF, 0.78, HELM_FRONT), (HELM_HALF, 0.95, HELM_FRONT + 0.2), casing, bevel=0.015)
+box("helm_edge", (-HELM_HALF - 0.02, 0.75, HELM_BACK - 0.08), (HELM_HALF + 0.02, 0.79, HELM_BACK + 0.01), rubber, bevel=0.01)
+switches(-1.6, -1.0, 0.83, HELM_FRONT + 0.2, rows=2)
+switches(-0.5, 0.5, 0.83, HELM_FRONT + 0.2, rows=2)
+switches(1.0, 1.6, 0.83, HELM_FRONT + 0.2, rows=2)
+solid((-HELM_HALF, 0.0, HELM_FRONT), (HELM_HALF, 0.95, HELM_BACK + 0.01))
+socket("helm", (0.0, 0.795, -19.08))
 # The screens either side of the course screen, lying in the console tipped up to the seats (ShipMap::Panels' sizes).
-socket("panel_nav", (-1.5, 0.752 + 0.23 * math.sin(math.radians(25.0)), -16.58), 0.0, -65.0)
-socket("panel_comms", (1.5, 0.752 + 0.23 * math.sin(math.radians(25.0)), -16.58), 0.0, -65.0)
+socket("panel_nav", (-1.16, 0.782 + 0.23 * math.sin(math.radians(25.0)), -19.08), 0.0, -65.0)
+socket("panel_comms", (1.16, 0.782 + 0.23 * math.sin(math.radians(25.0)), -19.08), 0.0, -65.0)
+# Throttles on a pedestal between the seats.
+box("throttle_pedestal", (-0.2, 0.0, -18.55), (0.2, 0.7, -17.95), casing, bevel=0.02)
+for x in (-0.08, 0.08):
+    turned("throttle_lever", (x, 0.8, -18.3), (0.03, 0.18, 0.03), 0.0, bare, pitch=-20.0)
+    turned("throttle_knob", (x, 0.89, -18.27), (0.06, 0.04, 0.05), 0.0, rubber, bevel=0.01, pitch=-20.0)
+solid((-0.2, 0.0, -18.55), (0.2, 0.7, -17.95))
 # The two pilots' seats.
-for x in (-1.1, 1.1):
-    seat(x, -15.1, 0.0, tall=True)
-# The overhead panel over the seats: switches and breakers in rows.
-box("overhead", (-1.6, TOP - 0.18, -16.4), (1.6, TOP, -14.6), casing, bevel=0.02)
-for k in range(4):
-    z = -16.2 + k * 0.42
-    for i in range(14):
-        x = -1.45 + i * 0.21
-        m = glow_green if (i + k) % 6 == 0 else glow_red if (i * 3 + k) % 13 == 0 else dark
-        box("breaker", (x, TOP - 0.2, z), (x + 0.05, TOP - 0.18, z + 0.08), m)
-# A station either side behind the seats: engineering to port, comms to starboard; a sloping face of switches, a stool.
+for x in (-1.0, 1.0):
+    seat(x, -17.75, 0.0, tall=True)
+# A station either side behind the seats: engineering to port, comms to starboard -- a desk against the hull, a raised back
+# along the wall with its switches and a dial on its face to the room.
 for sgn in (-1.0, 1.0):
     x0, x1 = (-HALF, -HALF + 0.6) if sgn < 0 else (HALF - 0.6, HALF)
     box("station", (x0, 0.0, -12.9), (x1, 0.85, -11.75), casing, bevel=0.02)
-    face_x = x1 if sgn < 0 else x0
-    turned("station_face", (face_x - sgn * 0.0 + (0.08 if sgn < 0 else -0.08), 1.0, -12.32), (0.12, 0.35, 1.1), 0.0, casing, bevel=0.01,
-           roll=sgn * 25.0)
+    bx0, bx1 = (-HALF, -HALF + 0.22) if sgn < 0 else (HALF - 0.22, HALF)
+    box("station_back", (bx0, 0.85, -12.85), (bx1, 1.45, -11.8), casing, bevel=0.015)
+    face_x = bx1 if sgn < 0 else bx0
     for k in range(3):
         for i in range(8):
             z = -12.75 + i * 0.13
             m = glow_amber if (i + k) % 4 == 0 else dark
-            box("station_switch", (face_x + (0.02 if sgn < 0 else -0.04), 0.9 + k * 0.08, z), (face_x + (0.04 if sgn < 0 else -0.02), 0.93 + k * 0.08, z + 0.05), m)
-    gauge((face_x + (0.05 if sgn < 0 else -0.05), 1.3, -12.0), -90.0 if sgn > 0 else 90.0, 0.06)
-    solid((x0, 0.0, -12.9), (x1, 0.85, -11.75))
+            box("station_switch", (face_x - 0.005 if sgn < 0 else face_x - 0.015, 0.95 + k * 0.1, z), (face_x + 0.015 if sgn < 0 else face_x + 0.005, 0.98 + k * 0.1, z + 0.05), m)
+    gauge((face_x + (0.016 if sgn < 0 else -0.016), 1.3, -12.05), 90.0 if sgn < 0 else -90.0, 0.06)
+    solid((x0, 0.0, -12.9), (x1, 1.45, -11.75))
     # Cable bundles along the ceiling's edges.
-    cable_tray(sgn * 3.0 - 0.15, sgn * 3.0 + 0.15, TOP, -16.9, -11.8)
-socket("anchor_cockpit", (0.0, 0.0, -14.5))
-s.socket("lamp_wall_0", (-1.8, TOP - 0.14, -14.0))
-s.socket("lamp_wall_1", (1.8, TOP - 0.14, -14.0))
-wall_patch(-HALF, 0.2, 0.85, -15.6, -14.2)
+    cable_tray(sgn * 3.0 - 0.15, sgn * 3.0 + 0.15, TOP, NOSE + 0.1, -11.8)
+socket("anchor_cockpit", (0.0, 0.0, -16.0))
+s.socket("lamp_wall_0", (-1.8, TOP - 0.14, -15.0))
+s.socket("lamp_wall_1", (1.8, TOP - 0.14, -15.0))
 
 # =========================================================================================================================
 # The ops room
@@ -250,9 +273,8 @@ for k in range(3):
     box("desk_drawer", (HALF - 0.56, 0.12 + k * 0.25, -9.95), (HALF - 0.55, 0.32 + k * 0.25, -9.25), dark)
     box("desk_handle", (HALF - 0.58, 0.25 + k * 0.25, -9.7), (HALF - 0.56, 0.27 + k * 0.25, -9.5), bare)
 socket("terminal_screen", (HALF - 0.035, 1.62, -9.2), 90.0)
-box("paperwork", (HALF - 0.45, 0.92, -8.9), (HALF - 0.15, 0.93, -8.55), paper)
 solid((HALF - 0.6, 0.0, -10.05), (HALF, 0.92, -8.35))
-# Jump seats along the port wall forward of the airlock: fold-down pans, a back pad each, harness.
+# Jump seats along the port wall forward of the hatch: fold-down pans, a back pad each, harness.
 for i in range(3):
     z = -11.0 + i * 0.85
     box("jump_back", (-HALF, 0.5, z), (-HALF + 0.08, 1.35, z + 0.6), seat_leather, bevel=0.02)
@@ -271,10 +293,6 @@ box("table_top", (HALF - 1.25, 0.72, -6.45), (HALF - 0.55, 0.76, -4.85), top, be
 cyl("mug", (HALF - 0.95, 0.81, -5.5), 0.045, 0.1, "y", mug, segments=12)
 solid((HALF - 0.45, 0.0, -6.9), (HALF, 0.52, -4.4))
 solid((HALF - 1.25, 0.0, -6.45), (HALF - 0.55, 0.76, -4.85))
-# A corkboard of old notices by the terminal, between it and the bench.
-box("corkboard", (HALF - 0.02, 1.2, -7.9), (HALF, 1.8, -7.1), cork)
-for k, (y, z) in enumerate(((1.62, -7.8), (1.4, -7.5), (1.55, -7.3))):
-    box("notice", (HALF - 0.025, y - 0.12, z), (HALF - 0.02, y + 0.12, z + 0.2), paper)
 # Everybody arriving: aft of the table, two rows of four, looking forward at the screens.
 for p in range(8):
     socket("spawn_%d" % p, (-1.3 + (p % 4) * 1.0, 0.1, -5.6 + (p // 4) * 0.9))
@@ -283,23 +301,10 @@ s.socket("lamp_ceiling_1", (0.0, TOP - 0.04, -6.0))
 cable_tray(HALF - 0.35, HALF - 0.05, TOP, -11.3, -4.2)
 pipe_run([(-HALF + 0.12, TOP - 0.12, -11.3), (-HALF + 0.12, TOP - 0.12, -8.6)], 0.05, pipe_blue)
 clamps("z", (-HALF + 0.12, TOP - 0.12, 0), [-11.0, -9.6], 0.05)
-wall_patch(HALF, 1.95, 2.45, -7.0, -5.2)
-# The boarding airlock's chamber: grab bars, an emergency locker, the floor striped where the hatch swings, its panel (game's).
-socket("panel_hatch", (-2.0 + 0.1 + 0.05, 1.75, -5.75), -90.0)
-socket("airlock_control_0", (-HALF + 0.03, 1.25, -6.2 + 0.3), -90.0)
-socket("airlock_control_1", (-HALF - 0.25 - 0.3, 1.25, -6.2 + 0.35), 90.0)
-socket("airlock_control_2", (-2.0 + 0.1 + 0.03, 1.25, -6.35 + 0.35), -90.0)
-for z in (-7.75, -6.05):
-    cyl("grab_bar", (-HALF + 0.08, 1.2, z), 0.02, 0.9, "y", hazard, segments=8)
-    box("grab_bar_mount", (-HALF, 0.78, z - 0.03), (-HALF + 0.08, 0.8, z + 0.03), dark)
-    box("grab_bar_mount", (-HALF, 1.6, z - 0.03), (-HALF + 0.08, 1.62, z + 0.03), dark)
-box("emergency_locker", (-2.75, 0.6, -8.3), (-2.2, 1.6, -8.0), hazard, bevel=0.01)
-box("emergency_locker_door", (-2.73, 0.65, -8.0), (-2.22, 1.55, -7.98), white_paint)
-solid((-2.75, 0.6, -8.3), (-2.2, 1.6, -7.98))
-for i in range(6):
-    x0 = -HALF + 0.05 + i * 0.22
-    box("lock_floor_stripe", (x0, 0.0, -7.6), (x0 + 0.11, 0.004, -6.2), hazard)
-s.socket("lamp_ceiling_2", (-2.75, TOP - 0.04, -6.8))
+# The boarding hatch (the game's, ShipMap): its control inside on the wall aft of it and outside on the hull, its panel by it.
+socket("hatch_control_0", (-HALF + 0.03, 1.25, -5.75), -90.0)
+socket("hatch_control_1", (-HALF - 0.25 - 0.3, 1.25, -5.85), 90.0)
+socket("panel_hatch", (-HALF + 0.03, 1.75, -5.0), -90.0)
 
 # =========================================================================================================================
 # The crew section: the corridor; the bunks and the galley to port; the gear room and the utility closet to starboard
@@ -309,9 +314,6 @@ CREW_BACK = 3.25
 cable_tray(-0.35, 0.35, TOP, CREW_FRONT, CREW_BACK)
 s.socket("lamp_ceiling_3", (0.0, TOP - 0.04, -1.8))
 s.socket("lamp_ceiling_4", (0.0, TOP - 0.04, 1.9))
-# Handrails along the corridor's walls.
-for sgn in (-1.0, 1.0):
-    cyl("handrail", (sgn * 0.74, 1.0, (CREW_FRONT + CREW_BACK) / 2), 0.02, CREW_BACK - CREW_FRONT - 0.2, "z", bare, segments=8)
 
 # --- The bunks: two stacks of two along the hull, curtains, reading lamps, a shelf each --------------------------------------
 BUNK_ROOM_BACK = 0.45
@@ -342,10 +344,6 @@ for b_i, (z0, z1) in enumerate(((-3.8, -1.8), (-1.72, 0.28))):
         box("bunk_drawer_handle", (-HALF + 0.92, 0.17, za + 0.3), (-HALF + 0.94, 0.19, za + 0.5), bare)
     solid((-HALF, 0.0, z0), (-HALF + 0.97, 0.47, z1))
     solid((-HALF, 1.45, z0), (-HALF + 0.97, 1.57, z1))
-# Pin-ups and a photo by the berths, a mirror by the door.
-box("photo", (-0.92, 1.45, -1.9), (-0.91, 1.6, -1.75), paper)
-box("mirror_frame", (-0.92, 1.3, 0.05), (-0.91, 1.75, 0.35), dark)
-box("mirror", (-0.925, 1.33, 0.08), (-0.92, 1.72, 0.32), s.mat("mirror", (0.6, 0.62, 0.65), 0.1, 1.0))
 s.socket("lamp_wall_2", (-2.1, TOP - 0.14, -1.8))
 pipe_run([(-HALF + 0.1, TOP - 0.1, CREW_FRONT + 0.1), (-HALF + 0.1, TOP - 0.1, BUNK_ROOM_BACK - 0.1)], 0.045, pipe)
 clamps("z", (-HALF + 0.1, TOP - 0.1, 0), [-3.0, -1.0], 0.045)
@@ -389,14 +387,12 @@ pipe_run([(-HALF + 0.08, 0.6, 0.9), (-HALF + 0.08, 0.6, 0.62), (-HALF + 0.08, TO
 
 # --- The gear room: the loadout locker facing the door, a bench and rack on the forward bulkhead, hooks; the suit locker's place
 box("loadout", (HALF - 0.55, 0.0, -1.85), (HALF, 2.4, -0.15), furniture, bevel=0.02)
-box("loadout_door_l", (HALF - 0.57, 0.08, -1.82), (HALF - 0.55, 2.3, -1.02), dark)
-box("loadout_door_r", (HALF - 0.57, 0.08, -0.98), (HALF - 0.55, 2.3, -0.18), dark)
-box("loadout_shelf", (HALF - 0.75, 0.95, -1.7), (HALF - 0.55, 1.0, -0.3), dark)
+box("loadout_door", (HALF - 0.57, 0.08, -1.82), (HALF - 0.55, 2.3, -0.18), dark)
 box("loadout_sign", (HALF - 0.575, 2.12, -1.6), (HALF - 0.57, 2.28, -0.4), hazard)
 for z in (-1.9, -0.1):
     box("loadout_line", (HALF - 1.6, 0.0, z - 0.04), (HALF - 0.55, 0.004, z + 0.04), hazard)
 box("loadout_line", (HALF - 1.68, 0.0, -1.9), (HALF - 1.6, 0.004, -0.1), hazard)
-socket("loadout_screen", (HALF - 0.565, 1.5, -1.0), 90.0)
+socket("loadout_screen", (HALF - 0.6, 1.5, -1.0), 90.0)
 solid((HALF - 0.55, 0.0, -1.85), (HALF, 2.4, -0.15))
 box("gear_bench", (1.1, 0.0, CREW_FRONT), (HALF - 0.1, 0.9, CREW_FRONT + 0.7), furniture, bevel=0.015)
 box("gear_bench_top", (1.05, 0.9, CREW_FRONT), (HALF - 0.05, 0.92, CREW_FRONT + 0.75), top, bevel=0.01)
@@ -411,10 +407,9 @@ for z in (-3.0, -2.6, -2.2):
 # (The suit locker, Phase 9, stands here on the starboard wall between the bench and the loadout locker.)
 socket("suit_locker", (HALF, 0.0, -2.6), 90.0)
 s.socket("lamp_ceiling_6", (2.1, TOP - 0.04, -1.6))
-wall_patch(HALF, 0.15, 0.7, -3.0, -2.0)
 
 # --- The utility closet: the air tanks the bay is pumped into, a scrubber, pipes and gauges ---------------------------------
-U0 = 2.05
+U0 = 1.3
 for x in (1.4, 1.85, 2.3, 2.75):
     cyl("air_tank", (x, 0.95, 2.98), 0.2, 1.7, "y", pipe_blue, segments=16)
     cyl("air_tank_cap", (x, 1.85, 2.98), 0.11, 0.12, "y", bare, segments=12)
@@ -423,11 +418,11 @@ pipe_run([(1.3, 2.35, 2.98), (3.1, 2.35, 2.98)], 0.04, pipe)
 pipe_run([(3.1, 2.35, 2.98), (3.1, 2.35, U0 + 0.15), (3.1, TOP - 0.05, U0 + 0.15)], 0.04, pipe)
 box("tank_strap", (1.15, 1.25, 3.18), (3.0, 1.31, 3.21), dark)
 box("scrubber", (2.85, 0.0, U0 + 0.1), (HALF, 1.1, U0 + 0.55), casing, bevel=0.015)
-gauge((HALF - 0.03, 1.5, 2.25), -90.0, 0.07)
-gauge((HALF - 0.03, 1.5, 2.6), -90.0, 0.07)
+gauge((HALF - 0.03, 1.5, 2.15), -90.0, 0.07)
+gauge((HALF - 0.03, 1.5, 2.5), -90.0, 0.07)
 solid((1.18, 0.0, 2.76), (2.97, 1.97, CREW_BACK))
 solid((2.85, 0.0, U0 + 0.1), (HALF, 1.1, U0 + 0.55))
-s.socket("lamp_ceiling_7", (2.1, TOP - 0.04, 2.7))
+s.socket("lamp_ceiling_7", (2.1, TOP - 0.04, 2.25))
 
 # =========================================================================================================================
 # The bay
@@ -437,16 +432,12 @@ socket("panel_bay", (-2.3, 1.6, BAY_FRONT + 0.05), 0.0)
 for i, (x, z) in enumerate(((-3.2, 7.5), (-3.2, 15.5), (3.2, 7.5), (3.2, 15.5))):
     s.socket("lamp_flood_%d" % i, (x, BAY_TOP - 0.1, z))
 for sgn in (-1.0, 1.0):
-    cable_tray(sgn * 5.05 - 0.2, sgn * 5.05 + 0.2, 4.9, BAY_FRONT + 0.3, BAY_BACK - 0.3)
-    # A hose reel and an extinguisher on each wall, a tool board to port.
+    cable_tray(sgn * 5.05 - 0.2, sgn * 5.05 + 0.2, 4.9, BAY_FRONT + 0.3, BAY_BACK - 0.3, BAY_TOP)
+    # A hose reel and an extinguisher on each wall.
     cyl("hose_reel", (sgn * (BAY_HALF - 0.15), 1.3, 4.9), 0.35, 0.22, "x", pipe_red, segments=18)
     cyl("hose_hub", (sgn * (BAY_HALF - 0.27), 1.3, 4.9), 0.12, 0.06, "x", dark, segments=12)
     cyl("extinguisher", (sgn * (BAY_HALF - 0.12), 0.55, 6.3), 0.09, 0.6, "y", pipe_red, segments=12)
     box("extinguisher_bracket", (sgn * (BAY_HALF - 0.02), 0.4, 6.25), (sgn * BAY_HALF, 0.9, 6.35), dark)
-box("tool_board", (-BAY_HALF, 1.0, 10.0), (-BAY_HALF + 0.03, 2.0, 11.6), cork)
-for k in range(7):
-    z = 10.15 + k * 0.2
-    box("tool", (-BAY_HALF + 0.03, 1.25 + (k % 3) * 0.2, z), (-BAY_HALF + 0.06, 1.55 + (k % 3) * 0.2, z + 0.05), bare if k % 2 else pipe_red)
 # A ladder up the starboard wall to the girders, for the floods.
 for x in (BAY_HALF - 0.05,):
     for zz in (12.3, 12.75):
@@ -484,7 +475,6 @@ for sgn in (-1.0, 1.0):
     box("fx_machinery_light", (face + (0.0 if sgn < 0 else -0.01), 1.2, 21.5), (face + (0.01 if sgn < 0 else 0.0), 1.3, 21.6), glow_green)
     solid((x0, 0.0, 20.3), (x1, 1.6, 23.9))
     cable_tray(sgn * 3.0 - 0.15, sgn * 3.0 + 0.15, TOP, E0 + 0.1, E1 - 0.1)
-wall_patch(-HALF, 1.8, 2.4, 20.5, 22.0, bare)
 s.socket("lamp_ceiling_8", (0.0, TOP - 0.04, 20.6))
 s.socket("lamp_wall_3", (0.0, TOP - 0.14, 23.9))
 

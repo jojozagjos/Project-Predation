@@ -125,8 +125,9 @@ def place(obj, at, yaw=0.0, pitch=0.0, roll=0.0):
     return obj
 
 
-def cyl(name, centre, radius, length, axis, material, segments=16, bevel=0.0, cap=True, smooth=True, radius2=None):
-    """A cylinder (or a cone, radius2) along one of the game's axes ('x', 'y' or 'z') about its middle."""
+def cyl(name, centre, radius, length, axis, material, segments=16, bevel=0.0, cap=True, smooth=True, radius2=None, wall=0.0):
+    """A cylinder (or a cone, radius2) along one of the game's axes ('x', 'y' or 'z') about its middle. Open (cap=False), give it
+    a wall: a skin alone is seen from outside only, and the far side of the inside is missing (a bell looked like a sheet)."""
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
     bmesh.ops.create_cone(bm, cap_ends=cap, cap_tris=False, segments=segments, radius1=radius,
@@ -141,7 +142,108 @@ def cyl(name, centre, radius, length, axis, material, segments=16, bevel=0.0, ca
         obj.data.shade_smooth()
         obj.data.set_sharp_from_angle(angle=math.radians(40))
     _bevel(obj, bevel)
+    if wall > 0.0:
+        sol = obj.modifiers.new("wall", "SOLIDIFY")
+        sol.thickness = wall
+        sol.offset = -1.0
+        sol.use_even_offset = True
     return obj
+
+
+def bell(name, throat, length, r_throat, r_exit, material, back, glow_name=None, glow=None, segments=20):
+    """An engine's bell opening aft (+z) from its throat (x, y, z): a walled cone, its throat closed by a dark plate, and the burn's
+    glow (glow_name: fx_engine_glow..., lit by the game) just in front of that plate."""
+    x, y, z = throat
+    cyl(name, (x, y, z + length / 2), r_throat, length, "z", material, segments=segments, cap=False, radius2=r_exit, wall=0.04)
+    cyl(name + "_back", (x, y, z + 0.03), r_throat, 0.06, "z", back, segments=segments)
+    if glow_name:
+        cyl(glow_name, (x, y, z + 0.075), r_throat * 0.88, 0.02, "z", glow, segments=segments)
+
+
+def octagon(half, low, high, cut):
+    """A section across something long, (x, y): eight points round, its corners cut by `cut`."""
+    return [(-half + cut, low), (-half, low + cut), (-half, high - cut), (-half + cut, high),
+            (half - cut, high), (half, high - cut), (half, low + cut), (half - cut, low)]
+
+
+def thruster(name, at, half, length, body, band, nozzle, back, glow_name, glow, segments=20):
+    """A thruster pod (the ship's and the shuttle's the same make): an eight-sided body from its nose to its aft face at z, its
+    nose drawn in, a band round it, and a bell out of its aft face. `at` is the middle of its aft face; `half` its half-width."""
+    x, y, z = at
+    sec = lambda h, zz: (zz, [(x + px, y + py) for px, py in octagon(h, -h, h, h * 0.38)])  # noqa: E731
+    loft(name, [sec(half * 0.72, z - length), sec(half, z - length + half * 0.6), sec(half, z - half * 0.35), sec(half * 0.86, z)], body,
+         closed=True, cap_start=True, cap_end=True)
+    zb = z - length * 0.55
+    loft(name + "_band", [(zb - 0.05 * half, [(x + px, y + py) for px, py in octagon(half * 1.03, -half * 1.03, half * 1.03, half * 0.39)]),
+                          (zb + 0.05 * half, [(x + px, y + py) for px, py in octagon(half * 1.03, -half * 1.03, half * 1.03, half * 0.39)])],
+         band, closed=True)
+    bell(name + "_bell", (x, y, z - 0.02), half * 1.1, half * 0.62, half * 0.84, nozzle, back, glow_name, glow, segments)
+
+
+def cirra_mark(name, at, height, yaw, letters, bar):
+    """The CIRRA mark painted flat (as KestrelStation's DrawLogo draws it on its signs: five squared letters, an orange bar low in
+    the A), its middle at `at`, `height` tall, its face towards yaw (0: -z). About 4.47 times as wide as it is tall."""
+    t, w, gap = 0.17, 0.86, 0.16
+    total = w * 3 + t + w * 1.25 + gap * 4
+    lp, bp = [], []
+    rr = t * 0.9
+
+    def rect(x0, y0, x1, y1, into=lp):
+        into.append([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+
+    def disc(cx_, cy_, rad):
+        lp.append([(cx_ + rad * math.cos(2 * math.pi * k / 12), cy_ + rad * math.sin(2 * math.pi * k / 12)) for k in range(12)])
+
+    def rounded(x0, y0, x1, y1):
+        rect(x0 + rr, y0, x1 - rr, y1)
+        rect(x0, y0 + rr, x1, y1 - rr)
+        for cx_, cy_ in ((x0 + rr, y0 + rr), (x1 - rr, y0 + rr), (x0 + rr, y1 - rr), (x1 - rr, y1 - rr)):
+            disc(cx_, cy_, rr)
+
+    cx, top, bottom = -total / 2, 0.0, 1.0  # (as on the canvas: y down)
+    rounded(cx, top, cx + t * 1.6, bottom)
+    rect(cx + t, top, cx + w, top + t)
+    rect(cx + t, bottom - t, cx + w, bottom)
+    cx += w + gap
+    rect(cx, top, cx + t, bottom)
+    cx += t + gap
+    for _ in range(2):
+        mid = top + 0.56
+        rect(cx, top, cx + t, bottom)
+        rect(cx, top, cx + w - rr, top + t)
+        rounded(cx + w - t * 1.6, top, cx + w, mid)
+        rect(cx, mid - t, cx + w - rr, mid)
+        lp.append([(cx + w * 0.32, mid - t), (cx + w * 0.32 + t * 1.3, mid - t), (cx + w + t * 0.2, bottom), (cx + w - t * 1.1, bottom)])
+        cx += w + gap
+    aw = w * 1.25
+    ax = cx + aw * 0.5
+    lp.append([(ax - t * 0.6, top), (ax + t * 0.6, top), (cx + t * 1.3, bottom), (cx, bottom)])
+    lp.append([(ax - t * 0.6, top), (ax + t * 0.6, top), (cx + aw, bottom), (cx + aw - t * 1.3, bottom)])
+    b0, b1 = top + 0.72, top + 0.86
+
+    def inner(yy, left):
+        along = (yy - top)
+        return ax - (ax - cx - t * 1.3) * along + t * 0.2 if left else ax + (cx + aw - t * 1.3 - ax) * along - t * 0.2
+
+    bp.append([(inner(b0, True), b0), (inner(b0, False), b0), (inner(b1, False), b1), (inner(b1, True), b1)])
+    made = []
+    for polys, material, suffix in ((lp, letters, ""), (bp, bar, "_bar")):
+        me = bpy.data.meshes.new(name + suffix)
+        bm = bmesh.new()
+        for poly in polys:
+            # Into the mark's own plane (Blender's xy, facing +z): across, and up from its middle; wound to face +z.
+            pts = [(px * height, (0.5 - py) * height) for px, py in poly]
+            area = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
+            if area < 0:
+                pts.reverse()
+            bm.faces.new([bm.verts.new((px, py, 0.0)) for px, py in pts])
+        bm.to_mesh(me)
+        bm.free()
+        obj = _object(name + suffix, me, material)
+        obj.data.transform(Matrix.Rotation(math.radians(90), 4, "X"))
+        place(obj, at, yaw + 180.0)
+        made.append(obj)
+    return made
 
 
 def loft(name, sections, material, closed=True, cap_start=False, cap_end=False, bevel=0.0):
@@ -226,6 +328,27 @@ def boxpart(name, centre, size, yaw=0.0, pitch=0.0, roll=0.0, hidden=False):
     e.empty_display_type = "CUBE"
     e.empty_display_size = 1.0
     e.matrix_world = e.matrix_world @ Matrix.Diagonal((size[0] / 2, size[2] / 2, size[1] / 2, 1.0))
+    e["box"] = [float(size[0]), float(size[1]), float(size[2])]
+    if hidden:
+        e["hidden"] = 1
+    return e
+
+
+def boxpart_axes(name, centre, size, x_axis, y_axis, hidden=False):
+    """A box part as boxpart() makes, turned any way: its own x along x_axis and its y along y_axis (made square to x), in the
+    game's frame -- a slab laid along a face of a hull that leans two ways at once."""
+    x = Vector(x_axis).normalized()
+    y = Vector(y_axis)
+    y = (y - x * y.dot(x)).normalized()
+    z = x.cross(y)
+    m = Matrix.Identity(4)
+    for r in range(3):
+        m[r][0], m[r][1], m[r][2] = x[r], y[r], z[r]
+    m.translation = Vector(centre)
+    e = socket(name, (0.0, 0.0, 0.0))
+    e.empty_display_type = "CUBE"
+    e.empty_display_size = 1.0
+    e.matrix_world = G2B @ m @ G2B.inverted() @ Matrix.Diagonal((size[0] / 2, size[2] / 2, size[1] / 2, 1.0))
     e["box"] = [float(size[0]), float(size[1]), float(size[2])]
     if hidden:
         e["hidden"] = 1

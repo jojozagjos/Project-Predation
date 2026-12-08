@@ -177,13 +177,9 @@ bpy.context.view_layer.objects.active = glass
 for m in list(glass.modifiers):
     bpy.ops.object.modifier_apply(modifier=m.name)
 bpy.data.objects.remove(keep, do_unlink=True)
-# A dark band round the glass: the windscreen's surround, along the slope's top and bottom edges.
-s.plate("windscreen_frame", [(-2.35, 2.95, -18.58), (2.35, 2.95, -18.58), (2.35, 2.75, -18.73), (-2.35, 2.75, -18.73)], 0.03, frame)
-s.plate("windscreen_frame", [(-2.35, 1.42, -19.83), (2.35, 1.42, -19.83), (2.35, 1.22, -19.93), (-2.35, 1.22, -19.93)], 0.03, frame)
-# The prow: headlights either side of its face, a sensor blister under it, a bumper strip along its foot.
-for x in (-0.72, 0.72):
-    s.cyl("headlight_rim", (x, 0.42, NOSE_TIP - 0.03), 0.17, 0.1, "z", frame, segments=14)
-    s.cyl("fx_headlight", (x, 0.42, NOSE_TIP - 0.08), 0.13, 0.04, "z", white, segments=14)
+# The prow: one headlight in the middle of its face, a sensor blister under it, a bumper strip along its foot.
+s.cyl("headlight_rim", (0.0, 0.42, NOSE_TIP - 0.03), 0.2, 0.1, "z", frame, segments=16)
+s.cyl("fx_headlight", (0.0, 0.42, NOSE_TIP - 0.08), 0.15, 0.04, "z", white, segments=16)
 s.cyl("blister", (0.0, -0.45, -19.5), 0.3, 0.25, "y", frame, segments=16, radius2=0.22)
 s.box("bumper", (-1.2, 0.02, NOSE_TIP - 0.08), (1.2, 0.16, NOSE_TIP + 0.04), frame, bevel=0.02)
 # The side windows' frames.
@@ -218,15 +214,20 @@ hazard_strip(4.6, 4.95, 4.45, 18.55, False)
 s.box("spine", (-0.7, 3.36, -11.0), (0.7, 3.7, 2.8), secondary, bevel=0.06)
 for x in (-0.45, 0.0, 0.45):
     s.cyl("spine_pipe", (x, 3.82, -4.0), 0.09, 13.6, "z", bare, segments=10)
-for z in (-10.0, -7.0, -4.0, -1.0, 2.0):
+for z in (-10.0, -7.0, -4.0, -1.0):
     s.box("pipe_clamp", (-0.65, 3.7, z - 0.06), (0.65, 3.95, z + 0.06), frame)
+s.box("spine_manifold", (-0.75, 3.36, -11.5), (0.75, 4.08, -10.6), secondary, bevel=0.05)
 for sgn in (-1.0, 1.0):
     for z0 in (5.6, 10.0, 14.4):
-        # A radiator: a dark panel of fins angled out from the bay's top edge.
-        for k in range(5):
-            zf = z0 + 0.15 + k * 0.7
-            s.turned_box("radiator_fin", (sgn * 4.6, 6.45, zf), (1.5, 0.06, 0.5), 0.0, frame, roll=sgn * 18.0)
-        s.box("radiator_rail", (sgn * 3.8 - 0.06, 6.21, z0), (sgn * 3.8 + 0.06, 6.4, z0 + 3.4), secondary)
+        # A radiator: louvred fins in a low housing on the bay's roof.
+        x0, x1 = sorted((sgn * 3.8, sgn * 5.3))
+        for xa, xb in ((x0, x0 + 0.08), (x1 - 0.08, x1)):
+            s.box("radiator_housing", (xa, 6.19, z0), (xb, 6.5, z0 + 3.4), secondary, bevel=0.01)
+        for za, zb in ((z0, z0 + 0.08), (z0 + 3.32, z0 + 3.4)):
+            s.box("radiator_housing", (x0, 6.19, za), (x1, 6.5, zb), secondary, bevel=0.01)
+        s.box("radiator_floor", (x0 + 0.08, 6.19, z0 + 0.08), (x1 - 0.08, 6.24, z0 + 3.32), frame)
+        for k in range(11):
+            s.turned_box("radiator_fin", ((x0 + x1) / 2, 6.36, z0 + 0.3 + k * 0.28), (x1 - x0 - 0.18, 0.2, 0.03), 0.0, frame, pitch=40.0)
 s.box("mast", (-0.08, 3.7, -8.08), (0.08, 5.55, -7.92), frame)
 s.box("fx_mast_light", (-0.1, 5.55, -8.1), (0.1, 5.7, -7.9), red)
 for x, z, h in ((-2.4, -2.0, 1.4), (2.6, 0.5, 1.0), (-3.0, 21.0, 1.2)):
@@ -234,36 +235,26 @@ for x, z, h in ((-2.4, -2.0, 1.4), (2.6, 0.5, 1.0), (-3.0, 21.0, 1.2)):
     s.cyl("whip", (x, y + h / 2, z), 0.018, h, "y", frame, segments=6)
     s.cyl("whip_base", (x, y + 0.05, z), 0.07, 0.1, "y", frame, segments=10)
 
-# --- RCS: a quad of little nozzles at the bay's four upper corners and either side of the nose -------------------------------
-def rcs(at, outward):
-    x, y, z = at
-    s.box("rcs_block", (x - 0.22, y - 0.22, z - 0.22), (x + 0.22, y + 0.22, z + 0.22), secondary, bevel=0.04)
-    for d in ((outward, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)):
-        c = (x + d[0] * 0.27, y + d[1] * 0.27, z + d[2] * 0.27)
-        axis = "x" if d[0] else ("y" if d[1] else "z")
-        s.cyl("rcs_nozzle", c, 0.06, 0.12, axis, nozzle, segments=8, radius2=0.09)
-
-
-for sgn in (-1.0, 1.0):
-    rcs((sgn * 5.75, 5.95, 3.7), sgn)
-    rcs((sgn * 5.75, 5.95, 19.3), sgn)
-    rcs((sgn * 3.7, 2.95, -16.6), sgn)
-
 # --- Aft: the engine section, its tanks, the main drive ----------------------------------------------------------------------
 # The thrust frame: a dark ring and the drive's housing tapering aft of the stern.
 s.loft("engine_housing", [(STERN_FACE, outline(2.6, -0.4, 3.0, 0.6, 0.6)), (STERN_FACE + 2.2, outline(2.0, 0.05, 2.55, 0.5, 0.5))],
-       secondary, closed=True)
+       secondary, closed=True, cap_end=True)
 s.box("thrust_plate", (-2.7, -0.5, STERN_FACE - 0.05), (2.7, 3.1, STERN_FACE + 0.12), frame, bevel=0.05)
-s.cyl("bell", (0.0, 1.3, STERN_FACE + 3.3), 1.05, 2.2, "z", nozzle, segments=28, cap=False, radius2=1.55)
-s.cyl("bell_throat", (0.0, 1.3, STERN_FACE + 2.25), 1.1, 0.3, "z", frame, segments=28)
-s.cyl("fx_engine_glow_0", (0.0, 1.3, STERN_FACE + 2.45), 1.0, 0.1, "z", engine_glow, segments=28)
-# Tanks strapped on the engine section's shoulders.
+s.cyl("bell_throat", (0.0, 1.3, STERN_FACE + 2.1), 1.1, 0.3, "z", frame, segments=28)
+s.bell("bell", (0.0, 1.3, STERN_FACE + 2.2), 2.2, 1.05, 1.55, nozzle, frame, "fx_engine_glow_0", engine_glow, segments=28)
+# Tanks strapped on cradles on the engine section's shoulders, each fed by a pipe from the bay's back.
+TANK_Y = 3.35 + 0.18 + 0.48
 for sgn in (-1.0, 1.0):
-    s.cyl("tank", (sgn * 3.15, 3.75, 22.4), 0.5, 4.4, "z", bare, segments=18)
-    for zc in (21.0, 23.8):
-        s.cyl("tank_strap", (sgn * 3.15, 3.75, zc), 0.53, 0.12, "z", frame, segments=18)
-    s.cyl("tank_end", (sgn * 3.15, 3.75, 20.15), 0.5, 0.18, "z", bare, segments=18, radius2=0.3)
-    s.cyl("tank_end", (sgn * 3.15, 3.75, 24.65), 0.3, 0.18, "z", bare, segments=18, radius2=0.5)
+    tx = sgn * 2.95
+    s.cyl("tank", (tx, TANK_Y, 23.05), 0.48, 2.9, "z", bare, segments=18)
+    s.cyl("tank_end", (tx, TANK_Y, 21.51), 0.3, 0.18, "z", bare, segments=18, radius2=0.48)
+    s.cyl("tank_end", (tx, TANK_Y, 24.59), 0.48, 0.18, "z", bare, segments=18, radius2=0.3)
+    for zc in (22.2, 23.9):
+        s.cyl("tank_strap", (tx, TANK_Y, zc), 0.505, 0.1, "z", frame, segments=18)
+        s.box("tank_cradle", (tx - 0.4, 3.34, zc - 0.12), (tx + 0.4, TANK_Y - 0.25, zc + 0.12), frame, bevel=0.02)
+    # The feed: out of the tank's nose and forward into the bay's sloping back, a flange where it goes in.
+    s.cyl("tank_feed", (tx, TANK_Y, 21.0), 0.09, 0.9, "z", bare, segments=10)
+    s.cyl("tank_flange", (tx, TANK_Y, 20.6), 0.16, 0.06, "z", frame, segments=12)
 # Scorching round the stern, from years of burns.
 s.box("scorch", (-3.92, 0.0, 23.8), (-3.9, 2.6, STERN_FACE), scorch)
 s.box("scorch", (3.9, 0.0, 23.8), (3.92, 2.6, STERN_FACE), scorch)
@@ -271,29 +262,27 @@ s.box("scorch", (3.9, 0.0, 23.8), (3.92, 2.6, STERN_FACE), scorch)
 # The drive as it is upgraded: two small thrusters low either side (tiers 0 and 1); nacelles on pylons off the bay's sides (2 up);
 # and those bigger again with an afterburner ring (4 up).
 for sgn in (-1.0, 1.0):
-    s.box("drivelt2_thruster", (sgn * 2.55 - 0.55, 0.35, STERN_FACE), (sgn * 2.55 + 0.55, 1.45, STERN_FACE + 1.6), secondary, bevel=0.06)
-    s.cyl("drivelt2_thruster_bell", (sgn * 2.55, 0.9, STERN_FACE + 2.0), 0.38, 0.8, "z", nozzle, segments=16, cap=False, radius2=0.5)
-    s.cyl("drivelt2_fx_engine_glow_%d" % (1 if sgn < 0 else 2), (sgn * 2.55, 0.9, STERN_FACE + 1.68), 0.36, 0.05, "z", engine_glow, segments=16)
+    s.thruster("drivelt2_thruster", (sgn * 2.55, 0.9, STERN_FACE + 1.6), 0.55, 1.65, secondary, frame, nozzle, frame,
+               "drivelt2_fx_engine_glow_%d" % (1 if sgn < 0 else 2), engine_glow, segments=16)
     nx = sgn * (5.95 + 0.6 + 1.2)
     s.box("drive2_pylon", (min(sgn * 5.9, nx - sgn * 1.1), 2.3, 17.0), (max(sgn * 5.9, nx - sgn * 1.1), 2.7, 19.4), frame, bevel=0.04)
     s.loft("drive2_nacelle", [(15.8, outline(1.2, 1.3, 3.7, 0.45, 0.45)), (22.5, outline(1.2, 1.3, 3.7, 0.45, 0.45)),
-                              (23.4, outline(0.95, 1.55, 3.45, 0.35, 0.35))], secondary, closed=True, cap_start=True)
+                              (23.4, outline(0.95, 1.55, 3.45, 0.35, 0.35))], secondary, closed=True, cap_start=True, cap_end=True)
     for o in bpy.context.scene.objects:
         if o.name.startswith("drive2_nacelle") and not o.get("placed"):
             o.data.transform(s.G2B @ s.Matrix.Translation((nx, 0, 0)) @ s.G2B.inverted())
             o["placed"] = 1
     s.box("drive2_nacelle_band", (nx - 1.25, 1.25, 17.2), (nx + 1.25, 3.75, 17.6), accent)
-    s.cyl("drive2_nacelle_bell", (nx, 2.5, 24.2), 0.75, 1.6, "z", nozzle, segments=20, cap=False, radius2=1.0)
-    s.cyl("drive2_fx_engine_glow_%d" % (3 if sgn < 0 else 4), (nx, 2.5, 23.45), 0.72, 0.06, "z", engine_glow, segments=20)
+    s.bell("drive2_nacelle_bell", (nx, 2.5, 23.4), 1.6, 0.75, 1.0, nozzle, frame, "drive2_fx_engine_glow_%d" % (3 if sgn < 0 else 4), engine_glow)
     s.cyl("drive4_burner_ring", (nx, 2.5, 25.15), 1.08, 0.22, "z", frame, segments=20)
-    s.cyl("drive4_burner_bell", (nx, 2.5, 25.7), 1.0, 0.9, "z", nozzle, segments=20, cap=False, radius2=1.25)
+    s.cyl("drive4_burner_bell", (nx, 2.5, 25.7), 1.0, 0.9, "z", nozzle, segments=20, cap=False, radius2=1.25, wall=0.04)
 
 # --- Lift jets: four under the belly, a pair under the cockpit and a pair under the engine section, that hold her up off a pad
 # (fx_lift_glow: lit by how hard they push, ShipMap::SetLift). Scorched round, as everything under her is.
 LIFT_JETS = [(-1.6, -13.6), (1.6, -13.6), (-2.0, 21.0), (2.0, 21.0)]
 for i, (jx, jz) in enumerate(LIFT_JETS):
     s.box("lift_housing", (jx - 0.58, -1.16, jz - 0.58), (jx + 0.58, -0.97, jz + 0.58), secondary, bevel=0.05)
-    s.cyl("lift_nozzle", (jx, -1.29, jz), 0.36, 0.22, "y", nozzle, segments=16, cap=False, radius2=0.42)
+    s.cyl("lift_nozzle", (jx, -1.29, jz), 0.36, 0.22, "y", nozzle, segments=16, cap=False, radius2=0.42, wall=0.03)
     s.cyl("lift_vane", (jx, -1.2, jz), 0.33, 0.03, "y", frame, segments=16)
     s.cyl("fx_lift_glow_%d" % i, (jx, -1.235, jz), 0.3, 0.02, "y", engine_glow, segments=16)
     s.box("scorch", (jx - 0.9, -1.008, jz - 0.9), (jx + 0.9, -0.99, jz + 0.9), scorch)

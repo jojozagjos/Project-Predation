@@ -234,7 +234,8 @@ constexpr float kDoorTop = 2.2f;
 constexpr float kDoorHalf = 0.7f;
 constexpr float kHalf = 3.4f;     // the crew sections, inside, either side of the middle
 constexpr float kBayHalf = 5.4f;  // the bay
-constexpr float kNose = -17.0f;      // the cockpit's front wall
+constexpr float kNose = -17.0f;      // where the cockpit's sides end and the nose begins (its floor running on into it)
+constexpr float kNoseFloor = -19.05f; // how far forward the cockpit's floor goes, into the nose under the windscreen
 constexpr float kOpsFront = -11.5f;  // cockpit | ops room
 constexpr float kCrewFront = -4.0f;  // ops room | crew section
 constexpr float kBayFront = 3.5f;    // crew section | bay
@@ -242,25 +243,15 @@ constexpr float kBayBack = 19.5f;    // bay | engine room
 constexpr float kStern = 24.5f;      // the engine room's back wall
 // The corridor down the crew section, between the bunks and the gear room.
 constexpr float kCorridor = 0.8f;
-// The boarding airlock's chamber, against the ops room's port wall round the hatch: its inboard wall (the middle of it), its
-// forward and aft walls, and the inner door through the inboard wall, in line with the hatch.
-constexpr float kLockWall = -2.0f;
-constexpr float kLockWallT = 0.2f;
-constexpr float kLockFore = -8.4f;
-constexpr float kLockAft = -5.2f;
-constexpr float kLockWallsT = 0.1f;
-constexpr float kInnerFrom = -7.45f;
-constexpr float kInnerTo = -6.35f;
-constexpr float kInnerSlide = kInnerTo - kInnerFrom + 0.06f;
 constexpr float kPartition = 0.1f;
 // The rooms either side of the corridor: to port the bunks, then the galley aft of them; to starboard the gear room, then the
 // utility closet (the air tanks the bay is pumped into). The walls across between them, and each room's door off the corridor.
 constexpr float kBunksBack = 0.45f;
-constexpr float kGearBack = 1.95f;
+constexpr float kGearBack = 1.2f;
 constexpr Opening kBunksDoor{-1.6f, -0.4f, 0.0f, kDoorTop};
 constexpr Opening kGalleyDoor{0.9f, 1.9f, 0.0f, kDoorTop};
 constexpr Opening kGearDoor{-1.6f, -0.4f, 0.0f, kDoorTop};
-constexpr Opening kClosetDoor{2.2f, 3.0f, 0.0f, kDoorTop};
+constexpr Opening kClosetDoor{1.5f, 2.4f, 0.0f, kDoorTop};
 // The portholes in the port side: over the upper berths, and over the galley's counter.
 constexpr Opening kPortholes[] = {{-2.75f, -2.25f, 1.35f, 1.85f}, {1.55f, 2.05f, 1.35f, 1.85f}};
 // The bay doors in the bay's floor (BayDoorsModel: nine metres across, fourteen long).
@@ -285,9 +276,7 @@ constexpr int kFieldCircuit = 9001;
 constexpr int kSpareFieldCircuit = 9003;
 // As many lamps as the outpost with the most has.
 constexpr size_t kFieldLamps = Outpost::kMaxLamps;
-// The cockpit's windows: ahead (the way through its front wall into the nose, whose sloping windscreen is in the hull's model),
-// and either side.
-constexpr Opening kWindscreen{-2.4f, 2.4f, 0.95f, 2.4f};
+// The cockpit's side windows (its windscreen is in the nose, the hull's model).
 constexpr Opening kSideWindow{-16.3f, -13.0f, 1.0f, 2.1f};
 // The two screens on the ops room's forward wall, either side of the door.
 constexpr float kScreenWidth = 2.4f;
@@ -300,13 +289,15 @@ void BuildStructure(Builder& b)
     // Tread plate underfoot, the bay's worn darker.
     const Material deck = Surfaces::Apply(kDeckPlate, "deck_plate", 1.6f, 0.6f);
     const Material bayDeck = Surfaces::Apply(kBayDeck, "deck_plate", 1.6f, 0.6f);
-    b.Solid("ship_deck", {-outer, -kSlab, kNose - kWallT}, {outer, 0.0f, kBayFront - kWallT}, deck);
+    // (The cockpit's floor on into the nose is the fittings' model's, the shape of the nose; solid here.)
+    b.Solid("ship_deck", {-outer, -kSlab, kNose}, {outer, 0.0f, kBayFront - kWallT}, deck);
+    b.Barrier({-kHalf, -0.3f, kNoseFloor}, {kHalf, 0.0f, kNose});
     b.Solid("ship_deck", {-bayOuter, -kSlab, kBayFront - kWallT}, {bayOuter, 0.0f, kDoorsFront}, bayDeck);
     b.Solid("ship_deck", {-bayOuter, -kSlab, kDoorsBack}, {bayOuter, 0.0f, kBayBack + kWallT}, bayDeck);
     b.Solid("ship_deck", {-bayOuter, -kSlab, kDoorsFront}, {-kDoorsHalfX, 0.0f, kDoorsBack}, bayDeck);
     b.Solid("ship_deck", {kDoorsHalfX, -kSlab, kDoorsFront}, {bayOuter, 0.0f, kDoorsBack}, bayDeck);
     b.Solid("ship_deck", {-outer, -kSlab, kBayBack + kWallT}, {outer, 0.0f, kStern + kWallT}, deck);
-    b.Solid("ship_roof", {-outer, kTop, kNose - kWallT}, {outer, kRoof, kBayFront - kWallT}, kCeiling);
+    b.Solid("ship_roof", {-outer, kTop, kNose}, {outer, kRoof, kBayFront - kWallT}, kCeiling);
     b.Solid("ship_roof", {-bayOuter, kBayTop, kBayFront - kWallT}, {bayOuter, kBayRoof, kBayBack + kWallT}, kCeiling);
     b.Solid("ship_roof", {-outer, kTop, kBayBack + kWallT}, {outer, kRoof, kStern + kWallT}, kCeiling);
     // And what anybody up on top stands on: the hull's roof (HullModel) is over the rooms' -- 0.35 m over the body's, a
@@ -318,7 +309,7 @@ void BuildStructure(Builder& b)
         const float bay = bayOuter + 0.3f - 0.4f;
         const float bayFront = kBayFront - kWallT - skin;
         const float bayBack = kBayBack + kWallT + skin;
-        b.Barrier({-body, kRoof, kOpsFront}, {body, kRoof + 0.33f, 0.6f});
+        b.Barrier({-body, kRoof, kNose}, {body, kRoof + 0.33f, 0.6f});
         // (Over the galley the roof rises into the bay's fairing, promise_hull.py's SHOULDER: in two steps up it.)
         b.Barrier({-body, kRoof, 0.6f}, {body, kRoof + 0.85f, 1.4f});
         b.Barrier({-body, kRoof, 1.4f}, {body, kRoof + 1.4f, bayFront});
@@ -327,23 +318,25 @@ void BuildStructure(Builder& b)
     }
 
     // --- The outside walls of the crew sections and the engine room -------------------------------------------------
-    b.WallX("ship_wall", -outer, outer, kNose - kWallT, kNose, 0.0f, kTop, {kWindscreen}, kWall);
-    b.Barrier({kWindscreen.from, kWindscreen.bottom, kNose - kWallT}, {kWindscreen.to, kWindscreen.top, kNose});
-    // The nose outside (HullModel: the body raked forward and in to a blunt prow, promise_hull.py's NOSE), solid in steps to
-    // anybody outside walking into it -- each step inside the skin at its forward end.
+    // The nose (HullModel: the body raked forward and in to a blunt prow under its sloping windscreen, promise_hull.py's NOSE), open
+    // to the cockpit (you, 2026-12-07: walk right up to the windscreen): solid in steps just inside its skin -- under the floor,
+    // along its sides, over the heads of anybody in it -- and all of it ahead of the floor's end, where the helm is.
     {
         struct Step
         {
-            float from, to, half, low, high;
+            float from, to, half, low, high, side, roof;
         };
-        constexpr Step kNoseSteps[] = {{-18.4f, kNose - kWallT, 3.7f, -0.85f, 2.95f},
-                                       {-19.4f, -18.4f, 3.15f, -0.55f, 2.15f},
-                                       {-20.0f, -19.4f, 2.2f, -0.25f, 1.15f},
-                                       {-20.7f, -20.0f, 1.4f, 0.1f, 0.7f}};
+        constexpr Step kNoseSteps[] = {{-18.4f, kNose, 3.75f, -0.85f, 2.95f, kHalf, 2.75f}, {kNoseFloor, -18.4f, 3.15f, -0.55f, 2.45f, 3.0f, 2.3f}};
         for (const Step& step : kNoseSteps)
         {
-            b.Barrier({-step.half, step.low, step.from}, {step.half, step.high, step.to});
+            b.Barrier({-step.half, step.low, step.from}, {step.half, -0.3f, step.to});
+            b.Barrier({-step.half, step.roof, step.from}, {step.half, step.high, step.to});
+            b.Barrier({-step.half, 0.0f, step.from}, {-step.side, step.roof, step.to});
+            b.Barrier({step.side, 0.0f, step.from}, {step.half, step.roof, step.to});
         }
+        b.Barrier({-3.15f, -0.55f, -19.4f}, {3.15f, 2.15f, kNoseFloor});
+        b.Barrier({-2.2f, -0.25f, -20.0f}, {2.2f, 1.15f, -19.4f});
+        b.Barrier({-1.4f, 0.1f, -20.7f}, {1.4f, 0.7f, -20.0f});
     }
     for (const float side : {-1.0f, 1.0f})
     {
@@ -377,6 +370,22 @@ void BuildStructure(Builder& b)
     b.WallX("ship_bulkhead", -kHalf, kHalf, kCrewFront - kWallT * 0.5f, kCrewFront + kWallT * 0.5f, 0.0f, kTop, {door}, kWallDark);
     b.WallX("ship_bulkhead", -bayOuter, bayOuter, kBayFront - kWallT, kBayFront, 0.0f, kBayTop, {door}, kBayWall);
     b.WallX("ship_bulkhead", -bayOuter, bayOuter, kBayBack, kBayBack + kWallT, 0.0f, kBayTop, {door}, kBayWall);
+    // The pressure doors' frames on both faces of their bulkheads, and the slot each slides into (to port: PressureDoorModel), dark in
+    // the doorway's side -- so the door is seen to go into the wall, not through it.
+    for (const float z0 : {kBayFront - kWallT, kBayBack})
+    {
+        const float z1 = z0 + kWallT;
+        for (const float face : {z0, z1})
+        {
+            const float out = face == z0 ? -0.03f : 0.03f;
+            const float a = std::min(face, face + out);
+            const float c = std::max(face, face + out);
+            b.Shape("ship_door_frame", {-kDoorHalf - 0.14f, 0.0f, a}, {-kDoorHalf + 0.02f, kDoorTop + 0.14f, c}, kFrame);
+            b.Shape("ship_door_frame", {kDoorHalf - 0.02f, 0.0f, a}, {kDoorHalf + 0.14f, kDoorTop + 0.14f, c}, kFrame);
+            b.Shape("ship_door_frame", {-kDoorHalf + 0.02f, kDoorTop - 0.02f, a}, {kDoorHalf - 0.02f, kDoorTop + 0.14f, c}, kFrame);
+        }
+        b.Decal("ship_door_slot", {-kDoorHalf - 0.002f, 0.0f, z0 + 0.03f}, {-kDoorHalf + 0.004f, kDoorTop + 0.05f, z1 - 0.03f}, Glow(glm::vec3(0.02f), 0.0f));
+    }
 
     // --- The crew section: the corridor down its middle, and the walls between the rooms either side of it -----------------
     b.WallZ("ship_partition", kCrewFront + kWallT * 0.5f, kBayFront - kWallT, -kCorridor - kPartition, -kCorridor, 0.0f, kTop, {kBunksDoor, kGalleyDoor}, kWall);
@@ -422,14 +431,18 @@ void BuildStructure(Builder& b)
 // and the loose things -- the cargo in the bay, the bags and the footlocker in the bunk room -- each a prop (Cargo), solid.
 void BuildRooms(Builder& b)
 {
-    // The boarding airlock's chamber round the hatch: its inboard wall with the inner door through it, and its ends.
-    b.WallZ("ship_lock_wall", kLockFore - kLockWallsT, kLockAft + kLockWallsT, kLockWall - kLockWallT * 0.5f, kLockWall + kLockWallT * 0.5f, 0.0f, kTop,
-            {{kInnerFrom, kInnerTo, 0.0f, kDoorTop}}, kWall);
-    b.WallX("ship_lock_wall", -kHalf, kLockWall - kLockWallT * 0.5f, kLockFore - kLockWallsT, kLockFore, 0.0f, kTop, {}, kWall);
-    b.WallX("ship_lock_wall", -kHalf, kLockWall - kLockWallT * 0.5f, kLockAft, kLockAft + kLockWallsT, 0.0f, kTop, {}, kWall);
+    // The hatch's frame inside, and the slot it slides aft into (HatchModel), dark in the doorway's aft side.
+    {
+        const float from = KestrelStation::kAirlockFrom;
+        const float to = KestrelStation::kAirlockTo;
+        b.Shape("ship_door_frame", {-kHalf, 0.0f, from - 0.14f}, {-kHalf + 0.03f, kDoorTop + 0.14f, from + 0.02f}, kFrame);
+        b.Shape("ship_door_frame", {-kHalf, 0.0f, to - 0.02f}, {-kHalf + 0.03f, kDoorTop + 0.14f, to + 0.14f}, kFrame);
+        b.Shape("ship_door_frame", {-kHalf, kDoorTop - 0.02f, from + 0.02f}, {-kHalf + 0.03f, kDoorTop + 0.14f, to - 0.02f}, kFrame);
+        b.Decal("ship_door_slot", {-kHalf - kWallT + 0.02f, 0.0f, to - 0.004f}, {-kHalf - 0.02f, kDoorTop + 0.01f, to + 0.002f}, Glow(glm::vec3(0.02f), 0.0f));
+    }
     // The door's lamp over the hatch.
-    b.Decal("ship_airlock_lamp", {-kHalf, kDoorTop + 0.08f, KestrelStation::kAirlockFrom + 0.45f}, {-kHalf + 0.03f, kDoorTop + 0.18f,
-                                                                                                      KestrelStation::kAirlockTo - 0.45f},
+    b.Decal("ship_hatch_lamp", {-kHalf + 0.03f, kDoorTop + 0.2f, KestrelStation::kAirlockFrom + 0.45f}, {-kHalf + 0.05f, kDoorTop + 0.28f,
+                                                                                                   KestrelStation::kAirlockTo - 0.45f},
             Glow({1.0f, 0.45f, 0.12f}, 2.0f));
     // In the bunk room: two kitbags on the floor and a footlocker against the forward bulkhead.
     b.Prop("ship_bag", Cargo::Duffel({0.17f, 0.19f, 0.12f}), {-2.0f, 0.0f, -0.05f}, 84.0f);
@@ -728,7 +741,7 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
             HullBox(model, name("fx_glass"), {-outer - 0.04f, porthole.bottom + in, porthole.from + in}, {-outer - 0.02f, porthole.top - in, porthole.to - in}, lit,
                     0.2f, 0.0f, 0.6f);
         }
-        for (const ModelPart& part : AirlockModel().parts)
+        for (const ModelPart& part : HatchModel().parts)
         {
             model.parts.push_back(part);
             model.parts.back().name = name(part.name.c_str());
@@ -875,12 +888,12 @@ void ShipMap::FarVisible(Scene& scene, VehicleProp& prop)
     prop.SetFarVisible(scene);
 }
 
-ModelAsset ShipMap::AirlockModel()
+ModelAsset ShipMap::HatchModel()
 {
     // The boarding door's hatch: a heavy panel inside the wall's thickness (never on either face of it, so it never shares
-    // one), with a band of hazard paint across it, that slides aft into the wall to open.
+    // one), with a band of hazard paint across it, that slides aft into its pocket in the wall to open.
     ModelAsset model;
-    model.name = "airlock";
+    model.name = "hatch";
     const float x0 = -kHalf - kWallT + 0.03f;
     const float x1 = -kHalf - 0.03f;
     HullBox(model, "airlock_hatch", {x0, 0.0f, KestrelStation::kAirlockFrom}, {x1, kDoorTop, KestrelStation::kAirlockTo}, {0.24f, 0.25f, 0.26f}, 0.6f, 0.6f);
@@ -891,84 +904,33 @@ ModelAsset ShipMap::AirlockModel()
     return model;
 }
 
-ModelAsset ShipMap::AirlockInnerModel()
-{
-    // The airlock's inner door: a slab inside its wall's thickness (on neither face), a little bigger than the doorway so its edges
-    // are in the wall, hazard paint across both faces; it slides aft into the wall to open.
-    ModelAsset model;
-    model.name = "airlock_inner";
-    const float x0 = kLockWall - kLockWallT * 0.5f + 0.04f;
-    const float x1 = kLockWall + kLockWallT * 0.5f - 0.04f;
-    HullBox(model, "airlock_inner", {x0, 0.0f, kInnerFrom - 0.04f}, {x1, kDoorTop + 0.04f, kInnerTo}, {0.24f, 0.25f, 0.26f}, 0.6f, 0.6f);
-    HullBox(model, "airlock_inner_stripe", {x1, 1.0f, kInnerFrom + 0.08f}, {x1 + 0.01f, 1.12f, kInnerTo - 0.08f}, {0.8f, 0.6f, 0.12f}, 0.6f);
-    HullBox(model, "airlock_inner_stripe", {x0 - 0.01f, 1.0f, kInnerFrom + 0.08f}, {x0, 1.12f, kInnerTo - 0.08f}, {0.8f, 0.6f, 0.12f}, 0.6f);
-    return model;
-}
-
-bool ShipMap::InInnerDoorway(const glm::vec3& point)
-{
-    const glm::vec3 local = point - kOrigin;
-    return local.y > -0.6f && local.y < kDoorTop && std::abs(local.x - kLockWall) < kLockWallT * 0.5f + 0.45f && local.z > kInnerFrom - 0.3f &&
-           local.z < kInnerTo + 0.3f;
-}
-
-void ShipMap::SetAirlockOpen(Scene& scene, MeshLibrary& meshes, bool open)
-{
-    (void)meshes;
-    (void)scene;
-    m_airlockOpen = open;
-}
-
-void ShipMap::UpdateAirlock(Scene& scene, MeshLibrary& meshes, float dt, bool blocked, bool innerBlocked)
+void ShipMap::UpdateHatch(Scene& scene, MeshLibrary& meshes, float dt, bool blocked)
 {
     if (!m_built)
     {
         return;
     }
-    // The inner door first: open while the outer is not wanted open and is all the way shut; shutting, it goes back open for anybody
-    // in its way, and the outer waits for it.
+    // Sliding to where it is asked to be, over most of a second; solid only when it is all the way shut. Not shutting on anybody:
+    // until it is all the way shut, somebody in the doorway sends it back open.
+    const float before = m_hatchSlide;
+    const bool opening = m_hatchOpen || (blocked && m_hatchSlide > 0.0f);
+    m_hatchSlide = std::clamp(m_hatchSlide + (opening ? dt : -dt) / 0.8f, 0.0f, 1.0f);
+    const bool solid = m_hatchSlide <= 0.0f;
+    if (!m_hatch.Built() || solid != m_hatchSolid)
     {
-        const float before = m_innerSlide;
-        const bool opening = (!m_airlockOpen && m_airlockSlide <= 0.0f) || (innerBlocked && m_innerSlide > 0.0f);
-        m_innerSlide = std::clamp(m_innerSlide + (opening ? dt : -dt) / 0.8f, 0.0f, 1.0f);
-        const bool solid = m_innerSlide <= 0.0f;
-        bool rebuilt = false;
-        if (!m_airlockInner.Built() || solid != m_innerSolid)
-        {
-            rebuilt = true;
-            m_airlockInner.Clear(scene, m_physics);
-            m_airlockInner.Build(scene, meshes, solid ? m_physics : nullptr, std::make_shared<ModelAsset>(AirlockInnerModel()), Pose(glm::vec3(0.0f)),
-                                 m_group, "ship_airlock_inner_");
-            m_innerSolid = solid;
-            m_airlockInner.SetHidden(scene, m_showingStage);
-        }
-        if (rebuilt || before != m_innerSlide)
-        {
-            const float eased = m_innerSlide * m_innerSlide * (3.0f - 2.0f * m_innerSlide);
-            m_airlockInner.Show(scene, Pose({0.0f, 0.0f, eased * kInnerSlide}, 0.0f));
-        }
+        m_hatch.Clear(scene, m_physics);
+        m_hatch.Build(scene, meshes, solid ? m_physics : nullptr, std::make_shared<ModelAsset>(HatchModel()), Pose(glm::vec3(0.0f)), m_group,
+                      "ship_hatch_");
+        m_hatchSolid = solid;
+        m_hatch.SetHidden(scene, m_showingStage);
     }
-    // The outer: sliding to where it is asked to be, over most of a second, only once the inner is all the way shut; solid only when
-    // it is all the way shut. Not shutting on anybody: until it is all the way shut, somebody in the doorway sends it back open.
-    const float before = m_airlockSlide;
-    const bool opening = (m_airlockOpen && m_innerSlide <= 0.0f) || (blocked && m_airlockSlide > 0.0f);
-    m_airlockSlide = std::clamp(m_airlockSlide + (opening ? dt : -dt) / 0.8f, 0.0f, 1.0f);
-    const bool solid = m_airlockSlide <= 0.0f;
-    if (!m_airlock.Built() || solid != m_airlockSolid)
-    {
-        m_airlock.Clear(scene, m_physics);
-        m_airlock.Build(scene, meshes, solid ? m_physics : nullptr, std::make_shared<ModelAsset>(AirlockModel()), Pose(glm::vec3(0.0f)), m_group,
-                        "ship_airlock_");
-        m_airlockSolid = solid;
-        m_airlock.SetHidden(scene, m_showingStage);
-    }
-    else if (before == m_airlockSlide)
+    else if (before == m_hatchSlide)
     {
         return;
     }
     // Eased, as a heavy thing on runners moves.
-    const float eased = m_airlockSlide * m_airlockSlide * (3.0f - 2.0f * m_airlockSlide);
-    m_airlock.Show(scene, Pose({0.0f, 0.0f, eased * (KestrelStation::kAirlockTo - KestrelStation::kAirlockFrom + 0.05f)}, 0.0f));
+    const float eased = m_hatchSlide * m_hatchSlide * (3.0f - 2.0f * m_hatchSlide);
+    m_hatch.Show(scene, Pose({0.0f, 0.0f, eased * (KestrelStation::kAirlockTo - KestrelStation::kAirlockFrom + 0.05f)}, 0.0f));
 }
 
 namespace
@@ -1281,15 +1243,9 @@ void ShipMap::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, Le
         lights->Bound(m_shuttleLamp, low, high);
     }
 
-    // What WorldObjects puts aboard: lockers down the gear room's hull side and ammunition by its bench. The kit is drawn
-    // at the loadout locker.
-    // What WorldObjects puts aboard: lockers in the gear room -- one on the hull side aft of the loadout locker, two along its aft
-    // wall, their doors to the room -- and the ammunition by its bench. The kit is drawn at the loadout locker.
-    m_placements.lockers.push_back({ToWorld({kHalf - 0.47f, kDeck, 0.5f}), glm::half_pi<float>()});
-    for (const float x : {1.55f, 2.65f})
-    {
-        m_placements.lockers.push_back({ToWorld({x, kDeck, kGearBack - 0.45f}), 0.0f});
-    }
+    // What WorldObjects puts aboard: a locker in the gear room, against its aft wall, its door to the room (you, 2026-12-07: one,
+    // clear of everything) -- and the ammunition by its bench. The kit is drawn at the loadout locker.
+    m_placements.lockers.push_back({ToWorld({2.1f, kDeck, kGearBack - 0.47f}), 0.0f});
     m_placements.ammoCrates.push_back({ToWorld({1.45f, kDeck, -2.75f}), 0.0f});
     m_placements.ammoCrates.push_back({ToWorld({2.25f, kDeck, -2.75f}), 0.0f});
     m_built = true;
@@ -1630,11 +1586,12 @@ ModelAsset ShipMap::StairRampModel()
     const glm::vec3 rubber{0.06f, 0.06f, 0.065f};
     const float foot = kStairEdge - kStairLength;
     StairFrame(model, foot, kStairEdge, 0.5f, 0.18f);
-    const int treads = 14;
+    // A few broad grip strips set into the deck (14 thin ones shimmered into a striped band seen from the door).
+    const int treads = 8;
     for (int i = 0; i < treads; ++i)
     {
         const float x = foot + 0.3f + (kStairLength - 0.5f) * (static_cast<float>(i) + 0.5f) / static_cast<float>(treads);
-        HullBox(model, "fx_stair_tread", {x - 0.045f, kStairTop + 0.004f, kStairFrom + 0.12f}, {x + 0.045f, kStairTop + 0.022f, kStairTo - 0.12f},
+        HullBox(model, "fx_stair_tread", {x - 0.08f, kStairTop - 0.01f, kStairFrom + 0.12f}, {x + 0.08f, kStairTop + 0.012f, kStairTo - 0.12f},
                 hazard * 0.75f, 0.75f);
     }
     for (const float z : {kStairFrom + 0.1f, kStairTo - 0.4f})
@@ -1834,11 +1791,10 @@ std::vector<glm::vec4> ShipMap::DeckPlan(int deck)
     {
         return {};
     }
-    // The cockpit, the ops room and the airlock's chamber in it, the corridor, the bunks and the galley, the gear room and the
-    // utility closet, the bay, the engine room.
-    return {{-kHalf, kNose, kHalf, kOpsFront},
+    // The cockpit (into the nose), the ops room, the corridor, the bunks and the galley, the gear room and the utility closet, the
+    // bay, the engine room.
+    return {{-kHalf, kNoseFloor, kHalf, kOpsFront},
             {-kHalf, kOpsFront, kHalf, kCrewFront},
-            {-kHalf, kLockFore, kLockWall, kLockAft},
             {-kCorridor, kCrewFront, kCorridor, kBayFront},
             {-kHalf, kCrewFront, -kCorridor, kBunksBack},
             {-kHalf, kBunksBack, -kCorridor, kBayFront},
@@ -1917,11 +1873,10 @@ bool ShipMap::InDoorway(const glm::vec3& point)
            local.z > KestrelStation::kAirlockFrom - 0.35f && local.z < KestrelStation::kAirlockTo + 0.35f;
 }
 
-CinePose ShipMap::AirlockControl(int which) const
+CinePose ShipMap::HatchControl(int which) const
 {
-    // In the chamber: on the hull's inside, aft of the hatch, at hand height, facing into the chamber. Outside: on the hull just
-    // aft of the hatch, facing out. In the ops room: on the chamber's inboard wall aft of the inner door, facing the room.
-    return Fitting("airlock_control_" + std::to_string(std::clamp(which, 0, kAirlockControls - 1)));
+    // Inside: on the wall aft of the hatch, at hand height, facing into the ops room. Outside: on the hull just aft of it, facing out.
+    return Fitting("hatch_control_" + std::to_string(std::clamp(which, 0, kHatchControls - 1)));
 }
 
 CinePose ShipMap::Helm() const
@@ -2051,13 +2006,9 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye)
         m_field.SetHidden(scene, !m_fieldShown || (stage && !m_stageAtShip));
         m_fieldDressing.SetHidden(scene, !m_fieldShown || (stage && !m_stageAtShip));
     }
-    if (m_airlock.Built())
+    if (m_hatch.Built())
     {
-        m_airlock.SetHidden(scene, stage);
-    }
-    if (m_airlockInner.Built())
-    {
-        m_airlockInner.SetHidden(scene, stage);
+        m_hatch.SetHidden(scene, stage);
     }
     for (PressureDoor& door : m_pressureDoors)
     {

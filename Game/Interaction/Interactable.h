@@ -32,7 +32,7 @@ enum class InteractionKind : uint8_t
     // The ship's helm, in the cockpit: setting out on the course plotted on the map.
     Helm,
     // The ship's boarding door's controls: opening it on the ground, shutting it.
-    Airlock,
+    Hatch,
     // A lift's button: inside its car or the call button at a stop (Lifts::Payload: which lift, which stop, or open).
     Lift,
     // A mission device, to be brought up close and worked by hand (MissionProps::Device: which). Never asked of the host.
@@ -42,7 +42,7 @@ enum class InteractionKind : uint8_t
     // A deposit on a site's ground (payload: which): a sample taken out of it (Resources).
     Deposit,
     // A shuttle's back door's controls (payload: which shuttle, the hangar's then the site's, times Shuttle::kDoorControls, and
-    // which control): its ramp shut and the airlock's inner door opened, or the other way.
+    // which control): its ramp shut, or let down.
     ShuttleDoor
 };
 

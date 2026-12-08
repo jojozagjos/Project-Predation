@@ -38,8 +38,8 @@ const char* InteractionKindName(InteractionKind kind)
         return "loadout";
     case InteractionKind::Helm:
         return "helm";
-    case InteractionKind::Airlock:
-        return "airlock";
+    case InteractionKind::Hatch:
+        return "hatch";
     case InteractionKind::Lift:
         return "lift";
     case InteractionKind::Device:

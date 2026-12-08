@@ -1,8 +1,6 @@
-// The shuttles' back doors. At the back of each shuttle is a small airlock: the ramp, hinged at its foot, its outer door, and a
-// sliding door in the bulkhead between it and the cabin its inner one. They are worked by hand -- a control in the airlock, one
-// outside by the ramp, one in the cabin by the inner door (you, 2026-12-07) -- and never stand open together: shutting, the ramp
-// swings up, the airlock is sealed (pumped up where the air outside is not breathable) and the inner door slides open; opening,
-// the other way round. A shuttle does not fly until its ramp is up and the airlock sealed.
+// The shuttles' back doors. Each shuttle has one: the ramp at its back, hinged at its foot (no airlock -- you, 2026-12-07). It is
+// worked by hand -- the control inside by it, or from outside the ramp itself (nothing drawn there) -- and a shuttle does not fly
+// until its ramp is up.
 //
 // Which way each is wanted is the host's, told everybody (WorldEventKind::ShuttleDoors); every machine moves them there alike,
 // and none shuts on anybody standing in its way.
@@ -22,19 +20,14 @@ namespace pred
 namespace
 {
 
-// How long each stretch takes: the ramp up (or down) over kRampShut seconds and the inner door across over most of a second; the
-// seal half a second, or four where the air has to be pumped back in or out.
-constexpr float kSealSeconds = 0.5f;
-constexpr float kPumpSeconds = 4.0f;
-// What stands in the way of each, in the shuttle's own frame (Assets/Models/Source/Ships/shuttle.py): behind the stern, where the
-// ramp swings; and the inner door's doorway.
+// What stands in the ramp's way, in the shuttle's own frame (Assets/Models/Source/Ships/shuttle.py): behind the stern, where it
+// swings; and where it is heard from. It goes up (or down) over kRampShut seconds.
 constexpr glm::vec3 kRampSweepLow{-1.9f, -0.5f, 3.3f};
 constexpr glm::vec3 kRampSweepHigh{1.9f, 2.6f, 6.2f};
-constexpr glm::vec3 kDoorwayLow{-0.75f, -0.5f, 0.8f};
-constexpr glm::vec3 kDoorwayHigh{0.75f, 3.0f, 1.3f};
-// Where each is heard from, in that frame.
 constexpr glm::vec3 kRampHeard{0.0f, 1.5f, 3.6f};
-constexpr glm::vec3 kDoorHeard{0.0f, 1.5f, 1.1f};
+// The control outside is the ramp itself, pressed from a little further off than a button.
+constexpr float kControlRange = 1.8f;
+constexpr float kRampRange = 2.6f;
 
 bool Inside(const glm::vec3& p, const glm::vec3& low, const glm::vec3& high)
 {
@@ -67,11 +60,11 @@ void PredationGame::RegisterShuttleDoors(int shuttle)
         interactable.payload = shuttle * Shuttle::kDoorControls + i;
         interactable.verb = "Open the ramp";
         interactable.name = "";
-        interactable.range = 1.8f;
+        interactable.range = i == 0 ? kControlRange : kRampRange;
         m_interactions.Register(interactable);
     }
     doors.shut = shuttle != 0;
-    doors.at = doors.shut ? Shuttle::kInnerOpen : 0.0f;
+    doors.at = doors.shut ? Shuttle::kRampShut : 0.0f;
     doors.was = doors.at;
     if (prop.Built())
     {
@@ -111,7 +104,7 @@ void PredationGame::SetShuttleDoors(int shuttle, bool shut, bool atOnce)
     doors.shut = shut;
     if (atOnce)
     {
-        doors.at = shut ? Shuttle::kInnerOpen : 0.0f;
+        doors.at = shut ? Shuttle::kRampShut : 0.0f;
         doors.was = doors.at;
     }
     if (m_sessionMode == SessionMode::Host)
@@ -161,7 +154,7 @@ void PredationGame::ApplyShuttleDoorsEvent(const WorldEventMessage& event)
     // Caught up (joining), or put there at once by a cinematic: where they stand, not moved there.
     if (event.flag2)
     {
-        doors.at = std::clamp(event.amount, 0.0f, Shuttle::kInnerOpen);
+        doors.at = std::clamp(event.amount, 0.0f, Shuttle::kRampShut);
         doors.was = doors.at;
     }
 }
@@ -181,10 +174,6 @@ void PredationGame::UpdateShuttleDoors(float dt)
             bodies.push_back(PlayerPosition(remote.id));
         }
     }
-    const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
-    const Body* world = system != nullptr ? system->Find(m_campaign.body) : nullptr;
-    const AtmosphereDef* air = world != nullptr ? m_universeData.Atmosphere(world->atmosphere) : nullptr;
-    const bool foul = world != nullptr && (air == nullptr || !air->breathable);
     PhysicsWorld& physics = m_app->GetPhysics();
     for (int s = 0; s < 2; ++s)
     {
@@ -196,57 +185,41 @@ void PredationGame::UpdateShuttleDoors(float dt)
         }
         const CinePose& home = prop.Home();
         bool onRamp = false;
-        bool inDoorway = false;
         for (const glm::vec3& body : bodies)
         {
             const glm::vec3 local = glm::inverse(home.rotation) * (body - home.position);
             onRamp = onRamp || Inside(local, kRampSweepLow, kRampSweepHigh);
-            inDoorway = inDoorway || Inside(local, kDoorwayLow, kDoorwayHigh);
         }
-        // Towards where they are wanted -- but never swinging up on somebody on the ramp, nor sliding shut on somebody in the
-        // doorway: back the way they came until they are clear.
-        const float target = doors.shut ? Shuttle::kInnerOpen : 0.0f;
+        // Towards where it is wanted -- but never swinging up on somebody on the ramp: back down until they are clear.
+        const float target = doors.shut ? Shuttle::kRampShut : 0.0f;
         float way = target > doors.at ? 1.0f : target < doors.at ? -1.0f : 0.0f;
-        if (way > 0.0f && doors.at < Shuttle::kRampShut && onRamp)
+        if (way > 0.0f && onRamp)
         {
             way = doors.at > 0.0f ? -1.0f : 0.0f;
         }
-        if (way < 0.0f && doors.at > Shuttle::kSealed && inDoorway)
-        {
-            way = doors.at < Shuttle::kInnerOpen ? 1.0f : 0.0f;
-        }
-        // The seal: pumped where what is outside is not the cabin's air (a world whose air is not breathable; the bay is only
-        // opened once it is full).
-        const bool sealing = doors.at >= Shuttle::kRampShut && doors.at < Shuttle::kSealed;
-        const float rate = sealing ? (Shuttle::kSealed - Shuttle::kRampShut) / (s == 1 && foul ? kPumpSeconds : kSealSeconds) : 1.0f;
-        const float next = std::clamp(doors.at + way * rate * dt, std::min(doors.at, target), std::max(doors.at, target));
+        const float next = std::clamp(doors.at + way * dt, std::min(doors.at, target), std::max(doors.at, target));
         doors.was = doors.at;
         doors.at = way == 0.0f ? doors.at : next;
 
-        // Heard as each stretch starts: the ramp's motor, the airlock's hiss, the inner door on its runners.
+        // Heard as it starts to move, and shutting home.
         const auto crossed = [&](float mark, bool up) { return up ? (doors.was <= mark && doors.at > mark) : (doors.was >= mark && doors.at < mark); };
         if (crossed(0.0f, true) || crossed(Shuttle::kRampShut, false))
         {
             PlayNamed("World/door", home.Apply(kRampHeard), 1.0f, 0.7f);
         }
-        if (crossed(Shuttle::kRampShut, true) || crossed(Shuttle::kSealed, false))
+        if (doors.was < Shuttle::kRampShut && doors.at >= Shuttle::kRampShut)
         {
-            PlayNamed("World/airlock_cycle", home.Apply(kDoorHeard), foul ? 0.9f : 0.5f, foul ? 0.9f : 1.2f);
-        }
-        if (crossed(Shuttle::kSealed, true) || crossed(Shuttle::kInnerOpen, false))
-        {
-            PlayNamed("World/door", home.Apply(kDoorHeard), 0.8f, 1.15f);
+            PlayNamed("World/door_slam", home.Apply(kRampHeard), 0.45f, 0.8f);
         }
 
-        // Solid as they stand: the ramp a floor down to the ground or a wall across the back, the inner door across its doorway.
+        // Solid as it stands: a floor down to the ground, or a wall across the back.
         constexpr float kRampHalfway = Shuttle::kRampShut * 0.5f;
         prop.SetPartSolid(physics, "solid_ramp", doors.at < kRampHalfway);
         prop.SetPartSolid(physics, "solid_ramp_shut", doors.at >= kRampHalfway);
-        prop.SetPartSolid(physics, "solid_innerdoor", doors.at < Shuttle::kInnerOpen - 0.4f);
         prop.SetRest(m_scene, Shuttle::kDoorsClip, doors.at);
 
-        // The controls: what pressing does, and their lamps -- amber, flashing, while the doors move; red while they cannot be
-        // worked (flying, or the bay without its air); green ready.
+        // The controls: what pressing does, and the lamp by the one inside -- amber, flashing, while the ramp moves; red while it
+        // cannot be worked (flying, or the bay without its air); green ready.
         const bool moving = doors.at != target;
         const bool locked = m_cine.Active() || (s == 0 && m_ship.BayPressure() < 1.0f);
         const float flash = 0.55f + 0.45f * std::sin(static_cast<float>(m_lightClock) * 9.0f);

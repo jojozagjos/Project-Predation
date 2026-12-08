@@ -660,6 +660,56 @@ TEST_CASE("The shuttle's sides are solid at its skin, so nobody puts their head 
     CHECK(tested > 40);
 }
 
+TEST_CASE("The shuttle's skin is solid all round -- its rounded corners, its roof, its windscreen, its nose", "[mission][vehicle]")
+{
+    // Only its sides and its roof's flat were solid: the player walked into its nose and through its corners (you, 2026-12-07).
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    const std::shared_ptr<ModelAsset> model = Vehicles::Load("shuttle");
+    REQUIRE(model != nullptr);
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 1;
+    REQUIRE(physics.Init(settings));
+    Scene scene;
+    MeshLibrary meshes;
+    meshes.SetHeadless(true);
+    const CinePose home{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}};
+    VehicleProp shuttle;
+    REQUIRE(shuttle.Build(scene, meshes, &physics, model, home, physics.NewOverlapGroup(), "test_"));
+    // From inside, every way out across the hull (up, across, the corners between) meets it within a few metres.
+    int tested = 0;
+    for (float z = -6.1f; z < 3.0f; z += 0.3f)
+    {
+        const glm::vec3 from{0.0f, z < -4.5f ? 1.6f : 1.9f, z};
+        for (float degrees = 0.0f; degrees <= 180.0f; degrees += 12.0f)
+        {
+            const float a = glm::radians(degrees);
+            const glm::vec3 way{std::cos(a), std::sin(a), 0.0f};
+            INFO("z " << z << " at " << degrees << " deg");
+            const RayHit hit = physics.RayCast(from, way, 4.0f);
+            REQUIRE(hit.hit);
+            CHECK(hit.distance < 2.7f);
+            ++tested;
+        }
+    }
+    CHECK(tested > 400);
+    // The prow's face, walked into from ahead.
+    const RayHit nose = physics.RayCast({0.0f, 1.1f, -9.0f}, {0.0f, 0.0f, 1.0f}, 4.0f);
+    REQUIRE(nose.hit);
+    CHECK(nose.position.z < -6.6f);
+    // The roof stood on, all across it.
+    for (float z = -4.2f; z < 3.0f; z += 0.6f)
+    {
+        for (const float x : {-1.8f, -1.0f, 0.0f, 1.0f, 1.8f})
+        {
+            INFO("roof at " << x << ", " << z);
+            const RayHit roof = physics.RayCast({x, 6.0f, z}, {0.0f, -1.0f, 0.0f}, 4.0f);
+            REQUIRE(roof.hit);
+            CHECK(roof.position.y > 3.1f);
+        }
+    }
+}
+
 TEST_CASE("The power to put back is always the building's own: its board in it, worked by hand, and nothing else answering", "[mission][site]")
 {
     PhysicsWorld physics;

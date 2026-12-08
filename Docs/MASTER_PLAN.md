@@ -578,17 +578,22 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   warning lights and the hiss of it, a gauge falling -- and only then do the floor doors open and the shuttle drops out.
   Coming back: in through the floor doors, they shut, the bay fills with air again, and only then does the pressure door
   unlock. The bay sized for the reworked shuttle.
-- ✅ **The boarding airlock interlocked (you, 2026-11-09; built 2026-12-07, FIX 925 -- a chamber in the ops room for now, laid out again with the new rooms):** the inner door shut before the outer opens, and the other way round,
-  and it cycles where the air outside is not breathable.
-- ✅ **Then the shuttle (built 2026-12-07, FIX 930 -- the model, the inside, the airlock and the hand-worked ramp; its screen's details reworked too, FIX 932):** a new model and a real inside -- cockpit ahead, cabin and hold behind, a bit bigger than now, still four
-  seats -- its screen's details reworked, and its own small airlock at the back so its cabin is not opened to an airless or
-  poisonous site either.
-  - ✅ *Its back door worked by hand (you, 2026-12-07; FIX 930):* the ramp at the back is opened and shut by the crew, not by itself -- a
-    control by it inside and out -- and the shuttle will not take off from a site, nor leave the ship, until it is shut.
+- ✅ ~~**The boarding airlock interlocked**~~ (you, 2026-11-09; built 2026-12-07, FIX 925) -- **replaced by one hatch (you, 2026-12-07:
+  "remake the entrance to just be 1 door so no airlock"; FIX 934):** a single sliding hatch in the ops room's port side, worked
+  from a control either side of it, never shutting on anybody in it.
+- ✅ **The ship and the shuttle cleaned up (your notes and screenshots, 2026-12-07; FIX 934, 935):** nothing floating or
+  clipping, no papers or boards, walled engine bells, one front light each, the cockpit open into the nose, one locker,
+  doors with frames and a slot to slide into; the shuttle's crates and locker gone, a bigger windscreen, a faceted nose, the
+  ship's make of thruster, the CIRRA mark painted flat, solid all round.
+- ✅ **Then the shuttle (built 2026-12-07, FIX 930 -- the model, the inside and the hand-worked ramp; its screen's details reworked too, FIX 932):** a new model and a real inside -- cockpit ahead, cabin and hold behind, a bit bigger than now, still four
+  seats -- its screen's details reworked. (Its small airlock at the back was taken out again, FIX 935: the ramp is its one
+  door, you 2026-12-07.)
+  - ✅ *Its back door worked by hand (you, 2026-12-07; FIX 930, 935):* the ramp at the back is opened and shut by the crew, not by itself -- a
+    control by it inside, and outside the ramp itself (no button on the hull) -- and the shuttle will not take off from a site, nor leave the ship, until it is shut.
 - Later ships (bigger, more sections: armoury, lab, workshop) come after, as upgrades.
 - **Big ships, never inconvenient (you, 2026-12-07):** later ships get very big, but never tiresome to live in -- short routes
   between the rooms used most (cockpit, gear room, bay), lifts and ladders where there are decks, the contract terminal and
-  the gear locker near the boarding airlock, nothing that needs a long walk every trip.
+  the gear locker near the boarding hatch, nothing that needs a long walk every trip.
 - **Ship names:** each kind of ship gets a fitting in-world name -- I propose a list for you to approve before any is used.
 - **Shops at the outposts (you, 2026-12-07):** the ship yard, the gear and item shops and the rest in different districts of
   each outpost, laid out by the outpost's procedural generation so no two are alike, but never inconvenient -- each a short,
@@ -599,8 +604,7 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   - *Where each goes on the starter ship:* the two briefing screens on the ops room's forward wall, seen from every seat; the
     contract terminal at standing height on the starboard wall over its desk; the loadout locker's screen at eye height on its
     door; in the cockpit, the helm's course screen in the middle of the console and a systems screen (drive, fuel, hull, air)
-    either side of it, tilted up to the seats; the boarding airlock's panel beside its inner door (both doors, the pressure
-    and the cycle); the bay's panel beside the pressure door (bay pressure, the floor doors, the shuttle). No blank coloured
+    either side of it, tilted up to the seats; the boarding hatch's panel beside it; the bay's panel beside the pressure door (bay pressure, the floor doors, the shuttle). No blank coloured
     panels: everything that looks like a screen shows something.
   - *Nothing cut off:* every screen gets a safe margin inside its bezel that nothing is drawn in, text too long for its space
     is wrapped or made smaller rather than clipped ("SURVEY SITE 28, VAL..." on the terminal today), and each screen is
@@ -683,6 +687,12 @@ Proposed: ideas to add, and what would need improving for each when we get there
     half-buried habitat modules. *Needs:* building shapes beyond extruded footprints (curved walls, domes) in the mesh builder.
 12. **Condition from outside:** scorch, rust streaks, collapsed roof sections, broken windows, frost, overgrowth, nest growth
     on the walls, matching inside. *Needs:* decals and material variation by condition across the whole site.
+16. **Landing pads that look different (you, 2026-12-07):** a site's pad not just a square -- built of sections at different
+    levels with stairs between them, varied outlines, rails, lamps, and crates, boxes and other props spawned on it; the
+    water worlds' floating pad above all (pontoons, walkways, stairs down to the water and the dive point). Clean kit: no
+    fussy wall details, nothing floating, no raised 3D lettering. *Needs:* a pad builder with parts (deck sections, stairs,
+    ramps, rails, props) laid out per seed, flattened terrain or pontoons under it, and room kept clear for the largest
+    shuttle and its ramp.
 
 **Under the hood**
 13. **Performance:** interiors built as you near them (as outposts already do), rooms hidden when out of sight (portals),
@@ -691,7 +701,7 @@ Proposed: ideas to add, and what would need improving for each when we get there
     checked across dozens of sites rather than one (and the same seed is always the same site on every machine).
 15. **Missions reading the new parts:** SiteSystems listing ducts, circuits, scenes and the campus, so jobs can use them.
 
-Suggested order when we reach it: 13 and 14 first (they make the rest safe), then 2, 1, 3, 6, 10, 7, then the rest.
+Suggested order when we reach it: 13 and 14 first (they make the rest safe), then 2, 1, 3, 6, 10 (with 16, the pads), 7, then the rest.
 
 ---
 

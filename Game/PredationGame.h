@@ -931,7 +931,7 @@ private:
     // open together. Which way they are wanted is the host's, told everybody; each machine moves them there alike.
     struct ShuttleDoors
     {
-        bool shut = false;   // wanted: the ramp up and the inner door open
+        bool shut = false;   // wanted: the ramp up
         float at = 0.0f;     // how far along Shuttle::kDoorsClip they stand
         float was = -1.0f;   // and last frame (what is heard starting)
         Entity controls[Shuttle::kDoorControls];
@@ -945,7 +945,7 @@ private:
     void BroadcastShuttleDoors(int shuttle, int player = -1);
     void ApplyShuttleDoorsEvent(const WorldEventMessage& event);
     void UpdateShuttleDoors(float dt);
-    // Its ramp up and its airlock sealed: it may fly.
+    // Its ramp up: it may fly.
     bool ShuttleShut(int shuttle) const { return m_shuttleDoors[static_cast<size_t>(shuttle)].shut && m_shuttleDoors[static_cast<size_t>(shuttle)].at >= Shuttle::kRampShut; }
     // A player's seat given up (leaving the game, or a newcomer given their number).
     void FreeSeatOf(uint8_t player);
@@ -1276,8 +1276,8 @@ private:
     void BroadcastTerminal(int player = -1);
     void ApplyTerminalEvent(const WorldEventMessage& event);
     // The boarding door's controls, inside and out.
-    void BuildAirlockControls();
-    Entity m_airlockControls[ShipMap::kAirlockControls];
+    void BuildHatchControls();
+    Entity m_hatchControls[ShipMap::kHatchControls];
     // What a plotted course is to, in a few words ("KEPLER-91 IV"); empty for none.
     std::string PlanName();
     // The sky's part of the scene's environment -- its light, air, stars and what hangs in it -- for going over from one sky to
