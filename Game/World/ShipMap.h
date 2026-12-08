@@ -105,7 +105,7 @@ inline const ShipKind kShipKinds[] = {
     {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 45000,
      "Twin hull, all on one deck. A ramp out of the port hull's bow into the entry; the bridge and hall in the middle, the bay behind; three module rooms down each side hull.", false, 6},
     {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 90000,
-     "Carrier, five decks. Engine sponsons, a bridge island, galleries over the bay; in by a ramp out of each side; two lifts.", false, 8},
+     "Carrier, two decks. A wide ramp out of her port side into the fore hall; the briefing room and bunks forward, the bridge up a stair; eight module rooms round the bay; a flat top deck.", false, 8},
 };
 // A kind by its id, or null.
 const ShipKind* FindShipKind(const std::string& id);
