@@ -134,6 +134,15 @@
       ]
     }
   ],
+  "_modules": "What a ship's slots take (MASTER_PLAN, how the game progresses): bought at an outpost's yard for a slot, a room there and a part on her outside. 'hull' is how far every ship's own hull takes an upgrade; a module that 'raises' one takes it a tier further each (two of the same, two tiers); one that 'enables' one is needed before it can be fitted at all. 'always': sold at every outpost's yard; the rest at some (which, from the outpost: the same every visit). Taken out, half its cost comes back (not the part).",
+  "hull": {"travel": 2, "sensors": 1, "hold": 1},
+  "modules": [
+    {"key": "drive", "name": "Drive Section", "cost": 3000, "raises": "travel", "always": true, "blurb": "Another drive section: the drive refits a tier further."},
+    {"key": "sensors", "name": "Sensor Suite", "cost": 2500, "raises": "sensors", "blurb": "Sensor gear and a dish: the sensor refits a tier further."},
+    {"key": "cargo", "name": "Cargo Hold", "cost": 2000, "raises": "hold", "always": true, "blurb": "Another hold: the hold refits a tier further."},
+    {"key": "medbay", "name": "Medbay", "cost": 3500, "enables": "medbay", "blurb": "A medical bay: the Medical bay refit can be fitted."},
+    {"key": "workshop", "name": "Workshop", "cost": 3000, "enables": "fabricator", "blurb": "A workshop: the Fabricator refit can be fitted."}
+  ],
   "wipe_fee": 0.15,
   "wipe_fee_most": 2000
 }

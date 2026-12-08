@@ -132,7 +132,8 @@ def lamps(r, every=4.5, inset=1.2, holes=()):
 
 def hatch_controls(inside, inside_yaw, outside, outside_yaw, panel, panel_yaw):
     """The way in's two controls: inside by it, outside where somebody on the ground reaches (each a socket facing out of its face);
-    the hatch's screen on a wall near the inside one (a socket's yaw: 0 facing -z, 90 -x, 180 +z, -90 +x)."""
+    the hatch's screen on a wall near the inside one. A socket's yaw is the way somebody looking at it looks (as the game's
+    TurnFromDegrees): 0 looks -z, so its face is to +z; 90 looks +x (face to -x); 180 looks +z (face to -z); -90 looks -x (face to +x)."""
     s.socket("hatch_control_0", inside, inside_yaw)
     s.socket("hatch_control_1", outside, outside_yaw)
     s.socket("panel_hatch", panel, panel_yaw)
@@ -172,8 +173,8 @@ def interior_materials():
 
 
 def nav_table(x, z, yaw, pal):
-    """The briefing table (the game's console: its screen lies in the top, 1.05 up), on a pedestal; yaw: its front's way, as a
-    socket's (0 -z, 90 -x, 180 +z, -90 +x)."""
+    """The briefing table (the game's console: its screen lies in the top, 1.05 up), on a pedestal; yaw: the way its front faces,
+    to where the crew stand (0 to -z, 90 to +x, 180 to +z, -90 to -x: the game's TurnFromDegrees)."""
     wide = abs(math.sin(math.radians(yaw))) > 0.5  # turned a quarter: long along z
     hx, hz = (0.32, 0.62) if wide else (0.62, 0.32)
     s.box("table_base", (x - hx + 0.1, 0.0, z - hz + 0.1), (x + hx - 0.1, 0.08, z + hz - 0.1), pal["dark"], bevel=0.02)
@@ -427,7 +428,7 @@ def belly_control(x, z, face, hm, belly=-0.9, low=-1.55):
     standing on the pad; a lamp over it. Returns the control's place and yaw (hatch_controls)."""
     s.box("control_post", (x - 0.18, low, z - 0.18), (x + 0.18, belly + 0.05, z + 0.18), hm["secondary"], bevel=0.03)
     s.box("control_post_band", (x - 0.19, low + 0.05, z - 0.19), (x + 0.19, low + 0.13, z + 0.19), hm["accent"])
-    yaw = {"-z": 0.0, "+x": -90.0, "+z": 180.0, "-x": 90.0}[face]
+    yaw = {"-z": 180.0, "+x": -90.0, "+z": 0.0, "-x": 90.0}[face]  # (a socket's yaw for a face that way: hatch_controls)
     off = {"-z": (0.0, -0.2), "+z": (0.0, 0.2), "-x": (-0.2, 0.0), "+x": (0.2, 0.0)}[face]
     return (x + off[0], low + 0.4, z + off[1]), yaw
 

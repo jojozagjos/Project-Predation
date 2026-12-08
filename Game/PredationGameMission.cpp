@@ -388,12 +388,17 @@ void PredationGame::RegisterMissionCommands()
                                 }
                                 BroadcastSurvey(false, -1);
                             });
-    console.RegisterCommand("terminal_press", "Press a point on the ship's terminal's screen, as a click there does: terminal_press <x> <y> (0-767, 0-455)",
+    console.RegisterCommand("terminal_press", "Press a point on the ship's terminal's screen, as a click there does, or the outpost workshop's: terminal_press <x> <y> [workshop] (0-767, 0-455)",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 3)
                                 {
-                                    m_app->GetConsole().PrintError("usage: terminal_press <x> <y>");
+                                    m_app->GetConsole().PrintError("usage: terminal_press <x> <y> [workshop]");
+                                    return;
+                                }
+                                if (args.size() > 3 && args[3] == "workshop")
+                                {
+                                    PressWorkshop(m_workshop.Hit(std::atoi(args[1].c_str()), std::atoi(args[2].c_str())));
                                     return;
                                 }
                                 PressTerminal(m_shipTerminal.Hit(std::atoi(args[1].c_str()), std::atoi(args[2].c_str())));

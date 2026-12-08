@@ -72,6 +72,8 @@ bool ArmouryRules::LoadFromFile(const std::filesystem::path& file, std::string* 
     m_goods.clear();
     m_upgrades.clear();
     m_parts.clear();
+    m_modules.clear();
+    m_hull.clear();
     if (const auto starting = root.find("starting"); starting != root.end() && starting->is_object())
     {
         for (const auto& [key, count] : starting->items())
@@ -128,6 +130,28 @@ bool ArmouryRules::LoadFromFile(const std::filesystem::path& file, std::string* 
             m_upgrades.push_back(upgrade);
         }
     }
+    if (const auto hull = root.find("hull"); hull != root.end() && hull->is_object())
+    {
+        for (const auto& [key, tier] : hull->items())
+        {
+            m_hull[key] = std::max(tier.get<int>(), 0);
+        }
+    }
+    for (const nlohmann::json& entry : root.value("modules", nlohmann::json::array()))
+    {
+        Module module;
+        module.key = entry.value("key", std::string());
+        module.name = entry.value("name", module.key);
+        module.blurb = entry.value("blurb", std::string());
+        module.cost = std::max(entry.value("cost", int64_t{0}), int64_t{0});
+        module.always = entry.value("always", false);
+        module.raises = entry.value("raises", std::string());
+        module.enables = entry.value("enables", std::string());
+        if (!module.key.empty())
+        {
+            m_modules.push_back(module);
+        }
+    }
     m_wipeFee = std::clamp(root.value("wipe_fee", 0.15f), 0.0f, 1.0f);
     m_wipeFeeMost = std::max(root.value("wipe_fee_most", int64_t{2000}), int64_t{0});
     return true;
@@ -137,6 +161,53 @@ const ArmouryRules::Upgrade* ArmouryRules::FindUpgrade(const std::string& key) c
 {
     const auto it = std::find_if(m_upgrades.begin(), m_upgrades.end(), [&](const Upgrade& u) { return u.key == key; });
     return it != m_upgrades.end() ? &*it : nullptr;
+}
+
+const ArmouryRules::Module* ArmouryRules::FindModule(const std::string& key) const
+{
+    const auto it = std::find_if(m_modules.begin(), m_modules.end(), [&](const Module& m) { return m.key == key; });
+    return it != m_modules.end() ? &*it : nullptr;
+}
+
+std::vector<int> ArmouryRules::YardRange(const std::string& outpost) const
+{
+    // (Its own draws, apart from the shelf's: half of what is not always sold, or so.)
+    Draws draws(outpost + "/yard");
+    std::vector<int> range;
+    for (size_t m = 0; m < m_modules.size(); ++m)
+    {
+        if (draws.Unit() < 0.55f || m_modules[m].always)
+        {
+            range.push_back(static_cast<int>(m));
+        }
+    }
+    return range;
+}
+
+int ArmouryRules::Ceiling(const CampaignState& campaign, const std::string& upgrade) const
+{
+    constexpr int kAny = 99;
+    for (const Module& module : m_modules)
+    {
+        if (module.enables == upgrade && campaign.Modules(module.key) == 0)
+        {
+            return 0;
+        }
+    }
+    const auto hull = m_hull.find(upgrade);
+    if (hull == m_hull.end())
+    {
+        return kAny;
+    }
+    int ceiling = hull->second;
+    for (const Module& module : m_modules)
+    {
+        if (module.raises == upgrade)
+        {
+            ceiling += campaign.Modules(module.key);
+        }
+    }
+    return ceiling;
 }
 
 const ArmouryRules::Part* ArmouryRules::FindPart(const std::string& key) const
@@ -209,6 +280,22 @@ std::string CannotFit(const CampaignState& campaign, const ArmouryRules& rules, 
     {
         return "Fully upgraded";
     }
+    // (Her hull, and the modules in her slots, take it only so far.)
+    if (tier >= rules.Ceiling(campaign, upgrade))
+    {
+        for (const ArmouryRules::Module& module : rules.Modules())
+        {
+            if (module.enables == upgrade)
+            {
+                return "Needs a " + module.name + " fitted";
+            }
+            if (module.raises == upgrade)
+            {
+                return "Needs another " + module.name + " fitted";
+            }
+        }
+        return "Not in this ship";
+    }
     const ArmouryRules::Tier& next = def->tiers[static_cast<size_t>(tier)];
     if (campaign.credits < next.cost)
     {
@@ -257,6 +344,105 @@ bool Fit(CampaignState& campaign, const ArmouryRules& rules, const std::string& 
     }
     ++campaign.upgrades[upgrade];
     return true;
+}
+
+std::string CannotInstall(const CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int slots, int slot,
+                          const std::string& module)
+{
+    const ArmouryRules::Module* def = rules.FindModule(module);
+    if (def == nullptr || slot < 0 || slot >= slots || outpost.empty())
+    {
+        return "Not known";
+    }
+    const std::vector<int> range = rules.YardRange(outpost);
+    if (std::find(range.begin(), range.end(), static_cast<int>(def - rules.Modules().data())) == range.end())
+    {
+        return "Not sold at this yard";
+    }
+    if (slot < static_cast<int>(campaign.modules.size()) && !campaign.modules[static_cast<size_t>(slot)].empty())
+    {
+        return "Something is fitted there";
+    }
+    if (campaign.credits < def->cost)
+    {
+        return "Not enough credits";
+    }
+    return std::string();
+}
+
+bool Install(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int slots, int slot, const std::string& module)
+{
+    if (!CannotInstall(campaign, rules, outpost, slots, slot, module).empty())
+    {
+        return false;
+    }
+    campaign.credits -= rules.FindModule(module)->cost;
+    if (static_cast<int>(campaign.modules.size()) < slots)
+    {
+        campaign.modules.resize(static_cast<size_t>(slots));
+    }
+    campaign.modules[static_cast<size_t>(slot)] = module;
+    return true;
+}
+
+std::string CannotRemove(const CampaignState& campaign, const ArmouryRules& rules, int slot)
+{
+    if (slot < 0 || slot >= static_cast<int>(campaign.modules.size()) || campaign.modules[static_cast<size_t>(slot)].empty())
+    {
+        return "Nothing fitted";
+    }
+    // (Not from under a refit fitted on the strength of it.)
+    CampaignState without = campaign;
+    without.modules[static_cast<size_t>(slot)].clear();
+    for (const auto& [upgrade, tier] : campaign.upgrades)
+    {
+        if (tier > rules.Ceiling(without, upgrade))
+        {
+            const ArmouryRules::Upgrade* def = rules.FindUpgrade(upgrade);
+            return "The " + (def != nullptr ? def->name : upgrade) + " refit needs it";
+        }
+    }
+    return std::string();
+}
+
+bool Remove(CampaignState& campaign, const ArmouryRules& rules, int slot)
+{
+    if (!CannotRemove(campaign, rules, slot).empty())
+    {
+        return false;
+    }
+    std::string& fitted = campaign.modules[static_cast<size_t>(slot)];
+    if (const ArmouryRules::Module* def = rules.FindModule(fitted))
+    {
+        campaign.credits += def->cost / 2;
+    }
+    fitted.clear();
+    return true;
+}
+
+int64_t MoveModules(CampaignState& campaign, const ArmouryRules& rules, int slots)
+{
+    std::vector<std::string> moved;
+    int64_t fetched = 0;
+    for (const std::string& module : campaign.modules)
+    {
+        if (module.empty())
+        {
+            continue;
+        }
+        if (static_cast<int>(moved.size()) < slots)
+        {
+            moved.push_back(module);
+        }
+        else if (const ArmouryRules::Module* def = rules.FindModule(module))
+        {
+            fetched += def->cost / 2;
+        }
+    }
+    moved.resize(static_cast<size_t>(std::max(slots, 0)));
+    campaign.modules = std::move(moved);
+    campaign.credits += fetched;
+    return fetched;
 }
 
 void HandBack(std::map<std::string, int>& stock, const ItemDatabase& items, const WeaponDatabase& weapons, const Inventory& inventory)

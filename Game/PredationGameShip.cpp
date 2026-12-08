@@ -275,8 +275,7 @@ glm::vec3 PredationGame::ShipArrival(uint8_t player, float& yaw) const
             return KestrelStation::Spawn(player);
         }
         const CinePose control = m_ship.HatchControl(1);
-        glm::vec3 out = control.rotation * glm::vec3(0.0f, 0.0f, -1.0f); // (a socket faces its -z)
-        out = glm::normalize(glm::vec3(out.x, 0.0f, out.z));
+        const glm::vec3 out = m_ship.WayOut();
         const glm::vec3 across{-out.z, 0.0f, out.x};
         const float row = static_cast<float>(player / 4);
         const float place = static_cast<float>(player % 4) - 1.5f;

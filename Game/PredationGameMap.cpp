@@ -159,7 +159,10 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     case CampaignAction::BuyGood:
     case CampaignAction::FitUpgrade:
     case CampaignAction::StudySample:
-    case CampaignAction::MakeSupply: return DoTerminalAction(player, action, a, b);
+    case CampaignAction::MakeSupply:
+    case CampaignAction::BuyShip:
+    case CampaignAction::InstallModule:
+    case CampaignAction::RemoveModule: return DoTerminalAction(player, action, a, b);
     default: break;
     }
     const StarSystem* system = CurrentSystem();

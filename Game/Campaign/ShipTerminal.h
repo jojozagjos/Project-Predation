@@ -34,6 +34,10 @@ public:
         // The armoury's stock, and more of it bought at an outpost; the ship's upgrades, fitted at one (Phase 8).
         Stores,
         Refit,
+        // The ship yard (an outpost's workshop): the other ships, one bought with the crew's ship traded in for half what it cost;
+        // and the fitting of her slots with the modules this yard sells.
+        Yard,
+        Fitting,
         Count
     };
     // What everybody sees: the page, its row picked out, and how far down its list is scrolled.
@@ -59,7 +63,10 @@ public:
             Buy,    // value: a good (ArmouryRules::Goods), a pack of it bought into the armoury (at an outpost)
             Fit,    // value: an upgrade (ArmouryRules::Upgrades), its next tier fitted (at an outpost)
             Study,  // value: a row of the hold: one of that sample studied (research: anywhere)
-            Make    // value: a row of the hold: one of that sample made into supplies (the Fabricator upgrade)
+            Make,   // value: a row of the hold: one of that sample made into supplies (the Fabricator upgrade)
+            BuyShip, // value: a row of the yard: that ship bought, the crew's traded in (at an outpost)
+            Install, // value: a slot * kModuleStride + a module (ArmouryRules::Modules): that module put in that slot (at an outpost)
+            Remove   // value: a slot: what is in it taken out (at an outpost)
         };
         Kind kind = Kind::None;
         int value = 0;
@@ -96,6 +103,24 @@ public:
     static bool Fabricates(const std::string& resource, int tier, std::string& stock, int& count);
     // The rules the stores and the refit pages show (none: they are empty).
     void SetArmoury(const ArmouryRules* rules) { m_armoury = rules; }
+    static constexpr int kModuleStride = 32;
+    // A ship the yard sells (ShipKind, which is the world's): what it is, what it costs new, and how many slots she has -- the crew's
+    // own among them, which is how the FITTING page knows hers.
+    struct YardShip
+    {
+        std::string id;
+        std::string name;
+        std::string maker;
+        std::string summary;
+        int64_t price = 0;
+        int slots = 0;
+    };
+    void SetYard(std::vector<YardShip> ships) { m_yard = std::move(ships); }
+    const std::vector<YardShip>& Yard() const { return m_yard; }
+    // How many slots the crew's ship has.
+    int Slots(const CampaignState& campaign) const;
+    // What the crew's ship fetches traded in: half what it cost new.
+    int64_t TradeIn(const CampaignState& campaign) const;
     // Which of its pages it shows, and what it calls itself along its top: the ship's own, or an outpost's workshop out on its landing
     // field with only the stores and the refit (you, 2026-11-29: upgrades at the outpost, outside the ship; FIX 769). All, by default.
     void SetPages(std::vector<Page> pages, std::string title);
@@ -128,6 +153,7 @@ private:
     };
     std::vector<Button> m_buttons;
     const ArmouryRules* m_armoury = nullptr;
+    std::vector<YardShip> m_yard;
     std::vector<Page> m_pages{Page::Contracts, Page::Leads, Page::Debrief, Page::Cargo, Page::Stores, Page::Refit};
     std::string m_title = "SHIP TERMINAL";
 };

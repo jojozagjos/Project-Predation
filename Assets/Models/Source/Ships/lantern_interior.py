@@ -113,8 +113,8 @@ for x in (-1.7, 1.7):
     kit.railing([(x, -24.6), (x, -29.95)], pal)
 s.box("control_post", (1.95, 0.0, -24.35), (2.25, 1.15, -24.05), pal["casing"], bevel=0.02)
 kit.solid((1.95, 0.0, -24.35), (2.25, 1.15, -24.05))
-OUTSIDE = ((2.6, -1.15, -28.8), 0.0)  # lantern_hull.py's post under her chin, facing forward to whoever comes to the ramp
-kit.hatch_controls((2.1, 1.3, -24.02), 180.0, OUTSIDE[0], OUTSIDE[1], (2.9, 1.65, -29.97), 180.0)
+OUTSIDE = ((2.6, -1.15, -28.8), 180.0)  # lantern_hull.py's post under her chin, facing forward to whoever comes to the ramp
+kit.hatch_controls((2.1, 1.3, -24.02), 180.0, OUTSIDE[0], OUTSIDE[1], (2.9, 1.65, -29.97), 0.0)
 kit.entry_kit(terminal=(-H, -H + 0.6, -27.4, -25.8, -90.0), loadout_box=(H - 0.55, H, -28.6, -26.9), loadout_face="x0",
               suit=(H, -25.9, 90.0), locker=(H - 0.46, -24.9, -90.0), ammo=[(-3.2, -29.7, 180.0), (-2.45, -29.7, 180.0)], pal=pal)
 
@@ -123,7 +123,7 @@ kit.entry_kit(terminal=(-H, -H + 0.6, -27.4, -25.8, -90.0), loadout_box=(H - 0.5
 # =========================================================================================================================
 for i, z in enumerate((-18.65, -16.15)):  # (each 2.4 wide: ShipMap kScreenWidth)
     s.socket("briefing_screen_%d" % i, (-H + 0.05, 1.6, z), -90.0)
-kit.nav_table(-2.9, -17.4, -90.0, pal)
+kit.nav_table(-2.9, -17.4, 90.0, pal)
 s.socket("anchor_briefing", (-1.8, 0.0, -14.0))
 kit.briefing_spots(-2.1, -19.2, dx=0.55, dz=0.75, along_z=True)  # (in front of the table, between it and the spine)
 

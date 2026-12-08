@@ -88,21 +88,24 @@ struct ShipKind
     int64_t price = 0;        // new, at a ship yard
     const char* summary = ""; // what it has, as the yard lists it
     bool starter = false;     // laid out by hand (ShipMap's own rooms), not from its model's markers
+    // How many slots she has for modules (MASTER_PLAN, how the game progresses: a frame's compartments, each a module's room
+    // when one is bought for it at a yard -- ArmouryRules::Module, CampaignState::modules). The starter has none.
+    int slots = 0;
 };
 inline constexpr ShipKind kStarterShip{"promise", "MV Halloran's Promise", "the Promise", "Brennan-Holt BH-9 utility hauler", "promise_hull",
-                                       "promise_interior", 0, "One deck. Cockpit, ops room, four bunks, galley, gear room, bay, engine room.", true};
+                                       "promise_interior", 0, "One deck. Cockpit, ops room, four bunks, galley, gear room, bay, engine room. No slots.", true, 0};
 // The later ships, smallest first, each its own shape (MASTER_PLAN, Phase 10; you, 2026-12-08): every one carries the same shuttle in
 // the same sealed bay, but is built round it differently, and has its own way in.
 inline const ShipKind kShipKinds[] = {
     kStarterShip,
-    {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class high-wing freighter", "lantern_hull", "lantern_interior", 15000,
-     "High-wing freighter, two decks. A ramp under the nose into the entry hall; the flight deck over it; the bay aft."},
-    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 tower hauler", "galloway_hull", "galloway_interior", 35000,
-     "Tower hauler. Four holds forward, the bay amidships, a four-deck tower at her stern with the bridge on top; in by a ramp from her port side."},
-    {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 70000,
-     "Twin hull. Quarters in one hull, the working rooms in the other, the bay between; in by a ramp at the port stern."},
-    {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 120000,
-     "Carrier. Engine sponsons, a bridge island, the bay inside a hangar hall; in by two ramps in her belly; two lifts."},
+    {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class high-wing freighter", "lantern_hull", "lantern_interior", 9000,
+     "High-wing freighter, two decks. A ramp under the nose into the entry hall; the flight deck over it; the bay aft.", false, 3},
+    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 tower hauler", "galloway_hull", "galloway_interior", 22000,
+     "Tower hauler. Four holds forward, the bay amidships, a four-deck tower at her stern with the bridge on top; in by a ramp from her port side.", false, 4},
+    {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 45000,
+     "Twin hull. Quarters in one hull, the working rooms in the other, the bay between; in by a ramp at the port stern.", false, 6},
+    {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 90000,
+     "Carrier, five decks. Engine sponsons, a bridge island, galleries over the bay; in by a ramp out of each side; two lifts.", false, 8},
 };
 // A kind by its id, or null.
 const ShipKind* FindShipKind(const std::string& id);
@@ -184,6 +187,8 @@ public:
     // Where its controls are: 0 inside on the wall aft of it; 1 outside on the hull beside it.
     static constexpr int kHatchControls = 2;
     CinePose HatchControl(int which) const;
+    // Out from the ship's way in, level: the way its outside control faces, to whoever comes to it.
+    glm::vec3 WayOut() const;
     // The lamps kept ready for its rooms' ceilings (and its lifts' cars): enough for the biggest ship's (a test).
     static constexpr size_t kCeilingLamps = 320;
 

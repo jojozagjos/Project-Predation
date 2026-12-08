@@ -180,8 +180,6 @@ for sg in (-1.0, 1.0):
         cyl("pod_band", (x, y, pz + length - 1.6), 1.08, 0.22, "z", dark, segments=24)
         glow = "fx_engine_glow_%d" % (1 + k * 2 + (sg > 0))
         s.bell("pod_bell", (x, y, pz + length), 1.3, 0.62, 0.82, hm["nozzle"], dark, glow, hm["engine_glow"], segments=24)
-        cyl("drive2_pod_ring", (x, y, pz + length - 0.7), 1.1, 0.35, "z", dark, segments=24)
-        cyl("drive4_burner_bell", (x, y, pz + length + 1.55), 0.8, 0.6, "z", hm["nozzle"], segments=24, cap=False, radius2=1.0, wall=0.04)
         box("scorch", (x - 1.07, y - 0.2, pz + length - 1.5), (x + 1.07, y + 1.07, pz + length - 0.3), hm["scorch"])
 # The wing's root fairing along her roof.
 kit.slab("wing_root", [(-3.1, WING_Y - 0.02, ROOT[0] - 0.8), (3.1, WING_Y - 0.02, ROOT[0] - 0.8), (3.1, WING_Y - 0.02, ROOT[1] + 1.0),
@@ -225,14 +223,9 @@ kit.slab("spine", [(-1.3, 6.24, -3.0), (1.3, 6.24, -3.0), (1.3, 6.24, 20.0), (-1
 for z in (1.0, 5.0, 9.0, 13.0, 17.0):
     box("spine_clamp", (-1.05, 6.6, z - 0.08), (1.05, 6.98, z + 0.08), dark)
 
-# --- On her back: a mast and a dish; the sensors' fit growing on the wing's root ---------------------------------------------
+# --- On her back: a mast ------------------------------------------------------------------------------------------------------
 box("mast", (-0.08, 6.25, -24.08), (0.08, 8.0, -23.92), dark)
 box("fx_mast_light", (-0.1, 8.0, -24.1), (0.1, 8.15, -23.9), hm["red"])
-box("sensors1_dish_mount", (-0.2, 7.2, -6.0), (0.2, 7.8, -5.6), dark)
-cyl("sensors1_dish", (0.0, 8.2, -5.8), 1.1, 0.16, "y", primary, segments=24, radius2=0.85)
-cyl("sensors1_dish_horn", (0.0, 8.5, -5.8), 0.05, 0.6, "y", dark, segments=8)
-for sg in (-1.0, 1.0):
-    s.plate("sensors3_fin", [(sg * 2.0, 6.25, 6.0), (sg * 2.0, 7.6, 7.2), (sg * 2.0, 7.6, 8.4), (sg * 2.0, 6.25, 9.2)], 0.08, secondary)
 
 glb, blend = s.args()[0], s.args()[1]
 tris = s.finish(glb, blend)

@@ -78,7 +78,6 @@ for sg in (-1.0, 1.0):
         cyl("bell_throat", (hx + dx, 1.3, STERN + 0.2), 0.8, 0.3, "z", dark, segments=24)
         s.bell("bell", (hx + dx, 1.3, STERN + 0.3), 1.6, 0.75, 1.15, hm["nozzle"], dark, "fx_engine_glow_%d" % (k + (2 if sg > 0 else 0)),
                hm["engine_glow"], segments=24)
-        cyl("drive2_ring", (hx + dx, 1.3, STERN + 0.9), 0.95, 0.3, "z", dark, segments=24)
     for side in (-1.0, 1.0):
         x = hx + side * 5.0
         box("scorch", (min(x, x + side * 0.02), 0.0, 38.6), (max(x, x + side * 0.02), 2.8, 41.0), hm["scorch"])
@@ -116,15 +115,11 @@ for sg in (-1.0, 1.0):
 for z0, z1 in ((0.0, 8.6), (9.0, 18.0), (18.4, 28.0)):
     kit.top_plate(6.25, -4.4, -0.3, z0, z1, primary)
     kit.top_plate(6.25, 0.3, 4.4, z0, z1, bare if z0 == 9.0 else primary)
-# On the pod's roof: a mast, a dish, the sensors' fit.
+# On the pod's roof: a mast.
 box("pod_roof", (-5.6, 9.3, -11.6), (5.6, 9.42, -2.4), secondary)
 cyl("mast", (0.0, 11.3, -4.0), 0.12, 4.0, "y", dark, segments=10)
 box("mast_yard", (-1.6, 12.4, -4.08), (1.6, 12.48, -3.92), dark)
 box("fx_mast_light", (-0.1, 13.3, -4.1), (0.1, 13.5, -3.9), hm["white"])
-box("sensors1_dish_mount", (-0.2, 6.25, 14.6), (0.2, 7.0, 15.0), dark)
-cyl("sensors1_dish", (0.0, 7.35, 14.8), 1.3, 0.16, "y", primary, segments=24, radius2=1.0)
-for sg in (-1.0, 1.0):
-    s.plate("sensors3_fin", [(sg * 3.4, 9.42, -10.0), (sg * 3.4, 10.5, -9.0), (sg * 3.4, 10.5, -7.6), (sg * 3.4, 9.42, -6.8)], 0.08, secondary)
 
 # =========================================================================================================================
 # The cross deck joining the hulls and the middle, the corridors under it

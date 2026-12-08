@@ -1111,3 +1111,63 @@ TEST_CASE("Every later ship has what the game works in it, and every room of it 
         }
     }
 }
+
+TEST_CASE("Each ship bought costs more than the last and has more slots for modules", "[ship]")
+{
+    // The slow ladder (MASTER_PLAN, option C): the starter has no slots; every frame after it costs more and has more.
+    REQUIRE(std::size(kShipKinds) >= 2);
+    CHECK(kShipKinds[0].starter);
+    CHECK(kShipKinds[0].price == 0);
+    CHECK(kShipKinds[0].slots == 0);
+    for (size_t i = 1; i < std::size(kShipKinds); ++i)
+    {
+        INFO(kShipKinds[i].id);
+        CHECK_FALSE(kShipKinds[i].starter);
+        CHECK(kShipKinds[i].price > kShipKinds[i - 1].price);
+        CHECK(kShipKinds[i].slots > kShipKinds[i - 1].slots);
+    }
+}
+
+TEST_CASE("Every screen in a later ship faces into a room, and her way in's control out of her", "[ship]")
+{
+    // A fitting faces the way somebody looking at it looks back (its own +z, as the game turns it): a screen on a wall into the
+    // room it is in, and the control by the way in out to whoever comes to it -- not into a wall, nor under her (FIX 949).
+    UseAssets();
+    for (const ShipKind& kind : kShipKinds)
+    {
+        if (kind.starter)
+        {
+            continue;
+        }
+        INFO(kind.id);
+        const std::shared_ptr<ModelAsset> fittings = Vehicles::Load(kind.interiorModel);
+        REQUIRE(fittings != nullptr);
+        const ShipLayout layout = ShipLayout::Read(*fittings);
+        for (const ModelSocket& socket : fittings->sockets)
+        {
+            const bool screen = socket.name == "terminal_screen" || socket.name == "loadout_screen" || socket.name.rfind("briefing_screen_", 0) == 0 ||
+                                socket.name.rfind("panel_", 0) == 0;
+            const glm::vec3 faces = socket.Rotation() * glm::vec3(0.0f, 0.0f, 1.0f);
+            INFO(socket.name);
+            if (screen)
+            {
+                CHECK(layout.RoomAt(socket.position + glm::normalize(glm::vec3(faces.x, 0.0f, faces.z)) * 0.6f) != nullptr);
+            }
+            else if (socket.name == "console")
+            {
+                // The briefing table's front (its own -z) to where the crew stand.
+                glm::vec3 crew{0.0f};
+                for (const ModelSocket& spot : fittings->sockets)
+                {
+                    crew += spot.name.rfind("spawn_", 0) == 0 ? spot.position / 8.0f : glm::vec3(0.0f);
+                }
+                CHECK(glm::dot(socket.Rotation() * glm::vec3(0.0f, 0.0f, -1.0f), crew - socket.position) > 0.0f);
+            }
+            else if (socket.name == "hatch_control_1")
+            {
+                // Out from her: three metres on, nowhere aboard.
+                CHECK_FALSE(layout.Inside(socket.position + glm::normalize(glm::vec3(faces.x, 0.0f, faces.z)) * 3.0f + glm::vec3(0.0f, 1.5f, 0.0f)));
+            }
+        }
+    }
+}

@@ -23,6 +23,14 @@ void PredationGame::LoadArmouryRules()
         PRED_LOG_WARN(Gameplay, "Armoury: {} -- nothing in it, nothing sold, no upgrades", error);
     }
     m_shipTerminal.SetArmoury(&m_armouryRules);
+    // The ships a yard sells, and how many slots each has.
+    std::vector<ShipTerminal::YardShip> yard;
+    for (const ShipKind& kind : kShipKinds)
+    {
+        yard.push_back({kind.id, kind.registered, kind.maker, kind.summary, kind.price, kind.slots});
+    }
+    m_shipTerminal.SetYard(yard);
+    m_workshop.SetYard(std::move(yard));
     m_app->GetFileWatcher().Watch(file, [this](const std::filesystem::path& path)
                                   {
                                       std::string why;
@@ -135,6 +143,65 @@ bool PredationGame::FitUpgrade(uint8_t player, int upgrade)
                                                        def.tiers[static_cast<size_t>(tier - 1)].says);
     entry.time = m_campaign.clock;
     PRED_LOG_INFO(Gameplay, "Player {} fitted {} tier {}", player, def.key, tier);
+    CampaignChanged();
+    return true;
+}
+
+bool PredationGame::BuyShip(uint8_t player, int row)
+{
+    // A ship from the yard (the workshop's SHIP YARD page, its rows kShipKinds' order): the crew's own traded in for half what it cost
+    // new, every refit and as many modules as she has slots for going with them into the new one. Everybody's ship changes with the
+    // campaign's (ApplyShipKind).
+    if (!IsAuthority() || OutpostHere().empty() || row < 0 || row >= static_cast<int>(std::size(kShipKinds)))
+    {
+        return false;
+    }
+    const ShipKind& kind = kShipKinds[static_cast<size_t>(row)];
+    const ShipKind* old = FindShipKind(m_campaign.ship);
+    const int64_t tradeIn = old != nullptr ? old->price / 2 : 0;
+    const int64_t cost = std::max<int64_t>(kind.price - tradeIn, 0);
+    if (kind.id == m_campaign.ship || m_campaign.credits < cost)
+    {
+        return false;
+    }
+    m_campaign.credits -= cost;
+    m_campaign.ship = kind.id;
+    const int64_t sold = Armoury::MoveModules(m_campaign, m_armouryRules, kind.slots);
+    CampaignState::LogEntry& entry = m_campaign.AddLog("refit", "", std::string("Bought the ") + kind.registered,
+                                                       std::string(kind.maker) + ", for " + std::to_string(cost) + " credits" +
+                                                           (tradeIn > 0 ? std::string(" with the old ship traded in.") : std::string(".")));
+    entry.time = m_campaign.clock;
+    PRED_LOG_INFO(Gameplay, "Player {} bought the {} for {} credits ({} traded in, {} for modules she had no room for)", player, kind.id, cost, tradeIn, sold);
+    CampaignChanged();
+    return true;
+}
+
+bool PredationGame::InstallModule(uint8_t player, int slot, int module)
+{
+    // A module this yard sells into an empty slot of the crew's ship (the workshop's FITTING page).
+    const std::string outpost = OutpostHere();
+    const ShipKind* ship = FindShipKind(m_campaign.ship);
+    if (!IsAuthority() || outpost.empty() || ship == nullptr || module < 0 || module >= static_cast<int>(m_armouryRules.Modules().size()))
+    {
+        return false;
+    }
+    const ArmouryRules::Module& def = m_armouryRules.Modules()[static_cast<size_t>(module)];
+    if (!Armoury::Install(m_campaign, m_armouryRules, outpost, ship->slots, slot, def.key))
+    {
+        return false;
+    }
+    PRED_LOG_INFO(Gameplay, "Player {} fitted a {} in slot {} for {} credits", player, def.key, slot + 1, def.cost);
+    CampaignChanged();
+    return true;
+}
+
+bool PredationGame::RemoveModule(uint8_t player, int slot)
+{
+    if (!IsAuthority() || OutpostHere().empty() || !Armoury::Remove(m_campaign, m_armouryRules, slot))
+    {
+        return false;
+    }
+    PRED_LOG_INFO(Gameplay, "Player {} took out the module in slot {}", player, slot + 1);
     CampaignChanged();
     return true;
 }

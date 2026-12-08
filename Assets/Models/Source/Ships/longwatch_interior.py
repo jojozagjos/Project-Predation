@@ -122,7 +122,7 @@ s.socket("anchor_cockpit", (0.0, 2 * D, -6.5))
 # The briefing hall: the screens on its forward wall, the table, its front aft
 # =========================================================================================================================
 for i, x in enumerate((-3.0, 3.0)):
-    s.socket("briefing_screen_%d" % i, (x, 1.6, -11.95), 180.0)
+    s.socket("briefing_screen_%d" % i, (x, 1.6, -11.95), 0.0)
 kit.nav_table(0.0, -7.0, 180.0, pal)
 s.socket("anchor_briefing", (0.0, 0.0, 0.5))
 kit.briefing_spots(-1.5, -4.6, dx=1.0, dz=0.9)
@@ -134,7 +134,7 @@ for x in (RAMP[0] - 0.05, RAMP[1] + 0.05):
     kit.railing([(x, RAMP[2] + 0.05), (x, RAMP[3] - 0.05)], pal)
 s.box("control_post", (-13.3, 0.0, 35.45), (-13.0, 1.15, 35.75), pal["casing"], bevel=0.02)
 kit.solid((-13.3, 0.0, 35.45), (-13.0, 1.15, 35.75))
-OUTSIDE = ((-12.0, -1.15, 41.6), 180.0)  # longwatch_hull.py's post under her port stern, facing aft to whoever comes to the ramp
+OUTSIDE = ((-12.0, -1.15, 41.6), 0.0)  # longwatch_hull.py's post under her port stern, facing aft to whoever comes to the ramp
 kit.hatch_controls((-13.15, 1.3, 35.43), 0.0, OUTSIDE[0], OUTSIDE[1], (-IN - 0.03, 1.65, 37.0), 90.0)
 kit.entry_kit(terminal=(-OUT, -OUT + 0.6, 31.0, 32.6, -90.0), loadout_box=(-OUT, -OUT + 0.55, 33.2, 34.9), loadout_face="x1",
               suit=(-OUT, 35.6, -90.0), locker=(-OUT + 0.46, 36.6, 90.0), ammo=[(-11.0, 39.6, 90.0), (-11.0, 40.35, 90.0)], pal=pal)

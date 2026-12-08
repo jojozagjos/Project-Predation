@@ -40,25 +40,40 @@ then the AI and the creatures fully, then what is out in space, then more featur
 harder) -> the shuttle down -> do the job on site, taking samples and salvage -> back aboard -> sell, claim and restock at an
 outpost -> refit -> go farther.
 
-**How the crew gets better (my pick, you said decide):** two ladders, one fast and one slow.
-1. **Refits -- the fast ladder.** Drive, sensors, hold, shuttle, webbing, tracker (Phase 8's REFIT, fitted at outposts). A tier
-   every contract or two. Refits belong to the crew, not the hull: **buying a new ship keeps every refit** (fitted into the new
-   one at the yard), so nothing earned is ever lost.
-2. **Ships -- the slow ladder.** A new hull is the big goal between them, bought at a ship yard (an outpost district) with
-   credits, the old ship traded in for part of its price. Every ship does the same job -- the crew's home and the shuttle's
-   carrier -- but each class is bigger and does it better:
-   - **a higher ceiling on refits:** each hull takes the drive, sensors and hold only so far (the starter stops at tier 2 of the
-     drive), so the farthest, best-paying stars need a better ship;
-   - **rooms that do something:** the gear room at the hatch, a medbay (the crew patched up to full aboard), a workshop (with the
-     items phase), a bigger armoury and hold;
-   - **short routes, however big:** the terminal and the locker by the way in, lifts where there are decks.
-   You will usually refit the ship you have first; a new one comes after a good stretch of contracts.
-3. **No building your own ship.** Ships are designed classes: each is laid out to be good to live in, and the same classes are
-   the wrecks and derelicts you will explore later (Phase 11B), which a home-built ship would never be. What you make your own
-   instead: **the paint** -- every ship takes the same colour design (a main colour, a second and an accent: the campaign's), so a
-   paint shop at the yard can change it later -- the refits that show on the hull (engines, dish, arrays), and later its name.
-4. **The old idea of one ship growing by added sections is dropped** for this: a ship is changed by refits; a bigger one is
-   bought.
+**How the crew gets better (you, 2026-12-08: option C -- frames with module slots; the set ships were cool but not convenient,
+and the Lantern looked like an aeroplane, not a spaceship).** Two ladders:
+1. **Refits -- the fast ladder** (as now): drive, sensors, hold, shuttle, webbing, tracker, lamp, medbay, fabricator, fitted at an
+   outpost's workshop a tier at a time. They belong to the crew and go with them into every ship.
+2. **Frames and modules -- the slow ladder.** At an outpost's ship yard (the workshop kiosk's SHIP YARD and FITTING pages):
+   - **A frame** is a ship bought whole: its **core** laid out by us to be convenient (the way in with the gear room, terminal and
+     loadout locker right by it, the bay, the cockpit, the briefing room, short routes, lifts where there are decks) and a number of
+     **slots** -- compartments along her that stand empty and sealed until something is fitted in them. Every frame is a
+     spaceship (thrusters, radiators, legs; no wings, tails or aircraft engines), each its own shape, the same paint and the same
+     worn kit. The old one is traded in for half what it cost.
+     0. *MV Halloran's Promise* -- the starter, no slots: refits only. The worst ship.
+     1. *CSV Corwin's Lantern* -- the small frame, 3 slots (made again as a spaceship).
+     2. *MV Galloway Star* -- 4 slots.
+     3. *ESV Long Watch* -- 6 slots.
+     4. *CHV Atlas Benedict* -- the command ship, 8 slots: the only one that carries everything at once.
+   - **A module** is bought for a slot: it becomes the room there (its own fittings) **and** a part on her outside at that slot (a
+     thruster pod, a dish, cargo doors...), so two ships of the same frame look different. Moved into the new frame when one is
+     bought (any that do not fit sold back for half); taken out again for half its price, unless a refit fitted needs it.
+   - **Modules are what let the refits go further:** every ship's own hull takes the drive to tier 2, the sensors to 1, the hold to 1;
+     - *Drive section*: the drive a tier further (two of them for tier 4); outside, a thruster pod.
+     - *Sensor suite*: the sensors a tier further (two for tier 3); outside, a dish.
+     - *Cargo hold*: the hold a tier further (two for tier 3); outside, cargo doors.
+     - *Medbay*: the Medical bay refit can be fitted.
+     - *Workshop*: the Fabricator refit can be fitted.
+     Everything at once is 8 modules -- only the command ship; every smaller frame is a choice.
+   - **Each outpost's yard sells its own range** (you, 2026-12-08: no blueprints -- an outpost that builds a module already knows
+     how): the drive section and the cargo hold at every one, the rest at some (the same every visit), so the one wanted is found by
+     travelling. More kinds later (lab, armoury, quarters -- with the items phase). Parts found on sites stay in the refits' tiers.
+3. **Building and swapping modules only at an outpost** (you, 2026-12-08), space-station outposts too when there are any; paint
+   at the yard later.
+
+**Building it, in order:** (1) the rules -- modules, slots in the campaign, ceilings from modules, the yard and fitting pages,
+tests; (2) slots in the frames' models and the modules' rooms and outside parts, built in Blender and put in by the game; (3) each
+frame made again round a convenient core, as a spaceship -- the Lantern first; (4) the old FIX 941-948 ships' side rooms become slots.
 
 ---
 
@@ -621,25 +636,13 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   door, you 2026-12-07.)
   - ✅ *Its back door worked by hand (you, 2026-12-07; FIX 930, 935):* the ramp at the back is opened and shut by the crew, not by itself -- a
     control by it inside, and outside the ramp itself (no button on the hull) -- and the shuttle will not take off from a site, nor leave the ship, until it is shut.
-- **The later ships, each its own shape (you, 2026-12-08: the first tries were the starter reskinned -- every ship a different
-  shape, growing bigger and better, the shuttle and the briefing room somewhere else in each, a different way in, no more
-  sci-fi than the starter, worn the same, original; nothing inside that is only decoration).** Every one carries the same
-  shuttle in the same sealed bay, but the ship is built round it differently. Smallest first:
-  1. **MV Halloran's Promise** (the starter, 48 m): one deck in a line -- cockpit, ops room, bunks, bay, engines; in by the side
-     hatch and its fold-out stair.
-  2. **CSV Corwin's Lantern -- the high-wing freighter** (about 64 m, wings 44 m across): a fat two-deck fuselage under one long
-     high wing with an engine pod under each half, a tall tail; the flight deck up in the nose over the entry hall; the bay at
-     the back. In by a **ramp under the nose**, straight into the entry hall with the terminal and the lockers.
-  3. **MV Galloway Star -- the tower hauler** (about 100 m): a long low hull with a four-deck tower at its stern, the bridge on
-     top looking forward over the length of her; the bay amidships in the long hull, four holds ahead of it. In by a **ramp
-     from her port side** at the foot of the tower. A lift and a stair up the tower.
-  4. **ESV Long Watch -- the twin hull** (about 90 m long, 44 m across): two long hulls joined by a broad middle section, the
-     bay between the hulls, the command pod raised on top of the middle. In by a **ramp at the back of the port hull**. Quarters
-     in one hull, the working rooms in the other, the briefing hall in the middle.
-  5. **CHV Atlas Benedict -- the carrier** (about 120 m long, 60 m across): a great slab of a hull with engine sponsons down her
-     sides and an island on top to starboard with the bridge; the bay amidships with galleries over it looking down into it. In by **two wide ramps**, one
-     swinging out from each side aft of the bay. Two lifts (the island's, and one in her middle).
-  The pads grow with her (ShipSpec::kLargestShip), Kestrel's too.
+- ✅ **The later ships, each its own shape (FIX 941-948)** -- built as set ships first: the Lantern (high-wing freighter), the
+  Galloway Star (tower hauler), the Long Watch (twin hull), the Atlas Benedict (carrier), each with its own way in. **Now frames**
+  (you, 2026-12-08, option C -- "How the game progresses" at the top): the starter has no slots; the Lantern 3, the Galloway 4, the
+  Long Watch 6, the Atlas 8. To do: their side rooms made slots, each frame's core made convenient, and the **Lantern made again as a
+  spaceship** -- it read as a cargo aeroplane (wings, tail, engines under the wings). The refit-tier parts on the later hulls
+  (dishes, fins, rings) are gone: on a frame, what is on her outside comes from her modules; only the starter still shows her
+  refits. The pads grow with her (ShipSpec::kLargestShip), Kestrel's too.
 - **Big ships, never inconvenient (you, 2026-12-07):** later ships get very big, but never tiresome to live in -- short routes
   between the rooms used most (cockpit, gear room, bay), lifts and ladders where there are decks, the contract terminal and
   the gear locker near the boarding hatch, nothing that needs a long walk every trip.

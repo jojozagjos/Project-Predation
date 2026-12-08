@@ -194,7 +194,7 @@ kit.legs([(-10.5, -56.0), (10.5, -56.0), (-10.5, -28.0), (10.5, -28.0), (-10.5, 
 with kit.raised(D):
     for i, z in enumerate((6.6, 9.4)):  # (each 2.4 wide: ShipMap kScreenWidth)
         s.socket("briefing_screen_%d" % i, (HW - 0.05, 1.6, z), 90.0)
-    kit.nav_table(11.0, 8.0, 90.0, pal)
+    kit.nav_table(11.0, 8.0, -90.0, pal)
     kit.briefing_spots(8.6, 6.8, dx=0.6, dz=0.8, along_z=True)
 s.socket("anchor_briefing", (7.0, D, 16.5))
 

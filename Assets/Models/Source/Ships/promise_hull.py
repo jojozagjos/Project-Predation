@@ -259,8 +259,8 @@ for sgn in (-1.0, 1.0):
 s.box("scorch", (-3.92, 0.0, 23.8), (-3.9, 2.6, STERN_FACE), scorch)
 s.box("scorch", (3.9, 0.0, 23.8), (3.92, 2.6, STERN_FACE), scorch)
 
-# The drive as it is upgraded: two small thrusters low either side (tiers 0 and 1); nacelles on pylons off the bay's sides (2 up);
-# and those bigger again with an afterburner ring (4 up).
+# The drive as it is refitted (the starter has no slots: her refits are what show): two small thrusters low either side (tiers
+# 0 and 1); nacelles on pylons off the bay's sides (2, as far as her hull takes it).
 for sgn in (-1.0, 1.0):
     s.thruster("drivelt2_thruster", (sgn * 2.55, 0.9, STERN_FACE + 1.6), 0.55, 1.65, secondary, frame, nozzle, frame,
                "drivelt2_fx_engine_glow_%d" % (1 if sgn < 0 else 2), engine_glow, segments=16)
@@ -274,8 +274,6 @@ for sgn in (-1.0, 1.0):
             o["placed"] = 1
     s.box("drive2_nacelle_band", (nx - 1.25, 1.25, 17.2), (nx + 1.25, 3.75, 17.6), accent)
     s.bell("drive2_nacelle_bell", (nx, 2.5, 23.4), 1.6, 0.75, 1.0, nozzle, frame, "drive2_fx_engine_glow_%d" % (3 if sgn < 0 else 4), engine_glow)
-    s.cyl("drive4_burner_ring", (nx, 2.5, 25.15), 1.08, 0.22, "z", frame, segments=20)
-    s.cyl("drive4_burner_bell", (nx, 2.5, 25.7), 1.0, 0.9, "z", nozzle, segments=20, cap=False, radius2=1.25, wall=0.04)
 
 # --- Lift jets: four under the belly, a pair under the cockpit and a pair under the engine section, that hold her up off a pad
 # (fx_lift_glow: lit by how hard they push, ShipMap::SetLift). Scorched round, as everything under her is.
@@ -287,13 +285,10 @@ for i, (jx, jz) in enumerate(LIFT_JETS):
     s.cyl("fx_lift_glow_%d" % i, (jx, -1.235, jz), 0.3, 0.02, "y", engine_glow, segments=16)
     s.box("scorch", (jx - 0.9, -1.008, jz - 0.9), (jx + 0.9, -0.99, jz + 0.9), scorch)
 
-# --- Sensors: a dish on the bay's roof (1 up), arrays out on booms either side of it (3 up) ---------------------------------
+# --- Sensors: a dish on the bay's roof (tier 1, as far as her hull takes it) -----------------------------------------------
 s.box("sensors1_dish_mount", (-0.25, 6.22, 9.6), (0.25, 7.1, 10.1), frame)
 s.cyl("sensors1_dish", (0.0, 7.6, 9.85), 1.4, 0.18, "y", secondary, segments=24, radius2=1.1)
 s.cyl("sensors1_dish_horn", (0.0, 8.0, 9.85), 0.06, 0.8, "y", frame, segments=8)
-for sgn in (-1.0, 1.0):
-    s.box("sensors3_array_boom", (min(sgn * 5.97, sgn * 8.6), 3.6, 14.0), (max(sgn * 5.97, sgn * 8.6), 3.75, 14.2), frame)
-    s.box("sensors3_array", (sgn * 8.55 - 0.15, 2.4, 13.4), (sgn * 8.55 + 0.15, 5.0, 14.8), secondary, bevel=0.03)
 
 # --- Lights: red to port, green to starboard, white at the tail; amber floods over the boarding door ------------------------
 s.box("fx_nav_port", (-6.17, 5.4, 3.55), (-5.97, 5.6, 3.75), red)

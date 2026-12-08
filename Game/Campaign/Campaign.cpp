@@ -66,7 +66,7 @@ std::map<std::string, T> ReadMap(const nlohmann::json& object, const char* key)
 // The keys this version reads; everything else at the top level is kept in `extra`.
 const std::set<std::string>& KnownKeys()
 {
-    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship",     "components",
+    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "components",
                                              "upgrades", "colors",  "location",      "travel", "known",   "regionChanges",
                                              "log",     "nextLogId", "story",        "storyComplete", "cargo",     "stock",  "studied", "plan",
                                              "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned"};
@@ -157,6 +157,11 @@ CampaignState::Contract* CampaignState::FindContract(uint32_t id)
     return nullptr;
 }
 
+int CampaignState::Modules(const std::string& key) const
+{
+    return static_cast<int>(std::count(modules.begin(), modules.end(), key));
+}
+
 nlohmann::json CampaignState::ToJson() const
 {
     nlohmann::json out = extra.is_object() ? extra : nlohmann::json::object();
@@ -168,6 +173,7 @@ nlohmann::json CampaignState::ToJson() const
     out["played"] = played;
     out["credits"] = credits;
     out["ship"] = ship;
+    out["modules"] = modules;
     out["components"] = components;
     out["stock"] = stock;
     out["studied"] = studied;
@@ -253,6 +259,13 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         state.played = json.value("played", 0.0);
         state.credits = json.value("credits", int64_t{0});
         state.ship = json.value("ship", std::string("promise"));
+        if (json.contains("modules") && json["modules"].is_array())
+        {
+            for (const nlohmann::json& module : json["modules"])
+            {
+                state.modules.push_back(module.is_string() ? module.get<std::string>() : std::string());
+            }
+        }
         state.components = ReadMap<int>(json, "components");
         state.stock = ReadMap<int>(json, "stock");
         state.studied = ReadMap<int>(json, "studied");

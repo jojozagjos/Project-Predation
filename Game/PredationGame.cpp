@@ -1106,6 +1106,18 @@ void PredationGame::ApplyShipKind(const std::string& id)
         m_lookYaw = m_ship.SpawnYaw();
         m_player.State().yaw = m_lookYaw;
     }
+    else if (m_map == MapChoice::Ship && ShipLanded())
+    {
+        // Bought at a yard, standing out on the pad: anybody where the new one now stands is out by her way in instead.
+        const glm::vec3 local = m_player.State().position - ShipSpec::kOrigin;
+        if (local.x > ShipSpec::kLargestShip.x && local.x < ShipSpec::kLargestShip.z && local.z > ShipSpec::kLargestShip.y && local.z < ShipSpec::kLargestShip.w)
+        {
+            float yaw = 0.0f;
+            m_player.Teleport(ShipArrival(LocalPlayerId(), yaw));
+            m_lookYaw = yaw;
+            m_player.State().yaw = yaw;
+        }
+    }
     RequestNavRebuild();
     PRED_LOG_INFO(Gameplay, "The ship is now the {} ({})", kind->registered, kind->id);
 }

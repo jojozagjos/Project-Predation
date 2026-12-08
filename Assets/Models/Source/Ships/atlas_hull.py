@@ -140,7 +140,7 @@ box("window_mullion", (9.3, 4 * D + 0.9, ISLAND_FRONT - 0.08), (9.9, 4 * D + 2.3
 box("visor", (IN4 + 0.4, 4 * D + 2.5, ISLAND_FRONT - 0.8), (OUT - 0.2, 4 * D + 2.65, ISLAND_FRONT + 0.02), secondary, bevel=0.03)
 for zf, x0, x1, y0, y1 in p.AFTWARD:
     box("stage_fx_glass", (x0, y0, BRIDGE_BACK - 0.04), (x1, y1, BRIDGE_BACK - 0.02), glass)
-# Its sides plated, the crew's colour round it at the bridge's floor; on its roofs the mast, a dish, the sensors' fit.
+# Its sides plated, the crew's colour round it at the bridge's floor; on its roofs the mast.
 for z0, z1 in ((ISLAND_FRONT + 0.4, -7.2), (-4.8, ISLAND_BACK - 0.4)):
     kit.side_plate(OUT, 9.4, 10.8, z0, z1, primary if z0 < -8 else patch, 0.012)
 kit.side_plate(OUT, 11.95, 12.2, ISLAND_FRONT + 0.2, ISLAND_BACK - 0.2, accent, 0.03, name="belt")
@@ -151,10 +151,6 @@ cyl("mast", (9.0, 17.3, -9.0), 0.14, 4.4, "y", dark, segments=10)
 for y in (16.6, 18.2):
     box("mast_yard", (7.4, y, -9.08), (10.6, y + 0.08, -8.92), dark)
 box("fx_mast_light", (8.9, 19.5, -9.1), (9.1, 19.7, -8.9), hm["white"])
-box("sensors1_dish_mount", (7.8, 12.42, -1.2), (8.2, 13.2, -0.8), dark)
-cyl("sensors1_dish", (8.0, 13.55, -1.0), 1.5, 0.16, "y", primary, segments=24, radius2=1.1)
-for x in (4.2, 12.0):
-    s.plate("sensors3_fin", [(x, 15.22, -12.5), (x, 16.4, -11.5), (x, 16.4, -9.8), (x, 15.22, -9.0)], 0.08, secondary)
 
 # =========================================================================================================================
 # The engine sponsons, out either side aft on swept pylons; two drives in each
@@ -183,7 +179,6 @@ for sg in (-1.0, 1.0):
         cyl("bell_throat", (x, NY, 44.5), 0.9, 0.3, "z", dark, segments=24)
         s.bell("bell", (x, NY, 44.6), 2.0, 0.85, 1.3, hm["nozzle"], dark, "fx_engine_glow_%d" % (k + (2 if sg > 0 else 0)), hm["engine_glow"],
                segments=26)
-        cyl("drive2_ring", (x, NY, 45.2), 1.0, 0.3, "z", dark, segments=24)
     box("fx_nav_port" if sg < 0 else "fx_nav_starboard", (ox - 0.1, NY + 2.4, 39.5), (ox + 0.1, NY + 2.6, 39.9), hm["red"] if sg < 0 else hm["green"])
 
 # Her stern: a plate across it, the tail light.

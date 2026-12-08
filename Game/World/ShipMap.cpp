@@ -2431,6 +2431,13 @@ CinePose ShipMap::HatchControl(int which) const
     return Fitting("hatch_control_" + std::to_string(std::clamp(which, 0, kHatchControls - 1)));
 }
 
+glm::vec3 ShipMap::WayOut() const
+{
+    // (A fitting faces along its +z, as it stands in the game: its Blender empty's yaw turned into the game's frame.)
+    const glm::vec3 faces = HatchControl(1).rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+    return glm::normalize(glm::vec3(faces.x, 0.0f, faces.z) + glm::vec3(1e-6f, 0.0f, 0.0f));
+}
+
 CinePose ShipMap::Helm() const
 {
     return Fitting("helm");

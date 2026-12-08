@@ -51,49 +51,86 @@ MeshData ScreenQuad(float w, float h)
 
 CinePose PredationGame::WorkshopPose() const
 {
-    // Beside the walkway from the stair's foot, a little along it from where the crew stands coming out (KestrelStation::Spawn), its
-    // screen turned to the walkway (+z) at a height to read standing.
+    // The Promise's: beside the walkway from the stair's foot, a little along it from where the crew stands coming out
+    // (KestrelStation::Spawn), its screen turned to the walkway (+z) at a height to read standing.
     CinePose pose;
-    pose.position = ShipMap::ToWorld({-12.6f, KestrelStation::kSlabTop + 1.32f, KestrelStation::kCrossFrom - 0.55f});
-    pose.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    if (ShipMap::Kind().starter || ShipMap::Layout() == nullptr)
+    {
+        pose.position = ShipMap::ToWorld({-12.6f, KestrelStation::kSlabTop + 1.32f, KestrelStation::kCrossFrom - 0.55f});
+        pose.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        return pose;
+    }
+    // A later ship's: out from her way in, to the side of where the crew stands coming out (ShipArrival) away from her ramp, its screen
+    // turned to them.
+    const CinePose control = m_ship.HatchControl(1);
+    const glm::vec3 out = m_ship.WayOut();
+    const glm::vec3 across{-out.z, 0.0f, out.x};
+    float side = 1.0f;
+    float nearest = 1e9f;
+    for (const ShipLayout::Ramp& ramp : ShipMap::Layout()->ramps)
+    {
+        const glm::vec3 middle = ShipMap::ToWorld(ramp.hinge + ramp.down * (ramp.length * 0.5f));
+        const float far = glm::distance(glm::vec2(middle.x, middle.z), glm::vec2(control.position.x, control.position.z));
+        if (far < nearest)
+        {
+            nearest = far;
+            side = glm::dot(middle - control.position, across) > 0.0f ? -1.0f : 1.0f;
+        }
+    }
+    pose.position = control.position + out * 3.5f + across * (side * 3.6f);
+    pose.position.y = ShipMap::ToWorld({0.0f, KestrelStation::kSlabTop + 1.32f, 0.0f}).y;
+    const glm::vec3 faces = -across * side;
+    pose.rotation = glm::angleAxis(std::atan2(faces.x, faces.z), glm::vec3(0.0f, 1.0f, 0.0f));
     return pose;
+}
+
+void PredationGame::PlaceWorkshop()
+{
+    // Its post, the band round it and its head behind the screen (BuildWorkshop's order), and the screen, where the ship's kind puts it.
+    const CinePose at = WorkshopPose();
+    const glm::vec3 foot = at.position - glm::vec3(0.0f, 1.32f, 0.0f);
+    const glm::vec3 places[] = {foot + at.rotation * glm::vec3(0.0f, 0.5f, -0.12f), foot + at.rotation * glm::vec3(0.0f, 0.82f, -0.12f),
+                                at.position + at.rotation * glm::vec3(0.0f, 0.0f, -0.056f)};
+    for (size_t i = 0; i < m_workshopParts.size() && i < std::size(places); ++i)
+    {
+        if (Transform* transform = m_scene.GetTransform(m_workshopParts[i]))
+        {
+            transform->position = places[i];
+            transform->rotation = i == 2 ? ScreenTurn(at) : at.rotation;
+        }
+    }
+    if (Transform* transform = m_scene.GetTransform(m_workshopScreen))
+    {
+        transform->position = at.position;
+        transform->rotation = ScreenTurn(at);
+    }
+    m_workshopPlacedFor = ShipMap::Kind().id;
+    PRED_LOG_DEBUG(Gameplay, "Outpost workshop by the {}: at {:.1f} {:.1f} {:.1f}", m_workshopPlacedFor, at.position.x, at.position.y, at.position.z);
 }
 
 void PredationGame::BuildWorkshop()
 {
     MeshLibrary& meshes = m_app->GetMeshes();
-    const CinePose at = WorkshopPose();
     if (!m_workshopTexture.IsValid())
     {
         m_workshopTexture = m_app->GetTextures().CreateDynamic(ShipTerminal::kWide, ShipTerminal::kHigh, "outpost_workshop");
     }
     m_workshop.SetArmoury(&m_armouryRules);
-    m_workshop.SetPages({ShipTerminal::Page::Stores, ShipTerminal::Page::Refit}, "OUTPOST WORKSHOP");
+    m_workshop.SetPages({ShipTerminal::Page::Stores, ShipTerminal::Page::Refit, ShipTerminal::Page::Yard, ShipTerminal::Page::Fitting}, "OUTPOST WORKSHOP");
     m_workshopView = {ShipTerminal::Page::Refit, 0, 0};
-    // Its post, standing on the slab, and its head round the screen, tipped back a little to be read.
-    const glm::vec3 foot = at.position - glm::vec3(0.0f, 1.32f, 0.0f);
+    // Its post, standing on the slab, a band round it, and its head round the screen (put where they stand by PlaceWorkshop).
     const Material casing = Material::Metal({0.16f, 0.17f, 0.18f}, 0.45f);
     const Material accent = Material::Diffuse({0.78f, 0.52f, 0.14f}, 0.6f);
-    Transform post;
-    post.position = foot + glm::vec3(0.0f, 0.5f, -0.12f);
-    m_workshopParts.push_back(m_scene.CreateMeshEntity("outpost_workshop_post", post, meshes.Upload(Primitives::Box({0.34f, 1.0f, 0.26f}), "outpost_workshop_post"), casing));
-    Transform stripe = post;
-    stripe.position = foot + glm::vec3(0.0f, 0.82f, -0.12f);
-    m_workshopParts.push_back(m_scene.CreateMeshEntity("outpost_workshop_stripe", stripe, meshes.Upload(Primitives::Box({0.35f, 0.06f, 0.27f}), "outpost_workshop_stripe"), accent));
-    Transform head;
-    // (Behind its screen: the screen faces +z, along the walkway.)
-    head.position = at.position + glm::vec3(0.0f, 0.0f, -0.056f);
-    head.rotation = ScreenTurn(at);
-    m_workshopParts.push_back(m_scene.CreateMeshEntity("outpost_workshop_head", head,
+    const Transform placed;
+    m_workshopParts.push_back(m_scene.CreateMeshEntity("outpost_workshop_post", placed, meshes.Upload(Primitives::Box({0.34f, 1.0f, 0.26f}), "outpost_workshop_post"), casing));
+    m_workshopParts.push_back(m_scene.CreateMeshEntity("outpost_workshop_stripe", placed, meshes.Upload(Primitives::Box({0.35f, 0.06f, 0.27f}), "outpost_workshop_stripe"), accent));
+    m_workshopParts.push_back(m_scene.CreateMeshEntity("outpost_workshop_head", placed,
                                                        meshes.Upload(Primitives::Box({kScreenWide + 0.1f, kScreenHigh + 0.1f, 0.1f}), "outpost_workshop_head"), casing));
-    Transform screen;
-    screen.position = at.position;
-    screen.rotation = ScreenTurn(at);
     Material picture = Material::Diffuse(glm::vec3(1.0f), 0.35f);
     picture.baseColorTexture = m_workshopTexture;
     picture.emissive = glm::vec3(1.1f);
     picture.emissiveTextured = true;
-    m_workshopScreen = m_scene.CreateMeshEntity("outpost_workshop_screen", screen, meshes.Upload(ScreenQuad(kScreenWide, kScreenHigh), "outpost_workshop_screen"), picture);
+    m_workshopScreen = m_scene.CreateMeshEntity("outpost_workshop_screen", placed, meshes.Upload(ScreenQuad(kScreenWide, kScreenHigh), "outpost_workshop_screen"), picture);
     for (const Entity part : m_workshopParts)
     {
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(part))
@@ -116,6 +153,7 @@ void PredationGame::BuildWorkshop()
     interactable.range = 2.4f;
     interactable.enabled = false;
     m_interactions.Register(interactable);
+    PlaceWorkshop();
     m_workshopDirty = true;
 }
 
@@ -142,6 +180,11 @@ void PredationGame::UpdateWorkshop(float dt)
     if (!m_workshopScreen.IsValid())
     {
         return;
+    }
+    // Beside the way in of whichever ship the crew has.
+    if (m_workshopPlacedFor != ShipMap::Kind().id)
+    {
+        PlaceWorkshop();
     }
     // There, and usable, only at an outpost.
     const bool here = WorkshopHere();
@@ -226,6 +269,11 @@ void PredationGame::PressWorkshop(const ShipTerminal::Press& press)
         break;
     case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value); break;
     case Kind::Fit: AskCampaign(CampaignAction::FitUpgrade, press.value); break;
+    case Kind::BuyShip: AskCampaign(CampaignAction::BuyShip, press.value); break;
+    case Kind::Install:
+        AskCampaign(CampaignAction::InstallModule, press.value / ShipTerminal::kModuleStride, press.value % ShipTerminal::kModuleStride);
+        break;
+    case Kind::Remove: AskCampaign(CampaignAction::RemoveModule, press.value); break;
     default: break; // (Nothing else is on its pages.)
     }
     PlayNamed("UI/confirm", m_renderEye, 0.45f, 1.25f, false);

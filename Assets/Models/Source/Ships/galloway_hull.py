@@ -141,20 +141,16 @@ for sg in (-1.0, 1.0):
             kit.side_plate(W, 9.6, 11.6, z0, z1, primary, 0.012)
     kit.side_plate(sg * W, 8.75, 9.0, 19.4, 35.8, accent, 0.03, name="belt")
 kit.end_plate(36.0, -5.6, 5.6, 6.6, 11.6, secondary)
-# On its roof: the mast, a dish, the sensors' fit, two stacks.
+# On its roof: the mast and two stacks.
 box("tower_roof", (-5.8, 12.3, 19.9), (5.8, 12.45, 35.5), secondary)
 cyl("mast", (0.0, 14.6, 24.5), 0.12, 4.4, "y", dark, segments=10)
 for y in (14.0, 15.6):
     box("mast_yard", (-1.4, y, 24.42), (1.4, y + 0.08, 24.58), dark)
 box("fx_mast_light", (-0.1, 16.8, 24.4), (0.1, 17.0, 24.6), hm["white"])
-box("sensors1_dish_mount", (-0.2, 12.45, 30.3), (0.2, 13.2, 30.7), dark)
-cyl("sensors1_dish", (0.0, 13.55, 30.5), 1.2, 0.16, "y", primary, segments=24, radius2=0.9)
 for x in (-3.4, 3.4):
     cyl("stack", (x, 13.9, 32.5), 0.55, 3.0, "y", secondary, segments=18)
     cyl("stack_band", (x, 14.9, 32.5), 0.57, 0.3, "y", accent, segments=18)
     cyl("stack_top", (x, 15.45, 32.5), 0.6, 0.12, "y", dark, segments=18)
-for sg in (-1.0, 1.0):
-    s.plate("sensors3_fin", [(sg * 4.8, 12.45, 21.5), (sg * 4.8, 13.6, 22.5), (sg * 4.8, 13.6, 23.9), (sg * 4.8, 12.45, 24.7)], 0.08, secondary)
 
 # =========================================================================================================================
 # Underneath: the ramp's opening and its control, the bay's floor doors, the lift jets
@@ -185,7 +181,6 @@ box("thrust_plate", (-5.4, 0.0, STERN - 0.1), (5.4, 5.0, STERN + 0.12), dark, be
 for i, (x, y, r) in enumerate(((-3.3, 2.3, 1.25), (0.0, 2.6, 1.55), (3.3, 2.3, 1.25))):
     cyl("bell_throat", (x, y, STERN + 0.2), r * 0.75, 0.3, "z", dark, segments=24)
     s.bell("bell", (x, y, STERN + 0.3), r * 1.6, r * 0.6, r, hm["nozzle"], dark, "fx_engine_glow_%d" % i, hm["engine_glow"], segments=26)
-    cyl("drive2_ring", (x, y, STERN + 0.9), r * 0.85, 0.3, "z", dark, segments=24)
 for sg in (-1.0, 1.0):
     box("scorch", (sg * W - (0.02 if sg < 0 else 0.0), 0.0, AFT - 2.3), (sg * W + (0.0 if sg < 0 else 0.02), 4.6, AFT), hm["scorch"])
 box("fx_nav_tail", (-0.1, 5.4, STERN - 0.2), (0.1, 5.6, STERN), hm["white"])

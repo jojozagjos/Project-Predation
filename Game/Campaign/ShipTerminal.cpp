@@ -290,8 +290,34 @@ int ShipTerminal::RowCount(const CampaignState& campaign, Page page) const
     case Page::Cargo: return static_cast<int>(CargoRows(campaign).size());
     case Page::Stores: return m_armoury != nullptr ? static_cast<int>(m_armoury->Goods().size()) : 0;
     case Page::Refit: return m_armoury != nullptr ? static_cast<int>(m_armoury->Upgrades().size()) : 0;
+    case Page::Yard: return static_cast<int>(m_yard.size());
+    case Page::Fitting: return Slots(campaign);
     case Page::Debrief:
     case Page::Count: break;
+    }
+    return 0;
+}
+
+int ShipTerminal::Slots(const CampaignState& campaign) const
+{
+    for (const YardShip& ship : m_yard)
+    {
+        if (ship.id == campaign.ship)
+        {
+            return ship.slots;
+        }
+    }
+    return 0;
+}
+
+int64_t ShipTerminal::TradeIn(const CampaignState& campaign) const
+{
+    for (const YardShip& ship : m_yard)
+    {
+        if (ship.id == campaign.ship)
+        {
+            return ship.price / 2;
+        }
     }
     return 0;
 }
@@ -374,7 +400,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     text(kWide - 14 - canvas.TextWidth(credits.c_str(), 2), 9, credits, kText, 2);
     // The pages, as tabs.
     // (Those it shows, as wide as there is room for: six across, a hundred and twenty-four apart.)
-    static const std::array<const char*, 6> kPageNames{"CONTRACTS", "FINDINGS", "DEBRIEF", "CARGO", "STORES", "REFIT"};
+    static const std::array<const char*, 8> kPageNames{"CONTRACTS", "FINDINGS", "DEBRIEF", "CARGO", "STORES", "REFIT", "SHIP YARD", "FITTING"};
     const int across = static_cast<int>(m_pages.size());
     const int stride = std::min((kWide - 28 + 6) / std::max(across, 1), 190);
     for (int i = 0; i < across; ++i)
@@ -753,7 +779,10 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(row)];
                  const int tier = campaign.Upgrade(upgrade.key);
                  rowName(x, yy, Up(upgrade.name), kText);
-                 text(x, yy + 19, "TIER " + std::to_string(tier) + " OF " + std::to_string(upgrade.tiers.size()), kDim, 1);
+                 const int most = static_cast<int>(upgrade.tiers.size());
+                 const int ship = m_armoury->Ceiling(campaign, upgrade.key);
+                 text(x, yy + 19, "TIER " + std::to_string(tier) + " OF " + std::to_string(most) + (ship < most ? ", THIS SHIP " + std::to_string(ship) : std::string()),
+                      kDim, 1);
              });
         details();
         const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(view.selected)];
@@ -826,6 +855,146 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         else
         {
             action("FIT - " + std::to_string(next.cost) + " CREDITS", {Press::Kind::Fit, view.selected});
+        }
+        break;
+    }
+
+    case Page::Yard:
+    {
+        // The other ships, smallest first: what each is, how far its hull takes the refits, and what it costs with the crew's own
+        // traded in. Every refit fitted goes with the crew into the new one.
+        if (m_yard.empty())
+        {
+            break;
+        }
+        const int64_t tradeIn = TradeIn(campaign);
+        const auto cost = [&](const YardShip& ship) { return std::max<int64_t>(ship.price - tradeIn, 0); };
+        list(static_cast<int>(m_yard.size()),
+             [&](int row, int x, int yy, bool)
+             {
+                 const YardShip& ship = m_yard[static_cast<size_t>(row)];
+                 const bool ours = ship.id == campaign.ship;
+                 rowName(x, yy, Up(ship.name), ours ? kGreen : kText);
+                 text(x, yy + 19, Fit(Up(ship.maker), 30), kDim, 1);
+                 const std::string price = ours ? std::string("YOURS") : std::to_string(cost(ship)) + " CR";
+                 text(kListX1 - 14 - canvas.TextWidth(price.c_str(), 1), yy + 19, price, ours ? kGreen : kAmber, 1);
+             });
+        details();
+        const YardShip& ship = m_yard[static_cast<size_t>(view.selected)];
+        heading(Up(ship.name));
+        text(kDetailX0 + 14, y, Fit(Up(ship.maker), letters * 2), kDim, 1);
+        y += 14;
+        lines(ship.summary, kText, 6);
+        section("SLOTS FOR MODULES");
+        text(kDetailX0 + 14, y, std::to_string(ship.slots), kText, 2);
+        y += 18;
+        if (ship.id == campaign.ship)
+        {
+            note("YOUR SHIP", kGreen);
+            break;
+        }
+        section("PRICE");
+        text(kDetailX0 + 14, y,
+             std::to_string(ship.price) + (tradeIn > 0 ? " LESS " + std::to_string(tradeIn) + " TRADE-IN" : std::string()), kText, 2);
+        y += 18;
+        section("REFITS AND MODULES");
+        lines("Every refit goes into her, and every module she has room for.", kDim, 2);
+        if (words.outpost.empty())
+        {
+            note("BOUGHT AT AN OUTPOST", kDim);
+        }
+        else if (campaign.credits < cost(ship))
+        {
+            note("NOT ENOUGH CREDITS", kRed);
+        }
+        else
+        {
+            action("BUY - " + std::to_string(cost(ship)) + " CREDITS", {Press::Kind::BuyShip, view.selected});
+        }
+        break;
+    }
+
+    case Page::Fitting:
+    {
+        // The crew's ship's slots: what is in each, taken out for half its price; and in an empty one, the modules this yard sells.
+        if (m_armoury == nullptr)
+        {
+            break;
+        }
+        const int slots = Slots(campaign);
+        const auto fitted = [&](int slot) -> const ArmouryRules::Module*
+        {
+            return slot < static_cast<int>(campaign.modules.size()) ? m_armoury->FindModule(campaign.modules[static_cast<size_t>(slot)]) : nullptr;
+        };
+        list(slots,
+             [&](int row, int x, int yy, bool)
+             {
+                 const ArmouryRules::Module* module = fitted(row);
+                 rowName(x, yy, "SLOT " + std::to_string(row + 1), kText);
+                 text(x, yy + 19, module != nullptr ? Up(module->name) : std::string("EMPTY"), module != nullptr ? kAmber : kDim, 1);
+             });
+        details();
+        if (slots == 0)
+        {
+            heading("NO SLOTS");
+            lines("This ship has no slots for modules. A bigger one, bought at a yard, has.", kDim, 3);
+            break;
+        }
+        if (const ArmouryRules::Module* module = fitted(view.selected))
+        {
+            heading("SLOT " + std::to_string(view.selected + 1) + ": " + Up(module->name));
+            lines(module->blurb, kDim, 3);
+            const std::string why = Armoury::CannotRemove(campaign, *m_armoury, view.selected);
+            if (words.outpost.empty())
+            {
+                note("CHANGED AT AN OUTPOST", kDim);
+            }
+            else if (!why.empty())
+            {
+                note(why, kRed);
+            }
+            else
+            {
+                action("TAKE OUT - " + std::to_string(module->cost / 2) + " CREDITS BACK", {Press::Kind::Remove, view.selected});
+            }
+            break;
+        }
+        heading("SLOT " + std::to_string(view.selected + 1) + ": EMPTY");
+        if (words.outpost.empty())
+        {
+            note("FITTED AT AN OUTPOST", kDim);
+            break;
+        }
+        // What this yard sells, a row each: its name and what it does, and what it costs (or why not).
+        const std::vector<int> range = m_armoury->YardRange(words.outpost);
+        for (const int m : range)
+        {
+            const ArmouryRules::Module& module = m_armoury->Modules()[static_cast<size_t>(m)];
+            const int top = y;
+            text(kDetailX0 + 14, top, Up(module.name), kText, 2);
+            // (What it does in the small letters, on as many lines as it takes -- two at most, none of it cut off.)
+            int line = top + 18;
+            for (const std::string& part : Wrap(Up(module.blurb), (kDetailX1 - kDetailX0 - 190) / 6))
+            {
+                text(kDetailX0 + 14, line, part, kDim, 1);
+                line += 10;
+            }
+            const std::string why = Armoury::CannotInstall(campaign, *m_armoury, words.outpost, slots, view.selected, module.key);
+            if (why.empty())
+            {
+                button(kDetailX1 - 150, top - 2, kDetailX1 - 14, top + 26, std::to_string(module.cost) + " CR",
+                       {Press::Kind::Install, view.selected * kModuleStride + m}, true);
+            }
+            else
+            {
+                const std::string price = std::to_string(module.cost) + " CR";
+                text(kDetailX1 - 14 - canvas.TextWidth(price.c_str(), 2), top + 2, price, kRed, 2);
+            }
+            y = std::max(top + 40, line + 8);
+        }
+        if (static_cast<int>(range.size()) < static_cast<int>(m_armoury->Modules().size()))
+        {
+            lines("Other yards sell other modules.", kDim, 1);
         }
         break;
     }

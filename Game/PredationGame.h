@@ -1230,7 +1230,12 @@ private:
         // Research (FIX 739): one of a sample in the hold studied (a = its row on the terminal's CARGO page).
         StudySample,
         // The Fabricator (Phase 8): one of a sample in the hold made into supplies (a = its row on the CARGO page).
-        MakeSupply
+        MakeSupply,
+        // At an outpost's ship yard: another ship bought (a = its row, kShipKinds), the crew's traded in; a module put in a slot (a =
+        // the slot, b = the module, ArmouryRules::Modules) or taken out of one (a = the slot).
+        BuyShip,
+        InstallModule,
+        RemoveModule
     };
     // --- Contracts, leads, the debrief and the ship's terminal (PredationGameContracts.cpp, Phase 4) ---
     void LoadContractRules();
@@ -1267,6 +1272,7 @@ private:
     // An outpost's workshop on its landing field: the stores and the refit, out of the ship (FIX 769; PredationGameWorkshop.cpp).
     CinePose WorkshopPose() const;
     void BuildWorkshop();
+    void PlaceWorkshop();
     bool WorkshopHere() const;
     bool WorkshopPoseView(glm::vec3& eye, glm::vec3& target) const;
     void UpdateWorkshop(float dt);
@@ -1583,6 +1589,9 @@ private:
     std::string StockName(const std::string& key) const;
     bool BuyGood(uint8_t player, int good);
     bool FitUpgrade(uint8_t player, int upgrade);
+    bool BuyShip(uint8_t player, int row);
+    bool InstallModule(uint8_t player, int slot, int module);
+    bool RemoveModule(uint8_t player, int slot);
     bool StudySample(uint8_t player, int row);
     bool MakeSupply(uint8_t player, int row);
     // Research's: which of what has been studied is found on a world of that biome, the likeliest first (Resources' biomes).
@@ -2396,6 +2405,7 @@ private:
     TextureHandle m_workshopTexture;
     Entity m_workshopScreen;
     std::vector<Entity> m_workshopParts;
+    std::string m_workshopPlacedFor; // the ship kind it stands by now (PlaceWorkshop)
     glm::ivec2 m_workshopHover{-1, -1};
     bool m_workshopDirty = true;
     bool m_workshopShown = false;
