@@ -285,8 +285,9 @@ constexpr int kFieldCircuit = 9001;
 constexpr int kSpareFieldCircuit = 9003;
 // As many lamps as the outpost with the most has.
 constexpr size_t kFieldLamps = Outpost::kMaxLamps;
-// The cockpit's windows: ahead, and either side.
-constexpr Opening kWindscreen{-2.4f, 2.4f, 0.95f, 2.15f};
+// The cockpit's windows: ahead (the way through its front wall into the nose, whose sloping windscreen is in the hull's model),
+// and either side.
+constexpr Opening kWindscreen{-2.4f, 2.4f, 0.95f, 2.4f};
 constexpr Opening kSideWindow{-16.3f, -13.0f, 1.0f, 2.1f};
 // The two screens on the ops room's forward wall, either side of the door.
 constexpr float kScreenWidth = 2.4f;
@@ -317,7 +318,10 @@ void BuildStructure(Builder& b)
         const float bay = bayOuter + 0.3f - 0.4f;
         const float bayFront = kBayFront - kWallT - skin;
         const float bayBack = kBayBack + kWallT + skin;
-        b.Barrier({-body, kRoof, kOpsFront}, {body, kRoof + 0.33f, bayFront});
+        b.Barrier({-body, kRoof, kOpsFront}, {body, kRoof + 0.33f, 0.6f});
+        // (Over the galley the roof rises into the bay's fairing, promise_hull.py's SHOULDER: in two steps up it.)
+        b.Barrier({-body, kRoof, 0.6f}, {body, kRoof + 0.85f, 1.4f});
+        b.Barrier({-body, kRoof, 1.4f}, {body, kRoof + 1.4f, bayFront});
         b.Barrier({-bay, kBayRoof, bayFront}, {bay, kBayRoof + 0.23f, bayBack});
         b.Barrier({-body, kRoof, bayBack}, {body, kRoof + 0.33f, kStern + kWallT + skin + 0.1f});
     }
@@ -325,24 +329,21 @@ void BuildStructure(Builder& b)
     // --- The outside walls of the crew sections and the engine room -------------------------------------------------
     b.WallX("ship_wall", -outer, outer, kNose - kWallT, kNose, 0.0f, kTop, {kWindscreen}, kWall);
     b.Barrier({kWindscreen.from, kWindscreen.bottom, kNose - kWallT}, {kWindscreen.to, kWindscreen.top, kNose});
-    // The nose outside (HullModel: the chin under the windscreen, tapering forward, and the brow over it), solid in steps
-    // to anybody outside walking into it.
+    // The nose outside (HullModel: the body raked forward and in to a blunt prow, promise_hull.py's NOSE), solid in steps to
+    // anybody outside walking into it -- each step inside the skin at its forward end.
     {
-        const float skin = 0.06f;
-        const float side = outer + skin;
-        const float belly = -kSlab - 0.4f;
-        const float top = kRoof + 0.06f;
-        const float face = kNose - kWallT - skin;
-        const int steps = 4;
-        for (int i = 0; i < steps; ++i)
+        struct Step
         {
-            const float t = static_cast<float>(i) / static_cast<float>(steps);
-            const float half = side + (1.6f - side) * t;
-            const float low = belly + (-0.2f - belly) * t;
-            const float high = (kWindscreen.bottom - 0.05f) + (0.5f - (kWindscreen.bottom - 0.05f)) * t;
-            b.Barrier({-half, low, face - 2.8f * (t + 1.0f / static_cast<float>(steps))}, {half, high, face - 2.8f * t});
+            float from, to, half, low, high;
+        };
+        constexpr Step kNoseSteps[] = {{-18.4f, kNose - kWallT, 3.7f, -0.85f, 2.95f},
+                                       {-19.4f, -18.4f, 3.15f, -0.55f, 2.15f},
+                                       {-20.0f, -19.4f, 2.2f, -0.25f, 1.15f},
+                                       {-20.7f, -20.0f, 1.4f, 0.1f, 0.7f}};
+        for (const Step& step : kNoseSteps)
+        {
+            b.Barrier({-step.half, step.low, step.from}, {step.half, step.high, step.to});
         }
-        b.Barrier({-2.6f, kWindscreen.top + 0.15f, face - 1.0f}, {2.6f, top, face});
     }
     for (const float side : {-1.0f, 1.0f})
     {
@@ -364,11 +365,7 @@ void BuildStructure(Builder& b)
         b.Solid("ship_wall", {x0, 0.0f, kBayBack + kWallT}, {x1, kTop, kStern}, kWall);
     }
     b.Solid("ship_wall", {-outer, 0.0f, kStern}, {outer, kTop, kStern + kWallT}, kWall);
-    // The window frames: mullions, so it reads as a window rather than a hole.
-    for (const float x : {-1.2f, 1.2f})
-    {
-        b.Shape("ship_mullion", {x - 0.05f, kWindscreen.bottom, kNose - kWallT}, {x + 0.05f, kWindscreen.top, kNose}, kFrame);
-    }
+    // The side windows' frames: mullions, so they read as windows rather than holes.
     for (const float x : {-outer, kHalf})
     {
         b.Shape("ship_mullion", {x, kSideWindow.bottom, -14.7f}, {x + kWallT, kSideWindow.top, -14.6f}, kFrame);
@@ -616,6 +613,15 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
     for (const ModelPart& from : ShipModel(kStarterShip.hullModel)->parts)
     {
         std::string partName = from.name;
+        // ("stage_": only on the stage, where there are no rooms behind it -- the windscreen's lit glass.)
+        if (partName.rfind("stage_", 0) == 0)
+        {
+            if (!stage)
+            {
+                continue;
+            }
+            partName = partName.substr(6);
+        }
         if (!ShownForLook(partName, look))
         {
             continue;
@@ -706,10 +712,9 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         HullBox(model, name("core"), {-outer + 0.05f, -kSlab + 0.05f, front + 0.05f}, {outer - 0.05f, kRoof - 0.05f, coreBay}, coreColour, 0.9f);
         HullBox(model, name("core"), {-bayOuter + 0.05f, -kSlab + 0.05f, coreBay}, {bayOuter - 0.05f, kBayRoof - 0.05f, coreAft}, coreColour, 0.9f);
         HullBox(model, name("core"), {-outer + 0.05f, -kSlab + 0.05f, coreAft}, {outer - 0.05f, kRoof - 0.05f, kStern + kWallT - 0.05f}, coreColour, 0.9f);
-        // The cockpit's glass and the portholes, lit from within; the boarding door shut.
+        // The cockpit's side windows and the portholes lit from within (its windscreen's glass is the model's); the boarding
+        // door shut.
         const glm::vec3 lit{0.55f, 0.45f, 0.3f};
-        HullBox(model, name("fx_glass"), {kWindscreen.from, kWindscreen.bottom, front + 0.01f}, {kWindscreen.to, kWindscreen.top, front + 0.04f}, lit, 0.2f, 0.0f,
-                0.6f);
         // (Inside the openings' linings, clear of them.)
         constexpr float in = 0.035f;
         for (const float s : {-1.0f, 1.0f})

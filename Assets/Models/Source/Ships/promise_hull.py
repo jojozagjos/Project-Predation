@@ -37,6 +37,7 @@ nozzle = s.mat("nozzle_metal", (0.2, 0.19, 0.18), 0.45, 1.0, surface="hull_scorc
 rubber = s.mat("rubber", (0.05, 0.05, 0.05), 0.95, 0.0)
 red = s.mat("lamp_red", (1.0, 0.12, 0.08), 0.4, 0.0, glow=(1.0, 0.12, 0.08), glow_strength=4.0)
 green = s.mat("lamp_green", (0.1, 1.0, 0.2), 0.4, 0.0, glow=(0.1, 1.0, 0.2), glow_strength=4.0)
+glass_lit = s.mat("glass_lit", (0.55, 0.45, 0.3), 0.2, 0.0, glow=(0.55, 0.45, 0.3), glow_strength=0.6)
 white = s.mat("lamp_white", (1.0, 1.0, 0.95), 0.4, 0.0, glow=(1.0, 1.0, 0.95), glow_strength=4.0)
 amber = s.mat("lamp_amber", (1.0, 0.55, 0.15), 0.4, 0.0, glow=(1.0, 0.55, 0.15), glow_strength=2.0)
 engine_glow = s.mat("engine_glow", (0.55, 0.75, 1.0), 0.4, 0.0)
@@ -50,9 +51,17 @@ def outline(half, low, high, top_cut, bottom_cut):
 
 BODY = outline(3.9, -1.0, 3.35, 0.5, 0.45)
 BAY = outline(5.95, -0.95, 6.2, 0.5, 0.45)
-NOSE_FACE = -17.31   # the shell's front, just ahead of the cockpit's nose wall
+NOSE_FACE = -17.31   # where the body's full section ends, just ahead of the cockpit's nose wall
 STERN_FACE = 24.85
-shell = s.loft("shell", [(NOSE_FACE, BODY), (2.2, BODY), (3.2, BAY), (19.8, BAY), (21.8, BODY), (STERN_FACE, BODY)], primary,
+# The nose, ahead of that: no flat face, but the body raked forward and in -- the roof sloping down into the windscreen, the
+# sides and the belly drawing in to a blunt prow (ShipMap's barriers round it follow these).
+NOSE = [(-20.7, outline(1.45, 0.05, 0.75, 0.3, 0.3)), (-20.0, outline(2.3, -0.3, 1.2, 0.55, 0.5)), (-19.4, outline(3.2, -0.6, 2.2, 1.1, 0.8)),
+        (-18.4, outline(3.75, -0.9, 3.0, 0.9, 0.7))]
+NOSE_TIP = NOSE[0][0]
+# And the bay's front no flat wall either: the roof rising from over the galley into a fairing, the sides swelling out to the
+# bay's last (the galley's porthole, at z 1.55 to 2.05, still in the body's side).
+SHOULDER = outline(3.9, -1.0, 4.7, 1.1, 0.45)
+shell = s.loft("shell", NOSE + [(NOSE_FACE, BODY), (0.6, BODY), (2.2, SHOULDER), (3.2, BAY), (19.8, BAY), (21.8, BODY), (STERN_FACE, BODY)], primary,
                closed=True, cap_start=True, cap_end=True)
 solid = shell.modifiers.new("thick", "SOLIDIFY")
 solid.thickness = 0.06
@@ -64,8 +73,10 @@ SLOT_FROM, SLOT_TO = DOOR_FROM - 0.37, DOOR_TO + 0.37
 cutters = [
     # The bay's floor doors' shaft.
     ((-4.55, -2.5, 4.5), (4.55, -0.45, 18.5)),
-    # The windscreen and the side windows.
-    ((-2.4, 0.95, NOSE_FACE - 0.3), (2.4, 2.15, NOSE_FACE + 0.2)),
+    # The windscreen, three panes in the nose's slope, and the side windows.
+    ((-2.25, 1.35, -19.9), (-0.85, 2.85, -18.2)),
+    ((-0.75, 1.35, -19.9), (0.75, 2.85, -18.2)),
+    ((0.85, 1.35, -19.9), (2.25, 2.85, -18.2)),
     ((-4.5, 1.0, -16.3), (-3.5, 2.1, -13.0)),
     ((3.5, 1.0, -16.3), (4.5, 2.1, -13.0)),
     # The boarding door, and the stair's slot under it.
@@ -148,27 +159,33 @@ for z0, z1 in ((3.6, 8.8), (9.6, 12.8), (13.6, 19.4)):
     roof_plate("roof_plate", 6.2, 0.4, 5.3, z0, z1, bare if z0 == 9.6 else primary)
 roof_plate("roof_plate", 3.35, -3.3, 3.3, 22.0, 24.5, secondary)
 
-# --- The nose: the chin under the windscreen, its brow over it, the frame round the glass ------------------------------------
-# The chin: tapering forward from the whole front to a blunt snout, under the windscreen.
-s.loft("chin", [(NOSE_FACE, [(-3.4, -0.98), (-3.9, -0.55), (-3.9, 0.85), (3.9, 0.85), (3.9, -0.55), (3.4, -0.98)]),
-                (NOSE_FACE - 1.6, [(-2.6, -0.7), (-3.0, -0.4), (-3.0, 0.55), (3.0, 0.55), (3.0, -0.4), (2.6, -0.7)]),
-                (NOSE_FACE - 2.6, [(-1.6, -0.3), (-1.9, -0.15), (-1.9, 0.25), (1.9, 0.25), (1.9, -0.15), (1.6, -0.3)])],
-       secondary, closed=True, cap_end=True)
-# The brow over the windscreen, its visor shading the glass.
-s.loft("brow", [(NOSE_FACE, [(-3.9, 2.25), (-3.9, 2.85), (-3.4, 3.35), (3.4, 3.35), (3.9, 2.85), (3.9, 2.25)]),
-                (NOSE_FACE - 0.9, [(-3.3, 2.3), (-3.3, 2.7), (-2.9, 3.05), (2.9, 3.05), (3.3, 2.7), (3.3, 2.3)])],
-       primary, closed=True, cap_end=True)
-s.box("visor", (-3.0, 2.18, NOSE_FACE - 1.05), (3.0, 2.3, NOSE_FACE - 0.05), frame, bevel=0.02)
-# The windscreen's frame: a heavy surround proud of the face, mullions where the inside's are.
-s.box("windscreen_frame", (-2.62, 0.78, NOSE_FACE - 0.14), (2.62, 0.95, NOSE_FACE + 0.01), frame, bevel=0.02)
-s.box("windscreen_frame", (-2.62, 2.15, NOSE_FACE - 0.14), (2.62, 2.3, NOSE_FACE + 0.01), frame, bevel=0.02)
-for x0, x1 in ((-2.62, -2.4), (2.4, 2.62), (-1.25, -1.15), (1.15, 1.25)):
-    s.box("windscreen_frame", (x0, 0.95, NOSE_FACE - 0.14), (x1, 2.15, NOSE_FACE + 0.01), frame, bevel=0.01)
-# Headlights in the chin, a sensor blister on its snout, wipers' housings.
-for x in (-2.3, 2.3):
-    s.cyl("headlight_rim", (x, 0.35, NOSE_FACE - 1.35), 0.2, 0.12, "z", frame, segments=14)
-    s.cyl("fx_headlight", (x, 0.35, NOSE_FACE - 1.42), 0.15, 0.04, "z", white, segments=14)
-s.cyl("blister", (0.0, -0.05, NOSE_FACE - 2.55), 0.32, 0.3, "z", frame, segments=16, radius2=0.22)
+# --- The nose: the windscreen's glass (lit, on the stage only: aboard, the cockpit is behind it), its frame, the prow ----------
+# The glass: the nose's own skin just inside the shell, kept only where the panes are.
+def inset(outline_points, by):
+    return [(x - by * (1 if x > 0 else -1), y - by * (1 if y > 0.5 else -1)) for x, y in outline_points]
+
+
+glass = s.loft("stage_fx_glass", [(z, inset(o, 0.07)) for z, o in NOSE], glass_lit, closed=True)
+thin = glass.modifiers.new("thin", "SOLIDIFY")
+thin.thickness = 0.015
+keep = s.box("glass_keep", (-2.3, 1.3, -19.95), (2.3, 2.9, -18.15), None)
+cut = glass.modifiers.new("keep", "BOOLEAN")
+cut.operation = "INTERSECT"
+cut.solver = "EXACT"
+cut.object = keep
+bpy.context.view_layer.objects.active = glass
+for m in list(glass.modifiers):
+    bpy.ops.object.modifier_apply(modifier=m.name)
+bpy.data.objects.remove(keep, do_unlink=True)
+# A dark band round the glass: the windscreen's surround, along the slope's top and bottom edges.
+s.plate("windscreen_frame", [(-2.35, 2.95, -18.58), (2.35, 2.95, -18.58), (2.35, 2.75, -18.73), (-2.35, 2.75, -18.73)], 0.03, frame)
+s.plate("windscreen_frame", [(-2.35, 1.42, -19.83), (2.35, 1.42, -19.83), (2.35, 1.22, -19.93), (-2.35, 1.22, -19.93)], 0.03, frame)
+# The prow: headlights either side of its face, a sensor blister under it, a bumper strip along its foot.
+for x in (-0.72, 0.72):
+    s.cyl("headlight_rim", (x, 0.42, NOSE_TIP - 0.03), 0.17, 0.1, "z", frame, segments=14)
+    s.cyl("fx_headlight", (x, 0.42, NOSE_TIP - 0.08), 0.13, 0.04, "z", white, segments=14)
+s.cyl("blister", (0.0, -0.45, -19.5), 0.3, 0.25, "y", frame, segments=16, radius2=0.22)
+s.box("bumper", (-1.2, 0.02, NOSE_TIP - 0.08), (1.2, 0.16, NOSE_TIP + 0.04), frame, bevel=0.02)
 # The side windows' frames.
 for sgn in (-1.0, 1.0):
     for (y0, y1, z0, z1) in ((0.86, 1.0, -16.45, -12.85), (2.1, 2.24, -16.45, -12.85), (1.0, 2.1, -16.45, -16.3), (1.0, 2.1, -13.0, -12.85),
