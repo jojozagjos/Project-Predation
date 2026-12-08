@@ -3,6 +3,7 @@
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Scene/Scene.h"
 #include "Game/Cinematic/Cinematic.h"
+#include "Game/World/FacilityMap.h"
 #include "Game/World/LevelLights.h"
 #include "Game/World/OutpostStyle.h"
 #include "Game/World/ShipLayout.h"
@@ -42,9 +43,10 @@ inline constexpr glm::vec3 kTravelHeading{0.0f, -0.08f, -1.0f};
 // cockpit's nose to the airlock's outer door): all its lamp lights, so none of it comes through the roof.
 inline constexpr glm::vec3 kShuttleCabinMin{-2.25f, -2.7f, -5.6f};
 inline constexpr glm::vec3 kShuttleCabinMax{2.25f, 0.08f, 4.3f};
-// The biggest ship there will be, as it stands at a pad (x0, z0, x1, z1 in the ship's frame, its stern where this one's is): twice
-// this one's length and about three times its beam. Every pad a ship sets down on holds it, and nothing tall stands on it (a test).
-inline constexpr glm::vec4 kLargestShip{-20.0f, -66.0f, 20.0f, 30.0f};
+// The biggest ship there will be, as it stands at a pad (x0, z0, x1, z1 in the ship's frame): every kind's hull and its legs inside
+// it (each kind is drawn up to fit: the bay where every ship has it, so they reach forward and out more than aft). Every pad a ship
+// sets down on holds it, and nothing tall stands on it (a test).
+inline constexpr glm::vec4 kLargestShip{-28.0f, -70.0f, 28.0f, 48.0f};
 // The light of the shuttle's cabin lamp: the warm white of the panel in its ceiling it shines from (the model's
 // fx_cabin_light). Only the light -- the panel is the model's own, so no fitting of its own as well.
 inline int AddShuttleLamp(LevelLights& lights, const glm::vec3& at)
@@ -71,29 +73,6 @@ inline constexpr glm::vec3 kStage{-1500.0f, 300.0f, -2600.0f};
 inline constexpr float kStageReach = 900.0f;
 } // namespace ShipSpec
 
-// How a kind of ship's rooms are finished, where the game builds them (ShipLayout): its walls, floors and ceilings, the bay's
-// panels, its door frames, and the colour and strength of its lamps -- so no two ships' rooms feel alike.
-struct ShipStyle
-{
-    glm::vec3 wall{0.30f, 0.33f, 0.33f};
-    const char* wallSurface = "ship_panel";
-    float wallMetres = 10.0f;
-    float wallKeep = 0.1f;
-    glm::vec3 deck{0.16f, 0.17f, 0.18f};
-    const char* deckSurface = "deck_plate";
-    float deckMetres = 1.6f;
-    float deckKeep = 0.6f;
-    glm::vec3 ceiling{0.21f, 0.22f, 0.23f};
-    glm::vec3 bayWall{0.36f, 0.37f, 0.36f};
-    glm::vec3 frame{0.14f, 0.14f, 0.15f};
-    // Each lamp's light against the starter's (LevelLights' own for its kind): its colour, and how bright.
-    glm::vec3 lampTint{1.0f};
-    float lampBright = 1.0f;
-    // Painted walls and ceilings, worn (Surfaces::ApplyWorn: a photograph of painted metal, the paint taking `wall`) by this much; 0: the
-    // surface laid on plain, `wallKeep` of its own colour showing.
-    float wallWear = 0.0f;
-};
-
 // A kind of ship (you, 2026-12-07: several kinds, each looking and feeling its own; the starter the worst of them): what it is
 // called, who made it, and its models -- the hull's outside and what is in its rooms, made in Blender (Assets/Models/Source/Ships,
 // a script each) and read as made, their empties where the game puts things (ShipMap::Fitting). The starter's rooms are laid by
@@ -108,31 +87,22 @@ struct ShipKind
     const char* interiorModel;
     int64_t price = 0;        // new, at a ship yard
     const char* summary = ""; // what it has, as the yard lists it
-    ShipStyle style{};
     bool starter = false;     // laid out by hand (ShipMap's own rooms), not from its model's markers
 };
 inline constexpr ShipKind kStarterShip{"promise", "MV Halloran's Promise", "the Promise", "Brennan-Holt BH-9 utility hauler", "promise_hull",
-                                       "promise_interior", 0, "One deck. Cockpit, ops room, four bunks, galley, gear room, bay, engine room.",
-                                       ShipStyle{}, true};
-// The later ships, smallest first (MASTER_PLAN, Phase 10).
+                                       "promise_interior", 0, "One deck. Cockpit, ops room, four bunks, galley, gear room, bay, engine room.", true};
+// The later ships, smallest first, each its own shape (MASTER_PLAN, Phase 10; you, 2026-12-08): every one carries the same shuttle in
+// the same sealed bay, but is built round it differently, and has its own way in.
 inline const ShipKind kShipKinds[] = {
     kStarterShip,
-    {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class survey tender", "lantern_hull", "lantern_interior", 18000,
-     "One deck and a sensor loft. Flight deck, survey lab, four cabins, wardroom, gear room by the hatch, bay, engine room.",
-     ShipStyle{{0.74f, 0.76f, 0.77f}, "ship_panel", 6.0f, 0.12f, {0.30f, 0.34f, 0.37f}, "deck_plate", 1.4f, 0.45f, {0.80f, 0.82f, 0.83f},
-               {0.62f, 0.64f, 0.65f}, {0.42f, 0.47f, 0.5f}, {0.86f, 0.95f, 1.08f}, 1.15f}},
-    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 heavy contractor", "galloway_hull", "galloway_interior", 42000,
-     "Two decks. Bridge and bunk room up a stair; cargo hold, ops room, gear room by the hatch, mess, bay, engine room.",
-     ShipStyle{{0.4f, 0.4f, 0.37f}, "painted_metal", 3.0f, 0.0f, {0.2f, 0.19f, 0.17f}, "metal_grate", 1.0f, 0.55f, {0.2f, 0.2f, 0.19f},
-               {0.42f, 0.38f, 0.28f}, {0.62f, 0.46f, 0.1f}, {1.12f, 0.88f, 0.62f}, 1.1f, 0.35f}},
-    {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class deep tender", "longwatch_hull", "longwatch_interior", 85000,
-     "Three decks and a lift. Bridge and lounge over the wardroom and cabins, medbay, workshop and stores by the hatch, bay, engine room.",
-     ShipStyle{{0.62f, 0.57f, 0.48f}, "ship_panel", 8.0f, 0.12f, {0.24f, 0.17f, 0.12f}, "worktop", 2.0f, 0.5f, {0.55f, 0.51f, 0.44f},
-               {0.34f, 0.36f, 0.4f}, {0.36f, 0.28f, 0.16f}, {1.15f, 0.92f, 0.7f}, 0.95f}},
-    {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class heavy carrier", "atlas_hull", "atlas_interior", 160000,
-     "Three decks, two lifts. Command bridge, briefing hall, mess, quarters, medbay; armoury, lab, workshop and holds round the bay.",
-     ShipStyle{{0.4f, 0.42f, 0.4f}, "facility_wall", 4.0f, 0.3f, {0.13f, 0.15f, 0.18f}, "deck_plate", 1.8f, 0.6f, {0.3f, 0.32f, 0.33f},
-               {0.3f, 0.33f, 0.3f}, {0.2f, 0.24f, 0.2f}, {0.85f, 0.95f, 1.12f}, 1.25f}},
+    {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class high-wing freighter", "lantern_hull", "lantern_interior", 15000,
+     "High-wing freighter, two decks. A ramp under the nose into the entry hall; the flight deck over it; the bay aft."},
+    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 tower hauler", "galloway_hull", "galloway_interior", 35000,
+     "Tower hauler. Four holds forward, the bay amidships, a four-deck tower at her stern with the bridge on top; in by a ramp from her port side."},
+    {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 70000,
+     "Twin hull. Quarters in one hull, the working rooms in the other, the bay between; in by a ramp at the port stern."},
+    {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 120000,
+     "Carrier. Engine sponsons, a bridge island, the bay inside a hangar hall; in by two ramps in her belly; two lifts."},
 };
 // A kind by its id, or null.
 const ShipKind* FindShipKind(const std::string& id);
@@ -188,15 +158,24 @@ public:
     static const ShipLayout* Layout();
     // Its ladders, in the world: climbed as a site's are (PlayerController::SetLadders).
     const std::vector<Ladder>& Ladders() const { return m_ladders; }
+    // Its lifts, in the world: built and ridden as a site's are (PredationGame::BuildLifts), never without power.
+    const std::vector<FacilityMap::Lift>& Lifts() const { return m_lifts; }
     // Its outside made again for a look (colours, engines, sensors); nothing when it already looks so.
     void SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& look);
     const ShipHullLook& Look() const { return m_look; }
     // The outside for a look, in the ship's frame. The stage's has no rooms inside it, so it is filled: a dark core in every
     // section, the boarding door's hatch shut, and lit glass in the cockpit's windows -- or every gap in it was a hole to the sky.
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
-    // The boarding hatch in the ops room's port side: one door, no airlock (you, 2026-12-07 -- the ship sets down only at outposts
-    // and Kestrel, which always have air). It slides aft into its pocket in the wall to open.
+    // The starter's boarding hatch in the ops room's port side: one door, no airlock (you, 2026-12-07 -- the ship sets down only at
+    // outposts and Kestrel, which always have air). It slides aft into its pocket in the wall to open. A later kind has its own way
+    // in instead (you, 2026-12-08: never the same stair): ramps in its floor (ShipLayout::Ramp), swung down to the ground to open --
+    // the hatch's controls and its being open work them as they work the hatch.
     static ModelAsset HatchModel();
+    // A ramp, about its hinge (its uphill end, along x; down it along +z), lying shut: its deck, the wedge under it out to its foot,
+    // hazard paint down its edges; its underside in the hull's main colour.
+    static ModelAsset RampModel(const ShipLayout::Ramp& ramp, const glm::vec3& paint);
+    // How far a ramp swings down to stand on the ground (radians).
+    static float RampDrop(const ShipLayout::Ramp& ramp);
     void SetHatchOpen(bool open) { m_hatchOpen = open; }
     // It slides where it is asked to be, solid only when shut -- and, shutting, goes back open while anybody is in its doorway
     // (`blocked`) rather than shutting on them.
@@ -205,6 +184,8 @@ public:
     // Where its controls are: 0 inside on the wall aft of it; 1 outside on the hull beside it.
     static constexpr int kHatchControls = 2;
     CinePose HatchControl(int which) const;
+    // The lamps kept ready for its rooms' ceilings (and its lifts' cars): enough for the biggest ship's (a test).
+    static constexpr size_t kCeilingLamps = 320;
 
     // The shuttle bay is a sealed compartment (you, 2026-12-07: the shuttle leaving must never open the ship to space). A pressure
     // door in each of its bulkheads -- forward to the crew section, aft to the engine room -- stands open while the bay has air,
@@ -233,7 +214,8 @@ public:
     // A pressure door (0 forward, 1 aft): the slab, inside its bulkhead, that slides to port into it to open.
     static ModelAsset PressureDoorModel(int which);
     // The landing gear, wanted down or up, and the boarding stair, out or in: round the rooms (standing at an outpost) and on the
-    // stage (as a cinematic has it). They fold and slide there (UpdateFittings) -- the first time at once.
+    // stage (as a cinematic has it). They fold and slide there (UpdateFittings) -- the first time at once. (A later kind's legs are
+    // where its model has them, up to ShipLayout::kMaxLegs, stouter for a bigger ship; it has no stair.)
     void SetGear(bool rooms, bool stage);
     void SetStair(bool rooms, bool stage);
     // The stage's straight to how they are wanted: a cinematic starting finds its ship as it begins, not unfolding into it.
@@ -258,6 +240,7 @@ public:
     // The flap over the stair's slot, in the hull's paint, about its hinge along its foot.
     static ModelAsset StairFlapModel(const glm::vec3& paint);
     static glm::vec3 GearHinge(int leg);
+    static int LegCount();
     // The pods the legs fold into, under the belly: part of the hull.
     static void GearHousings(ModelAsset& hull);
     // Whether the ship is standing at an outpost: the outpost round it (Kestrel Station, or another world's), solid to walk on
@@ -362,6 +345,8 @@ private:
     std::vector<MeshHandle> m_meshes;
     MeshLibrary* m_meshLibrary = nullptr;
     std::vector<Ladder> m_ladders;
+    std::vector<FacilityMap::Lift> m_lifts;
+    std::vector<int> m_liftLamps;
     // Its lamps, kept ready when it is first built -- of each kind (ceiling, wall, flood) more than any ship has -- and put where
     // the kind of ship it is wants them (LevelLights::Refit), so changing it never moves the lights made after them (a site's).
     std::vector<int> m_lampPool[3];
@@ -375,10 +360,10 @@ private:
     VehicleProp m_stageHull;
     // The gear and the stair round the rooms ([0]) and on the stage ([1]): their pieces, how far down or out each is (0 to 1),
     // and how it is wanted; whether the stair round the rooms is solid now.
-    VehicleProp m_struts[2][4];
-    VehicleProp m_pistons[2][4];
-    VehicleProp m_feet[2][4];
-    VehicleProp m_podDoors[2][4][2];
+    VehicleProp m_struts[2][ShipLayout::kMaxLegs];
+    VehicleProp m_pistons[2][ShipLayout::kMaxLegs];
+    VehicleProp m_feet[2][ShipLayout::kMaxLegs];
+    VehicleProp m_podDoors[2][ShipLayout::kMaxLegs][2];
     VehicleProp m_stairLanding[2];
     VehicleProp m_stairRamp[2];
     // Its rails either side of the ramp and either side of the landing, which fold flat before it goes in; and the flap over
@@ -399,6 +384,21 @@ private:
     uint32_t m_group = 0;
     uint32_t m_fieldGroup = 0;
     VehicleProp m_hatch;
+    // A later kind's ramps: each how far down it is (0 shut, 1 on the ground), and what of it is solid now -- the floor it is shut, the
+    // slope it is down, nothing while it swings (UpdateHatch).
+    struct RampDoor
+    {
+        VehicleProp prop;
+        float down = 0.0f;
+        int solidAs = -1; // 0 shut, 1 down, -1 neither
+        BodyHandle body;
+        bool shown = false;
+    };
+    // Its ramps' props made again (a new kind, or the hull's paint changed), each where it stands.
+    void BuildRamps(Scene& scene, MeshLibrary& meshes);
+    void ClearRamps(Scene& scene);
+    std::vector<RampDoor> m_ramps;
+    void UpdateRamps(Scene& scene, MeshLibrary& meshes, float dt, bool blocked);
     // The bay's pressure doors (forward, aft): how far open each is, 0 shut to 1, and whether it is solid now (all the way shut).
     struct PressureDoor
     {

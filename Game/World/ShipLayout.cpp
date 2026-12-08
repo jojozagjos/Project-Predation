@@ -14,9 +14,6 @@ namespace pred
 namespace
 {
 
-// Where the starter has its hatch, which every other ship's is measured from (ShipMap: its inside face, KestrelStation::kAirlockFrom).
-constexpr float kStarterHatchInside = -3.4f;
-constexpr float kStarterHatchFrom = -7.6f;
 // The bay's floor doors, the same in every ship (the shuttle is): the hole they hang open through.
 constexpr float kBayDoorsHalf = 4.5f;
 constexpr float kBayDoorsFront = 4.5f;
@@ -141,9 +138,42 @@ ShipLayout ShipLayout::Read(const ModelAsset& interior)
         {
             Box box{name, Snap(min), Snap(max)};
             (Starts(name, "door_") ? layout.doors : Starts(name, "window_") ? layout.windows : layout.wells).push_back(box);
-            if (name == "door_hatch")
+        }
+        else if (Starts(name, "ramp_"))
+        {
+            const glm::quat turn = Turn(part);
+            Ramp ramp;
+            ramp.min = Snap(min);
+            ramp.max = Snap(max);
+            ramp.down = turn * glm::vec3(0.0f, 0.0f, 1.0f);
+            ramp.width = part.size.x;
+            ramp.length = part.size.z;
+            ramp.hinge = part.position + turn * glm::vec3(0.0f, part.size.y * 0.5f, -part.size.z * 0.5f);
+            layout.ramps.push_back(ramp);
+        }
+        else if (Starts(name, "shaft_"))
+        {
+            // Its shaft a room of its own, through every deck it reaches; a doorway out of it on each, the lift's doors' size.
+            const glm::quat turn = Turn(part);
+            Room room;
+            room.name = name;
+            room.min = Snap(min);
+            room.max = Snap(max);
+            room.low = DeckOf(room.min.y + 0.1f);
+            room.high = DeckOf(room.max.y - 0.1f);
+            layout.rooms.push_back(room);
+            Shaft shaft;
+            shaft.centre = {part.position.x, room.min.y, part.position.z};
+            shaft.out = turn * glm::vec3(0.0f, 0.0f, 1.0f);
+            shaft.low = room.low;
+            shaft.high = room.high;
+            layout.shafts.push_back(shaft);
+            const glm::vec3 side = turn * glm::vec3(1.0f, 0.0f, 0.0f);
+            for (int deck = room.low; deck <= room.high; ++deck)
             {
-                layout.hatchShift = {box.max.x - kStarterHatchInside, 0.0f, box.min.z - kStarterHatchFrom};
+                const glm::vec3 door = shaft.centre + shaft.out * (kShaftHalf + kWall * 0.5f) + glm::vec3(0.0f, DeckFloor(deck) - room.min.y, 0.0f);
+                const glm::vec3 half = glm::abs(side) * 0.6f + glm::abs(shaft.out) * (kWall * 0.5f + 0.02f);
+                layout.doors.push_back({name + "_door", Snap(door - glm::vec3(half.x, 0.0f, half.z)), Snap(door + glm::vec3(half.x, 2.25f, half.z))});
             }
         }
         else if (Starts(name, "stairs_"))
@@ -171,17 +201,31 @@ ShipLayout ShipLayout::Read(const ModelAsset& interior)
             layout.ladders.push_back(ladder);
         }
     }
+    std::map<int, glm::vec2> legs;
     for (const ModelSocket& socket : interior.sockets)
     {
         if (Starts(socket.name, "leg_") && socket.name.size() == 5)
         {
             const int leg = socket.name[4] - '0';
-            if (leg >= 0 && leg < 4)
+            if (leg >= 0 && leg < kMaxLegs)
             {
-                layout.legs[leg] = {socket.position.x, socket.position.z};
+                legs[leg] = {socket.position.x, socket.position.z};
             }
         }
     }
+    for (const auto& [leg, at] : legs)
+    {
+        layout.legs.push_back(at);
+    }
+    // Stouter gear the longer she is: the starter's 48 m stands on the starter's legs.
+    float front = 0.0f;
+    float back = 0.0f;
+    for (const Room& room : layout.rooms)
+    {
+        front = std::min(front, room.min.z);
+        back = std::max(back, room.max.z);
+    }
+    layout.gearScale = std::clamp((back - front) / 48.0f, 1.0f, 2.2f);
     return layout;
 }
 
@@ -371,6 +415,13 @@ std::vector<ShipLayout::Slab> ShipLayout::Slabs() const
                 if (well.max.y > y0 && well.min.y < y1)
                 {
                     out.push_back({well.min.x, well.min.z, well.max.x, well.max.z});
+                }
+            }
+            for (const Ramp& ramp : ramps)
+            {
+                if (floor && ramp.max.y > y0 && ramp.min.y < y1)
+                {
+                    out.push_back({ramp.min.x, ramp.min.z, ramp.max.x, ramp.max.z});
                 }
             }
             if (floor && room.bay)

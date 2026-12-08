@@ -12,7 +12,10 @@ tall, in a port wall a room's face; the hull's skin there half a metre outside t
 The game reads from every ship's fittings (besides the markers):
   helm, panel_nav, panel_comms, panel_hatch, panel_bay, terminal_screen, loadout_screen, console, briefing_screen_0/1,
   hatch_control_0/1, spawn_0..7, suit_locker, locker, ammo_0/1, anchor_cockpit, anchor_briefing, anchor_hangar,
-  anchor_engines, leg_0..3, lamp_ceiling_*, lamp_wall_*, lamp_flood_*
+  anchor_engines, leg_0..7, lamp_ceiling_*, lamp_wall_*, lamp_flood_*
+
+Every ship's outside is painted the same way (hull_materials: the starter's paints, by the names the game recolours with the crew's
+colours), and its inside left plain: the fittings the game uses, nothing put about for show (you, 2026-12-08).
 """
 
 import math
@@ -77,8 +80,62 @@ def solid(lo, hi):
 
 
 def legs(points):
+    """Where the landing legs hang: the first half fold forward, the rest aft (an even number, up to eight)."""
+    assert len(points) % 2 == 0 and len(points) <= 8
     for i, (x, z) in enumerate(points):
         s.socket("leg_%d" % i, (x, 0.0, z))
+
+
+def ramp(name, x0, x1, z0, z1, down, thick=0.9):
+    """A way in through the first deck's floor: the hole it lies in shut, from the floor's top down through the belly; `down` the way
+    it runs down to the ground ('-z', '+z', '-x', '+x'), hinged along its other end (ShipLayout reads its box's own +z)."""
+    yaw = {"+z": 0.0, "-x": 90.0, "-z": 180.0, "+x": -90.0}[down]
+    across, along = (x1 - x0, z1 - z0) if down in ("+z", "-z") else (z1 - z0, x1 - x0)
+    s.boxpart("ramp_" + name, ((x0 + x1) / 2, -thick / 2, (z0 + z1) / 2), (across, thick, along), yaw=yaw, hidden=True)
+
+
+SHAFT = 1.4  # half the inside of a lift's shaft (ShipLayout::kShaftHalf)
+
+
+def shaft(name, cx, cz, low, high, out):
+    """A lift's shaft from deck `low` to deck `high`, its doors on its `out` face ('-z', '+z', '-x', '+x') on every deck: the room
+    in front of them must reach the shaft's wall there (the game makes the doorways and the car, Lifts)."""
+    yaw = {"+z": 0.0, "-x": 90.0, "-z": 180.0, "+x": -90.0}[out]
+    y0 = low * DECK
+    y1 = high * DECK + TOP
+    s.boxpart("shaft_" + name, (cx, (y0 + y1) / 2, cz), (2 * SHAFT, y1 - y0, 2 * SHAFT), yaw=yaw, hidden=True)
+    return dict(x0=cx - SHAFT, x1=cx + SHAFT, z0=cz - SHAFT, z1=cz + SHAFT)
+
+
+_lamps = [0]
+
+
+def lamp(x, y, z):
+    """A ceiling lamp (numbered in turn)."""
+    s.socket("lamp_ceiling_%d" % _lamps[0], (x, y, z))
+    _lamps[0] += 1
+
+
+def lamps(r, every=4.5, inset=1.2, holes=()):
+    """Ceiling lamps over a room (as room() returns it), in rows about `every` apart; none over a hole in its ceiling (x0, x1, z0, z1:
+    a stairwell's)."""
+    def spots(a, c):
+        n = max(1, int(round((c - a - 2 * inset) / every)) + 1)
+        if n == 1:
+            return [(a + c) / 2]
+        return [a + inset + (c - a - 2 * inset) * k / (n - 1) for k in range(n)]
+    for x in spots(r["x0"], r["x1"]):
+        for z in spots(r["z0"], r["z1"]):
+            if all(not (h[0] - 0.4 < x < h[1] + 0.4 and h[2] - 0.4 < z < h[3] + 0.4) for h in holes):
+                lamp(x, r["y1"] - 0.04, z)
+
+
+def hatch_controls(inside, inside_yaw, outside, outside_yaw, panel, panel_yaw):
+    """The way in's two controls: inside by it, outside where somebody on the ground reaches (each a socket facing out of its face);
+    the hatch's screen on a wall near the inside one (a socket's yaw: 0 facing -z, 90 -x, 180 +z, -90 +x)."""
+    s.socket("hatch_control_0", inside, inside_yaw)
+    s.socket("hatch_control_1", outside, outside_yaw)
+    s.socket("panel_hatch", panel, panel_yaw)
 
 
 def bay_markers(front_room_door=True):
@@ -93,6 +150,64 @@ def bay_markers(front_room_door=True):
 
 
 # --- Fittings drawn in a ship's own materials (a palette: dict of materials) ------------------------------------------------
+
+def interior_materials():
+    """The starter's fittings' materials (promise_interior.py's), for every ship's: the same company kit, worn the same."""
+    return dict(
+        dark=s.mat("frame_dark", (0.13, 0.13, 0.14), 0.55, 0.8, surface="hull_dark", surface_scale=1.5, surface_keep=0.3),
+        frame=s.mat("furniture_frame", (0.2, 0.21, 0.22), 0.55, 0.6, surface="painted_metal", surface_scale=1.2, surface_wear=0.4),
+        casing=s.mat("console_casing", (0.24, 0.25, 0.27), 0.55, 0.5, surface="console_casing", surface_scale=1.2, surface_keep=0.3),
+        furniture=s.mat("furniture", (0.27, 0.29, 0.3), 0.6, 0.5, surface="painted_metal", surface_scale=1.2, surface_wear=0.45),
+        top=s.mat("tabletop", (0.46, 0.45, 0.42), 0.6, 0.0, surface="worktop", surface_scale=1.0, surface_keep=0.3),
+        seat=s.mat("seat", (0.13, 0.12, 0.11), 0.8, 0.0, surface="fabric_cushion", surface_scale=0.5, surface_keep=0.25),
+        cushion=s.mat("cushion", (0.22, 0.25, 0.30), 0.95, 0.0, surface="fabric_cushion", surface_scale=0.8, surface_keep=0.3),
+        trim=s.mat("trim_accent", (0.72, 0.55, 0.10), 0.7, 0.1, surface="painted_metal", surface_scale=0.8, surface_wear=0.6),
+        bare=s.mat("bare_steel", (0.45, 0.45, 0.46), 0.45, 0.85, surface="cut_metal", surface_scale=1.0, surface_keep=0.4),
+        rail=s.mat("rail_steel", (0.42, 0.42, 0.43), 0.45, 0.85, surface="cut_metal", surface_scale=1.0, surface_keep=0.4),
+        accent=s.mat("hazard", (0.72, 0.55, 0.10), 0.7, 0.1, surface="painted_metal", surface_scale=0.8, surface_wear=0.6),
+        gauge=s.mat("gauge_face", (0.82, 0.8, 0.72), 0.5, 0.0),
+        glow_a=s.mat("glow_amber", (1.0, 0.6, 0.15), 0.4, 0.0, glow=(1.0, 0.6, 0.15), glow_strength=2.0),
+        glow_b=s.mat("glow_green", (0.2, 0.9, 0.4), 0.4, 0.0, glow=(0.2, 0.9, 0.4), glow_strength=2.0),
+    )
+
+
+def nav_table(x, z, yaw, pal):
+    """The briefing table (the game's console: its screen lies in the top, 1.05 up), on a pedestal; yaw: its front's way, as a
+    socket's (0 -z, 90 -x, 180 +z, -90 +x)."""
+    wide = abs(math.sin(math.radians(yaw))) > 0.5  # turned a quarter: long along z
+    hx, hz = (0.32, 0.62) if wide else (0.62, 0.32)
+    s.box("table_base", (x - hx + 0.1, 0.0, z - hz + 0.1), (x + hx - 0.1, 0.08, z + hz - 0.1), pal["dark"], bevel=0.02)
+    s.box("table_pedestal", (x - hx + 0.25, 0.08, z - hz + 0.25), (x + hx - 0.25, 0.9, z + hz - 0.25), pal["casing"], bevel=0.03)
+    s.box("table_top", (x - hx, 0.9, z - hz), (x + hx, 1.05, z + hz), pal["casing"], bevel=0.02)
+    solid((x - hx, 0.0, z - hz), (x + hx, 1.05, z + hz))
+    s.socket("console", (x, 0.0, z), yaw)
+
+
+def entry_kit(terminal, loadout_box, loadout_face, suit, locker, ammo, pal):
+    """What is by every ship's way in: the contract terminal over a desk (terminal: x0, x1, z0, z1 of the desk and the screen's yaw),
+    the loadout locker, the suit locker, the gear locker and the ammunition (sockets: (x, z, yaw))."""
+    x0, x1, z0, z1, screen_yaw = terminal
+    desk(x0, x1, z0, z1, pal)
+    face = {0.0: (0.0, -1.0), 180.0: (0.0, 1.0), 90.0: (-1.0, 0.0), -90.0: (1.0, 0.0)}[screen_yaw]
+    # The screen on the wall behind the desk, facing out over it.
+    mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
+    wall = (x0 if face[0] > 0 else x1 if face[0] < 0 else mx, z0 if face[1] > 0 else z1 if face[1] < 0 else mz)
+    s.socket("terminal_screen", (wall[0] + face[0] * 0.05, 1.62, wall[1] + face[1] * 0.05), screen_yaw)
+    loadout(*loadout_box, pal, loadout_face)
+    s.socket("suit_locker", (suit[0], 0.0, suit[1]), suit[2])
+    s.socket("locker", (locker[0], 0.0, locker[1]), locker[2])
+    for i, (ax, az, ayaw) in enumerate(ammo):
+        s.socket("ammo_%d" % i, (ax, 0.0, az), ayaw)
+
+
+def briefing_spots(x0, z0, dx=1.0, dz=0.8, across=4, along_z=False):
+    """Where the crew stand at a briefing (spawn_0..7): two rows of four, across x (or, along_z, down z: rows dx apart). They face
+    the screens (ShipMap::SpawnYaw)."""
+    for p in range(8):
+        if along_z:
+            s.socket("spawn_%d" % p, (x0 + (p // across) * dx, 0.1, z0 + (p % across) * dz))
+        else:
+            s.socket("spawn_%d" % p, (x0 + (p % across) * dx, 0.1, z0 + (p // across) * dz))
 
 def switches(x0, x1, y, z, pal, rows=2):
     """A strip of toggles and lit buttons across a face at z, facing +z."""
@@ -153,71 +268,6 @@ def desk(x0, x1, z0, z1, pal, top=0.88, drawers=True):
     solid((x0 - 0.03, 0.0, z0 - 0.03), (x1 + 0.03, top + 0.04, z1 + 0.03))
 
 
-def table(x0, x1, z0, z1, pal, top=0.74):
-    s.box("table_top", (x0, top - 0.04, z0), (x1, top, z1), pal["top"], bevel=0.012)
-    s.box("table_leg", ((x0 + x1) / 2 - 0.06, 0.0, (z0 + z1) / 2 - 0.06), ((x0 + x1) / 2 + 0.06, top - 0.04, (z0 + z1) / 2 + 0.06), pal["dark"])
-    s.box("table_foot", ((x0 + x1) / 2 - 0.3, 0.0, (z0 + z1) / 2 - 0.3), ((x0 + x1) / 2 + 0.3, 0.03, (z0 + z1) / 2 + 0.3), pal["dark"], bevel=0.01)
-    solid((x0, 0.0, z0), (x1, top, z1))
-
-
-def bench(x0, x1, z0, z1, pal, back=None):
-    """A padded bench; back: the side its back is on ('x0', 'x1', 'z0', 'z1') or None."""
-    s.box("bench", (x0, 0.0, z0), (x1, 0.42, z1), pal["furniture"], bevel=0.015)
-    s.box("bench_pad", (x0 + 0.02, 0.42, z0 + 0.02), (x1 - 0.02, 0.5, z1 - 0.02), pal["cushion"], bevel=0.02)
-    if back == "x0":
-        s.box("bench_back", (x0, 0.5, z0 + 0.02), (x0 + 0.08, 1.0, z1 - 0.02), pal["cushion"], bevel=0.02)
-    elif back == "x1":
-        s.box("bench_back", (x1 - 0.08, 0.5, z0 + 0.02), (x1, 1.0, z1 - 0.02), pal["cushion"], bevel=0.02)
-    elif back == "z0":
-        s.box("bench_back", (x0 + 0.02, 0.5, z0), (x1 - 0.02, 1.0, z0 + 0.08), pal["cushion"], bevel=0.02)
-    elif back == "z1":
-        s.box("bench_back", (x0 + 0.02, 0.5, z1 - 0.08), (x1 - 0.02, 1.0, z1), pal["cushion"], bevel=0.02)
-    solid((x0, 0.0, z0), (x1, 0.5, z1))
-
-
-def bunk(x0, x1, z0, z1, pal, blanket, levels=(0.35,), head_z1=True):
-    """A bunk (or a stack) along a wall: frame, mattress, blanket, pillow at the z1 end (or z0)."""
-    for level in levels:
-        s.box("bunk_frame", (x0, level, z0), (x1, level + 0.12, z1), pal["frame"], bevel=0.01)
-        s.box("mattress", (x0 + 0.06, level + 0.12, z0 + 0.05), (x1 - 0.06, level + 0.27, z1 - 0.05), pal["mattress"], bevel=0.04)
-        if head_z1:
-            s.box("blanket", (x0 + 0.04, level + 0.27, z0 + 0.1), (x1 - 0.04, level + 0.33, z1 - 0.55), blanket, bevel=0.025)
-            s.box("pillow", (x0 + 0.15, level + 0.27, z1 - 0.48), (x1 - 0.15, level + 0.4, z1 - 0.12), pal["mattress"], bevel=0.05)
-        else:
-            s.box("blanket", (x0 + 0.04, level + 0.27, z0 + 0.55), (x1 - 0.04, level + 0.33, z1 - 0.1), blanket, bevel=0.025)
-            s.box("pillow", (x0 + 0.15, level + 0.27, z0 + 0.12), (x1 - 0.15, level + 0.4, z0 + 0.48), pal["mattress"], bevel=0.05)
-        solid((x0, level, z0), (x1, level + 0.12, z1))
-    solid((x0, 0.0, z0), (x1, levels[0] + 0.12, z1))
-    if len(levels) > 1:
-        for zp in (z0 + 0.04, z1 - 0.04):
-            for xp in (x0 + 0.04, x1 - 0.04):
-                s.box("bunk_post", (xp - 0.03, 0.0, zp - 0.03), (xp + 0.03, levels[-1] + 0.9, zp + 0.03), pal["frame"])
-
-
-def wall_locker(x0, x1, z0, z1, pal, top=2.1, face="x0"):
-    """A tall locker against a wall, its doors on `face`."""
-    s.box("locker_body", (x0, 0.0, z0), (x1, top, z1), pal["furniture"], bevel=0.015)
-    if face in ("x0", "x1"):
-        fx = x0 - 0.01 if face == "x0" else x1
-        n = max(1, int(round((z1 - z0) / 0.5)))
-        for i in range(n):
-            a = z0 + (z1 - z0) * i / n + 0.02
-            c = z0 + (z1 - z0) * (i + 1) / n - 0.02
-            s.box("locker_door", (fx, 0.08, a), (fx + 0.01, top - 0.06, c), pal["frame"])
-            hx = fx - 0.015 if face == "x0" else fx + 0.01
-            s.box("locker_handle", (hx, 1.0, c - 0.08), (hx + 0.015, 1.2, c - 0.05), pal["bare"])
-    else:
-        fz = z0 - 0.01 if face == "z0" else z1
-        n = max(1, int(round((x1 - x0) / 0.5)))
-        for i in range(n):
-            a = x0 + (x1 - x0) * i / n + 0.02
-            c = x0 + (x1 - x0) * (i + 1) / n - 0.02
-            s.box("locker_door", (a, 0.08, fz), (c, top - 0.06, fz + 0.01), pal["frame"])
-            hz = fz - 0.015 if face == "z0" else fz + 0.01
-            s.box("locker_handle", (c - 0.08, 1.0, hz), (c - 0.05, 1.2, hz + 0.015), pal["bare"])
-    solid((x0, 0.0, z0), (x1, top, z1))
-
-
 def loadout(x0, x1, z0, z1, pal, face):
     """The loadout locker (its screen the game's: loadout_screen) against a wall, its face to the room."""
     s.box("loadout", (x0, 0.0, z0), (x1, 2.4, z1), pal["furniture"], bevel=0.02)
@@ -240,14 +290,6 @@ def loadout(x0, x1, z0, z1, pal, face):
         s.box("loadout_band", (x0 + 0.2, 2.12, z0 - 0.025), (x1 - 0.2, 2.28, z0 - 0.02), pal["accent"])
         s.socket("loadout_screen", (mid_x, 1.5, z0 - 0.05), 180.0)
     solid((x0, 0.0, z0), (x1, 2.4, z1))
-
-
-def gauge(at, facing_yaw, pal, radius=0.06):
-    """A round dial, its face towards facing_yaw (0 -z, 90 +x, 180 +z)."""
-    rim = s.cyl("gauge_rim", (0, 0, 0), radius + 0.012, 0.03, "z", pal["dark"], segments=16)
-    face = s.cyl("gauge_face", (0, 0, -0.016), radius, 0.005, "z", pal["gauge"], segments=16)
-    needle = s.box("gauge_needle", (-0.004, -0.004, -0.024), (0.004, radius * 0.8, -0.02), pal["dark"])
-    turn_all((rim, face, needle), at, facing_yaw)
 
 
 def railing(points, pal, height=1.05, y=0.0, posts=1.1):
@@ -303,14 +345,91 @@ def window_lining_z(z_wall, z_skin, x0, x1, y0, y1, pal):
     s.box("window_lining", (x1, y0, a), (x1 + t, y1, c), pal["dark"])
 
 
-def hatch_sockets(x_inside, z_from, z_to):
-    """The hatch's controls (inside on the wall aft of it, outside on the hull) and its panel."""
-    s.socket("hatch_control_0", (x_inside + 0.03, 1.25, z_to + 0.35), -90.0)
-    s.socket("hatch_control_1", (x_inside - 0.55, 1.25, z_to + 0.25), 90.0)
-    s.socket("panel_hatch", (x_inside + 0.03, 1.75, z_to + 1.1), -90.0)
-
-
 # --- The hull -------------------------------------------------------------------------------------------------------------
+
+def hull_materials():
+    """The starter's paints and metals (promise_hull.py's): every ship painted alike -- the crew's colours on paint_primary,
+    paint_secondary and paint_accent -- and worn alike, patched in primer, bare where the paint went, scorched aft."""
+    paint = dict(surface="painted_metal", surface_scale=2.2, surface_on_thing=1, surface_wear=0.55)
+    return dict(
+        primary=s.mat("paint_primary", (0.26, 0.27, 0.285), 0.6, 0.45, **paint),
+        secondary=s.mat("paint_secondary", (0.09, 0.095, 0.1), 0.62, 0.6, surface="painted_metal", surface_scale=1.6, surface_on_thing=1, surface_wear=0.4),
+        accent=s.mat("paint_accent", (0.92, 0.52, 0.14), 0.5, 0.5, surface="painted_metal", surface_scale=1.2, surface_on_thing=1, surface_wear=0.35),
+        patch=s.mat("patch_primer", (0.30, 0.33, 0.28), 0.7, 0.35, surface="painted_metal", surface_scale=1.4, surface_on_thing=1, surface_wear=0.75),
+        bare=s.mat("bare_metal", (0.42, 0.42, 0.43), 0.5, 0.85, surface="hull_plating", surface_scale=2.0, surface_on_thing=1, surface_keep=0.5),
+        dark=s.mat("frame_dark", (0.12, 0.12, 0.13), 0.55, 0.8, surface="hull_dark", surface_scale=2.0, surface_on_thing=1, surface_keep=0.4),
+        scorch=s.mat("scorched", (0.07, 0.065, 0.06), 0.8, 0.5, surface="hull_scorched", surface_scale=2.5, surface_on_thing=1, surface_keep=0.5),
+        hazard_y=s.mat("hazard_yellow", (0.78, 0.58, 0.1), 0.65, 0.2, surface="painted_metal", surface_scale=1.0, surface_on_thing=1, surface_wear=0.6),
+        hazard_k=s.mat("hazard_black", (0.04, 0.04, 0.04), 0.7, 0.2),
+        lettering=s.mat("lettering", (0.86, 0.84, 0.78), 0.6, 0.1, surface="painted_metal", surface_scale=0.8, surface_on_thing=1, surface_wear=0.45),
+        nozzle=s.mat("nozzle_metal", (0.2, 0.19, 0.18), 0.45, 1.0, surface="hull_scorched", surface_scale=1.5, surface_on_thing=1, surface_keep=0.6),
+        red=s.mat("lamp_red", (1.0, 0.12, 0.08), 0.4, 0.0, glow=(1.0, 0.12, 0.08), glow_strength=4.0),
+        green=s.mat("lamp_green", (0.1, 1.0, 0.2), 0.4, 0.0, glow=(0.1, 1.0, 0.2), glow_strength=4.0),
+        glass_lit=s.mat("glass_lit", (0.55, 0.45, 0.3), 0.2, 0.0, glow=(0.55, 0.45, 0.3), glow_strength=0.6),
+        white=s.mat("lamp_white", (1.0, 1.0, 0.95), 0.4, 0.0, glow=(1.0, 1.0, 0.95), glow_strength=4.0),
+        amber=s.mat("lamp_amber", (1.0, 0.55, 0.15), 0.4, 0.0, glow=(1.0, 0.55, 0.15), glow_strength=2.0),
+        engine_glow=s.mat("engine_glow", (0.55, 0.75, 1.0), 0.4, 0.0),
+    )
+
+
+def side_plate(x_out, y0, y1, z0, z1, material, proud=0.018, name="plate"):
+    """A panel a little proud of a flat side at x_out (its sign the side)."""
+    sgn = 1.0 if x_out > 0 else -1.0
+    return s.box(name, (x_out, y0, z0), (x_out + sgn * proud, y1, z1), material, bevel=0.008)
+
+
+def top_plate(y_top, x0, x1, z0, z1, material, proud=0.018, name="roof_plate"):
+    return s.box(name, (x0, y_top, z0), (x1, y_top + proud, z1), material, bevel=0.008)
+
+
+def end_plate(z_out, x0, x1, y0, y1, material, proud=0.018, name="plate"):
+    """A panel on a flat end facing along z (z_out's sign: which way it faces, + aft)."""
+    sgn = 1.0 if z_out > 0 else -1.0
+    return s.box(name, (x0, y0, z_out), (x1, y1, z_out + sgn * proud), material, bevel=0.008)
+
+
+def slab(name, loop_a, loop_b, material, bevel=0.0):
+    """A solid between two loops of points (game frame, the same count, in order round): its two faces and its sides -- a wing, a
+    fin, a fairing."""
+    import bpy
+    import bmesh
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    a = [bm.verts.new(s.b(p)) for p in loop_a]
+    c = [bm.verts.new(s.b(p)) for p in loop_b]
+    bm.faces.new(a)
+    bm.faces.new(list(reversed(c)))
+    for i in range(len(a)):
+        j = (i + 1) % len(a)
+        bm.faces.new((a[i], a[j], c[j], c[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    obj = s._object(name, me, material)
+    s._bevel(obj, bevel)
+    return obj
+
+
+def moved(obj, x=0.0, y=0.0, z=0.0):
+    """A mesh built about the origin moved to its place (game frame)."""
+    obj.data.transform(s.G2B @ s.Matrix.Translation((x, y, z)) @ s.G2B.inverted())
+    return obj
+
+
+def frame_ring(section, z, width, proud, material):
+    """A raised ring of dark steel round a lofted section."""
+    grown = [(x + math.copysign(proud, x) if abs(x) > 1e-3 else x, y + (proud if y > 1.0 else -proud)) for x, y in section]
+    return s.loft("frame_ring", [(z - width / 2, grown), (z + width / 2, grown)], material, closed=True)
+
+
+def belly_control(x, z, face, hm, belly=-0.9, low=-1.55):
+    """A post down from the belly with the outside hatch control on its face ('-z', '+z', '-x', '+x'), at the hand of somebody
+    standing on the pad; a lamp over it. Returns the control's place and yaw (hatch_controls)."""
+    s.box("control_post", (x - 0.18, low, z - 0.18), (x + 0.18, belly + 0.05, z + 0.18), hm["secondary"], bevel=0.03)
+    s.box("control_post_band", (x - 0.19, low + 0.05, z - 0.19), (x + 0.19, low + 0.13, z + 0.19), hm["accent"])
+    yaw = {"-z": 0.0, "+x": -90.0, "+z": 180.0, "-x": 90.0}[face]
+    off = {"-z": (0.0, -0.2), "+z": (0.0, 0.2), "-x": (-0.2, 0.0), "+x": (0.2, 0.0)}[face]
+    return (x + off[0], low + 0.4, z + off[1]), yaw
 
 def outline(half, low, high, top_cut, bottom_cut):
     """Eight points round a section across the ship (promise_hull's)."""
@@ -364,12 +483,6 @@ def smooth(obj, angle=35.0):
     obj.data.set_sharp_from_angle(angle=math.radians(angle))
 
 
-def hatch_cutters(x_skin, z_from, z_to):
-    """The boarding door's opening and the stair's slot under it, through a port side at x_skin."""
-    return [((x_skin - 0.6, -0.02, z_from - 0.02), (x_skin + 0.4, 2.3, z_to + 0.02)),
-            ((x_skin - 0.6, -0.5, z_from - 0.37), (x_skin + 0.4, -0.09, z_to + 0.37))]
-
-
 def bay_shaft_cutter():
     return ((-4.55, -2.5, 4.5), (4.55, -0.45, 18.5))
 
@@ -400,10 +513,13 @@ def lift_jets(points, pal, y=-1.0):
 
 
 class raised:
-    """Everything made inside `with kit.raised(floor):` put up onto a deck's floor (the furniture above is built on deck 0's)."""
+    """Everything made inside `with kit.raised(floor):` put up onto a deck's floor (the furniture above is built on deck 0's), and
+    over by x and z too if given (a helm built about the middle line, for a bridge off to one side)."""
 
-    def __init__(self, floor):
+    def __init__(self, floor, x=0.0, z=0.0):
         self.floor = floor
+        self.x = x
+        self.z = z
 
     def __enter__(self):
         import bpy
@@ -413,7 +529,7 @@ class raised:
     def __exit__(self, *exc):
         import bpy
         from mathutils import Matrix
-        up = Matrix.Translation(s.b((0.0, self.floor, 0.0)))
+        up = Matrix.Translation(s.b((self.x, self.floor, self.z)))
         for o in set(bpy.context.scene.objects) - self.before:
             if o.type == "MESH":
                 o.data.transform(up)
@@ -422,16 +538,3 @@ class raised:
                 o.matrix_world = up @ o.matrix_world
         return False
 
-
-def pipe_run(points, y, radius, material, brackets=1.5, bracket_material=None):
-    """A pipe along straight runs between points (x, z) at a height, held up by a bracket every so often."""
-    for (ax, az), (cx, cz) in zip(points, points[1:]):
-        length = math.hypot(cx - ax, cz - az)
-        axis = "x" if abs(cx - ax) > abs(cz - az) else "z"
-        s.cyl("pipe", ((ax + cx) / 2, y, (az + cz) / 2), radius, length + radius * 2, axis, material, segments=12)
-        if bracket_material is not None:
-            n = max(1, int(length / brackets))
-            for i in range(n + 1):
-                t = i / n
-                px, pz = ax + (cx - ax) * t, az + (cz - az) * t
-                s.box("pipe_bracket", (px - 0.03, y - radius - 0.02, pz - 0.03), (px + 0.03, y + radius + 0.02, pz + 0.03), bracket_material)

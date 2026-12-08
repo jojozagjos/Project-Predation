@@ -26,7 +26,7 @@ constexpr float kDegrees = 57.2957795f;
 constexpr float kPortWall = -24.0f;
 constexpr float kWorksWall = 24.0f;
 constexpr float kBayOpen = -40.0f;
-constexpr float kBackWall = 35.0f;
+constexpr float kBackWall = 50.0f; // (deep enough for the biggest ship's stern: ShipSpec::kLargestShip)
 constexpr float kWallHigh = 9.0f;
 constexpr float kGateFrom = -16.0f;
 constexpr float kGateTo = 0.0f;
@@ -93,7 +93,7 @@ std::vector<Post> StreetPosts()
 }
 
 // The floodlight masts at the bay's corners, and the apron's.
-const glm::vec2 kBayMasts[] = {{-20.5f, -37.0f}, {20.5f, -37.0f}, {-12.0f, 33.6f}, {12.0f, 33.6f}};
+const glm::vec2 kBayMasts[] = {{-20.5f, -37.0f}, {20.5f, -37.0f}, {-12.0f, kBackWall - 1.4f}, {12.0f, kBackWall - 1.4f}};
 const glm::vec2 kApronMasts[] = {{-21.0f, -64.0f}, {20.0f, -100.0f}, {-15.0f, -130.0f}, {60.0f, -140.0f}};
 // Where pipes cross the street, carried on trestles.
 const float kPipeBridges[] = {-22.0f, 14.0f};
@@ -123,7 +123,7 @@ void WindowsX(PartBuilder& b, float x, float z0, float z1, float y0, float y1, f
 
 // The pad the ship stands on (x0, z0, x1, z1), poured into the slab round it rather than laid on it: the bay's floor and on out of
 // its mouth across the apron, long enough for the biggest ship there will be (ShipSpec::kLargestShip; you, 2026-12-07).
-constexpr glm::vec4 kPad{-17.0f, -72.0f, 17.0f, 34.0f};
+constexpr glm::vec4 kPad{-17.0f, -72.0f, 17.0f, kBackWall - 1.0f};
 
 void Pad(PartBuilder& b)
 {
@@ -293,7 +293,7 @@ ModelAsset Solid()
     b.Box("bay_lintel", {kPortWall - 1.0f, s + kGateHigh, kGateFrom}, {kPortWall, s + kWallHigh, kGateTo}, kConcreteOld, 0.9f);
     b.Box("bay_wall", {kPortWall, s, kBackWall}, {kWorksWall, s + kWallHigh, kBackWall + 1.0f}, kConcrete * 0.9f, 0.9f);
     // Buttresses down the inside of the port wall and the back wall, the newer steel bolted onto the older concrete.
-    for (float z = kBayOpen + 4.0f; z < 26.0f; z += 8.0f)
+    for (float z = kBayOpen + 4.0f; z < kBackWall - 9.0f; z += 8.0f)
     {
         if (z > kGateFrom - 2.0f && z < kGateTo + 2.0f)
         {
@@ -310,20 +310,20 @@ ModelAsset Solid()
     // The control booth over the back corner to port, on legs, its windows on the pad; a ramp up to its door.
     for (const float x : {-23.2f, -17.0f})
     {
-        for (const float z : {28.4f, 34.4f})
+        for (const float z : {kBackWall - 6.6f, kBackWall - 0.6f})
         {
             b.Box("booth_leg", {x - 0.2f, s, z - 0.2f}, {x + 0.2f, s + 5.0f, z + 0.2f}, kSteelDark, 0.5f, 0.7f);
         }
     }
-    b.Box("booth", {-23.6f, s + 5.0f, 27.8f}, {-16.4f, s + 8.4f, kBackWall}, kPanel * 0.8f, 0.7f, 0.2f);
-    b.Box("booth_roof", {-23.75f, s + 8.35f, 27.65f}, {-16.25f, s + 8.65f, kBackWall}, kSteelDark, 0.6f, 0.4f);
-    b.Box("booth_landing", {-21.0f, s + 4.8f, 26.4f}, {-19.0f, s + 5.0f, 27.8f}, kSteel, 0.6f, 0.6f);
+    b.Box("booth", {-23.6f, s + 5.0f, kBackWall - 7.2f}, {-16.4f, s + 8.4f, kBackWall}, kPanel * 0.8f, 0.7f, 0.2f);
+    b.Box("booth_roof", {-23.75f, s + 8.35f, kBackWall - 7.35f}, {-16.25f, s + 8.65f, kBackWall}, kSteelDark, 0.6f, 0.4f);
+    b.Box("booth_landing", {-21.0f, s + 4.8f, kBackWall - 8.6f}, {-19.0f, s + 5.0f, kBackWall - 7.2f}, kSteel, 0.6f, 0.6f);
     {
         // From the floor ahead of it up to the landing: along z, its far end high.
         const float run = 12.0f;
         const float rise = 5.0f;
         const float length = std::sqrt(run * run + rise * rise);
-        const glm::vec3 middle{-20.0f, s + rise * 0.5f - 0.1f, 26.4f - run * 0.5f};
+        const glm::vec3 middle{-20.0f, s + rise * 0.5f - 0.1f, kBackWall - 8.6f - run * 0.5f};
         ModelPart& ramp = b.Box("booth_ramp", middle - glm::vec3(0.7f, 0.1f, length * 0.5f), middle + glm::vec3(0.7f, 0.1f, length * 0.5f), kSteel, 0.6f, 0.6f);
         // Turned about x, its far end (towards +z) up.
         ramp.rotation = {-std::atan2(rise, run) * kDegrees, 0.0f, 0.0f};
@@ -497,7 +497,7 @@ ModelAsset Dressing()
     }
     b.Box("grime", {kPortWall + 0.05f, s, kBackWall - 0.05f}, {kWorksWall, s + 1.3f, kBackWall + 0.05f}, kGrime, 0.95f);
     // A gantry along the inside of the port wall, either side of the gate, on brackets; its rail; a ladder up to it.
-    for (const glm::vec2 run : {glm::vec2{kBayOpen + 2.0f, kGateFrom - 1.0f}, glm::vec2{kGateTo + 1.0f, 26.0f}})
+    for (const glm::vec2 run : {glm::vec2{kBayOpen + 2.0f, kGateFrom - 1.0f}, glm::vec2{kGateTo + 1.0f, kBackWall - 9.0f}})
     {
         b.Box("gantry", {kPortWall + 0.6f, s + 5.6f, run.x}, {kPortWall + 2.0f, s + 5.8f, run.y}, kSteel, 0.6f, 0.6f);
         b.Box("gantry_rail", {kPortWall + 1.9f, s + 6.7f, run.x}, {kPortWall + 2.0f, s + 6.8f, run.y}, kHazard, 0.6f, 0.3f);
@@ -512,16 +512,16 @@ ModelAsset Dressing()
     for (const float y : {7.4f, 7.9f})
     {
         b.Box("conduit", {kPortWall - 0.05f, s + y, kBayOpen + 0.05f}, {kPortWall + 0.75f, s + y + 0.3f, kGateFrom}, kSteel * 1.2f, 0.4f, 0.8f);
-        b.Box("conduit", {kPortWall - 0.05f, s + y, kGateTo}, {kPortWall + 0.75f, s + y + 0.3f, 27.0f}, kSteel * 1.2f, 0.4f, 0.8f);
+        b.Box("conduit", {kPortWall - 0.05f, s + y, kGateTo}, {kPortWall + 0.75f, s + y + 0.3f, kBackWall - 8.0f}, kSteel * 1.2f, 0.4f, 0.8f);
     }
     b.Box("conduit", {-16.0f, s + 2.0f, kBackWall - 0.95f}, {kWorksWall, s + 2.5f, kBackWall - 0.6f}, kRust, 0.6f, 0.5f);
     // The floodlights on the masts: a crossbar and two heads on each, and lamps over the gate and along the gantry.
     LampHeads(b, LampsAsLaidOut());
     PadMastBars(b);
     // The booth's windows on the pad, and its door.
-    b.Box("fx_window", {-23.2f, s + 6.2f, 27.72f}, {-21.0f, s + 7.8f, 27.86f}, kWindow, 0.3f, 0.0f, 0.9f);
-    b.Box("fx_window", {-19.0f, s + 6.2f, 27.72f}, {-16.8f, s + 7.8f, 27.86f}, kWindow, 0.3f, 0.0f, 0.9f);
-    b.Box("booth_door", {-20.6f, s + 5.02f, 27.72f}, {-19.4f, s + 7.3f, 27.86f}, kSteelDark, 0.6f, 0.5f);
+    b.Box("fx_window", {-23.2f, s + 6.2f, kBackWall - 7.28f}, {-21.0f, s + 7.8f, kBackWall - 7.14f}, kWindow, 0.3f, 0.0f, 0.9f);
+    b.Box("fx_window", {-19.0f, s + 6.2f, kBackWall - 7.28f}, {-16.8f, s + 7.8f, kBackWall - 7.14f}, kWindow, 0.3f, 0.0f, 0.9f);
+    b.Box("booth_door", {-20.6f, s + 5.02f, kBackWall - 7.28f}, {-19.4f, s + 7.3f, kBackWall - 7.14f}, kSteelDark, 0.6f, 0.5f);
     for (const float x : {-20.75f, -19.25f})
     {
         // A metre over the ramp's middle, as long as it is and at its slope.
@@ -543,7 +543,7 @@ ModelAsset Dressing()
     {
         b.Box("shipworks_stripe", {kWorksWall - 0.38f, s + 0.2f, z}, {kWorksWall - 0.3f, s + 1.6f, z + 1.6f}, kHazard, 0.6f);
     }
-    for (float z = -38.0f; z < 34.0f; z += 6.0f)
+    for (float z = -38.0f; z < kBackWall - 1.0f; z += 6.0f)
     {
         if (z > -26.0f && z < 15.0f)
         {
@@ -720,7 +720,7 @@ std::vector<Lamp> LampsAsLaidOut()
     // The bay's masts, two heads each, on the pad.
     std::vector<Lamp> lamps = PadMastLamps();
     // Along the gantry on the port wall, down onto the floor by it.
-    for (const float z : {-30.0f, 10.0f, 22.0f})
+    for (const float z : {-30.0f, 10.0f, 22.0f, kBackWall - 12.0f})
     {
         const glm::vec3 at{kPortWall + 1.2f, s + 7.0f, z};
         lamps.push_back({at, glm::normalize(glm::vec3(1.0f, -1.6f, 0.0f)), kFlood, 80.0f, 26.0f, 50.0f, 90.0f});

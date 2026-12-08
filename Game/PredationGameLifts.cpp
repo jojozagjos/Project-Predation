@@ -20,21 +20,24 @@ bool PredationGame::LiftPowered(size_t lift) const
 
 void PredationGame::BuildLifts()
 {
+    // The ship's lifts first (a bigger kind's, between its decks), then the site's: every machine the same list, in the same order.
     EndLiftRides();
-    if (!m_facility.Built())
+    std::vector<FacilityMap::Lift> lifts = m_ship.Lifts();
+    if (m_facility.Built())
+    {
+        lifts.insert(lifts.end(), m_facility.Lifts().begin(), m_facility.Lifts().end());
+    }
+    if (lifts.empty())
     {
         m_lifts.Clear(m_scene, m_app->GetPhysics(), m_interactions);
         m_liftRiders.clear();
         m_liftPhases.clear();
         return;
     }
-    m_lifts.Build(m_facility.Lifts(), m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions);
+    m_lifts.Build(lifts, m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions);
     m_liftRiders.assign(m_lifts.Count(), {});
     m_liftPhases.assign(m_lifts.Count(), LiftState::Phase::Shut);
-    if (m_lifts.Count() > 0)
-    {
-        PRED_LOG_INFO(Gameplay, "{} lifts on the site", m_lifts.Count());
-    }
+    PRED_LOG_INFO(Gameplay, "{} lifts: {} aboard the ship, {} on the site", m_lifts.Count(), m_ship.Lifts().size(), m_lifts.Count() - m_ship.Lifts().size());
 }
 
 bool PredationGame::PerformLiftInteraction(int payload, uint8_t player)

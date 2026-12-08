@@ -924,3 +924,190 @@ TEST_CASE("Sites of every kind -- their buildings, wrecks and what stands about 
         }
     }
 }
+
+TEST_CASE("Every ship kind stands inside the biggest ship's footprint, so every pad holds it", "[ship]")
+{
+    // You, 2026-12-08: every later ship its own, bigger shape. The pads are sized for ShipSpec::kLargestShip; each kind's hull, and
+    // where its legs come down, inside it.
+    UseAssets();
+    const glm::vec4 largest = ShipSpec::kLargestShip;
+    for (const ShipKind& kind : kShipKinds)
+    {
+        INFO(kind.id);
+        const std::shared_ptr<ModelAsset> hull = Vehicles::Load(kind.hullModel);
+        REQUIRE(hull != nullptr);
+        REQUIRE_FALSE(hull->parts.empty());
+        glm::vec3 low{1e9f};
+        glm::vec3 high{-1e9f};
+        for (const ModelPart& part : hull->parts)
+        {
+            if (part.name.rfind("stage_", 0) == 0)
+            {
+                continue; // (only on the stage, never at a pad)
+            }
+            glm::vec3 a = part.position - part.size * 0.5f;
+            glm::vec3 b = part.position + part.size * 0.5f;
+            if (part.shape == PartShape::Mesh)
+            {
+                const AABB bounds = part.mesh.ComputeBounds();
+                a = part.position + bounds.min;
+                b = part.position + bounds.max;
+            }
+            low = glm::min(low, a);
+            high = glm::max(high, b);
+        }
+        CHECK(low.x >= largest.x);
+        CHECK(high.x <= largest.z);
+        CHECK(low.z >= largest.y);
+        CHECK(high.z <= largest.w);
+        if (!kind.starter)
+        {
+            const ShipLayout layout = ShipLayout::Read(*Vehicles::Load(kind.interiorModel));
+            for (const glm::vec2 leg : layout.legs)
+            {
+                CHECK(leg.x > largest.x);
+                CHECK(leg.x < largest.z);
+                CHECK(leg.y > largest.y);
+                CHECK(leg.y < largest.w);
+            }
+        }
+    }
+}
+
+TEST_CASE("Every later ship has what the game works in it, and every room of it can be walked to from its way in", "[ship]")
+{
+    // A later ship's rooms are laid from its model's markers (ShipLayout): each needs the fittings the game reads, a way in, the bay
+    // with a room at each of its pressure doors, and no room shut off -- every one reached through doorways, flights, ladders or lifts.
+    UseAssets();
+    for (const ShipKind& kind : kShipKinds)
+    {
+        if (kind.starter)
+        {
+            continue;
+        }
+        INFO(kind.id);
+        const std::shared_ptr<ModelAsset> fittings = Vehicles::Load(kind.interiorModel);
+        REQUIRE(fittings != nullptr);
+        const auto has = [&](const std::string& name)
+        {
+            return std::any_of(fittings->sockets.begin(), fittings->sockets.end(), [&](const ModelSocket& socket) { return socket.name == name; });
+        };
+        for (const char* name : {"helm", "console", "terminal_screen", "loadout_screen", "briefing_screen_0", "briefing_screen_1", "hatch_control_0",
+                                 "hatch_control_1", "panel_hatch", "suit_locker", "locker", "ammo_0", "anchor_cockpit", "anchor_briefing", "anchor_engines"})
+        {
+            INFO(name);
+            CHECK(has(name));
+        }
+        for (int i = 0; i < 8; ++i)
+        {
+            CHECK(has("spawn_" + std::to_string(i)));
+        }
+
+        // Its lamps all lit from the pool kept for them (ShipMap::kCeilingLamps), with room for its lifts' cars.
+        const ShipLayout layout = ShipLayout::Read(*fittings);
+        const auto ceilingLamps = std::count_if(fittings->sockets.begin(), fittings->sockets.end(),
+                                                [](const ModelSocket& socket) { return socket.name.rfind("lamp_ceiling_", 0) == 0; });
+        CHECK(static_cast<size_t>(ceilingLamps) + layout.shafts.size() * 2 <= ShipMap::kCeilingLamps);
+        REQUIRE_FALSE(layout.ramps.empty());
+        REQUIRE(layout.legs.size() >= 4);
+        const auto bay = std::find_if(layout.rooms.begin(), layout.rooms.end(), [](const ShipLayout::Room& room) { return room.bay; });
+        REQUIRE(bay != layout.rooms.end());
+
+        // Which rooms each way between them joins: a doorway joins every room within a wall of it; a flight its foot's and its top's;
+        // a ladder its foot's and the floor's over it; a lift the rooms its doors open into.
+        const size_t n = layout.rooms.size();
+        std::vector<std::vector<size_t>> joined(n);
+        const auto index = [&](const glm::vec3& point) -> int
+        {
+            const ShipLayout::Room* room = layout.RoomAt(point);
+            return room == nullptr ? -1 : static_cast<int>(room - layout.rooms.data());
+        };
+        const auto join = [&](int a, int b)
+        {
+            if (a >= 0 && b >= 0 && a != b)
+            {
+                joined[a].push_back(static_cast<size_t>(b));
+                joined[b].push_back(static_cast<size_t>(a));
+            }
+        };
+        constexpr float kReach = ShipLayout::kWall + 0.05f;
+        for (const ShipLayout::Box& door : layout.doors)
+        {
+            std::vector<int> touching;
+            for (size_t i = 0; i < n; ++i)
+            {
+                const ShipLayout::Room& room = layout.rooms[i];
+                if (door.max.x > room.min.x - kReach && door.min.x < room.max.x + kReach && door.max.z > room.min.z - kReach &&
+                    door.min.z < room.max.z + kReach && door.max.y > room.min.y + 0.05f && door.min.y < room.max.y - 0.05f)
+                {
+                    touching.push_back(static_cast<int>(i));
+                }
+            }
+            INFO("doorway " << door.name);
+            CHECK(touching.size() >= 2);
+            for (size_t i = 1; i < touching.size(); ++i)
+            {
+                join(touching[0], touching[i]);
+            }
+        }
+        for (const ShipLayout::Flight& flight : layout.flights)
+        {
+            const glm::vec3 along{std::sin(flight.yaw), 0.0f, std::cos(flight.yaw)};
+            const int foot = index(flight.foot - along * 0.4f + glm::vec3(0.0f, 0.1f, 0.0f));
+            const int top = index(flight.foot + along * (flight.run + 0.4f) + glm::vec3(0.0f, flight.rise + 0.1f, 0.0f));
+            CHECK(foot >= 0);
+            CHECK(top >= 0);
+            join(foot, top);
+        }
+        for (const Ladder& ladder : layout.ladders)
+        {
+            const int foot = index(ladder.foot + ladder.out * 0.4f + glm::vec3(0.0f, 0.1f, 0.0f));
+            const int top = index(ladder.foot + ladder.out * 0.4f + glm::vec3(0.0f, ladder.height + 0.1f, 0.0f));
+            CHECK(foot >= 0);
+            CHECK(top >= 0);
+            join(foot, top);
+        }
+        for (const ShipLayout::Shaft& shaft : layout.shafts)
+        {
+            int below = -1;
+            for (int deck = shaft.low; deck <= shaft.high; ++deck)
+            {
+                const int at = index(shaft.centre + shaft.out * (ShipLayout::kShaftHalf + ShipLayout::kWall + 0.4f) +
+                                     glm::vec3(0.0f, ShipLayout::DeckFloor(deck) - ShipLayout::DeckFloor(shaft.low) + 0.1f, 0.0f));
+                INFO("lift at deck " << deck);
+                CHECK(at >= 0);
+                if (below >= 0)
+                {
+                    join(below, at);
+                }
+                below = at >= 0 ? at : below;
+            }
+        }
+
+        // From the way in, everywhere.
+        const ShipLayout::Ramp& ramp = layout.ramps.front();
+        const int entry = index(ramp.hinge - ramp.down * 0.5f + glm::vec3(0.0f, 0.1f, 0.0f));
+        REQUIRE(entry >= 0);
+        std::vector<bool> reached(n, false);
+        std::vector<size_t> open{static_cast<size_t>(entry)};
+        reached[static_cast<size_t>(entry)] = true;
+        while (!open.empty())
+        {
+            const size_t at = open.back();
+            open.pop_back();
+            for (const size_t next : joined[at])
+            {
+                if (!reached[next])
+                {
+                    reached[next] = true;
+                    open.push_back(next);
+                }
+            }
+        }
+        for (size_t i = 0; i < n; ++i)
+        {
+            INFO("room " << layout.rooms[i].name);
+            CHECK(reached[i]);
+        }
+    }
+}

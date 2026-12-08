@@ -1097,6 +1097,7 @@ void PredationGame::ApplyShipKind(const std::string& id)
     m_ship.SetKind(m_scene, m_app->GetMeshes(), kind->id);
     BuildShipControls();
     RebuildWorldObjects();
+    BuildLifts();
     m_spawnPoint = m_ship.Spawn(0);
     m_spawnYaw = m_ship.SpawnYaw();
     if (aboard)

@@ -138,6 +138,17 @@ void PredationGame::RegisterShipCommands()
                                          }
                                          return ids;
                                      });
+    // The way in opened or shut, as its control does (on the ground only): ship_door <0|1>.
+    m_app->GetConsole().RegisterCommand("ship_door", "Open (1) or shut (0) the ship's way in, as its control does, on the ground: ship_door <0|1>",
+                                        [this](const std::vector<std::string>& args)
+                                        {
+                                            if (args.size() < 2 || !m_campaignOpen)
+                                            {
+                                                m_app->GetConsole().PrintError("Usage, with a campaign open: ship_door <0|1>");
+                                                return;
+                                            }
+                                            AskCampaign(CampaignAction::Door, args[1] == "0" ? 0 : 1);
+                                        });
     m_app->GetConsole().RegisterCommand("ship_travel", "As the host, under way: this many seconds left of the journey: ship_travel <seconds>",
                                         [this](const std::vector<std::string>& args)
                                         {
@@ -254,11 +265,25 @@ glm::vec3 PredationGame::ShipArrival(uint8_t player, float& yaw) const
         const glm::vec3 across = cabin.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
         return cabin.position + across * ((static_cast<float>(player % kMaxPlayers) - 1.5f) * 0.7f) + glm::vec3(0.0f, 0.1f, 0.0f);
     }
-    // The ship standing at an outpost: outside, by its stair -- everybody, whoever joins and whenever.
+    // The ship standing at an outpost: outside, by its way in -- everybody, whoever joins and whenever. The Promise's stair comes
+    // down onto the walkway; every later ship has its own way in, its control on a post beside it facing whoever comes to it.
     if (ShipLanded())
     {
-        yaw = KestrelStation::SpawnYaw();
-        return KestrelStation::Spawn(player);
+        if (ShipMap::Kind().starter)
+        {
+            yaw = KestrelStation::SpawnYaw();
+            return KestrelStation::Spawn(player);
+        }
+        const CinePose control = m_ship.HatchControl(1);
+        glm::vec3 out = control.rotation * glm::vec3(0.0f, 0.0f, -1.0f); // (a socket faces its -z)
+        out = glm::normalize(glm::vec3(out.x, 0.0f, out.z));
+        const glm::vec3 across{-out.z, 0.0f, out.x};
+        const float row = static_cast<float>(player / 4);
+        const float place = static_cast<float>(player % 4) - 1.5f;
+        glm::vec3 at = control.position + out * (3.0f + row * 1.1f) + across * (place * 1.1f);
+        at.y = ShipMap::ToWorld({0.0f, KestrelStation::kSlabTop + 0.1f, 0.0f}).y;
+        yaw = std::atan2(-out.x, out.z);
+        return at;
     }
     yaw = m_ship.SpawnYaw();
     return m_ship.Spawn(player);

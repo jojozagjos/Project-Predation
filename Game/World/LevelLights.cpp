@@ -334,8 +334,7 @@ void LevelLights::Retune(int index, const glm::vec3& at, const glm::vec3& direct
     ++m_generation;
 }
 
-void LevelLights::Refit(Scene& scene, int index, const glm::vec3& at, const glm::vec3& direction, float range, const glm::vec3& tint, float bright,
-                        int circuit)
+void LevelLights::Refit(Scene& scene, int index, const glm::vec3& at, const glm::vec3& direction, float range, int circuit)
 {
     if (index < 0 || static_cast<size_t>(index) >= m_lights.size())
     {
@@ -345,8 +344,8 @@ void LevelLights::Refit(Scene& scene, int index, const glm::vec3& at, const glm:
     const KindLook look = LookOf(light.kind);
     light.direction = glm::length(direction) > 1e-4f ? glm::normalize(direction) : glm::vec3(0.0f, -1.0f, 0.0f);
     light.position = at + light.direction * 0.12f;
-    light.color = look.color * tint;
-    light.intensity = look.intensity * bright;
+    light.color = look.color;
+    light.intensity = look.intensity;
     light.range = range > 0.0f ? range : look.range;
     light.glow = light.color * (light.kind == LightKind::Emergency ? 2.5f : 1.8f);
     light.circuit = circuit;

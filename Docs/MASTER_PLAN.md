@@ -31,6 +31,37 @@ nothing here writes lore: where a choice touches the story, it is marked **Your 
 
 ---
 
+## The order from here, and how the game progresses (you, 2026-12-08)
+
+**Your order:** finish the progression and the game loop -- facilities and everything that goes with them included -- then items,
+then the AI and the creatures fully, then what is out in space, then more features if wanted.
+
+**The loop (as it stands, and what it is for):** take a contract at the ship's terminal -> fly there (farther pays more, and is
+harder) -> the shuttle down -> do the job on site, taking samples and salvage -> back aboard -> sell, claim and restock at an
+outpost -> refit -> go farther.
+
+**How the crew gets better (my pick, you said decide):** two ladders, one fast and one slow.
+1. **Refits -- the fast ladder.** Drive, sensors, hold, shuttle, webbing, tracker (Phase 8's REFIT, fitted at outposts). A tier
+   every contract or two. Refits belong to the crew, not the hull: **buying a new ship keeps every refit** (fitted into the new
+   one at the yard), so nothing earned is ever lost.
+2. **Ships -- the slow ladder.** A new hull is the big goal between them, bought at a ship yard (an outpost district) with
+   credits, the old ship traded in for part of its price. Every ship does the same job -- the crew's home and the shuttle's
+   carrier -- but each class is bigger and does it better:
+   - **a higher ceiling on refits:** each hull takes the drive, sensors and hold only so far (the starter stops at tier 2 of the
+     drive), so the farthest, best-paying stars need a better ship;
+   - **rooms that do something:** the gear room at the hatch, a medbay (the crew patched up to full aboard), a workshop (with the
+     items phase), a bigger armoury and hold;
+   - **short routes, however big:** the terminal and the locker by the way in, lifts where there are decks.
+   You will usually refit the ship you have first; a new one comes after a good stretch of contracts.
+3. **No building your own ship.** Ships are designed classes: each is laid out to be good to live in, and the same classes are
+   the wrecks and derelicts you will explore later (Phase 11B), which a home-built ship would never be. What you make your own
+   instead: **the paint** -- every ship takes the same colour design (a main colour, a second and an accent: the campaign's), so a
+   paint shop at the yard can change it later -- the refits that show on the hull (engines, dish, arrays), and later its name.
+4. **The old idea of one ship growing by added sections is dropped** for this: a ship is changed by refits; a bigger one is
+   bought.
+
+---
+
 ## Phase 1 -- Make it look real ✅
 
 Everything you raised in the last message about looks. Order inside the phase is the order I will do them.
@@ -590,7 +621,25 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   door, you 2026-12-07.)
   - ✅ *Its back door worked by hand (you, 2026-12-07; FIX 930, 935):* the ramp at the back is opened and shut by the crew, not by itself -- a
     control by it inside, and outside the ramp itself (no button on the hull) -- and the shuttle will not take off from a site, nor leave the ship, until it is shut.
-- Later ships (bigger, more sections: armoury, lab, workshop) come after, as upgrades.
+- **The later ships, each its own shape (you, 2026-12-08: the first tries were the starter reskinned -- every ship a different
+  shape, growing bigger and better, the shuttle and the briefing room somewhere else in each, a different way in, no more
+  sci-fi than the starter, worn the same, original; nothing inside that is only decoration).** Every one carries the same
+  shuttle in the same sealed bay, but the ship is built round it differently. Smallest first:
+  1. **MV Halloran's Promise** (the starter, 48 m): one deck in a line -- cockpit, ops room, bunks, bay, engines; in by the side
+     hatch and its fold-out stair.
+  2. **CSV Corwin's Lantern -- the high-wing freighter** (about 64 m, wings 44 m across): a fat two-deck fuselage under one long
+     high wing with an engine pod under each half, a tall tail; the flight deck up in the nose over the entry hall; the bay at
+     the back. In by a **ramp under the nose**, straight into the entry hall with the terminal and the lockers.
+  3. **MV Galloway Star -- the tower hauler** (about 100 m): a long low hull with a four-deck tower at its stern, the bridge on
+     top looking forward over the length of her; the bay amidships in the long hull, four holds ahead of it. In by a **ramp
+     from her port side** at the foot of the tower. A lift and a stair up the tower.
+  4. **ESV Long Watch -- the twin hull** (about 90 m long, 44 m across): two long hulls joined by a broad middle section, the
+     bay between the hulls, the command pod raised on top of the middle. In by a **ramp at the back of the port hull**. Quarters
+     in one hull, the working rooms in the other, the briefing hall in the middle.
+  5. **CHV Atlas Benedict -- the carrier** (about 120 m long, 60 m across): a great slab of a hull with engine sponsons down her
+     sides and an island on top to starboard with the bridge; the bay amidships with galleries over it looking down into it. In by **two wide ramps**, one
+     swinging out from each side aft of the bay. Two lifts (the island's, and one in her middle).
+  The pads grow with her (ShipSpec::kLargestShip), Kestrel's too.
 - **Big ships, never inconvenient (you, 2026-12-07):** later ships get very big, but never tiresome to live in -- short routes
   between the rooms used most (cockpit, gear room, bay), lifts and ladders where there are decks, the contract terminal and
   the gear locker near the boarding hatch, nothing that needs a long walk every trip.

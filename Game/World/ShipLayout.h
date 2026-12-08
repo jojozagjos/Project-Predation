@@ -24,13 +24,18 @@ namespace pred
 //   well_<name>     a hole through a floor and the ceiling under it, for stairs, a ladder or a lift
 //   stairs_<name>   a flight: its box from the front of its bottom step, climbing along the box's own +z, its rise its height
 //   ladder_<name>   a ladder up a wall: its box's foot on the floor, its back on the wall, its own +z out to the climber
-// and sockets: leg_0..3 where each landing leg hangs (forward port, forward starboard, aft port, aft starboard).
+//   ramp_<name>     a way in through the first deck's floor (you, 2026-12-08: every ship its own way in): the hole the ramp lies in
+//                   shut, its box's own +z the way it runs down, hinged along its uphill end (ShipMap swings it down to the ground)
+//   shaft_<name>    a lift's shaft (inside 2.8 m square) from its lowest floor to its highest ceiling, its own +z out through its
+//                   doors -- a doorway at every deck it passes (Lifts builds the car and the doors)
+// and sockets: leg_0..7 where each landing leg hangs, the forward half folding forward and the rest aft.
 struct ShipLayout
 {
     static constexpr float kDeckStep = 3.0f;  // floor to floor
     static constexpr float kWall = 0.25f;     // how thick a wall is, outside a room's face
     static constexpr float kCell = 0.05f;     // the grid the rooms are laid out on
-    static constexpr int kMaxDecks = 3;
+    static constexpr int kMaxDecks = 5;
+    static constexpr int kMaxLegs = 8;
 
     struct Room
     {
@@ -79,10 +84,31 @@ struct ShipLayout
     std::vector<Box> wells;
     std::vector<Flight> flights;
     std::vector<Ladder> ladders; // in the ship's frame
-    glm::vec2 legs[4] = {{-2.6f, -10.4f}, {2.6f, -10.4f}, {-5.0f, 15.4f}, {5.0f, 15.4f}};
-    // The boarding hatch: how far it is from where the starter has its own (its inside face and its forward edge), everything of it
-    // -- the hatch, its frame, the stair under it -- moved by that.
-    glm::vec3 hatchShift{0.0f};
+    // A ramp: the hole it lies in shut (its top the floor's), the middle of its hinge along the uphill end, the way down it, how wide
+    // and long it is.
+    struct Ramp
+    {
+        glm::vec3 min{0.0f};
+        glm::vec3 max{0.0f};
+        glm::vec3 hinge{0.0f};
+        glm::vec3 down{0.0f, 0.0f, 1.0f}; // flat and unit length
+        float width = 2.0f;
+        float length = 5.0f;
+    };
+    std::vector<Ramp> ramps;
+    // A lift: the middle of its shaft at its lowest floor, out through its doors, and the decks it stops at.
+    struct Shaft
+    {
+        glm::vec3 centre{0.0f};
+        glm::vec3 out{0.0f, 0.0f, 1.0f};
+        int low = 0;
+        int high = 0;
+    };
+    std::vector<Shaft> shafts;
+    static constexpr float kShaftHalf = 1.4f;
+    std::vector<glm::vec2> legs;
+    // How much stouter its gear is than the starter's, for its size: its length against hers.
+    float gearScale = 1.0f;
 
     static ShipLayout Read(const ModelAsset& interior);
 
