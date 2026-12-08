@@ -98,12 +98,12 @@ inline constexpr ShipKind kStarterShip{"promise", "MV Halloran's Promise", "the 
 // the same sealed bay, but is built round it differently, and has its own way in.
 inline const ShipKind kShipKinds[] = {
     kStarterShip,
-    {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class high-wing freighter", "lantern_hull", "lantern_interior", 9000,
-     "High-wing freighter, two decks. A ramp under the nose into the entry hall; the flight deck over it; the bay aft.", false, 3},
-    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 tower hauler", "galloway_hull", "galloway_interior", 22000,
-     "Tower hauler. Four holds forward, the bay amidships, a four-deck tower at her stern with the bridge on top; in by a ramp from her port side.", false, 4},
+    {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class freighter", "lantern_hull", "lantern_interior", 9000,
+     "Freighter, two decks forward. A folding stair under her nose into the entry hall, the flight deck over it, a bunk room; three module rooms off the spine; the bay aft.", false, 3},
+    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 hauler", "galloway_hull", "galloway_interior", 22000,
+     "Hauler, all on one deck. A folding stair out of her port side into the hall; the bridge, briefing room and bunks forward; four module rooms; the bay and engine room aft.", false, 4},
     {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 45000,
-     "Twin hull. Quarters in one hull, the working rooms in the other, the bay between; in by a ramp at the port stern.", false, 6},
+     "Twin hull, all on one deck. A ramp out of the port hull's bow into the entry; the bridge and hall in the middle, the bay behind; three module rooms down each side hull.", false, 6},
     {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 90000,
      "Carrier, five decks. Engine sponsons, a bridge island, galleries over the bay; in by a ramp out of each side; two lifts.", false, 8},
 };

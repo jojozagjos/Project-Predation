@@ -636,11 +636,14 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   door, you 2026-12-07.)
   - ✅ *Its back door worked by hand (you, 2026-12-07; FIX 930, 935):* the ramp at the back is opened and shut by the crew, not by itself -- a
     control by it inside, and outside the ramp itself (no button on the hull) -- and the shuttle will not take off from a site, nor leave the ship, until it is shut.
-- ✅ **The later ships, each its own shape (FIX 941-948)** -- built as set ships first: the Lantern (high-wing freighter), the
-  Galloway Star (tower hauler), the Long Watch (twin hull), the Atlas Benedict (carrier), each with its own way in. **Now frames**
+- ✅ **The later ships, each its own shape (FIX 941-948)** -- built as set ships first: the Lantern (freighter), the
+  Galloway Star (hauler), the Long Watch (twin hull), the Atlas Benedict (carrier), each with its own way in. **Now frames**
   (you, 2026-12-08, option C -- "How the game progresses" at the top): the starter has no slots; the Lantern 3, the Galloway 4, the
-  Long Watch 6, the Atlas 8. To do: their side rooms made slots, each frame's core made convenient, and the **Lantern made again as a
-  spaceship** -- it read as a cargo aeroplane (wings, tail, engines under the wings). The refit-tier parts on the later hulls
+  Long Watch 6, the Atlas 8. **Reworked as compact spaceships (you, 2026-12-08: too big, useless space, not all ramps; FIX 953-958):**
+  the Lantern (two decks forward, a folding stair under her nose, nacelles, ~46 m), the Galloway Star (one deck, a wedge and a tall
+  block, a folding stair out of her side, ~44 m), the Long Watch (three hulls on one deck, a ramp out of the port hull's bow); each
+  has a room per module slot (slot_1..n) and a bunk room. Ramps and stairs are solid as they swing. To do: the Atlas the same way;
+  then the modules' rooms fitted out and their parts on the hull. The refit-tier parts on the later hulls
   (dishes, fins, rings) are gone: on a frame, what is on her outside comes from her modules; only the starter still shows her
   refits. The pads grow with her (ShipSpec::kLargestShip), Kestrel's too.
 - **Big ships, never inconvenient (you, 2026-12-07):** later ships get very big, but never tiresome to live in -- short routes
