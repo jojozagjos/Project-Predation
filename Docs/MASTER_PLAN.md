@@ -595,7 +595,7 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   clearly signed walk from the landing pads.
 - ✅ **Landing pads sized for the largest ship (you, 2026-12-07; done 2026-12-07, FIX 933 -- the biggest ship 40 by 96 m, ShipSpec::kLargestShip; Kestrel widened about its bay, its pad 58 m across and run out across the apron):** every outpost pad (and any site pad a ship lands on) made
   big enough for the biggest ship in the game, not just the starter.
-- **The screens, planned (you, 2026-12-07: where each goes, nothing cut off, look like screens):**
+- ✅ **The screens, planned (you, 2026-12-07: where each goes, nothing cut off, look like screens; done 2026-12-07 -- housings FIX 914, no blank screens and only real readings FIX 915/920, margins and nothing cut off FIX 916/917, the shuttle's FIX 932):**
   - *Where each goes on the starter ship:* the two briefing screens on the ops room's forward wall, seen from every seat; the
     contract terminal at standing height on the starboard wall over its desk; the loadout locker's screen at eye height on its
     door; in the cockpit, the helm's course screen in the middle of the console and a systems screen (drive, fuel, hull, air)
