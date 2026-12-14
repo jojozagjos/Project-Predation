@@ -51,6 +51,7 @@ set(PRED_GAME_SOURCES
     Campaign/Universe.cpp
     Campaign/PlanetLand.cpp
     Campaign/Difficulty.cpp
+    Campaign/Firsts.cpp
     Campaign/Resources.cpp
     Campaign/Campaign.h
     Campaign/Campaign.cpp

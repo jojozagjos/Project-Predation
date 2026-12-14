@@ -25,6 +25,7 @@
 #include "Game/Campaign/Campaign.h"
 #include "Game/Campaign/Contracts.h"
 #include "Game/Campaign/Difficulty.h"
+#include "Game/Campaign/Firsts.h"
 #include "Game/Campaign/Resources.h"
 #include "Game/Campaign/ScreenModel.h"
 #include "Game/Campaign/ShipTerminal.h"
@@ -892,7 +893,7 @@ private:
     // Each device's screen, painted for somebody standing at `here` facing `yaw`: the map (the walls around them, north
     // up) and the tracker (the way to the objective, lit up by its beep as `flash` fades from 1).
     void DrawMapScreen(ImageData& out, const glm::vec3& here, float yaw) const;
-    void DrawTrackerScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const;
+    void DrawTrackerScreen(ImageData& out, const glm::vec3& here, float yaw, float flash, bool wide) const;
     // The direction finder (Phase 6, signals tracked down): a dial, its needle towards the signal -- swinging wide far off, steadier the
     // nearer -- and its strength in a bar. How strong a signal is where somebody stands (0: none to hear), and which way it seems.
     void DrawFinderScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const;
@@ -1000,6 +1001,7 @@ private:
         Entity controls[Shuttle::kDoorControls];
     };
     std::array<ShuttleDoors, 2> m_shuttleDoors;
+    std::array<Entity, 2> m_shuttleLockers{};
     VehicleProp& DoorShuttle(int shuttle) { return shuttle == 0 ? m_ship.Shuttle() : m_facility.Shuttle(); }
     void RegisterShuttleDoors(int shuttle);
     bool PerformShuttleDoorInteraction(int payload, uint8_t player);
@@ -1075,6 +1077,8 @@ private:
     void CloseLoadout();
     void DrawLoadoutPanel();
     void DrawKit(const Loadout& kit);
+    // Where the nearest locker is that a kit can be drawn from.
+    glm::vec3 LockerBy(const glm::vec3& from) const;
     // The armoury's things put down aboard taken back into it (FIX 756).
     void UpdateStowing(float dt);
     // Whether the briefing says to take it (MissionPlan::KitWanted, for the site ordered): the locker picks and marks it.
@@ -1216,6 +1220,10 @@ private:
     void PutToolsInShuttle();
     // The optional goal's records drive, on its bench in another building (MissionPlan::extra): the host's, for everybody.
     void PutRecordsOnSite();
+    // Something big to carry off, on some sites (MissionPlan::Salvage), once.
+    void PutSalvageOnSite();
+    // What has been brought back of it, into the hold (RecordExpedition).
+    void StowSalvage(const std::string& area);
     // Whether an item is aboard the shuttle as it goes: carried by somebody aboard (`aboard`, a bit a player), or lying in its cabin.
     bool AboardShuttle(ItemId item, uint8_t aboard) const;
     // Whether the records drive is still lying anywhere on the site (not carried, not gone).
@@ -1295,21 +1303,19 @@ private:
         HoldMap,         // a = 1 take the navigation map, 0 give it up: one player at a time has it
         PlotOnward,      // a = a body of the system just plotted for (PlotSystem), to fly on to once there
         // The ship's terminal (PredationGameContracts.cpp): its page for everybody (a = the page and the row picked, b = the
-        // scroll); a contract taken on (a = its id), its course plotted; a course plotted to a contract's area or a lead's (a = the
-        // contract's id, the lead's log entry).
+        // scroll); a contract taken on, and one given up (a = its id).
         TerminalView,
         AcceptContract,
         GiveUpContract,
-        PlotContract,
         // The hold sold, at an outpost (Resources).
         SellCargo,
         // At an outpost (Phase 8, PredationGameArmoury.cpp): a pack of a good bought into the armoury (a = the good), an upgrade's
         // next tier fitted (a = the upgrade).
         BuyGood,
         FitUpgrade,
-        // Research (FIX 739): one of a sample in the hold studied (a = its row on the terminal's CARGO page).
+        // At a Laboratory's bench: a sample of a kind not yet analysed (a = which, of the kinds of sample there are).
         StudySample,
-        // The Fabricator (Phase 8): one of a sample in the hold made into supplies (a = its row on the CARGO page).
+        // At a Workshop's bench: supplies made out of samples in the hold (a = which of ShipTerminal::Recipes).
         MakeSupply,
         // At an outpost's ship yard: a ship bought, or one of theirs taken out instead (a = its row, kShipKinds); a module bought (a = the
         // module, ArmouryRules::Modules); one of theirs put in a slot (a = the slot, b = the module) or taken out of one (a = the slot);
@@ -1326,19 +1332,27 @@ private:
     void LoadContractRules();
     // The host: the set contracts of the home system one at a time, then others every few minutes.
     void UpdateContracts(float dt);
-    void OfferContract(uint64_t system, int body, int region, int set, int64_t reward);
+    void OfferContract(uint64_t system, int body, int region, int set, const Contracts::Terms& terms, const std::string& after = {});
     void AnnounceContract();
     // Somewhere with work to do -- not an outpost or a wreck, not been to, nothing already on it -- in this system or one the drive
     // reaches; for a lead, nor one already a lead.
     bool PickArea(uint64_t& system, int& body, int& region, bool forLead);
     float ContractDice();
+    // Whether a contract's term has been kept so far this time down (Contracts::Rules::bonuses): the host's count.
+    bool TermKept(const std::string& term) const;
+    // What a contract pays in kind, by name (CampaignState::Contract::thing).
+    // What a contract pays, in a few words: credits, the thing it pays with, or both.
+    std::string PayText(const CampaignState::Contract& contract) const;
+    std::string PayName(const std::string& thing) const;
+    // The outposts in a system, by their areas' keys; and the crew's best standing at any of them.
+    std::vector<std::string> OutpostsIn(uint64_t system);
+    int StandingIn(uint64_t system);
+    // A milestone reached (Firsts): in the log and the debrief, its paint theirs.
+    void ReachFirst(const char* key, CampaignState::Debrief* debrief = nullptr);
     // (`submerged`: on an ocean world, its sites on the sea's floor -- MissionPlan::KindFor.)
     static std::string MissionTemplateOf(const LandingRegion& region, bool submerged = false);
     // The host, when the shuttle has gone from a site: the debrief, the contract there paid, sometimes a lead, all logged.
     void RecordExpedition();
-    // A course plotted to an area, as the map does (across to another system only within the drive's reach); and whether one is.
-    bool PlotTo(uint64_t system, int body, int region);
-    bool Plotted(uint64_t system, int body, int region) const;
     const LandingRegion* FindArea(uint64_t system, int body, int region);
     std::string AreaName(uint64_t system, int body, int region);
     // Whether a world's sites are on the sea's floor (an ocean world's: SiteMap's Water::Seabed).
@@ -1354,14 +1368,40 @@ private:
     ShipTerminal::Words TerminalWords();
     void TerminalPointer(const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel);
     void PressTerminal(const ShipTerminal::Press& press);
-    // An outpost's workshop on its landing field: the stores and the refit, out of the ship (FIX 769; PredationGameWorkshop.cpp).
-    CinePose WorkshopPose() const;
-    void BuildWorkshop();
-    bool WorkshopHere() const;
-    bool WorkshopPoseView(glm::vec3& eye, glm::vec3& target) const;
-    void UpdateWorkshop(float dt);
-    void WorkshopPointer(const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel);
-    void PressWorkshop(const ShipTerminal::Press& press);
+    // What a press of any of these screens asks of the host, and how its view is after it.
+    ShipTerminal::View PressScreen(ShipTerminal::View view, const ShipTerminal::Press& press);
+    // An outpost's stands out on its ground -- stores, workshop, shipyard -- and the benches' screens aboard (PredationGameWorkshop.cpp).
+    struct Stand
+    {
+        struct Part
+        {
+            Entity entity;
+            glm::vec3 at{0.0f}; // from the middle of its screen, which faces +z
+            bool about = false; // faces -z itself, as a screen's picture does: turned about
+        };
+        ShipTerminal screen;
+        ShipTerminal::View view;
+        TextureHandle texture;
+        Entity face;
+        std::vector<Part> parts;
+        CinePose at;
+        bool shown = false;
+        CinePose bench; // a bench's place aboard, and whether the module it is of is in her
+        bool fitted = false;
+        glm::ivec2 hover{-1, -1};
+        bool dirty = true;
+        float redrawIn = 0.0f;
+    };
+    void BuildStands();
+    void UpdateStands(float dt);
+    void DirtyStands();
+    void PlaceStand(Stand& stand, bool here, const CinePose& at);
+    Stand* StandOf(MissionProps::Device device);
+    const Stand* StandOf(MissionProps::Device device) const;
+    bool StandUsable(MissionProps::Device device) const;
+    bool StandView(MissionProps::Device device, glm::vec3& eye, glm::vec3& target) const;
+    void StandPointer(MissionProps::Device device, const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel);
+    void PressStand(MissionProps::Device device, const ShipTerminal::Press& press);
     bool DoTerminalAction(uint8_t player, CampaignAction action, int a, int b);
     void BroadcastTerminal(int player = -1);
     void ApplyTerminalEvent(const WorldEventMessage& event);
@@ -1552,6 +1592,8 @@ private:
     void ChooseLandingRegion(int region);
     const StarSystem* CurrentSystem();
     int DriveTier() const;
+    // Her drive as she flies: its tier, at the ship's pace (ShipKind::pace).
+    Travel::Drive ShipDrive() const { return {DriveTier(), Travel::Pace(m_campaign)}; }
     int SensorTier() const;
     // Every place on a world is known from the start (there is no scanning for them): one of its places, then.
     bool RegionKnown(const Body& body, int region) const;
@@ -1622,7 +1664,7 @@ private:
     // the first set contracts near home, more the further out; none to it (everything) away from a campaign's own area -- a test.
     float ComplicationBudget();
     // How hard going down there looks from the ship (Difficulty): on the map and the terminal.
-    Difficulty::Read RegionDifficulty(const StarSystem& system, int body, int region) const;
+    int RegionRisk(const StarSystem& system, int body, int region) const;
     // The ship itself on the ground (at a hub's field), not in orbit.
     bool ShipLanded() const;
     // Why the ship cannot leave the ground just now, or nothing: somebody is not aboard. And whether anybody is in the
@@ -1686,13 +1728,19 @@ private:
     bool BuyModule(uint8_t player, int module);
     bool PaintShip(uint8_t player, int part, int colour);
     // How far on one of the ship's upgrades is, refits and modules together (ArmouryRules::Level; 0 with no campaign).
+    // The suit's lamp with its last refit: a low light from it still with the battery flat.
+    bool LampGlows() const { return m_campaignOpen && m_campaign.Upgrade("lamp") >= 3; }
     int ShipLevel(const char* upgrade) const { return m_campaignOpen ? m_armouryRules.Level(m_campaign, upgrade) : 0; }
     bool InstallModule(uint8_t player, int slot, int module);
     bool RemoveModule(uint8_t player, int slot);
-    bool StudySample(uint8_t player, int row);
-    bool MakeSupply(uint8_t player, int row);
+    bool StudySample(uint8_t player, int sample);
+    bool MakeSupply(uint8_t player, int recipe);
+    // So many of something out of the hold, if there are that many.
+    bool TakeFromHold(const std::string& key, int count);
     // Research's: which of what has been studied is found on a world of that biome, the likeliest first (Resources' biomes).
     std::vector<std::string> StudiedFoundOn(const std::string& biome) const;
+    // The kinds of world a resource is found most on, as the Laboratory lists them.
+    std::string FoundOn(const ResourceDef& resource) const;
     CampaignState CampaignToSave();
     void ChargeWipe(CampaignState::Debrief& debrief, const std::string& area, const std::string& key);
     // The air burning round the craft going in (UpdatePlasma; drawn over the picture by the post pass): how hard it burns now, held
@@ -2079,6 +2127,10 @@ private:
     // The torch's cell: 1 full, 0 flat. It runs down while the torch is on, dims as it goes, and a
     // battery fills it again.
     float m_torchCharge = 1.0f;
+    // This time down, the host's: how long since the shuttle landed, whether a shot has been fired, whether anybody has been hurt.
+    float m_downFor = 0.0f;
+    bool m_downShot = false;
+    bool m_downHurt = false;
     float TorchStrength() const;
     // Seconds left on the flare burning in this player's own hand, 0 when there is none.
     float m_flareBurn = 0.0f;
@@ -2500,15 +2552,8 @@ private:
     // What the screens show turning, by what it is, made the first time it is looked at (PredationGamePictures.cpp).
     std::map<std::string, std::unique_ptr<ScreenModel>> m_screenPictures;
     const ScreenModel* ScreenPicture(const std::string& what);
-    ShipTerminal m_workshop;
-    ShipTerminal::View m_workshopView;
-    TextureHandle m_workshopTexture;
-    Entity m_workshopScreen;
-    std::vector<Entity> m_workshopParts;
-    glm::ivec2 m_workshopHover{-1, -1};
-    bool m_workshopDirty = true;
-    bool m_workshopShown = false;
-    float m_workshopRedrawIn = 0.0f;
+    std::vector<Stand> m_stands;
+    std::string m_standsFor; // the ship and her modules the benches were last placed for
     Lifts m_lifts;
     // Who is in each lift's car while it goes; and each one's phase as last seen, to
     // hear its doors whatever started them.

@@ -251,7 +251,77 @@ bool PredationGame::PickArea(uint64_t& system, int& body, int& region, bool forL
     return true;
 }
 
-void PredationGame::OfferContract(uint64_t system, int body, int region, int set, int64_t reward)
+bool PredationGame::TermKept(const std::string& term) const
+{
+    return term == "quick" ? m_downFor <= m_contractRules.quickSeconds : term == "quiet" ? !m_downShot : term == "unhurt" ? !m_downHurt : false;
+}
+
+std::string PredationGame::PayName(const std::string& thing) const
+{
+    const std::string key = thing.substr(std::min(thing.find(':') + 1, thing.size()));
+    if (const ArmouryRules::Module* module = m_armouryRules.FindModule(key); module != nullptr && thing.rfind("module:", 0) == 0)
+    {
+        return module->name + " module";
+    }
+    const ArmouryRules::Part* part = m_armouryRules.FindPart(key);
+    return part != nullptr ? part->name : key;
+}
+
+std::string PredationGame::PayText(const CampaignState::Contract& contract) const
+{
+    const std::string credits = contract.reward > 0 ? std::to_string(contract.reward) + " credits" : std::string();
+    const std::string thing = contract.thing.empty() ? std::string() : PayName(contract.thing);
+    return credits.empty() ? thing : thing.empty() ? credits : credits + ", " + thing;
+}
+
+std::vector<std::string> PredationGame::OutpostsIn(uint64_t system)
+{
+    std::vector<std::string> keys;
+    if (const StarSystem* in = m_universe.System(system))
+    {
+        for (const Body& world : in->bodies)
+        {
+            for (int r = 0; r < static_cast<int>(world.regions.size()); ++r)
+            {
+                if (RegionIsPort(world, r))
+                {
+                    keys.push_back(CampaignState::RegionKey(system, world.index, r));
+                }
+            }
+        }
+    }
+    return keys;
+}
+
+int PredationGame::StandingIn(uint64_t system)
+{
+    int best = 0;
+    for (const std::string& outpost : OutpostsIn(system))
+    {
+        best = std::max(best, m_armouryRules.Standing(m_campaign, outpost));
+    }
+    return best;
+}
+
+void PredationGame::ReachFirst(const char* key, CampaignState::Debrief* debrief)
+{
+    if (!IsAuthority() || !Firsts::Reach(m_campaign, key))
+    {
+        return;
+    }
+    const Firsts::First* first = Firsts::Find(key);
+    CampaignState::LogEntry& entry = m_campaign.AddLog("record", key, first->name, first->says);
+    entry.time = m_campaign.clock;
+    if (debrief != nullptr)
+    {
+        debrief->firsts.emplace_back(key);
+        debrief->entries.push_back(entry.id);
+    }
+    PRED_LOG_INFO(Gameplay, "A milestone: {}", key);
+    CampaignChanged();
+}
+
+void PredationGame::OfferContract(uint64_t system, int body, int region, int set, const Contracts::Terms& terms, const std::string& after)
 {
     const LandingRegion* area = FindArea(system, body, region);
     if (area == nullptr)
@@ -259,7 +329,12 @@ void PredationGame::OfferContract(uint64_t system, int body, int region, int set
         return;
     }
     const std::string kind = MissionTemplateOf(*area, SeaFloorWorld(system, body));
-    const CampaignState::Contract& contract = Contracts::Offer(m_campaign, system, body, region, kind, reward, set);
+    CampaignState::Contract& contract = Contracts::Offer(m_campaign, system, body, region, kind, terms.reward, set);
+    contract.thing = terms.thing;
+    contract.bonus = terms.bonus;
+    contract.bonusPay = terms.bonusPay;
+    contract.until = terms.stands > 0.0 ? m_campaign.clock + terms.stands : 0.0;
+    contract.after = after;
     CampaignState::LogEntry& entry = m_campaign.AddLog("contract", CampaignState::RegionKey(system, body, region), area->designation,
                                                        "Offered: " + m_contractRules.Wanted(kind) + " " + WorldName(system, body) + ". Pays " +
                                                            std::to_string(contract.reward) + " credits.");
@@ -286,16 +361,22 @@ void PredationGame::UpdateContracts(float dt)
     {
         return;
     }
-    // The set ones first, one at a time: the next as soon as the last is done, and nothing else until they all are.
-    if (!Contracts::SetsDone(m_campaign, m_contractRules))
+    // Offers nobody took up are taken down, and those long over forgotten.
+    if (Contracts::Clear(m_campaign))
+    {
+        m_terminalDirty = true;
+        CampaignChanged();
+    }
+    // The set ones, one at a time: the next as soon as the last is done -- and nothing else beside them until the first few are.
+    const auto setWaiting = [&]
     {
         const int next = m_campaign.setContractsDone;
-        const bool open = std::any_of(m_campaign.contracts.begin(), m_campaign.contracts.end(), [next](const CampaignState::Contract& contract)
-                                      { return contract.set == next && !contract.Closed(); });
-        if (open)
-        {
-            return;
-        }
+        return std::any_of(m_campaign.contracts.begin(), m_campaign.contracts.end(), [next](const CampaignState::Contract& contract)
+                           { return contract.set == next && !contract.Closed(); });
+    };
+    if (!Contracts::SetsDone(m_campaign, m_contractRules) && !setWaiting())
+    {
+        const int next = m_campaign.setContractsDone;
         const StarSystem* home = m_universe.System(m_universe.Home());
         const Contracts::Rules::Set& wanted = m_contractRules.set[static_cast<size_t>(next)];
         for (const Body& world : home != nullptr ? home->bodies : std::vector<Body>{})
@@ -304,7 +385,9 @@ void PredationGame::UpdateContracts(float dt)
             {
                 if (world.regions[static_cast<size_t>(r)].designation == wanted.area)
                 {
-                    OfferContract(home->id.Packed(), world.index, r, next, wanted.reward);
+                    Contracts::Terms terms;
+                    terms.reward = wanted.reward;
+                    OfferContract(home->id.Packed(), world.index, r, next, terms);
                     return;
                 }
             }
@@ -315,7 +398,11 @@ void PredationGame::UpdateContracts(float dt)
         CampaignChanged();
         return;
     }
-    // Then others: a choice of them as soon as the last set one is done, and one more every few minutes, a few waiting at most.
+    if (!Contracts::BoardOpen(m_campaign, m_contractRules))
+    {
+        return;
+    }
+    // The others: a choice of them as soon as the board opens, and one more every few minutes, a few waiting at most.
     const bool opening = m_campaign.nextOfferAt <= 0.0;
     if (!opening && m_campaign.clock < m_campaign.nextOfferAt)
     {
@@ -335,8 +422,10 @@ void PredationGame::UpdateContracts(float dt)
         const LandingRegion* area = FindArea(system, body, region);
         const float fromHome = glm::distance(m_universe.SystemPosition(SystemId::Unpack(system)), m_universe.SystemPosition(m_universe.Home()));
         const StarSystem* in = m_universe.System(system);
-        const int rating = in != nullptr ? RegionDifficulty(*in, body, region).rating : 1;
-        OfferContract(system, body, region, -1, m_contractRules.Reward(MissionTemplateOf(*area, SeaFloorWorld(system, body)), fromHome, rating));
+        const int risk = in != nullptr ? RegionRisk(*in, body, region) : 1;
+        OfferContract(system, body, region, -1,
+                      Contracts::Draw(m_contractRules, [this] { return ContractDice(); }, MissionTemplateOf(*area, SeaFloorWorld(system, body)), fromHome, risk,
+                                      Armoury::Wants(m_campaign, m_armouryRules), false, StandingIn(system)));
     }
     CampaignChanged();
 }
@@ -419,7 +508,7 @@ void PredationGame::RecordExpedition()
         ++m_campaign.components[part->key];
         debrief.part = part->key;
         CampaignState::LogEntry& found = m_campaign.AddLog("part", key, area->designation,
-                                                           "A " + part->name + " brought back: kept aboard, for the ship's upgrades (fitted at an outpost's workshop).");
+                                                           part->name + " recovered. Put into the ship's stores.");
         found.time = m_campaign.clock;
         debrief.entries.push_back(found.id);
         PRED_LOG_INFO(Gameplay, "A part came back: {}", part->key);
@@ -454,15 +543,58 @@ void PredationGame::RecordExpedition()
     {
         changes["done"] = true;
         const int setsBefore = m_campaign.setContractsDone;
-        if (const CampaignState::Contract* contract = Contracts::Complete(m_campaign, system, body, region))
+        const CampaignState::Contract* open = ContractAt(system, body, region);
+        // (The term that goes by whether anybody was hurt wants everybody back as well.)
+        const bool kept = open != nullptr && TermKept(open->bonus) && (open->bonus != "unhurt" || back == crew);
+        if (const CampaignState::Contract* contract = Contracts::Complete(m_campaign, system, body, region, kept))
         {
-            debrief.paid = contract->reward;
+            debrief.term = contract->bonus;
+            debrief.bonus = kept ? contract->bonusPay : 0;
+            debrief.thing = contract->thing;
+            debrief.paid = contract->reward + debrief.bonus;
             debrief.contract = contract->id;
+            // Every outpost of the system it was in thinks the better of them.
+            for (const std::string& outpost : OutpostsIn(system))
+            {
+                ++m_campaign.standing[outpost];
+            }
+            // A Gun Room aboard: a little put back into the armoury.
+            if (ShipLevel("armoury") > 0)
+            {
+                std::map<std::string, int>& stock = Stock();
+                stock["medkit"] += 1;
+                stock["battery"] += 2;
+                stock["ammo:sidearm"] += 24;
+                stock["ammo:carbine"] += 30;
+            }
+            const std::string what = contract->thing.empty() ? std::string() : " " + PayName(contract->thing) + " delivered.";
             CampaignState::LogEntry& paid = m_campaign.AddLog("contract", key, area->designation,
-                                                              "Done. Paid " + std::to_string(contract->reward) + " credits.");
+                                                              "Done. Paid " + std::to_string(debrief.paid) + " credits." + what);
             paid.time = m_campaign.clock;
             debrief.entries.push_back(paid.id);
-            PRED_LOG_INFO(Gameplay, "Contract {} done: {} credits", contract->id, contract->reward);
+            PRED_LOG_INFO(Gameplay, "Contract {} done: {} credits{}{}", contract->id, debrief.paid, kept ? ", its term kept" : "",
+                          contract->thing.empty() ? std::string() : ", and " + contract->thing);
+            // What was done there for the first time (Firsts).
+            const StarSystem* in = m_universe.System(system);
+            const Body* on = in != nullptr ? in->Find(body) : nullptr;
+            const int risk = in != nullptr ? RegionRisk(*in, body, region) : 1;
+            const float fromHome = glm::distance(m_universe.SystemPosition(SystemId::Unpack(system)), m_universe.SystemPosition(m_universe.Home()));
+            if (on != nullptr && (on->weather == "storm" || on->weather == "blizzard" || on->weather == "sandstorm" || on->weather == "ash_storm"))
+            {
+                ReachFirst("storm", &debrief);
+            }
+            if (m_campaign.jobs >= 10)
+            {
+                ReachFirst("tencontracts", &debrief);
+            }
+            if (risk >= 4 && !m_downHurt && back == crew)
+            {
+                ReachFirst("unhurt", &debrief);
+            }
+            if (fromHome >= 30.0f)
+            {
+                ReachFirst("deep", &debrief);
+            }
         }
         // A lead now and then -- and always at the end of the set ones, so there is somewhere to go next.
         const bool lastSet = setsBefore < static_cast<int>(m_contractRules.set.size()) &&
@@ -480,11 +612,24 @@ void PredationGame::RecordExpedition()
             lead.links.push_back(report.id);
             debrief.entries.push_back(lead.id);
             PRED_LOG_INFO(Gameplay, "A lead: {} on {}", place, WorldName(leadSystem, leadBody));
+            // Found out about, there is money in it: a contract for it, paid more than one off the board (you, 2026-12-14: contracts
+            // that follow from what was done before).
+            if (Contracts::BoardOpen(m_campaign, m_contractRules))
+            {
+                const StarSystem* in = m_universe.System(leadSystem);
+                const LandingRegion* there = FindArea(leadSystem, leadBody, leadRegion);
+                const float fromHome = glm::distance(m_universe.SystemPosition(SystemId::Unpack(leadSystem)), m_universe.SystemPosition(m_universe.Home()));
+                OfferContract(leadSystem, leadBody, leadRegion, -1,
+                              Contracts::Draw(m_contractRules, [this] { return ContractDice(); }, MissionTemplateOf(*there, SeaFloorWorld(leadSystem, leadBody)), fromHome,
+                                              in != nullptr ? RegionRisk(*in, leadBody, leadRegion) : 1, Armoury::Wants(m_campaign, m_armouryRules), true, StandingIn(leadSystem)),
+                              area->designation);
+            }
         }
     }
     // Everybody lost down there: a contract taken on for it failed, unpaid (a set one is offered again: UpdateContracts). (Coming
     // back up without it done, alive, is not failing it: it can be gone back for.)
-    else if (const CampaignState::Contract* contract = back == 0 ? Contracts::Fail(m_campaign, system, body, region) : nullptr)
+    // (Not from a ship with a recovery crew of her own: it stands.)
+    else if (const CampaignState::Contract* contract = back == 0 && !ShipMap::Kind().rescue ? Contracts::Fail(m_campaign, system, body, region) : nullptr)
     {
         debrief.contract = contract->id;
         CampaignState::LogEntry& failed = m_campaign.AddLog("contract", key, area->designation, "Failed. Not paid.");
@@ -496,6 +641,18 @@ void PredationGame::RecordExpedition()
     {
         ChargeWipe(debrief, area->designation, key);
     }
+    else
+    {
+        StowSalvage(key);
+        if (SeaFloorWorld(system, body) && debrief.success)
+        {
+            ReachFirst("seafloor", &debrief);
+        }
+        if (m_giant != nullptr)
+        {
+            ReachFirst("giant", &debrief);
+        }
+    }
     m_campaign.debrief = debrief;
     // The terminal opens on it, for whoever looks next.
     m_terminalView = {ShipTerminal::Page::Debrief, 0, 0};
@@ -504,63 +661,15 @@ void PredationGame::RecordExpedition()
     CampaignChanged();
 }
 
-// --- Plotting a course to one -------------------------------------------------------------------------------------------------
-
-bool PredationGame::PlotTo(uint64_t system, int body, int region)
-{
-    if (m_campaign.travel.interstellar)
-    {
-        return false;
-    }
-    if (system == m_campaign.system)
-    {
-        const StarSystem* here = CurrentSystem();
-        if (here == nullptr || here->Find(body) == nullptr)
-        {
-            return false;
-        }
-        m_campaign.plan = {true, false, 0, body, region};
-    }
-    else
-    {
-        // Across to another system: only as far as the drive reaches, and on to the world there.
-        const float distance = glm::length(m_universe.Glance(SystemId::Unpack(system)).position - Travel::GalaxyPosition(m_campaign, m_universe));
-        if (m_universe.System(system) == nullptr || distance > Travel::CrossingRange(DriveTier()))
-        {
-            return false;
-        }
-        m_campaign.plan = {true, true, system, body, region};
-    }
-    CampaignChanged();
-    return true;
-}
-
-bool PredationGame::Plotted(uint64_t system, int body, int region) const
-{
-    // Plotted -- or already set out on, or over it: the course plotted is used up at the helm, and the contract it was for read as
-    // dropped from then on, though that is where the ship was going.
-    const CampaignState::Travel& travel = m_campaign.travel;
-    if (system == m_campaign.system && !travel.interstellar && travel.region == region &&
-        (travel.underway ? travel.target == body : m_campaign.body == body))
-    {
-        return true;
-    }
-    const CampaignState::Plan& plan = m_campaign.plan;
-    if (!plan.set)
-    {
-        return false;
-    }
-    return plan.toSystem ? plan.system == system && plan.body == body : system == m_campaign.system && plan.body == body && plan.region == region;
-}
-
 // --- The terminal ------------------------------------------------------------------------------------------------------------
 
 void PredationGame::BuildShipTerminal()
 {
     MeshLibrary& meshes = m_app->GetMeshes();
     const CinePose at = m_ship.OpsTerminal();
-    // (Its stores and refit at an outpost's workshop out on the landing field now -- BuildWorkshop, FIX 769.)
-    m_shipTerminal.SetPages({ShipTerminal::Page::Contracts, ShipTerminal::Page::Leads, ShipTerminal::Page::Debrief, ShipTerminal::Page::Cargo}, "SHIP TERMINAL");
+    // (What is bought, fitted and made is at an outpost's stands and the benches aboard: BuildStands.)
+    using Page = ShipTerminal::Page;
+    m_shipTerminal.SetPages({Page::Contracts, Page::Leads, Page::Debrief, Page::Cargo, Page::Ship, Page::Fitting, Page::Record}, "SHIP TERMINAL");
     if (!m_terminalTexture.IsValid())
     {
         m_terminalTexture = m_app->GetTextures().CreateDynamic(ShipTerminal::kWide, ShipTerminal::kHigh, "ship_terminal");
@@ -615,21 +724,23 @@ ShipTerminal::Words PredationGame::TerminalWords()
     words.world = [this](uint64_t system, int body) { return WorldName(system, body); };
     words.atOnce = Contracts::AtOnce(m_campaign, m_contractRules);
     words.wanted = [this](const std::string& kind) { return m_contractRules.Wanted(kind); };
-    words.read = [this](uint64_t system, int body, int region)
-    {
-        const LandingRegion* area = FindArea(system, body, region);
-        return area != nullptr ? RegionRead(*area) : std::string();
-    };
-    words.difficulty = [this](uint64_t system, int body, int region)
+    words.risk = [this](uint64_t system, int body, int region)
     {
         const StarSystem* in = m_universe.System(system);
-        const Body* world = in != nullptr ? in->Find(body) : nullptr;
-        return world != nullptr && !RegionIsPort(*world, region) ? Difficulty::Line(RegionDifficulty(*in, body, region)) : std::string();
+        return in != nullptr ? RegionRisk(*in, body, region) : 1;
     };
-    words.difficultyWhy = [this](uint64_t system, int body, int region)
+    words.thingName = [this](const std::string& thing) { return PayName(thing); };
+    words.term = [this](const std::string& term)
     {
-        const StarSystem* in = m_universe.System(system);
-        return in != nullptr ? RegionDifficulty(*in, body, region).why : std::vector<std::string>{};
+        const Contracts::Rules::Bonus* bonus = m_contractRules.FindBonus(term);
+        return bonus != nullptr ? bonus->says : term;
+    };
+    words.outpostName = [this](const std::string& key)
+    {
+        uint64_t system = 0;
+        int body = -1;
+        int region = -1;
+        return CampaignState::SplitRegionKey(key, system, body, region) ? AreaName(system, body, region) : key;
     };
     words.result = [this](const std::string& kind, bool success)
     {
@@ -651,7 +762,6 @@ ShipTerminal::Words PredationGame::TerminalWords()
         }
         return "Crew " + std::to_string(id + 1);
     };
-    words.plotted = [this](uint64_t system, int body, int region) { return Plotted(system, body, region); };
     words.resourceName = [this](const std::string& key)
     {
         const ResourceDef* def = m_resourceRules.Find(key);
@@ -662,8 +772,22 @@ ShipTerminal::Words PredationGame::TerminalWords()
         const ResourceDef* def = m_resourceRules.Find(key);
         return def != nullptr ? def->value : 0;
     };
-    words.canSell = [this] { return CanSellCargo(); };
+    words.resourceUse = [this](const std::string& key)
+    {
+        const ResourceDef* def = m_resourceRules.Find(key);
+        return def != nullptr ? def->use : std::string();
+    };
+    words.foundOn = [this](const std::string& key)
+    {
+        const ResourceDef* def = m_resourceRules.Find(key);
+        return def != nullptr ? FoundOn(*def) : std::string();
+    };
     words.stockName = [this](const std::string& key) { return StockName(key); };
+    words.stockBlurb = [this](const std::string& key)
+    {
+        const ItemDefinition* item = m_items.Find(key);
+        return item != nullptr ? item->blurb : std::string();
+    };
     words.picture = [this](const std::string& what) { return ScreenPicture(what); };
     // (By the campaign's clock, the same on every machine: by each one's own, the thing turning on STORES or REFIT was turned another
     // way on everybody's screen -- you, 2026-11-30: the screens should be the same; FIX 839.)
@@ -742,31 +866,11 @@ void PredationGame::TerminalPointer(const glm::vec3& eye, const glm::vec3& direc
 
 void PredationGame::PressTerminal(const ShipTerminal::Press& press)
 {
-    using Kind = ShipTerminal::Press::Kind;
-    ShipTerminal::View view = m_terminalView;
-    switch (press.kind)
+    if (press.kind == ShipTerminal::Press::Kind::None)
     {
-    case Kind::None: return;
-    case Kind::Page: view = {static_cast<ShipTerminal::Page>(press.value), 0, 0}; break;
-    case Kind::Select:
-        view.selected = press.value;
-        view.scroll = std::clamp(view.scroll, view.selected - ShipTerminal::kRows + 1, view.selected);
-        break;
-    case Kind::Scroll:
-        view.scroll += press.value * (ShipTerminal::kRows / 2);
-        view.selected = std::clamp(view.selected, view.scroll, view.scroll + ShipTerminal::kRows - 1);
-        break;
-    case Kind::Accept: AskCampaign(CampaignAction::AcceptContract, press.value); break;
-    case Kind::GiveUp: AskCampaign(CampaignAction::GiveUpContract, press.value); break;
-    case Kind::Plot: AskCampaign(CampaignAction::PlotContract, press.value); break;
-    case Kind::Sell: AskCampaign(CampaignAction::SellCargo, 0); break;
-    case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value); break;
-    case Kind::Fit: AskCampaign(CampaignAction::FitUpgrade, press.value); break;
-    case Kind::Study: AskCampaign(CampaignAction::StudySample, press.value); break;
-    case Kind::Make: AskCampaign(CampaignAction::MakeSupply, press.value); break;
+        return;
     }
-    PlayNamed("UI/confirm", m_renderEye, 0.45f, press.kind == Kind::Accept || press.kind == Kind::Plot ? 1.0f : 1.25f, false);
-    view = m_shipTerminal.Clamped(m_campaign, view);
+    const ShipTerminal::View view = m_shipTerminal.Clamped(m_campaign, PressScreen(m_terminalView, press));
     if (!(view == m_terminalView))
     {
         AskCampaign(CampaignAction::TerminalView, static_cast<int>(view.page) | (view.selected << 4), view.scroll);
@@ -775,7 +879,7 @@ void PredationGame::PressTerminal(const ShipTerminal::Press& press)
 
 bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int a, int b)
 {
-    // The host: the terminal's page for everybody, a contract taken on, a course plotted from it.
+    // The host: the terminal's page for everybody, a contract taken on, what is bought or fitted.
     switch (action)
     {
     case CampaignAction::TerminalView:
@@ -792,7 +896,7 @@ bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int 
         }
         const CampaignState::Contract* contract = m_campaign.FindContract(static_cast<uint32_t>(a));
         PRED_LOG_INFO(Gameplay, "Player {} took on contract {}", player, a);
-        PlotTo(contract->system, contract->body, contract->region);
+        PRED_LOG_INFO(Gameplay, "It pays {} credits{}", contract->reward, contract->thing.empty() ? std::string() : " and " + contract->thing);
         m_terminalDirty = true;
         CampaignChanged();
         return true;
@@ -807,13 +911,6 @@ bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int 
         m_terminalDirty = true;
         CampaignChanged();
         return true;
-
-    case CampaignAction::PlotContract:
-    {
-        const CampaignState::Contract* contract = m_campaign.FindContract(static_cast<uint32_t>(a));
-        m_terminalDirty = true;
-        return contract != nullptr && PlotTo(contract->system, contract->body, contract->region);
-    }
 
     case CampaignAction::SellCargo:
         SellCargo();
@@ -1133,9 +1230,7 @@ void PredationGame::DrawMissionPanel()
                     done, leads);
         ImGui::Text("Set contracts done %d of %zu   next offer in %.0f s", m_campaign.setContractsDone, m_contractRules.set.size(),
                     std::max(m_campaign.nextOfferAt - m_campaign.clock, 0.0));
-        static const char* const kPages[] = {"contracts", "findings", "debrief", "cargo"};
-        ImGui::Text("Terminal page %s, row %d, scroll %d", kPages[static_cast<int>(m_terminalView.page) % 4], m_terminalView.selected,
-                    m_terminalView.scroll);
+        ImGui::Text("Terminal page %d, row %d, scroll %d", static_cast<int>(m_terminalView.page), m_terminalView.selected, m_terminalView.scroll);
         if (IsAuthority() && ImGui::Button("Offer a contract now"))
         {
             m_campaign.nextOfferAt = m_campaign.clock;

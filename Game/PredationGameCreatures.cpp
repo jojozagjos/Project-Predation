@@ -746,6 +746,7 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
     // A gunshot is the loudest thing a player can do, and is heard from the shooter's position:
     // where it hit says nothing about where it came from.
     MakeNoise(NoiseKind::Gunshot, origin, NoiseReach::kGunshot, shooter);
+    m_downShot = m_downShot || (shooter >= 0 && AtSite());
     if (m_shotsHeard.size() < 32)
     {
         m_shotsHeard.push_back(origin);

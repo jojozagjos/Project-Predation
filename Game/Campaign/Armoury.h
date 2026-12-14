@@ -81,7 +81,8 @@ public:
     const Module* FindModule(const std::string& key) const;
     // Which modules an outpost's yard sells (indices into Modules), from its key: those always sold, and some of the rest -- the same
     // on every visit and every machine.
-    std::vector<int> YardRange(const std::string& outpost) const;
+    // (Standing there 2 or better: every one.)
+    std::vector<int> YardRange(const std::string& outpost, int standing = 0) const;
     // How many tiers of an upgrade's refits a ship's own hull takes (any, where hulls do not matter to it).
     int Hull(const std::string& ship, const std::string& upgrade) const;
     // The module an upgrade is nothing without, or null.
@@ -96,9 +97,17 @@ public:
 
     // What an outpost sells and for how much, from its key (CampaignState::RegionKey): the same on every visit and every machine.
     // The goods always sold, and most of the rest; each priced a little above or below the list, the outpost dearer or cheaper.
-    std::vector<Offer> Shelf(const std::string& outpost) const;
-    // What losing the whole crew costs: a share of the credits, up to a most.
+    // (Standing there, `standing` 1 or better: all it has, not only most of it.)
+    std::vector<Offer> Shelf(const std::string& outpost, int standing = 0) const;
+    // What losing the whole crew costs: a share of the credits, never taking them under what is kept.
     int64_t WipeFee(int64_t credits) const;
+    // What an outpost makes of the crew (0 to StandingMost), by the contracts they have finished near it.
+    int Standing(const CampaignState& campaign, const std::string& outpost) const;
+    int StandingMost() const { return static_cast<int>(m_standingJobs.size()); }
+    // How many more there are to finish near it for the next step (0: as high as it goes).
+    int JobsToNext(const CampaignState& campaign, const std::string& outpost) const;
+    // What something listed at so much costs them there: less, the better they stand.
+    int64_t Price(const CampaignState& campaign, const std::string& outpost, int64_t listed) const;
 
 private:
     std::map<std::string, int> m_starting;
@@ -108,7 +117,9 @@ private:
     std::vector<Module> m_modules;
     std::map<std::string, std::map<std::string, int>> m_hulls; // by ship, by upgrade
     float m_wipeFee = 0.15f;
-    int64_t m_wipeFeeMost = 2000;
+    int64_t m_wipeFeeKeeps = 300;
+    std::vector<int> m_standingJobs;
+    std::vector<float> m_standingOff;
 };
 
 namespace Armoury
@@ -123,9 +134,12 @@ bool Buy(CampaignState& campaign, const ArmouryRules& rules, const std::string& 
 
 // An upgrade's next tier: why it cannot be fitted now (empty: it can) -- every tier fitted, short of credits, of samples in the
 // hold, of the part.
-std::string CannotFit(const CampaignState& campaign, const ArmouryRules& rules, const std::string& upgrade);
+std::string CannotFit(const CampaignState& campaign, const ArmouryRules& rules, const std::string& upgrade, const std::string& outpost = {});
 // Fitted: paid for out of the credits, the hold and the parts. False (nothing changed) when it cannot be.
-bool Fit(CampaignState& campaign, const ArmouryRules& rules, const std::string& upgrade);
+bool Fit(CampaignState& campaign, const ArmouryRules& rules, const std::string& upgrade, const std::string& outpost = {});
+// What the crew could be paid in, in kind (Contracts::Draw): every part some refit still to come takes, and every module they have none
+// of -- "part:<key>", "module:<key>".
+std::vector<std::string> Wants(const CampaignState& campaign, const ArmouryRules& rules);
 
 // A module bought at an outpost's yard: why it cannot be now (empty: it can) -- not sold at this yard, as many owned as a ship has a
 // use for, short of credits. Theirs from then on, to fit in any slot.

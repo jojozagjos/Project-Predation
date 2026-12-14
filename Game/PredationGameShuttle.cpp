@@ -64,6 +64,24 @@ void PredationGame::RegisterShuttleDoors(int shuttle)
         interactable.range = kControlRange;
         m_interactions.Register(interactable);
     }
+    // Her locker (the refit's), opened as the ship's is. PredationGameMap.cpp shows it, and lets it be used, once it is fitted.
+    Entity& locker = m_shuttleLockers[static_cast<size_t>(shuttle)];
+    if (locker.IsValid())
+    {
+        m_interactions.Unregister(locker);
+    }
+    locker = prop.Part(Shuttle::kLocker);
+    if (locker.IsValid())
+    {
+        Interactable interactable;
+        interactable.entity = locker;
+        interactable.kind = InteractionKind::Loadout;
+        interactable.verb = "Choose";
+        interactable.name = "loadout";
+        interactable.range = 2.2f;
+        interactable.enabled = false;
+        m_interactions.Register(interactable);
+    }
     doors.shut = shuttle != 0;
     doors.at = doors.shut ? Shuttle::kRampShut : 0.0f;
     doors.was = doors.at;

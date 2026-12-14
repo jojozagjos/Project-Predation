@@ -181,7 +181,19 @@ void PredationGame::ApplyPlayerDamage(uint8_t player, float amount, uint8_t kill
         const SuitRatings ratings = SuitRatingsOf(player);
         amount *= ratings.hits;
         Suit::Tear(m_suits[player], amount, ratings);
+        // Its last plates: one blow that would have killed, taken by them.
+        const float health = player == 0 ? m_player.State().health : m_host.HealthOf(player);
+        if (ratings.saves && !m_suits[player].saved && health > 1.0f && amount >= health)
+        {
+            m_suits[player].saved = true;
+            amount = health - 1.0f;
+        }
     }
+    else if (why == "lava" || why == "acid")
+    {
+        amount *= SuitRatingsOf(player).burns;
+    }
+    m_downHurt = m_downHurt || (amount > 0.5f && AtSite());
 
     float remaining = 0.0f;
     if (player == 0)

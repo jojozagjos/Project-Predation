@@ -35,7 +35,7 @@ fill = bpy.data.objects.new("fill", bpy.data.lights.new("fill", "SUN"))
 fill.data.energy = 3.0
 fill.rotation_euler = (math.radians(55), math.radians(0), math.radians(160))
 scene.collection.objects.link(fill)
-KEYS = ("drive", "sensors", "cargo", "medbay", "workshop")
+KEYS = ("drive", "sensors", "cargo", "medbay", "workshop", "lab", "armoury", "quarters")
 for o in scene.objects:
     slot = re.match(r"slot(\d+)_([a-z]+)_", o.name)
     if slot and slot.group(2) != os.environ.get("SLOTS", KEYS[(int(slot.group(1)) - 1) % len(KEYS)]):

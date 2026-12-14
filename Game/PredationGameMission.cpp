@@ -305,7 +305,7 @@ void PredationGame::RegisterMissionCommands()
                                 }
                                 m_app->GetConsole().PrintError("Nothing downloading to finish (or not the host).");
                             });
-    console.RegisterCommand("mission_closeup", "Bring the camera up to a mission device, as pressing it does: mission_closeup <board|console|transmitter|terminal|keypad|note|fusebox|cabinet>",
+    console.RegisterCommand("mission_closeup", "Bring the camera up to a mission device, as pressing it does: mission_closeup <board|console|transmitter|terminal|workshop|stores|shipyard|fabricator|laboratory|keypad|note|fusebox|cabinet>",
                             [this](const std::vector<std::string>& args)
                             {
                                 const std::string which = args.size() >= 2 ? args[1] : "";
@@ -314,6 +314,10 @@ void PredationGame::RegisterMissionCommands()
                                                                     : which == "transmitter" ? MissionProps::Device::Transmitter
                                                                     : which == "terminal"    ? MissionProps::Device::ShipTerminal
                                                                     : which == "workshop"    ? MissionProps::Device::Workshop
+                                                                    : which == "stores"      ? MissionProps::Device::Stores
+                                                                    : which == "shipyard"    ? MissionProps::Device::Shipyard
+                                                                    : which == "fabricator"  ? MissionProps::Device::Fabricator
+                                                                    : which == "laboratory"  ? MissionProps::Device::Laboratory
                                                                     : which == "keypad"      ? MissionProps::Device::Keypad
                                                                     : which == "note"        ? MissionProps::Device::Note
                                                                     : which == "fusebox"     ? MissionProps::Device::FuseBox
@@ -330,7 +334,7 @@ void PredationGame::RegisterMissionCommands()
                                 glm::vec3 target;
                                 if (device == MissionProps::Device::None || !DeviceView(device, eye, target))
                                 {
-                                    m_app->GetConsole().PrintError("usage: mission_closeup <board|console|transmitter|terminal|keypad|note|fusebox|cabinet> (one this site has)");
+                                    m_app->GetConsole().PrintError("usage: mission_closeup <board|console|transmitter|terminal|workshop|stores|shipyard|fabricator|laboratory|keypad|note|fusebox|cabinet> (one this site has)");
                                     return;
                                 }
                                 EnterDevice(device);
@@ -388,17 +392,23 @@ void PredationGame::RegisterMissionCommands()
                                 }
                                 BroadcastSurvey(false, -1);
                             });
-    console.RegisterCommand("terminal_press", "Press a point on the ship's terminal's screen, as a click there does, or the outpost workshop's: terminal_press <x> <y> [workshop] (0-767, 0-455)",
+    console.RegisterCommand("terminal_press", "Press a point on the ship's terminal's screen, as a click there does, or a stand's: terminal_press <x> <y> [workshop|stores|shipyard|fabricator|laboratory] (0-1023, 0-607)",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 3)
                                 {
-                                    m_app->GetConsole().PrintError("usage: terminal_press <x> <y> [workshop]");
+                                    m_app->GetConsole().PrintError("usage: terminal_press <x> <y> [workshop|stores|shipyard|fabricator|laboratory]");
                                     return;
                                 }
-                                if (args.size() > 3 && args[3] == "workshop")
+                                static const std::map<std::string, MissionProps::Device> kStands{{"workshop", MissionProps::Device::Workshop},
+                                                                                                {"stores", MissionProps::Device::Stores},
+                                                                                                {"shipyard", MissionProps::Device::Shipyard},
+                                                                                                {"fabricator", MissionProps::Device::Fabricator},
+                                                                                                {"laboratory", MissionProps::Device::Laboratory}};
+                                const auto which = args.size() > 3 ? kStands.find(args[3]) : kStands.end();
+                                if (Stand* stand = which != kStands.end() ? StandOf(which->second) : nullptr)
                                 {
-                                    PressWorkshop(m_workshop.Hit(std::atoi(args[1].c_str()), std::atoi(args[2].c_str())));
+                                    PressStand(which->second, stand->screen.Hit(std::atoi(args[1].c_str()), std::atoi(args[2].c_str())));
                                     return;
                                 }
                                 PressTerminal(m_shipTerminal.Hit(std::atoi(args[1].c_str()), std::atoi(args[2].c_str())));
@@ -528,7 +538,16 @@ void PredationGame::ResetMission()
         m_wantMouseCaptured = true;
         UpdateMouseCapture();
     }
+    // (Sensors good enough draw every site's plan from orbit.)
+    m_missionPlan.mapGiven = m_missionPlan.mapGiven || (m_facility.Built() && SensorTier() >= 3);
     m_mission = MissionRules::Start(m_missionPlan);
+    m_downFor = 0.0f;
+    m_downShot = false;
+    m_downHurt = false;
+    for (auto& [player, suit] : m_suits)
+    {
+        suit.bottled = suit.saved = false;
+    }
     LayObjectives();
     m_missionProps.Build(m_scene, m_app->GetMeshes(), &m_app->GetTextures(), m_app->GetPhysics(), m_interactions, m_facility.Plan(), m_missionPlan, m_facility.Shuttle());
     // And what can be taken out of the ground there (Resources).
@@ -563,6 +582,7 @@ void PredationGame::ResetMission()
     {
         PutToolsInShuttle();
         PutRecordsOnSite();
+        PutSalvageOnSite();
         PutMarkersInShuttle();
         PutCopyUnitInShuttle();
         PutBeaconParts();
@@ -994,7 +1014,8 @@ void PredationGame::OnMissionOver()
 
 bool PredationGame::SharedDevice(MissionProps::Device device)
 {
-    return device == MissionProps::Device::ShipTerminal || device == MissionProps::Device::Note || device == MissionProps::Device::Workshop;
+    // (And any stand's or bench's: each player has their own view of one.)
+    return device == MissionProps::Device::ShipTerminal || device == MissionProps::Device::Note || device == MissionProps::Device::Workshop || device >= MissionProps::Device::Stores;
 }
 
 void PredationGame::HoldDevice(int device, uint8_t player, bool hold)
@@ -1116,8 +1137,7 @@ void PredationGame::LeaveDevice()
     m_missionProps.ShowControls(m_scene, m_device, 0.0f);
     m_terminalHover = {-1, -1};
     m_terminalDirty = true;
-    m_workshopHover = {-1, -1};
-    m_workshopDirty = true;
+    DirtyStands();
     m_wantMouseCaptured = true;
     UpdateMouseCapture();
 }
@@ -1201,8 +1221,8 @@ void PredationGame::UpdateDevice(float dt)
     }
     // Nothing left to do at it -- the power back, the transmitter down, the station running: a moment to see it, and back.
     const bool terminal = m_device == MissionProps::Device::ShipTerminal;
-    const bool workshop = m_device == MissionProps::Device::Workshop;
-    if (workshop ? !WorkshopHere() : terminal ? !(m_campaignOpen && m_map == MapChoice::Ship) : !m_missionProps.Workable(m_device, m_mission))
+    const bool stand = StandOf(m_device) != nullptr;
+    if (stand ? !StandUsable(m_device) : terminal ? !(m_campaignOpen && m_map == MapChoice::Ship) : !m_missionProps.Workable(m_device, m_mission))
     {
         m_missionProps.Hover(m_scene, Entity{});
         m_deviceDoneFor += dt;
@@ -1235,9 +1255,9 @@ void PredationGame::UpdateDevice(float dt)
         TerminalPointer(eye, direction, input.WasActionPressed("fire"), input.WheelDelta());
         return;
     }
-    if (workshop)
+    if (stand)
     {
-        WorkshopPointer(eye, direction, input.WasActionPressed("fire"), input.WheelDelta());
+        StandPointer(m_device, eye, direction, input.WasActionPressed("fire"), input.WheelDelta());
         return;
     }
     const InteractionSystem::Focus& focus = m_interactions.UpdateFocus(m_scene, m_app->GetPhysics(), eye, direction, 5.0f, true);
@@ -1287,9 +1307,9 @@ bool PredationGame::DeviceView(MissionProps::Device device, glm::vec3& eye, glm:
     {
         return TerminalPose(eye, target);
     }
-    if (device == MissionProps::Device::Workshop)
+    if (StandOf(device) != nullptr)
     {
-        return WorkshopPoseView(eye, target);
+        return StandView(device, eye, target);
     }
     if (!m_missionProps.View(device, eye, target))
     {
@@ -1586,8 +1606,8 @@ bool PredationGame::PerformMissionInteraction(InteractionKind kind, int index, u
 
     case InteractionKind::Launch:
     {
-        // (The Shuttle upgrade's: 20 s as built, 15 and then 10 -- Phase 8.)
-        const float countdown = MissionSpec::kLaunchSeconds - 5.0f * static_cast<float>(std::clamp(m_campaignOpen ? m_campaign.Upgrade("shuttle") : 0, 0, 2));
+        // (The Shuttle upgrade's: 30 s as built, 20 and then 10 -- Phase 8.)
+        const float countdown = MissionSpec::kLaunchSeconds - 10.0f * static_cast<float>(std::clamp(m_campaignOpen ? m_campaign.Upgrade("shuttle") : 0, 0, 2));
         // Not with the ramp down (holding a launch already counting is always allowed).
         if (!m_mission.Launching() && !ShuttleShut(1))
         {
@@ -1605,6 +1625,11 @@ bool PredationGame::PerformMissionInteraction(InteractionKind kind, int index, u
         if (m_mission.Launching())
         {
             PlayNamed("World/shuttle_alarm", ConsoleOf(m_facility.Shuttle()), 0.25f); // (a square wave: loud for its peak)
+            // Its engines turning over: heard across the site by anything that listens (you, 2026-12-14) -- less far from a ship with
+            // a quiet one, and with its last refit.
+            const bool quiet = m_campaignOpen && m_campaign.Upgrade("shuttle") >= 2;
+            MakeNoise(NoiseKind::Door, ConsoleOf(m_facility.Shuttle()),
+                      MissionSpec::kLaunchReach * (quiet ? 0.5f : 1.0f) * (m_campaignOpen ? ShipMap::Kind().launchNoise : 1.0f), -1);
         }
         PRED_LOG_INFO(Gameplay, "Player {} {} the launch", player, m_mission.Launching() ? "started" : "held");
         break;
@@ -1622,6 +1647,7 @@ void PredationGame::UpdateMission(float dt)
 {
     UpdateArrivalAndIntercom(dt);
     ShowMission();
+    m_downFor += AtSite() && !m_cine.Active() ? dt : 0.0f;
     // A signal's transmitter, while it sends: a beep with each flash of its lamp, to be heard from near it (on every machine, off the
     // same clock as the lamp) -- and by whatever lives there: a thing that beeps on and on draws them to it, and wakes them (you,
     // 2026-11-30; FIX 801). One failing (a signal to bring back) is never quite silent (you: the transmitter should never be silent): a
@@ -1660,7 +1686,6 @@ void PredationGame::UpdateMission(float dt)
                         ApplyHeal(LocalPlayerId(), remote.id, 1000.0f);
                     }
                 }
-                m_app->GetConsole().Print("The medical bay has patched everybody up.");
             }
             m_missionOverFor = 0.0f;
             // (That site is done with: the shuttle does not set out for it again because somebody is still sitting in it.)
@@ -2275,7 +2300,7 @@ std::vector<std::string> PredationGame::LandingBrief() const
         m_campaignOpen && m_campaign.travel.region >= 0 ? ContractAt(m_campaign.system, m_campaign.body, m_campaign.travel.region) : nullptr;
     if (contract != nullptr)
     {
-        lines.push_back("CONTRACT: " + m_contractRules.Wanted(contract->kind) + " Pays " + std::to_string(contract->reward) + " credits.");
+        lines.push_back("CONTRACT: " + m_contractRules.Wanted(contract->kind) + " Pays " + PayText(*contract) + ".");
     }
     else if (const std::vector<int> open = m_objectives.Open(); !open.empty())
     {

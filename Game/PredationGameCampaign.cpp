@@ -1301,6 +1301,21 @@ void PredationGame::RegisterCampaignCommands()
                                     EnterWorld();
                                 }
                             });
+    console.RegisterCommand("campaign_open", "Carry on a saved campaign by its folder's name, without the title: campaign_open <folder>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                std::string error;
+                                if (args.size() < 2 || !OpenCampaign(args[1], error))
+                                {
+                                    m_app->GetConsole().PrintError(args.size() < 2 ? "Usage: campaign_open <folder>" : error);
+                                    return;
+                                }
+                                if (m_screen == Screen::Title)
+                                {
+                                    m_titleMode = TitleMode::Solo;
+                                    EnterWorld();
+                                }
+                            });
 #endif
 }
 

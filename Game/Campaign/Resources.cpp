@@ -75,6 +75,8 @@ bool ResourceRules::LoadFromFile(const std::filesystem::path& file, std::string*
         def.key = entry.value("key", std::string());
         def.name = entry.value("name", def.key);
         def.value = entry.value("value", 10);
+        def.use = entry.value("use", std::string());
+        def.salvage = entry.value("salvage", 0.0f);
         if (const auto c = entry.find("color"); c != entry.end() && c->is_array() && c->size() == 3)
         {
             def.color = {(*c)[0].get<float>(), (*c)[1].get<float>(), (*c)[2].get<float>()};
@@ -111,6 +113,30 @@ int64_t ResourceRules::ValueOf(const std::map<std::string, int>& cargo) const
         }
     }
     return total;
+}
+
+const ResourceDef* ResourceRules::Salvage(uint32_t seed) const
+{
+    float total = 0.0f;
+    for (const ResourceDef& def : m_resources)
+    {
+        total += def.salvage;
+    }
+    float drawn = Draws((static_cast<uint64_t>(seed) << 20) ^ 0x5A17A6Eull).Unit() * total;
+    const ResourceDef* chosen = nullptr;
+    for (const ResourceDef& def : m_resources)
+    {
+        if (def.salvage > 0.0f)
+        {
+            chosen = &def;
+            drawn -= def.salvage;
+            if (drawn < 0.0f)
+            {
+                break;
+            }
+        }
+    }
+    return chosen;
 }
 
 std::vector<Deposit> ResourceRules::Place(const SitePlan& site, uint32_t seed, const std::string& biome, const std::vector<glm::vec3>& keepClear) const

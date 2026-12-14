@@ -331,7 +331,7 @@ void PredationGame::DrawSuitLockerPanel()
         const char* key;
         const char* name;
     };
-    static constexpr Fitted kFitted[] = {{"lamp_head", "Suit lamp"}, {"lamp_cell", "Lamp cell"}, {"plating", "Plating"}, {"insulation", "Insulation"}, {"seals", "Seals"}};
+    static constexpr Fitted kFitted[] = {{"lamp", "Suit lamp"}, {"plating", "Plating"}, {"insulation", "Insulation"}, {"seals", "Seals"}};
     for (size_t i = 0; i < std::size(kFitted); ++i)
     {
         const float x = left.x + kPad + (i % 2 == 0 ? 0.0f : across * 0.5f + 6.0f);

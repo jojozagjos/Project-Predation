@@ -1,5 +1,5 @@
 {
-  "_comment": "Contracts offered at the ship's terminal (Game/Campaign/Contracts.h). set: the starter contracts, in order, one at a time, the same in every campaign -- each an area of the home system by its designation, and what it pays; one of every kind of work, each a step up from the last (open ground; inside a facility; the cold; a transmitter to mend; a plant to start; under the sea). With all of them done others are offered, max_offered at once and then one every offer_every seconds (between the two) while fewer are waiting, and up to max_taken can be taken on together: rewards by the mission's template, more the further from home by reward_per_light_year a light year. wanted: what a contract asks, by template. leads: the note of a lead turned up by a mission done (lead_chance of the time), by template; extra_reward: what a mission's optional goal pays (its records drive brought back aboard); marker_reward: what each of a survey's markers brought back aboard pays; {place} is the area, {body} the world it is on.",
+  "_comment": "Contracts offered at the ship's terminal (Game/Campaign/Contracts.h). set: the first contracts, the same in every campaign, each an area of the home system by its designation and what it pays. The first set_alone of them come alone, one at a time; then the board is open, with others offered beside the rest, max_offered at once and one more every offer_every seconds, each taken down after offer_stands seconds. taken_early may be taken on together until the set ones are done, max_taken after. rewards: by the mission's template, more the further from home by reward_per_light_year a light year and by hazard class (risk_pay). bonuses: a term some have (bonus_chance), paid on top when kept, a share of the contract's pay; quick_seconds is the time the quick one allows, off the shuttle to away. thing_chance: how often one of hazard class thing_risk or over pays a part besides thing_money of its money; modules too from module_from light years out. standing_pay: by the crew's standing at the outpost near it. wanted: what a contract asks, by template. leads: the note of a lead turned up by a mission done (lead_chance), its work offered for lead_pay times the pay; {place} is the area, {body} the world it is on. extra_reward: a records drive brought back; marker_reward: a survey marker brought back.",
   "set": [
     {"area": "SURVEY SITE 28, VALLEY", "reward": 250},
     {"area": "SURVEY STATION 14, BASIN", "reward": 400},
@@ -12,9 +12,25 @@
   "reward_per_light_year": 0.05,
   "risk_pay": [1.0, 1.15, 1.35, 1.65, 2.0],
   "offer_every": [240, 480],
-  "max_offered": 4,
+  "max_offered": 5,
+  "offer_stands": [3000, 6600],
   "max_taken": 3,
+  "taken_early": 2,
+  "set_alone": 3,
+  "bonus_chance": 0.4,
+  "quick_seconds": 1500,
+  "bonuses": [
+    {"key": "quick", "share": 0.25, "says": "Leave within 25 minutes of landing."},
+    {"key": "quiet", "share": 0.3, "says": "No shots fired."},
+    {"key": "unhurt", "share": 0.4, "says": "No injuries."}
+  ],
+  "thing_chance": 0.35,
+  "thing_risk": 3,
+  "thing_money": 0.4,
+  "module_from": 18,
+  "standing_pay": [1.0, 1.05, 1.1, 1.15],
   "lead_chance": 0.5,
+  "lead_pay": 1.2,
   "extra_reward": 150,
   "marker_reward": 30,
   "wanted": {

@@ -59,10 +59,12 @@ std::map<std::string, int> PredationGame::SuitTiersOf(uint8_t player) const
 {
     // What the crew has had fitted is on every suit; which kind of each part is each player's own.
     std::map<std::string, int> tiers;
-    for (const char* upgrade : {"lamp_head", "lamp_cell", "plating", "insulation", "seals"})
+    for (const char* upgrade : {"plating", "insulation", "seals"})
     {
         tiers[upgrade] = m_campaignOpen ? m_campaign.Upgrade(upgrade) : 0;
     }
+    // (The lamp and the cell that feeds it: one refit, two places on the suit.)
+    tiers["lamp_head"] = tiers["lamp_cell"] = m_campaignOpen ? m_campaign.Upgrade("lamp") : 0;
     SuitOf(player).AddTo(tiers);
     return tiers;
 }
@@ -80,7 +82,10 @@ SuitRatings PredationGame::SuitRatingsOf(uint8_t player) const
 
 SuitFit PredationGame::SuitFitOf(uint8_t player) const
 {
-    return SuitWorn(player) ? SuitOf(player).Fit() : SuitFit{};
+    SuitFit fit = SuitWorn(player) ? SuitOf(player).Fit() : SuitFit{};
+    // (Rested: the ship's quarters.)
+    fit[SuitFit::Stamina] *= ShipLevel("quarters") > 0 ? 1.25f : 1.0f;
+    return fit;
 }
 
 void PredationGame::FitSuits()

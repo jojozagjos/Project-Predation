@@ -1,5 +1,7 @@
 #include "Game/Campaign/Travel.h"
 
+#include "Game/World/ShipMap.h"
+
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -150,26 +152,33 @@ float StarClearance(const StarSystem& system, const glm::vec3& from, const glm::
     return std::min(wanted, 0.75f * std::min(glm::length(from), glm::length(to)));
 }
 
-float Acceleration(int tier)
+float Pace(const CampaignState& campaign)
+{
+    const ShipKind* ship = FindShipKind(campaign.ship);
+    return ship != nullptr ? ship->pace : 1.0f;
+}
+
+float Acceleration(Drive drive)
 {
     // A first drive makes an astronomical unit in about a minute and a half; each tier pushes two and a half times as
     // hard, so the fifth crosses a whole system in under a minute.
-    return 4.0e-4f * std::pow(2.5f, static_cast<float>(std::clamp(tier, 0, kFastestTier)));
+    // (So many times as long over the same way: that many squared less of a push.)
+    return 4.0e-4f * std::pow(2.5f, static_cast<float>(std::clamp(drive.tier, 0, kFastestTier))) / (drive.pace * drive.pace);
 }
 
-float Seconds(float distance, int tier)
+float Seconds(float distance, Drive drive)
 {
     // Out and back at full push, and the gentle going near each end: about four of the gentle pace's time constants out and
     // seven settling in, and the turn before it all.
-    const float gentle = std::sqrt(Gentleness(tier));
-    return 2.0f * std::sqrt(std::max(distance, 0.0f) / Acceleration(tier)) + 11.0f / gentle +
-           (kAlignLeast + kAlignMore * 0.5f) / (1.0f + 0.2f * static_cast<float>(std::clamp(tier, 0, kFastestTier)));
+    const float gentle = std::sqrt(Gentleness(drive));
+    return 2.0f * std::sqrt(std::max(distance, 0.0f) / Acceleration(drive)) + 11.0f / gentle +
+           drive.pace * (kAlignLeast + kAlignMore * 0.5f) / (1.0f + 0.2f * static_cast<float>(std::clamp(drive.tier, 0, kFastestTier)));
 }
 
-float Gentleness(int tier)
+float Gentleness(Drive drive)
 {
     // A first drive leaves a world over about twenty seconds and settles into orbit over half a minute; a better one sooner.
-    return 0.04f * std::pow(2.5f, static_cast<float>(std::clamp(tier, 0, kFastestTier)));
+    return 0.04f * std::pow(2.5f, static_cast<float>(std::clamp(drive.tier, 0, kFastestTier))) / (drive.pace * drive.pace);
 }
 
 float OrbitRadius(const Body& body)
@@ -322,7 +331,7 @@ Steered SteeredAt(const CampaignState::Travel& travel, double clock)
 
 } // namespace
 
-void MoveOver(CampaignState& campaign, const StarSystem& system, int body, const glm::vec3& at, int tier)
+void MoveOver(CampaignState& campaign, const StarSystem& system, int body, const glm::vec3& at, Drive drive)
 {
     if (system.Find(body) == nullptr || glm::length(at) < 0.5f)
     {
@@ -346,7 +355,7 @@ void MoveOver(CampaignState& campaign, const StarSystem& system, int body, const
     // As long as the way round takes at a ship's pace in orbit -- a few degrees a second, faster with a better drive, and quicker
     // still the longer the way (never more than about a minute and a half) -- with the easing on and off at each end.
     const float length = SteerLength(travel);
-    const float pace = std::max(0.07f * (1.0f + 0.2f * static_cast<float>(std::clamp(tier, 0, kFastestTier))), length / 80.0f);
+    const float pace = std::max(0.07f * (1.0f + 0.2f * static_cast<float>(std::clamp(drive.tier, 0, kFastestTier))), length / 80.0f) / drive.pace;
     travel.overSeconds = std::max(kOverEase + (length - OrbitRate() * kOverEase * 0.5f) / pace, 6.0f);
 }
 
@@ -415,7 +424,7 @@ float AlignSeconds(const CampaignState& campaign, const StarSystem& system)
     OrbitFrame(campaign, system, travel.from, travel.setOut, out, along);
     const float angle = std::acos(std::clamp(glm::dot(out, Unit(travel.departWay, out)), -1.0f, 1.0f));
     // A better drive turns it a little sooner -- never so fast the windows whirl.
-    return (kAlignLeast + kAlignMore * angle / 3.14159265f) / (1.0f + 0.2f * static_cast<float>(std::clamp(campaign.Upgrade("travel"), 0, kFastestTier)));
+    return Pace(campaign) * (kAlignLeast + kAlignMore * angle / 3.14159265f) / (1.0f + 0.2f * static_cast<float>(std::clamp(campaign.Upgrade("travel"), 0, kFastestTier)));
 }
 
 float AlignDone(const CampaignState& campaign, const StarSystem& system)
@@ -534,15 +543,15 @@ bool SetCourse(CampaignState& campaign, const StarSystem& system, int body)
     return true;
 }
 
-bool Step(CampaignState& campaign, const StarSystem& system, float dt, int tier)
+bool Step(CampaignState& campaign, const StarSystem& system, float dt, Drive drive)
 {
     CampaignState::Travel& travel = campaign.travel;
     if (!travel.underway || dt <= 0.0f)
     {
         return false;
     }
-    const float accel = Acceleration(tier);
-    const float gentle = Gentleness(tier);
+    const float accel = Acceleration(drive);
+    const float gentle = Gentleness(drive);
     // Never so gently it cannot keep up with where it is going: at least twice what turns that in its orbit.
     const float keepUp = system.Find(travel.target) != nullptr ? 2.0f * BodyPull(system, travel.target, campaign.clock) : 0.0f;
     float limit = accel;
@@ -660,7 +669,7 @@ bool Step(CampaignState& campaign, const StarSystem& system, float dt, int tier)
     return false;
 }
 
-std::vector<glm::vec3> Preview(const CampaignState& campaign, const StarSystem& system, int tier, int points)
+std::vector<glm::vec3> Preview(const CampaignState& campaign, const StarSystem& system, Drive drive, int points)
 {
     std::vector<glm::vec3> path;
     if (!campaign.travel.underway || campaign.travel.interstellar || campaign.travel.target < 0 || points < 2)
@@ -673,7 +682,7 @@ std::vector<glm::vec3> Preview(const CampaignState& campaign, const StarSystem& 
     ahead.body = campaign.body;
     ahead.travel = campaign.travel;
     const float distance = glm::length(system.Position(campaign.travel.target, campaign.clock) - glm::vec3(campaign.travel.position));
-    const float dt = std::max(Seconds(distance * 1.5f, tier) / 300.0f, 0.05f);
+    const float dt = std::max(Seconds(distance * 1.5f, drive) / 300.0f, 0.05f);
     ahead.upgrades = campaign.upgrades;
     constexpr int kSteps = 600;
     const int every = std::max(kSteps / points, 1);
@@ -681,7 +690,7 @@ std::vector<glm::vec3> Preview(const CampaignState& campaign, const StarSystem& 
     for (int i = 1; i <= kSteps; ++i)
     {
         ahead.clock += dt;
-        const bool arrived = Step(ahead, system, dt, tier);
+        const bool arrived = Step(ahead, system, dt, drive);
         if (arrived || i % every == 0)
         {
             path.push_back(glm::vec3(ahead.travel.position));
@@ -694,7 +703,7 @@ std::vector<glm::vec3> Preview(const CampaignState& campaign, const StarSystem& 
     return path;
 }
 
-float TimeLeft(const CampaignState& campaign, const StarSystem& system, int tier)
+float TimeLeft(const CampaignState& campaign, const StarSystem& system, Drive drive)
 {
     if (!campaign.travel.underway || campaign.travel.interstellar || system.Find(campaign.travel.target) == nullptr)
     {
@@ -707,13 +716,13 @@ float TimeLeft(const CampaignState& campaign, const StarSystem& system, int tier
     ahead.upgrades = campaign.upgrades;
     // In steps sized to the trip, finer as it closes in.
     const float distance = glm::length(system.Position(campaign.travel.target, campaign.clock) - glm::vec3(campaign.travel.position));
-    const float guess = Seconds(distance, tier);
+    const float guess = Seconds(distance, drive);
     for (int i = 0; i < 6000; ++i)
     {
         const float left = static_cast<float>(ahead.clock - campaign.clock);
         const float dt = std::clamp((guess - left) / 300.0f, 0.05f, 2.0f);
         ahead.clock += dt;
-        if (Step(ahead, system, dt, tier))
+        if (Step(ahead, system, dt, drive))
         {
             return static_cast<float>(ahead.clock - campaign.clock);
         }
@@ -735,9 +744,9 @@ float ChartRange(int sensorTier)
     return 22.0f + 14.0f * static_cast<float>(std::clamp(sensorTier, 0, 8));
 }
 
-float InterstellarSeconds(float lightYears, int tier)
+float InterstellarSeconds(float lightYears, Drive drive)
 {
-    return 60.0f + 12.0f * std::max(lightYears, 0.0f) / (1.0f + 0.5f * static_cast<float>(std::clamp(tier, 0, 12)));
+    return drive.pace * (60.0f + 12.0f * std::max(lightYears, 0.0f) / (1.0f + 0.5f * static_cast<float>(std::clamp(drive.tier, 0, 12))));
 }
 
 glm::vec3 GalaxyPosition(const CampaignState& campaign, Universe& universe)
@@ -781,16 +790,16 @@ glm::vec3 LeavingOffset(const CampaignState& campaign)
     return way * (0.5f * 0.003f * burning * burning);
 }
 
-bool SetSystemCourse(CampaignState& campaign, Universe& universe, uint64_t toSystem, int tier)
+bool SetSystemCourse(CampaignState& campaign, Universe& universe, uint64_t toSystem, Drive drive)
 {
-    if (tier < kCrossingTier || universe.System(toSystem) == nullptr || (!campaign.travel.interstellar && toSystem == campaign.system) ||
+    if (drive.tier < kCrossingTier || universe.System(toSystem) == nullptr || (!campaign.travel.interstellar && toSystem == campaign.system) ||
         (campaign.travel.interstellar && toSystem == campaign.travel.toSystem))
     {
         return false;
     }
     const glm::vec3 from = GalaxyPosition(campaign, universe);
     const glm::vec3 to = universe.SystemPosition(SystemId::Unpack(toSystem));
-    if (glm::length(to - from) > CrossingRange(tier))
+    if (glm::length(to - from) > CrossingRange(drive.tier))
     {
         return false;
     }
@@ -802,7 +811,7 @@ bool SetSystemCourse(CampaignState& campaign, Universe& universe, uint64_t toSys
     campaign.travel.fromGalaxy = from;
     campaign.travel.toGalaxy = to;
     campaign.travel.departed = campaign.clock;
-    campaign.travel.duration = InterstellarSeconds(glm::length(to - from), tier);
+    campaign.travel.duration = InterstellarSeconds(glm::length(to - from), drive);
     campaign.travel.target = -1;
     campaign.travel.region = -1;
     campaign.travel.velocity = glm::vec3(0.0f);

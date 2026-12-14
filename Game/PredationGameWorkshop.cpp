@@ -1,8 +1,9 @@
-// An outpost's workshop (FIX 769: you, 2026-11-29 -- upgrades fitted at the outpost, out of the ship, not from its terminal): a kiosk
-// standing on the landing field beside the walkway from the ship's stair, its screen the stores and the refit -- more of what the
-// armoury holds bought, the ship's upgrades fitted -- worked up close as the ship's terminal is. There whenever the ship stands at an
-// outpost (Kestrel Station's too); out of sight and out of use otherwise. Each player's own view of it; what is bought or fitted asked
-// of the host, as at the terminal.
+// The screens worked out of the ship's terminal: an outpost's three stands out on its ground (FIX 769: you, 2026-11-29 -- upgrades
+// fitted at the outpost, out of the ship, not from its terminal; three of them well apart since 2026-12-14, walked between: its
+// workshop by the way in to it, its stores across the street, its shipyard the far side of the ship), and the benches' aboard -- a
+// Workshop module's fabricator and a Laboratory's analyser. Each is a ShipTerminal with pages of its own, worked up close as the
+// ship's terminal is; there whenever the ship stands at an outpost (Kestrel Station's too), or the module is in her. Each player's
+// own view of them; what is bought, fitted or made asked of the host, as at the terminal.
 
 #include "Game/PredationGame.h"
 
@@ -10,7 +11,9 @@
 #include "Engine/Render/Primitives.h"
 #include "Engine/Render/TextureLibrary.h"
 #include "Game/World/KestrelStation.h"
+#include "Game/World/Outpost.h"
 #include "Game/World/ScreenCanvas.h"
+#include "Game/World/ScreenHousing.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -23,11 +26,37 @@ namespace pred
 namespace
 {
 
-// The kiosk's screen, as wide and high as the ship terminal's picture is in proportion.
-constexpr float kScreenWide = 0.92f;
-constexpr float kScreenHigh = kScreenWide * static_cast<float>(ShipTerminal::kHigh) / static_cast<float>(ShipTerminal::kWide);
-// How far back from it the camera stands to work it.
-constexpr float kStandOff = 0.66f;
+using Device = MissionProps::Device;
+using Page = ShipTerminal::Page;
+
+// A stand's screen, and a bench's, as wide and high as the ship terminal's picture is in proportion; how high off the ground a stand's
+// is, to read standing; and how far back the camera stands to work one, for each metre it is across.
+constexpr float kStandWide = 0.92f;
+constexpr float kBenchWide = 0.6f;
+constexpr float kStandEye = 1.32f;
+constexpr float kStandOff = 0.717f;
+constexpr float High(float wide) { return wide * static_cast<float>(ShipTerminal::kHigh) / static_cast<float>(ShipTerminal::kWide); }
+
+// What each of them is: an outpost's, by which of its stands; or a bench aboard, by the module it is of.
+struct Kind
+{
+    Device device;
+    const char* name;
+    const char* title;
+    std::vector<Page> pages;
+    Outpost::Stand stand;
+    const char* module; // a bench's; null for an outpost's
+};
+const std::vector<Kind>& Kinds()
+{
+    static const std::vector<Kind> kKinds{
+        {Device::Workshop, "workshop", "WORKSHOP", {Page::Refit}, Outpost::Stand::Workshop, nullptr},
+        {Device::Stores, "stores", "STORES", {Page::Stores, Page::Cargo}, Outpost::Stand::Stores, nullptr},
+        {Device::Shipyard, "shipyard", "SHIPYARD", {Page::Yard, Page::Modules, Page::Paint}, Outpost::Stand::Shipyard, nullptr},
+        {Device::Fabricator, "fabricator", "FABRICATOR", {Page::Make}, Outpost::Stand::Workshop, "workshop"},
+        {Device::Laboratory, "analyser", "LABORATORY", {Page::Analyse}, Outpost::Stand::Workshop, "lab"}};
+    return kKinds;
+}
 
 // Its screen's face along -z, as the ship terminal's (CinePose faces +z: turned about).
 glm::quat ScreenTurn(const CinePose& at)
@@ -47,186 +76,335 @@ MeshData ScreenQuad(float w, float h)
     return mesh;
 }
 
-} // namespace
-
-CinePose PredationGame::WorkshopPose() const
+// Where a bench's screen is aboard, in the ship's frame: its model's part named "bench_screen" in the slot the module is in, facing away
+// from the "bench_case" behind it. False when she has no such module.
+bool BenchPlace(const ShipHullLook& look, const std::string& module, CinePose& pose)
 {
-    // In one place, whatever ship is in (you, 2026-12-13): beside the walkway, a few steps from the way in to the outpost and clear of
-    // where any ship stands or lets her ramps down, its screen turned to the walkway (+z) at a height to read standing.
-    CinePose pose;
-    pose.position = ShipMap::ToWorld({-18.4f, KestrelStation::kSlabTop + 1.32f, KestrelStation::kCrossFrom - 0.55f});
-    pose.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    return pose;
-}
-
-void PredationGame::BuildWorkshop()
-{
-    MeshLibrary& meshes = m_app->GetMeshes();
-    if (!m_workshopTexture.IsValid())
-    {
-        m_workshopTexture = m_app->GetTextures().CreateDynamic(ShipTerminal::kWide, ShipTerminal::kHigh, "outpost_workshop");
-    }
-    m_workshop.SetArmoury(&m_armouryRules);
-    m_workshop.SetPages({ShipTerminal::Page::Stores, ShipTerminal::Page::Refit, ShipTerminal::Page::Fitting, ShipTerminal::Page::Yard, ShipTerminal::Page::Paint}, "OUTPOST WORKSHOP");
-    m_workshopView = {ShipTerminal::Page::Refit, 0, 0};
-    // Its post, standing on the slab, a band round it, and its head round the screen.
-    const Material casing = Material::Metal({0.16f, 0.17f, 0.18f}, 0.45f);
-    const Material accent = Material::Diffuse({0.78f, 0.52f, 0.14f}, 0.6f);
-    const CinePose at = WorkshopPose();
-    const glm::vec3 foot = at.position - glm::vec3(0.0f, 1.32f, 0.0f);
-    const auto stood = [&](const glm::vec3& where, const glm::quat& turn)
-    {
-        Transform transform;
-        transform.position = where;
-        transform.rotation = turn;
-        return transform;
-    };
-    m_workshopParts.push_back(m_scene.CreateMeshEntity("outpost_workshop_post", stood(foot + at.rotation * glm::vec3(0.0f, 0.5f, -0.12f), at.rotation), meshes.Upload(Primitives::Box({0.34f, 1.0f, 0.26f}), "outpost_workshop_post"), casing));
-    m_workshopParts.push_back(m_scene.CreateMeshEntity("outpost_workshop_stripe", stood(foot + at.rotation * glm::vec3(0.0f, 0.82f, -0.12f), at.rotation), meshes.Upload(Primitives::Box({0.35f, 0.06f, 0.27f}), "outpost_workshop_stripe"), accent));
-    m_workshopParts.push_back(m_scene.CreateMeshEntity("outpost_workshop_head", stood(at.position + at.rotation * glm::vec3(0.0f, 0.0f, -0.056f), ScreenTurn(at)),
-                                                       meshes.Upload(Primitives::Box({kScreenWide + 0.1f, kScreenHigh + 0.1f, 0.1f}), "outpost_workshop_head"), casing));
-    Material picture = Material::Diffuse(glm::vec3(1.0f), 0.35f);
-    picture.baseColorTexture = m_workshopTexture;
-    picture.emissive = glm::vec3(1.1f);
-    picture.emissiveTextured = true;
-    m_workshopScreen = m_scene.CreateMeshEntity("outpost_workshop_screen", stood(at.position, ScreenTurn(at)), meshes.Upload(ScreenQuad(kScreenWide, kScreenHigh), "outpost_workshop_screen"), picture);
-    for (const Entity part : m_workshopParts)
-    {
-        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(part))
-        {
-            renderer->visible = false;
-        }
-    }
-    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_workshopScreen))
-    {
-        renderer->castsShadow = false;
-        renderer->visible = false;
-    }
-    Interactable interactable;
-    interactable.entity = m_workshopScreen;
-    interactable.kind = InteractionKind::Device;
-    interactable.payload = static_cast<int>(MissionProps::Device::Workshop);
-    interactable.verb = "Use";
-    interactable.name = "workshop";
-    interactable.focusOffset = glm::vec3(0.0f, -0.2f, 0.0f);
-    interactable.range = 2.4f;
-    interactable.enabled = false;
-    m_interactions.Register(interactable);
-    m_workshopDirty = true;
-}
-
-bool PredationGame::WorkshopHere() const
-{
-    // Standing at an outpost, the ship down on its field, not while it is filmed coming down or going.
-    return m_campaignOpen && m_map == MapChoice::Ship && !OutpostHere().empty();
-}
-
-bool PredationGame::WorkshopPoseView(glm::vec3& eye, glm::vec3& target) const
-{
-    if (!m_workshopScreen.IsValid() || !WorkshopHere())
+    const auto slot = std::find(look.modules.begin(), look.modules.end(), module);
+    if (slot == look.modules.end())
     {
         return false;
     }
-    const CinePose at = WorkshopPose();
-    target = at.position;
-    eye = at.position + ScreenTurn(at) * glm::vec3(0.0f, 0.0f, -kStandOff);
+    const std::string prefix = "slot" + std::to_string(slot - look.modules.begin() + 1) + "_" + module + "_";
+    // (The model as made: what is shown of it has lost which slot it is in from its names.)
+    const std::shared_ptr<const ModelAsset> rooms = Vehicles::Load(ShipMap::Kind().interiorModel);
+    if (rooms == nullptr)
+    {
+        return false;
+    }
+    const auto middle = [&](const std::string& name, glm::vec3& at)
+    {
+        const auto found = std::find_if(rooms->parts.begin(), rooms->parts.end(), [&](const ModelPart& part) { return part.name.rfind(prefix + name, 0) == 0; });
+        if (found == rooms->parts.end())
+        {
+            return false;
+        }
+        glm::vec3 low(1.0e9f);
+        glm::vec3 high(-1.0e9f);
+        const glm::mat4 place = found->LocalMatrix();
+        for (const MeshVertex& vertex : rooms->BuildPartMesh(*found).vertices)
+        {
+            const glm::vec3 v(place * glm::vec4(vertex.position, 1.0f));
+            low = glm::min(low, v);
+            high = glm::max(high, v);
+        }
+        at = (low + high) * 0.5f;
+        return true;
+    };
+    glm::vec3 screen;
+    glm::vec3 casing;
+    if (!middle("bench_screen", screen) || !middle("bench_case", casing))
+    {
+        return false;
+    }
+    const glm::vec3 out = screen - casing;
+    pose.position = ShipMap::ToWorld(screen);
+    pose.rotation = glm::angleAxis(std::atan2(out.x, out.z), glm::vec3(0.0f, 1.0f, 0.0f));
+    pose.position += pose.rotation * glm::vec3(0.0f, 0.0f, 0.012f);
     return true;
 }
 
-void PredationGame::UpdateWorkshop(float dt)
+} // namespace
+
+void PredationGame::BuildStands()
 {
-    if (!m_workshopScreen.IsValid())
+    MeshLibrary& meshes = m_app->GetMeshes();
+    const Material casing = Material::Metal({0.16f, 0.17f, 0.18f}, 0.45f);
+    const Material accent = Material::Diffuse({0.78f, 0.52f, 0.14f}, 0.6f);
+    m_stands.resize(Kinds().size());
+    for (size_t i = 0; i < m_stands.size(); ++i)
+    {
+        const Kind& kind = Kinds()[i];
+        Stand& stand = m_stands[i];
+        const std::string name = std::string("stand_") + kind.name;
+        const bool bench = kind.module != nullptr;
+        const float wide = bench ? kBenchWide : kStandWide;
+        if (!stand.texture.IsValid())
+        {
+            stand.texture = m_app->GetTextures().CreateDynamic(ShipTerminal::kWide, ShipTerminal::kHigh, name.c_str());
+        }
+        stand.screen.SetArmoury(&m_armouryRules);
+        stand.screen.SetYard(m_shipTerminal.Yard());
+        stand.screen.SetPages(kind.pages, kind.title);
+        stand.view = {kind.pages.front(), 0, 0};
+        stand.parts.clear();
+        stand.shown = false;
+        stand.dirty = true;
+        // Where each part of it is, from the middle of its screen facing +z.
+        const auto add = [&](const char* part, const glm::vec3& at, bool about, const MeshData& mesh, const Material& material)
+        {
+            const std::string called = name + "_" + part;
+            const Entity entity = m_scene.CreateMeshEntity(called, Transform{}, meshes.Upload(mesh, called), material);
+            if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
+            {
+                renderer->visible = false;
+                renderer->castsShadow = !about;
+            }
+            stand.parts.push_back({entity, at, about});
+            return entity;
+        };
+        if (!bench)
+        {
+            // Its post, standing on the ground, a band round it, its head round the screen, and over that what it is, lit.
+            add("post", {0.0f, 0.5f - kStandEye, -0.12f}, false, Primitives::Box({0.34f, 1.0f, 0.26f}), casing);
+            add("stripe", {0.0f, 0.82f - kStandEye, -0.12f}, false, Primitives::Box({0.35f, 0.06f, 0.27f}), accent);
+            add("head", {0.0f, 0.0f, -0.056f}, false, Primitives::Box({wide + 0.1f, High(wide) + 0.1f, 0.1f}), casing);
+            constexpr float kBoardWide = 1.02f;
+            constexpr float kBoardHigh = 0.2f;
+            add("board", {0.0f, High(wide) * 0.5f + 0.05f + kBoardHigh * 0.5f + 0.01f, -0.056f}, false, Primitives::Box({kBoardWide, kBoardHigh + 0.02f, 0.1f}), casing);
+            KestrelStation::Sign sign;
+            sign.lines = {kind.title};
+            sign.width = kBoardWide - 0.04f;
+            sign.height = kBoardHigh;
+            ScreenCanvas canvas(490, 100);
+            KestrelStation::Draw(canvas, sign);
+            const TextureHandle letters = m_app->GetTextures().CreateDynamic(canvas.width, canvas.height, (name + "_sign").c_str());
+            m_app->GetTextures().Update(letters, canvas.image);
+            Material lit = Material::Diffuse(glm::vec3(1.0f), 0.5f);
+            lit.baseColorTexture = letters;
+            lit.emissive = glm::vec3(1.3f);
+            lit.emissiveTextured = true;
+            add("sign", {0.0f, High(wide) * 0.5f + 0.06f + kBoardHigh * 0.5f, 0.0f}, true, ScreenQuad(sign.width, sign.height), lit);
+        }
+        Material picture = Material::Diffuse(glm::vec3(1.0f), 0.35f);
+        picture.baseColorTexture = stand.texture;
+        picture.emissive = glm::vec3(1.1f);
+        picture.emissiveTextured = true;
+        MakeScreenGlass(picture);
+        stand.face = add("screen", glm::vec3(0.0f), true, ScreenQuad(wide, High(wide)), picture);
+        Interactable interactable;
+        interactable.entity = stand.face;
+        interactable.kind = InteractionKind::Device;
+        interactable.payload = static_cast<int>(kind.device);
+        interactable.verb = "Use";
+        interactable.name = kind.name;
+        interactable.focusOffset = glm::vec3(0.0f, bench ? 0.0f : -0.2f, 0.0f);
+        interactable.range = 2.4f;
+        interactable.enabled = false;
+        m_interactions.Register(interactable);
+    }
+}
+
+PredationGame::Stand* PredationGame::StandOf(MissionProps::Device device)
+{
+    for (size_t i = 0; i < m_stands.size(); ++i)
+    {
+        if (Kinds()[i].device == device)
+        {
+            return &m_stands[i];
+        }
+    }
+    return nullptr;
+}
+
+const PredationGame::Stand* PredationGame::StandOf(MissionProps::Device device) const { return const_cast<PredationGame*>(this)->StandOf(device); }
+
+bool PredationGame::StandUsable(MissionProps::Device device) const
+{
+    const Stand* stand = StandOf(device);
+    return stand != nullptr && stand->shown;
+}
+
+bool PredationGame::StandView(MissionProps::Device device, glm::vec3& eye, glm::vec3& target) const
+{
+    const Stand* stand = StandOf(device);
+    if (stand == nullptr || !stand->shown)
+    {
+        return false;
+    }
+    const float wide = Kinds()[static_cast<size_t>(stand - m_stands.data())].module != nullptr ? kBenchWide : kStandWide;
+    target = stand->at.position;
+    eye = stand->at.position + stand->at.rotation * glm::vec3(0.0f, 0.0f, kStandOff * wide);
+    return true;
+}
+
+void PredationGame::PlaceStand(Stand& stand, bool here, const CinePose& at)
+{
+    if (stand.shown == here && (!here || (stand.at.position == at.position && stand.at.rotation == at.rotation)))
     {
         return;
     }
-    // There, and usable, only at an outpost.
-    const bool here = WorkshopHere();
-    if (here != m_workshopShown)
+    stand.shown = here;
+    stand.at = at;
+    stand.dirty = true;
+    for (const Stand::Part& part : stand.parts)
     {
-        m_workshopShown = here;
-        for (const Entity part : m_workshopParts)
+        if (Transform* transform = m_scene.GetTransform(part.entity))
         {
-            if (MeshRenderer* renderer = m_scene.GetMeshRenderer(part))
-            {
-                renderer->visible = here;
-            }
+            transform->position = at.position + at.rotation * part.at;
+            transform->rotation = part.about ? ScreenTurn(at) : at.rotation;
         }
-        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_workshopScreen))
+        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(part.entity))
         {
             renderer->visible = here;
         }
-        m_interactions.SetEnabled(m_workshopScreen, here);
-        m_workshopDirty = true;
     }
-    m_workshopRedrawIn -= dt;
-    if (!here || glm::distance(m_renderEye, WorkshopPose().position) > 25.0f || (!m_workshopDirty && m_workshopRedrawIn > 0.0f) || !ScreensTurn())
+    m_interactions.SetEnabled(stand.face, here);
+}
+
+void PredationGame::UpdateStands(float dt)
+{
+    if (m_stands.empty())
     {
         return;
     }
-    m_workshopDirty = false;
-    m_workshopView = m_workshop.Clamped(m_campaign, m_workshopView);
-    ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
-    const bool mine = m_device == MissionProps::Device::Workshop && !m_deviceLeaving;
-    m_workshop.Draw(canvas, m_campaign, m_workshopView, TerminalWords(), mine ? m_workshopHover.x : -1, mine ? m_workshopHover.y : -1);
-    // (Often while somebody works at it, what it shows turning; now and then otherwise.)
-    m_workshopRedrawIn = m_workshop.PictureComing() ? 0.0f : !mine ? 1.0f : m_workshop.Moving() ? 1.0f / 40.0f : 0.3f;
-    m_app->GetTextures().Update(m_workshopTexture, canvas.image);
+    // The outpost's, while the ship is down on its field -- not while she is filmed coming down or going; the benches', while the
+    // module is in her.
+    const bool landed = m_campaignOpen && m_map == MapChoice::Ship && !OutpostHere().empty();
+    const bool aboard = m_campaignOpen && m_map == MapChoice::Ship;
+    const ShipHullLook& look = m_ship.Look();
+    const std::string fitted = std::string(ShipMap::Kind().id) + ":" + [&] { std::string all; for (const std::string& module : look.modules) { all += module + "/"; } return all; }();
+    const bool refitted = fitted != m_standsFor;
+    m_standsFor = fitted;
+    for (size_t i = 0; i < m_stands.size(); ++i)
+    {
+        const Kind& kind = Kinds()[i];
+        Stand& stand = m_stands[i];
+        if (kind.module == nullptr)
+        {
+            CinePose at;
+            const Outpost::StandPlace place = Outpost::PlaceOf(kind.stand, m_ship.Field().kestrel);
+            at.position = ShipMap::ToWorld(place.foot + glm::vec3(0.0f, kStandEye, 0.0f));
+            at.rotation = glm::angleAxis(glm::radians(place.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+            PlaceStand(stand, landed, landed ? at : stand.at);
+        }
+        else
+        {
+            if (refitted)
+            {
+                stand.fitted = BenchPlace(look, kind.module, stand.bench);
+            }
+            PlaceStand(stand, aboard && stand.fitted, stand.bench);
+        }
+        stand.redrawIn -= dt;
+        if (!stand.shown || glm::distance(m_renderEye, stand.at.position) > 25.0f || (!stand.dirty && stand.redrawIn > 0.0f) || !ScreensTurn())
+        {
+            continue;
+        }
+        stand.dirty = false;
+        std::vector<std::string> samples;
+        for (const ResourceDef& def : m_resourceRules.All())
+        {
+            if (def.salvage <= 0.0f)
+            {
+                samples.push_back(def.key);
+            }
+        }
+        stand.screen.SetSamples(std::move(samples));
+        stand.view = stand.screen.Clamped(m_campaign, stand.view);
+        ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
+        const bool mine = m_device == kind.device && !m_deviceLeaving;
+        ShipTerminal::Words words = TerminalWords();
+        words.canSell = [this] { return CanSellCargo(); };
+        stand.screen.Draw(canvas, m_campaign, stand.view, words, mine ? stand.hover.x : -1, mine ? stand.hover.y : -1);
+        // (Often while somebody works at it, what it shows turning; now and then otherwise.)
+        stand.redrawIn = stand.screen.PictureComing() ? 0.0f : !mine ? 1.0f : stand.screen.Moving() ? 1.0f / 40.0f : 0.3f;
+        m_app->GetTextures().Update(stand.texture, canvas.image);
+    }
 }
 
-void PredationGame::WorkshopPointer(const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel)
+void PredationGame::DirtyStands()
 {
-    const CinePose at = WorkshopPose();
-    const glm::vec3 out = ScreenTurn(at) * glm::vec3(0.0f, 0.0f, -1.0f);
+    for (Stand& stand : m_stands)
+    {
+        stand.hover = {-1, -1};
+        stand.dirty = true;
+    }
+}
+
+void PredationGame::StandPointer(MissionProps::Device device, const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel)
+{
+    Stand* stand = StandOf(device);
+    if (stand == nullptr)
+    {
+        return;
+    }
+    const float wide = Kinds()[static_cast<size_t>(stand - m_stands.data())].module != nullptr ? kBenchWide : kStandWide;
+    const glm::vec3 out = ScreenTurn(stand->at) * glm::vec3(0.0f, 0.0f, -1.0f);
     const float facing = glm::dot(direction, out);
     glm::ivec2 hover{-1, -1};
     if (facing < -1e-4f)
     {
-        const float along = glm::dot(at.position - eye, out) / facing;
-        const glm::vec3 local = glm::inverse(ScreenTurn(at)) * (eye + direction * along - at.position);
-        const float u = (kScreenWide * 0.5f - local.x) / kScreenWide;
-        const float v = (kScreenHigh * 0.5f - local.y) / kScreenHigh;
+        const float along = glm::dot(stand->at.position - eye, out) / facing;
+        const glm::vec3 local = glm::inverse(ScreenTurn(stand->at)) * (eye + direction * along - stand->at.position);
+        const float u = (wide * 0.5f - local.x) / wide;
+        const float v = (High(wide) * 0.5f - local.y) / High(wide);
         if (u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f)
         {
             hover = {static_cast<int>(u * static_cast<float>(ShipTerminal::kWide)), static_cast<int>(v * static_cast<float>(ShipTerminal::kHigh))};
         }
     }
-    if (hover != m_workshopHover)
+    if (hover != stand->hover)
     {
-        m_workshopHover = hover;
-        m_workshopDirty = true;
+        stand->hover = hover;
+        stand->dirty = true;
     }
     if (clicked && hover.x >= 0)
     {
-        PressWorkshop(m_workshop.Hit(hover.x, hover.y));
+        PressStand(device, stand->screen.Hit(hover.x, hover.y));
     }
     if (std::abs(wheel) > 0.01f)
     {
-        PressWorkshop({ShipTerminal::Press::Kind::Select, std::max(m_workshopView.selected + (wheel > 0.0f ? -1 : 1), 0)});
+        PressStand(device, {ShipTerminal::Press::Kind::Select, std::max(stand->view.selected + (wheel > 0.0f ? -1 : 1), 0)});
     }
 }
 
-void PredationGame::PressWorkshop(const ShipTerminal::Press& press)
+void PredationGame::PressStand(MissionProps::Device device, const ShipTerminal::Press& press)
+{
+    Stand* stand = StandOf(device);
+    if (stand == nullptr || press.kind == ShipTerminal::Press::Kind::None)
+    {
+        return;
+    }
+    stand->view = stand->screen.Clamped(m_campaign, PressScreen(stand->view, press));
+    stand->dirty = true;
+}
+
+ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const ShipTerminal::Press& press)
 {
     using Kind = ShipTerminal::Press::Kind;
-    ShipTerminal::View view = m_workshopView;
     switch (press.kind)
     {
-    case Kind::None: return;
+    case Kind::None: return view;
     case Kind::Page: view = {static_cast<ShipTerminal::Page>(press.value), 0, 0}; break;
     case Kind::Select:
         view.selected = press.value;
-        if (view.page == ShipTerminal::Page::Fitting)
+        if (view.page != ShipTerminal::Page::Fitting) // (its scroll is the module picked)
         {
-            break; // (its scroll is the module picked)
+            view.scroll = std::clamp(view.scroll, view.selected - ShipTerminal::kRows + 1, view.selected);
         }
-        view.scroll = std::clamp(view.scroll, view.selected - ShipTerminal::kRows + 1, view.selected);
         break;
     case Kind::Scroll:
         view.scroll += press.value * (ShipTerminal::kRows / 2);
         view.selected = std::clamp(view.selected, view.scroll, view.scroll + ShipTerminal::kRows - 1);
         break;
+    case Kind::Accept: AskCampaign(CampaignAction::AcceptContract, press.value); break;
+    case Kind::GiveUp: AskCampaign(CampaignAction::GiveUpContract, press.value); break;
+    case Kind::Sell: AskCampaign(CampaignAction::SellCargo, 0); break;
     case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value); break;
     case Kind::Fit: AskCampaign(CampaignAction::FitUpgrade, press.value); break;
+    case Kind::Study: AskCampaign(CampaignAction::StudySample, press.value); break;
+    case Kind::Make: AskCampaign(CampaignAction::MakeSupply, press.value); break;
     case Kind::TakeShip: AskCampaign(CampaignAction::TakeShip, press.value); break;
     case Kind::Module: view.scroll = press.value; break;
     case Kind::BuyModule: AskCampaign(CampaignAction::BuyModule, press.value); break;
@@ -235,11 +413,9 @@ void PredationGame::PressWorkshop(const ShipTerminal::Press& press)
         break;
     case Kind::Remove: AskCampaign(CampaignAction::RemoveModule, press.value); break;
     case Kind::Paint: AskCampaign(CampaignAction::PaintShip, press.value / ShipTerminal::kPaintStride, press.value % ShipTerminal::kPaintStride); break;
-    default: break; // (Nothing else is on its pages.)
     }
-    PlayNamed("UI/confirm", m_renderEye, 0.45f, 1.25f, false);
-    m_workshopView = m_workshop.Clamped(m_campaign, view);
-    m_workshopDirty = true;
+    PlayNamed("UI/confirm", m_renderEye, 0.45f, press.kind == Kind::Accept ? 1.0f : 1.25f, false);
+    return view;
 }
 
 } // namespace pred

@@ -291,7 +291,7 @@ def inside_showing(verts, tris, mats, names, piece):
 
 
 found = {}
-for key, tier in (("empty", 0), ("empty", 9), ("drive", 0), ("sensors", 0), ("cargo", 0), ("medbay", 0), ("workshop", 0)):
+for key, tier in (("empty", 0), ("empty", 9), ("drive", 0), ("sensors", 0), ("cargo", 0), ("medbay", 0), ("workshop", 0), ("lab", 0), ("armoury", 0), ("quarters", 0)):
     model = gather(key, tier)
     for kind, what, p in (in_rooms(*model) + (inside_showing(*model) if key == "empty" else []) if other else floating(*model)) + fighting(*model):
         found.setdefault((kind.split(" ")[0], what, round(p.x, 1), round(p.y, 1), round(p.z, 1)), "%-9s %s  %s  at (%.2f %.2f %.2f)" % (key, kind, what, p.x, p.y, p.z))

@@ -77,6 +77,22 @@ struct Layout
     std::vector<Building> buildings;
 };
 
+// Where the stands the crew does business at are, at any outpost, Kestrel Station too, in the ship's frame (foot on the ground, facing
+// `yaw` degrees about up, 0 towards +z): the workshop by the walkway from the ship's stair; the stores across the first street, by the
+// operations block's door; the shipyard the far side of the ship. Well apart: walked between (you, 2026-12-14).
+enum class Stand
+{
+    Workshop,
+    Stores,
+    Shipyard
+};
+struct StandPlace
+{
+    glm::vec3 foot{0.0f};
+    float yaw = 0.0f;
+};
+StandPlace PlaceOf(Stand stand, bool kestrel);
+
 Layout Generate(uint32_t seed, const glm::vec3& ground, const glm::vec3& rock, const OutpostStyle& style = OutpostStyle{});
 
 } // namespace Outpost

@@ -4,6 +4,8 @@
 
 #include "Game/PredationGame.h"
 
+#include "Game/PredationGameShared.h"
+
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Paths.h"
 #include "Engine/Render/Primitives.h"
@@ -74,8 +76,8 @@ void PredationGame::BuildDeposits()
         const ResourceDef* def = m_resourceRules.Find(deposit.key);
         Material vein = Material::Diffuse(def != nullptr ? def->color : glm::vec3(0.6f), 0.35f);
         vein.metallic = 0.3f;
-        // (Ice and crystal catch the light; the rest only shows its colour.)
-        if (deposit.key == "res_ice" || deposit.key == "res_crystal")
+        // (Crystal catches the light; the rest only shows its colour.)
+        if (deposit.key == "res_crystal")
         {
             vein.emissive = vein.baseColor * 0.12f;
         }
@@ -222,7 +224,8 @@ void PredationGame::ApplyDepositEvent(const WorldEventMessage& event)
 bool PredationGame::IsSample(ItemId item) const
 {
     const ItemDefinition* def = m_items.Get(item);
-    return def != nullptr && m_resourceRules.Find(def->key) != nullptr;
+    const ResourceDef* sample = def != nullptr ? m_resourceRules.Find(def->key) : nullptr;
+    return sample != nullptr && sample->salvage <= 0.0f;
 }
 
 int PredationGame::HoldRoom() const
@@ -274,7 +277,7 @@ void PredationGame::StowSamples(uint8_t aboard)
             }
             for (const ResourceDef& def : m_resourceRules.All())
             {
-                const ItemId item = m_items.IdOf(def.key);
+                const ItemId item = def.salvage <= 0.0f ? m_items.IdOf(def.key) : kInvalidItem;
                 const int carried = item != kInvalidItem ? m_host.CarriedCount(remote.id, static_cast<uint16_t>(item)) : 0;
                 const int taken = std::min(carried, room);
                 if (taken > 0)
@@ -298,7 +301,67 @@ void PredationGame::StowSamples(uint8_t aboard)
     }
     if (left > 0)
     {
-        m_app->GetConsole().Print("The hold is full: " + std::to_string(left) + " samples stay with the crew until there is room (sell some at an outpost, or fit a bigger hold).");
+        m_app->GetConsole().Print("The hold is full. " + std::to_string(left) + " samples left with the crew.");
+    }
+}
+
+void PredationGame::PutSalvageOnSite()
+{
+    if (!m_campaignOpen || !m_facility.Built())
+    {
+        return;
+    }
+    const auto changes = m_campaign.regionChanges.find(CampaignState::RegionKey(m_campaign.system, m_campaign.body, m_campaign.travel.region));
+    if (changes != m_campaign.regionChanges.end() && changes->second.is_object() && changes->second.value("salvaged", false))
+    {
+        return;
+    }
+    glm::vec3 at;
+    const ResourceDef* def = m_resourceRules.Salvage(m_facility.Seed());
+    const ItemId item = def != nullptr ? m_items.IdOf(def->key) : kInvalidItem;
+    if (item == kInvalidItem || !MissionPlan::Salvage(m_facility.Plan(), m_facility.Seed(), m_missionPlan.building, at))
+    {
+        return;
+    }
+    const int index = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, item, 1, at, glm::vec3(0.0f), -1, -1);
+    if (m_sessionMode == SessionMode::Host && index >= 0)
+    {
+        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), at, glm::vec3(0.0f)));
+    }
+    PRED_LOG_INFO(Gameplay, "Salvage: a {} at {:.1f} {:.1f} {:.1f}", def->key, at.x, at.y, at.z);
+}
+
+void PredationGame::StowSalvage(const std::string& area)
+{
+    // Carried aboard, or set down in the shuttle's cabin: in the hold with it, however full (it is lashed down, not in a bin).
+    for (const ResourceDef& def : m_resourceRules.All())
+    {
+        const ItemId item = def.salvage > 0.0f ? m_items.IdOf(def.key) : kInvalidItem;
+        const int count = item != kInvalidItem ? CountAboard(item, m_mission.aboard) : 0;
+        if (count <= 0)
+        {
+            continue;
+        }
+        m_campaign.cargo[def.key] += count;
+        m_campaign.regionChanges[area]["salvaged"] = true;
+        for (int slot = 0; slot < m_inventory.SlotCount(); ++slot)
+        {
+            if (m_inventory.At(slot).item == item)
+            {
+                m_inventory.RemoveFromSlot(slot, m_inventory.At(slot).count);
+            }
+        }
+        if (m_sessionMode == SessionMode::Host)
+        {
+            for (const RemotePlayerView& remote : RemotePlayers())
+            {
+                if (const int carried = m_host.CarriedCount(remote.id, static_cast<uint16_t>(item)); carried > 0)
+                {
+                    m_host.TakeCarried(remote.id, static_cast<uint16_t>(item), carried);
+                }
+            }
+        }
+        PRED_LOG_INFO(Gameplay, "Salvage brought back: {} {}", count, def.key);
     }
 }
 
@@ -316,7 +379,9 @@ void PredationGame::SellCargo()
     }
     // (Kept sealed and cold in an upgraded hold, they fetch more: a tenth, a fifth.)
     const int hold = ShipLevel("hold");
-    const int64_t paid = m_resourceRules.ValueOf(m_campaign.cargo) * (hold >= 3 ? 120 : hold >= 2 ? 110 : 100) / 100;
+    // (And more out of a ship whose crew trades: the Galloway.)
+    const int64_t paid = static_cast<int64_t>(std::llround(static_cast<double>(m_resourceRules.ValueOf(m_campaign.cargo)) * (hold >= 3 ? 1.2 : hold >= 2 ? 1.1 : 1.0) *
+                                                           static_cast<double>(ShipMap::Kind().trade)));
     int units = 0;
     for (const auto& [key, count] : m_campaign.cargo)
     {

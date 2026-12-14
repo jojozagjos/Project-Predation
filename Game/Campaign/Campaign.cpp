@@ -63,13 +63,30 @@ std::map<std::string, T> ReadMap(const nlohmann::json& object, const char* key)
     return out;
 }
 
+std::vector<std::string> ReadStrings(const nlohmann::json& object, const char* key)
+{
+    std::vector<std::string> out;
+    const auto it = object.find(key);
+    if (it != object.end() && it->is_array())
+    {
+        for (const auto& value : *it)
+        {
+            if (value.is_string())
+            {
+                out.push_back(value.get<std::string>());
+            }
+        }
+    }
+    return out;
+}
+
 // The keys this version reads; everything else at the top level is kept in `extra`.
 const std::set<std::string>& KnownKeys()
 {
     static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "components",
                                              "upgrades", "colors",  "location",      "travel", "known",   "regionChanges",
                                              "log",     "nextLogId", "story",        "storyComplete", "cargo",     "stock",  "studied", "plan",
-                                             "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned", "suited"};
+                                             "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned", "suited", "standing", "jobs", "firsts"};
     return kKeys;
 }
 
@@ -83,6 +100,20 @@ std::string CampaignState::BodyKey(uint64_t system, int body)
 std::string CampaignState::RegionKey(uint64_t system, int body, int region)
 {
     return BodyKey(system, body) + ":" + std::to_string(region);
+}
+
+bool CampaignState::SplitRegionKey(const std::string& key, uint64_t& system, int& body, int& region)
+{
+    const size_t first = key.find(':');
+    const size_t second = first == std::string::npos ? first : key.find(':', first + 1);
+    if (second == std::string::npos)
+    {
+        return false;
+    }
+    system = std::strtoull(key.c_str(), nullptr, 10);
+    body = std::atoi(key.c_str() + first + 1);
+    region = std::atoi(key.c_str() + second + 1);
+    return true;
 }
 
 uint8_t CampaignState::Known(uint64_t systemId, int bodyIndex) const
@@ -162,6 +193,11 @@ int CampaignState::Modules(const std::string& key) const
     return static_cast<int>(std::count(modules.begin(), modules.end(), key));
 }
 
+bool CampaignState::HasFirst(const std::string& key) const
+{
+    return std::find(firsts.begin(), firsts.end(), key) != firsts.end();
+}
+
 bool CampaignState::Owns(const std::string& kind) const
 {
     return kind == ship || kind == "promise" || ships.count(kind) != 0;
@@ -187,6 +223,9 @@ nlohmann::json CampaignState::ToJson() const
     out["modules"] = modules;
     out["ships"] = ships;
     out["ownedModules"] = ownedModules;
+    out["standing"] = standing;
+    out["jobs"] = jobs;
+    out["firsts"] = firsts;
     out["components"] = components;
     out["stock"] = stock;
     out["suited"] = suited;
@@ -232,7 +271,8 @@ nlohmann::json CampaignState::ToJson() const
         contractsJson.push_back({{"id", contract.id},         {"system", contract.system}, {"body", contract.body},
                                  {"region", contract.region}, {"kind", contract.kind},     {"reward", contract.reward},
                                  {"offered", contract.offered}, {"done", contract.done},   {"status", static_cast<int>(contract.status)},
-                                 {"set", contract.set}});
+                                 {"set", contract.set},       {"until", contract.until},   {"thing", contract.thing},
+                                 {"bonus", contract.bonus},   {"bonusPay", contract.bonusPay}, {"after", contract.after}});
     }
     out["contracts"] = contractsJson;
     out["nextContractId"] = nextContractId;
@@ -240,7 +280,7 @@ nlohmann::json CampaignState::ToJson() const
     out["nextOfferAt"] = nextOfferAt;
     out["debrief"] = {{"any", debrief.any},       {"system", debrief.system}, {"body", debrief.body},       {"region", debrief.region},
                       {"kind", debrief.kind},     {"success", debrief.success}, {"crew", debrief.crew},   {"aboard", debrief.aboard},
-                      {"paid", debrief.paid},     {"extra", debrief.extra}, {"kit", debrief.kit}, {"kitBack", debrief.kitBack}, {"fee", debrief.fee}, {"part", debrief.part}, {"contract", debrief.contract}, {"entries", debrief.entries}, {"time", debrief.time}};
+                      {"paid", debrief.paid},     {"extra", debrief.extra}, {"kit", debrief.kit}, {"kitBack", debrief.kitBack}, {"fee", debrief.fee}, {"part", debrief.part}, {"bonus", debrief.bonus}, {"term", debrief.term}, {"thing", debrief.thing}, {"firsts", debrief.firsts}, {"contract", debrief.contract}, {"entries", debrief.entries}, {"time", debrief.time}};
     return out;
 }
 
@@ -286,13 +326,29 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         state.stocked = json.contains("stock");
         state.upgrades = ReadMap<int>(json, "upgrades");
         state.suited = json.value("suited", true);
-        // (The lamp's one upgrade, before its head and its cell were two: what was paid for kept.)
-        if (const auto lamp = state.upgrades.find("lamp"); lamp != state.upgrades.end())
+        // (The lamp's head and its cell were two upgrades for a while: one, as far on as the further of them.)
+        for (const char* half : {"lamp_head", "lamp_cell"})
         {
-            state.upgrades["lamp_head"] = std::max(state.Upgrade("lamp_head"), lamp->second);
-            state.upgrades["lamp_cell"] = std::max(state.Upgrade("lamp_cell"), lamp->second > 1 ? 2 : 0);
-            state.upgrades.erase("lamp");
+            if (const auto old = state.upgrades.find(half); old != state.upgrades.end())
+            {
+                state.upgrades["lamp"] = std::max(state.Upgrade("lamp"), old->second);
+                state.upgrades.erase(old);
+            }
         }
+        // (The trackers were upgrades, and are sold in the stores now: those who had paid for them have them. The shuttle's locker comes
+        // with its first refit.)
+        if (state.upgrades.erase("tracker") > 0)
+        {
+            state.stock["wide_tracker"] += 2;
+        }
+        state.upgrades.erase("motion");
+        if (state.upgrades.erase("locker") > 0)
+        {
+            state.upgrades["shuttle"] = std::max(state.Upgrade("shuttle"), 1);
+        }
+        state.standing = ReadMap<int>(json, "standing");
+        state.jobs = json.value("jobs", 0);
+        state.firsts = ReadStrings(json, "firsts");
         if (const auto others = json.find("ships"); others != json.end() && others->is_object())
         {
             for (const auto& [kind, fitted] : others->items())
@@ -435,6 +491,16 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         }
         state.storyComplete = json.value("storyComplete", false);
         state.cargo = ReadMap<int>(json, "cargo");
+        // (Kinds of sample there are no longer: sold, for what they fetched.)
+        for (const auto& [gone, value] : {std::pair{"res_ice", 12}, std::pair{"res_salts", 15}, std::pair{"res_sulfur", 22}, std::pair{"res_rare_earth", 52}})
+        {
+            if (const auto held = state.cargo.find(gone); held != state.cargo.end())
+            {
+                state.credits += static_cast<int64_t>(value) * std::max(held->second, 0);
+                state.cargo.erase(held);
+            }
+            state.studied.erase(gone);
+        }
         if (const auto list = json.find("contracts"); list != json.end() && list->is_array())
         {
             for (const auto& item : *list)
@@ -454,6 +520,11 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
                 contract.done = item.value("done", 0.0);
                 contract.status = static_cast<Contract::Status>(std::clamp(item.value("status", 0), 0, 3));
                 contract.set = item.value("set", -1);
+                contract.until = item.value("until", 0.0);
+                contract.thing = item.value("thing", std::string());
+                contract.bonus = item.value("bonus", std::string());
+                contract.bonusPay = item.value("bonusPay", int64_t{0});
+                contract.after = item.value("after", std::string());
                 state.contracts.push_back(contract);
             }
         }
@@ -481,6 +552,10 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
             d.kitBack = report->value("kitBack", 0);
             d.fee = report->value("fee", int64_t{0});
             d.part = report->value("part", std::string());
+            d.bonus = report->value("bonus", int64_t{0});
+            d.term = report->value("term", std::string());
+            d.thing = report->value("thing", std::string());
+            d.firsts = ReadStrings(*report, "firsts");
             d.contract = report->value("contract", 0u);
             d.time = report->value("time", 0.0);
             if (const auto entries = report->find("entries"); entries != report->end() && entries->is_array())

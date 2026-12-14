@@ -47,6 +47,11 @@ float PredationGame::TorchStrength() const
     {
         return 1.0f;
     }
+    // (Flat, the second cell of the suit's last lamp: a low steady glow.)
+    if (m_torchCharge <= 0.0f)
+    {
+        return LampGlows() ? 0.12f : 0.0f;
+    }
     float strength = 0.3f + 0.7f * (m_torchCharge / 0.2f);
     if (m_torchCharge < 0.07f)
     {
@@ -65,10 +70,10 @@ void PredationGame::UpdateItemUse(float dt)
     if (m_torchOn && alive)
     {
         // (Longer with each cell canister fitted to the suit's pack.)
-        constexpr float kLasts[] = {1.0f, 1.25f, 1.6f, 2.2f};
-        const float lasts = cv_torchMinutes.Get() * 60.0f * kLasts[std::clamp(m_campaignOpen ? m_campaign.Upgrade("lamp_cell") : 0, 0, 3)] * SuitFitOf(LocalPlayerId())[SuitFit::LampCell];
+        constexpr float kLasts[] = {1.0f, 1.25f, 1.6f, 2.0f};
+        const float lasts = cv_torchMinutes.Get() * 60.0f * kLasts[std::clamp(m_campaignOpen ? m_campaign.Upgrade("lamp") : 0, 0, 3)] * SuitFitOf(LocalPlayerId())[SuitFit::LampCell];
         m_torchCharge = std::max(m_torchCharge - dt / std::max(lasts, 1.0f), 0.0f);
-        if (m_torchCharge <= 0.0f)
+        if (m_torchCharge <= 0.0f && !LampGlows())
         {
             m_torchOn = false;
             PlayNamed("Player/torch_off", m_player.State().position, 0.45f, 0.8f, false);

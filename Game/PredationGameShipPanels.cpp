@@ -306,7 +306,7 @@ void PredationGame::DrawShipPanels()
             Heading(canvas, "CONTRACTS", "", kSoft);
             std::snprintf(text, sizeof(text), "OFFERED  %d", offered);
             Fitted(canvas, kMargin, first, text, offered > 0 ? kText : kSoft, big);
-            std::snprintf(text, sizeof(text), "TAKEN ON  %d", taken);
+            std::snprintf(text, sizeof(text), "ACCEPTED  %d", taken);
             Fitted(canvas, kMargin, first + step, text, taken > 0 ? kWarn : kSoft, big);
             canvas.Text(kMargin, first + 2 * step, "CREDITS", kSoft, 1);
             std::snprintf(text, sizeof(text), "%lld", static_cast<long long>(m_campaignOpen ? m_campaign.credits : 0));

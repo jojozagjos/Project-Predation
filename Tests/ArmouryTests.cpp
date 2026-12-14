@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 
 using namespace pred;
@@ -226,11 +227,11 @@ TEST_CASE("Something big takes both hands: one at a time; and the belt grows wit
     CHECK(inventory.CountOf(fuel) == 1);
 }
 
-TEST_CASE("A wipe costs a share of the credits, up to a most; the armoury is kept in a save", "[armoury]")
+TEST_CASE("A wipe costs a share of the credits; the armoury is kept in a save", "[armoury]")
 {
     const ArmouryRules rules = LoadRules();
     CHECK(rules.WipeFee(1000) == 150);
-    CHECK(rules.WipeFee(1000000) == 2000);
+    CHECK(rules.WipeFee(1000000) == 150000);
     CHECK(rules.WipeFee(-5) == 0);
     CampaignState campaign;
     campaign.stock = {{"medkit", 3}};
@@ -245,4 +246,51 @@ TEST_CASE("A wipe costs a share of the credits, up to a most; the armoury is kep
     CampaignState older;
     REQUIRE(CampaignState::FromJson(old, older));
     CHECK_FALSE(older.stocked);
+}
+
+TEST_CASE("An older save keeps what was paid for: the trackers, the lamp, the shuttle's locker, and samples there are no longer", "[armoury][campaign]")
+{
+    nlohmann::json old = CampaignState{}.ToJson();
+    old["credits"] = 1000;
+    old["upgrades"] = {{"tracker", 1}, {"motion", 1}, {"locker", 1}, {"lamp_head", 2}, {"lamp_cell", 1}, {"plating", 2}};
+    old["cargo"] = {{"res_ice", 10}, {"res_sulfur", 2}, {"res_iron", 4}};
+    old["studied"] = {{"res_ice", 1}, {"res_iron", 1}};
+    CampaignState state;
+    REQUIRE(CampaignState::FromJson(old, state));
+    CHECK(state.stock["wide_tracker"] == 2);
+    CHECK(state.Upgrade("lamp") == 2);
+    CHECK(state.Upgrade("shuttle") == 1);
+    CHECK(state.Upgrade("plating") == 2);
+    for (const char* gone : {"tracker", "motion", "locker", "lamp_head", "lamp_cell"})
+    {
+        INFO(gone);
+        CHECK(state.upgrades.count(gone) == 0);
+    }
+    CHECK(state.credits == 1000 + 10 * 12 + 2 * 22);
+    CHECK(state.cargo == std::map<std::string, int>{{"res_iron", 4}});
+    CHECK(state.studied.count("res_ice") == 0);
+    CHECK(state.studied.count("res_iron") == 1);
+}
+
+TEST_CASE("A contract pays in kind only with what the crew has a use for", "[armoury][contracts]")
+{
+    const ArmouryRules rules = LoadRules();
+    CampaignState campaign;
+    const auto wants = [&](const std::string& thing)
+    {
+        const std::vector<std::string> all = Armoury::Wants(campaign, rules);
+        return std::find(all.begin(), all.end(), thing) != all.end();
+    };
+    CHECK(wants("part:drive_coil"));
+    CHECK(wants("module:lab"));
+    campaign.ownedModules["lab"] = 1;
+    CHECK_FALSE(wants("module:lab"));
+    campaign.components["drive_coil"] = 50;
+    CHECK_FALSE(wants("part:drive_coil"));
+    campaign.components.clear();
+    for (const ArmouryRules::Upgrade& upgrade : rules.Upgrades())
+    {
+        campaign.upgrades[upgrade.key] = static_cast<int>(upgrade.tiers.size());
+    }
+    CHECK_FALSE(wants("part:drive_coil"));
 }

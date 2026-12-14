@@ -99,6 +99,33 @@ bool Rules::LoadFromFile(const std::filesystem::path& file, std::string* error)
     }
     loaded.maxOffered = std::max(root.value("max_offered", loaded.maxOffered), 1);
     loaded.maxTaken = std::max(root.value("max_taken", loaded.maxTaken), 1);
+    loaded.takenEarly = std::clamp(root.value("taken_early", loaded.takenEarly), 1, loaded.maxTaken);
+    loaded.setAlone = std::max(root.value("set_alone", loaded.setAlone), 0);
+    if (const auto stands = root.find("offer_stands"); stands != root.end() && stands->is_array() && stands->size() == 2 &&
+                                                       (*stands)[0].is_number() && (*stands)[1].is_number())
+    {
+        loaded.offerStands[0] = (*stands)[0].get<float>();
+        loaded.offerStands[1] = std::max((*stands)[1].get<float>(), loaded.offerStands[0]);
+    }
+    if (const auto terms = root.find("bonuses"); terms != root.end() && terms->is_array())
+    {
+        loaded.bonuses.clear();
+        for (const auto& entry : *terms)
+        {
+            if (entry.is_object())
+            {
+                loaded.bonuses.push_back({entry.value("key", std::string()), entry.value("share", 0.25f), entry.value("says", std::string())});
+            }
+        }
+    }
+    loaded.bonusChance = std::clamp(root.value("bonus_chance", loaded.bonusChance), 0.0f, 1.0f);
+    loaded.quickSeconds = std::max(root.value("quick_seconds", loaded.quickSeconds), 60.0f);
+    loaded.thingChance = std::clamp(root.value("thing_chance", loaded.thingChance), 0.0f, 1.0f);
+    loaded.thingRisk = root.value("thing_risk", loaded.thingRisk);
+    loaded.thingMoney = std::clamp(root.value("thing_money", loaded.thingMoney), 0.0f, 1.0f);
+    loaded.moduleFrom = root.value("module_from", loaded.moduleFrom);
+    loaded.leadPay = std::max(root.value("lead_pay", loaded.leadPay), 1.0f);
+    loaded.standingPay = root.value("standing_pay", loaded.standingPay);
     loaded.leadChance = std::clamp(root.value("lead_chance", loaded.leadChance), 0.0f, 1.0f);
     loaded.extraReward = std::max<int64_t>(root.value("extra_reward", loaded.extraReward), 0);
     loaded.markerReward = std::max<int64_t>(root.value("marker_reward", loaded.markerReward), 0);
@@ -128,13 +155,62 @@ std::string Rules::LeadNote(const std::string& kind, const std::string& place, c
     return Replace(Replace(note, "{place}", place), "{body}", body);
 }
 
-int64_t Rules::Reward(const std::string& kind, float lightYearsFromHome, int rating) const
+const Rules::Bonus* Rules::FindBonus(const std::string& key) const
+{
+    const auto found = std::find_if(bonuses.begin(), bonuses.end(), [&](const Bonus& bonus) { return bonus.key == key; });
+    return found != bonuses.end() ? &*found : nullptr;
+}
+
+int64_t Rules::Reward(const std::string& kind, float lightYearsFromHome, int risk) const
 {
     const auto found = rewards.find(kind);
     const double base = found != rewards.end() ? static_cast<double>(found->second) : 500.0;
     const double more = 1.0 + static_cast<double>(rewardPerLightYear) * std::max(static_cast<double>(lightYearsFromHome), 0.0);
-    const double risk = riskPay.empty() ? 1.0 : static_cast<double>(riskPay[static_cast<size_t>(std::clamp(rating, 1, static_cast<int>(riskPay.size())) - 1)]);
-    return static_cast<int64_t>(std::llround(base * more * risk / 10.0)) * 10;
+    const double times = riskPay.empty() ? 1.0 : static_cast<double>(riskPay[static_cast<size_t>(std::clamp(risk, 1, static_cast<int>(riskPay.size())) - 1)]);
+    return static_cast<int64_t>(std::llround(base * more * times / 10.0)) * 10;
+}
+
+Terms Draw(const Rules& rules, const std::function<float()>& dice, const std::string& kind, float lightYearsFromHome, int risk,
+           const std::vector<std::string>& wants, bool lead, int standing)
+{
+    // (Every throw made whatever comes of the others: what one is does not hang on another.)
+    const float thingThrow = dice();
+    const float whichThing = dice();
+    const float bonusThrow = dice();
+    const float whichBonus = dice();
+    const float give = dice();
+    const float stands = dice();
+    const auto tens = [](double amount) { return static_cast<int64_t>(std::llround(amount / 10.0)) * 10; };
+
+    Terms terms;
+    double pay = static_cast<double>(rules.Reward(kind, lightYearsFromHome, risk)) * (0.9 + 0.2 * static_cast<double>(give));
+    pay *= lead ? static_cast<double>(rules.leadPay) : 1.0;
+    if (!rules.standingPay.empty())
+    {
+        pay *= static_cast<double>(rules.standingPay[static_cast<size_t>(std::clamp(standing, 0, static_cast<int>(rules.standingPay.size()) - 1))]);
+    }
+    std::vector<std::string> may;
+    for (const std::string& want : wants)
+    {
+        if (want.rfind("module:", 0) != 0 || lightYearsFromHome >= rules.moduleFrom)
+        {
+            may.push_back(want);
+        }
+    }
+    if (risk >= rules.thingRisk && !may.empty() && thingThrow < rules.thingChance)
+    {
+        terms.thing = may[std::min(static_cast<size_t>(whichThing * static_cast<float>(may.size())), may.size() - 1)];
+        pay *= static_cast<double>(rules.thingMoney);
+    }
+    terms.reward = std::max<int64_t>(tens(pay), 50);
+    if (!rules.bonuses.empty() && bonusThrow < rules.bonusChance)
+    {
+        const Rules::Bonus& bonus = rules.bonuses[std::min(static_cast<size_t>(whichBonus * static_cast<float>(rules.bonuses.size())), rules.bonuses.size() - 1)];
+        terms.bonus = bonus.key;
+        terms.bonusPay = std::max<int64_t>(tens(static_cast<double>(rules.Reward(kind, lightYearsFromHome, risk)) * static_cast<double>(bonus.share)), 10);
+    }
+    terms.stands = static_cast<double>(rules.offerStands[0] + (rules.offerStands[1] - rules.offerStands[0]) * stands);
+    return terms;
 }
 
 CampaignState::Contract& Offer(CampaignState& campaign, uint64_t system, int body, int region, const std::string& kind, int64_t reward, int set)
@@ -157,9 +233,14 @@ bool SetsDone(const CampaignState& campaign, const Rules& rules)
     return campaign.setContractsDone >= static_cast<int>(rules.set.size());
 }
 
+bool BoardOpen(const CampaignState& campaign, const Rules& rules)
+{
+    return campaign.setContractsDone >= std::min(rules.setAlone, static_cast<int>(rules.set.size()));
+}
+
 int AtOnce(const CampaignState& campaign, const Rules& rules)
 {
-    return SetsDone(campaign, rules) ? rules.maxTaken : 1;
+    return SetsDone(campaign, rules) ? rules.maxTaken : BoardOpen(campaign, rules) ? rules.takenEarly : 1;
 }
 
 int Taken(const CampaignState& campaign)
@@ -210,7 +291,7 @@ CampaignState::Contract* OpenAt(CampaignState& campaign, uint64_t system, int bo
     return offered;
 }
 
-CampaignState::Contract* Complete(CampaignState& campaign, uint64_t system, int body, int region)
+CampaignState::Contract* Complete(CampaignState& campaign, uint64_t system, int body, int region, bool kept)
 {
     CampaignState::Contract* contract = OpenAt(campaign, system, body, region);
     if (contract == nullptr)
@@ -219,7 +300,16 @@ CampaignState::Contract* Complete(CampaignState& campaign, uint64_t system, int 
     }
     contract->status = CampaignState::Contract::Status::Done;
     contract->done = campaign.clock;
-    campaign.credits += contract->reward;
+    campaign.credits += contract->reward + (kept && !contract->bonus.empty() ? contract->bonusPay : 0);
+    if (contract->thing.rfind("part:", 0) == 0)
+    {
+        ++campaign.components[contract->thing.substr(5)];
+    }
+    else if (contract->thing.rfind("module:", 0) == 0)
+    {
+        ++campaign.ownedModules[contract->thing.substr(7)];
+    }
+    ++campaign.jobs;
     if (contract->set >= 0)
     {
         campaign.setContractsDone = std::max(campaign.setContractsDone, contract->set + 1);
@@ -243,6 +333,22 @@ int Offered(const CampaignState& campaign)
 {
     return static_cast<int>(std::count_if(campaign.contracts.begin(), campaign.contracts.end(), [](const CampaignState::Contract& contract)
                                           { return contract.status == CampaignState::Contract::Status::Offered; }));
+}
+
+bool Clear(CampaignState& campaign)
+{
+    const size_t before = campaign.contracts.size();
+    std::erase_if(campaign.contracts, [&](const CampaignState::Contract& contract)
+                  { return contract.status == CampaignState::Contract::Status::Offered && contract.until > 0.0 && campaign.clock >= contract.until; });
+    constexpr size_t kKept = 6;
+    size_t over = static_cast<size_t>(std::count_if(campaign.contracts.begin(), campaign.contracts.end(), [](const CampaignState::Contract& contract) { return contract.Closed(); }));
+    std::erase_if(campaign.contracts, [&](const CampaignState::Contract& contract)
+                  {
+                      const bool forget = contract.Closed() && over > kKept && contract.id != campaign.debrief.contract;
+                      over -= forget ? 1 : 0;
+                      return forget;
+                  });
+    return campaign.contracts.size() != before;
 }
 
 } // namespace Contracts

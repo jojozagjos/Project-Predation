@@ -312,6 +312,37 @@ void PlaceExtra(MissionPlan& plan, const SitePlan& site, uint32_t seed)
 
 } // namespace
 
+bool MissionPlan::Salvage(const SitePlan& site, uint32_t seed, int notIn, glm::vec3& at)
+{
+    Random draw((static_cast<uint64_t>(seed) << 20) ^ 0x5A17Bull);
+    if (!draw.Chance(MissionSpec::kSalvageChance))
+    {
+        return false;
+    }
+    const SiteSystems systems = SiteSystems::Survey(site);
+    std::vector<const SiteSystems::Terminal*> benches;
+    for (const SiteSystems::Terminal* terminal : systems.OpenTerminals())
+    {
+        if (terminal->spot.building != notIn)
+        {
+            benches.push_back(terminal);
+        }
+    }
+    if (benches.empty())
+    {
+        return false;
+    }
+    const SiteSystems::Terminal& chosen = *benches[draw.Index(benches.size())];
+    const FacilityLayout& building = site.buildings[static_cast<size_t>(chosen.spot.building)];
+    const FacilityLayout::Fitted& fitted = building.fittings[chosen.fitting];
+    FacilityLayout::Placed bench;
+    bench.floor = fitted.floor;
+    bench.at = fitted.at;
+    bench.yaw = fitted.yaw;
+    at = FacilityMap::PlacedAgainstWall(building, bench, FacilityLayout::FittingSize(fitted.kind).y) + Facing(bench.yaw) * 0.95f + glm::vec3(0.0f, 0.35f, 0.0f);
+    return true;
+}
+
 std::vector<std::string> MissionPlan::KitWanted() const
 {
     std::vector<std::string> kit;

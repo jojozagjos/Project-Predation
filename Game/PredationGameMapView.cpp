@@ -1133,7 +1133,7 @@ void PredationGame::RenderMapSystem(const StarSystem& system, bgfx::ViewId sky, 
     // The ship's course, if it is in this system: the way it will actually go, round the star rather than through it.
     if (ours && m_campaign.travel.underway && m_campaign.travel.target >= 0)
     {
-        const std::vector<glm::vec3> path = Travel::Preview(m_campaign, system, DriveTier(), 48);
+        const std::vector<glm::vec3> path = Travel::Preview(m_campaign, system, ShipDrive(), 48);
         // Drawn as the ship is (ShipAt), so it starts at the ship and does not cut through a planet drawn larger than life.
         const auto drawnAt = [&](const glm::vec3& au) { return SystemMapView::ShipAt(system, drawn, m_campaign.clock, au); };
         for (size_t i = 1; i < path.size(); i += 2)
@@ -1935,7 +1935,7 @@ void PredationGame::DrawSystemMap()
             // Work there: a contract (and what it pays), or a lead.
             if (const CampaignState::Contract* contract = ContractAt(shown->id.Packed(), globe->index, i))
             {
-                const std::string work = "CONTRACT   " + std::to_string(contract->reward) + " CR";
+                const std::string work = "CONTRACT   " + PayText(*contract);
                 Label(draw, {point.x + 14.0f, point.y + small * 0.45f + tiny * 1.25f}, Faded(kAmber, fade), work.c_str(), tiny);
             }
         }
@@ -1966,7 +1966,7 @@ void PredationGame::DrawSystemMap()
             const SystemGlance& glance = m_universe.Glance(SystemId::Unpack(m_mapHoverSystem));
             const float lightYears = glm::length(glance.position - Travel::GalaxyPosition(m_campaign, m_universe));
             tip = glance.name + "\n" + Number(lightYears, 1) + " light years" +
-                  (m_mapHoverSystem == m_campaign.system ? "   the ship is here" : "   crossing " + About(Travel::InterstellarSeconds(lightYears, DriveTier())));
+                  (m_mapHoverSystem == m_campaign.system ? "   the ship is here" : "   crossing " + About(Travel::InterstellarSeconds(lightYears, ShipDrive())));
         }
         else if (m_mapLevel == MapLevel::System && m_mapHovered >= 0)
         {
@@ -1975,7 +1975,7 @@ void PredationGame::DrawSystemMap()
             if (ours && !(m_campaign.body == body.index && !m_campaign.travel.underway))
             {
                 const float distance = glm::length(shown->Position(body.index, m_campaign.clock) - Travel::ShipPosition(m_campaign, *shown));
-                tip += "   " + Number(distance, 2) + " AU, " + About(Travel::Seconds(distance * 1.15f, DriveTier()));
+                tip += "   " + Number(distance, 2) + " AU, " + About(Travel::Seconds(distance * 1.15f, ShipDrive()));
             }
             tip += "\nDouble-click to see its surface";
         }
@@ -2326,7 +2326,7 @@ void PredationGame::DrawMapGalaxyPanels()
         if (!here)
         {
             Row("Distance", Number(distance, 1) + " light years");
-            Row("Crossing", About(Travel::InterstellarSeconds(distance, DriveTier())));
+            Row("Crossing", About(Travel::InterstellarSeconds(distance, ShipDrive())));
         }
         if (visited || here)
         {
@@ -2597,7 +2597,7 @@ void PredationGame::DrawMapSystemPanels(const StarSystem& system)
             const float distance = glm::length(system.Position(picked->index, m_campaign.clock) - Travel::ShipPosition(m_campaign, system));
             Section("FROM THE SHIP");
             Row("Distance", Number(distance, 2) + " AU");
-            Row("Flight", About(Travel::Seconds(distance * 1.15f, DriveTier())));
+            Row("Flight", About(Travel::Seconds(distance * 1.15f, ShipDrive())));
         }
 
         // Places to go down.
@@ -2812,8 +2812,8 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
         {
             Section("CONTRACT");
             Wrapped(kAmberText, "%s", m_contractRules.Wanted(contract->kind).c_str());
-            Row("Pays", std::to_string(contract->reward) + " credits", true);
-            Row("Status", contract->status == CampaignState::Contract::Status::Accepted ? "Taken on" : "Offered: take it on at the ship's terminal", true);
+            Row("Pays", PayText(*contract), true);
+            Row("Status", contract->status == CampaignState::Contract::Status::Accepted ? "Accepted" : "Offered", true);
         }
         // What its ground holds, of what has been studied (research: FIX 739).
         if (!RegionIsPort(*body, m_mapRegion))
@@ -2826,38 +2826,20 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
                 list += (list.empty() ? "" : ", ") + name;
             }
             Wrapped(found.empty() ? kDimText : kGoText, "%s",
-                    found.empty() ? (m_campaign.studied.empty() ? "Unknown: study samples from the hold (the terminal's CARGO page) to read the ground."
-                                                                : "None of what has been studied is found on this world.")
+                    found.empty() ? (m_campaign.studied.empty() ? "No samples analysed."
+                                                                : "No known deposits.")
                                   : list.c_str());
         }
-        // What the orbit scan makes of it: a line, and with better sensors how dangerous it reads.
+        // What the orbit scan makes of it: what is built there, and no more.
         if (const std::string read = RegionRead(region); !read.empty())
         {
             Section("SCAN");
             Wrapped(kDimText, "%s", read.c_str());
-            if (!RegionIsPort(*body, m_mapRegion))
-            {
-                if (SensorTier() >= 1)
-                {
-                    const float signs = RegionSigns(system, body->index, m_mapRegion);
-                    Row("Threat", signs < 0.35f ? "Low" : signs < 0.65f ? "Moderate" : "High", true);
-                }
-                else
-                {
-                    Wrapped(kDimText, "Better sensors would read the threat.");
-                }
-            }
         }
-        // How hard it looks from here, and why: the kind of work, what is known, the threat, the place itself.
+        // The Company's hazard class for it: the number, and nothing about why (you, 2026-12-14; FIX 1005).
         if (!RegionIsPort(*body, m_mapRegion))
         {
-            const Difficulty::Read hard = RegionDifficulty(system, body->index, m_mapRegion);
-            Section("RISK");
-            Row("Assessed", Difficulty::Line(hard), true);
-            for (const std::string& why : hard.why)
-            {
-                Wrapped(kDimText, "%s", why.c_str());
-            }
+            Row("Hazard class", std::to_string(RegionRisk(system, body->index, m_mapRegion)), true);
         }
         Section("THE AREA");
         Row("Location", LatLonText(region.latLon));

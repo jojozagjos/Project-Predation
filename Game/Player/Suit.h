@@ -30,6 +30,8 @@ struct SuitState
     float breach = 0.0f; // how torn, 0 sealed to 1 badly
     float warmth = 0.0f; // -1 frozen to 1 overheated, 0 as it should be
     float dose = 0.0f;   // the radiation taken, 0 to 1
+    bool bottled = false; // its emergency air used (SuitRatings::bottle), until it is next aboard
+    bool saved = false;   // and its plates' one fatal hit taken (SuitRatings::saves)
 };
 
 // How well a suit stands up to it, by what has been fitted to it at an outpost (the armoury's upgrades: insulation, seals, plating) and
@@ -44,6 +46,9 @@ struct SuitRatings
     float dose = 1.0f;    // how much radiation gets through (insulation and seals, a little each)
     float hits = 1.0f;    // how much of a hit gets through (plating)
     float air = 1.0f;     // how long its air lasts (the pack)
+    float burns = 1.0f;   // how much of what it is stood in -- lava, acid -- gets through (insulation, its last)
+    bool bottle = false;  // an emergency bottle: half its air back, once (seals, their last)
+    bool saves = false;   // a hit that would kill does not, once (plating, its last)
 
     static SuitRatings For(int insulation, int seals, int plating, bool worn = true, const SuitFit& fit = {});
 };

@@ -670,6 +670,10 @@ private:
                 glm::vec3 high{-1.0e9f};
                 for (ModelPart part : shuttle.parts)
                 {
+                    if (part.name.rfind("supply_", 0) == 0 || part.name.rfind("fx_supply_", 0) == 0)
+                    {
+                        continue; // (only the crew's own has a locker)
+                    }
                     if (part.shape == PartShape::Mesh)
                     {
                         const AABB bounds = part.mesh.ComputeBounds();
@@ -2294,6 +2298,22 @@ Layout Generate(uint32_t seed, const glm::vec3& ground, const glm::vec3& rock, c
         planner.Run();
     }
     return layout;
+}
+
+StandPlace PlaceOf(Stand stand, bool kestrel)
+{
+    switch (stand)
+    {
+    case Stand::Workshop: break;
+    // (Against the operations block, clear of its canopy; Kestrel's between two of Operations Hall's ribs.)
+    case Stand::Stores:
+        return kestrel ? StandPlace{{-60.55f, kS + kKerb, 10.0f}, 90.0f}
+                       : StandPlace{{kField.x - kPavement - kRoad - kFrontage + 0.45f, kS + kKerb, kCross + 5.4f}, 90.0f};
+    // (Kestrel's against Shipworks' side, under its sign; elsewhere on the apron at the pad's far edge. Both face the ship.)
+    case Stand::Shipyard: return {{kestrel ? 35.3f : kPad.z + 2.0f, kS, kestrel ? -5.0f : 4.0f}, -90.0f};
+    }
+    // (In one place, whatever ship is in -- you, 2026-12-13: clear of where any ship stands or lets her ramps down.)
+    return {{-18.4f, kS, KestrelStation::kCrossFrom - 0.55f}, 0.0f};
 }
 
 } // namespace Outpost

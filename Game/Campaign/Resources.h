@@ -24,6 +24,8 @@ struct ResourceDef
     int value = 10;   // credits a unit, sold
     glm::vec3 color{0.5f};
     std::map<std::string, float> biomes; // where it is found, and how often
+    std::string use; // the family of upgrades that takes it
+    float salvage = 0.0f; // something big left in a site's building instead (MissionPlan::salvage), and how often this one is it
 };
 
 // A deposit on a site: where, of what, and how much is in it.
@@ -44,6 +46,8 @@ public:
     const ResourceDef* Find(const std::string& key) const;
     // What the hold is worth, sold.
     int64_t ValueOf(const std::map<std::string, int>& cargo) const;
+    // Which thing a site's salvage is, from its seed; null where there is none to be.
+    const ResourceDef* Salvage(uint32_t seed) const;
 
     // The deposits on a site of a world of `biome` (none on a gas giant's, nor where nothing is found): out on its open ground
     // among the buildings and round them, never in one, nor by the pad, nor on top of the mission's own markers -- from the

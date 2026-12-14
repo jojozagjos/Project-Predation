@@ -78,6 +78,15 @@ struct CampaignState
         double done = 0.0;
         Status status = Status::Offered;
         int set = -1;
+        // When the offer is taken down, not taken on by then (the campaign's clock; 0: never).
+        double until = 0.0;
+        // Paid in kind besides the credits: "part:<key>" (components) or "module:<key>" (ownedModules). Empty: credits only.
+        std::string thing;
+        // A term to it, paid on top when kept: "quick", "quiet" or "unhurt" (Contracts::Rules::bonuses), and what it pays.
+        std::string bonus;
+        int64_t bonusPay = 0;
+        // The area whose work it came out of (its designation), where it did: a lead with money on it.
+        std::string after;
     };
 
     // What the last expedition came to, for the debrief: where it went and its mission, whether that was done, who went down and
@@ -98,6 +107,10 @@ struct CampaignState
         int kitBack = 0;   // (how many)
         int64_t fee = 0;   // what losing everybody down there cost (Phase 8)
         std::string part;  // a part for the ship's upgrades found and brought back (Phase 8), by key
+        int64_t bonus = 0; // what the contract's term paid, kept (in `paid` as well)
+        std::string term;  // and which term it was, kept or not
+        std::string thing; // what the contract paid in kind (Contract::thing)
+        std::vector<std::string> firsts; // the milestones it reached (Firsts), by key
         uint32_t contract = 0;
         std::vector<uint32_t> entries;
         double time = 0.0;
@@ -164,6 +177,13 @@ struct CampaignState
     // The modules they have bought, by key, and how many of each, fitted or not. Fitting one and taking it out again costs nothing, and
     // one does for every ship: whichever is flown has it.
     std::map<std::string, int> ownedModules;
+    // How many contracts they have finished near each outpost (by its RegionKey), and in all: what an outpost makes of them
+    // (ArmouryRules::Standing).
+    std::map<std::string, int> standing;
+    int jobs = 0;
+    // The milestones reached (Firsts), by key, in the order they were.
+    std::vector<std::string> firsts;
+    bool HasFirst(const std::string& key) const;
     // Whether a ship is theirs; and how many of a module they have that are in none of her slots.
     bool Owns(const std::string& kind) const;
     int Spare(const std::string& module) const;
@@ -225,6 +245,8 @@ struct CampaignState
     // A body's and a region's key: "system:body" and "system:body:region", the system as its packed number.
     static std::string BodyKey(uint64_t system, int body);
     static std::string RegionKey(uint64_t system, int body, int region);
+    // And a key's area again; false where it is not one.
+    static bool SplitRegionKey(const std::string& key, uint64_t& system, int& body, int& region);
 
     uint8_t Known(uint64_t system, int body) const;
     // Adds to what is known; true when that was news.

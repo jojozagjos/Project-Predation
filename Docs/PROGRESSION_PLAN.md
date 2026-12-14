@@ -69,66 +69,32 @@ in total since landing?
 
 ---
 
-## 3. Difficulty in words, not numbers
+## 3. Risk
 
-Now: "MODERATE (2/5)" and its reasons. **Proposal:** no number anywhere. The area's panel says what is known, as a crew would put it:
-- **What lives there:** unknown (no sensors) · "signs of something, scattered" · "plain signs of a pack" · "a large animal's ground"
-  (better sensors say more, never everything).
-- **The ground:** "no air — suits sealed", "storm season", "dark there now", "far from any help".
-- **How far out:** "close to home" · "on the frontier" · "deep out".
-- One overall word the colour of its danger — *routine, hazardous, dangerous, lethal* — with no number.
-
-*Done in part (FIX 754): the number is gone -- the word (ROUTINE, GUARDED, HAZARDOUS, DANGEROUS, LETHAL) and the reasons stay.*
-
-**Q4.** Rewrite the reasons as the lines above (what lives there by sensor tier, the ground, how far out)? *(recommended)* — or drop the overall word too?
+**Built (2026-12-14, FIX 1005):** a hazard class from 1 to 5 and nothing else. The Company gives the number. It does not say what lives
+there, how far out it is or why the number is what it is. *(This replaces the earlier proposal to put it in words, which told the crew too
+much.)* Anything written later for the crew to read goes by the same rule.
 
 ---
 
-## 4. The loop as it stands, and what could change (2026-12-14)
+## 4. The loop (built 2026-12-14, FIX 1004 to 1026)
 
-You asked for a list of ways to improve the progression: what to change, add or take out. **Nothing in the lists below is built**; pick
-what you like by its number.
+Made for a long game: 20 to 50 hours and more. A test plays a campaign's money through ("A campaign is a long one", ContractTests) and
+has every ship at about 34 hours and everything at about 51, at 24 minutes a mission with one in six lost.
 
-### How it goes now
-1. **Six starter contracts, one at a time**, in the home system: one of each kind of work, each a step up. About 3,500 credits in all.
-2. Then **up to four offers waiting and three taken at once**, about half of them where the ship is and the rest mostly near by,
-   each a different kind of work where it can be. Farther and more dangerous pays more.
-3. Money goes on three things: **refits** (the crew's own, kept for good, 600 to 9,500 each), **modules** (rooms for the ship,
-   1,800 to 3,000, worth a whole step of a refit at once) and **ships** (7,500 / 16,000 / 30,000 / 50,000, kept for good).
-4. Samples pay for part of each refit and sell for the rest. The dearest refits need a part found on a site.
-5. Losing the whole crew costs what was carried and 15% of the credits (2,000 at most).
+1. **Contracts.** Six set ones in the home system, the first three one at a time; then others beside them, drawn at random, up to five on
+   offer, two accepted at once and three after the set ones. Each offer is taken down after 50 to 110 minutes. One finished or failed
+   leaves the page. Some have a term (quick, quiet, unhurt) that pays more; from class 3 some pay with a part or a module.
+2. **Money** goes on refits, modules, ships and paint. Everything is 222,700 credits: ships 90,500, refits 107,800, modules 24,400.
+3. **Ships** are each good at one thing (ShipKind: pace, trade, launchNoise, rescue). The starter is 2.2 times as slow as an even one.
+4. **Standing** at each outpost from contracts finished near it (2, 5, 10).
+5. **At an outpost you walk:** workshop for refits, stores for kit and selling, shipyard for ships, modules and paint
+   (Outpost::PlaceOf). Aboard, supplies are made at the Workshop's bench and samples analysed at the Laboratory's.
+6. **Salvage** on about half the sites, carried in both hands.
+7. **Milestones** (Firsts), each a paint that is not sold.
+8. **Losing the whole crew** costs 15% of the credits, never the last 300.
 
-Everything there is to buy comes to about 224,000 credits (refits 97,000, ships 103,500, modules 24,000): around 90 missions. The first
-new ship is about six to eight missions after the starters.
-
-### Change
-1. **Ships too far apart in price.** From 16,000 to 30,000 to 50,000 is a long wait with little new in it. *I would make them
-   14,000 / 24,000 / 38,000.*
-2. **Each ship better at one thing,** not only bigger: one quiet (creatures notice the shuttle later), one quick (shorter crossings),
-   one with a second way down to a site. Then you choose rather than climb.
-3. **Upgrades that are only a number.** Plating, insulation, suit cell and hold mostly say "more". Give the last step of each
-   something new: plating that stops one killing blow, insulation that lets you stand in fire a moment, a cell that can jump-start a
-   dead door.
-4. **The wipe.** 2,000 credits is a lot early and nothing late. *I would make it 15% with no top, but never below what the next
-   starter contract pays for.*
-5. **Contracts that know what you have done:** the next offers follow from the last (a site you powered up can be sent back to).
-
-### Add
-6. **Outposts worth walking round** (your idea, waiting for the outpost rework): modules at the yard, kit at a store, refits at a
-   workshop, all bought in person; then fitted from the ship's terminal.
-7. **Standing with each outpost:** work done near one makes it cheaper, opens its back shelf and brings better offers.
-8. **A reason to pick a hard contract:** now and then one pays with a thing (a part, a module, a paint) instead of money.
-9. **Salvage with a choice:** something big on a site worth a lot, that takes both hands and slows you down.
-10. **More modules:** a lab (samples studied into knowledge of creatures), an armoury room (more kit drawn), crew quarters (start a
-    mission rested: more stamina).
-11. **Goals past money:** a list of firsts (first crossing, first sea floor, first giant seen and lived) that each give a suit part or a paint.
-12. **Rising danger with distance you can feel:** the far systems have work nobody near home offers.
-
-### Take out, or put together
-13. **Suit cell and suit lamp** are one thing in two lists. *I would join them: fewer, better steps.*
-14. **Tracker** (one step) and **Motion tracker** could be things bought in a store, not refits.
-15. **The shuttle locker** could come with the Shuttle refit's first step.
-16. **Nine kinds of sample** is a lot to remember for what they do. Five, each plainly for one family of upgrades, would read better.
-
-### If you want my order
-1, 13 to 15 (quick, and the workshop's list gets shorter and clearer) → 3 → 8 → 7 with the outpost rework → 10 with the items phase.
+### Not built, and waiting
+- Buying and fitting as two steps, and outposts with more to walk round: the outpost rework.
+- A site sent back to after a contract there: with the facilities (Phase 10B).
+- Floodlights and a winch for the shuttle, a deposit scanner, a suppressor, more weapons: the items phase.

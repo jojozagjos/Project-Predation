@@ -669,8 +669,8 @@ TEST_CASE("Setting out from orbit turns first, leaves gently, never passes throu
         const Body& from = *system.Find(home);
         const Body& to = *system.Find(destination);
         const float align = Travel::AlignSeconds(campaign, system);
-        CHECK(align >= 8.0f);
-        CHECK(align <= 22.0f);
+        CHECK(align >= 8.0f * Travel::Pace(campaign));
+        CHECK(align <= 22.0f * Travel::Pace(campaign));
         constexpr float kEarth = 4.26e-5f;
         bool arrived = false;
         float closestToAWorld = 1.0e9f;
@@ -988,7 +988,7 @@ TEST_CASE("Deposits are found where their world has them, out on the open ground
     for (const ResourceDef& def : rules.All())
     {
         CHECK(def.value > 0);
-        CHECK(def.key.rfind("res_", 0) == 0);
+        CHECK(def.key.rfind(def.salvage > 0.0f ? "salvage_" : "res_", 0) == 0);
     }
     const SitePlan site = SitePlan::Generate(4242);
     const std::vector<Deposit> a = rules.Place(site, 4242, "frozen");
@@ -1008,5 +1008,5 @@ TEST_CASE("Deposits are found where their world has them, out on the open ground
     // Nothing to dig on a gas giant.
     CHECK(rules.Place(site, 4242, "gas_cold").empty());
     // And what a hold is worth.
-    CHECK(rules.ValueOf({{"res_ice", 3}}) == 3 * rules.Find("res_ice")->value);
+    CHECK(rules.ValueOf({{"res_iron", 3}}) == 3 * rules.Find("res_iron")->value);
 }

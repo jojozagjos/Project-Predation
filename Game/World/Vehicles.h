@@ -60,6 +60,7 @@ inline constexpr glm::vec3 kRampSlab{3.4f, 2.62f, 0.09f}; // the ramp, from its 
 inline constexpr glm::vec3 kPaint{0.26f, 0.27f, 0.285f};
 inline constexpr glm::vec3 kTrim{0.07f, 0.075f, 0.08f};
 inline constexpr int kDoorControls = 2;       // door_control_0 inside by the ramp, _1 outside (the ramp itself: nothing drawn)
+inline constexpr const char* kLocker = "supply_locker"; // the refit's, in her cabin: everything of it named "supply_", "fx_supply_"
 } // namespace Shuttle
 
 // One of them standing in the world: its parts drawn one by one, so a cinematic can move it and play its clips, and solid

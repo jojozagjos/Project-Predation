@@ -157,7 +157,6 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     case CampaignAction::TerminalView:
     case CampaignAction::AcceptContract:
     case CampaignAction::GiveUpContract:
-    case CampaignAction::PlotContract:
     case CampaignAction::SellCargo:
     case CampaignAction::BuyGood:
     case CampaignAction::FitUpgrade:
@@ -228,7 +227,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
             PRED_LOG_INFO(Gameplay, "Course refused: {}", why);
             return false;
         }
-        if (!Travel::SetSystemCourse(m_campaign, m_universe, to, DriveTier()))
+        if (!Travel::SetSystemCourse(m_campaign, m_universe, to, ShipDrive()))
         {
             return false;
         }
@@ -449,7 +448,7 @@ void PredationGame::ChooseLandingRegion(int region)
     const glm::vec3 over = AreaOnGlobe(body->regions[static_cast<size_t>(region)]);
     if (glm::length(m_campaign.travel.overAt) < 0.5f || glm::dot(glm::normalize(m_campaign.travel.overAt), glm::normalize(over)) < 0.9999f)
     {
-        Travel::MoveOver(m_campaign, *system, body->index, over, DriveTier());
+        Travel::MoveOver(m_campaign, *system, body->index, over, ShipDrive());
         // Not while its coming into orbit is filmed: it goes round to be over the place once that is over, not turning under the
         // camera as it arrives (you, 2026-11-17).
         if (m_cine.Active() && m_cine.Playing().name == "ship_arrive")
@@ -598,7 +597,7 @@ void PredationGame::UpdateTravel(float dt)
         else if (m_campaign.travel.underway && !m_campaign.travel.interstellar)
         {
             // Between the host's words, flown the same way here, so the map moves smoothly.
-            Travel::Step(m_campaign, *system, dt, DriveTier());
+            Travel::Step(m_campaign, *system, dt, ShipDrive());
         }
     }
     else
@@ -616,6 +615,7 @@ void PredationGame::UpdateTravel(float dt)
                                       "Arrived from across the stars. " + std::to_string(arrived->bodies.size()) + " bodies.");
                     PRED_LOG_INFO(Gameplay, "Arrived in {}", arrived->name);
                 }
+                ReachFirst("crossing");
                 CampaignChanged();
                 // At the system's edge there is nothing to be shown arriving at (the arrival over a planet is for reaching
                 // one): straight on to the world picked across the stars, if one was, or waiting here to be told where.
@@ -629,7 +629,7 @@ void PredationGame::UpdateTravel(float dt)
         }
         else if (m_campaign.travel.underway && !CinematicHoldsWorld())
         {
-            if (Travel::Step(m_campaign, *system, dt, DriveTier()))
+            if (Travel::Step(m_campaign, *system, dt, ShipDrive()))
             {
                 CampaignChanged();
                 if (m_campaign.body >= 0)
@@ -755,6 +755,15 @@ void PredationGame::UpdateTravel(float dt)
     {
         shuttle->Repaint(m_scene, Shuttle::kPaint, look.primary);
         shuttle->Repaint(m_scene, Shuttle::kTrim, look.secondary);
+        // Her locker, once it is fitted.
+        const bool fitted = m_campaign.Upgrade("shuttle") >= 1;
+        shuttle->SetPartsHidden(m_scene, "supply_", !fitted);
+        shuttle->SetPartsHidden(m_scene, "fx_supply_", !fitted);
+        shuttle->SetPartSolid(m_app->GetPhysics(), "solid_supply", fitted);
+        if (Interactable* locker = m_interactions.Find(shuttle->Part(Shuttle::kLocker)))
+        {
+            locker->enabled = fitted && !m_cine.Active();
+        }
     }
     ShowFitting(dt);
     // What the ship's own systems go by: under way or not.
@@ -1635,7 +1644,7 @@ float PredationGame::TravelTimeLeft()
     }
     if (m_timeLeftAt < 0.0 || m_campaign.clock < m_timeLeftAt || m_campaign.clock - m_timeLeftAt > 0.5)
     {
-        m_timeLeft = Travel::TimeLeft(m_campaign, *system, DriveTier());
+        m_timeLeft = Travel::TimeLeft(m_campaign, *system, ShipDrive());
         m_timeLeftAt = m_campaign.clock;
     }
     return std::max(m_timeLeft - static_cast<float>(m_campaign.clock - m_timeLeftAt), 0.0f);
@@ -2007,18 +2016,17 @@ float PredationGame::ComplicationBudget()
     return 1.5f + 4.0f * RegionSigns(*system, m_campaign.body, m_campaign.travel.region);
 }
 
-Difficulty::Read PredationGame::RegionDifficulty(const StarSystem& system, int body, int region) const
+int PredationGame::RegionRisk(const StarSystem& system, int body, int region) const
 {
     const Body* world = system.Find(body);
     if (world == nullptr || region < 0 || region >= static_cast<int>(world->regions.size()))
     {
-        return {};
+        return 1;
     }
     const LandingRegion& area = world->regions[static_cast<size_t>(region)];
     Difficulty::Inputs in;
     in.kind = SiteKindOf(area);
     in.charted = area.charted;
-    in.threatKnown = SensorTier() >= 1;
     in.signs = RegionSigns(system, body, region);
     in.air = world->air > 0.015f;
     // How rough its weather is: by how much falls and how little can be seen in it, the storms the worst.
@@ -2030,9 +2038,8 @@ Difficulty::Read PredationGame::RegionDifficulty(const StarSystem& system, int b
     }
     in.temperature = RegionTemperature(*world, area);
     in.night = system.SunHeight(body, area.latLon, m_campaign.clock) < 0.0f;
-    // Work there only with a contract or a finding (FIX 496); and how far out it is, which is how strong what lives there is.
+    // Work there only with a contract or a finding (FIX 496).
     in.work = !m_campaignOpen || ContractAt(system.id.Packed(), body, region) != nullptr || LeadAt(system.id.Packed(), body, region) != nullptr;
-    in.farOut = in.signs;
     return Difficulty::Rate(in);
 }
 

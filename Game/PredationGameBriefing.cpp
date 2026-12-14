@@ -426,7 +426,8 @@ void PredationGame::PrepareBriefing(uint16_t site)
         m_briefingFacts.title = m_siteNames.For(site);
         m_briefingFacts.conditions = ConditionsFor(site, m_briefingPlan.sky.fogEnd);
     }
-    const MissionPlan briefed = MissionPlan::Generate(m_briefingPlan, site, ComplicationBudget());
+    MissionPlan briefed = MissionPlan::Generate(m_briefingPlan, site, ComplicationBudget());
+    briefed.mapGiven = briefed.mapGiven || SensorTier() >= 3;
     m_briefingFacts.mapGiven = briefed.mapGiven;
     m_briefingFacts.mission = Objectives::TemplateFor(briefed.kind);
     m_briefingFacts.variant = Objectives::VariantOf(briefed);

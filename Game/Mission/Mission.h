@@ -33,7 +33,7 @@ inline constexpr glm::vec3 kStandTop{1.1f, 0.05f, 0.7f};
 inline constexpr glm::vec3 kBreakerSize{0.6f, 0.8f, 0.14f};
 inline constexpr float kBreakerHeight = 1.2f; // its middle, up the wall: a board at a hand's height, as fuse boards are
 // From somebody pressing launch to the shuttle leaving.
-inline constexpr float kLaunchSeconds = 20.0f;
+inline constexpr float kLaunchSeconds = 30.0f;
 // How long the result is shown before everybody is back aboard the ship.
 inline constexpr float kResultSeconds = 8.0f;
 // A survey (MissionPlan::Kind::Survey), set up by hand (Phase 6): its markers come in a crate in the shuttle, and each is carried
@@ -72,6 +72,8 @@ inline constexpr float kColdSeconds = 300.0f;
 // The kinds of part for the ship's upgrades that are found on sites (Phase 8; armoury.json's "parts"), and how often the optional find
 // is one of them rather than a records drive.
 inline constexpr int kPartKinds = 3;
+inline constexpr float kLaunchReach = 110.0f; // how far off the shuttle's engines starting are heard
+inline constexpr float kSalvageChance = 0.45f; // how many sites have something big to carry off (MissionPlan::Salvage)
 inline constexpr float kPartChance = 0.35f;
 // A signal's transmitter (MissionPlan::Kind::Signal): a field case on the ground, and the whip aerial up from it.
 inline constexpr glm::vec3 kTransmitterSize{0.7f, 0.45f, 0.5f};
@@ -106,6 +108,9 @@ struct MissionPlan
     };
     // A place gone down to with no contract and no finding there: nothing to do but look round it, gather what it has, and go.
     static MissionPlan Exploring(uint32_t seed);
+    // Something big left in one of a site's buildings (you, 2026-12-14: bring back big stuff with two hands; ResourceDef::salvage):
+    // standing on the floor in front of a bench there, some sites in a few, not in the building `notIn`. From the site's seed.
+    static bool Salvage(const SitePlan& site, uint32_t seed, int notIn, glm::vec3& at);
     Kind kind = Kind::Download;
     // Which the mission at a site is, from the site's own seed (the same before the site is made -- a contract's -- as after): a
     // station restored, survey ground read; a facility's data recovered or its systems got running; a signal shut down or

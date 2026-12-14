@@ -1,5 +1,5 @@
 {
-  "_comment": "The ship's armoury and refit (Phase 8, ArmouryRules). 'starting' is what a new campaign's armoury holds, by item key (items.json), and ammunition by 'ammo:<weapon item key>' in rounds. 'goods' is what outposts sell into it: each a price for a pack of 'pack'; 'always' is on every outpost's shelf, the rest on most (which ones, and how dear, from the outpost). 'upgrades' are the ship's, fitted at an outpost a tier at a time: each tier's credits, samples out of the hold ('cargo', resource keys of resources.json) and a part found on a site ('part', one of 'parts', item keys). 'wipe_fee' is the share of the credits a crew lost down a site costs, 'wipe_fee_most' the most it costs.",
+  "_comment": "The ship's armoury and refit (Phase 8, ArmouryRules). 'starting' is what a new campaign's armoury holds, by item key (items.json), and ammunition by 'ammo:<weapon item key>' in rounds. 'goods' is what outposts sell into it: each a price for a pack of 'pack'; 'always' is on every outpost's shelf, the rest on most (which ones, and how dear, from the outpost). 'upgrades' are the ship's, fitted at an outpost a tier at a time: each tier's credits, samples out of the hold ('cargo', resource keys of resources.json) and a part found on a site ('part', one of 'parts', item keys). 'wipe_fee' is the share of the credits a crew lost down a site costs, 'wipe_fee_keeps' how many credits it never takes the crew below. 'standing' is what work done near an outpost makes of the crew there: 'jobs', how many for each step; 'off', how much cheaper it sells to them at each.",
   "starting": {
     "sidearm": 4,
     "carbine": 2,
@@ -23,6 +23,8 @@
     {"key": "circuit_tester", "price": 90},
     {"key": "site_map", "price": 160},
     {"key": "objective_tracker", "price": 160},
+    {"key": "motion_tracker", "price": 700},
+    {"key": "wide_tracker", "price": 950},
     {"key": "sidearm", "price": 320},
     {"key": "carbine", "price": 750}
   ],
@@ -35,141 +37,107 @@
     {
       "key": "travel",
       "name": "Drive",
-      "blurb": "How far the ship crosses between the stars, and how fast it goes.",
+      "blurb": "How far the ship crosses and how fast it flies.",
       "tiers": [
-        {"cost": 2000, "says": "Crosses to other stars."},
-        {"cost": 4000, "cargo": {"res_helium3": 4}, "says": "10 light years further, and quicker."},
-        {"cost": 6500, "cargo": {"res_helium3": 6}, "part": "drive_coil", "says": "10 light years further, and quicker."},
-        {"cost": 9500, "cargo": {"res_helium3": 8, "res_rare_earth": 4}, "part": "drive_coil", "says": "10 light years further, and quicker."}
+        {"cost": 2400, "says": "Crosses up to 14 light years."},
+        {"cost": 5000, "cargo": {"res_helium3": 4}, "says": "Crosses up to 24 light years. Faster."},
+        {"cost": 8000, "cargo": {"res_helium3": 6}, "part": "drive_coil", "says": "Crosses up to 34 light years. Faster."},
+        {"cost": 12000, "cargo": {"res_helium3": 8}, "part": "drive_coil", "says": "Crosses up to 44 light years. Faster."}
       ]
     },
     {
       "key": "sensors",
       "name": "Sensors",
-      "blurb": "How far the charts reach, and what the scan of a landing area shows.",
+      "blurb": "Range of the star charts.",
       "tiers": [
-        {"cost": 1200, "says": "Charts 14 light years further; the scan shows what lives there."},
-        {"cost": 2800, "cargo": {"res_crystal": 4}, "says": "Charts 14 light years further."},
-        {"cost": 5000, "cargo": {"res_crystal": 4, "res_copper": 4}, "part": "sensor_array", "says": "Charts 14 light years further."}
-      ]
-    },
-    {
-      "key": "webbing",
-      "name": "Webbing",
-      "blurb": "The crew's belts: room for more small kit each.",
-      "tiers": [
-        {"cost": 900, "cargo": {"res_iron": 3}, "says": "A slot more on every belt."},
-        {"cost": 2600, "cargo": {"res_iron": 4, "res_copper": 2}, "part": "servo_pack", "says": "Two slots more on every belt."}
-      ]
-    },
-    {
-      "key": "tracker",
-      "name": "Tracker",
-      "blurb": "The objective tracker's screen: every place the mission wants, not only the next.",
-      "tiers": [
-        {"cost": 1100, "cargo": {"res_copper": 2, "res_crystal": 1}, "says": "Shows every known place the mission wants, the next brightest."}
+        {"cost": 1400, "says": "Charts 36 light years."},
+        {"cost": 3200, "cargo": {"res_crystal": 4}, "says": "Charts 50 light years."},
+        {"cost": 6000, "cargo": {"res_crystal": 6}, "part": "sensor_array", "says": "Charts 64 light years. Site plans taken from orbit."}
       ]
     },
     {
       "key": "hold",
       "name": "Hold",
-      "blurb": "The ship's hold: how many samples it takes home, and how they keep.",
+      "blurb": "Sample storage.",
       "tiers": [
-        {"cost": 1000, "cargo": {"res_iron": 3}, "says": "Room for 40 more."},
-        {"cost": 2600, "cargo": {"res_iron": 4, "res_ice": 3}, "says": "Room for 50 more, sealed and cold: they sell for a tenth more."},
-        {"cost": 5200, "cargo": {"res_iron": 6, "res_copper": 3}, "part": "servo_pack", "says": "Room for 50 more: they sell for a fifth more."}
-      ]
-    },
-    {
-      "key": "fabricator",
-      "name": "Fabricator",
-      "blurb": "Makes the armoury's supplies out of what is in the hold, at the ship's terminal (CARGO). Works in a Workshop.",
-      "tiers": [
-        {"cost": 3400, "cargo": {"res_biomass": 3, "res_crystal": 2}, "says": "Medical kits from biomass, too."},
-        {"cost": 6000, "cargo": {"res_iron": 6, "res_rare_earth": 2}, "part": "servo_pack", "says": "Rounds from iron, helium-3 and rare earths, too."}
-      ]
-    },
-    {
-      "key": "lamp_head",
-      "name": "Suit lamp",
-      "blurb": "The lamp on every helmet: how bright, how wide and how far it throws.",
-      "tiers": [
-        {"cost": 800, "cargo": {"res_copper": 2}, "says": "A third brighter, reaching a third further."},
-        {"cost": 1800, "cargo": {"res_copper": 2, "res_crystal": 2}, "says": "A bigger lamp with a wider beam."},
-        {"cost": 3600, "cargo": {"res_copper": 3, "res_crystal": 3}, "part": "servo_pack", "says": "A second lamp on the other side of the helmet."}
-      ]
-    },
-    {
-      "key": "lamp_cell",
-      "name": "Suit cell",
-      "blurb": "The suit's power: how long a battery lasts in the lamp.",
-      "tiers": [
-        {"cost": 600, "cargo": {"res_copper": 2}, "says": "A battery lasts a quarter longer."},
-        {"cost": 1500, "cargo": {"res_copper": 3}, "says": "A cell on the pack: over half as long again."},
-        {"cost": 3000, "cargo": {"res_copper": 4, "res_rare_earth": 1}, "says": "A second cell: more than twice as long."}
-      ]
-    },
-    {
-      "key": "plating",
-      "name": "Suit plating",
-      "blurb": "Hard plates on every suit. Less of each hit gets through.",
-      "tiers": [
-        {"cost": 900, "cargo": {"res_iron": 4}, "says": "Shin and forearm guards: 6 percent off a hit."},
-        {"cost": 2200, "cargo": {"res_iron": 6}, "says": "Shoulders and upper arms: 12 percent off."},
-        {"cost": 4200, "cargo": {"res_iron": 8, "res_rare_earth": 2}, "part": "servo_pack", "says": "Chest and thighs: 18 percent off."}
-      ]
-    },
-    {
-      "key": "insulation",
-      "name": "Suit insulation",
-      "blurb": "Quilted panels on every suit, against the cold, the heat and some of the radiation.",
-      "tiers": [
-        {"cost": 700, "cargo": {"res_biomass": 2}, "says": "Cold and heat take a third longer to get in."},
-        {"cost": 1700, "cargo": {"res_biomass": 3, "res_ice": 2}, "says": "Nearly twice as long."},
-        {"cost": 3400, "cargo": {"res_biomass": 4, "res_rare_earth": 1}, "says": "Two and a half times as long."}
-      ]
-    },
-    {
-      "key": "seals",
-      "name": "Suit seals",
-      "blurb": "Locking rings and sealant: a torn suit loses less air, and closes sooner.",
-      "tiers": [
-        {"cost": 700, "cargo": {"res_copper": 1, "res_iron": 2}, "says": "Sealed wrists: smaller tears, closed a third sooner."},
-        {"cost": 1700, "cargo": {"res_copper": 2, "res_iron": 3}, "says": "Sealed boots: tears about half the size."},
-        {"cost": 3400, "cargo": {"res_copper": 3, "res_crystal": 1}, "part": "servo_pack", "says": "A sealed collar and a rebreather: closed in half the time."}
-      ]
-    },
-    {
-      "key": "medbay",
-      "name": "Medical bay",
-      "blurb": "What the ship's Medbay can do for the crew.",
-      "tiers": [
-        {"cost": 4200, "cargo": {"res_biomass": 4, "res_crystal": 2}, "part": "servo_pack", "says": "A lost crew got back for half the usual cost."}
-      ]
-    },
-    {
-      "key": "motion",
-      "name": "Motion tracker",
-      "blurb": "A hand tool: it pulses and shows what moves ahead of you. Its pulse can be heard.",
-      "tiers": [
-        {"cost": 1400, "cargo": {"res_copper": 3, "res_crystal": 2}, "says": "Two motion trackers in the armoury."}
-      ]
-    },
-    {
-      "key": "locker",
-      "name": "Shuttle locker",
-      "blurb": "A locker in the shuttle's cabin: the armoury's kit to hand on a site.",
-      "tiers": [
-        {"cost": 1900, "cargo": {"res_iron": 4, "res_copper": 2}, "says": "Change your kit aboard the shuttle (TAB, then SHUTTLE LOCKER)."}
+        {"cost": 1200, "cargo": {"res_iron": 3}, "says": "Holds 100 samples."},
+        {"cost": 3000, "cargo": {"res_iron": 5}, "says": "Holds 150 samples, cold stored. They sell for 10% more."},
+        {"cost": 6000, "cargo": {"res_iron": 8}, "part": "servo_pack", "says": "Holds 200 samples. They sell for 20% more."}
       ]
     },
     {
       "key": "shuttle",
       "name": "Shuttle",
-      "blurb": "How quickly the shuttle gets off the ground once its launch is started.",
+      "blurb": "Shuttle fittings and launch time.",
       "tiers": [
-        {"cost": 1500, "cargo": {"res_copper": 3}, "says": "Launches 15 seconds after it is started."},
-        {"cost": 3800, "cargo": {"res_copper": 4}, "part": "servo_pack", "says": "Launches 10 seconds after it is started."}
+        {"cost": 2400, "cargo": {"res_copper": 4}, "says": "Kit locker in the cabin. Launches in 20 seconds."},
+        {"cost": 5200, "cargo": {"res_copper": 6}, "part": "drive_coil", "says": "Launches in 10 seconds. Quieter engines."}
+      ]
+    },
+    {
+      "key": "fabricator",
+      "name": "Fabricator",
+      "blurb": "Makes supplies from samples at the workshop bench.",
+      "tiers": [
+        {"cost": 3800, "cargo": {"res_copper": 4}, "says": "Adds medical kits, from biomass."},
+        {"cost": 7000, "cargo": {"res_copper": 6}, "part": "servo_pack", "says": "Adds ammunition, from iron."}
+      ]
+    },
+    {
+      "key": "medbay",
+      "name": "Medical bay",
+      "blurb": "Medbay equipment.",
+      "tiers": [
+        {"cost": 4800, "cargo": {"res_biomass": 6}, "part": "sensor_array", "says": "Crew recovery costs half."}
+      ]
+    },
+    {
+      "key": "webbing",
+      "name": "Webbing",
+      "blurb": "Belt slots for each crew member.",
+      "tiers": [
+        {"cost": 1100, "cargo": {"res_iron": 3}, "says": "One more belt slot."},
+        {"cost": 3200, "cargo": {"res_iron": 5}, "part": "servo_pack", "says": "Two more belt slots."}
+      ]
+    },
+    {
+      "key": "lamp",
+      "name": "Suit lamp",
+      "blurb": "Helmet lamp and battery life.",
+      "tiers": [
+        {"cost": 1000, "cargo": {"res_copper": 2}, "says": "Brighter lamp. Batteries last 25% longer."},
+        {"cost": 2600, "cargo": {"res_copper": 4}, "says": "Wider beam. Batteries last 60% longer."},
+        {"cost": 5200, "cargo": {"res_copper": 6}, "part": "drive_coil", "says": "Second lamp. Batteries last twice as long. Low light on a flat battery."}
+      ]
+    },
+    {
+      "key": "plating",
+      "name": "Suit plating",
+      "blurb": "Armour plates.",
+      "tiers": [
+        {"cost": 1100, "cargo": {"res_iron": 4}, "says": "6% less damage."},
+        {"cost": 2600, "cargo": {"res_iron": 6}, "says": "12% less damage."},
+        {"cost": 5200, "cargo": {"res_iron": 8}, "part": "servo_pack", "says": "18% less damage. Survives one fatal hit per landing."}
+      ]
+    },
+    {
+      "key": "insulation",
+      "name": "Suit insulation",
+      "blurb": "Protection from cold, heat and radiation.",
+      "tiers": [
+        {"cost": 900, "cargo": {"res_biomass": 2}, "says": "Lasts a third longer in cold and heat."},
+        {"cost": 2100, "cargo": {"res_biomass": 4}, "says": "Lasts 80% longer in cold and heat."},
+        {"cost": 4200, "cargo": {"res_biomass": 6}, "says": "Lasts two and a half times as long in cold and heat. Half damage from lava and acid."}
+      ]
+    },
+    {
+      "key": "seals",
+      "name": "Suit seals",
+      "blurb": "Tear resistance and repair.",
+      "tiers": [
+        {"cost": 900, "cargo": {"res_biomass": 2}, "says": "Smaller tears. Seals 35% faster."},
+        {"cost": 2100, "cargo": {"res_biomass": 4}, "says": "Tears 45% smaller. Seals 70% faster."},
+        {"cost": 4200, "cargo": {"res_biomass": 6}, "part": "servo_pack", "says": "Tears 60% smaller. Seals twice as fast. One emergency air refill per landing."}
       ]
     }
   ],
@@ -182,12 +150,16 @@
     "atlas": {"travel": 4, "sensors": 3, "hold": 3}
   },
   "modules": [
-    {"key": "drive", "name": "Drive Section", "cost": 2800, "most": 3, "raises": "travel", "always": true, "blurb": "More engine: the ship crosses further and flies quicker."},
-    {"key": "cargo", "name": "Cargo Hold", "cost": 1800, "most": 3, "raises": "hold", "always": true, "blurb": "Room for more samples, and better kept."},
-    {"key": "sensors", "name": "Sensor Suite", "cost": 2200, "most": 2, "raises": "sensors", "blurb": "A dish and an operator's desk: the charts reach further."},
-    {"key": "medbay", "name": "Medbay", "cost": 3000, "most": 1, "raises": "medbay", "needed": true, "blurb": "Two beds and a surgeon's kit: the crew patched up between sites."},
-    {"key": "workshop", "name": "Workshop", "cost": 2600, "most": 1, "raises": "fabricator", "needed": true, "blurb": "A bench and a fabricator: supplies made out of samples."}
+    {"key": "drive", "name": "Drive Section", "cost": 3400, "most": 3, "raises": "travel", "always": true, "blurb": "Longer crossings and faster flight."},
+    {"key": "cargo", "name": "Cargo Hold", "cost": 2200, "most": 3, "raises": "hold", "always": true, "blurb": "Room for 50 more samples."},
+    {"key": "sensors", "name": "Sensor Suite", "cost": 2800, "most": 2, "raises": "sensors", "blurb": "Extends chart range."},
+    {"key": "medbay", "name": "Medbay", "cost": 3800, "most": 1, "raises": "medbay", "needed": true, "blurb": "Treats the crew between landings."},
+    {"key": "workshop", "name": "Workshop", "cost": 3200, "most": 1, "raises": "fabricator", "needed": true, "blurb": "Fabricator bench. Makes batteries and flares from samples."},
+    {"key": "lab", "name": "Laboratory", "cost": 3000, "most": 1, "raises": "lab", "needed": true, "blurb": "Sample analysis bench. Marks studied deposits on site maps."},
+    {"key": "armoury", "name": "Gun Room", "cost": 3400, "most": 1, "raises": "armoury", "needed": true, "blurb": "Restocks the armoury after each completed contract."},
+    {"key": "quarters", "name": "Crew Quarters", "cost": 2600, "most": 1, "raises": "quarters", "needed": true, "blurb": "Rested crew. Stamina lasts 25% longer on site."}
   ],
+  "standing": {"jobs": [2, 5, 10], "off": [0.05, 0.1, 0.15]},
   "wipe_fee": 0.15,
-  "wipe_fee_most": 2000
+  "wipe_fee_keeps": 300
 }

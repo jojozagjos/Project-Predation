@@ -182,6 +182,24 @@ void PredationGame::BuildLoadoutLocker()
     m_interactions.Register(interactable);
 }
 
+glm::vec3 PredationGame::LockerBy(const glm::vec3& from) const
+{
+    // The ship's, or a shuttle's own once it is fitted: whichever is nearest.
+    glm::vec3 best = m_ship.LoadoutLocker().position;
+    if (m_campaignOpen && m_campaign.Upgrade("shuttle") >= 1)
+    {
+        for (const VehicleProp* shuttle : {&m_ship.Shuttle(), &m_facility.Shuttle()})
+        {
+            const Transform* at = m_scene.GetTransform(shuttle->Part(Shuttle::kLocker));
+            if (at != nullptr && glm::distance(at->position, from) < glm::distance(best, from))
+            {
+                best = at->position;
+            }
+        }
+    }
+    return best;
+}
+
 void PredationGame::OpenLoadout()
 {
     // Everybody chooses every time -- what the briefing said to take already picked, one of each (Phase 8), so far as the armoury has it.
@@ -276,7 +294,7 @@ void PredationGame::DrawKit(const Loadout& wanted)
         }
         m_client.SendLoadout(message);
     }
-    PlaySound(m_sounds.locker.Pick(), m_ship.LoadoutLocker().position, 0.6f);
+    PlaySound(m_sounds.locker.Pick(), LockerBy(m_player.State().position), 0.6f);
     PRED_LOG_INFO(Gameplay, "Drew a kit: {}", Loadouts::ToText(m_items, drawn));
     m_app->GetConsole().Print("Drew " + (drawn.empty() ? std::string("nothing") : Loadouts::ToText(m_items, drawn)));
 }
@@ -285,7 +303,7 @@ void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
 {
     // At the locker, or near enough allowing for the time it took to arrive.
     const glm::vec3 at = PlayerPosition(player);
-    const glm::vec3 locker = m_ship.LoadoutLocker().position;
+    const glm::vec3 locker = LockerBy(at);
     if (glm::length(glm::vec2(at.x - locker.x, at.z - locker.z)) > kLockerReach + 2.0f || std::abs(at.y - locker.y) > 3.0f)
     {
         PRED_LOG_WARN(Network, "Player {} drew a kit away from the locker; ignored", player);
@@ -395,9 +413,9 @@ void PredationGame::UpdateStowing(float dt)
 void PredationGame::DrawLoadoutPanel()
 {
     // Walked away from it, or something else has the picture: it closes.
-    const glm::vec3 locker = m_ship.LoadoutLocker().position;
+    const glm::vec3 eye = m_player.State().position + glm::vec3(0.0f, 1.5f, 0.0f);
     if (m_screen != Screen::Playing || CinematicFilmed() || !m_player.State().alive ||
-        glm::distance(m_player.State().position + glm::vec3(0.0f, 1.5f, 0.0f), locker) > kLockerReach)
+        glm::distance(eye, LockerBy(eye)) > kLockerReach)
     {
         CloseLoadout();
         return;
@@ -570,8 +588,6 @@ void PredationGame::DrawLoadoutPanel()
     if (item == nullptr)
     {
         float y = detail.y + 16.0f;
-        list->AddText({detail.x + 16.0f, y}, kMuted, "Point at something to read about it.");
-        y += base + 12.0f;
         // What the armoury has of rounds, and what is kept (found, not from here) and taking up room.
         if (m_campaignOpen)
         {
@@ -588,10 +604,6 @@ void PredationGame::DrawLoadoutPanel()
                     y += base + 6.0f;
                 }
             }
-            y += 6.0f;
-            const float wrap = kDetailWide - 34.0f;
-            const char* note = "What is used up or left down there is gone; the rest goes back in when you come back aboard. Restocked at outposts.";
-            list->AddText(font, base, {detail.x + 16.0f, y}, kMuted, note, nullptr, wrap);
         }
     }
     else

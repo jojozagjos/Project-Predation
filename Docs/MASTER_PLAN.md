@@ -70,7 +70,7 @@ and the Lantern looked like an aeroplane, not a spaceship).** Two ladders:
    hull, trim and accents, the shuttle with them (PAINT).
 4. **Later, with the outpost rework** (you, 2026-12-14): things are bought by going to the right place at an outpost -- modules at the yard,
    kit at a store -- and what is owned is then fitted at the ship's terminal, so that outposts are worth exploring.
-   What else could change: PROGRESSION_PLAN.md, section 4.
+   Begun 2026-12-14: three stands to walk between, workshop, stores and shipyard (PROGRESSION_PLAN.md, section 4).
 
 **Building it, in order:** (1) the rules -- modules, slots in the campaign, ceilings from modules, the yard and fitting pages,
 tests; (2) slots in the frames' models and the modules' rooms and outside parts, built in Blender and put in by the game; (3) each

@@ -98,6 +98,9 @@ Weapon animation, with the editor open on a model (developer builds):
 | --- | --- |
 | `editor_reload <reload\|empty\|double> [seconds]` | Make a reload from a template, and put the playhead somewhere |
 | `editor_save` | Save the model, as the Save button does |
+| `terminal_press <x> <y> [stand]` | Press a point on the ship's terminal (0-1023, 0-607), or on a stand: `workshop`, `stores`, `shipyard`, `fabricator`, `laboratory` |
+| `mission_closeup <device>` | Bring the camera up to a device, a stand or a bench (the same names) |
+| `ship_module <slot> <key\|empty>` | Put a module in one of the ship's slots |
 | `reload`, `fire [ticks]` | In the game: start a reload, or hold the trigger to empty some of the magazine first |
 
 Every sound the game plays is logged at debug level with its name (`--log-level debug`), which is how
@@ -184,6 +187,7 @@ person looking at the window.
 
 | Command | Does |
 | --- | --- |
+| `campaign_open <folder>` | Open a campaign by its folder under Campaigns |
 | `campaign_new [name] [seed]` | Begin a campaign here (then `solo`) |
 | `map_open [galaxy [distance] \| <body> \| body <body> [area]]` | Open the navigation map, at a scale |
 | `course <body> [area]`, `course_system [n]` | Set a course in the system, or for the nth nearest other system |

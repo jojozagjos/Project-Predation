@@ -302,7 +302,7 @@ bool PredationGame::OnInit(Application& app)
     // The ship's deployment console, standing in the testing area until there is a ship -- before the walkable surface is
     // worked out, which has to go round it -- and what sites are called and what the intercom says.
     BuildShipControls();
-    BuildWorkshop();
+    BuildStands();
     RegisterSeats(0);
     RegisterShuttleDoors(0);
     LoadBriefing();
@@ -2453,7 +2453,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         laps.Mark("Update: contracts");
         UpdateShipTerminal(deltaSeconds);
         laps.Mark("Update: terminal");
-        UpdateWorkshop(deltaSeconds);
+        UpdateStands(deltaSeconds);
         laps.Mark("Update: workshop");
     }
     {
@@ -2770,7 +2770,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         {
             PressInteract();
         }
-        if (input.WasActionPressed("flashlight") && !m_torchOn && m_torchCharge <= 0.0f)
+        if (input.WasActionPressed("flashlight") && !m_torchOn && m_torchCharge <= 0.0f && !LampGlows())
         {
             PlayNamed("Player/torch_off", m_player.State().position, 0.45f, 0.8f, false);
             m_app->GetConsole().Print("The torch cell is flat. It needs a fresh battery.");
@@ -4547,7 +4547,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             torch.innerAngle = cv_torchInner.Get();
             torch.outerAngle = cv_torchOuter.Get();
             // The suit's lamp, as fitted (Phase 9): brighter and further; a wider beam; then a second beside it.
-            if (const int lamp = m_campaignOpen ? m_campaign.Upgrade("lamp_head") : 0; lamp > 0)
+            if (const int lamp = m_campaignOpen ? m_campaign.Upgrade("lamp") : 0; lamp > 0)
             {
                 torch.intensity *= lamp > 2 ? 1.8f : 1.33f;
                 torch.range *= lamp > 2 ? 1.5f : 1.33f;

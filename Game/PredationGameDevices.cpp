@@ -540,7 +540,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
     out = std::move(canvas.image);
 }
 
-void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const
+void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, float yaw, float flash, bool wide) const
 {
     // A fan, opening forward from the bottom, rings across it, and the objective as a blip in it -- or, off to one side,
     // at its edge that side.
@@ -563,8 +563,9 @@ void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, flo
     glm::vec3 target;
     char label[32];
     std::string where;
-    // With its upgrade fitted (FIX 766): every other place the mission wants that is known, small and dim, where it is in the fan.
-    if (m_campaignOpen && m_campaign.Upgrade("tracker") > 0)
+    // The wide one (sold in the stores; FIX 766, 1010): every other place the mission wants that is known, small and dim, where it is
+    // in the fan.
+    if (wide)
     {
         glm::vec3 next{0.0f};
         const bool any = ObjectiveTargetFrom(here, next);
@@ -883,7 +884,8 @@ void PredationGame::UpdateDevices(float dt)
             ImageData picture;
             if (tracker)
             {
-                DrawTrackerScreen(picture, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f));
+                DrawTrackerScreen(picture, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f),
+                                  holder.item->key == "wide_tracker");
             }
             else if (finder)
             {

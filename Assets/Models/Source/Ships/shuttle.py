@@ -52,6 +52,7 @@ head_white = s.mat("shuttle_headlight", (1.0, 1.0, 0.95), 0.4, 0.0, glow=(1.0, 1
 red = s.mat("shuttle_lamp_red", (1.0, 0.15, 0.1), 0.3, 0.0, glow=(1.0, 0.15, 0.1), glow_strength=3.0)
 green = s.mat("shuttle_lamp_green", (0.1, 0.9, 0.2), 0.4, 0.0, glow=(0.1, 0.9, 0.2), glow_strength=3.0)
 amber = s.mat("shuttle_lamp_amber", (1.0, 0.6, 0.15), 0.4, 0.0, glow=(1.0, 0.6, 0.15), glow_strength=2.0)
+flare = s.mat("shuttle_flare", (0.5, 0.07, 0.04), 0.6, 0.0)
 glow_green = s.mat("shuttle_glow_green", (0.2, 0.9, 0.4), 0.4, 0.0, glow=(0.2, 0.9, 0.4), glow_strength=2.0)
 glow_amber = s.mat("shuttle_glow_amber", (1.0, 0.6, 0.15), 0.4, 0.0, glow=(1.0, 0.6, 0.15), glow_strength=2.0)
 engine_glow = s.mat("shuttle_engine_glow", (1.0, 0.55, 0.25), 0.4, 0.0, glow=(1.0, 0.55, 0.25), glow_strength=0.25)
@@ -396,6 +397,33 @@ box("tool_place", (SHELF_X - 0.05, 1.665, -1.16), (SHELF_X + 0.03, 1.676, -0.94)
 box("tool_place", (SHELF_X - 0.07, 1.665, -0.82), (SHELF_X + 0.05, 1.676, -0.62), tool_place)
 boxpart("tool_shelf", (SHELF_X + 0.005, 1.65, -0.8), (0.29, 0.04, 0.84), hidden=True)
 boxpart("solid_tool_shelf", (SHELF_X + 0.01, 1.65, -0.8), (0.3, 0.05, 0.86))
+# To starboard, the refit's locker (ArmouryRules' "shuttle"): the armoury's kit on its shelves behind a roller front, pushed up. The game
+# hides everything named "supply_" until it is fitted.
+LX = half_at(-0.8, 1.2) - 0.02
+LZ0, LZ1 = -1.35, -0.25
+box("supply_back", (LX - 0.04, 1.0, LZ0), (LX, 2.2, LZ1), trim)
+for z in (LZ0, LZ1 - 0.035):
+    box("supply_side", (LX - 0.36, 1.0, z), (LX - 0.02, 2.2, z + 0.035), casing, bevel=0.006)
+for y in (1.0, 1.37, 1.74, 2.165):
+    box("supply_shelf", (LX - 0.35, y, LZ0 + 0.02), (LX - 0.02, y + 0.03, LZ1 - 0.02), trim)
+    if y < 2.0:
+        box("supply_lip", (LX - 0.36, y + 0.01, LZ0 + 0.03), (LX - 0.345, y + 0.075, LZ1 - 0.03), bare)
+cyl("supply_roller", (LX - 0.29, 2.11, (LZ0 + LZ1) / 2), 0.055, LZ1 - LZ0 - 0.08, "z", casing, segments=16)
+box("supply_band", (LX - 0.365, 2.15, LZ0 + 0.05), (LX - 0.355, 2.2, LZ1 - 0.05), hazard_y)
+box("supply_lamp_case", (LX - 0.3, 2.14, LZ0 + 0.1), (LX - 0.22, 2.17, LZ1 - 0.1), trim)
+box("fx_supply_lamp", (LX - 0.18, 2.15, LZ0 + 0.1), (LX - 0.12, 2.166, LZ1 - 0.1), lamp_white)
+for k in range(3):  # medkits, flares in a tray, cells
+    box("supply_medkit", (LX - 0.3, 1.03, LZ0 + 0.08 + k * 0.33), (LX - 0.08, 1.23, LZ0 + 0.36 + k * 0.33), lettering, bevel=0.015)
+    box("supply_cross", (LX - 0.304, 1.115, LZ0 + 0.16 + k * 0.33), (LX - 0.298, 1.145, LZ0 + 0.28 + k * 0.33), glow_green)
+    box("supply_cross", (LX - 0.304, 1.07, LZ0 + 0.205 + k * 0.33), (LX - 0.298, 1.19, LZ0 + 0.235 + k * 0.33), glow_green)
+for k in range(9):
+    cyl("supply_flare", (LX - 0.2 + (k % 2) * 0.07, 1.5, LZ0 + 0.1 + k * 0.052), 0.02, 0.2, "y", flare, segments=10)
+for k in range(5):
+    box("supply_cell", (LX - 0.27, 1.4, LZ0 + 0.6 + k * 0.09), (LX - 0.12, 1.55, LZ0 + 0.66 + k * 0.09), seat_fabric, bevel=0.008)
+for k in range(3):
+    box("supply_case", (LX - 0.31, 1.77, LZ0 + 0.07 + k * 0.33), (LX - 0.06, 1.95, LZ0 + 0.36 + k * 0.33), casing if k % 2 else paint, bevel=0.015)
+boxpart("supply_locker", (LX - 0.2, 1.6, (LZ0 + LZ1) / 2), (0.36, 1.2, LZ1 - LZ0), hidden=True)
+boxpart("solid_supply", (LX - 0.18, 1.6, (LZ0 + LZ1) / 2), (0.36, 1.2, LZ1 - LZ0))
 for x in (-0.9, 0.9):
     box("tie_rail", (x - 0.04, DECK, -2.7), (x + 0.04, DECK + 0.015, STERN - 0.1), bare)
 

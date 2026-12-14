@@ -27,10 +27,13 @@ void PredationGame::LoadArmouryRules()
     std::vector<ShipTerminal::YardShip> yard;
     for (const ShipKind& kind : kShipKinds)
     {
-        yard.push_back({kind.id, kind.registered, kind.maker, kind.summary, kind.price, kind.slots});
+        yard.push_back({kind.id, kind.registered, kind.maker, kind.price, kind.slots, kind.trait, kind.pace});
     }
-    m_shipTerminal.SetYard(yard);
-    m_workshop.SetYard(std::move(yard));
+    for (Stand& stand : m_stands)
+    {
+        stand.screen.SetYard(yard);
+    }
+    m_shipTerminal.SetYard(std::move(yard));
     m_app->GetFileWatcher().Watch(file, [this](const std::filesystem::path& path)
                                   {
                                       std::string why;
@@ -93,6 +96,14 @@ void PredationGame::FitBelt()
 
 std::string PredationGame::StockName(const std::string& key) const
 {
+    // (As the stores sell it.)
+    for (const ArmouryRules::Good& good : m_armouryRules.Goods())
+    {
+        if (good.key == key && !good.name.empty())
+        {
+            return good.name;
+        }
+    }
     if (key.rfind("ammo:", 0) == 0)
     {
         const ItemDefinition* weapon = m_items.Find(key.substr(5));
@@ -129,16 +140,11 @@ bool PredationGame::FitUpgrade(uint8_t player, int upgrade)
         return false;
     }
     const ArmouryRules::Upgrade& def = m_armouryRules.Upgrades()[static_cast<size_t>(upgrade)];
-    if (!Armoury::Fit(m_campaign, m_armouryRules, def.key))
+    if (!Armoury::Fit(m_campaign, m_armouryRules, def.key, OutpostHere()))
     {
         return false;
     }
     const int tier = m_campaign.Upgrade(def.key);
-    // A new tool (the motion tracker): what is fitted is a pair of them in the armoury.
-    if (def.key == "motion" && tier == 1)
-    {
-        m_campaign.stock["motion_tracker"] += 2;
-    }
     CampaignState::LogEntry& entry = m_campaign.AddLog("refit", "", def.name + " tier " + std::to_string(tier),
                                                        def.tiers[static_cast<size_t>(tier - 1)].says);
     entry.time = m_campaign.clock;
@@ -158,16 +164,21 @@ bool PredationGame::TakeShip(uint8_t player, int row)
     }
     const ShipKind& kind = kShipKinds[static_cast<size_t>(row)];
     const bool theirs = m_campaign.Owns(kind.id);
-    if (kind.id == m_campaign.ship || (!theirs && m_campaign.credits < kind.price))
+    const int64_t price = m_armouryRules.Price(m_campaign, OutpostHere(), kind.price);
+    if (kind.id == m_campaign.ship || (!theirs && m_campaign.credits < price))
     {
         return false;
     }
     if (!theirs)
     {
-        m_campaign.credits -= kind.price;
+        m_campaign.credits -= price;
         CampaignState::LogEntry& entry = m_campaign.AddLog("refit", "", std::string("Bought the ") + kind.registered,
-                                                           std::string(kind.maker) + ", for " + std::to_string(kind.price) + " credits.");
+                                                           std::string(kind.maker) + ", for " + std::to_string(price) + " credits.");
         entry.time = m_campaign.clock;
+        if (std::all_of(std::begin(kShipKinds), std::end(kShipKinds), [&](const ShipKind& each) { return each.id == std::string(kind.id) || m_campaign.Owns(each.id); }))
+        {
+            ReachFirst("fleet");
+        }
     }
     Armoury::TakeShip(m_campaign, kind.id, kind.slots);
     PRED_LOG_INFO(Gameplay, "Player {} {} the {}, {} credits left", player, theirs ? "took out" : "bought", kind.id, m_campaign.credits);
@@ -222,7 +233,7 @@ bool PredationGame::RemoveModule(uint8_t player, int slot)
 
 bool PredationGame::PaintShip(uint8_t player, int part, int colour)
 {
-    if (!IsAuthority() || OutpostHere().empty() || part < 0 || part >= ShipTerminal::kPainted || colour < 0 || colour >= static_cast<int>(ShipTerminal::kPaints.size()))
+    if (!IsAuthority() || OutpostHere().empty() || part < 0 || part >= ShipTerminal::kPainted || colour < 0 || colour >= static_cast<int>(ShipTerminal::kPaints.size()) || !Firsts::PaintOpen(m_campaign, colour))
     {
         return false;
     }
@@ -232,59 +243,82 @@ bool PredationGame::PaintShip(uint8_t player, int part, int colour)
     return true;
 }
 
-bool PredationGame::StudySample(uint8_t player, int row)
+bool PredationGame::StudySample(uint8_t player, int sample)
 {
-    // Research (FIX 739): one of it out of the hold, studied; the first time, the charts learn where it is found.
-    const std::vector<std::pair<std::string, int>> rows = ShipTerminal::CargoRows(m_campaign);
-    if (!IsAuthority() || row < 0 || row >= static_cast<int>(rows.size()))
+    // At a Laboratory's bench (research: FIX 739): one of a kind out of the hold, analysed -- once for each kind, and from then on the
+    // star map marks the worlds it is found on.
+    const ResourceDef* def = nullptr;
+    for (const ResourceDef& each : m_resourceRules.All())
+    {
+        if (each.salvage <= 0.0f && sample-- == 0)
+        {
+            def = &each;
+        }
+    }
+    if (!IsAuthority() || def == nullptr || ShipLevel("lab") == 0 || m_campaign.studied.count(def->key) != 0 || !TakeFromHold(def->key, 1))
     {
         return false;
     }
-    const std::string key = rows[static_cast<size_t>(row)].first;
-    int& left = m_campaign.cargo[key];
-    if (--left <= 0)
-    {
-        m_campaign.cargo.erase(key);
-    }
-    const bool first = m_campaign.studied[key]++ == 0;
-    const ResourceDef* def = m_resourceRules.Find(key);
-    const std::string name = def != nullptr ? def->name : key;
-    if (first)
-    {
-        CampaignState::LogEntry& entry = m_campaign.AddLog("research", key, name + " studied",
-                                                           "A sample of " + name + " studied: the navigation map now shows which worlds it is found on.");
-        entry.time = m_campaign.clock;
-    }
-    PRED_LOG_INFO(Gameplay, "Player {} studied a sample of {}{}", player, key, first ? " (the first)" : "");
+    m_campaign.studied[def->key] = 1;
+    CampaignState::LogEntry& entry = m_campaign.AddLog("research", def->key, def->name + " analysed", "Worlds with " + def->name + " marked on the star map.");
+    entry.time = m_campaign.clock;
+    PRED_LOG_INFO(Gameplay, "Player {} analysed a sample of {}", player, def->key);
     CampaignChanged();
     return true;
 }
 
-bool PredationGame::MakeSupply(uint8_t player, int row)
+bool PredationGame::MakeSupply(uint8_t player, int recipe)
 {
-    // The Fabricator (Phase 8): one of it out of the hold, and what it makes into the armoury.
-    const std::vector<std::pair<std::string, int>> rows = ShipTerminal::CargoRows(m_campaign);
-    if (!IsAuthority() || row < 0 || row >= static_cast<int>(rows.size()))
+    // At a Workshop's bench (the Fabricator, Phase 8): its samples out of the hold, and what they make into the armoury.
+    const std::vector<ShipTerminal::Recipe>& recipes = ShipTerminal::Recipes();
+    if (!IsAuthority() || recipe < 0 || recipe >= static_cast<int>(recipes.size()))
     {
         return false;
     }
-    const std::string key = rows[static_cast<size_t>(row)].first;
-    std::string made;
-    int count = 0;
-    if (!ShipTerminal::Fabricates(key, ShipLevel("fabricator"), made, count))
+    const ShipTerminal::Recipe& made = recipes[static_cast<size_t>(recipe)];
+    if (ShipLevel("fabricator") < made.tier || !TakeFromHold(made.resource, made.uses))
     {
         return false;
     }
-    int& left = m_campaign.cargo[key];
-    if (--left <= 0)
-    {
-        m_campaign.cargo.erase(key);
-    }
-    m_campaign.stock[made] += count;
-    PRED_LOG_INFO(Gameplay, "Player {} fabricated {} {} from {}", player, count, made, key);
-    PlayNamed("UI/confirm", m_renderEye, 0.5f, 1.0f, false);
+    Stock()[made.stock] += made.count;
+    PRED_LOG_INFO(Gameplay, "Player {} made {} {} from {} {}", player, made.count, made.stock, made.uses, made.resource);
     CampaignChanged();
     return true;
+}
+
+bool PredationGame::TakeFromHold(const std::string& key, int count)
+{
+    const auto found = m_campaign.cargo.find(key);
+    if (found == m_campaign.cargo.end() || found->second < count)
+    {
+        return false;
+    }
+    found->second -= count;
+    if (found->second <= 0)
+    {
+        m_campaign.cargo.erase(found);
+    }
+    return true;
+}
+
+std::string PredationGame::FoundOn(const ResourceDef& resource) const
+{
+    std::vector<std::pair<float, std::string>> worlds;
+    for (const auto& [id, weight] : resource.biomes)
+    {
+        const BiomeDef* biome = m_universeData.Biome(id);
+        if (biome != nullptr && weight > 0.0f)
+        {
+            worlds.emplace_back(weight, biome->name);
+        }
+    }
+    std::stable_sort(worlds.begin(), worlds.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::string says;
+    for (size_t i = 0; i < worlds.size() && i < 4; ++i)
+    {
+        says += (says.empty() ? "" : ", ") + worlds[i].second;
+    }
+    return says;
 }
 
 std::vector<std::string> PredationGame::StudiedFoundOn(const std::string& biome) const
@@ -344,10 +378,15 @@ CampaignState PredationGame::CampaignToSave()
 
 void PredationGame::ChargeWipe(CampaignState::Debrief& debrief, const std::string& area, const std::string& key)
 {
-    // Everybody lost down there: the crew is got back (Phase 8: your rule) at a cost -- a share of the credits, up to a most.
+    // Everybody lost down there: the crew is got back (Phase 8: your rule) at a cost -- a share of the credits.
     debrief.fee = m_armouryRules.WipeFee(m_campaign.credits);
     // (Half, with the Medbay's refit: Phase 8.)
     if (ShipLevel("medbay") > 1)
+    {
+        debrief.fee /= 2;
+    }
+    // (And half with a recovery crew aboard: the Atlas.)
+    if (ShipMap::Kind().rescue)
     {
         debrief.fee /= 2;
     }
@@ -357,7 +396,7 @@ void PredationGame::ChargeWipe(CampaignState::Debrief& debrief, const std::strin
     }
     m_campaign.credits -= debrief.fee;
     CampaignState::LogEntry& entry =
-        m_campaign.AddLog("contract", key, area, "Crew lost. Getting them back cost " + std::to_string(debrief.fee) + " credits; what they carried is gone.");
+        m_campaign.AddLog("contract", key, area, "Crew lost. Recovery: " + std::to_string(debrief.fee) + " credits. Equipment written off.");
     entry.time = m_campaign.clock;
     debrief.entries.push_back(entry.id);
     PRED_LOG_INFO(Gameplay, "Everybody lost: {} credits", debrief.fee);

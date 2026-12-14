@@ -93,21 +93,30 @@ struct ShipKind
     // How many slots she has for modules (MASTER_PLAN, how the game progresses: a frame's compartments, each a module's room
     // when one is bought for it at a yard -- ArmouryRules::Module, CampaignState::modules). The starter has none.
     int slots = 0;
+    // What she is best at, or worst (you, 2026-12-14: each worth having for something). How long everything takes her, flying, against an
+    // even ship (Travel::Drive); what her hold's samples and salvage fetch; how far off her shuttle's launch is heard; and how much of
+    // what losing the whole crew costs she lets off, their contract with it (none, or half of it and the contract kept).
+    float pace = 1.0f;
+    float trade = 1.0f;
+    float launchNoise = 1.0f;
+    bool rescue = false;
+    const char* trait = ""; // the same, as the yard lists it
 };
 inline constexpr ShipKind kStarterShip{"promise", "MV Halloran's Promise", "the Promise", "Brennan-Holt BH-9 utility hauler", "promise_hull",
-                                       "promise_interior", 0, "One deck. Cockpit, ops room, four bunks, galley, loadout room, bay, engine room. No slots.", true, 0};
+                                       "promise_interior", 0, "One deck. Cockpit, ops room, four bunks, galley, loadout room, bay, engine room. No slots.", true, 0, 2.2f, 1.0f, 1.0f, false,
+                                       "Slow."};
 // The later ships, smallest first, each its own shape (MASTER_PLAN, Phase 10; you, 2026-12-08): every one carries the same shuttle in
 // the same sealed bay, but is built round it differently, and has its own way in.
 inline const ShipKind kShipKinds[] = {
     kStarterShip,
     {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class freighter", "lantern_hull", "lantern_interior", 7500,
-     "Freighter, two decks forward. A folding stair under her nose into the entry hall, the flight deck over it, a bunk room; three module rooms off the spine; the bay aft.", false, 3},
-    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 hauler", "galloway_hull", "galloway_interior", 16000,
-     "Hauler, all on one deck. A boarding ladder out of her port side into the hall; the bridge, briefing room and bunks forward; four module rooms; the bay and engine room aft.", false, 4},
-    {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 30000,
-     "Twin hull, all on one deck. A gangway out of the port hull's bow into the entry; the bridge and hall in the middle, the bay behind; three module rooms down each side hull.", false, 6},
-    {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 50000,
-     "Carrier, two decks. A wide ramp out of her port side into the fore hall; the briefing room and bunks forward, the bridge up a stair; eight module rooms round the bay; a sensor tower to starboard.", false, 8},
+     "Freighter, two decks forward. A folding stair under her nose into the entry hall, the flight deck over it, a bunk room; three module rooms off the spine; the bay aft.", false, 3, 0.8f, 1.0f, 1.0f, false, "Fastest of the fleet."},
+    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 hauler", "galloway_hull", "galloway_interior", 15000,
+     "Hauler, all on one deck. A boarding ladder out of her port side into the hall; the bridge, briefing room and bunks forward; four module rooms; the bay and engine room aft.", false, 4, 1.4f, 1.15f, 1.0f, false, "Samples and salvage sell for 15% more."},
+    {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 26000,
+     "Twin hull, all on one deck. A gangway out of the port hull's bow into the entry; the bridge and hall in the middle, the bay behind; three module rooms down each side hull.", false, 6, 1.1f, 1.0f, 0.4f, false, "Quiet shuttle launches."},
+    {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 42000,
+     "Carrier, two decks. A wide ramp out of her port side into the fore hall; the briefing room and bunks forward, the bridge up a stair; eight module rooms round the bay; a sensor tower to starboard.", false, 8, 1.3f, 1.0f, 1.0f, true, "Recovery crew aboard. A lost crew costs half and keeps its contract."},
 };
 // A kind by its id, or null.
 const ShipKind* FindShipKind(const std::string& id);
@@ -270,6 +279,7 @@ public:
     // outpost itself -- its world's ground, grass, weather and all -- the one everybody is standing in hidden meanwhile.
     void SetStageAtShip(bool atShip);
     bool FieldShown() const { return m_fieldShown; }
+    const FieldLook& Field() const { return m_fieldLook; }
     bool Built() const { return m_built; }
     // The structure the outpost round it is part of (PhysicsWorld::SetOverlapGroup): what is built into it -- its buildings' insides
     // (OutpostInteriors) -- part of it too.

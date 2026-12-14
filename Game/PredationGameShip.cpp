@@ -614,8 +614,7 @@ void PredationGame::DrawShipHud()
             const std::string place = over != nullptr && region >= 0 && region < static_cast<int>(over->regions.size())
                                           ? over->regions[static_cast<size_t>(region)].designation
                                           : std::string("the site");
-            ImGui::TextColored(text, "%s", ("Going round the orbit to be over " + place + ".").c_str());
-            ImGui::TextDisabled("The shuttle can go down once the ship is over it.");
+            ImGui::TextColored(text, "%s", ("Moving over " + place + ".").c_str());
         }
         else if (m_shipReady)
         {
@@ -634,44 +633,37 @@ void PredationGame::DrawShipHud()
             // (The briefing is there to be watched, not waited on: you, 2026-12-07.)
             if (m_order == OrderState::Briefing || m_order == OrderState::Incoming)
             {
-                ImGui::TextColored(text, "%s", m_order == OrderState::Briefing ? "The briefing is playing in the briefing room."
-                                                                               : "Orders are in: the briefing is in the briefing room.");
+                ImGui::TextColored(text, "%s", m_order == OrderState::Briefing ? "Briefing in progress." : "Orders received.");
             }
-            ImGui::TextColored(text, "%s", m_bayLaunching ? "Everybody is seated: the bay is being pumped down."
-                                           : m_seatLaunchIn >= 0.0f || (seated >= everybody && everybody > 0) ? "Everybody is seated: setting out."
-                                                                                                              : "Board the shuttle in the hangar and take a seat.");
-            ImGui::TextDisabled("%d of %d seated. It sets out on its own once everybody is.", seated, everybody);
+            ImGui::TextColored(text, "%s", m_bayLaunching ? "Depressurising the bay."
+                                           : m_seatLaunchIn >= 0.0f || (seated >= everybody && everybody > 0) ? "Launching."
+                                                                                                              : "Board the shuttle.");
+            ImGui::TextDisabled("%d of %d seated", seated, everybody);
         }
         else if (m_order == OrderState::Incoming && !m_campaignOpen)
         {
-            ImGui::TextColored(text, "Orders have come in.");
-            ImGui::TextDisabled("Play the briefing at the console in the briefing room.");
+            ImGui::TextColored(text, "Orders received.");
         }
         else if (m_order == OrderState::Briefing && !m_campaignOpen)
         {
-            ImGui::TextColored(text, "Briefing in the briefing room.");
+            ImGui::TextColored(text, "Briefing in progress.");
         }
         else if (m_order == OrderState::Ready && !m_campaignOpen)
         {
-            ImGui::TextColored(text, "Deploy from the console in the briefing room.");
+            ImGui::TextColored(text, "Deploy.");
         }
         else if (system != nullptr && m_campaign.body >= 0 && !m_campaign.landed && m_campaign.travel.region < 0 && !m_campaign.plan.set)
         {
             const Body* over = system->Find(m_campaign.body);
             ImGui::TextColored(text, "%s", ("In orbit of " + (over != nullptr ? over->name : std::string("the planet")) + ".").c_str());
-            ImGui::TextDisabled("Choose where to land on the navigation map, at the table behind the cockpit.");
         }
         else if (system != nullptr && m_campaign.plan.set)
         {
             ImGui::TextColored(text, "%s", ("Course plotted for " + PlanName() + ".").c_str());
-            ImGui::TextDisabled("Set out from the helm in the cockpit.");
         }
         else if (system != nullptr)
         {
-            ImGui::TextColored(text, "Choose where to go.");
-            // (Contracts waiting: where they are.)
-            ImGui::TextDisabled("%s", Contracts::Offered(m_campaign) > 0 ? "Contracts are on the ship's terminal in the ops room, or take the navigation map at the table."
-                                                                          : "The navigation map is at the table behind the cockpit.");
+            ImGui::TextColored(text, "%s", Contracts::Taken(m_campaign) > 0 ? "Plot a course." : "Accept a contract.");
         }
         else
         {

@@ -60,7 +60,11 @@ public:
         Valves,     // its valves on their manifold, and the plate with their line-up
         Beacon,     // a beacon's control box on its mast: its knobs, its switch, its plate and readout (Phase 6)
         Workshop,   // (not a site's: an outpost's workshop on its landing field, PredationGame's own -- FIX 769)
-        Drill       // samples' core drill set up on an outcrop: its motor switch, its feed lever, its barrel's latch (FIX 892)
+        Drill,      // samples' core drill set up on an outcrop: its motor switch, its feed lever, its barrel's latch (FIX 892)
+        Stores,     // (an outpost's stores, across its street; its shipyard, the far side of the ship; and a Workshop's and a
+        Shipyard,   // Laboratory's benches aboard: PredationGame's own too, its stands)
+        Fabricator,
+        Laboratory
     };
     // Whether something is one of a survey marker's parts worked by hand (its legs, their clamps, its switch, its stake): worked as
     // it stands, looked at and pressed -- no close-up (you, 2026-11-29; FIX 759).

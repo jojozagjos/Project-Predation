@@ -533,6 +533,72 @@ TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, w
     }
 }
 
+TEST_CASE("The stands at every outpost can be walked up to and stood at: nothing through them, nothing before them", "[ship][outpost]")
+{
+    const auto check = [](const std::string& where, bool kestrel, std::initializer_list<const ModelAsset*> models, const std::vector<Outpost::Layout::Building>& buildings)
+    {
+        for (const Outpost::Stand stand : {Outpost::Stand::Workshop, Outpost::Stand::Stores, Outpost::Stand::Shipyard})
+        {
+            INFO(where << ", stand " << static_cast<int>(stand));
+            const Outpost::StandPlace place = Outpost::PlaceOf(stand, kestrel);
+            const float yaw = glm::radians(place.yaw);
+            const glm::vec3 out{std::sin(yaw), 0.0f, std::cos(yaw)};
+            const glm::vec3 along{out.z, 0.0f, -out.x};
+            // The post and its head, and the ground two metres out from its screen for whoever is at it.
+            glm::vec3 low{1.0e9f};
+            glm::vec3 high{-1.0e9f};
+            for (const float side : {-0.55f, 0.55f})
+            {
+                for (const float ahead : {-0.2f, 2.0f})
+                {
+                    const glm::vec3 at = place.foot + along * side + out * ahead;
+                    low = glm::min(low, at);
+                    high = glm::max(high, at);
+                }
+            }
+            low.y += 0.2f;
+            high.y += 2.1f;
+            bool ground = false;
+            for (const ModelAsset* model : models)
+            {
+                for (const ModelPart& part : model->parts)
+                {
+                    const AABB bounds = part.shape == PartShape::Mesh ? part.mesh.ComputeBounds() : AABB{part.size * -0.5f, part.size * 0.5f};
+                    const glm::mat4 matrix = part.LocalMatrix();
+                    glm::vec3 lo{1.0e9f};
+                    glm::vec3 hi{-1.0e9f};
+                    for (int c = 0; c < 8; ++c)
+                    {
+                        const glm::vec3 corner{matrix * glm::vec4((c & 1) != 0 ? bounds.max.x : bounds.min.x, (c & 2) != 0 ? bounds.max.y : bounds.min.y,
+                                                                  (c & 4) != 0 ? bounds.max.z : bounds.min.z, 1.0f)};
+                        lo = glm::min(lo, corner);
+                        hi = glm::max(hi, corner);
+                    }
+                    const bool over = lo.x <= place.foot.x + 0.1f && hi.x >= place.foot.x - 0.1f && lo.z <= place.foot.z + 0.1f && hi.z >= place.foot.z - 0.1f;
+                    ground = ground || (over && std::abs(hi.y - place.foot.y) < 0.06f);
+                    if (lo.x < high.x && hi.x > low.x && lo.y < high.y && hi.y > low.y && lo.z < high.z && hi.z > low.z)
+                    {
+                        FAIL_CHECK(part.name << " is in the way: " << lo.x << " " << lo.y << " " << lo.z << " to " << hi.x << " " << hi.y << " " << hi.z);
+                    }
+                }
+            }
+            for (const Outpost::Layout::Building& building : buildings)
+            {
+                CHECK_FALSE((building.box.x < high.x && building.box.z > low.x && building.box.y < high.z && building.box.w > low.z));
+            }
+            CHECK(ground);
+        }
+    };
+    const ModelAsset solid = KestrelStation::Solid();
+    const ModelAsset dressing = KestrelStation::Dressing();
+    check("Kestrel", true, {&solid, &dressing}, {});
+    for (int i = 0; i < 40; ++i)
+    {
+        const Outpost::Layout layout = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f));
+        check("outpost " + std::to_string(i), false, {&layout.solid, &layout.dressing}, layout.buildings);
+    }
+}
+
 TEST_CASE("Every outpost but Kestrel is its own, planned the same from the same seed", "[ship][outpost]")
 {
     const glm::vec3 ground{0.4f};
@@ -1510,4 +1576,37 @@ TEST_CASE("Every screen in a later ship faces into a room, and her way in's cont
             }
         }
     }
+}
+
+TEST_CASE("Every slot of every ship has each module's room, and a screen on the benches worked at", "[ship]")
+{
+    for (const ShipKind& kind : kShipKinds)
+    {
+        const std::shared_ptr<const ModelAsset> rooms = Vehicles::Load(kind.interiorModel);
+        const std::shared_ptr<const ModelAsset> hull = Vehicles::Load(kind.hullModel);
+        REQUIRE(rooms != nullptr);
+        REQUIRE(hull != nullptr);
+        const auto has = [](const ModelAsset& model, const std::string& name)
+        { return std::any_of(model.parts.begin(), model.parts.end(), [&](const ModelPart& part) { return part.name.rfind(name, 0) == 0; }); };
+        for (int slot = 1; slot <= kind.slots; ++slot)
+        {
+            for (const char* key : {"drive", "sensors", "cargo", "medbay", "workshop", "lab", "armoury", "quarters"})
+            {
+                const std::string prefix = "slot" + std::to_string(slot) + "_" + key + "_";
+                INFO(kind.id << ", " << prefix);
+                CHECK(has(*rooms, prefix));
+                CHECK(has(*hull, prefix));
+            }
+            for (const char* bench : {"workshop", "lab"})
+            {
+                const std::string prefix = "slot" + std::to_string(slot) + "_" + bench + "_";
+                INFO(kind.id << ", " << prefix);
+                CHECK(has(*rooms, prefix + "bench_screen"));
+                CHECK(has(*rooms, prefix + "bench_case"));
+            }
+        }
+    }
+    const std::shared_ptr<const ModelAsset> shuttle = Vehicles::Load("shuttle");
+    REQUIRE(shuttle != nullptr);
+    CHECK(std::any_of(shuttle->parts.begin(), shuttle->parts.end(), [](const ModelPart& part) { return part.name == Shuttle::kLocker; }));
 }

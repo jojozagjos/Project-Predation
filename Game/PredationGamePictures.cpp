@@ -319,27 +319,15 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     {
         model->Make([key](ScreenModel& into) { RoomPicture(into, key); });
     }
-    else if (key == "lamp_cell" && tier < 2)
-    {
-        item("battery", glm::mat4(1.0f)); // (nothing more on the suit yet: the cell itself)
-    }
-    else if (key == "lamp_head" || key == "lamp_cell" || key == "plating" || key == "insulation" || key == "seals")
+    else if (key == "lamp" || key == "plating" || key == "insulation" || key == "seals")
     {
         SharedSuitAsset(); // (read here if it has not been: not from another thread)
-        model->Make([key, tier](ScreenModel& into) { SuitPicture(into, key, tier); });
+        model->Make([key, tier](ScreenModel& into) { SuitPicture(into, key == "lamp" ? "lamp_head" : key, tier); });
     }
     else if (key == "webbing")
     {
         SharedSuitAsset();
         model->Make([](ScreenModel& into) { BeltPicture(into); });
-    }
-    else if (key == "tracker")
-    {
-        item("objective_tracker", glm::mat4(1.0f));
-    }
-    else if (key == "motion")
-    {
-        item("motion_tracker", glm::mat4(1.0f));
     }
     else if (key == "travel" || key == "sensors")
     {
@@ -392,30 +380,6 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
                     model->Add(shuttle->BuildPartMesh(part), part.LocalMatrix(), lit ? kLit : kRest * grey, lit);
                 }
             }
-        }
-    }
-    else if (key == "locker")
-    {
-        // The cabin's locker, its door off: two shelves, and the armoury's kit on them.
-        model->Face({0.0f, 0.0f, 1.0f});
-        const glm::vec3 steel = Shown({0.2f, 0.23f, 0.26f});
-        const glm::vec3 dark = Shown({0.07f, 0.08f, 0.09f});
-        model->Add(Primitives::Box({0.84f, 1.1f, 0.03f}), glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -0.2f}), dark);
-        for (const float side : {-1.0f, 1.0f})
-        {
-            model->Add(Primitives::Box({0.03f, 1.1f, 0.42f}), glm::translate(glm::mat4(1.0f), {side * 0.42f, 0.0f, 0.0f}), steel);
-        }
-        for (const float shelf : {-0.54f, -0.17f, 0.2f, 0.54f})
-        {
-            model->Add(Primitives::Box({0.82f, 0.025f, 0.4f}), glm::translate(glm::mat4(1.0f), {0.0f, shelf, 0.0f}), steel);
-        }
-        const auto on = [](float x, float y, float z) { return glm::translate(glm::mat4(1.0f), {x, y, z}); };
-        item("medkit", on(-0.22f, -0.46f, 0.0f));
-        item("medkit", on(0.16f, -0.46f, 0.02f));
-        for (int i = 0; i < 5; ++i)
-        {
-            item("battery", on(-0.3f + static_cast<float>(i) * 0.15f, -0.065f, 0.03f));
-            item("flare", on(-0.3f + static_cast<float>(i) * 0.12f, 0.325f, 0.03f));
         }
     }
     if (!model->Making())

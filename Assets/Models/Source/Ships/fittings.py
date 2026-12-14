@@ -574,7 +574,168 @@ def module_workshop(pal, w):
         s.box("fab_work", (-0.06, 0.84, -0.55), (0.2, 0.97, -0.36), pal["bare"], bevel=0.02)
         s.box("fx_fab_lamp", (-0.45, 1.485, -0.6), (0.45, 1.505, -0.3), pal["glow_w"])
         s.box("fx_fab_light", (0.4, 1.7, -0.862), (0.46, 1.76, -0.845), pal["glow_a"])
+        bench_screen(pal, -0.15, 1.73, -0.85)
         kit.solid((-0.6, 0.0, -0.85), (0.6, 1.95, 0.0))
+
+
+def bench_screen(pal, x, y, z):
+    """A bench's own screen, on a face at z: its picture is the game's (PredationGameWorkshop.cpp), put where "bench_screen" is and facing
+    away from "bench_case"."""
+    w, h = 0.3, 0.3 * 608 / 1024
+    s.box("bench_case", (x - w - 0.03, y - h - 0.03, z - 0.03), (x + w + 0.03, y + h + 0.03, z), pal["casing"], bevel=0.008)
+    s.box("bench_screen", (x - w, y - h, z - 0.034), (x + w, y + h, z - 0.028), pal["dark"])
+
+
+def module_lab(pal, w):
+    """A laboratory: the bench with its microscope and sample racks, a cold cabinet, the analyser with its chamber and screen."""
+    b0, b1 = -w / 2 + 0.1, w / 2 - 1.85
+    n = max(3, int((b1 - b0) / 0.6))
+    s.box("lab_kick", (b0 + 0.02, 0.0, -0.55), (b1 - 0.02, 0.1, 0.0), pal["dark"])
+    s.box("lab_units", (b0, 0.09, -0.6), (b1, 0.87, 0.0), pal["enamel"])
+    s.box("lab_top", (b0 - 0.01, 0.86, -0.65), (b1 + 0.01, 0.9, 0.0), pal["bare"], bevel=0.006)
+    s.box("lab_splash", (b0, 0.9, -0.02), (b1, 1.3, 0.0), pal["enamel"])
+    for k in range(n):
+        a, c = b0 + (b1 - b0) * k / n, b0 + (b1 - b0) * (k + 1) / n
+        s.box("lab_door", (a + 0.012, 0.13, -0.615), (c - 0.012, 0.83, -0.598), pal["enamel"], bevel=0.005)
+        s.box("lab_pull", (c - 0.2, 0.74, -0.635), (c - 0.06, 0.755, -0.612), pal["bare"])
+    x = b0 + 0.42  # the microscope
+    s.box("scope_foot", (x - 0.1, 0.9, -0.44), (x + 0.1, 0.93, -0.2), pal["dark"], bevel=0.008)
+    s.box("scope_arm", (x - 0.035, 0.92, -0.26), (x + 0.035, 1.2, -0.2), pal["enamel"], bevel=0.012)
+    s.box("scope_neck", (x - 0.035, 1.15, -0.38), (x + 0.035, 1.22, -0.2), pal["enamel"], bevel=0.012)
+    s.box("scope_stage", (x - 0.08, 1.0, -0.42), (x + 0.08, 1.015, -0.24), pal["dark"])
+    s.cyl("scope_turret", (x, 1.12, -0.35), 0.035, 0.06, "y", pal["bare"], segments=14)
+    s.cyl("scope_lens", (x, 1.06, -0.35), 0.014, 0.07, "y", pal["bare"], segments=10)
+    hullkit.pipe([(x, 1.2, -0.33), (x, 1.3, -0.38), (x, 1.36, -0.46)], 0.022, pal["dark"], "scope_tube", 10)
+    for sx in (-0.11, 0.11):
+        s.cyl("scope_knob", (x + sx * 0.5, 0.98, -0.23), 0.025, 0.035, "x", pal["dark"], segments=12)
+    s.box("fx_scope_lamp", (x - 0.02, 0.985, -0.37), (x + 0.02, 0.998, -0.33), pal["glow_w"])
+    x = b0 + 0.95  # racks of sample tubes
+    for r in range(2):
+        z = -0.18 - r * 0.16
+        for y in (0.925, 0.985):
+            s.box("tube_rack", (x - 0.14, y, z - 0.035), (x + 0.14, y + 0.008, z + 0.035), pal["frame"])
+        for dx in (-0.138, 0.13):
+            s.box("tube_rack_end", (x + dx, 0.9, z - 0.035), (x + dx + 0.008, 1.0, z + 0.035), pal["frame"])
+        for k in range(6):
+            if (k * 5 + r * 3) % 7 != 3:
+                s.cyl("tube", (x - 0.11 + k * 0.044, 0.965, z), 0.011, 0.11, "y", pal[("glow_b", "copper", "sheet", "crate_b")[(k + r) % 4]] if (k + r) % 4 else pal["green"], segments=10)
+                s.cyl("tube_cap", (x - 0.11 + k * 0.044, 1.027, z), 0.013, 0.016, "y", pal["dark"], segments=10)
+    s.box("lab_shelf", (b0 + 0.05, 1.52, -0.28), (b1 - 0.05, 1.55, 0.0), pal["frame"])
+    s.box("fx_lab_lamp", (b0 + 0.2, 1.505, -0.2), (b1 - 0.2, 1.52, -0.14), pal["glow_w"])
+    k, x = 0, b0 + 0.16
+    while x < b1 - 0.16:  # jars and boxes along the shelf
+        if k % 3 == 2:
+            s.box("lab_box", (x - 0.07, 1.55, -0.22), (x + 0.09, 1.69, -0.05), pal["crate_b" if k % 2 else "casing"], bevel=0.008)
+        else:
+            s.cyl("lab_jar", (x, 1.63, -0.14), 0.05, 0.16, "y", pal["sheet" if k % 2 else "bare"], segments=14, bevel=0.006)
+            s.cyl("lab_jar_lid", (x, 1.72, -0.14), 0.052, 0.025, "y", pal["dark"], segments=14)
+        x += 0.19
+        k += 1
+    kit.solid((b0, 0.0, -0.65), (b1, 0.9, 0.0))
+    c = (b1 + w / 2 - 1.3) / 2  # the cold cabinet, its samples lit behind its glass
+    s.box("cold_case", (c - 0.25, 0.0, -0.55), (c + 0.25, 2.0, 0.0), pal["enamel"], bevel=0.015)
+    s.box("cold_inside", (c - 0.2, 0.5, -0.556), (c + 0.2, 1.8, -0.5), pal["dark"])
+    for y in (0.75, 1.05, 1.35, 1.62):
+        s.box("cold_shelf", (c - 0.19, y, -0.57), (c + 0.19, y + 0.012, -0.55), pal["bare"])
+        for j in range(5):
+            if (j + int(y * 10)) % 4:
+                s.cyl("cold_vial", (c - 0.15 + j * 0.075, y + 0.06, -0.565), 0.02, 0.09, "y", pal["green" if j % 2 else "sheet"], segments=8)
+    s.box("fx_cold_lamp", (c - 0.18, 1.76, -0.57), (c + 0.18, 1.785, -0.552), pal["glow_w"])
+    for lo, hi in (((c - 0.22, 0.47), (c - 0.19, 1.83)), ((c + 0.19, 0.47), (c + 0.22, 1.83)), ((c - 0.22, 0.46), (c + 0.22, 0.5)), ((c - 0.22, 1.8), (c + 0.22, 1.84))):
+        s.box("cold_frame", (lo[0], lo[1], -0.6), (hi[0], hi[1], -0.55), pal["bare"])
+    s.cyl("cold_handle", (c - 0.2, 1.15, -0.625), 0.011, 0.3, "y", pal["bare"], segments=8)
+    kit.solid((c - 0.25, 0.0, -0.6), (c + 0.25, 2.0, 0.0))
+    with at(w / 2 - 0.7, 0.0):  # the analyser
+        s.box("analyser_body", (-0.6, 0.0, -0.8), (0.6, 1.0, 0.0), pal["casing"], bevel=0.02)
+        s.box("analyser_head", (-0.6, 1.42, -0.8), (0.6, 1.98, 0.0), pal["casing"], bevel=0.02)
+        s.box("analyser_back", (-0.58, 0.98, -0.2), (0.58, 1.44, 0.0), pal["dark"])
+        for sx in (-0.6, 0.5):
+            s.box("analyser_side", (sx, 0.98, -0.8), (sx + 0.1, 1.44, 0.0), pal["casing"])
+        s.cyl("analyser_stage", (0.0, 1.02, -0.48), 0.2, 0.05, "y", pal["bare"], segments=28)
+        s.cyl("analyser_dish", (0.0, 1.05, -0.48), 0.09, 0.02, "y", pal["sheet"], segments=20)
+        s.cyl("analyser_gun", (0.0, 1.36, -0.48), 0.06, 0.14, "y", pal["bare"], segments=18, radius2=0.03)
+        for dx in (-0.2, 0.2):
+            s.cyl("analyser_arm", (dx, 1.22, -0.48), 0.018, 0.44, "y", pal["bare"], segments=10)
+        s.box("fx_analyser_lamp", (-0.42, 1.405, -0.7), (0.42, 1.418, -0.6), pal["glow_b"])
+        s.box("analyser_drawer", (-0.45, 0.35, -0.815), (0.45, 0.62, -0.79), pal["frame"], bevel=0.008)
+        s.box("analyser_pull", (-0.12, 0.53, -0.84), (0.12, 0.555, -0.81), pal["bare"])
+        for j in range(5):
+            s.box("analyser_vent", (-0.45, 0.1 + j * 0.04, -0.806), (0.45, 0.115 + j * 0.04, -0.798), pal["dark"])
+        bench_screen(pal, 0.0, 1.71, -0.8)
+        s.box("fx_analyser_light", (0.45, 1.69, -0.81), (0.5, 1.74, -0.798), pal["glow_b"])
+        kit.solid((-0.6, 0.0, -0.8), (0.6, 1.98, 0.0))
+
+
+def module_armoury(pal, w):
+    """A gun room: long guns upright in a barred rack, sidearms on a board, ammunition on the shelves and a bench to work at."""
+    r0, r1 = -w / 2 + 0.1, -w / 2 + 2.2
+    s.box("rack_plinth", (r0, 0.0, -0.46), (r1, 0.14, 0.0), pal["dark"])
+    s.box("rack_back", (r0, 0.12, -0.05), (r1, 2.1, 0.0), pal["frame"])
+    s.box("rack_head", (r0, 2.0, -0.46), (r1, 2.1, 0.0), pal["frame"], bevel=0.01)
+    for x in (r0, r1 - 0.05):
+        s.box("rack_side", (x, 0.12, -0.46), (x + 0.05, 2.04, 0.0), pal["frame"])
+    s.box("rack_butts", (r0 + 0.05, 0.14, -0.34), (r1 - 0.05, 0.2, -0.05), pal["seat"])
+    s.box("rack_barrels", (r0 + 0.05, 1.0, -0.2), (r1 - 0.05, 1.05, -0.05), pal["seat"])
+    n = 7
+    for k in range(n):
+        if k == 4:  # (one out)
+            continue
+        x = r0 + 0.2 + (r1 - r0 - 0.4) * k / (n - 1)
+        kit.slab("gun_stock", [(x - 0.02, 0.2, -0.29), (x - 0.02, 0.2, -0.15), (x - 0.02, 0.5, -0.17), (x - 0.02, 0.5, -0.25)],
+                 [(x + 0.02, 0.2, -0.29), (x + 0.02, 0.2, -0.15), (x + 0.02, 0.5, -0.17), (x + 0.02, 0.5, -0.25)], pal["dark"])
+        s.box("gun_receiver", (x - 0.024, 0.49, -0.26), (x + 0.024, 0.8, -0.16), pal["casing"], bevel=0.006)
+        s.box("gun_magazine", (x - 0.015, 0.62, -0.4), (x + 0.015, 0.7, -0.25), pal["dark"], bevel=0.004)
+        s.box("gun_grip", (x - 0.016, 0.5, -0.36), (x + 0.016, 0.55, -0.25), pal["seat"], bevel=0.004)
+        s.box("gun_guard", (x - 0.022, 0.79, -0.24), (x + 0.022, 1.06, -0.17), pal["dark"], bevel=0.005)
+        s.cyl("gun_barrel", (x, 1.17, -0.2), 0.011, 0.26, "y", pal["bare"], segments=10)
+    for y in (0.75, 1.3):  # the bar across them, and its lock
+        s.cyl("rack_bar", ((r0 + r1) / 2, y, -0.45), 0.014, r1 - r0 - 0.06, "x", pal["rail"], segments=10)
+    s.box("rack_lock", ((r0 + r1) / 2 - 0.05, 0.69, -0.49), ((r0 + r1) / 2 + 0.05, 0.81, -0.43), pal["trim"], bevel=0.01)
+    for k in range(5):  # sidearms over them
+        x = r0 + 0.28 + (r1 - r0 - 0.56) * k / 4
+        s.box("pistol_peg", (x - 0.01, 1.62, -0.12), (x + 0.01, 1.64, -0.04), pal["bare"])
+        s.box("pistol_slide", (x - 0.09, 1.64, -0.1), (x + 0.1, 1.68, -0.07), pal["dark"], bevel=0.004)
+        s.box("pistol_grip", (x + 0.04, 1.54, -0.1), (x + 0.085, 1.65, -0.072), pal["seat"], bevel=0.004)
+    s.box("fx_rack_lamp", (r0 + 0.2, 1.985, -0.36), (r1 - 0.2, 2.0, -0.3), pal["glow_w"])
+    kit.solid((r0, 0.0, -0.48), (r1, 2.1, 0.0))
+    half = w / 2 - 0.1 - (r1 + 0.1)
+    with at(r1 + 0.1 + half / 2, 0.0):
+        s.box("gun_bench", (-half / 2, 0.86, -0.6), (half / 2, 0.91, 0.0), pal["top"], bevel=0.01)
+        for x in (-half / 2 + 0.03, half / 2 - 0.09):
+            s.box("bench_frame", (x, 0.0, -0.56), (x + 0.06, 0.87, -0.04), pal["frame"], bevel=0.008)
+        for y in (0.12, 0.48):
+            s.box("ammo_shelf", (-half / 2 + 0.05, y, -0.54), (half / 2 - 0.05, y + 0.03, -0.04), pal["frame"])
+            for k in range(int((half - 0.2) / 0.28)):
+                x = -half / 2 + 0.12 + k * 0.28
+                tall = 0.2 if (k + int(y * 10)) % 3 else 0.26
+                s.box("ammo_can", (x, y + 0.029, -0.46), (x + 0.24, y + 0.03 + tall, -0.1), pal["crate"], bevel=0.01)
+                s.box("ammo_can_band", (x + 0.02, y + 0.07, -0.465), (x + 0.22, y + 0.11, -0.455), pal["trim"])
+                s.box("ammo_can_latch", (x + 0.1, y + tall - 0.03, -0.475), (x + 0.14, y + 0.02 + tall, -0.455), pal["bare"])
+        s.box("gun_mat", (-0.4, 0.909, -0.5), (0.3, 0.915, -0.15), pal["seat"])
+        s.box("gun_receiver", (-0.2, 0.915, -0.36), (0.1, 0.955, -0.28), pal["casing"], bevel=0.006)
+        s.cyl("gun_barrel", (-0.18, 0.925, -0.2), 0.011, 0.36, "x", pal["bare"], segments=10)
+        s.cyl("oil_tin", (half / 2 - 0.2, 0.97, -0.16), 0.045, 0.12, "y", pal["red"], segments=14, bevel=0.006)
+        s.cyl("oil_spout", (half / 2 - 0.2, 1.06, -0.16), 0.01, 0.07, "y", pal["bare"], segments=8)
+        s.box("ammo_cabinet", (-half / 2, 1.35, -0.32), (half / 2, 2.1, 0.0), pal["furniture"], bevel=0.012)
+        m = max(2, int(round(half / 0.55)))
+        for k in range(m):
+            a, c = -half / 2 + half * k / m, -half / 2 + half * (k + 1) / m
+            s.box("cabinet_door", (a + 0.012, 1.38, -0.335), (c - 0.012, 2.07, -0.318), pal["furniture"], bevel=0.006)
+            s.box("cabinet_mark", ((a + c) / 2 - 0.09, 1.9, -0.34), ((a + c) / 2 + 0.09, 1.96, -0.333), pal["trim"])
+            s.box("cabinet_pull", (c - 0.09, 1.62, -0.355), (c - 0.065, 1.78, -0.332), pal["bare"])
+        kit.solid((-half / 2, 0.0, -0.6), (half / 2, 0.91, 0.0))
+        kit.solid((-half / 2, 1.35, -0.34), (half / 2, 2.1, 0.0))
+
+
+def module_quarters(pal, w):
+    """Crew quarters: two bunks, lockers, a desk."""
+    with at(-w / 2 + 1.15, 0.0):
+        bunks(pal)
+    rest = w - 2.35
+    with at(-w / 2 + 2.3 + 0.44, 0.0):
+        lockers(pal, 2, 0.42)
+    with at(w / 2 - (rest - 0.9) / 2 - 0.05, 0.0):
+        desk(pal, min(rest - 1.0, 1.2))
 
 
 def module_empty(pal, w):
@@ -591,7 +752,8 @@ def module_empty(pal, w):
         s.cyl("line_cap", (x, 1.25, -0.16), 0.075 if k % 2 else 0.06, 0.04, "z", pal["trim"] if k % 2 else pal["bare"], segments=14)
 
 
-ROOMS = dict(drive=module_drive, sensors=module_sensors, cargo=module_cargo, medbay=module_medbay, workshop=module_workshop, empty=module_empty)
+ROOMS = dict(drive=module_drive, sensors=module_sensors, cargo=module_cargo, medbay=module_medbay, workshop=module_workshop, lab=module_lab,
+             armoury=module_armoury, quarters=module_quarters, empty=module_empty)
 
 
 def slot(n, r, back, pal):
@@ -671,3 +833,37 @@ def outside(n, sg, x, z, hm, length=2.9):
         bx("arm_rest", 0.03, 0.13, 0.8, 1.0, -0.1, 0.1, "dark")
         bx("arm_lamp", 0.04, 0.14, 1.56, 1.7, h - 0.35, h - 0.1, "dark", 0.01)
         bx("fx_arm_lamp", 0.13, 0.15, 1.58, 1.68, h - 0.33, h - 0.12, "white")
+    with fitted(n, "lab"):  # a sample lock, its round door bolted shut, and the filters its air goes out through
+        frame("bare")
+        bx("lab_panel", -0.02, 0.03, 0.6, 1.7, -h + 0.1, h - 0.1, "lettering")
+        c = -h + 0.85
+        s.cyl("lock_ring", (sg * (x + 0.06), 1.15, z + c), 0.5, 0.12, "x", hm["dark"], segments=32)
+        s.cyl("lock_door", (sg * (x + 0.1), 1.15, z + c), 0.4, 0.14, "x", hm["primary"], segments=32, bevel=0.03)
+        for k in range(8):
+            a = math.radians(45 * k + 22.5)
+            s.cyl("lock_bolt", (sg * (x + 0.13), 1.15 + 0.45 * math.sin(a), z + c + 0.45 * math.cos(a)), 0.035, 0.05, "x", hm["bare"], segments=8)
+        bx("lock_handle", 0.16, 0.2, 1.11, 1.19, c - 0.22, c + 0.22, "accent", 0.01)
+        for k in range(2):
+            a = -h + 1.6 + k * (length - 1.85) / 2
+            bx("filter_case", 0.0, 0.16, 0.72, 1.58, a, a + (length - 1.85) / 2 - 0.08, "secondary", 0.02)
+            for j in range(5):
+                bx("filter_vent", 0.155, 0.168, 0.82 + j * 0.14, 0.88 + j * 0.14, a + 0.06, a + (length - 1.85) / 2 - 0.14, "dark")
+    with fitted(n, "armoury"):  # armour bolted over it, in three plates, hazard stripes along its foot
+        for k in range(3):
+            a = -h + length * k / 3
+            faired("armour_plate", 0.14, 0.62, 1.82, a + 0.02, a + length / 3 - 0.02, "secondary", 0.09)
+            for y in (0.82, 1.62):
+                for zz in (a + 0.18, a + length / 3 - 0.18):
+                    s.cyl("armour_bolt", (sg * (x + 0.145), y, z + zz), 0.035, 0.04, "x", hm["bare"], segments=8)
+            bx("armour_rib", 0.1, 0.18, 1.0, 1.44, a + length / 6 - 0.05, a + length / 6 + 0.05, "primary", 0.015)
+        bx("armour_sill", -0.02, 0.07, 0.48, 0.6, -h, h, "dark", 0.01)
+        for k in range(int(length / 0.4)):
+            bx("armour_stripe", 0.06, 0.078, 0.5, 0.58, -h + 0.1 + k * 0.4, -h + 0.28 + k * 0.4, "hazard_y")
+    with fitted(n, "quarters"):  # windows, lit
+        frame()
+        bx("cabin_panel", -0.02, 0.03, 0.6, 1.7, -h + 0.08, h - 0.08, "primary")
+        for k in range(3):
+            c = -h + length * (k + 0.5) / 3
+            bx("cabin_frame", 0.0, 0.08, 0.92, 1.5, c - 0.34, c + 0.34, "bare", 0.03)
+            bx("fx_cabin_window", 0.075, 0.09, 1.0, 1.42, c - 0.26, c + 0.26, "glass_lit")
+            bx("cabin_shade", 0.05, 0.13, 1.5, 1.56, c - 0.36, c + 0.36, "dark", 0.01)

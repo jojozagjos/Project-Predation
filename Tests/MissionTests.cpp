@@ -305,7 +305,7 @@ TEST_CASE("A launch counts down and can be held; when the shuttle goes, it is ov
     REQUIRE(MissionRules::ToggleLaunch(state));
     CHECK(state.launchIn == MissionSpec::kLaunchSeconds);
     bool launched = false;
-    for (int i = 0; i < 25 && !launched; ++i)
+    for (int i = 0; i < static_cast<int>(MissionSpec::kLaunchSeconds) + 5 && !launched; ++i)
     {
         launched = MissionRules::Tick(state, plan, 1.0f, false).launched;
     }
@@ -2524,4 +2524,27 @@ TEST_CASE("Survey ground is now and then a beacon or samples instead of readings
     CHECK(kinds[0] > kinds[1]);
     CHECK(kinds[1] > 0);
     CHECK(kinds[2] > 0);
+}
+
+TEST_CASE("Salvage stands in a building of about half the sites, the same every time, never where the work is", "[mission]")
+{
+    int with = 0;
+    constexpr int kSites = 60;
+    for (uint32_t seed = 1; seed <= kSites; ++seed)
+    {
+        const SitePlan site = SitePlan::Generate(seed);
+        glm::vec3 at{0.0f};
+        if (!MissionPlan::Salvage(site, seed, 0, at))
+        {
+            continue;
+        }
+        ++with;
+        glm::vec3 again{0.0f};
+        REQUIRE(MissionPlan::Salvage(site, seed, 0, again));
+        CHECK(again == at);
+        CHECK(site.InBuilding({at.x, at.z}, 0.0f));
+    }
+    INFO(with << " of " << kSites);
+    CHECK(with > kSites / 5);
+    CHECK(with < kSites * 2 / 3);
 }

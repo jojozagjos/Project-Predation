@@ -29,6 +29,9 @@ SuitRatings SuitRatings::For(int insulation, int seals, int plating, bool worn, 
     ratings.sealing = kSeals[tier(seals)];
     ratings.dose = kShield[tier(insulation)] * kShield[tier(seals)] * fit[SuitFit::Radiation];
     ratings.hits = kHits[tier(plating)] * fit[SuitFit::Hits];
+    ratings.burns = insulation >= 3 ? 0.5f : 1.0f;
+    ratings.bottle = seals >= 3;
+    ratings.saves = plating >= 3;
     return ratings;
 }
 
@@ -101,6 +104,11 @@ SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const S
     if (exposed && leaking > 0.0f)
     {
         suit.air = std::max(suit.air - leaking * seconds, 0.0f);
+        if (suit.air <= 0.0f && ratings.bottle && !suit.bottled)
+        {
+            suit.bottled = true;
+            suit.air = 0.5f;
+        }
         if (out.toxic)
         {
             worst(4.0f * (ratings.worn ? suit.breach : 1.0f), "toxic air");
