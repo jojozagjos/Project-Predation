@@ -467,6 +467,7 @@ bool Application::InitSubsystems(const CommandLine& commandLine)
     {
         return false;
     }
+    SetHeldPulse([](void* context) { static_cast<Renderer*>(context)->ShowAgain(); }, &m_renderer);
     m_renderer.SetBgfxStatsOverlay(cv_bgfxStats.Get());
     cv_vsync.OnChange([this](CVarBase&) { m_renderer.SetVSync(cv_vsync.Get()); });
     // The display, as it is changed rather than at the next start: a setting that only applies after a
@@ -582,6 +583,7 @@ void Application::ShutdownSubsystems()
     m_meshes.Shutdown();
     m_textures.Shutdown();
     m_shaders.Shutdown();
+    SetHeldPulse(nullptr, nullptr);
     m_renderer.Shutdown();
     m_window.Destroy();
     if (m_sdlInitialized)

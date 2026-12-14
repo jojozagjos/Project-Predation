@@ -683,6 +683,22 @@ bool VehicleProp::Aboard(const glm::vec3& point) const
     return local.x > lo.x && local.x < hi.x && local.y > lo.y && local.y < hi.y && local.z > lo.z && local.z < hi.z;
 }
 
+void VehicleProp::Repaint(Scene& scene, const glm::vec3& from, const glm::vec3& to)
+{
+    if (m_model == nullptr || m_merged)
+    {
+        return;
+    }
+    for (size_t i = 0; i < m_parts.size() && i < m_model->parts.size(); ++i)
+    {
+        MeshRenderer* renderer = scene.GetMeshRenderer(m_parts[i]);
+        if (renderer != nullptr && glm::all(glm::lessThan(glm::abs(m_model->parts[i].color - from), glm::vec3(0.004f))))
+        {
+            renderer->material.baseColor = to;
+        }
+    }
+}
+
 void VehicleProp::SetWeathering(Scene& scene, float weathering)
 {
     for (const Entity part : m_parts)

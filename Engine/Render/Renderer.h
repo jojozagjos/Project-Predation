@@ -127,6 +127,10 @@ public:
 
     void BeginFrame();
     void EndFrame();
+    // The last picture shown again, if none has been for a while: for long work between two frames (LoadingPulse). On a laptop whose
+    // screen is on one graphics chip and whose drawing is done on another, two seconds or so with nothing shown put the drawing one to
+    // sleep, and the next picture then waited on it for up to a minute, the game frozen (2026-12-14). Nothing while a frame is being drawn.
+    void ShowAgain();
 
     // The screenshot is written as PNG by the bgfx callback when the frame completes.
     void RequestScreenshot(const std::filesystem::path& pngPath);

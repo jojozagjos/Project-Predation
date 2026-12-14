@@ -123,7 +123,7 @@ void PredationGame::RegisterShipCommands()
                                                 m_app->GetConsole().PrintError("Usage, on the host with a campaign open: ship_kind <id>, one of" + ids);
                                                 return;
                                             }
-                                            m_campaign.ship = args[1];
+                                            Armoury::TakeShip(m_campaign, args[1], FindShipKind(args[1])->slots);
                                             CampaignChanged();
                                         });
     m_app->GetConsole().SetCompleter("ship_kind",
@@ -158,11 +158,16 @@ void PredationGame::RegisterShipCommands()
                                                                                std::to_string(slots) + "> <empty or one of" + keys + ">");
                                                 return;
                                             }
-                                            if (static_cast<int>(m_campaign.modules.size()) < slots)
+                                            if (empty)
                                             {
-                                                m_campaign.modules.resize(static_cast<size_t>(slots));
+                                                Armoury::TakeOut(m_campaign, slot - 1);
                                             }
-                                            m_campaign.modules[static_cast<size_t>(slot - 1)] = empty ? std::string() : args[2];
+                                            else
+                                            {
+                                                int& owned = m_campaign.ownedModules[args[2]];
+                                                owned = std::max(owned, m_campaign.Modules(args[2]) + 1);
+                                                Armoury::PutIn(m_campaign, slots, slot - 1, args[2]);
+                                            }
                                             CampaignChanged();
                                         });
     // The way in opened or shut, as its control does (on the ground only): ship_door <0|1>.

@@ -6,7 +6,8 @@ Debug tooling is a first-class part of the engine. This page lists what exists a
 
 | Key | Action | Binding name in `input.json` |
 |---|---|---|
-| F3 | Toggle the debug overlay | `debug_overlay` |
+| F3 | Open or close the tools menu | `debug_overlay` |
+| F4 | While it is open: the mouse for the menu, or back to the game | `tools_mouse` |
 | ` (grave) | Toggle the developer console | `console` |
 | F12 | Save a screenshot to the user Screenshots folder | `screenshot` |
 | Right mouse (hold) | Look around with the fly camera | `look` |
@@ -14,20 +15,22 @@ Debug tooling is a first-class part of the engine. This page lists what exists a
 
 Hotkeys work even while the console or an ImGui window has focus.
 
-## F3 overlay
+## F3: the tools menu
 
-Top-left panel with:
+A line top left (frames a second, the processor's and the graphics card's time, a graph of the last frames) and one window of pages
+(`Game/PredationGameTools.cpp`). `tools <page>` in the console opens it at one.
 
-- FPS, average and last frame time, a 240-frame history graph
-- CPU main thread time, GPU frame time and bgfx CPU time from bgfx's timers
-- Per-phase CPU timings: Events, FixedUpdate, Update, Render, ImGui, Present
-- Fixed step rate, steps taken this frame, and whether time was dropped
-- Renderer backend, resolution, vsync, draw calls, views, GPU memory
-- Process working set and private memory
-- Entity count and debug line count
-- Debug category checkboxes
+- **Light**: time of day, the sun, the sky's light, lamps, the torch, each kind of shadow, fog.
+- **Picture**: exposure, glow, grain, the visor, how much detail is drawn.
+- **World**: go anywhere, build a test site of any kind, weather.
+- **Cheats**: items, credits, ships, refits, modules, the ship's paint.
+- **Creatures**, **Mission**, **Player**, **Sound**, **Network**: the state of each, and what can be changed.
+- **Show**: what is drawn over the world to see how it works (the debug categories).
+- **Speed**: what each part of a frame takes, draw calls, memory.
+- **Settings**: every setting there is, with a search.
 
-Systems added later add their own rows (physics, AI, animation, network, audio).
+A setting changed from what it starts as is in orange, with an x to put it back. The window keeps its place and size as parts of the
+picture, so it stays in view however the game's window is resized.
 
 ## Console
 

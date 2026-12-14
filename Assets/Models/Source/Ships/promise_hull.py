@@ -304,9 +304,8 @@ for sgn in (-1.0, 1.0):
     # On the band along the bay's top, reading bow to stern on either side.
     zmid = 11.5
     s.text("name", "HALLORAN'S PROMISE", (x + sgn * 0.004, 4.08, zmid), yaw, 0.55, lettering)
-    # Her registry and her maker's mark at the bow; the contractor's name she works under over the belt.
+    # Her registry and her maker's mark at the bow.
     s.text("registry", "MV  BH9-0417", (sgn * 3.92, 0.3, -14.6), yaw, 0.22, lettering)
-    s.text("contractor", "CIRRA CONTRACT HAULAGE", (sgn * 3.93, 0.75, -2.0), yaw, 0.2, lettering)
     s.text("stencil", "NO STEP", (sgn * 3.93, 2.4, 21.5), yaw, 0.12, lettering)
 
 glb, blend = s.args()[0], s.args()[1]

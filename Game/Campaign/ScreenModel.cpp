@@ -23,11 +23,9 @@ namespace
 constexpr int kFine = 2;
 // How fine a thing is kept, as a share of what the picture shows of it: about a dot.
 constexpr float kGrain = 1.0f / 170.0f;
-// Tipped towards the eye: seen from a little above.
-constexpr float kTip = 0.32f;
 } // namespace
 
-void ScreenModel::Add(const MeshData& mesh, const glm::mat4& place, const glm::vec3& colour, bool lit)
+void ScreenModel::Add(const MeshData& mesh, const glm::mat4& place, const glm::vec3& colour, bool lit, int paint)
 {
     const uint32_t first = static_cast<uint32_t>(m_body->corners.size());
     const glm::mat3 turn = glm::inverseTranspose(glm::mat3(place));
@@ -38,7 +36,7 @@ void ScreenModel::Add(const MeshData& mesh, const glm::mat4& place, const glm::v
                                 static_cast<float>((vertex.color >> 16) & 0xFFu) / 255.0f};
         const glm::vec3 normal = turn * vertex.normal;
         const float length = glm::length(normal);
-        m_body->corners.push_back({glm::vec3(place * glm::vec4(vertex.position, 1.0f)), length > 1e-6f ? normal / length : glm::vec3(0.0f, 1.0f, 0.0f), colour * painted, lit});
+        m_body->corners.push_back({glm::vec3(place * glm::vec4(vertex.position, 1.0f)), length > 1e-6f ? normal / length : glm::vec3(0.0f, 1.0f, 0.0f), (paint > 0 ? glm::vec3(1.0f) : colour) * painted, static_cast<uint8_t>(paint), lit});
     }
     m_body->indices.reserve(m_body->indices.size() + mesh.indices.size());
     for (const uint32_t index : mesh.indices)
@@ -53,6 +51,13 @@ void ScreenModel::Face(const glm::vec3& out)
     m_body->facing = std::atan2(-out.x, out.z);
 }
 
+void ScreenModel::Still(float turn, float tip)
+{
+    m_body->still = true;
+    m_body->facing = turn;
+    m_body->tip = tip;
+}
+
 void ScreenModel::Finish()
 {
     m_nothing = m_body->indices.empty();
@@ -60,6 +65,74 @@ void ScreenModel::Finish()
     {
         m_made = std::async(std::launch::async, [body = m_body] { Simplify(*body); });
     }
+}
+
+void ScreenModel::Make(std::function<void(ScreenModel&)> add)
+{
+    m_nothing = false; // (found out when it is made)
+    m_made = std::async(std::launch::async,
+                        [body = m_body, add = std::move(add)]
+                        {
+                            ScreenModel into;
+                            into.m_body = body;
+                            add(into);
+                            if (!body->indices.empty())
+                            {
+                                Simplify(*body);
+                            }
+                        });
+}
+
+bool ScreenModel::Ready() const
+{
+    if (m_made.valid())
+    {
+        if (m_made.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        {
+            return false;
+        }
+        m_made.get();
+        m_nothing = m_body->indices.empty();
+    }
+    return true;
+}
+
+void ScreenModel::Restart() const
+{
+    m_painting = {};
+    m_stale = m_next.valid();
+}
+
+bool ScreenModel::Where(const glm::vec3& point, int wide, int high, float& x, float& y) const
+{
+    if (!Ready() || m_nothing)
+    {
+        return false;
+    }
+    const View view = ViewOf(*m_body, wide, high, 0.0f);
+    const glm::vec3 p = view.Turned(point - view.centre);
+    x = static_cast<float>(wide) * 0.5f + p.x * view.scale;
+    y = static_cast<float>(high) * 0.5f - p.y * view.scale;
+    return true;
+}
+
+glm::vec3 ScreenModel::View::Turned(const glm::vec3& p) const
+{
+    const glm::vec3 r{p.x * c + p.z * s, p.y, p.z * c - p.x * s};
+    return glm::vec3(r.x, r.y * ct - r.z * st, r.y * st + r.z * ct); // (z towards the eye)
+}
+
+ScreenModel::View ScreenModel::ViewOf(const Body& body, int wide, int high, float turn)
+{
+    const float turned = body.still ? body.facing : body.sided ? body.facing + std::sin(turn * 0.8f) * 1.15f : turn;
+    View view;
+    view.centre = body.centre;
+    view.c = std::cos(turned);
+    view.s = std::sin(turned);
+    view.ct = std::cos(body.tip);
+    view.st = std::sin(body.tip);
+    view.scale = std::min(static_cast<float>(wide) * 0.5f / body.across, static_cast<float>(high) * 0.5f / body.tall) * 0.96f;
+    return view;
 }
 
 void ScreenModel::Simplify(Body& body)
@@ -79,26 +152,47 @@ void ScreenModel::Simplify(Body& body)
             }
         }
     }
-    const bool lit = low[1].x <= high[1].x;
+    const bool lit = low[1].x <= high[1].x && !body.still;
     const float whole = glm::length(high[0] - low[0]) * 0.5f;
     body.centre = (low[0] + high[0]) * 0.5f;
-    body.reach = whole;
+    // All of it, however it is turned: to either side as far as it goes round its upright, up and down its height as it is tipped.
+    body.across = 0.0f;
+    body.tall = 0.0f;
+    const float ct = std::cos(body.tip);
+    const float st = std::sin(body.tip);
+    const float cf = std::cos(body.facing);
+    const float sf = std::sin(body.facing);
+    for (const uint32_t index : body.indices)
+    {
+        const glm::vec3 p = body.corners[index].position - body.centre;
+        const float round = std::sqrt(p.x * p.x + p.z * p.z);
+        body.across = std::max(body.across, body.still ? std::abs(p.x * cf + p.z * sf) : round);
+        body.tall = std::max(body.tall, body.still ? std::abs(p.y * ct - (p.z * cf - p.x * sf) * st) : std::abs(p.y) * ct + round * st);
+    }
+    body.across = std::max(body.across, 1.0e-4f);
+    body.tall = std::max(body.tall, 1.0e-4f);
+    float reach = std::max(body.across, body.tall);
     if (lit)
     {
         // (Never so close that what it is on cannot be told: a quarter of the thing at least.)
         const float part = glm::length(high[1] - low[1]) * 0.5f;
-        body.reach = std::clamp(part * 1.35f, whole * 0.27f, whole);
+        reach = std::clamp(part * 1.35f, whole * 0.27f, whole);
+        body.across = std::min(body.across, reach);
+        body.tall = std::min(body.tall, reach);
         const glm::vec2 off{(low[1].x + high[1].x - low[0].x - high[0].x) * 0.5f, (low[1].z + high[1].z - low[0].z - high[0].z) * 0.5f};
-        body.sided = glm::length(off) > part * 0.6f;
-        body.facing = std::atan2(-off.x, off.y);
+        if (!body.sided) // (unless it has been said which way: Face)
+        {
+            body.sided = glm::length(off) > part * 0.6f;
+            body.facing = std::atan2(-off.x, off.y);
+        }
         // It turns about its own upright where all of the thing shows, and about what is lit close to.
-        const float near = std::clamp(1.0f - body.reach / whole, 0.0f, 1.0f);
+        const float near = std::clamp(1.0f - reach / whole, 0.0f, 1.0f);
         const glm::vec3 wanted = (low[1] + high[1]) * 0.5f;
         body.centre = {glm::mix(body.centre.x, wanted.x, near * 0.5f), glm::mix(body.centre.y, wanted.y, std::min(near * 1.6f, 1.0f)), glm::mix(body.centre.z, wanted.z, near * 0.5f)};
     }
 
     // Simplified: corners closer together than the picture can show made one, those facing different ways kept apart.
-    const float grain = std::max(body.reach * 2.0f * kGrain, 1e-6f);
+    const float grain = std::max(reach * 2.0f * kGrain, 1e-6f);
     std::unordered_map<uint64_t, uint32_t> kept;
     std::vector<Corner> corners;
     std::vector<uint32_t> count;
@@ -111,7 +205,7 @@ void ScreenModel::Simplify(Body& body)
                               9u * (corner.normal.z > 0.33f ? 2u : corner.normal.z < -0.33f ? 0u : 1u);
         const uint64_t shade = static_cast<uint64_t>(std::clamp((corner.colour.r + corner.colour.g * 2.0f + corner.colour.b) * 4.0f, 0.0f, 15.0f));
         const uint64_t key = static_cast<uint64_t>(cell.x) | static_cast<uint64_t>(cell.y) << 14 | static_cast<uint64_t>(cell.z) << 28 | side << 42 | shade << 48 |
-                             static_cast<uint64_t>(corner.lit) << 53;
+                             static_cast<uint64_t>(corner.lit) << 53 | static_cast<uint64_t>(corner.paint) << 54;
         const auto [found, added] = kept.try_emplace(key, static_cast<uint32_t>(corners.size()));
         if (added)
         {
@@ -151,22 +245,13 @@ void ScreenModel::Simplify(Body& body)
     body.indices = std::move(indices);
 }
 
-ScreenModel::Painting ScreenModel::Paint(const Body& body, int dotsWide, int dotsHigh, float turn)
+ScreenModel::Painting ScreenModel::Paint(const Body& body, const std::array<glm::vec3, 3>& paints, int dotsWide, int dotsHigh, float turn)
 {
     Painting painting{dotsWide, dotsHigh, std::vector<glm::vec4>(static_cast<size_t>(dotsWide) * static_cast<size_t>(dotsHigh), glm::vec4(0.0f))};
     const int wide = dotsWide * kFine;
     const int high = dotsHigh * kFine;
-    const float turned = body.sided ? body.facing + std::sin(turn * 0.8f) * 1.15f : turn;
-    const float c = std::cos(turned);
-    const float s = std::sin(turned);
-    const float ct = std::cos(kTip);
-    const float st = std::sin(kTip);
-    const float scale = static_cast<float>(std::min(wide, high)) * 0.5f / body.reach * 1.04f;
-    const auto view = [&](const glm::vec3& p)
-    {
-        const glm::vec3 r{p.x * c + p.z * s, p.y, p.z * c - p.x * s};
-        return glm::vec3(r.x, r.y * ct - r.z * st, r.y * st + r.z * ct); // (z towards the eye)
-    };
+    const View view = ViewOf(body, wide, high, turn);
+    const float scale = view.scale;
     // Lit from over the left shoulder, a little from behind at the right to bring its edge out, and the shine of the first.
     const glm::vec3 key = glm::normalize(glm::vec3(-0.45f, 0.7f, 0.75f));
     const glm::vec3 rim = glm::normalize(glm::vec3(0.8f, 0.25f, -0.35f));
@@ -181,12 +266,13 @@ ScreenModel::Painting ScreenModel::Paint(const Body& body, int dotsWide, int dot
     for (size_t i = 0; i < body.corners.size(); ++i)
     {
         const Corner& corner = body.corners[i];
-        const glm::vec3 p = view(corner.position - body.centre);
-        const glm::vec3 n = view(corner.normal);
+        const glm::vec3 p = view.Turned(corner.position - body.centre);
+        const glm::vec3 n = view.Turned(corner.normal);
         const float light = 0.2f + 0.8f * std::max(glm::dot(n, key), 0.0f) + 0.35f * std::max(glm::dot(n, rim), 0.0f);
         const float gleam = std::pow(std::max(glm::dot(n, shine), 0.0f), 24.0f) * 0.22f;
         dots[i].at = {static_cast<float>(wide) * 0.5f + p.x * scale, static_cast<float>(high) * 0.5f - p.y * scale, p.z};
-        dots[i].colour = corner.colour * light + glm::vec3(gleam) + (corner.lit ? corner.colour * 0.18f : glm::vec3(0.0f));
+        const glm::vec3 colour = corner.paint > 0 ? corner.colour * paints[corner.paint - 1u] : corner.colour;
+        dots[i].colour = colour * light + glm::vec3(gleam) + (corner.lit ? colour * 0.18f : glm::vec3(0.0f));
     }
     static thread_local std::vector<float> depth;
     static thread_local std::vector<glm::vec3> colour;
@@ -259,7 +345,7 @@ ScreenModel::Painting ScreenModel::Paint(const Body& body, int dotsWide, int dot
     return painting;
 }
 
-bool ScreenModel::Draw(ScreenCanvas& canvas, int x0, int y0, int x1, int y1, float turn) const
+bool ScreenModel::Draw(ScreenCanvas& canvas, int x0, int y0, int x1, int y1, float turn, float shown) const
 {
     const int wide = x1 - x0;
     const int high = y1 - y0;
@@ -267,21 +353,26 @@ bool ScreenModel::Draw(ScreenCanvas& canvas, int x0, int y0, int x1, int y1, flo
     {
         return true;
     }
-    if (m_made.valid())
+    if (!Ready())
     {
-        if (m_made.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-        {
-            return false;
-        }
-        m_made.get();
+        return false;
+    }
+    if (m_nothing)
+    {
+        return true;
     }
     if (m_next.valid() && m_next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     {
-        m_painting = m_next.get();
+        Painting painted = m_next.get();
+        if (!m_stale)
+        {
+            m_painting = std::move(painted);
+        }
+        m_stale = false;
     }
     if (!m_next.valid())
     {
-        m_next = std::async(std::launch::async, [body = std::shared_ptr<const Body>(m_body), wide, high, turn] { return Paint(*body, wide, high, turn); });
+        m_next = std::async(std::launch::async, [body = std::shared_ptr<const Body>(m_body), paints = m_paints, wide, high, turn] { return Paint(*body, paints, wide, high, turn); });
     }
     if (m_painting.wide != wide || m_painting.high != high)
     {
@@ -292,7 +383,8 @@ bool ScreenModel::Draw(ScreenCanvas& canvas, int x0, int y0, int x1, int y1, flo
     {
         for (int x = std::max(0, -x0); x < wide && x0 + x < canvas.width; ++x)
         {
-            const glm::vec4& dot = m_painting.dots[static_cast<size_t>(y) * static_cast<size_t>(wide) + static_cast<size_t>(x)];
+            glm::vec4 dot = m_painting.dots[static_cast<size_t>(y) * static_cast<size_t>(wide) + static_cast<size_t>(x)];
+            dot.w *= shown;
             if (dot.w <= 0.0f)
             {
                 continue;

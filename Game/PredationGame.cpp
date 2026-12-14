@@ -2654,6 +2654,13 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // actions asked whether the player was alive, because the camera moves to a teammate and it
     // looked as though nothing was being driven any more. Movement is already refused by the
     // controller; this is everything else.
+#if PRED_DEV_TOOLS
+    // The mouse to the F3 menu and back, the game going on behind it.
+    if (m_screen == Screen::Playing && !m_paused && app.IsOverlayVisible() && input.WasActionPressed("tools_mouse"))
+    {
+        m_wantMouseCaptured = !m_wantMouseCaptured;
+    }
+#endif
     if (!app.IsConsoleOpen() && m_screen == Screen::Playing && !dead && !m_paused && !CinematicHoldsPlayers())
     {
         if (input.WasActionPressed("jump"))
@@ -4138,6 +4145,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // night none -- dimmed under a storm.
     m_openDaylight = glm::smoothstep(0.01f, 0.16f, glm::dot(environment.ambientSky, glm::vec3(0.2126f, 0.7152f, 0.0722f)) +
                                                        environment.sunIntensity * std::max(-environment.sunDirection.y, 0.0f) * 0.5f);
+    // Turned up or down by hand (F3's Light tab), last.
+    environment.sunIntensity *= std::max(cv_sunScale.Get(), 0.0f);
+    environment.ambientSky *= std::max(cv_skyLightScale.Get(), 0.0f);
+    environment.ambientGround *= std::max(cv_skyLightScale.Get(), 0.0f);
     if (cv_fogStart.Get() >= 0.0f)
     {
         environment.fogStart = cv_fogStart.Get();

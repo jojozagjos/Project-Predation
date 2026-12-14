@@ -257,6 +257,9 @@ glm::vec3 RoleColour(const std::string& role, const SuitLook& look)
         {"Rubber", {0.045f, 0.045f, 0.048f}}, {"BootSole", {0.018f, 0.018f, 0.02f}}, {"Strap", {0.025f, 0.026f, 0.03f}},
         {"Pad", {0.1f, 0.115f, 0.14f}},       {"Glove", {0.055f, 0.052f, 0.05f}},    {"Fitting", {0.35f, 0.35f, 0.36f}},
         {"LampLens", {0.9f, 0.9f, 0.85f}},    {"Hose", {0.03f, 0.03f, 0.032f}},
+        // (The work clothes, and the head bare over them: all of it white -- you, 2026-12-14.)
+        {"Overall", {0.72f, 0.72f, 0.71f}},   {"WorkSkin", {0.74f, 0.73f, 0.72f}},    {"WorkTrim", {0.5f, 0.5f, 0.5f}},
+        {"WorkHard", {0.55f, 0.55f, 0.55f}},  {"WorkBoot", {0.42f, 0.42f, 0.42f}},    {"WorkGlove", {0.6f, 0.6f, 0.59f}},
     };
     if (role == "HardShell")
     {
@@ -269,11 +272,6 @@ glm::vec3 RoleColour(const std::string& role, const SuitLook& look)
     if (role == "HardAccent" || role == "Tank")
     {
         return look.accent;
-    }
-    // (The work clothes' coverall: the crew member's own cloth, a little darker.)
-    if (role == "Overall")
-    {
-        return look.cloth * 0.75f;
     }
     if (role == "Visor")
     {

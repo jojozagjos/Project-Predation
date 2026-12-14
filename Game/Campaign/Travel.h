@@ -82,7 +82,7 @@ std::vector<glm::vec3> Preview(const CampaignState& campaign, const StarSystem& 
 float TimeLeft(const CampaignState& campaign, const StarSystem& system, int tier);
 
 // --- Between the stars ---------------------------------------------------------------------------------------------
-// A crossing to another system takes a while however good the drive -- a minute and a bit at the least -- and longer
+// A crossing to another system takes a while however good the drive -- a minute at the least, three or so at its furthest -- and longer
 // the further it is, less for a better drive. Not flown step by step: set out, and arrived when the time is up, at the
 // edge of the system on the side it came from. A new system can be chosen part way: from wherever it has got to.
 float InterstellarSeconds(float lightYears, int tier);

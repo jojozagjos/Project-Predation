@@ -34,7 +34,7 @@ constexpr size_t kBakedKept = 6;
 bool PlanetRenderer::Init(ShaderLibrary& shaders)
 {
     m_program = shaders.LoadProgram("vs_planet", "fs_planet");
-    m_behindProgram = shaders.LoadProgram("vs_planet", "fs_planet_behind");
+    m_behindProgram = shaders.LoadProgram("vs_planet_behind", "fs_planet_behind");
     m_lineProgram = shaders.LoadProgram("vs_debug", "fs_debug");
     m_bakeProgram = shaders.LoadProgram("vs_planet_bake", "fs_planet_bake");
     m_sSurface = bgfx::createUniform("s_planetSurface", bgfx::UniformType::Sampler);

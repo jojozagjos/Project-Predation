@@ -3,6 +3,7 @@
 // SystemMap and Engine/Render/PlanetRenderer; travel is Game/Campaign/Travel.
 
 #include "Game/PredationGame.h"
+#include "Game/PredationGameShared.h"
 
 #include "Engine/Core/Log.h"
 #include "Engine/Debug/ImGuiLayer.h"
@@ -113,12 +114,12 @@ const StarSystem* PredationGame::CurrentSystem()
 
 int PredationGame::DriveTier() const
 {
-    return m_campaign.Upgrade("travel");
+    return ShipLevel("travel");
 }
 
 int PredationGame::SensorTier() const
 {
-    return m_campaign.Upgrade("sensors");
+    return ShipLevel("sensors");
 }
 
 bool PredationGame::RegionKnown(const Body& body, int region) const
@@ -162,7 +163,9 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     case CampaignAction::FitUpgrade:
     case CampaignAction::StudySample:
     case CampaignAction::MakeSupply:
-    case CampaignAction::BuyShip:
+    case CampaignAction::TakeShip:
+    case CampaignAction::BuyModule:
+    case CampaignAction::PaintShip:
     case CampaignAction::InstallModule:
     case CampaignAction::RemoveModule: return DoTerminalAction(player, action, a, b);
     default: break;
@@ -702,6 +705,19 @@ void PredationGame::UpdateTravel(float dt)
     {
         PlayNamed(cue.sound, cue.at, cue.gain, cue.pitch);
     }
+    // What the lamps round it can see changes with it: theirs drawn again now and then while it moves, and once it has stopped (shut, a strip
+    // of the yard's light lay on the ground under it as if it were still open).
+    const bool wayMoving = m_ship.WayInMoving();
+    if (wayMoving)
+    {
+        m_wayShadowWait -= dt;
+    }
+    if ((wayMoving && m_wayShadowWait <= 0.0f) || (m_wayWasMoving && !wayMoving))
+    {
+        m_app->GetSceneRenderer().InvalidateLampShadows(m_ship.HatchControl(1).position, 3.0f);
+        m_wayShadowWait = 0.12f;
+    }
+    m_wayWasMoving = wayMoving;
     m_ship.UpdateFittings(m_scene, m_app->GetMeshes(), dt);
     // The hatch's controls, inside and out: each opens it or shuts it.
     for (const Entity control : m_hatchControls)
@@ -724,18 +740,69 @@ void PredationGame::UpdateTravel(float dt)
         helm->verb = m_campaign.travel.underway ? "Change course" : "Set out";
         helm->name = PlanName();
     }
-    // The ship as the campaign has it: its colours, its drive and sensors, and what is in its slots.
+    // The ship as the campaign has it: its colours, its drive and sensors (their refits: a module's part of it is a thing of its own on
+    // her outside), and what is in its slots.
     ShipHullLook look;
     look.primary = m_campaign.colors.primary;
     look.secondary = m_campaign.colors.secondary;
     look.accent = m_campaign.colors.accent;
-    look.drive = DriveTier();
-    look.sensors = SensorTier();
+    look.drive = std::min(m_campaign.Upgrade("travel"), m_armouryRules.Hull(m_campaign.ship, "travel"));
+    look.sensors = std::min(m_campaign.Upgrade("sensors"), m_armouryRules.Hull(m_campaign.ship, "sensors"));
     look.modules = m_campaign.modules;
     m_ship.SetLook(m_scene, m_app->GetMeshes(), look);
+    // The shuttle goes with her, in the same paint: in her bay, and down on a site.
+    for (VehicleProp* shuttle : {&m_ship.Shuttle(), &m_facility.Shuttle()})
+    {
+        shuttle->Repaint(m_scene, Shuttle::kPaint, look.primary);
+        shuttle->Repaint(m_scene, Shuttle::kTrim, look.secondary);
+    }
+    ShowFitting(dt);
     // What the ship's own systems go by: under way or not.
     m_shipTravel = m_campaign.travel.underway ? 1.0f : 0.0f;
     m_shipTravelTotal = m_shipTravel;
+}
+
+void PredationGame::ShowFitting(float dt)
+{
+    // A module just put in a slot, for everybody: welded on from outside, sparks off her where it went, and driven home.
+    if (m_fitShip != m_campaign.ship || m_fitSeen.size() != m_campaign.modules.size())
+    {
+        m_fitShip = m_campaign.ship;
+        m_fitSeen = m_campaign.modules;
+        m_fitLeft = 0.0f;
+    }
+    const std::vector<glm::vec3> slots = ShipMap::SlotPlaces();
+    for (size_t i = 0; i < m_fitSeen.size() && i < slots.size(); ++i)
+    {
+        if (m_fitSeen[i] == m_campaign.modules[i])
+        {
+            continue;
+        }
+        m_fitSeen[i] = m_campaign.modules[i];
+        if (m_map == MapChoice::Ship && m_screen == Screen::Playing && ShipLanded())
+        {
+            const float out = slots[i].x < 0.0f ? -1.0f : 1.0f;
+            m_fitAt = ShipMap::ToWorld({slots[i].x + out * 3.2f, slots[i].y - 0.6f, slots[i].z});
+            m_fitLeft = m_fitSeen[i].empty() ? 0.0f : 1.5f;
+            PlayNamed("World/airlock_cycle", m_fitAt, 0.8f, m_fitSeen[i].empty() ? 1.2f : 0.9f);
+        }
+    }
+    if (m_fitLeft <= 0.0f)
+    {
+        return;
+    }
+    const float before = m_fitLeft;
+    m_fitLeft -= dt;
+    if (std::floor(before * 7.0f) != std::floor(m_fitLeft * 7.0f))
+    {
+        const glm::vec3 at = m_fitAt + glm::vec3(0.0f, (Random01() - 0.5f) * 1.2f, (Random01() - 0.5f) * 2.4f);
+        Burst(at, glm::normalize(glm::vec3(m_fitAt.x < ShipMap::ToWorld({0.0f, 0.0f, 0.0f}).x ? -1.0f : 1.0f, 0.3f, 0.0f)), 14, Particles::Sparks());
+        PlayNamed("World/spark", at, 0.6f, 0.8f + 0.3f * Random01(), true);
+    }
+    if (m_fitLeft <= 0.0f)
+    {
+        PlayNamed("World/door_slam", m_fitAt, 0.9f, 0.6f);
+    }
 }
 
 // --- Space out of the windows ------------------------------------------------------------------------------------

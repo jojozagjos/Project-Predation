@@ -1,6 +1,7 @@
 $input v_texcoord0
 
 #include <bgfx_shader.sh>
+#define AIR_NOISE_TEXTURE 5
 #include "post/cloud_deck.sh"
 
 SAMPLER2D(s_scene, 0);
@@ -536,7 +537,8 @@ void main()
 		color += back * 0.1 * slant * (1.0 - clamp(color, 0.0, 1.0));
 		if (u_postVisor.y > 0.0)
 		{
-			vec2 p = vec2(uv.x * wide, up);
+			// (On the glass, so it goes with the helmet: laid on the picture, it stood still as the rim round it moved -- you, 2026-12-14.)
+			vec2 p = g * 0.5 + vec2(0.5 * wide, 0.5);
 			vec2 bent = p * 17.0 + vec2(AirNoise(vec3(p * 6.0, 3.1)), AirNoise(vec3(p * 6.0, 9.4))) * 3.0;
 			float needles = 1.0 - abs(AirNoise(vec3(bent * vec2(1.0, 2.6), 1.3)) * 2.0 - 1.0);
 			float across = 1.0 - abs(AirNoise(vec3(bent * vec2(2.9, 1.2) + vec2_splat(7.0), 5.2)) * 2.0 - 1.0);
@@ -550,7 +552,7 @@ void main()
 		}
 		if (u_postVisor.z > 0.0)
 		{
-			float patches = AirNoise(vec3(uv.x * wide * 2.4, up * 2.4, u_postLens.w * 0.05));
+			float patches = AirNoise(vec3(g * 1.2 + vec2_splat(1.2), u_postLens.w * 0.05));
 			float mist = smoothstep(0.35, 1.15, near * 0.75 + (0.5 - up) * 0.5 + patches * 0.35) * u_postVisor.z;
 			color = mix(color, clamp(lit * 0.95 + vec3_splat(0.03), 0.0, 1.0), mist * 0.8);
 		}

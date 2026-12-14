@@ -28,7 +28,7 @@ struct Rgb
 // Five by seven letters, a row a byte, the high five bits the columns.
 inline const std::array<uint8_t, 7>* Glyph(char c)
 {
-    static const std::array<std::array<uint8_t, 7>, 48> kFont = {{
+    static const std::array<std::array<uint8_t, 7>, 49> kFont = {{
         {0x70, 0x88, 0x98, 0xA8, 0xC8, 0x88, 0x70}, // 0
         {0x20, 0x60, 0x20, 0x20, 0x20, 0x20, 0x70}, // 1
         {0x70, 0x88, 0x08, 0x10, 0x20, 0x40, 0xF8}, // 2
@@ -77,6 +77,7 @@ inline const std::array<uint8_t, 7>* Glyph(char c)
         {0x40, 0x20, 0x10, 0x10, 0x10, 0x20, 0x40}, // )
         {0x00, 0x60, 0x60, 0x00, 0x60, 0x20, 0x40}, // ;
         {0x70, 0x88, 0x08, 0x10, 0x20, 0x00, 0x20}, // ?
+        {0x40, 0x20, 0x10, 0x08, 0x10, 0x20, 0x40}, // >
     }};
     if (c >= '0' && c <= '9')
     {
@@ -133,6 +134,10 @@ inline const std::array<uint8_t, 7>* Glyph(char c)
     if (c == '?')
     {
         return &kFont[47];
+    }
+    if (c == '>')
+    {
+        return &kFont[48];
     }
     return nullptr;
 }

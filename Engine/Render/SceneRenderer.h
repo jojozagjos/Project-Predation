@@ -208,6 +208,10 @@ private:
 
     bgfx::ProgramHandle m_program = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_depthProgram = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle m_depthCutProgram = BGFX_INVALID_HANDLE; // the same for plants' cards (Material::cutout), cut out as they are shaded
+    glm::vec4 m_windNow{0.0f};           // this picture's u_wind, u_surfaceWeather and u_cameraPosition (SubmitDepthFirst)
+    glm::vec4 m_surfaceWeatherNow{0.0f};
+    glm::vec4 m_cameraNow{0.0f};
     bgfx::ProgramHandle m_shadowCutProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_decalProgram = BGFX_INVALID_HANDLE;
     // The decals Draw left for DrawDecals, and where.

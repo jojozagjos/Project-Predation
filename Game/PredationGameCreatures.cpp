@@ -390,6 +390,7 @@ void PredationGame::SpawnCreatures()
     // At a site, only what lives there or is passing through (PlaceSiteFauna), there from the start; in the lab kept for watching
     // them, the ones that arrive (ai.creatures). Nothing comes aboard the ship, or into the testing area.
     m_faunaPending = m_map == MapChoice::Facility && m_facility.Built();
+    m_faunaNext = 0;
     // Their skins made now, on other threads, while the walkable surface is (a second or two): made when they are placed, three
     // at once held the game still for a sixth of a second.
     m_skinsAhead.clear();
@@ -548,16 +549,24 @@ bool PredationGame::CreaturesBelongHere() const
 
 void PredationGame::PlaceSiteFauna()
 {
-    m_faunaPending = false;
-    m_skinsAhead.clear(); // (each done by now; waited for if not)
+    // (Not till their skins are made, on their own threads, rather than the game held still for them.)
+    for (const std::future<void>& skin : m_skinsAhead)
+    {
+        if (skin.valid() && skin.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        {
+            return;
+        }
+    }
     const SiteFauna& fauna = m_facility.Fauna();
     if (!fauna.Any())
     {
+        m_faunaPending = false;
         PRED_LOG_INFO(AI, "Nothing lives here");
         return;
     }
     if (fauna.giant)
     {
+        m_faunaPending = false;
         // Out on the land on its feet, or in the sea at half its depth there.
         glm::vec3 at{fauna.giantAt.x, m_facility.Terrain().GroundHeight(fauna.giantAt.x, fauna.giantAt.y), fauna.giantAt.y};
         if (fauna.giantSwims)
@@ -575,10 +584,16 @@ void PredationGame::PlaceSiteFauna()
     // Where it is found, on the walkable surface (where its signs are thickest: it has no lair to go back to -- you, 2026-11-15).
     glm::vec3 lair = fauna.lairAt;
     const bool lives = fauna.presence == SiteFauna::Presence::Lives && m_nav.NearestPoint(fauna.lairAt, 8.0f, lair);
-    SeededRandom random(static_cast<uint64_t>(fauna.seed) * 977u + 13u);
-    Temperament groupTemperament = Temperament::Count;
-    for (int k = 0; k < fauna.count; ++k)
+    // One of them a tick: somewhere found for it and its body made, a group all at once held the game still for a fifth of a second.
+    const int k = m_faunaNext++;
+    if (k == 0)
     {
+        m_faunaTemperament = Temperament::Count;
+    }
+    if (k < fauna.count)
+    {
+        SeededRandom random(static_cast<uint64_t>(fauna.seed) * 977u + 13u + static_cast<uint64_t>(k) * 7919u);
+        Temperament& groupTemperament = m_faunaTemperament;
         const uint32_t seed = fauna.SeedOf(k);
         glm::vec3 at{0.0f};
         bool placed = false;
@@ -601,7 +616,7 @@ void PredationGame::PlaceSiteFauna()
         if (!placed || !SpawnCreature(seed, m_player.State().position, &at, groupTemperament, fauna.Toughness()))
         {
             PRED_LOG_WARN(AI, "One of what lives here found nowhere to be");
-            continue;
+            return;
         }
         Creature& creature = *m_creatures.back();
         // (A group of them all of one mind: the first one's.)
@@ -621,7 +636,10 @@ void PredationGame::PlaceSiteFauna()
                 creature.Brain().FallAsleep(m_creatureClock, random.Range(240.0f, 720.0f));
             }
         }
+        return;
     }
+    m_faunaPending = false;
+    m_skinsAhead.clear();
     PRED_LOG_INFO(AI, "What lives here: {}", fauna.Describe());
 }
 

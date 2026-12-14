@@ -111,6 +111,46 @@ MeshData MarkerMesh(const ItemDefinition& definition)
     return mesh;
 }
 
+// A medical kit: a case standing on its edge as it is carried by the handle along its top, its corners cut, the line where it opens
+// round its middle, two catches, and a red cross on each face. Its colours on its corners, over a white material.
+MeshData MedkitMesh(const ItemDefinition& definition)
+{
+    MeshData mesh;
+    const auto add = [&mesh](const glm::vec3& size, const glm::vec3& at, uint32_t colour)
+    {
+        MeshData piece = Primitives::Box(size);
+        for (MeshVertex& vertex : piece.vertices)
+        {
+            vertex.color = colour;
+        }
+        mesh.Append(piece, glm::translate(glm::mat4(1.0f), at));
+    };
+    constexpr uint32_t kCase = 0xFFFFFFFFu;
+    constexpr uint32_t kDark = 0xFF2E2A28u;
+    constexpr uint32_t kRed = 0xFF1C1CB4u;
+    const glm::vec3 size = definition.size;
+    // (The case two boxes crossed, so its corners are stepped in; the handle takes the top of its height.)
+    const float tall = size.z - 0.032f;
+    const float z = 0.016f;
+    const float half = size.y * 0.5f - 0.004f;
+    for (const float side : {-1.0f, 1.0f})
+    {
+        add({size.x, half - 0.002f, tall - 0.024f}, {0.0f, side * (half * 0.5f + 0.001f), z}, kCase);
+        add({size.x - 0.024f, half - 0.002f, tall}, {0.0f, side * (half * 0.5f + 0.001f), z}, kCase);
+        // (The cross, and its raised panel.)
+        add({size.x - 0.06f, 0.003f, tall - 0.04f}, {0.0f, side * (half + 0.0005f), z}, kCase);
+        add({0.078f, 0.003f, 0.026f}, {0.0f, side * (half + 0.0022f), z}, kRed);
+        add({0.026f, 0.003f, 0.078f}, {0.0f, side * (half + 0.0022f), z}, kRed);
+        // (A catch on the top edge, either side of the handle.)
+        add({0.026f, 0.034f, 0.008f}, {side * size.x * 0.36f, 0.0f, z - tall * 0.5f - 0.002f}, kDark);
+        // (The handle's posts.)
+        add({0.012f, 0.02f, 0.026f}, {side * 0.05f, 0.0f, z - tall * 0.5f - 0.012f}, kDark);
+    }
+    add({size.x - 0.01f, 0.006f, tall - 0.01f}, {0.0f, 0.0f, z}, kDark);
+    add({0.112f, 0.022f, 0.012f}, {0.0f, 0.0f, z - tall * 0.5f - 0.026f}, kDark);
+    return mesh;
+}
+
 } // namespace
 
 MeshData ItemMesh(const ItemDefinition& definition, const WeaponDatabase* weapons)
@@ -118,6 +158,10 @@ MeshData ItemMesh(const ItemDefinition& definition, const WeaponDatabase* weapon
     if (definition.key == "multitool" || definition.key == "circuit_tester")
     {
         return ToolMesh(definition);
+    }
+    if (definition.key == "medkit")
+    {
+        return MedkitMesh(definition);
     }
     if (definition.key == "survey_marker")
     {

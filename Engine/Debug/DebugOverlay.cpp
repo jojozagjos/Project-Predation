@@ -2,11 +2,13 @@
 
 #include "Engine/Core/BuildInfo.h"
 #include "Engine/Core/SystemInfo.h"
-#include "Engine/Debug/DebugCategories.h"
 #include "Engine/Debug/FrameStats.h"
 #include "Engine/Render/Renderer.h"
 
 #include <imgui.h>
+
+#include <algorithm>
+#include <cstdio>
 
 namespace pred
 {
@@ -22,10 +24,11 @@ void DebugOverlay::Draw(const Info& info)
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 8.0f, 8.0f),
                             ImGuiCond_Always, ImVec2(1.0f, 0.0f));
 #endif
+    m_last = info;
     ImGui::SetNextWindowBgAlpha(0.65f);
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
-                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove;
+                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoInputs;
     if (!ImGui::Begin("##DebugOverlay", nullptr, flags))
     {
         ImGui::End();
@@ -50,60 +53,71 @@ void DebugOverlay::Draw(const Info& info)
                          0.0f, 33.3f, ImVec2(220.0f, 36.0f));
     }
 #else
-
-    ImGui::Text("PROJECT PREDATION  %s (%s)  [F3 overlay, ` console]", BuildInfo::Label(), BuildInfo::Commit());
-    ImGui::Separator();
-
     if (stats != nullptr)
     {
-        ImGui::Text("FPS %6.1f   frame %6.2f ms (avg)  %6.2f ms (last)", stats->Fps(), stats->AverageFrameMs(),
-                    stats->FrameMs());
-        ImGui::Text("CPU main %6.2f ms", stats->CpuFrameMs());
+        ImGui::Text("%.0f FPS   %.1f ms", stats->Fps(), stats->AverageFrameMs());
         if (renderer != nullptr)
         {
             ImGui::SameLine();
-            ImGui::Text("   GPU %6.2f ms   bgfx cpu %6.2f ms", renderer->GpuFrameMs(), renderer->BgfxCpuFrameMs());
+            ImGui::TextDisabled(" CPU %.1f  GPU %.1f", stats->CpuFrameMs(), renderer->GpuFrameMs());
         }
+        // (On the same line: any taller, it lay over the game's own top left.)
+        ImGui::SameLine();
         ImGui::PlotLines("##FrameHistory", stats->History().data(), static_cast<int>(stats->History().size()),
-                         stats->HistoryOffset(), nullptr, 0.0f, 33.3f, ImVec2(360.0f, 48.0f));
-
-        for (const FrameStats::Timing& timing : stats->SmoothedTimings())
-        {
-            ImGui::Text("  %-22s %6.2f ms", timing.name, timing.milliseconds);
-        }
+                         stats->HistoryOffset(), nullptr, 0.0f, 33.3f, ImVec2(150.0f, ImGui::GetTextLineHeight()));
     }
-
-    ImGui::Separator();
-    ImGui::Text("Fixed step %.0f Hz   steps this frame %d%s", info.fixedStepHz, info.fixedStepsLastFrame,
-                info.droppedFixedTime ? "   (dropped time)" : "");
-
-    if (renderer != nullptr)
-    {
-        const bgfx::Stats* bgfxStats = renderer->Stats();
-        ImGui::Text("Renderer %s   %dx%d   vsync %s", renderer->BackendName(), renderer->Width(), renderer->Height(),
-                    renderer->VSync() ? "on" : "off");
-        if (bgfxStats != nullptr)
-        {
-            ImGui::Text("Draw calls %u   views %u   GPU mem %.1f MB", bgfxStats->numDraw, bgfxStats->numViews,
-                        static_cast<double>(bgfxStats->gpuMemoryUsed) / (1024.0 * 1024.0));
-        }
-    }
-
-    const ProcessMemoryInfo memory = SystemInfo::QueryProcessMemory();
-    ImGui::Text("Memory working set %.1f MB   private %.1f MB",
-                static_cast<double>(memory.workingSetBytes) / (1024.0 * 1024.0),
-                static_cast<double>(memory.privateBytes) / (1024.0 * 1024.0));
-    ImGui::Text("Entities %zu   meshes %zu   triangles %zu   debug lines %zu", info.entityCount,
-                info.meshesDrawn, info.trianglesDrawn, info.debugLineCount);
-    ImGui::Text("Physics %s   bodies %zu (%zu active)   step %.2f ms", info.physicsEnabled ? "on" : "PAUSED",
-                info.physicsBodies, info.physicsActiveBodies, info.physicsStepMs);
-
-    ImGui::Separator();
-    ImGui::TextUnformatted("Debug categories");
-    DebugCategories::DrawImGui();
 #endif
 
     ImGui::End();
+}
+
+void DebugOverlay::DrawDetails() const
+{
+    const FrameStats* stats = m_last.stats;
+    const Renderer* renderer = m_last.renderer;
+    ImGui::TextDisabled("%s (%s)", BuildInfo::Label(), BuildInfo::Commit());
+    if (stats != nullptr)
+    {
+        ImGui::SeparatorText("This frame");
+        ImGui::Text("%.1f FPS   %.2f ms (last %.2f)", stats->Fps(), stats->AverageFrameMs(), stats->FrameMs());
+        ImGui::Text("Processor %.2f ms", stats->CpuFrameMs());
+        if (renderer != nullptr)
+        {
+            ImGui::Text("Graphics card %.2f ms   renderer %.2f ms", renderer->GpuFrameMs(), renderer->BgfxCpuFrameMs());
+        }
+        ImGui::SeparatorText("Where the processor's goes");
+        // (Each a bar against the whole frame, in the order they are done: sorted by how long, they would jump about.)
+        for (const FrameStats::Timing& timing : stats->SmoothedTimings())
+        {
+            char text[64];
+            std::snprintf(text, sizeof(text), "%.2f ms", timing.milliseconds);
+            ImGui::ProgressBar(static_cast<float>(timing.milliseconds) / std::max(stats->AverageFrameMs(), 0.01f),
+                               ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, 0.0f), text);
+            ImGui::SameLine();
+            ImGui::TextUnformatted(timing.name);
+        }
+        ImGui::Text("Fixed step %.0f Hz, %d this frame%s", m_last.fixedStepHz, m_last.fixedStepsLastFrame,
+                    m_last.droppedFixedTime ? " (dropped time)" : "");
+    }
+    ImGui::SeparatorText("What is drawn");
+    if (renderer != nullptr)
+    {
+        ImGui::Text("%s, %dx%d, vsync %s", renderer->BackendName(), renderer->Width(), renderer->Height(),
+                    renderer->VSync() ? "on" : "off");
+        if (const bgfx::Stats* drawn = renderer->Stats())
+        {
+            ImGui::Text("%u draws in %u views, %.0f MB on the card", drawn->numDraw, drawn->numViews,
+                        static_cast<double>(drawn->gpuMemoryUsed) / (1024.0 * 1024.0));
+        }
+    }
+    ImGui::Text("%zu things, %zu meshes, %zu triangles, %zu debug lines", m_last.entityCount, m_last.meshesDrawn,
+                m_last.trianglesDrawn, m_last.debugLineCount);
+    ImGui::SeparatorText("Memory and physics");
+    const ProcessMemoryInfo memory = SystemInfo::QueryProcessMemory();
+    ImGui::Text("%.0f MB in use, %.0f MB its own", static_cast<double>(memory.workingSetBytes) / (1024.0 * 1024.0),
+                static_cast<double>(memory.privateBytes) / (1024.0 * 1024.0));
+    ImGui::Text("Physics %s: %zu bodies, %zu moving, %.2f ms", m_last.physicsEnabled ? "on" : "paused",
+                m_last.physicsBodies, m_last.physicsActiveBodies, m_last.physicsStepMs);
 }
 
 } // namespace pred

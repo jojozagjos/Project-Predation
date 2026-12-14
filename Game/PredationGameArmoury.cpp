@@ -147,61 +147,87 @@ bool PredationGame::FitUpgrade(uint8_t player, int upgrade)
     return true;
 }
 
-bool PredationGame::BuyShip(uint8_t player, int row)
+bool PredationGame::TakeShip(uint8_t player, int row)
 {
-    // A ship from the yard (the workshop's SHIP YARD page, its rows kShipKinds' order): the crew's own traded in for half what it cost
-    // new, every refit and as many modules as she has slots for going with them into the new one. Everybody's ship changes with the
-    // campaign's (ApplyShipKind).
+    // A ship at the yard (the workshop's SHIPS page, its rows kShipKinds' order): bought, and the crew's from then on, or one of theirs
+    // already taken out in place of the one they fly. The ship left keeps what is in her slots; every refit goes by the ship flown.
+    // Everybody's ship changes with the campaign's (ApplyShipKind).
     if (!IsAuthority() || OutpostHere().empty() || row < 0 || row >= static_cast<int>(std::size(kShipKinds)))
     {
         return false;
     }
     const ShipKind& kind = kShipKinds[static_cast<size_t>(row)];
-    const ShipKind* old = FindShipKind(m_campaign.ship);
-    const int64_t tradeIn = old != nullptr ? old->price / 2 : 0;
-    const int64_t cost = std::max<int64_t>(kind.price - tradeIn, 0);
-    if (kind.id == m_campaign.ship || m_campaign.credits < cost)
+    const bool theirs = m_campaign.Owns(kind.id);
+    if (kind.id == m_campaign.ship || (!theirs && m_campaign.credits < kind.price))
     {
         return false;
     }
-    m_campaign.credits -= cost;
-    m_campaign.ship = kind.id;
-    const int64_t sold = Armoury::MoveModules(m_campaign, m_armouryRules, kind.slots);
-    CampaignState::LogEntry& entry = m_campaign.AddLog("refit", "", std::string("Bought the ") + kind.registered,
-                                                       std::string(kind.maker) + ", for " + std::to_string(cost) + " credits" +
-                                                           (tradeIn > 0 ? std::string(" with the old ship traded in.") : std::string(".")));
-    entry.time = m_campaign.clock;
-    PRED_LOG_INFO(Gameplay, "Player {} bought the {} for {} credits ({} traded in, {} for modules she had no room for)", player, kind.id, cost, tradeIn, sold);
+    if (!theirs)
+    {
+        m_campaign.credits -= kind.price;
+        CampaignState::LogEntry& entry = m_campaign.AddLog("refit", "", std::string("Bought the ") + kind.registered,
+                                                           std::string(kind.maker) + ", for " + std::to_string(kind.price) + " credits.");
+        entry.time = m_campaign.clock;
+    }
+    Armoury::TakeShip(m_campaign, kind.id, kind.slots);
+    PRED_LOG_INFO(Gameplay, "Player {} {} the {}, {} credits left", player, theirs ? "took out" : "bought", kind.id, m_campaign.credits);
+    CampaignChanged();
+    return true;
+}
+
+bool PredationGame::BuyModule(uint8_t player, int module)
+{
+    if (!IsAuthority() || module < 0 || module >= static_cast<int>(m_armouryRules.Modules().size()))
+    {
+        return false;
+    }
+    const ArmouryRules::Module& def = m_armouryRules.Modules()[static_cast<size_t>(module)];
+    if (!Armoury::BuyModule(m_campaign, m_armouryRules, OutpostHere(), def.key))
+    {
+        return false;
+    }
+    PRED_LOG_INFO(Gameplay, "Player {} bought a {} for {} credits", player, def.key, def.cost);
     CampaignChanged();
     return true;
 }
 
 bool PredationGame::InstallModule(uint8_t player, int slot, int module)
 {
-    // A module this yard sells into an empty slot of the crew's ship (the workshop's FITTING page).
-    const std::string outpost = OutpostHere();
+    // One of their modules put in a slot of the crew's ship (the workshop's MODULES page).
     const ShipKind* ship = FindShipKind(m_campaign.ship);
-    if (!IsAuthority() || outpost.empty() || ship == nullptr || module < 0 || module >= static_cast<int>(m_armouryRules.Modules().size()))
+    if (!IsAuthority() || OutpostHere().empty() || ship == nullptr || module < 0 || module >= static_cast<int>(m_armouryRules.Modules().size()))
     {
         return false;
     }
     const ArmouryRules::Module& def = m_armouryRules.Modules()[static_cast<size_t>(module)];
-    if (!Armoury::Install(m_campaign, m_armouryRules, outpost, ship->slots, slot, def.key))
+    if (!Armoury::PutIn(m_campaign, ship->slots, slot, def.key))
     {
         return false;
     }
-    PRED_LOG_INFO(Gameplay, "Player {} fitted a {} in slot {} for {} credits", player, def.key, slot + 1, def.cost);
+    PRED_LOG_INFO(Gameplay, "Player {} fitted a {} in slot {}", player, def.key, slot + 1);
     CampaignChanged();
     return true;
 }
 
 bool PredationGame::RemoveModule(uint8_t player, int slot)
 {
-    if (!IsAuthority() || OutpostHere().empty() || !Armoury::Remove(m_campaign, m_armouryRules, slot))
+    if (!IsAuthority() || OutpostHere().empty() || !Armoury::TakeOut(m_campaign, slot))
     {
         return false;
     }
     PRED_LOG_INFO(Gameplay, "Player {} took out the module in slot {}", player, slot + 1);
+    CampaignChanged();
+    return true;
+}
+
+bool PredationGame::PaintShip(uint8_t player, int part, int colour)
+{
+    if (!IsAuthority() || OutpostHere().empty() || part < 0 || part >= ShipTerminal::kPainted || colour < 0 || colour >= static_cast<int>(ShipTerminal::kPaints.size()))
+    {
+        return false;
+    }
+    ShipTerminal::PaintOf(m_campaign.colors, part) = ShipTerminal::kPaints[static_cast<size_t>(colour)];
+    PRED_LOG_INFO(Gameplay, "Player {} painted the ship's part {} colour {}", player, part, colour);
     CampaignChanged();
     return true;
 }
@@ -245,7 +271,7 @@ bool PredationGame::MakeSupply(uint8_t player, int row)
     const std::string key = rows[static_cast<size_t>(row)].first;
     std::string made;
     int count = 0;
-    if (!ShipTerminal::Fabricates(key, m_campaign.Upgrade("fabricator"), made, count))
+    if (!ShipTerminal::Fabricates(key, ShipLevel("fabricator"), made, count))
     {
         return false;
     }
@@ -320,8 +346,8 @@ void PredationGame::ChargeWipe(CampaignState::Debrief& debrief, const std::strin
 {
     // Everybody lost down there: the crew is got back (Phase 8: your rule) at a cost -- a share of the credits, up to a most.
     debrief.fee = m_armouryRules.WipeFee(m_campaign.credits);
-    // (Half, with the Medical bay's second tier: Phase 8.)
-    if (m_campaign.Upgrade("medbay") > 1)
+    // (Half, with the Medbay's refit: Phase 8.)
+    if (ShipLevel("medbay") > 1)
     {
         debrief.fee /= 2;
     }

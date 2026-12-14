@@ -8,8 +8,8 @@ namespace pred
 class Renderer;
 class FrameStats;
 
-// The F3 overlay: frame timing, CPU/GPU time, memory, renderer stats, and the
-// debug category toggles. Systems added later contribute their own rows.
+// The F3 overlay: in the corner, how fast the game is running; the rest -- what each part of a frame takes, memory, the renderer --
+// asked for by the F3 menu's Speed tab.
 class DebugOverlay
 {
 public:
@@ -31,6 +31,11 @@ public:
     };
 
     void Draw(const Info& info);
+    // Everything else about the frame last drawn, into whatever window is open.
+    void DrawDetails() const;
+
+private:
+    Info m_last;
 };
 
 } // namespace pred

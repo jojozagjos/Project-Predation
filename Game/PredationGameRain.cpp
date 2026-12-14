@@ -9,7 +9,9 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <future>
 
 namespace pred
 {
@@ -173,9 +175,11 @@ void PredationGame::UpdateWindscreenRain(float dt)
         // (Even a light rain beads a window over: the drops landing go by the square root of how hard it is coming down.)
         rain = Weather::KindOf(look.weather) == Weather::Kind::Rain ? std::sqrt(std::clamp(look.weatherAmount, 0.0f, 1.0f)) * under : 0.0f;
     }
-    const bool any = !m_rainGlass[0].drops.empty() || !m_rainGlass[1].drops.empty();
-    if (glassAt == nullptr || (rain < 0.01f && !any))
+    if (glassAt == nullptr || (rain < 0.01f && !m_rainOnGlass))
     {
+        FinishRainWork();
+        m_rainOnGlass = false;
+        m_rainSend = 2;
         for (RainGlass& glass : m_rainGlass)
         {
             if (MeshRenderer* renderer = glass.film.IsValid() ? m_scene.GetMeshRenderer(glass.film) : nullptr)
@@ -188,6 +192,7 @@ void PredationGame::UpdateWindscreenRain(float dt)
     }
     if (!m_rainGlass[kFront].film.IsValid() || m_scene.GetTransform(m_rainGlass[kFront].film) == nullptr)
     {
+        FinishRainWork();
         if (!BuildRainGlass(shuttle))
         {
             return;
@@ -213,230 +218,266 @@ void PredationGame::UpdateWindscreenRain(float dt)
     m_rainAirflow = glm::mix(m_rainAirflow, glm::smoothstep(4.0f, 45.0f, speed), std::min(dt * 3.0f, 1.0f));
     const float air = m_rainAirflow;
     m_rainClock += dt;
-    const auto next = [&]
+    // What was painted, to the card: a sheet a frame, not both in one.
+    if (m_rainWork.valid() && m_rainWork.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     {
-        m_rainSeed = m_rainSeed * 1664525u + 1013904223u;
-        return static_cast<float>(m_rainSeed >> 8) / 16777216.0f;
-    };
-    const auto merge = [](float a, float b) { return std::cbrt(a * a * a + b * b * b); };
-    for (int which = 0; which < 2; ++which)
-    {
-        RainGlass& glass = m_rainGlass[static_cast<size_t>(which)];
-        if (!glass.film.IsValid())
-        {
-            continue;
-        }
-        const int size = kSizes[which];
-        const float sizeF = static_cast<float>(size);
-        // Landing: fewer stay on it at speed (most are swept off as they hit). A new one where there is one already joins it; with the
-        // glass as full as it gets, it takes the place of an old bead, so the rain is always seen landing.
-        glass.spawn += rain * glm::mix(320.0f, 120.0f, air) * glass.share * dt;
-        while (glass.spawn >= 1.0f)
-        {
-            glass.spawn -= 1.0f;
-            const glm::vec2 at{next() * sizeF, next() * sizeF};
-            const float r = 1.3f + next() * next() * 2.8f;
-            const float wander = next() - 0.5f;
-            bool joined = false;
-            for (RainDrop& drop : glass.drops)
-            {
-                if (glm::distance(drop.at, at) < drop.r + r)
-                {
-                    drop.r = merge(drop.r, r);
-                    joined = true;
-                    break;
-                }
-            }
-            if (joined)
-            {
-                continue;
-            }
-            if (glass.drops.size() < kMostDrops[which])
-            {
-                glass.drops.push_back({at, r, 0.0f, wander});
-            }
-            else
-            {
-                RainDrop& old = glass.drops[static_cast<size_t>(next() * static_cast<float>(glass.drops.size())) % glass.drops.size()];
-                if (old.speed <= 0.0f)
-                {
-                    old = {at, r, 0.0f, wander};
-                }
-            }
-        }
-        for (size_t i = 0; i < glass.drops.size(); ++i)
-        {
-            RainDrop& drop = glass.drops[i];
-            if (drop.r <= 0.0f)
-            {
-                continue;
-            }
-            const float push = air * air * drop.r * 0.62f;
-            if (push > 0.7f)
-            {
-                // Blown across the glass, the bigger and the faster the air the faster, shedding water as it goes.
-                drop.speed = 0.0f;
-                drop.at += glass.blow * ((push - 0.7f) * 170.0f * dt);
-                drop.at += glm::vec2(glass.blow.y, -glass.blow.x) * (drop.wander * 5.0f * air * dt);
-                drop.r -= 0.55f * air * dt;
-                drop.at = {WrapF(drop.at.x, sizeF), WrapF(drop.at.y, sizeF)};
-                continue;
-            }
-            if (drop.speed <= 0.0f && drop.r < kRuns)
-            {
-                continue;
-            }
-            // Running down: at a pace by how heavy it is, held back where the glass holds it.
-            const float pace = (14.0f + 9.0f * std::max(drop.r - kStops, 0.0f)) *
-                               (Spot(static_cast<int>(drop.at.x / 5.0f), static_cast<int>(drop.at.y / 5.0f)) < 0.22f ? 0.12f : 1.0f);
-            drop.speed = std::max(glm::mix(drop.speed, pace, std::min(dt * 4.0f, 1.0f)), 0.01f);
-            const float moved = drop.speed * dt;
-            drop.at.y -= moved;
-            drop.at.x += drop.wander * 0.3f * moved;
-            drop.r -= 0.003f * moved;
-            drop.at = {WrapF(drop.at.x, sizeF), WrapF(drop.at.y, sizeF)};
-            // Its trail: a wet band a little narrower than it, behind (above) it.
-            const int width = std::max(static_cast<int>(drop.r * 0.45f), 0);
-            const int row = static_cast<int>(drop.at.y + drop.r * 0.6f);
-            for (int x = static_cast<int>(drop.at.x) - width; x <= static_cast<int>(drop.at.x) + width; ++x)
-            {
-                for (int y = row; y <= row + 1; ++y)
-                {
-                    glass.wet[static_cast<size_t>(Wrap(y, size) * size + Wrap(x, size))] = 255;
-                }
-            }
-            // The beads in its way, taken up into it.
-            for (size_t j = 0; j < glass.drops.size(); ++j)
-            {
-                RainDrop& other = glass.drops[j];
-                if (j != i && other.r > 0.0f && other.speed <= 0.0f && glm::distance(other.at, drop.at) < drop.r + other.r * 0.8f)
-                {
-                    drop.r = merge(drop.r, other.r);
-                    other.r = 0.0f;
-                }
-            }
-            if (drop.r < kStops)
-            {
-                drop.speed = 0.0f;
-            }
-        }
-        // Drying off once it stops raining.
-        if (rain < 0.01f)
-        {
-            for (RainDrop& drop : glass.drops)
-            {
-                drop.r -= 0.07f * dt;
-            }
-        }
-        glass.drops.erase(std::remove_if(glass.drops.begin(), glass.drops.end(), [](const RainDrop& d) { return d.r < 0.7f; }), glass.drops.end());
+        FinishRainWork();
+        m_rainSend = 0;
     }
-    // Drawn twenty times a second.
-    if (m_rainClock - m_rainDrawn < 1.0f / 20.0f)
+    if (m_rainSend < 2)
+    {
+        RainGlass& glass = m_rainGlass[static_cast<size_t>(m_rainSend++)];
+        if (glass.picture.IsValid())
+        {
+            m_app->GetTextures().Update(glass.texture, std::move(glass.picture));
+            glass.picture = ImageData{};
+            if (MeshRenderer* renderer = m_scene.GetMeshRenderer(glass.film))
+            {
+                renderer->visible = true;
+            }
+        }
+        return;
+    }
+    // Twenty times a second, all of it since the last time -- and only with the shuttle near enough to see a drop on its windows.
+    if (m_rainWork.valid() || m_rainClock - m_rainDrawn < 1.0f / 20.0f || glm::distance(m_renderEye, glassAt->position) > 25.0f)
     {
         return;
     }
-    const int dried = std::max(static_cast<int>((m_rainClock - m_rainDrawn) * 32.0f), 1);
+    const float seconds = std::min(m_rainClock - m_rainDrawn, 0.25f);
     m_rainDrawn = m_rainClock;
-    for (int which = 0; which < 2; ++which)
+    m_rainWork = std::async(std::launch::async,
+                            [this, seconds, rain, air]
+                            {
+                                for (int which = 0; which < 2; ++which)
+                                {
+                                    RainGlass& glass = m_rainGlass[static_cast<size_t>(which)];
+                                    if (!glass.film.IsValid())
+                                    {
+                                        continue;
+                                    }
+                                    const int steps = std::max(static_cast<int>(std::ceil(seconds * 60.0f)), 1);
+                                    for (int i = 0; i < steps; ++i)
+                                    {
+                                        StepRainGlass(glass, which, seconds / static_cast<float>(steps), rain, air);
+                                    }
+                                    PaintRainGlass(glass, which, seconds, air);
+                                }
+                            });
+}
+
+void PredationGame::FinishRainWork()
+{
+    if (m_rainWork.valid())
     {
-        RainGlass& glass = m_rainGlass[static_cast<size_t>(which)];
-        if (!glass.film.IsValid())
+        m_rainWork.get();
+        m_rainOnGlass = !m_rainGlass[kFront].drops.empty() || !m_rainGlass[kSides].drops.empty();
+    }
+}
+
+void PredationGame::StepRainGlass(RainGlass& glass, int which, float dt, float rain, float air)
+{
+    const auto next = [&]
+    {
+        glass.seed = glass.seed * 1664525u + 1013904223u;
+        return static_cast<float>(glass.seed >> 8) / 16777216.0f;
+    };
+    const auto merge = [](float a, float b) { return std::cbrt(a * a * a + b * b * b); };
+    const int size = kSizes[which];
+    const float sizeF = static_cast<float>(size);
+    // Landing: fewer stay on it at speed (most are swept off as they hit). A new one where there is one already joins it; with the
+    // glass as full as it gets, it takes the place of an old bead, so the rain is always seen landing.
+    glass.spawn += rain * glm::mix(320.0f, 120.0f, air) * glass.share * dt;
+    while (glass.spawn >= 1.0f)
+    {
+        glass.spawn -= 1.0f;
+        const glm::vec2 at{next() * sizeF, next() * sizeF};
+        const float r = 1.3f + next() * next() * 2.8f;
+        const float wander = next() - 0.5f;
+        bool joined = false;
+        for (RainDrop& drop : glass.drops)
+        {
+            if (glm::distance(drop.at, at) < drop.r + r)
+            {
+                drop.r = merge(drop.r, r);
+                joined = true;
+                break;
+            }
+        }
+        if (joined)
         {
             continue;
         }
-        const int size = kSizes[which];
-        ImageData image;
-        image.width = size;
-        image.height = size;
-        image.pixels.assign(static_cast<size_t>(size * size * 4), 0);
-        // (Empty, but the colour of water round the edge, so the edges filtered into it do not draw a dark line round each drop.)
-        for (size_t i = 0; i < image.pixels.size(); i += 4)
+        if (glass.drops.size() < kMostDrops[which])
         {
-            image.pixels[i] = image.pixels[i + 1] = image.pixels[i + 2] = 140;
+            glass.drops.push_back({at, r, 0.0f, wander});
         }
-        // The wet trails, breaking up into a line of tiny beads as they dry.
-        for (int y = 0; y < size; ++y)
+        else
         {
-            for (int x = 0; x < size; ++x)
+            RainDrop& old = glass.drops[static_cast<size_t>(next() * static_cast<float>(glass.drops.size())) % glass.drops.size()];
+            if (old.speed <= 0.0f)
             {
-                uint8_t& wet = glass.wet[static_cast<size_t>(y * size + x)];
-                if (wet == 0)
+                old = {at, r, 0.0f, wander};
+            }
+        }
+    }
+    for (size_t i = 0; i < glass.drops.size(); ++i)
+    {
+        RainDrop& drop = glass.drops[i];
+        if (drop.r <= 0.0f)
+        {
+            continue;
+        }
+        const float push = air * air * drop.r * 0.62f;
+        if (push > 0.7f)
+        {
+            // Blown across the glass, the bigger and the faster the air the faster, shedding water as it goes.
+            drop.speed = 0.0f;
+            drop.at += glass.blow * ((push - 0.7f) * 170.0f * dt);
+            drop.at += glm::vec2(glass.blow.y, -glass.blow.x) * (drop.wander * 5.0f * air * dt);
+            drop.r -= 0.55f * air * dt;
+            drop.at = {WrapF(drop.at.x, sizeF), WrapF(drop.at.y, sizeF)};
+            continue;
+        }
+        if (drop.speed <= 0.0f && drop.r < kRuns)
+        {
+            continue;
+        }
+        // Running down: at a pace by how heavy it is, held back where the glass holds it.
+        const float pace = (14.0f + 9.0f * std::max(drop.r - kStops, 0.0f)) *
+                           (Spot(static_cast<int>(drop.at.x / 5.0f), static_cast<int>(drop.at.y / 5.0f)) < 0.22f ? 0.12f : 1.0f);
+        drop.speed = std::max(glm::mix(drop.speed, pace, std::min(dt * 4.0f, 1.0f)), 0.01f);
+        const float moved = drop.speed * dt;
+        drop.at.y -= moved;
+        drop.at.x += drop.wander * 0.3f * moved;
+        drop.r -= 0.003f * moved;
+        drop.at = {WrapF(drop.at.x, sizeF), WrapF(drop.at.y, sizeF)};
+        // Its trail: a wet band a little narrower than it, behind (above) it.
+        const int width = std::max(static_cast<int>(drop.r * 0.45f), 0);
+        const int row = static_cast<int>(drop.at.y + drop.r * 0.6f);
+        for (int x = static_cast<int>(drop.at.x) - width; x <= static_cast<int>(drop.at.x) + width; ++x)
+        {
+            for (int y = row; y <= row + 1; ++y)
+            {
+                glass.wet[static_cast<size_t>(Wrap(y, size) * size + Wrap(x, size))] = 255;
+            }
+        }
+        // The beads in its way, taken up into it.
+        for (size_t j = 0; j < glass.drops.size(); ++j)
+        {
+            RainDrop& other = glass.drops[j];
+            if (j != i && other.r > 0.0f && other.speed <= 0.0f && glm::distance(other.at, drop.at) < drop.r + other.r * 0.8f)
+            {
+                drop.r = merge(drop.r, other.r);
+                other.r = 0.0f;
+            }
+        }
+        if (drop.r < kStops)
+        {
+            drop.speed = 0.0f;
+        }
+    }
+    // Drying off once it stops raining.
+    if (rain < 0.01f)
+    {
+        for (RainDrop& drop : glass.drops)
+        {
+            drop.r -= 0.07f * dt;
+        }
+    }
+    glass.drops.erase(std::remove_if(glass.drops.begin(), glass.drops.end(), [](const RainDrop& d) { return d.r < 0.7f; }), glass.drops.end());
+}
+
+void PredationGame::PaintRainGlass(RainGlass& glass, int which, float seconds, float air)
+{
+    const int dried = std::max(static_cast<int>(seconds * 32.0f), 1);
+    const int size = kSizes[which];
+    ImageData image;
+    image.width = size;
+    image.height = size;
+    image.pixels.assign(static_cast<size_t>(size * size * 4), 0);
+    // (Empty, but the colour of water round the edge, so the edges filtered into it do not draw a dark line round each drop.)
+    for (size_t i = 0; i < image.pixels.size(); i += 4)
+    {
+        image.pixels[i] = image.pixels[i + 1] = image.pixels[i + 2] = 140;
+    }
+    // The wet trails, breaking up into a line of tiny beads as they dry.
+    for (int y = 0; y < size; ++y)
+    {
+        for (int x = 0; x < size; ++x)
+        {
+            uint8_t& wet = glass.wet[static_cast<size_t>(y * size + x)];
+            if (wet == 0)
+            {
+                continue;
+            }
+            wet = static_cast<uint8_t>(std::max(static_cast<int>(wet) - dried, 0));
+            if (static_cast<float>(wet) > 30.0f + 200.0f * Spot(x / 2, y / 3))
+            {
+                uint8_t* p = &image.pixels[static_cast<size_t>((y * size + x) * 4)];
+                p[0] = p[1] = p[2] = 150;
+                p[3] = 200; // (under a bead drawn over it)
+            }
+        }
+    }
+    // One drop, a little lens: the world through it upside down -- the dark ground across its top, the bright sky across its
+    // bottom --, a dark rim where it bends the light most (one big enough to have one to see), and the sky's glint near its top.
+    // Drawn on whole pixels, so one standing still stays exactly as it is; round the edges of the picture onto the other side.
+    const auto bead = [&](float cx, float cy, float r, bool trail)
+    {
+        for (int y = static_cast<int>(std::floor(cy - r)) - 1; y <= static_cast<int>(cy + r) + 1; ++y)
+        {
+            for (int x = static_cast<int>(std::floor(cx - r)) - 1; x <= static_cast<int>(cx + r) + 1; ++x)
+            {
+                const float dx = (static_cast<float>(x) + 0.5f - cx) / r;
+                const float dy = (static_cast<float>(y) + 0.5f - cy) / r;
+                const float d = std::sqrt(dx * dx + dy * dy);
+                // (Its edge soft over about a pixel, so the half-way line the glass is cut out along is round, not a square of pixels.)
+                const float cover = std::clamp((1.0f - d) * r + 0.5f, 0.0f, 1.0f);
+                if (cover <= 0.0f)
                 {
                     continue;
                 }
-                wet = static_cast<uint8_t>(std::max(static_cast<int>(wet) - dried, 0));
-                if (static_cast<float>(wet) > 30.0f + 200.0f * Spot(x / 2, y / 3))
+                const float gx = dx + 0.35f;
+                const float gy = dy - 0.4f;
+                const bool glint = !trail && r > 1.3f && gx * gx + gy * gy < 0.08f;
+                const bool rim = !trail && r >= 2.0f && d > 1.0f - std::min(0.7f / r, 0.35f);
+                const float shade = glint ? 1.0f : trail ? 0.5f : rim ? 0.32f : glm::mix(0.66f, 0.42f, (dy + 1.0f) * 0.5f);
+                uint8_t* p = &image.pixels[static_cast<size_t>((Wrap(y, size) * size + Wrap(x, size)) * 4)];
+                const auto alpha = static_cast<uint8_t>(cover * 255.0f);
+                if (alpha <= p[3] || (trail && p[3] >= 128))
                 {
-                    uint8_t* p = &image.pixels[static_cast<size_t>((y * size + x) * 4)];
-                    p[0] = p[1] = p[2] = 150;
-                    p[3] = 200; // (under a bead drawn over it)
+                    continue;
                 }
+                if (cover >= 0.5f || p[3] < 128)
+                {
+                    p[0] = p[1] = p[2] = static_cast<uint8_t>(shade * 255.0f);
+                }
+                p[3] = alpha;
             }
         }
-        // One drop, a little lens: the world through it upside down -- the dark ground across its top, the bright sky across its
-        // bottom --, a dark rim where it bends the light most (one big enough to have one to see), and the sky's glint near its top.
-        // Drawn on whole pixels, so one standing still stays exactly as it is; round the edges of the picture onto the other side.
-        const auto bead = [&](float cx, float cy, float r, bool trail)
+    };
+    for (const RainDrop& drop : glass.drops)
+    {
+        const float x = std::floor(drop.at.x) + 0.5f;
+        const float y = std::floor(drop.at.y) + 0.5f;
+        // Blown across the glass: a short thin streak of water behind it.
+        const float push = air * air * drop.r * 0.62f;
+        if (push > 0.8f)
         {
-            for (int y = static_cast<int>(std::floor(cy - r)) - 1; y <= static_cast<int>(cy + r) + 1; ++y)
+            const float length = 5.0f * drop.r * std::min(push - 0.7f, 1.0f);
+            for (float k = 0.4f; k < length; k += 0.4f)
             {
-                for (int x = static_cast<int>(std::floor(cx - r)) - 1; x <= static_cast<int>(cx + r) + 1; ++x)
-                {
-                    const float dx = (static_cast<float>(x) + 0.5f - cx) / r;
-                    const float dy = (static_cast<float>(y) + 0.5f - cy) / r;
-                    const float d = std::sqrt(dx * dx + dy * dy);
-                    // (Its edge soft over about a pixel, so the half-way line the glass is cut out along is round, not a square of pixels.)
-                    const float cover = std::clamp((1.0f - d) * r + 0.5f, 0.0f, 1.0f);
-                    if (cover <= 0.0f)
-                    {
-                        continue;
-                    }
-                    const float gx = dx + 0.35f;
-                    const float gy = dy - 0.4f;
-                    const bool glint = !trail && r > 1.3f && gx * gx + gy * gy < 0.08f;
-                    const bool rim = !trail && r >= 2.0f && d > 1.0f - std::min(0.7f / r, 0.35f);
-                    const float shade = glint ? 1.0f : trail ? 0.5f : rim ? 0.32f : glm::mix(0.66f, 0.42f, (dy + 1.0f) * 0.5f);
-                    uint8_t* p = &image.pixels[static_cast<size_t>((Wrap(y, size) * size + Wrap(x, size)) * 4)];
-                    const auto alpha = static_cast<uint8_t>(cover * 255.0f);
-                    if (alpha <= p[3] || (trail && p[3] >= 128))
-                    {
-                        continue;
-                    }
-                    if (cover >= 0.5f || p[3] < 128)
-                    {
-                        p[0] = p[1] = p[2] = static_cast<uint8_t>(shade * 255.0f);
-                    }
-                    p[3] = alpha;
-                }
+                bead(x - glass.blow.x * k, y - glass.blow.y * k, std::max(drop.r * 0.3f * (1.0f - k / (length + 1.0f)), 0.7f), true);
             }
-        };
-        for (const RainDrop& drop : glass.drops)
-        {
-            const float x = std::floor(drop.at.x) + 0.5f;
-            const float y = std::floor(drop.at.y) + 0.5f;
-            // Blown across the glass: a short thin streak of water behind it.
-            const float push = air * air * drop.r * 0.62f;
-            if (push > 0.8f)
-            {
-                const float length = 5.0f * drop.r * std::min(push - 0.7f, 1.0f);
-                for (float k = 0.4f; k < length; k += 0.4f)
-                {
-                    bead(x - glass.blow.x * k, y - glass.blow.y * k, std::max(drop.r * 0.3f * (1.0f - k / (length + 1.0f)), 0.7f), true);
-                }
-            }
-            // Running down, a little longer than round: drawn out up the way it has come.
-            if (drop.speed > 0.0f)
-            {
-                bead(x, y + drop.r * 0.35f, drop.r * 0.85f, false);
-            }
-            bead(x, y, drop.r, false);
         }
-        m_app->GetTextures().Update(glass.texture, image);
-        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(glass.film))
+        // Running down, a little longer than round: drawn out up the way it has come.
+        if (drop.speed > 0.0f)
         {
-            renderer->visible = true;
+            bead(x, y + drop.r * 0.35f, drop.r * 0.85f, false);
         }
+        bead(x, y, drop.r, false);
     }
+    glass.picture = std::move(image);
 }
 
 } // namespace pred

@@ -117,6 +117,7 @@ public:
     bool IsUiCapturingKeyboard() const;
     bool IsOverlayVisible() const;
     void SetOverlayVisible(bool visible);
+    const DebugOverlay& GetOverlay() const { return m_overlay; }
 
     void ReloadConfig();
     void TakeScreenshot(const std::filesystem::path& pngPath);

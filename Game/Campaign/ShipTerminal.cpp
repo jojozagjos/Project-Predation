@@ -1,4 +1,7 @@
 #include "Game/Campaign/ShipTerminal.h"
+
+#include "Game/Campaign/Travel.h"
+
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
@@ -224,6 +227,7 @@ int ShipTerminal::RowCount(const CampaignState& campaign, Page page) const
     case Page::Refit: return m_armoury != nullptr ? static_cast<int>(m_armoury->Upgrades().size()) : 0;
     case Page::Yard: return static_cast<int>(m_yard.size());
     case Page::Fitting: return Slots(campaign);
+    case Page::Paint: return kPainted;
     case Page::Debrief:
     case Page::Count: break;
     }
@@ -242,16 +246,42 @@ int ShipTerminal::Slots(const CampaignState& campaign) const
     return 0;
 }
 
-int64_t ShipTerminal::TradeIn(const CampaignState& campaign) const
+// (Linear: greys, earths, greens, blues, reds and the bright ones of warning paint -- what is put on working machines.)
+const std::array<glm::vec3, 24> ShipTerminal::kPaints{{
+    {0.62f, 0.61f, 0.57f}, {0.4f, 0.41f, 0.41f},  {0.26f, 0.27f, 0.285f}, {0.15f, 0.155f, 0.165f}, {0.09f, 0.095f, 0.1f},  {0.035f, 0.037f, 0.04f},
+    {0.5f, 0.43f, 0.3f},   {0.3f, 0.235f, 0.15f}, {0.14f, 0.09f, 0.055f}, {0.2f, 0.21f, 0.1f},     {0.1f, 0.135f, 0.07f},  {0.035f, 0.075f, 0.05f},
+    {0.2f, 0.29f, 0.33f},  {0.09f, 0.17f, 0.23f}, {0.035f, 0.08f, 0.17f}, {0.02f, 0.035f, 0.08f},  {0.05f, 0.22f, 0.22f},  {0.09f, 0.4f, 0.36f},
+    {0.36f, 0.06f, 0.035f}, {0.17f, 0.03f, 0.025f}, {0.75f, 0.21f, 0.03f}, {0.92f, 0.52f, 0.14f},   {0.85f, 0.66f, 0.08f},  {0.82f, 0.82f, 0.8f},
+}};
+
+glm::vec3& ShipTerminal::PaintOf(CampaignState::Colors& colors, int part)
 {
-    for (const YardShip& ship : m_yard)
+    return part == 0 ? colors.primary : part == 1 ? colors.secondary : colors.accent;
+}
+
+std::string ShipTerminal::Does(const std::string& upgrade, int level)
+{
+    if (upgrade == "travel")
     {
-        if (ship.id == campaign.ship)
-        {
-            return ship.price / 2;
-        }
+        return level <= 0 ? "THIS SYSTEM ONLY" : "CROSSES " + std::to_string(static_cast<int>(Travel::CrossingRange(level))) + " LY";
     }
-    return 0;
+    if (upgrade == "sensors")
+    {
+        return "CHARTS " + std::to_string(static_cast<int>(Travel::ChartRange(level))) + " LY";
+    }
+    if (upgrade == "hold")
+    {
+        return "HOLDS " + std::to_string(Armoury::HoldRoom(level)) + " SAMPLES";
+    }
+    if (upgrade == "medbay")
+    {
+        return level <= 0 ? "NO BEDS" : level == 1 ? "CREW PATCHED UP ABOARD" : "AND LOST CREW FOR HALF";
+    }
+    if (upgrade == "fabricator")
+    {
+        return level <= 0 ? "MAKES NOTHING" : level == 1 ? "MAKES CELLS, FLARES" : level == 2 ? "AND MEDICAL KITS" : "AND ROUNDS";
+    }
+    return std::string();
 }
 
 void ShipTerminal::SetPages(std::vector<Page> pages, std::string title)
@@ -273,6 +303,12 @@ ShipTerminal::View ShipTerminal::Clamped(const CampaignState& campaign, View vie
     }
     const int rows = RowCount(campaign, view.page);
     view.selected = std::clamp(view.selected, 0, std::max(rows - 1, 0));
+    if (view.page == Page::Fitting)
+    {
+        // (Its scroll is the module picked.)
+        view.scroll = std::clamp(view.scroll, 0, m_armoury != nullptr ? std::max(static_cast<int>(m_armoury->Modules().size()) - 1, 0) : 0);
+        return view;
+    }
     view.scroll = std::clamp(view.scroll, 0, std::max(rows - kRows, 0));
     return view;
 }
@@ -294,6 +330,9 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     using Status = CampaignState::Contract::Status;
     m_buttons.clear();
     m_pictureComing = false;
+    m_moving = false;
+    const std::string before = m_pictured;
+    m_pictured.clear();
     const View view = Clamped(campaign, shown);
     const auto over = [&](int x0, int y0, int x1, int y1) { return hoverX >= x0 && hoverX <= x1 && hoverY >= y0 && hoverY <= y1; };
     const auto box = [&](int x0, int y0, int x1, int y1, Rgb colour)
@@ -333,7 +372,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     text(kWide - 14 - canvas.TextWidth(credits.c_str(), 2), 9, credits, kText, 2);
     // The pages, as tabs.
     // (Those it shows, as wide as there is room for: six across, a hundred and twenty-four apart.)
-    static const std::array<const char*, 8> kPageNames{"CONTRACTS", "FINDINGS", "DEBRIEF", "CARGO", "STORES", "REFIT", "SHIP YARD", "FITTING"};
+    static const std::array<const char*, 9> kPageNames{"CONTRACTS", "FINDINGS", "DEBRIEF", "CARGO", "STORES", "UPGRADES", "SHIPS", "MODULES", "PAINT"};
     const int across = static_cast<int>(m_pages.size());
     const int stride = std::min((kWide - 28 + 6) / std::max(across, 1), 190);
     for (int i = 0; i < across; ++i)
@@ -451,19 +490,33 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     };
     // What the page is about, turning, at the foot of the details on the right, under the words that run the whole way across (drawn
     // where they end): what is written after it keeps to its left (kBeside letters).
-    const auto picture = [&](const std::string& what)
+    const auto turning = [&](const std::string& what, int left, int top, int right, int bottom)
     {
         const ScreenModel* model = words.picture ? words.picture(what) : nullptr;
         if (model == nullptr || model->Empty())
         {
-            return;
+            return model;
         }
-        const int top = std::max(y + 8, kTop + 130);
-        const int left = kDetailX0 + 14 + kBeside * 12 + 6;
-        fill(left, top, kDetailX1 - 12, kBottom - 54, Rgb{9, 14, 17});
-        box(left, top, kDetailX1 - 12, kBottom - 54, kFaint);
-        m_pictureComing = !model->Draw(canvas, left + 3, top + 3, kDetailX1 - 15, kBottom - 57, static_cast<float>(words.seconds) * 0.7f + 0.6f);
+        fill(left, top, right, bottom, Rgb{9, 14, 17});
+        box(left, top, right, bottom, kFaint);
+        m_pictured = what;
+        if (what != before)
+        {
+            model->Restart();
+            m_picturedAt = -1.0;
+        }
+        const double since = m_picturedAt < 0.0 || words.seconds < m_picturedAt ? 0.0 : words.seconds - m_picturedAt;
+        const float in = std::clamp(static_cast<float>(since) / 0.25f, 0.0f, 1.0f);
+        m_pictureComing = !model->Draw(canvas, left + 3, top + 3, right - 3, bottom - 3, static_cast<float>(since) * 0.7f + 0.6f, in * in * (3.0f - 2.0f * in));
+        if (m_picturedAt < 0.0 && !m_pictureComing)
+        {
+            m_picturedAt = words.seconds;
+        }
+        m_moving = true;
+        return model;
     };
+    const auto picture = [&](const std::string& what)
+    { turning(what, kDetailX0 + 14 + kBeside * 12 + 6, std::max(y + 8, kTop + 130), kDetailX1 - 12, kBottom - 54); };
     const auto action = [&](const std::string& label, Press press)
     { button(kDetailX0 + 14, kBottom - 46, kDetailX1 - 14, kBottom - 12, label, press, true); };
     const auto note = [&](const std::string& line, Rgb colour)
@@ -750,26 +803,33 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  const int tier = campaign.Upgrade(upgrade.key);
                  rowName(x, yy, Up(upgrade.name), kText);
                  const int most = static_cast<int>(upgrade.tiers.size());
-                 const int ship = m_armoury->Ceiling(campaign, upgrade.key);
+                 const int ship = m_armoury->Hull(campaign.ship, upgrade.key);
                  text(x, yy + 19, "TIER " + std::to_string(tier) + " OF " + std::to_string(most) + (ship < most ? ", THIS SHIP " + std::to_string(ship) : std::string()),
                       kDim, 1);
              });
         details();
         const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(view.selected)];
         const int tier = campaign.Upgrade(upgrade.key);
-        const std::string turning = "upgrade:" + upgrade.key + ":" + std::to_string(std::min(tier + 1, static_cast<int>(upgrade.tiers.size())));
+        const std::string shows = "upgrade:" + upgrade.key + ":" + std::to_string(std::min(tier + 1, static_cast<int>(upgrade.tiers.size())));
         heading(Up(upgrade.name) + "  TIER " + std::to_string(tier));
         lines(upgrade.blurb, kDim, 3);
         if (tier >= static_cast<int>(upgrade.tiers.size()))
         {
-            picture(turning);
+            picture(shows);
             note("FULLY UPGRADED", kGreen);
             break;
         }
         const ArmouryRules::Tier& next = upgrade.tiers[static_cast<size_t>(tier)];
         section("NEXT TIER");
         lines(next.says, kText, 2);
-        picture(turning);
+        picture(shows);
+        if (!Does(upgrade.key, 0).empty() && tier < m_armoury->Hull(campaign.ship, upgrade.key))
+        {
+            CampaignState with = campaign;
+            with.upgrades[upgrade.key] = tier + 1;
+            section("COMES TO");
+            lines(Does(upgrade.key, m_armoury->Level(campaign, upgrade.key)) + " > " + Does(upgrade.key, m_armoury->Level(with, upgrade.key)), kGreen, 3, true);
+        }
         section("TAKES");
         text(kDetailX0 + 14, y, std::to_string(next.cost) + " CREDITS", campaign.credits >= next.cost ? kText : kRed, 2);
         y += 18;
@@ -808,148 +868,318 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Yard:
     {
-        // The other ships, smallest first: what each is, how far its hull takes the refits, and what it costs with the crew's own
-        // traded in. Every refit fitted goes with the crew into the new one.
+        // Every ship, smallest first: what she looks like in the crew's paint, how many refits her hull takes and slots she has, and
+        // what she costs. One bought is theirs for good; any of theirs can be taken out instead, as she was left.
         if (m_yard.empty())
         {
             break;
         }
-        const int64_t tradeIn = TradeIn(campaign);
-        const auto cost = [&](const YardShip& ship) { return std::max<int64_t>(ship.price - tradeIn, 0); };
         list(static_cast<int>(m_yard.size()),
              [&](int row, int x, int yy, bool)
              {
                  const YardShip& ship = m_yard[static_cast<size_t>(row)];
-                 const bool ours = ship.id == campaign.ship;
-                 rowName(x, yy, Up(ship.name), ours ? kGreen : kText);
+                 const bool flown = ship.id == campaign.ship;
+                 const bool theirs = campaign.Owns(ship.id);
+                 rowName(x, yy, Up(ship.name), flown ? kGreen : kText);
                  text(x, yy + 19, Fit(Up(ship.maker), 30), kDim, 1);
-                 const std::string price = ours ? std::string("YOURS") : std::to_string(cost(ship)) + " CR";
-                 text(kListX1 - 14 - canvas.TextWidth(price.c_str(), 1), yy + 19, price, ours ? kGreen : kAmber, 1);
+                 const std::string price = flown ? std::string("FLOWN NOW") : theirs ? std::string("YOURS") : std::to_string(ship.price) + " CR";
+                 text(kListX1 - 14 - canvas.TextWidth(price.c_str(), 1), yy + 19, price, theirs ? kGreen : kAmber, 1);
              });
         details();
         const YardShip& ship = m_yard[static_cast<size_t>(view.selected)];
+        turning("ship:" + ship.id, kDetailX0 + 8, kTop + 8, kDetailX1 - 8, kTop + 168);
+        y = kTop + 178;
         heading(Up(ship.name));
         text(kDetailX0 + 14, y, Fit(Up(ship.maker), letters * 2), kDim, 1);
-        y += 14;
-        lines(ship.summary, kText, 6);
-        picture("ship:" + ship.id);
-        section("SLOTS FOR MODULES");
-        text(kDetailX0 + 14, y, std::to_string(ship.slots), kText, 2);
         y += 18;
+        // How far each thing can be taken in her, beside what the crew's own takes: a mark to each refit, or slot.
+        const YardShip* own = nullptr;
+        for (const YardShip& other : m_yard)
+        {
+            own = other.id == campaign.ship ? &other : own;
+        }
+        int words0 = y;
+        const auto marks = [&](const char* name, int count, int most, int now)
+        {
+            text(kDetailX0 + 14, y + 2, name, kDim, 1);
+            for (int i = 0; i < most; ++i)
+            {
+                const int x0 = kDetailX0 + 74 + i * 15;
+                fill(x0, y, x0 + 11, y + 10, i < count ? (i < now ? kAmber : kGreen) : kPanel);
+                box(x0, y, x0 + 11, y + 10, i < count ? kAmberDim : kFaint);
+            }
+            y += 16;
+        };
+        if (m_armoury != nullptr)
+        {
+            for (const auto& [name, key, most] : {std::tuple{"DRIVE", "travel", 4}, std::tuple{"SENSORS", "sensors", 3}, std::tuple{"HOLD", "hold", 3}})
+            {
+                marks(name, std::min(m_armoury->Hull(ship.id, key), most), most, own != nullptr ? m_armoury->Hull(own->id, key) : 0);
+            }
+        }
+        marks("SLOTS", ship.slots, 8, own != nullptr ? own->slots : 0);
+        for (const std::string& line : Wrap(Up(ship.summary), (kDetailX1 - 14 - (kDetailX0 + 216)) / 6))
+        {
+            text(kDetailX0 + 216, words0 + 2, line, kText, 1);
+            words0 += 10;
+        }
         if (ship.id == campaign.ship)
         {
-            note("YOUR SHIP", kGreen);
-            break;
+            note("THE SHIP YOU FLY", kGreen);
         }
-        section("PRICE");
-        text(kDetailX0 + 14, y,
-             std::to_string(ship.price), kText, 2);
-        y += 18;
-        if (tradeIn > 0)
+        else if (words.outpost.empty())
         {
-            section("LESS YOUR SHIP TRADED IN");
-            text(kDetailX0 + 14, y, std::to_string(tradeIn), kText, 2);
-            y += 18;
+            note(campaign.Owns(ship.id) ? "TAKEN OUT AT AN OUTPOST" : "BOUGHT AT AN OUTPOST", kDim);
         }
-        section("REFITS AND MODULES");
-        text(kDetailX0 + 14, y, "GO INTO HER WITH YOU", kDim, 1);
-        if (words.outpost.empty())
+        else if (campaign.Owns(ship.id))
         {
-            note("BOUGHT AT AN OUTPOST", kDim);
+            action("FLY THIS SHIP", {Press::Kind::TakeShip, view.selected});
         }
-        else if (campaign.credits < cost(ship))
+        else if (campaign.credits < ship.price)
         {
-            note("NOT ENOUGH CREDITS", kRed);
+            note(std::to_string(ship.price) + " CREDITS - NOT ENOUGH", kRed);
         }
         else
         {
-            action("BUY - " + std::to_string(cost(ship)) + " CREDITS", {Press::Kind::BuyShip, view.selected});
+            action("BUY - " + std::to_string(ship.price) + " CREDITS", {Press::Kind::TakeShip, view.selected});
         }
         break;
     }
 
     case Page::Fitting:
     {
-        // The crew's ship's slots: what is in each, taken out for half its price; and in an empty one, the modules this yard sells.
-        if (m_armoury == nullptr)
+        // The crew's ship from above with her slots marked on her, one picked by pressing it; under her what she can do as she is; and
+        // down the right the modules -- bought once, put in whichever slot is picked and taken out again for nothing -- with what the one
+        // picked would make of her.
+        if (m_armoury == nullptr || m_armoury->Modules().empty())
         {
             break;
         }
+        constexpr int kShipX1 = 452;
+        constexpr int kShipY1 = kTop + 246;
+        constexpr int kSideX0 = 460;
         const int slots = Slots(campaign);
         const auto fitted = [&](int slot) -> const ArmouryRules::Module*
+        { return slot < static_cast<int>(campaign.modules.size()) ? m_armoury->FindModule(campaign.modules[static_cast<size_t>(slot)]) : nullptr; };
+        fill(kListX0, kTop, kShipX1, kBottom, kPanel);
+        box(kListX0, kTop, kShipX1, kBottom, kFaint);
+        const ScreenModel* ship = turning("slots", kListX0 + 6, kTop + 6, kShipX1 - 6, kShipY1);
+        for (int i = 0; i < slots && i < static_cast<int>(words.slots.size()); ++i)
         {
-            return slot < static_cast<int>(campaign.modules.size()) ? m_armoury->FindModule(campaign.modules[static_cast<size_t>(slot)]) : nullptr;
+            float at[2];
+            if (ship == nullptr || !ship->Where(words.slots[static_cast<size_t>(i)], kShipX1 - kListX0 - 18, kShipY1 - kTop - 12, at[0], at[1]))
+            {
+                break;
+            }
+            const int x = kListX0 + 9 + static_cast<int>(at[0]);
+            const int yy = kTop + 9 + static_cast<int>(at[1]);
+            const bool picked = i == view.selected;
+            const bool full = fitted(i) != nullptr;
+            const bool hot = over(x - 13, yy - 12, x + 13, yy + 12);
+            fill(x - 13, yy - 12, x + 13, yy + 12, picked ? kAmber : full ? kAmberDim : hot ? Rgb{40, 50, 56} : kPanel);
+            box(x - 13, yy - 12, x + 13, yy + 12, picked || hot ? kAmber : full ? kAmber : kDim);
+            const std::string number = std::to_string(i + 1);
+            canvas.Text(x - canvas.TextWidth(number.c_str(), 2) / 2, yy - 7, number.c_str(), picked ? kBack : full ? kAmber : kText, 2);
+            m_buttons.push_back({x - 13, yy - 12, x + 13, yy + 12, {Press::Kind::Select, i}});
+        }
+        // What she can do: a figure lit for a moment when it changes.
+        static const std::array<std::pair<const char*, const char*>, 5> kFigures{
+            {{"DRIVE", "travel"}, {"SENSORS", "sensors"}, {"HOLD", "hold"}, {"MEDBAY", "medbay"}, {"WORKSHOP", "fabricator"}}};
+        for (size_t i = 0; i < kFigures.size(); ++i)
+        {
+            const int yy = kShipY1 + 12 + static_cast<int>(i) * 20;
+            const int level = m_armoury->Level(campaign, kFigures[i].second);
+            const std::string reads = Does(kFigures[i].second, level);
+            if (reads != m_figures[i])
+            {
+                m_figuresAt[i] = m_figures[i].empty() ? -10.0 : words.seconds;
+                m_figures[i] = reads;
+            }
+            const bool lit = words.seconds - m_figuresAt[i] >= 0.0 && words.seconds - m_figuresAt[i] < 2.0;
+            m_moving = m_moving || lit;
+            if (lit)
+            {
+                fill(kListX0 + 6, yy - 3, kShipX1 - 6, yy + 16, Rgb{14, 44, 28});
+            }
+            text(kListX0 + 14, yy + 2, kFigures[i].first, kDim, 1);
+            text(kListX0 + 90, yy, reads, lit ? kGreen : level > 0 ? kText : kDim, 2);
+        }
+
+        fill(kSideX0, kTop, kDetailX1, kBottom, kPanel);
+        box(kSideX0, kTop, kDetailX1, kBottom, kFaint);
+        const ArmouryRules::Module* here = fitted(view.selected);
+        text(kSideX0 + 12, kTop + 10, slots == 0 ? std::string("NO SLOTS") : "SLOT " + std::to_string(view.selected + 1), kAmber, 2);
+        if (slots > 0)
+        {
+            const std::string holds = here != nullptr ? Up(here->name) : "EMPTY";
+            text(kDetailX1 - 12 - canvas.TextWidth(holds.c_str(), 2), kTop + 10, holds, here != nullptr ? kText : kDim, 2);
+        }
+        const std::vector<ArmouryRules::Module>& modules = m_armoury->Modules();
+        const std::vector<int> range = words.outpost.empty() ? std::vector<int>{} : m_armoury->YardRange(words.outpost);
+        const auto owned = [&](const std::string& key)
+        {
+            const auto it = campaign.ownedModules.find(key);
+            return it == campaign.ownedModules.end() ? 0 : it->second;
         };
-        list(slots,
-             [&](int row, int x, int yy, bool)
-             {
-                 const ArmouryRules::Module* module = fitted(row);
-                 rowName(x, yy, "SLOT " + std::to_string(row + 1), kText);
-                 text(x, yy + 19, module != nullptr ? Up(module->name) : std::string("EMPTY"), module != nullptr ? kAmber : kDim, 1);
-             });
-        details();
-        if (slots == 0)
+        y = kTop + 34;
+        for (int m = 0; m < static_cast<int>(modules.size()); ++m)
         {
-            heading("NO SLOTS");
-            lines("This ship has no slots for modules. A bigger one, bought at a yard, has.", kDim, 3);
-            break;
+            const ArmouryRules::Module& module = modules[static_cast<size_t>(m)];
+            const int y1 = y + 34;
+            const bool picked = m == view.scroll;
+            if (picked || over(kSideX0 + 4, y, kDetailX1 - 4, y1))
+            {
+                fill(kSideX0 + 4, y, kDetailX1 - 4, y1, picked ? kPicked : Rgb{22, 28, 32});
+            }
+            if (picked)
+            {
+                fill(kSideX0 + 4, y, kSideX0 + 7, y1, kAmber);
+            }
+            text(kSideX0 + 14, y + 4, Up(module.name), kText, 2);
+            // Where theirs are, and how many there are to fit; or what one costs here.
+            std::string in;
+            for (int i = 0; i < slots; ++i)
+            {
+                if (fitted(i) == &module)
+                {
+                    in += (in.empty() ? "IN SLOT " : ", ") + std::to_string(i + 1);
+                }
+            }
+            const int spare = campaign.Spare(module.key);
+            text(kSideX0 + 14, y + 23, in.empty() ? (owned(module.key) > 0 ? "YOURS" : "NOT OWNED") : in, in.empty() ? kDim : kAmber, 1);
+            const std::string right = spare > 0 ? std::to_string(spare) + " TO FIT"
+                                      : owned(module.key) >= module.most ? std::string()
+                                      : std::find(range.begin(), range.end(), m) != range.end() ? std::to_string(module.cost) + " CR"
+                                                                                                : std::string("NOT SOLD HERE");
+            text(kDetailX1 - 12 - canvas.TextWidth(right.c_str(), 1), y + 23, right, spare > 0 ? kGreen : kDim, 1);
+            m_buttons.push_back({kSideX0 + 4, y, kDetailX1 - 4, y1, {Press::Kind::Module, m}});
+            y = y1 + 2;
         }
-        if (const ArmouryRules::Module* module = fitted(view.selected))
+        // The one picked: what it is, and what it would make of her in the slot picked.
+        const ArmouryRules::Module& module = modules[static_cast<size_t>(view.scroll)];
+        y += 8;
+        for (const std::string& line : Wrap(Up(module.blurb), (kDetailX1 - kSideX0 - 26) / 6))
         {
-            heading("SLOT " + std::to_string(view.selected + 1) + ": " + Up(module->name));
-            lines(module->blurb, kDim, 3);
-            picture("module:" + module->key);
-            const std::string why = Armoury::CannotRemove(campaign, *m_armoury, view.selected);
-            if (words.outpost.empty())
-            {
-                note("CHANGED AT AN OUTPOST", kDim);
-            }
-            else if (!why.empty())
-            {
-                note(why, kRed);
-            }
-            else
-            {
-                action("TAKE OUT - " + std::to_string(module->cost / 2) + " CREDITS BACK", {Press::Kind::Remove, view.selected});
-            }
-            break;
+            text(kSideX0 + 14, y, line, kDim, 1);
+            y += 10;
         }
-        heading("SLOT " + std::to_string(view.selected + 1) + ": EMPTY");
+        y += 5;
+        const bool isHere = here == &module;
+        CampaignState with = campaign;
+        with.ownedModules[module.key] = std::max(owned(module.key), std::min(with.Modules(module.key) + 1, module.most));
+        if (isHere)
+        {
+            Armoury::TakeOut(with, view.selected);
+        }
+        else
+        {
+            Armoury::PutIn(with, slots, view.selected, module.key);
+        }
+        const auto change = [&](const std::string& upgrade)
+        {
+            const int now = m_armoury->Level(campaign, upgrade);
+            const int then = m_armoury->Level(with, upgrade);
+            if (now != then && y < kBottom - 62)
+            {
+                text(kSideX0 + 14, y, then > now ? "BECOMES" : "WOULD BE", kDim, 1);
+                text(kSideX0 + 14, y + 9, Does(upgrade, then), then > now ? kGreen : kRed, 2);
+                y += 28;
+            }
+        };
+        change(module.raises);
+        if (here != nullptr && !isHere)
+        {
+            change(here->raises);
+        }
+        const auto press = [&](const std::string& label, Press wanted) { button(kSideX0 + 12, kBottom - 42, kDetailX1 - 12, kBottom - 10, label, wanted, true); };
+        const auto says = [&](const std::string& line, Rgb colour)
+        {
+            const std::string shown = Up(line);
+            const int scale = canvas.TextWidth(shown.c_str(), 2) < kDetailX1 - kSideX0 - 16 ? 2 : 1;
+            canvas.Text((kSideX0 + kDetailX1 - canvas.TextWidth(shown.c_str(), scale)) / 2, kBottom - 33, shown.c_str(), colour, scale);
+        };
+        const std::string slot = "SLOT " + std::to_string(view.selected + 1);
         if (words.outpost.empty())
         {
-            note("FITTED AT AN OUTPOST", kDim);
-            break;
+            says("AT AN OUTPOST", kDim);
         }
-        // What this yard sells, a row each: its name and what it does, and what it costs (or why not).
-        const std::vector<int> range = m_armoury->YardRange(words.outpost);
-        for (const int m : range)
+        else if (slots == 0)
         {
-            const ArmouryRules::Module& module = m_armoury->Modules()[static_cast<size_t>(m)];
-            const int top = y;
-            text(kDetailX0 + 14, top, Up(module.name), kText, 2);
-            // (What it does in the small letters, on as many lines as it takes -- two at most, none of it cut off.)
-            int line = top + 18;
-            for (const std::string& part : Wrap(Up(module.blurb), (kDetailX1 - kDetailX0 - 190) / 6))
-            {
-                text(kDetailX0 + 14, line, part, kDim, 1);
-                line += 10;
-            }
-            const std::string why = Armoury::CannotInstall(campaign, *m_armoury, words.outpost, slots, view.selected, module.key);
-            if (why.empty())
-            {
-                button(kDetailX1 - 150, top - 2, kDetailX1 - 14, top + 26, std::to_string(module.cost) + " CR",
-                       {Press::Kind::Install, view.selected * kModuleStride + m}, true);
-            }
-            else
-            {
-                const std::string price = std::to_string(module.cost) + " CR";
-                text(kDetailX1 - 14 - canvas.TextWidth(price.c_str(), 2), top + 2, price, kRed, 2);
-            }
-            y = std::max(top + 40, line + 8);
+            says("A BIGGER SHIP HAS SLOTS", kDim);
         }
-        if (static_cast<int>(range.size()) < static_cast<int>(m_armoury->Modules().size()))
+        else if (isHere)
         {
-            lines("Other yards sell other modules.", kDim, 1);
+            press("TAKE OUT", {Press::Kind::Remove, view.selected});
+        }
+        else if (campaign.Spare(module.key) > 0)
+        {
+            press("FIT IN " + slot, {Press::Kind::Install, view.selected * kModuleStride + view.scroll});
+        }
+        else if (const std::string why = Armoury::CannotBuyModule(campaign, *m_armoury, words.outpost, module.key); why.empty())
+        {
+            press("BUY - " + std::to_string(module.cost) + " CREDITS", {Press::Kind::BuyModule, view.scroll});
+        }
+        else if (campaign.Modules(module.key) > 0)
+        {
+            press("MOVE TO " + slot, {Press::Kind::Install, view.selected * kModuleStride + view.scroll});
+        }
+        else
+        {
+            says(why, kRed);
+        }
+        break;
+    }
+
+    case Page::Paint:
+    {
+        // The ship in her paint, turning; down the left the parts it goes on, and the yard's paints for the one picked.
+        const auto screen = [](const glm::vec3& linear)
+        {
+            const glm::vec3 shown = glm::sqrt(glm::clamp(linear, 0.0f, 1.0f)) * 255.0f;
+            return Rgb{static_cast<uint8_t>(shown.r), static_cast<uint8_t>(shown.g), static_cast<uint8_t>(shown.b)};
+        };
+        fill(kListX0, kTop, kListX1, kBottom, kPanel);
+        box(kListX0, kTop, kListX1, kBottom, kFaint);
+        CampaignState::Colors colors = campaign.colors;
+        static const std::array<const char*, kPainted> kParts{"HULL", "TRIM", "ACCENTS"};
+        for (int part = 0; part < kPainted; ++part)
+        {
+            const int y0 = kTop + 8 + part * 38;
+            const bool picked = part == view.selected;
+            fill(kListX0 + 6, y0, kListX1 - 6, y0 + 34, picked ? kPicked : over(kListX0 + 6, y0, kListX1 - 6, y0 + 34) ? Rgb{22, 28, 32} : kPanel);
+            box(kListX0 + 6, y0, kListX1 - 6, y0 + 34, picked ? kAmber : kFaint);
+            text(kListX0 + 18, y0 + 10, kParts[static_cast<size_t>(part)], picked ? kAmber : kText, 2);
+            fill(kListX1 - 76, y0 + 7, kListX1 - 16, y0 + 27, screen(PaintOf(colors, part)));
+            m_buttons.push_back({kListX0 + 6, y0, kListX1 - 6, y0 + 34, {Press::Kind::Select, part}});
+        }
+        const glm::vec3 now = PaintOf(colors, view.selected);
+        for (int i = 0; i < static_cast<int>(kPaints.size()); ++i)
+        {
+            const int x0 = kListX0 + 9 + (i % 6) * 45;
+            const int y0 = kTop + 134 + (i / 6) * 56;
+            const bool on = glm::distance(now, kPaints[static_cast<size_t>(i)]) < 0.004f;
+            fill(x0, y0, x0 + 39, y0 + 50, screen(kPaints[static_cast<size_t>(i)]));
+            if (on || over(x0, y0, x0 + 39, y0 + 50))
+            {
+                for (int k = 1; k <= 3; ++k)
+                {
+                    box(x0 - k, y0 - k, x0 + 38 + k, y0 + 49 + k, on ? kAmber : kDim);
+                }
+            }
+            if (!words.outpost.empty())
+            {
+                m_buttons.push_back({x0, y0, x0 + 39, y0 + 50, {Press::Kind::Paint, view.selected * kPaintStride + i}});
+            }
+        }
+        details();
+        turning("ship:" + campaign.ship, kDetailX0 + 8, kTop + 8, kDetailX1 - 8, kBottom - 30);
+        for (const YardShip& ship : m_yard)
+        {
+            if (ship.id == campaign.ship)
+            {
+                const std::string name = Up(ship.name);
+                canvas.Text((kDetailX0 + kDetailX1 - canvas.TextWidth(name.c_str(), 2)) / 2, kBottom - 22, name.c_str(), kAmber, 2);
+            }
         }
         break;
     }

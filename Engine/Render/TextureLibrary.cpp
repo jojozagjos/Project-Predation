@@ -459,6 +459,20 @@ void TextureLibrary::Update(TextureHandle handle, const ImageData& image)
                           bgfx::copy(image.pixels.data(), static_cast<uint32_t>(image.pixels.size())));
 }
 
+void TextureLibrary::Update(TextureHandle handle, ImageData&& image)
+{
+    if (!handle.IsValid() || handle.index == 0 || handle.index >= m_textures.size() || !image.IsValid())
+    {
+        return;
+    }
+    m_textures[handle.index].print = 0;
+    const auto width = static_cast<uint16_t>(image.width);
+    const auto height = static_cast<uint16_t>(image.height);
+    auto* pixels = new std::vector<uint8_t>(std::move(image.pixels));
+    bgfx::updateTexture2D(m_textures[handle.index].texture, 0, 0, 0, 0, width, height,
+                          bgfx::makeRef(pixels->data(), static_cast<uint32_t>(pixels->size()), [](void*, void* kept) { delete static_cast<std::vector<uint8_t>*>(kept); }, pixels));
+}
+
 TextureHandle TextureLibrary::LoadFromFile(const std::string& file, const std::string& name)
 {
     LoadingPulse();

@@ -9,6 +9,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <stb_image_write.h>
 
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -175,6 +176,8 @@ struct Renderer::Impl
     glm::mat4 projection{1.0f};
     std::string pendingScreenshot;
     uint32_t frameNumber = 0;
+    bool drawing = false;
+    std::chrono::steady_clock::time_point shownAt{};
 
     bgfx::FrameBufferHandle sceneTarget = BGFX_INVALID_HANDLE;
     uint32_t ResetFlags() const
@@ -410,6 +413,7 @@ void Renderer::SetSceneTarget(bgfx::FrameBufferHandle target)
 void Renderer::BeginFrame()
 {
     Impl& impl = *m_impl;
+    impl.drawing = true;
     bgfx::setViewFrameBuffer(kViewSky, impl.sceneTarget);
     bgfx::setViewFrameBuffer(kViewSkyBodies, impl.sceneTarget);
     bgfx::setViewFrameBuffer(kViewDepth, impl.sceneTarget);
@@ -447,6 +451,21 @@ void Renderer::EndFrame()
         impl.pendingScreenshot.clear();
     }
     impl.frameNumber = bgfx::frame();
+    impl.drawing = false;
+    impl.shownAt = std::chrono::steady_clock::now();
+}
+
+void Renderer::ShowAgain()
+{
+    Impl& impl = *m_impl;
+    constexpr std::chrono::milliseconds kEvery{400};
+    if (!impl.initialized || impl.drawing || std::chrono::steady_clock::now() - impl.shownAt < kEvery)
+    {
+        return;
+    }
+    // (The interface's view goes onto the screen itself, last, and clears nothing: touched with nothing in it, what was there is shown.)
+    bgfx::touch(kViewUI);
+    EndFrame();
 }
 
 void Renderer::RequestScreenshot(const std::filesystem::path& pngPath)

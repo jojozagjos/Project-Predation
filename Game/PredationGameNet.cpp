@@ -1627,14 +1627,6 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
 
 void PredationGame::DrawNetworkPanel()
 {
-    ImGui::SetNextWindowPos(ImVec2(420.0f, 470.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(340.0f, 260.0f), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Network"))
-    {
-        ImGui::End();
-        return;
-    }
-
     ImGui::Text("Session: %s", SessionModeName(m_sessionMode));
 
     Transport* transport = m_sessionMode == SessionMode::Host     ? m_host.GetTransport()
@@ -1650,8 +1642,8 @@ void PredationGame::DrawNetworkPanel()
     {
         ImGui::Text("Clients: %d of %d", static_cast<int>(m_host.ConnectedCount()), kMaxPlayers - 1);
         ImGui::Text("Starved ticks: %u", m_host.StarvedTicks());
-        ImGui::TextDisabled("A starved tick is one where a client's input had not arrived and the "
-                            "host repeated the last one.");
+        ImGui::SetItemTooltip("A starved tick is one where a client's input had not arrived and the "
+                              "host repeated the last one.");
     }
     else
     {
@@ -1694,8 +1686,6 @@ void PredationGame::DrawNetworkPanel()
                     static_cast<double>(remote.position.x), static_cast<double>(remote.position.y),
                     static_cast<double>(remote.position.z), PlayerStanceName(remote.stance));
     }
-
-    ImGui::End();
 }
 
 bool PredationGame::ForwardToHost(const std::vector<std::string>& args)

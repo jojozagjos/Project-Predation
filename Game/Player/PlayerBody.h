@@ -394,8 +394,8 @@ public:
         // the body along, with the legs pushing on the opposite beat.
         // Metres of travel per full cycle, both arms: each forearm lies on the floor for half of it while the body goes over it,
         // so half of this is how far an elbow travels back along the body from where it was put down.
-        float crawlCycleLength = 0.75f;
-        float crawlLift = 0.08f;       // how far a forearm lifts while it reaches forward
+        float crawlCycleLength = 0.84f;
+        float crawlLift = 0.11f;       // how far a forearm lifts while it reaches forward
         float crawlElbowOut = 0.17f;   // how far out from the shoulder an elbow is put down
         // How much air a crawling hand leaves between itself and whatever it is reaching into. A
         // crawl reaches forward and out, which in a vent is into the wall either side.

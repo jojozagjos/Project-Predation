@@ -187,6 +187,8 @@ uniform vec4 u_fullbright;
 
 #define PI 3.14159265359
 
+#include "cutout.sh"
+
 // How much of a light reaches this surface: 1 in the open, 0 behind something, and part of the way
 // along an edge. Two sizes, because the two maps are asking different questions.
 //
@@ -257,9 +259,11 @@ float skyReaching(vec3 P, vec3 N, float slack)
 
 	vec3 sideways = vec3(N.x, 0.0, N.z);
 	float lateral = length(sideways);
-	if (lateral < 0.05)
+	// Facing straight up or straight down there is no sideways to probe along; and with all of the sky over it already, however much
+	// more it would find that way, it comes to all of it (the mix below): most of what is outdoors, asked once and not four times.
+	if (lateral < 0.05 || here > 0.999)
 	{
-		return here; // facing straight up or straight down: there is no sideways to probe along
+		return here;
 	}
 	sideways /= lateral;
 
@@ -683,21 +687,9 @@ void main()
 	// Glass (u_materialParams.w below nought): how much of it there is, its alpha; anything else whole.
 	// (And less where its picture says so -- the burning air's tongues and the gaps between them; a window's picture is white.)
 	float glassAlpha = u_materialParams.w < -0.5 ? clamp(-u_materialParams.w - 1.0, 0.0, 1.0) * texture2D(s_baseColor, v_texcoord0).a : 1.0;
-	// A leaf on a card: not there where its picture is not -- and less of it the nearer the card is to edge on, by the way the
-	// card itself faces (not its normal, which a crown or a tuft bends), so no card shows as a hard thin line.
+	// A leaf on a card: not there where its picture is not (cutout.sh).
 	bool cutout = u_materialParams.w > 0.5;
-	if (cutout)
-	{
-		vec3 cardFacing = normalize(cross(dFdx(v_worldPos), dFdy(v_worldPos)));
-		float sideOn = 1.0 - smoothstep(0.08, 0.32, abs(dot(cardFacing, normalize(u_cameraPosition.xyz - v_worldPos))));
-		if (texture2D(s_baseColor, v_texcoord0).a < 0.5 + 0.4 * sideOn)
-		{
-			discard;
-		}
-	}
-	// Ground cover thinning out with distance (vs_mesh, Material::cover): its tufts going from it in a fine scatter of
-	// pixels by how far each is gone (its colour's alpha) -- not sinking into the ground, which is seen as growing.
-	if (u_materialParams.w > 1.5 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= v_color0.a)
+	if (cutout && CutAway(texture2D(s_baseColor, v_texcoord0).a, v_worldPos, u_cameraPosition.xyz, u_materialParams.w, v_color0.a, gl_FragCoord.xy))
 	{
 		discard;
 	}
@@ -1249,9 +1241,11 @@ void main()
 	}
 	vec3 color = (diffuse + specular) * radiance * NoL * sunReaches;
 	// And a leaf lit from behind glows with the light through it.
-	if (cutout)
+	// (Only what faces away from the sun, which the front of it above was not asked for.)
+	if (cutout && NoL <= 0.0 && u_lightColor.w > 0.0)
 	{
-		color += diffuseColor * radiance * max(-dot(N, L), 0.0) * 0.35 * sunReaching(v_worldPos, -N, max(-dot(N, L), 0.0));
+		float behind = max(-dot(N, L), 0.0);
+		color += diffuseColor * radiance * behind * 0.35 * sunReaching(v_worldPos, -N, behind);
 	}
 
 	// And the lights that have a place: the torch first, from the list, with its shadow; then either the

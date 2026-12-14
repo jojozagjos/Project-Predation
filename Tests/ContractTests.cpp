@@ -107,6 +107,7 @@ TEST_CASE("The set contracts are areas of the home system, each with a mission; 
         // Further out pays more, to the nearest ten.
         CHECK(rules.Reward(kind, 20.0f) > rules.Reward(kind, 0.0f));
         CHECK(rules.Reward(kind, 13.0f) % 10 == 0);
+        CHECK(rules.Reward(kind, 0.0f, 5) > rules.Reward(kind, 0.0f, 1)); // (and the harder it looks)
         const std::string note = rules.LeadNote(kind, "SURVEY SITE 02", "LV-789");
         CHECK(note.find("SURVEY SITE 02") != std::string::npos);
         CHECK(note.find("{place}") == std::string::npos);
@@ -410,86 +411,114 @@ TEST_CASE("A new campaign cannot buy an upgrade straight away", "[campaign][armo
     }
 }
 
-TEST_CASE("The ship yard sells the other ships, the crew's traded in; modules in her slots let the refits go further", "[campaign][armoury][terminal]")
+TEST_CASE("At the yard ships are bought and kept, and a module bought goes in any slot and does its work at once", "[campaign][armoury][terminal]")
 {
-    // MASTER_PLAN, how the game progresses (you, 2026-12-08: option C): refits the fast ladder, frames with slots the slow one; each
-    // ship's own hull takes the drive, the sensors and the hold only so far, a module in a slot a tier further.
+    // MASTER_PLAN, how the game progresses: refits the fast ladder, frames with slots the slow one (option C; reworked 2026-12-14: a
+    // module is worth something by itself, what is bought is theirs for good, and each ship keeps what is in her slots).
     ArmouryRules armoury;
     REQUIRE(armoury.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "armoury.json"));
     REQUIRE_FALSE(armoury.Upgrades().empty());
     REQUIRE(armoury.Upgrades().front().key == "travel");
     REQUIRE(armoury.FindModule("drive") != nullptr);
     REQUIRE(armoury.FindModule("drive")->always);
+    const int drive = static_cast<int>(armoury.FindModule("drive") - armoury.Modules().data());
     ShipTerminal workshop;
     workshop.SetArmoury(&armoury);
-    workshop.SetPages({ShipTerminal::Page::Stores, ShipTerminal::Page::Refit, ShipTerminal::Page::Yard, ShipTerminal::Page::Fitting}, "OUTPOST WORKSHOP");
-    workshop.SetYard({{"small", "MV Small", "Maker", "One deck.", 10000, 0}, {"big", "MV Big", "Maker", "Two decks.", 25000, 3}});
+    workshop.SetPages({ShipTerminal::Page::Stores, ShipTerminal::Page::Refit, ShipTerminal::Page::Fitting, ShipTerminal::Page::Yard, ShipTerminal::Page::Paint}, "OUTPOST WORKSHOP");
+    workshop.SetYard({{"promise", "MV Small", "Maker", "One deck.", 0, 0}, {"lantern", "MV Big", "Maker", "Two decks.", 8000, 3}});
     CampaignState campaign;
-    campaign.ship = "small";
-    campaign.credits = 20000;
-    CHECK(workshop.TradeIn(campaign) == 5000);
+    campaign.credits = 8000;
     CHECK(workshop.Slots(campaign) == 0);
     CHECK(workshop.RowCount(campaign, ShipTerminal::Page::Yard) == 2);
     ShipTerminal::Words words = TestWords();
     words.outpost = "1:0:0";
+    words.slots = {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}};
     ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
     const auto bottomButton = [&](ShipTerminal::View view)
     {
         workshop.Draw(canvas, campaign, view, words);
         return workshop.Hit(530, ShipTerminal::kHigh - 12 - 30);
     };
-    // The bigger one, 25000 less 5000 for the old: bought with 20000; not with a credit less, and the crew's own is not for sale.
+    // The bigger one with just enough, and not with a credit less; the one flown is not for sale.
     const ShipTerminal::Press buy = bottomButton({ShipTerminal::Page::Yard, 1, 0});
-    CHECK(buy.kind == ShipTerminal::Press::Kind::BuyShip);
+    CHECK(buy.kind == ShipTerminal::Press::Kind::TakeShip);
     CHECK(buy.value == 1);
     CHECK(bottomButton({ShipTerminal::Page::Yard, 0, 0}).kind == ShipTerminal::Press::Kind::None);
-    campaign.credits = 19999;
+    campaign.credits = 7999;
     CHECK(bottomButton({ShipTerminal::Page::Yard, 1, 0}).kind == ShipTerminal::Press::Kind::None);
 
-    // The drive at the hull's own limit (tier 2): no more, whatever else is to hand, until a drive section is in a slot.
+    // The drive at the hull's own limit: no more refits in this ship, and no slot for a module.
     campaign.credits = 1000000;
     campaign.upgrades["travel"] = 2;
-    campaign.cargo["res_helium3"] = 6;
-    campaign.components["drive_coil"] = 1;
-    CHECK(armoury.Ceiling(campaign, "travel") == 2);
+    CHECK(armoury.Level(campaign, "travel") == 2);
     CHECK_FALSE(Armoury::CannotFit(campaign, armoury, "travel").empty());
     CHECK(bottomButton({ShipTerminal::Page::Refit, 0, 0}).kind == ShipTerminal::Press::Kind::None);
-    // The small ship has no slot for one.
-    CHECK_FALSE(Armoury::Install(campaign, armoury, words.outpost, 0, 0, "drive"));
-    campaign.ship = "big";
+    CHECK(bottomButton({ShipTerminal::Page::Fitting, 0, drive}).kind == ShipTerminal::Press::Kind::None);
+
+    // Into the bigger: the small one is still theirs, to be taken out again.
+    Armoury::TakeShip(campaign, "lantern", 3);
+    CHECK(campaign.Owns("promise"));
+    CHECK(bottomButton({ShipTerminal::Page::Yard, 0, 0}).kind == ShipTerminal::Press::Kind::TakeShip);
     CHECK(workshop.Slots(campaign) == 3);
-    // An empty slot: the drive section on offer (sold at every yard), and pressed, that one for that slot.
-    workshop.Draw(canvas, campaign, {ShipTerminal::Page::Fitting, 1, 0}, words);
-    const int drive = static_cast<int>(armoury.FindModule("drive") - armoury.Modules().data());
-    bool offered = false;
-    for (int y = 80; y < ShipTerminal::kHigh && !offered; y += 4)
-    {
-        const ShipTerminal::Press press = workshop.Hit(ShipTerminal::kWide - 80, y);
-        offered = press.kind == ShipTerminal::Press::Kind::Install && press.value == 1 * ShipTerminal::kModuleStride + drive;
-    }
-    CHECK(offered);
+    // A drive section: bought, and then fitted in the slot picked, for nothing more; the ship crosses further there and then.
+    const ShipTerminal::Press bought = bottomButton({ShipTerminal::Page::Fitting, 1, drive});
+    CHECK(bought.kind == ShipTerminal::Press::Kind::BuyModule);
+    CHECK(bought.value == drive);
     const int64_t before = campaign.credits;
-    REQUIRE(Armoury::Install(campaign, armoury, words.outpost, 3, 1, "drive"));
+    REQUIRE(Armoury::BuyModule(campaign, armoury, words.outpost, "drive"));
     CHECK(campaign.credits == before - armoury.FindModule("drive")->cost);
-    CHECK(campaign.modules.size() == 3);
-    CHECK(campaign.Modules("drive") == 1);
-    CHECK_FALSE(Armoury::Install(campaign, armoury, words.outpost, 3, 1, "cargo")); // (something in it)
-    CHECK(armoury.Ceiling(campaign, "travel") == 3);
-    const ShipTerminal::Press fit = bottomButton({ShipTerminal::Page::Refit, 0, 0});
-    CHECK(fit.kind == ShipTerminal::Press::Kind::Fit);
-    CHECK(fit.value == 0);
-    // Fitted on the strength of it, it cannot come out from under the refit.
-    REQUIRE(Armoury::Fit(campaign, armoury, "travel"));
-    CHECK_FALSE(Armoury::CannotRemove(campaign, armoury, 1).empty());
-    CHECK_FALSE(Armoury::Remove(campaign, armoury, 1));
-    // A medbay is needed before the medical bay refit at all.
-    CHECK(armoury.Ceiling(campaign, "medbay") == 0);
-    // Into a ship with one slot: the drive section goes with them; a second module, no room, sold back for half.
-    campaign.modules[2] = "cargo";
-    const int64_t sold = Armoury::MoveModules(campaign, armoury, 1);
-    CHECK(sold == armoury.FindModule("cargo")->cost / 2);
-    REQUIRE(campaign.modules.size() == 1);
-    CHECK(campaign.modules[0] == "drive");
+    CHECK(campaign.Spare("drive") == 1);
+    CHECK(armoury.Level(campaign, "travel") == 2);
+    const ShipTerminal::Press fit = bottomButton({ShipTerminal::Page::Fitting, 1, drive});
+    CHECK(fit.kind == ShipTerminal::Press::Kind::Install);
+    CHECK(fit.value == 1 * ShipTerminal::kModuleStride + drive);
+    REQUIRE(Armoury::PutIn(campaign, 3, 1, "drive"));
+    CHECK(campaign.credits == before - armoury.FindModule("drive")->cost);
+    CHECK(campaign.modules == std::vector<std::string>{"", "drive", ""});
+    CHECK(armoury.Level(campaign, "travel") == 3);
+    CHECK(bottomButton({ShipTerminal::Page::Fitting, 1, drive}).kind == ShipTerminal::Press::Kind::Remove);
+    // Moved, the one of them; taken out; and put back.
+    REQUIRE(Armoury::PutIn(campaign, 3, 2, "drive"));
+    CHECK(campaign.modules == std::vector<std::string>{"", "", "drive"});
+    REQUIRE(Armoury::TakeOut(campaign, 2));
+    CHECK(armoury.Level(campaign, "travel") == 2);
+    CHECK_FALSE(Armoury::TakeOut(campaign, 2));
+    REQUIRE(Armoury::PutIn(campaign, 3, 0, "drive"));
+    CHECK_FALSE(Armoury::PutIn(campaign, 3, 1, "cargo")); // (none of theirs)
+    // No more of one than a ship has a use for.
+    campaign.ownedModules["drive"] = armoury.FindModule("drive")->most;
+    CHECK_FALSE(Armoury::CannotBuyModule(campaign, armoury, words.outpost, "drive").empty());
+
+    // A medbay is worth its own step, and the refit is nothing without it.
+    CHECK(armoury.Level(campaign, "medbay") == 0);
+    CHECK(Armoury::CannotFit(campaign, armoury, "medbay").find("Medbay") != std::string::npos);
+    campaign.ownedModules["medbay"] = 1;
+    REQUIRE(Armoury::PutIn(campaign, 3, 1, "medbay"));
+    CHECK(armoury.Level(campaign, "medbay") == 1);
+    campaign.upgrades["medbay"] = 1;
+    CHECK(armoury.Level(campaign, "medbay") == 2);
+
+    // Another ship for the first time has the same in her slots; gone back to, the old one is as she was left.
+    Armoury::TakeShip(campaign, "galloway", 4);
+    CHECK(campaign.modules == std::vector<std::string>{"drive", "medbay", "", ""});
+    REQUIRE(Armoury::TakeOut(campaign, 0));
+    Armoury::TakeShip(campaign, "lantern", 3);
+    CHECK(campaign.modules == std::vector<std::string>{"drive", "medbay", ""});
+    Armoury::TakeShip(campaign, "galloway", 4);
+    CHECK(campaign.modules == std::vector<std::string>{"", "medbay", "", ""});
+    // And all of it is there when the campaign is loaded again.
+    CampaignState loaded;
+    REQUIRE(CampaignState::FromJson(campaign.ToJson(), loaded));
+    CHECK(loaded.Owns("lantern"));
+    CHECK(loaded.ships == campaign.ships);
+    CHECK(loaded.modules == campaign.modules);
+    CHECK(loaded.ownedModules == campaign.ownedModules);
+
+    // A paint on the part picked.
+    workshop.Draw(canvas, campaign, {ShipTerminal::Page::Paint, 2, 0}, words);
+    const ShipTerminal::Press paint = workshop.Hit(40, 230);
+    CHECK(paint.kind == ShipTerminal::Press::Kind::Paint);
+    CHECK(paint.value / ShipTerminal::kPaintStride == 2);
     // A yard sells the same range every visit, the always ones among it.
     CHECK(armoury.YardRange("1:0:0") == armoury.YardRange("1:0:0"));
     for (const int m : {drive, static_cast<int>(armoury.FindModule("cargo") - armoury.Modules().data())})
@@ -497,4 +526,21 @@ TEST_CASE("The ship yard sells the other ships, the crew's traded in; modules in
         const std::vector<int> range = armoury.YardRange("4:2:1");
         CHECK(std::find(range.begin(), range.end(), m) != range.end());
     }
+}
+
+TEST_CASE("A campaign from before modules were owned keeps those fitted, and what their first refit did", "[campaign][armoury]")
+{
+    CampaignState campaign;
+    campaign.ship = "lantern";
+    campaign.modules = {"medbay", "", "drive"};
+    campaign.upgrades = {{"medbay", 2}, {"fabricator", 1}, {"travel", 3}};
+    nlohmann::json saved = campaign.ToJson();
+    saved.erase("ownedModules");
+    saved.erase("ships");
+    CampaignState loaded;
+    REQUIRE(CampaignState::FromJson(saved, loaded));
+    CHECK(loaded.ownedModules == std::map<std::string, int>{{"medbay", 1}, {"drive", 1}});
+    CHECK(loaded.Upgrade("medbay") == 1);
+    CHECK(loaded.Upgrade("fabricator") == 0);
+    CHECK(loaded.Upgrade("travel") == 3);
 }

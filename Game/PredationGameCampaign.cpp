@@ -1262,6 +1262,25 @@ void PredationGame::RegisterCampaignCommands()
                                 m_app->GetConsole().Print(text);
                                 PRED_LOG_INFO(Gameplay, "{}", text);
                             });
+    console.RegisterCommand("ship_paint", "As the host, paint part of the ship (0 hull, 1 trim, 2 accents) one of the yard's colours: ship_paint <part> <colour 0-23>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (args.size() < 3 || !IsAuthority() || !m_campaignOpen)
+                                {
+                                    m_app->GetConsole().PrintError("Usage, on the host: ship_paint <part 0-2> <colour 0-23>");
+                                    return;
+                                }
+                                const int part = std::clamp(std::atoi(args[1].c_str()), 0, ShipTerminal::kPainted - 1);
+                                const int colour = std::clamp(std::atoi(args[2].c_str()), 0, static_cast<int>(ShipTerminal::kPaints.size()) - 1);
+                                ShipTerminal::PaintOf(m_campaign.colors, part) = ShipTerminal::kPaints[static_cast<size_t>(colour)];
+                                CampaignChanged();
+                            });
+    console.RegisterCommand("tools", "Open the F3 menu at one of its pages: tools <light|picture|world|cheats|creatures|mission|player|sound|network|show|speed|settings>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                m_app->SetOverlayVisible(true);
+                                m_toolsAsked = args.size() >= 2 ? args[1] : std::string();
+                            });
     console.RegisterCommand("campaign_new", "Begin a campaign here, without the title: campaign_new [name] [seed]",
                             [this](const std::vector<std::string>& args)
                             {

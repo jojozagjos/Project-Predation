@@ -54,7 +54,8 @@ The game stays single player first; in a crew, everybody sees everybody else's s
   takes, its crew size). Bought at outposts; your fitted upgrades move to the new one where they fit. Data-driven like the rest.
 - **The ship's name and registration**: you name your ship when the campaign starts; the company gives it a registration number. Both
   are painted on the hull and shown on the terminal.
-- **Hull paint and markings**: work colours and patterns as the suit's, and the CIRRA marking.
+- **Hull paint and markings**: work colours and patterns as the suit's, and the CIRRA marking. *(Paint in, 2026-12-14: the yard's PAINT page,
+  24 colours each for the hull, the trim and the accents; the shuttle is painted with her. Patterns not yet.)*
 
 **One question for later**: the ship models need names. That's lore, so I'll ask you for them (or your go-ahead for mine) when Phase 10
 starts.

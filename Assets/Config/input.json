@@ -40,6 +40,7 @@
     "quit_capture": [ "Escape" ],
     "voice": [ "V" ],
     "debug_overlay": [ "F3" ],
+    "tools_mouse": [ "F4" ],
     "console": [ "Grave" ],
     "screenshot": [ "F12" ]
   }

@@ -1816,14 +1816,6 @@ void PredationGame::DrawTitleSplash()
 
 void PredationGame::DrawSoundPanel()
 {
-    ImGui::SetNextWindowPos(ImVec2(420.0f, 470.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(360.0f, 380.0f), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Sound"))
-    {
-        ImGui::End();
-        return;
-    }
-
     AudioEngine& audio = m_app->GetAudio();
     if (!audio.HasDevice())
     {
@@ -1944,8 +1936,6 @@ void PredationGame::DrawSoundPanel()
             ImGui::PopID();
         }
     }
-
-    ImGui::End();
 }
 
 

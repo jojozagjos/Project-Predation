@@ -1,6 +1,6 @@
 $input v_objectPos, v_normal, v_worldPos, v_texcoord0, v_lightObj
 
-// fs_planet with its depth behind everything else (planet_fragment.sh): the world under a site, round its land.
+// fs_planet for the world under a site, round its land (its depth behind everything else: vs_planet_behind).
 #define PLANET_BEHIND 1
 #include <bgfx_shader.sh>
 #include "planet/planet_surface.sh"

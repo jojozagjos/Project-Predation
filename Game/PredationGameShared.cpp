@@ -233,6 +233,8 @@ CVar<float> cv_fogStart{"r.fog_start", -1.0f, "Fog start distance in metres, ove
 CVar<float> cv_fogEnd{"r.fog_end", -1.0f, "Fog end distance in metres, over whatever the world has (below 0: the world's own)"};
 CVar<float> cv_siteFogScale{"r.site_fog_scale", 1.0f, "How far the fog at a site is pushed out, after its weather (1 as the world has it): for looking at what is in it"};
 CVar<float> cv_siteFog{"r.site_fog", -1.0f, "How foggy the site is, 0 to 1, over its weather and the hour (below 0: as they make it); site_fog sets it"};
+CVar<float> cv_sunScale{"r.sun_scale", 1.0f, "Multiplies the sun's light, wherever you are"};
+CVar<float> cv_skyLightScale{"r.sky_light_scale", 1.0f, "Multiplies the light from the sky and off the ground, wherever you are"};
 CVar<float> cv_sunIntensity{"r.sun_intensity", 2.2f, "Directional light intensity"};
 CVar<bool> cv_fullbright{"r.fullbright", false, "Every surface its own colour, unlit: for seeing a level rather than its lighting",
                          CVarFlags::Archive};

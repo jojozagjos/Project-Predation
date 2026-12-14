@@ -741,6 +741,40 @@ bool ShipMap::PartShown(std::string& name, const ShipHullLook& look)
     return ShownForLook(name, look);
 }
 
+std::vector<glm::vec3> ShipMap::SlotPlaces()
+{
+    static const ShipKind* kind = nullptr;
+    static std::vector<glm::vec3> places;
+    if (kind != g_kind)
+    {
+        kind = g_kind;
+        places.clear();
+        const auto rooms = ShipModel(g_kind->interiorModel);
+        for (int slot = 1; slot <= g_kind->slots && rooms != nullptr; ++slot)
+        {
+            // (By everything any module puts there.)
+            const std::string prefix = "slot" + std::to_string(slot) + "_";
+            glm::vec3 low(1.0e9f);
+            glm::vec3 high(-1.0e9f);
+            for (const ModelPart& part : rooms->parts)
+            {
+                if (part.name.rfind(prefix, 0) == 0)
+                {
+                    const glm::mat4 place = part.LocalMatrix();
+                    for (const MeshVertex& vertex : rooms->BuildPartMesh(part).vertices)
+                    {
+                        const glm::vec3 at(place * glm::vec4(vertex.position, 1.0f));
+                        low = glm::min(low, at);
+                        high = glm::max(high, at);
+                    }
+                }
+            }
+            places.emplace_back((low.x + high.x) * 0.5f, high.y, (low.z + high.z) * 0.5f);
+        }
+    }
+    return places;
+}
+
 ModelAsset ShipMap::FittingsModel(const ShipHullLook& look)
 {
     ModelAsset model = *ShipModel(g_kind->interiorModel);
@@ -1272,6 +1306,7 @@ void ShipMap::BuildRamps(Scene& scene, MeshLibrary& meshes)
             prop.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(door.way.pieces[k].model), {kOrigin + layout->ramps[i].hinge, RampTurn(layout->ramps[i])},
                        0, "ship_way" + std::to_string(i) + "_" + std::to_string(k) + "_");
             FarVisible(scene, prop);
+            prop.SetLevel(scene); // (shut, it keeps the hall's light in and the yard's out)
         }
         door.shown = false;
     }
@@ -1399,6 +1434,7 @@ void ShipMap::UpdateHatch(Scene& scene, MeshLibrary& meshes, float dt, bool bloc
                       "ship_hatch_");
         m_hatchSolid = solid;
         m_hatch.SetHidden(scene, m_showingStage);
+        m_hatch.SetLevel(scene);
     }
     else if (before == m_hatchSlide)
     {

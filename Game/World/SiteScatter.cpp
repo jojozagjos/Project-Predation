@@ -924,7 +924,8 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
     }
     Random random((static_cast<uint64_t>(seed) << 21) ^ 0xFA77EE5ull);
     // Crowns of so many sides, smooth-shaded: a broadleaf's a few lumps on a trunk, a conifer's tiers to its point.
-    constexpr int kSides = 8;
+    // (Fewer sides the smaller it is in the picture: a million and three quarters of triangles of them, most a pixel or less.)
+    uint32_t sides = 8;
     const auto vertex = [&](const glm::vec3& at, const glm::vec3& normal, const glm::vec3& colour)
     {
         MeshVertex v;
@@ -936,17 +937,17 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
     };
     const auto ring = [&](uint32_t first, uint32_t second)
     {
-        for (uint32_t s = 0; s < kSides; ++s)
+        for (uint32_t s = 0; s < sides; ++s)
         {
-            const uint32_t n = (s + 1) % kSides;
+            const uint32_t n = (s + 1) % sides;
             mesh.indices.insert(mesh.indices.end(), {first + s, second + s, first + n, first + n, second + s, second + n});
         }
     };
     const auto fan = [&](uint32_t centre, uint32_t first, bool up)
     {
-        for (uint32_t s = 0; s < kSides; ++s)
+        for (uint32_t s = 0; s < sides; ++s)
         {
-            const uint32_t n = (s + 1) % kSides;
+            const uint32_t n = (s + 1) % sides;
             if (up)
             {
                 mesh.indices.insert(mesh.indices.end(), {first + s, centre, first + n});
@@ -981,6 +982,7 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
     const auto tree = [&](const glm::vec3& foot, float h, bool broadleaf, bool full)
     {
         const float turn = random.Range(0.0f, kTau);
+        sides = full ? 7 : 5;
         // Its leaves' colour, a little apart from its neighbours' and a little greyer than the near trees' (their pictures'
         // own light and dark, averaged, at this distance): conifers darker, and darker below than above.
         const glm::vec3 grey(glm::dot(growth, glm::vec3(0.2126f, 0.7152f, 0.0722f)));
@@ -991,9 +993,9 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
         const auto round = [&](const glm::vec3& at, float y, float r, const glm::vec3& centre, const glm::vec3& colour)
         {
             const auto first = static_cast<uint32_t>(mesh.vertices.size());
-            for (int s = 0; s < kSides; ++s)
+            for (uint32_t s = 0; s < sides; ++s)
             {
-                const float a = turn + kTau * static_cast<float>(s) / kSides;
+                const float a = turn + kTau * static_cast<float>(s) / static_cast<float>(sides);
                 // Uneven all round, as no crown is a round: boughs out here, a gap there.
                 const float wobble = (1.0f + 0.12f * std::sin(a * 3.0f + turn)) * random.Range(0.78f, 1.2f);
                 const glm::vec3 p = at + glm::vec3(std::cos(a) * r * wobble, y + random.Range(-0.06f, 0.06f) * r, std::sin(a) * r * wobble);
@@ -1002,14 +1004,18 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
             return first;
         };
         // One lump of leaves: its underside, its widest, narrower over that, its top.
-        const auto lump = [&](const glm::vec3& at, float r, float tall)
+        const auto lump = [&](const glm::vec3& at, float r, float tall, bool whole)
         {
             const glm::vec3 centre = at + glm::vec3(0.0f, tall * 0.5f, 0.0f);
-            const uint32_t bottom = vertex(at, {0.0f, -1.0f, 0.0f}, leaf * 0.4f);
+            const uint32_t bottom = whole ? vertex(at, {0.0f, -1.0f, 0.0f}, leaf * 0.4f) : 0;
             const uint32_t widest = round(at, tall * 0.42f, r, centre, leaf * 0.7f);
             const uint32_t upper = round(at, tall * 0.78f, r * 0.72f, centre, leaf * 0.95f);
             const uint32_t top = vertex(at + glm::vec3(0.0f, tall, 0.0f), {0.0f, 1.0f, 0.0f}, speckle(leaf * 1.08f));
-            fan(bottom, widest, false);
+            // (No underside to one on a bigger one's side.)
+            if (whole)
+            {
+                fan(bottom, widest, false);
+            }
             ring(widest, upper);
             fan(top, upper, true);
         };
@@ -1018,14 +1024,15 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
             // A crown of a few lumps -- its main mass and two or three smaller ones off its sides, lower -- so its outline is
             // ragged against the sky as a real one is, on a trunk.
             const float r = h * random.Range(0.26f, 0.34f);
-            lump(foot + glm::vec3(0.0f, h * 0.36f, 0.0f), r, h * 0.62f);
+            lump(foot + glm::vec3(0.0f, h * 0.36f, 0.0f), r, h * 0.62f, true);
+            sides = 5;
             const int more = full ? 2 + static_cast<int>(random.Unit() * 1.99f) : 0;
             for (int i = 0; i < more; ++i)
             {
                 const float a = turn + kTau * (static_cast<float>(i) + random.Range(0.0f, 0.5f)) / static_cast<float>(more);
                 const float size = random.Range(0.55f, 0.75f);
                 const glm::vec3 off{std::cos(a) * r * 0.75f, h * random.Range(0.3f, 0.48f), std::sin(a) * r * 0.75f};
-                lump(foot + off, r * size, h * 0.62f * size);
+                lump(foot + off, r * size, h * 0.62f * size, false);
             }
             trunk(foot, h, 0.45f, turn);
         }

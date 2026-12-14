@@ -603,7 +603,7 @@ TEST_CASE("The ship crosses to another system, arrives at its edge, and can be t
     CHECK(campaign.travel.interstellar);
     CHECK(campaign.body == -1);
     // Not straight away, not for ever.
-    CHECK(campaign.travel.duration >= 75.0f);
+    CHECK(campaign.travel.duration >= 60.0f);
     CHECK(Travel::InterstellarSeconds(10.0f, 4) < Travel::InterstellarSeconds(10.0f, 0));
     // Half way, it is between them; turned for the second, it sets out from there.
     campaign.clock += campaign.travel.duration * 0.5;

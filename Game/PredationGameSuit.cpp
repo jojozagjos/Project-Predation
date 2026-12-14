@@ -356,11 +356,11 @@ void PredationGame::ShowVisor(PostProcess::Settings& post, bool throughIt)
     m_visorLooked = look;
     const glm::vec2 wanted = glm::clamp(-turned / dt * glm::vec2(0.006f, 0.008f), glm::vec2(-0.022f), glm::vec2(0.022f));
     m_visorShift += (wanted - m_visorShift) * (1.0f - std::exp(-9.0f * dt));
-    // Seen out of the helmet, alive (it is worn with the work clothes too): the visor's tint and its rim, and whatever is on the glass.
+    // Seen out of the helmet, alive (bare-headed in the work clothes: none): the visor's tint and its rim, and whatever is on the glass.
     post.visorRim = 0.0f;
     post.visorFrost = 0.0f;
     post.visorMist = 0.0f;
-    if (!throughIt || !cv_visor.Get() || !m_player.State().alive)
+    if (!throughIt || m_workClothes || !cv_visor.Get() || !m_player.State().alive)
     {
         m_visorShift = glm::vec2(0.0f);
         return;

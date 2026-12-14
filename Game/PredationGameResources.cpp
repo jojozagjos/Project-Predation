@@ -227,14 +227,13 @@ bool PredationGame::IsSample(ItemId item) const
 
 int PredationGame::HoldRoom() const
 {
-    // The hold takes so many samples (Phase 8: its upgrade -- 60, then 100, 150, 200); what will not go in stays with whoever carries it.
-    static constexpr int kRoom[4] = {60, 100, 150, 200};
+    // The hold takes so many samples (Phase 8: its upgrade); what will not go in stays with whoever carries it.
     int units = 0;
     for (const auto& [key, count] : m_campaign.cargo)
     {
         units += count;
     }
-    return std::max(kRoom[std::clamp(m_campaignOpen ? m_campaign.Upgrade("hold") : 0, 0, 3)] - units, 0);
+    return std::max(Armoury::HoldRoom(ShipLevel("hold")) - units, 0);
 }
 
 void PredationGame::StowSamples(uint8_t aboard)
@@ -316,7 +315,7 @@ void PredationGame::SellCargo()
         return;
     }
     // (Kept sealed and cold in an upgraded hold, they fetch more: a tenth, a fifth.)
-    const int hold = m_campaign.Upgrade("hold");
+    const int hold = ShipLevel("hold");
     const int64_t paid = m_resourceRules.ValueOf(m_campaign.cargo) * (hold >= 3 ? 120 : hold >= 2 ? 110 : 100) / 100;
     int units = 0;
     for (const auto& [key, count] : m_campaign.cargo)

@@ -66,7 +66,7 @@ std::map<std::string, T> ReadMap(const nlohmann::json& object, const char* key)
 // The keys this version reads; everything else at the top level is kept in `extra`.
 const std::set<std::string>& KnownKeys()
 {
-    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "components",
+    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "components",
                                              "upgrades", "colors",  "location",      "travel", "known",   "regionChanges",
                                              "log",     "nextLogId", "story",        "storyComplete", "cargo",     "stock",  "studied", "plan",
                                              "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned", "suited"};
@@ -162,6 +162,17 @@ int CampaignState::Modules(const std::string& key) const
     return static_cast<int>(std::count(modules.begin(), modules.end(), key));
 }
 
+bool CampaignState::Owns(const std::string& kind) const
+{
+    return kind == ship || kind == "promise" || ships.count(kind) != 0;
+}
+
+int CampaignState::Spare(const std::string& module) const
+{
+    const auto owned = ownedModules.find(module);
+    return owned == ownedModules.end() ? 0 : std::max(owned->second - Modules(module), 0);
+}
+
 nlohmann::json CampaignState::ToJson() const
 {
     nlohmann::json out = extra.is_object() ? extra : nlohmann::json::object();
@@ -174,6 +185,8 @@ nlohmann::json CampaignState::ToJson() const
     out["credits"] = credits;
     out["ship"] = ship;
     out["modules"] = modules;
+    out["ships"] = ships;
+    out["ownedModules"] = ownedModules;
     out["components"] = components;
     out["stock"] = stock;
     out["suited"] = suited;
@@ -279,6 +292,37 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
             state.upgrades["lamp_head"] = std::max(state.Upgrade("lamp_head"), lamp->second);
             state.upgrades["lamp_cell"] = std::max(state.Upgrade("lamp_cell"), lamp->second > 1 ? 2 : 0);
             state.upgrades.erase("lamp");
+        }
+        if (const auto others = json.find("ships"); others != json.end() && others->is_object())
+        {
+            for (const auto& [kind, fitted] : others->items())
+            {
+                std::vector<std::string>& slots = state.ships[kind];
+                for (const nlohmann::json& module : fitted.is_array() ? fitted : nlohmann::json::array())
+                {
+                    slots.push_back(module.is_string() ? module.get<std::string>() : std::string());
+                }
+            }
+        }
+        state.ownedModules = ReadMap<int>(json, "ownedModules");
+        if (!json.contains("ownedModules"))
+        {
+            // (Before modules were owned and did something by themselves: those fitted are theirs, and what the first refit of the two that
+            // needed one did is the module's own now.)
+            for (const std::string& module : state.modules)
+            {
+                if (!module.empty())
+                {
+                    ++state.ownedModules[module];
+                }
+            }
+            for (const char* upgrade : {"medbay", "fabricator"})
+            {
+                if (const auto fitted = state.upgrades.find(upgrade); fitted != state.upgrades.end() && --fitted->second <= 0)
+                {
+                    state.upgrades.erase(fitted);
+                }
+            }
         }
         if (const auto colors = json.find("colors"); colors != json.end() && colors->is_object())
         {

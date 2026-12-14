@@ -56,6 +56,9 @@ inline constexpr const char* kDoorsClip = "doors";
 inline constexpr float kRampShut = 2.5f;
 inline constexpr float kRampOpen = 104.364f;  // degrees it swings down from shut (shuttle.py: RAMP_OPEN)
 inline constexpr glm::vec3 kRampSlab{3.4f, 2.62f, 0.09f}; // the ramp, from its hinge up as it is shut
+// Its hull's paint and its trim, as it is modelled (shuttle.py: shuttle_paint, shuttle_trim).
+inline constexpr glm::vec3 kPaint{0.26f, 0.27f, 0.285f};
+inline constexpr glm::vec3 kTrim{0.07f, 0.075f, 0.08f};
 inline constexpr int kDoorControls = 2;       // door_control_0 inside by the ramp, _1 outside (the ramp itself: nothing drawn)
 } // namespace Shuttle
 
@@ -112,6 +115,8 @@ public:
     void SetShadows(Scene& scene, bool cast);
     // How much it has been out in the weather (Material::weathering), on every part of it.
     void SetWeathering(Scene& scene, float weathering);
+    // Every part the model has in one colour, in another: the shuttle's hull and trim in the crew's paint (Shuttle::kPaint, kTrim).
+    void Repaint(Scene& scene, const glm::vec3& from, const glm::vec3& to);
     // Its box, where it rests: the middle of it, and how far it reaches from there across the ground at most.
     glm::vec3 Middle() const { return m_home.position + m_home.rotation * ((m_lo + m_hi) * 0.5f); }
     float Reach() const { return 0.5f * glm::length(glm::vec2(m_hi.x - m_lo.x, m_hi.z - m_lo.z)); }

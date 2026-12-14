@@ -206,19 +206,12 @@ void PredationGame::DrawPlayerPanel()
     ImGui::Text("Vertical %6.2f m/s   slope %4.1f deg   step %+.3f m", state.velocity.y,
                 diagnostics.slopeAngleDegrees, diagnostics.lastStepUp);
     ImGui::Text("Health %.0f %s", state.health, state.alive ? "" : "(dead)");
-    ImGui::TextUnformatted(m_mouseCaptured ? "Mouse captured. Escape frees the cursor."
-                                           : "Cursor free. Escape or click the world to look again.");
     if (state.landingImpactSpeed > 0.0f)
     {
         ImGui::Text("Last landing impact %.1f m/s", state.landingImpactSpeed);
     }
 
     ImGui::Separator();
-    if (ImGui::Button("Respawn"))
-    {
-        RespawnLocalPlayer(m_spawnPoint);
-    }
-    ImGui::SameLine();
     if (ImGui::Button("Save to player.json"))
     {
         config.SaveToFile(PlayerConfigPath());
@@ -228,6 +221,7 @@ void PredationGame::DrawPlayerPanel()
     {
         ReloadPlayerConfig();
     }
+    ImGui::PushItemWidth(-ImGui::GetFontSize() * 10.0f);
 
     bool capsuleChanged = false;
 
@@ -323,8 +317,10 @@ void PredationGame::DrawPlayerPanel()
         ImGui::SliderFloat("Max lean", &body.maxLean, 0.0f, 40.0f, "%.0f deg");
         ImGui::SliderFloat("Arm swing", &body.armSwingDegrees, 0.0f, 60.0f, "%.0f deg");
         ImGui::SliderFloat("Foot smoothing", &body.footPlantSmoothing, 2.0f, 60.0f, "%.0f");
-        ImGui::TextUnformatted("Skeleton overlay: enable the ANIMATION debug category.");
+        ImGui::TextUnformatted("Its skeleton: Animation, in the Show tab.");
     }
+
+    ImGui::PopItemWidth();
 
     if (capsuleChanged)
     {
@@ -1352,116 +1348,7 @@ void PredationGame::OnImGui()
     // the sun or the sprint speed is a way to break it rather than a setting.
     DrawConnectionReadout();
 #else
-
-    DrawNetworkPanel();
-    DrawSoundPanel();
-
-    ImGui::SetNextWindowPos(ImVec2(8.0f, 470.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(400.0f, 620.0f), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Player"))
-    {
-        if (m_cameraMode == CameraMode::Fly)
-        {
-            ImGui::TextUnformatted("Free camera. P cycles first person, third person and this.");
-            ImGui::Text("Camera %.2f %.2f %.2f", m_camera.position.x, m_camera.position.y,
-                        m_camera.position.z);
-            ImGui::Separator();
-        }
-        DrawPlayerPanel();
-
-        // What the mixer is doing. Sound is the one subsystem with nothing to look at, so the
-        // numbers are the only way to tell a silent bug from a quiet moment.
-        ImGui::Separator();
-        AudioEngine& audio = m_app->GetAudio();
-        const AudioEngine::Stats sound = audio.GetStats();
-        ImGui::Text("Audio %s  %d voices, %u played", audio.HasDevice() ? "on" : "OFF (no device)",
-                    sound.voices, sound.started);
-        if (sound.stolen > 0 || sound.clipped > 0)
-        {
-            ImGui::TextDisabled("%u cut short, %u samples limited", sound.stolen, sound.clipped);
-        }
-        float volume = audio.MasterGain();
-        if (ImGui::SliderFloat("Volume", &volume, 0.0f, 1.5f, "%.2f"))
-        {
-            audio.SetMasterGain(volume);
-        }
-    }
-    ImGui::End();
-
-    DrawMissionPanel();
-    ImGui::SetNextWindowPos(ImVec2(420.0f, 470.0f), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("World", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
-    {
-        const SceneRenderer::Stats& stats = m_app->GetSceneRenderer().LastStats();
-        ImGui::Text("Entities %zu   submitted %zu   triangles %zu", m_scene.EntityCount(),
-                    stats.meshesSubmitted, stats.trianglesSubmitted);
-        ImGui::Text("Props %zu", m_props.size());
-
-        float fov = cv_fov.Get();
-        if (ImGui::SliderFloat("FOV (horizontal)", &fov, 60.0f, 120.0f, "%.0f"))
-        {
-            cv_fov.Set(fov);
-        }
-        float sensitivity = cv_mouseSensitivity.Get();
-        if (ImGui::SliderFloat("Sensitivity", &sensitivity, 0.02f, 0.5f, "%.3f"))
-        {
-            cv_mouseSensitivity.Set(sensitivity);
-        }
-        bool invert = cv_invertY.Get();
-        if (ImGui::Checkbox("Invert Y", &invert))
-        {
-            cv_invertY.Set(invert);
-        }
-        bool crouchToggle = cv_crouchToggle.Get();
-        if (ImGui::Checkbox("Crouch toggles", &crouchToggle))
-        {
-            cv_crouchToggle.Set(crouchToggle);
-        }
-        bool sprintToggle = cv_sprintToggle.Get();
-        if (ImGui::Checkbox("Sprint toggles", &sprintToggle))
-        {
-            cv_sprintToggle.Set(sprintToggle);
-        }
-
-        ImGui::Separator();
-        Environment& environment = m_scene.GetEnvironment();
-        float sunIntensity = cv_sunIntensity.Get();
-        if (ImGui::SliderFloat("Sun intensity", &sunIntensity, 0.0f, 8.0f, "%.2f"))
-        {
-            cv_sunIntensity.Set(sunIntensity);
-        }
-        ImGui::ColorEdit3("Fog colour", &environment.fogColor.r);
-        // (Over the world's own when set; below nought, the world's.)
-        float fogStart = cv_fogStart.Get();
-        if (ImGui::SliderFloat("Fog start (-1 world's)", &fogStart, -1.0f, 500.0f, "%.1f m"))
-        {
-            cv_fogStart.Set(fogStart);
-        }
-        float fogEnd = cv_fogEnd.Get();
-        if (ImGui::SliderFloat("Fog end (-1 world's)", &fogEnd, -1.0f, 5000.0f, "%.1f m"))
-        {
-            cv_fogEnd.Set(fogEnd);
-        }
-
-        bool grid = cv_showGrid.Get();
-        if (ImGui::Checkbox("Reference grid", &grid))
-        {
-            cv_showGrid.Set(grid);
-        }
-        ImGui::SameLine();
-        bool wireframe = cv_wireframe.Get();
-        if (ImGui::Checkbox("Wireframe", &wireframe))
-        {
-            cv_wireframe.Set(wireframe);
-        }
-        ImGui::SameLine();
-        bool fullbright = cv_fullbright.Get();
-        if (ImGui::Checkbox("Fullbright", &fullbright))
-        {
-            cv_fullbright.Set(fullbright);
-        }
-    }
-    ImGui::End();
+    DrawToolsWindow();
 #endif
     KeepDebugOnTop();
 }
@@ -1470,7 +1357,10 @@ void PredationGame::KeepDebugOnTop()
 {
     // The developer's windows -- the F3 overlay, the panels, the console last -- over everything else, whatever is open: the
     // map, a cinematic, the title. (They are made before most of the game's windows, which otherwise came up over them.)
-    for (const char* name : {"##DebugOverlay", "Player", "World", "Mission", "Sound", "Network", "Hold it", "First person", "Cinematic",
+#if PRED_DEV_TOOLS
+    FitToolWindows();
+#endif
+    for (const char* name : {"##DebugOverlay", "Tools", "Hold it", "First person", "Cinematic",
                              "Creature brain", "##PredationConsole", "##PredationConsoleSuggestions"})
     {
         if (ImGuiWindow* window = ImGui::FindWindowByName(name); window != nullptr && window->Active)

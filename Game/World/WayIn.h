@@ -21,7 +21,8 @@ namespace pred
 //
 //   Fold     the floor's two leaves stand up as guards, the belly's door swings aside, a stair folded in two opens out and swings
 //            down, its rails rise and run out (the Lantern)
-//   Level    the belly's doors part and the floor swings down, a ladder whose treads stay level on their bars (the Galloway Star)
+//   Level    the belly's doors part, the floor comes down on rams in one piece, its treads drop level one after another, each lit as it
+//            does, and its rails swing up (the Galloway Star)
 //   Gangway  a gangway swings down, a tongue slides out of it to the ground, its rails lie up out of its sides (the Long Watch)
 //   Ramp     guard rails rise round the hole, warning lights turn, the great ramp goes down on its rams and three flaps slap over
 //            onto the ground at its foot (the Atlas)

@@ -81,3 +81,54 @@ Now: "MODERATE (2/5)" and its reasons. **Proposal:** no number anywhere. The are
 *Done in part (FIX 754): the number is gone -- the word (ROUTINE, GUARDED, HAZARDOUS, DANGEROUS, LETHAL) and the reasons stay.*
 
 **Q4.** Rewrite the reasons as the lines above (what lives there by sensor tier, the ground, how far out)? *(recommended)* — or drop the overall word too?
+
+---
+
+## 4. The loop as it stands, and what could change (2026-12-14)
+
+You asked for a list of ways to improve the progression: what to change, add or take out. **Nothing in the lists below is built**; pick
+what you like by its number.
+
+### How it goes now
+1. **Six starter contracts, one at a time**, in the home system: one of each kind of work, each a step up. About 3,500 credits in all.
+2. Then **up to four offers waiting and three taken at once**, about half of them where the ship is and the rest mostly near by,
+   each a different kind of work where it can be. Farther and more dangerous pays more.
+3. Money goes on three things: **refits** (the crew's own, kept for good, 600 to 9,500 each), **modules** (rooms for the ship,
+   1,800 to 3,000, worth a whole step of a refit at once) and **ships** (7,500 / 16,000 / 30,000 / 50,000, kept for good).
+4. Samples pay for part of each refit and sell for the rest. The dearest refits need a part found on a site.
+5. Losing the whole crew costs what was carried and 15% of the credits (2,000 at most).
+
+Everything there is to buy comes to about 224,000 credits (refits 97,000, ships 103,500, modules 24,000): around 90 missions. The first
+new ship is about six to eight missions after the starters.
+
+### Change
+1. **Ships too far apart in price.** From 16,000 to 30,000 to 50,000 is a long wait with little new in it. *I would make them
+   14,000 / 24,000 / 38,000.*
+2. **Each ship better at one thing,** not only bigger: one quiet (creatures notice the shuttle later), one quick (shorter crossings),
+   one with a second way down to a site. Then you choose rather than climb.
+3. **Upgrades that are only a number.** Plating, insulation, suit cell and hold mostly say "more". Give the last step of each
+   something new: plating that stops one killing blow, insulation that lets you stand in fire a moment, a cell that can jump-start a
+   dead door.
+4. **The wipe.** 2,000 credits is a lot early and nothing late. *I would make it 15% with no top, but never below what the next
+   starter contract pays for.*
+5. **Contracts that know what you have done:** the next offers follow from the last (a site you powered up can be sent back to).
+
+### Add
+6. **Outposts worth walking round** (your idea, waiting for the outpost rework): modules at the yard, kit at a store, refits at a
+   workshop, all bought in person; then fitted from the ship's terminal.
+7. **Standing with each outpost:** work done near one makes it cheaper, opens its back shelf and brings better offers.
+8. **A reason to pick a hard contract:** now and then one pays with a thing (a part, a module, a paint) instead of money.
+9. **Salvage with a choice:** something big on a site worth a lot, that takes both hands and slows you down.
+10. **More modules:** a lab (samples studied into knowledge of creatures), an armoury room (more kit drawn), crew quarters (start a
+    mission rested: more stamina).
+11. **Goals past money:** a list of firsts (first crossing, first sea floor, first giant seen and lived) that each give a suit part or a paint.
+12. **Rising danger with distance you can feel:** the far systems have work nobody near home offers.
+
+### Take out, or put together
+13. **Suit cell and suit lamp** are one thing in two lists. *I would join them: fewer, better steps.*
+14. **Tracker** (one step) and **Motion tracker** could be things bought in a store, not refits.
+15. **The shuttle locker** could come with the Shuttle refit's first step.
+16. **Nine kinds of sample** is a lot to remember for what they do. Five, each plainly for one family of upgrades, would read better.
+
+### If you want my order
+1, 13 to 15 (quick, and the workshop's list gets shorter and clearer) → 3 → 8 → 7 with the outpost rework → 10 with the items phase.

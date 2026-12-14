@@ -100,13 +100,13 @@ inline constexpr ShipKind kStarterShip{"promise", "MV Halloran's Promise", "the 
 // the same sealed bay, but is built round it differently, and has its own way in.
 inline const ShipKind kShipKinds[] = {
     kStarterShip,
-    {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class freighter", "lantern_hull", "lantern_interior", 9000,
+    {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class freighter", "lantern_hull", "lantern_interior", 7500,
      "Freighter, two decks forward. A folding stair under her nose into the entry hall, the flight deck over it, a bunk room; three module rooms off the spine; the bay aft.", false, 3},
-    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 hauler", "galloway_hull", "galloway_interior", 22000,
+    {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 hauler", "galloway_hull", "galloway_interior", 16000,
      "Hauler, all on one deck. A boarding ladder out of her port side into the hall; the bridge, briefing room and bunks forward; four module rooms; the bay and engine room aft.", false, 4},
-    {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 45000,
+    {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 30000,
      "Twin hull, all on one deck. A gangway out of the port hull's bow into the entry; the bridge and hall in the middle, the bay behind; three module rooms down each side hull.", false, 6},
-    {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 90000,
+    {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 50000,
      "Carrier, two decks. A wide ramp out of her port side into the fore hall; the briefing room and bunks forward, the bridge up a stair; eight module rooms round the bay; a sensor tower to starboard.", false, 8},
 };
 // A kind by its id, or null.
@@ -177,6 +177,8 @@ public:
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
     // Whether a part of a hull's model (or the rooms') is on a ship with this look, by the start of its name; the name left without it.
     static bool PartShown(std::string& name, const ShipHullLook& look);
+    // Where each of her slots is, in her own frame: the middle of its room, up at its ceiling.
+    static std::vector<glm::vec3> SlotPlaces();
     // What is in its rooms, the solid_ boxes with it: the interior's model, each slot as the look's module for it has it.
     static ModelAsset FittingsModel(const ShipHullLook& look);
     // The starter's boarding hatch in the ops room's port side: one door, no airlock (you, 2026-12-07 -- the ship sets down only at

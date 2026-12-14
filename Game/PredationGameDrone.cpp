@@ -77,6 +77,8 @@ void PredationGame::RegisterDroneCommands()
                                 m_perfTimings.clear();
                                 m_perfTimingsWorst.clear();
                                 m_perfGpuViews.clear();
+                                m_perfFrameTimes.clear();
+                                m_perfGpuTimes.clear();
                                 m_perfGpuWorst.clear();
                                 m_perfGpuWorstFrame = 0.0;
                                 m_app->GetRenderer().SetProfiling(args.size() < 3 || args[2] != "plain");
@@ -708,6 +710,7 @@ void PredationGame::UpdatePerfReport()
         worst = std::max(worst, timing.milliseconds);
     }
     m_perfFrameMs += stats.FrameMs();
+    m_perfFrameTimes.push_back(static_cast<float>(stats.FrameMs()));
     m_perfWorstMs = std::max(m_perfWorstMs, static_cast<double>(stats.FrameMs()));
     if (const bgfx::Stats* gpu = m_app->GetRenderer().Stats())
     {
@@ -721,6 +724,7 @@ void PredationGame::UpdatePerfReport()
         {
             const double frameGpu = 1000.0 * static_cast<double>(gpu->gpuTimeEnd - gpu->gpuTimeBegin) / static_cast<double>(gpu->gpuTimerFreq);
             m_perfGpuMs += frameGpu;
+            m_perfGpuTimes.push_back(static_cast<float>(frameGpu));
             m_perfGpuWorstFrame = std::max(m_perfGpuWorstFrame, frameGpu);
             std::map<std::string, double> thisFrame;
             // And by view, as far as the GPU says (from the frame after the profiler went on).
@@ -747,12 +751,12 @@ void PredationGame::UpdatePerfReport()
                                     : id == Renderer::kViewUI                                                  ? "interface"
                                                                                                                : "other";
                 const double ms = 1000.0 * static_cast<double>(view.gpuTimeEnd - view.gpuTimeBegin) / static_cast<double>(gpu->gpuTimerFreq);
-                m_perfGpuViews[group] += ms;
                 thisFrame[group] += ms;
             }
             for (const auto& [group, ms] : thisFrame)
             {
                 m_perfGpuWorst[group] = std::max(m_perfGpuWorst[group], ms);
+                m_perfGpuViews[group].push_back(static_cast<float>(ms));
             }
         }
     }
@@ -762,6 +766,20 @@ void PredationGame::UpdatePerfReport()
         return;
     }
     const double n = std::max(m_perfFrames, 1);
+    // So far up a run of times, shortest first: the middle one at a half, the slowest hundredth at 0.99.
+    const auto at = [](std::vector<float>& times, double share)
+    {
+        if (times.empty())
+        {
+            return 0.0;
+        }
+        std::sort(times.begin(), times.end());
+        return static_cast<double>(times[std::min(static_cast<size_t>(static_cast<double>(times.size()) * share), times.size() - 1)]);
+    };
+    const double middle = at(m_perfFrameTimes, 0.5);
+    const double slowest = at(m_perfFrameTimes, 0.99);
+    PRED_LOG_INFO(Gameplay, "perf middle frame {:.2f} ms ({:.0f} fps), slowest hundredth {:.2f} ms ({:.0f} fps); GPU middle {:.2f} ms", middle,
+                  1000.0 / std::max(middle, 1.0e-3), slowest, 1000.0 / std::max(slowest, 1.0e-3), at(m_perfGpuTimes, 0.5));
     PRED_LOG_INFO(Gameplay, "perf over {} frames: {:.2f} ms a frame ({:.0f} fps), worst {:.1f} ms; GPU {:.2f} ms; {:.0f} draw calls",
                   m_perfFrames, m_perfFrameMs / n, 1000.0 * n / std::max(m_perfFrameMs, 1.0e-3), m_perfWorstMs, m_perfGpuMs / n,
                   m_perfDraws / n);
@@ -770,9 +788,9 @@ void PredationGame::UpdatePerfReport()
     {
         PRED_LOG_INFO(Gameplay, "perf   {:<26} {:.2f} ms, worst {:.1f} ms", name, total / n, m_perfTimingsWorst[name]);
     }
-    for (const auto& [group, total] : m_perfGpuViews)
+    for (auto& [group, times] : m_perfGpuViews)
     {
-        PRED_LOG_INFO(Gameplay, "perf   GPU {:<20} {:.2f} ms, worst {:.1f} ms", group, total / n, m_perfGpuWorst[group]);
+        PRED_LOG_INFO(Gameplay, "perf   GPU {:<20} {:.2f} ms, worst {:.1f} ms", group, at(times, 0.5), m_perfGpuWorst[group]);
     }
     PRED_LOG_INFO(Gameplay, "perf   GPU worst frame {:.1f} ms", m_perfGpuWorstFrame);
     m_app->GetRenderer().SetProfiling(false);

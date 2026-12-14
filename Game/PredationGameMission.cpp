@@ -1650,7 +1650,7 @@ void PredationGame::UpdateMission(float dt)
         {
             m_missionDocked = true;
             // Patched up in the medical bay (Phase 8's upgrade): everybody aboard back to full.
-            if (m_campaignOpen && m_campaign.Upgrade("medbay") > 0 && IsAuthority())
+            if (ShipLevel("medbay") > 0 && IsAuthority())
             {
                 ApplyHeal(LocalPlayerId(), LocalPlayerId(), 1000.0f);
                 if (m_sessionMode == SessionMode::Host)

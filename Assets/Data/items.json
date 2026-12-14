@@ -295,7 +295,7 @@
     {
       "bench_count": 2,
       "blurb": "Patches up 45 health: yours, or whoever is in front of you.",
-      "color": [0.62, 0.22, 0.2],
+      "color": [0.78, 0.77, 0.74],
       "hold_offset": [-0.17, 0, 0],
       "hold_rotation": [0, 0, 0],
       "key": "medkit",

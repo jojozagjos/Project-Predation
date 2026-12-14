@@ -176,6 +176,8 @@ private:
     bgfx::UniformHandle m_uSun = BGFX_INVALID_HANDLE;
     // The air thick with weather: the depth to draw it through, and where it is and how it looks.
     bgfx::UniformHandle m_sDepth = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_sAirNoise = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle m_airNoise = BGFX_INVALID_HANDLE; // the numbers AirNoise (cloud_deck.sh) is made from: worked out in the shader, a cloudy sky was half the frame
     bgfx::UniformHandle m_uAir = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uWaterline = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uWaterlineColour = BGFX_INVALID_HANDLE;

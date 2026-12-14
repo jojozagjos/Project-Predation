@@ -50,17 +50,19 @@ public:
         std::string key; // its item's key, and its key in CampaignState::components
         std::string name;
     };
-    // What a ship's slot takes (bought at an outpost's yard): a room there and a part on her outside, and what it does for the
-    // refits -- one of them a tier further (raises), or one fitted at all (enables).
+    // What a ship's slot takes (bought at an outpost's yard): a room there and a part on her outside, and -- fitted, at once, nothing
+    // more to pay -- one of the upgrades a whole step further than its refits have it (you, 2026-12-14: a module only let a refit be
+    // bought before, and did nothing by itself).
     struct Module
     {
         std::string key; // its key in CampaignState::modules
         std::string name;
         std::string blurb;
         int64_t cost = 0;
-        bool always = false; // sold at every outpost's yard (the rest at some)
-        std::string raises;  // an upgrade it takes a tier further, or none
-        std::string enables; // an upgrade it is needed for, or none
+        int most = 1;         // how many of them a ship has a use for
+        bool always = false;  // sold at every outpost's yard (the rest at some)
+        bool needed = false;  // the upgrade it raises is nothing without one fitted
+        std::string raises;   // the upgrade it takes a step further
     };
     // An outpost's shelf: a good it sells (an index into Goods) and what a pack costs there.
     struct Offer
@@ -80,9 +82,15 @@ public:
     // Which modules an outpost's yard sells (indices into Modules), from its key: those always sold, and some of the rest -- the same
     // on every visit and every machine.
     std::vector<int> YardRange(const std::string& outpost) const;
-    // The highest tier of an upgrade the crew's ship takes: her own hull's (`hull`), a tier more for every module fitted that
-    // raises it; none without a module it needs; any, otherwise.
+    // How many tiers of an upgrade's refits a ship's own hull takes (any, where hulls do not matter to it).
+    int Hull(const std::string& ship, const std::string& upgrade) const;
+    // The module an upgrade is nothing without, or null.
+    const Module* Needed(const std::string& upgrade) const;
+    // The highest tier of an upgrade's refits the crew's ship takes as she is: her hull's, or none without a module it needs.
     int Ceiling(const CampaignState& campaign, const std::string& upgrade) const;
+    // How far on an upgrade is, in the ship as she is: its refits, as many as her hull takes, and a step for each module fitted that
+    // raises it. What the game goes by.
+    int Level(const CampaignState& campaign, const std::string& upgrade) const;
     const Upgrade* FindUpgrade(const std::string& key) const;
     const Part* FindPart(const std::string& key) const;
 
@@ -98,7 +106,7 @@ private:
     std::vector<Upgrade> m_upgrades;
     std::vector<Part> m_parts;
     std::vector<Module> m_modules;
-    std::map<std::string, int> m_hull;
+    std::map<std::string, std::map<std::string, int>> m_hulls; // by ship, by upgrade
     float m_wipeFee = 0.15f;
     int64_t m_wipeFeeMost = 2000;
 };
@@ -119,19 +127,19 @@ std::string CannotFit(const CampaignState& campaign, const ArmouryRules& rules, 
 // Fitted: paid for out of the credits, the hold and the parts. False (nothing changed) when it cannot be.
 bool Fit(CampaignState& campaign, const ArmouryRules& rules, const std::string& upgrade);
 
-// A module into a slot of the crew's ship (she has `slots`), at an outpost's yard: why it cannot be now (empty: it can) -- no
-// such slot, something in it already, not sold at this yard, short of credits.
-std::string CannotInstall(const CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int slots, int slot,
-                          const std::string& module);
-// Installed: paid for out of the credits. False (nothing changed) when it cannot be.
-bool Install(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int slots, int slot, const std::string& module);
-// A slot's module taken out: why it cannot be (empty: it can) -- nothing in it, or a refit fitted needs it.
-std::string CannotRemove(const CampaignState& campaign, const ArmouryRules& rules, int slot);
-// Taken out, half its cost back. False (nothing changed) when it cannot be.
-bool Remove(CampaignState& campaign, const ArmouryRules& rules, int slot);
-// Into another ship with `slots`: the modules fitted moved into her first slots, in order; any more than she has sold back for
-// half their cost. What they fetched.
-int64_t MoveModules(CampaignState& campaign, const ArmouryRules& rules, int slots);
+// A module bought at an outpost's yard: why it cannot be now (empty: it can) -- not sold at this yard, as many owned as a ship has a
+// use for, short of credits. Theirs from then on, to fit in any slot.
+std::string CannotBuyModule(const CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, const std::string& module);
+bool BuyModule(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, const std::string& module);
+// One of theirs put in a slot of the crew's ship (she has `slots`), whatever was there coming out; none spare, the one in another slot
+// moved to this. Free. False (nothing changed) with none to put there.
+bool PutIn(CampaignState& campaign, int slots, int slot, const std::string& module);
+bool TakeOut(CampaignState& campaign, int slot);
+// Into another ship with `slots`, theirs already or just bought: what was in the old one's slots kept there for when she is flown
+// again; in this one, what was left in hers, or -- the first time -- the same as was in the old one's, as far as she has slots.
+void TakeShip(CampaignState& campaign, const std::string& kind, int slots);
+// How many samples the hold takes, at a level of it (ArmouryRules::Level).
+int HoldRoom(int level);
 
 // What somebody hands back at the locker before drawing: everything issued that they carry, and the rounds in its weapons (a
 // weapon never drawn from its slot has its full load). Added to `stock`.

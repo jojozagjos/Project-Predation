@@ -84,6 +84,12 @@ constexpr float kTinyCullRatio = 0.004f;
 // And too small to be worth drawing its depth first (SceneRenderer::DepthFirst), by the same measure.
 constexpr float kDepthFirstRatio = 0.03f;
 
+// How the shaders are told a material is cut out (u_materialParams.w): not at all, a card that sways, one held still, or ground cover.
+float CutoutKind(const Material& material)
+{
+    return !material.cutout ? 0.0f : material.cover ? 2.0f : material.still ? 1.25f : 1.0f;
+}
+
 // A mesh as a sphere in the world: its box's middle and the distance to its farthest corner, grown by
 // however much the transform scales it. False when it has no box to go by.
 bool WorldSphere(const Mesh& mesh, const glm::mat4& model, glm::vec3& centre, float& radius)
@@ -127,6 +133,7 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     }
 
     m_depthProgram = shaders.LoadProgram("vs_mesh", "fs_mesh_depth");
+    m_depthCutProgram = shaders.LoadProgram("vs_mesh", "fs_mesh_depth_cut");
 
     m_uBaseColor = bgfx::createUniform("u_baseColor", bgfx::UniformType::Vec4);
     m_uMaterialParams = bgfx::createUniform("u_materialParams", bgfx::UniformType::Vec4);
@@ -368,6 +375,8 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     bgfx::setUniform(m_uCameraPosition, cameraPos);
     const float wind[4] = {environment.wind.x, environment.wind.y, environment.windClock, 0.0f};
     bgfx::setUniform(m_uWind, wind);
+    m_windNow = glm::make_vec4(wind);
+    m_cameraNow = glm::make_vec4(cameraPos);
     const float surfaceWeather[4] = {std::clamp(environment.wetness, 0.0f, 1.0f), std::clamp(environment.snowCover, 0.0f, 1.0f),
                                      std::clamp(environment.shelterWet, 0.0f, 1.0f), std::clamp(environment.shelterSnow, 0.0f, 1.0f)};
     const float shelter[4] = {environment.shelter.x, environment.shelter.y, environment.shelter.z, environment.waterLevel};
@@ -380,6 +389,7 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
         bgfx::setUniform(m_uPrints, environment.prints, static_cast<uint16_t>(prints * 2));
     }
     bgfx::setUniform(m_uSurfaceWeather, surfaceWeather);
+    m_surfaceWeatherNow = glm::make_vec4(surfaceWeather);
 
     const float grade[4] = {environment.exposure, environment.contrast, m_shadowSettings.indoorLight,
                             withShadows ? static_cast<float>(m_shadowSettings.debugView) : 0.0f};
@@ -482,7 +492,7 @@ uint64_t SceneRenderer::DrawState() const
 
 bool SceneRenderer::DepthFirst(const Material& material, bool small) const
 {
-    return !small && !m_wireframe && bgfx::isValid(m_depthProgram) && !material.cutout && material.organic.x <= 0.5f && material.glass <= 0.0f;
+    return !small && !m_wireframe && bgfx::isValid(m_depthProgram) && bgfx::isValid(m_depthCutProgram) && material.organic.x <= 0.5f && material.glass <= 0.0f;
 }
 
 void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, float distance)
@@ -490,8 +500,18 @@ void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material,
     // (What vs_mesh places a point by: nothing but the model and how much nearer it is drawn, for what comes here.)
     const float none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const float nearer[4] = {0.0f, 0.0f, 0.0f, material.drawnNearer};
-    bgfx::setUniform(m_uMaterialParams, none);
+    const float cut[4] = {0.0f, 0.0f, 0.0f, CutoutKind(material)};
+    bgfx::setUniform(m_uMaterialParams, cut);
     bgfx::setUniform(m_uOrganic, none);
+    if (material.cutout && m_textures != nullptr)
+    {
+        // (What bends it and cuts it out, set with each: what is set once for all of them goes with the first handed over, which is not
+        // the first drawn here -- and bent by the last picture's wind, its depth would not be the one it is shaded at.)
+        bgfx::setTexture(0, m_sBaseColor, m_textures->Get(material.baseColorTexture));
+        bgfx::setUniform(m_uWind, glm::value_ptr(m_windNow));
+        bgfx::setUniform(m_uSurfaceWeather, glm::value_ptr(m_surfaceWeatherNow));
+        bgfx::setUniform(m_uCameraPosition, glm::value_ptr(m_cameraNow));
+    }
     bgfx::setUniform(m_uOrganicBeat, nearer);
     bgfx::setTransform(glm::value_ptr(model));
     if (mesh.IsDynamic())
@@ -503,9 +523,10 @@ void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material,
         bgfx::setVertexBuffer(0, mesh.vertexBuffer);
     }
     bgfx::setIndexBuffer(mesh.indexBuffer);
-    bgfx::setState(BGFX_STATE_WRITE_Z | Depth::Test() | BGFX_STATE_CULL_CW | BGFX_STATE_MSAA);
+    // (A card is seen from both sides.)
+    bgfx::setState(BGFX_STATE_WRITE_Z | Depth::Test() | (material.cutout ? 0 : BGFX_STATE_CULL_CW) | BGFX_STATE_MSAA);
     // (The nearest first.)
-    bgfx::submit(Renderer::kViewDepth, m_depthProgram, static_cast<uint32_t>(std::clamp(distance, 0.0f, 60000.0f) * 64.0f));
+    bgfx::submit(Renderer::kViewDepth, material.cutout ? m_depthCutProgram : m_depthProgram, static_cast<uint32_t>(std::clamp(distance, 0.0f, 60000.0f) * 64.0f));
 }
 
 void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Material& material,
@@ -513,7 +534,7 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
 {
     const float baseColor[4] = {material.baseColor.r, material.baseColor.g, material.baseColor.b, std::clamp(material.weathering, 0.0f, 1.0f)};
     const float materialParams[4] = {material.metallic, material.roughness, material.reflectivity,
-                                     material.glass > 0.0f ? -1.0f - std::clamp(material.glass, 0.0f, 1.0f) : material.cutout ? (material.cover ? 2.0f : material.still ? 1.25f : 1.0f) : 0.0f};
+                                     material.glass > 0.0f ? -1.0f - std::clamp(material.glass, 0.0f, 1.0f) : CutoutKind(material)};
     // A card is seen from both sides.
     if (material.cutout)
     {

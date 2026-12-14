@@ -67,6 +67,23 @@ float KERNEL_NAME(sampler2D map, mat4 mtx, vec4 axis, vec4 params, vec3 P, vec3 
 	// column and a row over, weighted nothing.
 	float reached = 0.0;
 	float ahead = here + bias;
+#if KERNEL_PAIRS > 2
+	// Its corners and its middle first: all lit, or none of them, and so is the rest of it between them -- nearly all of the picture --
+	// and the other four are not read.
+	{
+		float reach = 2.0 * params.x;
+		vec2 middle = base + vec2_splat(2.0 - (KERNEL_RADIUS - 0.5)) * params.x;
+		vec4 some = step(textureGather(map, middle, 0), vec4_splat(ahead)) + step(textureGather(map, middle + vec2(-reach, -reach), 0), vec4_splat(ahead)) +
+		            step(textureGather(map, middle + vec2(reach, -reach), 0), vec4_splat(ahead)) +
+		            step(textureGather(map, middle + vec2(-reach, reach), 0), vec4_splat(ahead)) +
+		            step(textureGather(map, middle + vec2(reach, reach), 0), vec4_splat(ahead));
+		float all = dot(some, vec4_splat(1.0));
+		if (all < 0.5 || all > 19.5)
+		{
+			return mix(1.0, all > 0.5 ? 1.0 : 0.0, edgeFade);
+		}
+	}
+#endif
 	for (int y = 0; y < KERNEL_PAIRS; ++y)
 	{
 		vec2 weightY = y == 0 ? vec2(1.0 - frac.y, 1.0) : (y == KERNEL_PAIRS - 1 ? vec2(frac.y, 0.0) : vec2(1.0, 1.0));

@@ -926,7 +926,12 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
         const float airSpread = glm::radians(m_config.airArmDegrees) * m_airborne;
         const float airLift = glm::radians(m_config.airArmDegrees * 0.45f) * m_airborne * m_airRise;
 
+        // Leaning, an arm hangs from its shoulder, not stiffly out of the torso: on the side leant to straight down clear of the hip, the
+        // other lying partly against the side it is over (you, 2026-12-14: "the leaning animation moves the arm into the body").
+        const float hang = peek * (sideSign * peek > 0.0f ? 1.1f : 0.62f);
+
         m_pose.Local(m_rig.upperArm[side]).rotation =
+            glm::angleAxis(hang, glm::vec3(0.0f, 0.0f, 1.0f)) *
             glm::angleAxis(swing + glm::radians(m_pose_blend.armForwardDeg) - airLift,
                            glm::vec3(1.0f, 0.0f, 0.0f)) *
             glm::angleAxis(sideSign * (rest + airSpread), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -3313,10 +3318,11 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         // back along the floor, as a swimmer's). Each forearm is put down flat, its elbow a little ahead of the shoulder and out from
         // it, the hand in front of it turned in; the body goes over it -- the elbow travelling back along the body exactly as fast as
         // the body goes, so it stays where it was put on the floor -- until it is behind the shoulder; then it lifts and reaches
-        // forward again in the air while the other arm pulls. Half a cycle each. (Backing up, the same run the other way: put down
-        // behind, pushed on, lifted and taken back.)
+        // forward again in the air while the other arm pulls, a little longer in the air than down. (Backing up, the same run the other
+        // way: put down behind, pushed on, lifted and taken back.)
+        constexpr float kInAir = 0.55f;
         const float cycle = glm::fract(crawlPhase / glm::two_pi<float>() + (side == kLeft ? 0.0f : 0.5f));
-        const float stroke = cycleLength * 0.5f;
+        const float stroke = cycleLength * (1.0f - kInAir);
         const glm::vec3 out = right * (sideSign * m_config.crawlElbowOut);
         // (Reaching the way the body is going: out to the side crawling sideways, not ahead while it slid across -- m_crawlWay.)
         const glm::vec3 way = right * m_crawlWay.x + facing * m_crawlWay.y;
@@ -3324,30 +3330,38 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         const glm::vec3 behind = shoulder + facing * 0.02f - way * (stroke * 0.5f) + out * 1.1f;
         glm::vec3 elbow;
         float lift = 0.0f;
-        if (cycle < 0.5f)
+        // In the air the forearm opens, the hand swinging out from under the face and round to the front; the fingers trail as it lifts
+        // and come up before it is put down, heel first (you, 2026-12-14: "the hands don't move and then they snap to the next position").
+        float open = 0.0f;
+        float fingers = 0.0f;
+        if (cycle < kInAir)
         {
-            const float swing = cycle / 0.5f;
+            const float swing = cycle / kInAir;
+            const float up = std::sin(swing * glm::pi<float>());
             elbow = glm::mix(behind, ahead, glm::smoothstep(0.0f, 1.0f, swing));
-            lift = std::sin(swing * glm::pi<float>()) * m_config.crawlLift;
+            lift = up * up * m_config.crawlLift;
+            open = up * up * m_gaitWeight;
+            fingers = (-0.55f * std::sin(std::min(swing / 0.65f, 1.0f) * glm::pi<float>()) +
+                       0.3f * std::sin(std::clamp((swing - 0.55f) / 0.45f, 0.0f, 1.0f) * glm::pi<float>())) * m_gaitWeight;
         }
         else
         {
-            elbow = glm::mix(ahead, behind, (cycle - 0.5f) / 0.5f);
+            elbow = glm::mix(ahead, behind, (cycle - kInAir) / (1.0f - kInAir));
         }
         // Lying still, both down, propped on the elbows a little ahead of the shoulders.
         const glm::vec3 still = shoulder + facing * 0.10f + out;
         elbow = glm::mix(still, elbow, m_gaitWeight);
         lift *= m_gaitWeight;
         // The forearm along the floor from it, forward and turned in towards the head.
-        const glm::vec3 inward = glm::normalize(facing * 0.85f - right * (sideSign * 0.5f));
+        const glm::vec3 inward = glm::normalize(facing * 0.85f - right * (sideSign * glm::mix(0.5f, -0.2f, open)));
         glm::vec3 target = elbow + inward * (m_rig.lowerArmLength * 0.95f);
         // On whatever is under the hand, a forearm's thickness over it.
         const float floor = view.renderPosition.y;
-        target.y = floor + 0.035f + lift * 0.8f;
+        target.y = floor + 0.035f + lift * 1.1f;
         elbow.y = floor + 0.05f + lift;
         if (const RayHit hit = physics.RayCast(target + glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f))
         {
-            target.y = std::max(target.y, hit.position.y + 0.035f + lift * 0.8f);
+            target.y = std::max(target.y, hit.position.y + 0.035f + lift * 1.1f);
         }
         if (const RayHit hit = physics.RayCast(elbow + glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f))
         {
@@ -3456,7 +3470,8 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         const glm::vec3 forearm = ik.endPosition - ik.jointPosition;
         glm::vec3 along = forearm - glm::vec3(0.0f, forearm.y, 0.0f);
         along = glm::length(along) > 1e-4f ? glm::normalize(along) : facing;
-        const glm::vec3 palmFront = glm::cross(along, glm::vec3(0.0f, side == kLeft ? -1.0f : 1.0f, 0.0f));
+        along = glm::normalize(along + glm::vec3(0.0f, fingers, 0.0f));
+        const glm::vec3 palmFront = glm::normalize(glm::cross(along, glm::vec3(0.0f, side == kLeft ? -1.0f : 1.0f, 0.0f)));
         // Only as the body comes down onto the floor: the hand turned from the way the forearm carries it to flat on the floor by how
         // flat the body is, the shorter way round. Set flat all the way, while the arm still hung the forearm's line along the floor was
         // nearly nothing, and the hand spun round going down, stood out straight getting up, and snapped back as the crawl let go of
@@ -4628,11 +4643,38 @@ void PlayerBody::BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& s
         else
         {
             piece.coloured = SuitMesh(suit, part, m_suitLook);
+            if (part.atlas == 3)
+            {
+                // The coverall's top, round the neck and down the breast, a piece of its own that its wearer does not see: bent over
+                // (crouched, looking down), its edge went through the eye and showed as slivers of cloth in the air.
+                constexpr float kFrom = 1.46f;
+                constexpr float kHalfWidth = 0.17f;
+                SuitPiece top = piece;
+                top.coloured.indices.clear();
+                std::vector<uint32_t> rest;
+                rest.reserve(piece.coloured.indices.size());
+                for (size_t i = 0; i + 2 < piece.coloured.indices.size(); i += 3)
+                {
+                    bool high = true;
+                    for (size_t k = 0; k < 3; ++k)
+                    {
+                        const glm::vec3& at = piece.coloured.vertices[piece.coloured.indices[i + k]].position;
+                        high = high && at.y > kFrom && std::abs(at.x) < kHalfWidth;
+                    }
+                    std::vector<uint32_t>& to = high ? top.coloured.indices : rest;
+                    to.insert(to.end(), piece.coloured.indices.begin() + static_cast<std::ptrdiff_t>(i), piece.coloured.indices.begin() + static_cast<std::ptrdiff_t>(i + 3));
+                }
+                piece.coloured.indices = std::move(rest);
+                top.mesh = meshes.CreateDynamic(top.coloured, "suit_" + part.name + "_top_" + std::to_string(self));
+                top.entity = scene.CreateMeshEntity("suit_" + part.name + "_top", Transform{}, top.mesh, material);
+                top.hiddenInFirstPerson = true;
+                m_suit.push_back(std::move(top));
+            }
             piece.mesh = meshes.CreateDynamic(piece.coloured, "suit_" + part.name + "_" + std::to_string(self));
         }
         piece.entity = scene.CreateMeshEntity("suit_" + part.name, Transform{}, piece.mesh, material);
         // Nobody sees their own helmet from inside it, nor the seal under it.
-        piece.hiddenInFirstPerson = piece.bone == m_rig.head || piece.bone == m_rig.neck || part.name == "NeckGaiter";
+        piece.hiddenInFirstPerson = piece.bone == m_rig.head || piece.bone == m_rig.neck || part.name == "NeckGaiter" || part.name == "WorkHead" || part.name == "WorkCollar";
         m_suit.push_back(std::move(piece));
     }
     m_suitPrinted.clear();
@@ -4701,10 +4743,9 @@ void PlayerBody::PrintSuit(Scene& scene)
 
 bool PlayerBody::SuitPieceShown(const SuitPiece& piece) const
 {
-    // (The work clothes only without the suit, and the rest only with it -- but the helmet, which is worn with either: you, 2026-12-13.)
+    // (The work clothes and the bare head only without the suit, and the rest only with it.)
     constexpr int kClothes = 3;
-    const bool helmet = piece.asset != nullptr && piece.asset->bone >= 0 && m_suitBones[static_cast<size_t>(piece.asset->bone)] == m_rig.head;
-    if (piece.asset != nullptr && (piece.asset->atlas == kClothes) == m_suited && !(helmet && piece.asset->atlas != kClothes))
+    if (piece.asset != nullptr && (piece.asset->atlas == kClothes) == m_suited)
     {
         return false;
     }
@@ -4913,6 +4954,28 @@ void PlayerBody::SuitFrames()
         carryLimb(m_rig.upperLeg[side], m_rig.lowerLeg[side], m_rig.pelvis);
         carryLimb(m_rig.lowerLeg[side], m_rig.foot[side], m_rig.upperLeg[side]);
         carryLimb(m_rig.upperArm[side], m_rig.lowerArm[side], m_rig.shoulder[side]);
+        // Lying down, the arms are out to the sides and the forearms ahead, and swung there the least way the crease of the elbow faced the
+        // floor and the sleeve bent sideways: turned about its own length till the elbow bends the way an elbow does (you, 2026-12-14:
+        // "the arms rotate around the wrong way").
+        if (m_flatness > 0.01f && !m_ragdoll.Active() && m_skeleton.IsValid(m_rig.hand[side]))
+        {
+            const glm::vec3 joint = at(m_pose.Global(m_rig.lowerArm[side]));
+            const glm::vec3 upper = glm::normalize(joint - at(m_pose.Global(m_rig.upperArm[side])) + glm::vec3(1e-6f));
+            const glm::vec3 fore = glm::normalize(at(m_pose.Global(m_rig.hand[side])) - joint + glm::vec3(1e-6f));
+            const glm::vec3 bends = glm::cross(upper, fore);
+            const float bent = glm::length(bends);
+            const glm::quat turned = turnOf(m_rig.upperArm[side]);
+            glm::vec3 crease = turned * glm::vec3(1.0f, 0.0f, 0.0f);
+            crease -= upper * glm::dot(crease, upper);
+            if (bent > 0.05f && glm::length(crease) > 0.05f)
+            {
+                const glm::vec3 wanted = bends / bent;
+                crease = glm::normalize(crease);
+                const float angle = std::atan2(glm::dot(glm::cross(crease, wanted), upper), glm::dot(crease, wanted));
+                const float share = glm::smoothstep(0.05f, 0.9f, m_flatness) * glm::smoothstep(0.05f, 0.35f, bent);
+                setTurned(m_rig.upperArm[side], glm::angleAxis(angle * share, upper) * turned);
+            }
+        }
         carryLimb(m_rig.lowerArm[side], m_rig.hand[side], m_rig.upperArm[side]);
         // And the foot, by the way its toes point (its front): the legs' solver turns its frame its own way too, and lying down, a boot
         // bent between the shin and the foot was wrung round between them.

@@ -49,27 +49,28 @@ and the Lantern looked like an aeroplane, not a spaceship).** Two ladders:
      loadout locker right by it, the bay, the cockpit, the briefing room, short routes, lifts where there are decks) and a number of
      **slots** -- compartments along her that stand empty and sealed until something is fitted in them. Every frame is a
      spaceship (thrusters, radiators, legs; no wings, tails or aircraft engines), each its own shape, the same paint and the same
-     worn kit. The old one is traded in for half what it cost.
+     worn kit. Bought once, a ship is theirs for good and can be taken out again at any yard (you, 2026-12-14: no trading in).
      0. *MV Halloran's Promise* -- the starter, no slots: refits only. The worst ship.
      1. *CSV Corwin's Lantern* -- the small frame, 3 slots (made again as a spaceship).
      2. *MV Galloway Star* -- 4 slots.
      3. *ESV Long Watch* -- 6 slots.
      4. *CHV Atlas Benedict* -- the command ship, 8 slots: the only one that carries everything at once.
-   - **A module** is bought for a slot: it becomes the room there (its own fittings) **and** a part on her outside at that slot (a
-     thruster pod, a dish, cargo doors...), so two ships of the same frame look different. Moved into the new frame when one is
-     bought (any that do not fit sold back for half); taken out again for half its price, unless a refit fitted needs it.
-   - **Modules are what let the refits go further:** every ship's own hull takes the drive to tier 2, the sensors to 1, the hold to 1;
-     - *Drive section*: the drive a tier further (two of them for tier 4); outside, a thruster pod.
-     - *Sensor suite*: the sensors a tier further (two for tier 3); outside, a dish.
-     - *Cargo hold*: the hold a tier further (two for tier 3); outside, cargo doors.
-     - *Medbay*: the Medical bay refit can be fitted.
-     - *Workshop*: the Fabricator refit can be fitted.
-     Everything at once is 8 modules -- only the command ship; every smaller frame is a choice.
+   - **A module** is bought once and fitted in whichever slot is chosen, on a picture of the ship (FITTING): it becomes the room there
+     (its own fittings) **and** a part on her outside at that slot (a thruster pod, a dish, cargo doors...), so two ships of the same
+     frame look different. Moving one or taking it out costs nothing, and what is fitted goes into the next ship.
+   - **A module does something by itself, at once** (you, 2026-12-14: they were unclear and not rewarding; they only let a refit be
+     bought before): each is worth a whole step of one of the refits, on top of those fitted.
+     - *Drive section*: crosses further and flies quicker. *Sensor suite*: the charts reach further. *Cargo hold*: more samples, better kept.
+     - *Medbay*: the crew patched up between sites. *Workshop*: supplies made out of samples. (Each of these refits needs its room.)
+     How many steps of refit a ship takes is her own (armoury.json's `hulls`): the bigger, the more.
    - **Each outpost's yard sells its own range** (you, 2026-12-08: no blueprints -- an outpost that builds a module already knows
      how): the drive section and the cargo hold at every one, the rest at some (the same every visit), so the one wanted is found by
      travelling. More kinds later (lab, armoury, quarters -- with the items phase). Parts found on sites stay in the refits' tiers.
-3. **Building and swapping modules only at an outpost** (you, 2026-12-08), space-station outposts too when there are any; paint
-   at the yard later.
+3. **Building and swapping modules only at an outpost** (you, 2026-12-08), space-station outposts too when there are any. Paint too:
+   hull, trim and accents, the shuttle with them (PAINT).
+4. **Later, with the outpost rework** (you, 2026-12-14): things are bought by going to the right place at an outpost -- modules at the yard,
+   kit at a store -- and what is owned is then fitted at the ship's terminal, so that outposts are worth exploring.
+   What else could change: PROGRESSION_PLAN.md, section 4.
 
 **Building it, in order:** (1) the rules -- modules, slots in the campaign, ceilings from modules, the yard and fitting pages,
 tests; (2) slots in the frames' models and the modules' rooms and outside parts, built in Blender and put in by the game; (3) each
@@ -596,8 +597,7 @@ without it. Proposal (best for play, for you to confirm):
   3. **Suit upgrades you can see,** fitted at the outposts: lamp cell and lamp head (the lamp's tiers are already in the
      model), plating, insulation, seals -- each showing on the suit and giving its benefit.
   4. **The unsuited body** (work clothes) for the start, before the suit is put on.
-  *State (2026-12-13):* all of these are in (FIX 969-971). Left: the insulation sleeve on the left arm made again, the locker looked at in the
-  four later ships, the work clothes looked at in every stance, and a two-player check.
+  *State (2026-12-14):* all of these are in (FIX 969-971, 1000). Without the suit: white work clothes, bare-headed, no visor.
   5. **What each world throws at you** against the suit (above), with the suit's ratings.
 
 ---

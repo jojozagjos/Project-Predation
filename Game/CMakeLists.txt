@@ -7,6 +7,7 @@ set(PRED_GAME_SOURCES
     PredationGameNet.cpp
     PredationGameMenus.cpp
     PredationGameHud.cpp
+    PredationGameTools.cpp
     PredationGameVoice.cpp
     PredationGameCombat.cpp
     PredationGameEditor.cpp

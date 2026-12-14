@@ -33,6 +33,28 @@ uint64_t MsaaTextureFlag(int msaa)
     }
 }
 
+// The numbers AirNoise (cloud_deck.sh) is made from, one to a texel, by the sum the shader's AirHash does them with where it has no
+// texture of them: the deck's shadow on the land (fs_mesh) is of the same clouds as are in the sky.
+bgfx::TextureHandle MakeAirNoise()
+{
+    constexpr int kPeriod = 64;
+    const bgfx::Memory* numbers = bgfx::alloc(kPeriod * kPeriod * kPeriod);
+    const auto fract = [](float x) { return x - std::floor(x); };
+    for (int z = 0; z < kPeriod; ++z)
+    {
+        for (int y = 0; y < kPeriod; ++y)
+        {
+            for (int x = 0; x < kPeriod; ++x)
+            {
+                glm::vec3 p{fract(static_cast<float>(x) * 0.1031f), fract(static_cast<float>(y) * 0.1031f), fract(static_cast<float>(z) * 0.1031f)};
+                p += glm::vec3(glm::dot(p, glm::vec3(p.z, p.y, p.x) + 31.32f));
+                numbers->data[(z * kPeriod + y) * kPeriod + x] = static_cast<uint8_t>(fract((p.x + p.y) * p.z) * 255.0f + 0.5f);
+            }
+        }
+    }
+    return bgfx::createTexture3D(kPeriod, kPeriod, kPeriod, false, bgfx::TextureFormat::R8, BGFX_TEXTURE_NONE, numbers);
+}
+
 } // namespace
 
 bool PostProcess::Init(ShaderLibrary& shaders)
@@ -93,6 +115,8 @@ bool PostProcess::Init(ShaderLibrary& shaders)
     m_uAoFog = bgfx::createUniform("u_aoFog", bgfx::UniformType::Vec4);
     m_uSun = bgfx::createUniform("u_postSun", bgfx::UniformType::Vec4);
     m_sDepth = bgfx::createUniform("s_depth", bgfx::UniformType::Sampler);
+    m_sAirNoise = bgfx::createUniform("s_airNoise", bgfx::UniformType::Sampler);
+    m_airNoise = MakeAirNoise();
     m_uAir = bgfx::createUniform("u_air", bgfx::UniformType::Vec4);
     m_uWaterline = bgfx::createUniform("u_waterline", bgfx::UniformType::Vec4);
     m_uWaterlineColour = bgfx::createUniform("u_waterlineColour", bgfx::UniformType::Vec4);
@@ -197,7 +221,12 @@ void PostProcess::Shutdown()
             bgfx::destroy(handle);
         }
     }
-    for (bgfx::UniformHandle* handle : {&m_uFire})
+    if (bgfx::isValid(m_airNoise))
+    {
+        bgfx::destroy(m_airNoise);
+    }
+    m_airNoise = BGFX_INVALID_HANDLE;
+    for (bgfx::UniformHandle* handle : {&m_uFire, &m_sAirNoise})
     {
         if (bgfx::isValid(*handle))
         {
@@ -539,6 +568,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         bgfx::setTexture(4, m_sDepth, m_sceneDepth);
     }
     bgfx::setTexture(1, m_sBloom, m_bloomColor[0]);
+    bgfx::setTexture(5, m_sAirNoise, m_airNoise);
     const float adapt[4] = {std::max(s.adaptReference, 1.0e-4f), eye ? s.adapt : 0.0f, s.adaptDarker, s.adaptBrighter};
     bgfx::setUniform(m_uAdapt, adapt);
     if (eye)

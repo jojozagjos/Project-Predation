@@ -570,27 +570,6 @@ void PredationGame::RegisterCommands()
         "what_is [how many]");
 
     console.RegisterCommand(
-        "give", "Put an item straight into the inventory: give <key> [count]",
-        [this](const std::vector<std::string>& args)
-        {
-            if (args.size() < 2)
-            {
-                m_app->GetConsole().PrintError("usage: give <key> [count]");
-                return;
-            }
-            const ItemId id = m_items.IdOf(args[1]);
-            if (id == kInvalidItem)
-            {
-                m_app->GetConsole().PrintError("no such item: " + args[1]);
-                return;
-            }
-            const int count = args.size() >= 3 ? std::atoi(args[2].c_str()) : 1;
-            const int stored = m_inventory.Add(m_items, id, std::max(count, 1));
-            m_app->GetConsole().Print("Stored " + std::to_string(stored) + " " + args[1]);
-        },
-        "give <key> [count]");
-
-    console.RegisterCommand(
         "hold", "Take an item from the inventory into the hand: hold <key>",
         [this](const std::vector<std::string>& args)
         {

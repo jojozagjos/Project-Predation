@@ -162,12 +162,15 @@ float PredationGame::ContractDice()
 bool PredationGame::PickArea(uint64_t& system, int& body, int& region, bool forLead)
 {
     // Somewhere there is work: an area with a mission (not an outpost, not a wreck), not been to, with nothing on it already --
-    // in the ship's system, or any the drive reaches across to.
+    // in the ship's system, or any the drive reaches across to. The nearer the likelier, half of it or so where the ship is (you,
+    // 2026-12-14: the whole reach of the drive alike, nearly everything offered was a long crossing away), and a kind of work already
+    // waiting on the terminal less likely than another.
     struct Candidate
     {
         uint64_t system;
         int body;
         int region;
+        float weight;
     };
     std::vector<Candidate> candidates;
     std::vector<uint64_t> systems{m_campaign.system};
@@ -188,6 +191,7 @@ bool PredationGame::PickArea(uint64_t& system, int& body, int& region, bool forL
         {
             continue;
         }
+        const size_t first = candidates.size();
         for (const Body& world : at->bodies)
         {
             if (!world.Landable())
@@ -200,24 +204,50 @@ bool PredationGame::PickArea(uint64_t& system, int& body, int& region, bool forL
                 const std::string key = CampaignState::RegionKey(id, world.index, r);
                 const auto changes = m_campaign.regionChanges.find(key);
                 const bool visited = changes != m_campaign.regionChanges.end() && changes->second.is_object() && changes->second.value("visited", false);
-                if (RegionIsPort(world, r) || MissionTemplateOf(area, world.biome == "oceanic").empty() || visited || ContractAt(id, world.index, r) != nullptr ||
+                const std::string kind = MissionTemplateOf(area, world.biome == "oceanic");
+                if (RegionIsPort(world, r) || kind.empty() || visited || ContractAt(id, world.index, r) != nullptr ||
                     (forLead && LeadAt(id, world.index, r) != nullptr) ||
                     (id == m_campaign.system && world.index == m_campaign.body && r == m_campaign.travel.region))
                 {
                     continue;
                 }
-                candidates.push_back({id, world.index, r});
+                const bool waiting = std::any_of(m_campaign.contracts.begin(), m_campaign.contracts.end(), [&](const CampaignState::Contract& contract)
+                                                 { return contract.status == CampaignState::Contract::Status::Offered && contract.kind == kind; });
+                candidates.push_back({id, world.index, r, waiting ? 0.3f : 1.0f});
             }
+        }
+        // (A system's share of the chance, between all it has: one with many places is no likelier for it.)
+        float all = 0.0f;
+        for (size_t i = first; i < candidates.size(); ++i)
+        {
+            all += candidates[i].weight;
+        }
+        const float away = glm::distance(Travel::GalaxyPosition(m_campaign, m_universe), m_universe.SystemPosition(SystemId::Unpack(id)));
+        const float share = id == m_campaign.system ? 1.0f : 1.0f / (1.0f + std::pow(away / 5.0f, 2.0f)) / std::max(static_cast<float>(systems.size()) * 0.2f, 1.0f);
+        for (size_t i = first; i < candidates.size(); ++i)
+        {
+            candidates[i].weight *= share / std::max(all, 0.001f);
         }
     }
     if (candidates.empty())
     {
         return false;
     }
-    const Candidate& chosen = candidates[std::min(static_cast<size_t>(ContractDice() * static_cast<float>(candidates.size())), candidates.size() - 1)];
-    system = chosen.system;
-    body = chosen.body;
-    region = chosen.region;
+    float total = 0.0f;
+    for (const Candidate& candidate : candidates)
+    {
+        total += candidate.weight;
+    }
+    float drawn = ContractDice() * total;
+    size_t chosen = 0;
+    while (chosen + 1 < candidates.size() && drawn >= candidates[chosen].weight)
+    {
+        drawn -= candidates[chosen].weight;
+        ++chosen;
+    }
+    system = candidates[chosen].system;
+    body = candidates[chosen].body;
+    region = candidates[chosen].region;
     return true;
 }
 
@@ -304,7 +334,9 @@ void PredationGame::UpdateContracts(float dt)
         }
         const LandingRegion* area = FindArea(system, body, region);
         const float fromHome = glm::distance(m_universe.SystemPosition(SystemId::Unpack(system)), m_universe.SystemPosition(m_universe.Home()));
-        OfferContract(system, body, region, -1, m_contractRules.Reward(MissionTemplateOf(*area, SeaFloorWorld(system, body)), fromHome));
+        const StarSystem* in = m_universe.System(system);
+        const int rating = in != nullptr ? RegionDifficulty(*in, body, region).rating : 1;
+        OfferContract(system, body, region, -1, m_contractRules.Reward(MissionTemplateOf(*area, SeaFloorWorld(system, body)), fromHome, rating));
     }
     CampaignChanged();
 }
@@ -636,6 +668,7 @@ ShipTerminal::Words PredationGame::TerminalWords()
     // (By the campaign's clock, the same on every machine: by each one's own, the thing turning on STORES or REFIT was turned another
     // way on everybody's screen -- you, 2026-11-30: the screens should be the same; FIX 839.)
     words.seconds = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
+    words.slots = ShipMap::SlotPlaces();
     words.outpost = OutpostHere();
     Stock();
     return words;
@@ -667,7 +700,7 @@ void PredationGame::UpdateShipTerminal(float dt)
     ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
     const bool mine = m_device == MissionProps::Device::ShipTerminal && !m_deviceLeaving;
     m_shipTerminal.Draw(canvas, m_campaign, m_terminalView, TerminalWords(), mine ? m_terminalHover.x : -1, mine ? m_terminalHover.y : -1);
-    m_terminalRedrawIn = m_shipTerminal.PictureComing() ? 0.0f : mine ? 0.3f : 1.0f;
+    m_terminalRedrawIn = m_shipTerminal.PictureComing() ? 0.0f : !mine ? 1.0f : m_shipTerminal.Moving() ? 1.0f / 40.0f : 0.3f;
     m_app->GetTextures().Update(m_terminalTexture, canvas.image);
 }
 
@@ -797,9 +830,15 @@ bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int 
 
     case CampaignAction::MakeSupply:
         return MakeSupply(player, a);
-    case CampaignAction::BuyShip:
+    case CampaignAction::TakeShip:
         m_terminalDirty = true;
-        return BuyShip(player, a);
+        return TakeShip(player, a);
+    case CampaignAction::BuyModule:
+        m_terminalDirty = true;
+        return BuyModule(player, a);
+    case CampaignAction::PaintShip:
+        m_terminalDirty = true;
+        return PaintShip(player, a, b);
     case CampaignAction::InstallModule:
         m_terminalDirty = true;
         return InstallModule(player, a, b);
@@ -1013,16 +1052,11 @@ void PredationGame::UpdateShuttleScreens(float dt)
     m_app->GetTextures().Update(m_shuttleScreenTexture, canvas.image);
 }
 
-// --- F3: the Mission window ---------------------------------------------------------------------------------------------------
+// --- F3: the Mission tab ------------------------------------------------------------------------------------------------------
 
 void PredationGame::DrawMissionPanel()
 {
-    ImGui::SetNextWindowPos(ImVec2(830.0f, 470.0f), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Mission", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
-    {
-        ImGui::End();
-        return;
-    }
+    ImGui::PushTextWrapPos(0.0f);
     // (Every name there is -- and a name looked up only if it is one: an explore, past the end of a list that had not been given it,
     // read off the end and took the game down with F3 -- you, 2026-11-22.)
     static const char* const kStageNames[] = {"none", "find", "working", "carry", "over"};
@@ -1107,7 +1141,7 @@ void PredationGame::DrawMissionPanel()
             m_campaign.nextOfferAt = m_campaign.clock;
         }
     }
-    ImGui::End();
+    ImGui::PopTextWrapPos();
 }
 
 } // namespace pred

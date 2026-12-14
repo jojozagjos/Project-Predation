@@ -37,10 +37,10 @@
       "name": "Drive",
       "blurb": "How far the ship crosses between the stars, and how fast it goes.",
       "tiers": [
-        {"cost": 2400, "says": "Crosses to stars 14 light years away."},
-        {"cost": 4500, "cargo": {"res_helium3": 4}, "says": "Crosses 24 light years; quicker in a system."},
-        {"cost": 7500, "cargo": {"res_helium3": 6}, "part": "drive_coil", "says": "Crosses 34 light years; quicker still."},
-        {"cost": 12000, "cargo": {"res_helium3": 8, "res_rare_earth": 4}, "part": "drive_coil", "says": "Crosses 44 light years."}
+        {"cost": 2000, "says": "Crosses to other stars."},
+        {"cost": 4000, "cargo": {"res_helium3": 4}, "says": "10 light years further, and quicker."},
+        {"cost": 6500, "cargo": {"res_helium3": 6}, "part": "drive_coil", "says": "10 light years further, and quicker."},
+        {"cost": 9500, "cargo": {"res_helium3": 8, "res_rare_earth": 4}, "part": "drive_coil", "says": "10 light years further, and quicker."}
       ]
     },
     {
@@ -48,9 +48,9 @@
       "name": "Sensors",
       "blurb": "How far the charts reach, and what the scan of a landing area shows.",
       "tiers": [
-        {"cost": 1200, "says": "Charts 36 light years; the scan shows what lives there."},
-        {"cost": 3200, "cargo": {"res_crystal": 4}, "says": "Charts 50 light years."},
-        {"cost": 6000, "cargo": {"res_crystal": 4, "res_copper": 4}, "part": "sensor_array", "says": "Charts 64 light years."}
+        {"cost": 1200, "says": "Charts 14 light years further; the scan shows what lives there."},
+        {"cost": 2800, "cargo": {"res_crystal": 4}, "says": "Charts 14 light years further."},
+        {"cost": 5000, "cargo": {"res_crystal": 4, "res_copper": 4}, "part": "sensor_array", "says": "Charts 14 light years further."}
       ]
     },
     {
@@ -73,21 +73,20 @@
     {
       "key": "hold",
       "name": "Hold",
-      "blurb": "The ship's hold: how many samples it takes home, and how they keep (60 without it).",
+      "blurb": "The ship's hold: how many samples it takes home, and how they keep.",
       "tiers": [
-        {"cost": 1000, "cargo": {"res_iron": 3}, "says": "Room for 100 samples."},
-        {"cost": 2600, "cargo": {"res_iron": 4, "res_ice": 3}, "says": "Room for 150, sealed and kept cold: they sell for a tenth more."},
-        {"cost": 5200, "cargo": {"res_iron": 6, "res_copper": 3}, "part": "servo_pack", "says": "Room for 200: they sell for a fifth more."}
+        {"cost": 1000, "cargo": {"res_iron": 3}, "says": "Room for 40 more."},
+        {"cost": 2600, "cargo": {"res_iron": 4, "res_ice": 3}, "says": "Room for 50 more, sealed and cold: they sell for a tenth more."},
+        {"cost": 5200, "cargo": {"res_iron": 6, "res_copper": 3}, "part": "servo_pack", "says": "Room for 50 more: they sell for a fifth more."}
       ]
     },
     {
       "key": "fabricator",
       "name": "Fabricator",
-      "blurb": "Makes the armoury's supplies out of what is in the hold, at the ship's terminal (CARGO).",
+      "blurb": "Makes the armoury's supplies out of what is in the hold, at the ship's terminal (CARGO). Works in a Workshop.",
       "tiers": [
-        {"cost": 1600, "cargo": {"res_copper": 3, "res_iron": 3}, "says": "Battery cells from copper, flares from sulfur."},
-        {"cost": 3400, "cargo": {"res_biomass": 3, "res_crystal": 2}, "says": "Medical kits from biomass."},
-        {"cost": 6000, "cargo": {"res_iron": 6, "res_rare_earth": 2}, "part": "servo_pack", "says": "Rounds from iron and helium-3 and rare earths."}
+        {"cost": 3400, "cargo": {"res_biomass": 3, "res_crystal": 2}, "says": "Medical kits from biomass, too."},
+        {"cost": 6000, "cargo": {"res_iron": 6, "res_rare_earth": 2}, "part": "servo_pack", "says": "Rounds from iron, helium-3 and rare earths, too."}
       ]
     },
     {
@@ -143,9 +142,8 @@
     {
       "key": "medbay",
       "name": "Medical bay",
-      "blurb": "A bay aboard the ship to patch the crew up between sites.",
+      "blurb": "What the ship's Medbay can do for the crew.",
       "tiers": [
-        {"cost": 1800, "cargo": {"res_biomass": 3}, "says": "Back aboard, everybody is patched up to full."},
         {"cost": 4200, "cargo": {"res_biomass": 4, "res_crystal": 2}, "part": "servo_pack", "says": "A lost crew got back for half the usual cost."}
       ]
     },
@@ -175,14 +173,20 @@
       ]
     }
   ],
-  "_modules": "What a ship's slots take (MASTER_PLAN, how the game progresses): bought at an outpost's yard for a slot, a room there and a part on her outside. 'hull' is how far every ship's own hull takes an upgrade; a module that 'raises' one takes it a tier further each (two of the same, two tiers); one that 'enables' one is needed before it can be fitted at all. 'always': sold at every outpost's yard; the rest at some (which, from the outpost: the same every visit). Taken out, half its cost comes back (not the part).",
-  "hull": {"travel": 2, "sensors": 1, "hold": 1},
+  "_modules": "What a ship's slots take (MASTER_PLAN, how the game progresses): bought at an outpost's yard, owned from then on, and fitted in any slot for nothing -- a room there and a part on her outside. Each 'raises' an upgrade a whole step by itself, at once, over its refits; 'needed': that upgrade is nothing without one. 'most' is how many a ship has a use for. 'always': sold at every outpost's yard; the rest at about half. 'hulls' is how many tiers of an upgrade's refits each ship takes.",
+  "hulls": {
+    "promise": {"travel": 2, "sensors": 1, "hold": 1},
+    "lantern": {"travel": 2, "sensors": 2, "hold": 2},
+    "galloway": {"travel": 3, "sensors": 2, "hold": 3},
+    "longwatch": {"travel": 3, "sensors": 3, "hold": 2},
+    "atlas": {"travel": 4, "sensors": 3, "hold": 3}
+  },
   "modules": [
-    {"key": "drive", "name": "Drive Section", "cost": 3000, "raises": "travel", "always": true, "blurb": "Another drive section: the drive refits a tier further."},
-    {"key": "sensors", "name": "Sensor Suite", "cost": 2500, "raises": "sensors", "blurb": "Sensor gear and a dish: the sensor refits a tier further."},
-    {"key": "cargo", "name": "Cargo Hold", "cost": 2000, "raises": "hold", "always": true, "blurb": "Another hold: the hold refits a tier further."},
-    {"key": "medbay", "name": "Medbay", "cost": 3500, "enables": "medbay", "blurb": "A medical bay: the Medical bay refit can be fitted."},
-    {"key": "workshop", "name": "Workshop", "cost": 3000, "enables": "fabricator", "blurb": "A workshop: the Fabricator refit can be fitted."}
+    {"key": "drive", "name": "Drive Section", "cost": 2800, "most": 3, "raises": "travel", "always": true, "blurb": "More engine: the ship crosses further and flies quicker."},
+    {"key": "cargo", "name": "Cargo Hold", "cost": 1800, "most": 3, "raises": "hold", "always": true, "blurb": "Room for more samples, and better kept."},
+    {"key": "sensors", "name": "Sensor Suite", "cost": 2200, "most": 2, "raises": "sensors", "blurb": "A dish and an operator's desk: the charts reach further."},
+    {"key": "medbay", "name": "Medbay", "cost": 3000, "most": 1, "raises": "medbay", "needed": true, "blurb": "Two beds and a surgeon's kit: the crew patched up between sites."},
+    {"key": "workshop", "name": "Workshop", "cost": 2600, "most": 1, "raises": "fabricator", "needed": true, "blurb": "A bench and a fabricator: supplies made out of samples."}
   ],
   "wipe_fee": 0.15,
   "wipe_fee_most": 2000

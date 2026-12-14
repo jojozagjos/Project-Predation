@@ -33,6 +33,8 @@ struct Rules
     // What any other pays, by its mission's template, and how much more the further from home (a share of it a light year).
     std::map<std::string, int64_t> rewards;
     float rewardPerLightYear = 0.05f;
+    // And by how hard the place looks (Difficulty::Read::rating, 1 to 5): so many times as much.
+    std::vector<float> riskPay{1.0f};
     // How often another is offered (seconds of the campaign's clock, between these), and how many may be waiting at once.
     float offerEvery[2]{240.0f, 480.0f};
     int maxOffered = 3;
@@ -53,8 +55,8 @@ struct Rules
 
     std::string Wanted(const std::string& kind) const;
     std::string LeadNote(const std::string& kind, const std::string& place, const std::string& body) const;
-    // What one pays: by its kind, more the further out it is, to the nearest ten.
-    int64_t Reward(const std::string& kind, float lightYearsFromHome) const;
+    // What one pays: by its kind, more the further out it is and the harder it looks, to the nearest ten.
+    int64_t Reward(const std::string& kind, float lightYearsFromHome, int rating = 1) const;
 };
 
 // A contract offered for an area, numbered.

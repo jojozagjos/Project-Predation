@@ -172,6 +172,8 @@ extern CVar<float> cv_fogStart;
 extern CVar<float> cv_fogEnd;
 extern CVar<float> cv_siteFogScale;
 extern CVar<float> cv_siteFog;
+extern CVar<float> cv_sunScale;
+extern CVar<float> cv_skyLightScale;
 extern CVar<float> cv_sunIntensity;
 extern CVar<bool> cv_fullbright;
 extern CVar<bool> cv_clusteredLights;

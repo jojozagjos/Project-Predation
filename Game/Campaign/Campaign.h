@@ -158,6 +158,15 @@ struct CampaignState
     std::vector<std::string> modules;
     // How many of a module are fitted.
     int Modules(const std::string& key) const;
+    // Every other ship that is theirs, and what was left in her slots: one bought is kept (you, 2026-12-14), and taken out again at any
+    // yard as she was.
+    std::map<std::string, std::vector<std::string>> ships;
+    // The modules they have bought, by key, and how many of each, fitted or not. Fitting one and taking it out again costs nothing, and
+    // one does for every ship: whichever is flown has it.
+    std::map<std::string, int> ownedModules;
+    // Whether a ship is theirs; and how many of a module they have that are in none of her slots.
+    bool Owns(const std::string& kind) const;
+    int Spare(const std::string& module) const;
     static constexpr int64_t kStartingCredits = 500;
     std::map<std::string, int> components;     // special parts, by id, and how many
     std::map<std::string, int> upgrades;       // ship upgrades, by category, at which tier

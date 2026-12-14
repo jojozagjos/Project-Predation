@@ -135,9 +135,9 @@ TEST_CASE("An upgrade is fitted a tier at a time for credits, samples from the h
     campaign.cargo["res_helium3"] = 10;
     REQUIRE(Armoury::Fit(campaign, rules, "travel"));
     CHECK(campaign.cargo["res_helium3"] == 6);
-    // Its third only in a ship with a drive section in a slot (MASTER_PLAN, option C)...
-    CHECK(Armoury::CannotFit(campaign, rules, "travel").find("Drive Section") != std::string::npos);
-    campaign.modules = {"drive"};
+    // Its third only in a ship whose hull takes it (MASTER_PLAN, option C)...
+    CHECK_FALSE(Armoury::CannotFit(campaign, rules, "travel").empty());
+    campaign.ship = "atlas";
     // ...and a drive coil, found on a site.
     CHECK(Armoury::CannotFit(campaign, rules, "travel").find("Drive Coil") != std::string::npos);
     CHECK_FALSE(Armoury::Fit(campaign, rules, "travel"));

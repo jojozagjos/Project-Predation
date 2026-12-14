@@ -737,7 +737,7 @@ float ChartRange(int sensorTier)
 
 float InterstellarSeconds(float lightYears, int tier)
 {
-    return 75.0f + 30.0f * std::max(lightYears, 0.0f) / (1.0f + 0.8f * static_cast<float>(std::clamp(tier, 0, 12)));
+    return 60.0f + 12.0f * std::max(lightYears, 0.0f) / (1.0f + 0.5f * static_cast<float>(std::clamp(tier, 0, 12)));
 }
 
 glm::vec3 GalaxyPosition(const CampaignState& campaign, Universe& universe)

@@ -6,6 +6,7 @@
 #include "Game/World/ScreenCanvas.h"
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -35,10 +36,11 @@ public:
         // The armoury's stock, and more of it bought at an outpost; the ship's upgrades, fitted at one (Phase 8).
         Stores,
         Refit,
-        // The ship yard (an outpost's workshop): the other ships, one bought with the crew's ship traded in for half what it cost;
-        // and the fitting of her slots with the modules this yard sells.
+        // The ship yard (an outpost's workshop): every ship, one bought or one of theirs taken out; the modules, bought and put in the
+        // slot picked on a picture of the ship (its row the slot, its scroll the module); and the ship's paint (its row the part painted).
         Yard,
         Fitting,
+        Paint,
         Count
     };
     // What everybody sees: the page, its row picked out, and how far down its list is scrolled.
@@ -66,9 +68,12 @@ public:
             Fit,    // value: an upgrade (ArmouryRules::Upgrades), its next tier fitted (at an outpost)
             Study,  // value: a row of the hold: one of that sample studied (research: anywhere)
             Make,   // value: a row of the hold: one of that sample made into supplies (the Fabricator upgrade)
-            BuyShip, // value: a row of the yard: that ship bought, the crew's traded in (at an outpost)
-            Install, // value: a slot * kModuleStride + a module (ArmouryRules::Modules): that module put in that slot (at an outpost)
-            Remove   // value: a slot: what is in it taken out (at an outpost)
+            TakeShip,  // value: a row of the yard: that ship bought, or one of theirs already taken out instead (at an outpost)
+            Module,    // value: a module (ArmouryRules::Modules) picked out of the list on the FITTING page
+            BuyModule, // value: a module bought (at an outpost)
+            Install,   // value: a slot * kModuleStride + a module of theirs: put in that slot (at an outpost)
+            Remove,    // value: a slot: what is in it taken out (at an outpost)
+            Paint      // value: a part painted * kPaintStride + a colour (kPaints): that part painted that (at an outpost)
         };
         Kind kind = Kind::None;
         int value = 0;
@@ -98,8 +103,10 @@ public:
         // at (CampaignState::RegionKey; empty: none, so nothing is bought or fitted).
         std::function<std::string(const std::string&)> stockName;
         std::string outpost;
-        // What a page shows turning beside its words, by what it is ("good:medkit", "upgrade:plating:2", "ship:lantern",
-        // "module:cargo": none, nothing); and the seconds on the clock, which turn it.
+        // Where in the crew's ship each of her slots is, in her own frame.
+        std::vector<glm::vec3> slots;
+        // What a page shows turning beside its words, by what it is ("good:medkit", "upgrade:plating:2", "ship:lantern", "slots": the
+        // crew's ship from above, to point her slots out on: none, nothing); and the seconds on the clock, which turn it.
         std::function<const ScreenModel*(const std::string&)> picture;
         double seconds = 0.0;
     };
@@ -108,6 +115,13 @@ public:
     // The rules the stores and the refit pages show (none: they are empty).
     void SetArmoury(const ArmouryRules* rules) { m_armoury = rules; }
     static constexpr int kModuleStride = 32;
+    // The paints a yard has (linear), and the parts of a ship they go on: her hull, her trim, her accents.
+    static constexpr int kPaintStride = 64;
+    static const std::array<glm::vec3, 24> kPaints;
+    static constexpr int kPainted = 3;
+    static glm::vec3& PaintOf(CampaignState::Colors& colors, int part);
+    // What a level of an upgrade comes to for the crew, in a few words (ArmouryRules::Level); empty for one a module does not raise.
+    static std::string Does(const std::string& upgrade, int level);
     // A ship the yard sells (ShipKind, which is the world's): what it is, what it costs new, and how many slots she has -- the crew's
     // own among them, which is how the FITTING page knows hers.
     struct YardShip
@@ -123,8 +137,6 @@ public:
     const std::vector<YardShip>& Yard() const { return m_yard; }
     // How many slots the crew's ship has.
     int Slots(const CampaignState& campaign) const;
-    // What the crew's ship fetches traded in: half what it cost new.
-    int64_t TradeIn(const CampaignState& campaign) const;
     // Which of its pages it shows, and what it calls itself along its top: the ship's own, or an outpost's workshop out on its landing
     // field with only the stores and the refit (you, 2026-11-29: upgrades at the outpost, outside the ship; FIX 769). All, by default.
     void SetPages(std::vector<Page> pages, std::string title);
@@ -136,6 +148,8 @@ public:
     Press Hit(int x, int y) const;
     // Whether what the page shows turning was still being made ready when it was last drawn: worth drawing again at once.
     bool PictureComing() const { return m_pictureComing; }
+    // Whether what it last drew moves: something turning on it, or a figure just changed still lit.
+    bool Moving() const { return m_moving; }
 
     // The rows of a page, in the order it lists them: contracts open first, then the last few done; the leads; the log, newest
     // first; what is in the hold. (The debrief has none.)
@@ -159,6 +173,13 @@ private:
     };
     std::vector<Button> m_buttons;
     bool m_pictureComing = false;
+    bool m_moving = false;
+    // What is turning on it, and since when it has been: another thing begins from the same side, and comes in rather than snapping to it.
+    std::string m_pictured;
+    double m_picturedAt = -1.0;
+    // What the crew's ship can do, as it last read, and when that changed: lit for a moment.
+    std::array<std::string, 5> m_figures;
+    std::array<double, 5> m_figuresAt{-10.0, -10.0, -10.0, -10.0, -10.0};
     const ArmouryRules* m_armoury = nullptr;
     std::vector<YardShip> m_yard;
     std::vector<Page> m_pages{Page::Contracts, Page::Leads, Page::Debrief, Page::Cargo, Page::Stores, Page::Refit};

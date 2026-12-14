@@ -90,6 +90,7 @@ bool Rules::LoadFromFile(const std::filesystem::path& file, std::string* error)
         }
     }
     loaded.rewardPerLightYear = root.value("reward_per_light_year", loaded.rewardPerLightYear);
+    loaded.riskPay = root.value("risk_pay", loaded.riskPay);
     if (const auto every = root.find("offer_every"); every != root.end() && every->is_array() && every->size() == 2 && (*every)[0].is_number() &&
                                                      (*every)[1].is_number())
     {
@@ -127,12 +128,13 @@ std::string Rules::LeadNote(const std::string& kind, const std::string& place, c
     return Replace(Replace(note, "{place}", place), "{body}", body);
 }
 
-int64_t Rules::Reward(const std::string& kind, float lightYearsFromHome) const
+int64_t Rules::Reward(const std::string& kind, float lightYearsFromHome, int rating) const
 {
     const auto found = rewards.find(kind);
     const double base = found != rewards.end() ? static_cast<double>(found->second) : 500.0;
     const double more = 1.0 + static_cast<double>(rewardPerLightYear) * std::max(static_cast<double>(lightYearsFromHome), 0.0);
-    return static_cast<int64_t>(std::llround(base * more / 10.0)) * 10;
+    const double risk = riskPay.empty() ? 1.0 : static_cast<double>(riskPay[static_cast<size_t>(std::clamp(rating, 1, static_cast<int>(riskPay.size())) - 1)]);
+    return static_cast<int64_t>(std::llround(base * more * risk / 10.0)) * 10;
 }
 
 CampaignState::Contract& Offer(CampaignState& campaign, uint64_t system, int body, int region, const std::string& kind, int64_t reward, int set)

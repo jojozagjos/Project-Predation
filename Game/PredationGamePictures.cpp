@@ -144,6 +144,7 @@ bool Unseen(const std::string& name)
 template <typename Lights>
 void HullPicture(ScreenModel& into, const ShipKind& kind, const ShipHullLook& look, bool own, const Lights& lights)
 {
+    // (`own`: the crew's own paints on her, as they are when she is drawn -- ScreenModel::SetPaints.)
     const std::shared_ptr<const ModelAsset> hull = Vehicles::Load(kind.hullModel);
     if (hull == nullptr)
     {
@@ -157,12 +158,13 @@ void HullPicture(ScreenModel& into, const ShipKind& kind, const ShipHullLook& lo
             continue;
         }
         const bool lit = lights(part.name);
-        const glm::vec3 paint = name.find("paint_primary") != std::string::npos     ? look.primary
-                                : name.find("paint_secondary") != std::string::npos ? look.secondary
-                                : name.find("paint_accent") != std::string::npos    ? look.accent
-                                                                                    : part.color;
-        const float grey = std::clamp(0.55f + std::sqrt(std::max((paint.r + paint.g + paint.b) / 3.0f, 0.0f)) * 1.1f, 0.0f, 1.6f);
-        into.Add(hull->BuildPartMesh(part), part.LocalMatrix(), lit ? kLit : own ? Shown(paint) : kRest * grey, lit);
+        const int paint = name.find("paint_primary") != std::string::npos     ? 1
+                          : name.find("paint_secondary") != std::string::npos ? 2
+                          : name.find("paint_accent") != std::string::npos    ? 3
+                                                                              : 0;
+        const glm::vec3 colour = paint == 1 ? look.primary : paint == 2 ? look.secondary : paint == 3 ? look.accent : part.color;
+        const float grey = std::clamp(0.55f + std::sqrt(std::max((colour.r + colour.g + colour.b) / 3.0f, 0.0f)) * 1.1f, 0.0f, 1.6f);
+        into.Add(hull->BuildPartMesh(part), part.LocalMatrix(), lit ? kLit : own ? Shown(colour) : kRest * grey, lit, own && !lit ? paint : 0);
     }
 }
 
@@ -208,9 +210,20 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     {
         name += ":" + std::string(ShipMap::Kind().id); // (the crew's own ship's, where it is one of hers)
     }
+    const ShipHullLook paint = m_ship.Look();
+    if (what == "slots")
+    {
+        // (As she is: her refits on her, and what is in each slot.)
+        name += ":" + std::string(ShipMap::Kind().id) + std::to_string(paint.drive) + std::to_string(paint.sensors);
+        for (const std::string& module : paint.modules)
+        {
+            name += "/" + module;
+        }
+    }
     const auto found = m_screenPictures.find(name);
     if (found != m_screenPictures.end())
     {
+        found->second->SetPaints({Shown(paint.primary), Shown(paint.secondary), Shown(paint.accent)});
         return found->second.get();
     }
     auto model = std::make_unique<ScreenModel>();
@@ -261,7 +274,6 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
         tier = at == std::string::npos ? 1 : std::max(std::atoi(key.c_str() + at + 1), 1);
         key = key.substr(0, at);
     }
-    const ShipHullLook paint = m_ship.Look();
     if (sort == "good" && key.rfind("ammo:", 0) == 0)
     {
         // A box of rounds, open, its rounds standing in it.
@@ -293,16 +305,19 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     {
         if (const ShipKind* kind = FindShipKind(key))
         {
-            ShipHullLook look;
-            look.primary = paint.primary;
-            look.secondary = paint.secondary;
-            look.accent = paint.accent;
-            HullPicture(*model, *kind, look, true, [](const std::string&) { return false; });
+            model->Make([kind](ScreenModel& into) { HullPicture(into, *kind, ShipHullLook{}, true, [](const std::string&) { return false; }); });
         }
+    }
+    else if (sort == "slots")
+    {
+        // Lying across the picture, her bow to the right, seen from high over her side: what is in her slots lit on her.
+        model->Still(-1.2f, 0.95f);
+        model->Make([kind = &ShipMap::Kind(), paint](ScreenModel& into)
+                    { HullPicture(into, *kind, paint, false, [](const std::string& part) { return part.rfind("slot", 0) == 0 && part.find("_empty_") == std::string::npos; }); });
     }
     else if (sort == "module")
     {
-        RoomPicture(*model, key);
+        model->Make([key](ScreenModel& into) { RoomPicture(into, key); });
     }
     else if (key == "lamp_cell" && tier < 2)
     {
@@ -310,11 +325,13 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     }
     else if (key == "lamp_head" || key == "lamp_cell" || key == "plating" || key == "insulation" || key == "seals")
     {
-        SuitPicture(*model, key, tier);
+        SharedSuitAsset(); // (read here if it has not been: not from another thread)
+        model->Make([key, tier](ScreenModel& into) { SuitPicture(into, key, tier); });
     }
     else if (key == "webbing")
     {
-        BeltPicture(*model);
+        SharedSuitAsset();
+        model->Make([](ScreenModel& into) { BeltPicture(into); });
     }
     else if (key == "tracker")
     {
@@ -330,29 +347,37 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
         const bool drive = key == "travel";
         (drive ? look.drive : look.sensors) = tier;
         const std::string added = (drive ? "drive" : "sensors") + std::to_string(tier) + "_";
-        const std::shared_ptr<const ModelAsset> hull = Vehicles::Load(ShipMap::Kind().hullModel);
-        const auto has = [&](const std::string& prefix)
-        { return hull != nullptr && std::any_of(hull->parts.begin(), hull->parts.end(), [&](const ModelPart& part) { return part.name.rfind(prefix, 0) == 0; }); };
-        if (!drive && !has("sensors"))
+        if (drive)
         {
-            // (Hers are inside: the sensor room's racks and scopes.)
-            RoomPicture(*model, "sensors");
+            model->Face({0.0f, 0.0f, 1.0f}); // (her stern)
         }
-        else
-        {
-            const bool adds = has(added);
-            HullPicture(*model, ShipMap::Kind(), look, false, [&](const std::string& part)
-                        {
-                            return adds    ? part.rfind(added, 0) == 0
-                                   : drive ? part.find("engine_glow") != std::string::npos || part.find("nozzle") != std::string::npos
-                                           : part.rfind("sensors", 0) == 0;
-                        });
-        }
+        model->Make([kind = &ShipMap::Kind(), look, drive, added](ScreenModel& into)
+                    {
+                    const std::shared_ptr<const ModelAsset> hull = Vehicles::Load(kind->hullModel);
+                    const auto has = [&](const std::string& prefix)
+                    { return hull != nullptr && std::any_of(hull->parts.begin(), hull->parts.end(), [&](const ModelPart& part) { return part.name.rfind(prefix, 0) == 0; }); };
+                    if (!drive && !has("sensors"))
+                    {
+                        // (Hers are inside: the sensor room's racks and scopes.)
+                        RoomPicture(into, "sensors");
+                    }
+                    else
+                    {
+                        const bool adds = has(added);
+                        HullPicture(into, *kind, look, false, [&](const std::string& part)
+                                    {
+                                        return adds    ? part.rfind(added, 0) == 0
+                                               : drive ? part.find("engine_glow") != std::string::npos || part.find("bell") != std::string::npos
+                                                       : part.rfind("sensors", 0) == 0;
+                                    });
+                    }
+                    });
     }
     else if (key == "hold" || key == "medbay" || key == "fabricator")
     {
         // (The fabricator itself, of the workshop's kit: at the end of the room by the bench.)
-        RoomPicture(*model, key == "hold" ? "cargo" : key == "fabricator" ? "workshop" : "medbay", -1000.0f, key == "fabricator" ? -5.3f : 1000.0f);
+        model->Make([key](ScreenModel& into)
+                    { RoomPicture(into, key == "hold" ? "cargo" : key == "fabricator" ? "workshop" : "medbay", -1000.0f, key == "fabricator" ? -5.3f : 1000.0f); });
     }
     else if (key == "shuttle")
     {
@@ -393,7 +418,11 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
             item("flare", on(-0.3f + static_cast<float>(i) * 0.12f, 0.325f, 0.03f));
         }
     }
-    model->Finish();
+    if (!model->Making())
+    {
+        model->Finish();
+    }
+    model->SetPaints({Shown(paint.primary), Shown(paint.secondary), Shown(paint.accent)});
     return (m_screenPictures[name] = std::move(model)).get();
 }
 

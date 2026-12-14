@@ -87,6 +87,11 @@ function(pred_compile_shaders)
             list(GET _profile_names ${_i} _profile)
             set(_out_dir "${ARG_OUTPUT_DIR}/Shaders/${_profile_dir}")
             set(_out "${_out_dir}/${_name}.bin")
+            # Optimised: without -O, shaderc has Direct3D's compiler leave every shader as written, half as slow again to run.
+            set(_optimise "")
+            if(_platform STREQUAL "windows")
+                set(_optimise -O 3)
+            endif()
             add_custom_command(
                 OUTPUT "${_out}"
                 COMMAND ${CMAKE_COMMAND} -E make_directory "${_out_dir}"
@@ -96,6 +101,7 @@ function(pred_compile_shaders)
                     --type ${_type}
                     --platform ${_platform}
                     --profile ${_profile}
+                    ${_optimise}
                     -i "${PRED_BGFX_SHADER_INCLUDE_DIR}"
                     -i "${_dir}"
                     -i "${ARG_SHADER_ROOT}"

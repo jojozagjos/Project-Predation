@@ -241,6 +241,8 @@ private:
     // walkable surface they need is ready: nothing arrives and nothing comes back. The host's.
     void PlaceSiteFauna();
     bool m_faunaPending = false;
+    int m_faunaNext = 0; // which of them is placed next, one a tick; and what mind they are all of, the first one's
+    Temperament m_faunaTemperament = Temperament::Count;
     std::vector<std::future<void>> m_skinsAhead; // what lives here, its skins made while the walkable surface is (Creature::MakeSkinAhead)
     // Somewhere far from `awayFrom`, or, when `exactly` is given, on the walkable surface nearest it.
     // (`temperament`: its own, from its seed, unless one is given -- a pack is all of one.)
@@ -417,6 +419,36 @@ private:
     void DrawBrainInspector();
     // The developer's windows over everything else, whatever else is open.
     void KeepDebugOnTop();
+#if PRED_DEV_TOOLS
+    // The F3 menu (PredationGameTools.cpp): one window of tabs, kept in the picture and sized with it.
+    void DrawToolsWindow();
+    void FitToolWindows();
+    void DrawLightTools();
+    void DrawPictureTools();
+    void DrawWorldTools();
+    void DrawCheatTools();
+    void DrawCreatureTools();
+    void DrawShowTools();
+    void DrawSpeedTools();
+    void DrawEverySetting();
+    glm::vec2 m_toolsView{0.0f}; // how big the picture was when they were last fitted to it
+    std::map<std::string, glm::vec4> m_toolsHomes; // where each window was put: its middle and its size, as parts of the picture
+    int m_toolsPage = 0;
+    std::string m_toolsAsked; // a page asked for from the console, by its name
+    float m_toolsHour = 12.0f;
+    float m_toolsWeather = 0.7f;
+    int m_toolsBiome = 0;
+    int m_toolsGround = 0;
+    int m_toolsWater = 0;
+    int m_toolsItem = 1;
+    int m_toolsSize = 0;
+    int m_toolsBody = 0;
+    int m_toolsTemper = 0;
+    int m_toolsMood = 0;
+    int m_toolsPack = 1;
+    char m_toolsFind[64] = {};
+    bool m_toolsOnlyChanged = false;
+#endif
     void DrawCreatureOverlays(DebugDraw& draw);
     void RegisterCreatureCommands();
     void RegisterDroneCommands();
@@ -1002,14 +1034,22 @@ private:
         float spawn = 0.0f;
         std::vector<RainDrop> drops;
         std::vector<uint8_t> wet; // the wet trails runs leave on it, drying
+        uint32_t seed = 12345u;
+        ImageData picture; // as last painted, till it is handed to the card
     };
+    static void StepRainGlass(RainGlass& glass, int which, float dt, float rain, float air);
+    static void PaintRainGlass(RainGlass& glass, int which, float seconds, float air);
     std::array<RainGlass, 2> m_rainGlass; // the windscreen and its corners; the side windows
+    // Its drops moved and its pictures painted on another thread, twenty times a second: the sheets are that thread's while it runs.
+    std::future<void> m_rainWork;
+    void FinishRainWork();
+    bool m_rainOnGlass = false; // whether there was a drop on either when it last finished
+    int m_rainSend = 2;         // which sheet's picture goes to the card next (2: both gone)
     bool BuildRainGlass(VehicleProp& shuttle);
     float m_rainClock = 0.0f;
     float m_rainDrawn = -1.0f;
     float m_rainAirflow = 0.0f;    // how hard the air going past drives them, 0 to 1
     glm::vec3 m_rainGlassAt{0.0f}; // where the windscreen was last frame
-    uint32_t m_rainSeed = 12345u;
     void DrawSubtitle();
     // The deployment console.
     void LoadMissionData();
@@ -1271,11 +1311,14 @@ private:
         StudySample,
         // The Fabricator (Phase 8): one of a sample in the hold made into supplies (a = its row on the CARGO page).
         MakeSupply,
-        // At an outpost's ship yard: another ship bought (a = its row, kShipKinds), the crew's traded in; a module put in a slot (a =
-        // the slot, b = the module, ArmouryRules::Modules) or taken out of one (a = the slot).
-        BuyShip,
+        // At an outpost's ship yard: a ship bought, or one of theirs taken out instead (a = its row, kShipKinds); a module bought (a = the
+        // module, ArmouryRules::Modules); one of theirs put in a slot (a = the slot, b = the module) or taken out of one (a = the slot);
+        // and part of the ship painted (a = the part, b = the colour, ShipTerminal::kPaints).
+        TakeShip,
+        BuyModule,
         InstallModule,
         RemoveModule,
+        PaintShip,
         // How this player has their suit made up (a and b: SuitChoice::Bits, low half and high, the top bit in work clothes): WorldEventKind::Suits.
         WearSuit
     };
@@ -1633,7 +1676,17 @@ private:
     std::string StockName(const std::string& key) const;
     bool BuyGood(uint8_t player, int good);
     bool FitUpgrade(uint8_t player, int upgrade);
-    bool BuyShip(uint8_t player, int row);
+    // A module going into a slot, seen and heard from outside the ship.
+    void ShowFitting(float dt);
+    std::string m_fitShip;
+    std::vector<std::string> m_fitSeen;
+    glm::vec3 m_fitAt{0.0f};
+    float m_fitLeft = 0.0f;
+    bool TakeShip(uint8_t player, int row);
+    bool BuyModule(uint8_t player, int module);
+    bool PaintShip(uint8_t player, int part, int colour);
+    // How far on one of the ship's upgrades is, refits and modules together (ArmouryRules::Level; 0 with no campaign).
+    int ShipLevel(const char* upgrade) const { return m_campaignOpen ? m_armouryRules.Level(m_campaign, upgrade) : 0; }
     bool InstallModule(uint8_t player, int slot, int module);
     bool RemoveModule(uint8_t player, int slot);
     bool StudySample(uint8_t player, int row);
@@ -2693,6 +2746,8 @@ private:
     LevelLights m_levelLights;
     // Which doors were moving last frame: a door that has just stopped has the lamps round it drawn once more.
     std::vector<bool> m_doorWasMoving;
+    bool m_wayWasMoving = false;     // the ship's way in
+    float m_wayShadowWait = 0.0f;    // till the lamps round it are drawn again
     float m_lightClock = 0.0f;
     // The generated facility, between the test map and the lab.
     // The mission site: its buildings, the ground between and the rock round it, from a seed.
@@ -2741,7 +2796,9 @@ private:
     double m_perfHandOver = 0.0; // bgfx's own thread: handing the frame over to the card, and waiting for this one
     double m_perfHandIdle = 0.0;
     // Each group of views' time on the GPU over the report (the profiler on meanwhile: Renderer::SetProfiling).
-    std::map<std::string, double> m_perfGpuViews;
+    std::map<std::string, std::vector<float>> m_perfGpuViews; // (each frame's, for the middle one: something else on the card takes it up now and then)
+    std::vector<float> m_perfFrameTimes;
+    std::vector<float> m_perfGpuTimes;
     std::map<std::string, double> m_perfGpuWorst; // and the most each took in any one frame
     double m_perfGpuWorstFrame = 0.0;
     double m_perfFrameMs = 0.0;

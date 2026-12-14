@@ -27,7 +27,7 @@ namespace
 constexpr float kScreenWide = 0.92f;
 constexpr float kScreenHigh = kScreenWide * static_cast<float>(ShipTerminal::kHigh) / static_cast<float>(ShipTerminal::kWide);
 // How far back from it the camera stands to work it.
-constexpr float kStandOff = 1.05f;
+constexpr float kStandOff = 0.66f;
 
 // Its screen's face along -z, as the ship terminal's (CinePose faces +z: turned about).
 glm::quat ScreenTurn(const CinePose& at)
@@ -67,7 +67,7 @@ void PredationGame::BuildWorkshop()
         m_workshopTexture = m_app->GetTextures().CreateDynamic(ShipTerminal::kWide, ShipTerminal::kHigh, "outpost_workshop");
     }
     m_workshop.SetArmoury(&m_armouryRules);
-    m_workshop.SetPages({ShipTerminal::Page::Stores, ShipTerminal::Page::Refit, ShipTerminal::Page::Yard, ShipTerminal::Page::Fitting}, "OUTPOST WORKSHOP");
+    m_workshop.SetPages({ShipTerminal::Page::Stores, ShipTerminal::Page::Refit, ShipTerminal::Page::Fitting, ShipTerminal::Page::Yard, ShipTerminal::Page::Paint}, "OUTPOST WORKSHOP");
     m_workshopView = {ShipTerminal::Page::Refit, 0, 0};
     // Its post, standing on the slab, a band round it, and its head round the screen.
     const Material casing = Material::Metal({0.16f, 0.17f, 0.18f}, 0.45f);
@@ -169,7 +169,7 @@ void PredationGame::UpdateWorkshop(float dt)
     const bool mine = m_device == MissionProps::Device::Workshop && !m_deviceLeaving;
     m_workshop.Draw(canvas, m_campaign, m_workshopView, TerminalWords(), mine ? m_workshopHover.x : -1, mine ? m_workshopHover.y : -1);
     // (Often while somebody works at it, what it shows turning; now and then otherwise.)
-    m_workshopRedrawIn = m_workshop.PictureComing() ? 0.0f : mine ? 0.05f : 1.0f;
+    m_workshopRedrawIn = m_workshop.PictureComing() ? 0.0f : !mine ? 1.0f : m_workshop.Moving() ? 1.0f / 40.0f : 0.3f;
     m_app->GetTextures().Update(m_workshopTexture, canvas.image);
 }
 
@@ -215,6 +215,10 @@ void PredationGame::PressWorkshop(const ShipTerminal::Press& press)
     case Kind::Page: view = {static_cast<ShipTerminal::Page>(press.value), 0, 0}; break;
     case Kind::Select:
         view.selected = press.value;
+        if (view.page == ShipTerminal::Page::Fitting)
+        {
+            break; // (its scroll is the module picked)
+        }
         view.scroll = std::clamp(view.scroll, view.selected - ShipTerminal::kRows + 1, view.selected);
         break;
     case Kind::Scroll:
@@ -223,11 +227,14 @@ void PredationGame::PressWorkshop(const ShipTerminal::Press& press)
         break;
     case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value); break;
     case Kind::Fit: AskCampaign(CampaignAction::FitUpgrade, press.value); break;
-    case Kind::BuyShip: AskCampaign(CampaignAction::BuyShip, press.value); break;
+    case Kind::TakeShip: AskCampaign(CampaignAction::TakeShip, press.value); break;
+    case Kind::Module: view.scroll = press.value; break;
+    case Kind::BuyModule: AskCampaign(CampaignAction::BuyModule, press.value); break;
     case Kind::Install:
         AskCampaign(CampaignAction::InstallModule, press.value / ShipTerminal::kModuleStride, press.value % ShipTerminal::kModuleStride);
         break;
     case Kind::Remove: AskCampaign(CampaignAction::RemoveModule, press.value); break;
+    case Kind::Paint: AskCampaign(CampaignAction::PaintShip, press.value / ShipTerminal::kPaintStride, press.value % ShipTerminal::kPaintStride); break;
     default: break; // (Nothing else is on its pages.)
     }
     PlayNamed("UI/confirm", m_renderEye, 0.45f, 1.25f, false);
