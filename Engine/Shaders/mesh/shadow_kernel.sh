@@ -3,7 +3,8 @@
 // Twenty-five taps in the middle of the lighting is a wall of code in the way of the thing anybody
 // opens that file to read. It is an include rather than a plain function because it was compiled
 // twice for a while, at two kernel sizes, and the next thing that wants a second size will want that
-// back. Define KERNEL_NAME, KERNEL_TAPS and KERNEL_RADIUS before including.
+// back. Define KERNEL_NAME, KERNEL_TAPS, KERNEL_PAIRS (the taps in twos, rounded up)
+// and KERNEL_RADIUS before including.
 
 float KERNEL_NAME(sampler2D map, mat4 mtx, vec4 axis, vec4 params, vec3 P, vec3 N, float bias)
 {
@@ -60,37 +61,31 @@ float KERNEL_NAME(sampler2D map, mat4 mtx, vec4 axis, vec4 params, vec3 P, vec3 
 
 	// A box the width of the kernel with the two end taps sharing one texel between them, which is
 	// what makes the whole thing slide smoothly rather than step as `frac` passes one.
-	float weightX[KERNEL_TAPS];
-	float weightY[KERNEL_TAPS];
-	for (int i = 0; i < KERNEL_TAPS; ++i)
-	{
-		float edge = (i == 0) ? (1.0 - frac.x) : ((i == KERNEL_TAPS - 1) ? frac.x : 1.0);
-		weightX[i] = edge;
-		float edgeY = (i == 0) ? (1.0 - frac.y) : ((i == KERNEL_TAPS - 1) ? frac.y : 1.0);
-		weightY[i] = edgeY;
-	}
-
+	//
+	// Read four texels at a time (textureGather) -- exactly the taps it always had, in a quarter or so of the
+	// reads: this is run for every point of the picture, several times over. An odd number of taps leaves a
+	// column and a row over, weighted nothing.
 	float reached = 0.0;
-	float total = 0.0;
-	for (int y = 0; y < KERNEL_TAPS; ++y)
+	float ahead = here + bias;
+	for (int y = 0; y < KERNEL_PAIRS; ++y)
 	{
-		for (int x = 0; x < KERNEL_TAPS; ++x)
+		vec2 weightY = y == 0 ? vec2(1.0 - frac.y, 1.0) : (y == KERNEL_PAIRS - 1 ? vec2(frac.y, 0.0) : vec2(1.0, 1.0));
+		for (int x = 0; x < KERNEL_PAIRS; ++x)
 		{
-			vec2 tap = base + vec2(float(x) - KERNEL_RADIUS, float(y) - KERNEL_RADIUS) * params.x;
-			float nearest = texture2DLod(map, tap, 0.0).x;
+			vec2 weightX = x == 0 ? vec2(1.0 - frac.x, 1.0) : (x == KERNEL_PAIRS - 1 ? vec2(frac.x, 0.0) : vec2(1.0, 1.0));
+			vec2 corner = base + (vec2(float(x), float(y)) * 2.0 - vec2_splat(KERNEL_RADIUS - 0.5)) * params.x;
 			// Both numbers count from the back of the map, so the nearer surface to the light is the
 			// larger one, and being lit means not falling short of it by more than the slack. The
 			// slack is worked out per fragment and handed in: see where this is called.
-			float lit = (here + bias >= nearest) ? 1.0 : 0.0;
-			float weight = weightX[x] * weightY[y];
-			reached += lit * weight;
-			total += weight;
+			vec4 lit = step(textureGather(map, corner, 0), vec4_splat(ahead));
+			reached += dot(lit, vec4(weightX.x * weightY.y, weightX.y * weightY.y, weightX.y * weightY.x, weightX.x * weightY.x));
 		}
 	}
-	return mix(1.0, reached / max(total, 1e-6), edgeFade);
+	return mix(1.0, reached / float((KERNEL_TAPS - 1) * (KERNEL_TAPS - 1)), edgeFade);
 }
 
 
 #undef KERNEL_NAME
 #undef KERNEL_TAPS
+#undef KERNEL_PAIRS
 #undef KERNEL_RADIUS

@@ -111,6 +111,9 @@ struct WeaponInput
     bool trigger = false;
     bool aim = false;
     bool reload = false;
+    // How fast the hands holding it are, and how much of its kick gets through to them (the suit: SuitFit).
+    float hands = 1.0f;
+    float kick = 1.0f;
 };
 
 // The weapon's simulation state. Together with a sequence of WeaponInputs this reproduces exactly,

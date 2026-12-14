@@ -237,6 +237,22 @@ TEST_CASE("Interaction respects range, disabling and line of sight", "[interacti
         REQUIRE_FALSE(interactions.UpdateFocus(scene, physics, eye, forward).valid);
     }
 
+    SECTION("just behind a thin wall, and set on a bench")
+    {
+        // A wall ten centimetres thick, the panel twenty behind its far side: a hull with a control inside it.
+        Transform wall;
+        wall.position = {0.0f, 1.5f, -1.75f};
+        const BodyHandle thin = physics.CreateBox({2.0f, 2.0f, 0.05f}, wall, BodyMotion::Static);
+        physics.OptimizeBroadPhase();
+        REQUIRE_FALSE(interactions.UpdateFocus(scene, physics, eye, forward).valid);
+        // Sunk in something, though, its point inside it, is in reach.
+        physics.DestroyBody(thin);
+        wall.position = {0.0f, 1.5f, -2.1f};
+        physics.CreateBox({0.5f, 0.5f, 0.3f}, wall, BodyMotion::Static);
+        physics.OptimizeBroadPhase();
+        REQUIRE(interactions.UpdateFocus(scene, physics, eye, forward).valid);
+    }
+
     SECTION("unregistering clears an existing focus")
     {
         REQUIRE(interactions.UpdateFocus(scene, physics, eye, forward).valid);

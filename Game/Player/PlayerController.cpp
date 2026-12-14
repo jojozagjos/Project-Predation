@@ -466,7 +466,7 @@ void PlayerController::StepSwim(const PlayerInput& input, float dt)
     const bool pushing = input.sprint && glm::length(input.move) > 0.4f && m_state.stamina > (m_state.winded ? m_config.staminaSprintAgain : 0.0f);
     if (pushing)
     {
-        m_state.stamina = std::max(m_state.stamina - dt / std::max(m_config.sprintSeconds, 0.1f), 0.0f);
+        m_state.stamina = std::max(m_state.stamina - dt / std::max(m_config.sprintSeconds * m_fit[SuitFit::Stamina], 0.1f), 0.0f);
         m_state.staminaRecoveryDelay = m_config.staminaRecoverDelay;
         m_state.winded = m_state.winded || m_state.stamina <= 0.0f;
     }
@@ -475,7 +475,7 @@ void PlayerController::StepSwim(const PlayerInput& input, float dt)
         m_state.staminaRecoveryDelay = std::max(m_state.staminaRecoveryDelay - dt, 0.0f);
         if (m_state.staminaRecoveryDelay <= 0.0f)
         {
-            m_state.stamina = std::min(m_state.stamina + dt / std::max(m_config.staminaRecoverSeconds, 0.1f), 1.0f);
+            m_state.stamina = std::min(m_state.stamina + dt * m_fit[SuitFit::Recovery] / std::max(m_config.staminaRecoverSeconds, 0.1f), 1.0f);
         }
         if (m_state.winded && m_state.stamina >= m_config.staminaSprintAgain)
         {
@@ -736,7 +736,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         m_state.staminaRecoveryDelay = std::max(m_state.staminaRecoveryDelay - dt, 0.0f);
         if (m_state.staminaRecoveryDelay <= 0.0f)
         {
-            m_state.stamina = std::min(m_state.stamina + dt / std::max(m_config.staminaRecoverSeconds, 0.1f), 1.0f);
+            m_state.stamina = std::min(m_state.stamina + dt * m_fit[SuitFit::Recovery] / std::max(m_config.staminaRecoverSeconds, 0.1f), 1.0f);
             m_state.winded = m_state.winded && m_state.stamina < m_config.staminaSprintAgain;
         }
         UpdateStance(effective, dt);
@@ -858,7 +858,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         {
             const float span = std::max(m_config.fallDamageLethalSpeed - m_config.fallDamageMinSpeed, 0.01f);
             const float severity = (m_state.fallPeakSpeed - m_config.fallDamageMinSpeed) / span;
-            ApplyDamage(std::clamp(severity, 0.0f, 1.0f) * 100.0f, "fall");
+            ApplyDamage(std::clamp(severity, 0.0f, 1.0f) * 100.0f * m_fit[SuitFit::Falls], "fall");
         }
         m_state.fallPeakSpeed = 0.0f;
     }
@@ -900,7 +900,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     if (sprinting)
     {
         m_state.stamina =
-            std::max(m_state.stamina - dt / std::max(m_config.sprintSeconds, 0.1f), 0.0f);
+            std::max(m_state.stamina - dt / std::max(m_config.sprintSeconds * m_fit[SuitFit::Stamina], 0.1f), 0.0f);
         m_state.staminaRecoveryDelay = m_config.staminaRecoverDelay;
         if (m_state.stamina <= 0.0f)
         {
@@ -913,7 +913,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         if (m_state.staminaRecoveryDelay <= 0.0f)
         {
             m_state.stamina =
-                std::min(m_state.stamina + dt / std::max(m_config.staminaRecoverSeconds, 0.1f), 1.0f);
+                std::min(m_state.stamina + dt * m_fit[SuitFit::Recovery] / std::max(m_config.staminaRecoverSeconds, 0.1f), 1.0f);
         }
         if (m_state.stamina >= m_config.staminaSprintAgain)
         {
@@ -921,7 +921,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         }
     }
     float targetSpeed = m_config.SpeedForStance(m_state.stance, sprinting, effective.walk) *
-                        std::clamp(effective.speedScale, 0.05f, 1.0f);
+                        std::clamp(effective.speedScale, 0.05f, 1.0f) * m_fit[SuitFit::Speed];
 
     // Injury. Below the threshold a player slows down, all the way to a limp at the point of death.
     // Health that does nothing until it reaches zero is an accounting entry, not a wound.

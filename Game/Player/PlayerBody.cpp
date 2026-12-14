@@ -473,18 +473,15 @@ void PlayerBody::Destroy(Scene& scene)
 
 void PlayerBody::DestroySuit(Scene& scene)
 {
+    const bool last = !m_suit.empty() && m_textures != nullptr && ShedSuitLook(m_suitLook, *m_textures);
     for (const SuitPiece& piece : m_suit)
     {
         scene.Destroy(piece.entity);
-        // (A skinned piece's mesh is this body's own: given back.)
-        if (piece.bone == kInvalidBone && m_meshes != nullptr)
+        // (A skinned piece's mesh is this body's own: given back; the rest once nobody is in their look.)
+        if ((last || piece.bone == kInvalidBone) && m_meshes != nullptr)
         {
             m_meshes->Release(piece.mesh);
         }
-    }
-    if (!m_suit.empty() && m_textures != nullptr)
-    {
-        ShedSuitLook(m_suitLook, *m_textures);
     }
     m_suit.clear();
 }
@@ -4704,9 +4701,10 @@ void PlayerBody::PrintSuit(Scene& scene)
 
 bool PlayerBody::SuitPieceShown(const SuitPiece& piece) const
 {
-    // (The work clothes only without the suit, and all the rest only with it.)
+    // (The work clothes only without the suit, and the rest only with it -- but the helmet, which is worn with either: you, 2026-12-13.)
     constexpr int kClothes = 3;
-    if (piece.asset != nullptr && (piece.asset->atlas == kClothes) == m_suited)
+    const bool helmet = piece.asset != nullptr && piece.asset->bone >= 0 && m_suitBones[static_cast<size_t>(piece.asset->bone)] == m_rig.head;
+    if (piece.asset != nullptr && (piece.asset->atlas == kClothes) == m_suited && !(helmet && piece.asset->atlas != kClothes))
     {
         return false;
     }

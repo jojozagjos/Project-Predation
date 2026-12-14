@@ -152,9 +152,10 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     // The ship's terminal's, which are not the map's.
     switch (action)
     {
-    case CampaignAction::WearSuit: WearSuit(player, static_cast<uint32_t>(a)); return true;
+    case CampaignAction::WearSuit: WearSuit(player, static_cast<uint32_t>(a) | (static_cast<uint64_t>(static_cast<uint32_t>(b)) << 32)); return true;
     case CampaignAction::TerminalView:
     case CampaignAction::AcceptContract:
+    case CampaignAction::GiveUpContract:
     case CampaignAction::PlotContract:
     case CampaignAction::SellCargo:
     case CampaignAction::BuyGood:
@@ -710,6 +711,12 @@ void PredationGame::UpdateTravel(float dt)
             door->enabled = m_map == MapChoice::Ship && !m_cine.Active() && (ShipLanded() || m_campaign.doorOpen);
             door->verb = m_campaign.doorOpen ? "Close" : "Open";
         }
+    }
+    for (int which = 0; which < ShipMap::kHatchControls; ++which)
+    {
+        const bool locked = m_cine.Active() || !(ShipLanded() || m_campaign.doorOpen);
+        LightDoorControl(m_ship.HatchControlPart(which, "fx_door_lamp"), m_ship.HatchControlPart(which, "fx_door_open"),
+                         m_ship.HatchControlPart(which, "fx_door_shut"), m_ship.WayInMoving(), locked, !m_campaign.doorOpen);
     }
     if (Interactable* helm = m_interactions.Find(m_helm))
     {

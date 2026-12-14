@@ -5,7 +5,7 @@
 BLENDER="${1:-/c/Program Files/Blender Foundation/Blender 5.2/blender.exe}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$HERE/../../Ships" "$HERE/../../Vehicles"
-for script in "$HERE"/*_hull.py "$HERE"/*_interior.py "$HERE"/shuttle.py; do
+for script in "$HERE"/*_hull.py "$HERE"/*_interior.py "$HERE"/shuttle.py "$HERE"/suit_locker.py "$HERE"/door_control.py; do
     [ -f "$script" ] || continue
     name="$(basename "$script" .py)"
     OUT="$HERE/../../Ships"

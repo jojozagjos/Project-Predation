@@ -418,7 +418,9 @@ void PredationGame::UpdateSounds(float dt)
             // A little variation in pitch, or twenty identical steps in a row read as a machine.
             // With recorded clips the random pick does most of that work and the pitch nudge only
             // has to stop two plays of the same clip being identical, so it is gentler than it was.
-            float loudness = gain;
+            // (Soft boots, or heavy ones: SuitFit.)
+            const float quiet = SuitFitOf(static_cast<uint8_t>(player))[SuitFit::Steps];
+            float loudness = gain * quiet;
             const int surface = SurfaceIndexAt(where);
             const SoundId clip = PickFootstep(loudness, surface);
             const float wobble = 0.96f + 0.08f * std::fmod(std::abs(phase) * 7.13f, 1.0f);
@@ -435,7 +437,7 @@ void PredationGame::UpdateSounds(float dt)
                                         : 0.0f;
             // The ground underfoot, less of it the deeper the water over it: by the knees, only the water is heard.
             PlaySound(clip, where, loudness * (1.0f - glm::smoothstep(0.05f, 0.35f, depth)), wobble, positioned);
-            MakeNoise(NoiseKind::Footstep, where, reach, player);
+            MakeNoise(NoiseKind::Footstep, where, reach * quiet, player);
             // In water: the foot going through it, louder the deeper; past the knees a heavier slosh as well, and the drops
             // thrown up falling back.
             // (Not with the head under it: nothing thrown up into the air, no foot heard going through its top.)

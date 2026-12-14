@@ -257,7 +257,7 @@ void PredationGame::UpdateContracts(float dt)
         return;
     }
     // The set ones first, one at a time: the next as soon as the last is done, and nothing else until they all are.
-    if (m_campaign.setContractsDone < static_cast<int>(m_contractRules.set.size()))
+    if (!Contracts::SetsDone(m_campaign, m_contractRules))
     {
         const int next = m_campaign.setContractsDone;
         const bool open = std::any_of(m_campaign.contracts.begin(), m_campaign.contracts.end(), [next](const CampaignState::Contract& contract)
@@ -285,23 +285,23 @@ void PredationGame::UpdateContracts(float dt)
         CampaignChanged();
         return;
     }
-    // Then others, every few minutes, a few waiting at most.
-    if (m_campaign.nextOfferAt <= 0.0)
-    {
-        m_campaign.nextOfferAt = m_campaign.clock + 20.0;
-        CampaignChanged();
-    }
-    if (m_campaign.clock < m_campaign.nextOfferAt)
+    // Then others: a choice of them as soon as the last set one is done, and one more every few minutes, a few waiting at most.
+    const bool opening = m_campaign.nextOfferAt <= 0.0;
+    if (!opening && m_campaign.clock < m_campaign.nextOfferAt)
     {
         return;
     }
     m_campaign.nextOfferAt = m_campaign.clock + static_cast<double>(m_contractRules.offerEvery[0] +
                                                                     (m_contractRules.offerEvery[1] - m_contractRules.offerEvery[0]) * ContractDice());
-    uint64_t system = 0;
-    int body = -1;
-    int region = -1;
-    if (Contracts::Offered(m_campaign) < m_contractRules.maxOffered && PickArea(system, body, region, false))
+    for (int i = 0; i < (opening ? m_contractRules.maxOffered : 1); ++i)
     {
+        uint64_t system = 0;
+        int body = -1;
+        int region = -1;
+        if (Contracts::Offered(m_campaign) >= m_contractRules.maxOffered || !PickArea(system, body, region, false))
+        {
+            break;
+        }
         const LandingRegion* area = FindArea(system, body, region);
         const float fromHome = glm::distance(m_universe.SystemPosition(SystemId::Unpack(system)), m_universe.SystemPosition(m_universe.Home()));
         OfferContract(system, body, region, -1, m_contractRules.Reward(MissionTemplateOf(*area, SeaFloorWorld(system, body)), fromHome));
@@ -581,6 +581,7 @@ ShipTerminal::Words PredationGame::TerminalWords()
     ShipTerminal::Words words;
     words.area = [this](uint64_t system, int body, int region) { return AreaName(system, body, region); };
     words.world = [this](uint64_t system, int body) { return WorldName(system, body); };
+    words.atOnce = Contracts::AtOnce(m_campaign, m_contractRules);
     words.wanted = [this](const std::string& kind) { return m_contractRules.Wanted(kind); };
     words.read = [this](uint64_t system, int body, int region)
     {
@@ -631,17 +632,7 @@ ShipTerminal::Words PredationGame::TerminalWords()
     };
     words.canSell = [this] { return CanSellCargo(); };
     words.stockName = [this](const std::string& key) { return StockName(key); };
-    words.stockLook = [this](const std::string& key, glm::vec3& size, glm::vec3& colour)
-    {
-        const ItemDefinition* item = m_items.Find(key);
-        if (item == nullptr)
-        {
-            return false;
-        }
-        size = item->size;
-        colour = item->color;
-        return true;
-    };
+    words.picture = [this](const std::string& what) { return ScreenPicture(what); };
     // (By the campaign's clock, the same on every machine: by each one's own, the thing turning on STORES or REFIT was turned another
     // way on everybody's screen -- you, 2026-11-30: the screens should be the same; FIX 839.)
     words.seconds = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
@@ -668,16 +659,15 @@ void PredationGame::UpdateShipTerminal(float dt)
     // what is under the pointer changes.
     m_terminalRedrawIn -= dt;
     const bool near = m_map == MapChoice::Ship && glm::distance(m_renderEye, m_ship.OpsTerminal().position) < 25.0f;
-    if (!m_campaignOpen || !near || (!m_terminalDirty && m_terminalRedrawIn > 0.0f))
+    if (!m_campaignOpen || !near || (!m_terminalDirty && m_terminalRedrawIn > 0.0f) || !ScreensTurn())
     {
         return;
     }
     m_terminalDirty = false;
-    // (Quicker on the stores and the refit, whose views turn.)
-    m_terminalRedrawIn = m_terminalView.page == ShipTerminal::Page::Stores || m_terminalView.page == ShipTerminal::Page::Refit ? 0.08f : 0.5f;
     ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
     const bool mine = m_device == MissionProps::Device::ShipTerminal && !m_deviceLeaving;
     m_shipTerminal.Draw(canvas, m_campaign, m_terminalView, TerminalWords(), mine ? m_terminalHover.x : -1, mine ? m_terminalHover.y : -1);
+    m_terminalRedrawIn = m_shipTerminal.PictureComing() ? 0.0f : mine ? 0.3f : 1.0f;
     m_app->GetTextures().Update(m_terminalTexture, canvas.image);
 }
 
@@ -734,6 +724,7 @@ void PredationGame::PressTerminal(const ShipTerminal::Press& press)
         view.selected = std::clamp(view.selected, view.scroll, view.scroll + ShipTerminal::kRows - 1);
         break;
     case Kind::Accept: AskCampaign(CampaignAction::AcceptContract, press.value); break;
+    case Kind::GiveUp: AskCampaign(CampaignAction::GiveUpContract, press.value); break;
     case Kind::Plot: AskCampaign(CampaignAction::PlotContract, press.value); break;
     case Kind::Sell: AskCampaign(CampaignAction::SellCargo, 0); break;
     case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value); break;
@@ -762,7 +753,7 @@ bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int 
 
     case CampaignAction::AcceptContract:
     {
-        if (!Contracts::Accept(m_campaign, static_cast<uint32_t>(a)))
+        if (!Contracts::Accept(m_campaign, static_cast<uint32_t>(a), m_contractRules))
         {
             return false;
         }
@@ -773,6 +764,16 @@ bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int 
         CampaignChanged();
         return true;
     }
+
+    case CampaignAction::GiveUpContract:
+        if (!Contracts::GiveUp(m_campaign, static_cast<uint32_t>(a)))
+        {
+            return false;
+        }
+        PRED_LOG_INFO(Gameplay, "Player {} gave up contract {}", player, a);
+        m_terminalDirty = true;
+        CampaignChanged();
+        return true;
 
     case CampaignAction::PlotContract:
     {

@@ -62,6 +62,8 @@ public:
 
     // Where something is looked at to be offered: its entity's place and turn, and its focus offset turned with it.
     glm::vec3 FocusPoint(const Scene& scene, const Interactable& interactable) const;
+    // Whether nothing stands between the eye and it: a wall, however thin, with it on the far side.
+    bool InSight(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& point, const Interactable& interactable) const;
 
 private:
 

@@ -1,6 +1,5 @@
-# The work clothes: what is worn aboard before the suit goes on (Phase 9). A coverall tucked into work boots, gloves, a belt, knee pads --
-# and for the head, a hood, goggles, a half-mask and a hard hat, as on any job with bad air in it. Run after build_options.py, in the
-# same namespace.
+# The work clothes: what is worn aboard before the suit goes on (Phase 9). A coverall tucked into work boots, gloves, a belt, knee pads;
+# the helmet with them is the suit's own. Run after build_options.py, in the same namespace.
 
 
 def worn(ob, part, bone=None, like=None, stiff=0.0):
@@ -94,58 +93,12 @@ def work_limbs(M, cover):
         worn(cuff, "cloth", "hand_" + sd, like="LP_Gauntlet_" + sd)
 
 
-def work_head(M, cover):
-    # The collar, up round the neck; the hood over the head: a skull with its brow, its nose's bridge and its jaw under the cloth.
+def work_collar(M, cover):
+    # The collar, up round the neck. (No head of their own: the suit's helmet is worn with them -- a hood, goggles and a mask read as a head
+    # too small for the body, "like a bean more than a human": you, 2026-12-13.)
     bm = bmesh.new()
-    loft(bm, [((0, -0.004, z), w, f, b, 2.1) for z, w, f, b in ((1.43, 0.098, 0.08, 0.088), (1.455, 0.082, 0.074, 0.08), (1.485, 0.069, 0.066, 0.07), (1.505, 0.067, 0.065, 0.069))])
+    loft(bm, [((0, -0.004, z), w, f, b, 2.1) for z, w, f, b in ((1.43, 0.112, 0.095, 0.1), (1.455, 0.1, 0.09, 0.094), (1.485, 0.092, 0.087, 0.088), (1.512, 0.089, 0.085, 0.086))])
     worn(solid(obj_from_bm("WorkCollar", bm, cover), voxel=0.0018, smooth=4), "cloth")["suit_weights"] = "neck"
-    bm = bmesh.new()
-    loft(bm, [((0, y, z), w, f, b, n) for z, y, w, f, b, n in ((1.44, 0.0, 0.05, 0.05, 0.052, 2.0), (1.5, 0.0, 0.053, 0.054, 0.056, 2.0), (1.535, 0.012, 0.056, 0.068, 0.07, 2.1), (1.56, 0.018, 0.063, 0.078, 0.082, 2.2),
-                                                               (1.6, 0.016, 0.07, 0.083, 0.096, 2.25), (1.645, 0.012, 0.0745, 0.084, 0.103, 2.2), (1.69, 0.008, 0.077, 0.086, 0.104, 2.15),
-                                                               (1.73, 0.004, 0.074, 0.079, 0.098, 2.1), (1.765, 0.0, 0.06, 0.063, 0.08, 2.05), (1.787, -0.002, 0.034, 0.036, 0.045, 2.0))])
-    hood = solid(obj_from_bm("WorkHood", bm, M["strap"]), voxel=0.0018, smooth=6)
-    co, nr = arrays(hood.data)
-    push(hood.data, co, nr, 0.0012 * np.sin(co[:, 2] * 2 * np.pi / 0.021 + 2.2 * np.sin(co[:, 0] * 30)) * (1 - smoothstep(co[:, 2], 1.53, 1.57)))
-    worn(hood, "cloth")["suit_weights"] = "neck"
-    face = bvh_of("WorkHood")
-    # Goggles: a rubber body round both eyes, one lens across, a strap round the hood.
-    bm = bmesh.new()
-    loft(bm, [((0, 0.05, z), w, f, 0.02, 3.0) for z, w, f in ((1.627, 0.05, 0.043), (1.633, 0.062, 0.05), (1.645, 0.0685, 0.052), (1.678, 0.0695, 0.052), (1.69, 0.065, 0.049), (1.695, 0.055, 0.042))])
-    worn(solid(obj_from_bm("WorkGoggles", bm, M["rubber"]), voxel=0.0012, smooth=4), "rubber", "head")
-    bm = bmesh.new()
-    loft(bm, [((0, 0.05, z), w, f, 0.0, 3.4) for z, w, f in ((1.637, 0.054, 0.0505), (1.64, 0.0585, 0.0545), (1.682, 0.0595, 0.0545), (1.685, 0.055, 0.0505))])
-    worn(solid(obj_from_bm("WorkLens", bm, M["visor"]), voxel=0.001, smooth=3), "visor", "head")
-    loop = [(0.14 * math.cos(a), 0.16 * math.sin(a), 1.662) for a in np.linspace(math.radians(40), math.radians(-220), 40)]
-    worn(strap("WorkGoggleStrap", face, loop, lambda p: Vector((0, 0.0, p.z)), 0.02, 0.0025, 0.0006, M["hard_dark"], samples=60), "strap", "head")
-    # The half-mask over the nose and mouth, with a filter either side and an outlet in the middle.
-    bm = bmesh.new()
-    loft(bm, [((0, y, z), w, f, 0.03, 2.2) for z, y, w, f in ((1.548, 0.072, 0.026, 0.018), (1.558, 0.076, 0.037, 0.028), (1.585, 0.08, 0.043, 0.036), (1.612, 0.08, 0.036, 0.034), (1.632, 0.078, 0.022, 0.026),
-                                                              (1.642, 0.076, 0.012, 0.02))])
-    worn(solid(obj_from_bm("WorkMask", bm, M["rubber"]), voxel=0.0012, smooth=4), "rubber", "head")
-    bm = bmesh.new()
-    for s in (-1, 1):
-        dv = Vector((s * 0.78, 0.6, -0.16)).normalized()
-        at = Vector((s * 0.034, 0.094, 1.58))
-        loft(bm, [(at + dv * o, rr, rr, rr, 2.0) for o, rr in ((0.0, 0.02), (0.012, 0.0215), (0.015, 0.0265), (0.033, 0.0265), (0.036, 0.023))], fwd=(0, 0, 1), side=(1, 0, 0))
-    worn(solid(obj_from_bm("WorkFilters", bm, M["hard_dark"]), voxel=0.0011, smooth=2), "hard", "head")
-    bm = bmesh.new()
-    loft(bm, [((0, yy, 1.577), rr, rr, rr, 2.0) for yy, rr in ((0.108, 0.013), (0.12, 0.0135), (0.124, 0.011))], fwd=(0, 0, 1), side=(1, 0, 0))
-    worn(solid(obj_from_bm("WorkOutlet", bm, M["metal"]), voxel=0.0008, smooth=2), "metal", "head")
-    # The hard hat: a ribbed shell with a short brim.
-    bm = bmesh.new()
-    loft(bm, [((0, -0.002, z), w, f, b, 2.1) for z, w, f, b in ((1.712, 0.088, 0.104, 0.116), (1.73, 0.0885, 0.103, 0.1165), (1.762, 0.083, 0.094, 0.109), (1.79, 0.069, 0.078, 0.092), (1.81, 0.046, 0.053, 0.063),
-                                                                (1.818, 0.02, 0.024, 0.028))])
-    loft(bm, [((0, -0.002, z), w, f, b, 2.1) for z, w, f, b in ((1.708, 0.095, 0.134, 0.122), (1.714, 0.096, 0.136, 0.123), (1.719, 0.092, 0.118, 0.12))])
-    hat = solid(obj_from_bm("WorkHat", bm, M["hard"]), voxel=0.0016, smooth=3)
-    co, nr = arrays(hat.data)
-    up = smoothstep(co[:, 2], 1.735, 1.755)
-    d = 0.0042 * up * np.exp(-(co[:, 0] / 0.011) ** 4)
-    for s in (-1, 1):
-        d += 0.0026 * up * np.exp(-((co[:, 0] - s * 0.036) / 0.0055) ** 4)
-    push(hat.data, co, nr, d)
-    worn(hat, "hard", "head")
-    worn(strap("WorkHatBand", bvh_of("WorkHat"), [(0.2 * math.cos(a), 0.2 * math.sin(a), 1.731) for a in np.linspace(0, 2 * math.pi, 48)], lambda p: Vector((0, 0, p.z)), 0.011, 0.001, 0.0004,
-               M["accent"], samples=90), "accent", "head")
 
 
 def build_clothes(M):
@@ -153,4 +106,4 @@ def build_clothes(M):
     coverall(M, cover)
     work_belt(M)
     work_limbs(M, cover)
-    work_head(M, cover)
+    work_collar(M, cover)

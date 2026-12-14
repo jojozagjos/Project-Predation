@@ -674,6 +674,18 @@ void NetHost::ApplyDamageTo(uint8_t playerId, float amount, const char* cause)
     }
 }
 
+void NetHost::SetFitOf(uint8_t playerId, const SuitFit& fit)
+{
+    for (auto& client : m_clients)
+    {
+        if (client->playerId == playerId)
+        {
+            client->controller.SetFit(fit);
+            return;
+        }
+    }
+}
+
 void NetHost::RespawnPlayer(uint8_t playerId, const glm::vec3& position)
 {
     for (auto& client : m_clients)

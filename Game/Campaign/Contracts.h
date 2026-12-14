@@ -36,6 +36,8 @@ struct Rules
     // How often another is offered (seconds of the campaign's clock, between these), and how many may be waiting at once.
     float offerEvery[2]{240.0f, 480.0f};
     int maxOffered = 3;
+    // How many may be taken on at once, with the set ones behind the crew (until then, one).
+    int maxTaken = 3;
     // How often a mission done turns up a lead to somewhere else.
     float leadChance = 0.5f;
     // What a mission's optional goal pays (MissionPlan::extra: its records drive brought back), contract or none.
@@ -58,8 +60,15 @@ struct Rules
 // A contract offered for an area, numbered.
 CampaignState::Contract& Offer(CampaignState& campaign, uint64_t system, int body, int region, const std::string& kind, int64_t reward,
                                int set);
-// Taken on. False if it is not there or not on offer.
-bool Accept(CampaignState& campaign, uint32_t id);
+// Whether the set ones are all done (you, 2026-12-13: one at a time until then, and more than one at once after).
+bool SetsDone(const CampaignState& campaign, const Rules& rules);
+// How many may be taken on at once now, and how many are.
+int AtOnce(const CampaignState& campaign, const Rules& rules);
+int Taken(const CampaignState& campaign);
+// Taken on. False if it is not there or not on offer, or if as many as may be are taken on already.
+bool Accept(CampaignState& campaign, uint32_t id, const Rules& rules);
+// One taken on given up: over and unpaid, as one failed. Not a set one (it would only be offered again).
+bool GiveUp(CampaignState& campaign, uint32_t id);
 // The contract offered or taken on for an area, or none.
 CampaignState::Contract* OpenAt(CampaignState& campaign, uint64_t system, int body, int region);
 // The crew back with an area's mission done: its contract (offered or taken on) done and paid, the set ones moved on; none if

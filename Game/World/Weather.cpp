@@ -42,8 +42,9 @@ struct KindLook
 
 const KindLook& LookOf(Weather::Kind kind)
 {
-    // (Twice the flakes it had, and the air thicker with it: at its heaviest it hardly looked like snowing -- you, 2026-11-16.)
-    static const KindLook kSnow{1600, 260, 0.7f, 1.7f, 0.04f, 0.09f, 0.95f, 1.0f, 0.35f, false, 0.0f, 0.0f, {0.92f, 0.94f, 0.97f}, 0.06f, 0.7f};
+    // (Snow small and thick: a centimetre or two across and a great many of them close round the eye. Four to nine centimetres wide, they
+    // were flat cards drifting by -- taken out in FIX 829, and missed: you, 2026-12-13.)
+    static const KindLook kSnow{3800, 260, 0.8f, 1.7f, 0.016f, 0.034f, 1.0f, 1.0f, 0.3f, false, 0.0f, 0.0f, {0.92f, 0.94f, 0.97f}, 0.06f, 0.5f};
     static const KindLook kRain{1500, 0, 8.0f, 11.0f, 0.018f, 0.026f, 0.5f, 1.6f, 0.0f, true, 0.07f, 0.0f, {0.72f, 0.76f, 0.82f}, 0.012f, 0.55f};
     static const KindLook kDust{1100, 650, -0.15f, 0.35f, 0.02f, 0.04f, 0.6f, 2.6f, 0.8f, true, 0.022f, 0.0f, {0.6f, 0.5f, 0.38f}, 0.06f, 0.55f};
     static const KindLook kAsh{760, 140, 0.3f, 0.8f, 0.04f, 0.09f, 0.85f, 0.8f, 0.6f, false, 0.0f, 0.08f, {0.16f, 0.16f, 0.17f}, 0.04f, 0.7f};
@@ -100,8 +101,7 @@ void Weather::Make(Kind kind, const glm::vec3& eye)
 {
     m_pieces.clear();
     m_kind = kind;
-    // (Snow has no pieces of its own drawn any more -- its air only: FIX 829.)
-    if (kind == Kind::None || kind == Kind::Snow)
+    if (kind == Kind::None)
     {
         return;
     }
@@ -188,12 +188,20 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
         return glm::mix(colour, light.fogColour, fog);
     };
     int index = 0;
-    // (Snow: the air thick with it -- m_air -- and no flakes drawn: flat cards facing the eye, they were dark specks and slanted shapes
-    // against the lit air in a torch's beam, two-dimensional and wrong -- you, 2026-11-30: get rid of these 2D snow particles; FIX 829.)
-    if (kind == Kind::Snow)
+    // What the torch puts on something in the air: only in its beam, less the further out.
+    const bool lampOn = std::max({light.lamp.x, light.lamp.y, light.lamp.z}) > 0.0f;
+    const auto lampOnto = [&](const glm::vec3& at)
     {
-        return;
-    }
+        const glm::vec3 to = at - light.lampAt;
+        const float far = glm::length(to);
+        if (!lampOn || far > light.lampRange || far < 0.05f)
+        {
+            return glm::vec3(0.0f);
+        }
+        const float cone = glm::smoothstep(light.lampOuter, std::max(light.lampInner, light.lampOuter + 0.001f), glm::dot(to / far, light.lampForward));
+        const float end = 1.0f - far / light.lampRange;
+        return light.lamp * (cone * end * end / (1.0f + far * far));
+    };
     for (Piece& piece : m_pieces)
     {
         glm::vec3 local = piece.at - eye;
@@ -239,7 +247,7 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
         sprite.size = piece.size;
         // Faded close to the eye: a flake or a grain a hand's breadth from it would fill the view as a blot.
         const float fromEye = glm::length(piece.at - eye);
-        sprite.alpha = piece.alpha * glm::smoothstep(0.5f, 2.0f, fromEye);
+        sprite.alpha = piece.alpha * (kind == Kind::Snow ? glm::smoothstep(0.35f, 0.9f, fromEye) : glm::smoothstep(0.5f, 2.0f, fromEye));
         if (look.streak)
         {
             // Smeared along the way it is going over the moment the eye sees it: rain as streaks leaning with the wind, sand
@@ -264,7 +272,33 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
         {
             // (Snow lit through as the air full of it is -- never darker than the white it falls through: by the dim light of the sky
             // alone, a blizzard's flakes were dark blue specks against its glow.)
-            sprite.colour = fogged(kind == Kind::Snow ? glm::max(own * light.light, light.fogColour * 1.25f) : own * light.light, piece.at);
+            glm::vec3 lit = own * light.light;
+            if (kind == Kind::Snow)
+            {
+                // Turning over as it comes down, it catches the light and loses it; bright where the torch finds it. (A far one never
+                // under a pixel or so across, fainter for it: smaller, they came and went as they moved.)
+                const float turning = 0.72f + 0.28f * std::sin(m_clock * (2.0f + piece.fall * 2.5f) + piece.sway * 3.0f);
+                lit = glm::max(lit * 1.5f, light.fogColour * 2.1f) * turning + own * glm::min(lampOnto(piece.at), glm::vec3(1.6f)) * (0.5f + turning);
+                const float least = fromEye * 0.0032f;
+                if (sprite.size < least)
+                {
+                    sprite.alpha *= std::max(sprite.size / least, 0.6f);
+                    sprite.size = least;
+                }
+                // (Blown hard, smeared a little the way it is going.)
+                const glm::vec3 velocity = piece.low ? blowing * 3.2f : glm::vec3(blowing.x, -piece.fall, blowing.z);
+                const float speed = glm::length(velocity);
+                if (speed > 4.0f)
+                {
+                    sprite.length = std::max(sprite.size, std::min(speed * 0.007f, fromEye * 0.05f));
+                    sprite.along = velocity / speed;
+                }
+            }
+            else if (look.streak)
+            {
+                lit += own * glm::min(lampOnto(piece.at) * 0.35f, glm::vec3(0.5f));
+            }
+            sprite.colour = fogged(lit, piece.at);
         }
         m_sprites.push_back(sprite);
     }

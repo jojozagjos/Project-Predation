@@ -65,8 +65,9 @@ void PredationGame::RegisterShipCommands()
             // A ship laid out by its model (ShipLayout): any of its rooms by name, in the middle of its floor, facing the bow.
             if (const ShipLayout* layout = ShipMap::Layout(); layout != nullptr && where != "shuttle" && where != "hangar" && where != "bay")
             {
-                const std::string room = where == "cockpit" ? "flight" : where == "loadout" || where == "gear" ? "entry" : where;
-                const auto found = std::find_if(layout->rooms.begin(), layout->rooms.end(), [&](const ShipLayout::Room& r) { return r.name == room; });
+                const std::string room = where == "loadout" || where == "gear" ? "ready" : where;
+                const auto found = std::find_if(layout->rooms.begin(), layout->rooms.end(), [&](const ShipLayout::Room& r)
+                                                { return r.name == room || (room == "cockpit" && (r.name == "flight" || r.name == "bridge")); });
                 if (found == layout->rooms.end())
                 {
                     std::string names;

@@ -81,6 +81,8 @@ constexpr float kShadowDepthRange = 600.0f;
 // stands however far off it is, and is a draw either way.)
 constexpr float kTinyCullRadius = 3.0f;
 constexpr float kTinyCullRatio = 0.004f;
+// And too small to be worth drawing its depth first (SceneRenderer::DepthFirst), by the same measure.
+constexpr float kDepthFirstRatio = 0.03f;
 
 // A mesh as a sphere in the world: its box's middle and the distance to its farthest corner, grown by
 // however much the transform scales it. False when it has no box to go by.
@@ -123,6 +125,8 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
         PRED_LOG_ERROR(Render, "SceneRenderer: failed to load the mesh program");
         return false;
     }
+
+    m_depthProgram = shaders.LoadProgram("vs_mesh", "fs_mesh_depth");
 
     m_uBaseColor = bgfx::createUniform("u_baseColor", bgfx::UniformType::Vec4);
     m_uMaterialParams = bgfx::createUniform("u_materialParams", bgfx::UniformType::Vec4);
@@ -476,6 +480,34 @@ uint64_t SceneRenderer::DrawState() const
     return state;
 }
 
+bool SceneRenderer::DepthFirst(const Material& material, bool small) const
+{
+    return !small && !m_wireframe && bgfx::isValid(m_depthProgram) && !material.cutout && material.organic.x <= 0.5f && material.glass <= 0.0f;
+}
+
+void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, float distance)
+{
+    // (What vs_mesh places a point by: nothing but the model and how much nearer it is drawn, for what comes here.)
+    const float none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    const float nearer[4] = {0.0f, 0.0f, 0.0f, material.drawnNearer};
+    bgfx::setUniform(m_uMaterialParams, none);
+    bgfx::setUniform(m_uOrganic, none);
+    bgfx::setUniform(m_uOrganicBeat, nearer);
+    bgfx::setTransform(glm::value_ptr(model));
+    if (mesh.IsDynamic())
+    {
+        bgfx::setVertexBuffer(0, mesh.dynamicVertexBuffer);
+    }
+    else
+    {
+        bgfx::setVertexBuffer(0, mesh.vertexBuffer);
+    }
+    bgfx::setIndexBuffer(mesh.indexBuffer);
+    bgfx::setState(BGFX_STATE_WRITE_Z | Depth::Test() | BGFX_STATE_CULL_CW | BGFX_STATE_MSAA);
+    // (The nearest first.)
+    bgfx::submit(Renderer::kViewDepth, m_depthProgram, static_cast<uint32_t>(std::clamp(distance, 0.0f, 60000.0f) * 64.0f));
+}
+
 void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Material& material,
                                const glm::mat4& model, uint64_t state)
 {
@@ -626,25 +658,48 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     const Environment& environment = scene.GetEnvironment();
     const ShadowSettings& settings = m_shadowSettings;
 
+    // Which maps this frame, in turn -- so no frame has two of them to draw, as long as the eye goes no further than walking takes it:
+    // the near one every second frame, the main one every third, the sky's and the far one between them.
+    const auto due = [&](MapDrawn& map, bool turn, const glm::vec3& direction, float moved)
+    {
+        if (!turn && map.drawn && map.distance == settings.distance && glm::distance(map.focus, focus) < moved &&
+            glm::dot(map.direction, direction) > 0.999999f * glm::length(map.direction) * glm::length(direction))
+        {
+            return false;
+        }
+        map = {focus, direction, settings.distance, true};
+        return true;
+    };
+    const uint32_t turn = m_shadowTurn++ % 12;
+    const glm::vec3 down{0.0f, -1.0f, 0.0f};
+    const bool sunDue = settings.sunEnabled && due(m_sunDrawn, turn % 6 == 1 || turn % 6 == 3, environment.sunDirection, 1.5f);
+    const bool sunNearDue = settings.sunEnabled && due(m_sunNearDrawn, turn % 2 == 0, environment.sunDirection, 0.5f);
+    const bool skyDue = settings.skyEnabled && due(m_skyDrawn, turn == 5, down, 1.5f);
+    const bool sunFarDue = settings.sunEnabled && due(m_sunFarDrawn, turn == 11, environment.sunDirection, 12.0f);
+
     // Both maps are fitted around the player rather than around the level. A level is bigger than a
     // map can be at any useful resolution, and the only part of it whose shadows anybody can see is
-    m_sunShadow.Fit(focus, environment.sunDirection, settings.distance, kShadowDepthRange);
-    m_sunNearShadow.Fit(focus, environment.sunDirection, std::min(kSunNearDistance, settings.distance),
-                        kShadowDepthRange);
-    m_sunFarShadow.Fit(focus, environment.sunDirection, std::max(kSunFarDistance, settings.distance), kSunFarDepthRange);
+    if (sunDue)
+    {
+        m_sunShadow.Fit(focus, environment.sunDirection, settings.distance, kShadowDepthRange);
+        m_sunShadow.Begin(sunView);
+    }
+    if (sunNearDue)
+    {
+        m_sunNearShadow.Fit(focus, environment.sunDirection, std::min(kSunNearDistance, settings.distance), kShadowDepthRange);
+        m_sunNearShadow.Begin(sunNearView);
+    }
+    if (sunFarDue)
+    {
+        m_sunFarShadow.Fit(focus, environment.sunDirection, std::max(kSunFarDistance, settings.distance), kSunFarDepthRange);
+        m_sunFarShadow.Begin(sunFarView);
+    }
     // Straight down. The sky is not a direction but a hemisphere, and the honest version of this
     // would gather visibility over all of it; one look straight down is the cheapest approximation
     // that gets the thing that matters right, which is that a roof is between the room and the sky.
-    m_skyShadow.Fit(focus, glm::vec3(0.0f, -1.0f, 0.0f), settings.distance, kShadowDepthRange);
-
-    if (settings.sunEnabled)
+    if (skyDue)
     {
-        m_sunShadow.Begin(sunView);
-        m_sunNearShadow.Begin(sunNearView);
-        m_sunFarShadow.Begin(sunFarView);
-    }
-    if (settings.skyEnabled)
-    {
+        m_skyShadow.Fit(focus, down, settings.distance, kShadowDepthRange);
         m_skyShadow.Begin(skyView);
     }
 
@@ -677,8 +732,9 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
         m_lampShadows.Update(environment.sceneLights, focus, m_clusterForward, Renderer::kViewLampShadowFirst, scene, meshes);
     }
 
+    m_stats.shadowsByName.clear();
     scene.ForEachShadowCaster(
-        [&](Entity, const Transform& transform, const MeshRenderer& renderer)
+        [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
         {
             if (!renderer.castsShadow)
             {
@@ -699,28 +755,38 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
             glm::vec3 centre{0.0f};
             float radius = 1.0e9f;
             const bool sized = !mesh->IsDynamic() && WorldSphere(*mesh, model, centre, radius);
+            const auto into = [&](bgfx::ViewId view, const ShadowMap& map, const Material* cutout)
+            {
+                SubmitDepth(view, *mesh, model, map, cutout);
+                if (m_byName)
+                {
+                    auto& [draws, triangles] = m_stats.shadowsByName[scene.Name(entity)];
+                    ++draws;
+                    triangles += mesh->indexCount / 3;
+                }
+            };
             // In a map when its shadow can fall inside it -- along the light, not by how far it is from the player: a tall
             // building some way off throws its shadow right to the player's feet with the sun low, and measured by distance
             // it went in and out of the map as the player walked, its shadow with it.
-            if (settings.sunEnabled && (!sized || m_sunShadow.Covers(centre, radius)))
+            if (sunDue && (!sized || m_sunShadow.Covers(centre, radius)))
             {
-                SubmitDepth(sunView, *mesh, model, m_sunShadow, &renderer.material);
-                if (!sized || m_sunNearShadow.Covers(centre, radius))
-                {
-                    SubmitDepth(sunNearView, *mesh, model, m_sunNearShadow, &renderer.material);
-                }
+                into(sunView, m_sunShadow, &renderer.material);
             }
-            if (settings.sunEnabled && sized && radius >= kSunFarSmallest && m_sunFarShadow.Covers(centre, radius))
+            if (sunNearDue && (!sized || m_sunNearShadow.Covers(centre, radius)))
             {
-                SubmitDepth(sunFarView, *mesh, model, m_sunFarShadow, &renderer.material);
+                into(sunNearView, m_sunNearShadow, &renderer.material);
             }
-            if (settings.skyEnabled && renderer.blocksSky && (!sized || m_skyShadow.Covers(centre, radius)))
+            if (sunFarDue && sized && radius >= kSunFarSmallest && m_sunFarShadow.Covers(centre, radius))
             {
-                SubmitDepth(skyView, *mesh, model, m_skyShadow);
+                into(sunFarView, m_sunFarShadow, &renderer.material);
+            }
+            if (skyDue && renderer.blocksSky && (!sized || m_skyShadow.Covers(centre, radius)))
+            {
+                into(skyView, m_skyShadow, nullptr);
             }
             if (m_spotShadowLit && (!sized || glm::distance(centre, first.position) < first.range + radius))
             {
-                SubmitDepth(spotView, *mesh, model, m_spotShadow, &renderer.material);
+                into(spotView, m_spotShadow, &renderer.material);
             }
         });
 }
@@ -1084,7 +1150,8 @@ bool SceneRenderer::InView(const glm::vec3& centre, float radius) const
 void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrary& meshes,
                          const glm::vec3& cameraPosition)
 {
-    m_stats = Stats{};
+    m_stats.meshesSubmitted = m_stats.trianglesSubmitted = 0;
+    m_stats.byName.clear();
     if (!bgfx::isValid(m_program))
     {
         m_cullEnabled = false;
@@ -1152,7 +1219,15 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
                 m_decals.push_back({mesh, model});
                 return;
             }
-            SubmitMesh(view, *mesh, renderer.material, model, state);
+            // In the picture its depth first, then shaded only where it is what is seen. (Not what is small where it stands: a draw
+            // more each, for a few pixels.)
+            const float away = radius > 0.0f ? std::max(glm::distance(centre, cameraPosition) - radius, 0.0f) : 0.0f;
+            const bool first = view == Renderer::kViewMain && DepthFirst(renderer.material, radius > 0.0f && radius < away * kDepthFirstRatio);
+            if (first)
+            {
+                SubmitDepthFirst(*mesh, renderer.material, model, away);
+            }
+            SubmitMesh(view, *mesh, renderer.material, model, first ? (state & ~(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_MASK)) | BGFX_STATE_DEPTH_TEST_EQUAL : state);
             if (m_byName)
             {
                 auto& [draws, triangles] = m_stats.byName[scene.Name(entity)];

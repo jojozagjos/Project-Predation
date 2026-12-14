@@ -1,14 +1,18 @@
 {
-  "_comment": "Contracts offered at the ship's terminal (Game/Campaign/Contracts.h). set: the first ones, in order, one at a time, the same in every campaign -- each an area of the home system by its designation, and what it pays. Then others are offered every offer_every seconds (between the two), up to max_offered waiting at once: rewards by the mission's template, more the further from home by reward_per_light_year a light year. wanted: what a contract asks, by template. leads: the note of a lead turned up by a mission done (lead_chance of the time), by template; extra_reward: what a mission's optional goal pays (its records drive brought back aboard); marker_reward: what each of a survey's markers brought back aboard pays; {place} is the area, {body} the world it is on.",
+  "_comment": "Contracts offered at the ship's terminal (Game/Campaign/Contracts.h). set: the starter contracts, in order, one at a time, the same in every campaign -- each an area of the home system by its designation, and what it pays; one of every kind of work, each a step up from the last (open ground; inside a facility; the cold; a transmitter to mend; a plant to start; under the sea). With all of them done others are offered, max_offered at once and then one every offer_every seconds (between the two) while fewer are waiting, and up to max_taken can be taken on together: rewards by the mission's template, more the further from home by reward_per_light_year a light year. wanted: what a contract asks, by template. leads: the note of a lead turned up by a mission done (lead_chance of the time), by template; extra_reward: what a mission's optional goal pays (its records drive brought back aboard); marker_reward: what each of a survey's markers brought back aboard pays; {place} is the area, {body} the world it is on.",
   "set": [
     {"area": "SURVEY SITE 28, VALLEY", "reward": 250},
     {"area": "SURVEY STATION 14, BASIN", "reward": 400},
-    {"area": "SIGNAL SOURCE 27, EQUATORIAL RIDGE", "reward": 500}
+    {"area": "SIGNAL SOURCE 27, EQUATORIAL RIDGE", "reward": 500},
+    {"area": "SIGNAL SOURCE 15, BASIN", "reward": 600},
+    {"area": "RESEARCH FACILITY 01, HIGHLANDS", "reward": 750},
+    {"area": "FIELD STATION 15, NORTH ISLANDS", "reward": 1000}
   ],
   "rewards": {"download_data": 600, "restore": 800, "survey": 450, "signal": 550, "activate": 700, "revive": 600, "beacon": 550, "samples": 500},
   "reward_per_light_year": 0.05,
   "offer_every": [240, 480],
-  "max_offered": 3,
+  "max_offered": 4,
+  "max_taken": 3,
   "lead_chance": 0.5,
   "extra_reward": 150,
   "marker_reward": 30,

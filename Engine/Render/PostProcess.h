@@ -111,6 +111,10 @@ public:
         float visorRim = 0.0f;
         float visorFrost = 0.0f;
         float visorMist = 0.0f;
+        // How far the helmet has shifted across the view behind the head (across and up, in halves of the picture), and how worn its glass is.
+        glm::vec2 visorShift{0.0f};
+        float visorWear = 0.0f;
+        float visorView = 1.0f; // how wide its opening is, against the suit's own
         // At the surface of water, the eye neither in it nor out: its line across the picture (x the surface over the eye, yz its
         // slope across x and z, w 1 to draw it), the murk below it, and how far one sees in that.
         glm::vec4 waterline{0.0f};
@@ -200,6 +204,7 @@ private:
     bgfx::UniformHandle m_uFire = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uVisor = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uVisorTint = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uVisorMove = BGFX_INVALID_HANDLE;
     bgfx::VertexBufferHandle m_triangle = BGFX_INVALID_HANDLE;
     bgfx::VertexLayout m_layout;
 

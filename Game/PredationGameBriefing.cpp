@@ -9,6 +9,7 @@
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Paths.h"
+#include "Engine/Debug/FrameStats.h"
 #include "Engine/Render/TextureLibrary.h"
 #include "Game/World/ScreenCanvas.h"
 #include "Game/World/ScreenHousing.h"
@@ -563,23 +564,27 @@ void PredationGame::UpdateOrders(float dt)
             console->name = "";
         }
     }
-    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_deployScreen))
-    {
-        const float pulse = 0.5f + 0.5f * std::sin(m_orderClock * 6.0f);
-        renderer->material.emissive = m_order == OrderState::Incoming ? glm::vec3(0.9f, 0.55f, 0.15f) * (0.4f + 0.6f * pulse)
-                                      : m_order == OrderState::Ready  ? glm::vec3(0.15f, 0.55f, 0.35f)
-                                                                     : glm::vec3(0.12f, 0.25f, 0.4f);
-    }
+    DrawShipPanels(); // (first: the briefing's ask for a turn many times a second)
     DrawBriefingScreens();
-    DrawShipPanels();
     DrawLoadoutFront();
+}
+
+bool PredationGame::ScreensTurn()
+{
+    const uint64_t frame = FrameStats::Instance().FrameIndex();
+    if (m_screenDrawnFrame == frame)
+    {
+        return false;
+    }
+    m_screenDrawnFrame = frame;
+    return true;
 }
 
 void PredationGame::DrawBriefingScreens()
 {
     // Only while there is somebody to see them, and a few times a second.
-    if (m_screen != Screen::Playing || !m_briefingTextures[0].IsValid() || m_orderClock - m_briefingDrawnAt < kRedrawEvery ||
-        glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach)
+    if (m_screen != Screen::Playing || !m_briefingTextures[0].IsValid() || m_orderClock - m_briefingDrawnAt < kRedrawEvery / 3.0f ||
+        glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach || !ScreensTurn())
     {
         return;
     }
@@ -604,8 +609,15 @@ void PredationGame::DrawBriefingScreens()
     const std::string planet = Upper(facts.title.planet);
     const std::string site = Upper(facts.title.site);
 
-    for (int screen = 0; screen < 2; ++screen)
+    const int turn = m_briefingScreenNext;
+    m_briefingScreenNext = (m_briefingScreenNext + 1) % 3;
+    if (turn == 2)
     {
+        DrawHelmScreen(clock);
+        return;
+    }
+    {
+        const int screen = turn;
         ScreenCanvas canvas(kWide, kHigh);
         canvas.Clear(kBack);
         const bool left = screen == 0;
@@ -843,7 +855,6 @@ void PredationGame::DrawBriefingScreens()
         canvas.Lines();
         m_app->GetTextures().Update(m_briefingTextures[screen], canvas.image);
     }
-    DrawHelmScreen(clock);
 }
 
 void PredationGame::DrawHelmScreen(const std::string& clock)

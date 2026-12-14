@@ -179,7 +179,8 @@ struct Renderer::Impl
     bgfx::FrameBufferHandle sceneTarget = BGFX_INVALID_HANDLE;
     uint32_t ResetFlags() const
     {
-        return (vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE) | (bgfx::isValid(sceneTarget) ? 0u : MsaaFlag(msaa));
+        // (Shown as soon as it is drawn, not when the next is begun: a frame sooner, drawn on its own thread.)
+        return (vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE) | BGFX_RESET_FLIP_AFTER_RENDER | (bgfx::isValid(sceneTarget) ? 0u : MsaaFlag(msaa));
     }
 };
 
@@ -221,10 +222,9 @@ bool Renderer::Init(const RendererDesc& desc)
     impl.vsync = desc.vsync;
     impl.msaa = desc.msaa;
 
-    // Calling renderFrame before init keeps bgfx single-threaded: simpler to debug,
-    // and the multithreaded encoder path can be enabled later without API changes.
-    bgfx::renderFrame();
-
+    // (bgfx hands what is drawn to the graphics card on a thread of its own, while the game gets on with its next frame: on one thread,
+    // the two one after the other, handing over two thousand draws was as much of a frame as the rest of the game -- you, 2026-12-13:
+    // well over 200 frames a second. Nothing is asked of bgfx from any thread but this one.)
     bgfx::Init init;
     init.type = ParseBackend(desc.backend);
     init.vendorId = BGFX_PCI_ID_NONE;
@@ -233,6 +233,9 @@ bool Renderer::Init(const RendererDesc& desc)
     init.resolution.width = static_cast<uint32_t>(width);
     init.resolution.height = static_cast<uint32_t>(height);
     init.resolution.reset = impl.ResetFlags();
+    // Two pictures waiting for the screen at most (three, left to itself), so what the mouse does is seen soon -- and not one, with which
+    // the graphics card ran dry for the last of every frame, waiting on the next.
+    init.resolution.maxFrameLatency = 2;
     init.callback = &impl.callback;
     init.debug = desc.debug;
     init.profile = true;
@@ -259,6 +262,7 @@ bool Renderer::Init(const RendererDesc& desc)
 
     bgfx::setDebug(impl.debugFlags);
     bgfx::setViewName(kViewMain, "Main");
+    bgfx::setViewName(kViewDepth, "Depth");
     bgfx::setViewName(kViewDebug, "DebugDraw");
     // (In the order things are sent to it: the marks on surfaces, then the water, then what is in the air, each over the last.)
     bgfx::setViewMode(kViewDebug, bgfx::ViewMode::Sequential);
@@ -274,7 +278,11 @@ bool Renderer::Init(const RendererDesc& desc)
         }
         for (uint32_t v = 0; v < bgfx::getCaps()->limits.maxViews; ++v)
         {
-            if (v < kViewLampShadowFirst || v >= kViewLampShadowFirst + kViewLampShadowCount)
+            if (v == kViewMain)
+            {
+                order.push_back(kViewDepth);
+            }
+            if (v != kViewDepth && (v < kViewLampShadowFirst || v >= kViewLampShadowFirst + kViewLampShadowCount))
             {
                 order.push_back(static_cast<bgfx::ViewId>(v));
             }
@@ -404,16 +412,21 @@ void Renderer::BeginFrame()
     Impl& impl = *m_impl;
     bgfx::setViewFrameBuffer(kViewSky, impl.sceneTarget);
     bgfx::setViewFrameBuffer(kViewSkyBodies, impl.sceneTarget);
+    bgfx::setViewFrameBuffer(kViewDepth, impl.sceneTarget);
     bgfx::setViewFrameBuffer(kViewMain, impl.sceneTarget);
     bgfx::setViewFrameBuffer(kViewDebug, impl.sceneTarget);
     const auto w = static_cast<uint16_t>(impl.width);
     const auto h = static_cast<uint16_t>(impl.height);
 
-    // The world clears the colour and the depth and is drawn first; the sky goes where it left the depth clear, and the
+    // The world's depth clears the colour and the depth and is drawn first, then the world at that depth; the sky goes where it left the depth clear, and the
     // bodies in it over the sky and behind the world, by the world's depth (their camera is the game's to set, only when
     // there is something in it).
+    bgfx::setViewRect(kViewDepth, 0, 0, w, h);
+    bgfx::setViewClear(kViewDepth, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, impl.clearColor, Depth::Clear(), 0);
+    bgfx::setViewTransform(kViewDepth, glm::value_ptr(impl.view), glm::value_ptr(impl.projection));
+    bgfx::touch(kViewDepth);
     bgfx::setViewRect(kViewMain, 0, 0, w, h);
-    bgfx::setViewClear(kViewMain, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, impl.clearColor, Depth::Clear(), 0);
+    bgfx::setViewClear(kViewMain, BGFX_CLEAR_NONE, impl.clearColor, Depth::Clear(), 0);
     bgfx::setViewTransform(kViewMain, glm::value_ptr(impl.view), glm::value_ptr(impl.projection));
     bgfx::touch(kViewMain);
     bgfx::setViewRect(kViewSky, 0, 0, w, h);

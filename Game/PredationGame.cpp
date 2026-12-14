@@ -2125,6 +2125,11 @@ void PredationGame::OnFixedUpdate(double fixedDt)
         // nothing at all.
         weaponInput.reload = m_reloadLatch > 0;
     }
+    {
+        const SuitFit fit = SuitFitOf(LocalPlayerId());
+        weaponInput.hands = fit[SuitFit::Reloads];
+        weaponInput.kick = fit[SuitFit::Recoil];
+    }
     m_firePressLatch = false;
     m_debugTriggerTicks = std::max(m_debugTriggerTicks - 1, 0);
 
@@ -2231,6 +2236,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     // it directly and then everyone else, the client runs it inside prediction so that the first
     // guess and every replay of it go through exactly the same code.
     m_player.SetBodyHeading(m_body.BodyYaw());
+    FitSuits();
     if (!StepSession(input, dt))
     {
         m_player.Step(input, dt);
@@ -2440,11 +2446,15 @@ void PredationGame::OnUpdate(double dt, double alpha)
     }
 
     {
-        PRED_PROFILE_SCOPE("Update: campaign");
+        LapTimer laps;
         UpdateCampaign(deltaSeconds);
+        laps.Mark("Update: campaign");
         UpdateContracts(deltaSeconds);
+        laps.Mark("Update: contracts");
         UpdateShipTerminal(deltaSeconds);
+        laps.Mark("Update: terminal");
         UpdateWorkshop(deltaSeconds);
+        laps.Mark("Update: workshop");
     }
     {
         PRED_PROFILE_SCOPE("Update: travel");
@@ -2459,6 +2469,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     }
 
     // --- Input that is sampled per frame, not per tick ------------------------------------------
+    LapTimer laps;
     SampleLook(deltaSeconds);
     UpdateGrabbedView(deltaSeconds);
 
@@ -2837,6 +2848,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     }
 
     UpdateDroneVisuals(deltaSeconds);
+    laps.Mark("Update: input, view");
     {
         PRED_PROFILE_SCOPE("Update: cinematic");
         UpdateCinematic(deltaSeconds);
@@ -2866,6 +2878,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         UpdateOrders(deltaSeconds);
         UpdateStowing(deltaSeconds);
     }
+    laps.Mark(nullptr);
     m_particles.Update(m_scene, deltaSeconds);
     m_splashes.Update(WorldSeconds(deltaSeconds));
     // Swimming at the surface, a splash with each stroke -- for everybody, each on a beat of their own.
@@ -3209,6 +3222,15 @@ void PredationGame::OnUpdate(double dt, double alpha)
         light.fogColour = environment.fogColor;
         light.fogStart = environment.fogStart;
         light.fogEnd = environment.fogEnd;
+        if (const PunctualLight& torch = environment.lights[0]; m_torchOn && torch.intensity > 0.0f)
+        {
+            light.lampAt = torch.position;
+            light.lampForward = glm::normalize(torch.direction);
+            light.lamp = torch.color * torch.intensity;
+            light.lampRange = torch.range;
+            light.lampInner = std::cos(glm::radians(torch.innerAngle));
+            light.lampOuter = std::cos(glm::radians(torch.outerAngle));
+        }
         // (Where the rain lands, for its splashes: whatever is under a point, looking down from over the eye.)
         m_weather.SetGround(
             [this](const glm::vec3& at, float& surface)
@@ -3437,6 +3459,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // onto each of the several places a slot can change. A climb is one of those places: it puts
     // whatever was out away and takes it back at the top, which has to happen before the sync sees
     // the slot rather than a frame after it.
+    laps.Mark("Update: effects");
     UpdateMantleStow();
     SyncEquippedWeapon();
     UpdateItemUse(m_lastFrameSeconds);
@@ -3507,6 +3530,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     m_body.Update(m_scene, m_player.State(), m_player.View(), m_player.Config(), app.GetPhysics(),
                   deltaSeconds);
     m_bodyPosedAt = m_player.View().renderPosition;
+    laps.Mark("Update: own body");
     // (feet_check: how far the feet go while the player stands still -- they should not.)
     if (m_feetCheckLeft > 0.0f)
     {
@@ -3603,6 +3627,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     const glm::vec3 eyeForward = -glm::vec3(view[0][2], view[1][2], view[2][2]);
 
     // --- World ------------------------------------------------------------------------------------
+    laps.Mark("Update: others, camera");
     Environment& environment = m_scene.GetEnvironment();
     environment.skySunDirection = glm::vec3(0.0f);
     environment.skySun = 1.0f;
@@ -4024,6 +4049,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
                     }
                     m_fogginess = foggy;
                 }
+                // Amber glass, seen through: further into fog, snow and dust (SuitFit). What is far off anyway is no further.
+                environment.fogEnd *= glm::mix(SuitFitOf(LocalPlayerId())[SuitFit::Haze], 1.0f, glm::smoothstep(250.0f, 2000.0f, environment.fogEnd));
                 // (The sky closed over, for the stars below: the deck as it is before the fog takes it.)
                 const float closedOver = std::max(glm::smoothstep(0.3f, 0.85f, environment.deckCover), kind == Weather::Kind::None ? 0.0f : gathered);
                 // The cloud deck lost in the fog with everything else when the fog closes in well under it: drawn over the picture after
@@ -4231,6 +4258,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     environment.contrast = cv_contrast.Get();
     // The prints in soft ground near the eye, for the ground to be drawn pressed in by them.
     m_footprints.Gather(environment, eyePosition, m_campaign.clock);
+    laps.Mark("Update: sky, weather");
 
     // The finishing pass. Fear: something close and after you, or with hold of you, closes the edges
     // of the picture in and drains it, and it lets go slowly.
@@ -4763,6 +4791,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // What the player can reach, decided by where they are looking rather than by proximity -- and nothing at all dead (a
     // drone or a spectator is not where the body is, and cannot pick anything up).
     // Up close to a mission device, it is the pointer that works it (UpdateDevice), and nothing else is offered.
+    laps.Mark("Update: finish, lights");
     UpdateDevice(deltaSeconds);
     if (m_hidingSpot >= 0 || !m_player.State().alive || DeviceOpen() || m_mySeat >= 0)
     {
@@ -4777,6 +4806,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                                    playerView.Forward());
     }
 
+    laps.Mark("Update: reach");
     AgeTracers(deltaSeconds);
     // Marks left on anything the physics moves go where it goes.
     FollowBulletHoles();
@@ -4790,9 +4820,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
     UpdateVoice(deltaSeconds);
     UpdateMicrophoneTest(deltaSeconds);
     UpdateSounds(deltaSeconds);
+    laps.Mark("Update: net, sound");
     SyncDynamicProps();
     UpdateCreatureVisuals(deltaSeconds);
     UpdateFlares(deltaSeconds);
+    laps.Mark("Update: creatures, props");
     app.GetSceneRenderer().SetWireframe(cv_wireframe.Get());
 
     // Occlusion settings, pushed every frame rather than when they change, so the console and the

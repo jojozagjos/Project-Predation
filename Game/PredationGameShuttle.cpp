@@ -8,6 +8,8 @@
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
 
+#include "Game/World/Surfaces.h"
+
 #include "Engine/Core/Log.h"
 
 #include <algorithm>
@@ -97,6 +99,21 @@ bool PredationGame::PerformShuttleDoorInteraction(int payload, uint8_t player)
     return true;
 }
 
+void PredationGame::LightDoorControl(Entity lamp, Entity open, Entity shut, bool moving, bool locked, bool isShut)
+{
+    const auto light = [&](Entity part, const glm::vec3& glow)
+    {
+        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(part))
+        {
+            renderer->material.emissive = glow;
+        }
+    };
+    const float flash = 0.55f + 0.45f * std::sin(static_cast<float>(m_lightClock) * 9.0f);
+    light(lamp, moving ? glm::vec3(1.0f, 0.55f, 0.12f) * 2.2f * flash : locked ? glm::vec3(1.0f, 0.12f, 0.08f) * 1.6f : glm::vec3(0.15f, 1.0f, 0.3f) * 1.6f);
+    light(open, glm::vec3(0.1f, 0.9f, 0.25f) * (isShut && !locked ? 0.55f : 0.02f));
+    light(shut, glm::vec3(1.0f, 0.15f, 0.08f) * (!isShut && !locked ? 0.6f : 0.02f));
+}
+
 void PredationGame::SetShuttleDoors(int shuttle, bool shut, bool atOnce)
 {
     ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(shuttle)];
@@ -180,6 +197,11 @@ void PredationGame::UpdateShuttleDoors(float dt)
         ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(s)];
         if (!prop.Built())
         {
+            if (doors.swinging.IsValid())
+            {
+                physics.DestroyBody(doors.swinging);
+                doors.swinging = BodyHandle{};
+            }
             continue;
         }
         const CinePose& home = prop.Home();
@@ -211,24 +233,39 @@ void PredationGame::UpdateShuttleDoors(float dt)
             PlayNamed("World/door_slam", home.Apply(kRampHeard), 0.45f, 0.8f);
         }
 
-        // Solid as it stands: a floor down to the ground, or a wall across the back.
-        constexpr float kRampHalfway = Shuttle::kRampShut * 0.5f;
-        prop.SetPartSolid(physics, "solid_ramp", doors.at < kRampHalfway);
-        prop.SetPartSolid(physics, "solid_ramp_shut", doors.at >= kRampHalfway);
+        // Solid as it stands: a floor down to the ground, or a wall across the back -- and all the way between (you, 2026-12-13: it had
+        // nothing to it while it swung), a slab of its own going with the picture of it.
         prop.SetRest(m_scene, Shuttle::kDoorsClip, doors.at);
+        const bool down = doors.at <= 0.0f;
+        const bool up = doors.at >= Shuttle::kRampShut;
+        prop.SetPartSolid(physics, "solid_ramp", down);
+        prop.SetPartSolid(physics, "solid_ramp_shut", up);
+        const Transform* hinge = down || up || m_cine.Active() ? nullptr : m_scene.GetTransform(prop.Part("fx_ramp_hinge"));
+        if (hinge != nullptr)
+        {
+            Transform slab;
+            slab.rotation = hinge->rotation;
+            slab.position = hinge->position + hinge->rotation * glm::vec3(0.0f, Shuttle::kRampSlab.y * 0.5f, Shuttle::kRampSlab.z * 0.5f);
+            if (!doors.swinging.IsValid())
+            {
+                doors.swinging = physics.CreateBox(Shuttle::kRampSlab * 0.5f, slab, BodyMotion::Kinematic);
+                physics.SetTag(doors.swinging, Surfaces::StepOfSet("deck_plate", true));
+            }
+            physics.SetTransform(doors.swinging, slab);
+        }
+        else if (doors.swinging.IsValid())
+        {
+            physics.DestroyBody(doors.swinging);
+            doors.swinging = BodyHandle{};
+        }
 
-        // The controls: what pressing does, and the lamp on each -- amber, flashing, while the ramp moves; red while it
-        // cannot be worked (flying, or the bay without its air); green ready.
+        // The controls: what pressing does, and each lit by it (locked while it flies, or the bay is without its air).
         const bool moving = doors.at != target;
         const bool locked = m_cine.Active() || (s == 0 && m_ship.BayPressure() < 1.0f);
-        const float flash = 0.55f + 0.45f * std::sin(static_cast<float>(m_lightClock) * 9.0f);
-        const glm::vec3 lamp = moving ? glm::vec3(1.0f, 0.55f, 0.12f) * 2.2f * flash : locked ? glm::vec3(1.0f, 0.12f, 0.08f) * 1.6f : glm::vec3(0.15f, 1.0f, 0.3f) * 1.6f;
         for (int i = 0; i < Shuttle::kDoorControls; ++i)
         {
-            if (MeshRenderer* renderer = m_scene.GetMeshRenderer(prop.Part("fx_door_lamp_" + std::to_string(i))))
-            {
-                renderer->material.emissive = lamp;
-            }
+            const std::string which = "_" + std::to_string(i);
+            LightDoorControl(prop.Part("fx_door_lamp" + which), prop.Part("fx_door_open" + which), prop.Part("fx_door_shut" + which), moving, locked, doors.shut);
             if (Interactable* control = doors.controls[i].IsValid() ? m_interactions.Find(doors.controls[i]) : nullptr)
             {
                 control->enabled = !m_cine.Active();

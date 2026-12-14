@@ -19,6 +19,7 @@ namespace pred
 
 class PhysicsWorld;
 class PlayerController;
+struct SuitFit;
 
 enum class SessionMode : uint8_t
 {
@@ -290,6 +291,8 @@ public:
     // `cause` is for the log: what did it, in a word.
     void ApplyDamageTo(uint8_t playerId, float amount, const char* cause = "gunfire");
     void RespawnPlayer(uint8_t playerId, const glm::vec3& position);
+    // What a client's suit does to how they move (PlayerController::SetFit).
+    void SetFitOf(uint8_t playerId, const SuitFit& fit);
     float HealthOf(uint8_t playerId) const;
     float StaminaOf(uint8_t playerId) const;
 

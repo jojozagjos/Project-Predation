@@ -13,6 +13,7 @@
 #include "Game/World/ScreenHousing.h"
 
 #include <glm/common.hpp>
+#include <glm/gtc/constants.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -87,8 +88,9 @@ void PredationGame::BuildShipPanels()
         ShipPanelScreen screen;
         screen.page = panel.page;
         // As tall as the panel is for its width, so nothing drawn is stretched.
-        screen.high = std::max(static_cast<int>(std::lround(kPanelWide * panel.size.y / panel.size.x)), 48);
-        screen.texture = textures.CreateDynamic(kPanelWide, screen.high, "ship_panel_" + std::to_string(index++));
+        screen.wide = screen.page == ShipMap::PanelPage::Chart ? kPanelWide * 2 : kPanelWide;
+        screen.high = std::max(static_cast<int>(std::lround(screen.wide * panel.size.y / panel.size.x)), 48);
+        screen.texture = textures.CreateDynamic(screen.wide, screen.high, "ship_panel_" + std::to_string(index++));
 
         MeshData quad;
         const float w = panel.size.x * 0.5f;
@@ -108,6 +110,7 @@ void PredationGame::BuildShipPanels()
         picture.emissiveTextured = true;
         // Set into a console, the housing is shallow; on a wall it stands off it. Lying face up under the windscreen, smooth glass
         // showed the daylight as white patches over the picture; a console screen's glass is matte for it, as real ones are.
+        const bool table = panel.page == ShipMap::PanelPage::Chart; // (let into the navigation table's top)
         const bool flat = std::abs((panel.pose.rotation * glm::vec3(0.0f, 0.0f, 1.0f)).y) > 0.7f; // (tipped up, still mostly up)
         MakeScreenGlass(picture, flat ? 0.3f : 0.22f);
         char name[48];
@@ -118,18 +121,128 @@ void PredationGame::BuildShipPanels()
             renderer->castsShadow = false;
         }
         // A console screen's case goes down to the console under its raised far edge.
-        AddScreenHousing(m_scene, meshes, at, panel.size, flat ? ScreenHousingStyle{0.035f, 0.05f, 0.03f + panel.size.y * 0.42f, true}
+        AddScreenHousing(m_scene, meshes, at, panel.size, table  ? ScreenHousingStyle{0.03f, 0.03f, 0.03f, false}
+                                                       : flat ? ScreenHousingStyle{0.035f, 0.05f, 0.03f + panel.size.y * 0.42f, true}
                                                                : ScreenHousingStyle{0.045f, 0.065f, 0.04f, true});
         m_shipPanels.push_back(screen);
     }
     m_shipPanelsDrawnAt = -10.0f;
 }
 
+void PredationGame::DrawChart(ScreenCanvas& canvas, const std::string& state)
+{
+    // The system the ship is in, from over it: its orbits drawn closer together the further out they are, or the inner worlds would be
+    // lost in their star; where each world is in its own by now; the ship; and the course it is on or has had plotted.
+    const float wide = static_cast<float>(canvas.width);
+    const float high = static_cast<float>(canvas.height);
+    const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
+    const bool crossing = m_campaignOpen && m_campaign.travel.interstellar;
+    for (float x = 32.0f; x < wide; x += 32.0f)
+    {
+        canvas.Line(x, 0.0f, x, high, {8, 15, 21});
+    }
+    for (float y = high * 0.5f - 96.0f; y < high; y += 32.0f)
+    {
+        canvas.Line(0.0f, y, wide, y, {8, 15, 21});
+    }
+    if (m_order == OrderState::Incoming && std::fmod(m_orderClock, 1.0f) < 0.6f)
+    {
+        canvas.Text(kMargin, canvas.height - kMargin - 14, "ORDERS IN", kWarn, 2);
+    }
+    canvas.Text(canvas.width - kMargin - canvas.TextWidth(state.c_str(), 1), kMargin, state.c_str(), kSoft, 1);
+    if (system == nullptr || crossing)
+    {
+        canvas.Text(kMargin, kMargin, crossing ? "BETWEEN STARS" : "NO CHART", kText, 2);
+        return;
+    }
+    canvas.Text(kMargin, kMargin, Caps(system->name).c_str(), kText, 2);
+    float furthest = 0.1f;
+    for (const Body& body : system->bodies)
+    {
+        furthest = std::max(furthest, body.parent < 0 ? body.orbit : 0.0f);
+    }
+    const glm::vec2 middle{wide * 0.5f, high * 0.5f};
+    const glm::vec2 reach{wide * 0.45f, high * 0.43f};
+    const auto out = [&](float au) { return au <= 0.0f ? 0.0f : 0.1f + 0.9f * std::pow(std::min(au / furthest, 1.15f), 0.6f); };
+    const auto place = [&](const glm::vec3& au)
+    {
+        const glm::vec2 flat{au.x, au.z};
+        const float far = glm::length(flat);
+        return far < 1e-5f ? middle : middle + flat / far * out(far) * reach;
+    };
+    const auto dot = [&](const glm::vec2& at, float radius, Rgb colour)
+    {
+        for (float y = -std::floor(radius); y <= radius; y += 1.0f)
+        {
+            const float half = std::sqrt(std::max(radius * radius - y * y, 0.0f));
+            for (float x = -std::round(half); x <= half; x += 1.0f)
+            {
+                canvas.Put(static_cast<int>(std::lround(at.x + x)), static_cast<int>(std::lround(at.y + y)), colour); // (clipped)
+            }
+        }
+    };
+    const auto seen = [](const glm::vec3& c, float least)
+    {
+        const glm::vec3 shown = glm::clamp(glm::mix(c / std::max({c.r, c.g, c.b, 0.01f}), glm::vec3(1.0f), 0.15f) * least, 0.0f, 1.0f) * 255.0f;
+        return Rgb{static_cast<uint8_t>(shown.r), static_cast<uint8_t>(shown.g), static_cast<uint8_t>(shown.b)};
+    };
+    const bool underway = m_campaign.travel.underway;
+    const int target = underway ? m_campaign.travel.target : m_campaign.plan.set && !m_campaign.plan.toSystem ? m_campaign.plan.body : -1;
+    for (const Body& body : system->bodies)
+    {
+        if (body.parent >= 0)
+        {
+            continue;
+        }
+        const float r = out(body.orbit);
+        glm::vec2 last = middle + glm::vec2(r, 0.0f) * reach;
+        for (int i = 1; i <= 72; ++i)
+        {
+            const float a = static_cast<float>(i) / 72.0f * glm::two_pi<float>();
+            const glm::vec2 next = middle + glm::vec2(std::cos(a), std::sin(a)) * r * reach;
+            canvas.Line(last.x, last.y, next.x, next.y, {44, 74, 96});
+            last = next;
+        }
+    }
+    dot(middle, 5.0f, seen(system->starColor, 1.0f));
+    glm::vec2 ship = place(Travel::ShipPosition(m_campaign, *system));
+    if (const Body* there = system->Find(target))
+    {
+        const glm::vec2 to = place(system->Position(there->parent >= 0 ? there->parent : target, m_campaign.clock));
+        const glm::vec2 way = to - ship;
+        const float length = glm::length(way);
+        for (float t = std::fmod(m_orderClock * 8.0f, 8.0f); t < length; t += 8.0f)
+        {
+            const glm::vec2 a = ship + way * (t / length);
+            const glm::vec2 b = ship + way * (std::min(t + 4.0f, length) / length);
+            canvas.Line(a.x, a.y, b.x, b.y, kWarn);
+        }
+    }
+    for (size_t i = 0; i < system->bodies.size(); ++i)
+    {
+        const Body& body = system->bodies[i];
+        if (body.parent >= 0)
+        {
+            continue;
+        }
+        const glm::vec2 at = place(system->Position(static_cast<int>(i), m_campaign.clock));
+        const float radius = std::clamp(2.0f + body.radius * 0.35f, 2.0f, 6.0f);
+        dot(at, radius, seen(body.oceanAmount > 0.4f ? body.ocean : body.groundA, 0.85f));
+    }
+    // The ship: a small bright cross, beside the world it is at.
+    if (!underway)
+    {
+        ship += glm::vec2(8.0f, -8.0f);
+    }
+    canvas.Line(ship.x - 4.0f, ship.y, ship.x + 4.0f, ship.y, kAccent);
+    canvas.Line(ship.x, ship.y - 4.0f, ship.x, ship.y + 4.0f, kAccent);
+}
+
 void PredationGame::DrawShipPanels()
 {
     // (Quicker while the bay is being pumped, so its gauge is seen to fall.)
-    if (m_shipPanels.empty() || m_orderClock - m_shipPanelsDrawnAt < (m_ship.BayPumping() ? 0.1f : kPanelRedraw) ||
-        glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach)
+    if (m_shipPanels.empty() || m_orderClock - m_shipPanelsDrawnAt < (m_ship.BayPumping() ? 0.1f : kPanelRedraw) / static_cast<float>(m_shipPanels.size()) ||
+        glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach || !ScreensTurn())
     {
         return;
     }
@@ -142,9 +255,11 @@ void PredationGame::DrawShipPanels()
     const std::string state = !m_campaignOpen ? "STANDING BY" : crossing ? "CROSSING" : underway ? "UNDER WAY" : ShipLanded() ? "LANDED" : "HOLDING";
     char text[64];
 
-    for (ShipPanelScreen& screen : m_shipPanels)
+    // One of them a turn, round and round.
+    m_shipPanelNext = (m_shipPanelNext + 1) % m_shipPanels.size();
     {
-        ScreenCanvas canvas(kPanelWide, screen.high);
+        const ShipPanelScreen& screen = m_shipPanels[m_shipPanelNext];
+        ScreenCanvas canvas(screen.wide, screen.high);
         canvas.Clear(kBack);
         const int bottom = screen.high - kMargin;
         // Rows below the heading, spaced to the height there is.
@@ -158,6 +273,7 @@ void PredationGame::DrawShipPanels()
         // no made-up readings.
         switch (screen.page)
         {
+        case ShipMap::PanelPage::Chart: DrawChart(canvas, state); break;
         case ShipMap::PanelPage::Navigation:
         {
             Heading(canvas, "NAVIGATION", state, underway ? kGood : kSoft);

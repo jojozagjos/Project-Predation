@@ -54,6 +54,25 @@ private:
     std::vector<double> m_smoothed;
 };
 
+// A long function's parts one after another: each Mark is the time since the last, under that name.
+class LapTimer
+{
+public:
+    LapTimer() : m_last(std::chrono::steady_clock::now()) {}
+    void Mark(const char* name)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (name != nullptr)
+        {
+            FrameStats::Instance().AddTiming(name, std::chrono::duration<double, std::milli>(now - m_last).count());
+        }
+        m_last = now;
+    }
+
+private:
+    std::chrono::steady_clock::time_point m_last;
+};
+
 class ScopedTimer
 {
 public:

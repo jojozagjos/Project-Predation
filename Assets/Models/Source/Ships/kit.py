@@ -185,31 +185,87 @@ def nav_table(x, z, yaw, pal):
     s.socket("console", (x, 0.0, z), yaw)
 
 
-def entry_kit(terminal, loadout_box, loadout_face, suit, locker, ammo, pal):
-    """What is by every ship's way in: the contract terminal over a desk (terminal: x0, x1, z0, z1 of the desk and the screen's yaw),
-    the loadout locker, the suit locker, the gear locker and the ammunition (sockets: (x, z, yaw))."""
-    x0, x1, z0, z1, screen_yaw = terminal
+def contract_terminal(x0, x1, z0, z1, screen_yaw, pal):
+    """The contract terminal over its desk (the desk's corners; the screen's yaw as hatch_controls): in the meeting room."""
     desk(x0, x1, z0, z1, pal)
-    face = {0.0: (0.0, 1.0), 180.0: (0.0, -1.0), 90.0: (-1.0, 0.0), -90.0: (1.0, 0.0)}[screen_yaw]  # (its face: hatch_controls)
+    face = {0.0: (0.0, 1.0), 180.0: (0.0, -1.0), 90.0: (-1.0, 0.0), -90.0: (1.0, 0.0)}[screen_yaw]
     # The screen on the wall behind the desk, facing out over it.
     mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
     wall = (x0 if face[0] > 0 else x1 if face[0] < 0 else mx, z0 if face[1] > 0 else z1 if face[1] < 0 else mz)
     s.socket("terminal_screen", (wall[0] + face[0] * 0.05, 1.62, wall[1] + face[1] * 0.05), screen_yaw)
-    loadout(*loadout_box, pal, loadout_face)
+
+
+def loadout_room(box, face, suit, locker, ammo, pal):
+    """What every ship's loadout room has (you, 2026-12-13: a room of its own): the loadout locker, the suit locker, the gear locker and the
+    ammunition (the game's, at sockets: (x, z, yaw))."""
+    loadout(*box, pal, face)
     s.socket("suit_locker", (suit[0], 0.0, suit[1]), suit[2])
     s.socket("locker", (locker[0], 0.0, locker[1]), locker[2])
     for i, (ax, az, ayaw) in enumerate(ammo):
         s.socket("ammo_%d" % i, (ax, 0.0, az), ayaw)
 
 
-def briefing_spots(x0, z0, dx=1.0, dz=0.8, across=4, along_z=False):
+def control_stand(x, z, yaw, pal):
+    """A steel stand bolted to the floor, the way in's control on its face (door_control.py): where there is no wall by it. Its place is
+    the face's; yaw as hatch_controls. Returns where the control goes."""
+    parts = [
+        s.box("stand_foot", (-0.17, 0.0, -0.24), (0.17, 0.03, 0.08), pal["dark"], bevel=0.008),
+        s.box("stand_post", (-0.07, 0.03, -0.14), (0.07, 1.06, -0.02), pal["frame"], bevel=0.012),
+        s.box("stand_board", (-0.135, 1.02, -0.06), (0.135, 1.62, 0.0), pal["frame"], bevel=0.014),
+        s.box("stand_rib", (-0.05, 1.0, -0.13), (0.05, 1.5, -0.05), pal["dark"], bevel=0.01),
+    ]
+    for sx in (-0.13, 0.13):
+        for sz in (-0.2, 0.04):
+            parts.append(s.cyl("stand_bolt", (sx, 0.035, sz), 0.014, 0.02, "y", pal["bare"], segments=6))
+    turn_all(parts, (x, 0.0, z), yaw)
+    solid((x - 0.16, 0.0, z - 0.16), (x + 0.16, 1.62, z + 0.16))
+    return (x, 1.3, z)
+
+
+def meeting_table(x, z, pal, along="z", places=4, floor=0.0):
+    """The crew's table, its middle at (x, z), long along x or z: a heavy top on two pedestals, a dark inlay down it with a lit line, a chair
+    to every place, `places` a side, all facing it."""
+    pitch = 0.68
+    long, half = places * pitch / 2 + 0.06, 0.52
+    turn = 0.0 if along == "x" else 90.0
+    parts = [
+        s.box("meet_top", (-long, 0.7, -half), (long, 0.76, half), pal["top"], bevel=0.014),
+        s.box("meet_rim", (-long + 0.04, 0.64, -half + 0.04), (long - 0.04, 0.705, half - 0.04), pal["frame"]),
+        s.box("meet_inlay", (-long + 0.3, 0.755, -0.13), (long - 0.3, 0.766, 0.13), pal["dark"], bevel=0.003),
+        s.box("meet_line", (-long + 0.36, 0.764, -0.012), (long - 0.36, 0.769, 0.012), pal["glow_a"]),
+        s.box("meet_beam", (-long + 0.5, 0.12, -0.04), (long - 0.5, 0.24, 0.04), pal["frame"], bevel=0.008),
+    ]
+    for sx in (-1.0, 1.0):
+        cx = sx * (long - 0.5)
+        parts.append(s.box("meet_pedestal", (cx - 0.07, 0.05, -0.2), (cx + 0.07, 0.65, 0.2), pal["casing"], bevel=0.015))
+        parts.append(s.box("meet_foot", (cx - 0.12, 0.0, -0.36), (cx + 0.12, 0.05, 0.36), pal["dark"], bevel=0.012))
+    # What has been left on it: a slate or two, a mug.
+    for sx, sz, t in ((-0.62 * long, 0.31, 8.0), (0.3 * long, -0.32, -11.0)):
+        parts.append(s.turned_box("slate", (sx, 0.767, sz), (0.2, 0.012, 0.27), t, pal["dark"], bevel=0.004))
+        parts.append(s.turned_box("slate_glass", (sx, 0.774, sz), (0.172, 0.003, 0.235), t, pal["casing"]))
+    parts.append(s.cyl("mug", (0.72 * long, 0.806, 0.34), 0.037, 0.09, "y", pal["bare"], segments=12))
+    turn_all(parts, (x, floor, z), turn)
+    hx, hz = (long, half) if along == "x" else (half, long)
+    solid((x - hx, floor, z - hz), (x + hx, floor + 0.76, z + hz))
+    for k in range(places):
+        t = (k - (places - 1) / 2) * pitch
+        for side in (-1.0, 1.0):
+            d = side * (half + 0.27)
+            if along == "x":
+                seat((x + t, z + d), 0.0 if side > 0 else 180.0, pal, floor=floor)
+            else:
+                seat((x + d, z + t), -90.0 if side > 0 else 90.0, pal, floor=floor)
+
+
+def briefing_spots(x0, z0, dx=1.0, dz=0.8, across=4, along_z=False, floor=0.0):
     """Where the crew stand at a briefing (spawn_0..7): two rows of four, across x (or, along_z, down z: rows dx apart). They face
     the screens (ShipMap::SpawnYaw)."""
     for p in range(8):
         if along_z:
-            s.socket("spawn_%d" % p, (x0 + (p // across) * dx, 0.1, z0 + (p % across) * dz))
+            s.socket("spawn_%d" % p, (x0 + (p // across) * dx, floor + 0.1, z0 + (p % across) * dz))
         else:
-            s.socket("spawn_%d" % p, (x0 + (p % across) * dx, 0.1, z0 + (p // across) * dz))
+            s.socket("spawn_%d" % p, (x0 + (p % across) * dx, floor + 0.1, z0 + (p // across) * dz))
+
 
 def switches(x0, x1, y, z, pal, rows=2):
     """A strip of toggles and lit buttons across a face at z, facing +z."""

@@ -6,7 +6,10 @@ $input v_texcoord0
 // fraction of a metre, is taken up by other surfaces -- a corner, the floor under a crate, the ground at a boot, the back of
 // a shelf. Worked out from the depth alone: where each pixel is, which way it faces, and a dozen points round it, each
 // checked against what the picture has in front of it there. Noisy by itself, a different turn of the dozen each pixel;
-// fs_post_aoblur smooths it. 1 open, 0 shut in.
+// fs_post_aoblur smooths it. 1 open, 0 shut in; and beside it how far off the point is, for the smoothing to tell edges by.
+//
+// Worked out for every other pixel each way: what it finds is a soft thing half a metre across, and the smoothing puts it back against
+// the edges of things at the picture's own size.
 
 SAMPLER2D(s_scene, 0); // the scene's depth
 uniform vec4 u_postTexel; // xy = one pixel, zw = the screen in pixels
@@ -21,8 +24,11 @@ vec3 ViewAt(vec2 uv)
 {
 	float depth = texture2DLod(s_scene, uv, 0.0).r;
 	vec2 ndc = vec2(uv.x * 2.0 - 1.0, u_postFlip.x > 0.5 ? uv.y * 2.0 - 1.0 : 1.0 - uv.y * 2.0);
-	vec4 at = mul(u_aoInvProj, vec4(ndc, u_aoParams.w > 0.5 ? depth * 2.0 - 1.0 : depth, 1.0));
-	return at.xyz / at.w;
+	// (The way the whole matrix comes out for a plain perspective, which is what it always is: how far from the depth alone, then out
+	// along the pixel's line. This is run thirteen times a pixel.)
+	float z = u_aoParams.w > 0.5 ? depth * 2.0 - 1.0 : depth;
+	float far = 1.0 / (mul(u_aoInvProj, vec4(0.0, 0.0, 1.0, 0.0)).w * z + mul(u_aoInvProj, vec4(0.0, 0.0, 0.0, 1.0)).w);
+	return vec3(ndc.x * mul(u_aoInvProj, vec4(1.0, 0.0, 0.0, 0.0)).x, ndc.y * mul(u_aoInvProj, vec4(0.0, 1.0, 0.0, 0.0)).y, -1.0) * far;
 }
 
 vec2 ScreenOf(vec3 at)
@@ -34,14 +40,21 @@ vec2 ScreenOf(vec3 at)
 
 void main()
 {
-	vec2 uv = v_texcoord0;
+	// (The middle of one of the four pixels this stands for, not the corner between them.)
+	vec2 uv = v_texcoord0 - 0.5 * u_postTexel.xy;
 	float depth = texture2DLod(s_scene, uv, 0.0).r;
 	if (abs(depth - u_aoParams.z) < 1.0e-7)
 	{
-		gl_FragColor = vec4_splat(1.0);
+		gl_FragColor = vec4(1.0, 1.0e4, 0.0, 0.0);
 		return;
 	}
 	vec3 here = ViewAt(uv);
+	// (Nothing to find far off: see the end.)
+	if (-here.z > 70.0)
+	{
+		gl_FragColor = vec4(1.0, -here.z, 0.0, 0.0);
+		return;
+	}
 	// Which way it faces, from its neighbours -- the nearer of the two each way, so an edge against something far behind
 	// does not bend it.
 	vec2 across = vec2(u_postTexel.x, 0.0);
@@ -91,5 +104,5 @@ void main()
 	open = mix(open, 1.0, smoothstep(35.0, 70.0, -here.z));
 	// And none of it through fog, which the picture under it has already faded into (laid on after, it showed through).
 	open = mix(open, 1.0, clamp((length(here) - u_aoFog.x) / max(u_aoFog.y - u_aoFog.x, 1.0e-3), 0.0, 1.0));
-	gl_FragColor = vec4_splat(open);
+	gl_FragColor = vec4(open, -here.z, 0.0, 0.0);
 }

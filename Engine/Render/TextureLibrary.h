@@ -112,6 +112,7 @@ private:
     {
         bgfx::TextureHandle texture = BGFX_INVALID_HANDLE;
         std::string name;
+        uint64_t print = 0; // what Update last put in it, as a number: the same picture again is not sent
     };
 
     std::vector<Entry> m_textures;

@@ -40,8 +40,7 @@ TRIS = {"Helmet": 1800, "Glove": 2000, "VisorGasket": 900, "ToeCap": 360, "HeelC
         "ChestPatch": 500, "NameTape": 500, "SleevePatch": 600, "HelmetNumber": 200,
         # (The suit locker's other kinds -- build_options.py -- and the work clothes.)
         "HelmetCrown": 500, "VisorBars": 320, "PackFrame": 1000, "PackTanks": 700, "PackStraps": 500, "Gaiter": 600, "GaiterStraps": 400, "ShaftPlate": 220,
-        "HandShield": 220, "FingerPads": 480, "CuffStraps": 420, "WorkGlove": 2000, "WorkHood": 1000, "WorkCollar": 260, "WorkHat": 800, "WorkMask": 420,
-        "WorkGoggles": 420, "WorkFilters": 420}
+        "HandShield": 220, "FingerPads": 480, "CuffStraps": 420, "WorkGlove": 2000, "WorkCollar": 320, "InsulationSleeve": 620}
 PER_M2 = 3000
 # How near a part's bake reaches, where the usual reach would catch the next surface: between the fingers, under a thin rim, at a strap's edge.
 CAGE = {"Glove": 0.003, "HelmetJaw": 0.004, "HelmetBrow": 0.004, "VisorGasket": 0.004, "Harness": 0.005, "Belt": 0.005, "WorkGlove": 0.003, "WorkBelt": 0.005,

@@ -11,76 +11,6 @@
 namespace pred
 {
 
-namespace
-{
-
-// A solid box as the screens show things in three dimensions (FIX 814, you: more 3D on the screens -- the refit and the stores): its
-// eight corners turned about the upright by `turn` and tipped towards the eye, flat-shaded by the way each face looks, the faces
-// towards the eye drawn. `centre` and `size` in the model's own units; `scale` pixels to a unit; `at` the screen point of the model's
-// middle.
-void SpinBox(ScreenCanvas& canvas, const glm::vec2& at, float scale, float turn, const glm::vec3& centre, const glm::vec3& size, const glm::vec3& colour)
-{
-    const float c = std::cos(turn);
-    const float s = std::sin(turn);
-    constexpr float kTip = 0.42f;
-    const float ct = std::cos(kTip);
-    const float st = std::sin(kTip);
-    const auto view = [&](const glm::vec3& p)
-    {
-        const glm::vec3 r{p.x * c - p.z * s, p.y, p.x * s + p.z * c};
-        return glm::vec3(r.x, r.y * ct - r.z * st, r.y * st + r.z * ct); // (z towards the eye)
-    };
-    const auto screen = [&](const glm::vec3& v) { return glm::vec2(at.x + v.x * scale, at.y - v.y * scale); };
-    const glm::vec3 h = size * 0.5f;
-    struct Face
-    {
-        glm::vec3 normal;
-        glm::vec3 corners[4];
-    };
-    const Face faces[6] = {
-        {{1, 0, 0}, {{h.x, -h.y, -h.z}, {h.x, h.y, -h.z}, {h.x, h.y, h.z}, {h.x, -h.y, h.z}}},
-        {{-1, 0, 0}, {{-h.x, -h.y, h.z}, {-h.x, h.y, h.z}, {-h.x, h.y, -h.z}, {-h.x, -h.y, -h.z}}},
-        {{0, 1, 0}, {{-h.x, h.y, -h.z}, {-h.x, h.y, h.z}, {h.x, h.y, h.z}, {h.x, h.y, -h.z}}},
-        {{0, -1, 0}, {{-h.x, -h.y, h.z}, {-h.x, -h.y, -h.z}, {h.x, -h.y, -h.z}, {h.x, -h.y, h.z}}},
-        {{0, 0, 1}, {{-h.x, -h.y, h.z}, {h.x, -h.y, h.z}, {h.x, h.y, h.z}, {-h.x, h.y, h.z}}},
-        {{0, 0, -1}, {{h.x, -h.y, -h.z}, {-h.x, -h.y, -h.z}, {-h.x, h.y, -h.z}, {h.x, h.y, -h.z}}}};
-    const glm::vec3 light = glm::normalize(glm::vec3(0.5f, 0.8f, 0.6f));
-    for (const Face& face : faces)
-    {
-        const glm::vec3 n = view(face.normal);
-        if (n.z <= 0.0f)
-        {
-            continue;
-        }
-        const float shade = 0.35f + 0.65f * std::max(glm::dot(n, light), 0.0f);
-        const glm::vec3 lit = glm::clamp(colour * shade, 0.0f, 1.0f);
-        const Rgb rgb{static_cast<uint8_t>(lit.r * 255.0f), static_cast<uint8_t>(lit.g * 255.0f), static_cast<uint8_t>(lit.b * 255.0f)};
-        canvas.FillQuad(screen(view(centre + face.corners[0])), screen(view(centre + face.corners[1])), screen(view(centre + face.corners[2])),
-                        screen(view(centre + face.corners[3])), rgb);
-    }
-}
-
-// Several boxes as one model, drawn far to near so the near hide the far.
-struct ModelBox
-{
-    glm::vec3 centre;
-    glm::vec3 size;
-    glm::vec3 colour;
-};
-
-void SpinModel(ScreenCanvas& canvas, const glm::vec2& at, float scale, float turn, std::vector<ModelBox> boxes)
-{
-    const float c = std::cos(turn);
-    const float s = std::sin(turn);
-    std::sort(boxes.begin(), boxes.end(), [&](const ModelBox& a, const ModelBox& b) { return a.centre.x * s + a.centre.z * c < b.centre.x * s + b.centre.z * c; });
-    for (const ModelBox& box : boxes)
-    {
-        SpinBox(canvas, at, scale, turn, box.centre, box.size, box.colour);
-    }
-}
-
-} // namespace
-
 bool ShipTerminal::Fabricates(const std::string& resource, int tier, std::string& stock, int& count)
 {
     // (Tier 1: cells and flares; 2: medical kits; 3: rounds.)
@@ -123,6 +53,8 @@ const Rgb kRed{240, 92, 72};
 constexpr int kListX0 = 14;
 constexpr int kListX1 = 296;
 constexpr int kTop = 80;
+// How many of the big letters fit beside a page's picture.
+constexpr int kBeside = 18;
 constexpr int kRowHigh = 40;
 constexpr int kDetailX0 = 312;
 constexpr int kDetailX1 = ShipTerminal::kWide - 14;
@@ -361,6 +293,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 {
     using Status = CampaignState::Contract::Status;
     m_buttons.clear();
+    m_pictureComing = false;
     const View view = Clamped(campaign, shown);
     const auto over = [&](int x0, int y0, int x1, int y1) { return hoverX >= x0 && hoverX <= x1 && hoverY >= y0 && hoverY <= y1; };
     const auto box = [&](int x0, int y0, int x1, int y1, Rgb colour)
@@ -472,10 +405,10 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         text(kDetailX0 + 14, y, name, kDim, 1);
         y += 12;
     };
-    const auto lines = [&](const std::string& body, Rgb colour, int most)
+    const auto lines = [&](const std::string& body, Rgb colour, int most, bool beside = false)
     {
         int n = 0;
-        for (const std::string& line : Wrap(Up(body), letters))
+        for (const std::string& line : Wrap(Up(body), beside ? kBeside : letters))
         {
             if (n++ >= most)
             {
@@ -516,6 +449,21 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         fill(kDetailX0, kTop, kDetailX1, kBottom, kPanel);
         box(kDetailX0, kTop, kDetailX1, kBottom, kFaint);
     };
+    // What the page is about, turning, at the foot of the details on the right, under the words that run the whole way across (drawn
+    // where they end): what is written after it keeps to its left (kBeside letters).
+    const auto picture = [&](const std::string& what)
+    {
+        const ScreenModel* model = words.picture ? words.picture(what) : nullptr;
+        if (model == nullptr || model->Empty())
+        {
+            return;
+        }
+        const int top = std::max(y + 8, kTop + 130);
+        const int left = kDetailX0 + 14 + kBeside * 12 + 6;
+        fill(left, top, kDetailX1 - 12, kBottom - 54, Rgb{9, 14, 17});
+        box(left, top, kDetailX1 - 12, kBottom - 54, kFaint);
+        m_pictureComing = !model->Draw(canvas, left + 3, top + 3, kDetailX1 - 15, kBottom - 57, static_cast<float>(words.seconds) * 0.7f + 0.6f);
+    };
     const auto action = [&](const std::string& label, Press press)
     { button(kDetailX0 + 14, kBottom - 46, kDetailX1 - 14, kBottom - 12, label, press, true); };
     const auto note = [&](const std::string& line, Rgb colour)
@@ -549,6 +497,14 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         heading(Up(words.area(c.system, c.body, c.region)));
         text(kDetailX0 + 14, y, Up(words.world(c.system, c.body)), kDim, 1);
         y += 14;
+        // (How many are in hand, of as many as may be -- once there may be more than one. The first ones, set and one at a time, say nothing
+        // of being so: you, 2026-12-14.)
+        const int taken = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const CampaignState::Contract* other) { return other->status == Status::Accepted; }));
+        if (words.atOnce > 1 && !c.Closed())
+        {
+            text(kDetailX0 + 14, y, std::to_string(taken) + " OF " + std::to_string(words.atOnce) + " TAKEN ON", taken >= words.atOnce ? kAmber : kDim, 1);
+            y += 12;
+        }
         section("WANTED");
         lines(words.wanted(c.kind), kText, 4);
         if (const std::string read = words.read(c.system, c.body, c.region); !read.empty())
@@ -568,17 +524,46 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         {
             note("FAILED - NOT PAID", kRed);
         }
-        else if (words.plotted(c.system, c.body, c.region))
-        {
-            note(c.status == Status::Accepted ? "TAKEN ON - COURSE PLOTTED" : "COURSE PLOTTED", kAmber);
-        }
         else if (c.status == Status::Offered)
         {
-            action("TAKE ON AND PLOT COURSE", {Press::Kind::Accept, static_cast<int>(c.id)});
+            // (On offer it can be taken on wherever the course is plotted to.)
+            if (taken >= words.atOnce)
+            {
+                note(words.atOnce == 1 ? "ANOTHER IS TAKEN ON" : std::to_string(taken) + " TAKEN ON ALREADY", kAmber);
+            }
+            else
+            {
+                action("TAKE ON AND PLOT COURSE", {Press::Kind::Accept, static_cast<int>(c.id)});
+            }
         }
         else
         {
-            action("PLOT COURSE", {Press::Kind::Plot, static_cast<int>(c.id)});
+            // In hand: its course, and (but for a starter one) giving it up.
+            const bool plotted = words.plotted(c.system, c.body, c.region);
+            if (c.set >= 0)
+            {
+                if (plotted)
+                {
+                    note("TAKEN ON - COURSE PLOTTED", kAmber);
+                }
+                else
+                {
+                    action("PLOT COURSE", {Press::Kind::Plot, static_cast<int>(c.id)});
+                }
+            }
+            else
+            {
+                const int split = kDetailX1 - 14 - 118;
+                if (plotted)
+                {
+                    text(kDetailX0 + 14, kBottom - 36, "COURSE PLOTTED", kAmber, 2);
+                }
+                else
+                {
+                    button(kDetailX0 + 14, kBottom - 46, split - 8, kBottom - 12, "PLOT COURSE", {Press::Kind::Plot, static_cast<int>(c.id)}, true);
+                }
+                button(split, kBottom - 46, kDetailX1 - 14, kBottom - 12, "GIVE UP", {Press::Kind::GiveUp, static_cast<int>(c.id)}, false);
+            }
         }
         break;
     }
@@ -719,26 +704,11 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         details();
         const ArmouryRules::Good& good = goods[static_cast<size_t>(view.selected)];
         heading(Up(name(good)));
-        // What it is, turning, at the panel's right.
-        {
-            glm::vec3 size{0.2f};
-            glm::vec3 colour{0.6f};
-            const bool rounds = good.key.rfind("ammo:", 0) == 0;
-            if (rounds || !words.stockLook || !words.stockLook(good.key, size, colour))
-            {
-                size = {0.3f, 0.16f, 0.18f};
-                colour = {0.45f, 0.42f, 0.28f};
-            }
-            const float biggest = std::max({size.x, size.y, size.z, 0.01f});
-            canvas.Box(kDetailX1 - 182.0f, kBottom - 190.0f, kDetailX1 - 12.0f, kBottom - 56.0f, kFaint);
-            SpinBox(canvas, {kDetailX1 - 97.0f, kBottom - 120.0f}, 70.0f / biggest, static_cast<float>(words.seconds) * 0.8f, glm::vec3(0.0f), size,
-                    glm::clamp(colour * 1.3f, 0.0f, 1.0f));
-        }
+        lines("Drawn at the loadout locker. Out of the armoury until handed back; used up or left on a site, gone.", kDim, 3);
+        picture("good:" + good.key);
         section("IN THE ARMOURY");
         text(kDetailX0 + 14, y, std::to_string(held(good.key)), held(good.key) > 0 ? kText : kRed, 2);
         y += 18;
-        section("DRAWN AT THE LOADOUT LOCKER");
-        lines("Out of the armoury until handed back. Used up or left on a site: gone.", kDim, 3);
         if (words.outpost.empty())
         {
             note("BOUGHT AT AN OUTPOST", kDim);
@@ -787,43 +757,19 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         details();
         const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(view.selected)];
         const int tier = campaign.Upgrade(upgrade.key);
-        // What it goes on, turning, at the panel's foot on the right: the ship (or for the crew's, a suit), the part it upgrades lit.
-        {
-            const std::string& k = upgrade.key;
-            const bool crew = k == "webbing" || k == "lamp_head" || k == "lamp_cell" || k == "plating" || k == "insulation" || k == "seals" || k == "tracker" || k == "motion";
-            const glm::vec3 base{0.3f, 0.42f, 0.5f};
-            const glm::vec3 lit{1.0f, 0.62f, 0.2f};
-            const auto part = [&](bool on) { return on ? lit : base; };
-            std::vector<ModelBox> model;
-            if (crew)
-            {
-                model = {{{0.0f, -0.55f, 0.0f}, {0.5f, 0.9f, 0.3f}, base},                      // legs
-                         {{0.0f, 0.3f, 0.0f}, {0.62f, 0.8f, 0.36f}, part(k == "webbing" || k == "plating" || k == "insulation" || k == "seals")}, // torso, and what is worn on it
-                         {{0.0f, 0.95f, 0.02f}, {0.36f, 0.4f, 0.36f}, part(k == "lamp_head")},   // helmet and its lamp
-                         {{0.0f, 0.35f, -0.3f}, {0.46f, 0.6f, 0.24f}, part(k == "lamp_cell")},     // pack
-                         {{0.42f, 0.25f, 0.18f}, {0.16f, 0.2f, 0.28f}, part(k == "tracker" || k == "motion")}}; // a device held
-            }
-            else
-            {
-                model = {{{0.0f, 0.0f, 0.0f}, {0.8f, 0.6f, 2.2f}, part(k == "hold")},                         // hull and hold
-                         {{0.0f, 0.12f, 1.35f}, {0.6f, 0.4f, 0.6f}, part(k == "medbay" || k == "fabricator")},  // forward section
-                         {{0.0f, 0.05f, -1.35f}, {0.7f, 0.5f, 0.5f}, part(k == "travel")},                      // drive
-                         {{0.0f, 0.5f, 0.6f}, {0.12f, 0.5f, 0.12f}, part(k == "sensors")},                     // mast
-                         {{0.0f, -0.42f, 0.2f}, {0.5f, 0.24f, 0.9f}, part(k == "shuttle" || k == "locker")}};  // shuttle under
-            }
-            canvas.Box(kDetailX1 - 182.0f, kBottom - 190.0f, kDetailX1 - 12.0f, kBottom - 56.0f, kFaint);
-            SpinModel(canvas, {kDetailX1 - 97.0f, kBottom - 118.0f}, crew ? 50.0f : 44.0f, static_cast<float>(words.seconds) * 0.6f + 0.8f, model);
-        }
+        const std::string turning = "upgrade:" + upgrade.key + ":" + std::to_string(std::min(tier + 1, static_cast<int>(upgrade.tiers.size())));
         heading(Up(upgrade.name) + "  TIER " + std::to_string(tier));
-        lines(upgrade.blurb, kDim, 2);
+        lines(upgrade.blurb, kDim, 3);
         if (tier >= static_cast<int>(upgrade.tiers.size()))
         {
+            picture(turning);
             note("FULLY UPGRADED", kGreen);
             break;
         }
         const ArmouryRules::Tier& next = upgrade.tiers[static_cast<size_t>(tier)];
         section("NEXT TIER");
         lines(next.says, kText, 2);
+        picture(turning);
         section("TAKES");
         text(kDetailX0 + 14, y, std::to_string(next.cost) + " CREDITS", campaign.credits >= next.cost ? kText : kRed, 2);
         y += 18;
@@ -831,15 +777,16 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         {
             const auto it = campaign.cargo.find(key);
             const int have = it == campaign.cargo.end() ? 0 : it->second;
+            // (How many are in the hold, of how many it takes.)
             const std::string what = words.resourceName ? words.resourceName(key) : key;
-            text(kDetailX0 + 14, y, Fit(Up(std::to_string(count) + " " + what + " (HOLD " + std::to_string(have) + ")"), letters), have >= count ? kText : kRed, 2);
+            text(kDetailX0 + 14, y, Fit(Up(std::to_string(have) + "/" + std::to_string(count) + " " + what), kBeside), have >= count ? kText : kRed, 2);
             y += 18;
         }
         if (!next.part.empty())
         {
             const ArmouryRules::Part* part = m_armoury->FindPart(next.part);
             const int have = campaign.Components(next.part);
-            text(kDetailX0 + 14, y, Fit(Up("A " + (part != nullptr ? part->name : next.part) + " (HAVE " + std::to_string(have) + ")"), letters),
+            text(kDetailX0 + 14, y, Fit(Up(std::to_string(have) + "/1 " + (part != nullptr ? part->name : next.part)), kBeside),
                  have > 0 ? kText : kRed, 2);
             y += 18;
         }
@@ -885,6 +832,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         text(kDetailX0 + 14, y, Fit(Up(ship.maker), letters * 2), kDim, 1);
         y += 14;
         lines(ship.summary, kText, 6);
+        picture("ship:" + ship.id);
         section("SLOTS FOR MODULES");
         text(kDetailX0 + 14, y, std::to_string(ship.slots), kText, 2);
         y += 18;
@@ -895,10 +843,16 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         section("PRICE");
         text(kDetailX0 + 14, y,
-             std::to_string(ship.price) + (tradeIn > 0 ? " LESS " + std::to_string(tradeIn) + " TRADE-IN" : std::string()), kText, 2);
+             std::to_string(ship.price), kText, 2);
         y += 18;
+        if (tradeIn > 0)
+        {
+            section("LESS YOUR SHIP TRADED IN");
+            text(kDetailX0 + 14, y, std::to_string(tradeIn), kText, 2);
+            y += 18;
+        }
         section("REFITS AND MODULES");
-        lines("Every refit goes into her, and every module she has room for.", kDim, 2);
+        text(kDetailX0 + 14, y, "GO INTO HER WITH YOU", kDim, 1);
         if (words.outpost.empty())
         {
             note("BOUGHT AT AN OUTPOST", kDim);
@@ -944,6 +898,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         {
             heading("SLOT " + std::to_string(view.selected + 1) + ": " + Up(module->name));
             lines(module->blurb, kDim, 3);
+            picture("module:" + module->key);
             const std::string why = Armoury::CannotRemove(campaign, *m_armoury, view.selected);
             if (words.outpost.empty())
             {

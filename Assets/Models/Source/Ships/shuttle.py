@@ -24,6 +24,7 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import door_control  # noqa: E402
 import shiplib as s  # noqa: E402
 
 s.reset()
@@ -399,20 +400,19 @@ for x in (-0.9, 0.9):
     box("tie_rail", (x - 0.04, DECK, -2.7), (x + 0.04, DECK + 0.015, STERN - 0.1), bare)
 
 # --- The door controls: inside by the ramp, and outside on the stern beside it ----------------------------------------------------
-# Each a small housing with a lit lamp the game colours (fx_door_lamp_N) and a big button: only the button works the ramp (you,
-# 2026-12-08), never the ramp itself.
-def control(i, centre, yaw):
-    turned("door_panel", centre, (0.24, 0.34, 0.05), yaw, casing, bevel=0.01)
-    t = math.radians(yaw)
-    out = (math.sin(t), 0.0, -math.cos(t))  # its face: the way yaw faces (0: -z, 90: +x)
-    at = lambda d, up=0.0: (centre[0] + out[0] * d, centre[1] + up, centre[2] + out[2] * d)  # noqa: E731
-    turned("fx_door_lamp_%d" % i, at(0.03, 0.1), (0.14, 0.05, 0.012), yaw, amber)
-    turned("door_button", at(0.035, -0.04), (0.1, 0.1, 0.02), yaw, hazard_y)
-    boxpart("door_control_%d" % i, at(0.02), (0.24, 0.34, 0.06), yaw=yaw, hidden=True)
+# The same control the ships' ways in have (door_control.py), flat on the wall: only it works the ramp (you, 2026-12-08), never the ramp
+# itself.
+control_metal = door_control.materials()
 
 
-control(0, (-half_at(2.0, 1.45) + 0.03, 1.45, 2.0), 90.0)
-control(1, (-1.97, 1.45, STERN + 0.025), 180.0)
+def control(i, at, yaw):
+    door_control.build(at, yaw, "_%d" % i, control_metal)
+    out = math.radians(yaw)
+    boxpart("door_control_%d" % i, (at[0] - math.sin(out) * 0.035, at[1], at[2] + math.cos(out) * 0.035), (0.21, 0.36, 0.07), yaw=yaw, hidden=True)
+
+
+control(0, (-half_at(2.0, 1.45), 1.45, 2.0), -90.0)
+control(1, (-1.97, 1.45, STERN), 0.0)
 
 # --- The ramp: hinged at its foot behind the stern, modelled shut (Vehicles.cpp swings it down open) ----------------------------
 hz = HINGE[2]

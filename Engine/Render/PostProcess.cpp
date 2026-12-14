@@ -60,6 +60,7 @@ bool PostProcess::Init(ShaderLibrary& shaders)
     m_uFire = bgfx::createUniform("u_postFire", bgfx::UniformType::Vec4);
     m_uVisor = bgfx::createUniform("u_postVisor", bgfx::UniformType::Vec4);
     m_uVisorTint = bgfx::createUniform("u_postVisorTint", bgfx::UniformType::Vec4);
+    m_uVisorMove = bgfx::createUniform("u_postVisorMove", bgfx::UniformType::Vec4);
     m_uTone = bgfx::createUniform("u_postTone", bgfx::UniformType::Vec4);
     m_uLens = bgfx::createUniform("u_postLens", bgfx::UniformType::Vec4);
     m_uMood = bgfx::createUniform("u_postMood", bgfx::UniformType::Vec4);
@@ -252,7 +253,8 @@ bgfx::FrameBufferHandle PostProcess::Prepare(int width, int height, int msaa)
     {
         const bgfx::TextureFormat::Enum format =
             (bgfx::getCaps()->formats[bgfx::TextureFormat::R8] & BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER) != 0 ? bgfx::TextureFormat::R8 : bgfx::TextureFormat::RGBA8;
-        m_aoColor = bgfx::createTexture2D(w, h, false, 1, format, BGFX_TEXTURE_RT | sampling | BGFX_SAMPLER_POINT);
+        m_aoColor = bgfx::createTexture2D(static_cast<uint16_t>((width + 1) / 2), static_cast<uint16_t>((height + 1) / 2), false, 1, bgfx::TextureFormat::RG16F,
+                                          BGFX_TEXTURE_RT | sampling | BGFX_SAMPLER_POINT);
         m_ao = bgfx::createFrameBuffer(1, &m_aoColor, true);
         m_aoBlurColor = bgfx::createTexture2D(w, h, false, 1, format, BGFX_TEXTURE_RT | sampling);
         m_aoBlur = bgfx::createFrameBuffer(1, &m_aoBlurColor, true);
@@ -402,7 +404,8 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         {
             const bgfx::ViewId at = static_cast<bgfx::ViewId>(Renderer::kViewOcclusionFirst + pass);
             bgfx::setViewFrameBuffer(at, pass == 0 ? m_ao : m_aoBlur);
-            bgfx::setViewRect(at, 0, 0, static_cast<uint16_t>(m_width), static_cast<uint16_t>(m_height));
+            // (The first at half the size each way: fs_post_ao.)
+            bgfx::setViewRect(at, 0, 0, static_cast<uint16_t>(pass == 0 ? (m_width + 1) / 2 : m_width), static_cast<uint16_t>(pass == 0 ? (m_height + 1) / 2 : m_height));
             bgfx::setViewClear(at, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
             bgfx::setUniform(m_uFlip, flip);
             texel(m_width, m_height);
@@ -527,6 +530,8 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
     const float visorTint[4] = {s.visorTint.x, s.visorTint.y, s.visorTint.z, std::clamp(s.visorTint.w, 0.0f, 1.0f)};
     bgfx::setUniform(m_uVisor, visor);
     bgfx::setUniform(m_uVisorTint, visorTint);
+    const float visorMove[4] = {s.visorShift.x, s.visorShift.y, std::clamp(s.visorWear, 0.0f, 1.0f), 1.0f / std::clamp(s.visorView, 0.5f, 1.5f)};
+    bgfx::setUniform(m_uVisorMove, visorMove);
     if (fire && !air && !clouds)
     {
         const glm::mat4 inverse = glm::inverse(s.projection);

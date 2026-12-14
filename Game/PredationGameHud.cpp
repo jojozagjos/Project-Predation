@@ -332,84 +332,6 @@ void PredationGame::DrawPlayerPanel()
     }
 }
 
-void PredationGame::DrawCondition()
-{
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
-    // What shape the player is in, bottom left. Two bars and no numbers: how hurt you are and how
-    // much running is left are things to glance at, and a number invites arithmetic in a game that
-    // is meant to be making you panic.
-    const float left = viewport->Pos.x + 26.0f;
-    const float bottom = viewport->Pos.y + viewport->Size.y - 26.0f;
-    constexpr float kWidth = 168.0f;
-    constexpr float kHeight = 7.0f;
-    constexpr float kGap = 9.0f;
-
-    const auto bar = [&](float y, float fill, ImU32 colour)
-    {
-        const ImVec2 from{left, y};
-        const ImVec2 to{left + kWidth, y + kHeight};
-        draw->AddRectFilled(from, to, IM_COL32(14, 16, 20, 150), 2.0f);
-        if (fill > 0.0f)
-        {
-            draw->AddRectFilled(from, {left + kWidth * std::clamp(fill, 0.0f, 1.0f), to.y}, colour, 2.0f);
-        }
-        draw->AddRect(from, to, IM_COL32(120, 126, 138, 130), 2.0f);
-    };
-
-    const PlayerState& state = m_player.State();
-    const float health = std::clamp(state.health / 100.0f, 0.0f, 1.0f);
-    // Reddens as it empties, so the colour says the same thing as the length.
-    const ImU32 healthColour = health > 0.6f   ? IM_COL32(150, 190, 160, 220)
-                               : health > 0.3f ? IM_COL32(210, 180, 110, 225)
-                                               : IM_COL32(205, 90, 80, 235);
-    bar(bottom - kHeight, health, healthColour);
-
-    // Each further bar over the last one shown, only while it is worth the space.
-    float y = bottom - kHeight;
-    const auto next = [&]() { return y -= kHeight + kGap; };
-    // Stamina is only worth the space when it is not full, or when it has run out, which is exactly
-    // when the player needs to know about it.
-    if (state.stamina < 0.999f)
-    {
-        const ImU32 staminaColour =
-            state.winded ? IM_COL32(200, 120, 90, 220) : IM_COL32(140, 165, 195, 200);
-        bar(next(), state.stamina, staminaColour);
-    }
-    // The torch's cell, while it is on and whenever it is getting low.
-    if (m_torchOn || m_torchCharge < 0.5f)
-    {
-        const ImU32 torchColour = m_torchCharge > 0.2f ? IM_COL32(215, 200, 130, 200) : IM_COL32(215, 120, 80, 225);
-        bar(next(), m_torchCharge, torchColour);
-    }
-    // The suit's readings while something is wrong (Suit), each with what it is beside it: its air, torn or short; how far the cold or
-    // the heat has got into it; the radiation it has let through.
-    const auto found = m_suits.find(LocalPlayerId());
-    if (found != m_suits.end() && state.alive)
-    {
-        const SuitState& suit = found->second;
-        const auto reading = [&](const char* text, float fill, ImU32 colour)
-        {
-            const float at = next();
-            bar(at, fill, colour);
-            draw->AddText({left + kWidth + 8.0f, at - 4.0f}, colour, text);
-        };
-        const ImU32 bad = IM_COL32(215, 110, 90, 230);
-        if (suit.air < 0.999f || (suit.breach > 0.04f && !m_suitOutside.breathable && !m_suitOutside.sheltered))
-        {
-            reading("AIR", suit.air, suit.air > 0.4f ? IM_COL32(150, 200, 220, 210) : bad);
-        }
-        if (std::abs(suit.warmth) > 0.5f)
-        {
-            reading(suit.warmth < 0.0f ? "COLD" : "HEAT", std::abs(suit.warmth), std::abs(suit.warmth) > 0.8f ? bad : suit.warmth < 0.0f ? IM_COL32(130, 170, 230, 215) : IM_COL32(230, 150, 90, 215));
-        }
-        if (suit.dose > 0.15f)
-        {
-            reading("DOSE", suit.dose, suit.dose < 0.6f ? IM_COL32(190, 210, 110, 210) : bad);
-        }
-    }
-}
-
 void PredationGame::DrawHud()
 {
     // At the suit locker, only its own screen.
@@ -707,58 +629,11 @@ void PredationGame::DrawHud()
         m_promptEntity = Entity{};
     }
 
-    // Hotbar: one icon per slot, with the selected one picked out and stack counts in the corner.
-    constexpr float kSlotSize = 46.0f;
-    constexpr float kSlotGap = 6.0f;
-
-    ImGui::SetNextWindowPos({centre.x, viewport->Pos.y + viewport->Size.y - 16.0f}, ImGuiCond_Always,
-                            {0.5f, 1.0f});
-    ImGui::SetNextWindowBgAlpha(0.0f);
-    // Dead, what they carried is on the floor where they fell, and so is the bar that showed it.
+    // The belt (PredationGameSuitHud.cpp). Dead, what they carried is on the floor where they fell, and so is what showed it.
     const bool showHands = m_player.State().alive;
-    if (showHands && ImGui::Begin("##Hotbar", nullptr, kHudFlags))
-    {
-        ImDrawList* list = ImGui::GetWindowDrawList();
-        for (int i = 0; i < m_inventory.SlotCount(); ++i)
-        {
-            if (i > 0)
-            {
-                ImGui::SameLine(0.0f, kSlotGap);
-            }
-
-            const Inventory::Slot& slot = m_inventory.At(i);
-            const bool selected = i == m_inventory.SelectedSlot();
-            const ImVec2 origin = ImGui::GetCursorScreenPos();
-
-            list->AddRectFilled(origin, {origin.x + kSlotSize, origin.y + kSlotSize},
-                                IM_COL32(18, 20, 26, selected ? 190 : 130), 4.0f);
-            list->AddRect(origin, {origin.x + kSlotSize, origin.y + kSlotSize},
-                          selected ? IM_COL32(235, 205, 130, 235) : IM_COL32(120, 124, 134, 150), 4.0f,
-                          0, selected ? 2.0f : 1.0f);
-
-            if (const ItemDefinition* definition = m_items.Get(slot.item); definition != nullptr)
-            {
-                DrawItemIcon(slot.item, kSlotSize);
-                if (slot.count > 1)
-                {
-                    const std::string count = std::to_string(slot.count);
-                    list->AddText({origin.x + kSlotSize - 6.0f - ImGui::CalcTextSize(count.c_str()).x,
-                                   origin.y + kSlotSize - 17.0f},
-                                  IM_COL32(240, 240, 245, 235), count.c_str());
-                }
-            }
-
-            const std::string number = std::to_string(i + 1);
-            list->AddText({origin.x + 4.0f, origin.y + 2.0f},
-                          selected ? IM_COL32(235, 205, 130, 220) : IM_COL32(150, 154, 164, 170),
-                          number.c_str());
-
-            ImGui::Dummy({kSlotSize, kSlotSize});
-        }
-    }
     if (showHands)
     {
-        ImGui::End();
+        DrawBelt();
     }
 
     // What has just been picked out of the bar, named over it for a moment and fading: the bar is pictures, and a
@@ -781,7 +656,7 @@ void PredationGame::DrawHud()
             ImFont* font = ImGui::GetFont();
             const float size = ImGui::GetFontSize() * 1.15f;
             const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, named->name.c_str());
-            const ImVec2 at{centre.x - extent.x * 0.5f, viewport->Pos.y + viewport->Size.y - 16.0f - kSlotSize - 12.0f - extent.y};
+            const ImVec2 at{centre.x - extent.x * 0.5f, BeltTop() - extent.y};
             const OverlayLayer layer("##named");
             ImDrawList* nameList = layer.Draw();
             nameList->AddText(font, size, {at.x + 1.5f, at.y + 1.5f}, IM_COL32(0, 0, 0, static_cast<int>(200 * fade)), named->name.c_str());
@@ -796,29 +671,10 @@ void PredationGame::DrawHud()
         DrawCondition();
     }
 
-    // Ammunition, bottom right, away from the hotbar. Reads magazine over reserve, the way a
-    // shooter always has, and says so plainly while the magazine is out.
+    // What is in the weapon in hand, bottom right.
     if (const WeaponDefinition* weapon = EquippedWeapon())
     {
-        ImGui::SetNextWindowPos({viewport->Pos.x + viewport->Size.x - 24.0f,
-                                 viewport->Pos.y + viewport->Size.y - 20.0f},
-                                ImGuiCond_Always, {1.0f, 1.0f});
-        ImGui::SetNextWindowBgAlpha(0.0f);
-        if (ImGui::Begin("##Ammo", nullptr, kHudFlags))
-        {
-            if (m_weapon.IsReloading())
-            {
-                ImGui::TextColored({0.85f, 0.80f, 0.55f, 1.0f}, "Reloading");
-            }
-            else
-            {
-                const ImVec4 colour = m_weapon.rounds == 0 ? ImVec4(0.88f, 0.42f, 0.38f, 1.0f)
-                                                           : ImVec4(0.90f, 0.91f, 0.94f, 1.0f);
-                ImGui::TextColored(colour, "%d / %d", m_weapon.rounds, m_weapon.reserve);
-            }
-            ImGui::TextDisabled("%s  %s", weapon->name.c_str(), FireModeName(weapon->mode));
-        }
-        ImGui::End();
+        DrawRounds(*weapon);
     }
 
     DrawDroneHud();

@@ -55,6 +55,7 @@ namespace Shuttle
 inline constexpr const char* kDoorsClip = "doors";
 inline constexpr float kRampShut = 2.5f;
 inline constexpr float kRampOpen = 104.364f;  // degrees it swings down from shut (shuttle.py: RAMP_OPEN)
+inline constexpr glm::vec3 kRampSlab{3.4f, 2.62f, 0.09f}; // the ramp, from its hinge up as it is shut
 inline constexpr int kDoorControls = 2;       // door_control_0 inside by the ramp, _1 outside (the ramp itself: nothing drawn)
 } // namespace Shuttle
 

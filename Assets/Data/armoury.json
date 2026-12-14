@@ -65,7 +65,7 @@
     {
       "key": "tracker",
       "name": "Tracker",
-      "blurb": "The objective tracker's screen: every place the mission wants that the crew knows of, not only the next.",
+      "blurb": "The objective tracker's screen: every place the mission wants, not only the next.",
       "tiers": [
         {"cost": 1100, "cargo": {"res_copper": 2, "res_crystal": 1}, "says": "Shows every known place the mission wants, the next brightest."}
       ]
@@ -152,7 +152,7 @@
     {
       "key": "motion",
       "name": "Motion tracker",
-      "blurb": "A new tool for the crew: it pulses and shows what moves ahead of whoever holds it. Its pulse is heard.",
+      "blurb": "A hand tool: it pulses and shows what moves ahead of you. Its pulse can be heard.",
       "tiers": [
         {"cost": 1400, "cargo": {"res_copper": 3, "res_crystal": 2}, "says": "Two motion trackers in the armoury."}
       ]
@@ -160,9 +160,9 @@
     {
       "key": "locker",
       "name": "Shuttle locker",
-      "blurb": "A locker in the shuttle's cabin: the armoury's kit to hand on a site, to restock without going back to the ship.",
+      "blurb": "A locker in the shuttle's cabin: the armoury's kit to hand on a site.",
       "tiers": [
-        {"cost": 1900, "cargo": {"res_iron": 4, "res_copper": 2}, "says": "Aboard the shuttle on a site, your kit can be changed from the armoury (TAB, then SHUTTLE LOCKER)."}
+        {"cost": 1900, "cargo": {"res_iron": 4, "res_copper": 2}, "says": "Change your kit aboard the shuttle (TAB, then SHUTTLE LOCKER)."}
       ]
     },
     {

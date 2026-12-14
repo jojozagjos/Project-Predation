@@ -20,6 +20,7 @@ uniform vec4 u_postFire;     // x = how hard the air burns round the craft (0: n
 uniform vec4 u_postFlip;  // x = 1 when the picture's first row is its bottom; y = 1 to smooth its edges (FXAA)
 uniform vec4 u_postVisor;     // through a helmet's visor: x = how dark its rim is (0: no helmet on), y = frost on it, z = breath misting it
 uniform vec4 u_postVisorTint; // rgb = the glass's colour, w = how much of it there is
+uniform vec4 u_postVisorMove; // xy = how far the helmet has shifted across the view, lagging behind the head; z = how worn its glass is, w = one over how wide its opening is
 uniform mat4 u_aoInvProj; // the picture's projection, back
 uniform mat4 u_airView;
 uniform vec4 u_aoFog;     // x = where the fog starts, y = where it is all fog (metres from the eye): as the scene's
@@ -136,6 +137,13 @@ void main()
 			}
 		}
 		uv -= bend;
+	}
+	// (Through a visor, bent a little towards its edges, where the glass curves away round the head.)
+	if (u_postVisor.x > 0.0)
+	{
+		vec2 off = uv * 2.0 - vec2_splat(1.0);
+		off *= off;
+		uv = vec2_splat(0.5) + (uv - vec2_splat(0.5)) * (1.0 - 0.014 * dot(off * off, vec2_splat(1.0)) * u_postVisor.x);
 	}
 	vec2 fromMiddle = uv - vec2_splat(0.5);
 	float edge = dot(fromMiddle, fromMiddle) * 2.0; // 0 in the middle, 1 in the corners
@@ -488,21 +496,44 @@ void main()
 	color *= 1.0 - clamp(edge, 0.0, 1.0) * clamp(vignette, 0.0, 0.95);
 	color += vec3(0.045, 0.0, 0.0) * fear * clamp(edge * 1.5 - 0.4, 0.0, 1.0);
 
-	// Through the visor: the glass's tint, what is on it, and the helmet's rim just in sight at the edge. Frost grows in from the rim in
-	// feathers; breath mists it from below and at the edges, clearing towards the middle. Both lit as the picture round them is, so a
-	// dark room's frost is dark.
+	// Through the visor (you, 2026-12-13: more realistic -- it was a dark round edge and a tint). The glass: its colour, deeper towards the
+	// edge where it is looked through aslant; what light does on it -- hairline scratches, dust and a smear or two, seen only where
+	// something bright is behind them; and the inside of it, the bright parts of the view faintly back to front. Round it the helmet: the
+	// rubber its glass sits in and the dark padding past that, so near the eye they are only soft shapes, taking a little of the light
+	// beside them, and shifting a little as the head turns. Frost grows in from the rim in feathers; breath mists it from below and at the
+	// edges, clearing towards the middle. All of it lit as the picture round it is, so a dark room's is dark.
 	if (u_postVisor.x > 0.0)
 	{
-		color *= mix(vec3_splat(1.0), u_postVisorTint.rgb, u_postVisorTint.w);
 		float wide = u_postTexel.z / max(u_postTexel.w, 1.0);
 		float up = u_postFlip.x > 0.5 ? uv.y : 1.0 - uv.y;
-		vec2 q = vec2(uv.x * 2.0 - 1.0, up * 2.0 - 1.0);
-		// (How near the rim: 1 at it, all the way round -- squarer than round, as a visor is.)
-		vec2 r4 = q * q;
-		r4 *= r4;
-		float near = sqrt(sqrt(r4.x * 0.92 + r4.y * 0.9));
+		vec2 q = vec2(uv.x * 2.0 - 1.0, up * 2.0 - 1.0) - u_postVisorMove.xy;
+		// (How near the rim: 1 at it. Wide and square across the brow, its lower corners drawn in round the cheeks, a little lower at the
+		// nose than beside it.)
+		vec2 far = abs(q) / vec2(1.0, q.y > 0.0 ? 0.985 + 0.02 * (1.0 - q.x * q.x) : 1.0);
+		float square = mix(4.2, 8.0, smoothstep(-0.35, 0.35, q.y));
+		float near = pow(pow(far.x, square) + pow(far.y, square), 1.0 / square) * u_postVisorMove.w;
 		vec3 round = texture2D(s_bloom, uv).rgb * 2.0 + (u_postAdapt.y > 0.0 ? vec3_splat(exp(texture2D(s_adapt, vec2_splat(0.5)).r)) : vec3_splat(u_postAdapt.x));
 		vec3 lit = pow(clamp(round * max(u_postTone.x, 0.0), 0.0, 1.0), vec3_splat(1.0 / 2.2));
+		float slant = near * near * near;
+		color *= mix(vec3_splat(1.0), u_postVisorTint.rgb, min(u_postVisorTint.w * (0.85 + 0.55 * slant), 1.0));
+		// What is bright there, and what is bright on the other side of the view, as the glass has it: soft.
+		vec3 bright = texture2D(s_bloom, uv).rgb * max(u_postTone.x, 0.0);
+		vec3 back = texture2D(s_bloom, vec2(1.0 - uv.x, uv.y)).rgb * max(u_postTone.x, 0.0);
+		bright = bright / (vec3_splat(1.0) + bright);
+		back = back / (vec3_splat(1.0) + back);
+		vec2 g = vec2(q.x * wide, q.y);
+		// (Worked out only where there is light enough behind them to show them at all.)
+		BRANCH if (u_postVisorMove.z > 0.0 && max(bright.r, max(bright.g, bright.b)) > 0.012)
+		{
+			vec2 g1 = vec2(g.x * 0.94 + g.y * 0.34, g.y * 0.94 - g.x * 0.34);
+			vec2 g2 = vec2(g.x * 0.5 - g.y * 0.87, g.y * 0.5 + g.x * 0.87);
+			float hairs = smoothstep(0.8, 0.96, AirNoise(vec3(g1.x * 2.1, g1.y * 210.0, 4.7))) * smoothstep(0.5, 0.72, AirNoise(vec3(g1 * 3.1, 8.2))) +
+			              smoothstep(0.84, 0.97, AirNoise(vec3(g2.x * 2.6, g2.y * 190.0, 1.9))) * smoothstep(0.56, 0.75, AirNoise(vec3(g2 * 2.7, 2.6)));
+			float dust = smoothstep(0.82, 0.97, AirNoise(vec3(g * 105.0, 6.1))) * smoothstep(0.35, 0.8, AirNoise(vec3(g * 5.0, 3.3)));
+			float smear = smoothstep(0.45, 0.95, AirNoise(vec3(g1 * vec2(1.3, 4.2), 7.7))) * (0.6 + 0.4 * AirNoise(vec3(g1 * vec2(7.0, 60.0), 5.5)));
+			color += bright * (hairs * 0.2 + dust * 0.16 + smear * 0.07) * (0.35 + 0.65 * slant) * u_postVisorMove.z;
+		}
+		color += back * 0.1 * slant * (1.0 - clamp(color, 0.0, 1.0));
 		if (u_postVisor.y > 0.0)
 		{
 			vec2 p = vec2(uv.x * wide, up);
@@ -523,10 +554,25 @@ void main()
 			float mist = smoothstep(0.35, 1.15, near * 0.75 + (0.5 - up) * 0.5 + patches * 0.35) * u_postVisor.z;
 			color = mix(color, clamp(lit * 0.95 + vec3_splat(0.03), 0.0, 1.0), mist * 0.8);
 		}
-		float rim = smoothstep(0.985, 1.14, near);
-		// (A thin line of light along the inside of the rim, over the top, as a glass's edge has.)
-		color += lit * 0.05 * smoothstep(0.95, 0.985, near) * (1.0 - rim) * smoothstep(-0.2, 0.8, q.y) * u_postVisor.x;
-		color *= 1.0 - rim * 0.7 * u_postVisor.x;
+		// The helmet round it, out of focus: its rubber seal, a worn edge along it catching the light beside it, and the padding past it.
+		float from = near - 1.0;
+		// (Its shade on the glass just inside it.)
+		color *= 1.0 - 0.28 * smoothstep(-0.13, -0.01, from) * u_postVisor.x;
+		BRANCH if (from > -0.022)
+		{
+			vec3 beside = texture2DLod(s_bloom, vec2_splat(0.5) + (uv - vec2_splat(0.5)) * 0.86, 0.0).rgb * max(u_postTone.x, 0.0);
+			beside = pow(beside / (vec3_splat(1.0) + beside), vec3_splat(1.0 / 2.2));
+			// (The seal a rounded bead between the glass and the padding: lit along its top from the glass's side, dark in the crease behind it.)
+			float over = smoothstep(-0.022, 0.004, from) * u_postVisor.x;
+			float pad = AirNoise(vec3(g * 9.0, 2.4)) * 0.5 + AirNoise(vec3(g * 34.0, 5.8)) * 0.5;
+			float bead = clamp((from + 0.012) / 0.05, 0.0, 1.0);
+			float behind = smoothstep(0.034, 0.056, from);
+			vec3 shone = lit * 0.45 + beside * 0.55;
+			vec3 seal = vec3(0.012, 0.013, 0.014) + shone * (0.05 + 0.2 * exp(-pow((bead - 0.3) / 0.2, 2.0)));
+			vec3 lining = vec3(0.02, 0.021, 0.023) + shone * (0.05 + 0.09 * pad) * smoothstep(0.05, 0.1, from) * (1.0 - 0.6 * smoothstep(0.12, 0.4, from));
+			vec3 helmet = mix(seal, lining, behind) * (0.75 + 0.35 * clamp(-q.y, -1.0, 1.0));
+			color = mix(color, helmet, over);
+		}
 	}
 
 	// A red flash -- the moment something takes hold -- strongest at the edges.

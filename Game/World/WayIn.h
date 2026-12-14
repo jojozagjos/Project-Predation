@@ -43,6 +43,8 @@ struct WayIn
         std::vector<Solid> solids;
         // Where it is with the way in `open` this far (0 shut to 1 down).
         std::function<CinePose(float open)> at;
+        // The same, being drawn up (`shutting` 1) rather than let down (0): what drops and bounces going down is driven going up.
+        CinePose At(float open, float shutting) const;
         // Whether it shows, for a light: how far open, whether it is moving, and a clock to blink by. Always, when empty.
         std::function<bool(float open, bool moving, float clock)> lit;
     };

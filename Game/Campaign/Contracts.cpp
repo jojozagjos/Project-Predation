@@ -97,6 +97,7 @@ bool Rules::LoadFromFile(const std::filesystem::path& file, std::string* error)
         loaded.offerEvery[1] = std::max((*every)[1].get<float>(), loaded.offerEvery[0]);
     }
     loaded.maxOffered = std::max(root.value("max_offered", loaded.maxOffered), 1);
+    loaded.maxTaken = std::max(root.value("max_taken", loaded.maxTaken), 1);
     loaded.leadChance = std::clamp(root.value("lead_chance", loaded.leadChance), 0.0f, 1.0f);
     loaded.extraReward = std::max<int64_t>(root.value("extra_reward", loaded.extraReward), 0);
     loaded.markerReward = std::max<int64_t>(root.value("marker_reward", loaded.markerReward), 0);
@@ -149,10 +150,38 @@ CampaignState::Contract& Offer(CampaignState& campaign, uint64_t system, int bod
     return campaign.contracts.back();
 }
 
-bool Accept(CampaignState& campaign, uint32_t id)
+bool SetsDone(const CampaignState& campaign, const Rules& rules)
+{
+    return campaign.setContractsDone >= static_cast<int>(rules.set.size());
+}
+
+int AtOnce(const CampaignState& campaign, const Rules& rules)
+{
+    return SetsDone(campaign, rules) ? rules.maxTaken : 1;
+}
+
+int Taken(const CampaignState& campaign)
+{
+    return static_cast<int>(std::count_if(campaign.contracts.begin(), campaign.contracts.end(), [](const CampaignState::Contract& contract)
+                                          { return contract.status == CampaignState::Contract::Status::Accepted; }));
+}
+
+bool GiveUp(CampaignState& campaign, uint32_t id)
 {
     CampaignState::Contract* contract = campaign.FindContract(id);
-    if (contract == nullptr || contract->status != CampaignState::Contract::Status::Offered)
+    if (contract == nullptr || contract->status != CampaignState::Contract::Status::Accepted || contract->set >= 0)
+    {
+        return false;
+    }
+    contract->status = CampaignState::Contract::Status::Failed;
+    contract->done = campaign.clock;
+    return true;
+}
+
+bool Accept(CampaignState& campaign, uint32_t id, const Rules& rules)
+{
+    CampaignState::Contract* contract = campaign.FindContract(id);
+    if (contract == nullptr || contract->status != CampaignState::Contract::Status::Offered || Taken(campaign) >= AtOnce(campaign, rules))
     {
         return false;
     }

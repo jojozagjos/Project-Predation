@@ -60,6 +60,9 @@ public:
     // every pixel of the picture and then covered: a world filling the windscreen cost several milliseconds a frame behind
     // the cockpit's walls.
     static constexpr bgfx::ViewId kViewMain = 7;
+    // The world's depth on its own, just before it (numbered out of the way, run there: Renderer::Init's view order): what is nearest
+    // at each point is known before anything is shaded, so no point is shaded and then covered.
+    static constexpr bgfx::ViewId kViewDepth = 118;
     static constexpr bgfx::ViewId kViewSky = 8;
     static constexpr bgfx::ViewId kViewSkyBodies = 9;
     static constexpr bgfx::ViewId kViewDebug = 10;

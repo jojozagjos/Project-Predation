@@ -4,10 +4,10 @@ it uses in them. Lived in where people live and work (you, 2026-12-13: fittings.
 Three hulls side by side, all on one deck (you, 2026-12-08: convenient, no useless space): the middle one round the bay, a short hull
 either side of it with three module slots each, and links across fore and aft so the decks go round in a loop.
   middle     bridge      -13.0 .. -6.25  its nose
-             hall        -6.0 .. 3.25    the briefing screens on its forward wall, the table; the bay's door aft, a link to either side
+             hall        -6.0 .. 3.25    her meeting room: the screens on its forward wall, the table; the bay's door aft, a link to either side
              bay         3.5 .. 19.5     (the same in every ship)
              engine room 19.75 .. 25.0   the aft links to either side
-  port       entry       -6.0 .. 4.0     a gangway out of her bow; the terminal and the lockers; then a corridor aft past slots 1-3
+  port       entry       -6.0 .. 0.75    a gangway out of her bow; the loadout room aft of it (1.0 .. 4.0); then a corridor aft past slots 1-3
   starboard  quarters    -6.0 .. 4.0     bunks; then a corridor aft past slots 4-6
 
     blender --background --factory-startup --python longwatch_interior.py -- <out.glb> <out.blend>
@@ -41,12 +41,20 @@ lit.append(room("engines", -C, C, 19.75, 25.0))
 # The side hulls: a room at the bow, a corridor aft down the inner side, the slots outboard of it; links across to the middle
 # =========================================================================================================================
 slots = []
-for sg, bow_name in ((-1.0, "entry"), (1.0, "quarters")):
+for sg in (-1.0, 1.0):
     def xs(a, c):
         return tuple(sorted((sg * a, sg * c)))
     side = "p" if sg < 0 else "s"
     x0, x1 = xs(IN, OUT)
-    lit.append(room(bow_name, x0, x1, -6.0, 4.0))
+    if sg < 0:
+        # The entry, the loadout room aft of it, and the lane past that to the link and the corridor.
+        lit.append(room("entry", x0, x1, -6.0, 0.75))
+        lit.append(room("lane", -LANE, -IN, 1.0, 4.0))
+        door("lane", -LANE, -IN, 0.75, 1.0)
+        lit.append(room("ready", -OUT, -LANE - 0.25, 1.0, 4.0))
+        door("ready", -LANE - 0.25, -LANE, 1.9, 3.1)
+    else:
+        lit.append(room("quarters", x0, x1, -6.0, 4.0))
     lx0, lx1 = xs(IN, LANE)
     lit.append(room("corridor_" + side, lx0, lx1, 4.25, 22.75))
     door("corridor_" + side, lx0, lx1, 4.0, 4.25)
@@ -79,33 +87,38 @@ for i, z0 in enumerate((-4.5, -0.5)):
 kit.legs([(-11.9, 6.0), (11.9, 6.0), (-11.9, 20.0), (11.9, 20.0)])
 
 # =========================================================================================================================
-# The bridge: the helm across its front under the windows, two seats
+# The bridge: the helm across its front under the windows, two seats, the chart table behind them
 # =========================================================================================================================
 kit.helm(2.3, -12.95, -12.2, pal)
 for x in (-0.9, 0.9):
     kit.seat((x, -11.3), 0.0, pal, tall=True)
-s.socket("anchor_cockpit", (0.0, 0.0, -8.5))
+kit.nav_table(0.0, -8.9, 180.0, pal)
+s.socket("anchor_cockpit", (0.0, 0.0, -7.6))
 
 # =========================================================================================================================
-# The hall: the screens on its forward wall either side of the bridge's door, the table, its front aft to where the crew stand
+# The hall, her meeting room: the screens on its forward wall either side of the bridge's door, the table down its middle, the contract
+# terminal to port
 # =========================================================================================================================
 for i, x in enumerate((-2.8, 2.8)):  # (each 2.4 wide: ShipMap kScreenWidth)
     s.socket("briefing_screen_%d" % i, (x, 1.6, -5.95), 0.0)
-kit.nav_table(0.0, -3.0, 180.0, pal)
+kit.meeting_table(0.0, -2.4, pal)
+kit.contract_terminal(-C, -C + 0.6, -3.2, -1.6, -90.0, pal)
 s.socket("anchor_briefing", (0.0, 0.0, 2.6))
-kit.briefing_spots(-1.5, -1.6, dx=1.0, dz=0.9)
+kit.briefing_spots(-1.75, -3.5, dx=3.5, dz=0.75, along_z=True)  # (behind the chairs, either side)
 
 # =========================================================================================================================
-# The entry: rails down the ramp's hole, its control on a post at the hinge; the terminal and the lockers
+# The entry, kept clear: rails down the ramp's hole, its control at the hinge
 # =========================================================================================================================
 for x in (RAMP[0] - 0.05, RAMP[1] + 0.05):
     kit.railing([(x, RAMP[3] - 0.05), (x, RAMP[2] + 0.05)], pal)
-s.box("control_post", (-10.35, 0.0, -0.45), (-10.05, 1.15, -0.15), pal["casing"], bevel=0.02)
-kit.solid((-10.35, 0.0, -0.45), (-10.05, 1.15, -0.15))
 OUTSIDE = ((-14.0, -1.15, -5.2), 180.0)  # longwatch_hull.py's post under the port hull's bow, facing forward
-kit.hatch_controls((-10.2, 1.3, -0.12), 0.0, OUTSIDE[0], OUTSIDE[1], (-13.95, 1.65, -5.97), 0.0)
-kit.entry_kit(terminal=(-OUT, -OUT + 0.6, 0.0, 1.6, -90.0), loadout_box=(-IN - 0.55, -IN, -0.4, 1.3), loadout_face="x0",
-              suit=(-OUT, 2.5, -90.0), locker=(-OUT + 0.46, 3.45, 90.0), ammo=[(-13.0, 3.7, 0.0), (-12.25, 3.7, 0.0)], pal=pal)
+kit.hatch_controls((-12.4, 1.3, 0.75), 180.0, OUTSIDE[0], OUTSIDE[1], (-13.95, 1.65, -5.97), 0.0)
+
+# =========================================================================================================================
+# The loadout room, aft of the entry
+# =========================================================================================================================
+kit.loadout_room((-OUT, -OUT + 0.55, 1.75, 3.45), "x1", suit=(-13.2, 1.0, 0.0), locker=(-11.9, 1.46, 180.0),
+                 ammo=[(-13.3, 3.7, 0.0), (-12.55, 3.7, 0.0)], pal=pal)
 
 s.socket("anchor_engines", (0.0, 1.3, 34.0))
 
@@ -117,8 +130,6 @@ for x, flip in ((10.35, False), (13.4, True)):
         fit.bunks(pal, flip=flip)
 with fit.at(IN, -3.4, 90.0):
     fit.lockers(pal, 4, 0.42)
-with fit.at(IN, -1.5, 90.0):
-    fit.washroom(pal, w=1.3, d=1.2)
 with fit.at(OUT, -3.5, -90.0):
     fit.desk(pal, 1.2)
 with fit.at(13.1, 4.0, 0.0):
@@ -128,7 +139,7 @@ with fit.at(13.2, 0.7, 90.0):
 for x in (-2.4, 2.4):
     with fit.at(x, -6.25, 0.0):
         fit.flight_rack(pal)
-with fit.at(-C, -1.8, 90.0):
+with fit.at(-IN, -2.6, -90.0):
     fit.boot_bench(pal, 2.4)
 with fit.at(C, -1.8, -90.0):
     fit.boot_bench(pal, 2.4)

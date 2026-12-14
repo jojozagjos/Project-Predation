@@ -29,9 +29,11 @@ SuitAsset LoadSuit()
 
 // Whether a part is worn: with the suit as made up and fitted (every upgrade as far as it goes, the issued kind of each part unless
 // said), or in the work clothes.
-bool Worn(const SuitPartAsset& part, const std::map<std::string, int>& kinds, bool suited = true)
+bool Worn(const SuitAsset& suit, const SuitPartAsset& part, const std::map<std::string, int>& kinds, bool suited = true)
 {
-    if ((part.atlas == 3) == suited)
+    // (The helmet with either: PlayerBody::SuitPieceShown.)
+    const bool helmet = part.bone >= 0 && suit.bones[static_cast<size_t>(part.bone)] == "head" && part.atlas != 3;
+    if ((part.atlas == 3) == suited && !helmet)
     {
         return false;
     }
@@ -78,7 +80,7 @@ TEST_CASE("The crew suit reads, every part whole", "[assets][suit]")
         size_t sum = 0;
         for (const SuitPartAsset& part : suit.parts)
         {
-            sum += Worn(part, kinds, suited) ? part.mesh.indices.size() / 3 : 0;
+            sum += Worn(suit, part, kinds, suited) ? part.mesh.indices.size() / 3 : 0;
         }
         return sum;
     };
@@ -109,7 +111,7 @@ TEST_CASE("Every kind of every part the suit locker offers is in the suit", "[as
             // (Something worn with it and not with the issued kind, or the other way about: choosing it changes what is worn.)
             const int other = kind == 0 ? 1 : 0;
             CHECK(std::any_of(suit.parts.begin(), suit.parts.end(), [&](const SuitPartAsset& part)
-                              { return part.upgrade == key && Worn(part, {{key, kind}}) != Worn(part, {{key, other}}); }));
+                              { return part.upgrade == key && Worn(suit, part, {{key, kind}}) != Worn(suit, part, {{key, other}}); }));
         }
     }
 }
@@ -122,7 +124,8 @@ TEST_CASE("The crew suit has its printed patches: the mark twice, the name, the 
     int numbers = 0;
     for (const SuitPartAsset& part : suit.parts)
     {
-        if (!Worn(part, {}))
+        // (As it is issued, nothing yet fitted: heavy insulation goes over the sleeve's.)
+        if (part.tierMin > 0)
         {
             continue;
         }
@@ -277,13 +280,13 @@ TEST_CASE("What is fitted to a suit makes it better, tier by tier, and never pro
     for (int tier = 1; tier <= 3; ++tier)
     {
         const SuitRatings now = SuitRatings::For(tier, tier, tier);
-        CHECK(now.chill < last.chill);
+        CHECK(now.cold < last.cold);
         CHECK(now.tears < last.tears);
         CHECK(now.sealing > last.sealing);
         CHECK(now.dose < last.dose);
         CHECK(now.hits < last.hits);
         CHECK(now.hits > 0.7f);
-        CHECK(now.chill > 0.2f);
+        CHECK(now.cold > 0.2f);
         last = now;
     }
     // Past the last tier, or before the first: the nearest there is.
@@ -317,23 +320,85 @@ TEST_CASE("How a suit is made up fits in a number and comes back the same", "[pl
     CHECK(SuitChoice::From(SuitChoice{}.Bits()) == SuitChoice{});
     SuitChoice all;
     all.parts = {2, 1, 2, 1, 2};
-    all.primary = 11;
-    all.secondary = 7;
-    all.trim = 4;
+    all.paints = {SuitChoice::Paint{63, 15, 31}, SuitChoice::Paint{7, 3, 0}, SuitChoice::Paint{0, 9, 20}};
     all.pattern = 3;
     all.visor = 3;
     CHECK(SuitChoice::From(all.Bits()) == all);
-    CHECK(all.Bits() < (1u << 26)); // (the top bit says work clothes: WorldEventKind::Suits)
+    CHECK(all.Bits() < (1ull << 63)); // (the top bit says work clothes: WorldEventKind::Suits)
     CHECK(all.Look().Key() != SuitLook::Issued().Key());
     std::map<std::string, int> tiers;
     all.AddTo(tiers);
     CHECK(tiers["helmet"] == 2);
     CHECK(tiers["boots"] == 2);
     // Whatever arrives, something that can be worn.
-    const SuitChoice wild = SuitChoice::From(0xFFFFFFFFu);
+    const SuitChoice wild = SuitChoice::From(~0ull);
     for (const int kind : wild.parts)
     {
         CHECK((kind >= 0 && kind < SuitChoice::kKinds));
     }
-    CHECK(wild.primary < SuitChoice::kColours);
+    for (const SuitChoice::Paint& paint : wild.paints)
+    {
+        CHECK((paint.hue < SuitChoice::Paint::kHues && paint.depth < SuitChoice::Paint::kDepths && paint.bright < SuitChoice::Paint::kBrights));
+    }
+    // A colour off the wheel found again by how it looks.
+    const SuitChoice::Paint orange{6, 12, 26};
+    CHECK(SuitChoice::Paint::Nearest(orange.Shown()) == orange);
+}
+
+TEST_CASE("Every choice of suit has something for it and something against it", "[player][suit]")
+{
+    const auto fair = [](const SuitFit& fit)
+    {
+        const std::vector<SuitEffect> effects = EffectsOf(fit);
+        const bool good = std::any_of(effects.begin(), effects.end(), [](const SuitEffect& effect) { return effect.Good(); });
+        const bool bad = std::any_of(effects.begin(), effects.end(), [](const SuitEffect& effect) { return !effect.Good(); });
+        return good && bad;
+    };
+    // As it comes, neither.
+    CHECK(EffectsOf(SuitChoice{}.Fit()).empty());
+    for (int part = 0; part < SuitChoice::kParts; ++part)
+    {
+        CHECK(EffectsOf(SuitChoice::PartFit(part, 0)).empty());
+        for (int kind = 1; kind < SuitChoice::kKinds; ++kind)
+        {
+            INFO(SuitChoice::PartName(part) << " " << SuitChoice::KindName(part, kind));
+            CHECK(fair(SuitChoice::PartFit(part, kind)));
+        }
+    }
+    for (int pattern = 1; pattern < SuitChoice::kPatterns; ++pattern)
+    {
+        INFO(SuitChoice::PatternName(pattern));
+        CHECK(fair(SuitChoice::PatternFit(pattern)));
+    }
+    for (const int visor : {0, 2, 3})
+    {
+        INFO(SuitChoice::VisorName(visor));
+        CHECK(fair(SuitChoice::VisorFit(visor)));
+    }
+    // Pale cloth is cooler and seen further; dark warmer and seen less.
+    SuitChoice pale;
+    pale.paints[SuitChoice::Cloth] = {0, 0, 31};
+    SuitChoice dark;
+    dark.paints[SuitChoice::Cloth] = {0, 0, 0};
+    CHECK(pale.Fit()[SuitFit::Seen] > 1.05f);
+    CHECK(pale.Fit()[SuitFit::Heat] < 0.95f);
+    CHECK(dark.Fit()[SuitFit::Seen] < 0.95f);
+    CHECK(dark.Fit()[SuitFit::Cold] < 0.97f);
+    CHECK(fair(pale.Fit()));
+    CHECK(fair(dark.Fit()));
+    // Said as the locker says it.
+    CHECK(EffectsOf(SuitChoice::PartFit(4, 1)).front().Text() == "Footstep noise -25%");
+}
+
+TEST_CASE("How a suit is made up goes into how well it stands up to things", "[player][suit]")
+{
+    SuitChoice vest;
+    vest.parts = {1, 2, 2, 2, 2};
+    const SuitRatings plain = SuitRatings::For(1, 1, 1, true);
+    const SuitRatings made = SuitRatings::For(1, 1, 1, true, vest.Fit());
+    CHECK(made.hits < plain.hits);
+    CHECK(made.tears < plain.tears);
+    CHECK(made.air > plain.air);
+    // Not so much that it is another tier's worth over and over: half at most.
+    CHECK(made.hits > plain.hits * 0.5f);
 }

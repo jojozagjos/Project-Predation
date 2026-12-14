@@ -132,6 +132,28 @@ glm::vec3 InteractionSystem::FocusPoint(const Scene& scene, const Interactable& 
     return transform->position + transform->rotation * interactable.focusOffset;
 }
 
+bool InteractionSystem::InSight(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& point, const Interactable& interactable) const
+{
+    const glm::vec3 to = point - eye;
+    const float distance = glm::length(to);
+    const glm::vec3 along = to / std::max(distance, 1e-4f);
+    // (Stopping a little short, so its own collision does not count as in the way of it.)
+    const RayHit front = physics.RayCast(eye, along, distance - 0.05f);
+    if (!front || std::find(interactable.own.begin(), interactable.own.end(), front.body) != interactable.own.end())
+    {
+        return true;
+    }
+    if (distance - front.distance > 0.45f)
+    {
+        return false;
+    }
+    // Something right at it. What it is sunk in or set on is no matter -- the rock round a core in its drilled hole, the bench a thing
+    // lies against (FIX 778) -- but a wall between is: looked at from it back towards the eye, there is clear air, then the wall's far
+    // face (you, 2026-12-13: the hatch's inside control was offered from outside, through the hull).
+    const RayHit back = physics.RayCast(point, -along, distance);
+    return !back || back.distance < 0.03f || front.distance + back.distance > distance - 0.02f;
+}
+
 const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scene,
                                                                const PhysicsWorld& physics,
                                                                const glm::vec3& eye,
@@ -168,12 +190,7 @@ const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scen
             continue;
         }
 
-        // Do not offer something through a wall. The trace stops slightly short so the object's own
-        // collision does not count as blocking it.
-        const RayHit blocked = physics.RayCast(eye, toPoint / distance, distance - 0.15f);
-        // (Nor what is in the way only right at it -- the rock round a core in its drilled hole, the bench a thing lies against: from
-        // anywhere but straight above, a core sunk in the rock was never offered -- FIX 778.)
-        if (blocked && distance - blocked.distance > 0.45f && std::find(interactable.own.begin(), interactable.own.end(), blocked.body) == interactable.own.end())
+        if (!InSight(physics, eye, point, interactable))
         {
             continue;
         }
@@ -214,7 +231,7 @@ std::vector<std::string> InteractionSystem::Report(const Scene& scene, const Phy
             continue;
         }
         const float angle = glm::degrees(std::acos(std::clamp(glm::dot(toPoint / distance, aim), -1.0f, 1.0f)));
-        const RayHit blocked = physics.RayCast(eye, toPoint / distance, distance - 0.15f);
+        const RayHit blocked = InSight(physics, eye, point, interactable) ? RayHit{} : physics.RayCast(eye, toPoint / distance, distance - 0.05f);
         char line[256];
         std::snprintf(line, sizeof(line), "%s %s: %.2f m (range %.1f), %.0f deg off, %s%s", interactable.verb.c_str(), interactable.name.c_str(),
                       distance, interactable.range, angle, interactable.enabled ? "enabled" : "DISABLED",

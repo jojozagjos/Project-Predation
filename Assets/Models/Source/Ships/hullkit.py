@@ -23,6 +23,7 @@ SEAM = 0.05     # half a seam between two plates
 PORT_LOW, PORT_BELT, PORT_UP, PORT_SHOULDER, ROOF, STAR_SHOULDER, STAR_UP, STAR_BELT, STAR_LOW, BELLY = range(10)
 SIDES = (PORT_LOW, PORT_BELT, PORT_UP, PORT_SHOULDER, STAR_SHOULDER, STAR_UP, STAR_BELT, STAR_LOW)
 ALL = SIDES + (ROOF,)
+BELLY_LOW = -0.9  # (where every hull's belly is, over a way in)
 
 
 def sec(belly, low, belt, y0, y1, shoulder, ys, roof, high, dx=0.0):
@@ -52,6 +53,7 @@ class Hull:
         self.rng = random.Random(seed)
         self.cuts = []
         self.boxed = []
+        self.flaps = []    # (the cutter, the axis it runs out along, the way in's edge, its top)
         self.plates = {}   # by material: [(8 corners)]
         self.shell = kit.shell(name, fine, hm["dark"], thickness)
 
@@ -153,6 +155,13 @@ class Hull:
         what is behind her rooms' walls is seen up it (you, 2026-12-13)."""
         x0, x1, z0, z1 = hole
         g, t = 0.02, 0.04
+        # And what was cut out of her for it, a flap of its own hinged along its top (you, 2026-12-13: "there is a gap in the front of the
+        # lantern for the stairs"): shut, her skin; the way in opening, it swings up flat under the roof (ShipMap::WayFlap).
+        c = 0.014  # (clear of what it is cut from)
+        if out == "-z":
+            self.flaps.append(((x0 - g + c, -1.3, far), (x1 + g - c, top - c, z0 - c), "z", z0 - c, top - c, (x0 + x1) / 2))
+        else:
+            self.flaps.append(((far, -1.3, z0 - g + c), (x0 - c, top - c, z1 + g - c), "x", x0 - c, top - c, (z0 + z1) / 2))
         if out == "-z":
             self.open((x0 - g, -1.3, far), (x1 + g, top, z1 + g))
             self.boxed += [((x0 - g - t, top - 0.008, far), (x1 + g + t, top + t, z0 + 0.1)),
@@ -177,8 +186,48 @@ class Hull:
             bpy.ops.object.modifier_apply(modifier="in")
             bpy.data.objects.remove(body, do_unlink=True)
 
+    def _flap_of(self, source, name, back=0.0):
+        """The part of `source` (the skin, or plates of one paint) in each notch, as its flap's: `back` in from the cut, so the skin's
+        edges are not in one plane with its plates'."""
+        for lo, hi, *_ in self.flaps:
+            lo, hi = tuple(v + back for v in lo), tuple(v - back for v in hi)
+            piece = source.copy()
+            piece.data = source.data.copy()
+            bpy.context.scene.collection.objects.link(piece)
+            piece.name = "fx_wayflap_" + name
+            box = s.box("cutter_flap", lo, hi, None)
+            bpy.context.view_layer.objects.active = piece
+            mod = piece.modifiers.new("in", "BOOLEAN")
+            mod.operation, mod.solver, mod.object = "INTERSECT", "EXACT", box
+            for m in list(piece.modifiers):
+                bpy.ops.object.modifier_apply(modifier=m.name)
+            bpy.data.objects.remove(box, do_unlink=True)
+            if not piece.data.polygons:
+                bpy.data.objects.remove(piece, do_unlink=True)
+
+    def _hinge_flaps(self):
+        """Where each flap turns and the far end of it, on her skin: the two places the game swings it by."""
+        skin = [o for o in bpy.context.scene.objects if o.name.startswith("fx_wayflap_" + self.hm["dark"].name)]
+        for o in skin:
+            points = [s.G2B.inverted() @ v.co for v in o.data.vertices]
+            for lo, hi, axis, edge, top, mid in self.flaps:
+                k = 2 if axis == "z" else 0
+                hinge = min(p[k] for p in points if p.y > top - 0.007)
+                low = min(p.y for p in points if p[k] > edge - 0.007)
+                # (Where her skin has already risen off the belly at the hole's edge, a lip down to the belly's door there.)
+                if low > BELLY_LOW + 0.06:
+                    across = [p.x if axis == "z" else p.z for p in points]
+                    a, c, out = min(across) + 0.003, max(across) - 0.003, edge - 0.006
+                    lip = ((a, BELLY_LOW + 0.004, out - 0.04), (c, low + 0.05, out)) if axis == "z" else \
+                          ((out - 0.04, BELLY_LOW + 0.004, a), (out, low + 0.05, c))
+                    s.box("fx_wayflap_" + self.hm["dark"].name + "_lip", lip[0], lip[1], self.hm["dark"])
+                for which, along, y in (("hinge", hinge, top), ("edge", edge, low)):
+                    s.socket("wayflap_" + which, (mid, y, along) if axis == "z" else (along, y, mid))
+
     def finish(self):
         self._box_in()
+        self._flap_of(self.shell, self.hm["dark"].name, 0.003)
+        self._hinge_flaps()
         if self.cuts:
             kit.cut(self.shell, [(lo, hi) for lo, hi, _ in self.cuts])
         for material, plates in self.plates.values():
@@ -195,6 +244,7 @@ class Hull:
             bm.to_mesh(me)
             bm.free()
             obj = s._object(self.name + "_plates", me, material)
+            self._flap_of(obj, material.name)
             # (Only the cuts that meet a plate: each boolean costs.)
             boxes = []
             for lo, hi, grow in self.cuts:

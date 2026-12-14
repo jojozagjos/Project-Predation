@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <string>
 
 namespace pred
 {
@@ -17,19 +19,20 @@ namespace pred
 namespace
 {
 // The top bit of a player's word (WorldEventKind::Suits): in work clothes, the suit not on.
-constexpr uint32_t kWorkClothes = 1u << 31;
+constexpr uint64_t kWorkClothes = 1ull << 63;
 } // namespace
 
 // --- How everybody's is made up ------------------------------------------------------------------------------------------------------
 
 SuitChoice PredationGame::MySuit() const
 {
-    return SuitChoice::From(static_cast<uint32_t>(cv_suit.Get()));
+    const std::string& made = cv_suit.Get();
+    return made.empty() ? SuitChoice{} : SuitChoice::From(std::strtoull(made.c_str(), nullptr, 10));
 }
 
 void PredationGame::SetMySuit(const SuitChoice& choice)
 {
-    cv_suit.Set(static_cast<int>(choice.Bits()));
+    cv_suit.Set(choice == SuitChoice{} ? std::string() : std::to_string(choice.Bits()));
 }
 
 void PredationGame::PutSuitOn(bool on)
@@ -72,7 +75,36 @@ SuitChoice PredationGame::SuitOf(uint8_t player) const
 SuitRatings PredationGame::SuitRatingsOf(uint8_t player) const
 {
     const auto tier = [&](const char* upgrade) { return m_campaignOpen ? m_campaign.Upgrade(upgrade) : 0; };
-    return SuitRatings::For(tier("insulation"), tier("seals"), tier("plating"), SuitWorn(player));
+    return SuitRatings::For(tier("insulation"), tier("seals"), tier("plating"), SuitWorn(player), SuitFitOf(player));
+}
+
+SuitFit PredationGame::SuitFitOf(uint8_t player) const
+{
+    return SuitWorn(player) ? SuitOf(player).Fit() : SuitFit{};
+}
+
+void PredationGame::FitSuits()
+{
+    // Each player moves as their suit lets them: this one's, and on the host everybody's, the same there as on their own machine.
+    m_player.SetFit(SuitFitOf(LocalPlayerId()));
+    if (m_sessionMode == SessionMode::Host)
+    {
+        for (const RemotePlayerView& remote : m_host.Remotes())
+        {
+            if (remote.id != LocalPlayerId())
+            {
+                m_host.SetFitOf(remote.id, SuitFitOf(remote.id));
+            }
+        }
+    }
+}
+
+void PredationGame::SenseSuit(SensedPlayer& sensed) const
+{
+    const SuitFit fit = SuitFitOf(static_cast<uint8_t>(sensed.id));
+    const bool moving = glm::length(glm::vec2(sensed.velocity.x, sensed.velocity.z)) > 0.6f;
+    sensed.seen = fit[moving ? SuitFit::SeenMoving : SuitFit::Seen];
+    sensed.dread = fit[SuitFit::Dread];
 }
 
 void PredationGame::DressBody(PlayerBody& body, uint8_t player)
@@ -85,11 +117,11 @@ void PredationGame::DressBody(PlayerBody& body, uint8_t player)
 void PredationGame::UpdateSuitChoices()
 {
     // Mine told when it changes, or the game joined does: to the host, which tells everybody.
-    const uint32_t mine = MySuit().Bits() | (m_workClothes ? kWorkClothes : 0u);
+    const uint64_t mine = MySuit().Bits() | (m_workClothes ? kWorkClothes : 0ull);
     if (m_sessionMode != m_suitToldTo)
     {
         m_suitToldTo = m_sessionMode;
-        m_suitTold = ~0u;
+        m_suitTold = ~0ull;
         m_suitBits.fill(0);
     }
     if (mine == m_suitTold || (m_sessionMode == SessionMode::Client && !m_client.Connected()))
@@ -99,14 +131,14 @@ void PredationGame::UpdateSuitChoices()
     m_suitTold = mine;
     if (m_sessionMode == SessionMode::Client)
     {
-        AskCampaign(CampaignAction::WearSuit, static_cast<int>(mine));
+        AskCampaign(CampaignAction::WearSuit, static_cast<int>(static_cast<uint32_t>(mine)), static_cast<int>(static_cast<uint32_t>(mine >> 32)));
         return;
     }
     m_suitBits[LocalPlayerId()] = mine;
     BroadcastSuits();
 }
 
-void PredationGame::WearSuit(uint8_t player, uint32_t bits)
+void PredationGame::WearSuit(uint8_t player, uint64_t bits)
 {
     if (player >= kMaxPlayers || m_suitBits[player] == bits)
     {
@@ -131,7 +163,7 @@ void PredationGame::BroadcastSuits(int player)
     event.kind = WorldEventKind::Suits;
     for (size_t wearer = 0; wearer < kMaxPlayers; ++wearer)
     {
-        event.packed[wearer] = m_suitBits[wearer];
+        event.suits[wearer] = m_suitBits[wearer];
     }
     event.quiet = player >= 0;
     if (player >= 0)
@@ -148,7 +180,7 @@ void PredationGame::ApplySuitsEvent(const WorldEventMessage& event)
 {
     for (size_t wearer = 0; wearer < kMaxPlayers; ++wearer)
     {
-        m_suitBits[wearer] = event.packed[wearer];
+        m_suitBits[wearer] = event.suits[wearer];
     }
 }
 
@@ -315,20 +347,31 @@ void PredationGame::UpdateSuitSounds(float dt)
     }
 }
 
-void PredationGame::ShowVisor(PostProcess::Settings& post, bool throughIt) const
+void PredationGame::ShowVisor(PostProcess::Settings& post, bool throughIt)
 {
-    // Seen out of the helmet, alive and in the suit: the visor's tint and its rim, and whatever is on the glass.
+    // The helmet a little behind the head as it turns, and settling after it.
+    const glm::vec2 look{m_lookYaw, m_lookPitch};
+    const float dt = std::clamp(m_lastFrameSeconds, 0.001f, 0.1f);
+    const glm::vec2 turned{std::remainder(look.x - m_visorLooked.x, 6.2831853f), look.y - m_visorLooked.y};
+    m_visorLooked = look;
+    const glm::vec2 wanted = glm::clamp(-turned / dt * glm::vec2(0.006f, 0.008f), glm::vec2(-0.022f), glm::vec2(0.022f));
+    m_visorShift += (wanted - m_visorShift) * (1.0f - std::exp(-9.0f * dt));
+    // Seen out of the helmet, alive (it is worn with the work clothes too): the visor's tint and its rim, and whatever is on the glass.
     post.visorRim = 0.0f;
     post.visorFrost = 0.0f;
     post.visorMist = 0.0f;
-    if (!throughIt || !cv_visor.Get() || !m_player.State().alive || !SuitWorn(LocalPlayerId()))
+    if (!throughIt || !cv_visor.Get() || !m_player.State().alive)
     {
+        m_visorShift = glm::vec2(0.0f);
         return;
     }
     float amount = 0.0f;
     const glm::vec3 tint = SuitChoice::VisorTint(MySuit().visor, amount);
     post.visorTint = glm::vec4(tint, amount);
     post.visorRim = 1.0f;
+    post.visorShift = m_visorShift;
+    post.visorWear = 1.0f;
+    post.visorView = SuitFitOf(LocalPlayerId())[SuitFit::View];
     const auto found = m_suits.find(LocalPlayerId());
     if (found == m_suits.end())
     {

@@ -2,6 +2,7 @@
 
 #include "Game/Campaign/Armoury.h"
 #include "Game/Campaign/Campaign.h"
+#include "Game/Campaign/ScreenModel.h"
 #include "Game/World/ScreenCanvas.h"
 #include <glm/vec3.hpp>
 
@@ -59,6 +60,7 @@ public:
             Scroll, // value: -1 up, 1 down
             Accept, // value: the contract taken on (and its course plotted)
             Plot,   // value: a contract's id: its course plotted
+            GiveUp, // value: a contract taken on, given up
             Sell,   // the hold sold (at an outpost)
             Buy,    // value: a good (ArmouryRules::Goods), a pack of it bought into the armoury (at an outpost)
             Fit,    // value: an upgrade (ArmouryRules::Upgrades), its next tier fitted (at an outpost)
@@ -86,6 +88,8 @@ public:
         std::function<std::string(const std::string&, bool)> result;
         std::function<std::string(int)> player;
         std::function<bool(uint64_t, int, int)> plotted;
+        // How many contracts may be taken on at once now.
+        int atOnce = 1;
         // The hold's: what each thing in it is called, what a unit of it fetches, and whether it can be sold here (at an outpost).
         std::function<std::string(const std::string&)> resourceName;
         std::function<int(const std::string&)> resourceValue;
@@ -94,9 +98,9 @@ public:
         // at (CampaignState::RegionKey; empty: none, so nothing is bought or fitted).
         std::function<std::string(const std::string&)> stockName;
         std::string outpost;
-        // How a thing in it looks, for its turning view on the STORES page (FIX 814): its size and colour (false: not known); and the
-        // seconds on the clock, which turn the views.
-        std::function<bool(const std::string&, glm::vec3&, glm::vec3&)> stockLook;
+        // What a page shows turning beside its words, by what it is ("good:medkit", "upgrade:plating:2", "ship:lantern",
+        // "module:cargo": none, nothing); and the seconds on the clock, which turn it.
+        std::function<const ScreenModel*(const std::string&)> picture;
         double seconds = 0.0;
     };
     // What the Fabricator (Phase 8) makes out of one of a sample, with its tier: the armoury's key and how many (false: nothing yet).
@@ -130,6 +134,8 @@ public:
     void Draw(ScreenCanvas& canvas, const CampaignState& campaign, const View& view, const Words& words, int hoverX = -1, int hoverY = -1);
     // What a click at a point on the picture presses, from the buttons as last drawn.
     Press Hit(int x, int y) const;
+    // Whether what the page shows turning was still being made ready when it was last drawn: worth drawing again at once.
+    bool PictureComing() const { return m_pictureComing; }
 
     // The rows of a page, in the order it lists them: contracts open first, then the last few done; the leads; the log, newest
     // first; what is in the hold. (The debrief has none.)
@@ -152,6 +158,7 @@ private:
         Press press;
     };
     std::vector<Button> m_buttons;
+    bool m_pictureComing = false;
     const ArmouryRules* m_armoury = nullptr;
     std::vector<YardShip> m_yard;
     std::vector<Page> m_pages{Page::Contracts, Page::Leads, Page::Debrief, Page::Cargo, Page::Stores, Page::Refit};

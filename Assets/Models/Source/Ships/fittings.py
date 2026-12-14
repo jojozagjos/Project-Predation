@@ -145,19 +145,6 @@ def desk(pal, w=1.2, d=0.55):
     kit.solid((-w / 2, 0.0, -d), (w / 2, 0.76, 0.0))
 
 
-def washroom(pal, w=1.25, d=1.3, h=2.45):
-    """The head: a closed cubicle with its door, its sign and its light."""
-    s.box("wash_walls", (-w / 2, 0.0, -d), (w / 2, h, 0.0), pal["enamel"], bevel=0.02)
-    s.box("wash_frame", (-0.42, 0.0, -d - 0.03), (0.42, 2.12, -d + 0.01), pal["dark"])
-    s.box("wash_door", (-0.36, 0.05, -d - 0.05), (0.36, 2.06, -d - 0.02), pal["furniture"], bevel=0.01)
-    s.box("wash_handle", (0.22, 0.98, -d - 0.085), (0.3, 1.02, -d - 0.045), pal["bare"], bevel=0.005)
-    s.box("wash_sign", (-0.14, 1.5, -d - 0.056), (0.14, 1.64, -d - 0.045), pal["green"])
-    s.text("wash_sign_text", "WC", (0.0, 1.535, -d - 0.058), 0.0, 0.1, pal["enamel"], depth=0.003)
-    s.box("fx_wash_lamp", (-0.1, 2.2, -d - 0.02), (0.1, 2.26, -d + 0.005), pal["glow_w"])
-    s.cyl("wash_vent", (0.0, h + 0.1, -d / 2), 0.1, 0.28, "y", pal["pipe"], segments=14)
-    kit.solid((-w / 2, 0.0, -d - 0.05), (w / 2, h, 0.0))
-
-
 def galley(pal, w=2.6, d=0.62):
     """A galley: a counter with a sink and a hot plate, cupboards over it, a water heater at one end."""
     s.box("galley_kick", (-w / 2 + 0.02, 0.0, -d + 0.07), (w / 2 - 0.02, 0.11, 0.0), pal["dark"])

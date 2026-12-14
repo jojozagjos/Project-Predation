@@ -65,7 +65,7 @@ ShipTerminal::Words TestWords()
 TEST_CASE("The set contracts are areas of the home system, each with a mission; every kind has words and a reward", "[contracts]")
 {
     const Contracts::Rules rules = ShippedRules();
-    REQUIRE(rules.set.size() >= 3);
+    REQUIRE(rules.set.size() >= 6);
     Universe universe;
     universe.Reset(7, &Data());
     const StarSystem* home = universe.System(universe.Home());
@@ -126,9 +126,9 @@ TEST_CASE("A contract is offered, taken on, and paid once its area's mission is 
     CHECK(Contracts::OpenAt(campaign, 5, 2, 1) != nullptr);
     CHECK(Contracts::OpenAt(campaign, 5, 2, 0) == nullptr);
     // Taken on once; not twice.
-    CHECK(Contracts::Accept(campaign, id));
-    CHECK_FALSE(Contracts::Accept(campaign, id));
-    CHECK_FALSE(Contracts::Accept(campaign, 999));
+    CHECK(Contracts::Accept(campaign, id, ShippedRules()));
+    CHECK_FALSE(Contracts::Accept(campaign, id, ShippedRules()));
+    CHECK_FALSE(Contracts::Accept(campaign, 999, ShippedRules()));
     CHECK(Contracts::Offered(campaign) == 0);
     // Coming back from somewhere else pays nothing.
     CHECK(Contracts::Complete(campaign, 5, 2, 0) == nullptr);
@@ -147,17 +147,55 @@ TEST_CASE("A contract is offered, taken on, and paid once its area's mission is 
     // One only offered is paid too, the work being done; one taken on comes before one only offered at the same area.
     Contracts::Offer(campaign, 5, 3, 0, "signal", 500, -1);
     const uint32_t taken = Contracts::Offer(campaign, 5, 3, 0, "signal", 600, -1).id;
-    REQUIRE(Contracts::Accept(campaign, taken));
+    REQUIRE(Contracts::Accept(campaign, taken, ShippedRules()));
     CHECK(Contracts::OpenAt(campaign, 5, 3, 0)->id == taken);
     CHECK(Contracts::Complete(campaign, 5, 3, 0)->reward == 600);
     CHECK(campaign.setContractsDone == 1);
+}
+
+TEST_CASE("The set contracts are taken on one at a time; with them all done, a few at once, and one can be given up", "[contracts]")
+{
+    const Contracts::Rules rules = ShippedRules();
+    CampaignState campaign;
+    const int sets = static_cast<int>(rules.set.size());
+    for (int i = 0; i < sets; ++i)
+    {
+        CHECK_FALSE(Contracts::SetsDone(campaign, rules));
+        CHECK(Contracts::AtOnce(campaign, rules) == 1);
+        const uint32_t id = Contracts::Offer(campaign, 5, 1, i, "survey", 100, i).id;
+        const uint32_t other = Contracts::Offer(campaign, 5, 2, i, "survey", 100, -1).id;
+        REQUIRE(Contracts::Accept(campaign, id, rules));
+        CHECK_FALSE(Contracts::Accept(campaign, other, rules));
+        // (A set one is not given up: it would only be offered again.)
+        CHECK_FALSE(Contracts::GiveUp(campaign, id));
+        REQUIRE(Contracts::Complete(campaign, 5, 1, i) != nullptr);
+    }
+    CHECK(Contracts::SetsDone(campaign, rules));
+    REQUIRE(rules.maxTaken > 1);
+    CHECK(Contracts::AtOnce(campaign, rules) == rules.maxTaken);
+    std::vector<uint32_t> taken;
+    for (int i = 0; i < rules.maxTaken; ++i)
+    {
+        taken.push_back(Contracts::OpenAt(campaign, 5, 2, i)->id);
+        REQUIRE(Contracts::Accept(campaign, taken.back(), rules));
+    }
+    const uint32_t next = Contracts::Offer(campaign, 5, 3, 0, "survey", 100, -1).id;
+    CHECK_FALSE(Contracts::Accept(campaign, next, rules));
+    CHECK(Contracts::GiveUp(campaign, taken.front()));
+    CHECK(Contracts::Taken(campaign) == rules.maxTaken - 1);
+    CHECK(Contracts::Accept(campaign, next, rules));
+    // Each a step up in pay from the last, and all of them together enough for a few of the first refits.
+    for (size_t i = 1; i < rules.set.size(); ++i)
+    {
+        CHECK(rules.set[i].reward > rules.set[i - 1].reward);
+    }
 }
 
 TEST_CASE("Contracts and the debrief are saved and read back as they were", "[contracts][campaign]")
 {
     CampaignState campaign;
     Contracts::Offer(campaign, 77, 4, 2, "download_data", 640, 1);
-    REQUIRE(Contracts::Accept(campaign, campaign.contracts.front().id));
+    REQUIRE(Contracts::Accept(campaign, campaign.contracts.front().id, ShippedRules()));
     Contracts::Offer(campaign, 78, 0, 0, "restore", 820, -1);
     campaign.setContractsDone = 1;
     campaign.nextOfferAt = 1234.5;
@@ -336,7 +374,7 @@ TEST_CASE("A contract taken on and the crew lost fails, unpaid; one only offered
     const uint32_t offered = Contracts::Offer(campaign, 5, 1, 0, "survey", 300, -1).id;
     // Only offered: nothing to fail.
     CHECK(Contracts::Fail(campaign, 5, 1, 0) == nullptr);
-    REQUIRE(Contracts::Accept(campaign, offered));
+    REQUIRE(Contracts::Accept(campaign, offered, ShippedRules()));
     campaign.clock = 40.0;
     const CampaignState::Contract* failed = Contracts::Fail(campaign, 5, 1, 0);
     REQUIRE(failed != nullptr);

@@ -3,8 +3,8 @@
 In the ship's frame, the same numbers as Game/World/ShipMap.cpp: walls' inside faces at x +-3.4 (the bay +-5.4), the deck at 0,
 ceilings at 2.7 (the bay 5.6); the cockpit from the nose (its floor on under the windscreen to z -19.05) to its bulkhead at
 -11.625, the ops room to -4.125, the
-crew section to 3.25 (a corridor +-0.8 down it: the bunks and the galley to port, the gear room and the utility closet to
-starboard), the bay 3.5 to 19.5, the engine room 19.75 to 24.5.
+crew section to 3.25 (a corridor +-0.8 down it: the bunks and the galley to port, the loadout room to starboard), the bay
+3.5 to 19.5, the engine room 19.75 to 24.5.
 
 Worn and second-hand, but kept clear (you, 2026-12-07): chipped paint, cable run where it was easiest; no notices, boards or
 papers on the walls, nothing hung across a doorway.
@@ -25,6 +25,8 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fittings as fit  # noqa: E402
+import kit  # noqa: E402
 import shiplib as s  # noqa: E402
 
 s.reset()
@@ -120,8 +122,8 @@ def clamps(axis, fixed, along, radius, material=dark):
 def cable_tray(x0, x1, y, z0, z1, ceiling=TOP):
     """A tray of cables along the ceiling (from x0..x1 across, z0..z1 along) on hangers up to it."""
     box("tray", (x0, y - 0.06, z0), (x1, y - 0.05, z1), tray)
-    box("tray_lip", (x0, y - 0.06, z0), (x0 + 0.01, y, z1), tray)
-    box("tray_lip", (x1 - 0.01, y - 0.06, z0), (x1, y, z1), tray)
+    box("tray_lip", (x0, y - 0.06, z0), (x0 + 0.01, y - 0.003, z1), tray)
+    box("tray_lip", (x1 - 0.01, y - 0.06, z0), (x1, y - 0.003, z1), tray)
     w = x1 - x0
     for k, m in enumerate((cable, cable, cable_y, cable)):
         cx = x0 + w * (k + 0.5) / 4
@@ -208,7 +210,7 @@ s.loft("nose_deck", [(NOSE_FLOOR - 0.05, floor(3.1)), (-18.4, floor(3.66)), (NOS
        cap_end=True)
 # The windscreen's mullions and its sill, inside.
 for x in (-0.8, 0.8):
-    s.plate("windscreen_mullion", [(x - 0.05, 1.35, -19.9), (x + 0.05, 1.35, -19.9), (x + 0.05, 2.85, -18.59), (x - 0.05, 2.85, -18.59)], 0.04, dark)
+    s.plate("windscreen_mullion", [(x - 0.053, 1.35, -19.9), (x + 0.053, 1.35, -19.9), (x + 0.053, 2.85, -18.59), (x - 0.053, 2.85, -18.59)], 0.04, dark)
 
 # The helm: a console under the glass, its top level where the screens lie in it, a ledge of switches along its front under the
 # glass, a kick recess along its foot.
@@ -251,6 +253,15 @@ for sgn in (-1.0, 1.0):
     solid((x0, 0.0, -12.9), (x1, 1.45, -11.75))
     # Cable bundles along the ceiling's edges.
     cable_tray(sgn * 3.0 - 0.15, sgn * 3.0 + 0.15, TOP, NOSE + 0.1, -11.8)
+# The chart table behind the pilots (the game's console, its screen on top): a pedestal, a heavy top with a rail.
+NAV_Z = -14.4
+box("nav_base", (-0.5, 0.0, NAV_Z - 0.22), (0.5, 0.12, NAV_Z + 0.22), dark, bevel=0.02)
+box("nav_pedestal", (-0.32, 0.12, NAV_Z - 0.15), (0.32, 0.85, NAV_Z + 0.15), casing, bevel=0.02)
+box("nav_top", (-0.62, 0.85, NAV_Z - 0.32), (0.62, 1.05, NAV_Z + 0.32), casing, bevel=0.025)
+box("nav_rail", (-0.66, 0.98, NAV_Z - 0.36), (0.66, 1.0, NAV_Z + 0.36), bare, bevel=0.008)
+switches(-0.5, 0.5, 0.9, NAV_Z + 0.32, rows=2)
+solid((-0.62, 0.0, NAV_Z - 0.32), (0.62, 1.05, NAV_Z + 0.32))
+socket("console", (0.0, 0.0, NAV_Z), 180.0)
 socket("anchor_cockpit", (0.0, 0.0, -16.0))
 s.socket("lamp_wall_0", (-1.8, TOP - 0.14, -15.0))
 s.socket("lamp_wall_1", (1.8, TOP - 0.14, -15.0))
@@ -259,16 +270,9 @@ s.socket("lamp_wall_1", (1.8, TOP - 0.14, -15.0))
 # The ops room
 # =========================================================================================================================
 OPS_FRONT = -11.375
-# The navigation table in the middle (the game's console, its screen on top): a pedestal, a heavy top with a rail.
-NAV_Z = -8.6
-box("nav_base", (-0.5, 0.0, NAV_Z - 0.22), (0.5, 0.12, NAV_Z + 0.22), dark, bevel=0.02)
-box("nav_pedestal", (-0.32, 0.12, NAV_Z - 0.15), (0.32, 0.85, NAV_Z + 0.15), casing, bevel=0.02)
-box("nav_top", (-0.62, 0.85, NAV_Z - 0.32), (0.62, 1.05, NAV_Z + 0.32), casing, bevel=0.025)
-box("nav_rail", (-0.66, 0.98, NAV_Z - 0.36), (0.66, 1.0, NAV_Z + 0.36), bare, bevel=0.008)
-switches(-0.5, 0.5, 0.9, NAV_Z + 0.32, rows=2)
-solid((-0.62, 0.0, NAV_Z - 0.32), (0.62, 1.05, NAV_Z + 0.32))
-socket("console", (0.0, 0.0, NAV_Z), 180.0)
-socket("anchor_briefing", (0.0, 0.0, -8.0))
+# The crew's meeting room: the table down the middle of it, a chair for everybody, the screens forward.
+kit.meeting_table(0.0, -8.5, dict(top=top, frame=dark, dark=rubber, glow_a=glow_amber, casing=casing, bare=bare, seat=seat_leather))
+socket("anchor_briefing", (0.0, 0.0, -6.4))
 for i, x in enumerate((-2.05, 2.05)):
     socket("briefing_screen_%d" % i, (x, 1.55, OPS_FRONT + 0.05))
 # The contract terminal's desk on the starboard wall, its screen over it (the game's): drawers, a worn top, a stool.
@@ -280,7 +284,7 @@ for k in range(3):
 socket("terminal_screen", (HALF - 0.035, 1.62, -9.2), 90.0)
 solid((HALF - 0.6, 0.0, -10.05), (HALF, 0.92, -8.35))
 # Jump seats along the port wall forward of the hatch: fold-down pans, a back pad each, harness.
-for i in range(3):
+for i in range(2):
     z = -11.0 + i * 0.85
     box("jump_back", (-HALF, 0.5, z), (-HALF + 0.08, 1.35, z + 0.6), seat_leather, bevel=0.02)
     box("jump_pan", (-HALF + 0.05, 0.45, z + 0.03), (-HALF + 0.48, 0.52, z + 0.57), dark, bevel=0.01)
@@ -289,18 +293,14 @@ for i in range(3):
         box("jump_harness", (-HALF + 0.08, 0.7, zz - 0.02), (-HALF + 0.09, 1.3, zz + 0.02), cable_y)
     socket("sit", (-HALF + 0.27, 0.57, z + 0.3), 90.0)
     box("jump_strut", (-HALF, 0.0, z + 0.27), (-HALF + 0.45, 0.45, z + 0.33), dark)
-solid((-HALF, 0.0, -11.05), (-HALF + 0.5, 0.57, -8.55))
-# The mess bench and table to starboard, aft: bolted down, cup rings and all.
+solid((-HALF, 0.0, -11.05), (-HALF + 0.5, 0.57, -9.4))
+# A bench along the starboard wall, aft, across from the hatch.
 box("bench", (HALF - 0.45, 0.0, -6.9), (HALF, 0.45, -4.4), furniture, bevel=0.015)
 box("bench_pad", (HALF - 0.43, 0.45, -6.85), (HALF - 0.02, 0.52, -4.45), cushion, bevel=0.02)
 box("bench_back", (HALF - 0.08, 0.52, -6.85), (HALF, 1.05, -4.45), cushion, bevel=0.02)
 for z in (-6.45, -5.65, -4.85):
     socket("sit", (HALF - 0.24, 0.52, z), -90.0)
-box("table_leg", (HALF - 0.95, 0.0, -5.7), (HALF - 0.85, 0.72, -5.6), dark)
-box("table_top", (HALF - 1.25, 0.72, -6.45), (HALF - 0.55, 0.76, -4.85), top, bevel=0.01)
-cyl("mug", (HALF - 0.95, 0.81, -5.5), 0.045, 0.1, "y", mug, segments=12)
 solid((HALF - 0.45, 0.0, -6.9), (HALF, 0.52, -4.4))
-solid((HALF - 1.25, 0.0, -6.45), (HALF - 0.55, 0.76, -4.85))
 # Everybody arriving: aft of the table, two rows of four, looking forward at the screens.
 for p in range(8):
     socket("spawn_%d" % p, (-1.3 + (p % 4) * 1.0, 0.1, -5.6 + (p // 4) * 0.9))
@@ -308,12 +308,12 @@ s.socket("lamp_ceiling_0", (0.0, TOP - 0.04, -9.5))
 s.socket("lamp_ceiling_1", (0.0, TOP - 0.04, -6.0))
 cable_tray(HALF - 0.35, HALF - 0.05, TOP, -11.3, -4.2)
 # The boarding hatch (the game's, ShipMap): its control inside on the wall aft of it and outside on the hull, its panel by it.
-socket("hatch_control_0", (-HALF + 0.03, 1.25, -5.75), -90.0)
-socket("hatch_control_1", (-HALF - 0.25 - 0.3, 1.25, -5.85), 90.0)
+socket("hatch_control_0", (-HALF, 1.3, -5.75), -90.0)
+socket("hatch_control_1", (-HALF - 0.25 - 0.3, 1.3, -5.85), 90.0)
 socket("panel_hatch", (-HALF + 0.03, 1.75, -5.0), -90.0)
 
 # =========================================================================================================================
-# The crew section: the corridor; the bunks and the galley to port; the gear room and the utility closet to starboard
+# The crew section: the corridor; the bunks and the galley to port; the loadout room to starboard
 # =========================================================================================================================
 CREW_FRONT = -3.875
 CREW_BACK = 3.25
@@ -390,7 +390,7 @@ box("porthole_frame", (-HALF, 1.35, 2.05), (-HALF + 0.05, 1.85, 2.12), dark)
 s.socket("lamp_ceiling_5", (-2.1, TOP - 0.04, 1.9))
 pipe_run([(-HALF + 0.08, 0.6, 0.9), (-HALF + 0.08, 0.6, 0.62), (-HALF + 0.08, TOP - 0.1, 0.62)], 0.03, pipe)
 
-# --- The gear room: the loadout locker facing the door, a bench and rack on the forward bulkhead; the suit locker's place
+# --- The loadout room: the loadout locker facing the door, a bench and rack on the forward bulkhead; the suit locker's place
 box("loadout", (HALF - 0.55, 0.0, -1.85), (HALF, 2.4, -0.15), furniture, bevel=0.02)
 box("loadout_door", (HALF - 0.57, 0.08, -1.82), (HALF - 0.55, 2.3, -0.18), dark)
 box("loadout_sign", (HALF - 0.575, 2.12, -1.6), (HALF - 0.57, 2.28, -0.4), hazard)
@@ -410,9 +410,12 @@ solid((1.3, 1.3, CREW_FRONT), (HALF - 0.4, 2.2, CREW_FRONT + 0.3))
 # The suit locker (the game's own model: suit_locker.py) on the starboard wall between the bench and the loadout locker.
 socket("suit_locker", (HALF, 0.0, -2.6), 90.0)
 s.socket("lamp_ceiling_6", (2.1, TOP - 0.04, -1.6))
+# A bench to pull boots on at, aft of the door, across from the gear locker.
+with fit.at(0.9, 1.75, 90.0):
+    fit.boot_bench(dict(seat=seat_leather, frame=dark, rail=bare, furniture=furniture, bare=bare), 1.5)
 
-# --- The utility closet: the air tanks the bay is pumped into, a scrubber, pipes and gauges ---------------------------------
-U0 = 1.3
+# --- Its aft end: the air tanks the bay is pumped into, a scrubber, pipes and gauges ----------------------------------------
+U0 = 1.95
 for x in (1.4, 1.85, 2.3, 2.75):
     cyl("air_tank", (x, 0.95, 2.98), 0.2, 1.7, "y", pipe_blue, segments=16)
     cyl("air_tank_cap", (x, 1.85, 2.98), 0.11, 0.12, "y", bare, segments=12)
@@ -421,8 +424,8 @@ pipe_run([(1.3, 2.35, 2.98), (3.1, 2.35, 2.98)], 0.04, pipe)
 pipe_run([(3.1, 2.35, 2.98), (3.1, 2.35, U0 + 0.15), (3.1, TOP - 0.05, U0 + 0.15)], 0.04, pipe)
 box("tank_strap", (1.15, 1.25, 3.18), (3.0, 1.31, 3.21), dark)
 box("scrubber", (2.85, 0.0, U0 + 0.1), (HALF, 1.1, U0 + 0.55), casing, bevel=0.015)
-gauge((HALF - 0.03, 1.5, 2.15), -90.0, 0.07)
-gauge((HALF - 0.03, 1.5, 2.5), -90.0, 0.07)
+gauge((HALF - 0.03, 1.5, 2.2), -90.0, 0.07)
+gauge((HALF - 0.03, 1.5, 2.45), -90.0, 0.07)
 solid((1.18, 0.0, 2.76), (2.97, 1.97, CREW_BACK))
 solid((2.85, 0.0, U0 + 0.1), (HALF, 1.1, U0 + 0.55))
 s.socket("lamp_ceiling_7", (2.1, TOP - 0.04, 2.25))

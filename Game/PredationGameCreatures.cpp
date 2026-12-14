@@ -912,6 +912,7 @@ void PredationGame::UpdateCreatures(float dt)
         me.forward = m_player.View().Forward();
         me.torchOn = m_torchOn || m_flareBurn > 0.0f;
         me.open = OpenDaylightAt(local.position);
+        SenseSuit(me);
         players.push_back(me);
     }
     if (m_sessionMode == SessionMode::Host)
@@ -932,6 +933,7 @@ void PredationGame::UpdateCreatures(float dt)
             other.light = LightAt(remote.position, remote.torchOn || m_flareHeldBy.count(remote.id) != 0);
             other.torchOn = remote.torchOn || m_flareHeldBy.count(remote.id) != 0;
             other.open = OpenDaylightAt(remote.position);
+            SenseSuit(other);
             other.forward = glm::vec3(std::sin(remote.yaw) * std::cos(remote.pitch), std::sin(remote.pitch),
                                       -std::cos(remote.yaw) * std::cos(remote.pitch));
             for (size_t i = 0; i < m_world.HidingSpots().size(); ++i)

@@ -429,7 +429,7 @@ TextureHandle TextureLibrary::CreateDynamic(int width, int height, const std::st
     }
     bgfx::setName(texture, name.c_str());
     const auto index = static_cast<uint16_t>(m_textures.size());
-    m_textures.push_back({texture, name});
+    m_textures.push_back({texture, name, 0});
     m_byName.emplace(name, index);
     return TextureHandle{index};
 }
@@ -440,6 +440,21 @@ void TextureLibrary::Update(TextureHandle handle, const ImageData& image)
     {
         return;
     }
+    // Not sent again when it is the picture already there: most of a screen's redraws change nothing on it.
+    uint64_t print = 1469598103934665603ull;
+    const size_t words = image.pixels.size() / sizeof(uint64_t);
+    for (size_t i = 0; i < words; ++i)
+    {
+        uint64_t word;
+        std::memcpy(&word, image.pixels.data() + i * sizeof(uint64_t), sizeof(word));
+        print = (print ^ word) * 1099511628211ull;
+        print ^= print >> 29;
+    }
+    if (m_textures[handle.index].print == print)
+    {
+        return;
+    }
+    m_textures[handle.index].print = print;
     bgfx::updateTexture2D(m_textures[handle.index].texture, 0, 0, 0, 0, static_cast<uint16_t>(image.width), static_cast<uint16_t>(image.height),
                           bgfx::copy(image.pixels.data(), static_cast<uint32_t>(image.pixels.size())));
 }

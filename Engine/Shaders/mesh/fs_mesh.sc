@@ -200,6 +200,7 @@ uniform vec4 u_fullbright;
 // so the width is the answer rather than a way of hiding the lack of one.
 #define KERNEL_NAME lightReachesSharp
 #define KERNEL_TAPS 5
+#define KERNEL_PAIRS 3
 #define KERNEL_RADIUS 2.0
 #include "shadow_kernel.sh"
 
@@ -208,11 +209,13 @@ uniform vec4 u_fullbright;
 // end of the beam, where the edge of a shadow is the thing being looked at.
 #define KERNEL_NAME lightReachesSpot
 #define KERNEL_TAPS 3
+#define KERNEL_PAIRS 2
 #define KERNEL_RADIUS 1.0
 #include "shadow_kernel.sh"
 
 #define KERNEL_NAME lightReachesWide
 #define KERNEL_TAPS 3
+#define KERNEL_PAIRS 2
 #define KERNEL_RADIUS 1.0
 #include "shadow_kernel.sh"
 
@@ -471,23 +474,22 @@ float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N)
 	// Sixteen readings, the four-by-four texels round the point, each weighted by how far the point is from
 	// it: a three-texel filter that slides smoothly across the texels rather than stepping from one to the
 	// next. Nine readings a texel apart, as this was, averaged whole texels -- and whole texels are a
-	// staircase, which was every doorway's edge of light.
+	// staircase, which was every doorway's edge of light. (Read four at a time: shadow_kernel.sh.)
 	float size = 1.0 / texel;
 	vec2 local = vec2(ndc.x * 0.5 + 0.5, bottomUp ? ndc.y * 0.5 + 0.5 : 0.5 - ndc.y * 0.5);
 	vec2 at = local * size - 0.5;
 	vec2 base = floor(at);
 	vec2 frac = at - base;
 	float lit = 0.0;
-	for (int k = 0; k < 16; ++k)
+	float ahead = range + bias - major;
+	for (int k = 0; k < 4; ++k)
 	{
-		float i = mod(float(k), 4.0);
-		float j = floor(float(k) / 4.0);
-		vec2 centre = clamp((base + vec2(i, j) - 1.0 + 0.5) * texel, vec2_splat(0.5 * texel), vec2_splat(1.0 - 0.5 * texel));
-		vec2 uv = vec2((tx + centre.x) * norm, bottomUp ? 1.0 - (ty + 1.0 - centre.y) * norm : (ty + centre.y) * norm);
-		float stored = texture2DLod(s_lampShadow, uv, 0.0).x;
-		float wx = i < 0.5 ? 1.0 - frac.x : (i > 2.5 ? frac.x : 1.0);
-		float wy = j < 0.5 ? 1.0 - frac.y : (j > 2.5 ? frac.y : 1.0);
-		lit += (major <= range - stored + bias ? 1.0 : 0.0) * wx * wy;
+		vec2 pair = vec2(k == 1 || k == 3 ? 1.0 : 0.0, k > 1 ? 1.0 : 0.0);
+		vec2 corner = clamp(base + pair * 2.0, vec2_splat(1.0), vec2_splat(size - 1.0)) * texel;
+		vec2 uv = vec2((tx + corner.x) * norm, bottomUp ? 1.0 - (ty + 1.0 - corner.y) * norm : (ty + corner.y) * norm);
+		vec2 wx = pair.x < 0.5 ? vec2(1.0 - frac.x, 1.0) : vec2(1.0, frac.x);
+		vec2 wy = pair.y < 0.5 ? vec2(1.0 - frac.y, 1.0) : vec2(1.0, frac.y);
+		lit += dot(step(textureGather(s_lampShadow, uv, 0), vec4_splat(ahead)), vec4(wx.x * wy.y, wx.y * wy.y, wx.y * wy.x, wx.x * wy.x));
 	}
 	return lit * (1.0 / 9.0);
 }
@@ -552,6 +554,22 @@ vec3 shadeLight(vec4 posRange, vec4 colorIntensity, vec4 dirInner, vec4 outerOn,
 	float attenuation = 1.0 / max(distance * distance, outerOn.z * outerOn.z);
 	float window = clamp(1.0 - pow(distance / posRange.w, 4.0), 0.0, 1.0);
 	attenuation *= window * window;
+	// (The last of its reach, where there is too little left of it to see: none of the rest worked out.)
+	if (attenuation * colorIntensity.w < 2.0e-4)
+	{
+		return vec3_splat(0.0);
+	}
+
+	float cosAngle = dot(-Lp, normalize(dirInner.xyz));
+	float cone = clamp((cosAngle - outerOn.x) / max(dirInner.w - outerOn.x, 1e-4), 0.0, 1.0);
+	// Squared, so the edge of the beam softens rather than ending on a line.
+	cone *= cone;
+	float NoLp = max(dot(N, Lp), 0.0);
+	// (Facing away from it, or outside its beam, and none of it bounced: nothing to ask its shadow about.)
+	if (cone * NoLp <= 0.0 && (torch || boxMax.w <= 0.0))
+	{
+		return vec3_splat(0.0);
+	}
 
 	// A lamp with a shadow of its own: whether this surface can see it. Asked before the cone, because
 	// the light bounced round its room below is kept in by the same walls.
@@ -569,17 +587,12 @@ vec3 shadeLight(vec4 posRange, vec4 colorIntensity, vec4 dirInner, vec4 outerOn,
 		color += diffuseColor * colorIntensity.rgb * colorIntensity.w * attenuation * boxMax.w * lampLit;
 	}
 
-	float cosAngle = dot(-Lp, normalize(dirInner.xyz));
-	float cone = clamp((cosAngle - outerOn.x) / max(dirInner.w - outerOn.x, 1e-4), 0.0, 1.0);
-	// Squared, so the edge of the beam softens rather than ending on a line.
-	cone *= cone;
-	if (cone <= 0.0)
+	if (cone * NoLp <= 0.0)
 	{
 		return color;
 	}
 
 	vec3 Hp = normalize(Lp + V);
-	float NoLp = max(dot(N, Lp), 0.0);
 	float NoHp = max(dot(N, Hp), 0.0);
 	float VoHp = max(dot(V, Hp), 0.0);
 	float Dp = distributionGGX(NoHp, roughness);
@@ -631,6 +644,12 @@ vec3 clusteredLights(vec3 P, vec3 N, vec3 V, float NoV, float roughness, vec3 f0
 		int row = at / LIGHT_INDEX_ROW;
 		int light = int(texelFetch(s_lightIndex, ivec2(at - row * LIGHT_INDEX_ROW, row), 0).x + 0.5);
 		vec4 place = texelFetch(s_lightData, ivec2(0, light), 0);
+		// (Too far off to reach this point, for all that it reaches some of its cell: nothing more of it read.)
+		vec3 apart = place.xyz - P;
+		if (dot(apart, apart) >= place.w * place.w)
+		{
+			continue;
+		}
 		color += shadeLight(place, texelFetch(s_lightData, ivec2(1, light), 0),
 		                    texelFetch(s_lightData, ivec2(2, light), 0), texelFetch(s_lightData, ivec2(3, light), 0),
 		                    texelFetch(s_lightData, ivec2(4, light), 0), texelFetch(s_lightData, ivec2(5, light), 0), false,
@@ -1175,7 +1194,8 @@ void main()
 	vec3 diffuse = diffuseColor / PI;
 	vec3 radiance = u_lightColor.rgb * u_lightColor.w;
 	// Whatever the roof, the wall or the crate in the way is keeping off this surface.
-	float sunReaches = sunReaching(v_worldPos, N, NoL);
+	// (Not asked of what faces away from it, which it cannot light whatever stands between; nor with no sun at all.)
+	float sunReaches = (NoL > 0.0 && u_lightColor.w > 0.0) || u_grade.w > 0.5 ? sunReaching(v_worldPos, N, NoL) : 0.0;
 	// And the cloud deck overhead, its shadows going over the land with it -- the deck the picture's last pass draws (cloud_deck.sh).
 	// (Only the sun's own light is kept off: a room is lit as it was.)
 	// (Worked out only where the sun is on it at all.)

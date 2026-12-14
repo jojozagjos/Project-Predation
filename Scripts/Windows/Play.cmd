@@ -25,19 +25,24 @@ if exist "%EXE%" (
     echo [play] First build. This one takes a while; every one after it is seconds.
 )
 
+rem A file held for a moment by something else (an antivirus looking at what was just written, LNK1104 "cannot open
+rem file") fails a build that goes through the next time, so a failed build is tried again, after a pause to let go of it.
+set TRIES=0
+:build
 call "%~dp0build.cmd" %PRESET%
-if errorlevel 1 (
-    rem Once more before giving up: a file held for a moment by something else (an antivirus looking at what was just
-    rem written, LNK1104 "cannot open file") fails a build that goes through the second time.
-    echo.
-    echo [play] The build failed; trying once more in case a file was only held for a moment...
-    call "%~dp0build.cmd" %PRESET%
-)
-if errorlevel 1 (
+if not errorlevel 1 goto :built
+set /a TRIES+=1
+if %TRIES% geq 4 (
     echo.
     echo [play] The build failed. The errors are above, and the first one is the one that matters.
     exit /b 1
 )
+echo.
+echo [play] That did not go through. Nothing to do here: trying again by itself, %TRIES% of 3...
+rem ping, because timeout needs a keyboard to listen to and fails without one
+ping -n 6 127.0.0.1 >nul
+goto :build
+:built
 
 if not exist "%EXE%" (
     echo [play] The build said it worked but there is no game at %EXE%

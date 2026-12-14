@@ -32,17 +32,18 @@ float Driven(float t, float a, float b)
     return u * u * (3.0f - 2.0f * u);
 }
 
-// Let go of: slow, then fast, stopped dead and bounced back a little once, `back` of the way.
+// How far it is being shut rather than opened (WayIn::At), while a piece is asked where it is.
+float g_shutting = 0.0f;
+
+// Let go of: slow, then fast, stopped dead and bounced back a little once, `back` of the way. Drawn up again it is driven: gently off and
+// gently home (you, 2026-12-13: shutting, the landing's bounce was played backwards).
 float Dropped(float t, float a, float b, float back = 0.04f)
 {
     const float u = Span(t, a, b);
     constexpr float kLands = 0.76f;
-    if (u < kLands)
-    {
-        const float v = u / kLands;
-        return v * v * (0.35f + 0.65f * v);
-    }
-    return 1.0f - back * std::sin((u - kLands) / (1.0f - kLands) * glm::pi<float>());
+    const float v = std::min(u / kLands, 1.0f);
+    const float fell = u < kLands ? v * v * (0.35f + 0.65f * v) : 1.0f - back * std::sin((u - kLands) / (1.0f - kLands) * glm::pi<float>());
+    return glm::mix(fell, u * u * (3.0f - 2.0f * u), g_shutting);
 }
 
 glm::quat AboutX(float angle)
@@ -793,6 +794,14 @@ void Great(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
 }
 
 } // namespace
+
+CinePose WayIn::Piece::At(float open, float shutting) const
+{
+    g_shutting = std::clamp(shutting, 0.0f, 1.0f);
+    const CinePose pose = at(open);
+    g_shutting = 0.0f;
+    return pose;
+}
 
 WayIn WayIn::Build(const ShipLayout::Ramp& ramp, float ground, const glm::vec3& paint)
 {

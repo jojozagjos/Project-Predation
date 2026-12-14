@@ -66,7 +66,7 @@ void PredationGame::UpdateItemUse(float dt)
     {
         // (Longer with each cell canister fitted to the suit's pack.)
         constexpr float kLasts[] = {1.0f, 1.25f, 1.6f, 2.2f};
-        const float lasts = cv_torchMinutes.Get() * 60.0f * kLasts[std::clamp(m_campaignOpen ? m_campaign.Upgrade("lamp_cell") : 0, 0, 3)];
+        const float lasts = cv_torchMinutes.Get() * 60.0f * kLasts[std::clamp(m_campaignOpen ? m_campaign.Upgrade("lamp_cell") : 0, 0, 3)] * SuitFitOf(LocalPlayerId())[SuitFit::LampCell];
         m_torchCharge = std::max(m_torchCharge - dt / std::max(lasts, 1.0f), 0.0f);
         if (m_torchCharge <= 0.0f)
         {

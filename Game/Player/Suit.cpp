@@ -7,7 +7,7 @@
 namespace pred
 {
 
-SuitRatings SuitRatings::For(int insulation, int seals, int plating, bool worn)
+SuitRatings SuitRatings::For(int insulation, int seals, int plating, bool worn, const SuitFit& fit)
 {
     // Each tier less than the last: a suit gets better, never proof.
     constexpr float kChill[] = {1.0f, 0.75f, 0.55f, 0.4f};
@@ -22,11 +22,13 @@ SuitRatings SuitRatings::For(int insulation, int seals, int plating, bool worn)
     {
         return ratings;
     }
-    ratings.chill = kChill[tier(insulation)];
-    ratings.tears = kTears[tier(seals)];
+    ratings.cold = kChill[tier(insulation)] * fit[SuitFit::Cold];
+    ratings.heat = kChill[tier(insulation)] * fit[SuitFit::Heat];
+    ratings.air = fit[SuitFit::Air];
+    ratings.tears = kTears[tier(seals)] * fit[SuitFit::Tears];
     ratings.sealing = kSeals[tier(seals)];
-    ratings.dose = kShield[tier(insulation)] * kShield[tier(seals)];
-    ratings.hits = kHits[tier(plating)];
+    ratings.dose = kShield[tier(insulation)] * kShield[tier(seals)] * fit[SuitFit::Radiation];
+    ratings.hits = kHits[tier(plating)] * fit[SuitFit::Hits];
     return ratings;
 }
 
@@ -95,7 +97,7 @@ SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const S
     // The tear seals; and only matters where the air outside cannot be breathed and nothing round it is pressurised.
     suit.breach = ratings.worn ? std::max(suit.breach - kSealing * ratings.sealing * seconds, 0.0f) : 0.0f;
     const bool exposed = !out.breathable && !out.sheltered;
-    const float leaking = ratings.worn ? suit.breach * kLeak : kHeld;
+    const float leaking = ratings.worn ? suit.breach * kLeak / ratings.air : kHeld;
     if (exposed && leaking > 0.0f)
     {
         suit.air = std::max(suit.air - leaking * seconds, 0.0f);
@@ -116,7 +118,7 @@ SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const S
     // Warm or cool as it should be unless the conditions beat it; sheltered, back to as it should be.
     const float pushed = out.sheltered ? 0.0f : std::clamp(out.heat - out.cold, -1.0f, 1.0f);
     const bool away = std::abs(pushed) > std::abs(suit.warmth);
-    const float rate = kWarmthRate * (out.sheltered ? 6.0f : away ? (ratings.worn ? ratings.chill : kBareChill) : 2.0f);
+    const float rate = kWarmthRate * (out.sheltered ? 6.0f : away ? !ratings.worn ? kBareChill : pushed < 0.0f ? ratings.cold : ratings.heat : 2.0f);
     suit.warmth = Towards(suit.warmth, pushed, rate, seconds);
     if (std::abs(suit.warmth) > 0.8f)
     {

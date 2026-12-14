@@ -1344,16 +1344,58 @@ void PredationGame::RegisterCommands()
                                               stats.meshesSubmitted, stats.trianglesSubmitted);
                                 m_app->GetConsole().Print(buffer);
                                 // (And by what drew them, the most first -- from the frame after it was asked for: scene_stats twice.)
-                                std::vector<std::pair<std::string, std::pair<size_t, size_t>>> named(stats.byName.begin(), stats.byName.end());
-                                std::sort(named.begin(), named.end(), [](const auto& a, const auto& b) { return a.second.second > b.second.second; });
-                                for (size_t i = 0; i < std::min<size_t>(named.size(), 14); ++i)
+                                // And what drew the most times, and the same of the shadow maps'.
+                                PRED_LOG_INFO(Render, "{}", buffer);
+                                const auto most = [&](const char* heading, const std::map<std::string, std::pair<size_t, size_t>>& byName, bool draws)
                                 {
-                                    std::snprintf(buffer, sizeof(buffer), "  %-28s %6zu draws %9zu triangles", named[i].first.c_str(), named[i].second.first,
-                                                  named[i].second.second);
+                                    std::vector<std::pair<std::string, std::pair<size_t, size_t>>> named(byName.begin(), byName.end());
+                                    std::sort(named.begin(), named.end(), [draws](const auto& a, const auto& b)
+                                              { return draws ? a.second.first > b.second.first : a.second.second > b.second.second; });
+                                    size_t allDraws = 0;
+                                    size_t allTriangles = 0;
+                                    for (const auto& [name, count] : named)
+                                    {
+                                        allDraws += count.first;
+                                        allTriangles += count.second;
+                                    }
+                                    std::snprintf(buffer, sizeof(buffer), "%s: %zu draws, %zu triangles", heading, allDraws, allTriangles);
                                     m_app->GetConsole().Print(buffer);
                                     PRED_LOG_INFO(Render, "{}", buffer);
-                                }
+                                    for (size_t i = 0; i < std::min<size_t>(named.size(), 14); ++i)
+                                    {
+                                        std::snprintf(buffer, sizeof(buffer), "  %-28s %6zu draws %9zu triangles", named[i].first.c_str(),
+                                                      named[i].second.first, named[i].second.second);
+                                        m_app->GetConsole().Print(buffer);
+                                        PRED_LOG_INFO(Render, "{}", buffer);
+                                    }
+                                };
+                                most("the picture, by triangles", stats.byName, false);
+                                most("the picture, by draws", stats.byName, true);
+                                most("shadows, by triangles", stats.shadowsByName, false);
+                                most("shadows, by draws", stats.shadowsByName, true);
                                 m_app->GetSceneRenderer().TrianglesByName(true);
+                            });
+
+    console.RegisterCommand("scene_hide", "Leave out everything drawn whose name starts so, to see what it costs: scene_hide <start of a name> [0 to show it again]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (args.size() < 2)
+                                {
+                                    return;
+                                }
+                                const bool show = args.size() > 2 && args[2] == "0";
+                                int changed = 0;
+                                m_scene.ForEachMeshRenderer(
+                                    [&](Entity entity, const Transform&, const MeshRenderer&)
+                                    {
+                                        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity); renderer != nullptr && m_scene.Name(entity).rfind(args[1], 0) == 0)
+                                        {
+                                            // (By its range, which nothing changes: whether it is shown is the game's, frame by frame.)
+                                            renderer->drawDistance = show ? 0.0f : 0.001f;
+                                            ++changed;
+                                        }
+                                    });
+                                m_app->GetConsole().Print(std::to_string(changed) + (show ? " shown" : " left out"));
                             });
 
     console.RegisterCommand(

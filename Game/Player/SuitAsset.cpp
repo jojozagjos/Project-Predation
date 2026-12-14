@@ -15,8 +15,11 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <map>
 #include <memory>
+#include <thread>
+#include <vector>
 
 namespace pred
 {
@@ -218,6 +221,7 @@ std::string SuitLook::Key() const
         key += hex;
     }
     key += static_cast<char>('0' + std::clamp(pattern, 0, 9));
+    key += trying ? "t" : "";
     return key;
 }
 
@@ -472,18 +476,44 @@ TextureHandle ClothColour(const SuitLook& look, TextureLibrary& textures)
     const auto encode = [](float linear) { return kEncode[static_cast<size_t>(std::clamp(linear, 0.0f, 1.0f) * 4095.0f + 0.5f)]; };
     static const std::vector<PatternInk> kPlain;
     const std::vector<PatternInk>& pattern = look.pattern > 0 ? PatternMap(look.pattern, mask.width, mask.height) : kPlain;
-    ImageData image = mask;
-    for (size_t p = 0; p + 3 < image.pixels.size(); p += 4)
+    // (A row at a time, shared out among the processor's threads.)
+    const int every = look.trying ? 4 : 1;
+    ImageData image;
+    image.width = mask.width / every;
+    image.height = mask.height / every;
+    image.pixels.resize(static_cast<size_t>(image.width) * static_cast<size_t>(image.height) * 4);
+    const auto row = [&](int y)
     {
-        const float dark = static_cast<float>(mask.pixels[p]) / 255.0f;
-        const float accent = static_cast<float>(mask.pixels[p + 1]) / 255.0f;
-        const PatternInk ink = pattern.empty() ? PatternInk::None : pattern[p / 4];
-        const glm::vec3& cloth = ink == PatternInk::Second ? look.plate : ink == PatternInk::Trim ? look.accent : ink == PatternInk::Dark ? look.panel : look.cloth;
-        const glm::vec3 colour = glm::mix(glm::mix(cloth, look.panel, dark), look.accent, accent) * decode(detail.pixels[p]);
-        image.pixels[p] = encode(colour.r);
-        image.pixels[p + 1] = encode(colour.g);
-        image.pixels[p + 2] = encode(colour.b);
-        image.pixels[p + 3] = 255;
+        size_t to = static_cast<size_t>(y) * static_cast<size_t>(image.width) * 4;
+        for (int x = 0; x < image.width; ++x, to += 4)
+        {
+            const size_t p = (static_cast<size_t>(y * every) * static_cast<size_t>(mask.width) + static_cast<size_t>(x * every)) * 4;
+            const float dark = static_cast<float>(mask.pixels[p]) / 255.0f;
+            const float accent = static_cast<float>(mask.pixels[p + 1]) / 255.0f;
+            const PatternInk ink = pattern.empty() ? PatternInk::None : pattern[p / 4];
+            const glm::vec3& cloth = ink == PatternInk::Second ? look.plate : ink == PatternInk::Trim ? look.accent : ink == PatternInk::Dark ? look.panel : look.cloth;
+            const glm::vec3 colour = glm::mix(glm::mix(cloth, look.panel, dark), look.accent, accent) * decode(detail.pixels[p]);
+            image.pixels[to] = encode(colour.r);
+            image.pixels[to + 1] = encode(colour.g);
+            image.pixels[to + 2] = encode(colour.b);
+            image.pixels[to + 3] = 255;
+        }
+    };
+    const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 8);
+    std::vector<std::future<void>> working;
+    for (int t = 0; t < threads; ++t)
+    {
+        working.push_back(std::async(std::launch::async, [&, t]
+                                     {
+                                         for (int y = t; y < image.height; y += threads)
+                                         {
+                                             row(y);
+                                         }
+                                     }));
+    }
+    for (std::future<void>& part : working)
+    {
+        part.get();
     }
     return textures.UploadCutout(image, name);
 }
@@ -557,7 +587,7 @@ void WearSuitLook(const SuitLook& look)
     ++LooksWorn()[look.Key()];
 }
 
-void ShedSuitLook(const SuitLook& look, TextureLibrary& textures)
+bool ShedSuitLook(const SuitLook& look, TextureLibrary& textures)
 {
     const std::string key = look.Key();
     const auto found = LooksWorn().find(key);
@@ -568,8 +598,10 @@ void ShedSuitLook(const SuitLook& look, TextureLibrary& textures)
         if (key != SuitLook::Issued().Key())
         {
             textures.Release(textures.Find("suit_cloth_colour_" + key));
+            return true;
         }
     }
+    return false;
 }
 
 TextureHandle SuitPrint(const std::string& print, const std::string& text, float aspect, TextureLibrary& textures)

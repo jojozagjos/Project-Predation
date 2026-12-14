@@ -120,7 +120,7 @@ void Step(const WeaponDefinition& definition, const WeaponInput& input, WeaponSt
 
     if (state.IsReloading())
     {
-        state.reloadRemaining -= dt;
+        state.reloadRemaining -= dt * input.hands;
         if (state.reloadRemaining <= 0.0f)
         {
             state.reloadRemaining = 0.0f;
@@ -188,8 +188,8 @@ void Step(const WeaponDefinition& definition, const WeaponInput& input, WeaponSt
         // Alternating sideways kick, so a long burst wanders rather than climbing in a straight
         // line. Derived from the shot count, so it is the same everywhere.
         const float side = (state.shotCount % 2u) == 0u ? 1.0f : -1.0f;
-        state.recoilPitch += definition.recoilPitch * (1.0f - state.aim * 0.35f);
-        state.recoilYaw += definition.recoilYaw * side * (1.0f - state.aim * 0.35f);
+        state.recoilPitch += definition.recoilPitch * input.kick * (1.0f - state.aim * 0.35f);
+        state.recoilYaw += definition.recoilYaw * input.kick * side * (1.0f - state.aim * 0.35f);
         // And the shove, as a kick to the spring's velocity rather than to its position: a hit, not
         // a displacement. Sighted it is halved -- a shouldered weapon is braced against a shoulder.
         // Scaled so that `shakeAmount` is the peak of the shove in degrees, which is a number

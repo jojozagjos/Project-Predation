@@ -76,6 +76,7 @@ public:
         size_t trianglesSubmitted = 0;
         // What drew them, by its entity's name: kept only while asked for (TrianglesByName), for finding what costs the most.
         std::map<std::string, std::pair<size_t, size_t>> byName; // draws, triangles
+        std::map<std::string, std::pair<size_t, size_t>> shadowsByName; // the same, into the sun's, the sky's and the torch's maps
     };
     void TrianglesByName(bool keep) { m_byName = keep; }
 
@@ -200,7 +201,13 @@ private:
     void SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Material& material, const glm::mat4& model,
                     uint64_t state);
 
+    // The world's depth on its own (Renderer::kViewDepth): whether a piece is drawn there first, and drawing it. Not what is cut out
+    // of its picture or grows, whose points are only known when they are shaded, nor what is a few pixels across.
+    bool DepthFirst(const Material& material, bool small) const;
+    void SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, float distance);
+
     bgfx::ProgramHandle m_program = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle m_depthProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_shadowCutProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_decalProgram = BGFX_INVALID_HANDLE;
     // The decals Draw left for DrawDecals, and where.
@@ -311,6 +318,20 @@ private:
     SkyRenderer* m_sky = nullptr;
     ShadowSettings m_shadowSettings;
     bool m_shadowsReady = false;
+    // The maps are drawn in turn, a frame each (RenderShadows), every one used as it was fitted when it was
+    // last drawn -- and at once when the eye or the sun has moved far from that (a step through a hatch, a flight).
+    struct MapDrawn
+    {
+        glm::vec3 focus{0.0f};
+        glm::vec3 direction{0.0f};
+        float distance = 0.0f;
+        bool drawn = false;
+    };
+    MapDrawn m_sunDrawn;
+    MapDrawn m_sunNearDrawn;
+    MapDrawn m_sunFarDrawn;
+    MapDrawn m_skyDrawn;
+    uint32_t m_shadowTurn = 0;
 
     // Every light that could reach something this pass, packed as the shader wants it, and chosen from
     // for each surface in SubmitMesh.

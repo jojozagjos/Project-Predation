@@ -25,6 +25,8 @@ set(PRED_GAME_SOURCES
     PredationGameKinds.cpp
     PredationGameArmoury.cpp
     PredationGameWorkshop.cpp
+    PredationGamePictures.cpp
+    PredationGameSuitHud.cpp
     PredationGameDiscovery.cpp
     PredationGameContracts.cpp
     PredationGameSeats.cpp
@@ -57,6 +59,8 @@ set(PRED_GAME_SOURCES
     Campaign/Travel.cpp
     Campaign/Contracts.cpp
     Campaign/ShipTerminal.cpp
+    Campaign/ScreenModel.h
+    Campaign/ScreenModel.cpp
     Campaign/Armoury.h
     Campaign/Armoury.cpp
     Campaign/SystemMap.h
@@ -94,6 +98,7 @@ set(PRED_GAME_SOURCES
     Player/SuitAsset.cpp
     Player/SuitChoice.h
     Player/SuitChoice.cpp
+    Player/SuitFit.cpp
     Player/Suit.h
     Player/Suit.cpp
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Game/Player/SuitFit.h"
+
 #include <glm/vec3.hpp>
 
 namespace pred
@@ -30,17 +32,20 @@ struct SuitState
     float dose = 0.0f;   // the radiation taken, 0 to 1
 };
 
-// How well a suit stands up to it, by what has been fitted to it at an outpost (the armoury's upgrades: insulation, seals, plating).
+// How well a suit stands up to it, by what has been fitted to it at an outpost (the armoury's upgrades: insulation, seals, plating) and
+// by how its wearer has it made up (SuitFit).
 struct SuitRatings
 {
     bool worn = true;     // a suit at all: in work clothes there is nothing between its wearer and the world
-    float chill = 1.0f;   // how fast the cold and the heat get in (insulation)
+    float cold = 1.0f;    // how fast the cold gets in (insulation)
+    float heat = 1.0f;    // and the heat
     float tears = 1.0f;   // how much a hit tears it (seals)
     float sealing = 1.0f; // and how fast it seals (seals)
     float dose = 1.0f;    // how much radiation gets through (insulation and seals, a little each)
     float hits = 1.0f;    // how much of a hit gets through (plating)
+    float air = 1.0f;     // how long its air lasts (the pack)
 
-    static SuitRatings For(int insulation, int seals, int plating, bool worn = true);
+    static SuitRatings For(int insulation, int seals, int plating, bool worn = true, const SuitFit& fit = {});
 };
 
 // What the suit's state does to its wearer this step: so much harm a second (0 none), and why.

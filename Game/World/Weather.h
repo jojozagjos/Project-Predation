@@ -47,6 +47,14 @@ public:
         glm::vec3 fogColour{0.0f};
         float fogStart = 1.0e4f;
         float fogEnd = 2.0e4f;
+        // The wearer's torch, for what falls through its beam: where it is, the way it points, its light, how far it reaches and the
+        // cosines of its cone (no light: not on).
+        glm::vec3 lampAt{0.0f};
+        glm::vec3 lampForward{0.0f, 0.0f, -1.0f};
+        glm::vec3 lamp{0.0f};
+        float lampRange = 1.0f;
+        float lampInner = 1.0f;
+        float lampOuter = 0.9f;
     };
 
     // `intensity` 0 to 1, how much of it there is; `tint` the colour of dust (the ground it was lifted from); `wind`

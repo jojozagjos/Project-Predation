@@ -105,11 +105,11 @@ TEST_CASE("Everybody arrives aboard standing on the ops room's floor", "[ship]")
     CHECK_FALSE(aboard.ship.Contains({250.0f, 0.0f, 40.0f}));
 }
 
-TEST_CASE("The loadout locker is the first thing seen coming into the gear room, its screen on its face", "[ship]")
+TEST_CASE("The loadout locker is the first thing seen coming into the loadout room, its screen on its face", "[ship]")
 {
     Aboard aboard;
     const CinePose locker = aboard.ship.LoadoutLocker();
-    // In the gear room, to starboard of the corridor, at the height of a face.
+    // In the loadout room, to starboard of the corridor, at the height of a face.
     const glm::vec3 local = locker.position - ShipSpec::kOrigin;
     CHECK(local.x > 1.0f);
     CHECK(local.z > -4.0f);
@@ -126,16 +126,18 @@ TEST_CASE("The loadout locker is the first thing seen coming into the gear room,
     CHECK(std::abs(look.position.x - locker.position.x) < 0.05f);
 }
 
-TEST_CASE("The navigation console stands in the ops room, the screens beyond it, facing where people come in", "[ship]")
+TEST_CASE("The navigation console stands by the pilots, in the cockpit, facing where people come in", "[ship]")
 {
     Aboard aboard;
     const CinePose console = aboard.ship.BriefingConsole();
     const glm::vec3 local = console.position - ShipSpec::kOrigin;
-    // Aft of the screens, so they are seen over it.
+    // Forward of the meeting room's screens, just aft of the seats (you, 2026-12-13: the map closer to the driving).
     float width = 0.0f;
-    CHECK(aboard.ship.BriefingScreen(0, width).position.z < console.position.z);
+    CHECK(aboard.ship.BriefingScreen(0, width).position.z > console.position.z);
     CHECK(width > 1.5f);
     CHECK(std::abs(local.x) < 1.0f);
+    CHECK(local.z > -17.5f);
+    CHECK(local.z < -13.0f);
     // Its front (-z of its own) looks into the room, and there is floor to stand on there with nothing in the way.
     const glm::vec3 front = console.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
     CHECK(front.z > 0.99f);

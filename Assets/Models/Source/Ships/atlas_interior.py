@@ -3,8 +3,8 @@ it uses in them. Lived in where people live and work (you, 2026-12-13: fittings.
 
 The biggest of them, and still short to walk (you, 2026-12-08: big is fine if it is convenient and makes sense): the bay in a ring of
 corridors, four module slots down either side of it; everything else round the fore hall the ramp comes up into.
-  deck 0  briefing room -12.0 .. -4.25  forward (starboard), the bunk room beside it (port)
-          fore hall     -4.0 .. 3.25    a ramp out of her port side; the terminal and the lockers; the stair up; the bay's door aft
+  deck 0  meeting room  -12.0 .. -4.25  forward, the bunk room beside it (port), the loadout room (starboard)
+          fore hall     -4.0 .. 3.25    a ramp out of her port side; the stair up; the bay's door aft
           the ring      3.5 .. 19.5     the bay, a corridor down either side of it, slots 1-4 (port) and 5-8 (starboard) outboard
           aft hall      19.75 .. 23.5   the bay's aft door; the engine room behind it (23.75 .. 30.0)
   deck 1  upper hall    -6.0 .. 3.25    the stair's top
@@ -33,10 +33,12 @@ lit = []
 # Deck 0
 # =========================================================================================================================
 lit.append(room("bunks", -FW, -2.75, -12.0, -4.25))
-lit.append(room("briefing", -2.5, FW, -12.0, -4.25))
+lit.append(room("briefing", -2.5, 4.25, -12.0, -4.25))
+lit.append(room("ready", 4.5, FW, -12.0, -4.25))
 hall = room("hall", -FW, FW, -4.0, 3.25)
 door("bunks", -6.0, -4.8, -4.25, -4.0)
-door("briefing", 2.15, 3.35, -4.25, -4.0)
+door("briefing", 0.25, 1.45, -4.25, -4.0)
+door("ready", 4.75, 5.95, -4.25, -4.0)
 kit.bay_markers()
 lit.append(room("aft_hall", -OUT, OUT, 19.75, 23.5))
 lit.append(room("engines", -6.0, 6.0, 23.75, 30.0))
@@ -82,33 +84,39 @@ kit.window_lining(-FW - 0.25, -9.05, -10.0, -7.0, 1.2, 1.8, pal)
 kit.legs([(-6.5, -9.0), (6.5, -9.0), (-9.0, 26.0), (9.0, 26.0)])
 
 # =========================================================================================================================
-# The bridge: the helm across its front under the windows, two seats
+# The bridge: the helm across its front under the windows, two seats, the chart table behind them
 # =========================================================================================================================
 with kit.raised(D):
     kit.helm(2.3, -11.95, -11.2, pal)
     for x in (-0.9, 0.9):
         kit.seat((x, -10.3), 0.0, pal, tall=True)
-s.socket("anchor_cockpit", (0.0, D, -7.5))
+    kit.nav_table(0.0, -8.4, 180.0, pal)
+s.socket("anchor_cockpit", (0.0, D, -7.3))
 
 # =========================================================================================================================
-# The briefing room: the screens on its forward wall, the table, its front aft to where the crew stand
+# The meeting room: the screens on its forward wall, the table down its middle, the contract terminal to port
 # =========================================================================================================================
-MID = (-2.5 + FW) / 2
-for i, x in enumerate((MID - 2.6, MID + 2.6)):  # (each 2.4 wide: ShipMap kScreenWidth)
+MID = (-2.5 + 4.25) / 2
+for i, x in enumerate((MID - 1.3, MID + 1.3)):  # (each 2.4 wide: ShipMap kScreenWidth)
     s.socket("briefing_screen_%d" % i, (x, 1.6, -11.95), 0.0)
-kit.nav_table(MID, -9.0, 180.0, pal)
+kit.meeting_table(MID, -8.6, pal)
+kit.contract_terminal(-2.5, -1.9, -9.4, -7.8, -90.0, pal)
 s.socket("anchor_briefing", (MID, 0.0, -5.0))
-kit.briefing_spots(MID - 1.5, -7.6, dx=1.0, dz=0.9)
+kit.briefing_spots(MID - 1.5, -6.4, dx=1.0, dz=0.8)
 
 # =========================================================================================================================
-# The fore hall: the ramp's hole (its rails rise out of the floor as it opens: WayIn), its control on a post at the hinge; the terminal, the lockers
+# The fore hall, kept clear: the ramp's hole (its rails rise out of the floor as it opens: WayIn), its control at the hinge
 # =========================================================================================================================
-s.box("control_post", (-2.35, 0.0, 0.4), (-2.05, 1.15, 0.7), pal["casing"], bevel=0.02)
-kit.solid((-2.35, 0.0, 0.4), (-2.05, 1.15, 0.7))
 OUTSIDE = ((-7.7, -1.15, 1.2), 90.0)  # atlas_hull.py's post under her port side by the ramp, facing out
-kit.hatch_controls((-2.2, 1.3, 0.73), 0.0, OUTSIDE[0], OUTSIDE[1], (-7.0, 1.65, -3.97), 0.0)
-kit.entry_kit(terminal=(-1.5, 0.1, -4.0, -3.45, 0.0), loadout_box=(2.0, 3.7, 2.7, 3.25), loadout_face="z0",
-              suit=(-1.8, 3.25, 180.0), locker=(-3.0, 2.79, 0.0), ammo=[(4.4, 2.95, 0.0), (5.15, 2.95, 0.0)], pal=pal)
+kit.hatch_controls(kit.control_stand(-2.15, 0.75, 0.0, pal), 0.0, OUTSIDE[0], OUTSIDE[1], (-7.0, 1.65, -3.97), 0.0)
+
+# =========================================================================================================================
+# The loadout room, off the hall to starboard
+# =========================================================================================================================
+kit.loadout_room((FW - 0.55, FW, -7.6, -5.9), "x0", suit=(FW, -9.2, 90.0), locker=(4.96, -9.6, 90.0),
+                 ammo=[(5.5, -11.7, 180.0), (6.25, -11.7, 180.0)], pal=pal)
+with fit.at(4.5, -7.2, 90.0):
+    fit.boot_bench(pal, 2.4)
 
 s.socket("anchor_engines", (0.0, 1.3, 40.0))
 
@@ -124,8 +132,8 @@ with fit.at(-FW, -8.5, 90.0):
     fit.desk(pal, 1.4)
 with fit.at(-2.75, -6.9, -90.0):
     fit.lockers(pal, 4, 0.42)
-with fit.at(-7.3, -4.25, 0.0):
-    fit.washroom(pal, w=1.3, d=1.2)
+with fit.at(-3.75, -4.25, 0.0):
+    fit.lockers(pal, 3, 0.42)
 with kit.raised(D):
     with fit.at(2.2, 3.25, 0.0):
         fit.galley(pal, 4.0)

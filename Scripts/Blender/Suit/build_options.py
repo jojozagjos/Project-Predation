@@ -12,7 +12,9 @@ REPLACED = {"Helmet": ("helmet", 1), "Visor": ("helmet", 1), "VisorGasket": ("he
             "ChestPlate": ("torso", 1), "BackPlate": ("torso", 1),
             "Pack": ("pack", 0), "PackTanks": ("pack", 0),
             "Gauntlet_left": ("gloves", 1), "Gauntlet_right": ("gloves", 1), "GauntletBuckle_left": ("gloves", 1), "GauntletBuckle_right": ("gloves", 1),
-            "ToeCap_left": ("boots", 1), "ToeCap_right": ("boots", 1)}
+            "ToeCap_left": ("boots", 1), "ToeCap_right": ("boots", 1),
+            # (Under the second insulation's sleeves -- insulation_sleeves.)
+            "SleevePatch": ("insulation", 1)}
 EXTRA, CLOTHES = 2, 3   # their atlases
 
 
@@ -371,6 +373,67 @@ def boots(M):
             option(ob, part, "boots", kind, "foot_" + sd, like="LP_Boot_" + sd, stiff=stiff)
 
 
+# --- Insulation sleeves ------------------------------------------------------------------------------------------------------------------
+def insulation_sleeves(M):
+    # The second insulation's: a quilted sleeve round each upper arm, open under the arm, laid on the cloth from all round the arm's middle --
+    # each point of it put where the cloth is there, a little off it. (Cut with a boolean from the cloth, the left one came out torn, the
+    # cloth up through it: those are put aside.)
+    ROUND, ALONG = 44, 26
+    for s, sd in SIDES:
+        middle = pose_arm((s * 0.207, 0, 1.29), s)
+        cloth = bvh_masked("SuitHigh", lambda *p, m=middle: (Vector(p) - m).length < 0.16)
+        reach = np.zeros((ALONG + 1, ROUND + 1))
+        axis, out = [], []
+        for j in range(ALONG + 1):
+            z = 1.205 + 0.155 * j / ALONG
+            for i in range(ROUND + 1):
+                # (From in front, over the outside, to behind; its corners rounded.)
+                u, v = 2.0 * i / ROUND - 1.0, 2.0 * j / ALONG - 1.0
+                a = math.radians(128.0) * u * math.sqrt(1.0 - 0.16 * v ** 8)
+                zz = 1.2825 + 0.0775 * v * math.sqrt(1.0 - 0.2 * u ** 8)
+                c = pose_arm((s * 0.207, 0, zz), s)
+                d = (pose_arm((s * (0.207 + math.cos(a)), math.sin(a), zz), s) - c).normalized()
+                hit = cloth.ray_cast(c + d * 0.15, -d, 0.15)[0]
+                reach[j, i] = (hit - c).length if hit else 0.07
+                axis.append(c)
+                out.append(d)
+        lay = reach + 0.0035
+        for _ in range(60):   # (evened out over the cloth's folds, never nearer than it was laid)
+            e = np.pad(lay, 1, mode='edge')
+            lay = np.maximum((e[:-2, 1:-1] + e[2:, 1:-1] + e[1:-1, :-2] + e[1:-1, 2:]) / 4.0, reach + 0.0035)
+        bm = bmesh.new()
+        vs = [bm.verts.new(c + d * float(r)) for c, d, r in zip(axis, out, lay.ravel())]
+        n = ROUND + 1
+        for j in range(ALONG):
+            for i in range(ROUND):
+                bm.faces.new((vs[j * n + i], vs[j * n + i + 1], vs[(j + 1) * n + i + 1], vs[(j + 1) * n + i]))
+        bm.normal_update()
+        bm.faces.ensure_lookup_table()
+        f = bm.faces[len(bm.faces) // 2]
+        if f.normal.dot(f.calc_center_median() - middle) < 0:
+            bmesh.ops.reverse_faces(bm, faces=bm.faces)
+        ob = obj_from_bm("InsulationSleeve_" + sd, bm, M["pad"])
+        so = ob.modifiers.new("Solid", "SOLIDIFY")
+        so.thickness = 0.0075
+        so.offset = 1.0
+        bv = ob.modifiers.new("Bevel", "BEVEL")
+        bv.width = 0.0022
+        bv.segments = 3
+        bv.limit_method = 'ANGLE'
+        bv.angle_limit = 0.7
+        sb = ob.modifiers.new("Fine", "SUBSURF")
+        sb.levels = sb.render_levels = 2
+        ob = bake_modifiers(ob)
+        # Quilted on the slant, its edge bound.
+        co, nr = arrays(ob.data)
+        r = to_rest(co)
+        ang = np.arctan2(r[:, 1], (r[:, 0] * s - 0.207)) * 0.075
+        q = np.abs(np.sin((ang + r[:, 2]) * np.pi / 0.026) * np.sin((ang - r[:, 2]) * np.pi / 0.026))
+        push(ob.data, co, nr, 0.0024 * np.sqrt(q))
+        option(ob, "pad", "insulation", 2, like="LP_SuitHigh")
+        ob["suit_tier_max"] = 99
+
+
 def build_options(M):
     helmet_heavy(M)
     helmet_angular(M)
@@ -381,6 +444,7 @@ def build_options(M):
     gloves_padded(M)
     gloves_gauntlet(M)
     boots(M)
+    insulation_sleeves(M)
 
 
 def mark_replaced(obs, prefix=""):
@@ -390,6 +454,8 @@ def mark_replaced(obs, prefix=""):
         ob["suit_upgrade"] = part
         ob["suit_tier"] = 0
         ob["suit_tier_max"] = last
+    for sd in ("left", "right"):   # (insulation_sleeves has their place)
+        bpy.data.objects.remove(obs[prefix + "InsulationArm_" + sd], do_unlink=True)
 
 
 def shows(ob, tiers, clothes=False):

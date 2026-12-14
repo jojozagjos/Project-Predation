@@ -2089,8 +2089,8 @@ void PredationGame::LoadMissionData()
 void PredationGame::BuildDeployConsole()
 {
     MeshLibrary& meshes = m_app->GetMeshes();
-    // In the ship's ops room, its front towards the room: the navigation table is the ship's own fitting (its model, solid), so
-    // this is only what is used there -- the screen on its top, and the console to look at and press.
+    // Behind the pilots' seats, its front towards the room: the navigation table is the ship's own fitting (its model, solid), so
+    // this is only the console to look at and press (its picture: DrawChart).
     const CinePose at = m_ship.BriefingConsole();
     Transform transform;
     transform.position = at.position + glm::vec3(0.0f, kDeployConsoleSize.y * 0.5f, 0.0f);
@@ -2102,12 +2102,6 @@ void PredationGame::BuildDeployConsole()
         renderer->visible = false;
         renderer->castsShadow = false;
     }
-    Transform screen = transform;
-    screen.position += transform.rotation * glm::vec3(0.0f, kDeployConsoleSize.y * 0.5f + 0.006f, -0.03f);
-    Material glass = Material::Diffuse({0.03f, 0.035f, 0.04f}, 0.25f);
-    glass.emissive = {0.12f, 0.25f, 0.4f};
-    m_deployScreen = m_scene.CreateMeshEntity("deploy_console_screen", screen,
-                                              meshes.Upload(Primitives::Box({0.9f, 0.01f, 0.4f}), "deploy_console_screen"), glass);
     Interactable interactable;
     interactable.entity = m_deployConsole;
     interactable.kind = InteractionKind::Deploy;
@@ -2120,17 +2114,16 @@ void PredationGame::BuildDeployConsole()
 
 void PredationGame::BuildHatchControls()
 {
-    // A small lit panel either side of the boarding hatch: inside, on the wall aft of it; outside, on the hull.
+    // Inside by her way in and outside by it: the controls are the ship's own (ShipMap::BuildFittings), this is what is pressed.
     for (int i = 0; i < ShipMap::kHatchControls; ++i)
     {
         const CinePose at = m_ship.HatchControl(i);
-        Transform transform;
-        transform.position = at.position;
-        transform.rotation = at.rotation;
-        Material panel = Material::Diffuse({0.08f, 0.08f, 0.09f}, 0.4f);
-        panel.emissive = {0.5f, 0.3f, 0.06f};
-        m_hatchControls[i] = m_scene.CreateMeshEntity(i == 0 ? "hatch_control_in" : "hatch_control_out", transform,
-                                                      m_app->GetMeshes().Upload(Primitives::Box({0.22f, 0.32f, 0.05f}), "hatch_control"), panel);
+        m_hatchControls[i] = m_scene.Create(i == 0 ? "hatch_control_in" : "hatch_control_out");
+        if (Transform* transform = m_scene.GetTransform(m_hatchControls[i]))
+        {
+            transform->position = at.Apply({0.0f, 0.0f, 0.05f});
+            transform->rotation = at.rotation;
+        }
         Interactable interactable;
         interactable.entity = m_hatchControls[i];
         interactable.kind = InteractionKind::Hatch;

@@ -28,7 +28,7 @@ struct Rgb
 // Five by seven letters, a row a byte, the high five bits the columns.
 inline const std::array<uint8_t, 7>* Glyph(char c)
 {
-    static const std::array<std::array<uint8_t, 7>, 43> kFont = {{
+    static const std::array<std::array<uint8_t, 7>, 48> kFont = {{
         {0x70, 0x88, 0x98, 0xA8, 0xC8, 0x88, 0x70}, // 0
         {0x20, 0x60, 0x20, 0x20, 0x20, 0x20, 0x70}, // 1
         {0x70, 0x88, 0x08, 0x10, 0x20, 0x40, 0xF8}, // 2
@@ -72,6 +72,11 @@ inline const std::array<uint8_t, 7>* Glyph(char c)
         {0x08, 0x08, 0x10, 0x20, 0x40, 0x80, 0x80}, // /
         {0xC8, 0xC8, 0x10, 0x20, 0x40, 0x98, 0x98}, // %
         {0x00, 0x20, 0x20, 0xF8, 0x20, 0x20, 0x00}, // +
+        {0x20, 0x20, 0x40, 0x00, 0x00, 0x00, 0x00}, // '
+        {0x10, 0x20, 0x40, 0x40, 0x40, 0x20, 0x10}, // (
+        {0x40, 0x20, 0x10, 0x10, 0x10, 0x20, 0x40}, // )
+        {0x00, 0x60, 0x60, 0x00, 0x60, 0x20, 0x40}, // ;
+        {0x70, 0x88, 0x08, 0x10, 0x20, 0x00, 0x20}, // ?
     }};
     if (c >= '0' && c <= '9')
     {
@@ -109,6 +114,26 @@ inline const std::array<uint8_t, 7>* Glyph(char c)
     {
         return &kFont[42];
     }
+    if (c == '\'')
+    {
+        return &kFont[43];
+    }
+    if (c == '(')
+    {
+        return &kFont[44];
+    }
+    if (c == ')')
+    {
+        return &kFont[45];
+    }
+    if (c == ';')
+    {
+        return &kFont[46];
+    }
+    if (c == '?')
+    {
+        return &kFont[47];
+    }
     return nullptr;
 }
 
@@ -127,11 +152,21 @@ struct ScreenCanvas
     }
     void Clear(Rgb colour)
     {
-        for (size_t i = 0; i < image.pixels.size(); i += 4)
+        Row(0, 0, width, colour);
+        const size_t row = static_cast<size_t>(width) * 4;
+        for (int y = 1; y < height; ++y)
         {
-            image.pixels[i] = colour.r;
-            image.pixels[i + 1] = colour.g;
-            image.pixels[i + 2] = colour.b;
+            std::memcpy(image.pixels.data() + static_cast<size_t>(y) * row, image.pixels.data(), row);
+        }
+    }
+    // A run of one row in one colour (inside the picture: the caller's to see to).
+    void Row(int y, int x0, int x1, Rgb colour)
+    {
+        const std::array<uint8_t, 4> pixel{colour.r, colour.g, colour.b, 255};
+        uint8_t* at = &image.pixels[static_cast<size_t>((y * width + x0) * 4)];
+        for (int x = x0; x < x1; ++x, at += 4)
+        {
+            std::memcpy(at, pixel.data(), 4);
         }
     }
     void Put(int x, int y, Rgb colour)
@@ -151,12 +186,11 @@ struct ScreenCanvas
         const int bx = static_cast<int>(std::ceil(std::max(x0, x1)));
         const int ay = static_cast<int>(std::floor(std::min(y0, y1)));
         const int by = static_cast<int>(std::ceil(std::max(y0, y1)));
-        for (int y = std::max(ay, 0); y < std::min(by, height); ++y)
+        const int left = std::max(ax, 0);
+        const int right = std::min(bx, width);
+        for (int y = std::max(ay, 0); left < right && y < std::min(by, height); ++y)
         {
-            for (int x = std::max(ax, 0); x < std::min(bx, width); ++x)
-            {
-                Put(x, y, colour);
-            }
+            Row(y, left, right, colour);
         }
     }
     void Line(float x0, float y0, float x1, float y1, Rgb colour, int thick = 1)
@@ -270,31 +304,38 @@ struct ScreenCanvas
     }
     // Scan lines, for the look of an old tube, and the picture falling off a little towards its edges, as a lit panel
     // behind glass does: without it the picture ran hard up to the bezel and read as a painted rectangle (you,
-    // 2026-12-07). Only the outermost few percent are touched, so nothing drawn near an edge is lost. A device's case
-    // corner (PaintCase, alpha nought) is left alone.
+    // 2026-12-07). Only the outermost few percent are touched, so nothing drawn near an edge is lost. (A device's case corner is
+    // painted after: PaintCase.)
     void Lines()
     {
         const float bandX = std::max(static_cast<float>(width) * 0.035f, 3.0f);
         const float bandY = std::max(static_cast<float>(height) * 0.05f, 3.0f);
+        // (In 256ths, and a pixel at a time only near the sides: worked out in floats for every pixel it was the most of what drawing a
+        // screen cost, and the screens' redraws were seen as stutters -- you, 2026-12-13.)
+        const int side = std::min(static_cast<int>(bandX) + 1, width / 2);
+        const auto share = [](float line, float edge) { return static_cast<uint32_t>(line * (0.6f + 0.4f * edge * (2.0f - edge)) * 256.0f); };
+        const auto shade = [](uint8_t* p, uint32_t scale)
+        {
+            p[0] = static_cast<uint8_t>(p[0] * scale >> 8);
+            p[1] = static_cast<uint8_t>(p[1] * scale >> 8);
+            p[2] = static_cast<uint8_t>(p[2] * scale >> 8);
+        };
         for (int y = 0; y < height; ++y)
         {
             const float line = y % 3 == 0 ? 0.7f : 1.0f;
             const float edgeY = std::min(static_cast<float>(std::min(y, height - 1 - y)) / bandY, 1.0f);
-            for (int x = 0; x < width; ++x)
+            uint8_t* row = &image.pixels[static_cast<size_t>(y * width * 4)];
+            for (int x = 0; x < side; ++x)
             {
-                uint8_t* p = &image.pixels[static_cast<size_t>((y * width + x) * 4)];
-                if (p[3] == 0)
+                const uint32_t scale = share(line, std::min(static_cast<float>(x) / bandX, edgeY));
+                shade(row + x * 4, scale);
+                shade(row + (width - 1 - x) * 4, scale);
+            }
+            if (const uint32_t scale = share(line, edgeY); scale < 256)
+            {
+                for (int x = side; x < width - side; ++x)
                 {
-                    continue;
-                }
-                const float edgeX = std::min(static_cast<float>(std::min(x, width - 1 - x)) / bandX, 1.0f);
-                const float edge = std::min(edgeX, edgeY);
-                const float scale = line * (0.6f + 0.4f * edge * (2.0f - edge));
-                if (scale < 0.999f)
-                {
-                    p[0] = static_cast<uint8_t>(p[0] * scale);
-                    p[1] = static_cast<uint8_t>(p[1] * scale);
-                    p[2] = static_cast<uint8_t>(p[2] * scale);
+                    shade(row + x * 4, scale);
                 }
             }
         }

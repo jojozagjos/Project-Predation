@@ -80,8 +80,10 @@ struct SuitLook
     // What is worked into the cloth: 0 plain, 1 two-tone (the sleeves and the lower legs in the plates' colour), 2 stripes round the arms
     // and the thighs, 3 hazard banding there.
     int pattern = 0;
+    // Only to see it by, while a colour is being picked: its cloth worked out at a quarter the size, in a moment.
+    bool trying = false;
 
-    static SuitLook Issued() { return SuitLook{}; }
+    static SuitLook Issued(); // (SuitChoice's, as it comes)
     // Short text that tells one look from another: for naming what is made for it.
     std::string Key() const;
 };
@@ -98,7 +100,8 @@ Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLi
 // The cloth's colours are a texture of their own for each look: kept while a body wears it, given back when the last one changes out
 // of it. (Told by each body as it is dressed and undressed.)
 void WearSuitLook(const SuitLook& look);
-void ShedSuitLook(const SuitLook& look, TextureLibrary& textures);
+// Whether it was the last: what else was made for the look is nobody's now either.
+bool ShedSuitLook(const SuitLook& look, TextureLibrary& textures);
 
 // What a patch is printed with: the company's mark (print "logo"), or `text` (a name, a number), as stitched on a patch that wide for
 // its height. Made once for each.

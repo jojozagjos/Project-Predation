@@ -2,6 +2,7 @@
 
 #include "Engine/Physics/CharacterController.h"
 #include "Game/Player/PlayerTypes.h"
+#include "Game/Player/SuitFit.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -97,6 +98,9 @@ public:
     PlayerState& State() { return m_state; }
     const PlayerState& State() const { return m_state; }
     const PlayerView& View() const { return m_view; }
+    // What the suit on it does to how it moves (SuitFit): how fast, for how long, how far it can fall. The same for the host's as for the
+    // player's own, or the two part company.
+    void SetFit(const SuitFit& fit) { m_fit = fit; }
     PlayerConfig& Config() { return m_config; }
     const PlayerConfig& Config() const { return m_config; }
 
@@ -143,6 +147,7 @@ private:
     PhysicsWorld* m_physics = nullptr;
     float m_bodyHeading = std::numeric_limits<float>::quiet_NaN();
     PlayerConfig m_config;
+    SuitFit m_fit;
     PlayerState m_state;
     PlayerView m_view;
     Debug m_debug;

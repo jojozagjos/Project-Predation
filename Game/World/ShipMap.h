@@ -95,7 +95,7 @@ struct ShipKind
     int slots = 0;
 };
 inline constexpr ShipKind kStarterShip{"promise", "MV Halloran's Promise", "the Promise", "Brennan-Holt BH-9 utility hauler", "promise_hull",
-                                       "promise_interior", 0, "One deck. Cockpit, ops room, four bunks, galley, gear room, bay, engine room. No slots.", true, 0};
+                                       "promise_interior", 0, "One deck. Cockpit, ops room, four bunks, galley, loadout room, bay, engine room. No slots.", true, 0};
 // The later ships, smallest first, each its own shape (MASTER_PLAN, Phase 10; you, 2026-12-08): every one carries the same shuttle in
 // the same sealed bay, but is built round it differently, and has its own way in.
 inline const ShipKind kShipKinds[] = {
@@ -140,11 +140,12 @@ struct FieldLook
 // The crew's own ship: small, cramped, working, and where everybody is between expeditions.
 //
 // One deck, laid out along its spine in the ship's own frame with its bow towards -z, a section after another:
-//   cockpit       the helm under the windows, two seats, windows ahead and to either side
-//   ops room      the navigation table (the console the system map opens at), the two screens on its forward wall,
-//                 the terminal desk, jump seats, a mess bench; the boarding hatch in its port side
-//   crew section  a corridor between the bunks and the galley to port and the gear room (the loadout locker, lockers,
-//                 ammunition) and the closet with the air tanks to starboard
+//   cockpit       the helm under the windows, two seats, the navigation table (the console the system map opens at) behind
+//                 them, windows ahead and to either side
+//   ops room      the crew's meeting room: the table with a chair for everybody, the two screens on its forward wall, the
+//                 terminal desk, jump seats, a bench; the boarding hatch in its port side
+//   crew section  a corridor between the bunks and the galley to port and the loadout room (the loadout locker, the suit
+//                 locker, the gear locker, ammunition, the air tanks at its end) to starboard
 //   shuttle bay   twice as tall and sealed, the shuttle parked on the bay doors in its floor
 //   engine room   aft, the reactor and the machinery
 // The engine lays out the rooms (walls, floors, doors, what is solid); the models made in Blender are the hull outside and
@@ -174,6 +175,8 @@ public:
     // The outside for a look, in the ship's frame. The stage's has no rooms inside it, so it is filled: a dark core in every
     // section, the boarding door's hatch shut, and lit glass in the cockpit's windows -- or every gap in it was a hole to the sky.
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
+    // Whether a part of a hull's model (or the rooms') is on a ship with this look, by the start of its name; the name left without it.
+    static bool PartShown(std::string& name, const ShipHullLook& look);
     // What is in its rooms, the solid_ boxes with it: the interior's model, each slot as the look's module for it has it.
     static ModelAsset FittingsModel(const ShipHullLook& look);
     // The starter's boarding hatch in the ops room's port side: one door, no airlock (you, 2026-12-07 -- the ship sets down only at
@@ -191,6 +194,10 @@ public:
     // Where its controls are: 0 inside on the wall aft of it; 1 outside on the hull beside it.
     static constexpr int kHatchControls = 2;
     CinePose HatchControl(int which) const;
+    // The pieces of one of them that light up (Assets/Models/Source/Ships/door_control.py): its lamp, its key that opens, its key that shuts.
+    Entity HatchControlPart(int which, const char* name) const;
+    // Whether her way in is on its way up or down.
+    bool WayInMoving() const;
     // Out from the ship's way in, level: the way its outside control faces, to whoever comes to it.
     glm::vec3 WayOut() const;
     // The lamps kept ready for its rooms' ceilings (and its lifts' cars): enough for the biggest ship's (a test).
@@ -276,7 +283,7 @@ public:
     // Where each player stands arriving aboard -- the briefing room, looking at its screen -- and which way that is.
     glm::vec3 Spawn(uint8_t player) const;
     float SpawnYaw() const;
-    // The middle of the loadout locker's screen, in the gear room, turned to face the room.
+    // The middle of the loadout locker's screen, in the loadout room, turned to face the room.
     CinePose LoadoutLocker() const;
     // Where the suit locker stands (Assets/Models/Source/Ships/suit_locker.py): its back to a wall, its front along the pose's +z.
     CinePose SuitLocker() const;
@@ -291,7 +298,8 @@ public:
         Navigation,
         Comms,
         Hatch,
-        Bay
+        Bay,
+        Chart // the navigation table's top: the system the ship is in, from over it
     };
     struct Panel
     {
@@ -309,7 +317,7 @@ public:
     static constexpr float kTerminalHigh = 0.89f;
     // Where each of the two screens hangs, facing the room, and how wide it is.
     CinePose BriefingScreen(int index, float& width) const;
-    // What WorldObjects puts aboard: the lockers and ammunition in the gear room.
+    // What WorldObjects puts aboard: the lockers and ammunition in the loadout room.
     const WorldObjects::Placements& Placements() const { return m_placements; }
 
     VehicleProp& Shuttle() { return m_shuttle; }
@@ -382,6 +390,7 @@ private:
     VehicleProp m_fittings;
     std::vector<BodyHandle> m_fittingBodies;
     VehicleProp m_suitLocker;
+    VehicleProp m_hatchControls[kHatchControls];
     std::vector<BodyHandle> m_suitLockerBodies;
     std::vector<Chair> m_chairs;
     int m_chairsMade = 0;
@@ -403,6 +412,7 @@ private:
     VehicleProp m_stairPosts[2][2];
     VehicleProp m_stairFlap[2];
     float m_gearDown[2] = {0.0f, 0.0f};
+    float m_gearRising[2] = {0.0f, 0.0f}; // 1 folding away, 0 coming down, eased between: it settles only coming down
     bool m_gearWanted[2] = {false, false};
     float m_stairOut[2] = {0.0f, 0.0f};
     bool m_stairWanted[2] = {false, false};
@@ -423,11 +433,14 @@ private:
         std::vector<VehicleProp> props;  // its pieces
         std::vector<BodyHandle> bodies;  // and their solids, in turn
         float down = 0.0f;
+        float shutting = 0.0f; // 1 drawn up, 0 let down, eased between (WayIn::Piece::At)
         bool moving = false;
         bool shown = false;
     };
     // Its ramps' props made again (a new kind, or the hull's paint changed), each where it stands.
     void BuildRamps(Scene& scene, MeshLibrary& meshes);
+    // The flap over the headroom cut in her skin past the way in, as one of its pieces (false: she has none).
+    bool WayFlap(const ShipLayout::Ramp& ramp, WayIn::Piece& piece) const;
     void ClearRamps(Scene& scene);
     std::vector<RampDoor> m_ramps;
     void UpdateRamps(Scene& scene, float dt, bool blocked);

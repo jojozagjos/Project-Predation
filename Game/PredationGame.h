@@ -26,6 +26,7 @@
 #include "Game/Campaign/Contracts.h"
 #include "Game/Campaign/Difficulty.h"
 #include "Game/Campaign/Resources.h"
+#include "Game/Campaign/ScreenModel.h"
 #include "Game/Campaign/ShipTerminal.h"
 #include "Game/Campaign/CampaignStore.h"
 #include "Game/Campaign/SystemMap.h"
@@ -542,7 +543,21 @@ private:
     void LeaveHidingSpot();
     // Health and stamina, bottom left. Bars rather than numbers: both are things to glance at.
     // Takes no ImGui types, so this header does not have to know that ImGui exists.
+    // (On the inside of the visor: PredationGameSuitHud.cpp.)
     void DrawCondition();
+    void DrawBelt();
+    float BeltTop() const;
+    void DrawRounds(const WeaponDefinition& weapon);
+    glm::vec2 VisorDrift() const;
+    struct HudGauge
+    {
+        float there = 0.0f; // how much of it shows, coming and going
+        float value = 1.0f; // as drawn, on its way to what it is
+        float was = 1.0f;   // what it was a moment ago, running down after it
+    };
+    std::array<HudGauge, 6> m_hudGauges{};
+    glm::vec2 m_visorShift{0.0f}; // the helmet's, behind the head (halves of the picture, across and up)
+    glm::vec2 m_visorLooked{0.0f}; // the way the head was looking, the picture before
     void DrawHud();
     // Who else is in the game, down the side: name, connection and whether they are still up.
     void DrawPlayerList();
@@ -946,6 +961,7 @@ private:
     // open together. Which way they are wanted is the host's, told everybody; each machine moves them there alike.
     struct ShuttleDoors
     {
+        BodyHandle swinging; // the ramp's slab while it moves (at rest it is one of the shuttle's own solid parts)
         bool shut = false;   // wanted: the ramp up
         float at = 0.0f;     // how far along Shuttle::kDoorsClip they stand
         float was = -1.0f;   // and last frame (what is heard starting)
@@ -1056,16 +1072,24 @@ private:
     // The ship's lesser screens (ShipMap::Panels), drawn from its state (PredationGameShipPanels).
     void BuildShipPanels();
     void DrawShipPanels();
+    void DrawChart(ScreenCanvas& canvas, const std::string& state);
     struct ShipPanelScreen
     {
         ShipMap::PanelPage page = ShipMap::PanelPage::Navigation;
         TextureHandle texture;
+        int wide = 256;
         int high = 128;
     };
     std::vector<ShipPanelScreen> m_shipPanels;
     float m_shipPanelsDrawnAt = -10.0f;
     // The helm's screen: the course plotted or under way, and how long is left.
     void DrawHelmScreen(const std::string& clock);
+    // One screen aboard drawn a frame, at most: whichever asks first, and the rest the next frames (several falling due together were
+    // a stutter twice a second).
+    bool ScreensTurn();
+    uint64_t m_screenDrawnFrame = 0;
+    int m_briefingScreenNext = 0; // the briefing's two screens, then the helm's
+    size_t m_shipPanelNext = 0;
 
     // --- Cinematics (PredationGameCinematics.cpp) ------------------------------------------------
     //
@@ -1235,6 +1259,7 @@ private:
         // contract's id, the lead's log entry).
         TerminalView,
         AcceptContract,
+        GiveUpContract,
         PlotContract,
         // The hold sold, at an outpost (Resources).
         SellCargo,
@@ -1251,7 +1276,7 @@ private:
         BuyShip,
         InstallModule,
         RemoveModule,
-        // How this player has their suit made up (a = SuitChoice::Bits, the top bit in work clothes): WorldEventKind::Suits.
+        // How this player has their suit made up (a and b: SuitChoice::Bits, low half and high, the top bit in work clothes): WorldEventKind::Suits.
         WearSuit
     };
     // --- Contracts, leads, the debrief and the ship's terminal (PredationGameContracts.cpp, Phase 4) ---
@@ -1289,7 +1314,6 @@ private:
     // An outpost's workshop on its landing field: the stores and the refit, out of the ship (FIX 769; PredationGameWorkshop.cpp).
     CinePose WorkshopPose() const;
     void BuildWorkshop();
-    void PlaceWorkshop();
     bool WorkshopHere() const;
     bool WorkshopPoseView(glm::vec3& eye, glm::vec3& target) const;
     void UpdateWorkshop(float dt);
@@ -1300,6 +1324,9 @@ private:
     void ApplyTerminalEvent(const WorldEventMessage& event);
     // The boarding door's controls, inside and out.
     void BuildHatchControls();
+    // A door's control lit by how its door is (door_control.py; a ship's, a shuttle's): its lamp amber and flashing while it moves, red while
+    // it cannot be worked, green ready; the key that would do something lit, the other dark.
+    void LightDoorControl(Entity lamp, Entity open, Entity shut, bool moving, bool locked, bool isShut);
     Entity m_hatchControls[ShipMap::kHatchControls];
     // What a plotted course is to, in a few words ("KEPLER-91 IV"); empty for none.
     std::string PlanName();
@@ -2417,12 +2444,14 @@ private:
     bool m_terminalDirty = true;
     float m_terminalRedrawIn = 0.0f;
     glm::ivec2 m_terminalHover{-1, -1};
+    // What the screens show turning, by what it is, made the first time it is looked at (PredationGamePictures.cpp).
+    std::map<std::string, std::unique_ptr<ScreenModel>> m_screenPictures;
+    const ScreenModel* ScreenPicture(const std::string& what);
     ShipTerminal m_workshop;
     ShipTerminal::View m_workshopView;
     TextureHandle m_workshopTexture;
     Entity m_workshopScreen;
     std::vector<Entity> m_workshopParts;
-    std::string m_workshopPlacedFor; // the ship kind it stands by now (PlaceWorkshop)
     glm::ivec2 m_workshopHover{-1, -1};
     bool m_workshopDirty = true;
     bool m_workshopShown = false;
@@ -2478,7 +2507,6 @@ private:
     bool m_foundNoPowerSeen = false;
     // The deployment console in the briefing room.
     Entity m_deployConsole;
-    Entity m_deployScreen;
     // The loadout locker's screen, and the kit being chosen on it while it is open.
     Entity m_loadoutScreen;
     TextureHandle m_loadoutTexture;
@@ -2709,6 +2737,9 @@ private:
     int m_perfFramesLeft = 0;
     int m_perfFrames = 0;
     std::map<std::string, double> m_perfTimings;
+    std::map<std::string, double> m_perfTimingsWorst;
+    double m_perfHandOver = 0.0; // bgfx's own thread: handing the frame over to the card, and waiting for this one
+    double m_perfHandIdle = 0.0;
     // Each group of views' time on the GPU over the report (the profiler on meanwhile: Renderer::SetProfiling).
     std::map<std::string, double> m_perfGpuViews;
     std::map<std::string, double> m_perfGpuWorst; // and the most each took in any one frame
@@ -2855,14 +2886,18 @@ private:
     SuitChoice MySuit() const;
     void SetMySuit(const SuitChoice& choice);
     SuitChoice SuitOf(uint8_t player) const;
-    // Out of the work clothes a campaign begins in and into the suit, or back.
+    // What it does as it is made up (nothing, in work clothes); everybody's put to work on how they move; and on how they are sensed.
+    SuitFit SuitFitOf(uint8_t player) const;
+    void FitSuits();
+    void SenseSuit(SensedPlayer& sensed) const;
+    // Out of the work clothes a campaign begins in and into the suit, or back (only by a command: once on, it stays on).
     void PutSuitOn(bool on);
     bool SuitWorn(uint8_t player) const;
     std::map<std::string, int> SuitTiersOf(uint8_t player) const;
     void DressBody(PlayerBody& body, uint8_t player);
     // Mine told to everybody when it changes; somebody's, told to the host; and everybody's from it.
     void UpdateSuitChoices();
-    void WearSuit(uint8_t player, uint32_t bits);
+    void WearSuit(uint8_t player, uint64_t bits);
     void BroadcastSuits(int player = -1);
     void ApplySuitsEvent(const WorldEventMessage& event);
     // The suit against the world: what a place throws at whoever is there, and everybody's suit stepped (the harm given out by whoever
@@ -2871,7 +2906,7 @@ private:
     SuitRatings SuitRatingsOf(uint8_t player) const;
     void UpdateSuits(float dt);
     void UpdateSuitSounds(float dt);
-    void ShowVisor(PostProcess::Settings& post, bool throughIt) const;
+    void ShowVisor(PostProcess::Settings& post, bool throughIt);
     // The suit locker (PredationGameSuitLocker.cpp): the one aboard, its screen over a camera brought round to it, and the suit in it.
     void BuildSuitLocker();
     void OpenSuitLocker();
@@ -2886,13 +2921,16 @@ private:
     float m_suitLockerBlend = 0.0f; // the camera's way to it, nought to one
     float m_suitLockerFov = 90.0f;
     float m_suitTurn = 0.0f;        // how far round the suit has been turned, radians
-    bool m_suitTurnHeld = false;    // by the pointer
-    bool m_suitTurnFixed = false;   // held still where a command put it
+    enum class SuitHeld : uint8_t { Nothing, Suit, Wheel, Bright }; // what the pointer has hold of
+    SuitHeld m_suitHeld = SuitHeld::Nothing;
+    int m_suitPaint = 0;            // which of its colours the wheel is for (SuitChoice::Painted)
+    SuitLook m_suitTried;           // as it was last shown while one is being picked, and when
+    double m_suitTriedAt = 0.0;
     SuitChoice m_suitDraft;
     PlayerBody m_lockerSuit;
     bool m_workClothes = false;
-    std::array<uint32_t, kMaxPlayers> m_suitBits{};
-    uint32_t m_suitTold = ~0u;
+    std::array<uint64_t, kMaxPlayers> m_suitBits{};
+    uint64_t m_suitTold = ~0ull;
     SessionMode m_suitToldTo = SessionMode::Offline;
     std::map<uint8_t, SuitState> m_suits;
     std::map<uint8_t, float> m_suitHarm; // harm owed, given out a few at a time
