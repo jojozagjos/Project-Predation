@@ -1,5 +1,5 @@
 """ESV Long Watch ("the Watch") -- a Meridian-class twin hull: the markers the game lays her rooms out from (kit.py) and the fittings
-it uses in them. Left plain inside (you, 2026-12-08): the rooms and what the game works; nothing put about for show.
+it uses in them. Lived in where people live and work (you, 2026-12-13: fittings.py), and each slot with what its module puts there.
 
 Three hulls side by side, all on one deck (you, 2026-12-08: convenient, no useless space): the middle one round the bay, a short hull
 either side of it with three module slots each, and links across fore and aft so the decks go round in a loop.
@@ -7,7 +7,7 @@ either side of it with three module slots each, and links across fore and aft so
              hall        -6.0 .. 3.25    the briefing screens on its forward wall, the table; the bay's door aft, a link to either side
              bay         3.5 .. 19.5     (the same in every ship)
              engine room 19.75 .. 25.0   the aft links to either side
-  port       entry       -6.0 .. 4.0     a ramp out of her bow; the terminal and the lockers; then a corridor aft past slots 1-3
+  port       entry       -6.0 .. 4.0     a gangway out of her bow; the terminal and the lockers; then a corridor aft past slots 1-3
   starboard  quarters    -6.0 .. 4.0     bunks; then a corridor aft past slots 4-6
 
     blender --background --factory-startup --python longwatch_interior.py -- <out.glb> <out.blend>
@@ -17,11 +17,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fittings as fit  # noqa: E402
 import kit  # noqa: E402
 import shiplib as s  # noqa: E402
 
 s.reset()
-pal = kit.interior_materials()
+pal = fit.materials(kit.interior_materials())
 room, door, window = kit.room, kit.door, kit.window
 C = 5.4                 # the middle's half-width (the bay's)
 IN, LANE, OUT = 9.25, 10.75, 14.5   # each side hull: its inner face, its corridor's outer side, its outer face
@@ -62,18 +63,18 @@ for sg, bow_name in ((-1.0, "entry"), (1.0, "quarters")):
         door(name + "_in", *xs(C, C + 0.25), d0, d1)
         door(name + "_out", *xs(IN - 0.25, IN), d0, d1)
 
-# The way in: a ramp out of the port hull's bow, hinged aft, its foot out under her bow.
+# The way in: a gangway out of the port hull's bow, hinged aft, its foot out under her bow.
 RAMP = (-13.0, -10.5, -6.0, -0.5)
-kit.ramp("bow", RAMP[0], RAMP[1], RAMP[2], RAMP[3], "-z")
+kit.ramp("bow", RAMP[0], RAMP[1], RAMP[2], RAMP[3], "-z", style="gangway")
 
 # =========================================================================================================================
 # Windows (lined to her skin: longwatch_hull.py)
 # =========================================================================================================================
 window("bridge_f", -2.8, 2.8, -13.25, -13.0, 0.9, 2.2)
-kit.window_lining_z(-13.25, -13.58, -2.8, 2.8, 0.9, 2.2, pal)
+kit.window_lining_z(-13.25, -13.48, -2.8, 2.8, 0.9, 2.2, pal)
 for i, z0 in enumerate((-4.5, -0.5)):
     window("quarters_%d" % i, OUT, OUT + 0.25, z0, z0 + 2.0, 1.2, 1.8)
-    kit.window_lining(OUT + 0.25, OUT + 0.46, z0, z0 + 2.0, 1.2, 1.8, pal)
+    kit.window_lining(OUT + 0.25, OUT + 0.73, z0, z0 + 2.0, 1.2, 1.8, pal)
 
 kit.legs([(-11.9, 6.0), (11.9, 6.0), (-11.9, 20.0), (11.9, 20.0)])
 
@@ -101,12 +102,45 @@ for x in (RAMP[0] - 0.05, RAMP[1] + 0.05):
     kit.railing([(x, RAMP[3] - 0.05), (x, RAMP[2] + 0.05)], pal)
 s.box("control_post", (-10.35, 0.0, -0.45), (-10.05, 1.15, -0.15), pal["casing"], bevel=0.02)
 kit.solid((-10.35, 0.0, -0.45), (-10.05, 1.15, -0.15))
-OUTSIDE = ((-14.0, -1.15, -6.0), 180.0)  # longwatch_hull.py's post under the port hull's bow, facing forward
+OUTSIDE = ((-14.0, -1.15, -5.2), 180.0)  # longwatch_hull.py's post under the port hull's bow, facing forward
 kit.hatch_controls((-10.2, 1.3, -0.12), 0.0, OUTSIDE[0], OUTSIDE[1], (-13.95, 1.65, -5.97), 0.0)
 kit.entry_kit(terminal=(-OUT, -OUT + 0.6, 0.0, 1.6, -90.0), loadout_box=(-IN - 0.55, -IN, -0.4, 1.3), loadout_face="x0",
               suit=(-OUT, 2.5, -90.0), locker=(-OUT + 0.46, 3.45, 90.0), ammo=[(-13.0, 3.7, 0.0), (-12.25, 3.7, 0.0)], pal=pal)
 
 s.socket("anchor_engines", (0.0, 1.3, 34.0))
+
+# =========================================================================================================================
+# Lived in: the quarters (bunks forward, the galley and its table aft), the bridge's racks, the engine room, the slots
+# =========================================================================================================================
+for x, flip in ((10.35, False), (13.4, True)):
+    with fit.at(x, -6.0, 180.0):
+        fit.bunks(pal, flip=flip)
+with fit.at(IN, -3.4, 90.0):
+    fit.lockers(pal, 4, 0.42)
+with fit.at(IN, -1.5, 90.0):
+    fit.washroom(pal, w=1.3, d=1.2)
+with fit.at(OUT, -3.5, -90.0):
+    fit.desk(pal, 1.2)
+with fit.at(13.1, 4.0, 0.0):
+    fit.galley(pal, 2.6)
+with fit.at(13.2, 0.7, 90.0):
+    fit.mess_table(pal, 1.6)
+for x in (-2.4, 2.4):
+    with fit.at(x, -6.25, 0.0):
+        fit.flight_rack(pal)
+with fit.at(-C, -1.8, 90.0):
+    fit.boot_bench(pal, 2.4)
+with fit.at(C, -1.8, -90.0):
+    fit.boot_bench(pal, 2.4)
+for sg in (-1.0, 1.0):
+    with fit.at(sg * IN, 9.0, 90.0 if sg > 0 else -90.0):
+        fit.grab_rail(pal, 6.0)
+    with fit.at(sg * IN, 15.4, 90.0 if sg > 0 else -90.0):
+        fit.extinguisher(pal)
+    fit.ceiling_run(pal, dict(x0=0.0, x1=0.0, z0=4.25, z1=22.75, y1=kit.TOP), "z", sg * IN, sg, pipes=1)
+fit.engine_room([r for r in lit if r["z0"] == 19.75 and r["x1"] == C][0], pal, doors=((20.9, 22.1),))
+for n, r in enumerate(slots):
+    fit.slot(n + 1, r, -1 if n < 3 else 1, pal)
 
 # --- Lamps ----------------------------------------------------------------------------------------------------------------------
 for r in lit + slots:

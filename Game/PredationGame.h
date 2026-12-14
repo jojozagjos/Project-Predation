@@ -879,12 +879,17 @@ private:
     Entity m_shuttleScreens[2];
     float m_shuttleScreenIn = 0.0f;
 
-    // --- Sitting in the shuttle (PredationGameSeats.cpp) ---
+    // --- Sitting down, in the shuttle and aboard the ship (PredationGameSeats.cpp) ---
     static constexpr int kSeats = 4;
     static constexpr uint8_t kNoSeat = 0xFF;
-    // Who sits in each of the shuttle's seats (a player's number; kNoSeat none): the host's, told everybody. The same four
-    // whichever shuttle -- the hangar's or the site's -- since everybody is in the one there is where they are.
-    std::array<uint8_t, kSeats> m_seats{kNoSeat, kNoSeat, kNoSeat, kNoSeat};
+    // And every other seat aboard the ship (ShipMap::Chairs: the helm's, the mess's, a desk's stool): numbered on from here.
+    static constexpr int kChairs = 2 * kSeats;
+    // Which seat each player is in (kNoSeat: standing): the host's, told everybody. 0 to 3 the shuttle's, the same four whichever
+    // shuttle -- the hangar's or the site's -- since everybody is in the one there is where they are; kChairs on, the ship's.
+    std::array<uint8_t, kMaxPlayers> m_seats{kNoSeat, kNoSeat, kNoSeat, kNoSeat};
+    static_assert(kMaxPlayers == 4, "m_seats, and the four bytes it is sent in");
+    // Where each sat down from, their feet: where they get up to again, out of one of the ship's seats.
+    std::array<glm::vec3, kMaxPlayers> m_satFrom{};
     // This player's seat (-1: standing); looking round from it (against the seat), the eye easing down into it from where it
     // stood; the host's count down to setting out once everybody sits; and the seats' parts, offered to sit in (the hangar's
     // shuttle's, the site's).
@@ -903,20 +908,28 @@ private:
     bool m_bayLaunching = false;
     float m_bayHissIn = 0.0f;
     Entity m_seatParts[2][kSeats];
+    // The ship's seats offered, and as of which of its fittings (ShipMap::ChairsMade).
+    std::vector<Entity> m_chairParts;
+    int m_chairsMade = 0;
     VehicleProp& SeatShuttle();
     // A seat's eye, how it is turned (facing the shuttle's front), and where to stand up from it, as the shuttle is now.
     bool SeatPose(int seat, glm::vec3& eye, glm::quat& turn, glm::vec3& stand);
-    // Where a seated body's hips go, and how the seat is turned.
-    bool SeatHips(int seat, glm::vec3& hips, glm::quat& turn);
+    // Where a seated body's hips go, how the seat is turned, and how high those hips are over the floor its feet are on.
+    bool SeatHips(int seat, glm::vec3& hips, glm::quat& turn, float& high);
     void RegisterSeats(int shuttle);
-    bool Seated(uint8_t player) const;
+    void RegisterChairs();
+    // The seat a player is in (-1: standing), and who is in a seat (kNoSeat: nobody).
+    int SeatOf(uint8_t player) const { return player < kMaxPlayers && m_seats[player] != kNoSeat ? m_seats[player] : -1; }
+    uint8_t SitterIn(int seat) const;
+    // In the shuttle's seats, that is -- not one of the ship's.
+    bool Seated(uint8_t player) const { return SeatOf(player) >= 0 && SeatOf(player) < kSeats; }
     bool PerformSeatInteraction(int payload, uint8_t player);
     // The host: somebody into a seat (-1: up out of theirs); and everybody aboard into the free seats as the shuttle goes.
     void SeatPlayer(uint8_t player, int seat);
     void SeatAboard(uint8_t aboard);
     void BroadcastSeats(int player = -1);
     void ApplySeatsEvent(const WorldEventMessage& event);
-    void ApplySeats(const std::array<uint8_t, kSeats>& seats);
+    void ApplySeats(const std::array<uint8_t, kMaxPlayers>& seats);
     void UpdateSeats(float dt);
     // Everybody alive seated in the shuttle, with the ship over a site and the briefing seen: the shuttle sets out.
     bool ReadyToLaunch() const;

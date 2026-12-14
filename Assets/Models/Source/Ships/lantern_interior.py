@@ -1,16 +1,16 @@
 """CSV Corwin's Lantern ("the Lamp") -- a Sable-class freighter: the markers the game lays her rooms out from (kit.py) and the fittings
-it uses in them. Left plain inside (you, 2026-12-08): the rooms, the helm, the briefing table, what is by the way in; nothing put
-about for show.
+it uses in them: the rooms, the helm, the briefing table, what is by the way in; furnished where people sleep, eat and work (you,
+2026-12-13: fittings.py), and each slot with what its module puts there.
 
 Small and handy (you, 2026-12-08: no useless space): everything a step from the way in. Two decks forward, the bay, the engine room.
-In up a folding stair under her nose; the flight deck over it, out ahead of everything.
+In up a folding stair under her nose; the flight deck over it.
   deck 0  entry hall  -16.0 .. -7.25   the stair's hole in its floor, the terminal, the lockers, the flight up
           spine       -7.0 .. 3.25     to the bay's forward door; off it the briefing room (port) and the module slots
                                        (slot_1, slot_2 starboard; slot_3 port aft) -- a module's room in each (ShipKind slots)
           bay         3.5 .. 19.5      (the same in every ship)
           engine room 19.75 .. 25.0
-  deck 1  flight deck -20.9 .. -13.75  over the porch the stair comes down into
-          landing     -13.5 .. -6.75   the flight's top; the bunk room off it (port)
+  deck 1  flight deck -17.9 .. -11.75  over the entry hall, her head
+          landing     -11.5 .. -4.75   the flight's top; the bunk room off it (port)
 
     blender --background --factory-startup --python lantern_interior.py -- <out.glb> <out.blend>
 """
@@ -19,11 +19,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fittings as fit  # noqa: E402
 import kit  # noqa: E402
 import shiplib as s  # noqa: E402
 
 s.reset()
-pal = kit.interior_materials()
+pal = fit.materials(kit.interior_materials())
 H = 4.2
 F = kit.DECK
 room, door, window = kit.room, kit.door, kit.window
@@ -32,7 +33,7 @@ room, door, window = kit.room, kit.door, kit.window
 # Deck 0
 # =========================================================================================================================
 entry = room("entry", -H, H, -16.0, -7.25)
-kit.ramp("bow", -0.6, 0.6, -16.0, -12.0, "-z", stair=True)  # (its foot comes down under the porch, clear of her)
+kit.ramp("bow", -0.6, 0.6, -16.0, -12.0, "-z", style="foldstair")  # (its foot comes down under the porch, clear of her)
 spine = room("spine", -1.0, 1.0, -7.0, 3.25)
 door("entry", -0.7, 0.7, -7.25, -7.0)
 briefing = room("briefing", -H, -1.25, -7.0, -1.25)
@@ -52,39 +53,37 @@ kit.well("stair", STAIR_X0, STAIR_X1, -11.5, -7.75, 1)
 # =========================================================================================================================
 # Deck 1
 # =========================================================================================================================
-flight = room("flight", -2.6, 2.6, -20.9, -13.75, floor=F)
-landing = room("landing", -1.0, H, -13.5, -6.75, floor=F)
-door("flight", -0.7, 0.7, -13.75, -13.5, floor=F)
-bunks = room("bunks", -H, -1.25, -13.5, -6.75, floor=F)
-door("bunks", -1.25, -1.0, -10.6, -9.4, floor=F)
-# Round the stair's well: a rail along its inner side and across its forward end.
-kit.railing([(STAIR_X0 - 0.05, -7.8), (STAIR_X0 - 0.05, -11.55), (H - 0.05, -11.55)], pal, y=F)
+flight = room("flight", -2.6, 2.6, -17.9, -11.75, floor=F)
+landing = room("landing", -1.0, H, -11.5, -4.75, floor=F)
+door("flight", -0.7, 0.7, -11.75, -11.5, floor=F)
+bunks = room("bunks", -H, -1.25, -11.5, -4.75, floor=F)
+door("bunks", -1.25, -1.0, -7.4, -6.2, floor=F)
+# Round the stair's well: a rail along its inner side (the flight deck's wall across its forward end).
+kit.railing([(STAIR_X0 - 0.05, -7.8), (STAIR_X0 - 0.05, -11.45)], pal, y=F)
 
 # =========================================================================================================================
 # Windows (lined to her skin: lantern_hull.py)
 # =========================================================================================================================
-window("flight_f", -1.9, 1.9, -21.15, -20.9, F + 0.9, F + 2.2)
-kit.window_lining_z(-21.15, -21.36, -1.9, 1.9, F + 0.9, F + 2.2, pal)
-window("bunks", -H - 0.25, -H, -11.5, -9.0, F + 1.25, F + 1.85)
-kit.window_lining(-H - 0.25, -4.66, -11.5, -9.0, F + 1.25, F + 1.85, pal)
+window("flight_f", -1.9, 1.9, -18.15, -17.9, F + 0.9, F + 2.2)
+kit.window_lining_z(-18.15, -18.32, -1.9, 1.9, F + 0.9, F + 2.2, pal)
+window("bunks", -H - 0.25, -H, -9.5, -7.0, F + 1.25, F + 1.85)
+kit.window_lining(-H - 0.25, -5.1, -9.5, -7.0, F + 1.25, F + 1.85, pal)
 
-kit.legs([(-3.0, -12.5), (3.0, -12.5), (-6.4, 15.0), (6.4, 15.0)])  # (the main pair in the fairings by the bay)
+kit.legs([(-3.0, -12.5), (3.0, -12.5), (-5.2, 20.6), (5.2, 20.6)])
 
 # =========================================================================================================================
 # The flight deck: the helm under the front window, two seats
 # =========================================================================================================================
 with kit.raised(F):
-    kit.helm(2.3, -20.85, -20.1, pal)
+    kit.helm(2.3, -17.85, -17.1, pal)
     for x in (-0.9, 0.9):
-        kit.seat((x, -19.2), 0.0, pal, tall=True)
-s.socket("anchor_cockpit", (0.0, F, -15.5))
+        kit.seat((x, -16.2), 0.0, pal, tall=True)
+s.socket("anchor_cockpit", (0.0, F, -13.2))
 
 # =========================================================================================================================
-# The entry hall: rails down each side of the stair's hole, its control on a post at the hole's aft corner; the terminal and the
+# The entry hall: the stair's hole (the floor's own leaves stand up as its rails: WayIn), its control on a post at the hole's aft corner; the terminal and the
 # lockers to port, the loadout locker forward to starboard
 # =========================================================================================================================
-for x in (-0.75, 0.75):
-    kit.railing([(x, -12.05), (x, -15.95)], pal)
 s.box("control_post", (0.95, 0.0, -12.35), (1.25, 1.15, -12.05), pal["casing"], bevel=0.02)
 kit.solid((0.95, 0.0, -12.35), (1.25, 1.15, -12.05))
 OUTSIDE = ((1.5, -1.15, -16.1), 180.0)  # lantern_hull.py's post under the hall's front, facing forward to whoever comes to the stair
@@ -103,6 +102,36 @@ kit.briefing_spots(-2.1, -5.4, dx=0.55, dz=0.75, along_z=True)  # (between the t
 
 # --- The engine room's place to film from (behind her) ---------------------------------------------------------------------------
 s.socket("anchor_engines", (0.0, 1.3, 33.0))
+
+# =========================================================================================================================
+# Lived in: the bunk room, the galley at the top of the stair, the engine room, the slots
+# =========================================================================================================================
+with kit.raised(F):
+    with fit.at(-H, -10.4, 90.0):
+        fit.bunks(pal)
+    with fit.at(-H, -5.85, 90.0):
+        fit.bunks(pal, flip=True)
+    with fit.at(-H, -8.15, 90.0):
+        fit.desk(pal, 1.2)
+    with fit.at(-2.15, -11.5, 180.0):
+        fit.lockers(pal, 4, 0.42)
+    with fit.at(-2.0, -4.75, 0.0):
+        fit.washroom(pal, w=1.3, d=1.2)
+    with fit.at(1.6, -4.75, 0.0):
+        fit.galley(pal, 3.2)
+    for x in (-1.75, 1.75):
+        with fit.at(x, -11.75, 0.0):
+            fit.flight_rack(pal)
+    with fit.at(-1.0, -9.5, 90.0):
+        fit.extinguisher(pal)
+with fit.at(-H, -11.2, 90.0):
+    fit.boot_bench(pal, 1.4)
+with fit.at(1.0, 2.4, -90.0):
+    fit.extinguisher(pal)
+fit.ceiling_run(pal, spine, "z", -1.0, 1, pipes=1)
+fit.engine_room(engines, pal)
+for n, r in enumerate(slots):
+    fit.slot(n + 1, r, 1 if n < 2 else -1, pal)
 
 # --- Lamps ----------------------------------------------------------------------------------------------------------------------
 for r in [spine, briefing, engines, flight, bunks] + slots:

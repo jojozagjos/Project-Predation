@@ -1,9 +1,12 @@
 """Renders a model's .blend from a few sides, for looking at it without the game.
 
     blender --background <file.blend> --python preview.py -- <out_prefix> [x y z tx ty tz] ...   (game frame: y up, bow -z)
+
+Every slot holds a module, one of each in turn ($SLOTS: the key to show in them all instead, "empty" for none).
 """
 import math
 import os
+import re
 import sys
 
 import bpy
@@ -20,18 +23,27 @@ scene.render.engine = "BLENDER_EEVEE"
 scene.render.resolution_x = 1200
 scene.render.resolution_y = 700
 world = bpy.data.worlds.new("w")
-world.color = (0.35, 0.38, 0.42)
+world.use_nodes = True
+world.node_tree.nodes["Background"].inputs[0].default_value = (0.5, 0.56, 0.64, 1.0)
+world.node_tree.nodes["Background"].inputs[1].default_value = 1.6
 scene.world = world
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
 sun.data.energy = 3.0
 sun.rotation_euler = (math.radians(50), math.radians(10), math.radians(35))
 scene.collection.objects.link(sun)
 fill = bpy.data.objects.new("fill", bpy.data.lights.new("fill", "SUN"))
-fill.data.energy = 1.0
-fill.rotation_euler = (math.radians(-60), math.radians(0), math.radians(-150))
+fill.data.energy = 3.0
+fill.rotation_euler = (math.radians(55), math.radians(0), math.radians(160))
 scene.collection.objects.link(fill)
+KEYS = ("drive", "sensors", "cargo", "medbay", "workshop")
+for o in scene.objects:
+    slot = re.match(r"slot(\d+)_([a-z]+)_", o.name)
+    if slot and slot.group(2) != os.environ.get("SLOTS", KEYS[(int(slot.group(1)) - 1) % len(KEYS)]):
+        o.hide_render = True
+    if o.name.startswith("solid_") or "_solid_" in o.name:
+        o.hide_render = True
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
-cam.data.lens = 28
+cam.data.lens = float(os.environ.get("LENS", "28"))
 scene.collection.objects.link(cam)
 scene.camera = cam
 for i, v in enumerate(views):

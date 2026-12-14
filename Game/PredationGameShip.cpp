@@ -138,6 +138,32 @@ void PredationGame::RegisterShipCommands()
                                          }
                                          return ids;
                                      });
+    // A module put in a slot by hand, as a yard fits one: ship_module <slot, from 1> <key|empty>.
+    m_app->GetConsole().RegisterCommand("ship_module", "As the host, fit a module in one of the ship's slots: ship_module <slot> <key|empty>",
+                                        [this](const std::vector<std::string>& args)
+                                        {
+                                            const int slots = ShipMap::Kind().slots;
+                                            const int slot = args.size() >= 3 ? std::atoi(args[1].c_str()) : 0;
+                                            const bool empty = args.size() >= 3 && args[2] == "empty";
+                                            if (slot < 1 || slot > slots || (!empty && m_armouryRules.FindModule(args[2]) == nullptr) || !m_campaignOpen ||
+                                                m_sessionMode == SessionMode::Client)
+                                            {
+                                                std::string keys;
+                                                for (const ArmouryRules::Module& module : m_armouryRules.Modules())
+                                                {
+                                                    keys += " " + module.key;
+                                                }
+                                                m_app->GetConsole().PrintError("Usage, on the host with a campaign open: ship_module <1 to " +
+                                                                               std::to_string(slots) + "> <empty or one of" + keys + ">");
+                                                return;
+                                            }
+                                            if (static_cast<int>(m_campaign.modules.size()) < slots)
+                                            {
+                                                m_campaign.modules.resize(static_cast<size_t>(slots));
+                                            }
+                                            m_campaign.modules[static_cast<size_t>(slot - 1)] = empty ? std::string() : args[2];
+                                            CampaignChanged();
+                                        });
     // The way in opened or shut, as its control does (on the ground only): ship_door <0|1>.
     m_app->GetConsole().RegisterCommand("ship_door", "Open (1) or shut (0) the ship's way in, as its control does, on the ground: ship_door <0|1>",
                                         [this](const std::vector<std::string>& args)
@@ -208,10 +234,10 @@ void PredationGame::RegisterShipCommands()
                                             }
                                             SetShuttleDoors(std::clamp(std::atoi(args[1].c_str()), 0, 1), args[2] == "shut", args.size() >= 4 && args[3] == "now");
                                         });
-    m_app->GetConsole().RegisterCommand("seat", "Sit down in a seat of the shuttle where you are, as using it does (stand: seat -1): seat <0-3> -- the host at once, a client asking the host as using it does",
+    m_app->GetConsole().RegisterCommand("seat", "Sit down in a seat of the shuttle where you are, or one of the ship's, as using it does (stand: seat -1): seat <0-3, or 8 on for the ship's> -- the host at once, a client asking the host as using it does",
                                         [this](const std::vector<std::string>& args)
                                         {
-                                            const int seat = std::clamp(args.size() >= 2 ? std::atoi(args[1].c_str()) : 0, -1, kSeats - 1);
+                                            const int seat = std::clamp(args.size() >= 2 ? std::atoi(args[1].c_str()) : 0, -1, kChairs + static_cast<int>(m_ship.Chairs().size()) - 1);
                                             if (IsAuthority())
                                             {
                                                 SeatPlayer(LocalPlayerId(), seat);
@@ -227,7 +253,7 @@ void PredationGame::RegisterShipCommands()
                                                 return;
                                             }
                                             m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Seat),
-                                                                  static_cast<uint8_t>((m_map == MapChoice::Facility ? kSeats : 0) + seat));
+                                                                  static_cast<uint16_t>(seat >= kChairs ? seat : (m_map == MapChoice::Facility ? kSeats : 0) + seat));
                                         });
 #endif
 }
@@ -590,9 +616,9 @@ void PredationGame::DrawShipHud()
             // Who is sitting yet: it sets out on its own once everybody is.
             int seated = 0;
             int everybody = 0;
-            for (const uint8_t occupant : m_seats)
+            for (uint8_t player = 0; player < kMaxPlayers; ++player)
             {
-                seated += occupant != kNoSeat ? 1 : 0;
+                seated += Seated(player) ? 1 : 0;
             }
             everybody = m_player.State().alive ? 1 : 0;
             for (const RemotePlayerView& remote : RemotePlayers())

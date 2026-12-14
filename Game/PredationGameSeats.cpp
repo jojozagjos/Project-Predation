@@ -1,4 +1,5 @@
-// Sitting in the shuttle. Its four seats face its windscreen -- two at the controls and two raised behind them -- and
+// Sitting down. Aboard the ship, in any seat there is (ShipMap::Chairs: a place marked in its model), as long as one likes. And in
+// the shuttle: its four seats face its windscreen -- two at the controls and two raised behind them -- and
 // everybody going down sits in one: in the hangar the shuttle sets off on its own a few seconds after the last of the crew
 // sits down, and they stay in their seats, looking round, as it flies down through the atmosphere to the site (the
 // launch and insertion cinematics carry the shuttle; the seat carries the eye). Coming back the same.
@@ -30,6 +31,8 @@ constexpr float kCushion = 0.45f;
 constexpr float kEyeOverSeat = 0.78f;
 // And the hips a little over its top, back from its middle.
 constexpr float kHipsOverSeat = 0.09f;
+constexpr float kEyeForward = 0.16f;
+constexpr float kHipsBack = 0.07f;
 // How far round and up and down a seated head turns, from looking straight ahead.
 constexpr float kLookAround = glm::radians(95.0f); // (further, the eye looked back through its own shoulder)
 constexpr float kLookDown = glm::radians(60.0f);
@@ -48,6 +51,25 @@ VehicleProp& PredationGame::SeatShuttle()
 
 bool PredationGame::SeatPose(int seat, glm::vec3& eye, glm::quat& turn, glm::vec3& stand)
 {
+    if (seat >= kChairs)
+    {
+        // One of the ship's: got up from to where it was sat down from (or, sat down from nowhere near it, in front of it).
+        const size_t chair = static_cast<size_t>(seat - kChairs);
+        if (chair >= m_ship.Chairs().size())
+        {
+            return false;
+        }
+        const ShipMap::Chair& at = m_ship.Chairs()[chair];
+        turn = at.at.rotation;
+        eye = at.at.Apply({0.0f, kEyeOverSeat, -kEyeForward});
+        stand = at.at.Apply({0.0f, 0.02f - at.high, -0.6f});
+        const uint8_t sitter = SitterIn(seat);
+        if (sitter != kNoSeat && glm::distance(m_satFrom[sitter], at.at.position) < 2.5f)
+        {
+            stand = m_satFrom[sitter];
+        }
+        return true;
+    }
     if (seat < 0 || seat >= kSeats)
     {
         return false;
@@ -60,7 +82,7 @@ bool PredationGame::SeatPose(int seat, glm::vec3& eye, glm::quat& turn, glm::vec
     // Facing the shuttle's front (its -z), as the seat does; the eye over the cushion, the feet in the aisle beside it (between
     // the two seats of its row, on the floor its row stands on): behind it is the next row's step or the seat back in front.
     turn = at->rotation;
-    eye = at->position + at->rotation * glm::vec3(0.0f, kCushion * 0.5f + kEyeOverSeat, -0.16f);
+    eye = at->position + at->rotation * glm::vec3(0.0f, kCushion * 0.5f + kEyeOverSeat, -kEyeForward);
     stand = at->position + at->rotation * glm::vec3(0.0f, -kCushion * 0.5f + 0.02f, 0.0f);
     if (const Transform* middle = m_scene.GetTransform(SeatShuttle().Part("seat_riser")))
     {
@@ -70,8 +92,21 @@ bool PredationGame::SeatPose(int seat, glm::vec3& eye, glm::quat& turn, glm::vec
     return true;
 }
 
-bool PredationGame::SeatHips(int seat, glm::vec3& hips, glm::quat& turn)
+bool PredationGame::SeatHips(int seat, glm::vec3& hips, glm::quat& turn, float& high)
 {
+    if (seat >= kChairs)
+    {
+        const size_t chair = static_cast<size_t>(seat - kChairs);
+        if (chair >= m_ship.Chairs().size())
+        {
+            return false;
+        }
+        const ShipMap::Chair& at = m_ship.Chairs()[chair];
+        turn = at.at.rotation;
+        hips = at.at.Apply({0.0f, kHipsOverSeat, kHipsBack});
+        high = at.high + kHipsOverSeat;
+        return true;
+    }
     if (seat < 0 || seat >= kSeats)
     {
         return false;
@@ -82,7 +117,8 @@ bool PredationGame::SeatHips(int seat, glm::vec3& hips, glm::quat& turn)
         return false;
     }
     turn = at->rotation;
-    hips = at->position + at->rotation * glm::vec3(0.0f, kCushion * 0.5f + kHipsOverSeat, 0.07f);
+    hips = at->position + at->rotation * glm::vec3(0.0f, kCushion * 0.5f + kHipsOverSeat, kHipsBack);
+    high = kCushion + kHipsOverSeat;
     return true;
 }
 
@@ -114,9 +150,46 @@ void PredationGame::RegisterSeats(int shuttle)
     }
 }
 
-bool PredationGame::Seated(uint8_t player) const
+void PredationGame::RegisterChairs()
 {
-    return std::find(m_seats.begin(), m_seats.end(), player) != m_seats.end();
+    // Again whenever the ship's rooms are furnished again: another ship, another module in a slot.
+    m_chairsMade = m_ship.ChairsMade();
+    for (const Entity part : m_chairParts)
+    {
+        m_interactions.Unregister(part);
+        m_scene.Destroy(part);
+    }
+    m_chairParts.clear();
+    for (size_t chair = 0; chair < m_ship.Chairs().size(); ++chair)
+    {
+        const Entity part = m_scene.Create("ship_chair_" + std::to_string(chair));
+        if (Transform* at = m_scene.GetTransform(part))
+        {
+            at->position = m_ship.Chairs()[chair].at.position;
+            at->rotation = m_ship.Chairs()[chair].at.rotation;
+        }
+        Interactable interactable;
+        interactable.entity = part;
+        interactable.kind = InteractionKind::Seat;
+        interactable.payload = kChairs + static_cast<int>(chair);
+        interactable.verb = "Sit";
+        interactable.focusOffset = {0.0f, 0.1f, 0.0f};
+        interactable.range = 1.8f;
+        m_interactions.Register(interactable);
+        m_chairParts.push_back(part);
+    }
+}
+
+uint8_t PredationGame::SitterIn(int seat) const
+{
+    for (uint8_t player = 0; player < kMaxPlayers; ++player)
+    {
+        if (SeatOf(player) == seat)
+        {
+            return player;
+        }
+    }
+    return kNoSeat;
 }
 
 bool PredationGame::PerformSeatInteraction(int payload, uint8_t player)
@@ -125,22 +198,23 @@ bool PredationGame::PerformSeatInteraction(int payload, uint8_t player)
     {
         return false;
     }
-    const int seat = payload % kSeats;
-    if (seat < 0 || seat >= kSeats)
+    const int seat = payload >= kChairs ? payload : payload % kSeats;
+    if (seat < 0 || (seat >= kChairs && (m_map != MapChoice::Ship || seat - kChairs >= static_cast<int>(m_ship.Chairs().size()) ||
+                                         !m_ship.Chairs()[static_cast<size_t>(seat - kChairs)].here)))
     {
         return false;
     }
     // Getting up from one's own seat: not while the shuttle is flying (a cinematic carrying it).
-    if (m_seats[static_cast<size_t>(seat)] == player)
+    if (SeatOf(player) == seat)
     {
-        if (m_cine.Active())
+        if (seat < kChairs && m_cine.Active())
         {
             return false;
         }
         SeatPlayer(player, -1);
         return true;
     }
-    if (m_seats[static_cast<size_t>(seat)] != kNoSeat)
+    if (SitterIn(seat) != kNoSeat)
     {
         return false; // (somebody else's)
     }
@@ -150,16 +224,13 @@ bool PredationGame::PerformSeatInteraction(int payload, uint8_t player)
 
 void PredationGame::SeatPlayer(uint8_t player, int seat)
 {
-    // Out of any seat first: one each.
-    for (uint8_t& occupant : m_seats)
+    if (player >= kMaxPlayers)
     {
-        occupant = occupant == player ? kNoSeat : occupant;
+        return;
     }
-    if (seat >= 0 && seat < kSeats)
-    {
-        m_seats[static_cast<size_t>(seat)] = player;
-    }
-    ApplySeats(m_seats);
+    std::array<uint8_t, kMaxPlayers> seats = m_seats;
+    seats[player] = seat >= 0 ? static_cast<uint8_t>(seat) : kNoSeat;
+    ApplySeats(seats);
     BroadcastSeats();
     PRED_LOG_INFO(Gameplay, "Player {} {}", player, seat >= 0 ? "sat down in seat " + std::to_string(seat) : std::string("stood up"));
 }
@@ -167,53 +238,38 @@ void PredationGame::SeatPlayer(uint8_t player, int seat)
 void PredationGame::SeatAboard(uint8_t aboard)
 {
     // The host, as the shuttle goes: everybody aboard into the seats still free (those already sitting keep theirs).
-    bool changed = false;
+    std::array<uint8_t, kMaxPlayers> seats = m_seats;
     for (uint8_t player = 0; player < kMaxPlayers; ++player)
     {
-        if (((aboard >> player) & 1u) == 0u || Seated(player))
+        // (Anybody sitting in it who is not aboard, left behind as it goes, is not in it.)
+        const bool going = ((aboard >> player) & 1u) != 0u;
+        if (!going && Seated(player))
         {
-            continue;
+            seats[player] = kNoSeat;
         }
-        for (uint8_t& occupant : m_seats)
+        for (uint8_t seat = 0; seat < kSeats && going && !Seated(player); ++seat)
         {
-            if (occupant == kNoSeat)
+            if (std::find(seats.begin(), seats.end(), seat) == seats.end())
             {
-                occupant = player;
-                changed = true;
+                seats[player] = seat;
                 break;
             }
         }
     }
-    // Anybody sitting who is not aboard (left behind as it goes) is not in it.
-    for (uint8_t& occupant : m_seats)
+    if (seats != m_seats)
     {
-        if (occupant != kNoSeat && ((aboard >> occupant) & 1u) == 0u)
-        {
-            occupant = kNoSeat;
-            changed = true;
-        }
-    }
-    if (changed)
-    {
-        ApplySeats(m_seats);
+        ApplySeats(seats);
         BroadcastSeats();
     }
 }
 
 void PredationGame::FreeSeatOf(uint8_t player)
 {
-    bool changed = false;
-    for (uint8_t& occupant : m_seats)
+    if (SeatOf(player) >= 0)
     {
-        if (occupant == player)
-        {
-            occupant = kNoSeat;
-            changed = true;
-        }
-    }
-    if (changed)
-    {
-        ApplySeats(m_seats);
+        std::array<uint8_t, kMaxPlayers> seats = m_seats;
+        seats[player] = kNoSeat;
+        ApplySeats(seats);
         BroadcastSeats();
     }
 }
@@ -224,16 +280,13 @@ void PredationGame::BroadcastSeats(int player)
     {
         return;
     }
-    // Four seats, four bits each: who sits there, fifteen for nobody.
+    // A byte each: the seat they are in.
     WorldEventMessage event;
     event.kind = WorldEventKind::Seats;
-    uint16_t packed = 0;
-    for (int seat = 0; seat < kSeats; ++seat)
+    for (uint8_t sitter = 0; sitter < kMaxPlayers; ++sitter)
     {
-        const uint8_t occupant = m_seats[static_cast<size_t>(seat)];
-        packed = static_cast<uint16_t>(packed | ((occupant == kNoSeat ? 0xFu : (occupant & 0xFu)) << (seat * 4)));
+        event.packed[0] |= static_cast<uint32_t>(m_seats[sitter]) << (sitter * 8);
     }
-    event.item = packed;
     event.quiet = player >= 0;
     if (player >= 0)
     {
@@ -247,27 +300,36 @@ void PredationGame::BroadcastSeats(int player)
 
 void PredationGame::ApplySeatsEvent(const WorldEventMessage& event)
 {
-    std::array<uint8_t, kSeats> seats{};
-    for (int seat = 0; seat < kSeats; ++seat)
+    std::array<uint8_t, kMaxPlayers> seats{};
+    for (uint8_t player = 0; player < kMaxPlayers; ++player)
     {
-        const uint8_t occupant = static_cast<uint8_t>((event.item >> (seat * 4)) & 0xFu);
-        seats[static_cast<size_t>(seat)] = occupant == 0xF ? kNoSeat : occupant;
+        seats[player] = static_cast<uint8_t>((event.packed[0] >> (player * 8)) & 0xFFu);
     }
     ApplySeats(seats);
 }
 
-void PredationGame::ApplySeats(const std::array<uint8_t, kSeats>& seats)
+void PredationGame::ApplySeats(const std::array<uint8_t, kMaxPlayers>& seats)
 {
+    glm::vec3 eye{0.0f};
+    glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::vec3 stand{0.0f};
+    // (Where this player gets up to, while the seat is still theirs.)
+    const bool up = m_mySeat >= 0 && SeatPose(m_mySeat, eye, turn, stand);
+    for (uint8_t player = 0; player < kMaxPlayers; ++player)
+    {
+        if (seats[player] != m_seats[player] && seats[player] >= kChairs && seats[player] != kNoSeat && SeatOf(player) < 0)
+        {
+            m_satFrom[player] = player == LocalPlayerId() ? m_player.State().position : PlayerPosition(player);
+        }
+    }
     m_seats = seats;
-    const auto mine = std::find(m_seats.begin(), m_seats.end(), LocalPlayerId());
-    const int seat = mine == m_seats.end() ? -1 : static_cast<int>(mine - m_seats.begin());
+    const int seat = SeatOf(LocalPlayerId());
     if (seat == m_mySeat)
     {
         return;
     }
-    glm::vec3 eye;
-    glm::quat turn;
-    glm::vec3 stand;
+    const glm::vec3 upTo = stand;
+    const glm::quat upFrom = turn;
     if (seat >= 0 && SeatPose(seat, eye, turn, stand))
     {
         // Sitting down: looking ahead, the eye easing down into the seat from where it was.
@@ -286,13 +348,14 @@ void PredationGame::ApplySeats(const std::array<uint8_t, kSeats>& seats)
     }
     else if (m_mySeat >= 0)
     {
-        // Getting up, into the aisle beside the seat, looking the way the head was (the view eased there: SeatedCamera).
-        if (SeatPose(m_mySeat, eye, turn, stand))
+        // Getting up, into the aisle beside the seat, looking the way the head was (the view eased there: SeatedCamera). (Not out of
+        // the ship's, gone from it: they are already where they are going.)
+        if (up && (m_mySeat < kChairs || m_map == MapChoice::Ship))
         {
-            const glm::vec3 ahead = (m_standBlend >= 1.0f ? m_standFromTurn : turn) * glm::vec3(0.0f, 0.0f, -1.0f);
+            const glm::vec3 ahead = (m_standBlend >= 1.0f ? m_standFromTurn : upFrom) * glm::vec3(0.0f, 0.0f, -1.0f);
             m_lookYaw = std::atan2(ahead.x, -ahead.z);
             m_lookPitch = std::asin(std::clamp(ahead.y, -0.9f, 0.9f));
-            m_player.Detach(stand + glm::vec3(0.0f, 0.05f, 0.0f));
+            m_player.Detach(upTo + glm::vec3(0.0f, 0.05f, 0.0f));
             m_standBlend = 0.0f;
         }
         else
@@ -306,14 +369,34 @@ void PredationGame::ApplySeats(const std::array<uint8_t, kSeats>& seats)
 
 void PredationGame::UpdateSeats(float dt)
 {
+    if (m_chairsMade != m_ship.ChairsMade())
+    {
+        RegisterChairs();
+    }
+    // The ship's seats given up: gone from the ship, or the seat gone from under somebody (its module taken out, another ship).
+    for (uint8_t player = 0; player < kMaxPlayers && IsAuthority(); ++player)
+    {
+        const int chair = SeatOf(player) - kChairs;
+        if (chair >= 0 && (m_map != MapChoice::Ship || chair >= static_cast<int>(m_ship.Chairs().size()) || !m_ship.Chairs()[static_cast<size_t>(chair)].here))
+        {
+            FreeSeatOf(player);
+        }
+    }
     // Seats offered while free (and not to somebody sitting already).
+    for (size_t chair = 0; chair < m_chairParts.size(); ++chair)
+    {
+        if (Interactable* interactable = m_interactions.Find(m_chairParts[chair]))
+        {
+            interactable->enabled = m_map == MapChoice::Ship && m_mySeat < 0 && m_ship.Chairs()[chair].here && SitterIn(kChairs + static_cast<int>(chair)) == kNoSeat;
+        }
+    }
     for (size_t shuttle = 0; shuttle < 2; ++shuttle)
     {
         for (size_t seat = 0; seat < kSeats; ++seat)
         {
             if (Interactable* interactable = m_interactions.Find(m_seatParts[shuttle][seat]))
             {
-                const bool free = m_seats[seat] == kNoSeat;
+                const bool free = SitterIn(static_cast<int>(seat)) == kNoSeat;
                 interactable->enabled = free && m_mySeat < 0;
             }
         }
@@ -324,9 +407,10 @@ void PredationGame::UpdateSeats(float dt)
     {
         glm::vec3 hips;
         glm::quat turn;
-        if (seat >= 0 && SeatHips(seat, hips, turn))
+        float high = 0.0f;
+        if (seat >= 0 && SeatHips(seat, hips, turn, high))
         {
-            body.SetSeat(true, hips, turn, kCushion + kHipsOverSeat);
+            body.SetSeat(true, hips, turn, high);
             body.SetVisible(m_scene, show);
         }
         else
@@ -339,7 +423,8 @@ void PredationGame::UpdateSeats(float dt)
         glm::vec3 eye;
         glm::quat turn;
         glm::vec3 stand;
-        if (SeatPose(m_mySeat, eye, turn, stand))
+        // (Gone from the ship with the host yet to say so: not held where its seat was.)
+        if ((m_mySeat < kChairs || m_map == MapChoice::Ship) && SeatPose(m_mySeat, eye, turn, stand))
         {
             m_player.Attach(stand, m_lookYaw);
         }
@@ -358,8 +443,7 @@ void PredationGame::UpdateSeats(float dt)
     {
         if (RemoteAvatar* avatar = AvatarFor(remote.id))
         {
-            const auto taken = std::find(m_seats.begin(), m_seats.end(), remote.id);
-            sit(avatar->body, taken == m_seats.end() ? -1 : static_cast<int>(taken - m_seats.begin()), true);
+            sit(avatar->body, SeatOf(remote.id), true);
         }
         // The host's copy of them held in their seat as the shuttle goes, as they hold themselves; and up, put where they get up, in
         // the aisle beside it, as they put themselves. (Left where it was, the host's copy never came down in the shuttle, and they
@@ -368,11 +452,10 @@ void PredationGame::UpdateSeats(float dt)
         {
             continue;
         }
-        const auto seated = std::find(m_seats.begin(), m_seats.end(), remote.id);
         glm::vec3 eye;
         glm::quat turn;
         glm::vec3 stand;
-        if (seated != m_seats.end() && SeatPose(static_cast<int>(seated - m_seats.begin()), eye, turn, stand))
+        if (SeatPose(SeatOf(remote.id), eye, turn, stand))
         {
             m_host.PinPlayer(remote.id, true, stand, 0.0f);
             m_seatPinned[remote.id] = true;
@@ -397,18 +480,12 @@ void PredationGame::UpdateSeats(float dt)
     {
         FreeSeatOf(LocalPlayerId());
     }
-    for (uint8_t& occupant : m_seats)
+    for (uint8_t player = 0; player < kMaxPlayers; ++player)
     {
-        if (occupant == kNoSeat || occupant == LocalPlayerId())
+        if (player != LocalPlayerId() &&
+            std::none_of(RemotePlayers().begin(), RemotePlayers().end(), [player](const RemotePlayerView& r) { return r.id == player && r.alive; }))
         {
-            continue;
-        }
-        const bool here = std::any_of(RemotePlayers().begin(), RemotePlayers().end(), [occupant](const RemotePlayerView& r) { return r.id == occupant && r.alive; });
-        if (!here)
-        {
-            occupant = kNoSeat;
-            ApplySeats(m_seats);
-            BroadcastSeats();
+            FreeSeatOf(player);
         }
     }
     const bool ready = ReadyToLaunch();
@@ -506,6 +583,11 @@ bool PredationGame::SeatedCamera(glm::mat4& view, glm::vec3& eye)
     glm::quat turn;
     glm::vec3 stand;
     const glm::mat4 own = glm::inverse(view);
+    // (One of the ship's, in a filmed cinematic: the film's picture, as it is for anybody else aboard.)
+    if (m_mySeat >= kChairs && CinematicFilmed())
+    {
+        return false;
+    }
     if (m_mySeat < 0 || m_cameraMode != CameraMode::FirstPerson || !SeatPose(m_mySeat, seatEye, turn, stand))
     {
         // Just got up: from where the eye was in the seat, eased up and round to where it is standing -- never a jump.

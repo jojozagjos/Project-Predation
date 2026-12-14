@@ -1,8 +1,8 @@
 """MV Galloway Star ("Gally") -- a Tarrant T-60 hauler: the markers the game lays her rooms out from (kit.py) and the fittings it uses
-in them. Left plain inside (you, 2026-12-08): the rooms and what the game works; nothing put about for show.
+in them. Lived in where people live and work (you, 2026-12-13: fittings.py), and each slot with what its module puts there.
 
 All on one deck (you, 2026-12-08: convenient, no useless space): a low wide wedge forward with the bridge in its nose, and the bay and
-the engine room in the tall block aft. In up a folding stair out of her port side, into the hall across her.
+the engine room in the tall block aft. In up a ladder let down out of her port side, its treads level at any slope, into the hall across her.
   bridge      -17.0 .. -11.75  her nose, the helm under the front windows
   spine       -11.5 .. -1.25   the bridge to the hall; off it the briefing room and the bunk room (port), slots 1 and 2 (starboard)
   hall        -1.0 .. 3.25     across her: the stair's hole to port, the terminal and the lockers; the bay's door aft
@@ -16,11 +16,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fittings as fit  # noqa: E402
 import kit  # noqa: E402
 import shiplib as s  # noqa: E402
 
 s.reset()
-pal = kit.interior_materials()
+pal = fit.materials(kit.interior_materials())
 room, door, window = kit.room, kit.door, kit.window
 W = 6.0              # the rooms' half-width
 
@@ -45,17 +46,17 @@ slots += [room("slot_3", -W, -2.75, 19.75, 25.0), room("slot_4", 2.75, W, 19.75,
 door("slot_3", -2.75, -2.5, 21.8, 23.0)
 door("slot_4", 2.5, 2.75, 21.8, 23.0)
 
-# The way in: a stair folding down out of the hall's floor against her port side, its foot out under her side.
+# The way in: a self-levelling ladder let down out of the hall's floor against her port side, its foot out under her side.
 HOLE = (-W, -2.0, 0.4, 1.6)
-kit.ramp("port", HOLE[0], HOLE[1], HOLE[2], HOLE[3], "-x", stair=True)
+kit.ramp("port", HOLE[0], HOLE[1], HOLE[2], HOLE[3], "-x", style="levelstair")
 
 # =========================================================================================================================
 # Windows (lined to her skin: galloway_hull.py)
 # =========================================================================================================================
 window("bridge_f", -2.8, 2.8, -17.25, -17.0, 0.9, 2.2)
-kit.window_lining_z(-17.25, -17.28, -2.8, 2.8, 0.9, 2.2, pal)
+kit.window_lining_z(-17.25, -17.38, -2.8, 2.8, 0.9, 2.2, pal)
 window("bunks", -W - 0.25, -W, -4.6, -2.6, 1.2, 1.8)
-kit.window_lining(-W - 0.25, -6.46, -4.6, -2.6, 1.2, 1.8, pal)
+kit.window_lining(-W - 0.25, -6.86, -4.6, -2.6, 1.2, 1.8, pal)
 
 kit.legs([(-5.0, -9.0), (5.0, -9.0), (-5.0, 23.0), (5.0, 23.0)])
 
@@ -89,6 +90,31 @@ kit.entry_kit(terminal=(2.0, 3.6, -1.0, -0.45, 0.0), loadout_box=(W - 0.55, W, -
               suit=(W, 2.5, 90.0), locker=(W - 0.46, -0.6, -90.0), ammo=[(3.0, 2.95, 0.0), (3.75, 2.95, 0.0)], pal=pal)
 
 s.socket("anchor_engines", (0.0, 1.3, 34.0))
+
+# =========================================================================================================================
+# Lived in: the bunk room, the galley and its table in the hall, the bridge's racks, the engine room, the slots
+# =========================================================================================================================
+with fit.at(-4.9, -6.0, 180.0):
+    fit.bunks(pal)
+with fit.at(-2.7, -6.0, 180.0):
+    fit.bunks(pal, flip=True)
+with fit.at(-W, -3.6, 90.0):
+    fit.desk(pal, 1.2)
+with fit.at(-5.3, -1.25, 0.0):
+    fit.washroom(pal, w=1.3, d=1.1)
+with fit.at(-3.5, -1.25, 0.0):
+    fit.lockers(pal, 4, 0.42)
+for x in (-2.2, 2.2):
+    with fit.at(x, -11.75, 0.0):
+        fit.flight_rack(pal)
+with fit.at(1.0, -10.2, -90.0):
+    fit.extinguisher(pal)
+with fit.at(-1.0, -6.1, 90.0):
+    fit.grab_rail(pal, 3.2)
+fit.ceiling_run(pal, spine, "z", -1.0, 1, pipes=1)
+fit.engine_room(engines, pal, 2.6)
+for n, r in enumerate(slots):
+    fit.slot(n + 1, r, -1 if n == 2 else 1, pal)
 
 # --- Lamps ----------------------------------------------------------------------------------------------------------------------
 for r in [bridge, spine, briefing, bunks, hall, engines] + slots:

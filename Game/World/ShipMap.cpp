@@ -15,8 +15,9 @@
 #include <glm/vector_relational.hpp>
 
 #include <algorithm>
-#include <vector>
 #include <cmath>
+#include <utility>
+#include <vector>
 
 namespace pred
 {
@@ -498,6 +499,8 @@ void BayDressing(Builder& b)
     // The shaft through the belly under the doors, lined.
     b.Shape("ship_bay_shaft", {-kDoorsHalfX - 0.05f, -0.9f, kDoorsFront}, {-kDoorsHalfX, -kSlab, kDoorsBack}, kHullDark);
     b.Shape("ship_bay_shaft", {kDoorsHalfX, -0.9f, kDoorsFront}, {kDoorsHalfX + 0.05f, -kSlab, kDoorsBack}, kHullDark);
+    b.Shape("ship_bay_shaft", {-kDoorsHalfX - 0.05f, -0.9f, kDoorsFront - 0.05f}, {kDoorsHalfX + 0.05f, -kSlab, kDoorsFront}, kHullDark);
+    b.Shape("ship_bay_shaft", {-kDoorsHalfX - 0.05f, -0.9f, kDoorsBack}, {kDoorsHalfX + 0.05f, -kSlab, kDoorsBack + 0.05f}, kHullDark);
 }
 
 // The hatch's frame inside, and the slot it slides aft into (HatchModel), dark in the doorway's aft side; the door's lamp over it.
@@ -653,10 +656,31 @@ glm::quat RampTurn(const ShipLayout::Ramp& ramp)
     return glm::angleAxis(std::atan2(ramp.down.x, ramp.down.z), glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
-// Whether a part of the hull's model is on the ship with this look (its name's start: "driveN_" at drive tier N and up,
-// "driveltN_" under it, "sensorsN_" at sensor tier N and up), and its name without that.
+// How high the ground is from its hinge: the pad's top (KestrelStation::kSlabTop, as the legs' is).
+float RampGround(const ShipLayout::Ramp& ramp)
+{
+    return kFieldGround + 0.12f - ramp.hinge.y;
+}
+
+// Whether a part of the hull's model or the rooms' is on the ship with this look (its name's start: "driveN_" at drive tier N and
+// up, "driveltN_" under it, "sensorsN_" at sensor tier N and up, "slotN_key_" with that module in slot N -- "empty", none), and its
+// name without that.
 bool ShownForLook(std::string& name, const ShipHullLook& look)
 {
+    if (name.rfind("slot", 0) == 0 && name.size() > 4 && std::isdigit(static_cast<unsigned char>(name[4])))
+    {
+        const size_t keyFrom = name.find('_') + 1;
+        const size_t keyTo = name.find('_', keyFrom);
+        if (keyFrom == 0 || keyTo == std::string::npos)
+        {
+            return false;
+        }
+        const size_t slot = static_cast<size_t>(std::atoi(name.c_str() + 4)) - 1;
+        const std::string key = name.substr(keyFrom, keyTo - keyFrom);
+        name = name.substr(keyTo + 1);
+        const bool empty = slot >= look.modules.size() || look.modules[slot].empty();
+        return empty ? key == "empty" : key == look.modules[slot];
+    }
     const auto tier = [&](const char* prefix, int have, bool under)
     {
         const size_t length = std::char_traits<char>::length(prefix);
@@ -682,6 +706,59 @@ bool ShownForLook(std::string& name, const ShipHullLook& look)
 }
 
 } // namespace
+
+ModelAsset ShipMap::FittingsModel(const ShipHullLook& look)
+{
+    ModelAsset model = *ShipModel(g_kind->interiorModel);
+    std::erase_if(model.parts, [&](ModelPart& part) { return !ShownForLook(part.name, look); });
+    return model;
+}
+
+void ShipMap::ClearFittings(Scene& scene)
+{
+    m_fittings.Clear(scene, nullptr);
+    for (const BodyHandle body : m_fittingBodies)
+    {
+        m_physics->DestroyBody(body);
+    }
+    m_fittingBodies.clear();
+}
+
+void ShipMap::BuildFittings(Scene& scene, MeshLibrary& meshes)
+{
+    // What is in the rooms (Blender: Assets/Models/Source/Ships): drawn as it is modelled, gathered by what it is made of; solid
+    // where its solid_ boxes are.
+    ClearFittings(scene);
+    // Every place to sit, in the model's order whatever is in the slots (so one's number is its own).
+    m_chairs.clear();
+    ++m_chairsMade;
+    for (const ModelSocket& socket : ShipModel(g_kind->interiorModel)->sockets)
+    {
+        std::string name = socket.name;
+        const bool here = ShownForLook(name, m_look);
+        if (name.rfind("sit", 0) == 0)
+        {
+            const float floor = ShipLayout::DeckFloor(static_cast<int>(std::floor(socket.position.y / ShipLayout::kDeckStep)));
+            m_chairs.push_back({{kOrigin + socket.position, socket.Rotation()}, socket.position.y - floor, here});
+        }
+    }
+    const auto model = std::make_shared<ModelAsset>(FittingsModel(m_look));
+    m_fittings.SetMerged(true);
+    m_fittings.Build(scene, meshes, nullptr, model, Pose(glm::vec3(0.0f)), 0, "ship_fittings_");
+    for (const ModelPart& part : model->parts)
+    {
+        if (part.name.rfind("solid_", 0) != 0 || part.shape != PartShape::Mesh || part.mesh.vertices.empty())
+        {
+            continue;
+        }
+        const AABB box = part.mesh.ComputeBounds();
+        const BodyHandle body = m_physics->CreateBox(glm::max((box.max - box.min) * 0.5f, glm::vec3(0.005f)), At((box.min + box.max) * 0.5f),
+                                                     BodyMotion::Static);
+        m_physics->SetOverlapGroup(body, m_group);
+        m_physics->SetTag(body, Surfaces::StepOfSet("", true));
+        m_fittingBodies.push_back(body);
+    }
+}
 
 ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
 {
@@ -800,18 +877,27 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         }
         for (const ShipLayout::Ramp& ramp : LayoutOf(*g_kind)->ramps)
         {
-            const glm::mat4 at = glm::translate(glm::mat4(1.0f), ramp.hinge) * glm::mat4_cast(RampTurn(ramp));
-            for (const ModelPart& part : RampModel(ramp, look.primary).parts)
+            const glm::mat4 home = glm::translate(glm::mat4(1.0f), ramp.hinge) * glm::mat4_cast(RampTurn(ramp));
+            for (const WayIn::Piece& piece : WayIn::Build(ramp, RampGround(ramp), look.primary).pieces)
             {
-                ModelPart placed = part;
-                placed.name = name(part.name.c_str());
-                placed.shape = PartShape::Mesh;
-                placed.mesh.Clear();
-                placed.mesh.Append(PartMesh(part), at);
-                placed.position = glm::vec3(0.0f);
-                placed.rotation = glm::vec3(0.0f);
-                placed.size = glm::vec3(1.0f);
-                model.parts.push_back(std::move(placed));
+                if (piece.lit)
+                {
+                    continue; // (its lights are out, shut)
+                }
+                const CinePose shut = piece.at(0.0f);
+                const glm::mat4 at = home * glm::translate(glm::mat4(1.0f), shut.position) * glm::mat4_cast(shut.rotation);
+                for (const ModelPart& part : piece.model.parts)
+                {
+                    ModelPart placed = part;
+                    placed.name = name(part.name.c_str());
+                    placed.shape = PartShape::Mesh;
+                    placed.mesh.Clear();
+                    placed.mesh.Append(PartMesh(part), at);
+                    placed.position = glm::vec3(0.0f);
+                    placed.rotation = glm::vec3(0.0f);
+                    placed.size = glm::vec3(1.0f);
+                    model.parts.push_back(std::move(placed));
+                }
             }
         }
     }
@@ -989,6 +1075,14 @@ void ShipMap::FarVisible(Scene& scene, VehicleProp& prop)
     prop.SetFarVisible(scene);
 }
 
+namespace
+{
+// The starter's hatch opening: its bolts drawn over the first of it, then the panel away into the wall.
+constexpr const char* kHatchClip = "open";
+constexpr float kHatchUnbolts = 0.22f;
+constexpr float kHatchSeconds = 1.15f;
+} // namespace
+
 ModelAsset ShipMap::HatchModel()
 {
     // The boarding door's hatch: a heavy panel inside the wall's thickness (never on either face of it, so it never shares
@@ -1002,80 +1096,25 @@ ModelAsset ShipMap::HatchModel()
             {0.8f, 0.6f, 0.12f}, 0.6f);
     HullBox(model, "airlock_stripe_out", {x0 - 0.01f, 1.0f, KestrelStation::kAirlockFrom + 0.1f}, {x0, 1.12f, KestrelStation::kAirlockTo - 0.1f},
             {0.8f, 0.6f, 0.12f}, 0.6f);
-    return model;
-}
-
-ModelAsset ShipMap::RampModel(const ShipLayout::Ramp& ramp, const glm::vec3& paint)
-{
-    // Its deck the length of it, chequer plate; under it a wedge in the hull's paint, as thick as the floor and the belly at the hinge
-    // and thinning to the deck at its foot, so it stands on the ground with no step; hazard paint down both edges; the hinge's
-    // knuckles in the wedge's thick end.
-    ModelAsset model;
-    model.name = "ramp";
-    const float half = ramp.width * 0.5f;
-    const float thick = std::max(ramp.max.y - ramp.min.y, 0.12f);
-    constexpr float kPlate = 0.06f;
-    if (ramp.style == ShipLayout::Ramp::Style::Stair)
+    // Its bolts, two bars across it into the frame, drawn back before it moves: all of it in from the wall's face, as it slides into it.
+    AnimationClip open;
+    open.name = kHatchClip;
+    open.duration = 1.0f;
+    for (const float y : {0.55f, 1.75f})
     {
-        // A folding stair: a stringer down each side in the paint, and treads between them, each level when it is down (laid out as it
-        // stands down, from the hinge to its foot, and turned back into the ramp's own frame); a hand rail up each side.
-        const float drop = RampDrop(ramp);
-        const float rise = ramp.length * std::sin(drop);
-        const int steps = std::max(static_cast<int>(std::ceil(rise / 0.2f)), 2);
-        const float stepRise = rise / static_cast<float>(steps);
-        const float stepRun = ramp.length * std::cos(drop) / static_cast<float>(steps);
-        const glm::quat back = glm::angleAxis(-drop, glm::vec3(1.0f, 0.0f, 0.0f));
-        for (int k = 0; k + 1 < steps; ++k)
-        {
-            const glm::vec3 nose{0.0f, -stepRise * static_cast<float>(k + 1), stepRun * static_cast<float>(k + 1)};
-            ModelPart& tread = HullBox(model, "stair_tread", nose + glm::vec3(-half + 0.1f, -0.05f, -stepRun - 0.03f), nose + glm::vec3(half - 0.1f, 0.0f, 0.0f),
-                                       {0.2f, 0.21f, 0.21f}, 0.85f, 0.4f);
-            tread.position = back * tread.position;
-            tread.rotation = {-glm::degrees(drop), 0.0f, 0.0f};
-            ModelPart& edge = HullBox(model, "stair_nosing", nose + glm::vec3(-half + 0.12f, -0.002f, -0.06f), nose + glm::vec3(half - 0.12f, 0.003f, -0.01f),
-                                      {0.72f, 0.55f, 0.1f}, 0.7f);
-            edge.position = back * edge.position;
-            edge.rotation = tread.rotation;
-        }
-        for (const float side : {-1.0f, 1.0f})
-        {
-            HullBox(model, "stair_stringer", {side * half - 0.05f, -0.34f, 0.0f}, {side * half + 0.05f, 0.0f, ramp.length}, paint, 0.6f);
-            HullBox(model, "stair_rail", {side * half - 0.025f, 0.85f, 0.3f}, {side * half + 0.025f, 0.9f, ramp.length - 0.2f}, {0.15f, 0.16f, 0.17f}, 0.5f, 0.6f);
-            for (const float at : {0.35f, ramp.length * 0.5f, ramp.length - 0.3f})
-            {
-                HullBox(model, "stair_post", {side * half - 0.025f, 0.0f, at - 0.025f}, {side * half + 0.025f, 0.88f, at + 0.025f}, {0.15f, 0.16f, 0.17f}, 0.5f, 0.6f);
-            }
-            HullCylinder(model, "stair_hinge", {side * (half - 0.2f), -0.17f, 0.1f}, 0.16f, 0.3f, {0.0f, 0.0f, 90.0f}, {0.15f, 0.16f, 0.17f}, 0.8f);
-        }
-        Weathered(model);
-        return model;
+        const std::string name = "hatch_bolt_" + std::to_string(static_cast<int>(y * 100.0f));
+        HullBox(model, name, {x1 + 0.001f, y - 0.045f, KestrelStation::kAirlockFrom - 0.1f}, {x1 + 0.024f, y + 0.045f, KestrelStation::kAirlockFrom + 0.5f}, {0.5f, 0.5f, 0.5f},
+                0.35f, 0.8f);
+        HullBox(model, "hatch_bolt_keep", {x1 + 0.0005f, y - 0.07f, KestrelStation::kAirlockFrom + 0.2f}, {x1 + 0.028f, y + 0.07f, KestrelStation::kAirlockFrom + 0.3f},
+                {0.15f, 0.16f, 0.17f}, 0.6f, 0.6f);
+        AnimationKey shut;
+        AnimationKey drawn;
+        drawn.time = kHatchUnbolts;
+        drawn.position = {0.0f, 0.0f, 0.12f};
+        open.tracks.push_back({name, {shut, drawn}});
     }
-    HullBox(model, "ramp_deck", {-half, -kPlate, 0.0f}, {half, 0.0f, ramp.length}, {0.2f, 0.21f, 0.21f}, 0.85f, 0.4f);
-    ModelPart wedge;
-    wedge.name = "ramp_paint";
-    wedge.shape = PartShape::Mesh;
-    wedge.size = glm::vec3(1.0f);
-    // (Primitives::Ramp rises along +z; turned over about x and moved, it is thickest at the hinge.)
-    wedge.mesh.Append(Primitives::Ramp(ramp.width - 0.02f, ramp.length - 0.02f, thick - kPlate),
-                      glm::translate(glm::mat4(1.0f), {0.0f, -kPlate - 0.002f, ramp.length - 0.01f}) *
-                          glm::rotate(glm::mat4(1.0f), glm::pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)));
-    wedge.color = paint;
-    wedge.roughness = 0.6f;
-    model.parts.push_back(std::move(wedge));
-    for (const float side : {-1.0f, 1.0f})
-    {
-        HullBox(model, "ramp_edge", {side * (half - 0.02f), 0.0f, 0.1f}, {side * (half - 0.12f), 0.004f, ramp.length - 0.1f}, {0.72f, 0.55f, 0.1f}, 0.7f);
-        HullCylinder(model, "ramp_hinge", {side * (half - 0.35f), -thick * 0.5f, 0.12f}, 0.2f, 0.4f, {0.0f, 0.0f, 90.0f}, {0.15f, 0.16f, 0.17f}, 0.8f);
-    }
-    Weathered(model);
+    model.clips.push_back(open);
     return model;
-}
-
-float ShipMap::RampDrop(const ShipLayout::Ramp& ramp)
-{
-    // Down until its foot is on the pad's top (KestrelStation::kSlabTop, as the legs' are).
-    const float drop = ramp.hinge.y - (kFieldGround + 0.12f) - 0.05f;
-    return std::asin(std::clamp(drop / std::max(ramp.length, 0.1f), 0.0f, 1.0f));
 }
 
 void ShipMap::BuildRamps(Scene& scene, MeshLibrary& meshes)
@@ -1085,13 +1124,30 @@ void ShipMap::BuildRamps(Scene& scene, MeshLibrary& meshes)
     m_ramps.resize(count);
     for (size_t i = 0; i < count; ++i)
     {
-        const ShipLayout::Ramp& ramp = layout->ramps[i];
         RampDoor& door = m_ramps[i];
-        door.prop.Clear(scene, nullptr);
-        door.prop.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(RampModel(ramp, m_look.primary)), {kOrigin + ramp.hinge, RampTurn(ramp)}, 0,
-                        "ship_ramp" + std::to_string(i) + "_");
-        FarVisible(scene, door.prop);
-        door.prop.SetHidden(scene, m_showingStage);
+        for (VehicleProp& prop : door.props)
+        {
+            prop.Clear(scene, nullptr);
+        }
+        door.props.clear();
+        door.way = WayIn::Build(layout->ramps[i], RampGround(layout->ramps[i]), m_look.primary);
+        for (size_t k = 0; k < door.way.lamps.size() && k < m_wayLamps.size() && m_lights != nullptr; ++k)
+        {
+            const CinePose home{kOrigin + layout->ramps[i].hinge, RampTurn(layout->ramps[i])};
+            m_lights->Retune(m_wayLamps[k], home.Apply(door.way.lamps[k].at), home.rotation * door.way.lamps[k].direction, {0.86f, 0.93f, 1.0f}, 0.0f, 7.0f,
+                             60.0f, 110.0f, 0);
+            // (Nothing over the deck lit through it.)
+            m_lights->Bound(m_wayLamps[k], kOrigin + glm::vec3(-40.0f, kFieldGround - 1.0f, -40.0f), kOrigin + glm::vec3(40.0f, -0.12f, 60.0f));
+        }
+        door.props.resize(door.way.pieces.size());
+        for (size_t k = 0; k < door.props.size(); ++k)
+        {
+            VehicleProp& prop = door.props[k];
+            prop.SetMerged(true);
+            prop.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(door.way.pieces[k].model), {kOrigin + layout->ramps[i].hinge, RampTurn(layout->ramps[i])},
+                       0, "ship_way" + std::to_string(i) + "_" + std::to_string(k) + "_");
+            FarVisible(scene, prop);
+        }
         door.shown = false;
     }
 }
@@ -1100,56 +1156,97 @@ void ShipMap::ClearRamps(Scene& scene)
 {
     for (RampDoor& door : m_ramps)
     {
-        door.prop.Clear(scene, nullptr);
-        if (door.body.IsValid())
+        for (VehicleProp& prop : door.props)
         {
-            m_physics->DestroyBody(door.body);
+            prop.Clear(scene, nullptr);
+        }
+        for (const BodyHandle body : door.bodies)
+        {
+            m_physics->DestroyBody(body);
         }
     }
     m_ramps.clear();
 }
 
-void ShipMap::UpdateRamps(Scene& scene, MeshLibrary& meshes, float dt, bool blocked)
+void ShipMap::UpdateRamps(Scene& scene, float dt, bool blocked)
 {
     const ShipLayout* layout = LayoutOf(*g_kind);
     if (layout == nullptr)
     {
         return;
     }
-    (void)meshes;
-    // Swinging down to the ground or up shut over a few seconds, heavy; never up onto anybody -- somebody on it or under where it
-    // swings sends it back down. Solid all the way (you, 2026-12-08: it was felt only shut and down, not while it swung): a slab as
-    // thick as the floor it lies in, its top the deck, moved with it.
-    constexpr float kRampSeconds = 4.0f;
+    // Down to the ground or up shut, every piece of it where WayIn has it by now; never up onto anybody -- somebody on it or under where
+    // it swings sends it back down. Solid all the way (you, 2026-12-08: it was felt only shut and down, not while it swung).
+    m_wayClock = std::fmod(m_wayClock + dt, 600.0f);
     for (size_t i = 0; i < m_ramps.size() && i < layout->ramps.size(); ++i)
     {
         RampDoor& door = m_ramps[i];
-        const ShipLayout::Ramp& ramp = layout->ramps[i];
+        const CinePose home{kOrigin + layout->ramps[i].hinge, RampTurn(layout->ramps[i])};
         const float before = door.down;
         const bool opening = m_hatchOpen || (blocked && door.down > 0.0f);
-        door.down = std::clamp(door.down + (opening ? dt : -dt) / kRampSeconds, 0.0f, 1.0f);
-        const float angle = Eased(door.down) * RampDrop(ramp);
-        const glm::quat turn = RampTurn(ramp) * glm::angleAxis(angle, glm::vec3(1.0f, 0.0f, 0.0f));
-        const float thick = std::max(ramp.max.y - ramp.min.y, 0.2f);
-        Transform at;
-        at.position = kOrigin + ramp.hinge + turn * glm::vec3(0.0f, -thick * 0.5f, ramp.length * 0.5f);
-        at.rotation = turn;
-        if (!door.body.IsValid())
+        door.down = std::clamp(door.down + (opening ? dt : -dt) / door.way.seconds, 0.0f, 1.0f);
+        const bool moving = before != door.down;
+        for (size_t k = 0; k < door.way.lamps.size() && k < m_wayLamps.size() && m_lights != nullptr; ++k)
         {
-            door.body = m_physics->CreateBox({ramp.width * 0.5f, thick * 0.5f, ramp.length * 0.5f}, at, BodyMotion::Kinematic);
-            m_physics->SetOverlapGroup(door.body, m_group);
-            m_physics->SetTag(door.body, Surfaces::StepOfSet("deck_plate", true));
+            m_lights->SetIntensity(m_wayLamps[k], m_showingStage ? 0.0f : 11.0f * std::min(door.down * 10.0f, 1.0f));
         }
-        else if (before != door.down)
+        for (const WayIn::Cue& cue : door.way.cues)
         {
-            m_physics->SetTransform(door.body, at); // (set, not driven: a slow swing, and no speed left over once it stops)
+            if (moving && (cue.open > before) != (cue.open > door.down))
+            {
+                m_wayCues.push_back(cue);
+                m_wayCues.back().at = home.Apply(cue.at);
+            }
         }
-        if (before != door.down || !door.shown)
+        // Moved by hand while it moves, and at rest part of the level (so feet are put on its treads, and it is metal underfoot).
+        if (moving != door.moving)
         {
-            door.prop.Show(scene, {kOrigin + ramp.hinge, turn});
-            door.shown = true;
+            door.moving = moving;
+            for (const BodyHandle body : door.bodies)
+            {
+                m_physics->DestroyBody(body);
+            }
+            door.bodies.clear();
         }
+        size_t body = 0;
+        for (size_t k = 0; k < door.props.size(); ++k)
+        {
+            const WayIn::Piece& piece = door.way.pieces[k];
+            VehicleProp& prop = door.props[k];
+            const bool lit = !piece.lit || piece.lit(door.down, moving, m_wayClock);
+            const bool hidden = m_showingStage || !lit;
+            const CinePose at = piece.at(door.down);
+            const CinePose world{home.Apply(at.position), home.rotation * at.rotation};
+            if (moving || !door.shown || prop.Hidden() != hidden)
+            {
+                prop.SetHidden(scene, hidden);
+                prop.Show(scene, world);
+            }
+            for (const WayIn::Solid& solid : piece.solids)
+            {
+                Transform stands;
+                stands.position = world.Apply(solid.centre);
+                stands.rotation = world.rotation * solid.turn;
+                if (body >= door.bodies.size())
+                {
+                    door.bodies.push_back(m_physics->CreateBox(solid.half, stands, moving ? BodyMotion::Kinematic : BodyMotion::Static));
+                    m_physics->SetOverlapGroup(door.bodies.back(), m_group);
+                    m_physics->SetTag(door.bodies.back(), Surfaces::StepOfSet("deck_plate", true));
+                }
+                else if (moving)
+                {
+                    m_physics->SetTransform(door.bodies[body], stands); // (set, not driven: slow, and no speed left over once it stops)
+                }
+                ++body;
+            }
+        }
+        door.shown = true;
     }
+}
+
+std::vector<WayIn::Cue> ShipMap::TakeWayCues()
+{
+    return std::exchange(m_wayCues, {});
 }
 
 void ShipMap::UpdateHatch(Scene& scene, MeshLibrary& meshes, float dt, bool blocked)
@@ -1160,14 +1257,14 @@ void ShipMap::UpdateHatch(Scene& scene, MeshLibrary& meshes, float dt, bool bloc
     }
     if (!g_kind->starter)
     {
-        UpdateRamps(scene, meshes, dt, blocked);
+        UpdateRamps(scene, dt, blocked);
         return;
     }
-    // Sliding to where it is asked to be, over most of a second; solid only when it is all the way shut. Not shutting on anybody:
+    // Sliding to where it is asked to be, over a second or so; solid only when it is all the way shut. Not shutting on anybody:
     // until it is all the way shut, somebody in the doorway sends it back open.
     const float before = m_hatchSlide;
     const bool opening = m_hatchOpen || (blocked && m_hatchSlide > 0.0f);
-    m_hatchSlide = std::clamp(m_hatchSlide + (opening ? dt : -dt) / 0.8f, 0.0f, 1.0f);
+    m_hatchSlide = std::clamp(m_hatchSlide + (opening ? dt : -dt) / kHatchSeconds, 0.0f, 1.0f);
     const bool solid = m_hatchSlide <= 0.0f;
     if (!m_hatch.Built() || solid != m_hatchSolid)
     {
@@ -1181,9 +1278,19 @@ void ShipMap::UpdateHatch(Scene& scene, MeshLibrary& meshes, float dt, bool bloc
     {
         return;
     }
+    // Heard as it goes: the bolts, the panel on its runners, and home at either end.
+    for (const WayIn::Cue& cue : {WayIn::Cue{0.02f, "World/breaker", {}, 0.7f, 0.9f}, WayIn::Cue{kHatchUnbolts, "World/door", {}, 0.9f, 0.8f},
+                                  WayIn::Cue{0.93f, "World/crate_close", {}, 0.7f, 0.7f}})
+    {
+        if ((cue.open > before) != (cue.open > m_hatchSlide))
+        {
+            m_wayCues.push_back(cue);
+            m_wayCues.back().at = kOrigin + glm::vec3(-kHalf, 1.2f, (KestrelStation::kAirlockFrom + KestrelStation::kAirlockTo) * 0.5f);
+        }
+    }
     // Eased, as a heavy thing on runners moves.
-    const float eased = m_hatchSlide * m_hatchSlide * (3.0f - 2.0f * m_hatchSlide);
-    m_hatch.Show(scene, Pose(glm::vec3(0.0f, 0.0f, eased * (KestrelStation::kAirlockTo - KestrelStation::kAirlockFrom + 0.05f)), 0.0f));
+    const float eased = Eased((m_hatchSlide - kHatchUnbolts) / (1.0f - kHatchUnbolts));
+    m_hatch.Show(scene, Pose(glm::vec3(0.0f, 0.0f, eased * (KestrelStation::kAirlockTo - KestrelStation::kAirlockFrom + 0.05f)), 0.0f), kHatchClip, m_hatchSlide);
 }
 
 namespace
@@ -1440,6 +1547,11 @@ void ShipMap::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, Le
         {
             m_fieldLamps.push_back(lights->AddLamp(kOrigin, {0.0f, -1.0f, 0.0f}, glm::vec3(0.0f), 0.0f, 1.0f, 60.0f, 90.0f, kSpareFieldCircuit));
         }
+        // And two under a later kind's belly, at its way in (BuildRamps puts them).
+        for (int& lamp : m_wayLamps)
+        {
+            lamp = lights->AddLamp(kOrigin, {0.0f, -1.0f, 0.0f}, glm::vec3(0.0f), 0.0f, 1.0f, 60.0f, 90.0f, 0);
+        }
         lights->SetPowered(kFieldCircuit, false);
         lights->SetPowered(kSpareFieldCircuit, false);
     }
@@ -1508,7 +1620,7 @@ void ShipMap::ClearKind(Scene& scene)
         }
     }
     m_meshes.clear();
-    m_fittings.Clear(scene, nullptr);
+    ClearFittings(scene);
     m_hull.Clear(scene, nullptr);
     m_stageHull.Clear(scene, nullptr);
     m_hatch.Clear(scene, m_physics);
@@ -1573,26 +1685,8 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
             BayDressing(b);
         }
     }
-    // What is in the rooms (Blender: Assets/Models/Source/Ships): drawn as it is modelled, gathered by what it is made of; solid
-    // where its solid_ boxes are.
+    BuildFittings(scene, meshes);
     const std::shared_ptr<const ModelAsset> fittings = ShipModel(g_kind->interiorModel);
-    {
-        m_fittings.SetMerged(true);
-        m_fittings.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(*fittings), Pose(glm::vec3(0.0f)), 0, "ship_fittings_");
-        for (const ModelPart& part : fittings->parts)
-        {
-            if (part.name.rfind("solid_", 0) != 0 || part.shape != PartShape::Mesh || part.mesh.vertices.empty())
-            {
-                continue;
-            }
-            const AABB box = part.mesh.ComputeBounds();
-            const BodyHandle body = physics.CreateBox(glm::max((box.max - box.min) * 0.5f, glm::vec3(0.005f)), At((box.min + box.max) * 0.5f),
-                                                      BodyMotion::Static);
-            physics.SetOverlapGroup(body, group);
-            physics.SetTag(body, Surfaces::StepOfSet("", true));
-            m_bodies.push_back(body);
-        }
-    }
     // Its outside, drawn round the rooms and never solid -- nobody is out there -- and the same again out on the stage.
     const auto hull = std::make_shared<ModelAsset>(HullModel(m_look));
     m_hull.Build(scene, meshes, nullptr, hull, Pose(glm::vec3(0.0f)), 0, "ship_hull_");
@@ -1776,10 +1870,15 @@ void ShipMap::SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& loo
     {
         return;
     }
+    const bool refit = look.modules != m_look.modules;
     m_look = look;
     if (!m_built)
     {
         return;
+    }
+    if (refit)
+    {
+        BuildFittings(scene, meshes);
     }
     // Both outsides made again for it, where they are now.
     const CinePose home = m_hull.Home();
@@ -1813,7 +1912,7 @@ namespace
 constexpr float kStairEdge = -5.3f;
 constexpr float kStairInner = kPortSkin + 0.22f;
 constexpr float kStairRun = 3.8f;
-const float kStairDrop = kStairTop - (kFieldGround + 0.12f);
+const float kStairDrop = kStairTop - (kFieldGround + 0.12f + 0.085f); // (its deck a hand off the pad, on its feet: they were in the ground)
 const float kStairLength = std::sqrt(kStairRun * kStairRun + kStairDrop * kStairDrop);
 const float kStairSlope = std::atan2(kStairDrop, kStairRun);
 const float kStairSlide = (kPortSkin + 0.07f) - (kStairEdge - kStairLength);
@@ -2138,6 +2237,13 @@ ModelAsset ShipMap::StairRampModel()
     return model;
 }
 
+CinePose ShipMap::StairRampPose(float down)
+{
+    const glm::quat tilt = glm::angleAxis(down * kStairSlope, glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::vec3 hinge{kStairEdge, kStairTop, 0.0f};
+    return {hinge - tilt * hinge, tilt};
+}
+
 ModelAsset ShipMap::StairFlapModel(const glm::vec3& paint)
 {
     // The flap over the stair's slot, hinged along its foot (here, at the origin), a little in from the skin when it is shut;
@@ -2301,7 +2407,7 @@ void ShipMap::ShowFittings(Scene& scene, int which)
     const float flap = Eased(out / 0.13f) * 3.14159265f;
     const float slide = (1.0f - Eased((out - 0.11f) / 0.41f)) * kStairSlide;
     const float folded = 1.0f - Eased((out - 0.52f) / 0.16f);
-    const float swing = Eased((out - 0.68f) / 0.32f) * kStairSlope;
+    const CinePose swung = StairRampPose(Eased((out - 0.68f) / 0.32f));
     const glm::vec3 hatch{0.0f};
     const glm::vec3 shift = hatch + glm::vec3(slide, 0.0f, 0.0f);
     const bool away = out <= 0.0f;
@@ -2310,9 +2416,8 @@ void ShipMap::ShowFittings(Scene& scene, int which)
     m_stairLanding[which].SetHidden(scene, hidden || away);
     m_stairRamp[which].SetHidden(scene, hidden || away);
     m_stairLanding[which].Show(scene, place(shift, glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
-    const glm::quat tilt = glm::angleAxis(swing, glm::vec3(0.0f, 0.0f, 1.0f));
-    const glm::vec3 hinge{kStairEdge, kStairTop, 0.0f};
-    const glm::vec3 rampAt = shift + hinge - tilt * hinge;
+    const glm::quat tilt = swung.rotation;
+    const glm::vec3 rampAt = shift + swung.position;
     m_stairRamp[which].Show(scene, place(rampAt, tilt));
     // Each rail turned about the line along its foot, on the ramp's lugs or the landing's.
     for (int side = 0; side < 2; ++side)
@@ -2434,7 +2539,7 @@ bool ShipMap::InDoorway(const glm::vec3& point)
             const glm::vec3 from = local - ramp.hinge;
             const float along = glm::dot(from, ramp.down);
             const float side = std::abs(glm::dot(from, across));
-            if (along > -0.4f && along < ramp.length + 0.4f && side < ramp.width * 0.5f + 0.3f && local.y > kFieldGround - 0.2f && local.y < kDoorTop)
+            if (along > -0.4f && along < ramp.length + 0.5f && side < ramp.width * 0.5f + 0.3f && local.y > kFieldGround - 0.2f && local.y < kDoorTop)
             {
                 return true;
             }
@@ -2593,7 +2698,11 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye, bool title)
     }
     for (RampDoor& door : m_ramps)
     {
-        door.prop.SetHidden(scene, stage);
+        door.shown = false; // (each piece put away or shown again by UpdateRamps, its lights with it)
+        for (VehicleProp& prop : door.props)
+        {
+            prop.SetHidden(scene, true);
+        }
     }
     for (PressureDoor& door : m_pressureDoors)
     {

@@ -212,7 +212,7 @@ void PredationGame::UpdateVoice(float dt)
             // In a filmed cinematic everybody is heard as if beside you: nobody is anywhere in particular while it plays. And both of you
             // sitting in the shuttle, beside you too: flying, where they are arrives a moment late, which at its speed put them tens of
             // metres behind it, out of hearing -- nobody heard anybody coming down (you, 2026-11-30; FIX 821).
-            const bool bothSeated = m_mySeat >= 0 && std::find(m_seats.begin(), m_seats.end(), speaker.id) != m_seats.end();
+            const bool bothSeated = Seated(LocalPlayerId()) && Seated(speaker.id);
             const bool beside = CinematicFilmed() || bothSeated;
             audio.SetVoicePosition(speaker.voice, beside ? m_renderEye : SpeakerPosition(speaker));
             // Somebody on the other side of a wall is heard through it: muffled, not cut.

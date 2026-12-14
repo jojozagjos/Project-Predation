@@ -641,8 +641,8 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   (you, 2026-12-08, option C -- "How the game progresses" at the top): the starter has no slots; the Lantern 3, the Galloway 4, the
   Long Watch 6, the Atlas 8. **Reworked as compact spaceships (you, 2026-12-08: too big, useless space, not all ramps; FIX 953-959):**
   the Lantern (two decks forward, a folding stair under her nose, nacelles, ~46 m), the Galloway Star (one deck, a wedge and a tall
-  block, a folding stair out of her side, ~44 m), the Long Watch (three hulls on one deck, a ramp out of the port hull's bow), the Atlas Benedict (two decks, a wide side ramp into the fore hall, the bridge up a stair, eight module rooms round the bay under a flat top deck); each
-  has a room per module slot (slot_1..n) and a bunk room. Ramps and stairs are solid as they swing. To do: the modules' rooms fitted out and their parts on the hull. The refit-tier parts on the later hulls
+  block, a self-levelling boarding ladder out of her side, ~44 m), the Long Watch (three hulls on one deck, a gangway out of the port hull's bow), the Atlas Benedict (two decks, a wide side ramp into the fore hall, the bridge up a stair, eight module rooms round the bay, stepped tiers over it); each
+  has a room per module slot (slot_1..n) and a bunk room. Ramps and stairs are solid shut, as they move and down. **Finished 2026-12-13 (FIX 960-968):** their hulls reshaped and plated, the rooms lived in, every module's room fitted out with its part on the hull outside, each ship's way in its own machinery (WayIn), every seat sat in; and a checker for anything floating, flickering, standing in a room or showing the inside from outside (Assets/Models/Source/Ships/check.py). The refit-tier parts on the later hulls
   (dishes, fins, rings) are gone: on a frame, what is on her outside comes from her modules; only the starter still shows her
   refits. The pads grow with her (ShipSpec::kLargestShip), Kestrel's too.
 - **Big ships, never inconvenient (you, 2026-12-07):** later ships get very big, but never tiresome to live in -- short routes

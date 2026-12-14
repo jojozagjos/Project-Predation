@@ -25,8 +25,10 @@ namespace pred
 //   stairs_<name>   a flight: its box from the front of its bottom step, climbing along the box's own +z, its rise its height
 //   ladder_<name>   a ladder up a wall: its box's foot on the floor, its back on the wall, its own +z out to the climber
 //   ramp_<name>     a way in through the first deck's floor (you, 2026-12-08: every ship its own way in): the hole the ramp lies in
-//                   shut, its box's own +z the way it runs down, hinged along its uphill end (ShipMap swings it down to the ground)
-//   airstair_<name> the same, a flight of steps that folds down instead of a ramp (you, 2026-12-08: not every ship a ramp)
+//                   shut, its box's own +z the way it runs down, hinged along its uphill end
+//   foldstair_<name>, levelstair_<name>, gangway_<name>
+//                   the same hole with other machinery in it (you, 2026-12-08: not every ship a ramp; 2026-12-13: every ship's its
+//                   own -- WayIn has what each does)
 //   shaft_<name>    a lift's shaft (inside 2.8 m square) from its lowest floor to its highest ceiling, its own +z out through its
 //                   doors -- a doorway at every deck it passes (Lifts builds the car and the doors)
 // and sockets: leg_0..7 where each landing leg hangs, the forward half folding forward and the rest aft.
@@ -89,10 +91,12 @@ struct ShipLayout
     // and long it is.
     struct Ramp
     {
-        enum class Style : uint8_t
+        enum class Style : uint8_t // (what each is and does: WayIn)
         {
             Ramp,
-            Stair
+            Fold,
+            Level,
+            Gangway
         };
         Style style = Style::Ramp;
         glm::vec3 min{0.0f};

@@ -476,7 +476,7 @@ void PredationGame::UpdateCinematic(float dt)
     { return (m_facility.Shuttle().Built() && m_facility.Shuttle().Within(at, 0.3f)) || (m_ship.Shuttle().Built() && m_ship.Shuttle().Within(at, 0.3f)); };
     const auto hidden = [&](uint8_t id)
     {
-        if (!CinematicFilmed() || std::find(m_seats.begin(), m_seats.end(), id) != m_seats.end())
+        if (!CinematicFilmed() || Seated(id))
         {
             return false;
         }

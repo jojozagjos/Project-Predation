@@ -198,6 +198,8 @@ set(PRED_GAME_SOURCES
     World/ShipMap.h
     World/ShipLayout.cpp
     World/ShipMap.cpp
+    World/WayIn.h
+    World/WayIn.cpp
     World/KestrelStation.cpp
     World/Outpost.cpp
     World/OutpostInteriors.h

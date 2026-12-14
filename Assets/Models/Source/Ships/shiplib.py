@@ -17,11 +17,13 @@ Conventions the game reads (Game/World/ShipMap.cpp, Engine/Assets/GltfImport.cpp
   * Objects named "ramp_..." or "innerdoor_..." (the shuttle's back door and airlock door) are kept apart from the rest, to move.
   * On the hull, an object whose name starts "driveN_" shows only at drive tier N or more, "driveltN_" only under it,
     "sensorsN_" at sensor tier N or more, "stage_" only on the ship cinematics fly (its rooms filled in).
+  * On a hull or in its rooms, "slotN_key_..." shows only with the module of that key in slot N ("empty": with none) -- fittings.py.
 
 Run with:  blender --background --factory-startup --python <script> -- <out.glb> <out.blend>
 """
 
 import math
+import re
 import sys
 
 import bmesh
@@ -378,9 +380,10 @@ def finish(glb_path, blend_path, join=True):
     if join:
         groups = {}
         for o in [o for o in scene.objects if o.type == "MESH"]:
-            if o.name.startswith("solid_") or "fx_" in o.name:
+            if o.name.startswith("solid_") or "_solid_" in o.name or "fx_" in o.name:
                 continue
-            prefix = o.name.split("_", 1)[0] + "_" if any(o.name.startswith(p) for p in ("drive", "sensors", "stage_", "rooms_", "ramp_", "innerdoor_")) else ""
+            slot = re.match(r"slot\d+_[a-z]+_", o.name)
+            prefix = slot.group(0) if slot else o.name.split("_", 1)[0] + "_" if any(o.name.startswith(p) for p in ("drive", "sensors", "stage_", "rooms_", "ramp_", "innerdoor_")) else ""
             key = (prefix, o.data.materials[0].name if o.data.materials else "")
             groups.setdefault(key, []).append(o)
         for (prefix, material), objs in groups.items():

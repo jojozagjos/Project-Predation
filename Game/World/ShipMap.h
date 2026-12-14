@@ -8,12 +8,14 @@
 #include "Game/World/OutpostStyle.h"
 #include "Game/World/ShipLayout.h"
 #include "Game/World/Vehicles.h"
+#include "Game/World/WayIn.h"
 #include "Game/World/WorldObjects.h"
 
 #include <glm/common.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -101,16 +103,17 @@ inline const ShipKind kShipKinds[] = {
     {"lantern", "CSV Corwin's Lantern", "the Lamp", "Sable-class freighter", "lantern_hull", "lantern_interior", 9000,
      "Freighter, two decks forward. A folding stair under her nose into the entry hall, the flight deck over it, a bunk room; three module rooms off the spine; the bay aft.", false, 3},
     {"galloway", "MV Galloway Star", "Gally", "Tarrant T-60 hauler", "galloway_hull", "galloway_interior", 22000,
-     "Hauler, all on one deck. A folding stair out of her port side into the hall; the bridge, briefing room and bunks forward; four module rooms; the bay and engine room aft.", false, 4},
+     "Hauler, all on one deck. A boarding ladder out of her port side into the hall; the bridge, briefing room and bunks forward; four module rooms; the bay and engine room aft.", false, 4},
     {"longwatch", "ESV Long Watch", "the Watch", "Meridian-class twin hull", "longwatch_hull", "longwatch_interior", 45000,
-     "Twin hull, all on one deck. A ramp out of the port hull's bow into the entry; the bridge and hall in the middle, the bay behind; three module rooms down each side hull.", false, 6},
+     "Twin hull, all on one deck. A gangway out of the port hull's bow into the entry; the bridge and hall in the middle, the bay behind; three module rooms down each side hull.", false, 6},
     {"atlas", "CHV Atlas Benedict", "Big Ben", "Atlas-class carrier", "atlas_hull", "atlas_interior", 90000,
-     "Carrier, two decks. A wide ramp out of her port side into the fore hall; the briefing room and bunks forward, the bridge up a stair; eight module rooms round the bay; a flat top deck.", false, 8},
+     "Carrier, two decks. A wide ramp out of her port side into the fore hall; the briefing room and bunks forward, the bridge up a stair; eight module rooms round the bay; a sensor tower to starboard.", false, 8},
 };
 // A kind by its id, or null.
 const ShipKind* FindShipKind(const std::string& id);
 
-// How the ship's outside looks: its colours, and what its upgrades have put on it. A different look is a new outside.
+// How the ship looks: its colours, and what its upgrades and modules have put on it. A different look is a new outside, and different
+// modules new rooms in its slots.
 struct ShipHullLook
 {
     glm::vec3 primary{0.26f, 0.27f, 0.285f};
@@ -118,6 +121,7 @@ struct ShipHullLook
     glm::vec3 accent{0.92f, 0.52f, 0.14f};
     int drive = 0;   // engines: more of them and bigger with each tier
     int sensors = 0; // a mast; then a dish; then arrays
+    std::vector<std::string> modules; // in each slot, its key (CampaignState::modules; none or "" for an empty one): its room and its part outside
     bool operator==(const ShipHullLook& other) const = default;
 };
 
@@ -163,22 +167,22 @@ public:
     const std::vector<Ladder>& Ladders() const { return m_ladders; }
     // Its lifts, in the world: built and ridden as a site's are (PredationGame::BuildLifts), never without power.
     const std::vector<FacilityMap::Lift>& Lifts() const { return m_lifts; }
-    // Its outside made again for a look (colours, engines, sensors); nothing when it already looks so.
+    // Its outside made again for a look (colours, engines, sensors, modules), and what is in its rooms where its modules are others;
+    // nothing when it already looks so.
     void SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& look);
     const ShipHullLook& Look() const { return m_look; }
     // The outside for a look, in the ship's frame. The stage's has no rooms inside it, so it is filled: a dark core in every
     // section, the boarding door's hatch shut, and lit glass in the cockpit's windows -- or every gap in it was a hole to the sky.
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
+    // What is in its rooms, the solid_ boxes with it: the interior's model, each slot as the look's module for it has it.
+    static ModelAsset FittingsModel(const ShipHullLook& look);
     // The starter's boarding hatch in the ops room's port side: one door, no airlock (you, 2026-12-07 -- the ship sets down only at
     // outposts and Kestrel, which always have air). It slides aft into its pocket in the wall to open. A later kind has its own way
-    // in instead (you, 2026-12-08: never the same stair): ramps in its floor (ShipLayout::Ramp), swung down to the ground to open --
+    // in instead (you, 2026-12-08: never the same stair): machinery in a hole in its floor (ShipLayout::Ramp, WayIn) --
     // the hatch's controls and its being open work them as they work the hatch.
     static ModelAsset HatchModel();
-    // A ramp, about its hinge (its uphill end, along x; down it along +z), lying shut: its deck, the wedge under it out to its foot,
-    // hazard paint down its edges; its underside in the hull's main colour.
-    static ModelAsset RampModel(const ShipLayout::Ramp& ramp, const glm::vec3& paint);
-    // How far a ramp swings down to stand on the ground (radians).
-    static float RampDrop(const ShipLayout::Ramp& ramp);
+    // What has sounded as a later kind's way in worked since this was last asked, in the world (WayIn::Cue).
+    std::vector<WayIn::Cue> TakeWayCues();
     void SetHatchOpen(bool open) { m_hatchOpen = open; }
     // It slides where it is asked to be, solid only when shut -- and, shutting, goes back open while anybody is in its doorway
     // (`blocked`) rather than shutting on them.
@@ -239,6 +243,8 @@ public:
     static ModelAsset PodDoorModel(int side);
     static ModelAsset StairLandingModel();
     static ModelAsset StairRampModel();
+    // Where that is, out from the landing's edge, as far down as this: 0 level, 1 on the ground (in the ship's frame).
+    static CinePose StairRampPose(float down);
     // The stair's rail along one side of the ramp (0 the door's forward side, 1 its aft), and the post at one side of the landing.
     static ModelAsset StairRailModel(int side);
     static ModelAsset StairPostModel(int side);
@@ -335,6 +341,16 @@ public:
     void Anchors(std::map<std::string, CinePose>& anchors) const;
     // Where the fittings' model puts something by name (a screen, a control, a spawn, an anchor), in the world.
     static CinePose Fitting(const std::string& name);
+    // Every seat aboard (the fittings' "sit" markers): on the middle of its cushion, facing its way; how high that is over the floor;
+    // and whether it is there now (a module's is only with it in its slot). Made again, and counted, with the fittings.
+    struct Chair
+    {
+        CinePose at;
+        float high = 0.0f;
+        bool here = true;
+    };
+    const std::vector<Chair>& Chairs() const { return m_chairs; }
+    int ChairsMade() const { return m_chairsMade; }
 
     static glm::vec3 ToWorld(const glm::vec3& local) { return ShipSpec::kOrigin + local; }
     // The rooms of a deck (0 lower, 1 upper), as rectangles in the ship's frame (x0, z0, x1, z1): its map. The hangar is
@@ -359,8 +375,13 @@ private:
     VehicleProp m_shuttle;
     int m_shuttleLamp = -1;
     VehicleProp m_bayDoors;
-    // What is in the rooms: the fittings' model (kStarterShip.interiorModel).
+    // What is in the rooms (FittingsModel), and its solid boxes.
     VehicleProp m_fittings;
+    std::vector<BodyHandle> m_fittingBodies;
+    std::vector<Chair> m_chairs;
+    int m_chairsMade = 0;
+    void BuildFittings(Scene& scene, MeshLibrary& meshes);
+    void ClearFittings(Scene& scene);
     VehicleProp m_hull;
     VehicleProp m_stageHull;
     // The gear and the stair round the rooms ([0]) and on the stage ([1]): their pieces, how far down or out each is (0 to 1),
@@ -389,20 +410,25 @@ private:
     uint32_t m_group = 0;
     uint32_t m_fieldGroup = 0;
     VehicleProp m_hatch;
-    // A later kind's ramps: each how far down it is (0 shut, 1 on the ground), and its body -- solid all the way, shut, swinging and
+    // A later kind's ways in: each how far open it is (0 shut, 1 on the ground), its pieces, and their bodies -- solid all the way, shut, moving and
     // down (UpdateHatch).
     struct RampDoor
     {
-        VehicleProp prop;
+        WayIn way;
+        std::vector<VehicleProp> props;  // its pieces
+        std::vector<BodyHandle> bodies;  // and their solids, in turn
         float down = 0.0f;
-        BodyHandle body;
+        bool moving = false;
         bool shown = false;
     };
     // Its ramps' props made again (a new kind, or the hull's paint changed), each where it stands.
     void BuildRamps(Scene& scene, MeshLibrary& meshes);
     void ClearRamps(Scene& scene);
     std::vector<RampDoor> m_ramps;
-    void UpdateRamps(Scene& scene, MeshLibrary& meshes, float dt, bool blocked);
+    void UpdateRamps(Scene& scene, float dt, bool blocked);
+    std::vector<WayIn::Cue> m_wayCues;
+    float m_wayClock = 0.0f;
+    std::array<int, 2> m_wayLamps{-1, -1}; // the floodlights at it (WayIn::lamps)
     // The bay's pressure doors (forward, aft): how far open each is, 0 shut to 1, and whether it is solid now (all the way shut).
     struct PressureDoor
     {

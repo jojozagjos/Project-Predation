@@ -1,5 +1,5 @@
 """CHV Atlas Benedict ("Big Ben") -- an Atlas-class carrier: the markers the game lays her rooms out from (kit.py) and the fittings
-it uses in them. Left plain inside (you, 2026-12-08): the rooms and what the game works; nothing put about for show.
+it uses in them. Lived in where people live and work (you, 2026-12-13: fittings.py), and each slot with what its module puts there.
 
 The biggest of them, and still short to walk (you, 2026-12-08: big is fine if it is convenient and makes sense): the bay in a ring of
 corridors, four module slots down either side of it; everything else round the fore hall the ramp comes up into.
@@ -17,11 +17,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fittings as fit  # noqa: E402
 import kit  # noqa: E402
 import shiplib as s  # noqa: E402
 
 s.reset()
-pal = kit.interior_materials()
+pal = fit.materials(kit.interior_materials())
 room, door, window = kit.room, kit.door, kit.window
 D = kit.DECK
 FW = 8.0                          # the forward rooms' half-width
@@ -74,9 +75,9 @@ kit.railing([(STAIR[0] - 0.05, STAIR[3] + 0.05), (STAIR[0] - 0.05, STAIR[2] + 0.
 # Windows (lined to her skin: atlas_hull.py)
 # =========================================================================================================================
 window("bridge_f", -3.0, 3.0, -12.25, -12.0, D + 0.9, D + 2.2)
-kit.window_lining_z(-12.25, -12.48, -3.0, 3.0, D + 0.9, D + 2.2, pal)
+kit.window_lining_z(-12.25, -12.34, -3.0, 3.0, D + 0.9, D + 2.2, pal)
 window("bunks", -FW - 0.25, -FW, -10.0, -7.0, 1.2, 1.8)
-kit.window_lining(-FW - 0.25, -8.46, -10.0, -7.0, 1.2, 1.8, pal)
+kit.window_lining(-FW - 0.25, -9.05, -10.0, -7.0, 1.2, 1.8, pal)
 
 kit.legs([(-6.5, -9.0), (6.5, -9.0), (-9.0, 26.0), (9.0, 26.0)])
 
@@ -100,18 +101,57 @@ s.socket("anchor_briefing", (MID, 0.0, -5.0))
 kit.briefing_spots(MID - 1.5, -7.6, dx=1.0, dz=0.9)
 
 # =========================================================================================================================
-# The fore hall: rails along the ramp's hole, its control on a post at the hinge; the terminal, the lockers
+# The fore hall: the ramp's hole (its rails rise out of the floor as it opens: WayIn), its control on a post at the hinge; the terminal, the lockers
 # =========================================================================================================================
-for z in (RAMP[2] - 0.05, RAMP[3] + 0.05):
-    kit.railing([(RAMP[0] + 0.05, z), (RAMP[1] - 0.05, z)], pal)
 s.box("control_post", (-2.35, 0.0, 0.4), (-2.05, 1.15, 0.7), pal["casing"], bevel=0.02)
 kit.solid((-2.35, 0.0, 0.4), (-2.05, 1.15, 0.7))
-OUTSIDE = ((-7.9, -1.15, 1.2), 90.0)  # atlas_hull.py's post under her port side by the ramp, facing out
+OUTSIDE = ((-7.7, -1.15, 1.2), 90.0)  # atlas_hull.py's post under her port side by the ramp, facing out
 kit.hatch_controls((-2.2, 1.3, 0.73), 0.0, OUTSIDE[0], OUTSIDE[1], (-7.0, 1.65, -3.97), 0.0)
 kit.entry_kit(terminal=(-1.5, 0.1, -4.0, -3.45, 0.0), loadout_box=(2.0, 3.7, 2.7, 3.25), loadout_face="z0",
               suit=(-1.8, 3.25, 180.0), locker=(-3.0, 2.79, 0.0), ammo=[(4.4, 2.95, 0.0), (5.15, 2.95, 0.0)], pal=pal)
 
 s.socket("anchor_engines", (0.0, 1.3, 40.0))
+
+# =========================================================================================================================
+# Lived in: the bunk room, the mess in the upper hall, the bridge's racks, the engine room and the hall before it, the slots
+# =========================================================================================================================
+for x, flip in ((-6.9, False), (-3.85, True)):
+    with fit.at(x, -12.0, 180.0):
+        fit.bunks(pal, flip=flip)
+with fit.at(-2.75, -9.2, -90.0):
+    fit.bunks(pal)
+with fit.at(-FW, -8.5, 90.0):
+    fit.desk(pal, 1.4)
+with fit.at(-2.75, -6.9, -90.0):
+    fit.lockers(pal, 4, 0.42)
+with fit.at(-7.3, -4.25, 0.0):
+    fit.washroom(pal, w=1.3, d=1.2)
+with kit.raised(D):
+    with fit.at(2.2, 3.25, 0.0):
+        fit.galley(pal, 4.0)
+    for x in (2.6, 4.9):
+        with fit.at(x, -3.0, 90.0):
+            fit.mess_table(pal, 1.8)
+    for x in (-2.4, 2.4):
+        with fit.at(x, -6.25, 0.0):
+            fit.flight_rack(pal)
+    with fit.at(-1.0, -0.6, 90.0):
+        fit.grab_rail(pal, 4.0)
+    with fit.at(-1.0, 2.2, 90.0):
+        fit.extinguisher(pal)
+for sg in (-1.0, 1.0):
+    with fit.at(sg * LANE0, 11.5, 90.0 if sg > 0 else -90.0):
+        fit.grab_rail(pal, 12.0)
+    with fit.at(sg * LANE0, 18.3, 90.0 if sg > 0 else -90.0):
+        fit.extinguisher(pal)
+    fit.ceiling_run(pal, dict(x0=0.0, x1=0.0, z0=3.5, z1=19.5, y1=kit.TOP), "z", sg * LANE0, sg, pipes=1)
+    with fit.at(sg * 9.0, 23.5, 0.0):
+        fit.cabinet_row(pal, 4, 0.7)
+    with fit.at(sg * 9.4, 19.75, 180.0):
+        fit.tool_wall(pal, 2.4)
+fit.engine_room([r for r in lit if r["z1"] == 30.0][0], pal, 4.4)
+for n, r in enumerate(slots):
+    fit.slot(n + 1, r, -1 if n < 4 else 1, pal)
 
 # --- Lamps ----------------------------------------------------------------------------------------------------------------------
 for r in lit + slots:

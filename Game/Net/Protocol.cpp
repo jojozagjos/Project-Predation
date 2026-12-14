@@ -604,7 +604,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         break;
 
     case WorldEventKind::Seats:
-        writer.WriteBits(message.item, 16);
+        writer.WriteBits(message.packed[0], 32);
         break;
 
     case WorldEventKind::ShuttleDoors:
@@ -861,7 +861,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::Seats:
-        out.item = static_cast<uint16_t>(reader.ReadBits(16));
+        out.packed[0] = reader.ReadBits(32);
         break;
 
     case WorldEventKind::ShuttleDoors:

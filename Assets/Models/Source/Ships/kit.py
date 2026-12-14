@@ -12,10 +12,10 @@ tall, in a port wall a room's face; the hull's skin there half a metre outside t
 The game reads from every ship's fittings (besides the markers):
   helm, panel_nav, panel_comms, panel_hatch, panel_bay, terminal_screen, loadout_screen, console, briefing_screen_0/1,
   hatch_control_0/1, spawn_0..7, suit_locker, locker, ammo_0/1, anchor_cockpit, anchor_briefing, anchor_hangar,
-  anchor_engines, leg_0..7, lamp_ceiling_*, lamp_wall_*, lamp_flood_*
+  anchor_engines, leg_0..7, sit (every seat: kit.sit), lamp_ceiling_*, lamp_wall_*, lamp_flood_*
 
 Every ship's outside is painted the same way (hull_materials: the starter's paints, by the names the game recolours with the crew's
-colours), and its inside left plain: the fittings the game uses, nothing put about for show (you, 2026-12-08).
+colours). Inside, furnished where people live and work (you, 2026-12-13): fittings.py.
 """
 
 import math
@@ -86,13 +86,13 @@ def legs(points):
         s.socket("leg_%d" % i, (x, 0.0, z))
 
 
-def ramp(name, x0, x1, z0, z1, down, thick=0.9, stair=False):
+def ramp(name, x0, x1, z0, z1, down, thick=0.9, style="ramp"):
     """A way in through the first deck's floor: the hole it lies in shut, from the floor's top down through the belly; `down` the way
-    it runs down to the ground ('-z', '+z', '-x', '+x'), hinged along its other end (ShipLayout reads its box's own +z). A stair
-    (stair=True) is a flight of steps that folds down the same way (the game draws the steps): for a smaller ship's way in."""
+    it runs down to the ground ('-z', '+z', '-x', '+x'), hinged along its other end (ShipLayout reads its box's own +z). Its
+    style is the machinery the game puts in it (WayIn): "foldstair", "levelstair", "gangway" or "ramp", every ship its own."""
     yaw = {"+z": 0.0, "-x": 90.0, "-z": 180.0, "+x": -90.0}[down]
     across, along = (x1 - x0, z1 - z0) if down in ("+z", "-z") else (z1 - z0, x1 - x0)
-    s.boxpart(("airstair_" if stair else "ramp_") + name, ((x0 + x1) / 2, -thick / 2, (z0 + z1) / 2), (across, thick, along), yaw=yaw, hidden=True)
+    s.boxpart(style + "_" + name, ((x0 + x1) / 2, -thick / 2, (z0 + z1) / 2), (across, thick, along), yaw=yaw, hidden=True)
 
 
 SHAFT = 1.4  # half the inside of a lift's shaft (ShipLayout::kShaftHalf)
@@ -228,21 +228,33 @@ def turn_all(objs, at, yaw):
         s.place(o, at, yaw)
 
 
+def sit(x, z, top, yaw=0.0):
+    """A place to sit: on the middle of a cushion, its top at `top`, facing yaw (the game lets the crew sit in every one)."""
+    s.socket("sit", (x, top, z), yaw)
+
+
 def seat(at, yaw, pal, tall=False, solid_it=True, floor=0.0):
-    """A crew seat on a pedestal, built facing -z and turned."""
+    """A crew seat on a pedestal, built facing -z and turned. Its back an open frame, as a fire engine's is: a pad low down, the rest
+    left clear for the pack on a suit's back, a headrest over that when tall."""
     parts = [
         s.cyl("seat_post", (0, 0.2, 0), 0.07, 0.4, "y", pal["dark"], segments=10),
         s.box("seat_foot", (-0.25, 0.0, -0.25), (0.25, 0.04, 0.25), pal["dark"], bevel=0.01),
         s.box("seat_pan", (-0.25, 0.4, -0.25), (0.25, 0.47, 0.25), pal["frame"], bevel=0.01),
         s.box("seat_cushion", (-0.23, 0.47, -0.24), (0.23, 0.55, 0.22), pal["seat"], bevel=0.03),
     ]
-    h = 1.3 if tall else 0.98
-    parts.append(s.box("seat_back", (-0.24, 0.5, 0.2), (0.24, h, 0.28), pal["frame"], bevel=0.02))
-    parts.append(s.box("seat_back_pad", (-0.21, 0.58, 0.16), (0.21, h - 0.06, 0.21), pal["seat"], bevel=0.025))
+    h = 1.5 if tall else 1.05
+    for sx in (-0.3, 0.26):
+        parts.append(s.box("seat_upright", (sx, 0.42, 0.21), (sx + 0.04, h - 0.02, 0.27), pal["frame"], bevel=0.008))
+    parts.append(s.box("seat_back_bar", (-0.28, 0.42, 0.215), (0.28, 0.5, 0.265), pal["frame"]))
+    parts.append(s.box("seat_back_pad", (-0.22, 0.49, 0.17), (0.22, 0.66, 0.23), pal["seat"], bevel=0.025))
+    if tall:
+        parts.append(s.box("seat_head_bar", (-0.28, 1.34, 0.22), (0.28, 1.4, 0.26), pal["frame"]))
+        parts.append(s.box("seat_head_pad", (-0.17, 1.26, 0.17), (0.17, 1.48, 0.235), pal["seat"], bevel=0.03))
     for sx in (-0.27, 0.23):
         parts.append(s.box("seat_arm", (sx, 0.62, -0.18), (sx + 0.04, 0.66, 0.2), pal["seat"], bevel=0.01))
         parts.append(s.box("seat_arm_post", (sx + 0.01, 0.47, 0.12), (sx + 0.03, 0.62, 0.16), pal["dark"]))
     turn_all(parts, (at[0], floor, at[1]), yaw)
+    sit(at[0], at[1], floor + 0.55, yaw)
     if solid_it:
         solid((at[0] - 0.26, floor, at[1] - 0.26), (at[0] + 0.26, floor + 0.55, at[1] + 0.26))
 
@@ -370,6 +382,7 @@ def hull_materials():
         glass_lit=s.mat("glass_lit", (0.55, 0.45, 0.3), 0.2, 0.0, glow=(0.55, 0.45, 0.3), glow_strength=0.6),
         white=s.mat("lamp_white", (1.0, 1.0, 0.95), 0.4, 0.0, glow=(1.0, 1.0, 0.95), glow_strength=4.0),
         amber=s.mat("lamp_amber", (1.0, 0.55, 0.15), 0.4, 0.0, glow=(1.0, 0.55, 0.15), glow_strength=2.0),
+        med_green=s.mat("med_green", (0.05, 0.36, 0.16), 0.6, 0.1),
         engine_glow=s.mat("engine_glow", (0.55, 0.75, 1.0), 0.4, 0.0),
     )
 
@@ -497,7 +510,7 @@ def hazard_border(pal, y=-1.0):
             a = i / n
             c = (i + 1) / n
             lo = (x0 + (x1 - x0) * a, y, z0) if along_x else (x0, y, z0 + (z1 - z0) * a)
-            hi = (x0 + (x1 - x0) * c, y + 0.035, z1) if along_x else (x1, y + 0.035, z0 + (z1 - z0) * c)
+            hi = (x0 + (x1 - x0) * c, y + 0.1, z1) if along_x else (x1, y + 0.1, z0 + (z1 - z0) * c)
             s.box("hazard", lo, hi, pal["hazard_y"] if i % 2 == 0 else pal["hazard_k"])
     strip(-4.95, 4.95, 4.1, 4.45, True)
     strip(-4.95, 4.95, 18.55, 18.9, True)
@@ -508,9 +521,9 @@ def hazard_border(pal, y=-1.0):
 def lift_jets(points, pal, y=-1.0):
     """Lift jets under the belly (fx_lift_glow_N lit by how hard they push)."""
     for i, (jx, jz) in enumerate(points):
-        s.box("lift_housing", (jx - 0.58, y - 0.16, jz - 0.58), (jx + 0.58, y + 0.03, jz + 0.58), pal["secondary"], bevel=0.05)
-        s.cyl("lift_nozzle", (jx, y - 0.29, jz), 0.36, 0.22, "y", pal["nozzle"], segments=16, cap=False, radius2=0.42, wall=0.03)
-        s.cyl("lift_vane", (jx, y - 0.2, jz), 0.33, 0.03, "y", pal["dark"], segments=16)
+        s.box("lift_housing", (jx - 0.58, y - 0.16, jz - 0.58), (jx + 0.58, y + 0.15, jz + 0.58), pal["secondary"], bevel=0.05)
+        s.cyl("lift_nozzle", (jx, y - 0.26, jz), 0.36, 0.22, "y", pal["nozzle"], segments=16, cap=False, radius2=0.42, wall=0.03)
+        s.cyl("lift_vane", (jx, y - 0.2, jz), 0.372, 0.03, "y", pal["dark"], segments=16)
         s.cyl("fx_lift_glow_%d" % i, (jx, y - 0.235, jz), 0.3, 0.02, "y", pal["engine_glow"], segments=16)
 
 

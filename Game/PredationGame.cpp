@@ -1997,13 +1997,13 @@ void PredationGame::EnterHidingSpot(int index)
 
 void PredationGame::PressInteract()
 {
-    // Sitting in the shuttle, it is getting up (asked of the host: not while it flies).
+    // Sitting, it is getting up (asked of the host: not while the shuttle flies).
     if (m_mySeat >= 0)
     {
-        const int payload = (m_map == MapChoice::Facility ? kSeats : 0) + m_mySeat;
+        const int payload = m_mySeat >= kChairs ? m_mySeat : (m_map == MapChoice::Facility ? kSeats : 0) + m_mySeat;
         if (m_sessionMode == SessionMode::Client)
         {
-            m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Seat), static_cast<uint8_t>(payload));
+            m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Seat), static_cast<uint16_t>(payload));
         }
         else
         {
@@ -3460,7 +3460,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // because in first person the camera sits inside it -- and not while a cinematic has the picture, or is still
     // bringing it back to the eyes: the body was seen from outside, headless, until the camera got there.
     // (Sitting in the shuttle in first person, the eye is the seat's, a cinematic or not.)
-    const bool cameraAway = (CinematicFilmed() && !(m_mySeat >= 0 && m_cameraMode == CameraMode::FirstPerson)) || m_cineHandBack > m_cineHandBackTotal * 0.1f;
+    const bool cameraAway = (CinematicFilmed() && !(Seated(LocalPlayerId()) && m_cameraMode == CameraMode::FirstPerson)) || m_cineHandBack > m_cineHandBackTotal * 0.1f;
     m_body.Tuning().hideHead = m_cameraMode == CameraMode::FirstPerson && m_player.State().alive && !cameraAway;
 
     // Death hands the body over to the ragdoll, once. Everything below it is animation, and that is
@@ -4588,12 +4588,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 // stood as the host had them, which, carried down to a site, could be back up in the ship: you, 2026-11-22, the torches
                 // of the others sitting did not show.)
                 glm::vec3 from = avatar->view.eyePosition;
-                if (const auto seated = std::find(m_seats.begin(), m_seats.end(), avatar->id); seated != m_seats.end())
+                if (const int seat = SeatOf(avatar->id); seat >= 0)
                 {
                     glm::vec3 seatEye;
                     glm::quat seatTurn;
                     glm::vec3 stand;
-                    if (SeatPose(static_cast<int>(seated - m_seats.begin()), seatEye, seatTurn, stand))
+                    if (SeatPose(seat, seatEye, seatTurn, stand))
                     {
                         from = seatEye;
                     }

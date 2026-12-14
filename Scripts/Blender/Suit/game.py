@@ -600,11 +600,22 @@ def under_plates(cloth, plates):
         W[v] = t * row + (1.0 - t) * W[v]
 
 
+def legs_off_the_waist(W, co):
+    # The thighs' pull on the cloth let go of by the belt, the hips' instead: bone heat carried it up past the waist, and with the knees
+    # drawn up (swimming's kick) the waist was pulled in from under the belt's pouches, which hung in the water round it (you, 2026-12-13).
+    keep = 1.0 - smoothstep(co[:, 2], 0.94, 1.05)
+    for side in ("left", "right"):
+        leg = BONES.index("upper_leg_" + side)
+        W[:, BONES.index("pelvis")] += W[:, leg] * (1.0 - keep)
+        W[:, leg] *= keep
+    return W
+
+
 def assign_weights():
     # Every light piece's weights (WEIGHTS), the surfaces first, then what lies on them.
     WEIGHTS.clear()
     cloth = LP.objects["LP_SuitHigh"]
-    WEIGHTS[cloth.name] = heat_weights(cloth, set(BONES))
+    WEIGHTS[cloth.name] = legs_off_the_waist(heat_weights(cloth, set(BONES)), vertex_coords(cloth))
     for side in ("left", "right"):
         # A boot by height: its shaft with the shin, its foot with the foot, the one into the other across the ankle (weighted by heat,
         # the shaft went with the foot -- the foot's bone is the one inside it -- and lying down, with the foot pointed back, it swung away

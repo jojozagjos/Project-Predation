@@ -695,6 +695,11 @@ void PredationGame::UpdateTravel(float dt)
     }
     UpdateShipGround();
     m_ship.UpdateHatch(m_scene, m_app->GetMeshes(), dt, DoorwayBlocked());
+    // Her way in heard as it works (everybody's own: its being open is the campaign's).
+    for (const WayIn::Cue& cue : m_ship.TakeWayCues())
+    {
+        PlayNamed(cue.sound, cue.at, cue.gain, cue.pitch);
+    }
     m_ship.UpdateFittings(m_scene, m_app->GetMeshes(), dt);
     // The hatch's controls, inside and out: each opens it or shuts it.
     for (const Entity control : m_hatchControls)
@@ -711,13 +716,14 @@ void PredationGame::UpdateTravel(float dt)
         helm->verb = m_campaign.travel.underway ? "Change course" : "Set out";
         helm->name = PlanName();
     }
-    // The ship's outside as the campaign has it: its colours, and its drive and sensors.
+    // The ship as the campaign has it: its colours, its drive and sensors, and what is in its slots.
     ShipHullLook look;
     look.primary = m_campaign.colors.primary;
     look.secondary = m_campaign.colors.secondary;
     look.accent = m_campaign.colors.accent;
     look.drive = DriveTier();
     look.sensors = SensorTier();
+    look.modules = m_campaign.modules;
     m_ship.SetLook(m_scene, m_app->GetMeshes(), look);
     // What the ship's own systems go by: under way or not.
     m_shipTravel = m_campaign.travel.underway ? 1.0f : 0.0f;

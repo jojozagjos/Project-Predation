@@ -134,22 +134,27 @@ def cable_tray(x0, x1, y, z0, z1, ceiling=TOP):
 
 
 def seat(x, z, yaw, tall=False):
-    """A crew seat on a pedestal: cushion, back (a headrest when tall), arms, harness."""
+    """A crew seat on a pedestal: cushion, arms, its back an open frame for the pack on a suit's back (kit.seat), harness."""
     parts = []
     parts.append(cyl("seat_post", (0, 0.2, 0), 0.07, 0.4, "y", dark, segments=10))
     parts.append(box("seat_foot", (-0.25, 0.0, -0.25), (0.25, 0.04, 0.25), dark, bevel=0.01))
     parts.append(box("seat_pan", (-0.25, 0.4, -0.25), (0.25, 0.47, 0.25), dark, bevel=0.01))
     parts.append(box("seat_cushion", (-0.23, 0.47, -0.24), (0.23, 0.55, 0.22), seat_leather, bevel=0.03))
-    h = 1.3 if tall else 0.98
-    parts.append(box("seat_back", (-0.24, 0.5, 0.2), (0.24, h, 0.28), dark, bevel=0.02))
-    parts.append(box("seat_back_pad", (-0.21, 0.58, 0.16), (0.21, h - 0.06, 0.21), seat_leather, bevel=0.025))
+    h = 1.5 if tall else 1.05
+    for sx in (-0.3, 0.26):
+        parts.append(box("seat_upright", (sx, 0.42, 0.21), (sx + 0.04, h - 0.02, 0.27), dark, bevel=0.008))
+        parts.append(box("harness", (sx + 0.005, 0.7, 0.2), (sx + 0.035, h - 0.2, 0.212), cable_y))
+    parts.append(box("seat_back_bar", (-0.28, 0.42, 0.215), (0.28, 0.5, 0.265), dark))
+    parts.append(box("seat_back_pad", (-0.22, 0.49, 0.17), (0.22, 0.66, 0.23), seat_leather, bevel=0.025))
+    if tall:
+        parts.append(box("seat_head_bar", (-0.28, 1.34, 0.22), (0.28, 1.4, 0.26), dark))
+        parts.append(box("seat_head_pad", (-0.17, 1.26, 0.17), (0.17, 1.48, 0.235), seat_leather, bevel=0.03))
     for sx in (-0.27, 0.23):
         parts.append(box("seat_arm", (sx, 0.62, -0.18), (sx + 0.04, 0.66, 0.2), seat_leather, bevel=0.01))
         parts.append(box("seat_arm_post", (sx + 0.01, 0.47, 0.12), (sx + 0.03, 0.62, 0.16), dark))
-    for sx in (-0.12, 0.12):
-        parts.append(box("harness", (sx - 0.025, 0.6, 0.155), (sx + 0.025, h - 0.12, 0.165), cable_y))
     for o in parts:
         s.place(o, (x, 0.0, z), yaw)
+    socket("sit", (x, 0.55, z), yaw)  # (a place to sit: the game lets the crew sit in every one)
     solid((x - 0.26, 0.0, z - 0.26), (x + 0.26, 0.55, z + 0.26))
 
 
@@ -282,12 +287,15 @@ for i in range(3):
     box("jump_cushion", (-HALF + 0.07, 0.52, z + 0.05), (-HALF + 0.46, 0.57, z + 0.55), seat_leather, bevel=0.015)
     for zz in (z + 0.18, z + 0.42):
         box("jump_harness", (-HALF + 0.08, 0.7, zz - 0.02), (-HALF + 0.09, 1.3, zz + 0.02), cable_y)
+    socket("sit", (-HALF + 0.27, 0.57, z + 0.3), 90.0)
     box("jump_strut", (-HALF, 0.0, z + 0.27), (-HALF + 0.45, 0.45, z + 0.33), dark)
 solid((-HALF, 0.0, -11.05), (-HALF + 0.5, 0.57, -8.55))
 # The mess bench and table to starboard, aft: bolted down, cup rings and all.
 box("bench", (HALF - 0.45, 0.0, -6.9), (HALF, 0.45, -4.4), furniture, bevel=0.015)
 box("bench_pad", (HALF - 0.43, 0.45, -6.85), (HALF - 0.02, 0.52, -4.45), cushion, bevel=0.02)
 box("bench_back", (HALF - 0.08, 0.52, -6.85), (HALF, 1.05, -4.45), cushion, bevel=0.02)
+for z in (-6.45, -5.65, -4.85):
+    socket("sit", (HALF - 0.24, 0.52, z), -90.0)
 box("table_leg", (HALF - 0.95, 0.0, -5.7), (HALF - 0.85, 0.72, -5.6), dark)
 box("table_top", (HALF - 1.25, 0.72, -6.45), (HALF - 0.55, 0.76, -4.85), top, bevel=0.01)
 cyl("mug", (HALF - 0.95, 0.81, -5.5), 0.045, 0.1, "y", mug, segments=12)
@@ -372,6 +380,7 @@ solid((-2.55, 0.0, G1 - 0.6), (-1.25, 0.76, G1 - 0.02))
 for x in (-2.25, -1.55):
     cyl("stool_post", (x, 0.25, G1 - 0.95), 0.04, 0.5, "y", dark, segments=8)
     cyl("stool_seat", (x, 0.52, G1 - 0.95), 0.17, 0.05, "y", cushion, segments=14)
+    socket("sit", (x, 0.545, G1 - 0.95), 180.0)
     cyl("stool_foot", (x, 0.015, G1 - 0.95), 0.15, 0.03, "y", dark, segments=12)
     solid((x - 0.17, 0.0, G1 - 1.12), (x + 0.17, 0.55, G1 - 0.78))
 box("porthole_frame", (-HALF, 1.28, 1.48), (-HALF + 0.05, 1.35, 2.12), dark)

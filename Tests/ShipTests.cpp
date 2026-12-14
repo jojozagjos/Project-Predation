@@ -16,6 +16,7 @@
 #include "Game/World/Vehicles.h"
 #include "Game/World/WorldObjects.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vector_relational.hpp>
@@ -24,6 +25,10 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <map>
+#include <set>
+#include <string>
+#include <tuple>
 
 using namespace pred;
 
@@ -854,6 +859,28 @@ TEST_CASE("The boarding stair's pieces share no surface, standing out as they ar
     }
 }
 
+TEST_CASE("The boarding stair's foot stands on the pad, not in it, all the way down", "[ship]")
+{
+    // You, 2026-12-13: it went into the ground. Every corner of the ramp, at every angle from level to down.
+    const ModelAsset ramp = ShipMap::StairRampModel();
+    const float ground = KestrelStation::kSlabTop;
+    float lowest = 1.0f;
+    for (int step = 0; step <= 60; ++step)
+    {
+        const CinePose at = ShipMap::StairRampPose(static_cast<float>(step) / 60.0f);
+        for (const ModelPart& part : ramp.parts)
+        {
+            const glm::mat4 local = part.LocalMatrix();
+            for (const MeshVertex& vertex : ramp.BuildPartMesh(part).vertices)
+            {
+                lowest = std::min(lowest, at.Apply(glm::vec3(local * glm::vec4(vertex.position, 1.0f))).y);
+            }
+        }
+    }
+    CHECK(lowest >= ground);
+    CHECK(lowest <= ground + 0.03f);
+}
+
 TEST_CASE("Cargo props share no surface between their own parts", "[ship][cargo]")
 {
     const glm::vec3 grey{0.3f, 0.3f, 0.3f};
@@ -1110,6 +1137,314 @@ TEST_CASE("Every later ship has what the game works in it, and every room of it 
             CHECK(reached[i]);
         }
     }
+}
+
+TEST_CASE("Every later ship's way in opens clear of the ground, shuts flush, and can be walked down", "[ship][wayin]")
+{
+    // You, 2026-12-13: the stair's foot went into the ground as it opened; and every ship's opens its own way. Every corner of every piece
+    // of each, at every moment of it.
+    UseAssets();
+    std::set<ShipLayout::Ramp::Style> styles;
+    for (const ShipKind& kind : kShipKinds)
+    {
+        if (kind.starter)
+        {
+            continue;
+        }
+        INFO(kind.id);
+        const ShipLayout layout = ShipLayout::Read(*Vehicles::Load(kind.interiorModel));
+        REQUIRE_FALSE(layout.ramps.empty());
+        for (const ShipLayout::Ramp& ramp : layout.ramps)
+        {
+            CHECK(styles.insert(ramp.style).second);
+            const float ground = ShipSpec::kFieldGround + 0.12f - ramp.hinge.y;
+            const WayIn way = WayIn::Build(ramp, ground, glm::vec3(0.5f));
+            const float deep = ramp.max.y - ramp.min.y;
+            for (const WayIn::Piece& piece : way.pieces)
+            {
+                std::vector<glm::vec3> corners;
+                for (const ModelPart& part : piece.model.parts)
+                {
+                    const glm::mat4 at = part.LocalMatrix();
+                    for (const MeshVertex& vertex : piece.model.BuildPartMesh(part).vertices)
+                    {
+                        corners.push_back(glm::vec3(at * glm::vec4(vertex.position, 1.0f)));
+                    }
+                }
+                float lowest = 0.0f;
+                float when = 0.0f;
+                for (int step = 0; step <= 300; ++step)
+                {
+                    const float open = static_cast<float>(step) / 300.0f;
+                    const CinePose pose = piece.at(open);
+                    for (const glm::vec3& corner : corners)
+                    {
+                        const float y = pose.Apply(corner).y;
+                        if (y < lowest)
+                        {
+                            lowest = y;
+                            when = open;
+                        }
+                    }
+                }
+                INFO(piece.model.name << " at its lowest " << lowest << " when " << when << " open; the ground is at " << ground);
+                CHECK(lowest >= ground - 0.001f);
+                // Shut: nothing up out of the floor to trip on (its lights on their posts are out), nothing out of the belly under it, nothing out past
+                // the hole's ends.
+                const CinePose shut = piece.at(0.0f);
+                float top = -10.0f;
+                float bottom = 10.0f;
+                float far0 = 10.0f;
+                float far1 = -10.0f;
+                for (const glm::vec3& corner : corners)
+                {
+                    const glm::vec3 at = shut.Apply(corner);
+                    top = std::max(top, at.y);
+                    bottom = std::min(bottom, at.y);
+                    far0 = std::min(far0, at.z);
+                    far1 = std::max(far1, at.z);
+                }
+                INFO("shut, from " << bottom << " to " << top << " and " << far0 << " to " << far1 << " along");
+                CHECK((top <= 0.0125f || (piece.lit && top <= 0.085f)));
+                // (but the floodlights under it, hung off it either side)
+                CHECK(bottom >= -deep - (piece.model.name.rfind("way_flood", 0) == 0 || piece.lit ? 0.13f : 0.04f));
+                CHECK(far0 >= -0.02f);
+                CHECK(far1 <= ramp.length + 0.01f);
+            }
+            // Down, on foot from the floor to the ground: no step too tall anywhere down the middle (each looked for from waist high, the
+            // hull being over the last of them).
+            const auto under = [&](float z, float x, float open, float start)
+            {
+                float best = ground;
+                for (const WayIn::Piece& piece : way.pieces)
+                {
+                    const CinePose pose = piece.at(open);
+                    for (const WayIn::Solid& solid : piece.solids)
+                    {
+                        // The ray straight down at (x, z), in the box's frame.
+                        const glm::quat back = glm::inverse(pose.rotation * solid.turn);
+                        const glm::vec3 from = back * (glm::vec3(x, start, z) - pose.Apply(solid.centre));
+                        const glm::vec3 way3 = back * glm::vec3(0.0f, -1.0f, 0.0f);
+                        float t0 = 0.0f;
+                        float t1 = 10.0f;
+                        for (int axis = 0; axis < 3; ++axis)
+                        {
+                            if (std::abs(way3[axis]) < 1e-5f)
+                            {
+                                if (std::abs(from[axis]) > solid.half[axis])
+                                {
+                                    t1 = -1.0f;
+                                }
+                                continue;
+                            }
+                            const float a = (-solid.half[axis] - from[axis]) / way3[axis];
+                            const float b = (solid.half[axis] - from[axis]) / way3[axis];
+                            t0 = std::max(t0, std::min(a, b));
+                            t1 = std::min(t1, std::max(a, b));
+                        }
+                        if (t0 <= t1)
+                        {
+                            best = std::max(best, start - t0);
+                        }
+                    }
+                }
+                return best;
+            };
+            for (const float x : {-0.3f, 0.0f, 0.3f})
+            {
+                float before = 0.0f;
+                for (float z = 0.02f; z < way.reach + 0.4f; z += 0.02f)
+                {
+                    const float y = under(z, x, 1.0f, before + 0.9f);
+                    INFO("at " << z << " along, " << x << " across: " << before << " to " << y);
+                    CHECK(std::abs(y - before) <= 0.3f);
+                    // And headroom under the hole's far end, where the floor and the belly go on over it.
+                    if (z > ramp.length - 0.32f)
+                    {
+                        CHECK(y + 1.82f <= -0.45f);
+                    }
+                    before = y;
+                }
+                CHECK(before == Catch::Approx(ground).margin(0.001));
+                // And shut, the floor all the way over it.
+                for (float z = 0.05f; z < ramp.length - 0.05f; z += 0.05f)
+                {
+                    CHECK(std::abs(under(z, x, 0.0f, 1.5f)) <= 0.03f);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Everything aboard every later ship can be walked to, whatever is fitted in her slots", "[ship]")
+{
+    // You, 2026-12-13: the rooms furnished, and everything to be reached. Her floors gone over on foot -- where somebody as wide as
+    // the player can stand, spreading from her way in -- with each module in turn in every slot: both sides of every doorway got to,
+    // every room stood in, and everything worked by hand within reach of somewhere that is.
+    Aboard aboard;
+    constexpr float kStep = 0.2f;
+    constexpr float kWide = 0.33f;
+    for (const ShipKind& kind : kShipKinds)
+    {
+        if (kind.starter)
+        {
+            continue;
+        }
+        aboard.ship.SetKind(aboard.scene, aboard.meshes, kind.id);
+        const ShipLayout& layout = *ShipMap::Layout();
+        const std::shared_ptr<ModelAsset> fittings = Vehicles::Load(kind.interiorModel);
+        for (const char* module : {"", "drive", "sensors", "cargo", "medbay", "workshop"})
+        {
+            INFO(kind.id << ", slots: " << (*module ? module : "empty"));
+            ShipHullLook look;
+            look.modules.assign(static_cast<size_t>(kind.slots), module);
+            aboard.ship.SetLook(aboard.scene, aboard.meshes, look);
+
+            // Somewhere to stand: its floor underfoot, nothing at the knee or the chest within a body's width.
+            const auto stands = [&](const glm::vec3& spot)
+            {
+                const glm::vec3 foot = ShipMap::ToWorld(spot);
+                const RayHit floor = aboard.physics.RayCastStatic(foot + glm::vec3(0.0f, 1.75f, 0.0f), {0.0f, -1.0f, 0.0f}, 1.9f);
+                if (!floor.hit || std::abs(floor.position.y - foot.y) > 0.1f)
+                {
+                    return false;
+                }
+                for (const float height : {0.45f, 1.3f})
+                {
+                    for (int i = 0; i < 8; ++i)
+                    {
+                        const float angle = static_cast<float>(i) * 0.785398f;
+                        if (aboard.physics.RayCastStatic(foot + glm::vec3(0.0f, height, 0.0f), {std::sin(angle), 0.0f, std::cos(angle)}, kWide).hit)
+                        {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            };
+            std::map<std::tuple<int, int, int>, bool> seen; // (deck, x, z) to whether it is stood on
+            std::vector<std::tuple<int, int, int>> open;
+            const auto spotOf = [](const std::tuple<int, int, int>& cell)
+            {
+                return glm::vec3(static_cast<float>(std::get<1>(cell)) * kStep, ShipLayout::DeckFloor(std::get<0>(cell)), static_cast<float>(std::get<2>(cell)) * kStep);
+            };
+            const auto go = [&](const std::tuple<int, int, int>& cell)
+            {
+                if (seen.contains(cell))
+                {
+                    return;
+                }
+                const glm::vec3 spot = spotOf(cell);
+                const bool stood = stands(spot);
+                seen[cell] = stood;
+                if (stood)
+                {
+                    open.push_back(cell);
+                }
+            };
+            const auto cellAt = [](const glm::vec3& spot)
+            {
+                return std::tuple<int, int, int>{ShipLayout::DeckOf(spot.y + 0.1f), static_cast<int>(std::lround(spot.x / kStep)), static_cast<int>(std::lround(spot.z / kStep))};
+            };
+            // Whether anywhere stood on is within reach of a place.
+            const auto near = [&](const glm::vec3& spot, float reach)
+            {
+                const auto [deck, x, z] = cellAt(spot);
+                const int cells = static_cast<int>(std::ceil(reach / kStep));
+                for (int i = -cells; i <= cells; ++i)
+                {
+                    for (int j = -cells; j <= cells; ++j)
+                    {
+                        const auto it = seen.find({deck, x + i, z + j});
+                        if (it != seen.end() && it->second && std::hypot(static_cast<float>(i), static_cast<float>(j)) * kStep <= reach)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
+            const ShipLayout::Ramp& ramp = layout.ramps.front();
+            const glm::vec3 top = ramp.hinge - ramp.down * 0.6f;
+            for (int i = -4; i <= 4; ++i)
+            {
+                go(cellAt(top - ramp.down * 0.1f * static_cast<float>(i)));
+            }
+            REQUIRE_FALSE(open.empty());
+            const auto spread = [&]
+            {
+                while (!open.empty())
+                {
+                    const auto [deck, x, z] = open.back();
+                    open.pop_back();
+                    go({deck, x + 1, z});
+                    go({deck, x - 1, z});
+                    go({deck, x, z + 1});
+                    go({deck, x, z - 1});
+                }
+            };
+            spread();
+            for (const ShipLayout::Flight& flight : layout.flights)
+            {
+                const glm::vec3 along{std::sin(flight.yaw), 0.0f, std::cos(flight.yaw)};
+                CHECK(near(flight.foot - along * 0.5f, 0.35f));
+                const glm::vec3 up = flight.foot + along * (flight.run + 0.5f) + glm::vec3(0.0f, flight.rise, 0.0f);
+                go(cellAt(up));
+                CHECK(near(up, 0.35f));
+            }
+            spread();
+
+            for (const ShipLayout::Box& door : layout.doors)
+            {
+                // (Through its thinner way, half a metre either side of it.)
+                const glm::vec3 middle{(door.min.x + door.max.x) * 0.5f, door.min.y, (door.min.z + door.max.z) * 0.5f};
+                const bool alongX = door.max.x - door.min.x < door.max.z - door.min.z;
+                const glm::vec3 side = alongX ? glm::vec3((door.max.x - door.min.x) * 0.5f + 0.5f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, (door.max.z - door.min.z) * 0.5f + 0.5f);
+                INFO("doorway " << door.name);
+                CHECK(near(middle + side, 0.4f));
+                CHECK(near(middle - side, 0.4f));
+            }
+            for (const ShipLayout::Room& room : layout.rooms)
+            {
+                const auto stood = std::count_if(seen.begin(), seen.end(),
+                                                 [&](const auto& cell) { return cell.second && layout.RoomAt(spotOf(cell.first) + glm::vec3(0.0f, 0.1f, 0.0f)) == &room; });
+                INFO("room " << room.name);
+                CHECK(stood >= 6);
+            }
+            for (const ModelSocket& socket : fittings->sockets)
+            {
+                const std::string& name = socket.name;
+                const bool worked = name == "terminal_screen" || name == "loadout_screen" || name == "suit_locker" || name == "locker" || name == "console" ||
+                                    name == "helm" || name == "hatch_control_0" || name.rfind("panel_", 0) == 0 || name.rfind("ammo_", 0) == 0;
+                const bool stoodAt = name.rfind("spawn_", 0) == 0;
+                if (!worked && !stoodAt)
+                {
+                    continue;
+                }
+                glm::vec3 spot = socket.position;
+                spot.y = ShipLayout::DeckFloor(ShipLayout::DeckOf(spot.y));
+                INFO(name << " at " << spot.x << " " << spot.y << " " << spot.z);
+                CHECK(near(spot, stoodAt ? 0.3f : 1.4f));
+            }
+            // And every seat sat in (you, 2026-12-13): got to, its cushion at a seat's height, and a head's room over it.
+            CHECK(aboard.ship.Chairs().size() >= 5);
+            for (const ShipMap::Chair& chair : aboard.ship.Chairs())
+            {
+                if (!chair.here)
+                {
+                    continue;
+                }
+                const glm::vec3 cushion = chair.at.position - ShipMap::ToWorld(glm::vec3(0.0f));
+                INFO("seat at " << cushion.x << " " << cushion.y << " " << cushion.z);
+                CHECK(near(cushion - glm::vec3(0.0f, chair.high, 0.0f), 1.1f));
+                CHECK((chair.high > 0.4f && chair.high < 0.62f));
+                const glm::vec3 over = chair.at.Apply({0.0f, 0.1f, 0.0f});
+                CHECK_FALSE(aboard.physics.RayCastStatic(over, {0.0f, 1.0f, 0.0f}, 0.95f).hit);
+                CHECK_FALSE(aboard.physics.RayCastStatic(chair.at.Apply({0.0f, 0.75f, 0.0f}), chair.at.rotation * glm::vec3(0.0f, 0.0f, -1.0f), 0.35f).hit);
+            }
+        }
+    }
+    aboard.ship.SetKind(aboard.scene, aboard.meshes, kStarterShip.id); // (whose ship it is is kept past this one)
 }
 
 TEST_CASE("Each ship bought costs more than the last and has more slots for modules", "[ship]")

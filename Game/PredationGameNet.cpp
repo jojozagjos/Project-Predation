@@ -118,7 +118,7 @@ void PredationGame::ServeClientRequests()
         // (Getting up out of one's own seat is never out of reach, wherever the host last had them: carried down in the shuttle, a
         // client's place here could still be where they sat down in the ship, and nobody but the host could ever stand up again once
         // landed -- you, 2026-11-22.)
-        const bool ownSeat = kind == InteractionKind::Seat && m_seats[static_cast<size_t>(request.index % kSeats)] == request.player;
+        const bool ownSeat = kind == InteractionKind::Seat && SeatOf(request.player) == (request.index >= kChairs ? request.index : request.index % kSeats);
         if (!ownSeat && glm::distance(focus, from) > target->range + 1.0f)
         {
             PRED_LOG_DEBUG(Network, "Player {} asked for something out of reach: {:.1f} m from it at {:.1f} {:.1f} {:.1f} (its reach {:.1f})", request.player,
