@@ -152,6 +152,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     // The ship's terminal's, which are not the map's.
     switch (action)
     {
+    case CampaignAction::WearSuit: WearSuit(player, static_cast<uint32_t>(a)); return true;
     case CampaignAction::TerminalView:
     case CampaignAction::AcceptContract:
     case CampaignAction::PlotContract:
@@ -1733,6 +1734,15 @@ SiteMap::Look PredationGame::SiteLookHere()
         // (A test's site, by its biome: airless if that kind of world never has air.)
         const bool neverAir = std::all_of(biome->atmospheres.begin(), biome->atmospheres.end(), [](const auto& kind) { return kind.first == "none"; });
         look.airless = m_siteBiomePreview.empty() ? body != nullptr && body->air <= 0.0f : neverAir;
+        // Its air as the world has it -- or, for a test's site, as that kind of world mostly has it.
+        if (m_siteBiomePreview.empty() && body != nullptr)
+        {
+            look.air = body->atmosphere;
+        }
+        else if (!biome->atmospheres.empty())
+        {
+            look.air = std::max_element(biome->atmospheres.begin(), biome->atmospheres.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+        }
     }
     // How warm it is there: the world's at the place it is going down to; a test's biome's usual (site_biome, test_site),
     // so a volcanic test site is not snowed on by the world it was built on; or what a test asked for (site_temperature).

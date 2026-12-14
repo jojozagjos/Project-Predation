@@ -444,12 +444,12 @@ def helmet_cage(name):
     return subdivided(obj_from_bm(name, bm), 3)
 
 
-def helmet_base(M):
+def helmet_base(M, jaw="HelmetJaw", name="HelmetBase"):
     # The helmet's foot closed underneath: a rubber neck seal from just inside the band round its foot in to the gaiter -- from under
     # the chin there was nothing there but the band's and the shell's edges cut through each other, ragged black holes up into the
     # helmet (you, 2026-12-07: make under the helmet and the neck look better). Its underside a little under the band's foot and the
     # shell's, so neither shows through it.
-    jb = bvh_of("HelmetJaw")
+    jb = bvh_of(jaw)
     z0, z1, inner, n = 1.4835, 1.4895, 0.093, 72
     bm = bmesh.new()
     # (How far out the band's outer face is at each angle: the furthest of it at the seal's two heights -- its foot is not level, and
@@ -485,7 +485,7 @@ def helmet_base(M):
         bm.faces.new((ob_[k], ob_[j], ot_[j], ot_[k]))    # its outer edge, inside the band
         bm.faces.new((ib_[k], it_[k], it_[j], ib_[j]))    # its inner edge, round the gaiter
     bm.normal_update()
-    base = obj_from_bm("HelmetBase", bm, M["rubber"])
+    base = obj_from_bm(name, bm, M["rubber"])
     tag(base, "rubber", "head")
     return base
 

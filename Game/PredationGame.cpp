@@ -371,6 +371,7 @@ bool PredationGame::OnInit(Application& app)
     RegisterCinematicCommands();
     RegisterShipCommands();
     RegisterLoadoutCommands();
+    RegisterSuitLockerCommands();
     RegisterCampaignCommands();
     // The game opens at the menu, with the world already built behind it.
     std::snprintf(m_joinAddress, sizeof(m_joinAddress), "%s", cv_lastAddress.Get().c_str());
@@ -1070,6 +1071,7 @@ void PredationGame::BuildShipControls()
     BuildHelm();
     BuildHatchControls();
     BuildLoadoutLocker();
+    BuildSuitLocker();
     BuildBriefingScreens();
     BuildShipPanels();
     m_scene.Record(nullptr);
@@ -1361,6 +1363,7 @@ void PredationGame::OnShutdown()
     // Every run with a creature in it crashed on the way out.
     ClearCreatures();
     m_body.Destroy(m_scene);
+    m_lockerSuit.Destroy(m_scene);
     m_player.Shutdown();
     m_scene.Clear();
     PRED_LOG_INFO(Gameplay, "Game shutdown");
@@ -1778,6 +1781,11 @@ void PredationGame::TryInteract()
         m_loadoutOpen ? CloseLoadout() : OpenLoadout();
         return;
     }
+    if (focus.kind == InteractionKind::SuitLocker)
+    {
+        OpenSuitLocker();
+        return;
+    }
     // The boarding door: opened (only on the ground) or shut, asked of the host. Shut with somebody in it, it waits until
     // they are clear (ShipMap::UpdateHatch).
     if (focus.kind == InteractionKind::Hatch)
@@ -2084,7 +2092,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
 
     PlayerInput input = BuildPlayerInput();
     // (And up close to a mission device, the body stands where it was while the hands work it.)
-    if (m_screen == Screen::Title || DeviceOpen())
+    if (m_screen == Screen::Title || DeviceOpen() || m_suitLockerOpen)
     {
         // The world keeps simulating behind the menu so the backdrop is alive and starting a game
         // is instant, but nothing the player does at the menu reaches the character.
@@ -2100,7 +2108,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     // The weapon runs before the movement, because aiming down the sights slows the player and the
     // controller needs that this tick rather than next.
     WeaponInput weaponInput;
-    if (!restrained && !m_inventoryOpen && !m_loadoutOpen && !m_mapOpen && !DeviceOpen() && !CinematicHoldsPlayers())
+    if (!restrained && !m_inventoryOpen && !LockerOpen() && !m_mapOpen && !DeviceOpen() && !CinematicHoldsPlayers())
     {
         Input& raw = m_app->GetInput();
         // Held, or pressed since the last tick: a click that goes down and up between two ticks
@@ -2316,6 +2324,8 @@ void PredationGame::OnFixedUpdate(double fixedDt)
             }
         }
     }
+    // The suit against the world, for everybody (PredationGameSuit.cpp).
+    UpdateSuits(dt);
     // Dead, the same input drives the drone, and its owner tells everybody where it is.
     UpdateDrone(input, dt);
     if (m_sessionMode == SessionMode::Host)
@@ -2646,7 +2656,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             m_reloadLatch = 30;
         }
         // Not a click that was aimed at a menu: the one that pressed Resume must not also fire.
-        if (input.WasActionPressed("fire") && !m_paused && !m_inventoryOpen && !m_loadoutOpen && !m_mapOpen && !DeviceOpen() && !CinematicHoldsPlayers() &&
+        if (input.WasActionPressed("fire") && !m_paused && !m_inventoryOpen && !LockerOpen() && !m_mapOpen && !DeviceOpen() && !CinematicHoldsPlayers() &&
             !ImGui::GetIO().WantCaptureMouse)
         {
             m_firePressLatch = true;
@@ -2668,7 +2678,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         }
         // (Not with the navigation open: F there picks out what to look at -- MapView -- and the console it was opened at
         // took the same press as a use, and shut it.)
-        if (input.WasActionPressed("interact") && !m_mapOpen)
+        if (input.WasActionPressed("interact") && !m_mapOpen && !m_suitLockerOpen)
         {
             PressInteract();
         }
@@ -2679,6 +2689,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         if (input.WasActionPressed("inventory"))
         {
             m_loadoutOpen = false;
+            m_suitLockerOpen = false;
             m_inventoryOpen = !m_inventoryOpen;
             // The panel is clickable, so it needs the pointer back.
             m_wantMouseCaptured = !m_inventoryOpen;
@@ -2709,7 +2720,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         }
         // (Not while working a screen or a device up close, a map or a panel: the wheel there scrolls it, not the belt -- you, 2026-11-29;
         // FIX 771.)
-        else if (HandsAreFree() && !DeviceOpen() && !m_mapOpen && !m_loadoutOpen && !m_inventoryOpen && !ImGui::GetIO().WantCaptureMouse)
+        else if (HandsAreFree() && !DeviceOpen() && !m_mapOpen && !LockerOpen() && !m_inventoryOpen && !ImGui::GetIO().WantCaptureMouse)
         {
             for (int slot = 0; slot < std::min(m_inventory.SlotCount(), 8); ++slot)
             {
@@ -2782,6 +2793,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
             else if (m_loadoutOpen)
             {
                 CloseLoadout();
+            }
+            else if (m_suitLockerOpen)
+            {
+                CloseSuitLocker();
             }
             else if (m_mapOpen)
             {
@@ -3396,6 +3411,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
     CinematicCamera(view, viewPosition, deltaSeconds, cv_fov.Get());
     // Up close to a mission device: the camera eased up to it.
     DeviceCamera(view, viewPosition);
+    // And brought round to the suit locker while a suit is being made up at it.
+    SuitLockerCamera(view, viewPosition);
     // Sitting in the shuttle: the seat's eye, carried with it as it flies (over a cinematic's own picture), the player's own lens.
     if (SeatedCamera(view, viewPosition))
     {
@@ -3482,6 +3499,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
     }
 
     m_body.SetSuitPrint(m_scene, PlayerName(), LocalPlayerId() + 1);
+    UpdateSuitChoices();
+    DressBody(m_body, LocalPlayerId());
+    UpdateSuitLocker(deltaSeconds);
+    m_body.Tuning().visible = m_suitLockerBlend <= 0.0f; // (out of the way of the camera stood where it is)
     m_body.SetLampLit(m_scene, m_torchOn && m_player.State().alive);
     m_body.Update(m_scene, m_player.State(), m_player.View(), m_player.Config(), app.GetPhysics(),
                   deltaSeconds);
@@ -3554,7 +3575,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                              ? static_cast<float>(renderer.Width()) / static_cast<float>(renderer.Height())
                              : 16.0f / 9.0f;
     // A cinematic may want its own lens and to see much further: a planet from orbit, a ship coming in from far off.
-    const float horizontal = glm::radians(m_cineFov > 0.0f ? m_cineFov : cv_fov.Get());
+    const float horizontal = glm::radians(glm::mix(m_cineFov > 0.0f ? m_cineFov : cv_fov.Get(), m_suitLockerFov, glm::smoothstep(0.0f, 1.0f, m_suitLockerBlend)));
     const float verticalFov = 2.0f * std::atan(std::tan(horizontal * 0.5f) / aspect);
     // On the stage, where the ship is only ever filmed from metres off, the near plane further out: the depth buffer then
     // has far more to give the far end, and the ship's plates do not fight each other a few hundred metres away.
@@ -4370,6 +4391,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_fearShown += (fear - m_fearShown) * (1.0f - std::exp(-rate * m_lastFrameSeconds));
         post.fear = m_fearShown;
         post.flash = m_grabFlash;
+        ShowVisor(post, m_screen == Screen::Playing && m_body.Tuning().hideHead && m_spectating < 0 && m_suitLockerBlend <= 0.0f);
     }
 
     // The flashlight, carried at the shoulder rather than screwed to the eye.
@@ -4399,7 +4421,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // Nor while a cinematic has the camera: hung on its eye, the torch lit the shot.
         const bool torchLit = m_torchOn && m_screen == Screen::Playing &&
                               m_player.State().alive && m_spectating < 0 && !CinematicFilmed();
-        if (DroneLamp(torch))
+        if (SuitLockerLamps(torch, environment.lights[1]))
+        {
+            // At the suit locker: its own lamps on the suit, in the torch's place and the muzzle flash's.
+        }
+        else if (DroneLamp(torch))
         {
             // Dead and driving a drone: the lamp on its mast, in the torch's place.
         }
@@ -4481,11 +4507,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
             torch.range = cv_torchRange.Get();
             torch.innerAngle = cv_torchInner.Get();
             torch.outerAngle = cv_torchOuter.Get();
-            // The Lamp upgrade (Phase 8): brighter and further; then a wider beam.
-            if (const int lamp = m_campaignOpen ? m_campaign.Upgrade("lamp") : 0; lamp > 0)
+            // The suit's lamp, as fitted (Phase 9): brighter and further; a wider beam; then a second beside it.
+            if (const int lamp = m_campaignOpen ? m_campaign.Upgrade("lamp_head") : 0; lamp > 0)
             {
-                torch.intensity *= 1.33f;
-                torch.range *= 1.33f;
+                torch.intensity *= lamp > 2 ? 1.8f : 1.33f;
+                torch.range *= lamp > 2 ? 1.5f : 1.33f;
                 if (lamp > 1)
                 {
                     torch.innerAngle += 6.0f;
@@ -4517,7 +4543,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // after firing left the flash at whatever brightness it had reached, and it stayed there for
         // good -- a light burning on the floor where the weapon fell.
         const float strength = m_body.MuzzleFlashStrength();
-        if (strength > 0.001f && m_screen == Screen::Playing && m_player.State().alive && m_body.HasWeapon())
+        if (strength > 0.001f && m_screen == Screen::Playing && m_player.State().alive && m_body.HasWeapon() && m_suitLockerBlend <= 0.0f)
         {
             flash.position = m_body.MuzzlePoint();
             flash.direction = glm::vec3(0.0f, -1.0f, 0.0f);
@@ -4531,7 +4557,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // the whole picture, the dark land to its horizon lit up by every shot.)
             flash.sourceRadius = 0.9f;
         }
-        else
+        else if (m_suitLockerBlend <= 0.0f)
         {
             flash.intensity = 0.0f;
         }

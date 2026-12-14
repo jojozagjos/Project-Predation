@@ -467,6 +467,12 @@ void PlayerBody::Destroy(Scene& scene)
         scene.Destroy(part.entity);
     }
     m_parts.clear();
+    DestroySuit(scene);
+    m_built = false;
+}
+
+void PlayerBody::DestroySuit(Scene& scene)
+{
     for (const SuitPiece& piece : m_suit)
     {
         scene.Destroy(piece.entity);
@@ -476,8 +482,32 @@ void PlayerBody::Destroy(Scene& scene)
             m_meshes->Release(piece.mesh);
         }
     }
+    if (!m_suit.empty() && m_textures != nullptr)
+    {
+        ShedSuitLook(m_suitLook, *m_textures);
+    }
     m_suit.clear();
-    m_built = false;
+}
+
+void PlayerBody::SetSuitLook(Scene& scene, const SuitLook& look)
+{
+    if (look.Key() == m_suitLook.Key())
+    {
+        return;
+    }
+    const SuitAsset* suit = SharedSuitAsset();
+    if (m_suit.empty() || m_meshes == nullptr || suit == nullptr)
+    {
+        m_suitLook = look;
+        return;
+    }
+    DestroySuit(scene);
+    m_suitLook = look;
+    BuildSuit(scene, *m_meshes, *suit);
+    const bool lit = m_lampLit;
+    m_lampLit = false;
+    SetLampLit(scene, lit);
+    PushSuit(scene);
 }
 
 void PlayerBody::SetVisible(Scene& scene, bool visible)
@@ -3512,6 +3542,12 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
         float settleLift = 0.0f;
         if (!walking && m_flatness < 0.5f)
         {
+            if (m_onStand)
+            {
+                foot.plant = rest;
+                foot.holding = true;
+                foot.plantFacing = facing;
+            }
             if (!foot.holding)
             {
                 foot.plant = glm::vec3(foot.position.x, rest.y, foot.position.z);
@@ -3685,7 +3721,7 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
             const glm::vec3 knee{hip.x, view.renderPosition.y + kneeHeight, hip.z};
             const glm::vec3 toTarget{target.x - knee.x, 0.0f, target.z - knee.z};
             const float span = glm::length(toTarget);
-            if (span > 0.02f)
+            if (span > 0.02f && !m_onStand)
             {
                 const RayHit blocked = physics.RayCast(knee, toTarget / span, span + 0.10f);
                 if (blocked && blocked.distance < span)
@@ -3716,7 +3752,7 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
                 traceStart.y = over.position.y - 0.02f;
             }
         }
-        const RayHit hit = physics.RayCast(traceStart, glm::vec3(0.0f, -1.0f, 0.0f), 2.0f);
+        const RayHit hit = m_onStand ? RayHit{} : physics.RayCast(traceStart, glm::vec3(0.0f, -1.0f, 0.0f), 2.0f);
         // Clamped to what the character could actually have stepped onto. Without this a trace that
         // lands on top of something tall puts the foot up there while the player stands beside it.
         // Clamped both ways to what the character could actually have stepped onto or off. Without
@@ -4163,6 +4199,10 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
         m_placeLimbs = true;
     }
 
+    if (m_onStand)
+    {
+        m_bodyYaw = view.yaw; // (square on it, not turned at the hips as somebody looking round)
+    }
     UpdatePosture(state, view, playerConfig, dt);
     UpdateArms(state, view, physics, dt);
     UpdateLegs(state, view, playerConfig, physics, dt);
@@ -4177,6 +4217,15 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
         UpdateLadderLegs(state, m_ladderFade);
     }
     HandOff(dt);
+    if (m_onStand)
+    {
+        const glm::mat4 turn = glm::translate(glm::mat4(1.0f), view.renderPosition) *
+                               glm::mat4_cast(glm::angleAxis(m_standTurn, glm::vec3(0.0f, 1.0f, 0.0f))) * glm::translate(glm::mat4(1.0f), -view.renderPosition);
+        for (int i = 0; i < m_pose.Size(); ++i)
+        {
+            m_pose.OverwriteGlobal(static_cast<BoneIndex>(i), turn * m_pose.Global(static_cast<BoneIndex>(i)));
+        }
+    }
     PushToScene(scene);
     // One frame of placing rather than easing is all an arrival gets.
     m_placeLimbs = false;
@@ -4564,6 +4613,7 @@ void PlayerBody::BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& s
         m_suitBind[static_cast<size_t>(b)] = bind.Global(static_cast<BoneIndex>(b));
         m_suitInverseBind[static_cast<size_t>(b)] = glm::inverse(m_suitBind[static_cast<size_t>(b)]);
     }
+    WearSuitLook(m_suitLook);
     static int s_bodies = 0;
     const int self = s_bodies++;
     const std::string look = m_suitLook.Key();
@@ -4654,6 +4704,12 @@ void PlayerBody::PrintSuit(Scene& scene)
 
 bool PlayerBody::SuitPieceShown(const SuitPiece& piece) const
 {
+    // (The work clothes only without the suit, and all the rest only with it.)
+    constexpr int kClothes = 3;
+    if (piece.asset != nullptr && (piece.asset->atlas == kClothes) == m_suited)
+    {
+        return false;
+    }
     if (piece.asset == nullptr || piece.asset->upgrade.empty())
     {
         return true;

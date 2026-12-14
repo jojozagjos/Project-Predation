@@ -9,6 +9,8 @@
 #include "Game/Items/ItemAppearance.h"
 #include "Game/Items/ItemIcons.h"
 #include "Game/Items/Loadout.h"
+#include "Game/Player/Suit.h"
+#include "Game/Player/SuitChoice.h"
 #include "Engine/Audio/AudioEngine.h"
 #include "Engine/Audio/VoiceCapture.h"
 #include "Engine/Audio/VoiceCodec.h"
@@ -1248,7 +1250,9 @@ private:
         // the slot, b = the module, ArmouryRules::Modules) or taken out of one (a = the slot).
         BuyShip,
         InstallModule,
-        RemoveModule
+        RemoveModule,
+        // How this player has their suit made up (a = SuitChoice::Bits, the top bit in work clothes): WorldEventKind::Suits.
+        WearSuit
     };
     // --- Contracts, leads, the debrief and the ship's terminal (PredationGameContracts.cpp, Phase 4) ---
     void LoadContractRules();
@@ -2845,6 +2849,58 @@ private:
     glm::vec3 m_lastWadable{0.0f};
     // Burns from acid or lava not yet dealt, each player's: given out a few times a second, not every frame.
     std::unordered_map<uint8_t, float> m_liquidBurns;
+
+    // --- The suit (PredationGameSuit.cpp, Phase 9) ----------------------------------------------------------------------
+    // How each player has theirs made up: mine (kept in a setting), anybody's, and put on a body.
+    SuitChoice MySuit() const;
+    void SetMySuit(const SuitChoice& choice);
+    SuitChoice SuitOf(uint8_t player) const;
+    // Out of the work clothes a campaign begins in and into the suit, or back.
+    void PutSuitOn(bool on);
+    bool SuitWorn(uint8_t player) const;
+    std::map<std::string, int> SuitTiersOf(uint8_t player) const;
+    void DressBody(PlayerBody& body, uint8_t player);
+    // Mine told to everybody when it changes; somebody's, told to the host; and everybody's from it.
+    void UpdateSuitChoices();
+    void WearSuit(uint8_t player, uint32_t bits);
+    void BroadcastSuits(int player = -1);
+    void ApplySuitsEvent(const WorldEventMessage& event);
+    // The suit against the world: what a place throws at whoever is there, and everybody's suit stepped (the harm given out by whoever
+    // decides what hurts; on a client, only its own player's, for the visor and the sounds).
+    SuitConditions SuitConditionsAt(const glm::vec3& at) const;
+    SuitRatings SuitRatingsOf(uint8_t player) const;
+    void UpdateSuits(float dt);
+    void UpdateSuitSounds(float dt);
+    void ShowVisor(PostProcess::Settings& post, bool throughIt) const;
+    // The suit locker (PredationGameSuitLocker.cpp): the one aboard, its screen over a camera brought round to it, and the suit in it.
+    void BuildSuitLocker();
+    void OpenSuitLocker();
+    void CloseSuitLocker();
+    void UpdateSuitLocker(float dt);
+    void SuitLockerCamera(glm::mat4& view, glm::vec3& eye);
+    bool SuitLockerLamps(PunctualLight& key, PunctualLight& rim) const;
+    void DrawSuitLockerPanel();
+    void RegisterSuitLockerCommands();
+    bool LockerOpen() const { return m_loadoutOpen || m_suitLockerOpen; }
+    bool m_suitLockerOpen = false;
+    float m_suitLockerBlend = 0.0f; // the camera's way to it, nought to one
+    float m_suitLockerFov = 90.0f;
+    float m_suitTurn = 0.0f;        // how far round the suit has been turned, radians
+    bool m_suitTurnHeld = false;    // by the pointer
+    bool m_suitTurnFixed = false;   // held still where a command put it
+    SuitChoice m_suitDraft;
+    PlayerBody m_lockerSuit;
+    bool m_workClothes = false;
+    std::array<uint32_t, kMaxPlayers> m_suitBits{};
+    uint32_t m_suitTold = ~0u;
+    SessionMode m_suitToldTo = SessionMode::Offline;
+    std::map<uint8_t, SuitState> m_suits;
+    std::map<uint8_t, float> m_suitHarm; // harm owed, given out a few at a time
+    SuitConditions m_suitOutside;        // what is round this player now, and what it is doing to them
+    SuitHarm m_suitOut;
+    float m_suitHealthSeen = 100.0f; // a client's own health last time, to tear its suit when hurt
+    float m_suitHissIn = 0.0f;
+    float m_suitAlarmIn = 0.0f;
 };
 
 } // namespace pred

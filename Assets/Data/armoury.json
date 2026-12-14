@@ -91,12 +91,53 @@
       ]
     },
     {
-      "key": "lamp",
-      "name": "Lamp",
-      "blurb": "The suit's lamp: how bright and how far it throws, and how long a cell lasts in it.",
+      "key": "lamp_head",
+      "name": "Suit lamp",
+      "blurb": "The lamp on every helmet: how bright, how wide and how far it throws.",
       "tiers": [
-        {"cost": 800, "cargo": {"res_copper": 2}, "says": "A brighter lamp: a third brighter, reaching a third further."},
-        {"cost": 2200, "cargo": {"res_copper": 2, "res_crystal": 2}, "part": "servo_pack", "says": "A wider beam, and a cell lasts half as long again."}
+        {"cost": 800, "cargo": {"res_copper": 2}, "says": "A third brighter, reaching a third further."},
+        {"cost": 1800, "cargo": {"res_copper": 2, "res_crystal": 2}, "says": "A bigger lamp with a wider beam."},
+        {"cost": 3600, "cargo": {"res_copper": 3, "res_crystal": 3}, "part": "servo_pack", "says": "A second lamp on the other side of the helmet."}
+      ]
+    },
+    {
+      "key": "lamp_cell",
+      "name": "Suit cell",
+      "blurb": "The suit's power: how long a battery lasts in the lamp.",
+      "tiers": [
+        {"cost": 600, "cargo": {"res_copper": 2}, "says": "A battery lasts a quarter longer."},
+        {"cost": 1500, "cargo": {"res_copper": 3}, "says": "A cell on the pack: over half as long again."},
+        {"cost": 3000, "cargo": {"res_copper": 4, "res_rare_earth": 1}, "says": "A second cell: more than twice as long."}
+      ]
+    },
+    {
+      "key": "plating",
+      "name": "Suit plating",
+      "blurb": "Hard plates on every suit. Less of each hit gets through.",
+      "tiers": [
+        {"cost": 900, "cargo": {"res_iron": 4}, "says": "Shin and forearm guards: 6 percent off a hit."},
+        {"cost": 2200, "cargo": {"res_iron": 6}, "says": "Shoulders and upper arms: 12 percent off."},
+        {"cost": 4200, "cargo": {"res_iron": 8, "res_rare_earth": 2}, "part": "servo_pack", "says": "Chest and thighs: 18 percent off."}
+      ]
+    },
+    {
+      "key": "insulation",
+      "name": "Suit insulation",
+      "blurb": "Quilted panels on every suit, against the cold, the heat and some of the radiation.",
+      "tiers": [
+        {"cost": 700, "cargo": {"res_biomass": 2}, "says": "Cold and heat take a third longer to get in."},
+        {"cost": 1700, "cargo": {"res_biomass": 3, "res_ice": 2}, "says": "Nearly twice as long."},
+        {"cost": 3400, "cargo": {"res_biomass": 4, "res_rare_earth": 1}, "says": "Two and a half times as long."}
+      ]
+    },
+    {
+      "key": "seals",
+      "name": "Suit seals",
+      "blurb": "Locking rings and sealant: a torn suit loses less air, and closes sooner.",
+      "tiers": [
+        {"cost": 700, "cargo": {"res_copper": 1, "res_iron": 2}, "says": "Sealed wrists: smaller tears, closed a third sooner."},
+        {"cost": 1700, "cargo": {"res_copper": 2, "res_iron": 3}, "says": "Sealed boots: tears about half the size."},
+        {"cost": 3400, "cargo": {"res_copper": 3, "res_crystal": 1}, "part": "servo_pack", "says": "A sealed collar and a rebreather: closed in half the time."}
       ]
     },
     {

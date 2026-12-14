@@ -104,6 +104,13 @@ public:
         float underwater = 0.0f;
         // Water on the lens (0 to 1): drops bending what is behind them and running down -- coming up out of water, in rain.
         float wetLens = 0.0f;
+        // Through a helmet's visor (fs_post_final): the colour of its glass and how much of it there is, how dark its rim is at the very
+        // edge of the picture (0: no helmet on), and what is on the glass -- frost growing in from its edges, and its wearer's breath
+        // misting it (0 to 1 each).
+        glm::vec4 visorTint{1.0f, 1.0f, 1.0f, 0.0f};
+        float visorRim = 0.0f;
+        float visorFrost = 0.0f;
+        float visorMist = 0.0f;
         // At the surface of water, the eye neither in it nor out: its line across the picture (x the surface over the eye, yz its
         // slope across x and z, w 1 to draw it), the murk below it, and how far one sees in that.
         glm::vec4 waterline{0.0f};
@@ -191,6 +198,8 @@ private:
     bgfx::UniformHandle m_uMood = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFlip = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFire = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uVisor = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uVisorTint = BGFX_INVALID_HANDLE;
     bgfx::VertexBufferHandle m_triangle = BGFX_INVALID_HANDLE;
     bgfx::VertexLayout m_layout;
 

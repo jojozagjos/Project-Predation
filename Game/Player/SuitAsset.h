@@ -33,10 +33,13 @@ struct SuitPartAsset
     };
 
     std::string name;
-    int atlas = 0;       // 0: the gear's atlas (suit_gear_*), 1: the cloth's (suit_cloth_*)
+    // 0: the gear's atlas (suit_gear_*), 1: the cloth's (suit_cloth_*), 2: the suit locker's other parts' (suit_extra_*), 3: the work
+    // clothes worn without the suit (suit_clothes_*).
+    int atlas = 0;
     Finish finish = Finish::Plain;
     int bone = -1;       // the bone it rides (index into SuitAsset::bones); -1: skinned
-    std::string upgrade; // the upgrade whose tiers show it (empty: always)
+    // The upgrade whose tiers show it, or the part of the suit (SuitChoice) it is one kind of (empty: always).
+    std::string upgrade;
     int tierMin = 0;
     int tierMax = 99;
     // A patch the game prints on: "logo" (the company's mark), "name" (the wearer's), "number" (their crew number); empty: none.
@@ -65,7 +68,7 @@ struct SuitAsset
     bool Load(const std::string& path);
 };
 
-// The suit's colours (Phase 9: the company's issue until the suit locker changes them), by what each part is made of.
+// The suit's colours (Phase 9: the company's issue until the suit locker changes them -- SuitChoice), by what each part is made of.
 struct SuitLook
 {
     glm::vec3 cloth{0.25f, 0.26f, 0.27f};   // the suit's fabric
@@ -74,6 +77,9 @@ struct SuitLook
     glm::vec3 plate{0.2f, 0.22f, 0.25f};    // the hard plates and the helmet
     glm::vec3 plateDark{0.07f, 0.075f, 0.08f};
     glm::vec3 visor{0.03f, 0.022f, 0.008f};
+    // What is worked into the cloth: 0 plain, 1 two-tone (the sleeves and the lower legs in the plates' colour), 2 stripes round the arms
+    // and the thighs, 3 hazard banding there.
+    int pattern = 0;
 
     static SuitLook Issued() { return SuitLook{}; }
     // Short text that tells one look from another: for naming what is made for it.
@@ -89,6 +95,10 @@ MeshData SuitMesh(const SuitAsset& suit, const SuitPartAsset& part, const SuitLo
 // A part's material: its atlas's detail and normal maps (the cloth's detail in its colours' panels), lit or glass as it is finished.
 // A printed patch takes its print instead (SuitPrint), set by whoever knows what is printed.
 Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLibrary& textures);
+// The cloth's colours are a texture of their own for each look: kept while a body wears it, given back when the last one changes out
+// of it. (Told by each body as it is dressed and undressed.)
+void WearSuitLook(const SuitLook& look);
+void ShedSuitLook(const SuitLook& look, TextureLibrary& textures);
 
 // What a patch is printed with: the company's mark (print "logo"), or `text` (a name, a number), as stitched on a patch that wide for
 // its height. Made once for each.

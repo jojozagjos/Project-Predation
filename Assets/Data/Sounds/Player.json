@@ -267,5 +267,155 @@
         "gain": 0.7
       }
     ]
+  },
+  "suit_leak": {
+    "seconds": 0.9,
+    "variants": 3,
+    "vary": 0.05,
+    "room": 0,
+    "seed": 9361,
+    "layers": [
+      {
+        "source": "noise",
+        "color": "white",
+        "filter": "highpass",
+        "cutoff": 3600,
+        "q": 0.8,
+        "attack": 0.18,
+        "decay": 0.6,
+        "length": 0.88,
+        "gain": 0.55
+      },
+      {
+        "source": "noise",
+        "color": "pink",
+        "filter": "bandpass",
+        "cutoff": 1900,
+        "q": 1.4,
+        "attack": 0.2,
+        "decay": 0.5,
+        "length": 0.85,
+        "gain": 0.35
+      }
+    ]
+  },
+  "geiger": {
+    "seconds": 0.03,
+    "variants": 4,
+    "vary": 0.08,
+    "room": 0,
+    "seed": 9371,
+    "layers": [
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 3100,
+        "q": 3,
+        "decay": 0.0035,
+        "length": 0.015,
+        "gain": 1
+      },
+      {
+        "source": "noise",
+        "color": "white",
+        "filter": "highpass",
+        "cutoff": 2400,
+        "decay": 0.002,
+        "length": 0.008,
+        "gain": 0.4
+      }
+    ]
+  },
+  "suit_alarm": {
+    "seconds": 0.42,
+    "variants": 1,
+    "room": 0,
+    "seed": 9381,
+    "layers": [
+      {
+        "source": "sine",
+        "hz": 1480,
+        "attack": 0.004,
+        "decay": 0.09,
+        "length": 0.12,
+        "gain": 0.7
+      },
+      {
+        "source": "sine",
+        "hz": 1480,
+        "start": 0.17,
+        "attack": 0.004,
+        "decay": 0.09,
+        "length": 0.12,
+        "gain": 0.7
+      },
+      {
+        "source": "sine",
+        "hz": 2960,
+        "attack": 0.004,
+        "decay": 0.05,
+        "length": 0.1,
+        "gain": 0.12
+      }
+    ]
+  },
+  "suit_up": {
+    "seconds": 1.5,
+    "variants": 1,
+    "room": 0,
+    "seed": 9391,
+    "layers": [
+      {
+        "source": "noise",
+        "color": "pink",
+        "filter": "bandpass",
+        "cutoff": 1500,
+        "q": 0.7,
+        "attack": 0.1,
+        "decay": 0.25,
+        "length": 0.5,
+        "gain": 0.5
+      },
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 1700,
+        "q": 4,
+        "start": 0.55,
+        "decay": 0.02,
+        "length": 0.06,
+        "gain": 0.9
+      },
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 1500,
+        "q": 4,
+        "start": 0.74,
+        "decay": 0.02,
+        "length": 0.06,
+        "gain": 0.9
+      },
+      {
+        "source": "sine",
+        "hz": 130,
+        "hz_end": 80,
+        "start": 0.95,
+        "decay": 0.08,
+        "length": 0.2,
+        "gain": 0.8
+      },
+      {
+        "source": "noise",
+        "color": "white",
+        "filter": "highpass",
+        "cutoff": 3200,
+        "start": 1,
+        "attack": 0.05,
+        "decay": 0.25,
+        "length": 0.45,
+        "gain": 0.4
+      }
+    ]
   }
 }

@@ -173,6 +173,16 @@ void PredationGame::ApplyPlayerDamage(uint8_t player, float amount, uint8_t kill
         return; // clients never decide damage
     }
 
+    // A hit: what the suit's plates leave of it, and the suit torn by that. What the suit itself does to its wearer (no air, the cold,
+    // the heat, the dose), and what it is stood in, is neither.
+    const std::string_view why = cause != nullptr ? cause : "";
+    if (!Suit::IsExposure(cause) && why != "lava" && why != "acid" && why != "console")
+    {
+        const SuitRatings ratings = SuitRatingsOf(player);
+        amount *= ratings.hits;
+        Suit::Tear(m_suits[player], amount, ratings);
+    }
+
     float remaining = 0.0f;
     if (player == 0)
     {

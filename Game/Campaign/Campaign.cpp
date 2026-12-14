@@ -69,7 +69,7 @@ const std::set<std::string>& KnownKeys()
     static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "components",
                                              "upgrades", "colors",  "location",      "travel", "known",   "regionChanges",
                                              "log",     "nextLogId", "story",        "storyComplete", "cargo",     "stock",  "studied", "plan",
-                                             "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned"};
+                                             "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned", "suited"};
     return kKeys;
 }
 
@@ -176,6 +176,7 @@ nlohmann::json CampaignState::ToJson() const
     out["modules"] = modules;
     out["components"] = components;
     out["stock"] = stock;
+    out["suited"] = suited;
     out["studied"] = studied;
     out["upgrades"] = upgrades;
     out["colors"] = {{"primary", Vec3(colors.primary)}, {"secondary", Vec3(colors.secondary)}, {"accent", Vec3(colors.accent)}};
@@ -271,6 +272,14 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         state.studied = ReadMap<int>(json, "studied");
         state.stocked = json.contains("stock");
         state.upgrades = ReadMap<int>(json, "upgrades");
+        state.suited = json.value("suited", true);
+        // (The lamp's one upgrade, before its head and its cell were two: what was paid for kept.)
+        if (const auto lamp = state.upgrades.find("lamp"); lamp != state.upgrades.end())
+        {
+            state.upgrades["lamp_head"] = std::max(state.Upgrade("lamp_head"), lamp->second);
+            state.upgrades["lamp_cell"] = std::max(state.Upgrade("lamp_cell"), lamp->second > 1 ? 2 : 0);
+            state.upgrades.erase("lamp");
+        }
         if (const auto colors = json.find("colors"); colors != json.end() && colors->is_object())
         {
             state.colors.primary = ReadVec3(*colors, "primary", state.colors.primary);

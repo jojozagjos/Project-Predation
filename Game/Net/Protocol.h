@@ -24,7 +24,7 @@ namespace pred
 
 // Bumped whenever the wire changes shape. Two ends that disagree are refused at the door rather
 // than left to misread each other, which is what a wire mismatch actually looks like from inside.
-inline constexpr uint16_t kProtocolVersion = 62; // (62: the ship's seats sat in -- FIX 968)
+inline constexpr uint16_t kProtocolVersion = 63; // (63: how everybody has their suit made up -- FIX 969)
 // How many bits name a message type. Five, so there is room to add one.
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -166,6 +166,8 @@ enum class WorldEventKind : uint8_t
     // A shuttle's back door (`index`: the hangar's 0, the site's 1): wanted shut (`flag`), and -- put there at once (`flag2`: a
     // cinematic's, or somebody joining) -- how far along its doors stand (`amount`, Shuttle::kDoorsClip).
     ShuttleDoors,
+    // How everybody has their suit made up (`packed`: a word a player -- SuitChoice::Bits, the top bit set in work clothes).
+    Suits,
     Count
 };
 

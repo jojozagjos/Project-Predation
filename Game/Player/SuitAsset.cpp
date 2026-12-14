@@ -9,6 +9,7 @@
 #include <glm/common.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -216,6 +217,7 @@ std::string SuitLook::Key() const
                       static_cast<int>(colour.b * 255.0f));
         key += hex;
     }
+    key += static_cast<char>('0' + std::clamp(pattern, 0, 9));
     return key;
 }
 
@@ -264,6 +266,11 @@ glm::vec3 RoleColour(const std::string& role, const SuitLook& look)
     {
         return look.accent;
     }
+    // (The work clothes' coverall: the crew member's own cloth, a little darker.)
+    if (role == "Overall")
+    {
+        return look.cloth * 0.75f;
+    }
     if (role == "Visor")
     {
         return look.visor;
@@ -279,8 +286,153 @@ uint32_t Pack(const glm::vec3& colour, uint8_t alpha)
     return channel(colour.r) | (channel(colour.g) << 8) | (channel(colour.b) << 16) | (static_cast<uint32_t>(alpha) << 24);
 }
 
-// The cloth's colour texture for a look: its panel mask (red: the dark panels, green: the accent lines) coloured, times its detail
-// (the weave's light and dark, the folds' shade).
+// The cloth's two maps, read once: every look's texture is made from them.
+struct ClothMaps
+{
+    ImageData mask;
+    ImageData detail;
+    bool ok = false;
+};
+const ClothMaps& TheClothMaps()
+{
+    static const ClothMaps maps = []
+    {
+        ClothMaps read;
+        const std::filesystem::path folder = Paths::AssetsRoot() / "Textures" / "suit";
+        read.ok = LoadImageFile((folder / "suit_cloth_panel.png").string(), read.mask) && LoadImageFile((folder / "suit_cloth_d.png").string(), read.detail) &&
+                  read.mask.width == read.detail.width && read.mask.height == read.detail.height;
+        return read;
+    }();
+    return maps;
+}
+
+// What a pattern puts on the cloth at each point of its texture: 0 nothing, 85 the plates' colour, 170 the trim's, 255 the dark. Worked
+// out from where on the suit that point is -- how far along an arm or a leg -- by going over the cloth's triangles in the texture. Kept.
+enum class PatternInk : uint8_t
+{
+    None = 0,
+    Second,
+    Trim,
+    Dark
+};
+PatternInk PatternAt(int pattern, const glm::vec3& at, bool arm, const SuitAsset& suit)
+{
+    // Along the limb from the shoulder or the hip, in the pose it was modelled in.
+    const float side = at.x < 0.0f ? -1.0f : 1.0f;
+    const float turn = glm::radians(arm ? suit.armDegrees : suit.legDegrees);
+    const glm::vec3 from = arm ? glm::vec3(side * 0.207f, 1.472f, 0.0f) : glm::vec3(side * 0.099f, 0.954f, 0.0f);
+    const float along = glm::dot(at - from, glm::vec3(side * std::sin(turn), -std::cos(turn), 0.0f));
+    const auto within = [&](float a, float b) { return along >= a && along < b; };
+    switch (pattern)
+    {
+    case 1: // two-tone: the sleeves, and the legs below the knee
+        return along > (arm ? 0.035f : 0.45f) ? PatternInk::Second : PatternInk::None;
+    case 2: // stripes: a pair round each
+        if (arm ? within(0.12f, 0.15f) || within(0.168f, 0.183f) : within(0.2f, 0.24f) || within(0.262f, 0.281f))
+        {
+            return PatternInk::Trim;
+        }
+        return PatternInk::None;
+    case 3: // hazard banding: slanting bars of the trim on the dark
+        if (arm ? within(0.1f, 0.18f) : within(0.18f, 0.28f))
+        {
+            const float slant = (along + at.z * 0.9f) / 0.055f;
+            return slant - std::floor(slant) < 0.5f ? PatternInk::Trim : PatternInk::Dark;
+        }
+        return PatternInk::None;
+    default: return PatternInk::None;
+    }
+}
+
+const std::vector<PatternInk>& PatternMap(int pattern, int width, int height)
+{
+    static std::map<int, std::vector<PatternInk>> made;
+    std::vector<PatternInk>& map = made[pattern];
+    const SuitAsset* suit = SharedSuitAsset();
+    if (!map.empty() || suit == nullptr)
+    {
+        return map;
+    }
+    map.assign(static_cast<size_t>(width) * static_cast<size_t>(height), PatternInk::None);
+    std::vector<bool> armBone(suit->bones.size(), false);
+    std::vector<bool> legBone(suit->bones.size(), false);
+    for (size_t b = 0; b < suit->bones.size(); ++b)
+    {
+        armBone[b] = suit->bones[b].find("_arm_") != std::string::npos || suit->bones[b].rfind("hand_", 0) == 0 || suit->bones[b].rfind("shoulder_", 0) == 0;
+        legBone[b] = suit->bones[b].find("_leg_") != std::string::npos || suit->bones[b].rfind("foot_", 0) == 0;
+    }
+    for (const SuitPartAsset& part : suit->parts)
+    {
+        if (part.atlas != 1)
+        {
+            continue;
+        }
+        const auto share = [&](uint32_t v, const std::vector<bool>& bones)
+        {
+            if (part.weights.empty())
+            {
+                return part.bone >= 0 && bones[static_cast<size_t>(part.bone)] ? 1.0f : 0.0f;
+            }
+            float sum = 0.0f;
+            for (int k = 0; k < 4; ++k)
+            {
+                sum += bones[part.weights[v].bone[static_cast<size_t>(k)]] ? part.weights[v].weight[static_cast<size_t>(k)] : 0.0f;
+            }
+            return sum;
+        };
+        for (size_t t = 0; t + 2 < part.mesh.indices.size(); t += 3)
+        {
+            glm::vec2 uv[3];
+            glm::vec3 at[3];
+            float arm = 0.0f;
+            float leg = 0.0f;
+            for (int k = 0; k < 3; ++k)
+            {
+                const uint32_t v = part.mesh.indices[t + static_cast<size_t>(k)];
+                uv[k] = part.mesh.vertices[v].uv * glm::vec2(static_cast<float>(width), static_cast<float>(height));
+                at[k] = part.mesh.vertices[v].position;
+                arm = std::max(arm, share(v, armBone));
+                leg = std::max(leg, share(v, legBone));
+            }
+            if (std::max(arm, leg) < 0.15f)
+            {
+                continue;
+            }
+            const float area = (uv[1].x - uv[0].x) * (uv[2].y - uv[0].y) - (uv[2].x - uv[0].x) * (uv[1].y - uv[0].y);
+            if (std::abs(area) < 1e-6f)
+            {
+                continue;
+            }
+            // (A few pixels past its edges, so no seam shows the plain cloth.)
+            constexpr float kPast = 3.0f;
+            const int x0 = std::max(static_cast<int>(std::floor(std::min({uv[0].x, uv[1].x, uv[2].x}) - kPast)), 0);
+            const int x1 = std::min(static_cast<int>(std::ceil(std::max({uv[0].x, uv[1].x, uv[2].x}) + kPast)), width - 1);
+            const int y0 = std::max(static_cast<int>(std::floor(std::min({uv[0].y, uv[1].y, uv[2].y}) - kPast)), 0);
+            const int y1 = std::min(static_cast<int>(std::ceil(std::max({uv[0].y, uv[1].y, uv[2].y}) + kPast)), height - 1);
+            const float slack = kPast * std::max({glm::length(uv[1] - uv[0]), glm::length(uv[2] - uv[1]), glm::length(uv[0] - uv[2])}) / std::abs(area);
+            for (int y = y0; y <= y1; ++y)
+            {
+                for (int x = x0; x <= x1; ++x)
+                {
+                    const glm::vec2 p{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f};
+                    const float b = ((p.x - uv[0].x) * (uv[2].y - uv[0].y) - (uv[2].x - uv[0].x) * (p.y - uv[0].y)) / area;
+                    const float c = ((uv[1].x - uv[0].x) * (p.y - uv[0].y) - (p.x - uv[0].x) * (uv[1].y - uv[0].y)) / area;
+                    const float a = 1.0f - b - c;
+                    const bool inside = a >= 0.0f && b >= 0.0f && c >= 0.0f;
+                    PatternInk& ink = map[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
+                    if (inside || (a >= -slack && b >= -slack && c >= -slack && ink == PatternInk::None))
+                    {
+                        ink = PatternAt(pattern, at[0] * a + at[1] * b + at[2] * c, arm >= leg, *suit);
+                    }
+                }
+            }
+        }
+    }
+    return map;
+}
+
+// The cloth's colour texture for a look: its panel mask (red: the dark panels, green: the accent lines) coloured, over the pattern, times
+// its detail (the weave's light and dark, the folds' shade).
 TextureHandle ClothColour(const SuitLook& look, TextureLibrary& textures)
 {
     const std::string name = "suit_cloth_colour_" + look.Key();
@@ -288,24 +440,46 @@ TextureHandle ClothColour(const SuitLook& look, TextureLibrary& textures)
     {
         return made;
     }
-    const std::filesystem::path folder = Paths::AssetsRoot() / "Textures" / "suit";
-    ImageData mask;
-    ImageData detail;
-    if (!LoadImageFile((folder / "suit_cloth_panel.png").string(), mask) || !LoadImageFile((folder / "suit_cloth_d.png").string(), detail) ||
-        mask.width != detail.width || mask.height != detail.height)
+    const ClothMaps& maps = TheClothMaps();
+    const ImageData& mask = maps.mask;
+    const ImageData& detail = maps.detail;
+    if (!maps.ok)
     {
         PRED_LOG_WARN(Asset, "Suit: the cloth's panel or detail map is missing or does not match the other");
         return TextureHandle{};
     }
-    // (The colours are linear and the detail was saved as gamma; the texture is read as gamma: worked in linear, put back.)
-    const auto decode = [](uint8_t value) { return std::pow(static_cast<float>(value) / 255.0f, 2.2f); };
-    const auto encode = [](float linear) { return static_cast<uint8_t>(std::clamp(std::pow(std::max(linear, 0.0f), 1.0f / 2.2f), 0.0f, 1.0f) * 255.0f + 0.5f); };
+    // (The colours are linear and the detail was saved as gamma; the texture is read as gamma: worked in linear, put back. Both by
+    // table: four million points, made again each time a colour is tried on at the suit locker.)
+    static const std::array<float, 256> kDecode = []
+    {
+        std::array<float, 256> table{};
+        for (size_t i = 0; i < table.size(); ++i)
+        {
+            table[i] = std::pow(static_cast<float>(i) / 255.0f, 2.2f);
+        }
+        return table;
+    }();
+    static const std::array<uint8_t, 4096> kEncode = []
+    {
+        std::array<uint8_t, 4096> table{};
+        for (size_t i = 0; i < table.size(); ++i)
+        {
+            table[i] = static_cast<uint8_t>(std::pow(static_cast<float>(i) / 4095.0f, 1.0f / 2.2f) * 255.0f + 0.5f);
+        }
+        return table;
+    }();
+    const auto decode = [](uint8_t value) { return kDecode[value]; };
+    const auto encode = [](float linear) { return kEncode[static_cast<size_t>(std::clamp(linear, 0.0f, 1.0f) * 4095.0f + 0.5f)]; };
+    static const std::vector<PatternInk> kPlain;
+    const std::vector<PatternInk>& pattern = look.pattern > 0 ? PatternMap(look.pattern, mask.width, mask.height) : kPlain;
     ImageData image = mask;
     for (size_t p = 0; p + 3 < image.pixels.size(); p += 4)
     {
         const float dark = static_cast<float>(mask.pixels[p]) / 255.0f;
         const float accent = static_cast<float>(mask.pixels[p + 1]) / 255.0f;
-        const glm::vec3 colour = glm::mix(glm::mix(look.cloth, look.panel, dark), look.accent, accent) * decode(detail.pixels[p]);
+        const PatternInk ink = pattern.empty() ? PatternInk::None : pattern[p / 4];
+        const glm::vec3& cloth = ink == PatternInk::Second ? look.plate : ink == PatternInk::Trim ? look.accent : ink == PatternInk::Dark ? look.panel : look.cloth;
+        const glm::vec3 colour = glm::mix(glm::mix(cloth, look.panel, dark), look.accent, accent) * decode(detail.pixels[p]);
         image.pixels[p] = encode(colour.r);
         image.pixels[p + 1] = encode(colour.g);
         image.pixels[p + 2] = encode(colour.b);
@@ -355,7 +529,8 @@ Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLi
         return material;
     }
     const std::filesystem::path folder = Paths::AssetsRoot() / "Textures" / "suit";
-    const std::string atlas = part.atlas == 1 ? "suit_cloth" : "suit_gear";
+    static constexpr const char* kAtlases[] = {"suit_gear", "suit_cloth", "suit_extra", "suit_clothes"};
+    const std::string atlas = kAtlases[std::clamp(part.atlas, 0, 3)];
     material.baseColorTexture = part.atlas == 1 ? ClothColour(look, textures)
                                                 : textures.LoadSurfaceMap((folder / (atlas + "_d.png")).string(), atlas + "_d");
     material.normalTexture = textures.LoadSurfaceMap((folder / (atlas + "_n.png")).string(), atlas + "_n");
@@ -366,6 +541,35 @@ Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLi
         material.metallic = 0.6f;
     }
     return material;
+}
+
+namespace
+{
+std::map<std::string, int>& LooksWorn()
+{
+    static std::map<std::string, int> worn;
+    return worn;
+}
+} // namespace
+
+void WearSuitLook(const SuitLook& look)
+{
+    ++LooksWorn()[look.Key()];
+}
+
+void ShedSuitLook(const SuitLook& look, TextureLibrary& textures)
+{
+    const std::string key = look.Key();
+    const auto found = LooksWorn().find(key);
+    if (found != LooksWorn().end() && --found->second <= 0)
+    {
+        LooksWorn().erase(found);
+        // (The company's issue kept: it is what everybody starts in.)
+        if (key != SuitLook::Issued().Key())
+        {
+            textures.Release(textures.Find("suit_cloth_colour_" + key));
+        }
+    }
 }
 
 TextureHandle SuitPrint(const std::string& print, const std::string& text, float aspect, TextureLibrary& textures)

@@ -217,6 +217,9 @@ CVar<std::string> cv_lastAddress{"net.last_address", "127.0.0.1", "Address the j
 CVar<int> cv_lastPort{"net.last_port", kDefaultPort, "Port the join box opens with", CVarFlags::Archive};
 CVar<std::string> cv_playerName{"net.name", "operator", "What other players see you called",
                                 CVarFlags::Archive};
+// How this player's suit is made up (SuitChoice::Bits), as they left it at the suit locker.
+CVar<int> cv_suit{"player.suit", static_cast<int>(SuitChoice{}.Bits()), "How your suit is made up: set at the suit locker", CVarFlags::Archive};
+CVar<bool> cv_visor{"hud.visor", true, "See through the helmet's visor: its tint and its rim at the edge of the view", CVarFlags::Archive};
 // On by default: a four-player extraction game where rounds pass through your team is a different
 // game, and a quieter one.
 CVar<bool> cv_friendlyFire{"game.friendly_fire", true, "Rounds hurt other players", CVarFlags::Archive};
@@ -312,6 +315,11 @@ float GetSettingFloat(const char* name, float fallback)
 void SetSetting(const char* name, const std::string& value)
 {
     CVarRegistry::Instance().Set(name, value);
+}
+
+float Random01()
+{
+    return static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX);
 }
 
 LobbyClient::Settings LobbySettings()

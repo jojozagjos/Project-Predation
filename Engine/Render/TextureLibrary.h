@@ -83,6 +83,9 @@ public:
     // One that is drawn into again and again -- a screen on a device -- and what is drawn into it now.
     TextureHandle CreateDynamic(int width, int height, const std::string& name);
     void Update(TextureHandle handle, const ImageData& image);
+    // One no longer wanted -- made for something that has changed, a suit's cloth in another colour -- given back. Anything still
+    // drawn with it is drawn white. (The white and flat ones every material falls back on are never given back.)
+    void Release(TextureHandle handle);
 
     bgfx::TextureHandle Get(TextureHandle handle) const;
     size_t Count() const { return m_textures.size(); }

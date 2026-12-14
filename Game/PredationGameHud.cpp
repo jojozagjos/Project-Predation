@@ -382,10 +382,42 @@ void PredationGame::DrawCondition()
         const ImU32 torchColour = m_torchCharge > 0.2f ? IM_COL32(215, 200, 130, 200) : IM_COL32(215, 120, 80, 225);
         bar(next(), m_torchCharge, torchColour);
     }
+    // The suit's readings while something is wrong (Suit), each with what it is beside it: its air, torn or short; how far the cold or
+    // the heat has got into it; the radiation it has let through.
+    const auto found = m_suits.find(LocalPlayerId());
+    if (found != m_suits.end() && state.alive)
+    {
+        const SuitState& suit = found->second;
+        const auto reading = [&](const char* text, float fill, ImU32 colour)
+        {
+            const float at = next();
+            bar(at, fill, colour);
+            draw->AddText({left + kWidth + 8.0f, at - 4.0f}, colour, text);
+        };
+        const ImU32 bad = IM_COL32(215, 110, 90, 230);
+        if (suit.air < 0.999f || (suit.breach > 0.04f && !m_suitOutside.breathable && !m_suitOutside.sheltered))
+        {
+            reading("AIR", suit.air, suit.air > 0.4f ? IM_COL32(150, 200, 220, 210) : bad);
+        }
+        if (std::abs(suit.warmth) > 0.5f)
+        {
+            reading(suit.warmth < 0.0f ? "COLD" : "HEAT", std::abs(suit.warmth), std::abs(suit.warmth) > 0.8f ? bad : suit.warmth < 0.0f ? IM_COL32(130, 170, 230, 215) : IM_COL32(230, 150, 90, 215));
+        }
+        if (suit.dose > 0.15f)
+        {
+            reading("DOSE", suit.dose, suit.dose < 0.6f ? IM_COL32(190, 210, 110, 210) : bad);
+        }
+    }
 }
 
 void PredationGame::DrawHud()
 {
+    // At the suit locker, only its own screen.
+    if (m_suitLockerOpen)
+    {
+        DrawSuitLockerPanel();
+        return;
+    }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 centre{viewport->Pos.x + viewport->Size.x * 0.5f,
                         viewport->Pos.y + viewport->Size.y * 0.5f};
@@ -552,7 +584,7 @@ void PredationGame::DrawHud()
     const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
     // Nothing in the middle of the view from inside a locker: it is the slits you are looking at.
     // Nor over a panel that is open.
-    const std::string prompt = m_hidingSpot >= 0 || m_loadoutOpen || m_mapOpen || m_inventoryOpen || m_paused || m_settingsOpen || CinematicFilmed() || DeviceOpen()
+    const std::string prompt = m_hidingSpot >= 0 || LockerOpen() || m_mapOpen || m_inventoryOpen || m_paused || m_settingsOpen || CinematicFilmed() || DeviceOpen()
                                    ? std::string()
                                    : focus.prompt;
     if (!prompt.empty())

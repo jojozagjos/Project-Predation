@@ -607,6 +607,13 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.packed[0], 32);
         break;
 
+    case WorldEventKind::Suits:
+        for (size_t player = 0; player < kMaxPlayers; ++player)
+        {
+            writer.WriteBits(message.packed[player], 32);
+        }
+        break;
+
     case WorldEventKind::ShuttleDoors:
         writer.WriteBits(message.index & 0x1u, 1);
         writer.WriteBits(message.flag ? 1u : 0u, 1);
@@ -862,6 +869,13 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
 
     case WorldEventKind::Seats:
         out.packed[0] = reader.ReadBits(32);
+        break;
+
+    case WorldEventKind::Suits:
+        for (size_t player = 0; player < kMaxPlayers; ++player)
+        {
+            out.packed[player] = reader.ReadBits(32);
+        }
         break;
 
     case WorldEventKind::ShuttleDoors:

@@ -278,6 +278,9 @@ public:
     float SpawnYaw() const;
     // The middle of the loadout locker's screen, in the gear room, turned to face the room.
     CinePose LoadoutLocker() const;
+    // Where the suit locker stands (Assets/Models/Source/Ships/suit_locker.py): its back to a wall, its front along the pose's +z.
+    CinePose SuitLocker() const;
+    const std::vector<BodyHandle>& SuitLockerBodies() const { return m_suitLockerBodies; }
     // Where the navigation console stands (the deployment console, without a campaign), facing where people stand at it.
     CinePose BriefingConsole() const;
     // The ship's lesser screens, each showing one thing (the game draws them, PredationGameShipPanels): where it is -- its
@@ -378,6 +381,8 @@ private:
     // What is in the rooms (FittingsModel), and its solid boxes.
     VehicleProp m_fittings;
     std::vector<BodyHandle> m_fittingBodies;
+    VehicleProp m_suitLocker;
+    std::vector<BodyHandle> m_suitLockerBodies;
     std::vector<Chair> m_chairs;
     int m_chairsMade = 0;
     void BuildFittings(Scene& scene, MeshLibrary& meshes);

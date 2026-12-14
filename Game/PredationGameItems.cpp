@@ -64,8 +64,9 @@ void PredationGame::UpdateItemUse(float dt)
     // The torch runs its cell down while it is on, and goes out when it is flat.
     if (m_torchOn && alive)
     {
-        // (A cell lasts half as long again with the Lamp upgrade's second tier.)
-        const float lasts = cv_torchMinutes.Get() * 60.0f * (m_campaignOpen && m_campaign.Upgrade("lamp") > 1 ? 1.5f : 1.0f);
+        // (Longer with each cell canister fitted to the suit's pack.)
+        constexpr float kLasts[] = {1.0f, 1.25f, 1.6f, 2.2f};
+        const float lasts = cv_torchMinutes.Get() * 60.0f * kLasts[std::clamp(m_campaignOpen ? m_campaign.Upgrade("lamp_cell") : 0, 0, 3)];
         m_torchCharge = std::max(m_torchCharge - dt / std::max(lasts, 1.0f), 0.0f);
         if (m_torchCharge <= 0.0f)
         {
@@ -171,7 +172,7 @@ void PredationGame::UpdateItemUse(float dt)
     // A lit flare is carried held up in front, the way anybody carries a light.
     m_body.SetHeldItemMotion(m_flareBurn > 0.0f ? glm::vec3(-0.05f, 0.15f, 0.06f) : glm::vec3(0.0f),
                              m_flareBurn > 0.0f ? glm::vec3(-20.0f, 0.0f, 0.0f) : glm::vec3(0.0f));
-    const bool pressed = m_app->GetInput().WasActionPressed("fire") && !m_paused && !m_inventoryOpen && !m_loadoutOpen &&
+    const bool pressed = m_app->GetInput().WasActionPressed("fire") && !m_paused && !m_inventoryOpen && !LockerOpen() &&
                          !ImGui::GetIO().WantCaptureMouse && !m_app->IsConsoleOpen() && !CinematicHoldsPlayers();
     if (pressed && alive && held != nullptr && held->use.kind != ItemUseKind::None && !m_weapon.HasWeapon() &&
         m_hidingSpot < 0 && !m_body.ArmsAreClimbing())

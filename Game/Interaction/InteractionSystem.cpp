@@ -48,6 +48,8 @@ const char* InteractionKindName(InteractionKind kind)
         return "seat";
     case InteractionKind::ShuttleDoor:
         return "shuttle door";
+    case InteractionKind::SuitLocker:
+        return "suit locker";
 
     case InteractionKind::Generic:
     default:

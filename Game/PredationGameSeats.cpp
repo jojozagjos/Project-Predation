@@ -214,9 +214,9 @@ bool PredationGame::PerformSeatInteraction(int payload, uint8_t player)
         SeatPlayer(player, -1);
         return true;
     }
-    if (SitterIn(seat) != kNoSeat)
+    if (SitterIn(seat) != kNoSeat || (seat < kChairs && !SuitWorn(player)))
     {
-        return false; // (somebody else's)
+        return false; // (somebody else's; or going out in no suit)
     }
     SeatPlayer(player, seat);
     return true;
@@ -398,6 +398,8 @@ void PredationGame::UpdateSeats(float dt)
             {
                 const bool free = SitterIn(static_cast<int>(seat)) == kNoSeat;
                 interactable->enabled = free && m_mySeat < 0;
+                // (Nobody goes down to a site in work clothes.)
+                interactable->verb = SuitWorn(LocalPlayerId()) ? "Sit" : "Suit needed";
             }
         }
     }

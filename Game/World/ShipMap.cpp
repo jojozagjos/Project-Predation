@@ -722,6 +722,12 @@ void ShipMap::ClearFittings(Scene& scene)
         m_physics->DestroyBody(body);
     }
     m_fittingBodies.clear();
+    m_suitLocker.Clear(scene, nullptr);
+    for (const BodyHandle body : m_suitLockerBodies)
+    {
+        m_physics->DestroyBody(body);
+    }
+    m_suitLockerBodies.clear();
 }
 
 void ShipMap::BuildFittings(Scene& scene, MeshLibrary& meshes)
@@ -745,19 +751,30 @@ void ShipMap::BuildFittings(Scene& scene, MeshLibrary& meshes)
     const auto model = std::make_shared<ModelAsset>(FittingsModel(m_look));
     m_fittings.SetMerged(true);
     m_fittings.Build(scene, meshes, nullptr, model, Pose(glm::vec3(0.0f)), 0, "ship_fittings_");
-    for (const ModelPart& part : model->parts)
+    const auto makeSolid = [&](const ModelAsset& from, const CinePose& at, std::vector<BodyHandle>& bodies)
     {
-        if (part.name.rfind("solid_", 0) != 0 || part.shape != PartShape::Mesh || part.mesh.vertices.empty())
+        for (const ModelPart& part : from.parts)
         {
-            continue;
+            if (part.name.rfind("solid_", 0) != 0 || part.shape != PartShape::Mesh || part.mesh.vertices.empty())
+            {
+                continue;
+            }
+            const AABB box = part.mesh.ComputeBounds();
+            Transform where;
+            where.position = at.Apply((box.min + box.max) * 0.5f);
+            where.rotation = at.rotation;
+            const BodyHandle body = m_physics->CreateBox(glm::max((box.max - box.min) * 0.5f, glm::vec3(0.005f)), where, BodyMotion::Static);
+            m_physics->SetOverlapGroup(body, m_group);
+            m_physics->SetTag(body, Surfaces::StepOfSet("", true));
+            bodies.push_back(body);
         }
-        const AABB box = part.mesh.ComputeBounds();
-        const BodyHandle body = m_physics->CreateBox(glm::max((box.max - box.min) * 0.5f, glm::vec3(0.005f)), At((box.min + box.max) * 0.5f),
-                                                     BodyMotion::Static);
-        m_physics->SetOverlapGroup(body, m_group);
-        m_physics->SetTag(body, Surfaces::StepOfSet("", true));
-        m_fittingBodies.push_back(body);
-    }
+    };
+    makeSolid(*model, Pose(glm::vec3(0.0f)), m_fittingBodies);
+    // The suit locker (Phase 9): the same in every ship, stood where hers has its place.
+    const auto locker = std::make_shared<ModelAsset>(*ShipModel("suit_locker"));
+    m_suitLocker.SetMerged(true);
+    m_suitLocker.Build(scene, meshes, nullptr, locker, SuitLocker(), 0, "ship_suit_locker_");
+    makeSolid(*locker, SuitLocker(), m_suitLockerBodies);
 }
 
 ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
@@ -1837,8 +1854,8 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
     if (layout == nullptr)
     {
         m_placements.lockers.push_back({ToWorld({2.1f, kDeck, kGearBack - 0.47f}), 0.0f});
-        m_placements.ammoCrates.push_back({ToWorld({1.45f, kDeck, -2.75f}), 0.0f});
-        m_placements.ammoCrates.push_back({ToWorld({2.25f, kDeck, -2.75f}), 0.0f});
+        m_placements.ammoCrates.push_back({ToWorld({1.28f, kDeck, -2.45f}), glm::radians(-90.0f)});
+        m_placements.ammoCrates.push_back({ToWorld({1.28f, kDeck, 0.35f}), glm::radians(-90.0f)});
     }
     else
     {
@@ -2504,6 +2521,11 @@ CinePose ShipMap::LoadoutLocker() const
 {
     // The middle of its screen, on its face, turned to look out into the gear room (-x), across from the room's door.
     return Fitting("loadout_screen");
+}
+
+CinePose ShipMap::SuitLocker() const
+{
+    return Fitting("suit_locker");
 }
 
 bool ShipMap::Aboard(const glm::vec3& point)

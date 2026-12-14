@@ -162,6 +162,8 @@ extern std::string g_stunOverride;
 extern CVar<std::string> cv_lastAddress;
 extern CVar<int> cv_lastPort;
 extern CVar<std::string> cv_playerName;
+extern CVar<int> cv_suit;
+extern CVar<bool> cv_visor;
 extern CVar<bool> cv_friendlyFire;
 extern CVar<float> cv_respawnSeconds;
 extern CVar<bool> cv_showGrid;
@@ -234,6 +236,9 @@ LobbyClient::Settings LobbySettings();
 // its outside address, there is another router beyond it -- usually the provider's -- and nobody on the
 // internet can reach this machine by that address, whatever is opened here.
 bool IsInsideAddress(const std::string& address);
+
+// Somewhere from 0 to 1: for what is only heard and seen, never for anything that must be the same on every machine.
+float Random01();
 
 inline const ImVec4 kWarning{0.90f, 0.55f, 0.35f, 1.0f};
 inline const ImVec4 kCodeColour{0.70f, 0.95f, 0.75f, 1.0f};

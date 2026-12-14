@@ -202,6 +202,9 @@ struct CampaignState
     // "ammo:<weapon item key>". Not yet set in a campaign begun before there was one (`stocked` false): it is given a new one's.
     std::map<std::string, int> stock;
     bool stocked = false;
+    // Whether the crew have put their suits on yet: a new one begins in work clothes, the suits in their locker. (One begun before there
+    // were any: suited.)
+    bool suited = true;
     // Research (Phase 8, FIX 739): the kinds of sample studied (a unit out of the hold each time), by resource key, and how many of
     // each -- once one has been, the charts show which worlds it is found on.
     std::map<std::string, int> studied;

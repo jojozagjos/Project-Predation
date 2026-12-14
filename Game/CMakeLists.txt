@@ -35,6 +35,8 @@ set(PRED_GAME_SOURCES
     PredationGameBriefing.cpp
     PredationGameShipPanels.cpp
     PredationGameLoadout.cpp
+    PredationGameSuit.cpp
+    PredationGameSuitLocker.cpp
     PredationGameDevices.cpp
     PredationGameCampaign.cpp
     PredationGameMap.cpp
@@ -90,6 +92,10 @@ set(PRED_GAME_SOURCES
     Player/PlayerBody.cpp
     Player/SuitAsset.h
     Player/SuitAsset.cpp
+    Player/SuitChoice.h
+    Player/SuitChoice.cpp
+    Player/Suit.h
+    Player/Suit.cpp
 
     Interaction/Interactable.h
     Interaction/InteractionSystem.h

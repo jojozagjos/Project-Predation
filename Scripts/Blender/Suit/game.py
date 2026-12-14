@@ -20,9 +20,9 @@ BONES = ["pelvis", "spine", "chest", "neck", "head",
          "shoulder_right", "upper_arm_right", "lower_arm_right", "hand_right",
          "upper_leg_left", "lower_leg_left", "foot_left",
          "upper_leg_right", "lower_leg_right", "foot_right"]
-ROLES = ["SuitCloth", "HardShell", "HardDark", "HardAccent", "Tank", "Rubber", "BootSole", "Strap", "Pad", "Glove", "Fitting", "Visor", "LampLens", "Hose", "Patch"]
+ROLES = ["SuitCloth", "HardShell", "HardDark", "HardAccent", "Tank", "Rubber", "BootSole", "Strap", "Pad", "Glove", "Fitting", "Visor", "LampLens", "Hose", "Patch", "Overall"]
 ROUGH = {"SuitCloth": 0.88, "HardShell": 0.4, "HardDark": 0.45, "HardAccent": 0.45, "Tank": 0.5, "Rubber": 0.7, "BootSole": 0.9, "Strap": 0.6, "Pad": 0.55,
-         "Glove": 0.75, "Fitting": 0.35, "Visor": 0.03, "LampLens": 0.1, "Hose": 0.7, "Patch": 0.8}
+         "Glove": 0.75, "Fitting": 0.35, "Visor": 0.03, "LampLens": 0.1, "Hose": 0.7, "Patch": 0.8, "Overall": 0.9}
 # How a piece's surface is finished, past its role's colour: 1 lit (the lamp's lens), 2 glass (the visor).
 FINISH = {"LampLens": 1, "Visor": 2}
 ATLAS = 2048
@@ -30,17 +30,22 @@ RAYS = ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmis
 # The light copies' budget (the whole suit about fifteen thousand triangles as issued, a game's crew member): the big soft parts -- the
 # cloth, the hands, the gauntlets, the boots -- remeshed to an even grid of quads this many (as a game's model is built, not the tangle a
 # reducer leaves), every other part reduced to a share of triangles by its size, the helmet's shell (hard and open) by its own.
-QUADS = {"SuitHigh": 1900, "Gauntlet": 170, "Boot": 330}
+QUADS = {"SuitHigh": 1900, "Gauntlet": 170, "Boot": 330, "WorkCloth": 1600, "WorkBoot": 330}
 # (The hands reduced, not remeshed: at the grain a remesh can close, the fingers' gaps closed and two fingers ran into one.)
 # (The thin rims and caps their own: by size, the visor's rim kept 88 of its 3900 and its inner edge went jagged, the toe cap 72 and the boot
 # poked through it, the neck's gaiter a ribbed tube with a hole in it -- you, 2026-12-06.)
 TRIS = {"Helmet": 1800, "Glove": 2000, "VisorGasket": 900, "ToeCap": 360, "HeelCap": 260, "NeckGaiter": 1100, "NeckRing": 360, "SealCollar": 360, "HelmetBase": 300,
         # (The printed patches fine enough to follow the curve under them: at forty triangles a patch was its rim and its middle, flat
         # between, and across the arm the sleeve came up through all of it but the middle -- you, 2026-12-07.)
-        "ChestPatch": 500, "NameTape": 500, "SleevePatch": 600, "HelmetNumber": 200}
+        "ChestPatch": 500, "NameTape": 500, "SleevePatch": 600, "HelmetNumber": 200,
+        # (The suit locker's other kinds -- build_options.py -- and the work clothes.)
+        "HelmetCrown": 500, "VisorBars": 320, "PackFrame": 1000, "PackTanks": 700, "PackStraps": 500, "Gaiter": 600, "GaiterStraps": 400, "ShaftPlate": 220,
+        "HandShield": 220, "FingerPads": 480, "CuffStraps": 420, "WorkGlove": 2000, "WorkHood": 1000, "WorkCollar": 260, "WorkHat": 800, "WorkMask": 420,
+        "WorkGoggles": 420, "WorkFilters": 420}
 PER_M2 = 3000
 # How near a part's bake reaches, where the usual reach would catch the next surface: between the fingers, under a thin rim, at a strap's edge.
-CAGE = {"Glove": 0.003, "HelmetJaw": 0.004, "HelmetBrow": 0.004, "VisorGasket": 0.004, "Harness": 0.005, "Belt": 0.005}
+CAGE = {"Glove": 0.003, "HelmetJaw": 0.004, "HelmetBrow": 0.004, "VisorGasket": 0.004, "Harness": 0.005, "Belt": 0.005, "WorkGlove": 0.003, "WorkBelt": 0.005,
+        "RigWeb": 0.005, "VestStrap": 0.004, "CuffStraps": 0.004, "FingerPads": 0.002}
 
 LP = bpy.data.collections.get("SuitGame") or bpy.data.collections.new("SuitGame")
 if LP.name not in bpy.context.scene.collection.children:
@@ -126,7 +131,8 @@ def make_low_one(ob):
     me.transform(ob.matrix_world)
     low = bpy.data.objects.new("LP_" + ob.name, me)
     LP.objects.link(low)
-    for k in ("suit_part", "suit_bone", "suit_upgrade", "suit_tier", "suit_tier_max", "suit_weights", "suit_print", "suit_role_name", "suit_digits", "suit_side"):
+    for k in ("suit_part", "suit_bone", "suit_upgrade", "suit_tier", "suit_tier_max", "suit_weights", "suit_print", "suit_role_name", "suit_digits", "suit_side", "suit_like",
+              "suit_stiff", "suit_to_atlas"):
         if k in ob:
             low[k] = ob[k]
     # (What it is made of, from its own material -- before the bake gives the full-detail part a bake material in its place.)
@@ -142,7 +148,7 @@ def make_low_one(ob):
     # Shaded smooth, its hard edges (the plates' rims, the sole's edge) kept sharp: flat, every face showed.
     low.data.shade_smooth()
     low.data.set_sharp_from_angle(angle=math.radians(48))
-    low["suit_atlas"] = 1 if ob.name == "SuitHigh" else 0
+    low["suit_atlas"] = 1 if ob.name == "SuitHigh" else int(ob.get("suit_to_atlas", 0))
     return low
 
 
@@ -161,10 +167,10 @@ def make_low():
 
 # What each printed patch lies on, in the game's copy, and how far clear of it it is kept.
 PRINTS_ON = {"ChestPatch": ("LP_ChestPlate", 0.0016), "NameTape": ("LP_ChestPlate", 0.0016), "SleevePatch": ("LP_SuitHigh", 0.003),
-             "HelmetNumber": ("LP_Helmet", 0.0012)}
+             "HelmetNumber": ("LP_Helmet", 0.0012), "HelmetNumber_2": ("LP_Helmet_2", 0.0012)}
 
 
-def lift_prints():
+def lift_prints(names=None):
     # The printed patches lifted clear of the light copy of what they lie on: that is coarser than the full-detail surface they were laid
     # on, and bulged up through them -- the end of the CIRRA mark sank into the chest plate (you, 2026-12-06). Each corner is lifted as far
     # as the furthest-sunk corner within a patch's thickness of it, so the patch's face and back go up together.
@@ -172,6 +178,8 @@ def lift_prints():
     from mathutils.kdtree import KDTree
     dg = bpy.context.evaluated_depsgraph_get()
     for name, (under, clear) in PRINTS_ON.items():
+        if names is not None and name not in names:
+            continue
         ob, src = LP.objects.get("LP_" + name), LP.objects.get(under)
         if ob is None or src is None:
             continue
@@ -239,7 +247,7 @@ def print_uv(ob):
     # patch (its right across, its top up), and how wide it is for its height, so the game prints it unstretched.
     arm_out, arm_up = arm_matrix(-1, 1) @ Vector((-1, 0, 0)), arm_matrix(-1, 1) @ Z_
     frames = {"ChestPatch": (Y_, Z_), "NameTape": (Y_, Z_), "SleevePatch": (arm_out, arm_up), "HelmetNumber": (-X_, Z_)}
-    out_, up = frames[ob.name[3:]]
+    out_, up = frames[ob.name[3:].split("_")[0]]
     right = np.array(up.cross(out_))
     up = np.array(up)
     co = np.array([v.co for v in ob.data.vertices])
@@ -299,7 +307,10 @@ def bake_one(ob, img, kind):
         return
     # The detail's shade (ambient occlusion) only from what is worn with it: not from the light copies lying over everything, nor from
     # the other upgrades' parts (a pauldron over the shoulder cap would darken the cap for everybody who has not got one).
-    unseen = [o for o in LP.objects] + [o for o in COLL.objects if o.type == 'MESH' and o.get("suit_upgrade") and o not in sources]
+    # (The work clothes are worn without the suit, and it without them.)
+    clothes = 3
+    worn_with = lambda o: (o.get("suit_to_atlas", 0) == clothes) == (ob["suit_atlas"] == clothes)
+    unseen = [o for o in LP.objects] + [o for o in COLL.objects if o.type == 'MESH' and o not in sources and (o.get("suit_upgrade") or not worn_with(o))]
     for o in unseen:
         for r in RAYS:
             setattr(o, r, False)
@@ -345,7 +356,7 @@ def bake_steps(which=("gear", "cloth"), kinds=("NORMAL", "EMIT")):
         if ob.type == 'MESH' and "suit_part" in ob:
             ob.hide_render = False
     assign_bake_materials()
-    for atlas, key in (("gear", 0), ("cloth", 1)):
+    for atlas, key in (("gear", 0), ("cloth", 1), ("extra", 2), ("clothes", 3)):
         if atlas not in which:
             continue
         # (Not the printed patches: they take nothing from the atlases, and baked, they would paint over them.)
@@ -656,8 +667,15 @@ def assign_weights():
         for piece in (pouch, LP.objects.get(pouch.name.replace("Pouch_", "PouchFlap_"))):
             if piece is not None:
                 WEIGHTS[piece.name] = np.repeat(row, len(piece.data.vertices), axis=0)
+    clothes = LP.objects.get("LP_WorkCloth")
+    if clothes is not None:
+        WEIGHTS[clothes.name] = legs_off_the_waist(heat_weights(clothes, set(BONES)), vertex_coords(clothes))
     for ob in LP.objects:
         if ob.name in WEIGHTS:
+            continue
+        if ob.get("suit_like") and ob.get("suit_bone", "") not in RIGID:
+            # (One of the locker's other kinds, or the work clothes': as what it takes the place of, or lies on, is weighted.)
+            WEIGHTS[ob.name] = surface_weights(ob, [LP.objects[ob["suit_like"]]], ob.get("suit_stiff", 0.0))
             continue
         bone = ob.get("suit_bone", "")
         n = len(ob.data.vertices)

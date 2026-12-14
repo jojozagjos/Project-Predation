@@ -390,7 +390,7 @@ box("porthole_frame", (-HALF, 1.35, 2.05), (-HALF + 0.05, 1.85, 2.12), dark)
 s.socket("lamp_ceiling_5", (-2.1, TOP - 0.04, 1.9))
 pipe_run([(-HALF + 0.08, 0.6, 0.9), (-HALF + 0.08, 0.6, 0.62), (-HALF + 0.08, TOP - 0.1, 0.62)], 0.03, pipe)
 
-# --- The gear room: the loadout locker facing the door, a bench and rack on the forward bulkhead, hooks; the suit locker's place
+# --- The gear room: the loadout locker facing the door, a bench and rack on the forward bulkhead; the suit locker's place
 box("loadout", (HALF - 0.55, 0.0, -1.85), (HALF, 2.4, -0.15), furniture, bevel=0.02)
 box("loadout_door", (HALF - 0.57, 0.08, -1.82), (HALF - 0.55, 2.3, -0.18), dark)
 box("loadout_sign", (HALF - 0.575, 2.12, -1.6), (HALF - 0.57, 2.28, -0.4), hazard)
@@ -407,9 +407,7 @@ for i in range(6):
     box("rack_slot", (x, 1.35, CREW_FRONT + 0.3), (x + 0.04, 2.15, CREW_FRONT + 0.32), bare)
 solid((1.05, 0.0, CREW_FRONT), (HALF - 0.05, 0.92, CREW_FRONT + 0.75))
 solid((1.3, 1.3, CREW_FRONT), (HALF - 0.4, 2.2, CREW_FRONT + 0.3))
-for z in (-3.0, -2.6, -2.2):
-    box("hook", (HALF - 0.08, 1.75, z), (HALF, 1.79, z + 0.03), bare)
-# (The suit locker, Phase 9, stands here on the starboard wall between the bench and the loadout locker.)
+# The suit locker (the game's own model: suit_locker.py) on the starboard wall between the bench and the loadout locker.
 socket("suit_locker", (HALF, 0.0, -2.6), 90.0)
 s.socket("lamp_ceiling_6", (2.1, TOP - 0.04, -1.6))
 

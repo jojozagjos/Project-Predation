@@ -367,6 +367,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
     }
     BroadcastTerminal(player);
     BroadcastSeats(player);
+    BroadcastSuits(player);
     BroadcastShuttleDoors(0, player);
     BroadcastShuttleDoors(1, player);
     // How much is left in each deposit out on the site.
@@ -718,6 +719,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
 
     case WorldEventKind::ShuttleDoors:
         ApplyShuttleDoorsEvent(event);
+        break;
+
+    case WorldEventKind::Suits:
+        ApplySuitsEvent(event);
         break;
 
     case WorldEventKind::Terminal:
@@ -1613,6 +1618,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
                                          static_cast<int>(avatar->id) == m_spectating;
 
         avatar->body.SetSuitPrint(m_scene, remote.name, remote.id + 1);
+        DressBody(avatar->body, remote.id);
         avatar->body.SetLampLit(m_scene, avatar->torchOn && remote.alive);
         avatar->body.Update(m_scene, avatar->state, avatar->view, config, m_app->GetPhysics(),
                             frameDeltaSeconds);

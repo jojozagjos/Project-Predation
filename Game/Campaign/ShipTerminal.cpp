@@ -790,7 +790,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         // What it goes on, turning, at the panel's foot on the right: the ship (or for the crew's, a suit), the part it upgrades lit.
         {
             const std::string& k = upgrade.key;
-            const bool crew = k == "webbing" || k == "lamp" || k == "tracker" || k == "motion";
+            const bool crew = k == "webbing" || k == "lamp_head" || k == "lamp_cell" || k == "plating" || k == "insulation" || k == "seals" || k == "tracker" || k == "motion";
             const glm::vec3 base{0.3f, 0.42f, 0.5f};
             const glm::vec3 lit{1.0f, 0.62f, 0.2f};
             const auto part = [&](bool on) { return on ? lit : base; };
@@ -798,9 +798,9 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             if (crew)
             {
                 model = {{{0.0f, -0.55f, 0.0f}, {0.5f, 0.9f, 0.3f}, base},                      // legs
-                         {{0.0f, 0.3f, 0.0f}, {0.62f, 0.8f, 0.36f}, part(k == "webbing")},       // torso and its webbing
-                         {{0.0f, 0.95f, 0.02f}, {0.36f, 0.4f, 0.36f}, part(k == "lamp")},        // helmet and its lamp
-                         {{0.0f, 0.35f, -0.3f}, {0.46f, 0.6f, 0.24f}, base},                     // pack
+                         {{0.0f, 0.3f, 0.0f}, {0.62f, 0.8f, 0.36f}, part(k == "webbing" || k == "plating" || k == "insulation" || k == "seals")}, // torso, and what is worn on it
+                         {{0.0f, 0.95f, 0.02f}, {0.36f, 0.4f, 0.36f}, part(k == "lamp_head")},   // helmet and its lamp
+                         {{0.0f, 0.35f, -0.3f}, {0.46f, 0.6f, 0.24f}, part(k == "lamp_cell")},     // pack
                          {{0.42f, 0.25f, 0.18f}, {0.16f, 0.2f, 0.28f}, part(k == "tracker" || k == "motion")}}; // a device held
             }
             else

@@ -1150,6 +1150,11 @@ void PredationGame::DrawSettings()
             }
             ImGui::PopID();
 
+            ImGui::PushID("visor");
+            SettingsRow("Helmet visor", "hud.visor");
+            check("hud.visor", GetSettingBool("hud.visor", true));
+            ImGui::PopID();
+
             ImGui::PushID("crosshair");
             SettingsRow("Crosshair", "hud.crosshair");
             check("hud.crosshair", GetSettingBool("hud.crosshair", true));
@@ -1339,6 +1344,7 @@ void PredationGame::ReturnToTitle()
     m_wantMouseCaptured = false;
     m_inventoryOpen = false;
     m_loadoutOpen = false;
+    m_suitLockerOpen = false;
     if (m_hidingSpot >= 0)
     {
         LeaveHidingSpot();

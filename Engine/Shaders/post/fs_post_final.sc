@@ -18,6 +18,8 @@ uniform vec4 u_postSun;  // xy = where the sun is in the picture (as its texture
 SAMPLER2D(s_depth, 4);    // the scene's depth, for the air thick with weather to be drawn through
 uniform vec4 u_postFire;     // x = how hard the air burns round the craft (0: none), y = held closed, zw = where it flies, as the texture runs
 uniform vec4 u_postFlip;  // x = 1 when the picture's first row is its bottom; y = 1 to smooth its edges (FXAA)
+uniform vec4 u_postVisor;     // through a helmet's visor: x = how dark its rim is (0: no helmet on), y = frost on it, z = breath misting it
+uniform vec4 u_postVisorTint; // rgb = the glass's colour, w = how much of it there is
 uniform mat4 u_aoInvProj; // the picture's projection, back
 uniform mat4 u_airView;
 uniform vec4 u_aoFog;     // x = where the fog starts, y = where it is all fog (metres from the eye): as the scene's
@@ -485,6 +487,47 @@ void main()
 	float vignette = u_postLens.x + fear * (0.35 + 0.2 * pulse);
 	color *= 1.0 - clamp(edge, 0.0, 1.0) * clamp(vignette, 0.0, 0.95);
 	color += vec3(0.045, 0.0, 0.0) * fear * clamp(edge * 1.5 - 0.4, 0.0, 1.0);
+
+	// Through the visor: the glass's tint, what is on it, and the helmet's rim just in sight at the edge. Frost grows in from the rim in
+	// feathers; breath mists it from below and at the edges, clearing towards the middle. Both lit as the picture round them is, so a
+	// dark room's frost is dark.
+	if (u_postVisor.x > 0.0)
+	{
+		color *= mix(vec3_splat(1.0), u_postVisorTint.rgb, u_postVisorTint.w);
+		float wide = u_postTexel.z / max(u_postTexel.w, 1.0);
+		float up = u_postFlip.x > 0.5 ? uv.y : 1.0 - uv.y;
+		vec2 q = vec2(uv.x * 2.0 - 1.0, up * 2.0 - 1.0);
+		// (How near the rim: 1 at it, all the way round -- squarer than round, as a visor is.)
+		vec2 r4 = q * q;
+		r4 *= r4;
+		float near = sqrt(sqrt(r4.x * 0.92 + r4.y * 0.9));
+		vec3 round = texture2D(s_bloom, uv).rgb * 2.0 + (u_postAdapt.y > 0.0 ? vec3_splat(exp(texture2D(s_adapt, vec2_splat(0.5)).r)) : vec3_splat(u_postAdapt.x));
+		vec3 lit = pow(clamp(round * max(u_postTone.x, 0.0), 0.0, 1.0), vec3_splat(1.0 / 2.2));
+		if (u_postVisor.y > 0.0)
+		{
+			vec2 p = vec2(uv.x * wide, up);
+			vec2 bent = p * 17.0 + vec2(AirNoise(vec3(p * 6.0, 3.1)), AirNoise(vec3(p * 6.0, 9.4))) * 3.0;
+			float needles = 1.0 - abs(AirNoise(vec3(bent * vec2(1.0, 2.6), 1.3)) * 2.0 - 1.0);
+			float across = 1.0 - abs(AirNoise(vec3(bent * vec2(2.9, 1.2) + vec2_splat(7.0), 5.2)) * 2.0 - 1.0);
+			float grains = AirNoise(vec3(p * 160.0, 2.2));
+			float feathers = max(pow(needles, 3.0), pow(across, 3.0));
+			// (Thick and all but white at the rim, then only the feathers' tips.)
+			float grown = near - (1.12 - u_postVisor.y * 0.5) + (feathers - 0.5) * 0.3 + (grains - 0.5) * 0.1;
+			float cover = smoothstep(0.0, 0.16, grown);
+			vec3 ice = (lit * 1.25 + vec3_splat(0.05)) * vec3(0.88, 0.96, 1.0) * (0.6 + 0.35 * feathers + 0.25 * grains);
+			color = mix(color, clamp(ice, 0.0, 1.0), cover * 0.82);
+		}
+		if (u_postVisor.z > 0.0)
+		{
+			float patches = AirNoise(vec3(uv.x * wide * 2.4, up * 2.4, u_postLens.w * 0.05));
+			float mist = smoothstep(0.35, 1.15, near * 0.75 + (0.5 - up) * 0.5 + patches * 0.35) * u_postVisor.z;
+			color = mix(color, clamp(lit * 0.95 + vec3_splat(0.03), 0.0, 1.0), mist * 0.8);
+		}
+		float rim = smoothstep(0.985, 1.14, near);
+		// (A thin line of light along the inside of the rim, over the top, as a glass's edge has.)
+		color += lit * 0.05 * smoothstep(0.95, 0.985, near) * (1.0 - rim) * smoothstep(-0.2, 0.8, q.y) * u_postVisor.x;
+		color *= 1.0 - rim * 0.7 * u_postVisor.x;
+	}
 
 	// A red flash -- the moment something takes hold -- strongest at the edges.
 	color = mix(color, vec3(0.55, 0.02, 0.02) * (0.4 + 0.6 * edge), clamp(u_postMood.w, 0.0, 1.0) * (0.35 + 0.4 * edge));

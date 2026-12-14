@@ -210,6 +210,7 @@ bool PredationGame::OpenCampaign(const std::string& folder, std::string& error)
     m_campaign = std::move(loaded);
     m_campaignFolder = folder;
     m_campaignOpen = true;
+    m_workClothes = !m_campaign.suited;
     m_universe.Reset(m_campaign.universeSeed, &m_universeData);
     m_campaignDirty = true;
     PRED_LOG_INFO(Gameplay, "Campaign '{}' opened from {} (seed {}, {} played)", m_campaign.name, folder, m_campaign.universeSeed,
@@ -222,6 +223,9 @@ bool PredationGame::BeginCampaign(const std::string& name, uint64_t seed, std::s
     const std::string title = name.empty() ? std::string("Campaign") : name;
     m_universe.Reset(seed, &m_universeData);
     m_campaign = CampaignState::Begin(title, seed, m_universe);
+    // (In work clothes aboard, the suits still in their locker.)
+    m_campaign.suited = false;
+    m_workClothes = true;
     if (m_universe.System(m_universe.Home()) == nullptr)
     {
         error = "the universe could not be made";
@@ -245,6 +249,7 @@ void PredationGame::CloseCampaign()
         m_campaignStore->Finish();
     }
     m_campaignOpen = false;
+    m_workClothes = false;
     m_campaignFolder.clear();
     m_campaign = CampaignState{};
     m_mapOpen = false;
@@ -378,6 +383,10 @@ void PredationGame::ApplyCampaignDocument(const std::string& text)
         m_universe.Reset(state.universeSeed, &m_universeData);
     }
     const bool first = !m_campaignOpen;
+    if (first)
+    {
+        m_workClothes = !state.suited;
+    }
     m_campaign = std::move(state);
     m_campaignOpen = true;
     // (And should the site have been made before it came, without it -- not the world it is on -- it is made again, now, as it is.)
@@ -1232,6 +1241,27 @@ void PredationGame::RegisterCampaignCommands()
                                 CampaignChanged();
                             });
     // A campaign to try things in, without the title: campaign_new [name] [seed].
+    console.RegisterCommand("suit", "Your suit on, or off into work clothes; its air, tear, warmth and dose set: suit on|off, suit <air> <breach> <warmth> <dose>; how it stands",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (args.size() == 2)
+                                {
+                                    PutSuitOn(args[1] != "off");
+                                }
+                                SuitState& suit = m_suits[LocalPlayerId()];
+                                if (args.size() >= 5)
+                                {
+                                    suit = {std::strtof(args[1].c_str(), nullptr), std::strtof(args[2].c_str(), nullptr), std::strtof(args[3].c_str(), nullptr),
+                                            std::strtof(args[4].c_str(), nullptr)};
+                                }
+                                char text[200];
+                                std::snprintf(text, sizeof(text), "suit %s: air %.2f, breach %.2f, warmth %.2f, dose %.2f; outside %s%s%s cold %.2f heat %.2f radiation %.2f",
+                                              SuitWorn(LocalPlayerId()) ? "on" : "off", suit.air, suit.breach, suit.warmth, suit.dose,
+                                              m_suitOutside.sheltered ? "sheltered" : "open", m_suitOutside.breathable ? " breathable" : "",
+                                              m_suitOutside.toxic ? " toxic" : "", m_suitOutside.cold, m_suitOutside.heat, m_suitOutside.radiation);
+                                m_app->GetConsole().Print(text);
+                                PRED_LOG_INFO(Gameplay, "{}", text);
+                            });
     console.RegisterCommand("campaign_new", "Begin a campaign here, without the title: campaign_new [name] [seed]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1242,6 +1272,8 @@ void PredationGame::RegisterCampaignCommands()
                                     m_app->GetConsole().PrintError(error);
                                     return;
                                 }
+                                // (Suited up already: a test's, to get on with.)
+                                PutSuitOn(true);
                                 // And into it, from the title: not left there for the title's Solo to carry on another -- the most recent, somebody's
                                 // own -- in its place.
                                 if (m_screen == Screen::Title)

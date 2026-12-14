@@ -596,6 +596,8 @@ without it. Proposal (best for play, for you to confirm):
   3. **Suit upgrades you can see,** fitted at the outposts: lamp cell and lamp head (the lamp's tiers are already in the
      model), plating, insulation, seals -- each showing on the suit and giving its benefit.
   4. **The unsuited body** (work clothes) for the start, before the suit is put on.
+  *State (2026-12-13):* all of these are in (FIX 969-971). Left: the insulation sleeve on the left arm made again, the locker looked at in the
+  four later ships, the work clothes looked at in every stance, and a two-player check.
   5. **What each world throws at you** against the suit (above), with the suit's ratings.
 
 ---

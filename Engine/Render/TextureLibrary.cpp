@@ -369,6 +369,15 @@ TextureHandle TextureLibrary::UploadCutout(const ImageData& image, const std::st
                 }
             }
         }
+        if (want >= 1.0)
+        {
+            // (Nothing cut out of it: its copies as they are.)
+            all.insert(all.end(), next.begin(), next.end());
+            level = std::move(next);
+            w = nw;
+            h = nh;
+            continue;
+        }
         // The alpha scaled until as much of the level is over half as was at full size (a few halvings of the search).
         float low = 0.5f;
         float high = 4.0f;
@@ -466,7 +475,22 @@ bgfx::TextureHandle TextureLibrary::Get(TextureHandle handle) const
     {
         return m_textures.empty() ? bgfx::TextureHandle(BGFX_INVALID_HANDLE) : m_textures.front().texture;
     }
-    return m_textures[handle.index].texture;
+    const bgfx::TextureHandle texture = m_textures[handle.index].texture;
+    return bgfx::isValid(texture) ? texture : m_textures.front().texture;
+}
+
+void TextureLibrary::Release(TextureHandle handle)
+{
+    if (!handle.IsValid() || handle.index < 2 || handle.index >= m_textures.size() || !bgfx::isValid(m_textures[handle.index].texture))
+    {
+        return;
+    }
+    Entry& entry = m_textures[handle.index];
+    bgfx::destroy(entry.texture);
+    entry.texture = BGFX_INVALID_HANDLE;
+    m_byName.erase(entry.name);
+    m_means.erase(handle.index);
+    entry.name.clear();
 }
 
 } // namespace pred

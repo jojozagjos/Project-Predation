@@ -1,4 +1,5 @@
 #include "Game/PredationGame.h"
+#include "Game/PredationGameShared.h"
 
 #include "Engine/Audio/AudioEngine.h"
 #include "Engine/Core/CVar.h"
@@ -34,11 +35,6 @@ CVar<float> cv_musicVolume{"audio.music", 0.7f, "How loud the music is", CVarFla
 
 namespace
 {
-
-float Random01()
-{
-    return static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX);
-}
 
 // How big a creature sounds: small ones higher and lighter, large ones lower and heavier.
 // Each its own voice: the heavier the deeper -- from a cat-sized one's thin chitter to a bear-sized one's rumble -- and every animal a

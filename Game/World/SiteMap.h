@@ -86,6 +86,8 @@ public:
         float floodLevel = -1.0f;
         // How warm it is there, degrees: on a cold sea (a world's pole), ice floating on it -- floes and bergs (SiteMap, FIX 791).
         float temperature = 15.0f;
+        // And what its air is (universe.json atmospheres: none, thin, breathable, dense, toxic): what the suit is up against (Suit).
+        std::string air = "breathable";
     };
     void SetLook(const Look& look) { m_look = look; }
     // How much of its weather is coming down just now (Look::weatherAmount): its spells come and go.

@@ -43,7 +43,9 @@ enum class InteractionKind : uint8_t
     Deposit,
     // A shuttle's back door's controls (payload: which shuttle, the hangar's then the site's, times Shuttle::kDoorControls, and
     // which control): its ramp shut, or let down.
-    ShuttleDoor
+    ShuttleDoor,
+    // The suit locker: everybody's own suit, made up on their own machine (never asked of the host).
+    SuitLocker
 };
 
 const char* InteractionKindName(InteractionKind kind);

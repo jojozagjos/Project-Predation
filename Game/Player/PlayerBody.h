@@ -492,10 +492,21 @@ public:
         bool visible = true;
     };
 
-    // The crew suit's colours (SuitLook), before Build: the company's issue unless changed.
-    void SetSuitLook(const SuitLook& look) { m_suitLook = look; }
+    // The crew suit's colours (SuitLook): before Build, or any time after -- the suit made again when it is another. The company's issue
+    // unless changed.
+    void SetSuitLook(Scene& scene, const SuitLook& look);
+    // In the suit, or in the work clothes worn without it.
+    void SetSuited(bool suited) { m_suited = suited; }
+    // Shown on a stand (the suit locker's), turned whole about where it stands (radians): its feet under it whatever is round them, and
+    // carried with it as the stand is moved.
+    void SetOnStand(float turn)
+    {
+        m_onStand = true;
+        m_standTurn = turn;
+    }
+    bool Suited() const { return m_suited; }
     // How far along each of the suit's upgrades this body's wearer is (by the upgrade's name in the suit asset: lamp_head, plating...),
-    // which shows the parts each tier adds. Nought for any not named.
+    // which shows the parts each tier adds, and which kind of each part they picked (SuitChoice::AddTo). Nought for any not named.
     void SetSuitTiers(const std::map<std::string, int>& tiers) { m_suitTiers = tiers; }
     // What the suit's patches print beside the company's mark: the wearer's name and their crew number. Cheap to call every frame:
     // only a change prints again.
@@ -788,6 +799,7 @@ private:
         MeshData coloured;             // skinned: as modelled, in this body's look (bent from it every frame)
     };
     void BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& suit);
+    void DestroySuit(Scene& scene);
     void PushSuit(Scene& scene);
     bool SuitPieceShown(const SuitPiece& piece) const;
     void PrintSuit(Scene& scene);
@@ -810,6 +822,7 @@ private:
     std::vector<glm::mat4> m_suitSkinning;  // by the asset's bones, this frame
     std::vector<MeshVertex> m_suitScratch;
     SuitLook m_suitLook = SuitLook::Issued();
+    bool m_suited = true;
     std::map<std::string, int> m_suitTiers;
     std::string m_suitName = "operator";
     std::string m_suitNumber = "01";
@@ -959,6 +972,8 @@ private:
     float m_seatFloor = 0.45f;
     std::vector<glm::mat4> m_handoffPose; // each bone about the body, as it was (HandOff)
     float m_handoff = 0.0f;               // how much of it is left, 1 to 0
+    bool m_onStand = false;
+    float m_standTurn = 0.0f;
     glm::mat4 m_lastRoot{1.0f};           // the body's own frame last frame
     // How much of the arms the climb owns. Fades out after it ends so the release is not a cut.
     float m_mantleFade = 0.0f;

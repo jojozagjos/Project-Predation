@@ -347,6 +347,7 @@ void PredationGame::OpenSystemMap()
     AskCampaign(CampaignAction::HoldMap, 1);
     m_inventoryOpen = false;
     CloseLoadout();
+    CloseSuitLocker();
     m_wantMouseCaptured = false;
     UpdateMouseCapture();
     m_mapDragButton = -1;
