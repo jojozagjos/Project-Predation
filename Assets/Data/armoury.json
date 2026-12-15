@@ -68,27 +68,27 @@
     {
       "key": "shuttle",
       "name": "Shuttle",
-      "blurb": "Shuttle fittings and launch time.",
+      "blurb": "Takes the crew down to a site and back up.",
       "tiers": [
-        {"cost": 2400, "cargo": {"res_copper": 4}, "says": "Kit locker in the cabin. Launches in 20 seconds."},
-        {"cost": 5200, "cargo": {"res_copper": 6}, "part": "drive_coil", "says": "Launches in 10 seconds. Quieter engines."}
+        {"cost": 2400, "cargo": {"res_copper": 4}, "says": "A kit locker in the shuttle. The launch countdown is 20 seconds, not 30."},
+        {"cost": 5200, "cargo": {"res_copper": 6}, "part": "drive_coil", "says": "The launch countdown is 10 seconds. Engines heard from half as far."}
       ]
     },
     {
       "key": "fabricator",
       "name": "Fabricator",
-      "blurb": "Makes supplies from samples at the workshop bench.",
+      "blurb": "The bench in the Workshop module. Turns samples in the hold into supplies.",
       "tiers": [
-        {"cost": 3800, "cargo": {"res_copper": 4}, "says": "Adds medical kits, from biomass."},
-        {"cost": 7000, "cargo": {"res_copper": 6}, "part": "servo_pack", "says": "Adds ammunition, from iron."}
+        {"cost": 3800, "cargo": {"res_copper": 4}, "says": "The bench can make medkits out of biomass."},
+        {"cost": 7000, "cargo": {"res_copper": 6}, "part": "servo_pack", "says": "The bench can make ammunition out of iron."}
       ]
     },
     {
       "key": "medbay",
       "name": "Medical bay",
-      "blurb": "Medbay equipment.",
+      "blurb": "The beds in the Medbay module. They heal the crew each time it comes back to the ship.",
       "tiers": [
-        {"cost": 4800, "cargo": {"res_biomass": 6}, "part": "sensor_array", "says": "Crew recovery costs half."}
+        {"cost": 4800, "cargo": {"res_biomass": 6}, "part": "sensor_array", "says": "If the whole crew dies, the recovery fee is halved."}
       ]
     },
     {
@@ -103,7 +103,7 @@
     {
       "key": "lamp",
       "name": "Suit lamp",
-      "blurb": "Helmet lamp and battery life.",
+      "blurb": "The lamp on the suit, and how long its batteries last.",
       "tiers": [
         {"cost": 1000, "cargo": {"res_copper": 2}, "says": "Brighter lamp. Batteries last 25% longer."},
         {"cost": 2600, "cargo": {"res_copper": 4}, "says": "Wider beam. Batteries last 60% longer."},
@@ -158,6 +158,22 @@
     {"key": "lab", "name": "Laboratory", "cost": 3000, "most": 1, "raises": "lab", "needed": true, "blurb": "Sample analysis bench. Marks studied deposits on site maps."},
     {"key": "armoury", "name": "Gun Room", "cost": 3400, "most": 1, "raises": "armoury", "needed": true, "blurb": "Restocks the armoury after each completed contract."},
     {"key": "quarters", "name": "Crew Quarters", "cost": 2600, "most": 1, "raises": "quarters", "needed": true, "blurb": "Rested crew. Stamina lasts 25% longer on site."}
+  ],
+  "_suit": "Parts and visors for the crew's suits (SuitChoice): bought once for everybody, worn from the suit locker. What each does is SuitChoice's.",
+  "suit": [
+    {"key": "helmet:1", "cost": 1400},
+    {"key": "helmet:2", "cost": 1200},
+    {"key": "torso:1", "cost": 1100},
+    {"key": "torso:2", "cost": 1800},
+    {"key": "pack:1", "cost": 900},
+    {"key": "pack:2", "cost": 1700},
+    {"key": "gloves:1", "cost": 800},
+    {"key": "gloves:2", "cost": 800},
+    {"key": "boots:1", "cost": 1300},
+    {"key": "boots:2", "cost": 1000},
+    {"key": "visor:0", "cost": 400},
+    {"key": "visor:2", "cost": 900},
+    {"key": "visor:3", "cost": 700}
   ],
   "standing": {"jobs": [2, 5, 10], "off": [0.05, 0.1, 0.15]},
   "wipe_fee": 0.15,

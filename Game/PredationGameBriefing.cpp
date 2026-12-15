@@ -468,7 +468,7 @@ void PredationGame::StartBriefing()
 void PredationGame::UpdateCampaignBriefing()
 {
     // The host: orders come in once the ship is over an area with work (a contract, a finding that led there); they are gone again
-    // once it is not. Then they play on the screens as soon as anybody is in the briefing room.
+    // once it is not. They wait on the briefing room's screens, where somebody plays them.
     if (!m_campaignOpen || !IsAuthority())
     {
         return;
@@ -490,8 +490,6 @@ void PredationGame::UpdateCampaignBriefing()
         ClearOrders();
         SendShipState();
     }
-    // (No longer played by itself as soon as somebody comes into the room: a player starts it, at the navigation console -- you,
-    // 2026-11-30; FIX 819.)
 }
 
 void PredationGame::UpdateOrders(float dt)
@@ -505,7 +503,7 @@ void PredationGame::UpdateOrders(float dt)
         m_orderHeard = m_orderSite;
         if (aboard)
         {
-            PlayNamed("World/transmission", m_renderEye, 0.8f, 1.0f, false);
+            Say("transmission");
             Say("orders", 1.6f);
         }
     }
@@ -515,19 +513,20 @@ void PredationGame::UpdateOrders(float dt)
     {
         PrepareBriefing(m_orderSite);
         m_briefingAt += dt;
+        const bool heard = aboard && !m_cine.Active();
         // The voice from the screens, each recording as its moment comes; the subtitle for whoever is near enough.
         while (m_briefingCue < m_briefingTimeline.cues.size() && m_briefingTimeline.cues[m_briefingCue].at <= m_briefingAt)
         {
             const std::string& clip = m_briefingTimeline.cues[m_briefingCue].clip;
             const SoundVariants& sound = Sounds(clip);
-            // Late by more than a moment -- joined part way through -- it is not started out of time.
-            if (!sound.ids.empty() && m_briefingAt - m_briefingTimeline.cues[m_briefingCue].at < 0.3f)
+            // Late by more than a moment -- joined part way through -- it is not started out of time. Nor over a cutscene.
+            if (heard && !sound.ids.empty() && m_briefingAt - m_briefingTimeline.cues[m_briefingCue].at < 0.3f)
             {
                 PlaySound(sound.ids.front(), screensAt, 1.0f, 1.0f, true);
             }
             ++m_briefingCue;
         }
-        const bool near = glm::distance(m_renderEye, screensAt) < kBriefingHeard;
+        const bool near = heard && glm::distance(m_renderEye, screensAt) < kBriefingHeard;
         if (const BriefingTimeline::Caption* caption = m_briefingTimeline.CaptionAt(m_briefingAt); caption != nullptr && near)
         {
             m_subtitle = caption->text;
@@ -538,20 +537,21 @@ void PredationGame::UpdateOrders(float dt)
             m_order = OrderState::Ready;
         }
     }
-    // The console says what it will do: in a campaign it is the navigation console; otherwise it plays a briefing that has
-    // come in, and deploys once it has been seen.
+    // The briefing is played where it is watched: at the briefing room's screens, either of them (you, 2026-12-14: started at the
+    // map, which is in another room, it was "confusing").
+    for (const Entity screen : m_briefingPlay)
+    {
+        if (Interactable* play = m_interactions.Find(screen))
+        {
+            play->enabled = aboard && !m_cine.Active() && (m_order == OrderState::Incoming || m_order == OrderState::Ready);
+            play->verb = m_order == OrderState::Ready ? "Play briefing again" : "Play briefing";
+        }
+    }
+    // And the console: in a campaign it is the navigation console; otherwise it deploys once the briefing has been seen.
     if (Interactable* console = m_interactions.Find(m_deployConsole))
     {
-        const bool incoming = m_order == OrderState::Incoming;
         const bool ready = m_order == OrderState::Ready && m_shipTravel <= 0.0f && !m_shipReady;
-        if (m_campaignOpen && incoming)
-        {
-            // (Orders in: it plays the briefing first.)
-            console->enabled = aboard && !m_cine.Active();
-            console->verb = "Play briefing";
-            console->name = "";
-        }
-        else if (m_campaignOpen)
+        if (m_campaignOpen)
         {
             console->enabled = aboard && !m_cine.Active();
             const bool theirs = m_mapHolder != kNobody && m_mapHolder != LocalPlayerId();
@@ -560,8 +560,8 @@ void PredationGame::UpdateOrders(float dt)
         }
         else
         {
-            console->enabled = aboard && (incoming || ready);
-            console->verb = incoming ? "Play briefing" : "Deploy";
+            console->enabled = aboard && ready;
+            console->verb = "Deploy";
             console->name = "";
         }
     }
@@ -676,7 +676,7 @@ void PredationGame::DrawBriefingScreens()
             Frame(canvas, "NAVIGATION", clock, -1.0f);
             centred(left ? Upper(place.planet.empty() ? std::string("BETWEEN THE PLANETS") : place.planet) : "NO DESTINATION", 88, kText,
                     left ? 3 : 2);
-            centred("CHOOSE ONE AT THE CONSOLE", 150, kSoft, 2);
+            centred("CHOOSE ONE AT THE NAVIGATION TABLE", 150, kSoft, 2);
         }
         else if (!briefing && m_shipTravel > 0.0f)
         {
@@ -697,7 +697,10 @@ void PredationGame::DrawBriefingScreens()
             {
                 centred("INCOMING TRANSMISSION", 80, kWarn, 4);
             }
-            centred("PLAY IT AT THE CONSOLE WHEN THE CREW IS HERE", 150, kSoft, 2);
+            // (What to press, on the screen that is pressed.)
+            constexpr float middle = kWide * 0.5f;
+            canvas.Fill(middle - 62.0f, 140.0f, middle + 62.0f, 178.0f, kAccent);
+            centred("PLAY", 149, Rgb{8, 12, 14}, 3);
         }
         else if (m_order == OrderState::Briefing || m_order == OrderState::Ready)
         {

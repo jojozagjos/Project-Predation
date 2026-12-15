@@ -42,6 +42,7 @@ public:
         // theirs taken out; modules for a ship's slots, bought; and the ship's paint (its row the part painted).
         Stores,
         Refit,
+        Suit, // parts for the crew's suits
         Yard,
         Modules,
         Paint,
@@ -67,7 +68,6 @@ public:
             None,
             Page,   // value: the page
             Select, // value: the row
-            Scroll, // value: -1 up, 1 down
             Accept, // value: the contract taken on
             Make,   // value: which of the Recipes is made
             Study,  // value: which of the samples is analysed
@@ -75,6 +75,7 @@ public:
             Sell,   // the hold sold (at an outpost)
             Buy,    // value: a good (ArmouryRules::Goods), a pack of it bought into the armoury (at an outpost)
             Fit,    // value: an upgrade (ArmouryRules::Upgrades), its next tier fitted (at an outpost)
+            BuySuit,   // value: a part for the suits (ArmouryRules::SuitThings) bought (at an outpost)
             TakeShip,  // value: a row of the yard: that ship bought, or one of theirs already taken out instead (at an outpost)
             Module,    // value: a module (ArmouryRules::Modules) picked out of the list on the FITTING page
             BuyModule, // value: a module bought (at an outpost)
@@ -154,7 +155,7 @@ public:
         int slots = 0;
         std::string trait;  // what she is best or worst at
         float pace = 1.0f;  // how many times as long everything takes her
-        std::string Speed() const; // of an even ship's
+        int FlightMinutes(int drive) const; // from one planet to the next, at a drive tier, about
     };
     void SetYard(std::vector<YardShip> ships) { m_yard = std::move(ships); }
     // Every kind of sample there is (ResourceDef's keys), for the Laboratory's page.
@@ -184,7 +185,7 @@ public:
     static std::vector<std::pair<std::string, int>> CargoRows(const CampaignState& campaign);
     int RowCount(const CampaignState& campaign, Page page) const;
     // How many rows show at once.
-    static constexpr int kRows = 8;
+    static constexpr int kRows = 9;
     // A view kept inside its page's rows.
     View Clamped(const CampaignState& campaign, View view) const;
 

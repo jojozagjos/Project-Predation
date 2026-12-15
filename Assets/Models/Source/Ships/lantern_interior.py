@@ -88,7 +88,7 @@ s.socket("anchor_cockpit", (0.0, F, -13.0))
 # The entry hall, kept clear: the stair's hole (the floor's own leaves stand up as its rails: WayIn), its control at the hole's aft corner
 # =========================================================================================================================
 OUTSIDE = ((1.5, -1.15, -16.1), 180.0)  # lantern_hull.py's post under the hall's front, facing forward to whoever comes to the stair
-kit.hatch_controls(kit.control_stand(1.1, -12.0, 0.0, pal), 0.0, OUTSIDE[0], OUTSIDE[1], (2.4, 1.65, -15.97), 0.0)
+kit.hatch_controls(kit.control_stand(1.1, -12.0, 0.0, pal), 0.0, OUTSIDE[0], OUTSIDE[1])
 
 # =========================================================================================================================
 # The loadout room, off the spine

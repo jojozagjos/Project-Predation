@@ -183,18 +183,6 @@ SuitFit SuitChoice::PartFit(int part, int kind)
     return kFits[Kept(part, kParts)][Kept(kind, kKinds)];
 }
 
-SuitFit SuitChoice::PatternFit(int pattern)
-{
-    using S = SuitFit;
-    // Two tones break its shape up stood still; stripes round the limbs do on the move, and show it stood; hazard bands are seen from a
-    // long way off, and what sees them thinks twice, as anything does about bright bands on a thing that does not run.
-    static const SuitFit kFits[kPatterns] = {{},
-                                             Of({{S::Seen, 0.92f}, {S::SeenMoving, 1.1f}}),
-                                             Of({{S::Seen, 1.06f}, {S::SeenMoving, 0.84f}}),
-                                             Of({{S::Dread, 1.35f}, {S::Seen, 1.15f}, {S::SeenMoving, 1.15f}})};
-    return kFits[Kept(pattern, kPatterns)];
-}
-
 SuitFit SuitChoice::VisorFit(int visor)
 {
     using S = SuitFit;
@@ -231,7 +219,6 @@ SuitFit SuitChoice::Fit() const
     {
         fit *= PartFit(part, parts[static_cast<size_t>(part)]);
     }
-    fit *= PatternFit(pattern);
     fit *= VisorFit(visor);
     return fit;
 }
@@ -250,6 +237,82 @@ const char* SuitChoice::KindName(int part, int kind) { return kKindNames[Kept(pa
 const char* SuitChoice::PatternName(int pattern) { return kPatternNames[Kept(pattern, kPatterns)]; }
 const char* SuitChoice::VisorName(int visor) { return kVisorNames[Kept(visor, kVisors)]; }
 const char* SuitChoice::PaintName(int paint) { return kPaintNames[Kept(paint, kPaints)]; }
+
+namespace
+{
+// A thing's key taken apart: which part it is of (kParts a visor's), and which kind.
+bool Split(const std::string& thing, int& part, int& kind)
+{
+    const size_t colon = thing.find(':');
+    if (colon == std::string::npos || colon + 2 != thing.size())
+    {
+        return false;
+    }
+    const std::string of = thing.substr(0, colon);
+    kind = thing[colon + 1] - '0';
+    for (part = 0; part < SuitChoice::kParts; ++part)
+    {
+        if (of == kPartKeys[part])
+        {
+            return kind >= 0 && kind < SuitChoice::kKinds;
+        }
+    }
+    return of == "visor" && kind >= 0 && kind < SuitChoice::kVisors;
+}
+} // namespace
+
+bool SuitChoice::IsThing(const std::string& thing)
+{
+    int part = 0;
+    int kind = 0;
+    return Split(thing, part, kind);
+}
+
+std::string SuitChoice::ThingName(const std::string& thing)
+{
+    int part = 0;
+    int kind = 0;
+    if (!Split(thing, part, kind))
+    {
+        return thing;
+    }
+    if (part >= kParts)
+    {
+        return std::string(VisorName(kind)) + " visor";
+    }
+    const std::string name = KindName(part, kind);
+    // (What says by itself what it is goes by that.)
+    static constexpr const char* kPlain[kParts] = {" helmet", "", " pack", " gloves", " boots"};
+    return part == Torso || name == "Gauntlet" || name == "Gaiter" ? name + (name == "Gauntlet" ? "s" : name == "Gaiter" ? " boots" : "") : name + kPlain[part];
+}
+
+SuitFit SuitChoice::ThingFit(const std::string& thing)
+{
+    int part = 0;
+    int kind = 0;
+    if (!Split(thing, part, kind))
+    {
+        return {};
+    }
+    return part < kParts ? PartFit(part, kind) : VisorFit(kind);
+}
+
+SuitChoice SuitChoice::Allowed(const std::vector<std::string>& owned) const
+{
+    const auto has = [&](const std::string& thing) { return std::find(owned.begin(), owned.end(), thing) != owned.end(); };
+    const SuitChoice issued;
+    SuitChoice allowed = *this;
+    for (int part = 0; part < kParts; ++part)
+    {
+        int& kind = allowed.parts[static_cast<size_t>(part)];
+        if (!has(PartThing(part, kind)))
+        {
+            kind = issued.parts[static_cast<size_t>(part)];
+        }
+    }
+    allowed.visor = has(VisorThing(visor)) ? visor : issued.visor;
+    return allowed;
+}
 
 glm::vec3 SuitChoice::VisorTint(int visor, float& amount)
 {

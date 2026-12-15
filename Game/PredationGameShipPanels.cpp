@@ -268,7 +268,6 @@ void PredationGame::DrawShipPanels()
         const int step = std::max((bottom - first - 12) / rows, 14);
         // The big lines a size down where the rows are close, so no line runs into the one under it.
         const int big = step >= 22 ? 2 : 1;
-        const int large = step >= 22 ? 3 : 2;
         // Only what is true of the ship and worth a look (you, 2026-12-07: get rid of what we don't need on the screens):
         // no made-up readings.
         switch (screen.page)
@@ -311,15 +310,6 @@ void PredationGame::DrawShipPanels()
             canvas.Text(kMargin, first + 2 * step, "CREDITS", kSoft, 1);
             std::snprintf(text, sizeof(text), "%lld", static_cast<long long>(m_campaignOpen ? m_campaign.credits : 0));
             Fitted(canvas, kMargin, first + 2 * step + 10, text, kText, big);
-            break;
-        }
-        case ShipMap::PanelPage::Hatch:
-        {
-            const bool open = m_ship.HatchOpen();
-            Heading(canvas, "BOARDING HATCH", "", kSoft);
-            const char* word = open ? "OPEN" : "SHUT";
-            canvas.Text(kPanelWide / 2 - canvas.TextWidth(word, large + 1) / 2, (first + bottom) / 2 - 7 * (large + 1) / 2, word,
-                        open ? kWarn : kGood, large + 1);
             break;
         }
         case ShipMap::PanelPage::Bay:

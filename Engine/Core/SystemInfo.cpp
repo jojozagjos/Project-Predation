@@ -18,6 +18,13 @@
 namespace pred
 {
 
+void SystemInfo::PreferThisProcess()
+{
+#ifdef _WIN32
+    SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+#endif
+}
+
 ProcessMemoryInfo SystemInfo::QueryProcessMemory()
 {
     ProcessMemoryInfo info;

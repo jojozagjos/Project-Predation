@@ -17,10 +17,12 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <string>
 
 namespace pred
@@ -1582,11 +1584,15 @@ bool PredationGame::PerformMissionInteraction(InteractionKind kind, int index, u
     }
 
     case InteractionKind::Deploy:
-        // Anybody: orders in are played, and once briefed, everybody goes. Not while under way or over a site already.
+        // Anybody: at either of the briefing room's screens (1 and 2) the orders in are played; at the console (0), once briefed, everybody
+        // goes. Not while under way or over a site already.
         (void)player;
-        // (A campaign's: played by whoever presses, the ship over the site with its shuttle ready -- FIX 819.)
-        if (m_order == OrderState::Incoming && (m_campaignOpen || (m_shipTravel <= 0.0f && !m_shipReady)))
+        if (index > 0)
         {
+            if (m_order != OrderState::Incoming && m_order != OrderState::Ready)
+            {
+                return false;
+            }
             StartBriefing();
             SendShipState();
             return true;
@@ -2135,6 +2141,26 @@ void PredationGame::BuildDeployConsole()
     interactable.focusOffset = glm::vec3(0.0f, kDeployConsoleSize.y * 0.5f, -0.1f);
     interactable.range = 2.2f;
     m_interactions.Register(interactable);
+    // And the briefing room's two screens, pressed to play the orders that are in.
+    for (int i = 0; i < 2; ++i)
+    {
+        float width = 0.0f;
+        const CinePose screen = m_ship.BriefingScreen(i, width);
+        m_briefingPlay[i] = m_scene.Create("briefing_play_" + std::to_string(i));
+        if (Transform* place = m_scene.GetTransform(m_briefingPlay[i]))
+        {
+            place->position = screen.Apply({0.0f, 0.0f, 0.08f});
+            place->rotation = screen.rotation;
+        }
+        Interactable play;
+        play.entity = m_briefingPlay[i];
+        play.kind = InteractionKind::Deploy;
+        play.payload = 1 + i;
+        play.verb = "Play briefing";
+        play.range = 2.8f;
+        play.enabled = false;
+        m_interactions.Register(play);
+    }
 }
 
 void PredationGame::BuildHatchControls()
@@ -2267,10 +2293,30 @@ void PredationGame::UpdateArrivalAndIntercom(float dt)
     {
         delay -= dt;
     }
-    if (m_subtitleLeft <= 0.0f && !m_intercomQueue.empty() && m_intercomQueue.front().second <= 0.0f)
+    // (The ship's own announcements wait for a cutscene to be over, and are not heard at all by somebody no longer aboard: you, 2026-12-14,
+    // the briefing announced over the launch.)
+    const auto ships = [](const std::string& moment)
     {
-        const std::string moment = m_intercomQueue.front().first;
-        m_intercomQueue.erase(m_intercomQueue.begin());
+        static const std::set<std::string> kShips{"transmission", "orders", "contract", "orbit", "course_set", "course_changed", "course_stopped"};
+        return kShips.count(moment) != 0;
+    };
+    if (m_map != MapChoice::Ship)
+    {
+        std::erase_if(m_intercomQueue, [&](const auto& line) { return ships(line.first); });
+    }
+    const auto next = std::find_if(m_intercomQueue.begin(), m_intercomQueue.end(), [&](const auto& line) { return !m_cine.Active() || !ships(line.first); });
+    if (m_subtitleLeft <= 0.0f && next != m_intercomQueue.end() && next->second <= 0.0f)
+    {
+        const std::string moment = next->first;
+        m_intercomQueue.erase(next);
+        if (moment == "transmission")
+        {
+            // (The chime, and a moment before what it is about.)
+            PlayNamed("World/transmission", m_renderEye, 0.8f, 1.0f, false);
+            m_subtitle.clear();
+            m_subtitleLeft = 1.4f;
+            return;
+        }
         const IntercomLine* line = m_intercom.Pick(moment, m_missionPlan.seed);
         if (line == nullptr && moment == "arrival_no_map")
         {

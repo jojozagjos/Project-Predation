@@ -1,5 +1,5 @@
 # The work clothes: what is worn aboard before the suit goes on (Phase 9). A coverall tucked into work boots, gloves, a belt, knee pads;
-# bare-headed, and all of it white (you, 2026-12-14). Run after build_options.py, in the same namespace.
+# a soft hood over the head, and goggles. Grey, the gloves and the boots black (you, 2026-12-14). Run after build_options.py, in the same namespace.
 
 
 def worn(ob, part, bone=None, like=None, stiff=0.0):
@@ -105,13 +105,14 @@ def work_collar(M, cover):
     worn(solid(obj_from_bm("WorkCollar", bm, cover), voxel=0.0018, smooth=4), "cloth")["suit_weights"] = "neck"
 
 
-def work_head(M):
-    # The head: plain, a person's shape and size (a hood, goggles and a mask read as a head too small for the body, "like a bean more then a
-    # human": you, 2026-12-13). One smooth surface from a field: how far each point is from each of these, blended into one another.
+def work_hood(M):
+    # The head covered by what is worn under the suit's helmet: a soft hood over all of it, a neck warmer pulled up and a pair of
+    # goggles on that (you, 2026-12-14: the bare head was "kind of scary", and a helmet here "doesn't make sense", one
+    # under another). Each one smooth surface from a field: how far each point is from each of these shapes, blended into one another.
     import openvdb
-    h = 0.0016
-    lo = np.array([-0.104, -0.13, 1.43])
-    n = np.ceil((np.array([0.104, 0.15, 1.84]) - lo) / h).astype(int)
+    h = 0.0014
+    lo = np.array([-0.104, -0.135, 1.42])
+    n = np.ceil((np.array([0.104, 0.145, 1.84]) - lo) / h).astype(int)
     X, Y, Z = np.meshgrid(*[(lo[i] + h * np.arange(n[i])).astype(np.float32) for i in range(3)], indexing="ij")
 
     def ball(c, r):
@@ -130,70 +131,79 @@ def work_head(M):
         u = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
         return b + (a - b) * u - k * u * (1 - u)
 
-    def cut(a, b, k):
-        return -join(-a, b, k)
+    def both(a, b, k):
+        return -join(-a, -b, k)
 
-    f = ball((0, -0.014, 1.722), (0.0775, 0.099, 0.09))                              # the skull
-    f = join(f, ball((0, 0.03, 1.735), (0.064, 0.064, 0.06)), 0.03)                   # the forehead
-    f = join(f, ball((0, 0.034, 1.66), (0.06, 0.058, 0.075)), 0.03)                   # the face
+    def surface(name, f, mat, part, bone=None):
+        grid = openvdb.FloatGrid(background=0.05)
+        grid.copyFromArray(np.clip(f, -0.05, 0.05))
+        points, quads = grid.convertToQuads(0.0)
+        # (A little larger, and down into the collar.)
+        middle = np.array([0.0, -0.016, 1.62])
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(((points * h + lo - middle) * 1.1 + middle - np.array([0.0, 0.0, 0.024])).tolist(), [], quads.tolist())
+        replace(name)
+        ob = bpy.data.objects.new(name, me)
+        COLL.objects.link(ob)
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(me)
+        bm.free()
+        me.materials.append(mat)
+        s = ob.modifiers.new("Smooth", "SMOOTH")
+        s.factor = 0.5
+        s.iterations = 3
+        bake_modifiers(ob)
+        return worn(ob, part, bone)
+
+    # A head, as soft cloth drawn over one shows it: round, full in the cheek, the nose and the chin no more than rises.
+    f = ball((0, -0.014, 1.722), (0.083, 0.104, 0.094))
+    f = join(f, ball((0, 0.026, 1.73), (0.069, 0.07, 0.068)), 0.035)
+    f = join(f, ball((0, 0.03, 1.655), (0.067, 0.068, 0.078)), 0.04)
+    f = join(f, ball((0, 0.052, 1.606), (0.04, 0.042, 0.034)), 0.045)
+    f = join(f, rod((0, 0.084, 1.7), (0, 0.094, 1.672), 0.008, 0.011), 0.03)
     for s in (-1, 1):
-        f = join(f, rod((s * 0.053, 0.0, 1.638), (s * 0.02, 0.07, 1.593), 0.0175, 0.016), 0.028)   # the jaw
-        f = join(f, ball((s * 0.044, 0.056, 1.672), (0.021, 0.024, 0.015)), 0.022)                 # a cheekbone
-        f = join(f, rod((s * 0.012, 0.083, 1.7145), (s * 0.044, 0.07, 1.7125), 0.0085, 0.007), 0.016)  # the brow
-    f = join(f, ball((0, 0.078, 1.59), (0.02, 0.017, 0.015)), 0.02)                   # the chin
-    f = join(f, rod((0, -0.026, 1.43), (0, -0.016, 1.64), 0.0585, 0.054), 0.026)      # the neck
-    for s in (-1, 1):
-        f = join(f, rod((s * 0.02, 0.022, 1.46), (s * 0.05, -0.022, 1.61), 0.009, 0.01), 0.032)  # (the muscle down each side of it)
-        f = cut(f, ball((s * 0.0315, 0.103, 1.694), (0.019, 0.0185, 0.0125)), 0.014)               # a socket
-        f = join(f, ball((s * 0.031, 0.0715, 1.693), (0.0145, 0.0155, 0.0125)), 0.004)             # the eye in it, its lids shut
-        f = cut(f, rod((s * 0.02, 0.0885, 1.6905), (s * 0.042, 0.083, 1.6905), 0.0011, 0.0009), 0.0025)
-    f = join(f, rod((0, 0.087, 1.706), (0, 0.1085, 1.667), 0.0065, 0.0098), 0.011)    # the nose
-    f = join(f, ball((0, 0.103, 1.6595), (0.0085, 0.0095, 0.0075)), 0.006)
-    for s in (-1, 1):
-        f = join(f, ball((s * 0.0105, 0.094, 1.6605), (0.0062, 0.0085, 0.0062)), 0.0095)
-    f = join(f, ball((0, 0.079, 1.629), (0.026, 0.017, 0.016)), 0.014)                # the mouth
-    for dz, y, r in ((0.0052, 0.0945, 0.0042), (-0.0058, 0.0925, 0.0052)):
-        for s in (-1, 1):
-            f = join(f, rod((0, y, 1.6285 + dz), (s * 0.021, y - 0.0115, 1.6285 + dz * 0.4), r, r * 0.55), 0.005)
-    for s in (-1, 1):
-        f = cut(f, rod((0, 0.0995, 1.6285), (s * 0.0205, 0.0875, 1.6278), 0.0012, 0.0006), 0.004)
-        # An ear: a shell stood off the head, hollowed.
-        ear = join(rod((s * 0.08, -0.022, 1.7035), (s * 0.08, -0.014, 1.704), 0.0165, 0.0155), rod((s * 0.08, -0.014, 1.69), (s * 0.078, -0.007, 1.665), 0.0125, 0.0075), 0.012)
-        ear = -join(-ear, -(np.abs(X - s * (0.0795 - (Y + 0.014) * 0.36)) - 0.0034), 0.004)
-        ear = cut(ear, rod((s * 0.0875, -0.019, 1.702), (s * 0.0835, -0.008, 1.681), 0.0095, 0.0065), 0.004)
-        f = join(f, ear, 0.009)
-    grid = openvdb.FloatGrid(background=0.05)
-    grid.copyFromArray(np.clip(f, -0.05, 0.05))
-    points, quads = grid.convertToQuads(0.0)
-    # (A little larger, and down into the collar.)
-    middle = np.array([0.0, -0.016, 1.62])
-    points = (points * h + lo - middle) * 1.08 + middle - np.array([0.0, 0.0, 0.022])
-    me = bpy.data.meshes.new("WorkHead")
-    me.from_pydata(points.tolist(), [], quads.tolist())
-    replace("WorkHead")
-    ob = bpy.data.objects.new("WorkHead", me)
-    COLL.objects.link(ob)
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.to_mesh(me)
-    bm.free()
-    me.materials.append(material("WorkSkin", (0.8, 0.8, 0.8), 0.6))
-    s = ob.modifiers.new("Smooth", "SMOOTH")
-    s.factor = 0.5
-    s.iterations = 3
-    bake_modifiers(ob)
-    worn(ob, "cloth")["suit_weights"] = "neck"
+        f = join(f, ball((s * 0.079, -0.014, 1.688), (0.009, 0.021, 0.029)), 0.018)     # (an ear, flat under the cloth)
+    f = join(f, rod((0, 0.004, 1.43), (0, -0.014, 1.62), 0.054, 0.064), 0.034)
+    head = f
+    # The cloth gathered at the neck, and its seams: one over the crown, one down behind each ear.
+    f = f - 0.0016 * np.exp(-((Z - 1.53) / 0.035) ** 2) * np.sin((Z + 0.12 * np.abs(X)) * 560)
+    f = f + 0.0014 * np.exp(-(X / 0.0016) ** 2) * ((Y < 0.0) | (Z > 1.765))
+    f = f + 0.0014 * np.exp(-((Y + 0.042 + 0.2 * (Z - 1.72)) / 0.0016) ** 2) * (Z > 1.6)
+    surface("WorkHood", f, M["work_knit"], "cloth")["suit_weights"] = "neck"
+    # A neck warmer pulled up over the nose, loose folds in it.
+    hem = 1.672 + 0.1 * np.minimum(Y - 0.06, 0)
+    folds = 0.0019 * np.sin((Z - 0.42 * np.abs(X + 0.012) + 0.25 * Y) * 250 + 2.6 * np.sin(X * 31 + 1) + 1.7 * np.sin(Y * 43 + X * 22)) * np.clip((1.64 - Z) / 0.05, 0.12, 1)
+    warmer = both(join(head, ball((0, 0.04, 1.6), (0.058, 0.06, 0.05)), 0.03) - 0.0065 - folds, Z - hem, 0.004)
+    surface("WorkWarmer", warmer, M["work_warm"], "cloth")["suit_weights"] = "neck"
+    # The goggles over it: a wide soft frame standing off the face, the lens across it, and the strap round the back of the head.
+    across = np.abs(X)
+    dip = 0.02 * np.exp(-(X / 0.014) ** 2)
+    shape = ((across / 0.08) ** 3.4 + (np.abs(Z - 1.702) / (0.037 - 0.1 * np.maximum(across - 0.05, 0))) ** 3.4) ** (1 / 3.4)
+    shape = np.maximum(shape, 1.0 + (1.665 + dip - Z) / 0.037)
+    bow = np.sqrt((X * 0.92) ** 2 + (Y + 0.006) ** 2)      # (how far out: the front of them bowed as the face is)
+    frame = both(both((shape - 1.0) * 0.03, bow - 0.1225, 0.005), 0.01 - Y, 0.004)
+    frame = both(frame, -np.maximum((shape - 0.86) * 0.03, 0.1175 - bow), 0.0015)
+    surface("WorkGoggles", frame, M["work_frame"], "hard", "head")
+    lens = np.maximum(np.maximum((shape - 0.9) * 0.03, np.abs(bow - 0.1172) - 0.002), 0.02 - Y)
+    surface("WorkLens", lens, M["work_glass"], "hard", "head")
+    strap_ = both(both(head - 0.0042, np.abs(Z - 1.702 - 0.1 * np.minimum(Y, 0)) - 0.0135, 0.0015), Y - 0.07, 0.002)
+    surface("WorkGoggleStrap", strap_, M["work_frame"], "strap", "head")
 
 
 def build_clothes(M):
-    cover = material("Overall", (0.8, 0.8, 0.8), 0.9)
-    M["work_trim"] = material("WorkTrim", (0.6, 0.6, 0.6), 0.8)
-    M["work_hard"] = material("WorkHard", (0.62, 0.62, 0.62), 0.5)
-    M["work_boot"] = material("WorkBoot", (0.5, 0.5, 0.5), 0.7)
-    M["work_glove"] = material("WorkGlove", (0.7, 0.7, 0.7), 0.75)
+    cover = material("Overall", (0.22, 0.225, 0.23), 0.9)
+    M["work_trim"] = material("WorkTrim", (0.07, 0.07, 0.075), 0.8)
+    M["work_hard"] = material("WorkHard", (0.09, 0.09, 0.095), 0.5)
+    M["work_boot"] = material("WorkBoot", (0.03, 0.03, 0.03), 0.7)
+    M["work_glove"] = material("WorkGlove", (0.03, 0.03, 0.03), 0.75)
+    M["work_glass"] = material("WorkGlass", (0.3, 0.13, 0.02), 0.1)
+    M["work_frame"] = material("WorkFrame", (0.035, 0.035, 0.04), 0.6)
+    M["work_knit"] = material("WorkKnit", (0.16, 0.165, 0.17), 0.95)
+    M["work_warm"] = material("WorkWarm", (0.05, 0.052, 0.056), 0.95)
     coverall(M, cover)
     work_belt(M)
     work_limbs(M, cover)
     work_collar(M, cover)
-    work_head(M)
+    work_hood(M)

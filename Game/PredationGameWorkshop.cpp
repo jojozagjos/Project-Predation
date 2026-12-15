@@ -50,7 +50,7 @@ struct Kind
 const std::vector<Kind>& Kinds()
 {
     static const std::vector<Kind> kKinds{
-        {Device::Workshop, "workshop", "WORKSHOP", {Page::Refit}, Outpost::Stand::Workshop, nullptr},
+        {Device::Workshop, "workshop", "WORKSHOP", {Page::Refit, Page::Suit}, Outpost::Stand::Workshop, nullptr},
         {Device::Stores, "stores", "STORES", {Page::Stores, Page::Cargo}, Outpost::Stand::Stores, nullptr},
         {Device::Shipyard, "shipyard", "SHIPYARD", {Page::Yard, Page::Modules, Page::Paint}, Outpost::Stand::Shipyard, nullptr},
         {Device::Fabricator, "fabricator", "FABRICATOR", {Page::Make}, Outpost::Stand::Workshop, "workshop"},
@@ -394,15 +394,12 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
             view.scroll = std::clamp(view.scroll, view.selected - ShipTerminal::kRows + 1, view.selected);
         }
         break;
-    case Kind::Scroll:
-        view.scroll += press.value * (ShipTerminal::kRows / 2);
-        view.selected = std::clamp(view.selected, view.scroll, view.scroll + ShipTerminal::kRows - 1);
-        break;
     case Kind::Accept: AskCampaign(CampaignAction::AcceptContract, press.value); break;
     case Kind::GiveUp: AskCampaign(CampaignAction::GiveUpContract, press.value); break;
     case Kind::Sell: AskCampaign(CampaignAction::SellCargo, 0); break;
     case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value); break;
     case Kind::Fit: AskCampaign(CampaignAction::FitUpgrade, press.value); break;
+    case Kind::BuySuit: AskCampaign(CampaignAction::BuySuit, press.value); break;
     case Kind::Study: AskCampaign(CampaignAction::StudySample, press.value); break;
     case Kind::Make: AskCampaign(CampaignAction::MakeSupply, press.value); break;
     case Kind::TakeShip: AskCampaign(CampaignAction::TakeShip, press.value); break;

@@ -26,13 +26,47 @@ constexpr uint64_t kWorkClothes = 1ull << 63;
 
 SuitChoice PredationGame::MySuit() const
 {
+    // ("<campaign>=<bits>;...", the latest first: a new campaign starts in the suit as issued, whatever was worn in the last one.)
     const std::string& made = cv_suit.Get();
-    return made.empty() ? SuitChoice{} : SuitChoice::From(std::strtoull(made.c_str(), nullptr, 10));
+    const std::string mine = SuitCampaign() + "=";
+    for (size_t at = 0; at < made.size();)
+    {
+        const size_t end = std::min(made.find(';', at), made.size());
+        if (made.compare(at, mine.size(), mine) == 0)
+        {
+            const SuitChoice choice = SuitChoice::From(std::strtoull(made.c_str() + at + mine.size(), nullptr, 10));
+            return m_campaignOpen ? choice.Allowed(m_campaign.suitParts) : choice;
+        }
+        at = end + 1;
+    }
+    return {};
+}
+
+std::string PredationGame::SuitCampaign() const
+{
+    return m_campaignOpen ? std::to_string(m_campaign.universeSeed) : std::string("0");
 }
 
 void PredationGame::SetMySuit(const SuitChoice& choice)
 {
-    cv_suit.Set(choice == SuitChoice{} ? std::string() : std::to_string(choice.Bits()));
+    // This campaign's first, and the last few others' kept after it.
+    constexpr int kKept = 12;
+    const std::string mine = SuitCampaign() + "=";
+    const std::string was = cv_suit.Get();
+    std::string made = mine + std::to_string(choice.Bits());
+    int kept = 1;
+    for (size_t at = 0; at < was.size() && kept < kKept;)
+    {
+        const size_t end = std::min(was.find(';', at), was.size());
+        const std::string entry = was.substr(at, end - at);
+        if (entry.find('=') != std::string::npos && entry.compare(0, mine.size(), mine) != 0)
+        {
+            made += ";" + entry;
+            ++kept;
+        }
+        at = end + 1;
+    }
+    cv_suit.Set(made);
 }
 
 void PredationGame::PutSuitOn(bool on)
@@ -71,7 +105,12 @@ std::map<std::string, int> PredationGame::SuitTiersOf(uint8_t player) const
 
 SuitChoice PredationGame::SuitOf(uint8_t player) const
 {
-    return player == LocalPlayerId() ? MySuit() : player < kMaxPlayers ? SuitChoice::From(m_suitBits[player]) : SuitChoice{};
+    if (player == LocalPlayerId() || player >= kMaxPlayers)
+    {
+        return player == LocalPlayerId() ? MySuit() : SuitChoice{};
+    }
+    const SuitChoice choice = SuitChoice::From(m_suitBits[player]);
+    return m_campaignOpen ? choice.Allowed(m_campaign.suitParts) : choice;
 }
 
 SuitRatings PredationGame::SuitRatingsOf(uint8_t player) const
@@ -109,7 +148,6 @@ void PredationGame::SenseSuit(SensedPlayer& sensed) const
     const SuitFit fit = SuitFitOf(static_cast<uint8_t>(sensed.id));
     const bool moving = glm::length(glm::vec2(sensed.velocity.x, sensed.velocity.z)) > 0.6f;
     sensed.seen = fit[moving ? SuitFit::SeenMoving : SuitFit::Seen];
-    sensed.dread = fit[SuitFit::Dread];
 }
 
 void PredationGame::DressBody(PlayerBody& body, uint8_t player)

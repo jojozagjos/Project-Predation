@@ -218,7 +218,7 @@ CVar<int> cv_lastPort{"net.last_port", kDefaultPort, "Port the join box opens wi
 CVar<std::string> cv_playerName{"net.name", "operator", "What other players see you called",
                                 CVarFlags::Archive};
 // How this player's suit is made up (SuitChoice::Bits), as they left it at the suit locker.
-CVar<std::string> cv_suit{"player.suit_made", "", "How your suit is made up (empty: as it comes): set at the suit locker", CVarFlags::Archive};
+CVar<std::string> cv_suit{"player.suit_made", "", "How your suit is made up in each campaign (empty: as issued): set at the suit locker", CVarFlags::Archive};
 CVar<bool> cv_visor{"hud.visor", true, "See through the helmet's visor: its tint and its rim at the edge of the view", CVarFlags::Archive};
 // On by default: a four-player extraction game where rounds pass through your team is a different
 // game, and a quieter one.

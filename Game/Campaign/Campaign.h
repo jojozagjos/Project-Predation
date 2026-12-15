@@ -177,6 +177,8 @@ struct CampaignState
     // The modules they have bought, by key, and how many of each, fitted or not. Fitting one and taking it out again costs nothing, and
     // one does for every ship: whichever is flown has it.
     std::map<std::string, int> ownedModules;
+    // The suit parts, patterns and visors they have bought (SuitChoice's things: "helmet:1"), everybody's to wear.
+    std::vector<std::string> suitParts;
     // How many contracts they have finished near each outpost (by its RegionKey), and in all: what an outpost makes of them
     // (ArmouryRules::Standing).
     std::map<std::string, int> standing;

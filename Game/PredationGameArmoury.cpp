@@ -153,6 +153,18 @@ bool PredationGame::FitUpgrade(uint8_t player, int upgrade)
     return true;
 }
 
+bool PredationGame::BuySuit(uint8_t player, int thing)
+{
+    const int64_t before = m_campaign.credits;
+    if (!IsAuthority() || !Armoury::BuySuitThing(m_campaign, m_armouryRules, OutpostHere(), thing))
+    {
+        return false;
+    }
+    PRED_LOG_INFO(Gameplay, "Player {} bought {} for the suits, {} credits", player, m_campaign.suitParts.back(), before - m_campaign.credits);
+    CampaignChanged();
+    return true;
+}
+
 bool PredationGame::TakeShip(uint8_t player, int row)
 {
     // A ship at the yard (the workshop's SHIPS page, its rows kShipKinds' order): bought, and the crew's from then on, or one of theirs

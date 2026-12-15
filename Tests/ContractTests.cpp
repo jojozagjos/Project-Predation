@@ -8,6 +8,7 @@
 #include "Game/Campaign/Universe.h"
 #include "Engine/Net/BitStream.h"
 #include "Game/Net/Protocol.h"
+#include "Game/Player/SuitChoice.h"
 #include "Game/World/ShipMap.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -266,11 +267,10 @@ TEST_CASE("The ship's terminal: its tabs, its rows and its buttons answer clicks
         CHECK(press.kind == ShipTerminal::Press::Kind::Page);
         CHECK(press.value == page);
     }
-    // The list: a row picked by a click on it; more than fit, so it scrolls.
+    // The list: a row picked by a click on it; more than fit, and the wheel goes down them.
     const ShipTerminal::Press row = terminal.Hit(150, 102 + 2 * 54 + 20);
     CHECK(row.kind == ShipTerminal::Press::Kind::Select);
     CHECK(row.value == 2);
-    CHECK(terminal.Hit(60, ShipTerminal::kHigh - 20).kind == ShipTerminal::Press::Kind::Scroll);
     // The picked one, on offer: taking it on, its id.
     const ShipTerminal::Press take = terminal.Hit(700, ShipTerminal::kHigh - 44);
     CHECK(take.kind == ShipTerminal::Press::Kind::Accept);
@@ -519,6 +519,49 @@ TEST_CASE("A new campaign cannot buy an upgrade straight away", "[campaign][armo
     }
 }
 
+TEST_CASE("A suit starts as issued; every other part for it is bought, once, at an outpost", "[campaign][armoury]")
+{
+    // You, 2026-12-14: you should have to buy suit upgrades, and start with the default suit.
+    ArmouryRules armoury;
+    REQUIRE(armoury.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "armoury.json"));
+    REQUIRE_FALSE(armoury.SuitThings().empty());
+    CampaignState campaign;
+    // Every part there is may be had, and none of them is the crew's to start with.
+    int parts = 0;
+    for (int part = 0; part < SuitChoice::kParts; ++part)
+    {
+        for (int kind = 1; kind < SuitChoice::kKinds; ++kind)
+        {
+            const std::string key = SuitChoice::PartThing(part, kind);
+            INFO(key);
+            CHECK(std::any_of(armoury.SuitThings().begin(), armoury.SuitThings().end(), [&](const ArmouryRules::SuitThing& t) { return t.key == key && t.cost > 0; }));
+            ++parts;
+        }
+    }
+    CHECK(static_cast<int>(armoury.SuitThings().size()) >= parts);
+    CHECK(campaign.suitParts.empty());
+    // And a suit made up of what is not theirs is put back to what is issued.
+    SuitChoice wish;
+    wish.parts[SuitChoice::Helmet] = 1;
+    CHECK(wish.Allowed({}) == SuitChoice{});
+    // (Colours and patterns are only looks: anybody's.)
+    wish.pattern = 2;
+    CHECK(wish.Allowed({}).pattern == 2);
+    CHECK(wish.Allowed({SuitChoice::PartThing(SuitChoice::Helmet, 1)}).parts[SuitChoice::Helmet] == 1);
+
+    const ArmouryRules::SuitThing& first = armoury.SuitThings().front();
+    campaign.credits = 0;
+    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "home", 0)); // (nothing to pay with)
+    campaign.credits = first.cost * 4;
+    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "", 0)); // (not at an outpost)
+    const int64_t before = campaign.credits;
+    REQUIRE(Armoury::BuySuitThing(campaign, armoury, "home", 0));
+    CHECK(campaign.credits < before);
+    CHECK(campaign.suitParts == std::vector<std::string>{first.key});
+    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "home", 0)); // (theirs already)
+    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "home", static_cast<int>(armoury.SuitThings().size())));
+}
+
 TEST_CASE("At the yard ships are bought and kept, and a module bought goes in any slot and does its work at once", "[campaign][armoury][terminal]")
 {
     // MASTER_PLAN, how the game progresses: refits the fast ladder, frames with slots the slow one (option C; reworked 2026-12-14: a
@@ -718,6 +761,10 @@ TEST_CASE("A campaign is a long one: the last ship and everything else there is 
     for (const ArmouryRules::Module& module : armoury.Modules())
     {
         rest += module.cost;
+    }
+    for (const ArmouryRules::SuitThing& thing : armoury.SuitThings())
+    {
+        rest += thing.cost;
     }
     // A crew at it steadily: 24 minutes to a mission, the way there and the ship's business with it; further out and to higher classes as
     // it goes; one in six lost; its hold's samples a little besides, its kit bought again.

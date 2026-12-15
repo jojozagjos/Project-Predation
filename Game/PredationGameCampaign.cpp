@@ -223,9 +223,8 @@ bool PredationGame::BeginCampaign(const std::string& name, uint64_t seed, std::s
     const std::string title = name.empty() ? std::string("Campaign") : name;
     m_universe.Reset(seed, &m_universeData);
     m_campaign = CampaignState::Begin(title, seed, m_universe);
-    // (In work clothes aboard, the suits still in their locker.)
-    m_campaign.suited = false;
-    m_workClothes = true;
+    // (In their suits from the start: the work clothes under them are for the tutorial -- you, 2026-12-14.)
+    m_workClothes = false;
     if (m_universe.System(m_universe.Home()) == nullptr)
     {
         error = "the universe could not be made";
@@ -254,6 +253,7 @@ void PredationGame::CloseCampaign()
     m_campaign = CampaignState{};
     m_mapOpen = false;
     m_mapFramed = false;
+    m_mapJobsSeen.clear();
     m_mapSelected = -1;
     m_mapSharedSet = false;
     m_mapSerialSeen = {-1, -1, -1, -1};

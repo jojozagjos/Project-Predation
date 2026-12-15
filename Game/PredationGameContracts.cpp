@@ -349,7 +349,7 @@ void PredationGame::AnnounceContract()
     // Heard aboard: the chime, and the intercom saying there is work on the terminal.
     if (m_screen == Screen::Playing && m_map == MapChoice::Ship)
     {
-        PlayNamed("World/transmission", m_renderEye, 0.7f, 1.0f, false);
+        Say("transmission");
         Say("contract", 1.4f);
     }
 }
@@ -924,6 +924,10 @@ bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int 
     case CampaignAction::FitUpgrade:
         m_terminalDirty = true;
         return FitUpgrade(player, a);
+
+    case CampaignAction::BuySuit:
+        m_terminalDirty = true;
+        return BuySuit(player, a);
 
     case CampaignAction::MakeSupply:
         return MakeSupply(player, a);

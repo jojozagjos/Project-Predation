@@ -55,8 +55,10 @@ NOSE_FACE = -17.31   # where the body's full section ends, just ahead of the coc
 STERN_FACE = 24.85
 # The nose, ahead of that: no flat face, but the body raked forward and in -- the roof sloping down into the windscreen, the
 # sides and the belly drawing in to a blunt prow (ShipMap's barriers round it follow these).
-NOSE = [(-20.7, outline(1.45, 0.05, 0.75, 0.3, 0.3)), (-20.0, outline(2.3, -0.3, 1.2, 0.55, 0.5)), (-19.4, outline(3.2, -0.6, 2.2, 1.1, 0.8)),
-        (-18.4, outline(3.75, -0.9, 3.0, 0.9, 0.7))]
+# The windscreen takes up all of its front, from over the helm to the roof (you, 2026-12-14: "bigger so you can see the full planet").
+NOSE = [(-20.75, outline(1.9, -0.1, 0.5, 0.2, 0.25)), (-20.1, outline(2.75, -0.4, 0.85, 0.2, 0.5)), (-19.4, outline(3.35, -0.65, 1.74, 0.35, 0.8)),
+        (-18.4, outline(3.75, -0.9, 3.0, 0.6, 0.7))]
+PANES = [((-2.6, 0.95, -20.2), (-0.98, 2.9, -18.35)), ((-0.9, 0.95, -20.2), (0.9, 2.9, -18.35)), ((0.98, 0.95, -20.2), (2.6, 2.9, -18.35))]
 NOSE_TIP = NOSE[0][0]
 # And the bay's front no flat wall either: the roof rising from over the galley into a fairing, the sides swelling out to the
 # bay's last (the galley's porthole, at z 1.55 to 2.05, still in the body's side).
@@ -74,9 +76,7 @@ cutters = [
     # The bay's floor doors' shaft.
     ((-4.55, -2.5, 4.5), (4.55, -0.45, 18.5)),
     # The windscreen, three panes in the nose's slope, and the side windows.
-    ((-2.25, 1.35, -19.9), (-0.85, 2.85, -18.2)),
-    ((-0.75, 1.35, -19.9), (0.75, 2.85, -18.2)),
-    ((0.85, 1.35, -19.9), (2.25, 2.85, -18.2)),
+    *PANES,
     ((-4.5, 1.0, -16.3), (-3.5, 2.1, -13.0)),
     ((3.5, 1.0, -16.3), (4.5, 2.1, -13.0)),
     # The boarding door, and the stair's slot under it.
@@ -168,7 +168,7 @@ def inset(outline_points, by):
 glass = s.loft("stage_fx_glass", [(z, inset(o, 0.07)) for z, o in NOSE], glass_lit, closed=True)
 thin = glass.modifiers.new("thin", "SOLIDIFY")
 thin.thickness = 0.015
-keep = s.box("glass_keep", (-2.3, 1.3, -19.95), (2.3, 2.9, -18.15), None)
+keep = s.box("glass_keep", (-2.65, 0.9, -20.25), (2.65, 2.95, -18.3), None)
 cut = glass.modifiers.new("keep", "BOOLEAN")
 cut.operation = "INTERSECT"
 cut.solver = "EXACT"
@@ -178,10 +178,10 @@ for m in list(glass.modifiers):
     bpy.ops.object.modifier_apply(modifier=m.name)
 bpy.data.objects.remove(keep, do_unlink=True)
 # The prow: one headlight in the middle of its face, a sensor blister under it, a bumper strip along its foot.
-s.cyl("headlight_rim", (0.0, 0.42, NOSE_TIP - 0.03), 0.2, 0.1, "z", frame, segments=16)
-s.cyl("fx_headlight", (0.0, 0.42, NOSE_TIP - 0.08), 0.15, 0.04, "z", white, segments=16)
+s.cyl("headlight_rim", (0.0, 0.22, NOSE_TIP - 0.03), 0.2, 0.1, "z", frame, segments=16)
+s.cyl("fx_headlight", (0.0, 0.22, NOSE_TIP - 0.08), 0.15, 0.04, "z", white, segments=16)
 s.cyl("blister", (0.0, -0.45, -19.5), 0.3, 0.25, "y", frame, segments=16, radius2=0.22)
-s.box("bumper", (-1.2, 0.02, NOSE_TIP - 0.08), (1.2, 0.16, NOSE_TIP + 0.04), frame, bevel=0.02)
+s.box("bumper", (-1.5, -0.13, NOSE_TIP - 0.08), (1.5, -0.01, NOSE_TIP + 0.04), frame, bevel=0.02)
 # The side windows' frames.
 for sgn in (-1.0, 1.0):
     for (y0, y1, z0, z1) in ((0.86, 1.0, -16.45, -12.85), (2.1, 2.24, -16.45, -12.85), (1.0, 2.1, -16.45, -16.3), (1.0, 2.1, -13.0, -12.85),

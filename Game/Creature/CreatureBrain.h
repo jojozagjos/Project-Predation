@@ -49,10 +49,8 @@ struct SensedPlayer
     // How much they stand in open daylight, 0 to 1: under the sky by day, 1; under a roof, or at night, 0. Seen from much further
     // there (you, 2026-11-17: in an open field by day it was blind at thirty metres).
     float open = 0.0f;
-    // What they wear (SuitFit): how far off it is seen, against the suit as it comes; and how much surer of itself a creature wants to be
-    // before it goes for somebody in it.
+    // What they wear (SuitFit): how far off it is seen, against the suit as it comes.
     float seen = 1.0f;
-    float dread = 1.0f;
 };
 
 // Somewhere a player can hide -- a locker. Where to stand to open it, where the person inside would

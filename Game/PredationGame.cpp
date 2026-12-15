@@ -1778,6 +1778,12 @@ void PredationGame::TryInteract()
     // The loadout locker is everybody's own: its screen opens here, and only what is drawn from it is told to the host.
     if (focus.kind == InteractionKind::Loadout)
     {
+        // (What comes out of it goes on a suit: nothing to hang it on in work clothes.)
+        if (!SuitWorn(LocalPlayerId()))
+        {
+            PlayNamed("UI/back", m_renderEye, 0.5f, 0.7f, false);
+            return;
+        }
         m_loadoutOpen ? CloseLoadout() : OpenLoadout();
         return;
     }
@@ -1807,8 +1813,7 @@ void PredationGame::TryInteract()
         return;
     }
     // So is the navigation console, in a campaign: the map opens here, and what is chosen on it is asked of the host.
-    // (But with orders in, it plays the briefing: asked of the host below, as anything else is.)
-    if (focus.kind == InteractionKind::Deploy && m_campaignOpen && m_order != OrderState::Incoming)
+    if (focus.kind == InteractionKind::Deploy && focus.payload == 0 && m_campaignOpen)
     {
         // (Somebody else at it already: it opens here as well, watching what they do with it -- MapWatched.)
         m_mapOpen ? CloseSystemMap() : OpenSystemMap();
@@ -2770,12 +2775,14 @@ void PredationGame::OnUpdate(double dt, double alpha)
         {
             PressInteract();
         }
-        if (input.WasActionPressed("flashlight") && !m_torchOn && m_torchCharge <= 0.0f && !LampGlows())
+        // (The lamp is the suit's: none in work clothes -- you, 2026-12-14.)
+        const bool lampKey = input.WasActionPressed("flashlight") && SuitWorn(LocalPlayerId());
+        if (lampKey && !m_torchOn && m_torchCharge <= 0.0f && !LampGlows())
         {
             PlayNamed("Player/torch_off", m_player.State().position, 0.45f, 0.8f, false);
             m_app->GetConsole().Print("The torch cell is flat. It needs a fresh battery.");
         }
-        else if (input.WasActionPressed("flashlight"))
+        else if (lampKey)
         {
             m_torchOn = !m_torchOn;
             PlayNamed(m_torchOn ? "Player/torch_on" : "Player/torch_off", m_player.State().position, 0.45f, 1.0f, false);
@@ -4458,7 +4465,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // one spot is twice the brightness, which is what "when you die it stacks your flashlight
         // when spectating" was. A corpse does not hold a torch.
         // Nor while a cinematic has the camera: hung on its eye, the torch lit the shot.
-        const bool torchLit = m_torchOn && m_screen == Screen::Playing &&
+        const bool torchLit = m_torchOn && SuitWorn(LocalPlayerId()) && m_screen == Screen::Playing &&
                               m_player.State().alive && m_spectating < 0 && !CinematicFilmed();
         if (SuitLockerLamps(torch, environment.lights[1]))
         {

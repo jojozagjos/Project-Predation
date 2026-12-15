@@ -15,7 +15,7 @@ SURFACE = {
     "Hose": ("glove_rubber", 8.0, 0.2, 0.1), "HardShell": ("helmet_composite", 3.0, 0.08, 0.1), "HardDark": ("helmet_composite", 3.0, 0.08, 0.1),
     "HardAccent": ("helmet_composite", 3.0, 0.08, 0.1), "Tank": ("helmet_composite", 3.0, 0.08, 0.1), "Patch": ("suit_fabric", 8.0, 0.1, 0.08),
     "Overall": ("suit_fabric", 5.0, 0.2, 0.14), "WorkTrim": ("suit_fabric", 8.0, 0.25, 0.12), "WorkHard": ("helmet_composite", 3.0, 0.08, 0.1),
-    "WorkBoot": ("glove_rubber", 6.0, 0.2, 0.1), "WorkGlove": ("glove_rubber", 6.0, 0.2, 0.1), "WorkSkin": ("glove_rubber", 9.0, 0.05, 0.03), "Fitting": ("painted_metal", 5.0, 0.1, 0.12),
+    "WorkBoot": ("glove_rubber", 6.0, 0.2, 0.1), "WorkGlove": ("glove_rubber", 6.0, 0.2, 0.1), "WorkKnit": ("suit_fabric", 10.0, 0.3, 0.12), "WorkWarm": ("suit_fabric", 7.0, 0.4, 0.14), "WorkFrame": ("glove_rubber", 8.0, 0.1, 0.06), "Fitting": ("painted_metal", 5.0, 0.1, 0.12),
 }
 
 

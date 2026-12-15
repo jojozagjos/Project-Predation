@@ -341,7 +341,7 @@ void BuildStructure(Builder& b)
         {
             float from, to, half, low, high, side, roof;
         };
-        constexpr Step kNoseSteps[] = {{-18.4f, kNose, 3.75f, -0.85f, 2.95f, kHalf, 2.75f}, {kNoseFloor, -18.4f, 3.15f, -0.55f, 2.45f, 3.0f, 2.3f}};
+        constexpr Step kNoseSteps[] = {{-18.4f, kNose, 3.75f, -0.85f, 2.95f, kHalf, 2.75f}, {kNoseFloor, -18.4f, 3.3f, -0.6f, 2.3f, 3.1f, 2.15f}};
         for (const Step& step : kNoseSteps)
         {
             b.Barrier({-step.half, step.low, step.from}, {step.half, -0.3f, step.to});
@@ -349,9 +349,9 @@ void BuildStructure(Builder& b)
             b.Barrier({-step.half, 0.0f, step.from}, {-step.side, step.roof, step.to});
             b.Barrier({step.side, 0.0f, step.from}, {step.half, step.roof, step.to});
         }
-        b.Barrier({-3.15f, -0.55f, -19.4f}, {3.15f, 2.15f, kNoseFloor});
-        b.Barrier({-2.2f, -0.25f, -20.0f}, {2.2f, 1.15f, -19.4f});
-        b.Barrier({-1.4f, 0.1f, -20.7f}, {1.4f, 0.7f, -20.0f});
+        b.Barrier({-3.3f, -0.6f, -19.4f}, {3.3f, 1.7f, kNoseFloor});
+        b.Barrier({-2.7f, -0.35f, -20.1f}, {2.7f, 0.8f, -19.4f});
+        b.Barrier({-1.85f, -0.05f, -20.75f}, {1.85f, 0.45f, -20.1f});
     }
     for (const float side : {-1.0f, 1.0f})
     {
@@ -2772,7 +2772,6 @@ std::vector<ShipMap::Panel> ShipMap::Panels() const
     return {{PanelPage::Chart, chart, {1.04f, 0.46f}},
             {PanelPage::Navigation, Fitting("panel_nav"), {0.82f, 0.46f}},
             {PanelPage::Comms, Fitting("panel_comms"), {0.82f, 0.46f}},
-            {PanelPage::Hatch, Fitting("panel_hatch"), {0.7f, 0.44f}},
             {PanelPage::Bay, Fitting("panel_bay"), {1.2f, 0.72f}}};
 }
 
@@ -2923,14 +2922,18 @@ void ShipMap::UpdateDust(Scene& scene, MeshLibrary& meshes, float speed, float d
     {
         return;
     }
-    // Round the ship, never inside it: its outside's box, and a little more, is kept clear.
-    AABB hull;
-    hull.min = glm::vec3(-8.0f, -4.0f, -24.0f);
-    hull.max = glm::vec3(8.0f, 9.0f, 34.0f);
-    if (m_hull.Built())
+    // (Nothing streaming past and nothing to put away: most frames, and all of them on the ground.)
+    if (speed <= 0.0f && !m_dustShown)
     {
+        return;
+    }
+    // Round the ship, never inside it: its outside's box, and a little more, is kept clear. Measured once for each hull -- it was every
+    // corner of her looked at every frame, under way or not (you, 2026-12-14).
+    if (m_hull.Built() && m_dustHullOf != m_hull.Model())
+    {
+        m_dustHullOf = m_hull.Model();
         bool any = false;
-        for (const ModelPart& part : m_hull.Model()->parts)
+        for (const ModelPart& part : m_dustHullOf->parts)
         {
             glm::vec3 lo = part.position - part.size * 0.5f;
             glm::vec3 hi = part.position + part.size * 0.5f;
@@ -2944,11 +2947,12 @@ void ShipMap::UpdateDust(Scene& scene, MeshLibrary& meshes, float speed, float d
                 lo = part.position + bounds.min;
                 hi = part.position + bounds.max;
             }
-            hull.min = any ? glm::min(hull.min, lo) : lo;
-            hull.max = any ? glm::max(hull.max, hi) : hi;
+            m_dustHull.min = any ? glm::min(m_dustHull.min, lo) : lo;
+            m_dustHull.max = any ? glm::max(m_dustHull.max, hi) : hi;
             any = true;
         }
     }
+    const AABB& hull = m_dustHull;
     const glm::vec3 clearLo = hull.min - glm::vec3(4.0f);
     const glm::vec3 clearHi = hull.max + glm::vec3(4.0f);
     // A frame along the ship, bow first: dust is laid out across it and moves back down it.

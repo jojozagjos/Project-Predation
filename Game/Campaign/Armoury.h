@@ -64,6 +64,12 @@ public:
         bool needed = false;  // the upgrade it raises is nothing without one fitted
         std::string raises;   // the upgrade it takes a step further
     };
+    // A part, a pattern or a visor for the crew's suits (SuitChoice::ThingName says what), and what it costs.
+    struct SuitThing
+    {
+        std::string key;
+        int64_t cost = 0;
+    };
     // An outpost's shelf: a good it sells (an index into Goods) and what a pack costs there.
     struct Offer
     {
@@ -79,6 +85,7 @@ public:
     const std::vector<Part>& Parts() const { return m_parts; }
     const std::vector<Module>& Modules() const { return m_modules; }
     const Module* FindModule(const std::string& key) const;
+    const std::vector<SuitThing>& SuitThings() const { return m_suitThings; }
     // Which modules an outpost's yard sells (indices into Modules), from its key: those always sold, and some of the rest -- the same
     // on every visit and every machine.
     // (Standing there 2 or better: every one.)
@@ -115,6 +122,7 @@ private:
     std::vector<Upgrade> m_upgrades;
     std::vector<Part> m_parts;
     std::vector<Module> m_modules;
+    std::vector<SuitThing> m_suitThings;
     std::map<std::string, std::map<std::string, int>> m_hulls; // by ship, by upgrade
     float m_wipeFee = 0.15f;
     int64_t m_wipeFeeKeeps = 300;
@@ -145,6 +153,8 @@ std::vector<std::string> Wants(const CampaignState& campaign, const ArmouryRules
 // use for, short of credits. Theirs from then on, to fit in any slot.
 std::string CannotBuyModule(const CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, const std::string& module);
 bool BuyModule(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, const std::string& module);
+// One of the parts for the crew's suits bought, at an outpost: theirs from then on.
+bool BuySuitThing(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int thing);
 // One of theirs put in a slot of the crew's ship (she has `slots`), whatever was there coming out; none spare, the one in another slot
 // moved to this. Free. False (nothing changed) with none to put there.
 bool PutIn(CampaignState& campaign, int slots, int slot, const std::string& module);

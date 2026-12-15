@@ -83,6 +83,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1313,6 +1314,7 @@ private:
         // next tier fitted (a = the upgrade).
         BuyGood,
         FitUpgrade,
+        BuySuit, // a part for the crew's suits (a = which, ArmouryRules::SuitThings)
         // At a Laboratory's bench: a sample of a kind not yet analysed (a = which, of the kinds of sample there are).
         StudySample,
         // At a Workshop's bench: supplies made out of samples in the hold (a = which of ShipTerminal::Recipes).
@@ -1480,8 +1482,10 @@ private:
     void ShowMapBody(int body);
     void ApplyMapGalaxy(const glm::vec3& focus, float distance);
     void ApplyMapSystem(uint64_t system, int body);
-    void ApplyMapBody(int body);
-    void QueueMap(MapLevel level, uint64_t system, int body, const glm::vec3& focus, float distance, const glm::vec3& dive, bool inward);
+    void ApplyMapBody(int body, int region = -1);
+    // A contract's place from anywhere on the map: its world's globe, turned to the area.
+    void ShowMapPlace(uint64_t system, int body, int region);
+    void QueueMap(MapLevel level, uint64_t system, int body, const glm::vec3& focus, float distance, const glm::vec3& dive, bool inward, int region = -1);
     struct MapTransition
     {
         bool active = false;
@@ -1489,6 +1493,7 @@ private:
         MapLevel to = MapLevel::System;
         uint64_t system = 0;
         int body = -1;
+        int region = -1;
         glm::vec3 focus{0.0f};
         float distance = 0.0f;
         glm::vec3 dive{0.0f};
@@ -1542,6 +1547,9 @@ private:
                        const glm::mat4& projection);
     void DrawMapBars(const StarSystem* shown);
     void DrawMapGalaxyPanels();
+    // The contracts taken on, over whatever the map shows; and the one taken on in a system (or on a body of it), if there is one.
+    void DrawMapJobs();
+    const CampaignState::Contract* Job(uint64_t system, int body = -1) const;
     void DrawMapSystemPanels(const StarSystem& system);
     void DrawMapBodyPanels(const StarSystem& system);
     // Where an area of a body is on its globe (unit sphere, the body's own frame), and whether it is day there now.
@@ -1718,6 +1726,7 @@ private:
     std::string StockName(const std::string& key) const;
     bool BuyGood(uint8_t player, int good);
     bool FitUpgrade(uint8_t player, int upgrade);
+    bool BuySuit(uint8_t player, int thing);
     // A module going into a slot, seen and heard from outside the ship.
     void ShowFitting(float dt);
     std::string m_fitShip;
@@ -1846,6 +1855,7 @@ private:
     SystemMapView m_mapView;
     bool m_mapOpen = false;
     bool m_mapFramed = false;
+    std::set<uint32_t> m_mapJobsSeen; // the contracts taken on that the map has opened at already
     int m_mapSelected = -1;
     int m_mapHovered = -1;
     bgfx::FrameBufferHandle m_mapBuffer = BGFX_INVALID_HANDLE;
@@ -2605,6 +2615,7 @@ private:
     bool m_foundNoPowerSeen = false;
     // The deployment console in the briefing room.
     Entity m_deployConsole;
+    std::array<Entity, 2> m_briefingPlay; // the briefing room's screens, pressed to play what is in
     // The loadout locker's screen, and the kit being chosen on it while it is open.
     Entity m_loadoutScreen;
     TextureHandle m_loadoutTexture;
@@ -2986,6 +2997,7 @@ private:
     // --- The suit (PredationGameSuit.cpp, Phase 9) ----------------------------------------------------------------------
     // How each player has theirs made up: mine (kept in a setting), anybody's, and put on a body.
     SuitChoice MySuit() const;
+    std::string SuitCampaign() const; // which campaign a suit is made up for, as player.suit_made has it
     void SetMySuit(const SuitChoice& choice);
     SuitChoice SuitOf(uint8_t player) const;
     // What it does as it is made up (nothing, in work clothes); everybody's put to work on how they move; and on how they are sensed.

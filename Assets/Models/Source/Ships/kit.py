@@ -10,7 +10,7 @@ x 0 in its bulkheads (3.25-3.5 and 19.5-19.75), its floor doors +-4.5 by 4.5 to 
 tall, in a port wall a room's face; the hull's skin there half a metre outside the room (the wall and a gap).
 
 The game reads from every ship's fittings (besides the markers):
-  helm, panel_nav, panel_comms, panel_hatch, panel_bay, terminal_screen, loadout_screen, console, briefing_screen_0/1,
+  helm, panel_nav, panel_comms, panel_bay, terminal_screen, loadout_screen, console, briefing_screen_0/1,
   hatch_control_0/1, spawn_0..7, suit_locker, locker, ammo_0/1, anchor_cockpit, anchor_briefing, anchor_hangar,
   anchor_engines, leg_0..7, sit (every seat: kit.sit), lamp_ceiling_*, lamp_wall_*, lamp_flood_*
 
@@ -131,13 +131,12 @@ def lamps(r, every=4.5, inset=1.2, holes=()):
                 lamp(x, r["y1"] - 0.04, z)
 
 
-def hatch_controls(inside, inside_yaw, outside, outside_yaw, panel, panel_yaw):
-    """The way in's two controls: inside by it, outside where somebody on the ground reaches (each a socket facing out of its face);
-    the hatch's screen on a wall near the inside one. A socket's yaw is the way somebody looking at it looks (as the game's
+def hatch_controls(inside, inside_yaw, outside, outside_yaw):
+    """The way in's two controls: inside by it, outside where somebody on the ground reaches (each a socket facing out of its face).
+    A socket's yaw is the way somebody looking at it looks (as the game's
     TurnFromDegrees): 0 looks -z, so its face is to +z; 90 looks +x (face to -x); 180 looks +z (face to -z); -90 looks -x (face to +x)."""
     s.socket("hatch_control_0", inside, inside_yaw)
     s.socket("hatch_control_1", outside, outside_yaw)
-    s.socket("panel_hatch", panel, panel_yaw)
 
 
 def bay_markers(front_room_door=True):
@@ -252,9 +251,38 @@ def meeting_table(x, z, pal, along="z", places=4, floor=0.0):
         for side in (-1.0, 1.0):
             d = side * (half + 0.27)
             if along == "x":
-                seat((x + t, z + d), 0.0 if side > 0 else 180.0, pal, floor=floor)
+                chair((x + t, z + d), 0.0 if side > 0 else 180.0, pal, floor=floor)
             else:
-                seat((x + d, z + t), -90.0 if side > 0 else 90.0, pal, floor=floor)
+                chair((x + d, z + t), -90.0 if side > 0 else 90.0, pal, floor=floor)
+
+
+def chair(at, yaw, pal, floor=0.0):
+    """A chair at the crew's table, built facing -z and turned: a padded seat on a post and a round foot, and a full back to it, as wide as
+    the seat and up to the shoulders, padded in three and leaning back (the frame it used to have "really small": you, 2026-12-14)."""
+    parts = [
+        s.cyl("chair_foot", (0, 0.02, 0), 0.25, 0.04, "y", pal["dark"], segments=20),
+        s.cyl("chair_collar", (0, 0.06, 0), 0.075, 0.05, "y", pal["frame"], segments=14),
+        s.cyl("chair_post", (0, 0.22, 0), 0.04, 0.38, "y", pal["bare"], segments=12),
+        s.box("chair_pan", (-0.24, 0.4, -0.24), (0.24, 0.45, 0.24), pal["frame"], bevel=0.015),
+        s.box("chair_cushion", (-0.25, 0.45, -0.26), (0.25, 0.55, 0.2), pal["seat"], bevel=0.035),
+    ]
+    for k in range(3):
+        y, z = 0.57 + k * 0.17, 0.2 + k * 0.026
+        parts.append(s.box("chair_back", (-0.24, y, z), (0.24, y + 0.165, z + 0.07), pal["seat"], bevel=0.028))
+        parts.append(s.box("chair_shell", (-0.22, y - 0.01, z + 0.055), (0.22, y + 0.17, z + 0.085), pal["frame"], bevel=0.008))
+    for sx in (-1.0, 1.0):
+        a, c = sorted((sx * 0.1, sx * 0.15))
+        parts.append(s.box("chair_stay", (a, 0.41, 0.2), (c, 0.46, 0.3), pal["frame"], bevel=0.008))
+        parts.append(s.box("chair_stay", (a, 0.41, 0.265), (c, 0.68, 0.305), pal["frame"], bevel=0.008))
+        a, c = sorted((sx * 0.25, sx * 0.3))
+        parts.append(s.box("chair_arm", (a, 0.68, -0.14), (c, 0.71, 0.22), pal["seat"], bevel=0.012))
+        a, c = sorted((sx * 0.262, sx * 0.288))
+        parts.append(s.box("chair_arm_post", (a, 0.42, -0.04), (c, 0.685, 0.0), pal["frame"], bevel=0.005))
+        a, c = sorted((sx * 0.2, sx * 0.288))
+        parts.append(s.box("chair_arm_foot", (a, 0.415, -0.04), (c, 0.44, 0.0), pal["frame"], bevel=0.005))
+    turn_all(parts, (at[0], floor, at[1]), yaw)
+    sit(at[0], at[1], floor + 0.55, yaw)
+    solid((at[0] - 0.26, floor, at[1] - 0.26), (at[0] + 0.26, floor + 0.55, at[1] + 0.26))
 
 
 def briefing_spots(x0, z0, dx=1.0, dz=0.8, across=4, along_z=False, floor=0.0):

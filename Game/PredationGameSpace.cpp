@@ -30,7 +30,9 @@ namespace
 
 constexpr float kEarthRadiusAu = 4.26e-5f;
 // How far its nose is pitched down from the way it goes round, so the body below is in the windscreen (radians).
-constexpr float kOrbitPitch = 1.2f; // (at 2.3 radii out -- Travel::OrbitRadius -- the world's rim just over the middle of the windscreen)
+// (At 2.3 radii out -- Travel::OrbitRadius -- the world is 52 degrees across: a little over the middle of the glass, all of it is in it --
+// you, 2026-12-14: "so you can see the full planet from the front".)
+constexpr float kOrbitPitch = 1.71f;
 // Under way, how it turns to a new heading: slowly, as a ship of its size does -- at most this many radians a second, gathering
 // way and losing it again at this many radians a second, a second. Half way round takes about twenty seconds.
 constexpr float kTurnRate = 0.18f;

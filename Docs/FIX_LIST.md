@@ -1085,3 +1085,16 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1026 | The map and briefing said a contract paid 0 credits | They say what it pays: credits, a part or a module, or both. |
 | 1027 | (Your note) Less told, in fewer words | Item descriptions cut to a line of plain fact each. The advice under OBJECTIVE, and the two notes inside the loadout, are gone. |
 | 1028 | Samples and salvage look like what they are | Broken ore, quartz standing on its rock, capped jars for regolith and biomass, a motor, a pump and a caged reactor cell, and a battery with its caps. They were plain balls, boxes and cylinders. |
+| 1029 | (Your note) Out of the suit, not that head | Work clothes: grey, a hood and neck warmer, goggles, black gloves and boots. No head under a helmet, no helmet under a helmet. |
+| 1030 | (Your note) Nothing that is the suit's without the suit | The torch is on the suit and the kit hangs on it: neither without one. You start with the suit on; it is off only in the tutorial, later. |
+| 1031 | (Your note) Suit parts are bought | You start in the suit as issued. The other helmets, torsos, packs, gloves, boots and visors are bought at an outpost's workshop (SUITS), once, for the whole crew, and then picked at the locker. |
+| 1032 | (Your note) Patterns are only looks | No pattern changes anything in play. Free, like the colours. |
+| 1033 | (Your note) Terminal lists without up and down buttons | The wheel goes down them, and more rows show. |
+| 1034 | (Your note) The contract on the map | The body a contract is on, the way to it and the region on it are marked on each scale of the map. |
+| 1035 | (Your note) Announcements during the launch | The ship's voice and the briefing wait until the cutscene is over. |
+| 1036 | (Your note) How the briefing starts | At the briefing room's own screens, not the map's table. |
+| 1037 | (Your note) The briefing table's chairs | Full backs, in every ship. |
+| 1038 | (Your note) The boarding hatch | It said close when it was shut; its screens are gone from every ship. |
+| 1039 | (Your note) The first ship's front window | Bigger, and the ship sits in orbit so that the whole planet is in it. |
+| 1040 | (Your note) Words that meant nothing | The ship's page and the refits say what a thing does for you: the shuttle's countdown, what the fabricator makes and from what, what the medbay saves. |
+| 1041 | (Your note) Long frames at the first outpost | Two causes. With every processor core busy with something else (a Blender bake of mine was running as you played) the game was stopped for 20-40 ms at a time: it now runs ahead of other programs. Measured so, walking round the outpost: 135 long frames, now 5; none on a quiet computer. And the dust past the windows measured every corner of the ship's hull every frame, on the ground too. |

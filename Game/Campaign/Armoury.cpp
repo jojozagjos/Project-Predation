@@ -1,5 +1,7 @@
 #include "Game/Campaign/Armoury.h"
 
+#include "Game/Player/SuitChoice.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -155,6 +157,15 @@ bool ArmouryRules::LoadFromFile(const std::filesystem::path& file, std::string* 
         if (!module.key.empty())
         {
             m_modules.push_back(module);
+        }
+    }
+    m_suitThings.clear();
+    for (const nlohmann::json& entry : root.value("suit", nlohmann::json::array()))
+    {
+        SuitThing thing{entry.value("key", std::string()), std::max(entry.value("cost", int64_t{0}), int64_t{0})};
+        if (SuitChoice::IsThing(thing.key))
+        {
+            m_suitThings.push_back(thing);
         }
     }
     m_wipeFee = std::clamp(root.value("wipe_fee", 0.15f), 0.0f, 1.0f);
@@ -434,6 +445,23 @@ std::string CannotBuyModule(const CampaignState& campaign, const ArmouryRules& r
         return "Not sold at this yard";
     }
     return campaign.credits < rules.Price(campaign, outpost, def->cost) ? "Not enough credits" : std::string();
+}
+
+bool BuySuitThing(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int thing)
+{
+    if (outpost.empty() || thing < 0 || thing >= static_cast<int>(rules.SuitThings().size()))
+    {
+        return false;
+    }
+    const ArmouryRules::SuitThing& def = rules.SuitThings()[static_cast<size_t>(thing)];
+    const int64_t price = rules.Price(campaign, outpost, def.cost);
+    if (campaign.credits < price || std::find(campaign.suitParts.begin(), campaign.suitParts.end(), def.key) != campaign.suitParts.end())
+    {
+        return false;
+    }
+    campaign.credits -= price;
+    campaign.suitParts.push_back(def.key);
+    return true;
 }
 
 bool BuyModule(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, const std::string& module)

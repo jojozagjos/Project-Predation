@@ -160,6 +160,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     case CampaignAction::SellCargo:
     case CampaignAction::BuyGood:
     case CampaignAction::FitUpgrade:
+    case CampaignAction::BuySuit:
     case CampaignAction::StudySample:
     case CampaignAction::MakeSupply:
     case CampaignAction::TakeShip:
@@ -719,18 +720,24 @@ void PredationGame::UpdateTravel(float dt)
     }
     m_wayWasMoving = wayMoving;
     m_ship.UpdateFittings(m_scene, m_app->GetMeshes(), dt);
-    // The hatch's controls, inside and out: each opens it or shuts it.
+    // (Off the ground it is shut, whichever way she left it: only somewhere landed is there anything to open it onto.)
+    if (IsAuthority() && !m_campaign.landed && m_campaign.doorOpen)
+    {
+        m_campaign.doorOpen = false;
+        CampaignChanged();
+    }
+    // The hatch's controls, inside and out, on the ground: each opens it or shuts it.
     for (const Entity control : m_hatchControls)
     {
         if (Interactable* door = m_interactions.Find(control))
         {
-            door->enabled = m_map == MapChoice::Ship && !m_cine.Active() && (ShipLanded() || m_campaign.doorOpen);
+            door->enabled = m_map == MapChoice::Ship && !m_cine.Active() && ShipLanded();
             door->verb = m_campaign.doorOpen ? "Close" : "Open";
         }
     }
     for (int which = 0; which < ShipMap::kHatchControls; ++which)
     {
-        const bool locked = m_cine.Active() || !(ShipLanded() || m_campaign.doorOpen);
+        const bool locked = m_cine.Active() || !ShipLanded();
         LightDoorControl(m_ship.HatchControlPart(which, "fx_door_lamp"), m_ship.HatchControlPart(which, "fx_door_open"),
                          m_ship.HatchControlPart(which, "fx_door_shut"), m_ship.WayInMoving(), locked, !m_campaign.doorOpen);
     }

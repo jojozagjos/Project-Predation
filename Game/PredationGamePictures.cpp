@@ -78,8 +78,9 @@ void SuitPicture(ScreenModel& into, const std::string& key, int tier)
         {
             continue;
         }
-        const bool lit = part.upgrade == key && part.tierMin == newest;
-        const bool before = part.upgrade == key && !lit;
+        const bool lit = part.upgrade.empty() ? (key == "visor" && part.finish == SuitPartAsset::Finish::Glass) || (key == "pattern" && part.name == "SuitHigh")
+                                              : part.upgrade == key && part.tierMin == newest;
+        const bool before = part.upgrade == key && !lit && !part.upgrade.empty();
         MeshData mesh = part.mesh;
         for (size_t v = 0; v < mesh.vertices.size(); ++v)
         {
@@ -204,7 +205,7 @@ void RoomPicture(ScreenModel& into, const std::string& module, float low = -1000
 
 const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
 {
-    // ("upgrade:<key>:<tier it would be>", "good:<armoury's key>", "ship:<kind>", "module:<key>".)
+    // ("upgrade:<key>:<tier it would be>", "good:<armoury's key>", "ship:<kind>", "module:<key>", "suit:<part>:<kind>".)
     std::string name = what;
     if (name.rfind("upgrade:", 0) == 0)
     {
@@ -268,7 +269,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     const std::string sort = what.substr(0, colon);
     std::string key = colon == std::string::npos ? std::string() : what.substr(colon + 1);
     int tier = 1;
-    if (sort == "upgrade")
+    if (sort == "upgrade" || sort == "suit")
     {
         const size_t at = key.rfind(':');
         tier = at == std::string::npos ? 1 : std::max(std::atoi(key.c_str() + at + 1), 1);
@@ -318,6 +319,11 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     else if (sort == "module")
     {
         model->Make([key](ScreenModel& into) { RoomPicture(into, key); });
+    }
+    else if (sort == "suit")
+    {
+        SharedSuitAsset();
+        model->Make([key, tier](ScreenModel& into) { SuitPicture(into, key, tier); });
     }
     else if (key == "lamp" || key == "plating" || key == "insulation" || key == "seals")
     {

@@ -1745,9 +1745,6 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                  {"nearest of them", nearer},
                  {"another drives them", driven ? 0.55f : 1.0f},
                  {"learnt to be careful", m_wary ? 0.7f : 1.0f},
-                 // Bright bands on them: it thinks about it longer before it goes for them. Once it has, or is angry, no more.
-                 {"warned off by what they wear", m_target == track.id && (m_behavior == Behavior::Hunt || m_behavior == Behavior::Attack) ? 1.0f
-                                                  : now < m_angeredUntil ? 1.0f : 1.0f / player->dread},
                  // Somebody shining a light in its face: the bold go for the light; the ones that have
                  // learnt what follows it, do not.
                  {"into the light", m_litBy == track.id ? (m_lightShy ? 0.5f : (m_traits.aggression > 0.7f || m_traits.Has(Quirk::LightChaser) ? 1.3f : 1.0f)) : 1.0f},

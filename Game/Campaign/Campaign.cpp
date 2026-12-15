@@ -83,7 +83,7 @@ std::vector<std::string> ReadStrings(const nlohmann::json& object, const char* k
 // The keys this version reads; everything else at the top level is kept in `extra`.
 const std::set<std::string>& KnownKeys()
 {
-    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "components",
+    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "suitParts", "components",
                                              "upgrades", "colors",  "location",      "travel", "known",   "regionChanges",
                                              "log",     "nextLogId", "story",        "storyComplete", "cargo",     "stock",  "studied", "plan",
                                              "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned", "suited", "standing", "jobs", "firsts"};
@@ -223,6 +223,7 @@ nlohmann::json CampaignState::ToJson() const
     out["modules"] = modules;
     out["ships"] = ships;
     out["ownedModules"] = ownedModules;
+    out["suitParts"] = suitParts;
     out["standing"] = standing;
     out["jobs"] = jobs;
     out["firsts"] = firsts;
@@ -360,6 +361,7 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
                 }
             }
         }
+        state.suitParts = ReadStrings(json, "suitParts");
         state.ownedModules = ReadMap<int>(json, "ownedModules");
         if (!json.contains("ownedModules"))
         {

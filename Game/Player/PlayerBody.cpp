@@ -4674,7 +4674,7 @@ void PlayerBody::BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& s
         }
         piece.entity = scene.CreateMeshEntity("suit_" + part.name, Transform{}, piece.mesh, material);
         // Nobody sees their own helmet from inside it, nor the seal under it.
-        piece.hiddenInFirstPerson = piece.bone == m_rig.head || piece.bone == m_rig.neck || part.name == "NeckGaiter" || part.name == "WorkHead" || part.name == "WorkCollar";
+        piece.hiddenInFirstPerson = piece.bone == m_rig.head || piece.bone == m_rig.neck || part.name == "NeckGaiter" || part.name == "WorkHood" || part.name == "WorkWarmer";
         m_suit.push_back(std::move(piece));
     }
     m_suitPrinted.clear();

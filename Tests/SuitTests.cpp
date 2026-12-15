@@ -368,7 +368,9 @@ TEST_CASE("Every choice of suit has something for it and something against it", 
     for (int pattern = 1; pattern < SuitChoice::kPatterns; ++pattern)
     {
         INFO(SuitChoice::PatternName(pattern));
-        CHECK(fair(SuitChoice::PatternFit(pattern)));
+        SuitChoice suit;
+        suit.pattern = pattern;
+        CHECK(EffectsOf(suit.Fit()).empty()); // (looks and nothing else)
     }
     for (const int visor : {0, 2, 3})
     {

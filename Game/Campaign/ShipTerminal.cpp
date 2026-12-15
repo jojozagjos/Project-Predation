@@ -2,6 +2,7 @@
 
 #include "Game/Campaign/Firsts.h"
 #include "Game/Campaign/Travel.h"
+#include "Game/Player/SuitChoice.h"
 
 #include <glm/common.hpp>
 #include <glm/exponential.hpp>
@@ -26,7 +27,11 @@ const std::vector<ShipTerminal::Recipe>& ShipTerminal::Recipes()
     return kRecipes;
 }
 
-std::string ShipTerminal::YardShip::Speed() const { return std::to_string(static_cast<int>(std::lround(100.0f / std::max(pace, 0.01f)))) + "%"; }
+int ShipTerminal::YardShip::FlightMinutes(int drive) const
+{
+    // (Half an astronomical unit: about what lies between one planet and the next.)
+    return std::max(static_cast<int>(std::lround(Travel::Seconds(0.5f, Travel::Drive(drive, pace)) / 60.0f)), 1);
+}
 
 namespace
 {
@@ -220,6 +225,7 @@ int ShipTerminal::RowCount(const CampaignState& campaign, Page page) const
     case Page::Cargo: return static_cast<int>(CargoRows(campaign).size());
     case Page::Stores: return m_armoury != nullptr ? static_cast<int>(m_armoury->Goods().size()) : 0;
     case Page::Refit: return m_armoury != nullptr ? static_cast<int>(m_armoury->Upgrades().size()) : 0;
+    case Page::Suit: return m_armoury != nullptr ? static_cast<int>(m_armoury->SuitThings().size()) : 0;
     case Page::Modules: return m_armoury != nullptr ? static_cast<int>(m_armoury->Modules().size()) : 0;
     case Page::Yard: return static_cast<int>(m_yard.size());
     case Page::Fitting: return Slots(campaign);
@@ -391,7 +397,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     right(kWide - 16, 13, Credits(campaign.credits), kText);
     // The pages it has, as tabs.
     static const std::array<const char*, static_cast<size_t>(Page::Count)> kPageNames{"CONTRACTS", "FINDINGS", "REPORT", "CARGO", "SHIP",    "SLOTS",
-                                                                                      "RECORD",    "STORES",   "REFITS", "SHIPS", "MODULES", "PAINT",
+                                                                                      "RECORD",    "STORES",   "REFITS", "SUITS", "SHIPS", "MODULES", "PAINT",
                                                                                       "FABRICATE", "ANALYSE"};
     const int across = static_cast<int>(m_pages.size());
     const int stride = std::min((kWide - 32 + 6) / std::max(across, 1), 220);
@@ -408,7 +414,8 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         m_buttons.push_back({x0, 50, x1, 84, {Press::Kind::Page, static_cast<int>(page)}});
     }
 
-    // The list down the left: its rows, the picked one lit, and up and down below it when there are more than fit.
+    // The list down the left: its rows, the picked one lit, and a bar down its edge for how far down it is when there are more than fit
+    // (the wheel goes down it).
     const auto list = [&](int count, const std::function<void(int row, int x, int x1, int y)>& draw)
     {
         panel(kListX0, kTop, kListX1, kBottom);
@@ -431,10 +438,10 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         if (count > kRows)
         {
-            const int y0 = kBottom - 42;
-            const int middle = (kListX0 + kListX1) / 2;
-            button(kListX0 + 8, y0, middle - 4, kBottom - 8, "UP", {Press::Kind::Scroll, -1}, false);
-            button(middle + 4, y0, kListX1 - 8, kBottom - 8, "DOWN", {Press::Kind::Scroll, 1}, false);
+            const int track = kBottom - kTop - 12;
+            const int at = kTop + 6 + track * view.scroll / count;
+            fill(kListX1 - 4, kTop + 6, kListX1 - 1, kBottom - 6, kFaint);
+            fill(kListX1 - 4, at, kListX1 - 1, at + track * kRows / count, kDim);
         }
     };
     constexpr int kRowLetters = (kListX1 - 16 - kListX0 - 20) / kLetter;
@@ -737,20 +744,22 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         const auto figure = [&](const char* label, const std::string& value)
         {
             text(kListX0 + kIn, y, label, kDim);
-            for (const std::string& line : Wrap(Up(value), (kMiddle - kListX0 - kIn - 130) / kLetter))
+            constexpr int kOn = 150;
+            for (const std::string& line : Wrap(Up(value), (kMiddle - kListX0 - 2 * kIn - kOn) / kLetter))
             {
-                text(kListX0 + kIn + 116, y, line, kText);
+                text(kListX0 + kIn + kOn, y, line, kText);
                 y += kLine;
             }
             y += 4;
         };
-        figure("SPEED", ship->Speed());
-        figure("RANGE", Does("travel", m_armoury->Level(campaign, "travel")));
-        figure("CHARTS", Does("sensors", m_armoury->Level(campaign, "sensors")));
-        figure("HOLD", std::to_string(used) + " OF " + Does("hold", m_armoury->Level(campaign, "hold")));
-        figure("LAUNCH", std::to_string(30 - 10 * std::clamp(campaign.Upgrade("shuttle"), 0, 2)) + " SECONDS");
+        const int drive = m_armoury->Level(campaign, "travel");
+        const int minutes = ship->FlightMinutes(drive);
+        figure("FLIGHT TIME", std::to_string(minutes) + (minutes == 1 ? " MINUTE" : " MINUTES") + " BETWEEN PLANETS");
+        figure("RANGE", drive <= 0 ? Does("travel", drive) : "STARS WITHIN " + Does("travel", drive));
+        figure("STAR MAP", "STARS WITHIN " + Does("sensors", m_armoury->Level(campaign, "sensors")));
+        figure("CARGO", std::to_string(used) + " OF " + Does("hold", m_armoury->Level(campaign, "hold")));
+        figure("SHUTTLE", "LIFTS OFF IN " + std::to_string(30 - 10 * std::clamp(campaign.Upgrade("shuttle"), 0, 2)) + " SECONDS");
         figure("MEDBAY", Does("medbay", m_armoury->Level(campaign, "medbay")));
-        figure("NOTES", ship->trait);
 
         constexpr int kSide = kMiddle + 14;
         constexpr int kSideLetters = (kDetailX1 - kSide - 2 * kIn) / kLetter;
@@ -842,7 +851,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         // What she can do: a figure lit for a moment when it changes.
         static const std::array<std::pair<const char*, const char*>, 5> kFigures{
-            {{"RANGE", "travel"}, {"CHARTS", "sensors"}, {"HOLD", "hold"}, {"MEDBAY", "medbay"}, {"WORKSHOP", "fabricator"}}};
+            {{"RANGE", "travel"}, {"STAR MAP", "sensors"}, {"CARGO", "hold"}, {"MEDBAY", "medbay"}, {"WORKSHOP", "fabricator"}}};
         for (size_t i = 0; i < kFigures.size(); ++i)
         {
             const int at = kShipY1 + 20 + static_cast<int>(i) * 30;
@@ -1155,6 +1164,53 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         break;
     }
 
+    case Page::Suit:
+    {
+        // Parts for the suits: each better at something and worse at something else, bought once for the whole crew and worn from the
+        // suit locker.
+        if (m_armoury == nullptr || m_armoury->SuitThings().empty())
+        {
+            break;
+        }
+        const std::vector<ArmouryRules::SuitThing>& things = m_armoury->SuitThings();
+        const auto owned = [&](const std::string& key) { return std::find(campaign.suitParts.begin(), campaign.suitParts.end(), key) != campaign.suitParts.end(); };
+        list(static_cast<int>(things.size()),
+             [&](int row, int x, int x1, int at)
+             {
+                 const ArmouryRules::SuitThing& thing = things[static_cast<size_t>(row)];
+                 const bool have = owned(thing.key);
+                 text(x, at, Fit(Up(SuitChoice::ThingName(thing.key)), kRowLetters), kText);
+                 right(x1, at + 21, have ? "OWNED" : Money(price(thing.cost)) + " CR", have ? kDim : kAmber);
+             });
+        details();
+        const ArmouryRules::SuitThing& thing = things[static_cast<size_t>(view.selected)];
+        heading(SuitChoice::ThingName(thing.key));
+        for (const SuitEffect& effect : EffectsOf(SuitChoice::ThingFit(thing.key)))
+        {
+            text(kX, y, effect.Text(), effect.Good() ? kGreen : kRed);
+            y += kLine;
+        }
+        const int64_t cost = price(thing.cost);
+        const int top = y + 10;
+        turning("suit:" + thing.key, kX, top, kX1, kBottom - 94);
+        y = kBottom - 82;
+        if (owned(thing.key))
+        {
+            note("OWNED", kGreen);
+            break;
+        }
+        field("PRICE", Credits(cost));
+        if (campaign.credits >= cost)
+        {
+            action("BUY", {Press::Kind::BuySuit, view.selected});
+        }
+        else
+        {
+            note("NOT ENOUGH CREDITS", kRed);
+        }
+        break;
+    }
+
     case Page::Modules:
     {
         // What the yard has for a ship's slots: each a room of its own, bought here and put in a slot from the ship's own terminal.
@@ -1255,7 +1311,12 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             y += 22;
         };
         const auto hull = [&](const YardShip& of, const char* key, int most) { return m_armoury != nullptr ? std::min(m_armoury->Hull(of.id, key), most) : 0; };
-        compare("SPEED", [](const YardShip& of) { return std::pair<double, std::string>{1.0 / std::max(of.pace, 0.01f), of.Speed()}; });
+        compare("FLIGHT TIME",
+                [&](const YardShip& of)
+                {
+                    const int minutes = of.FlightMinutes(hull(of, "travel", campaign.Upgrade("travel")));
+                    return std::pair<double, std::string>{-of.pace, std::to_string(minutes) + " MIN"};
+                });
         compare("MODULE SLOTS", [](const YardShip& of) { return std::pair<double, std::string>{of.slots, std::to_string(of.slots)}; });
         compare("MAX RANGE",
                 [&](const YardShip& of)
@@ -1263,13 +1324,13 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                     const int level = hull(of, "travel", 4);
                     return std::pair<double, std::string>{level, level <= 0 ? std::string("NONE") : std::to_string(static_cast<int>(Travel::CrossingRange(level))) + " LY"};
                 });
-        compare("MAX CHARTS",
+        compare("MAX STAR MAP",
                 [&](const YardShip& of)
                 {
                     const int level = hull(of, "sensors", 3);
                     return std::pair<double, std::string>{level, std::to_string(static_cast<int>(Travel::ChartRange(level))) + " LY"};
                 });
-        compare("MAX HOLD",
+        compare("MAX CARGO",
                 [&](const YardShip& of)
                 {
                     const int level = hull(of, "hold", 3);

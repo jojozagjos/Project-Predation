@@ -257,9 +257,10 @@ glm::vec3 RoleColour(const std::string& role, const SuitLook& look)
         {"Rubber", {0.045f, 0.045f, 0.048f}}, {"BootSole", {0.018f, 0.018f, 0.02f}}, {"Strap", {0.025f, 0.026f, 0.03f}},
         {"Pad", {0.1f, 0.115f, 0.14f}},       {"Glove", {0.055f, 0.052f, 0.05f}},    {"Fitting", {0.35f, 0.35f, 0.36f}},
         {"LampLens", {0.9f, 0.9f, 0.85f}},    {"Hose", {0.03f, 0.03f, 0.032f}},
-        // (The work clothes, and the head bare over them: all of it white -- you, 2026-12-14.)
-        {"Overall", {0.72f, 0.72f, 0.71f}},   {"WorkSkin", {0.74f, 0.73f, 0.72f}},    {"WorkTrim", {0.5f, 0.5f, 0.5f}},
-        {"WorkHard", {0.55f, 0.55f, 0.55f}},  {"WorkBoot", {0.42f, 0.42f, 0.42f}},    {"WorkGlove", {0.6f, 0.6f, 0.59f}},
+        // (The work clothes: grey overalls, black gloves and boots -- you, 2026-12-14 -- a hood, a neck warmer and goggles.)
+        {"Overall", {0.2f, 0.205f, 0.21f}},   {"WorkTrim", {0.06f, 0.06f, 0.065f}},    {"WorkHard", {0.07f, 0.072f, 0.076f}},
+        {"WorkBoot", {0.028f, 0.028f, 0.03f}}, {"WorkGlove", {0.03f, 0.03f, 0.032f}}, {"WorkKnit", {0.15f, 0.155f, 0.16f}},
+        {"WorkWarm", {0.05f, 0.052f, 0.056f}}, {"WorkFrame", {0.035f, 0.035f, 0.04f}}, {"WorkGlass", {0.28f, 0.11f, 0.015f}},
     };
     if (role == "HardShell")
     {

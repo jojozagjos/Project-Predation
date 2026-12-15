@@ -1466,7 +1466,7 @@ void PredationGame::RegisterNetCommands()
                 m_supportDrone.lightOn = !m_supportDrone.lightOn;
                 return;
             }
-            m_torchOn = !m_torchOn;
+            m_torchOn = !m_torchOn && SuitWorn(LocalPlayerId());
         });
 
     console.RegisterCommand(

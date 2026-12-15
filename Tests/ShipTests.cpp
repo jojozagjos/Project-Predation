@@ -1088,7 +1088,7 @@ TEST_CASE("Every later ship has what the game works in it, and every room of it 
             return std::any_of(fittings->sockets.begin(), fittings->sockets.end(), [&](const ModelSocket& socket) { return socket.name == name; });
         };
         for (const char* name : {"helm", "console", "terminal_screen", "loadout_screen", "briefing_screen_0", "briefing_screen_1", "hatch_control_0",
-                                 "hatch_control_1", "panel_hatch", "suit_locker", "locker", "ammo_0", "anchor_cockpit", "anchor_briefing", "anchor_engines"})
+                                 "hatch_control_1", "suit_locker", "locker", "ammo_0", "anchor_cockpit", "anchor_briefing", "anchor_engines"})
         {
             INFO(name);
             CHECK(has(name));

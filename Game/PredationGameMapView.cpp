@@ -291,6 +291,18 @@ void Brackets(ImDrawList* draw, const ImVec2& at, float r, ImU32 colour)
     }
 }
 
+// Where a contract the crew has taken on is (you, 2026-12-14: "so you can find it easier on the map"): a ring that beats round it, and a
+// pointer down at it from over it, the one colour on the map nothing else is.
+constexpr ImU32 kJob = IM_COL32(255, 112, 48, 255);
+void JobMark(ImDrawList* draw, const ImVec2& at, float r, float fade)
+{
+    const float beat = static_cast<float>(std::fmod(ImGui::GetTime(), 1.4) / 1.4);
+    draw->AddCircle(at, r, Faded(kJob, fade), 0, 2.0f);
+    draw->AddCircle(at, r + beat * 14.0f, Faded(kJob, fade * (1.0f - beat) * 0.8f), 0, 2.0f);
+    const float tip = at.y - r - 4.0f - 3.0f * std::sin(beat * kTau);
+    draw->AddTriangleFilled({at.x, tip}, {at.x - 7.0f, tip - 12.0f}, {at.x + 7.0f, tip - 12.0f}, Faded(kJob, fade));
+}
+
 // The ship as the map marks it: a pointed shape, outlined, aimed along `way` (screen, normalised).
 void ShipMark(ImDrawList* draw, const ImVec2& at, const glm::vec2& way, float size, ImU32 colour)
 {
@@ -351,7 +363,22 @@ void PredationGame::OpenSystemMap()
     m_wantMouseCaptured = false;
     UpdateMouseCapture();
     m_mapDragButton = -1;
-    if (!m_mapFramed)
+    // One taken on since it was last open: it opens there.
+    const CampaignState::Contract* fresh = nullptr;
+    for (const CampaignState::Contract& contract : m_campaign.contracts)
+    {
+        if (contract.status == CampaignState::Contract::Status::Accepted && m_mapJobsSeen.insert(contract.id).second)
+        {
+            fresh = &contract;
+        }
+    }
+    if (fresh != nullptr)
+    {
+        m_mapFramed = true;
+        ApplyMapSystem(fresh->system, -1);
+        ApplyMapBody(fresh->body, fresh->region);
+    }
+    else if (!m_mapFramed)
     {
         m_mapFramed = true;
         if (m_campaign.travel.interstellar)
@@ -638,8 +665,13 @@ void PredationGame::ShowMapBody(int body)
     QueueMap(MapLevel::Body, m_mapSystem, body, glm::vec3(0.0f), 0.0f, dive, true);
 }
 
+void PredationGame::ShowMapPlace(uint64_t system, int body, int region)
+{
+    QueueMap(MapLevel::Body, system, body, glm::vec3(0.0f), 0.0f, m_mapView.FocusPoint(), true, region);
+}
+
 void PredationGame::QueueMap(MapLevel level, uint64_t system, int body, const glm::vec3& focus, float distance, const glm::vec3& dive,
-                             bool inward)
+                             bool inward, int region)
 {
     // Not open yet, or nothing on the screen to move: at once.
     if (!m_mapOpen || !bgfx::isValid(m_mapTexture))
@@ -654,7 +686,11 @@ void PredationGame::QueueMap(MapLevel level, uint64_t system, int body, const gl
         }
         else
         {
-            ApplyMapBody(body);
+            if (system != m_mapSystem)
+            {
+                ApplyMapSystem(system, -1);
+            }
+            ApplyMapBody(body, region);
         }
         return;
     }
@@ -663,6 +699,7 @@ void PredationGame::QueueMap(MapLevel level, uint64_t system, int body, const gl
     m_mapTransition.to = level;
     m_mapTransition.system = system;
     m_mapTransition.body = body;
+    m_mapTransition.region = region;
     m_mapTransition.focus = focus;
     m_mapTransition.distance = distance;
     m_mapTransition.dive = dive;
@@ -730,7 +767,7 @@ void PredationGame::ApplyMapSystem(uint64_t system, int body)
     }
 }
 
-void PredationGame::ApplyMapBody(int body)
+void PredationGame::ApplyMapBody(int body, int region)
 {
     const StarSystem* shown = m_universe.System(m_mapSystem);
     const Body* picked = shown != nullptr ? shown->Find(body) : nullptr;
@@ -749,6 +786,10 @@ void PredationGame::ApplyMapBody(int body)
     if (ours && m_campaign.travel.region >= 0 && RegionKnown(*picked, m_campaign.travel.region))
     {
         m_mapRegion = m_campaign.travel.region;
+    }
+    if (region >= 0 && region < static_cast<int>(picked->regions.size()) && RegionKnown(*picked, region))
+    {
+        m_mapRegion = region;
     }
     m_mapView.SetLimits(kBodyNearest, kBodyFurthest);
     m_mapView.Jump(glm::vec3(0.0f), kBodyFurthest);
@@ -1220,7 +1261,11 @@ void PredationGame::DrawSystemMap()
             }
             else
             {
-                ApplyMapBody(m_mapTransition.body);
+                if (m_mapTransition.system != m_mapSystem)
+                {
+                    ApplyMapSystem(m_mapTransition.system, -1);
+                }
+                ApplyMapBody(m_mapTransition.body, m_mapTransition.region);
             }
             // Drawn on at once, under the fade, so no frame goes by without the map.
             shown = m_mapLevel == MapLevel::Galaxy ? nullptr : m_universe.System(m_mapSystem);
@@ -1687,6 +1732,10 @@ void PredationGame::DrawSystemMap()
             const bool picked = m_mapHasPickedSystem && packed == m_mapPickedSystem;
             const bool hover = m_mapHasHoverSystem && packed == m_mapHoverSystem;
             const bool visited = (m_campaign.Known(packed, -1) & CampaignState::kKnownVisited) != 0;
+            if (Job(packed) != nullptr)
+            {
+                JobMark(draw, point, radius + 8.0f, 1.0f);
+            }
             if (visited)
             {
                 draw->AddCircle(point, radius + 5.0f, Faded(IM_COL32(220, 226, 230, 150), fade), 20, 1.0f);
@@ -1761,8 +1810,15 @@ void PredationGame::DrawSystemMap()
                 const float r = toScreen(at.at + shot.Up() * at.radius, edge) ? std::max(std::hypot(edge.x - centre.x, edge.y - centre.y), 6.0f) : 10.0f;
                 Brackets(draw, centre, r + 6.0f, picked ? kAmber : IM_COL32(255, 255, 255, 190));
             }
+            const bool job = Job(shown->id.Packed(), body.index) != nullptr;
+            if (job)
+            {
+                ImVec2 edge;
+                const float r = toScreen(at.at + shot.Up() * at.radius, edge) ? std::max(std::hypot(edge.x - centre.x, edge.y - centre.y), 6.0f) : 10.0f;
+                JobMark(draw, centre, r + 9.0f, 1.0f);
+            }
             // A planet's name over it; a moon's to its side, only close in or when picked out.
-            if (body.kind != BodyKind::Planet && !picked && !hover && m_mapView.Distance() > 11.0f)
+            if (body.kind != BodyKind::Planet && !picked && !hover && !job && m_mapView.Distance() > 11.0f)
             {
                 continue;
             }
@@ -1778,7 +1834,9 @@ void PredationGame::DrawSystemMap()
             // Beside it, past its edge as drawn, however close the camera is.
             ImVec2 rim;
             const float across = toScreen(at.at + shot.Right() * at.radius, rim) ? std::abs(rim.x - point.x) : 0.0f;
-            const ImVec2 corner = beside ? ImVec2{point.x + across + 10.0f, point.y - extent.y * 0.5f} : ImVec2{point.x - extent.x * 0.5f, point.y - extent.y};
+            // (Clear of the pointer down at a contract's.)
+            const ImVec2 corner = beside ? ImVec2{point.x + across + 10.0f + (job ? 14.0f : 0.0f), point.y - extent.y * 0.5f}
+                                         : ImVec2{point.x - extent.x * 0.5f, point.y - extent.y - (job ? 32.0f : 0.0f)};
             Label(draw, corner, colour, body.name.c_str(), small);
             // The world with an outpost on it: a mark over its name.
             if (body.index == shown->hub)
@@ -1797,10 +1855,10 @@ void PredationGame::DrawSystemMap()
             }
             if (contract)
             {
-                const char* work = "CONTRACT";
+                const char* work = job ? "CONTRACT ACCEPTED" : "CONTRACT";
                 const ImVec2 word = TextSize(work, tiny);
                 const float lift = body.index == shown->hub ? word.y + 4.0f : 0.0f;
-                Label(draw, {corner.x + extent.x * 0.5f - word.x * 0.5f, corner.y - word.y - 2.0f - lift}, kAmber, work, tiny);
+                Label(draw, {corner.x + extent.x * 0.5f - word.x * 0.5f, corner.y - word.y - 2.0f - lift}, job ? kJob : kAmber, work, tiny);
             }
         }
         // The distance rings' marks.
@@ -1922,7 +1980,19 @@ void PredationGame::DrawSystemMap()
             {
                 Brackets(draw, point, 13.0f, Faded(picked ? kAmber : IM_COL32(255, 255, 255, 200), fade));
             }
-            Label(draw, {point.x + 14.0f, point.y - small * 0.55f}, colour, region.designation.c_str(), small);
+            // (On a plate of its own where there is a contract taken on: lost over cloud otherwise.)
+            const CampaignState::Contract* contract = ContractAt(shown->id.Packed(), globe->index, i);
+            const bool job = contract != nullptr && contract->status == CampaignState::Contract::Status::Accepted;
+            const std::string work = contract == nullptr ? std::string() : (job ? "CONTRACT ACCEPTED   " : "CONTRACT   ") + PayText(*contract);
+            const float beside = job ? 26.0f : 14.0f;
+            if (job)
+            {
+                const float wide = std::max(TextSize(region.designation.c_str(), small).x, TextSize(work.c_str(), tiny).x);
+                draw->AddRectFilled({point.x + beside - 6.0f, point.y - small * 0.55f - 4.0f},
+                                    {point.x + beside + wide + 6.0f, point.y + small * 0.45f + tiny * 2.4f + 3.0f}, Faded(IM_COL32(8, 11, 15, 215), fade), 2.0f);
+                JobMark(draw, point, 17.0f, fade);
+            }
+            Label(draw, {point.x + beside, point.y - small * 0.55f}, job && !chosen ? Faded(kText, fade) : colour, region.designation.c_str(), small);
             const bool shipHere = chosen && port && ShipLanded();
             const std::string under =
                 std::string(shipHere ? "YOUR SHIP IS HERE   " : chosen ? (port ? "LANDING HERE   " : "GOING DOWN HERE   ") : port ? OutpostTag(region) : "") +
@@ -1931,12 +2001,11 @@ void PredationGame::DrawSystemMap()
             {
                 ShipMark(draw, {point.x - 20.0f, point.y}, {0.0f, -1.0f}, 5.0f, Faded(kShipColour, fade));
             }
-            Label(draw, {point.x + 14.0f, point.y + small * 0.45f}, Faded(chosen ? kGo : kDim, fade), under.c_str(), tiny);
+            Label(draw, {point.x + beside, point.y + small * 0.45f}, Faded(chosen ? kGo : kDim, fade), under.c_str(), tiny);
             // Work there: a contract (and what it pays), or a lead.
-            if (const CampaignState::Contract* contract = ContractAt(shown->id.Packed(), globe->index, i))
+            if (contract != nullptr)
             {
-                const std::string work = "CONTRACT   " + PayText(*contract);
-                Label(draw, {point.x + 14.0f, point.y + small * 0.45f + tiny * 1.25f}, Faded(kAmber, fade), work.c_str(), tiny);
+                Label(draw, {point.x + beside, point.y + small * 0.45f + tiny * 1.25f}, Faded(job ? kJob : kAmber, fade), work.c_str(), tiny);
             }
         }
         // The ship going round (standing at its area, the area's own mark says so).
@@ -2016,6 +2085,7 @@ void PredationGame::DrawSystemMap()
     {
         DrawMapBodyPanels(*shown);
     }
+    DrawMapJobs();
     ImGui::EndDisabled();
     if (watching)
     {
@@ -2173,6 +2243,71 @@ void PredationGame::DrawMapBars(const StarSystem* shown)
     if (ImGui::Begin("##maphelp", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs))
     {
         ImGui::TextColored(kDimText, "%s", help);
+    }
+    ImGui::End();
+}
+
+const CampaignState::Contract* PredationGame::Job(uint64_t system, int body) const
+{
+    for (const CampaignState::Contract& contract : m_campaign.contracts)
+    {
+        if (contract.status == CampaignState::Contract::Status::Accepted && contract.system == system && (body < 0 || contract.body == body))
+        {
+            return &contract;
+        }
+    }
+    return nullptr;
+}
+
+void PredationGame::DrawMapJobs()
+{
+    // Beside the panel down the left: the contracts taken on, each pressed to go to where it is, whatever the map shows now.
+    const auto taken = std::count_if(m_campaign.contracts.begin(), m_campaign.contracts.end(),
+                                     [](const CampaignState::Contract& contract) { return contract.status == CampaignState::Contract::Status::Accepted; });
+    if (taken == 0)
+    {
+        return;
+    }
+    const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+    ImGui::SetNextWindowPos({origin.x + 338.0f, origin.y + 74.0f});
+    ImGui::SetNextWindowSizeConstraints({270.0f, 0.0f}, {270.0f, 400.0f});
+    if (ImGui::Begin("##mapjobs", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kJob), "ACCEPTED CONTRACTS");
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const float line = ImGui::GetTextLineHeight();
+        for (const CampaignState::Contract& contract : m_campaign.contracts)
+        {
+            if (contract.status != CampaignState::Contract::Status::Accepted)
+            {
+                continue;
+            }
+            const StarSystem* system = m_universe.System(contract.system);
+            const Body* body = system != nullptr ? system->Find(contract.body) : nullptr;
+            if (body == nullptr || contract.region < 0 || contract.region >= static_cast<int>(body->regions.size()))
+            {
+                continue;
+            }
+            ImGui::PushID(static_cast<int>(contract.id));
+            const ImVec2 corner = ImGui::GetCursorScreenPos();
+            const bool shown = m_mapLevel == MapLevel::Body && m_mapSystem == contract.system && m_mapSelected == contract.body && m_mapRegion == contract.region;
+            if (ImGui::Selectable("##job", shown, ImGuiSelectableFlags_None, {0.0f, line * 2.0f + 6.0f}) && !m_mapTransition.active)
+            {
+                if (m_mapLevel == MapLevel::Body && m_mapSystem == contract.system && m_mapSelected == contract.body)
+                {
+                    m_mapRegion = contract.region;
+                    m_mapView.FaceFrom(AreaOnGlobe(body->regions[static_cast<size_t>(contract.region)]) + glm::vec3(0.0f, 0.2f, 0.0f));
+                }
+                else
+                {
+                    ShowMapPlace(contract.system, contract.body, contract.region);
+                }
+            }
+            draw->AddText({corner.x + 2.0f, corner.y + 2.0f}, shown ? kAmber : kText, body->regions[static_cast<size_t>(contract.region)].designation.c_str());
+            const std::string where = body->name + (contract.system != m_campaign.system ? ", " + system->name : "");
+            draw->AddText({corner.x + 2.0f, corner.y + line + 3.0f}, kDim, where.c_str());
+            ImGui::PopID();
+        }
     }
     ImGui::End();
 }

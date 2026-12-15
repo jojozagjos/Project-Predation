@@ -112,7 +112,7 @@ kit.briefing_spots(-1.75, -3.5, dx=3.5, dz=0.75, along_z=True)  # (behind the ch
 for x in (RAMP[0] - 0.05, RAMP[1] + 0.05):
     kit.railing([(x, RAMP[3] - 0.05), (x, RAMP[2] + 0.05)], pal)
 OUTSIDE = ((-14.0, -1.15, -5.2), 180.0)  # longwatch_hull.py's post under the port hull's bow, facing forward
-kit.hatch_controls((-12.4, 1.3, 0.75), 180.0, OUTSIDE[0], OUTSIDE[1], (-13.95, 1.65, -5.97), 0.0)
+kit.hatch_controls((-12.4, 1.3, 0.75), 180.0, OUTSIDE[0], OUTSIDE[1])
 
 # =========================================================================================================================
 # The loadout room, aft of the entry

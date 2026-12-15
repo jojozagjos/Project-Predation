@@ -21,7 +21,6 @@ struct SuitFit
         Steps,     // how far a footstep is heard
         Seen,      // how far off its wearer is seen, keeping still
         SeenMoving, // and on the move
-        Dread,     // how much more sure of itself a creature wants to be before it goes for its wearer
         Hits,      // what a hit does
         Tears,     // how much one tears
         Cold,      // how fast the cold gets in

@@ -20,9 +20,11 @@ BONES = ["pelvis", "spine", "chest", "neck", "head",
          "shoulder_right", "upper_arm_right", "lower_arm_right", "hand_right",
          "upper_leg_left", "lower_leg_left", "foot_left",
          "upper_leg_right", "lower_leg_right", "foot_right"]
-ROLES = ["SuitCloth", "HardShell", "HardDark", "HardAccent", "Tank", "Rubber", "BootSole", "Strap", "Pad", "Glove", "Fitting", "Visor", "LampLens", "Hose", "Patch", "Overall"]
+ROLES = ["SuitCloth", "HardShell", "HardDark", "HardAccent", "Tank", "Rubber", "BootSole", "Strap", "Pad", "Glove", "Fitting", "Visor", "LampLens", "Hose", "Patch", "Overall",
+         "WorkTrim", "WorkHard", "WorkBoot", "WorkGlove", "WorkGlass", "WorkKnit", "WorkFrame", "WorkWarm"]
 ROUGH = {"SuitCloth": 0.88, "HardShell": 0.4, "HardDark": 0.45, "HardAccent": 0.45, "Tank": 0.5, "Rubber": 0.7, "BootSole": 0.9, "Strap": 0.6, "Pad": 0.55,
-         "Glove": 0.75, "Fitting": 0.35, "Visor": 0.03, "LampLens": 0.1, "Hose": 0.7, "Patch": 0.8, "Overall": 0.9}
+         "Glove": 0.75, "Fitting": 0.35, "Visor": 0.03, "LampLens": 0.1, "Hose": 0.7, "Patch": 0.8, "Overall": 0.9,
+         "WorkTrim": 0.8, "WorkHard": 0.5, "WorkBoot": 0.7, "WorkGlove": 0.75, "WorkGlass": 0.1, "WorkKnit": 0.95, "WorkFrame": 0.6, "WorkWarm": 0.95}
 # How a piece's surface is finished, past its role's colour: 1 lit (the lamp's lens), 2 glass (the visor).
 FINISH = {"LampLens": 1, "Visor": 2}
 ATLAS = 2048
@@ -40,7 +42,7 @@ TRIS = {"Helmet": 1800, "Glove": 2000, "VisorGasket": 900, "ToeCap": 360, "HeelC
         "ChestPatch": 500, "NameTape": 500, "SleevePatch": 600, "HelmetNumber": 200,
         # (The suit locker's other kinds -- build_options.py -- and the work clothes.)
         "HelmetCrown": 500, "VisorBars": 320, "PackFrame": 1000, "PackTanks": 700, "PackStraps": 500, "Gaiter": 600, "GaiterStraps": 400, "ShaftPlate": 220,
-        "HandShield": 220, "FingerPads": 480, "CuffStraps": 420, "WorkGlove": 2000, "WorkCollar": 320, "WorkHead": 2600, "InsulationSleeve": 620}
+        "HandShield": 220, "FingerPads": 480, "CuffStraps": 420, "WorkGlove": 2000, "WorkCollar": 320, "WorkHood": 1500, "WorkWarmer": 1500, "WorkGoggles": 900, "WorkLens": 300, "WorkGoggleStrap": 500, "InsulationSleeve": 620}
 PER_M2 = 3000
 # How near a part's bake reaches, where the usual reach would catch the next surface: between the fingers, under a thin rim, at a strap's edge.
 CAGE = {"Glove": 0.003, "HelmetJaw": 0.004, "HelmetBrow": 0.004, "VisorGasket": 0.004, "Harness": 0.005, "Belt": 0.005, "WorkGlove": 0.003, "WorkBelt": 0.005,

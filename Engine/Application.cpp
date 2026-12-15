@@ -212,6 +212,7 @@ int Application::Run(Game& game, int argc, char** argv)
     PRED_LOG_INFO(Engine, "Project Predation {} ({}) starting (shipping build)", BuildInfo::Label(), BuildInfo::Commit());
 #endif
     PRED_LOG_INFO(Engine, "Paths: {}", Paths::Describe());
+    SystemInfo::PreferThisProcess();
     PRED_LOG_INFO(Engine, "CPU: {} ({} threads), RAM {:.1f} GB", SystemInfo::CpuName(), SystemInfo::HardwareThreads(),
                   static_cast<double>(SystemInfo::TotalPhysicalMemoryBytes()) / (1024.0 * 1024.0 * 1024.0));
 

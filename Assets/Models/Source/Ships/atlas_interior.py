@@ -108,7 +108,7 @@ kit.briefing_spots(MID - 1.5, -6.4, dx=1.0, dz=0.8)
 # The fore hall, kept clear: the ramp's hole (its rails rise out of the floor as it opens: WayIn), its control at the hinge
 # =========================================================================================================================
 OUTSIDE = ((-7.7, -1.15, 1.2), 90.0)  # atlas_hull.py's post under her port side by the ramp, facing out
-kit.hatch_controls(kit.control_stand(-2.15, 0.75, 0.0, pal), 0.0, OUTSIDE[0], OUTSIDE[1], (-7.0, 1.65, -3.97), 0.0)
+kit.hatch_controls(kit.control_stand(-2.15, 0.75, 0.0, pal), 0.0, OUTSIDE[0], OUTSIDE[1])
 
 # =========================================================================================================================
 # The loadout room, off the hall to starboard

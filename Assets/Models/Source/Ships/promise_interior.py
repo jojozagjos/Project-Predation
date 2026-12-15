@@ -10,7 +10,7 @@ Worn and second-hand, but kept clear (you, 2026-12-07): chipped paint, cable run
 papers on the walls, nothing hung across a doorway.
 
 The game reads, by name:
-  sockets   helm, panel_nav, panel_comms, panel_hatch, panel_bay, terminal_screen, loadout_screen, console,
+  sockets   helm, panel_nav, panel_comms, panel_bay, terminal_screen, loadout_screen, console,
             briefing_screen_0/1, hatch_control_0/1, spawn_0..7, suit_locker, anchor_cockpit, anchor_briefing,
             lamp_ceiling_*, lamp_wall_*, lamp_flood_* (the bay's)
   solid_*   what is walked into (boxes)
@@ -182,8 +182,8 @@ def drawn_in(points, by):
 
 
 # The hull's nose sections (promise_hull.py's NOSE), the lining 0.12 inside them, from the cockpit's sides forward.
-HULL_NOSE = [(-20.0, nose_outline(2.3, -0.3, 1.2, 0.55, 0.5)), (-19.4, nose_outline(3.2, -0.6, 2.2, 1.1, 0.8)),
-             (-18.4, nose_outline(3.75, -0.9, 3.0, 0.9, 0.7))]
+HULL_NOSE = [(-20.1, nose_outline(2.75, -0.4, 0.85, 0.2, 0.5)), (-19.4, nose_outline(3.35, -0.65, 1.74, 0.35, 0.8)),
+             (-18.4, nose_outline(3.75, -0.9, 3.0, 0.6, 0.7))]
 nose_lining = s.mat("nose_lining", (0.30, 0.33, 0.33), 0.8, 0.0, surface="ship_panel", surface_scale=10.0, surface_keep=0.1)
 nose_deck = s.mat("nose_deck", (0.16, 0.17, 0.18), 0.9, 0.0, surface="deck_plate", surface_scale=1.6, surface_keep=0.6)
 room = nose_outline(HALF, -0.3, TOP, 0.02, 0.02)
@@ -192,8 +192,8 @@ lining.data.flip_normals()  # (seen from inside)
 thick = lining.modifiers.new("thick", "SOLIDIFY")
 thick.thickness = 0.03
 thick.offset = 1.0
-for i, (lo, hi) in enumerate((((-2.25, 1.35, -19.95), (-0.85, 2.85, -18.2)), ((-0.75, 1.35, -19.95), (0.75, 2.85, -18.2)),
-                              ((0.85, 1.35, -19.95), (2.25, 2.85, -18.2)))):
+for i, (lo, hi) in enumerate((((-2.6, 0.95, -20.2), (-0.98, 2.9, -18.35)), ((-0.9, 0.95, -20.2), (0.9, 2.9, -18.35)),
+                              ((0.98, 0.95, -20.2), (2.6, 2.9, -18.35)))):
     pane = box("pane_cutter_%d" % i, lo, hi, None)
     cut = lining.modifiers.new("pane_%d" % i, "BOOLEAN")
     cut.operation = "DIFFERENCE"
@@ -209,8 +209,8 @@ floor = lambda half: [(-half, -0.1), (half, -0.1), (half, 0.0), (-half, 0.0)]  #
 s.loft("nose_deck", [(NOSE_FLOOR - 0.05, floor(3.1)), (-18.4, floor(3.66)), (NOSE, floor(HALF + 0.02))], nose_deck, closed=True, cap_start=True,
        cap_end=True)
 # The windscreen's mullions and its sill, inside.
-for x in (-0.8, 0.8):
-    s.plate("windscreen_mullion", [(x - 0.053, 1.35, -19.9), (x + 0.053, 1.35, -19.9), (x + 0.053, 2.85, -18.59), (x - 0.053, 2.85, -18.59)], 0.04, dark)
+for x in (-0.94, 0.94):
+    s.plate("windscreen_mullion", [(x - 0.045, 0.9, -20.0), (x + 0.045, 0.9, -20.0), (x + 0.045, 2.88, -18.44), (x - 0.045, 2.88, -18.44)], 0.04, dark)
 
 # The helm: a console under the glass, its top level where the screens lie in it, a ledge of switches along its front under the
 # glass, a kick recess along its foot.
@@ -307,10 +307,9 @@ for p in range(8):
 s.socket("lamp_ceiling_0", (0.0, TOP - 0.04, -9.5))
 s.socket("lamp_ceiling_1", (0.0, TOP - 0.04, -6.0))
 cable_tray(HALF - 0.35, HALF - 0.05, TOP, -11.3, -4.2)
-# The boarding hatch (the game's, ShipMap): its control inside on the wall aft of it and outside on the hull, its panel by it.
+# The boarding hatch (the game's, ShipMap): its control inside on the wall aft of it and outside on the hull.
 socket("hatch_control_0", (-HALF, 1.3, -5.75), -90.0)
 socket("hatch_control_1", (-HALF - 0.25 - 0.3, 1.3, -5.85), 90.0)
-socket("panel_hatch", (-HALF + 0.03, 1.75, -5.0), -90.0)
 
 # =========================================================================================================================
 # The crew section: the corridor; the bunks and the galley to port; the loadout room to starboard

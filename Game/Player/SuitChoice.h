@@ -7,12 +7,13 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace pred
 {
 
-// How somebody has their suit made up at the suit locker (Phase 9; CUSTOMIZATION_PLAN.md): all of it issued by the company, all of it
-// there from the first day. Which of each part, its colours, the pattern on the cloth, and the visor's tint -- each with something for it
+// How somebody has their suit made up at the suit locker (Phase 9; CUSTOMIZATION_PLAN.md). It is issued plain, and every other kind of
+// part, pattern and visor is bought for the whole crew at an outpost (you, 2026-12-14); its colours are free. Which of each part, its colours, the pattern on the cloth, and the visor's tint -- each with something for it
 // and something against (Fit). Kept by each player for themselves, and told to everybody they play with as one number.
 struct SuitChoice
 {
@@ -67,10 +68,10 @@ struct SuitChoice
     static SuitChoice From(uint64_t bits);
 
     SuitLook Look() const;
-    // What it does: all of it; and one part's kind, the colours', a pattern's, a visor's by itself (what the locker says under each).
+    // What it does: all of it; and one part's kind, the colours', a visor's by itself (what the locker says under each). A pattern is looks
+    // and nothing else (you, 2026-12-14).
     SuitFit Fit() const;
     static SuitFit PartFit(int part, int kind);
-    static SuitFit PatternFit(int pattern);
     static SuitFit VisorFit(int visor);
     SuitFit PaintFit() const;
     // Which of each part, by the suit asset's name for it: with the upgrades' tiers, what a body shows (PlayerBody::SetSuitTiers).
@@ -84,6 +85,16 @@ struct SuitChoice
     static const char* PaintName(int paint);
     // What the visor does to what is seen through it: its colour, and how much of it there is.
     static glm::vec3 VisorTint(int visor, float& amount);
+
+    // The things bought for it (ArmouryRules::SuitThings, CampaignState::suitParts), by key: a part's kind "helmet:1", a visor
+    // "visor:3" (colours and patterns are anybody's). What one is called, what it does, and whether the key is one at all.
+    static std::string PartThing(int part, int kind) { return std::string(PartKey(part)) + ":" + std::to_string(kind); }
+    static std::string VisorThing(int visor) { return "visor:" + std::to_string(visor); }
+    static std::string ThingName(const std::string& thing);
+    static SuitFit ThingFit(const std::string& thing);
+    static bool IsThing(const std::string& thing);
+    // This, with whatever is neither issued nor among `owned` put back to what is issued.
+    SuitChoice Allowed(const std::vector<std::string>& owned) const;
 };
 
 } // namespace pred

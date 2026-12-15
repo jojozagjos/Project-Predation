@@ -201,7 +201,6 @@ public:
     // It slides where it is asked to be, solid only when shut -- and, shutting, goes back open while anybody is in its doorway
     // (`blocked`) rather than shutting on them.
     void UpdateHatch(Scene& scene, MeshLibrary& meshes, float dt, bool blocked);
-    bool HatchOpen() const { return m_hatchOpen; }
     // Where its controls are: 0 inside on the wall aft of it; 1 outside on the hull beside it.
     static constexpr int kHatchControls = 2;
     CinePose HatchControl(int which) const;
@@ -309,7 +308,6 @@ public:
     {
         Navigation,
         Comms,
-        Hatch,
         Bay,
         Chart // the navigation table's top: the system the ship is in, from over it
     };
@@ -511,6 +509,8 @@ private:
     };
     std::vector<Speck> m_dust;
     bool m_dustShown = false;
+    AABB m_dustHull{glm::vec3(-8.0f, -4.0f, -24.0f), glm::vec3(8.0f, 9.0f, 34.0f)}; // her outside, where none of it goes
+    const ModelAsset* m_dustHullOf = nullptr; // and which hull that was measured off
     uint32_t m_dustSeed = 12345u;
 };
 

@@ -15,7 +15,7 @@ struct Named
 };
 constexpr Named kNamed[SuitFit::kStats] = {
     {"Speed", false},       {"Stamina", false}, {"Recovery", false}, {"Fall damage", true}, {"Footstep noise", true}, {"Seen still", true}, {"Seen moving", true},
-    {"Creatures wary", false}, {"Damage", true},  {"Tears", true},     {"Cold", true},        {"Heat", true},           {"Radiation", true}, {"Air", false},
+    {"Damage", true},  {"Tears", true},     {"Cold", true},        {"Heat", true},           {"Radiation", true}, {"Air", false},
     {"Recoil", true},       {"Reloads", false}, {"Lamp cell", false}, {"View", false},       {"Light", false},         {"Through haze", false},
 };
 } // namespace

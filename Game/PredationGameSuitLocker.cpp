@@ -257,8 +257,12 @@ void PredationGame::DrawSuitLockerPanel()
         list->AddLine({at.x, at.y + 48.0f}, {end.x, at.y + 48.0f}, IM_COL32(255, 176, 64, 120));
         list->AddText(font, base * 1.5f, {at.x + kPad, at.y + 12.0f}, kGold, title);
     };
-    // A row of choices, the chosen one lit: which was clicked, or the one it was.
-    const auto choices = [&](ImVec2 at, float width, int count, int chosen, const auto& name) -> int
+    // A row of choices, the chosen one lit: which was clicked, or the one it was. One not bought yet is dark, and does not take.
+    const SuitChoice issued;
+    const auto owned = [&](bool asIssued, const std::string& thing)
+    { return asIssued || !m_campaignOpen || std::find(m_campaign.suitParts.begin(), m_campaign.suitParts.end(), thing) != m_campaign.suitParts.end(); };
+    bool refused = false;
+    const auto choices = [&](ImVec2 at, float width, int count, int chosen, const auto& name, const auto& has) -> int
     {
         const float each = (width - 6.0f * static_cast<float>(count - 1)) / static_cast<float>(count);
         for (int i = 0; i < count; ++i)
@@ -267,14 +271,16 @@ void PredationGame::DrawSuitLockerPanel()
             const ImVec2 max{min.x + each, min.y + 30.0f};
             const bool over = inside(min, max);
             const bool on = i == chosen;
-            list->AddRectFilled(min, max, on ? IM_COL32(70, 50, 20, 240) : over ? IM_COL32(48, 54, 64, 240) : IM_COL32(28, 33, 40, 240), 3.0f);
+            const bool here = has(i);
+            list->AddRectFilled(min, max, !here ? IM_COL32(14, 17, 21, 240) : on ? IM_COL32(70, 50, 20, 240) : over ? IM_COL32(48, 54, 64, 240) : IM_COL32(28, 33, 40, 240), 3.0f);
             list->AddRect(min, max, on ? kGold : kLine, 3.0f, 0, on ? 1.5f : 1.0f);
             const char* label = name(i);
             ImVec2 textSize = ImGui::CalcTextSize(label);
             const float fit = std::min(1.0f, (each - 6.0f) / std::max(textSize.x, 1.0f));
             textSize = {textSize.x * fit, textSize.y * fit};
-            list->AddText(font, base * fit, {min.x + (each - textSize.x) * 0.5f, min.y + (30.0f - textSize.y) * 0.5f}, on ? kGold : kInk, label);
-            if (over && clicked && !on)
+            list->AddText(font, base * fit, {min.x + (each - textSize.x) * 0.5f, min.y + (30.0f - textSize.y) * 0.5f}, on ? kGold : here ? kInk : IM_COL32(74, 80, 90, 255), label);
+            refused = refused || (over && clicked && !here);
+            if (over && clicked && !on && here)
             {
                 chosen = i;
                 changed = true;
@@ -316,7 +322,8 @@ void PredationGame::DrawSuitLockerPanel()
     {
         list->AddText({left.x + kPad, y}, kMuted, SuitChoice::PartName(part));
         int& kind = m_suitDraft.parts[static_cast<size_t>(part)];
-        kind = choices({left.x + kPad, y + base + 5.0f}, across, SuitChoice::kKinds, kind, [&](int i) { return SuitChoice::KindName(part, i); });
+        kind = choices({left.x + kPad, y + base + 5.0f}, across, SuitChoice::kKinds, kind, [&](int i) { return SuitChoice::KindName(part, i); },
+                       [&](int i) { return owned(i == issued.parts[static_cast<size_t>(part)], SuitChoice::PartThing(part, i)); });
         does({left.x + kPad, y + base + 39.0f}, across, SuitChoice::PartFit(part, kind));
         y += base * 2.0f + 53.0f;
     }
@@ -439,12 +446,13 @@ void PredationGame::DrawSuitLockerPanel()
     y += base + 18.0f;
     list->AddText({right.x + kPad, y}, kMuted, "Pattern");
     y += base + 5.0f;
-    m_suitDraft.pattern = choices({right.x + kPad, y}, across, SuitChoice::kPatterns, m_suitDraft.pattern, [](int i) { return SuitChoice::PatternName(i); });
-    does({right.x + kPad, y + 34.0f}, across, SuitChoice::PatternFit(m_suitDraft.pattern));
-    y += base + 50.0f;
+    m_suitDraft.pattern = choices({right.x + kPad, y}, across, SuitChoice::kPatterns, m_suitDraft.pattern, [](int i) { return SuitChoice::PatternName(i); },
+                                  [](int) { return true; });
+    y += 46.0f;
     list->AddText({right.x + kPad, y}, kMuted, "Visor");
     y += base + 5.0f;
-    m_suitDraft.visor = choices({right.x + kPad, y}, across, SuitChoice::kVisors, m_suitDraft.visor, [](int i) { return SuitChoice::VisorName(i); });
+    m_suitDraft.visor = choices({right.x + kPad, y}, across, SuitChoice::kVisors, m_suitDraft.visor, [](int i) { return SuitChoice::VisorName(i); },
+                                [&](int i) { return owned(i == issued.visor, SuitChoice::VisorThing(i)); });
     does({right.x + kPad, y + 34.0f}, across, SuitChoice::VisorFit(m_suitDraft.visor));
 
     // Putting it on, and the rest, at the foot of the right panel.
@@ -484,6 +492,10 @@ void PredationGame::DrawSuitLockerPanel()
     if (changed)
     {
         PlayNamed("UI/click", m_renderEye, 0.6f, 1.0f, false);
+    }
+    else if (refused)
+    {
+        PlayNamed("UI/back", m_renderEye, 0.5f, 0.7f, false);
     }
     if (wear)
     {

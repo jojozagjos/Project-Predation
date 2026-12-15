@@ -89,7 +89,7 @@ kit.briefing_spots(-4.9, -10.0, dx=0.75, dz=3.4)  # (behind the chairs, either s
 for z in (HOLE[2] - 0.05, HOLE[3] + 0.05):
     kit.railing([(-W + 0.05, z), (HOLE[1] - 0.05, z)], pal)
 OUTSIDE = ((-5.9, -1.15, 2.4), 90.0)  # galloway_hull.py's post under her port side by the stair, facing out
-kit.hatch_controls(kit.control_stand(-1.6, 1.95, -90.0, pal), -90.0, OUTSIDE[0], OUTSIDE[1], (-4.0, 1.65, -0.97), 0.0)
+kit.hatch_controls(kit.control_stand(-1.6, 1.95, -90.0, pal), -90.0, OUTSIDE[0], OUTSIDE[1])
 
 # =========================================================================================================================
 # The loadout room, across the hall from the stair

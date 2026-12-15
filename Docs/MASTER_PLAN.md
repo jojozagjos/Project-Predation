@@ -71,6 +71,7 @@ and the Lantern looked like an aeroplane, not a spaceship).** Two ladders:
 4. **Later, with the outpost rework** (you, 2026-12-14): things are bought by going to the right place at an outpost -- modules at the yard,
    kit at a store -- and what is owned is then fitted at the ship's terminal, so that outposts are worth exploring.
    Begun 2026-12-14: three stands to walk between, workshop, stores and shipyard (PROGRESSION_PLAN.md, section 4).
+   **In the rework** (you, 2026-12-14): you go into the buildings to buy things, and buying a new ship is a cutscene.
 
 **Building it, in order:** (1) the rules -- modules, slots in the campaign, ceilings from modules, the yard and fitting pages,
 tests; (2) slots in the frames' models and the modules' rooms and outside parts, built in Blender and put in by the game; (3) each
@@ -848,6 +849,8 @@ crashed on a planet.)
   you go through every point).
 - **The starting area reworked for the tutorial** (you, 2026-10-12): Kestrel Station rebuilt as the place the tutorial
   happens -- with the full outpost rework's scale and sense, on its Earth-like world.
+- **The tutorial says what things are** (you, 2026-12-14): the refits, the fabricator and the medbay among them, as they are met. It also has
+  the one time the suit is off: you put it on there, and it stays on after.
 - **The outposts redone to match the tutorial's layout** (you, 2026-10-26), once the story elements are in.
 - **The tutorial** at Kestrel Station (approach, establishing shot, hangar, the starting ship), teaching controls and
   the systems that exist by then (codes, power, suit ratings).
