@@ -46,12 +46,19 @@ public:
     // is never behind it): with the depth just in front of the cleared one.
     // (And fog: round the site, so much (w) of the very colour its land fades into at its rim, rgb -- the globe and the land one picture.)
     // (everywhere: so much of it over the whole of the globe, not only round the site -- low down, the globe seen at all is far off.)
-    void SetBehind(bool behind, float depth, const glm::vec4& fog = glm::vec4(0.0f), float everywhere = 0.0f);
+    // (space: how much of it is as seen from out in space, coming down to it: its air round its edge, its cloud in all its detail.)
+    void SetBehind(bool behind, float depth, const glm::vec4& fog = glm::vec4(0.0f), float everywhere = 0.0f, float space = 0.0f);
     // And there, round the site, the land past its rim on to the horizon (far_land.sh) in place of the one colour it fades into: the
     // eye over it (x, z: where it is, the site's offset into the pattern added; y: how high over the land), how much of the pattern
     // (w; 0 none), then the fog as the meshes have it (x start, y end, z one over its scale height) and the world's radius (w, metres).
     // Until SetBehind(false).
-    void SetFarLand(const glm::vec4& eye, const glm::vec4& fog);
+    // (haze: the air's colour far off and how much of it there is, Environment::farHaze; fogColor: the fog's; turn: from the way the picture lies to the way the
+    // land does, up over the eye along y.)
+    void SetFarLand(const glm::vec4& eye, const glm::vec4& fog, const glm::vec4& haze, const glm::vec3& fogColor, const glm::mat3& turn);
+    // And the cloud over the site in place of the world's own (cloud_deck.sh): its underside, its top, how much of the sky it covers and
+    // how far it has drifted; then the site's offset into the pattern (x, y), how thick it is (z), and 1 (w) when the deck itself is drawn;
+    // its clouds as they are lit; and how far out from the site (radians) it is all there is, and none of it. After SetSite and SetBehind.
+    void SetFarDeck(const glm::vec4& deck, const glm::vec4& lie, const glm::vec3& lit, float all, float gone);
     // A star, and the glow round it (drawn into `glowView`, after the bodies, added on).
     void Star(bgfx::ViewId view, bgfx::ViewId glowView, const glm::vec3& at, float radius, const glm::vec3& color,
               const glm::vec3& cameraRight, const glm::vec3& cameraUp, float time);
@@ -129,7 +136,9 @@ private:
     bgfx::UniformHandle m_uBehindFog = BGFX_INVALID_HANDLE;
     glm::vec4 m_behindFog{0.0f};
     bgfx::UniformHandle m_uFar = BGFX_INVALID_HANDLE;
-    glm::vec4 m_far[2]{};
+    glm::vec4 m_far[7]{};
+    bgfx::UniformHandle m_uFarTurn = BGFX_INVALID_HANDLE;
+    glm::mat4 m_farTurn{1.0f};
     glm::vec4 m_siteColor{0.0f};
     glm::vec3 m_eye{0.0f};
     float m_exposure = 1.0f;

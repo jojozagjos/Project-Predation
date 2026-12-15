@@ -71,13 +71,14 @@ public:
     bool MarkerPart(Entity entity) const;
     // A survey's crate in the shuttle (Phase 6): where its markers lie in it (their middles) and how they lie (the shuttle's turn:
     // along its cabin), for the game to put them there. Empty with no crate.
-    const std::vector<glm::vec3>& CrateSlots() const { return m_crateSlots; }
-    const glm::quat& CrateTurn() const { return m_crateTurn; }
-    // On the shuttle cabin's right-hand bench, where something brought for the work is left (the copy unit), and how it lies.
-    const glm::vec3& BenchSpot() const { return m_benchSpot; }
+    struct CrateSlot
+    {
+        glm::vec3 at{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+    };
+    const std::vector<CrateSlot>& CrateSlots() const { return m_crateSlots; }
     // Samples: the cold case on the shuttle's bench (its middle), that the drill's cores are put into.
     glm::vec3 ColdCaseAt() const { return m_coldCase.at; }
-    const glm::quat& BenchTurn() const { return m_benchTurn; }
     // Where the copy unit stands connected to a rack (its middle), and where a donor rack's board comes out.
     glm::vec3 UnitAt() const;
     glm::vec3 DonorAt() const { return m_donor.at; }
@@ -126,6 +127,16 @@ private:
                 const glm::vec3& local, bool shadow = true);
     Moving Mover(Scene& scene, const char* name, MeshHandle mesh, const Material& material, const glm::vec3& at, const glm::quat& turn,
                  const glm::vec3& pivot, const glm::vec3& axis, float off, float on, float speed);
+    // The same of a model made in Blender (PropKit: mission.py), its parts each in what it is made of; `own` what the game colours itself
+    // is drawn in. One of them is what is handled (returned), the rest going where it goes and shown when it is (CarryRiders).
+    Entity Model(Scene& scene, const char* name, const Material& own, const glm::vec3& at, const glm::quat& turn, const glm::vec3& local, bool shadow = true);
+    Entity Model(Scene& scene, const char* name, const glm::vec3& at, const glm::quat& turn, const glm::vec3& local, bool shadow = true);
+    Moving Mover(Scene& scene, const char* name, const Material& own, const glm::vec3& at, const glm::quat& turn, const glm::vec3& pivot,
+                 const glm::vec3& axis, float off, float on, float speed);
+    Moving Mover(Scene& scene, const char* name, const glm::vec3& at, const glm::quat& turn, const glm::vec3& pivot, const glm::vec3& axis, float off, float on,
+                 float speed);
+    static Moving Turning(Entity entity, const glm::vec3& at, const glm::quat& turn, const glm::vec3& pivot, const glm::vec3& axis, float off, float on, float speed);
+    void CarryRiders(Scene& scene);
     void Swing(Scene& scene, Moving& part, bool on, float dt);
     // The same to anywhere between (0 off, 1 on): a switch with a middle position.
     void SwingTo(Scene& scene, Moving& part, float target, float dt);
@@ -157,7 +168,7 @@ private:
     void ShowBeacon(Scene& scene, InteractionSystem& interactions, TextureLibrary* textures, const MissionState& state, float time, float dt);
     void BuildOutcrops(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const MissionPlan& plan, const VehicleProp& shuttle);
     void ShowOutcrops(Scene& scene, InteractionSystem& interactions, const MissionState& state, float time, float dt);
-    void BuildCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const VehicleProp& shuttle, size_t markers);
+    void BuildCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const VehicleProp& shuttle, const MissionPlan& plan);
     void ShowMarkers(Scene& scene, InteractionSystem& interactions, const MissionState& state, float time, float dt);
     // A part of a marker put where it is: in the marker's frame (its foot, turned and leaning or fallen), at `local` turned `spin`.
     void PlaceOn(Scene& scene, Entity entity, const glm::vec3& foot, const glm::quat& frame, const glm::vec3& local, const glm::quat& spin) const;
@@ -165,6 +176,15 @@ private:
 
     // Everything built, to be taken away again; and the things pressed, to be unregistered.
     std::vector<Entity> m_parts;
+    struct Rider
+    {
+        Entity entity;
+        Entity leader;
+        bool glows = true; // (lit as its leader is)
+        glm::vec3 light{0.0f}; // (and what light it has of its own)
+    };
+    std::vector<Rider> m_riders;
+    MeshLibrary* m_meshes = nullptr;
     std::vector<BodyHandle> m_colliders;
     std::vector<Entity> m_controls;
     Entity m_hintNote;
@@ -367,11 +387,10 @@ private:
     } m_beacon;
     TextureHandle m_beaconPlate;
     TextureHandle m_beaconReadout;
-    // Samples (Phase 6): each outcrop's rock, its glowing veins, its flag, and the hole drilled in it.
+    // Samples (Phase 6): each outcrop's rock, its flag, and the hole drilled in it.
     struct Outcrop
     {
-        std::vector<Entity> rock;
-        std::vector<Entity> veins;
+        Entity rock;
         Entity pin;
         Entity flag;
         Entity hole;
@@ -412,11 +431,8 @@ private:
         Entity body;
         std::array<Entity, MissionSpec::kSampleSites> lamps{};
     } m_coldCase;
-    glm::vec3 m_benchSpot{0.0f};
-    glm::quat m_benchTurn{1.0f, 0.0f, 0.0f, 0.0f};
     // Its crate, on the shuttle's right-hand bench at the back: where the markers lie in it.
-    std::vector<glm::vec3> m_crateSlots;
-    glm::quat m_crateTurn{1.0f, 0.0f, 0.0f, 0.0f};
+    std::vector<CrateSlot> m_crateSlots;
 
     // A signal's transmitter: its case, its lid, its two switches and its lamps.
     struct Transmitter

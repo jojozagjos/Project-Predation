@@ -2,6 +2,7 @@
 
 #include "Engine/Assets/ModelAsset.h"
 #include "Game/World/FacilityLayout.h"
+#include "Game/World/SitePads.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -213,6 +214,16 @@ struct SitePlan
         // An adit inside: from its middle to its walls, and from its floor to its roof.
         static constexpr float kAditHalf = 1.1f;
         static constexpr float kAditHigh = 2.6f;
+        static constexpr float kAditSpring = 1.46f; // how high its walls go up straight before its roof arches over
+        // How an adit is kept up, each by the cave's seed and its building's.
+        enum class Lining
+        {
+            Timber,
+            Steel,
+            Concrete,
+            None, // broken through and left
+        };
+        Lining LiningOf(const Adit& drift) const;
         glm::vec3 min{0.0f};
         glm::vec3 max{0.0f};
         uint32_t seed = 0;
@@ -245,6 +256,12 @@ struct SitePlan
     float landingYaw = 0.0f;
     // Where the shuttle stands: the middle of the pad, on its surface.
     glm::vec3 ShuttleBase() const { return landing - glm::vec3(0.0f, 0.5f, 0.0f); }
+    // What the pad is there -- its outline, what is built on to it and stands on it (SitePads), in its own terms -- and a place in those
+    // terms on the ground.
+    SitePads::Layout pad;
+    glm::vec2 PadWay() const { return {std::sin(landingYaw), -std::cos(landingYaw)}; } // the way the ramp comes down
+    glm::vec2 OnPad(const glm::vec2& at) const;                                        // a place on the ground, in the pad's terms
+    glm::vec2 OffPad(const glm::vec2& at) const;                                       // and back
 
     // A place on the ground and which way something standing there faces, turned as a look is: (sin, 0, -cos).
     struct Spot

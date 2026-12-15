@@ -95,7 +95,8 @@ bool PlanetRenderer::Init(ShaderLibrary& shaders)
     m_uTrace = bgfx::createUniform("u_planetTrace", bgfx::UniformType::Vec4);
     m_uBehind = bgfx::createUniform("u_planetBehind", bgfx::UniformType::Vec4);
     m_uBehindFog = bgfx::createUniform("u_planetBehindFog", bgfx::UniformType::Vec4);
-    m_uFar = bgfx::createUniform("u_planetFar", bgfx::UniformType::Vec4, 2);
+    m_uFar = bgfx::createUniform("u_planetFar", bgfx::UniformType::Vec4, 7);
+    m_uFarTurn = bgfx::createUniform("u_planetFarTurn", bgfx::UniformType::Mat4);
     m_uSite = bgfx::createUniform("u_planetSite", bgfx::UniformType::Vec4);
     m_uSiteColor = bgfx::createUniform("u_planetSiteColor", bgfx::UniformType::Vec4);
     return true;
@@ -108,7 +109,7 @@ void PlanetRenderer::Shutdown()
         Forget(baked);
     }
     m_baked.clear();
-    for (bgfx::UniformHandle* handle : {&m_uA, &m_uB, &m_uC, &m_uD, &m_uE, &m_uLight, &m_uLightColor, &m_uMode, &m_uEye, &m_uRingPole, &m_uRingSize, &m_uTrace, &m_uBehind, &m_uBehindFog, &m_uFar, &m_uSite, &m_uSiteColor, &m_sSurface, &m_sDetail})
+    for (bgfx::UniformHandle* handle : {&m_uA, &m_uB, &m_uC, &m_uD, &m_uE, &m_uLight, &m_uLightColor, &m_uMode, &m_uEye, &m_uRingPole, &m_uRingSize, &m_uTrace, &m_uBehind, &m_uBehindFog, &m_uFar, &m_uFarTurn, &m_uSite, &m_uSiteColor, &m_sSurface, &m_sDetail})
     {
         if (bgfx::isValid(*handle))
         {
@@ -279,7 +280,8 @@ void PlanetRenderer::SetLook(const PlanetLook& look, const glm::vec3& towardsLig
     bgfx::setUniform(m_uSite, glm::value_ptr(m_site));
     bgfx::setUniform(m_uBehind, glm::value_ptr(m_behind));
     bgfx::setUniform(m_uBehindFog, glm::value_ptr(m_behindFog));
-    bgfx::setUniform(m_uFar, m_far, 2);
+    bgfx::setUniform(m_uFar, m_far, 7);
+    bgfx::setUniform(m_uFarTurn, glm::value_ptr(m_farTurn));
     bgfx::setUniform(m_uSiteColor, glm::value_ptr(m_siteColor));
 }
 
@@ -289,20 +291,31 @@ void PlanetRenderer::SetSite(const glm::vec3& middle, const glm::vec3& colour, f
     m_siteColor = glm::vec4(colour, std::cos(std::clamp(std::max(gone, all * 1.01f), 1.0e-5f, 3.1f)));
 }
 
-void PlanetRenderer::SetBehind(bool behind, float depth, const glm::vec4& fog, float everywhere)
+void PlanetRenderer::SetBehind(bool behind, float depth, const glm::vec4& fog, float everywhere, float space)
 {
-    m_behind = glm::vec4(behind ? 1.0f : 0.0f, depth, behind ? everywhere : 0.0f, 0.0f);
+    m_behind = glm::vec4(behind ? 1.0f : 0.0f, depth, behind ? everywhere : 0.0f, behind ? space : 0.0f);
     m_behindFog = behind ? fog : glm::vec4(0.0f);
     if (!behind)
     {
-        m_far[0] = m_far[1] = glm::vec4(0.0f);
+        std::fill(std::begin(m_far), std::end(m_far), glm::vec4(0.0f));
     }
 }
 
-void PlanetRenderer::SetFarLand(const glm::vec4& eye, const glm::vec4& fog)
+void PlanetRenderer::SetFarLand(const glm::vec4& eye, const glm::vec4& fog, const glm::vec4& haze, const glm::vec3& fogColor, const glm::mat3& turn)
 {
     m_far[0] = eye;
     m_far[1] = fog;
+    m_far[2] = haze;
+    m_far[3] = glm::vec4(fogColor, m_far[3].w);
+    m_farTurn = glm::mat4(turn);
+}
+
+void PlanetRenderer::SetFarDeck(const glm::vec4& deck, const glm::vec4& lie, const glm::vec3& lit, float all, float gone)
+{
+    m_far[3].w = std::cos(all);
+    m_far[4] = deck;
+    m_far[5] = lie;
+    m_far[6] = glm::vec4(lit, std::cos(gone));
 }
 
 void PlanetRenderer::ClearSite()
@@ -357,7 +370,9 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
     // thin line where the light comes through it from behind (bright looking towards the star). Thicker and brighter the more air
     // it has; none without. A square facing the eye in the plane its edge is seen in, the world itself (nearer) hiding the part
     // over its face (fs_planet's mode 5).
-    if (look.air > 0.015f && distance > radius * 1.001f && bgfx::getAvailTransientVertexBuffer(6, m_layout) >= 6)
+    // (None from in its sky, which has its own over its horizon: SetBehind.)
+    const float shown = m_behind.x > 0.5f ? m_behind.w : 1.0f;
+    if (look.air > 0.015f && shown > 0.001f && distance > radius * 1.001f && bgfx::getAvailTransientVertexBuffer(6, m_layout) >= 6)
     {
         const glm::vec3 centre = glm::vec3(model[3]);
         const glm::vec3 towardsEye = (m_eye - centre) / distance;
@@ -366,7 +381,13 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
         // The edge as seen: a circle nearer the eye than the middle, a little smaller than the world.
         const float edgeAt = radius * radius / distance;
         const float edge = radius * std::sqrt(std::max(1.0f - (radius / distance) * (radius / distance), 0.0f));
-        const float shell = 1.0f + (0.014f + 0.03f * std::clamp(look.air, 0.0f, 1.5f)) * std::clamp(look.airHeight, 0.4f, 3.0f);
+        // (Seen from near -- over it, its edge a horizon -- as high over that as the air is there, far off as it is: a band a few degrees
+        // up, widening the lower the eye, rather than a line.)
+        const float high = (0.014f + 0.03f * std::clamp(look.air, 0.0f, 1.5f)) * std::clamp(look.airHeight, 0.4f, 3.0f);
+        const float angle = std::asin(std::min(radius / distance, 0.9999999f));
+        const float tangent = std::max(distance * std::cos(angle), 1.0e-9f);
+        const float rise = std::min(angle + std::atan(high * 0.25f * radius / tangent), glm::radians(88.6f));
+        const float shell = std::max(1.0f + high, rise > angle ? std::tan(rise) / std::tan(angle) : 1.0f);
         const glm::vec3 middle = centre + towardsEye * edgeAt;
         const float size = edge * shell;
         bgfx::TransientVertexBuffer quad;
@@ -381,7 +402,7 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
             const glm::vec3& p = corners[order[i]];
             out[i] = {p.x, p.y, p.z, towardsEye.x, towardsEye.y, towardsEye.z, uvs[order[i]].x, uvs[order[i]].y};
         }
-        SetLook(look, towardsLight, lightColor, 5.0f, drift);
+        SetLook(look, towardsLight, lightColor * shown, 5.0f, drift);
         // (Its middle, and how far out the shell goes in edges, where the halo needs them.)
         const glm::vec4 modeVec{5.0f, look.seed, drift, shell};
         const glm::vec4 where{centre, radius};

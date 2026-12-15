@@ -707,6 +707,9 @@ expedition support vessel, CHV contract heavy vessel. All of it changeable: name
 
 Proposed: ideas to add, and what would need improving for each when we get there. Yours to keep, change or drop.
 
+Done so far (2026-12-15, FIX 1042-1073): 3 (modelled furniture and clutter), 8 (windows and mirrors indoors), 9 (signposts and room
+signs) and 16 (pads). Still to do: 1, 2, 4 to 7, and 10 to 15.
+
 **Inside the buildings**
 1. **Big spaces, not corridor-room-stairs:** atriums open through several floors, mezzanines and galleries over a hall,
    open-plan labs and offices, warehouse floors with racking aisles, spiral stairs and ramps. *Needs:* the layout planner

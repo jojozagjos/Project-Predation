@@ -35,6 +35,7 @@ public:
     struct Door
     {
         Entity entity;
+        std::vector<Entity> parts; // all it is drawn as, the entity above the first of them (none: that alone)
         BodyHandle body;
         glm::vec3 hinge{0.0f};      // world position of the hinge axis
         glm::vec3 panelOffset{0.0f}; // hinge to panel centre, in the door's closed frame
@@ -97,8 +98,9 @@ public:
     // refills, because ammunition you can always get more of is not a decision.
     struct AmmoCrate
     {
-        Entity entity;
-        Entity lidEntity;
+        Entity entity; // the first of its parts
+        std::vector<Entity> parts;
+        std::vector<Entity> lidParts;
         glm::vec3 lidRest{0.0f}; // where the lid sits closed
         int refillsLeft = -1;    // -1 is unlimited
         float lidAngle = 0.0f;
@@ -109,7 +111,8 @@ public:
 
     struct HidingSpot
     {
-        Entity entity;
+        Entity entity; // the first of its parts
+        std::vector<Entity> parts;
         Entity doorEntity;         // the panel that swings open when it is used
         glm::vec3 insidePosition{0.0f};
         glm::vec3 exitPosition{0.0f};
@@ -139,7 +142,7 @@ public:
     // lockers against its walls, ammunition crates, and items to find.
     struct PlacedDoor
     {
-        // What kind of door it is, drawn as that (DoorPanel): a room's own -- painted, a strip of glass to see through, a lever
+        // What kind of door it is, each its own model (doors.py): a room's own -- painted, a strip of glass to see through, a lever
         // handle, a kick plate; a security door, plain steel with a card reader, for what is kept locked; a heavy one, thick steel,
         // hazard-striped at its foot, for the machinery and the ways down under the ground; a way out's, with its push bar; and an
         // airlock's, steel with a round port, hazard-striped up its edges.
@@ -242,15 +245,11 @@ private:
     Transform DoorBodyTransform(const Door& door) const;
     int AddDoor(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions,
                 const glm::vec3& hinge, float closedYaw, float openYaw, const glm::vec3& panelSize,
-                const std::string& name, bool registerInteractable, const MeshData* shape = nullptr, const Material* material = nullptr,
-                const char* label = "");
+                const std::string& name, bool registerInteractable, const std::string& model = "door_room", const MeshData* shape = nullptr);
     int AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions,
                   const glm::vec3& position, float yaw);
-    int AddAmmoCrate(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
+    int AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
                      float yaw);
-    MeshHandle m_lockerMesh;
-    MeshHandle m_crateMesh;
-    MeshHandle m_lidMesh;
     // Removes a pickup from the world, whether it was taken or fell out of the level.
     void Despawn(Pickup& pickup, Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
 

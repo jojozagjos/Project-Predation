@@ -30,6 +30,7 @@ namespace
 constexpr int kPanelWide = 256;
 constexpr int kMargin = 10; // nothing drawn nearer the bezel than this
 constexpr float kPanelRedraw = 0.5f;
+constexpr float kChartRedraw = 1.0f / 30.0f;
 
 constexpr Rgb kBack{5, 9, 13};
 constexpr Rgb kHeader{10, 18, 26};
@@ -126,7 +127,6 @@ void PredationGame::BuildShipPanels()
                                                                : ScreenHousingStyle{0.045f, 0.065f, 0.04f, true});
         m_shipPanels.push_back(screen);
     }
-    m_shipPanelsDrawnAt = -10.0f;
 }
 
 void PredationGame::DrawChart(ScreenCanvas& canvas, const std::string& state)
@@ -240,13 +240,29 @@ void PredationGame::DrawChart(ScreenCanvas& canvas, const std::string& state)
 
 void PredationGame::DrawShipPanels()
 {
-    // (Quicker while the bay is being pumped, so its gauge is seen to fall.)
-    if (m_shipPanels.empty() || m_orderClock - m_shipPanelsDrawnAt < (m_ship.BayPumping() ? 0.1f : kPanelRedraw) / static_cast<float>(m_shipPanels.size()) ||
-        glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach || !ScreensTurn())
+    if (m_shipPanels.empty() || glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach)
     {
         return;
     }
-    m_shipPanelsDrawnAt = m_orderClock;
+    // The one longest due: the chart often, its course running along it; the rest are words, and change by the second. (All of them
+    // quicker while the bay is being pumped, so its gauge is seen to fall.)
+    float most = 1.0f;
+    size_t due = m_shipPanels.size();
+    for (size_t i = 0; i < m_shipPanels.size(); ++i)
+    {
+        const float every = m_shipPanels[i].page == ShipMap::PanelPage::Chart ? kChartRedraw : m_ship.BayPumping() ? 0.1f : kPanelRedraw;
+        const float late = (m_orderClock - m_shipPanels[i].drawnAt) / every;
+        if (late >= most)
+        {
+            most = late;
+            due = i;
+        }
+    }
+    if (due == m_shipPanels.size() || !ScreensTurn())
+    {
+        return;
+    }
+    m_shipPanels[due].drawnAt = m_orderClock;
 
     // What every page reads, worked out once.
     const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
@@ -255,10 +271,8 @@ void PredationGame::DrawShipPanels()
     const std::string state = !m_campaignOpen ? "STANDING BY" : crossing ? "CROSSING" : underway ? "UNDER WAY" : ShipLanded() ? "LANDED" : "HOLDING";
     char text[64];
 
-    // One of them a turn, round and round.
-    m_shipPanelNext = (m_shipPanelNext + 1) % m_shipPanels.size();
     {
-        const ShipPanelScreen& screen = m_shipPanels[m_shipPanelNext];
+        const ShipPanelScreen& screen = m_shipPanels[due];
         ScreenCanvas canvas(screen.wide, screen.high);
         canvas.Clear(kBack);
         const int bottom = screen.high - kMargin;

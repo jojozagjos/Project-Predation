@@ -15,14 +15,12 @@ namespace pred
 
 void PredationGame::PutCopyUnitInShuttle()
 {
-    // On the cabin's right-hand bench, for an archive.
+    // In the shuttle's crate, for an archive.
     if (m_missionPlan.data != MissionPlan::Data::Archive || m_copyItem == kInvalidItem || !m_facility.Shuttle().Built())
     {
         return;
     }
-    DropIntoWorld(m_copyItem, 1, -1, -1, m_missionProps.BenchSpot(), glm::vec3(0.0f));
-    const glm::vec3 at = m_missionProps.BenchSpot();
-    PRED_LOG_INFO(Gameplay, "The copy unit: on the shuttle's bench at {:.1f} {:.1f} {:.1f}", at.x, at.y, at.z);
+    PutInCrate(m_copyItem, 0);
 }
 
 bool PredationGame::PerformRackInteraction(int control, uint8_t player)

@@ -29,6 +29,8 @@ struct MeshRenderer
     Material material;
     bool visible = true;
     bool castsShadow = true;
+    // And in the sun's far map, coarse as it is: not a craft in flight, a great dark blot on the land under it.
+    bool castsFarShadow = true;
     // In the world, but not to be drawn from the camera's own point of view.
     //
     // This is the player's head in first person. It is not absent -- it is over the eye, and its
@@ -206,6 +208,11 @@ struct Environment
     // site's own offset into that pattern (x, z).
     float farLand = 0.0f;
     glm::vec2 farOffset{0.0f};
+    // That land's own colour on average, lit, before the air it is seen through; and that air's, as bright as the sky is low over the
+    // horizon, which all of it goes to with the distance (w: how much there is -- none without air). One horizon: the land, the world
+    // past it and the sky meet in the same colour.
+    glm::vec3 farColor{0.1f};
+    glm::vec4 farHaze{0.0f};
     // And a nebula of the system's own over its stars, faint: its colour, how much of it there is (0 none), and where it lies
     // (a seed for its shape).
     glm::vec3 nebulaColor{0.5f, 0.3f, 0.6f};
@@ -233,6 +240,8 @@ struct Environment
     // How far under the level the horizon is from where the eye is (the sine of the angle): over a world's ground, the higher the
     // further, as it curves away. The sky's own horizon put there, where its ground ends.
     float horizonDip = 0.0f;
+    // Which way is up in it, for its horizon: the world's, but coming down to a world in a craft turned some way of its own.
+    glm::vec3 skyUp{0.0f, 1.0f, 0.0f};
     // The rings of the world underfoot, seen from its ground: xyz = its pole over the place (the sky's frame), w = 1 when it has
     // rings to see (their size and colour in `planet`, as a near planet's are).
     glm::vec4 ownRings{0.0f};

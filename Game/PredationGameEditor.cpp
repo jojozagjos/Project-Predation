@@ -152,7 +152,7 @@ void PredationGame::DrawWeaponBench()
                 }
                 if (moved)
                 {
-                    m_editorBody.SetHeldItemPlacement(editable->holdOffset, editable->holdRotation, editable->holdHand);
+                    m_editorBody.SetHeldItemPlacement(editable->holdOffset, editable->holdRotation, editable->holdHand, editable->Support());
                 }
                 if (ImGui::Button("Write to items.json"))
                 {
@@ -691,8 +691,8 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
         {
             const ItemDefinition* item = holdable[static_cast<size_t>(itemIndex)];
             m_editorBody.SetHeldItem(m_editorScene, m_app->GetMeshes(), item->key,
-                                     ItemMesh(*item, &m_weaponData), ItemMaterial(*item));
-            m_editorBody.SetHeldItemPlacement(item->holdOffset, item->holdRotation, item->holdHand);
+                                     ItemParts(*item, nullptr, nullptr));
+            m_editorBody.SetHeldItemPlacement(item->holdOffset, item->holdRotation, item->holdHand, item->Support());
             m_benchItemHeld = true;
         }
         // Its use, playing or scrubbed.

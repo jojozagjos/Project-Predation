@@ -1,6 +1,7 @@
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Config.h"
 #include "Engine/Core/Math.h"
+#include "Engine/Core/Paths.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Debug/Console.h"
 #include "Engine/Platform/Input.h"
@@ -10,6 +11,8 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/reporters/catch_reporter_event_listener.hpp>
+#include <catch2/reporters/catch_reporter_registrars.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
 
@@ -20,6 +23,15 @@
 #include <vector>
 
 using namespace pred;
+
+// Every test reads the assets from the source tree, whatever order they run in.
+class AssetsForTests : public Catch::EventListenerBase
+{
+public:
+    using EventListenerBase::EventListenerBase;
+    void testRunStarting(const Catch::TestRunInfo&) override { Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets"); }
+};
+CATCH_REGISTER_LISTENER(AssetsForTests)
 
 TEST_CASE("CVar registers, parses and formats values", "[cvar]")
 {

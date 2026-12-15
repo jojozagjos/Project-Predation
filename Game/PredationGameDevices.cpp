@@ -205,7 +205,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         at = m_missionPlan.markers.front() + glm::vec3(0.0f, 1.0f, 0.0f);
         if (next < MissionSpec::kBeaconParts && !CrewCarries(m_beaconItems[static_cast<size_t>(next)]) && !m_missionProps.CrateSlots().empty())
         {
-            at = m_missionProps.CrateSlots().front();
+            at = m_missionProps.CrateSlots().front().at;
         }
         return true;
     }
@@ -218,7 +218,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         }
         if (!CrewCarries(m_drillItem))
         {
-            at = m_missionProps.BenchSpot();
+            at = m_missionProps.CrateSlots().empty() ? m_missionPlan.terminal : m_missionProps.CrateSlots().front().at;
             for (const WorldObjects::Pickup& pickup : m_world.Pickups())
             {
                 if (pickup.alive && pickup.item == m_drillItem)
@@ -285,9 +285,9 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
             at = m_missionPlan.donor;
         }
         if (m_mission.stage == MissionState::Stage::Find && m_missionPlan.data == MissionPlan::Data::Archive && (m_mission.rack & MissionState::kRackUnit) == 0u &&
-            !CrewCarries(m_copyItem))
+            !CrewCarries(m_copyItem) && !m_missionProps.CrateSlots().empty())
         {
-            at = m_missionProps.BenchSpot();
+            at = m_missionProps.CrateSlots().front().at;
         }
         return m_missionPlan.mapGiven || m_mission.found || at != m_missionPlan.terminal;
     }
@@ -317,7 +317,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         }
         if (!carrying && nearest(empty) && !m_missionProps.CrateSlots().empty())
         {
-            at = m_missionProps.CrateSlots().front();
+            at = m_missionProps.CrateSlots().front().at;
             return true;
         }
         if (nearest([](const MissionState::Marker& one, int) { return (one.setup & MissionState::kPlanted) != 0u && !MissionRules::MarkerWorking(one); }))

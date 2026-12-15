@@ -270,6 +270,93 @@ void PredationGame::RegisterDroneCommands()
                                                           std::to_string(room.floor) + (room.dark ? ", dark" : "") + corners);
                                 PRED_LOG_INFO(Gameplay, "site_room: building {} room {} floor {}{}", b, r, room.floor, corners);
                             });
+    console.RegisterCommand("site_door", "Put the free camera before a door, the n-th of its kind, and open or shut it: site_door <swing|slide|roll|airlock> [n] [open|shut] [back]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const std::string kind = args.size() >= 2 ? args[1] : "swing";
+                                int left = args.size() >= 3 ? std::atoi(args[2].c_str()) : 0;
+                                for (size_t i = 0; i < m_world.DoorCount(); ++i)
+                                {
+                                    const WorldObjects::Door& door = m_world.Doors()[i];
+                                    const std::string is = door.slides ? "slide" : door.rollUp ? "roll" : door.partner >= 0 ? "airlock" : "swing";
+                                    if (is != kind || door.panelOffset.y < 0.8f || left-- > 0)
+                                    {
+                                        continue;
+                                    }
+                                    const glm::quat turn = glm::angleAxis(door.closedYaw, glm::vec3(0.0f, 1.0f, 0.0f));
+                                    const glm::vec3 middle = door.hinge + turn * door.panelOffset;
+                                    const float side = args.size() >= 5 ? -1.0f : 1.0f;
+                                    m_camera.position = middle + turn * glm::vec3(0.5f, 0.45f, side * (door.rollUp ? 6.0f : 2.3f));
+                                    const glm::vec3 way = glm::normalize(middle - m_camera.position);
+                                    m_cameraMode = CameraMode::Fly;
+                                    m_lookYaw = std::atan2(way.x, -way.z);
+                                    m_lookPitch = std::asin(way.y);
+                                    if (args.size() >= 4)
+                                    {
+                                        m_world.GetDoor(static_cast<int>(i))->locked = false;
+                                        m_world.SetDoorOpen(static_cast<int>(i), args[3] == "open", m_interactions);
+                                    }
+                                    return;
+                                }
+                                m_app->GetConsole().PrintError("No such door.");
+                            });
+    console.RegisterCommand("cam_light", "A lamp on the camera, so bright (0 off): cam_light <0-100>",
+                            [this](const std::vector<std::string>& args) { m_cameraLight = args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 10.0f; });
+    console.RegisterCommand("site_find", "Put the free camera before something in the site's buildings, the n-th there is: site_find <window|catwalk|a prop's name> [n]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (args.size() < 2)
+                                {
+                                    return;
+                                }
+                                int n = args.size() >= 3 ? std::atoi(args[2].c_str()) : 0;
+                                int count = 0;
+                                for (const FacilityLayout& building : m_facility.Plan().buildings)
+                                {
+                                    const FacilityMap::Blueprint drawn = FacilityMap::Draw(building);
+                                    const auto look = [&](const glm::vec3& from, const glm::vec3& at)
+                                    {
+                                        if (count++ != n)
+                                        {
+                                            return;
+                                        }
+                                        const glm::vec3 way = glm::normalize(at - from);
+                                        m_camera.position = from;
+                                        m_cameraMode = CameraMode::Fly;
+                                        m_lookYaw = std::atan2(way.x, -way.z);
+                                        m_lookPitch = std::asin(way.y);
+                                        PRED_LOG_INFO(Gameplay, "site_find: {} {} at {:.1f} {:.1f} {:.1f}", args[1], n, at.x, at.y, at.z);
+                                    };
+                                    if (args[1] == "window")
+                                    {
+                                        for (const FacilityMap::Piece& pane : drawn.indoorPanes)
+                                        {
+                                            const glm::vec3 out = pane.size.x < pane.size.z ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
+                                            const glm::vec3 along{out.z, 0.0f, out.x};
+                                            look(pane.centre + out * 1.2f - along * 1.6f, pane.centre);
+                                            look(pane.centre - out * 1.2f - along * 1.6f, pane.centre);
+                                        }
+                                        continue;
+                                    }
+                                    for (const FacilityMap::Dressing& each : drawn.furnishing)
+                                    {
+                                        if (each.form == FacilityMap::Dressing::Form::Model && each.text == args[1])
+                                        {
+                                            const bool hung = each.centre.y - building.origin.y - FacilityLayout::kStorey * std::floor((each.centre.y - building.origin.y) / FacilityLayout::kStorey) > 1.2f;
+                                            look(each.centre + each.rotation * glm::vec3(0.7f, hung ? -0.3f : 1.6f, -1.9f), each.centre + glm::vec3(0.0f, hung ? -0.4f : 0.5f, 0.0f));
+                                        }
+                                    }
+                                    if (args[1] == "catwalk")
+                                    {
+                                        for (const Ladder& ladder : drawn.ladders)
+                                        {
+                                            look(ladder.foot + ladder.out * 5.0f + glm::vec3(0.0f, ladder.height + 1.6f, 0.0f), ladder.foot + glm::vec3(0.0f, ladder.height + 0.6f, 0.0f));
+                                        }
+                                    }
+                                }
+                                m_app->GetConsole().Print(args[1] + ": " + std::to_string(count));
+                                PRED_LOG_INFO(Gameplay, "site_find: {} of {}", count, args[1]);
+                            });
     console.RegisterCommand("site_flooded", "Go to the biggest room standing in water in a flooded building of the site (site_flood on builds one): site_flooded [n]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -625,7 +712,7 @@ void PredationGame::RegisterDroneCommands()
                                 m_lookYaw = std::atan2(to.x, -to.z);
                                 m_lookPitch = 0.3f;
                             });
-    console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] (adit 0 the mine's, 1 on another building's joined to it); "
+    console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] [back] (adit 0 the mine's, 1 on another building's joined to it; back: from the cave); "
                             "site_cave [n] water: over the water in its lowest chamber, if it is flooded",
                             [this](const std::vector<std::string>& args)
                             {
@@ -662,13 +749,14 @@ void PredationGame::RegisterDroneCommands()
                                     return;
                                 }
                                 const SitePlan::Cave::Adit adit = a == 0 ? cave.First() : cave.joins[a - 1];
-                                const glm::vec3 at = adit.mouth + adit.out * (adit.length - 0.8f);
+                                const bool back = args.size() >= 4 && args[3] == "back"; // (out in the cave, looking back at the way in)
+                                const glm::vec3 at = adit.mouth + adit.out * (adit.length + (back ? 3.0f : -0.8f));
                                 m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
                                 // (Yaw 0 looks along -z, a quarter turn along +x.)
-                                m_lookYaw = std::atan2(adit.out.x, -adit.out.z);
+                                m_lookYaw = std::atan2(adit.out.x, -adit.out.z) + (back ? glm::pi<float>() : 0.0f);
                                 m_lookPitch = 0.0f;
-                                PRED_LOG_INFO(Gameplay, "site_cave: cave {} adit {} of building {}, at {:.1f} {:.1f} {:.1f} facing {:.0f} {:.0f}, {} passages, {} chambers, {} adits", c, a,
-                                              adit.building, at.x, at.y, at.z, adit.out.x, adit.out.z, cave.passages.size(), cave.chambers.size(), cave.joins.size() + 1);
+                                PRED_LOG_INFO(Gameplay, "site_cave: cave {} adit {} of building {}, at {:.1f} {:.1f} {:.1f} facing {:.0f} {:.0f}, {} passages, {} chambers, {} adits, lined {}", c, a,
+                                              adit.building, at.x, at.y, at.z, adit.out.x, adit.out.z, cave.passages.size(), cave.chambers.size(), cave.joins.size() + 1, static_cast<int>(cave.LiningOf(adit)));
                             });
     console.RegisterCommand("hurt_player", "As the host, hurt somebody: hurt_player <id> [amount]",
                             [this](const std::vector<std::string>& args)

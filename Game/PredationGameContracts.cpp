@@ -812,19 +812,33 @@ void PredationGame::UpdateShipTerminal(float dt)
             m_interactions.SetEnabled(m_terminalScreen, usable);
         }
     }
-    // Drawn a few times a second while anybody here could see it (the campaign changing under it), at once when its page or
-    // what is under the pointer changes.
+    // Awake while somebody here is at it: drawn a few times a second, quickly while something on it moves, at once when its page or what
+    // is under the pointer changes. Asleep otherwise, a still picture: its pages turned once a second from across the room (you,
+    // 2026-12-14: "the terminals are low fps when you aren't on them").
     m_terminalRedrawIn -= dt;
+    const bool mine = m_device == MissionProps::Device::ShipTerminal;
+    if (mine != m_terminalMine)
+    {
+        m_terminalMine = mine;
+        m_terminalDirty = true;
+    }
     const bool near = m_map == MapChoice::Ship && glm::distance(m_renderEye, m_ship.OpsTerminal().position) < 25.0f;
-    if (!m_campaignOpen || !near || (!m_terminalDirty && m_terminalRedrawIn > 0.0f) || !ScreensTurn())
+    if (!m_campaignOpen || !near || (!m_terminalDirty && (!mine || m_terminalRedrawIn > 0.0f)) || !ScreensTurn())
     {
         return;
     }
     m_terminalDirty = false;
     ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
-    const bool mine = m_device == MissionProps::Device::ShipTerminal && !m_deviceLeaving;
-    m_shipTerminal.Draw(canvas, m_campaign, m_terminalView, TerminalWords(), mine ? m_terminalHover.x : -1, mine ? m_terminalHover.y : -1);
-    m_terminalRedrawIn = m_shipTerminal.PictureComing() ? 0.0f : !mine ? 1.0f : m_shipTerminal.Moving() ? 1.0f / 40.0f : 0.3f;
+    if (mine)
+    {
+        const bool pointing = !m_deviceLeaving;
+        m_shipTerminal.Draw(canvas, m_campaign, m_terminalView, TerminalWords(), pointing ? m_terminalHover.x : -1, pointing ? m_terminalHover.y : -1);
+        m_terminalRedrawIn = m_shipTerminal.PictureComing() ? 0.0f : m_shipTerminal.Moving() ? 1.0f / 40.0f : 0.3f;
+    }
+    else
+    {
+        m_shipTerminal.DrawIdle(canvas);
+    }
     m_app->GetTextures().Update(m_terminalTexture, canvas.image);
 }
 
@@ -1027,7 +1041,9 @@ void PredationGame::UpdateShuttleScreens(float dt)
         if (Transform* placed = m_scene.GetTransform(screen))
         {
             placed->rotation = at->rotation * glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
-            placed->position = at->position + at->rotation * glm::vec3(0.0f, 0.044f, 0.02f);
+            // (Further off its top the higher up: thirty kilometres over a site, a place is only known to a few millimetres, and the dash came
+            // through its screen in pieces.)
+            placed->position = at->position + at->rotation * glm::vec3(0.0f, 0.044f + std::min(std::abs(at->position.y) * 4.0e-7f, 0.02f), 0.02f);
         }
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(screen))
         {

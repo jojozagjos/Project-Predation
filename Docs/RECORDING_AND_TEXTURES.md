@@ -193,10 +193,10 @@ folder under the same names; an EXR map is converted to PNG through Blender (as 
 - [x] `facility_wall`: painted plaster or paneling, institutional
 - [x] `facility_ceiling`: ceiling tiles or bare concrete
 - [x] `facility_stairs`: concrete or metal treads with grip plate
-- [x] `facility_door`: painted metal door
+- [x] (removed, unused) `facility_door`: painted metal door
 - [x] `metal_grate`: ducts and vents
-- [x] `shelf_steel`: painted steel (shelves, cabinets)
-- [x] `worktop`: laminate or steel (benches, tables)
+- [x] (removed, unused) `shelf_steel`: painted steel (shelves, cabinets)
+- [x] (removed, unused) `worktop`: laminate or steel (benches, tables)
 - [x] `concrete_pillar`
 - [x] `plant_grime`: dirtier concrete or metal (plant rooms)
 
@@ -207,7 +207,7 @@ folder under the same names; an EXR map is converted to PNG through Blender (as 
 - [x] `deck_plate`: diamond / tread plate (floors, the ramp)
 - [x] `ship_panel`: painted wall paneling, clean-ish *tinted*
 - [x] `bay_panel`: heavier, more worn panels (the shuttle bay's walls and deck)
-- [x] `locker_metal`: lockers, the loadout locker, cabinets
+- [x] (removed, unused) `locker_metal`: lockers, the loadout locker, cabinets
 - [x] `fabric_cushion`: chairs, bunk mattresses
 - [x] `tabletop`: the galley counter, the navigation table
 - [ ] `cockpit_glass`: tinted glass, faint scratches (the cockpit's windows, from outside)
@@ -217,22 +217,22 @@ folder under the same names; an EXR map is converted to PNG through Blender (as 
 - [x] `hull_scorched`: burnt, blistered hull plating (a recent crash)
 - [x] `hull_weathered`: faded, pitted plating with streaks (an old wreck) *tinted*
 - [x] `cut_metal`: plate with torch-cut edges (a picked-over wreck)
-- [x] `debris_mixed`: twisted metal and cable bundles (small pieces)
+- [x] (removed, unused) `debris_mixed`: twisted metal and cable bundles (small pieces)
 
 ### 6. Vehicles and props
 
-- [x] `shuttle_hull`: painted metal and trim
-- [x] `bay_door`: the shuttle bay's doors
+- [x] (removed, unused) `shuttle_hull`: painted metal and trim
+- [x] (removed, unused) `bay_door`: the shuttle bay's doors
 - [x] `ammo_crate`: olive painted metal
-- [x] `console_casing`: dark plastic or metal (terminals, consoles)
-- [x] `cargo_crate`: salvage crates and pallets
+- [x] (removed, unused) `console_casing`: dark plastic or metal (terminals, consoles)
+- [x] (removed, unused) `cargo_crate`: salvage crates and pallets
 
 ### 7. Player and weapons
 
-- [x] `suit_fabric`: heavy, padded environment-suit material
+- [x] (removed, unused) `suit_fabric`: heavy, padded environment-suit material
 - [x] `helmet_composite`: hard plastic or composite
-- [x] `glove_rubber`: rubber or leather
-- [x] `gun_metal`: dark, worn steel
+- [x] (removed, unused) `glove_rubber`: rubber or leather
+- [x] (removed, unused) `gun_metal`: dark, worn steel
 - [x] `weapon_polymer`: grips and bodies
 
 ### 8. Creature and nest (organic)

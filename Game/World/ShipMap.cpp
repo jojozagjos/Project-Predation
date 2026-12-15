@@ -93,11 +93,11 @@ const Material& Laid(const Material& material)
         float keep;
     };
     static const Made kMade[] = {
-        {&kWall, "ship_panel", 10.0f, 0.1f},       {&kWallDark, "hull_dark", 2.5f, 0.3f},       {&kCeiling, "ship_panel", 10.0f, 0.1f},
-        {&kBayWall, "bay_panel", 8.0f, 0.2f},       {&kFrame, "hull_dark", 2.0f, 0.3f},          {&kRib, "hull_dark", 2.0f, 0.3f},
+        {&kWall, "ship_panel", 10.0f, 0.1f},       {&kWallDark, "ship_panel", 10.0f, 0.1f},       {&kCeiling, "ship_panel", 10.0f, 0.1f},
+        {&kBayWall, "bay_panel", 8.0f, 0.2f},       {&kFrame, "helmet_composite", 0.8f, 0.0f},          {&kRib, "helmet_composite", 0.8f, 0.0f},
         {&kPipe, "pipe_steel", 1.0f, 0.3f},
-        {&kFurniture, "locker_metal", 1.5f, 0.2f},  {&kTableTop, "tabletop", 1.0f, 0.3f},        {&kCushion, "fabric_cushion", 0.8f, 0.3f},
-        {&kMattress, "fabric_cushion", 0.8f, 0.3f}, {&kHullDark, "hull_dark", 2.0f, 0.3f},
+        {&kFurniture, "helmet_composite", 0.8f, 0.0f},  {&kTableTop, "tabletop", 1.0f, 0.3f},        {&kCushion, "fabric_cushion", 0.8f, 0.3f},
+        {&kMattress, "fabric_cushion", 0.8f, 0.3f}, {&kHullDark, "helmet_composite", 0.8f, 0.0f},
     };
     static std::vector<Material> laid;
     if (laid.empty())

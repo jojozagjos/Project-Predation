@@ -3,6 +3,7 @@
 
 #include "Game/World/FacilityOutside.h"
 #include "Game/World/Lettering.h"
+#include "Game/World/PropKit.h"
 
 #include "Engine/Core/Loading.h"
 #include "Engine/Core/Log.h"
@@ -56,6 +57,7 @@ constexpr float kOutdoorTile = 24.0f;
 // On the sea's floor: how high every building stands on its legs over it (room to swim in under it, up into its moon pool), and how
 // far the deck of the pad floating on the sea over it stands out of the water.
 constexpr float kSeabedLift = SitePlan::kSeabedLift;
+constexpr float kPontoonHalf = 12.5f; // half that deck, each way
 constexpr float kPontoonDeck = 6.0f; // the pad's deck over the sea, on its legs: over the highest a storm raises the waves (Waves::Raised, three metres or so)
 
 const char* NameOf(Kind kind)
@@ -563,6 +565,40 @@ bool SetIntoHillside(SitePlan& plan, size_t index, uint32_t roll)
 // A building raised on stilts (SiteMap::m_stilts): steel piles under it, every other corner of its cells from a little into the ground
 // up to its underside; and at each of its ways out a landing in front of the door on two posts, steel stairs down from it to the
 // ground, railed both sides. Felt where anybody stands or walks into them.
+// A ladder up a deck's side out of the water, from its foot up to the deck's edge and onto the ends of the rail there.
+void BuildSeaLadder(const glm::vec3& foot, const glm::vec3& out, float down, MapBuilder& builder, const Material& steel, std::vector<Ladder>& ladders)
+{
+    constexpr float kStile = 0.27f;
+    constexpr float kHead = 0.85f; // how far under the edge its head (the model) reaches
+    const glm::vec3 across{-out.z, 0.0f, out.x};
+    for (const float s : {-kStile, kStile})
+    {
+        Transform stile;
+        stile.position = foot + across * s + out * Ladder::kRungOut + glm::vec3(0.0f, (down - kHead) * 0.5f, 0.0f);
+        builder.AddMesh("site_pontoon_ladder", stile, Primitives::Cylinder(0.026f, down - kHead, 12), steel, false);
+    }
+    Transform head;
+    head.position = foot + glm::vec3(0.0f, down, 0.0f);
+    head.rotation = glm::angleAxis(std::atan2(-out.x, -out.z), glm::vec3(0.0f, 1.0f, 0.0f));
+    for (const PropKit::Part& part : PropKit::Find("sea_ladder_head"))
+    {
+        builder.AddMesh("site_pontoon_ladder", head, part.mesh, steel, false);
+    }
+    for (float y = Ladder::kRungSpacing; y < down; y += Ladder::kRungSpacing)
+    {
+        Transform rung;
+        rung.position = foot + out * Ladder::kRungOut + glm::vec3(0.0f, y, 0.0f);
+        rung.rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), across);
+        builder.AddMesh("site_pontoon_ladder", rung, Primitives::Cylinder(0.018f, kStile * 2.0f, 8), steel, false);
+    }
+    Ladder ladder;
+    ladder.foot = foot;
+    ladder.out = out;
+    ladder.height = down;
+    ladder.width = kStile * 2.0f + 0.05f;
+    ladders.push_back(ladder);
+}
+
 // The pad of a site on the sea's floor (you, 2026-11-08: better than a floating slab, and a way back onto it): a landing platform
 // standing in the sea on four legs, laid along the way the shuttle's ramp comes down (`along`, flat, from the shuttle to its ramp's foot) -- a steel
 // deck 25 m across well over the waves (kPontoonDeck: you, 2026-11-09, the waves came up through it), braced between its legs; yellow and black along its edges and a landing
@@ -579,7 +615,7 @@ void BuildPontoon(const glm::vec3& middle, const glm::vec2& along, float deckTop
                   const Material& floats, const Material& steel, const Material& hazard, std::vector<Ladder>& ladders, std::vector<PontoonLamp>& lamps,
                   std::vector<glm::vec3>& posts)
 {
-    constexpr float kHalf = 12.5f;
+    constexpr float kHalf = kPontoonHalf;
     const glm::vec3 fwd = glm::normalize(glm::vec3(along.x, 0.0f, along.y));
     const glm::vec3 right{-fwd.z, 0.0f, fwd.x};
     const glm::quat turn = glm::angleAxis(std::atan2(fwd.x, fwd.z), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -663,75 +699,12 @@ void BuildPontoon(const glm::vec3& middle, const glm::vec2& along, float deckTop
         glm::vec3 out;  // outwards, in its own terms
     };
     const Way ways[3] = {{{-kHalf, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}}, {{kHalf, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}}, {{0.0f, 0.0f, -kHalf}, {0.0f, 0.0f, -1.0f}}};
-    constexpr float kGap = 0.75f;
-    constexpr float kStile = 0.25f;
     const float down = deckTop - (level - 2.2f);
     for (const Way& way : ways)
     {
-        const glm::vec3 across{-way.out.z, 0.0f, way.out.x};
-        const glm::vec3 foot = at(way.edge.x, -down, way.edge.z);
-        const glm::vec3 outWorld = right * way.out.x + fwd * way.out.z;
-        const glm::vec3 acrossWorld = right * across.x + fwd * across.z;
-        for (const float s : {-kStile, kStile})
-        {
-            const glm::vec3 a = foot + acrossWorld * s + outWorld * Ladder::kRungOut;
-            Transform stile;
-            stile.position = a + glm::vec3(0.0f, (down + 1.0f) * 0.5f, 0.0f);
-            builder.AddMesh("site_pontoon_ladder", stile, Primitives::Cylinder(0.03f, down + 1.0f, 8), steel, false);
-            // Bent over the edge at the top, down onto the deck, to hold climbing over.
-            Transform over;
-            over.position = a + glm::vec3(0.0f, down + 1.0f, 0.0f) - outWorld * 0.2f;
-            over.rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), outWorld);
-            builder.AddMesh("site_pontoon_ladder", over, Primitives::Cylinder(0.03f, 0.45f, 8), steel, false);
-        }
-        for (float y = Ladder::kRungSpacing; y < down; y += Ladder::kRungSpacing)
-        {
-            Transform rung;
-            rung.position = foot + outWorld * Ladder::kRungOut + glm::vec3(0.0f, y, 0.0f);
-            rung.rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), acrossWorld);
-            builder.AddMesh("site_pontoon_ladder", rung, Primitives::Cylinder(0.018f, kStile * 2.0f, 8), steel, false);
-        }
-        Ladder ladder;
-        ladder.foot = foot;
-        ladder.out = outWorld;
-        ladder.height = down;
-        ladder.width = kStile * 2.0f + 0.05f;
-        ladders.push_back(ladder);
+        BuildSeaLadder(at(way.edge.x, -down, way.edge.z), right * way.out.x + fwd * way.out.z, down, builder, steel, ladders);
     }
-    // The rail round it: posts, a top rail and a knee rail, felt as a low wall -- but for the ladders' gaps.
-    const auto railRun = [&](glm::vec3 a, glm::vec3 b)
-    {
-        const glm::vec3 run = b - a;
-        const float length = glm::length(run);
-        if (length < 0.3f)
-        {
-            return;
-        }
-        const glm::vec3 lo = glm::min(a, b) - glm::vec3(0.03f, 0.0f, 0.03f);
-        const glm::vec3 hi = glm::max(a, b) + glm::vec3(0.03f, 1.1f, 0.03f);
-        box("site_pontoon_rail", lo + glm::vec3(0.0f, 1.05f, 0.0f), hi, steel, false);
-        box("site_pontoon_rail", lo + glm::vec3(0.0f, 0.52f, 0.0f), hi - glm::vec3(0.0f, 0.53f, 0.0f), steel, false);
-        {
-            Transform felt;
-            felt.position = at((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f);
-            felt.rotation = turn;
-            builder.AddSolid(felt, glm::abs(hi - lo)); // (felt and not seen: the rails are drawn as rails)
-        }
-        const int posts = std::max(1, static_cast<int>(std::ceil(length / 2.4f)));
-        for (int k = 0; k <= posts; ++k)
-        {
-            const glm::vec3 p = a + run * (static_cast<float>(k) / static_cast<float>(posts));
-            box("site_pontoon_rail", p - glm::vec3(0.04f, 0.0f, 0.04f), p + glm::vec3(0.04f, 1.1f, 0.04f), steel, false);
-        }
-    };
-    constexpr float kEdge = kHalf - 0.12f;
-    railRun({-kEdge, 0.0f, -kEdge}, {-kEdge, 0.0f, -kGap});
-    railRun({-kEdge, 0.0f, kGap}, {-kEdge, 0.0f, kEdge});
-    railRun({kEdge, 0.0f, -kEdge}, {kEdge, 0.0f, -kGap});
-    railRun({kEdge, 0.0f, kGap}, {kEdge, 0.0f, kEdge});
-    railRun({-kEdge, 0.0f, -kEdge}, {-kGap, 0.0f, -kEdge});
-    railRun({kGap, 0.0f, -kEdge}, {kEdge, 0.0f, -kEdge});
-    railRun({-kEdge, 0.0f, kEdge}, {kEdge, 0.0f, kEdge});
+    // (Its rail is SitePads', open where stairs come onto it and at the ladders.)
     // Its lights: a red beacon on a short post at each corner; a floodlight on a pole over each back corner, looking in over the deck.
     for (const float x : {-kHalf + 0.5f, kHalf - 0.5f})
     {
@@ -903,104 +876,55 @@ void CaveCaches(const SitePlan::Cave& cave, WorldObjects::Placements& placements
 // so as the workings' drives are -- and the cave itself, its face where the open space of it meets the rock (SurfaceNets, faced
 // into the open space), the rock's own, felt. Its triangle count kept down; how long it took, logged.
 void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std::pair<glm::vec2, glm::vec2>& opening, MapBuilder& builder, const Material& rock,
-               const Material& timber, const Material& steel, const Material& concrete, MeshData& mouthGround)
+               MeshData& mouthGround)
 {
-    // Each adit's boards and timbers; its rock is the cave's own (below), so the one runs into the other. (Built of boxes, the cave's
-    // open space came round the outside of their walls where the two met, the rock against one side and a gap down the other.)
+    // Each adit's lining; its rock is the cave's own (below), so the one runs into the other.
     std::vector<SitePlan::Cave::Adit> adits{cave.First()};
     adits.insert(adits.end(), cave.joins.begin(), cave.joins.end());
     constexpr float kHalf = SitePlan::Cave::kAditHalf;
     constexpr float kHigh = SitePlan::Cave::kAditHigh;
     for (const SitePlan::Cave::Adit& adit : adits)
     {
-        const glm::vec3 across{-adit.out.z, 0.0f, adit.out.x};
-        const glm::vec3 alongAbs = glm::abs(adit.out);
-        const glm::vec3 acrossAbs = glm::abs(across);
-        // A box from `a0` to `a1` out along the adit, `s0` to `s1` across it, `y0` to `y1` up from its floor.
-        const auto box = [&](const char* name, float a0, float a1, float s0, float s1, float y0, float y1, const Material& material, bool solid)
+        // A model standing `along` the adit from its mouth, as long as `stretch` metres of it for every metre it was made.
+        const auto stand = [&](const char* model, float along, float stretch, bool solid)
         {
             Transform where;
-            where.position = adit.mouth + adit.out * ((a0 + a1) * 0.5f) + across * ((s0 + s1) * 0.5f) + glm::vec3(0.0f, (y0 + y1) * 0.5f, 0.0f);
-            const glm::vec3 size = alongAbs * (a1 - a0) + acrossAbs * (s1 - s0) + glm::vec3(0.0f, y1 - y0, 0.0f);
-            if (solid)
+            where.position = adit.mouth + adit.out * along;
+            where.rotation = glm::angleAxis(std::atan2(adit.out.x, adit.out.z), glm::vec3(0.0f, 1.0f, 0.0f));
+            where.scale = glm::vec3(1.0f, 1.0f, stretch);
+            for (const PropKit::Part& part : PropKit::Find(model))
             {
-                builder.AddBox(name, where, size, material);
-            }
-            else
-            {
-                builder.AddMesh(name, where, Primitives::Box(size), material, false);
+                builder.AddMesh(model, where, part.mesh, part.kind == FacilityMap::Piece::Kind::Own ? rock : FacilityMap::PartMaterial(part.kind), solid);
             }
         };
-        // How it was driven, each its own (you, 2026-12-06: every way from a building into its cave looked the same) -- by the cave's seed
-        // and the building's, so the same everywhere: a timbered drive; steel arches on a steel deck; a concrete-lined tunnel, ribbed; or
-        // a rough breach, the wall broken through into the rock and never lined, its spoil and a fallen beam left lying.
-        switch (Mix(cave.seed, 0xAD17u + static_cast<uint32_t>(adit.building)) % 4u)
+        const int bays = std::max(1, static_cast<int>(std::lround(adit.length)));
+        const float bay = adit.length / static_cast<float>(bays);
+        const auto line = [&](const char* lining, const char* set, float every)
         {
-        case 0:
-            box("site_adit", 0.0f, adit.length, -kHalf + 0.05f, kHalf - 0.05f, -0.3f, 0.03f, timber, true); // (its boards a step over the rock)
-            for (float a = 0.6f; a < adit.length - 0.1f; a += 1.1f)
+            for (int k = 0; k < bays; ++k)
             {
-                for (const float s : {-1.0f, 1.0f})
-                {
-                    box("site_adit_timber", a - 0.09f, a + 0.09f, s * (kHalf - 0.2f) - 0.09f, s * (kHalf - 0.2f) + 0.09f, 0.0f, kHigh - 0.24f, timber, false);
-                }
-                box("site_adit_timber", a - 0.11f, a + 0.11f, -kHalf + 0.01f, kHalf - 0.01f, kHigh - 0.24f, kHigh - 0.02f, timber, false);
+                stand(lining, static_cast<float>(k) * bay, bay, true);
             }
-            break;
-        case 1:
-            // Steel sets: each a pair of legs and a three-piece crown (as an arch is built of straight sections), on a deck plate.
-            box("site_adit", 0.0f, adit.length, -kHalf + 0.05f, kHalf - 0.05f, -0.3f, 0.02f, steel, true);
-            for (float a = 0.45f; a < adit.length - 0.1f; a += 0.9f)
+            const int sets = std::max(1, static_cast<int>(std::lround(adit.length / every)));
+            for (int k = 0; k <= sets; ++k)
             {
-                for (const float s : {-1.0f, 1.0f})
-                {
-                    box("site_adit_steel", a - 0.06f, a + 0.06f, s * (kHalf - 0.12f) - 0.06f, s * (kHalf - 0.12f) + 0.06f, 0.0f, kHigh - 0.75f, steel, false);
-                    // (A shoulder, stepped in over the leg: two short pieces up and in towards the crown.)
-                    box("site_adit_steel", a - 0.06f, a + 0.06f, s * (kHalf - 0.3f) - 0.2f, s * (kHalf - 0.3f) + 0.2f, kHigh - 0.75f, kHigh - 0.6f, steel, false);
-                    box("site_adit_steel", a - 0.06f, a + 0.06f, s * (kHalf - 0.55f) - 0.2f, s * (kHalf - 0.55f) + 0.2f, kHigh - 0.55f, kHigh - 0.4f, steel, false);
-                }
-                box("site_adit_steel", a - 0.06f, a + 0.06f, -kHalf + 0.7f, kHalf - 0.7f, kHigh - 0.4f, kHigh - 0.26f, steel, false);
+                stand(set, 0.2f + (adit.length - 0.35f) * static_cast<float>(k) / static_cast<float>(sets), 1.0f, true);
             }
-            break;
-        case 2:
-            // Concrete: a slab floor, its walls and roof cast, a rib every few metres.
-            box("site_adit", 0.0f, adit.length, -kHalf + 0.05f, kHalf - 0.05f, -0.3f, 0.03f, concrete, true); // (as far as the boards go: wider, it was into the doorway's own)
-            for (const float s : {-1.0f, 1.0f})
-            {
-                box("site_adit_lining", 0.0f, adit.length, s * (kHalf - 0.1f) - 0.08f, s * (kHalf - 0.1f) + 0.08f, 0.03f, kHigh - 0.1f, concrete, false); // (the rock behind it is what stops you)
-            }
-            box("site_adit_lining", 0.0f, adit.length, -kHalf + 0.02f, kHalf - 0.02f, kHigh - 0.18f, kHigh - 0.02f, concrete, false);
-            for (float a = 0.25f; a < adit.length; a += 2.4f)
-            {
-                for (const float s : {-1.0f, 1.0f})
-                {
-                    box("site_adit_lining", a - 0.15f, a + 0.15f, s * (kHalf - 0.22f) - 0.06f, s * (kHalf - 0.22f) + 0.06f, 0.03f, kHigh - 0.18f, concrete, false);
-                }
-                box("site_adit_lining", a - 0.15f, a + 0.15f, -kHalf + 0.1f, kHalf - 0.1f, kHigh - 0.3f, kHigh - 0.18f, concrete, false);
-            }
-            break;
-        default:
+            stand("adit_head", 0.0f, 1.0f, true);
+            stand("adit_collar", adit.length, 1.0f, false);
+        };
+        switch (cave.LiningOf(adit))
         {
-            // A breach: the rock its own floor, a beam fallen across one side, broken stone heaped along the walls.
-            const uint32_t roll = Mix(cave.seed, 0xB4EAu + static_cast<uint32_t>(adit.building));
-            const float lean = (roll & 1u) != 0u ? 1.0f : -1.0f;
-            Transform beam;
-            beam.position = adit.mouth + adit.out * (adit.length * 0.55f) + across * (lean * (kHalf - 0.35f)) + glm::vec3(0.0f, 0.45f, 0.0f);
-            beam.rotation = glm::angleAxis(std::atan2(adit.out.x, adit.out.z), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(0.38f, glm::vec3(1.0f, 0.0f, 0.0f));
-            builder.AddMesh("site_adit_timber", beam, Primitives::Box(glm::vec3(0.2f, 0.2f, std::min(adit.length * 0.8f, 2.6f))), timber, false);
-            for (int k = 0; k < 9; ++k)
+        case SitePlan::Cave::Lining::Timber: line("adit_timber_bay", "adit_timber_set", 1.2f); break;
+        case SitePlan::Cave::Lining::Steel: line("adit_steel_bay", "adit_steel_set", 1.0f); break;
+        case SitePlan::Cave::Lining::Concrete: line("adit_concrete_bay", "adit_concrete_rib", 2.0f); break;
+        case SitePlan::Cave::Lining::None:
+            stand("adit_breach", 0.0f, 1.0f, false);
+            for (int k = 0; k < bays; ++k)
             {
-                const float along = (static_cast<float>(k) + 0.3f + 0.4f * Hash01(roll, static_cast<uint32_t>(k), 1u)) / 9.0f * adit.length;
-                const float side = (k % 2 == 0 ? 1.0f : -1.0f) * (kHalf - 0.25f - 0.2f * Hash01(roll, static_cast<uint32_t>(k), 2u));
-                const float size = 0.25f + 0.3f * Hash01(roll, static_cast<uint32_t>(k), 3u);
-                Transform stone;
-                stone.position = adit.mouth + adit.out * along + across * side + glm::vec3(0.0f, size * 0.18f, 0.0f);
-                stone.rotation = glm::angleAxis(Hash01(roll, static_cast<uint32_t>(k), 4u) * glm::two_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
-                stone.scale = glm::vec3(size, size * 0.7f, size);
-                builder.AddMesh("site_adit_rubble", stone, Pebble(Mix(roll, static_cast<uint32_t>(k))), rock, false);
+                stand("adit_spoil", static_cast<float>(k) * bay, bay, false);
             }
             break;
-        }
         }
     }
 
@@ -1057,7 +981,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
             // the building's wall out in the air, its foot in teeth -- you, 2026-11-30; FIX 816.)
             if (along < 1.5f && along > -12.0f && side < kHalf + 9.0f && local.y > -5.0f && local.y < kHigh + 7.0f && at.y < terrain.Height(at.x, at.z) - 0.4f)
             {
-                const float doorway = std::min({kHalf + 0.25f - side, local.y + 0.6f, kHigh + 0.25f - local.y});
+                const float doorway = std::min({kHalf + 0.5f - side, local.y + 0.9f, kHigh + 0.45f - local.y});
                 value = std::min(value, std::max(along - 0.06f, doorway)); // (a little out from the wall, not into it)
             }
         }
@@ -1784,6 +1708,12 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     const Material hullDebris = Surfaces::Apply(kHullDebrisPlain, "hull_weathered", 2.0f, 0.3f);
     const Material hullDebrisLight = Surfaces::Apply(kHullDebrisLightPlain, "cut_metal", 2.0f, 0.3f);
     const Material padMaterial = Surfaces::Apply(kPadPlain, "concrete_slab", 6.0f, 0.3f);
+    // (The low lamps round it, lit.)
+    const Material padLens = [] {
+        Material lens = Material::Diffuse({0.9f, 0.62f, 0.25f}, 0.4f);
+        lens.emissive = {2.6f, 1.5f, 0.45f};
+        return lens;
+    }();
     const Material pipeMaterial = Surfaces::Apply(kPipePlain, "pipe_steel", 1.0f, 0.3f);
     const Material supportMaterial = Surfaces::Apply(kSupportPlain, "pipe_steel", 1.0f, 0.3f);
     // Painted steel, the paint worn through here and there (a tank's, and the panels on a mast).
@@ -2021,7 +1951,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 const uint32_t roll = Mix(seed, 0x7A44u + static_cast<uint32_t>(t * 64 + i));
                 // (Out, under the water standing in it.)
                 const bool drowned = m_tunnelFloods[t] > lamps[i].at.y - 0.1f;
-                const LightMood mood = drowned ? LightMood::Dead : roll % 7u == 0u ? LightMood::Flicker : LightMood::Steady;
+                const LightMood mood = drowned ? LightMood::Dead : roll % 29u == 0u ? LightMood::Flicker : LightMood::Steady;
                 const int lamp = lamps[i].wall ? lights->Add(scene, meshes, LightKind::Wall, mood, lamps[i].at, lamps[i].direction, circuit, roll | 1u, 6.0f)
                                                : lights->Add(scene, meshes, LightKind::Ceiling, mood, lamps[i].at, glm::vec3(0.0f, -1.0f, 0.0f), circuit, roll | 1u, 5.0f);
                 lights->Bound(lamp, lamps[i].low, lamps[i].high);
@@ -2043,16 +1973,14 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     MeshData caveMouthGround; // (the land round a cave's mouth in the open, drawn as the land is once its material is made: below)
     if (!m_plan.caves.empty())
     {
-        const Material timber = Surfaces::Apply(Material::Diffuse({0.42f, 0.32f, 0.22f}, 0.85f), "tabletop", 1.2f, 0.45f);
-        const Material adiSteel = Surfaces::ApplyWorn(Material::Diffuse({0.3f, 0.31f, 0.32f}, 0.45f), "painted_metal", 1.5f, 0.35f);
         // The cave's own rock: bedded and cracked, in its world's rock colour lifted to show through the dark stone (you, 2026-11-30: the
         // caves look like dirt -- the land's mossy cliff face was laid over them; FIX 793).
         const Material caveRock = Surfaces::Apply(Material::Diffuse(glm::clamp(m_look.rock * 3.2f, glm::vec3(0.35f), glm::vec3(1.0f)), 0.8f), "basalt", 3.0f, 0.5f, true);
         for (size_t c = 0; c < m_plan.caves.size(); ++c)
         {
             const SitePlan::Cave& cave = m_plan.caves[c];
-            BuildCave(cave, m_terrain, c < m_terrain.CaveOpenings().size() ? m_terrain.CaveOpenings()[c] : std::pair<glm::vec2, glm::vec2>{}, builder, caveRock, timber,
-                      adiSteel, padMaterial, caveMouthGround);
+            BuildCave(cave, m_terrain, c < m_terrain.CaveOpenings().size() ? m_terrain.CaveOpenings()[c] : std::pair<glm::vec2, glm::vec2>{}, builder, caveRock,
+                      caveMouthGround);
             CaveCaches(cave, m_placements);
         }
     }
@@ -2560,7 +2488,6 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 BuildPontoon(m_plan.landing, glm::length(along) > 0.1f ? along : glm::vec2(0.0f, 1.0f), m_plan.landing.y - 0.5f, m_terrain.WaterLevel(),
                              m_terrain.Height(m_plan.landing.x, m_plan.landing.z) - 1.5f, builder,
                              deckMaterial, floatMaterial, supportMaterial, hazardMaterial, m_ladders, padLamps, m_seaPosts);
-                builder.SetStructure(0);
                 for (size_t k = 0; lights != nullptr && k < padLamps.size(); ++k)
                 {
                     const PontoonLamp& lamp = padLamps[k];
@@ -2573,9 +2500,25 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                         lights->Add(scene, meshes, LightKind::Area, LightMood::Steady, lamp.at, lamp.direction, 0, Mix(seed, 0x9A0D1u + static_cast<uint32_t>(k)) | 1u, 22.0f);
                     }
                 }
+                // And what is built on to it: a deck down nearer the water, one up for its stores, and what stands about (SitePads).
+                const SitePads::Layout onto = SitePads::PlanAtSea(Mix(seed, 0x9AD5Eu), kPontoonHalf, kPontoonDeck);
+                for (const SitePads::Climb& climb : onto.climbs)
+                {
+                    const glm::vec2 fwd2 = m_deckAlong;
+                    const glm::vec2 right2{fwd2.y, -fwd2.x};
+                    const glm::vec2 edge = glm::vec2(m_plan.landing.x, m_plan.landing.z) + right2 * climb.edge.x + fwd2 * climb.edge.y;
+                    const glm::vec2 out = right2 * climb.out.x + fwd2 * climb.out.y;
+                    const float down = kPontoonDeck + climb.top + 2.2f;
+                    BuildSeaLadder({edge.x, m_deckTop + climb.top - down, edge.y}, {out.x, 0.0f, out.y}, down, builder, supportMaterial, m_ladders);
+                }
+                SitePads::Build(onto, glm::vec3(m_plan.landing.x, m_deckTop, m_plan.landing.z), m_deckAlong,
+                                m_deckTop - m_terrain.Height(m_plan.landing.x, m_plan.landing.z) + 1.5f, builder,
+                                {padMaterial, deckMaterial, supportMaterial, hazardMaterial, padLens});
+                builder.SetStructure(0);
                 break;
             }
-            builder.AddBox(NameOf(block.kind), transform, block.size, padMaterial, kOutdoorTile);
+            SitePads::Build(m_plan.pad, glm::vec3(block.centre.x, m_plan.origin.y, block.centre.z), m_plan.PadWay(), 0.5f, builder,
+                            {padMaterial, padMaterial, supportMaterial, hazardMaterial, padLens});
             break;
         case Kind::Support:
         {
@@ -4350,33 +4293,31 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
         }
     }
-    // The way in, where it is marked by signposts: each a post with a board on it saying where the way goes, readable either
-    // side; and where it is a path, a worn strip of the ground's own colour from the pad to the door, laid over it.
+    // The signs: one by each building's main door with its name on it, and by the pad where the way in is marked by them.
     {
-        const Material boardMaterial = Surfaces::ApplyWorn(Material::Diffuse({0.07f, 0.22f, 0.14f}, 0.6f), "painted_metal", 1.5f, 0.3f);
-        const Material letterMaterial = Material::Diffuse({0.9f, 0.9f, 0.85f}, 0.6f);
+        const Material letterMaterial = Material::Diffuse({0.8f, 0.8f, 0.76f}, 0.7f);
         for (const SitePlan::Signpost& sign : m_plan.signposts)
         {
             const float raise = lift({sign.foot.x, sign.foot.z}, 0.15f);
             const glm::vec3 foot{sign.foot.x, m_plan.origin.y + raise, sign.foot.z};
             const glm::quat turn = glm::angleAxis(sign.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
             builder.SetStructure(physics.NewOverlapGroup());
-            Transform post;
-            post.position = foot + glm::vec3(0.0f, 0.95f, 0.0f);
-            post.rotation = turn;
-            builder.AddBox("site_signpost", post, {0.08f, 2.3f, 0.08f}, poleMaterial);
-            builder.SetStructure(0);
-            Transform board;
-            board.position = foot + glm::vec3(0.0f, 1.8f, 0.0f) + turn * glm::vec3(0.0f, 0.0f, -0.06f);
-            board.rotation = turn;
-            builder.AddMesh("site_signboard", board, Primitives::Box({1.3f, 0.34f, 0.04f}), boardMaterial, false);
-            for (const float side : {-1.0f, 1.0f})
+            Transform stand;
+            stand.position = foot;
+            stand.rotation = turn;
+            for (const PropKit::Part& part : PropKit::Find("site_sign"))
             {
-                Transform words;
-                words.position = board.position + turn * glm::vec3(0.0f, 0.0f, side * 0.0215f);
-                words.rotation = side < 0.0f ? turn : turn * glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
-                builder.AddMesh("site_signboard_words", words, Lettering::Mesh(sign.text, 0.16f), letterMaterial, false);
+                builder.AddMesh("site_sign", stand, part.mesh, FacilityMap::PartMaterial(part.kind), false);
             }
+            Transform solid;
+            solid.position = foot + glm::vec3(0.0f, 0.85f, 0.0f);
+            solid.rotation = turn;
+            m_bodies.push_back(physics.CreateBox({0.62f, 0.85f, 0.04f}, solid, BodyMotion::Static));
+            builder.SetStructure(0);
+            Transform words;
+            words.position = foot + glm::vec3(0.0f, 1.36f, 0.0f) + turn * glm::vec3(0.0f, 0.0f, -0.0305f);
+            words.rotation = turn;
+            builder.AddMesh("site_sign_words", words, Lettering::Mesh(sign.text, 0.17f), letterMaterial, false);
         }
     }
     physics.OptimizeBroadPhase();
@@ -4676,6 +4617,11 @@ bool SiteMap::UnderDeck(const glm::vec3& at, float margin) const
     const glm::vec2 off{at.x - m_deckMiddle.x, at.z - m_deckMiddle.z};
     const glm::vec2 side{-m_deckAlong.y, m_deckAlong.x};
     return std::abs(glm::dot(off, m_deckAlong)) < kHalf + margin && std::abs(glm::dot(off, side)) < kHalf + margin;
+}
+
+bool SiteMap::IsGlass(BodyHandle body) const
+{
+    return std::any_of(m_buildings.begin(), m_buildings.end(), [&](const std::unique_ptr<FacilityMap>& building) { return building && building->IsGlass(body); });
 }
 
 bool SiteMap::Indoors(const glm::vec3& at, float margin) const

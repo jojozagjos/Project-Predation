@@ -644,6 +644,19 @@ bool PredationGame::SeatedCamera(glm::mat4& view, glm::vec3& eye)
 
 void PredationGame::GatherShuttleLights(std::vector<PunctualLight>& lights, float dt)
 {
+    if (m_cameraLight > 0.0f)
+    {
+        PunctualLight lamp;
+        lamp.position = m_camera.position;
+        lamp.color = glm::vec3(1.0f, 0.97f, 0.92f);
+        lamp.intensity = m_cameraLight;
+        lamp.range = 16.0f;
+        lamp.innerAngle = 180.0f;
+        lamp.outerAngle = 180.0f;
+        lamp.sourceRadius = 0.3f;
+        lamp.bounce = 0.3f;
+        lights.push_back(lamp);
+    }
     // The site shuttle's landing lights: two beams from under its nose, forward and down, lit coming down the last few hundred
     // metres to the pad and going out a little after it is down (and lit again lifting off), so the ground it is putting down on
     // is lit at dusk, at night, in the rain. Its own business, so on whatever the weather.
@@ -654,12 +667,12 @@ void PredationGame::GatherShuttleLights(std::vector<PunctualLight>& lights, floa
         PunctualLight glow;
         glow.position = m_plasmaGlowAt;
         glow.color = glm::vec3(1.0f, 0.5f, 0.24f);
-        glow.intensity = 22.0f * m_plasmaHeat * (0.75f + 0.25f * std::sin(t * 31.0f) * std::sin(t * 13.7f + 0.8f));
+        glow.intensity = 2.6f * m_plasmaHeat * (0.75f + 0.25f * std::sin(t * 31.0f) * std::sin(t * 13.7f + 0.8f));
         glow.range = m_map == MapChoice::Ship ? 16.0f : 9.0f;
         // (Or under the ship's nose, going down into a world: ship_entry -- the whole hull lit orange from below.)
         if (m_cine.Active() && m_cine.Playing().name == "ship_entry")
         {
-            glow.intensity *= 24.0f;
+            glow.intensity *= 202.0f;
             glow.range = 55.0f;
         }
         glow.innerAngle = 180.0f;
@@ -669,11 +682,11 @@ void PredationGame::GatherShuttleLights(std::vector<PunctualLight>& lights, floa
         lights.push_back(glow);
     }
     VehicleProp& shuttle = m_facility.Shuttle();
-    // Its shadow only near the ground: high up, the shadow maps are far too coarse for it, and it fell as a great dark blot on the land
+    // In the far shadow map only near the ground: high up that is far too coarse for it, and it fell as a great dark blot on the land
     // under it, following it down.
     if (m_map == MapChoice::Facility && shuttle.Built())
     {
-        shuttle.SetShadows(m_scene, shuttle.Shown().position.y - m_facility.Plan().origin.y < 150.0f);
+        shuttle.SetFarShadow(m_scene, shuttle.Shown().position.y - m_facility.Plan().origin.y < 150.0f);
     }
     float wanted = 0.0f;
     if (m_map == MapChoice::Facility && shuttle.Built() && !shuttle.Hidden() && m_cine.Active())

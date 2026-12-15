@@ -63,11 +63,14 @@ private:
     bgfx::UniformHandle m_uTorch = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFog = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uOwnRings = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uUp = BGFX_INVALID_HANDLE;
 
 public:
     // How bright the sky is drawn, as a multiplier. The lighting is not changed by it -- this is the
     // backdrop, not the ambient the world is lit by, and the two are separate on purpose.
     void SetBrightness(float brightness) { m_brightness = brightness; }
+    // The sky's colour low over the horizon in these, as it is drawn: what the land far off goes to with the air (Environment::farHaze).
+    glm::vec3 Horizon(const Environment& environment) const;
     // As the world: linear light for post-processing, on the views that feed the screen.
     void SetLinearOutput(bool linear) { m_linear = linear; }
 

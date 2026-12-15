@@ -32,10 +32,11 @@ box, cyl, socket, turned, boxpart = s.box, s.cyl, s.socket, s.turned_box, s.boxp
 
 # --- Materials -----------------------------------------------------------------------------------------------------------
 paint = s.mat("shuttle_paint", (0.26, 0.27, 0.285), 0.6, 0.4, surface="painted_metal", surface_scale=1.4, surface_on_thing=1, surface_wear=0.65)
-trim = s.mat("shuttle_trim", (0.07, 0.075, 0.08), 0.55, 0.55, surface="painted_metal", surface_scale=0.9, surface_on_thing=1, surface_wear=0.4)
+trim = s.mat("shuttle_trim", (0.07, 0.075, 0.08), 0.55, 0.55, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
 lining = s.mat("shuttle_lining", (0.47, 0.48, 0.48), 0.6, 0.3, surface="ship_panel", surface_scale=8.0, surface_on_thing=1, surface_keep=0.2)
 deck = s.mat("shuttle_deck", (0.44, 0.45, 0.43), 0.6, 0.4, surface="deck_plate", surface_scale=1.6, surface_on_thing=1, surface_keep=0.6)
-casing = s.mat("shuttle_casing", (0.2, 0.21, 0.22), 0.55, 0.5, surface="console_casing", surface_scale=1.2, surface_on_thing=1, surface_keep=0.3)
+casing = s.mat("shuttle_casing", (0.2, 0.21, 0.22), 0.55, 0.5, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
+cap = s.mat("shuttle_cap", (0.07, 0.075, 0.08), 0.5, 0.0)
 bare = s.mat("shuttle_bare", (0.5, 0.51, 0.52), 0.4, 0.9)
 nozzle = s.mat("shuttle_nozzle", (0.2, 0.19, 0.18), 0.45, 1.0, surface="hull_scorched", surface_scale=1.5, surface_on_thing=1, surface_keep=0.6)
 hazard_y = s.mat("shuttle_hazard", (0.80, 0.62, 0.12), 0.65, 0.2, surface="painted_metal", surface_scale=1.0, surface_on_thing=1, surface_wear=0.6)
@@ -154,13 +155,13 @@ for poly in shell.data.polygons:
     if -poly.center.y < NOSE:
         poly.use_smooth = False
 
-# The glass: the shell's own surface a little in, kept only in the windows.
+# The glass: the shell's own surface a little in, kept only in the windows, its edges let into the frames.
 glass_skin = s.loft("fx_windscreen", [(z, inset(o, SKIN * 0.5)) for z, o in SECTIONS[:6]], glass, closed=True)
 keep_boxes = []
 for i, (lo, hi) in enumerate(WINDSCREEN + SIDE_WINDOWS):
     lo2 = tuple(min(a, b) for a, b in zip(lo, hi))
     hi2 = tuple(max(a, b) for a, b in zip(lo, hi))
-    keep_boxes.append(s.box("keep_%d" % i, (lo2[0] + 0.03, lo2[1] + 0.03, lo2[2] + 0.03), (hi2[0] - 0.03, hi2[1] - 0.03, hi2[2] - 0.03), None))
+    keep_boxes.append(s.box("keep_%d" % i, (lo2[0] - 0.022, lo2[1] - 0.022, lo2[2] - 0.022), (hi2[0] + 0.022, hi2[1] + 0.022, hi2[2] + 0.022), None))
 for o in bpy.context.scene.objects:
     o.select_set(o in keep_boxes)
 bpy.context.view_layer.objects.active = keep_boxes[0]
@@ -342,7 +343,7 @@ turned("fx_console_screen", on_dash(0.036, -0.27), (DASH_WIDE - 0.2, 0.008, 0.03
 for sx in (-1, 1):
     for r in range(3):
         for i in range(4):
-            m = glow_green if (i + r) % 4 == 0 else glow_amber if (i * 3 + r) % 7 == 0 else trim
+            m = glow_green if (i + r) % 4 == 0 else glow_amber if (i * 3 + r) % 7 == 0 else cap
             turned("dash_switch", on_dash(0.04, -0.12 + r * 0.11, sx * (0.62 + i * 0.08)), (0.05, 0.02, 0.05), 0.0, m, pitch=DASH_TILT)
 boxpart("console", (0.0, 1.05, -5.9), (0.9, 0.4, 0.4), hidden=True)
 # The overhead panel behind the windscreen's top, flat on the ceiling (which rises aft at the slope between the sections).
@@ -351,14 +352,14 @@ OVER_Z = -5.04
 over_y = SECTIONS[2][1][6][1] - SKIN + (SECTIONS[3][1][6][1] - SECTIONS[2][1][6][1]) * (OVER_Z - SECTIONS[2][0]) / (SECTIONS[3][0] - SECTIONS[2][0])
 turned("overhead", (0.0, over_y - 0.045, OVER_Z), (2.2, 0.08, 0.36), 0.0, casing, pitch=CEILING_PITCH)
 for i in range(10):
-    turned("overhead_switch", (-0.9 + i * 0.2, over_y - 0.1, OVER_Z), (0.05, 0.03, 0.05), 0.0, glow_green if i % 4 == 1 else trim, pitch=CEILING_PITCH)
+    turned("overhead_switch", (-0.9 + i * 0.2, over_y - 0.1, OVER_Z), (0.05, 0.03, 0.05), 0.0, glow_green if i % 4 == 1 else cap, pitch=CEILING_PITCH)
 # Side consoles beside the front seats, a stick and a throttle on them.
 for sx in (-1, 1):
     box("side_console", (sx * 1.0, DECK, -5.75), (sx * 1.55, 1.25, -4.15), casing, bevel=0.015)
     for r in range(2):
         for i in range(5):
             box("side_switch", (sx * (1.05 + i * 0.09), 1.25, -5.4 + r * 0.25), (sx * (1.1 + i * 0.09), 1.27, -5.35 + r * 0.25),
-                glow_amber if (i + r) % 5 == 2 else trim)
+                glow_amber if (i + r) % 5 == 2 else cap)
     cyl("stick", (sx * 1.15, 1.4, -4.55), 0.022, 0.3, "y", trim, segments=8)
     cyl("stick_grip", (sx * 1.15, 1.58, -4.55), 0.035, 0.12, "y", rubber, segments=8)
 # The four seats: a pedestal, a cushion, a tall back with a headrest, harness straps; the back two on a step.

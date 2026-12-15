@@ -234,7 +234,7 @@ Mood PickMood(Random& random, float working)
         return Mood::Steady;
     }
     const float rest = (roll - working) / std::max(1.0f - working, 1.0e-3f);
-    return rest < 0.45f ? Mood::Flicker : rest < 0.75f ? Mood::Failing : Mood::Dead;
+    return rest < 0.15f ? Mood::Flicker : rest < 0.25f ? Mood::Failing : Mood::Dead;
 }
 
 // How far a point is from a rectangle on the ground; nought inside it.
@@ -277,7 +277,8 @@ void Neglect(FacilityLayout& building, uint32_t seed, int index)
     Random random(Mix(seed, 0xC07Du + static_cast<uint32_t>(index)));
     building.condition = Spared(ConditionOf(random), seed, index);
     const float dead = building.condition == Condition::Abandoned ? 0.55f : building.condition == Condition::Burnt ? 0.75f
-                       : building.condition == Condition::Hurried ? 0.15f : 0.0f;
+                       : building.condition == Condition::Hurried ? 0.12f : 0.0f;
+    const float failing = building.condition == Condition::Burnt ? 0.07f : building.condition == Condition::Abandoned ? 0.05f : 0.02f;
     for (FacilityLayout::Lamp& lamp : building.lamps)
     {
         if (lamp.mood == Mood::Emergency || dead <= 0.0f)
@@ -285,7 +286,7 @@ void Neglect(FacilityLayout& building, uint32_t seed, int index)
             continue;
         }
         const float lampRoll = random.Unit();
-        lamp.mood = lampRoll < dead ? Mood::Dead : lampRoll < dead + 0.15f ? (random.Chance(0.5f) ? Mood::Flicker : Mood::Failing) : lamp.mood;
+        lamp.mood = lampRoll < dead ? Mood::Dead : lampRoll < dead + failing ? (random.Chance(0.5f) ? Mood::Flicker : Mood::Failing) : lamp.mood;
     }
     const float taken = building.condition == Condition::Abandoned ? 0.4f : building.condition == Condition::Burnt ? 0.25f : 0.0f;
     if (taken > 0.0f)
@@ -702,6 +703,19 @@ bool SitePlan::OnBuilding(glm::vec2 xz, float margin) const
     return false;
 }
 
+glm::vec2 SitePlan::OnPad(const glm::vec2& at) const
+{
+    const glm::vec2 way = PadWay();
+    const glm::vec2 off = at - glm::vec2(landing.x, landing.z);
+    return {off.x * way.y - off.y * way.x, glm::dot(off, way)}; // (across: up crossed with the way)
+}
+
+glm::vec2 SitePlan::OffPad(const glm::vec2& at) const
+{
+    const glm::vec2 way = PadWay();
+    return glm::vec2(landing.x, landing.z) + glm::vec2(way.y, -way.x) * at.x + way * at.y;
+}
+
 bool SitePlan::InBuilding(glm::vec2 xz, float margin) const
 {
     for (const FacilityLayout& building : buildings)
@@ -724,6 +738,11 @@ bool SitePlan::InBuilding(glm::vec2 xz, float margin) const
     return false;
 }
 
+
+SitePlan::Cave::Lining SitePlan::Cave::LiningOf(const Adit& drift) const
+{
+    return static_cast<Lining>(Mix(seed, 0xAD17u + static_cast<uint32_t>(drift.building)) % 4u);
+}
 
 float SitePlan::Cave::Distance(const glm::vec3& at) const
 {
@@ -754,10 +773,15 @@ float SitePlan::Cave::Distance(const glm::vec3& at) const
         // From a little behind its mouth (in the building's wall: cut away where the cave's surface is made) to a little past its end.
         constexpr float kFrom = -1.5f;
         const float to = drift.length + 0.8f;
-        const glm::vec3 q = glm::abs(glm::vec3(along - (kFrom + to) * 0.5f, local.y - kAditHigh * 0.5f, across)) - glm::vec3((to - kFrom) * 0.5f, kAditHigh * 0.5f, kAditHalf);
-        const float box = glm::length(glm::max(q, glm::vec3(0.0f))) + std::min(std::max(q.x, std::max(q.y, q.z)), 0.0f);
-        join(box, drift.mouth.y);
-        if (box < 2.0f)
+        // Dug wide enough to take its lining, its roof an arch.
+        const bool lined = LiningOf(drift) != Lining::None;
+        const float half = kAditHalf + (lined ? 0.3f : 0.0f);
+        const float under = lined ? 0.3f : 0.0f; // (its floor's bearers)
+        const float round = local.y > kAditSpring ? std::hypot(across, local.y - kAditSpring) - half : std::max(std::abs(across) - half, -under - local.y);
+        const float end = std::abs(along - (kFrom + to) * 0.5f) - (to - kFrom) * 0.5f;
+        const float shape = glm::length(glm::max(glm::vec2(round, end), glm::vec2(0.0f))) + std::min(std::max(round, end), 0.0f);
+        join(shape, drift.mouth.y - under);
+        if (shape < 2.0f)
         {
             dug = std::max(dug, 1.0f - glm::smoothstep(drift.length - 0.5f, drift.length + 2.5f, along));
         }
@@ -1336,16 +1360,25 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         plan.rampFoot.yaw = plan.landingYaw;
     }
 
-    // The pad, and floodlights at its corners.
+    // The pad, turned the way the ramp comes down (SitePads), and floodlights at its corners.
+    plan.pad = SitePads::Plan(Mix(seed, 0x9AD00u), [&](const glm::vec2& at, float radius) { return !plan.InBuilding(plan.OffPad(at), radius + 2.5f); });
+    const float padReach = std::max(plan.pad.half.x, plan.pad.half.y);
     plan.blocks.push_back({Kind::Pad, world(landingLocal.x, landingLocal.y) + glm::vec3(0.0f, (kPadTop - 0.02f) * 0.5f, 0.0f),
-                           {kPadHalf * 2.0f, kPadTop + 0.02f, kPadHalf * 2.0f}, 0.0f});
+                           {plan.pad.half.x * 2.0f, kPadTop + 0.02f, plan.pad.half.y * 2.0f}, std::atan2(plan.PadWay().x, plan.PadWay().y)});
     for (const glm::vec2 corner : {glm::vec2(-1.0f, -1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, 1.0f), glm::vec2(1.0f, 1.0f)})
     {
-        const glm::vec2 at = landingLocal + corner * (kPadHalf + 1.5f);
+        // (Off each corner, and past whatever is built on to the pad there.)
+        glm::vec2 on = corner * (plan.pad.half + glm::vec2(1.5f));
+        for (int k = 0; k < 12 && plan.pad.Covers(on, 1.0f); ++k)
+        {
+            on.y += corner.y * 1.0f;
+        }
+        const glm::vec2 at = plan.OffPad(on);
+        const glm::vec2 in = glm::normalize(flat(plan.landing) - at);
         SitePlan::Lamp lamp;
         lamp.kind = LampKind::Pole;
-        lamp.position = world(at.x, at.y) + glm::vec3(0.0f, 6.0f, 0.0f);
-        lamp.direction = glm::normalize(glm::vec3(-corner.x * 0.35f, -1.0f, -corner.y * 0.35f));
+        lamp.position = glm::vec3(at.x, plan.landing.y - kPadTop - 0.5f + 6.0f, at.y);
+        lamp.direction = glm::normalize(glm::vec3(in.x * 0.5f, -1.0f, in.y * 0.5f));
         lamp.range = 18.0f;
         lamp.mood = PickMood(random, 0.85f);
         plan.lamps.push_back(lamp);
@@ -1377,10 +1410,24 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         for (size_t b = 0; b < plan.buildings.size(); ++b)
         {
             FacilityLayout& building = plan.buildings[b];
-            building.outside.labelLit = plan.wayIn == WayIn::LitEntrance;
             if (building.exits.empty())
             {
                 continue;
+            }
+            // Its name on a board of its own by its main door, off to one side of the way in and facing out.
+            {
+                const glm::vec2 out = Outward(building.exits.front().side);
+                const glm::vec2 door = flat(ExitPoint(building, building.exits.front(), 2.4f));
+                for (const float side : {3.2f, -3.2f, 4.6f, -4.6f})
+                {
+                    const glm::vec2 at = door + glm::vec2(-out.y, out.x) * side;
+                    const bool clear = std::none_of(plan.lamps.begin(), plan.lamps.end(), [&](const SitePlan::Lamp& lamp) { return glm::distance(flat(lamp.position), at) < 1.2f; });
+                    if (clear && !plan.InBuilding(at, 1.2f) && !plan.pad.Covers(at - flat(plan.landing), 1.5f))
+                    {
+                        plan.signposts.push_back({glm::vec3(at.x, O.y, at.y), std::atan2(-out.x, -out.y), building.outside.label});
+                        break;
+                    }
+                }
             }
             const glm::vec2 from = flat(plan.landing);
             const glm::vec2 to = flat(ExitPoint(building, building.exits.front(), 3.0f));
@@ -1391,8 +1438,8 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             {
                 // One, beside the way just off the pad's edge, saying where it goes -- a post for each building there, not a row
                 // of them all the way to its door.
-                const glm::vec2 at = from + dir * (kPadHalf + 4.0f) + across * 2.8f;
-                if (length > kPadHalf + 14.0f && !plan.InBuilding(at, 2.0f))
+                const glm::vec2 at = from + dir * (padReach + 4.0f) + across * 2.8f;
+                if (length > padReach + 14.0f && !plan.InBuilding(at, 2.0f))
                 {
                     plan.signposts.push_back({glm::vec3(at.x, O.y, at.y), std::atan2(dir.x, dir.y), building.outside.label});
                 }
@@ -1410,7 +1457,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                     }
                     path.clear();
                 };
-                for (float d = kPadHalf + 1.0f; d < length; d += 1.5f)
+                for (float d = padReach + 1.0f; d < length; d += 1.5f)
                 {
                     const glm::vec2 at = from + dir * d;
                     const bool over = std::any_of(plan.buildings.begin(), plan.buildings.end(), [&](const FacilityLayout& other)
@@ -1466,11 +1513,15 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
     const auto clear = [&](glm::vec2 at, float radius)
     {
         const glm::vec2 local = at - flat(O);
+        if (plan.pad.Covers(plan.OnPad(at), radius + 3.0f))
+        {
+            return false;
+        }
         if (local.x < 12.0f + radius || local.y < 12.0f + radius || local.x > S - 12.0f - radius || local.y > S - 12.0f - radius)
         {
             return false;
         }
-        if (glm::distance(at, flat(plan.landing)) < kPadHalf + 6.0f + radius || plan.InBuilding(at, radius + 3.0f))
+        if (glm::distance(at, flat(plan.landing)) < padReach + 6.0f + radius || plan.InBuilding(at, radius + 3.0f))
         {
             return false;
         }
@@ -1730,8 +1781,8 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                     // Out of the one the way its wall faces, into the other the way its faces; long enough to bend.
                     const bool ways = (corner.x - s.x) * (bCentre.x > aCentre.x ? 1.0f : -1.0f) > 4.0f && (e.y - corner.y) * (s.y < bCentre.y ? 1.0f : -1.0f) > 4.0f;
                     if (!ways || length >= best || inBuilding(corner, 1.5f) || !clearRun(s, corner, true, false) || !clearRun(corner, e, false, true) ||
-                        DistanceTo(pad, glm::min(s, corner), glm::max(s, corner)) < kPadHalf + 3.0f ||
-                        DistanceTo(pad, glm::min(corner, e), glm::max(corner, e)) < kPadHalf + 3.0f)
+                        DistanceTo(pad, glm::min(s, corner), glm::max(s, corner)) < padReach + 3.0f ||
+                        DistanceTo(pad, glm::min(corner, e), glm::max(corner, e)) < padReach + 3.0f)
                     {
                         continue;
                     }
@@ -1802,11 +1853,17 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
     {
         Random around((static_cast<uint64_t>(seed) << 11) ^ 0x1A4D1ull);
         const glm::vec2 pad{plan.landing.x, plan.landing.z};
-        for (const glm::vec2 edge : {glm::vec2(1.0f, 0.0f), glm::vec2(-1.0f, 0.0f), glm::vec2(0.0f, 1.0f), glm::vec2(0.0f, -1.0f)})
+        const glm::vec2 reach = plan.pad.half + glm::vec2(0.8f);
+        for (glm::vec2 edge : {glm::vec2(reach.x, 0.0f), glm::vec2(-reach.x, 0.0f), glm::vec2(reach.x * 0.55f, reach.y), glm::vec2(0.0f, -reach.y)})
         {
             SitePlan::Lamp beacon;
             beacon.kind = LampKind::Beacon;
-            const glm::vec2 at = pad + edge * (kPadHalf + 0.8f);
+            // (Along that side to where nothing is built on to it.)
+            for (int k = 0; k < 12 && plan.pad.Covers(edge, 0.4f); ++k)
+            {
+                edge.y -= 1.0f;
+            }
+            const glm::vec2 at = plan.OffPad(edge);
             // (Its red lamp sitting on its post's top, 0.9 m up: the lamp 0.12 tall, its middle that and half more.)
             beacon.position = glm::vec3(at.x, plan.origin.y + 0.96f, at.y);
             // A marker light, lighting the ground round its post and no further: reaching nine metres, the one off the end of
@@ -1818,7 +1875,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         const glm::vec2 side = glm::vec2(-into.y, into.x) * (around.Chance(0.5f) ? 1.0f : -1.0f);
         const auto roomFor = [&](const glm::vec2& at, float radius)
         {
-            if (plan.InBuilding(at, radius + 2.0f))
+            if (plan.InBuilding(at, radius + 2.0f) || plan.pad.Covers(plan.OnPad(at), radius + 0.6f))
             {
                 return false;
             }
@@ -1842,7 +1899,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         const int staged = around.Int(1, 2);
         for (int i = 0; i <= staged; ++i)
         {
-            const glm::vec2 at = pad + side * (kPadHalf + 5.0f) + into * (static_cast<float>(i) * 7.0f - 7.0f);
+            const glm::vec2 at = pad + side * (plan.pad.half.x + 3.5f) + into * (static_cast<float>(i) * 7.0f - 7.0f);
             const bool tank = i == staged;
             const glm::vec3 size = tank ? glm::vec3(2.6f, 3.2f, 2.6f) : glm::vec3(2.44f, 2.6f, 6.06f);
             if (!roomFor(at, tank ? 1.6f : 3.2f))
@@ -1854,11 +1911,11 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         }
         // (Off a corner, out past the lamp post there -- the one place it was tried was beside that post, so no site had one: you,
         // 2026-11-30; FIX 794. The far corners from the ramp first, a little further out each time.)
-        for (const float out : {3.5f, 5.5f, 8.0f})
+        for (const float out : {3.5f, 5.5f, 8.0f, 11.0f})
         {
             for (const glm::vec2 way : {side - into, -side - into, side + into, -side + into})
             {
-                const glm::vec2 corner = pad + way * (kPadHalf + out);
+                const glm::vec2 corner = pad + way * (padReach + out);
                 if (glm::length(plan.windsock) <= 0.0f && roomFor(corner, 0.8f))
                 {
                     plan.windsock = glm::vec3(corner.x, plan.origin.y, corner.y);

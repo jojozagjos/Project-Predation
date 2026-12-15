@@ -2,6 +2,8 @@
 
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
+#include "Game/World/FacilityMap.h"
+#include "Game/World/PropKit.h"
 #include "Engine/Scene/Scene.h"
 #include "Game/Interaction/InteractionSystem.h"
 #include "Game/Items/ItemAppearance.h"
@@ -23,13 +25,8 @@ namespace pred
 namespace
 {
 
-const Material kDoorMaterial = Material::Diffuse({0.34f, 0.30f, 0.26f}, 0.80f);
 // A vent's hatch: the crawlspace's sheet steel.
 const Material kHatchMaterial = Material::Metal({0.58f, 0.6f, 0.61f}, 0.55f);
-const Material kLockerMaterial = Material::Diffuse({0.26f, 0.29f, 0.32f}, 0.70f);
-// Olive, because an ammunition crate should be findable at a glance in a corridor full of grey.
-const Material kAmmoCrateMaterial = Material::Diffuse({0.28f, 0.31f, 0.20f}, 0.75f);
-const Material kAmmoLidMaterial = Material::Diffuse({0.34f, 0.37f, 0.24f}, 0.70f);
 
 Transform MakeTransform(const glm::vec3& position, float yaw)
 {
@@ -61,6 +58,42 @@ void MarkLevel(Scene& scene, Entity entity)
     {
         renderer->levelGeometry = true;
     }
+}
+
+// A model's parts in the world (PropKit, doors.py), one entity each, all at `at`: its mesh moved and sized by `fit` first. Its
+// glass clear, and casting no shadow.
+std::vector<Entity> DrawModel(Scene& scene, MeshLibrary& meshes, const std::string& model, const Transform& at, const glm::mat4& fit, const std::string& name)
+{
+    static const Material kGlass = []
+    {
+        Material glass = Material::Metal({0.12f, 0.14f, 0.15f}, 0.08f);
+        glass.glass = 0.16f;
+        glass.weathering = 0.0f;
+        return glass;
+    }();
+    std::vector<Entity> made;
+    int n = 0;
+    for (const PropKit::Part& part : PropKit::Find(model))
+    {
+        MeshData mesh;
+        mesh.Append(part.mesh, fit);
+        const bool glass = part.kind == FacilityMap::Piece::Kind::Glazing;
+        Material material = glass ? kGlass : FacilityMap::PartMaterial(part.kind);
+        material.surfaceOnThing = true;
+        const Entity entity = scene.CreateMeshEntity(name, at, meshes.Upload(mesh, name + "_" + std::to_string(n++)), material);
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+        {
+            renderer->levelGeometry = true;
+            renderer->castsShadow = !glass;
+        }
+        made.push_back(entity);
+    }
+    if (made.empty()) // the model is missing: a plain box in its place
+    {
+        const MeshData box = Primitives::Box(glm::vec3(0.3f));
+        made.push_back(scene.CreateMeshEntity(name, at, meshes.Upload(box, name + "_missing"), FacilityMap::PartMaterial(FacilityMap::Piece::Kind::Enamel)));
+    }
+    return made;
 }
 
 } // namespace
@@ -131,7 +164,7 @@ Transform WorldObjects::DoorPanelTransform(const Door& door) const
 int WorldObjects::AddDoor(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
                           InteractionSystem& interactions, const glm::vec3& hinge, float closedYaw,
                           float openYaw, const glm::vec3& panelSize, const std::string& name,
-                          bool registerInteractable, const MeshData* shape, const Material* material, const char* label)
+                          bool registerInteractable, const std::string& model, const MeshData* shape)
 {
     Door door;
     door.hinge = hinge;
@@ -142,12 +175,34 @@ int WorldObjects::AddDoor(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physi
     // Hinge at one edge: the panel's centre sits half a width along its own local X.
     door.panelOffset = glm::vec3(panelSize.x * 0.5f, panelSize.y * 0.5f, 0.0f);
 
-    // Drawn as the shape given, when there is one (a locker's door, with its slits); it still collides as
-    // the plain panel.
-    const MeshHandle mesh = meshes.Upload(shape != nullptr ? *shape : Primitives::Box(panelSize), name + "_panel");
+    // Drawn as its model, made to fit it across and up, or as the shape given; felt as the plain panel.
     const Transform transform = DoorPanelTransform(door);
-    door.entity = scene.CreateMeshEntity(name, transform, mesh, material != nullptr ? *material : kDoorMaterial);
-    MarkLevel(scene, door.entity);
+    if (shape != nullptr)
+    {
+        door.entity = scene.CreateMeshEntity(name, transform, meshes.Upload(*shape, name + "_panel"), kHatchMaterial);
+        MarkLevel(scene, door.entity);
+    }
+    else
+    {
+        glm::vec3 lo{0.0f};
+        glm::vec3 hi{0.0f};
+        for (const PropKit::Part& part : PropKit::Find(model))
+        {
+            // (Its own size, not what stands out from it: a seal, a latch.)
+            for (const MeshVertex& vertex : part.mesh.vertices)
+            {
+                lo = glm::min(lo, vertex.position);
+                hi = glm::max(hi, vertex.position);
+            }
+        }
+        // (A little over the size of its panel: into its frame either side, and at its head.)
+        const bool fits = model == "locker_door" || model == "door_shutter";
+        const float across = fits ? 1.0f : (panelSize.x + 0.02f) / 1.2f;
+        const float up = fits ? 1.0f : (panelSize.y + 0.01f) / std::max(hi.y, 0.1f);
+        const glm::mat4 fit = glm::scale(glm::translate(glm::mat4(1.0f), {0.0f, -panelSize.y * 0.5f, 0.0f}), {across, up, 1.0f});
+        door.parts = DrawModel(scene, meshes, model, transform, fit, name);
+        door.entity = door.parts.empty() ? scene.CreateMeshEntity(name, transform, meshes.Upload(Primitives::Box(panelSize), name + "_panel"), kHatchMaterial) : door.parts.front();
+    }
     door.body = physics.CreateBox(panelSize * 0.5f, transform, BodyMotion::Kinematic);
 
     const auto index = static_cast<int>(m_doors.size());
@@ -159,7 +214,7 @@ int WorldObjects::AddDoor(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physi
         interactable.entity = door.entity;
         interactable.kind = InteractionKind::Door;
         interactable.verb = "Open";
-        interactable.name = label;
+        interactable.name = "";
         interactable.payload = index;
         interactable.range = 2.6f;
         interactions.Register(interactable);
@@ -169,292 +224,6 @@ int WorldObjects::AddDoor(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physi
 
 namespace
 {
-
-// A door's paint at a corner, multiplying its material's colour.
-uint32_t DoorPaint(const glm::vec3& colour)
-{
-    const auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-    return byte(colour.r) | (byte(colour.g) << 8) | (byte(colour.b) << 16) | 0xFF000000u;
-}
-
-// Some of a door: a box of `size` at `centre` in the panel's frame (its middle at the origin), painted `colour`.
-void DoorBox(MeshData& mesh, const glm::vec3& centre, const glm::vec3& size, const glm::vec3& colour)
-{
-    const MeshData box = Primitives::Box(size);
-    const auto base = static_cast<uint32_t>(mesh.vertices.size());
-    for (MeshVertex vertex : box.vertices)
-    {
-        vertex.position += centre;
-        vertex.color = DoorPaint(colour);
-        mesh.vertices.push_back(vertex);
-    }
-    for (const uint32_t index : box.indices)
-    {
-        mesh.indices.push_back(base + index);
-    }
-}
-
-// A round of it through its thickness (along z): a disc `radius` across, `thick` through, at `centre`.
-void DoorDisc(MeshData& mesh, const glm::vec3& centre, float radius, float thick, const glm::vec3& colour)
-{
-    const MeshData disc = Primitives::Cylinder(radius, thick, 20);
-    const auto base = static_cast<uint32_t>(mesh.vertices.size());
-    for (MeshVertex vertex : disc.vertices)
-    {
-        // (Its axis turned from up to through the door: y to z.)
-        vertex.position = centre + glm::vec3(vertex.position.x, -vertex.position.z, vertex.position.y);
-        vertex.normal = glm::vec3(vertex.normal.x, -vertex.normal.z, vertex.normal.y);
-        vertex.color = DoorPaint(colour);
-        mesh.vertices.push_back(vertex);
-    }
-    for (const uint32_t index : disc.indices)
-    {
-        mesh.indices.push_back(base + index);
-    }
-}
-
-// A door of its kind (PlacedDoor::Style), `size` across, high and thick, centred on itself as the plain panel it is felt as.
-// What is on its faces is on both: a door is seen from either side.
-MeshData DoorPanel(WorldObjects::PlacedDoor::Style style, const glm::vec3& size)
-{
-    using Style = WorldObjects::PlacedDoor::Style;
-    MeshData mesh;
-    const float w = size.x;
-    const float h = size.y;
-    const float t = size.z;
-    const float foot = -h * 0.5f;
-    const glm::vec3 steel{0.62f, 0.63f, 0.64f};
-    const glm::vec3 dark{0.1f, 0.11f, 0.12f};
-    const glm::vec3 glass{0.08f, 0.1f, 0.12f};
-    const glm::vec3 yellow{0.86f, 0.64f, 0.1f};
-    // Its body, in its own colour: a room's painted, the rest steel -- a way out's painted green, as a way out is.
-    const glm::vec3 body = style == Style::Room ? glm::vec3(0.66f, 0.63f, 0.57f) : style == Style::Exit ? glm::vec3(0.3f, 0.44f, 0.36f)
-                         : style == Style::Heavy ? glm::vec3(0.4f, 0.42f, 0.44f) : style == Style::Airlock ? glm::vec3(0.6f, 0.61f, 0.6f) : glm::vec3(0.5f, 0.53f, 0.56f);
-    DoorBox(mesh, glm::vec3(0.0f), size, body);
-    const float latch = w * 0.5f - 0.1f; // along it from its middle, away from the hinge
-    for (const float side : {-1.0f, 1.0f})
-    {
-        const float face = side * t * 0.5f;
-        const auto on = [&](float x, float y, float sx, float sy, float proud, const glm::vec3& colour)
-        { DoorBox(mesh, {x, foot + y, face + side * proud * 0.5f}, {sx, sy, proud}, colour); };
-        // A lever handle on its rose, at a hand's height.
-        const auto lever = [&]
-        {
-            on(latch, 1.0f, 0.055f, 0.08f, 0.012f, steel);
-            DoorBox(mesh, {latch - 0.05f, foot + 1.0f, face + side * 0.035f}, {0.13f, 0.022f, 0.022f}, steel);
-            DoorBox(mesh, {latch, foot + 1.0f, face + side * 0.02f}, {0.02f, 0.02f, 0.03f}, steel);
-        };
-        // Hazard stripes in a band, alternately yellow and black.
-        const auto stripes = [&](float x0, float x1, float y0, float y1, bool across)
-        {
-            const float length = across ? x1 - x0 : y1 - y0;
-            const int count = std::max(2, static_cast<int>(length / 0.1f));
-            for (int i = 0; i < count; ++i)
-            {
-                const float a = static_cast<float>(i) / static_cast<float>(count);
-                const float b = static_cast<float>(i + 1) / static_cast<float>(count);
-                const glm::vec3& colour = i % 2 == 0 ? yellow : dark;
-                if (across)
-                {
-                    on(x0 + (x1 - x0) * (a + b) * 0.5f, (y0 + y1) * 0.5f, (x1 - x0) / static_cast<float>(count), y1 - y0, 0.004f, colour);
-                }
-                else
-                {
-                    on((x0 + x1) * 0.5f, y0 + (y1 - y0) * (a + b) * 0.5f, x1 - x0, (y1 - y0) / static_cast<float>(count), 0.004f, colour);
-                }
-            }
-        };
-        switch (style)
-        {
-        case Style::Room:
-            // A strip of glass to see through, in its frame; a kick plate along its foot.
-            on(0.12f, 1.42f, 0.2f, 0.82f, 0.006f, steel);
-            on(0.12f, 1.42f, 0.14f, 0.74f, 0.009f, glass);
-            on(0.0f, 0.12f, w - 0.06f, 0.22f, 0.004f, steel);
-            lever();
-            break;
-        case Style::Security:
-            // Plain steel, stiffened across; a card reader by its handle, its light lit.
-            for (const float y : {0.45f, 1.05f, 1.65f})
-            {
-                on(0.0f, y, w - 0.12f, 0.035f, 0.007f, body * 0.9f);
-            }
-            on(latch, 1.28f, 0.075f, 0.12f, 0.02f, dark);
-            on(latch, 1.31f, 0.02f, 0.02f, 0.024f, glm::vec3(0.25f, 0.9f, 0.35f));
-            lever();
-            break;
-        case Style::Heavy:
-            // Thick steel on two uprights, hazard-striped along its foot, a pull bar to haul it by.
-            stripes(-w * 0.5f + 0.02f, w * 0.5f - 0.02f, 0.03f, 0.29f, true);
-            for (const float x : {-w * 0.25f, w * 0.25f})
-            {
-                on(x, h * 0.55f, 0.05f, h * 0.8f, 0.012f, body * 0.85f);
-            }
-            on(latch, 1.05f, 0.04f, 0.42f, 0.055f, steel);
-            on(latch, 1.24f, 0.06f, 0.04f, 0.03f, steel);
-            on(latch, 0.86f, 0.06f, 0.04f, 0.03f, steel);
-            break;
-        case Style::Exit:
-            // A push bar across it at a hand's height on its mounts, a square of glass over it.
-            on(0.0f, 1.0f, w - 0.22f, 0.05f, 0.06f, steel);
-            on(-w * 0.5f + 0.13f, 1.0f, 0.06f, 0.1f, 0.03f, steel * 0.7f);
-            on(w * 0.5f - 0.13f, 1.0f, 0.06f, 0.1f, 0.03f, steel * 0.7f);
-            on(0.0f, 1.55f, 0.32f, 0.32f, 0.006f, steel);
-            on(0.0f, 1.55f, 0.26f, 0.26f, 0.009f, glass);
-            on(0.0f, 0.12f, w - 0.06f, 0.22f, 0.004f, steel);
-            break;
-        case Style::Airlock:
-            // A round port in a ring at the eye, hazard stripes up both edges, a lever to dog it shut.
-            DoorDisc(mesh, {0.0f, foot + 1.5f, face + side * 0.01f}, 0.19f, 0.02f, steel * 0.8f);
-            DoorDisc(mesh, {0.0f, foot + 1.5f, face + side * 0.014f}, 0.14f, 0.02f, glass);
-            stripes(-w * 0.5f + 0.01f, -w * 0.5f + 0.09f, 0.05f, h - 0.05f, false);
-            stripes(w * 0.5f - 0.09f, w * 0.5f - 0.01f, 0.05f, h - 0.05f, false);
-            lever();
-            break;
-        }
-    }
-    return mesh;
-}
-
-// A locker's door, centred on itself like the plain panel it stands in for: solid, but for a band of
-// narrow slits across it at the height of the eyes of whoever is standing inside, to look out through.
-MeshData LouvredPanel(const glm::vec3& size)
-{
-    constexpr float kBandLow = 1.46f;  // up from the bottom of the door
-    constexpr float kBandHigh = 1.84f;
-    constexpr float kBandWidth = 0.56f;
-    constexpr int kSlits = 8;
-    constexpr float kSlit = 0.024f;
-    MeshData mesh;
-    const float bottom = -size.y * 0.5f;
-    const auto piece = [&](float x0, float x1, float y0, float y1, float depth)
-    {
-        mesh.Append(Primitives::Box({x1 - x0, y1 - y0, depth}),
-                    glm::translate(glm::mat4(1.0f), glm::vec3((x0 + x1) * 0.5f, bottom + (y0 + y1) * 0.5f, 0.0f)));
-    };
-    const float half = size.x * 0.5f;
-    const float band = kBandWidth * 0.5f;
-    piece(-half, half, 0.0f, kBandLow, size.z);
-    piece(-half, half, kBandHigh, size.y, size.z);
-    piece(-half, -band, kBandLow, kBandHigh, size.z);
-    piece(band, half, kBandLow, kBandHigh, size.z);
-    // The slats between the slits: thinner than the door, as pressed louvres are.
-    const float slat = ((kBandHigh - kBandLow) - kSlits * kSlit) / static_cast<float>(kSlits + 1);
-    for (int i = 0; i <= kSlits; ++i)
-    {
-        const float y0 = kBandLow + static_cast<float>(i) * (slat + kSlit);
-        piece(-band, band, y0, y0 + slat, size.z * 0.4f);
-    }
-    return mesh;
-}
-
-// A roller shutter (PlacedDoor::rollUp): its curtain of steel slats, a ridge along each both sides; a heavy bar along its foot, a
-// pull handle in its middle either side; painted as its kind is (an airlock's steel, anything else a works' grey-green).
-MeshData ShutterPanel(WorldObjects::PlacedDoor::Style style, const glm::vec3& size)
-{
-    MeshData mesh;
-    const float w = size.x;
-    const float h = size.y;
-    const float t = size.z;
-    const float foot = -h * 0.5f;
-    const glm::vec3 body = style == WorldObjects::PlacedDoor::Style::Airlock ? glm::vec3(0.6f, 0.61f, 0.6f) : glm::vec3(0.42f, 0.46f, 0.42f);
-    const glm::vec3 ridge = body * 0.82f;
-    const glm::vec3 dark{0.1f, 0.11f, 0.12f};
-    DoorBox(mesh, glm::vec3(0.0f), size, body);
-    for (float y = 0.16f; y < h - 0.04f; y += 0.1f)
-    {
-        DoorBox(mesh, {0.0f, foot + y, 0.0f}, {w - 0.04f, 0.022f, t + 0.016f}, ridge);
-    }
-    DoorBox(mesh, {0.0f, foot + 0.04f, 0.0f}, {w, 0.08f, t + 0.04f}, dark);
-    for (const float side : {-1.0f, 1.0f})
-    {
-        DoorBox(mesh, {0.0f, foot + 0.16f, side * (t * 0.5f + 0.04f)}, {0.32f, 0.03f, 0.03f}, dark);
-        for (const float x : {-0.15f, 0.15f})
-        {
-            DoorBox(mesh, {x, foot + 0.12f, side * (t * 0.5f + 0.025f)}, {0.03f, 0.08f, 0.03f}, dark);
-        }
-    }
-    return mesh;
-}
-
-// A pressure door (PlacedDoor::slides), centred on itself as the plain slab it is felt as: steel, framed by a raised rim held by
-// bolts, two ribs across it; a tall narrow port at the eye in a heavy frame; hazard chevrons in a band across its foot and its head;
-// along its leading edge a black seal and, in from it, a long pull bar on its stand-offs. On both faces: it is seen from either side.
-MeshData PressurePanel(const glm::vec3& size)
-{
-    MeshData mesh;
-    const float w = size.x;
-    const float h = size.y;
-    const float t = size.z;
-    const float foot = -h * 0.5f;
-    const glm::vec3 body{0.46f, 0.5f, 0.53f};
-    const glm::vec3 rim = body * 0.78f;
-    const glm::vec3 steel{0.66f, 0.67f, 0.68f};
-    const glm::vec3 dark{0.07f, 0.075f, 0.08f};
-    const glm::vec3 glass{0.06f, 0.09f, 0.11f};
-    const glm::vec3 yellow{0.9f, 0.66f, 0.08f};
-    DoorBox(mesh, glm::vec3(0.0f), size, body);
-    // Its seal, black rubber standing proud of the leading edge (its far side from the hinge: the side that meets the frame).
-    DoorBox(mesh, {w * 0.5f + 0.008f, 0.0f, 0.0f}, {0.016f, h - 0.02f, t * 0.7f}, dark);
-    for (const float side : {-1.0f, 1.0f})
-    {
-        const float face = side * t * 0.5f;
-        const auto on = [&](float x, float y, float sx, float sy, float proud, const glm::vec3& colour)
-        { DoorBox(mesh, {x, foot + y, face + side * proud * 0.5f}, {sx, sy, proud}, colour); };
-        // The rim round it, and its bolts.
-        constexpr float kRim = 0.07f;
-        on(0.0f, h - kRim * 0.5f, w, kRim, 0.014f, rim);
-        on(0.0f, kRim * 0.5f, w, kRim, 0.014f, rim);
-        on(-w * 0.5f + kRim * 0.5f, h * 0.5f, kRim, h - kRim * 2.0f, 0.014f, rim);
-        on(w * 0.5f - kRim * 0.5f, h * 0.5f, kRim, h - kRim * 2.0f, 0.014f, rim);
-        for (int i = 0; i < 7; ++i)
-        {
-            const float y = kRim + (h - kRim * 2.0f) * (static_cast<float>(i) + 0.5f) / 7.0f;
-            on(-w * 0.5f + kRim * 0.5f, y, 0.026f, 0.026f, 0.022f, steel * 0.8f);
-            on(w * 0.5f - kRim * 0.5f, y, 0.026f, 0.026f, 0.022f, steel * 0.8f);
-        }
-        // Hazard chevrons across its foot and its head: stripes leaning, as on a blast door -- each a run of small squares stepped
-        // up as it goes along (boxes only), yellow on black.
-        for (const float y0 : {kRim + 0.02f, h - kRim - 0.2f})
-        {
-            on(0.0f, y0 + 0.09f, w - kRim * 2.0f, 0.18f, 0.016f, dark);
-            constexpr int kSteps = 6;
-            const float step = 0.18f / static_cast<float>(kSteps);
-            for (float x = -w * 0.5f + kRim; x < w * 0.5f - kRim - 0.02f; x += 0.16f)
-            {
-                for (int k = 0; k < kSteps; ++k)
-                {
-                    const float cx = x + static_cast<float>(k) * step * 0.6f + 0.03f;
-                    if (cx > w * 0.5f - kRim - 0.03f)
-                    {
-                        break;
-                    }
-                    on(cx, y0 + step * (static_cast<float>(k) + 0.5f), 0.06f, step, 0.02f, yellow);
-                }
-            }
-        }
-        // Two ribs across between them.
-        for (const float y : {0.72f, h - 0.62f})
-        {
-            on(0.0f, y, w - kRim * 2.0f, 0.05f, 0.024f, rim);
-        }
-        // The port: tall and narrow, in its heavy frame, at the eye, toward the hinge's side (the pull bar is by the leading edge).
-        const float portX = -w * 0.08f;
-        on(portX, 1.5f, 0.24f, 0.62f, 0.03f, rim * 0.85f);
-        on(portX, 1.5f, 0.15f, 0.5f, 0.036f, glass);
-        for (const float y : {1.5f - 0.27f, 1.5f + 0.27f})
-        {
-            on(portX - 0.09f, y, 0.022f, 0.022f, 0.04f, steel * 0.8f);
-            on(portX + 0.09f, y, 0.022f, 0.022f, 0.04f, steel * 0.8f);
-        }
-        // The pull bar by its leading edge, on two stand-offs.
-        const float barX = w * 0.5f - kRim - 0.09f;
-        on(barX, 1.05f, 0.04f, 0.5f, 0.06f, steel);
-        on(barX, 1.05f + 0.22f, 0.07f, 0.05f, 0.04f, dark);
-        on(barX, 1.05f - 0.22f, 0.07f, 0.05f, 0.04f, dark);
-    }
-    return mesh;
-}
 
 // A vent's hatch, centred on itself like the plain panel it stands in for: a frame round a grille of slats across it, air
 // between them, the slats thinner than the frame and turned a little as a vent's louvres are.
@@ -498,9 +267,9 @@ int WorldObjects::AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phy
 
     HidingSpot spot;
     // The shell is a visual and a collider; the player stands inside it while hidden.
-    spot.entity = scene.CreateMeshEntity("locker", MakeTransform(at({0.0f, lockerSize.y * 0.5f, 0.0f}), yaw), m_lockerMesh,
-                                         kLockerMaterial);
-    MarkLevel(scene, spot.entity);
+    spot.parts = DrawModel(scene, meshes, "locker", MakeTransform(at({0.0f, lockerSize.y * 0.5f, 0.0f}), yaw),
+                           glm::translate(glm::mat4(1.0f), {0.0f, -lockerSize.y * 0.5f, 0.0f}), "locker");
+    spot.entity = spot.parts.front();
     // Back, fitted between the two sides. Every collider below sits exactly where its panel is drawn.
     spot.bodies.push_back(physics.CreateBox({lockerInnerHalfWidth, lockerSize.y * 0.5f, panelHalfThickness},
                       MakeTransform(at({0.0f, lockerSize.y * 0.5f, lockerSize.z * 0.5f - panelHalfThickness}), yaw),
@@ -530,9 +299,8 @@ int WorldObjects::AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phy
     // The door fills the clear opening between the sides, and swings out of the locker, not back
     // through its own side.
     const glm::vec3 doorSize{lockerInnerHalfWidth * 2.0f, lockerSize.y, 0.06f};
-    const MeshData louvred = LouvredPanel(doorSize);
     spot.doorIndex = AddDoor(scene, meshes, physics, interactions, at({-lockerInnerHalfWidth, 0.0f, -lockerSize.z * 0.5f}), yaw,
-                             yaw + glm::radians(105.0f), doorSize, "locker_door", false, &louvred);
+                             yaw + glm::radians(105.0f), doorSize, "locker_door", false, "locker_door");
     spot.doorEntity = m_doors[static_cast<size_t>(spot.doorIndex)].entity;
     // Standing open to begin with: you have to be able to see a hiding place to decide to run for it.
     SetDoorOpen(spot.doorIndex, true, interactions);
@@ -558,19 +326,18 @@ int WorldObjects::AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phy
     return index;
 }
 
-int WorldObjects::AddAmmoCrate(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
+int WorldObjects::AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
                                float yaw)
 {
     constexpr glm::vec3 crateSize{0.72f, 0.44f, 0.46f};
     constexpr float lidThickness = 0.05f;
     AmmoCrate crate;
     const float bodyHeight = crateSize.y - lidThickness;
-    crate.entity = scene.CreateMeshEntity("ammo_crate", MakeTransform(position + glm::vec3(0.0f, bodyHeight * 0.5f, 0.0f), yaw),
-                                          m_crateMesh, kAmmoCrateMaterial);
+    crate.parts = DrawModel(scene, meshes, "ammo_crate", MakeTransform(position + glm::vec3(0.0f, bodyHeight * 0.5f, 0.0f), yaw),
+                            glm::translate(glm::mat4(1.0f), {0.0f, -bodyHeight * 0.5f, 0.0f}), "ammo_crate");
+    crate.entity = crate.parts.front();
     crate.lidRest = position + glm::vec3(0.0f, bodyHeight + lidThickness * 0.5f, 0.0f);
-    MarkLevel(scene, crate.entity);
-    crate.lidEntity = scene.CreateMeshEntity("ammo_crate_lid", MakeTransform(crate.lidRest, yaw), m_lidMesh, kAmmoLidMaterial);
-    MarkLevel(scene, crate.lidEntity);
+    crate.lidParts = DrawModel(scene, meshes, "ammo_crate_lid", MakeTransform(crate.lidRest, yaw), glm::translate(glm::mat4(1.0f), {0.0f, -lidThickness * 0.5f, 0.0f}), "ammo_crate_lid");
     crate.yaw = yaw;
     crate.body = physics.CreateBox({crateSize.x * 0.5f, crateSize.y * 0.5f, crateSize.z * 0.5f},
                       MakeTransform(position + glm::vec3(0.0f, crateSize.y * 0.5f, 0.0f), yaw), BodyMotion::Static);
@@ -605,8 +372,7 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
             index = AddDoor(scene, meshes, physics, interactions, door.hinge, door.closedYaw, door.openYaw, size,
                             // (Its own name for each size: meshes go by name, and the ceiling's smaller grille, made last, was
                             // drawn in every wall vent's bigger frame.)
-                            door.flat ? "vent_hatch_ceiling" : "vent_hatch", true, &grille,
-                            &kHatchMaterial, "");
+                            door.flat ? "vent_hatch_ceiling" : "vent_hatch", true, "", &grille);
             // A ceiling vent's: laid flat in the ceiling, and put where it lies.
             if (door.flat)
             {
@@ -623,28 +389,14 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
         }
         else
         {
-            // Drawn as its kind (DoorPanel), felt as the plain panel; a room's painted, the rest steel, a heavy one thicker.
             using Style = PlacedDoor::Style;
-            static const Material kPainted = Material::Diffuse(glm::vec3(1.0f), 0.6f);
-            static const Material kSteel = []
-            {
-                Material steel = Material::Diffuse(glm::vec3(1.0f), 0.45f);
-                steel.metallic = 0.55f;
-                return steel;
-            }();
             const glm::vec3 size{door.width, door.height, door.rollUp ? 0.06f : door.slides ? 0.1f : door.style == Style::Heavy ? 0.13f : 0.09f};
-            // (Drawn a little bigger than it is felt -- two centimetres past each side, one past its head -- lapping into its frame as a
-            // door laps its stop: drawn the size of its panel, a line of light showed down each side and across its top.)
-            const glm::vec3 lapped = size + glm::vec3(0.04f, 0.02f, 0.0f);
-            const MeshData panel = door.rollUp ? ShutterPanel(door.style, size) : door.slides ? PressurePanel(lapped) : DoorPanel(door.style, lapped);
-            // (Its prompt the verb alone -- Open, Close, Locked: what it is plain to see.)
-            const char* label = "";
-            // (Named by its kind: the library keeps one mesh to a name.)
-            // (And by its size: one kind made at two sizes was drawn at whichever was made last, everywhere.)
-            const std::string name = std::string(door.rollUp ? "facility_shutter_" : door.slides ? "facility_pressure_" : "facility_door_") + std::to_string(static_cast<int>(door.style)) + "_" +
-                                     std::to_string(static_cast<int>(std::lround(size.x * 100.0f))) + "x" + std::to_string(static_cast<int>(std::lround(size.y * 100.0f)));
-            index = AddDoor(scene, meshes, physics, interactions, door.hinge, door.closedYaw, door.openYaw, size, name, true, &panel,
-                            door.style == Style::Room || door.style == Style::Exit ? &kPainted : &kSteel, label);
+            const char* model = door.rollUp ? "door_shutter" : door.slides ? "door_pressure" : door.style == Style::Security ? "door_security" : door.style == Style::Heavy ? "door_heavy"
+                              : door.style == Style::Exit ? "door_exit" : door.style == Style::Airlock ? "door_airlock" : "door_room";
+            // (Named by its kind and its size: the library keeps one mesh to a name.)
+            const std::string name = std::string("facility_") + model + "_" + std::to_string(static_cast<int>(std::lround(size.x * 100.0f))) + "x" +
+                                     std::to_string(static_cast<int>(std::lround(size.y * 100.0f)));
+            index = AddDoor(scene, meshes, physics, interactions, door.hinge, door.closedYaw, door.openYaw, size, name, true, model);
         }
         m_doors[static_cast<size_t>(index)].locked = door.locked;
         // A pressure door: slid, not swung (shut, it stands where a hinged one would).
@@ -723,7 +475,7 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     }
     for (const PlacedThing& crate : placements.ammoCrates)
     {
-        AddAmmoCrate(scene, physics, interactions, crate.position, crate.yaw);
+        AddAmmoCrate(scene, meshes, physics, interactions, crate.position, crate.yaw);
     }
     for (const PlacedItem& item : placements.items)
     {
@@ -778,42 +530,11 @@ void WorldObjects::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physic
     // Wide enough that a person fits. The old shell had a 0.61 m interior and the player capsule is
     // 0.64 m across, so hiding wedged them into the walls and Jolt pushed them straight back out.
     // The controller also pins them in place now, but the model still has to fit the box.
-    const glm::vec3 lockerSize{1.06f, 2.05f, 0.88f};
-
-    // The shell is three slabs, and they meet edge to edge rather than lapping over one another.
-    // Overlapping panels are invisible but they make the level's own geometry check report an
-    // intersection on every start, and a warning that always fires is a warning nobody reads.
-    constexpr float panelHalfThickness = 0.06f;
-    const float lockerInnerHalfWidth = lockerSize.x * 0.5f - panelHalfThickness * 2.0f;
-
-    // Drawn as the same three panels the colliders use, plus a floor and a roof. It used to be one
-    // solid box, which is why hiding put the player inside what looked like a solid cabinet: the
-    // colliders were a shell but the model was not.
-    MeshData lockerShell;
-    {
-        const float halfHeight = lockerSize.y * 0.5f;
-        const auto panel = [&](const glm::vec3& size, const glm::vec3& centre)
-        { lockerShell.Append(Primitives::Box(size), glm::translate(glm::mat4(1.0f), centre)); };
-
-        panel({lockerInnerHalfWidth * 2.0f, lockerSize.y, panelHalfThickness * 2.0f},
-              {0.0f, 0.0f, lockerSize.z * 0.5f - panelHalfThickness});
-        panel({panelHalfThickness * 2.0f, lockerSize.y, lockerSize.z},
-              {-lockerSize.x * 0.5f + panelHalfThickness, 0.0f, 0.0f});
-        panel({panelHalfThickness * 2.0f, lockerSize.y, lockerSize.z},
-              {lockerSize.x * 0.5f - panelHalfThickness, 0.0f, 0.0f});
-        panel({lockerSize.x, panelHalfThickness * 2.0f, lockerSize.z},
-              {0.0f, halfHeight - panelHalfThickness, 0.0f});
-        panel({lockerSize.x, panelHalfThickness * 2.0f, lockerSize.z},
-              {0.0f, -halfHeight + panelHalfThickness, 0.0f});
-    }
-    const MeshHandle lockerMesh = meshes.Upload(lockerShell, "locker_shell");
-
     // Against the back of the interaction bay, opening towards the plaza.
     const glm::vec3 lockerPositions[] = {{kInteractionBayX - 1.3f, 0.0f, kBayZ + 0.9f},
                                          {kInteractionBayX + 1.3f, 0.0f, kBayZ + 0.9f},
                                          LabSpec::kLockers[0], LabSpec::kLockers[1], LabSpec::kLockers[2],
                                          LabSpec::kLockers[3]};
-    m_lockerMesh = lockerMesh;
     for (const glm::vec3& position : lockerPositions)
     {
         AddLocker(scene, meshes, physics, interactions, position, 0.0f);
@@ -825,24 +546,15 @@ void WorldObjects::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physic
     // tips open when you take from it, which is the only feedback there is that anything happened:
     // a resupply with no visible result reads as a broken interaction.
     {
-        constexpr glm::vec3 crateSize{0.72f, 0.44f, 0.46f};
-        constexpr float lidThickness = 0.05f;
-        const MeshHandle crateMesh = meshes.Upload(
-            Primitives::Box({crateSize.x, crateSize.y - lidThickness, crateSize.z}), "ammo_crate");
-        const MeshHandle lidMesh =
-            meshes.Upload(Primitives::Box({crateSize.x, lidThickness, crateSize.z}), "ammo_crate_lid");
-
         // On the floor in front of the bench, not on it: the bench is already full of loose items,
         // and a crate standing inside it is exactly what the level's own overlap check exists to
         // catch.
         const glm::vec3 cratePositions[] = {{kEquipmentBayX - 1.5f, 0.0f, kBayZ + 0.3f},
                                             {kEquipmentBayX + 1.5f, 0.0f, kBayZ + 0.3f}, LabSpec::kAmmo};
 
-        m_crateMesh = crateMesh;
-        m_lidMesh = lidMesh;
         for (const glm::vec3& position : cratePositions)
         {
-            AddAmmoCrate(scene, physics, interactions, position, 0.0f);
+            AddAmmoCrate(scene, meshes, physics, interactions, position, 0.0f);
         }
     }
 
@@ -957,8 +669,8 @@ int WorldObjects::SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
     }
 
     // A weapon is drawn as the parts it is made of rather than as one merged lump, so a dropped
-    // rifle looks like the rifle: every piece keeps its own material and its own texture. Anything
-    // that is not a weapon is one shape and one colour, and one entity is all it needs.
+    // rifle looks like the rifle: every piece keeps its own material and its own texture. And
+    // so does anything else with a model.
     const WeaponDefinition* weapon =
         m_weapons != nullptr ? m_weapons->Get(m_weapons->ForItem(definition->key)) : nullptr;
     if (weapon != nullptr)
@@ -976,11 +688,13 @@ int WorldObjects::SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
 
     if (pickup.parts.empty())
     {
-        const MeshHandle mesh =
-            meshes.Upload(ItemMesh(*definition, m_weapons), "item_" + definition->key);
-        pickup.parts.push_back(scene.CreateMeshEntity("pickup_" + definition->key, transform, mesh,
-                                                      ItemMaterial(*definition)));
-        pickup.partRest.push_back(glm::mat4(1.0f));
+        const std::vector<ItemPart> parts = ItemParts(*definition, nullptr, nullptr);
+        for (size_t part = 0; part < parts.size(); ++part)
+        {
+            const MeshHandle mesh = meshes.Upload(parts[part].mesh, "item_" + definition->key + "_" + std::to_string(part));
+            pickup.parts.push_back(scene.CreateMeshEntity("pickup_" + definition->key, transform, mesh, parts[part].material));
+            pickup.partRest.push_back(parts[part].transform);
+        }
     }
     pickup.entity = pickup.parts.front();
     // Dropped items are dynamic so they settle naturally rather than floating where they were let
@@ -1162,6 +876,13 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
         {
             *sceneTransform = transform;
         }
+        for (const Entity part : door.parts)
+        {
+            if (Transform* sceneTransform = scene.GetTransform(part))
+            {
+                *sceneTransform = transform;
+            }
+        }
         // (In the lamps' shadows as it swings too: they are drawn before the picture now, as it is this frame -- Renderer's view order.)
 
         // Kinematic movement rather than teleporting, so the panel shoves what is in its way. It is
@@ -1188,8 +909,13 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
             crate.lidTarget = 0.0f;
         }
 
-        if (Transform* transform = scene.GetTransform(crate.lidEntity))
+        for (const Entity part : crate.lidParts)
         {
+            Transform* transform = scene.GetTransform(part);
+            if (transform == nullptr)
+            {
+                continue;
+            }
             // Hinged along the back edge, so it swings up and back rather than turning about its own
             // middle and sinking half of itself into the crate.
             //
@@ -1383,6 +1109,10 @@ void WorldObjects::RemoveDoorsFrom(Scene& scene, PhysicsWorld& physics, Interact
             scene.Destroy(door.lampHousings[s]);
         }
         physics.DestroyBody(door.body);
+        for (const Entity part : door.parts)
+        {
+            scene.Destroy(part);
+        }
         scene.Destroy(door.entity);
     }
     m_doors.resize(std::min(first, m_doors.size()));
@@ -1408,7 +1138,10 @@ void WorldObjects::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem&
     for (HidingSpot& spot : m_hidingSpots)
     {
         interactions.Unregister(spot.entity);
-        scene.Destroy(spot.entity);
+        for (const Entity part : spot.parts)
+        {
+            scene.Destroy(part);
+        }
         for (const BodyHandle body : spot.bodies)
         {
             physics.DestroyBody(body);
@@ -1418,8 +1151,13 @@ void WorldObjects::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem&
     {
         interactions.Unregister(crate.entity);
         physics.DestroyBody(crate.body);
-        scene.Destroy(crate.lidEntity);
-        scene.Destroy(crate.entity);
+        for (const std::vector<Entity>* parts : {&crate.lidParts, &crate.parts})
+        {
+            for (const Entity part : *parts)
+            {
+                scene.Destroy(part);
+            }
+        }
     }
     m_doors.clear();
     m_pickups.clear();

@@ -79,7 +79,7 @@ void ShadowMap::Shutdown()
 }
 
 ShadowFit FitShadowMap(const glm::vec3& centre, const glm::vec3& direction, float radius, float depth,
-                       uint16_t resolution, bool homogeneousDepth)
+                       uint16_t resolution, bool homogeneousDepth, const glm::vec3& anchor)
 {
     ShadowFit fit;
     if (resolution == 0)
@@ -114,11 +114,12 @@ ShadowFit FitShadowMap(const glm::vec3& centre, const glm::vec3& direction, floa
     // So: a rotation with no translation in it, the centre taken into that, rounded there, and
     // brought back. Now the map's position in the world really does move in texel steps.
     const glm::mat4 lightRotation = glm::lookAtRH(glm::vec3(0.0f), forward, up);
-    glm::vec3 inLight = glm::vec3(lightRotation * glm::vec4(centre, 1.0f));
+    // (From the anchor: in a craft flying, the steps are the craft's -- or its own shadows on itself crawl as it goes over them.)
+    glm::vec3 inLight = glm::vec3(lightRotation * glm::vec4(centre - anchor, 1.0f));
     inLight.x = std::round(inLight.x / fit.texelSize) * fit.texelSize;
     inLight.y = std::round(inLight.y / fit.texelSize) * fit.texelSize;
     const glm::vec3 snappedCentre =
-        glm::vec3(glm::inverse(lightRotation) * glm::vec4(inLight, 1.0f));
+        anchor + glm::vec3(glm::inverse(lightRotation) * glm::vec4(inLight, 1.0f));
 
     // Stand back far enough that everything between the light and the area is in front of the near
     // plane. Half the depth range, so the box is centred on what it is looking at.
@@ -130,7 +131,7 @@ ShadowFit FitShadowMap(const glm::vec3& centre, const glm::vec3& direction, floa
     return fit;
 }
 
-void ShadowMap::Fit(const glm::vec3& centre, const glm::vec3& direction, float radius, float depth)
+void ShadowMap::Fit(const glm::vec3& centre, const glm::vec3& direction, float radius, float depth, const glm::vec3& anchor)
 {
     if (m_resolution == 0)
     {
@@ -138,7 +139,7 @@ void ShadowMap::Fit(const glm::vec3& centre, const glm::vec3& direction, float r
     }
     const bgfx::Caps* caps = bgfx::getCaps();
     const ShadowFit fit =
-        FitShadowMap(centre, direction, radius, depth, m_resolution, caps->homogeneousDepth);
+        FitShadowMap(centre, direction, radius, depth, m_resolution, caps->homogeneousDepth, anchor);
     m_texelSize = fit.texelSize;
     m_radius = radius;
     m_view = fit.view;

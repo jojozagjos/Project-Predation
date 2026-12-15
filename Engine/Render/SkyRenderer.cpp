@@ -60,13 +60,14 @@ bool SkyRenderer::Init(ShaderLibrary& shaders)
     m_uTorch = bgfx::createUniform("u_skyTorch", bgfx::UniformType::Vec4, 4);
     m_uFog = bgfx::createUniform("u_skyFog", bgfx::UniformType::Vec4);
     m_uOwnRings = bgfx::createUniform("u_skyOwnRings", bgfx::UniformType::Vec4);
+    m_uUp = bgfx::createUniform("u_skyUp", bgfx::UniformType::Vec4);
     return true;
 }
 
 void SkyRenderer::Shutdown()
 {
     const bgfx::UniformHandle uniforms[] = {m_uRays, m_uDepth, m_uZenith, m_uHorizon, m_uGround, m_uSun, m_uSunColor, m_uSun2, m_uSun2Color,
-                                            m_uGrade, m_uSpace, m_uPlanet, m_uPlanetA, m_uPlanetB, m_uPlanetC, m_uPlanetD, m_uPlanetE, m_uBodies, m_uRings, m_uRingColor, m_uAir, m_uClouds, m_uBolt, m_uNebula, m_uStarTurn, m_uTorch, m_uFog, m_uOwnRings};
+                                            m_uGrade, m_uSpace, m_uPlanet, m_uPlanetA, m_uPlanetB, m_uPlanetC, m_uPlanetD, m_uPlanetE, m_uBodies, m_uRings, m_uRingColor, m_uAir, m_uClouds, m_uBolt, m_uNebula, m_uStarTurn, m_uTorch, m_uFog, m_uOwnRings, m_uUp};
     for (const bgfx::UniformHandle handle : uniforms)
     {
         if (bgfx::isValid(handle))
@@ -79,13 +80,34 @@ void SkyRenderer::Shutdown()
     m_uSpace = m_uPlanet = BGFX_INVALID_HANDLE;
     m_uPlanetA = m_uPlanetB = m_uPlanetC = m_uPlanetD = m_uPlanetE = BGFX_INVALID_HANDLE;
     m_uBodies = BGFX_INVALID_HANDLE;
-    m_uRings = m_uRingColor = m_uAir = m_uClouds = m_uBolt = m_uNebula = m_uStarTurn = m_uTorch = m_uFog = m_uOwnRings = BGFX_INVALID_HANDLE;
+    m_uRings = m_uRingColor = m_uAir = m_uClouds = m_uBolt = m_uNebula = m_uStarTurn = m_uTorch = m_uFog = m_uOwnRings = m_uUp = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(m_triangle))
     {
         bgfx::destroy(m_triangle);
     }
     m_triangle = BGFX_INVALID_HANDLE;
     m_program = BGFX_INVALID_HANDLE; // owned by the ShaderLibrary
+}
+
+namespace
+{
+// The sky low over the horizon, and how far the fog has closed in on it (Draw), before it is turned down as a whole by `dim`.
+// (A little paler than the fog low in the sky -- the air seen through edge on -- not a glare: at two and a half times it, a hard white
+// band stood along every horizon: you, 2026-11-17.)
+glm::vec3 Hazed(const Environment& environment, float dim, float close)
+{
+    return glm::mix(environment.fogColor * 2.1f + glm::vec3(0.04f, 0.05f, 0.06f), environment.fogColor / std::max(dim, 0.05f), close);
+}
+float ClosedIn(const Environment& environment)
+{
+    return 1.0f - glm::smoothstep(250.0f, 2500.0f, environment.fogEnd);
+}
+} // namespace
+
+glm::vec3 SkyRenderer::Horizon(const Environment& environment) const
+{
+    const float dim = std::clamp(m_brightness, 0.0f, 2.0f);
+    return Hazed(environment, dim, ClosedIn(environment)) * dim;
 }
 
 void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const glm::mat4& viewMatrix,
@@ -122,20 +144,18 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     // dim, below, the fog is not), so nothing past it stands black against a sky glowing brighter behind it. Thick enough, the
     // sky overhead is lost in it too.
     const float dim = std::clamp(m_brightness, 0.0f, 2.0f);
-    const float close = 1.0f - glm::smoothstep(250.0f, 2500.0f, environment.fogEnd);
+    const float close = ClosedIn(environment);
     const glm::vec3 lost = environment.fogColor / std::max(dim, 0.05f);
     // (High over the weather, the weather is under the eye, not between it and the sky.)
     const float above = std::clamp(environment.skyAbove, 0.0f, 1.0f);
     const float haze = std::max(std::clamp(environment.skyHaze, 0.0f, 1.0f), close * close) * std::sqrt(above);
     const glm::vec3 open{environment.ambientSky.r * 1.9f, environment.ambientSky.g * 1.9f, environment.ambientSky.b * 2.1f};
-    // (A little paler than the fog low in the sky -- the air seen through edge on -- not a glare: at two and a half times it, a hard white
-    // band stood along every horizon: you, 2026-11-17.)
-    const glm::vec3 hazed = glm::mix(environment.fogColor * 2.1f + glm::vec3(0.04f, 0.05f, 0.06f), lost, close);
+    const glm::vec3 hazed = Hazed(environment, dim, close);
     // (High up, the air under the eye, not over it: the sky overhead going dark towards space, the horizon's glow staying.)
     const float thin = 1.0f - above;
     const glm::vec3 overhead = glm::mix(open, hazed * glm::mix(0.92f, 1.0f, close), haze) * glm::mix(1.0f, 0.05f, thin);
     const float zenith[4] = {overhead.r, overhead.g, overhead.b, haze};
-    const float horizon[4] = {hazed.r, hazed.g, hazed.b, 0.0f};
+    const float horizon[4] = {hazed.r, hazed.g, hazed.b, thin};
     // Below the horizon -- what shows past the land's far edge -- lost in the fog with everything else when the fog closes in, and in
     // a thick haze: left the ground's own dark, it stood as a blue band along the horizon in a blizzard (you, 2026-11-17).
     // (And high over a site, as its land fades away at its rim (Environment::fogFrom), what shows past it is what the land fades
@@ -152,7 +172,7 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     // Turned down as a whole. The gradient and the sun glow are the same shape; this is the lamp
     // behind them, and a horror game wants a sky that is present rather than cheerful.
     const float zenithDim[4] = {zenith[0] * dim, zenith[1] * dim, zenith[2] * dim, 0.0f};
-    const float horizonDim[4] = {horizon[0] * dim, horizon[1] * dim, horizon[2] * dim, 0.0f};
+    const float horizonDim[4] = {horizon[0] * dim, horizon[1] * dim, horizon[2] * dim, horizon[3]};
     const float groundDim[4] = {ground[0] * dim, ground[1] * dim, ground[2] * dim, ground[3]};
     bgfx::setUniform(m_uZenith, zenithDim);
     bgfx::setUniform(m_uHorizon, horizonDim);
@@ -188,6 +208,7 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     bgfx::setUniform(m_uRings, rings);
     bgfx::setUniform(m_uRingColor, ringColor);
     bgfx::setUniform(m_uOwnRings, glm::value_ptr(environment.ownRings));
+    bgfx::setUniform(m_uUp, glm::value_ptr(glm::vec4(glm::normalize(environment.skyUp), 0.0f)));
     const float air[4] = {environment.skyAirColor.r, environment.skyAirColor.g, environment.skyAirColor.b, std::clamp(environment.skyAir, 0.0f, 1.0f) * (1.0f - 0.75f * thin)};
     bgfx::setUniform(m_uAir, air);
     // The clouds: how much they cover and how heavy, the clock they drift by and the lightning in them; the wind they drift

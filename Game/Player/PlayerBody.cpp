@@ -460,8 +460,7 @@ void PlayerBody::Destroy(Scene& scene)
     // been standing, with nothing to move it and nobody able to pick it up. The same leak filled a
     // new game with the last one's guns.
     DestroyWeapon(scene);
-    scene.Destroy(m_heldItemEntity);
-    m_heldItemEntity = Entity{};
+    ClearHeldItem(scene);
     for (const Part& part : m_parts)
     {
         scene.Destroy(part.entity);
@@ -856,6 +855,11 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
     // crawl's.
     const float peek = state.leanAmount * glm::radians(playerConfig.leanAngleDegrees) * m_config.leanBodyScale * (1.0f - m_flatness);
 
+    // Bent at the waist, the chest coming a little of the way back: the shoulders tip less than the back does.
+    constexpr float kWaist = 0.8f;
+    constexpr float kChestBack = 0.12f;
+    const float chestTip = peek * (kWaist - kChestBack);
+
     // A bladed stance while a weapon is up. Negative about +Y turns the body towards its own right,
     // which is the side the weapon is carried on, and that brings the support shoulder forward and
     // in towards the centre line where the handguard actually is. It fades out lying down, where
@@ -886,12 +890,12 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
         glm::angleAxis(-torsoTwist * 0.45f - carryBlade * 0.4f, glm::vec3(0.0f, 1.0f, 0.0f)) *
         glm::angleAxis(-(spineLean * 0.65f + runLean * 0.6f) + proneBreath * 0.6f,
                        glm::vec3(1.0f, 0.0f, 0.0f)) *
-        glm::angleAxis(-peek * 0.6f + crawlRoll * 0.4f, glm::vec3(0.0f, 0.0f, 1.0f));
+        glm::angleAxis(-peek * kWaist + crawlRoll * 0.4f, glm::vec3(0.0f, 0.0f, 1.0f));
     m_pose.Local(m_rig.chest).rotation =
         glm::angleAxis(-torsoTwist * 0.55f - carryBlade * 0.6f, glm::vec3(0.0f, 1.0f, 0.0f)) *
         glm::angleAxis(-(spineLean * 0.35f + runLean * 0.2f) + proneBreath * 0.4f,
                        glm::vec3(1.0f, 0.0f, 0.0f)) *
-        glm::angleAxis(-peek * 0.4f + crawlRoll * 0.6f, glm::vec3(0.0f, 0.0f, 1.0f));
+        glm::angleAxis(peek * kChestBack + crawlRoll * 0.6f, glm::vec3(0.0f, 0.0f, 1.0f));
 
     // The neck and head undo whatever the pelvis and spine did, so the head stays level and keeps
     // looking where the player is aiming. Positive here, because it is cancelling a forward pitch.
@@ -903,7 +907,7 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
     const float torsoPitch = pelvisPitch + spineLean + runLean * 0.8f;
     constexpr float pitchSign = 1.0f;
     // (And the neck takes back what the torso tips past the camera's roll for a lean, so the head rolls as the view does.)
-    const float peekPastView = peek - state.leanAmount * glm::radians(playerConfig.leanAngleDegrees) * (1.0f - m_flatness);
+    const float peekPastView = chestTip - state.leanAmount * glm::radians(playerConfig.leanAngleDegrees) * (1.0f - m_flatness);
     m_pose.Local(m_rig.neck).rotation =
         glm::angleAxis(pitchSign * torsoPitch * 0.55f + view.pitch * 0.35f, glm::vec3(1.0f, 0.0f, 0.0f)) *
         glm::angleAxis(peekPastView, glm::vec3(0.0f, 0.0f, 1.0f));
@@ -926,18 +930,24 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
         const float airSpread = glm::radians(m_config.airArmDegrees) * m_airborne;
         const float airLift = glm::radians(m_config.airArmDegrees * 0.45f) * m_airborne * m_airRise;
 
-        // Leaning, an arm hangs from its shoulder, not stiffly out of the torso: on the side leant to straight down clear of the hip, the
-        // other lying partly against the side it is over (you, 2026-12-14: "the leaning animation moves the arm into the body").
-        const float hang = peek * (sideSign * peek > 0.0f ? 1.1f : 0.62f);
+        // Leaning, the arms hang as weights do, not stiffly out of the torso: on the side leant to straight down from the shoulder, its
+        // elbow a little bent; on the other, where the hip is under the shoulder, along the side with only the forearm hanging.
+        const bool leantTo = sideSign * peek > 0.0f;
+        const float leaning = glm::smoothstep(0.0f, glm::radians(20.0f), std::abs(peek));
+        const float hang = chestTip * (leantTo ? 1.0f : 0.3f);
+        const float forearmHang = leantTo ? 0.0f : chestTip * 0.45f;
+        const float out = rest * glm::mix(1.0f, leantTo ? 0.5f : 0.75f, leaning);
+        const float elbow = glm::radians(leantTo ? 12.0f : 20.0f) * leaning;
 
         m_pose.Local(m_rig.upperArm[side]).rotation =
             glm::angleAxis(hang, glm::vec3(0.0f, 0.0f, 1.0f)) *
             glm::angleAxis(swing + glm::radians(m_pose_blend.armForwardDeg) - airLift,
                            glm::vec3(1.0f, 0.0f, 0.0f)) *
-            glm::angleAxis(sideSign * (rest + airSpread), glm::vec3(0.0f, 0.0f, 1.0f));
+            glm::angleAxis(sideSign * (out + airSpread), glm::vec3(0.0f, 0.0f, 1.0f));
         // A permanently straight elbow reads as a mannequin, so keep a little bend at all times.
         m_pose.Local(m_rig.lowerArm[side]).rotation =
-            glm::angleAxis(glm::radians(12.0f) + std::abs(swing) * 0.5f + airSpread * 0.45f,
+            glm::angleAxis(forearmHang, glm::vec3(0.0f, 0.0f, 1.0f)) *
+            glm::angleAxis(glm::radians(12.0f) + elbow + std::abs(swing) * 0.5f + airSpread * 0.45f,
                            glm::vec3(1.0f, 0.0f, 0.0f));
     }
 
@@ -2882,54 +2892,78 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
     }
 }
 
-void PlayerBody::SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::string& name,
-                             const MeshData& mesh, const Material& material)
+void PlayerBody::SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::string& name, const std::vector<ItemPart>& parts)
 {
     ClearHeldItem(scene);
-    Material held = material;
-    held.weathering = 0.0f;
-    m_heldItemMesh = meshes.Upload(mesh, "held_" + name);
-    m_heldItemEntity = scene.CreateMeshEntity("held_" + name, Transform{}, m_heldItemMesh, held);
-    if (MeshRenderer* renderer = scene.GetMeshRenderer(m_heldItemEntity))
+    for (size_t i = 0; i < parts.size(); ++i)
     {
-        renderer->blocksSky = false;
+        Material held = parts[i].material;
+        held.weathering = 0.0f;
+        const Entity entity = scene.CreateMeshEntity("held_" + name, Transform{}, meshes.Upload(parts[i].mesh, "held_" + name + "_" + std::to_string(i)), held);
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+        {
+            renderer->blocksSky = false;
+        }
+        m_heldItemParts.push_back(entity);
     }
     m_hasHeldItem = true;
 }
 
 MeshRenderer* PlayerBody::HeldItemRenderer(Scene& scene)
 {
-    return m_hasHeldItem ? scene.GetMeshRenderer(m_heldItemEntity) : nullptr;
+    return m_heldItemParts.empty() ? nullptr : scene.GetMeshRenderer(m_heldItemParts.front());
 }
 
 void PlayerBody::SetHeldItemGlow(Scene& scene, const glm::vec3& emissive)
 {
-    if (!m_hasHeldItem)
+    for (const Entity part : m_heldItemParts)
     {
-        return;
-    }
-    if (MeshRenderer* renderer = scene.GetMeshRenderer(m_heldItemEntity))
-    {
-        renderer->material.emissive = emissive;
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        {
+            renderer->material.emissive = emissive;
+        }
     }
 }
 
 void PlayerBody::ClearHeldItem(Scene& scene)
 {
-    if (m_hasHeldItem)
+    for (const Entity part : m_heldItemParts)
     {
-        scene.Destroy(m_heldItemEntity);
+        scene.Destroy(part);
     }
-    m_heldItemEntity = Entity{};
+    m_heldItemParts.clear();
     m_hasHeldItem = false;
+}
+
+// Both hands on what is carried: not while crawling, when the left is on the ground.
+bool PlayerBody::HoldingWithBoth() const
+{
+    return m_hasHeldItem && m_heldItemSupport.has_value() && m_flatness < 0.5f;
+}
+
+// A hand's roll taken from the view: the view's frame swung onto the way the hand points.
+static glm::vec3 HandRoll(const glm::vec3& along, const glm::vec3& forward, const glm::vec3& up, const glm::vec3& right)
+{
+    if (glm::dot(along, along) <= 1e-8f)
+    {
+        return right;
+    }
+    const glm::vec3 unit = glm::normalize(along);
+    const float cosine = glm::dot(forward, unit);
+    glm::quat swing = glm::angleAxis(glm::pi<float>(), up);
+    if (cosine >= -0.99999f)
+    {
+        const glm::vec3 axis = glm::cross(forward, unit);
+        swing = glm::normalize(glm::quat(1.0f + cosine, axis.x, axis.y, axis.z));
+    }
+    return glm::cross(unit, swing * up);
 }
 
 void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view,
                                 PhysicsWorld& physics, float dt)
 {
     // Carried in the trigger hand, out in front and a little to the side, where you would hold
-    // something you were about to use. The other arm is left alone: one hand is what carrying a
-    // medical kit takes, and posing both would read as presenting it rather than holding it.
+    // something you were about to use. The other arm is left alone, unless the thing takes both.
     const glm::vec3 forward = view.Forward();
     const glm::vec3 yawRight{std::cos(view.yaw), 0.0f, std::sin(view.yaw)};
     const glm::vec3 up = glm::cross(yawRight, forward);
@@ -2990,37 +3024,40 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
     const TwoBoneIKResult ik = SolveTwoBoneIK(shoulder, hand.position, elbowPole,
                                               m_rig.upperArmLength, m_rig.lowerArmLength);
     const glm::vec3 hinge = glm::cross(ik.jointPosition - shoulder, ik.endPosition - ik.jointPosition);
-    m_pose.SetGlobal(m_skeleton, m_rig.upperArm[kRight],
-                     SegmentFrame(m_rig.upperArm[kRight], shoulder, ik.jointPosition, hinge));
-    m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[kRight],
-                     SegmentFrame(m_rig.lowerArm[kRight], ik.jointPosition, ik.endPosition, hinge));
 
     // Where the arm could not get -- pulled into reach, or short of where it was aimed -- the item comes back with the
     // hand rather than hanging in front of it.
     const glm::vec3 palm = target + (ik.endPosition - wristWanted);
     m_heldItemTransform.position = palm + m_heldItemTransform.rotation * m_heldItemOffset;
 
+    // The left arm before the right: setting a bone rebuilds every one after it in the skeleton, the right arm's among them.
+    if (HoldingWithBoth())
+    {
+        const glm::vec3 from = m_pose.GlobalPosition(m_rig.shoulder[kLeft]);
+        const glm::vec3 grip = m_heldItemTransform.position + m_heldItemTransform.rotation * *m_heldItemSupport;
+        const glm::vec3 toGrip = grip - from;
+        const float away = std::max(glm::length(toGrip), 1e-4f);
+        const glm::vec3 end = from + toGrip * (std::min(std::max(away - kWristBack, 0.0f), reach) / away);
+        const TwoBoneIKResult arm = SolveTwoBoneIK(from, end, glm::normalize(-up - yawRight * 0.8f - forward * 0.3f), m_rig.upperArmLength,
+                                                   m_rig.lowerArmLength);
+        const glm::vec3 bend = glm::cross(arm.jointPosition - from, arm.endPosition - arm.jointPosition);
+        m_hands[static_cast<size_t>(kLeft)].position = end;
+        m_pose.SetGlobal(m_skeleton, m_rig.upperArm[kLeft], SegmentFrame(m_rig.upperArm[kLeft], from, arm.jointPosition, bend));
+        m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[kLeft], SegmentFrame(m_rig.lowerArm[kLeft], arm.jointPosition, arm.endPosition, bend));
+        m_pose.SetGlobal(m_skeleton, m_rig.hand[kLeft],
+                         SegmentFrame(m_rig.hand[kLeft], arm.endPosition, grip, HandRoll(grip - arm.endPosition, forward, up, yawRight)));
+        const glm::vec3 inward = m_heldItemTransform.position - grip;
+        m_palmFace[kLeft] = glm::normalize((glm::dot(inward, inward) > 1e-6f ? glm::normalize(inward) : yawRight) + up * 0.3f);
+    }
+    m_pose.SetGlobal(m_skeleton, m_rig.upperArm[kRight],
+                     SegmentFrame(m_rig.upperArm[kRight], shoulder, ik.jointPosition, hinge));
+    m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[kRight],
+                     SegmentFrame(m_rig.lowerArm[kRight], ik.jointPosition, ik.endPosition, hinge));
+
     // The hand points at where it closes on the item and takes its roll from the view, not from the arm: the same rule
     // as a hand on a weapon (see the weapon's hands), with the view as the weapon -- forward along it, up its up. So the
     // hand and the item are one thing however the forearm swings.
-    const glm::vec3 along = palm - ik.endPosition;
-    glm::vec3 roll = yawRight;
-    if (glm::dot(along, along) > 1e-8f)
-    {
-        const glm::vec3 unit = glm::normalize(along);
-        const float cosine = glm::dot(forward, unit);
-        glm::quat swing{1.0f, 0.0f, 0.0f, 0.0f};
-        if (cosine < -0.99999f)
-        {
-            swing = glm::angleAxis(glm::pi<float>(), up);
-        }
-        else
-        {
-            const glm::vec3 axis = glm::cross(forward, unit);
-            swing = glm::normalize(glm::quat(1.0f + cosine, axis.x, axis.y, axis.z));
-        }
-        roll = glm::cross(unit, swing * up);
-    }
+    const glm::vec3 roll = HandRoll(palm - ik.endPosition, forward, up, yawRight);
     m_pose.SetGlobal(m_skeleton, m_rig.hand[kRight], SegmentFrame(m_rig.hand[kRight], ik.endPosition, palm, roll));
     // Its palm turned to the thing -- every item sits off to the palm's side, the hand holding it by its edge -- and a little up
     // under it, the fingers closing over it. (Turned up alone, the palm lay open beside a device held up in front of you.)
@@ -3981,13 +4018,13 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
 
 void PlayerBody::PushToScene(Scene& scene)
 {
-    if (m_hasHeldItem)
+    for (const Entity part : m_heldItemParts)
     {
-        if (Transform* transform = scene.GetTransform(m_heldItemEntity))
+        if (Transform* transform = scene.GetTransform(part))
         {
             *transform = m_heldItemTransform;
         }
-        if (MeshRenderer* renderer = scene.GetMeshRenderer(m_heldItemEntity))
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
         {
             renderer->visible = m_config.visible && m_shown && !m_ragdoll.Active();
         }
@@ -4827,7 +4864,7 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
     const bool lying = m_ragdoll.Active();
     float want[2] = {0.0f, 0.0f};
     want[1] = climbing || m_hasWeapon || m_hasHeldItem ? 1.0f : 0.0f;
-    want[0] = climbing ? 1.0f : m_hasWeapon ? 0.85f * m_supportRejoin : 0.0f;
+    want[0] = climbing ? 1.0f : m_hasWeapon ? 0.85f * m_supportRejoin : HoldingWithBoth() ? 0.5f : 0.0f;
     for (int side = 0; side < 2; ++side)
     {
         // Swimming, an empty hand cupped a little, the fingers together, as a hand is that pulls water (open, they splayed).

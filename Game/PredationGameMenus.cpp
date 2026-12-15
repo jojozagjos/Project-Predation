@@ -1320,10 +1320,17 @@ void PredationGame::DrawPauseMenu()
 void PredationGame::ReturnToTitle()
 {
     PRED_LOG_INFO(Gameplay, "Back to the title screen");
+    m_cineAfter.clear();
+    StopCinematic(false);
+    ClearOrders();
+    m_intercomQueue.clear();
+    m_subtitle.clear();
+    m_subtitleLeft = 0.0f;
     CloseCampaign();
     StopSession();
     ClearCreatures();
     RemoveAllDrones();
+    m_app->GetAudio().StopAll();
     // Back to the first choice, not to whichever page somebody was last on. Coming out of a game
     // onto a half-filled join box is a screen nobody asked for.
     m_titlePage = TitlePage::Root;

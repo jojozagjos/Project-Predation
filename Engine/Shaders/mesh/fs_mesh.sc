@@ -28,6 +28,8 @@ uniform vec4 u_mist;            // x = the top of the mist lying in the low grou
                                 // z = the eye under water (0 to 1)
 uniform vec4 u_fogFrom;         // xy = a point on the ground (x, z) the land fades away round, z = how much, w = how far out it is gone (Environment::fogFrom)
 uniform vec4 u_deck;            // the cloud deck over the place (cloud_deck.sh): x its underside, y its top (world heights), z how much of the sky it covers (0: none), w how far the wind has carried it
+uniform vec4 u_farColor;        // rgb = that land's own colour on average, lit (Environment::farColor)
+uniform vec4 u_farHaze;         // rgb = the colour of the air far off, w = how much of it there is (Environment::farHaze)
 uniform vec4 u_farLand;         // x = how much of the far land's pattern (far_land.sh) its rim comes round to (0: the sea), yz = the site's own offset into it
 uniform vec4 u_fogParams;       // x = start distance, y = end distance, z = how far out in the open air the eye is (0 to 1),
                                 // w = how hazy the air is, for light to show in (Environment::airHaze)
@@ -1440,12 +1442,17 @@ void main()
 		float rimAmount = outward * u_fogFrom.z * smoothstep(300.0, 3000.0, distanceToCamera);
 		// (Into the land past it, as the sky draws that on to the horizon (far_land.sh): into the fog's one colour, the land past the site
 		// was a flat sheet to the horizon -- you, 2026-12-07.)
-		vec3 rimColour = u_fogColor.rgb;
+		vec3 rimColour = u_farColor.rgb;
 		if (rimAmount > 0.001 && u_farLand.x > 0.0)
 		{
-			rimColour = FarLand(v_worldPos.xz + u_farLand.yz, u_fogColor.rgb, farFoot, u_lightDirection.xyz, u_farLand.x);
+			rimColour = FarLand(v_worldPos.xz + u_farLand.yz, u_farColor.rgb, farFoot, u_lightDirection.xyz, u_farLand.x);
 		}
+		// (Lost in the fog as all the rest is: left out of it, over a fog bank the land past the site stood clear and hard-edged round the
+		// grey that was the site -- you, 2026-12-14.)
+		rimColour = mix(rimColour, fogTint, fogAmount * fogWhere);
 		color = mix(color, rimColour, rimAmount);
+		// And all of it through the air between, as the world past it is (fs_planet_behind).
+		color = mix(color, u_farHaze.rgb, FarHaze(distanceToCamera, u_cameraPosition.y - u_farLand.w, v_worldPos.y - u_farLand.w) * u_farHaze.w * u_fogFrom.z);
 	}
 	// Mist lying in the low ground (u_mist): what lies under its top lost in it, the more the deeper under it, the further off
 	// and the more of the way to it runs through the mist (all of it, with the eye down in it too) -- a pale layer filling the

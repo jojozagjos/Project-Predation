@@ -186,10 +186,8 @@ float LevelLights::MoodLevel(LightMood mood, uint32_t seed, float time)
     }
     case LightMood::Flicker:
     {
-        // Steady, and every several seconds a stutter: a third of a second or so of it catching and dropping. It dipped
-        // about once a second and shimmered in between, which was too much to stand under; and then three times in four every seven
-        // seconds, still too much (you, 2026-11-02): now and then, in a fortnight of seconds.
-        constexpr float kEvery = 14.0f;
+        // Steady, and now and then a short dip, catching and dropping.
+        constexpr float kEvery = 22.0f;
         const int32_t slot = static_cast<int32_t>(std::floor(time / kEvery));
         if (Hash01(seed + 5u, slot) > 0.4f)
         {
@@ -203,17 +201,17 @@ float LevelLights::MoodLevel(LightMood mood, uint32_t seed, float time)
             return 1.0f;
         }
         const int32_t step = static_cast<int32_t>(std::floor(time * 18.0f));
-        return Hash01(seed, step) < 0.5f ? 0.15f + 0.35f * Hash01(seed + 1u, step) : 1.0f;
+        return Hash01(seed, step) < 0.5f ? 0.4f + 0.3f * Hash01(seed + 1u, step) : 1.0f;
     }
     case LightMood::Failing:
     {
         // Off for a few seconds at a time; then back for a moment, stuttering, and gone again. The
         // time is cut into spans of uneven length, each either dark or a burst.
-        const float span = 2.4f;
+        const float span = 5.0f;
         const int32_t slot = static_cast<int32_t>(std::floor(time / span));
         const float into = time - static_cast<float>(slot) * span;
         const float burst = 0.35f + 0.9f * Hash01(seed, slot);
-        if (Hash01(seed + 7u, slot) < 0.55f || into > burst)
+        if (Hash01(seed + 7u, slot) < 0.7f || into > burst)
         {
             return 0.0f;
         }

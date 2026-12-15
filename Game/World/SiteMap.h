@@ -275,6 +275,8 @@ public:
     const std::vector<Lockout>& Airlocks() const { return m_airlocks; }
     // Under a roof: in a building (SitePlan::Indoors), or in one of the airlocks built out from their walls -- out of the weather.
     bool Indoors(const glm::vec3& at, float margin = 0.0f) const;
+    // Whether this is a window's pane, which light goes through.
+    bool IsGlass(BodyHandle body) const;
     // Under the deck of the landing platform over the sea (a site on the sea's floor): out of the rain, as indoors is (FIX 732).
     bool UnderDeck(const glm::vec3& at, float margin = 0.0f) const;
     // What stands up through the sea -- the pad's legs: where (x, z) and how wide (radius), for the sea to break white round (fs_water).

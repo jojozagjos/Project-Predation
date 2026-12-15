@@ -550,9 +550,9 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         }
     }
     // The air burning round the craft, through the same depth.
-    const bool fire = bgfx::isValid(m_sceneDepth) && (s.fire > 0.0f || s.fireHold > 0.0f);
+    const bool fire = bgfx::isValid(m_sceneDepth) && s.fire > 0.0f;
     const float fireFrom[2] = {s.fireFrom.x * 0.5f + 0.5f, originBottomLeft ? s.fireFrom.y * 0.5f + 0.5f : 0.5f - s.fireFrom.y * 0.5f};
-    const float fireParams[4] = {fire ? std::clamp(s.fire, 0.0f, 1.0f) : 0.0f, fire ? std::clamp(s.fireHold, 0.0f, 1.0f) : 0.0f,
+    const float fireParams[4] = {fire ? std::clamp(s.fire, 0.0f, 1.0f) : 0.0f, 0.0f,
                                  s.fireFrom.z > 0.5f ? fireFrom[0] : 0.5f, s.fireFrom.z > 0.5f ? fireFrom[1] : 0.75f};
     bgfx::setUniform(m_uFire, fireParams);
     const float visor[4] = {std::clamp(s.visorRim, 0.0f, 1.0f), std::clamp(s.visorFrost, 0.0f, 1.0f), std::clamp(s.visorMist, 0.0f, 1.0f), 0.0f};

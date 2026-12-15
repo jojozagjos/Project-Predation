@@ -1,5 +1,7 @@
 #include "Game/World/FacilityCondition.h"
 
+#include "Engine/Render/Sdf.h"
+
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp>
@@ -63,6 +65,7 @@ struct Face
     glm::vec3 along;
     glm::vec3 out;
     float clear = kClear; // how high its ceiling is: a hall two storeys high's a storey higher (FacilityLayout::Room::tall)
+    glm::ivec2 cell{0};   // the cell it is in
 };
 
 // How far along a cell's face anything laid on it may reach either way of its middle: short of the walls at its ends.
@@ -85,6 +88,21 @@ struct Dresser
         dressing.rotation = rotation;
         out.furnishing.push_back(dressing);
     }
+    // One of the props modelled for a building (PropKit), its foot at a place; and what of it is walked into, a box in its own frame.
+    void Model(const char* name, const glm::vec3& at, float yaw, const glm::vec3& scale = glm::vec3(1.0f))
+    {
+        Add(Form::Model, Kind::Furniture, at, scale, Yaw(yaw));
+        out.furnishing.back().text = name;
+    }
+    void Solid(const glm::vec3& at, float yaw, const glm::vec3& lo, const glm::vec3& hi)
+    {
+        FacilityMap::Piece solid;
+        solid.kind = Kind::Furniture;
+        solid.centre = at + Yaw(yaw) * ((lo + hi) * 0.5f);
+        solid.size = hi - lo;
+        solid.yaw = yaw;
+        out.pieces.push_back(solid);
+    }
     glm::quat Yaw(float yaw) const { return glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)); }
     // Turned to lie on a face: its own -z out of it.
     glm::quat Facing(const glm::vec3& n) const { return Yaw(std::atan2(-n.x, -n.z)); }
@@ -93,7 +111,7 @@ struct Dresser
 
     // A stain on a face (FacilityMap::Dressing::Form::Patch), in that face's material, a few millimetres proud of it: each in turn a
     // millimetre further out than the last, over four layers, so two that overlap never lie in the same place and flicker.
-    void Stain(Kind face, const glm::vec3& at, const glm::quat& lie, float wide, float high, const glm::vec3& tint, float fade)
+    void Stain(Kind face, const glm::vec3& at, const glm::quat& lie, float wide, float high, const glm::vec3& tint, float fade, float from = 0.0f)
     {
         FacilityMap::Dressing patch;
         patch.form = Form::Patch;
@@ -103,15 +121,16 @@ struct Dresser
         patch.rotation = lie;
         patch.tint = tint;
         patch.shape = random.Next();
+        patch.from = from;
         out.furnishing.push_back(patch);
     }
     // On a wall's face: so wide (kept on the face), from one height to another.
-    void OnWall(const Face& face, Kind kind, float wide, float bottom, float top, const glm::vec3& tint, float fade)
+    void OnWall(const Face& face, Kind kind, float wide, float bottom, float top, const glm::vec3& tint, float fade, float from = 0.0f)
     {
         wide = std::min(wide, kFaceHalf * 2.0f);
         const float along = random.Range(-(kFaceHalf - wide * 0.5f), kFaceHalf - wide * 0.5f);
         const glm::vec3 at = face.middle + face.along * along + glm::vec3(0.0f, (bottom + top) * 0.5f, 0.0f);
-        Stain(kind, at, Facing(face.out), wide, top - bottom, tint, fade);
+        Stain(kind, at, Facing(face.out), wide, top - bottom, tint, fade, from);
     }
 
     glm::vec3 Middle(int f, int x, int z) const
@@ -157,6 +176,10 @@ struct Dresser
         for (const FacilityLayout::Door& door : layout.doors)
         {
             hole(door.floor, door.cell, door.cell + (door.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1)));
+        }
+        for (const FacilityLayout::Window& window : layout.windows)
+        {
+            holes.insert({window.floor, window.cell.x, window.cell.y, window.side});
         }
         for (const FacilityLayout::Duct& duct : layout.ducts)
         {
@@ -205,7 +228,7 @@ struct Dresser
                             continue;
                         }
                         const glm::vec3 w{static_cast<float>(way.x), 0.0f, static_cast<float>(way.y)};
-                        faces.push_back({f, Middle(f, x, z) + w * (kCell * 0.5f - kHalfWall), glm::vec3(w.z, 0.0f, -w.x), -w, ClearOver(f, {x, z})});
+                        faces.push_back({f, Middle(f, x, z) + w * (kCell * 0.5f - kHalfWall), glm::vec3(w.z, 0.0f, -w.x), -w, ClearOver(f, {x, z}), {x, z}});
                     }
                 }
             }
@@ -252,15 +275,149 @@ struct Dresser
         }
     }
 
-    // Lumps of what came down or what burnt, lying where they fell: each its own size, turned, a little tipped.
-    void Lumps(const glm::vec3& at, Kind kind, int count, float low, float high, float spread, float flat)
+    // What people left behind them, a few in a building and each where it would have been (nothing said of it): a doorway that was
+    // blocked, pulled clear since; a door sealed for good; where somebody slept; the hurt laid out; a bench's work gone wrong; what was
+    // to be carried out and was not. Each takes the cells it stands in, so none of the litter lies through it.
+    void Scenes()
     {
-        for (int i = 0; i < count; ++i)
+        using P = FacilityLayout::Purpose;
+        std::set<std::tuple<int, int, int>> free;
+        for (const auto& [f, c] : clear)
         {
-            const glm::vec3 size{random.Range(low, high), random.Range(low, high) * flat, random.Range(low, high)};
-            const glm::vec3 p = at + glm::vec3(random.Range(-spread, spread), size.y * 0.45f, random.Range(-spread, spread));
-            Add(Form::Box, kind, p, size, Yaw(random.Range(0.0f, glm::two_pi<float>())) * glm::angleAxis(random.Range(-0.25f, 0.25f), glm::vec3(1.0f, 0.0f, 0.0f)));
+            // (Nor where water stands: what lay there is gone, or afloat.)
+            if (f > layout.flooded)
+            {
+                free.insert({f, c.x, c.y});
+            }
         }
+        // (The order they are tried in.)
+        std::vector<size_t> order(faces.size());
+        for (size_t i = 0; i < order.size(); ++i)
+        {
+            order[i] = i;
+        }
+        for (size_t i = order.size(); i > 1; --i)
+        {
+            std::swap(order[i - 1], order[static_cast<size_t>(random.Int(0, static_cast<int>(i) - 1))]);
+        }
+        const auto is = [&](const Face& face, std::initializer_list<P> any)
+        {
+            const int room = layout.RoomAt(face.floor, face.cell.x, face.cell.y);
+            return room >= 0 && room != layout.lairRoom && std::find(any.begin(), any.end(), layout.rooms[static_cast<size_t>(room)].purpose) != any.end();
+        };
+        const auto corridor = [&](const Face& face) { return layout.At(face.floor, face.cell.x, face.cell.y) == Cell::Corridor; };
+        // Against a wall in a cell with nothing in it, the first that will do; taken.
+        const auto against = [&](const auto& wanted) -> const Face*
+        {
+            for (const size_t i : order)
+            {
+                const Face& face = faces[i];
+                const std::tuple<int, int, int> key{face.floor, face.cell.x, face.cell.y};
+                if (free.count(key) != 0 && wanted(face))
+                {
+                    free.erase(key);
+                    return &face;
+                }
+            }
+            return nullptr;
+        };
+        const auto yawOf = [](const Face& face) { return std::atan2(-face.out.x, -face.out.z); };
+        const auto at = [](const Face& face, float along, float from) { return face.middle + face.along * along + face.out * from; };
+        const bool hurried = layout.condition == Condition::Hurried;
+        const bool burnt = layout.condition == Condition::Burnt;
+
+        if (random.Chance(burnt ? 0.2f : 0.4f))
+        {
+            if (const Face* face = against(corridor))
+            {
+                Model("scene_sealed_door", at(*face, 0.0f, 0.004f), yawOf(*face));
+            }
+        }
+        if (random.Chance(burnt ? 0.25f : 0.5f))
+        {
+            // In a room, beside its doorway: the next cell along the same wall.
+            const auto byDoor = [&](const Face& face)
+            {
+                const glm::ivec2 into{static_cast<int>(std::lround(face.out.x)), static_cast<int>(std::lround(face.out.z))};
+                const glm::ivec2 along{static_cast<int>(std::lround(face.along.x)), static_cast<int>(std::lround(face.along.z))};
+                return !corridor(face) && std::any_of(layout.doors.begin(), layout.doors.end(), [&](const FacilityLayout::Door& door)
+                                                      {
+                                                          const glm::ivec2 other = door.cell + (door.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
+                                                          for (const glm::ivec2 next : {face.cell + along, face.cell - along})
+                                                          {
+                                                              if (door.floor == face.floor && door.hasDoor && ((door.cell == next && other == next - into) || (other == next && door.cell == next - into)))
+                                                              {
+                                                                  return true;
+                                                              }
+                                                          }
+                                                          return false;
+                                                      });
+            };
+            if (const Face* face = against(byDoor))
+            {
+                const glm::vec3 foot = at(*face, 0.0f, 0.68f);
+                Model("scene_barricade", foot, yawOf(*face));
+                Solid(foot, yawOf(*face), {-0.95f, 0.0f, -0.5f}, {0.8f, 1.05f, 0.5f});
+            }
+        }
+        if (!burnt && random.Chance(hurried ? 0.35f : 0.6f))
+        {
+            const auto quiet = [&](const Face& face) { return is(face, {P::Store, P::Office, P::Plant, P::Servers, P::Workshop, P::Warehouse, P::PumpRoom}); };
+            if (const Face* face = against(quiet))
+            {
+                Model("scene_bedroll", at(*face, -0.3f, 0.46f), yawOf(*face) + glm::half_pi<float>() + random.Range(-0.06f, 0.06f));
+                Model("scene_stove", at(*face, 0.5f, 1.2f), random.Range(0.0f, glm::two_pi<float>()));
+                Model("scene_lamp", at(*face, 1.02f, 0.4f), yawOf(*face) + random.Range(-0.3f, 0.3f));
+                // Somebody with them, as often as not.
+                const int room = layout.RoomAt(face->floor, face->cell.x, face->cell.y);
+                const Face* second = random.Chance(0.5f) ? against([&](const Face& other) { return other.floor == face->floor && layout.RoomAt(other.floor, other.cell.x, other.cell.y) == room; }) : nullptr;
+                if (second != nullptr)
+                {
+                    Model("scene_bedroll", at(*second, 0.1f, 0.48f), yawOf(*second) - glm::half_pi<float>() + random.Range(-0.06f, 0.06f));
+                    Model("cans", at(*second, 1.15f, 0.9f), random.Range(0.0f, glm::two_pi<float>()));
+                }
+            }
+        }
+        if (random.Chance(hurried ? 0.6f : 0.3f))
+        {
+            const Face* first = against([&](const Face& face) { return is(face, {P::Medbay, P::Lobby, P::Mess}) || corridor(face); });
+            const int beds = first != nullptr ? random.Int(1, 3) : 0;
+            for (int i = 0; i < beds; ++i)
+            {
+                const Face* face = i == 0 ? first : against([&](const Face& other)
+                                                            { return other.floor == first->floor && glm::distance(other.middle, first->middle) < 7.0f && corridor(other) == corridor(*first); });
+                if (face == nullptr)
+                {
+                    break;
+                }
+                Model("scene_stretcher", at(*face, 0.0f, 0.44f), yawOf(*face) + glm::half_pi<float>() * (random.Chance(0.5f) ? 1.0f : -1.0f) + random.Range(-0.05f, 0.05f));
+                if (i == 0)
+                {
+                    Model("scene_drip", at(*face, 0.95f, 1.0f), random.Range(0.0f, glm::two_pi<float>()));
+                }
+                if (i < 2)
+                {
+                    Model("scene_dressings", at(*face, -0.45f, 1.15f), random.Range(0.0f, glm::two_pi<float>()));
+                }
+            }
+        }
+        for (int i = random.Int(burnt ? 0 : 1, 3); i > 0; --i)
+        {
+            if (const Face* face = against([&](const Face& other) { return is(other, {P::Lab, P::WetLab, P::Medbay}); }))
+            {
+                Model("scene_spill", at(*face, random.Range(-0.4f, 0.4f), random.Range(0.7f, 1.3f)), random.Range(0.0f, glm::two_pi<float>()));
+            }
+        }
+        if (random.Chance(hurried ? 0.85f : 0.3f))
+        {
+            if (const Face* face = against([&](const Face& other) { return is(other, {P::Lobby, P::Quarters, P::DiveLocker}); }))
+            {
+                const glm::vec3 foot = at(*face, random.Range(-0.3f, 0.4f), 0.5f);
+                Model("scene_luggage", foot, yawOf(*face));
+                Solid(foot, yawOf(*face), {-0.66f, 0.0f, -0.48f}, {0.6f, 0.36f, 0.26f});
+            }
+        }
+        std::erase_if(clear, [&](const auto& cell) { return cell.first > layout.flooded && free.count({cell.first, cell.second.x, cell.second.y}) == 0; });
     }
 
     void Abandoned()
@@ -270,7 +427,7 @@ struct Dresser
         {
             if (random.Chance(0.14f))
             {
-                OnWall(face, Kind::Wall, random.Range(0.5f, 1.3f), random.Range(0.6f, 1.6f), face.clear - 0.01f, {0.62f, 0.55f, 0.42f}, 0.85f);
+                OnWall(face, Kind::Wall, random.Range(0.5f, 1.3f), random.Range(0.6f, 1.6f), face.clear - 0.01f, {0.62f, 0.55f, 0.42f}, 0.85f, 1.0f);
             }
         }
         for (const auto& cell : open)
@@ -297,7 +454,7 @@ struct Dresser
             {
                 const glm::vec3 at = OnFloor(cell, 0.8f);
                 Stain(Kind::Ceiling, at + glm::vec3(0.0f, ClearOver(cell.first, cell.second), 0.0f), Down(), random.Range(0.6f, 1.1f), random.Range(0.5f, 0.9f), {0.42f, 0.41f, 0.4f}, 0.3f);
-                Lumps(at, Kind::Rubble, random.Int(4, 8), 0.04f, 0.16f, 0.4f, 0.55f);
+                Model(random.Chance(0.5f) ? "scene_fallen_a" : "scene_fallen_b", at, random.Range(0.0f, glm::two_pi<float>()), glm::vec3(random.Range(0.8f, 1.25f)));
             }
         }
     }
@@ -313,18 +470,12 @@ struct Dresser
             if (random.Chance(0.15f))
             {
                 // A bag, dropped.
-                const glm::vec3 at = OnFloor(cell);
-                Add(Form::Box, Kind::Fabric, at + glm::vec3(0.0f, 0.13f, 0.0f), {0.38f, 0.26f, 0.24f}, Yaw(random.Range(0.0f, glm::two_pi<float>())));
+                Model("scene_bag", OnFloor(cell), random.Range(0.0f, glm::two_pi<float>()));
             }
             if (random.Chance(0.08f))
             {
-                // A chair knocked over onto its back: its seat upright, its back flat on the floor (low: stepped over, not felt).
-                const glm::vec3 at = OnFloor(cell);
-                const glm::quat turn = Yaw(random.Range(0.0f, glm::two_pi<float>()));
-                Add(Form::Box, Kind::Fabric, at + turn * glm::vec3(0.0f, 0.24f, 0.0f), {0.48f, 0.48f, 0.08f}, turn);
-                Add(Form::Box, Kind::Fabric, at + turn * glm::vec3(0.0f, 0.03f, 0.3f), {0.46f, 0.06f, 0.44f}, turn);
-                Add(Form::Cylinder, Kind::DarkSteel, at + turn * glm::vec3(0.0f, 0.24f, -0.25f), {0.05f, 0.4f, 0.05f},
-                    turn * glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)));
+                // A chair knocked over (low: stepped over, not felt).
+                Model("chair_fallen", OnFloor(cell, 0.7f), random.Range(0.0f, glm::two_pi<float>()));
             }
         }
     }
@@ -336,12 +487,12 @@ struct Dresser
         {
             if (random.Chance(0.25f))
             {
-                OnWall(face, Kind::Wall, random.Range(1.2f, 2.6f), random.Range(0.8f, 1.8f), face.clear - 0.01f, glm::vec3(0.05f), 0.7f);
+                OnWall(face, Kind::Wall, random.Range(1.2f, 2.6f), random.Range(0.8f, 1.8f), face.clear - 0.01f, glm::vec3(0.05f), 0.7f, 1.0f);
             }
             if (random.Chance(0.1f))
             {
                 // Where it burnt against the wall: a tongue of it up from the floor.
-                OnWall(face, Kind::Wall, random.Range(0.6f, 1.1f), -0.05f, random.Range(1.5f, 2.6f), glm::vec3(0.07f), 0.55f);
+                OnWall(face, Kind::Wall, random.Range(0.6f, 1.1f), -0.05f, random.Range(1.5f, 2.6f), glm::vec3(0.07f), 0.55f, -1.0f);
             }
         }
         for (const auto& cell : open)
@@ -360,43 +511,34 @@ struct Dresser
                 const glm::vec3 at = OnFloor(cell, 1.4f - wide * 0.5f);
                 Stain(Kind::Floor, at, Up(), wide, wide * random.Range(0.6f, 1.0f), glm::vec3(0.12f), 0.6f);
                 // What burnt there: charred planks and lumps.
-                Lumps(at, Kind::Soot, random.Int(2, 5), 0.06f, 0.5f, wide * 0.3f, 0.12f);
+                Model(random.Chance(0.5f) ? "scene_charred_a" : "scene_charred_b", at, random.Range(0.0f, glm::two_pi<float>()), glm::vec3(random.Range(0.8f, 1.2f)));
             }
         }
     }
 
     void Frozen()
     {
-        // Rime up the foot of the walls and over the floor along them, ice on the ceilings in places, icicles hanging from them.
+        // Ice built up in the corner of the floor and the walls, and icicles hanging along the ceilings' edges.
         for (const Face& face : faces)
         {
             if (random.Chance(0.25f))
             {
-                OnWall(face, Kind::Frost, random.Range(1.0f, 2.4f), -0.08f, random.Range(0.2f, 0.65f), glm::vec3(1.0f), 0.0f);
-                const float wide = random.Range(0.9f, 2.0f);
-                const float deep = random.Range(0.3f, 0.7f);
+                const float wide = random.Range(1.2f, kFaceHalf * 2.0f);
                 const float along = random.Range(-(kFaceHalf - wide * 0.5f), kFaceHalf - wide * 0.5f);
-                // Laid flat along the wall, its far edge under the wall's foot.
-                const glm::vec3 at = face.middle + face.along * along + face.out * (deep * 0.5f - 0.06f);
-                Stain(Kind::Frost, at, Facing(face.out) * Up(), wide, deep, glm::vec3(1.0f), 0.0f);
+                Add(Form::Patch, Kind::Frost, face.middle + face.along * along, {wide, random.Range(0.16f, 0.42f), 0.0f}, Facing(face.out));
+                out.furnishing.back().shape = random.Next();
             }
-        }
-        for (const auto& cell : open)
-        {
-            if (random.Chance(0.08f))
+            if (random.Chance(0.14f))
             {
-                const float wide = random.Range(0.8f, 1.6f);
-                Stain(Kind::Frost, OnCeiling(cell, 1.4f - wide * 0.5f), Down(), wide, wide * 0.7f, glm::vec3(1.0f), 0.0f);
-            }
-            if (random.Chance(0.15f))
-            {
-                const glm::vec3 at = OnCeiling(cell, 1.1f);
-                for (int i = random.Int(2, 5); i > 0; --i)
+                const float from = random.Range(-kFaceHalf + 0.3f, kFaceHalf - 0.9f);
+                float along = from;
+                for (int i = random.Int(5, 11); i > 0 && along < kFaceHalf - 0.1f; --i)
                 {
-                    const float length = random.Range(0.1f, 0.4f);
-                    const float foot = random.Range(0.03f, 0.08f);
-                    const glm::vec3 p = at + glm::vec3(random.Range(-0.2f, 0.2f), -length * 0.5f + 0.004f, random.Range(-0.2f, 0.2f));
-                    Add(Form::Cone, Kind::Frost, p, {foot, length, 0.004f}, glm::angleAxis(glm::pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)));
+                    const float length = random.Range(0.06f, 0.2f) + (random.Chance(0.3f) ? random.Range(0.1f, 0.25f) : 0.0f);
+                    const float foot = random.Range(0.02f, 0.035f) + length * 0.1f;
+                    const glm::vec3 p = face.middle + face.along * along + face.out * (foot * 0.5f + random.Range(0.0f, 0.05f)) + glm::vec3(0.0f, face.clear - length * 0.5f + 0.004f, 0.0f);
+                    Add(Form::Cone, Kind::Frost, p, {foot, length, 0.003f}, glm::angleAxis(glm::pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)));
+                    along += random.Range(0.04f, 0.13f);
                 }
             }
         }
@@ -475,7 +617,7 @@ struct Dresser
             // Damp up the foot of the wall, green.
             if (random.Chance(0.45f))
             {
-                OnWall(face, Kind::Wall, random.Range(1.0f, 2.4f), -0.05f, random.Range(0.4f, 1.1f), {0.42f, 0.5f, 0.32f}, 0.8f);
+                OnWall(face, Kind::Wall, random.Range(1.0f, 2.4f), -0.05f, random.Range(0.4f, 1.1f), {0.42f, 0.5f, 0.32f}, 0.8f, -1.0f);
             }
             // Ivy down from the ceiling: a woody stem wandering down the wall, sprigs of leaves off it as the land's grow
             // (Form::Sprig), standing a little off the wall it clings to.
@@ -549,85 +691,133 @@ struct Dresser
 
 } // namespace
 
-MeshData PatchMesh(float wide, float high, const glm::vec3& tint, float fade, uint32_t shape)
+// A stain: its tint on the corners of a grid, a smooth falling away of it, broken only as broadly as the grid can show.
+MeshData StainMesh(float wide, float high, const glm::vec3& tint, float fade, uint32_t shape, float from)
 {
-    constexpr int kRings = 6;
-    constexpr int kAround = 36;
-    Random random(shape);
-    // Its edge: in and out round it, at a few sizes at once -- and each patch its own mix of them, lobed here, ragged there, its
-    // middle off its middle. (Each the same smooth oval but for a little wobble, they read as one stamp laid over and over.)
-    float phase[6];
-    float amount[6];
-    constexpr float kFrequency[6] = {2.0f, 3.0f, 5.0f, 7.0f, 11.0f, 17.0f};
-    for (int i = 0; i < 6; ++i)
+    const int across = std::clamp(static_cast<int>(wide / 0.045f), 8, 44);
+    const int up = std::clamp(static_cast<int>(high / 0.045f), 8, 44);
+    const auto hash = [&](int x, int y)
     {
-        phase[i] = random.Range(0.0f, glm::two_pi<float>());
-        amount[i] = random.Range(0.3f, 1.0f) * (i < 2 ? 0.22f : i < 4 ? 0.11f : 0.05f);
-    }
-    std::vector<float> jitter(kAround);
-    for (float& j : jitter)
-    {
-        j = random.Range(-0.05f, 0.05f);
-    }
-    const glm::vec2 lean{random.Range(-0.15f, 0.15f), random.Range(-0.15f, 0.15f)};
-    const auto edge = [&](float a, int k)
-    {
-        float e = 1.0f + jitter[static_cast<size_t>(k)];
-        for (int i = 0; i < 6; ++i)
-        {
-            e -= amount[i] * (0.5f + 0.5f * std::sin(kFrequency[i] * a + phase[i]));
-        }
-        return std::max(e, 0.25f);
+        uint32_t h = shape ^ (static_cast<uint32_t>(x) * 0x8DA6B343u) ^ (static_cast<uint32_t>(y) * 0xD8163841u);
+        h ^= h >> 15;
+        h *= 0x2C1B3C6Du;
+        h ^= h >> 13;
+        return static_cast<float>(h & 0xFFFFu) / 65535.0f;
     };
-    // How strong it is at each point inside: mottled, not one flat wash.
-    std::vector<float> mottle((kRings + 1) * kAround);
-    for (float& m : mottle)
+    const auto noise = [&](glm::vec2 p)
     {
-        m = random.Range(0.7f, 1.0f);
-    }
+        const glm::vec2 i = glm::floor(p);
+        glm::vec2 f = p - i;
+        f = f * f * (3.0f - 2.0f * f);
+        const int x = static_cast<int>(i.x);
+        const int y = static_cast<int>(i.y);
+        return glm::mix(glm::mix(hash(x, y), hash(x + 1, y), f.x), glm::mix(hash(x, y + 1), hash(x + 1, y + 1), f.x), f.y);
+    };
     MeshData mesh;
-    const glm::vec3 normal{0.0f, 0.0f, -1.0f};
-    const auto colour = [&](float out, float a, float m)
+    for (int j = 0; j <= up; ++j)
     {
-        // The tint over all of it but the fading part, there giving way to none; a little uneven round it and through it.
-        const float strength = fade <= 0.0f ? 1.0f : 1.0f - glm::smoothstep(1.0f - fade, 1.0f, out);
-        const float uneven = fade <= 0.0f ? 1.0f : (0.92f + 0.05f * std::sin(2.0f * a + phase[2]) + 0.03f * std::sin(5.0f * a + phase[3])) * m;
-        return Paint(glm::mix(glm::vec3(1.0f), tint, std::clamp(strength * uneven, 0.0f, 1.0f)));
-    };
-    mesh.vertices.push_back(MeshVertex{{lean.x * wide * 0.5f, lean.y * high * 0.5f, 0.0f}, normal, {0.5f, 0.5f}, colour(0.0f, 0.0f, 1.0f)});
-    for (int r = 1; r <= kRings; ++r)
-    {
-        const float out = static_cast<float>(r) / static_cast<float>(kRings);
-        for (int k = 0; k < kAround; ++k)
+        for (int i = 0; i <= across; ++i)
         {
-            const float a = glm::two_pi<float>() * static_cast<float>(k) / static_cast<float>(kAround);
-            const float reach = out * edge(a, k);
-            // (Its middle pulled off to one side, the inner rings with it, the edge where it is.)
-            const glm::vec2 centre = lean * (1.0f - out);
-            const glm::vec3 p{(centre.x + std::cos(a) * reach) * wide * 0.5f, (centre.y + std::sin(a) * reach) * high * 0.5f, 0.0f};
-            mesh.vertices.push_back(MeshVertex{p, normal, {0.5f + p.x, 0.5f + p.y}, colour(out, a, mottle[static_cast<size_t>(r * kAround + k)])});
+            const glm::vec2 p = glm::vec2(static_cast<float>(i) / static_cast<float>(across), static_cast<float>(j) / static_cast<float>(up)) * 2.0f - 1.0f;
+            const glm::vec2 q{p.x * wide * 0.5f, p.y * high * 0.5f};
+            const glm::vec2 u{q.x * 0.82f - q.y * 0.57f, q.x * 0.57f + q.y * 0.82f};
+            const float broad = noise(u * 2.3f + 40.0f) * 0.65f + noise(u * 4.9f + 25.0f) * 0.35f;
+            const float rim = 1.0f - glm::smoothstep(0.6f, 0.98f, std::abs(p.x));
+            float strength = 0.0f;
+            if (from > 0.0f)
+            {
+                const float down = 0.5f - p.y * 0.5f;
+                const float reach = 0.35f + 0.65f * (noise(glm::vec2(q.x * 2.1f + 12.0f, 3.5f)) * 0.6f + noise(glm::vec2(q.x * 5.3f + 31.0f, 8.5f)) * 0.4f);
+                strength = (1.0f - glm::smoothstep(reach * 0.15f, reach, down)) * rim;
+            }
+            else if (from < 0.0f)
+            {
+                const float rise = 0.5f + p.y * 0.5f;
+                const float half = glm::mix(0.95f, 0.45f, rise);
+                strength = (1.0f - glm::smoothstep(half * 0.3f, half, std::abs(p.x) + (broad - 0.5f) * 0.3f)) * (1.0f - glm::smoothstep(0.3f, 0.75f + 0.25f * broad, rise));
+            }
+            else
+            {
+                const float in = 1.0f - glm::length(p) + (broad - 0.5f) * 0.6f;
+                strength = glm::smoothstep(0.0f, 0.3f + 0.7f * fade, in) * rim * (1.0f - glm::smoothstep(0.6f, 0.98f, std::abs(p.y)));
+            }
+            strength *= 0.78f + 0.22f * broad;
+            mesh.vertices.push_back(MeshVertex{{q.x, q.y, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.5f + q.x, 0.5f + q.y}, Paint(glm::mix(glm::vec3(1.0f), tint, strength))});
         }
     }
-    // Facing -z: wound back the other way round to the way round it goes.
-    for (int k = 0; k < kAround; ++k)
+    // Facing -z.
+    for (int j = 0; j < up; ++j)
     {
-        const auto a = static_cast<uint32_t>(1 + k);
-        const auto b = static_cast<uint32_t>(1 + (k + 1) % kAround);
-        mesh.indices.insert(mesh.indices.end(), {0u, b, a});
-    }
-    for (int r = 1; r < kRings; ++r)
-    {
-        const auto inner = static_cast<uint32_t>(1 + (r - 1) * kAround);
-        const auto outer = static_cast<uint32_t>(1 + r * kAround);
-        for (int k = 0; k < kAround; ++k)
+        for (int i = 0; i < across; ++i)
         {
-            const auto k1 = static_cast<uint32_t>((k + 1) % kAround);
-            const uint32_t i0 = inner + static_cast<uint32_t>(k);
-            const uint32_t i1 = inner + k1;
-            const uint32_t o0 = outer + static_cast<uint32_t>(k);
-            const uint32_t o1 = outer + k1;
-            mesh.indices.insert(mesh.indices.end(), {i0, i1, o1, i0, o1, o0});
+            const auto a = static_cast<uint32_t>(j * (across + 1) + i);
+            const uint32_t b = a + 1;
+            const uint32_t c = a + static_cast<uint32_t>(across) + 1;
+            const uint32_t d = c + 1;
+            mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
         }
+    }
+    return mesh;
+}
+
+// Ice built up in the corner of a floor and a wall: so long along the wall, so high up it and about as far out over the floor, hollow
+// between the two as it runs down, lumped and ridged, gone to nothing at its ends. Its edges a little into the wall and the floor.
+MeshData DriftMesh(float wide, float high, uint32_t shape)
+{
+    const int along = std::clamp(static_cast<int>(wide / 0.05f), 12, 60);
+    constexpr int kUp = 12;
+    MeshData mesh;
+    for (int i = 0; i <= along; ++i)
+    {
+        const float u = static_cast<float>(i) / static_cast<float>(along) * 2.0f - 1.0f;
+        const float x = u * wide * 0.5f;
+        const float ends = std::sqrt(std::max(1.0f - u * u, 0.0f));
+        const float up = high * ends * (0.45f + 1.1f * Sdf::Fbm(glm::vec3(x * 1.7f, 0.0f, 3.0f), shape, 3));
+        const float over = high * 1.25f * ends * (0.45f + 1.1f * Sdf::Fbm(glm::vec3(x * 2.1f, 7.0f, 0.0f), shape, 3));
+        for (int j = 0; j <= kUp; ++j)
+        {
+            const float t = static_cast<float>(j) / static_cast<float>(kUp);
+            const float lump = (Sdf::Fbm(glm::vec3(x * 6.0f, t * 3.0f, 1.0f), shape ^ 0x51u, 3) - 0.45f) * 0.5f * high * ends * std::sin(t * glm::pi<float>());
+            const float out = over * std::pow(t, 1.6f) + lump - 0.012f * (1.0f - t);
+            const float y = up * std::pow(1.0f - t, 1.6f) + lump - 0.012f * t;
+            mesh.vertices.push_back(MeshVertex{{x, y, -out}, glm::vec3(0.0f), {x, t * high * 1.6f}, Paint(glm::vec3(1.0f))});
+        }
+    }
+    for (int i = 0; i < along; ++i)
+    {
+        for (int j = 0; j < kUp; ++j)
+        {
+            const auto p = static_cast<uint32_t>(i * (kUp + 1) + j);
+            const uint32_t q = p + static_cast<uint32_t>(kUp) + 1;
+            mesh.indices.insert(mesh.indices.end(), {p, p + 1, q, q, p + 1, q + 1});
+        }
+    }
+    std::vector<glm::vec3> normals(mesh.vertices.size(), glm::vec3(0.0f));
+    for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+    {
+        const glm::vec3& corner = mesh.vertices[mesh.indices[t]].position;
+        const glm::vec3 face = glm::cross(mesh.vertices[mesh.indices[t + 1]].position - corner, mesh.vertices[mesh.indices[t + 2]].position - corner);
+        for (size_t k = 0; k < 3; ++k)
+        {
+            normals[mesh.indices[t + k]] += face;
+        }
+    }
+    // (Wound so its faces look out of the corner, whichever way they came out.)
+    const size_t middle = static_cast<size_t>(along / 2) * (kUp + 1) + kUp / 2;
+    if (normals[middle].z - normals[middle].y > 0.0f)
+    {
+        for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+        {
+            std::swap(mesh.indices[t + 1], mesh.indices[t + 2]);
+        }
+        for (glm::vec3& n : normals)
+        {
+            n = -n;
+        }
+    }
+    for (size_t v = 0; v < mesh.vertices.size(); ++v)
+    {
+        mesh.vertices[v].normal = glm::length(normals[v]) > 1.0e-9f ? glm::normalize(normals[v]) : glm::normalize(glm::vec3(0.0f, 1.0f, -1.0f));
     }
     return mesh;
 }
@@ -640,6 +830,10 @@ void Dress(const FacilityLayout& layout, FacilityMap::Blueprint& out)
     }
     Dresser dresser{layout, out, Random((static_cast<uint64_t>(layout.seed) << 20) ^ 0xC0D171ull)};
     dresser.Survey();
+    if (layout.condition != Condition::Kept)
+    {
+        dresser.Scenes();
+    }
     switch (layout.condition)
     {
     case Condition::Abandoned: dresser.Abandoned(); break;

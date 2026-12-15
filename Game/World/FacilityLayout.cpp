@@ -1,5 +1,6 @@
 #include "Game/World/FacilityLayout.h"
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
 
@@ -2097,7 +2098,7 @@ struct Planner
             {
                 continue; // not an edge that way
             }
-            if (ByADoor(room.floor, {x, z}) || furnished.count({room.floor, x, z}) != 0)
+            if (ByADoor(room.floor, {x, z}) || furnished.count({room.floor, x, z}) != 0 || Glazed(room.floor, {x, z}, step))
             {
                 continue;
             }
@@ -2180,6 +2181,80 @@ struct Planner
         panel.yaw = yaw;
         plan.things.push_back(panel);
         furnished.insert({floor, static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.y))});
+    }
+
+    // Whether there is a window inside (FacilityLayout::Window) in the wall a step from a cell.
+    bool Glazed(int floor, glm::ivec2 c, glm::ivec2 step) const
+    {
+        const glm::ivec2 low = glm::min(c, c + step);
+        return std::any_of(plan.windows.begin(), plan.windows.end(), [&](const FacilityLayout::Window& window)
+                           { return window.floor == floor && window.cell == low && window.side == (step.x != 0 ? 0 : 1); });
+    }
+
+    // Windows from rooms into the corridors past them: labs, control rooms and the like mostly, offices and the rest now and then,
+    // along one wall of the room -- every cell of it there is corridor beyond, but by a doorway, a vent or the breaker. Before
+    // the furniture, which stands nothing taller than their sills against them. (Draws of its own: what is planned after is as it was.)
+    void GlazeRooms()
+    {
+        using P = FacilityLayout::Purpose;
+        Random draw{(static_cast<uint64_t>(plan.seed) << 16) ^ 0x61A55ull};
+        for (size_t r = 0; r < plan.rooms.size(); ++r)
+        {
+            const FacilityLayout::Room& room = plan.rooms[r];
+            float chance = 0.0f;
+            switch (room.purpose)
+            {
+            case P::Lab:
+            case P::WetLab:
+            case P::Control: chance = 0.85f; break;
+            case P::Medbay:
+            case P::Servers: chance = 0.65f; break;
+            case P::Office:
+            case P::Lobby:
+            case P::Mess:
+            case P::Decompression: chance = 0.5f; break;
+            case P::Workshop: chance = 0.35f; break;
+            default: break;
+            }
+            if (!draw.Chance(chance) || static_cast<int>(r) == plan.lairRoom || room.floor == plan.workings)
+            {
+                continue;
+            }
+            std::vector<FacilityLayout::Window> best;
+            for (const glm::ivec2 step : {glm::ivec2(1, 0), glm::ivec2(-1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1)})
+            {
+                std::vector<FacilityLayout::Window> run;
+                for (int z = room.min.y; z <= room.max.y; ++z)
+                {
+                    for (int x = room.min.x; x <= room.max.x; ++x)
+                    {
+                        const glm::ivec2 c{x, z};
+                        const glm::ivec2 out = c + step;
+                        if (!InBounds(out.x, out.y) || CellAt(room.floor, x, z) != FacilityLayout::Cell::Room || OwnerAt(room.floor, x, z) != static_cast<int>(r) ||
+                            CellAt(room.floor, out.x, out.y) != FacilityLayout::Cell::Corridor || Through(room.floor, c, step) || Through(room.floor, out, -step))
+                        {
+                            continue;
+                        }
+                        const bool breaker = std::any_of(plan.things.begin(), plan.things.end(), [&](const FacilityLayout::Placed& thing)
+                                                         { return thing.floor == room.floor && (glm::ivec2(glm::floor(thing.at)) == c || glm::ivec2(glm::floor(thing.at)) == out); });
+                        if (!breaker)
+                        {
+                            run.push_back({room.floor, glm::min(c, out), step.x != 0 ? 0 : 1, static_cast<int>(r), 0});
+                        }
+                    }
+                }
+                if (run.size() > best.size())
+                {
+                    best = std::move(run);
+                }
+            }
+            const int blind = room.purpose == P::Office || room.purpose == P::Medbay || room.purpose == P::Control ? (draw.Chance(0.6f) ? 1 : 0) : 0;
+            for (FacilityLayout::Window& window : best)
+            {
+                window.blind = blind == 0 || draw.Chance(0.25f) ? 0 : draw.Chance(0.7f) ? 1 : 2;
+                plan.windows.push_back(window);
+            }
+        }
     }
 
     // A building on the sea's floor (Options::moonPool): its way in a pool open to the sea under it, in a cell of the room everybody
@@ -2334,11 +2409,8 @@ struct Planner
                 return random.Chance(0.3f) ? FacilityLayout::LampMood::Emergency : FacilityLayout::LampMood::Dead;
             }
             const float roll = random.Unit();
-            // Mostly steady: a few flicker or are failing, so those few are noticed.
-            return roll < 0.84f  ? FacilityLayout::LampMood::Steady
-                   : roll < 0.88f ? FacilityLayout::LampMood::Flicker
-                   : roll < 0.91f ? FacilityLayout::LampMood::Failing
-                                  : FacilityLayout::LampMood::Dead;
+            // Looked after, all of them steady but the odd one out; what flickers is what has been damaged (SitePlan: Neglect).
+            return roll < 0.96f ? FacilityLayout::LampMood::Steady : FacilityLayout::LampMood::Dead;
         };
         for (const FacilityLayout::Room& room : plan.rooms)
         {
@@ -2761,7 +2833,7 @@ struct Planner
     // something tall, not against the building's outside wall, where its windows are. Something `flat` on the wall (a board,
     // a mirror) in no one's way, so in a doorway's cell too, on any wall but the one with the way through it. In no particular
     // order.
-    std::vector<std::pair<glm::ivec2, glm::ivec2>> WallSpots(const FacilityLayout::Room& room, bool tall, bool flat, float depth)
+    std::vector<std::pair<glm::ivec2, glm::ivec2>> WallSpots(const FacilityLayout::Room& room, bool tall, bool flat, float depth, bool bare)
     {
         std::vector<std::pair<glm::ivec2, glm::ivec2>> spots;
         // In a room a cell wide, what stands out far from a wall stands only at its ends, and what stands out less only along one
@@ -2802,7 +2874,7 @@ struct Planner
                         continue; // not an edge that way
                     }
                     const bool outer = !InBounds(out.x, out.y) || CellAt(room.floor, out.x, out.y) == FacilityLayout::Cell::Outside;
-                    if ((tall && outer) || (flat && Through(room.floor, c, step)) || (narrow && step != keep && (step == across || step == -across)))
+                    if (((tall || flat || bare) && Glazed(room.floor, c, step)) || (tall && outer) || (flat && Through(room.floor, c, step)) || (narrow && step != keep && (step == across || step == -across)))
                     {
                         continue;
                     }
@@ -2813,6 +2885,15 @@ struct Planner
         for (size_t i = spots.size(); i > 1; --i)
         {
             std::swap(spots[i - 1], spots[static_cast<size_t>(random.Int(0, static_cast<int>(i) - 1))]);
+        }
+        if (bare)
+        {
+            // The building's outside walls last: their windows are where the work would hang.
+            std::stable_partition(spots.begin(), spots.end(), [&](const std::pair<glm::ivec2, glm::ivec2>& spot)
+            {
+                const glm::ivec2 out = spot.first + spot.second;
+                return InBounds(out.x, out.y) && CellAt(room.floor, out.x, out.y) != FacilityLayout::Cell::Outside;
+            });
         }
         return spots;
     }
@@ -2842,7 +2923,8 @@ struct Planner
     {
         const glm::vec3 size = FacilityLayout::FittingSize(kind);
         const bool tall = size.z > 1.15f;
-        const auto spots = WallSpots(room, tall, size.y < 0.1f, size.y);
+        // (A mission's bench, with its wall bare over it: what is worked there hangs on that.)
+        const auto spots = WallSpots(room, tall, size.y < 0.1f, size.y, kind == FacilityLayout::Fitting::Terminal);
         if (spots.empty())
         {
             return false;
@@ -2894,6 +2976,30 @@ struct Planner
                     plan.fittings.push_back(fitted);
                 }
             };
+            // Two of something back to back out in the room, so many pairs: an island to walk round, in a room too big for what stands
+            // along its walls.
+            const auto pairs = [&](F kind, int count)
+            {
+                const std::vector<glm::ivec2> spots = MiddleSpots(room);
+                const float yaw = size.x >= size.y ? glm::half_pi<float>() : 0.0f;
+                const float off = (FacilityLayout::FittingSize(kind).y * 0.5f + 0.02f) / FacilityLayout::kCell;
+                for (int i = 0; i < count && i < static_cast<int>(spots.size()); ++i)
+                {
+                    const glm::ivec2 c = spots[static_cast<size_t>(i)];
+                    furnished.insert({room.floor, c.x, c.y});
+                    for (const float turned : {yaw, yaw + glm::pi<float>()})
+                    {
+                        FacilityLayout::Fitted fitted;
+                        fitted.kind = kind;
+                        fitted.floor = room.floor;
+                        // (Its front the way it faces, -z turned by its yaw: its back to the other's.)
+                        fitted.at = glm::vec2(c) + glm::vec2(0.5f) - glm::vec2(std::sin(turned), std::cos(turned)) * off;
+                        fitted.yaw = turned;
+                        fitted.wall = false;
+                        plan.fittings.push_back(fitted);
+                    }
+                }
+            };
             const size_t before = plan.fittings.size();
             switch (room.purpose)
             {
@@ -2902,23 +3008,27 @@ struct Planner
                 wall(F::Noticeboard, 1);
                 wall(F::Seat, std::min(3, edge / 6));
                 wall(F::PlantPot, 2);
+                pairs(F::Seat, 3);
                 break;
             case P::Office:
                 wall(F::Terminal, 1);
                 wall(F::Desk, std::min(4, edge / 4));
                 wall(F::Cabinet, 1 + random.Int(0, 1));
+                pairs(F::Desk, 6);
                 break;
             case P::Control:
                 wall(F::Terminal, 1);
                 wall(F::Wallscreen, 1);
                 wall(F::Console, std::min(5, edge / 3));
                 wall(F::Cabinet, 1);
+                middle(F::Console, 4);
                 break;
             case P::Lab:
                 wall(F::Terminal, 1);
                 wall(F::FumeHood, 1);
                 wall(F::LabBench, std::min(5, edge / 3));
                 wall(F::Basin, 1);
+                pairs(F::LabBench, 6);
                 break;
             case P::Quarters:
                 wall(random.Chance(0.5f) ? F::Bunk : F::Bed, std::min(4, edge / 4));
@@ -2935,6 +3045,7 @@ struct Planner
                 wall(F::Fridge, 1);
                 wall(F::Cooker, 1);
                 wall(F::Counter, std::min(4, edge / 3));
+                pairs(F::Counter, 3);
                 break;
             case P::Washroom:
                 // (A row of stalls, as a washroom has -- not one in a room built for several: you, 2026-11-23 -- basins to match, a
@@ -2978,6 +3089,7 @@ struct Planner
                 break;
             case P::DiveLocker:
                 wall(F::SuitRack, std::min(4, edge / 3));
+                wall(F::Mirror, 1);
                 wall(F::Cabinet, 2);
                 wall(F::Seat, 1);
                 wall(F::Shelving, 1);
@@ -3544,6 +3656,16 @@ const char* FacilityLayout::PurposeName(Purpose purpose)
     return "room";
 }
 
+glm::vec3 FacilityLayout::MirrorFace(Purpose purpose)
+{
+    switch (purpose)
+    {
+    case Purpose::Washroom: return {2.3f, 1.05f, 2.2f};
+    case Purpose::DiveLocker: return {1.7f, 0.25f, 2.15f};
+    default: return {0.9f, 0.2f, 2.05f};
+    }
+}
+
 glm::vec3 FacilityLayout::FittingSize(Fitting kind)
 {
     // Across, deep and high: what each takes of a room. (Out in a room, nothing over 2.2 m across, so it keeps clear of a
@@ -3578,7 +3700,7 @@ glm::vec3 FacilityLayout::FittingSize(Fitting kind)
     case Fitting::Pump: return {1.2f, 0.8f, 1.0f};
     case Fitting::Rack: return {0.7f, 1.1f, 2.1f};
     case Fitting::Racking: return {2.2f, 1.1f, 2.6f};
-    case Fitting::Mirror: return {0.5f, 0.04f, 1.85f};
+    case Fitting::Mirror: return {2.3f, 0.04f, 2.2f}; // (the biggest: MirrorFace)
     case Fitting::Terminal: return {1.6f, 0.8f, 0.92f};
     case Fitting::SuitRack: return {1.6f, 0.6f, 2.0f};
     case Fitting::Chamber: return {2.2f, 1.7f, 1.9f};
@@ -3804,8 +3926,18 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
             planner.AddBay(options.program); // (none on the sea's floor: nothing drives up to it)
         }
         planner.PlaceBreaker();
+        planner.GlazeRooms();
         planner.Fill();
         planner.Damage();
+        // (No window in a wall broken through, nor by a floor that fell.)
+        std::erase_if(plan.windows, [&](const Window& window)
+                      {
+                          const glm::ivec2 other = window.cell + (window.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
+                          return std::any_of(plan.ruin.broken.begin(), plan.ruin.broken.end(), [&](const Ruin::Broken& wall)
+                                             { return wall.floor == window.floor && wall.cell == window.cell && wall.side == window.side; }) ||
+                                 std::any_of(plan.ruin.fallen.begin(), plan.ruin.fallen.end(), [&](const glm::ivec3& hole)
+                                             { return hole.y == window.floor && (glm::ivec2(hole.x, hole.z) == window.cell || glm::ivec2(hole.x, hole.z) == other); });
+                      });
         return plan;
     }
     return best;

@@ -1,6 +1,7 @@
 $input v_worldPos, v_texcoord0, v_wave, v_flow
 
 #include <bgfx_shader.sh>
+#include "planet/far_land.sh"
 
 // The water's surface (WaterRenderer), blended over the picture already drawn: the sky in it at a glancing look and the
 // water itself looking down into it, a glint of the sun, small waves moving on it with the wind, rings where rain falls
@@ -15,7 +16,8 @@ uniform vec4 u_waterSun;       // xyz = towards the sun, w = how much of it reac
 uniform vec4 u_waterSunColor;  // rgb = its light, w = 1 drawing linear light (for post-processing), 0 finished here
 uniform vec4 u_waterAmbient;   // rgb = the light from the sky over everything, w = exposure (finished here)
 uniform vec4 u_waterFog;       // rgb = the fog's colour, w = how far out in the open air the eye is (0 to 1)
-uniform vec4 u_waterHaze;      // x = one over the haze's scale height (0: none), as fs_mesh's u_fogColor.w
+uniform vec4 u_waterHaze;      // x = one over the haze's scale height (0: none), as fs_mesh's u_fogColor.w; yzw = the colour the far water is on average (Environment::farColor)
+uniform vec4 u_waterFarHaze;   // the air far off, as fs_mesh's u_farHaze
 uniform vec4 u_waterRim;       // xy = a point on the ground its water fades away round, high up; z = how much; w = how far out it is gone
 uniform vec4 u_waterFogParams; // x = where the fog starts, y = where it is all fog, z = lightning flashing (Environment::lightning),
                                // w = how many rings there are on it (u_waterRipples)
@@ -737,6 +739,8 @@ void main()
 		colour = clamp((colour * (2.51 * colour + 0.03)) / (colour * (2.43 * colour + 0.59) + 0.14), 0.0, 1.0);
 		colour = pow(colour, vec3_splat(1.0 / 2.2));
 	}
-	colour = mix(colour, u_waterFog.rgb, rimFade);
+	// (Into the fog as the rest of it is, and through the air between as the world past it is.)
+	colour = mix(colour, mix(u_waterHaze.yzw, u_waterFog.rgb, fogAmount), rimFade);
+	colour = mix(colour, u_waterFarHaze.rgb, FarHaze(far, u_waterEye.y, v_worldPos.y) * u_waterFarHaze.w * u_waterRim.z);
 	gl_FragColor = vec4(colour, clamp(alpha, 0.0, 1.0));
 }

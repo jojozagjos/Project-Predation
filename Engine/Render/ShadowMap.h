@@ -26,7 +26,7 @@ struct ShadowFit
 // `homogeneousDepth` is the backend's clip convention, which is the only thing the caller needs the
 // device for.
 ShadowFit FitShadowMap(const glm::vec3& centre, const glm::vec3& direction, float radius, float depth,
-                       uint16_t resolution, bool homogeneousDepth);
+                       uint16_t resolution, bool homogeneousDepth, const glm::vec3& anchor = glm::vec3(0.0f));
 
 // An orthographic depth render of the world from one direction, so the shading pass can ask whether
 // anything stands between a surface and a light.
@@ -56,7 +56,8 @@ public:
     // The centre is snapped to whole texels first. Without that, walking moves the sampling grid
     // under every shadow edge in the world and they crawl and sparkle; snapped, the grid moves in
     // whole texels and the edges stay put.
-    void Fit(const glm::vec3& centre, const glm::vec3& direction, float radius, float depth);
+    // (anchor: what its texels are laid out from -- the world, or something moving that everything seen near is in, a craft flying.)
+    void Fit(const glm::vec3& centre, const glm::vec3& direction, float radius, float depth, const glm::vec3& anchor = glm::vec3(0.0f));
 
     // And the same map aimed as a cone, for a light that has a place rather than only a direction.
     //

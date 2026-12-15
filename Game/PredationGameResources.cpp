@@ -4,6 +4,9 @@
 
 #include "Game/PredationGame.h"
 
+#include "Game/World/PropKit.h"
+#include "Game/World/Surfaces.h"
+
 #include "Game/PredationGameShared.h"
 
 #include "Engine/Core/Log.h"
@@ -64,49 +67,46 @@ void PredationGame::BuildDeposits()
     {
         return;
     }
-    // Each a low outcrop of the world's own rock, the stuff showing in it in its own colour: a few lumps and a few seams.
+    // Each an outcrop of the world's own rock with the stuff showing in it, in its own colour (PropKit: rocks.py, three of each kind).
     MeshLibrary& meshes = m_app->GetMeshes();
-    const MeshHandle lump = meshes.Upload(Primitives::Ellipsoid({0.5f, 0.32f, 0.42f}, 12, 8), "deposit_lump");
-    const MeshHandle seam = meshes.Upload(Primitives::Box({0.12f, 0.34f, 0.5f}), "deposit_seam");
-    Material rock = Material::Diffuse(look.rock * 0.9f, 0.9f);
+    const Material rock = Surfaces::Apply(Material::Diffuse(look.rock * 0.9f, 0.9f), "rock_cliff", 2.0f, 0.45f);
     for (size_t i = 0; i < m_deposits.size(); ++i)
     {
         Deposit& deposit = m_deposits[i];
         deposit.at.y = m_facility.Terrain().Height(deposit.at.x, deposit.at.z);
         const ResourceDef* def = m_resourceRules.Find(deposit.key);
-        Material vein = Material::Diffuse(def != nullptr ? def->color : glm::vec3(0.6f), 0.35f);
-        vein.metallic = 0.3f;
-        // (Crystal catches the light; the rest only shows its colour.)
+        // (Crystal catches the light, ore has some metal in it, and dust and what grows have neither.)
+        Material vein = Material::Diffuse(def != nullptr ? def->color : glm::vec3(0.6f), 0.8f);
         if (deposit.key == "res_crystal")
         {
-            vein.emissive = vein.baseColor * 0.12f;
+            vein.roughness = 0.14f;
+            vein.emissive = vein.baseColor * 0.06f;
+        }
+        else if (deposit.key == "res_iron" || deposit.key == "res_copper")
+        {
+            vein.roughness = 0.5f;
+            vein.metallic = 0.35f;
         }
         DepositProp prop;
-        const glm::quat turn = glm::angleAxis(deposit.turn, glm::vec3(0.0f, 1.0f, 0.0f));
-        const glm::vec3 lumps[4] = {{0.0f, 0.12f, 0.0f}, {0.62f, 0.02f, 0.25f}, {-0.48f, 0.0f, -0.35f}, {0.15f, -0.02f, -0.62f}};
-        const float sizes[4] = {1.4f, 0.9f, 1.0f, 0.75f};
-        for (int k = 0; k < 4; ++k)
+        Transform placed;
+        placed.position = deposit.at;
+        placed.rotation = glm::angleAxis(deposit.turn, glm::vec3(0.0f, 1.0f, 0.0f));
+        constexpr int kEach = 3;
+        const std::string model = "deposit_" + deposit.key.substr(deposit.key.find('_') + 1) + "_" + std::to_string(static_cast<int>(i) % kEach);
+        const std::vector<PropKit::Part>& parts = PropKit::Find(model);
+        for (size_t k = 0; k < parts.size(); ++k)
         {
-            Transform placed;
-            placed.position = deposit.at + turn * lumps[k];
-            placed.rotation = turn * glm::angleAxis(0.7f * static_cast<float>(k), glm::vec3(0.0f, 1.0f, 0.0f));
-            placed.scale = glm::vec3(sizes[k]);
-            const Entity part = m_scene.CreateMeshEntity("deposit_rock", placed, lump, rock);
+            const bool seam = parts[k].kind == FacilityMap::Piece::Kind::Own;
+            const Entity part = m_scene.CreateMeshEntity(seam ? "deposit_seam" : "deposit_rock", placed, meshes.Upload(parts[k].mesh, model + "_" + std::to_string(k)), seam ? vein : rock);
             prop.parts.push_back(part);
-            if (k == 0)
+            if (seam)
+            {
+                prop.seams.push_back(part);
+            }
+            else
             {
                 prop.rock = part;
             }
-        }
-        for (int k = 0; k < 3; ++k)
-        {
-            Transform placed;
-            const float a = deposit.turn + static_cast<float>(k) * 2.1f;
-            placed.position = deposit.at + glm::vec3(std::cos(a) * 0.38f, 0.28f, std::sin(a) * 0.38f);
-            placed.rotation = glm::angleAxis(a, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(0.5f, glm::vec3(1.0f, 0.0f, 0.0f));
-            const Entity part = m_scene.CreateMeshEntity("deposit_seam", placed, seam, vein);
-            prop.parts.push_back(part);
-            prop.seams.push_back(part);
         }
         for (const Entity part : prop.parts)
         {

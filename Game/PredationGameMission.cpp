@@ -234,9 +234,20 @@ void PredationGame::RegisterMissionCommands()
                                     facing = std::atan2(-faces.x, -faces.z);
                                     height = 0.475f;
                                 }
+                                else if (where == "crate" && !m_missionProps.CrateSlots().empty() && m_facility.Shuttle().Built())
+                                {
+                                    // Over the crate the work was brought in, looking down into it.
+                                    const CinePose& home = m_facility.Shuttle().Home();
+                                    m_cameraMode = CameraMode::Fly;
+                                    m_camera.position = home.Apply({0.55f, 2.1f, 0.56f});
+                                    const glm::vec3 way = glm::normalize(home.Apply({1.62f, 0.85f, 0.56f}) - m_camera.position);
+                                    m_lookYaw = std::atan2(way.x, -way.z);
+                                    m_lookPitch = std::asin(way.y);
+                                    return;
+                                }
                                 else
                                 {
-                                    m_app->GetConsole().PrintError("usage: mission_goto <terminal|breaker|shuttle>");
+                                    m_app->GetConsole().PrintError("usage: mission_goto <terminal|breaker|shuttle|crate>");
                                     return;
                                 }
                                 const glm::vec3 out{-std::sin(facing), 0.0f, -std::cos(facing)};
@@ -590,12 +601,12 @@ void PredationGame::ResetMission()
         PutBeaconParts();
         if (m_missionPlan.kind == MissionPlan::Kind::Samples && m_drillItem != kInvalidItem)
         {
-            DropIntoWorld(m_drillItem, 1, -1, -1, m_missionProps.BenchSpot(), glm::vec3(0.0f));
+            PutInCrate(m_drillItem, 0);
         }
-        // A signal still sending is tracked down with a direction finder: one on the shuttle's bench.
+        // A signal still sending is tracked down with a direction finder: one in the shuttle's crate.
         if (m_missionPlan.kind == MissionPlan::Kind::Signal && m_items.IdOf("direction_finder") != kInvalidItem)
         {
-            DropIntoWorld(m_items.IdOf("direction_finder"), 1, -1, -1, m_missionProps.BenchSpot(), glm::vec3(0.0f));
+            PutInCrate(m_items.IdOf("direction_finder"), 0);
         }
         if (m_missionPlan.chain && m_fuelItem != kInvalidItem)
         {

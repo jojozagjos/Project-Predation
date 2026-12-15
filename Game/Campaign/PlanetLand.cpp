@@ -1,6 +1,7 @@
 #include "Game/Campaign/PlanetLand.h"
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -124,12 +125,27 @@ glm::vec2 Nearest(const glm::vec2& latLon, float seed, float oceanAmount, bool w
         const glm::vec3 n = Globe(at);
         return wantSea ? !Land(n, seed, oceanAmount, -0.02f) : Land(n, seed, oceanAmount);
     };
-    if (fits(latLon))
+    // And as it is for a few hundred kilometres round: right on a shore, the land coming up under a shuttle spread out green over
+    // what had been sea from higher up.
+    const auto well = [&](const glm::vec2& at)
+    {
+        bool all = fits(at);
+        for (int k = 0; k < 8 && all; ++k)
+        {
+            const float angle = glm::two_pi<float>() * static_cast<float>(k) / 8.0f;
+            all = fits({at.x + 5.0f * std::sin(angle), at.y + 5.0f * std::cos(angle) / std::max(std::cos(glm::radians(at.x)), 0.2f)});
+        }
+        return all;
+    };
+    if (well(latLon))
     {
         return latLon;
     }
-    // Round and out from it on a spiral, a step of a degree and a half or so: the first that will do.
+    // Round and out from it on a spiral, a step of a degree and a half or so: the first that will do -- or the first on it at all, on a
+    // world with no more than islands.
     constexpr float kGolden = 2.39996323f;
+    glm::vec2 barely = latLon;
+    bool found = fits(latLon);
     for (int i = 1; i < 900; ++i)
     {
         const float distance = reach * std::sqrt(static_cast<float>(i) / 900.0f);
@@ -140,12 +156,17 @@ glm::vec2 Nearest(const glm::vec2& latLon, float seed, float oceanAmount, bool w
             continue;
         }
         at.y = std::remainder(at.y, 360.0f);
-        if (fits(at))
+        if (well(at))
         {
             return at;
         }
+        if (!found && fits(at))
+        {
+            barely = at;
+            found = true;
+        }
     }
-    return latLon;
+    return barely;
 }
 
 } // namespace pred::PlanetLand

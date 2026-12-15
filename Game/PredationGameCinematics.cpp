@@ -839,7 +839,6 @@ void PredationGame::UpdatePlasma(float dt)
     const bool shipEntry = m_cine.Active() && m_cine.Playing().name == "ship_entry" && m_map == MapChoice::Ship && m_ship.StageHull().Built();
     const Transform* riser = heat > 0.001f && !shipEntry && shuttle.Built() ? m_scene.GetTransform(shuttle.Part("seat_riser")) : nullptr;
     m_plasmaClock += dt;
-    m_plasmaHold = 0.0f;
     m_plasmaFlying = glm::vec3(0.0f);
     if (riser != nullptr)
     {
@@ -847,12 +846,6 @@ void PredationGame::UpdatePlasma(float dt)
         m_plasmaGlowAt = root + riser->rotation * glm::vec3(0.0f, 1.7f, -5.0f); // (behind the windscreen, inside)
         // The way it flies -- nose a little down, going in belly first -- for the burning air to stream out from.
         m_plasmaFlying = riser->rotation * glm::normalize(glm::vec3(0.0f, -0.35f, -1.0f));
-        // Just come into the site's sky, closed over everything until the land has come up out of the globe and the shuttle is well
-        // in over it (surface_insertion's first seconds).
-        if (m_cine.Active() && m_cine.Playing().name == "surface_insertion")
-        {
-            m_plasmaHold = 1.0f - glm::smoothstep(5.0f, 7.5f, m_cine.Time());
-        }
         m_plasmaHeat = heat;
     }
     else if (shipEntry && heat > 0.001f)

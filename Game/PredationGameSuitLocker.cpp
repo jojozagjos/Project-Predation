@@ -12,6 +12,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <numeric>
 #include <cfloat>
 #include <cmath>
 #include <cstdlib>
@@ -241,7 +242,7 @@ void PredationGame::DrawSuitLockerPanel()
     const ImVec2 left{origin.x + inward, top};
     const ImVec2 right{origin.x + size.x - inward - wide, top};
     constexpr float kPad = 20.0f;
-    const auto panel = [&](ImVec2 at, const char* title)
+    const auto panel = [&](ImVec2 at, float high, const char* title)
     {
         const ImVec2 end{at.x + wide, at.y + high};
         list->AddRectFilledMultiColor(at, end, IM_COL32(18, 22, 28, 232), IM_COL32(18, 22, 28, 232), IM_COL32(10, 12, 16, 240), IM_COL32(10, 12, 16, 240));
@@ -257,30 +258,49 @@ void PredationGame::DrawSuitLockerPanel()
         list->AddLine({at.x, at.y + 48.0f}, {end.x, at.y + 48.0f}, IM_COL32(255, 176, 64, 120));
         list->AddText(font, base * 1.5f, {at.x + kPad, at.y + 12.0f}, kGold, title);
     };
-    // A row of choices, the chosen one lit: which was clicked, or the one it was. One not bought yet is dark, and does not take.
+    // What there is to choose from: what it was issued with and what has been bought.
     const SuitChoice issued;
     const auto owned = [&](bool asIssued, const std::string& thing)
     { return asIssued || !m_campaignOpen || std::find(m_campaign.suitParts.begin(), m_campaign.suitParts.end(), thing) != m_campaign.suitParts.end(); };
-    bool refused = false;
-    const auto choices = [&](ImVec2 at, float width, int count, int chosen, const auto& name, const auto& has) -> int
+    const auto kindsOf = [&](int part)
     {
-        const float each = (width - 6.0f * static_cast<float>(count - 1)) / static_cast<float>(count);
-        for (int i = 0; i < count; ++i)
+        std::vector<int> kinds;
+        for (int i = 0; i < SuitChoice::kKinds; ++i)
         {
-            const ImVec2 min{at.x + static_cast<float>(i) * (each + 6.0f), at.y};
+            if (owned(i == issued.parts[static_cast<size_t>(part)], SuitChoice::PartThing(part, i)))
+            {
+                kinds.push_back(i);
+            }
+        }
+        return kinds;
+    };
+    std::vector<int> visors;
+    for (int i = 0; i < SuitChoice::kVisors; ++i)
+    {
+        if (owned(i == issued.visor, SuitChoice::VisorThing(i)))
+        {
+            visors.push_back(i);
+        }
+    }
+    // A row of choices, the chosen one lit: which was clicked, or the one it was.
+    const auto choices = [&](ImVec2 at, float width, const std::vector<int>& among, int chosen, const auto& name) -> int
+    {
+        const float each = (width - 6.0f * static_cast<float>(among.size() - 1)) / static_cast<float>(among.size());
+        for (size_t n = 0; n < among.size(); ++n)
+        {
+            const int i = among[n];
+            const ImVec2 min{at.x + static_cast<float>(n) * (each + 6.0f), at.y};
             const ImVec2 max{min.x + each, min.y + 30.0f};
             const bool over = inside(min, max);
             const bool on = i == chosen;
-            const bool here = has(i);
-            list->AddRectFilled(min, max, !here ? IM_COL32(14, 17, 21, 240) : on ? IM_COL32(70, 50, 20, 240) : over ? IM_COL32(48, 54, 64, 240) : IM_COL32(28, 33, 40, 240), 3.0f);
+            list->AddRectFilled(min, max, on ? IM_COL32(70, 50, 20, 240) : over ? IM_COL32(48, 54, 64, 240) : IM_COL32(28, 33, 40, 240), 3.0f);
             list->AddRect(min, max, on ? kGold : kLine, 3.0f, 0, on ? 1.5f : 1.0f);
             const char* label = name(i);
             ImVec2 textSize = ImGui::CalcTextSize(label);
             const float fit = std::min(1.0f, (each - 6.0f) / std::max(textSize.x, 1.0f));
             textSize = {textSize.x * fit, textSize.y * fit};
-            list->AddText(font, base * fit, {min.x + (each - textSize.x) * 0.5f, min.y + (30.0f - textSize.y) * 0.5f}, on ? kGold : here ? kInk : IM_COL32(74, 80, 90, 255), label);
-            refused = refused || (over && clicked && !here);
-            if (over && clicked && !on && here)
+            list->AddText(font, base * fit, {min.x + (each - textSize.x) * 0.5f, min.y + (30.0f - textSize.y) * 0.5f}, on ? kGold : kInk, label);
+            if (over && clicked && !on)
             {
                 chosen = i;
                 changed = true;
@@ -315,45 +335,70 @@ void PredationGame::DrawSuitLockerPanel()
     };
 
     // Its parts: which kind of each, and what that does.
-    panel(left, "SUIT");
-    float y = left.y + 64.0f;
-    const float across = wide - kPad * 2.0f;
-    for (int part = 0; part < SuitChoice::kParts; ++part)
-    {
-        list->AddText({left.x + kPad, y}, kMuted, SuitChoice::PartName(part));
-        int& kind = m_suitDraft.parts[static_cast<size_t>(part)];
-        kind = choices({left.x + kPad, y + base + 5.0f}, across, SuitChoice::kKinds, kind, [&](int i) { return SuitChoice::KindName(part, i); },
-                       [&](int i) { return owned(i == issued.parts[static_cast<size_t>(part)], SuitChoice::PartThing(part, i)); });
-        does({left.x + kPad, y + base + 39.0f}, across, SuitChoice::PartFit(part, kind));
-        y += base * 2.0f + 53.0f;
-    }
-    // What has been fitted to every suit of the crew's, at outposts: how far along each is.
-    y += 4.0f;
-    list->AddLine({left.x + kPad, y}, {left.x + wide - kPad, y}, kLine);
-    y += 10.0f;
-    list->AddText({left.x + kPad, y}, kMuted, "Fitted");
-    y += base + 8.0f;
     struct Fitted
     {
         const char* key;
         const char* name;
+        int tier = 0;
     };
-    static constexpr Fitted kFitted[] = {{"lamp", "Suit lamp"}, {"plating", "Plating"}, {"insulation", "Insulation"}, {"seals", "Seals"}};
-    for (size_t i = 0; i < std::size(kFitted); ++i)
+    std::vector<Fitted> fitted;
+    for (const Fitted& each : {Fitted{"lamp", "Suit lamp"}, Fitted{"plating", "Plating"}, Fitted{"insulation", "Insulation"}, Fitted{"seals", "Seals"}})
     {
-        const float x = left.x + kPad + (i % 2 == 0 ? 0.0f : across * 0.5f + 6.0f);
-        const int tier = m_campaignOpen ? m_campaign.Upgrade(kFitted[i].key) : 0;
-        list->AddText({x, y}, tier > 0 ? kInk : kMuted, kFitted[i].name);
-        for (int pip = 0; pip < 3; ++pip)
+        if (const int tier = m_campaignOpen ? m_campaign.Upgrade(each.key) : 0; tier > 0)
         {
-            const ImVec2 min{x + across * 0.5f - 52.0f + static_cast<float>(pip) * 14.0f, y + base * 0.5f - 4.0f};
-            list->AddRectFilled(min, {min.x + 10.0f, min.y + 8.0f}, pip < tier ? kGold : IM_COL32(40, 46, 56, 255), 1.0f);
+            fitted.push_back({each.key, each.name, tier});
         }
-        y += i % 2 == 1 ? base + 8.0f : 0.0f;
+    }
+    const float across = wide - kPad * 2.0f;
+    const float chosenHigh = base * 2.0f + 53.0f;
+    const float plainHigh = base + 18.0f;
+    float leftHigh = 64.0f + 6.0f;
+    for (int part = 0; part < SuitChoice::kParts; ++part)
+    {
+        leftHigh += kindsOf(part).size() > 1 ? chosenHigh : plainHigh;
+    }
+    leftHigh += fitted.empty() ? 0.0f : 22.0f + (base + 8.0f) * static_cast<float>(fitted.size() + 1);
+    panel(left, leftHigh, "SUIT");
+    float y = left.y + 64.0f;
+    for (int part = 0; part < SuitChoice::kParts; ++part)
+    {
+        list->AddText({left.x + kPad, y}, kMuted, SuitChoice::PartName(part));
+        int& kind = m_suitDraft.parts[static_cast<size_t>(part)];
+        const std::vector<int> kinds = kindsOf(part);
+        if (kinds.size() < 2)
+        {
+            const char* name = SuitChoice::KindName(part, kind);
+            list->AddText({left.x + wide - kPad - ImGui::CalcTextSize(name).x, y}, kInk, name);
+            y += plainHigh;
+            continue;
+        }
+        kind = choices({left.x + kPad, y + base + 5.0f}, across, kinds, kind, [&](int i) { return SuitChoice::KindName(part, i); });
+        does({left.x + kPad, y + base + 39.0f}, across, SuitChoice::PartFit(part, kind));
+        y += chosenHigh;
+    }
+    // What has been fitted to every suit of the crew's, at outposts.
+    if (!fitted.empty())
+    {
+        y += 4.0f;
+        list->AddLine({left.x + kPad, y}, {left.x + wide - kPad, y}, kLine);
+        y += 10.0f;
+        list->AddText({left.x + kPad, y}, kMuted, "Fitted");
+        y += base + 8.0f;
+        for (const Fitted& each : fitted)
+        {
+            list->AddText({left.x + kPad, y}, kInk, each.name);
+            for (int pip = 0; pip < each.tier; ++pip)
+            {
+                const ImVec2 min{left.x + wide - kPad - 10.0f - static_cast<float>(pip) * 14.0f, y + base * 0.5f - 4.0f};
+                list->AddRectFilled(min, {min.x + 10.0f, min.y + 8.0f}, kGold, 1.0f);
+            }
+            y += base + 8.0f;
+        }
     }
 
     // Its colours, its pattern, its visor.
-    panel(right, "COLOURS");
+    const float rightHigh = visors.size() > 1 ? high : high - 46.0f;
+    panel(right, rightHigh, "COLOURS");
     y = right.y + 64.0f;
     const auto ink = [](const glm::vec3& shown, int alpha = 255)
     {
@@ -446,14 +491,22 @@ void PredationGame::DrawSuitLockerPanel()
     y += base + 18.0f;
     list->AddText({right.x + kPad, y}, kMuted, "Pattern");
     y += base + 5.0f;
-    m_suitDraft.pattern = choices({right.x + kPad, y}, across, SuitChoice::kPatterns, m_suitDraft.pattern, [](int i) { return SuitChoice::PatternName(i); },
-                                  [](int) { return true; });
+    std::vector<int> patterns(static_cast<size_t>(SuitChoice::kPatterns));
+    std::iota(patterns.begin(), patterns.end(), 0);
+    m_suitDraft.pattern = choices({right.x + kPad, y}, across, patterns, m_suitDraft.pattern, [](int i) { return SuitChoice::PatternName(i); });
     y += 46.0f;
     list->AddText({right.x + kPad, y}, kMuted, "Visor");
-    y += base + 5.0f;
-    m_suitDraft.visor = choices({right.x + kPad, y}, across, SuitChoice::kVisors, m_suitDraft.visor, [](int i) { return SuitChoice::VisorName(i); },
-                                [&](int i) { return owned(i == issued.visor, SuitChoice::VisorThing(i)); });
-    does({right.x + kPad, y + 34.0f}, across, SuitChoice::VisorFit(m_suitDraft.visor));
+    if (visors.size() > 1)
+    {
+        y += base + 5.0f;
+        m_suitDraft.visor = choices({right.x + kPad, y}, across, visors, m_suitDraft.visor, [](int i) { return SuitChoice::VisorName(i); });
+        does({right.x + kPad, y + 34.0f}, across, SuitChoice::VisorFit(m_suitDraft.visor));
+    }
+    else
+    {
+        const char* name = SuitChoice::VisorName(m_suitDraft.visor);
+        list->AddText({right.x + wide - kPad - ImGui::CalcTextSize(name).x, y}, kInk, name);
+    }
 
     // Putting it on, and the rest, at the foot of the right panel.
     const auto button = [&](ImVec2 min, float width, const char* label, bool primary) -> bool
@@ -469,7 +522,7 @@ void PredationGame::DrawSuitLockerPanel()
         list->AddText({min.x + (width - textSize.x) * 0.5f, min.y + (36.0f - textSize.y) * 0.5f}, primary ? IM_COL32(20, 14, 4, 255) : kInk, label);
         return on && clicked;
     };
-    const float footY = top + high - 52.0f;
+    const float footY = top + rightHigh - 52.0f;
     const bool wear = button({right.x + wide - kPad - across * 0.56f, footY}, across * 0.56f, m_workClothes ? "PUT IT ON" : "DONE", true);
     const bool cancel = button({right.x + kPad, footY}, across * 0.4f, "CANCEL", false);
 
@@ -492,10 +545,6 @@ void PredationGame::DrawSuitLockerPanel()
     if (changed)
     {
         PlayNamed("UI/click", m_renderEye, 0.6f, 1.0f, false);
-    }
-    else if (refused)
-    {
-        PlayNamed("UI/back", m_renderEye, 0.5f, 0.7f, false);
     }
     if (wear)
     {

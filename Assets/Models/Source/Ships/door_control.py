@@ -23,8 +23,8 @@ WIDE, HIGH = 0.21, 0.36   # the back plate
 
 def materials():
     return dict(
-        plate=s.mat("control_plate", (0.3, 0.31, 0.32), 0.45, 0.85, surface="painted_metal", surface_scale=0.8, surface_on_thing=1, surface_wear=0.6),
-        case=s.mat("control_case", (0.62, 0.46, 0.09), 0.55, 0.25, surface="painted_metal", surface_scale=0.8, surface_on_thing=1, surface_wear=0.6),
+        plate=s.mat("control_plate", (0.3, 0.31, 0.32), 0.45, 0.85, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0),
+        case=s.mat("control_case", (0.62, 0.46, 0.09), 0.55, 0.25, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0),
         dark=s.mat("control_dark", (0.045, 0.047, 0.05), 0.6, 0.3),
         steel=s.mat("control_steel", (0.5, 0.51, 0.52), 0.35, 0.95),
         green=s.mat("control_green", (0.06, 0.32, 0.12), 0.45, 0.0, glow=(0.1, 0.9, 0.25), glow_strength=0.5),

@@ -13,6 +13,7 @@
 #include <future>
 #include <iterator>
 #include <functional>
+#include <limits>
 #include <queue>
 #include <thread>
 
@@ -956,10 +957,31 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         const glm::vec2 foot{plan.rampFoot.position.x, plan.rampFoot.position.z};
         rects.emplace_back(foot - glm::vec2(3.0f), foot + glm::vec2(3.0f));
     }
+    // The pad, and what is built on to it.
+    const auto padRect = [&](const glm::vec2& lo, const glm::vec2& hi)
+    {
+        glm::vec2 min{std::numeric_limits<float>::max()};
+        glm::vec2 max{std::numeric_limits<float>::lowest()};
+        for (const glm::vec2& corner : {lo, glm::vec2(hi.x, lo.y), hi, glm::vec2(lo.x, hi.y)})
+        {
+            const glm::vec2 at = plan.OffPad(corner);
+            min = glm::min(min, at);
+            max = glm::max(max, at);
+        }
+        rects.emplace_back(min, max);
+    };
+    if (!plan.pad.outline.empty())
+    {
+        padRect(-plan.pad.half, plan.pad.half);
+        for (const SitePads::Deck& deck : plan.pad.decks)
+        {
+            padRect(deck.lo, deck.hi);
+        }
+    }
     for (const SitePlan::Block& block : plan.blocks)
     {
         using Kind = SitePlan::BlockKind;
-        if ((block.kind == Kind::Pad || block.kind == Kind::Container || block.kind == Kind::Tank || block.kind == Kind::Mast ||
+        if ((block.kind == Kind::Container || block.kind == Kind::Tank || block.kind == Kind::Mast ||
             block.kind == Kind::PipeX || block.kind == Kind::PipeZ || block.kind == Kind::Support || (SiteStructures::Is(block.kind) && block.kind != Kind::SpoilHeap)))
         {
             // (A headframe's winder house stands behind it, its own way: the ground levelled under that too.)

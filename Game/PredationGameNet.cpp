@@ -553,20 +553,11 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
                             static_cast<ItemId>(event.item), static_cast<int>(event.other),
                             event.position, event.direction, LoadFromWire(event.rounds),
                             LoadFromWire(event.reserve), static_cast<int>(event.index));
-        // (A survey marker put in its crate: lying in it as the host's is, held there -- FIX 826.)
-        if (static_cast<ItemId>(event.item) == m_markerItem)
+        for (size_t slot = 0; slot < m_missionProps.CrateSlots().size(); ++slot)
         {
-            for (const glm::vec3& slot : m_missionProps.CrateSlots())
+            if (glm::distance(m_missionProps.CrateSlots()[slot].at, event.position) < 0.02f)
             {
-                WorldObjects::Pickup* placed = m_world.GetPickup(static_cast<int>(event.index));
-                if (placed != nullptr && placed->body.IsValid() && glm::distance(slot, event.position) < 0.05f)
-                {
-                    Transform lying;
-                    lying.position = slot;
-                    lying.rotation = m_missionProps.CrateTurn();
-                    m_app->GetPhysics().SetTransform(placed->body, lying);
-                    m_app->GetPhysics().SetHeld(placed->body, true);
-                }
+                LieInCrate(static_cast<int>(event.index), slot);
             }
         }
         if (!event.quiet)
@@ -1568,8 +1559,8 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             if (weapon == nullptr && item != nullptr)
             {
                 avatar->body.SetHeldItem(m_scene, m_app->GetMeshes(), item->key,
-                                         ItemMesh(*item, &m_weaponData), ItemMaterial(*item));
-                avatar->body.SetHeldItemPlacement(item->holdOffset, item->holdRotation, item->holdHand);
+                                         ItemParts(*item, nullptr, nullptr));
+                avatar->body.SetHeldItemPlacement(item->holdOffset, item->holdRotation, item->holdHand, item->Support());
             }
             else
             {

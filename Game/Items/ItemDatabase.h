@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -85,6 +86,12 @@ struct ItemDefinition
     // And where the hand itself is brought, from where things are usually carried: metres right, up and forward of the
     // view. Zero for most; a device is held up in front of you, where you can read it and others can see it.
     glm::vec3 holdHand{0.0f};
+    // Where the other palm closes on it, in the item's frame, for what takes both hands. Not given: across it from the first.
+    std::optional<glm::vec3> holdSupport;
+    std::optional<glm::vec3> Support() const
+    {
+        return holdSupport || !twoHanded ? holdSupport : std::optional(glm::vec3(holdOffset.x, -holdOffset.y, holdOffset.z));
+    }
     ItemUse use;
     // How many are laid out on each equipment bench (the test map's and the creature lab's).
     int benchCount = 1;

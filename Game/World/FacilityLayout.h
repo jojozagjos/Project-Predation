@@ -147,6 +147,9 @@ struct FacilityLayout
     };
     // How much room one takes: across, deep (from the wall it stands against, if it does) and high, metres.
     static glm::vec3 FittingSize(Fitting kind);
+    // A wall mirror's glass, by what its room is for: how far across, its foot and its top over the floor, metres. Across a washroom's
+    // wall; as tall as whoever dresses in front of it in a quarters or a dive locker.
+    static glm::vec3 MirrorFace(Purpose purpose);
 
     struct Room
     {
@@ -169,6 +172,20 @@ struct FacilityLayout
         bool hasDoor = true; // otherwise an open archway
         bool locked = false;
         int room = -1;       // the room it opens into
+    };
+
+    // A window inside, in the wall between a room and the corridor past it, its edge given as a doorway's is: what is in a room seen
+    // from the way by, and who is in the way by from the room. Glass, shut. Drawn by FacilityMap.
+    struct Window
+    {
+        static constexpr float kLow = 1.05f;  // over the floor: over a bench stood under it
+        static constexpr float kHigh = 2.15f;
+        static constexpr float kWide = 2.2f;
+        int floor = 0;
+        glm::ivec2 cell{0};
+        int side = 0;
+        int room = -1;
+        int blind = 0; // hung in it on the room's side: 0 none, 1 let half down, 2 down, some of its slats gone
     };
 
     struct Stairwell
@@ -234,20 +251,17 @@ struct FacilityLayout
         Supplies,   // a place a few items are left
         AmmoCrate,
         Keycard,
-        Crate,      // cover: a box on the floor
-        Shelf,      // a tall shelf against a wall
-        Bench,      // a waist-high bench
         Pillar,
         Breaker     // the panel on a wall the building's power is switched at: one a building
     };
 
     struct Placed
     {
-        Thing thing = Thing::Crate;
+        Thing thing = Thing::Supplies;
         int floor = 0;
         glm::vec2 at{0.0f}; // cells, fractional
         float yaw = 0.0f;   // radians; for something against a wall, facing out of it
-        glm::vec2 size{1.0f}; // metres across and deep, for cover
+        glm::vec2 size{1.0f}; // metres across and deep
         float height = 1.0f;
     };
 
@@ -339,6 +353,7 @@ struct FacilityLayout
     std::vector<int> roomOf; // the room each cell belongs to, or -1
     std::vector<Room> rooms;
     std::vector<Door> doors;
+    std::vector<Window> windows;
     std::vector<Stairwell> stairwells;
     std::vector<Duct> ducts;
     // Where a duct on an upper floor runs over a room or a corridor of the floor under it: a grille in that room's ceiling, through
@@ -412,10 +427,8 @@ struct FacilityLayout
         // Every way out through an airlock (FacilityMap): a steel vestibule built out from the wall, its own door at its far end, the
         // two never open together -- where there is no air outside to breathe. No canopy then: the airlock's roof is over its door.
         bool airlocks = false;
-        // What it is called (SitePlan: BLOCK A, BLOCK B...), in letters over its main way out -- lit, where that is how the way in
-        // is marked (SitePlan::WayIn::LitEntrance).
+        // What it is called (SitePlan: BLOCK A, BLOCK B...), on a sign by its main way out (SitePlan::Signpost).
         std::string label;
-        bool labelLit = false;
         bool roofing = false;    // the roof covered, not bare slab
         int units = 0;           // plant boxes on the roof
         int vents = 0;           // vent pipes on the roof

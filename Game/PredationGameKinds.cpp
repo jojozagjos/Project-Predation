@@ -53,32 +53,13 @@ glm::vec3 PredationGame::HighGround() const
 
 void PredationGame::PutBeaconParts()
 {
-    // In the crate on the cabin's bench: the mast, the dish and the cell, lying in it.
     if (m_missionPlan.kind != MissionPlan::Kind::Beacon)
     {
         return;
     }
-    const std::vector<glm::vec3>& slots = m_missionProps.CrateSlots();
-    for (size_t k = 0; k < m_beaconItems.size() && k < slots.size(); ++k)
+    for (size_t k = 0; k < m_beaconItems.size(); ++k)
     {
-        if (m_beaconItems[k] == kInvalidItem)
-        {
-            continue;
-        }
-        const int index = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_beaconItems[k], 1,
-                                              slots[k] + glm::vec3(0.0f, 0.1f, 0.0f), glm::vec3(0.0f), -1, -1);
-        if (WorldObjects::Pickup* placed = index >= 0 ? m_world.GetPickup(index) : nullptr; placed != nullptr && placed->body.IsValid())
-        {
-            Transform lying;
-            lying.position = slots[k] + glm::vec3(0.0f, 0.1f, 0.0f);
-            lying.rotation = m_missionProps.CrateTurn();
-            m_app->GetPhysics().SetTransform(placed->body, lying);
-        }
-        if (m_sessionMode == SessionMode::Host && index >= 0)
-        {
-            m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(m_beaconItems[k]), 1, LoadToWire(-1), LoadToWire(-1),
-                                                slots[k] + glm::vec3(0.0f, 0.1f, 0.0f), glm::vec3(0.0f)));
-        }
+        PutInCrate(m_beaconItems[k], k);
     }
     const glm::vec3 at = m_missionPlan.markers.empty() ? glm::vec3(0.0f) : m_missionPlan.markers.front();
     PRED_LOG_INFO(Gameplay, "Mission: a beacon to set up at {:.1f} {:.1f} {:.1f}, aimed {} deg and {} up; its parts in the crate in the shuttle", at.x, at.y, at.z,

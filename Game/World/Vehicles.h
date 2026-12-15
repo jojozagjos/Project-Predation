@@ -111,9 +111,10 @@ public:
     void SetFarVisible(Scene& scene);
     // Part of the level as the lamps see it: casting their kept shadows (the ship's bay doors, which keep the bay's light in).
     void SetLevel(Scene& scene);
-    // Whether it casts its shadows (each part as it was made to, or none): none high over the ground, where the shadow maps are
-    // far too coarse to hold it and it fell as a great dark blot on the land under it.
-    void SetShadows(Scene& scene, bool cast);
+    // Whether it is in the sun's far shadow map (MeshRenderer::castsFarShadow): not high over the ground, where it fell as a great dark
+    // blot on the land under it. (Its nearer shadows always: without them the sun came straight through its hull into the cabin, and all
+    // the shadows in there jumped in at once coming in to land -- you, 2026-12-14.)
+    void SetFarShadow(Scene& scene, bool cast);
     // How much it has been out in the weather (Material::weathering), on every part of it.
     void SetWeathering(Scene& scene, float weathering);
     // Every part the model has in one colour, in another: the shuttle's hull and trim in the crew's paint (Shuttle::kPaint, kTrim).
@@ -128,8 +129,6 @@ private:
     CinePose m_home;
     CinePose m_shown;
     bool m_hidden = false;
-    bool m_shadowsOff = false;
-    std::vector<uint8_t> m_castWas;
     std::vector<std::string> m_hiddenPrefixes;
     std::vector<Entity> m_parts;
     std::vector<BodyHandle> m_bodies;

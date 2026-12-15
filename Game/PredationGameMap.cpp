@@ -35,6 +35,8 @@ constexpr float kTravelSendEvery = 0.1f;
 
 // Colder than this (degrees Celsius), a site's water is ice and its rain falls as snow.
 constexpr float kFreezes = -2.0f;
+// When the shuttle, dropped out of the bay, starts down at the world (ship_launch's clock).
+constexpr float kDiveFrom = 11.5f;
 
 // A region's seed as the site builder takes it.
 uint16_t SiteSeed(uint32_t seed)
@@ -706,17 +708,11 @@ void PredationGame::UpdateTravel(float dt)
     {
         PlayNamed(cue.sound, cue.at, cue.gain, cue.pitch);
     }
-    // What the lamps round it can see changes with it: theirs drawn again now and then while it moves, and once it has stopped (shut, a strip
-    // of the yard's light lay on the ground under it as if it were still open).
+    // What the lamps round it can see changes with it: theirs drawn again as it moves, and once more when it has stopped.
     const bool wayMoving = m_ship.WayInMoving();
-    if (wayMoving)
-    {
-        m_wayShadowWait -= dt;
-    }
-    if ((wayMoving && m_wayShadowWait <= 0.0f) || (m_wayWasMoving && !wayMoving))
+    if (wayMoving || m_wayWasMoving)
     {
         m_app->GetSceneRenderer().InvalidateLampShadows(m_ship.HatchControl(1).position, 3.0f);
-        m_wayShadowWait = 0.12f;
     }
     m_wayWasMoving = wayMoving;
     m_ship.UpdateFittings(m_scene, m_app->GetMeshes(), dt);
@@ -1558,6 +1554,11 @@ bool PredationGame::ShuttleFlying() const
     return name == "ship_launch" || name == "surface_insertion" || name == "surface_extraction" || name == "ship_docking";
 }
 
+float PredationGame::LaunchDiveSeconds() const
+{
+    return std::max(m_cine.Playing().duration - 0.3f - kDiveFrom, 1.0f);
+}
+
 float PredationGame::LaunchDive() const
 {
     if (!m_cine.Active())
@@ -1569,7 +1570,7 @@ float PredationGame::LaunchDive() const
     const std::string& name = m_cine.Playing().name;
     if (name == "ship_launch")
     {
-        return glm::smoothstep(11.5f, std::max(m_cine.Playing().duration - 0.3f, 12.0f), m_cine.Time());
+        return std::clamp((m_cine.Time() - kDiveFrom) / LaunchDiveSeconds(), 0.0f, 1.0f);
     }
     if (name == "ship_docking")
     {

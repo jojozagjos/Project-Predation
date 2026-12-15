@@ -1,6 +1,6 @@
 {
   "name": "ship_launch",
-  "duration": 27,
+  "duration": 42,
   "pauses_gameplay": true,
   "blend_out": 0,
   "loop": false,
@@ -146,7 +146,7 @@
           "ease": "in_out"
         },
         {
-          "t": 27,
+          "t": 42,
           "position": [
             -78,
             -40,
@@ -3044,6 +3044,20 @@
             -0.888
           ],
           "ease": "linear"
+        },
+        {
+          "t": 42,
+          "position": [
+            62.009,
+            -5092.296,
+            -587.149
+          ],
+          "rotation": [
+            -50,
+            0,
+            0
+          ],
+          "ease": "linear"
         }
       ]
     }
@@ -3106,7 +3120,7 @@
       "value": "deploy"
     },
     {
-      "t": 26.7,
+      "t": 41.7,
       "name": "go_to_site",
       "value": ""
     }
@@ -3158,23 +3172,23 @@
       "ease": "linear"
     },
     {
-      "t": 12,
+      "t": 27,
       "value": 0.01,
       "ease": "linear"
     },
     {
-      "t": 16.5,
-      "value": 0.03,
+      "t": 32,
+      "value": 0.05,
       "ease": "in_out"
     },
     {
-      "t": 21,
-      "value": 0.14,
+      "t": 37,
+      "value": 0.16,
       "ease": "in"
     },
     {
-      "t": 26.6,
-      "value": 0.32,
+      "t": 41.6,
+      "value": 0.24,
       "ease": "in"
     }
   ],
@@ -3193,28 +3207,28 @@
       "ease": "linear"
     },
     {
-      "t": 20.5,
+      "t": 29.5,
       "value": 0,
       "ease": "linear"
     },
     {
-      "t": 23,
-      "value": 0.35,
-      "ease": "in"
+      "t": 33,
+      "value": 0.25,
+      "ease": "in_out"
     },
     {
-      "t": 25,
-      "value": 0.85,
-      "ease": "in"
+      "t": 37,
+      "value": 0.62,
+      "ease": "in_out"
     },
     {
-      "t": 25.8,
-      "value": 1,
-      "ease": "in"
+      "t": 39.5,
+      "value": 0.72,
+      "ease": "in_out"
     },
     {
-      "t": 27,
-      "value": 1,
+      "t": 42,
+      "value": 0.68,
       "ease": "linear"
     }
   ],

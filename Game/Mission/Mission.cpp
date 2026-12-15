@@ -110,19 +110,27 @@ void PlacePlantChain(MissionPlan& plan, const SitePlan& site, uint32_t seed)
         return;
     }
     Random draw((static_cast<uint64_t>(seed) << 20) ^ 0x91A47ull);
-    // Shuffled, and then those in rooms not yet used first.
+    // Shuffled, and then those against inner walls first (the outside ones have windows), and those in rooms not yet used.
     for (size_t k = benches.size(); k > 1; --k)
     {
         std::swap(benches[k - 1], benches[draw.Index(k)]);
     }
+    const auto inner = [&](const SiteSystems::Terminal* bench)
+    {
+        const FacilityLayout::Fitted& fitted = building.fittings[bench->fitting];
+        const glm::vec3 facing = Facing(fitted.yaw);
+        const glm::ivec2 behind = glm::ivec2(glm::floor(fitted.at)) - glm::ivec2(static_cast<int>(std::lround(facing.x)), static_cast<int>(std::lround(facing.z)));
+        return behind.x >= 0 && behind.y >= 0 && behind.x < building.width && behind.y < building.depth &&
+               building.At(fitted.floor, behind.x, behind.y) != FacilityLayout::Cell::Outside;
+    };
     std::vector<const SiteSystems::Terminal*> picked;
     std::vector<int> rooms;
-    for (int pass = 0; pass < 2; ++pass)
+    for (int pass = 0; pass < 4; ++pass)
     {
         for (const SiteSystems::Terminal* bench : benches)
         {
             const bool newRoom = std::find(rooms.begin(), rooms.end(), bench->spot.room) == rooms.end();
-            if (picked.size() < 4 && std::find(picked.begin(), picked.end(), bench) == picked.end() && (pass == 1 || newRoom))
+            if (picked.size() < 4 && std::find(picked.begin(), picked.end(), bench) == picked.end() && (pass % 2 == 1 || newRoom) && (pass >= 2 || inner(bench)))
             {
                 picked.push_back(bench);
                 rooms.push_back(bench->spot.room);

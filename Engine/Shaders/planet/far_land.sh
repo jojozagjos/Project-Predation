@@ -8,6 +8,22 @@
 // as one flat sheet of the fog's colour, as if the world ended at its edge (you, 2026-12-07: make it look like there is stuff
 // everywhere, not just round the site).
 
+// How lost in the air what is `far` off is, seen from `high` over the land down to `low` over it: so much air along the way as there is
+// on average between the two, forty kilometres of it as thick as at the ground taking most of the view.
+#define FAR_AIR_THINS (1.0 / 7000.0)
+
+// How thick, on average along a straight way from `high` to `low` over the ground, something is that thins with the height by `thins`.
+float FarThick(float high, float low, float thins)
+{
+	float drop = max(abs(high - low) * thins, 1.0e-3);
+	return exp(-max(min(high, low), 0.0) * thins) * (1.0 - exp(-drop)) / drop;
+}
+
+float FarHaze(float far, float high, float low)
+{
+	return 1.0 - exp(-far * FarThick(high, low, FAR_AIR_THINS) / 38000.0);
+}
+
 float FarHash(vec2 p)
 {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -53,16 +69,16 @@ vec3 FarLand(vec2 xz, vec3 base, float foot, vec3 sun, float amount)
 	// Bent about, so the patches run in winding shapes -- along valleys, round hills -- not in noise's round blobs.
 	vec2 warp = vec2(FarFbm(xz, 9000.0, foot, 2), FarFbm(xz + vec2(5200.0, 1300.0), 9000.0, foot, 2)) - vec2_splat(0.5);
 	vec2 q = xz + warp * 7000.0;
-	float fine = FarFbm(q + vec2(800.0, 0.0), 600.0, foot, 3) - 0.5;
+	float fine = FarFbm(q + vec2(800.0, 0.0), 900.0, foot, 4) - 0.5;
 	// (Woods in patches of every size, a few big tracts and many copses, their edges ragged -- of one size and sharp-edged, the land
 	// looked like camouflage.)
-	float cover = FarFbm(q, 5000.0, foot, 3) * 0.65 + FarFbm(q + vec2(2100.0, 700.0), 1500.0, foot, 3) * 0.35 + fine * 0.35;
+	float cover = FarFbm(q, 5000.0, foot, 3) * 0.65 + FarFbm(q + vec2(2100.0, 700.0), 1500.0, foot, 3) * 0.35 + fine * 0.6;
 	float dry = FarFbm(q + vec2(17000.0, 3000.0), 14000.0, foot, 3) + fine * 0.25;
-	float woods = smoothstep(0.43, 0.6, cover);
+	float woods = smoothstep(0.36, 0.68, cover);
 	float bare = smoothstep(0.55, 0.72, dry) * (1.0 - woods);
 	// Woods darker and cooler than the open ground round them, the open ground a little paler and warmer; bare ground the colour
 	// of its earth -- about as bright, on the whole, as the colour all of it is on average.
-	vec3 colour = base * mix(vec3(1.08, 1.07, 0.95), vec3(0.72, 0.8, 0.75), woods);
+	vec3 colour = base * mix(vec3(1.06, 1.03, 0.93), vec3(0.8, 0.84, 0.78), woods);
 	float lum = dot(base, vec3(0.3, 0.59, 0.11));
 	colour = mix(colour, vec3_splat(lum) * vec3(1.22, 1.06, 0.86), bare * 0.4);
 	// (And the whole of it a shade lighter or darker, greener or browner, over tens of kilometres: one land, not one tile.)

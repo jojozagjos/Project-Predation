@@ -1124,17 +1124,15 @@ private:
         TextureHandle texture;
         int wide = 256;
         int high = 128;
+        float drawnAt = -10.0f;
     };
     std::vector<ShipPanelScreen> m_shipPanels;
-    float m_shipPanelsDrawnAt = -10.0f;
     // The helm's screen: the course plotted or under way, and how long is left.
     void DrawHelmScreen(const std::string& clock);
     // One screen aboard drawn a frame, at most: whichever asks first, and the rest the next frames (several falling due together were
     // a stutter twice a second).
     bool ScreensTurn();
     uint64_t m_screenDrawnFrame = 0;
-    int m_briefingScreenNext = 0; // the briefing's two screens, then the helm's
-    size_t m_shipPanelNext = 0;
 
     // --- Cinematics (PredationGameCinematics.cpp) ------------------------------------------------
     //
@@ -1392,6 +1390,7 @@ private:
         bool fitted = false;
         glm::ivec2 hover{-1, -1};
         bool dirty = true;
+        bool mine = false; // somebody here is at it: awake
         float redrawIn = 0.0f;
     };
     void BuildStands();
@@ -1633,6 +1632,20 @@ private:
     glm::quat m_diveLeaving{1.0f, 0.0f, 0.0f, 0.0f};
     CinePose m_diveStart;
     glm::vec3 m_divePad{0.0f};
+    // This frame's dive (SetSpaceSky): where the eye is in the site's frame, and how far the place under it has come out of the world
+    // seen from space, and its sky out of the dark -- each from nothing far off to all of it where the site's own sky takes over.
+    bool m_diveShown = false;
+    glm::vec3 m_diveEye{0.0f};
+    float m_diveGround = 0.0f;
+    float m_diveSky = 0.0f;
+    // The world under `eye` (in the site's frame) drawn next as the site's land goes on over it: its far land, its air, its cloud
+    // opening over the place (PlanetRenderer::SetSite, SetBehind, SetFarLand). `toSite` from the way the picture lies to the site's frame,
+    // `depth` what it is drawn at, `ground` and `sky` as above.
+    void SetFarWorld(const Body& body, const glm::dvec3& eye, const glm::vec3& centre, float radius, const glm::mat3& toSite, float depth, float everywhere, float ground,
+                     float sky, const Environment& environment);
+    // The site's own cloud and weather on the world it is on, out to a thousand kilometres and more round it (PlanetRenderer::SetFarDeck).
+    void SetFarClouds(const Body& body, float radius, const Environment& environment);
+    static glm::vec2 SiteFarOffset(uint32_t seed);
     // The heading the shuttle comes in to the site on (radians, turned about the pad from surface_insertion's own): the one it is
     // already diving on, so it falls into the world nose down, never swinging round sideways -- and turns onto the pad's own over
     // it, hovering, before it sets down (CineMoveBound). Chosen once a launch, as the dive starts.
@@ -1646,6 +1659,8 @@ private:
     void SetGroundSky(Environment& environment);
     // The sky over a place on a body, at the hour it is there: the star's light and colour, the sky's, the haze.
     void SetSkyOver(const StarSystem& system, const Body& body, int region, Environment& environment);
+    // The cloud over a site, by its world and its weather (Environment::deckCover and the rest of the deck); returned, how far a spell of weather has gathered.
+    static float SiteClouds(const Body& body, const SiteMap& ground, Environment& environment);
     // The hour of the day at a landing region, by where its star stands over it: 12 at noon, 6 at sunrise.
     float LocalHour(const StarSystem& system, const Body& body, int region);
     // A site that is no place on a world (test_site): the hour its own sky is set to (day_hour), or below 0 as it was made.
@@ -1687,6 +1702,8 @@ private:
     // How far into its dive at the planet the shuttle is, out of the ship's bay (0 before it, 1 at the switch to the site's sky),
     // or still down in it coming back up to the ship.
     float LaunchDive() const;
+    // How long that dive takes, seconds.
+    float LaunchDiveSeconds() const;
     // Whether the shuttle is flying, a cinematic carrying it: down out of the bay, in to the site, back up, docking.
     bool ShuttleFlying() const;
     // The site gone to in the shuttle, coming down out of the sky to it (surface_insertion), not straight there.
@@ -1752,11 +1769,11 @@ private:
     std::string FoundOn(const ResourceDef& resource) const;
     CampaignState CampaignToSave();
     void ChargeWipe(CampaignState::Debrief& debrief, const std::string& area, const std::string& key);
-    // The air burning round the craft going in (UpdatePlasma; drawn over the picture by the post pass): how hard it burns now, held
-    // closed over everything while the land comes up out of the globe, and which way the craft flies, for it to stream out from.
+    // The air burning round the craft going in (UpdatePlasma; drawn over the picture by the post pass): how hard it burns now,
+    // and which way the craft flies, for it to stream out from.
     float m_plasmaClock = 0.0f;
+    float m_cameraLight = 0.0f; // a lamp on the camera, for looking at dark places with (cam_light)
     float m_plasmaHeat = 0.0f;
-    float m_plasmaHold = 0.0f;
     glm::vec3 m_plasmaFlying{0.0f};
     glm::vec3 m_plasmaGlowAt{0.0f};  // and where that glow is, inside
     // The ship's surroundings as the campaign has it: standing at an outpost (the outpost, its signs, the boarding door open)
@@ -1825,7 +1842,6 @@ private:
     float m_windClock = 0.0f;
     // How far the wind has carried the air along the ground, metres, a little each frame as it blows then: what lifted snow
     // is blown along by. (Clock times wind would throw it metres back and forth with every gust.)
-    glm::vec2 m_windTravel{0.0f};
     // How wet the site is and how much snow lies on it (Environment::wetness, snowCover), coming and going as the weather
     // does; and which site it is for -- arriving somewhere, it has been raining there all along.
     float m_surfaceWet = 0.0f;
@@ -2501,6 +2517,9 @@ private:
     // A server rack's drive bay worked (Phase 6; PredationGameRack.cpp): on the host; and the copy unit put in the shuttle.
     bool PerformRackInteraction(int control, uint8_t player);
     void PutCopyUnitInShuttle();
+    // Something the work wants, lying in its place in the shuttle's crate until it is taken.
+    void PutInCrate(ItemId item, size_t slot);
+    void LieInCrate(int pickup, size_t slot);
     // A plant's chain worked (Phase 6; PredationGamePlant.cpp): its filler, its pump, its valves -- on the host.
     bool PerformPlantInteraction(int control, uint8_t player);
     ItemId m_fuelItem = kInvalidItem;
@@ -2557,6 +2576,7 @@ private:
     Entity m_terminalFrame;
     Entity m_terminalScreen;
     bool m_terminalDirty = true;
+    bool m_terminalMine = false; // somebody here is at it: awake
     float m_terminalRedrawIn = 0.0f;
     glm::ivec2 m_terminalHover{-1, -1};
     // What the screens show turning, by what it is, made the first time it is looked at (PredationGamePictures.cpp).
@@ -2639,7 +2659,7 @@ private:
     uint16_t m_briefingFor = 0;
     Entity m_briefingScreens[2];
     TextureHandle m_briefingTextures[2];
-    float m_briefingDrawnAt = -10.0f;
+    std::array<float, 3> m_briefingDrawnAt{-10.0f, -10.0f, -10.0f}; // the two briefing screens, and the helm's
     // Snow, at a site, round whoever is looking; and sparks, chips and sprays where things happen.
     Weather m_weather;
     // The prints left walking over soft ground at a site (UpdateWorldSounds lays them with the steps).
@@ -2803,7 +2823,6 @@ private:
     // Which doors were moving last frame: a door that has just stopped has the lamps round it drawn once more.
     std::vector<bool> m_doorWasMoving;
     bool m_wayWasMoving = false;     // the ship's way in
-    float m_wayShadowWait = 0.0f;    // till the lamps round it are drawn again
     float m_lightClock = 0.0f;
     // The generated facility, between the test map and the lab.
     // The mission site: its buildings, the ground between and the rock round it, from a seed.

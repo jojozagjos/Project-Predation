@@ -3,7 +3,7 @@ $input v_ray
 #include <bgfx_shader.sh>
 
 uniform vec4 u_skyZenith;  // rgb; w = how thick the air is with the weather (0 to 1): the sun, the stars and the bodies dimmed behind it
-uniform vec4 u_skyHorizon; // rgb
+uniform vec4 u_skyHorizon; // rgb; w = how high the eye is over the air (0 down in it, 1 out of it)
 uniform vec4 u_skyGround;  // rgb; w = how far the land fades away at its rim (Environment::fogFromAmount)
 uniform vec4 u_skySun;     // xyz = direction towards the sun, w = how sharp the glow is
 uniform vec4 u_skySunColor; // rgb, w = how bright
@@ -30,6 +30,7 @@ uniform vec4 u_skyBolt;      // x = which way the bolt is (yaw), y = the sine of
 uniform mat4 u_skyStarTurn;  // a world direction into the stars' own (Environment::starTurn: the ship's attitude, out in space)
 uniform vec4 u_skyNebula;    // rgb = the system's nebula's colour, w = how much of it (its seed: u_skyRings.w)
 uniform vec4 u_skyTorch[4];   // the torch, as fs_mesh has it (u_lights[0..3]), its position from the eye; [1].w = how hazy the air is (0: no beam)
+uniform vec4 u_skyUp;         // xyz = which way is up (Environment::skyUp)
 uniform vec4 u_skyFog;        // rgb = the fog the ground fades into, as the meshes have it
 uniform vec4 u_skyOwnRings;   // xyz = the pole of the world underfoot, over the place; w = 1 when it has rings to see (their size: u_skyRings.xy)
 
@@ -150,8 +151,11 @@ void main()
 	// (Over the true horizon, which from any height over a world's ground lies under the level -- the more the higher, the world curving
 	// away: up from the level, the sliver between the two was the sky's colour under its horizon, a pale band all along the horizon
 	// over the land and the world past it, as if it were the edge of the map -- you, 2026-12-06.)
-	float up = ray.y + max(u_skyGrade.z, 0.0);
+	float level = dot(ray, u_skyUp.xyz);
+	float up = level + max(u_skyGrade.z, 0.0);
 	float height = pow(clamp(up, 0.0, 1.0), 0.45);
+	// High up the air is a band low over the horizon, a few degrees of it, and over that the dark of space.
+	height = mix(height, 1.0 - exp(-max(up, 0.0) * 26.0), smoothstep(0.2, 1.0, u_skyHorizon.w));
 	vec3 color = mix(u_skyHorizon.rgb, u_skyZenith.rgb, height);
 	// Below the horizon it turns towards the ground colour over a few degrees rather than at a line,
 	// because a hard edge there reads as a wall rather than as distance -- and not for the first few degrees under it, where
@@ -186,9 +190,10 @@ void main()
 	// as the light fades. None with the sun high, none in space; less through a storm's haze.
 	{
 		vec3 sunWay = normalize(u_skySun.xyz);
-		float sunLow = smoothstep(0.4, 0.04, sunWay.y) * smoothstep(-0.2, -0.01, sunWay.y);
-		vec2 flatRay = normalize(ray.xz + vec2_splat(1.0e-5));
-		vec2 flatSun = normalize(sunWay.xz + vec2_splat(1.0e-5));
+		float sunUp = dot(sunWay, u_skyUp.xyz);
+		float sunLow = smoothstep(0.4, 0.04, sunUp) * smoothstep(-0.2, -0.01, sunUp);
+		vec3 flatRay = normalize(ray - u_skyUp.xyz * level + vec3_splat(1.0e-5));
+		vec3 flatSun = normalize(sunWay - u_skyUp.xyz * sunUp + vec3_splat(1.0e-5));
 		float round = dot(flatRay, flatSun) * 0.5 + 0.5;
 		float band = exp(-max(up, 0.0) * 5.0) * smoothstep(-0.04, 0.0, up);
 		float glow = band * (pow(round, 5.0) * 1.0 + 0.08) + pow(toSun, 6.0) * 0.6;

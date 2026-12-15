@@ -179,6 +179,9 @@ public:
     // Live, because the graphics settings reach these and the player is meant to be able to see
     // what moving them does.
     ShadowSettings& Shadows() { return m_shadowSettings; }
+    // What the eye is being carried in, as it moves (nought: nothing, it stands in the world): the shadows round it go with that -- their
+    // maps drawn again every frame it has moved at all, and laid out from it.
+    void SetShadowAnchor(const glm::vec3& anchor) { m_shadowAnchor = anchor; }
     const ShadowSettings& Shadows() const { return m_shadowSettings; }
     bool ShadowsAvailable() const { return m_shadowsReady; }
 
@@ -235,6 +238,8 @@ private:
     bgfx::UniformHandle m_uFogColor = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFogFrom = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFarLand = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uFarColor = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uFarHaze = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uDeck = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFogParams = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uMist = BGFX_INVALID_HANDLE;       // Environment::mistTop, mistAmount
@@ -328,6 +333,7 @@ private:
     {
         glm::vec3 focus{0.0f};
         glm::vec3 direction{0.0f};
+        glm::vec3 anchor{0.0f};
         float distance = 0.0f;
         bool drawn = false;
     };
@@ -336,6 +342,7 @@ private:
     MapDrawn m_sunFarDrawn;
     MapDrawn m_skyDrawn;
     uint32_t m_shadowTurn = 0;
+    glm::vec3 m_shadowAnchor{0.0f};
 
     // Every light that could reach something this pass, packed as the shader wants it, and chosen from
     // for each surface in SubmitMesh.

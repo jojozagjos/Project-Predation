@@ -36,7 +36,7 @@ namespace
 // The screens: wide, as the wall they are on is, and drawn a few times a second.
 constexpr int kWide = 704;
 constexpr int kHigh = 243;
-constexpr float kRedrawEvery = 1.0f / 12.0f;
+constexpr std::array<float, 3> kRedrawEvery{1.0f / 25.0f, 1.0f / 25.0f, 0.25f}; // (the helm's is words)
 // Heard and subtitled within this of the screens.
 constexpr float kBriefingHeard = 30.0f;
 
@@ -393,7 +393,7 @@ void PredationGame::BuildBriefingScreens()
             renderer->castsShadow = false;
         }
     }
-    m_briefingDrawnAt = -10.0f;
+    m_briefingDrawnAt.fill(-10.0f);
 }
 
 void PredationGame::ClearOrders()
@@ -583,13 +583,27 @@ bool PredationGame::ScreensTurn()
 
 void PredationGame::DrawBriefingScreens()
 {
-    // Only while there is somebody to see them, and a few times a second.
-    if (m_screen != Screen::Playing || !m_briefingTextures[0].IsValid() || m_orderClock - m_briefingDrawnAt < kRedrawEvery / 3.0f ||
-        glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach || !ScreensTurn())
+    // Only while there is somebody to see them: the one longest due.
+    if (m_screen != Screen::Playing || !m_briefingTextures[0].IsValid() || glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach)
     {
         return;
     }
-    m_briefingDrawnAt = m_orderClock;
+    float most = 1.0f;
+    int turn = -1;
+    for (int i = 0; i < 3; ++i)
+    {
+        const float late = (m_orderClock - m_briefingDrawnAt[static_cast<size_t>(i)]) / kRedrawEvery[static_cast<size_t>(i)];
+        if (late >= most)
+        {
+            most = late;
+            turn = i;
+        }
+    }
+    if (turn < 0 || !ScreensTurn())
+    {
+        return;
+    }
+    m_briefingDrawnAt[static_cast<size_t>(turn)] = m_orderClock;
     const bool flash = std::fmod(m_orderClock, 1.0f) < 0.6f;
     const auto seconds = [](float s)
     {
@@ -610,8 +624,6 @@ void PredationGame::DrawBriefingScreens()
     const std::string planet = Upper(facts.title.planet);
     const std::string site = Upper(facts.title.site);
 
-    const int turn = m_briefingScreenNext;
-    m_briefingScreenNext = (m_briefingScreenNext + 1) % 3;
     if (turn == 2)
     {
         DrawHelmScreen(clock);

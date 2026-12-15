@@ -2,6 +2,7 @@
 
 #include "Engine/Animation/Skeleton.h"
 #include "Engine/Scene/Scene.h"
+#include "Game/Items/ItemAppearance.h"
 #include "Game/Player/PlayerTypes.h"
 #include "Game/Player/Ragdoll.h"
 #include "Game/Player/SuitAsset.h"
@@ -13,6 +14,7 @@
 
 #include <array>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -454,7 +456,7 @@ public:
 
         // Leaning to peek round cover: the torso tips this many times the camera's roll, bending most at the waist, so it carries
         // most of the way the eye goes out and the hips the little a planted leg can reach.
-        float leanBodyScale = 2.4f;
+        float leanBodyScale = 2.0f;
 
         // Presentation
         float responsiveness = 14.0f; // smoothing rate for posture changes
@@ -608,17 +610,19 @@ public:
     void SetWeaponPose(const WeaponPose& pose) { m_weaponPose = pose; }
     // Something that is not a weapon, carried in one hand. A rifle takes both hands and the whole
     // upper body; a medical kit is just held, which is a different pose and a much smaller one.
-    void SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::string& name, const MeshData& mesh,
-                     const Material& material);
+    void SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::string& name, const std::vector<ItemPart>& parts);
     void ClearHeldItem(Scene& scene);
     // Where in the hand a carried item sits. Live, so the editor can place it by eye and the game
     // reads the same numbers out of items.json.
-    // `hand` moves the hand itself: metres right, up and forward of where things are usually carried.
-    void SetHeldItemPlacement(const glm::vec3& offset, const glm::vec3& rotationDegrees, const glm::vec3& hand = glm::vec3(0.0f))
+    // `hand` moves the hand itself: metres right, up and forward of where things are usually carried. `support`: where the left
+    // palm closes on it, in the item's frame, if it takes both hands.
+    void SetHeldItemPlacement(const glm::vec3& offset, const glm::vec3& rotationDegrees, const glm::vec3& hand = glm::vec3(0.0f),
+                              const std::optional<glm::vec3>& support = std::nullopt)
     {
         m_heldItemOffset = offset;
         m_heldItemRotation = rotationDegrees;
         m_heldItemHand = hand;
+        m_heldItemSupport = support;
     }
     // Where a use has the item right now, on top of where it is carried: metres right, up and forward
     // of the view, and a turn in degrees. A medical kit brought to the chest, a card swiped, a flare
@@ -761,6 +765,7 @@ private:
     void UpdateClimbFades(const PlayerState& state, float dt);
     void UpdateArms(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics, float dt);
     // Poses the right arm to carry a held item and puts the item in the hand.
+    bool HoldingWithBoth() const;
     void UpdateHeldItem(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics,
                         float dt);
     // Both hands on the lip of the ledge for the pull, then released as the body comes over.
@@ -996,15 +1001,15 @@ private:
     // frame places the feet and hands outright instead of easing them in from wherever they were.
     bool m_placeLimbs = true;
     Ragdoll m_ragdoll;
-    Entity m_heldItemEntity;
+    std::vector<Entity> m_heldItemParts;
     // How the thing in the hand sits there, from its own definition. Nothing about a box says which
     // way up a flare goes, so each item carries its own and it is placed by eye in the editor.
     glm::vec3 m_heldItemOffset{0.0f};
+    std::optional<glm::vec3> m_heldItemSupport;
     glm::vec3 m_heldItemRotation{0.0f};
     glm::vec3 m_heldItemHand{0.0f};
     glm::vec3 m_heldItemMotionOffset{0.0f};
     glm::vec3 m_heldItemMotionTurn{0.0f};
-    MeshHandle m_heldItemMesh;
     bool m_hasHeldItem = false;
     Transform m_heldItemTransform;
     float m_gaitWeight = 0.0f;

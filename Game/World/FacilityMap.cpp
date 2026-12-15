@@ -11,6 +11,7 @@
 #include "Game/World/FacilityServices.h"
 #include "Game/World/Lettering.h"
 #include "Game/World/MapBuilder.h"
+#include "Game/World/PropKit.h"
 #include "Game/World/SiteScatter.h"
 #include "Game/World/Surfaces.h"
 
@@ -20,9 +21,11 @@
 #include <glm/gtx/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <vector>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <tuple>
 #include <cctype>
 #include <cstdio>
@@ -87,8 +90,51 @@ constexpr float kFlight = static_cast<float>(FacilityMap::kSteps) * FacilityMap:
 // kept to its own room or corridor by its box -- LevelLights::Bound -- and nothing here casts a lamp's shadow.)
 constexpr float kCeilingLampRange = 6.5f;
 constexpr float kEmergencyLampRange = 5.0f;
-// The cabinet supplies are left on.
-constexpr glm::vec3 kCabinet{0.9f, 0.85f, 0.45f};
+// What things are left on to be found (PropKit, clutter.py: supplies), against a wall: what of it is solid, and the spots on it, at
+// its tops and shelves, from its foot's middle with its front towards -z.
+struct Stand
+{
+    const char* model;
+    std::vector<std::pair<glm::vec3, glm::vec3>> solid;
+    std::vector<glm::vec3> spots;
+};
+constexpr float kStandDepth = 0.45f;
+const std::array<Stand, 4> kStands = {{
+    {"supply_cupboard",
+     {{{-0.44f, 0.0f, -0.21f}, {0.0f, 0.86f, 0.22f}}, {{0.0f, 0.0f, -0.16f}, {0.424f, 0.452f, 0.22f}}, {{0.0f, 0.84f, -0.22f}, {0.44f, 0.86f, 0.22f}}, {{0.424f, 0.0f, -0.2f}, {0.44f, 0.84f, 0.22f}}},
+     {{0.2f, 0.452f, 0.02f}, {-0.22f, 0.86f, 0.0f}, {0.18f, 0.86f, 0.02f}}},
+    {"supply_table",
+     {{{-0.44f, 0.712f, -0.22f}, {0.44f, 0.74f, 0.22f}}, {{-0.44f, 0.0f, -0.2f}, {-0.36f, 0.712f, 0.2f}}, {{0.36f, 0.0f, -0.2f}, {0.44f, 0.712f, 0.2f}}},
+     {{-0.25f, 0.74f, 0.0f}, {0.04f, 0.74f, 0.04f}}},
+    {"supply_chest",
+     {{{-0.4f, 0.0f, -0.2f}, {0.4f, 0.82f, 0.22f}}, {{-0.4f, 0.66f, -0.41f}, {0.4f, 0.76f, -0.2f}}},
+     {{-0.2f, 0.82f, 0.02f}, {0.18f, 0.82f, 0.04f}}},
+    {"supply_rack",
+     {{{-0.44f, 0.0f, -0.21f}, {0.44f, 0.144f, 0.21f}}, {{-0.44f, 0.586f, -0.21f}, {0.44f, 0.624f, 0.21f}}, {{-0.44f, 1.026f, -0.21f}, {0.44f, 1.064f, 0.21f}}, {{-0.44f, 1.506f, -0.21f}, {0.44f, 1.544f, 0.21f}}},
+     {{0.14f, 0.624f, -0.02f}, {-0.2f, 1.064f, -0.02f}, {0.25f, 1.544f, 0.0f}}},
+}};
+
+// Which of them a room has: an office's table or cupboard, a workshop's chest, a store's rack.
+const Stand& StandFor(FacilityLayout::Purpose purpose, uint32_t roll)
+{
+    using P = FacilityLayout::Purpose;
+    const bool second = ((roll >> 16) & 1u) != 0u;
+    switch (purpose)
+    {
+    case P::Workshop:
+    case P::Plant:
+    case P::PumpRoom: return kStands[second ? 3 : 2];
+    case P::Store:
+    case P::Warehouse:
+    case P::DiveLocker:
+    case P::Servers: return kStands[second ? 0 : 3];
+    case P::Lobby:
+    case P::Office:
+    case P::Quarters:
+    case P::Mess: return kStands[second ? 0 : 1];
+    default: return kStands[second ? 3 : 0];
+    }
+}
 constexpr float kLockerDepth = 0.88f;
 constexpr float kAmmoCrateDepth = 0.46f;
 
@@ -99,10 +145,6 @@ const Material kWallMaterial = Material::Diffuse({0.42f, 0.44f, 0.42f}, 0.9f);
 const Material kDuctMaterial = Material::Metal({0.58f, 0.6f, 0.61f}, 0.55f);
 const Material kStairMaterial = Material::Diffuse({0.34f, 0.33f, 0.31f}, 0.85f);
 const Material kPillarMaterial = Material::Diffuse({0.36f, 0.36f, 0.35f}, 0.9f);
-const Material kShelfMaterial = Material::Metal({0.30f, 0.33f, 0.36f}, 0.55f);
-const Material kBenchMaterial = Material::Diffuse({0.28f, 0.27f, 0.25f}, 0.8f);
-const Material kCrateMaterial = Material::Diffuse({0.38f, 0.30f, 0.22f}, 0.85f);
-const Material kCabinetMaterial = Material::Metal({0.26f, 0.31f, 0.28f}, 0.6f);
 // The outside: weathered panels, darker than anything inside.
 const Material kCladdingMaterial = Material::Diffuse({0.24f, 0.25f, 0.25f}, 0.85f);
 // A way out's threshold: worn tread plate, not the cladding (whose ribs, seen from above, read as flicker).
@@ -117,8 +159,16 @@ const Material kWoodMaterial = Material::Diffuse({0.42f, 0.3f, 0.2f}, 0.6f);
 const Material kCardboardMaterial = Material::Diffuse({0.55f, 0.42f, 0.27f}, 0.9f);
 const Material kFabricMaterial = Material::Diffuse({0.2f, 0.26f, 0.32f}, 0.95f);
 const Material kBeddingMaterial = Material::Diffuse({0.7f, 0.7f, 0.68f}, 0.95f);
-const Material kSteelMaterial = Material::Metal({0.55f, 0.56f, 0.57f}, 0.4f);
-const Material kDarkSteelMaterial = Material::Metal({0.2f, 0.21f, 0.22f}, 0.45f);
+// Part metal: bare metal only gives back what is round it, and by a torch in a dark building that is black.
+Material PartMetal(const glm::vec3& colour, float metallic, float roughness)
+{
+    Material made = Material::Metal(colour, roughness);
+    made.metallic = metallic;
+    return made;
+}
+const Material kSteelMaterial = PartMetal({0.55f, 0.56f, 0.57f}, 0.6f, 0.4f);
+const Material kDarkSteelMaterial = PartMetal({0.2f, 0.21f, 0.22f}, 0.35f, 0.45f);
+const Material kEnamelMaterial = Material::Diffuse({0.7f, 0.7f, 0.69f}, 0.45f);
 const Material kPaintMaterial = Material::Diffuse({0.75f, 0.42f, 0.1f}, 0.55f);
 const Material kPlasticMaterial = Material::Diffuse({0.72f, 0.72f, 0.7f}, 0.45f);
 const Material kDarkPlasticMaterial = Material::Diffuse({0.08f, 0.085f, 0.09f}, 0.4f);
@@ -287,9 +337,195 @@ bool LiftDoor(const FacilityLayout& layout, const FacilityLayout::Door& door)
     return false;
 }
 
+uint32_t Mix(uint32_t a, uint32_t b)
+{
+    uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u + (a << 6) + (a >> 2));
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    return h;
+}
+
+// How big a hall's catwalk is (Catwalk).
+namespace CatwalkSize
+{
+constexpr float kDeck = 1.2f;    // out from the wall, along it
+constexpr float kLanding = 2.2f; // out from the wall, at the ladder's end
+constexpr float kLandingLong = 2.1f;
+constexpr float kHoleFrom = 0.45f;
+constexpr float kHoleTo = 1.65f;
+constexpr float kHoleOut = 1.11f;
+constexpr float kThick = 0.08f;
+} // namespace CatwalkSize
+
+// Where one runs: where along its wall it starts, which way it runs, which way is out into the room, how long it is, the cell its
+// ladder stands in and the one through the wall from it; and the doorway onto it from the corridor of the floor over, if there is one
+// (its middle so far along, and the cell on the low side of the wall it is in).
+struct CatwalkRun
+{
+    glm::vec2 start{0.0f};
+    glm::vec2 along{0.0f};
+    glm::vec2 into{0.0f};
+    float length = 0.0f;
+    glm::ivec2 ladderCell{0};
+    glm::ivec2 beyond{0};
+    float door = -1.0f;
+    glm::ivec2 doorCell{0};
+};
+
+// The wall of a hall its catwalk runs along (none: no room for one).
+std::optional<CatwalkRun> FindCatwalk(const FacilityLayout& layout, size_t index)
+{
+    const FacilityLayout::Room& room = layout.rooms[index];
+    const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
+    if (!room.tall || std::max(size.x, size.y) < 3)
+    {
+        return std::nullopt;
+    }
+    using namespace CatwalkSize;
+    // The walls it could run along -- the long ones, each from either end.
+    std::vector<CatwalkRun> runs;
+    const bool alongX = size.x >= size.y;
+    const glm::vec2 lo{WorldX(room.min.x) + kHalfWall + 0.01f, WorldZ(room.min.y) + kHalfWall + 0.01f};
+    const glm::vec2 hi{WorldX(room.max.x + 1) - kHalfWall - 0.01f, WorldZ(room.max.y + 1) - kHalfWall - 0.01f};
+    for (const int side : {0, 1})
+    {
+        for (const int end : {0, 1})
+        {
+            CatwalkRun run;
+            if (alongX)
+            {
+                run.start = {end == 0 ? lo.x : hi.x, side == 0 ? lo.y : hi.y};
+                run.along = {end == 0 ? 1.0f : -1.0f, 0.0f};
+                run.into = {0.0f, side == 0 ? 1.0f : -1.0f};
+                run.length = hi.x - lo.x;
+                run.ladderCell = {end == 0 ? room.min.x : room.max.x, side == 0 ? room.min.y : room.max.y};
+                run.beyond = run.ladderCell + glm::ivec2(0, side == 0 ? -1 : 1);
+            }
+            else
+            {
+                run.start = {side == 0 ? lo.x : hi.x, end == 0 ? lo.y : hi.y};
+                run.along = {0.0f, end == 0 ? 1.0f : -1.0f};
+                run.into = {side == 0 ? 1.0f : -1.0f, 0.0f};
+                run.length = hi.y - lo.y;
+                run.ladderCell = {side == 0 ? room.min.x : room.max.x, end == 0 ? room.min.y : room.max.y};
+                run.beyond = run.ladderCell + glm::ivec2(side == 0 ? -1 : 1, 0);
+            }
+            runs.push_back(run);
+        }
+    }
+    const auto at = [](const CatwalkRun& run, float a, float d) { return run.start + run.along * a + run.into * d; };
+    // Clear at the ladder's end: no doorway, vent or way out within reach of the ladder or the landing's posts; not an outside wall
+    // (its windows); nothing standing there.
+    const auto clear = [&](const CatwalkRun& run)
+    {
+        const glm::vec2 foot = at(run, (kHoleFrom + kHoleTo) * 0.5f, 0.0f);
+        const glm::vec2 post = at(run, kLandingLong - 0.06f, kLanding - 0.06f);
+        const auto near = [&](glm::vec2 p, float reach) { return glm::distance(p, foot) < reach || glm::distance(p, post) < reach * 0.7f; };
+        if (run.beyond.x < 0 || run.beyond.y < 0 || run.beyond.x >= layout.width || run.beyond.y >= layout.depth ||
+            layout.At(room.floor, run.beyond.x, run.beyond.y) == FacilityLayout::Cell::Outside)
+        {
+            return false;
+        }
+        for (const FacilityLayout::Door& door : layout.doors)
+        {
+            const glm::vec3 w = FacilityMap::ToWorld(door.floor, glm::vec2(door.cell) + glm::vec2(0.5f) + (door.side == 0 ? glm::vec2(0.5f, 0.0f) : glm::vec2(0.0f, 0.5f)));
+            if (door.floor == room.floor && near({w.x, w.z}, 2.2f))
+            {
+                return false;
+            }
+        }
+        for (const FacilityLayout::Exit& exit : layout.exits)
+        {
+            const glm::vec3 w = FacilityMap::ToWorld(layout.ground, glm::vec2(exit.cell) + glm::vec2(0.5f));
+            if (room.floor == layout.ground && near({w.x, w.z}, 2.6f))
+            {
+                return false;
+            }
+        }
+        for (const FacilityLayout::Duct& duct : layout.ducts)
+        {
+            for (const FacilityLayout::Mouth& mouth : duct.mouths)
+            {
+                const glm::vec3 w = FacilityMap::ToWorld(duct.floor, (glm::vec2(mouth.open) + glm::vec2(mouth.duct)) * 0.5f + glm::vec2(0.5f));
+                if (duct.floor == room.floor && near({w.x, w.z}, 2.2f))
+                {
+                    return false;
+                }
+            }
+        }
+        for (const FacilityLayout::Fitted& fitted : layout.fittings)
+        {
+            const glm::vec3 w = FacilityMap::ToWorld(fitted.floor, fitted.at);
+            if (fitted.floor == room.floor && near({w.x, w.z}, 2.0f))
+            {
+                return false;
+            }
+        }
+        for (const FacilityLayout::Placed& thing : layout.things)
+        {
+            const glm::vec3 w = FacilityMap::ToWorld(thing.floor, thing.at);
+            if (thing.floor == room.floor && near({w.x, w.z}, 1.6f))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    const size_t first = Mix(layout.seed, static_cast<uint32_t>(index) * 7u + 3u) % runs.size();
+    for (size_t k = 0; k < runs.size(); ++k)
+    {
+        CatwalkRun& run = runs[(first + k) % runs.size()];
+        if (!clear(run))
+        {
+            continue;
+        }
+        // And a doorway onto it from the corridor of the floor over, where one runs past its wall: past the landing and short of its
+        // end, with nothing on that wall there.
+        const int up = room.floor + 1;
+        const glm::ivec2 along{static_cast<int>(run.along.x), static_cast<int>(run.along.y)};
+        const int cells = alongX ? size.x : size.y;
+        for (int i = cells - 1; i >= 1; --i)
+        {
+            const glm::ivec2 in = run.ladderCell + along * i;
+            const glm::ivec2 past = run.beyond + along * i;
+            const float a = (static_cast<float>(i) + 0.5f) * kCell - kHalfWall - 0.01f;
+            if (a < kLandingLong + kDoorWidth * 0.5f + 0.2f || layout.At(up, past.x, past.y) != FacilityLayout::Cell::Corridor ||
+                layout.At(up, in.x, in.y) != FacilityLayout::Cell::Void)
+            {
+                continue;
+            }
+            const auto there = [&](int floor, glm::vec2 p) { return floor == up && glm::ivec2(glm::floor(p)) == past; };
+            if (std::any_of(layout.things.begin(), layout.things.end(), [&](const FacilityLayout::Placed& thing) { return there(thing.floor, thing.at); }) ||
+                std::any_of(layout.fittings.begin(), layout.fittings.end(), [&](const FacilityLayout::Fitted& fitted) { return there(fitted.floor, fitted.at); }))
+            {
+                continue;
+            }
+            run.door = a;
+            run.doorCell = glm::min(in, past);
+            break;
+        }
+        return run;
+    }
+    return std::nullopt;
+}
+
 Openings FindOpenings(const FacilityLayout& layout)
 {
     Openings openings;
+    // The windows inside, and the doorways onto the halls' catwalks.
+    for (const FacilityLayout::Window& window : layout.windows)
+    {
+        openings[{window.floor, window.cell.x, window.cell.y, window.side}] =
+            Opening{FacilityLayout::Window::kWide, FacilityLayout::Window::kHigh, FacilityLayout::Window::kLow};
+    }
+    for (size_t r = 0; r < layout.rooms.size(); ++r)
+    {
+        if (const std::optional<CatwalkRun> run = FindCatwalk(layout, r); run && run->door > 0.0f)
+        {
+            openings[{layout.rooms[r].floor + 1, run->doorCell.x, run->doorCell.y, run->along.x != 0.0f ? 1 : 0}] = Opening{kDoorWidth, kDoorHeight};
+        }
+    }
     for (const FacilityLayout::Door& door : layout.doors)
     {
         const bool stairs = door.room < 0;
@@ -1114,15 +1350,6 @@ glm::vec3 AgainstWall(const FacilityLayout& layout, const FacilityLayout::Placed
     return {at.x, Base(thing.floor), at.y};
 }
 
-uint32_t Mix(uint32_t a, uint32_t b)
-{
-    uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u + (a << 6) + (a >> 2));
-    h ^= h >> 15;
-    h *= 0x2C1B3C6Du;
-    h ^= h >> 12;
-    return h;
-}
-
 // What is left in a cabinet: mostly light, sometimes something to patch yourself up with.
 const char* SupplyItem(uint32_t roll)
 {
@@ -1157,51 +1384,39 @@ void Things(const FacilityLayout& layout, Blueprint& out)
         case FacilityLayout::Thing::Supplies:
         case FacilityLayout::Thing::Keycard:
         {
-            const glm::vec3 at = AgainstWall(layout, thing, kCabinet.z);
-            AddPiece(out, Kind::Cabinet, at, kCabinet, thing.yaw);
-            const glm::vec3 top = at + glm::vec3(0.0f, kCabinet.y, 0.0f);
+            const glm::vec3 at = AgainstWall(layout, thing, kStandDepth);
+            const glm::ivec2 cell(glm::floor(thing.at));
+            const int room = layout.RoomAt(thing.floor, cell.x, cell.y);
+            const Stand& stand = StandFor(room >= 0 ? layout.rooms[static_cast<size_t>(room)].purpose : FacilityLayout::Purpose::None, roll);
+            const glm::quat turn = glm::angleAxis(thing.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+            FacilityMap::Dressing model;
+            model.form = FacilityMap::Dressing::Form::Model;
+            model.kind = Kind::Furniture;
+            model.centre = at;
+            model.size = glm::vec3(1.0f);
+            model.rotation = turn;
+            model.text = stand.model;
+            out.furnishing.push_back(model);
+            for (const auto& [lo, hi] : stand.solid)
+            {
+                AddPiece(out, Kind::Furniture, at + turn * glm::vec3((lo.x + hi.x) * 0.5f, lo.y, (lo.z + hi.z) * 0.5f), hi - lo, thing.yaw);
+            }
+            const size_t first = (roll >> 12) % stand.spots.size();
             if (thing.thing == FacilityLayout::Thing::Keycard)
             {
-                out.placements.items.push_back({"keycard", 1, top});
+                out.placements.items.push_back({"keycard", 1, at + turn * stand.spots[first]});
                 break;
             }
-            // Along the top, from one end to the other.
-            const glm::vec3 right{std::cos(thing.yaw), 0.0f, -std::sin(thing.yaw)};
             const int count = 1 + static_cast<int>((roll >> 8) % 2);
             for (int k = 0; k < count; ++k)
             {
-                const float offset = count == 1 ? 0.0f : (k == 0 ? -0.22f : 0.22f);
-                out.placements.items.push_back({SupplyItem(Mix(roll, static_cast<uint32_t>(k))), 1, top + right * offset});
+                out.placements.items.push_back({SupplyItem(Mix(roll, static_cast<uint32_t>(k))), 1, at + turn * stand.spots[(first + static_cast<size_t>(k)) % stand.spots.size()]});
             }
             break;
         }
-        case FacilityLayout::Thing::Shelf:
-            AddPiece(out, Kind::Shelf, AgainstWall(layout, thing, thing.size.y), {thing.size.x, thing.height, thing.size.y}, thing.yaw);
-            break;
-        case FacilityLayout::Thing::Bench:
-            AddPiece(out, Kind::Bench, AgainstWall(layout, thing, thing.size.y), {thing.size.x, thing.height, thing.size.y}, thing.yaw);
-            break;
         case FacilityLayout::Thing::Pillar:
             AddPiece(out, Kind::Pillar, FacilityMap::ToWorld(thing.floor, thing.at), {thing.size.x, thing.height, thing.size.y}, 0.0f);
             break;
-        case FacilityLayout::Thing::Crate:
-        {
-            // (A crate floats, in the water standing in a flooded building: as FacilityFurniture's light things do, a third of it
-            // under, drifted a little -- or pressed up under the ceiling.)
-            glm::vec3 at = FacilityMap::ToWorld(thing.floor, thing.at);
-            if (layout.flooded >= thing.floor)
-            {
-                const float water = static_cast<float>(layout.flooded - thing.floor) * FacilityLayout::kStorey + layout.floodDepth;
-                const float bottom = std::min(water - thing.height * 0.35f, FacilityLayout::kClearHeight - 0.03f - thing.height);
-                if (bottom > 0.03f)
-                {
-                    const float drift = static_cast<float>((static_cast<uint32_t>(i) * 2654435761u >> 8) & 0xFFu) / 255.0f;
-                    at += glm::vec3(std::cos(drift * 6.283f) * 0.25f, bottom, std::sin(drift * 6.283f) * 0.25f);
-                }
-            }
-            AddPiece(out, Kind::Crate, at, {thing.size.x, thing.height, thing.size.y}, thing.yaw);
-            break;
-        }
         case FacilityLayout::Thing::Breaker:
             break; // something to use, not part of the building: the mission puts it up (MissionProps)
         }
@@ -1589,6 +1804,18 @@ void Doors(const FacilityLayout& layout, Blueprint& out)
             }
         }
         out.placements.doors.push_back(placed);
+        // Its frame, the stop on the side it does not open to.
+        {
+            const glm::vec3 along{std::cos(placed.closedYaw), 0.0f, -std::sin(placed.closedYaw)};
+            const bool towards = placed.openYaw < placed.closedYaw; // swung to its own +z
+            FacilityMap::Dressing frame;
+            frame.form = FacilityMap::Dressing::Form::Model;
+            frame.kind = Kind::Furniture;
+            frame.text = towards ? "door_frame" : "door_frame_left";
+            frame.centre = placed.hinge + along * (kPanelWidth * 0.5f) - glm::vec3(0.0f, 0.01f, 0.0f);
+            frame.rotation = glm::angleAxis(placed.closedYaw + (towards ? 0.0f : glm::pi<float>()), glm::vec3(0.0f, 1.0f, 0.0f));
+            out.furnishing.push_back(frame);
+        }
         // (A clean room's: an airlock built into it from its door.)
         if (door.room >= 0 && layout.rooms[static_cast<size_t>(door.room)].clean)
         {
@@ -1897,17 +2124,16 @@ const Material& MaterialOf(Kind kind)
         {Kind::Floor, &kFloorMaterial, "facility_floor", 3.0f, 0.3f},     {Kind::Ceiling, &kCeilingMaterial, "facility_ceiling", 3.0f, 0.3f},
         {Kind::Wall, &kWallMaterial, "facility_wall", 3.0f, 0.3f},        {Kind::Fill, &kWallMaterial, "facility_wall", 3.0f, 0.3f},
         {Kind::Duct, &kDuctMaterial, "pipe_steel", 1.2f, 0.35f},          {Kind::Pillar, &kPillarMaterial, "concrete_slab", 3.0f, 0.3f},
-        {Kind::Shelf, &kShelfMaterial, "gun_metal", 1.0f, 0.2f},        {Kind::Bench, &kBenchMaterial, "worktop", 1.0f, 0.3f},
-        {Kind::Crate, &kCrateMaterial, "cargo_crate", 1.5f, 0.3f},        {Kind::Cabinet, &kCabinetMaterial, "locker_metal", 1.5f, 0.2f},
+        {Kind::Enamel, &kEnamelMaterial, "helmet_composite", 0.8f, 0.0f},
         {Kind::Cladding, &kCladdingMaterial, "building_cladding", 4.0f, 0.2f}, {Kind::Sill, &kSillMaterial, "facility_stairs", 1.0f, 0.4f},
         {Kind::Foundation, &kFoundationMaterial, "concrete_slab", 3.0f, 0.3f},
         {Kind::Rock, &kRockMaterial, "rock_cliff", 4.0f, 0.55f},        {Kind::RockFloor, &kRockFloorMaterial, "rock_ground", 3.0f, 0.55f},
         {Kind::Earth, &kEarthMaterial, "grass_dirt", 3.0f, 0.5f},
         {Kind::Wood, &kWoodMaterial, "tabletop", 1.2f, 0.45f},          {Kind::Cardboard, &kCardboardMaterial, "facility_ceiling", 0.6f, 0.0f},
         {Kind::Fabric, &kFabricMaterial, "fabric_cushion", 0.8f, 0.3f},  {Kind::Bedding, &kBeddingMaterial, "fabric_cushion", 0.8f, 0.15f},
-        {Kind::Steel, &kSteelMaterial, "gun_metal", 1.0f, 0.2f},       {Kind::DarkSteel, &kDarkSteelMaterial, "gun_metal", 1.0f, 0.2f},
-        {Kind::Paint, &kPaintMaterial, "gun_metal", 1.0f, 0.05f},     {Kind::Plastic, &kPlasticMaterial, "console_casing", 1.0f, 0.15f},
-        {Kind::DarkPlastic, &kDarkPlasticMaterial, "weapon_polymer", 1.0f, 0.2f}, {Kind::Porcelain, &kPorcelainMaterial, "worktop", 1.0f, 0.05f},
+        {Kind::Steel, &kSteelMaterial, "pipe_steel", 1.0f, 0.1f},       {Kind::DarkSteel, &kDarkSteelMaterial, "pipe_steel", 1.0f, 0.1f},
+        {Kind::Paint, &kPaintMaterial, "helmet_composite", 0.8f, 0.0f},     {Kind::Plastic, &kPlasticMaterial, "tabletop", 1.0f, 0.0f},
+        {Kind::DarkPlastic, &kDarkPlasticMaterial, "weapon_polymer", 1.0f, 0.2f}, {Kind::Porcelain, &kPorcelainMaterial, "tabletop", 1.0f, 0.0f},
     };
     static std::vector<Material> laid;
     if (laid.empty())
@@ -1937,9 +2163,9 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
     switch (kind)
     {
     case Kind::Cladding: made = Surfaces::Apply(Material::Diffuse(look.cladding, 0.85f), look.surface, 4.0f, 0.2f); break;
-    case Kind::Trim: made = Surfaces::ApplyWorn(Material::Diffuse(look.trim, 0.6f), "painted_metal", 2.0f, 0.35f); break;
-    case Kind::Accent: made = Surfaces::ApplyWorn(Material::Diffuse(look.accent, 0.55f), "painted_metal", 2.0f, 0.4f); break;
-    case Kind::Kit: made = Surfaces::ApplyWorn(Material::Diffuse({0.5f, 0.51f, 0.5f}, 0.6f), "painted_metal", 2.0f, 0.45f); break;
+    case Kind::Trim: made = Surfaces::Apply(Material::Diffuse(look.trim, 0.6f), "helmet_composite", 0.8f, 0.0f); break;
+    case Kind::Accent: made = Surfaces::Apply(Material::Diffuse(look.accent, 0.55f), "helmet_composite", 0.8f, 0.0f); break;
+    case Kind::Kit: made = Surfaces::Apply(Material::Diffuse({0.5f, 0.51f, 0.5f}, 0.6f), "helmet_composite", 0.8f, 0.0f); break;
     case Kind::Roofing: made = Surfaces::Apply(Material::Diffuse({0.15f, 0.15f, 0.15f}, 0.95f), "asphalt", 3.0f, 0.3f); break;
     case Kind::Glazing:
         // Dark, and smooth enough to give back the sky; hardly wet or snowed on, upright as it is.
@@ -1972,10 +2198,6 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
         made = Material::Diffuse({0.82f, 0.81f, 0.76f}, 0.9f);
         made.weathering = 0.5f;
         return made;
-    case Kind::Soot:
-        made = Material::Diffuse({0.03f, 0.028f, 0.026f}, 1.0f);
-        made.weathering = 0.6f;
-        return made;
     case Kind::Leaf:
         // Leaves as the land's are: cards of the foliage picture, cut out by it, each tinted on its own corners.
         made = Material::Diffuse(glm::vec3(1.0f), 0.7f);
@@ -1989,9 +2211,7 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
         return made;
     case Kind::Rubble: made = Surfaces::Apply(Material::Diffuse({0.45f, 0.44f, 0.42f}, 0.95f), "concrete_slab", 1.0f, 0.3f); break;
     case Kind::ExitSign:
-        // Lit from behind, green: always on, on its own battery.
-        made = Material::Diffuse({0.05f, 0.35f, 0.12f}, 0.4f);
-        made.emissive = {0.08f, 0.9f, 0.3f};
+        made = Material::Diffuse({0.04f, 0.26f, 0.1f}, 0.5f);
         made.weathering = 0.0f;
         return made;
     default: return MaterialOf(kind);
@@ -2016,14 +2236,6 @@ const char* NameOf(Kind kind)
         return "facility_duct";
     case Kind::Pillar:
         return "facility_pillar";
-    case Kind::Shelf:
-        return "facility_shelf";
-    case Kind::Bench:
-        return "facility_bench";
-    case Kind::Crate:
-        return "facility_crate";
-    case Kind::Cabinet:
-        return "facility_cabinet";
     case Kind::Fill:
         return "facility_stair_fill";
     case Kind::Sill:
@@ -2353,133 +2565,15 @@ void LadderWell(const FacilityLayout::Stairwell& well, Blueprint& out)
 void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
 {
     using Form = FacilityMap::Dressing::Form;
-    const FacilityLayout::Room& room = layout.rooms[index];
-    const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
-    if (!room.tall || std::max(size.x, size.y) < 3)
+    const std::optional<CatwalkRun> chosen = FindCatwalk(layout, index);
+    if (!chosen)
     {
         return;
     }
-    constexpr float kDeck = 1.2f;    // out from the wall, along it
-    constexpr float kLanding = 2.2f; // out from the wall, at the ladder's end
-    constexpr float kLandingLong = 2.1f;
-    constexpr float kHoleFrom = 0.45f;
-    constexpr float kHoleTo = 1.65f;
-    constexpr float kHoleOut = 1.11f;
-    constexpr float kThick = 0.08f;
-    const float base = Base(room.floor);
-    // The walls it could run along -- the long ones, each from either end: where along it starts, which way it runs, which way
-    // is out into the room, how long it is, and the cell the ladder stands in and the one through the wall from it.
-    struct Run
-    {
-        glm::vec2 start;
-        glm::vec2 along;
-        glm::vec2 into;
-        float length;
-        glm::ivec2 ladderCell;
-        glm::ivec2 beyond;
-    };
-    std::vector<Run> runs;
-    const bool alongX = size.x >= size.y;
-    const glm::vec2 lo{WorldX(room.min.x) + kHalfWall + 0.01f, WorldZ(room.min.y) + kHalfWall + 0.01f};
-    const glm::vec2 hi{WorldX(room.max.x + 1) - kHalfWall - 0.01f, WorldZ(room.max.y + 1) - kHalfWall - 0.01f};
-    for (const int side : {0, 1})
-    {
-        for (const int end : {0, 1})
-        {
-            Run run;
-            if (alongX)
-            {
-                run.start = {end == 0 ? lo.x : hi.x, side == 0 ? lo.y : hi.y};
-                run.along = {end == 0 ? 1.0f : -1.0f, 0.0f};
-                run.into = {0.0f, side == 0 ? 1.0f : -1.0f};
-                run.length = hi.x - lo.x;
-                run.ladderCell = {end == 0 ? room.min.x : room.max.x, side == 0 ? room.min.y : room.max.y};
-                run.beyond = run.ladderCell + glm::ivec2(0, side == 0 ? -1 : 1);
-            }
-            else
-            {
-                run.start = {side == 0 ? lo.x : hi.x, end == 0 ? lo.y : hi.y};
-                run.along = {0.0f, end == 0 ? 1.0f : -1.0f};
-                run.into = {side == 0 ? 1.0f : -1.0f, 0.0f};
-                run.length = hi.y - lo.y;
-                run.ladderCell = {side == 0 ? room.min.x : room.max.x, end == 0 ? room.min.y : room.max.y};
-                run.beyond = run.ladderCell + glm::ivec2(side == 0 ? -1 : 1, 0);
-            }
-            runs.push_back(run);
-        }
-    }
-    const auto at = [](const Run& run, float a, float d) { return run.start + run.along * a + run.into * d; };
-    // Clear at the ladder's end: no doorway, vent or way out within reach of the ladder or the landing's posts; not an outside wall
-    // (its windows); nothing standing there.
-    const auto clear = [&](const Run& run)
-    {
-        const glm::vec2 foot = at(run, (kHoleFrom + kHoleTo) * 0.5f, 0.0f);
-        const glm::vec2 post = at(run, kLandingLong - 0.06f, kLanding - 0.06f);
-        const auto near = [&](glm::vec2 p, float reach) { return glm::distance(p, foot) < reach || glm::distance(p, post) < reach * 0.7f; };
-        if (run.beyond.x < 0 || run.beyond.y < 0 || run.beyond.x >= layout.width || run.beyond.y >= layout.depth ||
-            layout.At(room.floor, run.beyond.x, run.beyond.y) == FacilityLayout::Cell::Outside)
-        {
-            return false;
-        }
-        for (const FacilityLayout::Door& door : layout.doors)
-        {
-            const glm::vec3 w = FacilityMap::ToWorld(door.floor, glm::vec2(door.cell) + glm::vec2(0.5f) + (door.side == 0 ? glm::vec2(0.5f, 0.0f) : glm::vec2(0.0f, 0.5f)));
-            if (door.floor == room.floor && near({w.x, w.z}, 2.2f))
-            {
-                return false;
-            }
-        }
-        for (const FacilityLayout::Exit& exit : layout.exits)
-        {
-            const glm::vec3 w = FacilityMap::ToWorld(layout.ground, glm::vec2(exit.cell) + glm::vec2(0.5f));
-            if (room.floor == layout.ground && near({w.x, w.z}, 2.6f))
-            {
-                return false;
-            }
-        }
-        for (const FacilityLayout::Duct& duct : layout.ducts)
-        {
-            for (const FacilityLayout::Mouth& mouth : duct.mouths)
-            {
-                const glm::vec3 w = FacilityMap::ToWorld(duct.floor, (glm::vec2(mouth.open) + glm::vec2(mouth.duct)) * 0.5f + glm::vec2(0.5f));
-                if (duct.floor == room.floor && near({w.x, w.z}, 2.2f))
-                {
-                    return false;
-                }
-            }
-        }
-        for (const FacilityLayout::Fitted& fitted : layout.fittings)
-        {
-            const glm::vec3 w = FacilityMap::ToWorld(fitted.floor, fitted.at);
-            if (fitted.floor == room.floor && near({w.x, w.z}, 2.0f))
-            {
-                return false;
-            }
-        }
-        for (const FacilityLayout::Placed& thing : layout.things)
-        {
-            const glm::vec3 w = FacilityMap::ToWorld(thing.floor, thing.at);
-            if (thing.floor == room.floor && near({w.x, w.z}, 1.6f))
-            {
-                return false;
-            }
-        }
-        return true;
-    };
-    const size_t first = Mix(layout.seed, static_cast<uint32_t>(index) * 7u + 3u) % runs.size();
-    const Run* chosen = nullptr;
-    for (size_t k = 0; k < runs.size() && chosen == nullptr; ++k)
-    {
-        if (clear(runs[(first + k) % runs.size()]))
-        {
-            chosen = &runs[(first + k) % runs.size()];
-        }
-    }
-    if (chosen == nullptr)
-    {
-        return;
-    }
-    const Run& run = *chosen;
+    using namespace CatwalkSize;
+    const float base = Base(layout.rooms[index].floor);
+    const auto at = [](const CatwalkRun& from, float a, float d) { return from.start + from.along * a + from.into * d; };
+    const CatwalkRun& run = *chosen;
 
     // In its own terms: a along the wall from its start, y up from the hall's floor, d out from the wall -- every box square to the
     // building, the wall running along x or z.
@@ -2542,6 +2636,21 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
     plate(kHoleTo, kLandingLong, 0.0f, kLanding);
     plate(kHoleFrom, kHoleTo, kHoleOut, kLanding);
     plate(kLandingLong, run.length, 0.0f, kDeck);
+    // Through the doorway onto it, from the corridor's floor: a steel threshold over the wall's thickness, and a frame.
+    // (The threshold drawn only: under it the corridor's slab and the wall of the floor below, all but level with the deck, are felt.)
+    if (run.door > 0.0f)
+    {
+        constexpr float kWall = 2.0f * kHalfWall + 0.01f;
+        const float a0 = run.door - kDoorWidth * 0.5f;
+        const float a1 = run.door + kDoorWidth * 0.5f;
+        draw(Kind::DarkSteel, point(a0, kStorey - 0.03f, -kWall), point(a1, kStorey + 0.006f, 0.02f));
+        for (const float a : {a0, a1})
+        {
+            const float in = a == a0 ? 0.05f : -0.05f;
+            draw(Kind::DarkSteel, point(std::min(a + in, a - in), kStorey + 0.006f, -kWall - 0.02f), point(std::max(a + in, a - in), kStorey + kDoorHeight + 0.05f, 0.012f));
+        }
+        draw(Kind::DarkSteel, point(a0 + 0.05f, kStorey + kDoorHeight - 0.05f, -kWall - 0.02f), point(a1 - 0.05f, kStorey + kDoorHeight + 0.05f, 0.012f));
+    }
     // Its open edges railed: along the catwalk, the landing's front and side, and either side of the hatch.
     rail(kLandingLong, kDeck - 0.06f, run.length - 0.03f, kDeck - 0.06f);
     rail(0.03f, kLanding - 0.06f, kLandingLong - 0.06f, kLanding - 0.06f);
@@ -3048,6 +3157,13 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
 }
 } // namespace
 
+const Material& FacilityMap::PartMaterial(Piece::Kind kind)
+{
+    static std::map<Piece::Kind, Material> made;
+    const auto found = made.find(kind);
+    return found != made.end() ? found->second : made.emplace(kind, OutsideMaterial(kind, FacilityLayout::Outside{})).first->second;
+}
+
 glm::vec3 FacilityMap::ToWorld(int floor, glm::vec2 cells)
 {
     return {WorldX(cells.x), Base(floor), WorldZ(cells.y)};
@@ -3073,6 +3189,56 @@ glm::vec3 FacilityMap::ExitOutside(const FacilityLayout& layout, const FacilityL
     const float past = layout.outside.airlocks && !exit.tubed && !(exit.roomy && !exit.bay) && distance > 0.0f ? kAirlockDepth + FacilitySpec::kAirlockWall + 0.3f : 0.0f;
     const glm::vec2 centre = glm::vec2(exit.cell) + glm::vec2(0.5f) + out * (0.5f + (distance + past) / kCell);
     return ToWorld(layout, layout.ground, centre);
+}
+
+// The windows inside (FacilityLayout::Window): a steel frame through the wall, standing a little proud of it on both sides, a bar up its
+// middle and a ledge under it; its glass; and a blind on the room's side of some.
+void IndoorWindows(const FacilityLayout& layout, Blueprint& out)
+{
+    using Window = FacilityLayout::Window;
+    for (const Window& window : layout.windows)
+    {
+        const bool alongX = window.side == 1; // which way its wall runs
+        const glm::vec3 middle = alongX ? glm::vec3(WorldX(static_cast<float>(window.cell.x) + 0.5f), Base(window.floor), WorldZ(window.cell.y + 1))
+                                        : glm::vec3(WorldX(window.cell.x + 1), Base(window.floor), WorldZ(static_cast<float>(window.cell.y) + 0.5f));
+        const auto box = [&](Kind kind, float a0, float a1, float y0, float y1, float deep)
+        {
+            FacilityMap::Dressing bar;
+            bar.kind = kind;
+            bar.centre = middle + glm::vec3(alongX ? (a0 + a1) * 0.5f : 0.0f, (y0 + y1) * 0.5f, alongX ? 0.0f : (a0 + a1) * 0.5f);
+            bar.size = alongX ? glm::vec3(a1 - a0, y1 - y0, deep) : glm::vec3(deep, y1 - y0, a1 - a0);
+            out.furnishing.push_back(bar);
+        };
+        constexpr float kHalf = Window::kWide * 0.5f;
+        constexpr float kLap = 0.025f;
+        constexpr float kBar = 0.05f;
+        constexpr float kDeep = 2.0f * kHalfWall + 0.03f;
+        box(Kind::DarkSteel, -kHalf - kLap, -kHalf + kBar, Window::kLow + kBar, Window::kHigh - kBar, kDeep);
+        box(Kind::DarkSteel, kHalf - kBar, kHalf + kLap, Window::kLow + kBar, Window::kHigh - kBar, kDeep);
+        box(Kind::DarkSteel, -kHalf - kLap, kHalf + kLap, Window::kHigh - kBar, Window::kHigh + kLap, kDeep);
+        box(Kind::DarkSteel, -kHalf - kLap - 0.02f, kHalf + kLap + 0.02f, Window::kLow - kLap, Window::kLow + kBar, kDeep + 0.06f);
+        box(Kind::DarkSteel, -0.025f, 0.025f, Window::kLow + kBar, Window::kHigh - kBar, 0.06f);
+        FacilityMap::Piece pane;
+        pane.kind = Kind::Glazing;
+        pane.centre = middle + glm::vec3(0.0f, (Window::kLow + Window::kHigh) * 0.5f, 0.0f);
+        const float high = Window::kHigh - Window::kLow - 2.0f * kBar;
+        const float wide = Window::kWide - 2.0f * kBar;
+        pane.size = alongX ? glm::vec3(wide, high, 0.012f) : glm::vec3(0.012f, high, wide);
+        out.indoorPanes.push_back(pane);
+        if (window.blind > 0)
+        {
+            // Out of the wall into the room: whichever side of it the room is.
+            const float into = layout.RoomAt(window.floor, window.cell.x, window.cell.y) == window.room ? -1.0f : 1.0f;
+            const glm::vec3 facing = alongX ? glm::vec3(0.0f, 0.0f, into) : glm::vec3(into, 0.0f, 0.0f);
+            FacilityMap::Dressing blind;
+            blind.form = FacilityMap::Dressing::Form::Model;
+            blind.kind = Kind::Furniture;
+            blind.text = window.blind == 1 ? "blind_a" : "blind_b";
+            blind.centre = middle + glm::vec3(0.0f, Window::kHigh + 0.06f, 0.0f) + facing * (kHalfWall + 0.015f);
+            blind.rotation = glm::angleAxis(std::atan2(-facing.x, -facing.z), glm::vec3(0.0f, 1.0f, 0.0f));
+            out.furnishing.push_back(blind);
+        }
+    }
 }
 
 FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
@@ -3146,6 +3312,7 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     {
         Catwalk(layout, r, out);
     }
+    IndoorWindows(layout, out);
     Doors(layout, out);
     Signage(layout, openings, out);
     FacilityServices::Fit(layout, out);
@@ -3318,9 +3485,25 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             transform.position = dressing.centre;
             transform.rotation = dressing.rotation;
             const glm::vec3& s = dressing.size;
+            // A prop (PropKit): in smaller cells and let go of past a few rooms off, for each is as much to draw as a wall of boxes.
+            if (dressing.form == Dressing::Form::Model)
+            {
+                transform.scale = s;
+                builder.BeginBatching(10.0f);
+                builder.SetDrawDistance(40.0f);
+                builder.SetShadows(true);
+                for (const PropKit::Part& part : PropKit::Find(dressing.text))
+                {
+                    builder.AddMesh(NameOf(part.kind), transform, part.mesh, materialOf(part.kind), false);
+                }
+                builder.SetDrawDistance(0.0f);
+                builder.BeginBatching(64.0f, true);
+                continue;
+            }
             MeshData mesh;
             switch (dressing.form)
             {
+            case Dressing::Form::Model: break;
             case Dressing::Form::Box: mesh = Primitives::Box(s); break;
             case Dressing::Form::Cylinder: mesh = Primitives::Cylinder(s.x * 0.5f, s.y, s.x > 1.0f ? 32 : 14); break;
             case Dressing::Form::Cone: mesh = Primitives::Frustum(s.x * 0.5f, s.z * 0.5f, s.y, 14); break;
@@ -3329,7 +3512,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             case Dressing::Form::Ball: mesh = Primitives::Ellipsoid(s * 0.5f, 14, 9); break;
             case Dressing::Form::Text: mesh = Lettering::Mesh(dressing.text, s.y); break;
             case Dressing::Form::Bend: mesh = FacilityOutside::PipeBend(s.x, s.y); break;
-            case Dressing::Form::Patch: mesh = FacilityCondition::PatchMesh(s.x, s.y, dressing.tint, s.z, dressing.shape); break;
+            case Dressing::Form::Patch: mesh = dressing.kind == Kind::Frost ? FacilityCondition::DriftMesh(s.x, s.y, dressing.shape) : FacilityCondition::StainMesh(s.x, s.y, dressing.tint, s.z, dressing.shape, dressing.from); break;
             case Dressing::Form::Pane: mesh = FacilityOutside::Pane(s.x, s.y); break;
             case Dressing::Form::Shrub:
             case Dressing::Form::Tuft:
@@ -3385,6 +3568,26 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         glass.weathering = 0.0f;
         return glass;
     }();
+    // (And those inside: clear, hardly there but for what it gives back.)
+    static const Material kIndoorGlass = []
+    {
+        Material glass = Material::Metal({0.2f, 0.22f, 0.23f}, 0.07f);
+        glass.glass = 0.1f;
+        glass.weathering = 0.0f;
+        return glass;
+    }();
+    for (const Piece& pane : blueprint.indoorPanes)
+    {
+        Transform transform;
+        transform.position = pane.centre;
+        const BodyHandle body = physics.CreateBox(pane.size * 0.5f, transform, BodyMotion::Static);
+        physics.SetOverlapGroup(body, structure);
+        m_bodies.push_back(body);
+        m_panes.push_back(body);
+        builder.SetShadows(false);
+        builder.AddMesh("facility_indoor_glass", transform, Primitives::Box(pane.size), kIndoorGlass, false);
+        builder.SetShadows(true);
+    }
     const bool underSea = layout.HasMoonPool();
     for (const Piece& pane : blueprint.panes)
     {
@@ -3393,6 +3596,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         const BodyHandle body = physics.CreateBox(pane.size * 0.5f, transform, BodyMotion::Static);
         physics.SetOverlapGroup(body, structure);
         m_bodies.push_back(body);
+        m_panes.push_back(body);
         if (underSea)
         {
             builder.AddMesh("facility_sea_glass", transform, Primitives::Box(pane.size), kSeaGlass, false);
@@ -3504,6 +3708,7 @@ void FacilityMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights
     }
     m_entities.clear();
     m_bodies.clear();
+    m_panes.clear();
     if (lights != nullptr && m_hasLights)
     {
         lights->RemoveFrom(scene, m_firstLight);

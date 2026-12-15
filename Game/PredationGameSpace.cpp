@@ -30,12 +30,15 @@ namespace
 
 constexpr float kEarthRadiusAu = 4.26e-5f;
 // How far its nose is pitched down from the way it goes round, so the body below is in the windscreen (radians).
-// (At 2.3 radii out -- Travel::OrbitRadius -- the world is 52 degrees across: a little over the middle of the glass, all of it is in it --
-// you, 2026-12-14: "so you can see the full planet from the front".)
-constexpr float kOrbitPitch = 1.71f;
+constexpr float kOrbitPitch = 1.2f; // (at 2.3 radii out -- Travel::OrbitRadius -- the world's rim just over the middle of the windscreen)
 // Under way, how it turns to a new heading: slowly, as a ship of its size does -- at most this many radians a second, gathering
 // way and losing it again at this many radians a second, a second. Half way round takes about twenty seconds.
 constexpr float kTurnRate = 0.18f;
+// Coming down out of orbit in the shuttle: how long it takes to gather way, how fast it is sinking as it comes into the site's sky (so
+// much of its height a second), and how far under the horizon its nose is held.
+constexpr float kDiveGather = 4.0f;
+constexpr float kDiveSink = 0.08f;
+constexpr float kDiveUnderHorizon = 0.14f;
 constexpr float kTurnEase = 0.08f;
 // Coming into orbit, how long it takes to settle from the way it came in to the orbit's facing.
 constexpr double kSettleSeconds = 7.0;
@@ -102,6 +105,7 @@ void PredationGame::SetSpaceSky(Environment& environment)
         body = glm::vec4(0.0f);
     }
     environment.planetRadius = 0.0f;
+    m_diveShown = false;
     const float dt = std::clamp(m_lastFrameSeconds, 0.0f, 0.1f);
     const glm::vec3 bow = glm::normalize(ShipSpec::kTravelHeading);
     const glm::vec3 starboard = glm::normalize(glm::cross(bow, glm::vec3(0.0f, 1.0f, 0.0f)));
@@ -381,30 +385,78 @@ void PredationGame::SetSpaceSky(Environment& environment)
             }
             const glm::quat approach = glm::angleAxis(m_diveApproach, glm::vec3(0.0f, 1.0f, 0.0f));
             const glm::vec3 siteEye = pad + approach * (start.position - pad);
-            // Where the eye is, in the body's frame: the ship in its orbit, to over the site as the shuttle comes into its sky.
-            const glm::vec3 fromEye = glm::transpose(fromBody) * offset;
-            const glm::vec3 toEye = glm::transpose(bodyToSite) * (siteEye - centre) * auPerMetre;
-            const glm::quat toTurn = onHeading(m_diveApproach);
-            // Turned first, while the world is still small and far below -- the shuttle coming round onto the heading it will come
-            // down on, as a craft does in space -- and then only down: no swinging round sideways as it falls into the world.
-            const float eased = dive * dive * (3.0f - 2.0f * dive);
-            const float turning = glm::smoothstep(0.0f, 0.5f, dive);
-            const glm::quat turn = glm::normalize(glm::slerp(fromTurn, toTurn, turning));
-            // Round over the world to above the site, and down -- by the same share of the way down each moment (its height
-            // eased between the two in proportion, not in metres), as a fall towards a world looks: slow far off, then rushing.
-            const glm::vec3 fromWay = glm::normalize(fromEye);
-            const glm::vec3 toWay = glm::normalize(toEye);
-            const glm::vec3 way = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(fromWay, toWay), eased) * fromWay);
-            const float fromHigh = std::max(glm::length(fromEye) - radiusAu, radiusAu * 1.0e-6f);
-            const float toHigh = std::max(glm::length(toEye) - radiusAu, radiusAu * 1.0e-9f);
-            const float high = std::exp(glm::mix(std::log(fromHigh), std::log(toHigh), dive));
-            offset = fromBody * (way * (radiusAu + high));
+            // The way a craft comes in from orbit: not dropped at a ball that swells under it and is then somewhere else (you,
+            // 2026-12-14), but round over the world and down at a slant, its nose on the horizon all the way -- the ball's edge opening
+            // out into a horizon ahead, the ground going by underneath and the place itself coming up from the distance -- so that
+            // it is at the height, the heading and the speed the site's sky has it at when that takes over.
+            const float seconds = dive * LaunchDiveSeconds();
+            const float left = std::max(LaunchDiveSeconds() - seconds, 0.0f);
+            // So long after letting go that it is as if it had been falling at its full pace all along.
+            const float whole = LaunchDiveSeconds() - kDiveGather * 0.5f;
+            const float eased = seconds < kDiveGather ? whole - seconds * seconds / (2.0f * kDiveGather) : left;
+            // Its height by how long is left, in proportion: at the last falling as fast as it is in the site's sky, far off quicker.
+            const float metres = radiusMetres;
+            const float endHigh = std::max(glm::length(siteEye - centre) - metres, 1.0f);
+            const float fromHigh = std::max(glm::length(glm::transpose(fromBody) * offset) / auPerMetre - metres, endHigh * 1.01f);
+            const float climb = std::log(fromHigh / endHigh);
+            const float first = std::min(kDiveSink, 0.8f * climb / whole);
+            const float second = (climb - first * whole) / (whole * whole);
+            const float high = endHigh * std::exp(first * eased + second * eased * eased);
+            // Behind the site by about half as far again as it is high, on the heading it comes in on; from higher up, over it, where the ship is.
+            const glm::vec3 siteUp = glm::normalize(siteEye - centre);
+            const glm::vec3 out = siteEye - pad;
+            const float endBehind = glm::length(glm::vec2(out.x, out.z));
+            const float most = std::max(metres * 0.35f, endBehind);
+            float behind = endBehind * std::pow(high / endHigh, 0.92f) * (1.0f - glm::smoothstep(3.0e5f, 4.0e6f, high));
+            behind = behind < endBehind ? behind : endBehind + (most - endBehind) * (1.0f - std::exp(-(behind - endBehind) / std::max(most - endBehind, 1.0f)));
+            const glm::vec3 level = glm::normalize(glm::vec3(out.x, 0.0f, out.z));
+            const glm::vec3 axis = glm::normalize(glm::cross(siteUp, level));
+            const glm::vec3 pathWay = glm::angleAxis((behind - endBehind) / metres, axis) * siteUp;
+            // From over where the ship is to that, while it is still high.
+            const glm::mat3 toSite = bodyToSite * glm::transpose(fromBody);
+            const glm::vec3 fromWay = glm::normalize(toSite * offset);
+            const float joined = glm::smoothstep(0.0f, 0.5f, dive);
+            const glm::vec3 way = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(fromWay, pathWay), joined) * fromWay);
+            // Its nose: on the way to the site, held a little under the horizon -- which is a long way down from high up -- and at the last as
+            // the site's sky has it.
+            const float dip = std::acos(std::clamp(metres / (metres + high), 0.0f, 1.0f));
+            const glm::vec3 ahead = glm::normalize(way * glm::dot(level, way) - level);
+            const float down = dip + kDiveUnderHorizon;
+            const glm::quat gliding = Facing(ahead * std::cos(down) - way * std::sin(down), way);
+            const glm::quat ended = glm::normalize(approach * start.rotation);
+            const glm::quat nose = glm::normalize(glm::slerp(gliding, ended, 1.0f - glm::smoothstep(0.0f, 9.0f, left)));
+            const glm::quat flown = m_cine.Sampler().Actor("shuttle", m_cine.Time()).rotation;
+            const glm::quat toTurn = glm::normalize(flown * glm::inverse(nose) * glm::quat_cast(toSite));
+            const glm::quat turn = glm::normalize(glm::slerp(glm::quat_cast(m_spaceToWorld), toTurn, glm::smoothstep(0.0f, 0.42f, dive)));
+            offset = glm::transpose(toSite) * (way * (metres + high)) * auPerMetre;
             ship = glm::vec3(system->PositionD(reference, clock) + glm::dvec3(offset));
-            m_spaceToWorld = glm::mat3_cast(turn) * glm::transpose(fromBody);
+            m_spaceToWorld = glm::mat3_cast(turn);
             // And the cabin lit from below by the world it is falling into, as it will be in its sky (SetSkyOver's ground light).
             Environment site = environment;
             SetSkyOver(*system, *at, m_campaign.travel.region, site);
-            environment.ambientGround = glm::mix(environment.ambientGround, site.ambientGround, eased * eased);
+            environment.ambientGround = glm::mix(environment.ambientGround, site.ambientGround, dive * dive);
+            // The place coming out of the world under it, and its sky out of the dark: the air a band over the horizon thickening and
+            // widening as it is come down into (by the height, in proportion), until at the last it is the site's own sky seen from up there.
+            const auto coming = [&](float from) { return 1.0f - glm::smoothstep(0.0f, 1.0f, std::log(high / endHigh) / std::log(std::max(from / endHigh, 1.01f))); };
+            m_diveShown = true;
+            m_diveEye = centre + way * (metres + high);
+            m_diveGround = coming(1.6e6f);
+            m_diveSky = at->air >= 0.015f ? coming(3.2e5f) : 0.0f;
+            environment.farColor = SiteFarSeen();
+            environment.farOffset = SiteFarOffset(m_facility.Seed());
+            environment.farHaze = glm::vec4(m_app->GetSkyRenderer().Horizon(site), at->air >= 0.015f ? m_diveGround : 0.0f);
+            environment.fogHeight = 1100.0f;
+            if (m_diveSky > 0.0f)
+            {
+                environment.skyUp = glm::normalize(m_spaceToWorld * glm::transpose(toSite) * way);
+                environment.horizonDip = std::sqrt(std::max(high * (2.0f * metres + high), 0.0f)) / (metres + high);
+                environment.skyAbove = glm::mix(0.0f, std::exp(-high / 7000.0f), m_diveSky);
+                environment.skyAir = site.skyAir * m_diveSky;
+                environment.skyAirColor = site.skyAirColor;
+                environment.ambientSky = glm::mix(environment.ambientSky, site.ambientSky, m_diveSky);
+                environment.fogColor = glm::mix(environment.fogColor, site.fogColor, m_diveSky);
+                environment.sunColor = glm::mix(environment.sunColor, site.sunColor, m_diveSky);
+            }
         }
     }
     const auto toWorld = [&](const glm::vec3& v) { return m_spaceToWorld * v; };
@@ -539,17 +591,32 @@ void PredationGame::DrawSpaceBodies()
         const glm::vec3 there = system->Position(body->index, m_campaign.clock);
         const glm::vec3 towardsStar = glm::length(there) > 1.0e-9f ? glm::normalize(m_spaceToWorld * -there) : glm::vec3(0.0f, 1.0f, 0.0f);
         const PlanetLook look = LookOf(*body);
-        // The site being dived at, the colour of its land from up there, coming into the windows (SiteFarColour).
-        const bool diving = body->index == m_campaign.body && LaunchDive() > 0.0f && m_mySeat >= 0;
-        if (diving && m_campaign.travel.region >= 0 && m_campaign.travel.region < static_cast<int>(body->regions.size()))
+        // The site being dived at, the colour of its land from up there, coming into the windows (SetFarWorld).
+        glm::mat3 bodyToSite;
+        glm::vec3 centre;
+        float metres = 0.0f;
+        // (The site's own weather on the world from before the dive starts: worked in as it was come down to, a hole opened in the cloud.)
+        const bool going = m_cine.Active() && (m_cine.Playing().name == "ship_launch" || m_cine.Playing().name == "ship_docking");
+        if (body->index == m_campaign.body && (m_diveShown || going) && SiteGlobe(bodyToSite, centre, metres))
         {
-            const bool air = body->air >= 0.015f;
-            const float metres = std::max(body->radius, 0.02f) * 6.371e6f;
-            m_planets.SetSite(AreaOnGlobe(body->regions[static_cast<size_t>(m_campaign.travel.region)]), SiteFarColour(), (air ? 60000.0f : 11500.0f) / metres,
-                              (air ? 300000.0f : 40000.0f) / metres);
+            // (Drawn at the one depth, its near side's, the moons past it behind it still.)
+            const float z = std::max(drawn.depth - radius, 0.01f);
+            const glm::vec4 clip = projection * glm::vec4(0.0f, 0.0f, -z, 1.0f);
+            if (!m_diveShown)
+            {
+                m_planets.SetSite(AreaOnGlobe(body->regions[static_cast<size_t>(m_campaign.travel.region)]), glm::vec3(0.0f), 0.0f, 0.0f);
+                m_planets.SetBehind(true, clip.z / clip.w, glm::vec4(0.0f), 0.0f, 1.0f);
+                SetFarClouds(*body, metres, m_scene.GetEnvironment());
+            }
+            else
+            {
+                SetFarWorld(*body, glm::dvec3(m_diveEye), centre, metres, bodyToSite * glm::transpose(glm::mat3(model) / radius), clip.z / clip.w, 0.0f, m_diveGround,
+                            m_diveSky, m_scene.GetEnvironment());
+            }
         }
         m_planets.Body(Renderer::kViewSkyBodies, model, look, towardsStar, light, time * 0.02f);
         m_planets.ClearSite();
+        m_planets.SetBehind(false, 0.0f);
         m_planets.Rings(Renderer::kViewSkyBodies, rings, look, towardsStar, light);
     }
     // Back as the map wants it.
@@ -599,17 +666,19 @@ glm::vec3 PredationGame::SiteFarSeen()
     {
         return glm::vec3(0.1f);
     }
-    // The land's own sky worked out (SetSkyOver), and its ground in it far off: with air, the haze it fades into; without, its ground
-    // in the light.
+    // The land's own sky worked out (SetSkyOver), and its ground in it far off, in its light.
     Environment sky = m_scene.GetEnvironment();
     SetSkyOver(*system, *body, region, sky);
     // Its own ground, lit as it is there (the site's, when it is built: the world's two colours far off are not this place's, and the
-    // land showed as a darker or lighter disc on the globe); with air a little of the haze over it from up there.
+    // land showed as a darker or lighter disc on the globe), under whatever air it is seen through (Environment::farHaze).
     // (Its far land's own colour on average -- grown over green where it grows -- not its bare ground's: a jungle's came round to a pale
     // sandy plain past its edge -- you, 2026-11-22.)
     const glm::vec3 world = m_facility.Built() ? m_facility.FarAverage() : glm::mix(body->groundA, body->groundB, 0.4f);
+    // (From high up a land is duller and darker than its ground is underfoot: all its shadows with it, and a little of every colour in it.
+    // As bright as its grass, a green world came up at the shuttle's window the green of mint ice.)
+    const glm::vec3 seen = glm::mix(world, glm::dot(world, glm::vec3(0.3f, 0.59f, 0.11f)) * glm::vec3(1.07f, 1.0f, 0.86f), 0.4f) * 0.72f;
     const float sunUp = std::max(-sky.sunDirection.y, 0.0f);
-    glm::vec3 lit = world * (sky.sunColor * sky.sunIntensity * glm::mix(0.15f, 0.55f, sunUp) + sky.ambientSky);
+    glm::vec3 lit = seen * (sky.sunColor * sky.sunIntensity * glm::mix(0.15f, 0.55f, sunUp) + sky.ambientSky);
     // Out to sea -- round an island, over the sea's floor, half of it on a coast -- the sea, as the water is drawn seen from high up:
     // its own deep colour lit (fs_water's body), a little of the sky in it. (Faded into its sand's colour, the sea round a site came
     // round to a beige plain far off, and the sea itself seemed to end there: you, 2026-11-17.)
@@ -626,7 +695,7 @@ glm::vec3 PredationGame::SiteFarSeen()
             lit = glm::mix(lit, sea, water == SiteTerrain::Water::Coast ? 0.6f : 1.0f);
         }
     }
-    return body->air >= 0.015f ? glm::mix(lit, sky.fogColor, 0.35f) : lit;
+    return lit;
 }
 
 glm::vec3 PredationGame::SiteFarColour()
@@ -692,6 +761,65 @@ bool PredationGame::DiveFrame(glm::quat& leaving, CinePose& start, glm::vec3& pa
     return true;
 }
 
+glm::vec2 PredationGame::SiteFarOffset(uint32_t seed)
+{
+    return {static_cast<float>(seed & 63u) * 3137.0f, static_cast<float>((seed >> 6) & 63u) * 2953.0f};
+}
+
+void PredationGame::SetFarWorld(const Body& body, const glm::dvec3& eye, const glm::vec3& centre, float radius, const glm::mat3& toSite, float depth, float everywhere,
+                                float ground, float sky, const Environment& environment)
+{
+    const StarSystem* system = CurrentSystem();
+    const int region = m_campaign.travel.region;
+    if (system == nullptr || region < 0 || region >= static_cast<int>(body.regions.size()))
+    {
+        return;
+    }
+    // Round the site, the colour its land is far off: the land and the globe one picture. From high up only the place itself, more and
+    // more of the country round it the lower the eye.
+    const bool air = body.air >= 0.015f;
+    m_planets.SetSite(AreaOnGlobe(body.regions[static_cast<size_t>(region)]), SiteFarColour(), (air ? 60000.0f : 11500.0f) * ground / radius,
+                      (air ? 300000.0f : 40000.0f) * ground / radius);
+    m_planets.SetBehind(true, depth, glm::vec4(environment.farColor, ground), everywhere, 1.0f - sky);
+    // And not that one colour but the land its own comes round to at its rim, on to the horizon (far_land.sh): from the eye's height over
+    // the globe as it is drawn, so the line to every part of it meets the ground it is worked out on; up over the eye, which is up over
+    // the site only where the eye is over that. (In doubles: a few metres over a world thousands of kilometres across.)
+    const glm::dvec3 apart = eye - glm::dvec3(centre);
+    const double distance = glm::length(apart);
+    const glm::dvec3 up = apart / std::max(distance, 1.0);
+    const double level = std::sqrt(up.x * up.x + up.z * up.z);
+    const double round = level > 1.0e-12 ? std::atan2(level, up.y) * static_cast<double>(radius) / level : static_cast<double>(radius);
+    const glm::vec3 axis{static_cast<float>(-up.z), 0.0f, static_cast<float>(up.x)};
+    const glm::mat3 lean = level > 1.0e-9 ? glm::mat3_cast(glm::angleAxis(static_cast<float>(std::atan2(level, up.y)), glm::normalize(axis))) : glm::mat3(1.0f);
+    const SiteTerrain::Water water = m_facility.GetLook().water;
+    const bool sea = water == SiteTerrain::Water::Coast || water == SiteTerrain::Water::Island || water == SiteTerrain::Water::Seabed;
+    m_planets.SetFarLand(glm::vec4(static_cast<float>(centre.x + up.x * round) + environment.farOffset.x, static_cast<float>(std::max(distance - radius, 1.0)),
+                                   static_cast<float>(centre.z + up.z * round) + environment.farOffset.y, sea ? 0.0f : 1.0f),
+                         glm::vec4(environment.fogStart, environment.fogEnd, environment.fogHeight > 1.0f ? 1.0f / environment.fogHeight : 0.0f, radius),
+                         environment.farHaze, environment.fogColor, lean * toSite);
+    SetFarClouds(body, radius, environment);
+}
+
+void PredationGame::SetFarClouds(const Body& body, float radius, const Environment& environment)
+{
+    const StarSystem* system = CurrentSystem();
+    const int region = m_campaign.travel.region;
+    if (system == nullptr || region < 0 || region >= static_cast<int>(body.regions.size()) || !m_facility.Built())
+    {
+        return;
+    }
+    Environment clouds = environment;
+    SetSkyOver(*system, body, region, clouds);
+    SiteClouds(body, m_facility, clouds);
+    const float ground = m_facility.Plan().origin.y;
+    // Lit as the deck is from over it (fs_post_final), its tops in the sun.
+    const glm::vec3 sky = clouds.ambientSky * glm::mix(1.6f, 0.7f, clouds.cloudDark) + clouds.fogColor * 0.25f;
+    const glm::vec3 lit = clouds.sunColor * clouds.sunIntensity * 0.34f + sky * 0.65f;
+    m_planets.SetFarDeck(glm::vec4(clouds.deckBase + ground, clouds.deckTop + ground, clouds.deckCover, static_cast<float>(std::fmod(m_campaign.clock, 20000.0) * 3.0)),
+                         glm::vec4(environment.farOffset.x, environment.farOffset.y, clouds.deckDensity, m_map == MapChoice::Facility ? 1.0f : 0.0f), lit,
+                         std::min(800000.0f / radius, 0.25f), std::min(1900000.0f / radius, 0.6f));
+}
+
 void PredationGame::DrawSiteGlobe()
 {
     const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
@@ -722,12 +850,6 @@ void PredationGame::DrawSiteGlobe()
     const Environment& environment = m_scene.GetEnvironment();
     const glm::vec3 towardsStar = glm::normalize(bodyToSite * SunOverBody(*system, *body));
     const glm::vec3 light = GlobeLight(*system, *body);
-    // Round the site, the colour its land is far off just now (the fog it fades into): the land and the globe one picture.
-    const bool air = body->air >= 0.015f;
-    const glm::vec3 up = AreaOnGlobe(body->regions[static_cast<size_t>(m_campaign.travel.region)]);
-    const float lit = glm::smoothstep(-0.1f, 0.3f, glm::dot(up, SunOverBody(*system, *body)));
-    const glm::vec3 albedo = glm::clamp(environment.fogColor / (light * 1.6f * lit + glm::vec3(0.05f)), glm::vec3(0.0f), glm::vec3(60.0f));
-    m_planets.SetSite(up, albedo, (air ? 60000.0f : 11500.0f) / radius, (air ? 300000.0f : 40000.0f) / radius);
     const float time = static_cast<float>(std::fmod(m_campaign.clock, 100000.0));
     // Behind all the land, wherever it is: the globe is drawn only where there is none (its shell would otherwise lie over the land
     // seen from above it, until the shuttle came down through it).
@@ -735,12 +857,8 @@ void PredationGame::DrawSiteGlobe()
     // (All of it that colour, low down -- not by how far the land is faded at its rim, which is nothing under a hundred and fifty
     // metres up: from the ground and coming in to land the globe was left its own lit colour, a pale band along the horizon over the
     // land, the edge of the world -- you, 2026-12-06.)
-    m_planets.SetBehind(true, Depth::Reversed() ? 1.0e-9f : 1.0f - 1.0e-7f, glm::vec4(environment.fogColor, 1.0f),
-                        1.0f - glm::smoothstep(3000.0f, 15000.0f, high));
-    // (And round the site not that one colour but the land its own comes round to at its rim, on to the horizon: far_land.sh -- from
-    // the eye's height over the globe as it is drawn, so the line to every part of it meets the ground it is worked out on.)
-    m_planets.SetFarLand(glm::vec4(m_renderEye.x + environment.farOffset.x, std::max(distance - radius, 1.0f), m_renderEye.z + environment.farOffset.y, environment.farLand),
-                         glm::vec4(environment.fogStart, environment.fogEnd, environment.fogHeight > 1.0f ? 1.0f / environment.fogHeight : 0.0f, radius));
+    SetFarWorld(*body, glm::dvec3(m_renderEye), centre, radius, glm::mat3(1.0f), Depth::Reversed() ? 1.0e-9f : 1.0f - 1.0e-7f,
+                1.0f - glm::smoothstep(3000.0f, 15000.0f, high), 1.0f, 1.0f, environment);
     m_planets.Body(Renderer::kViewSkyBodies, model, LookOf(*body), towardsStar, light, time * 0.02f);
     m_planets.SetBehind(false, 0.0f);
     m_planets.ClearSite();

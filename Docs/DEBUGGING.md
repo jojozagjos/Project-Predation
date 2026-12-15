@@ -54,6 +54,13 @@ Built-in commands:
 | `screenshot [name]` | Save a PNG |
 | `paths`, `sysinfo` | Print directories and machine info |
 | `cam_reset`, `cam_pos [x y z]` | Fly camera helpers (game) |
+| `yard [part of a name] [n]` | On the test map: stand before a model in the rows of every model there is |
+| `site_room <building> <room>` | Go to a room of a site's building |
+| `site_find <window\|catwalk\|a prop's name> [n]` | Put the free camera before something in a site's buildings |
+| `site_door <swing\|slide\|roll\|airlock> [n] [open\|shut] [back]` | Put the free camera before a door, and open or shut it |
+| `site_cave [n] [adit] [back]` | Stand at the way into a cave, or just past it looking back |
+| `mission_goto <terminal\|breaker\|shuttle\|crate>` | Stand before one of the mission's things |
+| `cam_light <0-100>` | A lamp on the free camera |
 | `quit` | Exit |
 
 The creature (developer builds only):

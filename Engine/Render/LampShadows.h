@@ -71,13 +71,16 @@ private:
         glm::vec3 position{0.0f};
         float range = 0.0f;
         uint64_t drawnFrame = 0;
+        uint64_t lastFrame = 0; // drawn, the last time
         uint64_t usedFrame = 0;
         bool drawn = false;
         // Wants drawing again -- a door near it has moved -- but the old one is still used till then:
         // dropped at once, the lamp fell back to its box for a moment every time a door moved.
         bool dirty = false;
+        uint32_t faces = 0x3F; // which of its six want it, a bit each: only those that can see what moved
     };
-    void Draw(int slot, bgfx::ViewId firstView, const Scene& scene, const MeshLibrary& meshes);
+    // Draws the faces it wants drawn, into as many views from `firstView`; how many that was.
+    int Draw(int slot, bgfx::ViewId firstView, const Scene& scene, const MeshLibrary& meshes);
 
     std::vector<Slot> m_slots;
     bgfx::FrameBufferHandle m_frameBuffer = BGFX_INVALID_HANDLE;

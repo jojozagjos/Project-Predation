@@ -56,17 +56,17 @@ def materials(pal):
     """The palette with what only these use."""
     pal = dict(pal)
     cloth = dict(surface="fabric_cushion", surface_keep=0.25)
-    paint = dict(surface="painted_metal")
+    paint = dict(surface="helmet_composite", surface_keep=0.0)
     pal.update(
         sheet=s.mat("bed_sheet", (0.50, 0.50, 0.47), 0.95, 0.0, surface_scale=0.7, **cloth),
         blanket=s.mat("bed_blanket", (0.20, 0.23, 0.20), 0.95, 0.0, surface_scale=0.6, **cloth),
-        enamel=s.mat("enamel", (0.62, 0.63, 0.62), 0.45, 0.1, surface_scale=1.0, surface_wear=0.25, **paint),
-        crate=s.mat("crate_green", (0.22, 0.25, 0.18), 0.7, 0.2, surface_scale=0.8, surface_wear=0.5, **paint),
-        crate_b=s.mat("crate_sand", (0.42, 0.36, 0.25), 0.7, 0.2, surface_scale=0.8, surface_wear=0.5, **paint),
+        enamel=s.mat("enamel", (0.62, 0.63, 0.62), 0.45, 0.1, surface_scale=1.0, **paint),
+        crate=s.mat("crate_green", (0.22, 0.25, 0.18), 0.7, 0.2, surface_scale=0.8, **paint),
+        crate_b=s.mat("crate_sand", (0.42, 0.36, 0.25), 0.7, 0.2, surface_scale=0.8, **paint),
         pipe=s.mat("pipe", (0.34, 0.35, 0.36), 0.5, 0.7, surface="pipe_steel", surface_scale=0.8, surface_keep=0.4),
         hot=s.mat("pipe_lagged", (0.48, 0.46, 0.40), 0.85, 0.0, surface_scale=0.5, **cloth),
-        copper=s.mat("coil_copper", (0.50, 0.27, 0.14), 0.4, 0.9, surface="cut_metal", surface_scale=0.6, surface_keep=0.5),
-        red=s.mat("valve_red", (0.45, 0.06, 0.04), 0.55, 0.2, surface_scale=0.6, surface_wear=0.5, **paint),
+        copper=s.mat("coil_copper", (0.50, 0.27, 0.14), 0.4, 0.9, surface="pipe_steel", surface_scale=1.0, surface_keep=0.1),
+        red=s.mat("valve_red", (0.45, 0.06, 0.04), 0.55, 0.2, surface_scale=0.6, **paint),
         green=s.mat("sign_green", (0.06, 0.35, 0.16), 0.6, 0.1),
         glow_w=s.mat("glow_white", (0.95, 0.95, 0.85), 0.4, 0.0, glow=(0.95, 0.95, 0.85), glow_strength=2.0),
         glow_c=s.mat("glow_core", (0.35, 0.7, 1.0), 0.4, 0.0, glow=(0.35, 0.7, 1.0), glow_strength=3.0),

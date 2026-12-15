@@ -381,8 +381,8 @@ void PredationGame::SyncEquippedWeapon()
         else
         {
             m_body.SetHeldItem(m_scene, m_app->GetMeshes(), item->key,
-                               ItemMesh(*item, &m_weaponData), ItemMaterial(*item));
-            m_body.SetHeldItemPlacement(item->holdOffset, item->holdRotation, item->holdHand);
+                               ItemParts(*item, nullptr, nullptr));
+            m_body.SetHeldItemPlacement(item->holdOffset, item->holdRotation, item->holdHand, item->Support());
         }
     }
     m_weaponHolster = 1.0f;

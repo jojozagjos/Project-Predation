@@ -88,10 +88,6 @@ public:
             Wall,
             Duct,    // a crawlspace's roof
             Pillar,
-            Shelf,
-            Bench,
-            Crate,
-            Cabinet, // where supplies are left
             Fill,    // solid under the top of a flight of stairs
             Cladding, // the building's outside finish
             Sill,     // the threshold plate across a way out
@@ -110,6 +106,7 @@ public:
             Bedding,
             Steel,
             DarkSteel,
+            Enamel, // sheet steel, painted
             Paint,
             Plastic,
             DarkPlastic,
@@ -120,11 +117,11 @@ public:
             // Signs (FacilityMap's Signage): the letters on them, and a way out's, lit green.
             Lettering,
             ExitSign,
-            // What has become of a building (FacilityCondition): litter, soot, frost and rubble.
+            // What has become of a building (FacilityCondition): litter, frost and rubble.
             Paper,
-            Soot,
             Frost,
             Rubble,
+            Own, // (a part of a prop drawn in whatever its owner gives it: a lamp it lights, ore of its own colour)
             // A mine's workings (FacilityLayout::workings): the rock round them, and the floor of its drives.
             Rock,
             RockFloor,
@@ -175,7 +172,10 @@ public:
             // about size across: a shrub (a potted plant, a bush grown in); a tuft of grass; a sprig of leaves (ivy, a clump)
             Shrub,
             Tuft,
-            Sprig
+            Sprig,
+            // One of the props modelled in Blender (PropKit), `text` its name: its foot's middle at `centre`, `size` how far it is stretched
+            // (one: as made), each part of it in what it is made of.
+            Model
         };
         Form form = Form::Box;
         Piece::Kind kind = Piece::Kind::Kit;
@@ -183,6 +183,7 @@ public:
         glm::vec3 size{1.0f};
         glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
         std::string text; // what a Text says
+        float from = 0.0f;     // a Patch's: thickest about its middle (0), along its top and running down (1), or at its foot and rising (-1)
         glm::vec3 tint{1.0f};  // a Patch's, at its middle
         uint32_t shape = 0;    // and the seed of its edge
     };
@@ -238,6 +239,8 @@ public:
         // What fills each window open through the wall (FacilityOutside::Windows): nothing drawn, only felt -- nobody climbs out of
         // one, or in.
         std::vector<Piece> panes;
+        // And in each window inside (FacilityLayout::Window): drawn, and felt.
+        std::vector<Piece> indoorPanes;
         std::vector<Flight> flights;
         // Up through the hatches, in the world: the player's (PlayerController::SetLadders).
         std::vector<Ladder> ladders;
@@ -275,6 +278,8 @@ public:
     static constexpr float kStairWidth = FacilityLayout::kCell - 0.22f;
 
     static Blueprint Draw(const FacilityLayout& layout);
+    // What a part of a prop is made of (PropKit), as a building's own are.
+    static const Material& PartMaterial(Piece::Kind kind);
 
     // Where a point given in cells, on a floor, is in the world, at that floor's level: for the facility in its
     // usual place, or for any building, wherever it stands.
@@ -309,6 +314,7 @@ public:
     const WorldObjects::Placements& Placements() const { return m_placements; }
     glm::vec3 Spawn() const { return m_spawn; }
     const std::vector<Ladder>& Ladders() const { return m_ladders; }
+    bool IsGlass(BodyHandle body) const { return std::find(m_panes.begin(), m_panes.end(), body) != m_panes.end(); }
     const std::vector<Blueprint::Vestibule>& Vestibules() const { return m_vestibules; }
     // Its mirrors: each its middle and the way across it its face is (either way out: the game takes the one towards the eye).
     const std::vector<std::pair<glm::vec3, glm::vec3>>& Mirrors() const { return m_mirrors; }
@@ -333,6 +339,7 @@ private:
     std::vector<MeshHandle> m_meshHandles;
     MeshLibrary* m_meshLibrary = nullptr;
     std::vector<BodyHandle> m_bodies;
+    std::vector<BodyHandle> m_panes; // those of them that are glass
     size_t m_firstLight = 0;
     bool m_hasLights = false;
 };

@@ -5,4 +5,5 @@ $input v_objectPos, v_normal, v_worldPos, v_texcoord0, v_lightObj
 #include <bgfx_shader.sh>
 #include "planet/planet_surface.sh"
 #include "planet/far_land.sh"
+#include "post/cloud_deck.sh"
 #include "planet/planet_fragment.sh"

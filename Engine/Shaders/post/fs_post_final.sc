@@ -17,7 +17,7 @@ uniform vec4 u_postAdapt; // x = the brightness the picture is set for, y = how 
 uniform vec4 u_aoParams; // x = how much the shut-in parts are darkened (0: none)
 uniform vec4 u_postSun;  // xy = where the sun is in the picture (as its texture runs), z = 1 when it is ahead, w = how much it flares
 SAMPLER2D(s_depth, 4);    // the scene's depth, for the air thick with weather to be drawn through
-uniform vec4 u_postFire;     // x = how hard the air burns round the craft (0: none), y = held closed, zw = where it flies, as the texture runs
+uniform vec4 u_postFire;     // x = how hard the air burns round the craft (0: none), zw = where it flies, as the texture runs
 uniform vec4 u_postFlip;  // x = 1 when the picture's first row is its bottom; y = 1 to smooth its edges (FXAA)
 uniform vec4 u_postVisor;     // through a helmet's visor: x = how dark its rim is (0: no helmet on), y = frost on it, z = breath misting it
 uniform vec4 u_postVisorTint; // rgb = the glass's colour, w = how much of it there is
@@ -269,6 +269,9 @@ void main()
 		// cloud, as the distant part of what is reached is (a bright band of clear sky along the horizon otherwise) -- and, under it, any
 		// sky seen level or below level past the edge of the ground and the sea (a bright line along the horizon otherwise).
 		bool sky = far > 1.0e5;
+		// How much of the far cloud is a sheet of it along the horizon: an overcast all of it, a few fair-weather clouds none, lost in the
+		// same haze as the horizon behind them (a pale bar across the sky with a hard edge under it otherwise).
+		float filled = smoothstep(0.45, 0.85, u_cloud.z);
 		// The world curving away: from under the deck, nothing of it looking down past the level -- the ground there, and past the
 		// edge of the land the world going on round to its horizon (the globe), or the sky over that; from over it, nothing looking
 		// further out than where the deck itself curves away under the horizon. Faded out over the last of it, not cut. (Painted the
@@ -301,7 +304,7 @@ void main()
 			vec3 farCloud = u_cloudAmbient.rgb * 0.6 + u_cloudLight.rgb * u_cloudSun.w * (0.2 + 0.25 * max(u_cloudSun.y, 0.0));
 			// (Lost in the fog as the part marched is, past where the fog ends: beyond reach, all of it -- left as it was, it was a
 			// pale line along the horizon over the far deck that had been fogged away just above it -- you, 2026-12-06.)
-			color = mix(color, farCloud, u_cloud.z * (u_aoFog.y >= 1.0 ? 0.0 : 1.0));
+			color = mix(color, farCloud, u_cloud.z * filled * (u_aoFog.y >= 1.0 ? 0.0 : 1.0));
 		}
 		if (leave > enter)
 		{
@@ -372,12 +375,13 @@ void main()
 			vec3 farCloud = u_cloudAmbient.rgb * 0.6 + u_cloudLight.rgb * u_cloudSun.w * (0.2 + 0.25 * max(u_cloudSun.y, 0.0)) + vec3(0.8, 0.85, 1.0) * u_cloudAt.w * 0.6;
 			// What lies past the part marched: as much cloud as covers the sky on average, in its average light.
 			float rest = whole - leave;
-			float restKeep = exp(-max(u_cloud.z - 0.2, 0.05) * 0.35 * u_cloud.w * rest);
+			// (No more of it than there is cloud to fill it: along the level of a few fair-weather clouds it is mostly clear air.)
+			float restKeep = 1.0 - filled * (1.0 - exp(-max(u_cloud.z - 0.2, 0.05) * 0.35 * u_cloud.w * rest));
 			// (In the light the march found in it, where it found any: a far fill brighter than the billows before it was a hard line
 			// across the deck where the one met the other.)
 			vec3 found = (1.0 - through) > 0.05 ? gathered / (1.0 - through) : farCloud;
 			vec3 marched = color * through * restKeep + gathered + mix(found, farCloud, 0.3) * through * (1.0 - restKeep);
-			color = mix(marched, mix(color, farCloud, u_cloud.z), haze);
+			color = mix(marched, mix(color, farCloud, u_cloud.z * filled), haze);
 			// And lost in the fog with the distance, as the land under it is: through a downpour's murk the far deck was still dark
 			// behind trees fogged pale, their outlines cut out against it (you, 2026-11-22: far away it looks pixelated).
 			float fogged = clamp((enter - u_aoFog.x) / max(u_aoFog.y - u_aoFog.x, 1.0), 0.0, 1.0) * (u_aoFog.y >= 1.0 ? 1.0 : 0.0);
@@ -387,11 +391,11 @@ void main()
 	}
 
 	// The air burning round a craft going in, seen out of its windows: tongues of it streaming out from the way it flies, torn back
-	// along the flow and flickering, thin straight ahead (the shock seen face on) and thickest round the edges and under it, pink
-	// and violet where it is thin, orange, and near white where hottest -- a haze the world is seen through between them, never a
-	// hole and never a ring. Only past what is close round the eye (the cabin is not on fire). Held closed while the world outside
-	// is changed for the site's (y).
-	if (u_postFire.x > 0.0 || u_postFire.y > 0.0)
+	// along the flow and flickering, thin straight ahead (the shock seen face on) and thickest round the edges and under it, deep
+	// red where it is thin, orange, and near white where hottest -- the world seen clear between them, never a hole and never a
+	// ring. (Pink where it was thin, and as much of it between the tongues as in them, it was the whole sky gone magenta.) Only past
+	// what is close round the eye (the cabin is not on fire).
+	if (u_postFire.x > 0.0)
 	{
 		float depth = texture2DLod(s_depth, uv, 0.0).r;
 		vec2 ndc = vec2(uv.x * 2.0 - 1.0, u_postFlip.x > 0.5 ? uv.y * 2.0 - 1.0 : 1.0 - uv.y * 2.0);
@@ -407,15 +411,15 @@ void main()
 		float boil = AirNoise(vec3(d * 2.2, t * 0.8)) * 0.6 + AirNoise(vec3(d * 5.1 + vec2(4.1, 1.3), t * 1.6)) * 0.4;
 		float flow = AirNoise(vec3(around * 1.6 + vec2(3.0, 5.0), r * 2.6 - t * 2.2));
 		// (The flow fades out straight ahead, where which way round has no meaning: a pinch there otherwise.)
-		float tongue = smoothstep(0.3, 0.8, boil * 0.55 + mix(boil, flow, smoothstep(0.0, 0.2, r)) * 0.55);
+		float streak = AirNoise(vec3(around * 7.0 + vec2(1.0, 2.0), r * 1.3 - t * 4.5));
+		float tongue = smoothstep(0.32, 0.78, boil * 0.5 + mix(boil, flow * 0.6 + streak * 0.4, smoothstep(0.0, 0.2, r)) * 0.6);
 		float edge = smoothstep(0.05, 0.7, r);
 		float low = u_postFlip.x > 0.5 ? 1.0 - uv.y : uv.y;
 		float under = mix(0.45, 1.0, smoothstep(0.1, 1.0, low));
-		float glow = u_postFire.x * (0.45 + 0.55 * tongue) * mix(0.6, 1.0, edge) * under * (0.9 + 0.1 * sin(t * 27.0 + boil * 6.0));
-		vec3 fire = mix(vec3(0.8, 0.2, 0.55), vec3(1.0, 0.36, 0.06), smoothstep(0.1, 0.5, glow));
+		float glow = u_postFire.x * (0.16 + 0.84 * tongue) * mix(0.6, 1.0, edge) * under * (0.9 + 0.1 * sin(t * 27.0 + boil * 6.0));
+		vec3 fire = mix(vec3(0.9, 0.16, 0.05), vec3(1.0, 0.4, 0.07), smoothstep(0.1, 0.5, glow));
 		fire = mix(fire, vec3(1.0, 0.85, 0.55), smoothstep(0.8, 1.0, glow));
-		float cover = max(clamp(glow * 1.5, 0.0, 0.9), u_postFire.y);
-		fire = mix(fire, vec3(1.0, 0.42, 0.1), u_postFire.y * (1.0 - glow));
+		float cover = clamp(glow * 1.5, 0.0, 0.9);
 		// As bright as the eye is set for the light: it is the brightest thing there is, whatever the world beyond is doing.
 		float setFor = u_postAdapt.y > 0.0 ? exp(texture2D(s_adapt, vec2_splat(0.5)).r) : u_postAdapt.x;
 		color = mix(color, fire * setFor * (4.0 + 10.0 * glow), cover * outside);

@@ -296,12 +296,26 @@ void PredationGame::UpdateStands(float dt)
             }
             PlaceStand(stand, aboard && stand.fitted, stand.bench);
         }
+        // (Asleep with nobody at it, as the ship's terminal is.)
         stand.redrawIn -= dt;
-        if (!stand.shown || glm::distance(m_renderEye, stand.at.position) > 25.0f || (!stand.dirty && stand.redrawIn > 0.0f) || !ScreensTurn())
+        const bool mine = m_device == kind.device;
+        if (mine != stand.mine)
+        {
+            stand.mine = mine;
+            stand.dirty = true;
+        }
+        if (!stand.shown || glm::distance(m_renderEye, stand.at.position) > 25.0f || (!stand.dirty && (!mine || stand.redrawIn > 0.0f)) || !ScreensTurn())
         {
             continue;
         }
         stand.dirty = false;
+        ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
+        if (!mine)
+        {
+            stand.screen.DrawIdle(canvas);
+            m_app->GetTextures().Update(stand.texture, canvas.image);
+            continue;
+        }
         std::vector<std::string> samples;
         for (const ResourceDef& def : m_resourceRules.All())
         {
@@ -312,13 +326,12 @@ void PredationGame::UpdateStands(float dt)
         }
         stand.screen.SetSamples(std::move(samples));
         stand.view = stand.screen.Clamped(m_campaign, stand.view);
-        ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
-        const bool mine = m_device == kind.device && !m_deviceLeaving;
+        const bool pointing = !m_deviceLeaving;
         ShipTerminal::Words words = TerminalWords();
         words.canSell = [this] { return CanSellCargo(); };
-        stand.screen.Draw(canvas, m_campaign, stand.view, words, mine ? stand.hover.x : -1, mine ? stand.hover.y : -1);
+        stand.screen.Draw(canvas, m_campaign, stand.view, words, pointing ? stand.hover.x : -1, pointing ? stand.hover.y : -1);
         // (Often while somebody works at it, what it shows turning; now and then otherwise.)
-        stand.redrawIn = stand.screen.PictureComing() ? 0.0f : !mine ? 1.0f : stand.screen.Moving() ? 1.0f / 40.0f : 0.3f;
+        stand.redrawIn = stand.screen.PictureComing() ? 0.0f : stand.screen.Moving() ? 1.0f / 40.0f : 0.3f;
         m_app->GetTextures().Update(stand.texture, canvas.image);
     }
 }

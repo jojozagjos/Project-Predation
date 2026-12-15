@@ -1098,3 +1098,35 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1039 | (Your note) The first ship's front window | Bigger, and the ship sits in orbit so that the whole planet is in it. |
 | 1040 | (Your note) Words that meant nothing | The ship's page and the refits say what a thing does for you: the shuttle's countdown, what the fabricator makes and from what, what the medbay saves. |
 | 1041 | (Your note) Long frames at the first outpost | Two causes. With every processor core busy with something else (a Blender bake of mine was running as you played) the game was stopped for 20-40 ms at a time: it now runs ahead of other programs. Measured so, walking round the outpost: 135 long frames, now 5; none on a quiet computer. And the dust past the windows measured every corner of the ship's hull every frame, on the ground too. |
+| 1042 | (Your note) Furniture in buildings | Beds, desks, benches, basins, cookers, racks and the rest are models made in Blender, on one shared set of materials. |
+| 1043 | (Your note) Bigger mirrors | Full-length and wall-wide mirrors as well as the ones over basins. Cracks in them are fine and jagged. |
+| 1044 | (Your note) Ore and its rock | Each deposit is a modelled outcrop with the ore in it; cut cores and samples match it. |
+| 1045 | (Your note) The head without the suit | A hood and goggles over work clothes, no face. |
+| 1046 | (Your note) Screens you are not at | They stop redrawing until you come near. |
+| 1047 | (Your note) Landing: the hard edge, the shadows, the ball | The land past the site carries on to the horizon with the same colours and lumps; the cabin has its own steady shadows; the shuttle flies down into the air and the world grows under you, with no swap you can see. |
+| 1048 | (Your note) Landing: the hole in the clouds | The clouds over the site are the same ones from orbit to the ground. They used to open for the site and come back near it. No pale bar on the horizon either. |
+| 1049 | (Your note) The ship over a planet | Turned back to how it was. |
+| 1050 | (Your note) Mission models | The fuel tank, pump, valves, scrubber, breaker boards, fuse boxes, keypads, server racks, transmitter, drill and beacon are modelled, with parts that move. |
+| 1051 | (Your note) Leaning | The shoulder and arm stay put as you lean. |
+| 1052 | (Your note) Sounds on the title screen | The briefing, the intercom and everything else stop when you leave a game. |
+| 1053 | (Your note) The suit locker | It shows only what you own. |
+| 1054 | (Your note) Standing up after landing | Eleven seconds sooner: when the shuttle settles. |
+| 1055 | (Your note) Mission tools floating | A crate on the shuttle deck holds them. |
+| 1056 | (Your note) Markers held upside down | Right way up, and lower. |
+| 1057 | (Your note) Carrying heavy things | In both hands, where you can see them. They were held out to one side in one. |
+| 1058 | (Your note) Letters on buildings | They do not glow, and they are on signposts by the way in, not on the walls. |
+| 1059 | (Your note) The flat snow at the ground | Gone. |
+| 1060 | (Your note) Finding items | They lie on cupboards, side tables, chests and racks, not all on the same table. |
+| 1061 | (Your note) Low-quality patches and flicker | Soot, damp and moss are smooth stains that run from where they started. Ice is a drift in the corner and icicles along the ceiling. Burnt and fallen things are models. Nothing shares a face with the snow. |
+| 1062 | (Your note) Light through the edges of indoor windows | The frame and the wall meet. |
+| 1063 | (Your note) Lamps flickering | A building in good order has none. A damaged one has a few, and they are steadier. |
+| 1064 | (Your note) Doors | Room, security, plant, way-out, airlock, pressure and roller doors are each modelled, with frames, hinges and handles, in plain paint. |
+| 1065 | (Your note) Landing pads at sea | The ladder goes from the water to the deck. |
+| 1066 | (Your note) All models on the test map | Rows of every model in the game, past the far wall. `yard <part of a name>` takes you to one. |
+| 1067 | (Your note) The pattern on held things moving | It stays on the thing as you turn. |
+| 1068 | (Your note) Ways into caves | Timber, steel or concrete linings with a collar of broken rock, or a rough hole. |
+| 1069 | (Your note) Shadows lagging as the ship opens | The lamps by a moving door redraw their shadows each frame while it moves. |
+| 1070 | (Your note) The hole in the shuttle glass | The panes were smaller than their frames. |
+| 1071 | (Your note) Noise on painted things | Ship walls, frames, lockers, doors and equipment are plain paint. The mottled and scratched textures are gone from indoors, and unused ones are deleted. |
+| 1072 | (Your note) The fuel tank across a window | Plant equipment goes on walls without windows first. |
+| 1073 | (Your note) Basins | Closed underneath, and the tap lever joined to the tap. |

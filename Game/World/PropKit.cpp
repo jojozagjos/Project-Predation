@@ -1,0 +1,146 @@
+#include "Game/World/PropKit.h"
+
+#include "Engine/Assets/ModelAsset.h"
+#include "Engine/Core/Log.h"
+#include "Engine/Core/Paths.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <mutex>
+#include <set>
+#include <utility>
+
+namespace pred
+{
+
+namespace PropKit
+{
+
+namespace
+{
+
+using Kind = FacilityMap::Piece::Kind;
+
+// What a part says it is made of, in its name ("bed_a-DarkSteel-1").
+constexpr std::array<std::pair<const char*, Kind>, 16> kKinds = {{
+    {"Wood", Kind::Wood},
+    {"Cardboard", Kind::Cardboard},
+    {"Fabric", Kind::Fabric},
+    {"Bedding", Kind::Bedding},
+    {"Steel", Kind::Steel},
+    {"DarkSteel", Kind::DarkSteel},
+    {"Enamel", Kind::Enamel},
+    {"Paint", Kind::Paint},
+    {"Plastic", Kind::Plastic},
+    {"DarkPlastic", Kind::DarkPlastic},
+    {"Screen", Kind::Screen},
+    {"Porcelain", Kind::Porcelain},
+    {"Glazing", Kind::Glazing},
+    {"Paper", Kind::Paper},
+    {"Rubble", Kind::Rubble},
+    {"Own", Kind::Own},
+}};
+
+uint32_t Tint(const glm::vec3& colour)
+{
+    const glm::uvec3 c(glm::round(glm::clamp(colour, 0.0f, 1.0f) * 255.0f));
+    return 0xff000000u | (c.b << 16) | (c.g << 8) | c.r;
+}
+
+using Models = std::map<std::string, std::vector<Part>>;
+
+const Models& All()
+{
+    static const Models models = []
+    {
+        Models made;
+        for (const char* file : {"furniture.glb", "mission.glb", "items.glb", "rocks.glb", "outside.glb", "scenes.glb", "doors.glb", "caves.glb"})
+        {
+            ModelAsset asset;
+            if (!asset.LoadFromFile(Paths::AssetsRoot() / "Models" / "Props" / file))
+            {
+                PRED_LOG_ERROR(Asset, "No props: {}", file);
+                continue;
+            }
+            for (const ModelPart& part : asset.parts)
+            {
+                const size_t dash = part.name.find('-');
+                if (dash == std::string::npos)
+                {
+                    continue;
+                }
+                const std::string kind = part.name.substr(dash + 1, part.name.find('-', dash + 1) - dash - 1);
+                const auto found = std::find_if(kKinds.begin(), kKinds.end(), [&](const auto& each) { return kind == each.first; });
+                if (found == kKinds.end())
+                {
+                    PRED_LOG_ERROR(Asset, "Prop {}: made of nothing known", part.name);
+                    continue;
+                }
+                // Where it goes in its model, and its colour on its corners, so that what is made of the same thing is drawn together
+                // whatever colour it is.
+                Part out;
+                out.kind = found->second;
+                out.mesh.Append(part.mesh, part.LocalMatrix());
+                const uint32_t tint = Tint(part.color);
+                for (MeshVertex& vertex : out.mesh.vertices)
+                {
+                    vertex.color = tint;
+                }
+                std::vector<Part>& parts = made[part.name.substr(0, dash)];
+                const auto same = std::find_if(parts.begin(), parts.end(), [&](const Part& each) { return each.kind == out.kind; });
+                if (same != parts.end())
+                {
+                    same->mesh.Append(out.mesh, glm::mat4(1.0f));
+                }
+                else
+                {
+                    parts.push_back(std::move(out));
+                }
+            }
+        }
+        return made;
+    }();
+    return models;
+}
+
+} // namespace
+
+const std::vector<Part>& Find(const std::string& name)
+{
+    const Models& models = All();
+    const auto found = models.find(name);
+    if (found != models.end())
+    {
+        return found->second;
+    }
+    static std::mutex lock;
+    static std::set<std::string> missed;
+    static const std::vector<Part> kNone;
+    const std::lock_guard<std::mutex> held(lock);
+    if (missed.insert(name).second)
+    {
+        PRED_LOG_ERROR(Asset, "No prop called '{}'", name);
+    }
+    return kNone;
+}
+
+bool Has(const std::string& name)
+{
+    return All().contains(name);
+}
+
+std::vector<std::string> Names()
+{
+    std::vector<std::string> names;
+    for (const auto& [name, parts] : All())
+    {
+        names.push_back(name);
+    }
+    return names;
+}
+
+} // namespace PropKit
+
+} // namespace pred

@@ -245,7 +245,7 @@ uint32_t StepOfSet(const std::string& name, bool metal)
         {"soil_cliff", "dirt"},       {"ice_cliff", "ice"},         {"concrete_slab", "concrete"}, {"pavement", "concrete"},
         {"asphalt", "concrete"},      {"blast_wall", "concrete"},   {"facility_floor", "concrete"}, {"facility_wall", "concrete"},
         {"concrete_pillar", "concrete"}, {"plant_grime", "concrete"}, {"deck_plate", "metal"},   {"facility_stairs", "metal"},
-        {"metal_grate", "metal"},     {"worktop", "wood"},          {"tabletop", "wood"},       {"fabric_cushion", "wood"},
+        {"metal_grate", "metal"},     {"tabletop", "wood"},       {"fabric_cushion", "wood"},
     };
     std::string step = metal ? "metal" : "concrete";
     for (const Sounds& sounds : kSounds)

@@ -147,6 +147,8 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uMist = bgfx::createUniform("u_mist", bgfx::UniformType::Vec4);
     m_uFogFrom = bgfx::createUniform("u_fogFrom", bgfx::UniformType::Vec4);
     m_uFarLand = bgfx::createUniform("u_farLand", bgfx::UniformType::Vec4);
+    m_uFarColor = bgfx::createUniform("u_farColor", bgfx::UniformType::Vec4);
+    m_uFarHaze = bgfx::createUniform("u_farHaze", bgfx::UniformType::Vec4);
     m_uDeck = bgfx::createUniform("u_deck", bgfx::UniformType::Vec4);
     m_uCameraPosition = bgfx::createUniform("u_cameraPosition", bgfx::UniformType::Vec4);
     m_uGrade = bgfx::createUniform("u_grade", bgfx::UniformType::Vec4);
@@ -274,7 +276,7 @@ void SceneRenderer::Shutdown()
     const bgfx::UniformHandle uniforms[] = {
         m_uBaseColor,      m_uMaterialParams,  m_uEmissive,        m_uLightDirection,
         m_uLightColor,     m_uAmbientSky,      m_uAmbientGround,   m_uFogColor,
-        m_uFogParams,      m_uMist,            m_uFogFrom,         m_uFarLand,         m_uDeck,            m_uCameraPosition,  m_uGrade,           m_uLights,
+        m_uFogParams,      m_uMist,            m_uFogFrom,         m_uFarLand,         m_uFarColor,        m_uFarHaze,         m_uDeck,            m_uCameraPosition,  m_uGrade,           m_uLights,
         m_uSunShadowMtx,   m_uSunShadowAxis,   m_uSunShadowParams, m_uSkyShadowMtx,
         m_uSkyShadowAxis,  m_uSkyShadowParams, m_sBaseColor,       m_sSunShadow,
         m_sSkyShadow,      m_uClipPlane,       m_uReflectParams,   m_sReflection,      m_uMirrorPlane,
@@ -292,7 +294,7 @@ void SceneRenderer::Shutdown()
     }
     m_uBaseColor = m_uMaterialParams = m_uEmissive = BGFX_INVALID_HANDLE;
     m_uLightDirection = m_uLightColor = m_uAmbientSky = m_uAmbientGround = BGFX_INVALID_HANDLE;
-    m_uFogColor = m_uFogParams = m_uMist = m_uFogFrom = m_uFarLand = m_uDeck = m_uCameraPosition = BGFX_INVALID_HANDLE;
+    m_uFogColor = m_uFogParams = m_uMist = m_uFogFrom = m_uFarLand = m_uFarColor = m_uFarHaze = m_uDeck = m_uCameraPosition = BGFX_INVALID_HANDLE;
     m_uGrade = m_uLights = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(m_uOutput))
     {
@@ -368,8 +370,11 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     const float fogFrom[4] = {environment.fogFrom.x, environment.fogFrom.z, std::clamp(environment.fogFromAmount, 0.0f, 1.0f), std::max(environment.fogFromReach, 1.0f)};
     bgfx::setUniform(m_uFogFrom, fogFrom);
     // (And what it comes round to there: Environment::farLand.)
-    const float farLand[4] = {std::clamp(environment.farLand, 0.0f, 1.0f), environment.farOffset.x, environment.farOffset.y, 0.0f};
+    const float farLand[4] = {std::clamp(environment.farLand, 0.0f, 1.0f), environment.farOffset.x, environment.farOffset.y, environment.fogFrom.y};
     bgfx::setUniform(m_uFarLand, farLand);
+    const float farColor[4] = {environment.farColor.r, environment.farColor.g, environment.farColor.b, 0.0f};
+    bgfx::setUniform(m_uFarColor, farColor);
+    bgfx::setUniform(m_uFarHaze, glm::value_ptr(environment.farHaze));
     // (And the cloud deck's shadow: Environment::deckShadow.)
     bgfx::setUniform(m_uDeck, glm::value_ptr(environment.deckShadow));
     bgfx::setUniform(m_uCameraPosition, cameraPos);
@@ -683,12 +688,15 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     // the near one every second frame, the main one every third, the sky's and the far one between them.
     const auto due = [&](MapDrawn& map, bool turn, const glm::vec3& direction, float moved)
     {
-        if (!turn && map.drawn && map.distance == settings.distance && glm::distance(map.focus, focus) < moved &&
+        // (Carried along by something that has moved at all since: the map stands still in the world and the cabin does not, and every
+        // shadow in it slid and jumped back every second frame coming in to land -- you, 2026-12-14.)
+        const bool carried = glm::distance(map.anchor, m_shadowAnchor) > 0.001f;
+        if (!turn && !carried && map.drawn && map.distance == settings.distance && glm::distance(map.focus, focus) < moved &&
             glm::dot(map.direction, direction) > 0.999999f * glm::length(map.direction) * glm::length(direction))
         {
             return false;
         }
-        map = {focus, direction, settings.distance, true};
+        map = {focus, direction, m_shadowAnchor, settings.distance, true};
         return true;
     };
     const uint32_t turn = m_shadowTurn++ % 12;
@@ -702,12 +710,12 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     // map can be at any useful resolution, and the only part of it whose shadows anybody can see is
     if (sunDue)
     {
-        m_sunShadow.Fit(focus, environment.sunDirection, settings.distance, kShadowDepthRange);
+        m_sunShadow.Fit(focus, environment.sunDirection, settings.distance, kShadowDepthRange, m_shadowAnchor);
         m_sunShadow.Begin(sunView);
     }
     if (sunNearDue)
     {
-        m_sunNearShadow.Fit(focus, environment.sunDirection, std::min(kSunNearDistance, settings.distance), kShadowDepthRange);
+        m_sunNearShadow.Fit(focus, environment.sunDirection, std::min(kSunNearDistance, settings.distance), kShadowDepthRange, m_shadowAnchor);
         m_sunNearShadow.Begin(sunNearView);
     }
     if (sunFarDue)
@@ -720,7 +728,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     // that gets the thing that matters right, which is that a roof is between the room and the sky.
     if (skyDue)
     {
-        m_skyShadow.Fit(focus, down, settings.distance, kShadowDepthRange);
+        m_skyShadow.Fit(focus, down, settings.distance, kShadowDepthRange, m_shadowAnchor);
         m_skyShadow.Begin(skyView);
     }
 
@@ -797,7 +805,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
             {
                 into(sunNearView, m_sunNearShadow, &renderer.material);
             }
-            if (sunFarDue && sized && radius >= kSunFarSmallest && m_sunFarShadow.Covers(centre, radius))
+            if (sunFarDue && renderer.castsFarShadow && sized && radius >= kSunFarSmallest && m_sunFarShadow.Covers(centre, radius))
             {
                 into(sunFarView, m_sunFarShadow, &renderer.material);
             }

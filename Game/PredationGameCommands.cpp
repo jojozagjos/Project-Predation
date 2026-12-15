@@ -15,6 +15,7 @@
 #include "Engine/Render/DebugDraw.h"
 #include "Engine/Render/Primitives.h"
 #include "Game/Weapons/WeaponAppearance.h"
+#include "Game/World/ModelYard.h"
 #include "Game/World/TestMap.h"
 #include "Game/World/KestrelStation.h"
 #include "Game/World/Surfaces.h"
@@ -125,6 +126,25 @@ void PredationGame::RegisterCommands()
                                 }
                             });
     // (For looking at what the player's own torch and body do somewhere -- under the water, in a room: the flying camera has neither.)
+    console.RegisterCommand("yard", "Stand in front of a model in the test map's yard: yard <part of its name> [n]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                int skip = args.size() >= 3 ? std::atoi(args[2].c_str()) : 0;
+                                for (const ModelYard::Place& place : ModelYard::Places())
+                                {
+                                    if (args.size() >= 2 && place.name.find(args[1]) != std::string::npos && skip-- == 0)
+                                    {
+                                        const float back = place.size.z * 0.5f + std::clamp(std::max(place.size.x, place.size.y) * 1.1f, 1.3f, 60.0f);
+                                        const glm::vec3 at{place.at.x, 0.05f, place.at.z + back};
+                                        m_player.Teleport(at);
+                                        m_lookYaw = 0.0f;
+                                        m_lookPitch = std::atan2(place.at.y + place.size.y * 0.5f - 1.65f, back);
+                                        m_app->GetConsole().Print(place.name + " at " + std::to_string(place.at.x) + " " + std::to_string(place.at.z));
+                                        return;
+                                    }
+                                }
+                                m_app->GetConsole().PrintError("No such model in the yard (it is built on going to the test map: testmap).");
+                            });
     console.RegisterCommand("goto", "Put the player's feet at a place, looking a way: goto <x> <y|g> <z> [yaw degrees] [pitch degrees] (g: on the site's ground there)",
                             [this](const std::vector<std::string>& args)
                             {

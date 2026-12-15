@@ -27,11 +27,10 @@ void SetDeviceFace(const std::string& device, TextureHandle face);
 
 // The same item as the parts it is made of, each with its own material and its own place.
 //
-// For anything drawn as the thing itself rather than as a stand-in shape. A weapon is several parts
+// For anything drawn as the thing itself rather than as a stand-in shape. A weapon is several parts, and so is an item with a model
 // -- metal, polymer, a texture when the model has one -- and ItemMesh above merges them into one
 // lump that can only wear one colour, which is right for a collision shape and wrong for anything
-// somebody looks at. Anything that is not a weapon is one part, exactly as ItemMesh and
-// ItemMaterial describe it.
+// somebody looks at. A device's screen is the first of its parts.
 struct ItemPart
 {
     MeshData mesh;

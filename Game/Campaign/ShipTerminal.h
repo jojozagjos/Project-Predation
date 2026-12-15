@@ -171,6 +171,8 @@ public:
 
     // The page drawn; `hover` is a point on the picture under the pointer (none: below nought), lit where it is over a button.
     void Draw(ScreenCanvas& canvas, const CampaignState& campaign, const View& view, const Words& words, int hoverX = -1, int hoverY = -1);
+    // Its screen with nobody at it: what it is, and nothing else, so nothing on it moves.
+    void DrawIdle(ScreenCanvas& canvas);
     // What a click at a point on the picture presses, from the buttons as last drawn.
     Press Hit(int x, int y) const;
     // Whether what the page shows turning was still being made ready when it was last drawn: worth drawing again at once.

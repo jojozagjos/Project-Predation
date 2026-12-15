@@ -163,6 +163,7 @@ set(PRED_GAME_SOURCES
     Net/NetSession.cpp
 
     World/TestMap.h
+    World/ModelYard.cpp
     World/TestMap.cpp
     World/MapBuilder.h
     World/LabMap.h
@@ -184,12 +185,11 @@ set(PRED_GAME_SOURCES
     World/SiteMap.cpp
     World/SiteScatter.cpp
     World/SiteStructures.cpp
+    World/SitePads.cpp
     World/Landmark.h
     World/Landmark.cpp
     World/Vents.h
     World/Vents.cpp
-    World/Atmospherics.h
-    World/Atmospherics.cpp
     World/Signs.h
     World/SiteFauna.h
     World/Signs.cpp
@@ -218,6 +218,7 @@ set(PRED_GAME_SOURCES
     World/OutpostInteriors.h
     World/OutpostInteriors.cpp
     World/Vehicles.h
+    World/PropKit.cpp
     World/Vehicles.cpp
     World/Lifts.h
     World/Lifts.cpp

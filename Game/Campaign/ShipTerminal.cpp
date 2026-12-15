@@ -349,6 +349,19 @@ ShipTerminal::Press ShipTerminal::Hit(int x, int y) const
     return {};
 }
 
+void ShipTerminal::DrawIdle(ScreenCanvas& canvas)
+{
+    m_buttons.clear();
+    m_pictureComing = false;
+    m_moving = false;
+    canvas.Clear(kBack);
+    const std::string title = Up(m_title);
+    const int wide = canvas.TextWidth(title.c_str(), 5);
+    const int x = (kWide - wide) / 2;
+    canvas.Text(x, kHigh / 2 - 30, title.c_str(), kDim, 5);
+    canvas.Fill(static_cast<float>(x), static_cast<float>(kHigh / 2 + 20), static_cast<float>(x + wide), static_cast<float>(kHigh / 2 + 23), kAmber);
+}
+
 void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, const View& shown, const Words& words, int hoverX, int hoverY)
 {
     using Status = CampaignState::Contract::Status;

@@ -1,0 +1,346 @@
+"""What stands about on a site's landing pad (Game/World/SitePads.cpp): the machines that look after a shuttle, and its cargo.
+
+  blender --background --factory-startup --python outside.py -- <outside.glb> <outside.blend> [preview.png [model ...]]
+"""
+
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from parts import *  # noqa: E402,F403
+from proplib import Prop, export  # noqa: E402
+
+YELLOW = (1.5, 1.05, 0.25)
+RED = (1.2, 0.2, 0.14)  # (on Paint, whose own colour is a yellow: greys, greens and blues go on Plastic)
+GREEN = (0.4, 0.46, 0.32)
+GREY = (0.75, 0.78, 0.8)
+BLUEGREY = (0.5, 0.62, 0.72)
+
+
+def road_wheel(p, at, r=0.22, wide=0.14):
+    """A tyre on its hub, its axle along x."""
+    p.lathe("DarkPlastic", [(r * 0.55, -wide / 2), (r * 0.9, -wide / 2), (r, -wide * 0.32), (r, wide * 0.32), (r * 0.9, wide / 2), (r * 0.55, wide / 2)], at, "x", 24)
+    p.cyl("Steel", at, r * 0.57, wide * 0.7, "x", 18, bevel=0.006)
+    for k in range(5):
+        a = 2 * math.pi * k / 5
+        for s in (-1, 1):
+            p.bolt("DarkSteel", (at[0] + s * wide * 0.35, at[1] + math.cos(a) * r * 0.3, at[2] + math.sin(a) * r * 0.3), "x", 0.012, 0.014)
+
+
+def towbar(p, z, y=0.3, reach=0.75):
+    for s in (-1, 1):
+        p.tube("DarkSteel", [(s * 0.3, y, z), (0.0, y, z - reach)], 0.02, 8)
+    p.box("DarkSteel", (-0.035, y - 0.03, z - reach - 0.09), (0.035, y + 0.03, z - reach + 0.04), 0.006)
+    p.tube("DarkSteel", [(0.0, 0.015, z - reach * 0.75), (0.0, y, z - reach * 0.75)], 0.018, 8)
+    p.box("DarkSteel", (-0.06, 0.0, z - reach * 0.75 - 0.06), (0.06, 0.016, z - reach * 0.75 + 0.06), 0.003)
+
+
+def power_cart():
+    p = Prop("pad_power_cart", 1)
+    w, d = 0.95, 1.6
+    p.box("DarkSteel", (-w / 2, 0.27, -d / 2), (w / 2, 0.35, d / 2), 0.008)
+    for s in (-1, 1):
+        road_wheel(p, (s * (w / 2 + 0.09), 0.24, 0.2), 0.24)
+    p.cyl("DarkSteel", (0, 0.24, 0.2), 0.025, w + 0.2, "x", 10)
+    p.prism("Paint", [(-d / 2 + 0.03, 0.35), (-d / 2 + 0.03, 1.0), (-d / 2 + 0.2, 1.15), (d / 2 - 0.1, 1.15), (d / 2 - 0.03, 1.08), (d / 2 - 0.03, 0.35)], "x", -w / 2 + 0.02, w / 2 - 0.02, 0.02, 2, tint=YELLOW)
+    for s in (-1, 1):
+        x = s * (w / 2 - 0.02)
+        for k in range(9):
+            with p.at((x, 0.55 + k * 0.045, 0.35), roll=s * 30):
+                p.box("DarkSteel", (-0.012, -0.003, -0.28), (0.012, 0.003, 0.28), 0)
+        p.box("DarkSteel", (x - 0.004, 0.45, -0.5), (x + 0.004, 1.0, -0.494), 0)
+        p.handle("DarkSteel", (x, 0.74, -0.44), (x, 0.74, -0.3), (s * 0.035, 0, 0), 0.007)
+    # (Its panel, and the lead it gives its power by, coiled on its hook.)
+    z = -d / 2 + 0.028
+    p.box("DarkPlastic", (-0.34, 0.62, z - 0.012), (0.34, 0.95, z + 0.004), 0.004)
+    with p.at((-0.2, 0.83, z - 0.012)):
+        dial(p, (0, 0, 0), 0.05)
+    with p.at((0.0, 0.83, z - 0.012)):
+        dial(p, (0, 0, 0), 0.05)
+    for k in range(3):
+        p.cyl("Plastic", (0.15 + k * 0.06, 0.85, z - 0.018), 0.014, 0.014, "z", 12, tint=((1.1, 0.2, 0.15), (0.3, 1.0, 0.4), (1.1, 0.8, 0.2))[k])
+        p.cyl("Steel", (0.15 + k * 0.06, 0.72, z - 0.018), 0.017, 0.016, "z", 12)
+    for k in range(4):
+        p.tube("DarkPlastic", [(0.15 * math.cos(a), 0.47 + 0.11 * math.sin(a), z - 0.03 - 0.028 * k) for a in [2 * math.pi * q / 18 for q in range(18)]], 0.014, 8, closed=True)
+    p.tube("Steel", [(0, 0.585, z + 0.01), (0, 0.585, z - 0.15), (0, 0.62, z - 0.16)], 0.01, 8, bend=0.015)
+    p.cyl("DarkSteel", (0.25, 1.22, 0.45), 0.04, 0.18, "y", 14)
+    p.cyl("DarkSteel", (0.25, 1.33, 0.45), 0.06, 0.02, "y", 14, bevel=0.003)
+    p.tube("Steel", [(-0.06, 1.14, 0.0), (-0.06, 1.2, 0.0), (0.06, 1.2, 0.0), (0.06, 1.14, 0.0)], 0.012, 8, bend=0.02)
+    towbar(p, -d / 2)
+    return [p]
+
+
+def bowser():
+    p = Prop("pad_bowser", 2)
+    w, d = 1.15, 2.3
+    for s in (-1, 1):
+        p.box("DarkSteel", (s * 0.34 - 0.04, 0.34, -d / 2), (s * 0.34 + 0.04, 0.44, d / 2), 0.006)
+        for z in (0.1, 0.62):
+            road_wheel(p, (s * (w / 2 + 0.02), 0.27, z), 0.27, 0.16)
+        p.sheet("DarkSteel", 8, 1, lambda u, v, s=s: (s * (w / 2 - 0.08) + s * 0.2 * v, 0.36 + 0.24 * math.sin(math.pi * u), -0.22 + 1.16 * u), 0.006, both=True)
+    for z in (0.1, 0.62):
+        p.cyl("DarkSteel", (0, 0.27, z), 0.03, w, "x", 10)
+    p.lathe("Plastic", [(0.0, -1.02), (0.3, -1.0), (0.44, -0.93), (0.49, -0.82), (0.49, 0.82), (0.44, 0.93), (0.3, 1.0), (0.0, 1.02)], (0, 0.96, 0.02), "z", 32, (1.12, 1.0), tint=GREY)
+    for z in (-0.6, 0.0, 0.62):
+        p.lathe("Steel", [(0.49, -0.025), (0.498, -0.02), (0.498, 0.02), (0.49, 0.025)], (0, 0.96, z), "z", 32, (1.12, 1.0))
+        p.box("DarkSteel", (-0.42, 0.42, z - 0.04), (0.42, 0.6, z + 0.04), 0.004)
+    p.lathe("Paint", [(0.489, -0.12), (0.495, -0.12), (0.495, 0.12), (0.489, 0.12)], (0, 0.96, 0.3), "z", 32, (1.12, 1.0), tint=RED)
+    p.cyl("Steel", (0, 1.47, 0.0), 0.2, 0.07, "y", 24, bevel=0.008)
+    p.cyl("DarkSteel", (0, 1.52, 0.0), 0.17, 0.03, "y", 24, bevel=0.006)
+    p.tube("Steel", [(-0.07, 1.53, 0), (-0.07, 1.58, 0), (0.07, 1.58, 0), (0.07, 1.53, 0)], 0.01, 8, bend=0.02)
+    # (Its pump and hose at its end, in a frame.)
+    z = -d / 2 + 0.08
+    p.box("Steel", (-0.5, 0.44, z - 0.26), (0.5, 0.48, z + 0.04), 0.004)
+    p.cyl("Plastic", (-0.3, 0.62, z - 0.1), 0.11, 0.2, "x", 20, bevel=0.01, tint=BLUEGREY)
+    p.cyl("DarkSteel", (-0.13, 0.62, z - 0.1), 0.075, 0.16, "x", 16, bevel=0.006)
+    with p.at((-0.3, 0.86, z - 0.04)):
+        dial(p, (0, 0, 0), 0.055)
+    p.tube("Steel", [(-0.3, 0.72, z - 0.1), (-0.3, 0.86, z - 0.03), (-0.3, 0.9, z + 0.12)], 0.02, 8, bend=0.04)
+    for k in range(5):
+        p.tube("DarkPlastic", [(0.24 + 0.19 * math.cos(a), 0.71 + 0.19 * math.sin(a), z - 0.2 + 0.045 * k) for a in [2 * math.pi * q / 22 for q in range(22)]], 0.021, 8, closed=True)
+    p.cyl("Steel", (0.24, 0.71, z - 0.11), 0.15, 0.2, "z", 20)
+    for e in (-0.23, 0.01):
+        p.cyl("Paint", (0.24, 0.71, z + e), 0.24, 0.012, "z", 28, tint=RED)
+    towbar(p, -d / 2, 0.39, 0.85)
+    return [p]
+
+
+def pallet(p, w=1.2, d=1.0):
+    for z in (-d / 2 + 0.05, 0.0, d / 2 - 0.05):
+        p.box("Wood", (-w / 2, 0.0, z - 0.05), (w / 2, 0.022, z + 0.05), 0.002)
+        for x in (-w / 2 + 0.06, 0.0, w / 2 - 0.06):
+            p.box("Wood", (x - 0.055, 0.022, z - 0.048), (x + 0.055, 0.1, z + 0.048), 0.003)
+        p.box("Wood", (-w / 2, 0.1, z - 0.05), (w / 2, 0.122, z + 0.05), 0.002)
+    for k in range(7):
+        x = -w / 2 + 0.05 + k * (w - 0.1) / 6
+        p.box("Wood", (x - 0.048, 0.122, -d / 2), (x + 0.048, 0.144, d / 2), 0.003, tint=(0.9 + 0.04 * (k % 3),) * 3)
+    return 0.144
+
+
+def strap(p, x, y0, y1, z0, z1, axis="z"):
+    """A cargo strap over a load, its buckle on its front."""
+    e = 0.003
+    if axis == "z":
+        p.box("Fabric", (x - 0.02, y1, z0 - e), (x + 0.02, y1 + e, z1 + e), 0, tint=(1.2, 0.5, 0.2))
+        for z in (z0, z1):
+            s = -1 if z == z0 else 1
+            p.box("Fabric", (x - 0.02, y0, min(z, z + s * e)), (x + 0.02, y1 + e, max(z, z + s * e)), 0, tint=(1.2, 0.5, 0.2))
+        p.box("Steel", (x - 0.03, (y0 + y1) / 2 - 0.05, z0 - 0.02), (x + 0.03, (y0 + y1) / 2 + 0.05, z0 - 0.002), 0.004)
+
+
+def loads():
+    a = Prop("pad_pallet_cartons", 3)
+    y = pallet(a)
+    for row in range(3):
+        for i in range(3):
+            for k in range(2):
+                if row == 2 and i == 2:
+                    continue
+                x, z = -0.39 + i * 0.385, -0.24 + k * 0.47
+                h = 0.3
+                carton(a, (x - 0.188, y + row * h + 0.001, z - 0.23), (x + 0.188, y + (row + 1) * h - 0.002, z + 0.23), tint=(0.94 + 0.05 * ((row + i + k) % 2),) * 3)
+    strap(a, -0.2, 0.1, y + 0.9, -0.475, 0.465)
+
+    b = Prop("pad_pallet_drums", 4)
+    y = pallet(b)
+    for x, z, c in ((-0.3, -0.24, BLUEGREY), (0.3, -0.24, BLUEGREY), (-0.3, 0.26, BLUEGREY), (0.3, 0.26, RED)):
+        drum(b, (x, y, z), c, 0.24, 0.78)
+
+    c = Prop("pad_drum", 5)
+    drum(c, (0, 0, 0), RED, 0.29, 0.88)
+
+    # A cargo case, ribbed, its lid clamped, feet to stack it on another.
+    e = Prop("pad_case", 6)
+    w, h, d = 1.2, 0.72, 0.8
+    e.box("Plastic", (-w / 2, 0.05, -d / 2), (w / 2, h - 0.15, d / 2), 0.02, 2, tint=GREEN)
+    e.box("Plastic", (-w / 2, h - 0.145, -d / 2), (w / 2, h, d / 2), 0.02, 2, tint=GREEN)
+    e.box("DarkSteel", (-w / 2 + 0.01, h - 0.155, -d / 2 + 0.01), (w / 2 - 0.01, h - 0.14, d / 2 - 0.01), 0)
+    for s in (-1, 1):
+        for q in (-1, 1):
+            e.box("DarkPlastic", (s * (w / 2 - 0.12), 0.0, q * (d / 2 - 0.12)), (s * (w / 2 - 0.02), 0.052, q * (d / 2 - 0.02)), 0.006)
+            for lo, hi in ((0.05, 0.13), (h - 0.08, h + 0.004)):
+                e.box("Steel", (s * (w / 2 - 0.08), lo, q * (d / 2 - 0.08)), (s * (w / 2 + 0.004), hi, q * (d / 2 + 0.004)), 0.01, 2)
+        for x in (-0.36, 0.0, 0.36):
+            e.box("Plastic", (x - 0.05, 0.1, s * (d / 2 - 0.004)), (x + 0.05, h - 0.2, s * (d / 2 + 0.014)), 0.008, 2, tint=GREEN)
+        for x in (-0.18, 0.18):
+            e.box("Steel", (x - 0.03, h - 0.21, s * (d / 2 - 0.004)), (x + 0.03, h - 0.09, s * (d / 2 + 0.018)), 0.005)
+        e.tube("Steel", [(s * w / 2, 0.4, -0.12), (s * (w / 2 + 0.035), 0.4, -0.12), (s * (w / 2 + 0.035), 0.4, 0.12), (s * w / 2, 0.4, 0.12)], 0.009, 8, bend=0.015)
+    e.box("Paper", (0.12, 0.28, -d / 2 - 0.0155), (0.3, 0.42, -d / 2 - 0.003), 0)
+
+    # Gas bottles stood in a cage, chained.
+    g = Prop("pad_gas_rack", 7)
+    w, d = 1.1, 0.62
+    g.box("DarkSteel", (-w / 2, 0.04, -d / 2), (w / 2, 0.07, d / 2), 0.004)
+    for s in (-1, 1):
+        g.box("DarkSteel", (s * 0.4 - 0.05, 0.0, -d / 2), (s * 0.4 + 0.05, 0.04, d / 2), 0.004)
+        for z in (-d / 2 + 0.025, d / 2 - 0.025):
+            g.box("Paint", (s * (w / 2 - 0.05), 0.07, z - 0.025), (s * w / 2, 1.45, z + 0.025), 0.004, tint=YELLOW)
+        g.box("Paint", (s * (w / 2 - 0.05), 1.4, -d / 2), (s * w / 2, 1.45, d / 2), 0.004, tint=YELLOW)
+    for y in (0.5, 1.0, 1.4):
+        g.box("Paint", (-w / 2, y, d / 2 - 0.05), (w / 2, y + 0.05, d / 2), 0.004, tint=YELLOW)
+    for k in range(4):
+        for j in range(2):
+            if k == 3 and j == 0:
+                continue
+            x, z = -0.375 + k * 0.25, -0.13 + j * 0.25
+            bottle_tint = (0.35, 0.5, 0.75) if k < 2 else (0.85, 0.87, 0.9)
+            g.lathe("Plastic", [(0.0, 0.0), (0.1, 0.0), (0.11, 0.02), (0.11, 1.02), (0.095, 1.1), (0.05, 1.16), (0.04, 1.2), (0.0, 1.2)], (x, 0.07, z), "y", 20, tint=bottle_tint)
+            g.cyl("Steel", (x, 1.3, z), 0.02, 0.07, "y", 10)
+            g.cyl("DarkSteel", (x, 1.34, z), 0.035, 0.018, "y", 12, bevel=0.003)
+    g.tube("Steel", [(-w / 2 + 0.03, 0.82, -d / 2 + 0.02), (-0.2, 0.79, -d / 2 + 0.045), (0.2, 0.79, -d / 2 + 0.045), (w / 2 - 0.03, 0.82, -d / 2 + 0.02)], 0.008, 6)
+    return [a, b, c, e, g]
+
+
+def drum(p, at, tint, r, h):
+    p.lathe("Paint" if tint is RED else "Plastic", [(0.0, 0.015), (r * 0.94, 0.015), (r * 0.94, 0.0), (r, 0.0), (r, h * 0.32), (r * 1.025, h * 0.335), (r, h * 0.35), (r, h * 0.65), (r * 1.025, h * 0.665), (r, h * 0.68),
+                      (r, h), (r * 0.94, h), (r * 0.94, h - 0.015), (0.0, h - 0.015)], at, "y", 28, tint=tint)
+    x, y, z = at
+    p.cyl("Steel", (x + r * 0.6, y + h - 0.008, z), 0.03, 0.016, "y", 14, bevel=0.002)
+    p.cyl("Steel", (x - r * 0.6, y + h - 0.01, z), 0.016, 0.012, "y", 12)
+
+
+def ground():
+    # A flat trolley, its handle up, what it last carried still on it.
+    p = Prop("pad_trolley", 8)
+    w, d = 0.75, 1.25
+    for s in (-1, 1):
+        for z in (-d / 2 + 0.15, d / 2 - 0.15):
+            swivel_wheel(p, (s * (w / 2 - 0.09), 0, z), 0.075)
+    p.box("Steel", (-w / 2, 0.168, -d / 2), (w / 2, 0.2, d / 2), 0.008)
+    p.box("DarkPlastic", (-w / 2 + 0.03, 0.2, -d / 2 + 0.03), (w / 2 - 0.03, 0.204, d / 2 - 0.03), 0)
+    p.tube("Paint", [(-w / 2 + 0.05, 0.18, d / 2 - 0.03), (-w / 2 + 0.05, 1.0, d / 2 + 0.02), (w / 2 - 0.05, 1.0, d / 2 + 0.02), (w / 2 - 0.05, 0.18, d / 2 - 0.03)], 0.016, 10, bend=0.07, tint=YELLOW)
+    p.tube("Paint", [(-w / 2 + 0.05, 0.6, d / 2 - 0.004), (w / 2 - 0.05, 0.6, d / 2 - 0.004)], 0.012, 8, tint=YELLOW)
+    carton(p, (-0.28, 0.205, 0.1), (0.14, 0.5, 0.5))
+    p.box("Plastic", (-0.2, 0.205, -0.5), (0.22, 0.43, -0.1), 0.015, 2, tint=(0.4, 0.5, 0.6))
+    p.box("DarkPlastic", (-0.21, 0.4, -0.51), (0.23, 0.44, -0.09), 0.01, 2)
+
+    # A hose on its reel in a frame on the ground.
+    r = Prop("pad_hose_reel", 9)
+    for s in (-1, 1):
+        r.box("DarkSteel", (s * 0.36 - 0.03, 0.0, -0.35), (s * 0.36 + 0.03, 0.05, 0.35), 0.005)
+        for q in (-1, 1):
+            r.tube("Paint", [(s * 0.36, 0.04, q * 0.3), (s * 0.36, 0.5, 0.0)], 0.022, 10, tint=RED)
+        r.cyl("Paint", (s * 0.28, 0.5, 0), 0.4, 0.014, "x", 32, tint=RED)
+        r.cyl("Steel", (s * 0.36, 0.5, 0), 0.045, 0.09, "x", 16, bevel=0.005)
+    for q in (-1, 1):
+        r.box("DarkSteel", (-0.36, 0.005, q * 0.3 - 0.025), (0.36, 0.045, q * 0.3 + 0.025), 0.005)
+    r.cyl("Steel", (0, 0.5, 0), 0.16, 0.55, "x", 20)
+    for layer, count in ((0, 11), (1, 10), (2, 11)):
+        for k in range(count):
+            x = -0.235 + 0.047 * (k + (0.5 if layer == 1 else 0))
+            rr = 0.185 + layer * 0.043
+            r.tube("DarkPlastic", [(x, 0.5 + rr * math.cos(a), rr * math.sin(a)) for a in [2 * math.pi * q / 22 for q in range(22)]], 0.0235, 6, closed=True)
+    r.tube("DarkPlastic", [(0.1, 0.5, -0.27), (0.1, 0.2, -0.29), (0.1, 0.025, -0.42), (0.02, 0.025, -0.75), (-0.16, 0.025, -0.95)], 0.0235, 8, bend=0.1)
+    r.tube("Steel", [(-0.15, 0.027, -0.935), (-0.215, 0.027, -1.015)], 0.029, 12)
+    r.tube("Steel", [(0.4, 0.5, 0), (0.46, 0.5, 0), (0.46, 0.32, 0.12), (0.54, 0.32, 0.12)], 0.013, 8, bend=0.02)
+
+    # Fire bottles on a stand.
+    f = Prop("pad_fire_point", 10)
+    f.box("DarkSteel", (-0.36, 0.0, -0.2), (0.36, 0.03, 0.2), 0.006)
+    for s in (-1, 1):
+        f.box("Paint", (s * 0.33 - 0.02, 0.03, 0.13), (s * 0.33 + 0.02, 1.4, 0.17), 0.004, tint=RED)
+    f.box("Paint", (-0.36, 0.98, 0.14), (0.36, 1.4, 0.16), 0.005, tint=RED)
+    f.box("Paper", (-0.1, 1.06, 0.1385), (0.1, 1.32, 0.141), 0, tint=(1.2, 1.2, 1.2))
+    f.box("Paint", (-0.05, 1.1, 0.134), (0.05, 1.24, 0.139), 0.0, tint=RED)
+    f.box("Paint", (-0.36, 0.5, 0.135), (0.36, 0.55, 0.165), 0.004, tint=RED)
+    for x in (-0.17, 0.17):
+        f.lathe("Paint", [(0.0, 0.0), (0.08, 0.0), (0.085, 0.015), (0.085, 0.5), (0.07, 0.56), (0.025, 0.6), (0.0, 0.6)], (x, 0.03, 0.02), "y", 22, tint=RED)
+        f.cyl("Steel", (x, 0.65, 0.02), 0.02, 0.06, "y", 10)
+        f.box("DarkSteel", (x - 0.012, 0.67, -0.08), (x + 0.012, 0.685, 0.05), 0.003)
+        f.tube("DarkPlastic", [(x + 0.02, 0.65, 0.02), (x + 0.1, 0.62, 0.0), (x + 0.105, 0.3, 0.0)], 0.011, 8, bend=0.05)
+        f.lathe("Steel", [(0.086, -0.012), (0.089, -0.012), (0.089, 0.012), (0.086, 0.012)], (x, 0.42, 0.02), "y", 22)
+
+    # A tool chest on wheels, one drawer left out.
+    t = Prop("pad_tool_chest", 11)
+    w, d = 0.8, 0.5
+    for s in (-1, 1):
+        for z in (-0.17, 0.17):
+            swivel_wheel(t, (s * 0.32, 0, z), 0.06)
+    t.box("Paint", (-w / 2, 0.135, -d / 2), (w / 2, 0.95, d / 2), 0.008, 2, tint=RED)
+    t.box("DarkPlastic", (-w / 2 - 0.01, 0.95, -d / 2 - 0.01), (w / 2 + 0.01, 0.975, d / 2 + 0.01), 0.008, 2)
+    y = 0.16
+    for k, high in enumerate((0.24, 0.16, 0.12, 0.12, 0.1)):
+        out = 0.2 if k == 3 else 0.0
+        t.box("Paint", (-w / 2 + 0.02, y, -d / 2 - 0.018 - out), (w / 2 - 0.02, y + high - 0.012, -d / 2 - 0.0 - out), 0.005, 2, tint=RED)
+        t.box("Steel", (-w / 2 + 0.06, y + high - 0.045, -d / 2 - 0.032 - out), (w / 2 - 0.06, y + high - 0.022, -d / 2 - 0.016 - out), 0.004)
+        if out:
+            t.box("DarkSteel", (-w / 2 + 0.03, y + 0.01, -d / 2 - out), (w / 2 - 0.03, y + 0.016, -d / 2), 0)
+            for s in (-1, 1):
+                t.box("DarkSteel", (s * (w / 2 - 0.036), y + 0.01, -d / 2 - out), (s * (w / 2 - 0.03), y + high - 0.03, -d / 2), 0)
+            for i in range(5):
+                t.cyl("Steel", (-0.26 + i * 0.12, y + 0.028, -d / 2 - 0.1), 0.01, 0.15, "z", 10)
+        y += high
+    t.tube("Steel", [(w / 2, 0.8, -0.16), (w / 2 + 0.05, 0.8, -0.16), (w / 2 + 0.05, 0.8, 0.16), (w / 2, 0.8, 0.16)], 0.012, 8, bend=0.02)
+    t.cyl("Steel", (-0.15, 0.992, 0.02), 0.014, 0.28, "x", 10)
+    t.box("DarkPlastic", (0.08, 0.976, -0.12), (0.26, 1.01, 0.1), 0.008, 2)
+
+    # Wheel chocks on their rope, left where they were pulled out to.
+    c = Prop("pad_chocks", 12)
+    for x, yaw in ((-0.16, 12), (0.2, -20)):
+        with c.at((x, 0, 0), yaw=yaw):
+            c.prism("Paint", [(-0.13, 0.0), (-0.03, 0.13), (0.03, 0.13), (0.13, 0.0)], "x", -0.07, 0.07, 0.008, 2, tint=YELLOW)
+    c.tube("Fabric", [(-0.1, 0.05, 0.02), (-0.03, 0.009, 0.14), (0.06, 0.009, 0.18), (0.14, 0.05, 0.02)], 0.007, 6, bend=0.04)
+
+    # A lamp low on the deck's edge: a hooded post, its lens all round under its cap.
+    e = Prop("pad_edge_lamp", 13)
+    e.cyl("DarkSteel", (0, 0.01, 0), 0.11, 0.02, "y", 18, bevel=0.003)
+    for k in range(4):
+        a = math.pi * (k + 0.5) / 2
+        e.bolt("Steel", (0.085 * math.cos(a), 0.022, 0.085 * math.sin(a)), "y", 0.01, 0.012)
+    e.lathe("Paint", [(0.065, 0.02), (0.06, 0.05), (0.05, 0.34), (0.0, 0.34)], seg=18, tint=YELLOW)
+    e.cyl("Own", (0, 0.385, 0), 0.043, 0.09, "y", 18)
+    e.lathe("DarkSteel", [(0.0, 0.43), (0.075, 0.43), (0.072, 0.45), (0.03, 0.475), (0.0, 0.48)], seg=18)
+    for k in range(3):
+        a = 2 * math.pi * k / 3
+        e.cyl("Steel", (0.056 * math.cos(a), 0.385, 0.056 * math.sin(a)), 0.005, 0.095, "y", 6)
+
+    # A ring buoy on its stand, and its line.
+    b = Prop("pad_life_ring", 14)
+    b.box("DarkSteel", (-0.2, 0.0, -0.12), (0.2, 0.02, 0.2), 0.004)
+    b.box("Plastic", (-0.03, 0.02, 0.06), (0.03, 1.45, 0.1), 0.004, tint=(1.2, 1.2, 1.2))
+    b.box("Plastic", (-0.3, 0.75, 0.05), (0.3, 1.45, 0.062), 0.01, 2, tint=(1.2, 1.2, 1.2))
+    for k in range(8):
+        arc = [math.radians(k * 45 + q * 45 / 6) for q in range(7)]
+        b.tube("Plastic", [(0.235 * math.cos(a), 1.1 + 0.235 * math.sin(a), 0.0) for a in arc], 0.055, 12, tint=(1.2, 0.35, 0.12) if k % 2 == 0 else (1.2, 1.2, 1.2))
+    b.tube("Steel", [(0, 1.29, 0.05), (0, 1.29, -0.07), (0, 1.33, -0.075)], 0.008, 8, bend=0.012)
+    for k in range(3):
+        b.tube("Fabric", [(0.1 * math.cos(a), 0.6 + 0.12 * math.sin(a), 0.045 - 0.016 * k) for a in [2 * math.pi * q / 16 for q in range(16)]], 0.008, 6, closed=True, tint=(1.2, 0.8, 0.3))
+    return [p, r, f, t, c, e, b]
+
+
+def sea_ladder_head():
+    """The top of a ladder up a deck's side: bolted to the edge (z 0, outwards -z), its stiles opening out and over onto the ends of the rail."""
+    p = Prop("sea_ladder_head", 41)
+    for s in (-1, 1):
+        p.tube("Steel", [(s * 0.27, -0.9, -0.15), (s * 0.27, -0.04, -0.15), (s * 0.48, 0.22, -0.15), (s * 0.48, 1.05, -0.15), (s * 0.48, 1.05, 0.08)], 0.026, 12, bend=0.12)
+        p.box("DarkSteel", (s * 0.27 - 0.06, -0.3, -0.012), (s * 0.27 + 0.06, -0.14, 0.004), 0.004)
+        p.box("DarkSteel", (s * 0.27 - 0.018, -0.24, -0.15), (s * 0.27 + 0.018, -0.2, 0.0), 0.004)
+        for y in (-0.275, -0.165):
+            for x in (-0.04, 0.04):
+                p.bolt("Steel", (s * 0.27 + x, y, -0.012), "z", 0.01, 0.008)
+        p.cyl("DarkSteel", (s * 0.48, 1.05, 0.08), 0.036, 0.06, "x", 12, bevel=0.006)
+    # (The deck's edge to step off onto.)
+    p.box("DarkSteel", (-0.42, -0.02, -0.11), (0.42, 0.004, 0.02), 0.004)
+    return [p]
+
+
+def site_sign():
+    """A building's name board, two-posted; the game writes on it, its face at z -0.03, its middle 1.36 up."""
+    p = Prop("site_sign", 40)
+    for s in (-1, 1):
+        x = s * 0.56
+        p.box("Rubble", (x - 0.13, -0.25, -0.11), (x + 0.13, 0.05, 0.15), 0.02, 2)
+        p.tube("Steel", [(x, 0.0, 0.02), (x, 1.66, 0.02)], 0.024, 12)
+        p.cyl("DarkPlastic", (x, 1.67, 0.02), 0.026, 0.02, seg=12, bevel=0.005)
+        for y in (1.2, 1.52):
+            p.box("Steel", (x - 0.032, y - 0.015, -0.012), (x + 0.032, y + 0.015, 0.048), 0.004)
+            p.bolt("DarkSteel", (x, y, -0.031), "z", 0.009, 0.005)
+    p.box("Enamel", (-0.66, 1.14, -0.03), (0.66, 1.58, -0.012), 0.006, 2, tint=(0.07, 0.13, 0.16))
+    for y in (1.16, 1.56):
+        p.box("Enamel", (-0.63, y - 0.004, -0.0306), (0.63, y + 0.004, -0.0295), 0, tint=(0.95, 0.95, 0.9))
+    return [p]
+
+
+export([power_cart, bowser, loads, ground, site_sign, sea_ladder_head], "outside")

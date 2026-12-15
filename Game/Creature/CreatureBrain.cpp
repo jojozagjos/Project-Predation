@@ -3722,7 +3722,8 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 const bool watched = glm::dot(Flat(player->forward), fromThem) > 0.55f;
                 // (One way for a good stretch, then the other: changed every second or so, it looked as if it kept changing its mind --
                 // you, 2026-11-17.)
-                if (watched && gap > 6.0f && gap < 30.0f && !charging && senses.nav != nullptr)
+                // (Only on their own floor: on another, one side of them and the other could be up different stairs, and it dithered between the two.)
+                if (watched && std::abs(senses.position.y - player->feet.y) < 2.0f && gap > 6.0f && gap < 30.0f && !charging && senses.nav != nullptr)
                 {
                     if (now >= m_weaveUntil)
                     {

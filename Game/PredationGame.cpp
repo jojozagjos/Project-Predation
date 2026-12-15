@@ -15,7 +15,7 @@
 #include "Engine/Render/DebugDraw.h"
 #include "Engine/Render/Primitives.h"
 #include "Game/Weapons/WeaponAppearance.h"
-#include "Game/World/Atmospherics.h"
+#include "Game/World/ModelYard.h"
 #include "Game/World/TestMap.h"
 #include "Game/World/KestrelStation.h"
 #include "Game/World/Surfaces.h"
@@ -883,6 +883,58 @@ void PredationGame::ResetWorld()
     PRED_LOG_INFO(Gameplay, "World reset");
 }
 
+float PredationGame::SiteClouds(const Body& body, const SiteMap& ground, Environment& environment)
+{
+    const SiteMap::Look& look = ground.GetLook();
+    const Weather::Kind kind = Weather::KindOf(look.weather);
+    const float amount = std::clamp(look.weatherAmount, 0.0f, 1.0f);
+    const float fair = 0.2f + 0.3f * static_cast<float>((ground.Seed() * 2246822519u) >> 24) / 255.0f;
+    float cover = body.weather == "fog" ? 0.9f : fair;
+    float dark = body.weather == "fog" ? 0.35f : 0.0f;
+    if (kind == Weather::Kind::Rain)
+    {
+        cover = 0.92f + 0.08f * glm::smoothstep(0.3f, 0.8f, amount);
+        dark = 0.3f + 0.65f * amount;
+    }
+    else if (kind == Weather::Kind::Snow)
+    {
+        cover = 0.85f + 0.15f * amount;
+        dark = 0.2f + 0.3f * amount;
+    }
+    else if (kind == Weather::Kind::Ash)
+    {
+        cover = 0.95f;
+        dark = 0.8f;
+    }
+    else if (kind == Weather::Kind::Dust)
+    {
+        cover = 0.15f;
+        dark = 0.3f;
+    }
+    const float air = glm::smoothstep(0.015f, 0.3f, body.air);
+    // Gathering as a spell of it comes on and breaking up as it eases: between the fair-weather sky and its own.
+    // (Gathered before anything falls from it: drizzle out of a clear sky does not happen -- by a tenth of its strength the
+    // sky is its own.)
+    const float gathered = kind == Weather::Kind::None ? 1.0f : glm::smoothstep(0.0f, 0.1f, amount);
+    const float usual = body.weather == "fog" ? 0.35f : 0.0f;
+    environment.cloudCover = glm::mix(fair, cover, gathered) * air;
+    environment.cloudDark = glm::mix(usual, dark, gathered);
+    // The same cloud as a deck of it in the sky, in three dimensions (drawn by the post pass): fair-weather billows
+    // high, a low grey lid in fog, a thick grey one in rain or snow, a towering dark one in a storm, ash's heavy and
+    // brown -- and most of the sky's own painted clouds given over to it.
+    {
+        const bool storm = body.weather == "storm" || body.weather == "ash_storm";
+        const bool lid = body.weather == "fog";
+        environment.deckCover = environment.cloudCover;
+        environment.deckBase = lid ? 260.0f : kind == Weather::Kind::Rain || kind == Weather::Kind::Snow ? 650.0f : storm ? 520.0f : 1150.0f;
+        environment.deckTop = environment.deckBase + (storm ? 2600.0f : lid ? 700.0f : kind != Weather::Kind::None ? 1500.0f : 800.0f);
+        environment.deckDensity = (storm ? 0.012f : kind != Weather::Kind::None ? 0.009f : 0.006f) * glm::mix(1.0f, 1.3f, environment.cloudDark);
+        // (The sky's own painted cloud gone altogether: the deck is the only cloud -- you, 2026-11-15.)
+        environment.cloudCover = 0.0f;
+    }
+    return gathered;
+}
+
 void PredationGame::GoToMap(MapChoice map)
 {
     float yaw = 0.0f;
@@ -890,9 +942,13 @@ void PredationGame::GoToMap(MapChoice map)
     switch (map)
     {
     case MapChoice::TestMap:
+        if (ModelYard::Places().empty())
+        {
+            ModelYard::Build(m_scene, m_app->GetMeshes(), &m_app->GetPhysics(), &m_app->GetTextures(), m_items, m_weaponData);
+        }
         m_spawnPoint = glm::vec3(0.0f, 0.5f, TestMapSpec::kSpawnZ);
         yaw = glm::pi<float>(); // south, across it
-        arrived = "In the testing area. The creature lab is through the gate to the north.";
+        arrived = "In the testing area. The creature lab is through the gate to the north, every model in the game to the east.";
         break;
     case MapChoice::Lab:
         m_spawnPoint = LabSpec::kSpawn;
@@ -3107,7 +3163,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_outpostGround.PoseWindsock(m_scene, m_app->GetMeshes(), windAngle, sockWind, m_windClock);
         m_scene.GetEnvironment().wind = glm::vec2(std::cos(windAngle), std::sin(windAngle)) * plantWind;
         m_scene.GetEnvironment().windClock = m_windClock;
-        m_windTravel = glm::mod(m_windTravel + m_scene.GetEnvironment().wind * deltaSeconds, glm::vec2(100000.0f));
         // And what the weather leaves on things: wet in rain, getting so over a minute and drying over several; snow lying
         // as it falls, over a few minutes, and going slower still -- and on a frozen world, old snow on everything that faces
         // up whatever the sky is doing. A site just arrived at is as wet or snowed on as the last hour's weather has left it.
@@ -3692,6 +3747,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
         environment.farLand = 0.0f;
         environment.planetRadius = 0.0f;
         environment.horizonDip = 0.0f;
+        environment.skyUp = glm::vec3(0.0f, 1.0f, 0.0f);
+        environment.farHaze = glm::vec4(0.0f);
         environment.ownRings = glm::vec4(0.0f);
         environment.planetAirWarm = 0.0f;
         environment.fogHeight = 0.0f;
@@ -3792,6 +3849,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // In a campaign, the sky of the world it is on, at the hour it is there -- and the land round the site seen out to the
             // horizon on a clear day (SiteTerrain::FarMesh), hazier the thicker its air and its weather; no haze at all without air.
             SetSkyOver(*siteSystem, *siteBody, siteRegion, environment);
+            // (The sky as it is over any weather: what it is seen as from high up, below.)
+            const glm::vec3 clearFog = environment.fogColor;
+            const glm::vec3 clearSky = environment.ambientSky;
+            const glm::vec3 clearGround = environment.ambientGround;
+            const float clearSun = environment.sunIntensity;
             if (siteBody->air >= 0.015f)
             {
                 float visibility = 1.0f;
@@ -3885,9 +3947,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
                     }
                     environment.starTurn = fromBody * glm::transpose(bodyToSite);
                 }
-                // Coming down into it from the dive (surface_insertion, riding it): the land the colour of the globe round it at
-                // first (SiteFarSeen, as the dive's last moment had it), then coming up out of it as the shuttle comes down -- the
-                // nearest first, the far off last -- until, a third of the way down, it is all there, and the sky's own.
                 // High over it, coming down or going back up: less and less of the air over the eye -- the sky darker overhead, the
                 // stars, the sun's disc and the worlds in it showing through, as from space a moment before. (The sky went straight to
                 // the ground's daylight blue at thirty kilometres up, and the planets, the stars and the sun's disc were gone with it.)
@@ -3896,6 +3955,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
                     environment.skyAbove = std::exp(-std::max(m_renderEye.y - groundMap.Plan().origin.y, 0.0f) / 7000.0f);
                 }
                 const float high = std::max(m_renderEye.y - groundMap.Plan().origin.y, 1.0f);
+                // The land past the site's own, as the dive's last moment had it (SetFarWorld), and the air over it.
+                environment.farColor = SiteFarSeen();
+                environment.farOffset = SiteFarOffset(groundMap.Seed());
+                environment.farHaze.w = siteBody->air >= 0.015f ? 1.0f : 0.0f;
                 const bool diving = m_cine.Active() && m_cine.Playing().name == "surface_insertion" && m_mySeat >= 0;
                 // (However the eye comes to be high over it -- the ship coming down on its own cutscene, a camera flown up -- not only on
                 // the shuttle's dive: from the ship landing, the land stood as a square, a pale plain past it -- you, 2026-11-22.)
@@ -3918,24 +3981,13 @@ void PredationGame::OnUpdate(double dt, double alpha)
                         const SitePlan& plan = groundMap.Plan();
                         environment.fogFrom = plan.origin + glm::vec3(plan.size * 0.5f, 0.0f, plan.size * 0.5f);
                         environment.fogFromAmount = rim;
-                        environment.fogFromReach = 11000.0f;
+                        // (Just come into its sky, the land made round the site coming up out of that from its middle out.)
+                        environment.fogFromReach = diving ? glm::mix(300.0f, 11000.0f, glm::smoothstep(0.0f, 7.0f, m_cine.Time())) : 11000.0f;
                         // And past it, the land the site's comes round to, on to the horizon (far_land.sh): woods, open ground and
                         // bare in patches, the lie of the hills -- not round the sea, which is the sea's own colour all the way.
                         const SiteTerrain::Water water = groundMap.GetLook().water;
                         const bool sea = water == SiteTerrain::Water::Coast || water == SiteTerrain::Water::Island || water == SiteTerrain::Water::Seabed;
                         environment.farLand = sea ? 0.0f : rim;
-                        environment.farOffset = glm::vec2(static_cast<float>(groundMap.Seed() & 63u) * 3137.0f, static_cast<float>((groundMap.Seed() >> 6) & 63u) * 2953.0f);
-                        // (The colour its rim comes round to: the globe's round it -- SiteFarSeen, as the globe is painted there.)
-                        environment.fogColor = glm::mix(environment.fogColor, SiteFarSeen(), rim);
-                    }
-                    // And just come into its sky, the land coming up out of the globe it was a moment before -- from its middle out.
-                    const float shown = diving ? glm::smoothstep(0.0f, 2.5f, m_cine.Time()) : 1.0f;
-                    if (shown < 1.0f)
-                    {
-                        environment.fogColor = glm::mix(SiteFarSeen(), environment.fogColor, shown);
-                        environment.fogStart = glm::mix(-1.0f, environment.fogStart, shown);
-                        environment.fogEnd = glm::mix(0.0f, environment.fogEnd, shown);
-                        environment.fogHeight = glm::mix(0.0f, environment.fogHeight, shown);
                     }
                 }
             }
@@ -3943,51 +3995,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // rain or snow, low and dark in a storm, ash's heavy and brown-black; little over a dust storm, whose haze is the
             // sky. Fewer the thinner the air, none without it.
             {
+                const float gathered = SiteClouds(*siteBody, groundMap, environment);
                 const float amount = std::clamp(look.weatherAmount, 0.0f, 1.0f);
-                const float fair = 0.2f + 0.3f * static_cast<float>((groundMap.Seed() * 2246822519u) >> 24) / 255.0f;
-                float cover = siteBody->weather == "fog" ? 0.9f : fair;
-                float dark = siteBody->weather == "fog" ? 0.35f : 0.0f;
-                if (kind == Weather::Kind::Rain)
-                {
-                    cover = 0.92f + 0.08f * glm::smoothstep(0.3f, 0.8f, amount);
-                    dark = 0.3f + 0.65f * amount;
-                }
-                else if (kind == Weather::Kind::Snow)
-                {
-                    cover = 0.85f + 0.15f * amount;
-                    dark = 0.2f + 0.3f * amount;
-                }
-                else if (kind == Weather::Kind::Ash)
-                {
-                    cover = 0.95f;
-                    dark = 0.8f;
-                }
-                else if (kind == Weather::Kind::Dust)
-                {
-                    cover = 0.15f;
-                    dark = 0.3f;
-                }
-                const float air = glm::smoothstep(0.015f, 0.3f, siteBody->air);
-                // Gathering as a spell of it comes on and breaking up as it eases: between the fair-weather sky and its own.
-                // (Gathered before anything falls from it: drizzle out of a clear sky does not happen -- by a tenth of its strength the
-                // sky is its own.)
-                const float gathered = kind == Weather::Kind::None ? 1.0f : glm::smoothstep(0.0f, 0.1f, amount);
-                const float usual = siteBody->weather == "fog" ? 0.35f : 0.0f;
-                environment.cloudCover = glm::mix(fair, cover, gathered) * air;
-                environment.cloudDark = glm::mix(usual, dark, gathered);
-                // The same cloud as a deck of it in the sky, in three dimensions (drawn by the post pass): fair-weather billows
-                // high, a low grey lid in fog, a thick grey one in rain or snow, a towering dark one in a storm, ash's heavy and
-                // brown -- and most of the sky's own painted clouds given over to it.
-                {
-                    const bool storm = siteBody->weather == "storm" || siteBody->weather == "ash_storm";
-                    const bool lid = siteBody->weather == "fog";
-                    environment.deckCover = environment.cloudCover;
-                    environment.deckBase = lid ? 260.0f : kind == Weather::Kind::Rain || kind == Weather::Kind::Snow ? 650.0f : storm ? 520.0f : 1150.0f;
-                    environment.deckTop = environment.deckBase + (storm ? 2600.0f : lid ? 700.0f : kind != Weather::Kind::None ? 1500.0f : 800.0f);
-                    environment.deckDensity = (storm ? 0.012f : kind != Weather::Kind::None ? 0.009f : 0.006f) * glm::mix(1.0f, 1.3f, environment.cloudDark);
-                    // (The sky's own painted cloud gone altogether: the deck is the only cloud -- you, 2026-11-15.)
-                    environment.cloudCover = 0.0f;
-                }
                 // And under a heavy, dark sky the whole of the day is dimmer and greyer -- the light from above, the sun through
                 // it, the air and the haze over the horizon -- not a white sky over a storm.
                 // (By the deck's cover -- the painted cloud is thinned for it above -- an overcast sky dim and flat even when its
@@ -4080,6 +4089,13 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 // And the sky's painted cloud -- the deck as seen from under it and far off -- gone as the eye climbs up through the deck
                 // (leaving in the shuttle): above it the cloud is the deck below, not still a cloudy sky overhead.
                 environment.cloudCover *= under;
+                // High over all of it, the weather is down there: the light, the sky and the air along the horizon as they are without it --
+                // as the dive had them a moment before, the sky going grey as the shuttle comes down into it.
+                const float over = 1.0f - std::sqrt(std::clamp(environment.skyAbove, 0.0f, 1.0f));
+                environment.fogColor = glm::mix(environment.fogColor, clearFog, over);
+                environment.ambientSky = glm::mix(environment.ambientSky, clearSky, over);
+                environment.ambientGround = glm::mix(environment.ambientGround, clearGround, over);
+                environment.sunIntensity = glm::mix(environment.sunIntensity, clearSun, over);
             }
             // And lightning: the world under the open sky lit by it, cold and white, for the moment it lasts -- what is under a
             // roof only through its doors and windows (the ambient is the sky's, which a roof keeps out) -- and the sky with it.
@@ -4374,10 +4390,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // (No picture kept and dissolved out of between the shuttle climbing away from the site and its coming in under the ship: a
         // cut from the one shot to the next, as between any two. Dissolved, the two were on the screen at once for a second and
         // more -- you, 2026-12-01: a frame that lingers, double.)
-        // The air burning round the shuttle going in (UpdatePlasma): how hard, held closed, and the way it flies in the picture.
+        // The air burning round the shuttle going in (UpdatePlasma): how hard, and the way it flies in the picture.
         {
             post.fire = glm::length(m_plasmaFlying) > 0.5f ? m_plasmaHeat * m_plasmaHeat : 0.0f;
-            post.fireHold = glm::length(m_plasmaFlying) > 0.5f ? m_plasmaHold * std::min(m_plasmaHeat * 4.0f, 1.0f) : 0.0f;
             const glm::vec4 clip = projection * view * glm::vec4(m_plasmaFlying, 0.0f);
             post.fireFrom = clip.w > 1.0e-4f ? glm::vec3(clip.x / clip.w, clip.y / clip.w, 1.0f) : glm::vec3(0.0f, -1.6f, 1.0f);
         }
@@ -4502,17 +4517,34 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // (Up close to a mission device, held up by the face: from out at arm's length its spot was a coin on the board.)
             float ahead = cv_torchRange.Get();
             float nearest = ahead;
-            if (const RayHit hit = m_app->GetPhysics().RayCastStatic(torchEye, torchForward, ahead))
+            // (Through any window: its glass is not what is lit.)
+            const auto past = [&](const glm::vec3& from, float reach, const auto& cast)
             {
-                ahead = std::max(hit.distance, 2.5f);
-                nearest = hit.distance;
-            }
+                float gone = 0.0f;
+                for (int pane = 0; pane < 4; ++pane)
+                {
+                    const RayHit hit = cast(from + torchForward * gone, reach - gone);
+                    if (!hit)
+                    {
+                        return reach;
+                    }
+                    if (!m_facility.IsGlass(hit.body))
+                    {
+                        return gone + hit.distance;
+                    }
+                    gone += hit.distance + 0.03f;
+                    if (gone >= reach)
+                    {
+                        return reach;
+                    }
+                }
+                return gone;
+            };
+            nearest = past(torchEye, ahead, [&](const glm::vec3& from, float reach) { return m_app->GetPhysics().RayCastStatic(from, torchForward, reach); });
+            ahead = nearest < ahead ? std::max(nearest, 2.5f) : ahead;
             // (And anything else in front of it -- a door, a locker, a crate, a note's board: only the level counted, so a door a hand
             // away was lit as if the wall behind it were what was near. From a little in front of the eye, clear of its own body.)
-            if (const RayHit hit = m_app->GetPhysics().RayCast(torchEye + torchForward * 0.3f, torchForward, nearest))
-            {
-                nearest = std::min(nearest, hit.distance + 0.3f);
-            }
+            nearest = std::min(nearest, 0.3f + past(torchEye + torchForward * 0.3f, nearest, [&](const glm::vec3& from, float reach) { return m_app->GetPhysics().RayCast(from, torchForward, reach); }));
             // (And the others: a player stood in front of it took the whole beam at full strength and shone -- you, 2026-12-01.)
             nearest = std::min(nearest, NearestAvatarAlong(torchEye, torchForward, nearest));
             // Held out in front -- but never past what is nearer than that: there, the light was behind what it lit, and went out (you,
@@ -4974,6 +5006,9 @@ void PredationGame::OnRender()
     // shaded. This is where a room with a roof on it becomes dark: nothing declares it dark, the
     // roof is simply between it and the sky.
     PRED_PROFILE_SCOPE("Render: submit");
+    // (Flying in the shuttle: the shadows its own.)
+    const bool carried = m_cine.Active() && m_mySeat >= 0 && m_cameraMode == CameraMode::FirstPerson && SeatShuttle().Built();
+    app.GetSceneRenderer().SetShadowAnchor(carried ? SeatShuttle().Shown().position : glm::vec3(0.0f));
     app.GetSceneRenderer().RenderShadows(Renderer::kViewSunShadow, Renderer::kViewSunNearShadow, Renderer::kViewSunFarShadow, Renderer::kViewSkyShadow,
                                          Renderer::kViewSpotShadow, m_scene, app.GetMeshes(),
                                          viewPosition);
@@ -4986,6 +5021,11 @@ void PredationGame::OnRender()
     // far more noticeable than a mirror you cannot make out, so this is set to where the panels are
     // a few pixels across rather than to where the reflection stops being informative.
     app.GetSkyRenderer().SetBrightness(cv_skyBrightness.Get());
+    // (The air far off the very colour the sky is over the horizon: no line between them.)
+    if (Environment& air = m_scene.GetEnvironment(); air.farHaze.w > 0.0f)
+    {
+        air.farHaze = glm::vec4(app.GetSkyRenderer().Horizon(air), air.farHaze.w);
+    }
     const float inFront =
         glm::dot(viewPosition, glm::vec3(TestMapSpec::kMirrorPlane)) + TestMapSpec::kMirrorPlane.w;
     // Only in the testing area, where the mirrors are: their plane runs on for ever, and the ship -- a long way from them but
@@ -5191,7 +5231,7 @@ void PredationGame::OnRender()
         m_water.Draw(Renderer::kViewTranslucent, Depth::Test(), *sheet, m_scene.GetEnvironment(), viewPosition, look);
     }
     // The air with something in it -- the weather's flakes, streaks and puffs -- over the world and the sky, blended.
-    // (And the plumes of the site's vents and what its air does, by the clock, with the weather's.)
+    // (And the plumes of the site's vents, by the clock, with the weather's.)
     m_airSprites = m_weather.Sprites();
     // And the water thrown up by feet and strokes, lit and fogged as the weather is.
     {
@@ -5204,10 +5244,6 @@ void PredationGame::OnRender()
         Vents::Plumes(m_facility.GetVents(), m_facility.GetLook().biome, std::fmod(m_campaign.clock, 86400.0),
                       glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y),
                       m_scene.GetEnvironment(), viewPosition, m_airSprites);
-        Atmospherics::Sprites(m_facility.GetLook().biome,
-                              glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y), m_scene.GetEnvironment(), viewPosition,
-                              m_windTravel, m_facility.Terrain(), [this](const glm::vec3& at, float margin) { return m_facility.Indoors(at, margin); },
-                              m_airSprites);
     }
     // And an outpost's: its stacks' smoke and the steam off its roofs, drifting with the wind.
     if (m_outpostGround.Built())

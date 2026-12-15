@@ -55,37 +55,51 @@ bool SameSetup(const MissionState& a, const MissionState& b)
 
 } // namespace
 
-void PredationGame::PutMarkersInShuttle()
+void PredationGame::PutInCrate(ItemId item, size_t slot)
 {
-    // In their crate on the cabin's right-hand bench, lying side by side along it.
-    if (m_missionPlan.kind != MissionPlan::Kind::Survey || m_markerItem == kInvalidItem)
+    const std::vector<MissionProps::CrateSlot>& slots = m_missionProps.CrateSlots();
+    if (item == kInvalidItem || slot >= slots.size())
     {
         return;
     }
-    for (const glm::vec3& where : m_missionProps.CrateSlots())
+    const glm::vec3 at = slots[slot].at;
+    const int index = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, item, 1, at, glm::vec3(0.0f), -1, -1);
+    if (index < 0)
     {
-        const int index = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_markerItem, 1, where,
-                                              glm::vec3(0.0f), -1, -1);
-        if (WorldObjects::Pickup* placed = index >= 0 ? m_world.GetPickup(index) : nullptr; placed != nullptr && placed->body.IsValid())
-        {
-            Transform lying;
-            lying.position = where;
-            lying.rotation = m_missionProps.CrateTurn();
-            m_app->GetPhysics().SetTransform(placed->body, lying);
-            // (Held there until taken: loose in it, side by side and a row over the first, they were knocked about by anybody brushing
-            // past and lay every which way, some half out of it -- you, 2026-11-30; FIX 826.)
-            m_app->GetPhysics().SetHeld(placed->body, true);
-        }
-        if (m_sessionMode == SessionMode::Host && index >= 0)
-        {
-            m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(m_markerItem), 1, LoadToWire(-1), LoadToWire(-1), where,
-                                                glm::vec3(0.0f)));
-        }
+        return;
     }
-    if (!m_missionProps.CrateSlots().empty())
+    LieInCrate(index, slot);
+    if (m_sessionMode == SessionMode::Host)
     {
-        const glm::vec3 first = m_missionProps.CrateSlots().front();
-        PRED_LOG_INFO(Gameplay, "The survey's markers: {} in their crate in the shuttle, the first at {:.1f} {:.1f} {:.1f}", m_missionProps.CrateSlots().size(), first.x, first.y, first.z);
+        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), at, glm::vec3(0.0f)));
+    }
+    PRED_LOG_INFO(Gameplay, "In the shuttle's crate: {} at {:.1f} {:.1f} {:.1f}", m_items.Get(item)->key, at.x, at.y, at.z);
+}
+
+void PredationGame::LieInCrate(int pickup, size_t slot)
+{
+    const WorldObjects::Pickup* placed = m_world.GetPickup(pickup);
+    if (placed == nullptr || !placed->body.IsValid())
+    {
+        return;
+    }
+    Transform lying;
+    lying.position = m_missionProps.CrateSlots()[slot].at;
+    lying.rotation = m_missionProps.CrateSlots()[slot].turn;
+    m_app->GetPhysics().SetTransform(placed->body, lying);
+    // Held, or whoever brushes past knocks it about.
+    m_app->GetPhysics().SetHeld(placed->body, true);
+}
+
+void PredationGame::PutMarkersInShuttle()
+{
+    if (m_missionPlan.kind != MissionPlan::Kind::Survey)
+    {
+        return;
+    }
+    for (size_t slot = 0; slot < m_missionProps.CrateSlots().size(); ++slot)
+    {
+        PutInCrate(m_markerItem, slot);
     }
 }
 
