@@ -188,6 +188,7 @@ private:
     glm::vec3 m_farAverage{0.3f};
     std::vector<Entity> m_farTrees; // in blocks, each left out when out of sight
     Entity m_farScatter;
+    std::vector<Entity> m_landmarkParts; // some stand far out on the land
     // The landmarks of the land round it (Landmark)
     std::vector<Landmark::Placed> m_landmarks;
     // Its vents, if its world has any (Vents)

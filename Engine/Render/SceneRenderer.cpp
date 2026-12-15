@@ -69,10 +69,7 @@ bool SceneRenderer::InHiddenRegion(const Mesh& mesh, const glm::mat4& model) con
     // By the middle of its bounds
     glm::vec3 centre = glm::vec3(model[3]);
     float radius = 0.0f;
-    if (!mesh.IsDynamic())
-    {
-        WorldSphere(mesh, model, centre, radius);
-    }
+    WorldSphere(mesh, model, centre, radius);
     return std::any_of(m_hiddenRegions.begin(), m_hiddenRegions.end(), [&](const std::pair<glm::vec3, glm::vec3>& box)
                        { return glm::all(glm::greaterThanEqual(centre, box.first)) && glm::all(glm::lessThanEqual(centre, box.second)); });
 }

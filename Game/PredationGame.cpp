@@ -3607,18 +3607,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const float scale = std::max(cv_siteFogScale.Get(), 0.01f);
             environment.fogStart *= scale;
             environment.fogEnd *= scale;
-            if (m_testSite != 0 && m_testSite == m_facility.Seed())
-            {
-                environment.fogStart = std::max(environment.fogStart, 4000.0f);
-                environment.fogEnd = std::max(environment.fogEnd, 12000.0f);
-                environment.fogHeight = 0.0f;
-            }
             m_facility.SetClocks(m_scene, m_wallHour);
         }
         else if (m_screen == Screen::Playing && m_map == MapChoice::TestMap)
         {
-            environment.fogStart = 4000.0f;
-            environment.fogEnd = 12000.0f;
+            environment.fogStart = 60.0f;
+            environment.fogEnd = 700.0f;
         }
     }
     m_openDaylight = glm::smoothstep(0.01f, 0.16f, glm::dot(environment.ambientSky, glm::vec3(0.2126f, 0.7152f, 0.0722f)) +
@@ -4405,9 +4399,9 @@ void PredationGame::OnRender()
             {
                 m_outpostGround.Bounds(low, high);
             }
-            far(low, high, 1200.0f);
+            far(low, high, m_map == MapChoice::TestMap ? 300.0f : 1200.0f);
         }
-        far({-70.0f, 0.0f, -125.0f}, {70.0f, 0.0f, 60.0f}, 600.0f);
+        far({-150.0f, 0.0f, -200.0f}, {260.0f, 0.0f, 150.0f}, 600.0f);
         // Filmed taking off from an outpost or setting down on one
         if (GroundCinematic())
         {

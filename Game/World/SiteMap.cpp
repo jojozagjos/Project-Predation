@@ -3157,6 +3157,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         mark("far scatter");
         // The landmarks
+        builder.FlushBatches();
+        const size_t beforeLandmarks = m_entities.size();
         if (!groundOnly)
         {
             const glm::vec2 middle{m_plan.origin.x + m_plan.size * 0.5f, m_plan.origin.z + m_plan.size * 0.5f};
@@ -3199,6 +3201,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                               landmark.at.y, landmark.at.z);
             }
         }
+        builder.FlushBatches();
+        m_landmarkParts.assign(m_entities.begin() + static_cast<std::ptrdiff_t>(beforeLandmarks), m_entities.end());
         mark("landmarks");
         // Its vents, where the world is still alive under it
         m_vents = Vents::Plan(seed, m_look.biome, m_plan, m_terrain);
@@ -4296,6 +4300,7 @@ void SiteMap::ShowFarLand(Scene& scene, const glm::vec3& eye, bool there)
     const bool over = m_built && there && Overhead(eye);
     std::vector<Entity> far{m_farLand, m_farScatter};
     far.insert(far.end(), m_farTrees.begin(), m_farTrees.end());
+    far.insert(far.end(), m_landmarkParts.begin(), m_landmarkParts.end());
     for (const Entity each : far)
     {
         if (MeshRenderer* renderer = scene.GetMeshRenderer(each))

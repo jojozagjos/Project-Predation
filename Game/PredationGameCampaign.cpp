@@ -782,7 +782,6 @@ void PredationGame::RegisterCampaignCommands()
                 m_campaignFolder.clear();
                 m_campaignOpen = true;
             }
-            m_testSite = seed;
             ChangeFacility(seed);
             GoToMap(MapChoice::Facility);
             if (scratch)
