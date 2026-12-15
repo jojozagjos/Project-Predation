@@ -1150,4 +1150,5 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1091 | (Your note) Fog at test_site | None there, nor on the test map. |
 | 1092 | Surfaces that could flicker | Every changed model checked by a tool for faces in the same plane, faces the wrong way round and loose parts, and the ones found were moved apart. |
 | 1093 | (Your note) Fog at test_site and on the test map | Back at test_site as the world has it. A thin haze on the test map. |
-| 1094 | (Your note) Things in the distance on the test map | They were a site's far landmarks, its windsock and its birds, and the parked ship. Each place is now left out whole when you are not at it. |
+| 1094 | (Your note) Things in the distance | On the test map they were a site's far landmarks, its windsock and its birds, and the parked ship. Each place is now left out whole when you are not at it, from outposts and sites as well. |
+| 1095 | A gap in an outpost's woods | Trees a kilometre off were left out where the test map stands. |

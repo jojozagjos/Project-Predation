@@ -1991,6 +1991,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 renderer->castsShadow = false;
                 renderer->blocksSky = false;
                 renderer->farVisible = true;
+                renderer->ignoresHiddenRegions = true; // ShowFarLand hides it
             }
             m_entities.push_back(entity);
             m_farLand = entity;
@@ -3128,6 +3129,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                         renderer->castsShadow = false;
                         renderer->blocksSky = false;
                         renderer->farVisible = true;
+                        renderer->ignoresHiddenRegions = true; // ShowFarLand hides it
                     }
                     m_entities.push_back(entity);
                     m_farTrees.push_back(entity);
@@ -3149,6 +3151,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                     renderer->castsShadow = false;
                     renderer->blocksSky = false;
                     renderer->farVisible = true;
+                    renderer->ignoresHiddenRegions = true; // ShowFarLand hides it
                 }
                 m_entities.push_back(entity);
                 m_farScatter = entity;
@@ -3202,7 +3205,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
         }
         builder.FlushBatches();
-        m_landmarkParts.assign(m_entities.begin() + static_cast<std::ptrdiff_t>(beforeLandmarks), m_entities.end());
+        m_farParts.insert(m_farParts.end(), m_entities.begin() + static_cast<std::ptrdiff_t>(beforeLandmarks), m_entities.end());
         mark("landmarks");
         // Its vents, where the world is still alive under it
         m_vents = Vents::Plan(seed, m_look.biome, m_plan, m_terrain);
@@ -4161,6 +4164,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 renderer->ignoresHiddenRegions = true; // Spread over the site
             }
             m_entities.push_back(entity);
+            m_farParts.push_back(entity);
         }
         PRED_LOG_INFO(Gameplay, "Site spoor: {} vertices of marks, {} of things", marks.stains.vertices.size(), marks.solid.vertices.size());
     }
@@ -4186,6 +4190,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         for (const Entity entity : m_wildlife.Entities())
         {
             m_entities.push_back(entity);
+            m_farParts.push_back(entity);
         }
         for (const MeshHandle mesh : m_wildlife.Meshes())
         {
@@ -4251,6 +4256,7 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
         physics.DestroyBody(body);
     }
     m_entities.clear();
+    m_farParts.clear();
     m_bodies.clear();
     // The buildings' own, without their lights
     for (auto it = m_buildings.rbegin(); it != m_buildings.rend(); ++it)
@@ -4300,7 +4306,7 @@ void SiteMap::ShowFarLand(Scene& scene, const glm::vec3& eye, bool there)
     const bool over = m_built && there && Overhead(eye);
     std::vector<Entity> far{m_farLand, m_farScatter};
     far.insert(far.end(), m_farTrees.begin(), m_farTrees.end());
-    far.insert(far.end(), m_landmarkParts.begin(), m_landmarkParts.end());
+    far.insert(far.end(), m_farParts.begin(), m_farParts.end());
     for (const Entity each : far)
     {
         if (MeshRenderer* renderer = scene.GetMeshRenderer(each))
