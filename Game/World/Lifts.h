@@ -109,6 +109,7 @@ private:
     {
         Entity entity;
         glm::vec3 local{0.0f};
+        float yaw = 0.0f;
     };
     struct Built
     {
@@ -119,9 +120,10 @@ private:
         std::vector<Part> buttons;             // inside the car, pressed
         std::vector<BodyHandle> carBodies;     // solid: its floor and walls
         std::vector<glm::vec3> carBodyLocal;
-        std::vector<std::pair<Part, Part>> doors; // each stop's two leaves
+        std::vector<std::pair<std::vector<Part>, std::vector<Part>>> doors; // each stop's two leaves
         std::vector<BodyHandle> shut;
         std::vector<Entity> calls;                // each stop's call button
+        std::vector<Entity> rings;                // and what is lit round it
         // Where the car is, lit
         std::vector<Entity> landing;
         std::vector<Entity> landingArrows;

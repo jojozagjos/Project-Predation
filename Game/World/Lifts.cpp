@@ -5,13 +5,14 @@
 #include "Engine/Render/Primitives.h"
 #include "Game/Interaction/InteractionSystem.h"
 #include "Game/World/Lettering.h"
+#include "Game/World/PropKit.h"
 
 #include <glm/common.hpp>
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
+#include <string>
 
 namespace pred
 {
@@ -29,28 +30,22 @@ constexpr float kLeaf = kHalfDoor + 0.02f;
 constexpr float kLeafThick = 0.05f;
 constexpr float kDoorLine = -FacilityLayout::kCell * 0.5f;
 
-const Material kCarWallMaterial = Material::Metal({0.5f, 0.51f, 0.52f}, 0.75f); // brushed: no mirror for its lamp
-const Material kCarFloorMaterial = Material::Metal({0.2f, 0.21f, 0.22f}, 0.55f);
-const Material kLeafMaterial = Material::Metal({0.55f, 0.57f, 0.58f}, 0.6f);
-const Material kRailMaterial = Material::Metal({0.75f, 0.76f, 0.77f}, 0.4f);
-const Material kPanelMaterial = Material::Diffuse({0.08f, 0.08f, 0.09f}, 0.5f);
+// Its brushed steel: no mirror for its lamps
+const Material kSteelMaterial = Material::Metal({0.5f, 0.51f, 0.52f}, 0.62f);
+const Material kDarkMaterial = Material::Metal({0.2f, 0.205f, 0.21f}, 0.55f);
+const Material kPressMaterial = Material::Metal({0.62f, 0.63f, 0.64f}, 0.45f);
 const Material kLightMaterial = Material::Emissive({1.0f, 0.97f, 0.9f}, 2.5f);
+const Material kMarkMaterial = Material::Diffuse({0.03f, 0.03f, 0.035f}, 0.6f);
 const Material kButtonMaterial = Material::Emissive({1.0f, 0.75f, 0.35f}, 1.2f);
 const Material kDisplayMaterial = Material::Emissive({1.0f, 0.55f, 0.12f}, 2.0f);
-// The glass of a floor display, dark round the lit figures on it, with a faint warm glow from behind
-Material ScreenMaterial()
+const Material& MaterialFor(FacilityMap::Piece::Kind kind)
 {
-    Material made = Material::Diffuse({0.02f, 0.02f, 0.025f}, 0.15f);
-    made.emissive = {0.05f, 0.025f, 0.008f};
-    return made;
-}
-const Material kScreenMaterial = ScreenMaterial();
-
-std::string BoxName(const glm::vec3& size)
-{
-    char name[64];
-    std::snprintf(name, sizeof(name), "lift_box_%.3f_%.3f_%.3f", size.x, size.y, size.z);
-    return name;
+    switch (kind)
+    {
+    case FacilityMap::Piece::Kind::Steel: return kSteelMaterial;
+    case FacilityMap::Piece::Kind::DarkSteel: return kDarkMaterial;
+    default: return FacilityMap::PartMaterial(kind);
+    }
 }
 
 } // namespace
@@ -226,14 +221,27 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
         lift.def = def;
         lift.turn = glm::angleAxis(std::atan2(-def.out.x, -def.out.z), glm::vec3(0.0f, 1.0f, 0.0f));
         const float bottom = def.stops.front();
-        const auto box = [&](const glm::vec3& lo, const glm::vec3& hi, const Material& material, const char* name, float height)
+        // One of its models (structures.py), its parts put in `into`
+        const auto model = [&](const char* name, const glm::vec3& local, float height, std::vector<Part>& into, float yaw = 0.0f)
         {
-            const glm::vec3 size = hi - lo;
+            int index = 0;
+            for (const PropKit::Part& part : PropKit::Find(name))
+            {
+                Transform transform;
+                transform.position = At(lift, height, local);
+                transform.rotation = lift.turn * glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+                into.push_back({scene.CreateMeshEntity(name, transform, meshes.Upload(part.mesh, std::string(name) + "_" + std::to_string(index++)), MaterialFor(part.kind)), local, yaw});
+            }
+        };
+        // A round thing lying flat against a wall, or under a ceiling
+        const auto disc = [&](const char* name, const glm::vec3& local, float radius, float thick, const glm::quat& lie, const Material& material, float height)
+        {
             Transform transform;
-            transform.position = At(lift, height, (lo + hi) * 0.5f);
+            transform.position = At(lift, height, local);
             transform.rotation = lift.turn;
-            const Entity entity = scene.CreateMeshEntity(name, transform, meshes.Upload(Primitives::Box(size), BoxName(size)), material);
-            return Part{entity, (lo + hi) * 0.5f};
+            MeshData round;
+            round.Append(Primitives::Cylinder(radius, thick, 28), glm::mat4_cast(lie));
+            return Part{scene.CreateMeshEntity(name, transform, meshes.Upload(round, name), material), local};
         };
         const auto solid = [&](const glm::vec3& lo, const glm::vec3& hi)
         {
@@ -248,47 +256,48 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
 
         const glm::vec3 floorLo{-kCarHalf, -FacilitySpec::kLiftCarFloor, -kCarFront};
         const glm::vec3 floorHi{kCarHalf, 0.0f, kCarHalf};
-        lift.car.push_back(box(floorLo, floorHi, kCarFloorMaterial, "lift_car_floor", bottom));
+        model("lift_car", glm::vec3(0.0f), bottom, lift.car);
         solid(floorLo, floorHi);
         const glm::vec3 backLo{-kCarHalf, 0.0f, kCarHalf - kWall};
         const glm::vec3 backHi{kCarHalf, kCarTop, kCarHalf};
-        lift.car.push_back(box(backLo, backHi, kCarWallMaterial, "lift_car_wall", bottom));
         solid(backLo, backHi);
         for (const float side : {-1.0f, 1.0f})
         {
             const glm::vec3 lo{side < 0.0f ? -kCarHalf : kCarHalf - kWall, 0.0f, -kCarFront};
             const glm::vec3 hi{side < 0.0f ? -kCarHalf + kWall : kCarHalf, kCarTop, kCarHalf - kWall};
-            lift.car.push_back(box(lo, hi, kCarWallMaterial, "lift_car_wall", bottom));
             solid(lo, hi);
             const glm::vec3 frontLo{side < 0.0f ? -kCarHalf + kWall : kHalfDoor, 0.0f, -kCarFront};
             const glm::vec3 frontHi{side < 0.0f ? -kHalfDoor : kCarHalf - kWall, kCarTop, -kCarFront + kWall};
-            lift.car.push_back(box(frontLo, frontHi, kCarWallMaterial, "lift_car_front", bottom));
             solid(frontLo, frontHi);
-            // A handrail along it, a couple of centimetres off it
-            const float railIn = side * (kCarHalf - kWall - 0.02f);
-            lift.car.push_back(box({std::min(railIn, railIn - side * 0.04f), 0.9f, -0.9f}, {std::max(railIn, railIn - side * 0.04f), 0.95f, 0.9f},
-                                   kRailMaterial, "lift_car_rail", bottom));
         }
-        lift.car.push_back(box({-kHalfDoor, FacilitySpec::kLiftDoorHeight, -kCarFront}, {kHalfDoor, kCarTop, -kCarFront + kWall}, kCarWallMaterial,
-                               "lift_car_front", bottom));
-        lift.car.push_back(box({-kCarHalf, kCarTop, -kCarFront}, {kCarHalf, kCarTop + 0.06f, kCarHalf}, kCarWallMaterial, "lift_car_roof", bottom));
         // Its roof and the header over its doorway felt as well as seen
         solid({-kCarHalf, kCarTop, -kCarFront}, {kCarHalf, kCarTop + 0.06f, kCarHalf});
         solid({-kHalfDoor, FacilitySpec::kLiftDoorHeight, -kCarFront}, {kHalfDoor, kCarTop, -kCarFront + kWall});
-        lift.car.push_back(box({-0.55f, kCarTop - 0.02f, -0.6f}, {0.55f, kCarTop, 0.4f}, kLightMaterial, "lift_car_light", bottom));
-        lift.car.push_back(box({-0.9f, 0.9f, kCarHalf - kWall - 0.06f}, {0.9f, 0.95f, kCarHalf - kWall - 0.02f}, kRailMaterial, "lift_car_rail", bottom));
-        // Its buttons, on a panel on the wall by the doorway
-        const float panelX = kCarHalf - kWall;
-        const float panelZ = -kCarFront + kWall + 0.2f;
+        const glm::quat level(1.0f, 0.0f, 0.0f, 0.0f);
+        for (const float x : {-0.6f, 0.6f})
+        {
+            for (const float z : {-0.72f, 0.6f})
+            {
+                lift.car.push_back(disc("lift_car_lamp", {x, kCarTop - 0.051f, z}, 0.078f, 0.004f, level, kLightMaterial, bottom));
+            }
+        }
+        // Its buttons, on the panel by the doorway, looking in
+        const glm::quat upright = glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+        constexpr float kPanelX = 0.88f;
+        const float panelZ = -kCarFront + kWall + 0.014f;
         const size_t stops = def.stops.size();
-        const float panelTop = 1.0f + 0.13f * static_cast<float>(stops + 1);
-        lift.car.push_back(box({panelX - 0.015f, 0.95f, panelZ - 0.11f}, {panelX, panelTop, panelZ + 0.11f}, kPanelMaterial, "lift_car_panel", bottom));
         for (size_t s = 0; s <= stops; ++s)
         {
             const bool open = s == stops;
-            const float y = open ? 1.05f : 1.05f + 0.13f * static_cast<float>(s + 1);
-            Part button = box({panelX - 0.03f, y - 0.035f, panelZ - 0.035f}, {panelX - 0.015f, y + 0.035f, panelZ + 0.035f},
-                              open ? kRailMaterial : kButtonMaterial, "lift_button", bottom);
+            const float y = open ? 1.0f : 1.0f + 0.12f * static_cast<float>(s + 1);
+            Part button = disc(open ? "lift_button_open" : "lift_button", {kPanelX, y, panelZ + 0.005f}, 0.03f, 0.014f, upright, kPressMaterial, bottom);
+            // Lit round its edge, and what it is for on it
+            lift.car.push_back(disc("lift_button_ring", {kPanelX, y, panelZ + 0.002f}, 0.035f, 0.006f, upright, kButtonMaterial, bottom));
+            const std::string words = open ? std::string("<>") : StopLabel(def, static_cast<int>(s));
+            Transform face;
+            const glm::vec3 local{kPanelX, y, panelZ + 0.0125f};
+            face.position = At(lift, bottom, local);
+            lift.car.push_back({scene.CreateMeshEntity("lift_button_words", face, meshes.Upload(Lettering::Mesh(words, 0.026f), "lift_button_words_" + words), kMarkMaterial), local, glm::pi<float>()});
             Interactable interactable;
             interactable.entity = button.entity;
             interactable.kind = InteractionKind::Lift;
@@ -303,17 +312,15 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
         for (size_t s = 0; s < stops; ++s)
         {
             const float floor = def.stops[s];
-            Part left = box({-kLeaf, 0.005f, kDoorLine - kLeafThick * 0.5f}, {0.0f, FacilitySpec::kLiftDoorHeight - 0.005f, kDoorLine + kLeafThick * 0.5f},
-                            kLeafMaterial, "lift_door", floor);
-            Part right = box({0.0f, 0.005f, kDoorLine - kLeafThick * 0.5f}, {kLeaf, FacilitySpec::kLiftDoorHeight - 0.005f, kDoorLine + kLeafThick * 0.5f},
-                             kLeafMaterial, "lift_door", floor);
-            lift.doors.emplace_back(left, right);
+            std::vector<Part> left;
+            std::vector<Part> right;
+            model("lift_leaf", {0.0f, 0.0f, kDoorLine}, floor, left, glm::pi<float>());
+            model("lift_leaf", {0.0f, 0.0f, kDoorLine}, floor, right);
+            lift.doors.emplace_back(std::move(left), std::move(right));
             lift.shut.push_back(BodyHandle{});
-            Transform call;
-            call.position = At(lift, floor, {kHalfDoor + 0.31f, 1.18f, kDoorLine - FacilitySpec::kHalfWall - 0.035f});
-            call.rotation = lift.turn;
-            const glm::vec3 buttonSize{0.07f, 0.07f, 0.02f};
-            const Entity entity = scene.CreateMeshEntity("lift_call", call, meshes.Upload(Primitives::Box(buttonSize), BoxName(buttonSize)), kButtonMaterial);
+            const glm::vec3 call{kHalfDoor + 0.31f, 1.18f, kDoorLine - FacilitySpec::kHalfWall - 0.014f};
+            const Entity entity = disc("lift_call", call + glm::vec3(0.0f, 0.0f, -0.003f), 0.029f, 0.014f, upright, kPressMaterial, floor).entity;
+            lift.rings.push_back(disc("lift_call_ring", call, 0.034f, 0.006f, upright, kButtonMaterial, floor).entity);
             Interactable interactable;
             interactable.entity = entity;
             interactable.kind = InteractionKind::Lift;
@@ -331,7 +338,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             lift.labels.push_back(meshes.Upload(Lettering::Mesh(label, 0.085f), "lift_label_" + label));
         }
         const float indicator = FacilitySpec::kLiftDoorHeight + 0.25f;
-        const float landingFace = kDoorLine - FacilitySpec::kHalfWall - 0.032f;
+        const float landingFace = kDoorLine - FacilitySpec::kHalfWall - 0.0265f;
         for (size_t s = 0; s < stops; ++s)
         {
             Transform shown;
@@ -343,14 +350,10 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             lift.landingArrows.push_back(scene.CreateMeshEntity("lift_display", arrow, m_up, kDisplayMaterial));
         }
         // Inside, on a display over the doorway, facing in
-        const float header = (FacilitySpec::kLiftDoorHeight + kCarTop) * 0.5f;
+        const float header = 2.365f;
         const float headerFace = -kCarFront + kWall;
-        lift.car.push_back(box({-0.21f, header - 0.1f, headerFace}, {0.21f, header + 0.1f, headerFace + 0.03f}, kPanelMaterial, "lift_car_display",
-                               bottom));
-        lift.car.push_back(box({-0.18f, header - 0.075f, headerFace + 0.03f}, {0.18f, header + 0.075f, headerFace + 0.035f}, kScreenMaterial,
-                               "lift_car_screen", bottom));
         const glm::quat inward = lift.turn * glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
-        const glm::vec3 carFace{0.0f, header, headerFace + 0.037f};
+        const glm::vec3 carFace{0.0f, header, headerFace + 0.0245f};
         Transform inside;
         inside.position = At(lift, bottom, carFace + glm::vec3(0.05f, 0.0f, 0.0f));
         inside.rotation = inward;
@@ -367,7 +370,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
                 }
             }
         }
-        for (const Entity call : lift.calls)
+        for (const Entity call : lift.rings)
         {
             if (const MeshRenderer* renderer = scene.GetMeshRenderer(call); renderer != nullptr && renderer->material.emissive != glm::vec3(0.0f))
             {
@@ -394,15 +397,20 @@ void Lifts::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem& intera
         }
         for (const auto& [left, right] : lift.doors)
         {
-            scene.Destroy(left.entity);
-            scene.Destroy(right.entity);
+            for (const std::vector<Part>* leaf : {&left, &right})
+            {
+                for (const Part& part : *leaf)
+                {
+                    scene.Destroy(part.entity);
+                }
+            }
         }
         for (const Entity call : lift.calls)
         {
             interactions.Unregister(call);
             scene.Destroy(call);
         }
-        for (const std::vector<Entity>* shown : {&lift.landing, &lift.landingArrows})
+        for (const std::vector<Entity>* shown : {&lift.landing, &lift.landingArrows, &lift.rings})
         {
             for (const Entity entity : *shown)
             {
@@ -436,7 +444,7 @@ void Lifts::Show(Scene& scene, PhysicsWorld& physics)
             if (Transform* transform = scene.GetTransform(part.entity))
             {
                 transform->position = At(lift, at, part.local + shift);
-                transform->rotation = lift.turn;
+                transform->rotation = lift.turn * glm::angleAxis(part.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
             }
         };
         for (const Part& part : lift.car)
@@ -512,8 +520,14 @@ void Lifts::Show(Scene& scene, PhysicsWorld& physics)
             // Eased, into the wall either side
             const float slide = (kLeaf - 0.04f) * open * open * (3.0f - 2.0f * open);
             const float floor = lift.def.stops[s];
-            place(lift.doors[s].first, floor, {-slide, 0.0f, 0.0f});
-            place(lift.doors[s].second, floor, {slide, 0.0f, 0.0f});
+            for (const Part& part : lift.doors[s].first)
+            {
+                place(part, floor, {-slide, 0.0f, 0.0f});
+            }
+            for (const Part& part : lift.doors[s].second)
+            {
+                place(part, floor, {slide, 0.0f, 0.0f});
+            }
             // Solid only shut
             const bool solid = open <= 0.0f;
             BodyHandle& body = lift.shut[s];

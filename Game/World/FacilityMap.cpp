@@ -2046,6 +2046,9 @@ const Material& MaterialOf(Kind kind)
     return kWallMaterial;
 }
 
+// The middle of a wall clock's face (clutter.py)
+constexpr float kClockHigh = 2.15f;
+
 // What its outside is made of (FacilityLayout::Outside)
 Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
 {
@@ -2066,6 +2069,23 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
         // A screen, lit
         made = Material::Diffuse({0.04f, 0.06f, 0.08f}, 0.2f);
         made.emissive = {0.18f, 0.32f, 0.42f};
+        made.weathering = 0.0f;
+        return made;
+    case Kind::Print:
+        made = Material::Diffuse(glm::vec3(1.0f), 0.7f);
+        made.baseColorTexture = Surfaces::Prints();
+        made.weathering = 0.15f;
+        return made;
+    case Kind::Display:
+        made = Material::Diffuse(glm::vec3(0.5f), 0.25f);
+        made.baseColorTexture = Surfaces::Prints();
+        made.emissive = glm::vec3(0.85f);
+        made.emissiveTextured = true;
+        made.weathering = 0.0f;
+        return made;
+    case Kind::Glass:
+        made = Material::Metal({0.14f, 0.16f, 0.17f}, 0.08f);
+        made.glass = 0.12f;
         made.weathering = 0.0f;
         return made;
     case Kind::Mirror:
@@ -2164,16 +2184,6 @@ void LiftShaft(const FacilityLayout& layout, const FacilityLayout::Stairwell& we
         const glm::vec3 b = at(base, hi);
         Box(out, kind, glm::min(a, b), glm::max(a, b));
     };
-    const auto drawn = [&](Kind kind, float base, const glm::vec3& lo, const glm::vec3& hi)
-    {
-        FacilityMap::Dressing dressing;
-        dressing.form = Form::Box;
-        dressing.kind = kind;
-        dressing.centre = at(base, (lo + hi) * 0.5f);
-        dressing.size = hi - lo;
-        dressing.rotation = turn;
-        out.furnishing.push_back(dressing);
-    };
     const float edge = kCell * 0.5f;
     const float inner = edge - kHalfWall;
     const float bottom = Base(well.floor);
@@ -2190,22 +2200,21 @@ void LiftShaft(const FacilityLayout& layout, const FacilityLayout::Stairwell& we
     lift.lowest = well.floor;
     lift.ground = layout.ground;
     const float halfDoor = FacilitySpec::kLiftDoorWidth * 0.5f;
-    const float face = -edge - kHalfWall; // the wall's face on the landing
     for (int f = well.floor; f <= well.Top(); ++f)
     {
         const float base = Base(f);
         lift.stops.push_back(base);
         // A sill over the shaft's half of the wall under the doorway
         solid(Kind::Sill, base, {-halfDoor, -kSink, -edge}, {halfDoor, kSill * 0.5f, -inner});
-        // The frame: jambs and a head, standing a little proud of the wall's face
-        const float top = FacilitySpec::kLiftDoorHeight;
-        drawn(Kind::Steel, base, {-halfDoor - 0.08f, 0.0f, face - 0.02f}, {-halfDoor, top + 0.08f, face + 0.01f});
-        drawn(Kind::Steel, base, {halfDoor, 0.0f, face - 0.02f}, {halfDoor + 0.08f, top + 0.08f, face + 0.01f});
-        drawn(Kind::Steel, base, {-halfDoor, top, face - 0.02f}, {halfDoor, top + 0.08f, face + 0.01f});
-        // The indicator over it
-        drawn(Kind::Steel, base, {-0.22f, top + 0.16f, face - 0.025f}, {0.22f, top + 0.34f, face + 0.01f});
-        drawn(Kind::DarkPlastic, base, {-0.18f, top + 0.19f, face - 0.03f}, {0.18f, top + 0.31f, face - 0.02f});
-        drawn(Kind::Steel, base, {halfDoor + 0.22f, 1.0f, face - 0.015f}, {halfDoor + 0.4f, 1.36f, face + 0.01f});
+        // The frame round it, its indicator and its call button's plate (structures.py)
+        FacilityMap::Dressing landing;
+        landing.form = Form::Model;
+        landing.kind = Kind::Furniture;
+        landing.centre = at(base, glm::vec3(0.0f));
+        landing.size = glm::vec3(1.0f);
+        landing.rotation = turn;
+        landing.text = "lift_landing";
+        out.furnishing.push_back(landing);
     }
     out.lifts.push_back(lift);
 }
@@ -2999,6 +3008,21 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
 }
 } // namespace
 
+void FacilityMap::SetClocks(Scene& scene, float hour) const
+{
+    for (const Clock& clock : m_clocks)
+    {
+        const std::pair<Entity, float> hands[] = {{clock.hour, hour / 12.0f}, {clock.minute, hour}};
+        for (const auto& [hand, turns] : hands)
+        {
+            if (Transform* at = scene.GetTransform(hand))
+            {
+                at->rotation = clock.facing * glm::angleAxis(glm::fract(turns) * glm::two_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+            }
+        }
+    }
+}
+
 const Material& FacilityMap::PartMaterial(Piece::Kind kind)
 {
     static std::map<Piece::Kind, Material> made;
@@ -3325,13 +3349,30 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
                 transform.scale = s;
                 builder.BeginBatching(10.0f);
                 builder.SetDrawDistance(40.0f);
-                builder.SetShadows(true);
                 for (const PropKit::Part& part : PropKit::Find(dressing.text))
                 {
+                    builder.SetShadows(part.kind != Kind::Glass);
                     builder.AddMesh(NameOf(part.kind), transform, part.mesh, materialOf(part.kind), false);
                 }
                 builder.SetDrawDistance(0.0f);
                 builder.BeginBatching(64.0f, true);
+                if (dressing.text == "clock")
+                {
+                    Clock clock;
+                    clock.facing = dressing.rotation;
+                    for (Entity* hand : {&clock.hour, &clock.minute})
+                    {
+                        const std::string model = hand == &clock.hour ? "clock_hour" : "clock_minute";
+                        Transform at = transform;
+                        at.position += dressing.rotation * glm::vec3(0.0f, kClockHigh, 0.0f);
+                        for (const PropKit::Part& part : PropKit::Find(model))
+                        {
+                            *hand = scene.CreateMeshEntity(model, at, meshes.Upload(part.mesh, model), materialOf(part.kind));
+                            m_entities.push_back(*hand);
+                        }
+                    }
+                    m_clocks.push_back(clock);
+                }
                 continue;
             }
             MeshData mesh;
@@ -3543,6 +3584,7 @@ void FacilityMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights
     m_hasLights = false;
     m_ladders.clear();
     m_lifts.clear();
+    m_clocks.clear();
     m_built = false;
 }
 

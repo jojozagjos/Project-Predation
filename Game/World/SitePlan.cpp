@@ -1,5 +1,7 @@
 #include "Game/World/SitePlan.h"
 
+#include "Game/World/SiteStructures.h"
+
 #include "Game/World/FacilityMap.h"
 #include "Game/World/SiteTerrain.h"
 
@@ -1907,13 +1909,13 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         {
             // The headframe over its shaft off the main building
             const float high = built.Range(20.0f, 26.0f);
-            const float back = high * 0.75f + 4.0f;
+            const float back = SiteStructures::HouseBack({8.0f, high, 8.0f});
             for (int attempt = 0; attempt < 8; ++attempt)
             {
-                if (beside(main, 6.0f, 14.0f, 6.0f, at, towards) && free(at - towards * back, 5.0f))
+                if (beside(main, 6.0f, 14.0f, 6.0f, at, towards) && free(at - towards * back, 6.0f))
                 {
                     put(Kind::Headframe, at, {8.0f, high, 8.0f}, facing(towards), 6.0f);
-                    cover.push_back({at - towards * back, 5.0f});
+                    cover.push_back({at - towards * back, 6.0f});
                     break;
                 }
             }
@@ -1945,8 +1947,8 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                 glm::vec2 max;
                 Footprint(main, 0.0f, min, max);
                 const glm::vec2 wall = glm::clamp(at, min, max);
-                const glm::vec2 from = at + towards * 11.0f;
-                const glm::vec2 to = wall - towards * 1.5f;
+                const glm::vec2 from = at + towards * 12.2f;
+                const glm::vec2 to = wall - towards * 2.2f;
                 const float length = glm::dot(to - from, towards);
                 bool room = length > 6.0f;
                 for (float d = 3.0f; room && d < length - 5.0f; d += 4.0f)
@@ -2024,13 +2026,17 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         if (built.Chance(solar) && beside(main, 10.0f, 30.0f, 11.0f, at, towards))
         {
             const float yaw = facing(-towards);
-            put(Kind::SolarArray, at, {16.0f, 2.5f, 8.0f}, yaw, 11.0f);
-            plan.blocks.push_back({Kind::Fence, glm::vec3(at.x, O.y + 1.1f, at.y), {20.0f, 2.2f, 12.0f}, yaw});
+            const glm::vec2 rows{4.0f * static_cast<float>(built.Int(2, 4)), 4.0f * static_cast<float>(built.Int(1, 2))};
+            put(Kind::SolarArray, at, {rows.x, 2.5f, rows.y}, yaw, 11.0f);
+            constexpr float kHeights[] = {1.2f, 2.2f, 2.2f, 3.0f};
+            const float high = kHeights[built.Int(0, 3)];
+            plan.blocks.push_back({Kind::Fence, glm::vec3(at.x, O.y + high * 0.5f, at.y), {rows.x + 4.0f, high, rows.y + 4.0f}, yaw});
         }
         if ((plan.type == FacilityType::SurveyCamp || plan.type == FacilityType::ResearchLab || plan.type == FacilityType::Observatory) &&
-            beside(main, 6.0f, 18.0f, 1.5f, at, towards))
+            beside(main, 6.0f, 18.0f, 3.6f, at, towards))
         {
             put(Kind::WeatherStation, at, {1.0f, 6.0f, 1.0f}, built.Range(0.0f, 6.28f), 1.5f);
+            plan.blocks.push_back({Kind::Fence, glm::vec3(at.x, O.y + 0.6f, at.y), {5.0f, 1.2f, 5.0f}, facing(-towards)});
         }
     }
     // The valleys out into the land from the open ground

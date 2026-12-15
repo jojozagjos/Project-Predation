@@ -277,7 +277,8 @@ Entity MissionProps::Model(Scene& scene, const char* name, const Material& own, 
     const auto put = [&](size_t i)
     {
         const MeshHandle mesh = i < parts.size() ? m_meshes->Upload(parts[i].mesh, "prop_" + std::string(name) + "_" + std::to_string(i)) : MeshHandle{};
-        return Part(scene, name, mesh, i < parts.size() && parts[i].kind != Kind::Own ? FacilityMap::PartMaterial(parts[i].kind) : own, at, turn, local, shadow);
+        return Part(scene, name, mesh, i < parts.size() && parts[i].kind != Kind::Own ? FacilityMap::PartMaterial(parts[i].kind) : own, at, turn, local,
+                    shadow && (i >= parts.size() || parts[i].kind != Kind::Glass));
     };
     const Entity leader = put(first);
     for (size_t i = 0; i < parts.size(); ++i)
@@ -653,7 +654,7 @@ void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
         m_hintText = "Left the code in the " + roomWords + (floor.empty() ? std::string() : ", " + floor) +
                      (building.empty() ? std::string() : ", " + building) + ".";
         MeshData scrawl;
-        scrawl.Append(Lettering::Mesh(("CODE - " + room).c_str(), 0.009f), glm::translate(glm::mat4(1.0f), {0.0f, 0.0015f, 0.025f}) * kLaidFlat);
+        scrawl.Append(Lettering::Mesh(("CODE IN " + room).c_str(), 0.009f), glm::translate(glm::mat4(1.0f), {0.0f, 0.0015f, 0.025f}) * kLaidFlat);
         scrawl.Append(Lettering::Mesh(floor.c_str(), 0.009f), glm::translate(glm::mat4(1.0f), {0.0f, 0.0015f, 0.0f}) * kLaidFlat);
         if (!building.empty())
         {
@@ -1116,8 +1117,8 @@ void MissionProps::DrawScreen(TextureLibrary* textures, const MissionState& stat
     const int blink = (tripped || lost) && std::fmod(time, 1.0f) < 0.5f ? 1 : 0;
     const int amount = static_cast<int>(state.progress * (restore ? 300.0f : 100.0f));
     char key[96];
-    std::snprintf(key, sizeof(key), "%d %d %d %d %d %d %d %d", lit ? 1 : 0, static_cast<int>(state.stage), state.attended ? 1 : 0, amount,
-                  static_cast<int>(state.device), blink, static_cast<int>(state.typedCount), state.unlocked ? 1 : 0);
+    std::snprintf(key, sizeof(key), "%d %d %d %d %d %d %d %d %d", lit ? 1 : 0, static_cast<int>(state.stage), state.attended ? 1 : 0, amount,
+                  static_cast<int>(state.device), blink, static_cast<int>(state.typedCount), static_cast<int>(state.typed), state.unlocked ? 1 : 0);
     if (m_terminal.drawn == key)
     {
         return;
@@ -1167,7 +1168,7 @@ void MissionProps::DrawScreen(TextureLibrary* textures, const MissionState& stat
         }
         else if (tripped)
         {
-            line = blink != 0 ? "TRIPPED - START AGAIN" : "";
+            line = blink != 0 ? "TRIPPED. START AGAIN" : "";
             colour = red;
         }
         else if (systems != 0 && !state.attended)
@@ -1177,7 +1178,7 @@ void MissionProps::DrawScreen(TextureLibrary* textures, const MissionState& stat
         }
         else if (systems != 0 && state.progress * 3.0f >= static_cast<float>(std::popcount(systems)) - 1e-3f)
         {
-            line = "AT PRESSURE - NEXT";
+            line = "AT PRESSURE. NEXT";
             colour = green;
         }
         else if (systems != 0)
@@ -1196,7 +1197,7 @@ void MissionProps::DrawScreen(TextureLibrary* textures, const MissionState& stat
         case Stage::Find:
             if (m_secured && !state.unlocked)
             {
-                // Secured: a box for each figure of the code, filled as they are typed
+                // Secured: each figure of the code as it is typed
                 Centred(canvas, w / 2, 36, "SECURED", amber, 3);
                 Centred(canvas, w / 2, 66, "ENTER ACCESS CODE", dim, 1);
                 for (int f = 0; f < 4; ++f)
@@ -1205,7 +1206,12 @@ void MissionProps::DrawScreen(TextureLibrary* textures, const MissionState& stat
                     canvas.Box(x, 86.0f, x + 32.0f, 122.0f, f < state.typedCount ? amber : dim);
                     if (f < state.typedCount)
                     {
-                        canvas.Fill(x + 10.0f, 98.0f, x + 22.0f, 110.0f, amber);
+                        int figure = state.typed;
+                        for (int after = state.typedCount - 1 - f; after > 0; --after)
+                        {
+                            figure /= 10;
+                        }
+                        Centred(canvas, static_cast<int>(x) + 16, 93, KeyLabel(figure % 10), amber, 3);
                     }
                 }
                 Centred(canvas, w / 2, 134, "THEN ENT", dim, 1);
@@ -1299,9 +1305,9 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
         {
             return false;
         }
-        // Over the keypad, the terminal's screen in sight beside it
-        target = m_terminal.at + m_terminal.turn * glm::vec3(-0.35f, -0.12f, -0.12f);
-        eye = m_terminal.at + m_terminal.turn * glm::vec3(-0.36f, 0.17f, -0.5f);
+        // The keypad and the whole screen beside it
+        target = m_terminal.at + m_terminal.turn * glm::vec3(-0.2f, -0.1f, -0.13f);
+        eye = m_terminal.at + m_terminal.turn * glm::vec3(-0.24f, 0.24f, -0.7f);
         return true;
     case Device::Cabinet:
         if (!m_cabinet.built)

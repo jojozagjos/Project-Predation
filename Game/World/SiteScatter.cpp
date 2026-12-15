@@ -358,7 +358,7 @@ glm::vec3 SizeOf(Kind kind, Random& random)
     }
     case Kind::DeadTree:
     {
-        const float h = random.Range(2.5f, 6.0f);
+        const float h = random.Range(4.5f, 9.0f);
         return {h, h, h};
     }
     case Kind::Grass:
@@ -595,6 +595,31 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
 
 MeshData Shape(Kind kind, int variant, uint32_t seed)
 {
+    if (kind == Kind::DeadTree)
+    {
+        // A broadleaf with nothing on it, its smaller branches bare
+        MeshData bare = Shape(Kind::Tree, variant * 2, seed);
+        Random random((static_cast<uint64_t>(seed) << 9) ^ static_cast<uint64_t>(variant) ^ 0xDEAD7ull);
+        const uint32_t bark = Paint({0.3f, 0.24f, 0.19f});
+        const glm::vec3 straight(0.0f);
+        Bough(bare, {0.0f, 0.42f, 0.0f}, {random.Range(-0.1f, 0.1f), 1.0f, random.Range(-0.1f, 0.1f)}, 0.5f, 0.025f, 0.003f, straight, bark);
+        for (int i = 0; i < 7; ++i)
+        {
+            const float a = kTau * 0.382f * static_cast<float>(i) + random.Range(-0.3f, 0.3f);
+            const float rise = static_cast<float>(i) / 6.0f;
+            const glm::vec3 from{0.0f, glm::mix(0.27f, 0.72f, rise), 0.0f};
+            const glm::vec3 way = glm::normalize(glm::vec3(std::cos(a), random.Range(0.6f, 1.0f), std::sin(a)));
+            const float length = glm::mix(0.36f, 0.16f, rise) * random.Range(0.85f, 1.15f);
+            const float thick = glm::mix(0.015f, 0.008f, rise);
+            Bough(bare, from, way, length, thick, 0.003f, straight, bark);
+            for (const float along : {0.35f, 0.55f, 0.75f, 0.9f})
+            {
+                const glm::vec3 side = glm::normalize(way * 0.8f + Somewhere(random) * 0.9f + glm::vec3(0.0f, 0.3f, 0.0f));
+                Bough(bare, from + way * (length * along), side, length * random.Range(0.25f, 0.5f) * (1.2f - along * 0.5f), glm::mix(thick, 0.003f, along) * 0.8f, 0.0015f, straight, bark);
+            }
+        }
+        return bare;
+    }
     MeshData mesh;
     Random random((static_cast<uint64_t>(seed) << 9) ^ (static_cast<uint64_t>(kind) << 4) ^ static_cast<uint64_t>(variant) ^ 0x5A4E5ull);
     switch (kind)
@@ -701,21 +726,6 @@ MeshData Shape(Kind kind, int variant, uint32_t seed)
             Bough(mesh, {0.0f, -0.1f, 0.0f}, {random.Range(-0.03f, 0.03f), 1.0f, random.Range(-0.03f, 0.03f)}, 1.05f, 0.032f, 0.004f, {0.0f, 0.0f, 0.0f},
                   bark);
             // Its depth is needles too
-        }
-        break;
-    }
-    case Kind::DeadTree:
-    {
-        // A bare trunk and a few bare branches, bent
-        const uint32_t grey = Paint({0.9f, 0.9f, 0.9f});
-        Bough(mesh, {0.0f, -0.1f, 0.0f}, {random.Range(-0.15f, 0.15f), 1.0f, random.Range(-0.15f, 0.15f)}, 0.95f, 0.04f, 0.006f,
-              {random.Range(-0.3f, 0.3f), 0.0f, random.Range(-0.3f, 0.3f)}, grey);
-        for (int i = 0; i < random.Int(3, 5); ++i)
-        {
-            const float a = random.Range(0.0f, kTau);
-            const glm::vec3 from{0.0f, random.Range(0.35f, 0.75f), 0.0f};
-            Bough(mesh, from, {std::cos(a), random.Range(0.3f, 0.9f), std::sin(a)}, random.Range(0.15f, 0.35f), 0.015f, 0.003f,
-                  {0.0f, random.Range(-0.5f, 0.5f), 0.0f}, grey);
         }
         break;
     }

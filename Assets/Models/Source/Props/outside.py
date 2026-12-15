@@ -60,7 +60,7 @@ def power_cart():
         p.tube("DarkPlastic", [(0.15 * math.cos(a), 0.47 + 0.11 * math.sin(a), z - 0.03 - 0.028 * k) for a in [2 * math.pi * q / 18 for q in range(18)]], 0.014, 8, closed=True)
     p.tube("Steel", [(0, 0.585, z + 0.01), (0, 0.585, z - 0.15), (0, 0.62, z - 0.16)], 0.01, 8, bend=0.015)
     p.cyl("DarkSteel", (0.25, 1.22, 0.45), 0.04, 0.18, "y", 14)
-    p.cyl("DarkSteel", (0.25, 1.33, 0.45), 0.06, 0.02, "y", 14, bevel=0.003)
+    p.cyl("DarkSteel", (0.25, 1.318, 0.45), 0.06, 0.02, "y", 14, bevel=0.003)
     p.tube("Steel", [(-0.06, 1.14, 0.0), (-0.06, 1.2, 0.0), (0.06, 1.2, 0.0), (0.06, 1.14, 0.0)], 0.012, 8, bend=0.02)
     towbar(p, -d / 2)
     return [p]
@@ -72,7 +72,9 @@ def bowser():
         p.box("DarkSteel", (s * 0.34 - 0.04, 0.34, -d / 2), (s * 0.34 + 0.04, 0.44, d / 2), 0.006)
         for z in (0.1, 0.62):
             road_wheel(p, (s * (w / 2 + 0.02), 0.27, z), 0.27, 0.16)
-        p.sheet("DarkSteel", 8, 1, lambda u, v, s=s: (s * (w / 2 - 0.08) + s * 0.2 * v, 0.36 + 0.24 * math.sin(math.pi * u), -0.22 + 1.16 * u), 0.006, both=True)
+        p.sheet("DarkSteel", 8, 1, lambda u, v, s=s: (s * (w / 2 - 0.08) + s * 0.2 * v, 0.34 + 0.25 * math.sin(math.pi * u) ** 0.4, -0.24 + 1.2 * u), 0.006, both=True)
+        for z in (-0.03, 0.36, 0.75):
+            p.tube("DarkSteel", [(s * 0.36, 0.42, z), (s * 0.5, 0.5, z), (s * 0.5, 0.578 if z == 0.36 else 0.555, z)], 0.012, 6)
     for z in (0.1, 0.62):
         p.cyl("DarkSteel", (0, 0.27, z), 0.03, w, "x", 10)
     p.lathe("Plastic", [(0.0, -1.02), (0.3, -1.0), (0.44, -0.93), (0.49, -0.82), (0.49, 0.82), (0.44, 0.93), (0.3, 1.0), (0.0, 1.02)], (0, 0.96, 0.02), "z", 32, (1.12, 1.0), tint=GREY)
@@ -83,19 +85,29 @@ def bowser():
     p.cyl("Steel", (0, 1.47, 0.0), 0.2, 0.07, "y", 24, bevel=0.008)
     p.cyl("DarkSteel", (0, 1.52, 0.0), 0.17, 0.03, "y", 24, bevel=0.006)
     p.tube("Steel", [(-0.07, 1.53, 0), (-0.07, 1.58, 0), (0.07, 1.58, 0), (0.07, 1.53, 0)], 0.01, 8, bend=0.02)
-    # Its pump and hose at its end, in a frame
+    for s in (-1, 1):
+        p.sheet("Print", 4, 10, lambda u, v, s=s: (s * 0.493 * math.cos(0.25 - v * 0.4), 0.96 + 0.493 * 1.12 * math.sin(0.25 - v * 0.4), -0.3 - s * (u - 0.5) * 0.5), page="fuel")
+    # Its pump and its hose on their shelf at the front
     z = -d / 2 + 0.08
-    p.box("Steel", (-0.5, 0.44, z - 0.26), (0.5, 0.48, z + 0.04), 0.004)
-    p.cyl("Plastic", (-0.3, 0.62, z - 0.1), 0.11, 0.2, "x", 20, bevel=0.01, tint=BLUEGREY)
-    p.cyl("DarkSteel", (-0.13, 0.62, z - 0.1), 0.075, 0.16, "x", 16, bevel=0.006)
-    with p.at((-0.3, 0.86, z - 0.04)):
-        dial(p, (0, 0, 0), 0.055)
-    p.tube("Steel", [(-0.3, 0.72, z - 0.1), (-0.3, 0.86, z - 0.03), (-0.3, 0.9, z + 0.12)], 0.02, 8, bend=0.04)
-    for k in range(5):
-        p.tube("DarkPlastic", [(0.24 + 0.19 * math.cos(a), 0.71 + 0.19 * math.sin(a), z - 0.2 + 0.045 * k) for a in [2 * math.pi * q / 22 for q in range(22)]], 0.021, 8, closed=True)
-    p.cyl("Steel", (0.24, 0.71, z - 0.11), 0.15, 0.2, "z", 20)
-    for e in (-0.23, 0.01):
-        p.cyl("Paint", (0.24, 0.71, z + e), 0.24, 0.012, "z", 28, tint=RED)
+    p.box("Steel", (-0.5, 0.44, z - 0.27), (0.5, 0.48, z + 0.06), 0.004)
+    p.box("DarkSteel", (-0.42, 0.48, z - 0.17), (-0.04, 0.5, z - 0.03), 0.004)
+    p.cyl("Plastic", (-0.32, 0.6, z - 0.1), 0.105, 0.17, "x", 20, bevel=0.01, tint=BLUEGREY)
+    p.cyl("DarkSteel", (-0.145, 0.6, z - 0.1), 0.075, 0.18, "x", 16, bevel=0.006)
+    for x in (-0.36, -0.28, -0.1):
+        p.box("DarkSteel", (x - 0.015, 0.495, z - 0.15), (x + 0.015, 0.56, z - 0.05), 0.003)
+    p.tube("Steel", [(-0.32, 0.69, z - 0.1), (-0.32, 1.0, z - 0.1), (-0.32, 1.0, z + 0.17)], 0.02, 10, bend=0.06)
+    p.cyl("DarkSteel", (-0.32, 0.72, z - 0.1), 0.032, 0.03, "y", 14, bevel=0.004)
+    p.cyl("Steel", (-0.32, 0.85, z - 0.128), 0.012, 0.04, "z", 10)
+    with p.at((-0.32, 0.85, z - 0.146)):
+        dial(p, (0, 0, 0), 0.05)
+    x, y = 0.235, 0.74
+    for k in range(4):
+        p.tube("DarkPlastic", [(x + 0.185 * math.cos(a), y + 0.185 * math.sin(a), z - 0.205 + 0.044 * k) for a in [2 * math.pi * q / 24 for q in range(24)]], 0.022, 8, closed=True)
+    p.cyl("Steel", (x, y, z - 0.139), 0.166, 0.185, "z", 24)
+    for e in (-0.236, -0.042):
+        p.cyl("Paint", (x, y, z + e), 0.235, 0.01, "z", 28, tint=RED)
+    p.cyl("Steel", (x, y, z - 0.11), 0.022, 0.32, "z", 12)
+    p.box("DarkSteel", (x - 0.07, 0.48, z + 0.022), (x + 0.07, y + 0.05, z + 0.036), 0.004)
     towbar(p, -d / 2, 0.39, 0.85)
     return [p]
 
@@ -157,7 +169,8 @@ def loads():
         for x in (-0.18, 0.18):
             e.box("Steel", (x - 0.03, h - 0.21, s * (d / 2 - 0.004)), (x + 0.03, h - 0.09, s * (d / 2 + 0.018)), 0.005)
         e.tube("Steel", [(s * w / 2, 0.4, -0.12), (s * (w / 2 + 0.035), 0.4, -0.12), (s * (w / 2 + 0.035), 0.4, 0.12), (s * w / 2, 0.4, 0.12)], 0.009, 8, bend=0.015)
-    e.box("Paper", (0.12, 0.28, -d / 2 - 0.0155), (0.3, 0.42, -d / 2 - 0.003), 0)
+    for s in (-1, 1):
+        e.card("crate", (s * 0.18, 0.33, s * (d / 2 + 0.0005)), 0.22, 0.11, yaw=0 if s < 0 else 180)
 
     # Gas bottles stood in a cage, chained
     g = Prop("pad_gas_rack", 7)
@@ -186,6 +199,7 @@ def drum(p, at, tint, r, h):
     p.lathe("Paint" if tint is RED else "Plastic", [(0.0, 0.015), (r * 0.94, 0.015), (r * 0.94, 0.0), (r, 0.0), (r, h * 0.32), (r * 1.025, h * 0.335), (r, h * 0.35), (r, h * 0.65), (r * 1.025, h * 0.665), (r, h * 0.68),
                       (r, h), (r * 0.94, h), (r * 0.94, h - 0.015), (0.0, h - 0.015)], at, "y", 28, tint=tint)
     x, y, z = at
+    p.sheet("Print", 12, 1, lambda u, v: (x + math.sin((0.5 - u) * 1.5) * r * 1.004, y + h * 0.6 - v * h * 0.2, z - math.cos((0.5 - u) * 1.5) * r * 1.004), page="drum")
     p.cyl("Steel", (x + r * 0.6, y + h - 0.008, z), 0.03, 0.016, "y", 14, bevel=0.002)
     p.cyl("Steel", (x - r * 0.6, y + h - 0.01, z), 0.016, 0.012, "y", 12)
 
@@ -211,7 +225,7 @@ def ground():
         for q in (-1, 1):
             r.tube("Paint", [(s * 0.36, 0.04, q * 0.3), (s * 0.36, 0.5, 0.0)], 0.022, 10, tint=RED)
         r.cyl("Paint", (s * 0.28, 0.5, 0), 0.4, 0.014, "x", 32, tint=RED)
-        r.cyl("Steel", (s * 0.36, 0.5, 0), 0.045, 0.09, "x", 16, bevel=0.005)
+        r.cyl("Steel", (s * 0.345, 0.5, 0), 0.045, 0.12, "x", 16, bevel=0.005)
     for q in (-1, 1):
         r.box("DarkSteel", (-0.36, 0.005, q * 0.3 - 0.025), (0.36, 0.045, q * 0.3 + 0.025), 0.005)
     r.cyl("Steel", (0, 0.5, 0), 0.16, 0.55, "x", 20)
@@ -230,8 +244,7 @@ def ground():
     for s in (-1, 1):
         f.box("Paint", (s * 0.33 - 0.02, 0.03, 0.13), (s * 0.33 + 0.02, 1.4, 0.17), 0.004, tint=RED)
     f.box("Paint", (-0.36, 0.98, 0.14), (0.36, 1.4, 0.16), 0.005, tint=RED)
-    f.box("Paper", (-0.1, 1.06, 0.1385), (0.1, 1.32, 0.141), 0, tint=(1.2, 1.2, 1.2))
-    f.box("Paint", (-0.05, 1.1, 0.134), (0.05, 1.24, 0.139), 0.0, tint=RED)
+    f.card("extinguisher", (0, 1.19, 0.1395), 0.33, 0.3)
     f.box("Paint", (-0.36, 0.5, 0.135), (0.36, 0.55, 0.165), 0.004, tint=RED)
     for x in (-0.17, 0.17):
         f.lathe("Paint", [(0.0, 0.0), (0.08, 0.0), (0.085, 0.015), (0.085, 0.5), (0.07, 0.56), (0.025, 0.6), (0.0, 0.6)], (x, 0.03, 0.02), "y", 22, tint=RED)
@@ -291,9 +304,10 @@ def ground():
     for k in range(8):
         arc = [math.radians(k * 45 + q * 45 / 6) for q in range(7)]
         b.tube("Plastic", [(0.235 * math.cos(a), 1.1 + 0.235 * math.sin(a), 0.0) for a in arc], 0.055, 12, tint=(1.2, 0.35, 0.12) if k % 2 == 0 else (1.2, 1.2, 1.2))
-    b.tube("Steel", [(0, 1.29, 0.05), (0, 1.29, -0.07), (0, 1.33, -0.075)], 0.008, 8, bend=0.012)
+    b.tube("Steel", [(0, 1.29, 0.055), (0, 1.29, -0.07), (0, 1.33, -0.075)], 0.008, 8, bend=0.012)
+    b.tube("Steel", [(0, 0.7, 0.065), (0, 0.7, -0.01), (0, 0.73, -0.015)], 0.006, 8, bend=0.01)
     for k in range(3):
-        b.tube("Fabric", [(0.1 * math.cos(a), 0.6 + 0.12 * math.sin(a), 0.045 - 0.016 * k) for a in [2 * math.pi * q / 16 for q in range(16)]], 0.008, 6, closed=True, tint=(1.2, 0.8, 0.3))
+        b.tube("Fabric", [(0.1 * math.cos(a), 0.6 + 0.12 * math.sin(a), 0.052 - 0.016 * k) for a in [2 * math.pi * q / 16 for q in range(16)]], 0.008, 6, closed=True, tint=(1.2, 0.8, 0.3))
     return [p, r, f, t, c, e, b]
 
 def sea_ladder_head():

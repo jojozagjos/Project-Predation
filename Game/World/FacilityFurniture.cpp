@@ -243,20 +243,16 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
     case Fitting::Terminal: m.Model("terminal_bench"); break; // Nothing on it
     case Fitting::Mirror: break;                              // Glass, as a basin's
     case Fitting::SuitRack:
-        // Diving suits hung from its rail side on, now and then one gone
         m.Model("suit_rack");
-        for (int k = 0; k < 4; ++k)
+        for (const float x : {-0.36f, 0.36f})
         {
-            if (draw.Chance(0.78f))
+            if (draw.Chance(0.75f))
             {
-                m.Model("dive_suit", {-0.54f + static_cast<float>(k) * 0.36f, 0.0f, back - 0.3f}, glm::half_pi<float>() + (draw.Unit() - 0.5f) * 0.5f);
+                m.Model("gas_bottles", {x, 0.04f, back - 0.03f});
             }
-        }
-        for (int k = 0; k < 4; ++k)
-        {
             if (draw.Chance(0.7f))
             {
-                m.Model("dive_helmet", {-0.54f + static_cast<float>(k) * 0.36f, 1.925f, back - 0.28f}, (draw.Unit() - 0.5f) * 0.8f);
+                m.Model("tote", {x, 1.925f, back - 0.24f}, (draw.Unit() - 0.5f) * 0.3f);
             }
         }
         break;
@@ -373,11 +369,7 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
         {
             hang("first_aid", 0.4f);
         }
-        else if (round.purpose == Purpose::Quarters)
-        {
-            hang("coats", 1.0f);
-        }
-        else if (draw.Chance(0.7f))
+        else if (round.purpose != Purpose::Quarters && draw.Chance(0.7f))
         {
             hang("extinguisher", 0.24f);
         }
@@ -399,13 +391,6 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
             stand("bin", 0.32f, 0.32f, -0.4f, 0.05f);
         }
         papers();
-        break;
-    case Fitting::Bed:
-    case Fitting::Bunk:
-        if (draw.Chance(0.3f))
-        {
-            hang("coats", 1.0f);
-        }
         break;
     case Fitting::MedBed:
         // Its drip stands on one side of it

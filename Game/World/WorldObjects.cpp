@@ -61,21 +61,14 @@ void MarkLevel(Scene& scene, Entity entity)
 // A model's parts in the world (PropKit, doors.py), one entity each, all at `at`
 std::vector<Entity> DrawModel(Scene& scene, MeshLibrary& meshes, const std::string& model, const Transform& at, const glm::mat4& fit, const std::string& name)
 {
-    static const Material kGlass = []
-    {
-        Material glass = Material::Metal({0.12f, 0.14f, 0.15f}, 0.08f);
-        glass.glass = 0.16f;
-        glass.weathering = 0.0f;
-        return glass;
-    }();
     std::vector<Entity> made;
     int n = 0;
     for (const PropKit::Part& part : PropKit::Find(model))
     {
         MeshData mesh;
         mesh.Append(part.mesh, fit);
-        const bool glass = part.kind == FacilityMap::Piece::Kind::Glazing;
-        Material material = glass ? kGlass : FacilityMap::PartMaterial(part.kind);
+        const bool glass = part.kind == FacilityMap::Piece::Kind::Glass;
+        Material material = FacilityMap::PartMaterial(part.kind);
         material.surfaceOnThing = true;
         const Entity entity = scene.CreateMeshEntity(name, at, meshes.Upload(mesh, name + "_" + std::to_string(n++)), material);
         if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))

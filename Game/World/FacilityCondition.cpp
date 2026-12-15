@@ -314,13 +314,6 @@ struct Dresser
         const bool hurried = layout.condition == Condition::Hurried;
         const bool burnt = layout.condition == Condition::Burnt;
 
-        if (random.Chance(burnt ? 0.2f : 0.4f))
-        {
-            if (const Face* face = against(corridor))
-            {
-                Model("scene_sealed_door", at(*face, 0.0f, 0.004f), yawOf(*face));
-            }
-        }
         if (random.Chance(burnt ? 0.25f : 0.5f))
         {
             // In a room, beside its doorway
@@ -343,9 +336,9 @@ struct Dresser
             };
             if (const Face* face = against(byDoor))
             {
-                const glm::vec3 foot = at(*face, 0.0f, 0.68f);
+                const glm::vec3 foot = at(*face, 0.0f, 0.62f);
                 Model("scene_barricade", foot, yawOf(*face));
-                Solid(foot, yawOf(*face), {-0.95f, 0.0f, -0.5f}, {0.8f, 1.05f, 0.5f});
+                Solid(foot, yawOf(*face), {-0.85f, 0.0f, -0.75f}, {0.75f, 1.2f, 0.55f});
             }
         }
         if (!burnt && random.Chance(hurried ? 0.35f : 0.6f))

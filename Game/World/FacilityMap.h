@@ -113,7 +113,11 @@ public:
             RockFloor,
             // Its walls' and roof's boxes, felt only
             RockShell,
-            Earth
+            Earth,
+            // A prop's pages and labels (Surfaces::Prints), its lit screens, and what is seen through
+            Print,
+            Display,
+            Glass
         };
         Kind kind = Kind::Wall;
         glm::vec3 centre{0.0f};
@@ -279,6 +283,8 @@ public:
     // Its mirrors
     const std::vector<std::pair<glm::vec3, glm::vec3>>& Mirrors() const { return m_mirrors; }
     const std::vector<Lift>& Lifts() const { return m_lifts; }
+    // Its wall clocks put to an hour of the day
+    void SetClocks(Scene& scene, float hour) const;
     float SpawnYaw() const { return m_spawnYaw; }
 
 private:
@@ -289,6 +295,13 @@ private:
     std::vector<Blueprint::Vestibule> m_vestibules;
     std::vector<std::pair<glm::vec3, glm::vec3>> m_mirrors;
     std::vector<Lift> m_lifts;
+    struct Clock
+    {
+        Entity hour;
+        Entity minute;
+        glm::quat facing{1.0f, 0.0f, 0.0f, 0.0f};
+    };
+    std::vector<Clock> m_clocks;
     float m_spawnYaw = 0.0f;
     uint16_t m_seed = 0;
     bool m_built = false;

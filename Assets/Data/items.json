@@ -113,7 +113,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "Held up, its needle swings towards a signal -- wildly far off, steadier the nearer -- and its bar says how strong.",
+      "blurb": "Held up, its needle swings towards a signal, wildly far off and steadier the nearer, and its bar says how strong.",
       "color": [0.45, 0.38, 0.1],
       "device": "finder",
       "emissive": 0.15,

@@ -415,9 +415,6 @@ void PredationGame::DrawHud()
                 const ImVec2 lineSize = ImGui::CalcTextSize(line);
                 draw->AddText(ImGui::GetFont(), ImGui::GetFontSize() * 1.3f, {middle.x - lineSize.x * 0.65f, at.y - radius - 42.0f},
                               IM_COL32(235, 80, 70, static_cast<int>(180 + 75 * beat)), line);
-                const char* hint = "hammer it -- or somebody can shoot it off you";
-                const ImVec2 hintSize = ImGui::CalcTextSize(hint);
-                draw->AddText({middle.x - hintSize.x * 0.5f, at.y + radius + 18.0f}, IM_COL32(210, 190, 190, 170), hint);
             }
         }
     }

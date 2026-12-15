@@ -1130,3 +1130,22 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1071 | (Your note) Noise on painted things | Ship walls, frames, lockers, doors and equipment are plain paint. The mottled and scratched textures are gone from indoors, and unused ones are deleted. |
 | 1072 | (Your note) The fuel tank across a window | Plant equipment goes on walls without windows first. |
 | 1073 | (Your note) Basins | Closed underneath, and the tap lever joined to the tap. |
+| 1074 | (Your note) The lift | A new car, doors and landing frame: steel panels, handrail, ceiling lamps, a floor display and round lit buttons with the floors by them. Without power the lamps and buttons go dark. |
+| 1075 | (Your note) Dead trees | The old model is gone. A dead tree is an ordinary broadleaf with no leaves, down to its smaller branches. |
+| 1076 | (Your note) Ores | Each ore has its own colour and surface: rust-red iron, green copper, violet crystal, pale helium-3 ground and green growth. |
+| 1077 | (Your note) The pad bowser, stretcher and barricade | Rebuilt so that nothing passes through anything else or hangs in the air. |
+| 1078 | (Your note) The ammo crate | Boxes of ammunition with printed labels, and the sign no longer overlaps its crate. |
+| 1079 | (Your note) The server rack's wires | Each patch lead runs from one port to another. |
+| 1080 | (Your note) Screens and writing | Screens, the whiteboard, notices, labels and dials are drawn at full size as prints. No rows of dashes in place of writing. |
+| 1081 | (Your note) The vending machine | Hollow, with shelves behind glass and the goods standing back on them, some rows sold out. |
+| 1082 | (Your note) Models taken out | The sealed door, dive helmet, dive suit and coats are deleted, with all that used them. |
+| 1083 | (Your note) Clocks | The hands show the site's own hour. |
+| 1084 | (Your note) The basin | Its faces point the right way. |
+| 1085 | (Your note) The keypad | The numbers show on the screen as they are typed, and the close view takes in the whole screen and the keys. |
+| 1086 | (Your note) Door windows | Clear glass that can be seen through from both sides. |
+| 1087 | (Your note) The mining tower's building | Can be walked into: the winding drum and motor, a bench, shelves and lamps, with things to find. |
+| 1088 | (Your note) Fences | Steel palisade in three heights, with posts and gates. Which one depends on what it goes round. |
+| 1089 | (Your note) Solar panels | Panels of cells in frames on a tilted rack, with cables to a box. Rows come in several sizes. |
+| 1090 | (Your note) The gantry and the pipe rack | New models of both. |
+| 1091 | (Your note) Fog at test_site | None there, nor on the test map. |
+| 1092 | Surfaces that could flicker | Every changed model checked by a tool for faces in the same plane, faces the wrong way round and loose parts, and the ones found were moved apart. |

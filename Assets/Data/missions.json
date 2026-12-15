@@ -276,7 +276,7 @@
           "id": "shut_down",
           "kind": "readings",
           "text": "Track the signal down to its transmitter and shut it down.",
-          "hint": "The direction finder on the shuttle's bench swings towards it -- steadier the nearer. The tracker knows it once it is found.",
+          "hint": "The direction finder on the shuttle's bench swings towards it, steadier the nearer. The tracker knows it once it is found.",
           "working": "Shutting the transmitter down"
         },
         {

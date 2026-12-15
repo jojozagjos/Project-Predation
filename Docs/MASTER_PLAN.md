@@ -722,7 +722,7 @@ signs) and 16 (pads). Still to do: 1, 2, 4 to 7, and 10 to 15.
 3. **Dressing by purpose, denser:** clutter that tells you what happened -- papers, cups, tools put down, chairs pushed
    back, open lockers, a meal left -- and kit specific to each room. *Needs:* merging small props into one draw per room
    (instancing) so dense rooms stay above 60 fps; more modelled props (Blender, as the suit) instead of boxes.
-4. **What happened here, readable:** scenes left behind -- a barricade, a sealed door with scratches, an evacuation in a
+4. **What happened here, readable:** scenes left behind -- a barricade, an evacuation in a
    hurry, a breach, a lab accident -- picked to suit the site's condition and the creatures there. *Needs:* a "scene"
    layer placed after furnishing; the story's lore clues will later use the same slots (Phase 17, nothing written now).
 5. **Vents and service ways you can use:** crawlable ducts and maintenance crawlways between rooms (prone fits), access

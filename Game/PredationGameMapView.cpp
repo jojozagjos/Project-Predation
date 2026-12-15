@@ -2464,7 +2464,7 @@ void PredationGame::DrawMapGalaxyPanels()
             const bool canCross = reach > 0.0f && distance <= reach;
             const bool plotted = m_campaign.plan.set && m_campaign.plan.toSystem && m_campaign.plan.system == m_mapPickedSystem;
             ImGui::BeginDisabled(!aboard || m_cine.Active() || !canCross || plotted);
-            if (ImGui::Button(plotted ? "Plotted -- set out from the helm" : "Plot course for this system", {-1.0f, 32.0f}))
+            if (ImGui::Button(plotted ? "Plotted. Set out from the helm" : "Plot course for this system", {-1.0f, 32.0f}))
             {
                 AskSystemCourse(m_mapPickedSystem);
             }

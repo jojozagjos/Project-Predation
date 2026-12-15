@@ -1044,7 +1044,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
     const Rgb line{36, 60, 72};
     canvas.Clear(back);
     canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 22.0f, {16, 30, 38});
-    canvas.Text(10, 4, "SHUTTLE - FLIGHT DECK", ink, 2);
+    canvas.Text(10, 4, "SHUTTLE FLIGHT DECK", ink, 2);
     constexpr int kSplit = 312;
     canvas.Line(static_cast<float>(kSplit - 8), 30.0f, static_cast<float>(kSplit - 8), static_cast<float>(kHigh - 8), line);
     const auto up = [](std::string text)

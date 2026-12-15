@@ -14,6 +14,10 @@ namespace Surfaces
 {
 // The foliage atlas (Foliage::Atlas), made and uploaded the first time it is wanted
 TextureHandle FoliageAtlas();
+// Every page, label and screen the props carry (Assets/Models/Source/Props/prints)
+TextureHandle Prints();
+// What shows in a deposit: `ore` its key in the hold
+Material Ore(const std::string& ore, const glm::vec3& colour);
 
 // Where the sets are uploaded
 void SetLibrary(TextureLibrary* textures);

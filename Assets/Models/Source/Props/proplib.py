@@ -1,6 +1,8 @@
 """Helpers for building the facilities' props in Blender from a script (furniture.py, rocks.py)"""
 
+import json
 import math
+import os
 import random
 import sys
 
@@ -15,11 +17,15 @@ KINDS = {
     "Wood": ((0.42, 0.3, 0.2), 0.5, 0), "Cardboard": ((0.55, 0.42, 0.27), 0.9, 0), "Fabric": ((0.2, 0.26, 0.32), 0.95, 0),
     "Bedding": ((0.7, 0.7, 0.68), 0.95, 0), "Steel": ((0.55, 0.56, 0.57), 0.4, 1), "DarkSteel": ((0.2, 0.21, 0.22), 0.45, 1),
     "Enamel": ((0.7, 0.7, 0.69), 0.45, 0), "Paint": ((0.75, 0.42, 0.1), 0.5, 0), "Plastic": ((0.72, 0.72, 0.7), 0.45, 0), "DarkPlastic": ((0.08, 0.085, 0.09), 0.4, 0),
-    "Screen": ((0.18, 0.32, 0.42), 0.3, 0), "Porcelain": ((0.88, 0.88, 0.86), 0.2, 0), "Glazing": ((0.05, 0.07, 0.08), 0.1, 0),
+    "Screen": ((0.18, 0.32, 0.42), 0.3, 0), "Porcelain": ((0.88, 0.88, 0.86), 0.2, 0), "Glazing": ((0.05, 0.07, 0.08), 0.1, 0), "Glass": ((0.5, 0.6, 0.62), 0.1, 0),
     "Paper": ((0.82, 0.81, 0.76), 0.9, 0), "Rubble": ((0.35, 0.33, 0.31), 0.95, 0), "Crystal": ((0.75, 0.8, 0.85), 0.15, 0),
     "Ore": ((0.5, 0.45, 0.4), 0.5, 1),
-    "Own": ((0.25, 0.6, 0.35), 0.3, 0),
+    "Own": ((0.25, 0.6, 0.35), 0.3, 0), "Print": ((0.8, 0.8, 0.8), 0.8, 0), "Display": ((0.2, 0.3, 0.35), 0.3, 0),
 }
+# Where each page, label and screen is on their sheet (prints/make.mjs)
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "prints", "prints.json"), encoding="utf-8") as _f:
+    PRINTS = json.load(_f)
 
 def turn(pitch=0.0, yaw=0.0, roll=0.0):
     """About y, then x, then z, in degrees, right-handed about each."""
@@ -79,6 +85,33 @@ class Prop:
         bmesh.ops.transform(bm, matrix=Matrix.Translation((lo + hi) * 0.5) @ turn(pitch, yaw, roll), verts=bm.verts)
         self.add(kind, bm, tint)
 
+    def card(self, name, centre, w, h, thick=0.002, pitch=0.0, yaw=0.0, roll=0.0, flat=False, round_=0):
+        """Something printed (prints/make.mjs), or a screen, `w` by `h`: its face towards -z, its back at `centre`; or `flat`, face up, read
+        from -z. A disc of `round_` sides if given."""
+        u0, v0, u1, v1 = PRINTS[name]
+        bm = bmesh.new()
+        uv = bm.loops.layers.uv.new("UVMap")
+        if round_:
+            rim = [(math.cos(2 * math.pi * k / round_) * w / 2, math.sin(2 * math.pi * k / round_) * h / 2) for k in range(round_)]
+        else:
+            rim = [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]
+        face = [bm.verts.new((x, y, -thick)) for x, y in rim]
+        back = [bm.verts.new((x, y, 0.0)) for x, y in rim]
+        n = len(rim)
+        front = bm.faces.new(face)
+        rest = [bm.faces.new((face[i], face[(i + 1) % n], back[(i + 1) % n], back[i])) for i in range(n)]
+        rest.append(bm.faces.new(list(reversed(back))))
+        edge = (u0 + (u1 - u0) * 0.01, 1.0 - (v0 + (v1 - v0) * 0.01))
+        for f in rest:
+            for loop in f.loops:
+                loop[uv].uv = edge
+        for loop in front.loops:
+            x, y = loop.vert.co.x, loop.vert.co.y
+            loop[uv].uv = (u0 + (u1 - u0) * (0.5 - x / w), 1.0 - (v0 + (v1 - v0) * (0.5 - y / h)))
+        lie = Matrix.Rotation(math.radians(90), 4, "X") if flat else Matrix.Identity(4)
+        bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(centre)) @ turn(pitch, yaw, roll) @ lie, verts=bm.verts)
+        self.add("Display" if name.startswith("scr_") else "Print", bm)
+
     def cyl(self, kind, centre, r, length, axis="y", seg=16, bevel=0.0, r2=None, tint=WHITE):
         """A cylinder (a cone, r2 its far end) along an axis about its middle."""
         r2 = r if r2 is None else r2
@@ -104,6 +137,10 @@ class Prop:
                 r = radius * (ripple(a, along) if ripple else 1.0)
                 ring.append(bm.verts.new((r * math.cos(a) * oval[0], along, r * math.sin(a) * oval[1])))
             rings.append(ring)
+        looped = profile[0][0] > 1e-5 and tuple(profile[0]) == tuple(profile[-1])
+        if looped:  # It ends where it began: a solid ring
+            bmesh.ops.delete(bm, geom=rings[-1], context="VERTS")
+            rings[-1] = rings[0]
         for a, b in zip(rings, rings[1:]):
             if len(a) == 1 and len(b) == 1:
                 continue
@@ -117,7 +154,7 @@ class Prop:
                     bm.faces.new((a[k], a[j], b[j], b[k]))
         lie = {"y": Matrix.Identity(4), "x": Matrix.Rotation(math.radians(-90), 4, "Z"), "z": Matrix.Rotation(math.radians(90), 4, "X")}[axis]
         bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(at)) @ turn(pitch, yaw, roll) @ lie, verts=bm.verts)
-        closed = len(rings[0]) == 1 and len(rings[-1]) == 1
+        closed = looped or len(rings[0]) == 1 and len(rings[-1]) == 1
         if closed:
             self.add(kind, bm, tint, sharp)
         else:
@@ -210,13 +247,23 @@ class Prop:
         bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(centre)) @ turn(pitch, yaw, roll), verts=bm.verts)
         self.add(kind, bm, tint, 80.0)
 
-    def sheet(self, kind, nu, nv, fn, thick=0.0, tint=WHITE, both=False):
-        """A cloth or a skin: fn(u, v) -> a point, u and v 0..1, its top towards the side its u cross v points away from."""
+    def sheet(self, kind, nu, nv, fn, thick=0.0, tint=WHITE, both=False, flip=False, page=None):
+        """A cloth or a skin: fn(u, v) -> a point, u and v 0..1, its top towards the side its u cross v points away from (or the other, `flip`);
+        `page` printed across it, u to its right and v down it."""
         bm = bmesh.new()
         grid = [[bm.verts.new(Vector(fn(i / nu, j / nv))) for j in range(nv + 1)] for i in range(nu + 1)]
         for i in range(nu):
             for j in range(nv):
                 bm.faces.new((grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j]))
+        if page:
+            u0, v0, u1, v1 = PRINTS[page]
+            uv = bm.loops.layers.uv.new("UVMap")
+            at = {grid[i][j]: (u0 + (u1 - u0) * i / nu, 1.0 - (v0 + (v1 - v0) * j / nv)) for i in range(nu + 1) for j in range(nv + 1)}
+            for f in bm.faces:
+                for loop in f.loops:
+                    loop[uv].uv = at[loop.vert]
+        if flip:
+            bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
         bm.normal_update()
         if thick > 0.0 or both:
             geom = bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=max(thick, 0.004))
@@ -305,7 +352,7 @@ def export(models, title):
     print("TRIANGLES", title, total, "models", len(made))
     if not only:
         bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", export_yup=True, export_apply=True, export_lights=False,
-                                  export_cameras=False, export_texcoords=False)
+                                  export_cameras=False)
     # Set out in rows, to be looked at
     columns = max(1, math.ceil(math.sqrt(len(made) * 1.8)))
     spacing = 3.2
@@ -323,6 +370,15 @@ def export(models, title):
             bsdf = m.node_tree.nodes.get("Principled BSDF")
             bsdf.inputs["Base Color"].default_value = (c[0] * tint[0], c[1] * tint[1], c[2] * tint[2], 1.0)
             bsdf.inputs["Metallic"].default_value = 0.6 * metal
+            if kind == "Glass":
+                bsdf.inputs["Alpha"].default_value = 0.15
+            if kind in ("Print", "Display"):
+                tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+                tex.image = bpy.data.images.load(os.path.join(HERE, "..", "..", "..", "Textures", "prints.png"))
+                m.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+                if kind == "Display":
+                    m.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+                    bsdf.inputs["Emission Strength"].default_value = 1.0
             if kind == "Screen":
                 bsdf.inputs["Emission Color"].default_value = (*c, 1.0)
                 bsdf.inputs["Emission Strength"].default_value = 1.0

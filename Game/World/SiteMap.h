@@ -231,6 +231,15 @@ public:
     const std::vector<Lockout>& Airlocks() const { return m_airlocks; }
     // Under a roof
     bool Indoors(const glm::vec3& at, float margin = 0.0f) const;
+    // Under a roof with no air of its own: a winder house
+    bool InShed(const glm::vec3& at, float margin = 0.0f) const;
+    void SetClocks(Scene& scene, float hour) const
+    {
+        for (const auto& building : m_buildings)
+        {
+            building->SetClocks(scene, hour);
+        }
+    }
     // Whether this is a window's pane, which light goes through
     bool IsGlass(BodyHandle body) const;
     // Under the deck of the landing platform over the sea
@@ -258,6 +267,7 @@ private:
     float m_deckTop = 0.0f;
     std::vector<std::pair<glm::vec3, glm::vec3>> m_mirrors;
     std::vector<std::pair<glm::vec3, glm::vec3>> m_tubeInsides;
+    std::vector<std::pair<glm::vec3, glm::vec3>> m_sheds;
     // Each passage joining two of them under the ground (SitePlan::tunnels)
     std::vector<float> m_tunnelFloods;
     // How far each building stands raised on stilts over the ground (BuildFrom)

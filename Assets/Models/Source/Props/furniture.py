@@ -33,10 +33,10 @@ def reception():
     with p.at((-0.74, 0, c - 0.06), yaw=180):
         for i in range(3):
             drawer_front(p, (-0.21, 0.08 + i * 0.205), (0.21, 0.275 + i * 0.205), 0.0, label=False)
-    monitor(p, (0.35, 0.745, -back + 0.36), 0.5, 0.3, facing=1)
+    monitor(p, (0.35, 0.745, -back + 0.36), 0.5, 0.3, facing=1, page="scr_login")
     keyboard(p, (0.35, 0.745, -back + 0.66), facing=1)
     mouse(p, (0.06, 0.745, -back + 0.66))
-    papers(p, (-0.45, 0.745, -back + 0.6), 5, 12)
+    papers(p, (-0.45, 0.745, -back + 0.6), 5, 192)
     # A telephone, a bell on the counter, a mug
     with p.at((0.92, 0.745, -back + 0.6), yaw=190):
         p.prism("DarkPlastic", [(-0.1, 0.0), (-0.1, 0.02), (0.09, 0.06), (0.09, 0.0)], "x", -0.09, 0.09, 0.006)
@@ -58,6 +58,7 @@ def seat():
         p.cushion("Fabric", (x, 0.445, -0.04), (w / 3 - 0.012, 0.11, 0.47), k=6, cuts=5, sag=0.012, wrinkle=0.004, seed=i)
         p.cushion("Fabric", (x, 0.71, back - 0.1), (w / 3 - 0.012, 0.42, 0.095), k=6, cuts=5, wrinkle=0.004, pitch=8, seed=i + 5)
     p.box("DarkSteel", (-w / 2 + 0.04, 0.36, -0.2), (w / 2 - 0.04, 0.39, 0.16), 0.005)
+    p.tube("DarkSteel", [(-w / 2 + 0.14, 0.72, 0.222), (w / 2 - 0.14, 0.72, 0.222)], 0.013, 8)
     for x in (-w / 2 + 0.14, w / 2 - 0.14):
         p.tube("DarkSteel", [(x, 0.012, -back + 0.03), (x, 0.37, -0.12), (x, 0.37, 0.14), (x, 0.85, back - 0.03)], 0.016, 8, bend=0.05)
         p.tube("DarkSteel", [(x, 0.37, 0.05), (x, 0.012, back - 0.04)], 0.016, 8)
@@ -87,18 +88,15 @@ def noticeboard():
     p.box("Cardboard", (-0.69, 1.08, b - 0.022), (0.69, 1.94, b - 0.006), 0)
     for lo, hi in (((-0.72, 1.05), (0.72, 1.085)), ((-0.72, 1.935), (0.72, 1.97)), ((-0.72, 1.05), (-0.685, 1.97)), ((0.685, 1.05), (0.72, 1.97))):
         p.box("Steel", (lo[0], lo[1], b - 0.032), (hi[0], hi[1], b), 0.004)
-    tints = [WHITE, (1, 1, 0.62), (0.7, 0.85, 1), (1, 0.8, 0.75), WHITE]
-    for i in range(9):
-        w, h = [(0.21, 0.297), (0.148, 0.21), (0.21, 0.148), (0.09, 0.09)][p.rng.randrange(4)]
-        x = -0.56 + (i % 5) * 0.28 + (p.rng.random() - 0.5) * 0.06
-        y = 1.3 + (i // 5) * 0.4 + (p.rng.random() - 0.5) * 0.08
-        with p.at((x, y, b - 0.0235 - 0.0006 * (i % 3)), roll=(p.rng.random() - 0.5) * 9):
-            p.box("Paper", (-w / 2, -h / 2, -0.0008), (w / 2, h / 2, 0.0005), 0, tint=tints[i % 5])
-            for k in range(int(h / 0.032)):
-                y_ = h / 2 - 0.03 - k * 0.028
-                if y_ > -h / 2 + 0.015:
-                    p.box("DarkPlastic", (-w * 0.4, y_, -0.0011), (w * (0.05 + 0.35 * p.rng.random()), y_ + (0.01 if k == 0 else 0.004), -0.0008), 0)
-            p.lathe("Plastic", [(0.0, -0.014), (0.007, -0.012), (0.005, -0.004), (0.008, 0.0)], (0, h / 2 - 0.012, 0), "z", 8, tint=[RED, BLUE, YELLOW][i % 3])
+    pinned = (("page_safety", 0.52, 1.5), ("page_rota", 0.27, 1.51), ("page_plan", 0.02, 1.49), ("page_log", -0.24, 1.52), ("note_a", -0.5, 1.72), ("note_b", -0.47, 1.5),
+              ("note_c", -0.58, 1.3), ("note_d", 0.4, 1.24), ("page_stores", -0.3, 1.2))
+    for i, (page, x, y) in enumerate(pinned):
+        w, h = (0.1, 0.1) if page.startswith("note") else (0.21, 0.297)
+        if i == 8:
+            w, h, x, y = 0.148, 0.21, -0.24, 1.22
+        with p.at((x, y, b - 0.0215), roll=(p.rng.random() - 0.5) * 7):
+            p.card(page, (0, 0, 0), w, h, 0.0015)
+            p.lathe("Plastic", [(0.0, -0.014), (0.007, -0.012), (0.005, -0.004), (0.008, 0.0)], (0, h / 2 - 0.012, -0.001), "z", 8, tint=[RED, BLUE, YELLOW][i % 3])
     return [p]
 
 def desk_frame(p, w, top, front, back):
@@ -110,7 +108,7 @@ def desk_frame(p, w, top, front, back):
         p.box("DarkSteel", (x - 0.03, 0.02, back - 0.26), (x + 0.03, top - 0.03, back - 0.18), 0.008)
         p.box("DarkSteel", (x - 0.025, top - 0.045, front + 0.08), (x + 0.025, top, back - 0.04), 0.006)
     p.box("DarkSteel", (-w / 2 + 0.08, top - 0.06, back - 0.24), (w / 2 - 0.08, top - 0.012, back - 0.2), 0.004)
-    p.box("Plastic", (-w / 2 + 0.12, 0.34, back - 0.16), (w / 2 - 0.12, top - 0.04, back - 0.145), 0.003, tint=GREY)
+    p.box("Plastic", (-w / 2 + 0.095, 0.34, back - 0.182), (w / 2 - 0.095, top - 0.045, back - 0.167), 0.003, tint=GREY)
 
 def pedestal(p, x0, x1, z0, z1, high=0.6, drawers=3):
     paint = (0.9, 0.92, 0.95)
@@ -132,17 +130,17 @@ def desk():
         y = top + 0.028
         pedestal(p, 0.26, 0.64, front + 0.1, back - 0.17)
         if n == 0:
-            monitor(p, (-0.1, y, back - 0.2))
+            monitor(p, (-0.1, y, back - 0.2), page="scr_table")
             keyboard(p, (-0.12, y, front + 0.2))
             mouse(p, (0.18, y, front + 0.2))
             papers(p, (0.5, y, front + 0.28), 5, 8)
             mug(p, (-0.52, y, back - 0.3), BLUE, 200)
             for i, t in enumerate((BLUE, GREY, RED)):
-                binder(p, (0.44 + i * 0.078, y, back - 0.28), t)
+                binder(p, (0.44 + i * 0.078, y, back - 0.28), t, page=("binder_a", "binder_b", "binder_c")[i])
         elif n == 1:
             # Two screens, a lamp on a jointed arm, papers about
-            monitor(p, (-0.36, y, back - 0.2), 0.52, 0.31, yaw=9)
-            monitor(p, (0.2, y, back - 0.2), 0.52, 0.31, yaw=-9)
+            monitor(p, (-0.36, y, back - 0.2), 0.52, 0.31, yaw=9, page="scr_log")
+            monitor(p, (0.2, y, back - 0.2), 0.52, 0.31, yaw=-9, page="scr_chart")
             keyboard(p, (-0.1, y, front + 0.2))
             mouse(p, (0.2, y, front + 0.21))
             papers(p, (-0.52, y, front + 0.24), 3, -20)
@@ -156,7 +154,7 @@ def desk():
             # A laptop shut on a pile of papers, a stack of trays, a mug on its side
             papers(p, (-0.2, y, front + 0.36), 9, 4)
             p.box("DarkSteel", (-0.38, y + 0.021, front + 0.24), (-0.02, y + 0.041, front + 0.49), 0.006, 2, yaw=5)
-            monitor(p, (0.12, y, back - 0.2))
+            monitor(p, (0.12, y, back - 0.2), page="scr_login")
             for i in range(3):
                 yy = y + 0.01 + i * 0.065
                 p.box("Plastic", (0.42, yy, back - 0.4), (0.68, yy + 0.004, back - 0.06), 0, tint=DARK)
@@ -182,7 +180,7 @@ def cabinet():
             drawer_front(a, (x0 + 0.012, 0.075 + i * 0.318), (x1 - 0.012, 0.385 + i * 0.318), -back + 0.02, "Enamel", paint)
         a.cyl("Steel", (x1 - 0.05, 1.325, -back + 0.003), 0.009, 0.012, axis="z", seg=10)
     for i, t in enumerate((GREEN, BLUE, DARK, RED)):
-        binder(a, (-0.36 + i * 0.079, 1.362, -0.12), t)
+        binder(a, (-0.36 + i * 0.079, 1.36, -0.12), t, page=("binder_a", "binder_b", "binder_c", "binder_d")[i])
     carton(a, (0.06, 1.361, -0.18), (0.4, 1.6, 0.22))
     # A steel cupboard with two doors, louvred, a long handle on each
     b = Prop("cabinet_b", 21)
@@ -197,7 +195,7 @@ def cabinet():
         b.handle("DarkSteel", (s * 0.05, 0.9, -back + 0.004), (s * 0.05, 1.12, -back + 0.004), (0, 0, -0.03), 0.007)
         for y in (0.3, 0.95, 1.6):
             b.cyl("DarkSteel", (s * (w / 2 - 0.006), y, -back + 0.004), 0.007, 0.07, seg=8)
-    b.box("Paper", (0.12, 1.36, -back + 0.003), (0.3, 1.48, -back + 0.0045), 0)
+    b.card("drawer", (0.21, 1.42, -back + 0.0045), 0.16, 0.072)
     return [a, b]
 
 def console():
@@ -209,8 +207,8 @@ def console():
     p.prism("DarkPlastic", [(front + 0.22, 0.09), (front + 0.2, 0.64), (front + 0.02, 0.69), (front, 0.73), (front + 0.56, 0.845), (back - 0.2, 0.86),
                             (back - 0.12, 1.15), (back, 1.15), (back, 0.09)], "x", -w / 2, w / 2, 0.01, 2)
     for x0 in (-w / 2, w / 2 - 0.016):
-        p.prism("Steel", [(front + 0.2, 0.0), (front + 0.17, 0.66), (front - 0.01, 0.71), (front - 0.012, 0.755), (front + 0.56, 0.872), (back - 0.215, 0.885),
-                          (back - 0.135, 1.17), (back, 1.17), (back, 0.0)], "x", x0, x0 + 0.016, 0.004, tint=GREY)
+        p.prism("Steel", [(front + 0.19, 0.0), (front + 0.16, 0.66), (front - 0.01, 0.71), (front - 0.012, 0.755), (front + 0.56, 0.872), (back - 0.215, 0.885),
+                          (back - 0.135, 1.17), (back, 1.17), (back, 0.0)], "x", x0 + (0.0 if x0 > 0 else -0.0) + math.copysign(0.006, x0), x0 + 0.016 + math.copysign(0.006, x0), 0.004, tint=GREY)
     with p.at((0, 0.735, front + 0.01), pitch=-math.degrees(math.atan2(0.115, 0.56))):
         p.box("Plastic", (-w / 2 + 0.03, 0.0, 0.07), (w / 2 - 0.03, 0.012, 0.55), 0.004, tint=GREY)
         p.cushion("DarkPlastic", (0, 0.006, 0.03), (w - 0.06, 0.035, 0.075), k=4, cuts=3)
@@ -234,8 +232,7 @@ def console():
         for i in range(3):
             x = -0.56 + i * 0.56
             p.box("DarkPlastic", (x - 0.262, 0.005, -0.03), (x + 0.262, 0.285, -0.001), 0.006)
-            p.box("Screen", (x - 0.24, 0.024, -0.0315), (x + 0.24, 0.265, -0.029), 0)
-            display(p, x - 0.24, x + 0.24, 0.024, 0.265, -0.0317, 6)
+            p.card(("scr_chart", "scr_status", "scr_log")[i], (x, 0.145, -0.0295), 0.48, 0.262)
     chair(p, (0, 0, -back + 0.29), 1)
     return [p]
 
@@ -244,28 +241,7 @@ def wallscreen():
     w, b = 2.2, 0.04
     p.box("DarkSteel", (-0.4, 1.35, b - 0.03), (0.4, 1.95, b), 0.003)
     p.box("DarkPlastic", (-w / 2, 1.03, b - 0.07), (w / 2, 2.27, b - 0.022), 0.008, 2)
-    x0, x1, y0, y1, z = -w / 2 + 0.022, w / 2 - 0.022, 1.06, 2.248, b - 0.0717
-    p.box("Screen", (x0, y0, b - 0.0715), (x1, y1, b - 0.069), 0)
-
-    def ink(ax, ay, bx, by):
-        p.box("DarkPlastic", (x0 + ax, y0 + ay, z - 0.0006), (x0 + bx, y0 + by, z), 0)
-    # A plan of somewhere on the left, readings down the right
-    ww, hh = x1 - x0, y1 - y0
-    ink(0, hh - 0.09, ww, hh - 0.082)
-    ink(1.4, 0, 1.408, hh - 0.085)
-    ink(0, 0.3, 1.4, 0.306)
-    for (ax, ay, bx, by) in ((0.12, 0.42, 0.5, 0.7), (0.5, 0.42, 0.78, 0.96), (0.12, 0.7, 0.5, 0.96), (0.78, 0.42, 1.28, 0.64), (0.78, 0.64, 1.05, 0.96), (1.05, 0.64, 1.28, 0.96)):
-        for (lx, ly, hx, hy) in ((ax, ay, bx, ay), (ax, by, bx, by), (ax, ay, ax, by), (bx, ay, bx, by)):
-            ink(lx - 0.003, ly - 0.003, hx + 0.003, hy + 0.003)
-    for i in range(11):
-        y = hh - 0.16 - i * 0.085
-        ink(1.45, y, 1.59 + 0.2 * p.rng.random(), y + 0.022)
-        ink(1.92, y, 1.98 + 0.1 * p.rng.random(), y + 0.022)
-    last = 0.15
-    for i in range(44):
-        now = min(max(last + (p.rng.random() - 0.5) * 0.09, 0.04), 0.27)
-        ink(0.04 + i * 0.03, min(last, now), 0.07 + i * 0.03, max(last, now) + 0.006)
-        last = now
+    p.card("scr_wall", (0, 1.654, b - 0.0695), w - 0.044, 1.188)
     return [p]
 
 # Laboratories
@@ -317,8 +293,7 @@ def lab_bench():
                     a.cyl("Plastic", (-0.122 + i * 0.035, 0.117, z), 0.0095, 0.016, seg=8, tint=[RED, BLUE, YELLOW][a.rng.randrange(3)])
     a.box("Plastic", (0.16, top, 0.0), (0.62, top + 0.33, back - 0.05), 0.018, 3)
     a.box("DarkPlastic", (0.19, top + 0.04, -0.004), (0.59, top + 0.29, 0.004), 0.004)
-    a.box("Screen", (0.21, top + 0.13, -0.0055), (0.42, top + 0.27, -0.003), 0)
-    display(a, 0.21, 0.42, top + 0.13, top + 0.27, -0.0057, 5)
+    a.card("scr_lab", (0.315, top + 0.2, -0.0035), 0.21, 0.14)
     for k in range(6):
         x, y = 0.45 + (k % 2) * 0.06, top + 0.23 - (k // 2) * 0.05
         a.box("Plastic", (x, y, -0.012), (x + 0.045, y + 0.035, -0.003), 0.002, tint=[GREEN, GREY, RED][k % 3])
@@ -333,14 +308,15 @@ def lab_bench():
     # A centrifuge, a stand with flasks, a laptop open, a box of gloves
     b.lathe("Plastic", [(0.0, 0.0), (0.19, 0.0), (0.205, 0.02), (0.205, 0.16), (0.19, 0.2), (0.17, 0.215), (0.0, 0.215)], (-0.78, top, 0.08), seg=28)
     b.lathe("DarkPlastic", [(0.0, 0.212), (0.172, 0.213), (0.16, 0.235), (0.1, 0.262), (0.0, 0.27)], (-0.78, top, 0.08), seg=28)
-    b.box("Screen", (-0.84, top + 0.06, -0.134), (-0.72, top + 0.1, -0.12), 0.002)
+    b.box("DarkPlastic", (-0.845, top + 0.05, -0.134), (-0.715, top + 0.12, -0.1), 0.004)
+    b.card("scr_rpm", (-0.78, top + 0.085, -0.1335), 0.11, 0.055)
     b.handle("Steel", (-0.82, top + 0.2, -0.09), (-0.74, top + 0.2, -0.09), (0, 0.02, -0.03), 0.005)
     with b.at((-0.3, top, 0.12)):
         b.box("DarkSteel", (-0.09, 0, -0.1), (0.09, 0.018, 0.06), 0.004)
         b.cyl("Steel", (0, 0.3, 0.04), 0.006, 0.58, seg=8)
         for y in (0.2, 0.42):
-            b.tube("Steel", [(0, y, 0.04), (0, y, -0.04)], 0.004, 6)
-            b.tube("Steel", [(-0.045, y, -0.08), (-0.03, y, -0.045), (0.03, y, -0.045), (0.045, y, -0.08)], 0.004, 6, bend=0.01)
+            b.tube("Steel", [(0, y, 0.04), (0, y, -0.05)], 0.004, 6)
+            b.tube("Steel", [(-0.024, y, -0.09), (-0.022, y, -0.051), (0.022, y, -0.051), (0.024, y, -0.09)], 0.004, 6, bend=0.01)
         b.lathe("Porcelain", [(0.0, 0.0), (0.05, 0.004), (0.055, 0.02), (0.02, 0.1), (0.017, 0.16), (0.021, 0.165), (0.0, 0.165)], (0, 0.09, -0.07), seg=16, tint=(0.7, 0.85, 0.8))
         b.lathe("Porcelain", [(0.0, 0.0), (0.03, 0.004), (0.042, 0.035), (0.03, 0.065), (0.012, 0.085), (0.012, 0.15), (0.0, 0.15)], (0, 0.33, -0.07), seg=16, tint=(0.8, 0.86, 0.9))
     with b.at((0.16, top, -0.08), yaw=-8):
@@ -348,8 +324,7 @@ def lab_bench():
         keyboard(b, (0, 0.006, 0.02), 0.3)
         with b.at((0, 0.016, 0.12), pitch=18):
             b.box("DarkSteel", (-0.17, 0, -0.003), (0.17, 0.23, 0.004), 0.003)
-            b.box("Screen", (-0.16, 0.014, -0.0045), (0.16, 0.22, -0.002), 0)
-            display(b, -0.16, 0.16, 0.014, 0.22, -0.0047, 6)
+            b.card("scr_table", (0, 0.118, -0.0025), 0.32, 0.176)
     carton(b, (0.5, top, 0.06), (0.74, top + 0.11, 0.2), tape=False, tint=(0.6, 0.8, 1.0))
     b.cushion("Plastic", (0.62, top + 0.12, 0.13), (0.1, 0.05, 0.06), k=2.4, cuts=3, wrinkle=0.02, tint=(0.4, 0.55, 0.8))
     dish = [(0.0, 0.0), (0.043, 0.0), (0.045, 0.002), (0.045, 0.013), (0.0, 0.013)]
@@ -380,7 +355,7 @@ def fume_hood():
     p.box("Screen", (-0.45, 1.915, -back + 0.14), (0.45, 1.948, -back + 0.2), 0)
     # The sash, half down, in its frame, a grip along its foot
     z = -back + 0.112
-    p.box("Glazing", (-w / 2 + 0.09, 1.47, z), (w / 2 - 0.09, 1.95, z + 0.005), 0)
+    p.box("Glass", (-w / 2 + 0.09, 1.47, z), (w / 2 - 0.09, 1.95, z + 0.005), 0)
     p.box("Steel", (-w / 2 + 0.07, 1.43, z - 0.008), (w / 2 - 0.07, 1.475, z + 0.012), 0.005)
     p.handle("Steel", (-0.3, 1.45, z - 0.008), (0.3, 1.45, z - 0.008), (0, 0, -0.028), 0.007)
     for s in (-1, 1):
@@ -402,7 +377,7 @@ def bed_frame(p, w, back, y):
         p.box("DarkSteel", (x - 0.015, y - 0.05, -back + 0.03), (x + 0.015, y, back - 0.03), 0.003)
     for i in range(9):
         z = -back + 0.12 + i * (2 * back - 0.24) / 8
-        p.box("DarkSteel", (-w / 2 + 0.03, y - 0.02, z - 0.025), (w / 2 - 0.03, y - 0.008, z + 0.025), 0.002)
+        p.box("DarkSteel", (-w / 2 + 0.03, y - 0.008, z - 0.025), (w / 2 - 0.03, y + 0.004, z + 0.025), 0.002)
 
 def bed():
     out = []
@@ -566,10 +541,10 @@ def counter():
     b.box("DarkPlastic", (-0.98, y + 0.012, -0.12), (-0.46, y + 0.31, 0.27), 0.01, 2)
     b.box("Glazing", (-0.95, y + 0.045, -0.126), (-0.6, y + 0.28, -0.119), 0.003)
     b.handle("Steel", (-0.585, y + 0.06, -0.12), (-0.585, y + 0.26, -0.12), (0, 0, -0.028), 0.006)
-    b.box("Screen", (-0.56, y + 0.24, -0.1225), (-0.48, y + 0.27, -0.119), 0)
+    b.card("scr_zero", (-0.52, y + 0.26, -0.1195), 0.08, 0.04)
     for r in range(4):
         for k in range(3):
-            b.box("Plastic", (-0.56 + k * 0.028, y + 0.2 - r * 0.035, -0.125), (-0.538 + k * 0.028, y + 0.222 - r * 0.035, -0.119), 0.001, tint=GREY)
+            b.box("Plastic", (-0.56 + k * 0.028, y + 0.2 - r * 0.035, -0.125), (-0.538 + k * 0.028, y + 0.222 - r * 0.035, -0.118), 0.001, tint=GREY)
     for x in (-0.94, -0.5):
         for z in (-0.08, 0.22):
             b.cyl("DarkPlastic", (x, y + 0.006, z), 0.015, 0.013, seg=8)
@@ -622,22 +597,21 @@ def cooker():
 def fridge():
     p = Prop("fridge", 73)
     w, back, h = 0.9, 0.375, 2.0
-    p.box("DarkPlastic", (-w / 2 + 0.02, 0.0, -back + 0.1), (w / 2 - 0.02, 0.08, back), 0)
+    p.box("DarkPlastic", (-w / 2 + 0.02, 0.0, -back + 0.1), (w / 2 - 0.02, 0.08, back - 0.002), 0)
     p.box("Plastic", (-w / 2, 0.06, -back + 0.06), (w / 2, h, back), 0.01, 2)
     for y0, y1 in ((0.075, 0.72), (0.732, h - 0.008)):
         p.box("Plastic", (-w / 2, y0, -back), (w / 2, y1, -back + 0.052), 0.014, 3)
-        p.box("DarkPlastic", (-w / 2 + 0.015, y0 + 0.01, -back + 0.05), (w / 2 - 0.015, y1 - 0.01, -back + 0.064), 0)
+        p.box("DarkPlastic", (-w / 2 + 0.015, y0 + 0.01, -back + 0.048), (w / 2 - 0.015, y1 - 0.01, -back + 0.066), 0)
     for y0, y1 in ((0.45, 0.67), (0.8, 1.2)):
         p.handle("Steel", (-w / 2 + 0.07, y0, -back), (-w / 2 + 0.07, y1, -back), (0, 0, -0.045), 0.011)
     p.box("DarkPlastic", (0.12, 1.72, -back - 0.002), (0.34, 1.8, -back + 0.002), 0.002)
-    p.box("Screen", (0.14, 1.735, -back - 0.003), (0.22, 1.785, -back), 0)
+    p.card("scr_temp", (0.18, 1.76, -back - 0.0015), 0.08, 0.04)
     # Notes held on by magnets
-    for i, (x, y, t) in enumerate(((-0.12, 1.5, (1, 1, 0.65)), (0.05, 1.38, WHITE))):
-        with p.at((x, y, -back - 0.001), roll=(-5, 8)[i]):
-            p.box("Paper", (-0.07, -0.1, -0.001), (0.07, 0.1, 0), 0, tint=t)
-            for k in range(5):
-                p.box("DarkPlastic", (-0.055, 0.05 - k * 0.028, -0.0014), (0.02 + 0.03 * p.rng.random(), 0.055 - k * 0.028, -0.001), 0)
-            p.cyl("Plastic", (0, 0.085, -0.004), 0.012, 0.006, axis="z", seg=10, tint=(RED, BLUE)[i])
+    for i, (x, y, page) in enumerate(((-0.16, 1.5, "note_c"), (0.05, 1.38, "page_stores"))):
+        w_, h_ = ((0.1, 0.1), (0.148, 0.21))[i]
+        with p.at((x, y, -back + 0.0005), roll=(-5, 8)[i]):
+            p.card(page, (0, 0, 0), w_, h_)
+            p.cyl("Plastic", (0, h_ / 2 - 0.015, -0.004), 0.012, 0.006, axis="z", seg=10, tint=(RED, BLUE)[i])
     return [p]
 
 # Washrooms and the medical bay
@@ -656,28 +630,30 @@ def basin():
 
     def hollow(a):
         return math.cos(a) * 0.235, math.sin(a) * 0.15 - 0.045
-    p.sheet("Porcelain", 40, 7, lambda u, v: (lambda q, e: (q[0] * e[0], y + e[1], cz + q[1] * e[0]))(slab(-u * 2 * math.pi), along(outer, v)))
+    p.sheet("Porcelain", 40, 7, lambda u, v: (lambda q, e: (q[0] * e[0], y + e[1], cz + q[1] * e[0]))(slab(-u * 2 * math.pi), along(outer, v)), flip=True)
 
     def flat(u, v):
         a = -u * 2 * math.pi
         o, i = slab(a), hollow(a)
         return (o[0] * 0.985 * (1 - v) + i[0] * v, y, cz + o[1] * 0.985 * (1 - v) + i[1] * v)
-    p.sheet("Porcelain", 40, 1, flat)
+    p.sheet("Porcelain", 40, 1, flat, flip=True)
 
     def inside(u, v):
         a = -u * 2 * math.pi
         e = along(bowl, v)
         h = hollow(a)
         return (h[0] * e[0], y + e[1], cz - 0.045 + (h[1] + 0.045) * e[0])
-    p.sheet("Porcelain", 40, 6, inside)
+    p.sheet("Porcelain", 40, 6, inside, flip=True)
     p.lathe("Porcelain", [(0.0, 0.0), (0.105, 0.0), (0.11, 0.012), (0.085, 0.06), (0.07, 0.3), (0.075, 0.6), (0.11, 0.72), (0.0, 0.72)], (0, 0, back - 0.14), seg=24, oval=(1.0, 0.9))
     p.cyl("Steel", (0, y - 0.127, cz - 0.045), 0.02, 0.006, seg=14)
     p.cyl("Steel", (0, y + 0.01, back - 0.065), 0.024, 0.02, seg=16, bevel=0.003)
     p.tube("Steel", [(0, y + 0.01, back - 0.065), (0, y + 0.12, back - 0.07), (0, y + 0.11, back - 0.19)], 0.012, 10, bend=0.05)
     p.tube("Steel", [(0, y + 0.085, back - 0.068), (0, y + 0.135, back - 0.06), (0, y + 0.15, back - 0.1)], 0.006, 8, bend=0.012)
     # A soap dispenser on the wall beside it
-    p.box("Plastic", (0.25, 1.0, back - 0.085), (0.34, 1.17, back), 0.014, 2)
-    p.box("DarkPlastic", (0.275, 0.99, back - 0.095), (0.315, 1.02, back - 0.05), 0.005)
+    p.box("Steel", (0.27, 1.02, back - 0.01), (0.32, 1.15, back), 0.002)
+    p.box("Plastic", (0.25, 1.0, back - 0.085), (0.34, 1.17, back - 0.008), 0.014, 2)
+    p.box("DarkPlastic", (0.275, 1.004, back - 0.093), (0.315, 1.04, back - 0.05), 0.005)
+    p.cyl("DarkPlastic", (0.295, 0.995, back - 0.065), 0.007, 0.024, seg=10)
     return [p]
 
 def toilet():
@@ -708,13 +684,13 @@ def toilet():
         a = -u * 2 * math.pi
         wide, y, deep, off = along(prof, v)
         return (math.cos(a) * wide, y, cz + off + math.sin(a) * deep)
-    p.sheet("Porcelain", 30, 22, pan)
+    p.sheet("Porcelain", 30, 22, pan, flip=True)
 
     def ring(u, v):
         a = -u * 2 * math.pi
         r, y = along([(0.252, 0.0), (0.252, 0.013), (0.244, 0.022), (0.158, 0.022), (0.15, 0.013), (0.15, 0.0)], v)
         return (math.cos(a) * r * 0.76, 0.4 + y, cz + math.sin(a) * r)
-    p.sheet("Plastic", 30, 5, ring)
+    p.sheet("Plastic", 30, 5, ring, flip=True)
     with p.at((0, 0.43, cz + 0.2), pitch=80):  # The lid up, against the cistern
         p.cushion("Plastic", (0, 0.0, -0.22), (0.385, 0.02, 0.46), k=2.8, cuts=5)
     for s in (-1, 1):
@@ -724,9 +700,9 @@ def toilet():
     p.box("Porcelain", (-0.1, 0.2, cz + 0.2), (0.1, 0.43, back - 0.02), 0.03, 3)
     p.cyl("Steel", (0, 0.834, back - 0.09), 0.025, 0.01, seg=16, bevel=0.002)
     # A roll on its holder
-    p.cyl("Steel", (w / 2 - 0.075, 0.72, 0.28), 0.008, 0.13, axis="z", seg=8)
+    p.tube("Steel", [(w / 2 - 0.01, 0.72, 0.35), (w / 2 - 0.075, 0.72, 0.35), (w / 2 - 0.075, 0.72, 0.22)], 0.007, 8, bend=0.02)
     p.lathe("Paper", [(0.0, -0.05), (0.055, -0.05), (0.055, 0.05), (0.0, 0.05)], (w / 2 - 0.075, 0.72, 0.28), "z", 18)
-    p.box("Paper", (w / 2 - 0.13, 0.62, 0.232), (w / 2 - 0.1285, 0.725, 0.328), 0)
+    p.box("Paper", (w / 2 - 0.1305, 0.62, 0.232), (w / 2 - 0.129, 0.725, 0.328), 0)
     return [p]
 
 def shower():
@@ -742,11 +718,11 @@ def shower():
         p.box("DarkSteel", (-0.03, 0.0555, 0.08 + k * 0.012), (0.03, 0.057, 0.085 + k * 0.012), 0)
     for s in (-1, 1):
         p.box("Plastic", (s * w / 2 - 0.012, 0.1, -back + 0.02), (s * w / 2 + 0.012, 2.05, back), 0.003, tint=tile)
-    p.box("Plastic", (-w / 2, 0.1, back - 0.012), (w / 2, 2.05, back), 0, tint=tile)
+    p.box("Plastic", (-w / 2 + 0.006, 0.1, back - 0.012), (w / 2 - 0.006, 2.048, back - 0.0005), 0, tint=tile)
     for i in range(13):
         p.box("Plastic", (-w / 2 + 0.012, 0.1 + i * 0.15, back - 0.0132), (w / 2 - 0.012, 0.104 + i * 0.15, back - 0.0115), 0, tint=GREY)
     for i in range(6):
-        p.box("Plastic", (-0.375 + i * 0.15, 0.1, back - 0.0132), (-0.371 + i * 0.15, 2.05, back - 0.0115), 0, tint=GREY)
+        p.box("Plastic", (-0.375 + i * 0.15, 0.1, back - 0.0132), (-0.371 + i * 0.15, 2.046, back - 0.0115), 0, tint=GREY)
     z = back - 0.05
     p.tube("Steel", [(-0.09, 1.08, z), (0.09, 1.08, z)], 0.022, 12)
     for s in (-1, 1):
@@ -754,6 +730,10 @@ def shower():
     p.tube("Steel", [(0, 1.09, z), (0, 2.0, z), (0, 2.0, z - 0.26), (0, 1.96, z - 0.26)], 0.01, 10, bend=0.07)
     p.lathe("Steel", [(0.0, -0.003), (0.092, 0.0), (0.09, 0.008), (0.02, 0.018), (0.014, 0.03), (0.0, 0.03)], (0, 1.935, z - 0.26), seg=24)
     p.box("Steel", (0.2, 1.2, back - 0.11), (0.42, 1.212, back - 0.01), 0.004)
+    for y in (1.16, 1.84):
+        p.tube("Steel", [(0, y, z), (0, y, back - 0.008)], 0.007, 8)
+    for s in (-1, 1):
+        p.tube("Steel", [(s * 0.06, 1.08, z), (s * 0.06, 1.08, back - 0.008)], 0.012, 10)
     bottle(p, (0.27, 1.212, back - 0.06), 0.028, 0.17, "Plastic", BLUE, cap=WHITE)
     bottle(p, (0.35, 1.212, back - 0.06), 0.026, 0.14, "Plastic", CREAM, cap=GREEN)
     p.tube("Steel", [(-w / 2, 2.0, -back + 0.03), (w / 2, 2.0, -back + 0.03)], 0.011, 8)
@@ -778,9 +758,9 @@ def med_bed():
     p.box("Plastic", (-w / 2 + 0.14, 0.14, -0.55), (w / 2 - 0.14, 0.2, 0.55), 0.02, 2)
     for z in (-0.38, 0.38):
         p.box("DarkSteel", (-0.16, 0.19, z - 0.08), (0.16, 0.42, z + 0.08), 0.01)
-    p.box("Plastic", (-w / 2 + 0.05, 0.4, -back + 0.05), (w / 2 - 0.05, 0.47, back - 0.05), 0.015, 2)
+    p.box("Plastic", (-w / 2 + 0.05, 0.4, -back + 0.04), (w / 2 - 0.05, 0.475, back - 0.04), 0.015, 2)
     hinge = back - 0.85
-    p.cushion("Bedding", (0, 0.54, (-back + 0.06 + hinge) / 2), (w - 0.12, 0.14, hinge + back - 0.06), k=12, cuts=6, sag=0.01, wrinkle=0.004)
+    p.cushion("Bedding", (0, 0.534, (-back + 0.06 + hinge) / 2), (w - 0.12, 0.14, hinge + back - 0.06), k=12, cuts=6, sag=0.01, wrinkle=0.004)
     with p.at((0, 0.5, hinge), pitch=-32):
         p.cushion("Bedding", (0, 0.04, 0.4), (w - 0.12, 0.14, 0.82), k=12, cuts=6, sag=0.01, wrinkle=0.004)
         p.box("Plastic", (-w / 2 + 0.08, -0.06, 0.02), (w / 2 - 0.08, -0.03, 0.78), 0.01)
@@ -820,7 +800,7 @@ def shelving():
         if y > h:
             break
         p.box("Enamel", (-w / 2 + 0.005, y, -back + 0.004), (w / 2 - 0.005, y + 0.03, back - 0.004), 0.004, tint=(0.9, 0.9, 0.92))
-        p.box("Paper", (-0.8 + 0.4 * i, y + 0.004, -back + 0.002), (-0.68 + 0.4 * i, y + 0.026, -back + 0.004), 0)
+        p.card("shelf", (-0.74 + 0.4 * i, y + 0.015, -back + 0.0045), 0.12, 0.024)
     for s in (-1, 1):
         p.tube("Steel", [(s * (w / 2 - 0.004), 0.2, -back + 0.03), (s * (w / 2 - 0.004), 1.4, back - 0.03)], 0.004, 4)
     return [p]
@@ -968,12 +948,10 @@ def drum():
         p.cyl("Steel", (0.15, h - 0.006, 0.09), 0.032, 0.014, seg=8)
         p.cyl("Steel", (-0.17, h - 0.008, -0.06), 0.017, 0.012, seg=8)
 
-        # A label round its front, writing on it
+        # A label round its front
         def wrap(kind, a0, a1, y0, y1, out_, n):
-            p.sheet(kind, n, 1, lambda u, v: (math.sin(a1 + (a0 - a1) * u) * r * out_, y0 + (y1 - y0) * (1 - v), -math.cos(a1 + (a0 - a1) * u) * r * out_))
-        wrap("Paper", -0.45, 0.45, 0.36, 0.53, 0.98, 8)
-        for k in range(4):
-            wrap("DarkPlastic", -0.36, 0.2 - 0.1 * (k % 3), 0.4 + k * 0.028, 0.41 + k * 0.028, 0.983, 6)
+            p.sheet(kind, n, 1, lambda u, v: (math.sin(a1 + (a0 - a1) * u) * r * out_, y0 + (y1 - y0) * (1 - v), -math.cos(a1 + (a0 - a1) * u) * r * out_), page="drum")
+        wrap("Print", -0.62, 0.62, 0.36, 0.53, 0.98, 10)
         out.append(p)
     return out
 
@@ -1000,6 +978,7 @@ def generator():
         for z in (-0.222, 0.222):
             p.box("Paint", (x - 0.06, 0.4, z - 0.008), (x + 0.06, 0.68, z + 0.008), 0.006)
     p.box("DarkSteel", (-0.1, 0.42, -0.33), (0.22, 0.56, -0.2), 0.012)
+    p.card("plate", (-0.3, 0.62, -0.2295), 0.14, 0.086)
     # The exhaust manifold, the turbo, the stack up out of it
     p.tube("DarkSteel", [(-0.46, 0.66, 0.27), (0.24, 0.66, 0.27)], 0.045, 10)
     for i in range(4):
@@ -1021,7 +1000,7 @@ def generator():
     for k in range(7):
         with p.at((-0.76, 0.62, 0), pitch=k * 360 / 7):
             p.box("DarkSteel", (-0.004, 0.04, -0.05), (0.004, 0.3, 0.05), 0.002, yaw=28)
-    p.cyl("Steel", (-0.66, 0.62, 0), 0.05, 0.26, axis="x", seg=14)
+    p.cyl("Steel", (-0.66, 0.62, 0), 0.05, 0.36, axis="x", seg=14)
     p.tube("DarkPlastic", [(-0.9, 1.0, -0.2), (-0.75, 1.0, -0.2), (-0.6, 0.8, -0.1), (-0.5, 0.72, -0.1)], 0.03, 10, bend=0.1)
     # The alternator
     p.cyl("Plastic", (0.4, 0.54, 0), 0.25, 0.2, axis="x", seg=26, bevel=0.015, tint=slate)
@@ -1031,11 +1010,11 @@ def generator():
             p.box("Paint", (-0.2, 0.275, -0.006), (0.2, 0.3, 0.006), 0.002)
     p.cyl("DarkSteel", (0.985, 0.54, 0), 0.22, 0.05, axis="x", seg=24, bevel=0.01)
     p.box("Paint", (0.5, 0.14, -0.2), (0.94, 0.3, 0.2), 0.01)
-    p.box("Plastic", (0.52, 0.8, -0.17), (0.92, 1.06, 0.17), 0.012, 2, tint=GREY)
+    p.box("Plastic", (0.53, 0.79, -0.17), (0.915, 1.06, 0.17), 0.012, 2, tint=GREY)
     p.box("Plastic", (0.5, 0.92, -0.52), (0.98, 1.36, -0.36), 0.012, 2, tint=GREY)
     p.box("DarkSteel", (0.7, 0.14, -0.46), (0.78, 0.94, -0.4), 0.006)
-    p.box("Screen", (0.55, 1.2, -0.5225), (0.74, 1.31, -0.519), 0)
-    display(p, 0.55, 0.74, 1.2, 1.31, -0.5228, 4)
+    p.card("scr_gen", (0.645, 1.255, -0.519), 0.19, 0.11, 0.003)
+    p.card("plate", (0.9, 1.11, -0.5195), 0.1, 0.06)
     for k in range(3):
         dial(p, (0.8 + (k % 2) * 0.09, 1.28 - (k // 2) * 0.09, -0.52), 0.03)
     for k, t in enumerate((GREEN, RED, YELLOW, BLACK)):
@@ -1075,9 +1054,30 @@ def pump():
     flange(p, (0.5, 0.36, 0), 0.11, "x", "Plastic", tint=blue)
     flange(p, (0.53, 0.36, 0), 0.11, "x", "Steel")
     p.tube("Steel", [(0.53, 0.36, 0), (0.6, 0.36, 0)], 0.066, 16)
-    p.tube("Steel", [(0.3, 0.62, 0.08), (0.3, 0.62, 0.03), (0.3, 0.7, 0.01)], 0.008, 6, bend=0.02)
+    p.tube("Steel", [(0.3, 0.62, 0.08), (0.3, 0.62, 0.03), (0.3, 0.74, 0.03), (0.3, 0.74, -0.002)], 0.008, 8, bend=0.02)
     dial(p, (0.3, 0.74, 0.0), 0.04)
     return [p]
+
+def patch_bay(p, x0, x1, y, z, seed):
+    """A panel of sockets over a switch, a lead from each to each hanging in front of them."""
+    for lo, hi in ((0.002, 0.05), (0.054, 0.12), (0.124, 0.174)):
+        p.box("DarkSteel", (x0, y + lo, z), (x1, y + hi, z + 0.022), 0.002, tint=WHITE if lo < 0.05 or lo > 0.1 else (0.6, 0.62, 0.66))
+    tints = (BLUE, BLUE, YELLOW, GREY, BLUE, RED, GREY, YELLOW)
+    top, low = y + 0.149, y + 0.026
+    for k in range(12):
+        x = x1 - 0.045 - k * 0.043
+        for yy in (top, low):
+            p.box("DarkPlastic", (x - 0.011, yy - 0.008, z - 0.001), (x + 0.011, yy + 0.008, z + 0.002), 0)
+            p.box("Screen", (x - 0.004, yy + 0.011, z - 0.001), (x - 0.001, yy + 0.014, z + 0.002), 0)
+        if (k * 5 + seed) % 7 == 0:
+            continue
+        t = tints[(k + seed) % 8]
+        hang = 0.004 * ((k * 3 + seed) % 4)
+        for yy in (top, low):
+            p.box("Plastic", (x - 0.006, yy - 0.0055, z - 0.018), (x + 0.006, yy + 0.0055, z), 0.0015, tint=t)
+        p.tube("Plastic", [(x, top, z - 0.014), (x, top - 0.004, z - 0.04 - hang), (x, low + 0.018, z - 0.044 - hang), (x, low, z - 0.014)], 0.0032, 6, bend=0.03, tint=t)
+    # One lead out to the loom
+    p.tube("Plastic", [(x1 - 0.02, y + 0.087, z), (x1 - 0.02, y + 0.087, z - 0.03), (x1 + 0.035, y + 0.06, z - 0.03), (x1 + 0.035, y + 0.0, z - 0.022)], 0.0042, 6, bend=0.03, tint=GREY)
 
 def rack():
     out = []
@@ -1095,7 +1095,13 @@ def rack():
             with p.at((0, 0, 0), yaw=yaw):
                 y, z = 0.12, -back + 0.026
                 x0, x1 = -w / 2 + 0.065, w / 2 - 0.065
+                patched = [0.56, 1.0, 1.44] if n == 1 and yaw == 0.0 else []
                 while True:
+                    if patched and y >= patched[0]:
+                        patch_bay(p, x0, x1, y, z - 0.012, len(patched))
+                        patched.pop(0)
+                        y += 0.176
+                        continue
                     roll = p.rng.random()
                     u = 0.044 if roll < 0.4 else 0.088 if roll < 0.85 else 0.176
                     if y + u > h - 0.08:
@@ -1116,13 +1122,13 @@ def rack():
                     for k in range(p.rng.randrange(1, 4)):
                         p.box("Screen", (x0 + 0.012 + k * 0.013, y + u * 0.5 - 0.003, z - 0.0135), (x0 + 0.019 + k * 0.013, y + u * 0.5 + 0.004, z - 0.011), 0)
                     y += u
-                # Cables patched across one side of some
-                if n == 1:
-                    for k in range(6):
-                        xx = w / 2 - 0.085 - k * 0.008
-                        a, b = 0.25 + p.rng.random() * 1.5, 0.25 + p.rng.random() * 1.5
-                        p.tube("Plastic", [(xx - 0.15, a, z - 0.014), (xx, a - 0.03, z - 0.045), (xx, (a + b) / 2, z - 0.05), (xx - 0.2, b, z - 0.014)], 0.0035, 5, bend=0.05,
-                               tint=[BLUE, YELLOW, GREY, RED][k % 4])
+                # The loom the patch leads go down in, strapped to the upright
+                if n == 1 and yaw == 0.0:
+                    xx, zz = w / 2 - 0.03, -back - 0.014
+                    for k, (dx, dz) in enumerate(((-0.008, 0.0), (0.008, 0.0), (0.0, -0.009))):
+                        p.tube("Plastic", [(xx + dx, 0.16, zz + dz), (xx + dx, 1.94, zz + dz)], 0.0078, 7, tint=(BLUE, GREY, BLACK)[k])
+                    for k in range(7):
+                        p.box("DarkPlastic", (xx - 0.019, 0.24 + k * 0.27, zz - 0.019), (xx + 0.019, 0.258 + k * 0.27, zz + 0.016), 0.003)
         for k in range(3):
             p.lathe("DarkSteel", [(0.085, 0.0), (0.02, 0.004), (0.0, 0.004)], (0, h + 0.001, -0.3 + k * 0.3), seg=18)
         out.append(p)
@@ -1153,7 +1159,7 @@ def racking():
             for sx in (-1, 1):
                 x = sx * (w / 2 - 0.088)
                 p.box("Paint", (x - 0.004, y - 0.05, z - 0.03), (x + 0.004, y + 0.14, z + 0.03), 0.002)
-        p.box("Paper", (-0.4, y + 0.02, -back + 0.0135), (-0.25, y + 0.065, -back + 0.0155), 0)
+        p.card("shelf", (-0.32, y + 0.042, -back + 0.0155), 0.17, 0.034)
     return [p]
 
 def terminal_bench():
@@ -1191,33 +1197,7 @@ def suit_rack():
         z = -back + 0.15 + k * 0.08
         p.tube("DarkSteel", [(-w / 2 + 0.03, 1.915, z), (w / 2 - 0.03, 1.915, z)], 0.008, 6)
     p.box("DarkSteel", (-w / 2 + 0.04, 0.02, -back + 0.05), (w / 2 - 0.04, 0.04, back - 0.03), 0.004)
-    # A suit hung by its shoulders, empty
-    a = Prop("dive_suit", 146)
-    dark = (0.35, 0.36, 0.4)
-    a.tube("Steel", [(-0.2, 1.6, 0), (0, 1.66, 0), (0.2, 1.6, 0)], 0.009, 6)
-    a.tube("Steel", [(0, 1.66, 0), (0, 1.73, 0)], 0.005, 6)
-    a.cushion("Fabric", (0, 1.27, 0), (0.46, 0.66, 0.2), k=3.4, cuts=7, wrinkle=0.035, tint=dark, seed=1)
-    a.cushion("Fabric", (0, 0.95, 0.0), (0.38, 0.22, 0.2), k=3.2, cuts=5, wrinkle=0.03, tint=dark, seed=2)
-    for s in (-1, 1):
-        a.cushion("Fabric", (s * 0.25, 1.2, 0.01), (0.13, 0.66, 0.14), k=3, cuts=5, wrinkle=0.03, roll=s * 5, tint=dark, seed=3 + s)
-        a.cyl("DarkPlastic", (s * 0.28, 0.87, 0.01), 0.045, 0.05, seg=12, bevel=0.008)
-        a.cushion("Fabric", (s * 0.1, 0.56, 0.0), (0.17, 0.82, 0.17), k=3.4, cuts=6, wrinkle=0.035, tint=dark, seed=7 + s)
-        a.cushion("DarkPlastic", (s * 0.1, 0.15, -0.03), (0.13, 0.1, 0.28), k=3, cuts=3)
-        a.box("Paint", (s * 0.15 - 0.02, 1.05, -0.1), (s * 0.15 + 0.02, 1.48, -0.085), 0.003)
-    a.lathe("DarkPlastic", [(0.0, 0.0), (0.1, 0.0), (0.105, 0.02), (0.095, 0.05), (0.08, 0.05), (0.078, 0.01), (0.0, 0.01)], (0, 1.585, 0), seg=20)
-    b = Prop("dive_helmet", 147)
-    b.lathe("Plastic", [(0.0, 0.004), (0.12, 0.004), (0.135, 0.01), (0.15, 0.06), (0.155, 0.14), (0.14, 0.22), (0.1, 0.275), (0.05, 0.3), (0.0, 0.305)], seg=24, tint=YELLOW)
-    b.lathe("DarkPlastic", [(0.0, 0.0), (0.145, 0.0), (0.15, 0.028), (0.0, 0.03)], seg=24)
-
-    def visor(u, v):
-        a_, r = (u - 0.5) * 2.0, 0.158 + 0.006 * math.sin(v * math.pi)
-        return (r * math.sin(a_), 0.22 - v * 0.14, -r * math.cos(a_))
-    b.sheet("Glazing", 12, 7, lambda u, v: visor(1 - u, v))
-    edge = [(-1.0 + i * 0.25, 0.075) for i in range(9)] + [(1.0 - i * 0.25, 0.225) for i in range(9)]
-    b.tube("DarkPlastic", [(0.16 * math.sin(q), y, -0.16 * math.cos(q)) for q, y in edge], 0.008, 6, closed=True)
-    for s in (-1, 1):
-        b.cyl("DarkPlastic", (s * 0.15, 0.12, 0.03), 0.035, 0.04, axis="x", seg=14, bevel=0.006)
-    return [p, a, b]
+    return [p]
 
 def chamber():
     p = Prop("chamber", 150)
@@ -1256,8 +1236,7 @@ def chamber():
         p.cyl("Steel", (-0.3 + k * 0.22, y + 0.03, z), 0.01, 0.06, seg=8)
     p.box("Plastic", (0.02, 0.78, -back), (0.42, 1.3, -back + 0.12), 0.014, 2, tint=GREY)
     p.box("DarkSteel", (0.14, 0.0, -back + 0.03), (0.3, 0.8, -back + 0.1), 0.006)
-    p.box("Screen", (0.06, 1.12, -back - 0.003), (0.38, 1.26, -back + 0.001), 0)
-    display(p, 0.06, 0.38, 1.12, 1.26, -back - 0.0033, 4)
+    p.card("scr_chamber", (0.22, 1.19, -back + 0.0005), 0.32, 0.14, 0.003)
     for k in range(3):
         dial(p, (0.1 + k * 0.12, 1.03, -back), 0.034)
         p.lathe("Plastic", [(0.0, -0.03), (0.022, -0.03), (0.024, -0.01), (0.014, 0.0)], (0.1 + k * 0.12, 0.88, -back), "z", 14, tint=[RED, GREEN, BLACK][k])
@@ -1283,13 +1262,13 @@ def tank():
     def gravel(u, v):
         x, z = (u - 0.5) * (w - 0.06), (0.5 - v) * (2 * back - 0.08)
         return (x, 0.755 + 0.035 * noise.noise(Vector((x * 3, z * 3, 1))) + 0.012 * noise.noise(Vector((x * 22, z * 22, 3))), z)
-    p.sheet("Cardboard", 40, 14, gravel, tint=(0.8, 0.75, 0.62))
+    p.sheet("Cardboard", 40, 14, gravel, tint=(0.8, 0.75, 0.62), flip=True)
     for k in range(6):
         rr = 0.06 + 0.06 * p.rng.random()
         p.cushion("Rubble", (-0.7 + k * 0.28 + 0.05 * p.rng.random(), 0.77, -0.1 + 0.25 * p.rng.random()), (rr * 2, rr * 1.4, rr * 1.6), k=2.2, cuts=3, wrinkle=0.05, seed=k * 3.0, yaw=k * 50)
     p.box("DarkPlastic", (-w / 2 - 0.004, h - 0.09, -back + 0.004), (w / 2 + 0.004, h - 0.01, back), 0.01, 2)
     p.box("DarkPlastic", (-0.5, h - 0.012, -0.16), (0.5, h, 0.16), 0.004)
-    p.tube("DarkPlastic", [(w / 2 - 0.12, h - 0.1, back - 0.06), (w / 2 - 0.12, 0.85, back - 0.06)], 0.02, 10)
+    p.tube("DarkPlastic", [(w / 2 - 0.12, h - 0.08, back - 0.06), (w / 2 - 0.12, 0.85, back - 0.06)], 0.02, 10)
     return [p]
 
 # Mirrors
@@ -1299,7 +1278,7 @@ def mirrors():
     a = Prop("mirror_frame", 142)
     for lo, hi in (((-0.5, -0.5), (0.5, -0.485)), ((-0.5, 0.485), (0.5, 0.5)), ((-0.5, -0.5), (-0.485, 0.5)), ((0.485, -0.5), (0.5, 0.5))):
         a.box("Steel", (lo[0], lo[1], -0.026), (hi[0], hi[1], 0.0), 0.003)
-    a.box("DarkSteel", (-0.49, -0.49, -0.012), (0.49, 0.49, 0.0), 0)
+    a.box("DarkSteel", (-0.488, -0.488, -0.012), (0.488, 0.488, -0.002), 0)
     # Under a wide one
     b = Prop("mirror_shelf", 143)
     b.box("Steel", (-0.5, 0.0, -0.11), (0.5, 0.014, 0.0), 0.004)

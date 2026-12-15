@@ -919,7 +919,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         {
             // A headframe's winder house stands behind it, its own way
             const bool head = block.kind == Kind::Headframe;
-            const float back = head ? block.size.y * 0.75f + 4.0f : 0.0f;
+            const float back = head ? SiteStructures::HouseBack(block.size) : 0.0f;
             const float half = std::max(block.size.x, block.size.z) * 0.5f + back * 0.5f;
             const glm::vec2 at = glm::vec2(block.centre.x, block.centre.z) - glm::vec2(std::sin(block.yaw), std::cos(block.yaw)) * (back * 0.5f);
             rects.emplace_back(at - glm::vec2(half), at + glm::vec2(half));

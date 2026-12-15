@@ -36,7 +36,7 @@ def chair(p, at, facing):
             return (x, 0.6 + v * 0.52, z + (0.035 if front else -0.015) * edge)
         p.sheet("Fabric", 10, 10, lambda u, v: back(u, 1 - v, True))
         p.sheet("DarkPlastic", 8, 8, lambda u, v: back(u, v, False))
-        p.tube("DarkPlastic", [(0, 0.43, -0.12), (0, 0.44, -0.27), (0, 0.62, -0.3), (0, 0.85, -0.315)], 0.024, 8, bend=0.07)
+        p.tube("DarkPlastic", [(0, 0.43, -0.12), (0, 0.44, -0.27), (0, 0.62, -0.292), (0, 0.85, -0.303)], 0.024, 8, bend=0.07)
         for s in (-1, 1):
             p.tube("DarkPlastic", [(s * 0.17, 0.43, 0.02), (s * 0.285, 0.43, 0.02), (s * 0.285, 0.67, 0.0)], 0.013, 6, bend=0.05)
             p.cushion("DarkPlastic", (s * 0.285, 0.685, 0.02), (0.07, 0.035, 0.26), k=4, cuts=2)
@@ -48,33 +48,14 @@ def chair(p, at, facing):
             p.tube("DarkPlastic", [(0, 0.115, 0), (c * 0.15, 0.1, s * 0.15), (c * 0.29, 0.07, s * 0.29)], 0.02, 6, flat=0.7)
             p.cyl("DarkPlastic", (c * 0.29, 0.032, s * 0.29), 0.032, 0.045, axis="x" if i % 2 else "z", seg=10, bevel=0.008)
 
-def display(p, x0, x1, y0, y1, z, rows=7):
-    """What is on a screen, seen dark against its glow: a side bar, rows of writing, a chart."""
-    w, h = x1 - x0, y1 - y0
-    t = 0.0006
-
-    def ink(ax, ay, bx, by):
-        p.box("DarkPlastic", (ax, ay, z - t), (bx, by, z), 0)
-    ink(x0, y1 - h * 0.1, x1, y1 - h * 0.085)
-    ink(x0 + w * 0.24, y0, x0 + w * 0.25, y1 - h * 0.1)
-    for i in range(rows):
-        y = y1 - h * (0.2 + i * 0.105)
-        ink(x0 + w * 0.03, y, x0 + w * (0.1 + 0.1 * p.rng.random()), y + h * 0.035)
-        if i < 3:
-            ink(x0 + w * 0.3, y, x0 + w * (0.5 + 0.4 * p.rng.random()), y + h * 0.035)
-    for i in range(10):
-        x = x0 + w * (0.32 + i * 0.064)
-        ink(x, y0 + h * 0.08, x + w * 0.04, y0 + h * (0.12 + 0.3 * p.rng.random()))
-
-def monitor(p, at, w=0.58, h=0.34, facing=-1, yaw=0.0):
+def monitor(p, at, w=0.58, h=0.34, facing=-1, yaw=0.0, page="scr_log"):
     with p.at(at, yaw=(0.0 if facing < 0 else 180.0) + yaw):
         p.prism("DarkPlastic", [(-0.11, -0.09), (0.11, -0.09), (0.13, 0.06), (-0.13, 0.06)], "y", 0.0, 0.012, 0.004)
         p.box("DarkPlastic", (-0.03, 0.01, 0.015), (0.03, 0.2, 0.035), 0.006)
         y0, y1 = 0.1, 0.1 + h
         p.box("DarkPlastic", (-w / 2, y0, -0.012), (w / 2, y1, 0.012), 0.005)
         p.box("DarkPlastic", (-w * 0.3, y0 + 0.06, 0.01), (w * 0.3, y1 - 0.05, 0.035), 0.012)
-        p.box("Screen", (-w / 2 + 0.01, y0 + 0.022, -0.0135), (w / 2 - 0.01, y1 - 0.01, -0.011), 0)
-        display(p, -w / 2 + 0.01, w / 2 - 0.01, y0 + 0.022, y1 - 0.01, -0.0137)
+        p.card(page, (0, (y0 + y1) / 2 + 0.006, -0.0115), w - 0.02, h - 0.032)
 
 def keyboard(p, at, w=0.42, facing=-1):
     with p.at(at, yaw=0.0 if facing < 0 else 180.0):
@@ -96,27 +77,25 @@ def mug(p, at, tint=WHITE, yaw=0.0):
         p.lathe("Porcelain", [(0.0, 0.0), (0.034, 0.0), (0.04, 0.006), (0.041, 0.092), (0.0375, 0.094), (0.036, 0.012), (0.0, 0.01)], seg=16, tint=tint)
         p.tube("Porcelain", [(0.038, 0.075, 0), (0.068, 0.07, 0), (0.066, 0.03, 0), (0.038, 0.022, 0)], 0.006, 6, bend=0.02, tint=tint)
 
-def writing(p, w, d, y, lines=7):
-    """Lines of writing on a sheet lying flat."""
-    for k in range(lines):
-        z = -d * 0.36 + k * d * 0.7 / lines
-        p.box("DarkPlastic", (-w * 0.38, y, z), (w * (0.1 + 0.28 * p.rng.random()), y + 0.0003, z + 0.004), 0)
+PAGES = ("page_log", "page_check", "page_stores", "page_text", "page_rota")
 
-def papers(p, at, n=4, yaw=0.0, size=(0.21, 0.297)):
+def papers(p, at, n=4, yaw=0.0, size=(0.21, 0.297), page=None):
+    """A pile of them, the top one written on, read from -z."""
     for i in range(n):
         with p.at((at[0], at[1] + i * 0.0022, at[2]), yaw=yaw + (p.rng.random() - 0.5) * (24 if i == n - 1 else 7)):
-            p.box("Paper", (-size[0] / 2, 0.0, -size[1] / 2), (size[0] / 2, 0.0018, size[1] / 2), 0)
             if i == n - 1:
-                writing(p, size[0], size[1], 0.0018)
+                p.card(page or PAGES[p.rng.randrange(len(PAGES))], (0, 0, 0), size[0], size[1], 0.0018, flat=True)
+            else:
+                p.box("Paper", (-size[0] / 2, 0.0, -size[1] / 2), (size[0] / 2, 0.0018, size[1] / 2), 0)
 
-def binder(p, at, tint, high=0.31, wide=0.07, deep=0.25):
+def binder(p, at, tint, high=0.31, wide=0.07, deep=0.25, page="binder_a"):
     """Standing on its foot, its spine towards -z."""
     x, y, z = at
     p.box("Plastic", (x - wide / 2, y, z), (x + wide / 2, y + high, z + 0.004), 0.001, tint=tint)
     for s in (-1, 1):
-        p.box("Plastic", (x + s * wide / 2 - 0.0015, y, z), (x + s * wide / 2 + 0.0015, y + high, z + deep), 0, tint=tint)
-    p.box("Paper", (x - wide / 2 + 0.006, y + 0.01, z + 0.02), (x + wide / 2 - 0.006, y + high - 0.015, z + deep - 0.01), 0)
-    p.box("Paper", (x - wide * 0.3, y + high * 0.5, z - 0.001), (x + wide * 0.3, y + high * 0.85, z + 0.001), 0)
+        p.box("Plastic", (x + s * (wide / 2 - 0.0015) - 0.0015, y, z + 0.003), (x + s * (wide / 2 - 0.0015) + 0.0015, y + high, z + deep), 0, tint=tint)
+    p.box("Paper", (x - wide / 2 + 0.0025, y + 0.01, z + 0.003), (x + wide / 2 - 0.0025, y + high - 0.015, z + deep - 0.01), 0)
+    p.card(page, (x, y + high * 0.62, z + 0.0005), 0.05, 0.15, 0.0015)
 
 def drawer_front(p, lo, hi, z, kind="Steel", tint=WHITE, label=True):
     """A drawer's face, towards -z, standing a hair off its carcase; a bar handle on it and a card in its holder."""
@@ -125,17 +104,19 @@ def drawer_front(p, lo, hi, z, kind="Steel", tint=WHITE, label=True):
     p.handle("Steel", (mid - 0.07, top - 0.06, z - 0.014), (mid + 0.07, top - 0.06, z - 0.014), (0, 0, -0.026), 0.0055)
     if label and hi[1] - lo[1] > 0.2:
         p.box("DarkSteel", (mid - 0.045, top - 0.145, z - 0.0165), (mid + 0.045, top - 0.1, z - 0.0135), 0.001)
-        p.box("Paper", (mid - 0.04, top - 0.14, z - 0.0172), (mid + 0.04, top - 0.105, z - 0.0164), 0)
+        p.card("drawer", (mid, top - 0.1225, z - 0.016), 0.08, 0.036, 0.0015)
 
-def carton(p, lo, hi, tape=True, tint=WHITE):
+def carton(p, lo, hi, tape=True, tint=WHITE, page=None):
     """A cardboard carton: its flaps' seam across its top, taped, a label on its front."""
     lo, hi = Vector(lo), Vector(hi)
     p.box("Cardboard", lo, hi, 0.006, tint=tint)
     x, z = (lo.x + hi.x) / 2, (lo.z + hi.z) / 2
     if tape:
-        p.box("Plastic", (lo.x - 0.0006, hi.y - 0.06, z - 0.025), (hi.x + 0.0006, hi.y + 0.0006, z + 0.025), 0.0, tint=(0.75, 0.6, 0.36))
-    p.box("DarkPlastic", (lo.x + 0.004, hi.y - 0.0005, z - 0.001), (hi.x - 0.004, hi.y + 0.0009, z + 0.001), 0)
-    p.box("Paper", (x - 0.05, lo.y + (hi.y - lo.y) * 0.55, lo.z - 0.0008), (x + 0.04, lo.y + (hi.y - lo.y) * 0.8, lo.z + 0.0005), 0)
+        p.box("Plastic", (lo.x - 0.0012, hi.y - 0.06, z - 0.025), (hi.x + 0.0012, hi.y + 0.0012, z + 0.025), 0.0, tint=(0.75, 0.6, 0.36))
+    else:
+        p.box("DarkPlastic", (lo.x + 0.006, hi.y - 0.002, z - 0.001), (hi.x - 0.006, hi.y + 0.0006, z + 0.001), 0)
+    wide = min(0.14, (hi.x - lo.x) * 0.5)
+    p.card(page or ("carton", "carton_b")[p.rng.randrange(2)], (x - (hi.x - lo.x) * 0.1, lo.y + (hi.y - lo.y) * 0.62, lo.z + 0.0005), wide, wide * 170 / 260, 0.0015)
 
 def swivel_wheel(p, at, r=0.05):
     x, _, z = at
@@ -224,7 +205,8 @@ def flange(p, at, r, axis, kind="Paint", bolts=8, tint=WHITE):
 def dial(p, at, r=0.038):
     """A gauge on a face towards -z."""
     x, y, z = at
-    p.lathe("DarkSteel", [(0.0, -0.006), (r, -0.006), (r * 1.15, -0.016), (r * 1.28, 0.0)], at, "z", 18)
-    p.cyl("Paper", (x, y, z - 0.008), r * 0.95, 0.002, axis="z", seg=18)
-    with p.at((x, y, z - 0.0095), roll=p.rng.random() * 200 - 100):
-        p.box("DarkPlastic", (-0.0015, -r * 0.1, -0.001), (0.0015, r * 0.75, 0), 0)
+    p.lathe("DarkSteel", [(0.0, -0.006), (r, -0.006), (r * 1.15, -0.016), (r * 1.28, 0.0), (0.0, 0.0)], at, "z", 22)
+    p.card("gauge", (x, y, z - 0.005), r * 2, r * 2, 0.003, round_=22)
+    with p.at((x, y, z - 0.0085), roll=p.rng.random() * 160 - 80):
+        p.box("DarkPlastic", (-r * 0.03, -r * 0.16, -0.001), (r * 0.03, r * 0.72, 0), 0)
+        p.cyl("DarkPlastic", (0, 0, -0.001), r * 0.1, 0.003, axis="z", seg=10)

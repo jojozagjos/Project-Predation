@@ -2283,7 +2283,21 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         if (SiteStructures::Is(block.kind))
         {
             builder.SetStructure(ground);
-            SiteStructures::Build(block, transform.position - glm::vec3(0.0f, block.size.y * 0.5f, 0.0f), builder, structureMaterials);
+            SiteStructures::House house;
+            const uint32_t own = Mix(seed, 0x57AC7u + static_cast<uint32_t>(&block - m_plan.blocks.data()));
+            SiteStructures::Build(block, transform.position - glm::vec3(0.0f, block.size.y * 0.5f, 0.0f), builder, structureMaterials, own, &house);
+            if (block.kind == Kind::Headframe)
+            {
+                m_sheds.emplace_back(house.low, house.high);
+                m_placements.items.insert(m_placements.items.end(), house.items.begin(), house.items.end());
+                m_placements.ammoCrates.insert(m_placements.ammoCrates.end(), house.crates.begin(), house.crates.end());
+                for (size_t k = 0; lights != nullptr && k < house.lamps.size(); ++k)
+                {
+                    lights->Add(scene, meshes, LightKind::Ceiling, house.mood, house.lamps[k], glm::vec3(0.0f, -1.0f, 0.0f), 0, Mix(own, static_cast<uint32_t>(k)) | 1u, 8.0f);
+                }
+                PRED_LOG_INFO(Gameplay, "Site winder house at {:.0f} {:.0f} {:.0f}, {} things in it", (house.low.x + house.high.x) * 0.5f, house.low.y, (house.low.z + house.high.z) * 0.5f,
+                              house.items.size() + house.crates.size());
+            }
             PRED_LOG_INFO(Gameplay, "Site structure {} at {:.0f} {:.0f} {:.0f}, {:.0f} m high", static_cast<int>(block.kind), block.centre.x, block.centre.y - block.size.y * 0.5f, block.centre.z, block.size.y);
             builder.SetStructure(0);
             continue;
@@ -2688,7 +2702,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         {
             if (SiteStructures::Is(block.kind))
             {
-                const float back = block.kind == SitePlan::BlockKind::Headframe ? block.size.y * 0.75f + 4.0f : 0.0f;
+                const float back = block.kind == SitePlan::BlockKind::Headframe ? SiteStructures::HouseBack(block.size) : 0.0f;
                 const glm::vec2 at = glm::vec2(block.centre.x, block.centre.z) - glm::vec2(std::sin(block.yaw), std::cos(block.yaw)) * (back * 0.5f);
                 clearings.emplace_back(at.x, at.y, std::max(block.size.x, block.size.z) * 0.6f + back * 0.5f + 3.0f);
             }
@@ -2727,7 +2741,6 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         Material crystal = Material::Diffuse({0.62f, 0.72f, 0.95f}, 0.08f);
         crystal.metallic = 0.1f;
         Material basalt = Surfaces::Apply(Material::Diffuse(m_look.rock * 0.55f, 0.9f), "basalt", 3.0f, 0.3f, true);
-        Material dead = Material::Diffuse({0.3f, 0.26f, 0.21f}, 0.9f);
         // Bark, painted on each trunk's vertices
         Material wood = Surfaces::Apply(Material::Diffuse({0.75f, 0.7f, 0.65f}, 0.9f), "soil_cliff", 1.2f, 0.25f);
         Material leaves = Material::Diffuse(glm::vec3(1.0f), 0.7f);
@@ -2742,7 +2755,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             case SiteScatter::Kind::IceShard: return ice;
             case SiteScatter::Kind::Crystal: return crystal;
             case SiteScatter::Kind::Basalt: return basalt;
-            case SiteScatter::Kind::DeadTree: return dead;
+            case SiteScatter::Kind::DeadTree:
             case SiteScatter::Kind::Tree: return wood;
             default: return plain;
             }
@@ -4249,6 +4262,7 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
     m_seaPosts.clear();
     m_mirrors.clear();
     m_tubeInsides.clear();
+    m_sheds.clear();
     m_haveDeck = false;
     m_tunnelFloods.clear();
     m_stilts.clear();
@@ -4358,6 +4372,11 @@ bool SiteMap::IsGlass(BodyHandle body) const
     return std::any_of(m_buildings.begin(), m_buildings.end(), [&](const std::unique_ptr<FacilityMap>& building) { return building && building->IsGlass(body); });
 }
 
+bool SiteMap::InShed(const glm::vec3& at, float margin) const
+{
+    return std::any_of(m_sheds.begin(), m_sheds.end(), [&](const auto& shed) { return glm::all(glm::greaterThan(at, shed.first - margin)) && glm::all(glm::lessThan(at, shed.second + margin)); });
+}
+
 bool SiteMap::Indoors(const glm::vec3& at, float margin) const
 {
     if (m_plan.Indoors(at, margin))
@@ -4371,6 +4390,10 @@ bool SiteMap::Indoors(const glm::vec3& at, float margin) const
         {
             return true;
         }
+    }
+    if (InShed(at, margin))
+    {
+        return true;
     }
     // The rain fell in the airlocks
     for (const std::vector<Lockout>* set : {&m_airlocks, &m_lockouts})

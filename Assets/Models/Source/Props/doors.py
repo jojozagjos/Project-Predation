@@ -27,7 +27,7 @@ def clip(poly, axis, limit, keep_below):
 
 def hazard(p, x0, x1, y0, y1, z, s, step=0.075):
     """Painted stripes leaning across a band of a face."""
-    p.box("Enamel", (x0, y0, s * z), (x1, y1, s * (z + 0.001)), 0, tint=YELLOW)
+    p.box("Enamel", (x0 - 0.001, y0 - 0.001, s * z), (x1 + 0.001, y1 + 0.001, s * (z + 0.001)), 0, tint=YELLOW)
     high = y1 - y0
     x = x0 - high
     k = 0
@@ -53,7 +53,7 @@ def leaf(p, kind, w, h, t, tint, hole=None, bevel=0.004):
 def window(p, hole, t, frame="Steel", wide=0.022, tint=(1, 1, 1)):
     """Glass in an opening, its bead round it both sides."""
     x0, x1, y0, y1 = hole
-    p.box("Glazing", (x0 + 0.002, y0 + 0.002, -0.003), (x1 - 0.002, y1 - 0.002, 0.003), 0)
+    p.box("Glass", (x0 + 0.002, y0 + 0.002, -0.003), (x1 - 0.002, y1 - 0.002, 0.003), 0)
     for s in (-1, 1):
         a, b = s * 0.006, s * (t / 2 + 0.006)
         p.box(frame, (x0 - wide, y0 - wide, a), (x0 + 0.004, y1 + wide, b), 0.003, tint=tint)
@@ -194,10 +194,10 @@ def door_exit():
 def port(p, at, r, t, n=10):
     """A round window right through, its ring bolted on either side."""
     x, y = at
-    p.cyl("Glazing", (x, y, 0), r, 0.02, "z", 32)
+    p.cyl("Glass", (x, y, 0), r, 0.02, "z", 32)
     for s in (-1, 1):
         z = t / 2
-        p.lathe("Steel", [(r - 0.004, 0.0), (r - 0.004, z + 0.012), (r + 0.006, z + 0.02), (r + 0.05, z + 0.02), (r + 0.058, z + 0.012), (r + 0.058, z - 0.002)], (x, y, 0), "z", 40, pitch=0 if s > 0 else 180)
+        p.lathe("Steel", [(r - 0.004, 0.0), (r - 0.004, z + 0.012), (r + 0.006, z + 0.02), (r + 0.05, z + 0.02), (r + 0.058, z + 0.012), (r + 0.058, 0.0), (r - 0.004, 0.0)], (x, y, 0), "z", 40, pitch=0 if s > 0 else 180)
         for k in range(n):
             a = 2 * math.pi * (k + 0.5) / n
             p.bolt("DarkSteel", (x + math.cos(a) * (r + 0.03), y + math.sin(a) * (r + 0.03), s * (z + 0.023)), "z", 0.009, 0.008)
@@ -231,7 +231,7 @@ def door_airlock():
         p.box("Enamel", (-0.42, 0.16, s * z), (0.42, 1.12, s * (z + 0.006)), 0.005, 2, tint=(0.6, 0.62, 0.63))
         for y in (0.4, 0.64, 0.88):
             p.box("Enamel", (-0.38, y - 0.018, s * (z + 0.005)), (0.38, y + 0.018, s * (z + 0.016)), 0.006, 2, tint=(0.55, 0.57, 0.58))
-        for lo, hi in (((-W / 2, 0.004), (-W / 2 + 0.016, H)), ((W / 2 - 0.016, 0.004), (W / 2, H)), ((-W / 2 + 0.016, H - 0.016), (W / 2 - 0.016, H)), ((-W / 2 + 0.016, 0.004), (W / 2 - 0.016, 0.02))):
+        for lo, hi in (((-W / 2 - 0.0015, 0.002), (-W / 2 + 0.016, H + 0.0015)), ((W / 2 - 0.016, 0.002), (W / 2 + 0.0015, H + 0.0015)), ((-W / 2 + 0.016, H - 0.016), (W / 2 - 0.016, H + 0.0015)), ((-W / 2 + 0.016, 0.002), (W / 2 - 0.016, 0.02))):
             p.box("DarkPlastic", (*lo, s * (z - 0.004)), (*hi, s * (z + 0.005)), 0.002)
         for x0, x1 in ((-W / 2 + 0.03, -W / 2 + 0.1), (W / 2 - 0.1, W / 2 - 0.03)):
             hazard(p, x0, x1, 0.16, 0.9, z, s, 0.05)
@@ -386,7 +386,7 @@ def ammo_crate():
     for s in (-1, 1):
         p.box("Plastic", (s * (x - t), 0.04, -z), (s * x, h, z), 0.006, 2, tint=olive)
         p.box("Plastic", (-x + t, 0.04, s * (z - t)), (x - t, h, s * z), 0.004, 2, tint=olive)
-        for k in (-0.26, -0.09, 0.09, 0.26):
+        for k in (-0.3, -0.16, 0.16, 0.3):
             p.box("Plastic", (k - 0.018, 0.03, s * z), (k + 0.018, h - 0.07, s * (z + 0.009)), 0.005, 2, tint=dark)
         p.box("Plastic", (-x - 0.006, h - 0.045, s * (z - 0.002)), (x + 0.006, h - 0.004, s * (z + 0.012)), 0.005, 2, tint=dark)
         p.box("Plastic", (s * (x - 0.002), h - 0.045, -z - 0.012), (s * (x + 0.012), h - 0.004, z + 0.012), 0.005, 2, tint=dark)
@@ -399,22 +399,38 @@ def ammo_crate():
             p.box("DarkPlastic", (s * 0.28 - 0.05, 0.0, k * 0.17 - 0.035), (s * 0.28 + 0.05, 0.024, k * 0.17 + 0.035), 0.005)
         p.box("Steel", (s * 0.2 - 0.022, h - 0.075, -z - 0.02), (s * 0.2 + 0.022, h - 0.02, -z - 0.008), 0.003)
         p.cyl("DarkSteel", (s * 0.2, h - 0.03, -z - 0.022), 0.005, 0.05, "x", 10)
-    p.box("Enamel", (-0.11, 0.12, -z - 0.0015), (0.11, 0.24, -z + 0.001), 0, tint=(0.8, 0.62, 0.1))
-    for k in range(3):
-        p.lathe("Enamel", [(0.0, -0.03), (0.0085, -0.03), (0.0085, 0.008), (0.005, 0.022), (0.0, 0.034)], (-0.05 + k * 0.05, 0.18, -z - 0.002), "y", 12, (1.0, 0.12), tint=(0.08, 0.08, 0.07))
-    # What is in it
-    p.box("DarkPlastic", (-x + t, 0.05, -z + t), (x - t, 0.2, z - t), 0.002)
-    for i in range(7):
-        for j in range(2):
-            if (i, j) in ((2, 0), (5, 1)):
-                continue
-            mx, mz = -0.27 + i * 0.09, -0.095 + j * 0.19
-            p.box("DarkSteel", (mx - 0.016, 0.16, mz - 0.036), (mx + 0.016, 0.32, mz + 0.036), 0.004, 2)
-            p.cyl("Steel", (mx, 0.326, mz - 0.004), 0.0055, 0.054, "z", 10, 0.002, tint=(1.3, 0.95, 0.45))
+    p.card("ammo", (0, 0.19, -z - 0.0005), 0.26, 0.13)
+    # Boxes of rounds in it, two deep, one of them open
+    p.box("DarkPlastic", (-x + t, 0.05, -z + t), (x - t, 0.056, z - t), 0)
+    looks = {"ammo_rifle": (0.5, 0.53, 0.36), "ammo_pistol": (0.62, 0.55, 0.4), "ammo_shell": (0.5, 0.16, 0.12)}
+    for i, name in enumerate(("ammo_rifle", "ammo_pistol", "ammo_shell")):
+        tint = looks[name]
+        for j in range(3):
+            for layer in range(2):
+                if layer == 1 and (i, j) in ((1, 0), (2, 2)):
+                    continue
+                bx, bz, y = (1 - i) * 0.222, (j - 1) * 0.138, 0.057 + layer * 0.108
+                opened = layer == 1 and (i, j) == (0, 1)
+                wide, deep = 0.106, 0.065
+                if opened:
+                    for lo, hi in (((-wide, -deep), (wide, -deep + 0.003)), ((-wide, deep - 0.003), (wide, deep)), ((-wide, -deep), (-wide + 0.003, deep)), ((wide - 0.003, -deep), (wide, deep))):
+                        p.box("Cardboard", (bx + lo[0], y, bz + lo[1]), (bx + hi[0], y + 0.1, bz + hi[1]), 0, tint=tint)
+                    p.box("Cardboard", (bx - wide, y, bz - deep), (bx + wide, y + 0.05, bz + deep), 0, tint=tint)
+                    for a in range(10):
+                        for b in range(6):
+                            if (a * 7 + b * 5) % 11 == 0:
+                                continue
+                            at = (bx - 0.0925 + a * 0.0205, y, bz - 0.051 + b * 0.0205)
+                            p.lathe("Steel", [(0.0, 0.05), (0.0085, 0.05), (0.0085, 0.074), (0.0, 0.0745)], at, "y", 10, tint=(1.35, 0.95, 0.42))
+                            p.cyl("DarkSteel", (at[0], y + 0.0745, at[2]), 0.0028, 0.0012, "y", 8)
+                else:
+                    p.box("Cardboard", (bx - wide, y, bz - deep), (bx + wide, y + 0.106, bz + deep), 0.002, tint=tint)
+                    p.card(name, (bx, y + 0.106, bz), 0.186, 0.11, 0.001, flat=True)
     q = Prop("ammo_crate_lid", 12)
     q.box("Plastic", (-x - 0.006, 0.0, -z - 0.012), (x + 0.006, 0.028, z + 0.012), 0.008, 2, tint=olive)
     q.box("Plastic", (-x + 0.04, 0.024, -z + 0.04), (x - 0.04, 0.045, z - 0.04), 0.01, 2, tint=olive)
-    for k in (-0.22, -0.07, 0.07, 0.22):
+    q.card("ammo_lid", (0, 0.045, 0), 0.3, 0.15, 0.001, flat=True)
+    for k in (-0.26, -0.19, 0.19, 0.26):
         q.box("Plastic", (k - 0.016, 0.04, -z + 0.06), (k + 0.016, 0.05, z - 0.06), 0.004, 2, tint=dark)
     for s in (-1, 1):
         q.box("Steel", (s * 0.2 - 0.018, -0.03, -z - 0.026), (s * 0.2 + 0.018, 0.018, -z - 0.012), 0.003)

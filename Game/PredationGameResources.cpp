@@ -72,18 +72,7 @@ void PredationGame::BuildDeposits()
         Deposit& deposit = m_deposits[i];
         deposit.at.y = m_facility.Terrain().Height(deposit.at.x, deposit.at.z);
         const ResourceDef* def = m_resourceRules.Find(deposit.key);
-        // Crystal catches the light, ore has some metal in it
-        Material vein = Material::Diffuse(def != nullptr ? def->color : glm::vec3(0.6f), 0.8f);
-        if (deposit.key == "res_crystal")
-        {
-            vein.roughness = 0.14f;
-            vein.emissive = vein.baseColor * 0.06f;
-        }
-        else if (deposit.key == "res_iron" || deposit.key == "res_copper")
-        {
-            vein.roughness = 0.5f;
-            vein.metallic = 0.35f;
-        }
+        const Material vein = Surfaces::Ore(deposit.key, def != nullptr ? def->color : glm::vec3(0.6f));
         DepositProp prop;
         Transform placed;
         placed.position = deposit.at;

@@ -11,6 +11,7 @@ namespace pred
 class ItemDatabase;
 class MeshLibrary;
 class PhysicsWorld;
+class ResourceRules;
 class Scene;
 class TextureLibrary;
 class WeaponDatabase;
@@ -22,7 +23,7 @@ namespace ModelYard
 inline constexpr float kWest = 45.0f;
 inline constexpr float kFirst = 38.0f;
 
-void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibrary* textures, const ItemDatabase& items, const WeaponDatabase& weapons);
+void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibrary* textures, const ItemDatabase& items, const WeaponDatabase& weapons, const ResourceRules& resources);
 
 struct Place
 {

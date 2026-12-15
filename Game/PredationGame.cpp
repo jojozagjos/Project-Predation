@@ -829,7 +829,7 @@ void PredationGame::GoToMap(MapChoice map)
     case MapChoice::TestMap:
         if (ModelYard::Places().empty())
         {
-            ModelYard::Build(m_scene, m_app->GetMeshes(), &m_app->GetPhysics(), &m_app->GetTextures(), m_items, m_weaponData);
+            ModelYard::Build(m_scene, m_app->GetMeshes(), &m_app->GetPhysics(), &m_app->GetTextures(), m_items, m_weaponData, m_resourceRules);
         }
         m_spawnPoint = glm::vec3(0.0f, 0.5f, TestMapSpec::kSpawnZ);
         yaw = glm::pi<float>(); // south, across it
@@ -3475,6 +3475,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 // Fog, by the weather and the place, coming and going
                 {
                     const float hour = LocalHour(*siteSystem, *siteBody, siteRegion);
+                    m_wallHour = hour;
                     const float morning = glm::smoothstep(3.0f, 5.5f, hour) * (1.0f - glm::smoothstep(8.5f, 11.5f, hour));
                     const float night = 1.0f - glm::smoothstep(5.0f, 7.0f, hour) * (1.0f - glm::smoothstep(19.0f, 21.0f, hour));
                     const std::string& biome = look.biome;
@@ -3561,6 +3562,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             environment.fogStart = sky.fogStart;
             environment.fogEnd = sky.fogEnd;
             // Set to an hour (day_hour)
+            m_wallHour = m_siteHour >= 0.0f ? m_siteHour : 11.0f;
             if (m_siteHour >= 0.0f)
             {
                 const float angle = (m_siteHour - 12.0f) / 24.0f * glm::two_pi<float>();
@@ -3605,6 +3607,18 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const float scale = std::max(cv_siteFogScale.Get(), 0.01f);
             environment.fogStart *= scale;
             environment.fogEnd *= scale;
+            if (m_testSite != 0 && m_testSite == m_facility.Seed())
+            {
+                environment.fogStart = std::max(environment.fogStart, 4000.0f);
+                environment.fogEnd = std::max(environment.fogEnd, 12000.0f);
+                environment.fogHeight = 0.0f;
+            }
+            m_facility.SetClocks(m_scene, m_wallHour);
+        }
+        else if (m_screen == Screen::Playing && m_map == MapChoice::TestMap)
+        {
+            environment.fogStart = 4000.0f;
+            environment.fogEnd = 12000.0f;
         }
     }
     m_openDaylight = glm::smoothstep(0.01f, 0.16f, glm::dot(environment.ambientSky, glm::vec3(0.2126f, 0.7152f, 0.0722f)) +

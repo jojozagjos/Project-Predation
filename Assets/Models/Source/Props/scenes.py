@@ -34,57 +34,18 @@ def desk(p, w=1.5, d=0.7):
     p.box("Enamel", (-w / 2 + 0.08, -0.38, d / 2 - 0.085), (w / 2 - 0.08, -0.01, d / 2 - 0.075), 0, tint=PALE)
 
 def barricade():
-    # What there was in the room, dragged across its doorway
+    """What there was in the room, dragged across its doorway: the wall at z 0.6."""
     p = Prop("scene_barricade", 300)
-    with p.at((-0.1, 0.36, 0.22), pitch=90, yaw=3):
+    with p.at((-0.08, 0.36, 0.5), pitch=90):  # A desk on its side, its legs into the room
         desk(p)
-    with p.at((0.25, 0.3, -0.18), yaw=-7, roll=90):
-        filing_cabinet(p)
-    with p.at((-0.2, 0.86, 0.05), yaw=12, roll=84):
-        filing_cabinet(p, h=1.28, d=0.5)
-    with p.at((1.12, 0.31, -0.12), yaw=-60, roll=-96):
-        chair(p, (0, -0.45, 0), 1)
-    for k, (x, y, z, yaw) in enumerate(((-0.75, 0.11, -0.22, 20), (-0.7, 0.3, -0.12, -12), (-0.35, 0.1, -0.62, 80))):
-        p.cushion("Fabric", (x, y, z), (0.55, 0.22, 0.36), k=3.6, cuts=6, pinch=0.2, wrinkle=0.03, yaw=yaw, seed=k * 3.1, tint=(1.4, 1.2, 0.85))
-    with p.at((-0.72, 0.72, -0.42), yaw=-14, roll=72, pitch=-8):  # A plank stood against it
-        p.box("Wood", (-0.75, -0.015, -0.07), (0.75, 0.015, 0.07), 0.004)
-    return [p]
-
-def sealed_door():
-    # A door that was shut for good
-    p = Prop("scene_sealed_door", 301)
-    w, h = 1.06, 2.14
-    for s in (-1, 1):
-        p.box("DarkSteel", (s * (w / 2 + 0.05) - 0.05, 0.0, -0.07), (s * (w / 2 + 0.05) + 0.05, h + 0.1, 0.0), 0.006)
-    p.box("DarkSteel", (-w / 2, h, -0.07), (w / 2, h + 0.1, 0.0), 0.006)
-
-    def leaf(u, v):
-        x, y = (u - 0.5) * w, v * h
-        bulge = math.exp(-((x - 0.12) / 0.26) ** 2 - ((y - 1.22) / 0.34) ** 2) * 0.1
-        dent = 0.035 * math.exp(-((x + 0.22) / 0.16) ** 2 - ((y - 0.62) / 0.2) ** 2)
-        crease = 0.012 * noise.noise(Vector((x * 5, y * 5, 2.0))) * min(1.0, (bulge + dent) * 30)
-        return (x, y, -0.025 - bulge - dent - crease)
-    p.sheet("Enamel", 18, 34, lambda u, v: leaf(u, 1 - v), thick=0.02, tint=(0.62, 0.68, 0.72))
-    for x0, y0, lean, length in ((0.1, 1.5, -18, 0.5), (-0.28, 0.95, 24, 0.42), (0.25, 0.75, -8, 0.36)):
-        for k in range(4):
-            pts = []
-            for q in range(7):
-                t = q / 6
-                x = x0 + k * 0.034 + math.sin(math.radians(lean)) * length * t + 0.01 * math.sin(t * 5 + k)
-                y = y0 - math.cos(math.radians(lean)) * length * t + 0.02 * k
-                z = leaf(x / w + 0.5, y / h)[2] - 0.0225
-                pts.append((x, y, z))
-            p.tube("DarkSteel", pts, 0.006 - 0.0008 * abs(k - 1.5), 5, tint=(2.6, 2.6, 2.7))
-    for y, roll, long in ((0.46, 4, 1.42), (1.06, -5, 1.46), (1.78, 3, 1.4)):
-        with p.at((0.0, y, -0.145 if y == 1.06 else -0.09), roll=roll):
-            p.box("Wood", (-long / 2, -0.075, -0.02), (long / 2, 0.075, 0.018), 0.004, tint=(0.95 + 0.06 * math.sin(y * 9),) * 3)
-            for s in (-1, 1):
-                for e in (-0.035, 0.035):
-                    p.bolt("DarkSteel", (s * (long / 2 - 0.1), e, -0.024), "z", 0.014, 0.012)
-                if y == 1.06:
-                    p.box("Wood", (s * (long / 2 - 0.1) - 0.05, -0.06, 0.018), (s * (long / 2 - 0.1) + 0.05, 0.06, 0.075), 0.003)
-    for s in (-1, 1):
-        p.box("DarkSteel", (s * 0.5 - 0.03, 1.36, -0.085), (s * 0.5 + 0.03, 1.42, -0.06), 0.004)
+    with p.at((-0.05, 0.955, 0.25), pitch=3.5, yaw=2, roll=90):
+        filing_cabinet(p, w=0.45, h=1.32, d=0.6)
+    for k, (x, y, yaw) in enumerate(((-0.42, 0.205, 4), (0.24, 0.205, -5), (-0.1, 0.4, 2))):
+        p.cushion("Fabric", (x, y, 0.16), (0.62, 0.21, 0.4), k=3.6, cuts=6, pinch=0.2, wrinkle=0.03, yaw=yaw, seed=k * 3.1, tint=(1.4, 1.2, 0.85))
+    # Boards braced against it
+    for x, lean, long in ((-0.4, 31, 1.22), (0.36, 33, 1.26)):
+        with p.at((x, 0.02, -0.72), pitch=lean):
+            p.box("Wood", (-0.07, 0.0, -0.016), (0.07, long, 0.016), 0.004)
     return [p]
 
 def camp():
@@ -136,12 +97,40 @@ def hurt():
         for z in (-1, 1):
             a.cyl("DarkPlastic", (s * 0.26, 0.11, z * 1.02), 0.02, 0.17, "z", 10, bevel=0.004)
             a.tube("Steel", [(s * 0.26, 0.11, z * 0.7), (s * 0.25, 0.012, z * 0.7), (s * 0.25, 0.012, z * 0.58), (s * 0.26, 0.11, z * 0.58)], 0.01, 8, bend=0.03)
-    a.sheet("Fabric", 10, 24, lambda u, v: ((u - 0.5) * 0.53, 0.118 - 0.035 * math.sin(math.pi * u) * (0.6 + 0.4 * math.sin(math.pi * v)), 0.88 - 1.76 * v), thick=0.006, tint=ORANGE)
-    stain = lambda u, v: ((u - 0.5) * 0.34 * (0.7 + 0.3 * math.sin(v * math.pi)) + 0.03, 0.1262 - 0.035 * math.sin(math.pi * (0.5 + (u - 0.5) * 0.64)) * 0.94, 0.36 - 0.56 * v)
-    a.sheet("Fabric", 8, 10, stain, thick=0.004, tint=BLOOD)
-    a.sheet("Fabric", 18, 14, lambda u, v: (0.36 - 0.62 * u, max(0.012, 0.15 * math.exp(-((u - 0.45) / 0.3) ** 2) + 0.05 * noise.noise(Vector((u * 5, v * 5, 1.0)))), -0.95 + 0.62 * v), thick=0.01, tint=OLIVE)
-    for x in (-0.262, 0.262):
-        a.box("DarkPlastic", (x - 0.02, 0.095, 0.3), (x + 0.02, 0.13, 0.34), 0.003)
+    # Canvas, sewn round both poles, slack between them
+    def canvas(x, z):
+        return 0.128 - 0.042 * max(0.0, 1.0 - (x / 0.26) ** 2) * (0.55 + 0.45 * math.cos(z * math.pi / 1.9))
+
+    def sewn(u, v):
+        z, along = 0.9 - 1.8 * v, (u - 0.5) * 2
+        if abs(along) < 0.8:
+            return (along / 0.8 * 0.26, canvas(along / 0.8 * 0.26, z), z)
+        turn = (abs(along) - 0.8) / 0.2 * math.pi * 1.1
+        return (math.copysign(0.26 + 0.018 * math.sin(turn), along), 0.11 + 0.018 * math.cos(turn), z)
+    a.sheet("Fabric", 30, 24, sewn, thick=0.003, tint=ORANGE)
+
+    def stain(u, v):
+        round_, far = u * 2 * math.pi, v * (1 + 0.45 * noise.noise(Vector((math.cos(u * 2 * math.pi) * 1.6, math.sin(u * 2 * math.pi) * 1.6, 3.0))))
+        x, z = 0.04 + math.cos(round_) * far * 0.13, 0.42 + math.sin(round_) * far * 0.2
+        return (x, canvas(x, z) + 0.005, z)
+    a.sheet("Fabric", 30, 5, stain, thick=0.002, tint=BLOOD)
+
+    # Its blanket over the foot of it, one side fallen to the floor
+    def blanket_at(u, v):
+        s, z = u * 0.82, -0.93 + 0.78 * v + 0.05 * math.sin(u * 5)
+        ridge = 0.016 * (1 + noise.noise(Vector((u * 5.0, v * 3.2, 1.0))))
+        if s < 0.46:
+            x = -0.2 + s
+            return (x, max(canvas(x, z), 0.0) + 0.012 + ridge, z)
+        if s < 0.51:
+            turn = (s - 0.46) / 0.05 * math.pi / 2
+            return (0.26 + (0.034 + ridge) * math.sin(turn), 0.11 + (0.034 + ridge) * math.cos(turn), z)
+        if s < 0.61:
+            return (0.294 + ridge + (s - 0.51) * 0.2, 0.11 - (s - 0.51) * 0.95, z)
+        return (0.314 + ridge + (s - 0.61), 0.013 + ridge * 0.6, z)
+    a.sheet("Fabric", 34, 24, blanket_at, thick=0.008, tint=OLIVE)
+    for x in (-0.26, 0.26):
+        a.box("Steel", (x - 0.022, 0.09, 0.93), (x + 0.022, 0.132, 0.96), 0.004)
 
     b = Prop("scene_drip", 306)
     for k in range(5):
@@ -150,6 +139,7 @@ def hurt():
         b.cyl("DarkPlastic", (0.24 * math.cos(an), 0.03, 0.24 * math.sin(an)), 0.03, 0.03, "x", 10, bevel=0.004)
     b.cyl("Steel", (0, 1.0, 0), 0.011, 1.8, seg=12)
     b.tube("Steel", [(-0.13, 1.93, 0), (-0.13, 1.89, 0), (0.13, 1.89, 0), (0.13, 1.93, 0)], 0.006, 8, bend=0.02)
+    b.tube("Steel", [(-0.12, 1.84, 0), (-0.12, 1.892, 0)], 0.003, 6)
     b.cushion("Plastic", (-0.12, 1.74, 0), (0.13, 0.24, 0.035), k=3.5, cuts=4, tint=(1.1, 1.15, 1.2))
     b.tube("Plastic", [(-0.12, 1.63, 0), (-0.12, 1.3, 0.02), (-0.04, 0.8, 0.06), (0.12, 0.35, 0.1), (0.3, 0.02, 0.12), (0.5, 0.01, 0.05)], 0.0035, 6, bend=0.1, tint=(1.1, 1.1, 1.15))
 
@@ -171,16 +161,14 @@ def spill():
     for k in range(34):
         x, z = r.gauss(0, 0.28), r.gauss(0, 0.22)
         s = r.uniform(0.012, 0.05)
-        with p.at((x, 0.004, z), yaw=r.uniform(0, 360), pitch=r.uniform(-14, 14)):
-            p.prism("Porcelain" if k % 4 == 0 else "Glazing", [(-s, -s * 0.5), (s * 0.8, -s * 0.7), (s * 0.3, s * 0.9)], "y", 0.0, 0.0035, 0.0, tint=(1, 1, 1) if k % 4 == 0 else (4, 5, 5.4))
+        with p.at((x, 0.003 + (k % 5) * 0.0015, z), yaw=r.uniform(0, 360), pitch=r.uniform(-14, 14)):
+            p.prism("Porcelain" if k % 4 == 0 else "Glass", [(-s, -s * 0.5), (s * 0.8, -s * 0.7), (s * 0.3, s * 0.9)], "y", 0.0, 0.0035, 0.0, tint=(1, 1, 1) if k % 4 == 0 else (4, 5, 5.4))
     with p.at((0.3, 0.045, -0.12), yaw=35, roll=90):  # The one that did not break
         p.lathe("Porcelain", [(0.0, -0.08), (0.045, -0.08), (0.045, -0.02), (0.018, 0.04), (0.018, 0.08), (0.013, 0.08), (0.013, 0.04)], seg=20)
     with p.at((-0.36, 0.012, 0.2), yaw=-25):
         p.box("DarkPlastic", (-0.16, -0.012, -0.11), (0.16, 0.004, 0.11), 0.004)
-        p.box("Paper", (-0.14, 0.004, -0.095), (0.13, 0.006, 0.1), 0)
-        p.box("Steel", (-0.03, 0.004, -0.11), (0.03, 0.016, -0.085), 0.003)
-        for q in range(9):
-            p.box("DarkPlastic", (-0.12, 0.006, -0.07 + q * 0.018), (0.1 - 0.04 * (q % 3), 0.0066, -0.068 + q * 0.018), 0)
+        p.card("page_log", (0.0, 0.004, 0.0), 0.15, 0.21, yaw=90, flat=True)
+        p.box("Steel", (-0.152, 0.004, -0.03), (-0.122, 0.014, 0.03), 0.003)
     return [p]
 
 def luggage():
@@ -228,7 +216,7 @@ def charred():
             outline += [(long / 2 + (r.uniform(0.03, 0.09) if i % 2 else r.uniform(-0.03, 0.01)), -wide / 2 + wide * (i + 0.5) / teeth) for i in range(teeth)]
             outline += [(long / 2 - long * i / side, wide / 2 - r.uniform(0.0, 0.016)) for i in range(side + 1)]
             outline += [(-long / 2 - (r.uniform(0.03, 0.09) if i % 2 else r.uniform(-0.03, 0.01)), wide / 2 - wide * (i + 0.5) / teeth) for i in range(teeth)]
-            lift = thick * 0.5 + (0.0 if k < 2 else 0.028 * (k - 1))
+            lift = thick * 0.5 + (0.0 if k < 2 else 0.019 * (k - 1))
             with p.at((r.uniform(-0.15, 0.15), lift, r.uniform(-0.14, 0.14)), yaw=r.uniform(0, 360), pitch=0 if k < 2 else r.uniform(-4, 4), roll=0 if k < 2 else r.uniform(-6, 6)):
                 p.prism("Wood", outline, "y", -thick / 2, thick / 2, 0.003, tint=black)
         for k in range(46):
@@ -248,7 +236,7 @@ def fallen():
             a, d = r.uniform(0, 2 * math.pi), abs(r.gauss(0, 0.3))
             shard(p, "Rubble", (math.cos(a) * d, 0.002, math.sin(a) * d), r.uniform(0.012, 0.05), r.uniform(0.01, 0.03), (1.25, 1.22, 1.16))
         for k in range(6 if which == 0 else 4):
-            shard(p, "Porcelain", (r.gauss(0, 0.2), 0.02 + 0.014 * k, r.gauss(0, 0.18)), r.uniform(0.11, 0.2), 0.016, (0.92, 0.9, 0.85), 9.0)
+            shard(p, "Porcelain", (r.gauss(0, 0.26), 0.004 + 0.006 * k, r.gauss(0, 0.24)), r.uniform(0.11, 0.2), 0.016, (0.92, 0.9, 0.85), 4.0)
         made.append(p)
     return made
 
@@ -260,4 +248,4 @@ def bag(p, at, yaw, tint):
         for s in (-1, 1):
             p.tube("DarkPlastic", [(-0.13, 0.1, s * 0.142), (-0.12, 0.26, s * 0.12), (-0.07, 0.33, s * 0.07), (0.07, 0.33, s * 0.05), (0.12, 0.26, s * 0.12), (0.13, 0.1, s * 0.142)], 0.011, 6, bend=0.05, flat=0.5)
 
-export([barricade, sealed_door, camp, lamp, hurt, spill, luggage, charred, fallen], "scenes")
+export([barricade, camp, lamp, hurt, spill, luggage, charred, fallen], "scenes")

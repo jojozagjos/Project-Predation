@@ -21,7 +21,7 @@ namespace
 using Kind = FacilityMap::Piece::Kind;
 
 // What a part says it is made of, in its name ("bed_a-DarkSteel-1")
-constexpr std::array<std::pair<const char*, Kind>, 16> kKinds = {{
+constexpr std::array<std::pair<const char*, Kind>, 19> kKinds = {{
     {"Wood", Kind::Wood},
     {"Cardboard", Kind::Cardboard},
     {"Fabric", Kind::Fabric},
@@ -38,6 +38,9 @@ constexpr std::array<std::pair<const char*, Kind>, 16> kKinds = {{
     {"Paper", Kind::Paper},
     {"Rubble", Kind::Rubble},
     {"Own", Kind::Own},
+    {"Print", Kind::Print},
+    {"Display", Kind::Display},
+    {"Glass", Kind::Glass},
 }};
 
 uint32_t Tint(const glm::vec3& colour)
@@ -53,7 +56,7 @@ const Models& All()
     static const Models models = []
     {
         Models made;
-        for (const char* file : {"furniture.glb", "mission.glb", "items.glb", "rocks.glb", "outside.glb", "scenes.glb", "doors.glb", "caves.glb"})
+        for (const char* file : {"furniture.glb", "mission.glb", "items.glb", "rocks.glb", "outside.glb", "scenes.glb", "doors.glb", "caves.glb", "structures.glb"})
         {
             ModelAsset asset;
             if (!asset.LoadFromFile(Paths::AssetsRoot() / "Models" / "Props" / file))

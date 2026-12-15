@@ -239,7 +239,7 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
     const bool underWater = m_facility.WaterAt(chest, surface) > 0.0f && chest.y < surface;
     const bool indoors = m_facility.Indoors(chest) || m_facility.Sealed(chest) || m_facility.Shuttle().Aboard(at);
     // A half-fallen building has no air of its own
-    out.sheltered = indoors && !underWater && !m_facility.InRuin(at);
+    out.sheltered = indoors && !underWater && !m_facility.InRuin(at) && !m_facility.InShed(chest);
     out.breathable = look.air == "breathable" && !underWater;
     out.toxic = look.air == "toxic" && !underWater;
     const Weather::Kind falling = Weather::KindOf(look.weather);

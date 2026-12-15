@@ -1442,6 +1442,8 @@ private:
     float LocalHour(const StarSystem& system, const Body& body, int region);
     // A site that is no place on a world (test_site)
     float m_siteHour = -1.0f;
+    float m_wallHour = 11.0f;  // what its clocks show
+    uint32_t m_testSite = 0;  // made by test_site: no haze
     // How foggy it is at the site just now, 0 to 1
     float m_fogginess = 0.0f;
     // A new campaign starts in clear weather

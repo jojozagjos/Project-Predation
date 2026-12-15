@@ -81,6 +81,35 @@ TextureHandle FoliageAtlas()
     return g_textures->UploadCutout(Foliage::Atlas(), "foliage_atlas");
 }
 
+TextureHandle Prints()
+{
+    if (g_textures == nullptr)
+    {
+        return TextureHandle{};
+    }
+    return g_textures->LoadSurfaceMap((Paths::AssetsRoot() / "Textures" / "prints.png").string(), "prints");
+}
+
+Material Ore(const std::string& ore, const glm::vec3& colour)
+{
+    Material vein = Material::Diffuse(colour, 0.85f);
+    if (ore == "res_crystal")
+    {
+        vein.roughness = 0.12f;
+        vein.emissive = colour * 0.08f;
+        vein.weathering = 0.0f;
+        return vein;
+    }
+    if (ore == "res_iron" || ore == "res_copper")
+    {
+        vein.roughness = 0.45f;
+        vein.metallic = 0.4f;
+    }
+    vein = Apply(vein, ore == "res_helium3" ? "regolith" : "rock_cliff", 0.8f, 0.25f);
+    vein.weathering = 0.0f;
+    return vein;
+}
+
 void Prefetch(const std::string& set)
 {
     if (g_textures == nullptr)

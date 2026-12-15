@@ -1,9 +1,13 @@
 #pragma once
 
 #include "Engine/Render/Material.h"
+#include "Game/World/LevelLights.h"
 #include "Game/World/SitePlan.h"
+#include "Game/World/WorldObjects.h"
 
 #include <glm/vec3.hpp>
+
+#include <vector>
 
 namespace pred
 {
@@ -27,8 +31,21 @@ struct Materials
 // Whether a block is one of these
 bool Is(SitePlan::BlockKind kind);
 
+// A headframe's winder house: its inside, and what is in it to be lit or found
+struct House
+{
+    glm::vec3 low{0.0f};
+    glm::vec3 high{0.0f};
+    std::vector<glm::vec3> lamps;
+    LightMood mood = LightMood::Steady;
+    std::vector<WorldObjects::PlacedItem> items;
+    std::vector<WorldObjects::PlacedThing> crates;
+};
+// How far behind its headframe it stands
+float HouseBack(const glm::vec3& size);
+
 // One of them
-void Build(const SitePlan::Block& block, const glm::vec3& foot, MapBuilder& builder, const Materials& made);
+void Build(const SitePlan::Block& block, const glm::vec3& foot, MapBuilder& builder, const Materials& made, uint32_t seed, House* house = nullptr);
 
 } // namespace SiteStructures
 

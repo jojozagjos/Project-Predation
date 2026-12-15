@@ -3,6 +3,7 @@
 #include "Engine/Core/Loading.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
+#include "Game/Campaign/Resources.h"
 #include "Game/Items/ItemAppearance.h"
 #include "Game/Items/ItemDatabase.h"
 #include "Game/Weapons/WeaponDatabase.h"
@@ -51,7 +52,7 @@ public:
         m_x += Lettering::Width(title, 0.3f) + 2.0f;
     }
 
-    void Show(const std::string& name, const Parts& parts)
+    void Show(const std::string& name, const Parts& parts, bool sunk = false)
     {
         glm::vec3 low(1.0e9f);
         glm::vec3 high(-1.0e9f);
@@ -67,6 +68,8 @@ public:
         {
             return;
         }
+        // What is sunk in the ground stays so
+        low.y = sunk ? 0.0f : low.y;
         const glm::vec3 size = high - low;
         const glm::vec3 foot = Space(name, size);
         Transform where;
@@ -75,8 +78,10 @@ public:
         where.position = foot + glm::vec3((low.x + high.x) * 0.5f, -low.y, (low.z + high.z) * 0.5f);
         for (const auto& [material, mesh] : parts)
         {
+            m_builder.SetShadows(material.glass <= 0.0f);
             m_builder.AddMesh("yard", where, mesh, material, false);
         }
+        m_builder.SetShadows(true);
         LoadingPulse();
     }
 
@@ -149,6 +154,36 @@ Parts PropParts(const std::string& name)
     {
         parts.emplace_back(part.kind == FacilityMap::Piece::Kind::Own ? own : FacilityMap::PartMaterial(part.kind), part.mesh);
     }
+    if (name == "clock")
+    {
+        // Ten past ten
+        for (const auto& [hand, turns] : {std::pair<const char*, float>{"clock_hour", 10.17f / 12.0f}, {"clock_minute", 0.17f}})
+        {
+            const glm::mat4 at = glm::translate(glm::mat4(1.0f), {0.0f, 2.15f, 0.0f}) * glm::rotate(glm::mat4(1.0f), turns * glm::two_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+            for (const PropKit::Part& part : PropKit::Find(hand))
+            {
+                MeshData mesh;
+                mesh.Append(part.mesh, at);
+                parts.emplace_back(FacilityMap::PartMaterial(part.kind), std::move(mesh));
+            }
+        }
+    }
+    return parts;
+}
+
+// An outcrop with what is in it, as it is in the ground
+Parts DepositParts(const std::string& name, const ResourceRules& resources)
+{
+    const size_t from = name.find('_') + 1;
+    const std::string key = "res_" + name.substr(from, name.rfind('_') - from);
+    const ResourceDef* def = resources.Find(key);
+    const Material rock = Surfaces::Apply(Material::Diffuse({0.34f, 0.31f, 0.28f}, 0.9f), "rock_cliff", 2.0f, 0.45f);
+    const Material vein = Surfaces::Ore(key, def != nullptr ? def->color : glm::vec3(0.6f));
+    Parts parts;
+    for (const PropKit::Part& part : PropKit::Find(name))
+    {
+        parts.emplace_back(part.kind == FacilityMap::Piece::Kind::Own ? vein : rock, part.mesh);
+    }
     return parts;
 }
 
@@ -191,7 +226,7 @@ const std::vector<Place>& Places()
     return g_places;
 }
 
-void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibrary* textures, const ItemDatabase& items, const WeaponDatabase& weapons)
+void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibrary* textures, const ItemDatabase& items, const WeaponDatabase& weapons, const ResourceRules& resources)
 {
     g_places.clear();
     MapBuilder builder(scene, meshes, physics);
@@ -225,11 +260,13 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     const std::vector<std::string> scenes{"scene_"};
     const std::vector<std::string> rocks{"deposit_", "outcrop_"};
     const std::vector<std::string> mission{"mission_", "beacon_", "cold_case", "drill_", "plant_", "rack_bay", "rack_board", "rack_led", "rack_port", "rack_sled", "rack_unit", "survey_"};
+    // Shown as they are put together, below
+    const std::vector<std::string> structures{"gantry", "pipe_rack_", "solar_", "fence_", "headframe_"};
     yard.Section("furniture");
     for (const std::string& name : names)
     {
-        bool elsewhere = name.rfind("item_", 0) == 0 || (name.rfind("plant_", 0) == 0 && name != "plant_pot");
-        for (const auto* group : {&doors, &caves, &outside, &scenes, &rocks, &mission})
+        bool elsewhere = name == "clock_hour" || name == "clock_minute" || name.rfind("item_", 0) == 0 || (name.rfind("plant_", 0) == 0 && name != "plant_pot");
+        for (const auto* group : {&doors, &caves, &outside, &scenes, &rocks, &mission, &structures})
         {
             elsewhere = elsewhere || (name != "plant_pot" && std::any_of(group->begin(), group->end(), [&](const std::string& start) { return name.rfind(start, 0) == 0; }));
         }
@@ -243,7 +280,14 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     family("what was left", scenes);
     family("pad", outside);
     family("cave ways", caves);
-    family("ore", rocks);
+    yard.Section("ore");
+    for (const std::string& name : names)
+    {
+        if (std::any_of(rocks.begin(), rocks.end(), [&](const std::string& start) { return name.rfind(start, 0) == 0; }))
+        {
+            yard.Show(name, DepositParts(name, resources), true);
+        }
+    }
 
     yard.Section("cargo");
     yard.Show("drum", Cargo::Drawn(Cargo::Drum({0.2f, 0.3f, 0.42f})));
@@ -270,7 +314,7 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
             float size;
         } kGrown[] = {{Kind::Boulder, "boulder", &rock, 1.5f},   {Kind::Spire, "spire", &rock, 4.0f},   {Kind::IceShard, "ice shard", &ice, 2.0f},
                       {Kind::Crystal, "crystal", &crystal, 1.5f}, {Kind::Basalt, "basalt", &basalt, 2.5f}, {Kind::Shrub, "shrub", &wood, 1.2f},
-                      {Kind::Tree, "tree", &wood, 8.0f},          {Kind::DeadTree, "dead tree", &dead, 5.0f}, {Kind::Grass, "grass", &wood, 0.7f}};
+                      {Kind::Tree, "tree", &wood, 8.0f},          {Kind::DeadTree, "dead tree", &wood, 8.0f}, {Kind::Grass, "grass", &wood, 0.7f}};
         yard.Section("on the ground");
         for (const auto& each : kGrown)
         {
@@ -307,7 +351,7 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
             const char* name;
             glm::vec3 size;
             glm::vec3 room; // what it needs about it
-        } kStructures[] = {{Kind::Headframe, "headframe", {8.0f, 20.0f, 8.0f}, {14.0f, 20.0f, 26.0f}},
+        } kStructures[] = {{Kind::Headframe, "headframe", {8.0f, 20.0f, 8.0f}, {14.0f, 20.0f, 46.0f}},
                            {Kind::SpoilHeap, "spoil heap", {15.0f, 5.5f, 16.0f}, {18.0f, 5.5f, 18.0f}},
                            {Kind::PipeRack, "pipe rack", {16.0f, 6.0f, 3.0f}, {17.0f, 6.0f, 5.0f}},
                            {Kind::FlareStack, "flare stack", {1.2f, 28.0f, 1.2f}, {12.0f, 28.0f, 12.0f}},
@@ -315,7 +359,9 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
                            {Kind::Gantry, "gantry", {18.0f, 11.0f, 9.0f}, {21.0f, 11.0f, 12.0f}},
                            {Kind::SolarArray, "solar array", {16.0f, 2.5f, 8.0f}, {18.0f, 2.5f, 10.0f}},
                            {Kind::Dish, "dish", {9.0f, 9.0f, 9.0f}, {12.0f, 9.0f, 12.0f}},
-                           {Kind::Fence, "fence", {20.0f, 2.2f, 12.0f}, {21.0f, 2.2f, 13.0f}},
+                           {Kind::Fence, "fence, low", {5.0f, 1.2f, 5.0f}, {7.0f, 2.2f, 7.0f}},
+                           {Kind::Fence, "fence", {12.0f, 2.2f, 8.0f}, {14.0f, 2.2f, 11.0f}},
+                           {Kind::Fence, "fence, tall", {20.0f, 3.0f, 12.0f}, {22.0f, 3.5f, 14.0f}},
                            {Kind::WeatherStation, "weather station", {1.0f, 6.0f, 1.0f}, {4.0f, 6.0f, 4.0f}}};
         for (const auto& each : kStructures)
         {
@@ -325,7 +371,7 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
             block.centre = foot + glm::vec3(0.0f, each.size.y * 0.5f, 0.0f);
             block.size = each.size;
             block.yaw = glm::pi<float>();
-            SiteStructures::Build(block, foot, builder, made);
+            SiteStructures::Build(block, foot, builder, made, 7u);
             LoadingPulse();
         }
     }

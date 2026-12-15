@@ -2,7 +2,10 @@
 
 #include "Engine/Render/Primitives.h"
 #include "Game/World/FacilityOutside.h"
+#include "Game/Campaign/Universe.h"
+#include "Game/World/FacilityMap.h"
 #include "Game/World/MapBuilder.h"
+#include "Game/World/PropKit.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -39,12 +42,27 @@ const char* NameOf(Kind kind)
     }
 }
 
+const Material& Part(FacilityMap::Piece::Kind kind) { return FacilityMap::PartMaterial(kind); }
+
+AABB Bounds(const std::string& model)
+{
+    AABB whole{glm::vec3(1.0e6f), glm::vec3(-1.0e6f)};
+    for (const PropKit::Part& part : PropKit::Find(model))
+    {
+        const AABB bounds = part.mesh.ComputeBounds();
+        whole.min = glm::min(whole.min, bounds.min);
+        whole.max = glm::max(whole.max, bounds.max);
+    }
+    return whole;
+}
+
 // Drawing in the structure's own frame
 struct Drawer
 {
     MapBuilder& builder;
     const std::string name;
     glm::vec3 foot;
+    float yaw;
     glm::quat turn;
 
     glm::vec3 World(const glm::vec3& local) const { return foot + turn * local; }
@@ -93,6 +111,28 @@ struct Drawer
         where.rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(run));
         builder.AddMesh(name, where, Primitives::Box({thick, glm::length(run), thick}), material, solid);
     }
+    // Felt and not seen, between two corners
+    void Solid(const glm::vec3& lo, const glm::vec3& hi)
+    {
+        Transform where;
+        where.position = World((lo + hi) * 0.5f);
+        where.rotation = turn;
+        builder.AddSolid(where, hi - lo);
+    }
+    // One of the props' models (PropKit), seen and not felt
+    void Model(const std::string& model, const glm::vec3& at, float yawed = 0.0f, const glm::vec3& scale = glm::vec3(1.0f))
+    {
+        Transform where;
+        where.position = World(at);
+        where.rotation = turn * glm::angleAxis(yawed, glm::vec3(0.0f, 1.0f, 0.0f));
+        where.scale = scale;
+        for (const PropKit::Part& part : PropKit::Find(model))
+        {
+            builder.SetShadows(part.kind != FacilityMap::Piece::Kind::Glass);
+            builder.AddMesh(model, where, part.mesh, FacilityMap::PartMaterial(part.kind), false);
+        }
+        builder.SetShadows(true);
+    }
     // Any mesh, at `centre` turned a further `local`
     void Mesh(const MeshData& mesh, const glm::vec3& centre, const glm::quat& local, const Material& material, bool solid)
     {
@@ -103,8 +143,142 @@ struct Drawer
     }
 };
 
+// The winder house behind a headframe, about the middle of its floor, its doorway at +z (structures.py)
+constexpr glm::vec3 kHouse{9.0f, 5.2f, 7.0f};
+constexpr float kHouseFloor = 0.12f;
+constexpr float kHouseWall = 0.14f;
+// The winder's drum in it: how high its axle is, how far back, and how far out the rope on it lies
+constexpr float kDrumHigh = 1.5f;
+constexpr float kDrumBack = 0.9f;
+constexpr float kDrumRadius = 0.86f;
+
+void WinderHouse(Drawer& d, const glm::vec3& house, uint32_t seed, SiteStructures::House* out)
+{
+    d.Model("headframe_house", house);
+    const float x = kHouse.x * 0.5f;
+    const float z = kHouse.z * 0.5f;
+    const float top = kHouse.y;
+    const auto solid = [&](const glm::vec3& lo, const glm::vec3& hi) { d.Solid(house + lo, house + hi); };
+    solid({-x - 0.15f, -0.4f, -z - 0.15f}, {x + 0.15f, kHouseFloor, z + 0.15f});
+    solid({-x, kHouseFloor, -z}, {x, top, -z + kHouseWall});
+    solid({-x, kHouseFloor, -z + kHouseWall}, {-x + kHouseWall, top, z - kHouseWall});
+    solid({x - kHouseWall, kHouseFloor, -z + kHouseWall}, {x, top, z - kHouseWall});
+    // Its doorway, and the door run back beside it
+    solid({-x, kHouseFloor, z - kHouseWall}, {1.1f, top, z});
+    solid({2.7f, kHouseFloor, z - kHouseWall}, {x, top, z});
+    solid({1.1f, 2.55f, z - kHouseWall}, {2.7f, top, z});
+    solid({-0.62f, 0.16f, z + 0.04f}, {1.04f, 2.6f, z + 0.1f});
+    solid({-x - 0.25f, top, -z - 0.25f}, {x + 0.25f, top + 0.14f, z + 0.25f});
+    // The winder
+    solid({-1.75f, kHouseFloor, -1.6f}, {3.55f, kHouseFloor + 0.25f, -0.2f});
+    solid({-1.55f, kHouseFloor + 0.25f, -1.98f}, {1.55f, 2.58f, 0.18f});
+    solid({1.55f, kHouseFloor + 0.25f, -1.45f}, {3.5f, 1.95f, -0.35f});
+    solid({-1.62f, kHouseFloor, 0.52f}, {1.02f, kHouseFloor + 1.07f, 0.58f});
+    solid({-2.1f, kHouseFloor, -0.6f}, {-1.9f, 1.85f, -0.4f});
+
+    UniverseRandom draw(MixSeed(seed, 0x3117DE5ull));
+    // A model with its back to a wall, `at` on the wall's inside face, `yaw` the way it faces
+    const auto stand = [&](const char* model, const glm::vec2& at, float yaw) -> glm::vec3
+    {
+        const AABB bounds = Bounds(model);
+        const glm::quat turned = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::vec3 foot = house + glm::vec3(at.x, kHouseFloor, at.y) + turned * glm::vec3(0.0f, 0.0f, -0.02f - bounds.max.z);
+        d.Model(model, foot, yaw);
+        const glm::vec3 size = bounds.max - bounds.min;
+        if (bounds.min.y < 0.3f && size.z > 0.2f)
+        {
+            Transform where;
+            where.position = d.World(foot + turned * ((bounds.min + bounds.max) * 0.5f));
+            where.rotation = d.turn * turned;
+            d.builder.AddSolid(where, size);
+        }
+        return foot;
+    };
+    const float quarter = glm::half_pi<float>();
+    const float left = -x + kHouseWall;
+    const float right = x - kHouseWall;
+    const float front = z - kHouseWall;
+    stand("console", {left, 1.0f}, -quarter);
+    stand("extinguisher", {3.1f, front}, 0.0f);
+    if (draw.Chance(0.7f))
+    {
+        stand("first_aid", {3.65f, front}, 0.0f);
+    }
+    if (draw.Chance(0.7f))
+    {
+        stand("noticeboard", {-2.8f, -front}, glm::pi<float>());
+    }
+    switch (draw.Int(0, 2))
+    {
+    case 0: stand("workbench", {-2.65f, front}, 0.0f); break;
+    case 1: stand("shelving", {-2.65f, front}, 0.0f); break;
+    default:
+        stand("cabinet_a", {-3.15f, front}, 0.0f);
+        stand("cabinet_b", {-2.15f, front}, 0.0f);
+        break;
+    }
+    switch (draw.Int(0, 2))
+    {
+    case 0: stand("rack_a", {left, -2.4f}, -quarter); break;
+    case 1:
+        stand("drum_a", {left, -2.75f}, -quarter);
+        stand("drum_c", {left, -2.08f}, -quarter);
+        break;
+    default: stand("gas_bottles", {left, -2.2f}, -quarter); break;
+    }
+    switch (draw.Int(0, 2))
+    {
+    case 0: stand("cable_reel", {right, -2.7f}, quarter); break;
+    case 1: stand("drum_b", {right, -2.7f}, quarter); break;
+    default: stand("jerrycan", {right, -2.6f}, quarter); break;
+    }
+    stand(draw.Chance(0.5f) ? "mop_bucket" : "bin", {2.0f, -front}, glm::pi<float>());
+
+    // What is left to be found
+    const bool chest = draw.Chance(0.5f);
+    const glm::vec3 at = stand(chest ? "supply_chest" : "supply_rack", {right, 2.5f}, quarter);
+    const std::vector<glm::vec3> spots = chest ? std::vector<glm::vec3>{{-0.2f, 0.82f, 0.02f}, {0.18f, 0.82f, 0.04f}}
+                                               : std::vector<glm::vec3>{{0.14f, 0.624f, -0.02f}, {-0.2f, 1.064f, -0.02f}, {0.25f, 1.544f, 0.0f}};
+    const int first = draw.Int(0, static_cast<int>(spots.size()) - 1);
+    const int count = draw.Int(1, 2);
+    const bool crate = draw.Chance(0.5f);
+    const int mood = draw.Int(0, 9);
+    // Two strip lights hung from its roof
+    const glm::vec3 lamps[] = {{-2.7f, 4.4f, 0.9f}, {2.6f, 4.4f, 0.9f}};
+    for (const glm::vec3& lamp : lamps)
+    {
+        for (const float s : {-0.4f, 0.4f})
+        {
+            d.Rod(house + lamp + glm::vec3(s, 0.0f, 0.0f), house + glm::vec3(lamp.x + s, top, lamp.z), 0.008f, Part(FacilityMap::Piece::Kind::DarkSteel), false, 6);
+        }
+    }
+    if (out == nullptr)
+    {
+        return;
+    }
+    const glm::quat turned = glm::angleAxis(quarter, glm::vec3(0.0f, 1.0f, 0.0f));
+    for (int k = 0; k < count; ++k)
+    {
+        const int pick = draw.Int(0, 99);
+        out->items.push_back({pick < 40 ? "battery" : pick < 75 ? "flare" : "medkit", 1, d.World(at + turned * spots[static_cast<size_t>(first + k) % spots.size()])});
+    }
+    if (crate)
+    {
+        out->crates.push_back({d.World(house + glm::vec3(right - 0.26f, kHouseFloor, 1.3f)), d.yaw + quarter});
+    }
+    for (const glm::vec3& lamp : lamps)
+    {
+        out->lamps.push_back(d.World(house + lamp));
+    }
+    out->mood = mood < 5 ? LightMood::Steady : mood < 8 ? LightMood::Flicker : LightMood::Failing;
+    const glm::vec3 a = d.World(house + glm::vec3(-x, -0.1f, -z));
+    const glm::vec3 b = d.World(house + glm::vec3(x, top, z));
+    out->low = glm::min(a, b);
+    out->high = glm::max(a, b);
+}
+
 // A mine's headframe over its shaft
-void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
+void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m, uint32_t seed, SiteStructures::House* out)
 {
     const float high = size.y;
     const float base = std::min(size.x, size.z) * 0.5f;
@@ -116,9 +290,26 @@ void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
         const float r = glm::mix(base, top, y / high);
         return glm::vec3(sx * r, y, sz * r);
     };
-    // The collar and the shaft
+    // The collar, and a grating over the shaft
     d.Box({0.0f, 0.15f, 0.0f}, {base * 1.4f, 0.3f, base * 1.4f}, m.concrete, true);
-    d.Box({0.0f, 0.302f, 0.0f}, {base * 0.9f, 0.004f, base * 0.9f}, m.dark, false);
+    const float mouth = base * 0.45f;
+    d.Box({0.0f, 0.304f, 0.0f}, {mouth * 2.0f, 0.008f, mouth * 2.0f}, m.dark, false);
+    for (const float s : {-1.0f, 1.0f})
+    {
+        d.Box({s * (mouth + 0.06f), 0.36f, 0.0f}, {0.12f, 0.12f, mouth * 2.0f + 0.24f}, m.steel, false);
+        d.Box({0.0f, 0.36f, s * (mouth + 0.06f)}, {mouth * 2.0f, 0.12f, 0.12f}, m.steel, false);
+    }
+    const int bars = static_cast<int>(mouth * 2.0f / 0.12f);
+    for (int k = 1; k < bars; ++k)
+    {
+        const float x = -mouth + mouth * 2.0f * static_cast<float>(k) / static_cast<float>(bars);
+        d.Box({x, 0.385f, 0.0f}, {0.02f, 0.05f, mouth * 2.0f}, m.steel, false);
+    }
+    for (const float z : {-0.5f, 0.5f})
+    {
+        d.Box({0.0f, 0.37f, z * mouth}, {mouth * 2.0f, 0.03f, 0.05f}, m.steel, false);
+    }
+    d.Solid({-mouth - 0.12f, 0.3f, -mouth - 0.12f}, {mouth + 0.12f, 0.41f, mouth + 0.12f});
     const int panels = std::max(4, static_cast<int>(high / 3.0f));
     for (int k = 0; k < 4; ++k)
     {
@@ -137,48 +328,82 @@ void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
     d.Box({0.0f, high + 0.1f, 0.0f}, {top * 2.4f, 0.2f, top * 2.6f}, m.steel, true);
     for (const float s : {-1.0f, 1.0f})
     {
-        d.Beam({-top * 1.2f, high + 1.1f, s * top * 1.3f}, {top * 1.2f, high + 1.1f, s * top * 1.3f}, 0.05f, m.steel, false);
-        d.Beam({s * top * 1.2f, high + 1.1f, -top * 1.3f}, {s * top * 1.2f, high + 1.1f, top * 1.3f}, 0.05f, m.steel, false);
+        for (const float y : {0.65f, 1.1f})
+        {
+            d.Rod({-top * 1.2f, high + 0.2f + y, s * top * 1.3f}, {top * 1.2f, high + 0.2f + y, s * top * 1.3f}, 0.025f, m.hazard, false);
+            d.Rod({s * top * 1.2f, high + 0.2f + y, -top * 1.3f}, {s * top * 1.2f, high + 0.2f + y, top * 1.3f}, 0.025f, m.hazard, false);
+        }
+        for (const float t : {-1.0f, 0.0f, 1.0f})
+        {
+            d.Rod({t * top * 1.2f, high + 0.2f, s * top * 1.3f}, {t * top * 1.2f, high + 1.3f, s * top * 1.3f}, 0.025f, m.hazard, false);
+        }
+        d.Rod({s * top * 1.2f, high + 0.2f, 0.0f}, {s * top * 1.2f, high + 1.3f, 0.0f}, 0.025f, m.hazard, false);
     }
     const float wheel = std::max(1.2f, top * 0.8f);
     const glm::quat edgeOn = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)); // its axle along x
-    const glm::vec3 axle{0.0f, high + 0.2f + wheel, 0.0f};
+    const glm::vec3 axle{0.0f, high + 0.4f + wheel, 0.0f};
     constexpr float kApart = 0.45f;
+    constexpr int kRim = 32;
     for (const float x : {-kApart, kApart})
     {
         const glm::vec3 hub = axle + glm::vec3(x, 0.0f, 0.0f);
-        d.Mesh(Primitives::Cylinder(wheel, 0.18f, 28), hub, edgeOn, m.hazard, false);
-        d.Mesh(Primitives::Cylinder(wheel * 0.8f, 0.2f, 28), hub, edgeOn, m.dark, false);
+        // A grooved rim: the groove's floor and a lip either side of it
+        for (int s = 0; s < kRim; ++s)
+        {
+            const float a = glm::two_pi<float>() * (static_cast<float>(s) + 0.5f) / static_cast<float>(kRim);
+            const float length = 2.0f * wheel * std::tan(glm::pi<float>() / static_cast<float>(kRim));
+            const glm::quat round = glm::angleAxis(a, glm::vec3(1.0f, 0.0f, 0.0f));
+            const glm::vec3 up = round * glm::vec3(0.0f, 1.0f, 0.0f);
+            d.Box(hub + up * (wheel - 0.07f), {0.16f, 0.1f, length}, m.hazard, false, round);
+            for (const float side : {-0.065f, 0.065f})
+            {
+                d.Box(hub + up * (wheel + 0.02f) + glm::vec3(side, 0.0f, 0.0f), {0.03f, 0.08f, length * 1.04f}, m.hazard, false, round);
+            }
+        }
         for (int s = 0; s < 6; ++s)
         {
             const float a = glm::two_pi<float>() * static_cast<float>(s) / 6.0f;
-            d.Beam(hub, hub + glm::vec3(0.0f, std::cos(a) * wheel * 0.85f, std::sin(a) * wheel * 0.85f), 0.07f, m.hazard, false);
+            d.Beam(hub, hub + glm::vec3(0.0f, std::cos(a) * (wheel - 0.1f), std::sin(a) * (wheel - 0.1f)), 0.07f, m.hazard, false);
         }
+        d.Mesh(Primitives::Cylinder(0.2f, 0.22f, 20), hub, edgeOn, m.hazard, false);
     }
-    d.Mesh(Primitives::Cylinder(0.12f, 2.0f * kApart + 0.9f, 10), axle, edgeOn, m.steel, false);
+    d.Mesh(Primitives::Cylinder(0.09f, 2.0f * kApart + 0.9f, 14), axle, edgeOn, m.steel, false);
     for (const float x : {-kApart - 0.4f, 0.0f, kApart + 0.4f})
     {
-        d.Beam({x, high + 0.2f, 0.0f}, axle + glm::vec3(x, 0.0f, 0.0f), 0.18f, m.steel, false);
+        for (const float z : {-0.6f, 0.6f})
+        {
+            d.Beam({x, high + 0.2f, z}, axle + glm::vec3(x, -0.05f, z * 0.1f), 0.12f, m.steel, false);
+        }
+        d.Box(axle + glm::vec3(x, 0.0f, 0.0f), {0.2f, 0.3f, 0.36f}, m.paint, false);
     }
-    const float back = high * 0.75f + 4.0f;
-    const glm::vec3 house{0.0f, 0.0f, -back};
-    d.Box(house + glm::vec3(0.0f, 2.6f, 0.0f), {7.0f, 5.2f, 6.0f}, m.paint, true);
-    d.Box(house + glm::vec3(0.0f, 5.3f, 0.0f), {7.4f, 0.2f, 6.4f}, m.steel, true);
-    d.Box(house + glm::vec3(0.0f, 1.1f, 3.02f), {1.3f, 2.2f, 0.06f}, m.dark, false);
-    for (const float x : {-2.0f, 2.0f})
-    {
-        d.Box(house + glm::vec3(x, 3.4f, 3.02f), {1.2f, 0.9f, 0.05f}, m.dark, false);
-    }
+    const glm::vec3 house{0.0f, 0.0f, -SiteStructures::HouseBack(size)};
+    WinderHouse(d, house, seed, out);
     for (const float s : {-1.0f, 1.0f})
     {
         const glm::vec3 from{s * top, high, -top};
         const glm::vec3 to{s * base * 1.2f, 0.3f, -high * 0.55f};
         d.Beam(from, to, 0.3f, m.steel, true);
         d.Box(to + glm::vec3(0.0f, -0.15f, 0.0f), {0.9f, 0.3f, 0.9f}, m.concrete, true);
+        // A rope off the top of the drum, over its wheel and down the shaft
         const glm::vec3 hub = axle + glm::vec3(s * kApart, 0.0f, 0.0f);
-        const glm::vec3 winder = house + glm::vec3(s * kApart, 4.6f, 3.0f);
-        const glm::vec3 run = glm::normalize(winder - hub);
-        d.Rod(hub + glm::normalize(glm::vec3(0.0f, -run.z, run.y)) * wheel, winder, 0.025f, m.dark, false, 6);
+        const glm::vec3 drum = house + glm::vec3(s * kApart, kDrumHigh, -kDrumBack);
+        const glm::vec3 run = hub - drum;
+        const glm::vec3 along = glm::normalize(run);
+        const glm::vec3 over{0.0f, along.z, -along.y};
+        const float lean = (kDrumRadius - wheel) / glm::length(run);
+        const glm::vec3 off = over * std::sqrt(1.0f - lean * lean) + along * lean;
+        d.Rod(drum + off * kDrumRadius, hub + off * wheel, 0.028f, m.dark, false, 8);
+        // Laid round the wheel from there to its front
+        const float first = std::atan2(off.z, off.y);
+        glm::vec3 last = hub + off * wheel;
+        for (int k = 1; k <= 12; ++k)
+        {
+            const float a = glm::mix(first, glm::half_pi<float>(), static_cast<float>(k) / 12.0f);
+            const glm::vec3 next = hub + glm::vec3(0.0f, std::cos(a), std::sin(a)) * wheel;
+            d.Rod(last, next, 0.028f, m.dark, false, 8);
+            last = next;
+        }
+        d.Rod(last, {last.x, 0.4f, last.z}, 0.028f, m.dark, false, 8);
     }
 }
 
@@ -193,43 +418,35 @@ void SpoilHeap(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
            glm::angleAxis(1.9f, glm::vec3(0.0f, 1.0f, 0.0f)), m.rock, true);
 }
 
-// A pipe rack along x
-void PipeRack(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
+// A pipe rack along x: a bent at each joint, what runs between, and every pipe turned down at its ends (structures.py)
+void PipeRack(Drawer& d, const glm::vec3& size)
 {
+    constexpr float kBay = 4.0f;
+    const int bays = std::max(1, static_cast<int>(std::round(size.x / kBay)));
+    const float length = size.x / static_cast<float>(bays);
     const float half = size.x * 0.5f;
-    const float wide = size.z * 0.5f;
-    const float lower = size.y * 0.55f;
-    const float upper = size.y;
-    const int bents = std::max(2, static_cast<int>(size.x / 6.0f) + 1);
-    for (int i = 0; i < bents; ++i)
+    for (int i = 0; i <= bays; ++i)
     {
-        const float x = -half + size.x * static_cast<float>(i) / static_cast<float>(bents - 1);
-        for (const float z : {-wide, wide})
+        const float x = -half + length * static_cast<float>(i);
+        d.Model("pipe_rack_bent", {x, 0.0f, 0.0f});
+        for (const float z : {-1.5f, 1.5f})
         {
-            d.Box({x, upper * 0.5f, z}, {0.3f, upper, 0.3f}, m.steel, true);
-            d.Box({x, 0.15f, z}, {0.7f, 0.3f, 0.7f}, m.concrete, true);
+            d.Solid({x - 0.35f, -0.3f, z - 0.35f}, {x + 0.35f, 0.25f, z + 0.35f});
+            d.Solid({x - 0.125f, 0.25f, z - 0.125f}, {x + 0.125f, 6.0f, z + 0.125f});
         }
-        for (const float y : {lower, upper})
+        if (i < bays)
         {
-            d.Box({x, y, 0.0f}, {0.25f, 0.3f, size.z + 0.3f}, m.steel, false);
+            d.Model("pipe_rack_bay", {x + length * 0.5f, 0.0f, 0.0f}, 0.0f, {length / kBay, 1.0f, 1.0f});
+            d.Solid({x, 3.2f, -1.6f}, {x + length, 3.3f, 2.32f});
         }
     }
-    for (const float z : {-wide, wide})
+    d.Model("pipe_rack_end_a", {-half, 0.0f, 0.0f});
+    d.Model("pipe_rack_end_b", {half, 0.0f, 0.0f});
+    for (const float s : {-1.0f, 1.0f})
     {
-        d.Box({0.0f, upper + 0.2f, z}, {size.x, 0.22f, 0.22f}, m.steel, false);
-    }
-    const float radii[] = {0.32f, 0.18f, 0.25f, 0.12f, 0.22f, 0.15f, 0.28f};
-    const glm::quat alongX = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
-    for (int level = 0; level < 2; ++level)
-    {
-        const float y = level == 0 ? lower + 0.15f : upper + 0.15f;
-        float z = -wide + 0.35f;
-        for (int p = 0; p < 4 && z < wide - 0.2f; ++p)
-        {
-            const float r = radii[(level * 3 + p) % 7];
-            d.Mesh(Primitives::Cylinder(r, size.x + 1.0f, 14), {0.0f, y + r, z + r}, alongX, level == 0 ? m.pipe : m.paint, false);
-            z += r * 2.0f + 0.3f;
-        }
+        const float a = s * (half + 0.5f);
+        const float b = s * (half + 1.7f);
+        d.Solid({std::min(a, b), 0.0f, -1.35f}, {std::max(a, b), 3.4f, 1.24f});
     }
 }
 
@@ -282,68 +499,51 @@ void Bund(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
     }
 }
 
-// A gantry crane over the containers
-void Gantry(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
+// A gantry crane over the containers, modelled 18 by 9 and 11 high
+void Gantry(Drawer& d, const glm::vec3& size)
 {
+    d.Model("gantry", glm::vec3(0.0f));
     const float hx = size.x * 0.5f;
     const float hz = size.z * 0.5f;
-    const float high = size.y;
     for (const float x : {-hx, hx})
     {
+        d.Solid({x - 0.31f, 1.12f, -hz - 1.2f}, {x + 0.31f, 1.6f, hz + 1.2f});
         for (const float z : {-hz, hz})
         {
-            d.Box({x, high * 0.5f, z}, {0.6f, high, 0.6f}, m.hazard, true);
-            d.Box({x, 0.4f, z}, {1.2f, 0.8f, 1.6f}, m.steel, true);
+            d.Solid({x - 0.33f, 0.0f, z - 1.34f}, {x + 0.33f, 1.12f, z + 1.34f});
+            d.Solid({x - 0.26f, 1.6f, z - 0.32f}, {x + 0.26f, size.y, z + 0.32f});
         }
-        d.Box({x, high * 0.35f, 0.0f}, {0.4f, 0.4f, size.z}, m.hazard, false);
-        d.Beam({x, 1.0f, -hz}, {x, high * 0.35f, 0.0f}, 0.2f, m.hazard, false);
-        d.Beam({x, 1.0f, hz}, {x, high * 0.35f, 0.0f}, 0.2f, m.hazard, false);
     }
-    for (const float z : {-hz, hz})
+    for (const float z : {-1.7f, 1.7f})
     {
-        d.Box({0.0f, high + 0.5f, z}, {size.x + 1.0f, 1.0f, 0.7f}, m.hazard, true);
+        d.Solid({-hx - 0.7f, size.y, z - 0.28f}, {hx + 0.7f, size.y + 0.95f, z + 0.28f});
     }
-    d.Box({0.0f, high + 1.3f, 0.0f}, {2.8f, 1.2f, size.z + 0.4f}, m.paint, false);
-    d.Box({0.0f, high + 1.3f, -hz + 1.0f}, {1.8f, 1.6f, 1.6f}, m.paint, false);
-    const float hook = high * 0.45f;
-    for (const float x : {-0.25f, 0.25f})
-    {
-        d.Rod({x, high + 0.7f, 0.0f}, {x, hook + 0.6f, 0.0f}, 0.02f, m.dark, false, 5);
-    }
-    d.Box({0.0f, hook + 0.3f, 0.0f}, {0.8f, 0.6f, 0.4f}, m.hazard, false);
-    d.Box({0.0f, hook - 0.2f, 0.0f}, {0.12f, 0.5f, 0.12f}, m.steel, false);
+    d.Solid({-hx - 1.25f, 1.0f, -1.3f}, {-hx - 0.31f, 2.35f, 1.3f});
 }
 
-// Solar panels in two rows along x, tilted up towards -z on their posts
-void SolarArray(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
+// Solar panels in rows along x, up towards -z
+void SolarArray(Drawer& d, const glm::vec3& size)
 {
-    const float hx = size.x * 0.5f;
-    const int panels = std::max(2, static_cast<int>(size.x / 2.1f));
-    const float width = size.x / static_cast<float>(panels);
-    constexpr float kLean = 0.55f;
-    const glm::quat tilt = glm::angleAxis(-kLean, glm::vec3(1.0f, 0.0f, 0.0f));
-    // Each post up to the underside of the frame where it meets it
-    const auto under = [&](float back) { return 1.25f + back * std::tan(kLean) - 0.025f / std::cos(kLean); };
-    for (const float z : {-size.z * 0.25f, size.z * 0.25f})
+    constexpr float kBay = 4.0f;
+    const int bays = std::max(1, static_cast<int>(std::round(size.x / kBay)));
+    const int rows = std::max(1, static_cast<int>(std::round(size.z / 4.0f)));
+    for (int row = 0; row < rows; ++row)
     {
-        for (int i = 0; i <= panels; ++i)
+        const float z = (static_cast<float>(row) - static_cast<float>(rows - 1) * 0.5f) * 4.0f;
+        for (int i = 0; i < bays; ++i)
         {
-            const float x = -hx + width * static_cast<float>(i);
-            for (const float back : {-0.4f, 0.4f})
+            const float x = (static_cast<float>(i) - static_cast<float>(bays - 1) * 0.5f) * kBay;
+            d.Model("solar_bay", {x, 0.0f, z});
+            for (const float post : {-1.0f, 1.0f})
             {
-                d.Box({x, (under(back) - 0.06f) * 0.5f, z + back}, {0.08f, under(back) - 0.06f, 0.08f}, m.steel, true);
+                d.Solid({x + post - 0.06f, -0.3f, z - 0.26f}, {x + post + 0.06f, 1.4f, z - 0.14f});
             }
-        }
-        // A rail along the row on each line of posts, the frames resting on them
-        for (const float back : {-0.4f, 0.4f})
-        {
-            d.Box({0.0f, under(back) - 0.03f, z + back}, {size.x + 0.06f, 0.06f, 0.07f}, m.steel, false);
-        }
-        for (int i = 0; i < panels; ++i)
-        {
-            const float x = -hx + width * (static_cast<float>(i) + 0.5f);
-            d.Box({x, 1.25f, z}, {width - 0.08f, 0.05f, 1.9f}, m.steel, false, tilt);
-            d.Box({x, 1.28f, z}, {width - 0.16f, 0.02f, 1.8f}, m.dark, false, tilt);
+            // The panels, leaning as they do
+            constexpr float kLean = 28.0f * glm::pi<float>() / 180.0f;
+            Transform where;
+            where.rotation = d.turn * glm::angleAxis(kLean, glm::vec3(1.0f, 0.0f, 0.0f));
+            where.position = d.World({x, 1.41f, z}) + where.rotation * glm::vec3(0.0f, 0.045f, 0.0f);
+            d.builder.AddSolid(where, {kBay, 0.09f, 3.31f});
         }
     }
 }
@@ -387,77 +587,58 @@ void Dish(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
     d.builder.SetBlocksSky(true);
 }
 
-// A fence round a rectangle
-void Fence(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
+// A fence round a rectangle in one of three heights, a gate in its -z side standing open
+void Fence(Drawer& d, const glm::vec3& size)
 {
     const float hx = size.x * 0.5f;
     const float hz = size.z * 0.5f;
-    const float high = size.y;
-    constexpr float kGate = 3.0f;
-    constexpr float kBarbed = 0.45f;
-    // A post where two runs meet stands once
-    std::vector<glm::vec2> posted;
-    const auto post = [&](const glm::vec3& at)
+    const std::string kind = size.y < 1.7f ? "fence_low_" : size.y < 2.6f ? "fence_mid_" : "fence_tall_";
+    const float high = size.y < 1.7f ? 1.2f : size.y < 2.6f ? 2.2f : 3.0f;
+    // A pair of wide leaves to a big one, one leaf to a small one
+    const bool wide = size.x >= 13.0f;
+    const float leaf = wide ? 1.6f : 1.1f;
+    const float gate = leaf * (wide ? 2.0f : 1.0f) + 0.08f;
+    const auto run = [&](const glm::vec3& a, const glm::vec3& b, bool last)
     {
-        for (const glm::vec2& done : posted)
-        {
-            if (glm::distance(done, glm::vec2(at.x, at.z)) < 0.05f)
-            {
-                return;
-            }
-        }
-        posted.push_back({at.x, at.z});
-        d.Box(at + glm::vec3(0.0f, (high + kBarbed) * 0.5f, 0.0f), {0.07f, high + kBarbed, 0.07f}, m.steel, true);
-    };
-    const auto run = [&](glm::vec3 a, glm::vec3 b)
-    {
-        const float length = glm::length(b - a);
-        if (length < 0.3f)
-        {
-            return;
-        }
+        const float length = glm::distance(a, b);
         const glm::vec3 way = (b - a) / length;
-        const int posts = std::max(1, static_cast<int>(length / 2.5f));
-        for (int i = 0; i <= posts; ++i)
+        const float yaw = std::atan2(-way.z, way.x);
+        const int panels = std::max(1, static_cast<int>(std::round(length / 2.5f)));
+        for (int i = 0; i < panels + (last ? 1 : 0); ++i)
         {
-            const glm::vec3 at = a + way * (length * static_cast<float>(i) / static_cast<float>(posts));
-            post(at);
-        }
-        for (const float y : {0.08f, high - 0.04f})
-        {
-            d.Beam(a + glm::vec3(0.0f, y, 0.0f), b + glm::vec3(0.0f, y, 0.0f), 0.04f, m.steel, false);
-        }
-        // The wire: a strand every fifteen centimetres up it and along it
-        for (float y = 0.25f; y < high - 0.1f; y += 0.3f)
-        {
-            d.Beam(a + glm::vec3(0.0f, y, 0.0f), b + glm::vec3(0.0f, y, 0.0f), 0.006f, m.dark, false);
-        }
-        for (float t = 0.15f; t < length; t += 0.3f)
-        {
-            const glm::vec3 at = a + way * t;
-            d.Beam(at + glm::vec3(0.0f, 0.1f, 0.0f), at + glm::vec3(0.0f, high - 0.06f, 0.0f), 0.006f, m.dark, false);
-        }
-        for (int s = 0; s < 3; ++s)
-        {
-            const float y = high + 0.12f + 0.12f * static_cast<float>(s);
-            d.Beam(a + glm::vec3(0.0f, y, 0.0f), b + glm::vec3(0.0f, y, 0.0f), 0.01f, m.dark, false);
+            const glm::vec3 at = a + way * (length * static_cast<float>(i) / static_cast<float>(panels));
+            d.Model(kind + "post", at, yaw);
+            if (i < panels)
+            {
+                d.Model(kind + "panel", at, yaw, {length / static_cast<float>(panels) / 2.5f, 1.0f, 1.0f});
+            }
         }
         Transform solid;
         solid.position = d.World((a + b) * 0.5f + glm::vec3(0.0f, high * 0.5f, 0.0f));
-        solid.rotation = d.turn * glm::angleAxis(std::atan2(way.x, way.z), glm::vec3(0.0f, 1.0f, 0.0f));
-        d.builder.AddSolid(solid, {0.06f, high, length});
+        solid.rotation = d.turn * glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+        d.builder.AddSolid(solid, {length, high, 0.08f});
     };
-    // The gate's posts its own, heavier, where the runs either side of it end
-    posted.push_back({-kGate * 0.5f, -hz});
-    posted.push_back({kGate * 0.5f, -hz});
-    run({-hx, 0.0f, hz}, {hx, 0.0f, hz});
-    run({-hx, 0.0f, -hz}, {-hx, 0.0f, hz});
-    run({hx, 0.0f, -hz}, {hx, 0.0f, hz});
-    run({-hx, 0.0f, -hz}, {-kGate * 0.5f, 0.0f, -hz});
-    run({kGate * 0.5f, 0.0f, -hz}, {hx, 0.0f, -hz});
-    for (const float x : {-kGate * 0.5f, kGate * 0.5f})
+    // Round it, each side seen from outside
+    const float g = gate * 0.5f;
+    run({g, 0.0f, -hz}, {hx, 0.0f, -hz}, false);
+    run({hx, 0.0f, -hz}, {hx, 0.0f, hz}, false);
+    run({hx, 0.0f, hz}, {-hx, 0.0f, hz}, false);
+    run({-hx, 0.0f, hz}, {-hx, 0.0f, -hz}, false);
+    run({-hx, 0.0f, -hz}, {-g, 0.0f, -hz}, true);
+    const auto hang = [&](float x, float yaw)
     {
-        d.Box({x, (high + kBarbed + 0.1f) * 0.5f, -hz}, {0.14f, high + kBarbed + 0.1f, 0.14f}, m.steel, true);
+        const glm::vec3 at{x, 0.0f, -hz + 0.045f};
+        d.Model(kind + "gate", at, yaw, {leaf, 1.0f, 1.0f});
+        const glm::quat turned = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+        Transform solid;
+        solid.position = d.World(at + turned * glm::vec3(leaf * 0.5f, high * 0.5f, 0.0f));
+        solid.rotation = d.turn * turned;
+        d.builder.AddSolid(solid, {leaf, high, 0.06f});
+    };
+    hang(-g + 0.035f, -1.75f);
+    if (wide)
+    {
+        hang(g - 0.035f, glm::pi<float>() + 1.45f);
     }
 }
 
@@ -505,20 +686,22 @@ bool Is(SitePlan::BlockKind kind)
     }
 }
 
-void Build(const SitePlan::Block& block, const glm::vec3& foot, MapBuilder& builder, const Materials& made)
+float HouseBack(const glm::vec3& size) { return size.y * 0.75f + 4.0f; }
+
+void Build(const SitePlan::Block& block, const glm::vec3& foot, MapBuilder& builder, const Materials& made, uint32_t seed, House* house)
 {
-    Drawer d{builder, NameOf(block.kind), foot, glm::angleAxis(block.yaw, glm::vec3(0.0f, 1.0f, 0.0f))};
+    Drawer d{builder, NameOf(block.kind), foot, block.yaw, glm::angleAxis(block.yaw, glm::vec3(0.0f, 1.0f, 0.0f))};
     switch (block.kind)
     {
-    case Kind::Headframe: Headframe(d, block.size, made); break;
+    case Kind::Headframe: Headframe(d, block.size, made, seed, house); break;
     case Kind::SpoilHeap: SpoilHeap(d, block.size, made); break;
-    case Kind::PipeRack: PipeRack(d, block.size, made); break;
+    case Kind::PipeRack: PipeRack(d, block.size); break;
     case Kind::FlareStack: FlareStack(d, block.size, made); break;
     case Kind::Bund: Bund(d, block.size, made); break;
-    case Kind::Gantry: Gantry(d, block.size, made); break;
-    case Kind::SolarArray: SolarArray(d, block.size, made); break;
+    case Kind::Gantry: Gantry(d, block.size); break;
+    case Kind::SolarArray: SolarArray(d, block.size); break;
     case Kind::Dish: Dish(d, block.size, made); break;
-    case Kind::Fence: Fence(d, block.size, made); break;
+    case Kind::Fence: Fence(d, block.size); break;
     case Kind::WeatherStation: WeatherStation(d, block.size, made); break;
     default: break;
     }
