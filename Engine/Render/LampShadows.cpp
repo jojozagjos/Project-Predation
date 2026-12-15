@@ -13,7 +13,6 @@
 
 namespace pred
 {
-
 glm::vec3 LampFaceForward(int face)
 {
     switch (face)
@@ -29,7 +28,7 @@ glm::vec3 LampFaceForward(int face)
 
 glm::vec3 LampFaceUp(int face)
 {
-    // Anything not along the face itself; straight up for the four sideways faces.
+    // Anything not along the face itself
     switch (face)
     {
     case 2: return {0.0f, 0.0f, 1.0f};
@@ -40,8 +39,7 @@ glm::vec3 LampFaceUp(int face)
 
 namespace
 {
-
-// Whether a lamp's face -- a square pyramid out from it, a right angle across -- sees any of a ball at `from` the lamp.
+// Whether a lamp's face
 bool FaceSees(int face, const glm::vec3& from, float radius)
 {
     const glm::vec3 forward = LampFaceForward(face);
@@ -59,8 +57,7 @@ bool LampShadows::Init(bgfx::ProgramHandle depthProgram)
     {
         return false;
     }
-    // Half floats when the card can draw into them: a lamp reaches a few metres, which sixteen bits hold to a
-    // few millimetres, at half the memory of a full float.
+    // Half floats when the card can draw into them
     const auto renderable = [](bgfx::TextureFormat::Enum format)
     { return (bgfx::getCaps()->formats[format] & BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER) != 0; };
     const bgfx::TextureFormat::Enum format = renderable(bgfx::TextureFormat::R16F) ? bgfx::TextureFormat::R16F : bgfx::TextureFormat::R32F;
@@ -71,7 +68,7 @@ bool LampShadows::Init(bgfx::ProgramHandle depthProgram)
     }
     m_program = depthProgram;
     m_uRange = bgfx::createUniform("u_shadowRange", bgfx::UniformType::Vec4);
-    // Point sampled, clamped: see ShadowMap. The lookup keeps itself inside its own tile.
+    // Point sampled, clamped
     m_texture = bgfx::createTexture2D(kAtlasSize, kAtlasSize, false, 1, format,
                                       BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT |
                                           BGFX_SAMPLER_MIP_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
@@ -118,7 +115,7 @@ int LampShadows::SlotFor(uint32_t key) const
     for (size_t i = 0; i < m_slots.size(); ++i)
     {
         const Slot& slot = m_slots[i];
-        // Drawn in an earlier frame: this frame's views run after the picture has been drawn.
+        // Drawn in an earlier frame
         if (slot.key == key && slot.drawn && slot.drawnFrame < m_frame)
         {
             return static_cast<int>(i);
@@ -166,7 +163,7 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
     {
         return;
     }
-    // The lamps that could matter, nearest first.
+    // The lamps that could matter, nearest first
     std::vector<std::pair<float, const PunctualLight*>> wanted;
     for (const PunctualLight& light : lights)
     {
@@ -175,10 +172,7 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
             continue;
         }
         float away = glm::distance(light.position, focus) - light.range;
-        // Far enough out that a lamp across a big room keeps its shadow: at thirty metres the far end of a hall lost its
-        // shadows as you walked away from it -- and at seventy, down a long corridor (you, 2026-11-23; FIX 725). The nearest still
-        // come first, and there are only so many slots: those behind the eye after those as far off in front of it, so the slots go
-        // to the shadows that are seen -- the lamps behind took half of them, and the corridor ahead lost its shadows part way down.
+        // Far enough out that a lamp across a big room keeps its shadow
         if (away < 140.0f)
         {
             const bool behind = glm::dot(light.position - focus, forward) < -light.range;
@@ -191,8 +185,7 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
         wanted.resize(static_cast<size_t>(kSlots));
     }
 
-    // Those wanting drawing, the one drawn longest ago first: with more of them than a frame has views for, the nearest had every frame
-    // and the rest waited until whatever moved had stopped.
+    // Those wanting drawing, the one drawn longest ago first
     std::vector<std::pair<uint64_t, int>> waiting;
     for (const auto& [away, light] : wanted)
     {
@@ -206,7 +199,6 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
         }
         if (slot < 0)
         {
-            // An empty slot, or else the one used longest ago that is not wanted this frame.
             uint64_t oldest = UINT64_MAX;
             for (size_t i = 0; i < m_slots.size(); ++i)
             {
@@ -230,7 +222,7 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
         }
         Slot& chosen = m_slots[static_cast<size_t>(slot)];
         chosen.usedFrame = m_frame;
-        // A lamp that has moved or changed its reach is a different lamp.
+        // A lamp that has moved or changed its reach is a different lamp
         if (chosen.drawn && (glm::distance(chosen.position, light->position) > 0.01f || std::abs(chosen.range - light->range) > 0.01f))
         {
             chosen.drawn = false;
@@ -256,8 +248,7 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
             continue;
         }
         views += Draw(slot, static_cast<bgfx::ViewId>(firstView + views), scene, meshes);
-        // A lamp drawn for the first time is used from the next frame; one drawn again keeps being used,
-        // the new drawing replacing the old as it is made.
+        // A lamp drawn for the first time is used from the next frame
         if (!chosen.drawn)
         {
             chosen.drawnFrame = m_frame;
@@ -296,7 +287,7 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
         bgfx::setViewFrameBuffer(view, m_frameBuffer);
         bgfx::setViewRect(view, x, y, kTileSize, kTileSize);
         bgfx::setViewScissor(view, x, y, kTileSize, kTileSize);
-        // Zero is "as far as this lamp reaches": see fs_shadow.sc.
+        // Zero is "as far as this lamp reaches"
         bgfx::setViewClear(view, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x00000000, 1.0f, 0);
         bgfx::setViewTransform(view, glm::value_ptr(lookAt), glm::value_ptr(projection));
         bgfx::touch(view);
@@ -305,8 +296,7 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
     scene.ForEachShadowCaster(
         [&](Entity, const Transform& transform, const MeshRenderer& renderer)
         {
-            // The level only: what does not walk about or get picked up. And not the lamp's own fitting, which
-            // casts nothing.
+            // The level only
             if (!renderer.castsShadow || !renderer.levelGeometry || renderer.material.cutout)
             {
                 return;
@@ -317,7 +307,7 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
                 return;
             }
             const glm::mat4 model = transform.Matrix();
-            // Only what is within its reach, and into each face only what it can see.
+            // Only what is within its reach, and into each face only what it can see
             glm::vec3 centre = slot.position;
             float radius = farPlane;
             if (mesh->bounds.IsValid())
@@ -349,8 +339,7 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
                     bgfx::setVertexBuffer(0, mesh->vertexBuffer);
                 }
                 bgfx::setIndexBuffer(mesh->indexBuffer);
-                // Both sides: a lamp in the middle of a room sees the insides of its walls, and which way
-                // round each wall's triangles are wound is a question it has no business asking.
+                // Both sides
                 bgfx::setState(BGFX_STATE_WRITE_R | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
                 bgfx::submit(static_cast<bgfx::ViewId>(view), m_program);
             }

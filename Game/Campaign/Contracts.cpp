@@ -12,7 +12,6 @@ namespace Contracts
 {
 namespace
 {
-
 std::string Replace(std::string text, const std::string& key, const std::string& with)
 {
     for (size_t at = text.find(key); at != std::string::npos; at = text.find(key, at + with.size()))
@@ -173,7 +172,7 @@ int64_t Rules::Reward(const std::string& kind, float lightYearsFromHome, int ris
 Terms Draw(const Rules& rules, const std::function<float()>& dice, const std::string& kind, float lightYearsFromHome, int risk,
            const std::vector<std::string>& wants, bool lead, int standing)
 {
-    // (Every throw made whatever comes of the others: what one is does not hang on another.)
+    // Every throw made whatever comes of the others
     const float thingThrow = dice();
     const float whichThing = dice();
     const float bonusThrow = dice();
@@ -274,7 +273,7 @@ bool Accept(CampaignState& campaign, uint32_t id, const Rules& rules)
 
 CampaignState::Contract* OpenAt(CampaignState& campaign, uint64_t system, int body, int region)
 {
-    // (One taken on before one only offered, should there be both.)
+    // One taken on before one only offered, should there be both
     CampaignState::Contract* offered = nullptr;
     for (CampaignState::Contract& contract : campaign.contracts)
     {

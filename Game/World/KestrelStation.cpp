@@ -11,39 +11,33 @@
 
 namespace pred
 {
-
 namespace KestrelStation
 {
-
 namespace
 {
-
 constexpr float kG = ShipSpec::kFieldGround; // the ground
 constexpr float kDegrees = 57.2957795f;
 
-// Hangar Row's bay: the inside face of its port wall (a metre thick, out to -25), Shipworks' side as its starboard wall,
-// open ahead onto the apron, its back wall's inside face; how high its blast walls stand; the gate through the port wall.
+// Hangar Row's bay
 constexpr float kPortWall = -24.0f;
 constexpr float kWorksWall = 24.0f;
 constexpr float kBayOpen = -40.0f;
-constexpr float kBackWall = 50.0f; // (deep enough for the biggest ship's stern: ShipSpec::kLargestShip)
+constexpr float kBackWall = 50.0f; // Deep enough for the biggest ship's stern
 constexpr float kWallHigh = 9.0f;
 constexpr float kGateFrom = -16.0f;
 constexpr float kGateTo = 0.0f;
 constexpr float kGateHigh = 7.0f;
-// The street, along z: the pavement by the bay's wall (from here to the wall), the road, the far pavement (from here to the
-// buildings' fronts), and how far it runs, its kerbs this high. The walkway from the stair crosses it to Operations Hall.
+// The street, along z
 constexpr float kPavementEast = -28.0f;
 constexpr float kPavementWest = -45.0f;
 constexpr float kFacade = -49.0f;
 constexpr float kStreetNorth = -150.0f;
 constexpr float kStreetSouth = 100.0f;
 constexpr float kKerb = 0.15f;
-// Paint is laid this far over what it is on, and no two coats ever at the same height where they meet.
+// Paint is laid this far over what it is on, and no two coats ever at the same height where they meet
 constexpr float kPaint = 0.05f;
 
-// The station's colours: weathered concrete and painted steel, the old darker than the new; asphalt; amber sodium light and
-// the cooler white of floodlights; hazard yellow; CIRRA's orange.
+// The station's colours
 const glm::vec3 kConcrete{0.42f, 0.41f, 0.38f};
 const glm::vec3 kConcreteOld{0.31f, 0.30f, 0.28f};
 const glm::vec3 kPadColour{0.23f, 0.23f, 0.23f};
@@ -61,7 +55,7 @@ const glm::vec3 kFlood{0.92f, 0.95f, 1.0f};
 const glm::vec3 kWindow{1.0f, 0.86f, 0.62f};
 const glm::vec3 kGlass{0.12f, 0.16f, 0.18f};
 
-// A light-ish hash for small variations: which panel of concrete is a shade darker.
+// A light-ish hash for small variations
 float Shade(int a, int b)
 {
     uint32_t h = static_cast<uint32_t>(a) * 73856093u ^ static_cast<uint32_t>(b) * 19349663u;
@@ -71,7 +65,7 @@ float Shade(int a, int b)
     return static_cast<float>(h & 0xFFFFu) / 65535.0f;
 }
 
-// The street's lamp posts: where each stands and which way its arm reaches out over the road.
+// The street's lamp posts
 struct Post
 {
     glm::vec2 at;
@@ -83,7 +77,6 @@ std::vector<Post> StreetPosts()
     for (float z = kStreetNorth + 12.0f; z < kStreetSouth - 6.0f; z += 24.0f)
     {
         posts.push_back({{kPavementEast + 1.4f, z}, -1.8f});
-        // Not in front of Operations Hall's entrance, which has its canopy's light.
         if (std::abs(z + 12.0f + 2.0f) > 8.0f)
         {
             posts.push_back({{kPavementWest - 1.2f, z + 12.0f}, 1.8f});
@@ -92,20 +85,20 @@ std::vector<Post> StreetPosts()
     return posts;
 }
 
-// The floodlight masts at the bay's corners, and the apron's.
+// The floodlight masts at the bay's corners, and the apron's
 const glm::vec2 kBayMasts[] = {{-20.5f, -37.0f}, {20.5f, -37.0f}, {-12.0f, kBackWall - 1.4f}, {12.0f, kBackWall - 1.4f}};
 const glm::vec2 kApronMasts[] = {{-21.0f, -64.0f}, {20.0f, -100.0f}, {-15.0f, -130.0f}, {60.0f, -140.0f}};
-// Where pipes cross the street, carried on trestles.
+// Where pipes cross the street, carried on trestles
 const float kPipeBridges[] = {-22.0f, 14.0f};
 
-// A building as a block: its walls and roof, and a parapet round the top.
+// A building as a block
 void Block(PartBuilder& b, const glm::vec3& lo, const glm::vec3& hi, const glm::vec3& colour)
 {
     b.Box("building", lo, hi, colour, 0.85f);
     b.Parapet("building_parapet", {lo.x - 0.15f, hi.y - 0.1f, lo.z - 0.15f}, {hi.x + 0.15f, hi.y + 0.6f, hi.z + 0.15f}, 0.35f, colour * 0.82f);
 }
 
-// Lit windows, a row of them proud of a wall facing +x (at `x`) between z0 and z1: so wide, so far apart, so high.
+// Lit windows, a row of them proud of a wall facing +x (at `x`) between z0 and z1
 void WindowsX(PartBuilder& b, float x, float z0, float z1, float y0, float y1, float wide, float apart, float glow, float skipFrom = 1.0e9f,
               float skipTo = -1.0e9f)
 {
@@ -119,15 +112,13 @@ void WindowsX(PartBuilder& b, float x, float z0, float z1, float y0, float y1, f
     }
 }
 
-// --- Kestrel's pad --------------------------------------------------------------------------------------------------
+// Kestrel's pad
 
-// The pad the ship stands on (x0, z0, x1, z1), poured into the slab round it rather than laid on it: the bay's floor and on out of
-// its mouth across the apron, long enough for the biggest ship there will be (ShipSpec::kLargestShip; you, 2026-12-07).
+// The pad the ship stands on (x0, z0, x1, z1), poured into the slab round it
 constexpr glm::vec4 kPad{-17.0f, -72.0f, 17.0f, kBackWall - 1.0f};
 
 void Pad(PartBuilder& b)
 {
-    // Poured in four, its seams under the ship where nothing of the ship's own lies on them.
     for (const glm::vec2 x : {glm::vec2{kPad.x, 0.0f}, glm::vec2{0.0f, kPad.z}})
     {
         for (const glm::vec2 z : {glm::vec2{kPad.y, 2.0f}, glm::vec2{2.0f, kPad.w}})
@@ -141,7 +132,7 @@ void PadDressing(PartBuilder& b)
 {
     const float s = kSlabTop;
     const float paint = s + kPaint;
-    // A hazard border round the pad, its sides whole and its ends between them; and lamps sunk outside the border.
+    // A hazard border round the pad, its sides whole and its ends between them
     b.Box("pad_edge", {kPad.x - 0.45f, s, kPad.y - 0.45f}, {kPad.x + 0.45f, paint, kPad.w + 0.45f}, kHazard, 0.7f);
     b.Box("pad_edge", {kPad.z - 0.45f, s, kPad.y - 0.45f}, {kPad.z + 0.45f, paint, kPad.w + 0.45f}, kHazard, 0.7f);
     b.Box("pad_edge", {kPad.x + 0.45f, s, kPad.y - 0.45f}, {kPad.z - 0.45f, paint, kPad.y + 0.45f}, kHazard, 0.7f);
@@ -153,7 +144,7 @@ void PadDressing(PartBuilder& b)
             b.Box("fx_pad_lamp", {x - 0.2f, s, z - 0.2f}, {x + 0.2f, s + 0.1f, z + 0.2f}, kFlood, 0.3f, 0.0f, 3.0f);
         }
     }
-    // The supply's cable across to the ship.
+    // The supply's cable across to the ship
     b.Box("bay_cable", {-10.8f, s + 0.02f, 3.6f}, {-5.6f, s + 0.12f, 3.75f}, kSteelDark, 0.7f, 0.2f);
 }
 
@@ -189,11 +180,7 @@ std::vector<Lamp> PadMastLamps()
     return lamps;
 }
 
-// The station widened about the bay (you, 2026-12-07: "the pad needs to be wider for the ships"): it was laid out round a pad
-// 34 m across between walls 48 m apart; everything further than kWidenFrom from the bay's middle line is moved kWiden further out
-// to its own side -- the walls, the booth, the masts, the street and the town to port, Shipworks and beyond to starboard -- and
-// whatever crosses that line (the pad, the back wall, the slab, the fence, the walkway to the gate) is stretched across the gap.
-// Each box's two sides are moved apart, so it stays square; turned parts are only moved.
+// The station widened about the bay
 constexpr float kWidenFrom = 15.0f;
 constexpr float kWiden = 12.0f;
 
@@ -234,14 +221,11 @@ std::vector<Lamp> LampsAsLaidOut();
 
 } // namespace
 
-// --- What every field has ---------------------------------------------------------------------------------------------
-
 void Supply(PartBuilder& b)
 {
-    // The ground supply the ship is plugged into while it stands here.
+    // The ground supply the ship is plugged into while it stands here
     b.Box("bay_supply", {-12.6f, kSlabTop, 3.0f}, {-10.8f, kSlabTop + 1.1f, 4.6f}, kHazard * 0.85f, 0.6f, 0.3f);
 }
-
 
 void LampHeads(PartBuilder& b, const std::vector<Lamp>& lamps, bool lit)
 {
@@ -254,7 +238,7 @@ void LampHeads(PartBuilder& b, const std::vector<Lamp>& lamps, bool lit)
     }
 }
 
-// --- What is solid -------------------------------------------------------------------------------------------------
+// What is solid
 
 ModelAsset Solid()
 {
@@ -263,10 +247,7 @@ ModelAsset Solid()
     PartBuilder b{model};
     const float s = kSlabTop;
 
-    // The station's slab: everything inside the fence is concrete, poured in squares a shade apart -- and each square its
-    // own piece, so the lamps over it light the part under them. The bay's pad and the street's road are poured into it, not
-    // laid on it: a few centimetres of paint on concrete can be told apart close to, but a hundred metres off the picture's
-    // depth cannot tell which is in front, and they flicker.
+    // The station's slab
     const std::vector<glm::vec4> poured{kPad, {kPavementWest, kStreetNorth, kPavementEast, kStreetSouth}};
     for (int i = 0; i < 14; ++i)
     {
@@ -286,13 +267,12 @@ ModelAsset Solid()
         b.Box("road", {kPavementWest, kG, z}, {kPavementEast, s, z + 25.0f}, kAsphalt, 0.95f);
     }
 
-    // --- Hangar Row: the ship's bay -----------------------------------------------------------------------------------
-    // The port wall, the gate through it and the lintel over the gate; the back wall between it and Shipworks.
+    // Hangar Row
     b.Box("bay_wall", {kPortWall - 1.0f, s, kBayOpen}, {kPortWall, s + kWallHigh, kGateFrom}, kConcreteOld, 0.9f);
     b.Box("bay_wall", {kPortWall - 1.0f, s, kGateTo}, {kPortWall, s + kWallHigh, kBackWall + 1.0f}, kConcreteOld, 0.9f);
     b.Box("bay_lintel", {kPortWall - 1.0f, s + kGateHigh, kGateFrom}, {kPortWall, s + kWallHigh, kGateTo}, kConcreteOld, 0.9f);
     b.Box("bay_wall", {kPortWall, s, kBackWall}, {kWorksWall, s + kWallHigh, kBackWall + 1.0f}, kConcrete * 0.9f, 0.9f);
-    // Buttresses down the inside of the port wall and the back wall, the newer steel bolted onto the older concrete.
+    // Buttresses down the inside of the port wall and the back wall
     for (float z = kBayOpen + 4.0f; z < kBackWall - 9.0f; z += 8.0f)
     {
         if (z > kGateFrom - 2.0f && z < kGateTo + 2.0f)
@@ -305,9 +285,9 @@ ModelAsset Solid()
     {
         b.Box("bay_buttress", {x - 0.35f, s, kBackWall - 0.6f}, {x + 0.35f, s + kWallHigh - 0.4f, kBackWall}, kSteel, 0.6f, 0.5f);
     }
-    // The floodlight masts at its corners.
+    // The floodlight masts at its corners
     PadMasts(b);
-    // The control booth over the back corner to port, on legs, its windows on the pad; a ramp up to its door.
+    // The control booth over the back corner to port, on legs
     for (const float x : {-23.2f, -17.0f})
     {
         for (const float z : {kBackWall - 6.6f, kBackWall - 0.6f})
@@ -319,24 +299,20 @@ ModelAsset Solid()
     b.Box("booth_roof", {-23.75f, s + 8.35f, kBackWall - 7.35f}, {-16.25f, s + 8.65f, kBackWall}, kSteelDark, 0.6f, 0.4f);
     b.Box("booth_landing", {-21.0f, s + 4.8f, kBackWall - 8.6f}, {-19.0f, s + 5.0f, kBackWall - 7.2f}, kSteel, 0.6f, 0.6f);
     {
-        // From the floor ahead of it up to the landing: along z, its far end high.
+        // From the floor ahead of it up to the landing
         const float run = 12.0f;
         const float rise = 5.0f;
         const float length = std::sqrt(run * run + rise * rise);
         const glm::vec3 middle{-20.0f, s + rise * 0.5f - 0.1f, kBackWall - 8.6f - run * 0.5f};
         ModelPart& ramp = b.Box("booth_ramp", middle - glm::vec3(0.7f, 0.1f, length * 0.5f), middle + glm::vec3(0.7f, 0.1f, length * 0.5f), kSteel, 0.6f, 0.6f);
-        // Turned about x, its far end (towards +z) up.
+        // Turned about x, its far end (towards +z) up
         ramp.rotation = {-std::atan2(rise, run) * kDegrees, 0.0f, 0.0f};
     }
 
-    // --- The ground supply the ship is plugged into ------------------------------------------------------------------
     Supply(b);
 
-    // --- Shipworks: the great shed to starboard, its side the bay's starboard wall ---------------------------------------
     b.Box("shipworks", {kWorksWall, s, kBayOpen}, {78.0f, s + 20.0f, kBackWall + 1.0f}, kPanel * 0.85f, 0.75f, 0.2f);
 
-    // --- The street, through the gate --------------------------------------------------------------------------------
-    // The pavements either side of the road, a kerb high, in lengths so each is lit by its own lamps.
     for (float z = kStreetNorth; z < kStreetSouth - 0.01f; z += 25.0f)
     {
         b.Box("pavement", {kPavementEast, s, z}, {kPortWall - 1.0f, s + kKerb, z + 25.0f}, kConcrete * 0.86f, 0.9f);
@@ -346,7 +322,7 @@ ModelAsset Solid()
     {
         b.Box("street_post", {post.at.x - 0.13f, s, post.at.y - 0.13f}, {post.at.x + 0.13f, s + 8.8f, post.at.y + 0.13f}, kSteelDark, 0.5f, 0.7f);
     }
-    // Bollards at the kerb either side of the gate.
+    // Bollards at the kerb either side of the gate
     for (float z = kGateFrom - 9.0f; z <= kGateTo + 9.0f; z += 1.8f)
     {
         if (z > kGateFrom - 1.0f && z < kGateTo + 1.0f)
@@ -355,7 +331,7 @@ ModelAsset Solid()
         }
         b.Box("bollard", {kPavementEast + 0.25f, s, z - 0.15f}, {kPavementEast + 0.55f, s + 1.0f, z + 0.15f}, kHazard, 0.6f);
     }
-    // The trestles that carry pipes over the road.
+    // The trestles that carry pipes over the road
     for (const float z : kPipeBridges)
     {
         for (const float x : {kPavementEast + 1.0f, kPavementWest - 1.6f})
@@ -365,7 +341,7 @@ ModelAsset Solid()
         }
     }
 
-    // Operations Hall, facing the gate: ribbed concrete, its entrance set back under a canopy, silo towers along its roof.
+    // Operations Hall, facing the gate
     b.Box("ops", {-95.0f, s, -26.0f}, {kFacade - 2.0f, s + 16.0f, 22.0f}, kConcrete, 0.85f);
     b.Box("ops_front", {kFacade - 2.0f, s, -26.0f}, {kFacade, s + 16.0f, -9.0f}, kConcrete, 0.85f);
     b.Box("ops_front", {kFacade - 2.0f, s, 5.0f}, {kFacade, s + 16.0f, 22.0f}, kConcrete, 0.85f);
@@ -387,7 +363,7 @@ ModelAsset Solid()
     {
         b.Cylinder("ops_silo", {-82.0f, s + 20.4f, -18.0f + 14.0f * static_cast<float>(i)}, 6.5f, 9.0f, {0.0f, 0.0f, 0.0f}, kConcreteOld, 0.85f);
     }
-    // The Research Annex, to the north: a low block with modules added on top, one reaching out over the pavement on legs.
+    // The Research Annex, to the north
     b.Box("annex", {-80.0f, s, -68.0f}, {kFacade, s + 7.0f, -38.0f}, kPanel * 0.9f, 0.8f, 0.1f);
     b.Box("annex_module", {-76.0f, s + 6.9f, -64.0f}, {-56.0f, s + 12.0f, -44.0f}, kPanel * 0.75f, 0.8f, 0.2f);
     b.Box("annex_module", {-58.0f, s + 7.4f, -62.0f}, {kFacade + 2.0f, s + 11.4f, -50.0f}, kSteel, 0.7f, 0.4f);
@@ -395,20 +371,20 @@ ModelAsset Solid()
     {
         b.Box("annex_leg", {kFacade + 1.4f, s, z - 0.2f}, {kFacade + 1.8f, s + 7.4f, z + 0.2f}, kSteelDark, 0.5f, 0.7f);
     }
-    // Crew Services, to the south.
+    // Crew Services, to the south
     Block(b, {-82.0f, s, 30.0f}, {kFacade, s + 10.0f, 58.0f}, kPanel * 0.8f);
-    // The Navigation Relay closing the street's far end, its lattice mast beside it.
+    // The Navigation Relay closing the street's far end
     Block(b, {-62.0f, s, kStreetSouth}, {-27.0f, s + 8.0f, kStreetSouth + 16.0f}, kConcreteOld);
     for (const glm::vec2 leg : {glm::vec2{-72.0f, 96.0f}, glm::vec2{-66.0f, 96.0f}, glm::vec2{-72.0f, 102.0f}, glm::vec2{-66.0f, 102.0f}})
     {
         b.Box("relay_leg", {leg.x - 0.3f, s, leg.y - 0.3f}, {leg.x + 0.3f, s + 42.0f, leg.y + 0.3f}, kSteel, 0.5f, 0.7f);
     }
-    // The gatehouse where the street meets the fence, and its barrier's post.
+    // The gatehouse where the street meets the fence, and its barrier's post
     b.Box("gatehouse", {-53.0f, s, -147.0f}, {-49.5f, s + 3.0f, -143.0f}, kPanel * 0.8f, 0.7f, 0.2f);
     b.Box("gatehouse_roof", {-53.3f, s + 2.95f, -147.3f}, {-49.2f, s + 3.25f, -142.7f}, kSteelDark, 0.6f, 0.4f);
     b.Box("barrier_post", {kPavementWest - 0.6f, s, -145.3f}, {kPavementWest - 0.2f, s + 1.1f, -144.9f}, kHazard, 0.6f);
 
-    // --- Salvage Intake, out on the apron: the shed, its docks, and the containers waiting to be gone through ---------
+    // Salvage Intake, out on the apron
     Block(b, {30.0f, s, -112.0f}, {90.0f, s + 10.0f, -80.0f}, kPanel * 0.8f);
     b.Box("salvage_dock", {34.0f, s, -80.0f}, {86.0f, s + 1.3f, -74.0f}, kConcreteOld, 0.9f);
     const glm::vec3 boxes[] = {kRust, {0.18f, 0.32f, 0.36f}, kOrange * 0.8f, {0.32f, 0.33f, 0.30f}, {0.55f, 0.18f, 0.12f}};
@@ -422,7 +398,7 @@ ModelAsset Solid()
         for (int level = 0; level < high; ++level)
         {
             const float y = s + 2.62f * static_cast<float>(level);
-            // A freight container (Cargo): drawn, never solid itself, and a box as solid as it.
+            // A freight container (Cargo)
             Cargo::Place(b.model, Cargo::ShippingContainer(12.19f, boxes[(i + level * 2) % 5]), {x + 1.22f, y, z + 6.095f}, (i + level) % 2 == 0 ? 0.0f : 180.0f,
                          "fx_container_");
             b.Box("solid_container", {x, y, z}, {x + 2.44f, y + 2.59f, z + 12.19f}, boxes[(i + level * 2) % 5]);
@@ -438,7 +414,7 @@ ModelAsset Solid()
         b.Box("apron_mast", {at.x - 0.3f, s, at.y - 0.3f}, {at.x + 0.3f, s + 20.0f, at.y + 0.3f}, kSteelDark, 0.5f, 0.7f);
     }
 
-    // --- The tanks behind Shipworks, and the fence round it all --------------------------------------------------------
+    // The tanks behind Shipworks, and the fence round it all
     for (int i = 0; i < 3; ++i)
     {
         const glm::vec3 at{96.0f + 14.0f * static_cast<float>(i), s + 6.0f, 40.0f};
@@ -454,7 +430,6 @@ ModelAsset Solid()
         {
             const float b2 = std::min(a + 7.0f, to2);
             const glm::vec3 lo = alongX ? glm::vec3(a, s, fixed - 0.05f) : glm::vec3(fixed - 0.05f, s, a);
-            // The sides a hand lower than the ends, so where they meet at the corners their tops are not one on the other.
             const glm::vec3 hi = alongX ? glm::vec3(b2, s + 3.4f, fixed + 0.05f) : glm::vec3(fixed + 0.05f, s + 3.35f, b2);
             b.Box("fence", lo, hi, kSteelDark * 1.3f, 0.6f, 0.5f);
         }
@@ -463,7 +438,7 @@ ModelAsset Solid()
     return model;
 }
 
-// --- What is only looked at -----------------------------------------------------------------------------------------
+// What is only looked at
 
 ModelAsset Dressing()
 {
@@ -473,20 +448,14 @@ ModelAsset Dressing()
     const float s = kSlabTop;
     const float paint = s + kPaint;
 
-    // --- The bay's floor ------------------------------------------------------------------------------------------------
-    // The pad (poured in the slab: Solid) has a hazard border round it, its sides whole and its ends between them; lamps
-    // sunk outside the border; the walkway from the stair to the gate, broken where it
-    // crosses the border.
     PadDressing(b);
 
-    // --- The bay's walls ------------------------------------------------------------------------------------------------
-    // Copings along their tops, over their edges; grime along their feet and down from their tops.
     b.Box("coping", {kPortWall - 1.15f, s + kWallHigh - 0.05f, kBayOpen - 0.15f}, {kPortWall + 0.15f, s + kWallHigh + 0.3f, kBackWall + 1.15f}, kConcrete,
           0.85f);
     b.Box("coping", {kPortWall + 0.15f, s + kWallHigh - 0.05f, kBackWall - 0.15f}, {kWorksWall, s + kWallHigh + 0.3f, kBackWall + 1.15f}, kConcrete, 0.85f);
     for (const glm::vec2 run : {glm::vec2{kBayOpen, kGateFrom}, glm::vec2{kGateTo, kBackWall}})
     {
-        // Short of the wall's ends, so no end of them lies in the end of the wall.
+        // Short of the wall's ends
         b.Box("grime", {kPortWall - 0.05f, s, run.x + 0.05f}, {kPortWall + 0.05f, s + 1.4f, run.y - 0.05f}, kGrime, 0.95f);
         b.Box("grime", {kPortWall - 1.05f, s, run.x + 0.05f}, {kPortWall - 0.95f, s + 1.2f, run.y - 0.05f}, kGrime, 0.95f);
         for (float z = run.x + 3.0f; z < run.y - 1.0f; z += 7.0f)
@@ -496,7 +465,7 @@ ModelAsset Dressing()
         }
     }
     b.Box("grime", {kPortWall + 0.05f, s, kBackWall - 0.05f}, {kWorksWall, s + 1.3f, kBackWall + 0.05f}, kGrime, 0.95f);
-    // A gantry along the inside of the port wall, either side of the gate, on brackets; its rail; a ladder up to it.
+    // A gantry along the inside of the port wall, either side of the gate
     for (const glm::vec2 run : {glm::vec2{kBayOpen + 2.0f, kGateFrom - 1.0f}, glm::vec2{kGateTo + 1.0f, kBackWall - 9.0f}})
     {
         b.Box("gantry", {kPortWall + 0.6f, s + 5.6f, run.x}, {kPortWall + 2.0f, s + 5.8f, run.y}, kSteel, 0.6f, 0.6f);
@@ -508,30 +477,26 @@ ModelAsset Dressing()
         }
     }
     b.Box("ladder", {kPortWall + 0.7f, s, kBayOpen + 2.2f}, {kPortWall + 1.2f, s + 5.6f, kBayOpen + 2.35f}, kSteelDark, 0.6f, 0.6f);
-    // Conduits along the port wall's inside, high, and along the back wall low.
     for (const float y : {7.4f, 7.9f})
     {
         b.Box("conduit", {kPortWall - 0.05f, s + y, kBayOpen + 0.05f}, {kPortWall + 0.75f, s + y + 0.3f, kGateFrom}, kSteel * 1.2f, 0.4f, 0.8f);
         b.Box("conduit", {kPortWall - 0.05f, s + y, kGateTo}, {kPortWall + 0.75f, s + y + 0.3f, kBackWall - 8.0f}, kSteel * 1.2f, 0.4f, 0.8f);
     }
     b.Box("conduit", {-16.0f, s + 2.0f, kBackWall - 0.95f}, {kWorksWall, s + 2.5f, kBackWall - 0.6f}, kRust, 0.6f, 0.5f);
-    // The floodlights on the masts: a crossbar and two heads on each, and lamps over the gate and along the gantry.
+    // The floodlights on the masts
     LampHeads(b, LampsAsLaidOut());
     PadMastBars(b);
-    // The booth's windows on the pad, and its door.
+    // The booth's windows on the pad, and its door
     b.Box("fx_window", {-23.2f, s + 6.2f, kBackWall - 7.28f}, {-21.0f, s + 7.8f, kBackWall - 7.14f}, kWindow, 0.3f, 0.0f, 0.9f);
     b.Box("fx_window", {-19.0f, s + 6.2f, kBackWall - 7.28f}, {-16.8f, s + 7.8f, kBackWall - 7.14f}, kWindow, 0.3f, 0.0f, 0.9f);
     b.Box("booth_door", {-20.6f, s + 5.02f, kBackWall - 7.28f}, {-19.4f, s + 7.3f, kBackWall - 7.14f}, kSteelDark, 0.6f, 0.5f);
     for (const float x : {-20.75f, -19.25f})
     {
-        // A metre over the ramp's middle, as long as it is and at its slope.
+        // A metre over the ramp's middle, as long as it is and at its slope
         b.Box("booth_rail", {x - 0.04f, s + 3.35f, 20.4f - 6.5f}, {x + 0.04f, s + 3.45f, 20.4f + 6.5f}, kHazard, 0.6f, 0.3f).rotation = {
             -std::atan2(5.0f, 12.0f) * kDegrees, 0.0f, 0.0f};
     }
 
-    // --- Shipworks ------------------------------------------------------------------------------------------------------
-    // Its roof, its great door onto the apron with stripes along the foot, its hangar door onto the pad, lit windows high on
-    // its side, and the crane on its roof.
     b.Box("shipworks_roof", {kWorksWall - 0.3f, s + 19.95f, kBayOpen - 0.3f}, {78.3f, s + 20.8f, kBackWall + 1.3f}, kSteelDark, 0.6f, 0.4f);
     b.Box("shipworks_door", {32.0f, s, kBayOpen - 0.3f}, {71.0f, s + 17.0f, kBayOpen + 0.05f}, kSteel, 0.6f, 0.5f);
     for (float x = 33.0f; x < 70.0f; x += 4.0f)
@@ -553,15 +518,12 @@ ModelAsset Dressing()
     }
     b.Box("shipworks_crane", {30.0f, s + 20.8f, -4.0f}, {74.0f, s + 22.0f, -2.8f}, kOrange * 0.85f, 0.6f, 0.4f);
     b.Box("shipworks_crane_mast", {30.1f, s + 20.8f, -3.9f}, {31.1f, s + 27.8f, -2.9f}, kOrange * 0.85f, 0.6f, 0.4f);
-    // Pipes from the tanks into its back.
+    // Pipes from the tanks into its back
     for (const float y : {3.0f, 4.0f})
     {
         b.Cylinder("pipe", {84.5f, s + y, 40.0f}, 0.5f, 13.0f, {0.0f, 0.0f, 90.0f}, kSteel * 1.1f, 0.4f, 0.8f);
     }
 
-    // --- The street -----------------------------------------------------------------------------------------------------
-    // The road (poured in the slab: Solid): its centre line dashed, its edges lined, both broken for the crossing from the gate to Operations
-    // Hall, which is striped.
     const float middle = (kPavementWest + kPavementEast) * 0.5f;
     for (float z = kStreetNorth + 2.0f; z < kStreetSouth - 3.0f; z += 8.0f)
     {
@@ -580,14 +542,13 @@ ModelAsset Dressing()
     {
         b.Box("crossing", {x, s, kCrossFrom}, {x + 0.55f, paint, kCrossTo}, kWhitePaint, 0.7f);
     }
-    // The lamp posts' arms, out over the road (their heads are among the lamps).
+    // The lamp posts' arms, out over the road
     for (const Post& post : StreetPosts())
     {
         const float x0 = std::min(post.at.x, post.at.x + post.reach);
         const float x1 = std::max(post.at.x, post.at.x + post.reach);
         b.Box("street_arm", {x0 - 0.06f, s + 8.6f, post.at.y - 0.06f}, {x1 + 0.06f, s + 8.75f, post.at.y + 0.06f}, kSteelDark, 0.5f, 0.7f);
     }
-    // Pipes over the road on the trestles, into the bay's wall one side and the buildings the other.
     for (const float z : kPipeBridges)
     {
         b.Box("trestle_beam", {kPavementWest - 1.8f, s + 8.0f, z - 0.7f}, {kPavementEast + 1.2f, s + 8.35f, z + 0.7f}, kSteel, 0.5f, 0.7f);
@@ -597,9 +558,6 @@ ModelAsset Dressing()
         b.Cylinder("street_pipe", {centre, s + 8.65f, z + 0.35f}, 0.5f, length, {0.0f, 0.0f, 90.0f}, kRust, 0.6f, 0.5f);
     }
 
-    // --- Operations Hall --------------------------------------------------------------------------------------------------
-    // Windows in bands across its front between the ribs; the lobby's glass doors at the back of the entrance, framed; the
-    // canopy over it with its light; a darker plinth along its foot; plant on its roof.
     for (const float y : {9.4f, 13.4f})
     {
         WindowsX(b, kFacade, -23.4f, 21.0f, s + y, s + y + 1.2f, 2.8f, 4.0f, 0.75f, -9.5f, 5.5f);
@@ -626,7 +584,7 @@ ModelAsset Dressing()
         b.Box("ops_pipe", {kFacade - 0.05f, s, z - 0.25f}, {kFacade + 0.45f, s + 15.8f, z + 0.25f}, kSteel * 1.1f, 0.4f, 0.8f);
     }
 
-    // --- The Annex, Crew Services and the Relay ------------------------------------------------------------------------
+    // The Annex, Crew Services and the Relay
     WindowsX(b, kFacade, -67.0f, -39.0f, s + 3.0f, s + 4.2f, 2.4f, 3.2f, 0.85f, -56.0f, -51.0f);
     b.Box("fx_door", {kFacade - 0.05f, s, -55.0f}, {kFacade + 0.08f, s + 2.6f, -52.0f}, kWindow * 0.6f, 0.3f, 0.0f, 0.8f);
     WindowsX(b, kFacade + 2.0f, -61.0f, -51.0f, s + 8.6f, s + 10.2f, 2.0f, 2.6f, 0.9f);
@@ -655,10 +613,10 @@ ModelAsset Dressing()
     }
     b.Cylinder("relay_dish", {-69.0f, s + 39.0f, 94.0f}, 9.0f, 0.4f, {60.0f, 0.0f, 0.0f}, kPanel, 0.4f, 0.3f);
     b.Box("fx_relay_light", {-69.3f, s + 42.0f, 98.7f}, {-68.7f, s + 42.6f, 99.3f}, {1.0f, 0.12f, 0.08f}, 0.3f, 0.0f, 6.0f);
-    // The barrier arm at the gatehouse.
+    // The barrier arm at the gatehouse
     b.Box("barrier_arm", {kPavementWest - 0.4f, s + 0.9f, -145.2f}, {kPavementEast, s + 1.05f, -145.0f}, kHazard, 0.6f);
 
-    // --- Salvage Intake: its doors over the dock, the gantry crane over the containers ---------------------------------
+    // Salvage Intake
     for (int i = 0; i < 4; ++i)
     {
         const float x = 36.0f + 13.0f * static_cast<float>(i);
@@ -671,7 +629,7 @@ ModelAsset Dressing()
     }
     b.Box("crane_bridge", {95.5f, s + 15.0f, -90.0f}, {137.5f, s + 16.0f, -88.5f}, kOrange * 0.9f, 0.6f, 0.4f);
     b.Box("crane_hoist", {114.0f, s + 9.0f, -89.6f}, {115.4f, s + 15.0f, -88.9f}, kSteelDark, 0.5f, 0.6f);
-    // The apron's taxi line from the bay out past Salvage Intake.
+    // The apron's taxi line from the bay out past Salvage Intake
     b.Box("apron_line", {-0.2f, s, -150.0f}, {0.2f, paint, kPad.y - 1.2f}, kHazard * 0.9f, 0.7f);
     Widen(model);
     return model;
@@ -679,8 +637,7 @@ ModelAsset Dressing()
 
 void Footprint(glm::vec4& slab, std::vector<glm::vec4>& levelled, std::vector<SitePlan::Road>& roads)
 {
-    // The fence's square (Solid), a little room round it; the street on out of the gate as a gravel road, wandering off
-    // into the land ahead of the station.
+    // The fence's square (Solid), a little room round it
     levelled = {{-142.0f, -162.0f, 142.0f, 122.0f}};
     slab = {-150.0f, -170.0f, 150.0f, 130.0f};
     const float gate = (kPavementWest + kPavementEast) * 0.5f;
@@ -699,7 +656,7 @@ void Footprint(glm::vec4& slab, std::vector<glm::vec4>& levelled, std::vector<Si
     }
 }
 
-// --- Its lamps -------------------------------------------------------------------------------------------------------
+// Its lamps
 
 std::vector<Lamp> Lamps()
 {
@@ -713,46 +670,45 @@ std::vector<Lamp> Lamps()
 
 namespace
 {
-
 std::vector<Lamp> LampsAsLaidOut()
 {
     const float s = kSlabTop;
-    // The bay's masts, two heads each, on the pad.
+    // The bay's masts, two heads each, on the pad
     std::vector<Lamp> lamps = PadMastLamps();
-    // Along the gantry on the port wall, down onto the floor by it.
+    // Along the gantry on the port wall, down onto the floor by it
     for (const float z : {-30.0f, 10.0f, 22.0f, kBackWall - 12.0f})
     {
         const glm::vec3 at{kPortWall + 1.2f, s + 7.0f, z};
         lamps.push_back({at, glm::normalize(glm::vec3(1.0f, -1.6f, 0.0f)), kFlood, 80.0f, 26.0f, 50.0f, 90.0f});
     }
-    // Over the gate, inside and out.
+    // Over the gate, inside and out
     for (const float x : {kPortWall + 0.4f, kPortWall - 1.4f})
     {
         lamps.push_back({{x, s + 6.6f, (kGateFrom + kGateTo) * 0.5f}, {0.0f, -1.0f, 0.0f}, kSodium, 30.0f, 16.0f, 70.0f, 120.0f});
     }
-    // Over Shipworks' hangar door.
+    // Over Shipworks' hangar door
     for (const float z : {-18.0f, 8.0f})
     {
         const glm::vec3 at{kWorksWall - 0.8f, s + 15.6f, z};
         lamps.push_back({at, glm::normalize(glm::vec3(-1.0f, -1.4f, 0.0f)), kFlood, 60.0f, 30.0f, 45.0f, 85.0f});
     }
-    // The street's lamps, at the ends of their arms.
+    // The street's lamps, at the ends of their arms
     for (const Post& post : StreetPosts())
     {
         lamps.push_back({{post.at.x + post.reach, s + 8.45f, post.at.y}, {0.0f, -1.0f, 0.0f}, kSodium, 42.0f, 20.0f, 70.0f, 120.0f});
     }
-    // Operations Hall's canopy; the other doors' lamps.
+    // Operations Hall's canopy
     lamps.push_back({{kPavementWest - 1.4f, s + 5.4f, -2.0f}, {0.0f, -1.0f, 0.0f}, kSodium, 26.0f, 13.0f, 90.0f, 150.0f});
     lamps.push_back({{kFacade + 0.6f, s + 3.0f, 42.0f}, glm::normalize(glm::vec3(1.0f, -1.2f, 0.0f)), kSodium, 14.0f, 10.0f, 80.0f, 140.0f});
     lamps.push_back({{kFacade + 0.6f, s + 3.2f, -53.5f}, glm::normalize(glm::vec3(1.0f, -1.2f, 0.0f)), kSodium, 14.0f, 10.0f, 80.0f, 140.0f});
     lamps.push_back({{-45.5f, s + 3.4f, kStreetSouth - 0.6f}, glm::normalize(glm::vec3(0.0f, -1.2f, -1.0f)), kSodium, 14.0f, 10.0f, 80.0f, 140.0f});
-    // Over Salvage Intake's docks.
+    // Over Salvage Intake's docks
     for (int i = 0; i < 4; ++i)
     {
         const float x = 40.5f + 13.0f * static_cast<float>(i);
         lamps.push_back({{x, s + 7.9f, -79.4f}, glm::normalize(glm::vec3(0.0f, -1.0f, 0.6f)), kSodium, 34.0f, 18.0f, 70.0f, 120.0f});
     }
-    // The apron's masts.
+    // The apron's masts
     for (const glm::vec2 at : kApronMasts)
     {
         lamps.push_back({{at.x, s + 19.8f, at.y}, {0.0f, -1.0f, 0.0f}, kFlood, 320.0f, 55.0f, 80.0f, 130.0f});
@@ -762,13 +718,11 @@ std::vector<Lamp> LampsAsLaidOut()
 
 } // namespace
 
-// --- Signs -----------------------------------------------------------------------------------------------------------
-
 std::vector<Sign> Signs(bool named)
 {
     const float s = kSlabTop;
     std::vector<Sign> signs;
-    // Over Operations Hall's entrance, facing the street (+x): the mark over the canopy, the station's name above it.
+    // Over Operations Hall's entrance, facing the street (+x)
     signs.push_back({"logo_ops", {}, {kFacade + 0.12f, s + 7.7f, -2.0f}, 90.0f, 11.0f, 2.8f, Sign::Style::Logo});
     if (named)
     {
@@ -782,7 +736,7 @@ std::vector<Sign> Signs(bool named)
     signs.push_back({"shipworks", {"SHIPWORKS"}, {51.5f, s + 18.4f, kBayOpen - 0.35f}, 180.0f, 16.0f, 2.2f, Sign::Style::Painted});
     signs.push_back({"logo_shipworks", {}, {kWorksWall - 0.35f, s + 17.3f, -5.0f}, -90.0f, 8.0f, 2.0f, Sign::Style::Logo});
     signs.push_back({"shipworks_side", {"SHIPWORKS"}, {kWorksWall - 0.35f, s + 15.9f, -5.0f}, -90.0f, 9.0f, 1.1f, Sign::Style::Lit});
-    // Hangar Row: on the bay's walls, inside by the gate and outside on the street, and the bay's number on its pad.
+    // Hangar Row
     signs.push_back({"row_inside", {"HANGAR ROW", "BAY 02"}, {kPortWall + 0.05f, s + 3.6f, 8.0f}, 90.0f, 4.4f, 1.8f, Sign::Style::Painted});
     signs.push_back({"row_street", {"HANGAR ROW", "BAY 02"}, {kPortWall - 1.05f, s + 4.2f, 8.0f}, -90.0f, 5.2f, 2.1f, Sign::Style::Painted});
     signs.push_back({"bay_number", {"02"}, {0.0f, s + kPaint + 0.01f, -24.0f}, 180.0f, 8.0f, 5.0f, Sign::Style::Floor});
@@ -796,7 +750,7 @@ std::vector<Sign> Signs(bool named)
 
 void DrawLogo(ScreenCanvas& canvas, float x, float y, float width, float height, Rgb letters, Rgb bar)
 {
-    // Five squared letters, as the mark has them: C, I, R, R and an A with no crossbar, the orange bar low inside it.
+    // Five squared letters, as the mark has them
     const float h = height;
     const float t = h * 0.17f;            // a stroke
     const float w = h * 0.86f;            // a letter's width
@@ -820,15 +774,14 @@ void DrawLogo(ScreenCanvas& canvas, float x, float y, float width, float height,
         canvas.Dot(x0 + r, y1 - r, r, letters);
         canvas.Dot(x1 - r, y1 - r, r, letters);
     };
-    // C: a rounded bar down the left, bars across the top and bottom.
+    // C: a rounded bar down the left, bars across the top and bottom
     rounded(cx, top, cx + tt * 1.6f, bottom);
     canvas.Fill(cx + tt, top, cx + ww, top + tt, letters);
     canvas.Fill(cx + tt, bottom - tt, cx + ww, bottom, letters);
     cx += ww + gg;
-    // I.
     canvas.Fill(cx, top, cx + tt, bottom, letters);
     cx += tt + gg;
-    // R, twice: the stem, the bowl (top, right side, middle), and the leg down to the right.
+    // R, twice: the stem, the bowl (top, right side, middle)
     for (int i = 0; i < 2; ++i)
     {
         const float mid = top + hh * 0.56f;
@@ -840,7 +793,7 @@ void DrawLogo(ScreenCanvas& canvas, float x, float y, float width, float height,
                         letters);
         cx += ww + gg;
     }
-    // A: two legs meeting at the top; the orange bar between them, low, cut to their slope.
+    // A: two legs meeting at the top
     const float aw = ww * 1.25f;
     const glm::vec2 apex{cx + aw * 0.5f, top};
     canvas.FillQuad({apex.x - tt * 0.6f, apex.y}, {apex.x + tt * 0.6f, apex.y}, {cx + tt * 1.3f, bottom}, {cx, bottom}, letters);
@@ -869,7 +822,7 @@ void Draw(ScreenCanvas& canvas, const Sign& sign)
     }
     const bool painted = sign.style == Sign::Style::Painted;
     const bool floor = sign.style == Sign::Style::Floor;
-    // Painted on the floor: worn white on the pad's dark, nothing round it.
+    // Painted on the floor
     canvas.Clear(painted ? Rgb{148, 146, 140} : floor ? Rgb{132, 132, 132} : Rgb{18, 20, 22});
     const Rgb ink = painted ? Rgb{34, 34, 34} : floor ? Rgb{236, 236, 226} : light;
     if (!painted && !floor)
@@ -877,7 +830,7 @@ void Draw(ScreenCanvas& canvas, const Sign& sign)
         canvas.Box(3.0f, 3.0f, static_cast<float>(canvas.width - 4), static_cast<float>(canvas.height - 4), {80, 78, 70});
         canvas.Fill(6.0f, static_cast<float>(canvas.height) - 12.0f, 46.0f, static_cast<float>(canvas.height) - 8.0f, orange);
     }
-    // As big as fits: the widest line across, the lines down.
+    // As big as fits
     const int lines = static_cast<int>(sign.lines.size());
     if (lines == 0)
     {
@@ -903,7 +856,7 @@ void Draw(ScreenCanvas& canvas, const Sign& sign)
 
 glm::vec3 Spawn(int player)
 {
-    // On the walkway beside the stair's foot, two by two, looking at the ship.
+    // On the walkway beside the stair's foot, two by two, looking at the ship
     const float x = -11.0f - static_cast<float>((player / 2) % 4) * 1.2f;
     const float z = (kCrossFrom + kCrossTo) * 0.5f + (static_cast<float>(player % 2) - 0.5f) * 1.1f;
     return ShipMap::ToWorld({x, kSlabTop + 0.1f, z});
@@ -911,7 +864,7 @@ glm::vec3 Spawn(int player)
 
 float SpawnYaw()
 {
-    // Facing +x, at the ship.
+    // Facing +x, at the ship
     return 1.5707963f;
 }
 

@@ -1,7 +1,4 @@
-// A facility's plant got running as a chain, not a switch (Phase 6): fuel carried from where it is kept and poured into its generator's
-// tank at its filler, its pump primed by hand stroke by stroke, its valves set to the line-up on their plate -- in any order, each in a
-// room of its own -- and then the start at its console, which does nothing until all three are done. The host works it and says how it
-// stands with the mission (MissionState::plant, primed, valves); the fuel can poured leaves its carrier's hands (SpendItem).
+// A facility's plant got running as a chain
 
 #include "Game/PredationGame.h"
 
@@ -9,7 +6,6 @@
 
 namespace pred
 {
-
 bool PredationGame::PerformPlantInteraction(int control, uint8_t player)
 {
     const bool carrying = control == MissionRules::kFillerPour && Carries(player, m_fuelItem);
@@ -25,7 +21,7 @@ bool PredationGame::PerformPlantInteraction(int control, uint8_t player)
     }
     else if (control == MissionRules::kFillerPour && worked == MissionRules::Worked::Opened)
     {
-        // (A station's scrubber: its spent cartridge drawn out of its slot, and dropped.)
+        // A station's scrubber
         ShareSound("World/crate_open", m_missionPlan.filler, 0.6f);
         MakeNoise(NoiseKind::Item, m_missionPlan.filler, 8.0f, player);
         PRED_LOG_INFO(Gameplay, "Player {} pulled the scrubber's spent cartridge", player);
@@ -40,7 +36,7 @@ bool PredationGame::PerformPlantInteraction(int control, uint8_t player)
     }
     else if (control == MissionRules::kPumpLever)
     {
-        // A stroke: heard about the place -- the last one, the pump taking up, more so.
+        // A stroke: heard about the place
         ShareSound("World/crate_close", m_missionPlan.pump, 0.55f);
         MakeNoise(NoiseKind::Item, m_missionPlan.pump, 14.0f, player);
         if (worked == MissionRules::Worked::Done)

@@ -5,9 +5,7 @@
 
 namespace pred
 {
-
-// Wall-clock frame timer. Tick() returns the seconds elapsed since the previous
-// Tick(), clamped so a debugger pause or hitch cannot produce a giant step.
+// Wall-clock frame timer
 class FrameClock
 {
 public:
@@ -32,7 +30,7 @@ private:
     double m_lastDelta = 0.0;
 };
 
-// Accumulates variable frame time into fixed simulation steps.
+// Accumulates variable frame time into fixed simulation steps
 class FixedStepAccumulator
 {
 public:
@@ -44,8 +42,7 @@ public:
     void SetStep(double stepSeconds) { m_step = stepSeconds; }
     double Step() const { return m_step; }
 
-    // Adds frame time and returns how many fixed steps to run. If more than
-    // maxStepsPerFrame would be needed the remainder is dropped (spiral of death guard).
+    // Adds frame time and returns how many fixed steps to run
     int Accumulate(double frameDt)
     {
         m_accumulator += frameDt;
@@ -64,7 +61,7 @@ public:
         return steps;
     }
 
-    // Interpolation factor between the previous and current fixed state, 0..1.
+    // Interpolation factor between the previous and current fixed state, 0..1
     double Alpha() const { return m_step > 0.0 ? m_accumulator / m_step : 0.0; }
     bool DroppedTimeLastFrame() const { return m_droppedTime; }
 

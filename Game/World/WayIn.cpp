@@ -10,33 +10,28 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr float kHalfPi = glm::half_pi<float>();
 const glm::quat kStill{1.0f, 0.0f, 0.0f, 0.0f};
 
-// --- How things move ------------------------------------------------------------------------------------------------------------------
+// How things move
 
-// How far through the span from `a` to `b` this moment is.
 float Span(float t, float a, float b)
 {
     return std::clamp((t - a) / (b - a), 0.0f, 1.0f);
 }
 
-// Starting and stopping gently, as a driven thing does.
 float Driven(float t, float a, float b)
 {
     const float u = Span(t, a, b);
     return u * u * (3.0f - 2.0f * u);
 }
 
-// How far it is being shut rather than opened (WayIn::At), while a piece is asked where it is.
+// How far it is being shut
 float g_shutting = 0.0f;
 
-// Let go of: slow, then fast, stopped dead and bounced back a little once, `back` of the way. Drawn up again it is driven: gently off and
-// gently home (you, 2026-12-13: shutting, the landing's bounce was played backwards).
+// Let go of: slow, then fast, stopped dead and bounced back a little once, `back` of the way
 float Dropped(float t, float a, float b, float back = 0.04f)
 {
     const float u = Span(t, a, b);
@@ -48,7 +43,7 @@ float Dropped(float t, float a, float b, float back = 0.04f)
 
 glm::quat AboutX(float angle)
 {
-    return glm::angleAxis(angle, glm::vec3(1.0f, 0.0f, 0.0f)); // (more than nothing: the way down, +z, dips)
+    return glm::angleAxis(angle, glm::vec3(1.0f, 0.0f, 0.0f)); // More than nothing
 }
 
 glm::quat AboutZ(float angle)
@@ -66,13 +61,11 @@ CinePose Moved(const glm::vec3& by)
     return {by, kStill};
 }
 
-// `inner`, carried by `outer`.
+// `inner`, carried by `outer`
 CinePose operator*(const CinePose& outer, const CinePose& inner)
 {
     return {outer.position + outer.rotation * inner.position, outer.rotation * inner.rotation};
 }
-
-// --- What it is made of ---------------------------------------------------------------------------------------------------------------
 
 const glm::vec3 kSteel{0.15f, 0.16f, 0.17f};
 const glm::vec3 kBare{0.42f, 0.43f, 0.44f};
@@ -141,7 +134,7 @@ struct Made
         return Finished(std::move(part), finish);
     }
 
-    // A bar from one point to another, square: `wide` across (x), `thick` through.
+    // A bar from one point to another, square
     ModelPart& Bar(const char* name, const glm::vec3& a, const glm::vec3& b, float wide, float thick, Finish finish) const
     {
         const glm::vec3 along = b - a;
@@ -154,7 +147,7 @@ struct Made
         return Finished(std::move(part), finish);
     }
 
-    // Round, about an axis: across (x), up (y) or along (z).
+    // Round, about an axis
     ModelPart& Round(const char* name, const glm::vec3& centre, float radius, float length, char axis, Finish finish) const
     {
         ModelPart part;
@@ -166,7 +159,7 @@ struct Made
         return Finished(std::move(part), finish);
     }
 
-    // An outline along and up (z, y; convex, going round so that the way down comes first) as thick as from x0 to x1.
+    // An outline along and up as thick as from x0 to x1
     ModelPart& Plate(const char* name, const std::vector<glm::vec2>& outline, float x0, float x1, Finish finish) const
     {
         ModelPart part;
@@ -227,7 +220,7 @@ struct Maker
     WayIn& way;
     glm::vec3 paint;
 
-    // A new piece, where it is as it opens. (The model is filled in through what comes back, before the next is asked for.)
+    // A new piece, where it is as it opens
     Made Piece(const char* name, std::function<CinePose(float)> at) const
     {
         WayIn::Piece& piece = way.pieces.emplace_back();
@@ -243,7 +236,6 @@ struct Maker
 
     void Solid(const glm::vec3& lo, const glm::vec3& hi) const { way.pieces.back().solids.push_back(SolidBox(lo, hi)); }
 
-    // A light of its own, on whatever moves so; `from` when it comes on.
     void Light(const glm::vec3& lo, const glm::vec3& hi, const glm::vec3& colour, std::function<CinePose(float)> at,
                std::function<bool(float, bool, float)> lit) const
     {
@@ -267,7 +259,7 @@ struct Maker
         way.cues.push_back({open, sound, at, gain, pitch});
     }
 
-    // The hole's sides under the floor, down to the belly, and its hinge end.
+    // The hole's sides under the floor, down to the belly, and its hinge end
     void Lining(const ShipLayout::Ramp& ramp, float deep) const
     {
         const Made made = Fixed("way_lining");
@@ -280,15 +272,13 @@ struct Maker
     }
 };
 
-// =========================================================================================================================================
 // A stair folded in two (the Lantern)
-// =========================================================================================================================================
 void Fold(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float deep)
 {
     WayIn& way = make.way;
     way.seconds = 3.0f;
     const float half = ramp.width * 0.5f;
-    // The steps, as they stand: each a rise down and a run on from the last, from the sill's edge.
+    // The steps, as they stand
     const int steps = static_cast<int>(std::ceil(-ground / 0.23f));
     const int joint = (steps + 1) / 2; // the upper half's
     const float rise = -ground / static_cast<float>(steps);
@@ -304,7 +294,7 @@ void Fold(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float d
     const float heelZ = kSill + (-foot - tall) / std::tan(slope);
     way.reach = footZ;
 
-    // The belly's door aside; the lower half out from under the upper and over; the whole swung down to the ground.
+    // The belly's door aside
     const auto swing = [pivot, slope](float t) { return Turned(pivot, AboutX(-slope * (1.0f - Dropped(t, 0.46f, 0.8f, 0.025f)))); };
     const auto unfold = [swing, knee](float t) { return swing(t) * Turned(knee, AboutX(glm::pi<float>() * (1.0f - Driven(t, 0.24f, 0.64f)))); };
     constexpr float kStowed = 0.88f;
@@ -314,14 +304,13 @@ void Fold(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float d
 
     make.Lining(ramp, deep);
     {
-        // The sill the stair hangs from: the floor's edge, its hinge under it.
         const Made made = make.Fixed("way_sill");
         made.Box("way_sill_deck", {-half + 0.003f, -0.05f, 0.005f}, {half - 0.003f, -0.002f, kSill}, Finish::Deck);
         made.Box("way_sill_edge", {-half + 0.02f, -0.045f, kSill}, {half - 0.02f, -0.004f, kSill + 0.012f}, Finish::Hazard);
         made.Round("way_hinge", {0.0f, pivot.y, pivot.z}, 0.05f, ramp.width - 0.06f, 'x', Finish::Bare);
         make.Solid({-half, -0.3f, 0.0f}, {half, 0.0f, kSill});
     }
-    // The floor over it, in two leaves hinged along its sides: up, the guards either side of the hole; a rail up out of each.
+    // The floor over it, in two leaves hinged along its sides
     for (const float side : {-1.0f, 1.0f})
     {
         const glm::vec3 hinge{side * 0.582f, -0.02f, 0.0f};
@@ -330,7 +319,7 @@ void Fold(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float d
         const float z1 = ramp.length - 0.02f;
         const Made made = make.Piece("way_leaf", leaf);
         made.Box("way_leaf_deck", {side * 0.564f, -0.02f, z0}, {side * 0.598f, 0.515f, z1}, Finish::Deck);
-        make.Solid({side * 0.555f, -0.02f, z0}, {side * 0.602f, 0.585f, z1}); // (to the other leaf's, shut)
+        make.Solid({side * 0.555f, -0.02f, z0}, {side * 0.602f, 0.585f, z1}); // To the other leaf's, shut
         const auto guard = [leaf](float t) { return leaf(t) * Moved({0.0f, -0.41f * (1.0f - Driven(t, 0.2f, 0.32f)), 0.0f}); };
         const Made rail = make.Piece("way_guard", guard);
         rail.Box("way_guard_rail", {side * 0.566f, 0.93f, z0}, {side * 0.596f, 0.965f, z1}, Finish::Hazard);
@@ -342,7 +331,6 @@ void Fold(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float d
         make.Solid({side * 0.566f, 0.5f, z0}, {side * 0.596f, 0.965f, z1});
     }
     {
-        // The belly's door, hinged down one side (away from its control) and folded in two as it goes, so it hangs no lower than half.
         const glm::vec3 hinge{half + 0.018f, -deep - 0.018f, 0.0f};
         const glm::vec3 fold{0.0f, -deep, 0.0f};
         const auto near = [hinge](float t) { return Turned(hinge, AboutZ(1.78f * Driven(t, 0.06f, 0.28f))); };
@@ -359,7 +347,7 @@ void Fold(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float d
             }
         }
     }
-    // Both halves: a stringer down each side, the foot of the lower cut level to stand on the ground, and the treads between them.
+    // Both halves
     for (int section = 0; section < 2; ++section)
     {
         const bool upper = section == 0;
@@ -389,7 +377,7 @@ void Fold(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float d
             make.Solid({-0.505f, nose.y - 0.15f, nose.z - kRun - 0.015f}, {0.505f, nose.y, nose.z});
         }
     }
-    // Its hand rails: up out of beside the stringers, then run on down to its foot.
+    // Its hand rails
     const glm::vec3 up{0.0f, 0.85f, 0.0f};
     {
         const Made made = make.Piece("way_rails", rails);
@@ -427,32 +415,27 @@ void Fold(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float d
     make.Cue(0.985f, "World/breaker", end, 0.5f, 1.3f);
 }
 
-// =========================================================================================================================================
 // A ladder whose treads stay level (the Galloway Star)
-// =========================================================================================================================================
 void Level(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float deep)
 {
-    // Shut, its treads lie edge to edge between two stringers: the floor. It comes down on a pair of rams in one piece, a slab; landed, the
-    // treads let go of it one after another from the top down, each dropping level about its pin, its light coming on, and the rails
-    // swing up out of beside the stringers (you, 2026-12-14: "its animation isn't as cool as the lanterns").
+    // Shut, its treads lie edge to edge between two stringers
     WayIn& way = make.way;
     way.seconds = 3.6f;
     const float half = ramp.width * 0.5f;
-    constexpr float kEnd = 0.22f;   // the floor's strip across the hole's far end, which stays
-    constexpr float kPins = 0.12f;  // how far from its own back edge each tread is pinned
+    constexpr float kEnd = 0.22f;
+    constexpr float kPins = 0.12f;
     constexpr float kPinY = -0.08f; // how far under the floor's top
     const int treads = static_cast<int>(std::ceil(-ground / 0.25f));
     const float each = (ramp.length - kEnd) / static_cast<float>(treads);
     const float far = each * static_cast<float>(treads - 1) + kPins; // the last one's pin
-    const float slope = std::asin(-ground / (far + each)); // (the last of them one step up from the ground)
+    const float slope = std::asin(-ground / (far + each)); // The last of them one step up from the ground
     const float wide = half - 0.075f;
     const auto down = [slope](float t)
     {
-        // Cracked open, held a moment, then all the way.
+        // Cracked open, held a moment, then all the way
         const float cracked = 0.05f * Driven(t, 0.18f, 0.22f);
         return cracked + (slope - cracked) * Dropped(t, 0.26f, 0.6f, 0.02f);
     };
-    // Where along the stringers' pins, and how far each tread still tips with them.
     const auto along = [down](float t, float z)
     {
         const float angle = down(t);
@@ -464,7 +447,7 @@ void Level(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
     make.Lining(ramp, deep);
     for (const float side : {-1.0f, 1.0f})
     {
-        // The belly's doors, either side.
+        // The belly's doors, either side
         const glm::vec3 hinge{side * (half - 0.015f), -deep, 0.0f};
         const Made made = make.Piece("way_belly", [hinge, side](float t) { return Turned(hinge, AboutZ(side * 1.66f * Driven(t, 0.03f, 0.24f))); });
         made.Box("way_belly_door", {side * 0.004f, -deep - 0.035f, 0.0f}, {side * (half - 0.015f), -deep, ramp.length}, Finish::Paint);
@@ -476,12 +459,12 @@ void Level(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
     }
     for (const float side : {-1.0f, 1.0f})
     {
-        // Warning of it, under the belly by the hole.
+        // Warning of it, under the belly by the hole
         const glm::vec3 at{side * (half + 0.2f), -deep - 0.05f, ramp.length - 0.3f};
         make.Light(at - glm::vec3(0.05f, 0.04f, 0.05f), at + glm::vec3(0.05f, 0.04f, 0.05f), kAmberLight, [](float) { return CinePose{}; },
                    [side](float, bool moving, float clock) { return moving && (std::fmod(clock, 0.5f) < 0.25f) == (side < 0.0f); });
     }
-    // The floor's strips over the stringers: first of all, stood up along the hole's edges, out of the rails' way.
+    // The floor's strips over the stringers
     for (const float side : {-1.0f, 1.0f})
     {
         const glm::vec3 hinge{side * (half - 0.003f), -0.03f, 0.0f};
@@ -493,10 +476,10 @@ void Level(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
         made.Box("way_strip_deck", {-half + 0.003f, -0.03f, ramp.length - kEnd + 0.004f}, {half - 0.003f, -0.002f, ramp.length - 0.002f}, Finish::Deck);
         make.Solid({-half, -0.1f, ramp.length - kEnd}, {half, 0.0f, ramp.length});
     }
-    // The stringers, pinned at the hull, down to the ground at their shoes; the tube across under them its rams push on.
+    // The stringers, pinned at the hull, down to the ground at their shoes
     const float foot = std::min((-ground + kPinY - 0.05f * std::cos(slope) - 0.03f) / std::sin(slope), ramp.length - 0.03f);
     const float pushed = each + kPins + each * 0.45f;
-    constexpr float kTube = -0.035f; // (under the pins' line)
+    constexpr float kTube = -0.035f; // Under the pins' line
     {
         const Made made = make.Piece("way_stringers", [down, along](float t) { return CinePose{along(t, 0.0f), AboutX(down(t))}; });
         for (const float side : {-1.0f, 1.0f})
@@ -529,7 +512,7 @@ void Level(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
         const Made mount = make.Fixed("way_ram_mount");
         mount.Box("way_ram_mount", hung - glm::vec3(0.045f, 0.05f, 0.1f), hung + glm::vec3(0.045f, 0.03f, 0.02f), Finish::Steel);
     }
-    // The treads, each about its own pin (at the origin): chequer plate in a frame, hazard along the edge, a lug down each end for its pin.
+    // The treads, each about its own pin (at the origin)
     for (int k = 0; k < treads; ++k)
     {
         const float pinned = each * static_cast<float>(k) + kPins;
@@ -545,12 +528,12 @@ void Level(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
             made.Box("way_tread_lug", {side * (wide - 0.01f), -0.03f, -0.03f}, {side * (wide + 0.008f), -0.004f - kPinY, 0.03f}, Finish::Steel);
         }
         make.Solid({-half + 0.01f, -0.2f - kPinY, z0 - 0.004f}, {half - 0.01f, -kPinY, z1 + 0.002f});
-        // A light along under its edge, on as it drops level.
+        // A light along under its edge, on as it drops level
         const float on = letsGo(k) + 0.084f;
         make.Light({-wide + 0.12f, -0.046f - kPinY, z1 - 0.008f}, {wide - 0.12f, -0.032f - kPinY, z1 - 0.002f}, kWhiteLight, carried,
                    [on](float t, bool, float) { return t >= on; });
     }
-    // The plate from the last of them to the ground: folded back under it, swung out as it all comes down, its edge left lying on whatever it meets.
+    // The plate from the last of them to the ground
     const float plate = 0.36f;
     const int last = treads - 1;
     const auto laid = [along, tipped, far, each, ground, plate, last](float t)
@@ -568,7 +551,7 @@ void Level(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
         const CinePose out = laid(1.0f);
         way.reach = (out.position + out.rotation * glm::vec3(0.0f, 0.0f, plate)).z;
     }
-    // Its hand rails, always along the stringers: their posts lie back along them, and swing up straight.
+    // Its hand rails, always along the stringers
     constexpr float kTall = 0.82f;
     const auto risen = [down](float t) { return glm::mix(down(t) + glm::pi<float>(), 3.0f * kHalfPi, Driven(t, 0.56f, 0.84f)); };
     const float railX = wide + 0.057f;
@@ -604,17 +587,14 @@ void Level(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
     make.Cue(0.84f, "World/breaker", middle, 0.5f, 1.2f);
 }
 
-// =========================================================================================================================================
 // A gangway with a tongue (the Long Watch)
-// =========================================================================================================================================
 void Gangway(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float deep)
 {
     WayIn& way = make.way;
     way.seconds = 3.4f;
-    // All in the gangway's own frame, shut: its deck the floor. Its tongue runs `kOut` out of it, a step lower; the two of them reach the
-    // ground at this slope.
-    constexpr float kOut = 0.55f; // (no more: any shallower and the end of the hole is too low over it to walk under)
-    constexpr float kUnder = 0.1f; // how far under the deck the tongue's is
+    // All in the gangway's own frame, shut
+    constexpr float kOut = 0.55f;
+    constexpr float kUnder = 0.1f;
     const float half = ramp.width * 0.5f;
     const float main = ramp.length - 0.03f;
     const float all = main + kOut;
@@ -626,7 +606,7 @@ void Gangway(const Maker& make, const ShipLayout::Ramp& ramp, float ground, floa
     way.reach = all * std::cos(slope);
     const auto swing = [slope](float t)
     {
-        // Cracked open, held a moment, then all the way.
+        // Cracked open, held a moment, then all the way
         const float cracked = 0.035f * Driven(t, 0.04f, 0.09f);
         return Turned(glm::vec3(0.0f), AboutX(cracked + (slope - cracked) * Dropped(t, 0.16f, 0.66f, 0.02f)));
     };
@@ -640,12 +620,12 @@ void Gangway(const Maker& make, const ShipLayout::Ramp& ramp, float ground, floa
         const Made made = make.Piece("way_gangway", swing);
         made.Box("way_gangway_deck", {-deck, -0.06f, 0.006f}, {deck, -0.002f, main - 0.03f}, Finish::Deck);
         made.Plate("way_gangway_lip", {{main - 0.03f, -0.002f}, {main - 0.01f, -0.006f}, {main, -0.02f}, {main, -0.06f}, {main - 0.03f, -0.06f}}, -deck, deck, Finish::Hazard);
-        // Its body, deepest by the hinge, open along its end for the tongue.
+        // Its body, deepest by the hinge, open along its end for the tongue
         made.Plate("way_gangway_body", {{0.02f, -0.19f}, {main - 0.02f, -0.19f}, {main - 0.02f, -0.27f}, {heel, -belly}}, -deck + 0.02f, deck - 0.02f, Finish::Paint);
         for (const float side : {-1.0f, 1.0f})
         {
             made.Box("way_gangway_cheek", {side * (deck - 0.08f), -0.19f, 0.03f}, {side * (deck - 0.01f), -0.06f, main - 0.03f}, Finish::Paint);
-            // The channel down its side its rail lies in.
+            // The channel down its side its rail lies in
             made.Box("way_gangway_channel", {side * deck, -0.2f, 0.03f}, {side * (half - 0.012f), -0.06f, main - 0.05f}, Finish::Steel);
             made.Box("way_gangway_edge", {side * (deck - 0.1f), -0.002f, 0.1f}, {side * (deck - 0.02f), 0.002f, main - 0.08f}, Finish::Hazard);
         }
@@ -661,13 +641,12 @@ void Gangway(const Maker& make, const ShipLayout::Ramp& ramp, float ground, floa
         made.Plate("way_tongue_tip", {{all - 0.3f, -kUnder}, {all, -kUnder}, {all, -kUnder - 0.01f}, {all - 0.3f, -0.17f}}, -deck + 0.1f, deck - 0.1f, Finish::Hazard);
         make.Solid({-deck + 0.1f, -0.19f, main - 0.45f}, {deck - 0.1f, -kUnder, all});
     }
-    // Its rails: lying along its sides, standing up all together on their posts.
     constexpr float kTall = 0.95f;
     constexpr float kPin = -0.035f; // what the posts turn about
     const auto leaning = [slope](float t)
     {
         const float u = Driven(t, 0.74f, 0.9f);
-        return -kHalfPi + (kHalfPi - slope) * u; // (upright on the ground, not square to the slope)
+        return -kHalfPi + (kHalfPi - slope) * u;
     };
     std::vector<float> feet;
     for (int k = 0; k < 5; ++k)
@@ -708,16 +687,14 @@ void Gangway(const Maker& make, const ShipLayout::Ramp& ramp, float ground, floa
     make.Cue(0.895f, "World/crate_close", middle, 0.6f, 0.9f);
 }
 
-// =========================================================================================================================================
 // The great ramp (the Atlas)
-// =========================================================================================================================================
 void Great(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float deep)
 {
     WayIn& way = make.way;
     way.seconds = 3.9f;
     const float half = ramp.width * 0.5f;
     const float main = ramp.length - 0.04f;
-    constexpr float kStands = 0.17f; // how far off the ground its end stops, for the flaps to reach from
+    constexpr float kStands = 0.17f;
     constexpr float kFlap = 0.62f;
     const float slope = std::asin((-ground - kStands) / main);
     way.reach = main * std::cos(slope) + kFlap;
@@ -733,19 +710,18 @@ void Great(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
     const float heel = belly * std::tan(slope) + 0.04f;
     const float bed = main - kFlap - 0.03f; // where the flaps' bed begins
     {
-        // A ledge either side: the rams are under it.
+        // A ledge either side
         const Made made = make.Fixed("way_ledges");
         for (const float side : {-1.0f, 1.0f})
         {
             made.Box("way_ledge_deck", {side * (deck + 0.012f), -0.05f, 0.0f}, {side * (half - 0.003f), -0.002f, ramp.length - 0.005f}, Finish::Deck);
             made.Box("way_ledge_edge", {side * (deck + 0.02f), -0.002f, 0.04f}, {side * (deck + 0.09f), 0.002f, ramp.length - 0.04f}, Finish::Hazard);
             make.Solid({side * (deck + 0.01f), -0.2f, 0.0f}, {side * half, 0.0f, ramp.length});
-            // The slot in the floor its rail stands up out of.
             made.Box("way_rail_slot", {side * (half + 0.03f), -0.01f, 0.04f}, {side * (half + 0.11f), 0.005f, ramp.length - 0.04f}, Finish::Steel);
         }
     }
     {
-        // Guard rails up round the hole first of all.
+        // Guard rails up round the hole first of all
         const auto rises = [](float t) { return Moved({0.0f, -0.885f * (1.0f - Driven(t, 0.02f, 0.17f)), 0.0f}); };
         const Made made = make.Piece("way_guards", rises);
         for (const float side : {-1.0f, 1.0f})
@@ -760,7 +736,7 @@ void Great(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
             made.Box("way_guard_bar", {x - 0.012f, 0.42f, 0.1f}, {x + 0.012f, 0.45f, ramp.length - 0.1f}, Finish::Bare);
             way.pieces.back().solids.push_back(SolidBox({x - 0.02f, 0.0f, 0.08f}, {x + 0.02f, 0.885f, ramp.length - 0.08f}));
         }
-        // A warning light at each end of them, turning while it works.
+        // A warning light at each end of them, turning while it works
         for (const float side : {-1.0f, 1.0f})
         {
             for (const float z : {0.1f, ramp.length - 0.1f})
@@ -792,9 +768,9 @@ void Great(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
         make.Solid({-deck, -0.15f, bed}, {deck, -0.005f, main});
     }
     {
-        // The flaps: shut, they lie back over its end, part of the floor; down, they slap over onto the ground, one after another.
+        // The flaps: shut, they lie back over its end, part of the floor
         const glm::vec3 pin{0.0f, -0.02f, main};
-        const float tip = std::asin((kStands - 0.02f * std::cos(slope) - 0.03f) / kFlap); // how far below level each lies, its edge on the ground
+        const float tip = std::asin((kStands - 0.02f * std::cos(slope) - 0.03f) / kFlap);
         const float lies = tip - slope;                                                          // from the ramp's own slope
         const float each = deck * 2.0f / 3.0f;
         for (int k = 0; k < 3; ++k)
@@ -819,7 +795,7 @@ void Great(const Maker& make, const ShipLayout::Ramp& ramp, float ground, float 
             make.Cue(from + 0.76f * 0.12f, "World/door_slam", {(x0 + x1) * 0.5f, ground, way.reach - 0.3f}, 0.65f, 1.25f - 0.1f * static_cast<float>(k));
         }
     }
-    // The rams, one under each ledge: a barrel hung from the hole's side, its rod to the ramp's lug.
+    // The rams, one under each ledge
     for (const float side : {-1.0f, 1.0f})
     {
         const glm::vec3 hung{side * (deck + 0.11f), -0.22f, main - 1.94f};
@@ -880,7 +856,7 @@ WayIn WayIn::Build(const ShipLayout::Ramp& ramp, float ground, const glm::vec3& 
                    [](float t, bool, float) { return t > 0.0f; });
         way.lamps.push_back({at + glm::vec3(0.0f, -0.06f, 0.0f), glm::normalize(glm::vec3(0.0f, ground + 0.3f, way.reach * 0.5f) - at)});
     }
-    // (Meshes are kept by their model's name: every piece its own.)
+    // Meshes are kept by their model's name
     for (size_t k = 0; k < way.pieces.size(); ++k)
     {
         way.pieces[k].model.name += "_" + std::to_string(static_cast<int>(ramp.style)) + "_" + std::to_string(k);

@@ -16,7 +16,6 @@ using namespace pred;
 
 namespace
 {
-
 Transform Offset(float x, float y, float z)
 {
     Transform transform;
@@ -24,7 +23,7 @@ Transform Offset(float x, float y, float z)
     return transform;
 }
 
-// A three-bone chain running up the Y axis: root at the origin, then two 1 m segments.
+// A three-bone chain running up the Y axis
 Skeleton MakeChain()
 {
     Skeleton skeleton;
@@ -60,7 +59,7 @@ TEST_CASE("Pose accumulates global transforms down the hierarchy", "[animation][
     REQUIRE(pose.GlobalPosition(1).y == Catch::Approx(1.0f));
     REQUIRE(pose.GlobalPosition(2).y == Catch::Approx(2.0f));
 
-    // The root transform moves the whole skeleton.
+    // The root transform moves the whole skeleton
     pose.ComputeGlobals(skeleton, glm::translate(glm::mat4(1.0f), glm::vec3(5.0f, 0.0f, 0.0f)));
     REQUIRE(pose.GlobalPosition(2).x == Catch::Approx(5.0f));
     REQUIRE(pose.GlobalPosition(2).y == Catch::Approx(2.0f));
@@ -72,7 +71,7 @@ TEST_CASE("Rotating a parent carries its children with it", "[animation][skeleto
     Pose pose;
     pose.ResetToBind(skeleton);
 
-    // A quarter turn about Z maps the chain's +Y onto -X.
+    // A quarter turn about Z maps the chain's +Y onto -X
     pose.Local(0).rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
     pose.ComputeGlobals(skeleton);
 
@@ -87,14 +86,12 @@ TEST_CASE("Writing a global transform rebuilds the bones below it", "[animation]
     pose.ResetToBind(skeleton);
     pose.ComputeGlobals(skeleton);
 
-    // This is what the IK solver does: it produces global transforms, not local rotations.
     pose.SetGlobal(skeleton, 1, glm::translate(glm::mat4(1.0f), glm::vec3(10.0f, 4.0f, 0.0f)));
 
     REQUIRE(pose.GlobalPosition(1).x == Catch::Approx(10.0f));
-    // The tip keeps its 1 m local offset, now measured from the relocated middle bone.
     REQUIRE(pose.GlobalPosition(2).x == Catch::Approx(10.0f));
     REQUIRE(pose.GlobalPosition(2).y == Catch::Approx(5.0f));
-    // The root is above the edited bone in the hierarchy, so it must not have moved.
+    // The root is above the edited bone in the hierarchy
     REQUIRE(pose.GlobalPosition(0).x == Catch::Approx(0.0f));
 }
 
@@ -116,7 +113,6 @@ TEST_CASE("Two-bone IK places the effector on reachable targets", "[animation][i
         REQUIRE(result.reachedTarget);
         REQUIRE(glm::length(result.endPosition - target) == Catch::Approx(0.0f).margin(2e-3));
 
-        // Both bones must keep their length, which is the property that makes a limb look solid.
         REQUIRE(glm::length(result.jointPosition - result.rootPosition) == Catch::Approx(upper).margin(2e-3));
         REQUIRE(glm::length(result.endPosition - result.jointPosition) == Catch::Approx(lower).margin(2e-3));
     }
@@ -129,7 +125,7 @@ TEST_CASE("Two-bone IK stretches towards targets it cannot reach", "[animation][
     const TwoBoneIKResult result = SolveTwoBoneIK(root, target, glm::vec3(0.0f, 0.0f, 1.0f), 1.0f, 1.0f);
 
     REQUIRE_FALSE(result.reachedTarget);
-    // The chain should point at the target and be nearly straight, not fold or produce NaNs.
+    // The chain should point at the target and be nearly straight
     REQUIRE(glm::length(result.endPosition - root) == Catch::Approx(2.0f).margin(0.01));
     REQUIRE(result.endPosition.x > 1.9f);
     REQUIRE(std::isfinite(result.jointPosition.x));
@@ -147,7 +143,7 @@ TEST_CASE("The pole vector decides which way the joint bends", "[animation][ik]"
     const TwoBoneIKResult backward =
         SolveTwoBoneIK(root, target, glm::vec3(0.0f, 0.0f, 1.0f), 1.0f, 1.0f);
 
-    // Knees forward, elbows back: the same chain and target must bend opposite ways.
+    // Knees forward, elbows back
     REQUIRE(forward.jointPosition.z < -0.1f);
     REQUIRE(backward.jointPosition.z > 0.1f);
     REQUIRE(glm::length(forward.endPosition - target) == Catch::Approx(0.0f).margin(2e-3));
@@ -166,8 +162,7 @@ TEST_CASE("Two-bone IK survives degenerate input", "[animation][ik]")
 
     SECTION("pole parallel to the chain")
     {
-        // A pole along the chain leaves the bend plane undefined; the solver must pick one rather
-        // than divide by zero.
+        // A pole along the chain leaves the bend plane undefined
         const TwoBoneIKResult result = SolveTwoBoneIK(glm::vec3(0.0f), glm::vec3(0.0f, -1.5f, 0.0f),
                                                       glm::vec3(0.0f, -1.0f, 0.0f), 1.0f, 1.0f);
         REQUIRE(std::isfinite(result.jointPosition.x));
@@ -187,7 +182,7 @@ TEST_CASE("RotationBetween handles the exactly-opposite case", "[animation][ik]"
     const glm::vec3 up{0.0f, 1.0f, 0.0f};
     const glm::vec3 down{0.0f, -1.0f, 0.0f};
 
-    // The naive cross-product form yields a zero axis here and produces NaNs.
+    // The naive cross-product form yields a zero axis here and produces NaNs
     const glm::quat rotation = RotationBetween(up, down);
     const glm::vec3 rotated = rotation * up;
 
@@ -229,15 +224,12 @@ TEST_CASE("LookRotation stays finite when looking along its own up axis", "[anim
     REQUIRE(zero.w == Catch::Approx(1.0f));
 }
 
-// This is the bug that made the player's torso never turn. A body segment that runs straight up
-// gets the identity from RotationBetween, because the spin about the segment is undefined, so the
-// box ignored the character's facing entirely.
+// This is the bug that made the player's torso never turn
 TEST_CASE("AlignYWithRoll keeps a vertical segment facing where the body faces", "[animation][ik]")
 {
     const glm::vec3 up{0.0f, 1.0f, 0.0f};
 
-    // Same vertical segment, four different facings: the resulting orientation must differ each
-    // time, and must point where it was told to.
+    // Same vertical segment, four different facings
     const float yaws[] = {0.0f, 45.0f, 90.0f, 200.0f};
     for (const float yawDegrees : yaws)
     {
@@ -249,22 +241,20 @@ TEST_CASE("AlignYWithRoll keeps a vertical segment facing where the body faces",
         const glm::vec3 localForward = rotation * glm::vec3(0.0f, 0.0f, -1.0f);
 
         INFO("yaw " << yawDegrees);
-        // +Y still runs along the segment.
+        // +Y still runs along the segment
         REQUIRE(localUp.y == Catch::Approx(1.0f).margin(1e-3));
-        // And -Z now faces the requested direction, which RotationBetween would not have done.
         REQUIRE(localForward.x == Catch::Approx(forward.x).margin(1e-3));
         REQUIRE(localForward.z == Catch::Approx(forward.z).margin(1e-3));
     }
 
-    // The old approach loses the facing entirely for this case; confirm the difference is real.
+    // The old approach loses the facing entirely for this case
     const glm::quat minimal = RotationBetween(up, up);
     REQUIRE((minimal * glm::vec3(0.0f, 0.0f, -1.0f)).z == Catch::Approx(-1.0f).margin(1e-3));
 }
 
 TEST_CASE("AlignYWithRoll survives degenerate input", "[animation][ik]")
 {
-    // Forward parallel to the segment leaves the roll undefined; it must still return a usable
-    // orthonormal rotation rather than NaNs.
+    // Forward parallel to the segment leaves the roll undefined
     const glm::quat parallel = AlignYWithRoll(glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::vec3 y = parallel * glm::vec3(0.0f, 1.0f, 0.0f);
     REQUIRE(std::isfinite(y.x));
@@ -291,20 +281,16 @@ TEST_CASE("Exponential smoothing is frame-rate independent", "[animation][ik]")
         fine = SmoothTowards(fine, 1.0f, speed, total / 480.0f);
     }
 
-    // Sixteen times the step count must reach the same place, or tuning at one frame rate would
-    // produce different behaviour at another.
+    // Sixteen times the step count must reach the same place
     REQUIRE(coarse == Catch::Approx(fine).epsilon(0.01));
     REQUIRE(coarse > 0.99f);
 }
 
-// --- Clip sampling ---------------------------------------------------------------------------
-//
-// What a clip does between its keys, which is most of what makes hand-authored animation look like
-// movement or like a machine.
+// Clip sampling
 
 namespace
 {
-// A model with one part and one clip, so a sampler can be asked questions without a renderer.
+// A model with one part and one clip
 ModelAsset OnePartClip(std::vector<AnimationKey> keys)
 {
     ModelAsset model;
@@ -331,9 +317,6 @@ glm::vec3 PositionAt(const ModelAsset& model, float time)
 
 TEST_CASE("A smooth key eases out of itself and into the next", "[animation][clip]")
 {
-    // Linear was the only thing a key could do, and a part that moves at a constant speed and
-    // changes direction with a corner is what made this look mechanical. A smooth key starts slowly,
-    // runs, and arrives slowly.
     AnimationKey start;
     start.time = 0.0f;
     start.position = glm::vec3(0.0f);
@@ -343,15 +326,13 @@ TEST_CASE("A smooth key eases out of itself and into the next", "[animation][cli
     end.position = glm::vec3(1.0f, 0.0f, 0.0f);
     const ModelAsset model = OnePartClip({start, end});
 
-    // Halfway in time is halfway in space whatever the easing: it is the ends that differ.
+    // Halfway in time is halfway in space whatever the easing
     CHECK(PositionAt(model, 0.5f).x == Catch::Approx(0.5f).margin(1e-4));
-    // A tenth of the way in, a linear move would be a tenth of the way along. An eased one has
-    // barely left.
+    // A tenth of the way in, a linear move would be a tenth of the way along
     CHECK(PositionAt(model, 0.1f).x < 0.06f);
-    // And a tenth from the end it has nearly arrived.
+    // A tenth from the end it has nearly arrived
     CHECK(PositionAt(model, 0.9f).x > 0.94f);
 
-    // Which is the whole difference from linear, so the same keys set linear must not do it.
     AnimationKey linearStart = start;
     linearStart.ease = KeyEase::Linear;
     const ModelAsset straight = OnePartClip({linearStart, end});
@@ -360,7 +341,7 @@ TEST_CASE("A smooth key eases out of itself and into the next", "[animation][cli
 
 TEST_CASE("A step key holds its value until the next one", "[animation][clip]")
 {
-    // For anything that does not slide: a bolt is forward or back, never a third of the way.
+    // For anything that does not slide
     AnimationKey start;
     start.time = 0.0f;
     start.position = glm::vec3(0.0f);
@@ -372,15 +353,12 @@ TEST_CASE("A step key holds its value until the next one", "[animation][clip]")
 
     CHECK(PositionAt(model, 0.01f).x == Catch::Approx(0.0f).margin(1e-5));
     CHECK(PositionAt(model, 0.99f).x == Catch::Approx(0.0f).margin(1e-5));
-    // And arrives on the key itself.
+    // Arrives on the key itself
     CHECK(PositionAt(model, 1.0f).x == Catch::Approx(1.0f).margin(1e-5));
 }
 
 TEST_CASE("A part keyed away stays away until it is keyed back", "[animation][clip]")
 {
-    // Visibility used to be mixed like a position. The renderer treats anything above a hundredth
-    // as visible, so a magazine keyed out at one moment and back at another was on screen for
-    // essentially the whole gap: it reappeared a few milliseconds after it left.
     AnimationKey present;
     present.time = 0.0f;
     present.visible = 1.0f;
@@ -400,7 +378,7 @@ TEST_CASE("A part keyed away stays away until it is keyed back", "[animation][cl
     };
 
     CHECK(visibleAt(0.1f) > 0.5f);
-    // Gone for the whole of the gap, not just the instant it was keyed.
+    // Gone for the whole of the gap
     CHECK(visibleAt(0.25f) < 0.01f);
     CHECK(visibleAt(0.5f) < 0.01f);
     CHECK(visibleAt(0.79f) < 0.01f);
@@ -409,9 +387,7 @@ TEST_CASE("A part keyed away stays away until it is keyed back", "[animation][cl
 
 TEST_CASE("Rotation between two keys takes the short way round", "[animation][clip]")
 {
-    // Euler triples were mixed one number at a time, which is interpolating the notation rather
-    // than the rotation: a part crossing the wrap from 170 to -170 degrees went the long way round
-    // the whole circle instead of the twenty degrees it actually moved.
+    // Euler triples were mixed one number at a time
     AnimationKey start;
     start.time = 0.0f;
     start.rotation = glm::vec3(0.0f, 170.0f, 0.0f);
@@ -421,21 +397,17 @@ TEST_CASE("Rotation between two keys takes the short way round", "[animation][cl
     end.rotation = glm::vec3(0.0f, -170.0f, 0.0f);
     const ModelAsset model = OnePartClip({start, end});
 
-    // Halfway should be at the far side, a hundred and eighty degrees from zero -- not back at
-    // zero, which is where averaging 170 and -170 as numbers lands.
     const glm::mat4 middle =
         model.PartMatrixAt(model.parts.front(), &model.clips.front(), 0.5f, nullptr);
-    // Where the part's own -Z ends up says which way it is facing without any euler bookkeeping.
     const glm::vec3 facing = glm::normalize(glm::vec3(middle * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
     INFO("halfway the part faces " << facing.x << ", " << facing.y << ", " << facing.z);
-    // Turned about 180 from its rest facing of -Z, so it should now face +Z.
+    // Turned about 180 from its rest facing of -Z
     CHECK(facing.z > 0.9f);
 }
 
 namespace
 {
-
-// A weapon with its support socket half a metre out and a magazine under it.
+// A weapon with its support socket half a metre out and a magazine under it
 ModelAsset HeldPartModel()
 {
     ModelAsset model;
@@ -487,25 +459,23 @@ TEST_CASE("A part in a hand goes where the hand goes, and changes hands exactly 
     clip.tracks.push_back(
         {kLeftHandTrack, {KeyAt(0.0f, glm::vec3(0.0f)), KeyAt(0.5f, {0.0f, -0.05f, -0.2f}), KeyAt(1.5f, {0.0f, -0.35f, -0.2f})}});
 
-    // Taken at 0.5, where the hand is on it: in the hand's frame, exactly where it rests.
+    // Taken at 0.5, where the hand is on it
     const glm::mat4 hand = model.HandFrameAt(&clip, 0, 0.5f, model.HandRest(0));
     const glm::vec3 inHand = glm::vec3(glm::inverse(hand) * glm::vec4(model.parts[0].position, 1.0f));
     clip.tracks.push_back({"magazine", {KeyAt(0.0f, glm::vec3(0.0f)), KeyAt(0.5f, inHand, PartHolder::LeftHand),
                                         KeyAt(1.5f, inHand, PartHolder::LeftHand)}});
 
     const auto at = [&](float time) { return glm::vec3(model.PartMatrixAt(model.parts[0], &clip, time)[3]); };
-    // Before and at the handover, where it rests: taking it does not make it jump.
+    // Before and at the handover, where it rests
     CHECK(glm::distance(at(0.25f), model.parts[0].position) < 1e-4f);
     CHECK(glm::distance(at(0.5f), model.parts[0].position) < 1e-4f);
-    // Then with the hand, all the way down.
+    // With the hand, all the way down
     CHECK(at(1.5f).y == Catch::Approx(-0.35f).margin(1e-4));
     CHECK(at(1.0f).y == Catch::Approx(-0.2f).margin(1e-4));
 
-    // Exactly on a key is that key: what the editor reads back is what was set.
+    // Exactly on a key is that key
     const TrackSample sample = SampleTrack(clip.tracks[1], 0.5f);
     CHECK(sample.holder == PartHolder::LeftHand);
-    // And between keys held by different things, it holds the earlier one rather than blending two
-    // different frames.
     CHECK(SampleTrack(clip.tracks[1], 0.49f).holder == PartHolder::Weapon);
 }
 
@@ -543,7 +513,7 @@ TEST_CASE("A part grouped with another goes where that one goes, and rests where
     base.parent = "magazine";
     model.parts.push_back(base);
 
-    // At rest, and with no clip, grouping moves nothing.
+    // At rest, and with no clip, grouping moves nothing
     CHECK(glm::distance(glm::vec3(model.PartMatrixAt(model.parts[1], nullptr, 0.0f)[3]), base.position) < 1e-5f);
 
     AnimationClip clip;
@@ -554,17 +524,17 @@ TEST_CASE("A part grouped with another goes where that one goes, and rests where
     clip.tracks[0].keys.push_back(hidden);
     clip.tracks[0].keys[1].time = 0.5f;
 
-    // The magazine drops 0.3 by the half-way key and the base comes with it, keeping its gap.
+    // The magazine drops 0.3 by the half-way key and the base comes with it
     float visible = 1.0f;
     const glm::vec3 moved = glm::vec3(model.PartMatrixAt(model.parts[1], &clip, 0.5f, &visible)[3]);
     CHECK(moved.y == Catch::Approx(-0.42f).margin(1e-4));
     CHECK(moved.z == Catch::Approx(0.1f).margin(1e-4));
     CHECK(visible > 0.5f);
-    // Hiding the magazine hides what moves with it.
+    // Hiding the magazine hides what moves with it
     model.PartMatrixAt(model.parts[1], &clip, 1.0f, &visible);
     CHECK(visible < 0.5f);
 
-    // A loop -- each moving with the other -- is survived rather than followed for ever.
+    // A loop -- each moving with the other
     model.parts[0].parent = "magazine_base";
     const glm::mat4 looped = model.PartMatrixAt(model.parts[1], &clip, 0.5f);
     CHECK(std::isfinite(looped[3].y));
@@ -617,8 +587,6 @@ TEST_CASE("The carbine's reload takes the magazine out in the hand and puts it b
     const glm::vec3 seated = glm::vec3(magazine->LocalMatrix()[3]);
     INFO("seated " << seated.x << " " << seated.y << " " << seated.z << "; at 0.75 s "
                    << where(0.75f).x << " " << where(0.75f).y << " " << where(0.75f).z);
-    // In the weapon at the start, pulled well clear of it by the time the hand is down, and seated
-    // again at the end.
     CHECK(glm::distance(where(0.0f), seated) < 1e-3f);
     CHECK(glm::distance(where(0.75f), seated) > 0.1f);
     CHECK(glm::distance(where(1.4f), seated) > 0.05f);
@@ -638,7 +606,7 @@ TEST_CASE("The carbine's magazine window leaves with the magazine", "[clip][relo
     REQUIRE(window != nullptr);
     for (float time = 0.0f; time <= reload->duration; time += 0.1f)
     {
-        // However the magazine is moved, the window keeps the same place on it.
+        // However the magazine is moved, the window keeps the same place on it
         const glm::mat4 a = model.PartMatrixAt(*magazine, reload, time);
         const glm::mat4 b = model.PartMatrixAt(*window, reload, time);
         const glm::mat4 relative = glm::inverse(a) * b;

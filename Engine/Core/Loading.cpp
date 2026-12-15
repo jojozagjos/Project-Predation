@@ -4,7 +4,6 @@
 
 namespace pred
 {
-
 namespace
 {
 void (*g_pulse)(void*) = nullptr;

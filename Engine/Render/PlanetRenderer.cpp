@@ -13,16 +13,13 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr int kRings = 48;    // the sphere's rings from pole to pole
 constexpr int kSegments = 96; // and its segments round
 constexpr int kRingSegments = 160;
 constexpr float kTau = 6.28318530718f;
-// A body's face baked: longitude across, from the pole down; a strip of rows a frame; a body this many pixels across or
-// more drawn from it; at most so many kept (the least lately wanted let go).
+// A body's face baked
 constexpr int kBakeWidth = 2048;
 constexpr int kBakeHeight = 1024;
 constexpr int kBakeStrip = 128;
@@ -54,7 +51,7 @@ bool PlanetRenderer::Init(ShaderLibrary& shaders)
         .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
         .end();
 
-    // A unit sphere: rings of latitude, segments of longitude, a vertex where each meets.
+    // A unit sphere
     std::vector<Vertex> vertices;
     for (int ring = 0; ring <= kRings; ++ring)
     {
@@ -127,7 +124,7 @@ void PlanetRenderer::Shutdown()
     }
     m_sphereVertices = BGFX_INVALID_HANDLE;
     m_sphereIndices = BGFX_INVALID_HANDLE;
-    // The programs belong to the shader library.
+    // The programs belong to the shader library
     m_program = BGFX_INVALID_HANDLE;
     m_behindProgram = BGFX_INVALID_HANDLE;
     m_lineProgram = BGFX_INVALID_HANDLE;
@@ -149,7 +146,7 @@ void PlanetRenderer::NewFrame()
 
 void PlanetRenderer::Forget(Baked& baked)
 {
-    // The target owns its two maps.
+    // The target owns its two maps
     if (bgfx::isValid(baked.target))
     {
         bgfx::destroy(baked.target);
@@ -165,8 +162,6 @@ PlanetRenderer::Baked* PlanetRenderer::BakedFor(const PlanetLook& look)
     {
         return nullptr;
     }
-    // Which look it is: the numbers that make its face (not its rings, nor its air's colour, which are drawn over it every
-    // frame -- but how much air, which decides its craters).
     const float numbers[] = {look.groundA.x, look.groundA.y, look.groundA.z, look.groundB.x, look.groundB.y, look.groundB.z, look.ocean.x,
                              look.ocean.y, look.ocean.z, look.oceanAmount, look.ice, look.clouds, look.cloudColor.x, look.cloudColor.y,
                              look.cloudColor.z, look.air, look.gas ? 1.0f : -look.storms, look.seed};
@@ -180,7 +175,7 @@ PlanetRenderer::Baked* PlanetRenderer::BakedFor(const PlanetLook& look)
     auto found = std::find_if(m_baked.begin(), m_baked.end(), [&](const Baked& baked) { return baked.key == key; });
     if (found == m_baked.end())
     {
-        // Somebody new: room made for it, and its two maps made, mipmapped so it is as smooth far off as near.
+        // Somebody new
         if (m_baked.size() >= kBakedKept)
         {
             auto oldest = std::min_element(m_baked.begin(), m_baked.end(), [](const Baked& a, const Baked& b) { return a.wanted < b.wanted; });
@@ -222,7 +217,7 @@ void PlanetRenderer::BakeStrip(Baked& baked, const PlanetLook& look)
     bgfx::setViewFrameBuffer(view, baked.target);
     bgfx::setViewRect(view, 0, 0, kBakeWidth, kBakeHeight);
     bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
-    // Over the whole of the maps, the first row at the top of the picture -- however the texture's rows run.
+    // Over the whole of the maps, the first row at the top of the picture
     const bool bottomUp = bgfx::getCaps()->originBottomLeft;
     bgfx::TransientVertexBuffer quad;
     bgfx::allocTransientVertexBuffer(&quad, 6, m_layout);
@@ -272,7 +267,7 @@ void PlanetRenderer::SetLook(const PlanetLook& look, const glm::vec3& towardsLig
     bgfx::setUniform(m_uLightColor, glm::value_ptr(colour));
     bgfx::setUniform(m_uMode, glm::value_ptr(modeVec));
     bgfx::setUniform(m_uEye, glm::value_ptr(eye));
-    // No rings' shadow unless a body says otherwise (Body).
+    // No rings' shadow unless a body says otherwise (Body)
     const glm::vec4 none{0.0f};
     bgfx::setUniform(m_uRingPole, glm::value_ptr(none));
     bgfx::setUniform(m_uRingSize, glm::value_ptr(none));
@@ -331,15 +326,13 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
     {
         return;
     }
-    // How many pixels across it is: big enough, and it is drawn from its baked face once that is all there (and was finished
-    // on an earlier frame than this, since this frame's strip is drawn after it).
     const float radius = glm::length(glm::vec3(model[0]));
     const float distance = glm::length(glm::vec3(model[3]) - m_eye);
     const float across = 2.0f * std::asin(std::clamp(radius / std::max(distance, 1.0e-6f), 0.0f, 1.0f)) * m_pixelsPerRadian;
     const Baked* baked = across >= kBakedFrom ? BakedFor(look) : nullptr;
     const bool fromMaps = baked != nullptr && baked->rows >= kBakeHeight && baked->doneFrame < m_frame;
     SetLook(look, towardsLight, lightColor, fromMaps ? 4.0f : 0.0f, drift);
-    // Its rings' shadow across it: they lie round its middle, square to its pole -- the model's up.
+    // Its rings' shadow across it
     if (look.rings.y > look.rings.x && look.rings.x > 0.0f)
     {
         const glm::vec4 pole{glm::normalize(glm::vec3(model[1])), 0.0f};
@@ -347,7 +340,6 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
         bgfx::setUniform(m_uRingPole, glm::value_ptr(pole));
         bgfx::setUniform(m_uRingSize, glm::value_ptr(size));
     }
-    // Worked out exactly, pixel by pixel, rather than by its facets (fs_planet): the true sphere, wherever it is drawn.
     {
         const glm::vec4 trace{glm::vec3(model[3]), radius};
         bgfx::setUniform(m_uTrace, glm::value_ptr(trace));
@@ -362,15 +354,9 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
     bgfx::setIndexBuffer(m_sphereIndices);
     bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | m_depthTest |
                    BGFX_STATE_MSAA);
-    // (Behind everything else in the picture, its own depth set so: SetBehind.)
     bgfx::submit(view, m_behind.x > 0.5f && bgfx::isValid(m_behindProgram) ? m_behindProgram : m_program);
 
-    // Its air seen edge on, round it against space: the sunlight scattered in the thin shell of it over the ground, a glowing band
-    // all round the edge -- brightest right at the edge on the day side, thinning out into space, round the night side only a
-    // thin line where the light comes through it from behind (bright looking towards the star). Thicker and brighter the more air
-    // it has; none without. A square facing the eye in the plane its edge is seen in, the world itself (nearer) hiding the part
-    // over its face (fs_planet's mode 5).
-    // (None from in its sky, which has its own over its horizon: SetBehind.)
+    // Its air seen edge on, round it against space
     const float shown = m_behind.x > 0.5f ? m_behind.w : 1.0f;
     if (look.air > 0.015f && shown > 0.001f && distance > radius * 1.001f && bgfx::getAvailTransientVertexBuffer(6, m_layout) >= 6)
     {
@@ -378,11 +364,10 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
         const glm::vec3 towardsEye = (m_eye - centre) / distance;
         const glm::vec3 side = glm::normalize(std::abs(towardsEye.y) < 0.99f ? glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), towardsEye) : glm::cross(glm::vec3(1.0f, 0.0f, 0.0f), towardsEye));
         const glm::vec3 up = glm::cross(towardsEye, side);
-        // The edge as seen: a circle nearer the eye than the middle, a little smaller than the world.
+        // The edge as seen
         const float edgeAt = radius * radius / distance;
         const float edge = radius * std::sqrt(std::max(1.0f - (radius / distance) * (radius / distance), 0.0f));
-        // (Seen from near -- over it, its edge a horizon -- as high over that as the air is there, far off as it is: a band a few degrees
-        // up, widening the lower the eye, rather than a line.)
+        // Seen from near
         const float high = (0.014f + 0.03f * std::clamp(look.air, 0.0f, 1.5f)) * std::clamp(look.airHeight, 0.4f, 3.0f);
         const float angle = std::asin(std::min(radius / distance, 0.9999999f));
         const float tangent = std::max(distance * std::cos(angle), 1.0e-9f);
@@ -403,7 +388,7 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
             out[i] = {p.x, p.y, p.z, towardsEye.x, towardsEye.y, towardsEye.z, uvs[order[i]].x, uvs[order[i]].y};
         }
         SetLook(look, towardsLight, lightColor * shown, 5.0f, drift);
-        // (Its middle, and how far out the shell goes in edges, where the halo needs them.)
+        // Its middle, and how far out the shell goes in edges
         const glm::vec4 modeVec{5.0f, look.seed, drift, shell};
         const glm::vec4 where{centre, radius};
         bgfx::setUniform(m_uMode, glm::value_ptr(modeVec));
@@ -434,7 +419,7 @@ void PlanetRenderer::Star(bgfx::ViewId view, bgfx::ViewId glowView, const glm::v
                    BGFX_STATE_MSAA);
     bgfx::submit(view, m_program);
 
-    // The glow: a square facing the camera, several times the star's size, added on.
+    // The glow: a square facing the camera, several times the star's size
     if (bgfx::getAvailTransientVertexBuffer(6, m_layout) < 6)
     {
         return;

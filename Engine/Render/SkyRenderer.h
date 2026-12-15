@@ -6,17 +6,10 @@
 
 namespace pred
 {
-
 class ShaderLibrary;
 struct Environment;
 
-// The sky, drawn as one triangle behind everything else.
-//
-// Not a box and not a sphere. Either would need geometry, a size chosen against the far plane, and
-// care that the player never reaches the edge of it; a triangle at the far plane needs none of that,
-// because the sky is not a thing in the world -- it is what is left where nothing in the world was
-// drawn. The colours come from the same Environment the lighting uses, so the sky a player sees and
-// the sky the surfaces reflect are the same sky rather than two things that have to be kept in step.
+// The sky, drawn as one triangle behind everything else
 class SkyRenderer
 {
 public:
@@ -24,9 +17,7 @@ public:
     void Shutdown();
     bool IsValid() const { return bgfx::isValid(m_program); }
 
-    // `view` and `projection` are the camera's. The translation is taken out of the view: the sky is
-    // infinitely far away, so walking must not move it. Behind a picture already drawn (`behind`), only where nothing of it
-    // was -- at the far end of the depth, tested against it; otherwise over everything, first.
+    // `view` and `projection` are the camera's
     void Draw(bgfx::ViewId view, const Environment& environment, const glm::mat4& viewMatrix,
               const glm::mat4& projection, bool behind = false);
 
@@ -66,12 +57,11 @@ private:
     bgfx::UniformHandle m_uUp = BGFX_INVALID_HANDLE;
 
 public:
-    // How bright the sky is drawn, as a multiplier. The lighting is not changed by it -- this is the
-    // backdrop, not the ambient the world is lit by, and the two are separate on purpose.
+    // How bright the sky is drawn, as a multiplier
     void SetBrightness(float brightness) { m_brightness = brightness; }
-    // The sky's colour low over the horizon in these, as it is drawn: what the land far off goes to with the air (Environment::farHaze).
+    // The sky's colour low over the horizon in these, as it is drawn
     glm::vec3 Horizon(const Environment& environment) const;
-    // As the world: linear light for post-processing, on the views that feed the screen.
+    // As the world
     void SetLinearOutput(bool linear) { m_linear = linear; }
 
 private:

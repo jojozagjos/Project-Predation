@@ -30,9 +30,7 @@ namespace pred
 {
 namespace
 {
-
-// How long a mapping is asked for, in seconds. Renewed at well under this while the game is up, so
-// the only thing the number decides is how long a hole stays open after a crash.
+// How long a mapping is asked for, in seconds
 constexpr int kLeaseSeconds = 3600;
 
 void CloseSocketHandle(SocketHandle handle)
@@ -48,8 +46,7 @@ void CloseSocketHandle(SocketHandle handle)
 #endif
 }
 
-// Winsock has to be started before any of this and stopped after. It is reference counted by the
-// system, so starting it again while the transport already has it open costs nothing.
+// Winsock has to be started before any of this and stopped after
 struct Sockets
 {
     Sockets()
@@ -78,9 +75,7 @@ std::string Lowercase(std::string text)
     return text;
 }
 
-// The text between <tag> and </tag>, or empty. Enough for a router's device description: these are
-// small documents written by the same handful of firmwares, and a real parser would be a dependency
-// bought for one file.
+// The text between <tag> and </tag>, or empty
 std::string Tag(const std::string& document, const std::string& tag, size_t from = 0)
 {
     const std::string open = "<" + tag + ">";
@@ -105,20 +100,14 @@ struct Url
     std::string path;
 };
 
-// Whether a piece of text is a dotted IPv4 address and nothing else.
+// Whether a piece of text is a dotted IPv4 address and nothing else
 bool IsIPv4(const std::string& text)
 {
     in_addr address{};
     return !text.empty() && inet_pton(AF_INET, text.c_str(), &address) == 1;
 }
 
-// And whether that address is one of the ranges that only exist inside a building.
-//
-// A router is on the local network by definition. Everything this file does afterwards is driven by
-// an address that arrived in a datagram from whatever felt like answering, so this is the line
-// between "ask the router on this network" and "connect to wherever a stranger on this network
-// said to". It is not a strong boundary and it is not meant to be one; it is the boundary that
-// matches what the feature is for.
+// Whether that address is one of the ranges that only exist inside a building
 bool IsPrivateAddress(const std::string& text)
 {
     in_addr address{};
@@ -141,12 +130,9 @@ bool IsPrivateAddress(const std::string& text)
     {
         return true;
     }
-    return top == 169 && second == 254; // link-local, for a network with no server handing addresses out
+    return top == 169 && second == 254;
 }
 
-// And whether it is one of the addresses a provider hands out to its own customers behind its own
-// translation. A connection with one of these has no address of its own from outside, and no
-// amount of asking the router in the house will make one.
 bool IsCarrierAddress(const std::string& text)
 {
     in_addr address{};
@@ -155,13 +141,11 @@ bool IsCarrierAddress(const std::string& text)
         return false;
     }
     const uint32_t host = ntohl(address.s_addr);
-    // 100.64.0.0 to 100.127.255.255, the range set aside for exactly this.
+    // 100.64.0.0 to 100.127.255.255, the range set aside for exactly this
     return (host >> 22) == (0x64400000u >> 22);
 }
 
-// This machine, as the router's own settings page would want it written. Named in the message that
-// tells somebody to forward a port by hand, because the next question after "forward a port" is
-// always "to what", and the answer is on this machine and nowhere they would think to look.
+// This machine, as the router's own settings page would want it written
 std::string HereOnThisNetwork()
 {
     for (const std::string& address : LocalNetworkAddresses())
@@ -206,8 +190,7 @@ bool ParseUrl(const std::string& text, Url& out)
     return !out.host.empty();
 }
 
-// One request, one response, connection closed. Routers are not web servers and this is not a web
-// client: three requests are made in a session and none of them is worth keeping a socket for.
+// One request, one response, connection closed
 bool HttpRequest(const Url& url, const std::string& request, std::string& outBody)
 {
     addrinfo hints{};
@@ -227,8 +210,6 @@ bool HttpRequest(const Url& url, const std::string& request, std::string& outBod
         return false;
     }
 
-    // A router that is not going to answer must not hold the menu open for the system's default
-    // timeout, which on Windows is most of a minute.
 #if defined(_WIN32)
     DWORD timeout = 3000;
     setsockopt(handle, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
@@ -269,7 +250,7 @@ bool HttpRequest(const Url& url, const std::string& request, std::string& outBod
             break;
         }
         response.append(buffer, static_cast<size_t>(read));
-        // Router descriptions are a few kilobytes. Anything much larger is not one.
+        // Router descriptions are a few kilobytes
         if (response.size() > 128 * 1024)
         {
             break;
@@ -282,8 +263,7 @@ bool HttpRequest(const Url& url, const std::string& request, std::string& outBod
     return response.find(" 200 ") != std::string::npos;
 }
 
-// Shouts on the local network and collects whatever routers answer. UPnP devices listen on a
-// multicast address for this, so it finds them without being told where any of them are.
+// Shouts on the local network and collects whatever routers answer
 std::vector<std::string> DiscoverGatewayDescriptions()
 {
     std::vector<std::string> locations;
@@ -302,11 +282,6 @@ std::vector<std::string> DiscoverGatewayDescriptions()
     setsockopt(handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 #endif
 
-    // Bound before anything is sent, and to every address rather than to whichever one the system
-    // would have picked. A socket that has only ever sent is bound implicitly to the adapter it
-    // sent from, and the reply to a multicast search comes back as a plain datagram from the
-    // router's own address: on a machine with more than one adapter that reply can arrive at a
-    // different one and be dropped before this ever sees it.
     {
         sockaddr_in any{};
         any.sin_family = AF_INET;
@@ -315,9 +290,7 @@ std::vector<std::string> DiscoverGatewayDescriptions()
         bind(handle, reinterpret_cast<const sockaddr*>(&any), sizeof(any));
     }
 
-    // Two hops rather than one. The default for a multicast datagram is to die on the wire it was
-    // sent on, which is right for the router in the house and wrong the moment there is a switch or
-    // an access point that routes between two segments of the same home network.
+    // Two hops rather than one
     {
         const int ttl = 2;
         setsockopt(handle, IPPROTO_IP, IP_MULTICAST_TTL, reinterpret_cast<const char*>(&ttl),
@@ -329,21 +302,9 @@ std::vector<std::string> DiscoverGatewayDescriptions()
     target.sin_port = htons(1900);
     inet_pton(AF_INET, "239.255.255.250", &target.sin_addr);
 
-    // Out of every adapter, not only whichever one the system would have chosen.
-    //
-    // A multicast datagram goes out of one interface, and on a machine with a virtual adapter or
-    // two the default is often not the one the router is on: the search then reaches nothing and
-    // the answer is "no router here" on a network that has one. Sending from each address in turn
-    // costs three datagrams and removes the guess.
     std::vector<std::string> interfaces = LocalNetworkAddresses();
-    interfaces.emplace_back(); // and once more however the system would have done it
+    interfaces.emplace_back();
 
-    // What to ask for.
-    //
-    // Firmwares disagree about what they advertise themselves as, and a search only gets an answer
-    // from a device that recognises the exact string. Two was not enough: some routers announce
-    // only the gateway device, some only one of the two connection services, and a stubborn few
-    // answer nothing but the generic ones. Asking for all five costs five datagrams.
     static const char* const kWanted[] = {
         "urn:schemas-upnp-org:device:InternetGatewayDevice:1",
         "urn:schemas-upnp-org:service:WANIPConnection:1",
@@ -369,9 +330,7 @@ std::vector<std::string> DiscoverGatewayDescriptions()
 
             for (const char* wanted : kWanted)
             {
-                // Two seconds of spread rather than one. A device waits a random time up to this
-                // before answering, so that a hundred of them do not answer at once; asking for one
-                // second and then listening for a second and a half is a race with the standard.
+                // Two seconds of spread
                 const std::string message = std::string("M-SEARCH * HTTP/1.1\r\n"
                                                         "HOST: 239.255.255.250:1900\r\n"
                                                         "MAN: \"ssdp:discover\"\r\n"
@@ -385,8 +344,7 @@ std::vector<std::string> DiscoverGatewayDescriptions()
     };
     search();
 
-    // Asked twice, a second apart. A search is a UDP datagram to a multicast address and there is
-    // nothing at all making it arrive; one lost datagram used to be the whole answer.
+    // Asked twice, a second apart
     auto askAgain = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(3500);
     char buffer[2048];
@@ -410,10 +368,7 @@ std::vector<std::string> DiscoverGatewayDescriptions()
             continue;
         }
         buffer[read] = '\0';
-        // Who answered. Everything after this is a request made to an address that came out of this
-        // datagram, so the address has to be the one that sent it: anything on the network can
-        // answer a search, and without this check anything on the network could name any host and
-        // port in the world and have the game go and talk to it.
+        // Who answered
         char sender[INET_ADDRSTRLEN] = {};
         if (inet_ntop(AF_INET, &from.sin_addr, sender, sizeof(sender)) == nullptr)
         {
@@ -438,9 +393,7 @@ std::vector<std::string> DiscoverGatewayDescriptions()
         {
             continue;
         }
-        // The description has to live on the device that answered, and that device has to be on
-        // this network. Both together mean the only thing a search can make this machine do is talk
-        // to a machine that was already talking to it.
+        // The description has to live on the device that answered
         if (parsed.host != sender || !IsPrivateAddress(parsed.host))
         {
             PRED_LOG_WARN(Network, "Ignoring a search reply from {} pointing at {}", sender,
@@ -457,8 +410,7 @@ std::vector<std::string> DiscoverGatewayDescriptions()
     return locations;
 }
 
-// The control URL of whichever service on this device can forward a port, and what that service
-// calls itself. Both are needed: a SOAP request names the service type in its action.
+// The control URL of whichever service on this device can forward a port
 bool FindConnectionService(const std::string& description, const Url& base, std::string& outUrl,
                            std::string& outType)
 {
@@ -467,9 +419,6 @@ bool FindConnectionService(const std::string& description, const Url& base, std:
         size_t at = 0;
         while ((at = description.find(wanted, at)) != std::string::npos)
         {
-            // Back to the start of the service this type belongs to, then forward for its control
-            // URL. Walking the document this way beats a real tree for a file with four services in
-            // it, and the layout is fixed by the specification.
             const size_t serviceStart = description.rfind("<service>", at);
             const size_t serviceEnd = description.find("</service>", at);
             if (serviceStart == std::string::npos || serviceEnd == std::string::npos)
@@ -486,9 +435,6 @@ bool FindConnectionService(const std::string& description, const Url& base, std:
                 continue;
             }
 
-            // An absolute control URL has to stay on the device whose description this is. A
-            // description is a document fetched over the network, so a device that wanted to could
-            // otherwise name any host in the world here and have the game post to it.
             if (control.rfind("http://", 0) == 0)
             {
                 Url absolute;
@@ -536,8 +482,7 @@ bool SoapAction(const std::string& controlUrl, const std::string& serviceType, c
     return HttpRequest(url, request, outBody);
 }
 
-// This machine's address on the network the router is on. The mapping has to name it, and the
-// address that reaches the router is the one to use: a machine with several adapters has several.
+// This machine's address on the network the router is on
 std::string AddressFacing(const std::string& host)
 {
     addrinfo hints{};
@@ -553,8 +498,7 @@ std::string AddressFacing(const std::string& host)
     const SocketHandle handle = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (handle != kInvalidSocket)
     {
-        // Connecting a datagram socket sends nothing; it just asks the system which adapter it
-        // would use, which is exactly the question.
+        // Connecting a datagram socket sends nothing
         if (connect(handle, results->ai_addr, static_cast<int>(results->ai_addrlen)) == 0)
         {
             sockaddr_in local{};
@@ -627,8 +571,7 @@ void PortMapper::Close()
     {
         return;
     }
-    // Leaving a game must not wait on the router: finding it can take seconds, and so can asking it to close the port. So
-    // that happens on a thread of its own.
+    // Leaving a game must not wait on the router
     WaitForClose();
     m_closer = std::thread([this, worker = std::move(m_worker)]() mutable { Shut(worker); });
 }
@@ -746,16 +689,7 @@ void PortMapper::Run(uint16_t port)
             continue;
         }
 
-        // Asked for with a lease, and renewed while the game is up.
-        //
-        // A mapping with no lease lasts until something deletes it, and the thing that deletes this
-        // one is the game shutting down tidily. A game that crashes, or a machine that loses power,
-        // therefore leaves a hole in the router pointing at a port nothing is listening on, and
-        // leaves it there for ever. An hour's lease that is renewed every twenty minutes behaves
-        // the same way while the game is running and closes itself within the hour if it is not.
-        //
-        // Some firmwares refuse any lease but zero, which is not a reason to give up on the
-        // feature, so that is what the second attempt is for.
+        // Asked for with a lease, and renewed while the game is up
         const auto mappingArguments = [&](int leaseSeconds)
         {
             return "<NewRemoteHost></NewRemoteHost><NewExternalPort>" + std::to_string(port) +
@@ -788,9 +722,6 @@ void PortMapper::Run(uint16_t port)
         {
             external = Tag(addressReply, "NewExternalIPAddress");
         }
-        // Checked before it is put on the screen for somebody to copy and send to a friend. It is
-        // whatever text the router put between two tags, and an address that is not an address is
-        // worse than no address: it reads as the feature having worked.
         std::string trouble;
         if (!IsIPv4(external))
         {
@@ -800,11 +731,6 @@ void PortMapper::Run(uint16_t port)
         }
         else if (IsPrivateAddress(external) || IsCarrierAddress(external))
         {
-            // The router forwarded the port and the address it is forwarding to is one that only
-            // exists inside somebody else's network, which means this router is itself behind
-            // another one. Nothing here can open that second door, and handing the player an
-            // address that cannot be reached is worse than telling them why: they send it to a
-            // friend, the friend cannot connect, and neither of them has anything to go on.
             PRED_LOG_WARN(Network, "Router reports {} as this connection's address, which is not one "
                                    "the outside world can reach",
                           external);
@@ -823,8 +749,7 @@ void PortMapper::Run(uint16_t port)
         PRED_LOG_INFO(Network, "Router is forwarding UDP {} to {} (outside address {})", port, internal,
                       external.empty() ? "unknown" : external);
 
-        // Stay alive to renew it. The wait is in short slices so that quitting the game does not
-        // wait out a renewal interval before the mapping is taken down.
+        // Stay alive to renew it
         if (lease > 0)
         {
             float sinceRenewed = 0.0f;

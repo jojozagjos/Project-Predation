@@ -16,13 +16,10 @@
 
 namespace pred
 {
-
 namespace Cargo
 {
-
 namespace
 {
-
 ModelPart& Box(ModelAsset& model, const std::string& name, const glm::vec3& lo, const glm::vec3& hi, const glm::vec3& colour, float roughness,
                float metallic = 0.0f)
 {
@@ -38,7 +35,7 @@ ModelPart& Box(ModelAsset& model, const std::string& name, const glm::vec3& lo, 
     return model.parts.back();
 }
 
-// A cylinder about `centre`, upright, or lying along z or along x.
+// A cylinder about `centre`, upright, or lying along z or along x
 enum class Lying
 {
     Upright,
@@ -54,7 +51,7 @@ ModelPart& Cylinder(ModelAsset& model, const std::string& name, const glm::vec3&
     part.shape = PartShape::Cylinder;
     part.position = centre;
     part.size = {diameter, length, diameter};
-    // Only about x and then y, so a prop turned about y stays right (Place).
+    // Only about x and then y
     part.rotation = lying == Lying::Upright ? glm::vec3(0.0f) : lying == Lying::AlongZ ? glm::vec3(90.0f, 0.0f, 0.0f) : glm::vec3(90.0f, 90.0f, 0.0f);
     part.color = colour;
     part.roughness = roughness;
@@ -63,7 +60,7 @@ ModelPart& Cylinder(ModelAsset& model, const std::string& name, const glm::vec3&
     return model.parts.back();
 }
 
-// Painted metal, worn (Material::surfaceWear): the scratched paint set, laid on the thing itself.
+// Painted metal, worn (Material::surfaceWear)
 void Worn(ModelPart& part, float wear)
 {
     part.surface = "painted_metal";
@@ -81,7 +78,7 @@ ModelAsset Drum(const glm::vec3& colour)
     const float d = 0.572f;
     const float h = 0.88f;
     Worn(Cylinder(model, "drum_body", {0.0f, h * 0.5f, 0.0f}, d, h - 0.02f, Lying::Upright, colour, 0.5f, 0.35f), 0.6f);
-    // The chimes, top and bottom: the lid is the top one's face.
+    // The chimes, top and bottom
     Worn(Cylinder(model, "drum_chime", {0.0f, 0.0125f, 0.0f}, d + 0.014f, 0.025f, Lying::Upright, colour * 0.9f, 0.5f, 0.35f), 0.8f);
     Worn(Cylinder(model, "drum_chime", {0.0f, h - 0.0125f, 0.0f}, d + 0.014f, 0.025f, Lying::Upright, colour * 0.9f, 0.5f, 0.35f), 0.8f);
     for (const float y : {h / 3.0f, h * 2.0f / 3.0f})
@@ -118,7 +115,7 @@ ModelAsset WrappedPallet(float high)
         const float z = -0.45f + static_cast<float>(i) * 0.15f;
         Box(model, "pallet_deck", {-0.6f, 0.122f, z - 0.05f}, {0.6f, 0.144f, z + 0.05f}, plank(n++), 0.85f);
     }
-    // The load: cartons two by two in layers, each a little apart, and two straps over it all.
+    // The load: cartons two by two in layers, each a little apart
     const float base = 0.144f;
     const int layers = std::max(1, static_cast<int>(std::round(high / 0.35f)));
     const float layer = high / static_cast<float>(layers);
@@ -163,8 +160,7 @@ ModelAsset ShippingContainer(float length, const glm::vec3& colour)
     const glm::vec3 frame = colour * 0.82f;
     const glm::vec3 steel{0.17f, 0.17f, 0.18f};
 
-    // The shell, one mesh of plate and corrugations: the sides' ribs upright every 28 cm, standing out to the frame's face;
-    // the closed end's the same; the roof's across, shallower, every half metre.
+    // The shell, one mesh of plate and corrugations
     MeshData shell;
     const auto plate = [&](const glm::vec3& lo, const glm::vec3& hi)
     { shell.Append(Primitives::Box(glm::abs(hi - lo)), glm::translate(glm::mat4(1.0f), (lo + hi) * 0.5f)); };
@@ -199,8 +195,6 @@ ModelAsset ShippingContainer(float length, const glm::vec3& colour)
     skin.metallic = 0.4f;
     Worn(skin, 0.6f);
 
-    // The frame: a post at each corner, rails along the sides and across the ends top and bottom, a casting at each corner
-    // standing a little proud of it all; underneath, the floor's cross members.
     for (const float sx : {-1.0f, 1.0f})
     {
         for (const float sz : {-1.0f, 1.0f})
@@ -232,8 +226,7 @@ ModelAsset ShippingContainer(float length, const glm::vec3& colour)
     }
     Box(model, "container_floor", {-w + 0.11f, 0.03f, -l + post}, {w - 0.11f, rail - 0.01f, l - post}, steel * 0.7f, 0.85f, 0.3f);
 
-    // The doors at the +z end: two leaves a little in from the frame, each with stiffeners across it, two locking bars
-    // up it in their cams top and bottom, and a handle on each bar.
+    // The doors at the +z end
     for (const float s : {-1.0f, 1.0f})
     {
         const float x0 = s < 0.0f ? -w + post + 0.004f : 0.004f;

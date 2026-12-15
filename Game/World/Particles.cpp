@@ -12,17 +12,15 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr size_t kPool = 600;
 
 } // namespace
 
 ParticleLook Particles::Sparks()
 {
-    // Hot metal thrown off where a round struck something hard: white going to orange going out, fast, falling.
+    // Hot metal thrown off where a round struck something hard
     ParticleLook look;
     look.colour = {1.0f, 0.85f, 0.55f};
     look.endColour = {1.0f, 0.35f, 0.08f};
@@ -41,7 +39,7 @@ ParticleLook Particles::Sparks()
 
 ParticleLook Particles::Chips(const glm::vec3& colour)
 {
-    // Bits of whatever was struck, knocked out of it and falling.
+    // Bits of whatever was struck, knocked out of it and falling
     ParticleLook look;
     look.colour = colour;
     look.endColour = colour * 0.8f;
@@ -59,7 +57,7 @@ ParticleLook Particles::Chips(const glm::vec3& colour)
 
 ParticleLook Particles::FlareSparks()
 {
-    // A burning flare spitting: red, slower, drifting up a little before they fall.
+    // A burning flare spitting
     ParticleLook look;
     look.colour = {1.0f, 0.55f, 0.35f};
     look.endColour = {0.9f, 0.08f, 0.04f};
@@ -78,7 +76,7 @@ ParticleLook Particles::FlareSparks()
 
 ParticleLook Particles::Exhaust()
 {
-    // An engine's: hot and fast out of it, cooling as it goes.
+    // An engine's
     ParticleLook look;
     look.colour = {1.0f, 0.75f, 0.4f};
     look.endColour = {0.6f, 0.25f, 0.1f};
@@ -97,7 +95,7 @@ ParticleLook Particles::Exhaust()
 
 ParticleLook Particles::SnowSpray()
 {
-    // Snow thrown up off the ground by something landing on it or leaving it.
+    // Snow thrown up off the ground by something landing on it or leaving it
     ParticleLook look;
     look.colour = {0.9f, 0.93f, 0.97f};
     look.endColour = {0.85f, 0.88f, 0.93f};
@@ -115,8 +113,7 @@ ParticleLook Particles::SnowSpray()
 
 ParticleLook Particles::PadGrit(const glm::vec3& ground)
 {
-    // Grit and dust blown off a pad (or the ground) by a ship's lift jets: the ground's own colour, thrown low and outwards,
-    // skittering along it.
+    // Grit and dust blown off a pad (or the ground) by a ship's lift jets
     ParticleLook look;
     look.colour = ground * 1.15f;
     look.endColour = ground * 0.9f;
@@ -148,7 +145,7 @@ Particles::Particle* Particles::Take(Scene& scene, MeshLibrary& meshes)
             }
         }
     }
-    // The oldest goes when every one is in use: the newest thing is what matters.
+    // The oldest goes when every one is in use
     for (size_t tries = 0; tries < m_pool.size(); ++tries)
     {
         Particle& particle = m_pool[m_next];
@@ -183,7 +180,7 @@ void Particles::Emit(Scene& scene, MeshLibrary& meshes, const glm::vec3& at, con
         {
             return;
         }
-        // A direction within the cone round the axis (or anywhere), and a speed about the look's.
+        // A direction within the cone round the axis (or anywhere)
         const float tilt = (aimed ? look.spread : 3.14159f) * std::sqrt(random());
         const float round = random() * 6.2831853f;
         const glm::vec3 way = axis * std::cos(tilt) + (side * std::cos(round) + other * std::sin(round)) * std::sin(tilt);
@@ -230,7 +227,7 @@ void Particles::Update(Scene& scene, float dt)
             const float floor = particle.floor;
             if (particle.at.y < floor)
             {
-                // A drop of water is gone into what it lands on, not left lying there.
+                // A drop of water is gone into what it lands on
                 if (look.vanishOnLanding)
                 {
                     particle.age = particle.life;
@@ -250,7 +247,7 @@ void Particles::Update(Scene& scene, float dt)
             const float speed = glm::length(particle.velocity);
             if (look.streak && speed > 0.2f)
             {
-                // Long along the way it is going: a streak the length of a thirtieth of a second of it.
+                // Long along the way it is going
                 const glm::vec3 along = particle.velocity / speed;
                 transform->rotation = glm::quatLookAt(along, std::abs(along.y) < 0.95f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f));
                 transform->scale = {size, size, std::max(size, speed * 0.03f)};

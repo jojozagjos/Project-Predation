@@ -34,8 +34,7 @@ using namespace pred;
 
 namespace
 {
-
-// The ship is modelled (Assets/Models/Ships): found where the game finds it.
+// The ship is modelled (Assets/Models/Ships)
 void UseAssets()
 {
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
@@ -77,10 +76,9 @@ TEST_CASE("The ship, and the lockers and crates put aboard it, are inside nothin
         UNSCOPED_INFO("overlap at " << at.x << " " << at.y << " " << at.z << " by " << overlap.penetration);
     }
     CHECK(overlaps.empty());
-    // (One locker, clear of everything: you, 2026-12-07.)
     CHECK(aboard.ship.Placements().lockers.size() == 1);
     CHECK(aboard.ship.Placements().ammoCrates.size() == 2);
-    // Nothing is laid out on the benches: the kit is drawn at the loadout locker.
+    // Nothing is laid out on the benches
     CHECK(aboard.ship.Placements().items.empty());
 }
 
@@ -94,13 +92,13 @@ TEST_CASE("Everybody arrives aboard standing on the ops room's floor", "[ship]")
         const RayHit floor = aboard.physics.RayCastStatic(spawn + glm::vec3(0.0f, 1.0f, 0.0f), {0.0f, -1.0f, 0.0f}, 3.0f);
         REQUIRE(floor.hit);
         CHECK(std::abs(floor.position.y - (ShipSpec::kOrigin.y + ShipSpec::kDeck)) < 0.05f);
-        // Nothing overhead but the ceiling, well above a head.
+        // Nothing overhead but the ceiling, well above a head
         const RayHit above = aboard.physics.RayCastStatic(spawn + glm::vec3(0.0f, 0.2f, 0.0f), {0.0f, 1.0f, 0.0f}, 10.0f);
         REQUIRE(above.hit);
         CHECK(above.distance > 2.3f);
         CHECK(aboard.ship.Contains(spawn));
     }
-    // And the ship is well away from everywhere else.
+    // The ship is well away from everywhere else
     CHECK_FALSE(aboard.ship.Contains({0.0f, 0.0f, 0.0f}));
     CHECK_FALSE(aboard.ship.Contains({250.0f, 0.0f, 40.0f}));
 }
@@ -109,17 +107,17 @@ TEST_CASE("The loadout locker is the first thing seen coming into the loadout ro
 {
     Aboard aboard;
     const CinePose locker = aboard.ship.LoadoutLocker();
-    // In the loadout room, to starboard of the corridor, at the height of a face.
+    // In the loadout room, to starboard of the corridor
     const glm::vec3 local = locker.position - ShipSpec::kOrigin;
     CHECK(local.x > 1.0f);
     CHECK(local.z > -4.0f);
     CHECK(local.z < 3.5f);
     CHECK(local.y > 1.2f);
     CHECK(local.y < 1.8f);
-    // Facing into the room, towards the door.
+    // Facing into the room, towards the door
     const glm::vec3 facing = locker.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
     CHECK(facing.x < -0.99f);
-    // And nothing between the doorway and it: a look straight in from the corridor lands on its face.
+    // Nothing between the doorway and it
     const glm::vec3 doorway = ShipSpec::kOrigin + glm::vec3(0.5f, local.y, local.z);
     const RayHit look = aboard.physics.RayCastStatic(doorway, {1.0f, 0.0f, 0.0f}, 20.0f);
     REQUIRE(look.hit);
@@ -131,14 +129,14 @@ TEST_CASE("The navigation console stands by the pilots, in the cockpit, facing w
     Aboard aboard;
     const CinePose console = aboard.ship.BriefingConsole();
     const glm::vec3 local = console.position - ShipSpec::kOrigin;
-    // Forward of the meeting room's screens, just aft of the seats (you, 2026-12-13: the map closer to the driving).
+    // Forward of the meeting room's screens, just aft of the seats
     float width = 0.0f;
     CHECK(aboard.ship.BriefingScreen(0, width).position.z > console.position.z);
     CHECK(width > 1.5f);
     CHECK(std::abs(local.x) < 1.0f);
     CHECK(local.z > -17.5f);
     CHECK(local.z < -13.0f);
-    // Its front (-z of its own) looks into the room, and there is floor to stand on there with nothing in the way.
+    // Its front (-z of its own) looks into the room
     const glm::vec3 front = console.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
     CHECK(front.z > 0.99f);
     const glm::vec3 standing = console.position + front * 1.2f + glm::vec3(0.0f, 1.0f, 0.0f);
@@ -152,14 +150,14 @@ TEST_CASE("The navigation console stands by the pilots, in the cockpit, facing w
 TEST_CASE("The shuttle stands on the closed bay doors, which swing down out of its way", "[ship]")
 {
     Aboard aboard;
-    // Standing in the hangar, on its floor.
+    // Standing in the hangar, on its floor
     const glm::vec3 home = aboard.ship.Shuttle().Home().position;
     CHECK(aboard.ship.InHangar(home + glm::vec3(0.0f, 1.0f, 0.0f)));
     const RayHit under = aboard.physics.RayCastStatic(home + glm::vec3(1.3f, 0.2f, -2.0f), {0.0f, -1.0f, 0.0f}, 2.0f);
     REQUIRE(under.hit);
     CHECK(std::abs(under.position.y - home.y) < 0.05f);
 
-    // Open, each leaf hangs down under the floor: its inner edge metres below where it lay.
+    // Open, each leaf hangs down under the floor
     const ModelAsset doors = Vehicles::BayDoorsModel();
     const AnimationClip* opening = doors.FindClip("doors_opening");
     REQUIRE(opening != nullptr);
@@ -173,15 +171,13 @@ TEST_CASE("The shuttle stands on the closed bay doors, which swing down out of i
         const glm::vec4 open = doors.PartMatrixAt(*part, opening, opening->duration) * glm::vec4(inner, 0.0f, 0.0f, 1.0f);
         CHECK(std::abs(closed.y + 0.15f) < 0.05f);
         CHECK(open.y < -3.5f);
-        // And out of the middle, where the shuttle falls through.
+        // Out of the middle, where the shuttle falls through
         CHECK(std::abs(open.x) > 3.5f);
     }
 }
 
 TEST_CASE("The shuttle bay is sealed before its air is pumped out, and nobody is ever shut out of it", "[ship][bay]")
 {
-    // You, 2026-12-07: the shuttle leaving must never open the ship to space. The bay's pressure doors shut and lock first, it is
-    // pumped down only once they are shut, and they open again only once it is full.
     Aboard aboard;
     ShipMap& ship = aboard.ship;
     const auto run = [&](float seconds, bool blocked, bool settle)
@@ -191,11 +187,11 @@ TEST_CASE("The shuttle bay is sealed before its air is pumped out, and nobody is
             ship.UpdateBay(aboard.scene, aboard.meshes, 1.0f / 60.0f, blocked, settle);
         }
     };
-    // Through the forward doorway, crew section to bay, at chest height: open or not.
+    // Through the forward doorway, crew section to bay, at chest height
     const auto through = [&]()
     {
         const glm::vec3 from = ShipMap::ToWorld({0.0f, 1.3f, 1.5f});
-        // (Not as far as the shuttle's nose, a metre into the bay.)
+        // Not as far as the shuttle's nose, a metre into the bay
         return !aboard.physics.RayCast(from, {0.0f, 0.0f, 1.0f}, 2.6f).hit;
     };
     run(0.5f, false, true);
@@ -203,7 +199,7 @@ TEST_CASE("The shuttle bay is sealed before its air is pumped out, and nobody is
     CHECK_FALSE(ship.BayLocked());
     CHECK(through());
 
-    // Sealed and told to pump out: nothing goes until both doors are shut.
+    // Sealed and told to pump out
     ship.SealBay();
     ship.PumpBay(true, 3.0f);
     run(0.8f, false, false);
@@ -212,24 +208,23 @@ TEST_CASE("The shuttle bay is sealed before its air is pumped out, and nobody is
     CHECK(ship.BayDoorsShut());
     CHECK(ship.BayPressure() == 0.0f);
     CHECK_FALSE(through());
-    // Empty, somebody at the door does not open it.
+    // Empty, somebody at the door does not open it
     run(1.0f, true, false);
     CHECK_FALSE(through());
 
-    // Left like that with nothing to finish it, it fills again by itself and the doors open.
     run(8.0f, false, true);
     CHECK(ship.BayPressure() == 1.0f);
     CHECK_FALSE(ship.BayLocked());
     CHECK(through());
 
-    // Sealed with somebody in the doorway: it does not shut on them, so it is not pumped either.
+    // Sealed with somebody in the doorway
     ship.SealBay();
     ship.PumpBay(true, 3.0f);
     run(3.0f, true, false);
     CHECK(ship.BayPressure() == 1.0f);
     CHECK(through());
 
-    // Coming back: empty at once, then filled.
+    // Coming back
     ship.EmptyBay();
     run(0.1f, false, false);
     CHECK(ship.BayPressure() == 0.0f);
@@ -242,10 +237,9 @@ TEST_CASE("The shuttle bay is sealed before its air is pumped out, and nobody is
 
 TEST_CASE("The boarding hatch opens and shuts, and never shuts on anybody in it", "[ship][hatch]")
 {
-    // You, 2026-12-07: one door, no airlock.
     Aboard aboard;
     ShipMap& ship = aboard.ship;
-    // Through the hatch, from the ops room out.
+    // Through the hatch, from the ops room out
     const auto open = [&]() { return !aboard.physics.RayCast(ShipMap::ToWorld({-2.9f, 1.3f, -6.9f}), {-1.0f, 0.0f, 0.0f}, 1.4f).hit; };
     const auto run = [&](float seconds, bool blocked)
     {
@@ -259,7 +253,7 @@ TEST_CASE("The boarding hatch opens and shuts, and never shuts on anybody in it"
     ship.SetHatchOpen(true);
     run(3.0f, false);
     CHECK(open());
-    // Asked shut with somebody in the doorway: it waits open.
+    // Asked shut with somebody in the doorway
     ship.SetHatchOpen(false);
     run(3.0f, true);
     CHECK(open());
@@ -270,8 +264,7 @@ TEST_CASE("The boarding hatch opens and shuts, and never shuts on anybody in it"
 TEST_CASE("No two parts of a vehicle share a surface facing the same way, which would flicker", "[ship][vehicle]")
 {
     UseAssets();
-    // Two faces in one plane, facing the same way and overlapping, are drawn in whichever order the depth test happens to
-    // pick from pixel to pixel: the flickering seen on the back of the ship. Faces touching back to back are fine.
+    // Two faces in one plane, facing the same way and overlapping
     ShipHullLook upgraded;
     upgraded.drive = 4;
     upgraded.sensors = 4;
@@ -313,7 +306,7 @@ TEST_CASE("No two parts of a vehicle share a surface facing the same way, which 
                         {
                             continue;
                         }
-                        // Buried: just outside the shared face is inside some other part, so neither is ever seen.
+                        // Buried: just outside the shared face is inside some other part
                         glm::vec3 outside;
                         outside[axis] = faceA + (side > 0.0f ? 0.002f : -0.002f);
                         outside[u] = (std::max(a.position[u] - a.size[u] * 0.5f, b.position[u] - b.size[u] * 0.5f) +
@@ -336,8 +329,7 @@ TEST_CASE("No two parts of a vehicle share a surface facing the same way, which 
 
 namespace
 {
-
-// A box drawn square to the world: what is looked at for faces drawn in the same place.
+// A box drawn square to the world
 struct FaceBox
 {
     std::string name;
@@ -345,8 +337,7 @@ struct FaceBox
     glm::vec3 size{0.0f};
 };
 
-// Every pair of boxes with a face within a few millimetres of one of the other's, facing the same way and overlapping, that
-// nothing else covers: what flickers. Faces turned down at or under `ground` are never seen (they are in the ground).
+// Every pair of boxes with a face within a few millimetres of one of the other's
 std::vector<std::string> SharedFacesOf(const std::vector<FaceBox>& parts, float ground = -1.0e9f)
 {
     std::vector<std::string> found;
@@ -380,8 +371,7 @@ std::vector<std::string> SharedFacesOf(const std::vector<FaceBox>& parts, float 
                     {
                         continue;
                     }
-                    // Buried: just outside the shared face is inside some other part, so neither is ever seen. Looked at in a
-                    // few places over the overlap, not only its middle.
+                    // Buried: just outside the shared face is inside some other part
                     bool seen = false;
                     for (const glm::vec2 at : {glm::vec2{0.5f, 0.5f}, glm::vec2{0.1f, 0.1f}, glm::vec2{0.9f, 0.1f}, glm::vec2{0.1f, 0.9f}, glm::vec2{0.9f, 0.9f}})
                     {
@@ -413,7 +403,7 @@ std::vector<std::string> SharedFacesOf(const std::vector<FaceBox>& parts, float 
     return found;
 }
 
-// The same, of the parts of models. Turned and non-box parts are left out (none of them lies on another).
+// The same, of the parts of models
 std::vector<std::string> SharedFaces(const std::vector<const ModelAsset*>& models)
 {
     std::vector<FaceBox> parts;
@@ -421,7 +411,7 @@ std::vector<std::string> SharedFaces(const std::vector<const ModelAsset*>& model
     {
         for (const ModelPart& part : model->parts)
         {
-            // (A solid_ part is never drawn: only something to walk into, it cannot flicker.)
+            // A solid_ part is never drawn
             if (part.shape == PartShape::Box && part.rotation == glm::vec3(0.0f) && part.parent.empty() && part.name.rfind("solid_", 0) != 0)
             {
                 parts.push_back({part.name, part.position, part.size});
@@ -439,7 +429,7 @@ TEST_CASE("Kestrel Station and the ship standing in it share no surface, which w
     const ModelAsset hull = ShipMap::HullModel(ShipHullLook{});
     const ModelAsset solid = KestrelStation::Solid();
     const ModelAsset dressing = KestrelStation::Dressing();
-    // And the ship's own stair, out at its door.
+    // The ship's own stair, out at its door
     const ModelAsset landing = ShipMap::StairLandingModel();
     const std::vector<std::string> found = SharedFaces({&hull, &solid, &dressing, &landing});
     for (const std::string& pair : found)
@@ -451,9 +441,7 @@ TEST_CASE("Kestrel Station and the ship standing in it share no surface, which w
 
 namespace
 {
-
-// Whether a point is inside any part of a model that is not turned (the hills and dishes are, and are nowhere near), grown by
-// `margin`.
+// Whether a point is inside any part of a model that is not turned, grown by `margin`
 const ModelPart* PartAt(const ModelAsset& model, const glm::vec3& point, float margin = 0.0f)
 {
     for (const ModelPart& part : model.parts)
@@ -475,13 +463,11 @@ uint32_t OutpostSeed(int i)
 
 TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, with nothing tall standing in its way", "[ship][outpost]")
 {
-    // You, 2026-12-07: the pads sized for the largest ship, not just the starter. Kestrel's and every outpost's: its footprint
-    // (ShipSpec::kLargestShip) all on the pad, and nothing on it higher than a ship's belly clears.
     const glm::vec4 ship = ShipSpec::kLargestShip;
     const auto check = [&](const ModelAsset& solid, const char* where)
     {
         INFO(where);
-        // On the pad: its corners, the middle of each side and its middle each on a piece of it.
+        // On the pad
         int off = 0;
         for (const float u : {0.0f, 0.5f, 1.0f})
         {
@@ -491,7 +477,7 @@ TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, w
                 const bool on = std::any_of(solid.parts.begin(), solid.parts.end(),
                                             [&](const ModelPart& part)
                                             {
-                                                // (A piece of the pad: "pad", numbered -- not its edge, its lines or its lamps.)
+                                                // A piece of the pad
                                                 const bool piece = part.name == "pad" || (part.name.rfind("pad_", 0) == 0 &&
                                                                                           part.name.find_first_not_of("0123456789", 4) == std::string::npos);
                                                 return piece &&
@@ -506,7 +492,7 @@ TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, w
             }
         }
         CHECK(off == 0);
-        // Nothing standing higher than 1.5 m over the slab inside it.
+        // Nothing standing higher than 1.5 m over the slab inside it
         for (const ModelPart& part : solid.parts)
         {
             glm::vec3 low = part.position - part.size * 0.5f;
@@ -544,7 +530,6 @@ TEST_CASE("The stands at every outpost can be walked up to and stood at: nothing
             const float yaw = glm::radians(place.yaw);
             const glm::vec3 out{std::sin(yaw), 0.0f, std::cos(yaw)};
             const glm::vec3 along{out.z, 0.0f, -out.x};
-            // The post and its head, and the ground two metres out from its screen for whoever is at it.
             glm::vec3 low{1.0e9f};
             glm::vec3 high{-1.0e9f};
             for (const float side : {-0.55f, 0.55f})
@@ -614,7 +599,7 @@ TEST_CASE("Every outpost but Kestrel is its own, planned the same from the same 
     }
     REQUIRE(a.lamps.size() == b.lamps.size());
 
-    // And they differ from one another.
+    // They differ from one another
     std::vector<size_t> counts;
     for (int i = 0; i < 30; ++i)
     {
@@ -629,8 +614,7 @@ TEST_CASE("Every outpost but Kestrel is its own, planned the same from the same 
 
 TEST_CASE("An outpost has its name to put up, lamps enough to light it, and nothing where people and cameras stand", "[ship][outpost]")
 {
-    // The spots every outpost keeps clear (where the old cinematics of setting down and taking off stood their cameras), in the
-    // ship's frame.
+    // The spots every outpost keeps clear, in the ship's frame
     const glm::vec3 cameras[] = {{-40.0f, 3.0f, -22.0f}, {-38.0f, 3.4f, -18.0f}, {-19.0f, 1.6f, -18.0f}, {-18.5f, 1.8f, -14.0f},
                                  {-42.0f, 2.2f, -78.0f}, {-44.0f, 2.0f, -74.0f}, {18.0f, 10.0f, 42.0f}, {16.0f, 16.0f, 30.0f}};
     const float s = KestrelStation::kSlabTop;
@@ -658,8 +642,7 @@ TEST_CASE("An outpost has its name to put up, lamps enough to light it, and noth
             CHECK(solid == nullptr);
             CHECK(dressing == nullptr);
         }
-        // Where the crew stand when they come off the ship, and the walk from the stair across the pad, the apron and the street to
-        // the operations block's door: clear, above the kerbs.
+        // Where the crew stand when they come off the ship
         for (int player = 0; player < 8; ++player)
         {
             const glm::vec3 at = KestrelStation::Spawn(player) - ShipSpec::kOrigin;
@@ -676,7 +659,7 @@ TEST_CASE("An outpost has its name to put up, lamps enough to light it, and noth
             INFO("the walk at " << x << " blocked by " << (part ? part->name : ""));
             CHECK(part == nullptr);
         }
-        // The way the ship comes in, low over the pad's front along its middle: nothing standing in it.
+        // The way the ship comes in, low over the pad's front along its middle
         for (const ModelAsset* model : {&layout.solid, &layout.dressing})
         {
             for (const ModelPart& part : model->parts)
@@ -710,15 +693,12 @@ TEST_CASE("Outposts and the ship standing in them share no surface, which would 
 
 TEST_CASE("The cinematics of setting down and taking off see the ship, at Kestrel and at every outpost", "[ship][outpost][kestrel]")
 {
-    // Each camera's places and the middle of the ship as it looks at it, in the ship's frame: setting down it is watched coming in
-    // and touching down; taking off, lifting.
+    // Each camera's places and the middle of the ship as it looks at it
     struct Sight
     {
         glm::vec3 eye;
         glm::vec3 ship;
     };
-    // (The old landing film's two from the street, over the port wall, went with that film: FIX 927's cameras go with the ship and
-    // are kept inside the pad's walls by CinematicTests.)
     const Sight sights[] = {{{-19.0f, 1.6f, -18.0f}, {0.0f, 1.0f, 0.0f}}, {{-18.5f, 1.8f, -14.0f}, {0.0f, 1.0f, 0.0f}},
                             {{-42.0f, 2.2f, -78.0f}, {0.0f, 4.0f, 0.0f}}, {{-44.0f, 2.0f, -74.0f}, {0.0f, 4.0f, 0.0f}},
                             {{18.0f, 10.0f, 42.0f}, {0.0f, 4.0f, -6.0f}}, {{16.0f, 16.0f, 30.0f}, {0.0f, 8.0f, -6.0f}}};
@@ -726,7 +706,7 @@ TEST_CASE("The cinematics of setting down and taking off see the ship, at Kestre
     {
         for (const Sight& sight : sights)
         {
-            // Up to the ship's side: the last stretch is the ship itself.
+            // Up to the ship's side
             for (float t = 0.0f; t < 0.75f; t += 0.01f)
             {
                 const glm::vec3 at = sight.eye + (sight.ship - sight.eye) * t;
@@ -769,7 +749,7 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
         {
             const FacilityLayout& plan = building.layout;
             INFO("building at " << building.box.x << " " << building.box.y);
-            // As big as its box, no smaller than seven cells a side, no taller than so small a building is planned.
+            // As big as its box, no smaller than seven cells a side
             CHECK(plan.width >= 7);
             CHECK(plan.depth >= 7);
             CHECK(std::abs(plan.origin.x - kReach - building.box.x) < 0.01f);
@@ -778,7 +758,7 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
             CHECK(std::abs(plan.origin.z + static_cast<float>(plan.depth) * FacilityLayout::kCell + kReach - building.box.w) < 0.01f);
             CHECK(std::abs(plan.GroundLevel() + static_cast<float>(plan.floors) * FacilityLayout::kStorey - building.roof) < 0.01f);
             CHECK(plan.floors <= (std::min(plan.width, plan.depth) >= 10 ? 5 : std::min(plan.width, plan.depth) >= 9 ? 4 : 3));
-            // One way in, every room reached from it, nothing locked, nothing to take; standing inside the outpost's own outside.
+            // One way in, every room reached from it, nothing locked, nothing to take
             REQUIRE(plan.exits.size() == 1);
             CHECK_FALSE(plan.outside.standalone);
             CHECK(plan.things.empty());
@@ -787,8 +767,7 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
             {
                 CHECK(reach[plan.Index(room.floor, room.min.x, room.min.y)]);
             }
-            // Drawn inside its box: nothing past its walls but its corner posts' couple of centimetres, nothing over its roof but a hair of
-            // wall. (A piece turned by its yaw, a quarter turn: its size across the other way.)
+            // Drawn inside its box
             const FacilityMap::Blueprint blueprint = FacilityMap::Draw(plan);
             for (const FacilityMap::Piece& piece : blueprint.pieces)
             {
@@ -803,8 +782,6 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
                 CHECK(hi.z < building.box.w + 0.03f);
                 CHECK(hi.y < building.roof + 0.04f);
             }
-            // Its floors and roof tops never in one plane with anything of the outpost's flat under or over them -- the yard poured under
-            // it, what stands on its roof -- where the two overlap: they flickered (the yard did, through its ground floor).
             for (const ModelPart& part : layout.solid.parts)
             {
                 if (part.shape != PartShape::Box || part.rotation != glm::vec3(0.0f))
@@ -823,10 +800,10 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
                     const glm::vec3 hi = piece.centre + piece.size * 0.5f;
                     const bool overlap = lo.x < p1.x - 0.01f && hi.x > p0.x + 0.01f && lo.z < p1.z - 0.01f && hi.z > p0.z + 0.01f;
                     INFO(part.name);
-                    CHECK_FALSE((overlap && std::abs(hi.y - p1.y) < 0.003f)); // (both facing up: a part's bottom on it does not show)
+                    CHECK_FALSE((overlap && std::abs(hi.y - p1.y) < 0.003f)); // Both facing up
                 }
             }
-            // Its door under the outpost's lamp over it: a lamp of the outpost's within a couple of metres of its way out.
+            // Its door under the outpost's lamp over it
             const glm::vec3 door = FacilityMap::ExitOutside(plan, plan.exits.front(), 0.5f);
             CHECK(std::any_of(layout.lamps.begin(), layout.lamps.end(),
                               [&](const KestrelStation::Lamp& lamp) { return glm::distance(glm::vec2(lamp.at.x, lamp.at.z), glm::vec2(door.x, door.z)) < 2.5f; }));
@@ -834,7 +811,7 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
     }
     CHECK(enterable >= 8);
 
-    // Stood in for, then built one after another, their doors for the world; all taken away again.
+    // Stood in for, then built one after another, their doors for the world
     PhysicsWorld physics;
     PhysicsWorld::Settings settings;
     settings.workerThreads = 1;
@@ -885,16 +862,15 @@ TEST_CASE("An outpost looks as its owner has it: CIRRA's marked and walled, one 
         const Outpost::Layout dark = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f), abandoned);
         const auto has = [](const Outpost::Layout& layout, const std::string& id)
         { return std::any_of(layout.signs.begin(), layout.signs.end(), [&](const KestrelStation::Sign& sign) { return sign.id == id; }); };
-        // CIRRA's: its mark over the operations block's door and on the wall behind the pad, which it always has, and a fence.
         CHECK(has(marked, "logo_ops"));
         CHECK(has(marked, "bay_logo"));
         CHECK_FALSE(has(plain, "logo_ops"));
         CHECK(std::any_of(marked.solid.parts.begin(), marked.solid.parts.end(), [](const ModelPart& part) { return part.name.rfind("fence", 0) == 0; }));
         CHECK(std::any_of(marked.signs.begin(), marked.signs.end(), [](const KestrelStation::Sign& sign) { return !sign.lines.empty() && sign.lines[0] == "OPERATIONS HALL"; }));
-        // Nobody there: few of its lamps working, its signs dark.
+        // Nobody there
         CHECK(dark.lamps.size() * 3 < plain.lamps.size());
         CHECK(std::all_of(dark.signs.begin(), dark.signs.end(), [](const KestrelStation::Sign& sign) { return sign.dark; }));
-        // And both still share no flickering surface with the ship, and keep the crew's way clear.
+        // Both still share no flickering surface with the ship
         for (const Outpost::Layout* layout : {&marked, &dark})
         {
             const std::vector<std::string> shared = SharedFaces({&hull, &layout->solid, &layout->dressing});
@@ -929,7 +905,6 @@ TEST_CASE("The boarding stair's pieces share no surface, standing out as they ar
 
 TEST_CASE("The boarding stair's foot stands on the pad, not in it, all the way down", "[ship]")
 {
-    // You, 2026-12-13: it went into the ground. Every corner of the ramp, at every angle from level to down.
     const ModelAsset ramp = ShipMap::StairRampModel();
     const float ground = KestrelStation::kSlabTop;
     float lowest = 1.0f;
@@ -962,7 +937,7 @@ TEST_CASE("Cargo props share no surface between their own parts", "[ship][cargo]
             UNSCOPED_INFO(pair);
         }
         CHECK(found.empty());
-        // Standing on the floor at its origin, nothing of it under it.
+        // Standing on the floor at its origin, nothing of it under it
         glm::vec3 lo;
         glm::vec3 hi;
         Cargo::Bounds(prop, lo, hi);
@@ -982,7 +957,7 @@ TEST_CASE("Sites of every kind -- their buildings, wrecks and what stands about 
     for (const SitePlan::SiteKind kind : {SitePlan::SiteKind::Facility, SitePlan::SiteKind::Station, SitePlan::SiteKind::Survey,
                                           SitePlan::SiteKind::Wreck, SitePlan::SiteKind::Signal})
     {
-        // (And a site whose buildings are joined under the ground, the passage and all.)
+        // A site whose buildings are joined under the ground
         uint16_t joined = 1;
         for (uint16_t s = 1; s < 400 && kind == SitePlan::SiteKind::Facility; ++s)
         {
@@ -1005,7 +980,7 @@ TEST_CASE("Sites of every kind -- their buildings, wrecks and what stands about 
             {
                 boxes.push_back({box.name, box.centre, box.size});
             }
-            // (The ground at a site is at its plan's height round its buildings.)
+            // The ground at a site is at its plan's height round its buildings
             const std::vector<std::string> found = SharedFacesOf(boxes, site.Plan().origin.y - 0.1f);
             CHECK(drawn.size() > 50);
             std::string listed = std::to_string(found.size()) + " found:";
@@ -1022,8 +997,6 @@ TEST_CASE("Sites of every kind -- their buildings, wrecks and what stands about 
 
 TEST_CASE("Every ship kind stands inside the biggest ship's footprint, so every pad holds it", "[ship]")
 {
-    // You, 2026-12-08: every later ship its own, bigger shape. The pads are sized for ShipSpec::kLargestShip; each kind's hull, and
-    // where its legs come down, inside it.
     UseAssets();
     const glm::vec4 largest = ShipSpec::kLargestShip;
     for (const ShipKind& kind : kShipKinds)
@@ -1038,7 +1011,7 @@ TEST_CASE("Every ship kind stands inside the biggest ship's footprint, so every 
         {
             if (part.name.rfind("stage_", 0) == 0)
             {
-                continue; // (only on the stage, never at a pad)
+                continue; // Only on the stage, never at a pad
             }
             glm::vec3 a = part.position - part.size * 0.5f;
             glm::vec3 b = part.position + part.size * 0.5f;
@@ -1071,8 +1044,7 @@ TEST_CASE("Every ship kind stands inside the biggest ship's footprint, so every 
 
 TEST_CASE("Every later ship has what the game works in it, and every room of it can be walked to from its way in", "[ship]")
 {
-    // A later ship's rooms are laid from its model's markers (ShipLayout): each needs the fittings the game reads, a way in, the bay
-    // with a room at each of its pressure doors, and no room shut off -- every one reached through doorways, flights, ladders or lifts.
+    // A later ship's rooms are laid from its model's markers (ShipLayout)
     UseAssets();
     for (const ShipKind& kind : kShipKinds)
     {
@@ -1098,7 +1070,7 @@ TEST_CASE("Every later ship has what the game works in it, and every room of it 
             CHECK(has("spawn_" + std::to_string(i)));
         }
 
-        // Its lamps all lit from the pool kept for them (ShipMap::kCeilingLamps), with room for its lifts' cars.
+        // Its lamps all lit from the pool kept for them (ShipMap::kCeilingLamps)
         const ShipLayout layout = ShipLayout::Read(*fittings);
         const auto ceilingLamps = std::count_if(fittings->sockets.begin(), fittings->sockets.end(),
                                                 [](const ModelSocket& socket) { return socket.name.rfind("lamp_ceiling_", 0) == 0; });
@@ -1108,8 +1080,7 @@ TEST_CASE("Every later ship has what the game works in it, and every room of it 
         const auto bay = std::find_if(layout.rooms.begin(), layout.rooms.end(), [](const ShipLayout::Room& room) { return room.bay; });
         REQUIRE(bay != layout.rooms.end());
 
-        // Which rooms each way between them joins: a doorway joins every room within a wall of it; a flight its foot's and its top's;
-        // a ladder its foot's and the floor's over it; a lift the rooms its doors open into.
+        // Which rooms each way between them joins
         const size_t n = layout.rooms.size();
         std::vector<std::vector<size_t>> joined(n);
         const auto index = [&](const glm::vec3& point) -> int
@@ -1179,7 +1150,7 @@ TEST_CASE("Every later ship has what the game works in it, and every room of it 
             }
         }
 
-        // From the way in, everywhere.
+        // From the way in, everywhere
         const ShipLayout::Ramp& ramp = layout.ramps.front();
         const int entry = index(ramp.hinge - ramp.down * 0.5f + glm::vec3(0.0f, 0.1f, 0.0f));
         REQUIRE(entry >= 0);
@@ -1209,8 +1180,6 @@ TEST_CASE("Every later ship has what the game works in it, and every room of it 
 
 TEST_CASE("Every later ship's way in opens clear of the ground, shuts flush, and can be walked down", "[ship][wayin]")
 {
-    // You, 2026-12-13: the stair's foot went into the ground as it opened; and every ship's opens its own way. Every corner of every piece
-    // of each, at every moment of it.
     UseAssets();
     std::set<ShipLayout::Ramp::Style> styles;
     for (const ShipKind& kind : kShipKinds)
@@ -1257,8 +1226,6 @@ TEST_CASE("Every later ship's way in opens clear of the ground, shuts flush, and
                 }
                 INFO(piece.model.name << " at its lowest " << lowest << " when " << when << " open; the ground is at " << ground);
                 CHECK(lowest >= ground - 0.001f);
-                // Shut: nothing up out of the floor to trip on (its lights on their posts are out), nothing out of the belly under it, nothing out past
-                // the hole's ends.
                 const CinePose shut = piece.at(0.0f);
                 float top = -10.0f;
                 float bottom = 10.0f;
@@ -1274,13 +1241,12 @@ TEST_CASE("Every later ship's way in opens clear of the ground, shuts flush, and
                 }
                 INFO("shut, from " << bottom << " to " << top << " and " << far0 << " to " << far1 << " along");
                 CHECK((top <= 0.0125f || (piece.lit && top <= 0.085f)));
-                // (but the floodlights under it, hung off it either side)
+                // But the floodlights under it, hung off it either side
                 CHECK(bottom >= -deep - (piece.model.name.rfind("way_flood", 0) == 0 || piece.lit ? 0.13f : 0.04f));
                 CHECK(far0 >= -0.02f);
                 CHECK(far1 <= ramp.length + 0.01f);
             }
-            // Down, on foot from the floor to the ground: no step too tall anywhere down the middle (each looked for from waist high, the
-            // hull being over the last of them).
+            // Down, on foot from the floor to the ground
             const auto under = [&](float z, float x, float open, float start)
             {
                 float best = ground;
@@ -1289,7 +1255,7 @@ TEST_CASE("Every later ship's way in opens clear of the ground, shuts flush, and
                     const CinePose pose = piece.at(open);
                     for (const WayIn::Solid& solid : piece.solids)
                     {
-                        // The ray straight down at (x, z), in the box's frame.
+                        // The ray straight down at (x, z), in the box's frame
                         const glm::quat back = glm::inverse(pose.rotation * solid.turn);
                         const glm::vec3 from = back * (glm::vec3(x, start, z) - pose.Apply(solid.centre));
                         const glm::vec3 way3 = back * glm::vec3(0.0f, -1.0f, 0.0f);
@@ -1326,7 +1292,6 @@ TEST_CASE("Every later ship's way in opens clear of the ground, shuts flush, and
                     const float y = under(z, x, 1.0f, before + 0.9f);
                     INFO("at " << z << " along, " << x << " across: " << before << " to " << y);
                     CHECK(std::abs(y - before) <= 0.3f);
-                    // And headroom under the hole's far end, where the floor and the belly go on over it.
                     if (z > ramp.length - 0.32f)
                     {
                         CHECK(y + 1.82f <= -0.45f);
@@ -1334,7 +1299,7 @@ TEST_CASE("Every later ship's way in opens clear of the ground, shuts flush, and
                     before = y;
                 }
                 CHECK(before == Catch::Approx(ground).margin(0.001));
-                // And shut, the floor all the way over it.
+                // Shut, the floor all the way over it
                 for (float z = 0.05f; z < ramp.length - 0.05f; z += 0.05f)
                 {
                     CHECK(std::abs(under(z, x, 0.0f, 1.5f)) <= 0.03f);
@@ -1346,9 +1311,6 @@ TEST_CASE("Every later ship's way in opens clear of the ground, shuts flush, and
 
 TEST_CASE("Everything aboard every later ship can be walked to, whatever is fitted in her slots", "[ship]")
 {
-    // You, 2026-12-13: the rooms furnished, and everything to be reached. Her floors gone over on foot -- where somebody as wide as
-    // the player can stand, spreading from her way in -- with each module in turn in every slot: both sides of every doorway got to,
-    // every room stood in, and everything worked by hand within reach of somewhere that is.
     Aboard aboard;
     constexpr float kStep = 0.2f;
     constexpr float kWide = 0.33f;
@@ -1368,7 +1330,7 @@ TEST_CASE("Everything aboard every later ship can be walked to, whatever is fitt
             look.modules.assign(static_cast<size_t>(kind.slots), module);
             aboard.ship.SetLook(aboard.scene, aboard.meshes, look);
 
-            // Somewhere to stand: its floor underfoot, nothing at the knee or the chest within a body's width.
+            // Somewhere to stand
             const auto stands = [&](const glm::vec3& spot)
             {
                 const glm::vec3 foot = ShipMap::ToWorld(spot);
@@ -1414,7 +1376,7 @@ TEST_CASE("Everything aboard every later ship can be walked to, whatever is fitt
             {
                 return std::tuple<int, int, int>{ShipLayout::DeckOf(spot.y + 0.1f), static_cast<int>(std::lround(spot.x / kStep)), static_cast<int>(std::lround(spot.z / kStep))};
             };
-            // Whether anywhere stood on is within reach of a place.
+            // Whether anywhere stood on is within reach of a place
             const auto near = [&](const glm::vec3& spot, float reach)
             {
                 const auto [deck, x, z] = cellAt(spot);
@@ -1464,7 +1426,7 @@ TEST_CASE("Everything aboard every later ship can be walked to, whatever is fitt
 
             for (const ShipLayout::Box& door : layout.doors)
             {
-                // (Through its thinner way, half a metre either side of it.)
+                // Through its thinner way, half a metre either side of it
                 const glm::vec3 middle{(door.min.x + door.max.x) * 0.5f, door.min.y, (door.min.z + door.max.z) * 0.5f};
                 const bool alongX = door.max.x - door.min.x < door.max.z - door.min.z;
                 const glm::vec3 side = alongX ? glm::vec3((door.max.x - door.min.x) * 0.5f + 0.5f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, (door.max.z - door.min.z) * 0.5f + 0.5f);
@@ -1494,7 +1456,7 @@ TEST_CASE("Everything aboard every later ship can be walked to, whatever is fitt
                 INFO(name << " at " << spot.x << " " << spot.y << " " << spot.z);
                 CHECK(near(spot, stoodAt ? 0.3f : 1.4f));
             }
-            // And every seat sat in (you, 2026-12-13): got to, its cushion at a seat's height, and a head's room over it.
+            // Every seat sat in
             CHECK(aboard.ship.Chairs().size() >= 5);
             for (const ShipMap::Chair& chair : aboard.ship.Chairs())
             {
@@ -1512,12 +1474,12 @@ TEST_CASE("Everything aboard every later ship can be walked to, whatever is fitt
             }
         }
     }
-    aboard.ship.SetKind(aboard.scene, aboard.meshes, kStarterShip.id); // (whose ship it is is kept past this one)
+    aboard.ship.SetKind(aboard.scene, aboard.meshes, kStarterShip.id); // Whose ship it is is kept past this one
 }
 
 TEST_CASE("Each ship bought costs more than the last and has more slots for modules", "[ship]")
 {
-    // The slow ladder (MASTER_PLAN, option C): the starter has no slots; every frame after it costs more and has more.
+    // The slow ladder (MASTER_PLAN, option C)
     REQUIRE(std::size(kShipKinds) >= 2);
     CHECK(kShipKinds[0].starter);
     CHECK(kShipKinds[0].price == 0);
@@ -1533,8 +1495,7 @@ TEST_CASE("Each ship bought costs more than the last and has more slots for modu
 
 TEST_CASE("Every screen in a later ship faces into a room, and her way in's control out of her", "[ship]")
 {
-    // A fitting faces the way somebody looking at it looks back (its own +z, as the game turns it): a screen on a wall into the
-    // room it is in, and the control by the way in out to whoever comes to it -- not into a wall, nor under her (FIX 949).
+    // A fitting faces the way somebody looking at it looks back
     UseAssets();
     for (const ShipKind& kind : kShipKinds)
     {
@@ -1554,14 +1515,14 @@ TEST_CASE("Every screen in a later ship faces into a room, and her way in's cont
             INFO(socket.name);
             if (screen)
             {
-                // (Into the room it is in, not through its wall into the next.)
+                // Into the room it is in
                 const ShipLayout::Room* in = layout.RoomAt(socket.position);
                 CHECK(in != nullptr);
                 CHECK(layout.RoomAt(socket.position + glm::normalize(glm::vec3(faces.x, 0.0f, faces.z)) * 0.6f) == in);
             }
             else if (socket.name == "console")
             {
-                // The briefing table's front (its own -z) to where the crew stand.
+                // The briefing table's front (its own -z) to where the crew stand
                 glm::vec3 crew{0.0f};
                 for (const ModelSocket& spot : fittings->sockets)
                 {
@@ -1571,7 +1532,7 @@ TEST_CASE("Every screen in a later ship faces into a room, and her way in's cont
             }
             else if (socket.name == "hatch_control_1")
             {
-                // Out from her: three metres on, nowhere aboard.
+                // Out from her
                 CHECK_FALSE(layout.Inside(socket.position + glm::normalize(glm::vec3(faces.x, 0.0f, faces.z)) * 3.0f + glm::vec3(0.0f, 1.5f, 0.0f)));
             }
         }

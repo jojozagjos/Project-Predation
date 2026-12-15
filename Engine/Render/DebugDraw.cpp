@@ -11,7 +11,6 @@
 
 namespace pred
 {
-
 bool DebugDraw::Init(ShaderLibrary& shaders)
 {
     m_layout.begin()
@@ -31,7 +30,7 @@ bool DebugDraw::Init(ShaderLibrary& shaders)
 
 void DebugDraw::Shutdown()
 {
-    // Programs are owned by the ShaderLibrary.
+    // Programs are owned by the ShaderLibrary
     m_program = BGFX_INVALID_HANDLE;
     m_vertices.clear();
 }
@@ -65,7 +64,6 @@ void DebugDraw::BoxOriented(const glm::mat4& transform, const glm::vec3& halfExt
                               (i & 4) ? halfExtents.z : -halfExtents.z};
         corners[i] = glm::vec3(transform * glm::vec4(local, 1.0f));
     }
-    // Pairs of corner indices that differ in exactly one bit are the box edges.
     for (int i = 0; i < 8; ++i)
     {
         for (int bit = 1; bit < 8; bit <<= 1)

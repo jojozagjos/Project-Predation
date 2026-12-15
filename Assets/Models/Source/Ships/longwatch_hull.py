@@ -1,14 +1,4 @@
-"""ESV Long Watch -- her outside: a Meridian-class twin hull. Worn and patched as the Promise is, in the same paint (the crew's
-colours: kit.hull_materials), but her own shape: a spaceship (you, 2026-12-08) -- three hulls side by side. The middle one is a
-spearhead: a long keen prow under the bridge's windows, its back rising in one line to the bay, a fin of antennas on the ridge; on
-either side a slim hull with a chisel bow, carried on two thick links, the long propellant tanks slung in the gaps between them; a
-drive in each stern. The gangway comes down out of the port hull's bow.
-
-Round the rooms longwatch_interior.py marks: the middle past +-5.65 (2.95 up to the hall, 5.95 over the bay); each side hull past
-+-2.9 about x +-11.875 and 2.95 up; the links' rooms between. Plated all over (hullkit.Hull).
-
-    blender --background --factory-startup --python longwatch_hull.py -- <out.glb> <out.blend>
-"""
+"""ESV Long Watch"""
 
 import os
 import sys
@@ -25,11 +15,9 @@ hm = kit.hull_materials()
 primary, secondary, accent, patch, bare, dark = hm["primary"], hm["secondary"], hm["accent"], hm["patch"], hm["bare"], hm["dark"]
 sec = hk.sec
 
-# =========================================================================================================================
 # The middle hull
-# =========================================================================================================================
 FACE = -13.4
-# (Their bellies wide enough that the floors' edges, half a metre thick, are inside the slope up from them.)
+# Their bellies wide enough that the floors' edges, half a metre thick
 BAY = sec(5.65, -0.9, 6.5, 0.3, 2.5, 6.15, 5.5, 4.4, 7.1)
 TAIL = sec(5.65, -0.9, 6.2, 0.3, 2.3, 5.9, 3.0, 4.6, 4.2)
 STERN = 26.2
@@ -47,9 +35,8 @@ mid.plating(20.7, 25.2, step=2.3, pick=lambda f, z, r: hm["scorch"] if z > 23.0 
 for sg in (-1.0, 1.0):
     mid.face_plate([(sg * 3.1, 0.85, FACE - 0.19), (sg * 3.95, 0.85, FACE - 0.19), (sg * 3.95, 2.6, FACE - 0.05), (sg * 3.1, 2.6, FACE - 0.05)])
 mid.face_plate([(-3.0, 2.5, FACE - 0.06), (3.0, 2.5, FACE - 0.06), (3.0, 3.15, FACE - 0.01), (-3.0, 3.15, FACE - 0.01)], secondary)
-# The links' rooms run out through her skin and the side hulls': each open there, back into the links' walls.
+# The links' rooms run out through her skin and the side hulls'
 LINKS = [((5.3, -0.06, z0 - 0.1), (9.35, 2.72, z1 + 0.1)) for z0, z1 in ((1.25, 3.25), (20.5, 22.5))]
-
 
 def open_links(hull, *sides):
     for side in sides:
@@ -57,14 +44,13 @@ def open_links(hull, *sides):
             a, c = sorted((side * lo[0], side * hi[0]))
             hull.open((a, lo[1], lo[2]), (c, hi[1], hi[2]))
 
-
 open_links(mid, -1.0, 1.0)
 mid.open(*kit.bay_shaft_cutter())
 mid.open((-2.8, 0.9, -14.4), (2.8, 2.2, FACE + 0.35), 0.13)
 glass = hm["glass_lit"]
 box("stage_fx_glass", (-2.8, 0.9, FACE + 0.04), (2.8, 2.2, FACE + 0.06), glass)
 hk.window_frame_z(-2.8, 2.8, 0.9, 2.2, FACE - 0.1, hm, mullions=(-0.95, 0.95), deep=0.15)
-# The prow's end: a blunt dark cap, the headlight under the windows on its back.
+# The prow's end
 box("prow_cap", (-0.62, 0.06, -19.72), (0.62, 0.46, -19.5), secondary, bevel=0.05)
 kit.slab("lamp_block", [(-0.4, 0.5, -17.2), (0.4, 0.5, -17.2), (0.4, 0.7, -14.8), (-0.4, 0.7, -14.8)],
          [(-0.3, 0.86, -16.9), (0.3, 0.86, -16.9), (0.3, 0.92, -15.2), (-0.3, 0.92, -15.2)], secondary)
@@ -72,9 +58,9 @@ cyl("headlight_rim", (0.0, 0.66, -17.05), 0.17, 0.18, "z", dark, segments=18)
 cyl("fx_headlight", (0.0, 0.66, -17.16), 0.125, 0.04, "z", hm["white"], segments=18)
 for sg in (-1.0, 1.0):
     hk.radiator(hk.on_face(mid, hk.PORT_SHOULDER if sg < 0 else hk.STAR_SHOULDER, 4.4, 18.8, 0.12, 0.88), hm, ribs=20)
-    # Her name high on the bay's sides, over the side hulls.
+    # Her name high on the bay's sides, over the side hulls
     hk.face_text(mid, hk.PORT_UP if sg < 0 else hk.STAR_UP, 11.5, 0.55 if sg < 0 else 0.45, "LONG WATCH", 1.25, hm["lettering"])
-# The ridge: a spine up her back, the mast and the antennas in a fin on it.
+# The ridge: a spine up her back, the mast and the antennas in a fin on it
 kit.slab("spine", [(-0.7, 4.62, -5.8), (0.7, 4.62, -5.8), (0.7, 7.02, 3.2), (-0.7, 7.02, 3.2)],
          [(-0.42, 5.05, -5.2), (0.42, 5.05, -5.2), (0.42, 7.4, 3.2), (-0.42, 7.4, 3.2)], secondary)
 kit.slab("spine_aft", [(-0.7, 7.05, 3.25), (0.7, 7.05, 3.25), (0.7, 7.05, 19.6), (-0.7, 7.05, 19.6)],
@@ -86,9 +72,7 @@ for z, top in ((7.8, 9.4), (8.4, 9.9), (9.0, 9.2)):
 box("fx_mast_light", (-0.08, 9.9, 8.32), (0.08, 10.02, 8.48), hm["red"])
 hk.dome((0.0, 7.4, 13.5), 0.75, bare, dark)
 
-# =========================================================================================================================
 # The side hulls, the links to them, the tanks in the gaps
-# =========================================================================================================================
 SX = 11.875
 RAMP = (-13.0, -10.5, -6.0, -0.5)
 BOW = -7.0
@@ -111,13 +95,13 @@ for sg in (-1.0, 1.0):
             hull.open((14.9, 1.2, z0), (15.8, 1.8, z0 + 2.0), 0.11)
             box("stage_fx_glass", (15.0, 1.2, z0), (15.02, 1.8, z0 + 2.0), glass)
             hk.window_frame_x(1.0, SX + 3.4, 1.2, 1.8, z0, z0 + 2.0, hm)
-    for k, z in enumerate((7.25, 13.5, 19.75)):  # (her modules' parts, outside their slots)
+    for k, z in enumerate((7.25, 13.5, 19.75)):  # Her modules' parts, outside their slots
         fittings.outside(k + 1 if sg < 0 else k + 4, sg, SX + 3.4 + hk.PROUD, z, hm, length=3.4)
     s.text("registry", "ESV  ME-3381", (sg * (SX + 3.4 + hk.PROUD + 0.004), 1.35, 4.3), yaw, 0.28, hm["lettering"], depth=0.004)
     kit.side_plate(sg * (SX + 3.4 + hk.PROUD), 1.88, 2.02, -5.2, 22.7, accent, 0.012, name="stripe")
     hull.finish()
     box("bow_cap", (cx - 0.95, 1.12, -11.72), (cx + 0.95, 1.8, -11.5), secondary, bevel=0.05)
-    # The links: thick struts faired into both hulls, their rooms inside.
+    # The links: thick struts faired into both hulls, their rooms inside
     for k, (z0, z1) in enumerate(((1.25, 3.25), (20.5, 22.5))):
         link = hk.Hull("link", [(z0 - 0.75, [(sg * a, y) for a, y in ((5.6, 0.2), (5.6, 2.4), (9.2, 2.4), (9.2, 0.2))]),
                                                                (z0 - 0.3, [(sg * a, y) for a, y in ((5.6, -0.55), (5.6, 3.1), (9.2, 3.1), (9.2, -0.55))]),
@@ -127,14 +111,13 @@ for sg in (-1.0, 1.0):
         link.finish()
         a, c = sorted((sg * 6.75, sg * 8.3))
         box("link_plate", (a, 3.09, z0 - 0.2), (c, 3.14, z1 + 0.2), primary, bevel=0.02)
-    # A propellant tank slung in the gap, held by a saddle from the middle hull at each end.
     hk.tank((sg * 7.5, 1.25, 11.75), 0.92, 14.6, "z", bare, dark, "tank", 22, bands=5)
     for z in (6.4, 11.75, 17.1):
         a, c = sorted((sg * 6.45, sg * 8.5))
         box("tank_saddle", (a, 0.1, z - 0.2), (c, 0.62, z + 0.2), dark, bevel=0.04)
     hk.pipe([(sg * 7.5, 1.25, 4.6), (sg * 7.5, 1.25, 3.7)], 0.14, hm["nozzle"])
     hk.pipe([(sg * 7.5, 1.25, 18.9), (sg * 7.5, 1.25, 20.0)], 0.14, hm["nozzle"])
-    # A drive in the stern.
+    # A drive in the stern
     box("side_thrust_plate", (cx - 1.8, -0.1, 24.2), (cx + 1.8, 2.5, 24.42), dark, bevel=0.05)
     cyl("bell_throat", (cx, 1.2, 24.5), 0.78, 0.3, "z", dark, segments=24)
     s.bell("bell", (cx, 1.2, 24.6), 1.4, 0.66, 1.05, hm["nozzle"], dark, "fx_engine_glow_%d" % (2 + (sg > 0)), hm["engine_glow"], segments=26)
@@ -143,9 +126,7 @@ for sg in (-1.0, 1.0):
     for z in (-4.4, 21.6):
         hk.rcs((cx, 3.6, z), hm)
 
-# =========================================================================================================================
-# The middle's stern: one great drive and two small
-# =========================================================================================================================
+# The middle's stern
 box("thrust_plate", (-4.3, 0.0, STERN - 0.15), (4.3, 3.2, STERN + 0.12), dark, bevel=0.06)
 cyl("bell_throat", (0.0, 1.6, STERN + 0.2), 1.15, 0.3, "z", dark, segments=28)
 s.bell("bell", (0.0, 1.6, STERN + 0.3), 2.2, 0.95, 1.6, hm["nozzle"], dark, "fx_engine_glow_1", hm["engine_glow"], segments=32)
@@ -157,9 +138,7 @@ for x in (-1.6, 1.6):
 box("fx_nav_tail", (-0.1, 4.2, 24.9), (0.1, 4.36, 25.08), hm["white"])
 mid.finish()
 
-# =========================================================================================================================
-# Underneath: the ramp's opening, its control post, the bay's floor doors, the lift jets
-# =========================================================================================================================
+# Underneath
 hk.hazard_edges([(RAMP[0] - 0.3, RAMP[1] + 0.3, RAMP[3] + 0.02, RAMP[3] + 0.32), (RAMP[0] - 0.32, RAMP[0] - 0.02, RAMP[2] + 0.1, RAMP[3] + 0.02),
                  (RAMP[1] + 0.02, RAMP[1] + 0.32, RAMP[2] + 0.1, RAMP[3] + 0.02)], hm)
 kit.hazard_border(hm, y=-0.985)

@@ -7,10 +7,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 nlohmann::json Vec3(const glm::vec3& v)
 {
     return nlohmann::json::array({v.x, v.y, v.z});
@@ -56,7 +54,7 @@ std::map<std::string, T> ReadMap(const nlohmann::json& object, const char* key)
             }
             catch (const std::exception&)
             {
-                // One bad value is skipped, not the whole save.
+                // One bad value is skipped
             }
         }
     }
@@ -80,7 +78,7 @@ std::vector<std::string> ReadStrings(const nlohmann::json& object, const char* k
     return out;
 }
 
-// The keys this version reads; everything else at the top level is kept in `extra`.
+// The keys this version reads
 const std::set<std::string>& KnownKeys()
 {
     static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "suitParts", "components",
@@ -301,7 +299,7 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         state.version = json.value("version", kVersion);
         if (state.version > kVersion)
         {
-            // Newer than this game: read what it can, keep the rest, and say so.
+            // Newer than this game
             if (error != nullptr)
             {
                 *error = "made by a newer version (" + std::to_string(state.version) + ")";
@@ -327,7 +325,7 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         state.stocked = json.contains("stock");
         state.upgrades = ReadMap<int>(json, "upgrades");
         state.suited = json.value("suited", true);
-        // (The lamp's head and its cell were two upgrades for a while: one, as far on as the further of them.)
+        // The lamp's head and its cell were two upgrades for a while
         for (const char* half : {"lamp_head", "lamp_cell"})
         {
             if (const auto old = state.upgrades.find(half); old != state.upgrades.end())
@@ -336,8 +334,7 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
                 state.upgrades.erase(old);
             }
         }
-        // (The trackers were upgrades, and are sold in the stores now: those who had paid for them have them. The shuttle's locker comes
-        // with its first refit.)
+        // The trackers were upgrades, and are sold in the stores now
         if (state.upgrades.erase("tracker") > 0)
         {
             state.stock["wide_tracker"] += 2;
@@ -365,8 +362,7 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         state.ownedModules = ReadMap<int>(json, "ownedModules");
         if (!json.contains("ownedModules"))
         {
-            // (Before modules were owned and did something by themselves: those fitted are theirs, and what the first refit of the two that
-            // needed one did is the module's own now.)
+            // Before modules were owned and did something by themselves
             for (const std::string& module : state.modules)
             {
                 if (!module.empty())
@@ -387,8 +383,7 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
             state.colors.primary = ReadVec3(*colors, "primary", state.colors.primary);
             state.colors.secondary = ReadVec3(*colors, "secondary", state.colors.secondary);
             state.colors.accent = ReadVec3(*colors, "accent", state.colors.accent);
-            // Saved with an earlier default that nobody chose -- the light grey (before 0.2.0 build 438) or the dark one (build
-            // 438) -- the default now instead.
+            // Saved with an earlier default that nobody chose
             const Colors defaults;
             const bool oldLight = glm::distance(state.colors.primary, glm::vec3(0.78f, 0.78f, 0.76f)) < 0.01f &&
                                   glm::distance(state.colors.secondary, glm::vec3(0.16f, 0.17f, 0.18f)) < 0.01f;
@@ -493,7 +488,6 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         }
         state.storyComplete = json.value("storyComplete", false);
         state.cargo = ReadMap<int>(json, "cargo");
-        // (Kinds of sample there are no longer: sold, for what they fetched.)
         for (const auto& [gone, value] : {std::pair{"res_ice", 12}, std::pair{"res_salts", 15}, std::pair{"res_sulfur", 22}, std::pair{"res_rare_earth", 52}})
         {
             if (const auto held = state.cargo.find(gone); held != state.cargo.end())
@@ -596,8 +590,6 @@ CampaignState CampaignState::Begin(const std::string& campaignName, uint64_t see
     CampaignState state;
     state.name = campaignName;
     state.universeSeed = seed;
-    // Enough for ammunition and supplies, and short of the cheapest upgrade (800): an upgrade is earned with a contract or two first,
-    // never bought the moment a campaign begins (you, 2026-12-07).
     state.credits = kStartingCredits;
     state.system = universe.Home().Packed();
     const StarSystem* home = universe.System(universe.Home());
@@ -605,15 +597,14 @@ CampaignState CampaignState::Begin(const std::string& campaignName, uint64_t see
     {
         return state;
     }
-    // Landed at the settled world's hub (or in orbit over it, if it had none).
+    // Landed at the settled world's hub
     state.body = home->hub;
     state.region = -1;
     state.travel.region = home->hubRegion;
     state.landed = home->hubRegion >= 0;
-    // Its door open: the crew are outside, by the stair, when the campaign begins.
+    // Its door open
     state.doorOpen = state.landed;
-    // And it is morning there: the campaign's clock starts where the sun is up a little way and rising, so the first
-    // thing anybody sees out of the windows is the hub, not the dark.
+    // It is morning there
     if (state.landed)
     {
         const Body& world = home->bodies[static_cast<size_t>(home->hub)];
@@ -633,7 +624,7 @@ CampaignState CampaignState::Begin(const std::string& campaignName, uint64_t see
         }
     }
     state.Learn(home->id.Packed(), -1, kKnownVisited);
-    // What CIRRA already has on file: the home system, and the outpost's world stood on.
+    // What CIRRA already has on file
     for (const Body& body : home->bodies)
     {
         uint8_t bits = kKnownRecords;
@@ -643,8 +634,7 @@ CampaignState CampaignState::Begin(const std::string& campaignName, uint64_t see
         }
         state.Learn(home->id.Packed(), body.index, bits);
     }
-    // The systems round it, within reach of the first upgraded drive, on file in part: what their bodies are, not what is on
-    // them.
+    // The systems round it, within reach of the first upgraded drive
     for (const SystemId& id : universe.Near(universe.SystemPosition(universe.Home()), kRecordsReach))
     {
         const StarSystem* near = universe.System(id);

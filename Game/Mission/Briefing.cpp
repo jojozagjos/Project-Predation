@@ -11,11 +11,9 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// "POLAR RESEARCH FACILITY" as "Polar Research Facility", for a subtitle.
+// "POLAR RESEARCH FACILITY" as "Polar Research Facility", for a subtitle
 std::string TitleCase(const std::string& text)
 {
     std::string out = text;
@@ -109,8 +107,7 @@ Spoken Expand(const BriefingSegment& segment, const BriefingFacts& facts, const 
 {
     Spoken spoken;
     const SiteTitle& title = facts.title;
-    // (The mission kind's own objective in place of the slide's line, the download's.)
-    // (Its variant's own, where it has one: "download_data_archive".)
+    // The mission kind's own objective in place of the slide's line
     auto own = script.objectives.end();
     if (!facts.variant.empty())
     {
@@ -140,13 +137,12 @@ Spoken Expand(const BriefingSegment& segment, const BriefingFacts& facts, const 
     }
     if (segment.say == "planet")
     {
-        // "KEPLER-91 IV": the catalogue, its number, and which planet -- the numeral said as a number.
+        // "KEPLER-91 IV"
         spoken.text = TitleCase(title.catalogue) + (title.catalogueNumber > 0 ? "-" + std::to_string(title.catalogueNumber) : std::string()) +
                       (title.numeral.empty() ? "" : " " + title.numeral);
         WordsOf(title.catalogue, spoken.clips);
         if (title.catalogueNumber >= 1000)
         {
-            // (A long catalogue number a figure at a time, as a designation is: "six one six eight".)
             for (const char c : std::to_string(title.catalogueNumber))
             {
                 spoken.clips.push_back("Briefing/Numbers/" + std::string(1, c));
@@ -163,10 +159,10 @@ Spoken Expand(const BriefingSegment& segment, const BriefingFacts& facts, const 
     }
     else if (segment.say == "site")
     {
-        // "POLAR RESEARCH FACILITY 06, NORTH CRYOSPHERE": its number said a figure at a time, as a designation is.
+        // "POLAR RESEARCH FACILITY 06, NORTH CRYOSPHERE"
         char number[8];
         std::snprintf(number, sizeof(number), "%02d", title.siteNumber);
-        const bool numbered = title.siteNumber > 0; // (a place by name alone has no number to say)
+        const bool numbered = title.siteNumber > 0; // A place by name alone has no number to say
         spoken.text = TitleCase((title.qualifier.empty() ? "" : title.qualifier + " ") + title.kind) + (numbered ? " " + std::string(number) : std::string()) +
                       (title.region.empty() ? "" : ", " + TitleCase(title.region));
         WordsOf(title.qualifier, spoken.clips);
@@ -190,7 +186,6 @@ Spoken Expand(const BriefingSegment& segment, const BriefingFacts& facts, const 
     }
     else if (segment.say == "wind" && !facts.conditions.air)
     {
-        // No air, no wind to speak of: nothing said.
     }
     else if (segment.say == "wind")
     {
@@ -221,7 +216,7 @@ Spoken Expand(const BriefingSegment& segment, const BriefingFacts& facts, const 
 
 BriefingScript BriefingScript::Default()
 {
-    // Plain and functional, to be rewritten and recorded: Assets/Data/briefing.json is the one the game reads.
+    // Plain and functional, to be rewritten and recorded
     BriefingScript script;
     const auto phrase = [](const char* clip, const char* text) { return BriefingSegment{clip, text, ""}; };
     const auto say = [](const char* what) { return BriefingSegment{"", "", what}; };
@@ -283,7 +278,7 @@ bool BriefingScript::LoadFromFile(const std::filesystem::path& file, std::string
     {
         mapGiven = SegmentFrom(json["map_given"]);
     }
-    // (Each mission kind's own objective line, by its template's id: "objectives": { "survey": { "clip": ..., "text": ... } }.)
+    // Each mission kind's own objective line, by its template's id
     if (json.contains("objectives") && json["objectives"].is_object())
     {
         for (const auto& [mission, entry] : json["objectives"].items())
@@ -330,8 +325,7 @@ BriefingTimeline BuildBriefing(const BriefingScript& script, const BriefingFacts
                                const std::function<float(const std::string&)>& clipSeconds)
 {
     BriefingTimeline timeline;
-    // A recording not made yet is given as long as its words would take: a word clip one word, a phrase as many as it
-    // has in its subtitle.
+    // A recording not made yet is given as long as its words would take
     const auto lengthOf = [&](const std::string& clip, const std::string& text, size_t clipsInSegment)
     {
         const float recorded = clipSeconds ? clipSeconds(clip) : -1.0f;

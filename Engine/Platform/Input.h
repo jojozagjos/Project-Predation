@@ -15,7 +15,6 @@ union SDL_Event;
 
 namespace pred
 {
-
 enum class MouseButton : uint8_t
 {
     Left,
@@ -26,11 +25,7 @@ enum class MouseButton : uint8_t
     Count
 };
 
-// Raw keyboard/mouse state plus named actions bound from Assets/Config/input.json.
-//
-// "Blocked" input: when the console or an ImGui widget captures the keyboard or
-// mouse, action queries return false so the game does not react. Raw queries
-// (IsKeyDownRaw etc.) ignore blocking and are used for global hotkeys.
+// Raw keyboard/mouse state plus named actions bound from Assets/Config/input.json
 class Input
 {
 public:
@@ -49,12 +44,12 @@ public:
     void HandleEvent(const SDL_Event& event);
     void SetBlocked(bool keyboard, bool mouse);
 
-    // Raw state (not affected by blocking).
+    // Raw state (not affected by blocking)
     bool IsKeyDownRaw(SDL_Scancode key) const;
     bool WasKeyPressedRaw(SDL_Scancode key) const;
     bool WasKeyReleasedRaw(SDL_Scancode key) const;
 
-    // Filtered state.
+    // Filtered state
     bool IsKeyDown(SDL_Scancode key) const;
     bool WasKeyPressed(SDL_Scancode key) const;
     bool WasKeyReleased(SDL_Scancode key) const;
@@ -66,23 +61,16 @@ public:
     glm::vec2 MousePosition() const;
     float WheelDelta() const;
 
-    // Actions.
+    // Actions
     bool LoadBindings(const std::filesystem::path& file);
-    // Merges a file over what is already bound: an action the file names replaces that action
-    // outright, and one it does not name keeps whatever it had.
-    //
-    // This is what makes rebinding possible without a copy of every default. The shipped file in
-    // Assets is the whole set; the player's file next to their settings holds only the ones they
-    // have changed. Adding an action to the game then works for everybody who has ever rebound
-    // anything, instead of arriving unbound because their file was written before it existed.
+    // Merges a file over what is already bound
     bool MergeBindings(const std::filesystem::path& file);
-    // Writes the actions named in `only` out as a bindings file. Empty writes all of them.
+    // Writes the actions named in `only` out as a bindings file
     bool SaveBindings(const std::filesystem::path& file,
                       const std::vector<std::string>& only = {}) const;
     void ClearBindings();
     void BindAction(std::string_view action, const Binding& binding);
-    // Replaces everything bound to an action. An empty list leaves it bound to nothing, which is a
-    // thing a player is allowed to want.
+    // Replaces everything bound to an action
     void SetAction(std::string_view action, const std::vector<Binding>& bindings);
     bool IsActionDown(std::string_view action) const;
     bool WasActionPressed(std::string_view action) const;
@@ -90,7 +78,7 @@ public:
     bool ActionHasKey(std::string_view action, SDL_Scancode key) const;
     const std::unordered_map<std::string, std::vector<Binding>>& Bindings() const { return m_actions; }
 
-    // Parses names such as "W", "F3", "Space", "Left Shift", "Grave", "Mouse1", "LMB".
+    // Parses names such as "W", "F3", "Space", "Left Shift", "Grave", "Mouse1", "LMB"
     static bool ParseBinding(std::string_view name, Binding& out);
     static std::string BindingName(const Binding& binding);
 

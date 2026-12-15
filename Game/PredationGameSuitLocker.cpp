@@ -1,6 +1,4 @@
-// The suit locker (Phase 9; CUSTOMIZATION_PLAN.md): one by the loadout locker in every ship, the crew member's own suit hanging in it
-// until they put it on. Used, the camera comes round to it and the suit is drawn forward, turned as it is dragged: its parts on one side, its
-// colours off a wheel, its pattern and its visor on the other, and under each what it does (SuitFit). Everybody's own, made up on their own machine and told to the rest (PredationGameSuit.cpp).
+// The suit locker
 #include "Game/PredationGame.h"
 
 #include "Engine/Render/TextureLibrary.h"
@@ -22,23 +20,22 @@
 
 namespace pred
 {
-
 namespace
 {
-// Where the suit stands in the locker (its model's frame: the wall at z 0, its open front to +z), hung up and drawn forward.
+// Where the suit stands in the locker
 constexpr glm::vec3 kHung{0.0f, 0.13f, 0.36f};
 constexpr glm::vec3 kDrawn{0.0f, 0.13f, 0.62f};
-// The eye, as far back from the suit as the room allows; and how much of it, top to toe and a little over, the picture takes in.
+// The eye, as far back from the suit as the room allows
 constexpr float kEyeBack = 2.35f;
 constexpr float kEyeHigh = 1.12f;
 constexpr float kShownHigh = 2.3f;
-// How far off somebody can be and still be using it.
+// How far off somebody can be and still be using it
 constexpr float kReach = 3.2f;
 } // namespace
 
 void PredationGame::BuildSuitLocker()
 {
-    // What is aimed at to use it: the middle of the suit.
+    // What is aimed at to use it
     const CinePose at = m_ship.SuitLocker();
     const Entity entity = m_scene.Create("suit_locker");
     if (Transform* transform = m_scene.GetTransform(entity))
@@ -83,7 +80,7 @@ void PredationGame::CloseSuitLocker()
 
 void PredationGame::UpdateSuitLocker(float dt)
 {
-    // Walked off from it, dead, or something else has the picture: it closes.
+    // Walked off from it, dead, or something else has the picture
     const CinePose locker = m_ship.SuitLocker();
     const glm::vec3 me = m_player.State().position;
     const float off = glm::length(glm::vec2(me.x - locker.position.x, me.z - locker.position.z));
@@ -93,7 +90,7 @@ void PredationGame::UpdateSuitLocker(float dt)
         CloseSuitLocker();
     }
     m_suitLockerBlend = std::clamp(m_suitLockerBlend + (m_suitLockerOpen ? dt / 0.7f : -dt / 0.45f), 0.0f, 1.0f);
-    // The suit there: hanging while its owner is in their work clothes, and whenever it is being made up. (Not posed from far off.)
+    // The suit there
     const bool here = m_screen == Screen::Playing && (m_workClothes || m_suitLockerBlend > 0.0f) && glm::distance(m_renderEye, locker.position) < 25.0f;
     if (!here)
     {
@@ -108,7 +105,7 @@ void PredationGame::UpdateSuitLocker(float dt)
         m_lockerSuit.Build(m_scene, m_app->GetMeshes(), m_player.Config());
         m_lockerSuit.SetVisible(m_scene, true);
     }
-    // Facing out, turned only as it is dragged; back to facing out as it is put away.
+    // Facing out, turned only as it is dragged
     if (!m_suitLockerOpen)
     {
         m_suitTurn = std::remainder(m_suitTurn, 6.2831853f);
@@ -126,7 +123,7 @@ void PredationGame::UpdateSuitLocker(float dt)
     view.yaw = state.yaw;
     const SuitChoice choice = m_suitLockerOpen ? m_suitDraft : MySuit();
     m_lockerSuit.SetSuitPrint(m_scene, PlayerName(), LocalPlayerId() + 1);
-    // (A colour being picked is shown as it is dragged: a quick go at it, a dozen times a second, and the whole of it once let go.)
+    // A colour being picked is shown as it is dragged
     SuitLook look = choice.Look();
     if (m_suitLockerOpen && (m_suitHeld == SuitHeld::Wheel || m_suitHeld == SuitHeld::Bright))
     {
@@ -157,7 +154,6 @@ void PredationGame::SuitLockerCamera(glm::mat4& view, glm::vec3& eye)
     {
         return;
     }
-    // Straight out from it, as far back as there is room for, the lens as wide as that needs to have all of the suit in.
     const CinePose locker = m_ship.SuitLocker();
     const glm::vec3 out = locker.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
     const glm::vec3 at = locker.Apply({0.0f, kEyeHigh, kDrawn.z});
@@ -178,7 +174,6 @@ void PredationGame::SuitLockerCamera(glm::mat4& view, glm::vec3& eye)
 
 bool PredationGame::SuitLockerLamps(PunctualLight& key, PunctualLight& rim) const
 {
-    // Two lamps of its own while it is open, in the torch's and the flash's places: one over the eye's shoulder, one low from behind it.
     if (m_suitLockerBlend <= 0.0f)
     {
         return false;
@@ -234,7 +229,7 @@ void PredationGame::DrawSuitLockerPanel()
     const auto inside = [&](ImVec2 min, ImVec2 max) { return mouse.x >= min.x && mouse.x < max.x && mouse.y >= min.y && mouse.y < max.y; };
     bool changed = false;
 
-    // The two panels, either side of the suit: as the loadout's.
+    // The two panels, either side of the suit
     const float wide = std::clamp(size.x * 0.24f, 300.0f, 360.0f);
     const float high = std::min(660.0f, size.y - 40.0f);
     const float top = origin.y + (size.y - high) * 0.5f;
@@ -258,7 +253,6 @@ void PredationGame::DrawSuitLockerPanel()
         list->AddLine({at.x, at.y + 48.0f}, {end.x, at.y + 48.0f}, IM_COL32(255, 176, 64, 120));
         list->AddText(font, base * 1.5f, {at.x + kPad, at.y + 12.0f}, kGold, title);
     };
-    // What there is to choose from: what it was issued with and what has been bought.
     const SuitChoice issued;
     const auto owned = [&](bool asIssued, const std::string& thing)
     { return asIssued || !m_campaignOpen || std::find(m_campaign.suitParts.begin(), m_campaign.suitParts.end(), thing) != m_campaign.suitParts.end(); };
@@ -282,7 +276,7 @@ void PredationGame::DrawSuitLockerPanel()
             visors.push_back(i);
         }
     }
-    // A row of choices, the chosen one lit: which was clicked, or the one it was.
+    // A row of choices, the chosen one lit
     const auto choices = [&](ImVec2 at, float width, const std::vector<int>& among, int chosen, const auto& name) -> int
     {
         const float each = (width - 6.0f * static_cast<float>(among.size() - 1)) / static_cast<float>(among.size());
@@ -309,7 +303,7 @@ void PredationGame::DrawSuitLockerPanel()
         return chosen;
     };
 
-    // What a choice does, on a line: what it is better at in green, worse in red, as much smaller as it takes to fit.
+    // What a choice does, on a line
     const auto does = [&](ImVec2 at, float width, const SuitFit& fit)
     {
         const std::vector<SuitEffect> effects = EffectsOf(fit);
@@ -334,7 +328,6 @@ void PredationGame::DrawSuitLockerPanel()
         }
     };
 
-    // Its parts: which kind of each, and what that does.
     struct Fitted
     {
         const char* key;
@@ -376,7 +369,7 @@ void PredationGame::DrawSuitLockerPanel()
         does({left.x + kPad, y + base + 39.0f}, across, SuitChoice::PartFit(part, kind));
         y += chosenHigh;
     }
-    // What has been fitted to every suit of the crew's, at outposts.
+    // What has been fitted to every suit of the crew's, at outposts
     if (!fitted.empty())
     {
         y += 4.0f;
@@ -396,7 +389,7 @@ void PredationGame::DrawSuitLockerPanel()
         }
     }
 
-    // Its colours, its pattern, its visor.
+    // Its colours, its pattern, its visor
     const float rightHigh = visors.size() > 1 ? high : high - 46.0f;
     panel(right, rightHigh, "COLOURS");
     y = right.y + 64.0f;
@@ -405,7 +398,7 @@ void PredationGame::DrawSuitLockerPanel()
         const glm::vec3 c = glm::clamp(shown, 0.0f, 1.0f) * 255.0f;
         return IM_COL32(static_cast<int>(c.r), static_cast<int>(c.g), static_cast<int>(c.b), alpha);
     };
-    // Which of the three: each with its colour on it.
+    // Which of the three
     const float third = (across - 12.0f) / 3.0f;
     for (int i = 0; i < SuitChoice::kPaints; ++i)
     {
@@ -424,7 +417,7 @@ void PredationGame::DrawSuitLockerPanel()
         }
     }
     y += 42.0f;
-    // The wheel: every colour round it, paler to its middle, as bright as the bar beside it says.
+    // The wheel: every colour round it, paler to its middle
     using Paint = SuitChoice::Paint;
     Paint& paint = m_suitDraft.paints[static_cast<size_t>(m_suitPaint)];
     const float radius = std::clamp((high - 452.0f) * 0.5f, 62.0f, 104.0f);
@@ -453,7 +446,7 @@ void PredationGame::DrawSuitLockerPanel()
     const ImU32 darkest = ink(Paint{paint.hue, paint.depth, 0}.Shown());
     list->AddRectFilledMultiColor(barMin, barMax, lightest, lightest, darkest, darkest);
     list->AddRect(barMin, barMax, kLine, 0.0f, 0, 1.5f);
-    // Taken hold of, it follows the pointer until it is let go, however far past the edge that goes.
+    // Taken hold of, it follows the pointer until it is let go
     const ImVec2 from{mouse.x - hub.x, hub.y - mouse.y};
     const float away = std::sqrt(from.x * from.x + from.y * from.y);
     if (clicked && away <= radius + 4.0f)
@@ -508,7 +501,7 @@ void PredationGame::DrawSuitLockerPanel()
         list->AddText({right.x + wide - kPad - ImGui::CalcTextSize(name).x, y}, kInk, name);
     }
 
-    // Putting it on, and the rest, at the foot of the right panel.
+    // Putting it on, and the rest, at the foot of the right panel
     const auto button = [&](ImVec2 min, float width, const char* label, bool primary) -> bool
     {
         const ImVec2 max{min.x + width, min.y + 36.0f};
@@ -526,7 +519,7 @@ void PredationGame::DrawSuitLockerPanel()
     const bool wear = button({right.x + wide - kPad - across * 0.56f, footY}, across * 0.56f, m_workClothes ? "PUT IT ON" : "DONE", true);
     const bool cancel = button({right.x + kPad, footY}, across * 0.4f, "CANCEL", false);
 
-    // Dragged across, anywhere between the panels, it turns with the pointer.
+    // Dragged across, anywhere between the panels, it turns with the pointer
     const bool between = mouse.x > left.x + wide && mouse.x < right.x;
     if (clicked && between)
     {

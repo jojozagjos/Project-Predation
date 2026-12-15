@@ -5,13 +5,10 @@
 
 namespace pred
 {
-
 namespace Loadouts
 {
-
 namespace
 {
-
 bool IsIssued(const ItemDatabase& items, ItemId item)
 {
     const ItemDefinition* definition = items.Get(item);
@@ -62,11 +59,9 @@ Loadout Clamp(const ItemDatabase& items, const Loadout& kit, int slots, bool cap
         {
             continue;
         }
-        // The same thing twice is one pick of both, held to the most there may be.
         auto same = std::find_if(out.begin(), out.end(), [&](const LoadoutPick& o) { return o.item == pick.item; });
         const int before = same != out.end() ? same->count : 0;
         int count = capped ? std::min(before + pick.count, definition->loadoutMax) : before + pick.count;
-        // And only as much as there is room for: a stack at a time.
         while (count > before && used - StacksOf(*definition, before) + StacksOf(*definition, count) > slots)
         {
             --count;
@@ -112,7 +107,7 @@ Loadout Draw(const ItemDatabase& items, Inventory& inventory, const Loadout& kit
     const Loadout drawn = Clamp(items, kit, inventory.SlotCount() - KeptSlots(items, inventory), capped);
     for (const LoadoutPick& pick : drawn)
     {
-        // Fresh from the locker: a weapon's magazine full and its spares with it (-1: its own starting load).
+        // Fresh from the locker
         inventory.Add(items, pick.item, pick.count);
     }
     return drawn;

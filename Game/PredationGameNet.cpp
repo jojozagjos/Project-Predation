@@ -42,12 +42,10 @@
 #include <limits>
 #include <string>
 
-
-// Playing together: hosting, joining and the lobby; keeping everybody's world and players the same.
+// Playing together
 
 namespace pred
 {
-
 bool PredationGame::PlayerPositionIfKnown(uint8_t player, glm::vec3& out) const
 {
     if (player == LocalPlayerId())
@@ -81,13 +79,13 @@ void PredationGame::ServeClientRequests()
 
     for (const NetHost::InteractRequest& request : m_host.TakeInteractRequests())
     {
-        // Going up to a device, or stepping away from it: who is at it, one at a time (FIX 759). Its own rules, not a reach.
+        // Going up to a device, or stepping away from it
         if (request.kind == static_cast<uint8_t>(InteractionKind::Device))
         {
             HoldDevice(request.index & 0x3Fu, request.player, (request.index & 0x40u) == 0u);
             continue;
         }
-        // Every kind there is, up to the deploy button. (And a lift's buttons, whose kind came long after.)
+        // Every kind there is, up to the deploy button
         if (request.kind > static_cast<uint8_t>(InteractionKind::Deploy) && request.kind != static_cast<uint8_t>(InteractionKind::Lift) &&
             request.kind != static_cast<uint8_t>(InteractionKind::Seat) && request.kind != static_cast<uint8_t>(InteractionKind::Deposit) &&
             request.kind != static_cast<uint8_t>(InteractionKind::ShuttleDoor))
@@ -96,12 +94,7 @@ void PredationGame::ServeClientRequests()
         }
         const auto kind = static_cast<InteractionKind>(request.kind);
 
-        // A client says what it wants, never where it is. The host checks the distance itself
-        // against the position it simulated, so reach cannot be claimed.
         const Interactable* target = m_interactions.FindByPayload(kind, request.index);
-        // (A seat's own rules decide who may sit or get up -- PerformSeatInteraction -- not whether it is offered on this machine: here it
-        // is offered only while the host is standing and the seat is free, so nobody could sit while the host sat, nor ever get up out
-        // of their own: 2026-11-17, played together.)
         if (target == nullptr || (!target->enabled && kind != InteractionKind::Seat))
         {
             continue;
@@ -113,11 +106,6 @@ void PredationGame::ServeClientRequests()
         }
         const glm::vec3 focus = transform->position + target->focusOffset;
         const glm::vec3 from = PlayerPosition(request.player) + glm::vec3(0.0f, 1.2f, 0.0f);
-        // A little slack over the prompt's own range, because the client asked at a position the
-        // host has since moved them on from.
-        // (Getting up out of one's own seat is never out of reach, wherever the host last had them: carried down in the shuttle, a
-        // client's place here could still be where they sat down in the ship, and nobody but the host could ever stand up again once
-        // landed -- you, 2026-11-22.)
         const bool ownSeat = kind == InteractionKind::Seat && SeatOf(request.player) == (request.index >= kChairs ? request.index : request.index % kSeats);
         if (!ownSeat && glm::distance(focus, from) > target->range + 1.0f)
         {
@@ -130,9 +118,7 @@ void PredationGame::ServeClientRequests()
 
     for (const NetHost::ShotRequest& request : m_host.TakeShotRequests())
     {
-        // The client has already played the shot for itself. The host decides what it hit, with the
-        // weapon the client is holding -- not the host's own, which is what it used to use: a client
-        // with a carbine fired pistol rounds whenever the host had a pistol out.
+        // The client has already played the shot for itself
         const WeaponDefinition* definition = WeaponHeldBy(request.player);
         FireEvent shot;
         shot.origin = request.shot.origin;
@@ -142,17 +128,13 @@ void PredationGame::ServeClientRequests()
         shot.sequence = request.shot.shotNumber;
 
         ShotResult result = ResolveShot(m_app->GetPhysics(), shot);
-        // Rewound to the moment this client says it was looking at, clamped by the host to what a
-        // playable connection could justify.
+        // Rewound to the moment this client says it was looking at
         ResolvePlayerHits(shot, request.player, result, m_host.PosesAt(request.shot.renderTick));
         OnShotResolved(result, shot.origin, request.player);
 
         WorldEventMessage event;
         event.kind = WorldEventKind::ShotFired;
         event.player = request.player;
-        // The trace starts at the eye, so that what is under the crosshair is what gets hit. The
-        // drawn line has to start at the muzzle instead, or everyone else watches rounds come out
-        // of the shooter's face. Where their muzzle is, is where this machine is drawing their gun.
         event.position = MuzzleOf(request.player, shot.origin, shot.direction);
         event.direction = result ? result.position : shot.origin + shot.direction * shot.range;
         event.flag = result.hit;
@@ -160,7 +142,6 @@ void PredationGame::ServeClientRequests()
         m_host.Broadcast(event);
 
         Tracer tracer;
-        // The host has the eye this was traced from, because the client sent it.
         tracer.from = event.position;
         tracer.origin = shot.origin;
         tracer.to = event.direction;
@@ -170,14 +151,9 @@ void PredationGame::ServeClientRequests()
         AnchorTracer(tracer);
         m_tracers.push_back(tracer);
         PlayImpact(tracer);
-        // And heard. Every other machine plays this when the event reaches it, but the host is not
-        // sent its own broadcast, and so for as long as there has been multiplayer the host has
-        // watched other people fire in silence.
         PlaySound(GunshotFor(definition).Pick(), event.position, 1.0f, 1.0f, true);
         QueueSound(0.4f, "Weapons/casing", PlayerPosition(request.player) + glm::vec3(0.0f, 0.05f, 0.0f), 0.4f);
 
-        // The host draws the shooter too, so their weapon has to kick here as well. The event goes
-        // out to everybody else; nobody sends it back to the machine that made it.
         if (RemoteAvatar* avatar = AvatarFor(request.player))
         {
             avatar->weaponKick = 1.0f;
@@ -186,13 +162,12 @@ void PredationGame::ServeClientRequests()
 
     for (NetHost::DropRequest request : m_host.TakeDropRequests())
     {
-        // Only what the host actually handed them. Otherwise dropping is a way to make items out of
-        // nothing, which is what let one get duplicated.
+        // Only what the host actually handed them
         if (!m_host.TakeCarried(request.player, request.drop.item, request.drop.count))
         {
             continue;
         }
-        // Where they asked, but not through a wall from where they stand.
+        // Where they asked, but not through a wall from where they stand
         request.drop.position = ClearDropPoint(PlayerPosition(request.player) + glm::vec3(0.0f, 1.55f, 0.0f), request.drop.position);
         const int index = m_world.SpawnPickup(
             m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
@@ -221,8 +196,7 @@ void PredationGame::ServeClientRequests()
         ServeLoadout(request.player, request.kit);
     }
 
-    // The world's console commands, sent by a client (developer builds): run here, for them, where they stand. Only the
-    // ones that are the world's -- a client does not get to run anything it likes on somebody else's machine.
+    // The world's console commands, sent by a client (developer builds)
     for (const NetHost::CommandRequest& request : m_host.TakeCommands())
     {
 #if PRED_DEV_TOOLS
@@ -245,15 +219,13 @@ void PredationGame::ServeClientRequests()
 
     for (const uint8_t player : m_host.TakeJoined())
     {
-        // The game's rules first: they are the host's, whatever the newcomer has set for themselves. And the campaign, so
-        // the lobby can say what they are joining.
+        // The game's rules first
         SendRules(player);
         SendCampaign(player);
-        // (No seat kept for them from somebody before them with their number, nor a place in the shuttle coming back.)
+        // No seat kept for them from somebody before them with their number
         m_mission.aboard = static_cast<uint8_t>(m_mission.aboard & ~(1u << player));
         FreeSeatOf(player);
-        // Put where everybody is now -- the host's idea of where to put a newcomer was decided when it started, which
-        // can be before it went anywhere -- and then told everything else.
+        // Put where everybody is now
         const glm::vec3 place = ArrivalFor(player);
         m_host.RespawnPlayer(player, place);
         WorldEventMessage event;
@@ -264,10 +236,6 @@ void PredationGame::ServeClientRequests()
         SendWorldToPlayer(player);
     }
 
-    // Whatever somebody walked out with goes back on the floor where they were standing. It came
-    // out of the world and it belongs to the world: a player who quits holding the keycard
-    // otherwise takes it with them, and everybody else is left looking at an item hanging in the
-    // air where their body used to be.
     for (const NetHost::Departure& departure : m_host.TakeDeparted())
     {
         for (const auto& [item, count] : departure.carried)
@@ -292,21 +260,12 @@ void PredationGame::ServeClientRequests()
     }
 }
 
-// Everything the world was still holding on that player's behalf, let go of.
-//
-// A body that leaves takes nothing with it, but the world keeps things on its side of the line: a
-// locker with their name on it, a creature with them in its jaws. None of it
-// has an owner any more. The locker is the one that mattered: a player who quit while hidden left
-// the spot occupied for the rest of the match, and if they came back they were usually given the
-// same player number, so every creature went on believing they were inside a locker across the map
-// and looked straight through them for good.
 void PredationGame::ForgetPlayer(uint8_t player)
 {
     ReleaseGrip(player, "left the game");
-    // Their seat in the shuttle, if they had one: the next to join is often given the same number, and was put straight into
-    // it -- sitting in the shuttle in the hangar, wherever everybody else was.
+    // Their seat in the shuttle, if they had one
     FreeSeatOf(player);
-    // The map, if they had it.
+    // The map, if they had it
     if (m_mapHolder == player)
     {
         m_mapHolder = kNobody;
@@ -341,12 +300,11 @@ void PredationGame::ForgetPlayer(uint8_t player)
 
 void PredationGame::SendWorldToPlayer(uint8_t player)
 {
-    // The campaign before anything: which world this is, and where on it, is what the site is made from (SiteLookHere) -- sent after,
-    // somebody joining at a site made it as the frozen default, the host's ocean their ice (2026-11-17, played together).
+    // The campaign before anything
     SendCampaign(player);
     SendSiteChoices(player);
     SendSiteWeather(player);
-    // Which facility first: every door, locker and item after this is numbered in it.
+    // Which facility first
     {
         WorldEventMessage facility;
         facility.kind = WorldEventKind::FacilityChanged;
@@ -355,7 +313,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
         facility.quiet = true;
         m_host.SendTo(player, facility);
     }
-    // And how the mission stands on it: the power, the download, a launch counting down. And where everybody is.
+    // How the mission stands on it
     BroadcastMission(true, player);
     BroadcastSurvey(true, player);
     for (int device = 0; device < static_cast<int>(m_deviceHolder.size()); ++device)
@@ -370,7 +328,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
     BroadcastSuits(player);
     BroadcastShuttleDoors(0, player);
     BroadcastShuttleDoors(1, player);
-    // How much is left in each deposit out on the site.
+    // How much is left in each deposit out on the site
     for (int deposit = 0; deposit < static_cast<int>(m_deposits.size()); ++deposit)
     {
         SendDeposit(deposit, player);
@@ -379,8 +337,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
     SendMapHolder(player);
     SendLiftsTo(player);
 
-    // Somebody who has just walked in has to be told what has already happened, or every door that
-    // was opened before they arrived is shut on their screen for the rest of the game.
+    // Somebody who has just walked in has to be told what has already happened
     for (size_t i = 0; i < m_world.Doors().size(); ++i)
     {
         const WorldObjects::Door& door = m_world.Doors()[i];
@@ -396,10 +353,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
         m_host.SendTo(player, event);
     }
 
-    // Every slot, in both directions. Telling them only what has been taken leaves out everything
-    // that has been dropped since, and leaves a slot that has been taken and then filled with
-    // something else showing whatever the map originally put there. Taking first and then spawning
-    // is also how a slot gets corrected: a spawn at an occupied index replaces what is there.
+    // Every slot, in both directions
     for (size_t i = 0; i < m_world.Pickups().size(); ++i)
     {
         if (m_world.Pickups()[i].alive)
@@ -504,8 +458,6 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
     {
     case WorldEventKind::DoorMoved:
         m_world.SetDoorOpen(event.index, event.flag, m_interactions);
-        // Heard where the door is rather than where the player is, which is the point of a door
-        // opening somewhere else in the building.
         if (const WorldObjects::Door* moved = m_world.GetDoor(event.index); moved != nullptr && !event.quiet)
         {
             PlaySound(m_sounds.door.Pick(), moved->hinge, 0.8f);
@@ -514,27 +466,15 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
 
     case WorldEventKind::PickupTaken:
     {
-        // This is the host answering. Asking put nothing in the bag, because asking is all a client
-        // does, so the item goes in now. Without this the thing simply vanished: the host took it
-        // out of the world and nobody ever gave it to anyone.
-        //
-        // What it was is read from this machine's own copy rather than sent, because both ends
-        // built the same world and have applied the same events, so the index means the same thing
-        // on both. Sending it again would be sending something already known.
+        // This is the host answering
         const WorldObjects::Pickup* pickup = m_world.GetPickup(event.index);
         if (pickup != nullptr && pickup->alive && event.player == LocalPlayerId())
         {
-            // With whatever it was carrying, which is the whole point of a dropped weapon keeping
-            // its magazine. This asked for the item and the count and nothing else, so a client
-            // picking up a rifle with three rounds left in it got a full one, and a client picking
-            // up a full one that the host had emptied got an empty one: the ammunition was the one
-            // thing about a pickup that only ever crossed the wire in one direction.
             const int stored = m_inventory.Add(m_items, pickup->item, pickup->count, pickup->rounds,
                                                pickup->reserve);
             if (stored < pickup->count)
             {
-                // The bag filled between asking and being answered. Rare, and worth saying out loud
-                // rather than losing the difference in silence.
+                // The bag filled between asking and being answered
                 PRED_LOG_WARN(Gameplay, "Only had room for {} of {}", stored, pickup->count);
             }
         }
@@ -547,8 +487,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
     }
 
     case WorldEventKind::PickupSpawned:
-        // At the index the host chose, not one of this machine's own choosing. Everything after
-        // this refers to the pickup by that number.
+        // At the index the host chose
         m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
                             static_cast<ItemId>(event.item), static_cast<int>(event.other),
                             event.position, event.direction, LoadFromWire(event.rounds),
@@ -572,13 +511,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             spot->occupied = event.flag;
             spot->occupant = event.flag ? event.player : 0;
             m_world.SetDoorOpen(spot->doorIndex, !event.flag, m_interactions);
-            // Including when it is about us.
-            //
-            // A client asks and does nothing else: the host decides, and the answer comes back as
-            // this event. Skipping it when the name matched -- on the reasoning that we had already
-            // done it when we asked -- meant a client could never get into a locker at all. It is
-            // only the host that has already applied its own, and the host does not receive its own
-            // broadcasts.
+            // Including when it is about us
             if (event.player == LocalPlayerId() && m_sessionMode != SessionMode::Host)
             {
                 if (event.flag)
@@ -598,10 +531,6 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::AmmoTaken:
-        // The crate goes down by one wherever it is drawn from. When it was this machine's player who
-        // asked, this is also the answer to their request: they only get the rounds here. Without that a
-        // client could use a crate all day and never gain a single round -- the host took them out of
-        // the crate and nobody put them in the weapon.
         m_world.DrawFromAmmoCrate(event.index, m_interactions);
         if (event.player == LocalPlayerId())
         {
@@ -612,10 +541,9 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
     case WorldEventKind::ShotFired:
         if (event.player != LocalPlayerId())
         {
-            // Somebody else's round. Drawn, never resolved: what it hit was decided by the host.
+            // Somebody else's round
             Tracer tracer;
             tracer.from = event.position;
-            // Their eye never crosses the wire, so the muzzle is the best origin there is.
             tracer.origin = event.position;
             tracer.to = event.direction;
             tracer.hit = event.flag;
@@ -624,15 +552,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             AnchorTracer(tracer);
             m_tracers.push_back(tracer);
             PlayImpact(tracer);
-            // And it is heard where it was fired from, which is most of what tells a player there
-            // is somebody else in the building and roughly where.
             PlaySound(GunshotFor(WeaponHeldBy(event.player)).Pick(), event.position, 1.0f, 1.0f, true);
             QueueSound(0.4f, "Weapons/casing", PlayerPosition(event.player) + glm::vec3(0.0f, 0.05f, 0.0f), 0.4f);
 
-            // And their weapon kicks and flashes. A snapshot cannot carry this: firing happens on
-            // one frame and snapshots go out on others, so the moment would be missed most times.
-            // It rides the shot message instead, which is the one thing that is sent exactly when
-            // a round leaves the barrel.
+            // Their weapon kicks and flashes
             if (RemoteAvatar* avatar = AvatarFor(event.player))
             {
                 avatar->weaponKick = 1.0f;
@@ -643,7 +566,6 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
     case WorldEventKind::PlayerDamaged:
         if (event.player == LocalPlayerId())
         {
-            // The host is the authority on health, so this is set rather than subtracted.
             m_player.State().health = std::max(m_player.State().health - event.amount, 0.0f);
             PlaySound(m_sounds.hurt.Pick(), m_player.State().position, 0.8f, 1.0f, false);
         }
@@ -678,8 +600,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::MapHeld:
-        // Somebody else got to it first: the map is theirs, and ours, if it is open, watches what they do with it. Given up
-        // with ours still open: ours to work now.
+        // Somebody else got to it first
         m_mapHolder = event.player;
         if (m_mapOpen && m_mapHolder == kNobody)
         {
@@ -748,7 +669,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::Cinematic:
-        // The host has started one (or stopped it): the same one, from the same moment, here.
+        // The host has started one (or stopped it)
         if (!event.flag)
         {
             StopCinematic(true);
@@ -758,7 +679,6 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         {
             if (SoundKey(entry.first) == event.item)
             {
-                // (Filmed only when the host's is: a developer playing one to look at it.)
                 StartCinematic(entry.first, event.amount, event.flag2, false);
                 break;
             }
@@ -766,7 +686,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::CorpseCarried:
-        // The body lying there is in that creature's jaws now.
+        // The body lying there is in that creature's jaws now
         if (Corpse* corpse = CorpseNear(event.position, 3.0f); corpse != nullptr)
         {
             corpse->carriedBy = event.index;
@@ -792,7 +712,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::CorpseBitten:
-        // The host's creature bit the body there: the same wound here, and the same piece gone.
+        // The host's creature bit the body there
         if (Corpse* corpse = CorpseNear(event.position, 2.5f); corpse != nullptr)
         {
             if (event.flag)
@@ -808,14 +728,9 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::FacilityChanged:
-        // The host has built another facility: the same one, here, from the same seed -- and from the same campaign: whatever of it
-        // has come applied first (it was sent first, but taken only later in the frame).
+        // The host has built another facility
         m_hostBudget = event.amount;
         m_hostBudgetSet = true;
-        // (Built again on the host -- the same site again, test_site twice: its doors shut, its items back and numbered from the start
-        // -- built again here too. Kept as it was, every door and item after was another one here than on the host: mined samples
-        // not seen, doors not opening, after a few sites in a row -- you, 2026-11-30; FIX 838. Only the catch-up on joining, quiet, is
-        // of the site already built.)
         if (event.item != m_facility.Seed() || !event.quiet)
         {
             for (NetClient::Document& document : m_client.TakeDocuments())
@@ -831,7 +746,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::FlareThrown:
-        // Our own was put in the world the moment it left the hand; this is the host's copy of it.
+        // Our own was put in the world the moment it left the hand
         if (event.player != LocalPlayerId() || event.quiet)
         {
             ThrowFlare(event.player, event.position, event.direction, event.amount, false);
@@ -859,7 +774,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         m_shipReady = event.flag;
         m_shipTravel = event.flag2 ? std::max(event.amount, 0.01f) : 0.0f;
         m_shipTravelTotal = event.flag2 ? std::max(event.direction.x, m_shipTravel) : 0.0f;
-        // The orders as the host has them; a briefing joined part way through is joined where it is.
+        // The orders as the host has them
         if (static_cast<OrderState>(event.other) != m_order || event.rounds != m_orderSite)
         {
             const OrderState was = m_order;
@@ -882,7 +797,6 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         if (event.player == LocalPlayerId())
         {
             RespawnLocalPlayer(event.position);
-            // (Put where everybody is: what was covered while joining comes up.)
             if (m_joinVeil < 0.0f)
             {
                 m_joinVeil = 1.0f;
@@ -901,17 +815,12 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
 
 void PredationGame::SendDynamicBodies()
 {
-    // Nobody to send to is the common case for a game somebody opened and then played alone, and
-    // walking every loose body in the world to build a packet for an empty room is the most
-    // expensive thing hosting does.
     if (m_sessionMode != SessionMode::Host || m_host.ConnectedCount() == 0)
     {
         return;
     }
 
-    // At the snapshot rate, not the tick rate. Sending loose objects sixty times a second doubles
-    // what they cost for a value nobody can see change twice in a thirtieth of a second, and it is
-    // the largest message the host sends.
+    // At the snapshot rate
     m_worldStateTimer += 1.0f / 60.0f;
     constexpr float kInterval = 1.0f / 30.0f;
     if (m_worldStateTimer < kInterval)
@@ -920,8 +829,7 @@ void PredationGame::SendDynamicBodies()
     }
     m_worldStateTimer = std::fmod(m_worldStateTimer, kInterval);
 
-    // Loose objects are sent as state rather than as events: a crate sliding across the floor is a
-    // value that will be sent again in a thirtieth of a second, so losing one costs nothing.
+    // Loose objects are sent as state
     WorldStateMessage state;
     PhysicsWorld& physics = m_app->GetPhysics();
 
@@ -940,18 +848,13 @@ void PredationGame::SendDynamicBodies()
     }
 
     m_host.SendWorldState(state);
-    // The creatures go at the same rate, for the same reason: they are shown on every other
-    // machine, and the showing is only as smooth as what it is shown from.
+    // The creatures go at the same rate, for the same reason
     SendCreatureState();
 }
 
 void PredationGame::ApplyDynamicBodies(const WorldStateMessage& state)
 {
-    // Recorded, not applied. A client running its own physics for a dropped rifle would disagree
-    // with everyone else within a second, so the host is the authority; but the host speaks thirty
-    // times a second and the screen draws at least twice that, so setting the transform on arrival
-    // drew a falling item in visible steps. WorldObjects::FollowNetworkState eases towards these
-    // every frame instead.
+    // Recorded, not applied
     for (uint8_t i = 0; i < state.count; ++i)
     {
         const DynamicBodyState& entry = state.bodies[i];
@@ -961,8 +864,7 @@ void PredationGame::ApplyDynamicBodies(const WorldStateMessage& state)
 
 void PredationGame::UpdateHostLost()
 {
-    // The host has gone. The game is theirs -- the campaign is saved on their machine and nowhere else -- so it ends here
-    // too, and the title says why.
+    // The host has gone
     if (m_sessionMode != SessionMode::Client || !m_client.HostLost())
     {
         return;
@@ -979,8 +881,6 @@ std::string PredationGame::LobbyName() const
     {
         return m_lobbyName;
     }
-    // Named after whoever is hosting, so an unnamed game in a list is still the one thing anybody
-    // needs to tell it apart: whose it is.
     return PlayerName() + "'s game";
 }
 
@@ -1004,13 +904,9 @@ void PredationGame::StopBrowsing()
 
 void PredationGame::UpdateDiscovery(float frameDeltaSeconds)
 {
-    // Every frame, wherever the player is. Browsing stops when the menu is left, but hosting does
-    // not: people join a game that is already running.
     m_browser.Tick(frameDeltaSeconds);
 
-    // Said in the log when the list changes, not every frame. When somebody says a game is not
-    // showing up, the question is whether its beacon never arrived or arrived and was refused, and
-    // only the log can tell those apart.
+    // Said in the log when the list changes
     for (const LanLobby& lobby : m_browser.Lobbies())
     {
         const std::string where = lobby.address + ":" + std::to_string(lobby.port);
@@ -1037,7 +933,7 @@ void PredationGame::UpdateDiscovery(float frameDeltaSeconds)
                                      }),
                       m_seenOnLan.end());
 
-    // The public list: web requests only, no socket.
+    // The public list
 
     UpdateJoining(frameDeltaSeconds);
 
@@ -1046,8 +942,7 @@ void PredationGame::UpdateDiscovery(float frameDeltaSeconds)
     if (m_sessionMode == SessionMode::Host && m_lobby.GetRole() == LobbyClient::Role::Host)
     {
         m_lobby.SetStatus(static_cast<uint8_t>(std::min(players, 15)), m_host.Started(), LobbyName());
-        // The router's outside address, once it has agreed to let people in: one more way to reach
-        // this machine, for a guest whose own router cannot be punched through.
+        // The router's outside address, once it has agreed to let people in
         if (!m_portsAnnounced && m_ports.Status() == PortMapper::State::Open)
         {
             m_portsAnnounced = true;
@@ -1058,7 +953,7 @@ void PredationGame::UpdateDiscovery(float frameDeltaSeconds)
                 m_lobby.AddCandidate(outside);
             }
         }
-        // The host's transport is polled by the session; this reads what it kept aside.
+        // The host's transport is polled by the session
         m_lobby.Poll(frameDeltaSeconds, m_host.GetTransport());
     }
 
@@ -1095,15 +990,12 @@ void PredationGame::StartHosting()
     m_sessionMode = SessionMode::Host;
     m_host.SetStarted(false);
 
-    // (Not announced on the network any more: nobody lists the games there now, and a game shouting what it is to everybody on the
-    // network is more than it needs to say -- FIX 818. A code, or the address typed in.)
     if (LobbyServerConfigured())
     {
         m_lobby.Host(LobbySettings(), LobbyName(), kMaxPlayers,
                      static_cast<uint16_t>(m_hostPort));
     }
-    // And the router asked to let people straight in, for a guest whose own router cannot be punched
-    // through. Quietly: if it says no, the code still works for almost everybody.
+    // The router asked to let people straight in
     m_ports.Open(static_cast<uint16_t>(m_hostPort));
     m_portsAnnounced = false;
 
@@ -1116,8 +1008,7 @@ void PredationGame::StartTheGame()
     m_inLobby = false;
     if (m_sessionMode == SessionMode::Host)
     {
-        // Everybody in the lobby goes in with the host: they are told by the roster, which says the
-        // game has started, and each goes in the moment it arrives.
+        // Everybody in the lobby goes in with the host
         m_host.SetStarted(true);
     }
     EnterWorld();
@@ -1130,9 +1021,7 @@ bool PredationGame::JoinAddress(const std::string& address, int port)
         m_titleStatus = "Nothing to join.";
         return false;
     }
-    // A join by code has a transport already, and it has to be that one: the lobby server saw it and
-    // the holes through both routers were punched for it. Taken before StopSession, which would
-    // otherwise throw it away.
+    // A join by code has a transport already, and it has to be that one
     std::unique_ptr<Transport> transport = std::move(m_joinTransport);
     StopSession();
     if (transport == nullptr)
@@ -1156,7 +1045,7 @@ bool PredationGame::JoinAddress(const std::string& address, int port)
     cv_lastAddress.Set(m_joinAddress);
     cv_lastPort.Set(m_joinPort);
     m_sessionMode = SessionMode::Client;
-    // A client predicts where it will be, never whether it is alive.
+    // A client predicts where it will be, never whether it is alive
     m_player.SetDecidesDamage(false);
     m_titleStatus.clear();
     StopBrowsing();
@@ -1192,13 +1081,13 @@ void PredationGame::UpdateJoining(float frameDeltaSeconds)
     {
         return;
     }
-    // Nothing else polls this transport yet: the game only gets it once the host has answered.
+    // Nothing else polls this transport yet
     std::vector<NetPacket> none;
     m_joinTransport->Poll(frameDeltaSeconds, none);
     m_lobby.Poll(frameDeltaSeconds, m_joinTransport.get());
     if (m_lobby.Status() == LobbyClient::State::Reached)
     {
-        // Through both routers. From here it is an ordinary join, over the same socket.
+        // Through both routers
         const LobbyEndpoint host = m_lobby.Reached();
         JoinAddress(host.AddressText(), host.port);
     }
@@ -1206,17 +1095,14 @@ void PredationGame::UpdateJoining(float frameDeltaSeconds)
 
 bool PredationGame::JoinTyped(const std::string& text)
 {
-    // One box, and the game works out which of the two it was handed. A lobby code is six
-    // characters of a known alphabet and nothing else looks like one, so there is nothing to ask
-    // the player about.
+    // One box, and the game works out which of the two it was handed
     uint32_t code = 0;
     if (EncodeLobbyCode(text, code))
     {
         return JoinCode(code);
     }
 
-    // An address, then, with the port on the end of it if there is one. That is how anybody writes
-    // one down.
+    // An address, then, with the port on the end of it if there is one
     std::string address = text;
     address.erase(0, address.find_first_not_of(" \t\r\n"));
     address.erase(address.find_last_not_of(" \t\r\n") + 1);
@@ -1259,14 +1145,13 @@ void PredationGame::SendRules(int player)
 
 void PredationGame::ApplyRules(const WorldEventMessage& event)
 {
-    // The host's, for as long as this is its game.
+    // The host's, for as long as this is its game
     SetSetting("game.friendly_fire", event.flag ? "true" : "false");
 }
 
 std::string PredationGame::PlayerName() const
 {
-    // Trimmed and never empty. A blank name on somebody else's player list is a row with nothing in
-    // it, and a name of pure spaces is the same thing with more effort.
+    // Trimmed and never empty
     std::string name = m_playerName;
     const size_t first = name.find_first_not_of(" \t");
     const size_t last = name.find_last_not_of(" \t");
@@ -1289,9 +1174,6 @@ const std::vector<RemotePlayerView>& PredationGame::RemotePlayers() const
 void PredationGame::StopSession()
 {
     m_mapHolder = kNobody;
-    // The lobby first, while the host's transport still exists to tell the server the code is done.
-    // A code that went on working for fifteen seconds after its game closed would send whoever typed
-    // it to nothing.
     m_lobby.Close();
     m_joinTransport.reset();
     m_inLobby = false;
@@ -1303,12 +1185,9 @@ void PredationGame::StopSession()
     {
         m_client.Disconnect();
     }
-    // And shut the door the router was asked to open. A forwarded port pointing at a machine that
-    // is no longer listening is worse than none.
+    // Shut the door the router was asked to open
     m_ports.Close();
 
-    // Stop announcing, whichever end this was. A beacon still going for a game that has ended is a
-    // row in everybody's list that fails when it is clicked, which is worse than not being there.
     m_beacon.Stop();
     for (auto& avatar : m_avatars)
     {
@@ -1316,7 +1195,6 @@ void PredationGame::StopSession()
     }
     m_avatars.clear();
     m_sessionMode = SessionMode::Offline;
-    // On its own again, so the player is once more the authority on its own health.
     m_player.SetDecidesDamage(true);
     m_networkTick = 0;
 }
@@ -1325,14 +1203,12 @@ bool PredationGame::StepSession(const PlayerInput& input, float dt)
 {
     ++m_networkTick;
 
-    // What is in the local player's hands, so everyone else sees it.
+    // What is in the local player's hands
     const ItemDefinition* held = m_items.Get(m_inventory.Selected().item);
     const uint8_t heldId = held != nullptr ? static_cast<uint8_t>(held->id) : 0;
-    // A fraction of the reload, not the seconds left of it. See the note on the client's copy of
-    // this below: the two were wrong in the same way and for the same reason.
+    // A fraction of the reload
     const float reloadPlay = ReloadProgress();
-    // During a reload, whether it began from empty; otherwise whether the magazine is empty now, which
-    // is what holds a slide back on everybody else's screen.
+    // During a reload, whether it began from empty
     const bool emptyNow = m_weapon.IsReloading() ? m_weapon.reloadFromEmpty
                                                  : (m_weapon.rounds <= 0 && EquippedWeapon() != nullptr);
 
@@ -1341,8 +1217,7 @@ bool PredationGame::StepSession(const PlayerInput& input, float dt)
         m_host.SetPlayerHeld(0, heldId, m_weapon.aim, m_weapon.IsReloading(), reloadPlay, emptyNow);
         m_host.SetPlayerTorch(0, m_torchOn);
 
-        // The host is a player too: it steps itself first, then runs everyone else from what they
-        // sent, then tells them all where everybody ended up.
+        // The host is a player too
         m_player.Step(input, dt);
         m_host.Tick(m_networkTick, m_player.State(), dt);
         ServeClientRequests();
@@ -1352,17 +1227,9 @@ bool PredationGame::StepSession(const PlayerInput& input, float dt)
 
     if (m_sessionMode == SessionMode::Client)
     {
-        // Told to the host with the next input, or nobody else ever sees this player holding
-        // anything: the host cannot see inside another machine.
-        // How far through the reload is, as a fraction. It used to send one minus the seconds left,
-        // which is a fraction only for a reload that takes exactly one second: with a 2.2 second
-        // one it stayed at zero until the last second and then ran the whole movement in it, so
-        // everyone else saw the reload start when it was nearly over and play at twice the speed.
         m_client.SetHeld(heldId, m_weapon.aim, m_weapon.IsReloading(), reloadPlay, emptyNow);
         m_client.SetTorch(m_torchOn);
 
-        // The client's step happens inside prediction, so the same call is used for the first guess
-        // and for every replay of it. Doing it here as well would run each input twice.
         m_client.Tick(input, m_player, dt);
         for (const WorldEventMessage& event : m_client.TakeWorldEvents())
         {
@@ -1387,7 +1254,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
 {
     const std::vector<RemotePlayerView>& remotes = RemotePlayers();
 
-    // Anyone who has gone gets their body taken away.
+    // Anyone who has gone gets their body taken away
     for (size_t i = 0; i < m_avatars.size();)
     {
         const uint8_t id = m_avatars[i]->id;
@@ -1422,9 +1289,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             fresh->id = remote.id;
             fresh->body.SetTextureLibrary(m_app->GetTextures());
             fresh->body.Build(m_scene, m_app->GetMeshes(), config);
-            // Other people have heads. The body hides its own by default because in first person
-            // the camera lives inside it, which is true of exactly one body on this machine at a
-            // time, and while spectating it is theirs rather than yours. Set below, every frame.
+            // Other people have heads
             fresh->body.Tuning().hideHead = false;
             fresh->view.eyeHeight = config.EyeHeightForStance(remote.stance);
             fresh->built = true;
@@ -1432,14 +1297,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             avatar = m_avatars.back().get();
         }
 
-        // Only where they are and what they are doing crosses the wire. The walk cycle, the lean,
-        // the arms and the head all come out of the same procedural body the local player uses, run
-        // here from replicated state. A gait is expensive to send and cheap to reproduce.
-        // Eased towards where they are rather than set to it. The host rebuilds what it publishes
-        // about everyone else once per simulation tick and the screen draws whenever it likes, so
-        // taking that position straight moves a body in steps; from inside their head it is the
-        // camera jumping back and forth, and the body it is attached to smears with it. A long way
-        // out means a respawn or a teleport, where arriving beats sliding across the room.
+        // Only where they are and what they are doing crosses the wire
         if (!avatar->drawnValid || glm::distance(avatar->drawn, remote.position) > 2.0f)
         {
             avatar->drawn = remote.position;
@@ -1451,13 +1309,6 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             avatar->drawn = glm::mix(avatar->drawn, remote.position, blend);
         }
 
-        // Where they are looking, eased for the same reason their position is.
-        //
-        // On the host, what it publishes about everybody else is rebuilt once per simulation tick
-        // while the screen draws whenever it likes, so the angles arrive in steps even though the
-        // position no longer does. On a body across the room that is barely visible; from inside
-        // their head, spectating, it is the whole view jumping sixty times a second. The short way
-        // round for the yaw, or looking across the back of north spins the camera all the way about.
         {
             const float blend = 1.0f - std::exp(-26.0f * frameDeltaSeconds);
             if (!avatar->lookValid)
@@ -1487,13 +1338,6 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         avatar->state.health = remote.health;
         avatar->state.alive = remote.alive;
         avatar->state.grounded = remote.grounded;
-        // The climb, so a remote player is seen hauling themselves over rather than sliding up a
-        // wall. The duration is nominal here: only the phase matters for the pose.
-        //
-        // The edge and the phase are remembered rather than read fresh every frame. The snapshot
-        // carries them only while somebody is climbing, and the hands go on fading off the ledge
-        // for a moment after they stop; taking the wire's zero during that fade dragged their
-        // weapon towards the world origin at full strength and then let it snap back.
         if (remote.mantling)
         {
             avatar->mantleEdge = remote.mantleEdge;
@@ -1505,7 +1349,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         }
         avatar->state.mantling = remote.mantling;
         avatar->state.swimming = remote.swimming;
-        // On a ladder: which, from this machine's own copy of the site's (the same list as theirs), so they are posed on its rungs.
+        // On a ladder
         const std::vector<Ladder>& ladders = m_facility.Ladders();
         avatar->state.climbing = remote.climbing && remote.ladder < ladders.size();
         if (avatar->state.climbing)
@@ -1521,10 +1365,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         avatar->state.mantleFrom = avatar->drawn;
         avatar->state.mantleTo = avatar->drawn;
 
-        // The eye eases towards the stance's height rather than being set to it, exactly as the
-        // local player's own view does. The body is anchored to the eye, so setting it outright
-        // dropped a remote player straight into a crouch in one frame while their own screen
-        // showed them sinking into it.
+        // The eye eases towards the stance's height
         const float targetEye = remote.swimming ? config.swimEyeHeight : config.EyeHeightForStance(remote.stance);
         avatar->view.eyeHeight +=
             (targetEye - avatar->view.eyeHeight) *
@@ -1533,21 +1374,16 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         avatar->view.renderPosition = avatar->drawn;
         avatar->view.eyePosition = avatar->drawn + glm::vec3(0.0f, avatar->view.eyeHeight, 0.0f);
 
-        // Leaning moves the eye out sideways, and the body is anchored to the eye, so a remote
-        // player who is leaning has to have their eye moved the same way here. Without it they saw
-        // round a corner while their body stayed squarely behind it: they could see you and you
-        // could not see them, which is the worst thing a peek can be.
+        // Leaning moves the eye out sideways, and the body is anchored to the eye
         const glm::vec3 leanRight{std::cos(remote.yaw), 0.0f, std::sin(remote.yaw)};
         avatar->view.eyePosition += config.LeanEyeShift(remote.leanAmount, leanRight);
-        // Their torch, which only the wire can say: nothing about a body implies it.
+        // Their torch, which only the wire can say
         avatar->torchOn = remote.torchOn;
         avatar->view.yaw = remote.yaw;
         avatar->view.pitch = remote.pitch;
         avatar->view.leanRoll = glm::radians(config.leanAngleDegrees) * remote.leanAmount;
 
-        // Put in their hands what the snapshot says they are holding. This was replicated and then
-        // never used, which is why everybody else appeared empty-handed however obviously they were
-        // carrying a rifle.
+        // Put in their hands what the snapshot says they are holding
         if (avatar->heldItem != remote.heldItem)
         {
             avatar->heldItem = remote.heldItem;
@@ -1566,14 +1402,10 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             {
                 avatar->body.ClearHeldItem(m_scene);
             }
-            // Brought up rather than appearing already shouldered.
+            // Brought up rather than appearing already shouldered
             avatar->weaponDraw = 0.0f;
         }
 
-        // Decayed per frame, exactly as the local one is. Firing is an event rather than a state,
-        // so it arrives through the shot message and fades from there; without it, everybody else's
-        // weapon fired with no flash and no recoil, which is why shots from other players read as
-        // coming from nowhere.
         UpdateRemoteItemUse(*avatar, remote.id, frameDeltaSeconds);
         avatar->weaponKick = std::max(avatar->weaponKick - frameDeltaSeconds * 7.0f, 0.0f);
         avatar->weaponDraw = std::min(avatar->weaponDraw + frameDeltaSeconds * 3.2f, 1.0f);
@@ -1588,7 +1420,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         weaponPose.draw = avatar->weaponDraw;
         avatar->body.SetWeaponPose(weaponPose);
 
-        // Somebody else going down collapses the same way, from the state the host sent.
+        // Somebody else going down collapses the same way
         if (!remote.alive && !avatar->collapsed)
         {
             avatar->body.Collapse(remote.velocity * 0.5f + glm::vec3(0.0f, 1.0f, 0.0f));
@@ -1602,8 +1434,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             avatar->collapsed = false;
         }
 
-        // Spectating puts the camera in their head, so their head has to come off, exactly as your
-        // own does when you are alive. Without it the view spends the whole time inside a skull.
+        // Spectating puts the camera in their head
         avatar->body.Tuning().hideHead = !m_player.State().alive &&
                                          m_cameraMode == CameraMode::FirstPerson &&
                                          static_cast<int>(avatar->id) == m_spectating;
@@ -1726,7 +1557,7 @@ void PredationGame::DrawConnectionReadout()
     {
         return;
     }
-    // Under the frame counter, top right.
+    // Under the frame counter, top right
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 8.0f, 84.0f),
                             ImGuiCond_Always, ImVec2(1.0f, 0.0f));
@@ -1742,8 +1573,7 @@ void PredationGame::DrawConnectionReadout()
         }
         else
         {
-            // The host has no ping of its own, so it sees everybody else's: the one number that says
-            // whether a friend complaining of lag has a bad connection or the host does.
+            // The host has no ping of its own
             const int players = 1 + static_cast<int>(m_host.ConnectedCount());
             ImGui::Text("Hosting, %d player%s", players, players == 1 ? "" : "s");
             for (const RemotePlayerView& remote : m_host.Remotes())
@@ -1757,6 +1587,5 @@ void PredationGame::DrawConnectionReadout()
     }
     ImGui::End();
 }
-
 
 } // namespace pred

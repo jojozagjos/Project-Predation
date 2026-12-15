@@ -10,11 +10,9 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// Its own numbers from the site's seed, so placing deposits changes nothing else drawn from it.
+// Its own numbers from the site's seed
 class Draws
 {
 public:
@@ -141,7 +139,7 @@ const ResourceDef* ResourceRules::Salvage(uint32_t seed) const
 
 std::vector<Deposit> ResourceRules::Place(const SitePlan& site, uint32_t seed, const std::string& biome, const std::vector<glm::vec3>& keepClear) const
 {
-    // What is found on this kind of world, and how often.
+    // What is found on this kind of world, and how often
     std::vector<std::pair<const ResourceDef*, float>> found;
     float total = 0.0f;
     for (const ResourceDef& def : m_resources)

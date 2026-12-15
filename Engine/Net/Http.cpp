@@ -15,7 +15,6 @@ namespace pred
 {
 namespace
 {
-
 #if defined(_WIN32)
 
 std::wstring Widen(const std::string& text)
@@ -30,7 +29,7 @@ std::wstring Widen(const std::string& text)
     return wide;
 }
 
-// Closes a WinHTTP handle however the function leaves.
+// Closes a WinHTTP handle however the function leaves
 struct Handle
 {
     HINTERNET value = nullptr;
@@ -74,7 +73,7 @@ HttpResult Perform(const std::string& method, const std::string& url, const std:
     parts.dwHostNameLength = static_cast<DWORD>(std::size(host));
     parts.lpszUrlPath = path;
     parts.dwUrlPathLength = static_cast<DWORD>(std::size(path));
-    // The query string is part of the request too; it is read into its own buffer and put back.
+    // The query string is part of the request too
     wchar_t extra[1024] = {};
     parts.lpszExtraInfo = extra;
     parts.dwExtraInfoLength = static_cast<DWORD>(std::size(extra));
@@ -125,8 +124,7 @@ HttpResult Perform(const std::string& method, const std::string& url, const std:
                         &status, &size, WINHTTP_NO_HEADER_INDEX);
     result.status = static_cast<int>(status);
 
-    // Read to the end, bounded: a lobby answer is a few hundred bytes, and a server that sends
-    // megabytes is not one of ours.
+    // Read to the end, bounded
     for (;;)
     {
         DWORD available = 0;

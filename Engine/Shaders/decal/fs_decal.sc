@@ -1,12 +1,10 @@
 $input v_color0, v_worldPos
 
-// A mark laid on a surface (Material::decal) -- a stain, soot, damp: its colour multiplied into what is drawn there already, so
-// where it is white it changes nothing, its edge fades into the surface under it whatever that is, and two over each other
-// both darken it. Less of it the further off it is, lost in the fog as the surface is.
+// A mark laid on a surface (Material::decal)
 
 #include <bgfx_shader.sh>
 
-uniform vec4 u_cameraPosition; // xyz
+uniform vec4 u_cameraPosition;
 uniform vec4 u_fogParams;      // x = start distance, y = end distance
 
 void main()

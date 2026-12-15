@@ -17,7 +17,6 @@ namespace pred
 {
 namespace
 {
-
 constexpr float kFrame = 1.0f / 30.0f;
 constexpr float kLabelWidth = 150.0f;
 constexpr float kRowHeight = 22.0f;
@@ -39,7 +38,7 @@ constexpr ImU32 kLightColour = IM_COL32(250, 236, 150, 255);
 constexpr ImU32 kFloatColour = IM_COL32(150, 176, 214, 255);
 constexpr ImU32 kPlayheadColour = IM_COL32(255, 86, 70, 255);
 
-// The lists of plain values over time, as the timeline shows them, and what each is with no keys at all.
+// The lists of plain values over time, as the timeline shows them
 constexpr int kFloatLists = 6;
 constexpr const char* kFloatNames[kFloatLists] = {"Shake", "Shake speed", "Fade", "Heat", "Fog pushed back", "Dark lifted"};
 constexpr float kFloatNone[kFloatLists] = {0.0f, 14.0f, 0.0f, 0.0f, 1.0f, 1.0f};
@@ -67,8 +66,7 @@ bool InRange(int index, size_t size)
     return index >= 0 && static_cast<size_t>(index) < size;
 }
 
-// Back in time order the way Cinematic::Tidy puts them -- equal times keep their order -- saying where the one at `keep`
-// went.
+// Back in time order the way Cinematic::Tidy puts them
 template <typename T, typename TimeOf>
 int SortKeeping(std::vector<T>& list, int keep, TimeOf timeOf)
 {
@@ -135,7 +133,7 @@ std::vector<std::string> Split(const std::string& text)
     return lines;
 }
 
-// A name nobody has yet: "camera 3".
+// A name nobody has yet
 template <typename List, typename NameOf>
 std::string Unused(const std::string& stem, const List& list, NameOf nameOf)
 {
@@ -149,7 +147,7 @@ std::string Unused(const std::string& stem, const List& list, NameOf nameOf)
     }
 }
 
-// A file name the game can find again: letters, figures, underscores and dashes.
+// A file name the game can find again
 bool Fileable(const std::string& name)
 {
     return !name.empty() && std::all_of(name.begin(), name.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-'; });
@@ -157,7 +155,6 @@ bool Fileable(const std::string& name)
 
 constexpr const char* kEaseNames[] = {"Linear", "Step", "Ease in", "Ease out", "Ease in and out", "Curve"};
 
-// The hand-shaped curve nearest each named ease, to start one from what it was.
 void CurveFor(Ease& ease)
 {
     switch (ease.kind)
@@ -178,7 +175,7 @@ ImU32 Faded(ImU32 colour, int alpha)
 
 } // namespace
 
-// --- Opening, closing, the frame ---------------------------------------------------------------------------
+// Opening, closing, the frame
 
 void CinematicEditor::Close()
 {
@@ -198,7 +195,7 @@ void CinematicEditor::LookFreely(const CameraState& from)
 
 bool CinematicEditor::MayClose()
 {
-    // An Escape that closed a menu closed only the menu.
+    // An Escape that closed a menu closed only the menu
     if (m_menuOpen)
     {
         return false;
@@ -220,7 +217,7 @@ bool CinematicEditor::Preview(glm::vec2& min, glm::vec2& max) const
     {
         return false;
     }
-    // The biggest the screen's shape fits into what is left, in the middle of it across and at the top.
+    // The biggest the screen's shape fits into what is left
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float width = std::max(m_inspectorLeft - viewport->Pos.x, 64.0f);
     const float height = std::max(m_timelineTop - viewport->Pos.y, 36.0f);
@@ -263,7 +260,7 @@ void CinematicEditor::Draw(Context& context)
     m_statusAge += ImGui::GetIO().DeltaTime;
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
 
-    // Nothing playing to edit: which to open, or a new one.
+    // Nothing playing to edit
     if (!context.player->Active())
     {
         ImGui::SetNextWindowPos({viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f}, ImGuiCond_Appearing,
@@ -311,7 +308,7 @@ void CinematicEditor::Draw(Context& context)
         m_selected = {};
     }
 
-    // Hidden, the picture has the screen, as in the game; H brings the editor back.
+    // Hidden, the picture has the screen, as in the game
     if (m_hidden)
     {
         ImGui::GetForegroundDrawList()->AddText({viewport->Pos.x + 12.0f, viewport->Pos.y + viewport->Size.y - 24.0f}, IM_COL32(255, 210, 120, 160),
@@ -320,7 +317,7 @@ void CinematicEditor::Draw(Context& context)
         return;
     }
 
-    // The timeline along the bottom and the inspector down the right: the picture keeps the rest.
+    // The timeline along the bottom and the inspector down the right
     ImGui::SetNextWindowPos({viewport->WorkPos.x, viewport->WorkPos.y + viewport->WorkSize.y - kTimelineHeight}, ImGuiCond_Appearing);
     ImGui::SetNextWindowSize({viewport->WorkSize.x - kInspectorWidth, kTimelineHeight}, ImGuiCond_Appearing);
     const bool dirty = m_pending || m_committed != m_saved;
@@ -345,14 +342,13 @@ void CinematicEditor::Draw(Context& context)
     Shortcuts(context);
     m_menuOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 
-    // A change is kept for undoing once it is finished with: a drag let go of, a field left.
     if (m_pending && !m_dragging && !ImGui::IsAnyItemActive())
     {
         Commit(context);
     }
 }
 
-// --- History ----------------------------------------------------------------------------------------
+// History
 
 void CinematicEditor::Changed(Context& context)
 {
@@ -375,7 +371,7 @@ void CinematicEditor::Commit(Context& context)
         m_redo.clear();
         m_committed = std::move(now);
     }
-    // An actor added, taken away or changed: its model has to be put in the world, which starting again does.
+    // An actor added, taken away or changed
     if (m_needsReplay)
     {
         m_needsReplay = false;
@@ -470,7 +466,7 @@ void CinematicEditor::Redo(Context& context)
 void CinematicEditor::Replay(Context& context, const Cinematic& cinematic, float from)
 {
     const bool playing = context.player->GetState() == CinematicPlayer::State::Playing;
-    const Cinematic copy = cinematic; // what it came from may be the player's own, which starting again replaces
+    const Cinematic copy = cinematic;
     context.replay(copy, from);
     if (!playing)
     {
@@ -478,8 +474,6 @@ void CinematicEditor::Replay(Context& context, const Cinematic& cinematic, float
     }
     m_editing = copy.name;
 }
-
-// --- Time ---------------------------------------------------------------------------------------------
 
 void CinematicEditor::Seek(Context& context, float time)
 {
@@ -503,12 +497,12 @@ void CinematicEditor::PlayPause(Context& context)
 
 float CinematicEditor::Snapped(float time, float playhead) const
 {
-    // Shift held lets it go anywhere.
+    // Shift held lets it go anywhere
     if (!m_snap || ImGui::GetIO().KeyShift)
     {
         return time;
     }
-    // To the playhead when close to it, and to the step otherwise.
+    // To the playhead when close to it, and to the step otherwise
     if (std::abs(time - playhead) * m_pixelsPerSecond < 6.0f)
     {
         return playhead;
@@ -516,7 +510,7 @@ float CinematicEditor::Snapped(float time, float playhead) const
     return std::round(time / m_snapStep) * m_snapStep;
 }
 
-// --- The toolbar --------------------------------------------------------------------------------------
+// The toolbar
 
 void CinematicEditor::DrawToolbar(Context& context)
 {
@@ -524,7 +518,7 @@ void CinematicEditor::DrawToolbar(Context& context)
     CinematicPlayer& player = *context.player;
     const bool dirty = m_pending || m_committed != m_saved;
 
-    // Which cinematic: another one, leaving unsaved changes, is asked about first.
+    // Which cinematic
     static std::string s_switchTo;
     ImGui::SetNextItemWidth(170.0f);
     if (ImGui::BeginCombo("##which", cinematic.name.c_str()))
@@ -612,7 +606,7 @@ void CinematicEditor::DrawToolbar(Context& context)
     ImGui::BeginDisabled(!dirty || context.library->count(cinematic.name) == 0);
     if (ImGui::Button("Revert"))
     {
-        // Back to the file -- undoably.
+        // Back to the file
         if (m_pending)
         {
             Commit(context);
@@ -691,7 +685,7 @@ void CinematicEditor::DrawToolbar(Context& context)
     }
     DrawAddMenu(context);
 
-    // The view: through the cinematic's cameras, or looking round freely.
+    // The view: through the cinematic's cameras, or looking round freely
     ImGui::SameLine();
     if (ImGui::Button(m_throughCinematic ? "Through its camera (C)" : "Free camera (C)"))
     {
@@ -712,7 +706,7 @@ void CinematicEditor::DrawToolbar(Context& context)
         ImGui::TextColored({0.6f, 0.9f, 0.6f, 1.0f}, "%s", m_status.c_str());
     }
 
-    // The transport.
+    // The transport
     if (ImGui::Button("|<"))
     {
         Seek(context, 0.0f);
@@ -913,7 +907,7 @@ void CinematicEditor::DrawAddMenu(Context& context)
     ImGui::EndPopup();
 }
 
-// --- The timeline -------------------------------------------------------------------------------------
+// The timeline
 
 std::vector<CinematicEditor::Row> CinematicEditor::Rows(const Cinematic& cinematic) const
 {
@@ -1053,8 +1047,7 @@ std::vector<CinematicEditor::Item> CinematicEditor::ItemsOf(const Row& row, cons
 
 namespace
 {
-
-// Whether a row is the one the selection is on, to show it picked out.
+// Whether a row is the one the selection is on, to show it picked out
 template <typename Row, typename Selection, typename Pick>
 bool OnRow(const Cinematic& cinematic, const Row& row, const Selection& select)
 {
@@ -1106,13 +1099,13 @@ void CinematicEditor::DrawTimeline(Context& context)
         m_pixelsPerSecond = std::clamp(m_pixelsPerSecond * std::pow(1.2f, wheel), 4.0f, 1200.0f);
         m_scroll = std::max(at - (x - trackLeft) / m_pixelsPerSecond, 0.0f);
     };
-    // Kept in view while it plays.
+    // Kept in view while it plays
     if (m_follow && playing && !m_scrubbing && (X(playhead) > trackRight - 16.0f || X(playhead) < trackLeft))
     {
         m_scroll = std::max(playhead - trackWidth * 0.1f / m_pixelsPerSecond, 0.0f);
     }
 
-    // --- The ruler: seconds, and the playhead, dragged to scrub.
+    // The ruler: seconds, and the playhead, dragged to scrub
     ImDrawList* draw = ImGui::GetWindowDrawList();
     ImGui::InvisibleButton("##ruler", {width, kRulerHeight});
     const bool rulerHovered = ImGui::IsItemHovered();
@@ -1166,7 +1159,7 @@ void CinematicEditor::DrawTimeline(Context& context)
         zoomAt(io.MousePos.x, io.MouseWheel);
     }
 
-    // --- The rows.
+    // The rows
     const float rowsHeight = std::max(ImGui::GetContentRegionAvail().y, kRowHeight);
     ImGui::BeginChild("##rows", {width, rowsHeight}, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList* rowsDraw = ImGui::GetWindowDrawList();
@@ -1204,9 +1197,9 @@ void CinematicEditor::DrawTimeline(Context& context)
         rowsDraw->PopClipRect();
 
         rowsDraw->PushClipRect({trackLeft, y0}, {trackRight, y1}, true);
-        // Past the end, dimmed.
+        // Past the end, dimmed
         rowsDraw->AddRectFilled({std::max(X(cinematic.duration), trackLeft), y0}, {trackRight, y1}, IM_COL32(0, 0, 0, 90));
-        // A camera's row shows when it is the one in the picture.
+        // A camera's row shows when it is the one in the picture
         if (row.kind == Pick::Camera)
         {
             const std::string& name = cinematic.cameras[static_cast<size_t>(row.track)].name;
@@ -1219,7 +1212,7 @@ void CinematicEditor::DrawTimeline(Context& context)
                 }
             }
         }
-        // A value's row draws the value.
+        // A value's row draws the value
         if (row.kind == Pick::Float || row.kind == Pick::Light)
         {
             const std::vector<FloatKey>& keys =
@@ -1265,7 +1258,7 @@ void CinematicEditor::DrawTimeline(Context& context)
             }
             if (item.select.kind == Pick::Shot && item.select.item > 0 && cinematic.shots[static_cast<size_t>(item.select.item)].blend > 0.0f)
             {
-                // A blend in: the wedge it comes in over.
+                // A blend in
                 const float blend = X(item.time + cinematic.shots[static_cast<size_t>(item.select.item)].blend);
                 rowsDraw->AddTriangleFilled({x0, y1 - 3.0f}, {blend, y0 + 3.0f}, {x0, y0 + 3.0f}, IM_COL32(20, 22, 26, 150));
             }
@@ -1288,7 +1281,7 @@ void CinematicEditor::DrawTimeline(Context& context)
             const float x = X(item.time);
             const float cy = (y0 + y1) * 0.5f;
             const bool selected = item.select == m_selected;
-            // Its label has until the next thing on the row, unless it is the one selected.
+            // Its label has until the next thing on the row
             const auto next = std::upper_bound(starts.begin(), starts.end(), x + 0.5f);
             const float room = selected || next == starts.end() ? trackRight : std::min(*next - 3.0f, trackRight);
             if (item.key)
@@ -1306,7 +1299,7 @@ void CinematicEditor::DrawTimeline(Context& context)
                     rowsDraw->PushClipRect({x, y0}, {room, y1}, true);
                     if (selected)
                     {
-                        // Over whatever it covers, so it can be read.
+                        // Over whatever it covers
                         const ImVec2 size = ImGui::CalcTextSize(item.label.c_str());
                         rowsDraw->AddRectFilled({x + 10.0f, y0 + 3.0f}, {x + 13.0f + size.x, y1 - 3.0f}, IM_COL32(20, 22, 26, 230));
                     }
@@ -1317,12 +1310,12 @@ void CinematicEditor::DrawTimeline(Context& context)
         }
         rowsDraw->PopClipRect();
     }
-    // The playhead, down through every row.
+    // The playhead, down through every row
     rowsDraw->PushClipRect({trackLeft, visibleTop}, {trackRight, visibleBottom}, true);
     rowsDraw->AddLine({headX, visibleTop}, {headX, visibleBottom}, kPlayheadColour, 1.5f);
     rowsDraw->PopClipRect();
 
-    // --- Pointing at it.
+    // Pointing at it
     int hoverRow = -1;
     if (hovered && mouse.y >= top.y)
     {
@@ -1336,7 +1329,6 @@ void CinematicEditor::DrawTimeline(Context& context)
     bool hitAny = false;
     if (hoverRow >= 0 && mouse.x >= trackLeft - 6.0f)
     {
-        // A key or a flag nearest the pointer first, since they sit on top of the spans.
         const std::vector<Item> items = ItemsOf(rows[static_cast<size_t>(hoverRow)], cinematic);
         float best = 7.0f;
         for (const Item& item : items)
@@ -1377,7 +1369,7 @@ void CinematicEditor::DrawTimeline(Context& context)
         if (hitAny)
         {
             m_selected = hit;
-            // Alt dragging leaves a copy behind.
+            // Alt dragging leaves a copy behind
             if (io.KeyAlt)
             {
                 Duplicate(context, TimeOf(cinematic, hit));
@@ -1475,7 +1467,7 @@ void CinematicEditor::DrawRowMenu(Context& context)
         {
             Seek(context, TimeOf(cinematic, m_selected));
         }
-        // Easing, where it has one.
+        // Easing, where it has one
         Ease* ease = nullptr;
         switch (m_selected.kind)
         {
@@ -1527,7 +1519,7 @@ void CinematicEditor::DrawRowMenu(Context& context)
     ImGui::EndPopup();
 }
 
-// --- What is selected, and doing things to it ------------------------------------------------------------
+// What is selected, and doing things to it
 
 bool CinematicEditor::Valid(const Cinematic& cinematic, const Selection& select) const
 {
@@ -1598,7 +1590,7 @@ void CinematicEditor::SetTime(Cinematic& cinematic, const Selection& select, flo
     case Pick::ActorKey: cinematic.actorTracks[track].keys[item].time = time; break;
     case Pick::Path:
     {
-        // The whole drive moves, taking as long as it did.
+        // The whole drive moves, taking as long as it did
         PathFollow& follow = cinematic.paths[item];
         follow.end += time - follow.start;
         follow.start = time;
@@ -1658,7 +1650,7 @@ void CinematicEditor::Delete(Context& context)
         break;
     case Pick::Camera:
     {
-        // And the cuts to it.
+        // The cuts to it
         const std::string name = cinematic.cameras[track].name;
         erase(cinematic.cameras, track);
         std::erase_if(cinematic.shots, [&](const Shot& shot) { return shot.camera == name; });
@@ -1667,7 +1659,7 @@ void CinematicEditor::Delete(Context& context)
     }
     case Pick::Actor:
     {
-        // And everything that moves it.
+        // Everything that moves it
         const std::string name = cinematic.actors[track].name;
         erase(cinematic.actors, track);
         std::erase_if(cinematic.actorTracks, [&](const ActorTrack& t) { return t.actor == name; });
@@ -1750,7 +1742,7 @@ void CinematicEditor::Duplicate(Context& context, float at)
     }
     const auto item = static_cast<size_t>(m_selected.item);
     const auto track = static_cast<size_t>(std::max(m_selected.track, 0));
-    // A copy at `at`, selected, in the same list.
+    // A copy at `at`, selected, in the same list
     const auto copy = [&](auto& list)
     {
         auto made = list[item];
@@ -1852,14 +1844,13 @@ void CinematicEditor::Paste(Context& context, float at)
     }
     const auto item = static_cast<size_t>(std::max(m_selected.item, 0));
     const bool one = Valid(cinematic, m_selected) && m_selected.item >= 0;
-    // Onto one of the same kind: its values, at its own time.
+    // Onto one of the same kind
     const auto onto = [&](auto& target, const auto& values)
     {
         const float time = target.time;
         target = values;
         target.time = time;
     };
-    // Otherwise a new one at `at`, on the track it came from or the one selected.
     const auto insert = [&](auto& list, auto values, Pick kind, int track)
     {
         values.time = at;
@@ -1980,12 +1971,12 @@ void CinematicEditor::AddAt(Context& context, const Row& row, float time)
         CameraKey key;
         if (!m_throughCinematic || camera.keys.empty())
         {
-            // Looking round freely, a new key is what the view sees.
+            // Looking round freely, a new key is what the view sees
             KeyFromView(context, key, camera.anchor, time);
         }
         else
         {
-            // Otherwise what the camera has there already, measured from its anchor.
+            // Otherwise what the camera has there already, measured from its anchor
             const CameraState state = sampler.Camera(camera, time);
             const CinePose frame = sampler.Frame(camera.anchor, time);
             const glm::quat back = glm::inverse(frame.rotation);
@@ -2074,7 +2065,6 @@ void CinematicEditor::AddAt(Context& context, const Row& row, float time)
 
 void CinematicEditor::KeyFromView(Context& context, CameraKey& key, const std::string& anchor, float time) const
 {
-    // Measured from the anchor at that moment, so the key goes wherever the anchor is at another site.
     const CinePose frame = context.player->Active() ? context.player->Sampler().Frame(anchor, time) : CinePose{};
     const glm::quat back = glm::inverse(frame.rotation);
     key.position = back * (m_view.position - frame.position);
@@ -2149,7 +2139,7 @@ std::vector<std::string> CinematicEditor::Unbound(Context& context) const
     return missing;
 }
 
-// --- The inspector ------------------------------------------------------------------------------------
+// The inspector
 
 bool CinematicEditor::DrawChoice(const char* label, std::string& value, const std::vector<std::string>& choices, bool allowOther)
 {
@@ -2191,8 +2181,7 @@ bool CinematicEditor::DrawEase(Ease& ease, const char* id)
         changed = true;
     }
 
-    // The curve: across is the time between the keys, up is how far between their values. Its handles are dragged;
-    // dragging one makes the ease a hand-shaped curve, starting from the named one it was.
+    // The curve: across is the time between the keys
     const float size = std::min(ImGui::GetContentRegionAvail().x, 200.0f);
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const auto P = [&](const glm::vec2& v) { return ImVec2(origin.x + v.x * size, origin.y + (1.25f - v.y) / 1.5f * size); };
@@ -2394,7 +2383,6 @@ void CinematicEditor::DrawInspector(Context& context)
             AddAt(context, {"", kind, rowTrack}, playhead);
         }
     };
-    // Where to look at something from: a little back from it and up.
     const auto lookAtThing = [&](const glm::vec3& at, float distance)
     {
         const glm::vec3 forward = glm::normalize(glm::vec3(std::sin(m_view.yaw), 0.0f, -std::cos(m_view.yaw)));
@@ -2515,7 +2503,7 @@ void CinematicEditor::DrawInspector(Context& context)
         std::string name = actor.name;
         if (InputString("Name", name) && !name.empty() && cinematic.FindActor(name) == nullptr)
         {
-            // Everything that names it follows.
+            // Everything that names it follows
             const std::string was = actor.name;
             const auto rename = [&](std::string& value)
             {
@@ -2808,8 +2796,6 @@ void CinematicEditor::DrawInspector(Context& context)
     }
 }
 
-// --- Keys ----------------------------------------------------------------------------------------------
-
 void CinematicEditor::Shortcuts(Context& context)
 {
     const ImGuiIO& io = ImGui::GetIO();
@@ -2844,7 +2830,7 @@ void CinematicEditor::Shortcuts(Context& context)
     }
     if (pressed(ImGuiKey_Comma) || pressed(ImGuiKey_Period))
     {
-        // The key before or after, on any row.
+        // The key before or after, on any row
         const bool forward = ImGui::IsKeyDown(ImGuiKey_Period);
         float best = forward ? cinematic.duration : 0.0f;
         for (const Row& row : Rows(cinematic))
@@ -2912,7 +2898,7 @@ void CinematicEditor::Shortcuts(Context& context)
     }
     if (!ctrl && pressed(ImGuiKey_K))
     {
-        // A key on the row of what is selected.
+        // A key on the row of what is selected
         for (const Row& row : Rows(cinematic))
         {
             if (OnRow<Row, Selection, Pick>(cinematic, row, m_selected) && row.kind != Pick::Shot && row.kind != Pick::Sound && row.kind != Pick::Marker &&

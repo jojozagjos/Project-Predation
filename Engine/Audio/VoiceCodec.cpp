@@ -10,9 +10,6 @@ namespace pred
 {
 namespace
 {
-
-// The most one encoded frame can be. Opus will not exceed about a quarter of this at speech
-// bitrates; the buffer exists so the encoder has somewhere to write without the caller guessing.
 constexpr size_t kMaxEncodedBytes = 512;
 
 } // namespace
@@ -29,8 +26,7 @@ bool VoiceCodec::Init(const Settings& settings)
     m_message.clear();
 
     int error = OPUS_OK;
-    // VOIP rather than AUDIO: it optimises for speech intelligibility over musical fidelity, which
-    // is the right trade when the thing being carried is somebody whispering that they can hear it.
+    // VOIP rather than AUDIO
     m_encoder = opus_encoder_create(m_settings.sampleRate, 1, OPUS_APPLICATION_VOIP, &error);
     if (error != OPUS_OK || m_encoder == nullptr)
     {
@@ -40,13 +36,8 @@ bool VoiceCodec::Init(const Settings& settings)
         return false;
     }
     opus_encoder_ctl(m_encoder, OPUS_SET_BITRATE(m_settings.bitsPerSecond));
-    // In-band forward error correction: each packet carries a coarse copy of the one before it, so
-    // a single lost packet can be reconstructed from the next one rather than guessed at. It costs
-    // a little bandwidth and it is the difference between a dropped packet being inaudible and
-    // being a hole in a sentence.
+    // In-band forward error correction
     opus_encoder_ctl(m_encoder, OPUS_SET_INBAND_FEC(1));
-    // What loss to encode for. Telling it to expect some makes it spend bits on being robust; this
-    // is a guess at a typical connection rather than a measurement, and measuring it is a later job.
     opus_encoder_ctl(m_encoder, OPUS_SET_PACKET_LOSS_PERC(10));
 
     m_decoder = opus_decoder_create(m_settings.sampleRate, 1, &error);
@@ -110,9 +101,6 @@ bool VoiceCodec::Decode(const uint8_t* packet, size_t bytes, std::vector<float>&
         return false;
     }
     out.resize(frame);
-    // A null packet tells Opus the frame was lost, and it fills the gap from what it has already
-    // decoded. Handing it silence instead would be a hole in the middle of a word, which is the
-    // most noticeable thing a voice connection can do.
     const bool lost = packet == nullptr || bytes == 0;
     const int decoded = opus_decode_float(m_decoder, lost ? nullptr : packet,
                                           lost ? 0 : static_cast<opus_int32>(bytes), out.data(),

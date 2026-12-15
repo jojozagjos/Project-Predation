@@ -1,5 +1,4 @@
-"""The small things in the facilities' rooms: what stands on shelves and pallets (stored), and what is left about on floors and hung
-on walls (clutter). Built into furniture.glb with the furniture (furniture.py)."""
+"""The small things in the facilities' rooms"""
 
 import math
 
@@ -8,14 +7,13 @@ from mathutils import Vector, noise
 from parts import *  # noqa: F403
 from proplib import Prop
 
-
 def stored():
     """Each about its foot's middle, its front towards -z."""
     a = Prop("carton_a", 100)
     carton(a, (-0.2, 0, -0.15), (0.2, 0.28, 0.15))
     b = Prop("carton_b", 101)
     carton(b, (-0.15, 0, -0.15), (0.15, 0.2, 0.15), tint=(0.85, 0.82, 0.78))
-    # A stacking tote with its lid, ribbed.
+    # A stacking tote with its lid, ribbed
     c = Prop("tote", 102)
     c.prism("Plastic", [(-0.17, 0.0), (0.17, 0.0), (0.19, 0.25), (-0.19, 0.25)], "x", -0.26, 0.26, 0.012, 2, tint=BLUE)
     c.box("Plastic", (-0.285, 0.25, -0.205), (0.285, 0.275, 0.205), 0.008, 2, tint=(0.25, 0.27, 0.3))
@@ -46,14 +44,12 @@ def stored():
         g.cushion("Bedding", (x, y, z), (0.32, 0.14, 0.46), k=3.6, cuts=5, pinch=0.35, wrinkle=0.02, yaw=yaw, seed=i * 3.0, tint=(0.75, 0.65, 0.5))
     return [a, b, c, d, e, f, g]
 
-
 def bin_():
     p = Prop("bin", 200)
     p.lathe("DarkPlastic", [(0.0, 0.0), (0.11, 0.0), (0.115, 0.005), (0.145, 0.3), (0.15, 0.305), (0.15, 0.315), (0.14, 0.315), (0.108, 0.012), (0.0, 0.012)], seg=22)
     for k in range(5):
         p.cushion("Paper", (0.06 * math.cos(k * 1.3), 0.17 + 0.03 * k, 0.06 * math.sin(k * 1.3)), (0.09, 0.08, 0.085), k=2.1, cuts=2, wrinkle=0.06, seed=k * 2.0, yaw=k * 40)
     return p
-
 
 def extinguisher():
     p = Prop("extinguisher", 201)  # on its bracket on the wall
@@ -67,7 +63,6 @@ def extinguisher():
     p.lathe("DarkPlastic", [(0.0, 0.0), (0.022, 0.0), (0.012, 0.09), (0.0, 0.09)], (0.083, 0.78, -0.125), seg=10)
     return p
 
-
 def first_aid():
     p = Prop("first_aid", 202)
     p.box("Plastic", (-0.18, 1.3, -0.12), (0.18, 1.64, 0.0), 0.012, 2)
@@ -75,7 +70,6 @@ def first_aid():
     p.box("Plastic", (-0.07, 1.45, -0.1215), (0.07, 1.49, -0.119), 0, tint=GREEN)
     p.box("DarkSteel", (0.15, 1.45, -0.128), (0.17, 1.5, -0.118), 0.003)
     return p
-
 
 def clock():
     p = Prop("clock", 203)
@@ -91,9 +85,8 @@ def clock():
             p.box("DarkPlastic", (-t, -0.012, -0.001), (t, long, 0), 0)
     return p
 
-
 def coats():
-    p = Prop("coats", 204)  # pegs on a rail, two coats and a hard hat on them
+    p = Prop("coats", 204)
     p.box("Wood", (-0.5, 1.6, -0.02), (0.5, 1.7, 0.0), 0.005)
     for k in range(5):
         x = -0.4 + k * 0.2
@@ -109,7 +102,6 @@ def coats():
             p.cushion("Fabric", (x + q * 0.205, 1.28, -0.08), (0.1, 0.6, 0.1), k=3, cuts=4, wrinkle=0.03, roll=q * 6, tint=t, seed=s + q)
     p.lathe("Plastic", [(0.0, 0.0), (0.15, 0.0), (0.125, 0.012), (0.12, 0.05), (0.09, 0.11), (0.04, 0.135), (0.0, 0.138)], (0.4, 1.6, -0.12), seg=22, oval=(0.85, 1.0), tint=YELLOW, pitch=-24)
     return p
-
 
 def trolley():
     p = Prop("trolley", 205)
@@ -128,7 +120,6 @@ def trolley():
     p.cushion("Bedding", (-0.05, 0.53, 0.0), (0.5, 0.09, 0.34), k=6, cuts=4, wrinkle=0.015)
     return p
 
-
 def mop_bucket():
     p = Prop("mop_bucket", 206)
     p.lathe("Plastic", [(0.0, 0.05), (0.13, 0.05), (0.14, 0.06), (0.17, 0.32), (0.18, 0.325), (0.18, 0.34), (0.165, 0.34), (0.13, 0.07), (0.0, 0.07)], seg=24, oval=(1.25, 0.85), tint=YELLOW)
@@ -141,7 +132,6 @@ def mop_bucket():
         p.tube("Bedding", [(0.06, 0.2, 0.0), (0.05 + 0.05 * math.cos(a), 0.13, 0.05 * math.sin(a)), (0.04 + 0.09 * math.cos(a), 0.085, 0.07 * math.sin(a))], 0.008, 4)
     return p
 
-
 def gas_bottles():
     p = Prop("gas_bottles", 207)  # two, chained to the wall
     for x, t in ((-0.14, (0.3, 0.32, 0.34)), (0.14, GREEN)):
@@ -152,7 +142,6 @@ def gas_bottles():
     p.box("DarkSteel", (-0.3, 0.88, -0.025), (0.3, 0.94, 0.0), 0.004)
     p.tube("Steel", [(-0.29, 0.91, -0.02), (-0.27, 0.9, -0.22), (-0.14, 0.89, -0.262), (0.0, 0.895, -0.245), (0.14, 0.89, -0.262), (0.27, 0.9, -0.22), (0.29, 0.91, -0.02)], 0.007, 6, bend=0.06)
     return p
-
 
 def cable_reel():
     p = Prop("cable_reel", 208)
@@ -166,7 +155,6 @@ def cable_reel():
     p.lathe("DarkPlastic", prof, (0, 0.3, 0), "x", 26, sharp=70)
     return p
 
-
 def ladder():
     p = Prop("step_ladder", 209)  # folded, leaning on the wall
     with p.at((0, 0.01, -0.42), pitch=10):
@@ -179,7 +167,6 @@ def ladder():
         p.box("Paint", (-0.23, 1.93, -0.05), (0.23, 1.97, 0.06), 0.008)
     return p
 
-
 def cone():
     p = Prop("cone", 210)
     orange = (1.0, 0.25, 0.04)
@@ -187,7 +174,6 @@ def cone():
     p.lathe("Plastic", [(0.0, 0.02), (0.125, 0.02), (0.118, 0.06), (0.03, 0.5), (0.02, 0.51), (0.0, 0.51)], seg=20, tint=orange)
     p.lathe("Paper", [(0.0, 0.22), (0.089, 0.22), (0.065, 0.34), (0.0, 0.34)], seg=20)
     return p
-
 
 def whiteboard():
     p = Prop("whiteboard", 211)
@@ -197,7 +183,7 @@ def whiteboard():
     for k, t in enumerate((RED, BLUE, BLACK)):
         p.cyl("Plastic", (-0.3 + k * 0.16, 1.006, -0.06), 0.008, 0.12, axis="x", seg=8, tint=t)
     p.box("DarkPlastic", (0.25, 0.998, -0.08), (0.4, 1.03, -0.03), 0.005)
-    # A list in marker, and a diagram of boxes joined by lines.
+    # A list in marker, and a diagram of boxes joined by lines
     for k in range(6):
         y = 1.8 - k * 0.075
         p.box("DarkPlastic", (-0.7, y, -0.0221), (-0.5 + 0.25 * p.rng.random(), y + 0.012, -0.0214), 0)
@@ -207,7 +193,6 @@ def whiteboard():
     for a, b in (((0.27, 1.76), (0.45, 1.81)), ((0.55, 1.75), (0.55, 1.53)), ((0.45, 1.46), (0.27, 1.37))):
         p.tube("Plastic", [(a[0], a[1], -0.022), (b[0], b[1], -0.022)], 0.003, 4, tint=RED)
     return p
-
 
 def water_cooler():
     p = Prop("water_cooler", 212)
@@ -219,7 +204,6 @@ def water_cooler():
     p.lathe("Plastic", [(0.0, 0.0), (0.05, 0.0), (0.05, 0.04), (0.13, 0.08), (0.135, 0.1), (0.135, 0.2), (0.125, 0.21), (0.135, 0.22), (0.135, 0.36), (0.12, 0.39), (0.0, 0.4)],
             (0, 1.0, -0.15), seg=24, tint=(0.35, 0.55, 0.75))
     return p
-
 
 def vending():
     p = Prop("vending", 213)
@@ -246,7 +230,6 @@ def vending():
     p.box("Steel", (-0.32, 0.22, -0.812), (0.1, 0.4, -0.805), 0.004, tint=DARK)
     return p
 
-
 def sofa():
     p = Prop("sofa", 214)
     for k in (-1, 1):
@@ -261,7 +244,6 @@ def sofa():
     p.cushion("Bedding", (-0.5, 0.6, 0.04), (0.42, 0.14, 0.36), k=3.2, cuts=5, pinch=0.6, wrinkle=0.02, pitch=-62, yaw=12, tint=(1.0, 0.75, 0.4))
     return p
 
-
 def papers_floor():
     p = Prop("papers_floor", 215)
     for k in range(8):
@@ -273,13 +255,11 @@ def papers_floor():
     p.box("Plastic", (-0.3, 0.0, 0.1), (-0.05, 0.03, 0.42), 0.004, yaw=24, tint=BLUE)
     return p
 
-
 def chair_fallen():
     p = Prop("chair_fallen", 216)
     with p.at((0.0, 0.31, 0.0), yaw=30, roll=90):
         chair(p, (0, -0.45, 0), 1)
     return p
-
 
 def bench():
     p = Prop("bench", 217)  # a changing room's, slatted
@@ -288,7 +268,6 @@ def bench():
     for x in (-0.55, 0.55):
         p.tube("DarkSteel", [(x, 0.01, -0.15), (x, 0.41, -0.15), (x, 0.41, 0.15), (x, 0.01, 0.15)], 0.016, 8, bend=0.05)
     return p
-
 
 def blinds():
     """Over a window inside (FacilityLayout::Window), hung from its rail at y 0 against the wall at z 0: let half down, and down with some
@@ -314,11 +293,10 @@ def blinds():
         out.append(p)
     return out
 
-
 def supplies():
     """Where things are left to be found (FacilityMap: kStands, whose heights these are), each against a wall at its back, z 0.225."""
     paint = (0.62, 0.68, 0.66)
-    # A low steel cupboard, one of its doors stood open on its shelf.
+    # A low steel cupboard, one of its doors stood open on its shelf
     a = Prop("supply_cupboard", 240)
     w, h, b, t = 0.88, 0.86, 0.22, 0.016
     a.box("Enamel", (-w / 2, 0.05, b - t), (w / 2, h - 0.02, b), 0.002, tint=paint)
@@ -342,7 +320,7 @@ def supplies():
     carton(a, (-0.36, 0.068, -0.1), (-0.06, 0.26, 0.16))
     binder(a, (0.1, 0.068, -0.08), BLUE)
     binder(a, (0.18, 0.068, -0.08), RED)
-    # A side table: a worn top on square legs, a drawer, a tray and a cloth on it.
+    # A side table
     c = Prop("supply_table", 241)
     w, h = 0.88, 0.74
     c.box("Wood", (-w / 2, h - 0.028, -b), (w / 2, h, b), 0.006, 2)
@@ -356,7 +334,7 @@ def supplies():
     drawer_front(c, (-w / 2 + 0.06, h - 0.145), (-0.02, h - 0.032), -b + 0.03, "Plastic", GREY, label=False)
     papers(c, (0.3, h + 0.0005, 0.05), 5, 12)
     mug(c, (0.35, h, -0.13), yaw=40)
-    # A rolling tool chest: five drawers, one of them run out with tools in it, a rubber mat in the tray on top.
+    # A rolling tool chest
     e = Prop("supply_chest", 242)
     w, h = 0.8, 0.84
     for s in (-1, 1):
@@ -382,7 +360,7 @@ def supplies():
         e.box("Enamel", (x0, h - 0.03, z0), (x1, h + 0.03, z1), 0.003, tint=RED)
     e.box("DarkPlastic", (-w / 2 + 0.008, h - 0.031, -b + 0.038), (w / 2 - 0.008, h - 0.02, b - 0.008), 0)
     e.tube("Steel", [(w / 2, h - 0.08, -0.14), (w / 2 + 0.05, h - 0.05, -0.14), (w / 2 + 0.05, h - 0.05, 0.16), (w / 2, h - 0.08, 0.16)], 0.011, 8, bend=0.03)
-    # An open rack, its shelves part full.
+    # An open rack, its shelves part full
     f = Prop("supply_rack", 243)
     w, h = 0.88, 1.62
     for x in (-w / 2 + 0.015, w / 2 - 0.015):
@@ -400,7 +378,6 @@ def supplies():
     bottle(f, (0.23, 1.064, 0.12), 0.04, 0.2, tint=(0.5, 0.3, 0.12), cap=BLACK)
     carton(f, (-0.34, 1.544, -0.14), (0.06, 1.72, 0.16))
     return [a, c, e, f]
-
 
 def clutter():
     return [make() for make in (bin_, extinguisher, first_aid, clock, coats, trolley, mop_bucket, gas_bottles, cable_reel, ladder, cone, whiteboard, water_cooler,

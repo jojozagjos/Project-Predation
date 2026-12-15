@@ -12,13 +12,10 @@
 
 using namespace pred;
 
-// The data files in Assets are edited by hand. A key spelled wrong is read by nothing, and whatever it
-// was meant to set keeps its default without a word -- so every loader names the keys it does not know,
-// and the files the game ships with must have none.
+// The data files in Assets are edited by hand
 
 namespace
 {
-
 std::filesystem::path DataFile(const char* name)
 {
     return std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / name;
@@ -82,8 +79,7 @@ TEST_CASE("creatures.json reads cleanly, and says what the code would have anywa
     REQUIRE(LoadCreatureTuning(DataFile("creatures.json"), read, &warnings));
     INFO("creatures.json:" << Joined(warnings));
     CHECK(warnings.empty());
-    // The shipped file holds the numbers the tests were written against; changing it is tuning, and a
-    // test here says so rather than letting forty others fail for reasons that look like bugs.
+    // The shipped file holds the numbers the tests were written against
     const CreatureTuning defaults;
     CHECK(read.sightRange == defaults.sightRange);
     CHECK(read.exposureGain == defaults.exposureGain);

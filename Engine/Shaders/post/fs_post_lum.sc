@@ -5,8 +5,7 @@ $input v_texcoord0
 SAMPLER2D(s_scene, 0);
 uniform vec4 u_postTexel; // xy = one texel of the source
 
-// How bright the picture is, a small square of it at a time (64 across, for the eye to adapt by -- PostProcess): the light
-// in a few places over each texel of this, averaged, as its logarithm, so a lamp in the picture does not outweigh the room.
+// How bright the picture is, a small square of it at a time
 void main()
 {
 	vec2 t = u_postTexel.xy * 6.0;

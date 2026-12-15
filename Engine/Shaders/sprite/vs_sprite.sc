@@ -3,7 +3,6 @@ $output v_texcoord0, v_color0
 
 #include <bgfx_shader.sh>
 
-// A sprite's corner (SpriteRenderer), already turned to face the eye and stretched along whatever it streaks along.
 void main()
 {
 	v_texcoord0 = a_texcoord0;

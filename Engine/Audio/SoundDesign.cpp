@@ -14,12 +14,10 @@ namespace pred
 {
 namespace
 {
-
 constexpr float kTwoPi = 6.283185307f;
 constexpr float kPi = 3.14159265f;
 
-// SplitMix64: the same numbers from the same seed on every machine, which is what makes a take
-// reproducible.
+// SplitMix64
 struct Random
 {
     uint64_t state;
@@ -36,8 +34,7 @@ struct Random
     float Signed() { return Unit() * 2.0f - 1.0f; }
 };
 
-// Hiss in three colours. White is every frequency alike, which is harsh; pink falls off towards the top
-// the way most natural noise does; brown falls off faster still, which is rumble.
+// Hiss in three colours
 struct NoiseSource
 {
     Random random;
@@ -49,7 +46,7 @@ struct NoiseSource
         const float white = random.Signed();
         if (color == 1)
         {
-            // Paul Kellet's filter: six one-poles summed, close to pink across the audible range.
+            // Paul Kellet's filter
             b[0] = 0.99886f * b[0] + white * 0.0555179f;
             b[1] = 0.99332f * b[1] + white * 0.0750759f;
             b[2] = 0.96900f * b[2] + white * 0.1538520f;
@@ -69,9 +66,7 @@ struct NoiseSource
     }
 };
 
-// A state-variable filter in the form that stays stable while its cutoff moves every sample, which
-// every sweep here does. Band pass is normalised to unity at its centre, so a narrow one rings rather
-// than shouting.
+// A state-variable filter in the form that stays stable while its cutoff moves every sample
 struct Svf
 {
     float ic1 = 0.0f;
@@ -95,7 +90,7 @@ struct Svf
     }
 };
 
-// Takes the corner off a saw or square at each jump, so a high note does not fold back as a whine.
+// Takes the corner off a saw or square at each jump
 float PolyBlep(float t, float dt)
 {
     if (t < dt)
@@ -113,7 +108,7 @@ float PolyBlep(float t, float dt)
 
 float Glide(float from, float to, float along)
 {
-    // Pitch and cutoff move by ratio rather than by difference: an octave is an octave wherever it is.
+    // Pitch and cutoff move by ratio
     return from * std::pow(std::max(to, 1e-3f) / std::max(from, 1e-3f), along);
 }
 
@@ -175,8 +170,6 @@ void RenderLayer(const SoundLayer& layer, std::vector<float>& out, int rate, int
         }
         if (layer.jitter > 0.0f)
         {
-            // A new direction for the pitch every eight milliseconds or so, eased towards: the
-            // unsteadiness of a throat under strain rather than the buzz of random numbers.
             if (wobbleCount-- <= 0)
             {
                 wobbleTarget = rough.Signed();
@@ -217,7 +210,6 @@ void RenderLayer(const SoundLayer& layer, std::vector<float>& out, int rate, int
         }
         case SoundLayer::Source::Voice:
         {
-            // A glottal pulse, part note and part air, through the resonances of a throat.
             float pulse = 2.0f * phase - 1.0f - PolyBlep(phase, dt);
             pulse = pulse * (1.0f - layer.breath) + noise.Next(1) * layer.breath * 3.0f;
             float sum = 0.0f;
@@ -251,8 +243,6 @@ void RenderLayer(const SoundLayer& layer, std::vector<float>& out, int rate, int
             float low = 0.0f;
             float band = 0.0f;
             float high = 0.0f;
-            // The filter moves with the take as the pitch does: a click-only sound is nothing but its filter, and
-            // left alone every take of one came out identical.
             filter.Process(value, Glide(layer.cutoff, cutoffEnd, shaped) * pitch, layer.q, rate, low, band, high);
             value = layer.filter == 1 ? low : layer.filter == 2 ? high : band;
         }
@@ -264,15 +254,13 @@ void RenderLayer(const SoundLayer& layer, std::vector<float>& out, int rate, int
         {
             value = std::tanh(value * driveAmount) / driveNorm;
         }
-        // The click is let through its own first sample, which the envelope would otherwise zero:
-        // the impulse is the whole of the source, and what the filter does with it is the sound.
+        // The click is let through its own first sample
         const float shape = layer.source == SoundLayer::Source::Click ? std::max(envelope, i < 2 ? 1.0f : 0.0f) : envelope;
         out[static_cast<size_t>(index)] += value * shape * gain * layer.gain;
     }
 }
 
-// A room, cheaply: eight combs and four all-passes in the manner of Freeverb. Enough to put a sound in
-// a concrete corridor rather than in the listener's skull.
+// A room, cheaply
 void AddRoom(std::vector<float>& samples, int rate, float mix, float size)
 {
     if (mix <= 0.0f)
@@ -486,13 +474,13 @@ SoundData RenderPatch(const SoundPatch& patch, int take, int sampleRate)
     data.sampleRate = std::max(sampleRate, 8000);
     const int rate = data.sampleRate;
 
-    // Each take its own pitch and pace, a little either side, so three of them are three sounds.
+    // Each take its own pitch and pace, a little either side
     Random vary(static_cast<uint64_t>(patch.seed) * 7919u + static_cast<uint64_t>(take) * 104729u + 17u);
     const float pitch = 1.0f + patch.vary * vary.Signed();
     const float pace = 1.0f + patch.vary * 0.5f * vary.Signed();
 
     const float seconds = std::clamp(patch.seconds, 0.01f, 30.0f);
-    // A loop is rendered long and folded: the overlap is crossfaded back over its own beginning.
+    // A loop is rendered long and folded
     const float overlap = patch.loop ? std::min(0.5f, seconds * 0.25f) : 0.0f;
     const int loopFrames = static_cast<int>(seconds * static_cast<float>(rate));
     const int overlapFrames = static_cast<int>(overlap * static_cast<float>(rate));
@@ -518,7 +506,7 @@ SoundData RenderPatch(const SoundPatch& patch, int take, int sampleRate)
 
     AddRoom(mix, rate, patch.room, patch.roomSize);
 
-    // No offset left in it: a sound sitting off zero thumps when it starts and when it stops.
+    // No offset left in it
     float previousIn = 0.0f;
     float previousOut = 0.0f;
     for (float& sample : mix)
@@ -552,7 +540,7 @@ SoundData RenderPatch(const SoundPatch& patch, int take, int sampleRate)
         sample *= scale;
     }
 
-    // Not a loop: a few milliseconds of fade at the very end, whatever the layers did.
+    // Not a loop
     if (!patch.loop)
     {
         const int fade = std::min(static_cast<int>(0.004f * static_cast<float>(rate)), static_cast<int>(mix.size()));
@@ -569,7 +557,6 @@ SoundData RenderPatch(const SoundPatch& patch, int take, int sampleRate)
 
 namespace pred
 {
-
 std::vector<SoundPatch> LoadSoundLibrary(const std::string& folder, std::vector<std::string>* errors)
 {
     std::vector<SoundPatch> library;
@@ -582,7 +569,7 @@ std::vector<SoundPatch> LoadSoundLibrary(const std::string& folder, std::vector<
             files.push_back(entry.path());
         }
     }
-    // In a known order, so the library is the same list on every machine.
+    // In a known order
     std::sort(files.begin(), files.end());
     for (const std::filesystem::path& path : files)
     {

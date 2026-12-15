@@ -1,9 +1,4 @@
-"""Renders a model's .blend from a few sides, for looking at it without the game.
-
-    blender --background <file.blend> --python preview.py -- <out_prefix> [x y z tx ty tz] ...   (game frame: y up, bow -z)
-
-Every slot holds a module, one of each in turn ($SLOTS: the key to show in them all instead, "empty" for none).
-"""
+"""Renders a model's .blend from a few sides, for looking at it without the game"""
 import math
 import os
 import re

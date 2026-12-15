@@ -14,7 +14,6 @@
 
 namespace pred
 {
-
 bool DecodeImage(const uint8_t* bytes, size_t count, ImageData& out)
 {
     if (bytes == nullptr || count == 0)
@@ -25,8 +24,7 @@ bool DecodeImage(const uint8_t* bytes, size_t count, ImageData& out)
     int width = 0;
     int height = 0;
     int channels = 0;
-    // Four channels always. Every backend takes rgba8 without argument, and a texture is decoded
-    // once, so the memory spent on an alpha channel nobody uses is not worth a second code path.
+    // Four channels always
     stbi_uc* decoded = stbi_load_from_memory(bytes, static_cast<int>(count), &width, &height, &channels, 4);
     if (decoded == nullptr)
     {
@@ -84,14 +82,13 @@ void TextureLibrary::Init()
         return;
     }
 
-    // One white pixel, always index zero. A material with no texture of its own samples this, so
-    // the shader multiplies by one and needs no branch and no second variant.
+    // One white pixel, always index zero
     ImageData white;
     white.width = 1;
     white.height = 1;
     white.pixels = {255, 255, 255, 255};
     Upload(white, "white");
-    // And one flat normal, always index one.
+    // One flat normal, always index one
     ImageData flat;
     flat.width = 1;
     flat.height = 1;
@@ -101,15 +98,13 @@ void TextureLibrary::Init()
 
 TextureLibrary::PreparedSurface TextureLibrary::PrepareSurface(const std::string& file, const std::string& roughnessFile, bool packRoughness)
 {
-    // Everything but the upload, so it can be done on any thread: read, the roughness packed in, its average, its mips.
+    // Everything but the upload
     PreparedSurface prepared;
     ImageData image;
     if (!LoadImageFile(file, image) || !image.IsValid())
     {
         return prepared;
     }
-    // Its roughness in the alpha, read where the colour is (the nearest of its own pixels, were it a different size), or
-    // all rough (white, as the shader multiplies it in) without one.
     if (packRoughness)
     {
         ImageData rough;
@@ -129,8 +124,7 @@ TextureLibrary::PreparedSurface TextureLibrary::PrepareSurface(const std::string
             }
         }
     }
-    // Its average colour, in linear light: a photograph has a colour of its own, and a surface tinted to a world's colour
-    // wants only its detail (see Surfaces::Apply).
+    // Its average colour, in linear light
     {
         float linear[256];
         for (int v = 0; v < 256; ++v)
@@ -149,7 +143,7 @@ TextureLibrary::PreparedSurface TextureLibrary::PrepareSurface(const std::string
         const double count = static_cast<double>(std::max<size_t>(pixels, 1));
         prepared.mean = glm::vec3(static_cast<float>(sum[0] / count), static_cast<float>(sum[1] / count), static_cast<float>(sum[2] / count));
     }
-    // Every smaller copy, each the average of four of the one before, laid one after another as bgfx wants them.
+    // Every smaller copy, each the average of four of the one before
     prepared.width = image.width;
     prepared.height = image.height;
     prepared.all = image.pixels;
@@ -198,7 +192,7 @@ void TextureLibrary::PrefetchSurface(const std::string& file, const std::string&
     {
         return;
     }
-    // As many at once as there are threads to spare, the rest waiting their turn: each holds a large image while it works.
+    // As many at once as there are threads to spare
     static std::counting_semaphore<64> running(static_cast<std::ptrdiff_t>(std::clamp(std::thread::hardware_concurrency(), 2u, 64u) - 1u));
     m_pending.emplace(name, std::async(std::launch::async,
                                        [file, roughnessFile, packRoughness]
@@ -217,7 +211,7 @@ TextureHandle TextureLibrary::LoadSurface(const std::string& file, const std::st
     {
         return TextureHandle{found->second};
     }
-    // Made already on another thread (PrefetchSurface), or now.
+    // Made already on another thread (PrefetchSurface), or now
     PreparedSurface prepared;
     if (auto pending = m_pending.find(name); pending != m_pending.end())
     {
@@ -273,7 +267,7 @@ glm::vec3 TextureLibrary::MeanColour(TextureHandle handle) const
 
 void TextureLibrary::Shutdown()
 {
-    // (Waiting for any still being made: their threads go with them.)
+    // Waiting for any still being made
     m_pending.clear();
     for (Entry& entry : m_textures)
     {
@@ -371,14 +365,13 @@ TextureHandle TextureLibrary::UploadCutout(const ImageData& image, const std::st
         }
         if (want >= 1.0)
         {
-            // (Nothing cut out of it: its copies as they are.)
+            // Nothing cut out of it
             all.insert(all.end(), next.begin(), next.end());
             level = std::move(next);
             w = nw;
             h = nh;
             continue;
         }
-        // The alpha scaled until as much of the level is over half as was at full size (a few halvings of the search).
         float low = 0.5f;
         float high = 4.0f;
         std::vector<uint8_t> scaled = next;
@@ -420,7 +413,7 @@ TextureHandle TextureLibrary::CreateDynamic(int width, int height, const std::st
     {
         return White();
     }
-    // No pixels given: it can be updated afterwards, as a screen is.
+    // No pixels given
     const bgfx::TextureHandle texture =
         bgfx::createTexture2D(static_cast<uint16_t>(width), static_cast<uint16_t>(height), false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_NONE);
     if (!bgfx::isValid(texture))
@@ -440,7 +433,7 @@ void TextureLibrary::Update(TextureHandle handle, const ImageData& image)
     {
         return;
     }
-    // Not sent again when it is the picture already there: most of a screen's redraws change nothing on it.
+    // Not sent again when it is the picture already there
     uint64_t print = 1469598103934665603ull;
     const size_t words = image.pixels.size() / sizeof(uint64_t);
     for (size_t i = 0; i < words; ++i)
@@ -483,8 +476,7 @@ TextureHandle TextureLibrary::LoadFromFile(const std::string& file, const std::s
     ImageData image;
     if (!LoadImageFile(file, image))
     {
-        // Flat rather than absent. A missing texture that draws nothing looks like a broken model;
-        // one that draws in its material's colour looks like a model without a texture yet.
+        // Flat rather than absent
         PRED_LOG_WARN(Render, "Texture '{}' could not be read from {}", name, file);
         return White();
     }

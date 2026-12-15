@@ -5,7 +5,6 @@
 
 namespace pred
 {
-
 SiteSystems SiteSystems::Survey(const SitePlan& site)
 {
     SiteSystems systems;
@@ -25,7 +24,7 @@ SiteSystems SiteSystems::Survey(const SitePlan& site)
             return spot;
         };
 
-        // Its terminals' benches.
+        // Its terminals' benches
         for (size_t t = 0; t < building.fittings.size(); ++t)
         {
             const FacilityLayout::Fitted& fitted = building.fittings[t];
@@ -42,7 +41,7 @@ SiteSystems SiteSystems::Survey(const SitePlan& site)
             (fitted.kind == FacilityLayout::Fitting::Rack ? systems.racks : systems.terminals).push_back(terminal);
         }
 
-        // Its power.
+        // Its power
         Power power;
         power.building = index;
         for (const FacilityLayout::Lamp& lamp : building.lamps)
@@ -53,7 +52,7 @@ SiteSystems SiteSystems::Survey(const SitePlan& site)
             }
         }
 
-        // What is placed in it.
+        // What is placed in it
         for (const FacilityLayout::Placed& thing : building.things)
         {
             const Spot spot = spotOf(thing.floor, thing.at, thing.yaw);
@@ -75,7 +74,7 @@ SiteSystems SiteSystems::Survey(const SitePlan& site)
         }
         systems.power.push_back(power);
 
-        // Its locks, its ways in, its rooms.
+        // Its locks, its ways in, its rooms
         for (size_t d = 0; d < building.doors.size(); ++d)
         {
             if (building.doors[d].locked)

@@ -1,9 +1,4 @@
-// The creature, as the game runs it: navigation, spawning, senses, noises, strikes, and the tools for
-// looking inside its head.
-//
-// A separate file from PredationGame.cpp because that file is already the length of a short book,
-// and this is one subject with a clear edge: everything here is about the creature and nothing else
-// needs to read it.
+// The creature, as the game runs it
 
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
@@ -34,13 +29,11 @@ namespace pred
 {
 namespace
 {
-
-// None, for now: a game starts empty and a creature is made on purpose with spawn_creature. Set this
-// to have them arrive on their own again, the way a real round will.
+// None, for now
 CVar<int> cv_aiCreatures{"ai.creatures", 1, "How many creatures arrive on their own in a new game (0: none, use spawn_creature)"};
 CVar<float> cv_aiReturn{"ai.return_seconds", 0.0f,
                         "After a creature dies, roughly how long before another comes, somewhere nobody is (0: never)"};
-// For trying each kind out: every new creature is made this temperament, whatever its seed would give.
+// For trying each kind out
 CVar<std::string> cv_aiTemperament{"ai.temperament", "",
                                    "Make every new creature predator, territorial, timid or curious whatever its seed says; "
                                    "empty for the seed's own"};
@@ -61,18 +54,13 @@ CVar<float> cv_aiReportStill{"ai.report_still", 10.0f,
 CVar<bool> cv_aiDirector{"ai.director", true,
                           "Pace the creatures: nudge them towards the players' area when it is quiet, ease them off after a lot of pressure"};
 CVar<bool> cv_aiMimic{"ai.mimic", true, "Creatures that can may say back what they have heard players say"};
-// A strike's reach as the game checks it when the blow lands: the body's own reach and a little more,
-// because the brain decided to swing when somebody was in reach and they get this much room to have
-// stepped back during the wind-up before it misses. How hard it hits is the body's too.
+// A strike's reach as the game checks it when the blow lands
 constexpr float kStrikeGrace = 0.3f;
 
-// Whether a blow from this creature could reach this person at all: something solid between its head and
-// every part of them stops it. Reach alone let it hit somebody lying in a crawlspace through the roof of
-// the thing, standing on top of it.
+// Whether a blow from this creature could reach this person at all
 bool SolidBetween(const PhysicsWorld& physics, const Creature& creature, const SensedPlayer& player)
 {
-    // From its head -- and from its body too: a big one's head pushed through a wall it was pressed against was on the far side of it,
-    // and from there it bit and took hold of somebody beside the wall through the wall. Both have to be able to reach them.
+    // From its head
     const auto reaches = [&](const glm::vec3& from)
     {
         for (const float at : {0.3f, 0.6f, 0.92f})
@@ -91,9 +79,7 @@ bool SolidBetween(const PhysicsWorld& physics, const Creature& creature, const S
     return !reaches(creature.Eye()) || !reaches(body);
 }
 
-// How closely a point is walled in, 0 to 1: of eight directions round it at the height of a body, how
-// many meet something solid within a stride and a half. Against a wall is about three eighths, in a
-// corner about a half, in a doorway or a narrow gap more; in the middle of an empty floor, nothing.
+// How closely a point is walled in, 0 to 1
 float ShelterAt(const PhysicsWorld& physics, const glm::vec3& at)
 {
     const glm::vec3 from = at + glm::vec3(0.0f, 0.8f, 0.0f);
@@ -137,15 +123,13 @@ std::vector<glm::vec3> PredationGame::NavTriangles() const
     for (size_t i = 0; i + 2 < all.size(); i += 3)
     {
         const glm::vec3 middle = (all[i] + all[i + 1] + all[i + 2]) / 3.0f;
-        // (And on the site, wholly within it, a margin round it: a frozen stream's ribbon runs out to the horizon in long lengths, and one
-        // starting inside it reached twelve kilometres out -- the navigation was set to cover twenty-four kilometres square, never
-        // finished, and the game hung on the way out waiting for it.)
+        // On the site, wholly within it, a margin round it
         const auto near = [&](const glm::vec3& corner)
         {
             const glm::vec3 local = corner - plan.origin;
             return local.x > -kSlack && local.z > -kSlack && local.x < plan.size + kSlack && local.z < plan.size + kSlack;
         };
-        // (Nor, anywhere, a triangle hundreds of metres across: nothing walked between buildings is, and one is the land or the ice far off.)
+        // Nor, anywhere, a triangle hundreds of metres across
         const float longest = std::max({glm::distance(all[i], all[i + 1]), glm::distance(all[i + 1], all[i + 2]), glm::distance(all[i + 2], all[i])});
         if (longest < 300.0f && m_facility.Contains(middle) == site && (!site || (m_facility.InReach(middle) && near(all[i]) && near(all[i + 1]) && near(all[i + 2]))))
         {
@@ -162,7 +146,7 @@ std::vector<NavMesh::Link> PredationGame::NavLinks() const
     {
         return links;
     }
-    // From the floor in front of each ladder to the floor it reaches, where a climber steps off.
+    // From the floor in front of each ladder to the floor it reaches
     for (const Ladder& ladder : m_facility.Ladders())
     {
         NavMesh::Link link;
@@ -170,8 +154,6 @@ std::vector<NavMesh::Link> PredationGame::NavLinks() const
         link.to = ladder.foot + ladder.out * (ladder.topInFront ? ladder.topOut + 0.05f : -0.8f) + glm::vec3(0.0f, ladder.height, 0.0f);
         links.push_back(link);
     }
-    // And each lift, from in front of its doors at one stop to in front of them at another: ridden (you, 2026-11-03: creatures ride
-    // the lifts in the AI rework).
     for (size_t lift = 0; lift < m_lifts.Count(); ++lift)
     {
         const FacilityMap::Lift& def = m_lifts.Def(lift);
@@ -201,7 +183,7 @@ void PredationGame::BuildNavigation()
 
 void PredationGame::ClearCreatures()
 {
-    // Nobody is left held by something that is not there any more.
+    // Nobody is left held by something that is not there any more
     while (!m_grips.empty())
     {
         ReleaseGrip(m_grips.begin()->first, "gone");
@@ -217,7 +199,6 @@ void PredationGame::ClearCreatures()
     m_lastVoiceNoise.clear();
     m_mimicry.clear();
     m_voiceMemory.Clear();
-    // (In a campaign, all it has learnt is kept with it, from site to site -- you, 2026-11-17: learning shared by all of them.)
     if (m_campaignOpen)
     {
         m_learned.FromJson(m_campaign.learned);
@@ -228,11 +209,7 @@ void PredationGame::ClearCreatures()
     }
 }
 
-// --- Saying back what it heard ------------------------------------------------------------------
-//
-// A creature that mimics says a phrase it heard in somebody's voice by sending the very frames that
-// arrived, at the pace they were spoken, as its own voice: every machine decodes them and plays them
-// from its mouth. Nothing is changed in them. The uncanny part is where they come from.
+// Saying back what it heard
 
 void PredationGame::StartMimicry(const Creature& creature, int player)
 {
@@ -268,13 +245,13 @@ void PredationGame::UpdateMimicry(float dt)
                 speaker = creature.get();
             }
         }
-        // Dead in the middle of a sentence, it stops in the middle of it.
+        // Dead in the middle of a sentence, it stops in the middle of it
         if (speaker == nullptr || !speaker->Alive() || saying.next >= saying.frames.size())
         {
             m_mimicry.erase(m_mimicry.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
         }
-        // Twenty milliseconds a frame, as it was said. A long frame waits for more than one to be due.
+        // Twenty milliseconds a frame
         saying.clock += dt;
         for (int guard = 0; guard < 8 && saying.clock >= 0.02f && saying.next < saying.frames.size(); ++guard)
         {
@@ -314,7 +291,7 @@ bool PredationGame::SpawnCreature(uint32_t seed, const glm::vec3& awayFrom, cons
     float bestDistance = -1.0f;
     if (exactly != nullptr)
     {
-        // (Near there, then a little further, then anywhere walkable round it: asked for a spot on a crate or over a drop, it gave up.)
+        // Near there, then a little further, then anywhere walkable round it
         uint32_t pick = seed * 2654435761u + 7u;
         if (!m_nav.NearestPoint(*exactly, 4.0f, best) && !m_nav.NearestPoint(*exactly, 12.0f, best) && !m_nav.RandomPointNear(*exactly, 20.0f, pick, best))
         {
@@ -324,9 +301,7 @@ bool PredationGame::SpawnCreature(uint32_t seed, const glm::vec3& awayFrom, cons
     }
     else
     {
-        // Somewhere far from the players and on the mesh: several candidates, the furthest wins. A
-        // creature that starts in sight of the spawn is a creature met in the first second, which is
-        // the opposite of the game.
+        // Somewhere far from the players and on the mesh
         uint32_t pick = seed * 747796405u + 2891336453u;
         for (int i = 0; i < 24; ++i)
         {
@@ -367,8 +342,7 @@ bool PredationGame::SpawnCreature(uint32_t seed, const glm::vec3& awayFrom, cons
     m_creatures.back()->SetNetId(m_nextCreatureId++);
     m_creatures.back()->SetToughness(toughness);
     HookCreature(*m_creatures.back());
-    // A new arrival is contact enough: the quiet the director fills starts again from now, so a creature
-    // just put in the level is not sent straight off towards whoever is there.
+    // A new arrival is contact enough
     m_lastContact = m_creatureClock;
     PRED_LOG_INFO(AI, "Creature spawned {:.0f} m away at {:.1f} {:.1f} {:.1f}: {}; {}; {}", bestDistance, best.x,
                   best.y, best.z, traits.Describe(), m_creatures.back()->Anatomy().Describe(),
@@ -387,12 +361,9 @@ void PredationGame::SpawnCreatures()
     {
         return;
     }
-    // At a site, only what lives there or is passing through (PlaceSiteFauna), there from the start; in the lab kept for watching
-    // them, the ones that arrive (ai.creatures). Nothing comes aboard the ship, or into the testing area.
+    // At a site, only what lives there or is passing through (PlaceSiteFauna)
     m_faunaPending = m_map == MapChoice::Facility && m_facility.Built();
     m_faunaNext = 0;
-    // Their skins made now, on other threads, while the walkable surface is (a second or two): made when they are placed, three
-    // at once held the game still for a sixth of a second.
     m_skinsAhead.clear();
     if (m_faunaPending)
     {
@@ -403,17 +374,14 @@ void PredationGame::SpawnCreatures()
         }
     }
     m_arrivalsPending = m_map == MapChoice::Lab ? std::clamp(cv_aiCreatures.Get(), 0, static_cast<int>(kMaxCreatures)) : 0;
-    // A fixed seed when one is set, so a strange behaviour can be had again; otherwise the clock, so
-    // every game is a different animal.
+    // A fixed seed when one is set
     m_arrivalSeed = static_cast<uint32_t>(cv_aiSeed.Get());
     if (m_arrivalSeed == 0)
     {
         m_arrivalSeed = static_cast<uint32_t>(
             std::chrono::steady_clock::now().time_since_epoch().count() & 0x7FFFFFFF);
     }
-    // Not yet. A creature standing in the level when the game begins has always been there, and so
-    // has nothing to arrive from; one that turns up later, from somewhere, is a thing that happened
-    // to the players. When is varied a little from the seed so it cannot be timed.
+    // Not yet
     SeededRandom jitter(m_arrivalSeed ^ 0xA5A5A5A5u);
     m_arrivalAt = std::max(cv_aiArrival.Get(), 0.0f) * jitter.Range(0.75f, 1.25f);
     if (m_arrivalsPending > 0)
@@ -428,7 +396,6 @@ bool PredationGame::FindUnseenPoint(uint32_t seed, glm::vec3& out) const
     {
         return false;
     }
-    // Everybody it has to stay out of sight of.
     std::vector<glm::vec3> eyes;
     eyes.push_back(m_player.View().eyePosition);
     if (m_sessionMode == SessionMode::Host)
@@ -444,22 +411,17 @@ bool PredationGame::FindUnseenPoint(uint32_t seed, glm::vec3& out) const
 
     const PhysicsWorld& physics = m_app->GetPhysics();
     uint32_t pick = seed * 2654435761u + 97u;
-    // At a site, most come out of the buildings -- where the dark is, and where the players have to go -- and the rest
-    // from anywhere, across the open ground included.
+    // At a site, most come out of the buildings
     const bool site = AtSite();
     SeededRandom where(seed ^ 0x1D00F5u);
     const bool inside = site && where.Range(0.0f, 1.0f) < cv_aiArriveIndoors.Get();
     bool found = false;
     float best = -1.0e9f;
-    // (The way to the players, at a site, is to the pad: aboard the shuttle as they come down, nobody stands on the walkable ground, and
-    // a route to them was never found -- what lived there was never put anywhere: you, 2026-11-24; FIX 731. And should there be no route
-    // to anywhere at all, the best place found all the same, rather than none.)
     const glm::vec3 reachTo = site ? m_facility.Plan().landing : eyes.front() - glm::vec3(0.0f, 1.6f, 0.0f);
     bool fallback = false;
     float fallbackScore = -1.0e9f;
     glm::vec3 fallbackAt{0.0f};
-    // Out of sight above everything, not within thirty metres of anybody; and where wanted, indoors. `around` is where
-    // to look, and `idealDistance` how far off is best (none: anywhere far enough will do).
+    // Out of sight above everything
     const auto search = [&](const glm::vec3& around, float radius, float idealDistance)
     {
         for (int i = 0; i < 96; ++i)
@@ -488,9 +450,7 @@ bool PredationGame::FindUnseenPoint(uint32_t seed, glm::vec3& out) const
             }
             const float indoors = inside && m_facility.Plan().Indoors(candidate) ? 50.0f : 0.0f;
             const float score = (seen ? 0.0f : 100.0f) + indoors - (idealDistance > 0.0f ? std::abs(nearest - idealDistance) : 0.0f);
-            // And somewhere with a way to the players. The walkable surface has pockets nobody can reach -- a roof, a
-            // sealed room, a gap inside a wall -- and one that arrived in them was out of the game for good. Asked only
-            // of a place that would win, since a route costs more than the rest together.
+            // Somewhere with a way to the players
             if (score > fallbackScore && (!inside || !site || m_facility.Plan().Indoors(candidate)))
             {
                 fallbackScore = score;
@@ -511,8 +471,7 @@ bool PredationGame::FindUnseenPoint(uint32_t seed, glm::vec3& out) const
             }
         }
     };
-    // Indoors, in any of the site's buildings -- whichever, not only the one everybody is in or near: somewhere in it,
-    // unseen.
+    // Indoors, in any of the site's buildings
     if (inside && !m_facility.Plan().buildings.empty())
     {
         const std::vector<FacilityLayout>& buildings = m_facility.Plan().buildings;
@@ -528,8 +487,7 @@ bool PredationGame::FindUnseenPoint(uint32_t seed, glm::vec3& out) const
             best = -1.0e9f;
         }
     }
-    // Otherwise about forty-five metres off: far enough to have come from somewhere and not to be on top of anybody,
-    // near enough that it arrives into the game rather than into an empty corner.
+    // Otherwise about forty-five metres off
     if (!found)
     {
         search(eyes.front(), inside ? 80.0f : 55.0f, 45.0f);
@@ -549,7 +507,7 @@ bool PredationGame::CreaturesBelongHere() const
 
 void PredationGame::PlaceSiteFauna()
 {
-    // (Not till their skins are made, on their own threads, rather than the game held still for them.)
+    // Not till their skins are made, on their own threads
     for (const std::future<void>& skin : m_skinsAhead)
     {
         if (skin.valid() && skin.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
@@ -567,7 +525,7 @@ void PredationGame::PlaceSiteFauna()
     if (fauna.giant)
     {
         m_faunaPending = false;
-        // Out on the land on its feet, or in the sea at half its depth there.
+        // Out on the land on its feet, or in the sea at half its depth there
         glm::vec3 at{fauna.giantAt.x, m_facility.Terrain().GroundHeight(fauna.giantAt.x, fauna.giantAt.y), fauna.giantAt.y};
         if (fauna.giantSwims)
         {
@@ -581,10 +539,10 @@ void PredationGame::PlaceSiteFauna()
         PRED_LOG_INFO(AI, "What lives here: {}", fauna.Describe());
         return;
     }
-    // Where it is found, on the walkable surface (where its signs are thickest: it has no lair to go back to -- you, 2026-11-15).
+    // Where it is found, on the walkable surface
     glm::vec3 lair = fauna.lairAt;
     const bool lives = fauna.presence == SiteFauna::Presence::Lives && m_nav.NearestPoint(fauna.lairAt, 8.0f, lair);
-    // One of them a tick: somewhere found for it and its body made, a group all at once held the game still for a fifth of a second.
+    // One of them a tick
     const int k = m_faunaNext++;
     if (k == 0)
     {
@@ -597,7 +555,7 @@ void PredationGame::PlaceSiteFauna()
         const uint32_t seed = fauna.SeedOf(k);
         glm::vec3 at{0.0f};
         bool placed = false;
-        // Settled: where it is found, a group close together there. About: out of everybody's sight, wherever.
+        // Settled: where it is found, a group close together there
         if (lives && (fauna.doing != SiteFauna::Doing::Prowling || (k > 0 && fauna.count > 2)))
         {
             const float angle = static_cast<float>(k) * 2.4f;
@@ -607,7 +565,7 @@ void PredationGame::PlaceSiteFauna()
         {
             placed = FindUnseenPoint(seed, at);
         }
-        // (Near home, a hunter now and then something gentler -- curious, or keeping to its own ground: the group follows the first.)
+        // Near home, a hunter now and then something gentler
         if (k == 0 && fauna.danger < 0.35f && CreatureTraits::FromSeed(seed).temperament == Temperament::Predator &&
             random.Unit() < (0.35f - fauna.danger) * 2.0f)
         {
@@ -619,11 +577,11 @@ void PredationGame::PlaceSiteFauna()
             return;
         }
         Creature& creature = *m_creatures.back();
-        // (A group of them all of one mind: the first one's.)
+        // A group of them all of one mind
         groupTemperament = creature.Brain().Traits().temperament;
         if (lives)
         {
-            // How it was before anybody came: a sleeper tired out, a feeder fed and soon to want its sleep, a prowler hungry.
+            // How it was before anybody came
             switch (fauna.doing)
             {
             case SiteFauna::Doing::Sleeping: creature.Brain().SetNeeds(random.Range(0.3f, 0.6f), 0.9f); break;
@@ -632,7 +590,7 @@ void PredationGame::PlaceSiteFauna()
             }
             if (fauna.doing == SiteFauna::Doing::Sleeping)
             {
-                // It was here first, asleep: minutes yet, if nothing wakes it.
+                // It was here first, asleep
                 creature.Brain().FallAsleep(m_creatureClock, random.Range(240.0f, 720.0f));
             }
         }
@@ -650,7 +608,7 @@ void PredationGame::UpdateArrivals()
         m_arrivalsPending = 0;
         return;
     }
-    // At a site, what lives there, once the walkable surface is ready (and not one about to be replaced).
+    // At a site, what lives there, once the walkable surface is ready
     if (m_faunaPending && IsAuthority() && m_nav.Valid() && !m_navRebuilding)
     {
         PlaceSiteFauna();
@@ -659,8 +617,7 @@ void PredationGame::UpdateArrivals()
     {
         return;
     }
-    // The numbers kept up: as many as there have been this game, or as the game wants, whichever is more. One that
-    // dies is made good after a while, arriving somewhere out of everybody's sight and well away from them.
+    // The numbers kept up
     int living = 0;
     for (const std::unique_ptr<Creature>& creature : m_creatures)
     {
@@ -677,7 +634,7 @@ void PredationGame::UpdateArrivals()
     }
     if (m_arrivalsPending <= 0 || m_creatureClock < m_arrivalAt || m_navRebuilding)
     {
-        return; // and not onto a walkable surface that is about to be replaced by the one being built
+        return;
     }
     const uint32_t seed = m_arrivalSeed + static_cast<uint32_t>(m_creatures.size()) * 7919u;
     glm::vec3 at;
@@ -685,7 +642,7 @@ void PredationGame::UpdateArrivals()
     {
         PRED_LOG_INFO(AI, "A creature has arrived, out of everybody's sight");
     }
-    // Once, whether or not somewhere was found: a level with nowhere unseen is not going to grow one.
+    // Once, whether or not somewhere was found
     --m_arrivalsPending;
     m_arrivalAt = m_creatureClock + 5.0f;
 }
@@ -708,8 +665,7 @@ Creature* PredationGame::CreatureForBody(BodyHandle body)
 
 void PredationGame::MakeNoise(NoiseKind kind, const glm::vec3& at, float reach, int player)
 {
-    // Only where a creature is listening. On a client this is a no-op: the host hears everything
-    // that happens, including what the client did, because it is the host that resolves it.
+    // Only where a creature is listening
     if (!IsAuthority() || m_creatures.empty() || m_screen != Screen::Playing)
     {
         return;
@@ -725,8 +681,7 @@ void PredationGame::MakeNoise(NoiseKind kind, const glm::vec3& at, float reach, 
     }
     Noise noise;
     noise.kind = kind;
-    // Heard where it was made, on the floor under it: a shot is fired from the height of somebody's eyes,
-    // and from there, on the floor below, it was a floor away and not straight over their heads.
+    // Heard where it was made, on the floor under it
     noise.position = at;
     if (const RayHit floor = m_app->GetPhysics().RayCastStatic(at + glm::vec3(0.0f, 0.1f, 0.0f), {0.0f, -1.0f, 0.0f}, 2.6f))
     {
@@ -734,7 +689,7 @@ void PredationGame::MakeNoise(NoiseKind kind, const glm::vec3& at, float reach, 
     }
     noise.reach = reach;
     noise.player = player;
-    // Bounded: a flood of noises in one tick is a bug somewhere else, and should not become a stall.
+    // Bounded: a flood of noises in one tick is a bug somewhere else
     if (m_noises.size() < 256)
     {
         m_noises.push_back(noise);
@@ -743,8 +698,6 @@ void PredationGame::MakeNoise(NoiseKind kind, const glm::vec3& at, float reach, 
 
 bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, int shooter)
 {
-    // A gunshot is the loudest thing a player can do, and is heard from the shooter's position:
-    // where it hit says nothing about where it came from.
     MakeNoise(NoiseKind::Gunshot, origin, NoiseReach::kGunshot, shooter);
     m_downShot = m_downShot || (shooter >= 0 && AtSite());
     if (m_shotsHeard.size() < 32)
@@ -755,7 +708,7 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
     {
         return false;
     }
-    // A dead teammate's drone: knocked along the way the round went, and hurt by it.
+    // A dead teammate's drone
     if (const int owner = DroneOwnerOf(result.body); owner >= 0)
     {
         const glm::vec3 along = glm::normalize(result.position - origin + glm::vec3(0.0f, 1.0e-4f, 0.0f));
@@ -763,7 +716,7 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
         result.surface = false;
         return true;
     }
-    // The giant: felt, not feared (Giant::TakeDamage).
+    // The giant: felt
     if (m_giant && result.body.IsValid() && m_giant->Owns(result.body))
     {
         if (IsAuthority())
@@ -776,8 +729,7 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
     Creature* creature = CreatureForBody(result.body);
     if (creature == nullptr)
     {
-        // A round striking a wall is a sound of its own, somewhere else: enough to turn a head
-        // towards the wrong place, which is a thing a player can use.
+        // A round striking a wall is a sound of its own, somewhere else
         if (result.surface)
         {
             MakeNoise(NoiseKind::Impact, result.position, NoiseReach::kImpact, -1);
@@ -788,12 +740,11 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
     {
         const bool wasAlive = creature->Alive();
         creature->TakeDamage(result.damage, shooter, origin, m_creatureClock, result.body);
-        // Shot while going about somebody some way: that way costs. Killed at it, it costs a great deal.
+        // Shot while going about somebody some way
         if (wasAlive)
         {
             LearnFrom(*creature, !creature->Alive() ? -2.0f : -std::min(result.damage / std::max(creature->MaxHealth(), 1.0f) * 6.0f, 1.0f),
                       !creature->Alive() ? "killed" : "shot");
-            // The others near it that could see it happen hold it against whoever did it.
             for (const std::unique_ptr<Creature>& other : m_creatures)
             {
                 const float apart = glm::distance(other->Eye(), creature->Eye());
@@ -807,8 +758,7 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
                     other->Brain().OnKinHurt(shooter, result.damage, m_creatureClock, other->MaxHealth());
                 }
             }
-            // And it cries out (you, 2026-11-30: one attacked should tell the others; FIX 802): a call the rest hear as any of them
-            // calling -- out of sight, through walls, as far as a call carries -- and come to. Once in a while, not at every round.
+            // It cries out
             float& cried = m_hurtCryAt[creature->NetId()];
             if (creature->Alive() && m_creatureClock >= cried)
             {
@@ -824,7 +774,7 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
 
 float PredationGame::NearestAvatarAlong(const glm::vec3& from, const glm::vec3& way, float within) const
 {
-    // Each as a standing column about as wide as a person: where the ray passes closest to its middle line, if that is inside it.
+    // Each as a standing column about as wide as a person
     float nearest = within;
     for (const auto& avatar : m_avatars)
     {
@@ -851,15 +801,10 @@ float PredationGame::NearestAvatarAlong(const glm::vec3& from, const glm::vec3& 
 
 float PredationGame::LightAt(const glm::vec3& feet, bool torchOn) const
 {
-    // Under a roof is dark and under the sky is not. Crude, and right for the level there is: the dark
-    // room is dark because it has a roof, and nothing else in it pretends otherwise. A torch that is
-    // on makes whoever carries it the brightest thing in any room.
     const RayHit roof = m_app->GetPhysics().RayCast(feet + glm::vec3(0.0f, 1.7f, 0.0f),
                                                     glm::vec3(0.0f, 1.0f, 0.0f), 40.0f);
-    // (Under the sky as light as the sky is: at night out in the open is dark too.)
     float light = roof ? 0.18f : glm::mix(0.2f, 1.0f, m_openDaylight);
-    // And the lamps: somebody standing under a working light is lit, whatever the roof says. Only the
-    // ones with a clear line to them -- a lamp on the far side of a wall lights nothing here.
+    // The lamps
     const glm::vec3 chest = feet + glm::vec3(0.0f, 1.2f, 0.0f);
     for (const LevelLights::Light& lamp : m_levelLights.Lights())
     {
@@ -897,9 +842,7 @@ float PredationGame::OpenDaylightAt(const glm::vec3& feet) const
 
 void PredationGame::UpdateCreatures(float dt)
 {
-    // Paused alone, it waits too. The pause menu does not stop the world -- with other people in it,
-    // it cannot -- but a game played alone is nobody else's, and being eaten in the settings menu is
-    // not a thing that should happen to anybody.
+    // Paused alone, it waits too
     const bool pausedAlone = m_paused && m_sessionMode == SessionMode::Offline;
     if (!IsAuthority() || m_screen != Screen::Playing || pausedAlone)
     {
@@ -914,7 +857,7 @@ void PredationGame::UpdateCreatures(float dt)
         return;
     }
 
-    // Everybody it could see or hear: this machine's player, and, when hosting, everybody else.
+    // Everybody it could see or hear
     std::vector<SensedPlayer> players;
     {
         const PlayerState& local = m_player.State();
@@ -958,9 +901,7 @@ void PredationGame::UpdateCreatures(float dt)
             for (size_t i = 0; i < m_world.HidingSpots().size(); ++i)
             {
                 const WorldObjects::HidingSpot& spot = m_world.HidingSpots()[i];
-                // Their name on the locker is not enough: their body has to be in it. A record that
-                // says somebody is hidden while they are walking about in the open is a player
-                // nothing can ever see, which is worse than a player nothing should see being seen.
+                // Their name on the locker is not enough
                 if (spot.occupied && spot.occupant == remote.id &&
                     glm::distance(remote.position, spot.insidePosition) < 1.5f)
                 {
@@ -972,8 +913,7 @@ void PredationGame::UpdateCreatures(float dt)
         }
     }
 
-    // The lockers: where to stand to open one -- a step further out than where somebody climbing out
-    // stands, so whoever is dragged out is not dropped on top of it -- and whether each is shut.
+    // The lockers
     std::vector<HidingPlace> places;
     for (const WorldObjects::HidingSpot& spot : m_world.HidingSpots())
     {
@@ -987,8 +927,7 @@ void PredationGame::UpdateCreatures(float dt)
         places.push_back(place);
     }
 
-    // The doors, as a creature knows them: where each stands shut, whether it is, and whether it is
-    // locked. Not the lockers' doors, which are inside lockers and in nobody's way.
+    // The doors, as a creature knows them
     std::vector<DoorSense> doors;
     for (size_t d = 0; d < m_world.Doors().size(); ++d)
     {
@@ -1029,8 +968,7 @@ void PredationGame::UpdateCreatures(float dt)
     PhysicsWorld& physics = m_app->GetPhysics();
     for (const std::unique_ptr<Creature>& creature : m_creatures)
     {
-        // Dead is dead: no senses, no thoughts, no strikes. (Lying still on purpose is a different
-        // thing, and is still alive -- its brain runs, watching.)
+        // Dead is dead
         if (!creature->Alive())
         {
             continue;
@@ -1039,7 +977,7 @@ void PredationGame::UpdateCreatures(float dt)
         senses.players = players;
         senses.noises = m_noises;
         senses.doors = doors;
-        // The others calling. Not its own call, which it knows it made.
+        // The others calling
         for (const Call& call : m_callsHeard)
         {
             if (call.by != creature->NetId())
@@ -1052,12 +990,6 @@ void PredationGame::UpdateCreatures(float dt)
             }
         }
         const BodyHandle self = creature->Body();
-        // Whether anything solid is between two points, stopping a little short of the far end, which
-        // is usually somebody with a shape of their own.
-        //
-        // Creatures do not block it, its own body or any other. Its eyes are inside its own box, and
-        // two big bodies of a pack standing close put one's head inside the other's box -- which, with
-        // a ray that starts inside something counting as a hit, blinded it completely.
         senses.clearLine = [this, &physics, self](const glm::vec3& from, const glm::vec3& to)
         {
             const glm::vec3 along = to - from;
@@ -1080,7 +1012,7 @@ void PredationGame::UpdateCreatures(float dt)
                 {
                     return false;
                 }
-                // Through the creature and on from the other side of it.
+                // Through the creature and on from the other side of it
                 const float past = hit.distance + 0.05f;
                 start += direction * past;
                 left -= past;
@@ -1139,8 +1071,6 @@ void PredationGame::UpdateCreatures(float dt)
         creature->Update(std::move(senses), m_creatureClock, dt);
         RideLift(*creature, dt);
 
-        // Standing in one place for a long while, outside the things that are about standing still: worth
-        // a line in the log, with what it was doing, because it is what a stuck creature looks like.
         {
             Stillness& still = m_stillness[creature->NetId()];
             if (glm::distance(still.at, creature->Position()) > 1.0f)
@@ -1162,9 +1092,7 @@ void PredationGame::UpdateCreatures(float dt)
             }
         }
 
-        // A locker pulled open. Whoever is inside comes out by the same path as climbing out -- so the
-        // door, the sound, and everybody else's machines all follow -- and the creature, which knows
-        // now, is already going for them.
+        // A locker pulled open
         if (const int opened = creature->Brain().Intent().openHidingPlace; opened >= 0)
         {
             if (const WorldObjects::HidingSpot* spot = m_world.GetHidingSpot(opened); spot != nullptr)
@@ -1183,13 +1111,11 @@ void PredationGame::UpdateCreatures(float dt)
         }
 
         const CreatureIntent& intent = creature->Brain().Intent();
-        // Making back a sound somebody made, from where it is. Not a noise to the others: it is only
-        // copying.
         if (!intent.echo.empty())
         {
             ShareSound(intent.echo, creature->Position() + glm::vec3(0.0f, 0.6f, 0.0f), 0.75f);
         }
-        // Calling the others: heard by them next tick.
+        // Calling the others
         if (intent.roar)
         {
             m_calls.push_back({creature->Position(), creature->NetId()});
@@ -1205,7 +1131,7 @@ void PredationGame::UpdateCreatures(float dt)
         }
         if (intent.closeDoor >= 0)
         {
-            // Pulled to behind it: the same as anybody closing it, so everybody sees and hears it.
+            // Pulled to behind it
             if (const WorldObjects::Door* found = m_world.GetDoor(intent.closeDoor); found != nullptr && found->IsOpen() && !found->locked)
             {
                 PerformInteraction(InteractionKind::Door, intent.closeDoor, kNoKiller);
@@ -1221,8 +1147,7 @@ void PredationGame::UpdateCreatures(float dt)
         }
         HandleCorpseIntents(*creature, intent, dt);
 
-        // A strike landing. Checked again here rather than trusted: somebody who stepped back
-        // during the wind-up is out of reach now, and that is the whole reason there is one.
+        // A strike landing
         const int target = creature->Brain().Intent().strikeTarget;
         if (target < 0)
         {
@@ -1234,10 +1159,9 @@ void PredationGame::UpdateCreatures(float dt)
             {
                 continue;
             }
-            // Somebody it has hold of is in reach whatever the numbers say. A lunge carries it further; up
-            // on something, it can reach as high as it can rear.
+            // Somebody it has hold of is in reach whatever the numbers say
             const bool holdingThem = creature->Brain().Holding() == player.id;
-            // Nobody is hurt while it has hold of them: it lets go first, away from the others.
+            // Nobody is hurt while it has hold of them
             if (holdingThem || cv_debugGod.Get())
             {
                 break;
@@ -1252,21 +1176,17 @@ void PredationGame::UpdateCreatures(float dt)
                 PRED_LOG_INFO(AI, "Strike at {} (player {}) missed: {:.1f} m away", player.name, player.id, reach);
                 break;
             }
-            // Just struck, they are not struck again yet: a moment to get away, the breath back to run.
+            // Just struck, they are not struck again yet
             constexpr float kRespite = 2.5f;
             if (const auto struck = m_struckAt.find(player.id); struck != m_struckAt.end() && m_creatureClock - struck->second < kRespite)
             {
                 PRED_LOG_INFO(AI, "Strike at {} (player {}) held: struck {:.1f} s ago", player.name, player.id, m_creatureClock - struck->second);
                 break;
             }
-            // Through the same door as a bullet, so everything that follows from being hurt follows
-            // from this too: the victim is told (their health bar, their hurt sound), and a blow that
-            // kills them kills them properly -- ragdoll, dropped kit, respawn. Taking health off
-            // directly did none of that, and a client struck by it never saw their health fall.
             glm::vec3 blow = player.feet - creature->Position();
             blow.y = 0.0f;
             blow = glm::length(blow) > 1e-3f ? glm::normalize(blow) : creature->Forward();
-            // Claws are quicker than teeth and do less; teeth into somebody it is holding down do most.
+            // Claws are quicker than teeth and do less
             float damage = creature->Capabilities().strikeDamage * creature->Toughness();
             switch (intent.strikeKind)
             {
@@ -1284,8 +1204,7 @@ void PredationGame::UpdateCreatures(float dt)
             }
             ApplyPlayerDamage(static_cast<uint8_t>(player.id), damage, kNoKiller, blow, "creature");
             m_struckAt[player.id] = m_creatureClock;
-            // Two blows close together and it pulls back for a while: hurt, and then left to get away, rather than
-            // worried to death where they stand.
+            // Two blows close together and it pulls back for a while
             {
                 auto& [since, count] = m_blowsBy[creature->NetId()];
                 if (m_creatureClock - since > 12.0f)
@@ -1341,7 +1260,7 @@ void PredationGame::UpdateDirector(float dt, const std::vector<SensedPlayer>& pl
         return;
     }
     const CreatureTuning::Director& tune = Tuning().director;
-    // Their scent: where each has been, the last few minutes of it.
+    // Their scent
     for (const SensedPlayer& player : players)
     {
         std::deque<std::pair<glm::vec3, float>>& trail = m_scentTrails[player.id];
@@ -1354,8 +1273,7 @@ void PredationGame::UpdateDirector(float dt, const std::vector<SensedPlayer>& pl
             trail.pop_front();
         }
     }
-    // Pressure: something close to somebody, and anything busy with somebody. It builds over a minute or
-    // two of that and drains away over a couple of quiet minutes.
+    // Pressure: something close to somebody, and anything busy with somebody
     float close = 0.0f;
     bool contact = false;
     for (const std::unique_ptr<Creature>& creature : m_creatures)
@@ -1399,8 +1317,7 @@ void PredationGame::UpdateDirector(float dt, const std::vector<SensedPlayer>& pl
         m_menace = std::max(m_menace - dt * tune.drain, 0.0f);
     }
 
-    // Enough: the ones near the players are asked to give them room. Only those not in the middle of
-    // something about somebody say yes; the rest are asked again in a moment.
+    // Enough: the ones near the players are asked to give them room
     if (m_menace >= 1.0f && m_creatureClock >= m_directorAskAt)
     {
         m_directorAskAt = m_creatureClock + 2.0f;
@@ -1425,8 +1342,6 @@ void PredationGame::UpdateDirector(float dt, const std::vector<SensedPlayer>& pl
         }
     }
 
-    // Too quiet: one creature with nothing to do is sent about where somebody is -- somewhere near them,
-    // not them. It has to find them itself, with its own eyes and ears.
     if (m_creatureClock - m_lastContact > tune.quietSeconds && m_creatureClock >= m_directorHintAt && m_nav.Valid())
     {
         m_directorHintAt = m_creatureClock + tune.nudgeEvery + tune.nudgeEveryRange * (static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX));
@@ -1451,9 +1366,7 @@ void PredationGame::UpdateDirector(float dt, const std::vector<SensedPlayer>& pl
         if (idle != nullptr && !living.empty())
         {
             const SensedPlayer& who = *living[static_cast<size_t>((static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX)) * static_cast<float>(living.size())) % living.size()];
-            // Their scent, not them: the way they came, from where it passes nearest the creature (somewhere they were a minute or
-            // more ago) on to where they were a little while ago -- so it has to find them itself at the end of it. Sent too near
-            // them, it found them straight away, which read as it knowing.
+            // Their scent, not them
             const std::deque<std::pair<glm::vec3, float>>& trail = m_scentTrails[who.id];
             size_t start = trail.size();
             float nearest = 1.0e9f;
@@ -1496,21 +1409,18 @@ PredationGame::Corpse* PredationGame::CorpseNear(const glm::vec3& at, float with
 
 namespace
 {
-
 uint32_t WoundColour(const glm::vec3& colour, float wet)
 {
     const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
     return channel(colour.r) | (channel(colour.g) << 8) | (channel(colour.b) << 16) | (channel(wet) << 24);
 }
 
-// A bite wound, in its own frame: a crater a unit across lying on y = 0 -- a ragged lip of torn raw flesh
-// standing a little proud, falling away inside to a centre so dark it reads as a hole going in -- and two
-// arcs of punctures round it where the teeth went in. Painted per vertex; the material is white.
+// A bite wound, in its own frame
 MeshData BiteWound(uint32_t variant)
 {
     MeshData mesh;
     constexpr int kAround = 18;
-    // Rings from the middle out: how far out, how high, and what colour.
+    // Rings from the middle out
     struct Ring
     {
         float out;
@@ -1552,7 +1462,7 @@ MeshData BiteWound(uint32_t variant)
             mesh.indices.insert(mesh.indices.end(), {a, d, c, a, b, d});
         }
     }
-    // Tooth punctures: small dark holes in two arcs, the upper jaw's and the lower's.
+    // Tooth punctures
     for (int t = 0; t < 10; ++t)
     {
         const bool upper = t < 5;
@@ -1600,7 +1510,7 @@ void PredationGame::MarkBite(Corpse& corpse, size_t part, const glm::vec3& near)
             m_biteMeshes.push_back(m_app->GetMeshes().Upload(BiteWound(variant), "corpse_bite_" + std::to_string(variant)));
         }
     }
-    // The face of the piece that looks most upward, as it lies: that is where a mouth gets at it.
+    // The face of the piece that looks most upward, as it lies
     const glm::vec3 centre = (mesh->bounds.min + mesh->bounds.max) * 0.5f;
     const glm::vec3 half = (mesh->bounds.max - mesh->bounds.min) * 0.5f * where->scale;
     const glm::vec3 axes[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
@@ -1618,8 +1528,7 @@ void PredationGame::MarkBite(Corpse& corpse, size_t part, const glm::vec3& near)
         }
     }
     const glm::vec3 normal = where->rotation * (axes[best] * sign);
-    // On that face, towards where it bit, not past its edges.
-    // As big as the face allows, and wholly on it: a wound hanging off the edge of an arm is in the air.
+    // On that face, towards where it bit
     float narrowest = 1.0e9f;
     for (int k = 0; k < 3; ++k)
     {
@@ -1645,7 +1554,7 @@ void PredationGame::MarkBite(Corpse& corpse, size_t part, const glm::vec3& near)
     mark.rotation = RotationBetween(glm::vec3(0.0f, 1.0f, 0.0f), normal) *
                     glm::angleAxis(static_cast<float>(corpse.marks.size()) * 1.7f, glm::vec3(0.0f, 1.0f, 0.0f));
     const float size = 0.8f + 0.4f * std::abs(std::sin(static_cast<float>(corpse.marks.size()) * 3.1f));
-    // Lying just on the surface, a bite across: the crater's lip standing proud of it, its middle sunk.
+    // Lying just on the surface, a bite across
     mark.position += normal * 0.003f;
     mark.scale = glm::vec3(radius) * std::min(size, 1.0f);
     const MeshHandle wound = m_biteMeshes[corpse.marks.size() % m_biteMeshes.size()];
@@ -1686,7 +1595,6 @@ void PredationGame::HandleCorpseIntents(Creature& creature, const CreatureIntent
 {
     (void)dt;
     const int self = creature.NetId();
-    // Taking one up, and putting it down: whichever it held that it no longer asks for, it has let go of.
     for (Corpse& corpse : m_corpses)
     {
         const bool wanted = corpse.id == intent.carry && creature.Alive() && !creature.Down();
@@ -1786,7 +1694,7 @@ void PredationGame::TearPart(Corpse& corpse, size_t part, const glm::vec3& near)
     {
         piece->scale = glm::vec3(0.0f);
     }
-    // And whatever wounds were on it went with it.
+    // Whatever wounds were on it went with it
     for (size_t m = 0; m < corpse.marks.size() && m < corpse.markPart.size(); ++m)
     {
         if (corpse.markPart[m] == part)
@@ -1805,9 +1713,6 @@ void PredationGame::TearPart(Corpse& corpse, size_t part, const glm::vec3& near)
 
 void PredationGame::UpdateCorpses(float dt)
 {
-    // Eaten where the mouth is -- on the host, which decides every mouthful and tells everybody where it
-    // bit, and what came away. Left to each machine to eat the body the same way by itself from what the
-    // creature's body was doing, the bites and the torn-off pieces came out different on every screen.
     for (const std::unique_ptr<Creature>& creature : m_creatures)
     {
         if (!IsAuthority())
@@ -1844,7 +1749,7 @@ void PredationGame::UpdateCorpses(float dt)
         {
             const float taken = std::min(dt * static_cast<float>(corpse->flesh.size()) / 30.0f, corpse->flesh[bitten]);
             corpse->flesh[bitten] -= taken;
-            // A mark for every mouthful or so, where it bit.
+            // A mark for every mouthful or so, where it bit
             corpse->sinceMark += taken;
             if (corpse->sinceMark > 0.5f && corpse->marks.size() < 18)
             {
@@ -1852,8 +1757,7 @@ void PredationGame::UpdateCorpses(float dt)
                 MarkBite(*corpse, bitten, action.target);
                 SendBite(*corpse, bitten, action.target, false);
             }
-            // Chewed through at the far end of a limb: that piece comes away, and the stump is a wound. Never
-            // more than three, and never the middle of it: the body stays a body.
+            // Chewed through at the far end of a limb
             if (corpse->flesh[bitten] <= 0.0f && !corpse->gone[bitten] && corpse->torn < 3)
             {
                 const float reach = glm::length(glm::vec2(corpse->offsets[bitten].x, corpse->offsets[bitten].z));
@@ -1879,7 +1783,7 @@ void PredationGame::UpdateCorpses(float dt)
 
     for (Corpse& corpse : m_corpses)
     {
-        // In somebody's jaws: dragged along in front of them, turned as they turn.
+        // In somebody's jaws
         if (corpse.carriedBy >= 0)
         {
             const Creature* carrier = nullptr;
@@ -1900,8 +1804,7 @@ void PredationGame::UpdateCorpses(float dt)
                 PlaceCorpse(corpse, glm::vec3(ahead.x, carrier->Position().y + 0.05f, ahead.z), carrier->Yaw() - corpse.carryYaw);
             }
         }
-        // A piece that has been bitten at a good deal is darker and wetter for it, a little; the marks say the
-        // rest. Nothing goes, and nothing untouched changes.
+        // A piece that has been bitten at a good deal is darker and wetter for it
         for (size_t i = 0; i < corpse.parts.size() && i < corpse.flesh.size(); ++i)
         {
             if (MeshRenderer* renderer = m_scene.GetMeshRenderer(corpse.parts[i]))
@@ -1923,7 +1826,7 @@ void PredationGame::UpdateCreatureVisuals(float dt)
     {
         UpdateGiant(dt);
     }
-    // A client's creatures have no mind here. They are eased towards what the host last said.
+    // A client's creatures have no mind here
     const bool shownOnly = !IsAuthority();
     for (const std::unique_ptr<Creature>& creature : m_creatures)
     {
@@ -1955,8 +1858,6 @@ void PredationGame::SendCreatureState()
         entry.windup = creature->Brain().Intent().windup;
         entry.health = creature->Health() / creature->MaxHealth();
         entry.alive = creature->Alive();
-        // Whether it is really dead is not sent separately from whether it is lying there: a client
-        // draws both the same, and that is the trick.
         entry.down = creature->Down() && creature->Alive();
         entry.crouch = creature->Crouch();
         entry.behavior = static_cast<uint8_t>(creature->Brain().Current());
@@ -1978,9 +1879,6 @@ void PredationGame::SendCreatureState()
 void PredationGame::ApplyCreatureState(const CreatureStateMessage& state)
 {
     ApplyGiantState(state.giant);
-    // Whatever the host no longer has goes. Matched on the seed as well as the number, because the
-    // host numbers creatures from nought again each game: the same number with a different seed is a
-    // different animal, and has to be built as one.
     std::erase_if(m_creatures,
                   [&](const std::unique_ptr<Creature>& creature)
                   {
@@ -2009,8 +1907,7 @@ void PredationGame::ApplyCreatureState(const CreatureStateMessage& state)
         }
         if (creature == nullptr)
         {
-            // Built from the same seed, so it is the same animal the host has -- which matters more
-            // once its body is generated from that seed rather than from boxes.
+            // Built from the same seed
             m_creatures.push_back(std::make_unique<Creature>(m_scene, m_app->GetMeshes(), m_app->GetPhysics(),
                                                              &m_nav, CreatureTraits::FromSeed(shown.seed),
                                                              shown.position, cv_aiHealthScale.Get()));
@@ -2046,11 +1943,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
     {
         return;
     }
-    // A marker is left out when the camera is inside or right beside it. Most of them are about the
-    // player -- where it heard them, where it thinks they are -- so in first person they sit on your
-    // own head, and a wire sphere drawn round the camera is lines across the whole screen that say
-    // nothing.
-    // Where the picture is taken from, worked out the way the renderer does it.
+    // A marker is left out when the camera is inside or right beside it
     const glm::vec3 viewer =
         m_cameraMode == CameraMode::Fly ? m_camera.position : m_player.View().eyePosition;
     const auto marker = [&](const glm::vec3& centre, float radius, uint32_t colour, int segments)
@@ -2067,7 +1960,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
         const glm::vec3 eye = creature->Eye();
         if (senses)
         {
-            // The field of view: its two edges and an arc at the range it sees to, level with its eye.
+            // The field of view
             const float range = std::max(brain.SightRange(), CreatureBrain::CloseSense());
             const float half = glm::radians(65.0f);
             const float yaw = creature->Yaw();
@@ -2084,8 +1977,6 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
                 previous = next;
             }
 
-            // Each player it knows of: a line coloured by how much of a sighting it has, and a marker
-            // where it thinks they are.
             for (const CreatureBrain::Track& track : brain.Tracks())
             {
                 const float e = track.exposure;
@@ -2093,14 +1984,11 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
                                                       : Color::RGBA(static_cast<uint8_t>(90 + 150 * e),
                                                                     static_cast<uint8_t>(200 - 120 * e), 90, 200);
                 const glm::vec3 end = track.lastKnown + glm::vec3(0.0f, 1.1f, 0.0f);
-                // Not when it ends on the viewer: a line into the camera is a streak across the view.
+                // Not when it ends on the viewer
                 if ((e > 0.01f || track.visible) && glm::distance(end, viewer) > 2.0f)
                 {
                     draw.Line(eye, end, colour);
                 }
-                // Only once they are out of sight, which is when "where it thinks they are" and
-                // "where they are" can differ. While it can see them the marker is on their feet --
-                // and drawn at your own feet it slices through the whole first-person view.
                 if (!track.visible && track.confidence > 0.05f)
                 {
                     marker(track.lastKnown + glm::vec3(0.0f, 0.1f, 0.0f), 0.15f + 0.2f * track.confidence,
@@ -2108,7 +1996,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
                 }
             }
 
-            // What it has heard, as a ring where the sound was, fading.
+            // What it has heard, as a ring where the sound was, fading
             for (const CreatureBrain::Heard& heard : brain.RecentNoises())
             {
                 const float age = std::clamp((m_creatureClock - heard.time) / 12.0f, 0.0f, 1.0f);
@@ -2118,7 +2006,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
         }
         if (mind)
         {
-            // Where it is going, and why: the route, and what it is interested in.
+            // Where it is going, and why
             const std::vector<glm::vec3>& route = brain.Route();
             glm::vec3 from = creature->Position() + glm::vec3(0.0f, 0.1f, 0.0f);
             for (const glm::vec3& corner : route)
@@ -2132,7 +2020,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
                 marker(brain.Interest().position + glm::vec3(0.0f, 0.3f, 0.0f), 0.3f, Color::kCyan, 10);
             }
 
-            // Its search, as a chain from where it is through the places still to look, lockers marked.
+            // Its search, as a chain from where it is through the places still to look
             if (brain.Current() == Behavior::Search)
             {
                 glm::vec3 chain = creature->Position() + glm::vec3(0.0f, 0.3f, 0.0f);
@@ -2146,7 +2034,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
                 }
             }
 
-            // Where it expects people: a square on the ground for each warm cell, redder for warmer.
+            // Where it expects people
             for (const CreatureBrain::HeatCell& cell : brain.Heat())
             {
                 const float x0 = static_cast<float>(cell.x) * CreatureBrain::kHeatCell;
@@ -2163,9 +2051,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
                 draw.Line({x0, y, z1}, {x0, y, z0}, colour);
             }
 
-            // The cover it last weighed while stalking: a post at each candidate, as tall as it scored,
-            // purple where a player could see it and orange where none could, and the one it chose
-            // ringed. Why it waits where it waits, at a glance.
+            // The cover it last weighed while stalking
             if (brain.Current() == Behavior::Stalk)
             {
                 for (const CreatureBrain::CoverCandidate& candidate : brain.Cover())
@@ -2180,8 +2066,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
                     marker(brain.CoverPoint() + glm::vec3(0.0f, 0.2f, 0.0f), 0.45f, Color::kYellow, 12);
                 }
             }
-            // Where it means to lie in wait, and what it will be watching: a red ring and a line to the
-            // doorway or the opening.
+            // Where it means to lie in wait, and what it will be watching
             if (brain.Current() == Behavior::Ambush && brain.Ambush().valid)
             {
                 const CreatureBrain::AmbushPlan& plan = brain.Ambush();
@@ -2189,14 +2074,12 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
                 draw.Line(plan.point + glm::vec3(0.0f, 0.4f, 0.0f), plan.watch + glm::vec3(0.0f, 0.4f, 0.0f),
                           Color::RGBA(255, 120, 90, 200));
             }
-            // Where it is going round to, from where the shooting was.
             if (brain.Current() == Behavior::Flank && brain.HasFlankPoint())
             {
                 marker(brain.FlankPoint() + glm::vec3(0.0f, 0.15f, 0.0f), 0.45f, Color::RGBA(120, 200, 255, 230), 12);
                 draw.Line(brain.Interest().position + glm::vec3(0.0f, 0.3f, 0.0f),
                           brain.FlankPoint() + glm::vec3(0.0f, 0.3f, 0.0f), Color::RGBA(120, 200, 255, 140));
             }
-            // Where it is keeping clear of: a dim red ring round each place it was frightened.
             for (const CreatureBrain::Danger& danger : brain.Dangers())
             {
                 if (danger.until > m_creatureClock)
@@ -2205,7 +2088,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
                 }
             }
         }
-        // The mouths of the crawlspaces, where something too big to follow waits.
+        // The mouths of the crawlspaces, where something too big to follow waits
         for (const glm::vec3& mouth : m_nav.CrawlMouths())
         {
             marker(mouth + glm::vec3(0.0f, 0.05f, 0.0f), 0.3f, Color::RGBA(255, 120, 220, 200), 8);
@@ -2216,10 +2099,7 @@ void PredationGame::DrawCreatureOverlays(DebugDraw& draw)
 #if PRED_DEV_TOOLS
 namespace
 {
-
-// The colours the inspector speaks in. One meaning each, used everywhere, so a glance at a colour is
-// already half the reading: green is what it chose or can see, amber is uncertain, red is danger or
-// damage, grey is detail.
+// The colours the inspector speaks in
 const ImVec4 kChosen{0.50f, 0.92f, 0.56f, 1.0f};
 const ImVec4 kUnsure{0.98f, 0.78f, 0.36f, 1.0f};
 const ImVec4 kDanger{0.96f, 0.46f, 0.40f, 1.0f};
@@ -2247,8 +2127,7 @@ ImVec4 BehaviorColour(Behavior behavior)
     return kQuiet;
 }
 
-// A bar with its number written on it and a colour of its own, so three feelings side by side are
-// three things rather than three identical grey strips.
+// A bar with its number written on it and a colour of its own
 void Meter(const char* label, float value, const ImVec4& colour, float width = -1.0f)
 {
     char text[64];
@@ -2258,7 +2137,6 @@ void Meter(const char* label, float value, const ImVec4& colour, float width = -
     ImGui::PopStyleColor();
 }
 
-// A small coloured tag for a state that matters more than a line of text does.
 void Chip(const char* text, const ImVec4& colour)
 {
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(colour.x * 0.35f, colour.y * 0.35f, colour.z * 0.35f, 1.0f));
@@ -2335,7 +2213,6 @@ void PredationGame::DrawGiantMind()
 void PredationGame::DrawBrainInspector()
 {
 #if PRED_DEV_TOOLS
-    // Open when asked for with ai_brain, or with the AI category on while the overlay is up.
     const bool byCategory = DebugCategories::IsEnabled(DebugCategory::AI) && m_app->IsOverlayVisible();
     if (!m_showBrain && !byCategory)
     {
@@ -2358,8 +2235,7 @@ void PredationGame::DrawBrainInspector()
     }
     if (!IsAuthority())
     {
-        // The copies here have a brain object, but it never runs: showing it would be showing a mind
-        // that is not thinking. What this machine does know is what it is being shown.
+        // The copies here have a brain object, but it never runs
         ImGui::TextWrapped("The host runs the creatures; their minds are on the host's machine. This one "
                            "is only shown where they are.");
         for (const std::unique_ptr<Creature>& creature : m_creatures)
@@ -2372,7 +2248,7 @@ void PredationGame::DrawBrainInspector()
         ImGui::End();
         return;
     }
-    // The giant, when there is one: what it is, what it is doing and whom it is after, how far it has made each of them out.
+    // The giant, when there is one
     if (m_giant)
     {
         DrawGiantMind();
@@ -2399,10 +2275,7 @@ void PredationGame::DrawBrainInspector()
         return;
     }
 
-    // --- Which one --------------------------------------------------------------------------------
-    //
-    // By what it is and what it is doing, not by an index: "#3 crawler, 12 m, Hunt" is a creature you
-    // can find on the screen, and "2" is not.
+    // Which one
     const glm::vec3 me = m_player.State().position;
     const auto nearestTo = [&](const glm::vec3& point)
     {
@@ -2433,8 +2306,6 @@ void PredationGame::DrawBrainInspector()
                       c.Alive() ? "" : "  (dead)");
         return std::string(label);
     };
-    // A list always open, a few rows high, not a drop-down: the drop-down's list would not take a pick (you, 2026-11-23, twice) --
-    // FIX 713.
     const float rowsHigh = static_cast<float>(std::min<size_t>(m_creatures.size(), 6)) * ImGui::GetTextLineHeightWithSpacing() + 6.0f;
     if (ImGui::BeginListBox("##which", ImVec2(-1.0f, rowsHigh)))
     {
@@ -2442,8 +2313,6 @@ void PredationGame::DrawBrainInspector()
         {
             const bool selected = static_cast<int>(i) == m_inspectedCreature;
             ImGui::PushStyleColor(ImGuiCol_Text, BehaviorColour(m_creatures[i]->Brain().Current()));
-            // (Its label changes as it goes -- how far, what it is doing -- so its identity is its index: with the label as its identity
-            // a click began on one label and ended on another, and nothing was picked -- you, 2026-11-23.)
             const std::string item = labelOf(*m_creatures[i]) + "###creature" + std::to_string(i);
             if (ImGui::Selectable(item.c_str(), selected))
             {
@@ -2465,7 +2334,7 @@ void PredationGame::DrawBrainInspector()
     ImGui::SameLine();
     if (ImGui::Button("Looked at"))
     {
-        // Whichever is nearest the middle of the screen, within a cone: the one you are pointing at.
+        // Whichever is nearest the middle of the screen, within a cone
         const glm::vec3 from = m_camera.position;
         const glm::vec3 forward = m_camera.Forward();
         float best = std::cos(glm::radians(14.0f));
@@ -2492,7 +2361,7 @@ void PredationGame::DrawBrainInspector()
     Creature& creature = *m_creatures[static_cast<size_t>(m_inspectedCreature)];
     const CreatureBrain& brain = creature.Brain();
 
-    // --- Hands on -----------------------------------------------------------------------------------
+    // Hands on
     bool frozen = cv_aiFreeze.Get();
     ImGui::SameLine();
     if (ImGui::Checkbox("Freeze all", &frozen))
@@ -2512,7 +2381,7 @@ void PredationGame::DrawBrainInspector()
     ImGui::SameLine();
     if (ImGui::SmallButton("Go to it"))
     {
-        // Behind it, a few metres off, rather than inside it.
+        // Behind it, a few metres off
         m_player.Teleport(creature.Position() - creature.Forward() * 4.0f + glm::vec3(0.0f, 0.2f, 0.0f));
     }
     ImGui::SameLine();
@@ -2523,7 +2392,7 @@ void PredationGame::DrawBrainInspector()
 
     ImGui::Separator();
 
-    // --- At a glance --------------------------------------------------------------------------------
+    // At a glance
     {
         char health[64];
         std::snprintf(health, sizeof(health), "%.0f / %.0f", creature.Health(), creature.MaxHealth());
@@ -2533,7 +2402,7 @@ void PredationGame::DrawBrainInspector()
         ImGui::PopStyleColor();
 
         {
-            // What sort of animal it is, before anything about what it is doing.
+            // What sort of animal it is, before anything about what it is doing
             const Temperament temperament = brain.Traits().temperament;
             char kind[48];
             std::snprintf(kind, sizeof(kind), "%s%s", TemperamentName(temperament),
@@ -2575,7 +2444,6 @@ void PredationGame::DrawBrainInspector()
         }
         ImGui::TextDisabled("%.1f m/s, %.0f m from you", creature.Speed(), glm::distance(creature.Position(), me));
 
-        // What it is doing, in its own colour, with who at and what for.
         ImGui::PushStyleColor(ImGuiCol_Text, BehaviorColour(brain.Current()));
         ImGui::SetWindowFontScale(1.25f);
         ImGui::TextUnformatted(BehaviorName(brain.Current()));
@@ -2611,7 +2479,7 @@ void PredationGame::DrawBrainInspector()
         Meter("fear", feelings.fear, ImVec4(0.62f, 0.70f, 0.98f, 1.0f), third);
         ImGui::SameLine();
         Meter("arousal", feelings.arousal, ImVec4(0.96f, 0.64f, 0.38f, 1.0f), third);
-        // What it needs: hungry, it hunts harder; tired, it goes home to sleep.
+        // What it needs
         const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.0f;
         Meter("hunger", brain.Hunger(), ImVec4(0.86f, 0.42f, 0.42f, 1.0f), half);
         ImGui::SameLine();
@@ -2623,12 +2491,12 @@ void PredationGame::DrawBrainInspector()
         ImGui::End();
         return;
     }
-    // A tab asked for from the console is selected once, and then left to the mouse.
+    // A tab asked for from the console is selected once
     const std::string wantedTab = std::exchange(m_brainTab, std::string());
     const auto TabFlags = [&](const char* key)
     { return wantedTab == key ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
 
-    // --- Thinking: every option it weighed, best first, and why -------------------------------------
+    // Thinking: every option it weighed, best first, and why
     if (ImGui::BeginTabItem("Thinking", nullptr, TabFlags("thinking")))
     {
         ImGui::PushTextWrapPos(0.0f);
@@ -2675,7 +2543,6 @@ void PredationGame::DrawBrainInspector()
         ImGui::EndTabItem();
     }
 
-    // --- Senses: who it can see and hear, and why not ----------------------------------------------
     if (ImGui::BeginTabItem("Senses", nullptr, TabFlags("senses")))
     {
         ImGui::PushTextWrapPos(0.0f);
@@ -2710,7 +2577,7 @@ void PredationGame::DrawBrainInspector()
                 ImGui::TextColored(kDanger, "  hurt it %.0f", track.harm * 100.0f);
             }
 
-            // The factors, each of which can zero the whole thing.
+            // The factors, each of which can zero the whole thing
             if (ImGui::BeginTable("##factors", 6, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_BordersInnerV))
             {
                 const char* names[] = {"view", "lines", "near", "size", "moving", "light"};
@@ -2724,8 +2591,7 @@ void PredationGame::DrawBrainInspector()
                 for (int i = 0; i < 6; ++i)
                 {
                     ImGui::TableNextColumn();
-                    // Nothing past the view is measured for somebody outside it: a dash, not a nought
-                    // that would read as the reason.
+                    // Nothing past the view is measured for somebody outside it
                     if (i > 0 && sight.field <= 0.0f)
                     {
                         ImGui::TextDisabled("-");
@@ -2771,7 +2637,7 @@ void PredationGame::DrawBrainInspector()
         ImGui::EndTabItem();
     }
 
-    // --- Memory: lockers, searching, where people go ------------------------------------------------
+    // Memory: lockers, searching, where people go
     if (ImGui::BeginTabItem("Memory", nullptr, TabFlags("memory")))
     {
         if (brain.Current() == Behavior::Search)
@@ -2779,7 +2645,6 @@ void PredationGame::DrawBrainInspector()
             ImGui::Text("Searching: stop %zu of %zu", brain.SearchStep() + 1, brain.SearchPlan().size());
         }
         ImGui::Text("Remembers %zu places where people have been.", brain.Heat().size());
-        // What it has learnt, and what the brood has.
         ImGui::SeparatorText("Learnt");
         ImGui::TextDisabled("%s. Heard %zu people talking%s.", brain.Wary() ? "Careful of people: it has been shot too often"
                                                                              : "Not yet taught to be careful",
@@ -2807,7 +2672,6 @@ void PredationGame::DrawBrainInspector()
         ImGui::EndTabItem();
     }
 
-    // --- Body: what it is, and what that lets it do -------------------------------------------------
     if (ImGui::BeginTabItem("Body", nullptr, TabFlags("body")))
     {
         const CreatureCapabilities& caps = creature.Capabilities();
@@ -2856,7 +2720,7 @@ void PredationGame::DrawBrainInspector()
         ImGui::EndTabItem();
     }
 
-    // --- Timeline: every change of mind, with the reason --------------------------------------------
+    // Timeline: every change of mind, with the reason
     if (ImGui::BeginTabItem("Timeline", nullptr, TabFlags("timeline")))
     {
         ImGui::SetNextItemWidth(-1.0f);
@@ -2879,7 +2743,7 @@ void PredationGame::DrawBrainInspector()
                 ImGui::TableNextColumn();
                 ImGui::TextDisabled("%s", Ago(m_creatureClock - it->time).c_str());
                 ImGui::TableNextColumn();
-                // A change of behaviour is the line that matters; everything else is what led to it.
+                // A change of behaviour is the line that matters
                 const bool change = it->what.find(" -> ") != std::string::npos;
                 ImGui::PushTextWrapPos(0.0f);
                 if (change)
@@ -2917,8 +2781,7 @@ void PredationGame::RegisterCreatureCommands()
             {
                 return;
             }
-            // What is asked for, in any order: a seed (a number), where (ahead, how far, turned how far), and the kind -- its size,
-            // its body, its colours -- how many of it together, and how they are to start.
+            // What is asked for, in any order
             uint32_t seed = 0;
             bool seeded = false;
             bool ahead = false;
@@ -2996,7 +2859,7 @@ void PredationGame::RegisterCreatureCommands()
                     }
                 }
             }
-            // A giant: one at a site, far enough off to be seen whole (a strider sixty metres off, a leviathan in the sea near by).
+            // A giant: one at a site, far enough off to be seen whole
             if (giant != 0)
             {
                 const glm::vec3 forward = CommandForward();
@@ -3009,8 +2872,6 @@ void PredationGame::RegisterCreatureCommands()
                 }
                 else if (m_facility.Built())
                 {
-                    // (In the sea at half its depth there, as one placed with the site is -- not at the height of whoever asked, up on the
-                    // pad: it was made in the air and its body ran along under the surface from there.)
                     const float floor = m_facility.Terrain().GroundHeight(at.x, at.z);
                     float surface = 0.0f;
                     const float depth = m_facility.WaterAt(glm::vec3(at.x, floor + 0.5f, at.z), surface);
@@ -3035,7 +2896,7 @@ void PredationGame::RegisterCreatureCommands()
             const glm::vec3 flat = glm::normalize(glm::vec3(forward.x, 0.0f, forward.z) + glm::vec3(0.0f, 0.0f, 1e-4f));
             const glm::vec3 from = CommandPosition();
             const glm::vec3 middle = from + flat * howFar;
-            // A pack is one kind: the same size, body and colours -- each its own animal of it.
+            // A pack is one kind
             uint32_t random = static_cast<uint32_t>(std::rand()) * 7919u + static_cast<uint32_t>(std::rand());
             if (pack > 1 && family == ColourFamily::Count)
             {
@@ -3047,7 +2908,6 @@ void PredationGame::RegisterCreatureCommands()
                 const uint32_t one = seeded ? seed
                                      : (kind || pack > 1) ? CreatureSeed::Chosen((random & ~0x7u) | (static_cast<uint32_t>(k) & 0x7u), family, size, plan)
                                                           : static_cast<uint32_t>(std::rand());
-                // Close together, round where they were asked for: a pack stands as one.
                 glm::vec3 at = middle;
                 if (k > 0)
                 {
@@ -3060,8 +2920,7 @@ void PredationGame::RegisterCreatureCommands()
                 }
                 if (!SpawnCreature(one, from, ahead || pack > 1 ? &at : nullptr, temperament))
                 {
-                    // The ground still being mapped (a site just made, its navigation building in the background): asked again as
-                    // soon as it is, rather than refused.
+                    // The ground still being mapped
                     if ((m_navRebuilding || m_navRebuildAgain || !m_nav.Valid()) && made == 0 && m_creatures.size() < kMaxCreatures && m_spawnsWaiting.size() < 8)
                     {
                         std::string line;
@@ -3073,7 +2932,6 @@ void PredationGame::RegisterCreatureCommands()
                         m_app->GetConsole().Print("The ground here is still being mapped: it will come as soon as it is.");
                         break;
                     }
-                    // (Which it was: one message for three reasons left nobody the wiser.)
                     m_app->GetConsole().PrintError(!m_nav.Valid() ? "Could not place one: nothing here to walk on (no creatures aboard the ship, or the place is still being made)."
                                                    : m_creatures.size() >= kMaxCreatures ? "Could not place one: there are already " + std::to_string(kMaxCreatures) + " (creature_clear)."
                                                                                          : std::string("Could not place one: no walkable ground within twenty metres of there."));
@@ -3081,11 +2939,11 @@ void PredationGame::RegisterCreatureCommands()
                 }
                 ++made;
                 Creature& creature = *m_creatures.back();
-                // (The rest of a pack of the first one's temperament: one kind of animal, all of a mind.)
+                // The rest of a pack of the first one's temperament
                 temperament = creature.Brain().Traits().temperament;
                 if (ahead)
                 {
-                    // Facing you: one put in front of you to be looked at is there to look back (or turned, to see it from the side).
+                    // Facing you
                     const glm::vec3 toYou = from - creature.Position();
                     creature.SetShownState(creature.Position(), std::atan2(toYou.x, -toYou.z) + glm::radians(turnDegrees), 0.0f, 0.0f, true);
                 }
@@ -3105,7 +2963,7 @@ void PredationGame::RegisterCreatureCommands()
                 m_app->GetConsole().Print("Creature " + std::to_string(one) + ": " + creature.Brain().Traits().Describe() + "; " +
                                           creature.Anatomy().Describe());
             }
-            // The (first) one just made is the one somebody wants to watch.
+            // The (first) one just made is the one somebody wants to watch
             if (made > 0)
             {
                 m_inspectedCreature = static_cast<int>(m_creatures.size()) - made;
@@ -3123,9 +2981,6 @@ void PredationGame::RegisterCreatureCommands()
                 m_app->GetConsole().PrintError("No locker " + std::to_string(index));
                 return;
             }
-            // The real interaction, so everything that follows from using a locker follows: the door,
-            // the sound, the noise the creature hears, and everybody else being told. A client asks the
-            // host, exactly as pressing the key does.
             if (m_sessionMode == SessionMode::Client)
             {
                 m_client.SendInteract(static_cast<uint8_t>(InteractionKind::HidingSpot), static_cast<uint8_t>(index));
@@ -3187,7 +3042,6 @@ void PredationGame::RegisterCreatureCommands()
             const glm::vec3 look = head - from;
             m_camera.position = from;
             m_cameraMode = CameraMode::Fly;
-            // (The free camera's own place too, as giant_view does: without it the camera stayed where it was.)
             m_editor.Camera().position = from;
             m_lookYaw = std::atan2(look.x, -look.z);
             m_lookPitch = std::atan2(look.y, std::max(glm::length(glm::vec2(look.x, look.z)), 1e-4f));
@@ -3288,7 +3142,7 @@ void PredationGame::RegisterCreatureCommands()
                                      std::to_string(static_cast<int>(m_giant->Head().z));
             m_app->GetConsole().Print(line);
             PRED_LOG_INFO(AI, "giant: {}", line);
-            // (And how many of a strider's feet stand up on something -- a roof -- rather than on the ground.)
+            // How many of a strider's feet stand up on something
             if (m_facility.Built())
             {
                 int up = 0;
@@ -3300,7 +3154,6 @@ void PredationGame::RegisterCreatureCommands()
             }
         },
         "giant_mind");
-    // Testing what they do (you, 2026-11-16: something to make testing easier -- Docs/CREATURE_TESTING.md lists it all).
     console.RegisterCommand(
         "creature_do",
         "Make the creature nearest you (or number n) do something now, at you: creature_do <hunt|attack|stalk|ambush|flank|lure|retreat|search|"
@@ -3410,10 +3263,9 @@ void PredationGame::RegisterCreatureCommands()
             const float metres = args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : m_giant->Size() * 0.12f;
             const glm::vec3 head = m_giant->Head();
             glm::vec3 ahead = m_giant->HeadForward();
-            // (Level, whichever way its head points: diving, its head straight down, there was no side to look from.)
+            // Level, whichever way its head points
             ahead = glm::length(glm::vec2(ahead.x, ahead.z)) > 0.2f ? glm::normalize(glm::vec3(ahead.x, 0.0f, ahead.z)) : glm::vec3(-std::sin(m_giant->Yaw()), 0.0f, -std::cos(m_giant->Yaw()));
             const glm::vec3 side{-ahead.z, 0.0f, ahead.x};
-            // (Three quarters on, from in front and to one side of where its head truly points, tilted or not.)
             const glm::vec3 pointing3 = m_giant->HeadForward();
             const glm::vec3 side3 = glm::normalize(glm::cross(pointing3, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-4f));
             const glm::vec3 offset = where == "quarter" ? side3 + pointing3 * 0.9f + glm::vec3(0.0f, 0.25f, 0.0f) : where == "front" ? ahead + glm::vec3(0.0f, 0.15f, 0.0f) : where == "above" ? glm::vec3(0.0f, 1.0f, 0.0f) + ahead * 0.3f
@@ -3459,18 +3311,15 @@ void PredationGame::RegisterCreatureCommands()
 #endif
 }
 
-
-
 void PredationGame::RequestNavRebuild()
 {
     if (m_navRebuilding)
     {
-        // One at a time, and another straight after: this one looked at the level before it changed.
+        // One at a time, and another straight after
         m_navRebuildAgain = true;
         return;
     }
-    // The level's shape as it is now, taken here rather than on the worker: the physics world is the
-    // main thread's.
+    // The level's shape as it is now, taken here
     std::vector<glm::vec3> triangles = NavTriangles();
     std::vector<NavMesh::Link> links = NavLinks();
     m_navSpare = std::make_unique<NavMesh>();
@@ -3498,7 +3347,7 @@ void PredationGame::FinishNavRebuild()
     m_navRebuilding = false;
     if (m_navSpare && m_navSpare->Valid())
     {
-        // Put in place between ticks. Everything holds a pointer to m_nav itself, which does not move.
+        // Put in place between ticks
         m_nav.Swap(*m_navSpare);
         for (const std::unique_ptr<Creature>& creature : m_creatures)
         {
@@ -3513,14 +3362,14 @@ void PredationGame::FinishNavRebuild()
         RequestNavRebuild();
         return;
     }
-    // The ground mapped: whatever was asked for meanwhile.
+    // The ground mapped
     for (const std::string& line : std::exchange(m_spawnsWaiting, {}))
     {
         m_app->GetConsole().Execute(line);
     }
 }
 
-// --- Held, dragged and wrapped up --------------------------------------------------------------------
+// Held, dragged and wrapped up
 
 Creature* PredationGame::CreatureById(uint8_t id)
 {
@@ -3536,8 +3385,7 @@ Creature* PredationGame::CreatureById(uint8_t id)
 
 glm::vec3 PredationGame::GripPoint(const Creature& creature, float& yaw) const
 {
-    // Dragged along the floor in front of it, by the jaws or the hands, facing it: the last thing a
-    // person being taken sees is what is taking them.
+    // Dragged along the floor in front of it, by the jaws or the hands
     const CreatureAnatomy& a = creature.Anatomy();
     const float ahead = a.length * 0.5f + a.neckLength + a.headLength * 0.7f + 0.2f;
     glm::vec3 feet = creature.Position() + creature.Forward() * ahead;
@@ -3593,8 +3441,7 @@ void PredationGame::TryGrab(Creature& creature, int target, const std::vector<Se
         const uint8_t id = static_cast<uint8_t>(player.id);
         const float reach = Horizontal(creature.Position(), player.feet);
         const float rise = player.feet.y - creature.Position().y;
-        // One at a time, and not somebody who has just got free: being taken again the instant you break
-        // loose is not a fight, it is a cutscene.
+        // One at a time, and not somebody who has just got free
         const bool taken = m_grips.count(id) != 0;
         const bool busy = std::any_of(m_grips.begin(), m_grips.end(),
                                       [&](const auto& entry) { return entry.second.creature == creature.NetId(); });
@@ -3613,7 +3460,7 @@ void PredationGame::TryGrab(Creature& creature, int target, const std::vector<Se
         }
         creature.Brain().OnGrabbed(player.id, m_creatureClock);
         PlaySound(m_sounds.hurt.Pick(), player.feet + glm::vec3(0.0f, 1.2f, 0.0f), 0.9f, 0.7f);
-        ShareSound("Creature/grab", creature.Eye(), 0.6f); // (heard by everybody: decided only here -- FIX 762)
+        ShareSound("Creature/grab", creature.Eye(), 0.6f);
         PRED_LOG_INFO(AI, "Creature {} has hold of {} (player {})", creature.NetId(), player.name, player.id);
         LearnFrom(creature, 1.5f, "took somebody");
         if (id == LocalPlayerId())
@@ -3651,7 +3498,7 @@ void PredationGame::ReleaseGrip(uint8_t player, const char* why)
         feet = m_player.State().position;
     }
     m_grips.erase(found);
-    // A few seconds where nothing can take them again: long enough to run, or to be pulled up.
+    // A few seconds where nothing can take them again
     m_grabImmunity[player] = m_creatureClock + 7.0f;
     PinPlayer(player, kNotHeld, feet, yaw);
     PRED_LOG_INFO(AI, "Player {} let go: {}", player, why);
@@ -3683,8 +3530,7 @@ void PredationGame::UpdateGrips(float dt)
             reasons.push_back(!alive ? "they died" : "it let go");
             continue;
         }
-        // Struggling: every fresh press of jump works a hand free a little. Enough of them, quickly, and
-        // they are out of its grip -- which is worth knowing, and worth being told.
+        // Struggling
         int presses = 0;
         if (player == LocalPlayerId())
         {
@@ -3698,7 +3544,7 @@ void PredationGame::UpdateGrips(float dt)
         if (presses > 0)
         {
             grip.struggle += 0.09f * static_cast<float>(presses);
-            // Heard, now and then: a struggle is a noise.
+            // Heard, now and then
             if (m_soundClock - grip.struggleHeardAt > 0.45f)
             {
                 grip.struggleHeardAt = m_soundClock;
@@ -3723,14 +3569,13 @@ void PredationGame::UpdateGrips(float dt)
         float yaw = 0.0f;
         const glm::vec3 feet = GripPoint(*creature, yaw);
         PinPlayer(player, grip.creature, feet, yaw);
-        // Held, it bites: now and then as it drags them off, and once it has them where it wanted them, again and again -- enough to
-        // kill somebody nobody helps who does not fight free (you, 2026-11-17: make grabs matter).
+        // Held, it bites
         if (m_creatureClock >= grip.nextBiteAt && !cv_debugGod.Get())
         {
             const bool mauling = creature->Brain().Mauling();
             const float damage = creature->Capabilities().strikeDamage * creature->Toughness() * (mauling ? 0.7f : 0.3f);
             ApplyPlayerDamage(player, damage, kNoKiller, creature->Forward(), "creature");
-            ShareSound("Creature/bite", creature->Eye(), 0.9f); // (heard by everybody: decided only here -- FIX 762)
+            ShareSound("Creature/bite", creature->Eye(), 0.9f);
             const float jitter = 0.8f + 0.4f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX);
             grip.nextBiteAt = m_creatureClock + (mauling ? 1.3f : 2.8f) * jitter;
             PRED_LOG_INFO(AI, "Creature {} bites {} it holds for {:.0f}{}", creature->NetId(), player, damage, mauling ? " (mauling)" : "");
@@ -3745,13 +3590,12 @@ void PredationGame::UpdateGrips(float dt)
 void PredationGame::OpenDoorForCreature(int door)
 {
     const WorldObjects::Door* found = m_world.GetDoor(door);
-    // (Nor an airlock's already cycling: asked again while it cycled, it was asked to shut.)
+    // Nor an airlock's already cycling
     if (found == nullptr || found->IsOpen() || found->locked || found->openIn >= 0.0f)
     {
         return;
     }
-    // Through the same door as a player opening it, so the sound, the noise and the message to everybody
-    // else all follow.
+    // Through the same door as a player opening it
     PerformInteraction(InteractionKind::Door, door, kNoKiller);
 }
 
@@ -3762,7 +3606,7 @@ void PredationGame::BashDoor(int door, const Creature& creature)
     {
         return;
     }
-    // (Never an airlock's: broken open, the airlock was broken -- both doors open to the sea, or the air -- with it.)
+    // Never an airlock's
     if (m_facility.Built())
     {
         for (const SiteMap::Lockout& airlock : m_facility.Airlocks())
@@ -3773,10 +3617,10 @@ void PredationGame::BashDoor(int door, const Creature& creature)
             }
         }
     }
-    // Heard by everybody, as it is heard through the building: that is the point of it.
+    // Heard by everybody, as it is heard through the building
     ShareSound("World/door_bash", found->hinge + glm::vec3(0.0f, 1.0f, 0.0f), 1.0f);
     MakeNoise(NoiseKind::Door, found->hinge, NoiseReach::kDoor * 1.8f, kNoKiller);
-    // Heavier things break it sooner -- but a locked door holds a good while (you, 2026-11-15): eight blows to eighteen.
+    // Heavier things break it sooner
     const int needed = std::clamp(static_cast<int>(18.0f - creature.Capabilities().mass / 30.0f), 8, 18);
     if (++m_doorBlows[door] >= needed)
     {

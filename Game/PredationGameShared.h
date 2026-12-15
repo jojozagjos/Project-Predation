@@ -1,7 +1,6 @@
 #pragma once
 
-// What the files of PredationGame share: the settings it keeps (console variables), the title's panel style, and small
-// helpers more than one of them uses. Internal to the game: its own files include it, nothing else.
+// What the files of PredationGame share
 
 #include "Engine/Core/CVar.h"
 #include "Engine/Net/LobbyClient.h"
@@ -20,14 +19,9 @@
 
 namespace pred
 {
-
-// A number from the clock, mixed: the clock's count goes up in steps (a hundred at a time here), so taken as it is, what it picks
-// out of a few -- a kind of site out of five -- was the same every time (FIX 715: test_site was always a station).
+// A number from the clock, mixed
 uint64_t ClockDraw();
 
-
-// The title's panels, styled as the title is: dark and square, no borders, buttons outlined in grey that warm to amber
-// under the pointer. Pushed before the window and popped after it, whichever way the page returns.
 struct TitleStyle
 {
     TitleStyle()
@@ -61,13 +55,10 @@ struct TitleStyle
     TitleStyle& operator=(const TitleStyle&) = delete;
 };
 
-
 struct WrapText
 {
     WrapText() { ImGui::PushTextWrapPos(0.0f); }
-    // Pops and closes the window together. These panels return in a dozen places and each of those
-    // used to close the window itself, so a wrap pushed inside the window was popped outside it and
-    // ImGui rightly complained. One object owning both means neither can be forgotten.
+    // Pops and closes the window together
     ~WrapText()
     {
         ImGui::PopTextWrapPos();
@@ -131,29 +122,23 @@ extern CVar<float> cv_eyeReference;
 extern CVar<bool> cv_crosshair;
 extern CVar<bool> cv_showFps;
 extern CVar<bool> cv_voiceEnabled;
-// How a body goes down from the blow that killed it: the way it was struck, mostly along the floor, with
-// only a little lift. Straight along the blow it could go up at six metres a second, into the ceiling.
+// How a body goes down from the blow that killed it
 glm::vec3 DeathPush(const glm::vec3& direction);
 
-// Brought up to a strong speaking level whatever the microphone: a quiet one as much as twelve times, a
-// loud one hardly at all. Eased down fast and up slowly, so a shout is not pumped, and rounded off at the
-// top rather than clipped. A fixed boost could never be enough for one person without distorting the next.
+// Brought up to a strong speaking level whatever the microphone
 void LevelVoice(std::vector<float>& samples, float& level);
 extern CVar<float> cv_voiceVolume;
 extern CVar<bool> cv_voiceOpenMic;
 extern CVar<float> cv_voiceThreshold;
-// How long the meter goes on saying "sending" after the last packet. Longer than the gap between
-// them, so the label holds steady instead of strobing between two states at twelve to one.
+// How long the meter goes on saying "sending" after the last packet
 inline constexpr float kVoiceSendingHold = 0.20f;
-// How far the view goes from straight out of a locker: either side, down and up.
+// How far the view goes from straight out of a locker
 inline constexpr float kLockerLookYawDegrees = 28.0f;
 inline constexpr float kLockerLookDownDegrees = 22.0f;
 inline constexpr float kLockerLookUpDegrees = 12.0f;
 extern CVar<bool> cv_micMeter;
 extern CVar<int> cv_voiceDevice;
-// The lobby server: hands out codes and introduces players, so they can connect straight to each
-// other (Engine/Net/LobbyProtocol.h, Docs/SERVER.md). The game's own is a free Cloudflare Worker that
-// redeploys itself from this repository; it is built in so nobody has to type it.
+// The lobby server
 inline constexpr const char* kDefaultLobbyServer = "https://project-predation.josephgslade.workers.dev";
 extern CVar<std::string> cv_lobbyServer;
 std::string LobbyServerAddress();
@@ -178,15 +163,13 @@ extern CVar<float> cv_sunIntensity;
 extern CVar<bool> cv_fullbright;
 extern CVar<bool> cv_clusteredLights;
 
-// How a round is drawn. It travels rather than appearing as a whole lit line, because a line from
-// the muzzle to the wall is a diagram of a shot rather than a shot. Fast enough to be over almost
-// at once, slow enough that the eye catches the direction it went.
+// How a round is drawn
 inline constexpr float kTracerSpeed = 260.0f;   // metres a second
 inline constexpr float kTracerLength = 2.2f;    // how much of it is lit at any moment
-// Long enough for the longest shot to arrive and its impact to fade.
+// Long enough for the longest shot to arrive and its impact to fade
 inline constexpr float kTracerSeconds = 0.75f;
 
-// The wire carries "no particular state" as a sentinel, because nine bits cannot hold a negative.
+// The wire carries "no particular state" as a sentinel
 int LoadFromWire(uint16_t value);
 
 uint16_t LoadToWire(int value);
@@ -197,35 +180,14 @@ extern const Material kPropMaterial;
 
 std::filesystem::path PlayerConfigPath();
 
-// Which way the surface a round landed on faces.
-//
-// Not sent with the shot, and it does not need to be: the static world is the same on every machine,
-// so the cheapest way to know how to lay a hole on a wall is to ask this machine's own copy of that
-// wall. A short trace ending where the round did, rather than a new field on the wire and a protocol
-// version to go with it.
-//
-// Falls back to facing the round, which is right for a flat surface hit square on and near enough
-// for anything the trace misses.
-//
-// And what it belongs to.
-//
-// The body comes back as well as the normal because somebody else's round reaches this machine as a
-// position and nothing more: the shot was resolved elsewhere. A mark left on a crate has to know it
-// is on that crate, and this trace is already being done for the normal, so it is the one place that
-// can say so without a second one.
+// Which way the surface a round landed on faces
 glm::vec3 SurfaceNormalAt(PhysicsWorld& physics, const glm::vec3& from, const glm::vec3& at,
                           BodyHandle* hitBody = nullptr);
 
-
-// A setting that lives in another translation unit, reached by name.
-//
-// The settings panel touches a few cvars the engine declares rather than the game: the volume, the
-// vertical sync. Naming them here and letting the registry do the lookup is what the console already
-// does, and it beats making every one of them a public symbol so that one panel can see it.
+// A setting that lives in another translation unit, reached by name
 bool SettingBool(const char* name, bool fallback);
 
-// Reads a cvar this file does not own. The registry is the one place that knows about all of them,
-// and a setting declared in the engine is not visible to the game as a symbol.
+// Reads a cvar this file does not own
 bool GetSettingBool(const char* name, bool fallback);
 
 float GetSettingFloat(const char* name, float fallback);
@@ -234,18 +196,16 @@ void SetSetting(const char* name, const std::string& value);
 
 LobbyClient::Settings LobbySettings();
 
-// Whether an address is one that only exists behind a router. If the router reports one of these as
-// its outside address, there is another router beyond it -- usually the provider's -- and nobody on the
-// internet can reach this machine by that address, whatever is opened here.
+// Whether an address is one that only exists behind a router
 bool IsInsideAddress(const std::string& address);
 
-// Somewhere from 0 to 1: for what is only heard and seen, never for anything that must be the same on every machine.
+// Somewhere from 0 to 1
 float Random01();
 
 inline const ImVec4 kWarning{0.90f, 0.55f, 0.35f, 1.0f};
 inline const ImVec4 kCodeColour{0.70f, 0.95f, 0.75f, 1.0f};
 
-// How tall somebody is, standing, crouched or lying: what a creature (or a giant) has to see.
+// How tall somebody is, standing, crouched or lying
 inline float BodyHeight(PlayerStance stance)
 {
     switch (stance)
@@ -260,8 +220,7 @@ inline float BodyHeight(PlayerStance stance)
     }
 }
 
-// A shake that never repeats in any way the eye can find: a few sines of unrelated speeds on each axis (a cinematic's, and a
-// seat's in a shuttle being flown).
+// A shake that never repeats in any way the eye can find
 inline glm::vec3 Shaking(float time, float speed)
 {
     const float t = time * speed;

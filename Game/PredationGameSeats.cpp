@@ -1,10 +1,4 @@
-// Sitting down. Aboard the ship, in any seat there is (ShipMap::Chairs: a place marked in its model), as long as one likes. And in
-// the shuttle: its four seats face its windscreen -- two at the controls and two raised behind them -- and
-// everybody going down sits in one: in the hangar the shuttle sets off on its own a few seconds after the last of the crew
-// sits down, and they stay in their seats, looking round, as it flies down through the atmosphere to the site (the
-// launch and insertion cinematics carry the shuttle; the seat carries the eye). Coming back the same.
-//
-// Who sits where is the host's, told everybody (WorldEventKind::Seats); a seat is asked for as any interaction is.
+// Sitting down
 
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
@@ -23,24 +17,23 @@ namespace pred
 {
 namespace
 {
-
-// The seats, by the shuttle's parts: the two at the controls, then the two raised behind them.
+// The seats, by the shuttle's parts
 constexpr const char* kSeatParts[4] = {"seat_left", "seat_right", "seat_rear_left", "seat_rear_right"};
-// A seat's cushion is this high (its part's box): the eye sits this far over the cushion's top, a little back from its middle.
+// A seat's cushion is this high (its part's box)
 constexpr float kCushion = 0.45f;
 constexpr float kEyeOverSeat = 0.78f;
-// And the hips a little over its top, back from its middle.
+// The hips a little over its top, back from its middle
 constexpr float kHipsOverSeat = 0.09f;
 constexpr float kEyeForward = 0.16f;
 constexpr float kHipsBack = 0.07f;
-// How far round and up and down a seated head turns, from looking straight ahead.
-constexpr float kLookAround = glm::radians(95.0f); // (further, the eye looked back through its own shoulder)
+// How far round and up and down a seated head turns, from looking straight ahead
+constexpr float kLookAround = glm::radians(95.0f);
 constexpr float kLookDown = glm::radians(60.0f);
 constexpr float kLookUp = glm::radians(55.0f);
-// Everybody seated in the hangar: this long before it sets out.
+// Everybody seated in the hangar
 constexpr float kSeatedLaunchSeconds = 4.0f;
 constexpr float kBayPumpSeconds = 5.5f;  // the bay's air pumped back into its tanks
-constexpr float kBayAbortSeconds = 3.0f; // and back out of them, when somebody gets up before it is empty
+constexpr float kBayAbortSeconds = 3.0f;
 
 } // namespace
 
@@ -53,7 +46,7 @@ bool PredationGame::SeatPose(int seat, glm::vec3& eye, glm::quat& turn, glm::vec
 {
     if (seat >= kChairs)
     {
-        // One of the ship's: got up from to where it was sat down from (or, sat down from nowhere near it, in front of it).
+        // One of the ship's
         const size_t chair = static_cast<size_t>(seat - kChairs);
         if (chair >= m_ship.Chairs().size())
         {
@@ -79,8 +72,6 @@ bool PredationGame::SeatPose(int seat, glm::vec3& eye, glm::quat& turn, glm::vec
     {
         return false;
     }
-    // Facing the shuttle's front (its -z), as the seat does; the eye over the cushion, the feet in the aisle beside it (between
-    // the two seats of its row, on the floor its row stands on): behind it is the next row's step or the seat back in front.
     turn = at->rotation;
     eye = at->position + at->rotation * glm::vec3(0.0f, kCushion * 0.5f + kEyeOverSeat, -kEyeForward);
     stand = at->position + at->rotation * glm::vec3(0.0f, -kCushion * 0.5f + 0.02f, 0.0f);
@@ -124,7 +115,7 @@ bool PredationGame::SeatHips(int seat, glm::vec3& hips, glm::quat& turn, float& 
 
 void PredationGame::RegisterSeats(int shuttle)
 {
-    // Each seat something to sit in, its payload which seat of which shuttle (the hangar's 0 to 3, the site's 4 to 7).
+    // Each seat something to sit in, its payload which seat of which shuttle
     const VehicleProp& prop = shuttle == 0 ? m_ship.Shuttle() : m_facility.Shuttle();
     for (int seat = 0; seat < kSeats; ++seat)
     {
@@ -152,7 +143,7 @@ void PredationGame::RegisterSeats(int shuttle)
 
 void PredationGame::RegisterChairs()
 {
-    // Again whenever the ship's rooms are furnished again: another ship, another module in a slot.
+    // Again whenever the ship's rooms are furnished again
     m_chairsMade = m_ship.ChairsMade();
     for (const Entity part : m_chairParts)
     {
@@ -204,7 +195,7 @@ bool PredationGame::PerformSeatInteraction(int payload, uint8_t player)
     {
         return false;
     }
-    // Getting up from one's own seat: not while the shuttle is flying (a cinematic carrying it).
+    // Getting up from one's own seat
     if (SeatOf(player) == seat)
     {
         if (seat < kChairs && m_cine.Active())
@@ -216,7 +207,7 @@ bool PredationGame::PerformSeatInteraction(int payload, uint8_t player)
     }
     if (SitterIn(seat) != kNoSeat || (seat < kChairs && !SuitWorn(player)))
     {
-        return false; // (somebody else's; or going out in no suit)
+        return false; // Somebody else's
     }
     SeatPlayer(player, seat);
     return true;
@@ -237,11 +228,11 @@ void PredationGame::SeatPlayer(uint8_t player, int seat)
 
 void PredationGame::SeatAboard(uint8_t aboard)
 {
-    // The host, as the shuttle goes: everybody aboard into the seats still free (those already sitting keep theirs).
+    // The host, as the shuttle goes
     std::array<uint8_t, kMaxPlayers> seats = m_seats;
     for (uint8_t player = 0; player < kMaxPlayers; ++player)
     {
-        // (Anybody sitting in it who is not aboard, left behind as it goes, is not in it.)
+        // Anybody sitting in it who is not aboard, left behind as it goes
         const bool going = ((aboard >> player) & 1u) != 0u;
         if (!going && Seated(player))
         {
@@ -280,7 +271,7 @@ void PredationGame::BroadcastSeats(int player)
     {
         return;
     }
-    // A byte each: the seat they are in.
+    // A byte each
     WorldEventMessage event;
     event.kind = WorldEventKind::Seats;
     for (uint8_t sitter = 0; sitter < kMaxPlayers; ++sitter)
@@ -313,7 +304,7 @@ void PredationGame::ApplySeats(const std::array<uint8_t, kMaxPlayers>& seats)
     glm::vec3 eye{0.0f};
     glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
     glm::vec3 stand{0.0f};
-    // (Where this player gets up to, while the seat is still theirs.)
+    // Where this player gets up to, while the seat is still theirs
     const bool up = m_mySeat >= 0 && SeatPose(m_mySeat, eye, turn, stand);
     for (uint8_t player = 0; player < kMaxPlayers; ++player)
     {
@@ -332,7 +323,7 @@ void PredationGame::ApplySeats(const std::array<uint8_t, kMaxPlayers>& seats)
     const glm::quat upFrom = turn;
     if (seat >= 0 && SeatPose(seat, eye, turn, stand))
     {
-        // Sitting down: looking ahead, the eye easing down into the seat from where it was.
+        // Sitting down
         if (m_mySeat < 0)
         {
             m_sitFrom = m_player.View().eyePosition;
@@ -342,14 +333,12 @@ void PredationGame::ApplySeats(const std::array<uint8_t, kMaxPlayers>& seats)
         m_seatLookYaw = 0.0f;
         m_seatLookPitch = glm::radians(-6.0f);
         m_player.Attach(stand, m_lookYaw);
-        // What was in the hands put away to sit (and nothing taken out while sat: HandsAreFree).
+        // What was in the hands put away to sit
         m_inventory.SelectSlot(Inventory::kNoSlot);
         PlayNamed("Player/land", stand, 0.25f, 0.7f);
     }
     else if (m_mySeat >= 0)
     {
-        // Getting up, into the aisle beside the seat, looking the way the head was (the view eased there: SeatedCamera). (Not out of
-        // the ship's, gone from it: they are already where they are going.)
         if (up && (m_mySeat < kChairs || m_map == MapChoice::Ship))
         {
             const glm::vec3 ahead = (m_standBlend >= 1.0f ? m_standFromTurn : upFrom) * glm::vec3(0.0f, 0.0f, -1.0f);
@@ -373,7 +362,7 @@ void PredationGame::UpdateSeats(float dt)
     {
         RegisterChairs();
     }
-    // The ship's seats given up: gone from the ship, or the seat gone from under somebody (its module taken out, another ship).
+    // The ship's seats given up
     for (uint8_t player = 0; player < kMaxPlayers && IsAuthority(); ++player)
     {
         const int chair = SeatOf(player) - kChairs;
@@ -382,7 +371,7 @@ void PredationGame::UpdateSeats(float dt)
             FreeSeatOf(player);
         }
     }
-    // Seats offered while free (and not to somebody sitting already).
+    // Seats offered while free
     for (size_t chair = 0; chair < m_chairParts.size(); ++chair)
     {
         if (Interactable* interactable = m_interactions.Find(m_chairParts[chair]))
@@ -398,13 +387,12 @@ void PredationGame::UpdateSeats(float dt)
             {
                 const bool free = SitterIn(static_cast<int>(seat)) == kNoSeat;
                 interactable->enabled = free && m_mySeat < 0;
-                // (Nobody goes down to a site in work clothes.)
+                // Nobody goes down to a site in work clothes
                 interactable->verb = SuitWorn(LocalPlayerId()) ? "Sit" : "Suit needed";
             }
         }
     }
-    // Sitting: held in the seat as the shuttle moves, the body sitting in it -- seen, by everybody and in one's own view, a
-    // cinematic carrying the shuttle or not -- and the eye the seat's (SeatedCamera).
+    // Sitting: held in the seat as the shuttle moves, the body sitting in it
     const auto sit = [this](PlayerBody& body, int seat, bool show)
     {
         glm::vec3 hips;
@@ -425,7 +413,6 @@ void PredationGame::UpdateSeats(float dt)
         glm::vec3 eye;
         glm::quat turn;
         glm::vec3 stand;
-        // (Gone from the ship with the host yet to say so: not held where its seat was.)
         if ((m_mySeat < kChairs || m_map == MapChoice::Ship) && SeatPose(m_mySeat, eye, turn, stand))
         {
             m_player.Attach(stand, m_lookYaw);
@@ -447,9 +434,7 @@ void PredationGame::UpdateSeats(float dt)
         {
             sit(avatar->body, SeatOf(remote.id), true);
         }
-        // The host's copy of them held in their seat as the shuttle goes, as they hold themselves; and up, put where they get up, in
-        // the aisle beside it, as they put themselves. (Left where it was, the host's copy never came down in the shuttle, and they
-        // were pulled back to it on standing -- you, 2026-11-29: up in the middle of the shuttle; FIX 760.)
+        // The host's copy of them held in their seat as the shuttle goes
         if (m_sessionMode != SessionMode::Host || remote.id >= kMaxPlayers)
         {
             continue;
@@ -471,13 +456,11 @@ void PredationGame::UpdateSeats(float dt)
     }
 
     UpdateBayLaunch(dt);
-    // The host: everybody up sitting in the hangar's shuttle with the ship over a site, and it sets out on its own.
     if (!IsAuthority())
     {
         return;
     }
-    // (Nobody keeps a seat they cannot be in: gone, or dead -- this player too: killed in a seat, they kept it, came back seated
-    // after the wipe, and the shuttle set out with them again.)
+    // Nobody keeps a seat they cannot be in
     if (!m_player.State().alive)
     {
         FreeSeatOf(LocalPlayerId());
@@ -503,7 +486,7 @@ void PredationGame::UpdateSeats(float dt)
         PRED_LOG_INFO(Gameplay, "Everybody is seated: the shuttle sets out in {:.0f} s", kSeatedLaunchSeconds);
     }
     m_seatLaunchIn = std::max(m_seatLaunchIn - dt, 0.0f);
-    // (Not before the bay is empty: UpdateBayLaunch.)
+    // Not before the bay is empty
     if (m_seatLaunchIn <= 0.0f && m_ship.BayPressure() <= 0.0f)
     {
         m_seatLaunchIn = -1.0f;
@@ -520,15 +503,13 @@ bool PredationGame::ReadyToLaunch() const
         everybody += remote.alive ? 1 : 0;
         seated += remote.alive && Seated(remote.id) ? 1 : 0;
     }
-    // (Not waiting for the briefing: watching it is up to the crew -- you, 2026-12-07.)
-    // (Nor with its ramp down: it is shut by hand -- you, 2026-12-07.)
     return m_map == MapChoice::Ship && m_shipReady && !m_cine.Active() && everybody > 0 && seated == everybody && ShuttleShut(0) &&
            Travel::SecondsToOver(m_campaign) <= 0.0f;
 }
 
 void PredationGame::UpdateBayLaunch(float dt)
 {
-    // The launch has begun (its cinematic keeps the bay empty: ship_launch's "bay empty"); nothing more to do here.
+    // The launch has begun
     if (m_cine.Active())
     {
         m_bayLaunching = false;
@@ -537,7 +518,7 @@ void PredationGame::UpdateBayLaunch(float dt)
     const glm::vec3 bay = m_ship.Shuttle().Home().position + glm::vec3(0.0f, 2.5f, 0.0f);
     if (!ReadyToLaunch())
     {
-        // Somebody up before it was empty: the air back in, and the doors open again once it is full.
+        // Somebody up before it was empty
         if (m_bayLaunching)
         {
             m_bayLaunching = false;
@@ -548,7 +529,7 @@ void PredationGame::UpdateBayLaunch(float dt)
     }
     if (!m_bayLaunching)
     {
-        // Everybody seated: the pressure doors shut and lock.
+        // Everybody seated
         m_bayLaunching = true;
         m_bayHissIn = 0.0f;
         m_ship.SealBay();
@@ -556,7 +537,7 @@ void PredationGame::UpdateBayLaunch(float dt)
         PRED_LOG_INFO(Gameplay, "Everybody is seated: the bay is sealed, to be pumped down");
         return;
     }
-    // Both shut: the pumps start, and are heard until it is empty.
+    // Both shut: the pumps start, and are heard until it is empty
     if (m_ship.BayDoorsShut() && m_ship.BayPressure() > 0.0f && !m_ship.BayPumping())
     {
         m_ship.PumpBay(true, kBayPumpSeconds);
@@ -574,7 +555,7 @@ void PredationGame::UpdateBayLaunch(float dt)
 
 void PredationGame::SeatLook(const glm::vec2& delta, float sensitivity, float vertical)
 {
-    // Round from the seat, as a head turns: so far each way, and no further.
+    // Round from the seat, as a head turns
     m_seatLookYaw = std::clamp(m_seatLookYaw - delta.x * sensitivity, -kLookAround, kLookAround);
     m_seatLookPitch = std::clamp(m_seatLookPitch + vertical, -kLookDown, kLookUp);
 }
@@ -585,14 +566,14 @@ bool PredationGame::SeatedCamera(glm::mat4& view, glm::vec3& eye)
     glm::quat turn;
     glm::vec3 stand;
     const glm::mat4 own = glm::inverse(view);
-    // (One of the ship's, in a filmed cinematic: the film's picture, as it is for anybody else aboard.)
+    // One of the ship's, in a filmed cinematic
     if (m_mySeat >= kChairs && CinematicFilmed())
     {
         return false;
     }
     if (m_mySeat < 0 || m_cameraMode != CameraMode::FirstPerson || !SeatPose(m_mySeat, seatEye, turn, stand))
     {
-        // Just got up: from where the eye was in the seat, eased up and round to where it is standing -- never a jump.
+        // Just got up
         if (m_standBlend < 1.0f && m_cameraMode == CameraMode::FirstPerson)
         {
             const float ease = m_standBlend * m_standBlend * (3.0f - 2.0f * m_standBlend);
@@ -603,13 +584,12 @@ bool PredationGame::SeatedCamera(glm::mat4& view, glm::vec3& eye)
         }
         return false;
     }
-    // The seat's frame turned by the head -- so the view banks and dips with the shuttle as it flies -- and the eye eased down
-    // into it from where it stood, turning from the way it was looking.
+    // The seat's frame turned by the head
     const glm::quat look = turn * glm::angleAxis(m_seatLookYaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(m_seatLookPitch, glm::vec3(1.0f, 0.0f, 0.0f));
     const float ease = m_sitBlend * m_sitBlend * (3.0f - 2.0f * m_sitBlend);
     glm::vec3 at = glm::mix(m_sitFrom, seatEye, ease);
     const glm::quat facing = ease < 1.0f ? glm::slerp(m_sitFromTurn, look, ease) : look;
-    // Shaken with the shuttle, while a cinematic carries it.
+    // Shaken with the shuttle, while a cinematic carries it
     if (m_cine.Active())
     {
         const CinematicSampler sampler = m_cine.Sampler();
@@ -619,7 +599,7 @@ bool PredationGame::SeatedCamera(glm::mat4& view, glm::vec3& eye)
             at += look * (Shaking(m_cine.Time(), sampler.ShakeSpeed(m_cine.Time())) * shake * 0.03f);
         }
     }
-    // And buffeted going through cloud: the air in it rough, the shuttle bucking -- harder the thicker and the stormier it is.
+    // Buffeted going through cloud
     if (m_map == MapChoice::Facility && m_facility.Built())
     {
         const Environment& sky = m_scene.GetEnvironment();
@@ -636,7 +616,7 @@ bool PredationGame::SeatedCamera(glm::mat4& view, glm::vec3& eye)
     }
     view = glm::inverse(glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(facing));
     eye = at;
-    // Kept, for getting up from here.
+    // Kept, for getting up from here
     m_standFrom = at;
     m_standFromTurn = facing;
     return true;
@@ -657,10 +637,7 @@ void PredationGame::GatherShuttleLights(std::vector<PunctualLight>& lights, floa
         lamp.bounce = 0.3f;
         lights.push_back(lamp);
     }
-    // The site shuttle's landing lights: two beams from under its nose, forward and down, lit coming down the last few hundred
-    // metres to the pad and going out a little after it is down (and lit again lifting off), so the ground it is putting down on
-    // is lit at dusk, at night, in the rain. Its own business, so on whatever the weather.
-    // The burning air going in, its light thrown in through the windows: orange, flickering, filling the cabin or the bridge.
+    // The site shuttle's landing lights
     if (m_plasmaHeat > 0.01f)
     {
         const float t = m_plasmaClock;
@@ -669,7 +646,7 @@ void PredationGame::GatherShuttleLights(std::vector<PunctualLight>& lights, floa
         glow.color = glm::vec3(1.0f, 0.5f, 0.24f);
         glow.intensity = 2.6f * m_plasmaHeat * (0.75f + 0.25f * std::sin(t * 31.0f) * std::sin(t * 13.7f + 0.8f));
         glow.range = m_map == MapChoice::Ship ? 16.0f : 9.0f;
-        // (Or under the ship's nose, going down into a world: ship_entry -- the whole hull lit orange from below.)
+        // Or under the ship's nose, going down into a world
         if (m_cine.Active() && m_cine.Playing().name == "ship_entry")
         {
             glow.intensity *= 202.0f;
@@ -682,8 +659,7 @@ void PredationGame::GatherShuttleLights(std::vector<PunctualLight>& lights, floa
         lights.push_back(glow);
     }
     VehicleProp& shuttle = m_facility.Shuttle();
-    // In the far shadow map only near the ground: high up that is far too coarse for it, and it fell as a great dark blot on the land
-    // under it, following it down.
+    // In the far shadow map only near the ground
     if (m_map == MapChoice::Facility && shuttle.Built())
     {
         shuttle.SetFarShadow(m_scene, shuttle.Shown().position.y - m_facility.Plan().origin.y < 150.0f);
@@ -694,7 +670,7 @@ void PredationGame::GatherShuttleLights(std::vector<PunctualLight>& lights, floa
         const float high = shuttle.Shown().position.y - m_facility.Plan().origin.y;
         wanted = 1.0f - glm::smoothstep(500.0f, 700.0f, high);
     }
-    // Coming up to full over a second, and going out over two.
+    // Coming up to full over a second, and going out over two
     m_landingLights = wanted > m_landingLights ? std::min(m_landingLights + dt, wanted) : std::max(m_landingLights - dt * 0.5f, wanted);
     if (m_landingLights <= 0.001f || !shuttle.Built())
     {

@@ -6,7 +6,6 @@
 
 namespace pred
 {
-
 BoneIndex Skeleton::AddBone(std::string name, BoneIndex parent, const Transform& bindLocal)
 {
     if (parent != kInvalidBone && (parent < 0 || parent >= BoneCount()))
@@ -46,8 +45,6 @@ bool Skeleton::ValidateOrdering() const
     return true;
 }
 
-// -----------------------------------------------------------------------------------------------
-
 void Pose::ResetToBind(const Skeleton& skeleton)
 {
     const size_t count = static_cast<size_t>(skeleton.BoneCount());
@@ -68,8 +65,7 @@ void Pose::ComputeGlobals(const Skeleton& skeleton, const glm::mat4& root)
     }
     m_global.resize(count);
 
-    // Single forward pass: parents always precede their children, so a parent's global transform is
-    // already final by the time any child reads it.
+    // Single forward pass
     for (size_t i = 0; i < count; ++i)
     {
         const BoneIndex parent = skeleton.GetBone(static_cast<BoneIndex>(i)).parent;
@@ -87,8 +83,7 @@ void Pose::SetGlobal(const Skeleton& skeleton, BoneIndex index, const glm::mat4&
     }
     m_global[static_cast<size_t>(index)] = global;
 
-    // Rebuild everything after this bone. Children always follow their parent in the array, so a
-    // forward sweep from here is enough and costs nothing to reason about.
+    // Rebuild everything after this bone
     for (size_t i = static_cast<size_t>(index) + 1; i < m_global.size(); ++i)
     {
         const BoneIndex parent = skeleton.GetBone(static_cast<BoneIndex>(i)).parent;

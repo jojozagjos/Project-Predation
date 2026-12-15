@@ -9,7 +9,6 @@ using namespace pred;
 
 namespace
 {
-
 const std::filesystem::path kData = std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data";
 
 ArmouryRules LoadRules()
@@ -57,7 +56,7 @@ TEST_CASE("The armoury's data names real things: items, weapons' rounds, parts, 
         INFO(part.key);
         CHECK(items.Find(part.key) != nullptr);
     }
-    CHECK(rules.Parts().size() == 3); // (MissionSpec::kPartKinds)
+    CHECK(rules.Parts().size() == 3); // MissionSpec::kPartKinds
     for (const ArmouryRules::Upgrade& upgrade : rules.Upgrades())
     {
         for (const ArmouryRules::Tier& tier : upgrade.tiers)
@@ -127,26 +126,26 @@ TEST_CASE("An upgrade is fitted a tier at a time for credits, samples from the h
     const ArmouryRules rules = LoadRules();
     CampaignState campaign;
     campaign.credits = 100000;
-    // The drive's first tier: credits only.
+    // The drive's first tier
     REQUIRE(Armoury::CannotFit(campaign, rules, "travel").empty());
     REQUIRE(Armoury::Fit(campaign, rules, "travel"));
     CHECK(campaign.Upgrade("travel") == 1);
-    // Its second wants helium-3 from the hold.
+    // Its second wants helium-3 from the hold
     CHECK_FALSE(Armoury::CannotFit(campaign, rules, "travel").empty());
     campaign.cargo["res_helium3"] = 10;
     REQUIRE(Armoury::Fit(campaign, rules, "travel"));
     CHECK(campaign.cargo["res_helium3"] == 6);
-    // Its third only in a ship whose hull takes it (MASTER_PLAN, option C)...
+    // Its third only in a ship whose hull takes it (MASTER_PLAN, option C)
     CHECK_FALSE(Armoury::CannotFit(campaign, rules, "travel").empty());
     campaign.ship = "atlas";
-    // ...and a drive coil, found on a site.
+    // ...and a drive coil, found on a site
     CHECK(Armoury::CannotFit(campaign, rules, "travel").find("Drive Coil") != std::string::npos);
     CHECK_FALSE(Armoury::Fit(campaign, rules, "travel"));
     campaign.components["drive_coil"] = 1;
     REQUIRE(Armoury::Fit(campaign, rules, "travel"));
     CHECK(campaign.Components("drive_coil") == 0);
     CHECK(campaign.Upgrade("travel") == 3);
-    CHECK(campaign.cargo.count("res_helium3") == 0); // (all six used: the hold empty of it)
+    CHECK(campaign.cargo.count("res_helium3") == 0); // All six used
 }
 
 TEST_CASE("The locker draws out of the armoury: handed back first, held to what there is, weapons loaded from its rounds", "[armoury]")
@@ -162,14 +161,14 @@ TEST_CASE("The locker draws out of the armoury: handed back first, held to what 
 
     std::map<std::string, int> stock{{"medkit", 1}, {"sidearm", 1}, {Armoury::AmmoKey("sidearm"), pistol->magazineSize + 5}};
     Inventory inventory;
-    // Two wanted, one there.
+    // Two wanted, one there
     Loadout kit = Armoury::Within(items, stock, {{medkit, 2}, {sidearm, 1}});
     const Loadout drawn = Loadouts::Draw(items, inventory, kit);
     Armoury::Issue(stock, items, weapons, inventory, drawn);
     CHECK(inventory.CountOf(medkit) == 1);
     CHECK(stock["medkit"] == 0);
     CHECK(stock["sidearm"] == 0);
-    // The pistol's magazine full, five spare: the armoury's rounds all gone.
+    // The pistol's magazine full, five spare
     int slot = -1;
     for (int i = 0; i < inventory.SlotCount(); ++i)
     {
@@ -180,14 +179,14 @@ TEST_CASE("The locker draws out of the armoury: handed back first, held to what 
     CHECK(inventory.At(slot).reserve == 5);
     CHECK(stock[Armoury::AmmoKey("sidearm")] == 0);
 
-    // Three shots fired, then all of it handed back: the medkit, the pistol, and what is left in it.
+    // Three shots fired, then all of it handed back
     inventory.SetSlotAmmo(slot, pistol->magazineSize - 3, 5);
     Armoury::HandBack(stock, items, weapons, inventory);
     CHECK(stock["medkit"] == 1);
     CHECK(stock["sidearm"] == 1);
     CHECK(stock[Armoury::AmmoKey("sidearm")] == pistol->magazineSize + 2);
 
-    // The host's way, for somebody else: the same counts.
+    // The host's way, for somebody else
     std::map<std::string, int> host{{"medkit", 1}, {"sidearm", 1}, {Armoury::AmmoKey("sidearm"), 0}};
     Armoury::HandBack(host, items, {{sidearm, 1}}, {{sidearm, 7}});
     CHECK(host["sidearm"] == 2);
@@ -213,14 +212,14 @@ TEST_CASE("Something big takes both hands: one at a time; and the belt grows wit
     const int big = inventory.TwoHandedSlot(items);
     REQUIRE(big != Inventory::kNoSlot);
     CHECK(inventory.At(big).item == copy);
-    // A second big thing: no -- though there is room on the belt. Small things still go on it.
+    // A second big thing
     CHECK_FALSE(inventory.CanAdd(items, fuel, 1));
     CHECK(inventory.Add(items, fuel, 1) == 0);
     CHECK(inventory.CanAdd(items, medkit, 1));
-    // Put down, the hands are free for the next.
+    // Put down, the hands are free for the next
     inventory.RemoveFromSlot(big, 1);
     CHECK(inventory.Add(items, fuel, 1) == 1);
-    // Two more slots of webbing: what was on it kept where it was.
+    // Two more slots of webbing
     inventory.Resize(8);
     CHECK(inventory.SlotCount() == 8);
     CHECK(inventory.CountOf(medkit) == 1);
@@ -240,7 +239,7 @@ TEST_CASE("A wipe costs a share of the credits; the armoury is kept in a save", 
     REQUIRE(CampaignState::FromJson(campaign.ToJson(), back));
     CHECK(back.stocked);
     CHECK(back.stock["medkit"] == 3);
-    // (One saved before there was an armoury: not stocked, given a new one's by the game.)
+    // One saved before there was an armoury
     nlohmann::json old = campaign.ToJson();
     old.erase("stock");
     CampaignState older;

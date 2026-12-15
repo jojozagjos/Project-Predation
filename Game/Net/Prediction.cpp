@@ -4,7 +4,6 @@
 
 namespace pred
 {
-
 void PredictionBuffer::Clear()
 {
     m_ticks.clear();
@@ -12,8 +11,7 @@ void PredictionBuffer::Clear()
 
 void PredictionBuffer::Record(uint32_t sequence, const PlayerInput& input, const PlayerState& state)
 {
-    // Re-recording a tick replaces it. That happens when a replay reruns a tick the client had
-    // already guessed at, and the newer answer is the better one.
+    // Re-recording a tick replaces it
     const auto found = std::find_if(m_ticks.begin(), m_ticks.end(),
                                     [&](const PredictedTick& tick) { return tick.sequence == sequence; });
     if (found != m_ticks.end())
@@ -29,7 +27,7 @@ void PredictionBuffer::Record(uint32_t sequence, const PlayerInput& input, const
     tick.state = state;
     m_ticks.push_back(std::move(tick));
 
-    // Almost always already in order, so this is a no-op after one comparison.
+    // Almost always already in order
     if (m_ticks.size() > 1 && m_ticks[m_ticks.size() - 2].sequence > sequence)
     {
         std::sort(m_ticks.begin(), m_ticks.end(),

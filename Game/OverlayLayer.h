@@ -4,11 +4,7 @@
 
 namespace pred
 {
-
-// A layer the size of the screen to draw on -- a cinematic's bars and fade, a title, names over heads -- that takes no
-// input and is drawn in its place among the windows. Not ImGui's foreground list, which is over everything: the developer's
-// windows are kept over this (PredationGame::KeepDebugOnTop), and nothing can be kept over the foreground. Open while it
-// is in scope.
+// A layer the size of the screen to draw on
 class OverlayLayer
 {
 public:

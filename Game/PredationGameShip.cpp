@@ -1,6 +1,4 @@
-// The ship as the game plays it: the part of a deployment spent aboard -- the burn to the site, arriving over it, and
-// the shuttle dropping out of the hangar -- the shuttle's launch controls, and what everybody aboard is to do next. The
-// ship itself is Game/World/ShipMap.
+// The ship as the game plays it
 
 #include "Game/PredationGame.h"
 
@@ -17,16 +15,15 @@
 
 namespace pred
 {
-
-// How long the burn to a site takes, walking about the ship, between the ship leaving and it arriving.
+// How long the burn to a site takes, walking about the ship, between the ship leaving and it arriving
 CVar<float> cv_shipTravelSeconds{"game.ship_travel_seconds", 90.0f, "Seconds the ship takes to reach a site once it has left, aboard"};
-// How fast the dust goes past the windows, under way.
+// How fast the dust goes past the windows, under way
 constexpr float kDustSpeed = 140.0f;
 
 void PredationGame::RegisterShipCommands()
 {
 #if PRED_DEV_TOOLS
-    // Somewhere aboard at once, for trying things: ship_goto shuttle|hangar|briefing|gear|cockpit.
+    // Somewhere aboard at once, for trying things
     m_app->GetConsole().RegisterCommand(
         "ship_goto", "Go straight to somewhere aboard: ship_goto <shuttle|hangar|briefing|gear|loadout|cockpit>",
         [this](const std::vector<std::string>& args)
@@ -36,7 +33,7 @@ void PredationGame::RegisterShipCommands()
             float yaw = 0.0f;
             if (where == "shuttle")
             {
-                // In its cabin, at the front, facing the controls.
+                // In its cabin, at the front, facing the controls
                 at = m_ship.Shuttle().Home().position + m_ship.Shuttle().Home().rotation * glm::vec3(0.0f, 0.8f, -3.6f);
             }
             else if (where == "hangar" || where == "bay")
@@ -62,7 +59,7 @@ void PredationGame::RegisterShipCommands()
                 at = ShipMap::ToWorld({0.0f, 0.1f, 20.4f});
                 yaw = glm::pi<float>();
             }
-            // A ship laid out by its model (ShipLayout): any of its rooms by name, in the middle of its floor, facing the bow.
+            // A ship laid out by its model (ShipLayout)
             if (const ShipLayout* layout = ShipMap::Layout(); layout != nullptr && where != "shuttle" && where != "hangar" && where != "bay")
             {
                 const std::string room = where == "loadout" || where == "gear" ? "ready" : where;
@@ -86,13 +83,13 @@ void PredationGame::RegisterShipCommands()
                 m_app->GetConsole().PrintError("Only aboard: go aboard with ship first.");
                 return;
             }
-            // (Out of any close-up first: it is left by stepping away anyway.)
+            // Out of any close-up first
             LeaveDevice();
             m_player.Teleport(at);
             m_lookYaw = yaw;
             m_lookPitch = 0.0f;
             m_player.State().yaw = yaw;
-            // "all": the host takes everybody, side by side -- a player's place is the host's to say.
+            // "all": the host takes everybody, side by side
             if (args.size() >= 3 && args[2] == "all" && m_sessionMode == SessionMode::Host)
             {
                 float side = 0.0f;
@@ -109,7 +106,6 @@ void PredationGame::RegisterShipCommands()
                 }
             }
         });
-    // The campaign's ship changed by hand, as buying one at a yard does: ship_kind <promise|lantern|galloway|longwatch|atlas>.
     m_app->GetConsole().RegisterCommand("ship_kind", "As the host with a campaign open, make the crew's ship another kind: ship_kind <id>",
                                         [this](const std::vector<std::string>& args)
                                         {
@@ -139,7 +135,7 @@ void PredationGame::RegisterShipCommands()
                                          }
                                          return ids;
                                      });
-    // A module put in a slot by hand, as a yard fits one: ship_module <slot, from 1> <key|empty>.
+    // A module put in a slot by hand, as a yard fits one
     m_app->GetConsole().RegisterCommand("ship_module", "As the host, fit a module in one of the ship's slots: ship_module <slot> <key|empty>",
                                         [this](const std::vector<std::string>& args)
                                         {
@@ -170,7 +166,7 @@ void PredationGame::RegisterShipCommands()
                                             }
                                             CampaignChanged();
                                         });
-    // The way in opened or shut, as its control does (on the ground only): ship_door <0|1>.
+    // The way in opened or shut, as its control does (on the ground only)
     m_app->GetConsole().RegisterCommand("ship_door", "Open (1) or shut (0) the ship's way in, as its control does, on the ground: ship_door <0|1>",
                                         [this](const std::vector<std::string>& args)
                                         {
@@ -249,7 +245,7 @@ void PredationGame::RegisterShipCommands()
                                                 SeatPlayer(LocalPlayerId(), seat);
                                                 return;
                                             }
-                                            // (A client: getting up is using its own seat again; sitting, using that one.)
+                                            // A client: getting up is using its own seat again
                                             if (seat < 0)
                                             {
                                                 if (m_mySeat >= 0)
@@ -266,7 +262,7 @@ void PredationGame::RegisterShipCommands()
 
 void PredationGame::ShuttleAboard(int& aboard, int& everybody) const
 {
-    // Everybody who is up, and how many of them are in the ship's shuttle.
+    // Everybody who is up, and how many of them are in the ship's shuttle
     aboard = 0;
     everybody = 0;
     const auto count = [&](bool alive, const glm::vec3& at)
@@ -291,14 +287,13 @@ glm::vec3 PredationGame::ShipArrival(uint8_t player, float& yaw) const
     const bool cameBack = m_dockingReturn && ((m_mission.aboard >> player) & 1u) != 0;
     if (cameBack && m_ship.Shuttle().Socket("arrival", cabin))
     {
-        // Side by side across the cabin, facing its ramp.
+        // Side by side across the cabin, facing its ramp
         const glm::vec3 faces = cabin.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
         yaw = std::atan2(faces.x, -faces.z);
         const glm::vec3 across = cabin.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
         return cabin.position + across * ((static_cast<float>(player % kMaxPlayers) - 1.5f) * 0.7f) + glm::vec3(0.0f, 0.1f, 0.0f);
     }
-    // The ship standing at an outpost: outside, by its way in -- everybody, whoever joins and whenever. The Promise's stair comes
-    // down onto the walkway; every later ship has its own way in, its control on a post beside it facing whoever comes to it.
+    // The ship standing at an outpost
     if (ShipLanded())
     {
         if (ShipMap::Kind().starter)
@@ -322,9 +317,7 @@ glm::vec3 PredationGame::ShipArrival(uint8_t player, float& yaw) const
 
 void PredationGame::BeginTransit()
 {
-    // The site is chosen: the ship leaves where it was (ship_depart), and is under way to it for the length of the burn,
-    // aboard, everybody free to walk about it; at the end of that it arrives (UpdateShipTravel). Not aboard, it is simply
-    // there.
+    // The site is chosen
     m_shipReady = false;
     if (m_map != MapChoice::Ship)
     {
@@ -343,15 +336,13 @@ void PredationGame::BeginTransit()
 
 void PredationGame::UpdateShipTravel(float dt)
 {
-    // Only aboard, and only while playing: the menu's backdrop goes nowhere.
+    // Only aboard, and only while playing
     const bool underWay = m_shipTravel > 0.0f && m_screen == Screen::Playing && m_map == MapChoice::Ship;
     if (m_shipTravel > 0.0f && m_map != MapChoice::Ship)
     {
         m_shipTravel = 0.0f;
     }
-    // The dust past the windows, and the engines burning -- the picture, not the cinematic's, while one has it.
-    // As fast past the windows as the ship is going against the world it is leaving or coming to: none at all in orbit or
-    // while it turns to set out, gathering as it burns away, streaming in the middle of a trip, and fastest between the stars.
+    // The dust past the windows, and the engines burning
     float pace = 1.0f;
     bool burning = underWay;
     if (m_campaignOpen && m_campaign.travel.underway)
@@ -359,7 +350,7 @@ void PredationGame::UpdateShipTravel(float dt)
         const StarSystem* system = CurrentSystem();
         const float speed = system != nullptr ? Travel::RelativeSpeed(m_campaign, *system) : 0.0f;
         burning = (m_campaign.travel.interstellar && Travel::LeavingDone(m_campaign) > 0.2f) || (!m_campaign.travel.interstellar && system != nullptr && Travel::Burning(m_campaign, *system));
-        // (Across the stars at full pace only once out of the system it left, gathering it as it leaves.)
+        // Across the stars at full pace only once out of the system it left
         pace = m_campaign.travel.interstellar ? 1.7f * glm::smoothstep(0.2f, 1.0f, Travel::LeavingDone(m_campaign)) : std::min(std::sqrt(speed / 0.004f), 1.6f) * glm::smoothstep(0.0f, 0.04f, std::sqrt(speed / 0.004f));
     }
     m_ship.UpdateDust(m_scene, m_app->GetMeshes(), underWay ? kDustSpeed * pace : 0.0f, dt);
@@ -371,8 +362,7 @@ void PredationGame::UpdateShipTravel(float dt)
             m_ship.SetEngines(m_scene, burn);
         }
     }
-    // The clock runs once the leaving has been seen, and the arriving is shown when it runs out -- the host's call. In a
-    // campaign the ship is flown instead (UpdateTravel), and arrives when it gets there.
+    // The clock runs once the leaving has been seen
     if (!underWay || m_cine.Active() || m_campaignOpen)
     {
         return;
@@ -384,7 +374,7 @@ void PredationGame::UpdateShipTravel(float dt)
     }
     if (!IsAuthority())
     {
-        // Held at the last moment until the host says it is there.
+        // Held at the last moment until the host says it is there
         m_shipTravel = 0.01f;
         return;
     }
@@ -414,9 +404,7 @@ void PredationGame::ArriveOverSite()
 
 void PredationGame::RecoverFallen()
 {
-    // Still out on a hub's pad -- by the stair, a crewmate not yet in -- when the ship lifts off it: taken aboard as it goes, into
-    // the briefing room, rather than left standing on the pad until the pad was gone from under them and they fell forty metres
-    // through the sky to be put back aboard by the rule below.
+    // Still out on a hub's pad
     if (m_screen == Screen::Playing && m_map == MapChoice::Ship && m_player.State().alive && !Seated(LocalPlayerId()) && m_cine.Active() &&
         m_cine.Playing().name == "ship_takeoff" && !ShipMap::Aboard(m_player.State().position) && !m_ship.InHangar(m_player.State().position))
     {
@@ -427,9 +415,6 @@ void PredationGame::RecoverFallen()
         m_player.State().velocity = glm::vec3(0.0f);
         return;
     }
-    // Out of the bottom of wherever this is -- through a gap, off an edge -- and falling for ever: put back where
-    // everybody arrives here. Nothing is below any floor by forty metres. (Not anybody in a seat: carried out of the ship in the
-    // shuttle as it drops from the bay, and falling with it, a passenger was "put back" every frame for the length of the drop.)
     if (m_screen == Screen::Playing && m_player.State().alive && !CinematicHoldsPlayers() && !Seated(LocalPlayerId()) && m_player.State().position.y < -40.0f)
     {
         PRED_LOG_INFO(Gameplay, "Fell out of the world at {:.1f} {:.1f} {:.1f}: back to where this place is arrived at", m_player.State().position.x,
@@ -437,9 +422,7 @@ void PredationGame::RecoverFallen()
         RespawnLocalPlayer(ArrivalFor(LocalPlayerId()));
         m_player.State().velocity = glm::vec3(0.0f);
     }
-    // And everybody else, as the host -- whose word is where each of them is. (Only its own player was ever taken aboard or put back:
-    // a crewmate by the stair as the ship lifted off was left there on the host, fell, and fell for ever -- their own game putting them
-    // back aboard every frame and the host's putting them back where they were falling: 2026-11-17, played together.)
+    // Everybody else, as the host
     if (m_sessionMode == SessionMode::Host && m_screen == Screen::Playing)
     {
         for (const RemotePlayerView& remote : m_host.Remotes())
@@ -511,10 +494,10 @@ void PredationGame::SendShipState(int player)
 void PredationGame::UpdateShip()
 {
     RecoverFallen();
-    // The host says so whenever where everybody is, or how the ship stands, changes.
+    // The host says so whenever where everybody is, or how the ship stands
     if (m_sessionMode == SessionMode::Host && m_screen == Screen::Playing)
     {
-        // Under way counts as a change of its own; the seconds left are counted down on each machine from there.
+        // Under way counts as a change of its own
         const uint64_t now = static_cast<uint64_t>(m_map) | (static_cast<uint64_t>(m_shipOrbiting) << 2) | (m_shipReady ? 1ull << 18 : 0ull) |
                              (m_shipTravel > 0.0f ? 1ull << 19 : 0ull) | (static_cast<uint64_t>(m_order) << 20) |
                              (static_cast<uint64_t>(m_orderSite) << 22);
@@ -528,14 +511,13 @@ void PredationGame::UpdateShip()
     {
         return;
     }
-    // Aboard, nobody tires and no torch runs down.
+    // Aboard, nobody tires and no torch runs down
     if (m_ship.Contains(m_player.State().position))
     {
         m_player.State().stamina = 1.0f;
         m_player.State().winded = false;
         m_torchCharge = 1.0f;
     }
-    // The console in the briefing room is the navigation console in a campaign.
     if (Interactable* console = m_interactions.Find(m_deployConsole))
     {
         console->verb = m_campaignOpen ? "Open map" : "Use";
@@ -545,7 +527,7 @@ void PredationGame::UpdateShip()
 
 bool PredationGame::LaunchFromShip(uint8_t player)
 {
-    // Everybody goes down together: nobody is left aboard the ship while the rest are on a site.
+    // Everybody goes down together
     int aboard = 0;
     int everybody = 0;
     ShuttleAboard(aboard, everybody);
@@ -556,7 +538,7 @@ bool PredationGame::LaunchFromShip(uint8_t player)
     }
     PRED_LOG_INFO(Gameplay, "Player {} launched the shuttle for site {}, {} aboard", player, m_siteToBuild != 0 ? m_siteToBuild : m_facility.Seed(), aboard);
     PlayCinematic("ship_launch");
-    // The site it goes down to, made a couple of frames into the launch, if it was not made before.
+    // The site it goes down to, made a couple of frames into the launch
     if (m_siteToBuild != 0)
     {
         m_siteBuildIn = 2;
@@ -570,13 +552,11 @@ void PredationGame::DrawShipHud()
     {
         return;
     }
-    // The last deployment's result has the screen for a while first.
-    // (And nothing of the ship's own while the shuttle is still on its way back to it.)
+    // The last deployment's result has the screen for a while first
     if (m_mission.stage == MissionState::Stage::Over && (!m_missionDocked || m_missionOverFor <= MissionSpec::kResultSeconds + 5.0f))
     {
         return;
     }
-    // (Nor while the shuttle is on its way down: the flight is to be watched, not read over -- you, 2026-11-12.)
     if (m_seatLaunchIn >= 0.0f || ShuttleFlying())
     {
         return;
@@ -593,7 +573,6 @@ void PredationGame::DrawShipHud()
         ImGui::TextColored(heading, "OBJECTIVE");
         const StarSystem* system = CurrentSystem();
         const Body* heading_ = system != nullptr ? system->Find(m_campaign.travel.target) : nullptr;
-        // Under way, only where to: how long is left is on the ship's own screens (the helm's, the ops room's), not here.
         if (system != nullptr && m_campaign.travel.interstellar)
         {
             const std::string to = m_universe.Glance(SystemId::Unpack(m_campaign.travel.toSystem)).name;
@@ -618,7 +597,7 @@ void PredationGame::DrawShipHud()
         }
         else if (m_shipReady)
         {
-            // Who is sitting yet: it sets out on its own once everybody is.
+            // Who is sitting yet
             int seated = 0;
             int everybody = 0;
             for (uint8_t player = 0; player < kMaxPlayers; ++player)
@@ -630,7 +609,6 @@ void PredationGame::DrawShipHud()
             {
                 everybody += remote.alive ? 1 : 0;
             }
-            // (The briefing is there to be watched, not waited on: you, 2026-12-07.)
             if (m_order == OrderState::Briefing || m_order == OrderState::Incoming)
             {
                 ImGui::TextColored(text, "%s", m_order == OrderState::Briefing ? "Briefing in progress." : "Orders received.");

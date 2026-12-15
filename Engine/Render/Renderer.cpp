@@ -21,7 +21,6 @@ namespace pred
 {
 namespace
 {
-
 bgfx::RendererType::Enum ParseBackend(const std::string& name)
 {
     if (name == "dx11" || name == "d3d11")
@@ -64,7 +63,7 @@ uint32_t MsaaFlag(int samples)
     }
 }
 
-// Routes bgfx diagnostics into our log and writes screenshots as PNG.
+// Routes bgfx diagnostics into our log and writes screenshots as PNG
 class BgfxCallback final : public bgfx::CallbackI
 {
 public:
@@ -104,9 +103,7 @@ public:
     bool cacheRead(uint64_t, void*, uint32_t) override { return false; }
     void cacheWrite(uint64_t, const void*, uint32_t) override {}
 
-    // bgfx changed this callback's signature (a TextureFormat parameter was added) between releases.
-    // Both forms are provided without `override` so whichever one the installed bgfx declares as pure
-    // virtual is implemented; the other is an unused member function.
+    // bgfx changed this callback's signature between releases
     void screenShot(const char* filePath, uint32_t width, uint32_t height, uint32_t pitch, const void* data,
                     uint32_t size, bool yflip)
     {
@@ -128,7 +125,7 @@ public:
                                    const void* data, uint32_t size, bool yflip)
     {
         BX_UNUSED(size);
-        // bgfx hands us BGRA8; convert to RGBA8 for PNG.
+        // bgfx hands us BGRA8
         std::vector<uint8_t> rgba(static_cast<size_t>(width) * height * 4);
         const auto* src = static_cast<const uint8_t*>(data);
         for (uint32_t y = 0; y < height; ++y)
@@ -182,7 +179,7 @@ struct Renderer::Impl
     bgfx::FrameBufferHandle sceneTarget = BGFX_INVALID_HANDLE;
     uint32_t ResetFlags() const
     {
-        // (Shown as soon as it is drawn, not when the next is begun: a frame sooner, drawn on its own thread.)
+        // Shown as soon as it is drawn
         return (vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE) | BGFX_RESET_FLIP_AFTER_RENDER | (bgfx::isValid(sceneTarget) ? 0u : MsaaFlag(msaa));
     }
 };
@@ -196,10 +193,7 @@ Renderer::~Renderer()
 
 namespace
 {
-
-// Never a picture past 4K's size, whatever the window: every buffer the frame is drawn through is made this size, and one far larger
-// than the screen asked the graphics card for more than it had (the computer went down: you, 2026-12-06). Past this the picture is
-// stretched to the window instead.
+// Never a picture past 4K's size, whatever the window
 void FitPictureSize(int& width, int& height)
 {
     constexpr int kMostWide = 3840;
@@ -225,9 +219,6 @@ bool Renderer::Init(const RendererDesc& desc)
     impl.vsync = desc.vsync;
     impl.msaa = desc.msaa;
 
-    // (bgfx hands what is drawn to the graphics card on a thread of its own, while the game gets on with its next frame: on one thread,
-    // the two one after the other, handing over two thousand draws was as much of a frame as the rest of the game -- you, 2026-12-13:
-    // well over 200 frames a second. Nothing is asked of bgfx from any thread but this one.)
     bgfx::Init init;
     init.type = ParseBackend(desc.backend);
     init.vendorId = BGFX_PCI_ID_NONE;
@@ -236,8 +227,7 @@ bool Renderer::Init(const RendererDesc& desc)
     init.resolution.width = static_cast<uint32_t>(width);
     init.resolution.height = static_cast<uint32_t>(height);
     init.resolution.reset = impl.ResetFlags();
-    // Two pictures waiting for the screen at most (three, left to itself), so what the mouse does is seen soon -- and not one, with which
-    // the graphics card ran dry for the last of every frame, waiting on the next.
+    // Two pictures waiting for the screen at most (three, left to itself)
     init.resolution.maxFrameLatency = 2;
     init.callback = &impl.callback;
     init.debug = desc.debug;
@@ -254,11 +244,11 @@ bool Renderer::Init(const RendererDesc& desc)
     PRED_LOG_INFO(Render, "Renderer: {} | {}x{} | vsync {} | msaa {} | homogeneousDepth {} | maxTexture {}",
                   bgfx::getRendererName(caps->rendererType), width, height, desc.vsync, desc.msaa,
                   caps->homogeneousDepth, caps->limits.maxTextureSize);
-    // (How many of each it can hold: raised past bgfx's own 4096 by the project's build of it, cmake/ports/bgfx.)
+    // How many of each it can hold
     PRED_LOG_INFO(Render, "Renderer limits: {} vertex buffers, {} index buffers, {} dynamic vertex buffers, {} textures, {} draw calls a frame",
                   caps->limits.maxVertexBuffers, caps->limits.maxIndexBuffers, caps->limits.maxDynamicVertexBuffers, caps->limits.maxTextures,
                   caps->limits.maxDrawCalls);
-    // Depth reversed into floats where the backend can draw to them, multisampled too (DepthConvention).
+    // Depth reversed into floats where the backend can draw to them
     const uint16_t needed = BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER | BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER_MSAA;
     Depth::Configure(caps->homogeneousDepth, (caps->formats[bgfx::TextureFormat::D32F] & needed) == needed);
     PRED_LOG_INFO(Render, "Depth: {}", Depth::Reversed() ? "reversed, 32-bit float" : "standard, 24-bit");
@@ -267,12 +257,9 @@ bool Renderer::Init(const RendererDesc& desc)
     bgfx::setViewName(kViewMain, "Main");
     bgfx::setViewName(kViewDepth, "Depth");
     bgfx::setViewName(kViewDebug, "DebugDraw");
-    // (In the order things are sent to it: the marks on surfaces, then the water, then what is in the air, each over the last.)
+    // In the order things are sent to it
     bgfx::setViewMode(kViewDebug, bgfx::ViewMode::Sequential);
-    // The lamps' shadows run first, before anything that is lit by them: a lamp drawn again this frame -- a door swinging near it --
-    // is then seen as it is now, not as it was a frame before. (Run after the picture, a swinging door was lit against where it had
-    // been and shadowed itself in patches sliding over it; left out of them while it moved, the light from the far side came
-    // through the doorway past it, bright, and its shadow came back only when it stopped.) Every other view in its own order.
+    // The lamps' shadows run first, before anything that is lit by them
     {
         std::vector<bgfx::ViewId> order;
         for (bgfx::ViewId v = kViewLampShadowFirst; v < kViewLampShadowFirst + kViewLampShadowCount; ++v)
@@ -422,9 +409,7 @@ void Renderer::BeginFrame()
     const auto w = static_cast<uint16_t>(impl.width);
     const auto h = static_cast<uint16_t>(impl.height);
 
-    // The world's depth clears the colour and the depth and is drawn first, then the world at that depth; the sky goes where it left the depth clear, and the
-    // bodies in it over the sky and behind the world, by the world's depth (their camera is the game's to set, only when
-    // there is something in it).
+    // The world's depth clears the colour and the depth and is drawn first
     bgfx::setViewRect(kViewDepth, 0, 0, w, h);
     bgfx::setViewClear(kViewDepth, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, impl.clearColor, Depth::Clear(), 0);
     bgfx::setViewTransform(kViewDepth, glm::value_ptr(impl.view), glm::value_ptr(impl.projection));
@@ -463,7 +448,7 @@ void Renderer::ShowAgain()
     {
         return;
     }
-    // (The interface's view goes onto the screen itself, last, and clears nothing: touched with nothing in it, what was there is shown.)
+    // The interface's view goes onto the screen itself, last
     bgfx::touch(kViewUI);
     EndFrame();
 }

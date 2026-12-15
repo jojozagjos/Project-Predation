@@ -17,10 +17,8 @@ namespace pred
 {
 namespace SiteStructures
 {
-
 namespace
 {
-
 using Kind = SitePlan::BlockKind;
 
 const char* NameOf(Kind kind)
@@ -41,7 +39,7 @@ const char* NameOf(Kind kind)
     }
 }
 
-// Drawing in the structure's own frame: x across, y up from its foot, z deep, turned by its yaw.
+// Drawing in the structure's own frame
 struct Drawer
 {
     MapBuilder& builder;
@@ -51,7 +49,7 @@ struct Drawer
 
     glm::vec3 World(const glm::vec3& local) const { return foot + turn * local; }
 
-    // A box at `centre`, `size`, turned a further `local` -- felt, or only drawn.
+    // A box at `centre`, `size`, turned a further `local`
     void Box(const glm::vec3& centre, const glm::vec3& size, const Material& material, bool solid,
              const glm::quat& local = glm::quat(1.0f, 0.0f, 0.0f, 0.0f))
     {
@@ -65,7 +63,7 @@ struct Drawer
         }
         builder.AddMesh(name, where, Primitives::Box(size), material, solid);
     }
-    // A round bar from one point to another (in its own frame), `radius` thick.
+    // A round bar from one point to another (in its own frame)
     void Rod(const glm::vec3& from, const glm::vec3& to, float radius, const Material& material, bool solid, int sides = 8)
     {
         const glm::vec3 a = World(from);
@@ -80,7 +78,7 @@ struct Drawer
         where.rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(run));
         builder.AddMesh(name, where, Primitives::Cylinder(radius, glm::length(run), sides), material, solid);
     }
-    // A square bar from one point to another, `thick` across.
+    // A square bar from one point to another, `thick` across
     void Beam(const glm::vec3& from, const glm::vec3& to, float thick, const Material& material, bool solid)
     {
         const glm::vec3 a = World(from);
@@ -95,7 +93,7 @@ struct Drawer
         where.rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(run));
         builder.AddMesh(name, where, Primitives::Box({thick, glm::length(run), thick}), material, solid);
     }
-    // Any mesh, at `centre` turned a further `local`.
+    // Any mesh, at `centre` turned a further `local`
     void Mesh(const MeshData& mesh, const glm::vec3& centre, const glm::quat& local, const Material& material, bool solid)
     {
         Transform where;
@@ -105,9 +103,7 @@ struct Drawer
     }
 };
 
-// A mine's headframe over its shaft: four lattice legs narrowing as they rise to a deck at its top, braced across and up each
-// face; two wheels on the deck the cables run over, back and down to the winder house behind, its backstays leaning to it; a
-// concrete collar round the shaft, dark down the middle.
+// A mine's headframe over its shaft
 void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float high = size.y;
@@ -120,7 +116,7 @@ void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
         const float r = glm::mix(base, top, y / high);
         return glm::vec3(sx * r, y, sz * r);
     };
-    // The collar and the shaft.
+    // The collar and the shaft
     d.Box({0.0f, 0.15f, 0.0f}, {base * 1.4f, 0.3f, base * 1.4f}, m.concrete, true);
     d.Box({0.0f, 0.302f, 0.0f}, {base * 0.9f, 0.004f, base * 0.9f}, m.dark, false);
     const int panels = std::max(4, static_cast<int>(high / 3.0f));
@@ -135,9 +131,9 @@ void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
             d.Beam(leg(k, y1), leg(next, y1), 0.14f, m.steel, false);
             d.Beam(p % 2 == 0 ? leg(k, y0) : leg(next, y0), p % 2 == 0 ? leg(next, y1) : leg(k, y1), 0.08f, m.steel, false);
         }
-        d.Box(leg(k, 0.3f) + glm::vec3(0.0f, -0.13f, 0.0f), {0.8f, 0.34f, 0.8f}, m.concrete, true); // (proud of the collar it meets)
+        d.Box(leg(k, 0.3f) + glm::vec3(0.0f, -0.13f, 0.0f), {0.8f, 0.34f, 0.8f}, m.concrete, true); // Proud of the collar it meets
     }
-    // The deck at its top, a rail round it, and the wheels on it.
+    // The deck at its top, a rail round it, and the wheels on it
     d.Box({0.0f, high + 0.1f, 0.0f}, {top * 2.4f, 0.2f, top * 2.6f}, m.steel, true);
     for (const float s : {-1.0f, 1.0f})
     {
@@ -146,8 +142,6 @@ void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
     }
     const float wheel = std::max(1.2f, top * 0.8f);
     const glm::quat edgeOn = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)); // its axle along x
-    // The two side by side on the one axle (each in its own plane: one behind the other in the same one, they fought for it),
-    // the axle in bearings on three posts off the deck -- between them and either side.
     const glm::vec3 axle{0.0f, high + 0.2f + wheel, 0.0f};
     constexpr float kApart = 0.45f;
     for (const float x : {-kApart, kApart})
@@ -166,7 +160,6 @@ void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
     {
         d.Beam({x, high + 0.2f, 0.0f}, axle + glm::vec3(x, 0.0f, 0.0f), 0.18f, m.steel, false);
     }
-    // The winder house behind it, and the backstays leaning from the deck down towards it; the cables from the wheels into it.
     const float back = high * 0.75f + 4.0f;
     const glm::vec3 house{0.0f, 0.0f, -back};
     d.Box(house + glm::vec3(0.0f, 2.6f, 0.0f), {7.0f, 5.2f, 6.0f}, m.paint, true);
@@ -182,7 +175,6 @@ void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
         const glm::vec3 to{s * base * 1.2f, 0.3f, -high * 0.55f};
         d.Beam(from, to, 0.3f, m.steel, true);
         d.Box(to + glm::vec3(0.0f, -0.15f, 0.0f), {0.9f, 0.3f, 0.9f}, m.concrete, true);
-        // (Each wheel's cable leaving it where it runs off its rim towards the house, as a rope off a pulley.)
         const glm::vec3 hub = axle + glm::vec3(s * kApart, 0.0f, 0.0f);
         const glm::vec3 winder = house + glm::vec3(s * kApart, 4.6f, 3.0f);
         const glm::vec3 run = glm::normalize(winder - hub);
@@ -190,7 +182,7 @@ void Headframe(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
     }
 }
 
-// Broken rock heaped where it was tipped: one great heap and two smaller against it, in the world's own rock.
+// Broken rock heaped where it was tipped
 void SpoilHeap(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float r = size.x * 0.5f;
@@ -201,8 +193,7 @@ void SpoilHeap(Drawer& d, const glm::vec3& size, const SiteStructures::Materials
            glm::angleAxis(1.9f, glm::vec3(0.0f, 1.0f, 0.0f)), m.rock, true);
 }
 
-// A pipe rack along x: bents every six metres -- two posts, a beam across at two heights -- tied along the top; pipes on both levels,
-// each its own size, lying in their saddles.
+// A pipe rack along x
 void PipeRack(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float half = size.x * 0.5f;
@@ -242,8 +233,7 @@ void PipeRack(Drawer& d, const glm::vec3& size, const SiteStructures::Materials&
     }
 }
 
-// A refinery's flare stack: a tall steel pipe on a concrete base, a platform and its rail near the top, guyed three ways; at its top
-// the flame, burning off what is not wanted.
+// A refinery's flare stack
 void FlareStack(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float high = size.y;
@@ -261,7 +251,7 @@ void FlareStack(Drawer& d, const glm::vec3& size, const SiteStructures::Material
         d.Beam({std::cos(a) * (r + 0.85f), high - 2.5f, std::sin(a) * (r + 0.85f)}, {std::cos(a) * (r + 0.85f), high - 1.4f, std::sin(a) * (r + 0.85f)},
                0.04f, m.steel, false);
     }
-    // The tip and its flame.
+    // The tip and its flame
     d.Mesh(Primitives::Frustum(r * 1.3f, r, 0.6f, 16), {0.0f, high + 0.3f, 0.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), m.steel, false);
     d.Mesh(Primitives::Frustum(r * 1.1f, 0.05f, r * 6.0f, 12), {0.0f, high + 0.6f + r * 3.0f, 0.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), m.glow, false);
     for (int k = 0; k < 3; ++k)
@@ -273,7 +263,7 @@ void FlareStack(Drawer& d, const glm::vec3& size, const SiteStructures::Material
     }
 }
 
-// A low concrete wall round a tank farm, to hold what spills -- concrete steps over it on its -z side.
+// A low concrete wall round a tank farm, to hold what spills
 void Bund(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float hx = size.x * 0.5f;
@@ -292,8 +282,7 @@ void Bund(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
     }
 }
 
-// A gantry crane over the containers: at either end along x a pair of legs braced together, a girder along each side over them,
-// the trolley on the girders in the middle, its hook block down on its cables; painted yellow, hazard-striped at the legs' feet.
+// A gantry crane over the containers
 void Gantry(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float hx = size.x * 0.5f;
@@ -325,7 +314,7 @@ void Gantry(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m
     d.Box({0.0f, hook - 0.2f, 0.0f}, {0.12f, 0.5f, 0.12f}, m.steel, false);
 }
 
-// Solar panels in two rows along x, tilted up towards -z on their posts, each a dark cell face in its frame.
+// Solar panels in two rows along x, tilted up towards -z on their posts
 void SolarArray(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float hx = size.x * 0.5f;
@@ -333,8 +322,7 @@ void SolarArray(Drawer& d, const glm::vec3& size, const SiteStructures::Material
     const float width = size.x / static_cast<float>(panels);
     constexpr float kLean = 0.55f;
     const glm::quat tilt = glm::angleAxis(-kLean, glm::vec3(1.0f, 0.0f, 0.0f));
-    // (Each post up to the underside of the frame where it meets it: the frame's middle 1.25 m up, rising a metre in every
-    // tan(lean) back, 2.5 cm thick.)
+    // Each post up to the underside of the frame where it meets it
     const auto under = [&](float back) { return 1.25f + back * std::tan(kLean) - 0.025f / std::cos(kLean); };
     for (const float z : {-size.z * 0.25f, size.z * 0.25f})
     {
@@ -346,7 +334,7 @@ void SolarArray(Drawer& d, const glm::vec3& size, const SiteStructures::Material
                 d.Box({x, (under(back) - 0.06f) * 0.5f, z + back}, {0.08f, under(back) - 0.06f, 0.08f}, m.steel, true);
             }
         }
-        // A rail along the row on each line of posts, the frames resting on them.
+        // A rail along the row on each line of posts, the frames resting on them
         for (const float back : {-0.4f, 0.4f})
         {
             d.Box({0.0f, under(back) - 0.03f, z + back}, {size.x + 0.06f, 0.06f, 0.07f}, m.steel, false);
@@ -360,9 +348,7 @@ void SolarArray(Drawer& d, const glm::vec3& size, const SiteStructures::Material
     }
 }
 
-// A dish antenna on its pedestal: a concrete pad, the pedestal, a turntable on it and its yoke's two arms up to the elevation axle;
-// on the axle the hub, and on the hub the dish's back, turned up towards the sky along its yaw (-z); the feed at the dish's focus,
-// held there on three struts from its rim.
+// A dish antenna on its pedestal
 void Dish(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float radius = size.x * 0.5f;
@@ -373,7 +359,7 @@ void Dish(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
     d.Box({0.0f, 0.2f, 0.0f}, {radius * 1.2f, 0.4f, radius * 1.2f}, m.concrete, true);
     const float top = 0.4f + pedestal;
     d.Mesh(Primitives::Cylinder(0.7f, pedestal, 16), {0.0f, 0.4f + pedestal * 0.5f, 0.0f}, upright, m.paint, true);
-    // (What is up on the pedestal is no roof over the ground round its foot: SetBlocksSky.)
+    // What is up on the pedestal is no roof over the ground round its foot
     d.builder.SetBlocksSky(false);
     d.Box({0.0f, top + 0.25f, 0.0f}, {1.9f, 0.5f, 1.4f}, m.paint, false);
     const glm::vec3 axle{0.0f, top + 1.5f, 0.0f};
@@ -382,14 +368,13 @@ void Dish(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
         d.Box({x, (top + 0.5f + axle.y + 0.25f) * 0.5f, 0.0f}, {0.24f, axle.y + 0.25f - top - 0.5f, 0.6f}, m.paint, false);
     }
     d.Mesh(Primitives::Cylinder(0.15f, 1.9f, 12), axle, alongX, m.steel, false);
-    // The dish opens along its +y (FacilityOutside::Dish, its rim at its origin, its middle `depth` under that): turned from straight
-    // up to forty-odd degrees off the sky towards -z, its back on the hub, the hub's face a hand proud inside it as a cap.
+    // The dish opens along its +y
     const glm::quat raise = glm::angleAxis(-0.75f, glm::vec3(1.0f, 0.0f, 0.0f));
     const auto along = [&](float out) { return axle + raise * glm::vec3(0.0f, out, 0.0f); };
     constexpr float kBack = 0.55f; // the dish's middle, out along it from the axle
     d.Mesh(Primitives::Cylinder(0.45f, kBack + 0.06f + 0.25f, 16), along((kBack + 0.06f - 0.25f) * 0.5f), raise, m.paint, false);
     d.Mesh(FacilityOutside::Dish(radius, depth, 32), along(kBack + depth), raise, m.paint, false);
-    // The feed at the focus (a parabola's: a quarter of the rim's radius squared over its depth, out from its middle).
+    // The feed at the focus
     const float focus = kBack + radius * radius / (4.0f * depth);
     d.Mesh(Primitives::Cylinder(0.2f, 0.5f, 10), along(focus), raise, m.steel, false);
     for (int k = 0; k < 3; ++k)
@@ -402,17 +387,15 @@ void Dish(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
     d.builder.SetBlocksSky(true);
 }
 
-// A fence round a rectangle: posts every two and a half metres, a rail at the top and the foot, the wire between drawn as its
-// strands -- and felt as a wall -- three strands of barbed wire over it, on the posts; a gate's gap in the middle of its -z side, its two posts
-// heavier.
+// A fence round a rectangle
 void Fence(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float hx = size.x * 0.5f;
     const float hz = size.z * 0.5f;
     const float high = size.y;
     constexpr float kGate = 3.0f;
-    constexpr float kBarbed = 0.45f; // (each post running on up past the mesh, to carry the barbed wire)
-    // (A post where two runs meet stands once: two in one place, their faces were drawn twice. In its own frame.)
+    constexpr float kBarbed = 0.45f;
+    // A post where two runs meet stands once
     std::vector<glm::vec2> posted;
     const auto post = [&](const glm::vec3& at)
     {
@@ -444,7 +427,7 @@ void Fence(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
         {
             d.Beam(a + glm::vec3(0.0f, y, 0.0f), b + glm::vec3(0.0f, y, 0.0f), 0.04f, m.steel, false);
         }
-        // The wire: a strand every fifteen centimetres up it and along it, crossing.
+        // The wire: a strand every fifteen centimetres up it and along it
         for (float y = 0.25f; y < high - 0.1f; y += 0.3f)
         {
             d.Beam(a + glm::vec3(0.0f, y, 0.0f), b + glm::vec3(0.0f, y, 0.0f), 0.006f, m.dark, false);
@@ -459,13 +442,12 @@ void Fence(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
             const float y = high + 0.12f + 0.12f * static_cast<float>(s);
             d.Beam(a + glm::vec3(0.0f, y, 0.0f), b + glm::vec3(0.0f, y, 0.0f), 0.01f, m.dark, false);
         }
-        // Felt as the wall it is.
         Transform solid;
         solid.position = d.World((a + b) * 0.5f + glm::vec3(0.0f, high * 0.5f, 0.0f));
         solid.rotation = d.turn * glm::angleAxis(std::atan2(way.x, way.z), glm::vec3(0.0f, 1.0f, 0.0f));
         d.builder.AddSolid(solid, {0.06f, high, length});
     };
-    // (The gate's posts its own, heavier, where the runs either side of it end.)
+    // The gate's posts its own, heavier, where the runs either side of it end
     posted.push_back({-kGate * 0.5f, -hz});
     posted.push_back({kGate * 0.5f, -hz});
     run({-hx, 0.0f, hz}, {hx, 0.0f, hz});
@@ -479,19 +461,17 @@ void Fence(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
     }
 }
 
-// A weather station: a mast on a footing, a wind vane and three cups spinning at its top, a box of instruments and a small panel
-// to power it part way up.
+// A weather station
 void WeatherStation(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 {
     const float high = size.y;
     d.Box({0.0f, 0.15f, 0.0f}, {0.8f, 0.3f, 0.8f}, m.concrete, true);
     d.Mesh(Primitives::Cylinder(0.05f, high, 10), {0.0f, high * 0.5f, 0.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), m.steel, true);
-    // (The box strapped to the mast, its back against it; the panel out on a bracket.)
+    // The box strapped to the mast, its back against it
     d.Box({0.0f, high * 0.45f, 0.149f}, {0.3f, 0.4f, 0.2f}, m.paint, false);
     d.Box({0.0f, high * 0.65f, -0.25f}, {0.6f, 0.03f, 0.45f}, m.dark, false, glm::angleAxis(0.6f, glm::vec3(1.0f, 0.0f, 0.0f)));
     d.Beam({0.0f, high * 0.65f, 0.0f}, {0.0f, high * 0.65f, -0.25f}, 0.03f, m.steel, false);
     d.Beam({-0.45f, high, 0.0f}, {0.45f, high, 0.0f}, 0.03f, m.steel, false);
-    // The vane on one end, the cups on the other, each on its spindle up off the arm.
     d.Beam({-0.45f, high, 0.0f}, {-0.45f, high + 0.12f, 0.0f}, 0.012f, m.steel, false);
     d.Beam({0.45f, high, 0.0f}, {0.45f, high + 0.15f, 0.0f}, 0.012f, m.steel, false);
     d.Box({-0.45f, high + 0.12f, 0.0f}, {0.03f, 0.03f, 0.5f}, m.steel, false);

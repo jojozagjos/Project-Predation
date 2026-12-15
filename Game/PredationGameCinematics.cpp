@@ -1,7 +1,4 @@
-// Cinematics as the game plays them: which there are (Assets/Cinematics), what they are measured from here (the site's
-// pad, the mission's building, the ship), the picture while one plays and while it is handed back to the player's own
-// eyes, what is drawn over it -- the black, a title card typed out -- the heat round the shuttle going into an atmosphere, and the game's side of what happens in
-// one: its sounds, its markers, its puffs of exhaust. The cinematic itself is Game/Cinematic.
+// Cinematics as the game plays them
 
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
@@ -26,11 +23,9 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// Far enough to see a planet from orbit, near enough that nothing close fights over its depth.
+// Far enough to see a planet from orbit, near enough that nothing close fights over its depth
 constexpr float kCinematicFar = 20000.0f;
 constexpr float kCinematicNear = 0.25f;
 
@@ -56,8 +51,7 @@ std::string TwoFigures(int value)
     return text;
 }
 
-// A title card, low on the left of the picture (`min` to `max`), typed out like a terminal's: the names, then a little apart, the
-// readings under them a line each. `shown` is how much of each of `full`'s lines has been typed by `time`.
+// A title card, low on the left of the picture (`min` to `max`), typed out like a terminal's
 void TitleCard(ImDrawList* draw, const ImVec2& min, const ImVec2& max, float scale, const std::vector<std::string>& full, const std::vector<std::string>& shown,
                float alpha, float time)
 {
@@ -74,10 +68,10 @@ void TitleCard(ImDrawList* draw, const ImVec2& min, const ImVec2& max, float sca
         }
         const float fontSize = ImGui::GetFontSize() * (i == 0 ? 1.45f : 1.0f) * scale;
         const ImU32 colour = i == 0 ? IM_COL32(226, 230, 234, static_cast<int>(255 * alpha)) : IM_COL32(150, 158, 166, static_cast<int>(255 * alpha));
-        // A shadow under it, so it reads over something bright behind: an engine, a lit cloud.
+        // A shadow under it
         draw->AddText(font, fontSize, {x + 1.5f * scale, y + 1.5f * scale}, IM_COL32(0, 0, 0, static_cast<int>(200 * alpha)), shown[i].c_str());
         draw->AddText(font, fontSize, {x, y}, colour, shown[i].c_str());
-        // The cursor, at the end of the line being typed, blinking.
+        // The cursor, at the end of the line being typed, blinking
         if (!typing && shown[i].size() < full[i].size() && !shown[i].empty())
         {
             typing = true;
@@ -119,13 +113,12 @@ void PredationGame::LoadCinematics()
 CinematicBindings PredationGame::CinematicBindingsNow() const
 {
     CinematicBindings bindings;
-    // The ship: itself, its hangar, its cockpit, its briefing room, its engines.
+    // The ship: itself, its hangar, its cockpit, its briefing room
     m_ship.Anchors(bindings.anchors);
-    // This player's own eyes, for a shot that begins or ends in them -- theirs even while the editor's camera has the
-    // picture.
+    // This player's own eyes, for a shot that begins or ends in them
     const glm::vec3 eye = m_cineEditor.IsOpen() ? m_player.View().eyePosition : m_renderEye;
     bindings.anchors["player"] = {eye, TurnFromDegrees({glm::degrees(m_lookPitch), glm::degrees(m_lookYaw), 0.0f})};
-    // Where this player fell (or stands), turned only the way they faced: a shot of them lying there.
+    // Where this player fell (or stands), turned only the way they faced
     bindings.anchors["fallen"] = {m_player.State().position, TurnFromDegrees({0.0f, glm::degrees(m_lookYaw), 0.0f})};
 
     if (!m_facility.Built())
@@ -133,10 +126,9 @@ CinematicBindings PredationGame::CinematicBindingsNow() const
         return bindings;
     }
     const SitePlan& site = m_facility.Plan();
-    // The pad, facing the way the shuttle's ramp does: into the site.
     bindings.anchors["pad"] = {site.ShuttleBase(), TurnFromDegrees({0.0f, glm::degrees(site.landingYaw), 0.0f})};
     bindings.anchors["site"] = {site.origin + glm::vec3(site.size * 0.5f, 0.0f, site.size * 0.5f), {}};
-    if (m_missionPlan.building >= 0) // (a terminal's building: a survey has none)
+    if (m_missionPlan.building >= 0) // A terminal's building
     {
         const FacilityLayout& building = site.buildings[static_cast<size_t>(m_missionPlan.building)];
         glm::vec2 lo;
@@ -147,19 +139,17 @@ CinematicBindings PredationGame::CinematicBindingsNow() const
         bindings.anchors["terminal"] = {m_missionPlan.terminal, glm::angleAxis(m_missionPlan.terminalYaw, glm::vec3(0.0f, 1.0f, 0.0f))};
         if (!building.exits.empty())
         {
-            // A few metres out from its first way in, facing it.
+            // A few metres out from its first way in, facing it
             const FacilityLayout::Exit& exit = building.exits.front();
             const glm::vec3 outside = FacilityMap::ExitOutside(building, exit, 6.0f);
             const glm::vec3 door = FacilityMap::ExitOutside(building, exit, 0.0f);
             const glm::vec3 in = door - outside;
             bindings.anchors["facility_entrance"] = {outside, TurnFromDegrees({0.0f, glm::degrees(std::atan2(in.x, -in.z)), 0.0f})};
-            // From just off the foot of the shuttle's ramp to the way in: the route a vehicle would take.
+            // From just off the foot of the shuttle's ramp to the way in
             const glm::vec3 ramp = site.ShuttleBase() + glm::vec3(std::sin(site.landingYaw), 0.0f, -std::cos(site.landingYaw)) * 8.0f;
             bindings.paths["pad_to_facility"] = {ramp, outside + (ramp - outside) * 0.5f, outside};
 
-            // Somewhere to see the building from, arriving: out from its way in, up high, with nothing between there and the
-            // door -- tried at a few angles, distances and heights, and the first clear one taken. A shot measured from here
-            // shows the place whatever else the site has put about it.
+            // Somewhere to see the building from, arriving
             const glm::vec3 out = glm::normalize(glm::vec3(outside.x - door.x, 0.0f, outside.z - door.z));
             const glm::vec3 target = door + glm::vec3(0.0f, 2.0f, 0.0f);
             const PhysicsWorld& physics = m_app->GetPhysics();
@@ -179,7 +169,7 @@ CinematicBindings PredationGame::CinematicBindingsNow() const
                         const glm::vec3 p = door + (turn * out) * distance + glm::vec3(0.0f, height, 0.0f);
                         const glm::vec3 to = target - p;
                         const float length = glm::length(to);
-                        // On the site, over open ground, and a clear line to the door.
+                        // On the site, over open ground, and a clear line to the door
                         const RayHit ground = physics.RayCastStatic(p, {0.0f, -1.0f, 0.0f}, height + 2.0f);
                         if (!m_facility.Contains(p) || !ground || ground.distance < height - 1.5f ||
                             physics.RayCastStatic(p, to / length, length - 2.0f).hit)
@@ -196,9 +186,9 @@ CinematicBindings PredationGame::CinematicBindingsNow() const
                                                                          glm::degrees(std::atan2(look.x, -look.z)), 0.0f})};
         }
     }
-    // Where the shuttle rests.
+    // Where the shuttle rests
     bindings.anchors["shuttle_home"] = m_facility.ShuttleHome();
-    // What a title card fills in.
+    // What a title card fills in
     const SiteStats stats = const_cast<PredationGame*>(this)->SiteStatsNow();
     bindings.words["site"] = stats.site;
     bindings.words["planet"] = stats.planet;
@@ -213,13 +203,12 @@ CinematicBindings PredationGame::CinematicBindingsNow() const
 
 PredationGame::SiteStats PredationGame::SiteStatsNow()
 {
-    // What the place being gone to or stood on is, as the shuttle's screen and the cinematics put it.
     SiteStats stats;
     const SiteTitle title = PlaceTitle();
     stats.site = title.site;
     stats.planet = title.planet;
     const uint32_t seed = m_facility.Seed();
-    // The hour there, by where its star stands over it -- the seed's own when it is not a place on a world.
+    // The hour there, by where its star stands over it
     std::string hour = TwoFigures(static_cast<int>((seed * 7u) % 24u)) + ":" + TwoFigures(static_cast<int>((seed * 13u) % 60u));
     const StarSystem* system = CurrentSystem();
     if (const Body* body = system != nullptr ? system->Find(m_campaign.body) : nullptr; body != nullptr && m_campaign.travel.region >= 0)
@@ -259,41 +248,38 @@ bool PredationGame::PlayCinematic(const std::string& name, float from, bool film
 
 void PredationGame::StartCinematic(const std::string& name, float from, bool film, bool own)
 {
-    // Started here or told of by the host, the same way: a client started only part of it -- the ship filmed taking off somewhere
-    // else, no outpost round it, its gear and stair as they were (you, 2026-11-29: the launch in a void for the others; FIX 762).
+    // Started here or told of by the host, the same way
     const auto found = m_cinematics.find(name);
     if (found == m_cinematics.end())
     {
         return;
     }
-    // One taking over from another finds everything where it rests, not where the last left it.
+    // One taking over from another finds everything where it rests
     ParkVehicles();
-    // And, filmed, nothing is left open over it: the pause menu, the map, the briefing, the inventory.
+    // Filmed, nothing is left open over it
     m_cineFilm = film;
     if (film)
     {
         CloseOverlays();
     }
-    // Taking off, the ship starts on its gear with its stair out; setting down, it comes in with both up.
+    // Taking off, the ship starts on its gear with its stair out
     m_stageGear = name == "ship_takeoff";
     m_stageStair = name == "ship_takeoff";
-    // (Taking off it is on the ground still, whatever a client has been told of its leaving already.)
     const bool standing = ShipLanded() || name == "ship_takeoff";
     m_ship.SetGear(standing, m_stageGear);
     m_ship.SetStair(standing, m_stageStair);
-    // Going down into a world out of orbit: then onto its field. (The host's to go on to: it says so.)
+    // Going down into a world out of orbit
     if (name == "ship_entry" && own)
     {
         m_cineAfter = "ship_land";
     }
-    // A new launch chooses its own heading in (DiveApproach).
+    // A new launch chooses its own heading in (DiveApproach)
     if (name == "ship_launch")
     {
         m_diveApproach = 0.0f;
         m_diveApproachSet = false;
     }
-    // The shuttle flies with its ramp up (it could not set out otherwise); left behind on a site with nobody to shut it, it shuts
-    // as it goes. (On every machine alike: each plays the same film.)
+    // The shuttle flies with its ramp up
     if (name == "ship_launch" || name == "surface_insertion" || name == "surface_extraction" || name == "ship_docking" || name == "ship_return_empty")
     {
         const int which = name == "ship_launch" || name == "ship_docking" || name == "ship_return_empty" ? 0 : 1;
@@ -305,7 +291,7 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
     {
         m_shuttleDoors[1].shut = true;
     }
-    // Taking off and setting down are filmed where the ship stands, on the outpost itself (SetStageAtShip).
+    // Taking off and setting down are filmed where the ship stands
     m_ship.SetStageAtShip(name == "ship_takeoff" || name == "ship_land");
     m_ship.SnapStage();
     m_cine.Play(found->second, CinematicBindingsNow(), m_scene, m_app->GetMeshes(), *this, from);
@@ -318,14 +304,13 @@ void PredationGame::StopCinematic(bool handBack)
     {
         return;
     }
-    // (Only one that had the picture has it to hand back, or a black to come up out of.)
+    // Only one that had the picture has it to hand back
     if (handBack && m_cineFilm)
     {
         m_cineHandBackFrom = m_cine.Picture();
         m_cineHandBackTotal = std::max(m_cine.Playing().blendOut, 0.0f);
         m_cineHandBack = m_cineHandBackTotal;
     }
-    // Ending in black, the picture comes back up out of it rather than appearing all at once.
     if (m_cineFilm && m_cine.Sampler().Fade(m_cine.Time()) > 0.5f)
     {
         m_cineFadeIn = 1.0f;
@@ -334,7 +319,7 @@ void PredationGame::StopCinematic(bool handBack)
     m_cineHolds = false;
     m_cineFilm = false;
     ParkVehicles();
-    // Stopped here, stopped everywhere: one skipped on the host otherwise went on playing for everybody else.
+    // Stopped here, stopped everywhere
     if (m_sessionMode == SessionMode::Host)
     {
         WorldEventMessage event;
@@ -381,7 +366,7 @@ void PredationGame::ParkVehicles()
 
 bool PredationGame::CinematicHoldsPlayers() const
 {
-    // Editing one, nobody moves: the keys are the editor's.
+    // Editing one, nobody moves
     return m_cineHolds || m_cineEditor.IsOpen();
 }
 
@@ -392,12 +377,10 @@ bool PredationGame::CinematicHoldsWorld() const
 
 void PredationGame::AttachVehicleLamps()
 {
-    // Put up again only when the site's lights were: the same lamps are moved to where their vehicles now rest.
     if (m_vehicleLampsOf != m_levelLights.Generation() || m_vehicleLamps.empty())
     {
         m_vehicleLamps.clear();
-        // The shuttle's cabin lamp is the site's own; its landing lights are these. All of them go with it while a cinematic
-        // flies it in -- the cabin lamp would hang over the pad, lit, with nothing round it.
+        // The shuttle's cabin lamp is the site's own
         if (m_facility.Shuttle().Built())
         {
             if (m_facility.ShuttleLamp() >= 0)
@@ -423,7 +406,6 @@ void PredationGame::AttachVehicleLamps()
 
 void PredationGame::UpdateVehicleLamps()
 {
-    // The ship's shuttle's cabin lamp, moved only once the shuttle has: a lamp that has been moved keeps no shadow.
     if (m_ship.Built() && m_ship.ShuttleLamp() >= 0 && static_cast<size_t>(m_ship.ShuttleLamp()) < m_levelLights.Count())
     {
         CinePose cabin;
@@ -446,7 +428,6 @@ void PredationGame::UpdateVehicleLamps()
         {
             if (lamp.socket == "lamp")
             {
-                // The cabin lamp, kept to the cabin by its box wherever the cabin now is -- moved only once it has.
                 if (static_cast<size_t>(lamp.light) < m_levelLights.Count() &&
                     glm::distance(at.position, m_levelLights.Lights()[static_cast<size_t>(lamp.light)].position) > 0.01f &&
                     glm::distance(at.position - glm::vec3(0.0f, 0.12f, 0.0f), m_levelLights.Lights()[static_cast<size_t>(lamp.light)].position) > 0.01f)
@@ -467,12 +448,8 @@ void PredationGame::UpdateVehicleLamps()
 void PredationGame::UpdateCinematic(float dt)
 {
     m_cineFadeIn = std::max(m_cineFadeIn - dt / 1.2f, 0.0f);
-    // (Joined: waiting no longer than it said, then fading up.)
     m_joinVeil = m_joinVeil < 0.0f ? std::min(m_joinVeil + dt, 0.0f) : std::max(m_joinVeil - dt / 0.8f, 0.0f);
-    // Nobody's body -- nor what is in their hands -- is in a filmed cinematic's picture: they are aboard, whether or not it holds
-    // them. But those sitting in the shuttle's seats: they ride in it, there to be seen, their own legs in front of them.
-    // (Nor anybody in the shuttle itself, seated or not: a body went missing at the landing, its cinematic still running.)
-    // In the game nobody is hidden: one is not filmed, and everybody is where they are.
+    // Nobody's body
     const auto inShuttle = [&](const glm::vec3& at)
     { return (m_facility.Shuttle().Built() && m_facility.Shuttle().Within(at, 0.3f)) || (m_ship.Shuttle().Built() && m_ship.Shuttle().Within(at, 0.3f)); };
     const auto hidden = [&](uint8_t id)
@@ -481,8 +458,7 @@ void PredationGame::UpdateCinematic(float dt)
         {
             return false;
         }
-        // (Nor anybody dead: their body lies where they fell, and a cinematic filming that place -- everybody lost, site_lost -- is
-        // filming it. Hidden, the body went missing from every planet the crew was lost on.)
+        // Nor anybody dead
         if (id == LocalPlayerId())
         {
             return m_player.State().alive && !inShuttle(m_player.State().position);
@@ -521,14 +497,14 @@ void PredationGame::UpdateCinematic(float dt)
         m_cineGoTo.reset();
         GoToMap(map);
         m_dockingReturn = false;
-        // And what is seen of getting there.
+        // What is seen of getting there
         if (!m_cineThen.empty())
         {
             const std::string next = m_cineThen;
             m_cineThen.clear();
             if (HasCinematic(next))
             {
-                // (The shuttle home without anybody is watched, from the ship: nobody is in it to see it from a seat.)
+                // The shuttle home without anybody is watched, from the ship
                 PlayCinematic(next, 0.0f, next == "ship_return_empty");
             }
         }
@@ -538,7 +514,6 @@ void PredationGame::UpdateCinematic(float dt)
         }
     }
     UpdateVehicleLamps();
-    // Its sounds, each kept at what made it, wherever that has flown to.
     {
         AudioEngine& audio = m_app->GetAudio();
         const CinematicSampler sampler = m_cine.Sampler();
@@ -557,7 +532,7 @@ void PredationGame::UpdateCinematic(float dt)
             ++i;
         }
     }
-    // (Only filmed does it stop the players and the world: in the game they go on, and it happens round them.)
+    // Only filmed does it stop the players and the world
     m_cineHolds = m_cineFilm && m_cine.Playing().pausesGameplay;
     if (m_cine.GetState() == CinematicPlayer::State::Finished)
     {
@@ -575,7 +550,6 @@ void PredationGame::UpdateCinematic(float dt)
                 m_cineAfter.clear();
                 if (HasCinematic(next))
                 {
-                    // (The ship's setting down, waited for: filmed, as it is.)
                     PlayCinematic(next, 0.0f, next == "ship_land" || next == "ship_takeoff" || next == "ship_entry");
                 }
             }
@@ -587,7 +561,7 @@ bool PredationGame::CinematicCamera(glm::mat4& view, glm::vec3& eye, float dt, f
 {
     m_cineFov = 0.0f;
     m_cineFar = 0.0f;
-    // Editing, looking round freely.
+    // Editing, looking round freely
     if (m_cineEditor.IsOpen() && (!m_cineEditor.ThroughCinematic() || !m_cine.Active()))
     {
         const FlyCamera& free = m_cineEditor.View();
@@ -605,9 +579,7 @@ bool PredationGame::CinematicCamera(glm::mat4& view, glm::vec3& eye, float dt, f
         if (shake > 0.0f)
         {
             const glm::vec3 jolt = Shaking(m_cine.Time(), sampler.ShakeSpeed(m_cine.Time())) * shake;
-            // Only a jolt of where the camera is, never a turn: the camera rides the ship, so what is near it shakes and the
-            // sky -- far off through the bay doors or the windows -- holds still. Any turn at all, and at a shake's speed the
-            // whole sky juddered.
+            // Only a jolt of where the camera is, never a turn
             picture.position += picture.rotation * (jolt * 0.035f);
         }
         view = ViewOf(picture);
@@ -616,14 +588,14 @@ bool PredationGame::CinematicCamera(glm::mat4& view, glm::vec3& eye, float dt, f
         m_cineFar = kCinematicFar;
         return true;
     }
-    // Eyes somewhere else altogether -- taken aboard the ship as it ended -- are cut to, not swept across the world to.
+    // Eyes somewhere else altogether
     if (m_cineHandBack > 0.0f && glm::distance(m_cineHandBackFrom.position, CameraOf(view, gameplayFov).position) > 40.0f)
     {
         m_cineHandBack = 0.0f;
     }
     if (m_cineHandBack > 0.0f)
     {
-        // From the last picture back to the player's eyes, which have been where they are all along.
+        // From the last picture back to the player's eyes
         m_cineHandBack = std::max(m_cineHandBack - dt, 0.0f);
         Ease ease;
         const float t = ease.Apply(1.0f - m_cineHandBack / std::max(m_cineHandBackTotal, 1.0e-3f));
@@ -637,12 +609,11 @@ bool PredationGame::CinematicCamera(glm::mat4& view, glm::vec3& eye, float dt, f
     return false;
 }
 
-// --- What happens in one -------------------------------------------------------------------------------
+// What happens in one
 
 namespace
 {
-
-// The vehicles a cinematic can bind to by name.
+// The vehicles a cinematic can bind to by name
 VehicleProp* Bound(const std::string& bind, SiteMap& site, MissionProps& props, ShipMap& ship)
 {
     if (bind == "ship_shuttle")
@@ -685,7 +656,7 @@ void PredationGame::CineMoveBound(const std::string& bind, const CinePose& pose)
 {
     if (VehicleProp* vehicle = Bound(bind, m_facility, m_missionProps, m_ship))
     {
-        // Coming in to a site, on the heading it dived on (DiveApproach): its way in turned about the pad.
+        // Coming in to a site, on the heading it dived on (DiveApproach)
         if (bind == "site_shuttle" && m_cine.Active() && m_cine.Playing().name == "surface_insertion" && m_diveApproach != 0.0f && m_facility.Built())
         {
             const glm::vec3 pad = m_facility.Plan().ShuttleBase();
@@ -709,7 +680,7 @@ void PredationGame::CineSound(const SoundEvent& sound, const glm::vec3* at)
 {
     if (at != nullptr && !sound.music)
     {
-        // Kept at what made it while it sounds (UpdateCinematic).
+        // Kept at what made it while it sounds (UpdateCinematic)
         if (const VoiceId voice = PlayNamed(sound.sound, *at, sound.volume, 1.0f, true); voice != kInvalidVoice && !sound.at.empty())
         {
             m_cineVoices.push_back({voice, sound.at});
@@ -738,8 +709,6 @@ void PredationGame::CineMarker(const pred::Marker& marker)
     }
     else if (marker.name == "say")
     {
-        // "arrival" is whichever arrival there is: with a map or without one. (In a campaign the ship coming into orbit says so
-        // itself, filmed or not: ArriveAtBody.)
         if (m_campaignOpen && marker.value == "orbit")
         {
             return;
@@ -748,11 +717,11 @@ void PredationGame::CineMarker(const pred::Marker& marker)
     }
     else if (marker.name == "go_to_ship")
     {
-        // Everybody back aboard, for the debrief: the host takes them, and the result is up from now.
+        // Everybody back aboard, for the debrief
         m_missionOverFor = 0.0f;
         if (IsAuthority() && m_screen == Screen::Playing && m_map == MapChoice::Facility)
         {
-            // The ones who made it aboard come back in the shuttle; the rest are waiting in the briefing room.
+            // The ones who made it aboard come back in the shuttle
             m_cineGoTo = MapChoice::Ship;
             m_cineThen = "ship_docking";
             m_dockingReturn = true;
@@ -760,7 +729,7 @@ void PredationGame::CineMarker(const pred::Marker& marker)
     }
     else if (marker.name == "lost_to_ship")
     {
-        // Everybody lost down there (site_lost): the shuttle comes home without them; they are waiting in the briefing room.
+        // Everybody lost down there (site_lost)
         if (IsAuthority() && m_screen == Screen::Playing && m_map == MapChoice::Facility)
         {
             m_cineGoTo = MapChoice::Ship;
@@ -769,14 +738,14 @@ void PredationGame::CineMarker(const pred::Marker& marker)
     }
     else if (marker.name == "docked")
     {
-        // Back aboard: the result is up from now, when everybody can see it.
+        // Back aboard
         m_missionOverFor = 0.0f;
         m_missionDocked = true;
-        m_shipReady = false; // (that site done with: nobody still sitting sets it out again)
+        m_shipReady = false;
     }
     else if (marker.name == "bay")
     {
-        // The shuttle bay sealed and pumped (ShipMap::SealBay): "seal", "out <seconds>", "in <seconds>", or "empty".
+        // The shuttle bay sealed and pumped (ShipMap::SealBay)
         const std::string what = marker.value.substr(0, marker.value.find(' '));
         const size_t space = marker.value.find(' ');
         const float seconds = space != std::string::npos ? std::strtof(marker.value.c_str() + space + 1, nullptr) : 5.0f;
@@ -795,18 +764,16 @@ void PredationGame::CineMarker(const pred::Marker& marker)
     }
     else if (marker.name == "gear")
     {
-        // The ship's landing gear, up or down, in a cinematic of taking off or setting down.
         m_stageGear = marker.value == "down";
     }
     else if (marker.name == "stair")
     {
-        // And its boarding stair, in or out.
+        // Its boarding stair, in or out
         m_stageStair = marker.value == "down";
     }
     else if (marker.name == "arrive")
     {
-        // The burn is over: the ship is over the site's planet, and the shuttle is waiting. (In a campaign the ship is already in
-        // orbit, filmed coming into it: ArriveAtBody.)
+        // The burn is over
         if (!m_campaignOpen)
         {
             ArriveOverSite();
@@ -814,7 +781,7 @@ void PredationGame::CineMarker(const pred::Marker& marker)
     }
     else if (marker.name == "go_to_site")
     {
-        // The shuttle has dropped out of the hangar: everybody is on their way down.
+        // The shuttle has dropped out of the hangar
         m_shipReady = false;
         if (IsAuthority() && m_screen == Screen::Playing && m_map == MapChoice::Ship)
         {
@@ -826,16 +793,13 @@ void PredationGame::CineMarker(const pred::Marker& marker)
 
 void PredationGame::UpdatePlasma(float dt)
 {
-    // The heat of going into the air (or punching up out of it): the air in front of the craft burning, seen out of its windows --
-    // drawn over the picture where it looks out past the cabin (PostProcess: fs_post_final), tongues of it streaming out from the
-    // way it flies, brightest under it, a haze the world is seen through between them -- and lighting the cabin through the windows.
-    // Only into air: a world without any has nothing to burn.
+    // The heat of going into the air
     float heat = m_cine.Active() ? m_cine.Sampler().Heat(m_cine.Time()) : 0.0f;
     const StarSystem* system = CurrentSystem();
     const Body* world = system != nullptr ? system->Find(m_campaign.body) : nullptr;
     heat *= world != nullptr ? std::clamp((world->air - 0.015f) * 6.0f, 0.0f, 1.0f) : 1.0f;
     VehicleProp& shuttle = m_map == MapChoice::Facility ? m_facility.Shuttle() : m_ship.Shuttle();
-    // (Or the ship itself, going down into the world out of its orbit: ship_entry -- seen from outside, its hull lit from below.)
+    // Or the ship itself, going down into the world out of its orbit
     const bool shipEntry = m_cine.Active() && m_cine.Playing().name == "ship_entry" && m_map == MapChoice::Ship && m_ship.StageHull().Built();
     const Transform* riser = heat > 0.001f && !shipEntry && shuttle.Built() ? m_scene.GetTransform(shuttle.Part("seat_riser")) : nullptr;
     m_plasmaClock += dt;
@@ -843,8 +807,8 @@ void PredationGame::UpdatePlasma(float dt)
     if (riser != nullptr)
     {
         const glm::vec3 root = riser->position - riser->rotation * glm::vec3(0.0f, 0.875f, -3.3f);
-        m_plasmaGlowAt = root + riser->rotation * glm::vec3(0.0f, 1.7f, -5.0f); // (behind the windscreen, inside)
-        // The way it flies -- nose a little down, going in belly first -- for the burning air to stream out from.
+        m_plasmaGlowAt = root + riser->rotation * glm::vec3(0.0f, 1.7f, -5.0f); // Behind the windscreen, inside
+        // The way it flies
         m_plasmaFlying = riser->rotation * glm::normalize(glm::vec3(0.0f, -0.35f, -1.0f));
         m_plasmaHeat = heat;
     }
@@ -862,13 +826,11 @@ void PredationGame::UpdatePlasma(float dt)
 
 void PredationGame::CineParticle(const ParticleEvent& particle, const glm::vec3& at)
 {
-    // By the kind of effect: an engine's exhaust -- hot, fast, down and back -- grit blown off the ground under a ship's lift jets,
-    // or snow thrown up off the ground.
+    // By the kind of effect
     const bool exhaust = particle.effect.find("exhaust") != std::string::npos || particle.effect.find("thrust") != std::string::npos;
     const int bursts = std::max(1, static_cast<int>(particle.duration * 4.0f));
     if (particle.effect.find("dust") != std::string::npos)
     {
-        // Out every way along the ground under it, more the nearer it is (nothing from twenty metres up). (One a jet.)
         constexpr float kReach = 20.0f;
         const RayHit ground = m_app->GetPhysics().RayCastStatic(at, {0.0f, -1.0f, 0.0f}, kReach);
         if (!ground)
@@ -913,7 +875,7 @@ void PredationGame::Burst(const glm::vec3& at, const glm::vec3& direction, int c
 
 void PredationGame::CineLight(const std::string& light, float intensity)
 {
-    // The ship's engines, burning; the cabin lamps of what a cinematic brings with it are its models' own glow for now.
+    // The ship's engines, burning
     if (light == "ship_engines")
     {
         m_ship.SetEngines(m_scene, intensity);
@@ -924,11 +886,11 @@ void PredationGame::CineLight(const std::string& light, float intensity)
     }
 }
 
-// --- Over the picture ---------------------------------------------------------------------------------
+// Over the picture
 
 void PredationGame::DrawCinematicOverlay()
 {
-    // Over the picture and the HUD, under the developer's windows.
+    // Over the picture and the HUD, under the developer's windows
     OverlayLayer layer("##cinematic");
     if (m_cineFadeIn > 0.0f && !m_cine.Active())
     {
@@ -948,11 +910,11 @@ void PredationGame::DrawCinematicOverlay()
             layer.Draw()->AddText({view->Pos.x + (view->Size.x - wide.x) * 0.5f, view->Pos.y + view->Size.y * 0.5f}, IM_COL32(200, 200, 200, 220), text);
         }
     }
-    // A place's card (ShowPlaceCard): its name typed out over the player's own view, there a few seconds.
+    // A place's card (ShowPlaceCard)
     if (!m_placeCard.empty() && m_screen == Screen::Playing)
     {
         constexpr float kShown = 6.6f;
-        constexpr float kTyped = 28.0f; // letters a second, a short pause between lines (as a cinematic's: CinematicSampler::Text)
+        constexpr float kTyped = 28.0f;
         m_placeCardAge += ImGui::GetIO().DeltaTime;
         if (m_placeCardAge >= kShown)
         {
@@ -977,7 +939,6 @@ void PredationGame::DrawCinematicOverlay()
         return;
     }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    // Where the picture is: the screen, or the editor's preview of it, and how much smaller that is.
     ImVec2 min = viewport->Pos;
     ImVec2 max{viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y};
     glm::vec2 previewMin;
@@ -997,7 +958,7 @@ void PredationGame::DrawCinematicOverlay()
     const CinematicSampler sampler = m_cine.Sampler();
     const float time = m_cine.Time();
 
-    // Words: a title card typed out low on the left like a terminal's, a caption across the bottom.
+    // Words: a title card typed out low on the left like a terminal's
     for (const TextItem& item : m_cine.Playing().texts)
     {
         if (time < item.time || time > item.time + item.duration)
@@ -1029,7 +990,7 @@ void PredationGame::DrawCinematicOverlay()
         TitleCard(draw, min, max, scale, full, shown, alpha, time);
     }
 
-    // Black over all of it last -- filmed. In the game the picture is the player's own, and never goes black.
+    // Black over all of it last
     const float fade = m_cineFilm ? sampler.Fade(time) : 0.0f;
     if (fade > 0.001f)
     {
@@ -1140,8 +1101,7 @@ void PredationGame::DrawCinematicPaths(DebugDraw& draw)
     const Cinematic& cinematic = m_cine.Playing();
     const CinematicSampler sampler = m_cine.Sampler();
     const float step = std::max(cinematic.duration / 160.0f, 0.05f);
-    // Every camera's path, and where it is now; the one in the shot brighter, the one selected in the editor brightest,
-    // with its keys and the edges of what it sees.
+    // Every camera's path, and where it is now
     std::string shot;
     m_cine.Picture(&shot);
     const std::string selected = m_cineEditor.IsOpen() ? m_cineEditor.SelectedCamera(cinematic) : std::string();
@@ -1165,7 +1125,7 @@ void PredationGame::DrawCinematicPaths(DebugDraw& draw)
             {
                 draw.Sphere(sampler.Camera(camera, key.time).position, 0.25f, Color::kYellow);
             }
-            // What it sees, four metres out, at the picture's shape.
+            // What it sees, four metres out, at the picture's shape
             const float half = std::tan(glm::radians(state.fov) * 0.5f) * 4.0f;
             const float aspect = static_cast<float>(std::max<int>(m_app->GetRenderer().Width(), 1)) /
                                  static_cast<float>(std::max<int>(m_app->GetRenderer().Height(), 1));
@@ -1182,7 +1142,7 @@ void PredationGame::DrawCinematicPaths(DebugDraw& draw)
             }
         }
     }
-    // Every actor's, and the paths the game supplied.
+    // Every actor's, and the paths the game supplied
     for (const ActorDef& actor : cinematic.actors)
     {
         glm::vec3 last = sampler.Actor(actor.name, 0.0f).position;
@@ -1208,7 +1168,7 @@ void PredationGame::DrawCinematicPaths(DebugDraw& draw)
     }
 }
 
-// --- The editor --------------------------------------------------------------------------------------
+// The editor
 
 void PredationGame::PlayForEditing(const Cinematic& cinematic, float from)
 {
@@ -1258,7 +1218,7 @@ CinematicEditor::Context PredationGame::CinematicEditorContext()
         }
         else if (!def->model.empty())
         {
-            // Read once, then remembered.
+            // Read once, then remembered
             const auto known = m_cineClipNames.find(def->model);
             if (known != m_cineClipNames.end())
             {
@@ -1294,7 +1254,6 @@ void PredationGame::OpenCinematicEditor(const std::string& name)
         m_app->GetConsole().PrintError("The cinematic editor works in the world: be somewhere first.");
         return;
     }
-    // The one named, or the one playing, from where it has got to; with neither, the editor asks which.
     const std::string which = !name.empty() ? name : m_cine.Active() ? m_cine.Playing().name : std::string();
     if (!which.empty())
     {
@@ -1308,7 +1267,6 @@ void PredationGame::OpenCinematicEditor(const std::string& name)
         PlayForEditing(found->second, from);
         m_cine.SetPaused(true);
     }
-    // The free camera starts where the eyes are.
     FlyCamera& view = m_cineEditor.View();
     view.position = m_renderEye;
     view.yaw = m_lookYaw;
@@ -1355,8 +1313,7 @@ void PredationGame::UpdateCinematicEditor(float dt)
         CloseCinematicEditor();
         return;
     }
-    // As in the model editor: the pointer is free, and holding the right button over the picture takes it to look round
-    // -- taking the view out of the cinematic's camera into a free one where it was.
+    // As in the model editor
     const bool wantLook = input.IsMouseDown(MouseButton::Right) && (m_cineEditorLooking || !m_app->IsUiCapturingMouse());
     if (wantLook != m_cineEditorLooking)
     {
@@ -1377,7 +1334,7 @@ void PredationGame::UpdateCinematicEditor(float dt)
         view.pitch = std::clamp(view.pitch - delta.y * sensitivity, glm::radians(-89.0f), glm::radians(89.0f));
     }
     m_discardNextMouseDelta = false;
-    // Flying: WASD, Q and E down and up, Shift faster. Not while typing, and not with Ctrl, which is the editor's.
+    // Flying: WASD, Q and E down and up, Shift faster
     if (!m_cineEditor.ThroughCinematic() && !io.WantTextInput && !io.KeyCtrl)
     {
         const float speed = 12.0f * (io.KeyShift ? 5.0f : 1.0f) * (io.KeyAlt ? 0.2f : 1.0f);
@@ -1397,7 +1354,7 @@ void PredationGame::DrawCinematicEditor()
     }
     CinematicEditor::Context context = CinematicEditorContext();
     m_cineEditor.Draw(context);
-    // Black round the preview, under the windows.
+    // Black round the preview, under the windows
     glm::vec2 min;
     glm::vec2 max;
     if (m_cineEditor.Preview(min, max))
@@ -1415,7 +1372,7 @@ void PredationGame::DrawCinematicEditor()
     }
 }
 
-// --- Commands --------------------------------------------------------------------------------------
+// Commands
 
 void PredationGame::RegisterCinematicCommands()
 {
@@ -1431,8 +1388,7 @@ void PredationGame::RegisterCinematicCommands()
                                 }
                             });
 #if PRED_DEV_TOOLS
-    // Nobody playing the game can skip, pause, hurry or start a cinematic: these are for making them, in a development
-    // build. In the game one plays to its end, the same for everybody.
+    // Nobody playing the game can skip, pause, hurry or start a cinematic
     console.RegisterCommand("cine_play", "Play a cinematic: cine_play <name> [from seconds]", [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 2)
@@ -1453,7 +1409,7 @@ void PredationGame::RegisterCinematicCommands()
                             {
                                 if (m_cine.Active())
                                 {
-                                    // Everything it would have made happen on the way still happens: a skipped insertion still lands.
+                                    // Everything it would have made happen on the way still happens
                                     const float end = m_cine.Playing().duration;
                                     m_cine.SetPaused(false);
                                     m_cine.Update(end - m_cine.Time() + 1.0e-3f, m_scene, *this);

@@ -12,17 +12,14 @@
 
 namespace pred
 {
-
 namespace
 {
-
 int Pick(SeededRandom& random, int count)
 {
     return std::min(static_cast<int>(random.Unit() * static_cast<float>(count)), count - 1);
 }
 
-// The colours that suit a kind of world: the ash and embers of a volcanic one, the sand and ochre of a desert, the blue-black of
-// the deep on an ocean world. A world not here takes any.
+// The colours that suit a kind of world
 std::vector<ColourFamily> FamiliesFor(const std::string& biome)
 {
     using F = ColourFamily;
@@ -96,8 +93,7 @@ const char* SitePresenceName(SiteFauna::Presence presence)
 
 uint32_t SiteFauna::SeedOf(int one) const
 {
-    // The same kind -- colours, size, body -- and most often the same animal over again, each a little bigger or smaller and
-    // marked its own way (CreatureSeed::Variant); one group in five a mixed one, each its own body.
+    // The same kind
     const auto mixedHash = [&](uint32_t salt)
     {
         uint32_t h = seed * 2654435761u + salt * 40503u + 0x6A09E667u;
@@ -116,16 +112,14 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
     SiteFauna fauna;
     fauna.seed = seed;
     SeededRandom random((static_cast<uint64_t>(seed) << 17) ^ 0xFA0A5u);
-    // Often nothing: a place is as likely as not to be empty near home, more often occupied the further out it is. (Where it is, it
-    // matters: it lives there, or came through.)
+    // Often nothing
     const float occupied = wanted.work ? std::clamp(0.85f + 0.12f * farOut, 0.0f, 0.97f) : std::clamp(0.4f + 0.35f * farOut, 0.0f, 0.85f);
     const bool here = random.Unit() < occupied;
     fauna.presence = random.Unit() < 0.75f ? Presence::Lives : Presence::Passing;
     fauna.danger = std::clamp((farOut - 0.15f) / 0.75f, 0.0f, 1.0f);
-    // A giant: on the sea's floor most of the time, a leviathan; on land, now and then, a strider -- and then nothing else.
+    // A giant: on the sea's floor most of the time, a leviathan
     {
         const float giantDraw = random.Unit();
-        // (Never in the home system -- the start of a campaign, how far out it is under a quarter: you, 2026-11-15.)
         const float chance = farOut < 0.25f ? 0.0f : site.submerged ? 0.75f : std::clamp(0.06f + 0.12f * farOut, 0.0f, 0.2f);
         fauna.giant = wanted.giant >= 0 ? wanted.giant > 0 : giantDraw < chance;
         if (fauna.giant)
@@ -154,22 +148,19 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
         return fauna;
     }
 
-    // Its kind: colours for its world, a kind of body, a size -- small ones in a group (into the vents), a big one alone and never in
-    // a building (it would not get through its doors).
+    // Its kind: colours for its world, a kind of body, a size
     const std::vector<ColourFamily> families = FamiliesFor(biome);
     fauna.family = families[static_cast<size_t>(Pick(random, static_cast<int>(families.size())))];
     fauna.plan = static_cast<BodyPlan>(Pick(random, static_cast<int>(BodyPlan::Count)));
     const float size = random.Unit();
-    // (The big ones rarer near home: one in twelve there, one in five out at the far reaches.)
+    // The big ones rarer near home
     const float bigFrom = 0.92f - 0.12f * fauna.danger;
     fauna.size = size < 0.12f ? CreatureSize::Tiny : size < 0.3f ? CreatureSize::Small : size < bigFrom ? CreatureSize::Usual : CreatureSize::Big;
     if (wanted.size > 0)
     {
         fauna.size = static_cast<CreatureSize>(std::clamp(wanted.size, 1, 4));
     }
-    // (Usually one; a group only of the smaller ones -- you, 2026-11-17.)
     const float grouped = random.Unit();
-    // (A swarm of the tiny ones now and then: six to nine together, through the vents -- Phase 7.)
     fauna.count = fauna.size == CreatureSize::Tiny    ? (grouped < 0.3f ? 6 + Pick(random, 4) : grouped < 0.65f ? 3 + Pick(random, 2) : 1)
                   : fauna.size == CreatureSize::Small ? (grouped < 0.4f ? 2 + Pick(random, 2) : 1)
                                                       : 1;
@@ -180,8 +171,6 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
         return fauna;
     }
 
-    // Its lair: a cave's chamber where the site has one, as often as not; else the dark room far from a building's way in; else out
-    // on the land, somewhere off the beaten track. A big one in a cave or outside only.
     const bool big = fauna.size == CreatureSize::Big;
     std::vector<int> rooms;
     for (size_t b = 0; b < site.buildings.size(); ++b)
@@ -193,7 +182,7 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
     }
     const bool caves = !site.caves.empty() && !site.caves.front().chambers.empty();
     float where = random.Unit();
-    // (Or where a test asks: a building's lair, a cave's, or one outside.)
+    // Or where a test asks
     if (wanted.lair == static_cast<int>(Lair::Building) && !rooms.empty())
     {
         where = 1.0f;
@@ -207,7 +196,7 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
         fauna.lair = Lair::Cave;
         fauna.lairCave = Pick(random, static_cast<int>(site.caves.size()));
         const SitePlan::Cave& cave = site.caves[static_cast<size_t>(fauna.lairCave)];
-        // Its deepest chamber: the furthest from the way in.
+        // Its deepest chamber
         float furthest = -1.0f;
         for (const glm::vec4& chamber : cave.chambers)
         {
@@ -219,7 +208,7 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
             }
         }
         fauna.lairAt.y = cave.FloorUnder(fauna.lairAt);
-        // Under its water, a flooded cave's: nothing that breathes lives down there (yet).
+        // Under its water, a flooded cave's
         if (fauna.lairAt.y < cave.water)
         {
             fauna.lair = Lair::None;
@@ -235,7 +224,7 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
     }
     if (fauna.lair == Lair::None)
     {
-        // Out on the land: well away from where the shuttle sets down, towards an edge of the site.
+        // Out on the land
         fauna.lair = Lair::Outside;
         const glm::vec3 middle = site.origin + glm::vec3(site.size * 0.5f, 0.0f, site.size * 0.5f);
         for (int attempt = 0; attempt < 12; ++attempt)
@@ -250,7 +239,7 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
             }
         }
     }
-    // It was here first: as often as not asleep in its lair when the crew lands, now and then at a kill near it, otherwise about.
+    // It was here first
     const float doing = random.Unit();
     fauna.doing = doing < 0.45f ? Doing::Sleeping : doing < 0.62f ? Doing::Feeding : Doing::Prowling;
     if (wanted.doing >= 0)

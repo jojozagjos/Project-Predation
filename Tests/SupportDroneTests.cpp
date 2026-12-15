@@ -14,12 +14,10 @@
 
 using namespace pred;
 
-// The drone a dead player drives: a thing on the floor with tracks, which goes where it is driven, can be
-// knocked over, gets itself back up, and shuts down for a while when it is hurt enough.
+// The drone a dead player drives
 
 namespace
 {
-
 struct Floor
 {
     PhysicsWorld physics;
@@ -65,13 +63,13 @@ TEST_CASE("A support drone settles on its tracks and drives where its driver loo
     REQUIRE(drone.Active());
     floor.Run(drone, {}, 1.0f);
     CHECK(Upright(drone));
-    // Resting on the floor: its middle half its height up, and its camera about knee high.
+    // Resting on the floor
     CHECK(drone.Position().y > 0.05f);
     CHECK(drone.Position().y < 0.15f);
     CHECK(drone.Eye().y > 0.3f);
     CHECK(drone.Eye().y < 0.55f);
 
-    // Looking a quarter turn right and pushed forward, it turns and goes that way (+X).
+    // Looking a quarter turn right and pushed forward
     SupportDrone::Controls controls;
     controls.move = {0.0f, 1.0f};
     controls.lookYaw = glm::half_pi<float>();
@@ -82,17 +80,16 @@ TEST_CASE("A support drone settles on its tracks and drives where its driver loo
     CHECK(moved.x > 3.5f);
     CHECK(std::abs(moved.z) < 1.0f);
     CHECK(Upright(drone));
-    // Its camera looks where its driver does, whichever way the chassis happens to be pointing.
     CHECK(drone.LookDirection().x > 0.95f);
 
-    // Pulled back, it reverses rather than turning round.
+    // Pulled back, it reverses
     controls.move = {0.0f, -1.0f};
     const glm::vec3 before = drone.Position();
     floor.Run(drone, controls, 1.5f);
     CHECK(drone.Position().x < before.x - 1.5f);
     CHECK(drone.LookDirection().x > 0.95f);
 
-    // Let go, it stops.
+    // Let go, it stops
     floor.Run(drone, {}, 0.2f);
     const glm::vec3 stopped = drone.Position();
     SupportDrone::Controls idle;
@@ -104,7 +101,7 @@ TEST_CASE("A support drone settles on its tracks and drives where its driver loo
 TEST_CASE("A support drone driven at a ledge stops at it, and hops up onto it", "[drone]")
 {
     Floor floor;
-    // Knee high to a person, a little over twice the drone's own height, a metre in front of it.
+    // Knee high to a person, a little over twice the drone's own height
     Transform ledge;
     ledge.position = {0.0f, 0.2f, -2.5f};
     floor.physics.CreateBox({2.0f, 0.2f, 1.5f}, ledge, BodyMotion::Static);
@@ -119,7 +116,7 @@ TEST_CASE("A support drone driven at a ledge stops at it, and hops up onto it", 
     CHECK(drone.Position().z > -1.0f);
     CHECK(drone.Position().y < 0.2f);
 
-    // Up against it, a hop and still driving: over the edge and onto the top.
+    // Up against it, a hop and still driving
     SupportDrone::Controls hop = forward;
     hop.jump = true;
     floor.Run(drone, hop, 0.1f);
@@ -137,7 +134,7 @@ TEST_CASE("A support drone knocked over rights itself, and its picture goes over
     drone.Deploy(floor.scene, floor.meshes, floor.physics, {0.0f, 0.0f, 0.0f}, 0.0f);
     floor.Run(drone, {}, 0.5f);
 
-    // Laid on its side.
+    // Laid on its side
     Transform side;
     side.position = {0.0f, 0.25f, 0.0f};
     side.rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -147,19 +144,19 @@ TEST_CASE("A support drone knocked over rights itself, and its picture goes over
     floor.Run(drone, {}, 1.0f);
     REQUIRE_FALSE(Upright(drone));
     CHECK(drone.Upended());
-    // On its side, the camera's up is along the floor: the picture is on its side.
+    // On its side, the camera's up is along the floor
     const glm::mat4 view = drone.ViewMatrix();
     const glm::vec3 cameraUp{view[0][1], view[1][1], view[2][1]};
     CHECK(std::abs(cameraUp.y) < 0.5f);
 
-    // Asked, it kicks itself back over.
+    // Asked, it kicks itself back over
     SupportDrone::Controls right;
     right.rightItself = true;
     floor.Run(drone, right, 0.1f);
     floor.Run(drone, {}, 2.0f);
     CHECK(Upright(drone));
 
-    // On its back, left alone, it gets up by itself in a few seconds -- trying again if once is not enough.
+    // On its back, left alone, it gets up by itself in a few seconds
     Transform back;
     back.position = {0.0f, 0.3f, 0.0f};
     back.rotation = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -177,7 +174,7 @@ TEST_CASE("A support drone hurt enough shuts down, reboots, and comes back part 
     drone.Deploy(floor.scene, floor.meshes, floor.physics, {0.0f, 0.0f, 0.0f}, 0.0f);
     floor.Run(drone, {}, 0.5f);
 
-    // Struck: shoved along and hurt, not yet out.
+    // Struck: shoved along and hurt
     const glm::vec3 before = drone.Position();
     drone.Hit(floor.physics, {40.0f, 10.0f, 0.0f}, 40.0f);
     floor.Run(drone, {}, 1.0f);
@@ -185,11 +182,11 @@ TEST_CASE("A support drone hurt enough shuts down, reboots, and comes back part 
     CHECK(drone.Health() == SupportDrone::kMaxHealth - 40.0f);
     CHECK_FALSE(drone.Disabled());
 
-    // Struck again, harder than it has left: it shuts down and cannot be driven.
+    // Struck again, harder than it has left
     drone.Hit(floor.physics, glm::vec3(0.0f), 80.0f);
     REQUIRE(drone.Disabled());
     CHECK(drone.Health() == 0.0f);
-    floor.Run(drone, {}, 3.0f); // settle, and right itself is not something it does while out
+    floor.Run(drone, {}, 3.0f);
     const glm::vec3 out = drone.Position();
     SupportDrone::Controls drive;
     drive.move = {0.0f, 1.0f};
@@ -198,7 +195,7 @@ TEST_CASE("A support drone hurt enough shuts down, reboots, and comes back part 
     CHECK(drone.RebootProgress() > 0.4f);
     CHECK(drone.RebootProgress() < 0.6f);
 
-    // Rebooted, it is back with some of its health and drives again.
+    // Rebooted, it is back with some of its health and drives again
     floor.Run(drone, {}, SupportDrone::kRebootSeconds);
     CHECK_FALSE(drone.Disabled());
     CHECK(drone.Health() == SupportDrone::kHealthAfterReboot);
@@ -210,7 +207,7 @@ TEST_CASE("A support drone's state reaches the host with its owner's input, and 
     DroneState drone;
     drone.active = true;
     drone.position = {12.5f, 3.2f, -40.25f};
-    // On its side, turned.
+    // On its side, turned
     drone.rotation = glm::angleAxis(1.2f, glm::vec3(0.0f, 1.0f, 0.0f)) *
                      glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
     drone.headYaw = -0.8f;
@@ -223,7 +220,7 @@ TEST_CASE("A support drone's state reaches the host with its owner's input, and 
     {
         CHECK(back.active);
         CHECK(glm::distance(back.position, drone.position) < 0.01f);
-        // The same way up and the same way round: the same rotation, or its negative.
+        // The same way up and the same way round
         CHECK(std::abs(glm::dot(back.rotation, drone.rotation)) > 0.999f);
         CHECK(std::abs(back.headYaw - drone.headYaw) < 0.02f);
         CHECK(std::abs(back.headPitch - drone.headPitch) < 0.02f);
@@ -319,7 +316,7 @@ TEST_CASE("Somebody else's drone is shown where their machine says, and follows 
     }
     CHECK(glm::distance(proxy.Position(), there) < 0.05f);
     CHECK(proxy.Health() == 55.0f);
-    // Its body went with it, so a round aimed at it finds it there.
+    // Its body went with it
     const RayHit hit = floor.physics.RayCast(there + glm::vec3(0.0f, 2.0f, 0.0f), {0.0f, -1.0f, 0.0f}, 3.0f);
     REQUIRE(hit);
     CHECK(hit.body == proxy.Body());
@@ -329,8 +326,6 @@ TEST_CASE("Somebody else's drone is shown where their machine says, and follows 
 
 TEST_CASE("A support drone driven up stairs rides up them by itself", "[drone]")
 {
-    // Stairs as the buildings have them, eighteen centimetres a step: it rides up each, as tracks do, without being
-    // made to hop at every one -- which is where it used to stop.
     Floor floor;
     for (int step = 0; step < 6; ++step)
     {
@@ -344,7 +339,7 @@ TEST_CASE("A support drone driven up stairs rides up them by itself", "[drone]")
     floor.Run(drone, {}, 0.5f);
     SupportDrone::Controls forward;
     forward.move = {0.0f, 1.0f};
-    // Up to the top, a tenth of a second at a time, upright all the way.
+    // Up to the top, a tenth of a second at a time, upright all the way
     float highest = 0.0f;
     bool stayedUpright = true;
     for (int i = 0; i < 40 && highest < 1.1f; ++i)
@@ -361,8 +356,7 @@ TEST_CASE("A support drone driven up stairs rides up them by itself", "[drone]")
 TEST_CASE("A support drone climbs a whole flight of the ship's steeper stairs, and drives off a stair it has stopped on",
           "[drone]")
 {
-    // The ship's stairs: twenty centimetres a step on a tread of twenty-eight, ten of them. Looking a whole tread ahead
-    // for room above a step saw the next riser and it never climbed any.
+    // The ship's stairs
     Floor floor;
     constexpr int kSteps = 10;
     for (int step = 0; step < kSteps; ++step)
@@ -386,8 +380,7 @@ TEST_CASE("A support drone climbs a whole flight of the ship's steeper stairs, a
     INFO("highest " << highest << ", at " << drone.Position().y << " up, " << drone.Position().z);
     CHECK(highest > 0.2f * kSteps - 0.1f);
 
-    // Stopped part way down, and driven again: it goes. It used to sit across a stair's edge with nothing under its
-    // middle, taking itself to be in the air, and never drive again.
+    // Stopped part way down, and driven again
     SupportDrone::Controls back;
     back.move = {0.0f, -1.0f};
     floor.Run(drone, back, 0.9f);

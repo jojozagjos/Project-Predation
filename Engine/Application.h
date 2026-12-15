@@ -29,10 +29,9 @@ union SDL_Event;
 
 namespace pred
 {
-
 class Application;
 
-// The game plugs into the engine loop through this interface.
+// The game plugs into the engine loop through this interface
 class Game
 {
 public:
@@ -56,8 +55,7 @@ struct CommandLine
     std::optional<std::string> backend;
     std::optional<std::string> logLevel;
     std::vector<std::pair<std::string, std::string>> overrides;
-    // Console commands run once, immediately after the game initializes. Makes headless
-    // verification scriptable: position the camera, spawn things, then screenshot.
+    // Console commands run once, immediately after the game initializes
     std::vector<std::string> execCommands;
     bool showHelp = false;
     bool noWindowFocus = false;
@@ -76,12 +74,10 @@ public:
 
     int Run(Game& game, int argc, char** argv);
     void RequestQuit() { m_quitRequested = true; }
-    // The simulation held still -- no fixed steps, no physics -- while the game is paused with nobody else in it; the frame goes on
-    // (the menu, the picture). Let go, it carries on from where it was, with no steps owed for the time it was held.
+    // The simulation held still
     void SetSimulationHeld(bool held) { m_simulationHeld = held; }
     bool SimulationHeld() const { return m_simulationHeld; }
-    // While the game is getting ready, before its first frame: a loading screen saying what it is making ready (`what`) and
-    // how far along it is (0 to 1), drawn now, and the window kept answering.
+    // While the game is getting ready, before its first frame
     void ShowLoading(const std::string& what, float progress);
 
     Window& GetWindow() { return m_window; }
@@ -97,11 +93,10 @@ public:
     SkyRenderer& GetSkyRenderer() { return m_skyRenderer; }
     PostProcess& GetPostProcess() { return m_postProcess; }
     PhysicsWorld& GetPhysics() { return m_physics; }
-    // Everything that makes a noise. Present whether or not the machine has a sound card: with no
-    // device it takes the sounds, holds the voices, and mixes nothing.
+    // Everything that makes a noise
     AudioEngine& GetAudio() { return m_audio; }
 
-    // Reported by the game each frame so the F3 overlay can show world statistics.
+    // Reported by the game each frame so the F3 overlay can show world statistics
     void SetEntityCount(size_t count) { m_entityCount = count; }
 
     double FixedStepSeconds() const { return m_fixedStep.Step(); }
@@ -109,10 +104,9 @@ public:
     uint64_t FrameIndex() const { return m_frameIndex; }
 
     bool IsConsoleOpen() const { return m_console.IsOpen(); }
-    // Run from a script (--exec or --frames) rather than by somebody at the keyboard.
+    // Run from a script (--exec or --frames)
     bool IsScripted() const { return !m_commandLine.execCommands.empty() || m_commandLine.maxFrames.has_value(); }
-    // True while an ImGui window is under the cursor or has keyboard focus. Game code should not
-    // act on input that the debug UI is already consuming.
+    // True while an ImGui window is under the cursor or has keyboard focus
     bool IsUiCapturingMouse() const;
     bool IsUiCapturingKeyboard() const;
     bool IsOverlayVisible() const;
@@ -148,8 +142,7 @@ private:
     FileWatcher m_fileWatcher;
 
     FrameClock m_clock;
-    // The loading screen (ShowLoading): what it says, how far along the step it is on began, and how far its line is drawn
-    // -- eased, and creeping on while the step takes its time -- and when its step began and its last frame was drawn.
+    // The loading screen (ShowLoading)
     void DrawLoading();
     std::string m_loadingWhat;
     float m_loadingAt = 0.0f;
@@ -158,24 +151,16 @@ private:
     double m_loadingDrawn = 0.0;
     FixedStepAccumulator m_fixedStep;
     CommandLine m_commandLine;
-    // The --exec commands not yet run, and how many frames until the next one may be.
-    //
-    // `wait <frames>` in the list holds everything after it, so a headless run can be a little
-    // script: drop a ball, let it land, then shoot it. Without it every command ran before the
-    // first frame, which is before the view has turned, before a weapon is in the hand and before
-    // anything has had a physics step -- so nothing that depends on the world having moved could
-    // be checked without a person at the keyboard.
     std::vector<std::string> m_execQueue;
     size_t m_execNext = 0;
     int m_execWait = 0;
-    // "sleep <seconds>": a wait by the clock rather than by frames, for two machines run side by side whose frame
-    // rates differ -- a host and a guest scripted to meet at the same moment.
+    // "sleep <seconds>"
     double m_execSleepUntil = 0.0;
     void RunExecQueue();
     std::filesystem::path m_userSettingsFile;
 
     uint64_t m_frameIndex = 0;
-    double m_frameStart = 0.0; // when the last frame's cap let go, for the next one's
+    double m_frameStart = 0.0;
     size_t m_entityCount = 0;
     int m_fixedStepsLastFrame = 0;
     bool m_simulationHeld = false;

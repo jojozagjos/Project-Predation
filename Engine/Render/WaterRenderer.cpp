@@ -13,7 +13,6 @@
 
 namespace pred
 {
-
 bool WaterRenderer::Init(ShaderLibrary& shaders)
 {
     m_program = shaders.LoadProgram("vs_water", "fs_water");
@@ -53,7 +52,7 @@ void WaterRenderer::Shutdown()
         }
         *handle = BGFX_INVALID_HANDLE;
     }
-    // (The program belongs to the shader library.)
+    // The program belongs to the shader library
     m_program = BGFX_INVALID_HANDLE;
 }
 
@@ -64,18 +63,14 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     {
         return;
     }
-    // The sky as SkyRenderer draws it, so what the water shows of it is what is over it: the zenith from the light from the
-    // sky, drawn into the haze as the air thickens; the horizon from the fog.
     const float haze = std::clamp(environment.skyHaze, 0.0f, 1.0f);
     const glm::vec3 open{environment.ambientSky.r * 1.9f, environment.ambientSky.g * 1.9f, environment.ambientSky.b * 2.1f};
     const glm::vec3 hazed = environment.fogColor * 2.6f + glm::vec3(0.06f, 0.07f, 0.08f);
-    // (Under a roof, none of it: the room's dark. A little of it was a pale sheen over all of a flooded floor, brighter than the walls
-    // round it once the eye had opened up to the dark -- you, 2026-11-30; FIX 786.)
     const float roof = look.roofed ? 0.02f : 1.0f;
     const glm::vec3 zenith = glm::mix(open, hazed * 0.92f, haze) * look.skyBrightness * roof;
     const glm::vec3 horizon = hazed * look.skyBrightness * roof;
     const glm::vec3 towardsSun = glm::normalize(-environment.sunDirection);
-    // How much of the sun reaches the water: none below the horizon, little under a heavy sky.
+    // How much of the sun reaches the water
     const float sunReach = std::clamp(environment.sunIntensity, 0.0f, 2.0f) * glm::smoothstep(-0.02f, 0.08f, towardsSun.y) *
                            (1.0f - 0.8f * environment.deckCover * std::clamp(environment.cloudDark + 0.4f, 0.0f, 1.0f)) * (look.roofed ? 0.0f : 1.0f);
     const float eyeAt[4] = {eye.x, eye.y, eye.z, look.seconds};
@@ -85,10 +80,8 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     const float sunColor[4] = {environment.sunColor.r, environment.sunColor.g, environment.sunColor.b, look.linear ? 1.0f : 0.0f};
     const glm::vec3 ambient = (environment.ambientSky * 0.8f + environment.ambientGround * 0.2f) * (look.roofed ? 0.05f : 1.0f);
     const float ambientUniform[4] = {ambient.r, ambient.g, ambient.b, environment.exposure};
-    // (Under a roof and the eye in there too, the far end of it lost in the dark, as fs_mesh has it indoors (FIX 774) -- in the day's fog
-    // colour, a flooded corridor's far end glowed white.)
     const float indoorAir = look.roofed ? (1.0f - std::clamp(environment.eyeOutdoors, 0.0f, 1.0f)) * (1.0f - std::clamp(environment.eyeInMedium, 0.0f, 1.0f)) : 0.0f;
-    const glm::vec3 fogColor = environment.fogColor * glm::mix(1.0f, 0.06f, indoorAir); // (not with the eye under water: the fog there is the water)
+    const glm::vec3 fogColor = environment.fogColor * glm::mix(1.0f, 0.06f, indoorAir); // Not with the eye under water
     const float fog[4] = {fogColor.r, fogColor.g, fogColor.b, environment.eyeOutdoors};
     const int ripples = std::min(static_cast<int>(look.ripples.size()), kMostRipples);
     const float fogParams[4] = {environment.fogStart, environment.fogEnd, look.roofed ? 0.0f : std::max(environment.lightning, 0.0f), static_cast<float>(ripples)};
@@ -101,10 +94,8 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     bgfx::setUniform(m_uAmbient, ambientUniform);
     bgfx::setUniform(m_uFog, fog);
     bgfx::setUniform(m_uFogParams, fogParams);
-    // High over a site, its water fading away at its rim as its land does (Environment::fogFrom).
     const float rim[4] = {environment.fogFrom.x, environment.fogFrom.z, std::clamp(environment.fogFromAmount, 0.0f, 1.0f), std::max(environment.fogFromReach, 1.0f)};
     bgfx::setUniform(m_uRim, rim);
-    // (The haze thinning with height, as everything else's does: a long way down from high up is through far less of it.)
     const float hazeHeight[4] = {environment.fogHeight > 1.0f ? 1.0f / environment.fogHeight : 0.0f, environment.farColor.r, environment.farColor.g, environment.farColor.b};
     bgfx::setUniform(m_uFarHaze, glm::value_ptr(environment.farHaze));
     bgfx::setUniform(m_uHaze, hazeHeight);
@@ -113,17 +104,13 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     bgfx::setUniform(m_uKind, kind);
     const float lift[4] = {look.lift, environment.waterReach, std::clamp(environment.airHaze, 0.0f, 1.5f), environment.eyeInMedium};
     bgfx::setUniform(m_uLift, lift);
-    // The waves (vs_water), only on water.
+    // The waves (vs_water), only on water
     const int waves = look.kind == 0 ? std::clamp(look.waves.count, 0, Waves::kMost) : 0;
     bgfx::setUniform(m_uWaves, look.waves.waves.data(), static_cast<uint16_t>(Waves::kMost));
     const float waveParams[4] = {static_cast<float>(waves), look.waves.steepness, look.fineMiddle.x, look.fineMiddle.y};
     bgfx::setUniform(m_uWaveParams, waveParams);
-    // The lamps near by, given back by it as a mirror gives them back (fs_water) -- every light of the scene's but the torch,
-    // which has its own: where and how far it reaches (none: 0); its light, and how big it is.
     {
-        // From the lights that move (flares, drones: Environment::lights) and the level's own lamps (sceneLights) both -- the
-        // brightest here, by how much each gives out over how far it is, within a few times its reach (a mirror shows a lamp
-        // further than its light goes). With the moving ones only, a building's ceiling lamps were never in it.
+        // From the lights that move
         const PunctualLight& first = environment.lights[0];
         const bool torchFirst = first.intensity > 0.0f && first.range > 0.0f && first.outerAngle < 89.0f;
         std::vector<std::pair<float, const PunctualLight*>> near;
@@ -159,7 +146,6 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
         }
         bgfx::setUniform(m_uLamps, lamps, static_cast<uint16_t>(kMostLamps * 2));
     }
-    // The rings on it (fs_water), as many as there are.
     {
         glm::vec4 rings[kMostRipples] = {};
         std::copy(look.ripples.begin(), look.ripples.begin() + ripples, rings);
@@ -174,7 +160,7 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
         }
         bgfx::setUniform(m_uPosts, posts, static_cast<uint16_t>(kMostPosts));
     }
-    // The torch, when it is one (the first light, a cone), as SceneRenderer packs it.
+    // The torch, when it is one, as SceneRenderer packs it
     {
         float at[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         float aim[4] = {0.0f, -1.0f, 0.0f, 1.0f};
@@ -200,10 +186,7 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
         bgfx::setUniform(m_uTorchAim, aim);
         bgfx::setUniform(m_uTorchLight, light);
     }
-    // The open water's waves, seen from over them: its nearest surface only. Drawn in one go, unsorted and writing no depth, a crest
-    // further off came over the face of a nearer one wherever it was drawn after it -- waves seen through waves. So first its depth
-    // alone, then its colour wherever it is that nearest surface (as near or nearer, by the depth just drawn). (Its depth only where
-    // it is a couple of metres deep or more: fs_water.)
+    // The open water's waves, seen from over them
     const bool nearestOnly = waves > 0 && !look.below;
     if (nearestOnly)
     {

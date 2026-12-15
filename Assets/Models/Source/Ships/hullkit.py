@@ -1,10 +1,4 @@
-"""How the later ships' outsides are built (you, 2026-12-13: not just a bigger box, nothing sticking out harshly, nothing floating, no
-two faces in one plane): a hull is lofted through ten-sided sections -- a flat belly, flanks leaning out to an upright belt and in again
-to the shoulders -- in dark steel, and armour plates are laid over every face of it, each standing a little proud with a dark seam round
-it. What is on her sits in recesses cut into that (service bays, pipes, tanks) or is faired into it.
-
-Everything in the game's frame (shiplib.py): x to starboard, y up, the bow towards -z.
-"""
+"""How the later ships' outsides are built"""
 
 import math
 import random
@@ -19,29 +13,25 @@ import shiplib as s
 PROUD = 0.045   # how far a plate stands off the hull under it
 SEAM = 0.05     # half a seam between two plates
 
-# The faces round a section, from its port lower flank: what sec()'s points run between.
+# The faces round a section, from its port lower flank
 PORT_LOW, PORT_BELT, PORT_UP, PORT_SHOULDER, ROOF, STAR_SHOULDER, STAR_UP, STAR_BELT, STAR_LOW, BELLY = range(10)
 SIDES = (PORT_LOW, PORT_BELT, PORT_UP, PORT_SHOULDER, STAR_SHOULDER, STAR_UP, STAR_BELT, STAR_LOW)
 ALL = SIDES + (ROOF,)
-BELLY_LOW = -0.9  # (where every hull's belly is, over a way in)
-
+BELLY_LOW = -0.9  # Where every hull's belly is, over a way in
 
 def sec(belly, low, belt, y0, y1, shoulder, ys, roof, high, dx=0.0):
     """A section: the belly's half-width at `low`, the belt's from y0 to y1, the shoulder's at ys, the roof's at `high`."""
     half = [(belly, low), (belt, y0), (belt, y1), (shoulder, ys), (roof, high)]
     return [(dx - x, y) for x, y in half] + [(dx + x, y) for x, y in reversed(half)]
 
-
 def mix(a, c, t):
     return [(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) for (x0, y0), (x1, y1) in zip(a, c)]
-
 
 class Hull:
     """A hull in the making: lofted (its sections), plated, its openings cut through both, then finished."""
 
     def __init__(self, name, sections, hm, seed, thickness=0.06):
-        # A long run between two unlike sections is cut into short ones: its faces are twisted, and the skin came up through the flat
-        # plates over them.
+        # A long run between two unlike sections is cut into short ones
         fine = [sections[0]]
         for (z0, a), (z1, c) in zip(sections, sections[1:]):
             same = max(abs(p[0] - q[0]) + abs(p[1] - q[1]) for p, q in zip(a, c)) < 1e-6
@@ -53,11 +43,11 @@ class Hull:
         self.rng = random.Random(seed)
         self.cuts = []
         self.boxed = []
-        self.flaps = []    # (the cutter, the axis it runs out along, the way in's edge, its top)
-        self.plates = {}   # by material: [(8 corners)]
+        self.flaps = []
+        self.plates = {}   # by material
         self.shell = kit.shell(name, fine, hm["dark"], thickness)
 
-    # --- Plates -----------------------------------------------------------------------------------------------------------------
+    # Plates
     def _plate(self, corners, material, proud):
         """A plate over four corners (in order round), standing `proud` off them, its edges cut back."""
         p = [Vector(c) for c in corners]
@@ -66,7 +56,7 @@ class Hull:
             return
         n.normalize()
         mid = sum(p, Vector()) / 4.0
-        # Out from the hull: away from its middle line.
+        # Out from the hull
         centre = Vector((self.middle_x, self.middle_y(mid.z), mid.z))
         out = mid - centre
         if n.dot(out) < 0.0:
@@ -120,7 +110,7 @@ class Hull:
         roll = self.rng.random()
         hm = self.hm
         if face in (PORT_BELT, STAR_BELT) and roll >= 0.05:
-            return hm["primary"]  # (her name and number go there)
+            return hm["primary"]  # Her name and number go there
         return hm["patch"] if roll < 0.05 else hm["bare"] if roll < 0.085 else hm["secondary"] if roll < 0.13 else hm["primary"]
 
     def _patch(self, a, c, oa, oc, f, g, t0, t1, v0, v1, material, proud):
@@ -131,7 +121,7 @@ class Hull:
             y1 = oc[f][1] + (oc[g][1] - oc[f][1]) * v
             return Vector((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, a + (c - a) * t))
         q = [at(t0, v0), at(t1, v0), at(t1, v1), at(t0, v1)]
-        # Drawn in by the seam all round.
+        # Drawn in by the seam all round
         inset = []
         for k in range(4):
             e1, e2 = q[(k + 1) % 4] - q[k], q[(k - 1) % 4] - q[k]
@@ -144,7 +134,7 @@ class Hull:
         """One plate over four corners given by hand (a hull's end)."""
         self._plate(corners, material or self.hm["primary"], proud)
 
-    # --- Openings ---------------------------------------------------------------------------------------------------------------
+    # Openings
     def open(self, lo, hi, plate_grow=0.0):
         """An opening through the skin: a box; through the plates `plate_grow` wider all round (a frame's place)."""
         self.cuts.append((lo, hi, plate_grow))
@@ -155,9 +145,7 @@ class Hull:
         what is behind her rooms' walls is seen up it (you, 2026-12-13)."""
         x0, x1, z0, z1 = hole
         g, t = 0.02, 0.04
-        # And what was cut out of her for it, a flap of its own hinged along its top (you, 2026-12-13: "there is a gap in the front of the
-        # lantern for the stairs"): shut, her skin; the way in opening, it swings up flat under the roof (ShipMap::WayFlap).
-        c = 0.014  # (clear of what it is cut from)
+        c = 0.014
         if out == "-z":
             self.flaps.append(((x0 - g + c, -1.3, far), (x1 + g - c, top - c, z0 - c), "z", z0 - c, top - c, (x0 + x1) / 2))
         else:
@@ -172,7 +160,7 @@ class Hull:
                            ((far, -1.3, z0 - g - t), (x0, top, z0 - g + 0.008)), ((far, -1.3, z1 + g - 0.008), (x0, top, z1 + g + t))]
 
     def _box_in(self):
-        # Each plate of it as much as is inside her skin: a solid a little in from that.
+        # Each plate of it as much as is inside her skin
         for lo, hi in self.boxed:
             plate = s.box(self.name + "_notch", lo, hi, self.hm["dark"])
             inner = []
@@ -214,7 +202,7 @@ class Hull:
                 k = 2 if axis == "z" else 0
                 hinge = min(p[k] for p in points if p.y > top - 0.007)
                 low = min(p.y for p in points if p[k] > edge - 0.007)
-                # (Where her skin has already risen off the belly at the hole's edge, a lip down to the belly's door there.)
+                # Where her skin has already risen off the belly at the hole's edge
                 if low > BELLY_LOW + 0.06:
                     across = [p.x if axis == "z" else p.z for p in points]
                     a, c, out = min(across) + 0.003, max(across) - 0.003, edge - 0.006
@@ -245,10 +233,10 @@ class Hull:
             bm.free()
             obj = s._object(self.name + "_plates", me, material)
             self._flap_of(obj, material.name)
-            # (Only the cuts that meet a plate: each boolean costs.)
+            # Only the cuts that meet a plate
             boxes = []
             for lo, hi, grow in self.cuts:
-                grow += 0.005  # (back from the skin's own edge: cut in one plane, the two showed through each other)
+                grow += 0.005  # Back from the skin's own edge
                 lo = [min(a, c) - grow for a, c in zip(lo, hi)], [max(a, c) + grow for a, c in zip(lo, hi)]
                 for base, outer in plates:
                     pts = base + outer
@@ -259,8 +247,7 @@ class Hull:
                 kit.cut(obj, boxes)
         return self.shell
 
-
-# --- Things set into a hull or on it ----------------------------------------------------------------------------------------------------
+# Things set into a hull or on it
 
 def pipe(points, radius, material, name="pipe", segments=10):
     """A pipe along straight runs between points, a ball at each bend."""
@@ -285,7 +272,6 @@ def pipe(points, radius, material, name="pipe", segments=10):
         o = s._object(name, me, material)
         o.data.transform(s.Matrix.Translation(s.b(p)))
         o.data.shade_smooth()
-
 
 def tank(centre, radius, length, axis, body, band, name="tank", segments=20, bands=2):
     """A pressure tank, domed at both ends, strapped: `length` end to end."""
@@ -319,12 +305,11 @@ def tank(centre, radius, length, axis, body, band, name="tank", segments=20, ban
         at["xyz".index(axis)] += t
         s.cyl(name + "_strap", tuple(at), radius * 1.035, 0.16, axis, band, segments=segments)
 
-
 def recess(hull, sg, x_out, y0, y1, z0, z1, depth, hm, fill="pipes"):
     """A service bay sunk into an upright side (at x sg * x_out, as wide as the belt there): its lining, and what is in it."""
     a, c = sorted((sg * (x_out - depth), sg * (x_out + 0.4)))
     hull.open((a, y0, z0), (c, y1, z1), 0.0)
-    y0, y1, z0, z1 = y0 + 0.008, y1 - 0.008, z0 + 0.008, z1 - 0.008  # (its lining a little inside the hole's own edges)
+    y0, y1, z0, z1 = y0 + 0.008, y1 - 0.008, z0 + 0.008, z1 - 0.008
     t = 0.04
     face = x_out + PROUD * 0.5
     def bx(name, d0, d1, ya, yb, za, zb, m, bevel=0.0):
@@ -362,10 +347,9 @@ def recess(hull, sg, x_out, y0, y1, z0, z1, depth, hm, fill="pipes"):
             o = s.box("louvre", (-depth * 0.4, y0 + 0.01, -0.02), (depth * 0.4, y1 - 0.01, 0.02), hm["bare"])
             s.place(o, (sg * (back + depth * 0.5), 0.0, z), yaw=sg * 35.0)
 
-
 def window_frame_z(x0, x1, y0, y1, z, hm, mullions=(), w=0.12, deep=0.14, face=-1.0):
     """A window's frame on a face across the ship at z (looking out forward): round the opening and up through it, dark steel."""
-    x0, x1, y0, y1 = x0 + 0.008, x1 - 0.008, y0 + 0.008, y1 - 0.008  # (a little inside the hole's own edges)
+    x0, x1, y0, y1 = x0 + 0.008, x1 - 0.008, y0 + 0.008, y1 - 0.008  # A little inside the hole's own edges
     a, c = sorted((z, z + face * deep))
     a2, c2 = sorted((z - face * 0.12, z + face * deep))
     d = hm["secondary"]
@@ -376,14 +360,12 @@ def window_frame_z(x0, x1, y0, y1, z, hm, mullions=(), w=0.12, deep=0.14, face=-
     for x in mullions:
         s.box("window_mullion", (x - 0.045, y0, a2), (x + 0.045, y1, c2), d)
 
-
 def window_frame_x(sg, x, y0, y1, z0, z1, hm, w=0.1, deep=0.1):
     """The same on a side at sg * x."""
     y0, y1, z0, z1 = y0 + 0.008, y1 - 0.008, z0 + 0.008, z1 - 0.008
     a, c = sorted((sg * (x - 0.03), sg * (x + deep)))
     for ya, yb, za, zb in ((y0 - w, y0, z0 - w, z1 + w), (y1, y1 + w, z0 - w, z1 + w), (y0, y1, z0 - w, z0), (y0, y1, z1, z1 + w)):
         s.box("window_frame", (a, ya, za), (c, yb, zb), hm["secondary"], bevel=0.015)
-
 
 def rcs(at, hm, up=1.0, yaw=0.0, size=0.42):
     """A thruster quad: a low faired block on a face, a nozzle out of its top and one out of each side."""
@@ -395,7 +377,6 @@ def rcs(at, hm, up=1.0, yaw=0.0, size=0.42):
     for dz in (-size * 0.45, size * 0.45):
         s.cyl("rcs_nozzle", (x, y + h + 0.03, z + dz), 0.09, 0.1, "y", hm["nozzle"], segments=12)
 
-
 def radiator(corners_fn, hm, ribs=10):
     """A heat radiator lying on a face: corners_fn(u, v, off) gives a point on it (u along, v across, 0..1) `off` out from it."""
     def quad(u0, u1, v0, v1, o0, o1, m, name):
@@ -406,7 +387,6 @@ def radiator(corners_fn, hm, ribs=10):
         u0 = (k + 0.15) / ribs
         u1 = (k + 0.85) / ribs
         quad(u0, u1, 0.05, 0.95, 0.07, 0.15, hm["bare"], "radiator_fin")
-
 
 def on_face(hull, face, z0, z1, v0=0.0, v1=1.0):
     """corners_fn for radiator(): a patch of a hull's face from z0 to z1, v0 to v1 across it."""
@@ -424,7 +404,6 @@ def on_face(hull, face, z0, z1, v0=0.0, v1=1.0):
         return (x + nx * off, y + ny * off, z)
     return at
 
-
 def dome(at, radius, material, ring, name="sensor_dome"):
     """A sensor's dome on a roof, on its ring."""
     x, y, z = at
@@ -440,12 +419,11 @@ def dome(at, radius, material, ring, name="sensor_dome"):
     o.data.transform(s.Matrix.Translation(s.b((x, y + 0.14, z))))
     o.data.shade_smooth()
 
-
 def hazard_edges(edges, hm, y=-0.985, w=0.3):
     """Hazard paint along an opening's edges underneath: each (x0, x1, z0, z1), its longer way striped."""
     for x0, x1, z0, z1 in edges:
         along_x = (x1 - x0) > (z1 - z0)
-        if along_x:  # (back from the opening's own edge)
+        if along_x:  # Back from the opening's own edge
             z0, z1 = z0 + 0.008, z1 - 0.008
         else:
             x0, x1 = x0 + 0.008, x1 - 0.008
@@ -455,7 +433,6 @@ def hazard_edges(edges, hm, y=-0.985, w=0.3):
             lo = (x0 + (x1 - x0) * t0, y, z0) if along_x else (x0, y, z0 + (z1 - z0) * t0)
             hi = (x0 + (x1 - x0) * t1, y + 0.1, z1) if along_x else (x1, y + 0.1, z0 + (z1 - z0) * t1)
             s.box("hazard", lo, hi, hm["hazard_y"] if i % 2 == 0 else hm["hazard_k"])
-
 
 def container(x0, x1, y0, y1, z0, z1, material, hm):
     """A cargo container clamped on a hull's back: its body, ribs down its sides and over its lid, its corner posts, its clamps."""
@@ -473,7 +450,6 @@ def container(x0, x1, y0, y1, z0, z1, material, hm):
         s.box("container_rail", (x - 0.07, y0 - 0.04, z0 + 0.09), (x + 0.07, y0 + 0.1, z1 - 0.09), hm["dark"])
     for z in (z0, z1):
         s.box("container_rail", (x0 + 0.09, y1 - 0.04, z - 0.07), (x1 - 0.09, y1 + 0.07, z + 0.07), hm["dark"])
-
 
 def truss(x, y0, y1, z0, z1, material, half=0.3, bay=1.2):
     """A girder of tubes along z: four chords, braces between them."""
@@ -493,7 +469,6 @@ def truss(x, y0, y1, z0, z1, material, half=0.3, bay=1.2):
             for sx in (-half, half):
                 pipe([(x + sx, y0 if k % 2 else y1, z), (x + sx, y1 if k % 2 else y0, z2)], r * 0.7, material, "truss_brace", 6)
 
-
 def face_text(hull, face, z, v, words, height, material):
     """Lettering painted on a side of the hull that leans: its middle at z, its baseline v of the way across the face."""
     at = on_face(hull, face, z - 1.0, z + 1.0)
@@ -501,9 +476,9 @@ def face_text(hull, face, z, v, words, height, material):
     centre = Vector(at(0.5, v, PROUD + 0.006))
     up = Vector(at(0.5, 1.0, 0.0)) - Vector(at(0.5, 0.0, 0.0))
     up = (up if up.y > 0 else -up).normalized()
-    along = Vector((0.0, 0.0, 1.0 if port else -1.0))       # (the way it reads, to whoever looks at that side)
+    along = Vector((0.0, 0.0, 1.0 if port else -1.0))
     out = along.cross(up).normalized()
-    o = s.text("name", words, (0.0, 0.0, 0.0), 0.0, height, material, depth=0.004)  # (facing -z, reading towards -x)
+    o = s.text("name", words, (0.0, 0.0, 0.0), 0.0, height, material, depth=0.004)  # Facing -z, reading towards -x
     m = s.Matrix.Identity(4)
     for r in range(3):
         m[r][0], m[r][1], m[r][2] = -along[r], up[r], -out[r]

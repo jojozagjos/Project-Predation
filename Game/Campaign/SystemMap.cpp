@@ -9,15 +9,12 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr float kTau = 6.28318530718f;
-// The map's units for a distance from the star: this times its square root, in astronomical units -- before any planet
-// is moved out to make room for the one inside it.
+// The map's units for a distance from the star
 constexpr float kSpread = 7.0f;
-// Room left between a planet's moons, and between one planet and its moons and the next.
+// Room left between a planet's moons, and between one planet and its moons and the next
 constexpr float kMoonGap = 0.16f;
 constexpr float kPlanetGap = 0.5f;
 
@@ -26,9 +23,7 @@ float Spread(float au)
     return kSpread * std::sqrt(au) + SystemMapView::kStarRadius;
 }
 
-// A planet's moons drawn one after another outwards from it, innermost first, clear of it, its rings and each other: how
-// far out from the planet each is drawn (into `out`, by body index, if given), and how far out from it the furthest of
-// them -- or its rings, or itself -- reaches.
+// A planet's moons drawn one after another outwards from it, innermost first, clear of it
 float MoonsOut(const StarSystem& system, const Body& planet, std::vector<float>* out)
 {
     const float radius = SystemMapView::DrawnRadius(planet);
@@ -57,9 +52,7 @@ float MoonsOut(const StarSystem& system, const Body& planet, std::vector<float>*
     return reach;
 }
 
-// Where each planet's orbit is drawn, innermost first: as far out as its distance says, or further, so that it and its
-// moons are clear of the star, and of the planet inside it and that one's moons. x = its distance from the star (astronomical
-// units), y = drawn there by Spread, z = drawn there in fact.
+// Where each planet's orbit is drawn, innermost first
 std::vector<glm::vec3> Stops(const StarSystem& system)
 {
     std::vector<glm::vec2> planets; // orbit, reach
@@ -72,7 +65,7 @@ std::vector<glm::vec3> Stops(const StarSystem& system)
     }
     std::sort(planets.begin(), planets.end(), [](const glm::vec2& a, const glm::vec2& b) { return a.x < b.x; });
     std::vector<glm::vec3> stops;
-    // The star as drawn at its largest, and its glow.
+    // The star as drawn at its largest, and its glow
     float edge = SystemMapView::kStarRadius * 1.6f + 0.4f;
     for (const glm::vec2& planet : planets)
     {
@@ -83,7 +76,7 @@ std::vector<glm::vec3> Stops(const StarSystem& system)
     return stops;
 }
 
-// Place, from the system's Stops.
+// Place, from the system's Stops
 glm::vec3 PlaceAmong(const std::vector<glm::vec3>& stops, const glm::vec3& au)
 {
     const float distance = glm::length(au);
@@ -91,8 +84,6 @@ glm::vec3 PlaceAmong(const std::vector<glm::vec3>& stops, const glm::vec3& au)
     {
         return glm::vec3(0.0f);
     }
-    // Between two planets' orbits, as far between where they are drawn as it is between where Spread would draw them; inside
-    // the first, drawn in proportion to it; outside the last, pushed out as far as it was.
     const float spread = Spread(distance);
     float drawn = spread;
     if (!stops.empty())
@@ -137,8 +128,6 @@ float SystemMapView::DrawnRadius(const Body& body)
 std::vector<SystemMapView::Drawn> SystemMapView::Layout(const StarSystem& system, double clock)
 {
     std::vector<Drawn> drawn(system.bodies.size());
-    // Planets first, where they are; then each moon round its planet, by where it is in its orbit, as far out as MoonsOut
-    // has it.
     std::vector<float> out(system.bodies.size(), 0.0f);
     const std::vector<glm::vec3> stops = Stops(system);
     for (const Body& body : system.bodies)
@@ -169,9 +158,6 @@ std::vector<SystemMapView::Drawn> SystemMapView::Layout(const StarSystem& system
 
 glm::vec3 SystemMapView::ShipAt(const StarSystem& system, const std::vector<Drawn>& drawn, double clock, const glm::vec3& au)
 {
-    // How far each moon was moved to be drawn, weighed by how near the ship is to it against how far out its orbit is -- and
-    // the planet it goes round, which was not moved, weighed the same: so near a moon the ship goes where the moon is drawn,
-    // near its planet where the planet is, and between them, between; far from both, nowhere it is not.
     const std::vector<glm::vec3> stops = Stops(system);
     glm::vec3 moved{0.0f};
     float weights = 0.05f;
@@ -194,7 +180,7 @@ glm::vec3 SystemMapView::ShipAt(const StarSystem& system, const std::vector<Draw
         weights += toMoon + weight(planet);
     }
     glm::vec3 at = PlaceAmong(stops, au) + moved / weights;
-    // Outside every disc: the drawn bodies are far larger than life.
+    // Outside every disc
     for (const Drawn& body : drawn)
     {
         const float clear = body.radius * 1.35f;
@@ -223,13 +209,13 @@ std::vector<glm::vec3> SystemMapView::Orbit(const StarSystem& system, int body, 
         const std::vector<glm::vec3> stops = Stops(system);
         for (int i = 0; i <= points; ++i)
         {
-            // The same orbit, the clock run round it.
+            // The same orbit, the clock run round it
             const double at = clock + static_cast<double>(found->period) * static_cast<double>(i) / static_cast<double>(points);
             loop.push_back(PlaceAmong(stops, system.Position(body, at)));
         }
         return loop;
     }
-    // A moon: a circle round where its planet is drawn, through where it is drawn.
+    // A moon: a circle round where its planet is drawn
     const glm::vec3 centre = drawn[static_cast<size_t>(found->parent)].at;
     const float reach = glm::length(drawn[static_cast<size_t>(body)].at - centre);
     for (int i = 0; i <= points; ++i)
@@ -250,7 +236,7 @@ void SystemMapView::SetWanted(const Wanted& wanted)
 {
     m_focusWanted = wanted.focus;
     m_distanceWanted = std::clamp(wanted.distance, m_nearest, m_furthest);
-    // The nearest way round to it.
+    // The nearest way round to it
     m_yawWanted = m_yaw + std::remainder(wanted.yaw - m_yaw, kTau);
     m_pitchWanted = std::clamp(wanted.pitch, -1.45f, 1.45f);
 }
@@ -284,7 +270,7 @@ void SystemMapView::FaceFrom(const glm::vec3& direction)
     }
     const glm::vec3 way = glm::normalize(direction);
     m_pitchWanted = std::clamp(std::asin(std::clamp(way.y, -1.0f, 1.0f)), -1.45f, 1.45f);
-    // The nearest way round to it.
+    // The nearest way round to it
     const float yaw = std::atan2(way.x, way.z);
     m_yawWanted = m_yaw + std::remainder(yaw - m_yaw, kTau);
 }
@@ -317,7 +303,6 @@ void SystemMapView::Turn(float yaw, float pitch)
 void SystemMapView::Zoom(float factor)
 {
     const float wanted = m_distanceWanted * factor;
-    // Pushing on past a limit, already at it, is the way to the next scale of map.
     if (wanted < m_nearest && m_distanceWanted <= m_nearest * 1.02f)
     {
         m_pastLimit = -1;
@@ -336,14 +321,14 @@ void SystemMapView::Update(float dt)
     m_distance += (m_distanceWanted - m_distance) * ease;
     m_yaw += (m_yawWanted - m_yaw) * ease;
     m_pitch += (m_pitchWanted - m_pitch) * ease;
-    // Out from the focus towards the camera: the first body that way (inflated a little) ends how far it may go.
+    // Out from the focus towards the camera
     const glm::vec3 back{std::cos(m_pitch) * std::sin(m_yaw), std::sin(m_pitch), std::cos(m_pitch) * std::cos(m_yaw)};
     float clear = 1.0e9f;
     for (const glm::vec4& sphere : m_obstacles)
     {
         const glm::vec3 centre{sphere};
         const float radius = sphere.w * 1.3f;
-        // (Not the body looked at, nor one the focus is in.)
+        // Not the body looked at, nor one the focus is in
         if (glm::distance(centre, m_focus) <= radius)
         {
             continue;
@@ -357,15 +342,14 @@ void SystemMapView::Update(float dt)
         }
         const float entry = along - std::sqrt(radius * radius - offAxis2);
         const float exit = along + std::sqrt(radius * radius - offAxis2);
-        // Only where the eye would be in it or right against it -- not whenever a body lay somewhere along the way back from what is
-        // looked at, which pulled the eye in to it, the planet suddenly huge, as the view was turned (you, 2026-11-16).
+        // Only where the eye would be in it or right against it
         if (m_distance < entry || m_distance > exit)
         {
             continue;
         }
         clear = std::min(clear, std::max(entry, m_nearest * 0.5f));
     }
-    // Eased, so a body coming between does not jerk the camera forward.
+    // Eased, so a body coming between does not jerk the camera forward
     m_clear = m_clear > 1.0e8f || clear < m_clear ? clear : m_clear + (clear - m_clear) * ease;
 }
 
@@ -423,10 +407,9 @@ int SystemMapView::Pick(const glm::vec2& point, const std::vector<Drawn>& drawn,
         {
             continue;
         }
-        // How big it is on the picture, with a little to spare so a small one can be clicked.
         const float depth = glm::length(body.at - eye);
         const float across = body.radius / std::max(depth * std::tan(kFieldOfView * 0.5f), 1.0e-4f) * 0.5f;
-        // A small one can be clicked from a little way off: never less than about twenty pixels on a picture 900 high.
+        // A small one can be clicked from a little way off
         const float reach = std::max(across * 1.3f, 0.024f);
         glm::vec2 off = point - centre;
         off.x *= aspect;

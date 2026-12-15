@@ -5,9 +5,7 @@
 
 namespace pred
 {
-
-// Toggleable debug visualization categories. Each is backed by a "debug.<name>"
-// cvar so it can be set from config, the console, or the F3 overlay.
+// Toggleable debug visualization categories
 enum class DebugCategory : uint8_t
 {
     AI,
@@ -19,9 +17,7 @@ enum class DebugCategory : uint8_t
     Rendering,
     Audio,
     Player,
-    // Shots: where a round was traced from, where it went, and what it found. Separate from Player
-    // because the answer to "is my aim lying to me" is a different question from "where is my
-    // capsule", and they are wanted at different times.
+    // Shots: where a round was traced from, where it went, and what it found
     Combat,
     Count
 };

@@ -10,10 +10,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 glm::mat4 Placed(const Transform& transform)
 {
     return glm::translate(glm::mat4(1.0f), transform.position) * glm::mat4_cast(transform.rotation);
@@ -53,7 +51,7 @@ void GiantRagdoll::Start(PhysicsWorld& physics, const std::vector<Piece>& pieces
         partOfPiece[p] = static_cast<int>(m_parts.size());
         m_parts.push_back(part);
     }
-    // Joined where they meet: about the start of each, within its cone.
+    // Joined where they meet
     for (size_t p = 0; p < pieces.size(); ++p)
     {
         const Piece& piece = pieces[p];
@@ -72,7 +70,6 @@ void GiantRagdoll::Start(PhysicsWorld& physics, const std::vector<Piece>& pieces
             m_joints.push_back(joint);
         }
     }
-    // What rides on what: kept where it was on it.
     for (const auto& [bone, on] : carried)
     {
         if (bone < 0 || on < 0 || static_cast<size_t>(bone) >= skinning.size() || static_cast<size_t>(on) >= skinning.size())
@@ -104,7 +101,7 @@ void GiantRagdoll::Update(const PhysicsWorld& physics, std::vector<glm::mat4>& s
     {
         skinning[static_cast<size_t>(part.bone)] = Placed(physics.GetTransform(part.body)) * part.offset;
     }
-    // (In order: a rider on a rider -- a jaw on a head on a hull -- after the one it rides on.)
+    // In order: a rider on a rider
     for (const Rider& rider : m_riders)
     {
         skinning[static_cast<size_t>(rider.bone)] = skinning[static_cast<size_t>(rider.on)] * rider.offset;
@@ -135,8 +132,7 @@ void GiantRagdoll::Float(PhysicsWorld& physics, const std::function<float(const 
         {
             continue;
         }
-        // Fully buoyed a metre down, less towards the surface: it comes up and lies along it, its back out -- or, plated, only slowed as
-        // it goes down.
+        // Fully buoyed a metre down, less towards the surface
         const float under = std::clamp((surface - at.y) / 1.0f, 0.0f, 1.0f);
         glm::vec3 velocity = physics.GetLinearVelocity(part.body);
         velocity.y += (sinks ? 9.81f * 0.7f : 9.81f * 1.25f) * under * dt;

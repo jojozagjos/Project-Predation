@@ -8,7 +8,6 @@
 
 namespace pred
 {
-
 void ShaderLibrary::Init(std::string profileDir)
 {
     m_profileDir = std::move(profileDir);

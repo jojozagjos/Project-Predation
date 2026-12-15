@@ -19,79 +19,34 @@ namespace pred
 {
 namespace
 {
-// The sun's map is the one whose edges are looked at directly, so it gets the resolution. The sky's
-// is only ever asked "is there a roof over this", an answer that changes over metres rather than
-// centimetres, and a coarse map is also a softer one: its texels are 18 cm of world, which is the
-// width of the fade at a doorway rather than a hard line across the floor.
-// The near map does not need to be as big as the far one: it covers a fifth of the distance, so even
-// at half the resolution its texels are a quarter the size.
-// Four thousand and ninety-six, not two, and the reason is arithmetic rather than taste.
-//
-// The map covers a circle of `distance` around the player, so a texel is (2 * distance) / size of
-// world. At 2048 over a 16 m radius that is 1.56 cm, and a shadow's silhouette is a staircase at
-// texel scale whatever the filter does -- each texel either holds the occluder or does not. At the
-// distance a player looks at their own shadow, 1.56 cm is about three pixels a step, which is
-// exactly the "my shadow is pixelated" that keeps being reported.
-//
-// Doubling the side halves the step to 0.78 cm and, just as usefully, buys the range back: the map
-// now reaches 24 m instead of 16 and the texel is still 1.17 cm, finer than it used to be at
-// two-thirds the distance. 64 MB of the card, which is a fair price for the one effect in this game
-// that is looked at closely from a metre away.
+// The sun's map is the one whose edges are looked at directly
 constexpr uint16_t kSunShadowSize = 4096;
-// The sky map is read close up on walls, where a coarse texel shows as a square patch of dimmer
-// ambient a hand span across -- reported as "big pixelated squares" next to a wall. It is not the
-// resolution the occlusion needs, it is the resolution the eye needs at arm.s length.
-// Deliberately very coarse, and the coarseness is the whole design.
-//
-// The sky term is not asking "what is directly over this point" -- that question has no good answer
-// for the side of anything, whose own top is directly over it -- but "how much of the neighbourhood
-// can see sky". So what matters is the size of the neighbourhood, and it has to sit between the two
-// scales the answer differs at: wider than the things a surface belongs to, narrower than a room.
-//
-// At a quarter of a metre it was too narrow, and the way that showed was crates with one side dark
-// and the top lit: a face of a metre-wide box never found open sky within reach of itself. Sixty
-// centimetres clears a crate, a bench and a wall, and is still nothing against a room four metres
-// across. Over a forty metre map that is a hundred and twenty-eight texels, which sounds absurd for
-// a shadow map and is exactly right for this one.
 constexpr uint16_t kSkyShadowSize = 512;
-// The near sun map: the same sun over only the ground round the player, twelve metres out, which is
-// where a shadow is looked at closely -- your own, the creature's across a room. 2048 texels over
-// twenty-four metres is about a centimetre each, whatever the shadow distance is set to, so turning
-// that up for the far shadows no longer coarsens the near ones. That is what made them pixelated again.
+// The near sun map
 constexpr uint16_t kSunNearShadowSize = 2048;
-// And over a whole site: 2048 texels across 720 m, a texel a third of a metre -- coarse, but what it is for is the
-// shadow of a building, a ridge or the ship two hundred metres off, which ended at a line where the main map ran out
-// (r.shadow_distance). Only things big enough for a shadow that size to show go into it.
+// Over a whole site
 constexpr uint16_t kSunFarShadowSize = 2048;
 constexpr float kSunFarDistance = 360.0f;
 constexpr float kSunFarDepthRange = 1500.0f;
 constexpr float kSunFarSmallest = 1.5f;
 constexpr float kSunNearDistance = 12.0f;
-// The torch's. Smaller than the sun's, because a cone covers far less world: a 70 degree beam at 14
-// metres is about 20 m across at the far end, so 1024 texels is 2 cm there and finer everywhere
-// nearer. It is also redrawn every frame from a light that moves with the player's head, so it is
-// the one map whose cost is paid continuously.
+// The torch's
 constexpr uint16_t kSpotShadowSize = 1024;
-// How far the maps reach along their own axis, half of it towards the light from the player. Deep enough that nothing in a
-// level stands outside it and gets quietly clipped out of its shadow -- a tall building or the rock round a site with the sun
-// low, three hundred metres off along the light. (Metres in a float, so depth costs nothing in precision.)
+// How far the maps reach along their own axis, half of it towards the light from the player
 constexpr float kShadowDepthRange = 600.0f;
-// Too small to be worth a draw: anything under this radius (metres) that is smaller than this fraction of its distance -- about two
-// pixels across on a 1080-line picture with the usual field of view. (Only the small: what is merged into a building or a site
-// stands however far off it is, and is a draw either way.)
+// Too small to be worth a draw
 constexpr float kTinyCullRadius = 3.0f;
 constexpr float kTinyCullRatio = 0.004f;
-// And too small to be worth drawing its depth first (SceneRenderer::DepthFirst), by the same measure.
+// Too small to be worth drawing its depth first (SceneRenderer::DepthFirst), by the same measure
 constexpr float kDepthFirstRatio = 0.03f;
 
-// How the shaders are told a material is cut out (u_materialParams.w): not at all, a card that sways, one held still, or ground cover.
+// How the shaders are told a material is cut out (u_materialParams.w)
 float CutoutKind(const Material& material)
 {
     return !material.cutout ? 0.0f : material.cover ? 2.0f : material.still ? 1.25f : 1.0f;
 }
 
-// A mesh as a sphere in the world: its box's middle and the distance to its farthest corner, grown by
-// however much the transform scales it. False when it has no box to go by.
+// A mesh as a sphere in the world
 bool WorldSphere(const Mesh& mesh, const glm::mat4& model, glm::vec3& centre, float& radius)
 {
     if (!mesh.bounds.IsValid())
@@ -111,8 +66,7 @@ bool SceneRenderer::InHiddenRegion(const Mesh& mesh, const glm::mat4& model) con
     {
         return false;
     }
-    // By the middle of its bounds (a merged piece is placed at the origin, its vertices where they are); a mesh that moves, by
-    // where it is.
+    // By the middle of its bounds
     glm::vec3 centre = glm::vec3(model[3]);
     float radius = 0.0f;
     if (!mesh.IsDynamic())
@@ -202,7 +156,7 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uOrganic = bgfx::createUniform("u_organic", bgfx::UniformType::Vec4);
     m_uOrganicBeat = bgfx::createUniform("u_organicBeat", bgfx::UniformType::Vec4);
 
-    // The clustered lamps' three textures: read a texel at a time, never filtered.
+    // The clustered lamps' three textures
     const uint64_t exact = BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP;
     m_lightData = bgfx::createTexture2D(6, kClusterMostLights, false, 1, bgfx::TextureFormat::RGBA32F, exact);
     m_clusterGrid = bgfx::createTexture2D(kClusterAcross * kClusterUp, kClusterSlices, false, 1, bgfx::TextureFormat::RG32F, exact);
@@ -216,8 +170,7 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uFullbright = bgfx::createUniform("u_fullbright", bgfx::UniformType::Vec4);
     m_cellLights.resize(static_cast<size_t>(kClusterAcross * kClusterUp * kClusterSlices));
 
-    // Occlusion is not required for a picture. If the depth program or the float target is missing
-    // the game still runs, unshadowed, and says so once rather than every frame.
+    // Occlusion is not required for a picture
     const bgfx::ProgramHandle depthProgram = shaders.LoadProgram("vs_shadow", "fs_shadow");
     m_shadowCutProgram = shaders.LoadProgram("vs_shadow_cut", "fs_shadow_cut");
     m_decalProgram = shaders.LoadProgram("vs_decal", "fs_decal");
@@ -314,14 +267,14 @@ void SceneRenderer::Shutdown()
 
     if (bgfx::isValid(m_reflectionTarget))
     {
-        bgfx::destroy(m_reflectionTarget); // takes its colour and depth attachments with it
+        bgfx::destroy(m_reflectionTarget);
     }
     m_reflectionTarget = BGFX_INVALID_HANDLE;
     m_reflectionTexture = BGFX_INVALID_HANDLE;
     m_reflectionWidth = m_reflectionHeight = 0;
     m_reflectionReady = false;
 
-    // The programs themselves are owned by the ShaderLibrary.
+    // The programs themselves are owned by the ShaderLibrary
     m_program = BGFX_INVALID_HANDLE;
     m_shadowCutProgram = BGFX_INVALID_HANDLE;
     m_decalProgram = BGFX_INVALID_HANDLE;
@@ -332,27 +285,23 @@ void SceneRenderer::Shutdown()
     m_sCutout = BGFX_INVALID_HANDLE;
 }
 
-// Uniforms that are the same for every mesh in a pass. Split out so the item icon atlas can draw
-// single meshes through the same shader the world uses, rather than approximating them in 2D.
+// Uniforms that are the same for every mesh in a pass
 void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
                                            const glm::vec3& cameraPosition, bool withShadows)
 {
-    // Shader wants the direction *towards* the light, which is the opposite of travel direction.
+    // Shader wants the direction *towards* the light
     const glm::vec3 towardsLight = glm::normalize(-environment.sunDirection);
     const float lightDirection[4] = {towardsLight.x, towardsLight.y, towardsLight.z, 0.0f};
     const float lightColor[4] = {environment.sunColor.r, environment.sunColor.g, environment.sunColor.b,
                                  environment.sunIntensity};
-    // Lightning (Environment::lightning) is the sky lighting up: cold white light from above for the moment it lasts, only
-    // where the sky itself reaches (sent apart from the sky's own light, in its w, for the shader to keep out from under a
-    // roof entirely -- the sky's own leaves a little in every room), a little of it back from the ground, and the air lit.
+    // Lightning (Environment::lightning) is the sky lighting up
     const glm::vec3 flash = glm::vec3(0.75f, 0.8f, 1.0f) * std::max(environment.lightning, 0.0f);
     const glm::vec3 fog = environment.fogColor + flash * 0.12f;
     const float ambientSky[4] = {environment.ambientSky.r, environment.ambientSky.g, environment.ambientSky.b, std::max(environment.lightning, 0.0f)};
     const float ambientGround[4] = {environment.ambientGround.r, environment.ambientGround.g, environment.ambientGround.b, 0.0f};
-    // (w: the haze thinning with height -- one over its scale height, nought for none.)
+    // w: the haze thinning with height
     const float fogColor[4] = {fog.r, fog.g, fog.b, environment.fogHeight > 1.0f ? 1.0f / environment.fogHeight : 0.0f};
-    // (w: how hazy the air is, for light to show in it -- the torch's beam: thick in a sandstorm or a fog, a little on a clear
-    // day, a little in a dusty room.)
+    // w: how hazy the air is, for light to show in it
     const float haze = std::clamp(environment.airHaze, 0.0f, 1.5f);
     const float fogParams[4] = {environment.fogStart, environment.fogEnd, environment.eyeOutdoors, haze};
     const float cameraPos[4] = {cameraPosition.x, cameraPosition.y, cameraPosition.z, 0.0f};
@@ -363,19 +312,19 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     bgfx::setUniform(m_uAmbientGround, ambientGround);
     bgfx::setUniform(m_uFogColor, fogColor);
     bgfx::setUniform(m_uFogParams, fogParams);
-    // (z: the eye in water, Environment::eyeInMedium.)
+    // z: the eye in water, Environment::eyeInMedium
     const float mist[4] = {environment.mistTop, std::clamp(environment.mistAmount, 0.0f, 1.0f), std::clamp(environment.eyeInMedium, 0.0f, 1.0f), 0.0f};
     bgfx::setUniform(m_uMist, mist);
-    // (The fog measured from a point on the ground, so much: Environment::fogFrom.)
+    // The fog measured from a point on the ground
     const float fogFrom[4] = {environment.fogFrom.x, environment.fogFrom.z, std::clamp(environment.fogFromAmount, 0.0f, 1.0f), std::max(environment.fogFromReach, 1.0f)};
     bgfx::setUniform(m_uFogFrom, fogFrom);
-    // (And what it comes round to there: Environment::farLand.)
+    // What it comes round to there
     const float farLand[4] = {std::clamp(environment.farLand, 0.0f, 1.0f), environment.farOffset.x, environment.farOffset.y, environment.fogFrom.y};
     bgfx::setUniform(m_uFarLand, farLand);
     const float farColor[4] = {environment.farColor.r, environment.farColor.g, environment.farColor.b, 0.0f};
     bgfx::setUniform(m_uFarColor, farColor);
     bgfx::setUniform(m_uFarHaze, glm::value_ptr(environment.farHaze));
-    // (And the cloud deck's shadow: Environment::deckShadow.)
+    // The cloud deck's shadow
     bgfx::setUniform(m_uDeck, glm::value_ptr(environment.deckShadow));
     bgfx::setUniform(m_uCameraPosition, cameraPos);
     const float wind[4] = {environment.wind.x, environment.wind.y, environment.windClock, 0.0f};
@@ -400,17 +349,14 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
                             withShadows ? static_cast<float>(m_shadowSettings.debugView) : 0.0f};
     bgfx::setUniform(m_uGrade, grade);
 
-    // The lights are chosen per surface rather than here (see UploadLightsFor), unless the Draw is clustered.
+    // The lights are chosen per surface
     PackLights(environment);
     const float listed[4] = {static_cast<float>(kClusterAcross), static_cast<float>(kClusterUp), static_cast<float>(kClusterSlices), 0.0f};
     bgfx::setUniform(m_uClusterParams, listed);
     const float fullbright[4] = {m_fullbright && withShadows ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
     bgfx::setUniform(m_uFullbright, fullbright);
 
-    // The occlusion maps. Both samplers are bound whatever happens: a sampler a shader declares and
-    // nobody fills reads whatever was last in that slot, which is a picture that changes depending
-    // on what else drew this frame. When a map is off, the flag below stops the shader looking at
-    // it, and what is bound there does not matter.
+    // The occlusion maps
     const bool sun = withShadows && m_shadowsReady && m_shadowSettings.sunEnabled;
     const bool sky = withShadows && m_shadowsReady && m_shadowSettings.skyEnabled;
 
@@ -448,14 +394,7 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
         m_shadowSettings.spotBias, spot ? 1.0f : 0.0f, m_shadowSettings.spotNormalOffset};
     bgfx::setUniform(m_uSpotShadowParams, spotParams);
 
-    // How much world one texel of each map covers. The slack every one of them needs is a distance
-    // in the world, so it is worked out from this rather than being a constant somebody has to
-    // remember to re-tune: raising the shadow distance from 16 m to 24 m made a sky texel half again
-    // as wide and put the banding back on the ramps, and nothing in the code said it would.
-    //
-    // The torch's map is a cone, so its texels grow with distance and there is no single figure. The
-    // one here is what a texel covers at the far end of the beam, which is the worst case and the
-    // only place it matters.
+    // How much world one texel of each map covers
     const float spotFar = m_spotShadow.Resolution() > 0
                               ? (2.0f * m_shadowSettings.spotRange) /
                                     static_cast<float>(m_spotShadow.Resolution())
@@ -466,12 +405,7 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     const glm::vec4 lampParams = m_lampShadows.Params();
     bgfx::setUniform(m_uLampShadowParams, glm::value_ptr(lampParams));
 
-    // No clip, and the mirror on if there is one to sample. Both are overridden immediately after
-    // this by the reflection pass itself, which needs the opposite of each.
-    //
-    // These have to be set for every pass rather than once, because a uniform bgfx never sees set
-    // holds whatever the last pass put there. Left alone, the icon atlas would inherit the world's
-    // reflection and paint a slice of the level onto every metal item in the inventory.
+    // No clip, and the mirror on if there is one to sample
     const float noClip[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const float reflect[4] = {(withShadows && m_reflectionReady) ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
     bgfx::setUniform(m_uClipPlane, noClip);
@@ -481,12 +415,8 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
 
 uint64_t SceneRenderer::DrawState() const
 {
-    // Primitives are wound counter-clockwise when seen from outside (the glTF convention). A
-    // right-handed projection flips that to clockwise in screen space, so the winding to discard is
-    // CW. Getting this backwards renders the *insides* of objects: surfaces lit by ambient only and
-    // single-sided geometry such as the ground plane disappearing entirely.
     uint64_t state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z |
-                     
+
                    Depth::Test() | BGFX_STATE_CULL_CW | BGFX_STATE_MSAA;
     if (m_wireframe)
     {
@@ -502,7 +432,6 @@ bool SceneRenderer::DepthFirst(const Material& material, bool small) const
 
 void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, float distance)
 {
-    // (What vs_mesh places a point by: nothing but the model and how much nearer it is drawn, for what comes here.)
     const float none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const float nearer[4] = {0.0f, 0.0f, 0.0f, material.drawnNearer};
     const float cut[4] = {0.0f, 0.0f, 0.0f, CutoutKind(material)};
@@ -510,8 +439,7 @@ void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material,
     bgfx::setUniform(m_uOrganic, none);
     if (material.cutout && m_textures != nullptr)
     {
-        // (What bends it and cuts it out, set with each: what is set once for all of them goes with the first handed over, which is not
-        // the first drawn here -- and bent by the last picture's wind, its depth would not be the one it is shaded at.)
+        // What bends it and cuts it out, set with each
         bgfx::setTexture(0, m_sBaseColor, m_textures->Get(material.baseColorTexture));
         bgfx::setUniform(m_uWind, glm::value_ptr(m_windNow));
         bgfx::setUniform(m_uSurfaceWeather, glm::value_ptr(m_surfaceWeatherNow));
@@ -528,9 +456,9 @@ void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material,
         bgfx::setVertexBuffer(0, mesh.vertexBuffer);
     }
     bgfx::setIndexBuffer(mesh.indexBuffer);
-    // (A card is seen from both sides.)
+    // A card is seen from both sides
     bgfx::setState(BGFX_STATE_WRITE_Z | Depth::Test() | (material.cutout ? 0 : BGFX_STATE_CULL_CW) | BGFX_STATE_MSAA);
-    // (The nearest first.)
+    // The nearest first
     bgfx::submit(Renderer::kViewDepth, material.cutout ? m_depthCutProgram : m_depthProgram, static_cast<uint32_t>(std::clamp(distance, 0.0f, 60000.0f) * 64.0f));
 }
 
@@ -540,7 +468,7 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
     const float baseColor[4] = {material.baseColor.r, material.baseColor.g, material.baseColor.b, std::clamp(material.weathering, 0.0f, 1.0f)};
     const float materialParams[4] = {material.metallic, material.roughness, material.reflectivity,
                                      material.glass > 0.0f ? -1.0f - std::clamp(material.glass, 0.0f, 1.0f) : CutoutKind(material)};
-    // A card is seen from both sides.
+    // A card is seen from both sides
     if (material.cutout)
     {
         state &= ~BGFX_STATE_CULL_MASK;
@@ -557,49 +485,38 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
     const float output[4] = {m_linearOutput && onScreen ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
     bgfx::setUniform(m_uOutput, output);
 
-    // Always bound. A material with no texture of its own gets the library's white pixel, so the
-    // shader multiplies by one and there is no second program and no branch per fragment.
+    // Always bound
     if (bgfx::isValid(m_sBaseColor) && m_textures != nullptr)
     {
         bgfx::setTexture(0, m_sBaseColor, m_textures->Get(material.baseColorTexture));
-        // The surface maps, always bound like the colour (flat and white when there are none), and the scale they repeat
-        // at, set on every draw: bgfx keeps a uniform from one draw to the next.
-        // (A set's roughness is in its colour map's alpha: TextureLibrary::LoadSurfaceColour.)
+        // The surface maps, always bound like the colour
         const TextureHandle normal = material.normalTexture.IsValid() ? material.normalTexture : m_textures->FlatNormal();
         bgfx::setTexture(10, m_sNormalMap, m_textures->Get(normal));
         const glm::vec4 surface{material.surfaceScale > 0.0f ? 1.0f / material.surfaceScale : 0.0f, std::clamp(material.surfaceKeep, 0.0f, 1.0f),
                                 material.surfaceNatural ? 1.0f : 0.0f, material.surfaceOnThing ? 1.0f : 0.0f};
         bgfx::setUniform(m_uSurfaceParams, glm::value_ptr(surface));
-        // The steep set, the same way.
+        // The steep set, the same way
         const bool steep = material.surfaceScale > 0.0f && material.steepScale > 0.0f && material.steepColorTexture.IsValid();
         bgfx::setTexture(12, m_sSteepColor, m_textures->Get(steep ? material.steepColorTexture : m_textures->White()));
         bgfx::setTexture(13, m_sSteepNormal, m_textures->Get(steep && material.steepNormalTexture.IsValid() ? material.steepNormalTexture : m_textures->FlatNormal()));
         const glm::vec4 steepParams{material.steepTint, steep ? 1.0f / material.steepScale : 0.0f};
         bgfx::setUniform(m_uSteepParams, glm::value_ptr(steepParams));
-        // And the second ground set, in patches across the first.
+        // The second ground set, in patches across the first
         const bool blended = material.surfaceScale > 0.0f && material.blendScale > 0.0f && material.blendColorTexture.IsValid();
         bgfx::setTexture(11, m_sBlendColor, m_textures->Get(blended ? material.blendColorTexture : m_textures->White()));
         bgfx::setTexture(14, m_sBlendNormal,
                          m_textures->Get(blended && material.blendNormalTexture.IsValid() ? material.blendNormalTexture : m_textures->FlatNormal()));
         const glm::vec4 blendParams{material.blendTint, blended ? 1.0f / material.blendScale : 0.0f};
-        // (z: the normal map by the mesh's own coordinates -- Material::normalByUV.)
+        // z: the normal map by the mesh's own coordinates
         const glm::vec4 blendShape{std::clamp(material.blendShare, 0.0f, 1.0f), std::max(material.blendShore, 0.0f),
                                    material.normalByUV && material.surfaceScale <= 0.0f && material.normalTexture.IsValid() ? 1.0f : 0.0f, 0.0f};
         bgfx::setUniform(m_uBlendParams, glm::value_ptr(blendParams));
         bgfx::setUniform(m_uBlendShape, glm::value_ptr(blendShape));
-        // Worn paint, the same way: off unless the set is laid on.
+        // Worn paint, the same way
         const glm::vec4 wearParams{material.bareMetal, material.surfaceScale > 0.0f ? material.surfaceWear : 0.0f};
         bgfx::setUniform(m_uWearParams, glm::value_ptr(wearParams));
     }
 
-    // And the two occlusion maps, here rather than once per pass with the rest of the environment.
-    //
-    // bgfx keeps uniform values between draws but does not keep texture bindings: a submit consumes
-    // them, and the next draw starts with those sampler slots empty. Bound once before the loop, the
-    // first mesh submitted reads the maps correctly and every mesh after it samples nothing -- which
-    // is a bug that looks exactly like the maps being wrong rather than like a binding being lost,
-    // because the first mesh is usually the ground and the ground is the one thing that came out
-    // right.
     if (m_textures != nullptr)
     {
         const bgfx::TextureHandle white = m_textures->Get({});
@@ -609,13 +526,11 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
         bgfx::setTexture(2, m_sSkyShadow, m_shadowsReady ? m_skyShadow.Texture() : white);
         bgfx::setTexture(3, m_sSpotShadow, m_shadowsReady ? m_spotShadow.Texture() : white);
         bgfx::setTexture(6, m_sLampShadow, m_lampShadows.Ready() ? m_lampShadows.Texture() : white);
-        // And the mirror, for the same reason: a sampler the shader declares and nobody fills reads
-        // whatever was last in that slot.
+        // The mirror, for the same reason
         bgfx::setTexture(4, m_sReflection,
                          bgfx::isValid(m_reflectionTexture) ? m_reflectionTexture : white);
     }
 
-    // Clustered, the lamps are in the textures and only the torch is in the list, set once for the Draw.
     BindClusterTextures();
     if (!m_clustered)
     {
@@ -642,8 +557,7 @@ void SceneRenderer::SubmitDepth(bgfx::ViewId view, const Mesh& mesh, const glm::
                                 const ShadowMap& map, const Material* cutout)
 {
     const bool cut = cutout != nullptr && cutout->cutout && bgfx::isValid(m_shadowCutProgram) && m_textures != nullptr;
-    // This map's range, immediately before this draw. The uniform is shared between all three maps
-    // and captured at submit, so it cannot be set once when the view starts: see ShadowMap::BindRange.
+    // This map's range, immediately before this draw
     map.BindRange();
     bgfx::setTransform(glm::value_ptr(model));
     if (mesh.IsDynamic())
@@ -655,13 +569,9 @@ void SceneRenderer::SubmitDepth(bgfx::ViewId view, const Mesh& mesh, const glm::
         bgfx::setVertexBuffer(0, mesh.vertexBuffer);
     }
     bgfx::setIndexBuffer(mesh.indexBuffer);
-    // Red and depth only: no colour to blend, no alpha, and the same winding discarded as the main
-    // pass so a light sees the same faces the camera does. Wireframe is deliberately not honoured
-    // here -- a wireframe world should still cast solid shadows, or turning it on to look at
-    // geometry changes the lighting of everything.
+    // Red and depth only
     if (cut)
     {
-        // Both sides, and only where the leaf is.
         bgfx::setTexture(0, m_sCutout, m_textures->Get(cutout->baseColorTexture));
         bgfx::setState(BGFX_STATE_WRITE_R | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
         bgfx::submit(view, m_shadowCutProgram);
@@ -684,12 +594,9 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     const Environment& environment = scene.GetEnvironment();
     const ShadowSettings& settings = m_shadowSettings;
 
-    // Which maps this frame, in turn -- so no frame has two of them to draw, as long as the eye goes no further than walking takes it:
-    // the near one every second frame, the main one every third, the sky's and the far one between them.
+    // Which maps this frame, in turn
     const auto due = [&](MapDrawn& map, bool turn, const glm::vec3& direction, float moved)
     {
-        // (Carried along by something that has moved at all since: the map stands still in the world and the cabin does not, and every
-        // shadow in it slid and jumped back every second frame coming in to land -- you, 2026-12-14.)
         const bool carried = glm::distance(map.anchor, m_shadowAnchor) > 0.001f;
         if (!turn && !carried && map.drawn && map.distance == settings.distance && glm::distance(map.focus, focus) < moved &&
             glm::dot(map.direction, direction) > 0.999999f * glm::length(map.direction) * glm::length(direction))
@@ -706,8 +613,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     const bool skyDue = settings.skyEnabled && due(m_skyDrawn, turn == 5, down, 1.5f);
     const bool sunFarDue = settings.sunEnabled && due(m_sunFarDrawn, turn == 11, environment.sunDirection, 12.0f);
 
-    // Both maps are fitted around the player rather than around the level. A level is bigger than a
-    // map can be at any useful resolution, and the only part of it whose shadows anybody can see is
+    // Both maps are fitted around the player
     if (sunDue)
     {
         m_sunShadow.Fit(focus, environment.sunDirection, settings.distance, kShadowDepthRange, m_shadowAnchor);
@@ -723,38 +629,24 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
         m_sunFarShadow.Fit(focus, environment.sunDirection, std::max(kSunFarDistance, settings.distance), kSunFarDepthRange);
         m_sunFarShadow.Begin(sunFarView);
     }
-    // Straight down. The sky is not a direction but a hemisphere, and the honest version of this
-    // would gather visibility over all of it; one look straight down is the cheapest approximation
-    // that gets the thing that matters right, which is that a roof is between the room and the sky.
+    // Straight down
     if (skyDue)
     {
         m_skyShadow.Fit(focus, down, settings.distance, kShadowDepthRange, m_shadowAnchor);
         m_skyShadow.Begin(skyView);
     }
 
-    // And the torch, which is whatever is in the first light slot if it is a cone.
-    //
-    // One shadowed punctual light rather than all four. Each one is a whole extra pass over the
-    // scene, and the game already sorts the slots by what each light actually contributes at the
-    // eye -- so slot zero is the brightest thing near the player, which is the one whose leaking
-    // through a wall anybody would notice. A muzzle flash lands there for the frames it exists and
-    // gets shadowed too, which is a bonus rather than the point.
-    //
-    // Only a cone. A bulb throws light in every direction and one square map cannot see all of it;
-    // that wants a cube map and a much larger change.
     const PunctualLight& first = environment.lights[0];
     const bool coneLight = first.intensity > 0.0f && first.range > 0.0f && first.outerAngle < 89.0f;
     if (settings.spotEnabled && coneLight)
     {
-        // Remembered so the shading pass can work out what one of the cone.s texels covers at the far
-        // end of the beam, which is the worst case for its slack.
         m_shadowSettings.spotRange = first.range;
         m_spotShadow.FitSpot(first.position, first.direction, first.outerAngle, first.range);
         m_spotShadow.Begin(spotView);
         m_spotShadowLit = true;
     }
 
-    // And the lamps', drawn a few at a time and kept.
+    // The lamps', drawn a few at a time and kept
     if (LampShadowsEnabled())
     {
         PRED_PROFILE_SCOPE("Render: lamp shadows");
@@ -779,8 +671,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
             {
                 return;
             }
-            // Each map only what can fall inside it: the sun's and the sky's cover the shadow distance
-            // round the player, the torch's its beam. Everything in the world went into all four.
+            // Each map only what can fall inside it
             glm::vec3 centre{0.0f};
             float radius = 1.0e9f;
             const bool sized = !mesh->IsDynamic() && WorldSphere(*mesh, model, centre, radius);
@@ -794,9 +685,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
                     triangles += mesh->indexCount / 3;
                 }
             };
-            // In a map when its shadow can fall inside it -- along the light, not by how far it is from the player: a tall
-            // building some way off throws its shadow right to the player's feet with the sun low, and measured by distance
-            // it went in and out of the map as the player walked, its shadow with it.
+            // In a map when its shadow can fall inside it
             if (sunDue && (!sized || m_sunShadow.Covers(centre, radius)))
             {
                 into(sunView, m_sunShadow, &renderer.material);
@@ -836,12 +725,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
         return; // not a plane
     }
 
-    // The target follows the window at half its width and height.
-    //
-    // A mirror is looked at through a surface, from a distance, and at an angle; half resolution
-    // there is very hard to see and is a quarter of the pixels of a second full pass. The cost of
-    // this feature is a whole extra draw of the scene, so the place to spend care is on not making
-    // it two full ones.
+    // The target follows the window at half its width and height
     const bgfx::Stats* stats = bgfx::getStats();
     const auto wantWidth = static_cast<uint16_t>(std::max<uint32_t>(stats->width / 2, 64));
     const auto wantHeight = static_cast<uint16_t>(std::max<uint32_t>(stats->height / 2, 64));
@@ -860,7 +744,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
         const bgfx::TextureHandle depth = bgfx::createTexture2D(
             wantWidth, wantHeight, false, 1, Depth::Format(), BGFX_TEXTURE_RT_WRITE_ONLY);
         const bgfx::TextureHandle attachments[] = {m_reflectionTexture, depth};
-        // The frame buffer owns both from here: destroying it destroys them.
+        // The frame buffer owns both from here
         m_reflectionTarget = bgfx::createFrameBuffer(2, attachments, true);
         m_reflectionWidth = wantWidth;
         m_reflectionHeight = wantHeight;
@@ -872,16 +756,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
         }
     }
 
-    // The camera, reflected across the mirror's plane.
-    //
-    // Reflecting the world instead would do equally well and would mean moving every object;
-    // reflecting the camera moves one matrix. Householder: P' = P - 2(N.P + d)N, written out as a
-    // matrix so it can be composed with the view in one multiply.
-    //
-    // What this costs is that the reflection turns every triangle inside out, so the winding to
-    // discard is the opposite one for this pass. Miss that and the mirror shows the insides of
-    // everything -- ambient-lit shells with the ground missing, which reads as the reflection being
-    // broken rather than as a culling mistake.
+    // The camera, reflected across the mirror's plane
     glm::mat4 mirror(1.0f);
     mirror[0][0] = 1.0f - 2.0f * normal.x * normal.x;
     mirror[1][0] = -2.0f * normal.x * normal.y;
@@ -898,10 +773,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
     const glm::mat4 reflectedView = cameraView * mirror;
     const glm::vec3 reflectedEye = glm::vec3(mirror * glm::vec4(cameraPosition, 1.0f));
 
-    // Two views into the one target, the same way the world is drawn: the sky clears the colour and
-    // the world clears only the depth over the top of it. One view would not do, because bgfx sorts
-    // the draws inside a view and the sky writes no depth -- sorted after the world it would paint
-    // straight over it.
+    // Two views into the one target, the same way the world is drawn
     bgfx::setViewFrameBuffer(skyView, m_reflectionTarget);
     bgfx::setViewRect(skyView, 0, 0, m_reflectionWidth, m_reflectionHeight);
     bgfx::setViewClear(skyView, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x00000000, Depth::Clear(), 0);
@@ -918,8 +790,6 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
     bgfx::setViewTransform(worldView, glm::value_ptr(reflectedView), glm::value_ptr(projection));
     bgfx::touch(worldView);
 
-    // Lit as the world is, from the reflected eye, with the mirror term off so a mirror cannot
-    // appear inside its own reflection, and with everything behind the plane clipped away.
     SetEnvironmentUniforms(scene.GetEnvironment(), reflectedEye, true);
     const float noReflection[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     bgfx::setUniform(m_uReflectParams, noReflection);
@@ -928,9 +798,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
     const uint64_t state = (DrawState() & ~BGFX_STATE_CULL_MASK) | BGFX_STATE_CULL_CCW;
     m_lightsNearSet = true;
     m_lightsNear = cameraPosition;
-    // Only what the mirror can show (FIX 502): what is in the reflected camera's view -- and, given a reach (a mirror in a room), what is
-    // near enough, and none of the great outdoor meshes (the land, its grass, its far scenery) the room's walls hide anyway. Drawing
-    // the whole world again behind a bathroom mirror took a frame from 4 ms to 50.
+    // Only what the mirror can show
     const glm::mat4 m = projection * reflectedView;
     const glm::vec4 row0{m[0][0], m[1][0], m[2][0], m[3][0]};
     const glm::vec4 row1{m[0][1], m[1][1], m[2][1], m[3][1]};
@@ -973,8 +841,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
             SubmitMesh(worldView, *mesh, renderer.material, transform.Matrix(), state);
         });
 
-    // Whatever this pass drew is not part of the frame's count: those are the meshes the player can
-    // see, and doubling them because the scene was drawn twice makes the number mean nothing.
+    // Whatever this pass drew is not part of the frame's count
     m_lightsNearSet = false;
     m_stats = Stats{};
     m_reflectionReady = true;
@@ -990,7 +857,7 @@ void SceneRenderer::PackLights(const Environment& environment)
         {
             return;
         }
-        // Standing in for a lamp that has its own shadow now: that lamp does this itself.
+        // Standing in for a lamp that has its own shadow now
         if (light.fallbackFor != 0 && LampSlot(light.fallbackFor) >= 0)
         {
             return;
@@ -998,9 +865,7 @@ void SceneRenderer::PackLights(const Environment& environment)
         PackedLight packed;
         const glm::vec3 direction = glm::length(light.direction) > 1e-4f ? glm::normalize(light.direction)
                                                                          : glm::vec3(0.0f, -1.0f, 0.0f);
-        // Cones are authored in degrees from the axis and compared as cosines, so the conversion happens
-        // once here rather than per pixel. The outer is forced a shade wider than the inner, or the divide
-        // between them in the shader is by zero.
+        // Cones are authored in degrees from the axis and compared as cosines
         const float inner = std::cos(glm::radians(std::clamp(light.innerAngle, 0.0f, 180.0f)));
         const float outer =
             std::cos(glm::radians(std::clamp(std::max(light.outerAngle, light.innerAngle + 0.5f), 0.0f, 180.0f)));
@@ -1020,8 +885,7 @@ void SceneRenderer::PackLights(const Environment& environment)
         entry[12] = outer;
         entry[13] = 1.0f;
         entry[14] = std::max(light.sourceRadius, 0.01f);
-        // Its shadow's slot in the lamps' atlas, or -1: with one, it is not kept in its box -- the walls
-        // keep it in its room, and it comes through a doorway as far as it would.
+        // Its shadow's slot in the lamps' atlas, or -1
         const int lampSlot = LampSlot(light.shadowKey);
         entry[15] = static_cast<float>(lampSlot);
         entry[16] = light.boundsMin.x;
@@ -1049,8 +913,7 @@ void SceneRenderer::PackLights(const Environment& environment)
     {
         pack(light, false);
     }
-    // And only lights that can reach something in view: the rest of the level's lamps were weighed for
-    // every piece drawn, hundreds of them, every frame.
+    // Only lights that can reach something in view
     if (m_cullEnabled)
     {
         m_packed.erase(std::remove_if(m_packed.begin(), m_packed.end(),
@@ -1061,8 +924,7 @@ void SceneRenderer::PackLights(const Environment& environment)
 
 void SceneRenderer::UploadLightsFor(const Mesh& mesh, const glm::mat4& model)
 {
-    // The surface as a sphere in the world: its box's middle and the distance to its farthest corner,
-    // grown by however much the transform scales it.
+    // The surface as a sphere in the world
     glm::vec3 centre = glm::vec3(model[3]);
     float radius = 1.0e6f;
     if (mesh.bounds.IsValid())
@@ -1073,15 +935,14 @@ void SceneRenderer::UploadLightsFor(const Mesh& mesh, const glm::mat4& model)
                                       glm::length(glm::vec3(model[2]))});
         radius = glm::length(mesh.bounds.max - mesh.bounds.min) * 0.5f * scale;
     }
-    // (In a mirror: the part of a big surface round the eye.)
+    // In a mirror
     if (m_lightsNearSet && glm::distance(m_lightsNear, centre) < radius)
     {
         centre = m_lightsNear;
         radius = std::min(radius, 8.0f);
     }
 
-    // Whatever reaches it, strongest at its nearest point first. The shadowed slot keeps its place: its
-    // shadow map was drawn for it, and only slot nought reads one.
+    // Whatever reaches it, strongest at its nearest point first
     m_choice.clear();
     int pinned = -1;
     for (size_t i = 0; i < m_packed.size(); ++i)
@@ -1092,8 +953,7 @@ void SceneRenderer::UploadLightsFor(const Mesh& mesh, const glm::mat4& model)
         {
             continue;
         }
-        // Kept in its room: a surface wholly outside the box cannot be lit by it, and should not spend one
-        // of its few slots on it.
+        // Kept in its room
         if (light.bounded)
         {
             const glm::vec3 nearest = glm::clamp(centre, light.boundsMin, light.boundsMax);
@@ -1107,10 +967,6 @@ void SceneRenderer::UploadLightsFor(const Mesh& mesh, const glm::mat4& model)
             pinned = static_cast<int>(i);
             continue;
         }
-        // By how near it is to the surface, and among those touching it by how near to its middle: with
-        // only the first ranking every lamp touching a long wall tied, the choice between them was
-        // arbitrary, and two pieces of one wall side by side chose differently -- a hard line down the
-        // wall where one piece had a lamp the next did not.
         const float near = std::max(gap, 0.5f) + 0.25f * glm::length(light.position - centre);
         m_choice.emplace_back(light.intensity / (near * near), i);
     }
@@ -1137,13 +993,11 @@ void SceneRenderer::UploadLightsFor(const Mesh& mesh, const glm::mat4& model)
 
 void SceneRenderer::SetCullFrustum(const glm::mat4& m)
 {
-    // The four sides and the far end, straight out of the matrix (Gribb and Hartmann). Not the near end,
-    // whose form depends on the backend's depth range, and which culls nothing the sides do not.
     const glm::vec4 row0{m[0][0], m[1][0], m[2][0], m[3][0]};
     const glm::vec4 row1{m[0][1], m[1][1], m[2][1], m[3][1]};
     const glm::vec4 row2{m[0][2], m[1][2], m[2][2], m[3][2]};
     const glm::vec4 row3{m[0][3], m[1][3], m[2][3], m[3][3]};
-    // The far end is where depth is 1, or with depth reversed where it is 0.
+    // The far end is where depth is 1, or with depth reversed where it is 0
     const glm::vec4 planes[5] = {row3 + row0, row3 - row0, row3 + row1, row3 - row1, Depth::Reversed() ? row2 : row3 - row2};
     for (int i = 0; i < 5; ++i)
     {
@@ -1197,8 +1051,7 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
     }
 
     m_decals.clear();
-    // Only what can be seen. Everything in the world was drawn every frame -- every room of every map,
-    // every patch of a nest behind the player -- and each piece weighed every light in the level.
+    // Only what can be seen
     scene.ForEachMeshRenderer(
         [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
         {
@@ -1214,13 +1067,12 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
             }
             glm::vec3 centre;
             float radius = 0.0f;
-            // Not a mesh whose vertices move (a skinned body): its box is its rest pose, not where it is.
+            // Not a mesh whose vertices move (a skinned body)
             if (m_cullEnabled && !mesh->IsDynamic() && WorldSphere(*mesh, model, centre, radius) && !InView(centre, radius))
             {
                 return;
             }
-            // Nor what is too small at its distance to be seen: under a couple of pixels across, a ceiling lamp's housing across the
-            // site, a door three buildings off. A draw each all the same -- a thousand of the lamps' alone, every frame, at a site.
+            // Nor what is too small at its distance to be seen
             if (m_cullEnabled && !mesh->IsDynamic() && radius > 0.0f && radius < kTinyCullRadius &&
                 radius < glm::distance(centre, cameraPosition) * kTinyCullRatio)
             {
@@ -1236,20 +1088,18 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
             {
                 return;
             }
-            // (Glass after the world, through it: DrawGlass.)
+            // Glass after the world, through it
             if (renderer.material.glass > 0.0f)
             {
                 m_glassDraws.push_back({mesh, model, renderer.material});
                 return;
             }
-            // (A mark on a surface after the world, over it: DrawDecals.)
+            // A mark on a surface after the world, over it
             if (renderer.material.decal)
             {
                 m_decals.push_back({mesh, model});
                 return;
             }
-            // In the picture its depth first, then shaded only where it is what is seen. (Not what is small where it stands: a draw
-            // more each, for a few pixels.)
             const float away = radius > 0.0f ? std::max(glm::distance(centre, cameraPosition) - radius, 0.0f) : 0.0f;
             const bool first = view == Renderer::kViewMain && DepthFirst(renderer.material, radius > 0.0f && radius < away * kDepthFirstRatio);
             if (first)
@@ -1275,8 +1125,7 @@ void SceneRenderer::DrawDecals(bgfx::ViewId view)
     {
         return;
     }
-    // Multiplied into what is there (BLEND_MULTIPLY: the picture's colour times its own), on the surface under it -- tested against
-    // the world's depth, a few millimetres in front of what it lies on -- and writing none.
+    // Multiplied into what is there, on the surface under it
     const uint64_t state = BGFX_STATE_WRITE_RGB | Depth::Test() | BGFX_STATE_CULL_CW | BGFX_STATE_MSAA | BGFX_STATE_BLEND_MULTIPLY;
     for (const auto& [mesh, model] : m_decals)
     {
@@ -1291,8 +1140,6 @@ void SceneRenderer::DrawDecals(bgfx::ViewId view)
 
 void SceneRenderer::DrawGlass(bgfx::ViewId view)
 {
-    // Over what is behind it, blended by how much of it there is, seen from both sides, writing no depth (so glass behind glass
-    // still shows): the mesh's own shading -- the sky's reflection and the sun's highlight -- with its alpha (fs_mesh).
     const uint64_t state = BGFX_STATE_WRITE_RGB | Depth::Test() | BGFX_STATE_MSAA | BGFX_STATE_BLEND_ALPHA;
     for (const GlassDraw& glass : m_glassDraws)
     {
@@ -1317,8 +1164,6 @@ void SceneRenderer::BindClusterTextures()
     {
         return;
     }
-    // Bound for every draw, clustered or not: bgfx forgets bindings after a submit, and a sampler the shader
-    // declares and nobody fills reads whatever was last there.
     bgfx::setTexture(7, m_sLightData, m_lightData);
     bgfx::setTexture(8, m_sClusterGrid, m_clusterGrid);
     bgfx::setTexture(9, m_sLightIndex, m_lightIndex);
@@ -1328,7 +1173,7 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
                                  bool bounded, const glm::vec3& boxLo, const glm::vec3& boxHi, std::vector<int>& cells)
 {
     cells.clear();
-    // In view space the camera looks down -z, and a point's depth is -z.
+    // In view space the camera looks down -z, and a point's depth is -z
     const glm::vec3 c = glm::vec3(view * glm::vec4(centre, 1.0f));
     glm::vec3 lo = c - glm::vec3(radius);
     glm::vec3 hi = c + glm::vec3(radius);
@@ -1359,8 +1204,7 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
     nearest = std::max(nearest, kClusterNear);
     farthest = std::min(farthest, kClusterFar);
 
-    // Which cells across and up: the box's corners, at its nearest and farthest depth in front of the camera.
-    // A perspective with its middle in the middle: ndc x = fx * x / depth.
+    // Which cells across and up
     const float fx = projection[0][0];
     const float fy = projection[1][1];
     float ndcLoX = 1.0e9f, ndcHiX = -1.0e9f, ndcLoY = 1.0e9f, ndcHiY = -1.0e9f;
@@ -1391,9 +1235,7 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
     const int y0 = column(ndcLoY, kClusterUp), y1 = column(ndcHiY, kClusterUp);
     const int s0 = slice(nearest), s1 = slice(farthest);
 
-    // And of those, the ones the sphere itself reaches: the cell as a box in view space, and whether the
-    // nearest point of it to the lamp is within its reach. A sphere is round, and a box round it put a lamp
-    // beside the camera in every cell of the picture.
+    // Of those, the ones the sphere itself reaches
     const float reach2 = radius * radius;
     for (int s = s0; s <= s1; ++s)
     {
@@ -1435,8 +1277,6 @@ void SceneRenderer::BuildClusters()
         cell.clear();
     }
 
-    // The lamps, strongest at the eye first, so that if a cell has more than it can take the ones it drops
-    // are the ones that matter least. The torch is not among them: it is in the list, with its shadow.
     std::vector<size_t> order;
     order.reserve(m_packed.size());
     for (size_t i = 0; i < m_packed.size(); ++i)
@@ -1463,7 +1303,7 @@ void SceneRenderer::BuildClusters()
     {
         const PackedLight& light = m_packed[order[row]];
         std::copy(light.data, light.data + kLightStride, m_lightRows.begin() + static_cast<ptrdiff_t>(row * kLightStride));
-        // Every cell it reaches: its sphere, cut to its room's box when it is kept in one.
+        // Every cell it reaches
         ClusterCells(m_clusterView, m_clusterProjection, light.position, light.range, light.bounded, light.boundsMin,
                      light.boundsMax, m_lightCells);
         for (const int index : m_lightCells)
@@ -1480,7 +1320,6 @@ void SceneRenderer::BuildClusters()
         }
     }
 
-    // The cells' lists end to end, and each cell told where its own begins and how long it is.
     const size_t cells = m_cellLights.size();
     const size_t most = static_cast<size_t>(kClusterIndexRow) * kClusterIndexRows;
     m_gridTexels.assign(cells * 2, 0.0f);
@@ -1514,8 +1353,6 @@ void SceneRenderer::BuildClusters()
     bgfx::updateTexture2D(m_lightIndex, 0, 0, 0, 0, static_cast<uint16_t>(kClusterIndexRow), indexRows,
                           bgfx::copy(m_indexTexels.data(), static_cast<uint32_t>(indexRows) * kClusterIndexRow * 4u));
 
-    // The shader told it is clustered, where the slices are, and which way the camera looks; and the list
-    // holding only the torch, once for the whole Draw.
     const float params[4] = {static_cast<float>(kClusterAcross), static_cast<float>(kClusterUp), static_cast<float>(kClusterSlices), 1.0f};
     const float depth[4] = {kClusterNear, static_cast<float>(kClusterSlices) / std::log(kClusterFar / kClusterNear), 0.0f, 0.0f};
     const float forward[4] = {m_clusterForward.x, m_clusterForward.y, m_clusterForward.z, 0.0f};

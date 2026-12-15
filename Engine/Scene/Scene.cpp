@@ -27,7 +27,6 @@ Entity Scene::Create(std::string name)
     }
 
     Slot& slot = m_slots[index];
-    // Generation 0 is reserved for "invalid", so a recycled slot never lands back on it.
     ++slot.generation;
     if (slot.generation == 0)
     {

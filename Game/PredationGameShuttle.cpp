@@ -1,9 +1,4 @@
-// The shuttles' back doors. Each shuttle has one: the ramp at its back, hinged at its foot (no airlock -- you, 2026-12-07). It is
-// worked by hand -- the control inside by it, or from outside the ramp itself (nothing drawn there) -- and a shuttle does not fly
-// until its ramp is up.
-//
-// Which way each is wanted is the host's, told everybody (WorldEventKind::ShuttleDoors); every machine moves them there alike,
-// and none shuts on anybody standing in its way.
+// The shuttles' back doors
 
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
@@ -21,13 +16,11 @@ namespace pred
 {
 namespace
 {
-
-// What stands in the ramp's way, in the shuttle's own frame (Assets/Models/Source/Ships/shuttle.py): behind the stern, where it
-// swings; and where it is heard from. It goes up (or down) over kRampShut seconds.
+// What stands in the ramp's way, in the shuttle's own frame (Assets/Models/Source/Ships/shuttle.py)
 constexpr glm::vec3 kRampSweepLow{-1.9f, -0.5f, 3.3f};
 constexpr glm::vec3 kRampSweepHigh{1.9f, 2.6f, 6.2f};
 constexpr glm::vec3 kRampHeard{0.0f, 1.5f, 3.6f};
-// How near a control's button has to be to press it, inside or out.
+// How near a control's button has to be to press it, inside or out
 constexpr float kControlRange = 1.8f;
 
 bool Inside(const glm::vec3& p, const glm::vec3& low, const glm::vec3& high)
@@ -39,8 +32,6 @@ bool Inside(const glm::vec3& p, const glm::vec3& low, const glm::vec3& high)
 
 void PredationGame::RegisterShuttleDoors(int shuttle)
 {
-    // Each control something to press, its payload which shuttle and which control. The hangar's shuttle stands with its ramp down
-    // for the crew to walk up; one set down on a site arrives with it up.
     ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(shuttle)];
     const VehicleProp& prop = DoorShuttle(shuttle);
     for (int i = 0; i < Shuttle::kDoorControls; ++i)
@@ -64,7 +55,6 @@ void PredationGame::RegisterShuttleDoors(int shuttle)
         interactable.range = kControlRange;
         m_interactions.Register(interactable);
     }
-    // Her locker (the refit's), opened as the ship's is. PredationGameMap.cpp shows it, and lets it be used, once it is fitted.
     Entity& locker = m_shuttleLockers[static_cast<size_t>(shuttle)];
     if (locker.IsValid())
     {
@@ -101,10 +91,10 @@ bool PredationGame::PerformShuttleDoorInteraction(int payload, uint8_t player)
         return false;
     }
     const bool shut = !m_shuttleDoors[static_cast<size_t>(shuttle)].shut;
-    // Never open to the bay while it has no air in it (the shuttle back aboard, the bay still filling).
+    // Never open to the bay while it has no air in it
     if (!shut && shuttle == 0 && m_ship.BayPressure() < 1.0f)
     {
-        // (Its lamp red; pressed, the locked clunk -- nothing written.)
+        // Its lamp red
         const Transform* control = m_scene.GetTransform(m_shuttleDoors[0].controls[static_cast<size_t>(payload % Shuttle::kDoorControls)]);
         if (control != nullptr && player == LocalPlayerId())
         {
@@ -185,7 +175,7 @@ void PredationGame::ApplyShuttleDoorsEvent(const WorldEventMessage& event)
     }
     ShuttleDoors& doors = m_shuttleDoors[event.index];
     doors.shut = event.flag;
-    // Caught up (joining), or put there at once by a cinematic: where they stand, not moved there.
+    // Caught up (joining), or put there at once by a cinematic
     if (event.flag2)
     {
         doors.at = std::clamp(event.amount, 0.0f, Shuttle::kRampShut);
@@ -195,7 +185,7 @@ void PredationGame::ApplyShuttleDoorsEvent(const WorldEventMessage& event)
 
 void PredationGame::UpdateShuttleDoors(float dt)
 {
-    // Who could be in a door's way: everybody, where they stand.
+    // Who could be in a door's way
     std::vector<glm::vec3> bodies;
     if (m_player.State().alive)
     {
@@ -229,7 +219,7 @@ void PredationGame::UpdateShuttleDoors(float dt)
             const glm::vec3 local = glm::inverse(home.rotation) * (body - home.position);
             onRamp = onRamp || Inside(local, kRampSweepLow, kRampSweepHigh);
         }
-        // Towards where it is wanted -- but never swinging up on somebody on the ramp: back down until they are clear.
+        // Towards where it is wanted
         const float target = doors.shut ? Shuttle::kRampShut : 0.0f;
         float way = target > doors.at ? 1.0f : target < doors.at ? -1.0f : 0.0f;
         if (way > 0.0f && onRamp)
@@ -240,7 +230,7 @@ void PredationGame::UpdateShuttleDoors(float dt)
         doors.was = doors.at;
         doors.at = way == 0.0f ? doors.at : next;
 
-        // Heard as it starts to move, and shutting home.
+        // Heard as it starts to move, and shutting home
         const auto crossed = [&](float mark, bool up) { return up ? (doors.was <= mark && doors.at > mark) : (doors.was >= mark && doors.at < mark); };
         if (crossed(0.0f, true) || crossed(Shuttle::kRampShut, false))
         {
@@ -251,8 +241,7 @@ void PredationGame::UpdateShuttleDoors(float dt)
             PlayNamed("World/door_slam", home.Apply(kRampHeard), 0.45f, 0.8f);
         }
 
-        // Solid as it stands: a floor down to the ground, or a wall across the back -- and all the way between (you, 2026-12-13: it had
-        // nothing to it while it swung), a slab of its own going with the picture of it.
+        // Solid as it stands
         prop.SetRest(m_scene, Shuttle::kDoorsClip, doors.at);
         const bool down = doors.at <= 0.0f;
         const bool up = doors.at >= Shuttle::kRampShut;
@@ -277,7 +266,7 @@ void PredationGame::UpdateShuttleDoors(float dt)
             doors.swinging = BodyHandle{};
         }
 
-        // The controls: what pressing does, and each lit by it (locked while it flies, or the bay is without its air).
+        // The controls
         const bool moving = doors.at != target;
         const bool locked = m_cine.Active() || (s == 0 && m_ship.BayPressure() < 1.0f);
         for (int i = 0; i < Shuttle::kDoorControls; ++i)
@@ -296,7 +285,7 @@ void PredationGame::UpdateShuttleDoors(float dt)
         }
     }
 
-    // On a site, the ramp opened while the launch counts down holds it.
+    // On a site, the ramp opened while the launch counts down holds it
     if (IsAuthority() && m_mission.Launching() && m_facility.Shuttle().Built() && !ShuttleShut(1))
     {
         if (MissionRules::ToggleLaunch(m_mission))

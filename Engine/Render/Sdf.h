@@ -7,20 +7,15 @@
 #include <cmath>
 #include <cstdint>
 
-// Signed distances to simple shapes, the ways of blending them, and a little noise: what sculpting in
-// distance fields is made of. Negative inside a shape, positive outside. Used with SampleDistance and
-// SurfaceNets to turn a description of a shape into a mesh.
+// Signed distances to simple shapes, the ways of blending them, and a little noise
 namespace pred::Sdf
 {
-
-
 inline float SignOf(float value)
 {
     return value > 0.0f ? 1.0f : (value < 0.0f ? -1.0f : 0.0f);
 }
 
-// A cone with rounded ends: a sphere of radius r1 at a and one of r2 at b, and the smooth taper between
-// them. Inigo Quilez's exact distance.
+// A cone with rounded ends
 inline float RoundCone(const glm::vec3& p, const glm::vec3& a, const glm::vec3& b, float r1, float r2)
 {
     const glm::vec3 ba = b - a;
@@ -51,7 +46,7 @@ inline float RoundCone(const glm::vec3& p, const glm::vec3& a, const glm::vec3& 
     return (std::sqrt(std::max(x2 * a2 * il2, 0.0f)) + y * rr) * il2 - r1;
 }
 
-// An ellipsoid's distance, near enough: exact on the surface and a good bound away from it.
+// An ellipsoid's distance, near enough
 inline float Ellipsoid(const glm::vec3& local, const glm::vec3& radii)
 {
     const float k0 = glm::length(local / radii);
@@ -63,7 +58,7 @@ inline float Ellipsoid(const glm::vec3& local, const glm::vec3& radii)
     return k0 * (k0 - 1.0f) / k1;
 }
 
-// Blends two shapes into one over a distance k, instead of the crease where two shapes meet.
+// Blends two shapes into one over a distance k
 inline float SmoothUnion(float a, float b, float k)
 {
     if (k <= 0.0f)
@@ -78,8 +73,6 @@ inline float SmoothCut(float body, float cut, float k)
 {
     return -SmoothUnion(-body, cut, k);
 }
-
-// --- Noise --------------------------------------------------------------------------------------
 
 inline float Hash(int x, int y, int z, uint32_t seed)
 {

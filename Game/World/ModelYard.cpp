@@ -27,11 +27,10 @@ namespace pred::ModelYard
 {
 namespace
 {
-
 constexpr float kEast = 150.0f;   // how far a row runs
 constexpr float kAisle = 2.4f;    // to walk along, in front of a row
 constexpr float kGap = 0.7f;      // between one thing and the next
-constexpr float kLetters = 0.07f; // how high a name is
+constexpr float kLetters = 0.07f;
 constexpr float kSmall = 0.45f;   // anything this small is put up on a stand
 constexpr float kStand = 0.95f;
 
@@ -44,7 +43,7 @@ class Yard
 public:
     Yard(MapBuilder& builder) : m_builder(builder) {}
 
-    // The next row begins, with a heading at its end.
+    // The next row begins, with a heading at its end
     void Section(const std::string& title)
     {
         NextRow();
@@ -71,7 +70,7 @@ public:
         const glm::vec3 size = high - low;
         const glm::vec3 foot = Space(name, size);
         Transform where;
-        // (Its front, its -z, turned to the aisle.)
+        // Its front, its -z, turned to the aisle
         where.rotation = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
         where.position = foot + glm::vec3((low.x + high.x) * 0.5f, -low.y, (low.z + high.z) * 0.5f);
         for (const auto& [material, mesh] : parts)
@@ -81,7 +80,7 @@ public:
         LoadingPulse();
     }
 
-    // Somewhere to put a thing `size` big that draws itself: the middle of its foot.
+    // Somewhere to put a thing `size` big that draws itself
     glm::vec3 Space(const std::string& name, const glm::vec3& size)
     {
         const bool small = std::max({size.x, size.y, size.z}) < kSmall;
@@ -114,7 +113,7 @@ private:
         m_deep = 0.6f;
     }
 
-    // Names on a low board leaning back, read from the aisle.
+    // Names on a low board leaning back, read from the aisle
     void Words(const std::string& words, const glm::vec3& from, float height)
     {
         std::string capitals = words;
@@ -165,7 +164,7 @@ Parts ItemLook(const ItemDefinition& item, const WeaponDatabase& weapons, Textur
     return parts;
 }
 
-// A ship's outside as it comes from the yard.
+// A ship's outside as it comes from the yard
 Parts HullParts(const ShipKind& kind)
 {
     const std::shared_ptr<ModelAsset> model = Vehicles::Load(kind.hullModel);

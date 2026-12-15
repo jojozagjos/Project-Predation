@@ -12,7 +12,6 @@ namespace pred
 {
 namespace
 {
-
 CreatureTuning g_tuning;
 
 } // namespace

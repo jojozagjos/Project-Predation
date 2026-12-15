@@ -12,7 +12,6 @@ using namespace pred;
 
 namespace
 {
-
 LanLobby Beacon(const std::string& name, uint16_t port, uint8_t players = 1, bool started = false)
 {
     LanLobby lobby;
@@ -43,14 +42,12 @@ TEST_CASE("A beacon survives the wire", "[lan]")
     CHECK(heard.maxPlayers == 4);
     CHECK(heard.started);
     CHECK(heard.protocol == 4);
-    // The one field a beacon does not get to fill in.
+    // The one field a beacon does not get to fill in
     CHECK(heard.address.empty());
 }
 
 TEST_CASE("A beacon is not believed about anything it should not be", "[lan][security]")
 {
-    // Anybody on the network can send one of these and it is drawn on everybody's screen, so the
-    // decoder is the boundary.
     SECTION("a long name is clamped rather than refusing the whole beacon")
     {
         LanLobby heard;
@@ -71,7 +68,7 @@ TEST_CASE("A beacon is not believed about anything it should not be", "[lan][sec
 
     SECTION("a beacon pointing at no port is refused")
     {
-        // The only thing clicking it could do is fail, so it never appears.
+        // The only thing clicking it could do is fail
         LanLobby heard;
         CHECK_FALSE(RoundTrip(Beacon("nowhere", 0), heard));
     }
@@ -97,26 +94,24 @@ TEST_CASE("The list of games on the network keeps up with them", "[lan]")
     MergeLanLobby(list, first);
     REQUIRE(list.size() == 1);
 
-    // The same host again is the same row, not a second one, and the newer count wins.
+    // The same host again is the same row
     LanLobby again = Beacon("theirs", 27015, 3);
     again.address = "192.168.1.20";
     MergeLanLobby(list, again);
     REQUIRE(list.size() == 1);
     CHECK(list[0].players == 3);
 
-    // A different machine is a different row even with the same name and port, because the address
-    // is what you connect to.
+    // A different machine is a different row even with the same name and port
     LanLobby other = Beacon("theirs", 27015, 1);
     other.address = "192.168.1.21";
     MergeLanLobby(list, other);
     CHECK(list.size() == 2);
 
-    // Quiet for a moment is not gone: one lost datagram must not make a game flicker out of the
-    // list and back in while somebody is trying to click it.
+    // Quiet for a moment is not gone
     AgeLanLobbies(list, 1.0f);
     CHECK(list.size() == 2);
 
-    // Gone for good, though, is gone.
+    // Gone for good, though, is gone
     AgeLanLobbies(list, kLanForgetSeconds);
     CHECK(list.empty());
 }
@@ -138,8 +133,7 @@ TEST_CASE("A machine hearing a beacon again stops it expiring", "[lan]")
 
 TEST_CASE("A roomful of beacons cannot grow the list without bound", "[lan][security]")
 {
-    // The discovery port is reachable by everybody on the network, and each unique address is a
-    // new row. The cap is far beyond any house and well short of anything that matters.
+    // The discovery port is reachable by everybody on the network
     std::vector<LanLobby> list;
     for (int i = 0; i < 500; ++i)
     {
@@ -162,10 +156,8 @@ TEST_CASE("A question is not a beacon, and a beacon is not a question", "[lan]")
 
 TEST_CASE("A host answers somebody who asks, straight back to them", "[lan][udp]")
 {
-    // The answer is what gets through a firewall that drops announcements nobody asked for, so it
-    // has to arrive at exactly the socket that asked.
     LanBeacon beacon;
-    beacon.SetQuiet(true); // (answering only: its made-up lobby never shown to games on the network)
+    beacon.SetQuiet(true); // Answering only
     REQUIRE(beacon.Start());
     LanLobby mine = Beacon("kitchen", 27015);
     mine.protocol = 7;
@@ -186,7 +178,7 @@ TEST_CASE("A host answers somebody who asks, straight back to them", "[lan][udp]
         asker->Poll(0.01f, none);
         for (const Transport::UnframedDatagram& datagram : asker->TakeUnframed())
         {
-            // Ours, not whichever game happens to be running on this machine too: that one answers the same question.
+            // Ours, not whichever game happens to be running on this machine too
             LanLobby lobby;
             if (!answered && DecodeLanBeacon(datagram.bytes.data(), datagram.bytes.size(), lobby) && lobby.name == "kitchen")
             {
@@ -200,8 +192,6 @@ TEST_CASE("A host answers somebody who asks, straight back to them", "[lan][udp]
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    // With the game itself open on this machine, the question can reach its socket rather than ours -- two on one port
-    // share what arrives -- and it is the one that answers. That says nothing about ours either way.
     if (!answered && somebodyElse)
     {
         SKIP("another game on this machine answered in its place");

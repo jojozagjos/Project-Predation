@@ -12,7 +12,6 @@ namespace pred
 {
 namespace
 {
-
 ItemShape ParseShape(const std::string& text)
 {
     if (text == "cylinder")
@@ -41,7 +40,6 @@ ItemId ItemDatabase::Add(ItemDefinition definition)
 {
     if (m_items.empty())
     {
-        // Slot 0 stands for "nothing", so a default-constructed inventory slot is empty.
         m_items.push_back(ItemDefinition{});
     }
     if (definition.key.empty())
@@ -66,8 +64,7 @@ ItemId ItemDatabase::Add(ItemDefinition definition)
 
 namespace
 {
-
-// A motion as it is written: one array per key, [t, right, up, forward, turn x, turn y, turn z].
+// A motion as it is written
 std::vector<ItemMotionKey> ReadMotion(const nlohmann::json& keys)
 {
     std::vector<ItemMotionKey> motion;
@@ -230,7 +227,6 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         {
             definition.color = ReadVec3(entry["color"], definition.color);
         }
-        // Where it sits in the hand, placed by eye in the editor and written back here.
         if (entry.contains("hold_offset"))
         {
             definition.holdOffset = ReadVec3(entry["hold_offset"], definition.holdOffset);
@@ -311,9 +307,7 @@ ItemDefinition* ItemDatabase::Mutable(ItemId id)
 
 bool ItemDatabase::SaveHoldPlacements(const std::filesystem::path& file) const
 {
-    // Read, change two fields per item, write back. Not built from these structs, because this
-    // loader reads a handful of the fields a person might put in that file and writing it out from
-    // memory would silently delete the rest.
+    // Read, change two fields per item, write back
     nlohmann::json json;
     {
         std::ifstream stream(file);

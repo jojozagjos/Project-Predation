@@ -24,7 +24,7 @@
 
 using namespace pred;
 
-// Every test reads the assets from the source tree, whatever order they run in.
+// Every test reads the assets from the source tree, whatever order they run in
 class AssetsForTests : public Catch::EventListenerBase
 {
 public:
@@ -168,9 +168,7 @@ TEST_CASE("Config archive round-trips through a file", "[config]")
 
 TEST_CASE("A rebound key is saved, and only the ones that changed", "[input][bindings]")
 {
-    // A rebinding that does not survive a restart is not a rebinding. And the file has to hold the
-    // difference rather than the whole set: a copy of every default goes stale the first time an
-    // action is added to the game, arriving unbound for everybody who had ever touched a key.
+    // A rebinding that does not survive a restart is not a rebinding
     const std::filesystem::path dir =
         std::filesystem::temp_directory_path() / "pred_bindings_test";
     std::error_code ec;
@@ -186,12 +184,12 @@ TEST_CASE("A rebound key is saved, and only the ones that changed", "[input][bin
 
     Input input;
     REQUIRE(input.LoadBindings(shipped));
-    // Rebind jump to J, leave the others alone.
+    // Rebind jump to J, leave the others alone
     Input::Binding j;
     REQUIRE(Input::ParseBinding("J", j));
     input.SetAction("jump", {j});
 
-    // Only the changed one is written.
+    // Only the changed one is written
     REQUIRE(input.SaveBindings(mine, {"jump"}));
 
     {
@@ -200,18 +198,18 @@ TEST_CASE("A rebound key is saved, and only the ones that changed", "[input][bin
         const std::string text((std::istreambuf_iterator<char>(in)),
                                std::istreambuf_iterator<char>());
         CHECK(text.find("jump") != std::string::npos);
-        // The untouched ones stay out of it, which is the whole point.
+        // The untouched ones stay out of it
         CHECK(text.find("crouch") == std::string::npos);
         CHECK(text.find("fire") == std::string::npos);
     }
 
-    // A fresh session: shipped first, then the overrides on top.
+    // A fresh session
     Input restarted;
     REQUIRE(restarted.LoadBindings(shipped));
     REQUIRE(restarted.MergeBindings(mine));
     CHECK(restarted.ActionHasKey("jump", SDL_SCANCODE_J));
     CHECK_FALSE(restarted.ActionHasKey("jump", SDL_SCANCODE_SPACE));
-    // And everything it did not mention is untouched, including the action with two keys on it.
+    // Everything it did not mention is untouched
     CHECK(restarted.ActionHasKey("crouch", SDL_SCANCODE_LCTRL));
     CHECK(restarted.ActionHasKey("crouch", SDL_SCANCODE_C));
 
@@ -220,9 +218,6 @@ TEST_CASE("A rebound key is saved, and only the ones that changed", "[input][bin
 
 TEST_CASE("An action cleared on purpose stays cleared", "[input][bindings]")
 {
-    // Clearing has to be expressible, or "I do not want this bound to anything" is impossible to
-    // say: an empty entry that got erased would fall back to the shipped default on the next load
-    // and quietly rebind a key somebody had deliberately taken away.
     const std::filesystem::path dir =
         std::filesystem::temp_directory_path() / "pred_bindings_clear";
     std::error_code ec;
@@ -320,7 +315,6 @@ TEST_CASE("Scene handles detect stale entities after slot reuse", "[scene]")
     REQUIRE(scene.EntityCount() == 0);
     REQUIRE(scene.GetTransform(first) == nullptr);
 
-    // The next entity reuses the slot but must not be reachable through the old handle.
     const Entity second = scene.Create("second");
     REQUIRE(second.index == first.index);
     REQUIRE(second.generation != first.generation);
@@ -328,7 +322,7 @@ TEST_CASE("Scene handles detect stale entities after slot reuse", "[scene]")
     REQUIRE_FALSE(scene.IsAlive(first));
     REQUIRE(scene.Name(second) == "second");
 
-    // A default-constructed handle is never alive.
+    // A default-constructed handle is never alive
     REQUIRE_FALSE(scene.IsAlive(Entity{}));
     scene.Destroy(Entity{}); // must not throw or corrupt state
     REQUIRE(scene.EntityCount() == 1);
@@ -358,7 +352,7 @@ TEST_CASE("Scene stores transforms and mesh renderers per entity", "[scene]")
     scene.ForEachMeshRenderer([&](Entity, const Transform&, const MeshRenderer&) { ++visited; });
     REQUIRE(visited == 1);
 
-    // Invisible renderers are skipped by iteration but still stored.
+    // Invisible renderers are skipped by iteration but still stored
     scene.GetMeshRenderer(entity)->visible = false;
     visited = 0;
     scene.ForEachMeshRenderer([&](Entity, const Transform&, const MeshRenderer&) { ++visited; });
@@ -370,14 +364,7 @@ TEST_CASE("Scene stores transforms and mesh renderers per entity", "[scene]")
 
 TEST_CASE("Your own head is hidden from your eyes and from nothing else", "[scene]")
 {
-    // Three sets, not two. `hiddenFromCamera` is the player's head in first person, and it means
-    // "not from the camera's own point of view" -- which is a statement about that one viewpoint,
-    // not about the head being absent. It has to be in the shadow maps, or the shadow on the ground
-    // in front of you is decapitated; and it has to be in a mirror, because a mirror is precisely
-    // not the camera's point of view, it is looking back at you from across the room.
-    //
-    // This is written down as a test because both failures look like a rendering fault rather than
-    // like a set membership mistake, and one of them has already happened once.
+    // Three sets, not two
     Scene scene;
     const Entity body = scene.Create("body");
     const Entity head = scene.Create("head");
@@ -402,13 +389,12 @@ TEST_CASE("Your own head is hidden from your eyes and from nothing else", "[scen
     CHECK(count([&](auto&& fn) { scene.ForEachShadowCaster(fn); }) == 2);
     CHECK(count([&](auto&& fn) { scene.ForEachReflected(fn); }) == 2);
 
-    // And something that casts no shadow is missing from exactly one of the three.
     scene.GetMeshRenderer(body)->castsShadow = false;
     CHECK(count([&](auto&& fn) { scene.ForEachMeshRenderer(fn); }) == 1);
     CHECK(count([&](auto&& fn) { scene.ForEachShadowCaster(fn); }) == 1);
     CHECK(count([&](auto&& fn) { scene.ForEachReflected(fn); }) == 2);
 
-    // Invisible is invisible everywhere: it is the one flag that means "not in the world".
+    // Invisible is invisible everywhere
     scene.GetMeshRenderer(head)->visible = false;
     CHECK(count([&](auto&& fn) { scene.ForEachMeshRenderer(fn); }) == 1);
     CHECK(count([&](auto&& fn) { scene.ForEachShadowCaster(fn); }) == 0);
@@ -430,12 +416,12 @@ TEST_CASE("Primitive builders produce closed, correctly sized geometry", "[rende
         REQUIRE(bounds.Size().z == Catch::Approx(6.0f));
         REQUIRE(glm::length(bounds.Center()) == Catch::Approx(0.0f).margin(1e-5));
 
-        // Every index must address a real vertex.
+        // Every index must address a real vertex
         for (const uint32_t index : box.indices)
         {
             REQUIRE(index < box.vertices.size());
         }
-        // Face normals must be unit length.
+        // Face normals must be unit length
         for (const MeshVertex& vertex : box.vertices)
         {
             REQUIRE(glm::length(vertex.normal) == Catch::Approx(1.0f).epsilon(1e-4));
@@ -469,7 +455,7 @@ TEST_CASE("Primitive builders produce closed, correctly sized geometry", "[rende
     {
         const auto outward = [](const MeshData& mesh)
         {
-            // Every normal points away from the middle: no inside-out shading.
+            // Every normal points away from the middle
             for (const MeshVertex& vertex : mesh.vertices)
             {
                 if (glm::length(vertex.position) > 1e-4f && glm::dot(vertex.normal, vertex.position) < -1e-4f)
@@ -529,8 +515,7 @@ TEST_CASE("Primitive builders produce closed, correctly sized geometry", "[rende
 
 namespace
 {
-// Signed volume of a closed mesh, via the divergence theorem. Positive means the triangles are
-// wound so their faces point outwards; negative means the whole solid is inside-out.
+// Signed volume of a closed mesh, via the divergence theorem
 double SignedVolume(const MeshData& mesh)
 {
     double volume = 0.0;
@@ -544,7 +529,7 @@ double SignedVolume(const MeshData& mesh)
     return volume / 6.0;
 }
 
-// Counts triangles whose winding-derived normal disagrees with their stored vertex normals.
+// Counts triangles whose winding-derived normal disagrees with their stored vertex normals
 int WindingMismatches(const MeshData& mesh)
 {
     int mismatches = 0;
@@ -557,12 +542,11 @@ int WindingMismatches(const MeshData& mesh)
         const glm::vec3 edge0 = b.position - a.position;
         const glm::vec3 edge1 = c.position - a.position;
         const glm::vec3 geometric = glm::cross(edge0, edge1);
-        // Degeneracy has to be judged relative to the triangle's own edge lengths, not against a
-        // fixed epsilon, or slivers on a large mesh slip through as if they were real faces.
+        // Degeneracy has to be judged relative to the triangle's own edge lengths
         const float edgeScale = glm::length(edge0) * glm::length(edge1);
         if (edgeScale < 1e-12f || glm::length(geometric) < edgeScale * 1e-4f)
         {
-            continue; // degenerate triangle, nothing meaningful to compare against
+            continue;
         }
         const glm::vec3 stored = a.normal + b.normal + c.normal;
         if (glm::length(stored) < 1e-9f || glm::dot(glm::normalize(geometric), glm::normalize(stored)) <= 0.0f)
@@ -574,9 +558,7 @@ int WindingMismatches(const MeshData& mesh)
 }
 } // namespace
 
-// This invariant is what catches inside-out geometry. Supplying a face's normal separately from its
-// winding lets the two disagree, which is how the ramp shipped inverted: it rendered as a hole
-// because backface culling discarded the surfaces the player was meant to walk on.
+// This invariant is what catches inside-out geometry
 TEST_CASE("Primitive faces wind outwards and agree with their normals", "[render][primitives]")
 {
     struct Case
@@ -592,7 +574,7 @@ TEST_CASE("Primitive faces wind outwards and agree with their normals", "[render
     cases.push_back({"stairs", Primitives::Stairs(10, 2.0f, 0.2f, 0.3f), 6.6});
     cases.push_back({"sphere", Primitives::Sphere(2.0f, 32, 24), -1.0});
     cases.push_back({"cylinder", Primitives::Cylinder(1.0f, 2.0f, 32), -1.0});
-    // Volumes checked against the formulas, to a few percent for the facets.
+    // Volumes checked against the formulas, to a few percent for the facets
     cases.push_back({"ellipsoid", Primitives::Ellipsoid({1.0f, 0.5f, 2.0f}, 48, 32),
                      4.0 / 3.0 * 3.14159265 * 1.0 * 0.5 * 2.0});
     cases.push_back({"capsule", Primitives::Capsule(0.5f, 3.0f, 48, 32),
@@ -619,7 +601,7 @@ TEST_CASE("Ramp rises along +Z with an upward-facing slope", "[render][primitive
 {
     const MeshData ramp = Primitives::Ramp(3.0f, 6.0f, 2.0f);
 
-    // The sloped surface must face upwards and lean back towards the low end.
+    // The sloped surface must face upwards and lean back towards the low end
     int upwardSlopeVertices = 0;
     for (const MeshVertex& vertex : ramp.vertices)
     {
@@ -630,7 +612,6 @@ TEST_CASE("Ramp rises along +Z with an upward-facing slope", "[render][primitive
     }
     REQUIRE(upwardSlopeVertices >= 4);
 
-    // Exactly one face should point straight down, and one straight back along +Z.
     int downward = 0;
     int backward = 0;
     for (const MeshVertex& vertex : ramp.vertices)
@@ -661,7 +642,7 @@ TEST_CASE("MeshData::Append offsets indices and transforms vertices", "[render][
     REQUIRE(combined.vertices.size() == baseVertices * 2);
     REQUIRE(combined.indices.size() == baseIndices * 2);
 
-    // The appended half must reference only its own vertices, never the originals.
+    // The appended half must reference only its own vertices
     for (size_t i = baseIndices; i < combined.indices.size(); ++i)
     {
         REQUIRE(combined.indices[i] >= baseVertices);
@@ -672,7 +653,7 @@ TEST_CASE("MeshData::Append offsets indices and transforms vertices", "[render][
     REQUIRE(bounds.min.x == Catch::Approx(-0.5f));
     REQUIRE(bounds.max.x == Catch::Approx(10.5f));
 
-    // Normals must survive the transform as unit vectors.
+    // Normals must survive the transform as unit vectors
     for (const MeshVertex& vertex : combined.vertices)
     {
         REQUIRE(glm::length(vertex.normal) == Catch::Approx(1.0f).epsilon(1e-4));
@@ -694,7 +675,7 @@ TEST_CASE("Transform builds a matrix with translation, rotation and scale", "[ma
     const glm::vec3 scaled = glm::vec3(matrix * glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
     REQUIRE(scaled.x == Catch::Approx(3.0f)); // 1 unit scaled by 2, offset by 1
 
-    // A quarter turn about Y maps +X onto -Z.
+    // A quarter turn about Y maps +X onto -Z
     transform.position = glm::vec3(0.0f);
     transform.scale = glm::vec3(1.0f);
     transform.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -732,23 +713,12 @@ TEST_CASE("Console tokenizer handles quotes and whitespace", "[console]")
     REQUIRE(Console::Tokenize("\"\"").size() == 1);
 }
 
-
 TEST_CASE("Two boxes of different sizes do not end up as the same mesh", "[render][map]")
 {
-    // Meshes are shared by name, which is what stopped the editor exhausting the renderer by
-    // uploading a new one on every frame of a drag. It also means that anything uploading several
-    // different shapes under one name gets whichever was uploaded last, for all of them: the
-    // corridor's doorways narrow as they go and every lintel was called "gap_lintel", so they all
-    // came out the width of the last and the tops of the wide ones stopped reaching their walls.
-    //
-    // Checked on the fingerprint rather than through the renderer, because there is no renderer in
-    // a test: the fingerprint is what Upload compares, so two shapes that disagree here are two
-    // shapes it will keep apart.
     const MeshData wide = Primitives::Box({1.6f, 0.9f, 0.3f});
     const MeshData narrow = Primitives::Box({0.7f, 0.9f, 0.3f});
     CHECK(MeshFingerprintForTesting(wide) != MeshFingerprintForTesting(narrow));
 
-    // And the same shape twice really is the same, or the sharing does nothing.
     const MeshData again = Primitives::Box({1.6f, 0.9f, 0.3f});
     CHECK(MeshFingerprintForTesting(wide) == MeshFingerprintForTesting(again));
 }
@@ -762,17 +732,17 @@ TEST_CASE("A mesh asked for by two is kept until both give it back, and given ba
     const MeshHandle second = meshes.Upload(box, "shared");
     REQUIRE(first.index == second.index);
 
-    // One owner lets go: the other still has it, and nothing made now is put in its slot.
+    // One owner lets go
     meshes.Release(first);
     REQUIRE(meshes.Get(second) != nullptr);
     CHECK(meshes.Get(second)->name == "shared");
     const MeshHandle made = meshes.CreateDynamic(box, "made");
     CHECK(made.index != second.index);
 
-    // The last lets go, then gives it back again by mistake: its slot goes to one new mesh, not two.
+    // The last lets go, then gives it back again by mistake
     meshes.Release(second);
     meshes.Release(second);
-    // Gone for good: its name forgotten (and, drawn, its buffers destroyed), and its slot the next mesh's -- uploaded or made.
+    // Gone for good
     CHECK(meshes.Get(second)->name.empty());
     CHECK(meshes.Get(second)->owners == 0);
     const MeshHandle next = meshes.Upload(Primitives::Box({2.0f, 1.0f, 1.0f}), "next");

@@ -1,7 +1,4 @@
-// The things carried for finding the way: handheld devices with screens on them, looked down at in the hand -- and seen
-// in anybody else's. The map shows the plan of what is round you (the site's buildings, a floor of them, or the ship's
-// deck), never a creature or the objective; the objective tracker points at what is to be done next, a fan like a motion
-// tracker's, and beeps faster the closer it is. Each holder's screen is its own texture, drawn here a few times a second.
+// The things carried for finding the way
 
 #include "Game/PredationGame.h"
 
@@ -20,13 +17,11 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr int kScreenSize = 256;
 constexpr float kScreenEvery = 1.0f / 15.0f;
-// How much of the plan round you the map shows, across: more on a site that came with map data.
+// How much of the plan round you the map shows, across
 constexpr float kMapAcrossMapped = 44.0f;
 constexpr float kMapAcrossUnmapped = 22.0f;
 constexpr float kMapAcrossShip = 40.0f;
@@ -42,8 +37,7 @@ constexpr Rgb kAmber{235, 160, 70};
 
 void PredationGame::BuildDeviceFaces()
 {
-    // What a device's screen shows lying on a bench or in the bag: a map's plan and a tracker's fan, still -- drawn once,
-    // for its icon and for when nobody is holding it.
+    // What a device's screen shows lying on a bench or in the bag
     TextureLibrary& textures = m_app->GetTextures();
     {
         ScreenCanvas canvas(kScreenSize, kScreenSize);
@@ -100,8 +94,6 @@ void PredationGame::BuildDeviceFaces()
 
 std::vector<glm::vec3> PredationGame::ObjectivePlaces() const
 {
-    // Every place the mission still wants, as far as the crew knows where it is -- the tracker's upgrade shows them all, the next
-    // brightest (FIX 766). Not what is still to be found: a building's terminal only once there is a map of it or it has been found.
     std::vector<glm::vec3> places;
     using Stage = MissionState::Stage;
     if (!m_facility.Built() || !m_missionPlan.Valid() || m_mission.stage == Stage::None || m_mission.stage == Stage::Over)
@@ -181,10 +173,9 @@ std::vector<glm::vec3> PredationGame::ObjectivePlaces() const
 
 bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) const
 {
-    // Aboard: the shuttle when it is waiting to go, the console where the next site is chosen otherwise.
     if (m_ship.Contains(here))
     {
-        // (Or, with contracts on offer and none taken on, the ship's terminal where they are.)
+        // Or, with contracts on offer and none taken on
         const bool offered = Contracts::Offered(m_campaign) > 0 &&
                              std::none_of(m_campaign.contracts.begin(), m_campaign.contracts.end(), [](const CampaignState::Contract& contract)
                                           { return contract.status == CampaignState::Contract::Status::Accepted; });
@@ -197,8 +188,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     {
         return false;
     }
-    // A beacon (Phase 6): the crate for its next part, unless that is carried; then its place. Samples: the drill where it is set up; with
-    // not carried, where it lies; carried, the nearest outcrop not cored -- or, all cored, the cold case.
+    // A beacon: the crate for its next part, unless that is carried
     if (m_missionPlan.kind == MissionPlan::Kind::Beacon && m_mission.stage == MissionState::Stage::Find && !m_missionPlan.markers.empty())
     {
         const int next = MissionRules::NextBeaconPart(m_mission);
@@ -248,7 +238,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         }
         return best < 1.0e9f;
     }
-    // A plant's chain (Phase 6), not done: its filler (or, no fuel carried, the can), its pump, its valves, in turn -- then the console.
+    // A plant's chain
     if (m_missionPlan.chain && m_mission.stage == MissionState::Stage::Find && !MissionRules::PlantReady(m_mission, m_missionPlan) &&
         (m_missionPlan.mapGiven || m_mission.found))
     {
@@ -273,8 +263,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         }
         return true;
     }
-    // The data in a server rack (Phase 6): a damaged drive's board wanted -- the other rack, unless one is carried; an archive's copy unit
-    // wanted -- the shuttle's bench, unless it is carried; otherwise the rack. Copied, the unit still connected: the rack.
+    // The data in a server rack
     if (m_missionPlan.AtRack() && (m_mission.stage == MissionState::Stage::Find || m_mission.stage == MissionState::Stage::Downloading ||
                                    (m_mission.stage == MissionState::Stage::Carry && (m_mission.rack & MissionState::kRackUnit) != 0u)))
     {
@@ -291,8 +280,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         }
         return m_missionPlan.mapGiven || m_mission.found || at != m_missionPlan.terminal;
     }
-    // A survey (Phase 6): carrying a marker, the nearest point with none planted; not, the crate in the shuttle while points want
-    // them; then the nearest marker not working (knocked over, or not set up); then any still reading. Then the shuttle.
+    // A survey: carrying a marker, the nearest point with none planted
     if (m_missionPlan.kind == MissionPlan::Kind::Survey && m_mission.stage == MissionState::Stage::Find)
     {
         const bool carrying = m_markerItem != kInvalidItem && m_inventory.CountOf(m_markerItem) > 0;
@@ -326,11 +314,9 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         }
         return nearest([&](const MissionState::Marker&, int m) { return ((m_mission.readings >> m) & 1u) == 0u; });
     }
-    // A signal: its transmitter, the one marker; then the shuttle. (One still sending, tracked down with the direction finder: not known
-    // to the tracker until somebody has found it. One gone silent: where it was last heard, from the briefing.)
+    // A signal: its transmitter, the one marker
     if (m_missionPlan.AtTransmitter() && (m_mission.stage == MissionState::Stage::Find || m_mission.stage == MissionState::Stage::Downloading))
     {
-        // (A failing one likewise: tracked down by its faint signal, not handed over -- FIX 801.)
         if (!m_mission.found)
         {
             return false;
@@ -342,7 +328,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     {
     case MissionState::Stage::Find:
     {
-        // Found dead (or a station's, known to be out from the briefing), the terminal waits on the breaker: its building's.
+        // Found dead, the terminal waits on the breaker
         glm::vec3 panel;
         float yaw = 0.0f;
         if (!m_mission.powered && (m_missionFoundNoPower || m_missionPlan.kind == MissionPlan::Kind::Restore) && MissionBreakerAt(panel, yaw))
@@ -350,7 +336,6 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
             at = panel;
             return true;
         }
-        // Without a map, where the terminal is is not known until somebody has found it: nothing to point at until then.
         if (!m_missionPlan.mapGiven && !m_mission.found)
         {
             return false;
@@ -378,7 +363,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
     const float middle = kScreenSize * 0.5f;
     const auto header = [&](const char* text) { canvas.Text(12, 10, text, kGreen); };
 
-    // The plan round you, north up: what it shows, and how much of it.
+    // The plan round you, north up
     const bool aboard = m_ship.Contains(here);
     const bool atSite = m_facility.Built() && m_facility.Contains(here) && m_missionPlan.Valid();
     if (!aboard && !atSite)
@@ -393,8 +378,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
     }
     const float across = aboard ? kMapAcrossShip : (m_missionPlan.mapGiven ? kMapAcrossMapped : kMapAcrossUnmapped);
     const float scale = (kScreenSize - 24.0f) / across;
-    // Turned with whoever holds it, the way they face up the screen, and them a little below the middle, where more of
-    // what is ahead fits.
+    // Turned with whoever holds it, the way they face up the screen
     const glm::vec2 ahead{std::sin(yaw), -std::cos(yaw)};
     const glm::vec2 side{std::cos(yaw), std::sin(yaw)};
     const glm::vec2 centre{middle, middle + 24.0f};
@@ -421,7 +405,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
     char label[32];
     if (aboard)
     {
-        // The one deck.
+        // The one deck
         for (const glm::vec4& room : ShipMap::DeckPlan(0))
         {
             quad(ShipSpec::kOrigin.x + room.x, ShipSpec::kOrigin.z + room.y, ShipSpec::kOrigin.x + room.z, ShipSpec::kOrigin.z + room.w, kFaint, true);
@@ -431,7 +415,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
     }
     else
     {
-        // Each building near: the floor you are on in the one you are in, the ground floor of the rest.
+        // Each building near
         const SitePlan& site = m_facility.Plan();
         for (const FacilityLayout& building : site.buildings)
         {
@@ -463,7 +447,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
                     const float cx1 = cx + FacilityLayout::kCell;
                     const float cz1 = cz + FacilityLayout::kCell;
                     quad(cx, cz, cx1, cz1, colour, false);
-                    // A wall wherever the next cell along is not open.
+                    // A wall wherever the next cell along is not open
                     const auto open = [&](int nx, int nz) { return nx >= 0 && nz >= 0 && nx < building.width && nz < building.depth && building.Open(floor, nx, nz); };
                     const auto wall = [&](float x0, float z0, float x1, float z1)
                     {
@@ -490,7 +474,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
                 }
             }
         }
-        // The way home: the pad, and the shuttle on it.
+        // The way home
         if (m_facility.Shuttle().Built())
         {
             const glm::vec3 parked = m_facility.Shuttle().Home().position;
@@ -503,7 +487,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
         std::snprintf(label, sizeof(label), "MAP %s", m_missionPlan.mapGiven ? "" : "LOCAL");
         header(label);
     }
-    // Everybody else, and you, pointing the way you face.
+    // Everybody else, and you, pointing the way you face
     for (const RemotePlayerView& other : RemotePlayers())
     {
         if (other.alive && glm::distance(other.position, here) > 0.3f)
@@ -517,7 +501,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
         const glm::vec2 p = at(m_player.State().position.x, m_player.State().position.z);
         canvas.Dot(p.x, p.y, 3.0f, {200, 200, 120});
     }
-    // You, always pointing up the screen: the map turns, not you.
+    // You, always pointing up the screen
     const glm::vec2 you = centre;
     const glm::vec2 up{0.0f, -1.0f};
     const glm::vec2 right{1.0f, 0.0f};
@@ -527,7 +511,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
     canvas.Line(tip.x, tip.y, left.x, left.y, {235, 245, 235}, 2);
     canvas.Line(tip.x, tip.y, rightCorner.x, rightCorner.y, {235, 245, 235}, 2);
     canvas.Line(left.x, left.y, rightCorner.x, rightCorner.y, {235, 245, 235}, 2);
-    // North, round the edge where it is, and how far across.
+    // North, round the edge where it is, and how far across
     {
         const glm::vec2 north{-std::sin(yaw), -std::cos(yaw)};
         const glm::vec2 mark = glm::vec2(middle, middle) + north * (middle - 22.0f);
@@ -542,8 +526,7 @@ void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float y
 
 void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, float yaw, float flash, bool wide) const
 {
-    // A fan, opening forward from the bottom, rings across it, and the objective as a blip in it -- or, off to one side,
-    // at its edge that side.
+    // A fan, opening forward from the bottom, rings across it
     ScreenCanvas canvas(kScreenSize, kScreenSize);
     canvas.Clear(kGlass);
     const float cx = kScreenSize * 0.5f;
@@ -563,8 +546,7 @@ void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, flo
     glm::vec3 target;
     char label[32];
     std::string where;
-    // The wide one (sold in the stores; FIX 766, 1010): every other place the mission wants that is known, small and dim, where it is
-    // in the fan.
+    // The wide one
     if (wide)
     {
         glm::vec3 next{0.0f};
@@ -599,7 +581,7 @@ void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, flo
         }
         else
         {
-            // Off the fan: an arrow on its edge, the side to turn.
+            // Off the fan
             const float side = relative > 0.0f ? half : -half;
             const float x = cx + std::sin(side) * reach * 0.7f;
             const float y = cy - std::cos(side) * reach * 0.7f;
@@ -608,7 +590,7 @@ void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, flo
             canvas.Line(x + dir * 14.0f, y, x + dir * 7.0f, y - 7.0f, kAmber, 3);
             canvas.Line(x + dir * 14.0f, y, x + dir * 7.0f, y + 7.0f, kAmber, 3);
         }
-        // (Pointed at a building, not yet the thing in it: its name too.)
+        // Pointed at a building
         std::snprintf(label, sizeof(label), "%dM", static_cast<int>(distance));
         if (!where.empty())
         {
@@ -627,13 +609,11 @@ void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, flo
 
 float PredationGame::SignalStrength(const glm::vec3& here, float yaw, float& seems) const
 {
-    // A transmitter still sending (a signal's, its sender and power on), heard out to a few hundred metres -- faintly through walls and
-    // floors -- the way it seems to come from swinging wide far off and settling as it gets near.
+    // A transmitter still sending, heard out to a few hundred metres
     seems = 0.0f;
     const bool live = m_missionPlan.AtTransmitter() && !m_missionPlan.markers.empty() && m_mission.stage != MissionState::Stage::None &&
                       m_mission.stage != MissionState::Stage::Over;
     const bool sending = live && (m_mission.device & (MissionState::kSenderOff | MissionState::kPowerOff)) == 0u;
-    // (Or failing -- a signal to bring back, not yet brought back: faint, out to a much shorter way, coming and going; FIX 801.)
     const bool failing = live && !sending && m_missionPlan.kind == MissionPlan::Kind::Revive;
     if ((!sending && !failing) || !AtSite())
     {
@@ -647,7 +627,7 @@ float PredationGame::SignalStrength(const glm::vec3& here, float yaw, float& see
     const glm::vec2 to{source.x - here.x, source.z - here.z};
     const float distance = glm::length(glm::vec3(source - here));
     float strength = std::clamp(1.0f - std::log(1.0f + distance) / std::log(1.0f + (failing ? 220.0f : 420.0f)), 0.0f, 1.0f) * (failing ? 0.6f : 1.0f);
-    // (Under different roofs, or a floor or two apart: weaker for it.)
+    // Under different roofs, or a floor or two apart
     if (std::abs(source.y - here.y) > 3.0f)
     {
         strength *= 0.7f;
@@ -661,9 +641,6 @@ float PredationGame::SignalStrength(const glm::vec3& here, float yaw, float& see
 
 void PredationGame::DrawMotionScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const
 {
-    // A fan ahead as the tracker's, with rings at every eight metres or so; at each pulse a ring sweeping out across it, and whatever
-    // moves in it -- a creature on the move, somebody else walking, a giant whether it moves or not -- a blip, bright at the pulse and
-    // fading. Still, nothing shows: it sees movement, not things.
     ScreenCanvas canvas(kScreenSize, kScreenSize);
     canvas.Clear(kGlass);
     const float cx = kScreenSize * 0.5f;
@@ -679,7 +656,7 @@ void PredationGame::DrawMotionScreen(ImageData& out, const glm::vec3& here, floa
         canvas.Arc(cx, cy, reach * ring, -half, half, kDim);
     }
     canvas.Text(12, 10, "MOTION", kGreen);
-    // The pulse going out.
+    // The pulse going out
     if (flash > 0.0f)
     {
         canvas.Arc(cx, cy, reach * std::clamp(1.0f - flash, 0.02f, 1.0f), -half, half, kGreen);
@@ -731,7 +708,6 @@ void PredationGame::DrawMotionScreen(ImageData& out, const glm::vec3& here, floa
 
 void PredationGame::DrawFinderScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const
 {
-    // A dial: its ring, ahead marked at its top, its needle from the middle the way the signal seems; under it, its strength in bars.
     ScreenCanvas canvas(kScreenSize, kScreenSize);
     canvas.Clear(kGlass);
     const float cx = kScreenSize * 0.5f;
@@ -760,7 +736,7 @@ void PredationGame::DrawFinderScreen(ImageData& out, const glm::vec3& here, floa
         const char* none = "NO SIGNAL";
         canvas.Text(static_cast<int>(cx) - canvas.TextWidth(none) / 2, static_cast<int>(cy) - 6, none, kAmber);
     }
-    // Its strength: ten bars, lit as strong as it is.
+    // Its strength
     const int bars = static_cast<int>(std::round(strength * 10.0f));
     for (int b = 0; b < 10; ++b)
     {
@@ -788,7 +764,7 @@ void PredationGame::UpdateDevices(float dt)
     {
         return;
     }
-    // Everybody holding one: you, and anybody else, each with a screen of their own.
+    // Everybody holding one
     struct Holder
     {
         uint8_t id;
@@ -829,11 +805,10 @@ void PredationGame::UpdateDevices(float dt)
         {
             screen.texture = textures.CreateDynamic(kScreenSize, kScreenSize, "device_screen_" + std::to_string(holder.id));
         }
-        // Its beep: faster and higher the closer it is -- in your head for your own, from where they stand for others'.
         const bool tracker = holder.item->device == "tracker";
         const bool finder = holder.item->device == "finder";
         const bool motion = holder.item->device == "motion";
-        // The motion tracker's pulse, a little over once a second: heard by its holder -- and anything near (it is a sound).
+        // The motion tracker's pulse, a little over once a second
         if (motion && !CinematicHoldsPlayers() && !m_cine.Active())
         {
             screen.beepIn -= dt;
@@ -849,7 +824,7 @@ void PredationGame::UpdateDevices(float dt)
                 }
             }
         }
-        // The finder's: as quick as the signal is strong, a click of static otherwise.
+        // The finder's
         float seems = 0.0f;
         const float strength = finder ? SignalStrength(holder.at, holder.yaw, seems) : 0.0f;
         if (finder && strength > 0.0f && !CinematicHoldsPlayers() && !m_cine.Active())
@@ -864,7 +839,7 @@ void PredationGame::UpdateDevices(float dt)
             }
         }
         glm::vec3 target;
-        // Quiet while a cinematic has everybody: its sound is the cinematic's.
+        // Quiet while a cinematic has everybody
         if (tracker && !CinematicHoldsPlayers() && !m_cine.Active() && ObjectiveTargetFrom(holder.at, target))
         {
             const float distance = glm::length(glm::vec2(target.x - holder.at.x, target.z - holder.at.z));
@@ -901,7 +876,7 @@ void PredationGame::UpdateDevices(float dt)
             }
             textures.Update(screen.texture, picture);
         }
-        // On the device in the hand: its picture, glowing.
+        // On the device in the hand
         if (MeshRenderer* renderer = holder.body->HeldItemRenderer(m_scene))
         {
             renderer->material.baseColor = glm::vec3(1.0f);

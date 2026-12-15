@@ -19,11 +19,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// SplitMix64, as the sites are planned with: the same sequence on every machine.
 class Random
 {
 public:
@@ -51,7 +48,7 @@ float Hash(int x, int z, uint32_t seed)
     return static_cast<float>(h & 0xFFFFFFu) / static_cast<float>(0xFFFFFFu);
 }
 
-// Smooth noise, 0 to 1, a feature every unit.
+// Smooth noise, 0 to 1, a feature every unit
 float Noise(float x, float z, uint32_t seed)
 {
     const float fx = std::floor(x);
@@ -69,7 +66,7 @@ float Noise(float x, float z, uint32_t seed)
     return glm::mix(glm::mix(a, b, tx), glm::mix(c, d, tx), tz);
 }
 
-// Several octaves of it, -1 to 1, its largest features `scale` metres across.
+// Several octaves of it, -1 to 1, its largest features `scale` metres across
 float Fbm(float x, float z, float scale, int octaves, uint32_t seed)
 {
     float sum = 0.0f;
@@ -86,7 +83,7 @@ float Fbm(float x, float z, float scale, int octaves, uint32_t seed)
     return sum / total;
 }
 
-// Ridges: crests where the noise crosses its middle, 0 to 1 -- rounded over rather than knife-edged.
+// Ridges: crests where the noise crosses its middle, 0 to 1
 float Ridged(float x, float z, float scale, int octaves, uint32_t seed)
 {
     const float f = Fbm(x, z, scale, octaves, seed);
@@ -100,15 +97,13 @@ float Smooth(float edge0, float edge1, float x)
     return t * t * (3.0f - 2.0f * t);
 }
 
-// How far a point is from a rectangle (0 inside it).
+// How far a point is from a rectangle (0 inside it)
 float FromRect(const glm::vec2& p, const glm::vec2& min, const glm::vec2& max)
 {
     const glm::vec2 out = glm::max(glm::max(min - p, p - max), glm::vec2(0.0f));
     return glm::length(out);
 }
 
-// How far forward of the wall a building is banked against a place is (FacilityLayout::Bank; behind it, less than nought), and how
-// far out past the walls either side of it.
 glm::vec2 FromBack(const FacilityLayout& building, glm::vec2 p)
 {
     glm::vec2 min;
@@ -120,9 +115,7 @@ glm::vec2 FromBack(const FacilityLayout& building, glm::vec2 p)
     return {forward, lateral};
 }
 
-// How far the land rises at a place round a building set into a hillside, over its ground floor: as high as its bank behind it and
-// rising on a little, falling away into the land further back; either side, as high as far forward as the bank goes along the
-// walls there and then falling away -- gentler the further out -- and falling away out to the side.
+// How far the land rises at a place round a building set into a hillside, over its ground floor
 float HillRise(const FacilityLayout& building, glm::vec2 p)
 {
     const FacilityLayout::Bank& bank = building.bank;
@@ -142,8 +135,7 @@ float FromSegment(const glm::vec2& p, const glm::vec2& a, const glm::vec2& b)
     return glm::length(p - (a + ab * t));
 }
 
-// Runs `row` for every row from 0 to `last`, the rows shared out across the machine's threads: each row's work is its own,
-// and the same whichever thread does it.
+// Runs `row` for every row from 0 to `last`, the rows shared out across the machine's threads
 template <typename Row>
 void ForRows(int last, const Row& row)
 {
@@ -167,10 +159,10 @@ void ForRows(int last, const Row& row)
     }
 }
 
-// Levelled ground reaches this far past what is built, and blends into the world's own over this far beyond.
+// Levelled ground reaches this far past what is built
 constexpr float kLevelled = 4.0f;
 constexpr float kBlend = 18.0f;
-// The walls round the edge: how high, starting this far inside the edge and reaching their height this far outside it.
+// The walls round the edge
 
 } // namespace
 
@@ -244,17 +236,14 @@ float SiteTerrain::Natural(float x, float z) const
         break;
     case Shape::Canyons:
     {
-        // Rolling ground, and channels wandering through it where a slow noise crosses its middle: steep-sided and deep.
         h = 4.0f * Fbm(x, z, 120.0f, 3, s);
-        // Sides about as steep as can be climbed, so nobody is trapped in one.
+        // Sides about as steep as can be climbed
         const float c = std::abs(Fbm(x, z, 150.0f, 2, s + 13u));
         h -= 10.0f * (1.0f - Smooth(0.03f, 0.22f, c));
         break;
     }
     case Shape::IceSheet:
     {
-        // Flat ice, its pressure ridges pushed up in long lines across the grain of the land (m_duneAngle), wandering; and
-        // crevasses, narrow and shallow enough here to step down into and climb out of.
         h = 0.8f * Fbm(x, z, 90.0f, 3, s);
         const float across = x * std::cos(m_duneAngle) + z * std::sin(m_duneAngle);
         const float bend = 4.0f * Fbm(x, z, 160.0f, 2, s + 31u);
@@ -265,20 +254,20 @@ float SiteTerrain::Natural(float x, float z) const
         break;
     }
     case Shape::Glacial:
-        // A valley floor the ice left: gentle, with low ridges of the rubble it dropped (moraines) along it.
+        // A valley floor the ice left
         h = 2.5f * Fbm(x, z, 110.0f, 3, s) + 2.0f * std::pow(1.0f - std::abs(std::sin((x * std::cos(m_duneAngle) + z * std::sin(m_duneAngle)) / 60.0f +
                                                                                         2.0f * Fbm(x, z, 200.0f, 2, s + 41u))), 6.0f);
         break;
     case Shape::LavaPlain:
     {
-        // Old flows gone cold: low hummocks, and here and there a blister of crust pushed up from under (a tumulus).
+        // Old flows gone cold
         h = 1.4f * Fbm(x, z, 26.0f, 3, s) + 2.0f * Fbm(x, z, 140.0f, 2, s + 51u);
         const float blister = std::max(Noise(x / 34.0f, z / 34.0f, s + 52u) - 0.62f, 0.0f) * 2.6f;
         h += 3.5f * blister * blister;
         break;
     }
     case Shape::Karst:
-        // Rolling limestone, pitted with sinkholes: steep-sided funnels where the ground fell into the caves under it.
+        // Rolling limestone, pitted with sinkholes
         h = 5.0f * Fbm(x, z, 120.0f, 3, s) + 1.0f * Fbm(x, z, 30.0f, 2, s + 61u);
         for (const Crater& hole : m_craters)
         {
@@ -292,7 +281,7 @@ float SiteTerrain::Natural(float x, float z) const
         break;
     case Shape::Highlands:
     {
-        // High moor: broad rolling ground, and tors -- knuckles of rock standing out of it here and there.
+        // High moor: broad rolling ground, and tors
         h = 6.0f * Fbm(x, z, 150.0f, 3, s) + 1.2f * Fbm(x, z, 35.0f, 2, s + 71u);
         const float tor = std::max(Noise(x / 45.0f, z / 45.0f, s + 72u) - 0.7f, 0.0f) * 3.3f;
         h += 6.0f * tor * tor * tor;
@@ -300,8 +289,7 @@ float SiteTerrain::Natural(float x, float z) const
     }
     case Shape::Mesas:
     {
-        // The land stepping down in benches, as layered rock wears back: level treads, each a couple of metres over the next,
-        // the step between them short and steep (a scramble, not a wall), wandering across the ground.
+        // The land stepping down in benches, as layered rock wears back
         const float v = 7.0f * Fbm(x, z, 170.0f, 3, s) + 0.8f * Fbm(x, z, 40.0f, 2, s + 91u);
         constexpr float kStep = 1.8f;
         const float k = v / kStep;
@@ -311,22 +299,21 @@ float SiteTerrain::Natural(float x, float z) const
     }
     case Shape::Pillars:
     {
-        // Badlands: low bare ground cut by gullies a couple of metres deep, their sides steep but walked down (the pillars
-        // standing over it are the scatter's and the landmarks': SiteScatter, Landmark).
+        // Badlands: low bare ground cut by gullies a couple of metres deep
         h = 3.0f * Fbm(x, z, 90.0f, 3, s) + 0.6f * Fbm(x, z, 25.0f, 2, s + 92u);
         const float gully = std::abs(Fbm(x, z, 70.0f, 2, s + 93u));
         h -= 2.2f * (1.0f - Smooth(0.02f, 0.11f, gully));
         break;
     }
     case Shape::Crystals:
-        // Low ground in gentle swells, the crystal grown out of it (SiteScatter, Landmark).
+        // Low ground in gentle swells, the crystal grown out of it
         h = 2.2f * Fbm(x, z, 110.0f, 3, s) + 0.5f * Fbm(x, z, 30.0f, 2, s + 94u);
         break;
     case Shape::Cratered:
         h = 2.0f * Fbm(x, z, 80.0f, 3, s);
         for (const Crater& crater : m_craters)
         {
-            // (Nothing of it this far off: its rim is gone by two and a half of its radius.)
+            // Nothing of it this far off
             if (std::abs(x - crater.at.x) > crater.radius * 2.5f || std::abs(z - crater.at.y) > crater.radius * 2.5f)
             {
                 continue;
@@ -334,23 +321,19 @@ float SiteTerrain::Natural(float x, float z) const
             const float d = glm::length(glm::vec2(x, z) - crater.at) / crater.radius;
             if (d < 1.0f)
             {
-                // A bowl about a fifth as deep as it is wide, as a fresh crater is.
                 h += crater.radius * 0.38f * (d * d - 1.0f);
             }
-            // Its rim: steep inside, falling away gently outside over what was thrown out of it.
             h += crater.radius * 0.1f * std::exp(-(d - 1.0f) * (d - 1.0f) / (d < 1.0f ? 0.02f : 0.18f));
         }
         break;
     }
     if (m_dunes)
     {
-        // Drifted into long ridges across the wind, wandering a little.
+        // Drifted into long ridges across the wind, wandering a little
         const float across = x * std::cos(m_duneAngle) + z * std::sin(m_duneAngle);
         const float wave = std::sin(across / 16.0f + 3.0f * Fbm(x, z, 70.0f, 2, s + 29u)) * 0.5f + 0.5f;
         h += 3.2f * wave * wave;
-        // And a sea of great dunes under them: long crests across the wind a hundred and more metres apart, each a gentle slope
-        // up the windward side and a steeper slip face down the lee (sand still: not so steep it shows rock), higher and lower
-        // along its length, the crests bending.
+        // A sea of great dunes under them
         const float bend = 0.9f * Fbm(x, z, 260.0f, 2, s + 81u);
         const float phase = across / 140.0f + bend;
         const float f = phase - std::floor(phase);
@@ -358,34 +341,28 @@ float SiteTerrain::Natural(float x, float z) const
         const float tall = 8.0f + 7.0f * Smooth(-0.3f, 0.5f, Fbm(x, z, 300.0f, 2, s + 82u));
         h += tall * profile;
     }
-    // And further off, the land the site sits in: its world's landforms at their own size (Macro), coming in only past the
-    // site's own ground, so that is as it was planned.
+    // Further off, the land the site sits in
     const float fromMiddle = glm::length(glm::vec2(x, z) - (m_origin + glm::vec2(m_size * 0.5f)));
-    // (Gentler where anybody may go -- out along the valleys -- than past the edge.)
+    // Gentler where anybody may go
     h += (Macro(x, z) - m_macroHere) * Smooth(150.0f, 700.0f, fromMiddle) * (0.3f + 0.7f * Smooth(-20.0f, 80.0f, PastRoam(x, z)));
-    // And none of it standing up where the ground is kept low (the way a ship comes in): brought down to a little over the
-    // ground round it, eased in over some tens of metres.
+    // None of it standing up where the ground is kept low
     for (const glm::vec4& low : m_keepLow)
     {
         const glm::vec2 out = glm::max(glm::max(glm::vec2(low.x, low.y) - glm::vec2(x, z), glm::vec2(x, z) - glm::vec2(low.z, low.w)), glm::vec2(0.0f));
         const float kept = 1.0f - Smooth(0.0f, 60.0f, glm::length(out));
         h = glm::mix(h, std::min(h, 2.0f), kept);
     }
-    // And what each way out of the site does to the land along it (a pass's hills, a riverbed, a ridge).
+    // What each way out of the site does to the land along it
     h += Passages(x, z);
-    // And the land going down under the sea past the site: off one side at a coast, all round on an island. The water's
-    // edge a little inside how far anybody may go, wandering, a beach down to it and the sea floor falling away past it, so
-    // the deep water is the edge there.
+    // The land going down under the sea past the site
     if (m_water == Water::Coast || m_water == Water::Island)
     {
         const glm::vec2 local = glm::vec2(x, z) - (m_origin + glm::vec2(m_size * 0.5f));
-        // (An island's shore just past where anybody may go, all of it -- its valleys spits of land out into the sea -- above
-        // the water.)
+        // An island's shore just past where anybody may go, all of it
         float out = m_water == Water::Coast ? glm::dot(local, m_coastWay) - m_size * 0.5f : PastRoam(x, z) + 20.0f;
         if (m_water == Water::Coast)
         {
-            // Not a ruler line: the shore wanders a little near the site (never in over it) and a great deal further along it --
-            // bays and headlands, the land running out into the sea and the sea in round it.
+            // Not a ruler line
             const float along = std::abs(glm::dot(local, glm::vec2(-m_coastWay.y, m_coastWay.x)));
             const float farAlong = Smooth(m_size * 0.5f, m_size * 1.5f, along);
             out -= 25.0f + 45.0f * Fbm(x, z, 260.0f, 3, s + 71u) + farAlong * (60.0f + 260.0f * Fbm(x, z, 1100.0f, 2, s + 73u));
@@ -394,20 +371,15 @@ float SiteTerrain::Natural(float x, float z) const
         const float floor = -4.0f - 0.15f * std::max(out - shore, 0.0f) - 34.0f * Smooth(shore, shore + 300.0f, out);
         const float sea = Smooth(shore - 30.0f, shore + 8.0f, out);
         h = glm::mix(h, floor, sea);
-        // (And no cliffs out there: what was left of them where they gave way to the sea stood on its floor as steps, a
-        // straight line across the shallows.)
+        // No cliffs out there
         return h + Edge(x, z) * (1.0f - sea);
     }
-    // On the sea's floor: no cliffs round it, the floor going on down gently past where anybody may go, deeper and deeper out
-    // to the horizon -- the deep water the edge.
+    // On the sea's floor
     if (m_water == Water::Seabed)
     {
         const float out = PastRoam(x, z) + 30.0f;
-        // (And never up out of the water, however the world's landforms rise far off: islands of them on the horizon, with what
-        // grew on them, stood out of an ocean that has none.)
         const float under = m_waterLevel > -1.0e8f ? m_waterLevel - m_base - 4.0f : 1.0e9f;
-        // (And a little further, the shelf's edge: over it the floor plunges away into the deep, two hundred metres down and more,
-        // into the dark -- the deep ocean round every place on the sea's floor, seen falling away from the edge of where anybody goes.)
+        // A little further, the shelf's edge
         return std::min(h - 0.12f * std::max(out, 0.0f) - 25.0f * Smooth(0.0f, 400.0f, out) - 200.0f * Smooth(120.0f, 420.0f, out), under);
     }
     return h + Edge(x, z);
@@ -423,13 +395,11 @@ float SiteTerrain::PastRoam(float x, float z) const
 {
     const glm::vec2 at{x, z};
     const glm::vec2 local = at - (m_origin + glm::vec2(m_size * 0.5f));
-    // The square widened by kRoam every way (its corners rounded, as widening rounds them), its outline wandering in and out in
-    // long bays and headlands.
     const glm::vec2 q = glm::abs(local) - glm::vec2(m_size * 0.5f);
     float past = glm::length(glm::max(q, glm::vec2(0.0f))) + std::min(std::max(q.x, q.y), 0.0f) - kRoam;
     const float angle = std::atan2(local.y, local.x);
     past -= 10.0f * std::sin(3.0f * angle + m_edgeWaves[0].y) + 6.0f * std::sin(5.0f * angle + m_edgeWaves[1].y);
-    // And the valleys out of it.
+    // The valleys out of it
     for (const Arm& arm : m_arms)
     {
         float nearest = glm::distance(at, arm.end) - arm.bowl;
@@ -457,7 +427,7 @@ float SiteTerrain::Passages(float x, float z, float* openness) const
         {
             continue;
         }
-        // How far from its line (or from its bowl's edge, as far again as its half width, past the end), and how far along it.
+        // How far from its line, and how far along it
         float nearest = 1.0e9f;
         float along = 0.0f;
         float walked = 0.0f;
@@ -482,27 +452,24 @@ float SiteTerrain::Passages(float x, float z, float* openness) const
             nearest = bowl;
             along = walked;
         }
-        // Coming up out of the site's own ground over its first tens of metres.
+        // Coming up out of the site's own ground over its first tens of metres
         const float grown = Smooth(0.0f, 45.0f, along);
         switch (arm.kind)
         {
         case Passage::Pass:
-            // Hills either side, rising steep from where anybody may go -- too steep to climb, the edge there -- and falling away
-            // again past them: a saddle between.
+            // Hills either side, rising steep from where anybody may go
             h += 22.0f * grown * (Smooth(w + 2.0f, w + 17.0f, nearest) - Smooth(w + 60.0f, w + 170.0f, nearest));
             break;
         case Passage::Riverbed:
-            // A dry channel down its middle, a few metres deep, its banks cut steep up to the ground either side.
+            // A dry channel down its middle, a few metres deep
             h -= 5.0f * grown * (1.0f - Smooth(w * 0.8f, w * 0.97f, nearest));
             break;
         case Passage::Ridge:
-            // Raised along it, the path along the top, the land falling away steep either side.
             h += 12.0f * grown * (1.0f - Smooth(w * 0.85f, w * 1.3f, nearest));
             break;
         default: break;
         }
-        // And no cliff along it once it is out of the site's rim (the rim itself stands as it is, the way out a gap in it): the land
-        // as the passage has it.
+        // No cliff along it once it is out of the site's rim
         open = std::max(open, (1.0f - Smooth(w + 40.0f, w + 80.0f, nearest)) * Smooth(10.0f, 50.0f, along));
     }
     if (openness != nullptr)
@@ -514,22 +481,19 @@ float SiteTerrain::Passages(float x, float z, float* openness) const
 
 float SiteTerrain::Edge(float x, float z) const
 {
-    // Round an island the sea is the edge all the way round, and on the sea's floor; round an outpost, the land runs on
-    // (SitePlan::openEdge).
+    // Round an island the sea is the edge all the way round
     if (m_water == Water::Island || m_water == Water::Seabed || m_openEdge)
     {
         return 0.0f;
     }
     const glm::vec2 local = glm::vec2(x, z) - (m_origin + glm::vec2(m_size * 0.5f));
-    // How far past where anybody may go, measured as if from a line kFrom inside it: the cliffs' feet and the ravines' lips are
-    // set out from there (PastRoam: the widened square, wandering, and the valleys out of it).
     constexpr float kFrom = 40.0f;
     const float past = PastRoam(x, z) + kFrom;
     if (past <= 0.0f)
     {
         return 0.0f;
     }
-    // Which it is, going round: a few slow waves round the site, the same all the way out from it.
+    // Which it is, going round
     const float angle = std::atan2(local.y, local.x);
     float kind = 0.0f;
     float sum = 0.0f;
@@ -539,8 +503,7 @@ float SiteTerrain::Edge(float x, float z) const
         sum += m_edgeWaves[i].x;
     }
     kind /= std::max(sum, 1.0e-3f);
-    // Not on the sea's side of a coast: the water is the edge there.
-    // And always one pass through it somewhere -- never a ring all the way round -- where the land runs on open.
+    // Not on the sea's side of a coast
     const float fromPass = std::abs(std::remainder(angle - m_edgeWaves[2].y, 6.2831853f));
     const float open = Smooth(0.2f, 0.5f, fromPass) *
                        (m_water == Water::Coast ? 1.0f - Smooth(0.2f, 0.6f, glm::dot(glm::normalize(local), m_coastWay)) : 1.0f);
@@ -548,11 +511,6 @@ float SiteTerrain::Edge(float x, float z) const
     const uint32_t s = m_seed + 211u;
     const float wander = Fbm(x, z, 70.0f, 2, s);
     float h = 0.0f;
-    // A cliff most of the way round, its foot a little inside how far anybody may go (kRoam), wandering in and out along it:
-    // too steep for anybody to climb, the face of a ridge. How high by the world: mountain walls, a scarp on
-    // a plain. Where it gives out for a stretch, the soft limit is the edge.
-    // (Each stretch coming in and dying away over some tens of metres along the edge, not stopping at a line.)
-    // (Nor along a way out that is not a canyon: the hills of a pass, a riverbed's banks, a ridge's slopes are the land there.)
     float passage = 0.0f;
     Passages(x, z, &passage);
     const float cliff = (ravines ? Smooth(-0.2f, 0.25f, kind) : Smooth(-0.7f, -0.1f, kind)) * open * (1.0f - passage);
@@ -575,28 +533,21 @@ float SiteTerrain::Edge(float x, float z) const
         case Shape::Pillars: tall = 22.0f; break;
         case Shape::Crystals: tall = 20.0f; break;
         }
-        // Higher and lower along it, never one even wall.
+        // Higher and lower along it, never one even wall
         tall *= (0.8f + 0.4f * Noise(angle * 3.0f + 11.0f, 0.5f, s + 1u)) * std::max(0.85f + 0.45f * Fbm(x, z, 90.0f, 3, s + 4u), 0.65f);
-        // Its foot wandering in and out, in long bays and headlands and short ones.
-        // (No further in than a few metres short of where anybody may go: the valleys out of the site are not much wider than
-        // that, and cliffs coming further in closed them to a slot.)
         const float foot = std::max(24.0f + 18.0f * Fbm(x, z, 130.0f, 2, s + 5u) + 8.0f * wander + 6.0f * std::sin(angle * 5.0f + m_edgeWaves[0].y), kFrom - 4.0f);
-        // The steep face of a ridge, its back falling away again past it: so where a stretch of it ends, it ends as a ridge
-        // does, not as a step in the land running off to the horizon. (Back down to the land round it altogether: some of its
-        // height left on for good was a step in the land along straight lines out from the site, and over low ground at a
-        // coast a dead straight strip of land standing out of the sea to the horizon.)
+        // The steep face of a ridge, its back falling away again past it
         h += cliff * tall * (Smooth(foot, foot + 8.0f, past) - Smooth(foot + 30.0f, foot + 200.0f, past));
-        // Its face broken into ledges and buttresses.
+        // Its face broken into ledges and buttresses
         const float face = Smooth(foot - 2.0f, foot + 4.0f, past) * (1.0f - Smooth(foot + 8.0f, foot + 18.0f, past));
         h += cliff * face * tall * 0.18f * Fbm(x, z, 9.0f, 2, s + 3u);
     }
-    // And on canyon and mountain worlds, ravines between: the ground falling away at a lip just past how far anybody may go,
-    // so it is seen, not fallen into, and rising again beyond.
+    // On canyon and mountain worlds, ravines between
     if (ravines)
     {
         const float ravine = (1.0f - Smooth(-0.25f, 0.2f, kind)) * open * (1.0f - passage);
         const float lip = kFrom + 2.0f + 3.0f * std::abs(wander);
-        // (Deep enough that its floor is lost in the dark down there: at twenty metres or so the floor was in plain sight.)
+        // Deep enough that its floor is lost in the dark down there
         const float deep = 40.0f + 25.0f * Noise(angle * 3.0f + 5.0f, 1.5f, s + 2u);
         h -= ravine * deep * (Smooth(lip, lip + 5.0f, past) - Smooth(lip + 22.0f, lip + 30.0f, past));
     }
@@ -609,30 +560,28 @@ float SiteTerrain::Macro(float x, float z) const
     switch (m_shape)
     {
     case Shape::Flat:
-        // Long low swells, a plain going away.
+        // Long low swells, a plain going away
         return 7.0f * Fbm(x, z, 900.0f, 3, s);
     case Shape::Rolling:
-        // Hills, and further, higher ones.
+        // Hills, and further, higher ones
         return 40.0f * Fbm(x, z, 700.0f, 4, s) + 12.0f;
     case Shape::Mountainous:
-        // A range: ridged peaks a couple of hundred metres high, valleys between.
+        // A range: ridged peaks a couple of hundred metres high, valleys between
         return 330.0f * (Ridged(x, z, 1400.0f, 4, s) - 0.3f);
     case Shape::Canyons:
     {
-        // Mesas: flat-topped and steep-sided, the land between them low, cut by the canyons.
+        // Mesas: flat-topped and steep-sided, the land between them low
         const float v = Fbm(x, z, 900.0f, 3, s);
         return 75.0f * Smooth(0.04f, 0.1f, v) + 25.0f * Smooth(0.18f, 0.24f, v) - 15.0f;
     }
     case Shape::IceSheet:
     {
-        // Ice to the horizon, nearly level, and now and then a peak standing up out of it (a nunatak).
         const float peak = std::max(Ridged(x, z, 1800.0f, 3, s) - 0.72f, 0.0f);
         return 5.0f * Fbm(x, z, 1500.0f, 2, s) + 900.0f * peak * peak;
     }
     case Shape::Glacial:
     {
-        // The site on the floor of a broad valley the ice wore into a U: level across its floor, walls rising steeply either
-        // side of it to ridged peaks, and the valley running on out of sight both ways, along the land's grain.
+        // The site on the floor of a broad valley the ice wore into a U
         const glm::vec2 local = glm::vec2(x, z) - (m_origin + glm::vec2(m_size * 0.5f));
         const glm::vec2 along{std::cos(m_duneAngle + 1.5707963f), std::sin(m_duneAngle + 1.5707963f)};
         const float wander = 180.0f * Fbm(glm::dot(local, along), 0.0f, 1600.0f, 2, s + 7u);
@@ -642,8 +591,7 @@ float SiteTerrain::Macro(float x, float z) const
     }
     case Shape::LavaPlain:
     {
-        // Flows to the horizon, a little rising and falling, and the volcano they came from: a broad cone a few kilometres off,
-        // its top broken open.
+        // Flows to the horizon, a little rising and falling
         const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
         const glm::vec2 cone = middle + glm::vec2(std::cos(m_duneAngle * 2.0f), std::sin(m_duneAngle * 2.0f)) * 2600.0f;
         const float d = glm::length(glm::vec2(x, z) - cone);
@@ -652,8 +600,7 @@ float SiteTerrain::Macro(float x, float z) const
     }
     case Shape::Karst:
     {
-        // Rolling land, and out of it towers of limestone, steep-sided and round-topped, one now and then in each stretch
-        // of ground some hundreds of metres across.
+        // Rolling land, and out of it towers of limestone
         constexpr float kSpan = 420.0f;
         const int cx = static_cast<int>(std::floor(x / kSpan));
         const int cz = static_cast<int>(std::floor(z / kSpan));
@@ -670,7 +617,7 @@ float SiteTerrain::Macro(float x, float z) const
                                    (static_cast<float>(cz + dz) + 0.2f + 0.6f * Hash(cx + dx, cz + dz, s + 13u)) * kSpan};
                 const float radius = 45.0f + 70.0f * Hash(cx + dx, cz + dz, s + 14u);
                 const float tall = 70.0f + 160.0f * Hash(cx + dx, cz + dz, s + 15u);
-                // (None standing where anybody may go: out in the land round it.)
+                // None standing where anybody may go
                 if (PastRoam(at.x, at.y) < radius + 40.0f)
                 {
                     continue;
@@ -683,33 +630,30 @@ float SiteTerrain::Macro(float x, float z) const
     }
     case Shape::Highlands:
     {
-        // A high plateau: rolling, until its edge -- a kilometre or so out, wandering -- where the land falls away to the
-        // low country far below, seen beyond it to the horizon.
+        // A high plateau
         const glm::vec2 local = glm::vec2(x, z) - (m_origin + glm::vec2(m_size * 0.5f));
         const float edge = 1100.0f + 300.0f * Fbm(std::atan2(local.y, local.x) * 200.0f, 0.0f, 120.0f, 2, s + 17u);
         return 30.0f * Fbm(x, z, 700.0f, 3, s) - 260.0f * Smooth(edge, edge + 500.0f, glm::length(local));
     }
     case Shape::Mesas:
     {
-        // Mesa country: the land low between great flat-topped mesas, each stepped -- a broad lower table and a higher one
-        // on it -- their sides sheer, and buttes standing alone where one has worn down to a stump.
+        // Mesa country
         const float v = Fbm(x, z, 650.0f, 3, s);
         const float table = 70.0f * Smooth(0.02f, 0.06f, v) + 55.0f * Smooth(0.17f, 0.21f, v);
         const float butte = std::max(Fbm(x, z, 260.0f, 2, s + 5u) - 0.32f, 0.0f);
         return std::max(table, 90.0f * Smooth(0.0f, 0.03f, butte)) + 8.0f * Fbm(x, z, 900.0f, 2, s + 6u) - 18.0f;
     }
     case Shape::Pillars:
-        // Broad badland country, rising and falling gently (the pillars over it are landmarks).
+        // Broad badland country, rising and falling gently
         return 22.0f * Fbm(x, z, 800.0f, 3, s);
     case Shape::Crystals:
     {
-        // Low land, and ridges standing up out of it further off -- the crystal's own rock.
+        // Low land, and ridges standing up out of it further off
         const float ridge = std::max(Ridged(x, z, 1300.0f, 3, s) - 0.45f, 0.0f);
         return 12.0f * Fbm(x, z, 900.0f, 3, s) + 260.0f * ridge * ridge;
     }
     case Shape::Cratered:
     {
-        // Great craters, one now and then in each stretch of ground some hundreds of metres across: a bowl, and its rim.
         constexpr float kSpan = 800.0f;
         const int cx = static_cast<int>(std::floor(x / kSpan));
         const int cz = static_cast<int>(std::floor(z / kSpan));
@@ -753,8 +697,6 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
     Random random((static_cast<uint64_t>(m_seed) << 8) ^ 0xC4A7E45ull);
     m_duneAngle = random.Range(0.0f, 3.14159265f);
     {
-        // The sea off one of the site's sides, its shore turned a little from square on to it -- a side no valley goes out on
-        // (the one leaning least towards any, when every side has one), so no valley runs into the sea.
         float side = std::floor(random.Range(0.0f, 3.999f));
         const float turn = random.Range(-0.2f, 0.2f);
         const glm::vec2 middle = glm::vec2(plan.origin.x, plan.origin.z) + glm::vec2(plan.size * 0.5f);
@@ -779,18 +721,18 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         const float way = side * 1.5707963f + turn;
         m_coastWay = {std::cos(way), std::sin(way)};
     }
-    // Lakes lie only in some places, even where things grow.
+    // Lakes lie only in some places, even where things grow
     if (water == Water::Lakes && random.Unit() < 0.5f)
     {
         water = Water::None;
     }
     m_water = water;
-    // Where the land stops anybody going further (Edge): how its cliffs and ravines go round the site.
+    // Where the land stops anybody going further (Edge)
     for (glm::vec2& wave : m_edgeWaves)
     {
         wave = {random.Range(0.6f, 1.0f), random.Range(0.0f, 6.2831853f)};
     }
-    // And the valleys out into the land from the site's ground (PastRoam), as the plan has them.
+    // The valleys out into the land from the site's ground (PastRoam)
     m_arms.clear();
     m_keepLow = plan.keepLow;
     m_openEdge = plan.openEdge;
@@ -798,10 +740,9 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
     {
         m_arms.push_back({valley.line, valley.halfWidth, valley.end, valley.bowl});
     }
-    // Whether a stream or a river runs across it: about two sites in three where one may (PlanStream, below).
+    // Whether a stream or a river runs across it
     stream = stream && Random((static_cast<uint64_t>(m_seed) << 12) ^ 0x57EAull).Unit() < 0.65f;
-    // Each way out as its land would have it -- canyon country and mountains mostly canyons, open ground passes, riverbeds and
-    // ridges -- and where there is a choice, no two alike.
+    // Each way out as its land would have it
     {
         std::vector<Passage> kinds;
         switch (m_shape)
@@ -818,7 +759,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         case Shape::Crystals: kinds = {Passage::Riverbed, Passage::Pass, Passage::Canyon}; break;
         default: kinds = {Passage::Pass, Passage::Ridge, Passage::Riverbed, Passage::Canyon}; break;
         }
-        // (A site with a river running through it has no dry riverbed beside it: it looked like a second river.)
+        // A site with a river running through it has no dry riverbed beside it
         if (stream)
         {
             kinds.erase(std::remove(kinds.begin(), kinds.end(), Passage::Riverbed), kinds.end());
@@ -832,8 +773,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             m_arms[i].kind = kinds[i % kinds.size()];
         }
     }
-    // A sea a little under the site; a lake's level a few metres under, in the low ground round it; over a site on the sea's floor,
-    // as deep as it is there.
+    // A sea a little under the site
     m_waterLevel = water == Water::None     ? -1.0e9f
                    : water == Water::Seabed ? m_base + SeabedDepth(plan.seed)
                                             : m_base + (water == Water::Lakes ? -6.0f : -3.0f);
@@ -841,8 +781,6 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
     m_macroHere = Macro(m_origin.x + m_size * 0.5f, m_origin.y + m_size * 0.5f);
     if (shape == Shape::Cratered)
     {
-        // As a crater field is: many small, fewer middling, a few great -- each size some times as many as the next up.
-        // (As many to the square metre however far the field reaches: nearly two hundred over a field 480 metres across.)
         const float across = (plan.size + kMargin * 2.0f) / 480.0f;
         const int count = static_cast<int>((160.0f + random.Unit() * 60.0f) * across * across);
         for (int i = 0; i < count; ++i)
@@ -851,7 +789,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             m_craters.push_back({m_min + glm::vec2(random.Unit(), random.Unit()) * (plan.size + kMargin * 2.0f), size});
         }
     }
-    // Karst's sinkholes, as many to the square metre as fit: a few tens over the field, a few metres to a dozen across.
+    // Karst's sinkholes, as many to the square metre as fit
     if (shape == Shape::Karst)
     {
         const float across = (plan.size + kMargin * 2.0f) / 480.0f;
@@ -862,7 +800,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         }
     }
 
-    // What people built, and the ways between: the buildings, the pad, the yards, a path from the pad to each building's door.
+    // What people built, and the ways between
     std::vector<std::pair<glm::vec2, glm::vec2>> rects;
     m_holes.clear();
     std::vector<std::pair<glm::vec2, glm::vec2>> paths;
@@ -870,8 +808,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
     {
         glm::vec2 min;
         glm::vec2 max;
-        // (Levelled round only what stands above the ground: over a buried bunker the land runs on wild, grown over -- levelled,
-        // it lay bare and pale over the whole of it and along its walls, nothing growing or lying on it.)
+        // Levelled round only what stands above the ground
         if (!SitePlan::StandingFootprint(building, 0.0f, min, max))
         {
             min = max = glm::vec2(building.origin.x, building.origin.z);
@@ -879,8 +816,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         rects.emplace_back(min, max);
         if (building.ground > 0)
         {
-            // The ground left out under it -- a cell in from its walls all round, whatever its shape, so the land meets its
-            // walls and nothing past them is open: rows of those cells, as rectangles.
+            // The ground left out under it
             for (int z = 0; z < building.depth; ++z)
             {
                 int start = -1;
@@ -891,7 +827,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
                     {
                         for (int dx = -1; dx <= 1 && deep; ++dx)
                         {
-                            deep = building.Height(x + dx, z + dz) > building.ground; // (the land drawn over a buried part)
+                            deep = building.Height(x + dx, z + dz) > building.ground; // The land drawn over a buried part
                         }
                     }
                     if (deep && start < 0)
@@ -907,12 +843,9 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
                     }
                 }
             }
-            // And wherever a way up or down goes through the ground floor -- a ladder's hatch, a flight's well, a lift's shaft -- by the
-            // walls or not: the land, a little under that floor, lay across it, over the ladder (you, 2026-11-17).
+            // Wherever a way up or down goes through the ground floor
             for (const FacilityLayout::Stairwell& well : building.stairwells)
             {
-                // (Only where the building stands over it: under a ruin's corner, come down, the ground's hole over its stairs was a pit
-                // into the dark through the world -- you, 2026-11-23.)
                 bool standing = true;
                 for (int z = well.min.y; z <= well.max.y && standing; ++z)
                 {
@@ -934,7 +867,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             paths.emplace_back(glm::vec2(plan.landing.x, plan.landing.z), glm::vec2(door.x, door.z));
         }
     }
-    // The trails worn in the ground: those paths, and from the pad out along each valley to its bowl (Worn).
+    // The trails worn in the ground
     m_trails = paths;
     m_roads = plan.roads;
     for (const SitePlan::Valley& valley : plan.valleys)
@@ -947,17 +880,17 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         }
         m_trails.emplace_back(from, valley.end);
     }
-    // What the plan has levelled as it is (an outpost's poured ground).
+    // What the plan has levelled as it is (an outpost's poured ground)
     for (const glm::vec4& rect : plan.levelled)
     {
         rects.emplace_back(glm::vec2(rect.x, rect.y), glm::vec2(rect.z, rect.w));
     }
-    // Off the foot of the ramp, where everybody gathers.
+    // Off the foot of the ramp, where everybody gathers
     {
         const glm::vec2 foot{plan.rampFoot.position.x, plan.rampFoot.position.z};
         rects.emplace_back(foot - glm::vec2(3.0f), foot + glm::vec2(3.0f));
     }
-    // The pad, and what is built on to it.
+    // The pad, and what is built on to it
     const auto padRect = [&](const glm::vec2& lo, const glm::vec2& hi)
     {
         glm::vec2 min{std::numeric_limits<float>::max()};
@@ -984,7 +917,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         if ((block.kind == Kind::Container || block.kind == Kind::Tank || block.kind == Kind::Mast ||
             block.kind == Kind::PipeX || block.kind == Kind::PipeZ || block.kind == Kind::Support || (SiteStructures::Is(block.kind) && block.kind != Kind::SpoilHeap)))
         {
-            // (A headframe's winder house stands behind it, its own way: the ground levelled under that too.)
+            // A headframe's winder house stands behind it, its own way
             const bool head = block.kind == Kind::Headframe;
             const float back = head ? block.size.y * 0.75f + 4.0f : 0.0f;
             const float half = std::max(block.size.x, block.size.z) * 0.5f + back * 0.5f;
@@ -993,19 +926,13 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         }
     }
 
-    // How flat the land is laid goes by the whole of each building, its buried floors too (the land over a bunker lies level over its
-    // roof); what grows, by what stands above the ground only (rects).
+    // How flat the land is laid goes by the whole of each building
     std::vector<std::pair<glm::vec2, glm::vec2>> levelRects = rects;
     for (size_t b = 0; b < plan.buildings.size() && b < levelRects.size(); ++b)
     {
         SitePlan::Footprint(plan.buildings[b], 0.0f, levelRects[b].first, levelRects[b].second);
     }
     const size_t side = static_cast<size_t>(m_cells + 1);
-    // Over the floors of a buried building where nothing of it stands (FacilityLayout::Massing::Buried), and a metre on past its
-    // edge, the ground lies a few centimetres over its roof and the tops of its walls: the land running on over it. Not within
-    // half a metre of the part standing over it -- the ground there as everywhere a building stands, a little under its floor, the
-    // roof showing in that strip, drawn as the ground (FacilityMap's Kind::Earth) -- so the land never comes up through the
-    // entrance block's floor.
     const auto overBuried = [&](glm::vec2 p)
     {
         for (const FacilityLayout& building : plan.buildings)
@@ -1030,8 +957,6 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
                     }
                     const glm::vec2 lo = corner + glm::vec2(static_cast<float>(x + dx), static_cast<float>(z + dz)) * FacilityLayout::kCell;
                     const float apart = glm::distance(p, glm::clamp(p, lo, lo + glm::vec2(FacilityLayout::kCell)));
-                    // (Right up to its wall: half a metre short of it, the buried roof showed along the foot of the standing part as a pale
-                    // strip -- you, 2026-11-17. The wall's own thickness hides where the land stops.)
                     if (h > building.ground && apart < 0.1f)
                     {
                         return 0.0f;
@@ -1046,10 +971,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         }
         return 0.0f;
     };
-    // The land round a building set into a hillside (FacilityLayout::Bank): risen as HillRise has it, after the smoothing as the land
-    // over a bunker is -- but kept down within a few metres of its walls, under the bank drawn against them (Bank), so it never comes
-    // up through that or the building; and let down to nothing near anything else levelled (the rects bar its own, the paths), so
-    // nothing else of the site is lifted with it. Grown over as the wild ground is, but not right up against it.
+    // The land round a building set into a hillside (FacilityLayout::Bank)
     std::vector<size_t> hills;
     for (size_t b = 0; b < plan.buildings.size(); ++b)
     {
@@ -1108,13 +1030,12 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             m_wild[index] = Smooth(kLevelled, kLevelled + kBlend, nearest);
             const float wild = Smooth(kLevelled, kLevelled + kBlend, nearestLevel);
             level[index] = wild;
-            // (The edge and the ways out's sides left out of the smoothing below, so they stay too steep to climb.)
+            // The edge and the ways out's sides left out of the smoothing below
             m_heights[index] = m_base + (Natural(p.x, p.y) - Edge(p.x, p.y) - Passages(p.x, p.y)) * wild;
         }
     });
 
-    // The roads graded into the land: along each, the ground's own height eased into a gentle grade -- level with the levelled
-    // ground where it leaves it -- and across it level, the land either side blending down or up into it.
+    // The roads graded into the land
     for (const SitePlan::Road& road : m_roads)
     {
         std::vector<glm::vec2> points;
@@ -1147,7 +1068,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         {
             grade[k] = cellAt(points[k], m_heights);
         }
-        // (Eased over forty metres either way, three times over.)
+        // Eased over forty metres either way, three times over
         for (int pass = 0; pass < 3; ++pass)
         {
             std::vector<float> eased(grade.size());
@@ -1204,10 +1125,8 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         }
     }
 
-    // Smoothed over a few metres, so nothing is sharper than ground worn by weather is -- and the levelled ground left exactly
-    // level, as it was.
     std::vector<float> smoothed(m_heights.size());
-    // (A crater field only lightly: nothing has worn it, and smoothed as much, its smaller craters went.)
+    // A crater field only lightly
     const int passes = m_shape == Shape::Cratered ? 1 : 3;
     for (int pass = 0; pass < passes; ++pass)
     {
@@ -1241,8 +1160,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             const glm::vec2 p = m_min + glm::vec2(static_cast<float>(i), static_cast<float>(j)) * kCell;
             const size_t index = static_cast<size_t>(j) * side + static_cast<size_t>(i);
             m_heights[index] += (Edge(p.x, p.y) + Passages(p.x, p.y)) * level[index];
-            // (Over a buried building's floors, the land over its roof -- after the smoothing,
-            // which lays the levelled ground flat.)
+            // Over a buried building's floors, the land over its roof
             m_heights[index] += overBuried(p);
             if (!hills.empty())
             {
@@ -1251,15 +1169,12 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         }
     });
     m_farLines = FarLines();
-    // And the stream across it, where it has one (as decided above).
+    // The stream across it, where it has one (as decided above)
     m_streams.clear();
     if (stream)
     {
         PlanStream(plan, (static_cast<uint64_t>(m_seed) << 20) ^ 0x5717EA4ull);
     }
-    // And the field's edge eased into the land round it as that is drawn (DrawnFar), over its last sixty metres, so the two meet
-    // without a step: what the field has that the land round it has not -- a stream's channel, the back of the ridge round the
-    // site -- ended in a wall at its edge, and the land round it stood up out of a gorge cut there.
     {
         const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
         const float inner = Extent() * 0.5f;
@@ -1279,9 +1194,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             }
         });
     }
-    // A cave's mouth in the open (SitePlan::Cave::opening; FIX 768): the ground left out over where its way up comes near it -- on the
-    // ground's own lines, past it all round -- for the cave's rock to be made there instead, with the mouth in it (SiteMap::BuildCave).
-    // Not under water: the sea would be in it.
+    // A cave's mouth in the open
     m_openings.assign(plan.caves.size(), {glm::vec2(0.0f), glm::vec2(0.0f)});
     for (size_t c = 0; c < plan.caves.size(); ++c)
     {
@@ -1317,8 +1230,7 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
 {
     Random random(seed);
     constexpr float kStep = 4.0f;
-    // A stream to wade, or a river to swim: how wide (half, bank to bank), how deep at its middle, and how high its banks over
-    // its bed.
+    // A stream to wade, or a river to swim
     const bool river = random.Unit() < 0.45f;
     const float half = river ? random.Range(6.0f, 9.5f) : random.Range(2.6f, 3.6f);
     const float water = river ? random.Range(1.6f, 2.2f) : 0.45f;
@@ -1326,7 +1238,7 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
     const glm::vec2 landing{plan.landing.x, plan.landing.z};
     const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
     const float reachOut = Extent() * 0.5f - 6.0f;
-    // Over the world's own ground, banks and all, clear of the pad.
+    // Over the world's own ground, banks and all, clear of the pad
     const auto open = [&](const glm::vec2& p)
     {
         if (!OnField(p.x, p.y) || glm::distance(p, landing) < 35.0f + half)
@@ -1344,7 +1256,7 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
         }
         return true;
     };
-    // The lowest ground across it at a place, bank to bank and a little past.
+    // The lowest ground across it at a place, bank to bank and a little past
     const auto lowest = [&](const glm::vec2& p, const glm::vec2& way)
     {
         const glm::vec2 across{-way.y, way.x};
@@ -1356,19 +1268,15 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
         }
         return low;
     };
-    // Where water already lies: the sea, a lake.
+    // Where water already lies
     const auto intoWater = [&](const glm::vec2& p) { return m_water != Water::None && m_waterLevel - Height(p.x, p.y) > 0.4f; };
 
-    // Its whole way planned at once over a grid of the site's ground: the cheapest from where it comes in to the far side (or the
-    // sea, or a lake) -- round anything levelled, downhill as much as it can, uphill dear (it will have to cut down through
-    // whatever it crosses), across the ground where anybody goes rather than round it.
+    // Its whole way planned at once over a grid of the site's ground
     constexpr float kGrid = 6.0f;
     const int cells = static_cast<int>(Extent() / kGrid);
     const auto cellAt = [&](int i, int j) { return m_min + glm::vec2((static_cast<float>(i) + 0.5f) * kGrid, (static_cast<float>(j) + 0.5f) * kGrid); };
     std::vector<uint8_t> passable(static_cast<size_t>(cells) * static_cast<size_t>(cells));
     std::vector<float> ground(passable.size());
-    // (And dear along the valleys out of the site, so it crosses one rather than running beside it: following one, it was seen as
-    // a second river, the valley's floor beside the water.)
     std::vector<float> valley(passable.size(), 0.0f);
     const auto nearArm = [&](const glm::vec2& p)
     {
@@ -1399,7 +1307,7 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
             valley[index] = 1.0f - Smooth(0.0f, 40.0f, nearArm(p));
         }
     }
-    // In from the edge of the site's ground where it is highest -- water comes down from the high ground.
+    // In from the edge of the site's ground where it is highest
     std::vector<std::pair<float, float>> ways;
     for (int i = 0; i < 32; ++i)
     {
@@ -1440,7 +1348,7 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
             const int i = static_cast<int>(index % static_cast<size_t>(cells));
             const int j = static_cast<int>(index / static_cast<size_t>(cells));
             const glm::vec2 p = cellAt(i, j);
-            // Done: into the sea or a lake, or at the far side's edge.
+            // Done: into the sea or a lake, or at the far side's edge
             if (intoWater(p))
             {
                 goal = index;
@@ -1471,8 +1379,7 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
                     const glm::vec2 q = cellAt(u, v);
                     const float length = (di != 0 && dj != 0) ? kGrid * 1.4142f : kGrid;
                     const float rise = std::max(ground[next] - ground[index], 0.0f);
-                    // (Dear outside where anybody may go: a little dearer, and it wandered along the rim of the land round the
-                    // site before it came in, not meeting its way in from far off.)
+                    // Dear outside where anybody may go
                     const float outside = PastRoam(q.x, q.y) > 0.0f ? 2.5f : 0.0f;
                     const float step = length * (1.0f + outside + 3.0f * valley[next]) + rise * 25.0f;
                     if (cost[index] + step < cost[next])
@@ -1495,7 +1402,7 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
         }
         std::reverse(path.begin(), path.end());
         path.front() = start;
-        // Smoothed (corners cut, twice over) and laid out a few metres apart, winding a little either way.
+        // Smoothed (corners cut, twice over) and laid out a few metres apart
         for (int pass = 0; pass < 3; ++pass)
         {
             std::vector<glm::vec2> cut{path.front()};
@@ -1535,7 +1442,7 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
         {
             continue;
         }
-        // Its bed, falling as it goes: under the lowest of the ground across it all along, never rising.
+        // Its bed, falling as it goes
         std::vector<float> bed(line.size());
         for (size_t k = 0; k < line.size(); ++k)
         {
@@ -1555,8 +1462,7 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
             stream.half.push_back(half);
             stream.surface.push_back(bed[k] + water);
         }
-        // And on over the land far off, where it is only seen: from far out to where it comes in, and from where it leaves on
-        // out again -- winding, and out away from the site as it goes.
+        // On over the land far off, where it is only seen
         const auto onward = [&](glm::vec2 at, glm::vec2 way)
         {
             std::vector<glm::vec2> far{at};
@@ -1581,10 +1487,9 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
         {
             stream.downstream = onward(line.back(), glm::normalize(line.back() - middle));
         }
-        // Its bed carved in: level across its middle, rising to its banks, the ground left as it was past them -- each place by
-        // the nearest of its line, as its surface is.
+        // Its bed carved in
         const size_t n = line.size();
-        // (As far out as its banks and a gorge's walls go up to the ground: Plan's cut is at most some thirty metres.)
+        // As far out as its banks and a gorge's walls go up to the ground
         const float reach = half + 8.0f / 0.34f + 30.0f / 1.2f;
         const size_t side = static_cast<size_t>(m_cells + 1);
         std::vector<float> nearest(m_heights.size(), 1.0e9f);
@@ -1613,14 +1518,10 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
                     nearest[index] = d;
                     const float floor = glm::mix(stream.surface[k], stream.surface[k + 1], t) - water;
                     const float x = d / half;
-                    // (Its bed rising to its banks over its own width, then the banks on up gently, as a stream's are -- grass
-                    // on them, not the rock steeper ground shows: steeper, from a little way off they were pale bands either
-                    // side of it.)
-                    // (And where it cuts deep, past eight metres up them, a gorge's walls.)
+                    // Its bed rising to its banks over its own width
                     const float up = std::max(x - 1.0f, 0.0f) * half;
                     carved[index] = floor + bank * std::min(x, 1.0f) * std::min(x, 1.0f) + std::min(up * 0.34f, 8.0f) + std::max(up - 8.0f / 0.34f, 0.0f) * 1.2f;
-                    // (To its water's edge and a little up its banks: wider, from a little way off it was a pale band either
-                    // side of it, two more streams.)
+                    // To its water's edge and a little up its banks
                     m_bed[index] = std::max(m_bed[index], 1.0f - Smooth(0.7f, 1.15f, x));
                 }
             }
@@ -1653,8 +1554,7 @@ float SiteTerrain::BedAt(float x, float z) const
 float SiteTerrain::WaterSurface(float x, float z) const
 {
     const float main = m_water == Water::None ? -1.0e9f : m_waterLevel;
-    // The stream's surface across from the nearest of its line (not the highest near: on a steep run the stretch just upstream is
-    // near too, and higher).
+    // The stream's surface across from the nearest of its line
     const glm::vec2 p{x, z};
     float nearest = 1.0e9f;
     float stream = -1.0e9f;
@@ -1670,7 +1570,7 @@ float SiteTerrain::WaterSurface(float x, float z) const
             {
                 continue;
             }
-            // (Not where it falls: a fall is not water to stand or swim in, and swum, it was climbed.)
+            // Not where it falls
             if (each.surface[k] - each.surface[k + 1] > 1.2f)
             {
                 continue;
@@ -1686,7 +1586,7 @@ float SiteTerrain::WaterSurface(float x, float z) const
             }
         }
     }
-    // (Nor stream water deeper than that stream is anywhere -- beside the foot of a fall, the stretch over its lip.)
+    // Nor stream water deeper than that stream is anywhere
     if (stream > -1.0e8f && stream - Height(x, z) > deepest)
     {
         stream = -1.0e9f;
@@ -1706,7 +1606,6 @@ float SiteTerrain::Height(float x, float z) const
     const int j = static_cast<int>(v);
     const float tx = u - static_cast<float>(i);
     const float tz = v - static_cast<float>(j);
-    // The same two triangles a cell is drawn as, so what is placed on the ground sits on what is drawn.
     const float a = At(i, j);
     const float b = At(i + 1, j);
     const float c = At(i, j + 1);
@@ -1735,7 +1634,7 @@ glm::vec3 SiteTerrain::VertexNormal(int i, int j) const
 
 void SiteTerrain::DrawnCorners(float x, float z, int (&i)[3], int (&j)[3], float (&weight)[3]) const
 {
-    // As Height divides a cell: the triangle by the cell's low corner, or the one by its high corner.
+    // As Height divides a cell
     const float u = std::clamp((x - m_min.x) / kCell, 0.0f, static_cast<float>(m_cells) - 1.0e-3f);
     const float v = std::clamp((z - m_min.y) / kCell, 0.0f, static_cast<float>(m_cells) - 1.0e-3f);
     const int ci = static_cast<int>(u);
@@ -1803,8 +1702,6 @@ float SiteTerrain::Wildness(float x, float z) const
     const int i = std::clamp(static_cast<int>(std::round((x - m_min.x) / kCell)), 0, m_cells);
     const int j = std::clamp(static_cast<int>(std::round((z - m_min.y) / kCell)), 0, m_cells);
     float wild = m_wild[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)];
-    // (And none on a road, nor on a trail worn between the pad and the doors: nothing grows there or lies about on it -- you, 2026-11-22:
-    // trees and rocks should not be able to generate on the paths.)
     wild = std::min(wild, 1.0f - Worn(x, z));
     return m_roads.empty() ? wild : std::min(wild, Smooth(1.0f, 5.0f, FromRoad(x, z)));
 }
@@ -1829,7 +1726,7 @@ bool SiteTerrain::Holed(const glm::vec2& at) const
 
 bool SiteTerrain::LeftOut(int i, int j) const
 {
-    // Every corner of it in some hole: the holes under a building are its rows, side by side.
+    // Every corner of it in some hole
     const glm::vec2 low = m_min + glm::vec2(static_cast<float>(i), static_cast<float>(j)) * kCell;
     const glm::vec2 high = low + glm::vec2(kCell);
     const auto inHole = [&](glm::vec2 p)
@@ -1842,8 +1739,7 @@ bool SiteTerrain::LeftOut(int i, int j) const
 
 bool SiteTerrain::InReach(int chunkX, int chunkZ) const
 {
-    // Anywhere anybody may go (PastRoam), with room to spare: looked at over the piece at a few metres apart, a little
-    // further than they are apart round each.
+    // Anywhere anybody may go (PastRoam), with room to spare
     const glm::vec2 low = m_min + glm::vec2(static_cast<float>(chunkX), static_cast<float>(chunkZ)) * (kCell * kChunkCells);
     constexpr int kLooks = 6;
     const float apart = kCell * kChunkCells / static_cast<float>(kLooks);
@@ -1862,7 +1758,7 @@ bool SiteTerrain::InReach(int chunkX, int chunkZ) const
 
 float SiteTerrain::Rockiness(const glm::vec3& normal)
 {
-    // Ground on the gentle, the rock showing through as it steepens, all rock by the time nobody could stand on it.
+    // Ground on the gentle, the rock showing through as it steepens
     return 1.0f - Smooth(kSteepCosine - 0.06f, 0.94f, normal.y);
 }
 
@@ -1880,7 +1776,7 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
     const auto pack = [](const glm::vec3& c, float bed)
     {
         const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-        // (Its alpha how much of it is a stream's bed: m_bed.)
+        // Its alpha how much of it is a stream's bed
         return channel(c.r) | (channel(c.g) << 8) | (channel(c.b) << 16) | (channel(1.0f - 0.6f * bed) << 24);
     };
     const int across = i1 - i0 + 1;
@@ -1898,7 +1794,7 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
             mesh.vertices.push_back(vertex);
         }
     }
-    // A point inside a cell, as the cell has it: its height and its normal blended from its corners -- for a cell cut round a hole.
+    // A point inside a cell, as the cell has it
     const auto inside = [&](int i, int j, float x, float z)
     {
         const float u = std::clamp((x - (m_min.x + static_cast<float>(i) * kCell)) / kCell, 0.0f, 1.0f);
@@ -1916,16 +1812,14 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
     {
         for (int i = i0; i < i1; ++i)
         {
-            // None where a building with basements stands: wholly inside one's hole.
+            // None where a building with basements stands
             if (LeftOut(i, j))
             {
                 continue;
             }
             const glm::vec2 low = m_min + glm::vec2(static_cast<float>(i), static_cast<float>(j)) * kCell;
             const glm::vec2 high = low + glm::vec2(kCell);
-            // Partly over one -- a stairwell's well, a cell in under a building -- cut round it: the rest of the cell drawn and stood
-            // on, none of it over the hole. (Whole cells only, the land lay half across a stair going down through it: the building's
-            // cells are three metres, the land's two, and a well's edge never fell on the land's -- you, 2026-11-29; FIX 763.)
+            // Partly over one
             std::vector<float> xs{low.x, high.x};
             std::vector<float> zs{low.y, high.y};
             for (const auto& [from, to] : m_holes)
@@ -1950,7 +1844,7 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
             }
             if (xs.size() == 2 && zs.size() == 2)
             {
-                // Two triangles, wound to face up.
+                // Two triangles, wound to face up
                 const uint32_t a = static_cast<uint32_t>((j - j0) * across + (i - i0));
                 const uint32_t b = a + 1;
                 const uint32_t c = a + static_cast<uint32_t>(across);
@@ -1985,7 +1879,6 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
     return mesh;
 }
 
-
 MeshData SiteTerrain::Bank(const FacilityLayout& building, const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown) const
 {
     MeshData mesh;
@@ -1993,9 +1886,9 @@ MeshData SiteTerrain::Bank(const FacilityLayout& building, const glm::vec3& grou
     {
         return mesh;
     }
-    // A grid half a metre fine round the building, on the lines of its walls (its cells are three metres), from kBankOut past them.
+    // A grid half a metre fine round the building, on the lines of its walls
     constexpr float kStep = 0.5f;
-    constexpr float kOver = 0.03f; // over the land where it meets it, so the two are not one face
+    constexpr float kOver = 0.03f;
     glm::vec2 min;
     glm::vec2 max;
     SitePlan::Footprint(building, 0.0f, min, max);
@@ -2003,7 +1896,7 @@ MeshData SiteTerrain::Bank(const FacilityLayout& building, const glm::vec3& grou
     const int nx = static_cast<int>(std::round((max.x - min.x + 2.0f * kBankOut) / kStep));
     const int nz = static_cast<int>(std::round((max.y - min.y + 2.0f * kBankOut) / kStep));
     const float floor = building.GroundLevel();
-    // Its surface at a place, and whether it stands over the land there (where it does not, it is the land's, a hair over it).
+    // Its surface at a place, and whether it stands over the land there
     const auto surface = [&](glm::vec2 p, bool* raised)
     {
         const glm::vec2 wall = glm::clamp(p, min, max);
@@ -2012,12 +1905,12 @@ MeshData SiteTerrain::Bank(const FacilityLayout& building, const glm::vec3& grou
         float at = land;
         if (out < kBankOut)
         {
-            // From its height against the wall, curving down to the land kBankOut out (straight out from the wall, or the corner).
+            // From its height against the wall, curving down to the land kBankOut out
             const glm::vec2 edge = out > 1.0e-4f ? wall + (p - wall) / out * kBankOut : wall;
             const float far = Height(edge.x, edge.y) + kOver;
             const float top = floor + building.BankAt(wall);
             at = top + (far - top) * std::pow(out / kBankOut, 1.6f);
-            // Lumpy as earth thrown up is, a little -- not where it meets the wall or the land.
+            // Lumpy as earth thrown up is, a little
             at += Fbm(p.x, p.y, 3.0f, 3, m_seed + 0xBA4Cu) * 0.16f * Smooth(0.5f, 2.0f, out) * Smooth(0.0f, 0.4f, at - land);
             at = std::max(at, land);
         }
@@ -2045,7 +1938,7 @@ MeshData SiteTerrain::Bank(const FacilityLayout& building, const glm::vec3& grou
             vertex.position = {p.x, surface(p, &up), p.y};
             raised[k] = up;
             inside[k] = p.x > min.x + 0.01f && p.x < max.x - 0.01f && p.y > min.y + 0.01f && p.y < max.y - 0.01f;
-            // Where it is the land's, the land's own normal and colour as drawn there, so no line shows where the two meet.
+            // Where it is the land's, the land's own normal and colour as drawn there
             if (up)
             {
                 const float e = kStep * 0.5f;
@@ -2063,8 +1956,7 @@ MeshData SiteTerrain::Bank(const FacilityLayout& building, const glm::vec3& grou
             mesh.vertices.push_back(vertex);
         }
     }
-    // A square wherever any corner of it stands over the land, none inside the building: the squares round those meet the land
-    // all along where they stop.
+    // A square wherever any corner of it stands over the land
     for (int j = 0; j < nz; ++j)
     {
         for (int i = 0; i < nx; ++i)
@@ -2089,8 +1981,7 @@ MeshData SiteTerrain::Bank(const FacilityLayout& building, const glm::vec3& grou
 
 std::vector<float> SiteTerrain::FarLines() const
 {
-    // Lines across it a cell or so apart near the site, further and further apart out towards the horizon, where a hill a
-    // kilometre off is a few pixels: out from the middle each way.
+    // Lines across it a cell or so apart near the site
     const float inner = Extent() * 0.5f;
     std::vector<float> offsets{0.0f};
     for (float o = 0.0f; o < kFar;)
@@ -2109,20 +2000,18 @@ std::vector<float> SiteTerrain::FarLines() const
 
 float SiteTerrain::FarHeight(float x, float z) const
 {
-    // Under the height field where they overlap, so it never shows through it.
+    // Under the height field where they overlap
     const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
     const float inner = Extent() * 0.5f;
     const glm::vec2 local = glm::abs(glm::vec2(x, z) - middle);
-    // (Not on the field's own edge, where the two meet: lowered there too -- as a point exactly on it rounds to inside -- the
-    // land round it stepped down from the field's edge all along it, a straight line seen through the shallows.)
+    // Not on the field's own edge, where the two meet
     const float under = local.x < inner - 1.0f && local.y < inner - 1.0f ? 0.8f : 0.0f;
     return FarSurface(x, z) - under;
 }
 
 float SiteTerrain::FarSurface(float x, float z) const
 {
-    // The land far off as it is (no lower under the field), and a stream's valley out over it, where it is only seen: a broad,
-    // shallow trough along its way (WaterMesh: its water drawn on it).
+    // The land far off as it is, and a stream's valley out over it
     float valley = 0.0f;
     if (!m_streams.empty())
     {
@@ -2161,7 +2050,7 @@ float SiteTerrain::GroundHeight(float x, float z) const
     {
         return Height(x, z);
     }
-    // Past the field, the land round it as it is drawn (FarMesh).
+    // Past the field, the land round it as it is drawn (FarMesh)
     return DrawnFar(x, z, true);
 }
 
@@ -2171,7 +2060,6 @@ float SiteTerrain::DrawnFar(float x, float z, bool lowered) const
     {
         return lowered ? FarHeight(x, z) : FarSurface(x, z);
     }
-    // Its corners' heights, and the two triangles each square is.
     const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
     const auto cell = [&](float offset, float& t)
     {
@@ -2220,7 +2108,7 @@ MeshData SiteTerrain::FarMesh(const glm::vec3& ground, const glm::vec3& rock, co
     const auto pack = [](const glm::vec3& c, float bed)
     {
         const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-        // (Its alpha how much of it is a stream's bed: m_bed.)
+        // Its alpha how much of it is a stream's bed
         return channel(c.r) | (channel(c.g) << 8) | (channel(c.b) << 16) | (channel(1.0f - 0.6f * bed) << 24);
     };
     for (int j = 0; j < n; ++j)
@@ -2238,7 +2126,7 @@ MeshData SiteTerrain::FarMesh(const glm::vec3& ground, const glm::vec3& rock, co
             mesh.vertices.push_back(vertex);
         }
     }
-    // Every square of it but those wholly inside the height field (a little in from its edge: the rest overlaps it).
+    // Every square of it but those wholly inside the height field
     const float hole = inner - 6.0f;
     for (int j = 0; j + 1 < n; ++j)
     {
@@ -2262,7 +2150,6 @@ MeshData SiteTerrain::FarMesh(const glm::vec3& ground, const glm::vec3& rock, co
     return mesh;
 }
 
-
 float SiteTerrain::WaterDepth(float x, float z) const
 {
     const float surface = WaterSurface(x, z);
@@ -2270,16 +2157,16 @@ float SiteTerrain::WaterDepth(float x, float z) const
     {
         return -1.0e9f;
     }
-    // On the height field where it is (what is walked on), the land round it past that.
+    // On the height field where it is (what is walked on)
     return surface - (OnField(x, z) ? Height(x, z) : m_base + Natural(x, z));
 }
 
 float SiteTerrain::WaterLineSpacing(float x, float z) const
 {
-    // As WaterMesh lays them: a cell apart over the field (kCell), then three hundredths of the way out (4 to 220 m).
+    // As WaterMesh lays them
     const glm::vec2 off = glm::abs(glm::vec2(x, z) - WaterMiddle());
     const float away = std::max(off.x, off.y);
-    // (Eased from the one to the other over the outer half of the fine reach, as vs_water has it.)
+    // Eased from the one to the other over the outer half of the fine reach
     return glm::mix(kCell, std::clamp(away * 0.03f, 4.0f, 220.0f), glm::smoothstep(WaterFineReach() * 0.5f, WaterFineReach(), away));
 }
 
@@ -2290,11 +2177,10 @@ MeshData SiteTerrain::WaterMesh() const
     {
         return mesh;
     }
-    // Each stream a ribbon down its line, wider than its banks (the ground's shore cuts it), its surface falling as
-    // its bed does; how it flows in its uv.y (the way, radians -- carried on round, never jumping a turn -- and a hundred).
+    // Each stream a ribbon down its line, wider than its banks
     const auto ribbons = [&]()
     {
-        // One ribbon: its rings (where each is, which way it runs, how wide, its surface) and how each corner is drawn.
+        // One ribbon
         struct Ring
         {
             glm::vec2 at;
@@ -2304,8 +2190,6 @@ MeshData SiteTerrain::WaterMesh() const
             bool falling;
             bool far;
         };
-        // (Well past its banks, so wherever the ground beside it lies lower than its water the water is there, not cut off along a
-        // line -- no further than a few metres past them; far off, only as wide as it is.)
         constexpr float kAcross[] = {-3.0f, -2.2f, -1.5f, -0.75f, 0.0f, 0.75f, 1.5f, 2.2f, 3.0f};
         const auto draw = [&](const std::vector<Ring>& rings, float deepest)
         {
@@ -2315,7 +2199,7 @@ MeshData SiteTerrain::WaterMesh() const
             }
             const auto first = static_cast<uint32_t>(mesh.vertices.size());
             float previous = 0.0f;
-            // (How far down it each ring is, metres, the way it runs and falls: what its white water is streaked along.)
+            // How far down it each ring is, metres, the way it runs and falls
             float down = 0.0f;
             for (size_t k = 0; k < rings.size(); ++k)
             {
@@ -2333,24 +2217,18 @@ MeshData SiteTerrain::WaterMesh() const
                 const glm::vec2 across{-ring.way.y, ring.way.x};
                 for (const float o : kAcross)
                 {
-                    // (Past its banks only a little, so a hollow beside it is not filled as a second stream.)
-                    // (Far off as wide as its water shows near, between where its bed meets its banks, about two thirds of
-                    // its width.)
                     const float out = ring.far ? std::clamp(o, -1.0f, 1.0f) * ring.half * 0.65f : std::min(std::abs(o) * ring.half, ring.half + 2.5f) * (o < 0.0f ? -1.0f : 1.0f);
                     glm::vec2 at = ring.at + across * out;
                     float y = ring.surface;
                     float depth = 0.0f;
                     if (ring.far)
                     {
-                        // Far off, lying on the land as it is drawn there (a little over it, as the land there is drawn coarse),
-                        // there all across.
+                        // Far off, lying on the land as it is drawn there, there all across
                         y = GroundHeight(at.x, at.y) + 0.8f;
                         depth = 0.8f;
                     }
                     else
                     {
-                        // Near the field's edge, eased as the ground is into the land round it (Plan), so it meets its way on far
-                        // off at that one's level.
                         const glm::vec2 local = glm::abs(at - (m_origin + glm::vec2(m_size * 0.5f)));
                         const float eased = 1.0f - Smooth(0.0f, kEdgeEase, Extent() * 0.5f - std::max(local.x, local.y));
                         if (eased > 0.0f)
@@ -2359,17 +2237,14 @@ MeshData SiteTerrain::WaterMesh() const
                         }
                         if (ring.falling)
                         {
-                            // A fall's curtain, or white water down a steep bed, as wide as the stream, its edges let go of.
+                            // A fall's curtain, or white water down a steep bed, as wide as the stream
                             depth = std::abs(o) < 1.0f ? std::max(y - Height(at.x, at.y), 0.4f) : -0.6f;
                         }
                         else
                         {
-                            // (No deeper than it can be: past the lip of a fall, out over the drop beside it, it hung in the air.)
                             depth = y - Height(at.x, at.y);
                             depth = depth > deepest ? -0.5f : depth;
                         }
-                        // And none of it over the sea or a lake it runs into: their water from their shore on, not both at once
-                        // (the two at one height, its end was seen cut off across them).
                         if (m_water != Water::None && Height(at.x, at.y) < m_waterLevel && y <= m_waterLevel + 0.3f)
                         {
                             depth = -0.4f;
@@ -2403,8 +2278,7 @@ MeshData SiteTerrain::WaterMesh() const
         for (const Stream& stream : m_streams)
         {
             const float half = stream.half.empty() ? 3.0f : stream.half.front();
-            // Far off, coming in, and going on out: lying on the land as it is drawn, as the site's stretch does where it meets it
-            // (the field's edge eased into the land round it: Plan).
+            // Far off, coming in, and going on out
             for (const std::vector<glm::vec2>* far : {&stream.upstream, &stream.downstream})
             {
                 std::vector<Ring> rings;
@@ -2414,10 +2288,6 @@ MeshData SiteTerrain::WaterMesh() const
                 }
                 draw(rings, 1.0e9f);
             }
-            // Over the site's ground, its surface falling as its bed does. Where it runs steep, white water down its bed; where it
-            // falls -- a run of lengths dropping metres at a time, over a cliff -- one curtain the whole way down from the lip to
-            // the foot, following the face rather than going straight, so the rock does not stand out through it (each length
-            // given its own, they were a staircase of boxes).
             std::vector<Ring> rings;
             const auto& line = stream.line;
             const size_t count = line.size();
@@ -2431,7 +2301,7 @@ MeshData SiteTerrain::WaterMesh() const
                     ++k;
                     continue;
                 }
-                // The run, from its lip (k) to its foot (b).
+                // The run, from its lip (k) to its foot (b)
                 size_t b = k + 1;
                 float steepest = drop(k);
                 while (b + 1 < count && drop(b) > 1.2f)
@@ -2441,7 +2311,7 @@ MeshData SiteTerrain::WaterMesh() const
                 }
                 if (steepest < 2.5f)
                 {
-                    // Steep, not falling: white down its bed as it is.
+                    // Steep, not falling
                     for (size_t j = k; j < b; ++j)
                     {
                         rings.push_back({line[j], wayAt(line, j), stream.half[j], stream.surface[j], true, false});
@@ -2449,7 +2319,6 @@ MeshData SiteTerrain::WaterMesh() const
                     k = b;
                     continue;
                 }
-                // Where along the run (metres from its lip) a place is, and which way it runs there; past its foot, straight on.
                 std::vector<float> lengths{0.0f};
                 for (size_t j = k; j < b; ++j)
                 {
@@ -2471,7 +2340,7 @@ MeshData SiteTerrain::WaterMesh() const
                 const int steps = static_cast<int>(8 * (b - k));
                 const float top = stream.surface[k];
                 const float bottom = stream.surface[b];
-                // How far down the run the face is at each height, the furthest of it across the curtain's width.
+                // How far down the run the face is at each height
                 std::vector<float> faces(static_cast<size_t>(steps) + 1, 0.0f);
                 float furthest = 0.0f;
                 for (int i = 1; i < steps; ++i)
@@ -2494,9 +2363,6 @@ MeshData SiteTerrain::WaterMesh() const
                     }
                     furthest = std::max(furthest, faces[static_cast<size_t>(i)]);
                 }
-                // Down the face from the lip, a hand's breadth off the rock at every height and never back up the run -- running
-                // down it, as water over a cliff does, not hanging out in the air off it (an arc out from the lip, kept clear of
-                // all the rock, stood off the face with daylight between).
                 rings.push_back({line[k], wayAt(line, k), stream.half[k], top, true, false});
                 float out = 0.0f;
                 for (int i = 1; i < steps; ++i)
@@ -2520,14 +2386,9 @@ MeshData SiteTerrain::WaterMesh() const
         ribbons();
         return mesh;
     }
-    // Over the height field, on its own lines -- a corner at every corner of its cells, each square cut corner to corner the way the
-    // ground's is (Height) -- so how deep the water is anywhere is worked out from the very ground that is drawn, and it ends exactly
-    // where that comes up out of it. (Laid on lines of its own, three metres apart, it ended in straight lengths across its squares
-    // wherever the ground between their corners bent: sand drawn under the water's level with no water over it, wet and dark, and
-    // the foam cut off along a ruled line -- you, 2026-12-07.) Past the field, further and further apart out to the horizon, as the
-    // land round it is (FarMesh).
+    // Over the height field, on its own lines
     const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
-    // (The field's corner from the middle, the same along x and z.)
+    // The field's corner from the middle, the same along x and z
     const float fieldFrom = m_min.x - middle.x;
     const float fieldTo = fieldFrom + Extent();
     std::vector<float> lines;
@@ -2535,7 +2396,6 @@ MeshData SiteTerrain::WaterMesh() const
     {
         lines.push_back(fieldFrom + static_cast<float>(k) * kCell);
     }
-    // (Coarser gently, so the waves on the open sea still have lines enough to move: Waves, vs_water.)
     std::vector<float> before;
     for (float o = fieldFrom; o > -kFar;)
     {
@@ -2556,11 +2416,11 @@ MeshData SiteTerrain::WaterMesh() const
         {
             const float x = middle.x + lines[static_cast<size_t>(i)];
             const float z = middle.y + lines[static_cast<size_t>(j)];
-            // (The sea's or the lake's only: the streams are ribbons of their own, below.)
+            // The sea's or the lake's only
             depths[static_cast<size_t>(j * n + i)] = m_waterLevel - (OnField(x, z) ? Height(x, z) : m_base + Natural(x, z));
         }
     }
-    // Only the squares with water under some of them, each corner made once.
+    // Only the squares with water under some of them, each corner made once
     std::vector<uint32_t> made(depths.size(), UINT32_MAX);
     const auto corner = [&](int i, int j)
     {
@@ -2620,13 +2480,13 @@ float SiteTerrain::Road(float x, float z) const
     {
         return 0.0f;
     }
-    // Gravel to its edges, ragged there, the verge a little worn.
+    // Gravel to its edges, ragged there, the verge a little worn
     return 1.0f - Smooth(0.0f, 1.2f, FromRoad(x, z) + 0.6f * (Noise(x / 2.5f, z / 2.5f, m_seed + 93u) - 0.5f));
 }
 
 float SiteTerrain::Worn(float x, float z) const
 {
-    // A metre and a half or so across, its edges ragged: worn bare in the middle, grown back towards its sides.
+    // A metre and a half or so across, its edges ragged
     const glm::vec2 at{x, z};
     float nearest = 1.0e9f;
     for (const auto& [a, b] : m_trails)
@@ -2635,30 +2495,24 @@ float SiteTerrain::Worn(float x, float z) const
         const float t = std::clamp(glm::dot(at - a, ab) / std::max(glm::dot(ab, ab), 1.0e-4f), 0.0f, 1.0f);
         nearest = std::min(nearest, glm::distance(at, a + ab * t));
     }
-    // (Wandering a little either side of the straight line between, as a trail does.)
+    // Wandering a little either side of the straight line between
     const float wander = 0.9f * Fbm(x, z, 18.0f, 2, m_seed + 91u);
     return 1.0f - Smooth(0.5f, 1.6f + 0.5f * Noise(x / 3.0f, z / 3.0f, m_seed + 92u), std::abs(nearest + wander));
 }
 
 glm::vec3 SiteTerrain::Colour(float x, float z, const glm::vec3& normal, const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown) const
 {
-    // Grown over where it is the world's own ground, most of it and more in patches (seen past the tufts, the ground is what
-    // says it is grass); rock where it is steep. As a share of the brighter of the
-    // two (the material's colour, Paint), so neither is cut short.
+    // Grown over where it is the world's own ground
     glm::vec3 soil = ground;
     if (grown != nullptr)
     {
         const float patchy = 0.55f + 0.45f * std::sin(x * 0.13f + std::sin(z * 0.09f) * 2.0f) * std::sin(z * 0.11f + 1.7f);
-        // (Levelled ground grown over too, short and trampled -- a little less: a cleared square of bare earth round an outpost or a site
-        // read from high up as land not there yet. Its trails and roads are worn bare below. Not half as much: round a building's walls,
-        // where its levelled ground ends a metre or so out, that was a pale green strip along them -- you, 2026-11-23.)
         const float wild = std::clamp(Wildness(x, z) * 1.6f - 0.3f, 0.0f, 1.0f);
         soil = glm::mix(ground, *grown, glm::mix(0.82f, 1.0f, wild) * (0.6f + 0.35f * patchy));
     }
     if (OnField(x, z))
     {
-        // By how the land lies: in the hollows, where the wet gathers, darker and (where it grows) greener; on the rises, paler
-        // and drier. (Not on snow or ice: a damp hollow there is just more white.)
+        // By how the land lies
         float round = 0.0f;
         for (const glm::vec2 way : {glm::vec2(5.0f, 0.0f), glm::vec2(-5.0f, 0.0f), glm::vec2(0.0f, 5.0f), glm::vec2(0.0f, -5.0f)})
         {
@@ -2674,10 +2528,7 @@ glm::vec3 SiteTerrain::Colour(float x, float z, const glm::vec3& normal, const g
             soil = glm::mix(soil, *grown * 0.9f, damp * 0.3f);
         }
         soil = glm::mix(soil, soil * 1.12f + glm::vec3(0.02f, 0.015f, 0.0f), dry * 0.6f);
-        // And the trails worn bare by people going to and fro: the world's own ground, ungrown, a little darker with use; the roads
-        // gravel, grey-brown and pale with dust.
-        // (Packed earth with grit in it, browner and darker than the ground either side: a path that reads as one, not a faint smudge --
-        // you, 2026-11-22.)
+        // The trails worn bare by people going to and fro
         soil = glm::mix(soil, glm::mix(ground * 0.72f, rock * 0.85f, 0.3f) * glm::vec3(1.04f, 0.97f, 0.88f), Worn(x, z) * 0.95f);
         soil = glm::mix(soil, glm::mix(ground * 0.8f, rock * 0.9f, 0.45f) + glm::vec3(0.03f), Road(x, z) * 0.9f);
     }

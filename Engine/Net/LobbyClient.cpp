@@ -24,24 +24,17 @@ namespace pred
 {
 namespace
 {
-
-// How often to ask the lobby server while waiting on it, how often a host checks in (and hears who
-// is coming), how often to try the next address of a player, and how often to ask what is open.
-//
-// A host in its lobby checks in every two and a half seconds, because a guest waits that long at
-// most to be let in. Once the game has started, every five, which is plenty for somebody joining
-// late and halves what an evening costs the server.
+// How often to ask the lobby server while waiting on it, how often a host checks in
 constexpr float kAskSeconds = 1.0f;
 constexpr float kLobbyUpdateSeconds = 2.5f;
 constexpr float kGameUpdateSeconds = 5.0f;
 constexpr float kProbeSeconds = 0.2f;
 constexpr float kRetrySeconds = 5.0f;
-// STUN: how often to ask each server, and how long to wait for them before going on without.
+// STUN: how often to ask each server, and how long to wait for them before going on without
 constexpr float kStunResendSeconds = 0.4f;
 constexpr float kStunSeconds = 2.0f;
 
-// A name looked up away from the frame. Offline, a lookup can take seconds to fail, and the game
-// would sit frozen for all of them.
+// A name looked up away from the frame
 uint32_t Resolve(const std::string& name)
 {
     addrinfo hints{};
@@ -57,9 +50,7 @@ uint32_t Resolve(const std::string& name)
     return address;
 }
 
-// A future from std::async waits for its work to finish when it is destroyed. Dropping one for a
-// request still out on the network would freeze the game until the request timed out, so an
-// unwanted one is handed to a thread that waits for it instead.
+// A future from std::async waits for its work to finish when it is destroyed
 template <typename T>
 void Abandon(std::future<T>& future)
 {
@@ -151,7 +142,7 @@ bool LobbyClient::Begin(Role role, const Settings& settings)
 
 void LobbyClient::StartDiscovery()
 {
-    // Asked first, before the lobby server: the answer is the address other players most need.
+    // Asked first, before the lobby server
     m_stun.clear();
     m_stunElapsed = 0.0f;
     m_discovering = true;
@@ -205,7 +196,6 @@ void LobbyClient::UpdateDiscovery(float dt, Transport* transport)
         return;
     }
 
-    // Done: every server answered, or it is time to go on with what there is.
     m_discovering = false;
     for (StunQuery& query : m_stun)
     {
@@ -223,8 +213,7 @@ void LobbyClient::UpdateDiscovery(float dt, Transport* transport)
     {
         m_seenAs = seen.front();
     }
-    // Two servers, two different outside ports for the same socket: this router makes a new hole for
-    // every destination, and a hole made for the STUN server is no use to anybody else.
+    // Two servers, two different outside ports for the same socket
     m_strictRouter = seen.size() >= 2 && seen[0].port != seen[1].port;
     PRED_LOG_INFO(Network, "Lobby: seen from outside as {}{}", m_seenAs.Valid() ? m_seenAs.ToString() : "(no answer)",
                   m_strictRouter ? " -- a strict router, which may not let other players through" : "");
@@ -264,9 +253,6 @@ void LobbyClient::Close()
 {
     if (m_role == Role::Host && m_code != 0 && m_settings.request)
     {
-        // Said, and not waited for: the code stops working at once rather than when the server
-        // notices the host has gone quiet. On a thread of its own, because leaving a game must not
-        // wait on a web request.
         nlohmann::json body{{"code", DecodeLobbyCode(m_code)}, {"secret", m_secret}};
         std::future<HttpResult> closing = m_settings.request("POST", m_settings.server + "/close", body.dump());
         Abandon(closing);
@@ -332,9 +318,6 @@ int LobbyClient::Arriving() const
 
 std::vector<std::string> LobbyClient::Candidates(uint16_t port) const
 {
-    // How the outside world sees this socket first, because it is the address that works from
-    // anywhere; then every address this machine has on a network, for somebody in the same house --
-    // two PCs behind one router usually cannot reach each other through its outside address.
     std::vector<std::string> out;
     const auto add = [&](const LobbyEndpoint& endpoint)
     {
@@ -397,8 +380,7 @@ void LobbyClient::Poll(float dt, Transport* transport)
         return;
     }
 
-    // What arrived on the game's socket that was not the game's: STUN answers and other players'
-    // probes.
+    // What arrived on the game's socket that was not the game's
     if (transport != nullptr)
     {
         for (Transport::UnframedDatagram& datagram : transport->TakeUnframed())
@@ -440,7 +422,7 @@ void LobbyClient::Poll(float dt, Transport* transport)
         }
     }
 
-    // The lobby server's answer, when it comes.
+    // The lobby server's answer, when it comes
     if (m_pending.valid() && m_pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     {
         HandleAnswer(m_pending.get());
@@ -467,8 +449,6 @@ void LobbyClient::Poll(float dt, Transport* transport)
                  "network can still join from their list.");
         }
 
-        // Sending to each guest the server introduced, at every address it might have, which is what
-        // opens this machine's router to them.
         for (Punch& punch : m_punches)
         {
             punch.remaining -= dt;
@@ -500,9 +480,7 @@ void LobbyClient::Poll(float dt, Transport* transport)
         }
         if (idle && m_sendTimer <= 0.0f)
         {
-            // Asked again even once introduced, less often: if the host has not heard about this guest
-            // yet it is not sending, and without its half nothing gets through its router. Asking
-            // again tells it again.
+            // Asked again even once introduced, less often
             m_sendTimer = m_state == State::Punching ? 2.0f : kAskSeconds;
             nlohmann::json body{{"version", m_settings.version},
                                 {"code", DecodeLobbyCode(m_joinCode)},
@@ -554,7 +532,7 @@ void LobbyClient::HandleAnswer(const HttpResult& answer)
     const std::string what = m_pendingWhat;
     if (answer.status == 0)
     {
-        // No answer at all. Counted, and the timers above decide when that becomes worth saying.
+        // No answer at all
         ++m_failures;
         if (m_role == Role::Host && m_state == State::Open && m_failures >= 3)
         {
@@ -582,9 +560,7 @@ void LobbyClient::HandleAnswer(const HttpResult& answer)
         }
         if (what == "/update" && error == "no-such-lobby")
         {
-            // The server has forgotten this lobby: it restarted, or it did not hear from us for too
-            // long. Asked again, for the same code -- it hands it back if nobody else has it -- so
-            // anybody already holding the code can still use it.
+            // The server has forgotten this lobby
             PRED_LOG_WARN(Network, "Lobby: the server forgot {}; opening it again", CodeText());
             m_state = State::Contacting;
             m_sendTimer = 0.0f;
@@ -616,7 +592,7 @@ void LobbyClient::HandleAnswer(const HttpResult& answer)
         }
         m_state = State::Open;
         m_message.clear();
-        // Guests on their way. Already sending to one? Then this is the server repeating itself.
+        // Guests on their way
         if (body.contains("guests") && body["guests"].is_array())
         {
             for (const nlohmann::json& guest : body["guests"])
@@ -628,8 +604,7 @@ void LobbyClient::HandleAnswer(const HttpResult& answer)
                 }
                 const auto known = std::find_if(m_punches.begin(), m_punches.end(),
                                                 [&](const Punch& punch) { return punch.token == token; });
-                // Decided before anything is added: adding moves the end of the list, and asking
-                // afterwards whether this was the end compares against the wrong one.
+                // Decided before anything is added
                 const bool fresh = known == m_punches.end();
                 Punch& punch = fresh ? m_punches.emplace_back() : *known;
                 if (fresh)
@@ -685,8 +660,7 @@ void LobbyClient::HandlePeer(Transport* transport, const LobbyPacket& packet, co
             {
                 continue;
             }
-            // Through. Answer it, so the guest knows which of this machine's addresses works, and
-            // stop sending: the game's own handshake takes it from here.
+            // Through
             if (packet.kind == LobbyMessage::Probe)
             {
                 LobbyPacket reply;
@@ -705,8 +679,7 @@ void LobbyClient::HandlePeer(Transport* transport, const LobbyPacket& packet, co
     }
     if (m_role == Role::Guest && m_state == State::Punching && packet.token == m_token && m_token != 0)
     {
-        // Whichever of the host's addresses answered first -- or the host's own probe arriving,
-        // which proves the same thing. Either way, that is the one to connect to.
+        // Whichever of the host's addresses answered first
         m_reached = from;
         m_state = State::Reached;
         PRED_LOG_INFO(Network, "Lobby: reached the host at {} after {:.1f} s", from.ToString(), m_punchElapsed);

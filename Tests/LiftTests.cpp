@@ -16,11 +16,10 @@
 
 using namespace pred;
 
-// A building's lifts: how one is planned through a building, what it does when its buttons are pressed, and riding it.
+// A building's lifts
 
 namespace
 {
-
 FacilityMap::Lift ThreeStops()
 {
     FacilityMap::Lift lift;
@@ -29,7 +28,7 @@ FacilityMap::Lift ThreeStops()
     return lift;
 }
 
-// Runs it until something is true of it, or for so long; whether it came true.
+// Runs it until something is true of it, or for so long
 template <typename Until>
 bool RunUntil(LiftState& state, const FacilityMap::Lift& lift, Until until, float seconds = 30.0f, bool authority = true, bool powered = true,
               bool blocked = false)
@@ -46,7 +45,7 @@ bool RunUntil(LiftState& state, const FacilityMap::Lift& lift, Until until, floa
     return false;
 }
 
-// The first planned facility, from seed 1 on, with a lift in it.
+// The first planned facility, from seed 1 on, with a lift in it
 uint16_t SeedWithLift()
 {
     for (uint16_t seed = 1; seed < 300; ++seed)
@@ -67,19 +66,19 @@ TEST_CASE("A lift opens its doors where it is, goes where it is asked once they 
 {
     const FacilityMap::Lift lift = ThreeStops();
     LiftState state;
-    // Called where it stands: its doors open, stay open a while, and shut again.
+    // Called where it stands
     CHECK(LiftRules::Press(state, 0, true) == LiftRules::Pressed::Opened);
     REQUIRE(RunUntil(state, lift, [&] { return state.phase == LiftState::Phase::Open; }));
     CHECK(state.doors == 1.0f);
     REQUIRE(RunUntil(state, lift, [&] { return state.phase == LiftState::Phase::Shut; }));
 
-    // Somebody in the doorway: the doors do not shut on them, and shutting, open again.
+    // Somebody in the doorway
     LiftRules::Press(state, 0, true);
     REQUIRE(RunUntil(state, lift, [&] { return state.phase == LiftState::Phase::Open; }));
     CHECK_FALSE(RunUntil(state, lift, [&] { return state.phase == LiftState::Phase::Shut; }, 15.0f, true, true, true));
     CHECK(state.doors == 1.0f);
 
-    // Asked to the top: the doors shut, it goes, and it opens them there -- having taken as long as a trip does.
+    // Asked to the top
     CHECK(LiftRules::Press(state, 2, true) == LiftRules::Pressed::Queued);
     REQUIRE(RunUntil(state, lift, [&] { return state.phase == LiftState::Phase::Moving; }));
     CHECK(state.at == 0);
@@ -102,7 +101,7 @@ TEST_CASE("A lift opens its doors where it is, goes where it is asked once they 
     CHECK(LiftRules::CarHeight(lift, state) == 7.2f);
     CHECK(state.phase == LiftState::Phase::Opening);
 
-    // Asked twice for the same stop, it is asked once.
+    // Asked twice for the same stop, it is asked once
     REQUIRE(RunUntil(state, lift, [&] { return state.phase == LiftState::Phase::Open; }));
     CHECK(LiftRules::Press(state, 1, true) == LiftRules::Pressed::Queued);
     CHECK(LiftRules::Press(state, 1, true) == LiftRules::Pressed::Nothing);
@@ -114,11 +113,11 @@ TEST_CASE("A lift with its power out goes nowhere, but its doors still open: nob
     const FacilityMap::Lift lift = ThreeStops();
     LiftState state;
     LiftRules::RestAt(state, 1);
-    // Called from another floor: nothing.
+    // Called from another floor
     CHECK(LiftRules::Press(state, 0, false) == LiftRules::Pressed::Nothing);
     CHECK(state.queue.empty());
     CHECK_FALSE(RunUntil(state, lift, [&] { return state.phase == LiftState::Phase::Moving; }, 10.0f, true, false));
-    // From inside it, shut in: its doors open.
+    // From inside it, shut in
     CHECK(LiftRules::Press(state, 1, false) == LiftRules::Pressed::Opened);
     CHECK(RunUntil(state, lift, [&] { return state.doors >= 1.0f; }, 10.0f, true, false));
 }
@@ -128,12 +127,12 @@ TEST_CASE("A lift goes only when the host sends it, and goes the same on every m
     const FacilityMap::Lift lift = ThreeStops();
     LiftState host;
     LiftState client;
-    // Somebody presses for the top on the host; the client, not the authority, never sends it anywhere by itself.
+    // Somebody presses for the top on the host
     LiftRules::Press(host, 2, true);
     LiftRules::Press(client, 2, true);
     CHECK_FALSE(RunUntil(client, lift, [&] { return client.phase == LiftState::Phase::Moving; }, 5.0f, false));
     REQUIRE(RunUntil(host, lift, [&] { return host.phase == LiftState::Phase::Moving; }));
-    // Told it has gone, the client's goes as the host's does, and gets there.
+    // Told it has gone, the client's goes as the host's does, and gets there
     LiftState told;
     LiftRules::Depart(told, host.at, host.to);
     constexpr float dt = 1.0f / 60.0f;
@@ -145,7 +144,7 @@ TEST_CASE("A lift goes only when the host sends it, and goes the same on every m
     }
     REQUIRE(RunUntil(told, lift, [&] { return told.phase == LiftState::Phase::Open; }, 30.0f, false));
     CHECK(told.at == 2);
-    // And somebody joining is told where it stands.
+    // Somebody joining is told where it stands
     LiftState joined;
     LiftRules::RestAt(joined, 2);
     CHECK(LiftRules::CarHeight(lift, joined) == 7.2f);
@@ -171,7 +170,7 @@ TEST_CASE("Lifts are planned through buildings of three floors and more, a door 
             for (int f = well.floor; f <= well.Top(); ++f)
             {
                 CHECK(plan.At(f, well.min.x, well.min.y) == FacilityLayout::Cell::Stair);
-                // A doorway into it on every floor it stops at.
+                // A doorway into it on every floor it stops at
                 const bool door = std::any_of(plan.doors.begin(), plan.doors.end(), [&](const FacilityLayout::Door& d)
                                               {
                                                   const glm::ivec2 next = d.cell + (d.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
@@ -180,7 +179,7 @@ TEST_CASE("Lifts are planned through buildings of three floors and more, a door 
                 CHECK(door);
             }
         }
-        // And between every two floors a flight or a ladder, whatever else.
+        // Between every two floors a flight or a ladder, whatever else
         for (int f = 0; f + 1 < plan.floors; ++f)
         {
             CHECK(std::any_of(plan.stairwells.begin(), plan.stairwells.end(), [&](const FacilityLayout::Stairwell& well)
@@ -211,11 +210,11 @@ TEST_CASE("A lift is ridden: called, walked into, sent up, and walked out of at 
     REQUIRE(lifts.Count() == map.Lifts().size());
     const FacilityMap::Lift& def = lifts.Def(0);
     const int top = static_cast<int>(def.stops.size()) - 1;
-    // Its buttons: a call button at every stop, and one for each stop inside and one to open it.
+    // Its buttons
     CHECK(interactions.FindByPayload(InteractionKind::Lift, Lifts::Payload(0, top)) != nullptr);
     CHECK(interactions.FindByPayload(InteractionKind::Lift, Lifts::Payload(0, Lifts::kOpenButton)) != nullptr);
 
-    // Its doors shut at a stop: solid across the doorway.
+    // Its doors shut at a stop
     const glm::vec3 landing = lifts.Doorway(0, top) + def.out * 1.2f + glm::vec3(0.0f, 1.0f, 0.0f);
     CHECK(physics.RayCastStatic(landing, -def.out, 1.5f));
 
@@ -230,8 +229,7 @@ TEST_CASE("A lift is ridden: called, walked into, sent up, and walked out of at 
     {
         for (int i = 0; i < ticks; ++i)
         {
-            // As the game does (PredationGame::UpdateLifts): who is in the car when it goes is carried as far as it goes each
-            // tick, walking about in it as they like, until it gets there.
+            // As the game does (PredationGame::UpdateLifts)
             const float before = LiftRules::CarHeight(def, state);
             const LiftRules::Ticked ticked = LiftRules::Tick(state, def, dt, true, true, lifts.InDoorway(0, state.at, player.State().position));
             const float rise = LiftRules::CarHeight(def, state) - before;
@@ -253,11 +251,11 @@ TEST_CASE("A lift is ridden: called, walked into, sent up, and walked out of at 
         }
     };
     run(PlayerInput{}, 30);
-    // Called: its doors open.
+    // Called: its doors open
     REQUIRE(LiftRules::Press(state, 0, true) == LiftRules::Pressed::Opened);
     run(PlayerInput{}, 100);
     REQUIRE(state.phase == LiftState::Phase::Open);
-    // In, facing into the shaft, over the sill and into the middle of the car.
+    // In, facing into the shaft, over the sill and into the middle of the car
     PlayerInput in;
     in.move = {0.0f, 1.0f};
     in.yaw = std::atan2(-def.out.x, def.out.z);
@@ -266,9 +264,9 @@ TEST_CASE("A lift is ridden: called, walked into, sent up, and walked out of at 
         run(in, 1);
     }
     REQUIRE(lifts.InCar(0, player.State().position));
-    // Sent to the top: carried there, and put down in it, standing.
+    // Sent to the top
     REQUIRE(LiftRules::Press(state, top, true) == LiftRules::Pressed::Queued);
-    // Walking about in it, one side and back, on the way up: in it, on its floor, all the way.
+    // Walking about in it, one side and back, on the way up
     bool stayed = true;
     for (int i = 0; i < 60 * 40 && !(state.at == top && state.phase == LiftState::Phase::Open); ++i)
     {
@@ -287,7 +285,7 @@ TEST_CASE("A lift is ridden: called, walked into, sent up, and walked out of at 
     CHECK_FALSE(player.IsAttached());
     CHECK(player.State().grounded);
     CHECK(std::abs(player.State().position.y - def.stops.back()) < 0.1f);
-    // And out onto the landing there.
+    // Out onto the landing there
     PlayerInput out;
     out.move = {0.0f, 1.0f};
     out.yaw = std::atan2(def.out.x, -def.out.z);

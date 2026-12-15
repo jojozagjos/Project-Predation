@@ -12,10 +12,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 int64_t NowSeconds()
 {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -34,7 +32,7 @@ bool ReadFile(const std::filesystem::path& file, std::string& out)
     return true;
 }
 
-// One save file: when it was written and the campaign in it.
+// One save file
 struct SaveFile
 {
     bool good = false;
@@ -174,7 +172,7 @@ std::vector<CampaignSlot> CampaignStore::List() const
 
 std::string CampaignStore::NewFolder(const std::string& name) const
 {
-    // Letters, numbers and underscores only: a folder name every file system takes.
+    // Letters, numbers and underscores only
     std::string base;
     for (const char c : name)
     {
@@ -210,7 +208,7 @@ std::string CampaignStore::NewFolder(const std::string& name) const
 
 bool CampaignStore::Load(const std::string& folder, CampaignState& out, std::string* error) const
 {
-    // Newest first, then the backups of each.
+    // Newest first, then the backups of each
     std::vector<SaveFile> saves{ReadSave(FileFor(folder, false)), ReadSave(FileFor(folder, true))};
     std::sort(saves.begin(), saves.end(), [](const SaveFile& a, const SaveFile& b) { return a.good && (!b.good || a.savedAt > b.savedAt); });
     saves.push_back(ReadSave(FileFor(folder, false).string() + ".bak"));
@@ -247,7 +245,6 @@ void CampaignStore::Save(const std::string& folder, const CampaignState& state, 
     root["savedAt"] = NowSeconds();
     root["kind"] = autosave ? "auto" : "manual";
     root["campaign"] = state.ToJson();
-    // Readable, as the data files are: a save can be looked into, and mended, by hand.
     std::string text = JsonText(root, 5);
     const std::filesystem::path file = FileFor(folder, autosave);
     m_pending = std::async(std::launch::async, [file, text = std::move(text)]() { return WriteFileSafely(file, text); });

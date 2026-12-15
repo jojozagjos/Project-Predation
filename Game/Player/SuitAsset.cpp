@@ -23,10 +23,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 struct Reader
 {
     const std::vector<uint8_t>& data;
@@ -77,7 +75,7 @@ struct FileVertex
     float position[3];
     float normal[3];
     float uv[2];
-    uint8_t colour[4]; // what it is made of (a role), how rough (0 to 255), unused, unused
+    uint8_t colour[4];
     uint8_t joints[4];
     uint8_t weights[4];
 };
@@ -211,7 +209,7 @@ bool SuitAsset::Load(const std::string& path)
 
 std::string SuitLook::Key() const
 {
-    // Each colour to the byte, in turn.
+    // Each colour to the byte, in turn
     std::string key;
     char hex[8];
     for (const glm::vec3& colour : {cloth, panel, accent, plate, plateDark, visor})
@@ -248,16 +246,13 @@ const SuitAsset* SharedSuitAsset()
 
 namespace
 {
-
-// A role's colour in a look: the look's where it says (the plates, the accent, the visor), what it is made of otherwise. The cloth
-// and the printed patches are white here: their colours are in their textures.
+// A role's colour in a look
 glm::vec3 RoleColour(const std::string& role, const SuitLook& look)
 {
     static const std::map<std::string, glm::vec3> kFixed = {
         {"Rubber", {0.045f, 0.045f, 0.048f}}, {"BootSole", {0.018f, 0.018f, 0.02f}}, {"Strap", {0.025f, 0.026f, 0.03f}},
         {"Pad", {0.1f, 0.115f, 0.14f}},       {"Glove", {0.055f, 0.052f, 0.05f}},    {"Fitting", {0.35f, 0.35f, 0.36f}},
         {"LampLens", {0.9f, 0.9f, 0.85f}},    {"Hose", {0.03f, 0.03f, 0.032f}},
-        // (The work clothes: grey overalls, black gloves and boots -- you, 2026-12-14 -- a hood, a neck warmer and goggles.)
         {"Overall", {0.2f, 0.205f, 0.21f}},   {"WorkTrim", {0.06f, 0.06f, 0.065f}},    {"WorkHard", {0.07f, 0.072f, 0.076f}},
         {"WorkBoot", {0.028f, 0.028f, 0.03f}}, {"WorkGlove", {0.03f, 0.03f, 0.032f}}, {"WorkKnit", {0.15f, 0.155f, 0.16f}},
         {"WorkWarm", {0.05f, 0.052f, 0.056f}}, {"WorkFrame", {0.035f, 0.035f, 0.04f}}, {"WorkGlass", {0.28f, 0.11f, 0.015f}},
@@ -285,11 +280,11 @@ glm::vec3 RoleColour(const std::string& role, const SuitLook& look)
 uint32_t Pack(const glm::vec3& colour, uint8_t alpha)
 {
     const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-    // Little-endian RGBA8: red in the lowest byte, as the vertex layout reads it.
+    // Little-endian RGBA8
     return channel(colour.r) | (channel(colour.g) << 8) | (channel(colour.b) << 16) | (static_cast<uint32_t>(alpha) << 24);
 }
 
-// The cloth's two maps, read once: every look's texture is made from them.
+// The cloth's two maps, read once
 struct ClothMaps
 {
     ImageData mask;
@@ -309,8 +304,7 @@ const ClothMaps& TheClothMaps()
     return maps;
 }
 
-// What a pattern puts on the cloth at each point of its texture: 0 nothing, 85 the plates' colour, 170 the trim's, 255 the dark. Worked
-// out from where on the suit that point is -- how far along an arm or a leg -- by going over the cloth's triangles in the texture. Kept.
+// What a pattern puts on the cloth at each point of its texture
 enum class PatternInk : uint8_t
 {
     None = 0,
@@ -320,7 +314,6 @@ enum class PatternInk : uint8_t
 };
 PatternInk PatternAt(int pattern, const glm::vec3& at, bool arm, const SuitAsset& suit)
 {
-    // Along the limb from the shoulder or the hip, in the pose it was modelled in.
     const float side = at.x < 0.0f ? -1.0f : 1.0f;
     const float turn = glm::radians(arm ? suit.armDegrees : suit.legDegrees);
     const glm::vec3 from = arm ? glm::vec3(side * 0.207f, 1.472f, 0.0f) : glm::vec3(side * 0.099f, 0.954f, 0.0f);
@@ -328,7 +321,7 @@ PatternInk PatternAt(int pattern, const glm::vec3& at, bool arm, const SuitAsset
     const auto within = [&](float a, float b) { return along >= a && along < b; };
     switch (pattern)
     {
-    case 1: // two-tone: the sleeves, and the legs below the knee
+    case 1:
         return along > (arm ? 0.035f : 0.45f) ? PatternInk::Second : PatternInk::None;
     case 2: // stripes: a pair round each
         if (arm ? within(0.12f, 0.15f) || within(0.168f, 0.183f) : within(0.2f, 0.24f) || within(0.262f, 0.281f))
@@ -336,7 +329,7 @@ PatternInk PatternAt(int pattern, const glm::vec3& at, bool arm, const SuitAsset
             return PatternInk::Trim;
         }
         return PatternInk::None;
-    case 3: // hazard banding: slanting bars of the trim on the dark
+    case 3: // hazard banding
         if (arm ? within(0.1f, 0.18f) : within(0.18f, 0.28f))
         {
             const float slant = (along + at.z * 0.9f) / 0.055f;
@@ -406,7 +399,7 @@ const std::vector<PatternInk>& PatternMap(int pattern, int width, int height)
             {
                 continue;
             }
-            // (A few pixels past its edges, so no seam shows the plain cloth.)
+            // A few pixels past its edges
             constexpr float kPast = 3.0f;
             const int x0 = std::max(static_cast<int>(std::floor(std::min({uv[0].x, uv[1].x, uv[2].x}) - kPast)), 0);
             const int x1 = std::min(static_cast<int>(std::ceil(std::max({uv[0].x, uv[1].x, uv[2].x}) + kPast)), width - 1);
@@ -434,8 +427,7 @@ const std::vector<PatternInk>& PatternMap(int pattern, int width, int height)
     return map;
 }
 
-// The cloth's colour texture for a look: its panel mask (red: the dark panels, green: the accent lines) coloured, over the pattern, times
-// its detail (the weave's light and dark, the folds' shade).
+// The cloth's colour texture for a look
 TextureHandle ClothColour(const SuitLook& look, TextureLibrary& textures)
 {
     const std::string name = "suit_cloth_colour_" + look.Key();
@@ -451,8 +443,7 @@ TextureHandle ClothColour(const SuitLook& look, TextureLibrary& textures)
         PRED_LOG_WARN(Asset, "Suit: the cloth's panel or detail map is missing or does not match the other");
         return TextureHandle{};
     }
-    // (The colours are linear and the detail was saved as gamma; the texture is read as gamma: worked in linear, put back. Both by
-    // table: four million points, made again each time a colour is tried on at the suit locker.)
+    // The colours are linear and the detail was saved as gamma
     static const std::array<float, 256> kDecode = []
     {
         std::array<float, 256> table{};
@@ -475,7 +466,7 @@ TextureHandle ClothColour(const SuitLook& look, TextureLibrary& textures)
     const auto encode = [](float linear) { return kEncode[static_cast<size_t>(std::clamp(linear, 0.0f, 1.0f) * 4095.0f + 0.5f)]; };
     static const std::vector<PatternInk> kPlain;
     const std::vector<PatternInk>& pattern = look.pattern > 0 ? PatternMap(look.pattern, mask.width, mask.height) : kPlain;
-    // (A row at a time, shared out among the processor's threads.)
+    // A row at a time, shared out among the processor's threads
     const int every = look.trying ? 4 : 1;
     ImageData image;
     image.width = mask.width / every;
@@ -547,13 +538,12 @@ MeshData SuitMesh(const SuitAsset& suit, const SuitPartAsset& part, const SuitLo
 
 Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLibrary& textures)
 {
-    // White, and as rough as it can be: each corner's colour and roughness say the rest.
     Material material = Material::Diffuse(glm::vec3(1.0f), 1.0f);
-    // Not rained or snowed on: it would be white the moment it stepped out (Material::weathering).
+    // Not rained or snowed on
     material.weathering = 0.0f;
     if (!part.print.empty())
     {
-        // (Kept clear of the plate or the sleeve it lies on as they bend: Material::drawnNearer.)
+        // Kept clear of the plate or the sleeve it lies on as they bend
         material.drawnNearer = 0.004f;
         return material;
     }
@@ -564,7 +554,7 @@ Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLi
                                                 : textures.LoadSurfaceMap((folder / (atlas + "_d.png")).string(), atlas + "_d");
     material.normalTexture = textures.LoadSurfaceMap((folder / (atlas + "_n.png")).string(), atlas + "_n");
     material.normalByUV = material.normalTexture.IsValid();
-    // (A lamp's lens is dark until the lamp is switched on: PlayerBody::SetLampLit.)
+    // A lamp's lens is dark until the lamp is switched on
     if (part.finish == SuitPartAsset::Finish::Glass)
     {
         material.metallic = 0.6f;
@@ -593,7 +583,7 @@ bool ShedSuitLook(const SuitLook& look, TextureLibrary& textures)
     if (found != LooksWorn().end() && --found->second <= 0)
     {
         LooksWorn().erase(found);
-        // (The company's issue kept: it is what everybody starts in.)
+        // The company's issue kept
         if (key != SuitLook::Issued().Key())
         {
             textures.Release(textures.Find("suit_cloth_colour_" + key));
@@ -617,12 +607,11 @@ TextureHandle SuitPrint(const std::string& print, const std::string& text, float
     {
         return made;
     }
-    // Drawn with square pixels at twice the size kept, then taken down to a texture whose sides are powers of two (so it has its
-    // smaller copies): the edges smoothed, and stretched across the patch's own shape when it is put on.
+    // Drawn with square pixels at twice the size kept
     const int wide = 512;
     const int high = std::max(16, static_cast<int>(std::lround(static_cast<float>(wide) / aspect)));
     ScreenCanvas canvas(wide, high);
-    // A stitched patch: the dark ground, a light edge round it.
+    // A stitched patch
     const Rgb ground{30, 32, 34};
     const Rgb thread{196, 198, 192};
     const Rgb orange{238, 116, 30};
@@ -639,7 +628,7 @@ TextureHandle SuitPrint(const std::string& print, const std::string& text, float
     }
     else if (!shown.empty())
     {
-        // As big as fits inside the edge.
+        // As big as fits inside the edge
         const int byWidth = static_cast<int>((static_cast<float>(wide) * 0.84f) / (static_cast<float>(shown.size()) * 6.0f));
         const int byHeight = static_cast<int>((static_cast<float>(high) * 0.62f) / 7.0f);
         const int scale = std::max(1, std::min(byWidth, byHeight));
@@ -649,7 +638,7 @@ TextureHandle SuitPrint(const std::string& print, const std::string& text, float
     image.width = PowerOfTwoNear(static_cast<float>(wide) * 0.5f);
     image.height = PowerOfTwoNear(static_cast<float>(high) * 0.5f);
     image.pixels.assign(static_cast<size_t>(image.width * image.height * 4), 255);
-    // Each pixel kept the average of the drawn ones under it, four by four.
+    // Each pixel kept the average of the drawn ones under it, four by four
     constexpr int kSamples = 4;
     for (int y = 0; y < image.height; ++y)
     {

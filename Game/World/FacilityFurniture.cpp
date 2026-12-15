@@ -8,19 +8,15 @@
 
 namespace pred
 {
-
 namespace FacilityFurniture
 {
-
 namespace
 {
-
 using Kind = FacilityMap::Piece::Kind;
 using Form = FacilityMap::Dressing::Form;
 using Fitting = FacilityLayout::Fitting;
 
-// One piece of furnishing, drawn in its own frame: its foot's middle at the origin, across along x, its back (against the
-// wall, if it stands against one) towards +z and its front towards -z, up along y.
+// One piece of furnishing, drawn in its own frame
 struct Maker
 {
     FacilityMap::Blueprint& out;
@@ -38,22 +34,21 @@ struct Maker
         dressing.rotation = turn * local;
         out.furnishing.push_back(dressing);
     }
-    // A box between two corners, in its own frame.
+    // A box between two corners, in its own frame
     void Box(Kind kind, const glm::vec3& lo, const glm::vec3& hi) { Add(Form::Box, kind, (lo + hi) * 0.5f, glm::max(hi - lo, glm::vec3(0.001f))); }
-    // One of the props modelled for it (PropKit), its foot at `at`, turned about its own upright.
+    // One of the props modelled for it (PropKit), its foot at `at`
     void Model(const char* name, const glm::vec3& at = glm::vec3(0.0f), float turned = 0.0f, const glm::vec3& scale = glm::vec3(1.0f))
     {
         Add(Form::Model, Kind::Furniture, at, scale, glm::angleAxis(turned, glm::vec3(0.0f, 1.0f, 0.0f)));
         out.furnishing.back().text = name;
     }
-    // Something growing, as it grows outside (Form::Shrub, Tuft, Sprig): its foot at `at`, about `size` across, its green.
+    // Something growing, as it grows outside (Form::Shrub, Tuft, Sprig)
     void Grows(Form form, const glm::vec3& at, const glm::vec3& size, const glm::vec3& green, uint32_t seed)
     {
         Add(form, Kind::Leaf, at, size);
         out.furnishing.back().tint = green;
         out.furnishing.back().shape = seed;
     }
-    // What somebody walks into: a box between two corners, in its own frame.
     void Solid(const glm::vec3& lo, const glm::vec3& hi)
     {
         FacilityMap::Piece solid;
@@ -74,7 +69,7 @@ uint32_t Mix(uint32_t a, uint32_t b)
     return h;
 }
 
-// Draws of its own for one fitting.
+// Draws of its own for one fitting
 struct Draws
 {
     uint32_t roll;
@@ -90,20 +85,18 @@ struct Draws
 using Purpose = FacilityLayout::Purpose;
 using Condition = FacilityLayout::Condition;
 
-// What there is round a fitting: what its room is for, what has become of the building, and how far to either side of it there is floor
-// to stand something on (from its middle: -x, +x) -- to the side walls of its cell, or on into the next cell where that is the same
-// room's and what stands in it keeps to its own.
+// What there is round a fitting
 struct Round
 {
     Purpose purpose = Purpose::None;
     Condition condition = Condition::Kept;
     glm::vec2 side{0.0f};
     bool wall = true;   // stands against a wall
-    bool inner = true;  // which is one inside the building, with no window in it
+    bool inner = true;
     bool afloat = false; // in the water, whatever is loose washed away
 };
 
-// What is kept on shelves, from `x0` to `x1` at `y`, in a run of cartons, boxes and tins with gaps in it.
+// What is kept on shelves, from `x0` to `x1` at `y`, in a run of cartons
 void Stock(Maker& m, float x0, float x1, float y, float deep, Draws& draw)
 {
     struct Thing
@@ -153,7 +146,7 @@ void Stock(Maker& m, float x0, float x1, float y, float deep, Draws& draw)
     }
 }
 
-// A fitting drawn. What it is felt as where that is not its kind's (Solids): `solid`, in its frame.
+// A fitting drawn
 void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<glm::vec3, glm::vec3>* solid, bool* felt)
 {
     const glm::vec3 size = FacilityLayout::FittingSize(kind);
@@ -182,7 +175,6 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
         }
         break;
     case Fitting::PlantPot:
-        // (Growing in it, a shrub of leafy sprays as the land's are: Form::Shrub, well watered.)
         m.Model("plant_pot");
         m.Grows(Form::Shrub, {0.0f, 0.38f, 0.0f}, {0.85f, 1.0f, 0.85f}, {0.36f, 0.56f, 0.26f}, draw.roll);
         break;
@@ -199,7 +191,7 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
     case Fitting::LabBench: m.Model(draw.Chance(0.5f) ? "lab_bench_a" : "lab_bench_b"); break;
     case Fitting::FumeHood: m.Model("fume_hood"); break;
     case Fitting::Bed:
-        // Made, slept in or stripped: made where somebody sees to it.
+        // Made, slept in or stripped
         m.Model(draw.Chance(kept ? 0.72f : 0.2f) ? "bed_a" : draw.Chance(kept ? 0.2f : 0.75f) ? "bed_b" : "bed_c");
         break;
     case Fitting::Bunk: m.Model(draw.Chance(kept ? 0.8f : 0.3f) ? "bunk_a" : "bunk_b"); break;
@@ -235,7 +227,6 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
     case Fitting::Pump: m.Model("pump"); break;
     case Fitting::Rack: m.Model(draw.Chance(0.5f) ? "rack_a" : "rack_b"); break;
     case Fitting::Racking:
-        // Two loads to a pair of beams, turned so that their long way goes across them.
         m.Model("racking");
         for (const float y : {0.2f, 1.35f})
         {
@@ -249,10 +240,10 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
             }
         }
         break;
-    case Fitting::Terminal: m.Model("terminal_bench"); break; // (nothing on it: what goes there is the mission's terminal)
-    case Fitting::Mirror: break;                              // (Glass, as a basin's)
+    case Fitting::Terminal: m.Model("terminal_bench"); break; // Nothing on it
+    case Fitting::Mirror: break;                              // Glass, as a basin's
     case Fitting::SuitRack:
-        // Diving suits hung from its rail side on, now and then one gone -- out in the water, or never put back -- helmets on the shelf.
+        // Diving suits hung from its rail side on, now and then one gone
         m.Model("suit_rack");
         for (int k = 0; k < 4; ++k)
         {
@@ -272,7 +263,6 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
     case Fitting::Chamber: m.Model("chamber"); break;
     case Fitting::Tank:
     {
-        // Its glass, the light along its top, and something growing in the water under it.
         m.Model("tank");
         const float low = 0.725f;
         const float high = size.z - 0.09f;
@@ -293,16 +283,15 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
     }
 }
 
-// What is stood beside it, where there is floor: a bin by a desk, gas bottles by a fume hood -- what a room in use gathers. No deeper
-// than what it is beside, so that the way past is as it was.
+// What is stood beside it, where there is floor
 void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
 {
     const glm::vec3 size = FacilityLayout::FittingSize(kind);
     const float back = size.y * 0.5f;
-    // What is taken up either side so far, outward from the middle.
+    // What is taken up either side so far, outward from the middle
     glm::vec2 taken{size.x * 0.5f, size.x * 0.5f};
     const auto room = [&](int s) { return (s == 0 ? -round.side.x : round.side.y) - taken[s]; };
-    // Something `wide` with its back to the wall, on the side with more room: false if there is none. Solid, if it stands in the way.
+    // Something `wide` with its back to the wall, on the side with more room
     const auto stand = [&](const char* name, float wide, float deep, float high, float gap = 0.06f, float turned = 0.0f) -> bool
     {
         const int s = room(0) > room(1) + 0.01f || (std::abs(room(0) - room(1)) <= 0.01f && draw.Chance(0.5f)) ? 0 : 1;
@@ -312,7 +301,7 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
         }
         const float x = (s == 0 ? -1.0f : 1.0f) * (taken[s] + gap + wide * 0.5f);
         taken[s] += gap + wide;
-        // (The models against a wall have their backs at their own origin; what stands free, its middle.)
+        // The models against a wall have their backs at their own origin
         const bool free = high < 0.0f;
         const float z = back - (free ? deep * 0.5f + 0.04f : 0.0f);
         m.Model(name, {x, 0.0f, z}, turned);
@@ -324,7 +313,7 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
     };
     const auto hang = [&](const char* name, float wide) -> bool { return round.inner && stand(name, wide, 0.0f, 1.0f); };
     const bool hurried = round.condition == Condition::Hurried;
-    // Papers let fall in front of where somebody worked, in a place left in a hurry or left to itself.
+    // Papers let fall in front of where somebody worked
     const auto papers = [&]
     {
         if (!round.afloat && round.condition != Condition::Kept && round.condition != Condition::Burnt && draw.Chance(hurried ? 0.7f : 0.35f))
@@ -332,7 +321,7 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
             m.Model("papers_floor", {(draw.Unit() - 0.5f) * 1.2f, 0.0f, -back - 0.35f - 0.4f * draw.Unit()}, draw.Unit() * glm::two_pi<float>());
         }
     };
-    // (What hangs on the wall is there whatever the water did; what stood on the floor is not.)
+    // What hangs on the wall is there whatever the water did
     if (round.afloat)
     {
         if (kind == Fitting::Cabinet || kind == Fitting::FumeHood || kind == Fitting::Workbench)
@@ -419,7 +408,7 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
         }
         break;
     case Fitting::MedBed:
-        // (Its drip stands on one side of it.)
+        // Its drip stands on one side of it
         taken[1] += 0.25f;
         if (draw.Chance(0.75f))
         {
@@ -456,7 +445,7 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
         break;
     case Fitting::Drum:
     {
-        // Seldom one by itself.
+        // Seldom one by itself
         static constexpr const char* kDrums[] = {"drum_a", "drum_b", "drum_c"};
         for (int more = draw.Of(3); more > 0; --more)
         {
@@ -484,8 +473,7 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
     }
 }
 
-// A mirror's glass and what is round it: over a basin; or a wall's, as big as what the room is for wants (FacilityLayout::MirrorFace).
-// The glass as it is fitted: from `lo` to `hi` across and up, its face at `front`.
+// A mirror's glass and what is round it
 struct Glass
 {
     glm::vec2 lo;
@@ -494,7 +482,7 @@ struct Glass
 };
 Glass Mirror(Maker& m, Fitting kind, Purpose purpose, float back)
 {
-    const glm::vec3 face = kind == Fitting::Basin ? glm::vec3(0.62f, 1.16f, 2.02f) : FacilityLayout::MirrorFace(purpose); // (across, its foot, its top)
+    const glm::vec3 face = kind == Fitting::Basin ? glm::vec3(0.62f, 1.16f, 2.02f) : FacilityLayout::MirrorFace(purpose); // Across, its foot, its top
     const float high = face.z - face.y;
     m.Model("mirror_frame", {0.0f, (face.y + face.z) * 0.5f, back}, 0.0f, {face.x, high, 1.0f});
     const Glass glass{{-face.x * 0.484f, face.y + high * 0.016f}, {face.x * 0.484f, face.z - high * 0.016f}, back - 0.02f};
@@ -506,14 +494,13 @@ Glass Mirror(Maker& m, Fitting kind, Purpose purpose, float back)
     return glass;
 }
 
-// How deep in the water what is light enough to float sits in it, from its foot up (metres) -- wood, and a drum with nothing in
-// it -- or, below nought, what does not float at all: steel, porcelain, machinery, a pot of earth, on the floor whatever is over it.
+// How deep in the water what is light enough to float sits in it, from its foot up (metres)
 float Draft(Fitting kind)
 {
     switch (kind)
     {
     case Fitting::Seat: return 0.15f;   // a wooden bench seat
-    case Fitting::Desk: return 0.5f;    // its top wood, its steel legs and what is on it holding it low
+    case Fitting::Desk: return 0.5f;
     case Fitting::Table: return 0.45f;  // and its benches with it
     case Fitting::Pallet: return 0.12f; // wood, what is stacked on it riding on it
     case Fitting::Drum: return 0.55f;   // empty, low in it
@@ -530,12 +517,12 @@ Round RoundOf(const FacilityLayout& layout, const FacilityLayout::Fitted& fitted
     round.condition = layout.condition;
     round.wall = fitted.wall;
     round.afloat = layout.flooded >= fitted.floor;
-    // Its own +z and +x, in cells.
+    // Its own +z and +x, in cells
     const glm::ivec2 behind{static_cast<int>(std::lround(std::sin(fitted.yaw))), static_cast<int>(std::lround(std::cos(fitted.yaw)))};
     const glm::ivec2 across{behind.y, -behind.x};
     const glm::ivec2 wall = cell + behind;
     round.inner = fitted.wall && layout.At(fitted.floor, wall.x, wall.y) != FacilityLayout::Cell::Outside;
-    // (Nor a window inside.)
+    // Nor a window inside
     const glm::ivec2 low = glm::min(cell, wall);
     round.inner = round.inner && std::none_of(layout.windows.begin(), layout.windows.end(), [&](const FacilityLayout::Window& window)
                                               { return window.floor == fitted.floor && window.cell == low && window.side == (behind.x != 0 ? 0 : 1); });
@@ -545,9 +532,7 @@ Round RoundOf(const FacilityLayout& layout, const FacilityLayout::Fitted& fitted
 }
 } // namespace
 
-// What a fitting is felt as, in its own frame (its foot's middle at the origin, its front -z): the boxes round what is there,
-// not round the floor about it -- a desk and its chair apart, with the floor between them to walk on; a table and its benches;
-// a reception counter, and its chair behind it, not the room behind it. Anything else the box it fills. None of them touching.
+// What a fitting is felt as, in its own frame
 std::vector<std::pair<glm::vec3, glm::vec3>> Solids(Fitting kind)
 {
     const glm::vec3 size = FacilityLayout::FittingSize(kind);
@@ -577,7 +562,7 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
         const FacilityLayout::Fitted& fitted = layout.fittings[i];
         const glm::vec3 size = FacilityLayout::FittingSize(fitted.kind);
         Maker maker{out};
-        // Against a wall, its back a hair off it (as what the plan puts against a wall stands); out in a room, on its cell.
+        // Against a wall, its back a hair off it
         if (fitted.wall)
         {
             FacilityLayout::Placed placed;
@@ -593,9 +578,7 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
         maker.turn = glm::angleAxis(fitted.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
         maker.yaw = fitted.yaw;
         const Round round = RoundOf(layout, fitted);
-        // In the water standing in a flooded building (FacilityLayout::flooded), what is light enough floats (Draft): lifted off the
-        // floor, as low in the water as it sits, drifted off where it stood and tipped a little -- or, where the water is up to the
-        // ceiling, pressed up under that.
+        // In the water standing in a flooded building (FacilityLayout::flooded)
         const float draft = Draft(fitted.kind);
         if (layout.flooded >= fitted.floor && draft >= 0.0f)
         {
@@ -622,7 +605,6 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
         {
             Beside(maker, fitted.kind, round, draw);
         }
-        // A mirror in a building nobody looks after, cracked from where something hit it.
         if (fitted.kind == Fitting::Basin || fitted.kind == Fitting::Mirror)
         {
             const Glass glass = Mirror(maker, fitted.kind, round.purpose, size.y * 0.5f);
@@ -637,7 +619,7 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
             if (layout.condition != Condition::Kept && unit() < 0.7f)
             {
                 const glm::vec2 hit = glm::mix(lo, hi, glm::vec2(0.3f + 0.4f * unit(), 0.3f + 0.4f * unit()));
-                // Each crack wanders out from there in short lengths, finer as it goes, and some fork.
+                // Each crack wanders out from there in short lengths, finer as it goes
                 const auto crack = [&](auto&& self, glm::vec2 at, float turn, int lengths, float thick) -> void
                 {
                     for (int k = 0; k < lengths; ++k)
@@ -668,7 +650,7 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
                 }
             }
         }
-        // Felt as what it is made of (Solids), but what hangs on a wall, thin, which is not in anybody's way.
+        // Felt as what it is made of (Solids), but what hangs on a wall, thin
         if (hasOwn)
         {
             maker.Solid(own.first, own.second);

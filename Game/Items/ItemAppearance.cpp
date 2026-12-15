@@ -14,17 +14,15 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// An item's model (PropKit: items.py), about its middle.
+// An item's model
 std::string ModelOf(const ItemDefinition& definition)
 {
     return "item_" + definition.key;
 }
 
-// A device's screen: the middle of its case's top, a little proud of it, the whole of its picture on it.
+// A device's screen
 MeshData ScreenMesh(const ItemDefinition& definition)
 {
     MeshData mesh;
@@ -52,7 +50,7 @@ MeshData ItemMesh(const ItemDefinition& definition, const WeaponDatabase* weapon
 {
     if (PropKit::Has(ModelOf(definition)))
     {
-        // All of it in one, what each part is made of in its colour alone.
+        // All of it in one, what each part is made of in its colour alone
         MeshData whole;
         for (const PropKit::Part& part : PropKit::Find(ModelOf(definition)))
         {
@@ -70,8 +68,6 @@ MeshData ItemMesh(const ItemDefinition& definition, const WeaponDatabase* weapon
     {
         if (const WeaponDefinition* weapon = weapons->Get(weapons->ForItem(definition.key)))
         {
-            // The real model, magazine included, so a dropped rifle and its inventory icon are the
-            // same object the player was just holding.
             return BuildWeaponVisual(*weapon).Combined();
         }
     }
@@ -108,7 +104,6 @@ std::vector<ItemPart> ItemParts(const ItemDefinition& definition, const WeaponDa
             }
         }
     }
-    // Its model, each part in what it is made of. (A device's screen first: that is the one its picture is drawn on.)
     if (PropKit::Has(ModelOf(definition)))
     {
         if (!definition.device.empty())
@@ -129,7 +124,6 @@ std::vector<ItemPart> ItemParts(const ItemDefinition& definition, const WeaponDa
 
 namespace
 {
-
 std::map<std::string, TextureHandle>& DeviceFaces()
 {
     static std::map<std::string, TextureHandle> faces;
@@ -150,7 +144,7 @@ Material ItemMaterial(const ItemDefinition& definition)
     material.roughness = definition.roughness;
     material.metallic = definition.metallic;
     material.emissive = definition.color * definition.emissive;
-    // A device: its screen from its face, glowing by its picture.
+    // A device: its screen from its face, glowing by its picture
     if (!definition.device.empty())
     {
         const auto found = DeviceFaces().find(definition.device);

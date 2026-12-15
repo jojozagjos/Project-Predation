@@ -6,7 +6,6 @@
 
 namespace pred
 {
-
 FrameStats& FrameStats::Instance()
 {
     static FrameStats stats;
@@ -25,10 +24,7 @@ void FrameStats::BeginFrame()
     m_previousFrameStart = now;
     m_frameStart = now;
     m_hasPrevious = true;
-    // Last frame's timings, one row a name however many times it ran, and every name there has been, in the
-    // order they first ran. A scope inside the fixed-step loop runs no times on some frames and three on
-    // others, and listing each run as a row of its own made the overlay grow and shrink every frame and
-    // show some rows twice.
+    // Last frame's timings, one row a name however many times it ran
     for (const Timing& timing : m_currentTimings)
     {
         if (std::find(m_names.begin(), m_names.end(), std::string(timing.name)) == m_names.end())

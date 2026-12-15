@@ -1,8 +1,4 @@
-"""What was left behind in a building nobody looks after now (Game/World/FacilityCondition.cpp, Scenes): a doorway blocked from inside, a camp, the hurt
-laid out on a floor, something gone wrong at a bench, what was to be carried out and was not.
-
-  blender --background --factory-startup --python scenes.py -- <scenes.glb> <scenes.blend> [preview.png [model ...]]
-"""
+"""What was left behind in a building nobody looks after now (Game/World/FacilityCondition.cpp, Scenes)"""
 
 import math
 import os
@@ -21,14 +17,12 @@ OLIVE = (0.5, 0.56, 0.4)
 BLOOD = (0.16, 0.012, 0.01)
 ORANGE = (1.1, 0.5, 0.16)
 
-
 def filing_cabinet(p, w=0.45, h=1.32, d=0.6):
     """About its own middle, stood up, its drawers towards -z."""
     p.box("Enamel", (-w / 2, -h / 2, -d / 2), (w / 2, h / 2, d / 2), 0.006, tint=PALE)
     for i in range(4):
         y = -h / 2 + 0.03 + i * (h - 0.05) / 4
         drawer_front(p, (-w / 2 + 0.012, y), (w / 2 - 0.012, y + (h - 0.05) / 4 - 0.008), -d / 2, "Enamel", PALE)
-
 
 def desk(p, w=1.5, d=0.7):
     """About the middle of its top's underside."""
@@ -39,10 +33,8 @@ def desk(p, w=1.5, d=0.7):
         p.box("DarkSteel", (s * (w / 2 - 0.06) - 0.015, -0.1, -d / 2 + 0.06), (s * (w / 2 - 0.06) + 0.015, -0.05, d / 2 - 0.06), 0.002)
     p.box("Enamel", (-w / 2 + 0.08, -0.38, d / 2 - 0.085), (w / 2 - 0.08, -0.01, d / 2 - 0.075), 0, tint=PALE)
 
-
 def barricade():
-    # What there was in the room, dragged across its doorway: a desk on its side, a cabinet laid against it, another over the top, sacks and a
-    # chair jammed in. Its back (+z) to the door.
+    # What there was in the room, dragged across its doorway
     p = Prop("scene_barricade", 300)
     with p.at((-0.1, 0.36, 0.22), pitch=90, yaw=3):
         desk(p)
@@ -54,13 +46,12 @@ def barricade():
         chair(p, (0, -0.45, 0), 1)
     for k, (x, y, z, yaw) in enumerate(((-0.75, 0.11, -0.22, 20), (-0.7, 0.3, -0.12, -12), (-0.35, 0.1, -0.62, 80))):
         p.cushion("Fabric", (x, y, z), (0.55, 0.22, 0.36), k=3.6, cuts=6, pinch=0.2, wrinkle=0.03, yaw=yaw, seed=k * 3.1, tint=(1.4, 1.2, 0.85))
-    with p.at((-0.72, 0.72, -0.42), yaw=-14, roll=72, pitch=-8):  # (a plank stood against it)
+    with p.at((-0.72, 0.72, -0.42), yaw=-14, roll=72, pitch=-8):  # A plank stood against it
         p.box("Wood", (-0.75, -0.015, -0.07), (0.75, 0.015, 0.07), 0.004)
     return [p]
 
-
 def sealed_door():
-    # A door that was shut for good: planks bolted across it, the leaf bent out in its middle from behind, gouged. Against a wall (+z).
+    # A door that was shut for good
     p = Prop("scene_sealed_door", 301)
     w, h = 1.06, 2.14
     for s in (-1, 1):
@@ -74,7 +65,6 @@ def sealed_door():
         crease = 0.012 * noise.noise(Vector((x * 5, y * 5, 2.0))) * min(1.0, (bulge + dent) * 30)
         return (x, y, -0.025 - bulge - dent - crease)
     p.sheet("Enamel", 18, 34, lambda u, v: leaf(u, 1 - v), thick=0.02, tint=(0.62, 0.68, 0.72))
-    # (Bare bright metal where it has been dug into, three or four lines side by side.)
     for x0, y0, lean, length in ((0.1, 1.5, -18, 0.5), (-0.28, 0.95, 24, 0.42), (0.25, 0.75, -8, 0.36)):
         for k in range(4):
             pts = []
@@ -97,16 +87,15 @@ def sealed_door():
         p.box("DarkSteel", (s * 0.5 - 0.03, 1.36, -0.085), (s * 0.5 + 0.03, 1.42, -0.06), 0.004)
     return [p]
 
-
 def camp():
-    # A bedroll, slept in, a blanket thrown back off it; and beside it what somebody lived off.
+    # A bedroll, slept in, a blanket thrown back off it
     a = Prop("scene_bedroll", 302)
     mattress(a, 0.68, -0.95, 0.95, 0.004, 0.06, 5.0)
     blanket(a, 0.68, -0.97, 0.42, 0.062, 0.05, 2.4, tint=OLIVE, thrown=True)
     a.cushion("Fabric", (0.02, 0.12, 0.74), (0.46, 0.15, 0.3), k=3.2, cuts=6, pinch=0.4, wrinkle=0.03, yaw=8, seed=8.0, tint=NAVY)
 
     b = Prop("scene_stove", 303)
-    # A little stove on its bottle, a pan on it; tins, a flask, a lamp.
+    # A little stove on its bottle, a pan on it
     b.cyl("Paint", (0, 0.045, 0), 0.055, 0.09, seg=20, bevel=0.012, tint=(0.4, 0.75, 1.6))
     b.cyl("Steel", (0, 0.105, 0), 0.016, 0.03, seg=12)
     b.cyl("DarkSteel", (0, 0.126, 0), 0.034, 0.014, seg=16, bevel=0.003)
@@ -124,9 +113,8 @@ def camp():
     b.cyl("Steel", (-0.2, 0.27, -0.14), 0.034, 0.05, seg=18, bevel=0.006)
     return [a, b]
 
-
 def lamp():
-    # A battery lamp stood on a box, gone out.
+    # A battery lamp stood on a box, gone out
     p = Prop("scene_lamp", 304)
     p.box("Plastic", (-0.2, 0.0, -0.15), (0.2, 0.27, 0.15), 0.014, 2, tint=(0.4, 0.45, 0.4))
     p.box("Plastic", (-0.21, 0.24, -0.16), (0.21, 0.285, 0.16), 0.012, 2, tint=(0.36, 0.4, 0.36))
@@ -140,9 +128,8 @@ def lamp():
     p.tube("Steel", [(-0.03, y + 0.2, 0), (-0.03, y + 0.27, 0), (0.09, y + 0.27, 0), (0.09, y + 0.2, 0)], 0.004, 6, bend=0.03)
     return [p]
 
-
 def hurt():
-    # A stretcher on the floor, its blanket pulled aside, what soaked into it dried; a drip on its stand; dressings thrown down.
+    # A stretcher on the floor, its blanket pulled aside
     a = Prop("scene_stretcher", 305)
     for s in (-1, 1):
         a.tube("Steel", [(s * 0.26, 0.11, -1.1), (s * 0.26, 0.11, 1.1)], 0.016, 10)
@@ -178,9 +165,7 @@ def hurt():
         c.box("Plastic", (-0.17, -0.02, -0.24), (0.17, 0.03, 0.0), 0.012, 2, tint=(1.15, 0.28, 0.2))
     return [a, b, c]
 
-
 def spill():
-    # Glassware off a bench, smashed where it fell, what was in it dried to a crust.
     p = Prop("scene_spill", 308)
     r = p.rng
     for k in range(34):
@@ -188,7 +173,7 @@ def spill():
         s = r.uniform(0.012, 0.05)
         with p.at((x, 0.004, z), yaw=r.uniform(0, 360), pitch=r.uniform(-14, 14)):
             p.prism("Porcelain" if k % 4 == 0 else "Glazing", [(-s, -s * 0.5), (s * 0.8, -s * 0.7), (s * 0.3, s * 0.9)], "y", 0.0, 0.0035, 0.0, tint=(1, 1, 1) if k % 4 == 0 else (4, 5, 5.4))
-    with p.at((0.3, 0.045, -0.12), yaw=35, roll=90):  # (the one that did not break)
+    with p.at((0.3, 0.045, -0.12), yaw=35, roll=90):  # The one that did not break
         p.lathe("Porcelain", [(0.0, -0.08), (0.045, -0.08), (0.045, -0.02), (0.018, 0.04), (0.018, 0.08), (0.013, 0.08), (0.013, 0.04)], seg=20)
     with p.at((-0.36, 0.012, 0.2), yaw=-25):
         p.box("DarkPlastic", (-0.16, -0.012, -0.11), (0.16, 0.004, 0.11), 0.004)
@@ -198,9 +183,7 @@ def spill():
             p.box("DarkPlastic", (-0.12, 0.006, -0.07 + q * 0.018), (0.1 - 0.04 * (q % 3), 0.0066, -0.068 + q * 0.018), 0)
     return [p]
 
-
 def luggage():
-    # What was to go and did not: bags, cases and a crate, put down together.
     p = Prop("scene_luggage", 309)
     with p.at((-0.36, 0.0, 0.1), yaw=8):
         p.box("Plastic", (-0.28, 0.0, -0.13), (0.28, 0.4, 0.13), 0.03, 3, tint=(0.35, 0.42, 0.52))
@@ -216,7 +199,6 @@ def luggage():
     bag(b, (0, 0, 0), 0, NAVY)
     return [p, b]
 
-
 def shard(p, kind, at, size, high, tint, tip=12.0):
     """A broken piece of something flat, lying where it fell."""
     r = p.rng
@@ -230,9 +212,8 @@ def shard(p, kind, at, size, high, tint, tip=12.0):
     with p.at((at[0], at[1] + high * 0.35, at[2]), yaw=r.uniform(0, 360), pitch=r.uniform(-tip, tip), roll=r.uniform(-tip, tip)):
         p.prism(kind, outline, "y", -high * 0.5, high * 0.5, min(high * 0.2, 0.004), tint=tint)
 
-
 def charred():
-    # What burnt on a floor: the ends of timbers, split and crusted, in their own ash.
+    # What burnt on a floor
     made = []
     for which in range(2):
         p = Prop("scene_charred_%s" % "ab"[which], 320 + which)
@@ -240,7 +221,7 @@ def charred():
         black = (0.03, 0.029, 0.03)
         for k in range(6 if which == 0 else 5):
             long, wide, thick = r.uniform(0.3, 0.72), r.uniform(0.07, 0.13), r.uniform(0.022, 0.04)
-            # A board burnt through at both ends: its sides eaten in and out, its ends in splinters.
+            # A board burnt through at both ends
             side = 7
             outline = [(-long / 2 + long * i / side, -wide / 2 + r.uniform(0.0, 0.016)) for i in range(side + 1)]
             teeth = 5
@@ -257,9 +238,8 @@ def charred():
         made.append(p)
     return made
 
-
 def fallen():
-    # What came down off a ceiling: broken board and plaster, the big pieces on the small.
+    # What came down off a ceiling
     made = []
     for which in range(2):
         p = Prop("scene_fallen_%s" % "ab"[which], 330 + which)
@@ -272,7 +252,6 @@ def fallen():
         made.append(p)
     return made
 
-
 def bag(p, at, yaw, tint):
     """A holdall, full, its straps fallen over it."""
     with p.at(at, yaw=yaw):
@@ -280,6 +259,5 @@ def bag(p, at, yaw, tint):
         p.tube("DarkPlastic", [(-0.2, 0.294, 0.0), (0.2, 0.296, 0.0)], 0.005, 6)
         for s in (-1, 1):
             p.tube("DarkPlastic", [(-0.13, 0.1, s * 0.142), (-0.12, 0.26, s * 0.12), (-0.07, 0.33, s * 0.07), (0.07, 0.33, s * 0.05), (0.12, 0.26, s * 0.12), (0.13, 0.1, s * 0.142)], 0.011, 6, bend=0.05, flat=0.5)
-
 
 export([barricade, sealed_door, camp, lamp, hurt, spill, luggage, charred, fallen], "scenes")

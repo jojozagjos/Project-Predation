@@ -4,7 +4,6 @@
 
 namespace pred::Firsts
 {
-
 const First* Find(const std::string& key)
 {
     const auto found = std::find_if(kAll.begin(), kAll.end(), [&](const First& first) { return key == first.key; });

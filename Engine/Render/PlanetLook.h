@@ -5,10 +5,7 @@
 
 namespace pred
 {
-
-// How a planet looks from space: what its ground is mixed from, its seas, its ice, its cloud and its air. One set of
-// numbers, drawn the same way wherever the planet is seen -- on the system map, and hung in the sky out of the ship's
-// windows -- so a world looks like itself from both (Shaders/planet/planet_surface.sh).
+// How a planet looks from space
 struct PlanetLook
 {
     glm::vec3 groundA{0.6f, 0.62f, 0.66f};
@@ -17,21 +14,18 @@ struct PlanetLook
     float oceanAmount = 0.0f; // 0 to 1, of its surface
     float ice = 0.0f;         // 0 none, 1 covered
     float clouds = 0.0f;      // 0 none, 1 overcast
-    // How stormy its weather is, 0 calm to 1 the worst: dense storm systems turning in its cloud (rain, snow, dust or ash by
-    // `cloudColor`). Sent to the shaders as minus itself in the gas flag's place (gas is 1, never stormy).
+    // How stormy its weather is, 0 calm to 1 the worst
     float storms = 0.0f;
     glm::vec3 cloudColor{0.95f, 0.96f, 1.0f};
     glm::vec3 airColor{0.35f, 0.55f, 0.95f};
     float air = 0.0f; // the glow of its air at the edge, 0 none
-    // How far its air stands off it, against its size: 1 an Earth's; more on a small world (its air held less tightly, as a
-    // Titan's or a Pluto's haze stands well off it) and a gas giant (a deep hazy envelope), less on a big rocky one.
+    // How far its air stands off it, against its size
     float airHeight = 1.0f;
     bool gas = false; // banded, a gas giant
-    float seed = 0.0f; // moves the pattern, so no two look alike
-    glm::vec2 rings{0.0f}; // inside and outside, in its radii; 0 none
+    float seed = 0.0f; // moves the pattern
+    glm::vec2 rings{0.0f}; // inside and outside, in its radii
     glm::vec3 ringColor{0.7f, 0.66f, 0.6f};
 
-    // One plain colour, for a planet nothing more is known of.
     static PlanetLook Plain(const glm::vec3& color, float air)
     {
         PlanetLook look;

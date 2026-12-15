@@ -1,9 +1,4 @@
-"""The rock what is dug up stands in: a deposit on a site (Game/PredationGameResources.cpp), three of each kind, and an outcrop a core is
-drilled out of (MissionProps). Foot at the origin, sunk a little in the ground. "Rubble" is drawn in the site's own rock by the game,
-"Own" in the colour of what is in it.
-
-  blender --background --factory-startup --python rocks.py -- <rocks.glb> <rocks.blend> [preview.png [model ...]]
-"""
+"""The rock what is dug up stands in"""
 
 import math
 import os
@@ -21,7 +16,6 @@ from stone import crystals, lump  # noqa: E402
 PALE = (1.12, 1.1, 1.06)
 DARK = (0.78, 0.77, 0.76)
 
-
 def outcrop(p, rng, seed, big=1.0):
     """Rock pushed up out of the ground: one great split piece, others leaning on it, and what has broken off lying about."""
     lump(p, "Rubble", (0, 0.1 * big, 0), (0.66 * big, 0.52 * big, 0.54 * big), seed, detail=4, sharp=26)
@@ -35,7 +29,6 @@ def outcrop(p, rng, seed, big=1.0):
         r = rng.uniform(0.75, 1.15) * big
         s = rng.uniform(0.04, 0.11)
         lump(p, "Rubble", (r * math.cos(a), s * 0.15, r * math.sin(a)), (s * 1.2, s * 0.8, s), seed + 40 + k, detail=2, sharp=26)
-
 
 def surface(seed, big=1.0):
     """How far out the great piece's face is each way: for what is in it to show in its surface."""
@@ -59,7 +52,6 @@ def surface(seed, big=1.0):
         q = Vector((d.x * r * 0.66 * big, d.y * r * 0.52 * big, d.z * r * 0.54 * big)) * (1.0 + proud)
         return Vector((q.x * math.cos(spin) + q.z * math.sin(spin), q.y + 0.1 * big, -q.x * math.sin(spin) + q.z * math.cos(spin)))
     return at
-
 
 def vein(p, at, rng, start, along, length, wide):
     """A seam running through the rock and showing in its face: a band a little proud of it, wandering, its edges ragged."""
@@ -88,19 +80,17 @@ def vein(p, at, rng, start, along, length, wide):
         bmesh.ops.reverse_faces(bm, faces=bm.faces)
     p.raw("Own", bm, sharp=24.0)
 
-
 def up_dir(rng, low=0.25, high=1.0):
     a = rng.uniform(0, 6.28)
     y = rng.uniform(low, high)
     r = math.sqrt(max(1.0 - y * y, 0.0))
     return Vector((r * math.cos(a), y, r * math.sin(a)))
 
-
 def deposits():
     out = []
     for variant in range(3):
         rng = random.Random(900 + variant)
-        # Iron: bands of it through the rock, rust-red and metal-grey, and lumps of it weathered out.
+        # Iron: bands of it through the rock, rust-red and metal-grey
         seed = 100 + variant
         p = Prop(f"deposit_iron_{variant}", seed)
         outcrop(p, rng, seed)
@@ -113,7 +103,7 @@ def deposits():
             a = rng.uniform(0, 6.28)
             lump(p, "Own", (0.82 * math.cos(a), 0.02, 0.82 * math.sin(a)), (0.07, 0.05, 0.06), seed + 70 + k, detail=2, sharp=22)
         out.append(p)
-        # Copper: green crusts spread over its faces in rounded growths, and threads of it between.
+        # Copper: green crusts spread over its faces in rounded growths
         seed = 200 + variant
         p = Prop(f"deposit_copper_{variant}", seed)
         outcrop(p, rng, seed)
@@ -126,7 +116,7 @@ def deposits():
             s = up_dir(rng, 0.2, 0.7)
             vein(p, at, rng, s, s.cross(Vector((0.2, 1, 0.1))).normalized(), rng.uniform(0.9, 1.6), 0.045)
         out.append(p)
-        # Crystal: clusters of it standing out of the rock's cracks.
+        # Crystal: clusters of it standing out of the rock's cracks
         seed = 300 + variant
         p = Prop(f"deposit_crystal_{variant}", seed)
         outcrop(p, rng, seed, 0.9)
@@ -143,7 +133,7 @@ def deposits():
             a = rng.uniform(0, 6.28)
             crystals(p, "Own", (0.85 * math.cos(a), 0.0, 0.85 * math.sin(a)), 0.05, 5, 0.12, 0.018, seed + 90 + k)
         out.append(p)
-        # Regolith: not rock but a low heap of pale fines, crusted over and slumped, a few stones in it.
+        # Regolith: not rock but a low heap of pale fines
         seed = 400 + variant
         p = Prop(f"deposit_helium3_{variant}", seed)
         bm = bmesh.new()
@@ -159,7 +149,7 @@ def deposits():
                 r = 1.15 * t * (1 + 0.16 * noise.noise(Vector((math.cos(a), 0, math.sin(a))) * 1.3 + off))
                 x, z = r * math.cos(a), r * math.sin(a)
                 h = 0.31 * (1 - t * t) ** 1.6 * (1 + 0.5 * noise.noise(Vector((x * 2.2, 0, z * 2.2)) + off)) + 0.03 * noise.noise(Vector((x * 9, 1, z * 9)) + off) * (1 - t) - 0.06 * t ** 4
-                # (Slumped in steps where its crust broke.)
+                # Slumped in steps where its crust broke
                 h += 0.035 * (math.floor(h / 0.07 + 0.5) * 0.07 - h) / 0.07
                 row.append(bm.verts.new((x, h, z)))
             grid.append(row)
@@ -177,7 +167,7 @@ def deposits():
             s = rng.uniform(0.04, 0.13)
             lump(p, "Rubble" if k % 3 else "Own", (r * math.cos(a), 0.3 * (1 - r / 1.15), r * math.sin(a)), (s * 1.2, s * 0.8, s), seed + 30 + k, detail=2, sharp=26)
         out.append(p)
-        # Biomass: grown over a low rock -- caps on stems, pale knobs, strands hanging down its sides.
+        # Biomass: grown over a low rock
         seed = 500 + variant
         p = Prop(f"deposit_biomass_{variant}", seed)
         outcrop(p, rng, seed, 0.75)
@@ -203,7 +193,6 @@ def deposits():
         out.append(p)
     return out
 
-
 def cores():
     """An outcrop a core is drilled out of: a flat top 0.72 up for the drill to stand on, what is wanted veined through it."""
     out = []
@@ -225,7 +214,7 @@ def cores():
                     r = min(r, far / along)
             r *= 1.0 + 0.05 * noise.noise(d * 3.0 + off) + 0.028 * noise.noise(d * 8.0 + off)
             q = Vector((d.x * r * 0.86, d.y * r * 1.0, d.z * r * 0.78)) * (1.0 + proud)
-            # (Its top split off level, nearly; a step round the edge of it.)
+            # Its top split off level, nearly
             level = 0.715 + 0.006 * noise.noise(d * 14.0 + off)
             if q.y > level:
                 q.y = level + (0.004 + proud * 0.35)
@@ -247,7 +236,6 @@ def cores():
             lump(p, "Rubble", (r * math.cos(a), s * 0.2, r * math.sin(a)), (s * 1.2, s * 0.8, s), seed + 40 + k, detail=2, sharp=26)
         out.append(p)
     return out
-
 
 if __name__ == "__main__":
     export([deposits, cores], "rocks")

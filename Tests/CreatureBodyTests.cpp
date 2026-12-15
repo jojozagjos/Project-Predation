@@ -18,7 +18,7 @@
 
 using namespace pred;
 
-// The creature's body: one skin over a skeleton, posed by procedural animation, falling as a ragdoll.
+// The creature's body
 
 TEST_CASE("A creature's skin is one mesh over its skeleton, the same for the same seed", "[creature][skin]")
 {
@@ -29,14 +29,13 @@ TEST_CASE("A creature's skin is one mesh over its skeleton, the same for the sam
         INFO("seed " << seed << ": " << anatomy.Describe());
         REQUIRE_FALSE(skin.mesh.vertices.empty());
         REQUIRE(skin.weights.size() == skin.mesh.vertices.size());
-        // Detailed enough to be a body, light enough to bend on the processor every frame.
         CHECK(skin.mesh.TriangleCount() > 4000);
         CHECK(skin.mesh.TriangleCount() < 30000);
         CHECK(skin.head >= 0);
         CHECK(skin.jaw >= 0);
         CHECK(skin.limbs.size() == anatomy.Rest().legs.size());
 
-        // Every vertex follows bones that exist, by weights that add up.
+        // Every vertex follows bones that exist, by weights that add up
         for (size_t v = 0; v < skin.weights.size(); v += 17)
         {
             float total = 0.0f;
@@ -49,12 +48,12 @@ TEST_CASE("A creature's skin is one mesh over its skeleton, the same for the sam
             CHECK(glm::length(skin.mesh.vertices[v].normal) == Catch::Approx(1.0f).margin(1e-2));
         }
 
-        // Standing on the ground under it, no lower.
+        // Standing on the ground under it, no lower
         AABB bounds = skin.mesh.ComputeBounds();
         CHECK(bounds.min.y > -0.06f);
         CHECK(bounds.max.y > anatomy.hipHeight);
 
-        // The same seed, the same skin.
+        // The same seed, the same skin
         const CreatureSkin again = CreatureSkin::Build(anatomy);
         CHECK(again.mesh.vertices.size() == skin.mesh.vertices.size());
         CHECK(again.mesh.indices == skin.mesh.indices);
@@ -73,7 +72,7 @@ TEST_CASE("At rest the skeleton leaves the skin where it was built", "[creature]
     std::vector<MeshVertex> posed;
     AABB bounds;
     SkinVertices(skin, rig.Skinning(), posed, bounds);
-    // Breathing and a small idle sway move it a little; nothing moves far.
+    // Breathing and a small idle sway move it a little
     float furthest = 0.0f;
     for (size_t v = 0; v < posed.size(); ++v)
     {
@@ -92,7 +91,7 @@ TEST_CASE("Turning on the spot, a creature steps round rather than spinning on p
 
     RigInput input;
     input.dt = 1.0f / 60.0f;
-    // A small turn: the feet stay where they are.
+    // A small turn
     for (int i = 0; i < 10; ++i)
     {
         input.yaw += 0.01f;
@@ -103,7 +102,7 @@ TEST_CASE("Turning on the spot, a creature steps round rather than spinning on p
     {
         CHECK(glm::distance(rig.Feet()[f].planted, start[f].planted) < 1e-4f);
     }
-    // A half turn: every foot has been picked up and put down again, and points the new way.
+    // A half turn
     for (int i = 0; i < 180; ++i)
     {
         input.yaw = std::min(input.yaw + 0.03f, glm::pi<float>());
@@ -126,7 +125,6 @@ TEST_CASE("Turning on the spot, a creature steps round rather than spinning on p
 
 TEST_CASE("Walking and running, a creature never has every foot off the ground at once for long: it does not hop", "[creature][rig]")
 {
-    // (You, 2026-11-16: its legs fell into step with each other for a while and it hopped.)
     for (const uint32_t seed : {4u, 11u, 23u, 37u, 58u})
     {
         INFO("seed " << seed);
@@ -183,7 +181,7 @@ TEST_CASE("Walking, feet stay on the ground while planted and keep up with the b
             furthest = std::max(furthest, glm::length(glm::vec2(foot.planted.x - input.position.x, foot.planted.z - input.position.z)));
         }
     }
-    // Eight metres walked, and no foot left more than a body length behind.
+    // Eight metres walked, and no foot left more than a body length behind
     CHECK(furthest < anatomy.OverallLength() + 0.5f);
 }
 
@@ -246,7 +244,7 @@ TEST_CASE("Killed, a creature falls as a ragdoll onto the floor and is still hit
     CHECK(lying < standing - 0.2f);
     CHECK(lying > -0.05f); // on the floor, not through it
 
-    // A round aimed at where it lies finds it.
+    // A round aimed at where it lies finds it
     const glm::vec3 chest = glm::vec3(creature.BoneWorld(creature.Skin().chest)[3]);
     const RayHit hit = physics.RayCast(chest + glm::vec3(0.0f, 2.0f, 0.0f), {0.0f, -1.0f, 0.0f}, 2.5f);
     REQUIRE(hit);
@@ -266,7 +264,7 @@ TEST_CASE("A round in the head counts for more than one in a hand", "[creature][
     creature.UpdateVisual(1.0f / 60.0f);
     physics.Step(1.0f / 60.0f);
 
-    // Straight down onto the skull from above it.
+    // Straight down onto the skull from above it
     const glm::vec3 head = glm::vec3(creature.BoneWorld(creature.Skin().head)[3]);
     const glm::vec3 skullTop = glm::vec3(creature.BoneWorld(creature.Skin().head) * glm::vec4(0.0f, 0.08f, 0.0f, 1.0f));
     const RayHit hit = physics.RayCast(skullTop + glm::vec3(0.0f, 1.5f, 0.0f), {0.0f, -1.0f, 0.0f}, 3.0f);
@@ -285,7 +283,7 @@ TEST_CASE("A round in the head counts for more than one in a hand", "[creature][
 
 TEST_CASE("Every new part of a body's outline turns up, and each makes a sound skin standing on the ground", "[creature][skin]")
 {
-    // (You, 2026-11-15: lots and lots of new kinds, very different.) The first seed with each of them, built.
+    // The first seed with each of them, built
     struct Wanted
     {
         const char* name;
@@ -331,7 +329,6 @@ TEST_CASE("Every new part of a body's outline turns up, and each makes a sound s
 
 TEST_CASE("Walking and running, a foot put down is not lifted again the moment it lands: no skipped steps", "[creature][rig]")
 {
-    // (You, 2026-11-22: when walking sometimes its foot steps, goes back up and comes down again, as if it skipped.)
     for (const uint32_t seed : {4u, 11u, 23u, 37u, 58u, 71u})
     {
         INFO("seed " << seed);

@@ -10,11 +10,9 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// The bay's floor doors, the same in every ship (the shuttle is): the hole they hang open through.
+// The bay's floor doors, the same in every ship (the shuttle is)
 constexpr float kBayDoorsHalf = 4.5f;
 constexpr float kBayDoorsFront = 4.5f;
 constexpr float kBayDoorsBack = 18.5f;
@@ -29,7 +27,7 @@ glm::vec3 Snap(const glm::vec3& v)
     return {Snap(v.x), Snap(v.y), Snap(v.z)};
 }
 
-// A part's box square to the ship: turned a quarter about up, its sides swapped.
+// A part's box square to the ship
 void Bounds(const ModelPart& part, glm::vec3& min, glm::vec3& max)
 {
     glm::vec3 half = part.size * 0.5f;
@@ -41,7 +39,7 @@ void Bounds(const ModelPart& part, glm::vec3& min, glm::vec3& max)
     max = part.position + half;
 }
 
-// How a part is turned about up (only that: a flight, a ladder), from where its own +z points.
+// How a part is turned about up, from where its own +z points
 float YawOf(const ModelPart& part)
 {
     const glm::vec3 along = glm::mat3(part.LocalMatrix())[2];
@@ -63,8 +61,7 @@ struct Rect
     float x0, z0, x1, z1;
 };
 
-// A rectangle less the holes in it, as rectangles: for each hole, what is to either side of it the whole way along, and what is
-// before and after it between those.
+// A rectangle less the holes in it, as rectangles
 std::vector<Rect> Subtract(const Rect& whole, const std::vector<Rect>& holes)
 {
     std::vector<Rect> pieces{whole};
@@ -157,7 +154,7 @@ ShipLayout ShipLayout::Read(const ModelAsset& interior)
         }
         else if (Starts(name, "shaft_"))
         {
-            // Its shaft a room of its own, through every deck it reaches; a doorway out of it on each, the lift's doors' size.
+            // Its shaft a room of its own, through every deck it reaches
             const glm::quat turn = Turn(part);
             Room room;
             room.name = name;
@@ -221,7 +218,6 @@ ShipLayout ShipLayout::Read(const ModelAsset& interior)
     {
         layout.legs.push_back(at);
     }
-    // Stouter gear the longer she is: the starter's 48 m stands on the starter's legs.
     float front = 0.0f;
     float back = 0.0f;
     for (const Room& room : layout.rooms)
@@ -254,17 +250,17 @@ std::vector<ShipLayout::Wall> ShipLayout::Walls() const
         {
             continue;
         }
-        // From under its floor (the first deck's floor is half a metre thick) to under the next one's.
+        // From under its floor to under the next one's
         const float y0 = deck == 0 ? -0.5f : DeckFloor(deck) - 0.02f;
         const float y1 = DeckFloor(deck + 1) - 0.02f;
-        // The deck on a grid: what is in a room, and what is within a wall's thickness of one and so wall.
+        // The deck on a grid
         lo -= glm::vec2(kWall + kCell);
         hi += glm::vec2(kWall + kCell);
         const int nx = static_cast<int>(std::ceil((hi.x - lo.x) / kCell));
         const int nz = static_cast<int>(std::ceil((hi.y - lo.y) / kCell));
         const auto at = [&](int i, int j) { return static_cast<size_t>(j) * static_cast<size_t>(nx) + static_cast<size_t>(i); };
         const auto centre = [&](int i, int j) { return glm::vec2(lo.x + (static_cast<float>(i) + 0.5f) * kCell, lo.y + (static_cast<float>(j) + 0.5f) * kCell); };
-        // 0 nothing, 1 a room, 2 wall, 3 the bay's wall.
+        // 0 nothing, 1 a room, 2 wall, 3 the bay's wall
         std::vector<uint8_t> cell(static_cast<size_t>(nx) * static_cast<size_t>(nz), 0);
         const auto span = [&](float a, float origin) { return static_cast<int>(std::floor((a - origin) / kCell)); };
         for (const Room* room : here)
@@ -296,7 +292,7 @@ std::vector<ShipLayout::Wall> ShipLayout::Walls() const
                 }
             }
         }
-        // Each wall cell's kind: the wall's, and the gap through it (a doorway, a window) if there is one, in millimetres.
+        // Each wall cell's kind
         std::map<std::tuple<int, int, int>, int> kinds;
         std::vector<std::tuple<int, int, int>> kindOf;
         std::vector<int> key(cell.size(), -1);
@@ -337,7 +333,6 @@ std::vector<ShipLayout::Wall> ShipLayout::Walls() const
                 }
             }
         }
-        // Gathered into as few boxes as will do: along x as far as the same kind goes, then on along z while each row is the same.
         std::vector<uint8_t> used(cell.size(), 0);
         for (int j = 0; j < nz; ++j)
         {
@@ -434,14 +429,14 @@ std::vector<ShipLayout::Slab> ShipLayout::Slabs() const
             }
             return out;
         };
-        // Its floor: the first deck's half a metre thick, the others' a plate on the ceiling under them.
+        // Its floor: the first deck's half a metre thick
         const float floorTop = room.min.y;
         const float floorBottom = room.low == 0 ? -0.5f : floorTop - 0.02f;
         for (const Rect& r : Subtract(whole, holes(floorBottom - 0.01f, floorTop + 0.01f, true)))
         {
             slabs.push_back({{r.x0, floorBottom, r.z0}, {r.x1, floorTop, r.z1}, true, room.bay});
         }
-        // Its ceiling, up to under the floor over it.
+        // Its ceiling, up to under the floor over it
         const float ceiling = room.max.y;
         const float over = DeckFloor(room.high + 1) - 0.02f;
         if (over - ceiling > 0.005f)

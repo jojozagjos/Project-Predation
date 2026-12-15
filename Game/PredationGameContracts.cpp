@@ -1,8 +1,4 @@
-// Contracts, leads, the debrief and the ship's terminal (Phase 4). The host offers contracts -- the set ones of the home system
-// first, then others every few minutes -- and, when the shuttle has gone from a site, writes the debrief: the contract there paid,
-// sometimes a lead to somewhere else, all in the ship's log. Everybody sees them on the terminal in the ops room, worked up close
-// with the pointer (the camera brought to it as to a site's devices), and on the map. What they say and pay is data
-// (Assets/Data/contracts.json); the rules are Game/Campaign/Contracts, the screen Game/Campaign/ShipTerminal.
+// Contracts, leads, the debrief and the ship's terminal
 
 #include "Game/World/ScreenHousing.h"
 #include "Game/PredationGame.h"
@@ -29,8 +25,7 @@ namespace pred
 {
 namespace
 {
-
-// A flat picture facing -z, its top up and its left the viewer's (as MissionProps' screens).
+// A flat picture facing -z, its top up and its left the viewer's (as MissionProps' screens)
 MeshData TerminalQuad(float w, float h)
 {
     MeshData mesh;
@@ -43,10 +38,10 @@ MeshData TerminalQuad(float w, float h)
     return mesh;
 }
 
-// How far back from the screen the camera stands to work it.
+// How far back from the screen the camera stands to work it
 constexpr float kTerminalStandOff = 1.15f;
 
-// The terminal's own frame, its screen's face along -z: the ship's poses face along +z (CinePose), so turned about.
+// The terminal's own frame, its screen's face along -z
 glm::quat TerminalTurn(const CinePose& at)
 {
     return at.rotation * glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -54,7 +49,7 @@ glm::quat TerminalTurn(const CinePose& at)
 
 } // namespace
 
-// --- Places, by system, body and area ------------------------------------------------------------------------------------
+// Places, by system, body and area
 
 const LandingRegion* PredationGame::FindArea(uint64_t system, int body, int region)
 {
@@ -90,9 +85,6 @@ std::string PredationGame::WorldName(uint64_t system, int body)
 
 std::string PredationGame::MissionTemplateOf(const LandingRegion& region, bool submerged)
 {
-    // What the place's mission will be, from what kind of place it is and its seed (MissionPlan::KindFor, as Generate has it): a station
-    // restored, a facility's data recovered or its plant got running, survey ground read, a signal shut down or brought back. A wreck
-    // has none yet (Phase 11B).
     const SitePlan::SiteKind kind = SiteKindOf(region);
     if (kind == SitePlan::SiteKind::Wreck)
     {
@@ -131,7 +123,7 @@ const CampaignState::LogEntry* PredationGame::LeadAt(uint64_t system, int body, 
     return nullptr;
 }
 
-// --- Offering them ----------------------------------------------------------------------------------------------------------
+// Offering them
 
 void PredationGame::LoadContractRules()
 {
@@ -154,17 +146,14 @@ void PredationGame::LoadContractRules()
 
 float PredationGame::ContractDice()
 {
-    // The host's own throw for what to offer: what it comes to is in the campaign, sent to everybody.
+    // The host's own throw for what to offer
     m_contractDice = m_contractDice * 6364136223846793005ull + 1442695040888963407ull;
     return static_cast<float>(m_contractDice >> 40) / static_cast<float>(1ull << 24);
 }
 
 bool PredationGame::PickArea(uint64_t& system, int& body, int& region, bool forLead)
 {
-    // Somewhere there is work: an area with a mission (not an outpost, not a wreck), not been to, with nothing on it already --
-    // in the ship's system, or any the drive reaches across to. The nearer the likelier, half of it or so where the ship is (you,
-    // 2026-12-14: the whole reach of the drive alike, nearly everything offered was a long crossing away), and a kind of work already
-    // waiting on the terminal less likely than another.
+    // Somewhere there is work
     struct Candidate
     {
         uint64_t system;
@@ -216,7 +205,6 @@ bool PredationGame::PickArea(uint64_t& system, int& body, int& region, bool forL
                 candidates.push_back({id, world.index, r, waiting ? 0.3f : 1.0f});
             }
         }
-        // (A system's share of the chance, between all it has: one with many places is no likelier for it.)
         float all = 0.0f;
         for (size_t i = first; i < candidates.size(); ++i)
         {
@@ -346,7 +334,7 @@ void PredationGame::OfferContract(uint64_t system, int body, int region, int set
 
 void PredationGame::AnnounceContract()
 {
-    // Heard aboard: the chime, and the intercom saying there is work on the terminal.
+    // Heard aboard
     if (m_screen == Screen::Playing && m_map == MapChoice::Ship)
     {
         Say("transmission");
@@ -361,13 +349,13 @@ void PredationGame::UpdateContracts(float dt)
     {
         return;
     }
-    // Offers nobody took up are taken down, and those long over forgotten.
+    // Offers nobody took up are taken down, and those long over forgotten
     if (Contracts::Clear(m_campaign))
     {
         m_terminalDirty = true;
         CampaignChanged();
     }
-    // The set ones, one at a time: the next as soon as the last is done -- and nothing else beside them until the first few are.
+    // The set ones, one at a time
     const auto setWaiting = [&]
     {
         const int next = m_campaign.setContractsDone;
@@ -392,7 +380,7 @@ void PredationGame::UpdateContracts(float dt)
                 }
             }
         }
-        // (Not there: passed over rather than holding everything else up for good.)
+        // Not there: passed over
         PRED_LOG_WARN(Gameplay, "Contracts: the set one '{}' is not in the home system -- passed over", wanted.area);
         m_campaign.setContractsDone = next + 1;
         CampaignChanged();
@@ -402,7 +390,7 @@ void PredationGame::UpdateContracts(float dt)
     {
         return;
     }
-    // The others: a choice of them as soon as the board opens, and one more every few minutes, a few waiting at most.
+    // The others
     const bool opening = m_campaign.nextOfferAt <= 0.0;
     if (!opening && m_campaign.clock < m_campaign.nextOfferAt)
     {
@@ -430,7 +418,7 @@ void PredationGame::UpdateContracts(float dt)
     CampaignChanged();
 }
 
-// --- When the shuttle has gone: the debrief ----------------------------------------------------------------------------------
+// When the shuttle has gone
 
 void PredationGame::RecordExpedition()
 {
@@ -477,7 +465,7 @@ void PredationGame::RecordExpedition()
                                                         result + ". " + std::to_string(back) + " of " + std::to_string(crew) + " back aboard.");
     report.time = m_campaign.clock;
     debrief.entries.push_back(report.id);
-    // What was done there, step by step, as the objective had it (Phase 6: a short debrief of what was done).
+    // What was done there, step by step, as the objective had it
     {
         Objectives::Update(m_objectives, m_mission, m_missionFoundNoPower);
         std::string done;
@@ -499,7 +487,7 @@ void PredationGame::RecordExpedition()
         }
     }
 
-    // The optional find brought back: a part for the ship's upgrades, kept aboard (Phase 8) --
+    // The optional find brought back
     const ArmouryRules::Part* part = m_missionPlan.extraPart >= 0 && m_missionPlan.extraPart < static_cast<int>(m_armouryRules.Parts().size())
                                          ? &m_armouryRules.Parts()[static_cast<size_t>(m_missionPlan.extraPart)]
                                          : nullptr;
@@ -513,7 +501,6 @@ void PredationGame::RecordExpedition()
         debrief.entries.push_back(found.id);
         PRED_LOG_INFO(Gameplay, "A part came back: {}", part->key);
     }
-    // -- or a records drive, paid for whether the mission itself was done or not.
     else if (m_mission.extra && m_contractRules.extraReward > 0)
     {
         debrief.extra = m_contractRules.extraReward;
@@ -524,7 +511,7 @@ void PredationGame::RecordExpedition()
         debrief.entries.push_back(records.id);
         PRED_LOG_INFO(Gameplay, "The records drive came back: {} credits", debrief.extra);
     }
-    // A survey's markers packed up and brought back aboard rather than left: each pays.
+    // A survey's markers packed up and brought back aboard
     if (m_missionPlan.kind == MissionPlan::Kind::Survey && m_contractRules.markerReward > 0)
     {
         debrief.kitBack = CountAboard(m_markerItem, m_mission.aboard);
@@ -544,7 +531,6 @@ void PredationGame::RecordExpedition()
         changes["done"] = true;
         const int setsBefore = m_campaign.setContractsDone;
         const CampaignState::Contract* open = ContractAt(system, body, region);
-        // (The term that goes by whether anybody was hurt wants everybody back as well.)
         const bool kept = open != nullptr && TermKept(open->bonus) && (open->bonus != "unhurt" || back == crew);
         if (const CampaignState::Contract* contract = Contracts::Complete(m_campaign, system, body, region, kept))
         {
@@ -553,12 +539,12 @@ void PredationGame::RecordExpedition()
             debrief.thing = contract->thing;
             debrief.paid = contract->reward + debrief.bonus;
             debrief.contract = contract->id;
-            // Every outpost of the system it was in thinks the better of them.
+            // Every outpost of the system it was in thinks the better of them
             for (const std::string& outpost : OutpostsIn(system))
             {
                 ++m_campaign.standing[outpost];
             }
-            // A Gun Room aboard: a little put back into the armoury.
+            // A Gun Room aboard
             if (ShipLevel("armoury") > 0)
             {
                 std::map<std::string, int>& stock = Stock();
@@ -574,7 +560,7 @@ void PredationGame::RecordExpedition()
             debrief.entries.push_back(paid.id);
             PRED_LOG_INFO(Gameplay, "Contract {} done: {} credits{}{}", contract->id, debrief.paid, kept ? ", its term kept" : "",
                           contract->thing.empty() ? std::string() : ", and " + contract->thing);
-            // What was done there for the first time (Firsts).
+            // What was done there for the first time (Firsts)
             const StarSystem* in = m_universe.System(system);
             const Body* on = in != nullptr ? in->Find(body) : nullptr;
             const int risk = in != nullptr ? RegionRisk(*in, body, region) : 1;
@@ -596,7 +582,7 @@ void PredationGame::RecordExpedition()
                 ReachFirst("deep", &debrief);
             }
         }
-        // A lead now and then -- and always at the end of the set ones, so there is somewhere to go next.
+        // A lead now and then
         const bool lastSet = setsBefore < static_cast<int>(m_contractRules.set.size()) &&
                              m_campaign.setContractsDone >= static_cast<int>(m_contractRules.set.size());
         uint64_t leadSystem = 0;
@@ -612,8 +598,7 @@ void PredationGame::RecordExpedition()
             lead.links.push_back(report.id);
             debrief.entries.push_back(lead.id);
             PRED_LOG_INFO(Gameplay, "A lead: {} on {}", place, WorldName(leadSystem, leadBody));
-            // Found out about, there is money in it: a contract for it, paid more than one off the board (you, 2026-12-14: contracts
-            // that follow from what was done before).
+            // Found out about, there is money in it
             if (Contracts::BoardOpen(m_campaign, m_contractRules))
             {
                 const StarSystem* in = m_universe.System(leadSystem);
@@ -626,9 +611,7 @@ void PredationGame::RecordExpedition()
             }
         }
     }
-    // Everybody lost down there: a contract taken on for it failed, unpaid (a set one is offered again: UpdateContracts). (Coming
-    // back up without it done, alive, is not failing it: it can be gone back for.)
-    // (Not from a ship with a recovery crew of her own: it stands.)
+    // Everybody lost down there
     else if (const CampaignState::Contract* contract = back == 0 && !ShipMap::Kind().rescue ? Contracts::Fail(m_campaign, system, body, region) : nullptr)
     {
         debrief.contract = contract->id;
@@ -654,32 +637,31 @@ void PredationGame::RecordExpedition()
         }
     }
     m_campaign.debrief = debrief;
-    // The terminal opens on it, for whoever looks next.
+    // The terminal opens on it, for whoever looks next
     m_terminalView = {ShipTerminal::Page::Debrief, 0, 0};
     BroadcastTerminal();
     m_terminalDirty = true;
     CampaignChanged();
 }
 
-// --- The terminal ------------------------------------------------------------------------------------------------------------
+// The terminal
 
 void PredationGame::BuildShipTerminal()
 {
     MeshLibrary& meshes = m_app->GetMeshes();
     const CinePose at = m_ship.OpsTerminal();
-    // (What is bought, fitted and made is at an outpost's stands and the benches aboard: BuildStands.)
     using Page = ShipTerminal::Page;
     m_shipTerminal.SetPages({Page::Contracts, Page::Leads, Page::Debrief, Page::Cargo, Page::Ship, Page::Fitting, Page::Record}, "SHIP TERMINAL");
     if (!m_terminalTexture.IsValid())
     {
         m_terminalTexture = m_app->GetTextures().CreateDynamic(ShipTerminal::kWide, ShipTerminal::kHigh, "ship_terminal");
     }
-    // The screen standing off the wall, in its housing (ScreenHousing: the same case as every screen's).
+    // The screen standing off the wall, in its housing
     Transform screen;
     screen.rotation = TerminalTurn(at);
     screen.position = at.position + TerminalTurn(at) * glm::vec3(0.0f, 0.0f, -0.027f);
     Transform housing = screen;
-    housing.rotation = at.rotation; // (the housing faces +z; the terminal's own frame faces -z)
+    housing.rotation = at.rotation; // The housing faces +z
     m_terminalFrame = AddScreenHousing(m_scene, meshes, housing, {ShipMap::kTerminalWide, ShipMap::kTerminalHigh},
                                        ScreenHousingStyle{0.05f, 0.07f, 0.04f, true});
     Material picture = Material::Diffuse(glm::vec3(1.0f), 0.35f);
@@ -789,8 +771,6 @@ ShipTerminal::Words PredationGame::TerminalWords()
         return item != nullptr ? item->blurb : std::string();
     };
     words.picture = [this](const std::string& what) { return ScreenPicture(what); };
-    // (By the campaign's clock, the same on every machine: by each one's own, the thing turning on STORES or REFIT was turned another
-    // way on everybody's screen -- you, 2026-11-30: the screens should be the same; FIX 839.)
     words.seconds = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
     words.slots = ShipMap::SlotPlaces();
     words.outpost = OutpostHere();
@@ -812,9 +792,7 @@ void PredationGame::UpdateShipTerminal(float dt)
             m_interactions.SetEnabled(m_terminalScreen, usable);
         }
     }
-    // Awake while somebody here is at it: drawn a few times a second, quickly while something on it moves, at once when its page or what
-    // is under the pointer changes. Asleep otherwise, a still picture: its pages turned once a second from across the room (you,
-    // 2026-12-14: "the terminals are low fps when you aren't on them").
+    // Awake while somebody here is at it
     m_terminalRedrawIn -= dt;
     const bool mine = m_device == MissionProps::Device::ShipTerminal;
     if (mine != m_terminalMine)
@@ -844,7 +822,7 @@ void PredationGame::UpdateShipTerminal(float dt)
 
 void PredationGame::TerminalPointer(const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel)
 {
-    // Where the pointer's line meets the screen, as a point on its picture.
+    // Where the pointer's line meets the screen, as a point on its picture
     const CinePose at = m_ship.OpsTerminal();
     const glm::vec3 out = TerminalTurn(at) * glm::vec3(0.0f, 0.0f, -1.0f);
     const glm::vec3 face = at.position + out * 0.028f;
@@ -870,8 +848,6 @@ void PredationGame::TerminalPointer(const glm::vec3& eye, const glm::vec3& direc
     {
         PressTerminal(m_shipTerminal.Hit(hover.x, hover.y));
     }
-    // The wheel goes a row at a time down whatever list the page has, the list following (FIX 712: on a list short enough to show
-    // whole it did nothing, so it seemed not to work at all).
     if (std::abs(wheel) > 0.01f)
     {
         PressTerminal({ShipTerminal::Press::Kind::Select, std::max(m_terminalView.selected + (wheel > 0.0f ? -1 : 1), 0)});
@@ -893,7 +869,7 @@ void PredationGame::PressTerminal(const ShipTerminal::Press& press)
 
 bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int a, int b)
 {
-    // The host: the terminal's page for everybody, a contract taken on, what is bought or fitted.
+    // The host: the terminal's page for everybody, a contract taken on
     switch (action)
     {
     case CampaignAction::TerminalView:
@@ -996,7 +972,7 @@ void PredationGame::ApplyTerminalEvent(const WorldEventMessage& event)
     m_terminalDirty = true;
 }
 
-// --- The shuttle's screen ---------------------------------------------------------------------------------------------------
+// The shuttle's screen
 
 void PredationGame::UpdateShuttleScreens(float dt)
 {
@@ -1008,7 +984,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
     {
         m_shuttleScreenTexture = m_app->GetTextures().CreateDynamic(kWide, kHigh, "shuttle_site_screen");
     }
-    // In the bezel on each shuttle's dash, facing the seats: followed as the shuttle moves.
+    // In the bezel on each shuttle's dash, facing the seats
     bool near = false;
     for (int i = 0; i < 2; ++i)
     {
@@ -1041,8 +1017,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
         if (Transform* placed = m_scene.GetTransform(screen))
         {
             placed->rotation = at->rotation * glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
-            // (Further off its top the higher up: thirty kilometres over a site, a place is only known to a few millimetres, and the dash came
-            // through its screen in pieces.)
+            // Further off its top the higher up
             placed->position = at->position + at->rotation * glm::vec3(0.0f, 0.044f + std::min(std::abs(at->position.y) * 4.0e-7f, 0.02f), 0.02f);
         }
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(screen))
@@ -1058,8 +1033,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
     }
     m_shuttleScreenIn = 0.5f;
 
-    // What it shows: on the left the site gone to, or about to be, its weather and what is wanted there; on the right only what
-    // decides whether the shuttle goes -- its ramp, the crew, and the launch. (Nothing more: you, 2026-12-07.)
+    // What it shows
     ScreenCanvas canvas(kWide, kHigh);
     const Rgb back{6, 12, 16};
     const Rgb ink{214, 226, 232};
@@ -1086,7 +1060,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
         }
         return out;
     };
-    // Words wrapped to a width in letters, down from y while there is room.
+    // Words wrapped to a width in letters, down from y while there is room
     const auto wrapped = [&](std::string rest, int x, int& y, size_t letters, Rgb colour)
     {
         while (!rest.empty() && y < kHigh - 9)
@@ -1099,7 +1073,6 @@ void PredationGame::UpdateShuttleScreens(float dt)
         }
     };
 
-    // The left: where to.
     const bool going = m_facility.Built() && (m_map == MapChoice::Facility || m_shipReady || m_shipOrbiting != 0);
     canvas.Text(10, 32, "DESTINATION", dim, 1);
     if (!going)
@@ -1124,7 +1097,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
         }
     }
 
-    // The right: this shuttle -- the site's when on a site, the ship's aboard it.
+    // The right: this shuttle
     const int which = m_map == MapChoice::Facility ? 1 : 0;
     const ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(which)];
     const VehicleProp& here = DoorShuttle(which);
@@ -1138,7 +1111,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
     const bool moving = doors.at != doors.was;
     row("RAMP", doors.at <= 0.0f ? "OPEN" : doors.at >= Shuttle::kRampShut ? "SHUT" : moving ? "MOVING" : "PART OPEN",
         doors.at >= Shuttle::kRampShut ? good : amber);
-    // The crew: seated, aboard the ship (where everybody sits to go); aboard, on a site.
+    // The crew: seated, aboard the ship
     int everybody = m_player.State().alive ? 1 : 0;
     int counted = m_player.State().alive && (which == 0 ? Seated(LocalPlayerId()) : here.Aboard(m_player.State().position)) ? 1 : 0;
     for (const RemotePlayerView& remote : RemotePlayers())
@@ -1147,7 +1120,6 @@ void PredationGame::UpdateShuttleScreens(float dt)
         counted += remote.alive && (which == 0 ? Seated(remote.id) : here.Aboard(PlayerPosition(remote.id))) ? 1 : 0;
     }
     row(which == 0 ? "CREW SEATED" : "CREW ABOARD", std::to_string(counted) + " OF " + std::to_string(everybody), counted == everybody ? good : amber);
-    // Whether it may go, and why not.
     if (which == 1)
     {
         row("DEPARTURE", m_mission.Launching() ? "T-" + std::to_string(static_cast<int>(std::ceil(m_mission.launchIn))) + " S"
@@ -1169,13 +1141,11 @@ void PredationGame::UpdateShuttleScreens(float dt)
     m_app->GetTextures().Update(m_shuttleScreenTexture, canvas.image);
 }
 
-// --- F3: the Mission tab ------------------------------------------------------------------------------------------------------
+// F3: the Mission tab
 
 void PredationGame::DrawMissionPanel()
 {
     ImGui::PushTextWrapPos(0.0f);
-    // (Every name there is -- and a name looked up only if it is one: an explore, past the end of a list that had not been given it,
-    // read off the end and took the game down with F3 -- you, 2026-11-22.)
     static const char* const kStageNames[] = {"none", "find", "working", "carry", "over"};
     static const char* const kKindNames[] = {"download", "restore", "survey", "signal", "activate", "revive", "explore"};
     static const char* const kSiteKindNames[] = {"facility", "station", "survey", "wreck", "signal"};

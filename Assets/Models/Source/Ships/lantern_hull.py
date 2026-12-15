@@ -1,13 +1,4 @@
-"""CSV Corwin's Lantern -- her outside: a Sable-class freighter. Worn and patched as the Promise is, in the same paint (the crew's
-colours: kit.hull_materials), but her own shape: a spaceship, no wings (you, 2026-12-08) -- a tug's blunt head, a sensor beak under a
-raked windscreen, her chin sweeping back down to the belly over the folding stair; shoulders out round the bay; then the bare working
-end: a low engine block with its propellant tanks strapped on top and a drive pod tucked in behind each shoulder.
-
-Round the rooms lantern_interior.py marks: her body out past +-4.45 (the rooms and their walls) to 5.95 up, the bay's +-5.65; the
-engine room's one storey. Plated all over (hullkit.Hull).
-
-    blender --background --factory-startup --python lantern_hull.py -- <out.glb> <out.blend>
-"""
+"""CSV Corwin's Lantern"""
 
 import os
 import sys
@@ -25,9 +16,7 @@ primary, secondary, accent, patch, bare, dark = hm["primary"], hm["secondary"], 
 F = kit.DECK
 sec = hk.sec
 
-# =========================================================================================================================
 # The body
-# =========================================================================================================================
 FACE = -18.2            # the windscreen's face
 CHIN = -16.6            # where the chin meets the belly
 BODY = sec(4.3, -0.9, 5.2, 0.3, 2.5, 4.95, 5.35, 3.9, 6.45)
@@ -48,7 +37,7 @@ h.plating(-14.6, 1.6, step=2.7)
 h.plating(1.6, 3.0, step=2.0, pick=lambda f, z, r: accent if f in (hk.PORT_UP, hk.STAR_UP) else secondary)
 h.plating(3.0, 20.0, step=3.4)
 h.plating(20.7, 25.2, step=2.3, pick=lambda f, z, r: secondary if r.random() < 0.6 else hm["scorch"])
-# The windscreen's face: plates either side of it and over it.
+# The windscreen's face
 for sg in (-1.0, 1.0):
     h.face_plate([(sg * 2.35, 3.75, FACE - 0.19), (sg * 3.2, 3.75, FACE - 0.19), (sg * 3.2, 5.45, FACE - 0.03), (sg * 2.35, 5.45, FACE - 0.03)])
 h.face_plate([(-2.6, 5.55, FACE - 0.025), (2.6, 5.55, FACE - 0.025), (2.6, 6.05, FACE + 0.02), (-2.6, 6.05, FACE + 0.02)], secondary)
@@ -61,31 +50,29 @@ hk.recess(h, -1.0, 5.2, 0.75, 1.55, -13.6, -8.2, 0.5, hm, "pipes")
 for sg in (-1.0, 1.0):
     hk.recess(h, sg, 6.5, 0.75, 1.95, 14.6, 18.9, 0.6, hm, "tanks")
 
-# --- The glass (lit, on the stage only: aboard, the rooms are behind it) ------------------------------------------------------
+# The glass
 glass = hm["glass_lit"]
 box("stage_fx_glass", (-1.9, F + 0.9, FACE + 0.0), (1.9, F + 2.2, FACE + 0.02), glass)
 hk.window_frame_z(-1.9, 1.9, F + 0.9, F + 2.2, FACE - 0.13, hm, mullions=(-0.65, 0.65), deep=0.13)
 box("stage_fx_glass", (-4.72, F + 1.25, -9.5), (-4.70, F + 1.85, -7.0), glass)
 hk.window_frame_x(-1.0, 5.08, F + 1.25, F + 1.85, -9.5, -7.0, hm)
 
-# --- Her name on the bay's belt, the accent: a short bar each side of it and a band over her beak ------------------------------
+# Her name on the bay's belt, the accent
 for sg in (-1.0, 1.0):
     yaw = -90.0 if sg < 0 else 90.0
     s.text("name", "CORWIN'S LANTERN", (sg * (6.5 + hk.PROUD + 0.004), 1.15, 8.6), yaw, 0.62, hm["lettering"], depth=0.004)
     s.text("registry", "CSV  SB-2207", (sg * (5.2 + hk.PROUD + 0.004), 1.95, -5.6 if sg < 0 else -10.9), yaw, 0.3, hm["lettering"], depth=0.004)
     kit.side_plate(sg * (5.2 + hk.PROUD), 2.2, 2.4, -14.4, 1.4, accent, 0.012, name="stripe")
     kit.side_plate(sg * (6.5 + hk.PROUD), 2.2, 2.4, 3.2, 19.8, accent, 0.012, name="stripe")
-# Her modules' parts on her flanks, outside their slots.
+# Her modules' parts on her flanks, outside their slots
 for n, sg, z in ((1, 1.0, -5.5), (2, 1.0, -1.7), (3, -1.0, -1.7)):
     fittings.outside(n, sg, 5.2 + hk.PROUD, z, hm)
-# The beak's end: its sensor plate, the headlight in it.
+# The beak's end
 box("beak_cap", (-1.2, 2.0, -21.1), (1.2, 2.95, -20.95), secondary, bevel=0.05)
 cyl("headlight_rim", (0.0, 2.5, -21.13), 0.26, 0.1, "z", dark, segments=18)
 cyl("fx_headlight", (0.0, 2.5, -21.19), 0.19, 0.04, "z", hm["white"], segments=18)
 
-# =========================================================================================================================
-# Underneath: the stair's opening, its control post, the bay's floor doors, the lift jets
-# =========================================================================================================================
+# Underneath
 hk.hazard_edges([(-0.92, 0.92, -11.95, -11.65), (-0.92, -0.62, CHIN + 0.05, -11.95), (0.62, 0.92, CHIN + 0.05, -11.95)], hm)
 kit.hazard_border(hm, y=-0.985)
 kit.belly_control(1.5, -15.9, "-z", hm)
@@ -93,9 +80,7 @@ box("stair_lamp_hood", (-0.6, -1.05, -11.6), (0.6, -0.9, -11.35), dark)
 box("fx_stair_lamp", (-0.45, -1.08, -11.57), (0.45, -1.05, -11.38), hm["amber"])
 kit.lift_jets([(-2.9, -8.6), (2.9, -8.6), (-2.9, 23.2), (2.9, 23.2)], hm)
 
-# =========================================================================================================================
-# The working end: the tanks over the engine room, the bells in her stern, a pod behind each shoulder
-# =========================================================================================================================
+# The working end
 for sg in (-1.0, 1.0):
     hk.tank((sg * 1.75, 4.75, 23.2), 1.3, 5.0, "z", bare, dark, "tank", 24, bands=2)
     for z in (21.9, 24.5):
@@ -124,16 +109,14 @@ for sg in (-1.0, 1.0):
     pod.plating(25.4, 26.6, faces=range(8), step=1.2, split=1.6, pick=lambda f, z, r: hm["scorch"])
     pod.finish()
     s.bell("pod_bell", (x, POD_Y, 26.6), 1.5, 0.85, 1.2, hm["nozzle"], dark, "fx_engine_glow_%d" % (3 + (sg > 0)), hm["engine_glow"], segments=26)
-    # Its two thrust beams into the engine block (through the gap, so it is seen to be held).
+    # Its two thrust beams into the engine block
     for z0, z1 in ((21.2, 22.2), (23.8, 24.8)):
         a, c = sorted((sg * 4.4, sg * 5.5))
         box("pod_beam", (a, 1.2, z0), (c, 2.2, z1), dark, bevel=0.05)
     box("fx_nav_port" if sg < 0 else "fx_nav_starboard", (x + sg * 1.69 - 0.05, POD_Y - 0.12, 20.7), (x + sg * 1.69 + 0.05, POD_Y + 0.12, 21.3),
         hm["red"] if sg < 0 else hm["green"])
 
-# =========================================================================================================================
-# Her back: the spine over the body, a radiator on each of the bay's shoulders, the mast and the sensors behind her head
-# =========================================================================================================================
+# Her back: the spine over the body, a radiator on each of the bay's shoulders
 kit.slab("spine", [(-0.85, 6.4, -8.4), (0.85, 6.4, -8.4), (0.85, 6.4, 1.8), (-0.85, 6.4, 1.8)],
          [(-0.55, 6.86, -7.6), (0.55, 6.86, -7.6), (0.55, 6.86, 1.8), (-0.55, 6.86, 1.8)], secondary)
 kit.slab("spine_aft", [(-0.85, 7.0, 3.1), (0.85, 7.0, 3.1), (0.85, 7.0, 19.7), (-0.85, 7.0, 19.7)],

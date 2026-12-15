@@ -4,8 +4,7 @@ $input v_texcoord0
 
 SAMPLER2D(s_scene, 0);
 
-// The whole picture's brightness in one number: the average of the 64-square's logarithms, the middle of the picture
-// counting for more than its edges, as an eye looks at what is in front of it.
+// The whole picture's brightness in one number
 void main()
 {
 	float sum = 0.0;

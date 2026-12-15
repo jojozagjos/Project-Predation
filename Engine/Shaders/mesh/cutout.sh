@@ -1,7 +1,4 @@
-// Whether a point of a plant's card is not there: where its picture is not -- and less of it the nearer the card is to edge on, by
-// the way the card itself faces (not its normal, which a crown or a tuft bends), so no card shows as a hard thin line. And ground cover
-// thinning out with distance (vs_mesh, Material::cover): its tufts going from it in a fine scatter of pixels by how far each is gone
-// (its colour's alpha) -- not sinking into the ground, which is seen as growing. The same for its depth, drawn first, and its picture.
+// Whether a point of a plant's card is not there
 bool CutAway(float alpha, vec3 at, vec3 eye, float kind, float there, vec2 pixel)
 {
 	vec3 cardFacing = normalize(cross(dFdx(at), dFdy(at)));

@@ -1,9 +1,4 @@
-// The screens worked out of the ship's terminal: an outpost's three stands out on its ground (FIX 769: you, 2026-11-29 -- upgrades
-// fitted at the outpost, out of the ship, not from its terminal; three of them well apart since 2026-12-14, walked between: its
-// workshop by the way in to it, its stores across the street, its shipyard the far side of the ship), and the benches' aboard -- a
-// Workshop module's fabricator and a Laboratory's analyser. Each is a ShipTerminal with pages of its own, worked up close as the
-// ship's terminal is; there whenever the ship stands at an outpost (Kestrel Station's too), or the module is in her. Each player's
-// own view of them; what is bought, fitted or made asked of the host, as at the terminal.
+// The screens worked out of the ship's terminal
 
 #include "Game/PredationGame.h"
 
@@ -22,22 +17,18 @@
 
 namespace pred
 {
-
 namespace
 {
-
 using Device = MissionProps::Device;
 using Page = ShipTerminal::Page;
 
-// A stand's screen, and a bench's, as wide and high as the ship terminal's picture is in proportion; how high off the ground a stand's
-// is, to read standing; and how far back the camera stands to work one, for each metre it is across.
+// A stand's screen, and a bench's, as wide and high as the ship terminal's picture is in proportion
 constexpr float kStandWide = 0.92f;
 constexpr float kBenchWide = 0.6f;
 constexpr float kStandEye = 1.32f;
 constexpr float kStandOff = 0.717f;
 constexpr float High(float wide) { return wide * static_cast<float>(ShipTerminal::kHigh) / static_cast<float>(ShipTerminal::kWide); }
 
-// What each of them is: an outpost's, by which of its stands; or a bench aboard, by the module it is of.
 struct Kind
 {
     Device device;
@@ -58,7 +49,7 @@ const std::vector<Kind>& Kinds()
     return kKinds;
 }
 
-// Its screen's face along -z, as the ship terminal's (CinePose faces +z: turned about).
+// Its screen's face along -z, as the ship terminal's
 glm::quat ScreenTurn(const CinePose& at)
 {
     return at.rotation * glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -76,8 +67,7 @@ MeshData ScreenQuad(float w, float h)
     return mesh;
 }
 
-// Where a bench's screen is aboard, in the ship's frame: its model's part named "bench_screen" in the slot the module is in, facing away
-// from the "bench_case" behind it. False when she has no such module.
+// Where a bench's screen is aboard, in the ship's frame
 bool BenchPlace(const ShipHullLook& look, const std::string& module, CinePose& pose)
 {
     const auto slot = std::find(look.modules.begin(), look.modules.end(), module);
@@ -86,7 +76,7 @@ bool BenchPlace(const ShipHullLook& look, const std::string& module, CinePose& p
         return false;
     }
     const std::string prefix = "slot" + std::to_string(slot - look.modules.begin() + 1) + "_" + module + "_";
-    // (The model as made: what is shown of it has lost which slot it is in from its names.)
+    // The model as made
     const std::shared_ptr<const ModelAsset> rooms = Vehicles::Load(ShipMap::Kind().interiorModel);
     if (rooms == nullptr)
     {
@@ -150,7 +140,7 @@ void PredationGame::BuildStands()
         stand.parts.clear();
         stand.shown = false;
         stand.dirty = true;
-        // Where each part of it is, from the middle of its screen facing +z.
+        // Where each part of it is, from the middle of its screen facing +z
         const auto add = [&](const char* part, const glm::vec3& at, bool about, const MeshData& mesh, const Material& material)
         {
             const std::string called = name + "_" + part;
@@ -165,7 +155,7 @@ void PredationGame::BuildStands()
         };
         if (!bench)
         {
-            // Its post, standing on the ground, a band round it, its head round the screen, and over that what it is, lit.
+            // Its post, standing on the ground, a band round it
             add("post", {0.0f, 0.5f - kStandEye, -0.12f}, false, Primitives::Box({0.34f, 1.0f, 0.26f}), casing);
             add("stripe", {0.0f, 0.82f - kStandEye, -0.12f}, false, Primitives::Box({0.35f, 0.06f, 0.27f}), accent);
             add("head", {0.0f, 0.0f, -0.056f}, false, Primitives::Box({wide + 0.1f, High(wide) + 0.1f, 0.1f}), casing);
@@ -268,8 +258,7 @@ void PredationGame::UpdateStands(float dt)
     {
         return;
     }
-    // The outpost's, while the ship is down on its field -- not while she is filmed coming down or going; the benches', while the
-    // module is in her.
+    // The outpost's, while the ship is down on its field
     const bool landed = m_campaignOpen && m_map == MapChoice::Ship && !OutpostHere().empty();
     const bool aboard = m_campaignOpen && m_map == MapChoice::Ship;
     const ShipHullLook& look = m_ship.Look();
@@ -296,7 +285,6 @@ void PredationGame::UpdateStands(float dt)
             }
             PlaceStand(stand, aboard && stand.fitted, stand.bench);
         }
-        // (Asleep with nobody at it, as the ship's terminal is.)
         stand.redrawIn -= dt;
         const bool mine = m_device == kind.device;
         if (mine != stand.mine)
@@ -330,7 +318,7 @@ void PredationGame::UpdateStands(float dt)
         ShipTerminal::Words words = TerminalWords();
         words.canSell = [this] { return CanSellCargo(); };
         stand.screen.Draw(canvas, m_campaign, stand.view, words, pointing ? stand.hover.x : -1, pointing ? stand.hover.y : -1);
-        // (Often while somebody works at it, what it shows turning; now and then otherwise.)
+        // Often while somebody works at it, what it shows turning
         stand.redrawIn = stand.screen.PictureComing() ? 0.0f : stand.screen.Moving() ? 1.0f / 40.0f : 0.3f;
         m_app->GetTextures().Update(stand.texture, canvas.image);
     }
@@ -402,7 +390,7 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
     case Kind::Page: view = {static_cast<ShipTerminal::Page>(press.value), 0, 0}; break;
     case Kind::Select:
         view.selected = press.value;
-        if (view.page != ShipTerminal::Page::Fitting) // (its scroll is the module picked)
+        if (view.page != ShipTerminal::Page::Fitting) // Its scroll is the module picked
         {
             view.scroll = std::clamp(view.scroll, view.selected - ShipTerminal::kRows + 1, view.selected);
         }

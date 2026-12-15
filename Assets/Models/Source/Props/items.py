@@ -1,8 +1,4 @@
-"""What is carried (Game/Items/ItemAppearance.cpp): each item of Assets/Data/items.json that is not a weapon, about its middle and within
-its size there, held pointing to -z. "item_<key>"; a device's is its case, its screen laid on its top by the game.
-
-  blender --background --factory-startup --python items.py -- <items.glb> <items.blend> [preview.png [model ...]]
-"""
+"""What is carried (Game/Items/ItemAppearance.cpp)"""
 
 import math
 import os
@@ -21,7 +17,6 @@ COPPER = (0.85, 0.5, 0.3)
 AMBER = (0.9, 0.58, 0.14)
 MACHINE = (0.3, 0.45, 0.5)
 
-
 def label(p, x0, x1, z0, z1, y, lines=3, tint=WHITE):
     """A printed label lying on a top."""
     p.box("Paper", (x0, y - 0.0004, z0), (x1, y + 0.0005, z1), 0, tint=tint)
@@ -29,10 +24,9 @@ def label(p, x0, x1, z0, z1, y, lines=3, tint=WHITE):
         z = z0 + (z1 - z0) * (k + 0.7) / (lines + 0.4)
         p.box("DarkPlastic", (x0 + 0.004, y + 0.0004, z - 0.0008), (x1 - (0.006 + 0.012 * (k % 2)), y + 0.0008, z + 0.0008), 0)
 
-
 def containers():
     a = Prop("item_sample_container", 1)
-    # A jar for samples: a clear wall between two caps held by three rods, its contents dark in it, a handle folded on its lid.
+    # A jar for samples
     a.cyl("Glazing", (0, 0, 0), 0.062, 0.17, seg=28)
     for s in (-1, 1):
         a.lathe("DarkPlastic", [(0.0, s * 0.072), (0.07, s * 0.072), (0.078, s * 0.08), (0.08, s * 0.1), (0.074, s * 0.112), (0.0, s * 0.112)][::s], seg=28)
@@ -57,7 +51,7 @@ def containers():
     red = (0.8, 0.1, 0.06)
     top = 0.15
     c.prism("Plastic", [(-d / 2, -h / 2), (-d / 2, top - 0.04), (-d / 2 + 0.05, top), (d / 2 - 0.02, top), (d / 2, top - 0.02), (d / 2, -h / 2)], "x", -w / 2, w / 2, 0.022, 3, tint=red)
-    for s in (-1, 1):  # (the cross pressed in its sides)
+    for s in (-1, 1):  # The cross pressed in its sides
         for an in (-38, 38):
             with c.at((s * (w / 2 - 0.002), -0.035, 0.0), pitch=an):
                 c.box("Plastic", (-0.005, -0.012, -0.15), (0.005, 0.012, 0.15), 0.004, 2, tint=red)
@@ -86,11 +80,10 @@ def containers():
     f.tube("Steel", [(0, -0.11, -0.012), (0, -0.11, -0.02), (0, -0.1, -0.0235)], 0.0015, 5)
     return [a, b, c, e, f]
 
-
 def electronics():
     out = []
     for name, seed, w, h, d, tint in (("item_data_drive", 10, 0.16, 0.05, 0.11, (0.34, 0.38, 0.42)), ("item_records_drive", 11, 0.14, 0.045, 0.1, AMBER)):
-        # A drive in its shock case: rubber corners, its connector at one end, its label.
+        # A drive in its shock case
         p = Prop(name, seed)
         x, y, z = w / 2, h / 2, d / 2
         p.box("Plastic", (-x + 0.005, -y + 0.004, -z + 0.004), (x - 0.005, y - 0.004, z - 0.004), 0.004, 2, tint=tint)
@@ -104,7 +97,7 @@ def electronics():
         p.box("Own", (0.042, y - 0.0045, -0.006), (0.05, y - 0.003, 0.006), 0.0005)
         out.append(p)
     c = Prop("item_drive_coil", 12)
-    # A coil wound on a spool, its ends in two flanges, its leads out of the side.
+    # A coil wound on a spool, its ends in two flanges
     for s in (-1, 1):
         c.cyl("Steel", (0, 0, s * 0.118), 0.078, 0.014, "z", 8, bevel=0.003)
         c.cyl("DarkSteel", (0, 0, s * 0.127), 0.03, 0.008, "z", 18, bevel=0.002)
@@ -175,10 +168,9 @@ def electronics():
     out.append(k)
     return out
 
-
 def beacon():
     a = Prop("item_beacon_mast", 20)
-    # Folded: its three sections side by side, strapped, the foot plate at one end.
+    # Folded: its three sections side by side, strapped
     for s, (x, y) in enumerate(((-0.035, -0.03), (0.035, -0.03), (0.0, 0.034))):
         r = 0.026
         legs = [(x + r * math.cos(math.radians(90 + k * 120)), y + r * math.sin(math.radians(90 + k * 120))) for k in range(3)]
@@ -210,11 +202,10 @@ def beacon():
     c.box("Paper", (-0.1, -0.12, -0.1135), (0.1, -0.05, -0.1115), 0, tint=(1.0, 0.85, 0.3))
     return [a, b, c]
 
-
 def core_drill():
     yellow = (1.0, 0.62, 0.16)
     p = Prop("item_core_drill", 25)
-    # Packed: the carriage and its motor on the base, the column and the barrel laid beside them, a handle over the top.
+    # Packed: the carriage and its motor on the base
     p.box("DarkSteel", (-0.24, -0.18, -0.145), (0.24, -0.164, 0.145), 0.006, 2)
     p.box("Plastic", (-0.2, -0.165, -0.11), (0.04, 0.03, 0.11), 0.018, 3, tint=yellow)
     p.lathe("DarkSteel", [(0.0, 0.02), (0.078, 0.02), (0.08, 0.03), (0.072, 0.04), (0.072, 0.1), (0.08, 0.108), (0.06, 0.12), (0.0, 0.122)], (-0.08, 0, 0), seg=26, ripple=lambda a_, y: 1.0 + (0.035 * math.cos(a_ * 13) if 0.035 < y < 0.105 else 0))
@@ -232,7 +223,6 @@ def core_drill():
     p.cyl("DarkSteel", (0, 0.158, 0), 0.011, 0.44, "x", 14)
     p.cyl("DarkPlastic", (0, 0.158, 0), 0.018, 0.16, "x", 16, bevel=0.004)
     return [p]
-
 
 def survey_marker():
     p = Prop("item_survey_marker", 26)
@@ -253,11 +243,10 @@ def survey_marker():
         p.lathe("DarkPlastic", [(0.0, -0.74), (0.006, -0.738), (0.014, -0.71), (0.012, -0.68), (0.0, -0.68)], (x, y, at), "z", 10)
     return [p]
 
-
 def kits():
     p = Prop("item_medkit", 30)
     w, h, d = 0.26, 0.14, 0.18
-    z0 = -d / 2 + 0.032  # (its top edge, its handle past it)
+    z0 = -d / 2 + 0.032  # Its top edge, its handle past it
     for s in (-1, 1):
         p.box("Plastic", (-w / 2, (0.002 if s > 0 else -h / 2), z0), (w / 2, (h / 2 if s > 0 else -0.002), d / 2), 0.016, 3, tint=(1.1, 1.1, 1.08))
         p.box("Plastic", (-0.04, s * (h / 2 - 0.0003) - 0.0012, 0.003), (0.04, s * (h / 2 - 0.0003) + 0.0012, 0.029), 0, tint=RED)
@@ -266,7 +255,7 @@ def kits():
     p.box("DarkPlastic", (-w / 2 + 0.004, -0.004, z0 + 0.004), (w / 2 - 0.004, 0.004, d / 2 - 0.004), 0)
     p.tube("DarkPlastic", [(-0.05, 0, z0 + 0.004), (-0.05, 0, z0 - 0.022), (0.05, 0, z0 - 0.022), (0.05, 0, z0 + 0.004)], 0.008, 10, bend=0.014)
 
-    # A multitool: two handles folded open, its pliers out of the front, the blades' edges showing in them.
+    # A multitool
     q = Prop("item_multitool", 31)
     for s in (-1, 1):
         q.prism("Plastic", [(s * 0.003, 0.084), (s * 0.018, 0.08), (s * 0.0195, 0.02), (s * 0.016, -0.03), (s * 0.005, -0.034)], "y", -0.0135, 0.0135, 0.004, 2, tint=(0.9, 0.3, 0.12))
@@ -288,7 +277,6 @@ def kits():
         r.lathe("Steel", [(0.0, -0.07), (0.001, -0.068), (0.002, -0.048), (0.0, -0.048)], (s * 0.019, 0, 0), "z", 8)
     return [p, q, r]
 
-
 def devices():
     """The cases of what has a screen: its screen goes on the middle of its top (ItemAppearance), 0.86 by 0.84 of it."""
     out = []
@@ -298,7 +286,7 @@ def devices():
             ("item_site_map", 44, 0.14, 0.02, 0.2, (0.28, 0.31, 0.34), False)):
         p = Prop(name, seed)
         x, y, z = w / 2, h / 2, d / 2
-        # Its case: its corners in rubber, a bezel standing round the screen, keys along the near edge of the bezel, screws under.
+        # Its case: its corners in rubber, a bezel standing round the screen
         p.box("Plastic", (-x + 0.002, -y, -z + 0.002), (x - 0.002, y - 0.001, z - 0.002), min(0.009, h * 0.35), 3, tint=tint)
         for s in (-1, 1):
             p.box("DarkPlastic", (s * x - (0.0085 if s > 0 else -0.0005), -y * 0.7, -z + 0.012), (s * x + (0.0085 if s < 0 else -0.0005), y + 0.004, z - 0.012), 0.003, 2)
@@ -324,9 +312,8 @@ def devices():
         out.append(p)
     return out
 
-
 def samples():
-    # (Its stone a colour of its own here; the metal in it "Own": the resource's.)
+    # Its stone a colour of its own here
     a = Prop("item_res_iron", 50)
     lump(a, "Rubble", (-0.012, -0.004, 0.004), (0.078, 0.064, 0.066), 11, tint=(0.75, 0.6, 0.52))
     lump(a, "Own", (0.03, 0.018, -0.018), (0.05, 0.042, 0.05), 12, sharp=22)
@@ -342,7 +329,7 @@ def samples():
     crystals(c, "Own", (0, -0.04, 0), 0.05, 13, 0.11, 0.0155, 6)
     out = [a, b, c]
     for name, seed in (("item_res_helium3", 53), ("item_res_biomass", 54)):
-        # A jar on its side, capped at both ends, four bars between; what is in it heaped along its foot, or grown through it.
+        # A jar on its side, capped at both ends, four bars between
         p = Prop(name, seed)
         for s in (-1, 1):
             p.lathe("DarkPlastic", [(0.0, s * 0.068), (0.066, s * 0.068), (0.073, s * 0.074), (0.073, s * 0.094), (0.066, s * 0.1), (0.0, s * 0.1)][::s], axis="x", seg=26)
@@ -364,7 +351,6 @@ def samples():
         p.box("Paper", (-0.03, -0.0665, -0.014), (0.03, -0.0635, 0.014), 0.001)
         out.append(p)
     return out
-
 
 def salvage():
     a = Prop("item_salvage_motor", 60)
@@ -420,7 +406,7 @@ def salvage():
             b.cyl("Steel", (x, -0.147, z), 0.009, 0.008, "y", 6)
 
     c = Prop("item_salvage_core", 62)
-    # A reactor's cell in its cage: two end plates, four bars, the cell finned between them, its window lit.
+    # A reactor's cell in its cage
     c.lathe("Steel", [(0.0, -0.15), (0.085, -0.15), (0.088, -0.14), (0.088, 0.11), (0.085, 0.12), (0.0, 0.12)], seg=30, tint=(0.75, 0.66, 0.34))
     for y_ in (-0.1, -0.06, 0.04, 0.08):
         c.cyl("DarkSteel", (0, y_, 0), 0.1, 0.01, seg=30, bevel=0.002)
@@ -439,7 +425,6 @@ def salvage():
     c.tube("DarkPlastic", [(-0.06, 0.14, 0), (-0.06, 0.186, 0), (0.06, 0.186, 0), (0.06, 0.14, 0)], 0.011, 10, bend=0.02)
     c.prism("Paint", [(-0.03, 0.122), (0.03, 0.122), (0.0, 0.142)], "z", -0.1225, -0.12, 0.0005, tint=(1.0, 1.1, 0.5))
     return [a, b, c]
-
 
 if __name__ == "__main__":
     export([containers, electronics, beacon, core_drill, survey_marker, kits, devices, samples, salvage], "items")

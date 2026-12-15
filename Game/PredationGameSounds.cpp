@@ -15,30 +15,16 @@
 #include <cmath>
 #include <cstdlib>
 
-// The sounds of things happening, as opposed to the sounds of things being done.
-//
-// Most of what a player hears is something changing: a magazine coming out, a creature's foot coming
-// down, a door that will not open. Where the change is already on every machine -- a reload is in the
-// snapshot, a creature's feet are posed everywhere -- each machine notices it for itself and makes the
-// sound, and nothing is sent. Where it is not, the host says so with a Sound event (ShareSound), which
-// carries the name of the sound and where. Either way a sound is only ever made by the machine that
-// hears it, which is the only way nobody hears one twice.
-//
-// Everything here plays files from Assets/Audio by the name of their folder. Nothing is generated.
+// The sounds of things happening, as opposed to the sounds of things being done
 
 namespace pred
 {
-
-// How loud the building is: the hum, the air in the ducts, the things settling out of sight.
 CVar<float> cv_ambienceVolume{"audio.ambience", 1.0f, "How loud the building's own sounds are", CVarFlags::Archive};
 CVar<float> cv_musicVolume{"audio.music", 0.7f, "How loud the music is", CVarFlags::Archive};
 
 namespace
 {
-
-// How big a creature sounds: small ones higher and lighter, large ones lower and heavier.
-// Each its own voice: the heavier the deeper -- from a cat-sized one's thin chitter to a bear-sized one's rumble -- and every animal a
-// little different from the next of its kind (from its seed, so the same on every machine).
+// How big a creature sounds
 float CreaturePitch(const Creature& creature)
 {
     const float mass = std::max(creature.Capabilities().mass, 1.0f);
@@ -47,16 +33,14 @@ float CreaturePitch(const Creature& creature)
     return std::clamp(std::pow(150.0f / mass, 0.2f), 0.62f, 1.75f) * own;
 }
 
-// How loud a creature is, all told (you, 2026-11-13: they were really loud a lot of the time). Its steps and its breath are heard
-// close to; its voice carries, but it is not a siren.
+// How loud a creature is, all told
 constexpr float kCreatureLoud = 0.55f;
 
 } // namespace
 
 uint16_t PredationGame::SoundKey(const std::string& name)
 {
-    // FNV-1a, folded to sixteen bits: the same on every machine, and a sound's name rather than its
-    // position in a list, so a machine with a folder more or less still agrees about every other one.
+    // FNV-1a, folded to sixteen bits
     uint32_t hash = 2166136261u;
     for (const char c : name)
     {
@@ -68,7 +52,6 @@ uint16_t PredationGame::SoundKey(const std::string& name)
 
 VoiceId PredationGame::PlayNamed(const std::string& name, const glm::vec3& at, float gain, float pitch, bool positioned)
 {
-    // The interface, the intercom, a briefing and music are heard in the helmet: not through water or vacuum.
     const auto starts = [&name](const char* prefix) { return name.rfind(prefix, 0) == 0; };
     const bool helmet = starts("UI/") || starts("Intercom/") || starts("Briefing/") || starts("Music/");
     return PlaySound(Sounds(name).Pick(), at, gain, pitch, positioned, helmet);
@@ -90,7 +73,7 @@ void PredationGame::ShareSound(const std::string& name, const glm::vec3& at, flo
 
 void PredationGame::HearSharedSound(const WorldEventMessage& event)
 {
-    // (Somebody's own, sent for the others: they have heard it already, in their head.)
+    // Somebody's own, sent for the others
     if (event.other != 0 && event.other == LocalPlayerId() + 1)
     {
         return;
@@ -104,7 +87,7 @@ void PredationGame::HearSharedSound(const WorldEventMessage& event)
 
 void PredationGame::PlayerSound(uint8_t player, const std::string& name, float gain)
 {
-    // Your own is in your head, flat in both ears. Anybody else's comes from their body.
+    // Your own is in your head, flat in both ears
     if (player == LocalPlayerId())
     {
         PlayNamed(name, m_player.State().position, gain, 1.0f, false);
@@ -141,8 +124,7 @@ void PredationGame::PlayImpact(const Tracer& tracer)
     {
         return;
     }
-    // Where it landed. A round into a wall across the room says where somebody is shooting at, and a
-    // round that found flesh says it found flesh.
+    // Where it landed
     PlayNamed(tracer.surface ? "Weapons/impact_hard" : "Weapons/impact_flesh", tracer.to, tracer.surface ? 0.65f : 0.9f,
               0.92f + 0.16f * Random01());
 }
@@ -159,7 +141,6 @@ void PredationGame::PlayReloadCues(const WeaponDefinition* weapon, bool empty, f
         if (cue.at > from && cue.at <= to)
         {
             PlayNamed(cue.sound, at, gain, 0.96f + 0.08f * Random01(), positioned);
-            // A magazine going home is not quiet, and something listening for people hears it.
             if (IsAuthority())
             {
                 MakeNoise(NoiseKind::Item, at, NoiseReach::kItem * 0.8f, player);
@@ -171,23 +152,23 @@ void PredationGame::PlayReloadCues(const WeaponDefinition* weapon, bool empty, f
 void PredationGame::UpdateWorldSounds(float dt)
 {
     m_soundClock += dt;
-    // Old prints filled in by the wind and the snow.
+    // Old prints filled in by the wind and the snow
     m_footprints.Update(m_campaign.clock);
 
-    // Whatever was put off -- a casing that has not hit the floor yet -- once its moment comes.
+    // Whatever was put off
     for (size_t i = 0; i < m_queuedSounds.size();)
     {
         if (m_queuedSounds[i].at <= m_soundClock)
         {
             const QueuedSound sound = m_queuedSounds[i];
             m_queuedSounds.erase(m_queuedSounds.begin() + static_cast<ptrdiff_t>(i));
-            // Thunder is the weather's: as loud as the ambience is set, and under a roof or a hull a low muffled rumble through it.
+            // Thunder is the weather's
             if (sound.name.rfind("Weather/thunder", 0) == 0)
             {
                 AudioEngine::PlayDesc desc;
                 desc.sound = Sounds(sound.name).Pick();
                 desc.positioned = false;
-                // (Not in a building on the sea's floor; under the water, only a far dull rumble of it.)
+                // Not in a building on the sea's floor
                 desc.gain = sound.gain * std::clamp(cv_ambienceVolume.Get(), 0.0f, 2.0f) * glm::mix(1.0f, 0.35f, m_zoneIndoor) * m_weatherHeard *
                             (1.0f - 0.8f * m_underwater);
                 desc.pitch = 0.92f + 0.12f * Random01();
@@ -201,11 +182,11 @@ void PredationGame::UpdateWorldSounds(float dt)
         ++i;
     }
 
-    // --- This player's hands and lungs ---------------------------------------------------------------
+    // This player's hands and lungs
     const PlayerState& local = m_player.State();
     if (m_weapon.weapon != m_soundWeapon)
     {
-        // Brought up, or put away. Not on the first frame of a game, when nothing was in hand to change.
+        // Brought up, or put away
         if (m_soundWeapon != kInvalidWeapon || m_weapon.weapon != kInvalidWeapon)
         {
             PlayNamed(m_weapon.weapon != kInvalidWeapon ? "Weapons/draw" : "Weapons/holster", local.position, 0.45f, 1.0f,
@@ -225,15 +206,13 @@ void PredationGame::UpdateWorldSounds(float dt)
         m_soundReloading = reloading;
         m_soundReload = progress;
     }
-    // Off the ground on purpose: the effort of it, quietly.
+    // Off the ground on purpose
     if (m_soundGrounded && !local.grounded && local.velocity.y > 1.5f && local.alive)
     {
         PlayNamed("Player/jump", local.position, 0.3f, 0.95f + 0.1f * Random01(), false);
     }
     m_soundGrounded = local.grounded;
-    // Run until there is nothing left and it is heard -- by everybody near, not only in one's own head -- until a little has come back
-    // (a third: at more, it went on long after the running had: you, 2026-11-29; FIX 761). The host keeps everybody's stamina, so it
-    // says when each of the others is out of breath; each hears their own in their head, the rest from them.
+    // Run until there is nothing left and it is heard
     const SoundVariants& breath = Sounds("Player/out_of_breath");
     const float breathSeconds = breath.ids.empty() ? 1.2f : m_app->GetAudio().SecondsOf(breath.ids.front());
     const auto breathe = [&](uint8_t player, float stamina, bool alive)
@@ -245,7 +224,7 @@ void PredationGame::UpdateWorldSounds(float dt)
         {
             return;
         }
-        // Again as the last runs out: the recording's own length (a run of breaths), a little less so they meet.
+        // Again as the last runs out
         next = m_soundClock + std::max(breathSeconds - 0.2f, 0.8f);
         glm::vec3 at;
         const bool mine = player == LocalPlayerId();
@@ -285,10 +264,7 @@ void PredationGame::UpdateWorldSounds(float dt)
         }
     }
 
-    // --- Everybody else's --------------------------------------------------------------------------
-    //
-    // What they are doing arrives with them thirty times a second: a reload and how far through it, what
-    // is in their hands, their torch, whether they are on the ground. The sounds are those changing.
+    // Everybody else's
     for (const RemotePlayerView& remote : RemotePlayers())
     {
         HeardPlayer& heard = m_heardPlayers[remote.id];
@@ -338,7 +314,6 @@ void PredationGame::UpdateWorldSounds(float dt)
         }
         heard.grounded = remote.grounded;
     }
-    // Forgotten when they go, so somebody who rejoins under the same number starts fresh.
     for (auto it = m_heardPlayers.begin(); it != m_heardPlayers.end();)
     {
         const bool present = std::any_of(RemotePlayers().begin(), RemotePlayers().end(),
@@ -346,9 +321,7 @@ void PredationGame::UpdateWorldSounds(float dt)
         it = present ? std::next(it) : m_heardPlayers.erase(it);
     }
 
-    // --- The world's own ---------------------------------------------------------------------------
-    //
-    // A crate's lid swings on every machine, so each hears it open and fall shut for itself.
+    // The world's own
     const std::vector<WorldObjects::AmmoCrate>& crates = m_world.AmmoCrates();
     m_crateLids.resize(crates.size(), 0.0f);
     for (size_t i = 0; i < crates.size(); ++i)
@@ -373,9 +346,6 @@ void PredationGame::UpdateWorldSounds(float dt)
 void PredationGame::UpdateCreatureSounds(float dt)
 {
     (void)dt;
-    // Everything a creature sounds like comes from what every machine already has of it: where its feet
-    // come down, what its body is doing, how hurt it is, and what it has in mind. So the host and every
-    // client hear the same animal without a single sound being sent for it.
     for (const std::unique_ptr<Creature>& owned : m_creatures)
     {
         Creature& creature = *owned;
@@ -393,24 +363,21 @@ void PredationGame::UpdateCreatureSounds(float dt)
             heard.voiceAt = m_soundClock + 4.0f + 6.0f * Random01();
         }
 
-        // What it has in mind decides how much of it is heard. Something stalking, lying in wait, going round
-        // to shooting or luring somebody is all but silent -- a stalker that could be heard across the room
-        // could not stalk anybody -- and only something running flat out is loud.
+        // What it has in mind decides how much of it is heard
         const Behavior intent = creature.Doing();
         const bool sneaking = intent == Behavior::Stalk || intent == Behavior::Ambush || intent == Behavior::Lure ||
                               intent == Behavior::Flank || intent == Behavior::Search || intent == Behavior::Observe ||
                               creature.Crouch() > 0.5f;
         const float listenerAway = glm::distance(m_renderEye, head);
 
-        // Its feet, as they come down. Creeping is quieter, which is what creeping is for.
+        // Its feet, as they come down
         std::vector<glm::vec3> footfalls = creature.TakeFootfalls();
         const float creep = 1.0f - 0.6f * creature.Crouch();
         const float pace = std::clamp(creature.Speed() / 4.5f, 0.35f, 1.0f);
         const float stepGain = std::clamp(0.2f + mass / 500.0f, 0.2f, 0.8f) * creep * pace * (sneaking ? 0.15f : 1.0f);
         for (size_t i = 0; i < footfalls.size() && i < 2; ++i)
         {
-            // Up a wall, across a ceiling or down a crawlspace, what is heard is claws scraping -- and heard
-            // it is, through the wall or the roof: that is how anybody knows it is up there at all.
+            // Up a wall, across a ceiling or down a crawlspace
             const bool clinging = creature.Clinging() != Creature::Cling::Floor;
             const bool inCrawlspace = m_nav.Valid() && m_nav.InCrawlspace(creature.Position());
             const bool scraping = clinging || inCrawlspace;
@@ -418,7 +385,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
                       (scraping ? std::max(stepGain * 0.8f, sneaking ? 0.08f : 0.3f) : stepGain) * kCreatureLoud, pitch * (0.93f + 0.14f * Random01()));
         }
 
-        // What its body has just started doing.
+        // What its body has just started doing
         const RigAction action = creature.CurrentAction().kind;
         if (action != heard.action && creature.Alive())
         {
@@ -429,8 +396,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
             case RigAction::Lunge: PlayNamed("Creature/lunge", head, 1.0f * kCreatureLoud, pitch); break;
             case RigAction::Grab: PlayNamed("Creature/grab", head, 0.9f * kCreatureLoud, pitch); break;
             case RigAction::Roar:
-                // Calling the others: its call, heard a long way. Warning somebody off its ground (a threat display): a hiss and a
-                // rattle, its warning -- the one sound that is meant for them. (The attack after it is still not announced.)
+                // Calling the others
                 PlayNamed(creature.Doing() == Behavior::Warn ? "Creature/warning" : "Creature/call", head, 1.0f * kCreatureLoud, pitch);
                 break;
             default: break;
@@ -438,7 +404,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
         }
         heard.action = action;
 
-        // Hurt, and dying.
+        // Hurt, and dying
         const float health = creature.Health() / std::max(creature.MaxHealth(), 1.0f);
         if (creature.Alive() && health < heard.health - 0.004f && m_soundClock - heard.hurtAt > 0.6f)
         {
@@ -453,18 +419,16 @@ void PredationGame::UpdateCreatureSounds(float dt)
         heard.alive = creature.Alive();
         if (!creature.Alive() || creature.Down())
         {
-            // Dead is silent. So is one playing dead, which is the whole of the trick.
+            // Dead is silent
             continue;
         }
 
-        // Breathing, all the time, faster when it has been running. Quiet: it is heard close to, which
-        // is exactly when it should be.
+        // Breathing, all the time, faster when it has been running
         const Behavior doing = creature.Doing();
         const bool stalking = doing == Behavior::Stalk;
-        // Sneaking, it holds its breath -- until it is close enough to be heard breathing right behind you.
+        // Sneaking, it holds its breath
         const bool heldBreath = sneaking && listenerAway > 2.2f;
-        // Breaking cover to go for somebody: sometimes a shriek, the first thing about it anybody hears -- and sometimes nothing,
-        // so that being seen is not something the game tells you.
+        // Breaking cover to go for somebody
         const bool wasHiding = heard.doing == Behavior::Stalk || heard.doing == Behavior::Ambush || heard.doing == Behavior::Lure;
         if (wasHiding && (intent == Behavior::Hunt || intent == Behavior::Attack) && Random01() < 0.35f)
         {
@@ -473,7 +437,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
         heard.doing = intent;
         const CreatureTraits& habits = creature.Brain().Traits();
         const bool silent = habits.Has(Quirk::Silent);
-        // A clicker, in the dark or looking for something, clicks: a dry, quick run of it every few seconds.
+        // A clicker, in the dark or looking for something, clicks
         if (habits.Has(Quirk::Clicker) && !sneaking && m_soundClock >= heard.clickAt)
         {
             PlayNamed("Creature/chitter", head, 0.45f * kCreatureLoud, pitch * 1.6f);
@@ -481,14 +445,12 @@ void PredationGame::UpdateCreatureSounds(float dt)
         }
         if (m_soundClock >= heard.breathAt && !heldBreath && !silent)
         {
-            // Quiet: something breathing is a thing heard close to, and a sneaking one barely at all.
             PlayNamed("Creature/breath", head, (stalking || sneaking ? 0.06f : 0.14f) * kCreatureLoud * 1.4f, pitch * (0.95f + 0.1f * Random01()));
             const float breathPace = creature.Speed() > 3.0f ? 0.55f : 1.0f;
             heard.breathAt = m_soundClock + (2.6f + 2.2f * Random01()) * breathPace;
         }
 
-        // And what it has in mind, now and then: a growl when it means somebody harm, chittering when it
-        // is looking into something. A stealthy one is quieter about it, and a stalker says nothing.
+        // What it has in mind, now and then
         if (m_soundClock >= heard.voiceAt)
         {
             const float stealth = creature.Brain().Traits().stealth;
@@ -504,8 +466,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
             case Behavior::Investigate:
             case Behavior::Observe:
             case Behavior::Roam:
-                // Low, and only now and then: something that chatters to itself all the time is
-                // never where you did not expect it.
+                // Low, and only now and then
                 voice = "Creature/chitter";
                 gain = 0.3f;
                 break;
@@ -521,7 +482,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
                 PlayNamed(voice, head, gain * kCreatureLoud, pitch * (0.95f + 0.1f * Random01()));
             }
             const float busy = doing == Behavior::Roam ? 2.0f : 1.0f;
-            // (Not a growl every few seconds all through a hunt: a growl now and then is a threat; one after another is a noise.)
+            // Not a growl every few seconds all through a hunt
             heard.voiceAt = m_soundClock + (6.0f + 7.0f * Random01()) * busy * (1.0f + 1.5f * stealth);
         }
     }
@@ -537,8 +498,6 @@ void PredationGame::UpdateTension(float dt)
 {
     AudioEngine& audio = m_app->GetAudio();
     const bool playing = m_screen == Screen::Playing && m_player.State().alive;
-    // How much danger there is: how afraid the picture is (something close and after you, being held,
-    // badly hurt), and a floor under it while anything is about at all.
     float danger = playing ? m_fearShown : 0.0f;
     if (playing)
     {
@@ -553,8 +512,6 @@ void PredationGame::UpdateTension(float dt)
     }
     const float level = std::clamp(cv_ambienceVolume.Get(), 0.0f, 2.0f);
 
-    // The drone: always there in a game, barely, and swelling as things get worse. It comes up quickly
-    // and goes down slowly, so relief is something that happens over a while.
     const float target = playing ? 0.03f + 0.55f * danger : 0.0f;
     const float rate = target > m_droneLevel ? 1.2f : 0.25f;
     m_droneLevel += (target - m_droneLevel) * (1.0f - std::exp(-rate * dt));
@@ -581,8 +538,7 @@ void PredationGame::UpdateTension(float dt)
         audio.SetVoiceGain(m_drone, m_droneLevel * level);
     }
 
-    // Your own heart, when you are badly hurt: from half your health down it can be heard, slow and faint,
-    // and nearer nothing it is loud and racing. Only how hurt you are: fear has the picture and the drone.
+    // Your own heart, when you are badly hurt
     const PlayerState& self = m_player.State();
     const float hurt = self.alive ? std::clamp((0.5f - self.health / PlayerState::kMaxHealth) / 0.45f, 0.0f, 1.0f) : 0.0f;
     m_heartbeatAt -= dt;
@@ -595,8 +551,7 @@ void PredationGame::UpdateTension(float dt)
 
 void PredationGame::UpdateMusic(float dt)
 {
-    // Over the boot cards and the title, looping, faded in slowly; faded out over a second or two as a game starts, and
-    // stopped once it is silent. Each time the title comes back it starts again from the beginning.
+    // Over the boot cards and the title, looping, faded in slowly
     AudioEngine& audio = m_app->GetAudio();
     const bool wanted = m_screen == Screen::Title;
     const float target = wanted ? 0.6f * std::clamp(cv_musicVolume.Get(), 0.0f, 2.0f) : 0.0f;
@@ -636,15 +591,11 @@ void PredationGame::UpdateMusic(float dt)
 
 void PredationGame::UpdateAmbience(float dt)
 {
-    // The building: a hum under everything, the air moving in the ducts, and now and then something
-    // settling or falling somewhere out of sight. Each machine has its own -- none of it is anything
-    // happening, it is the place. Only in a game: the title screen is quiet until it has music of its own.
+    // The building
     AudioEngine& audio = m_app->GetAudio();
     const float level = std::clamp(cv_ambienceVolume.Get(), 0.0f, 2.0f);
     const float inGame = m_screen == Screen::Playing ? 1.0f : 0.0f;
-    // Where the ears are, a few times a second. Under a roof is inside; a roof within a couple of metres
-    // of the floor is somewhere tight -- a vent, the crawlspace. The loops fade across as you move, over about a second, so walking out
-    // of a door is the room tone giving way to the wind rather than one switching off.
+    // Where the ears are, a few times a second
     m_zoneProbeAt -= dt;
     if (m_zoneProbeAt <= 0.0f)
     {
@@ -655,8 +606,6 @@ void PredationGame::UpdateAmbience(float dt)
         const float headroom = roof && floor ? roof.distance + floor.distance : 99.0f;
         m_zoneIndoor = roof ? 1.0f : 0.0f;
         m_zoneTight = headroom < 2.2f ? 1.0f : 0.0f;
-        // And open water near by: the nearest of it round about, within thirty metres or so. (Water and acid lap; ice and lava
-        // do not.)
         float shore = 0.0f;
         const SiteMap::Look::Liquid liquid = m_facility.GetLook().liquid;
         if (m_facility.Built() && m_facility.Contains(ear) && m_facility.Terrain().HasWater() &&
@@ -679,22 +628,18 @@ void PredationGame::UpdateAmbience(float dt)
                 shore = 1.0f;
             }
         }
-        // And the water standing in a flooded building, lapping at its walls round whoever is in it or near over it (the stairs
-        // down to it), heard as in a room -- not as a shore heard from indoors.
         float floodSurface = 0.0f;
         m_zoneFlood = 0.0f;
         if (m_facility.Built() && m_facility.Flood(ear.x, ear.z, floodSurface) > 0.0f && ear.y > floodSurface - 3.0f)
         {
             m_zoneFlood = std::clamp(1.0f - (ear.y - floodSurface - 0.5f) / 1.7f, 0.0f, 1.0f);
         }
-        // (Quietly at a lake: the surf is the sea's; a lake only laps.)
+        // Quietly at a lake
         const SiteTerrain::Water water = m_facility.GetLook().water;
-        // (No shore at all over the sea's floor: the sea is everywhere, and under it.)
+        // No shore at all over the sea's floor
         m_zoneShore = water == SiteTerrain::Water::Seabed ? 0.0f : shore * (water == SiteTerrain::Water::Coast || water == SiteTerrain::Water::Island ? 1.0f : 0.3f);
 
-        // The room, as the ears hear it: how far the walls are round about, and the roof. A vent is
-        // small and hard and rings; a big hall is a long tail; outside there is almost nothing to
-        // come back.
+        // The room, as the ears hear it
         float sum = 0.0f;
         for (int i = 0; i < 8; ++i)
         {
@@ -717,22 +662,16 @@ void PredationGame::UpdateAmbience(float dt)
         {
             room = {0.35f, 0.8f, 0.04f};
         }
-        // Under water, the water itself the room: everything heard in it thick with its own close, dull echo.
+        // Under water, the water itself the room
         if (m_underwater > 0.5f)
         {
             room = {0.55f, 0.9f, 0.32f};
         }
         audio.SetRoom(room);
     }
-    // How hard the wind is blowing where the ears are (the plants' wind, Environment::wind, gusts and all): a calm day a murmur,
-    // a storm a roar.
     const float windSpeed = glm::length(m_scene.GetEnvironment().wind);
     const float windiness = std::clamp(0.6f + windSpeed / 14.0f, 0.6f, 1.8f);
-    // The weather where the ears are, at a site: rain, how heavy; a gale; a sandstorm; a blizzard. Heard outside as it is;
-    // under a roof, through it -- some of it, and muffled -- with the rain drumming on the roof itself; in the shuttle, on its
-    // hull round you.
-    // (Or round the outpost the ship stands at, its weather drawn as a site's is: heard as well now.)
-    // (And in the shuttle coming down to it, once under the cloud: the rain drumming on its hull all the way down.)
+    // The weather where the ears are, at a site
     const Environment& sky = m_scene.GetEnvironment();
     const bool comingDown = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Shuttle().Aboard(m_renderEye) &&
                             m_renderEye.y - m_facility.Plan().origin.y < (sky.deckCover > 0.0f ? sky.deckBase : 1500.0f) + 150.0f;
@@ -747,11 +686,9 @@ void PredationGame::UpdateAmbience(float dt)
     const float sand = kind == Weather::Kind::Dust ? amount : 0.0f;
     const float blizzard = kind == Weather::Kind::Snow ? glm::smoothstep(0.45f, 0.9f, amount) : 0.0f;
     const float cabin = atSite && m_facility.Shuttle().Aboard(m_renderEye) ? 1.0f : 0.0f;
-    // (Riding in either shuttle, the ears are in its air: flown out of the hangar it has no roof the level knows of over it.)
+    // Riding in either shuttle, the ears are in its air
     const bool riding = cabin > 0.5f || (m_map == MapChoice::Ship && m_ship.Built() && m_ship.Shuttle().Aboard(m_renderEye));
     const float under = std::max(m_zoneIndoor, cabin);
-    // In a building, how near the roof is: on its top floor the rain is right over you; floors down, only a murmur of it
-    // comes through the floors above. Heard through the walls, less still.
     float roofOver = 1.0f;
     if (atSite && cabin < 0.5f && m_zoneIndoor > 0.5f)
     {
@@ -769,19 +706,12 @@ void PredationGame::UpdateAmbience(float dt)
         }
     }
     const float outside = (1.0f - under) + (0.05f + 0.07f * roofOver) * under;
-    // Aboard in space there is no air outside the hull to blow or carry anything; with the ears outside it, nothing at all. Nor
-    // out on a world without air -- a moon, a rock -- though inside its buildings and the shuttle, which are kept full of it.
     const bool airless = m_map == MapChoice::Facility && m_facility.Built() && !PlaceConditions(m_facility.Plan().sky.fogEnd).air;
     const float air = (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed)) || (airless && under < 0.5f) ? 0.0f : 1.0f;
-    // (Under a roof is in the air -- unless the building is broken open, a ruin on a world without any: heard as outside, through the
-    // suit, as in space -- you, 2026-11-17.)
     const bool brokenOpen = airless && m_facility.InRuin(m_renderEye);
     m_earInVacuum = air < 0.5f && (m_zoneIndoor < 0.5f || brokenOpen) && !riding;
-    // And everything else heard as through the suit while the ears are out in it (AudioEngine::SetVacuum).
     audio.SetVacuum(m_earInVacuum && inGame > 0.5f ? 1.0f : 0.0f);
-    // Under water, the open air above is hardly there: a dull trace of the rain on the surface and the surf, no wind, nothing
-    // of the ducts' air out here.
-    // And in a building on the sea's floor, none of the weather at all: there is the sea between it and the sky.
+    // Under water, the open air above is hardly there
     const float sealed = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Sealed(m_renderEye) ? 1.0f : 0.0f;
     m_weatherHeard = 1.0f - sealed;
     const float surfaced = (1.0f - m_underwater) * m_weatherHeard;
@@ -789,9 +719,9 @@ void PredationGame::UpdateAmbience(float dt)
     const float targets[kAmbienceLoops] = {
         m_zoneIndoor * (1.0f - m_zoneTight) * (1.0f - cabin),                 // the room (not the shuttle's cabin)
         m_zoneIndoor * (1.0f - m_zoneTight) * 0.8f * (1.0f - cabin) + 0.1f * (1.0f - under) * air * surfaced, // air in the ducts, faint outside
-        ((1.0f - under) + 0.04f * under) * windiness * air * (airless ? 0.0f : 1.0f) * surfaced, // wind, a breath of it indoors; as hard as it blows; none without air
+        ((1.0f - under) + 0.04f * under) * windiness * air * (airless ? 0.0f : 1.0f) * surfaced, // wind, a breath of it indoors
         m_zoneTight,                                                          // inside the vent itself
-        rain * (1.0f - heavy) * outside * dulled,                             // rain
+        rain * (1.0f - heavy) * outside * dulled,
         rain * heavy * outside * dulled,                                      // heavy rain
         rain * under * (1.0f - cabin) * roofOver * 0.45f * m_weatherHeard,    // on the roof over you, the top floor's
         rain * cabin,                                                         // on the shuttle round you
@@ -799,10 +729,10 @@ void PredationGame::UpdateAmbience(float dt)
         sand * outside * std::min(windiness, 1.3f) * surfaced,                // a sandstorm
         blizzard * outside * surfaced,                                        // a blizzard
         m_zoneShore * ((1.0f - under) + 0.1f * under) * air * dulled,         // water lapping at the shore
-        m_zoneFlood * dulled,                                                 // the water standing in a flooded building, round you
-        m_underwater,                                                         // under water: its own low murmur
+        m_zoneFlood * dulled,
+        m_underwater,                                                         // under water
     };
-    // Muffled under a roof or a hull: all of the weather but what lands on the roof or the hull itself.
+    // Muffled under a roof or a hull
     const float muffled = std::clamp(under * 0.92f + m_zoneTight * 0.05f, 0.0f, 0.97f);
     const float occlusion[kAmbienceLoops] = {0.0f, 0.0f, muffled, 0.0f, muffled, muffled, 0.15f, 0.1f, muffled, muffled, muffled, muffled, 0.0f, 0.0f};
     const float ease = 1.0f - std::exp(-1.6f * dt);
@@ -816,7 +746,7 @@ void PredationGame::UpdateAmbience(float dt)
         {
             loop.voice = kInvalidVoice;
         }
-        // Only playing while there is any of it to hear.
+        // Only playing while there is any of it to hear
         if (loop.voice != kInvalidVoice && target <= 0.0f && loop.weight < 0.002f)
         {
             audio.Stop(loop.voice);
@@ -843,8 +773,7 @@ void PredationGame::UpdateAmbience(float dt)
         }
     }
 
-    // And a failing lamp spits sparks now and then as it cuts out -- the fitting shorting -- when anybody is near enough to see
-    // them: a few falling and bouncing off the floor under it, and a crackle.
+    // A failing lamp spits sparks now and then as it cuts out
     {
         const std::vector<LevelLights::Light>& lights = m_levelLights.Lights();
         if (m_sparkLevels.size() != lights.size())
@@ -867,8 +796,6 @@ void PredationGame::UpdateAmbience(float dt)
             {
                 floor = below.position.y;
             }
-            // (Only a fitting overhead, shining down: a lamp low on a wall or in the floor, or one shining up, spat them up out of the
-            // floor -- you, 2026-11-23.)
             if (light.direction.y > -0.3f || at.y - floor < 1.5f)
             {
                 continue;
@@ -878,8 +805,7 @@ void PredationGame::UpdateAmbience(float dt)
         }
     }
 
-    // Indoors where it is damp -- a site where it is raining or has been, or a wet world's -- now and then a drop of water
-    // falling from the ceiling somewhere ahead in sight, and its drip where it lands.
+    // Indoors where it is damp
     {
         m_dripIn -= dt;
         const std::string& biome = m_facility.GetLook().biome;
@@ -897,8 +823,7 @@ void PredationGame::UpdateAmbience(float dt)
             const glm::vec3 spot = m_renderEye + way * (across ? across.distance - 0.3f : out);
             const RayHit ceiling = physics.RayCastStatic(spot, {0.0f, 1.0f, 0.0f}, 6.0f);
             const RayHit floor = physics.RayCastStatic(spot, {0.0f, -1.0f, 0.0f}, 6.0f);
-            // (Into the water standing in a flooded building, where there is some: onto its surface, and a ring going out where it
-            // lands -- and none from a ceiling the water is up to.)
+            // Into the water standing in a flooded building, where there is some
             float landing = floor ? floor.position.y : 0.0f;
             float floodSurface = 0.0f;
             const bool intoWater = floor && m_facility.Flood(spot.x, spot.z, floodSurface) > 0.0f && floodSurface > landing;
@@ -928,8 +853,7 @@ void PredationGame::UpdateAmbience(float dt)
         }
     }
 
-    // A failing lamp buzzes, and the buzz stutters with it: the nearest one within earshot, from where
-    // it hangs, as loud as it is lit.
+    // A failing lamp buzzes, and the buzz stutters with it
     m_lightClock += WorldSeconds(dt);
     const LevelLights::Light* buzzing = nullptr;
     float nearest = 10.0f;
@@ -977,9 +901,7 @@ void PredationGame::UpdateAmbience(float dt)
         return;
     }
     static const char* const kDistant[] = {"Ambience/groan", "Ambience/groan", "Ambience/distant_bang", "Ambience/drip", "Ambience/drip"};
-    // A building's noises, heard as a building's: outside only something falling far off, and nothing at
-    // all from inside a vent, where the fan covers it. Water dripping only where there is water to drip: a building at a
-    // site where it is raining or has been, or in a wet world's air -- never aboard the ship, nor in a desert.
+    // A building's noises, heard as a building's
     const bool wet = atSite && (m_surfaceWet > 0.15f || look.biome == "jungle" || look.biome == "oceanic" || look.biome == "temperate");
     const char* name = m_zoneIndoor > 0.5f ? kDistant[std::rand() % (wet ? 5 : 3)] : "Ambience/distant_bang";
     if (m_zoneTight > 0.5f || m_earInVacuum || m_underwater > 0.5f)
@@ -995,7 +917,7 @@ void PredationGame::UpdateAmbience(float dt)
     desc.positioned = true;
     desc.gain = (name == std::string("Ambience/drip") ? 0.35f : 0.55f) * level;
     desc.pitch = 0.9f + 0.2f * Random01();
-    // Heard from a long way off, as a building carries a sound.
+    // Heard from a long way off, as a building carries a sound
     desc.nearDistance = 12.0f;
     desc.farDistance = 90.0f;
     audio.Play(desc);
@@ -1004,16 +926,16 @@ void PredationGame::UpdateAmbience(float dt)
 
 void PredationGame::MenuSounds()
 {
-    // Only where there is a menu: the debug windows over a game in progress stay silent.
+    // Only where there is a menu
     const bool menu = m_screen == Screen::Title || m_paused || m_settingsOpen;
-    // Last frame's: this runs before anything is drawn this frame, when the new frame has already cleared it.
+    // Last frame's
     const ImGuiID hovered = ImGui::GetCurrentContext() != nullptr ? ImGui::GetCurrentContext()->HoveredIdPreviousFrame : 0;
     if (menu && hovered != 0 && ImGui::GetIO().MouseClicked[0])
     {
         PlayNamed("UI/click", m_renderEye, 0.75f, 1.0f, false);
     }
 
-    // Into a game, and the pause menu coming and going.
+    // Into a game, and the pause menu coming and going
     const int screen = static_cast<int>(m_screen);
     if (m_menuWasScreen >= 0 && screen != m_menuWasScreen && m_screen == Screen::Playing)
     {
@@ -1029,9 +951,6 @@ void PredationGame::MenuSounds()
 
 void PredationGame::UpdateEngineSounds(float dt)
 {
-    // The engines heard running for as long as they run, from where they are: the shuttle's while it flies -- out of the hangar,
-    // down to a site and up from it, back in -- louder the harder it is going; and the ship's coming down onto a field and lifting
-    // off it, as hard as they are burning. One sound each, kept going and turned up and down, never the same roar again and again.
     AudioEngine& audio = m_app->GetAudio();
     const SoundId loop = Sounds("World/engine_loop").Pick();
     const auto keep = [&](VoiceId& voice, float& level, float wanted, const glm::vec3& at, bool positioned, float pitch)
@@ -1067,7 +986,7 @@ void PredationGame::UpdateEngineSounds(float dt)
         audio.SetVoiceGain(voice, level);
         audio.SetVoicePosition(voice, at);
     };
-    // The shuttle: whichever is flying, its pace from where it was a moment ago.
+    // The shuttle
     const bool flying = m_cine.Active() && m_screen == Screen::Playing;
     const VehicleProp& shuttle = m_map == MapChoice::Facility ? m_facility.Shuttle() : m_ship.Shuttle();
     glm::vec3 at = shuttle.Built() ? shuttle.Shown().position : m_renderEye;
@@ -1076,7 +995,7 @@ void PredationGame::UpdateEngineSounds(float dt)
     m_shuttleEnginePace = glm::mix(m_shuttleEnginePace, std::min(pace, 400.0f), std::min(dt * 2.0f, 1.0f));
     const float thrust = flying && shuttle.Built() ? 0.35f + 0.5f * glm::smoothstep(0.0f, 80.0f, m_shuttleEnginePace) : 0.0f;
     keep(m_shuttleEngine, m_shuttleEngineLevel, thrust * 0.8f, at + glm::vec3(0.0f, 0.5f, 0.0f), true, 0.62f);
-    // The ship's, filmed coming down onto a field or going up off it: heard as its roar, not placed.
+    // The ship's, filmed coming down onto a field or going up off it
     const float burn = GroundCinematic() && m_map == MapChoice::Ship ? 0.6f : 0.0f;
     keep(m_shipEngine, m_shipEngineLevel, burn, m_renderEye, false, 0.5f);
 }

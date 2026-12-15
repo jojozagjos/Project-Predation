@@ -9,10 +9,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 struct Corner
 {
     float x, y, z;
@@ -48,7 +46,7 @@ void SpriteRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const glm::vec3
     {
         return;
     }
-    // Farthest first, so each is blended over what is behind it.
+    // Farthest first
     std::sort(sprites.begin(), sprites.end(), [&](const Sprite& a, const Sprite& b)
               { return glm::dot(a.at - eye, a.at - eye) > glm::dot(b.at - eye, b.at - eye); });
     const uint32_t wanted = static_cast<uint32_t>(std::min<size_t>(sprites.size(), 16000));
@@ -67,7 +65,7 @@ void SpriteRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const glm::vec3
     bgfx::allocTransientIndexBuffer(&indices, count * 6);
     auto* corner = reinterpret_cast<Corner*>(vertices.data);
     auto* index = reinterpret_cast<uint16_t*>(indices.data);
-    // When fewer fit than were asked for, the nearest are the ones kept.
+    // When fewer fit than were asked for, the nearest are the ones kept
     const size_t first = sprites.size() - count;
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -77,7 +75,7 @@ void SpriteRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const glm::vec3
         glm::vec3 up;
         if (sprite.length > 0.0f)
         {
-            // A streak: along its way, as wide as it is across, turned about its way to face the eye.
+            // A streak: along its way, as wide as it is across
             up = sprite.along * (sprite.length * 0.5f);
             const glm::vec3 side = glm::cross(sprite.along, toEye);
             const float sideLength = glm::length(side);

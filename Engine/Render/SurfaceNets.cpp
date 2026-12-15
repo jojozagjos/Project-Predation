@@ -10,7 +10,6 @@
 
 namespace pred
 {
-
 DistanceGrid SampleDistance(const glm::vec3& min, const glm::vec3& max, float cell,
                             const std::function<float(const glm::vec3&)>& distance)
 {
@@ -18,7 +17,6 @@ DistanceGrid SampleDistance(const glm::vec3& min, const glm::vec3& max, float ce
     grid.cell = std::max(cell, 1e-4f);
     grid.origin = min;
     const glm::vec3 size = glm::max(max - min, glm::vec3(grid.cell));
-    // Rounded up to a whole number of coarse cells, so every fine corner has a coarse cell round it.
     constexpr int kCoarse = 4;
     const auto count = [&](float extent)
     {
@@ -30,7 +28,7 @@ DistanceGrid SampleDistance(const glm::vec3& min, const glm::vec3& max, float ce
     grid.nz = count(size.z);
     grid.values.assign(static_cast<size_t>(grid.nx) * static_cast<size_t>(grid.ny) * static_cast<size_t>(grid.nz), 0.0f);
 
-    // The coarse pass.
+    // The coarse pass
     const int cx = (grid.nx - 1) / kCoarse + 1;
     const int cy = (grid.ny - 1) / kCoarse + 1;
     const int cz = (grid.nz - 1) / kCoarse + 1;
@@ -51,9 +49,7 @@ DistanceGrid SampleDistance(const glm::vec3& min, const glm::vec3& max, float ce
     }
     }, 1);
 
-    // The fine pass: exactly near the surface, blended from the coarse samples elsewhere. "Near" is
-    // generous -- a coarse cell and a half -- because a blend of distances can put the surface a
-    // little way from where the true one is, and a missed crossing is a hole.
+    // The fine pass
     const float band = coarseCell * 1.5f;
     ParallelFor(static_cast<size_t>(grid.nz), [&](size_t zFrom, size_t zTo) {
     for (int z = static_cast<int>(zFrom); z < static_cast<int>(zTo); ++z)
@@ -97,7 +93,6 @@ MeshData SurfaceNets(const DistanceGrid& grid)
     { return static_cast<size_t>(x) + static_cast<size_t>(cellsX) * (static_cast<size_t>(y) + static_cast<size_t>(cellsY) * static_cast<size_t>(z)); };
     std::vector<int32_t> vertexOf(static_cast<size_t>(cellsX) * static_cast<size_t>(cellsY) * static_cast<size_t>(cellsZ), -1);
 
-    // The twelve edges of a cell, as pairs of its eight corners (corner bit 0 is +x, 1 is +y, 2 is +z).
     static constexpr std::array<std::array<int, 2>, 12> kEdges = {{{0, 1}, {2, 3}, {4, 5}, {6, 7},
                                                                    {0, 2}, {1, 3}, {4, 6}, {5, 7},
                                                                    {0, 4}, {1, 5}, {2, 6}, {3, 7}}};
@@ -143,8 +138,7 @@ MeshData SurfaceNets(const DistanceGrid& grid)
         }
     }
 
-    // A quad across every grid edge the surface crosses, joining the four cells that share that edge,
-    // turned to face out of the shape.
+    // A quad across every grid edge the surface crosses
     const auto quad = [&](size_t a, size_t b, size_t c, size_t d, const glm::vec3& outward)
     {
         const int32_t va = vertexOf[a];
@@ -165,7 +159,6 @@ MeshData SurfaceNets(const DistanceGrid& grid)
         {
             std::swap(corners[1], corners[3]);
         }
-        // Split along the shorter diagonal, which keeps thin slivers out of curved places.
         const glm::vec3& q0 = mesh.vertices[corners[0]].position;
         const glm::vec3& q1 = mesh.vertices[corners[1]].position;
         const glm::vec3& q2 = mesh.vertices[corners[2]].position;
@@ -186,7 +179,7 @@ MeshData SurfaceNets(const DistanceGrid& grid)
             for (int x = 0; x < grid.nx; ++x)
             {
                 const float here = grid.values[grid.Index(x, y, z)];
-                // Along +x.
+                // Along +x
                 if (x < cellsX && y > 0 && z > 0 && y < grid.ny - 1 && z < grid.nz - 1)
                 {
                     const float next = grid.values[grid.Index(x + 1, y, z)];
@@ -196,7 +189,7 @@ MeshData SurfaceNets(const DistanceGrid& grid)
                              cellIndex(x, y - 1, z), glm::vec3(here < 0.0f ? 1.0f : -1.0f, 0.0f, 0.0f));
                     }
                 }
-                // Along +y.
+                // Along +y
                 if (y + 1 < grid.ny && x > 0 && z > 0 && x < grid.nx - 1 && z < grid.nz - 1 && y < cellsY)
                 {
                     const float next = grid.values[grid.Index(x, y + 1, z)];
@@ -206,7 +199,7 @@ MeshData SurfaceNets(const DistanceGrid& grid)
                              cellIndex(x - 1, y, z), glm::vec3(0.0f, here < 0.0f ? 1.0f : -1.0f, 0.0f));
                     }
                 }
-                // Along +z.
+                // Along +z
                 if (z + 1 < grid.nz && x > 0 && y > 0 && x < grid.nx - 1 && y < grid.ny - 1 && z < cellsZ)
                 {
                     const float next = grid.values[grid.Index(x, y, z + 1)];

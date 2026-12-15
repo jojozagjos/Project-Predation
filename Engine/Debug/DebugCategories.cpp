@@ -11,7 +11,6 @@ namespace pred
 {
 namespace
 {
-
 constexpr std::array<const char*, static_cast<size_t>(DebugCategory::Count)> kNames = {
     "AI",      "NAVIGATION", "PERCEPTION", "ANIMATION", "PHYSICS",
     "NETWORK", "RENDERING",  "AUDIO",      "PLAYER",    "COMBAT"};

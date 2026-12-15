@@ -1,8 +1,4 @@
-// Orders, and the briefing: a deployment comes in at a random time while everybody is aboard -- a chime, the briefing
-// room's screens asking for it to be played -- and anybody plays it at the console. The screens then run the briefing,
-// slide by slide, with its voice-over put together from recordings of the site's own words (Game/Mission/Briefing), and
-// once it is over the console deploys. An order is an order: there is no turning it down. The host decides when one
-// comes and when it is played; everybody's screens show the same.
+// Orders, and the briefing
 
 #include "Game/PredationGame.h"
 
@@ -28,16 +24,13 @@
 
 namespace pred
 {
-
-
 namespace
 {
-
-// The screens: wide, as the wall they are on is, and drawn a few times a second.
+// The screens
 constexpr int kWide = 704;
 constexpr int kHigh = 243;
-constexpr std::array<float, 3> kRedrawEvery{1.0f / 25.0f, 1.0f / 25.0f, 0.25f}; // (the helm's is words)
-// Heard and subtitled within this of the screens.
+constexpr std::array<float, 3> kRedrawEvery{1.0f / 25.0f, 1.0f / 25.0f, 0.25f}; // The helm's is words
+// Heard and subtitled within this of the screens
 constexpr float kBriefingHeard = 30.0f;
 
 constexpr Rgb kBack{5, 9, 13};
@@ -54,7 +47,7 @@ float RandomBetween(float lo, float hi)
     return lo + (hi - lo) * unit;
 }
 
-// Text typed out: as much of it as there has been time for at so many letters a second.
+// Text typed out
 std::string Typed(const std::string& text, float since, float perSecond = 28.0f)
 {
     const auto shown = static_cast<size_t>(std::max(since, 0.0f) * perSecond);
@@ -67,7 +60,7 @@ std::string Upper(std::string text)
     return text;
 }
 
-// A flat panel facing +z, its picture the whole of a texture -- both ways round, so it cannot be wound the wrong way.
+// A flat panel facing +z, its picture the whole of a texture
 MeshData ScreenQuad(float width, float height)
 {
     MeshData mesh;
@@ -95,10 +88,7 @@ void Frame(ScreenCanvas& canvas, const char* heading, const std::string& right, 
     }
 }
 
-// A planet, banded and turning, lit from one side.
-// A world as the screen shows it from space (FIX 812, you: more 3D on the screens -- the planets): its ground in its own two colours
-// over continents, its seas, ice at its poles, its cloud drifting over it, lit from one side with its night side dark, and its air a
-// glow round its rim -- or banded, a gas giant; turning.
+// A planet, banded and turning, lit from one side
 struct Globe
 {
     glm::vec3 groundA{0.5f};
@@ -141,9 +131,7 @@ float GlobeFbm(glm::vec3 p)
     return sum / 0.9375f;
 }
 
-// The world's surface and its cloud as maps round it (longitude across, latitude down), worked out once for each world and kept: worked
-// out afresh for every point of the picture at every redraw, the briefing's globe took nine milliseconds a frame -- the game stuttered
-// going round the planet while it played (you, 2026-11-30; FIX 815).
+// The world's surface and its cloud as maps round it (longitude across, latitude down)
 struct GlobeMaps
 {
     static constexpr int kWide = 192;
@@ -164,12 +152,12 @@ glm::vec3 GlobeSurface(const Globe& globe, const glm::vec3& w)
     const float land = GlobeFbm(q);
     const bool wet = land < globe.sea * 0.75f + 0.12f && globe.sea > 0.01f;
     glm::vec3 colour = wet ? globe.ocean * (0.8f + 0.4f * land) : glm::mix(globe.groundA, globe.groundB, GlobeFbm(q * 2.7f + glm::vec3(5.0f)));
-    // (No air: pocked with craters.)
+    // No air: pocked with craters
     if (!globe.air)
     {
         colour *= 0.8f + 0.35f * GlobeNoise(q * 7.0f);
     }
-    // Ice at the poles.
+    // Ice at the poles
     if (std::abs(w.y) > 1.0f - globe.ice * 0.6f + (GlobeNoise(q * 4.0f) - 0.5f) * 0.12f)
     {
         colour = glm::vec3(0.88f, 0.92f, 0.96f);
@@ -211,7 +199,7 @@ const GlobeMaps& MapsOf(const Globe& globe)
 void DrawGlobe(ScreenCanvas& canvas, float cx, float cy, float radius, float turn, const Globe& globe)
 {
     const GlobeMaps& maps = MapsOf(globe);
-    const glm::vec3 sun = glm::normalize(glm::vec3(0.55f, 0.35f, 0.75f)); // (towards the sun: right, up, towards the eye)
+    const glm::vec3 sun = glm::normalize(glm::vec3(0.55f, 0.35f, 0.75f)); // Towards the sun
     const float tilt = 0.35f;
     const float ct = std::cos(tilt);
     const float st = std::sin(tilt);
@@ -220,7 +208,7 @@ void DrawGlobe(ScreenCanvas& canvas, float cx, float cy, float radius, float tur
         const glm::vec3 g = glm::clamp(c, 0.0f, 1.0f);
         return Rgb{static_cast<uint8_t>(g.r * 255.0f), static_cast<uint8_t>(g.g * 255.0f), static_cast<uint8_t>(g.b * 255.0f)};
     };
-    // A point of a map by where it is round the world (longitude, latitude).
+    // A point of a map by where it is round the world (longitude, latitude)
     const auto sample = [&](float lon, float lat, auto get)
     {
         float u = lon / glm::two_pi<float>() + 0.5f;
@@ -239,7 +227,7 @@ void DrawGlobe(ScreenCanvas& canvas, float cx, float cy, float radius, float tur
             const float r2 = dx * dx + dy * dy;
             if (r2 > 1.0f)
             {
-                // Its air, a thin glow round the rim on the lit side.
+                // Its air, a thin glow round the rim on the lit side
                 const float out = std::sqrt(r2) - 1.0f;
                 if (globe.air && out < 0.08f)
                 {
@@ -249,13 +237,13 @@ void DrawGlobe(ScreenCanvas& canvas, float cx, float cy, float radius, float tur
                 }
                 continue;
             }
-            // The point on the sphere, screen-space normal; and where that is on the world, tipped and turned.
+            // The point on the sphere, screen-space normal
             const glm::vec3 n{dx, -dy, std::sqrt(1.0f - r2)};
             const glm::vec3 w{n.x, n.y * ct - n.z * st, n.y * st + n.z * ct};
             const float lat = std::asin(std::clamp(w.y, -1.0f, 1.0f));
             const float lon = std::atan2(w.x, w.z);
             glm::vec3 colour = sample(lon + turn, lat, [&](size_t i) { return maps.ground[i]; });
-            // Cloud, drifting a little faster than the world turns.
+            // Cloud, drifting a little faster than the world turns
             if (globe.cloud > 0.0f)
             {
                 const float cover = sample(lon + turn * 1.4f, lat, [&](size_t i) { return maps.cloud[i]; });
@@ -267,7 +255,7 @@ void DrawGlobe(ScreenCanvas& canvas, float cx, float cy, float radius, float tur
     }
 }
 
-// The site from above as the screen shows it (FIX 812): its buildings as blocks as high as they stand, turning slowly, the pad marked.
+// The site from above as the screen shows it
 void DrawSiteModel(ScreenCanvas& canvas, float left, float top, float size, const SitePlan& plan, float turn)
 {
     const glm::vec2 middle = glm::vec2(plan.origin.x, plan.origin.z) + glm::vec2(plan.size * 0.5f);
@@ -275,7 +263,7 @@ void DrawSiteModel(ScreenCanvas& canvas, float left, float top, float size, cons
     const float c = std::cos(turn);
     const float s = std::sin(turn);
     const glm::vec2 centre{left + size * 0.5f, top + size * 0.58f};
-    // A point of the world (x, height, z) on the screen: turned about the site's middle, looked down on at an angle.
+    // A point of the world (x, height, z) on the screen
     const auto project = [&](float x, float h, float z)
     {
         const glm::vec2 d{x - middle.x, z - middle.y};
@@ -285,9 +273,9 @@ void DrawSiteModel(ScreenCanvas& canvas, float left, float top, float size, cons
     const auto depthOf = [&](float x, float z)
     {
         const glm::vec2 d{x - middle.x, z - middle.y};
-        return d.x * s + d.y * c; // (further down the screen is nearer)
+        return d.x * s + d.y * c; // Further down the screen is nearer
     };
-    // The ground: a grid.
+    // The ground
     for (int k = 0; k <= 8; ++k)
     {
         const float t = plan.size * static_cast<float>(k) / 8.0f;
@@ -298,7 +286,7 @@ void DrawSiteModel(ScreenCanvas& canvas, float left, float top, float size, cons
         canvas.Line(a.x, a.y, b.x, b.y, {18, 34, 44});
         canvas.Line(d.x, d.y, e.x, e.y, {18, 34, 44});
     }
-    // Each building's cells that stand over the ground, as blocks: drawn far to near, so the near hide the far.
+    // Each building's cells that stand over the ground, as blocks
     struct Block
     {
         glm::vec2 lo;
@@ -331,7 +319,7 @@ void DrawSiteModel(ScreenCanvas& canvas, float left, float top, float size, cons
     for (const Block& block : blocks)
     {
         const glm::vec2 corners[4] = {{block.lo.x, block.lo.y}, {block.hi.x, block.lo.y}, {block.hi.x, block.hi.y}, {block.lo.x, block.hi.y}};
-        // Its sides, the ones facing the eye (nearer than the block's middle), shaded by which way they face.
+        // Its sides, the ones facing the eye, shaded by which way they face
         for (int k = 0; k < 4; ++k)
         {
             const glm::vec2& a = corners[k];
@@ -348,7 +336,7 @@ void DrawSiteModel(ScreenCanvas& canvas, float left, float top, float size, cons
         canvas.FillQuad(project(corners[0].x, block.high, corners[0].y), project(corners[1].x, block.high, corners[1].y),
                         project(corners[2].x, block.high, corners[2].y), project(corners[3].x, block.high, corners[3].y), {40, 104, 136});
     }
-    // The pad.
+    // The pad
     const glm::vec2 pad = project(plan.landing.x, 0.0f, plan.landing.z);
     canvas.Arc(pad.x, pad.y, 5.0f, 0.0f, glm::two_pi<float>(), kWarn);
     canvas.Text(static_cast<int>(pad.x) + 8, static_cast<int>(pad.y) - 7, "PAD", kWarn, 1);
@@ -367,7 +355,7 @@ void PredationGame::LoadBriefing()
 
 void PredationGame::BuildBriefingScreens()
 {
-    // Where the ship hangs them, either side of the ops room's door, as wide as it says and as tall as the picture is.
+    // Where the ship hangs them, either side of the ops room's door
     MeshLibrary& meshes = m_app->GetMeshes();
     float width = 2.4f;
     m_ship.BriefingScreen(0, width);
@@ -411,10 +399,9 @@ void PredationGame::PrepareBriefing(uint16_t site)
         return;
     }
     m_briefingFor = site;
-    m_briefingPlan = SitePlan::Generate(site, SiteLookHere().water == SiteTerrain::Water::Seabed); // (on the sea's floor as it will be built)
+    m_briefingPlan = SitePlan::Generate(site, SiteLookHere().water == SiteTerrain::Water::Seabed); // On the sea's floor as it will be built
     m_briefingFacts = BriefingFacts{};
-    // In a campaign, the place by its own names and weather -- what the contract and the charts call it (FIX 755); otherwise
-    // the made-up ones a test site has.
+    // In a campaign, the place by its own names and weather
     if (m_campaignOpen)
     {
         const SiteTitle place = PlaceTitle();
@@ -432,7 +419,6 @@ void PredationGame::PrepareBriefing(uint16_t site)
     m_briefingFacts.mission = Objectives::TemplateFor(briefed.kind);
     m_briefingFacts.variant = Objectives::VariantOf(briefed);
     m_briefingFacts.kit = briefed.KitWanted();
-    // Timed by the recordings there are: the first of each, so every machine lays it out the same.
     m_briefingTimeline = BuildBriefing(m_briefingScript, m_briefingFacts, [this](const std::string& clip)
                                        {
                                            const SoundVariants& sound = Sounds(clip);
@@ -467,8 +453,7 @@ void PredationGame::StartBriefing()
 
 void PredationGame::UpdateCampaignBriefing()
 {
-    // The host: orders come in once the ship is over an area with work (a contract, a finding that led there); they are gone again
-    // once it is not. They wait on the briefing room's screens, where somebody plays them.
+    // The host: orders come in once the ship is over an area with work
     if (!m_campaignOpen || !IsAuthority())
     {
         return;
@@ -497,7 +482,7 @@ void PredationGame::UpdateOrders(float dt)
     m_orderClock += dt;
     UpdateCampaignBriefing();
     const bool aboard = m_screen == Screen::Playing && m_map == MapChoice::Ship;
-    // The chime, wherever anybody is aboard, as soon as orders come in -- the same on every machine, from the state.
+    // The chime, wherever anybody is aboard, as soon as orders come in
     if (m_order == OrderState::Incoming && m_orderHeard != m_orderSite)
     {
         m_orderHeard = m_orderSite;
@@ -514,12 +499,12 @@ void PredationGame::UpdateOrders(float dt)
         PrepareBriefing(m_orderSite);
         m_briefingAt += dt;
         const bool heard = aboard && !m_cine.Active();
-        // The voice from the screens, each recording as its moment comes; the subtitle for whoever is near enough.
+        // The voice from the screens, each recording as its moment comes
         while (m_briefingCue < m_briefingTimeline.cues.size() && m_briefingTimeline.cues[m_briefingCue].at <= m_briefingAt)
         {
             const std::string& clip = m_briefingTimeline.cues[m_briefingCue].clip;
             const SoundVariants& sound = Sounds(clip);
-            // Late by more than a moment -- joined part way through -- it is not started out of time. Nor over a cutscene.
+            // Late by more than a moment
             if (heard && !sound.ids.empty() && m_briefingAt - m_briefingTimeline.cues[m_briefingCue].at < 0.3f)
             {
                 PlaySound(sound.ids.front(), screensAt, 1.0f, 1.0f, true);
@@ -537,8 +522,7 @@ void PredationGame::UpdateOrders(float dt)
             m_order = OrderState::Ready;
         }
     }
-    // The briefing is played where it is watched: at the briefing room's screens, either of them (you, 2026-12-14: started at the
-    // map, which is in another room, it was "confusing").
+    // The briefing is played where it is watched
     for (const Entity screen : m_briefingPlay)
     {
         if (Interactable* play = m_interactions.Find(screen))
@@ -547,7 +531,7 @@ void PredationGame::UpdateOrders(float dt)
             play->verb = m_order == OrderState::Ready ? "Play briefing again" : "Play briefing";
         }
     }
-    // And the console: in a campaign it is the navigation console; otherwise it deploys once the briefing has been seen.
+    // The console
     if (Interactable* console = m_interactions.Find(m_deployConsole))
     {
         const bool ready = m_order == OrderState::Ready && m_shipTravel <= 0.0f && !m_shipReady;
@@ -565,7 +549,7 @@ void PredationGame::UpdateOrders(float dt)
             console->name = "";
         }
     }
-    DrawShipPanels(); // (first: the briefing's ask for a turn many times a second)
+    DrawShipPanels();
     DrawBriefingScreens();
     DrawLoadoutFront();
 }
@@ -583,7 +567,7 @@ bool PredationGame::ScreensTurn()
 
 void PredationGame::DrawBriefingScreens()
 {
-    // Only while there is somebody to see them: the one longest due.
+    // Only while there is somebody to see them
     if (m_screen != Screen::Playing || !m_briefingTextures[0].IsValid() || glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach)
     {
         return;
@@ -613,8 +597,7 @@ void PredationGame::DrawBriefingScreens()
         return std::string(text);
     };
     char clock[24];
-    // The same on every screen aboard: the host's tick, which every machine follows (sixty a second), not the time since this
-    // machine started its game.
+    // The same on every screen aboard
     const double shared = m_sessionMode == SessionMode::Host     ? static_cast<double>(m_host.CurrentTick()) / 60.0
                           : m_sessionMode == SessionMode::Client ? static_cast<double>(m_client.RenderTick()) / 60.0
                                                                  : static_cast<double>(m_orderClock);
@@ -639,14 +622,12 @@ void PredationGame::DrawBriefingScreens()
             canvas.Text(kWide / 2 - canvas.TextWidth(text.c_str(), scale) / 2, y, text.c_str(), colour, scale);
         };
         const SiteTitle place = m_campaignOpen ? PlaceTitle() : SiteTitle{};
-        // (The briefing, once orders are in, over whatever else they would show -- in a campaign too, as it always played: you,
-        // 2026-11-24; FIX 755.)
         const bool briefing = m_order == OrderState::Briefing || m_order == OrderState::Incoming;
         const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
         const Body* at = system != nullptr && !m_campaign.travel.underway ? system->Find(m_campaign.body) : nullptr;
         if (!briefing && m_campaignOpen && m_campaign.travel.interstellar)
         {
-            // Between the stars: where to, how far through, and how long left.
+            // Between the stars
             const float done = Travel::CrossingDone(m_campaign);
             Frame(canvas, "CROSSING", clock, done);
             centred(left ? "CROSSING" : Upper(m_universe.Glance(SystemId::Unpack(m_campaign.travel.toSystem)).name), 88, kText, left ? 4 : 3);
@@ -709,7 +690,7 @@ void PredationGame::DrawBriefingScreens()
             {
                 centred("INCOMING TRANSMISSION", 80, kWarn, 4);
             }
-            // (What to press, on the screen that is pressed.)
+            // What to press, on the screen that is pressed
             constexpr float middle = kWide * 0.5f;
             canvas.Fill(middle - 62.0f, 140.0f, middle + 62.0f, 178.0f, kAccent);
             centred("PLAY", 149, Rgb{8, 12, 14}, 3);
@@ -723,7 +704,7 @@ void PredationGame::DrawBriefingScreens()
             const float since = part != nullptr ? m_briefingAt - part->from : 10.0f;
             if (left)
             {
-                // The briefing itself, slide by slide.
+                // The briefing itself, slide by slide
                 if (show == "header")
                 {
                     centred(Typed("DEPLOYMENT BRIEFING", since), 90, kText, 4);
@@ -732,7 +713,7 @@ void PredationGame::DrawBriefingScreens()
                 else if (show == "planet" || show == "site")
                 {
                     {
-                        // The world itself, as it looks (its biome's colours from space: universe.json), turning.
+                        // The world itself, as it looks, turning
                         Globe globe;
                         const StarSystem* here = m_campaignOpen ? CurrentSystem() : nullptr;
                         const Body* world = here != nullptr ? here->Find(m_campaign.body) : nullptr;
@@ -749,8 +730,6 @@ void PredationGame::DrawBriefingScreens()
                             globe.air = world->air > 0.0f;
                             globe.seed = static_cast<float>(world->index % 97) * 0.37f;
                         }
-                        // (Turned by the ship's shared clock, as the site's model below: by each machine's own, every screen aboard
-                        // showed it turned another way -- you, 2026-11-30; FIX 839.)
                         DrawGlobe(canvas, 150.0f, 132.0f, 78.0f, static_cast<float>(std::fmod(shared, 3600.0)) * 0.18f, globe);
                     }
                     canvas.Text(280, 70, "DESTINATION", kSoft, 2);
@@ -789,7 +768,7 @@ void PredationGame::DrawBriefingScreens()
                 }
                 else if (show == "objective")
                 {
-                    // (As the mission kind's template lists it: missions.json.)
+                    // As the mission kind's template lists it
                     canvas.Text(40, 50, "OBJECTIVE", kSoft, 2);
                     const Objectives::Template* mission = m_objectiveLibrary.Find(facts.mission);
                     const std::vector<std::string> none;
@@ -799,7 +778,7 @@ void PredationGame::DrawBriefingScreens()
                         const std::string text = std::to_string(line + 1) + "  " + lines[line];
                         canvas.Text(40, 80 + static_cast<int>(line) * 26, Typed(text, since - 1.2f * static_cast<float>(line)).c_str(), kText, 2);
                     }
-                    // And what to take from the locker for it (Phase 8): lit there too.
+                    // What to take from the locker for it
                     if (!facts.kit.empty())
                     {
                         std::string take = "TAKE:";
@@ -823,7 +802,7 @@ void PredationGame::DrawBriefingScreens()
             }
             else
             {
-                // The site: its map when there is one, what it is called, and its weather.
+                // The site: its map when there is one, what it is called, and its weather
                 canvas.Text(20, 44, planet.c_str(), kSoft, 2);
                 const size_t comma = site.find(", ");
                 canvas.Text(20, 68, site.substr(0, comma).c_str(), kText, 2);
@@ -848,7 +827,6 @@ void PredationGame::DrawBriefingScreens()
                 }
                 else
                 {
-                    // Static, where the map would be.
                     uint32_t noise = static_cast<uint32_t>(m_orderClock * 60.0f) * 2654435761u;
                     for (int i = 0; i < 1400; ++i)
                     {
@@ -928,7 +906,7 @@ void PredationGame::DrawHelmScreen(const std::string& clock)
     }
     if (m_campaign.plan.set && system != nullptr)
     {
-        // A course plotted waits here to be set out on: it is what this screen is for.
+        // A course plotted waits here to be set out on
         const bool flash = std::fmod(m_orderClock, 1.2f) < 0.8f;
         if (first.empty())
         {

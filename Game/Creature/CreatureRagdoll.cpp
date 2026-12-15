@@ -11,7 +11,6 @@ namespace pred
 {
 namespace
 {
-
 glm::mat4 Unscaled(const glm::mat4& m)
 {
     glm::mat4 out = m;
@@ -26,8 +25,7 @@ glm::mat4 Unscaled(const glm::mat4& m)
     return out;
 }
 
-// How far each kind of joint may bend and twist, in radians: a spine a little, a neck more, a shoulder or
-// a hip a great deal, a knee a long way but only one way.
+// How far each kind of joint may bend and twist, in radians
 struct Limits
 {
     float normal;
@@ -79,7 +77,7 @@ void CreatureRagdoll::Start(PhysicsWorld& physics, const CreatureSkin& skin, con
     for (size_t b = 0; b < count; ++b)
     {
         const SkinBone& bone = skin.bones[b];
-        // The jaw hangs off the skull; everything else falls as a piece of its own.
+        // The jaw hangs off the skull
         if (bone.kind == BoneKind::Jaw)
         {
             m_carrier[b] = bone.parent;
@@ -94,8 +92,7 @@ void CreatureRagdoll::Start(PhysicsWorld& physics, const CreatureSkin& skin, con
         Transform transform;
         transform.position = glm::vec3(frame * glm::vec4(0.0f, halfLength, 0.0f, 1.0f));
         transform.rotation = glm::quat_cast(glm::mat3(frame));
-        // Lighter than water: the capsules are fatter than the limbs they stand for, and a body that
-        // weighs what its capsules would lands like a sack of cement.
+        // Lighter than water
         const BodyHandle body = physics.CreateCapsule(halfHeight, radius, transform, BodyMotion::Dynamic, 450.0f,
                                                       PhysicsLayer::Ragdoll);
         if (!body.IsValid())
@@ -107,7 +104,7 @@ void CreatureRagdoll::Start(PhysicsWorld& physics, const CreatureSkin& skin, con
         m_parts.push_back({static_cast<int>(b), body, halfLength});
     }
 
-    // Joined to their parents where they meet.
+    // Joined to their parents where they meet
     for (const Part& part : m_parts)
     {
         const SkinBone& bone = skin.bones[static_cast<size_t>(part.bone)];
@@ -231,7 +228,7 @@ void CreatureRagdoll::Float(PhysicsWorld& physics, const std::function<float(con
         {
             continue;
         }
-        // How far under: fully buoyed a hand's breadth down, less towards the surface -- so it settles there, half out.
+        // How far under
         const float under = std::clamp((surface - at.y) / 0.25f, 0.0f, 1.0f);
         glm::vec3 velocity = physics.GetLinearVelocity(part.body);
         velocity.y += (sinks ? 9.81f * 0.6f : 9.81f * 1.3f) * under * dt;

@@ -1,5 +1,4 @@
-// The campaign as the game plays it: choosing or beginning one on the title, the host keeping it and saving it, and
-// everybody else being sent it. What a campaign is, is Game/Campaign.
+// The campaign as the game plays it
 
 #include "Game/PredationGame.h"
 #include "Game/OverlayLayer.h"
@@ -21,17 +20,14 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// The game sends what everybody else has of the campaign this long after it last changed, so a burst of changes is
-// one sending.
+// The game sends what everybody else has of the campaign this long after it last changed
 constexpr float kCampaignSendDelay = 0.25f;
-// And keeps the clock in step this often in between, which is all that changes on its own.
+// Keeps the clock in step this often in between
 constexpr float kCampaignClockEvery = 10.0f;
 
-// test_site's kinds of place: what each word asks for.
+// test_site's kinds of place
 const char* TestSiteKindName(SitePlan::SiteKind kind)
 {
     switch (kind)
@@ -85,9 +81,7 @@ std::string TestSiteKinds()
     return all;
 }
 
-// The seed of a site of that kind, from `base` on: a kind of place keeps the seed's own layout (its low bits) and sets its kind
-// (the top ones); what it is for, or something it has (a cave, a half-fallen building, a basement), is looked for in the seeds
-// after it. "any": the seed as given, or a kind picked at random.
+// The seed of a site of that kind, from `base` on
 std::optional<uint16_t> TestSiteSeed(const std::string& word, uint16_t base, bool seedGiven)
 {
     if (word == "any")
@@ -122,7 +116,7 @@ std::optional<uint16_t> TestSiteSeed(const std::string& word, uint16_t base, boo
     }
     if (word == "cave" || word == "ruin" || word == "bunker")
     {
-        // (A few hundred plans at most: the planning alone, nothing built.)
+        // A few hundred plans at most
         for (uint32_t step = 0; step < 400u; ++step)
         {
             const uint16_t seed = SitePlan::SeedFor(static_cast<uint16_t>((base + step) & 0x1FFFu), SitePlan::SiteKind::Facility);
@@ -176,7 +170,7 @@ uint64_t FreshSeed()
     const uint64_t high = static_cast<uint64_t>(device()) << 32;
     const uint64_t low = static_cast<uint64_t>(device());
     const uint64_t time = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    // Kept to a number a person can read out and type: nine digits.
+    // Kept to a number a person can read out and type
     return (MixSeed(high | low, time) % 900000000ull) + 100000000ull;
 }
 
@@ -223,7 +217,6 @@ bool PredationGame::BeginCampaign(const std::string& name, uint64_t seed, std::s
     const std::string title = name.empty() ? std::string("Campaign") : name;
     m_universe.Reset(seed, &m_universeData);
     m_campaign = CampaignState::Begin(title, seed, m_universe);
-    // (In their suits from the start: the work clothes under them are for the tutorial -- you, 2026-12-14.)
     m_workClothes = false;
     if (m_universe.System(m_universe.Home()) == nullptr)
     {
@@ -233,7 +226,7 @@ bool PredationGame::BeginCampaign(const std::string& name, uint64_t seed, std::s
     m_campaignFolder = m_campaignStore->NewFolder(title);
     m_campaignOpen = true;
     m_campaignDirty = true;
-    // On disk at once, so it is in the list even if the game goes no further.
+    // On disk at once
     m_campaignStore->Save(m_campaignFolder, m_campaign, false);
     m_campaignSlotsRead = false;
     PRED_LOG_INFO(Gameplay, "Campaign '{}' begun in {} from seed {}", title, m_campaignFolder, seed);
@@ -313,7 +306,7 @@ void PredationGame::HoldSiteWeather(const std::string& kind, float amount)
         place->SetLook(look);
     }
     m_weatherHeld = true;
-    // The ground as wet or snowed on as that weather would leave it, at once.
+    // The ground as wet or snowed on as that weather would leave it, at once
     m_surfaceWeatherSite = 0;
     SendSiteWeather();
 }
@@ -389,7 +382,7 @@ void PredationGame::ApplyCampaignDocument(const std::string& text)
     }
     m_campaign = std::move(state);
     m_campaignOpen = true;
-    // (And should the site have been made before it came, without it -- not the world it is on -- it is made again, now, as it is.)
+    // Should the site have been made before it came, without it
     if (first && m_sessionMode == SessionMode::Client && m_map == MapChoice::Facility && m_facility.Built() &&
         SiteLookHere().biome != m_facility.GetLook().biome)
     {
@@ -397,8 +390,7 @@ void PredationGame::ApplyCampaignDocument(const std::string& text)
         const uint16_t seed = static_cast<uint16_t>(m_facility.Seed());
         ChangeFacility(seed);
     }
-    // Joining while the ship stands at an outpost: the host has put this player outside by the stair (ShipArrival), but which
-    // way to face was chosen before the campaign came, not knowing the ship was landed -- turned now to face the ship.
+    // Joining while the ship stands at an outpost
     if (first && m_screen == Screen::Playing && m_map == MapChoice::Ship && ShipLanded())
     {
         m_lookYaw = KestrelStation::SpawnYaw();
@@ -429,7 +421,7 @@ void PredationGame::UpdateCampaign(float dt)
     {
         return;
     }
-    // Every machine keeps the clock going -- the planets turn by it -- and the host's is the one that counts.
+    // Every machine keeps the clock going
     m_campaign.clock += WorldSeconds(dt);
     m_campaign.played += WorldSeconds(dt);
     if (m_sessionMode == SessionMode::Client)
@@ -550,7 +542,7 @@ void PredationGame::RegisterCampaignCommands()
                             [this](const std::vector<std::string>& args)
                             {
                                 Console& out = m_app->GetConsole();
-                                // In the log as well, so a run without a window can be read.
+                                // In the log as well
                                 const auto say = [&out](const std::string& line)
                                 {
                                     out.Print(line);
@@ -561,7 +553,7 @@ void PredationGame::RegisterCampaignCommands()
                                 uint64_t systemId = m_campaignOpen ? m_campaign.system : 0;
                                 if (args.size() >= 2 && args[1] == "home")
                                 {
-                                    systemId = 0; // (this universe's home system)
+                                    systemId = 0; // This universe's home system
                                 }
                                 else if (args.size() >= 2)
                                 {
@@ -617,16 +609,14 @@ void PredationGame::RegisterCampaignCommands()
                                 m_campaign.credits = std::stoll(args[1]);
                                 CampaignChanged();
                             });
-    // Another world's outpost round the ship where it stands, for looking at without crossing to it: outpost_preview <seed>, or
-    // with no seed back to the one that is really there.
+    // Another world's outpost round the ship where it stands
     console.RegisterCommand("outpost_preview", "Show the outpost planned from a seed round the landed ship: outpost_preview [seed] [owner]",
                             [this](const std::vector<std::string>& args)
                             {
                                 m_outpostPreview = args.size() >= 2 ? static_cast<uint32_t>(std::stoul(args[1])) : 0u;
                                 m_outpostPreviewOwner = args.size() >= 3 ? args[2] : std::string();
                             });
-    // The site test commands change only the site this machine builds: in a game with others theirs would not match it, so
-    // they are for a game on your own.
+    // The site test commands change only the site this machine builds
     const auto soloOnly = [this]
     {
         if (m_sessionMode != SessionMode::Offline)
@@ -732,7 +722,7 @@ void PredationGame::RegisterCampaignCommands()
                                     m_app->GetConsole().Print(std::string("The next site's first building with a basement ") + (m_siteFloodPreview ? "flooded." : "as it comes."));
                                 }
                             });
-    // Straight to a new site of any kind, from anywhere (the title screen too): no world to find first.
+    // Straight to a new site of any kind, from anywhere (the title screen too)
     console.RegisterCommand(
         "test_site",
         "Go straight to a new site of any kind, no world needed: test_site <biome> [flat|rolling|mountainous|canyons|cratered|dunes|islands|icesheet|glacial|lavaplain|karst|highlands|mesas|pillars|crystalfields|any] "
@@ -752,8 +742,8 @@ void PredationGame::RegisterCampaignCommands()
                 m_app->GetConsole().PrintError("Usage: test_site <biome> [ground] [water] [kind] [seed]. Biomes: " + biomes);
                 return;
             }
-            m_siteHour = -1.0f; // (a new site: its own sky as it is made)
-            // (Played together, the host's to make -- and everybody's: its choices go to the others before the site does, ChangeFacility.)
+            m_siteHour = -1.0f; // A new site
+            // Played together, the host's to make
             if (m_sessionMode == SessionMode::Client)
             {
                 m_app->GetConsole().PrintError("A test site is the host's to make: everybody goes to it together.");
@@ -762,13 +752,11 @@ void PredationGame::RegisterCampaignCommands()
             m_siteBiomePreview = args[1];
             m_siteTerrainPreview = args.size() >= 3 && args[2] != "any" ? args[2] : std::string();
             m_siteWaterPreview = args.size() >= 4 && args[3] != "any" ? args[3] : std::string();
-            // What kind of place (its fourth word, if not a number): a kind, what it is for, or something it has; a number there
-            // is the seed, as before there was a kind to give.
+            // What kind of place
             const auto numeric = [](const std::string& word) { return !word.empty() && word.find_first_not_of("0123456789") == std::string::npos; };
             const bool kindGiven = args.size() >= 5 && !numeric(args[4]);
             const std::string kind = kindGiven ? args[4] : std::string("any");
             const size_t seedAt = kindGiven ? 5 : 4;
-            // A new site each time unless a seed is given, so the same command again shows another.
             const bool seedGiven = args.size() > seedAt;
             const auto base = static_cast<uint16_t>(seedGiven ? std::clamp(std::atoi(args[seedAt].c_str()), 1, 65535)
                                                               : 1 + ClockDraw() % 65535);
@@ -784,8 +772,7 @@ void PredationGame::RegisterCampaignCommands()
                 StopSession();
                 EnterWorld();
             }
-            // With no campaign open, a world to stand on all the same -- its sun, its sky and its weather, its clock -- kept
-            // in memory only (no folder: nothing is saved, nothing left in the list), and the site at midday on it.
+            // With no campaign open, a world to stand on all the same
             const bool scratch = !m_campaignOpen;
             if (scratch)
             {
@@ -801,7 +788,6 @@ void PredationGame::RegisterCampaignCommands()
             {
                 m_app->GetConsole().Execute("day_hour 11");
             }
-            // What was made, and how to get to what it has.
             const SitePlan& plan = m_facility.Plan();
             const SitePlan::SiteKind siteKind = SitePlan::KindOf(seed);
             int ruins = 0;
@@ -840,8 +826,7 @@ void PredationGame::RegisterCampaignCommands()
                                       ". site_weather and day_hour set the weather and the time; test_site again for another.");
             PRED_LOG_INFO(Gameplay, "test_site: seed {} {} {}; {}", seed, TestSiteKindName(siteKind), SitePlan::TypeName(siteType), has);
         });
-    // Where you are, as test_site would make it again: its seed, its world's biome, ground and water, and the line to type -- so a
-    // site with something wrong in it can be passed on and gone straight back to.
+    // Where you are, as test_site would make it again
     console.RegisterCommand(
         "site_seed", "The site you are on: its seed, biome, ground and water, and the test_site line that makes it again",
         [this](const std::vector<std::string>&)
@@ -875,7 +860,6 @@ void PredationGame::RegisterCampaignCommands()
             m_app->GetConsole().Print("Made again by: " + line);
             PRED_LOG_INFO(Gameplay, "site_seed: {}", line);
         });
-    // What each of them can be, offered under the console's input as it is typed.
     {
         const auto biomes = [this]
         {
@@ -918,7 +902,7 @@ void PredationGame::RegisterCampaignCommands()
         console.SetCompleter("day_hour", [](size_t argument)
                              { return argument == 1 ? std::vector<std::string>{"6", "9", "12", "15", "18", "21", "0"} : std::vector<std::string>{}; });
     }
-    // (Played together, the host's to set and everybody's to see: asked from a client, the host does it.)
+    // Played together, the host's to set and everybody's to see
     console.RegisterCommand("site_weather", "What falls at the site, or round the outpost, you are at, to see it (played together, for everybody): site_weather <none|snow|rain|dust|ash> [amount 0-1]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -960,7 +944,7 @@ void PredationGame::RegisterCampaignCommands()
                                 const glm::vec3 ahead = glm::normalize(glm::vec3(std::sin(m_lookYaw), 0.0f, -std::cos(m_lookYaw)));
                                 for (int i = 0; i < steps; ++i)
                                 {
-                                    // (The furthest first and so the oldest: the way they would be, walked towards the eye.)
+                                    // The furthest first and so the oldest
                                     AddRipple(m_renderEye + ahead * (1.5f + 0.6f * static_cast<float>(steps - i)), 0.7f,
                                               -0.3f * static_cast<float>(steps - i));
                                 }
@@ -1047,8 +1031,7 @@ void PredationGame::RegisterCampaignCommands()
                                 const StarSystem* system = CurrentSystem();
                                 const Body* body = system != nullptr && m_campaignOpen ? system->Find(m_campaign.body) : nullptr;
                                 const int region = m_campaign.travel.region;
-                                // A site that is not a place on a world (test_site, facility): its own sky, set to that hour (you, 2026-11-16:
-                                // it did nothing there).
+                                // A site that is not a place on a world (test_site, facility)
                                 if (body == nullptr || region < 0 || region >= static_cast<int>(body->regions.size()))
                                 {
                                     m_siteHour = wanted;
@@ -1058,9 +1041,6 @@ void PredationGame::RegisterCampaignCommands()
                                 const float now = LocalHour(*system, *body, region);
                                 const float ahead = std::fmod(wanted - now + 48.0f, 24.0f);
                                 m_campaign.clock += static_cast<double>(body->day) * static_cast<double>(ahead / 24.0f);
-                                // Far enough towards a pole on a tilted world, there are times of the year the sun never rises (or never sets):
-                                // the hour is right but the day is not there. Wanting daylight then, on through the year, a day at a time, to the
-                                // first day the sun is up at that hour -- and said so.
                                 const glm::vec3 up = AreaOnGlobe(body->regions[static_cast<size_t>(region)]);
                                 const auto sunHeight = [&] { return glm::dot(up, SunOverBody(*system, *body)); };
                                 const bool daytime = wanted > 7.0f && wanted < 17.0f;
@@ -1167,14 +1147,14 @@ void PredationGame::RegisterCampaignCommands()
                                     AskCampaign(CampaignAction::SetCourse, std::atoi(args[1].c_str()), args.size() >= 3 ? std::atoi(args[2].c_str()) : -1);
                                 }
                             });
-    // Most of the way there at once, for trying arriving: travel_skip.
+    // Most of the way there at once, for trying arriving
     console.RegisterCommand("travel_skip", "Under way, put the ship almost at its destination (the host)",
                             [this](const std::vector<std::string>&)
                             {
                                 const StarSystem* system = CurrentSystem();
                                 if (system != nullptr && IsAuthority() && m_campaign.travel.interstellar)
                                 {
-                                    // A crossing: all but the last few seconds of it.
+                                    // A crossing
                                     m_campaign.travel.departed = m_campaign.clock - std::max(m_campaign.travel.duration - 3.0f, 0.0f);
                                     return;
                                 }
@@ -1197,7 +1177,7 @@ void PredationGame::RegisterCampaignCommands()
                                     return;
                                 }
                                 const Body* target = system != nullptr ? system->Find(m_campaign.travel.target) : nullptr;
-                                // Or going round the orbit to be over a site: over it now.
+                                // Or going round the orbit to be over a site
                                 if (IsAuthority() && !m_campaign.travel.underway && Travel::SecondsToOver(m_campaign) > 0.0f)
                                 {
                                     m_campaign.travel.overSince = m_campaign.clock - static_cast<double>(m_campaign.travel.overSeconds);
@@ -1208,14 +1188,13 @@ void PredationGame::RegisterCampaignCommands()
                                     m_app->GetConsole().PrintError("Only on the host, under way to somewhere");
                                     return;
                                 }
-                                // At the orbit's height on the side it is coming from: the next step takes it into orbit there.
                                 const glm::dvec3 there = system->PositionD(target->index, m_campaign.clock);
                                 glm::vec3 out = glm::vec3(m_campaign.travel.position - there);
                                 out = glm::length(out) > 1.0e-12f ? glm::normalize(out) : glm::vec3(1.0f, 0.0f, 0.0f);
                                 m_campaign.travel.position = there + glm::dvec3(out * Travel::OrbitRadius(*target));
                                 m_campaign.travel.from = -1;
                             });
-    // The ship's upgrades, as if bought: upgrade <category> <tier>, or on its own what it has.
+    // The ship's upgrades
     console.RegisterCommand("upgrade", "Set one of the ship's upgrades to a tier (the host): upgrade <travel|sensors|...> <tier>; on its own, list them",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1240,7 +1219,7 @@ void PredationGame::RegisterCampaignCommands()
                                 m_campaign.upgrades[args[1]] = std::clamp(std::atoi(args[2].c_str()), 0, 12);
                                 CampaignChanged();
                             });
-    // A campaign to try things in, without the title: campaign_new [name] [seed].
+    // A campaign to try things in, without the title
     console.RegisterCommand("suit", "Your suit on, or off into work clothes; its air, tear, warmth and dose set: suit on|off, suit <air> <breach> <warmth> <dose>; how it stands",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1291,10 +1270,9 @@ void PredationGame::RegisterCampaignCommands()
                                     m_app->GetConsole().PrintError(error);
                                     return;
                                 }
-                                // (Suited up already: a test's, to get on with.)
+                                // Suited up already
                                 PutSuitOn(true);
-                                // And into it, from the title: not left there for the title's Solo to carry on another -- the most recent, somebody's
-                                // own -- in its place.
+                                // Into it, from the title
                                 if (m_screen == Screen::Title)
                                 {
                                     m_titleMode = TitleMode::Solo;

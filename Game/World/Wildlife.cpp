@@ -14,12 +14,10 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr int kSides = 8;
-// The fish drawn at most at once, round the eye; the rest of the mesh's room kept folded away to nothing.
+// The fish drawn at most at once, round the eye
 constexpr int kMostFish = 240;
 constexpr float kFishCell = 16.0f;
 
@@ -48,7 +46,7 @@ void Vertex(MeshData& mesh, const glm::vec3& at, const glm::vec3& normal, const 
     mesh.vertices.push_back(vertex);
 }
 
-// A flat piece seen from both sides (a wing, a tail, a fin): its triangles twice, once each way, each with its own normal.
+// A flat piece seen from both sides
 void TwoSided(MeshData& mesh, const std::vector<glm::vec3>& points, const glm::vec3& colour, const glm::vec3& under)
 {
     glm::vec3 normal{0.0f, 1.0f, 0.0f};
@@ -78,8 +76,7 @@ void TwoSided(MeshData& mesh, const std::vector<glm::vec3>& points, const glm::v
     }
 }
 
-// A body round a line down -z (its nose at the front): rings at `stations` (z, half width, half height, sideways offset), a point at
-// each end; its back `dark`, its belly `light`, between them by which way each part faces.
+// A body round a line down -z
 void Body(MeshData& mesh, const std::vector<glm::vec4>& stations, const std::vector<float>& sideways, const glm::vec3& dark,
           const glm::vec3& light)
 {
@@ -108,7 +105,7 @@ void Body(MeshData& mesh, const std::vector<glm::vec4>& stations, const std::vec
             mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
         }
     }
-    // Its ends closed: a cap at each.
+    // Its ends closed
     for (int end = 0; end < 2; ++end)
     {
         const size_t r = end == 0 ? 0 : rings - 1;
@@ -132,8 +129,7 @@ void Body(MeshData& mesh, const std::vector<glm::vec4>& stations, const std::vec
     }
 }
 
-// A bird, `span` across its wings, forward down -z: its body and head, a short tail, and two wings each in two parts -- the inner
-// raised by `flap` at the shoulder, the outer by half as much again at the elbow (radians, up positive), drawn in by `fold`.
+// A bird, `span` across its wings, forward down -z
 MeshData Bird(float span, float flap, float fold, bool broad, const glm::vec3& dark, const glm::vec3& light)
 {
     MeshData mesh;
@@ -147,7 +143,7 @@ MeshData Bird(float span, float flap, float fold, bool broad, const glm::vec3& d
           {-0.4f * L, r * 0.55f, r * 0.6f, r * 0.35f},
           {-0.52f * L, r * 0.12f, r * 0.12f, r * 0.3f}},
          std::vector<float>(6, 0.0f), dark, light);
-    // Its tail, fanned behind it.
+    // Its tail, fanned behind it
     TwoSided(mesh, {{0.0f, r * 0.2f, 0.45f * L}, {-r * 1.3f, r * 0.15f, 0.85f * L}, {r * 1.3f, r * 0.15f, 0.85f * L}}, dark, light);
     const float chord = broad ? 0.26f : 0.18f;
     for (const float side : {-1.0f, 1.0f})
@@ -168,7 +164,7 @@ MeshData Bird(float span, float flap, float fold, bool broad, const glm::vec3& d
     return mesh;
 }
 
-// A fish, `length` long, forward down -z, its body bent by `wag` (a wave down it, more towards its tail) and its tail fin with it.
+// A fish, `length` long, forward down -z, its body bent by `wag` and its tail fin with it
 MeshData Fish(float length, float wag, const glm::vec3& dark, const glm::vec3& light)
 {
     MeshData mesh;
@@ -195,7 +191,7 @@ MeshData Fish(float length, float wag, const glm::vec3& dark, const glm::vec3& l
     return mesh;
 }
 
-// Each bird's shape has as many vertices however it is posed: placed into the shared mesh's room for it.
+// Each bird's shape has as many vertices however it is posed
 void Place(std::vector<MeshVertex>& out, size_t at, const MeshData& shape, const glm::mat4& placed, AABB& bounds)
 {
     const glm::mat3 turn(placed);
@@ -228,7 +224,6 @@ void Wildlife::Build(Scene& scene, MeshLibrary& meshes, const Setup& setup)
     const float chance = !setup.air ? 0.0f
                          : b == "jungle" || b == "oceanic" ? 0.9f
                          : b == "temperate" ? 0.85f
-                         // (None over a frozen world: nothing for a bird to live on out on the ice, and birds there looked wrong: FIX 780.)
                          : b == "rocky" ? 0.5f
                          : b == "desert" ? 0.4f
                          : b == "toxic" ? 0.25f
@@ -240,7 +235,7 @@ void Wildlife::Build(Scene& scene, MeshLibrary& meshes, const Setup& setup)
         {
             Flock flock;
             const float pick = random.Unit();
-            // Gulls over the sea and the shore; dark birds and small ones over the land; a hawk high over open country.
+            // Gulls over the sea and the shore
             if (setup.water && (b == "oceanic" || pick < 0.35f))
             {
                 flock.kind = Kind::Gull;
@@ -328,7 +323,7 @@ void Wildlife::Build(Scene& scene, MeshLibrary& meshes, const Setup& setup)
         {
             renderer->castsShadow = false;
             renderer->farVisible = true;
-            // (Spread over the whole site, its box's middle anywhere -- in a building, say, whose rooms are left out from outside.)
+            // Spread over the whole site, its box's middle anywhere
             renderer->ignoresHiddenRegions = true;
         }
     }
@@ -417,7 +412,7 @@ void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt,
 {
     (void)scene;
     const float t = static_cast<float>(std::fmod(clock, 100000.0));
-    // The birds: out by day and not in a storm -- in their roosts then.
+    // The birds: out by day and not in a storm
     if (m_birdMesh.IsValid())
     {
         const bool out = daylight > 0.15f && storm < 0.6f;
@@ -427,7 +422,7 @@ void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt,
         m_centres.clear();
         for (Flock& flock : m_flocks)
         {
-            // A shot near them: up and away, all at once, coming back over the next half a minute.
+            // A shot near them
             for (const glm::vec3& shot : shots)
             {
                 const glm::vec3 centre{flock.home.x, shot.y, flock.home.y};
@@ -440,12 +435,12 @@ void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt,
                 }
             }
             flock.scare = std::max(flock.scare - dt / 30.0f, 0.0f);
-            // (Flying off over a few seconds, the way turning as it goes; coming back slower still.)
+            // Flying off over a few seconds, the way turning as it goes
             const float wanted = glm::smoothstep(0.0f, 0.6f, flock.scare);
             flock.fled += (wanted - flock.fled) * (1.0f - std::exp(-dt * (wanted > flock.fled ? 0.7f : 0.2f)));
             flock.fledWay = glm::normalize(glm::mix(flock.fledWay, flock.away, 1.0f - std::exp(-dt * 1.2f)) + glm::vec3(1e-5f, 0.0f, 0.0f));
             const float scared = flock.fled;
-            // Round its own circle, drifting about the site, a little up and down.
+            // Round its own circle, drifting about the site, a little up and down
             const float turnRate = flock.speed / flock.radius * (flock.phase < 0.0f ? -1.0f : 1.0f);
             const glm::vec2 drift = flock.home + glm::vec2(std::sin(t * 0.004f + flock.phase), std::cos(t * 0.003f + flock.phase * 1.7f)) * (m_setup.size * 0.25f);
             const auto centreAt = [&](float when)
@@ -468,8 +463,7 @@ void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt,
                 const glm::vec3 wander{std::sin(t * 0.3f + i * 1.3f), 0.5f * std::sin(t * 0.4f + i * 2.1f), std::cos(t * 0.35f + i * 0.7f)};
                 const glm::vec3 offset = (flock.offsets[k] + wander * 0.3f) * (flock.spread * (1.0f + 1.5f * scared));
                 const glm::vec3 position = centre + facing * offset;
-                // Its wings: gulls and hawks gliding as much as beating, crows beating steadily, small birds in quick bursts; all of them
-                // beating hard when put up.
+                // Its wings: gulls and hawks gliding as much as beating
                 float flap = 0.0f;
                 float fold = 0.0f;
                 const float beat = flock.beats[k];
@@ -492,7 +486,7 @@ void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt,
                     flap = 0.14f + 0.04f * std::sin(t * 0.8f + beat) + scared * 0.5f * std::sin(t * 5.0f + beat);
                     break;
                 }
-                // (Banked into its turn.)
+                // Banked into its turn
                 const glm::quat bank = glm::angleAxis(-0.35f * (turnRate > 0.0f ? 1.0f : -1.0f), glm::vec3(0.0f, 0.0f, -1.0f));
                 const glm::mat4 placed = glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(facing * bank);
                 const MeshData shape = Bird(flock.wingspan, flap, fold, flock.kind == Kind::Hawk, flock.dark, flock.light);
@@ -510,8 +504,6 @@ void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt,
         }
         meshes.UpdateDynamic(m_birdMesh, m_birdVertices, bounds);
     }
-    // The fish: schools in the water round the eye, a school to some cells of a grid there, each circling its own spot, turning
-    // together; each fish sent off a little way from somebody swimming at it.
     if (m_fishMesh.IsValid())
     {
         AABB bounds;
@@ -552,7 +544,7 @@ void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt,
                         glm::vec3 position = home + glm::vec3(std::cos(angle) * lane, 0.8f * (Hash(cell.x, cell.y, cell.z, own + 2u) - 0.5f) + 0.2f * std::sin(t * 0.6f + static_cast<float>(f)),
                                                               std::sin(angle) * lane);
                         glm::vec3 way = glm::normalize(glm::vec3(-std::sin(angle), 0.0f, std::cos(angle)) * (speed > 0.0f ? 1.0f : -1.0f));
-                        // (Off from somebody close: pushed away, turned away, quicker.)
+                        // Off from somebody close
                         const glm::vec3 fromEye = position - eye;
                         const float near = glm::length(fromEye);
                         float quick = 1.0f;
@@ -567,7 +559,7 @@ void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt,
                         {
                             continue;
                         }
-                        // (Smaller towards the edge of where they are drawn, to nothing at it: they popped in and out there.)
+                        // Smaller towards the edge of where they are drawn, to nothing at it
                         const float shown = 1.0f - glm::smoothstep(kFishCell * 1.8f, kFishCell * 2.5f, out);
                         if (shown <= 0.02f)
                         {
@@ -583,7 +575,7 @@ void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt,
                 }
             }
         }
-        // The rest of its room folded away out of sight, under the eye.
+        // The rest of its room folded away out of sight, under the eye
         Hide(m_fishVertices, at, m_fishVertices.size() - at, eye + glm::vec3(0.0f, -500.0f, 0.0f));
         bounds.Expand(eye);
         meshes.UpdateDynamic(m_fishMesh, m_fishVertices, bounds);

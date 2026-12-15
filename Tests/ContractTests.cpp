@@ -13,7 +13,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-
 #include <algorithm>
 #include <filesystem>
 #include <limits>
@@ -21,12 +20,8 @@
 
 using namespace pred;
 
-// Phase 4: contracts offered at the ship's terminal, taken on and paid; the debrief; the terminal's screen; and the orbit scan's
-// categories and reads.
-
 namespace
 {
-
 const UniverseData& Data()
 {
     static UniverseData data = []
@@ -73,7 +68,7 @@ TEST_CASE("The set contracts are areas of the home system, each with a mission; 
     universe.Reset(7, &Data());
     const StarSystem* home = universe.System(universe.Home());
     REQUIRE(home != nullptr);
-    // (The home system is the same in every campaign, so the set ones are too.)
+    // The home system is the same in every campaign
     Universe other;
     other.Reset(1234, &Data());
     const StarSystem* otherHome = other.System(other.Home());
@@ -91,7 +86,7 @@ TEST_CASE("The set contracts are areas of the home system, each with a mission; 
                     if (region.designation == set.area)
                     {
                         ++found;
-                        // Somewhere with work: not an outpost, not a wreck.
+                        // Somewhere with work
                         CHECK(region.kind != "hub");
                         CHECK(region.kind != "wreck");
                         CHECK(body.Landable());
@@ -107,10 +102,10 @@ TEST_CASE("The set contracts are areas of the home system, each with a mission; 
         INFO(kind);
         CHECK_FALSE(rules.Wanted(kind).empty());
         CHECK(rules.Reward(kind, 0.0f) > 0);
-        // Further out pays more, to the nearest ten.
+        // Further out pays more, to the nearest ten
         CHECK(rules.Reward(kind, 20.0f) > rules.Reward(kind, 0.0f));
         CHECK(rules.Reward(kind, 13.0f) % 10 == 0);
-        CHECK(rules.Reward(kind, 0.0f, 5) > rules.Reward(kind, 0.0f, 1)); // (and the harder it looks)
+        CHECK(rules.Reward(kind, 0.0f, 5) > rules.Reward(kind, 0.0f, 1)); // And the harder it looks
         const std::string note = rules.LeadNote(kind, "SURVEY SITE 02", "LV-789");
         CHECK(note.find("SURVEY SITE 02") != std::string::npos);
         CHECK(note.find("{place}") == std::string::npos);
@@ -129,15 +124,15 @@ TEST_CASE("A contract is offered, taken on, and paid once its area's mission is 
     CHECK(Contracts::Offered(campaign) == 1);
     CHECK(Contracts::OpenAt(campaign, 5, 2, 1) != nullptr);
     CHECK(Contracts::OpenAt(campaign, 5, 2, 0) == nullptr);
-    // Taken on once; not twice.
+    // Taken on once
     CHECK(Contracts::Accept(campaign, id, ShippedRules()));
     CHECK_FALSE(Contracts::Accept(campaign, id, ShippedRules()));
     CHECK_FALSE(Contracts::Accept(campaign, 999, ShippedRules()));
     CHECK(Contracts::Offered(campaign) == 0);
-    // Coming back from somewhere else pays nothing.
+    // Coming back from somewhere else pays nothing
     CHECK(Contracts::Complete(campaign, 5, 2, 0) == nullptr);
     CHECK(campaign.credits == 100);
-    // From its area, done: paid, and the set ones on to the next.
+    // From its area, done
     campaign.clock = 90.0;
     const CampaignState::Contract* done = Contracts::Complete(campaign, 5, 2, 1);
     REQUIRE(done != nullptr);
@@ -145,10 +140,10 @@ TEST_CASE("A contract is offered, taken on, and paid once its area's mission is 
     CHECK(done->done == 90.0);
     CHECK(campaign.credits == 350);
     CHECK(campaign.setContractsDone == 1);
-    // Not paid twice.
+    // Not paid twice
     CHECK(Contracts::Complete(campaign, 5, 2, 1) == nullptr);
     CHECK(campaign.credits == 350);
-    // One only offered is paid too, the work being done; one taken on comes before one only offered at the same area.
+    // One only offered is paid too, the work being done
     Contracts::Offer(campaign, 5, 3, 0, "signal", 500, -1);
     const uint32_t taken = Contracts::Offer(campaign, 5, 3, 0, "signal", 600, -1).id;
     REQUIRE(Contracts::Accept(campaign, taken, ShippedRules()));
@@ -169,13 +164,13 @@ TEST_CASE("The first set contracts are taken on one at a time; then others besid
         const uint32_t id = Contracts::Offer(campaign, 5, 1, i, "survey", 100, i).id;
         const uint32_t other = Contracts::Offer(campaign, 5, 2, i, "survey", 100, -1).id;
         REQUIRE(Contracts::Accept(campaign, id, rules));
-        // (The first few come alone; with the board open, one beside it.)
+        // The first few come alone
         CHECK(Contracts::BoardOpen(campaign, rules) == (i >= rules.setAlone));
         if (i < rules.setAlone)
         {
             CHECK_FALSE(Contracts::Accept(campaign, other, rules));
         }
-        // (A set one is not given up: it would only be offered again.)
+        // A set one is not given up
         CHECK_FALSE(Contracts::GiveUp(campaign, id));
         REQUIRE(Contracts::Complete(campaign, 5, 1, i) != nullptr);
     }
@@ -193,7 +188,6 @@ TEST_CASE("The first set contracts are taken on one at a time; then others besid
     CHECK(Contracts::GiveUp(campaign, taken.front()));
     CHECK(Contracts::Taken(campaign) == rules.maxTaken - 1);
     CHECK(Contracts::Accept(campaign, next, rules));
-    // Each a step up in pay from the last, and all of them together enough for a few of the first refits.
     for (size_t i = 1; i < rules.set.size(); ++i)
     {
         CHECK(rules.set[i].reward > rules.set[i - 1].reward);
@@ -243,7 +237,7 @@ TEST_CASE("Contracts and the debrief are saved and read back as they were", "[co
     CHECK(read.debrief.aboard == 0b0011);
     CHECK(read.debrief.paid == 250);
     CHECK(read.debrief.entries == std::vector<uint32_t>{3, 4, 9});
-    // (Nothing of it left over as a key it does not know.)
+    // Nothing of it left over as a key it does not know
     CHECK(read.extra.empty());
 }
 
@@ -260,34 +254,33 @@ TEST_CASE("The ship's terminal: its tabs, its rows and its buttons answer clicks
     ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
     ShipTerminal::View view;
     terminal.Draw(canvas, campaign, view, TestWords());
-    // The tabs along the top, a page each.
+    // The tabs along the top, a page each
     for (int page = 0; page < 7; ++page)
     {
         const ShipTerminal::Press press = terminal.Hit(16 + page * 142 + 68, 64);
         CHECK(press.kind == ShipTerminal::Press::Kind::Page);
         CHECK(press.value == page);
     }
-    // The list: a row picked by a click on it; more than fit, and the wheel goes down them.
+    // The list: a row picked by a click on it
     const ShipTerminal::Press row = terminal.Hit(150, 102 + 2 * 54 + 20);
     CHECK(row.kind == ShipTerminal::Press::Kind::Select);
     CHECK(row.value == 2);
-    // The picked one, on offer: taking it on, its id.
+    // The picked one, on offer
     const ShipTerminal::Press take = terminal.Hit(700, ShipTerminal::kHigh - 44);
     CHECK(take.kind == ShipTerminal::Press::Kind::Accept);
     CHECK(campaign.FindContract(static_cast<uint32_t>(take.value)) != nullptr);
-    // Nothing where nothing is.
     CHECK(terminal.Hit(5, 5).kind == ShipTerminal::Press::Kind::None);
-    // A view past its rows is brought back inside them.
+    // A view past its rows is brought back inside them
     view.selected = 40;
     view.scroll = 40;
     const ShipTerminal::View kept = ShipTerminal{}.Clamped(campaign, view);
     CHECK(kept.selected == 11);
     CHECK(kept.scroll == 12 - ShipTerminal::kRows);
-    // The findings page: its one finding -- intel, with no course to plot to it (FIX 730).
+    // The findings page
     view = {ShipTerminal::Page::Leads, 0, 0};
     terminal.Draw(canvas, campaign, view, TestWords());
     CHECK(terminal.Hit(700, ShipTerminal::kHigh - 44).kind == ShipTerminal::Press::Kind::None);
-    // The debrief draws with nothing yet, and with one.
+    // The debrief draws with nothing yet, and with one
     view = {ShipTerminal::Page::Debrief, 0, 0};
     terminal.Draw(canvas, campaign, view, TestWords());
     campaign.debrief.any = true;
@@ -295,7 +288,7 @@ TEST_CASE("The ship's terminal: its tabs, its rows and its buttons answer clicks
     campaign.debrief.aboard = 0b01;
     terminal.Draw(canvas, campaign, view, TestWords());
     CHECK(terminal.Hit(700, ShipTerminal::kHigh - 44).kind == ShipTerminal::Press::Kind::None);
-    // One finished is off the board (you, 2026-12-14); those taken on come first.
+    // One finished is off the board
     const uint32_t last = campaign.contracts.front().id;
     REQUIRE(Contracts::Accept(campaign, last, ShippedRules()));
     CHECK(ShipTerminal::ContractRows(campaign).front()->id == last);
@@ -352,7 +345,7 @@ TEST_CASE("A place's hazard class rises with the work, the signs there and the p
     CHECK(rough >= 4);
     CHECK(rough <= Difficulty::kWorst);
 
-    // No contract there: only looking round, and no harder than the work would have been.
+    // No contract there
     Difficulty::Inputs idle = hard;
     idle.work = false;
     CHECK(Difficulty::Rate(idle) <= rough);
@@ -389,14 +382,13 @@ TEST_CASE("What a contract pays is drawn: money by its class, and sometimes a te
             CHECK(std::find(wants.begin(), wants.end(), drawn.thing) != wants.end());
             CHECK(drawn.reward < rules.Reward("restore", 30.0f, 4));
         }
-        // Nothing in kind for easy work; no module near home; nothing with nothing wanted.
+        // Nothing in kind for easy work
         CHECK(Contracts::Draw(rules, dice, "restore", 30.0f, 1, wants).thing.empty());
         CHECK(Contracts::Draw(rules, dice, "restore", 2.0f, 4, wants).thing.rfind("module:", 0) != 0);
         CHECK(Contracts::Draw(rules, dice, "restore", 30.0f, 4, {}).thing.empty());
     }
     CHECK(terms > 80);
     CHECK(things > 60);
-    // Work for a lead pays more, and so does work near an outpost that knows them.
     const auto flat = [] { return 0.99f; };
     const int64_t plain = Contracts::Draw(rules, flat, "survey", 5.0f, 2, {}).reward;
     CHECK(Contracts::Draw(rules, flat, "survey", 5.0f, 2, {}, true).reward > plain);
@@ -425,7 +417,7 @@ TEST_CASE("A contract's term and what it pays in kind are the crew's only when i
     CHECK(campaign.credits == 920);
     CHECK(campaign.ownedModules["lab"] == 1);
     CHECK(campaign.jobs == jobs + 2);
-    // Two more: one taken on, which stays; one not, which is taken down when its time is up.
+    // Two more: one taken on, which stays
     offer(2);
     const uint32_t taken = campaign.contracts.back().id;
     REQUIRE(Contracts::Accept(campaign, taken, ShippedRules()));
@@ -438,7 +430,6 @@ TEST_CASE("A contract's term and what it pays in kind are the crew's only when i
     CHECK(Contracts::Clear(campaign));
     CHECK(campaign.FindContract(left) == nullptr);
     CHECK(campaign.FindContract(taken) != nullptr);
-    // And saved as they are.
     CampaignState read;
     REQUIRE(CampaignState::FromJson(campaign.ToJson(), read));
     const CampaignState::Contract* same = read.FindContract(taken);
@@ -468,10 +459,10 @@ TEST_CASE("An outpost knows the crew by the contracts finished near it: better p
         last = armoury.Price(campaign, outpost, 10000);
     }
     CHECK(armoury.JobsToNext(campaign, outpost) == 0);
-    CHECK(armoury.Price(campaign, "9:9:9", 10000) == 10000); // (there and nowhere else)
+    CHECK(armoury.Price(campaign, "9:9:9", 10000) == 10000); // There and nowhere else
     CHECK(armoury.Shelf(outpost, 1).size() == armoury.Goods().size());
     CHECK(armoury.YardRange(outpost, 2).size() == armoury.Modules().size());
-    // Losing everybody costs a share, and never the last few hundred.
+    // Losing everybody costs a share, and never the last few hundred
     CHECK(armoury.WipeFee(10000) == 1500);
     CHECK(armoury.WipeFee(200) == 0);
 }
@@ -481,7 +472,7 @@ TEST_CASE("A contract taken on and the crew lost fails, unpaid; one only offered
     CampaignState campaign;
     campaign.credits = 100;
     const uint32_t offered = Contracts::Offer(campaign, 5, 1, 0, "survey", 300, -1).id;
-    // Only offered: nothing to fail.
+    // Only offered
     CHECK(Contracts::Fail(campaign, 5, 1, 0) == nullptr);
     REQUIRE(Contracts::Accept(campaign, offered, ShippedRules()));
     campaign.clock = 40.0;
@@ -491,7 +482,7 @@ TEST_CASE("A contract taken on and the crew lost fails, unpaid; one only offered
     CHECK(failed->Closed());
     CHECK(failed->done == 40.0);
     CHECK(campaign.credits == 100);
-    // Over: not open there any more, and not paid by coming back later.
+    // Over: not open there any more
     CHECK(Contracts::OpenAt(campaign, 5, 1, 0) == nullptr);
     CHECK(Contracts::Complete(campaign, 5, 1, 0) == nullptr);
     CHECK(campaign.credits == 100);
@@ -499,7 +490,6 @@ TEST_CASE("A contract taken on and the crew lost fails, unpaid; one only offered
 
 TEST_CASE("A new campaign cannot buy an upgrade straight away", "[campaign][armoury]")
 {
-    // You, 2026-12-07: the player should not start with enough credits to do an upgrade at once.
     ArmouryRules armoury;
     REQUIRE(armoury.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "armoury.json"));
     int64_t cheapest = std::numeric_limits<int64_t>::max();
@@ -509,7 +499,7 @@ TEST_CASE("A new campaign cannot buy an upgrade straight away", "[campaign][armo
         cheapest = std::min(cheapest, upgrade.tiers.front().cost);
     }
     CHECK(CampaignState::kStartingCredits < cheapest);
-    // And still enough for a pack of anything always on the shelf.
+    // Still enough for a pack of anything always on the shelf
     for (const ArmouryRules::Good& good : armoury.Goods())
     {
         if (good.always)
@@ -521,12 +511,10 @@ TEST_CASE("A new campaign cannot buy an upgrade straight away", "[campaign][armo
 
 TEST_CASE("A suit starts as issued; every other part for it is bought, once, at an outpost", "[campaign][armoury]")
 {
-    // You, 2026-12-14: you should have to buy suit upgrades, and start with the default suit.
     ArmouryRules armoury;
     REQUIRE(armoury.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "armoury.json"));
     REQUIRE_FALSE(armoury.SuitThings().empty());
     CampaignState campaign;
-    // Every part there is may be had, and none of them is the crew's to start with.
     int parts = 0;
     for (int part = 0; part < SuitChoice::kParts; ++part)
     {
@@ -540,32 +528,31 @@ TEST_CASE("A suit starts as issued; every other part for it is bought, once, at 
     }
     CHECK(static_cast<int>(armoury.SuitThings().size()) >= parts);
     CHECK(campaign.suitParts.empty());
-    // And a suit made up of what is not theirs is put back to what is issued.
+    // A suit made up of what is not theirs is put back to what is issued
     SuitChoice wish;
     wish.parts[SuitChoice::Helmet] = 1;
     CHECK(wish.Allowed({}) == SuitChoice{});
-    // (Colours and patterns are only looks: anybody's.)
+    // Colours and patterns are only looks
     wish.pattern = 2;
     CHECK(wish.Allowed({}).pattern == 2);
     CHECK(wish.Allowed({SuitChoice::PartThing(SuitChoice::Helmet, 1)}).parts[SuitChoice::Helmet] == 1);
 
     const ArmouryRules::SuitThing& first = armoury.SuitThings().front();
     campaign.credits = 0;
-    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "home", 0)); // (nothing to pay with)
+    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "home", 0));
     campaign.credits = first.cost * 4;
-    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "", 0)); // (not at an outpost)
+    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "", 0)); // Not at an outpost
     const int64_t before = campaign.credits;
     REQUIRE(Armoury::BuySuitThing(campaign, armoury, "home", 0));
     CHECK(campaign.credits < before);
     CHECK(campaign.suitParts == std::vector<std::string>{first.key});
-    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "home", 0)); // (theirs already)
+    CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "home", 0)); // Theirs already
     CHECK_FALSE(Armoury::BuySuitThing(campaign, armoury, "home", static_cast<int>(armoury.SuitThings().size())));
 }
 
 TEST_CASE("At the yard ships are bought and kept, and a module bought goes in any slot and does its work at once", "[campaign][armoury][terminal]")
 {
-    // MASTER_PLAN, how the game progresses: refits the fast ladder, frames with slots the slow one (option C; reworked 2026-12-14: a
-    // module is worth something by itself, what is bought is theirs for good, and each ship keeps what is in her slots).
+    // MASTER_PLAN, how the game progresses
     ArmouryRules armoury;
     REQUIRE(armoury.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "armoury.json"));
     REQUIRE_FALSE(armoury.Upgrades().empty());
@@ -591,7 +578,7 @@ TEST_CASE("At the yard ships are bought and kept, and a module bought goes in an
         workshop.Draw(canvas, campaign, view, words);
         return workshop.Hit(view.page == Page::Fitting ? 800 : 700, ShipTerminal::kHigh - 44);
     };
-    // The bigger one with just enough, and not with a credit less; the one flown is not for sale.
+    // The bigger one with just enough
     const ShipTerminal::Press buy = bottomButton({ShipTerminal::Page::Yard, 1, 0});
     CHECK(buy.kind == ShipTerminal::Press::Kind::TakeShip);
     CHECK(buy.value == 1);
@@ -599,7 +586,7 @@ TEST_CASE("At the yard ships are bought and kept, and a module bought goes in an
     campaign.credits = 7999;
     CHECK(bottomButton({ShipTerminal::Page::Yard, 1, 0}).kind == ShipTerminal::Press::Kind::None);
 
-    // The drive at the hull's own limit: no more refits in this ship, and no slot for a module.
+    // The drive at the hull's own limit
     campaign.credits = 1000000;
     campaign.upgrades["travel"] = 2;
     CHECK(armoury.Level(campaign, "travel") == 2);
@@ -607,12 +594,12 @@ TEST_CASE("At the yard ships are bought and kept, and a module bought goes in an
     CHECK(bottomButton({ShipTerminal::Page::Refit, 0, 0}).kind == ShipTerminal::Press::Kind::None);
     CHECK(bottomButton({ShipTerminal::Page::Fitting, 0, drive}).kind == ShipTerminal::Press::Kind::None);
 
-    // Into the bigger: the small one is still theirs, to be taken out again.
+    // Into the bigger
     Armoury::TakeShip(campaign, "lantern", 3);
     CHECK(campaign.Owns("promise"));
     CHECK(bottomButton({ShipTerminal::Page::Yard, 0, 0}).kind == ShipTerminal::Press::Kind::TakeShip);
     CHECK(workshop.Slots(campaign) == 3);
-    // A drive section: bought, and then fitted in the slot picked, for nothing more; the ship crosses further there and then.
+    // A drive section
     const ShipTerminal::Press bought = bottomButton({Page::Modules, drive, 0});
     CHECK(bought.kind == ShipTerminal::Press::Kind::BuyModule);
     CHECK(bought.value == drive);
@@ -629,19 +616,18 @@ TEST_CASE("At the yard ships are bought and kept, and a module bought goes in an
     CHECK(campaign.modules == std::vector<std::string>{"", "drive", ""});
     CHECK(armoury.Level(campaign, "travel") == 3);
     CHECK(bottomButton({ShipTerminal::Page::Fitting, 1, drive}).kind == ShipTerminal::Press::Kind::Remove);
-    // Moved, the one of them; taken out; and put back.
+    // Moved, the one of them
     REQUIRE(Armoury::PutIn(campaign, 3, 2, "drive"));
     CHECK(campaign.modules == std::vector<std::string>{"", "", "drive"});
     REQUIRE(Armoury::TakeOut(campaign, 2));
     CHECK(armoury.Level(campaign, "travel") == 2);
     CHECK_FALSE(Armoury::TakeOut(campaign, 2));
     REQUIRE(Armoury::PutIn(campaign, 3, 0, "drive"));
-    CHECK_FALSE(Armoury::PutIn(campaign, 3, 1, "cargo")); // (none of theirs)
-    // No more of one than a ship has a use for.
+    CHECK_FALSE(Armoury::PutIn(campaign, 3, 1, "cargo")); // None of theirs
     campaign.ownedModules["drive"] = armoury.FindModule("drive")->most;
     CHECK_FALSE(Armoury::CannotBuyModule(campaign, armoury, words.outpost, "drive").empty());
 
-    // A medbay is worth its own step, and the refit is nothing without it.
+    // A medbay is worth its own step, and the refit is nothing without it
     CHECK(armoury.Level(campaign, "medbay") == 0);
     CHECK(Armoury::CannotFit(campaign, armoury, "medbay").find("Medbay") != std::string::npos);
     campaign.ownedModules["medbay"] = 1;
@@ -650,7 +636,7 @@ TEST_CASE("At the yard ships are bought and kept, and a module bought goes in an
     campaign.upgrades["medbay"] = 1;
     CHECK(armoury.Level(campaign, "medbay") == 2);
 
-    // Another ship for the first time has the same in her slots; gone back to, the old one is as she was left.
+    // Another ship for the first time has the same in her slots
     Armoury::TakeShip(campaign, "galloway", 4);
     CHECK(campaign.modules == std::vector<std::string>{"drive", "medbay", "", ""});
     REQUIRE(Armoury::TakeOut(campaign, 0));
@@ -658,7 +644,7 @@ TEST_CASE("At the yard ships are bought and kept, and a module bought goes in an
     CHECK(campaign.modules == std::vector<std::string>{"drive", "medbay", ""});
     Armoury::TakeShip(campaign, "galloway", 4);
     CHECK(campaign.modules == std::vector<std::string>{"", "medbay", "", ""});
-    // And all of it is there when the campaign is loaded again.
+    // All of it is there when the campaign is loaded again
     CampaignState loaded;
     REQUIRE(CampaignState::FromJson(campaign.ToJson(), loaded));
     CHECK(loaded.Owns("lantern"));
@@ -666,19 +652,19 @@ TEST_CASE("At the yard ships are bought and kept, and a module bought goes in an
     CHECK(loaded.modules == campaign.modules);
     CHECK(loaded.ownedModules == campaign.ownedModules);
 
-    // A paint on the part picked.
+    // A paint on the part picked
     workshop.Draw(canvas, campaign, {ShipTerminal::Page::Paint, 2, 0}, words);
     const ShipTerminal::Press paint = workshop.Hit(50, 300);
     CHECK(paint.kind == ShipTerminal::Press::Kind::Paint);
     CHECK(paint.value / ShipTerminal::kPaintStride == 2);
-    // A milestone's paint is not there to pick until it has been reached.
+    // A milestone's paint is not there to pick until it has been reached
     CHECK(workshop.Hit(50, 540).kind == ShipTerminal::Press::Kind::None);
     CHECK_FALSE(Firsts::PaintOpen(campaign, Firsts::kAll.front().paint));
     REQUIRE(Firsts::Reach(campaign, Firsts::kAll.front().key));
     CHECK_FALSE(Firsts::Reach(campaign, Firsts::kAll.front().key));
     workshop.Draw(canvas, campaign, {Page::Paint, 2, 0}, words);
     CHECK(workshop.Hit(50, 540).value % ShipTerminal::kPaintStride == Firsts::kAll.front().paint);
-    // A yard sells the same range every visit, the always ones among it.
+    // A yard sells the same range every visit, the always ones among it
     CHECK(armoury.YardRange("1:0:0") == armoury.YardRange("1:0:0"));
     for (const int m : {drive, static_cast<int>(armoury.FindModule("cargo") - armoury.Modules().data())})
     {
@@ -766,8 +752,7 @@ TEST_CASE("A campaign is a long one: the last ship and everything else there is 
     {
         rest += thing.cost;
     }
-    // A crew at it steadily: 24 minutes to a mission, the way there and the ship's business with it; further out and to higher classes as
-    // it goes; one in six lost; its hold's samples a little besides, its kit bought again.
+    // A crew at it steadily
     uint32_t seed = 12345;
     const auto dice = [&seed]
     {

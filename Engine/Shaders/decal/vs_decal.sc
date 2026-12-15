@@ -1,7 +1,7 @@
 $input a_position, a_color0
 $output v_color0, v_worldPos
 
-// A mark laid on a surface (Material::decal): only where it is and its colour.
+// A mark laid on a surface (Material::decal)
 
 #include <bgfx_shader.sh>
 

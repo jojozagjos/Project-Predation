@@ -1,6 +1,4 @@
-// Resources: deposits out on a site's ground, taken out of it a sample at a time (an item to carry), stowed in the ship's hold
-// as the shuttle leaves with whoever carries them aboard, and sold at an outpost from the ship's terminal (Game/Campaign/Resources).
-// A reason to go to a world besides a contract, and different worlds for different things.
+// Resources: deposits out on a site's ground, taken out of it a sample at a time (an item to carry)
 
 #include "Game/PredationGame.h"
 
@@ -21,7 +19,6 @@
 
 namespace pred
 {
-
 void PredationGame::LoadResourceRules()
 {
     const std::filesystem::path file = Paths::AssetsRoot() / "Data" / "resources.json";
@@ -67,7 +64,7 @@ void PredationGame::BuildDeposits()
     {
         return;
     }
-    // Each an outcrop of the world's own rock with the stuff showing in it, in its own colour (PropKit: rocks.py, three of each kind).
+    // Each an outcrop of the world's own rock with the stuff showing in it
     MeshLibrary& meshes = m_app->GetMeshes();
     const Material rock = Surfaces::Apply(Material::Diffuse(look.rock * 0.9f, 0.9f), "rock_cliff", 2.0f, 0.45f);
     for (size_t i = 0; i < m_deposits.size(); ++i)
@@ -75,7 +72,7 @@ void PredationGame::BuildDeposits()
         Deposit& deposit = m_deposits[i];
         deposit.at.y = m_facility.Terrain().Height(deposit.at.x, deposit.at.z);
         const ResourceDef* def = m_resourceRules.Find(deposit.key);
-        // (Crystal catches the light, ore has some metal in it, and dust and what grows have neither.)
+        // Crystal catches the light, ore has some metal in it
         Material vein = Material::Diffuse(def != nullptr ? def->color : glm::vec3(0.6f), 0.8f);
         if (deposit.key == "res_crystal")
         {
@@ -137,7 +134,7 @@ void PredationGame::ShowDeposit(int index)
     {
         return;
     }
-    // Worked out: its seams gone, nothing more to take.
+    // Worked out
     const bool left = m_deposits[static_cast<size_t>(index)].units > 0;
     for (const Entity seam : m_depositProps[static_cast<size_t>(index)].seams)
     {
@@ -154,7 +151,7 @@ void PredationGame::ShowDeposit(int index)
 
 bool PredationGame::PerformDepositInteraction(int index, uint8_t player)
 {
-    // The host's: a sample broken out of it, set down on top of it to be picked up, until there is no more.
+    // The host's
     if (!IsAuthority() || index < 0 || index >= static_cast<int>(m_deposits.size()))
     {
         return false;
@@ -166,7 +163,7 @@ bool PredationGame::PerformDepositInteraction(int index, uint8_t player)
         return false;
     }
     --deposit.units;
-    // On the ground beside it, on the side of whoever broke it out (its rocks are not solid: one set on top fell into them).
+    // On the ground beside it, on the side of whoever broke it out
     glm::vec3 toward = PlayerPosition(player) - deposit.at;
     toward.y = 0.0f;
     toward = glm::length(toward) > 0.1f ? glm::normalize(toward) : glm::vec3(1.0f, 0.0f, 0.0f);
@@ -230,7 +227,7 @@ bool PredationGame::IsSample(ItemId item) const
 
 int PredationGame::HoldRoom() const
 {
-    // The hold takes so many samples (Phase 8: its upgrade); what will not go in stays with whoever carries it.
+    // The hold takes so many samples
     int units = 0;
     for (const auto& [key, count] : m_campaign.cargo)
     {
@@ -243,8 +240,7 @@ void PredationGame::StowSamples(uint8_t aboard)
 {
     int room = HoldRoom();
     int left = 0;
-    // Whoever is aboard as the shuttle goes: what they carry of what was taken out of the ground goes into the ship's hold. (Those
-    // left behind keep theirs: it is lost with them.)
+    // Whoever is aboard as the shuttle goes
     int stowed = 0;
     const bool mineAboard = ((aboard >> LocalPlayerId()) & 1u) != 0;
     for (int slot = 0; mineAboard && slot < m_inventory.SlotCount(); ++slot)
@@ -333,7 +329,7 @@ void PredationGame::PutSalvageOnSite()
 
 void PredationGame::StowSalvage(const std::string& area)
 {
-    // Carried aboard, or set down in the shuttle's cabin: in the hold with it, however full (it is lashed down, not in a bin).
+    // Carried aboard, or set down in the shuttle's cabin
     for (const ResourceDef& def : m_resourceRules.All())
     {
         const ItemId item = def.salvage > 0.0f ? m_items.IdOf(def.key) : kInvalidItem;
@@ -367,7 +363,7 @@ void PredationGame::StowSalvage(const std::string& area)
 
 bool PredationGame::CanSellCargo() const
 {
-    // At an outpost: somebody there to buy it.
+    // At an outpost
     return m_campaignOpen && ShipLanded() && !GroundCinematic() && !m_campaign.cargo.empty();
 }
 
@@ -377,9 +373,9 @@ void PredationGame::SellCargo()
     {
         return;
     }
-    // (Kept sealed and cold in an upgraded hold, they fetch more: a tenth, a fifth.)
+    // Kept sealed and cold in an upgraded hold, they fetch more
     const int hold = ShipLevel("hold");
-    // (And more out of a ship whose crew trades: the Galloway.)
+    // More out of a ship whose crew trades
     const int64_t paid = static_cast<int64_t>(std::llround(static_cast<double>(m_resourceRules.ValueOf(m_campaign.cargo)) * (hold >= 3 ? 1.2 : hold >= 2 ? 1.1 : 1.0) *
                                                            static_cast<double>(ShipMap::Kind().trade)));
     int units = 0;

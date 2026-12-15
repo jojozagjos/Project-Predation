@@ -10,11 +10,9 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// Its own numbers from an outpost's key: FNV-1a over it, then mixed a step at a time.
+// Its own numbers from an outpost's key
 class Draws
 {
 public:
@@ -38,7 +36,7 @@ private:
     uint64_t m_state = 0xCBF29CE484222325ull;
 };
 
-// How many a weapon carries in all, drawn: its magazine and its spares.
+// How many a weapon carries in all, drawn
 const WeaponDefinition* WeaponFor(const ItemDatabase& items, const WeaponDatabase& weapons, ItemId item)
 {
     const ItemDefinition* definition = items.Get(item);
@@ -195,7 +193,7 @@ const ArmouryRules::Module* ArmouryRules::FindModule(const std::string& key) con
 
 std::vector<int> ArmouryRules::YardRange(const std::string& outpost, int standing) const
 {
-    // (Its own draws, apart from the shelf's: half of what is not always sold, or so.)
+    // Its own draws, apart from the shelf's
     Draws draws(outpost + "/yard");
     std::vector<int> range;
     for (size_t m = 0; m < m_modules.size(); ++m)
@@ -259,7 +257,7 @@ const ArmouryRules::Part* ArmouryRules::FindPart(const std::string& key) const
 std::vector<ArmouryRules::Offer> ArmouryRules::Shelf(const std::string& outpost, int standing) const
 {
     Draws draws(outpost);
-    // The outpost dearer or cheaper on the whole, by up to a fifth; each good a little either way of that.
+    // The outpost dearer or cheaper on the whole, by up to a fifth
     const float overall = (0.8f + 0.4f * draws.Unit()) * (standing > 0 && !m_standingOff.empty() ? 1.0f - m_standingOff[std::min(static_cast<size_t>(standing), m_standingOff.size()) - 1] : 1.0f);
     std::vector<Offer> shelf;
     for (size_t g = 0; g < m_goods.size(); ++g)
@@ -305,7 +303,6 @@ int64_t ArmouryRules::Price(const CampaignState& campaign, const std::string& ou
 
 namespace Armoury
 {
-
 std::string AmmoKey(const std::string& weaponItem)
 {
     return "ammo:" + weaponItem;
@@ -343,7 +340,6 @@ std::string CannotFit(const CampaignState& campaign, const ArmouryRules& rules, 
     {
         return "Fully upgraded";
     }
-    // (Her hull takes it only so far, and some are nothing without their module.)
     if (tier >= rules.Ceiling(campaign, upgrade))
     {
         const ArmouryRules::Module* needed = rules.Needed(upgrade);
@@ -489,7 +485,7 @@ bool PutIn(CampaignState& campaign, int slots, int slot, const std::string& modu
     }
     if (campaign.Spare(module) <= 0)
     {
-        // (None spare: the last of them fitted, out of where it is.)
+        // None spare
         const auto there = std::find(campaign.modules.rbegin(), campaign.modules.rend(), module);
         if (there == campaign.modules.rend())
         {
@@ -591,7 +587,7 @@ Loadout Within(const ItemDatabase& items, const std::map<std::string, int>& stoc
         }
         const auto it = stock.find(definition->key);
         const int there = it == stock.end() ? 0 : it->second;
-        // (The same thing twice: what the first took is not there for the second.)
+        // The same thing twice
         int taken = 0;
         for (const LoadoutPick& o : out)
         {

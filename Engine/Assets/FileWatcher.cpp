@@ -6,7 +6,6 @@
 
 namespace pred
 {
-
 void FileWatcher::Watch(const std::filesystem::path& file, Callback callback)
 {
     Entry entry;

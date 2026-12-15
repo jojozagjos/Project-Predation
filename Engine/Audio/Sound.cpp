@@ -12,12 +12,7 @@ namespace pred
 {
 namespace
 {
-
-// A small, fast, reproducible noise source.
-//
-// Not std::mt19937, and not because of speed: a recipe has to give the same samples on every
-// machine, and the standard engines are specified well enough for that but the distributions on top
-// of them are not. This is nine lines and says exactly what it does.
+// A small, fast, reproducible noise source
 class Noise
 {
 public:
@@ -28,8 +23,7 @@ public:
         m_state ^= m_state << 13;
         m_state ^= m_state >> 17;
         m_state ^= m_state << 5;
-        // The top 24 bits, scaled to [-1, 1]. Taking the low bits of an xorshift gives a much worse
-        // sequence than taking the high ones.
+        // The top 24 bits, scaled to [-1, 1]
         return static_cast<float>(m_state >> 8) * (2.0f / 16777216.0f) - 1.0f;
     }
 
@@ -55,8 +49,6 @@ SoundData Synthesise(const SoundRecipe& recipe, int sampleRate)
     data.samples.resize(static_cast<size_t>(frames));
 
     Noise noise(recipe.seed);
-    // One-pole low pass, which is the cheapest filter that does anything a person can hear. The
-    // coefficient is the recipe's own number: at one the filter is a wire.
     const float cutoff = std::clamp(recipe.lowpass, 0.001f, 1.0f);
     float filtered = 0.0f;
     float phase = 0.0f;
@@ -69,16 +61,12 @@ SoundData Synthesise(const SoundRecipe& recipe, int sampleRate)
     {
         const float t = static_cast<float>(i) * step;
 
-        // Up quickly, then down on an exponential, which is what almost everything that is struck
-        // or fired does. The tail is cut to zero at the end of the buffer so a sound never stops
-        // part way through a swing and clicks.
         const float rise = std::min(t / attack, 1.0f);
         const float fall = std::exp(-t / decay);
         const float fade = std::min((seconds - t) / 0.01f, 1.0f);
         const float envelope = rise * fall * std::max(fade, 0.0f);
 
-        // The note, sliding as it goes. A door falling an octave over a second and a pickup rising
-        // a fifth over a tenth of one are the same two numbers with different signs.
+        // The note, sliding as it goes
         const float hz = recipe.toneHz * std::exp2(-recipe.toneDrop * (t / seconds));
         phase += hz * step;
         if (phase > 1.0f)
@@ -90,8 +78,7 @@ SoundData Synthesise(const SoundRecipe& recipe, int sampleRate)
         const float hiss = noise.Next();
         filtered += (hiss - filtered) * cutoff;
 
-        // And the click on the front. Two milliseconds of it, which is under the length of anything
-        // anybody hears as a pitch, so it reads as impact rather than as a note.
+        // The click on the front
         const float biteEnvelope = t < 0.002f ? (1.0f - t / 0.002f) : 0.0f;
 
         const float value = filtered * recipe.noise + note * recipe.tone +
@@ -104,9 +91,7 @@ SoundData Synthesise(const SoundRecipe& recipe, int sampleRate)
 
 namespace
 {
-
-// RIFF stores everything little-endian. Reading byte by byte rather than memcpy-ing a struct means
-// this behaves the same on a big-endian machine, and costs nothing on the ones we have.
+// RIFF stores everything little-endian
 uint16_t ReadU16(const unsigned char* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
 
 uint32_t ReadU32(const unsigned char* p)
@@ -142,7 +127,7 @@ bool LoadWav(const void* bytes, size_t byteCount, SoundData& out, std::string& e
     const unsigned char* samples = nullptr;
     size_t sampleBytes = 0;
 
-    // Walk the chunks. Each is a four character id, a length, and that many bytes, padded to even.
+    // Walk the chunks
     size_t at = 12;
     while (at + 8 <= byteCount)
     {
@@ -151,8 +136,7 @@ bool LoadWav(const void* bytes, size_t byteCount, SoundData& out, std::string& e
         const size_t body = at + 8;
         if (length > byteCount - body)
         {
-            // A truncated final chunk. Take what is there rather than refusing the whole file: a
-            // recording that was cut short is still worth hearing most of.
+            // A truncated final chunk
             length = static_cast<uint32_t>(byteCount - body);
         }
         if (std::memcmp(id, "fmt ", 4) == 0 && length >= 16)
@@ -161,8 +145,7 @@ bool LoadWav(const void* bytes, size_t byteCount, SoundData& out, std::string& e
             channels = ReadU16(data + body + 2);
             rate = ReadU32(data + body + 4);
             bits = ReadU16(data + body + 14);
-            // WAVE_FORMAT_EXTENSIBLE hides the real format in a sub-chunk at the end. Only the
-            // first two bytes of that GUID matter and they hold the same numbers as `format`.
+            // WAVE_FORMAT_EXTENSIBLE hides the real format in a sub-chunk at the end
             if (format == kFormatExtensible && length >= 26)
             {
                 format = ReadU16(data + body + 24);
@@ -215,7 +198,7 @@ bool LoadWav(const void* bytes, size_t byteCount, SoundData& out, std::string& e
             }
             else if (bits == 8)
             {
-                // Eight bit wav is the odd one out: unsigned, centred on 128.
+                // Eight bit wav is the odd one out
                 value = (static_cast<float>(p[0]) - 128.0f) / 128.0f;
             }
             else if (bits == 16)
@@ -257,8 +240,7 @@ size_t TrimTrailingSilence(SoundData& data, float threshold, float fadeSeconds)
     }
     data.samples.resize(end);
 
-    // Cutting at the first quiet sample still cuts somewhere, and a waveform that stops mid-slope
-    // is a click. A few milliseconds of fade is inaudible and removes the question.
+    // Cutting at the first quiet sample still cuts somewhere
     const size_t fade = std::min(end, static_cast<size_t>(std::max(0.0f, fadeSeconds) *
                                                           static_cast<float>(data.sampleRate)));
     for (size_t i = 0; i < fade; ++i)
@@ -282,9 +264,6 @@ std::vector<SoundLibraryEntry> LoadSoundRecipes(const std::string& jsonText)
 
     for (const auto& [name, value] : root.items())
     {
-        // A key beginning with an underscore is a note to whoever is editing the file. JSON has no
-        // comments, everybody works round that the same way, and warning about it every startup
-        // teaches people to ignore the warnings.
         if (!name.empty() && name.front() == '_')
         {
             continue;
@@ -319,8 +298,7 @@ std::vector<SoundLibraryEntry> LoadSoundRecipes(const std::string& jsonText)
 
 std::vector<uint8_t> SaveWav(const SoundData& data)
 {
-    // A canonical 44 byte RIFF header and then the samples. No LIST, no fact chunk, nothing
-    // optional: this is written to be read by everything rather than to carry anything.
+    // A canonical 44 byte RIFF header and then the samples
     const uint32_t rate = static_cast<uint32_t>(data.sampleRate > 0 ? data.sampleRate : 48000);
     const uint32_t frames = static_cast<uint32_t>(data.samples.size());
     const uint32_t dataBytes = frames * 2u; // one channel, sixteen bits
@@ -335,8 +313,6 @@ std::vector<uint8_t> SaveWav(const SoundData& data)
             out.push_back(static_cast<uint8_t>(text[i]));
         }
     };
-    // Little endian, which is what RIFF is, spelled out rather than memcpy'd from an int so this
-    // file does not care what the machine building it does.
     const auto put32 = [&out](uint32_t value)
     {
         out.push_back(static_cast<uint8_t>(value & 0xFFu));
@@ -355,8 +331,8 @@ std::vector<uint8_t> SaveWav(const SoundData& data)
     put("WAVE", 4);
     put("fmt ", 4);
     put32(16);       // the size of this chunk
-    put16(1);        // PCM
-    put16(1);        // mono
+    put16(1);
+    put16(1);
     put32(rate);
     put32(rate * 2); // bytes per second
     put16(2);        // bytes per frame
@@ -366,8 +342,6 @@ std::vector<uint8_t> SaveWav(const SoundData& data)
 
     for (const float sample : data.samples)
     {
-        // Clamped before scaling, because a sample above one wraps rather than clips when it is
-        // truncated to sixteen bits, and a wrap is the loudest noise a sound card can make.
         const float clamped = std::clamp(sample, -1.0f, 1.0f);
         const auto value = static_cast<int16_t>(std::lround(clamped * 32767.0f));
         put16(static_cast<uint16_t>(value));

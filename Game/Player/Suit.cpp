@@ -6,10 +6,9 @@
 
 namespace pred
 {
-
 SuitRatings SuitRatings::For(int insulation, int seals, int plating, bool worn, const SuitFit& fit)
 {
-    // Each tier less than the last: a suit gets better, never proof.
+    // Each tier less than the last
     constexpr float kChill[] = {1.0f, 0.75f, 0.55f, 0.4f};
     constexpr float kTears[] = {1.0f, 0.75f, 0.55f, 0.4f};
     constexpr float kSeals[] = {1.0f, 1.35f, 1.7f, 2.2f};
@@ -37,23 +36,22 @@ SuitRatings SuitRatings::For(int insulation, int seals, int plating, bool worn, 
 
 namespace Suit
 {
-
 namespace
 {
-// A hit's share of a tear: a hard one (a quarter of the body's health) tears it a third.
+// A hit's share of a tear
 constexpr float kTearPerDamage = 0.013f;
-// It seals itself: a third of a tear in ten seconds or so.
+// It seals itself
 constexpr float kSealing = 0.03f;
-// Through a tear, out of air where it cannot be breathed: a third of a tear empties it in about forty seconds.
+// Through a tear, out of air where it cannot be breathed
 constexpr float kLeak = 0.075f;
-// With no suit, what is held in the lungs.
+// With no suit, what is held in the lungs
 constexpr float kHeld = 1.0f / 25.0f;
-// And the recycler fills it again, from empty in twenty seconds.
+// The recycler fills it again, from empty in twenty seconds
 constexpr float kRefill = 0.05f;
-// How fast the warmth goes where the conditions push it: two minutes and more to the worst of it. In work clothes, ten times that.
+// How fast the warmth goes where the conditions push it
 constexpr float kWarmthRate = 1.0f / 140.0f;
 constexpr float kBareChill = 10.0f;
-// The dose: a full storm gives the lot in about two minutes outside, a tenth of that sheltered; it fades over minutes.
+// The dose: a full storm gives the lot in about two minutes outside, a tenth of that sheltered
 constexpr float kDoseRate = 1.0f / 120.0f;
 constexpr float kDoseFade = 1.0f / 400.0f;
 
@@ -97,7 +95,7 @@ SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const S
         }
     };
 
-    // The tear seals; and only matters where the air outside cannot be breathed and nothing round it is pressurised.
+    // The tear seals
     suit.breach = ratings.worn ? std::max(suit.breach - kSealing * ratings.sealing * seconds, 0.0f) : 0.0f;
     const bool exposed = !out.breathable && !out.sheltered;
     const float leaking = ratings.worn ? suit.breach * kLeak / ratings.air : kHeld;
@@ -123,7 +121,7 @@ SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const S
         worst(7.0f, "no air");
     }
 
-    // Warm or cool as it should be unless the conditions beat it; sheltered, back to as it should be.
+    // Warm or cool as it should be unless the conditions beat it
     const float pushed = out.sheltered ? 0.0f : std::clamp(out.heat - out.cold, -1.0f, 1.0f);
     const bool away = std::abs(pushed) > std::abs(suit.warmth);
     const float rate = kWarmthRate * (out.sheltered ? 6.0f : away ? !ratings.worn ? kBareChill : pushed < 0.0f ? ratings.cold : ratings.heat : 2.0f);
@@ -133,7 +131,7 @@ SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const S
         worst((std::abs(suit.warmth) - 0.8f) * 25.0f, suit.warmth < 0.0f ? "cold" : "heat");
     }
 
-    // The dose: building while out in it (a tenth as fast under cover), fading the rest of the time.
+    // The dose: building while out in it, fading the rest of the time
     const float taking = out.radiation * (out.sheltered ? 0.1f : 1.0f) * (ratings.worn ? ratings.dose : 1.5f);
     suit.dose = std::clamp(suit.dose + (taking * kDoseRate - kDoseFade) * seconds, 0.0f, 1.0f);
     if (suit.dose > 0.6f)

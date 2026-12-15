@@ -14,10 +14,7 @@
 
 using namespace pred;
 
-// How two games find each other: codes, the probes they punch through with, the STUN answer that
-// says how a socket looks from outside, and the whole thing end to end over real sockets on this PC.
-// The lobby server itself is JavaScript (Tools/LobbyWorker) and is tested there; here a stand-in with
-// the same answers plays its part, so these tests need nothing but this machine.
+// How two games find each other
 
 TEST_CASE("A lobby code is six characters nobody can misread, and an address is not one", "[lobby]")
 {
@@ -61,8 +58,7 @@ TEST_CASE("A probe survives the wire, and nothing else passes for one", "[lobby]
 
 TEST_CASE("A STUN answer is read the way real servers write it", "[lobby][stun]")
 {
-    // The IPv4 response from RFC 5769, section 2.2: a software name, the mapped address, and then an
-    // integrity check and a fingerprint this game has no use for and must step over.
+    // The IPv4 response from RFC 5769, section 2.2
     const std::vector<uint8_t> response = {
         0x01, 0x01, 0x00, 0x3c, 0x21, 0x12, 0xa4, 0x42, 0xb7, 0xe7, 0xa7, 0x01, 0xbc, 0x34, 0xd6, 0x86,
         0xfa, 0x87, 0xdf, 0xae, 0x80, 0x22, 0x00, 0x0b, 0x74, 0x65, 0x73, 0x74, 0x20, 0x76, 0x65, 0x63,
@@ -75,12 +71,12 @@ TEST_CASE("A STUN answer is read the way real servers write it", "[lobby][stun]"
     REQUIRE(DecodeStunResponse(response.data(), response.size(), transaction, mapped));
     CHECK(mapped.ToString() == "192.0.2.1:32853");
 
-    // Somebody else's answer is not ours.
+    // Somebody else's answer is not ours
     StunTransaction other = transaction;
     other[0] ^= 1;
     CHECK_FALSE(DecodeStunResponse(response.data(), response.size(), other, mapped));
 
-    // And our own request and answer go round.
+    // Our own request and answer go round
     const std::vector<uint8_t> request = EncodeStunRequest(transaction);
     StunTransaction heard{};
     REQUIRE(DecodeStunRequest(request.data(), request.size(), heard));
@@ -88,14 +84,13 @@ TEST_CASE("A STUN answer is read the way real servers write it", "[lobby][stun]"
     const std::vector<uint8_t> answer = EncodeStunResponse(transaction, LobbyEndpoint{0x51020304u, 40001});
     REQUIRE(DecodeStunResponse(answer.data(), answer.size(), transaction, mapped));
     CHECK(mapped.ToString() == "81.2.3.4:40001");
-    // A game datagram or a probe is not STUN.
+    // A game datagram or a probe is not STUN
     const std::vector<uint8_t> probe = EncodeLobby(LobbyPacket{});
     CHECK_FALSE(IsStunDatagram(probe.data(), probe.size()));
 }
 
 namespace
 {
-
 std::future<HttpResult> Ready(int status, const nlohmann::json& body)
 {
     std::promise<HttpResult> promise;
@@ -103,7 +98,7 @@ std::future<HttpResult> Ready(int status, const nlohmann::json& body)
     return promise.get_future();
 }
 
-// The lobby server's answers, as far as these tests need them. The real one is Tools/LobbyWorker.
+// The lobby server's answers, as far as these tests need them
 struct FakeLobbyServer
 {
     struct Lobby
@@ -180,8 +175,7 @@ struct FakeLobbyServer
     }
 };
 
-// A STUN server on this PC: answers each binding request with the address it came from, or, when
-// `skew` is set, with a different port -- which is what a strict router looks like from outside.
+// A STUN server on this PC
 struct LocalStun
 {
     std::unique_ptr<Transport> socket = CreateUdpTransport(9u);
@@ -260,11 +254,10 @@ TEST_CASE("Two games find each other by code and connect directly", "[lobby][udp
     }
     REQUIRE(hostLobby.Status() == LobbyClient::State::Open);
     CHECK(hostLobby.CodeText() == "K7X2QM");
-    // STUN said what this socket looks like from outside -- here, from this same PC.
+    // STUN said what this socket looks like from outside
     CHECK(hostLobby.SeenAs().ToString() == "127.0.0.1:47931");
     CHECK_FALSE(hostLobby.StrictRouter());
 
-    // The guest opens a socket, asks for the code, and punches through to the host over it.
     std::unique_ptr<Transport> guest = CreateUdpTransport(2u);
     REQUIRE(guest->Open(0));
     LobbyClient guestLobby;
@@ -280,7 +273,7 @@ TEST_CASE("Two games find each other by code and connect directly", "[lobby][udp
     CHECK(guestLobby.LobbyName() == "kitchen");
     CHECK(guestLobby.Reached().port == 47931);
 
-    // And then an ordinary connection, over the same socket the lobby used.
+    // Then an ordinary connection, over the same socket the lobby used
     REQUIRE(guest->Connect(guestLobby.Reached().AddressText(), guestLobby.Reached().port));
     bool joined = false;
     for (int i = 0; i < 120 && !joined; ++i)
@@ -291,7 +284,7 @@ TEST_CASE("Two games find each other by code and connect directly", "[lobby][udp
     CHECK(joined);
     CHECK_FALSE(guest->TakeConnected().empty());
 
-    // Closing the lobby frees the code.
+    // Closing the lobby frees the code
     hostLobby.Close();
     for (int i = 0; i < 50 && !server.lobbies.empty(); ++i)
     {
@@ -302,8 +295,7 @@ TEST_CASE("Two games find each other by code and connect directly", "[lobby][udp
 
 TEST_CASE("A router that changes its port for everybody is recognised", "[lobby][stun]")
 {
-    // Two STUN servers that see the same socket on different outside ports: a hole made for one is no
-    // use to anybody else, and the host is warned before a friend finds out the hard way.
+    // Two STUN servers that see the same socket on different outside ports
     FakeLobbyServer server;
     LocalStun first;
     LocalStun second;
@@ -363,8 +355,7 @@ TEST_CASE("A host the lobby server forgot opens again with the same code", "[lob
     }
     REQUIRE(lobby.Status() == LobbyClient::State::Open);
 
-    // The server restarts and forgets everything. The host is told on its next update and opens the
-    // same code again.
+    // The server restarts and forgets everything
     server.lobbies.clear();
     for (int i = 0; i < 600 && server.lobbies.empty(); ++i)
     {
@@ -374,8 +365,7 @@ TEST_CASE("A host the lobby server forgot opens again with the same code", "[lob
     CHECK(lobby.CodeText() == "K7X2QM");
 }
 
-// Against the game's real lobby server on Cloudflare and the real public STUN servers, so it needs the
-// internet and is hidden by default ("[.]"). Run it by its tag: PredationTests "[live]".
+// Against the game's real lobby server on Cloudflare and the real public STUN servers
 TEST_CASE("Two games find each other through the real lobby server", "[.][live]")
 {
     LobbyClient::Settings settings;

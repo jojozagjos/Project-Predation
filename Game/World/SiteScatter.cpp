@@ -13,16 +13,12 @@
 
 namespace pred
 {
-
 namespace SiteScatter
 {
-
 namespace
 {
-
 constexpr float kTau = 6.28318530718f;
 
-// SplitMix64, as the sites are planned with: the same sequence on every machine.
 struct Random
 {
     uint64_t state;
@@ -38,13 +34,13 @@ struct Random
     float Range(float a, float b) { return a + (b - a) * Unit(); }
     int Int(int a, int b) { return a + static_cast<int>(Unit() * static_cast<float>(b - a + 1) * 0.99999f); }
     bool Chance(float p) { return Unit() < p; }
-    // About normal, mean 0 and spread 1.
+    // About normal, mean 0 and spread 1
     float Normal() { return (Unit() + Unit() + Unit() + Unit() - 2.0f) * 1.7f; }
 };
 
-// --- Shapes ------------------------------------------------------------------------------------------------------------
+// Shapes
 
-// A flat triangle, its face's own way out.
+// A flat triangle, its face's own way out
 void Triangle(MeshData& mesh, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, uint32_t colour = 0xffffffffu)
 {
     glm::vec3 n = glm::cross(b - a, c - a);
@@ -66,11 +62,10 @@ void Triangle(MeshData& mesh, const glm::vec3& a, const glm::vec3& b, const glm:
     mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2});
 }
 
-// A lump: a rough sphere of radius about 1 round `centre`, squashed by `squash`, each corner pushed in or out a little (by
-// `rough`), its faces flat -- a boulder's, a shrub's, a canopy's. The bottom cut flat at `floor` (local, before squashing).
+// A lump: a rough sphere of radius about 1 round `centre`, squashed by `squash`
 void Lump(MeshData& mesh, Random& random, const glm::vec3& centre, const glm::vec3& squash, float rough, float floor = -2.0f, uint32_t colour = 0xffffffffu)
 {
-    // An icosahedron, each face split in four once: 80 faces.
+    // An icosahedron, each face split in four once
     const float t = (1.0f + std::sqrt(5.0f)) * 0.5f;
     std::vector<glm::vec3> points = {{-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0}, {0, -1, t}, {0, 1, t},
                                      {0, -1, -t}, {0, 1, -t}, {t, 0, -1}, {t, 0, 1}, {-t, 0, -1}, {-t, 0, 1}};
@@ -97,8 +92,7 @@ void Lump(MeshData& mesh, Random& random, const glm::vec3& centre, const glm::ve
         finer.push_back({f[2], ca, bc});
         finer.push_back({ab, bc, ca});
     }
-    // Each point pushed by how far it is along a few random directions: a lump, not a ball with noise on it. Points made more
-    // than once (the split edges' middles) come out the same, since this depends on where a point is, not which it is.
+    // Each point pushed by how far it is along a few random directions
     std::array<glm::vec4, 5> pushes;
     for (glm::vec4& push : pushes)
     {
@@ -121,8 +115,7 @@ void Lump(MeshData& mesh, Random& random, const glm::vec3& centre, const glm::ve
     }
 }
 
-// A prism of `sides` from `foot` along `up` (unit), `length` long, radius `r0` at the foot and `r1` at the top, a point
-// `point` beyond its top (0 for a flat top), turned by `turn` about its axis.
+// A prism of `sides` from `foot` along `up` (unit), `length` long
 void Prism(MeshData& mesh, const glm::vec3& foot, const glm::vec3& up, float length, float r0, float r1, int sides, float point, float turn,
            uint32_t colour = 0xffffffffu)
 {
@@ -151,20 +144,18 @@ void Prism(MeshData& mesh, const glm::vec3& foot, const glm::vec3& up, float len
         {
             Triangle(mesh, high[static_cast<size_t>(i)], high[static_cast<size_t>(j)], top, colour);
         }
-        // Closed underneath, so a cone of leaves overhead is not seen through from below.
         Triangle(mesh, low[static_cast<size_t>(j)], low[static_cast<size_t>(i)], foot, colour);
     }
 }
 
-// Colours painted on a shape's vertices, in linear space, multiplied into its material's: for a tree's trunk and its leaves
-// to be one mesh.
+// Colours painted on a shape's vertices, in linear space, multiplied into its material's
 uint32_t Paint(const glm::vec3& c)
 {
     const auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
     return byte(c.r) | (byte(c.g) << 8) | (byte(c.b) << 16) | (0xffu << 24);
 }
 
-// A tube through `points`, its radius at each, `sides` round, smooth-shaded: a trunk, a bough, a branch.
+// A tube through `points`, its radius at each, `sides` round, smooth-shaded
 void Tube(MeshData& mesh, const std::vector<glm::vec3>& points, const std::vector<float>& radii, int sides, uint32_t colour = 0xffffffffu)
 {
     if (points.size() < 2)
@@ -176,7 +167,7 @@ void Tube(MeshData& mesh, const std::vector<glm::vec3>& points, const std::vecto
     for (size_t i = 0; i < points.size(); ++i)
     {
         const glm::vec3 way = glm::normalize(i + 1 < points.size() ? points[i + 1] - points[i] : points[i] - points[i - 1]);
-        // A frame carried along it, so the sides do not twist.
+        // A frame carried along it
         glm::vec3 side = i == 0 ? glm::cross(way, std::abs(way.y) < 0.95f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f)) : lastSide;
         side = glm::normalize(side - way * glm::dot(side, way));
         lastSide = side;
@@ -205,8 +196,7 @@ void Tube(MeshData& mesh, const std::vector<glm::vec3>& points, const std::vecto
     }
 }
 
-// A bough from `from` going `way`, `length` long, from radius `r0` to `r1`, bending as it goes by `bend` (added to its way
-// per unit of its length, a gravity or a reach for light): its points, for Tube.
+// A bough from `from` going `way`, `length` long, from radius `r0` to `r1`
 void Bough(MeshData& mesh, glm::vec3 from, glm::vec3 way, float length, float r0, float r1, const glm::vec3& bend, uint32_t colour,
            std::vector<glm::vec3>* ends = nullptr)
 {
@@ -227,8 +217,7 @@ void Bough(MeshData& mesh, glm::vec3 from, glm::vec3 way, float length, float r0
     }
 }
 
-// A card: a flat quad round `centre`, `right` and `up` its half-sides, showing the atlas's `cell` (its top row up `up`),
-// painted `colour`.
+// A card: a flat quad round `centre`, `right` and `up` its half-sides, showing the atlas's `cell`
 void Card(MeshData& mesh, const glm::vec3& centre, const glm::vec3& right, const glm::vec3& up, int cell, uint32_t colour)
 {
     const glm::vec4 uv = Foliage::Cell(cell);
@@ -248,15 +237,13 @@ void Card(MeshData& mesh, const glm::vec3& centre, const glm::vec3& right, const
     mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
-// A random way, as a unit vector.
+// A random way, as a unit vector
 glm::vec3 Somewhere(Random& random)
 {
     return glm::normalize(glm::vec3(random.Normal(), random.Normal(), random.Normal()) + glm::vec3(0.0f, 1.0e-3f, 0.0f));
 }
 
-// --- What lies where ---------------------------------------------------------------------------------------------------
-
-// How much of each kind a world has, per hectare, in clusters of about so many -- and how much bigger than usual they are.
+// How much of each kind a world has, per hectare, in clusters of about so many
 struct Share
 {
     Kind kind;
@@ -281,12 +268,12 @@ std::vector<Share> BiomeShares(const std::string& biome)
     }
     if (biome == "temperate")
     {
-        // Woods: groves of trees, close together, with open ground between.
+        // Woods: groves of trees, close together, with open ground between
         return {{Kind::Tree, 26.0f, 16}, {Kind::Shrub, 30.0f, 8}, {Kind::Grass, 90.0f, 14}, {Kind::Boulder, 5.0f, 3}};
     }
     if (biome == "jungle")
     {
-        // Dense forest.
+        // Dense forest
         return {{Kind::Tree, 55.0f, 24}, {Kind::Shrub, 60.0f, 12}, {Kind::Grass, 120.0f, 16}, {Kind::Boulder, 3.0f, 2}};
     }
     if (biome == "oceanic")
@@ -309,11 +296,11 @@ std::vector<Share> BiomeShares(const std::string& biome)
     {
         return {{Kind::Boulder, 40.0f, 8}, {Kind::Spire, 1.5f, 2}};
     }
-    // Rocky, and anything not known.
+    // Rocky, and anything not known
     return {{Kind::Boulder, 34.0f, 7}, {Kind::Spire, 4.0f, 3}};
 }
 
-// And by the shape of its land: a pillar field's pillars, tall and in stands of them; a crystal field's crystal, thick and big.
+// By the shape of its land
 std::vector<Share> SharesOf(const std::string& biome, SiteTerrain::Shape shape)
 {
     std::vector<Share> shares = BiomeShares(biome);
@@ -328,14 +315,14 @@ std::vector<Share> SharesOf(const std::string& biome, SiteTerrain::Shape shape)
     return shares;
 }
 
-// How big one is (metres), and how much it may vary.
+// How big one is (metres), and how much it may vary
 glm::vec3 SizeOf(Kind kind, Random& random)
 {
     switch (kind)
     {
     case Kind::Boulder:
     {
-        // Mostly stones and rocks, now and then something to hide behind.
+        // Mostly stones and rocks, now and then something to hide behind
         const float s = random.Chance(0.22f) ? random.Range(2.0f, 5.0f) : random.Range(0.5f, 1.8f);
         return {s * random.Range(0.8f, 1.3f), s * random.Range(0.55f, 0.95f), s * random.Range(0.8f, 1.3f)};
     }
@@ -383,7 +370,7 @@ glm::vec3 SizeOf(Kind kind, Random& random)
     }
 }
 
-// How steep a slope it can stand on (the ground's normal's height at least this).
+// How steep a slope it can stand on
 float SteepestFor(Kind kind)
 {
     switch (kind)
@@ -397,9 +384,7 @@ float SteepestFor(Kind kind)
     }
 }
 
-// --- Woods ---------------------------------------------------------------------------------------------------------------
-
-// A value at each whole point from a hash of it, eased between: smooth noise, 0 to 1.
+// A value at each whole point from a hash of it, eased between
 float Lattice(int x, int z, uint32_t seed)
 {
     uint32_t h = static_cast<uint32_t>(x) * 0x8DA6B343u ^ static_cast<uint32_t>(z) * 0xD8163841u ^ seed * 0xCB1AB31Fu;
@@ -426,12 +411,12 @@ float Smooth(float x, float z, uint32_t seed)
     return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * tz;
 }
 
-// How much of a world's ground is wooded (0: none grows trees), and how far apart the trees of a wood stand (metres).
+// How much of a world's ground is wooded
 struct Woods
 {
     float cover = 0.0f;
     float spacing = 9.0f;
-    float broadleaf = 0.5f; // the share of them that are broadleaves, the rest conifers
+    float broadleaf = 0.5f;
 };
 
 Woods WoodsOf(const std::string& biome)
@@ -460,10 +445,10 @@ float Woodland(uint32_t seed, const std::string& biome, float x, float z)
     {
         return 0.0f;
     }
-    // Woods some hundreds of metres across and the clearings between, their edges ragged with smaller stands and gaps.
+    // Woods some hundreds of metres across and the clearings between
     const uint32_t s = seed * 2246822519u + 0x900Du;
     const float n = Smooth(x / 260.0f, z / 260.0f, s) * 0.55f + Smooth(x / 80.0f, z / 80.0f, s + 1u) * 0.3f + Smooth(x / 26.0f, z / 26.0f, s + 2u) * 0.15f;
-    // (The sum is about a half, mostly within a third of it: the line it must pass for about `cover` of the ground to.)
+    // The sum is about a half, mostly within a third of it
     const float line = 0.5f + (0.5f - woods.cover) * 0.55f;
     const float t = std::clamp((n - line + 0.05f) / 0.1f, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
@@ -471,14 +456,13 @@ float Woodland(uint32_t seed, const std::string& biome, float x, float z)
 
 namespace
 {
-
-// Whether a tree could grow at a place: dry ground, not on the shore, not too steep.
+// Whether a tree could grow at a place
 bool TreeGround(const SiteTerrain& terrain, float x, float z, float up)
 {
     return terrain.WaterDepth(x, z) < -1.2f && up >= 0.85f;
 }
 
-// Whether a place is in a landmark's clearing.
+// Whether a place is in a landmark's clearing
 bool Cleared(const std::vector<glm::vec3>& clearings, const glm::vec2& at)
 {
     for (const glm::vec3& clearing : clearings)
@@ -502,26 +486,22 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
 {
     std::vector<Item> items;
     Random random((static_cast<uint64_t>(seed) << 17) ^ 0x5CA77E2ull);
-    // Over the site and the ground round it -- the small and growing things as far as the height field goes, the rest as far
-    // as the trees (FarScatter and FarTrees have the land past that): not just round the buildings.
+    // Over the site and the ground round it
     const float reach = SiteTerrain::kMargin - 6.0f;
-    // (Whether it was placed: never in the clearing round a landmark.)
+    // Whether it was placed
     const auto place = [&](Kind kind, const glm::vec2& at, float grow = 1.0f)
     {
-        // (Only where anybody may go and some way round it: past that, the land behind the edge is FarScatter's.)
-        // (Nor in a stream's bed, its stones: nothing grows or lies about there but what it carries.)
-        // (Nor in the water itself -- a river's pools, a lake: trees stood up out of a river's surface.)
+        // Only where anybody may go and some way round it
         if (Cleared(clearings, at) || terrain.PastRoam(at.x, at.y) > 60.0f || terrain.BedAt(at.x, at.y) > 0.4f || (!terrain.Submerged() && terrain.WaterDepth(at.x, at.y) > -0.25f) ||
             terrain.NearOpening(at.x, at.y, 3.0f))
         {
             return false;
         }
-        // (Nor on a path, or a road: nothing grows on one, nor lies about on it -- you, 2026-11-22.)
         if (terrain.Worn(at.x, at.y) > 0.15f || terrain.Road(at.x, at.y) > 0.15f)
         {
             return false;
         }
-        // (Nothing standing up in the way a ship comes in to an outpost: only what grows low.)
+        // Nothing standing up in the way a ship comes in to an outpost
         if (kind != Kind::Grass && kind != Kind::Shrub &&
             std::any_of(plan.keepLow.begin(), plan.keepLow.end(), [&](const glm::vec4& r) { return at.x > r.x && at.x < r.z && at.y > r.y && at.y < r.w; }))
         {
@@ -533,7 +513,7 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
         item.scale = SizeOf(kind, random) * grow;
         item.yaw = random.Range(0.0f, kTau);
         item.tip = kind == Kind::IceShard || kind == Kind::Spire ? random.Range(-0.25f, 0.25f) : 0.0f;
-        // Sunk a little, so it sits in the ground rather than on it: the most where the ground falls away under it.
+        // Sunk a little, so it sits in the ground rather than on it
         const float half = std::max(item.scale.x, item.scale.z) * 0.45f;
         float under = terrain.GroundHeight(at.x, at.y);
         for (const glm::vec2 corner : {glm::vec2(-1.0f, -1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, 1.0f), glm::vec2(1.0f, 1.0f)})
@@ -545,9 +525,7 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
         items.push_back(item);
         return true;
     };
-    // Trees in woods, close together, with clearings between (Woodland): one a spot some metres apart, more or less, where
-    // the woods are -- and fewer at their edges -- on dry ground they could stand on; out past the height field, as far as
-    // kTreeReach (on the land round it there, as it is drawn).
+    // Trees in woods, close together, with clearings between (Woodland)
     const Woods woods = WoodsOf(biome);
     if (woods.cover > 0.0f)
     {
@@ -567,7 +545,6 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
                 {
                     continue;
                 }
-                // Broadleaf or conifer by the world's share of them (the shapes alternate).
                 items.back().variant = (random.Int(0, 1) * 2) + (random.Chance(woods.broadleaf) ? 0 : 1);
             }
         }
@@ -578,20 +555,19 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
         {
             continue;
         }
-        // Grass clumps and shrubs over the height field (past it the grass cover and the woods have the ground); rock, ice and
-        // crystal as far out as the trees, so the ground does not go bare a little way past the site (FarScatter past that).
+        // Grass clumps and shrubs over the height field
         const bool lowGrowing = share.kind == Kind::Grass || share.kind == Kind::Shrub;
         const float out = lowGrowing ? reach : kTreeReach;
         const glm::vec2 corner{plan.origin.x - out, plan.origin.z - out};
         const float across = plan.size + out * 2.0f;
         const int total = static_cast<int>(share.perHectare * (across * across / 10000.0f) * random.Range(0.75f, 1.25f));
         const int clusters = std::max(1, total / std::max(share.cluster, 1));
-        // The spread of a cluster: tight for grass, wide for trees.
+        // The spread of a cluster
         const float spread = share.kind == Kind::Grass ? 2.5f : share.kind == Kind::Tree ? 13.0f : share.kind == Kind::Boulder ? 6.0f : 4.0f;
         for (int c = 0; c < clusters; ++c)
         {
             const glm::vec2 centre = corner + glm::vec2(random.Range(0.0f, across), random.Range(0.0f, across));
-            // Shrubs thickest at the woods' edges and in their gaps, as undergrowth is where the light gets in.
+            // Shrubs thickest at the woods' edges and in their gaps
             if (share.kind == Kind::Shrub && woods.cover > 0.0f)
             {
                 const float wood = Woodland(seed, biome, centre.x, centre.y);
@@ -604,7 +580,7 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
             for (int i = 0; i < count; ++i)
             {
                 const glm::vec2 at = centre + glm::vec2(random.Normal(), random.Normal()) * spread;
-                // On the world's own ground, well clear of anything levelled, and on a slope it could stand on.
+                // On the world's own ground, well clear of anything levelled
                 if (at.x < corner.x || at.y < corner.y || at.x > corner.x + across || at.y > corner.y + across || terrain.Wildness(at.x, at.y) < 0.6f ||
                     terrain.GroundNormal(at.x, at.y).y < SteepestFor(share.kind))
                 {
@@ -625,9 +601,7 @@ MeshData Shape(Kind kind, int variant, uint32_t seed)
     {
     case Kind::Boulder:
     {
-        // About a metre across and as high as it is squashed (scale does the rest), its underside cut flat -- and that flat put
-        // at its foot, where Plan sinks it into the ground from. (Left where the cut fell, a quarter of its height up, it was
-        // sunk less than that: a big one stood on air.)
+        // About a metre across and as high as it is squashed (scale does the rest)
         Lump(mesh, random, {0.0f, 0.5f, 0.0f}, {0.5f, 0.5f, 0.5f}, random.Range(0.35f, 0.6f), -0.55f);
         float lowest = 1.0e9f;
         for (const MeshVertex& vertex : mesh.vertices)
@@ -642,7 +616,7 @@ MeshData Shape(Kind kind, int variant, uint32_t seed)
     }
     case Kind::Spire:
     {
-        // A column of rock, leaning a little, a broken shoulder on it.
+        // A column of rock, leaning a little, a broken shoulder on it
         const glm::vec3 lean = glm::normalize(glm::vec3(random.Range(-0.15f, 0.15f), 1.0f, random.Range(-0.15f, 0.15f)));
         Prism(mesh, {0.0f, -0.1f, 0.0f}, lean, 0.75f, 0.5f, 0.3f, random.Int(5, 7), random.Range(0.05f, 0.25f), random.Range(0.0f, kTau));
         Lump(mesh, random, glm::vec3(random.Range(-0.2f, 0.2f), 0.25f, random.Range(-0.2f, 0.2f)), {0.45f, 0.3f, 0.45f}, 0.5f, -1.0f);
@@ -650,7 +624,7 @@ MeshData Shape(Kind kind, int variant, uint32_t seed)
     }
     case Kind::IceShard:
     {
-        // A main blade and two or three smaller round it, all leaning out.
+        // A main blade and two or three smaller round it, all leaning out
         const int blades = random.Int(2, 4);
         for (int i = 0; i < blades; ++i)
         {
@@ -666,7 +640,7 @@ MeshData Shape(Kind kind, int variant, uint32_t seed)
     }
     case Kind::Crystal:
     {
-        // Six-sided, pointed, from one root, fanned out.
+        // Six-sided, pointed, from one root, fanned out
         const int count = random.Int(4, 7);
         for (int i = 0; i < count; ++i)
         {
@@ -681,7 +655,7 @@ MeshData Shape(Kind kind, int variant, uint32_t seed)
     }
     case Kind::Basalt:
     {
-        // Columns packed together, six-sided, flat-topped, their tops at different heights.
+        // Columns packed together, six-sided, flat-topped
         const float r = 0.17f;
         for (int q = -2; q <= 2; ++q)
         {
@@ -700,14 +674,14 @@ MeshData Shape(Kind kind, int variant, uint32_t seed)
     }
     case Kind::Shrub:
     case Kind::Grass:
-        // All leaves: Foliage.
+        // All leaves
         break;
     case Kind::Tree:
     {
         const uint32_t bark = Paint({0.3f, 0.24f, 0.19f});
         if (variant % 2 == 0)
         {
-            // A broadleaf: a trunk, three or four boughs out of it into the crown, a branch or two off each.
+            // A broadleaf
             Bough(mesh, {0.0f, -0.1f, 0.0f}, {random.Range(-0.05f, 0.05f), 1.0f, random.Range(-0.05f, 0.05f)}, 0.55f, 0.045f, 0.026f, {0.0f, 0.0f, 0.0f},
                   bark);
             const int boughs = random.Int(3, 4);
@@ -724,17 +698,15 @@ MeshData Shape(Kind kind, int variant, uint32_t seed)
         }
         else
         {
-            // A conifer: one trunk to its top, its branches the needle cards (Foliage).
             Bough(mesh, {0.0f, -0.1f, 0.0f}, {random.Range(-0.03f, 0.03f), 1.0f, random.Range(-0.03f, 0.03f)}, 1.05f, 0.032f, 0.004f, {0.0f, 0.0f, 0.0f},
                   bark);
-            // (Its depth is needles too -- an inner ring of short, shaded branches in every whorl, Leaves -- not a solid cone, which
-            // whatever its size and shade showed through the sprays as a dark triangle.)
+            // Its depth is needles too
         }
         break;
     }
     case Kind::DeadTree:
     {
-        // A bare trunk and a few bare branches, bent.
+        // A bare trunk and a few bare branches, bent
         const uint32_t grey = Paint({0.9f, 0.9f, 0.9f});
         Bough(mesh, {0.0f, -0.1f, 0.0f}, {random.Range(-0.15f, 0.15f), 1.0f, random.Range(-0.15f, 0.15f)}, 0.95f, 0.04f, 0.006f,
               {random.Range(-0.3f, 0.3f), 0.0f, random.Range(-0.3f, 0.3f)}, grey);
@@ -756,14 +728,14 @@ MeshData Leaves(Kind kind, int variant, uint32_t seed, const glm::vec3& growth)
 {
     MeshData mesh;
     Random random((static_cast<uint64_t>(seed) << 11) ^ (static_cast<uint64_t>(kind) << 5) ^ static_cast<uint64_t>(variant) ^ 0x1EA7E5ull);
-    // Each card a little apart in colour, round the world's own.
+    // Each card a little apart in colour, round the world's own
     const auto tint = [&](float low, float high) { return Paint(growth * random.Range(low, high)); };
     switch (kind)
     {
     case Kind::Tree:
         if (variant % 2 == 0)
         {
-            // A crown of sprays: clusters of three crossed cards, filling a rounded crown over the boughs, denser outside.
+            // A crown of sprays
             const glm::vec3 centre{0.0f, 0.68f, 0.0f};
             const glm::vec3 reach{0.3f, 0.22f, 0.3f};
             const int clusters = random.Int(26, 36);
@@ -786,7 +758,7 @@ MeshData Leaves(Kind kind, int variant, uint32_t seed, const glm::vec3& growth)
         }
         else
         {
-            // Whorls of branches up the trunk, drooping, shorter as they go up; each branch a card and a second across it.
+            // Whorls of branches up the trunk, drooping, shorter as they go up
             for (float y = 0.14f; y < 0.96f; y += random.Range(0.042f, 0.06f))
             {
                 const float up = (y - 0.14f) / 0.82f;
@@ -802,11 +774,9 @@ MeshData Leaves(Kind kind, int variant, uint32_t seed, const glm::vec3& growth)
                     const glm::vec3 lift = glm::normalize(glm::cross(across, out));
                     const glm::vec3 middle = glm::vec3(0.0f, y, 0.0f) + out * length * 0.5f;
                     const uint32_t colour = tint(0.7f, 1.05f);
-                    // The picture's foot at the trunk, its top out at the tip.
+                    // The picture's foot at the trunk, its top out at the tip
                     Card(mesh, middle, across * length * 0.32f, out * length * 0.5f, Foliage::kNeedles, colour);
                     Card(mesh, middle, lift * length * 0.22f, out * length * 0.5f, Foliage::kNeedles, colour);
-                    // And between each two, nearer the trunk, a shorter one in the shade of the rest: the depth of the tree, so it is a
-                    // solid shape from any way and from below, not a trunk with sprays round it.
                     const float b = a + kTau * 0.5f / static_cast<float>(branches);
                     const glm::vec3 inOut = glm::normalize(glm::vec3(std::cos(b), -droop * 0.8f, std::sin(b)));
                     const glm::vec3 inAcross = glm::normalize(glm::cross(inOut, glm::vec3(0.0f, 1.0f, 0.0f)));
@@ -815,14 +785,14 @@ MeshData Leaves(Kind kind, int variant, uint32_t seed, const glm::vec3& growth)
                          tint(0.38f, 0.55f));
                 }
             }
-            // And the leader at the top.
+            // The leader at the top
             Card(mesh, {0.0f, 0.98f, 0.0f}, {0.04f, 0.0f, 0.0f}, {0.0f, 0.07f, 0.0f}, Foliage::kNeedles, tint(0.8f, 1.0f));
             Card(mesh, {0.0f, 0.98f, 0.0f}, {0.0f, 0.0f, 0.04f}, {0.0f, 0.07f, 0.0f}, Foliage::kNeedles, tint(0.8f, 1.0f));
         }
         break;
     case Kind::Shrub:
     {
-        // Sprays crossed round a low mound.
+        // Sprays crossed round a low mound
         const int clusters = random.Int(6, 9);
         for (int i = 0; i < clusters; ++i)
         {
@@ -843,8 +813,7 @@ MeshData Leaves(Kind kind, int variant, uint32_t seed, const glm::vec3& growth)
     }
     case Kind::Grass:
     {
-        // Four tufts crossed from one root, each turned its own way, its own width, and leaning a little out from the others:
-        // from any side, a clump -- never the one flat shape, nor a star of them.
+        // Four tufts crossed from one root, each turned its own way, its own width
         const float turn = random.Range(0.0f, kTau);
         const uint32_t colour = tint(0.8f, 1.1f);
         for (int c = 0; c < 4; ++c)
@@ -859,8 +828,7 @@ MeshData Leaves(Kind kind, int variant, uint32_t seed, const glm::vec3& growth)
     }
     default: break;
     }
-    // A crown lit as the one rounded mass it reads as from any way off -- its sunny side bright, its far side in its own
-    // shade -- rather than each card lit by the way it happens to face, which showed every card for what it is.
+    // A crown lit as the one rounded mass it reads as from any way off
     if ((kind == Kind::Tree || kind == Kind::Shrub) && !mesh.vertices.empty())
     {
         glm::vec3 low = mesh.vertices.front().position;
@@ -885,7 +853,7 @@ MeshData Sprig(uint32_t seed, const glm::vec3& growth)
 {
     MeshData mesh;
     Random random((static_cast<uint64_t>(seed) << 13) ^ 0x5B219ull);
-    // Two or three sprays crossed about a stalk that leans its own way, each its own shade.
+    // Two or three sprays crossed about a stalk that leans its own way
     const glm::vec3 axis = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) + Somewhere(random) * 0.5f);
     const glm::vec3 first = glm::normalize(glm::cross(axis, Somewhere(random)));
     const int sprays = random.Int(2, 3);
@@ -923,8 +891,7 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
         return mesh;
     }
     Random random((static_cast<uint64_t>(seed) << 21) ^ 0xFA77EE5ull);
-    // Crowns of so many sides, smooth-shaded: a broadleaf's a few lumps on a trunk, a conifer's tiers to its point.
-    // (Fewer sides the smaller it is in the picture: a million and three quarters of triangles of them, most a pixel or less.)
+    // Crowns of so many sides, smooth-shaded
     uint32_t sides = 8;
     const auto vertex = [&](const glm::vec3& at, const glm::vec3& normal, const glm::vec3& colour)
     {
@@ -958,8 +925,7 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
             }
         }
     };
-    // A trunk from under the ground up into the crown: three sides, bark -- on every tree, near or far (without it the far
-    // ones' crowns hung over the ground, floating shapes in the haze).
+    // A trunk from under the ground up into the crown
     const auto trunk = [&](const glm::vec3& foot, float h, float up, float turn)
     {
         const glm::vec3 bark{0.13f, 0.1f, 0.08f};
@@ -978,17 +944,14 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
             mesh.indices.insert(mesh.indices.end(), {base + s * 2, base + s * 2 + 1, base + n * 2, base + n * 2, base + s * 2 + 1, base + n * 2 + 1});
         }
     };
-    // (`full`: the near band's; past it, where one is a few pixels, a single lump, fewer tiers.)
+    // `full`: the near band's
     const auto tree = [&](const glm::vec3& foot, float h, bool broadleaf, bool full)
     {
         const float turn = random.Range(0.0f, kTau);
         sides = full ? 7 : 5;
-        // Its leaves' colour, a little apart from its neighbours' and a little greyer than the near trees' (their pictures'
-        // own light and dark, averaged, at this distance): conifers darker, and darker below than above.
         const glm::vec3 grey(glm::dot(growth, glm::vec3(0.2126f, 0.7152f, 0.0722f)));
         const glm::vec3 leaf = glm::mix(grey, growth, 0.85f) * random.Range(0.75f, 1.1f) * (broadleaf ? 1.0f : 0.7f);
         const auto speckle = [&](const glm::vec3& colour) { return colour * random.Range(0.85f, 1.12f); };
-        // Lit as one soft mass, as a crown of leaves is, not as a faceted stone: each normal out from the middle, leaning up.
         const auto soft = [](const glm::vec3& out) { return glm::normalize(glm::normalize(out) + glm::vec3(0.0f, 0.45f, 0.0f)); };
         const auto round = [&](const glm::vec3& at, float y, float r, const glm::vec3& centre, const glm::vec3& colour)
         {
@@ -996,14 +959,14 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
             for (uint32_t s = 0; s < sides; ++s)
             {
                 const float a = turn + kTau * static_cast<float>(s) / static_cast<float>(sides);
-                // Uneven all round, as no crown is a round: boughs out here, a gap there.
+                // Uneven all round, as no crown is a round
                 const float wobble = (1.0f + 0.12f * std::sin(a * 3.0f + turn)) * random.Range(0.78f, 1.2f);
                 const glm::vec3 p = at + glm::vec3(std::cos(a) * r * wobble, y + random.Range(-0.06f, 0.06f) * r, std::sin(a) * r * wobble);
                 vertex(p, soft(p - centre), speckle(colour));
             }
             return first;
         };
-        // One lump of leaves: its underside, its widest, narrower over that, its top.
+        // One lump of leaves
         const auto lump = [&](const glm::vec3& at, float r, float tall, bool whole)
         {
             const glm::vec3 centre = at + glm::vec3(0.0f, tall * 0.5f, 0.0f);
@@ -1011,7 +974,7 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
             const uint32_t widest = round(at, tall * 0.42f, r, centre, leaf * 0.7f);
             const uint32_t upper = round(at, tall * 0.78f, r * 0.72f, centre, leaf * 0.95f);
             const uint32_t top = vertex(at + glm::vec3(0.0f, tall, 0.0f), {0.0f, 1.0f, 0.0f}, speckle(leaf * 1.08f));
-            // (No underside to one on a bigger one's side.)
+            // No underside to one on a bigger one's side
             if (whole)
             {
                 fan(bottom, widest, false);
@@ -1021,8 +984,7 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
         };
         if (broadleaf)
         {
-            // A crown of a few lumps -- its main mass and two or three smaller ones off its sides, lower -- so its outline is
-            // ragged against the sky as a real one is, on a trunk.
+            // A crown of a few lumps
             const float r = h * random.Range(0.26f, 0.34f);
             lump(foot + glm::vec3(0.0f, h * 0.36f, 0.0f), r, h * 0.62f, true);
             sides = 5;
@@ -1039,8 +1001,7 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
         else
         {
             trunk(foot, h, 0.3f, turn);
-            // A conifer: tiers of boughs, each a skirt narrower than the one under it, up to its point -- its outline
-            // stepped, as a spruce's is, not a smooth cone.
+            // A conifer: tiers of boughs, each a skirt narrower than the one under it
             const float r = h * random.Range(0.17f, 0.22f);
             const glm::vec3 centre = foot + glm::vec3(0.0f, h * 0.4f, 0.0f);
             const int tiers = full ? 3 : 2;
@@ -1058,8 +1019,6 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
             }
         }
     };
-    // From where Plan's trees stop (kTreeReach) out to where a tree is a pixel in the haze: a spot every
-    // so many metres where the woods are, further apart and larger out past where one could be told from the next.
     constexpr float kOut = 1800.0f;
     for (int band = 0; band < 2; ++band)
     {
@@ -1081,7 +1040,7 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
                 {
                     continue;
                 }
-                // (As close as Plan's in the near band; further out, fewer and larger, standing for the rest.)
+                // As close as Plan's in the near band
                 if (chance >= Woodland(seed, biome, x, z) * 0.85f)
                 {
                     continue;
@@ -1102,8 +1061,7 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
 MeshData FarScatter(uint32_t seed, const std::string& biome, const SitePlan& plan, const SiteTerrain& terrain, const glm::vec3& rock,
                     const std::vector<glm::vec3>& clearings, bool airless)
 {
-    // Only what can be seen from that far: the larger rocks, the spires, the ice and crystal and columns of basalt -- fewer than
-    // near, and the bigger of them, standing for the rest -- each a few faces in its own colour.
+    // Only what can be seen from that far
     const glm::vec3 middle{plan.origin.x + plan.size * 0.5f, plan.origin.y, plan.origin.z + plan.size * 0.5f};
     const float nearest = plan.size * 0.5f + kTreeReach;
     constexpr float kOut = 900.0f;
@@ -1126,12 +1084,11 @@ MeshData FarScatter(uint32_t seed, const std::string& biome, const SitePlan& pla
         {
             continue;
         }
-        // (On airless ground, a third as much, and no spires: nothing carves them there.)
+        // On airless ground, a third as much, and no spires
         if (airless && share.kind == Kind::Spire)
         {
             continue;
         }
-        // A sixth as many, in clusters as near, over the land from where Plan's stop out to where they are a pixel.
         const float across = kOut * 2.0f;
         const int total = static_cast<int>(share.perHectare / (airless ? 18.0f : 6.0f) * (across * across / 10000.0f));
         const int clusters = std::max(1, total / std::max(share.cluster, 1));
@@ -1151,7 +1108,7 @@ MeshData FarScatter(uint32_t seed, const std::string& biome, const SitePlan& pla
                 {
                     continue;
                 }
-                // (A boulder out there only if it is a big one: the small ones could not be seen.)
+                // A boulder out there only if it is a big one
                 if (share.kind == Kind::Boulder)
                 {
                     size *= random.Range(1.6f, 2.6f);

@@ -16,12 +16,10 @@
 
 namespace pred
 {
-
 namespace
 {
-// How many dots across a picture's dot it is drawn at, and brought down from: smooth edges.
 constexpr int kFine = 2;
-// How fine a thing is kept, as a share of what the picture shows of it: about a dot.
+// How fine a thing is kept, as a share of what the picture shows of it
 constexpr float kGrain = 1.0f / 170.0f;
 } // namespace
 
@@ -69,7 +67,7 @@ void ScreenModel::Finish()
 
 void ScreenModel::Make(std::function<void(ScreenModel&)> add)
 {
-    m_nothing = false; // (found out when it is made)
+    m_nothing = false; // Found out when it is made
     m_made = std::async(std::launch::async,
                         [body = m_body, add = std::move(add)]
                         {
@@ -119,7 +117,7 @@ bool ScreenModel::Where(const glm::vec3& point, int wide, int high, float& x, fl
 glm::vec3 ScreenModel::View::Turned(const glm::vec3& p) const
 {
     const glm::vec3 r{p.x * c + p.z * s, p.y, p.z * c - p.x * s};
-    return glm::vec3(r.x, r.y * ct - r.z * st, r.y * st + r.z * ct); // (z towards the eye)
+    return glm::vec3(r.x, r.y * ct - r.z * st, r.y * st + r.z * ct); // Z towards the eye
 }
 
 ScreenModel::View ScreenModel::ViewOf(const Body& body, int wide, int high, float turn)
@@ -137,7 +135,7 @@ ScreenModel::View ScreenModel::ViewOf(const Body& body, int wide, int high, floa
 
 void ScreenModel::Simplify(Body& body)
 {
-    // What it is framed on: everything lit, with some of the rest round it; or the whole.
+    // What it is framed on
     glm::vec3 low[2]{glm::vec3(FLT_MAX), glm::vec3(FLT_MAX)};
     glm::vec3 high[2]{glm::vec3(-FLT_MAX), glm::vec3(-FLT_MAX)};
     for (const uint32_t index : body.indices)
@@ -155,7 +153,7 @@ void ScreenModel::Simplify(Body& body)
     const bool lit = low[1].x <= high[1].x && !body.still;
     const float whole = glm::length(high[0] - low[0]) * 0.5f;
     body.centre = (low[0] + high[0]) * 0.5f;
-    // All of it, however it is turned: to either side as far as it goes round its upright, up and down its height as it is tipped.
+    // All of it, however it is turned
     body.across = 0.0f;
     body.tall = 0.0f;
     const float ct = std::cos(body.tip);
@@ -174,24 +172,24 @@ void ScreenModel::Simplify(Body& body)
     float reach = std::max(body.across, body.tall);
     if (lit)
     {
-        // (Never so close that what it is on cannot be told: a quarter of the thing at least.)
+        // Never so close that what it is on cannot be told
         const float part = glm::length(high[1] - low[1]) * 0.5f;
         reach = std::clamp(part * 1.35f, whole * 0.27f, whole);
         body.across = std::min(body.across, reach);
         body.tall = std::min(body.tall, reach);
         const glm::vec2 off{(low[1].x + high[1].x - low[0].x - high[0].x) * 0.5f, (low[1].z + high[1].z - low[0].z - high[0].z) * 0.5f};
-        if (!body.sided) // (unless it has been said which way: Face)
+        if (!body.sided) // Unless it has been said which way
         {
             body.sided = glm::length(off) > part * 0.6f;
             body.facing = std::atan2(-off.x, off.y);
         }
-        // It turns about its own upright where all of the thing shows, and about what is lit close to.
+        // It turns about its own upright where all of the thing shows
         const float near = std::clamp(1.0f - reach / whole, 0.0f, 1.0f);
         const glm::vec3 wanted = (low[1] + high[1]) * 0.5f;
         body.centre = {glm::mix(body.centre.x, wanted.x, near * 0.5f), glm::mix(body.centre.y, wanted.y, std::min(near * 1.6f, 1.0f)), glm::mix(body.centre.z, wanted.z, near * 0.5f)};
     }
 
-    // Simplified: corners closer together than the picture can show made one, those facing different ways kept apart.
+    // Simplified
     const float grain = std::max(reach * 2.0f * kGrain, 1e-6f);
     std::unordered_map<uint64_t, uint32_t> kept;
     std::vector<Corner> corners;
@@ -252,7 +250,6 @@ ScreenModel::Painting ScreenModel::Paint(const Body& body, const std::array<glm:
     const int high = dotsHigh * kFine;
     const View view = ViewOf(body, wide, high, turn);
     const float scale = view.scale;
-    // Lit from over the left shoulder, a little from behind at the right to bring its edge out, and the shine of the first.
     const glm::vec3 key = glm::normalize(glm::vec3(-0.45f, 0.7f, 0.75f));
     const glm::vec3 rim = glm::normalize(glm::vec3(0.8f, 0.25f, -0.35f));
     const glm::vec3 shine = glm::normalize(key + glm::vec3(0.0f, 0.0f, 1.0f));
@@ -316,7 +313,7 @@ ScreenModel::Painting ScreenModel::Paint(const Body& body, const std::array<glm:
             }
         }
     }
-    // Brought down to the picture's own dots.
+    // Brought down to the picture's own dots
     for (int y = 0; y < dotsHigh; ++y)
     {
         for (int x = 0; x < dotsWide; ++x)
@@ -338,7 +335,7 @@ ScreenModel::Painting ScreenModel::Paint(const Body& body, const std::array<glm:
             if (covered > 0)
             {
                 painting.dots[static_cast<size_t>(y) * static_cast<size_t>(dotsWide) + static_cast<size_t>(x)] =
-                    glm::vec4(glm::sqrt(sum / static_cast<float>(covered)) * 255.0f, static_cast<float>(covered) / static_cast<float>(kFine * kFine)); // (as a screen shows it)
+                    glm::vec4(glm::sqrt(sum / static_cast<float>(covered)) * 255.0f, static_cast<float>(covered) / static_cast<float>(kFine * kFine)); // As a screen shows it
             }
         }
     }
@@ -378,7 +375,7 @@ bool ScreenModel::Draw(ScreenCanvas& canvas, int x0, int y0, int x1, int y1, flo
     {
         return false;
     }
-    // Over what is there.
+    // Over what is there
     for (int y = std::max(0, -y0); y < high && y0 + y < canvas.height; ++y)
     {
         for (int x = std::max(0, -x0); x < wide && x0 + x < canvas.width; ++x)

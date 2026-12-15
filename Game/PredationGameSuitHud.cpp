@@ -1,9 +1,4 @@
-// What the suit shows its wearer, thrown up on the inside of the visor (you, 2026-12-13: the suit's display to look better): how they are
-// and how the suit is, low on the left, following the glass as it curves up round the cheek; the belt along the bottom; the weapon's
-// rounds low on the right. It moves with the helmet, which lags a little behind the head.
-//
-// Only what is worth a look is there: health always, and each of the rest while it is not as it should be, coming and going softly. No
-// numbers on them: how much is left is a thing to glance at.
+// What the suit shows its wearer, thrown up on the inside of the visor
 
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
@@ -19,10 +14,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr glm::vec3 kInk{0.8f, 0.9f, 0.92f};
 constexpr glm::vec3 kAmber{1.0f, 0.7f, 0.28f};
 constexpr glm::vec3 kRed{1.0f, 0.34f, 0.26f};
@@ -33,13 +26,13 @@ ImU32 Colour(const glm::vec3& c, float alpha)
     return IM_COL32(static_cast<int>(b.r), static_cast<int>(b.g), static_cast<int>(b.b), static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
 }
 
-// Everything on it sized to the window it is in.
+// Everything on it sized to the window it is in
 float HudScale()
 {
     return std::clamp(ImGui::GetMainViewport()->Size.y / 960.0f, 0.85f, 2.2f);
 }
 
-// The little drawings beside the gauges, each in a box `r` either way of its middle.
+// The little drawings beside the gauges, each in a box `r` either way of its middle
 enum class Icon
 {
     Health,
@@ -116,7 +109,6 @@ void DrawIcon(ImDrawList* draw, Icon icon, ImVec2 c, float r, ImU32 colour)
 
 glm::vec2 PredationGame::VisorDrift() const
 {
-    // (In pixels: the helmet's shift, which what is shown on its glass goes with.)
     const ImVec2 size = ImGui::GetMainViewport()->Size;
     return {m_visorShift.x * size.x * 0.5f, -m_visorShift.y * size.y * 0.5f};
 }
@@ -136,14 +128,14 @@ void PredationGame::DrawCondition()
 
     const float wide = 176.0f * s;
     const ImVec2 origin{viewport->Pos.x + 74.0f * s + drift.x, viewport->Pos.y + viewport->Size.y - 40.0f * s + drift.y};
-    // A point of the display: so far along a row and so far up, on the glass's curve -- up towards the left, the higher rows more.
+    // A point of the display
     const auto on = [&](float along, float up)
     {
         const float back = 1.0f - along / wide;
         return ImVec2{origin.x + along + up * 0.1f * (1.0f - back), origin.y - up - back * back * (13.0f * s + up * 0.1f)};
     };
     float up = 0.0f;
-    // One gauge: its drawing, then how full it is in short strokes. What it has just lost stays a moment, paler, and runs down after it.
+    // One gauge: its drawing, then how full it is in short strokes
     const auto gauge = [&](HudGauge& shown, Icon icon, bool wanted, float value, float thick, int strokes, const glm::vec3& colour, bool warn, const char* words)
     {
         value = std::clamp(value, 0.0f, 1.0f);
@@ -198,7 +190,7 @@ void PredationGame::DrawCondition()
         up += (h + 10.0f * s) * alpha;
     };
 
-    // The hairline under it all, with the glass's curve.
+    // The hairline under it all, with the glass's curve
     {
         constexpr int kSteps = 20;
         ImVec2 line[kSteps + 1];
@@ -214,10 +206,10 @@ void PredationGame::DrawCondition()
     gauge(m_hudGauges[0], Icon::Health, true, health, 9.0f, 10, level(health, 0.5f, 0.25f, kInk), health <= 0.25f, nullptr);
     gauge(m_hudGauges[1], Icon::Stamina, state.stamina < 0.999f, state.stamina, 5.0f, 20,
           state.winded ? kAmber : glm::vec3(0.55f, 0.8f, 0.95f), state.winded, nullptr);
-    // The torch's cell, while it is on and whenever it is getting low.
+    // The torch's cell, while it is on and whenever it is getting low
     gauge(m_hudGauges[2], Icon::Lamp, m_torchOn || m_torchCharge < 0.5f, m_torchCharge, 5.0f, 20, level(m_torchCharge, 0.3f, 0.12f, {0.98f, 0.92f, 0.68f}),
           m_torchCharge < 0.12f, nullptr);
-    // The suit's: its air, torn or short; how far the cold or the heat has got into it; the radiation it has let through.
+    // The suit's
     gauge(m_hudGauges[3], Icon::Air, suit.air < 0.999f || leaking, suit.air, 5.0f, 20, level(suit.air, 0.4f, 0.2f, {0.6f, 0.9f, 0.96f}), leaking || suit.air < 0.2f,
           leaking ? "LEAK" : nullptr);
     const float strain = std::abs(suit.warmth);
@@ -230,7 +222,7 @@ void PredationGame::DrawCondition()
 
 void PredationGame::DrawBelt()
 {
-    // The belt: a place for each slot along the bottom, following the glass's lower edge, the one in hand picked out and lifted.
+    // The belt: a place for each slot along the bottom
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     const float s = HudScale();
@@ -253,7 +245,7 @@ void PredationGame::DrawBelt()
         const ImVec2 min{x, bottom - size - lift};
         const ImVec2 max{x + size, bottom - lift};
         const bool empty = slot.IsEmpty();
-        // Two of its corners cut, as a plate's.
+        // Two of its corners cut, as a plate's
         const float cut = 7.0f * s;
         const ImVec2 outline[6] = {{min.x + cut, min.y}, {max.x, min.y}, {max.x, max.y - cut}, {max.x - cut, max.y}, {min.x, max.y}, {min.x, min.y + cut}};
         draw->AddConvexPolyFilled(outline, 6, IM_COL32(6, 10, 13, selected ? 150 : empty ? 62 : 108));
@@ -288,7 +280,7 @@ float PredationGame::BeltTop() const
 
 void PredationGame::DrawRounds(const WeaponDefinition& weapon)
 {
-    // What is in the weapon, large, and what is left for it; a stroke for each round under them while there are few enough to count.
+    // What is in the weapon, large, and what is left for it
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     const float s = HudScale();
@@ -313,7 +305,7 @@ void PredationGame::DrawRounds(const WeaponDefinition& weapon)
     const float reserveAt = right - width(small, reserve);
     text(small, {reserveAt, bottom - small - 17.0f * s}, kInk, 0.7f, reserve);
     text(large, {reserveAt - 8.0f * s - width(large, rounds), bottom - large - 13.0f * s}, colour, 0.96f, rounds);
-    // The magazine, a stroke a round (or a share of it each, where it holds more than there is room for), filled from the right.
+    // The magazine, a stroke a round, filled from the right
     const float wide = 150.0f * s;
     const int strokes = std::min(holds, 30);
     const float each = wide / static_cast<float>(strokes);

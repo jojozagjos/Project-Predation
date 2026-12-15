@@ -18,14 +18,11 @@ namespace pred
 {
 namespace
 {
-
-// A three-quarter view from above and to one side. A straight-on shot of a box is a rectangle and
-// tells you nothing, whereas this shows three faces and reads as an object.
+// A three-quarter view from above and to one side
 const glm::vec3 kViewDirection = glm::normalize(glm::vec3(0.62f, 0.48f, 1.0f));
 constexpr float kVerticalFov = 0.5236f; // 30 degrees
 
-// Lit for legibility rather than for atmosphere: the world's night lighting would leave every icon
-// a dark silhouette. No fog, because there is no distance to fall off over.
+// Lit for legibility
 Environment IconEnvironment()
 {
     Environment environment;
@@ -82,11 +79,7 @@ bool ItemIcons::Build(const ItemDatabase& items, MeshLibrary& meshes, const Rend
             continue;
         }
 
-        // Seen from the side when it is a weapon or anything long, the way a weapon is always shown:
-        // from three-quarters a rifle is foreshortened into something a third of its length, a small
-        // dark smudge in the corner of its cell. Barrel to the right, a little from above -- every
-        // weapon model has its barrel down +Z, so one view suits them all. Anything else keeps the
-        // three-quarter view, which is what makes a box read as a box.
+        // Seen from the side when it is a weapon or anything long
         const AABB bounds = whole.ComputeBounds();
         const glm::vec3 size = bounds.max - bounds.min;
         const bool weapon = weapons != nullptr && weapons->Get(weapons->ForItem(definition.key)) != nullptr;
@@ -94,10 +87,6 @@ bool ItemIcons::Build(const ItemDatabase& items, MeshLibrary& meshes, const Rend
         const glm::vec3 direction =
             longways ? glm::normalize(glm::vec3(-1.0f, 0.28f, 0.18f)) : kViewDirection;
 
-        // Framed to what the camera actually sees rather than to a sphere round the item. The
-        // sphere of a long thin thing is mostly empty, and fitting that left every weapon at a third
-        // of its cell. The box's corners are projected onto the view and the widest of them fills
-        // the frame.
         const glm::vec3 centre = (bounds.min + bounds.max) * 0.5f;
         const glm::vec3 right = glm::normalize(glm::cross(-direction, glm::vec3(0.0f, 1.0f, 0.0f)));
         const glm::vec3 up = glm::cross(right, -direction);
@@ -130,8 +119,7 @@ bool ItemIcons::Build(const ItemDatabase& items, MeshLibrary& meshes, const Rend
 
     if (m_entries.size() > Renderer::kViewOffscreenCount)
     {
-        // Each cell needs its own view, because a view carries one viewport. Rather than silently
-        // dropping icons, say so: the fix is to widen the reserved block.
+        // Each cell needs its own view
         PRED_LOG_WARN(Render, "Item icons: {} items but only {} offscreen views; the rest have no icon",
                       m_entries.size(), Renderer::kViewOffscreenCount);
         m_entries.resize(Renderer::kViewOffscreenCount);
@@ -146,7 +134,6 @@ bool ItemIcons::Build(const ItemDatabase& items, MeshLibrary& meshes, const Rend
     bgfx::TextureHandle attachments[2];
     attachments[0] =
         bgfx::createTexture2D(dimension, dimension, false, 1, bgfx::TextureFormat::BGRA8, kColorFlags);
-    // Without a depth attachment the near faces of a box would not reliably cover the far ones.
     attachments[1] = bgfx::createTexture2D(dimension, dimension, false, 1, Depth::Format(), BGFX_TEXTURE_RT_WRITE_ONLY);
     if (!bgfx::isValid(attachments[0]) || !bgfx::isValid(attachments[1]))
     {
@@ -164,7 +151,7 @@ bool ItemIcons::Build(const ItemDatabase& items, MeshLibrary& meshes, const Rend
     }
     m_texture = attachments[0];
 
-    // UVs are worked out once, here, rather than at every draw.
+    // UVs are worked out once, here
     const float cell = static_cast<float>(m_cellPixels) / static_cast<float>(m_size);
     for (size_t i = 0; i < m_entries.size(); ++i)
     {
@@ -183,7 +170,6 @@ void ItemIcons::Shutdown()
 {
     if (bgfx::isValid(m_framebuffer))
     {
-        // The framebuffer owns its attachments, so destroying it destroys the texture too.
         bgfx::destroy(m_framebuffer);
         m_framebuffer = BGFX_INVALID_HANDLE;
     }
@@ -213,7 +199,6 @@ void ItemIcons::Render(SceneRenderer& sceneRenderer, const MeshLibrary& meshes)
         bgfx::setViewFrameBuffer(view, m_framebuffer);
         bgfx::setViewRect(view, static_cast<uint16_t>(column * cell), static_cast<uint16_t>(row * cell),
                           cell, cell);
-        // Cleared to fully transparent so the panel behind shows through around the item.
         bgfx::setViewClear(view, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x00000000, Depth::Clear(), 0);
 
         const glm::mat4 viewMatrix = glm::lookAtRH(entry.eye, entry.focus, glm::vec3(0.0f, 1.0f, 0.0f));

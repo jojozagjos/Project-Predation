@@ -11,10 +11,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr const char* kPartKeys[SuitChoice::kParts] = {"helmet", "torso", "pack", "gloves", "boots"};
 constexpr const char* kPartNames[SuitChoice::kParts] = {"Helmet", "Torso", "Pack", "Gloves", "Boots"};
 constexpr const char* kKindNames[SuitChoice::kParts][SuitChoice::kKinds] = {
@@ -149,8 +147,6 @@ SuitLook SuitLook::Issued()
     return SuitChoice{}.Look();
 }
 
-// --- What each does ------------------------------------------------------------------------------------------------------------------
-
 namespace
 {
 SuitFit Of(std::initializer_list<std::pair<SuitFit::Stat, float>> effects)
@@ -167,17 +163,16 @@ SuitFit Of(std::initializer_list<std::pair<SuitFit::Stat, float>> effects)
 SuitFit SuitChoice::PartFit(int part, int kind)
 {
     using S = SuitFit;
-    // (The first of each is what the suit comes with: nothing for it or against it.)
     static const SuitFit kFits[kParts][kKinds] = {
-        // Helmet: a thick shell round less of a window; a light one, with a wide window, that tears easily.
+        // Helmet: a thick shell round less of a window
         {{}, Of({{S::Hits, 0.9f}, {S::View, 0.88f}, {S::Stamina, 0.94f}}), Of({{S::View, 1.12f}, {S::Recovery, 1.1f}, {S::Tears, 1.25f}})},
-        // Torso: everything to hand on a rig, over thinner cloth; a vest of plate that is a weight to run in.
+        // Torso: everything to hand on a rig, over thinner cloth
         {{}, Of({{S::Reloads, 1.18f}, {S::Cold, 1.15f}, {S::Heat, 1.15f}}), Of({{S::Hits, 0.84f}, {S::Stamina, 0.85f}, {S::Speed, 0.97f}})},
-        // Pack: next to nothing to carry and little air; a frame with bigger tanks and a second cell.
+        // Pack: next to nothing to carry and little air
         {{}, Of({{S::Recovery, 1.25f}, {S::Speed, 1.03f}, {S::Air, 0.6f}}), Of({{S::Air, 1.6f}, {S::LampCell, 1.3f}, {S::Stamina, 0.88f}})},
-        // Gloves: padding that takes a weapon's kick, slow on a magazine; a gauntlet, tough and stiff.
+        // Gloves: padding that takes a weapon's kick, slow on a magazine
         {{}, Of({{S::Recoil, 0.8f}, {S::Cold, 0.9f}, {S::Reloads, 0.92f}}), Of({{S::Tears, 0.75f}, {S::Hits, 0.95f}, {S::Recoil, 1.12f}})},
-        // Boots: soft over the ankle, quiet; heavy ones that take a fall, and are heard.
+        // Boots: soft over the ankle, quiet
         {{}, Of({{S::Steps, 0.75f}, {S::Cold, 0.93f}, {S::Falls, 1.2f}}), Of({{S::Falls, 0.55f}, {S::Tears, 0.9f}, {S::Steps, 1.25f}})},
     };
     return kFits[Kept(part, kParts)][Kept(kind, kKinds)];
@@ -195,15 +190,14 @@ SuitFit SuitChoice::VisorFit(int visor)
 
 SuitFit SuitChoice::PaintFit() const
 {
-    // Pale cloth throws the heat back and shows up; dark takes in what warmth there is and does not. By how much paler or darker the whole
-    // of it is than it came: the cloth most of it.
+    // Pale cloth throws the heat back and shows up
     const auto pale = [](const std::array<Paint, kPaints>& paints)
     {
         const auto light = [](const Paint& paint) { return glm::dot(paint.Shown(), glm::vec3(0.3f, 0.59f, 0.11f)); };
         return light(paints[Cloth]) * 0.65f + light(paints[Plates]) * 0.27f + light(paints[Trim]) * 0.08f;
     };
     static const float kIssued = pale(SuitChoice{}.paints);
-    const float off = pale(paints) - kIssued; // (about a third either way)
+    const float off = pale(paints) - kIssued; // About a third either way
     SuitFit fit;
     fit[SuitFit::Seen] = 1.0f + off * 0.6f;
     fit[SuitFit::SeenMoving] = fit[SuitFit::Seen];
@@ -240,7 +234,7 @@ const char* SuitChoice::PaintName(int paint) { return kPaintNames[Kept(paint, kP
 
 namespace
 {
-// A thing's key taken apart: which part it is of (kParts a visor's), and which kind.
+// A thing's key taken apart
 bool Split(const std::string& thing, int& part, int& kind)
 {
     const size_t colon = thing.find(':');
@@ -281,7 +275,6 @@ std::string SuitChoice::ThingName(const std::string& thing)
         return std::string(VisorName(kind)) + " visor";
     }
     const std::string name = KindName(part, kind);
-    // (What says by itself what it is goes by that.)
     static constexpr const char* kPlain[kParts] = {" helmet", "", " pack", " gloves", " boots"};
     return part == Torso || name == "Gauntlet" || name == "Gaiter" ? name + (name == "Gauntlet" ? "s" : name == "Gaiter" ? " boots" : "") : name + kPlain[part];
 }
@@ -318,7 +311,6 @@ glm::vec3 SuitChoice::VisorTint(int visor, float& amount)
 {
     const Visor& glass = kGlass[Kept(visor, kVisors)];
     amount = glass.amount;
-    // (As much light through it as it says, against the one it comes with: VisorFit.)
     const auto through = [](const Visor& of) { return 1.0f + (glm::dot(of.tint, glm::vec3(0.3f, 0.59f, 0.11f)) - 1.0f) * of.amount; };
     const float want = through(kGlass[SuitChoice{}.visor]) * VisorFit(visor)[SuitFit::Light];
     return glass.tint + glm::vec3((want / through(glass) - 1.0f) / glass.amount);

@@ -12,19 +12,14 @@ namespace pred
 {
 namespace
 {
-
-// How much precision each field is given. Chosen from what the game can perceive, not from what a
-// float can hold. A consequence worth noticing: a value that will not fit in the range simply has
-// no encoding, so a modified client cannot claim to be ten kilometres away or moving at Mach 3.
-// The whole world, the ship and the stage its cinematics are filmed on included: the ship is a kilometre and a half out and the sites
-// some six (SitePlan kOrigin), and anything sent in a smaller range arrived at its edge, in empty space.
+// How much precision each field is given
 constexpr float kPositionMin = -16384.0f;
 constexpr float kPositionMax = 16384.0f;
-constexpr int kPositionBits = 25; // about 1 mm across 32 km: sites stand some 6 km out (SitePlan kOrigin), past the 4 km this once reached
+constexpr int kPositionBits = 25; // about 1 mm across 32 km
 
 constexpr float kVelocityMin = -64.0f;
 constexpr float kVelocityMax = 64.0f;
-constexpr int kVelocityBits = 12; // about 3 cm/s, which over one snapshot interval is a millimetre
+constexpr int kVelocityBits = 12;
 
 constexpr int kYawBits = 13;   // about a twentieth of a degree
 constexpr int kPitchBits = 12;
@@ -36,13 +31,9 @@ constexpr int kSpeedScaleBits = 7;
 constexpr int kStanceBits = 2;
 constexpr int kSequenceDeltaBits = 6;
 constexpr size_t kMaxNameLength = 24;
-// The tick a client echoes back so the host can time the round trip. Twelve bits is four thousand
-// ticks, over a minute at the tick rate, so the wrap is never reached by a delay anybody is still
-// playing through; unsigned subtraction handles it either way.
+// The tick a client echoes back so the host can time the round trip
 constexpr int kAckTickBits = 12;
-// And the round trip itself, in four-millisecond steps up to about a second. A ping is read off a
-// panel at a glance, so a millisecond of precision is four times the bits for a digit nobody can
-// see change, and anything past a second is unplayable rather than interesting.
+// The round trip itself, in four-millisecond steps up to about a second
 constexpr int kPingBits = 8;
 constexpr uint16_t kPingStepMs = 4;
 constexpr uint16_t kMaxPingMs = ((1 << kPingBits) - 1) * kPingStepMs;
@@ -121,8 +112,7 @@ PlayerInput ReadPlayerInput(BitReader& reader)
     input.lean = reader.ReadQuantised(-1.0f, 1.0f, 4);
     input.speedScale = reader.ReadQuantised(0.0f, 2.0f, kSpeedScaleBits);
 
-    // The move vector is clamped rather than trusted. Quantisation already keeps each axis inside
-    // [-1, 1], but a client that sent (1, 1) would move faster diagonally than anyone else.
+    // The move vector is clamped
     const float length = glm::length(input.move);
     if (length > 1.0f)
     {
@@ -131,8 +121,6 @@ PlayerInput ReadPlayerInput(BitReader& reader)
     return input;
 }
 
-// A drone: a bit for whether there is one, and then where it is and how. Its rotation goes as three parts
-// of a quaternion turned to have a positive fourth, which is worked out again from them.
 void WriteDroneState(BitWriter& writer, const DroneState& drone)
 {
     writer.WriteBool(drone.active);
@@ -204,9 +192,7 @@ const char* MessageTypeName(MessageType type)
     return "Unknown";
 }
 
-// Five bits, not four. Four left room for fifteen message types and there were thirteen, so the
-// next one added would have been unrepresentable and the one after that would have been read as
-// something else entirely.
+// Five bits, not four
 void WriteMessageHeader(BitWriter& writer, MessageType type)
 {
     writer.WriteBits(static_cast<uint32_t>(type), kMessageTypeBits);
@@ -247,7 +233,6 @@ bool ReadJoin(BitReader& reader, JoinMessage& out)
     for (uint32_t i = 0; i < length; ++i)
     {
         const uint8_t byte = reader.ReadByte();
-        // A name is drawn on other people's screens, so only printable ASCII survives the trip.
         out.name.push_back(byte >= 32 && byte < 127 ? static_cast<char>(byte) : '?');
     }
     return !reader.Overran();
@@ -297,8 +282,7 @@ void WriteInput(BitWriter& writer, const InputMessage& message)
     const uint8_t count = std::clamp<uint8_t>(message.count, 1, kInputRedundancy);
     writer.WriteBits(count, 2);
 
-    // The first sequence in full, the rest as gaps from it. Consecutive ticks are the normal case,
-    // so those gaps are one or two and cost six bits instead of thirty-two.
+    // The first sequence in full, the rest as gaps from it
     const uint32_t base = message.commands[0].sequence;
     writer.WriteUInt(base);
     WritePlayerInput(writer, message.commands[0].input);
@@ -320,8 +304,7 @@ void WriteInput(BitWriter& writer, const InputMessage& message)
         WritePlayerInput(writer, message.commands[i].input);
     }
 
-    // What is in their hands. Once per packet rather than once per tick of input in it, because it
-    // does not change three times in three ticks.
+    // What is in their hands
     writer.WriteBits(message.heldItem, 6);
     writer.WriteQuantised(message.aim, 0.0f, 1.0f, 5);
     writer.WriteBool(message.reloading);
@@ -329,8 +312,7 @@ void WriteInput(BitWriter& writer, const InputMessage& message)
     {
         writer.WriteQuantised(message.reloadProgress, 0.0f, 1.0f, 6);
     }
-    // Always, for one bit: during a reload, whether it started from empty; outside one, whether the
-    // magazine is empty now -- which is when a slide stays back.
+    // Always, for one bit
     writer.WriteBool(message.reloadEmpty);
     writer.WriteBool(message.torchOn);
     WriteDroneState(writer, message.drone);
@@ -391,12 +373,11 @@ void WriteSnapshot(BitWriter& writer, const SnapshotMessage& message)
         writer.WriteBits(player.heldItem, 6);
         writer.WriteQuantised(player.aim, 0.0f, 1.0f, 5);
         writer.WriteBool(player.reloading);
-        // Only worth a byte, and only when there is a reload to be part way through.
         if (player.reloading)
         {
             writer.WriteQuantised(player.reloadProgress, 0.0f, 1.0f, 6);
         }
-        writer.WriteBool(player.reloadEmpty); // from empty, or empty now: see the input's
+        writer.WriteBool(player.reloadEmpty); // from empty, or empty now
         writer.WriteBool(player.torchOn);
         writer.WriteBool(player.swimming);
         writer.WriteBool(player.climbing);
@@ -410,8 +391,7 @@ void WriteSnapshot(BitWriter& writer, const SnapshotMessage& message)
             writer.WriteQuantised(player.mantlePhase, 0.0f, 1.0f, 6);
             WritePosition(writer, player.mantleEdge);
         }
-        // Ten bits, so anything past a second reads as a second. A connection worse than that is
-        // unplayable and the exact figure stops being worth a bit.
+        // Ten bits, so anything past a second reads as a second
         writer.WriteBits(std::min<uint16_t>(player.pingMs, kMaxPingMs) / kPingStepMs, kPingBits);
         writer.WriteBool(player.riding);
         writer.WriteBool(player.heldBy != kNotHeld);
@@ -479,14 +459,11 @@ bool ReadSnapshot(BitReader& reader, SnapshotMessage& out)
     return !reader.Overran();
 }
 
-// --- World events ------------------------------------------------------------------------------
-//
-// Each kind writes only the fields it uses. A door opening is six bits; writing the whole struct
-// would be thirty bytes of zeroes for the privilege of one shared code path.
+// World events
 
 void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
 {
-    writer.WriteBits(static_cast<uint32_t>(message.kind), 6); // (6 bits: room for 63 kinds)
+    writer.WriteBits(static_cast<uint32_t>(message.kind), 6); // 6 bits: room for 63 kinds
     writer.WriteBool(message.quiet);
     switch (message.kind)
     {
@@ -504,7 +481,6 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.index, 16);
         writer.WriteBits(message.item, 8);
         writer.WriteBits(message.other, 6);
-        // What it is carrying, so a rifle dropped with three rounds left is picked up with three.
         writer.WriteBits(std::min<uint32_t>(message.rounds, kDefaultLoad), 9);
         writer.WriteBits(std::min<uint32_t>(message.reserve, kDefaultLoad), 9);
         WritePosition(writer, message.position);
@@ -525,7 +501,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
     case WorldEventKind::ShotFired:
         writer.WriteBits(message.player, 3);
         WritePosition(writer, message.position);
-        WritePosition(writer, message.direction); // the far end of the trace, not a unit vector
+        WritePosition(writer, message.direction); // the far end of the trace
         writer.WriteBool(message.flag);
         writer.WriteBool(message.flag2);
         break;
@@ -540,9 +516,9 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.player, 3);
         writer.WriteBits(message.other, 3);
         WriteVelocity(writer, message.direction);
-        // How long until they are back, in whole seconds, so their screen can count it down.
+        // How long until they are back, in whole seconds
         writer.WriteBits(std::min<uint32_t>(static_cast<uint32_t>(std::max(message.amount, 0.0f) + 0.5f), 63), 6);
-        // Or not coming back at all, this deployment.
+        // Or not coming back at all, this deployment
         writer.WriteBool(message.flag);
         break;
 
@@ -551,8 +527,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         WritePosition(writer, message.position);
         break;
 
-    // Who has the navigation map: whether anybody does, and who. (It was never written at all: every client read player 0 -- the host --
-    // whatever was sent, and was told the host had the map whenever it opened it: 2026-11-17, played together.)
+    // Who has the navigation map
     case WorldEventKind::MapHeld:
         writer.WriteBool(message.player != 0xFFu);
         writer.WriteBits(message.player & 0x7u, 3);
@@ -631,7 +606,6 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         break;
 
     case WorldEventKind::ItemUsed:
-        // Who, what, which phase (in `index`), on whom, and by how much it took effect.
         writer.WriteBits(message.player, 3);
         writer.WriteBits(message.item, 10);
         writer.WriteBits(message.index, 2);
@@ -655,12 +629,12 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.item, 16);
         writer.WriteQuantised(message.amount, 0.0f, 2.0f, 6);
         WritePosition(writer, message.position);
-        writer.WriteBits(message.other & 0xFu, 4); // (whose it is, plus one: not heard again by them -- their own is in their head)
+        writer.WriteBits(message.other & 0xFu, 4); // Whose it is, plus one
         break;
 
     case WorldEventKind::FacilityChanged:
         writer.WriteBits(message.item, 16);
-        writer.WriteQuantised(message.amount, -1.0f, 15.0f, 12); // (the host's complication budget for its mission: FIX 765)
+        writer.WriteQuantised(message.amount, -1.0f, 15.0f, 12);
         break;
 
     case WorldEventKind::CorpseCarried:
@@ -694,29 +668,25 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.other & 0xFu, 4);
         writer.WriteQuantised(message.amount, 0.0f, 1.0f, 10);
         writer.WriteBits(std::min<uint32_t>(message.item, 511), 9);
-        // (A survey's readings taken, a bit a marker; and a rack's drive bay, a bit each of MissionState::rack.)
+        // A survey's readings taken, a bit a marker
         writer.WriteBits(static_cast<uint32_t>(std::clamp(message.direction.x, 0.0f, 255.0f)), 8);
         writer.WriteBits(static_cast<uint32_t>(std::clamp(message.direction.y, 0.0f, 255.0f)), 8);
-        // (What is worked by hand: the breaker board -- its door, its main switch, its six breakers -- and the console's or the
-        // transmitter's switches above them.)
+        // What is worked by hand
         writer.WriteBits(static_cast<uint32_t>(std::clamp(message.direction.z, 0.0f, 4095.0f)), 12);
-        writer.WriteBits(message.reserve & 0x1FFu, 9); // (the terminal found, where there was no map; a cut feed's cabinet; the records drive)
-        // (A secured terminal's keypad: the figures typed, how many, and whether it has let them in.)
+        writer.WriteBits(message.reserve & 0x1FFu, 9); // The terminal found, where there was no map
+        // A secured terminal's keypad
         writer.WriteBits(static_cast<uint32_t>(std::clamp(message.position.x, 0.0f, 9999.0f)), 14);
         writer.WriteBits(static_cast<uint32_t>(std::clamp(message.position.y, 0.0f, 4.0f)), 3);
-        // (... and a faulted terminal's supply and its box, packed: PredationGameMission's MissionEvent.)
         writer.WriteBits(static_cast<uint32_t>(std::clamp(message.position.z, 0.0f, 65535.0f)), 16);
-        // (And a plant's chain: its filler, its pump's strokes, its valves. And a beacon's or samples': PredationGameMission's MissionEvent.)
+        // A plant's chain
         writer.WriteBits(message.packed[0] & 0xFFFu, 12);
         writer.WriteBits(message.packed[1] & 0x1FFFFFFFu, 29);
-        writer.WriteBits(message.packed[2] & 0x1FFFFFu, 21); // (what the crew has seen; the core drill)
+        writer.WriteBits(message.packed[2] & 0x1FFFFFu, 21); // What the crew has seen
         break;
 
     case WorldEventKind::Cinematic:
         writer.WriteBits(message.item, 16);
         writer.WriteBool(message.flag);
-        // (Whether it is filmed: never sent, every client took it as not -- it played, and nobody but the host saw it: you,
-        // 2026-11-22, none of the cutscenes working for the others.)
         writer.WriteBool(message.flag2);
         writer.WriteQuantised(message.amount, 0.0f, 600.0f, 16);
         break;
@@ -734,7 +704,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.other & 0x3u, 2);
         writer.WriteBits(message.rounds, 16);
         writer.WriteQuantised(message.direction.y, 0.0f, 600.0f, 14);
-        writer.WriteBits(static_cast<uint32_t>(std::clamp(message.direction.z, 0.0f, 255.0f)), 8); // (the votes to skip the briefing)
+        writer.WriteBits(static_cast<uint32_t>(std::clamp(message.direction.z, 0.0f, 255.0f)), 8); // The votes to skip the briefing
         break;
 
     case WorldEventKind::Count:
@@ -994,7 +964,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         return false;
     }
 
-    // (Nobody -- 0xFF -- only who has the map can be.)
+    // Nobody -- 0xFF
     return !reader.Overran() && (out.player < kMaxPlayers || (out.kind == WorldEventKind::MapHeld && out.player == 0xFFu));
 }
 
@@ -1212,7 +1182,6 @@ bool ReadMapView(BitReader& reader, MapViewMessage& out)
 
 namespace
 {
-
 void WriteDouble(BitWriter& writer, double value)
 {
     uint64_t bits = 0;
@@ -1350,7 +1319,7 @@ bool ReadLoadout(BitReader& reader, LoadoutMessage& out)
 
 void WriteInteract(BitWriter& writer, const InteractMessage& message)
 {
-    // Five bits: there are more than eight kinds (three bits turned Deploy into Door and Board into Pickup).
+    // Five bits: there are more than eight kinds
     writer.WriteBits(message.kind, 5);
     writer.WriteBits(message.index, 16);
 }
@@ -1367,7 +1336,6 @@ void WriteShot(BitWriter& writer, const ShotMessage& message)
     writer.WriteUInt(message.shotNumber);
     writer.WriteUInt(message.renderTick);
     WritePosition(writer, message.origin);
-    // A direction is a unit vector, so it costs the same as a rotation and no more.
     writer.WriteQuaternion(glm::quat(glm::vec3(0.0f, 0.0f, 1.0f), message.direction));
 }
 
@@ -1461,10 +1429,7 @@ bool ReadText(BitReader& reader, std::string& out, size_t limit)
 }
 } // namespace
 
-
-// The most one voice frame may carry. Opus at speech bitrates produces about eighty bytes for a
-// twenty millisecond frame; this is several times that, so a legitimate frame never hits it, and it
-// is the bound that stops a forged packet claiming a kilobyte.
+// The most one voice frame may carry
 constexpr size_t kMaxVoiceBytes = 320;
 
 void WriteVoice(BitWriter& writer, const VoiceMessage& message)
@@ -1490,8 +1455,7 @@ bool ReadVoice(BitReader& reader, VoiceMessage& out)
     {
         return false;
     }
-    // Checked against what is actually present before anything is reserved, so a packet claiming
-    // bytes it does not have buys an allocation for free.
+    // Checked against what is actually present before anything is reserved
     if (reader.BitsRemaining() < static_cast<size_t>(length) * 8)
     {
         return false;
@@ -1506,7 +1470,7 @@ bool ReadVoice(BitReader& reader, VoiceMessage& out)
 
 namespace
 {
-// A creature runs at six metres a second at most; eight leaves room without spending a bit on it.
+// A creature runs at six metres a second at most
 constexpr float kCreatureSpeedMax = 8.0f;
 constexpr int kCreatureSpeedBits = 7;
 constexpr int kCreatureCountBits = 4;
@@ -1523,9 +1487,7 @@ void WriteCreatureState(BitWriter& writer, const CreatureStateMessage& message)
         writer.WriteByte(creature.id);
         writer.WriteUInt(creature.seed);
         WritePosition(writer, creature.position);
-        // Wrapped into [-pi, pi] first: the yaw a body turns through is not bounded, and a value
-        // outside the range would be clamped to its end -- a creature that had turned round twice
-        // would be drawn facing somewhere it was not.
+        // Wrapped into [-pi, pi] first
         writer.WriteQuantised(std::remainder(creature.yaw, glm::two_pi<float>()), -glm::pi<float>(),
                               glm::pi<float>(), kYawBits);
         writer.WriteQuantised(creature.speed, 0.0f, kCreatureSpeedMax, kCreatureSpeedBits);
@@ -1693,14 +1655,11 @@ WorldEventMessage PickupSpawnedEvent(uint8_t index, uint16_t item, uint8_t count
     event.kind = WorldEventKind::PickupSpawned;
     event.index = index;
     event.item = item;
-    // `other` carries the stack count for this event. It is the one field on WorldEventMessage whose
-    // meaning changes with the kind, which is most of why building this by hand went wrong.
+    // `other` carries the stack count for this event
     event.other = count;
     event.rounds = rounds;
     event.reserve = reserve;
     event.position = position;
-    // And `direction` is the throw, so it arcs on everybody's screen rather than appearing on the
-    // floor already at rest.
     event.direction = velocity;
     return event;
 }

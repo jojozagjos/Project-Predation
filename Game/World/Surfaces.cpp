@@ -15,21 +15,17 @@
 
 namespace pred
 {
-
 namespace Surfaces
 {
-
 namespace
 {
-
 TextureLibrary* g_textures = nullptr;
 
-// Which set each base colour texture laid on is, for what a step on it sounds like.
+// Which set each base colour texture laid on is, for what a step on it sounds like
 std::vector<std::string> g_setOf;
-// Every set asked for since the game started, in order: for the next start to begin reading them all at once.
+// Every set asked for since the game started, in order
 std::vector<std::string> g_used;
 
-// Where a set's map is, whichever of the usual image types it was saved as (empty: it has none).
 std::string File(const std::string& set, const char* kind)
 {
     const std::filesystem::path folder = Paths::AssetsRoot() / "Textures" / set;
@@ -44,7 +40,7 @@ std::string File(const std::string& set, const char* kind)
     return std::string();
 }
 
-// The map of a set; nothing when it is not there.
+// The map of a set
 TextureHandle Map(const std::string& set, const char* kind)
 {
     if (std::find(g_used.begin(), g_used.end(), set) == g_used.end())
@@ -56,7 +52,6 @@ TextureHandle Map(const std::string& set, const char* kind)
     {
         return TextureHandle{};
     }
-    // The colour with its roughness in its alpha (TextureLibrary::LoadSurfaceColour).
     if (std::string(kind) == "BaseColor")
     {
         const TextureHandle handle = g_textures->LoadSurfaceColour(file, File(set, "Roughness"), "surface/" + set + "/" + kind);
@@ -138,9 +133,6 @@ Material Apply(Material material, const std::string& name, float metres, float k
         return material;
     }
     material.baseColorTexture = colour;
-    // Tinted to the material's colour on average, the set giving only its detail: a photograph of sand or grass has a
-    // colour of its own, and multiplied by a world's colour as well it would come out twice as deep.
-    // (Its average as drawn: with only so much of its colour kept, so much nearer grey.)
     const glm::vec3 mean = g_textures->MeanColour(colour);
     const glm::vec3 drawn = glm::mix(glm::vec3(glm::dot(mean, glm::vec3(0.2126f, 0.7152f, 0.0722f))), mean, std::clamp(keep, 0.0f, 1.0f));
     material.baseColor /= glm::max(drawn, glm::vec3(0.02f));
@@ -162,9 +154,6 @@ Material ApplyWorn(Material material, const std::string& name, float metres, flo
     {
         return material;
     }
-    // The shader takes the paint's light and dark from the photograph as its brightest channel there (the paint's own
-    // colour let go of); over that channel's average here, so the paint comes out the material's colour on average,
-    // however light or dark the photograph's paint is. (The bare metal is its own colour, whatever this.)
     const glm::vec3 mean = g_textures->MeanColour(colour);
     material.baseColor /= std::max(std::max(mean.r, std::max(mean.g, mean.b)), 0.05f);
     material.baseColorTexture = colour;
@@ -189,8 +178,7 @@ Material ApplySteep(Material material, const std::string& name, float metres)
     material.steepColorTexture = colour;
     material.steepNormalTexture = Map(name, "Normal");
     material.steepScale = metres;
-    // The material's colour is already over the first set's average; over this one's instead.
-    // (The first set's average as drawn, against this one's as drawn -- most of its own colour let go of, in the shader.)
+    // The material's colour is already over the first set's average
     const glm::vec3 first = g_textures->MeanColour(material.baseColorTexture);
     const glm::vec3 firstDrawn = glm::mix(glm::vec3(glm::dot(first, glm::vec3(0.2126f, 0.7152f, 0.0722f))), first, material.surfaceKeep);
     const glm::vec3 own = g_textures->MeanColour(colour);
@@ -215,8 +203,7 @@ Material ApplyBlend(Material material, const std::string& name, float metres, co
     material.blendScale = metres;
     material.blendShare = share;
     material.blendShore = shore;
-    // Its own colour, over this set's average as drawn (as much of its own colour kept as the first's): whatever the material's
-    // colour and what is painted on the ground under it, which the shader takes back out of it.
+    // Its own colour, over this set's average as drawn
     const glm::vec3 mean = g_textures->MeanColour(texture);
     const glm::vec3 drawn = glm::mix(glm::vec3(glm::dot(mean, glm::vec3(0.2126f, 0.7152f, 0.0722f))), mean, material.surfaceKeep);
     material.blendTint = colour / glm::max(drawn, glm::vec3(1.0e-3f));
@@ -225,8 +212,7 @@ Material ApplyBlend(Material material, const std::string& name, float metres, co
 
 namespace
 {
-
-// The footstep surfaces, as numbered for a body's tag (from one: nought is none).
+// The footstep surfaces, as numbered for a body's tag
 constexpr const char* kSteps[] = {"concrete", "stone", "metal", "gravel", "wood", "snow", "sand", "grass", "dirt", "ice"};
 
 } // namespace
@@ -256,7 +242,7 @@ uint32_t StepOfSet(const std::string& name, bool metal)
             break;
         }
     }
-    // Any other set of plate, panel or paint: metal.
+    // Any other set of plate, panel or paint
     if (!name.empty() && step == "concrete" && (name.find("metal") != std::string::npos || name.find("hull") != std::string::npos ||
                                                 name.find("panel") != std::string::npos || name.find("plat") != std::string::npos ||
                                                 name.find("cladding") != std::string::npos || name.find("crate") != std::string::npos ||
@@ -286,8 +272,7 @@ uint32_t StepOf(const Material& material)
 
 namespace
 {
-
-// As fs_mesh's SurfaceHash and SurfacePatches: a value at each whole point, eased between.
+// As fs_mesh's SurfaceHash and SurfacePatches
 float PatchHash(float x, float z)
 {
     const auto fract = [](float v) { return v - std::floor(v); };
@@ -318,7 +303,6 @@ float Patches(float x, float z)
 
 bool OutcropAt(float x, float z, float normalUp)
 {
-    // As the shader has it, without the ground picture's own light and dark at its edges: over half of the way into it.
     const float spread = Patches(x * 0.035f + 7.3f, z * 0.035f + 1.9f) * 0.65f + Patches(x * 0.11f, z * 0.11f) * 0.35f;
     const float rise = std::clamp((0.996f - normalUp) / (0.996f - 0.975f), 0.0f, 1.0f);
     return spread > 0.71f && rise > 0.5f;
@@ -326,11 +310,8 @@ bool OutcropAt(float x, float z, float normalUp)
 
 namespace
 {
-
 float BlendLay(float x, float z, float share)
 {
-    // Patches some tens of metres across, ragged with smaller ones down to a footprint, and as much of them over the line as
-    // is asked for.
     const float patch = Patches(x * 0.017f + 41.3f, z * 0.017f + 13.7f) * 0.5f + Patches(x * 0.053f + 5.1f, z * 0.053f + 23.9f) * 0.25f +
                         Patches(x * 0.19f + 2.3f, z * 0.19f + 8.8f) * 0.13f + Patches(x * 0.7f + 7.7f, z * 0.7f + 1.1f) * 0.08f +
                         Patches(x * 2.3f + 4.4f, z * 2.3f + 9.2f) * 0.04f;
@@ -339,7 +320,7 @@ float BlendLay(float x, float z, float share)
 
 float ShoreLay(float x, float z, float y, float waterLevel, float shore)
 {
-    // From the water up to about `shore` metres above it, its top edge wandering.
+    // From the water up to about `shore` metres above it
     return (waterLevel + shore * (0.6f + 0.8f * Patches(x * 0.13f + 3.3f, z * 0.13f + 6.1f)) - y) * 0.25f;
 }
 

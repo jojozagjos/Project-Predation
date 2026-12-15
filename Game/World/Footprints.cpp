@@ -11,7 +11,6 @@
 
 namespace pred
 {
-
 void Footprints::Leave(const SiteMap& site, const glm::vec3& at, float yaw, bool left, double now, double last)
 {
     if (site.Seed() != m_site)
@@ -19,12 +18,12 @@ void Footprints::Leave(const SiteMap& site, const glm::vec3& at, float yaw, bool
         Clear();
         m_site = site.Seed();
     }
-    // The oldest goes for it when there are too many.
+    // The oldest goes for it when there are too many
     if (m_prints.size() >= kMost)
     {
         m_prints.erase(m_prints.begin());
     }
-    // A foot's width to the side of where the body went, on the ground there.
+    // A foot's width to the side of where the body went, on the ground there
     const glm::vec3 right{std::cos(yaw), 0.0f, std::sin(yaw)};
     Print print;
     print.at = at + right * (left ? -0.09f : 0.09f);
@@ -50,7 +49,7 @@ void Footprints::Clear()
 void Footprints::Gather(Environment& environment, const glm::vec3& eye, double now) const
 {
     environment.printCount = 0;
-    // Past this the dent is a pixel or two, and the shader lets it go.
+    // Past this the dent is a pixel or two, and the shader lets it go
     constexpr float kSeen = 22.0f;
     std::vector<std::pair<float, const Print*>> near;
     near.reserve(m_prints.size());
@@ -69,7 +68,7 @@ void Footprints::Gather(Environment& environment, const glm::vec3& eye, double n
     for (size_t i = 0; i < count; ++i)
     {
         const Print& print = *near[i].second;
-        // Plain at first, filling in over the last third of the time it lasts.
+        // Plain at first, filling in over the last third of the time it lasts
         const float age = static_cast<float>((now - print.made) / std::max(print.last, 1.0));
         const float plain = 1.0f - glm::smoothstep(0.66f, 1.0f, age);
         environment.prints[i * 2] = glm::vec4(print.at, plain);

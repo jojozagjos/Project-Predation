@@ -15,7 +15,6 @@ namespace pred
 {
 namespace
 {
-
 uint64_t MsaaTextureFlag(int msaa)
 {
     switch (msaa)
@@ -33,8 +32,7 @@ uint64_t MsaaTextureFlag(int msaa)
     }
 }
 
-// The numbers AirNoise (cloud_deck.sh) is made from, one to a texel, by the sum the shader's AirHash does them with where it has no
-// texture of them: the deck's shadow on the land (fs_mesh) is of the same clouds as are in the sky.
+// The numbers AirNoise (cloud_deck.sh) is made from, one to a texel
 bgfx::TextureHandle MakeAirNoise()
 {
     constexpr int kPeriod = 64;
@@ -93,8 +91,7 @@ bool PostProcess::Init(ShaderLibrary& shaders)
         m_bloomColor[i] = BGFX_INVALID_HANDLE;
     }
 
-    // The eye: its own small targets, the same whatever the screen. Without them (or its shaders) the picture is simply not
-    // adapted.
+    // The eye: its own small targets, the same whatever the screen
     for (size_t i = 0; i < m_adapt.size(); ++i)
     {
         m_adapt[i] = BGFX_INVALID_HANDLE;
@@ -240,7 +237,7 @@ void PostProcess::Shutdown()
         bgfx::destroy(m_triangle);
     }
     m_triangle = BGFX_INVALID_HANDLE;
-    // The programs belong to the shader library.
+    // The programs belong to the shader library
     m_bright = m_down = m_up = m_final = BGFX_INVALID_HANDLE;
 }
 
@@ -268,7 +265,6 @@ bgfx::FrameBufferHandle PostProcess::Prepare(int width, int height, int msaa)
     const auto h = static_cast<uint16_t>(height);
     const uint64_t sampling = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
     m_sceneColor = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA16F, MsaaTextureFlag(msaa) | sampling);
-    // The depth kept to be read (for ambient occlusion) when there is no multisampling, which cannot be read as it is.
     const bool readable = msaa <= 0 && bgfx::isValid(m_aoProgram) && bgfx::isValid(m_aoBlurProgram);
     const bgfx::TextureHandle depth =
         bgfx::createTexture2D(w, h, false, 1, Depth::Format(), readable ? BGFX_TEXTURE_RT | sampling | BGFX_SAMPLER_POINT : MsaaTextureFlag(msaa) | BGFX_TEXTURE_RT_WRITE_ONLY);
@@ -342,8 +338,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         bgfx::setViewClear(view, clear ? BGFX_CLEAR_COLOR : BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
     };
 
-    // The glow: the bright parts at half size, then smaller and smaller, then back up, each level
-    // added onto the one above.
+    // The glow: the bright parts at half size, then smaller and smaller
     bgfx::ViewId view = Renderer::kViewPostFirst;
     target(view, 0, true);
     bgfx::setUniform(m_uFlip, flip);
@@ -369,9 +364,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         FullScreen(view, m_up, write | BGFX_STATE_BLEND_ADD);
     }
 
-    // The eye: how bright the picture is, in one number, and what it has adapted to by now -- the one from last frame
-    // carried on towards it.
-    // (Measured whether or not it is used, so it can be measured with it off.)
+    // The eye: how bright the picture is, in one number
     const bool eye = bgfx::isValid(m_lum) && bgfx::isValid(m_avg) && bgfx::isValid(m_adapt[0]) && bgfx::isValid(m_adapt[1]);
     if (eye)
     {
@@ -393,8 +386,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         const int before = m_adaptCurrent;
         m_adaptCurrent = 1 - m_adaptCurrent;
         small(Renderer::kViewAdaptFirst + 2, m_adapt[static_cast<size_t>(m_adaptCurrent)], 1);
-        // To brighter over a second or so, to darker over four or five (quicker read as the lighting itself jumping, walking past a
-        // lamp or through a door).
+        // To brighter over a second or so, to darker over four or five
         const float rate[4] = {std::clamp(s.deltaSeconds, 0.0f, 0.25f), 1.4f, 0.55f, m_adaptFresh ? 1.0f : 0.0f};
         bgfx::setUniform(m_uFlip, flip);
         bgfx::setUniform(m_uAdaptRate, rate);
@@ -402,7 +394,6 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         bgfx::setTexture(1, m_sBloom, m_adaptColor[static_cast<size_t>(before)]);
         FullScreen(Renderer::kViewAdaptFirst + 2, m_adaptProgram, write);
         m_adaptFresh = false;
-        // And when asked, read back what it came to, for tuning by (MeasuredLuminance).
         if (bgfx::isValid(m_readback))
         {
             if (m_reading && --m_readIn <= 0)
@@ -422,7 +413,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         }
     }
 
-    // How shut in each point is, from the depth, then smoothed -- when there is a depth to read and it is wanted.
+    // How shut in each point is, from the depth, then smoothed
     const bool occlusion = bgfx::isValid(m_sceneDepth) && bgfx::isValid(m_ao) && bgfx::isValid(m_aoBlur) && s.ambientOcclusion > 0.0f;
     const float aoParams[4] = {occlusion ? std::clamp(s.ambientOcclusion, 0.0f, 1.0f) : 0.0f, std::max(s.occlusionRadius, 0.05f), Depth::Clear(),
                                bgfx::getCaps()->homogeneousDepth ? 1.0f : 0.0f};
@@ -433,7 +424,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         {
             const bgfx::ViewId at = static_cast<bgfx::ViewId>(Renderer::kViewOcclusionFirst + pass);
             bgfx::setViewFrameBuffer(at, pass == 0 ? m_ao : m_aoBlur);
-            // (The first at half the size each way: fs_post_ao.)
+            // The first at half the size each way
             bgfx::setViewRect(at, 0, 0, static_cast<uint16_t>(pass == 0 ? (m_width + 1) / 2 : m_width), static_cast<uint16_t>(pass == 0 ? (m_height + 1) / 2 : m_height));
             bgfx::setViewClear(at, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
             bgfx::setUniform(m_uFlip, flip);
@@ -457,7 +448,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         }
     }
 
-    // And the picture, onto the screen.
+    // The picture, onto the screen
     const bgfx::ViewId last = Renderer::kViewPost;
     bgfx::setViewFrameBuffer(last, BGFX_INVALID_HANDLE);
     if (s.outWidth > 0 && s.outHeight > 0)
@@ -484,18 +475,17 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
     {
         bgfx::setTexture(3, m_sAo, m_aoBlurColor);
     }
-    // The sun, where it is in the picture as its texture runs.
+    // The sun, where it is in the picture as its texture runs
     const float sun[4] = {s.sunAhead.x * 0.5f + 0.5f, originBottomLeft ? s.sunAhead.y * 0.5f + 0.5f : 0.5f - s.sunAhead.y * 0.5f, s.sunAhead.z,
                           std::max(s.lensFlare, 0.0f)};
     bgfx::setUniform(m_uSun, sun);
-    // The air thick with weather, drawn through the depth: where there is a depth to read.
+    // The air thick with weather, drawn through the depth
     const bool air = bgfx::isValid(m_sceneDepth) && s.air > 0.0f;
     const float airParams[4] = {air ? s.air : 0.0f, 40.0f, std::max(s.airOverGround, 0.0f), std::clamp(s.underwater, 0.0f, 1.0f)};
     bgfx::setUniform(m_uAir, airParams);
-    // (The scene's fog, for the clouds to be lost in it with the distance as the land is.)
     const float fogFar[4] = {s.fogStart, s.fogEnd, 0.0f, 0.0f};
     bgfx::setUniform(m_uAoFog, fogFar);
-    // The water's line across the picture, at the surface: by the world's direction of each pixel, so the view's turn and its lens.
+    // The water's line across the picture, at the surface
     const bool waterline = bgfx::isValid(m_sceneDepth) && s.waterline.w > 0.0f;
     const float line[4] = {s.waterline.x, s.waterline.y, s.waterline.z, waterline ? std::clamp(s.waterline.w, 0.0f, 1.0f) : 0.0f};
     bgfx::setUniform(m_uWaterline, line);
@@ -513,7 +503,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
     {
         const float colour[4] = {s.airColour.x, s.airColour.y, s.airColour.z, 0.0f};
         const float at[4] = {s.airAt.x, s.airAt.y, s.airAt.z, std::max(s.airFrom, 0.0f)};
-        // Back from the view to the world's directions: the view's turn undone (where the eye is does not come into it).
+        // Back from the view to the world's directions
         const glm::mat4 unturn = glm::transpose(glm::mat4(glm::mat3(s.view)));
         const glm::mat4 inverse = glm::inverse(s.projection);
         bgfx::setUniform(m_uAirColour, colour);
@@ -522,7 +512,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         bgfx::setUniform(m_uAoInvProj, glm::value_ptr(inverse));
         bgfx::setTexture(4, m_sDepth, m_sceneDepth);
     }
-    // The cloud deck, through the same depth: where there is one to draw and a depth to read.
+    // The cloud deck, through the same depth
     const bool clouds = bgfx::isValid(m_sceneDepth) && s.cloudCover > 0.0f;
     const float cloud[4] = {s.cloudBase, std::max(s.cloudTop, s.cloudBase + 10.0f), clouds ? std::clamp(s.cloudCover, 0.0f, 1.0f) : 0.0f,
                             std::max(s.cloudDensity, 0.0f)};
@@ -549,7 +539,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
             bgfx::setTexture(4, m_sDepth, m_sceneDepth);
         }
     }
-    // The air burning round the craft, through the same depth.
+    // The air burning round the craft, through the same depth
     const bool fire = bgfx::isValid(m_sceneDepth) && s.fire > 0.0f;
     const float fireFrom[2] = {s.fireFrom.x * 0.5f + 0.5f, originBottomLeft ? s.fireFrom.y * 0.5f + 0.5f : 0.5f - s.fireFrom.y * 0.5f};
     const float fireParams[4] = {fire ? std::clamp(s.fire, 0.0f, 1.0f) : 0.0f, 0.0f,

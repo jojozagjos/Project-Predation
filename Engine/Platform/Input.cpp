@@ -14,7 +14,6 @@ namespace pred
 {
 namespace
 {
-
 std::string ToLower(std::string_view text)
 {
     std::string result(text);
@@ -130,7 +129,7 @@ void Input::HandleEvent(const SDL_Event& event)
         m_wheelDelta += event.wheel.y;
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
-        // Keys released while unfocused never arrive; drop everything.
+        // Keys released while unfocused never arrive
         m_keyDown.fill(false);
         m_mouseDown.fill(false);
         break;
@@ -180,8 +179,7 @@ bool Input::IsMouseDown(MouseButton button) const
     return !m_mouseBlocked && button != MouseButton::Count && m_mouseDown[static_cast<size_t>(button)];
 }
 
-// Ignoring the block, for the one caller that has to see a click while a settings window has the
-// mouse: the rebinding screen, where the click IS the input being read.
+// Ignoring the block, for the one caller that has to see a click while a settings window has the mouse
 bool Input::WasMousePressedRaw(MouseButton button) const
 {
     return button != MouseButton::Count && m_mousePressed[static_cast<size_t>(button)];
@@ -217,9 +215,6 @@ void Input::SetAction(std::string_view action, const std::vector<Binding>& bindi
     const std::string key(action);
     if (bindings.empty())
     {
-        // Kept as an empty entry rather than erased, so "this action is deliberately bound to
-        // nothing" survives being saved and loaded. Erasing it would make the next load fall back to
-        // the default and quietly rebind a key the player had cleared on purpose.
         m_actions[key].clear();
         return;
     }
@@ -265,7 +260,7 @@ bool Input::MergeBindings(const std::filesystem::path& file)
     std::ifstream stream(file);
     if (!stream.is_open())
     {
-        return false; // no overrides is the ordinary case, not a problem
+        return false;
     }
     const nlohmann::json json = nlohmann::json::parse(stream, nullptr, false, true);
     if (json.is_discarded() || !json.is_object() || !json.contains("actions") ||
@@ -281,8 +276,7 @@ bool Input::MergeBindings(const std::filesystem::path& file)
         {
             continue;
         }
-        // The file replaces this action outright rather than adding to it, or clearing a binding
-        // would be impossible: every load would put the default back alongside the new one.
+        // The file replaces this action outright
         std::vector<Binding> bindings;
         for (const auto& keyName : keys)
         {

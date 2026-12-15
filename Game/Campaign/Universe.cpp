@@ -16,16 +16,11 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr float kTau = 6.28318530718f;
-// One astronomical unit's year, in seconds of the campaign's clock: slow enough that from orbit the star creeps across the
-// sky rather than sweeping it (a planet goes round its star far slower than a ship goes round the planet), fast enough that
-// over a campaign the planets have moved on when you come back.
+// One astronomical unit's year, in seconds of the campaign's clock
 constexpr float kYearSeconds = 6.0f * 3600.0f;
-// An Earth radius in astronomical units, for where a moon is.
 constexpr float kEarthRadiusAu = 4.26e-5f;
 
 glm::vec3 ReadVec3(const nlohmann::json& object, const char* key, glm::vec3 fallback)
@@ -102,7 +97,7 @@ const T* FindById(const std::vector<T>& list, const std::string& id)
     return nullptr;
 }
 
-// One of `list`, by weight; null when there is nothing with any.
+// One of `list`, by weight
 template <typename T>
 const T* PickWeighted(const std::vector<const T*>& list, UniverseRandom& random)
 {
@@ -127,7 +122,7 @@ const T* PickWeighted(const std::vector<const T*>& list, UniverseRandom& random)
     return list.back();
 }
 
-// One id of a weighted list; `fallback` when it is empty or names nothing in `table`.
+// One id of a weighted list
 template <typename T>
 std::string PickFrom(const std::map<std::string, float>& weights, const std::vector<T>& table, UniverseRandom& random,
                      const std::string& fallback)
@@ -142,7 +137,7 @@ std::string PickFrom(const std::map<std::string, float>& weights, const std::vec
     }
     if (total <= 0.0f)
     {
-        // Nothing listed: any entry of the table, by its own weight.
+        // Nothing listed
         std::vector<const T*> all;
         for (const T& entry : table)
         {
@@ -174,14 +169,13 @@ glm::vec3 Jitter(glm::vec3 colour, UniverseRandom& random, float amount)
                       glm::vec3(0.0f), glm::vec3(1.0f));
 }
 
-// Whether a biome can be a world with no air at all: one that lists no airs, or lists none among them.
+// Whether a biome can be a world with no air at all
 bool CanBeAirless(const BiomeDef& biome)
 {
     return biome.atmospheres.empty() || biome.atmospheres.count("none") != 0;
 }
 
-// Which biome a body at this warmth is, of the gas giants or of the rest; of those that can go without air, when it
-// is too small to hold any.
+// Which biome a body at this warmth is, of the gas giants or of the rest
 const BiomeDef* PickBiome(const UniverseData& data, float temperature, bool gas, bool airless, UniverseRandom& random)
 {
     std::vector<const BiomeDef*> fits;
@@ -198,7 +192,7 @@ const BiomeDef* PickBiome(const UniverseData& data, float temperature, bool gas,
     }
     if (fits.empty())
     {
-        // Nothing listed for so warm or so cold: whichever comes nearest.
+        // Nothing listed for so warm or so cold
         const BiomeDef* nearest = nullptr;
         float best = 1.0e9f;
         for (const BiomeDef& biome : data.biomes)
@@ -224,8 +218,7 @@ std::string TwoFigures(int value)
     return value < 10 ? "0" + std::to_string(value) : std::to_string(value);
 }
 
-// People live under air: a world with outposts on it, rolled without any, is given some -- breathable where its kind of world
-// can have that, or else the thickest its kind lists, or else thin.
+// People live under air
 void GiveAir(Body& body, const UniverseData& data)
 {
     if (const AtmosphereDef* now = data.Atmosphere(body.atmosphere); now != nullptr && now->thickness > 0.0f)
@@ -264,14 +257,13 @@ void GiveAir(Body& body, const UniverseData& data)
     }
 }
 
-// The kind of thing a planet is made of, its look and its places, from its seed: for planets and moons alike.
-// `forced`, when given, is the biome it is, whatever its warmth (the home world).
+// The kind of thing a planet is made of, its look and its places, from its seed
 void FillBody(Body& body, const UniverseData& data, bool gasAllowed, float gasChance, const BiomeDef* forced = nullptr)
 {
     UniverseRandom random(body.seed);
     const bool gas = gasAllowed && random.Chance(gasChance);
     body.radius = gas ? random.Range(3.5f, 11.0f) : (body.kind == BodyKind::Moon ? random.Range(0.12f, 0.5f) : random.Range(0.3f, 1.8f));
-    // Too small to hold air: only the kinds of world that can be airless.
+    // Too small to hold air
     const bool airless = !gas && body.radius < 0.25f;
     const BiomeDef* biome = forced != nullptr ? forced : PickBiome(data, body.temperature, gas, airless, random);
     if (biome == nullptr)
@@ -288,7 +280,7 @@ void FillBody(Body& body, const UniverseData& data, bool gasAllowed, float gasCh
     {
         body.radius = body.gas ? random.Range(3.5f, 11.0f) : random.Range(0.3f, 1.8f);
     }
-    // Long enough that an evening at a hub lasts a while: twenty-five minutes to an hour and a quarter from noon to noon.
+    // Long enough that an evening at a hub lasts a while
     body.day = random.Range(1500.0f, 4500.0f);
     body.tilt = random.Range(0.0f, 0.45f);
 
@@ -306,31 +298,28 @@ void FillBody(Body& body, const UniverseData& data, bool gasAllowed, float gasCh
             body.temperature += air->warming;
             body.air = air->thickness;
             body.airColor = air->color;
-            // No air, no weather but the clear kind.
+            // No air, no weather but the clear kind
             if (air->thickness <= 0.0f && data.Weather("clear") != nullptr)
             {
                 body.weather = "clear";
             }
         }
-        // A moon with no air keeps every crater it was ever hit with: mostly a crater field, whatever kind of world it is. (On
-        // a draw of its own, so nothing else about the world changes.)
         if (body.kind == BodyKind::Moon && body.air <= 0.0f && data.Terrain("cratered") != nullptr &&
             UniverseRandom(MixSeed(body.seed, 0x43524154ull)).Chance(0.8f)) // 'CRAT'
         {
             body.terrain = "cratered";
         }
-        // Settled or not: only where people could plausibly be, which is anywhere with ground.
         std::vector<const CivilizationDef*> civs;
         for (const CivilizationDef& civ : data.civilizations)
         {
-            // Nobody lives on a moon or a world on fire; the Company only keeps services where people live.
+            // Nobody lives on a moon or a world on fire
             if ((civ.inhabited || civ.services) && (body.kind == BodyKind::Moon || body.temperature > 120.0f || body.temperature < -150.0f))
             {
                 continue;
             }
             if (civ.services)
             {
-                continue; // service worlds are placed, not rolled
+                continue; // service worlds are placed
             }
             civs.push_back(&civ);
         }
@@ -373,8 +362,7 @@ void FillBody(Body& body, const UniverseData& data, bool gasAllowed, float gasCh
     body.oceanAmount = random.Range(biome->oceanAmount.x, biome->oceanAmount.y);
     body.ice = random.Range(biome->ice.x, biome->ice.y);
     body.clouds = random.Range(biome->clouds.x, biome->clouds.y) * std::min(body.air * 1.6f + (body.gas ? 1.0f : 0.0f), 1.0f);
-    // Some sea worlds under clearer skies, two in five: their sea seen from space, not hidden under cloud. (From the body's own
-    // seed, so nothing else drawn for the system changes.)
+    // Some sea worlds under clearer skies, two in five
     if (body.biome == "oceanic" && MixSeed(body.seed, 0x434C4541ull) % 5u < 2u) // 'CLEA'
     {
         body.clouds *= 0.3f;
@@ -387,7 +375,6 @@ void FillBody(Body& body, const UniverseData& data, bool gasAllowed, float gasCh
     }
 }
 
-// Its places to land, from what kind of world it is.
 void PlaceRegions(Body& body, const UniverseData& data, int count)
 {
     if (!body.Landable() || count <= 0)
@@ -428,7 +415,7 @@ void PlaceRegions(Body& body, const UniverseData& data, int count)
         const int number = random.Int(1, 24) + numbers[designation]++ * 24;
         region.designation = designation + " " + TwoFigures(number % 100) + (area.empty() ? std::string() : ", " + area);
         region.latLon = {random.Range(-65.0f, 65.0f), random.Range(-180.0f, 180.0f)};
-        // Polar names go near the poles.
+        // Polar names go near the poles
         if (area.find("NORTH") != std::string::npos)
         {
             region.latLon.x = random.Range(55.0f, 78.0f);
@@ -437,8 +424,7 @@ void PlaceRegions(Body& body, const UniverseData& data, int count)
         {
             region.latLon.x = random.Range(-78.0f, -55.0f);
         }
-        // Where the globe shows what is there: ground under a place on land, sea over a place on a sea world's floor -- so the
-        // shuttle going down to it sees it coming up. (Its polar places kept near their pole.)
+        // Where the globe shows what is there
         {
             const bool polar = area.find("NORTH") != std::string::npos || area.find("SOUTH") != std::string::npos;
             region.latLon = PlanetLand::Nearest(region.latLon, PlanetLand::LookSeed(body.seed), body.oceanAmount, body.biome == "oceanic",
@@ -447,7 +433,6 @@ void PlaceRegions(Body& body, const UniverseData& data, int count)
         region.charted = kind != nullptr && kind->charted;
         body.regions.push_back(region);
     }
-    // Somewhere the records cover is on the charts, even if nobody lives there.
     if (civ != nullptr && civ->records && !body.regions.empty())
     {
         body.regions.front().charted = true;
@@ -456,7 +441,7 @@ void PlaceRegions(Body& body, const UniverseData& data, int count)
 
 } // namespace
 
-// --- Randomness ------------------------------------------------------------------------------------------------------
+// Randomness
 
 uint64_t UniverseRandom::Next()
 {
@@ -504,7 +489,7 @@ std::string RomanNumeral(int value)
     return out;
 }
 
-// --- The data --------------------------------------------------------------------------------------------------------
+// The data
 
 const BiomeDef* UniverseData::Biome(const std::string& id) const { return FindById(biomes, id); }
 const AtmosphereDef* UniverseData::Atmosphere(const std::string& id) const { return FindById(atmospheres, id); }
@@ -827,7 +812,7 @@ void UniverseData::UseDefaults()
     regionKinds.push_back(survey);
 }
 
-// --- Places ----------------------------------------------------------------------------------------------------------
+// Places
 
 uint64_t SystemId::Packed() const
 {
@@ -863,7 +848,7 @@ glm::vec3 StarSystem::CompanionAt(double time) const
     }
     const double turns = time / static_cast<double>(std::max(companionPeriod, 1.0f));
     const double angle = static_cast<double>(companionPhase) + (turns - std::floor(turns)) * 6.283185307179586;
-    // (In the planets' plane, a little tipped out of it when far: a far companion seldom lies just in it.)
+    // In the planets' plane, a little tipped out of it when far
     const float tip = companionApart > 1.0f ? 0.25f : 0.0f;
     return glm::vec3(static_cast<float>(std::cos(angle)), tip, static_cast<float>(std::sin(angle))) * companionApart;
 }
@@ -875,8 +860,7 @@ glm::dvec3 StarSystem::PositionD(int index, double time) const
     {
         return glm::dvec3(0.0);
     }
-    // In double throughout: an angle in float steps by millionths of a turn, which at an astronomical unit out is tens of
-    // kilometres -- and a body seen from orbit jumped along its way in steps of them.
+    // In double throughout
     const double turns = time / static_cast<double>(std::max(body->period, 1.0f));
     const double angle = static_cast<double>(body->phase) + (turns - std::floor(turns)) * 6.283185307179586;
     if (body->kind == BodyKind::Moon)
@@ -900,9 +884,7 @@ glm::vec3 StarSystem::SunOver(int index, double time, float* spin) const
     }
     const glm::vec3 at = Position(index, time);
     const glm::vec3 towardsStar = glm::length(at) > 1.0e-6f ? -glm::normalize(at) : glm::vec3(1.0f, 0.0f, 0.0f);
-    // Into the body's frame: its axis tipped by its tilt, then turned about it -- by however far round the star is (so
-    // going round the star does not slow or quicken the day, nor stop it when the day is as long as the year), and on by
-    // the day's own turn.
+    // Into the body's frame
     const glm::mat4 untilt = glm::rotate(glm::mat4(1.0f), -body->tilt, glm::vec3(0.0f, 0.0f, 1.0f));
     const glm::vec3 tipped = glm::vec3(untilt * glm::vec4(towardsStar, 0.0f));
     const float bearing = std::atan2(-tipped.z, tipped.x);
@@ -921,7 +903,7 @@ glm::vec3 StarSystem::Over(int index, const glm::vec3& direction, double time) c
     {
         return direction;
     }
-    // Tipped and turned as the star's direction is (SunOver).
+    // Tipped and turned as the star's direction is (SunOver)
     float turned = 0.0f;
     SunOver(index, time, &turned);
     const glm::mat4 untilt = glm::rotate(glm::mat4(1.0f), -body->tilt, glm::vec3(0.0f, 0.0f, 1.0f));
@@ -936,7 +918,7 @@ glm::vec3 StarSystem::FromOver(int index, const glm::vec3& direction, double tim
     {
         return direction;
     }
-    // Over's turns undone, the other way round.
+    // Over's turns undone, the other way round
     float turned = 0.0f;
     SunOver(index, time, &turned);
     const glm::vec3 unturned = glm::vec3(glm::rotate(glm::mat4(1.0f), turned, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec4(direction, 0.0f));
@@ -956,7 +938,7 @@ float StarSystem::SunHeight(int index, const glm::vec2& latLon, double time) con
     return glm::dot(up, sun);
 }
 
-// --- The universe ----------------------------------------------------------------------------------------------------
+// The universe
 
 void Universe::Reset(uint64_t seed, const UniverseData* data)
 {
@@ -971,7 +953,7 @@ int Universe::SystemsInCell(int x, int y, int z) const
     {
         return 1; // home is always there
     }
-    // A thin disc: only a few cells deep.
+    // A thin disc
     if (std::abs(y) > 2)
     {
         return 0;
@@ -1051,9 +1033,7 @@ const StarSystem* Universe::System(SystemId id)
 
 namespace
 {
-
-// A system's name and star, the first of what its seed makes: the same whether the whole system is being made or only
-// glanced at. Null when there are no stars to have.
+// A system's name and star, the first of what its seed makes
 const StarDef* BeginSystem(uint64_t universeSeed, SystemId id, const UniverseData& data, StarSystem& system, UniverseRandom& random)
 {
     system.id = id;
@@ -1061,7 +1041,7 @@ const StarDef* BeginSystem(uint64_t universeSeed, SystemId id, const UniverseDat
     const std::string catalogue = data.catalogues.empty() ? std::string("KEPLER")
                                                           : data.catalogues[static_cast<size_t>(random.Int(0, static_cast<int>(data.catalogues.size()) - 1))];
     system.name = catalogue + "-" + std::to_string(random.Int(data.catalogueNumbers.x, data.catalogueNumbers.y));
-    // The star. Home is a calm, sunlike one, so where a campaign starts is somewhere people would settle.
+    // The star
     std::vector<const StarDef*> stars;
     for (const StarDef& star : data.stars)
     {
@@ -1076,8 +1056,7 @@ const StarDef* BeginSystem(uint64_t universeSeed, SystemId id, const UniverseDat
     system.starColor = star->color;
     system.luminosity = random.Range(star->luminosity.x, star->luminosity.y);
     system.starRadius = star->radius;
-    // A second star, now and then (never at home): on a draw of its own, so nothing else about the system changes for having one.
-    // No brighter than the first; mostly a dwarf. Close or far (StarSystem::companion).
+    // A second star, now and then (never at home)
     {
         UniverseRandom pair(MixSeed(system.seed, 0x50414952ull)); // 'PAIR'
         if (!home && pair.Chance(0.2f))
@@ -1098,7 +1077,7 @@ const StarDef* BeginSystem(uint64_t universeSeed, SystemId id, const UniverseDat
                 system.companionRadius = second->radius;
                 const bool close = pair.Chance(0.55f);
                 system.companionApart = close ? pair.Range(0.04f, 0.16f) : pair.Range(30.0f, 180.0f);
-                // (Close, round each other in a few hours of the clock -- seen to move over a stay; far, as good as still.)
+                // Close, round each other in a few hours of the clock
                 system.companionPeriod = close ? pair.Range(3.0f, 9.0f) * 3600.0f : 1.0e9f;
                 system.companionPhase = pair.Range(0.0f, 6.2831853f);
             }
@@ -1137,7 +1116,7 @@ const SystemGlance& Universe::Glance(SystemId id)
 StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const UniverseData& data)
 {
     StarSystem system;
-    // Home from its own fixed seed (UniverseData::homeSeed), the same in every campaign.
+    // Home from its own fixed seed (UniverseData::homeSeed)
     system.seed = MixSeed(id == SystemId{} ? data.homeSeed : universeSeed, id.Packed() + 1);
     UniverseRandom random(system.seed);
     const bool home = id == SystemId{};
@@ -1146,7 +1125,7 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
     {
         return system;
     }
-    // (A close pair warms its planets together.)
+    // A close pair warms its planets together
     const bool closePair = system.HasCompanion() && system.companionApart < 1.0f;
     if (closePair)
     {
@@ -1159,10 +1138,8 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
         planets = std::max(planets, 5);
     }
 
-    // Planets outwards, each a little further than the one before by about half again; past where water freezes, gas
-    // giants are likely.
     float orbit = random.Range(0.28f, 0.5f) * warmth;
-    // (Round a close pair, well clear of the two of them: nothing goes round the pair closer than a few times their distance apart.)
+    // Round a close pair, well clear of the two of them
     if (closePair)
     {
         orbit = std::max(orbit, system.companionApart * 4.0f);
@@ -1181,21 +1158,18 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
         planet.period = kYearSeconds * std::pow(planet.orbit, 1.5f) / std::max(std::pow(system.luminosity, 0.125f), 0.2f);
         planet.phase = own.Range(0.0f, kTau);
         planet.inclination = own.Range(-0.05f, 0.05f);
-        // How warm the ground is, from how much light reaches it (before any air), with a little of its own.
+        // How warm the ground is, from how much light reaches it (before any air)
         planet.temperature = 278.0f * std::pow(system.luminosity, 0.25f) / std::sqrt(planet.orbit) - 273.0f + own.Range(-15.0f, 15.0f);
         FillBody(planet, data, planet.orbit > snowLine, 0.6f);
         const int regions = planet.gas ? 0 : own.Int(2, 4);
         PlaceRegions(planet, data, regions);
         system.bodies.push_back(planet);
 
-        // Its moons: a gas giant has a few, a rocky world one or two at most.
-        // (Fewer than there were -- a system read as a few planets lost among moons -- most rocky worlds with none at all.)
+        // Its moons: a gas giant has a few, a rocky world one or two at most
         const int moons = planet.gas ? own.Int(1, 3) : (planet.radius > 1.0f && own.Chance(0.45f) ? 1 : 0);
-        // Well outside any rings (which lie inside where a moon could hold together), each further than the last.
+        // Well outside any rings, each further than the last
         float moonOrbit = std::max(own.Range(4.0f, 8.0f), planet.rings.y * 1.8f);
-        // How fast the planet's moons go round, by how far out: the further, the slower, as Kepler had it, so an outer moon
-        // never laps an inner one -- and as a ship's orbit goes, close in (Travel::kOrbitSeconds at 2.3 radii): a moon four
-        // radii out takes about four of the ship's orbits, an hour, give or take how dense its planet is.
+        // How fast the planet's moons go round, by how far out
         const float moonPace = UniverseRandom(MixSeed(planet.seed, 0x50414345ull)).Range(3000.0f, 4800.0f); // 'PACE'
         const size_t planetIndex = system.bodies.size() - 1;
         for (int m = 0; m < moons; ++m)
@@ -1206,7 +1180,7 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
             moon.parent = static_cast<int>(planetIndex);
             moon.seed = MixSeed(system.bodies[planetIndex].seed, 100u + static_cast<uint64_t>(m));
             UniverseRandom moonRandom(MixSeed(moon.seed, 0x4F524254ull));
-            // A designation of its own, as a moon in the Alien films has one: a prefix and a number.
+            // A designation of its own, as a moon in the Alien films has one
             {
                 UniverseRandom naming(MixSeed(moon.seed, 0x4E414D45ull)); // 'NAME'
                 const std::string prefix = data.moonCatalogues.empty()
@@ -1219,23 +1193,21 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
             moon.period = moonPace * std::pow(moon.orbit / 4.0f, 1.5f);
             moon.phase = moonRandom.Range(0.0f, kTau);
             moon.inclination = moonRandom.Range(-0.1f, 0.1f);
-            // As warm as its planet's light makes it, before any air of its own.
+            // As warm as its planet's light makes it, before any air of its own
             moon.temperature = 278.0f * std::pow(system.luminosity, 0.25f) / std::sqrt(planet.orbit) - 273.0f + moonRandom.Range(-20.0f, 5.0f);
-            // (The innermost of a giant's, now and then, kneaded hot by its pull as it goes round: a world of volcanoes far out in the
-            // cold, as Io is -- one with its own warmth and a different ground from its neighbours' ice.)
             if (planet.gas && m == 0 && UniverseRandom(MixSeed(moon.seed, 0x5449444Cull)).Chance(0.35f)) // 'TIDL'
             {
                 moon.temperature += 260.0f;
             }
             FillBody(moon, data, false, 0.0f);
-            // Never bigger than half its planet: a pair the same size is two planets, not a planet and its moon.
+            // Never bigger than half its planet
             moon.radius = std::min(moon.radius, std::max(planet.radius * 0.45f, 0.08f));
             PlaceRegions(moon, data, moonRandom.Int(1, 2));
             system.bodies.push_back(moon);
         }
     }
 
-    // A settled world with a hub on it: always at home (the planet nearest pleasant), sometimes elsewhere.
+    // A settled world with a hub on it
     const CivilizationDef* services = nullptr;
     for (const CivilizationDef& civ : data.civilizations)
     {
@@ -1265,8 +1237,7 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
         if (best >= 0)
         {
             Body& world = system.bodies[static_cast<size_t>(best)];
-            // At home, a world like Earth (UniverseData::homeBiome and the rest): made again as that kind of world, its places
-            // with it, the size of Earth, clear skies and rolling ground, nothing strange about it.
+            // At home, a world like Earth (UniverseData::homeBiome and the rest)
             if (const BiomeDef* earthlike = home ? data.Biome(data.homeBiome) : nullptr; earthlike != nullptr && !world.gas)
             {
                 const size_t places = std::max<size_t>(world.regions.size(), 2);
@@ -1301,7 +1272,7 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
                 }
             }
             world.civilization = services->id;
-            // Somewhere to breathe, if a world of its kind can have such air at all.
+            // Somewhere to breathe, if a world of its kind can have such air at all
             const BiomeDef* worldBiome = data.Biome(world.biome);
             const bool canBreathe = worldBiome != nullptr && worldBiome->atmospheres.count("breathable") != 0;
             if (canBreathe && data.Atmosphere("breathable") != nullptr && world.temperature > -60.0f && world.temperature < 80.0f && world.radius >= 0.25f)
@@ -1316,21 +1287,19 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
                 region.charted = region.charted || region.kind == "outpost";
             }
             system.hub = best;
-            // Its hub: where people are, and where the ship itself sets down -- on the charts, not far from the equator,
-            // the last of the world's places so no other place's number changes for having it.
+            // Its hub: where people are, and where the ship itself sets down
             LandingRegion hub;
             hub.seed = static_cast<uint32_t>(MixSeed(world.seed, 0x48554242ull) & 0xFFFFFFFFu) | 1u; // 'HUBB'
             hub.kind = "hub";
             const RegionKindDef* hubKind = data.RegionKind("hub");
-            // Kestrel at home; elsewhere an outpost by its number.
+            // Kestrel at home
             hub.designation = home ? data.homeHubName
                                    : (hubKind != nullptr && !hubKind->designations.empty() ? hubKind->designations.front() : std::string("OUTPOST")) + " " +
                                          std::to_string(10 + hub.seed % 90u);
             hub.latLon = {random.Range(-20.0f, 20.0f), random.Range(-180.0f, 180.0f)};
             hub.latLon = PlanetLand::Nearest(hub.latLon, PlanetLand::LookSeed(world.seed), world.oceanAmount, false, -25.0f, 25.0f);
             hub.charted = true;
-            // Who runs it: CIRRA at home (Kestrel); elsewhere one of the owners by weight, from its own seed so nothing else
-            // about the system changes for it -- and a number on its signs where its owner goes by one.
+            // Who runs it
             {
                 UniverseRandom owning(MixSeed(hub.seed, 0x4F574E52ull)); // 'OWNR'
                 std::vector<const OwnerDef*> owners;

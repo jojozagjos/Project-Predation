@@ -1,4 +1,4 @@
-"""What several of the facilities' props have in common (furniture.py, clutter.py): chairs, screens, papers, cartons, bedding."""
+"""What several of the facilities' props have in common (furniture.py, clutter.py)"""
 
 import math
 
@@ -15,7 +15,6 @@ BLACK = (0.08, 0.08, 0.09)
 WHITE = (1.0, 1.0, 1.0)
 DOOR = (0.78, 0.83, 0.86)
 
-
 def along(profile, v):
     """A point a share v of the way along a list of tuples."""
     t = v * (len(profile) - 1)
@@ -23,11 +22,10 @@ def along(profile, v):
     f = t - i
     return [a * (1 - f) + b * f for a, b in zip(profile[i], profile[i + 1])]
 
-
 def chair(p, at, facing):
     """An office chair: facing +1 looks towards +z."""
     with p.at(at, yaw=0.0 if facing > 0 else 180.0):
-        # The seat: a cushion on a shell; the back a curved pad on a spine; arms; a gas column; five spokes on castors.
+        # The seat: a cushion on a shell
         p.cushion("DarkPlastic", (0, 0.445, 0.0), (0.46, 0.05, 0.46), k=5, cuts=3)
         p.cushion("Fabric", (0, 0.49, 0.01), (0.49, 0.1, 0.48), k=4.5, cuts=5, sag=0.015)
 
@@ -50,7 +48,6 @@ def chair(p, at, facing):
             p.tube("DarkPlastic", [(0, 0.115, 0), (c * 0.15, 0.1, s * 0.15), (c * 0.29, 0.07, s * 0.29)], 0.02, 6, flat=0.7)
             p.cyl("DarkPlastic", (c * 0.29, 0.032, s * 0.29), 0.032, 0.045, axis="x" if i % 2 else "z", seg=10, bevel=0.008)
 
-
 def display(p, x0, x1, y0, y1, z, rows=7):
     """What is on a screen, seen dark against its glow: a side bar, rows of writing, a chart."""
     w, h = x1 - x0, y1 - y0
@@ -69,7 +66,6 @@ def display(p, x0, x1, y0, y1, z, rows=7):
         x = x0 + w * (0.32 + i * 0.064)
         ink(x, y0 + h * 0.08, x + w * 0.04, y0 + h * (0.12 + 0.3 * p.rng.random()))
 
-
 def monitor(p, at, w=0.58, h=0.34, facing=-1, yaw=0.0):
     with p.at(at, yaw=(0.0 if facing < 0 else 180.0) + yaw):
         p.prism("DarkPlastic", [(-0.11, -0.09), (0.11, -0.09), (0.13, 0.06), (-0.13, 0.06)], "y", 0.0, 0.012, 0.004)
@@ -79,7 +75,6 @@ def monitor(p, at, w=0.58, h=0.34, facing=-1, yaw=0.0):
         p.box("DarkPlastic", (-w * 0.3, y0 + 0.06, 0.01), (w * 0.3, y1 - 0.05, 0.035), 0.012)
         p.box("Screen", (-w / 2 + 0.01, y0 + 0.022, -0.0135), (w / 2 - 0.01, y1 - 0.01, -0.011), 0)
         display(p, -w / 2 + 0.01, w / 2 - 0.01, y0 + 0.022, y1 - 0.01, -0.0137)
-
 
 def keyboard(p, at, w=0.42, facing=-1):
     with p.at(at, yaw=0.0 if facing < 0 else 180.0):
@@ -93,16 +88,13 @@ def keyboard(p, at, w=0.42, facing=-1):
                 p.box("DarkPlastic", (x + 0.002, y, z - 0.011), (x + span - 0.002, y + 0.006, z + 0.011), 0)
                 x += span
 
-
 def mouse(p, at):
     p.cushion("DarkPlastic", (at[0], at[1] + 0.012, at[2]), (0.062, 0.036, 0.11), k=3, cuts=2)
-
 
 def mug(p, at, tint=WHITE, yaw=0.0):
     with p.at(at, yaw=yaw):
         p.lathe("Porcelain", [(0.0, 0.0), (0.034, 0.0), (0.04, 0.006), (0.041, 0.092), (0.0375, 0.094), (0.036, 0.012), (0.0, 0.01)], seg=16, tint=tint)
         p.tube("Porcelain", [(0.038, 0.075, 0), (0.068, 0.07, 0), (0.066, 0.03, 0), (0.038, 0.022, 0)], 0.006, 6, bend=0.02, tint=tint)
-
 
 def writing(p, w, d, y, lines=7):
     """Lines of writing on a sheet lying flat."""
@@ -110,14 +102,12 @@ def writing(p, w, d, y, lines=7):
         z = -d * 0.36 + k * d * 0.7 / lines
         p.box("DarkPlastic", (-w * 0.38, y, z), (w * (0.1 + 0.28 * p.rng.random()), y + 0.0003, z + 0.004), 0)
 
-
 def papers(p, at, n=4, yaw=0.0, size=(0.21, 0.297)):
     for i in range(n):
         with p.at((at[0], at[1] + i * 0.0022, at[2]), yaw=yaw + (p.rng.random() - 0.5) * (24 if i == n - 1 else 7)):
             p.box("Paper", (-size[0] / 2, 0.0, -size[1] / 2), (size[0] / 2, 0.0018, size[1] / 2), 0)
             if i == n - 1:
                 writing(p, size[0], size[1], 0.0018)
-
 
 def binder(p, at, tint, high=0.31, wide=0.07, deep=0.25):
     """Standing on its foot, its spine towards -z."""
@@ -128,7 +118,6 @@ def binder(p, at, tint, high=0.31, wide=0.07, deep=0.25):
     p.box("Paper", (x - wide / 2 + 0.006, y + 0.01, z + 0.02), (x + wide / 2 - 0.006, y + high - 0.015, z + deep - 0.01), 0)
     p.box("Paper", (x - wide * 0.3, y + high * 0.5, z - 0.001), (x + wide * 0.3, y + high * 0.85, z + 0.001), 0)
 
-
 def drawer_front(p, lo, hi, z, kind="Steel", tint=WHITE, label=True):
     """A drawer's face, towards -z, standing a hair off its carcase; a bar handle on it and a card in its holder."""
     p.box(kind, (lo[0], lo[1], z - 0.014), (hi[0], hi[1], z), 0.004, tint=tint)
@@ -137,7 +126,6 @@ def drawer_front(p, lo, hi, z, kind="Steel", tint=WHITE, label=True):
     if label and hi[1] - lo[1] > 0.2:
         p.box("DarkSteel", (mid - 0.045, top - 0.145, z - 0.0165), (mid + 0.045, top - 0.1, z - 0.0135), 0.001)
         p.box("Paper", (mid - 0.04, top - 0.14, z - 0.0172), (mid + 0.04, top - 0.105, z - 0.0164), 0)
-
 
 def carton(p, lo, hi, tape=True, tint=WHITE):
     """A cardboard carton: its flaps' seam across its top, taped, a label on its front."""
@@ -149,7 +137,6 @@ def carton(p, lo, hi, tape=True, tint=WHITE):
     p.box("DarkPlastic", (lo.x + 0.004, hi.y - 0.0005, z - 0.001), (hi.x - 0.004, hi.y + 0.0009, z + 0.001), 0)
     p.box("Paper", (x - 0.05, lo.y + (hi.y - lo.y) * 0.55, lo.z - 0.0008), (x + 0.04, lo.y + (hi.y - lo.y) * 0.8, lo.z + 0.0005), 0)
 
-
 def swivel_wheel(p, at, r=0.05):
     x, _, z = at
     p.cyl("DarkPlastic", (x, r, z), r, 0.03, axis="x", seg=14, bevel=0.006)
@@ -158,19 +145,15 @@ def swivel_wheel(p, at, r=0.05):
         p.box("Steel", (x + s * 0.022 - 0.0025, r - 0.012, z - 0.015), (x + s * 0.022 + 0.0025, r * 2 + 0.014, z + 0.015), 0.001)
     p.box("Steel", (x - 0.026, r * 2 + 0.01, z - 0.02), (x + 0.026, r * 2 + 0.018, z + 0.02), 0.002)
 
-
 def bottle(p, at, r, h, kind="Porcelain", tint=WHITE, cap=BLUE, neck=0.4):
     p.lathe(kind, [(0.0, 0.0), (r * 0.94, 0.0), (r, r * 0.1), (r, h * 0.62), (r * 0.85, h * 0.72), (r * neck, h * 0.82), (r * neck, h * 0.9), (0.0, h * 0.9)], at, seg=14, tint=tint)
     p.cyl("Plastic", (at[0], at[1] + h * 0.93, at[2]), r * neck * 1.2, h * 0.12, seg=10, tint=cap)
 
-
 def mattress(p, w, z0, z1, y, high, seed):
     p.cushion("Bedding", (0, y + high / 2, (z0 + z1) / 2), (w, high, z1 - z0), k=14, cuts=7, sag=0.012, wrinkle=0.004, seed=seed)
 
-
 def pillow(p, at, seed, yaw=0.0, roll=0.0, size=(0.6, 0.15, 0.4)):
     p.cushion("Bedding", at, size, k=3.4, cuts=7, pinch=0.62, wrinkle=0.02, yaw=yaw, pitch=-8, roll=roll, seed=seed)
-
 
 def blanket(p, w, z0, z1, y, drop, seed, tint=WHITE, thrown=False):
     """Over a mattress from its foot (z0) to its turned-down edge (z1), hanging over its sides in folds. Thrown: left back across it,
@@ -196,13 +179,12 @@ def blanket(p, w, z0, z1, y, drop, seed, tint=WHITE, thrown=False):
         return (x, yy, z)
     p.sheet("Fabric", 26, 22, lambda u, v: lie(u, 1 - v), thick=0.012, tint=tint)
     if not thrown:
-        # Its top turned down over itself: the sheet under it showing.
+        # Its top turned down over itself
         def cuff(u, v):
             x, yy, z = lie(u, 1.0)
             top = abs((u - 0.5) * 2 * (half + drop)) < half
             return (x if top else x + math.copysign(0.016, x), yy + (0.02 if top else 0.004), z - 0.2 * v + 0.012)
         p.sheet("Bedding", 26, 4, cuff, thick=0.008)
-
 
 def sink(p, x, y, z, w=0.46, d=0.36, deep=0.17):
     """A steel sink let into a top at y: its rim, and the bowl's inside."""
@@ -217,13 +199,11 @@ def sink(p, x, y, z, w=0.46, d=0.36, deep=0.17):
     p.sheet("Steel", 32, 6, bowl)
     p.cyl("DarkSteel", (x, y - deep + 0.001, z), 0.025, 0.006, seg=14)
 
-
 def tap(p, at, high=0.26, reach=0.17):
     x, y, z = at
     p.cyl("Steel", (x, y + 0.012, z), 0.026, 0.024, seg=16, bevel=0.004)
     p.tube("Steel", [(x, y + 0.02, z), (x, y + high, z), (x, y + high, z - reach), (x, y + high - 0.07, z - reach)], 0.011, 10, bend=0.07)
     p.tube("Steel", [(x + 0.02, y + 0.045, z), (x + 0.075, y + 0.07, z - 0.01)], 0.006, 8)
-
 
 def top_with_hole(p, w, back, y0, y1, hole, tint=WHITE):
     """A worktop with a square hole through it: (x0, z0, x1, z1)."""
@@ -233,7 +213,6 @@ def top_with_hole(p, w, back, y0, y1, hole, tint=WHITE):
     p.box("Porcelain", (-w / 2, y0, z0 - 0.004), (x0, y1, z1 + 0.004), 0, tint=tint)
     p.box("Porcelain", (x1, y0, z0 - 0.004), (w / 2, y1, z1 + 0.004), 0, tint=tint)
 
-
 def flange(p, at, r, axis, kind="Paint", bolts=8, tint=WHITE):
     p.cyl(kind, at, r, 0.024, axis, 20, bevel=0.003, tint=tint)
     for k in range(bolts):
@@ -241,7 +220,6 @@ def flange(p, at, r, axis, kind="Paint", bolts=8, tint=WHITE):
         c, s = math.cos(a) * r * 0.82, math.sin(a) * r * 0.82
         off = {"x": (0, c, s), "y": (c, 0, s), "z": (c, s, 0)}[axis]
         p.bolt("Steel", (at[0] + off[0], at[1] + off[1], at[2] + off[2]), axis, r * 0.1, 0.036)
-
 
 def dial(p, at, r=0.038):
     """A gauge on a face towards -z."""

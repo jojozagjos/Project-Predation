@@ -42,35 +42,19 @@
 #include <limits>
 #include <string>
 
-
-// The weapon bench and the model editor's first-person view.
+// The weapon bench and the model editor's first-person view
 
 namespace pred
 {
-
 namespace
 {
-
-// The panel's own resolution. Small on purpose: it is redrawn every frame, and what it is for is
-// the shape and placement of a hold, which reads at this size.
+// The panel's own resolution
 constexpr uint16_t kEditorEyeWidth = 640;
-// The height is the window's, worked out per frame: see RenderEditorFirstPerson.
+// The height is the window's, worked out per frame
 
 } // namespace
 
-// The weapon bench.
-//
-// Placing a grip socket is not something that can be done by looking at the model on its own: the
-// only question that matters is where the hand ends up, and the only way to answer it is to hold
-// the thing. So the bench points a weapon at a model without a restart, drives everything the
-// weapon does, and draws the sockets on the weapon as it is held, with the distance from each one
-// to the hand that is supposed to be at it.
-// The editor's try-it panel: someone holding what is being built.
-//
-// Placing a grip cannot be done by looking at the model. The only question is where the hand ends
-// up, so the panel shows the distance from each socket to the hand meant to be at it, draws the line
-// between them in the world, and plays every movement the weapon has on demand. Move a socket, watch
-// the number come down.
+// The weapon bench
 void PredationGame::DrawWeaponBench()
 {
     if (m_screen != Screen::Editor || !m_editorBodyBuilt)
@@ -86,20 +70,13 @@ void PredationGame::DrawWeaponBench()
         return;
     }
 
-    // Everything in here wraps to the panel. The explanations are the useful part of this window
-    // and a sentence that runs off the right edge is worse than no sentence: it reads as a bug.
+    // Everything in here wraps to the panel
     ImGui::PushTextWrapPos(0.0f);
 
     ImGui::TextDisabled("Whatever is open in the editor, in someone's hands.");
     ImGui::Separator();
 
-    // What is in the hands: the model being edited, or one of the items that is not a weapon.
-    //
-    // One list rather than a list and a checkbox and a second list. They were separate because a
-    // weapon and an item are placed by different machinery, and a person holding one thing at a
-    // time does not care about that. Choosing an item also takes the weapon out of the hands, which
-    // it has to: a weapon takes both of them and the one-handed carry never runs while one is held,
-    // so the item was placed and then never posed and never appeared.
+    // What is in the hands
     {
         std::vector<const ItemDefinition*> holdable;
         for (const ItemDefinition& item : m_items.All())
@@ -164,8 +141,6 @@ void PredationGame::DrawWeaponBench()
                 ImGui::TextDisabled("The offset is from the fingers and the turn is in the hand's "
                                     "own frame, so both follow the arm wherever it goes.");
 
-                // Its use: what it does, how long it takes, and the hand's movement through it, as
-                // keys that can be played, scrubbed, changed and added to here, and written back.
                 ItemUse& use = editable->use;
                 if (use.kind != ItemUseKind::None &&
                     ImGui::CollapsingHeader((std::string("Use: ") + ItemUseKindName(use.kind)).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
@@ -232,8 +207,7 @@ void PredationGame::DrawWeaponBench()
     }
     ImGui::Separator();
 
-    // What the body is doing. Nothing simulates in here, so every movement is a button: the point
-    // is to watch one thing at a time and as often as you like.
+    // What the body is doing
     const char* stances[] = {"Standing", "Crouching", "Prone"};
     ImGui::Combo("Stance", &m_editorStance, stances, 3);
     ImGui::Checkbox("Walk on the spot", &m_editorWalking);
@@ -254,8 +228,7 @@ void PredationGame::DrawWeaponBench()
         m_editorReload = 0.0f;
         m_editorReloadEmpty = true;
     }
-    // A second row: on one, the last buttons ran off the right edge of the panel and could not be
-    // pressed (you, 2026-12-07).
+    // A second row
     if (ImGui::Button("Draw"))
     {
         m_editorDraw = 0.0f;
@@ -278,8 +251,7 @@ void PredationGame::DrawWeaponBench()
 
     ImGui::Separator();
 
-    // The clips the model carries, each playable on demand. A clip that only runs when it happens
-    // to be named after something the weapon already does is most of a clip system nobody can use.
+    // The clips the model carries, each playable on demand
     const ModelAsset& model = m_editor.Model();
     if (model.clips.empty())
     {
@@ -293,7 +265,7 @@ void PredationGame::DrawWeaponBench()
         int clipIndex = 0;
         for (const AnimationClip& clip : model.clips)
         {
-            // By position, not by name. A clip whose name has been cleared would push an empty id.
+            // By position, not by name
             ImGui::PushID(clipIndex++);
             const bool playing = m_editorClip == clip.name;
             if (ImGui::Button(playing ? "Stop" : "Play"))
@@ -331,12 +303,6 @@ void PredationGame::DrawWeaponBench()
         const WeaponVisual& visual = m_editorBody.Weapon();
         const glm::quat hold = m_editorBody.WeaponRotation();
         const glm::vec3 origin = m_editorBody.WeaponOrigin();
-        // Two separate questions, and they used to be answered by one number that could not tell them
-        // apart. A wrist sits a hand's length behind whatever the palm closes on, so a hand properly on
-        // a grip still reads several centimetres away from it, and a support hand that slid back down
-        // the barrel because the socket was out of reach read as a much larger miss than a hand that
-        // simply could not get there. The useful readings are whether the fingers close on the socket,
-        // and how hard the arm is working to hold that.
         const auto report = [&](const char* label, const glm::vec3& socket, int side)
         {
             const glm::vec3 world = origin + hold * socket;
@@ -347,9 +313,8 @@ void PredationGame::DrawWeaponBench()
             const float span =
                 m_editorBody.Rig().upperArmLength + m_editorBody.Rig().lowerArmLength;
             const float working = glm::distance(wrist, shoulder) / std::max(span, 1e-3f);
-    
-            // A hand is about eleven centimetres from wrist to closed fingers, so anything inside that
-            // is a hand on the grip. Beyond it the arm went somewhere else.
+
+            // A hand is about eleven centimetres from wrist to closed fingers
             const bool held = gap < 0.11f;
             ImGui::TextColored(held ? ImVec4(0.65f, 0.85f, 0.65f, 1.0f) : ImVec4(0.90f, 0.70f, 0.45f, 1.0f),
                                held ? "%s hand is on its socket, wrist %.1f cm behind it"
@@ -361,10 +326,8 @@ void PredationGame::DrawWeaponBench()
         };
         report("Trigger", visual.triggerGrip, 1);
         report("Support", visual.supportGrip, 0);
-    
-        // What is wrong with the hold, said where the hold is being looked at. The same faults are
-        // reported in the editor's Model panel, which is collapsed most of the time and is not where
-        // anybody is looking while they place a grip.
+
+        // What is wrong with the hold, said where the hold is being looked at
         {
             const ImVec4 warn{0.95f, 0.55f, 0.45f, 1.0f};
             if (visual.muzzle.z <= visual.triggerGrip.z)
@@ -389,14 +352,8 @@ void PredationGame::DrawWeaponBench()
                             "the hold stops looking like a hold.");
     }
 
-
     ImGui::Separator();
     ImGui::TextDisabled("The weapon this model is worn by, for the game:");
-    // Every row carries its own id, so two weapons that happen to share a name cannot collide.
-    // The database's "no weapon" placeholder used to be in this list and had to be skipped by hand
-    // here -- offering it crashed the game outright, because a row with an empty name is a row with
-    // an empty id, and an empty id at the root of a popup is the one thing ImGui refuses. All()
-    // no longer hands it out, so there is nothing to remember.
     const std::span<const WeaponDefinition> weapons = m_weaponData.All();
     if (!weapons.empty())
     {
@@ -437,10 +394,7 @@ void PredationGame::RenderEditorFirstPerson()
         return;
     }
 
-    // The panel is the shape of the game's window, not a fixed 16:9. How much of a weapon is on
-    // screen depends entirely on how wide the screen is, so a hold lined up against a panel of the
-    // wrong shape comes out somewhere else in the game. The target is remade when the window
-    // changes shape, which is rare enough to cost nothing.
+    // The panel is the shape of the game's window
     const Renderer& renderer = m_app->GetRenderer();
     const float windowAspect = renderer.Height() > 0 ? static_cast<float>(renderer.Width()) /
                                                            static_cast<float>(renderer.Height())
@@ -468,7 +422,7 @@ void PredationGame::RenderEditorFirstPerson()
             m_editorFirstPerson = false;
             return;
         }
-        // The framebuffer takes ownership of both, so destroying it destroys them.
+        // The framebuffer takes ownership of both
         m_editorEyeBuffer = bgfx::createFrameBuffer(2, attachments, true);
         m_editorEyeTexture = attachments[0];
         if (!bgfx::isValid(m_editorEyeBuffer))
@@ -483,8 +437,7 @@ void PredationGame::RenderEditorFirstPerson()
     const glm::vec3 forward = view.Forward();
     const glm::mat4 viewMatrix =
         glm::lookAtRH(view.eyePosition, view.eyePosition + forward, glm::vec3(0.0f, 1.0f, 0.0f));
-    // The game's own field of view, and the near plane it uses, because that is what decides how
-    // much of a receiver the camera cuts through.
+    // The game's own field of view, and the near plane it uses
     const float aspect =
         static_cast<float>(kEditorEyeWidth) / static_cast<float>(m_editorEyeHeightPixels);
     const float vertical = 2.0f * std::atan(std::tan(glm::radians(cv_fov.Get()) * 0.5f) / aspect);
@@ -520,8 +473,6 @@ void PredationGame::DrawEditorFirstPerson()
     ImGui::Checkbox("Centre lines", &m_editorEyeReticle);
     if (m_editorFirstPerson && bgfx::isValid(m_editorEyeTexture))
     {
-        // Fitted to the panel, keeping the shape of the frame it is standing in for. A stretched
-        // one would answer the on-screen question wrongly, which is the question it exists for.
         const float aspect =
             static_cast<float>(kEditorEyeWidth) / static_cast<float>(m_editorEyeHeightPixels);
         const ImVec2 room = ImGui::GetContentRegionAvail();
@@ -530,8 +481,7 @@ void PredationGame::DrawEditorFirstPerson()
         const ImVec2 size(width, width / aspect);
         ImGui::Image(static_cast<ImTextureID>(ImGuiLayer::TextureId(m_editorEyeTexture)), size);
 
-        // Where the view axis is, drawn over the picture. Lining a sight up means putting it on
-        // that axis, and by eye alone the middle of a small panel is a guess.
+        // Where the view axis is, drawn over the picture
         if (m_editorEyeReticle)
         {
             ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -578,18 +528,13 @@ void PredationGame::AssignModelToWeapon(WeaponId weapon)
     }
 
     chosen->model = name;
-    // Anything already built from the old model file is now wrong, so the cache goes and the next
-    // weapon built reads the file again.
+    // Anything already built from the old model file is now wrong
     ForgetWeaponModels();
     ApplyWeaponClipTimings();
     m_app->GetConsole().Print(chosen->name + " now wears " + name);
 }
 
-// The preview body in the editor: someone to hold what is being built.
-//
-// Driven from numbers rather than from a controller, because there is nothing to control. The body
-// is the game's own, posed by the same code that poses the player, so a grip that looks held here is
-// held in the game. A separate mannequin drawn by separate code would answer a different question.
+// The preview body in the editor
 void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
 {
     if (!m_editorBodyBuilt)
@@ -606,9 +551,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
     m_editorState.stance = stance;
     m_editorState.grounded = true;
     m_editorState.alive = true;
-    // Aside from the origin, where the model itself is laid out. Standing the two in the same place
-    // means the body is always in front of the thing being edited. Beside anything bigger, just clear of it, for
-    // its size to be judged against somebody's.
+    // Aside from the origin, where the model itself is laid out
     m_editorState.position = {1.1f, 0.0f, 0.0f};
     AABB modelBounds;
     if (!m_editor.IsWeapon() && m_editor.ModelBounds(modelBounds))
@@ -616,8 +559,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
         m_editorState.position = {modelBounds.max.x + 0.8f, 0.0f, (modelBounds.min.z + modelBounds.max.z) * 0.5f};
     }
 
-    // Walking on the spot. The stride advances but the body does not travel, so the gait can be
-    // watched from one place rather than chased across the floor.
+    // Walking on the spot
     const float speed = m_editorWalking ? config.SpeedForStance(stance, false, false) : 0.0f;
     m_editorState.velocity = glm::vec3(0.0f, 0.0f, -speed);
     if (m_editorWalking)
@@ -631,21 +573,18 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
     m_editorView.eyeHeight = config.EyeHeightForStance(stance);
     m_editorView.renderPosition = m_editorState.position;
     m_editorView.eyePosition = m_editorState.position + glm::vec3(0.0f, m_editorView.eyeHeight, 0.0f);
-    // Facing straight ahead. It used to be turned a little towards the model, on the idea that the
-    // weapon reads better presented than seen end-on, and what it actually looked like was a body
-    // standing crooked for no reason anyone could see.
+    // Facing straight ahead
     m_editorView.yaw = 0.0f;
     m_editorState.yaw = 0.0f;
     m_editorView.pitch = 0.0f;
     m_editorView.leanRoll = 0.0f;
 
-    // What it is holding is whatever the editor has open, rebuilt whenever the editor says the model
-    // changed. That is the whole loop: move a socket, see the hand move.
+    // What it is holding is whatever the editor has open
     const ModelAsset& model = m_editor.Model();
     const bool geometryChanged = m_editor.TakeGeometryChanged();
     const bool anythingChanged = m_editor.TakePreviewChanged();
 
-    // A vehicle or a prop is not held: empty hands, and nothing of a weapon's played on them.
+    // A vehicle or a prop is not held
     if (!m_editor.IsWeapon())
     {
         if (m_editorBody.HasWeapon())
@@ -661,12 +600,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
         return;
     }
 
-    // One thing in the hands at a time.
-    //
-    // A weapon takes both of them, and the one-handed carry never runs while one is held, so an
-    // item put in the hand alongside a weapon was placed and then never posed: it stayed at the
-    // origin and nobody ever saw it. Choosing an item takes the weapon away and choosing the model
-    // brings it back.
+    // One thing in the hands at a time
     std::vector<const ItemDefinition*> holdable;
     for (const ItemDefinition& item : m_items.All())
     {
@@ -685,8 +619,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
         {
             m_editorBody.SetWeapon(m_editorScene, m_app->GetMeshes(), nullptr);
         }
-        // Built once rather than every frame: making a mesh per frame is how an editor comes to
-        // feel slow, and dragging an offset does not change the mesh.
+        // Built once rather than every frame
         if (!m_benchItemHeld)
         {
             const ItemDefinition* item = holdable[static_cast<size_t>(itemIndex)];
@@ -695,7 +628,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
             m_editorBody.SetHeldItemPlacement(item->holdOffset, item->holdRotation, item->holdHand, item->Support());
             m_benchItemHeld = true;
         }
-        // Its use, playing or scrubbed.
+        // Its use, playing or scrubbed
         const ItemDefinition* item = holdable[static_cast<size_t>(itemIndex)];
         const bool second = m_benchUseSecond && !item->use.secondMotion.empty();
         const float seconds = std::max(second ? item->use.secondSeconds : item->use.seconds, 0.05f);
@@ -722,9 +655,6 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
         }
         if (geometryChanged || !m_editorBody.HasWeapon())
         {
-            // The weapon that wears this model, when one does, so what is held here is that weapon
-            // -- its size, its timings -- rather than a stand-in with made-up numbers. A model no
-            // weapon wears yet gets the stand-in.
             m_editorPreviewWeapon = WeaponDefinition{};
             m_editorPreviewWeapon.reloadSeconds = 2.2f;
             m_editorPreviewWeapon.magazineSize = 30;
@@ -749,14 +679,10 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
 
     if (anythingChanged && !geometryChanged)
     {
-        // A socket or a clip. Nothing that is drawn has changed, so nothing that is drawn is
-        // rebuilt: only the named points the hands are placed by are read again. Rebuilding the
-        // meshes for a socket drag copied a quarter of a megabyte per part and destroyed and remade
-        // every entity, on every frame of the drag.
+        // A socket or a clip
         m_editorBody.RefreshWeaponSockets(m_editorPreviewWeapon, model);
     }
 
-    // A clip being watched runs on its own clock, so it can be scrubbed or left running.
     if (!m_editorClip.empty() && m_editorClipPlaying)
     {
         const AnimationClip* watching = model.FindClip(m_editorClip);
@@ -772,12 +698,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
     pose.reload = m_editorReload;
     pose.reloadEmpty = m_editorReloadEmpty;
     pose.holster = m_editorHolster;
-    // A clip shown here is shown the way the game would play it. The game never asks for "reload"
-    // by name: it says the weapon is reloading and how far through, and the body plays the clip AND
-    // moves the support hand out to the magazine and back. Asked for by name, only the clip ran, so
-    // the magazine left the gun while the hand stayed where it was and the hands came off the weapon
-    // in a way they never do in the game (you, 2026-12-07). Only a clip with no moment of its own in
-    // the game is still played by name.
+    // A clip shown here is shown the way the game would play it
     const auto showClip = [&pose](const std::string& name, float progress)
     {
         progress = std::clamp(progress, 0.0f, 1.0f);
@@ -809,7 +730,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
             pose.clipProgress = progress;
         }
     };
-    // The buttons above it are movements played once; while one runs it has the hands.
+    // The buttons above it are movements played once
     const bool buttonPlaying =
         m_editorReload >= 0.0f || m_editorDraw < 1.0f || m_editorHolstering || m_editorKick > 0.0f;
     if (!m_editorClip.empty())
@@ -818,8 +739,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
     }
     else if (m_benchFollowTimeline && !buttonPlaying)
     {
-        // What the timeline has open, at the playhead. Scrubbing the timeline then scrubs the hands
-        // in front of you.
+        // What the timeline has open, at the playhead
         if (const AnimationClip* editing = m_editor.SelectedClip())
         {
             showClip(editing->name,
@@ -834,8 +754,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
         m_editorHolster -= frameDeltaSeconds / 0.6f;
         if (m_editorHolster <= 0.0f)
         {
-            // Held at nothing for a moment and then brought back out, so the put-away can be
-            // watched over and over from one button.
+            // Held at nothing for a moment and then brought back out
             m_editorHolster = 1.0f;
             m_editorHolstering = false;
             m_editorDraw = 0.0f;
@@ -844,7 +763,7 @@ void PredationGame::UpdateEditorBody(float frameDeltaSeconds)
     m_editorKick = std::max(m_editorKick - frameDeltaSeconds * 7.0f, 0.0f);
     if (m_editorReload >= 0.0f)
     {
-        // As long as the game would take: the clip's own length when the model has one.
+        // As long as the game would take
         m_editorReload += frameDeltaSeconds / std::max(m_editorPreviewWeapon.ReloadSecondsFrom(m_editorReloadEmpty), 0.1f);
         if (m_editorReload > 1.0f)
         {
@@ -862,16 +781,14 @@ void PredationGame::OnFileDropped(const std::string& path)
     const std::filesystem::path file = path;
     if (!ModelEditor::IsImportableModel(file))
     {
-        // Said rather than swallowed. A file that simply vanishes when you drop it on a window is
-        // worse than one that is refused, because there is nothing to conclude from it.
+        // Said rather than swallowed
         PRED_LOG_INFO(Asset, "Dropped {}, which is not a model the editor reads (OBJ, GLB or GLTF)",
                       file.filename().string());
         m_titleStatus = file.filename().string() + " is not an OBJ, GLB or GLTF.";
         return;
     }
 
-    // Dropped anywhere but the editor, the editor is what was meant. Somebody dragging a model
-    // onto the title screen has said what they want clearly enough to not be asked again.
+    // Dropped anywhere but the editor, the editor is what was meant
     if (m_screen != Screen::Editor)
     {
         EnterEditor(std::string());
@@ -881,17 +798,12 @@ void PredationGame::OnFileDropped(const std::string& path)
         PRED_LOG_INFO(Asset, "Imported {} by dropping it on the window", file.filename().string());
     }
 #else
-    // A shipped build has no editor to drop things into, and importing art at runtime is not a
-    // thing a player does. Named in the log so a dropped file is not simply silence.
     PRED_LOG_INFO(Asset, "Ignoring dropped file {}: this build has no editor", path);
 #endif
 }
 
 void PredationGame::EnterEditor(const std::string& modelName)
 {
-    // A place of its own rather than a mode switched on in the middle of a game. It has its own
-    // scene, so what is being built stands against an empty floor instead of against whatever
-    // happens to be at the spawn point, and nothing in the world simulates behind it.
     StopSession();
     m_screen = Screen::Editor;
     m_titleStatus.clear();
@@ -905,8 +817,7 @@ void PredationGame::EnterEditor(const std::string& modelName)
 
     if (!m_editorBodyBuilt)
     {
-        // Someone to hold it. Built once and kept, because building a body is not free and the
-        // editor is opened and closed a great deal.
+        // Someone to hold it
         m_editorBody.SetTextureLibrary(m_app->GetTextures());
         m_editorBody.Build(m_editorScene, m_app->GetMeshes(), m_player.Config());
         m_editorBody.Tuning().hideHead = false;
@@ -917,15 +828,9 @@ void PredationGame::EnterEditor(const std::string& modelName)
     m_editorState.grounded = true;
     m_editorClock = 0.0f;
 
-    // Everything in an editor is done with the pointer, so the mouse is free and it is only taken
-    // while the right button is held to look around.
+    // Everything in an editor is done with the pointer
     SetCameraMode(CameraMode::Fly);
-    // Framed on the model, which sits at the origin, with the body it will be held by off to one
-    // side and in shot.
-    //
-    // Written to the editor's camera, not the game's. The game's is copied from the editor's every
-    // frame while the editor is open, so setting it here was undone one frame later and the view
-    // jumped back to wherever the editor had last left it.
+    // Framed on the model, which sits at the origin
     m_editor.Camera().position = {0.30f, 0.62f, 1.15f};
     m_camera.position = m_editor.Camera().position;
     m_lookYaw = glm::radians(12.0f);
@@ -935,6 +840,5 @@ void PredationGame::EnterEditor(const std::string& modelName)
     m_app->GetConsole().Print(
         "Model editor. WASD to move, Q and E for down and up, right mouse to look, Escape to leave.");
 }
-
 
 } // namespace pred

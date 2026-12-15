@@ -3,36 +3,31 @@ $input v_worldPos, v_texcoord0, v_wave, v_flow
 #include <bgfx_shader.sh>
 #include "planet/far_land.sh"
 
-// The water's surface (WaterRenderer), blended over the picture already drawn: the sky in it at a glancing look and the
-// water itself looking down into it, a glint of the sun, small waves moving on it with the wind, rings where rain falls
-// on it; clear in the shallows (the ground showing through), darker and thicker the deeper it is, foam along the shore; and
-// fogged as everything is. Not drawn where the ground is above it (how deep it is: v_texcoord0.x, from the ground under
-// each corner).
+// The water's surface (WaterRenderer), blended over the picture already drawn
 
 uniform vec4 u_waterEye;       // xyz = the eye, w = seconds (the waves' clock)
-uniform vec4 u_waterSky;       // rgb = the sky overhead, w = how hard it is raining (0 to 1)
-uniform vec4 u_waterHorizon;   // rgb = the sky at the horizon, w = how hard the wind blows (metres a second)
-uniform vec4 u_waterSun;       // xyz = towards the sun, w = how much of it reaches the water (0 at night, under cloud)
-uniform vec4 u_waterSunColor;  // rgb = its light, w = 1 drawing linear light (for post-processing), 0 finished here
-uniform vec4 u_waterAmbient;   // rgb = the light from the sky over everything, w = exposure (finished here)
-uniform vec4 u_waterFog;       // rgb = the fog's colour, w = how far out in the open air the eye is (0 to 1)
-uniform vec4 u_waterHaze;      // x = one over the haze's scale height (0: none), as fs_mesh's u_fogColor.w; yzw = the colour the far water is on average (Environment::farColor)
+uniform vec4 u_waterSky;
+uniform vec4 u_waterHorizon;
+uniform vec4 u_waterSun;
+uniform vec4 u_waterSunColor;
+uniform vec4 u_waterAmbient;
+uniform vec4 u_waterFog;
+uniform vec4 u_waterHaze;      // x = one over the haze's scale height
 uniform vec4 u_waterFarHaze;   // the air far off, as fs_mesh's u_farHaze
-uniform vec4 u_waterRim;       // xy = a point on the ground its water fades away round, high up; z = how much; w = how far out it is gone
-uniform vec4 u_waterFogParams; // x = where the fog starts, y = where it is all fog, z = lightning flashing (Environment::lightning),
-                               // w = how many rings there are on it (u_waterRipples)
-uniform vec4 u_waterTint;      // rgb = the water's own colour, deep; w = how clear it is (metres to see a third of the way)
-uniform vec4 u_waterTorchAt;    // xyz = the torch, w = how far it reaches (0: none)
-uniform vec4 u_waterTorchAim;   // xyz = which way it points, w = the cosine of its cone's edge
-uniform vec4 u_waterTorchLight; // rgb = its light, w = the cosine of its cone's full middle
-uniform vec4 u_waterKind;       // x = what it is: 0 water, 1 lava, 2 acid, 3 ice; y = 1 seen from under it; w = 1 under a roof
-uniform vec4 u_waterLift;       // y = how far the day reaches down through the water, z = how hazy the medium the eye is in, w = 1 the eye in water (as fs_mesh has them)
-uniform vec4 u_waterRipples[16]; // rings going out from where something moved in it: x, z where; how long ago (seconds); how hard
-uniform vec4 u_waterPosts[8];    // what stands up through it (a platform's legs): x, z where, how wide (radius); w = 1 one there
-uniform vec4 u_waterLamps[16];  // the lamps near by, two each: where and how far it reaches (none: 0); its light and how big it is
-uniform vec4 u_waves[10];       // the big waves, as vs_water has them (Waves): each its way (xy), length (z), height (w)
+uniform vec4 u_waterRim;
+uniform vec4 u_waterFogParams;
+uniform vec4 u_waterTint;      // rgb = the water's own colour, deep
+uniform vec4 u_waterTorchAt;    // xyz = the torch, w = how far it reaches
+uniform vec4 u_waterTorchAim;
+uniform vec4 u_waterTorchLight;
+uniform vec4 u_waterKind;
+uniform vec4 u_waterLift;
+uniform vec4 u_waterRipples[16];
+uniform vec4 u_waterPosts[8];    // what stands up through it (a platform's legs)
+uniform vec4 u_waterLamps[16];  // the lamps near by, two each
+uniform vec4 u_waves[10];       // the big waves, as vs_water has them (Waves)
 uniform vec4 u_waveParams;      // x = how many, y = how sharp their crests
-uniform vec4 u_waterPass;       // x = 1 drawing its depth alone (WaterRenderer: the waves' nearest surface, first), 0 its colour
+uniform vec4 u_waterPass;       // x = 1 drawing its depth alone, 0 its colour
 
 float WaterHash(vec2 p)
 {
@@ -53,8 +48,6 @@ float WaterNoise(vec2 p)
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Plates, as a cooling crust breaks into: how near a place is to the line between the nearest two of them (0 on it), from
-// a point scattered in each cell of a grid.
 float WaterPlates(vec2 p)
 {
 	vec2 cell = floor(p);
@@ -74,15 +67,13 @@ float WaterPlates(vec2 p)
 	return second - first;
 }
 
-// How much of a pattern of `frequency` (cycles a metre) is left where one pixel covers `pixel` metres: all of it while it
-// is several pixels across, none once it is finer than about two -- below that it cannot be drawn, only shimmer.
+// How much of a pattern of `frequency` (cycles a metre) is left where one pixel covers `pixel` metres
 float WaterKeep(float frequency, float pixel)
 {
 	return 1.0 - smoothstep(0.18, 0.45, frequency * pixel);
 }
 
-// The shore's foam, how broken it is at a place (0 to 1): lace in two sizes drifting past each other, each on noise turned off the
-// world's axes (on them, cut at a threshold, it came out in squares), the finer left out where a pixel covers it.
+// The shore's foam, how broken it is at a place (0 to 1)
 float WaterLace(vec2 p, float t, float pixel)
 {
 	vec2 a = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
@@ -92,11 +83,7 @@ float WaterLace(vec2 p, float t, float pixel)
 	return coarse * 0.62 + fine * 0.38;
 }
 
-// How the surface leans here: long swells and short chop, moving with the wind (more and steeper the harder it blows),
-// and the rings of drops landing on it in rain. Each only while it is big enough on the screen to be drawn (`pixel`: the
-// metres one pixel covers there).
-// The chop's two layers of noise at a place: drifting past each other, each turned off the world's axes -- its lattice laid along
-// them showed as a grid over the water, out where the eye takes in many cells at once.
+// How the surface leans here
 float WaterChop(vec2 p, float t, float keepQ, float keepR)
 {
 	vec2 q = vec2(p.x * 0.825 - p.y * 0.565, p.x * 0.565 + p.y * 0.825) * 1.7 + vec2(t * 0.6, t * 0.35);
@@ -108,7 +95,7 @@ vec2 WaterSlope(vec2 p, float t, float wind, float rain, float pixel)
 {
 	vec2 slope = vec2_splat(0.0);
 	float strength = 0.25 + 0.06 * min(wind, 15.0);
-	// A few long waves, each its own way (six, at angles that never line up: four at even steps drew a lattice over the sea).
+	// A few long waves, each its own way
 	const int kWaves = 6;
 	for (int i = 0; i < kWaves; ++i)
 	{
@@ -121,8 +108,7 @@ vec2 WaterSlope(vec2 p, float t, float wind, float rain, float pixel)
 		float height = 0.05 * wavelength / 9.0;
 		slope += way * (k * height * cos(dot(p, way) * k - t * speed)) * strength * WaterKeep(1.0 / wavelength, pixel);
 	}
-	// And chop: two layers of noise drifting past each other, each turned off the world's axes (its lattice laid along them showed
-	// as a grid over the water, out where the eye takes in many cells at once).
+	// chop: two layers of noise drifting past each other, each turned off the world's axes
 	float e = 0.05;
 	float keepQ = WaterKeep(1.7, pixel);
 	float keepR = WaterKeep(3.1, pixel) * 0.5;
@@ -131,9 +117,9 @@ vec2 WaterSlope(vec2 p, float t, float wind, float rain, float pixel)
 		float n0 = WaterChop(p, t, keepQ, keepR);
 		float nx = WaterChop(p + vec2(e, 0.0), t, keepQ, keepR);
 		float nz = WaterChop(p + vec2(0.0, e), t, keepQ, keepR);
-		slope += vec2(nx - n0, nz - n0) / e * (0.06 / 1.7) * strength; // (by the world, not the first layer's finer grain: as strong as it was)
+		slope += vec2(nx - n0, nz - n0) / e * (0.06 / 1.7) * strength;
 	}
-	// Rain: in cells a third of a metre across, a drop landing now and then and its ring going out.
+	// Rain: in cells a third of a metre across, a drop landing now and then and its ring going out
 	float keepRain = WaterKeep(6.0, pixel);
 	if (rain > 0.01 && keepRain > 0.0)
 	{
@@ -151,9 +137,7 @@ vec2 WaterSlope(vec2 p, float t, float wind, float rain, float pixel)
 	return slope;
 }
 
-// Rings going out from where something moved in the water (u_waterRipples): a step, a stroke, somebody wading through it --
-// a short train of little waves running out from it, slowing and spreading and dying away over a few seconds, lower the
-// further they have gone.
+// Rings going out from where something moved in the water (u_waterRipples)
 vec2 RippleSlope(vec2 p, float pixel)
 {
 	vec2 slope = vec2_splat(0.0);
@@ -180,18 +164,14 @@ vec2 RippleSlope(vec2 p, float pixel)
 
 void main()
 {
-	// High over a site, its water coming round at its rim to the colour its land does (fs_mesh): smoothly, not speckled away.
+	// High over a site, its water coming round at its rim to the colour its land does (fs_mesh)
 	float rimFade = u_waterRim.z > 0.0 ? smoothstep(u_waterRim.w * 0.25, u_waterRim.w * 0.95, length(v_worldPos.xz - u_waterRim.xy)) * u_waterRim.z : 0.0;
 	float depth = v_texcoord0.x;
 	if (depth <= 0.0)
 	{
 		discard;
 	}
-	// Its depth alone, first, so a wave's crest further off is not drawn over a nearer one's face: only where it is a couple of
-	// metres deep or more -- where the waves are tall enough to hide one another. (Over the shallows too, the picture's shading of
-	// the corners things meet in, worked out from that depth after, took the step from the surface down to the sand beside it,
-	// where the water ends -- straight across each square of the grid it is drawn on -- for a corner: a thin dark line ruled
-	// through the shallows along the shore. Two metres down, that step is too far below to count as one.)
+	// Its depth alone, first
 	if (u_waterPass.x > 0.5)
 	{
 		if (depth < 2.0)
@@ -205,22 +185,16 @@ void main()
 	float far = length(toEye);
 	vec3 V = toEye / max(far, 1.0e-4);
 	float t = u_waterEye.w;
-	// How much of the surface one pixel covers here, along whichever way it is longest (far off and at a glancing look, a
-	// long way): what is finer than that is left out rather than shimmering (WaterKeep).
+	// How much of the surface one pixel covers here, along whichever way it is longest
 	vec2 footprint = fwidth(v_worldPos.xz);
 	float pixel = max(footprint.x, footprint.y);
 	float near = 1.0 - smoothstep(60.0, 400.0, far);
-	// (The waves by the pixel's area, not its longest side: at a low look the longest side grows fast with distance and the
-	// waves all went within a short band of it -- a line across the water.)
+	// The waves by the pixel's area
 	float waveArea = sqrt(max(footprint.x * footprint.y, 1.0e-8));
-	// On a stream (its way of flowing in v_texcoord0.y, a hundred over), the ripples and the foam carried on down it -- each copy
-	// of them only a few metres, fading out as another fades in behind it, so none is carried far: carried on and on, it went
-	// kilometres in an hour, the pattern came apart into streaks, and each stretch's way of flowing a little different from the
-	// next drew a zigzag between them. (Each patch of it at its own moment, and faded in and out gently: all at once and by a
-	// straight ramp, the whole stream was seen starting over every few seconds.)
+	// On a stream, the ripples and the foam carried on down it
 	bool flowing = v_texcoord0.y > 50.0;
 	vec2 way = vec2(cos(v_texcoord0.y - 100.0), sin(v_texcoord0.y - 100.0));
-	// (Gently across it, or the ripples are stretched where one patch's moment runs into the next's.)
+	// Gently across it, or the ripples are stretched where one patch's moment runs into the next's
 	float stagger = WaterNoise(v_worldPos.xz * 0.06);
 	float phase = fract(t * 0.2 + stagger);
 	float phase2 = fract(t * 0.2 + stagger + 0.5);
@@ -228,9 +202,6 @@ void main()
 	vec2 here = flowing ? v_worldPos.xz - way * phase * 4.5 : v_worldPos.xz;
 	vec2 here2 = v_worldPos.xz - way * phase2 * 4.5 + vec2(7.3, 3.1);
 	// (On top of the big waves' own lean, from vs_water.)
-	// (Under a roof, water that has stood: still, as near a mirror as water gets -- no swell, no chop, only the rings of what
-	// moves in it and the faintest slow stir. With the open water's waves on it, it was lumpy all over, the lamps in it broken
-	// into specks.)
 	bool still = u_waterKind.w > 0.5;
 	vec2 slope = still ? (vec2(WaterNoise(v_worldPos.xz * 0.35 + vec2_splat(t * 0.03)), WaterNoise(v_worldPos.xz * 0.35 + vec2(5.2, 1.3) - vec2_splat(t * 0.025))) - vec2_splat(0.5)) * 0.012
 	                   : WaterSlope(here, t, u_waterHorizon.w, u_waterSky.w, waveArea) + v_wave.xy;
@@ -241,21 +212,18 @@ void main()
 	slope += RippleSlope(v_worldPos.xz, waveArea);
 	vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
-	// The sky in it, more of it the more glancing the look.
+	// The sky in it, more of it the more glancing the look
 	float facing = max(dot(N, V), 0.0);
 	float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
 	vec3 R = reflect(-V, N);
 	vec3 sky = mix(u_waterHorizon.rgb, u_waterSky.rgb, pow(clamp(R.y, 0.0, 1.0), 0.45));
-	// A lightning flash: the whole sky in it lit at once.
+	// A lightning flash
 	float flash = max(u_waterFogParams.z, 0.0);
 	sky += vec3(0.75, 0.8, 1.0) * flash * 1.5;
 	vec3 L = normalize(u_waterSun.xyz);
 	vec3 glint = u_waterSunColor.rgb * pow(max(dot(R, L), 0.0), 600.0) * 40.0 * u_waterSun.w;
 
-	// The big waves' crests here, worked out as they are drawn (u_waves: the same sums as vs_water), each pixel its own -- how high
-	// over its middle the sea stands here (a share of as high as it goes) and how pinched together the surface is (where a crest is
-	// folding over: the waves' Jacobian under one). Only those long enough on the screen to be seen. (Worked out per corner of the
-	// grid the surface is drawn on, far off where the grid is coarse its foam came out in triangles, a row of teeth along the sea.)
+	// The big waves' crests here, worked out as they are drawn, each pixel its own
 	float crestUp = 0.0;
 	float fold = 0.0;
 	float heights = 0.0;
@@ -279,10 +247,7 @@ void main()
 	}
 	float crest = heights > 1.0e-4 ? clamp(crestUp / heights, -1.0, 1.0) : 0.0;
 	float pinch = fold / max(u_waveParams.y, 0.2);
-	// The sun's glitter: a broad path of sparks across the waves to it -- every facet that catches it for a moment, twinkling --
-	// round the sharp glint itself.
-	// (Each a point of light a few centimetres across, round; far off, where they are too fine to draw, the path a soft sheen of their
-	// average instead. As squares a span across they read as tiles on the water.)
+	// The sun's glitter
 	{
 		vec2 at = v_worldPos.xz * 7.0;
 		vec2 facet = floor(at);
@@ -293,16 +258,13 @@ void main()
 		glint += u_waterSunColor.rgb * u_waterSun.w * lobe * mix(0.25, lit * speck * 9.0, keep) * (still ? 0.0 : 1.0);
 	}
 
-	// The water itself: its colour lit by the sky and a little of the sun through it; the ground showing through it in the
-	// shallows, the more the clearer it is and the shallower.
+	// The water itself
 	vec3 body = u_waterTint.rgb * (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * 0.15 * max(L.y, 0.0));
 	body += u_waterTint.rgb * vec3(0.75, 0.8, 1.0) * flash * 0.6;
-	// The light falling on the surface itself from the lamps and the torch, for what lies on it (the film, below).
+	// The light falling on the surface itself from the lamps and the torch, for what lies on it
 	vec3 onTop = vec3_splat(0.0);
-	// The torch on it: its light down into the water, and its glint off the surface.
+	// The torch on it
 	vec3 torchGlint = vec3_splat(0.0);
-	// (And how much of the torch reaches here at all, whichever way it faces: what lights ice, a fall, white water in its beam -- left
-	// dark in it, a frozen stream or a fall was a black shape in the lit air: you, 2026-11-30; FIX 828.)
 	vec3 torchHere = vec3_splat(0.0);
 	if (u_waterTorchAt.w > 0.0)
 	{
@@ -314,11 +276,10 @@ void main()
 		body += u_waterTint.rgb * u_waterTorchLight.rgb * reach * 2.0;
 		torchHere = u_waterTorchLight.rgb * reach;
 		onTop += u_waterTorchLight.rgb * reach * max(Lt.y, 0.0);
-		// (And a broad sheen round that glint, as water gives a light near by back: what shows the rings on it in the beam.)
+		// A broad sheen round that glint, as water gives a light near by back
 		torchGlint = u_waterTorchLight.rgb * reach * (pow(max(dot(R, Lt), 0.0), 120.0) * 4.0 + pow(max(dot(R, Lt), 0.0), 10.0) * 0.35);
 	}
-	// The lamps near by in it, as a mirror gives them back (u_waterLamps): each a bright smear where the look off the surface
-	// meets it, broken up and moved by whatever moves the surface -- and a little of its light down into the water.
+	// The lamps near by in it, as a mirror gives them back (u_waterLamps)
 	for (int i = 0; i < 8; ++i)
 	{
 		vec4 lampAt = u_waterLamps[i * 2];
@@ -329,10 +290,7 @@ void main()
 			float d = length(toLamp);
 			vec3 Ll = toLamp / max(d, 1.0e-3);
 			float fall = clamp(1.0 - pow(d / lampAt.w, 4.0), 0.0, 1.0) / max(d * d, lampLight.w * lampLight.w);
-			// A lamp on the other side of the surface from the eye -- a building's on the sea's floor under it, seen from above; a lamp up
-			// on the platform seen from under -- shows only as a glow through the water between, dimmed by it: nothing of it mirrored on
-			// the surface, nor lighting the top of it (you, 2026-11-22: a building near the surface, its lights came through on the
-			// water as bright patches).
+			// A lamp on the other side of the surface from the eye
 			float lampUnder = step(lampAt.y, v_worldPos.y - 0.1);
 			float eyeUnder = step(0.5, u_waterKind.y);
 			if (abs(lampUnder - eyeUnder) > 0.5)
@@ -341,18 +299,15 @@ void main()
 				body += u_waterTint.rgb * lampLight.rgb * fall * 0.5 * through;
 				continue;
 			}
-			// (Sharper the smaller it looks from here: a lamp far off a point, one near by a patch.)
+			// Sharper the smaller it looks from here
 			float sharp = clamp(d / lampLight.w, 4.0, 300.0) * 3.0;
-			// (Not on still water, which has its mirror image instead, below: there the broad sheen was a great pale blob round it.)
+			// Not on still water, which has its mirror image instead, below
 			torchGlint += lampLight.rgb * fall * (pow(max(dot(R, Ll), 0.0), sharp) * (sharp + 2.0) * 0.05 + pow(max(dot(R, Ll), 0.0), 10.0) * 0.12) * (still ? 0.0 : 1.0);
 			body += u_waterTint.rgb * lampLight.rgb * fall * 0.5;
 			onTop += lampLight.rgb * fall * max(Ll.y, 0.0);
-			// Still water a mirror: the lamp itself in it, as bright as its glowing face (about a fifth of what it gives out, as
-			// LevelLights draws it), as big as it looks from here, wherever it is -- not only as far as its light reaches.
+			// Still water a mirror
 			if (still)
 			{
-				// (A lamp's face a bar wider than it is deep, as a ceiling strip is, seen from a way off; and round it the glow it
-				// throws on the ceiling, faint.)
 				float size = max(lampLight.w * 0.35 / max(d, 0.1), 0.004);
 				vec3 across = normalize(cross(R, vec3(0.0, 1.0, 0.0)) + vec3(1.0e-5, 0.0, 0.0));
 				vec3 upward = cross(across, R);
@@ -366,26 +321,18 @@ void main()
 			}
 		}
 	}
-	// How much of the floor shows through: by how far the look goes through the water to reach it, not how deep it is --
-	// looked across at a low angle, even shallow water is a long way through and hides its floor. By the depth alone the
-	// floor showed far out, and where it falls away from its shelf, a straight edge across the sea.
-	// (By the look's own slope, however low: held to no lower than a few degrees, the floor still came through faintly a
-	// long way off -- and the straight line where the ground near the site meets the land round it with it.) And none at
-	// all far off, where no water lets anybody see its floor.
+	// How much of the floor shows through
 	float path = depth / max(V.y, 0.002);
 	float through = exp(-path / max(u_waterTint.w, 0.1)) * (1.0 - smoothstep(40.0, 150.0, far));
-	// (Deep, nothing at all through it: a little let through showed the sea floor tens of metres down.)
+	// Deep, nothing at all through it
 	float alpha = mix(1.0, 0.15, through);
-	// Under a roof, water that has stood a long time: what it gives back is the dim room over it, greyed, not a sky -- and on it a
-	// thin film of dust drifted into streaks and rafts along where the water barely moves, dull where it lies (giving less
-	// back), lit only by what lights the surface: the lamps over it, the torch. (Not seen from under it.) Darker than the floor
-	// round it, never lighter: lit by the sky's light as it was, it stood out in a dark basement as pale blotches.
+	// Under a roof, water that has stood a long time
 	float film = 0.0;
 	if (still && u_waterKind.y < 0.5)
 	{
 		sky = vec3_splat(dot(sky, vec3_splat(0.333))) * vec3(1.0, 0.95, 0.85);
 		vec2 drift = v_worldPos.xz + vec2(WaterNoise(v_worldPos.xz * 0.13), WaterNoise(v_worldPos.xz * 0.13 + vec2_splat(3.7))) * 2.5;
-		// (Long and thin, as dust lies on still water: streaks along one way, broken across.)
+		// Long and thin, as dust lies on still water
 		float streaks = WaterNoise(vec2(drift.x * 0.35 + drift.y * 0.9, drift.y * 0.35 - drift.x * 0.9) * vec2(0.6, 2.2));
 		film = smoothstep(0.5, 0.8, streaks) * 0.45 + smoothstep(0.6, 0.9, WaterNoise(drift * 1.7)) * 0.2 * WaterKeep(1.7, pixel);
 		film *= 0.6 + 0.4 * WaterNoise(drift * 0.25);
@@ -395,19 +342,12 @@ void main()
 	alpha = max(alpha, fresnel);
 	if (film > 0.0)
 	{
-		// (Dull and dark, lit or not: under a lamp, lit as brightly as it was, it showed as pale splotches on the water.)
 		vec3 skin = (u_waterAmbient.rgb * 0.25 + onTop * 0.15) * vec3(0.36, 0.33, 0.28);
 		colour = mix(colour, skin + torchGlint * 0.25, film);
 		alpha = max(alpha, film * 0.9);
 	}
 
-	// Foam along the shore, broken and moving with the water.
-	// (The shore's foam washing in and out with the swell, not standing in one line.)
-	// (On a stream, both copies of it faded together as the ripples are: the foam carried by one copy only jumped back where
-	// that copy started over, a line moving across the stream through its white edges.)
-	// (A thin lacy band right at the edge, out to a hand's depth or two and back as the swell comes and goes, and a few flecks
-	// left further out -- not a band half a metre deep of blotches: there, and on noise laid along the world's axes, it came out in
-	// squares, grey-white blocks out in the water a few metres from the shore. Its noise turned off the axes, as the chop's is.)
+	// Foam along the shore, broken and moving with the water
 	float wash = 0.1 + 0.07 * sin(t * 0.9 + WaterNoise(here * 0.15) * 6.0);
 	float broken = WaterLace(here, t, pixel);
 	if (flowing)
@@ -416,12 +356,10 @@ void main()
 		wash = mix(wash, wash2, mixed);
 		broken = mix(broken, WaterLace(here2, t, pixel), mixed);
 	}
-	// (None on water that has stood, under a roof: nothing washes up on anything there -- the foam round its steps and the rubble in
-	// it were white splotches on a still pool.)
+	// None on water that has stood, under a roof
 	float shore = still ? 0.0 : 1.0 - smoothstep(wash * 0.4, wash, depth);
 	float flecks = still ? 0.0 : (1.0 - smoothstep(0.1, 0.45, depth)) * smoothstep(0.74, 0.86, broken) * 0.35;
-	// And round whatever stands up through it -- a platform's legs: the sea broken white against each, more of it as each wave comes
-	// up it and swirled away from it, trailing off downstream of the waves' way.
+	// Round whatever stands up through it
 	if (!still)
 	{
 		for (int i = 0; i < 8; ++i)
@@ -443,9 +381,7 @@ void main()
 	float foam = max(shore * smoothstep(0.42, 0.68, broken + shore * 0.1) * 0.6, flecks);
 	colour = mix(colour, (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * 0.3) * 0.8, foam);
 	alpha = max(alpha, foam * 0.8);
-	// The sea's foam, out of the wind (from a fresh breeze up): whitecaps where the crests fold over and break -- frothing, broken up --
-	// and behind them the foam they leave, drawn out into long streaks down the wind and drifting in old patches; more of all of it
-	// the harder it blows.
+	// The sea's foam, out of the wind
 	float caps = 0.0;
 	if (heights > 1.0e-4)
 	{
@@ -458,34 +394,26 @@ void main()
 		vec2 windWay = normalize(u_waves[0].xy + vec2(1.0e-4, 0.0));
 		vec2 local = vec2(dot(v_worldPos.xz, windWay), dot(v_worldPos.xz, vec2(-windWay.y, windWay.x)));
 		float streak = WaterNoise(local * vec2(0.045, 0.9) - vec2(t * 0.6, 0.0)) * mix(0.5, WaterNoise(local * vec2(0.12, 2.3) + vec2(3.1, 1.7)), WaterKeep(2.3, pixel));
-		// (Faint and broken, as wind-rows of foam are: drawn bold, they were white lines ruled across the sea.)
 		float streaks = smoothstep(0.35, 0.55, streak) * smoothstep(0.35, 0.7, froth) * smoothstep(12.0, 24.0, wind) * 0.16;
 		float patches = smoothstep(0.66, 0.86, WaterNoise(local * 0.08 - vec2(t * 0.3, 0.0)) * 0.6 + froth * 0.4) * breaking * 0.3 * (0.6 + 0.4 * crest);
 		caps = max(whitecap, max(streaks, patches)) * (1.0 - smoothstep(250.0, 650.0, far));
 		vec3 white = (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * (0.25 + 0.55 * max(L.y, 0.0)) + onTop * 0.5) * 0.8;
 		colour = mix(colour, white, caps * 0.85);
 		alpha = max(alpha, caps * 0.85);
-		// And the light through the crests: the sun behind a wave shining through its thin top, blue-green, as a breaking sea glows.
+		// The light through the crests
 		float behind = pow(max(dot(normalize(vec3(-V.x, 0.0, -V.z) + vec3(0.0, 1.0e-4, 0.0)), normalize(vec3(L.x, 0.0, L.z) + vec3(0.0, 1.0e-4, 0.0))), 0.0), 3.0);
-		// (Only the thin tops of the crests -- the sea's flanks are thick, and lit only by what the sky gives them.)
-		// Seen only looking across the sea, through a crest, not down on it from over it; and faint, a little greener than the water,
-		// all along the crest. (Strong, sharp-edged at the very tops and seen from any height, the crests glowed cyan in dashes, row on
-		// row across the sea, like lamps under it: you, 2026-12-07.)
+		// Only the thin tops of the crests
 		float thin = smoothstep(0.35, 1.0, crest) * smoothstep(0.05, 0.6, heights);
 		float across = 1.0 - smoothstep(0.06, 0.25, V.y);
 		colour += u_waterTint.rgb * vec3(0.8, 1.2, 1.1) * u_waterSunColor.rgb * u_waterSun.w * behind * thin * across * 0.9 * (1.0 - fresnel) * smoothstep(-0.05, 0.25, L.y);
 	}
-	// And the very edge thin, so the shore does not end on a line: faded out over the last hand's depth or so, by a little more or
-	// less along it. (Its depth is worked out at the corners of the grid it is drawn on, three metres apart, so where it is gone is
-	// straight across each square; faded out over the last few centimetres, that showed as a ruled line through the water -- a seam,
-	// in straight lengths, inside the wash running up the sand.)
+	// The very edge thin
 	vec2 edgeAt = vec2(v_worldPos.x * 0.8 - v_worldPos.z * 0.6, v_worldPos.x * 0.6 + v_worldPos.z * 0.8);
 	float edgeShift = (WaterNoise(edgeAt * 0.45) - 0.5) * 0.1 + (WaterNoise(edgeAt * 1.6 + vec2(3.7, 1.1)) - 0.5) * 0.05;
-	// (The foam along it kept, up to its last few centimetres: faded with the water, the band at the edge went with it.)
+	// The foam along it kept, up to its last few centimetres
 	alpha = max(alpha * smoothstep(0.0, 0.22, depth + edgeShift), foam * 0.8 * smoothstep(0.0, 0.04, depth + edgeShift));
 
-	// Acid: thick and opaque, its own sickly colour more than the sky's (which it gives back yellowed), a little glow of its
-	// own in the murk, its scum and froth yellow.
+	// Acid: thick and opaque, its own sickly colour more than the sky's
 	if (u_waterKind.x > 1.5 && u_waterKind.x < 2.5)
 	{
 		vec3 scum = (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * 0.3) * vec3(0.7, 0.72, 0.32);
@@ -493,82 +421,67 @@ void main()
 		colour = mix(colour, scum, max(foam, caps * 0.6));
 		alpha = max(max(mix(0.97, 0.45, through), fresnel * 0.5), foam * 0.8) * smoothstep(0.0, 0.06, depth);
 	}
-	// Lava: a crust of cooled rock in plates, drifting slowly as it is carried, and between them and wherever it is thin --
-	// further from its edge, where it is hottest -- the molten rock glowing through, flickering as it churns.
+	// Lava: a crust of cooled rock in plates, drifting slowly as it is carried
 	else if (u_waterKind.x > 0.5 && u_waterKind.x < 1.5)
 	{
 		vec2 p = v_worldPos.xz;
 		float tt = t * 0.04;
-		// Its own pixel: across the look and along it together (pixel is the longer of the two), so a field of it seen at a
-		// glancing angle keeps its plates further out; it moves too slowly to shimmer as the waves would.
+		// Its own pixel
 		float area = sqrt(max(footprint.x * footprint.y, 1.0e-8));
 		vec2 warp = vec2(WaterNoise(p * 0.05 + vec2(tt, 0.0)), WaterNoise(p * 0.05 - vec2(0.0, tt) + vec2_splat(5.0)));
 		float plates = WaterNoise(p * 0.12 + warp * 3.0 + vec2(tt * 2.0, tt));
-		// The fine churn and the cracks' wander only while big enough on the screen; the cracks no thinner than a pixel and a
-		// half, dimmed by as much as they are widened, so far off they are a glow along the seams, not glitter.
+		// The fine churn and the cracks' wander only while big enough on the screen
 		float keepFine = WaterKeep(0.9, area);
 		float rough = WaterNoise(p * 0.9 + warp * 5.0 - vec2_splat(tt * 3.0));
 		float fine = mix(0.5, rough, keepFine);
-		// How hot it is: by how far in from its edge, about -- cooler and crusted thick for the first stretch from the shore,
-		// then the same everywhere (by depth all the way down, a shallow pool was all crust and a deep lake all glow: two
-		// different things near and far).
 		float heat = smoothstep(0.0, 0.8, depth);
 		vec2 wander = vec2(fine, mix(0.5, WaterNoise(p * 0.7 + vec2_splat(4.0)), WaterKeep(0.7, area))) * 0.35;
 		float seam = WaterPlates(p * 0.22 + warp * 1.5 + vec2(tt * 1.5, tt * 0.7) + wander);
 		float width = 0.025 + 0.08 * fine * fine * (0.4 + heat);
 		float drawnWidth = max(width, area * 0.22 * 1.5);
 		float crack = (1.0 - smoothstep(0.0, drawnWidth, seam)) * (width / drawnWidth) * smoothstep(0.15, 0.6, plates + 0.3 * heat);
-		// The crust along a crack hot too, a dull red fading into the plate (it is thinnest there).
+		// The crust along a crack hot too, a dull red fading into the plate (it is thinnest there)
 		float halo = exp(-seam / max(drawnWidth * 3.5, 1.0e-3)) * (1.0 - crack) * heat;
-		// And here and there the crust gone altogether: open molten rock, churning.
+		// Here and there the crust gone altogether
 		float crusted = mix(0.95, 0.7, heat);
 		float open = smoothstep(crusted, crusted + 0.1, rough * 0.5 + plates * 0.5);
 		float molten = max(crack * (0.45 + 0.55 * heat), open);
-		// Far off, where the plates are only a few pixels, what glows on average and nothing finer: a field of bright flecks
-		// there was all that could be seen of it, and it glittered. (As much on average as near, so a lava lake far off and
-		// a pool close by are one stuff; still in patches as the big plates lie: those are metres across.)
+		// Far off, where the plates are only a few pixels, what glows on average and nothing finer
 		float detail = WaterKeep(0.15, area);
 		float patches = 0.3 + 1.5 * smoothstep(0.45, 0.85, plates + 0.15 * warp.x);
 		molten = mix((0.03 + 0.045 * heat) * patches, molten, detail);
 		halo *= detail;
 		float churn = 0.8 + 0.2 * sin(t * 0.7 + plates * 12.0);
-		// (Far off, the dull red of most of it rather than the white heat of the brightest.)
+		// Far off, the dull red of most of it
 		vec3 hot = mix(vec3(1.6, 0.22, 0.02), vec3(4.5, 1.5, 0.3), fine * heat * detail) * churn * (0.5 + 0.9 * heat);
 		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0) * 0.6;
-		// The crust black and glassy: a little of the sky off it, glancing, and lit from below by its own heat.
+		// The crust black and glassy
 		vec3 crust = vec3(0.03, 0.028, 0.027) * lit * (0.7 + 0.6 * fine) + hot * 0.006 + sky * fresnel * 0.12 + glint * 0.3
 			+ vec3(0.5, 0.06, 0.005) * halo * (0.3 + 0.7 * churn) * 0.35;
 		colour = mix(crust, hot, molten);
-		// Along the shore, where the crust tears against the rock and the molten rock wells up between, a ragged line of
-		// fire: what lights its banks, seen as it is.
+		// Along the shore, where the crust tears against the rock and the molten rock wells up between
 		float shoreLine = (1.0 - smoothstep(0.03, 0.12, depth)) * smoothstep(0.5, 0.75, WaterNoise(p * 0.8 + vec2(tt * 4.0, 0.0))) * detail;
 		colour = mix(colour, hot * 0.7, shoreLine * 0.6);
 		alpha = smoothstep(0.0, 0.08, depth);
 	}
-	// Ice, as a frozen lake's is (you, 2026-11-22: redo the ice, realistic): clear and dark over deep water -- the black of the water
-	// under it through it, milky in streaks -- frosted white at the shore where it is thin; snow dusted over it in drifts with bare
-	// swept ice between; cracked across in a web of plates, large and small, the cracks white in it; bubbles caught in the clear ice;
-	// the clear giving back the sky smoothly, as a glaze does, the frost and snow matt. Everything warped off the world's axes and off
-	// its own grid, so no lattice or tiling shows from any height. Solid, so no waves and no foam.
 	else if (u_waterKind.x > 2.5)
 	{
 		vec2 p = v_worldPos.xz;
 		vec2 warp = vec2(WaterNoise(p * 0.017 + vec2(3.1, 7.4)), WaterNoise(p * 0.017 + vec2(9.2, 1.3))) * 22.0;
 		vec2 q = vec2(p.x * 0.83 - p.y * 0.56, p.x * 0.56 + p.y * 0.83) + warp;
-		// The snow on it, blown into drifts, swept bare between.
+		// The snow on it, blown into drifts, swept bare between
 		float drift = WaterNoise(q * 0.03) * 0.5 + WaterNoise(q * 0.09 + vec2_splat(4.0)) * 0.3 +
 		              mix(0.5, WaterNoise(q * 0.37 + vec2_splat(9.0)), WaterKeep(0.37, pixel)) * 0.2;
-		// (Its edge broken up finely, crisp close to, not a soft cloud on it.)
 		drift += (mix(0.5, WaterNoise(q * 1.9 + vec2_splat(6.0)), WaterKeep(1.9, pixel)) - 0.5) * 0.12;
 		float snow = smoothstep(0.58, 0.66, drift);
-		// Frosted where it is thin, at the shore; clear further out.
+		// Frosted where it is thin, at the shore
 		float thin = 1.0 - smoothstep(0.15, 1.6, depth);
 		float frost = max(snow, thin * 0.75);
-		// The clear: the water's dark through it, darker and bluer the deeper, milky in streaks.
+		// The clear: the water's dark through it, darker and bluer the deeper, milky in streaks
 		vec3 clearIce = mix(vec3(0.16, 0.24, 0.28), vec3(0.035, 0.07, 0.1), smoothstep(0.5, 8.0, depth));
 		float milk = WaterNoise(q * 0.21 + vec2_splat(2.0)) * mix(0.5, WaterNoise(q * 0.8), WaterKeep(0.8, pixel));
 		clearIce = mix(clearIce, vec3(0.42, 0.5, 0.56), smoothstep(0.2, 0.55, milk) * 0.35);
-		// Bubbles caught in it: small pale specks, scattered (only where they are big enough on the screen).
+		// Bubbles caught in it
 		float bubbles = 0.0;
 		float keepBubbles = WaterKeep(5.0, pixel);
 		if (keepBubbles > 0.0)
@@ -580,9 +493,7 @@ void main()
 			bubbles = (1.0 - smoothstep(r * 0.6, r, length(bc - at))) * step(0.93, WaterHash(cell)) * keepBubbles * (1.0 - snow) *
 			          smoothstep(0.4, 0.7, WaterNoise(q * 0.13 + vec2_splat(1.5)));
 		}
-		// The cracks: the lines between plates -- large ones a dozen metres or so across, smaller within some of them -- no thinner than
-		// a pixel and a bit, and dimmed as they are widened, so they do not shimmer far off.
-		// (Jagged, not ruled: the place they are looked up at wandered a little, at two sizes.)
+		// The cracks
 		vec2 jag = (vec2(WaterNoise(q * 0.45 + vec2_splat(2.2)), WaterNoise(q * 0.45 + vec2_splat(8.4))) - vec2_splat(0.5)) * 2.2 +
 		           (vec2(WaterNoise(q * 1.7 + vec2_splat(4.1)), WaterNoise(q * 1.7 + vec2_splat(0.6))) - vec2_splat(0.5)) * 0.5 * WaterKeep(1.7, pixel);
 		float plateA = WaterPlates((q + jag) * 0.07);
@@ -596,7 +507,7 @@ void main()
 		ice = mix(ice, vec3(0.75, 0.82, 0.88), cracks * 0.75);
 		ice = mix(ice, vec3(0.85, 0.9, 0.95), bubbles * 0.35);
 		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0) + onTop + torchHere * 0.5;
-		// Its sheen: the clear glossy, never quite a mirror (a faint unevenness over it), the frost and the snow matt.
+		// Its sheen: the clear glossy, never quite a mirror, the frost and the snow matt
 		float keepTilt = WaterKeep(0.6, pixel);
 		vec3 level = normalize(vec3((WaterNoise(q * 0.6) - 0.5) * 0.04 * keepTilt, 1.0, (WaterNoise(q * 0.6 + vec2_splat(3.0)) - 0.5) * 0.04 * keepTilt));
 		float gloss = 1.0 - frost;
@@ -610,13 +521,10 @@ void main()
 		alpha = smoothstep(0.0, 0.04, depth) * 0.97;
 	}
 
-	// Falling or white water (a stream down a steep bed or over a cliff, v_flow.x): pouring down it, streaked and moving with it,
-	// not a still sheet giving back the sky -- the same from behind.
+	// Falling or white water
 	if (v_flow.x > 0.01 && u_waterKind.x < 0.5)
 	{
-		// Streaks long down it: by how far across it and how far down it a place is (v_flow.y, v_flow.z: laid along the stream
-		// itself, so they follow it round its bends and down its falls rather than kinking where its pieces meet). Two copies of
-		// them, each carried down a few metres and faded as the other comes in, so what is looked up in the noise stays near.
+		// Streaks long down it
 		float u = v_flow.y;
 		float pour1 = fract(t * 0.7 + stagger);
 		float pour2 = fract(t * 0.7 + stagger + 0.5);
@@ -632,8 +540,7 @@ void main()
 		alpha = mix(alpha, 0.6 + 0.35 * smoothstep(0.3, 0.9, streak), falling);
 	}
 
-	// Frozen falling: hung in columns down it, as icicles grow -- ridged across (v_flow.y), each column paler on its edges
-	// and bluer in its clear core, frosted where it is thin, not the flat ice's cracks.
+	// Frozen falling
 	if (v_flow.x > 0.01 && u_waterKind.x > 2.5)
 	{
 		float u = v_flow.y;
@@ -650,21 +557,14 @@ void main()
 		alpha = mix(alpha, 0.97, falling);
 	}
 
-	// From under it: the surface overhead bright with the light coming down through it, wavering with its waves, the sun a
-	// smear where it is -- murk all the same (the fog, which under water is the water, has its colour). (And wherever this bit of
-	// it is over the eye, whatever the eye is counted as: a crest seen from a trough is seen from under; drawn as if from over it,
-	// it gave back the sky.)
-	// (Still water only, a few metres over the eye at most: a stream or a fall up a slope over somebody in the open is not.)
+	// From under it
 	bool crestOver = u_waterKind.x < 0.5 && !flowing && v_flow.x < 0.01 && v_worldPos.y > u_waterEye.y + 0.02 && v_worldPos.y < u_waterEye.y + 3.0;
 	if (u_waterKind.y > 0.5 || crestOver)
 	{
 		float waver = 0.85 + 0.3 * WaterNoise(v_worldPos.xz * 0.8 + slope * 3.0 + vec2(t * 0.4, -t * 0.3));
-		// (Under a roof, no day over it to come down through it: only a little lighter than the murk.)
+		// Under a roof, no day over it to come down through it
 		colour = u_waterFog.rgb * mix(2.2, 1.15, u_waterKind.w) * waver + u_waterSunColor.rgb * u_waterSun.w * pow(max(dot(-V, L), 0.0), 40.0) * 0.6;
-		// Looked up at steeply enough, the surface is a window on the world over it (you, 2026-11-16: under the surface the sky, the
-		// clouds, nothing over the water showed through it): the light from the whole sky over it squeezed into a circle overhead --
-		// Snell's window, out to about 49 degrees from straight up -- the sky in it, its clouds, the sun, broken up by the waves;
-		// past its edge the surface a mirror of the water under it, darker. (Not under a roof: no day over it.)
+		// Looked up at steeply enough, the surface is a window on the world over it
 		if (u_waterKind.w < 0.5)
 		{
 			vec3 look = -V;
@@ -672,28 +572,24 @@ void main()
 			float through = dot(aloft, aloft) > 1.0e-4 ? 1.0 : 0.0;
 			float edge = smoothstep(0.6, 0.72, dot(look, N));
 			vec3 skyIn = mix(u_waterHorizon.rgb, u_waterSky.rgb, pow(clamp(aloft.y, 0.0, 1.0), 0.45));
-			// Its clouds: drifting, seen through the moving surface.
-			// (Bent about by the waves over the eye and soft-edged, as nothing is sharp through water -- you, 2026-11-22: looking up from
-			// under it, a whole clear sky of clouds, clearer than the water round it.)
+			// Its clouds
 			vec2 cloudAt = aloft.xz / max(aloft.y, 0.15) * 2.2 + slope * 2.5 + vec2(t * 0.01, t * 0.006);
 			float cloud = smoothstep(0.35, 0.95, WaterNoise(cloudAt) * 0.7 + WaterNoise(cloudAt * 1.7 + 5.0) * 0.3);
 			skyIn = mix(skyIn, mix(u_waterHorizon.rgb, vec3_splat(1.0), 0.6) * (0.65 + 0.35 * u_waterSun.w), cloud * 0.45);
 			skyIn += u_waterSunColor.rgb * u_waterSun.w * pow(max(dot(aloft, L), 0.0), 220.0) * 6.0;
-			// Dimmer the deeper the eye: the day reaching down to it (u_waterLift.y how far it reaches).
+			// Dimmer the deeper the eye
 			float depth = max(v_worldPos.y - u_waterEye.y, 0.0);
 			float reach = exp(-depth / max(u_waterLift.y, 1.0));
 			vec3 window = skyIn * (0.55 + 0.45 * waver) * mix(0.35, 1.0, reach) + u_waterFog.rgb * 0.4;
-			// And seen through the water between, its murk over it: the more of it, the less of the sky.
+			// Seen through the water between, its murk over it
 			window = mix(window, u_waterFog.rgb * 1.8, clamp(0.3 + 0.45 * (1.0 - reach) + depth / max(u_waterTint.w * 6.0, 1.0), 0.0, 0.85));
-			// Just inside its edge the brightest ring, the horizon's light; past it, the mirror of the murk.
+			// Just inside its edge the brightest ring, the horizon's light
 			vec3 mirror = u_waterFog.rgb * 0.8;
 			colour = mix(mirror, mix(colour, window, 0.85), edge * through);
 		}
 		alpha = 0.95;
 	}
 
-	// Fogged as everything is.
-	// (Through as much haze as the air along the way holds on average: from high up, a long way down through far less of it.)
 	float hazeWay = far;
 	if (u_waterHaze.x > 0.0)
 	{
@@ -706,14 +602,11 @@ void main()
 	}
 	float fogAmount = clamp((hazeWay - u_waterFogParams.x) / max(u_waterFogParams.y - u_waterFogParams.x, 1.0e-4), 0.0, 1.0);
 	colour = mix(colour, u_waterFog.rgb, fogAmount);
-	// From under it, the torch's beam in the water between the eye and this, as fs_mesh draws it in front of everything else and
-	// fs_sky behind it: without it here, the beam stopped dead at the edge of anything in front of the surface overhead.
+	// From under it, the torch's beam in the water between the eye and this
 	if ((u_waterKind.y > 0.5 || crestOver) && u_waterTorchAt.w > 0.0 && u_waterLift.z > 0.001)
 	{
 		float medium = u_waterLift.w;
 		float soak = max(u_waterLift.y * 0.5, 0.8);
-		// (In water, only the first few metres of the beam glow -- what lies past them is lost in the murk all the same, and nothing out
-		// there stands black against a shaft lit right up to it behind: you, 2026-11-17, a creature's silhouette far too plain.)
 		float reach = min(far, min(u_waterTorchAt.w, mix(30.0, 7.0, medium)));
 		vec3 way = -toEye / max(far, 1.0e-4);
 		vec3 aim = normalize(u_waterTorchAim.xyz);
@@ -739,7 +632,6 @@ void main()
 		colour = clamp((colour * (2.51 * colour + 0.03)) / (colour * (2.43 * colour + 0.59) + 0.14), 0.0, 1.0);
 		colour = pow(colour, vec3_splat(1.0 / 2.2));
 	}
-	// (Into the fog as the rest of it is, and through the air between as the world past it is.)
 	colour = mix(colour, mix(u_waterHaze.yzw, u_waterFog.rgb, fogAmount), rimFade);
 	colour = mix(colour, u_waterFarHaze.rgb, FarHaze(far, u_waterEye.y, v_worldPos.y) * u_waterFarHaze.w * u_waterRim.z);
 	gl_FragColor = vec4(colour, clamp(alpha, 0.0, 1.0));

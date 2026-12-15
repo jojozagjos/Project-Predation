@@ -1,13 +1,4 @@
-"""Helpers for building the facilities' props in Blender from a script (furniture.py, rocks.py).
-
-Everything is given in the GAME's frame, metres: up along y, across along x, a thing's front towards -z and its back (against
-the wall, if it stands against one) towards +z, its foot's middle at the origin.
-
-What the game reads (Game/World/PropKit.h): an object is named "<model>-<Kind>" or "<model>-<Kind>-<n>". The kind is one of
-FacilityMap::Piece::Kind's, which is what it is drawn in; its material's colour, where it is not white, is multiplied into that.
-
-Run with:  blender --background --factory-startup --python <script> -- <out.glb> <out.blend> [<preview.png> [model ...]]
-"""
+"""Helpers for building the facilities' props in Blender from a script (furniture.py, rocks.py)"""
 
 import math
 import random
@@ -19,7 +10,7 @@ from mathutils import Matrix, Vector, noise
 
 G2B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 WHITE = (1.0, 1.0, 1.0)
-# How each kind is drawn in a preview (the game has its own materials: FacilityMap's MaterialOf).
+# How each kind is drawn in a preview
 KINDS = {
     "Wood": ((0.42, 0.3, 0.2), 0.5, 0), "Cardboard": ((0.55, 0.42, 0.27), 0.9, 0), "Fabric": ((0.2, 0.26, 0.32), 0.95, 0),
     "Bedding": ((0.7, 0.7, 0.68), 0.95, 0), "Steel": ((0.55, 0.56, 0.57), 0.4, 1), "DarkSteel": ((0.2, 0.21, 0.22), 0.45, 1),
@@ -30,11 +21,9 @@ KINDS = {
     "Own": ((0.25, 0.6, 0.35), 0.3, 0),
 }
 
-
 def turn(pitch=0.0, yaw=0.0, roll=0.0):
     """About y, then x, then z, in degrees, right-handed about each."""
     return Matrix.Rotation(math.radians(yaw), 4, "Y") @ Matrix.Rotation(math.radians(pitch), 4, "X") @ Matrix.Rotation(math.radians(roll), 4, "Z")
-
 
 class Prop:
     """One model: what is added to it is kept by what it is made of, and joined at the end."""
@@ -45,7 +34,6 @@ class Prop:
         self.stack = [Matrix.Identity(4)]
         self.rng = random.Random(seed * 7919 + len(name) * 131)
 
-    # Everything added inside `with prop.at((x, y, z), yaw=...)` is placed there.
     def at(self, where=(0, 0, 0), pitch=0.0, yaw=0.0, roll=0.0):
         prop = self
 
@@ -76,7 +64,7 @@ class Prop:
         obj.data.set_sharp_from_angle(angle=math.radians(sharp))
         self.made.setdefault((kind, tuple(round(c, 4) for c in tint)), []).append(obj)
 
-    # ---- shapes ----
+    # Shapes
     def box(self, kind, lo, hi, bevel=0.004, seg=1, tint=WHITE, pitch=0.0, yaw=0.0, roll=0.0):
         """A box between two corners, its edges rounded over by `bevel`, turned about its middle."""
         lo, hi = Vector(lo), Vector(hi)
@@ -133,7 +121,7 @@ class Prop:
         if closed:
             self.add(kind, bm, tint, sharp)
         else:
-            # An open skin: wound so that a profile going up has its outside out.
+            # An open skin
             bmesh.ops.reverse_faces(bm, faces=bm.faces)
             self.raw(kind, bm, tint, sharp)
 
@@ -205,7 +193,6 @@ class Prop:
         half = Vector(size) * 0.5
         for v in bm.verts:
             p = v.co
-            # (Rather more of its points near its edges, where the round is.)
             q = Vector([math.copysign(abs(c) ** 0.8, c) for c in p])
             norm = (abs(q.x) ** k + abs(q.y) ** k + abs(q.z) ** k) ** (1.0 / k)
             q = q / norm
@@ -238,7 +225,7 @@ class Prop:
         else:
             self.raw(kind, bm, tint, 70.0)
 
-    # ---- and what they have in common ----
+    # And what they have in common
     def handle(self, kind, a, b, out, r=0.006, tint=WHITE):
         """A bar handle between two points on a face, standing off it by `out` (a vector)."""
         a, b, out = Vector(a), Vector(b), Vector(out)
@@ -260,7 +247,7 @@ class Prop:
             if len(objs) > 1:
                 bpy.ops.object.join()
             obj = bpy.context.view_layer.objects.active
-            # (Once for the lot, not for each piece: every operator looks over the whole scene.)
+            # Once for the lot
             mod = obj.modifiers.new("n", "WEIGHTED_NORMAL")
             mod.keep_sharp = True
             bpy.ops.object.modifier_apply(modifier=mod.name)
@@ -272,9 +259,7 @@ class Prop:
             joined.append(obj)
         return joined
 
-
 _materials = {}
-
 
 def material(kind, tint):
     """What a part's colour is told to the game by: white, or what its kind's own colour is multiplied by."""
@@ -289,11 +274,9 @@ def material(kind, tint):
         _materials[key] = m
     return _materials[key]
 
-
 def args():
     argv = sys.argv
     return argv[argv.index("--") + 1:] if "--" in argv else []
-
 
 def export(models, title):
     """Every model built (those named, or all), written out, set out in rows in the .blend, and a picture of them if asked for."""
@@ -323,15 +306,15 @@ def export(models, title):
     if not only:
         bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", export_yup=True, export_apply=True, export_lights=False,
                                   export_cameras=False, export_texcoords=False)
-    # Set out in rows, to be looked at.
+    # Set out in rows, to be looked at
     columns = max(1, math.ceil(math.sqrt(len(made) * 1.8)))
     spacing = 3.2
-    if only and made:  # (close together, as big as they are, each stood on the ground)
+    if only and made:
         spacing = 1.25 * max(max(o.dimensions[:2]) for _, objs in made for o in objs)
     for i, (_, objs) in enumerate(made):
         low = min((v.co.z for o in objs for v in o.data.vertices), default=0.0) if only else 0.0
         for o in objs:
-            o.location = (-(i % columns) * spacing, -(i // columns) * spacing * 1.15, -low)  # (their fronts are towards Blender's +y)
+            o.location = (-(i % columns) * spacing, -(i // columns) * spacing * 1.15, -low)  # Their fronts are towards Blender's +y
     if not only:
         bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True)
     if picture:
@@ -344,7 +327,6 @@ def export(models, title):
                 bsdf.inputs["Emission Color"].default_value = (*c, 1.0)
                 bsdf.inputs["Emission Strength"].default_value = 1.0
         preview(picture, len(made), columns, spacing)
-
 
 def preview(path, count, columns, spacing):
     scene = bpy.context.scene

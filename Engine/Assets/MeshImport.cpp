@@ -14,9 +14,7 @@ namespace pred
 {
 namespace
 {
-
-// One corner of an OBJ face: indices into the position, texture and normal arrays. OBJ writes these
-// as "v", "v/vt", "v//vn" or "v/vt/vn", and every exporter picks a different one.
+// One corner of an OBJ face
 struct FaceCorner
 {
     int position = 0;
@@ -35,7 +33,7 @@ struct FaceCornerHash
     }
 };
 
-// OBJ indices are one-based and may be negative, which counts back from the end of the list so far.
+// OBJ indices are one-based and may be negative, which counts back from the end of the list so far
 int ResolveIndex(int value, size_t count)
 {
     if (value > 0)
@@ -116,8 +114,6 @@ bool LoadObjMesh(const std::filesystem::path& file, MeshData& out)
         }
         else if (keyword == "f")
         {
-            // Fanned from the first corner, which is correct for any convex face and is what every
-            // other importer does with the concave ones too.
             std::vector<uint32_t> corners;
             std::string token;
             while (parts >> token)

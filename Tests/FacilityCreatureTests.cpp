@@ -20,10 +20,9 @@
 
 using namespace pred;
 
-// Creatures in a built facility: up and down its stairs.
+// Creatures in a built facility
 namespace
 {
-
 struct Built
 {
     PhysicsWorld physics;
@@ -43,8 +42,7 @@ struct Built
     }
 };
 
-// Outside a stairwell's way in, on its floor, or its way out, on the floor above: the middle of the cell just
-// past the opening.
+// Outside a stairwell's way in, on its floor, or its way out, on the floor above
 glm::vec3 OutsideWell(const FacilityLayout& layout, const FacilityLayout::Stairwell& well, bool high)
 {
     const int floor = well.floor + (high ? 1 : 0);
@@ -89,7 +87,7 @@ TEST_CASE("A creature goes up and down a facility's stairs after a noise without
                     const FacilityLayout::Stairwell& well = layout.stairwells[w];
                     if (well.way != FacilityLayout::Stairwell::Way::Flight)
                     {
-                        continue; // (a ladder's climbed only by what climbs: the ladder test)
+                        continue; // A ladder's climbed only by what climbs
                     }
                     glm::vec3 from;
                     glm::vec3 to;
@@ -99,7 +97,7 @@ TEST_CASE("A creature goes up and down a facility's stairs after a noise without
                     }
                     INFO("seed " << seed << " well " << w << (up ? " up" : " down") << " creature " << creatureSeed);
                     CreatureTraits traits = Hunter(creatureSeed);
-                    // One of them goes about overhead where it can: up the stairwell walls, over the landings.
+                    // One of them goes about overhead where it can
                     if (creatureSeed == 53535u)
                     {
                         traits.quirks |= 1u << static_cast<unsigned>(Quirk::CeilingDweller);
@@ -125,8 +123,7 @@ TEST_CASE("A creature goes up and down a facility's stairs after a noise without
                         creature.Update(senses, time, dt);
                         const glm::vec3 at = creature.Position();
                         arrived = glm::length(glm::vec2(at.x - to.x, at.z - to.z)) < 3.0f && std::abs(at.y - to.y) < 1.0f;
-                        // On a wall or a ceiling, it is in the same room as the floor it is over: nothing
-                        // solid between the two.
+                        // On a wall or a ceiling, it is in the same room as the floor it is over
                         if (creature.Clinging() == Creature::Cling::Wall || creature.Clinging() == Creature::Cling::Ceiling)
                         {
                             const glm::vec3 floor = creature.Anchor() + glm::vec3(0.0f, 0.3f, 0.0f);
@@ -176,7 +173,7 @@ TEST_CASE("A creature goes after somebody it can see up or down a facility's sta
                     const FacilityLayout::Stairwell& well = layout.stairwells[w];
                     if (well.way != FacilityLayout::Stairwell::Way::Flight)
                     {
-                        continue; // (a ladder's climbed only by what climbs: the ladder test)
+                        continue; // A ladder's climbed only by what climbs
                     }
                     glm::vec3 from;
                     glm::vec3 to;
@@ -188,7 +185,7 @@ TEST_CASE("A creature goes after somebody it can see up or down a facility's sta
                     CreatureTraits traits = Hunter(creatureSeed);
                     traits.fear = 0.0f;
                     traits.aggression = 1.0f;
-                    // (Straight at them: this is the stairs being climbed, not a stalker's patience, which waits out of sight.)
+                    // Straight at them
                     traits.stealth = 0.0f;
                     if (creatureSeed == 53535u)
                     {
@@ -208,7 +205,7 @@ TEST_CASE("A creature goes after somebody it can see up or down a facility's sta
                         time += dt;
                         CreatureSenses senses;
                         senses.players = {player};
-                        // Heard first, so it knows where to look.
+                        // Heard first, so it knows where to look
                         if (tick == 1)
                         {
                             Noise noise;
@@ -239,9 +236,7 @@ TEST_CASE("A creature goes after somebody it can see up or down a facility's sta
 
 namespace
 {
-
-// The facility's doors, as the game would move them: shut to begin with, swung open when a creature
-// opens one, and broken open by blows when locked. What a creature senses of them each tick.
+// The facility's doors, as the game would move them
 struct DoorSim
 {
     struct State
@@ -325,7 +320,7 @@ TEST_CASE("A creature gets through a facility's shut doors to a noise in another
             {
                 continue;
             }
-            // From the way in, to a room on the same floor a walk away.
+            // From the way in, to a room on the same floor a walk away
             glm::vec3 from;
             REQUIRE(built.nav.NearestPoint(built.map.Spawn(), 1.5f, from));
             if (std::abs(from.y - to.y) > 1.0f || glm::distance(from, to) < 8.0f || glm::distance(from, to) > 30.0f)
@@ -358,7 +353,7 @@ TEST_CASE("A creature gets through a facility's shut doors to a noise in another
                     creature.Update(senses, time, dt);
                     doors.Apply(creature.Brain().Intent(), dt);
                     const glm::vec3 at = creature.Position();
-                    // Near: a sound is placed by ear, not to the step.
+                    // Near: a sound is placed by ear
                     arrived = glm::length(glm::vec2(at.x - to.x, at.z - to.z)) < 4.5f && std::abs(at.y - to.y) < 1.0f;
                     if (tick % 60 == 0)
                     {
@@ -382,8 +377,7 @@ TEST_CASE("A creature gets through a facility's shut doors to a noise in another
 
 namespace
 {
-
-// The first facility, from seed 1 on, with a ladder in it (FacilityLayout::Stairwell::Way::Ladder).
+// The first facility, from seed 1 on, with a ladder in it (FacilityLayout::Stairwell::Way::Ladder)
 uint16_t SeedWithLadder()
 {
     for (uint16_t seed = 1; seed < 200; ++seed)
@@ -416,7 +410,6 @@ TEST_CASE("A facility's ladder goes up through a hatch: climbed, stepped off at 
         INFO("ladder " << l);
         const Ladder& ladder = ladders[l];
         const glm::vec3 top = ladder.foot + glm::vec3(0.0f, ladder.height, 0.0f);
-        // Open over where the climber hangs, all the way up through the floor above; floor where they step off.
         CHECK_FALSE(built.physics.RayCastStatic(top + ladder.out * 0.4f + glm::vec3(0.0f, 0.5f, 0.0f), {0.0f, -1.0f, 0.0f}, ladder.height + 0.3f));
         CHECK(built.physics.RayCastStatic(top + ladder.out * ladder.topOut + glm::vec3(0.0f, 0.5f, 0.0f), {0.0f, -1.0f, 0.0f}, 0.6f));
 
@@ -435,10 +428,10 @@ TEST_CASE("A facility's ladder goes up through a hatch: climbed, stepped off at 
             }
         };
         simulate(PlayerInput{}, 30);
-        // Facing the wall it is on, pushing forward: up it, and off at the top onto the floor in front of the hatch.
+        // Facing the wall it is on, pushing forward
         PlayerInput up;
         up.move = {0.0f, 1.0f};
-        up.yaw = std::atan2(-ladder.out.x, ladder.out.z); // facing -out: forward is (sin, 0, -cos) of the yaw
+        up.yaw = std::atan2(-ladder.out.x, ladder.out.z); // facing -out
         simulate(up, 30);
         REQUIRE(player.State().climbing);
         simulate(up, 200);
@@ -446,7 +439,7 @@ TEST_CASE("A facility's ladder goes up through a hatch: climbed, stepped off at 
         simulate(PlayerInput{}, 40);
         CHECK(player.State().grounded);
         CHECK(std::abs(player.State().position.y - top.y) < 0.15f);
-        // Backing to the hatch, facing away from it: onto it and down to the floor it stands on (back is down on a ladder).
+        // Backing to the hatch, facing away from it
         PlayerInput down = up;
         down.move = {0.0f, -1.0f};
         down.yaw = up.yaw + glm::pi<float>();
@@ -464,7 +457,7 @@ TEST_CASE("A creature that climbs goes up and down a facility's ladder after a n
     Built built(seed);
     const std::vector<Ladder>& ladders = built.map.Ladders();
     REQUIRE_FALSE(ladders.empty());
-    // The mesh again, with the ladders in it (as the game builds it: PredationGame::NavLinks).
+    // The mesh again, with the ladders in it
     std::vector<NavMesh::Link> links;
     for (const Ladder& ladder : ladders)
     {
@@ -472,12 +465,12 @@ TEST_CASE("A creature that climbs goes up and down a facility's ladder after a n
     }
     REQUIRE(built.nav.Build(built.physics.StaticTriangles(), NavSettings{}, nullptr, links));
     const Ladder& ladder = ladders.front();
-    // Its foot and its top, a little way out into the cell on each floor.
+    // Its foot and its top, a little way out into the cell on each floor
     glm::vec3 low;
     glm::vec3 high;
     REQUIRE(built.nav.NearestPoint(ladder.foot + ladder.out * 1.9f, 1.0f, low));
     REQUIRE(built.nav.NearestPoint(ladder.foot + ladder.out * 2.2f + glm::vec3(0.0f, ladder.height, 0.0f), 1.0f, high));
-    // A climber, no bigger than somebody.
+    // A climber, no bigger than somebody
     CreatureTraits traits;
     bool found = false;
     for (uint32_t creatureSeed = 1; creatureSeed < 400 && !found; ++creatureSeed)
@@ -487,7 +480,7 @@ TEST_CASE("A creature that climbs goes up and down a facility's ladder after a n
         found = trial.Capabilities().climbs && trial.Capabilities().size != SizeClass::Large;
     }
     REQUIRE(found);
-    // Only the ladder: with it, a route; without it (nothing that climbs it), none up to the floor above it in this cell.
+    // Only the ladder
     std::vector<glm::vec3> corners;
     std::vector<uint8_t> jumps;
     bool reached = false;
@@ -507,7 +500,7 @@ TEST_CASE("A creature that climbs goes up and down a facility's ladder after a n
         constexpr float dt = 1.0f / 60.0f;
         float time = 0.0f;
         bool arrived = false;
-        bool onLadder = false; // seen halfway up it, at it: by the ladder, not by some stairs
+        bool onLadder = false; // seen halfway up it, at it
         const glm::vec3 hang = ladder.foot + ladder.out * 0.6f;
         for (int tick = 0; tick < 60 * 25 && !arrived; ++tick)
         {
@@ -531,7 +524,7 @@ TEST_CASE("One whose body fits the vents goes about by them and lies up in them,
 {
     Built built(7);
     REQUIRE_FALSE(built.nav.CrawlMouths().empty());
-    // A vent-sized body, from seeds: the first whose body fits them.
+    // A vent-sized body, from seeds
     uint32_t seed = 0;
     for (uint32_t candidate = 1; candidate < 400 && seed == 0; ++candidate)
     {

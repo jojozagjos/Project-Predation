@@ -1,4 +1,4 @@
-"""Broken rock and crystals, for what is dug up (items.py) and what it is dug out of (rocks.py)."""
+"""Broken rock and crystals, for what is dug up (items.py) and what it is dug out of (rocks.py)"""
 
 import math
 import random
@@ -7,7 +7,6 @@ import bmesh
 from mathutils import Matrix, Vector, noise
 
 WHITE = (1.0, 1.0, 1.0)
-
 
 def lump(p, kind, centre, radii, seed, tint=WHITE, detail=3, rough=1.0, knobs=False, sharp=30.0, flat=0.0):
     """A piece of rock: a ball broken by flat faces, as rock splits along its planes, and weathered a little between them. `knobs`: not
@@ -38,7 +37,6 @@ def lump(p, kind, centre, radii, seed, tint=WHITE, detail=3, rough=1.0, knobs=Fa
             v.co.y = max(v.co.y, -flat * radii[1])
     bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(centre)) @ Matrix.Rotation(rng.uniform(0, 6.28), 4, "Y"), verts=bm.verts)
     p.add(kind, bm, tint, sharp)
-
 
 def crystals(p, kind, foot, spread, count, tall, wide, seed, lean=0.75, tint=WHITE):
     """A cluster of crystals: six-sided, each ending in a point of unequal faces, standing out of one foot and leaning away from it."""

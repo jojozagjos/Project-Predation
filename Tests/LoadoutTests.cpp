@@ -10,7 +10,6 @@ using namespace pred;
 
 namespace
 {
-
 ItemDatabase LoadItems()
 {
     ItemDatabase items;
@@ -55,7 +54,6 @@ TEST_CASE("Everything cannot be taken at once", "[loadout]")
     const ItemDatabase items = LoadItems();
     const Inventory bag;
 
-    // Everything, as much as may be had: more than there is room for, so something has to be chosen.
     Loadout everything;
     for (const ItemId id : Loadouts::Issued(items))
     {
@@ -73,19 +71,19 @@ TEST_CASE("A kit is held to what may be had and what fits", "[loadout]")
     const ItemId keycard = items.IdOf("keycard");
     const ItemId sidearm = items.IdOf("sidearm");
 
-    // Too many, twice over, and something that is not issued at all.
+    // Too many, twice over, and something that is not issued at all
     const Loadout greedy = Loadouts::Clamp(items, {{medkit, 5}, {medkit, 3}, {keycard, 1}, {sidearm, 2}}, 6);
     CHECK(CountIn(greedy, medkit) == items.Get(medkit)->loadoutMax);
     CHECK(CountIn(greedy, keycard) == 0);
     CHECK(CountIn(greedy, sidearm) == 1);
     CHECK(greedy.size() == 2);
 
-    // No room: the end goes first.
+    // No room: the end goes first
     const Loadout tight = Loadouts::Clamp(items, {{sidearm, 1}, {medkit, 2}}, 1);
     CHECK(CountIn(tight, sidearm) == 1);
     CHECK(CountIn(tight, medkit) == 0);
 
-    // In a campaign no limit per person (FIX 756): only the room there is (the armoury's count is held to elsewhere).
+    // In a campaign no limit per person
     const Loadout uncapped = Loadouts::Clamp(items, {{medkit, 5}, {medkit, 3}, {keycard, 1}, {sidearm, 2}}, 6, false);
     CHECK(CountIn(uncapped, medkit) > items.Get(medkit)->loadoutMax);
     CHECK(CountIn(uncapped, keycard) == 0);
@@ -108,7 +106,7 @@ TEST_CASE("Drawing a kit hands back the old one and keeps what was found", "[loa
     bag.Add(items, drive, 1);
     CHECK(Loadouts::KeptSlots(items, bag) == 2);
 
-    // Everything: only four slots are free, so the end of it is left behind.
+    // Everything
     const Loadout six{{medkit, 2}, {battery, 2}, {items.IdOf("flare"), 2}, {items.IdOf("sidearm"), 1}, {items.IdOf("site_map"), 1},
                       {items.IdOf("objective_tracker"), 1}};
     const Loadout drawn = Loadouts::Draw(items, bag, six);
@@ -118,7 +116,6 @@ TEST_CASE("Drawing a kit hands back the old one and keeps what was found", "[loa
     CHECK(bag.CountOf(medkit) == CountIn(drawn, medkit));
     CHECK(Loadouts::SlotsFor(items, drawn) == 4);
 
-    // A carbine from the locker is a fresh one, whatever state the last was handed back in.
     Loadouts::Draw(items, bag, {{carbine, 1}, {battery, 4}});
     CHECK(bag.CountOf(carbine) == 1);
     CHECK(bag.CountOf(battery) == 4);

@@ -15,12 +15,9 @@ namespace pred
 {
 namespace
 {
-
 constexpr float kEarthGravity = 9.81f;
 
-// Exponential smoothing that behaves the same at any frame rate. Naively doing
-// `value += (target - value) * speed * dt` changes its response when dt changes, which makes tuning
-// at 60 fps produce different feel at 144 fps.
+// Exponential smoothing that behaves the same at any frame rate
 float SmoothTowards(float value, float target, float speed, float dt)
 {
     const float t = 1.0f - std::exp(-speed * dt);
@@ -49,12 +46,10 @@ glm::vec3 PlayerView::Right() const
 glm::mat4 PlayerView::ViewMatrix() const
 {
     const glm::vec3 forward = Forward();
-    // Roll about the view axis so leaning tilts the horizon, which is most of what sells it.
+    // Roll about the view axis so leaning tilts the horizon
     const glm::vec3 up = glm::angleAxis(leanRoll, forward) * glm::vec3(0.0f, 1.0f, 0.0f);
     return glm::lookAtRH(eyePosition, eyePosition + forward, up);
 }
-
-// -----------------------------------------------------------------------------------------------
 
 bool PlayerController::Init(PhysicsWorld& physics, const PlayerConfig& config, const glm::vec3& spawnPosition)
 {
@@ -99,8 +94,7 @@ void PlayerController::ApplyConfigToCharacter()
     {
         return;
     }
-    // Resizing can fail if the new capsule does not fit; that is fine, it will be retried as the
-    // player moves.
+    // Resizing can fail if the new capsule does not fit
     m_character.TryResize(m_config.HeightForStance(m_state.stance), m_config.radius);
 }
 
@@ -117,7 +111,6 @@ glm::vec3 PlayerController::ComputeWishDirection(const PlayerInput& input) const
         move /= length;
     }
 
-    // Yaw only: looking up or down must not change where "forward" is on the ground.
     const float sinYaw = std::sin(m_state.yaw);
     const float cosYaw = std::cos(m_state.yaw);
     const glm::vec3 forward{sinYaw, 0.0f, -cosYaw};
@@ -128,16 +121,7 @@ glm::vec3 PlayerController::ComputeWishDirection(const PlayerInput& input) const
 void PlayerController::UpdateStance(const PlayerInput& input, float /*dt*/)
 {
     PlayerStance desired = PlayerStance::Standing;
-    // Not in mid air. Lying down is a thing you do to a floor, and there is nothing to lie on
-    // halfway through a jump: what it did instead was shrink the capsule while the body carried on
-    // falling, so a player could dive through a gap they could not walk through and land already
-    // flat. Crouching in the air is left alone, because tucking your legs up is a real thing a
-    // jumping body does and it changes nothing about where the body can fit.
-    //
-    // Measured on how long the feet have been off the ground rather than on whether they are off it
-    // this instant. Walking over a stair nosing or a doorway lip reports airborne for a tick or two
-    // at a time, and a rule written on the instant would sit a crawling player up every time they
-    // crossed one.
+    // Not in mid air
     const bool airborne = !m_state.grounded && m_state.timeSinceGrounded > m_config.coyoteTime;
     if (input.proneHeld && !airborne)
     {
@@ -145,9 +129,6 @@ void PlayerController::UpdateStance(const PlayerInput& input, float /*dt*/)
     }
     else if (input.crouchHeld || input.proneHeld)
     {
-        // Already down and now off the ground, which is walking off a ledge while prone. Crouching
-        // is the nearest thing to it that is not lying on nothing, and it is what the body will be
-        // in when it lands.
         desired = PlayerStance::Crouching;
     }
     m_state.desiredStance = desired;
@@ -158,8 +139,7 @@ void PlayerController::UpdateStance(const PlayerInput& input, float /*dt*/)
         return;
     }
 
-    // Shrinking always succeeds; growing can be blocked by whatever is overhead. That rejection is
-    // what stops the player standing up inside a vent or under a low lintel.
+    // Shrinking always succeeds
     if (m_character.TryResize(m_config.HeightForStance(desired), m_config.radius))
     {
         m_state.stance = desired;
@@ -178,8 +158,7 @@ bool PlayerController::FindMantle(const PlayerInput& input, glm::vec3& outTarget
     {
         return false;
     }
-    // You climb what you are walking at. Without this you would haul yourself over every crate you
-    // happened to be standing next to whenever you pressed jump.
+    // You climb what you are walking at
     if (input.move.y < 0.5f)
     {
         return false;
@@ -189,8 +168,7 @@ bool PlayerController::FindMantle(const PlayerInput& input, glm::vec3& outTarget
     const glm::vec3 feet = m_state.position;
     const float ahead = m_config.radius + m_config.mantleReach;
 
-    // Look down from above and in front. Where that lands is the top of whatever is there, which is
-    // the only thing a climb actually needs to know.
+    // Look down from above and in front
     const glm::vec3 probe = feet + forward * ahead;
     const float ceiling = m_config.mantleMaxHeight + 0.25f;
     const RayHit top = m_physics->RayCast(probe + glm::vec3(0.0f, ceiling, 0.0f),
@@ -205,13 +183,12 @@ bool PlayerController::FindMantle(const PlayerInput& input, glm::vec3& outTarget
     {
         return false;
     }
-    // Facing a wall, not a slope. A surface you could walk up is not something you climb.
+    // Facing a wall, not a slope
     if (top.normal.y < 0.7f)
     {
         return false;
     }
 
-    // There has to be something in the way, or this is flat ground and walking is the answer.
     const RayHit wall =
         m_physics->RayCast(feet + glm::vec3(0.0f, height * 0.5f, 0.0f), forward, ahead + 0.1f);
     if (!wall)
@@ -219,16 +196,6 @@ bool PlayerController::FindMantle(const PlayerInput& input, glm::vec3& outTarget
         return false;
     }
 
-    // And what is in front has to be the thing whose top that is.
-    //
-    // The probe above looks down from in front of the player, which finds the top of whatever is
-    // under that point. Standing at a wall too tall to climb, that point is on the far side of it,
-    // and if anything stands over there at a climbable height, its top is what comes back. The
-    // checks that follow all agreed, because they are asking about a ledge that really is there.
-    // What none of them asked was whether the wall in between goes on up past it, and the climb
-    // itself moves the capsule by setting its position, so nothing stopped the player passing
-    // straight through. Tracing forward again at just above the lip is the whole of the question:
-    // if something is still in the way up there, this is not the top of it.
     const RayHit beyond = m_physics->RayCast(
         glm::vec3(feet.x, top.position.y + 0.08f, feet.z), forward, ahead + 0.1f);
     if (beyond)
@@ -236,8 +203,7 @@ bool PlayerController::FindMantle(const PlayerInput& input, glm::vec3& outTarget
         return false;
     }
 
-    // Enough flat top to stand on. A ledge one centimetre deep is a lip, and climbing onto it drops
-    // you straight back off the far side.
+    // Enough flat top to stand on
     const glm::vec3 landing = probe + forward * m_config.mantleClearance;
     const RayHit far = m_physics->RayCast(landing + glm::vec3(0.0f, ceiling, 0.0f),
                                           glm::vec3(0.0f, -1.0f, 0.0f), ceiling);
@@ -246,7 +212,7 @@ bool PlayerController::FindMantle(const PlayerInput& input, glm::vec3& outTarget
         return false;
     }
 
-    // And headroom, or the climb ends with the capsule inside a ceiling.
+    // Headroom, or the climb ends with the capsule inside a ceiling
     const float standing = m_config.HeightForStance(PlayerStance::Standing);
     const RayHit above = m_physics->RayCast(top.position + glm::vec3(0.0f, 0.05f, 0.0f),
                                             glm::vec3(0.0f, 1.0f, 0.0f), standing);
@@ -266,9 +232,7 @@ void PlayerController::StepMantle(float dt)
     const float duration = std::max(m_state.mantleDuration, 0.05f);
     const float t = std::clamp(m_state.mantleTime / duration, 0.0f, 1.0f);
 
-    // Up first, then over. Doing both at once slides the body through the corner of the ledge,
-    // which is what a straight line between two points looks like when there is a solid between
-    // them. Rising early and stepping across late is also what the movement actually is.
+    // Up first, then over
     const float rise = glm::smoothstep(0.0f, 0.6f, t);
     const float across = glm::smoothstep(0.3f, 0.95f, t);
 
@@ -281,8 +245,7 @@ void PlayerController::StepMantle(float dt)
     m_character.SetPosition(position);
     m_character.SetLinearVelocity(glm::vec3(0.0f));
     m_state.position = position;
-    // The velocity reported is what the climb is actually doing, so the body leans and the camera
-    // bobs as if it were moving, which it is.
+    // The velocity reported is what the climb is actually doing
     m_state.velocity = dt > 1e-5f ? (position - m_prevPosition) / dt : glm::vec3(0.0f);
     m_state.grounded = false;
     m_state.fallPeakSpeed = 0.0f;
@@ -298,8 +261,7 @@ void PlayerController::StepMantle(float dt)
 
 bool PlayerController::TryMountLadder(const PlayerInput& input, bool swimming)
 {
-    // Pushing forward into one, at its foot or over its top -- or, over its top, backing onto it, to go down it as a ladder is gone
-    // down: nothing else takes hold of a ladder, so walking past one, or backing into its foot, does not.
+    // Pushing forward into one, at its foot or over its top
     if (m_ladders == nullptr || m_ladders->empty() || std::abs(input.move.y) < 0.3f || !m_state.ladderReleased)
     {
         return false;
@@ -330,9 +292,9 @@ bool PlayerController::TryMountLadder(const PlayerInput& input, bool swimming)
         const bool atTop = std::abs(m_state.position.y - top) < 0.5f &&
                            (ladder.topInFront ? outward > 0.1f && outward < ladder.topOut && glm::dot(heading, -out) > 0.6f
                                               : outward > -1.0f && outward < 0.15f && glm::dot(heading, out) > 0.6f);
-        // Or swimming, anywhere along it: swum at, taken hold of where it is met -- a moon pool's, climbed out of the water by.
+        // Or swimming, anywhere along it
         const bool fromWater = !backing && swimming && m_state.position.y > ladder.foot.y - 0.5f && m_state.position.y < top + 0.3f && outward > 0.0f &&
-                               outward < m_config.ladderStandOff + m_config.ladderReach + 0.25f && glm::dot(heading, -out) > 0.75f; // (a swimmer a little further: nothing to stand on to step up to it)
+                               outward < m_config.ladderStandOff + m_config.ladderReach + 0.25f && glm::dot(heading, -out) > 0.75f; // A swimmer a little further
         if (!atFoot && !atTop && !fromWater)
         {
             continue;
@@ -347,15 +309,13 @@ bool PlayerController::TryMountLadder(const PlayerInput& input, bool swimming)
         m_climbForwardHeld = false;
         if (atTop && !fromWater)
         {
-            // Taken from the top: a little way down it already, so that the step on is not also a step off -- and walked onto
-            // forward, that forward not taken for up until let go.
+            // Taken from the top
             m_state.position.y = top - 0.25f;
             m_climbForwardHeld = !backing;
         }
         else if (fromWater)
         {
-            // From the water near its top (a moon pool's surface is a hand under the floor): held a little way down it, to climb on
-            // up and out over the top.
+            // From the water near its top
             m_state.position.y = std::min(m_state.position.y, top - 0.6f);
             m_state.swimming = false;
         }
@@ -371,8 +331,7 @@ float PlayerController::DepthUnder(const glm::vec3& at) const
     {
         return depth;
     }
-    // (From a little over the body down, past the bottom of the water: whatever is under it there -- not from over the water, which
-    // in a crawlspace under it found the crawlspace's roof, and said the water was nothing deep.)
+    // From a little over the body down, past the bottom of the water
     const float surface = m_water->SurfaceAt(at);
     const float top = std::min(std::max(surface, at.y), at.y + 0.5f) + 0.1f;
     if (const RayHit under = m_physics->RayCastStatic({at.x, top, at.z}, {0.0f, -1.0f, 0.0f}, top - (surface - depth) + 0.1f))
@@ -389,13 +348,11 @@ bool PlayerController::InSwimmingWater(const PlayerInput& input, bool wasSwimmin
         return false;
     }
     const glm::vec3 at = m_state.position;
-    // (Over what is under it here -- a stair up out of a flooded basement is shallow, however deep the basement.)
+    // Over what is under it here
     const float depth = DepthUnder(at);
     const float surface = m_water->SurfaceAt(at);
     PlayerStance lowest = input.proneHeld ? PlayerStance::Prone : input.crouchHeld ? PlayerStance::Crouching : PlayerStance::Standing;
-    // (Or as low as what is over it lets the body be, whatever the keys ask: along a crawlspace under the water it is swum along, not
-    // crawled along the bottom -- the duct's roof keeps it down there, not the keys. Asked of the roof, not the stance: swimming, the
-    // body lies as it does in any water.)
+    // Or as low as what is over it lets the body be, whatever the keys ask
     if (m_physics != nullptr && lowest != PlayerStance::Prone)
     {
         const float standing = m_config.HeightForStance(PlayerStance::Standing);
@@ -410,9 +367,7 @@ bool PlayerController::InSwimmingWater(const PlayerInput& input, bool wasSwimmin
     }
     if (wasSwimming)
     {
-        // A swimmer's body is short, its bottom near the eye (swimEyeHeight), so what it has over its feet says nothing:
-        // swimming on until it is out over the top of the water (up a bank) or where the water is shallow enough to stand
-        // in, the eye of the stance asked for well clear of it.
+        // A swimmer's body is short, its bottom near the eye (swimEyeHeight)
         if (at.y + m_config.swimEyeHeight > surface + m_config.swimEyeAbove + 0.5f)
         {
             return false;
@@ -420,13 +375,11 @@ bool PlayerController::InSwimmingWater(const PlayerInput& input, bool wasSwimmin
         return depth > m_config.swimDepth || (depth >= 0.4f && depth > m_config.EyeHeightForStance(lowest) - 0.3f);
     }
     const float over = surface - at.y; // how much water is over the feet
-    // Too deep to stand in, and the body in it (not jumping over it from a rock).
+    // Too deep to stand in, and the body in it
     if (depth > m_config.swimDepth && over > 0.6f)
     {
         return true;
     }
-    // Or the water over (or all but over) the eye of the stance asked for -- standing, wherever lower is refused (Step).
-    // (Kept swimming, above, until the eye is well clear again, so it does not flicker at the edge.)
     if (depth < 0.4f)
     {
         return false;
@@ -440,7 +393,6 @@ void PlayerController::MoveBody(float up)
     {
         return;
     }
-    // The body moved up (or down) round an eye that stays where it is.
     m_state.position.y += up;
     m_character.SetPosition(m_state.position);
     m_prevPosition.y += up;
@@ -455,14 +407,14 @@ void PlayerController::StepSwim(const PlayerInput& input, float dt)
     m_state.fallPeakSpeed = 0.0f;
     m_state.timeSinceGrounded = 0.0f;
     m_state.jumpBufferTimer = 0.0f;
-    // Its body a short one, as a prone one is (swimEyeHeight); out of the water again it stands up (below).
+    // Its body a short one, as a prone one is (swimEyeHeight)
     m_standFromWater = true;
     PlayerInput lying = input;
     lying.crouchHeld = false;
     lying.proneHeld = true;
     UpdateStance(lying, dt);
 
-    // Sprinting through it is harder on stamina, as on land.
+    // Sprinting through it is harder on stamina, as on land
     const bool pushing = input.sprint && glm::length(input.move) > 0.4f && m_state.stamina > (m_state.winded ? m_config.staminaSprintAgain : 0.0f);
     if (pushing)
     {
@@ -483,9 +435,7 @@ void PlayerController::StepSwim(const PlayerInput& input, float dt)
         }
     }
     const float speed = pushing ? m_config.swimSprintSpeed : m_config.swimSpeed;
-    // Swum the way it looks, up and down as well: forward along the view, pitch and all, across it to the side; up with
-    // jump held, down with the crouch key held (the key itself, whatever crouch-toggle makes of it: as a toggle, a dive
-    // went on until it was pressed again).
+    // Swum the way it looks, up and down as well
     const float level = std::cos(input.pitch);
     const glm::vec3 look{std::sin(input.yaw) * level, std::sin(input.pitch), -std::cos(input.yaw) * level};
     const glm::vec3 side{std::cos(input.yaw), 0.0f, std::sin(input.yaw)};
@@ -496,26 +446,21 @@ void PlayerController::StepSwim(const PlayerInput& input, float dt)
         way = glm::normalize(way);
     }
     const glm::vec3 target = way * speed;
-    // Water drags: slow to get going, and to stop -- with nothing pushing, what it came in with carried on through the water
-    // the way it was going, gliding and dying away; up and down, stopping sooner, so a dive let go of is left about where it was.
+    // Water drags
     glm::vec3 velocity = m_state.velocity;
     const bool swum = glm::length(way) > 0.05f;
     const glm::vec3 eased = (target - velocity) * glm::vec3(1.0f - std::exp(-(swum ? 3.5f : 2.0f) * dt), 1.0f - std::exp(-(swum ? 3.5f : 5.0f) * dt),
                                                             1.0f - std::exp(-(swum ? 3.5f : 2.0f) * dt));
     velocity += eased;
-    // (Coming back up after going in, the buoyancy's own damping is all that slows it, below: dragged as well, it crept up the last
-    // half metre for seconds.)
     if (m_resurface && way.y > -0.1f && std::abs(way.y) < 0.05f)
     {
         velocity.y = m_state.velocity.y;
     }
 
-    // Under the surface it neither floats up nor sinks: it stays at the depth it is left at. At the surface it floats,
-    // its eye just over the water, and is held there unless it swims down.
-    // (On the waves where it is: lifted and let down as they pass.)
+    // Under the surface it neither floats up nor sinks
     float floating = m_water->SurfaceAt(m_state.position) + m_config.swimEyeAbove - m_config.swimEyeHeight;
     const float y = m_state.position.y;
-    // At a bank, pushing into it with its top in reach over the feet: up out onto it, as anybody climbs out of water.
+    // At a bank, pushing into it with its top in reach over the feet
     const glm::vec2 flatWay{way.x, way.z};
     if (glm::length(flatWay) > 0.1f && m_physics != nullptr)
     {
@@ -531,12 +476,9 @@ void PlayerController::StepSwim(const PlayerInput& input, float dt)
         }
     }
     const bool diving = way.y < -0.1f;
-    // (Still to come back up while it is over the surface as it goes in, as much as under it after: only at the surface is it there.)
+    // Still to come back up while it is over the surface as it goes in
     m_resurface = m_resurface && !diving && (y < floating - 0.03f || y > floating + 0.02f);
-    // Over where it floats, coming down -- just come in from over the water (jumped or fallen in, its short swimmer's body raised
-    // round an eye still over the water as it went in): falling on into it under its own weight, with what it came down with, then
-    // slowed by the water and buoyed back up -- not dropped to the surface in one go and held there. (Going in off a deck, the eye
-    // was snatched most of a metre down in a moment, and the plunge lost.)
+    // Over where it floats, coming down
     const float came = m_state.velocity.y;
     if (y > floating + 0.15f || (y > floating + 0.02f && came < -1.0f))
     {
@@ -544,21 +486,18 @@ void PlayerController::StepSwim(const PlayerInput& input, float dt)
     }
     else if (!diving && !m_resurface && y > floating - 0.25f && std::abs(came) < 1.2f)
     {
-        // At it: riding it, lifted and let down with the waves as they pass (straight to it, not eased: eased on top of being
-        // drawn back to it, it bobbed through it, the eye in and out of the water).
+        // At it: riding it, lifted and let down with the waves as they pass
         velocity.y = std::clamp((floating - y) * 2.0f, -m_config.swimVerticalSpeed, m_config.swimVerticalSpeed);
     }
     else if (!diving && (y > floating - 0.6f || m_resurface))
     {
-        // Buoyed up to float: drawn to it as a spring is, damped just enough never to overshoot (critically: its damping
-        // twice the root of its stiffness) -- so let go of a dive, or come up from a plunge, it rises gently and settles at
-        // the surface, not snatched up to it. (Never over it: below.)
+        // Buoyed up to float
         constexpr float kBuoyancy = 3.0f;
         const float damping = 2.0f * std::sqrt(kBuoyancy);
         velocity.y += ((floating - y) * kBuoyancy - velocity.y * damping) * dt;
         velocity.y = std::min(velocity.y, m_config.swimVerticalSpeed);
     }
-    // Never up over it (rising to it, stopped there; over it already, it comes down as above).
+    // Never up over it
     if (velocity.y > 0.0f && y + velocity.y * dt > floating)
     {
         velocity.y = std::max((floating - y) / dt, 0.0f);
@@ -587,7 +526,7 @@ void PlayerController::StepClimb(const PlayerInput& input, float dt)
     m_state.climbTime += dt;
     const float top = ladder.foot.y + ladder.height;
 
-    // Let go: pushed off it, backwards, and falling.
+    // Let go: pushed off it, backwards, and falling
     if (input.jump || !m_state.alive)
     {
         m_state.climbing = false;
@@ -599,8 +538,7 @@ void PlayerController::StepClimb(const PlayerInput& input, float dt)
         return;
     }
 
-    // Forward is up and back is down, wherever the eye is looking (you, 2026-11-03: looking down a ladder turned them round, and
-    // confused) -- but taken from its top walking forward onto it, forward does nothing until it is let go.
+    // Forward is up and back is down, wherever the eye is looking
     float direction = std::clamp(input.move.y, -1.0f, 1.0f);
     if (m_climbForwardHeld)
     {
@@ -608,8 +546,7 @@ void PlayerController::StepClimb(const PlayerInput& input, float dt)
         direction = std::min(direction, 0.0f);
     }
     const glm::vec3 hang = ladder.foot + ladder.out * m_config.ladderStandOff;
-    // Stepping off its top onto the floor in front of it, holding its rails: level with that floor, back off the ladder onto it,
-    // and let go. (Over the top of what it is on, below, it is a ledge's climb instead.)
+    // Stepping off its top onto the floor in front of it, holding its rails
     if (m_state.ladderExit >= 0.0f)
     {
         constexpr float kStepOffSeconds = 0.7f;
@@ -640,15 +577,14 @@ void PlayerController::StepClimb(const PlayerInput& input, float dt)
     position.z += (hang.z - position.z) * settle;
     position.y = std::clamp(position.y + direction * m_config.climbSpeed * dt, ladder.foot.y, top);
 
-    // Down at its foot and still going down: off, standing on the floor.
+    // Down at its foot and still going down
     if (direction < -0.1f && position.y <= ladder.foot.y + 0.001f)
     {
         m_state.climbing = false;
         m_state.ladder = -1;
         m_state.ladderExit = -1.0f;
     }
-    // Up at its top and still going up: off it -- stepping back onto the floor in front of it, holding its rails (a hatch's), or
-    // over the top of what it is on, the way a ledge is climbed.
+    // Up at its top and still going up
     else if (direction > 0.1f && position.y >= top - 0.001f && m_state.climbTime > 0.35f && ladder.topInFront)
     {
         m_state.ladderExit = 0.0f;
@@ -692,9 +628,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     m_debug.jumpConsumedBuffer = false;
     m_debug.jumpUsedCoyote = false;
 
-    // The dead do not walk, climb or stand up. Gravity still applies, so a body killed in mid-air
-    // comes down rather than hanging there, and the look angles still track so a corpse can be
-    // looked around from while somebody is spectating it.
+    // The dead do not walk, climb or stand up
     PlayerInput living = input;
     if (!m_state.alive)
     {
@@ -707,8 +641,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         m_state.ladderExit = -1.0f;
     }
     PlayerInput& effective = living;
-    // Just off a ladder at its top, still pushing on as when climbing: held where it stepped off until that push is let go of, or
-    // it would walk straight on back into the hatch it came up through.
+    // Just off a ladder at its top, still pushing on as when climbing
     if (input.move.y < 0.3f)
     {
         m_state.ladderReleased = true;
@@ -720,19 +653,16 @@ void PlayerController::Step(const PlayerInput& input, float dt)
 
     if (m_attached)
     {
-        // Held where something else put them: inside a locker now, carried by a creature later.
-        // Movement is not simulated at all rather than being fed zero input, because a capsule
-        // that overlaps geometry gets pushed out by depenetration however still it is being asked
-        // to stand. That is what drifted the player out through the side of a locker.
+        // Held where something else put them
         m_character.SetPosition(m_attachPosition);
         m_character.SetLinearVelocity(glm::vec3(0.0f));
-        m_prevPosition = m_state.position; // (from where it was a step ago: eased between, if it is being carried)
+        m_prevPosition = m_state.position; // From where it was a step ago
         m_state.position = m_attachPosition;
         m_state.velocity = glm::vec3(0.0f);
         m_state.grounded = true;
         m_state.fallPeakSpeed = 0.0f;
         m_state.timeSinceGrounded = 0.0f;
-        // Getting their breath back meanwhile (sat in the shuttle after a run, the panting went on and on).
+        // Getting their breath back meanwhile
         m_state.staminaRecoveryDelay = std::max(m_state.staminaRecoveryDelay - dt, 0.0f);
         if (m_state.staminaRecoveryDelay <= 0.0f)
         {
@@ -743,8 +673,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         return;
     }
 
-    // A climb is a fixed path, not a simulation. Nothing below runs while one is in progress: the
-    // player has committed, which is the cost of the shortcut.
+    // A climb is a fixed path
     if (m_state.mantling)
     {
         StepMantle(dt);
@@ -752,13 +681,10 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         return;
     }
 
-    // In water too deep to stand in: swimming, and nothing else. Going into it and out of it the body changes height round
-    // the eye -- a swimmer's short body under it, a standing one down to the ground -- and the eye is left where it was, eased
-    // to its new height from there (it jumped a metre and more).
+    // In water too deep to stand in
     const bool wasSwimming = m_state.swimming;
     m_state.swimming = false;
-    // Not lying down or crouching where the water would be over the eye: the stance is refused (as under a low roof), not
-    // swum. (Over the feet, or while swimming over the bottom.)
+    // Not lying down or crouching where the water would be over the eye
     if (m_water != nullptr && m_water->depth && m_state.alive && (effective.proneHeld || effective.crouchHeld))
     {
         const float depth = DepthUnder(m_state.position);
@@ -767,7 +693,6 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         if (effective.proneHeld && drowns(PlayerStance::Prone))
         {
             effective.proneHeld = false;
-            // Left crouching only if it already was.
             effective.crouchHeld = effective.crouchHeld || m_state.stance == PlayerStance::Crouching;
         }
         if (effective.crouchHeld && drowns(PlayerStance::Crouching))
@@ -777,7 +702,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     }
     if (!m_state.climbing && InSwimmingWater(effective, wasSwimming))
     {
-        // Swum at a ladder: taken hold of where it is met, and climbed up out of the water by (a moon pool's).
+        // Swum at a ladder
         if (wasSwimming && m_state.alive && TryMountLadder(effective, true))
         {
             PlayerInput upright = effective;
@@ -815,8 +740,6 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         }
         MoveBody(-lower);
     }
-    // Out of the water on your feet, whatever the crouch and prone keys were doing while you swam (held to dive, the body
-    // came out crawling and was drawn down flat onto the shore): standing until both are let go.
     if (m_standFromWater)
     {
         if (!effective.crouchHeld && !effective.proneHeld)
@@ -827,7 +750,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         effective.proneHeld = false;
     }
 
-    // On a ladder, or taking hold of one: moved along it, standing, and nothing else.
+    // On a ladder, or taking hold of one
     if (m_state.climbing || (m_state.alive && TryMountLadder(effective)))
     {
         PlayerInput upright = effective;
@@ -838,7 +761,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         return;
     }
 
-    // --- Ground state, as resolved by the previous character update -----------------------------
+    // Ground state, as resolved by the previous character update
     const GroundState ground = m_character.GetGroundState();
     const bool wasGrounded = m_state.grounded;
     m_state.grounded = ground == GroundState::Grounded;
@@ -847,7 +770,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     m_debug.slopeAngleDegrees =
         glm::degrees(std::acos(std::clamp(m_state.groundNormal.y, -1.0f, 1.0f)));
 
-    // --- Landing ---------------------------------------------------------------------------------
+    // Landing
     if (m_state.grounded && !wasGrounded)
     {
         m_state.landedThisTick = true;
@@ -873,7 +796,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         m_state.timeSinceGrounded += dt;
     }
 
-    // --- Jump buffering --------------------------------------------------------------------------
+    // Jump buffering
     m_state.jumpBufferTimer = std::max(0.0f, m_state.jumpBufferTimer - dt);
     if (effective.jump)
     {
@@ -882,16 +805,12 @@ void PlayerController::Step(const PlayerInput& input, float dt)
 
     UpdateStance(effective, dt);
 
-    // --- Horizontal velocity ---------------------------------------------------------------------
+    // Horizontal velocity
     const glm::vec3 wish = ComputeWishDirection(effective);
     const glm::vec2 wishFlat{wish.x, wish.z};
     const float wishLength = glm::length(wishFlat);
     const glm::vec2 wishDir = wishLength > 1e-4f ? wishFlat / wishLength : glm::vec2(0.0f);
 
-    // --- Stamina ---------------------------------------------------------------------------------
-    // Spent by sprinting and recovered by not, after a pause. Once it is gone you have to let a
-    // little back before you can sprint again, or sprint flickers on and off at zero and the player
-    // runs at a permanent limp.
     const bool wantsSprint =
         effective.sprint && effective.move.y > 0.4f && m_state.stance == PlayerStance::Standing;
     const bool canSprint = m_state.stamina > (m_state.winded ? m_config.staminaSprintAgain : 0.0f);
@@ -923,8 +842,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     float targetSpeed = m_config.SpeedForStance(m_state.stance, sprinting, effective.walk) *
                         std::clamp(effective.speedScale, 0.05f, 1.0f) * m_fit[SuitFit::Speed];
 
-    // Injury. Below the threshold a player slows down, all the way to a limp at the point of death.
-    // Health that does nothing until it reaches zero is an accounting entry, not a wound.
+    // Injury
     const float healthFraction = std::clamp(m_state.health / 100.0f, 0.0f, 1.0f);
     if (healthFraction < m_config.injuryThreshold)
     {
@@ -932,7 +850,6 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         targetSpeed *= glm::mix(1.0f, m_config.injuredSpeedScale, hurt);
     }
 
-    // Slower sideways and slower still backwards, blended so there is no discontinuity.
     if (wishLength > 1e-4f)
     {
         const glm::vec2 normalized = effective.move / std::max(glm::length(effective.move), 1e-4f);
@@ -952,21 +869,17 @@ void PlayerController::Step(const PlayerInput& input, float dt)
 
     if (m_state.grounded)
     {
-        // Move towards the target velocity at a bounded rate. This gives crisp, predictable control
-        // with no drift, which is what stops a first-person controller feeling floaty.
+        // Move towards the target velocity at a bounded rate
         const float rate = wishLength > 1e-4f ? m_config.groundAcceleration : m_config.groundDeceleration;
         horizontal += ClampLength(targetVelocity - horizontal, rate * dt);
     }
     else if (wishLength > 1e-4f)
     {
-        // In the air momentum is preserved: input steers, it does not brake.
+        // In the air momentum is preserved
         horizontal += ClampLength(targetVelocity - horizontal, m_config.airAcceleration * dt);
     }
 
-    // Lying down, the body is out behind the eye a metre and a half, and the capsule is only round the eye: nothing kept the legs out of
-    // a wall behind -- backing up, or the body coming round as it turns -- and they went through it (you, 2026-12-06: crawling clips into
-    // walls). Traced back along the body at the height of the legs: no further back into what is there, and eased forward out of it if
-    // the legs are already in it.
+    // Lying down, the body is out behind the eye a metre and a half
     if (m_state.stance == PlayerStance::Prone && m_state.grounded && m_physics != nullptr)
     {
         const float heading = std::isfinite(m_bodyHeading) ? m_bodyHeading : m_state.yaw;
@@ -979,7 +892,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         {
             const glm::vec3 from = m_state.position + glm::vec3(0.0f, 0.24f, 0.0f) + across * side;
             const RayHit hit = m_physics->RayCastStatic(from, back, kBody);
-            // (A wall, not the slope of the floor behind.)
+            // A wall, not the slope of the floor behind
             if (hit && std::abs(hit.normal.y) < 0.7f)
             {
                 nearest = std::min(nearest, hit.distance);
@@ -1001,14 +914,12 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         }
     }
 
-    // --- Vertical velocity -------------------------------------------------------------------------
+    // Vertical velocity
     float verticalVelocity = m_state.velocity.y;
     const float risingGravity = kEarthGravity * m_config.gravityScale;
 
     if (m_state.grounded && !m_state.jumpedThisTick)
     {
-        // Follow whatever the ground itself is doing, and never accumulate downward speed while
-        // standing still.
         verticalVelocity = std::min(0.0f, m_character.GetGroundVelocity().y);
     }
     else
@@ -1018,13 +929,6 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         verticalVelocity -= gravity * dt;
     }
 
-    // --- Mantle -------------------------------------------------------------------------------------
-    // Checked before the jump and on the same button. Pressing jump at a ledge you could climb
-    // should climb it rather than bouncing you off the front of it, and a separate key for climbing
-    // is a key nobody presses.
-    //
-    // It works in the air too, so running at a wall and jumping catches the top, which is both what
-    // people try and what makes the movement feel like it belongs to a body.
     if (m_state.jumpBufferTimer > 0.0f && m_state.alive)
     {
         glm::vec3 target{0.0f};
@@ -1047,14 +951,12 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         }
     }
 
-    // --- Jump ---------------------------------------------------------------------------------------
     const bool withinCoyoteWindow = m_state.timeSinceGrounded <= m_config.coyoteTime;
     const bool canJump = (m_state.grounded || withinCoyoteWindow) && !m_state.onSteepSlope &&
                          m_state.stance != PlayerStance::Prone && m_state.alive;
     if (m_state.jumpBufferTimer > 0.0f && canJump)
     {
-        // Solve for the take-off speed that reaches exactly jumpHeight, so changing gravityScale
-        // alters the arc's shape without changing how high the player can reach.
+        // Solve for the take-off speed that reaches exactly jumpHeight
         float jumpSpeed = std::sqrt(2.0f * risingGravity * std::max(m_config.jumpHeight, 0.0f));
         if (m_state.stance == PlayerStance::Crouching)
         {
@@ -1071,7 +973,7 @@ void PlayerController::Step(const PlayerInput& input, float dt)
 
     m_state.velocity = glm::vec3(horizontal.x, verticalVelocity, horizontal.y);
 
-    // --- Advance the character ----------------------------------------------------------------------
+    // Advance the character
     m_prevPosition = m_character.GetPosition();
     const float expectedDeltaY = m_state.velocity.y * dt;
 
@@ -1079,26 +981,11 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     m_character.Update(dt, glm::vec3(0.0f, -risingGravity, 0.0f));
 
     m_state.position = m_character.GetPosition();
-    // Read the velocity back: walking into a wall must actually remove that component, otherwise
-    // the controller keeps pretending it is moving.
+    // Read the velocity back
     m_state.velocity = m_character.GetLinearVelocity();
 
-    // --- Stair smoothing -----------------------------------------------------------------------------
-    // Walking up a step teleports the capsule upwards within a single tick. Feeding that straight to
-    // the camera reads as a jolt, so the difference between where physics put us and where our own
-    // velocity would have put us is handed to the view as an offset that decays away.
     const float actualDeltaY = m_state.position.y - m_prevPosition.y;
 
-    // What walking along the ground we are already on would have raised us by.
-    //
-    // Without this, a ramp is indistinguishable from a staircase and was treated as one. Walking on
-    // a slope, our own velocity is very nearly horizontal and the physics lifts us as we go, so the
-    // difference between the two was the whole of the climb — about two centimetres a tick at
-    // walking pace on a twenty-five degree ramp, which is well over the threshold below. Every
-    // single tick was therefore recorded as a step up, the view pulled the camera down by it and
-    // then let it recover, and what that looks like is the whole body juddering on every slope in
-    // the game. On a staircase the ground under the foot is flat and this term is zero, so a real
-    // step is still the whole jump and is still smoothed.
     float slopeRise = 0.0f;
     if (m_character.IsGrounded() && m_state.groundNormal.y > 0.10f)
     {
@@ -1118,15 +1005,13 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     {
         const float distance = glm::length(glm::vec2(m_state.velocity.x, m_state.velocity.z)) * dt;
         m_state.strideDistance += distance;
-        // Integrated rather than derived from the total distance, because the stride length changes
-        // with speed; dividing a running total by a moving divisor would jump the phase, and the
-        // legs with it, every time the player sped up or slowed down.
+        // Integrated rather than derived from the total distance
         m_state.stridePhase =
             glm::fract(m_state.stridePhase +
                        distance / m_config.StrideLength(m_state.HorizontalSpeed(), m_state.stance));
     }
 
-    // Leaning. Sprinting cancels it, since nobody peeks round a corner at a run.
+    // Leaning
     const float leanTarget = (m_config.leanEnabled && !sprinting && m_state.stance != PlayerStance::Prone)
                                  ? std::clamp(input.lean, -1.0f, 1.0f)
                                  : 0.0f;
@@ -1142,47 +1027,28 @@ void PlayerController::UpdateView(float dt, float alpha)
         return;
     }
 
-    // Render between the two most recent simulation states, so a 144 Hz display does not show the
-    // 60 Hz simulation stepping.
+    // Render between the two most recent simulation states
     const glm::vec3 renderPosition = glm::mix(m_prevPosition, m_state.position, std::clamp(alpha, 0.0f, 1.0f));
     m_view.renderPosition = renderPosition;
 
-    // Lower on a slope, which is what gives the legs anywhere to go.
-    //
-    // The proportions leave almost nothing spare: the hip sits at 0.530 of standing height and the
-    // leg plus ankle comes to 0.542, about two per cent in hand. On the flat that is enough. Walking
-    // up a ramp the trailing foot is behind the body and below it and the two add together into a
-    // reach the leg does not have — measured at 0.998 of its own length, dead straight — so the foot
-    // is pulled in towards the hip and the stride collapses into a shuffle.
-    //
-    // Shifting the stance up the slope and shortening the stride were both tried and both measured:
-    // the leg stays at 0.998 through every value of either, because the shortfall is vertical and
-    // neither of them is. Bending the knees is the only thing that makes any, and bending your knees
-    // lowers your head: the body is anchored to the eye, so dropping the pelvis alone nets out to
-    // nothing once the head is put back on the camera.
-    //
-    // Which is also what a person does on a hill, and it is small: nine centimetres at twenty-five
-    // degrees, eased in like any other change of stance.
+    // Lower on a slope
     const float slope = m_state.grounded && m_state.groundNormal.y > 0.10f
                             ? glm::length(glm::vec2(m_state.groundNormal.x, m_state.groundNormal.z)) /
                                   m_state.groundNormal.y
                             : 0.0f;
     const float slopeCrouch = std::min(slope * m_config.eyeSlopeCrouch, m_config.eyeSlopeCrouchMax);
-    // Eased, and no faster than a body can get down: eased alone, going prone from standing dropped the eye
-    // a metre and a quarter at eleven metres a second at the start of it, which was the camera snapping to
-    // the floor. Down to the floor now takes about half a second.
+    // Eased, and no faster than a body can get down
     {
         constexpr float kMostEyeSpeed = 2.4f; // metres a second
         const float wanted = m_state.swimming ? m_config.swimEyeHeight : m_config.EyeHeightForStance(m_state.stance) - slopeCrouch;
         const float eased = SmoothTowards(m_view.eyeHeight, wanted,
                                           m_config.eyeTransitionSpeed, dt);
-        // (And no more than a thirtieth of a second's worth in one frame, however long the frame: a frame held up -- something loaded the
-        // first time it was wanted -- dropped the eye half the way to the floor at once, the camera snapping down on going prone.)
+        // No more than a thirtieth of a second's worth in one frame
         const float most = kMostEyeSpeed * std::min(dt, 1.0f / 30.0f);
         m_view.eyeHeight += std::clamp(eased - m_view.eyeHeight, -most, most);
     }
 
-    // Absorb any stair step recorded by the simulation, then decay the offset away.
+    // Absorb any stair step recorded by the simulation
     m_view.stepOffset = std::clamp(m_view.stepOffset + m_pendingStepOffset, -m_config.stepSmoothMax,
                                    m_config.stepSmoothMax);
     m_pendingStepOffset = 0.0f;
@@ -1192,7 +1058,6 @@ void PlayerController::UpdateView(float dt, float alpha)
         m_view.stepOffset = 0.0f;
     }
 
-    // Landing kick, modelled as a critically damped spring so it settles without oscillating.
     if (m_pendingLandingImpact > 0.0f)
     {
         const float dip = std::min(m_pendingLandingImpact * m_config.landingDipPerSpeed, m_config.landingDipMax);
@@ -1206,20 +1071,16 @@ void PlayerController::UpdateView(float dt, float alpha)
     m_view.landingDipVelocity += springAcceleration * dt;
     m_view.landingDip += m_view.landingDipVelocity * dt;
 
-    // Head bob, driven by distance travelled rather than time so it stays in step with the stride
-    // regardless of speed.
     const float speed = m_state.HorizontalSpeed();
     if (m_state.grounded && speed > 0.15f && m_config.bobAmount > 0.0f)
     {
-        // Deepest at each footfall and never above standing height, which is what a real gait does
-        // to your eyeline. It is not decoration: the body anchors itself to the eye, so this dip is
-        // also what lowers the hips far enough for a leg to reach forward and plant a step.
+        // Deepest at each footfall and never above standing height
         const float phase = m_state.stridePhase * glm::two_pi<float>();
         const float dip = (1.0f + std::cos(phase * 2.0f)) * 0.5f;
         const float intensity =
             std::min(speed / std::max(m_config.moveSpeed, 0.1f), m_config.bobSprintScale);
         const float target = -(m_config.bobWalkLower + dip * m_config.bobAmount) * intensity;
-        // Eased in, so setting off does not drop the camera in one frame.
+        // Eased in, so setting off does not drop the camera in one frame
         m_view.bobOffset = SmoothTowards(m_view.bobOffset, target, 12.0f, dt);
     }
     else
@@ -1229,13 +1090,9 @@ void PlayerController::UpdateView(float dt, float alpha)
 
     m_view.yaw = m_state.yaw;
     m_view.pitch = m_state.pitch;
-    // Leaning right tips the head right, so the up vector tips right and the horizon rolls the other
-    // way. Rotating about the view axis, that needs a positive angle; negating it rolled the camera
-    // into the lean instead of with it.
     m_view.leanRoll = m_state.leanAmount * glm::radians(m_config.leanAngleDegrees);
 
-    // Climbing a ledge, low over the top -- crouched on it, leaning out over the hands -- before standing up on it, not hoisted up the
-    // wall to a standing height while still in front of it (you, 2026-12-06: rework the climb). Out over the top a little too.
+    // Climbing a ledge, low over the top
     glm::vec3 mantleShift{0.0f};
     if (m_state.mantling)
     {
@@ -1249,20 +1106,9 @@ void PlayerController::UpdateView(float dt, float alpha)
     m_view.eyePosition =
         renderPosition +
         glm::vec3(0.0f, m_view.eyeHeight + m_view.stepOffset + m_view.landingDip + m_view.bobOffset, 0.0f) + mantleShift;
-    // Shift the eye sideways as well as rolling it, so leaning actually moves the viewpoint out
-    // past cover rather than only tilting the picture.
     m_view.eyePosition += m_config.LeanEyeShift(m_state.leanAmount, m_view.Right());
 
-    // And then make sure it is not inside anything.
-    //
-    // The eye is a stack of offsets and several of them move it away from the middle of the
-    // capsule: leaning pushes it sideways out past cover, a step pulls it down, a landing dips it,
-    // the walk bobs it. Each is reasonable alone, and together they put the camera through a wall
-    // or into the floor. That is what "the camera is in the map" is, and no amount of tuning the
-    // individual offsets fixes it, because the fault is in the total.
-    //
-    // Traced from a point that is always well inside the player, so whatever it finds is genuinely
-    // between the body and the eye rather than something the eye is standing on.
+    // Then make sure it is not inside anything
     if (m_physics != nullptr)
     {
         const float inside = std::min(m_view.eyeHeight, m_config.HeightForStance(m_state.stance) * 0.5f);
@@ -1271,13 +1117,8 @@ void PlayerController::UpdateView(float dt, float alpha)
         const float distance = glm::length(toEye);
         if (distance > 1e-4f)
         {
-            // The near plane needs room in front of it, or stopping exactly at the surface still
-            // shows what is on the other side.
             constexpr float kNearPlaneRoom = 0.10f;
             const glm::vec3 direction = toEye / distance;
-            // Only the level: a creature close enough to be between the chest and the eye -- its head, its
-            // arm, its hit boxes -- used to pull the eye down to the chest, which felt like being shoved
-            // to the floor whenever one came near.
             const RayHit blocked = m_physics->RayCastStatic(from, direction, distance + kNearPlaneRoom);
             if (blocked)
             {
@@ -1285,9 +1126,7 @@ void PlayerController::UpdateView(float dt, float alpha)
                     from + direction * std::max(blocked.distance - kNearPlaneRoom, 0.0f);
             }
         }
-        // And kept a hand's width off every surface round it, not only the one in the way: an eye leaned along a wall, or
-        // into the corner of a doorway, stood clear of the wall it was moving towards but grazed the one beside it, and the
-        // corners of the picture's near plane reached through it -- half the screen showed the outside of the ship.
+        // Kept a hand's width off every surface round it
         constexpr float kClearance = 0.14f;
         const glm::vec3 right = m_view.Right();
         const glm::vec3 ahead = glm::normalize(glm::vec3(std::sin(m_view.yaw), 0.0f, -std::cos(m_view.yaw)));
@@ -1325,7 +1164,7 @@ void PlayerController::Carry(const glm::vec3& delta)
     {
         return;
     }
-    // Moved with what it stands on, and nothing else of it changed: its own going on as it was, over the top of this.
+    // Moved with what it stands on, and nothing else of it changed
     m_state.position += delta;
     m_prevPosition += delta;
     m_character.SetPosition(m_state.position);
@@ -1346,12 +1185,7 @@ void PlayerController::RestoreState(const PlayerState& state)
 
 void PlayerController::Attach(const glm::vec3& footPosition, float yaw)
 {
-    // Held already -- carried, moved every frame: only where it holds them moves, and the step carries them there, eased between steps
-    // as walking is. (Teleported there every frame, nothing was eased: the eye jumped from step to step, back and forth against the
-    // frames drawn between, the picture shaking while a giant held them.)
-    // (Not which way they face, once held: that is where they look, turned to what has them by the game (UpdateGrabbedView) and fed
-    // in with every step's input. Set here too, every step, the two took turns -- the view snapping between the way the creature faced
-    // and the way they were looking, back and forth many times a second while held: you, 2026-11-17.)
+    // Held already
     if (m_attached && m_initialized)
     {
         m_attachPosition = footPosition;
@@ -1363,8 +1197,7 @@ void PlayerController::Attach(const glm::vec3& footPosition, float yaw)
     m_attached = true;
     m_state.yaw = yaw;
     m_state.velocity = glm::vec3(0.0f);
-    // Stood up in it, out of whatever it was doing: swum into a locker, it went on swimming in there -- lying along the water, its
-    // eye down at its feet -- and came out of it still swimming on dry floor.
+    // Stood up in it, out of whatever it was doing
     m_state.swimming = false;
     m_state.climbing = false;
     m_resurface = false;
@@ -1388,8 +1221,6 @@ void PlayerController::Respawn(const glm::vec3& footPosition)
     m_state = PlayerState{};
     m_state.yaw = yaw;
     m_state.pitch = pitch;
-    // Respawning has to break any attachment, or a player killed inside a locker comes back still
-    // pinned to it.
     m_attached = false;
     Teleport(footPosition);
     m_character.TryResize(m_config.standHeight, m_config.radius);
@@ -1401,9 +1232,6 @@ void PlayerController::Respawn(const glm::vec3& footPosition)
 
 void PlayerController::ApplyDamage(float amount, const char* cause)
 {
-    // A client predicts where it will be, not whether it is alive. Its own copy of this controller
-    // applied fall damage, so a landing the host had run a little differently killed the player on
-    // their own screen with nobody else told, and they then revived on their own clock as well.
     if (!m_decidesDamage || !m_state.alive || amount <= 0.0f)
     {
         return;
@@ -1441,8 +1269,7 @@ void PlayerController::DebugDraw(class DebugDraw& draw) const
     const glm::vec3 feet = m_state.position;
     const uint32_t color = m_state.grounded ? Color::kGreen : Color::kYellow;
 
-    // Capsule as two rings and connecting lines: enough to read the shape without the cost of a
-    // proper wireframe capsule.
+    // Capsule as two rings and connecting lines
     draw.Sphere(feet + glm::vec3(0.0f, radius, 0.0f), radius, color, 16);
     draw.Sphere(feet + glm::vec3(0.0f, height - radius, 0.0f), radius, color, 16);
     for (int i = 0; i < 4; ++i)
@@ -1453,7 +1280,7 @@ void PlayerController::DebugDraw(class DebugDraw& draw) const
                   feet + offset + glm::vec3(0.0f, height - radius, 0.0f), color);
     }
 
-    // Ground normal and horizontal velocity.
+    // Ground normal and horizontal velocity
     if (m_state.grounded)
     {
         draw.Line(feet, feet + m_state.groundNormal * 0.6f, Color::kCyan);
@@ -1465,7 +1292,7 @@ void PlayerController::DebugDraw(class DebugDraw& draw) const
         draw.Line(origin, origin + flatVelocity * 0.25f, Color::kMagenta);
     }
 
-    // Eye position, so the camera offsets are visible from outside.
+    // Eye position, so the camera offsets are visible from outside
     draw.Sphere(m_view.eyePosition, 0.045f, Color::kRed, 10);
 }
 

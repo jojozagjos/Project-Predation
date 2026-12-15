@@ -16,7 +16,6 @@ namespace pred
 {
 namespace
 {
-
 float WrapAngle(float radians)
 {
     while (radians > glm::pi<float>())
@@ -30,8 +29,7 @@ float WrapAngle(float radians)
     return radians;
 }
 
-// Takes the short way round. Interpolating 179 degrees to -179 the long way would spin a body
-// almost all the way about in a thirtieth of a second.
+// Takes the short way round
 float LerpAngle(float from, float to, float t)
 {
     return from + WrapAngle(to - from) * t;
@@ -111,7 +109,7 @@ const char* SessionModeName(SessionMode mode)
     return "unknown";
 }
 
-// --- The host ----------------------------------------------------------------------------------
+// The host
 
 struct NetHost::Client
 {
@@ -119,16 +117,14 @@ struct NetHost::Client
     uint8_t playerId = 0;
     std::string name;
     bool welcomed = false;
-    // Inputs the host has been sent but not yet run, oldest first.
+    // Inputs the host has been sent but not yet run, oldest first
     std::vector<InputCommand> pending;
     uint32_t lastProcessed = 0;
-    // The buffer has to fill before the first input is run, or the very first late packet leaves
-    // the host with nothing to do and the player stutters on their first step.
+    // The buffer has to fill before the first input is run
     bool started = false;
     PlayerInput lastInput;
     PlayerController controller;
-    // What they are holding. The host does not simulate their weapon, it only passes on what they
-    // say they have out, because from outside that is all anyone can see.
+    // What they are holding
     uint8_t heldItem = 0;
     float aim = 0.0f;
     bool reloading = false;
@@ -140,14 +136,9 @@ struct NetHost::Client
     bool riding = false; // in a lift's car, carried (SetPlayerRiding)
     float struggle = 0.0f;
     int jumpPresses = 0;
-    // What this client has taken out of the world. The host does not model their bag, only what it
-    // handed them, which is enough to refuse a drop of something they never picked up.
+    // What this client has taken out of the world
     std::map<uint16_t, int> carried;
-    // Their round trip, smoothed. Every input packet carries back the last tick this client saw,
-    // and the host counts its own ticks, so the gap between the two is the round trip without
-    // either machine having to carry a clock or agree what time it is. A single reading jumps
-    // around by a tick or two depending on where in the client's frame the packet was sent, which
-    // on screen is a number that will not sit still, so it is eased rather than shown raw.
+    // Their round trip, smoothed
     float pingMs = 0.0f;
     bool pingSeen = false;
 };
@@ -219,8 +210,7 @@ NetHost::Client* NetHost::FindClient(PeerId peer)
 
 uint8_t NetHost::AllocatePlayerId() const
 {
-    // Zero is always the host. The lowest free slot is reused so a four-player game never runs out
-    // of ids however many times people come and go.
+    // Zero is always the host
     for (uint8_t id = 1; id < kMaxPlayers; ++id)
     {
         const bool taken = std::any_of(m_clients.begin(), m_clients.end(),
@@ -279,7 +269,7 @@ void NetHost::HandleJoin(PeerId peer, BitReader& reader)
     }
     if (FindClient(peer) != nullptr)
     {
-        return; // a repeated join, which happens when the first reply was lost
+        return;
     }
 
     const uint8_t playerId = AllocatePlayerId();
@@ -314,8 +304,7 @@ void NetHost::HandleJoin(PeerId peer, BitReader& reader)
 
     PRED_LOG_INFO(Network, "{} joined as player {}", client->name, playerId);
     m_clients.push_back(std::move(client));
-    // After the new client is on the list, not before: sending it first leaves them out of the
-    // roster everybody else keeps, and leaves them with no roster at all.
+    // After the new client is on the list
     BroadcastPeerList();
 }
 
@@ -346,13 +335,11 @@ void NetHost::HandlePacket(const NetPacket& packet)
         {
             return;
         }
-        // Whose voice it is, is the host's to say. A client fills in nothing here and could not be
-        // believed if it did: taking its word would let anybody speak as anybody.
+        // Whose voice it is, is the host's to say
         const glm::vec3 from =
             client->drone.active ? client->drone.position : client->controller.State().position;
         ForwardVoice(client->playerId, false, message.sequence, message.frame, from);
-        // And the host's own ears, if it is close enough to hear it -- and the creatures', which learn
-        // from anybody wherever they are.
+        // The host's own ears, if it is close enough to hear it
         VoiceHeard heard;
         heard.speaker = client->playerId;
         heard.sequence = message.sequence;
@@ -378,8 +365,6 @@ void NetHost::HandlePacket(const NetPacket& packet)
         for (uint8_t i = 0; i < message.count; ++i)
         {
             const InputCommand& command = message.commands[i];
-            // Every packet repeats the last few ticks, so most of what arrives is already known or
-            // already run. Only what is genuinely new and genuinely ahead is kept.
             if (client->started && command.sequence <= client->lastProcessed)
             {
                 continue;
@@ -392,20 +377,17 @@ void NetHost::HandlePacket(const NetPacket& packet)
                 client->pending.push_back(command);
             }
         }
-        // What they are holding rides along with the input, so the host knows without asking.
+        // What they are holding rides along with the input
         SetPlayerTorch(client->playerId, message.torchOn);
         SetPlayerDrone(client->playerId, message.drone);
         SetPlayerHeld(client->playerId, message.heldItem, message.aim, message.reloading,
                       message.reloadProgress, message.reloadEmpty);
 
-        // And their round trip, from the tick they echoed back. Unsigned subtraction on sixteen
-        // bits gives the right answer across the wrap without being told about it. An echo from a
-        // tick the host has not reached is a client guessing or lying, and is thrown away rather
-        // than turned into a negative ping.
+        // Their round trip, from the tick they echoed back
         {
             const uint16_t now = static_cast<uint16_t>(m_tick & 0xFFFFu);
             const uint16_t elapsed = static_cast<uint16_t>(now - message.ackTick);
-            constexpr uint16_t kMaxTicksBehind = 600; // ten seconds at sixty; past that it is noise
+            constexpr uint16_t kMaxTicksBehind = 600; // ten seconds at sixty
             if (elapsed <= kMaxTicksBehind)
             {
                 const float sample =
@@ -417,8 +399,6 @@ void NetHost::HandlePacket(const NetPacket& packet)
 
         std::sort(client->pending.begin(), client->pending.end(),
                   [](const InputCommand& a, const InputCommand& b) { return a.sequence < b.sequence; });
-        // A client that floods the host with inputs is spending its own bandwidth and gaining
-        // nothing: the host still runs one per tick, and the rest are dropped here.
         constexpr size_t kMaxPending = 32;
         if (client->pending.size() > kMaxPending)
         {
@@ -436,8 +416,7 @@ void NetHost::HandlePacket(const NetPacket& packet)
         {
             return;
         }
-        // Queued rather than acted on. Whether the player is close enough to that door is a
-        // question about the world, and the world is the game's, not the transport's.
+        // Queued rather than acted on
         InteractRequest request;
         request.player = client->playerId;
         request.kind = message.kind;
@@ -463,8 +442,7 @@ void NetHost::HandlePacket(const NetPacket& packet)
 
     case MessageType::Ready:
     {
-        // Now, not when they were let in. Their world exists now, so what they are told about it
-        // will still be there a frame later.
+        // Now, not when they were let in
         if (const Client* client = FindClient(packet.peer); client != nullptr)
         {
             m_joined.push_back(client->playerId);
@@ -543,7 +521,7 @@ void NetHost::HandlePacket(const NetPacket& packet)
         {
             return;
         }
-        // Whoever sent it moved it, whatever it says.
+        // Whoever sent it moved it, whatever it says
         view.driver = client->playerId;
         m_mapViews.push_back(view);
         break;
@@ -642,9 +620,7 @@ std::vector<NetHost::PlayerPose> NetHost::PosesAt(uint32_t tick) const
         return {};
     }
 
-    // Clamped before it is trusted. A client asking to be rewound further than a playable
-    // connection could justify is either badly wrong about the time or trying it on, and either way
-    // the answer is the same: it gets the oldest rewind anyone is allowed.
+    // Clamped before it is trusted
     const uint32_t oldest = m_tick > kMaxRewindTicks ? m_tick - kMaxRewindTicks : 0;
     const uint32_t wanted = std::clamp(tick, oldest, m_tick);
 
@@ -722,7 +698,6 @@ float NetHost::HealthOf(uint8_t playerId) const
     return 0.0f;
 }
 
-
 std::vector<NetHost::VoiceHeard> NetHost::TakeVoice()
 {
     return std::exchange(m_voiceHeard, {});
@@ -752,11 +727,7 @@ void NetHost::ForwardVoice(uint8_t speaker, bool creature, uint16_t sequence, co
         {
             continue;
         }
-        // Only to people who could actually hear it. The host owns every player's position, so this
-        // is a real distance and not a guess, and a player never receives speech they are not
-        // entitled to hear. Forwarding everything and letting each listener attenuate it would work
-        // and would also put the whole conversation on every machine.
-        // Dead, they hear what their drone does.
+        // Only to people who could actually hear it
         const glm::vec3 to = client->drone.active ? client->drone.position : client->controller.State().position;
         if (!m_voiceEverywhere && glm::distance(to, from) > kVoiceRange)
         {
@@ -768,16 +739,14 @@ void NetHost::ForwardVoice(uint8_t speaker, bool creature, uint16_t sequence, co
 
 void NetHost::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from)
 {
-    // Player zero is the host. It never sends to itself: it hears its own microphone directly, and
-    // hearing yourself a network round trip later is the classic way to make somebody stop talking.
+    // Player zero is the host
     ForwardVoice(0, false, sequence, frame, from);
 }
 
 void NetHost::SendCreatureVoice(uint8_t creature, uint16_t sequence, const std::vector<uint8_t>& frame,
                                 const glm::vec3& from)
 {
-    // To everybody in earshot of it -- including whoever it is imitating, who hears their own voice
-    // coming out of the dark, which is the point.
+    // To everybody in earshot of it
     ForwardVoice(creature, true, sequence, frame, from);
 }
 
@@ -787,14 +756,10 @@ void NetHost::BroadcastPeerList()
     {
         return;
     }
-    // Sent whenever the roster changes, and only then. It is what lets the players left find each
-    // other if this machine goes: by that point there is nobody to ask.
+    // Sent whenever the roster changes, and only then
     PeerListMessage list;
     list.started = m_started;
-    // The host goes in first, with no address. Everybody already knows how to reach this machine,
-    // so the entry is there for the name rather than for the address: without it a player list on
-    // a client has a row it cannot put a name to, which is the row belonging to whoever is running
-    // the game.
+    // The host goes in first, with no address
     {
         PeerEntry& self = list.peers[list.count++];
         self.id = 0;
@@ -941,7 +906,7 @@ void NetHost::SendTo(uint8_t playerId, const WorldEventMessage& event)
 
 void NetHost::SendCreatureState(const CreatureStateMessage& state)
 {
-    // Even with none: an empty message is how a client learns the last one has gone.
+    // Even with none
     if (m_transport == nullptr)
     {
         return;
@@ -983,7 +948,6 @@ void NetHost::SetPlayerHeld(uint8_t playerId, uint8_t heldItem, float aim, bool 
 {
     if (playerId == 0)
     {
-        // The host is player zero, and its own hands go into the snapshot the same way.
         m_localHeldItem = heldItem;
         m_localAim = aim;
         m_localReloading = reloading;
@@ -1043,7 +1007,7 @@ void NetHost::PinPlayer(uint8_t playerId, bool pinned, const glm::vec3& feet, fl
 {
     if (playerId == 0)
     {
-        return; // the host pins its own player through its own controller
+        return;
     }
     for (auto& client : m_clients)
     {
@@ -1142,10 +1106,7 @@ void NetHost::RemoveClient(PeerId peer)
     }
     PRED_LOG_INFO(Network, "{} left", (*found)->name);
 
-    // What the host handed them goes back to the world, at their feet. It belongs to the world
-    // rather than to the connection: a player who logs out holding the keycard otherwise takes it
-    // with them and nobody can finish, and what everyone else is left looking at is a body still
-    // holding a copy of something that no longer exists.
+    // What the host handed them goes back to the world, at their feet
     Departure departure;
     departure.player = (*found)->playerId;
     departure.position = (*found)->controller.State().position;
@@ -1175,7 +1136,7 @@ void NetHost::Tick(uint32_t tick, const PlayerState& localState, float dt)
     {
         HandlePacket(packet);
     }
-    m_transport->TakeConnected(); // a peer is not a player until it says who it is
+    m_transport->TakeConnected();
     for (const PeerId peer : m_transport->TakeDisconnected())
     {
         RemoveClient(peer);
@@ -1195,14 +1156,6 @@ void NetHost::Tick(uint32_t tick, const PlayerState& localState, float dt)
 
         if (client->started && !client->pending.empty())
         {
-            // One input a tick, and more when the queue has grown past what it is meant to hold.
-            //
-            // Exactly one a tick meant the queue could only ever grow: a burst of packets, or a few
-            // ticks filled in with a repeated input while nothing arrived, and every input after that
-            // ran that much later for the rest of the game. On the host that player fell behind and
-            // stayed behind -- their body walking a beat after their own screen, further after every
-            // hiccup -- while nothing on their own machine looked wrong. Two extra at most a tick, so
-            // catching up is quick without being a jump.
             int steps = 1;
             const size_t target = static_cast<size_t>(m_config.inputBufferTicks) + 1;
             if (client->pending.size() > target)
@@ -1224,8 +1177,7 @@ void NetHost::Tick(uint32_t tick, const PlayerState& localState, float dt)
         }
         else if (client->started)
         {
-            // Nothing arrived in time. Repeat the last input so the player keeps moving instead of
-            // stopping dead, but never repeat a jump: one press has to mean one jump.
+            // Nothing arrived in time
             PlayerInput repeated = client->lastInput;
             repeated.jump = false;
             client->controller.Step(repeated, dt);
@@ -1233,14 +1185,7 @@ void NetHost::Tick(uint32_t tick, const PlayerState& localState, float dt)
         }
     }
 
-    // Hosting on your own costs the socket and nothing else.
-    //
-    // Everything below here exists to tell other machines what happened, and with nobody connected
-    // there is nobody to tell: the views describe an empty table, the rewind history is a second of
-    // one player's own position that only a client's shot would ever look at, and the snapshots go
-    // nowhere. Opening a game and then playing alone used to run all of it anyway, every tick,
-    // which is a server doing a server's work for an audience of none. The socket stays open,
-    // because that is what somebody joining knocks on.
+    // Hosting on your own costs the socket and nothing else
     if (m_clients.empty())
     {
         m_tick = tick;
@@ -1252,8 +1197,6 @@ void NetHost::Tick(uint32_t tick, const PlayerState& localState, float dt)
 
     BuildViews(localState);
 
-    // Where everybody is, kept for a second, so a shot can be tested against where the shooter saw
-    // them rather than where they have got to since.
     m_tick = tick;
     HistoryEntry entry;
     entry.tick = tick;
@@ -1295,10 +1238,6 @@ void NetHost::BuildViews(const PlayerState& localState)
         RemotePlayerView view;
         ApplySnapshot(view, SnapshotOf(client->playerId, client->controller.State()));
         view.name = client->name;
-        // What they are holding is not part of the state the host simulates for them, it is what
-        // they told us, so it has to be put back in here. Leaving it out is why the host never saw
-        // anybody else holding anything, and why rounds from a client left their face on the host's
-        // screen: the muzzle is looked up from the weapon being drawn for them, and there was none.
         view.heldItem = client->heldItem;
         view.torchOn = client->torchOn;
         view.drone = client->drone;
@@ -1346,9 +1285,7 @@ void NetHost::SendSnapshots(uint32_t tick, const PlayerState& localState)
         }
     }
 
-    // One snapshot per client rather than one broadcast, because each has to be told which of its
-    // own inputs the host has run. That single number is what lets a client know which of its
-    // guesses are settled and which it still has to replay.
+    // One snapshot per client
     for (const auto& client : m_clients)
     {
         if (!client->welcomed)
@@ -1363,7 +1300,7 @@ void NetHost::SendSnapshots(uint32_t tick, const PlayerState& localState)
     }
 }
 
-// --- The client --------------------------------------------------------------------------------
+// The client
 
 NetClient::NetClient() = default;
 NetClient::~NetClient()
@@ -1396,13 +1333,11 @@ bool NetClient::Connect(std::unique_ptr<Transport> transport, const std::string&
     m_snapshots.clear();
     m_views.clear();
     m_joinTimer = 0.0f;
-    // The last session's creatures are not this one's, and its sequence numbers mean nothing here.
+    // The last session's creatures are not this one's
     m_creatureState = CreatureStateMessage{};
     m_creatureStatesReceived = 0;
 
-    // The join is not sent here. Reaching a host takes a handshake of its own first, and a message
-    // handed to a transport that has no connection yet goes nowhere: it is sent from Tick once the
-    // transport says the peer exists.
+    // The join is not sent here
     PRED_LOG_INFO(Network, "Joining {}:{} as {}", address, port, name);
     return true;
 }
@@ -1478,15 +1413,13 @@ void NetClient::HandlePacket(const NetPacket& packet)
         {
             return;
         }
-        // Snapshots can overtake each other on the way here. An older one arriving after a newer
-        // one is stale by definition and there is nothing in it worth having.
+        // Snapshots can overtake each other on the way here
         if (!m_snapshots.empty() && record.message.tick <= m_snapshots.back().message.tick)
         {
             return;
         }
         m_lastSnapshotTick = record.message.tick;
-        // This machine's own row carries the round trip the host measured for it. Nobody can time
-        // their own connection from one end, so it is read back rather than worked out here.
+        // This machine's own row carries the round trip the host measured for it
         for (uint8_t i = 0; i < record.message.count; ++i)
         {
             if (record.message.players[i].playerId == m_playerId)
@@ -1525,8 +1458,7 @@ void NetClient::HandlePacket(const NetPacket& packet)
         WorldEventMessage event;
         if (ReadWorldEvent(reader, event))
         {
-            // Queued rather than applied here. What a door or a locker is belongs to the game; this
-            // only knows that one changed.
+            // Queued rather than applied here
             m_worldEvents.push_back(event);
         }
         break;
@@ -1535,7 +1467,7 @@ void NetClient::HandlePacket(const NetPacket& packet)
     case MessageType::Travel:
     {
         TravelMessage travel;
-        // An older one overtaken on the way is no use: the clock says which is newer.
+        // An older one overtaken on the way is no use
         if (ReadTravel(reader, travel) && (m_travelsReceived == 0 || travel.clock >= m_travel.clock))
         {
             m_travel = travel;
@@ -1569,7 +1501,7 @@ void NetClient::HandlePacket(const NetPacket& packet)
         }
         else if (part.serial != assembly.serial || part.part != assembly.next)
         {
-            break; // a part of a sending this end did not see begin: wait for the next whole one
+            break;
         }
         assembly.text.append(part.bytes.begin(), part.bytes.end());
         assembly.next = static_cast<uint8_t>(part.part + 1);
@@ -1601,8 +1533,7 @@ void NetClient::HandlePacket(const NetPacket& packet)
         {
             break;
         }
-        // Older than the one already held means it was overtaken on the way. The difference is
-        // taken as signed so the count wrapping round from 65535 to 0 still reads as newer.
+        // Older than the one already held means it was overtaken on the way
         const auto ahead = static_cast<int16_t>(static_cast<uint16_t>(state.sequence - m_creatureState.sequence));
         if (m_creatureStatesReceived == 0 || ahead > 0)
         {
@@ -1617,9 +1548,7 @@ void NetClient::HandlePacket(const NetPacket& packet)
         VoiceMessage message;
         if (!ReadVoice(reader, message) || (!message.creature && message.speaker == m_playerId))
         {
-            // Never our own voice back. The host does not send it, but a client that played it
-            // would hear itself a round trip late, which is the classic way to stop somebody
-            // talking mid-sentence.
+            // Never our own voice back
             break;
         }
         VoiceHeard heard;
@@ -1648,8 +1577,7 @@ void NetClient::SendInteract(uint8_t kind, uint16_t index)
     message.kind = kind;
     message.index = index;
     WriteInteract(writer, message);
-    // Reliable: opening a door is a thing that happens once, and a lost request is a door that
-    // never opens rather than a frame that looks slightly wrong.
+    // Reliable: opening a door is a thing that happens once
     SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
 }
 
@@ -1664,7 +1592,6 @@ void NetClient::SendReady()
     SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
 }
 
-
 void NetClient::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame)
 {
     if (m_transport == nullptr || !Connected() || frame.empty())
@@ -1672,8 +1599,7 @@ void NetClient::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame)
         return;
     }
     VoiceMessage message;
-    // The speaker is left at zero: the host fills in who this came from, because it knows and
-    // because a client that could name the speaker could name somebody else.
+    // The speaker is left at zero
     message.sequence = sequence;
     message.frame = frame;
 
@@ -1787,9 +1713,7 @@ void NetClient::Tick(const PlayerInput& input, PlayerController& local, float dt
     }
     if (!m_transport->TakeDisconnected().empty())
     {
-        // Only a host that was actually reached can be lost. A connection that never came up is a
-        // failure to join, and a client that never joined knows nothing about who else is playing:
-        // treating that as a lost host had every one of them declare itself the new one.
+        // Only a host that was actually reached can be lost
         const bool wasInGame = m_welcomed;
         m_welcomed = false;
         m_transport.reset();
@@ -1800,9 +1724,7 @@ void NetClient::Tick(const PlayerInput& input, PlayerController& local, float dt
 
     if (!m_welcomed)
     {
-        // Ask to be let in as soon as there is a connection to ask over, and keep asking. The join
-        // goes on the reliable channel so the transport resends it, but a host that was still
-        // starting up would have nothing to resend to.
+        // Ask to be let in as soon as there is a connection to ask over
         m_transport->TakeConnected();
         if (!m_transport->Peers().empty())
         {
@@ -1813,10 +1735,10 @@ void NetClient::Tick(const PlayerInput& input, PlayerController& local, float dt
                 m_joinTimer = 1.0f;
             }
         }
-        return; // nothing to predict until the host says who we are
+        return;
     }
 
-    // Settle up with the host before guessing again, so the replay starts from the truth.
+    // Settle up with the host before guessing again
     if (m_snapshotArrived && !m_snapshots.empty())
     {
         Reconcile(m_snapshots.back().message, local, dt);
@@ -1837,9 +1759,7 @@ std::string NetClient::NameOf(uint8_t id) const
             return peer.name;
         }
     }
-    // Somebody who has arrived since the last roster went out. A number is a poor name but it is
-    // better than a blank row, and the roster is a reliable message so it is a moment behind at
-    // worst.
+    // Somebody who has arrived since the last roster went out
     return "player " + std::to_string(static_cast<int>(id) + 1);
 }
 
@@ -1886,8 +1806,6 @@ void NetClient::SendInput()
     message.reloadEmpty = m_heldReloadEmpty;
     message.torchOn = m_torchOn;
     message.drone = m_drone;
-    // The last host tick this machine has seen, handed straight back so the host can time the round
-    // trip against its own tick counter. Nothing here has to know what the time is.
     message.ackTick = static_cast<uint16_t>(m_lastSnapshotTick & 0xFFFFu);
 
     BitWriter writer;
@@ -1900,8 +1818,7 @@ void NetClient::Reconcile(const SnapshotMessage& snapshot, PlayerController& loc
 {
     m_lastReconciliation = ReconciliationResult{};
 
-    // Held by a creature: the host has them, and says where they are. There is nothing to guess -- their
-    // legs are not taking them anywhere -- so the guessing stops until they are let go.
+    // Held by a creature
     for (uint8_t i = 0; i < snapshot.count; ++i)
     {
         const PlayerSnapshot& entry = snapshot.players[i];
@@ -1930,8 +1847,7 @@ void NetClient::Reconcile(const SnapshotMessage& snapshot, PlayerController& loc
         break;
     }
 
-    // Riding a lift, by this machine's say or the host's: nothing to correct until both ends have it off at the same stop
-    // (SetRiding, NetHost::SetPlayerRiding).
+    // Riding a lift, by this machine's say or the host's
     const bool riddenByHost = std::any_of(snapshot.players.begin(), snapshot.players.begin() + snapshot.count,
                                           [&](const PlayerSnapshot& entry) { return entry.playerId == m_playerId && entry.riding; });
     if (m_riding || riddenByHost)
@@ -1963,11 +1879,8 @@ void NetClient::Reconcile(const SnapshotMessage& snapshot, PlayerController& loc
     const PredictedTick* predicted = m_history.Find(snapshot.lastProcessedInput);
     if (predicted == nullptr)
     {
-        // The host answered about a tick this client no longer remembers, which means the round
-        // trip is longer than two seconds or the client has just joined. Take the host state and
-        // start guessing again from there.
         PlayerState state = local.State();
-        // (Where it is already -- after a lift ride, say, when the history was let go of -- it is no correction.)
+        // Where it is already
         const bool moved = glm::length(state.position - mine->position) > m_config.reconciliation.positionTolerance;
         state.position = mine->position;
         state.velocity = mine->velocity;
@@ -1982,9 +1895,6 @@ void NetClient::Reconcile(const SnapshotMessage& snapshot, PlayerController& loc
         return;
     }
 
-    // (Swimming, the waves have the body up and down by the clock -- a little different on each machine, the moment each worked
-    // that step: up and down by less than half a metre is the sea's, not a disagreement, and correcting it every snapshot made
-    // swimming feel behind for everybody but the host: you, 2026-11-29; FIX 762.)
     glm::vec3 apart = mine->position - predicted->state.position;
     if (predicted->state.swimming && std::abs(apart.y) < 0.5f)
     {
@@ -1997,9 +1907,6 @@ void NetClient::Reconcile(const SnapshotMessage& snapshot, PlayerController& loc
     {
         const glm::vec3 wasAt = local.State().position;
 
-        // The host is right about where the body is; the client keeps its own timers and gait,
-        // because those are its own bookkeeping and resetting them would turn a small positional
-        // disagreement into a visible stumble.
         PlayerState corrected = predicted->state;
         corrected.position = mine->position;
         corrected.velocity = mine->velocity;
@@ -2009,7 +1916,7 @@ void NetClient::Reconcile(const SnapshotMessage& snapshot, PlayerController& loc
         corrected.alive = mine->alive;
         local.RestoreState(corrected);
 
-        // Replay everything the host had not seen when it sent this.
+        // Replay everything the host had not seen when it sent this
         const std::vector<PredictedTick> replay = m_history.After(snapshot.lastProcessedInput);
         for (const PredictedTick& tick : replay)
         {
@@ -2021,8 +1928,6 @@ void NetClient::Reconcile(const SnapshotMessage& snapshot, PlayerController& loc
         m_lastReconciliation.replayedTicks = static_cast<uint32_t>(replay.size());
         ++m_corrections;
 
-        // Carry the difference as a drawing offset and walk it off over a few frames. The
-        // simulation is already correct; this only stops the camera twitching.
         m_visualError += wasAt - local.State().position;
         if (glm::length(m_visualError) > m_config.reconciliation.snapDistance)
         {
@@ -2052,9 +1957,6 @@ void NetClient::UpdateInterpolation(float frameDeltaSeconds)
         return;
     }
 
-    // Draw everyone else slightly in the past, between the two snapshots that bracket that moment.
-    // Extrapolating instead would guess, and a guess about a body that has just stopped or turned
-    // is worse than being sixty milliseconds late.
     const float renderTime = m_clock - m_config.interpolationDelay;
 
     const SnapshotRecord* older = nullptr;
@@ -2072,8 +1974,6 @@ void NetClient::UpdateInterpolation(float frameDeltaSeconds)
     m_views.clear();
     if (older == nullptr || newer == nullptr)
     {
-        // Not enough history yet, or the connection has stalled and nothing new has arrived. Show
-        // the most recent truth rather than nothing.
         const SnapshotMessage& latest = m_snapshots.back().message;
         m_renderTick = latest.tick;
         for (uint8_t i = 0; i < latest.count; ++i)
@@ -2093,8 +1993,7 @@ void NetClient::UpdateInterpolation(float frameDeltaSeconds)
     const float span = std::max(newer->time - older->time, 1e-5f);
     const float t = std::clamp((renderTime - older->time) / span, 0.0f, 1.0f);
 
-    // Which host tick is on screen right now. A shot carries this up, so the host can test it
-    // against the world as it looked to whoever fired rather than as it is.
+    // Which host tick is on screen right now
     m_renderTick = static_cast<uint32_t>(
         glm::mix(static_cast<float>(older->message.tick), static_cast<float>(newer->message.tick), t));
 
@@ -2108,9 +2007,7 @@ void NetClient::UpdateInterpolation(float frameDeltaSeconds)
 
         RemotePlayerView view;
         ApplySnapshot(view, to);
-        // Names never cross in a snapshot: they arrive once on the roster and are matched up here.
-        // A snapshot goes out thirty times a second and a name does not change, so sending one with
-        // every body would be most of the packet.
+        // Names never cross in a snapshot
         view.name = NameOf(view.id);
 
         for (uint8_t j = 0; j < older->message.count; ++j)
@@ -2125,14 +2022,11 @@ void NetClient::UpdateInterpolation(float frameDeltaSeconds)
             view.yaw = LerpAngle(from.yaw, to.yaw, t);
             view.pitch = glm::mix(from.pitch, to.pitch, t);
             view.leanAmount = glm::mix(from.leanAmount, to.leanAmount, t);
-            // The stride phase wraps at one, so it interpolates the same way an angle does: take
-            // the shorter way round, or a foot crossing the end of its cycle would walk backwards
-            // through the whole stride to get to the next step.
             const float phaseDelta = to.stridePhase - from.stridePhase;
             const float shortest = phaseDelta - std::floor(phaseDelta + 0.5f);
             float phase = std::fmod(from.stridePhase + shortest * t, 1.0f);
             view.stridePhase = phase < 0.0f ? phase + 1.0f : phase;
-            // Stance is a choice, not a number: it changes at a moment rather than gradually.
+            // Stance is a choice
             view.stance = t < 0.5f ? from.stance : to.stance;
             break;
         }

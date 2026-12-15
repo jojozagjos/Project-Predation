@@ -15,17 +15,13 @@
 
 namespace pred
 {
-
 namespace Outpost
 {
-
 namespace
 {
-
 using KestrelStation::Lamp;
 using KestrelStation::Sign;
 
-// SplitMix64, as the sites are planned with: the same sequence on every machine.
 class Random
 {
 public:
@@ -52,41 +48,35 @@ constexpr float kPaint = 0.05f;
 constexpr float kKerb = 0.15f;
 constexpr float kDegrees = 57.2957795f;
 
-// The landing field: the pad the ship stands on, the middle of it, with room all round for a ship twice this one's length
-// and more than twice its beam -- the bigger ships to come set down on the same pads -- and poured concrete round it, the
-// apron, the service vehicles' way round the pad and what is on the far side of it from everything else.
+// The landing field
 constexpr glm::vec4 kPad{-38.0f, -70.0f, 38.0f, 62.0f};
 constexpr float kApron = 8.0f;
 constexpr glm::vec4 kField{kPad.x - kApron, kPad.y - kApron, kPad.z + kApron, kPad.w + kApron};
-// The way across from the stair to the street and the operations block's door, its crossing on the street striped.
+// The way across from the stair to the street and the operations block's door
 constexpr float kCross = (KestrelStation::kCrossFrom + KestrelStation::kCrossTo) * 0.5f;
-// None of the north cross street's lots further to starboard than this: the ship comes in low over the pad's front.
+// None of the north cross street's lots further to starboard than this
 constexpr float kCrossLotsTo = -34.0f;
-// The yards round the field, beyond the apron: to starboard (the hangars, their doors onto it), ahead and off to starboard
-// (clear of the way in), and behind.
+// The yards round the field, beyond the apron
 constexpr float kStarboardFrom = kField.y + 6.0f;
 constexpr float kStarboardTo = kField.w;
 constexpr float kAheadFrom = 32.0f;
 constexpr float kBehindFrom = -30.0f;
 constexpr float kBehindTo = 30.0f;
-// Spots kept clear, as (x, z) (where the cameras of the old cinematics of setting down and taking off stood: kept, so every
-// outpost is laid out as it always was): nothing is put
-// within a few metres of them.
+// Spots kept clear, as (x, z)
 const glm::vec2 kCameras[] = {{-40.0f, -22.0f}, {-38.0f, -18.0f}, {-19.0f, -18.0f}, {-18.5f, -14.0f},
                               {-42.0f, -78.0f}, {-44.0f, -74.0f}, {18.0f, 42.0f},   {16.0f, 30.0f}};
-// The streets, one after another out to port from the field, each a road between two pavements and the buildings along its
-// far side fronting the far pavement; a service alley behind each row of buildings but the last, the next street beyond it.
+// The streets, one after another out to port from the field
 constexpr float kPavement = 3.0f;
 constexpr float kRoad = 16.0f;
 constexpr float kBackRoad = 13.0f;
 constexpr float kFrontage = 4.0f; // the far pavement, up to the buildings' fronts
 constexpr float kRowDeepest = 30.0f;
 constexpr float kAlley = 7.0f;
-// The cross streets at the streets' ends, beyond them: a road this wide and a pavement on the outer side.
+// The cross streets at the streets' ends, beyond them
 constexpr float kCrossRoad = 9.0f;
 constexpr float kCrossPavement = 3.0f;
 
-// Concrete, asphalt, steel, lamps and windows, as Kestrel's.
+// Concrete, asphalt, steel, lamps and windows, as Kestrel's
 const glm::vec3 kConcrete{0.42f, 0.41f, 0.38f};
 const glm::vec3 kPadColour{0.23f, 0.23f, 0.23f};
 const glm::vec3 kAsphalt{0.12f, 0.12f, 0.13f};
@@ -100,7 +90,7 @@ const glm::vec3 kFlood{0.92f, 0.95f, 1.0f};
 const glm::vec3 kWindow{1.0f, 0.86f, 0.62f};
 const glm::vec3 kEdgeLight{0.35f, 0.55f, 1.0f};
 
-// What an outpost's buildings are painted, one scheme to an outpost: the panels, the trim, and the colour of its warning paint.
+// What an outpost's buildings are painted, one scheme to an outpost
 struct Scheme
 {
     glm::vec3 panel;
@@ -116,26 +106,25 @@ const Scheme kSchemes[] = {
 };
 const glm::vec3 kBoxes[] = {kRust, {0.18f, 0.32f, 0.36f}, {0.79f, 0.38f, 0.10f}, {0.32f, 0.33f, 0.30f}, {0.55f, 0.18f, 0.12f}, {0.30f, 0.36f, 0.24f}};
 
-// What stands on a piece of ground.
+// What stands on a piece of ground
 enum class Use : uint8_t
 {
-    Operations, // the outpost's own block, across the street from the stair, its name over the door
+    Operations,
     Block,      // a block of offices, stores or quarters
-    Shed,       // a great shed, its door onto the street or the pad
-    Hangar,     // a hangar on the field, its doors as wide as a ship, onto the apron
+    Shed,
+    Hangar,
     Habitat,    // pressurised modules on legs, side by side
     Tanks,      // fuel or water, standing in a bund
     Containers, // a yard of freight containers, stacked
-    Comms,      // a lattice mast, its dish, and the hut at its foot
+    Comms,
     Open,       // a few crates on open ground
 };
 
-// A piece of ground something stands on: its front along the street or the pad, `length` along it and `depth` back from it.
-// Things are placed in it by how far along the front (u), how high (y) and how far back (v); out of the front is -v.
+// A piece of ground something stands on
 struct Lot
 {
     glm::vec2 origin{0.0f}; // where u and v are 0, as (x, z)
-    int facing = 0;         // which way its front faces: 0 +x, 1 -x, 2 +z, 3 -z
+    int facing = 0;         // which way its front faces
     float length = 20.0f;
     float depth = 20.0f;
 
@@ -154,11 +143,11 @@ struct Lot
         return facing == 0 ? glm::vec3(1.0f, 0.0f, 0.0f) : facing == 1 ? glm::vec3(-1.0f, 0.0f, 0.0f) : facing == 2 ? glm::vec3(0.0f, 0.0f, 1.0f)
                                                                                                                     : glm::vec3(0.0f, 0.0f, -1.0f);
     }
-    // Which way a sign on its front faces, in degrees about up (0 faces +z).
+    // Which way a sign on its front faces, in degrees about up (0 faces +z)
     float Yaw() const { return facing == 0 ? 90.0f : facing == 1 ? -90.0f : facing == 2 ? 0.0f : 180.0f; }
-    // A cylinder's turn to lie along the front.
+    // A cylinder's turn to lie along the front
     glm::vec3 AlongFront() const { return facing < 2 ? glm::vec3(90.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 90.0f); }
-    // Its ground, as (x0, z0, x1, z1).
+    // Its ground, as (x0, z0, x1, z1)
     glm::vec4 Rect(float grow = 0.0f) const
     {
         const glm::vec3 a = At(-grow, 0.0f, -grow);
@@ -173,12 +162,10 @@ struct Placed
     Use use = Use::Open;
     std::string label;
     float door = -1.0f; // the operations block's door, along its front
-    bool street = false; // fronting a street's pavement (or the field's apron, or open ground)
+    bool street = false; // fronting a street's pavement
 };
 
-// A street along z, the field's side of it east: its east pavement from `pavementEast` to the road, the road from `roadEast` to
-// `roadWest`, its west pavement out to `facade`, where the buildings along it front it; the doors along it, which its lamp
-// posts keep clear of.
+// A street along z, the field's side of it east
 struct Street
 {
     float pavementEast = 0.0f;
@@ -206,8 +193,7 @@ public:
 
     void Run()
     {
-        // CIRRA's standard outpost in CIRRA's own colours, Kestrel's; another in one of the schemes; one nobody keeps faded and
-        // rusting.
+        // CIRRA's standard outpost in CIRRA's own colours, Kestrel's
         m_scheme = kSchemes[m_random.Int(0, static_cast<int>(std::size(kSchemes)) - 1)];
         m_concrete = kConcrete * m_random.Range(0.85f, 1.1f);
         if (m_style.standard)
@@ -221,14 +207,12 @@ public:
             m_scheme.warning *= 0.6f;
             m_concrete *= 0.8f;
         }
-        // How big: one nobody keeps any more small or middling; CIRRA's middling or large; the rest anything. As many streets,
-        // one behind another, and longer the bigger it is.
+        // How big: one nobody keeps any more small or middling
         const float big = m_random.Unit();
         m_size = m_style.abandoned ? (big < 0.55f ? 0 : 1) : m_style.standard ? (big < 0.45f ? 1 : 2) : (big < 0.3f ? 0 : big < 0.75f ? 1 : 2);
         m_streetNorth = -std::round(m_random.Range(150.0f, 200.0f) + (m_size == 2 ? 60.0f : 0.0f));
         m_streetSouth = std::round(m_random.Range(125.0f, 170.0f) + (m_size == 2 ? 50.0f : 0.0f));
-        // The landing field: the ship's pad, and beside it to starboard as many more as the outpost is big, a taxiway between
-        // each, the apron round them all.
+        // The landing field
         for (int p = 0; p <= m_size; ++p)
         {
             m_pads.push_back(kPad + glm::vec4(102.0f * static_cast<float>(p), 0.0f, 102.0f * static_cast<float>(p), 0.0f));
@@ -254,7 +238,7 @@ public:
         {
             Fill(placed);
         }
-        // After the buildings: the lamp posts stand clear of their doors.
+        // After the buildings
         Streets();
         CrossStreets();
         Alleys();
@@ -263,8 +247,7 @@ public:
         Fence();
         Outskirts();
         Details();
-        // As many lamps as there are fittings for (ShipMap's), every one with its head -- and of those only as many work as its
-        // owner keeps working; the rest are dark heads. Nobody there: its lit signs dark too.
+        // As many lamps as there are fittings for (ShipMap's)
         if (m_out.lamps.size() > kMaxLamps)
         {
             m_out.lamps.resize(kMaxLamps);
@@ -289,14 +272,13 @@ public:
     }
 
 private:
-    // --- What goes where -------------------------------------------------------------------------------------------------
 
-    // The west-most road's west edge: where the cross streets reach to.
+    // The west-most road's west edge
     float WestRoad() const { return m_streets.back().roadWest; }
 
     void PlanLots()
     {
-        // The operations block across the first street from the stair, the crossing at its door.
+        // The operations block across the first street from the stair
         const Street& first = m_streets.front();
         const float mainLength = std::round(m_random.Range(30.0f, 44.0f));
         const float before = std::round(m_random.Range(11.0f, mainLength - 11.0f));
@@ -305,7 +287,7 @@ private:
         Placed main{Lot{{first.facade, mainFrom}, 0, mainLength, std::min(std::round(m_random.Range(22.0f, 32.0f)), deepest)}, Use::Operations,
                     m_style.operations, before, true};
         m_lots.push_back(main);
-        // Along each street, both ways from it on the first, with alleys between, as far as the street runs.
+        // Along each street, both ways from it on the first, with alleys between
         for (size_t i = 0; i < m_streets.size(); ++i)
         {
             const Street& street = m_streets[i];
@@ -336,7 +318,7 @@ private:
                 at += length + m_random.Range(5.0f, 10.0f);
             }
         }
-        // And the cross streets': facing them from beyond, as far to starboard as the way the ship comes in allows.
+        // The cross streets'
         for (const bool north : {true, false})
         {
             const float front = north ? m_streetNorth - kCrossRoad - kCrossPavement : m_streetSouth + kCrossRoad + kCrossPavement;
@@ -348,7 +330,7 @@ private:
                 at += length + m_random.Range(6.0f, 12.0f);
             }
         }
-        // To starboard, across the field from the street: hangars, their doors onto the apron, with a fuel farm or a yard between.
+        // To starboard, across the field from the street
         for (float at = kStarboardFrom; kStarboardTo - at >= 30.0f;)
         {
             const float length = std::min(std::round(m_random.Range(44.0f, 64.0f)), kStarboardTo - at);
@@ -357,7 +339,7 @@ private:
             Add({{m_field.z, at}, 1, length, std::round(m_random.Range(42.0f, 60.0f))}, use);
             at += length + m_random.Range(6.0f, 12.0f);
         }
-        // Ahead, off to starboard (clear of the way in), and behind.
+        // Ahead, off to starboard, and behind
         {
             const float roll = m_random.Unit();
             const Use use = roll < 0.35f ? Use::Containers : roll < 0.55f ? Use::Tanks : roll < 0.7f ? Use::Block : roll < 0.85f ? Use::Shed : Use::Open;
@@ -368,7 +350,7 @@ private:
             const float roll = m_random.Unit();
             const Use use = roll < 0.25f ? Use::Block : roll < 0.45f ? Use::Habitat : roll < 0.6f ? Use::Tanks : roll < 0.8f ? (m_comms ? Use::Containers : Use::Comms)
                                                                                                                               : Use::Open;
-            // (Behind a service road across the back of the apron, where cargo is staged.)
+            // Behind a service road across the back of the apron
             Add({{kBehindFrom, kField.w + 6.0f}, 3, kBehindTo - kBehindFrom, std::round(m_random.Range(24.0f, 38.0f))}, use);
         }
         m_sternWall = m_style.standard || m_random.Chance(0.5f);
@@ -376,7 +358,7 @@ private:
 
     void AlongStreet(const Lot& lot)
     {
-        // As often as its owner has each kind (OutpostStyle::uses), or a mix of everything.
+        // As often as its owner has each kind (OutpostStyle::uses)
         static const std::pair<const char*, Use> kinds[] = {{"block", Use::Block},           {"shed", Use::Shed},   {"habitat", Use::Habitat},
                                                             {"tanks", Use::Tanks},           {"containers", Use::Containers},
                                                             {"comms", Use::Comms},           {"open", Use::Open}};
@@ -405,7 +387,7 @@ private:
 
     void Add(const Lot& lot, Use use, bool street = false)
     {
-        // One mast to an outpost, and one of each name.
+        // One mast to an outpost, and one of each name
         if (use == Use::Comms && (m_comms || lot.length < 20.0f || lot.depth < 14.0f))
         {
             use = Use::Block;
@@ -421,7 +403,6 @@ private:
 
     std::string Label(Use use)
     {
-        // What its owner calls each kind of building, one of each name to an outpost.
         const auto pick = [this](const std::vector<std::string>& names) -> std::string
         {
             if (names.empty())
@@ -452,8 +433,6 @@ private:
         }
     }
 
-    // Whether a unit on a roof (u0, v0, u1, v1) would stand into one already there (with a hand's breadth between); if not,
-    // it is there now.
     static bool RoofTaken(std::vector<glm::vec4>& units, const glm::vec4& unit)
     {
         for (const glm::vec4& other : units)
@@ -467,16 +446,13 @@ private:
         return false;
     }
 
-    // Whether a place (x, z) is within `reach` of where a cinematic stands a camera.
     static bool NearCamera(float x, float z, float reach)
     {
         return std::any_of(std::begin(kCameras), std::end(kCameras), [&](const glm::vec2& camera) { return glm::distance(camera, glm::vec2(x, z)) < reach; });
     }
 
-    // --- The ground: what is poured, and the levelled ground round it ---------------------------------------------------
+    // The ground
 
-    // Poured flat into the levelled ground (from it up to the concrete's top, or higher), never over anything poured before it:
-    // the pad, then the roads, the pavements, the alleys, the apron, the yards under the buildings -- so no two share a face.
     void Pour(const char* stem, const glm::vec4& rect, float top, const glm::vec3& colour, float rough, bool squares = false)
     {
         for (const glm::vec4& piece : SubtractRects(rect, m_poured))
@@ -486,7 +462,7 @@ private:
                 m_solid.Box(stem, {piece.x, kG, piece.y}, {piece.z, top, piece.w}, colour, rough);
                 continue;
             }
-            // In twenty-metre squares, a shade apart, as concrete is poured.
+            // In twenty-metre squares, a shade apart, as concrete is poured
             for (float x = std::floor(piece.x / 20.0f) * 20.0f; x < piece.z - 0.01f; x += 20.0f)
             {
                 for (float z = std::floor(piece.y / 20.0f) * 20.0f; z < piece.w - 0.01f; z += 20.0f)
@@ -503,7 +479,7 @@ private:
         }
         m_poured.push_back(rect);
     }
-    // A number from 0 to 1 for a place, the same every time.
+    // A number from 0 to 1 for a place, the same every time
     float Hash(float x, float z) const
     {
         uint32_t h = static_cast<uint32_t>(static_cast<int32_t>(std::floor(x)) * 73856093) ^ static_cast<uint32_t>(static_cast<int32_t>(std::floor(z)) * 19349663) ^
@@ -516,8 +492,7 @@ private:
 
     void Ground()
     {
-        // The pads, each in four, their seams down the middle (under the ship, where nothing of the ship's own lies on them);
-        // darker than the apron.
+        // The pads, each in four, their seams down the middle
         for (const glm::vec4& pad : m_pads)
         {
             const float cx = (pad.x + pad.z) * 0.5f;
@@ -529,7 +504,7 @@ private:
                 }
             }
         }
-        // The roads and their pavements, the cross streets and theirs, the alleys behind the rows.
+        // The roads and their pavements, the cross streets and theirs
         for (size_t i = 0; i < m_streets.size(); ++i)
         {
             const Street& street = m_streets[i];
@@ -555,20 +530,20 @@ private:
         {
             Pour("alley", {m_streets[i + 1].pavementEast, m_streetNorth, m_streets[i].facade - kRowDeepest, m_streetSouth}, kS, m_concrete * 0.8f, 0.9f, true);
         }
-        // The apron round the pad, out to the street's pavement.
+        // The apron round the pad, out to the street's pavement
         Pour("apron", m_field, kS, m_concrete, 0.9f, true);
-        // The lanes out along the road in to the buildings there.
+        // The lanes out along the road in to the buildings there
         for (const glm::vec4& lane : m_lanes)
         {
             Pour("lane", lane, kS, m_concrete * 0.8f, 0.9f, true);
         }
-        // And the yards under the buildings: the lot and a little round it, poured to the concrete's top.
+        // The yards under the buildings
         for (const Placed& placed : m_lots)
         {
             Pour("yard", placed.lot.Rect(placed.street ? 0.0f : 6.0f), kS, m_concrete * 0.94f, 0.9f, true);
         }
 
-        // How far the outpost reaches: everything poured, and the cinematics' cameras' places.
+        // How far the outpost reaches
         glm::vec2 lo{1.0e9f};
         glm::vec2 hi{-1.0e9f};
         for (const glm::vec4& rect : m_poured)
@@ -583,7 +558,6 @@ private:
         }
         m_lo = glm::floor(lo / 10.0f) * 10.0f - glm::vec2(10.0f);
         m_hi = glm::ceil(hi / 10.0f) * 10.0f + glm::vec2(10.0f);
-        // (The world's own ground round it is made by the game, as a site's is: SiteMap::BuildFrom, levelled under all of it.)
         m_out.slab = {m_lo.x, m_lo.y, m_hi.x, m_hi.y};
         m_out.levelled = m_poured;
     }
@@ -593,7 +567,7 @@ private:
         const float s = kS;
         const float paint = s + kPaint;
         const glm::vec3 hazard = m_scheme.warning;
-        // A guide line out ahead of the ship's pad across the apron, the way it comes in.
+        // A guide line out ahead of the ship's pad across the apron
         for (float z = kField.y + 1.0f; z < kPad.y - 1.2f; z += 6.0f)
         {
             m_dress.Box("pad_line", {-0.2f, s, z}, {0.2f, paint, std::min(z + 3.0f, kPad.y - 1.2f)}, kWhitePaint * 0.9f, 0.7f);
@@ -602,8 +576,6 @@ private:
         {
             const glm::vec4 pad = m_pads[p];
             const float cx = (pad.x + pad.z) * 0.5f;
-            // A hazard border round each pad, its sides whole and its ends between them; a box at each corner of where a ship
-            // of this one's size stands, and the pad's number ahead of it.
             m_dress.Box("pad_edge", {pad.x + 0.5f, s, pad.y + 0.5f}, {pad.x + 1.4f, paint, pad.w - 0.5f}, hazard, 0.7f);
             m_dress.Box("pad_edge", {pad.z - 1.4f, s, pad.y + 0.5f}, {pad.z - 0.5f, paint, pad.w - 0.5f}, hazard, 0.7f);
             m_dress.Box("pad_edge", {pad.x + 1.4f, s, pad.y + 0.5f}, {pad.z - 1.4f, paint, pad.y + 1.4f}, hazard, 0.7f);
@@ -612,7 +584,7 @@ private:
             {
                 for (const float sz : {-1.0f, 1.0f})
                 {
-                    // An L at each corner: along x and along z from the corner.
+                    // An L at each corner
                     const glm::vec2 corner{cx + sx * 24.0f, sz < 0.0f ? -44.0f : 40.0f};
                     const float ax = corner.x - sx * 5.0f;
                     const float az = corner.y - sz * 5.0f;
@@ -626,7 +598,7 @@ private:
             m_padNumber = p == 0 ? number : m_padNumber;
             m_out.signs.push_back({p == 0 ? std::string("bay_number") : "bay_number_" + std::to_string(p), {"0" + std::to_string(number)},
                                    {cx, s + kPaint + 0.01f, -54.0f}, 180.0f, 12.0f, 7.5f, Sign::Style::Floor});
-            // Lights sunk round its edge, blue, a few metres apart, out on the apron; nobody there, dead.
+            // Lights sunk round its edge, blue, a few metres apart, out on the apron
             for (float z = pad.y + 4.0f; z < pad.w - 2.0f; z += 8.0f)
             {
                 for (const float x : {pad.x - 0.6f, pad.z + 0.6f})
@@ -641,8 +613,7 @@ private:
                     m_dress.Box("fx_pad_lamp", {x - 0.2f, s, z - 0.2f}, {x + 0.2f, s + 0.1f, z + 0.2f}, Glass(kEdgeLight), 0.3f, 0.0f, Glow(3.0f));
                 }
             }
-            // Floodlight masts along both sides on the apron, each with a crossbar and lamps on it aimed in across the pad (the
-            // ship's two each, the others' one).
+            // Floodlight masts along both sides on the apron
             for (const float x : {pad.x - 4.0f, pad.z + 4.0f})
             {
                 for (const float z : {-46.0f, 6.0f, 50.0f})
@@ -659,11 +630,11 @@ private:
                     }
                 }
             }
-            // On some of the others, a craft standing: a shuttle set down there, its ramp up.
+            // On some of the others, a craft standing
             static const std::shared_ptr<ModelAsset> model = Vehicles::Load("shuttle");
             if (p > 0 && model != nullptr && m_random.Chance(m_style.abandoned ? 0.3f : 0.6f))
             {
-                // Held as it is flying, its ramp up.
+                // Held as it is flying, its ramp up
                 static const ModelAsset shuttle = Vehicles::Posed(*model, "ramp_closed", 0.0f);
                 const glm::vec3 at{cx + m_random.Range(-10.0f, 10.0f), s, m_random.Range(-20.0f, 20.0f)};
                 glm::vec3 low{1.0e9f};
@@ -672,7 +643,7 @@ private:
                 {
                     if (part.name.rfind("supply_", 0) == 0 || part.name.rfind("fx_supply_", 0) == 0)
                     {
-                        continue; // (only the crew's own has a locker)
+                        continue; // Only the crew's own has a locker
                     }
                     if (part.shape == PartShape::Mesh)
                     {
@@ -687,10 +658,9 @@ private:
                 m_solid.Box("solid_parked", at + glm::vec3(low.x, std::max(low.y, 0.0f), low.z), at + high, kSteelDark);
             }
         }
-        // The ground supply the ship is plugged into, beside where its stair comes down, and its cable across to the ship.
         KestrelStation::Supply(m_solid);
         m_dress.Box("bay_cable", {-10.8f, s + 0.02f, 3.6f}, {-5.6f, s + 0.12f, 3.75f}, kSteelDark, 0.7f, 0.2f);
-        // A blast wall behind the ship's pad, as CIRRA's outposts have it, buttressed, the mark on it; out on the apron's back edge.
+        // A blast wall behind the ship's pad, as CIRRA's outposts have it
         if (m_sternWall)
         {
             const float high = std::round(m_random.Range(6.0f, 8.0f));
@@ -704,15 +674,15 @@ private:
             }
             if (m_style.mark)
             {
-                // In the gap between the two buttresses nearest the middle.
+                // In the gap between the two buttresses nearest the middle
                 m_out.signs.push_back({"bay_logo", {}, {4.0f, s + high - 2.6f, z0 - 0.7f}, 180.0f, 6.0f, 1.5f, Sign::Style::Logo});
             }
         }
     }
 
-    // --- The streets -------------------------------------------------------------------------------------------------------
+    // The streets
 
-    // A lamp post, its arm out over the road: not where a cinematic stands a camera.
+    // A lamp post, its arm out over the road
     void StreetLamp(const glm::vec3& foot, const glm::vec3& reach)
     {
         if (NearCamera(foot.x, foot.z, 4.0f))
@@ -734,7 +704,6 @@ private:
         {
             const Street& street = m_streets[i];
             const float middle = (street.roadWest + street.roadEast) * 0.5f;
-            // The first street's crossing from the field to the operations block's door, striped; its lines broken for it.
             const bool crossing = i == 0;
             const auto onCrossing = [&](float z0, float z1) { return crossing && z1 > KestrelStation::kCrossFrom - 1.0f && z0 < KestrelStation::kCrossTo + 1.0f; };
             for (float z = m_streetNorth + 2.0f; z < m_streetSouth - 3.0f; z += 8.0f)
@@ -763,8 +732,7 @@ private:
                     m_dress.Box("crossing", {x, s, KestrelStation::kCrossFrom}, {x + 0.55f, paint, KestrelStation::kCrossTo}, kWhitePaint, 0.7f);
                 }
             }
-            // Lamp posts along both pavements, their arms out over the road, staggered -- not on the crossing, nor in front of a
-            // door.
+            // Lamp posts along both pavements, their arms out over the road, staggered
             const auto byDoor = [&](float z)
             {
                 return std::any_of(street.doors.begin(), street.doors.end(), [z](float door) { return std::abs(door - z) < 5.0f; }) ||
@@ -786,7 +754,7 @@ private:
         }
     }
 
-    // A cross street's lines and lamps (its road and pavement are poured: Ground).
+    // A cross street's lines and lamps
     void CrossStreets()
     {
         const float s = kS;
@@ -811,8 +779,7 @@ private:
 
     void Alleys()
     {
-        // Behind each row but the last: bins, pallets, a container or two, pipes along the backs -- what a street keeps out of
-        // sight.
+        // Behind each row but the last
         const float s = kS;
         for (size_t i = 0; i + 1 < m_streets.size(); ++i)
         {
@@ -848,10 +815,9 @@ private:
         }
     }
 
-    // --- Out on the land round it --------------------------------------------------------------------------------------------
+    // Out on the land round it
 
-    // Something standing out on the land: its parts made about its foot (up from the ground) by `make`, stood where the ground is
-    // there (SiteMap), on the lowest of it within `reach`.
+    // Something standing out on the land
     template <typename Make> void Stand(const glm::vec2& at, float reach, Make make)
     {
         ModelAsset solid;
@@ -867,7 +833,7 @@ private:
         m_out.outlying.push_back(std::move(piece));
         m_standing.emplace_back(at.x, at.y, reach);
     }
-    // How far a place is from the road in, beyond its half width.
+    // How far a place is from the road in, beyond its half width
     float FromRoad(const glm::vec2& at) const
     {
         float nearest = 1.0e9f;
@@ -882,8 +848,7 @@ private:
         }
         return nearest;
     }
-    // Whether a place out on the land is clear for something so wide: of the town, its yards and its fence, of the road, of the
-    // way the ship comes in, of what already stands out there -- and on the land the outpost's ground is made over.
+    // Whether a place out on the land is clear for something so wide
     bool ClearOut(const glm::vec2& at, float reach) const
     {
         for (const glm::vec4& rect : m_poured)
@@ -910,7 +875,7 @@ private:
         return std::none_of(m_standing.begin(), m_standing.end(),
                             [&](const glm::vec3& other) { return glm::distance(glm::vec2(other.x, other.y), at) < other.z + reach + 3.0f; });
     }
-    // A clear place out on the land, so far out from the town at most, somewhere round it; false when none was found.
+    // A clear place out on the land
     bool FindOut(float reach, glm::vec2& at)
     {
         const glm::vec2 middle = (m_lo + m_hi) * 0.5f;
@@ -931,8 +896,7 @@ private:
 
     void PlanRoad()
     {
-        // The road in: on from the west end of a cross street, out across the land, wandering a little, gravel graded into the
-        // ground (SiteTerrain), two hundred metres and more of it.
+        // The road in
         const bool north = m_random.Chance(0.5f);
         SitePlan::Road road;
         road.width = 8.0f;
@@ -952,10 +916,9 @@ private:
 
     void Clusters()
     {
-        // Out along the road in, a few buildings on yards of their own off it -- quarters, a works yard, somebody's science --
-        // so the outpost is not all one block: a lane in from the road, the buildings either side of it facing onto it.
+        // Out along the road in, a few buildings on yards of their own off it
         const SitePlan::Road& road = m_out.roads.front();
-        // (Where the town and its field are, and the way the ship comes in: none of it.)
+        // Where the town and its field are, and the way the ship comes in
         glm::vec4 town{m_field.x, m_field.y, m_field.z, m_field.w};
         for (const Placed& placed : m_lots)
         {
@@ -970,7 +933,7 @@ private:
         {
             for (int tries = 0; tries < 30; ++tries)
             {
-                // A place along the road some way out, to one side of it.
+                // A place along the road some way out, to one side of it
                 const size_t k = static_cast<size_t>(m_random.Int(3, std::max(3, static_cast<int>(road.line.size()) - 3)));
                 if (k + 1 >= road.line.size())
                 {
@@ -982,7 +945,7 @@ private:
                 const glm::vec2 out{-way.y * sideSign, way.x * sideSign};
                 const float wide = std::round(m_random.Range(46.0f, 64.0f));
                 const float deep = std::round(m_random.Range(40.0f, 56.0f));
-                // Its lane runs out from the road square to it -- along z for a road going along x, along x for one along z.
+                // Its lane runs out from the road square to it
                 const bool laneAlongZ = std::abs(out.y) > std::abs(out.x);
                 const glm::vec2 size = laneAlongZ ? glm::vec2(wide, deep) : glm::vec2(deep, wide);
                 const glm::vec2 outAxis = laneAlongZ ? glm::vec2(0.0f, out.y > 0.0f ? 1.0f : -1.0f) : glm::vec2(out.x > 0.0f ? 1.0f : -1.0f, 0.0f);
@@ -991,7 +954,7 @@ private:
                 const auto overlaps = [&](const glm::vec4& other, float grow)
                 { return rect.x < other.z + grow && rect.z > other.x - grow && rect.y < other.w + grow && rect.w > other.y - grow; };
                 bool fits = !overlaps(town, 30.0f) && std::none_of(made.begin(), made.end(), [&](const glm::vec4& other) { return overlaps(other, 25.0f); });
-                // (Not in the way the ship comes in; clear of the road everywhere but where its lane meets it.)
+                // Not in the way the ship comes in
                 fits = fits && !(rect.z > -100.0f && rect.x < 100.0f && rect.y < 0.0f);
                 for (const glm::vec2 corner : {glm::vec2(rect.x, rect.y), glm::vec2(rect.z, rect.y), glm::vec2(rect.x, rect.w), glm::vec2(rect.z, rect.w), centre})
                 {
@@ -1002,14 +965,13 @@ private:
                     continue;
                 }
                 made.push_back(rect);
-                // The lane, poured, from the road's side to the far end; the buildings either side of it, fronting it.
+                // The lane, poured, from the road's side to the far end
                 const float lane = 12.0f;
                 const float laneFrom = laneAlongZ ? (outAxis.y > 0.0f ? rect.y : rect.w) : (outAxis.x > 0.0f ? rect.x : rect.z);
                 const float laneTo = laneAlongZ ? (outAxis.y > 0.0f ? rect.w : rect.y) : (outAxis.x > 0.0f ? rect.z : rect.x);
                 const float mid = laneAlongZ ? centre.x : centre.y;
                 m_lanes.push_back(laneAlongZ ? glm::vec4(mid - lane * 0.5f, std::min(laneFrom, laneTo), mid + lane * 0.5f, std::max(laneFrom, laneTo))
                                              : glm::vec4(std::min(laneFrom, laneTo), mid - lane * 0.5f, std::max(laneFrom, laneTo), mid + lane * 0.5f));
-                // What it is: quarters, works, or a station of some kind.
                 const float theme = m_random.Unit();
                 const auto pick = [&]()
                 {
@@ -1027,8 +989,7 @@ private:
                     {
                         const float length = std::min(std::round(m_random.Range(16.0f, 26.0f)), along1 - at);
                         const float front = mid + side * lane * 0.5f;
-                        // Fronting the lane: along z it faces +x from its west side (0) or -x from its east (1); along x, +z from
-                        // its north side (2) or -z from its south (3).
+                        // Fronting the lane
                         const int facing = laneAlongZ ? (side < 0.0f ? 0 : 1) : (side < 0.0f ? 2 : 3);
                         const glm::vec2 origin = laneAlongZ ? glm::vec2(front, at) : glm::vec2(at, front);
                         Add({origin, facing, length, std::round(std::min(m_random.Range(14.0f, 24.0f), sideDepth))}, pick());
@@ -1042,7 +1003,7 @@ private:
 
     void Outskirts()
     {
-        // Lamps along the first of the road in (PlanRoad), on alternate sides.
+        // Lamps along the first of the road in (PlanRoad), on alternate sides
         {
             const SitePlan::Road& road = m_out.roads.front();
             float along = 0.0f;
@@ -1070,8 +1031,7 @@ private:
             }
         }
 
-        // The approach lights: a line of them on short posts out ahead of the pad along the way the ship comes in, a bar of them
-        // across it every so often.
+        // The approach lights
         for (float z = kField.y - 14.0f; z > -260.0f; z -= 15.0f)
         {
             const bool bar = static_cast<int>((kField.y - 14.0f - z) / 15.0f) % 4 == 3;
@@ -1094,7 +1054,7 @@ private:
                   });
         }
 
-        // A water tower by the road where it leaves the town.
+        // A water tower by the road where it leaves the town
         {
             const SitePlan::Road& road = m_out.roads.front();
             const glm::vec2 a = road.line[std::min<size_t>(2, road.line.size() - 1)];
@@ -1128,7 +1088,7 @@ private:
             }
         }
 
-        // A radar on a lattice tower out on the land, its hut at its foot.
+        // A radar on a lattice tower out on the land, its hut at its foot
         if (glm::vec2 at; FindOut(6.0f, at))
         {
             const float high = std::round(m_random.Range(20.0f, 30.0f));
@@ -1157,7 +1117,7 @@ private:
                   });
         }
 
-        // A field of solar panels in rows, each on its legs, tipped to the sky.
+        // A field of solar panels in rows, each on its legs, tipped to the sky
         if (glm::vec2 at; FindOut(22.0f, at))
         {
             m_standing.emplace_back(at.x, at.y, 22.0f);
@@ -1189,7 +1149,7 @@ private:
             }
         }
 
-        // Wind turbines out on the land, one to three (where nobody keeps them, one with a blade gone).
+        // Wind turbines out on the land, one to three
         for (int t = 0; t < m_random.Int(1, 3); ++t)
         {
             glm::vec2 at;
@@ -1226,9 +1186,7 @@ private:
         {
             return;
         }
-        // Round the field's far sides -- ahead, to starboard past the hangars, behind -- a wire fence on posts: posts every few
-        // metres, a rail at the top, the middle and the foot, wire over the top. (Not along the street: the town is the field's
-        // other side.) On the levelled ground, out past the yards.
+        // Round the field's far sides
         glm::vec4 field = m_field;
         for (const Placed& placed : m_lots)
         {
@@ -1254,11 +1212,11 @@ private:
                 const float t1 = std::min(t + 3.0f, length);
                 if (t1 - t < 0.5f)
                 {
-                    break; // (the last scrap of a run: its post is the next run's)
+                    break; // The last scrap of a run
                 }
                 const glm::vec2 p = a + along * t;
                 const glm::vec2 q = a + along * t1;
-                // (Not over anything poured: a road out through it is a gap in it.)
+                // Not over anything poured
                 const auto poured = [&](const glm::vec2& at)
                 {
                     return std::any_of(m_poured.begin(), m_poured.end(), [&](const glm::vec4& r)
@@ -1278,25 +1236,24 @@ private:
                 }
             }
         };
-        // Ahead, to starboard of the way in and to port of it; to starboard; behind.
+        // Ahead, to starboard of the way in and to port of it
         run({-30.0f, field.y}, {kField.x + 1.5f, field.y});
         run({field.z, field.y}, {30.0f, field.y});
-        run({field.z, field.y + 3.0f}, {field.z, field.w}); // (its corner post is the one ahead's)
+        run({field.z, field.y + 3.0f}, {field.z, field.w}); // Its corner post is the one ahead's
         run({kField.x + 1.5f, field.w}, {field.z, field.w});
     }
 
-    // --- What is about: vehicles, pallets, barrels, bins ------------------------------------------------------------------
+    // What is about
 
     enum class Vehicle : uint8_t
     {
         Truck,   // a cab and a box behind it, three axles
-        Loader,  // a forklift: a small body, a mast and forks ahead
-        Crawler, // on tracks: a body over two long tracks, a cab on it
-        Tanker,  // a fuel bowser: a cab and a tank lying along behind it
-        Tug,     // low and wide, a towbar ahead and a cab at the back
+        Loader,  // a forklift
+        Crawler,
+        Tanker,  // a fuel bowser
+        Tug,
     };
-    // A vehicle standing at `at` (on the ground), nose along `forward` (one of the four ways), in this colour; rusted and with
-    // a wheel off if nobody keeps it.
+    // A vehicle standing at `at` (on the ground), nose along `forward`
     void Park(Vehicle kind, const glm::vec3& at, const glm::vec3& forward, const glm::vec3& colour)
     {
         const glm::vec3 f = glm::normalize(forward);
@@ -1311,7 +1268,7 @@ private:
             const glm::vec3 d = place(hi);
             return b.Box(stem, glm::min(a, d), glm::max(a, d), c, rough, metal, glow);
         };
-        // Its axle across it: along x for a vehicle going along z, along z for one going along x.
+        // Its axle across it
         const glm::vec3 axle = alongX ? glm::vec3(90.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 90.0f);
         const auto wheel = [&](float x, float z, float diameter, float wide)
         {
@@ -1379,7 +1336,7 @@ private:
             box(m_solid, "truck_chassis", {-1.05f, 0.55f, -4.4f}, {1.05f, 1.05f, 4.0f}, kSteelDark, 0.6f, 0.6f);
             box(m_solid, "truck_cab", {-1.2f, 1.0f, 2.0f}, {1.2f, 3.4f, 4.2f}, m_scheme.warning, 0.6f, 0.3f);
             box(m_dress, "truck_screen", {-1.05f, 2.3f, 4.2f}, {1.05f, 3.2f, 4.26f}, glass, 0.15f, 0.3f);
-            // The tank lying along behind the cab, a walkway along its top, its hose reel at the back.
+            // The tank lying along behind the cab, a walkway along its top
             const glm::vec3 along = alongX ? glm::vec3(0.0f, 0.0f, 90.0f) : glm::vec3(90.0f, 0.0f, 0.0f);
             m_solid.Cylinder("tanker_tank", place({0.0f, 2.25f, -1.3f}), 2.3f, 5.8f, along, paint, 0.4f, 0.4f);
             box(m_dress, "tanker_walk", {-0.4f, 3.38f, -4.0f}, {0.4f, 3.46f, 1.4f}, kSteelDark, 0.5f, 0.6f);
@@ -1412,16 +1369,16 @@ private:
         }
         }
     }
-    // What a vehicle at the outpost is painted.
+    // What a vehicle at the outpost is painted
     glm::vec3 VehicleColour()
     {
         static const glm::vec3 kVehiclePaint[] = {{0.80f, 0.62f, 0.12f}, {0.86f, 0.42f, 0.12f}, {0.78f, 0.78f, 0.74f}, {0.30f, 0.36f, 0.42f}, {0.55f, 0.18f, 0.12f}};
         return m_random.Chance(0.4f) ? m_scheme.warning : kVehiclePaint[m_random.Int(0, static_cast<int>(std::size(kVehiclePaint)) - 1)];
     }
-    // A stack of pallets, each with a load on it.
+    // A stack of pallets, each with a load on it
     void Pallets(const glm::vec3& at, int high)
     {
-        // Each a pallet of strapped cartons (Cargo), one on another; solid as the stack.
+        // Each a pallet of strapped cartons (Cargo), one on another
         const float load = 0.95f;
         const float each = 0.144f + load + 0.006f;
         for (int i = 0; i < high; ++i)
@@ -1431,7 +1388,7 @@ private:
         }
         m_solid.Box("solid_pallets", at + glm::vec3(-0.6f, 0.0f, -0.5f), at + glm::vec3(0.6f, each * static_cast<float>(high), 0.5f), kSteelDark);
     }
-    // Drums standing together (Cargo), each solid as itself.
+    // Drums standing together (Cargo), each solid as itself
     void Barrels(const glm::vec3& at, int count)
     {
         const glm::vec3 colour = m_random.Chance(0.5f) ? m_scheme.warning * 0.9f : glm::vec3(0.18f, 0.28f, 0.4f);
@@ -1443,8 +1400,7 @@ private:
             m_solid.Cylinder("solid_barrel", c + glm::vec3(0.0f, 0.44f, 0.0f), 0.6f, 0.88f, glm::vec3(0.0f), colour, 0.6f, 0.4f);
         }
     }
-    // A freight container (Cargo) filling the box lo..hi, its length along the box's longer side and its doors either end:
-    // drawn as one, solid as the box.
+    // A freight container (Cargo) filling the box lo..hi
     void Container(const glm::vec3& lo, const glm::vec3& hi, const glm::vec3& colour)
     {
         const glm::vec3 size = hi - lo;
@@ -1454,15 +1410,13 @@ private:
                      "container_");
         m_solid.Box("solid_container", lo, hi, colour);
     }
-    // A wheeled bin, its lid shut.
+    // A wheeled bin, its lid shut
     void Bin(const glm::vec3& at)
     {
         const glm::vec3 colour = m_random.Chance(0.5f) ? glm::vec3(0.16f, 0.3f, 0.2f) : m_scheme.trim * 1.4f;
         m_solid.Box("bin", at + glm::vec3(-0.9f, 0.15f, -0.65f), at + glm::vec3(0.9f, 1.35f, 0.65f), colour, 0.7f, 0.3f);
         m_dress.Box("bin_lid", at + glm::vec3(-0.95f, 1.35f, -0.7f), at + glm::vec3(0.95f, 1.42f, 0.7f), colour * 0.8f, 0.7f, 0.3f);
     }
-    // A red light high on something tall, as anything tall at a landing field has: its housing here, and the light itself, which
-    // flashes, for ShipMap to put in it -- if anybody keeps it lit.
     void Beacon(const glm::vec3& at)
     {
         m_dress.Box("beacon_housing", at - glm::vec3(0.22f, 0.0f, 0.22f), at + glm::vec3(0.22f, 0.12f, 0.22f), kSteelDark, 0.5f, 0.6f);
@@ -1475,10 +1429,8 @@ private:
 
     void Parked()
     {
-        // Along the kerbs of the streets, nose the way the traffic goes on that side: not on the crossing, nor by a door, nor
-        // where a cinematic stands a camera.
         const int kerbs = m_style.abandoned ? m_random.Int(1, 3) : m_random.Int(3, 6) + 2 * m_size;
-        // Where each lane already has one: never two in the same place.
+        // Where each lane already has one
         std::vector<glm::vec2> taken;
         for (int i = 0; i < kerbs; ++i)
         {
@@ -1501,12 +1453,10 @@ private:
     void Details()
     {
         const float s = kS;
-        // A windsock on the apron's far corner, ahead and to starboard, where the ship coming in sees it (the game turns it with
-        // the wind: SiteMap).
+        // A windsock on the apron's far corner, ahead and to starboard
         m_out.windsock = {m_field.z - 3.0f, kG, m_field.y + 3.0f};
-        std::vector<glm::vec3> stains; // each (x, how far it reaches, z)
-        // Oil where ships have stood and been serviced, on the pads -- dark, soaked in, each its own shape (turned: none of them
-        // lies square on another).
+        std::vector<glm::vec3> stains;
+        // Oil where ships have stood and been serviced, on the pads
         for (size_t p = 0; p < m_pads.size(); ++p)
         {
             const float cx = (m_pads[p].x + m_pads[p].z) * 0.5f;
@@ -1515,7 +1465,7 @@ private:
                 const glm::vec3 at{cx + m_random.Range(-18.0f, 18.0f), s + 0.004f, m_random.Range(-36.0f, 34.0f)};
                 const glm::vec3 size{m_random.Range(1.2f, 4.5f), 0.006f, m_random.Range(0.8f, 3.0f)};
                 const glm::vec3 oil = m_random.Chance(0.5f) ? glm::vec3(0.06f, 0.055f, 0.05f) : glm::vec3(0.1f, 0.08f, 0.06f);
-                // (Apart from one another: two lying on each other would flicker.)
+                // Apart from one another
                 if (std::any_of(stains.begin(), stains.end(), [&](const glm::vec3& other) { return glm::distance(glm::vec2(other.x, other.z), glm::vec2(at.x, at.z)) < other.y + glm::length(glm::vec2(size.x, size.z)) * 0.5f; }))
                 {
                     continue;
@@ -1524,8 +1474,7 @@ private:
                 m_dress.Turned("oil_stain", at, size, m_random.Range(5.0f, 175.0f), oil, 0.0f, 0.25f, 0.1f);
             }
         }
-        // Pipes carried across the gaps between neighbouring buildings, high over the way between: what one building makes or
-        // needs, run to the next.
+        // Pipes carried across the gaps between neighbouring buildings
         const std::vector<Layout::Roof>& roofs = m_out.roofs;
         for (size_t a = 0; a < roofs.size(); ++a)
         {
@@ -1538,7 +1487,7 @@ private:
                 {
                     continue;
                 }
-                // Along z: b just past a's end, the two side by side along it.
+                // Along z: b just past a's end, the two side by side along it
                 const float lowX = std::max(ra.x, rb.x);
                 const float highX = std::min(ra.z, rb.z);
                 const float gapZ = rb.y - ra.w;
@@ -1549,7 +1498,7 @@ private:
                     m_dress.Cylinder("bridge_pipe", {x, y, (ra.w + rb.y) * 0.5f}, 0.5f, gapZ + 0.6f, {90.0f, 0.0f, 0.0f}, kSteel * 1.05f, 0.4f, 0.7f);
                     m_dress.Cylinder("bridge_pipe", {x + 0.8f, y + 0.15f, (ra.w + rb.y) * 0.5f}, 0.3f, gapZ + 0.6f, {90.0f, 0.0f, 0.0f}, kRust, 0.6f, 0.5f);
                 }
-                // And along x.
+                // Along x
                 const float lowZ = std::max(ra.y, rb.y);
                 const float highZ = std::min(ra.w, rb.w);
                 const float gapX = rb.x - ra.z;
@@ -1565,8 +1514,7 @@ private:
 
     void Service()
     {
-        // What looks after a ship on the field, parked out of its way on the apron: a fuel bowser by its starboard side, a tug,
-        // the ground power cart, a loader by the cargo staged behind it. Nobody there: one of them left, rusting.
+        // What looks after a ship on the field, parked out of its way on the apron
         struct Stand
         {
             Vehicle kind;
@@ -1587,7 +1535,7 @@ private:
             }
             Park(stand.kind, stand.at, stand.nose, stand.kind == Vehicle::Tanker ? kWhitePaint * 0.9f : m_scheme.warning);
         }
-        // Cargo staged behind the pad for the next ship, on pallets, and a stack of containers.
+        // Cargo staged behind the pad for the next ship, on pallets
         if (!m_style.abandoned)
         {
             for (int i = 0; i < m_random.Int(2, 5); ++i)
@@ -1602,7 +1550,7 @@ private:
         }
     }
 
-    // --- In a lot -----------------------------------------------------------------------------------------------------------
+    // In a lot
 
     ModelPart& Box(PartBuilder& b, const Lot& lot, const char* stem, const glm::vec3& lo, const glm::vec3& hi, const glm::vec3& colour, float rough = 0.8f,
                    float metal = 0.0f, float emissive = 0.0f)
@@ -1611,7 +1559,7 @@ private:
         const glm::vec3 c = lot.At(hi.x, hi.y, hi.z);
         return b.Box(stem, glm::min(a, c), glm::max(a, c), colour, rough, metal, emissive);
     }
-    // Steam off a roof unit now and then -- where somebody keeps the place running.
+    // Steam off a roof unit now and then
     void Plume(const glm::vec3& at, float strength)
     {
         if (!m_style.abandoned && m_random.Chance(0.3f))
@@ -1619,21 +1567,20 @@ private:
             m_out.plumes.push_back(glm::vec4(at, strength));
         }
     }
-    // A roof over part of a lot (u0, v0 to u1, v1), up to `top`: under it is indoors -- no weather falls there (Layout::roofs).
+    // A roof over part of a lot, up to `top`
     void Roof(const Lot& lot, float u0, float v0, float u1, float v1, float top)
     {
         const glm::vec3 a = lot.At(u0, 0.0f, v0);
         const glm::vec3 b = lot.At(u1, 0.0f, v1);
         m_out.roofs.push_back({{std::min(a.x, b.x), std::min(a.z, b.z), std::max(a.x, b.x), std::max(a.z, b.z)}, top});
     }
-    // A parapet round the top of a block (u0..u1 by v0..v1), standing proud of its walls by `over`.
+    // A parapet round the top of a block (u0..u1 by v0..v1)
     void Parapet(const Lot& lot, float u0, float u1, float v0, float v1, float top, const glm::vec3& colour)
     {
         const glm::vec3 a = lot.At(u0 - 0.15f, top - 0.1f, v0 - 0.15f);
         const glm::vec3 c = lot.At(u1 + 0.15f, top + 0.6f, v1 + 0.15f);
         m_solid.Parapet("building_parapet", glm::min(a, c), glm::max(a, c), 0.35f, colour * 0.82f);
     }
-    // A door onto the street, which its lamp posts keep clear of.
     void StreetDoor(const Lot& lot, float u)
     {
         for (Street& street : m_streets)
@@ -1644,7 +1591,7 @@ private:
             }
         }
     }
-    // A lamp over a door, out from the wall and down.
+    // A lamp over a door, out from the wall and down
     void DoorLamp(const Lot& lot, float u, float y, float v)
     {
         m_out.lamps.push_back({lot.At(u, y, v), glm::normalize(lot.Out() + glm::vec3(0.0f, -1.2f, 0.0f)), kSodium, 16.0f, 11.0f, 80.0f, 140.0f});
@@ -1658,8 +1605,7 @@ private:
         const float width = std::max(3.0f, 0.62f * static_cast<float>(label.size()) + 1.4f) * height / 0.8f;
         m_out.signs.push_back({"sign_" + std::to_string(m_out.signs.size()), {label}, lot.At(u, y, v), lot.Yaw(), width, height, Sign::Style::Lit});
     }
-    // Lit windows along the front, rows of them from `y0` up to below `top`, so wide and so far apart, leaving out what is between
-    // `skipFrom` and `skipTo` along the front on the rows below `skipBelow`.
+    // Lit windows along the front, rows of them from `y0` up to below `top`
     void Windows(const Lot& lot, float u0, float u1, float y0, float top, float wide, float apart, float skipFrom, float skipTo, float skipBelow)
     {
         for (float y = y0; y + 1.3f <= top; y += 3.6f)
@@ -1675,11 +1621,6 @@ private:
         }
     }
 
-    // A building on a lot to be gone into (Layout::Building), if it can be: as long and deep as whole cells of a facility's grid and its
-    // outer walls round them go, no more than the lot -- seven cells each way at the least -- and no more storeys than so small a
-    // building is planned with (three under nine cells across, four under ten); planned inside as a facility's building is, its way out
-    // on its front as near `door` as it can be. Where it comes, its length, depth and height and the door are as it was planned. Not one
-    // nobody keeps any more, at an outpost nobody does: shut up.
     bool Enterable(const Lot& lot, int storeys, const glm::vec3& colour, float& L, float& D, float& H, float& door)
     {
         constexpr float kCell = FacilityLayout::kCell;
@@ -1704,10 +1645,10 @@ private:
         options.minFloors = storeys;
         options.maxFloors = storeys;
         options.exits = 1;
-        // (Its front out of FacilityLayout's side facing the same way.)
+        // Its front out of FacilityLayout's side facing the same way
         options.exitSide = lot.facing == 0 ? 1 : lot.facing == 1 ? 0 : lot.facing == 2 ? 3 : 2;
         options.exitAlong = std::clamp(static_cast<int>(std::floor((door - kReach) / kCell)), 2, along - 3);
-        // (Its floor a few millimetres over the yard poured under it, not in one face with it: they flickered.)
+        // Its floor a few millimetres over the yard poured under it
         options.origin = {low.x + kReach, kS + 0.008f, low.z + kReach};
         const uint32_t seed = static_cast<uint32_t>(m_seed * 2654435761u) ^ (0xB111u + static_cast<uint32_t>(m_out.buildings.size()) * 0x9E37u);
         FacilityLayout layout = FacilityLayout::Generate(seed, options);
@@ -1715,8 +1656,6 @@ private:
         {
             return false;
         }
-        // Somewhere people work, every door to be gone through and nothing left in it to take; the outpost's colours outside, its
-        // parapet over it (FacilityLayout::Outside::standalone).
         for (FacilityLayout::Door& each : layout.doors)
         {
             each.locked = false;
@@ -1759,7 +1698,6 @@ private:
         float D = lot.depth;
         float H = std::round(m_random.Range(14.0f, 22.0f));
         float door = placed.door;
-        // To be gone into (Enterable), as a block is: as many storeys as it is high, near enough.
         const bool inside = Enterable(lot, std::clamp(static_cast<int>(std::round(H / FacilityLayout::kStorey)), 3, 5), m_scheme.panel * 0.9f, L, D, H, door);
         const float onRoof = inside ? 0.005f : -0.05f;
         StreetDoor(lot, door);
@@ -1769,7 +1707,7 @@ private:
         }
         Roof(lot, 0.0f, 0.0f, L, D, s + H);
         Parapet(lot, 0.0f, L, 0.0f, D, s + H + (inside ? 0.125f : 0.0f), m_scheme.panel * 0.9f);
-        // Its door and the canopy over it, on posts, lit underneath; what it is over the canopy, and its name high above.
+        // Its door and the canopy over it, on posts, lit underneath
         if (!inside)
         {
             Box(m_dress, lot, "fx_door", {door - 1.6f, s, -0.08f}, {door + 1.6f, s + 2.8f, 0.05f}, Glass(kWindow * 0.6f), 0.3f, 0.0f, Glow(0.8f));
@@ -1787,11 +1725,11 @@ private:
         }
         const float nameWidth = std::min(L - 2.0f, 14.0f);
         m_out.signs.push_back({"outpost_name", {}, lot.At(door, s + H - 1.9f, -0.12f), lot.Yaw(), nameWidth, 1.6f, Sign::Style::Painted});
-        // Windows in rows below the name, none where the door, the canopy and its sign are; a dark plinth along its foot.
+        // Windows in rows below the name, none where the door
         Windows(lot, 1.0f, L - 1.0f, s + 1.1f, s + H - 3.0f, 2.8f, 4.0f, door - 4.2f, door + 4.2f, s + 6.0f);
         Box(m_dress, lot, "ops_plinth", {0.05f, s, -0.12f}, {door - 3.4f, s + 0.8f, 0.05f}, m_scheme.trim, 0.9f);
         Box(m_dress, lot, "ops_plinth", {door + 3.4f, s, -0.12f}, {L - 0.05f, s + 0.8f, 0.05f}, m_scheme.trim, 0.9f);
-        // Plant on its roof, each unit its own place on it (not into another); a stack, perhaps a dish.
+        // Plant on its roof, each unit its own place on it (not into another)
         std::vector<glm::vec4> units;
         for (int i = 0; i < m_random.Int(2, 5); ++i)
         {
@@ -1809,12 +1747,12 @@ private:
         Beacon(lot.At(L - 2.5f, s + H + 7.0f, D - 2.5f));
         if (!m_style.abandoned)
         {
-            m_out.plumes.push_back(glm::vec4(lot.At(L - 2.5f, s + H + 7.0f, D - 2.5f), 0.0f)); // (smoke)
+            m_out.plumes.push_back(glm::vec4(lot.At(L - 2.5f, s + H + 7.0f, D - 2.5f), 0.0f));
         }
-        // An aerial or two on the roof.
+        // An aerial or two on the roof
         for (int i = 0; i < m_random.Int(1, 3); ++i)
         {
-            const glm::vec3 foot = lot.At(m_random.Range(2.0f, L - 2.0f), s + H - 0.03f, m_random.Range(D * 0.5f, D - 1.0f)); // (a little into the roof)
+            const glm::vec3 foot = lot.At(m_random.Range(2.0f, L - 2.0f), s + H - 0.03f, m_random.Range(D * 0.5f, D - 1.0f)); // A little into the roof
             const float tall = m_random.Range(3.0f, 7.0f);
             m_dress.Box("aerial", foot - glm::vec3(0.05f, 0.0f, 0.05f), foot + glm::vec3(0.05f, tall, 0.05f), kSteelDark, 0.5f, 0.7f);
         }
@@ -1830,15 +1768,14 @@ private:
         const float s = kS;
         float L = lot.length;
         float D = lot.depth;
-        // Two to five floors.
+        // Two to five floors
         const int storeys = m_random.Int(2, 5);
         float H = 3.6f * static_cast<float>(storeys) + 0.6f;
         const glm::vec3 colour = m_scheme.panel * m_random.Range(0.72f, 0.95f);
         float door = std::round(m_random.Range(3.0f, L - 3.0f));
-        // To be gone into, where it is big enough (Enterable): no box of its own here, its outside fitted to what is planned inside it
-        // and its parapet on that; its door that building's own.
+        // To be gone into, where it is big enough (Enterable)
         const bool inside = Enterable(lot, storeys, colour, L, D, H, door);
-        const float onRoof = inside ? 0.005f : -0.05f; // (what stands on its roof: on a building's, not into it)
+        const float onRoof = inside ? 0.005f : -0.05f; // What stands on its roof
         if (!inside)
         {
             Box(m_solid, lot, "building", {0.0f, s, 0.0f}, {L, s + H, D}, colour, 0.85f);
@@ -1854,20 +1791,20 @@ private:
         DoorLamp(lot, door, s + 3.0f, -0.6f);
         LitSign(lot, placed.label, door, s + 4.2f, -0.12f);
         Windows(lot, 1.0f, L - 1.0f, s + 1.1f, s + H - 0.8f, 2.4f, 3.6f, door - 4.0f, door + 4.0f, s + 6.0f);
-        // Something left out beside the door, now and then.
+        // Something left out beside the door, now and then
         if (m_random.Chance(0.55f))
         {
             const float u = door + (door > L * 0.5f ? -m_random.Range(3.4f, 5.0f) : m_random.Range(3.4f, 5.0f));
             if (u > 1.2f && u < L - 1.2f)
             {
                 const float roll = m_random.Unit();
-                // On the pavement where the lot fronts a street, on the slab where it does not.
+                // On the pavement where the lot fronts a street
                 const bool street = placed.street;
                 const glm::vec3 at = lot.At(u, street ? s + kKerb : s, -1.2f);
                 roll < 0.4f ? Pallets(at, m_random.Int(1, 2)) : roll < 0.75f ? Barrels(at, m_random.Int(2, 4)) : Bin(at);
             }
         }
-        // Something added on top, now and then.
+        // Something added on top, now and then
         if (H < 12.0f && L > 14.0f && D > 12.0f && m_random.Chance(0.5f))
         {
             const float u = m_random.Range(1.5f, L * 0.4f);
@@ -1900,8 +1837,7 @@ private:
         Box(m_solid, lot, "shed", {0.0f, s, 0.0f}, {L, s + H, D}, m_scheme.panel * 0.85f, 0.75f, 0.2f);
         Roof(lot, 0.0f, 0.0f, L, D, s + H);
         Box(m_dress, lot, "shed_roof", {-0.3f, s + H - 0.05f, -0.3f}, {L + 0.3f, s + H + 0.8f, D + 0.3f}, m_scheme.trim, 0.6f, 0.4f);
-        // Its great door, hazard stripes along its foot, floodlights over it; a door for people beside it, lit; what it is over the
-        // great door; windows high along the front.
+        // Its great door, hazard stripes along its foot, floodlights over it
         const float wide = std::min(L * 0.6f, 30.0f);
         const float d0 = std::round((L - wide) * 0.5f + m_random.Range(-1.0f, 1.0f) * (L - wide) * 0.3f);
         const float d1 = d0 + wide;
@@ -1924,17 +1860,16 @@ private:
         }
         if (!placed.label.empty())
         {
-            // Over the floodlights' hoods, under the roof's edge.
+            // Over the floodlights' hoods, under the roof's edge
             const float tall = std::min(1.8f, H - 0.4f - (high + 1.2f));
             m_out.signs.push_back({"sign_" + std::to_string(m_out.signs.size()), {placed.label}, lot.At((d0 + d1) * 0.5f, s + high + 1.2f + tall * 0.5f, -0.14f),
                                    lot.Yaw(), std::min(wide, 4.0f + 1.2f * static_cast<float>(placed.label.size())), tall, Sign::Style::Painted});
         }
         Windows(lot, 1.0f, L - 1.0f, s + H - 3.6f, s + H - 0.6f, 3.0f, 5.0f, d0 - 0.5f, d1 + 0.5f, s + H);
-        // A red light on each front corner of the roof; and, out in front of the great door, often something to go in or out
-        // of it.
+        // A red light on each front corner of the roof
         Beacon(lot.At(0.4f, s + H + 0.8f, 0.4f));
         Beacon(lot.At(L - 0.4f, s + H + 0.8f, 0.4f));
-        // (Only on a cross street: round the pad that would be where the ship sets down.)
+        // Only on a cross street
         if ((lot.facing == 2 || lot.facing == 3) && placed.street && m_random.Chance(m_style.abandoned ? 0.3f : 0.7f))
         {
             const float u = m_random.Range(d0 + 3.0f, d1 - 3.0f);
@@ -1950,12 +1885,11 @@ private:
         const float D = lot.depth;
         const float H = std::round(m_random.Range(18.0f, 26.0f));
         const glm::vec3 skin = m_scheme.panel * m_random.Range(0.78f, 0.92f);
-        // Its walls, and a shallow roof over them with its edge trimmed.
+        // Its walls, and a shallow roof over them with its edge trimmed
         Box(m_solid, lot, "hangar", {0.0f, s, 0.0f}, {L, s + H, D}, skin, 0.75f, 0.2f);
         Roof(lot, 0.0f, 0.0f, L, D, s + H);
         Box(m_dress, lot, "hangar_roof", {-0.4f, s + H - 0.05f, -0.4f}, {L + 0.4f, s + H + 1.2f, D + 0.4f}, m_scheme.trim, 0.6f, 0.4f);
-        // Its doors: all of the front but its corners, as high as a ship, in leaves that slide -- one of them back a little, the
-        // dark inside showing (nobody there: all shut) -- a beam over them, hazard paint along their foot.
+        // Its doors: all of the front but its corners, as high as a ship
         const float d0 = 2.5f;
         const float d1 = L - 2.5f;
         const float high = H - 3.5f;
@@ -1978,7 +1912,7 @@ private:
                 Box(m_dress, lot, "shed_stripe", {u, s + 0.2f, -0.38f}, {u + 1.6f, s + 1.6f, -0.3f}, m_scheme.warning, 0.6f);
             }
         }
-        // Floodlights over the doors, aimed out across the apron and down; a red light on each front corner of the roof.
+        // Floodlights over the doors, aimed out across the apron and down
         for (int i = 0; i < 3; ++i)
         {
             const float u = d0 + (d1 - d0) * (0.15f + 0.35f * static_cast<float>(i));
@@ -1987,7 +1921,7 @@ private:
         }
         Beacon(lot.At(0.4f, s + H + 1.2f, 0.4f));
         Beacon(lot.At(L - 0.4f, s + H + 1.2f, 0.4f));
-        // A door for people in the corner, lit; what it is over the doors.
+        // A door for people in the corner, lit
         Box(m_dress, lot, "fx_door", {0.7f, s, -0.08f}, {1.8f, s + 2.3f, 0.05f}, Glass(kWindow * 0.6f), 0.3f, 0.0f, Glow(0.8f));
         DoorLamp(lot, 1.25f, s + 2.8f, -0.6f);
         if (!placed.label.empty())
@@ -1996,7 +1930,7 @@ private:
             m_out.signs.push_back({"sign_" + std::to_string(m_out.signs.size()), {placed.label}, lot.At((d0 + d1) * 0.5f, s + high + 1.2f + tall * 0.5f, -0.14f),
                                    lot.Yaw(), std::min(d1 - d0, 4.0f + 1.4f * static_cast<float>(placed.label.size())), tall, Sign::Style::Painted});
         }
-        // Plant on its roof.
+        // Plant on its roof
         std::vector<glm::vec4> units;
         for (int i = 0; i < m_random.Int(2, 5); ++i)
         {
@@ -2017,8 +1951,7 @@ private:
         const float s = kS;
         const float L = lot.length;
         const float D = lot.depth;
-        // Modules side by side, lying along the front on legs, a corridor through them; the way in by steps to a porch on the
-        // front one.
+        // Modules side by side, lying along the front on legs
         const int count = std::clamp(static_cast<int>((D - 1.0f) / 6.0f), 1, 3);
         const float radius = 2.6f;
         const float centreY = s + 1.5f + radius;
@@ -2052,7 +1985,7 @@ private:
         }
         m_out.lamps.push_back({lot.At(door, s + 5.05f, -0.1f), glm::normalize(lot.Out() + glm::vec3(0.0f, -1.2f, 0.0f)), kSodium, 16.0f, 11.0f, 80.0f, 140.0f});
         LitSign(lot, placed.label, door, s + 4.4f, -0.66f, 0.55f);
-        // Its portholes, lit, along the front module.
+        // Its portholes, lit, along the front module
         for (float u = 2.0f; u < L - 2.5f; u += 3.0f)
         {
             if (std::abs(u + 0.4f - door) < 2.2f)
@@ -2069,10 +2002,9 @@ private:
         const float s = kS;
         const float L = lot.length;
         const float D = lot.depth;
-        // In a bund on a plinth: tanks standing in a row, pipes along the front on supports, a floodlight on a pole.
+        // In a bund on a plinth
         Box(m_solid, lot, "tank_plinth", {0.0f, s, 0.0f}, {L, s + 0.4f, D}, m_concrete * 0.7f, 0.9f);
         {
-            // Inside the plinth's edges, so its sides and the bund's are never one on the other.
             const glm::vec3 a = lot.At(0.15f, s + 0.35f, 0.15f);
             const glm::vec3 c = lot.At(L - 0.15f, s + 1.1f, D - 0.15f);
             m_solid.Parapet("tank_bund", glm::min(a, c), glm::max(a, c), 0.3f, m_concrete * 0.8f);
@@ -2108,8 +2040,6 @@ private:
         const float s = kS;
         const float L = lot.length;
         const float D = lot.depth;
-        // Stacks in rows, their long sides along the lot's depth where it is deep enough; a gantry crane over a long yard; a
-        // floodlight mast at its corner.
         const bool crane = L >= 30.0f && D >= 16.0f && m_random.Chance(0.5f);
         const float margin = crane ? 2.5f : 1.0f;
         const bool deep = D >= 15.0f;
@@ -2149,10 +2079,9 @@ private:
             const float u = m_random.Range(4.0f, L - 4.0f);
             Box(m_dress, lot, "crane_hoist", {u - 0.7f, s + 8.0f, v - 0.35f}, {u + 0.7f, s + 13.0f, v + 0.35f}, kSteelDark, 0.5f, 0.6f);
         }
-        // Something to move them about, between the stacks and the front.
+        // Something to move them about, between the stacks and the front
         if (m_random.Chance(m_style.abandoned ? 0.3f : 0.8f))
         {
-            // Just inside the yard's front, clear of the pavement's lamp posts and of a crane's legs.
             Park(Vehicle::Loader, lot.At(m_random.Range(std::min(4.0f, L * 0.5f), std::max(L - 4.0f, L * 0.5f)), s, 0.0f), lot.Out().x != 0.0f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f),
                  m_scheme.warning);
         }
@@ -2168,7 +2097,7 @@ private:
         const float s = kS;
         const float L = lot.length;
         const float D = lot.depth;
-        // A lattice mast, four legs braced every few metres, a dish high on it and a red light on top; the hut at its foot.
+        // A lattice mast, four legs braced every few metres
         const float cu = L * 0.5f - 2.0f;
         const float cv = D * 0.5f;
         const float high = std::round(m_random.Range(34.0f, 52.0f));
@@ -2192,7 +2121,7 @@ private:
         }
         m_dress.Cylinder("mast_dish", lot.At(cu, s + high - 3.0f, cv - 3.8f), 6.0f, 0.4f, {60.0f, lot.Yaw(), 0.0f}, m_scheme.panel, 0.4f, 0.3f);
         Box(m_dress, lot, "fx_mast_light", {cu - 0.3f, s + high, cv - 0.3f}, {cu + 0.3f, s + high + 0.6f, cv + 0.3f}, {1.0f, 0.12f, 0.08f}, 0.3f, 0.0f, 6.0f);
-        // The hut, to one side of the mast's legs.
+        // The hut, to one side of the mast's legs
         const float h0 = cu + 4.2f;
         const float h1 = std::min(L - 0.5f, h0 + 6.0f);
         Box(m_solid, lot, "comms_hut", {h0, s, 1.0f}, {h1, s + 3.2f, 5.0f}, m_scheme.panel * 0.8f, 0.7f, 0.2f);
@@ -2200,7 +2129,7 @@ private:
         Box(m_dress, lot, "comms_hut_roof", {h0 - 0.2f, s + 3.15f, 0.8f}, {h1 + 0.2f, s + 3.45f, 5.2f}, m_scheme.trim, 0.6f, 0.4f);
         const float door = (h0 + h1) * 0.5f;
         StreetDoor(lot, door);
-        // Its lamp to one side of the door, what it is over the door.
+        // Its lamp to one side of the door, what it is over the door
         Box(m_dress, lot, "fx_door", {door - 0.6f, s, 0.92f}, {door + 0.6f, s + 2.2f, 1.05f}, Glass(kWindow * 0.6f), 0.3f, 0.0f, Glow(0.8f));
         DoorLamp(lot, door - 2.2f, s + 2.75f, 0.4f);
         LitSign(lot, placed.label, door, s + 2.65f, 0.94f, 0.5f);
@@ -2210,8 +2139,7 @@ private:
     {
         const Lot& lot = placed.lot;
         const float s = kS;
-        // Open ground is where things are left: a vehicle in the middle of it, along its front, pallets and drums at its front
-        // corners -- and then no crates, which would be where the vehicle is.
+        // Open ground is where things are left
         if (m_random.Chance(0.6f))
         {
             Pallets(lot.At(2.0f, s, 2.0f), m_random.Int(1, 3));
@@ -2226,7 +2154,7 @@ private:
             Park(kind, lot.At(lot.length * 0.5f, s, lot.depth * 0.65f), lot.At(1.0f, 0.0f, 0.0f) - lot.At(0.0f, 0.0f, 0.0f), VehicleColour());
             return;
         }
-        // A few crates, stacked here and there, each stack in a place of its own.
+        // A few crates, stacked here and there, each stack in a place of its own
         const int across = std::max(1, static_cast<int>((lot.length - 2.0f) / 3.0f));
         const int back = std::max(1, static_cast<int>((lot.depth - 2.0f) / 3.0f));
         std::vector<int> taken;
@@ -2251,7 +2179,7 @@ private:
         }
     }
 
-    // Glass and light, as its owner keeps them: nobody there, dark but for the odd one left on.
+    // Glass and light, as its owner keeps them
     glm::vec3 Glass(const glm::vec3& colour) const { return m_style.abandoned ? colour * 0.18f : colour; }
     float Glow(float glow) { return m_style.abandoned ? (m_random.Chance(0.06f) ? glow : 0.0f) : glow; }
 
@@ -2271,20 +2199,18 @@ private:
     glm::vec2 m_hi{0.0f};
     bool m_sternWall = false;
     bool m_comms = false;
-    // How big an outpost it is: how many streets behind the first (0 to 2), and longer the bigger.
     int m_size = 0;
     std::vector<Placed> m_lots;
     std::vector<std::string> m_labels;
     std::vector<Street> m_streets;
-    // The landing pads (x0, z0, x1, z1), the ship's first; the field round them all, the apron's edge; the first pad's number.
+    // The landing pads (x0, z0, x1, z1), the ship's first
     std::vector<glm::vec4> m_pads;
     glm::vec4 m_field = kField;
     int m_padNumber = 1;
-    // What is poured into the levelled ground so far (Pour), as (x0, z0, x1, z1).
     std::vector<glm::vec4> m_poured;
-    // What stands out on the land so far (Stand), as its foot (x, z) and how far it reaches.
+    // What stands out on the land so far (Stand), as its foot
     std::vector<glm::vec3> m_standing;
-    // The lanes in from the road to the buildings out along it (Clusters), as (x0, z0, x1, z1).
+    // The lanes in from the road to the buildings out along it (Clusters)
     std::vector<glm::vec4> m_lanes;
 };
 
@@ -2305,14 +2231,13 @@ StandPlace PlaceOf(Stand stand, bool kestrel)
     switch (stand)
     {
     case Stand::Workshop: break;
-    // (Against the operations block, clear of its canopy; Kestrel's between two of Operations Hall's ribs.)
+    // Against the operations block, clear of its canopy
     case Stand::Stores:
         return kestrel ? StandPlace{{-60.55f, kS + kKerb, 10.0f}, 90.0f}
                        : StandPlace{{kField.x - kPavement - kRoad - kFrontage + 0.45f, kS + kKerb, kCross + 5.4f}, 90.0f};
-    // (Kestrel's against Shipworks' side, under its sign; elsewhere on the apron at the pad's far edge. Both face the ship.)
+    // Kestrel's against Shipworks' side, under its sign
     case Stand::Shipyard: return {{kestrel ? 35.3f : kPad.z + 2.0f, kS, kestrel ? -5.0f : 4.0f}, -90.0f};
     }
-    // (In one place, whatever ship is in -- you, 2026-12-13: clear of where any ship stands or lets her ramps down.)
     return {{-18.4f, kS, KestrelStation::kCrossFrom - 0.55f}, 0.0f};
 }
 

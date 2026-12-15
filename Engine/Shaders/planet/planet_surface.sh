@@ -1,25 +1,14 @@
-// A planet's surface from space, from a point on it: shared by the sky (a planet hung in it) and the system map, so a
-// world looks like itself wherever it is seen. See Engine/Render/PlanetLook.h for what the numbers are.
-//
-//   a = ground colour A, sea's share of the surface
-//   b = ground colour B, ice
-//   c = sea colour, cloud
-//   d = cloud colour, 1 for a gas giant (below nought: minus how stormy its weather is)
-// `n` is the point on the unit sphere in the planet's own frame; `seed` moves the pattern; `drift` turns the cloud.
-//
-// The noise is value noise, but each octave turned against the last: on its own grid every octave lines up with the
-// one before, and a planet filling the window showed its squares. Coastlines are warped by another noise, so they wind
-// rather than blob, and there are enough octaves for a world seen from low orbit to have detail at the size of a pixel.
+// A planet's surface from space, from a point on it
 
 float PlanetHash(vec3 p)
 {
-	// A hash without sin, steady at the large coordinates the fine octaves reach.
+	// A hash without sin, steady at the large coordinates the fine octaves reach
 	p = fract(p * 0.1031);
 	p += dot(p, p.zyx + 31.32);
 	return fract((p.x + p.y) * p.z);
 }
 
-// A direction at a corner of the lattice, from its hash.
+// A direction at a corner of the lattice, from its hash
 vec3 PlanetGradient(vec3 i)
 {
 	float a = PlanetHash(i) * 6.2831853;
@@ -28,7 +17,7 @@ vec3 PlanetGradient(vec3 i)
 	return vec3(r * cos(a), r * sin(a), z);
 }
 
-// Gradient noise, 0 to 1 about a middle of a half: smooth, and without the squares value noise leaves in relief.
+// Gradient noise, 0 to 1 about a middle of a half
 float PlanetNoise(vec3 p)
 {
 	vec3 i = floor(p);
@@ -46,7 +35,7 @@ float PlanetNoise(vec3 p)
 	return clamp(0.5 + n * 1.1, 0.0, 1.0);
 }
 
-// Each octave turned and scaled from the last (a rotation by an awkward angle about an awkward axis, times two).
+// Each octave turned and scaled from the last
 vec3 PlanetNext(vec3 p)
 {
 	return vec3(1.60 * p.y + 1.20 * p.z, -1.60 * p.x + 0.72 * p.y - 0.96 * p.z, -1.20 * p.x - 0.96 * p.y + 1.28 * p.z) +
@@ -72,11 +61,7 @@ float PlanetFbmN(vec3 p, int octaves)
 	return value / total;
 }
 
-// Closer than a world's maps hold, the lie of its land at three sizes -- ranges a few tens of kilometres across on a world the
-// size of the Earth, hills within them, ridges within those -- each only so much (k) as it is big enough on the screen to be seen.
-// Ranges ridged (sharp crests), the rest rolling.
-// (Not even all over -- an orange peel from up there: ranges where the land is high, gentler country and plains between, by a much
-// larger pattern: `rugged`, 0 to 1.)
+// Closer than a world's maps hold, the lie of its land at three sizes
 float PlanetRelief(vec3 p, vec3 k, float rugged)
 {
 	float h = 0.0;
@@ -101,14 +86,14 @@ float PlanetFbm(vec3 p)
 	return PlanetFbmN(p, 5);
 }
 
-// Ridges: sharp crests where the noise crosses its middle -- mountain ranges rather than hills.
+// Ridges: sharp crests where the noise crosses its middle
 float PlanetRidges(vec3 p)
 {
 	float value = 0.0;
 	float amount = 0.5;
 	for (int octave = 0; octave < 4; ++octave)
 	{
-		// The crest rounded off a little (a soft abs): a knife edge reads as crumpled paper in the light.
+		// The crest rounded off a little (a soft abs)
 		float x = PlanetNoise(p) * 2.0 - 1.0;
 		float r = 1.0 - sqrt(x * x + 0.03);
 		value += amount * r * r;
@@ -118,9 +103,7 @@ float PlanetRidges(vec3 p)
 	return value / 0.9375;
 }
 
-// Craters on a body with no air to wear them down: a cell of space at a time, a crater in about half of them, each a bowl
-// with a raised rim. Only the eight cells nearest the point are looked in (a crater is smaller than its cell). x is how
-// high the ground is from them (the bowl below, the rim above), y how much fresh ejecta is there (bright round the young).
+// Craters on a body with no air to wear them down
 vec2 PlanetCraterCells(vec3 p, float seed)
 {
 	vec3 cell = floor(p);
@@ -155,7 +138,7 @@ vec2 PlanetCraters(vec3 n, float seed)
 	return vec2(large.x + small.x * 0.45, max(large.y, small.y * 0.7));
 }
 
-// How high the ground is, 0 at the sea to about 1 on the tallest ranges: for the light across it.
+// How high the ground is, 0 at the sea to about 1 on the tallest ranges
 float PlanetContinents(vec3 n, vec3 offset)
 {
 	vec3 warp = vec3(PlanetFbmN(n * 1.7 + offset + vec3(5.2, 1.3, 7.7), 4), PlanetFbmN(n * 1.7 + offset + vec3(1.1, 8.3, 2.8), 4),
@@ -171,7 +154,7 @@ float PlanetRelief(vec3 n, vec4 a, float seed, float craters)
 	float land = a.w > 0.001 ? smoothstep(shore - 0.01, shore + 0.06, continents) : 1.0;
 	float ridges = PlanetRidges(n * 6.0 + offset * 0.5);
 	float height = land * (0.35 * continents + 0.65 * ridges * smoothstep(0.35, 0.75, continents + 0.2));
-	// The large craters only, for the light: the small are in the colour.
+	// The large craters only, for the light
 	if (craters > 0.0)
 	{
 		height = height * (1.0 - craters * 0.5) + PlanetCraterCells(n * 4.0 + vec3_splat(seed), seed).x * craters * 0.5;
@@ -179,7 +162,7 @@ float PlanetRelief(vec3 n, vec4 a, float seed, float craters)
 	return height;
 }
 
-// The normal turned by the lie of the ground, for the light to show its relief; flat for a gas giant.
+// The normal turned by the lie of the ground, for the light to show its relief
 vec3 PlanetBump(vec3 n, vec4 a, vec4 d, float seed, float strength, float craters)
 {
 	if (d.w > 0.5 || strength <= 0.0)
@@ -195,15 +178,14 @@ vec3 PlanetBump(vec3 n, vec4 a, vec4 d, float seed, float strength, float crater
 	return normalize(n - (t1 * (h1 - h0) + t2 * (h2 - h0)) * (strength / e) * 0.02);
 }
 
-// The colour of the ground or sea under the cloud (rgb), and how much cloud is over it (w); `sea` how much of it is
-// open water, for the glint off it. `craters` (0 to 1) how cratered it is: an airless body's face.
+// The colour of the ground or sea under the cloud (rgb), and how much cloud is over it (w)
 vec4 PlanetAlbedo(vec3 n, vec4 a, vec4 b, vec4 c, vec4 d, float seed, float drift, float craters, out float sea)
 {
 	vec3 offset = vec3(seed * 1.7, seed * 0.9, seed * 2.3);
 	sea = 0.0;
 	if (d.w > 0.5)
 	{
-		// A gas giant: bands by latitude, pulled about by the flow along them, eddies at their edges, and storms.
+		// A gas giant
 		vec3 flow = vec3(n.x * 3.0, n.y * 11.0, n.z * 3.0) + offset;
 		float turbulence = PlanetFbmN(flow, 6);
 		float eddies = PlanetFbmN(flow * 3.0 + vec3_splat(turbulence * 2.0), 4);
@@ -218,17 +200,16 @@ vec4 PlanetAlbedo(vec3 n, vec4 a, vec4 b, vec4 c, vec4 d, float seed, float drif
 	}
 	float continents = PlanetContinents(n, offset);
 	float detail = PlanetFbmN(n * 8.5 + offset * 1.3, 6);
-	// Where the sea comes up to: set so that about the asked-for share of the surface is under it.
 	float shore = 0.5 + (a.w - 0.5) * 0.36;
 	float land = a.w > 0.001 ? smoothstep(shore - 0.004, shore + 0.004, continents) : 1.0;
 	vec3 ground = mix(a.rgb, b.rgb, smoothstep(0.3, 0.7, detail));
-	// Highlands lighter, lowlands by the coast darker and a little greener-brown; and the grain of it all, fine.
+	// Highlands lighter, lowlands by the coast darker and a little greener-brown
 	float height = smoothstep(shore, shore + 0.3, continents);
 	ground = mix(ground * 0.85, ground * 1.12, height);
 	ground *= 0.84 + 0.32 * PlanetFbmN(n * 40.0 + offset, 4);
 	if (craters > 0.0)
 	{
-		// Dark old plains in the low ground, the craters' floors shaded and their rims and fresh rays bright.
+		// Dark old plains in the low ground, the craters' floors shaded and their rims and fresh rays bright
 		vec2 crater = PlanetCraters(n, seed);
 		float maria = smoothstep(0.42, 0.36, PlanetFbmN(n * 1.6 + offset * 0.4, 5));
 		ground *= 1.0 - maria * 0.35 * craters;
@@ -238,48 +219,42 @@ vec4 PlanetAlbedo(vec3 n, vec4 a, vec4 b, vec4 c, vec4 d, float seed, float drif
 	vec3 water = c.rgb * (0.6 + 0.5 * smoothstep(shore - 0.16, shore, continents));
 	vec3 colour = mix(water, ground, land);
 	sea = 1.0 - land;
-	// Ice from the poles towards the middle, as far as there is ice, its edge broken by the ground under it.
+	// Ice from the poles towards the middle, as far as there is ice
 	if (b.w > 0.001)
 	{
 		float polar = abs(n.y) + (detail - 0.5) * 0.35 + (continents - 0.5) * 0.1;
 		float iceLine = 1.0 - b.w * 1.15;
 		float ice = smoothstep(iceLine - 0.02, iceLine + 0.02, polar);
-		// Not one flat white: drifts and older, greyer ice, cracked across.
+		// Not one flat white
 		float drifts = PlanetFbmN(n * 15.0 + offset * 0.7, 6);
 		vec3 iceColour = mix(vec3(0.66, 0.72, 0.8), vec3(0.93, 0.95, 0.98), smoothstep(0.3, 0.7, drifts));
 		colour = mix(colour, iceColour, ice);
 		sea *= 1.0 - ice;
 	}
-	// Cloud as a real world's lies from space (Earth's the pattern): a belt of tall cloud along the equator, clear belts either
-	// side of it where the air comes down (the subtropics: the deserts, and seas seen open), the storm tracks of the middle
-	// latitudes drawn out east and west in long frontal bands, flatter sheets over the poles -- the whole of it going slowly round
-	// -- and, apart from those, a few great storms wound into spirals, more and bigger the stormier its weather. (It was swirls
-	// everywhere: every patch of cloud wound up the same way read as a painting, not a world.)
+	// Cloud as a real world's lies from space (Earth's the pattern)
 	float cloud = 0.0;
 	if (c.w > 0.001)
 	{
 		vec3 m = vec3(n.x * cos(drift) - n.z * sin(drift), n.y, n.x * sin(drift) + n.z * cos(drift));
 		float storms = clamp(-d.w, 0.0, 1.0);
-		// Its belts, by latitude -- not ruled lines: wandering north and south as the weather does.
+		// Its belts, by latitude
 		float lat = m.y + (PlanetFbmN(m * 1.4 + offset * 0.6, 3) - 0.5) * 0.18;
 		float alat = abs(lat);
 		float equator = exp(-(lat * lat) / (0.065 * 0.065));
 		float subtropic = exp(-((alat - 0.43) * (alat - 0.43)) / (0.12 * 0.12));
 		float track = smoothstep(0.5, 0.64, alat) * (1.0 - smoothstep(0.86, 0.96, alat));
 		float polar = smoothstep(0.88, 0.97, alat);
-		// Its texture: banks in the open, and drawn out east and west along the belts (the storm tracks' fronts, the equator's
-		// lines of towers), a little pulled about.
+		// Its texture
 		vec3 swirl = vec3(PlanetFbmN(m * 2.0 + offset * 2.1, 3), PlanetFbmN(m * 2.0 + offset * 1.7, 3), 0.0) - vec3(0.5, 0.5, 0.0);
 		float banks = PlanetFbmN(m * 3.4 + offset * 3.1 + swirl * 0.8, 6);
 		float zonal = PlanetFbmN(vec3(m.x * 2.6, m.y * 9.0, m.z * 2.6) + offset * 1.3 + swirl * 0.5, 5);
-		// (The equator's belt in clumps -- towers of cloud in a broken line -- not drawn out as the fronts are.)
+		// The equator's belt in clumps
 		float clumps = PlanetFbmN(m * 9.0 + offset * 2.3, 4);
 		float field = mix(mix(banks, zonal, 0.3 + 0.45 * track), clumps, equator * 0.7);
 		float bias = equator * 0.13 + track * (0.12 + storms * 0.08) + polar * 0.05 - subtropic * 0.22;
 		float cover = 0.72 - c.w * 0.42;
 		cloud = smoothstep(cover - 0.1, cover + 0.16, field + bias);
-		// The great storms: a few, each wound into its spiral the way its hemisphere turns, its arms trailing out, an eye at the
-		// heart of the worst; none on a calm world but now and then one.
+		// The great storms
 		for (int k = 0; k < 6; ++k)
 		{
 			float fk = float(k);
@@ -303,7 +278,7 @@ vec4 PlanetAlbedo(vec3 n, vec4 a, vec4 b, vec4 c, vec4 d, float seed, float drif
 			vec3 t2 = cross(centre, t1);
 			vec3 rel = m - centre * along;
 			float theta = atan2(dot(rel, t2), dot(rel, t1));
-			// Two arms on a logarithmic spiral, broken up by the cloud's own grain.
+			// Two arms on a logarithmic spiral, broken up by the cloud's own grain
 			float spiral = sin(2.0 * theta * north + 4.0 * log(max(r, 0.04)) + (PlanetFbmN(m * 16.0 + offset, 3) - 0.5) * 2.4);
 			float arms = smoothstep(-0.3, 0.6, spiral) * (1.0 - smoothstep(0.55, 2.3, r));
 			float core = 1.0 - smoothstep(0.2, 0.75, r);

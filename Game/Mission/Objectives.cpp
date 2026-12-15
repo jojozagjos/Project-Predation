@@ -8,13 +8,10 @@
 
 namespace pred
 {
-
 namespace Objectives
 {
-
 namespace
 {
-
 bool KindOf(const std::string& name, Kind& kind)
 {
     if (name == "restore_power")
@@ -239,7 +236,7 @@ std::vector<int> Graph::Open() const
         {
             continue;
         }
-        // (One the crew does not know of yet does not hold up what comes after it: they go on as they know it.)
+        // One the crew does not know of yet does not hold up what comes after it
         const bool ready = std::all_of(step.after.begin(), step.after.end(), [&](int before)
                                        { return steps[static_cast<size_t>(before)].done || !steps[static_cast<size_t>(before)].known; });
         if (ready)
@@ -279,7 +276,7 @@ Graph Lay(const Template& source, const MissionPlan& plan)
         step.def = &def;
         graph.steps.push_back(step);
     }
-    // What each waits on, by the index it was laid at: those not laid for this mission left out.
+    // What each waits on, by the index it was laid at
     for (size_t i = 0; i < source.steps.size(); ++i)
     {
         if (laidAs[i] < 0)
@@ -326,7 +323,7 @@ void Update(Graph& graph, const MissionState& state, bool foundNoPower)
             break;
         case Kind::Setup:
         {
-            // Every marker planted at its point once (or its reading taken: it may have been packed again since).
+            // Every marker planted at its point once
             bool all = state.markers > 0;
             for (int m = 0; m < state.markers; ++m)
             {
@@ -337,7 +334,7 @@ void Update(Graph& graph, const MissionState& state, bool foundNoPower)
             break;
         }
         }
-        // Not known until learnt -- but once done, done whether the crew knew of it or not.
+        // Not known until learnt
         step.known = !step.def->learntAtTerminal || foundNoPower;
     }
 }

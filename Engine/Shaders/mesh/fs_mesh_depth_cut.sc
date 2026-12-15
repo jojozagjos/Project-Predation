@@ -8,8 +8,7 @@ uniform vec4 u_cameraPosition;
 
 #include "cutout.sh"
 
-// The depth of plants' cards before any of them is shaded, as fs_mesh_depth has everything else's: leaves lie many deep, and shaded
-// one over another each was lit and then covered up.
+// The depth of plants' cards before any of them is shaded, as fs_mesh_depth has everything else's
 void main()
 {
 	if (CutAway(texture2D(s_baseColor, v_texcoord0).a, v_worldPos, u_cameraPosition.xyz, u_materialParams.w, v_color0.a, gl_FragCoord.xy))

@@ -6,7 +6,7 @@
 #include "Engine/Render/DebugDraw.h"
 #include "Engine/Render/Mesh.h"
 
-// Jolt.h must come before every other Jolt header.
+// Jolt.h must come before every other Jolt header
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Core/Factory.h>
@@ -44,10 +44,6 @@ namespace pred
 {
 namespace
 {
-
-// --- Collision layers -----------------------------------------------------------------------
-// Two narrow-phase layers and two broad-phase layers is the minimum useful setup: static geometry
-// never tests against other static geometry, which is most of the win.
 namespace Layers
 {
 constexpr JPH::ObjectLayer kNonMoving = PhysicsLayers::kNonMoving;
@@ -72,8 +68,7 @@ public:
     {
         m_objectToBroadPhase[Layers::kNonMoving] = BroadPhaseLayers::kNonMoving;
         m_objectToBroadPhase[Layers::kMoving] = BroadPhaseLayers::kMoving;
-        // Debris moves, so it shares the moving broad phase; what it does not do is touch
-        // characters, and that is decided in the narrow phase below.
+        // Debris moves, so it shares the moving broad phase
         m_objectToBroadPhase[Layers::kDebris] = BroadPhaseLayers::kMoving;
         m_objectToBroadPhase[Layers::kRagdoll] = BroadPhaseLayers::kMoving;
         m_objectToBroadPhase[Layers::kHitbox] = BroadPhaseLayers::kMoving;
@@ -111,7 +106,7 @@ class ObjectVsBroadPhaseLayerFilterImpl final : public JPH::ObjectVsBroadPhaseLa
 public:
     bool ShouldCollide(JPH::ObjectLayer layer1, JPH::BroadPhaseLayer layer2) const override
     {
-        // Static things only need to be tested against moving things.
+        // Static things only need to be tested against moving things
         return layer1 != Layers::kNonMoving || layer2 == BroadPhaseLayers::kMoving;
     }
 };
@@ -121,25 +116,23 @@ class ObjectLayerPairFilterImpl final : public JPH::ObjectLayerPairFilter
 public:
     bool ShouldCollide(JPH::ObjectLayer layer1, JPH::ObjectLayer layer2) const override
     {
-        // Static geometry is never tested against itself.
+        // Static geometry is never tested against itself
         if (layer1 == Layers::kNonMoving && layer2 == Layers::kNonMoving)
         {
             return false;
         }
-        // A hit zone touches nothing at all: it is there to be found by rays, and a round is a ray.
+        // A hit zone touches nothing at all
         if (layer1 == Layers::kHitbox || layer2 == Layers::kHitbox)
         {
             return false;
         }
-        // A body gone limp lands on the level and on loose things, and on nothing else: not on the
-        // people walking past, which would trip them, and not on itself, whose joints already keep
-        // its pieces apart.
+        // A body gone limp lands on the level and on loose things
         if (layer1 == Layers::kRagdoll || layer2 == Layers::kRagdoll)
         {
             const JPH::ObjectLayer other = layer1 == Layers::kRagdoll ? layer2 : layer1;
             return other == Layers::kNonMoving || other == Layers::kDebris;
         }
-        // And characters walk through anything lying on the floor.
+        // Characters walk through anything lying on the floor
         if ((layer1 == Layers::kDebris && layer2 == Layers::kMoving) ||
             (layer1 == Layers::kMoving && layer2 == Layers::kDebris))
         {
@@ -149,7 +142,7 @@ public:
     }
 };
 
-// --- Conversions ------------------------------------------------------------------------------
+// Conversions
 JPH::Vec3 ToJolt(const glm::vec3& v)
 {
     return JPH::Vec3(v.x, v.y, v.z);
@@ -213,7 +206,7 @@ JPH::ObjectLayer ToJoltLayer(BodyMotion motion, PhysicsLayer layer = PhysicsLaye
     }
 }
 
-// --- Jolt diagnostics into our log --------------------------------------------------------------
+// Jolt diagnostics into our log
 void JoltTrace(const char* format, ...)
 {
     char buffer[1024];
@@ -232,14 +225,11 @@ bool JoltAssertFailed(const char* expression, const char* message, const char* f
 {
     PRED_LOG_ERROR(Physics, "jolt assert: {}:{}: ({}) {}", file != nullptr ? file : "?", line, expression,
                    message != nullptr ? message : "");
-    // Returning true triggers a breakpoint, which with no debugger attached terminates the process.
-    // A failed physics assertion is a bug worth shouting about, but it must never be able to close
-    // the game from a keypress, so the default is to log loudly and carry on.
     return cv_breakOnPhysicsAssert.Get();
 }
 #endif
 
-// Jolt's factory and type registry are process-global, so guard them with a reference count.
+// Jolt's factory and type registry are process-global
 int g_joltRefCount = 0;
 
 void AcquireJoltGlobals()
@@ -269,12 +259,8 @@ void ReleaseJoltGlobals()
 
 } // namespace
 
-// -----------------------------------------------------------------------------------------------
-
 struct PhysicsWorld::Impl
 {
-    // Shape metadata kept alongside Jolt's body, so debug drawing does not have to interrogate
-    // Jolt's shape hierarchy every frame.
     enum class ShapeKind : uint8_t
     {
         Box,
@@ -308,8 +294,7 @@ struct PhysicsWorld::Impl
     ObjectLayerPairFilterImpl objectLayerPairFilter;
 
     std::unordered_map<uint32_t, BodyRecord> records;
-    // Joints by id, and which two bodies each holds, so a body going takes its joints with it: Jolt
-    // keeps pointers to both bodies in a joint and a body destroyed under one is a crash later.
+    // Joints by id, and which two bodies each holds
     struct JointRecord
     {
         JPH::Ref<JPH::Constraint> constraint;
@@ -342,14 +327,14 @@ bool PhysicsWorld::Init(const Settings& settings)
 
     AcquireJoltGlobals();
 
-    // 32 MB scratch space; Jolt allocates its per-step working set from here.
+    // 32 MB scratch space
     impl.tempAllocator = std::make_unique<JPH::TempAllocatorImpl>(32 * 1024 * 1024);
 
     int workers = settings.workerThreads;
     if (workers <= 0)
     {
         const unsigned hardware = std::thread::hardware_concurrency();
-        // Leave one core for the main thread; Jolt counts workers in addition to the calling thread.
+        // Leave one core for the main thread
         workers = static_cast<int>(hardware > 2 ? hardware - 1 : 1);
     }
     workers = std::clamp(workers, 1, 16);
@@ -403,7 +388,6 @@ void PhysicsWorld::Step(float deltaSeconds)
 
     if (error != JPH::EPhysicsUpdateError::None)
     {
-        // These mean a buffer was too small, so the step was only partially simulated.
         PRED_LOG_WARN(Physics, "Physics update reported error flags {}", static_cast<int>(error));
     }
 
@@ -418,22 +402,18 @@ BodyHandle PhysicsWorld::Impl::AddBody(const JPH::ShapeRefC& shape, const Transf
 {
     JPH::BodyCreationSettings creation(shape, ToJoltR(transform.position), ToJolt(transform.rotation),
                                        ToJoltMotion(motion), ToJoltLayer(motion, layer));
-    // Sensible defaults for level props; specific bodies can be tuned later.
+    // Sensible defaults for level props
     creation.mFriction = 0.6f;
     creation.mRestitution = 0.05f;
     creation.mLinearDamping = 0.05f;
     creation.mAngularDamping = 0.1f;
 
-    // Loose items are swept rather than stepped. A keycard is fifteen millimetres thick and a
-    // dropped one covers several centimetres in a tick, so the default discrete solver could put it
-    // on the far side of a floor between one step and the next. Sweeping costs more, and there are
-    // only ever a few dozen of these; the alternative is items disappearing through the level.
+    // Loose items are swept
     if (layer == PhysicsLayer::Debris && motion == BodyMotion::Dynamic)
     {
         creation.mMotionQuality = JPH::EMotionQuality::LinearCast;
     }
-    // A limp body: swept, so a forearm does not end up through the floor, and damped enough that it
-    // settles into a heap rather than twitching on the ground for a minute.
+    // A limp body
     if (layer == PhysicsLayer::Ragdoll && motion == BodyMotion::Dynamic)
     {
         creation.mMotionQuality = JPH::EMotionQuality::LinearCast;
@@ -467,7 +447,7 @@ BodyHandle PhysicsWorld::CreateBox(const glm::vec3& halfExtents, const Transform
     const glm::vec3 safeExtents = glm::max(halfExtents, glm::vec3(0.001f));
     JPH::BoxShapeSettings shapeSettings(ToJolt(safeExtents));
     shapeSettings.SetEmbedded();
-    // The convex radius rounds the box corners and must fit inside it, or Create() fails on thin shapes.
+    // The convex radius rounds the box corners and must fit inside it
     const float smallestExtent = std::min({safeExtents.x, safeExtents.y, safeExtents.z});
     shapeSettings.mConvexRadius = std::min(0.05f, smallestExtent * 0.5f);
     shapeSettings.SetDensity(density);
@@ -585,7 +565,6 @@ PhysicsWorld::PreparedMesh PhysicsWorld::PrepareMesh(const MeshData& mesh)
         PRED_LOG_ERROR(Physics, "Mesh shape creation failed: {}", result.GetError().c_str());
         return prepared;
     }
-    // Held by Jolt's own reference count, given up when the last copy of this goes.
     const JPH::Shape* shape = result.Get().GetPtr();
     shape->AddRef();
     prepared.m_shape = std::shared_ptr<const void>(shape, [](const void* held) { static_cast<const JPH::Shape*>(held)->Release(); });
@@ -604,7 +583,7 @@ BodyHandle PhysicsWorld::CreateMeshBody(const PreparedMesh& prepared, const Tran
     record.kind = Impl::ShapeKind::Mesh;
     record.motion = BodyMotion::Static;
     record.meshBounds = prepared.m_bounds;
-    // Triangle meshes have no volume, so they can only ever be static.
+    // Triangle meshes have no volume
     return impl.AddBody(JPH::ShapeRefC(static_cast<const JPH::Shape*>(prepared.m_shape.get())), transform, BodyMotion::Static, PhysicsLayer::Static, record);
 }
 
@@ -674,7 +653,7 @@ uint32_t PhysicsWorld::AddSwingTwistJoint(BodyHandle parent, BodyHandle child, c
     settings.mSpace = JPH::EConstraintSpace::WorldSpace;
     settings.mPosition1 = settings.mPosition2 = ToJoltR(pivot);
     const glm::vec3 twist = glm::normalize(twistAxis);
-    // The plane axis has to be exactly square to the twist axis, or Jolt asserts.
+    // The plane axis has to be exactly square to the twist axis
     glm::vec3 plane = planeAxis - twist * glm::dot(planeAxis, twist);
     plane = glm::length(plane) > 1e-4f ? glm::normalize(plane)
                                        : glm::normalize(glm::cross(twist, std::abs(twist.y) < 0.9f
@@ -727,9 +706,6 @@ bool PhysicsWorld::IsValid(BodyHandle body) const
 
 BodyMotion PhysicsWorld::MotionOf(BodyHandle body) const
 {
-    // What kind of body this is, which callers need in order to decide whether anything they leave
-    // on it will stay where they put it. A decal on a crate has to move with the crate; one on a
-    // wall never moves at all, and the two are only distinguishable from here.
     if (!IsValid(body))
     {
         return BodyMotion::Static;
@@ -876,7 +852,7 @@ RayHit PhysicsWorld::RayCast(const glm::vec3& origin, const glm::vec3& direction
     hit.position = origin + normalized * hit.distance;
     hit.body = BodyHandle{result.mBodyID.GetIndexAndSequenceNumber()};
 
-    // The surface normal needs the body itself, which requires a read lock.
+    // The surface normal needs the body itself, which requires a read lock
     const JPH::BodyLockInterfaceLocking& lockInterface = impl.system->GetBodyLockInterface();
     const JPH::BodyLockRead lock(lockInterface, result.mBodyID);
     if (lock.Succeeded())
@@ -926,7 +902,7 @@ std::vector<glm::vec3> PhysicsWorld::StaticTriangles() const
     }
 
     const JPH::BodyInterface& bodies = impl.system->GetBodyInterface();
-    // Everything, however far away: the level is small and a navigation build wants all of it.
+    // Everything, however far away
     const JPH::AABox everywhere(JPH::Vec3::sReplicate(-1.0e5f), JPH::Vec3::sReplicate(1.0e5f));
     constexpr int kBatch = 256; // comfortably over Jolt's minimum request of 32
     std::vector<JPH::Float3> corners(static_cast<size_t>(kBatch) * 3);
@@ -975,13 +951,12 @@ std::vector<PhysicsWorld::StaticOverlap> PhysicsWorld::FindStaticOverlaps(float 
     settings.mMaxSeparationDistance = 0.0f;
 
     const JPH::BodyLockInterfaceLocking& lockInterface = impl.system->GetBodyLockInterface();
-    // A pair of convex bodies is found from both ends, so remember which ones are already reported.
+    // A pair of convex bodies is found from both ends
     std::vector<std::pair<uint32_t, uint32_t>> reported;
 
     for (const auto& [id, record] : impl.records)
     {
-        // A triangle mesh cannot be the probe shape: Jolt dispatches mesh against mesh nowhere.
-        // Convex probes still find mesh bodies, so only mesh-against-mesh goes unchecked.
+        // A triangle mesh cannot be the probe shape
         if (record.motion == BodyMotion::Dynamic || record.kind == Impl::ShapeKind::Mesh)
         {
             continue;
@@ -1036,7 +1011,6 @@ std::vector<PhysicsWorld::StaticOverlap> PhysicsWorld::FindStaticOverlaps(float 
         }
     }
 
-    // Worst first, so a report that has to be truncated still shows the ones that matter.
     std::sort(overlaps.begin(), overlaps.end(),
               [](const StaticOverlap& lhs, const StaticOverlap& rhs) { return lhs.penetration > rhs.penetration; });
     return overlaps;

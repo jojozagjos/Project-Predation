@@ -1,5 +1,4 @@
-// The title's campaign pages: beginning a campaign, choosing one to carry on with, and the lobby everybody waits in before
-// the game starts. The title's own menu and the page for joining somebody else's game are in PredationGame.cpp.
+// The title's campaign pages
 
 #include "Game/PredationGame.h"
 
@@ -14,10 +13,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr ImVec4 kAmberText{0.92f, 0.62f, 0.25f, 1.0f};
 constexpr ImVec4 kWarningText{0.90f, 0.55f, 0.35f, 1.0f};
 
@@ -50,7 +47,7 @@ std::string SavedAgo(int64_t savedAt)
     return "saved " + std::to_string(ago / 86400) + " days ago";
 }
 
-// A heading as the title sets one: spaced capitals, with an amber rule under it.
+// A heading as the title sets one
 void Heading(const char* text)
 {
     ImGui::SetWindowFontScale(1.35f);
@@ -72,7 +69,6 @@ void Label(const char* text)
 
 std::string PredationGame::WhereIs(uint64_t universeSeed, uint64_t system, int body, bool underway, bool landed)
 {
-    // Worked out from the seed, as everything in a universe is: the system the save says, and the body in it.
     Universe scratch;
     Universe* universe = &m_universe;
     if (universeSeed != m_universe.Seed() || m_universe.Data() == nullptr)
@@ -116,8 +112,7 @@ void PredationGame::ReadCampaignSlots()
 
 void PredationGame::DrawHostingChoice()
 {
-    // Who can come in: whoever is given the code, or is on this network. A campaign is played among friends, so it is in
-    // no public list. (Chosen on the title: SOLO or MULTIPLAYER.)
+    // Who can come in
     ImGui::Spacing();
     ImGui::TextDisabled(m_titleMode == TitleMode::Multiplayer ? "WITH OTHERS" : "SOLO");
     ImGui::PushTextWrapPos(0.0f);
@@ -134,7 +129,7 @@ void PredationGame::PlayChosenCampaign()
         m_titleStatus = "That campaign could not be opened: " + error;
         return;
     }
-    // Straight in -- on your own, or (begun from MULTIPLAYER) opened to others the moment it starts.
+    // Straight in
     StopSession();
     m_campaignSlotsRead = false;
     m_openWhenPlaying = m_titleMode == TitleMode::Multiplayer;
@@ -147,7 +142,7 @@ void PredationGame::OpenToMultiplayer()
     {
         return;
     }
-    // Hosting, from here: the game already started, so whoever joins comes straight in (SendWorldToPlayer), where the crew is.
+    // Hosting, from here
     m_spawnPoint = m_player.State().position;
     StartHosting();
     if (m_sessionMode != SessionMode::Host)
@@ -193,7 +188,7 @@ void PredationGame::DrawTitleLoadCampaign()
         ImGui::TextDisabled("No campaigns saved on this computer yet.");
         return;
     }
-    // A card a campaign: its name, where the ship is, and how long it has gone on.
+    // A card a campaign
     const float cardHeight = ImGui::GetTextLineHeightWithSpacing() * 3.0f + 10.0f;
     const float listHeight = std::min(static_cast<float>(m_campaignSlots.size()), 4.0f) * (cardHeight + 4.0f) + 6.0f;
     if (ImGui::BeginChild("##campaigncards", {-1.0f, listHeight}, ImGuiChildFlags_None))
@@ -235,7 +230,7 @@ void PredationGame::DrawTitleLoadCampaign()
     ImGui::EndChild();
     if (m_campaignChoice >= 0 && m_campaignChoice < static_cast<int>(m_campaignSlots.size()))
     {
-        // Deleting is for good: the button asks twice.
+        // Deleting is for good
         const CampaignSlot& slot = m_campaignSlots[static_cast<size_t>(m_campaignChoice)];
         const bool armed = m_campaignDeleteArmed == slot.folder;
         ImGui::PushStyleColor(ImGuiCol_Text, armed ? kWarningText : ImVec4(0.6f, 0.63f, 0.66f, 1.0f));
@@ -267,7 +262,6 @@ void PredationGame::DrawLobby()
 {
     const ImVec2 wide{-1.0f, 34.0f};
 
-    // A guest still finding its way to the host, which can take a few seconds and can fail.
     if (m_joinTransport != nullptr)
     {
         Heading("JOINING");
@@ -292,7 +286,7 @@ void PredationGame::DrawLobby()
     }
 
     const bool hosting = m_sessionMode == SessionMode::Host;
-    // Whose game, and which campaign: what the ship is doing, and how far the crew has come.
+    // Whose game, and which campaign
     Heading(hosting ? "LOBBY" : "LOBBY");
     if (m_campaignOpen)
     {
@@ -315,7 +309,6 @@ void PredationGame::DrawLobby()
     ImGui::Separator();
     ImGui::Spacing();
 
-    // Who is here, and -- for the host -- how to let the rest in.
     if (ImGui::BeginTable("##lobbycolumns", hosting ? 2 : 1, ImGuiTableFlags_SizingStretchSame))
     {
         ImGui::TableNextColumn();

@@ -10,20 +10,16 @@
 
 using namespace pred;
 
-// The parts of the editor that are arithmetic rather than interface. Picking and the whole-model
-// transform are both things that are wrong in ways nobody notices by looking: a pick that is off by
-// a part selects the wrong thing, and a transform that misses the sockets moves the model out from
-// under its own grip.
+// The parts of the editor that are arithmetic
 namespace
 {
-
 ModelEditor MakeEditorWithParts()
 {
     ModelEditor editor;
     ModelAsset model;
     model.name = "picking";
 
-    // Three boxes in a row down +Z, a quarter of a metre apart.
+    // Three boxes in a row down +Z, a quarter of a metre apart
     for (int i = 0; i < 3; ++i)
     {
         ModelPart part;
@@ -49,27 +45,24 @@ TEST_CASE("Clicking a part in the viewport selects that part", "[editor]")
 {
     ModelEditor editor = MakeEditorWithParts();
 
-    // Straight down the row from in front. The nearest box is the one that gets picked, because
-    // picking the front-most thing is what clicking means.
+    // Straight down the row from in front
     CHECK(editor.PartUnderRay({0.0f, 0.0f, 2.0f}, {0.0f, 0.0f, -1.0f}) == 2);
 
-    // From behind, the far end of the row is nearest, so the other end is picked.
+    // From behind, the far end of the row is nearest
     CHECK(editor.PartUnderRay({0.0f, 0.0f, -2.0f}, {0.0f, 0.0f, 1.0f}) == 0);
 
-    // From the side, aimed at the middle box only.
+    // From the side, aimed at the middle box only
     CHECK(editor.PartUnderRay({2.0f, 0.0f, 0.25f}, {-1.0f, 0.0f, 0.0f}) == 1);
 
-    // Past everything.
+    // Past everything
     CHECK(editor.PartUnderRay({2.0f, 0.0f, 5.0f}, {-1.0f, 0.0f, 0.0f}) == -1);
 
-    // And a ray pointing away from the model finds nothing, rather than finding it behind the eye.
+    // A ray pointing away from the model finds nothing
     CHECK(editor.PartUnderRay({0.0f, 0.0f, 2.0f}, {0.0f, 0.0f, 1.0f}) == -1);
 }
 
 TEST_CASE("A hidden part cannot be clicked", "[editor]")
 {
-    // You cannot click what you cannot see, and a hidden part is usually hidden because it is in
-    // the way.
     ModelEditor editor = MakeEditorWithParts();
     REQUIRE(editor.PartUnderRay({0.0f, 0.0f, 2.0f}, {0.0f, 0.0f, -1.0f}) == 2);
 
@@ -82,23 +75,18 @@ TEST_CASE("A hidden part cannot be clicked", "[editor]")
 
 TEST_CASE("Turning the model takes the sockets with it", "[editor]")
 {
-    // A transform that misses the sockets moves the model out from under its own grip, and the
-    // hand then holds a point in the air beside it. This is the whole reason the operation exists
-    // at all: a download arrives facing the wrong way and everything has to turn together.
     ModelEditor editor = MakeEditorWithParts();
 
     editor.TransformModel(glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), {0.0f, 1.0f, 0.0f}));
 
     const ModelAsset& turned = editor.Model();
     REQUIRE(turned.sockets.size() == 1);
-    // A quarter turn left about Y sends +Z off along +X.
+    // A quarter turn left about Y sends +Z off along +X
     CHECK(turned.sockets[0].position.x == Catch::Approx(0.25f).margin(0.001));
     CHECK(std::abs(turned.sockets[0].position.z) < 0.001f);
 
-    // And the parts went with it, so the socket is still on the part it was on.
     CHECK(turned.parts[1].position.x == Catch::Approx(0.25f).margin(0.001));
 
-    // Picking follows, because the parts really moved rather than being drawn somewhere else.
     CHECK(editor.PartUnderRay({2.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}) == 2);
 }
 
@@ -114,8 +102,7 @@ TEST_CASE("Rescaling the model rescales what is on it", "[editor]")
 
 TEST_CASE("Undo puts back what an edit changed", "[editor][undo]")
 {
-    // An editor without undo is one nobody dares experiment in, and the fastest way to make an undo
-    // stack useless is to fill it with entries that undo nothing.
+    // An editor without undo is one nobody dares experiment in
     ModelEditor editor = MakeEditorWithParts();
     const size_t before = editor.Model().parts.size();
 
@@ -126,13 +113,12 @@ TEST_CASE("Undo puts back what an edit changed", "[editor][undo]")
     editor.TransformModel(glm::translate(glm::mat4(1.0f), {0.0f, 1.0f, 0.0f}));
     CHECK(editor.Model().parts[0].position.y == Catch::Approx(1.0f).margin(0.001));
 
-    // TransformModel records its own, so there are two entries and undoing twice is right.
     REQUIRE(editor.CanUndo());
     REQUIRE(editor.Undo());
     CHECK(editor.Model().parts[0].position.y == Catch::Approx(0.0f).margin(0.001));
     CHECK(editor.Model().parts.size() == before);
 
-    // And forward again.
+    // Forward again
     REQUIRE(editor.CanRedo());
     REQUIRE(editor.Redo());
     CHECK(editor.Model().parts[0].position.y == Catch::Approx(1.0f).margin(0.001));
@@ -142,19 +128,16 @@ TEST_CASE("Undo has a floor and a ceiling", "[editor][undo]")
 {
     ModelEditor editor = MakeEditorWithParts();
 
-    // Undoing with nothing to undo is refused rather than doing something surprising.
     CHECK_FALSE(editor.Undo());
     CHECK_FALSE(editor.Redo());
 
-    // The stack is bounded, because a copy of a model with imported geometry is megabytes and an
-    // editor that grows without limit is one that eventually stops.
     for (int i = 0; i < 60; ++i)
     {
         editor.PushUndo("a change");
     }
     CHECK(editor.UndoDepth() <= 24);
 
-    // And doing something new is what makes the way forward stop existing.
+    // Doing something new is what makes the way forward stop existing
     REQUIRE(editor.Undo());
     REQUIRE(editor.CanRedo());
     editor.PushUndo("something else");
@@ -163,34 +146,32 @@ TEST_CASE("Undo has a floor and a ceiling", "[editor][undo]")
 
 TEST_CASE("A socket can be selected and dragged along an axis", "[editor]")
 {
-    // Moving a grip is the single most common thing anyone does in here, and it could only be done
-    // by typing numbers. The handles are what make it a drag.
+    // Moving a grip is the single most common thing anyone does in here
     ModelEditor editor = MakeEditorWithParts();
     const glm::vec3 socketAt = editor.Model().sockets[0].position;
 
-    // Straight at the socket from in front. Sockets win ties against parts, because they sit on the
-    // surface of one and would otherwise be unclickable.
+    // Straight at the socket from in front
     REQUIRE(editor.SelectUnderRay({socketAt.x, socketAt.y, socketAt.z + 1.0f}, {0.0f, 0.0f, -1.0f}));
     glm::vec3 selected{0.0f};
     REQUIRE(editor.SelectionPosition(selected));
     CHECK(glm::distance(selected, socketAt) < 0.001f);
 
-    // Grab the X handle, which runs from the socket towards +X. Aimed at its middle from above.
+    // Grab the X handle, which runs from the socket towards +X
     const glm::vec3 grabAt = socketAt + glm::vec3(ModelEditor::kHandleLength * 0.5f, 0.0f, 0.0f);
     REQUIRE(editor.BeginDrag(grabAt + glm::vec3(0.0f, 1.0f, 0.0f), {0.0f, -1.0f, 0.0f}));
     CHECK(editor.Dragging());
 
-    // Move the pointer ray along +X and the socket follows, keeping the grabbed point under it.
+    // Move the pointer ray along +X and the socket follows
     editor.UpdateDrag(grabAt + glm::vec3(0.2f, 1.0f, 0.0f), {0.0f, -1.0f, 0.0f});
     CHECK(editor.Model().sockets[0].position.x == Catch::Approx(socketAt.x + 0.2f).margin(0.005));
-    // And only along that axis.
+    // Only along that axis
     CHECK(editor.Model().sockets[0].position.y == Catch::Approx(socketAt.y).margin(0.001));
     CHECK(editor.Model().sockets[0].position.z == Catch::Approx(socketAt.z).margin(0.001));
 
     editor.EndDrag();
     CHECK_FALSE(editor.Dragging());
 
-    // The drag recorded itself, so it can be taken back.
+    // The drag recorded itself
     REQUIRE(editor.CanUndo());
     REQUIRE(editor.Undo());
     CHECK(editor.Model().sockets[0].position.x == Catch::Approx(socketAt.x).margin(0.001));
@@ -198,21 +179,18 @@ TEST_CASE("A socket can be selected and dragged along an axis", "[editor]")
 
 TEST_CASE("A click away from any handle selects instead of dragging", "[editor]")
 {
-    // The handles sit on top of the thing they move, so a click on one is never a click on it. A
-    // click anywhere else has to fall through to selection or nothing can be picked at all.
+    // The handles sit on top of the thing they move
     ModelEditor editor = MakeEditorWithParts();
     REQUIRE(editor.SelectUnderRay({0.0f, 0.0f, 2.0f}, {0.0f, 0.0f, -1.0f}));
 
-    // Well off to the side of everything.
+    // Well off to the side of everything
     CHECK_FALSE(editor.BeginDrag({3.0f, 3.0f, 3.0f}, glm::normalize(glm::vec3(0.0f, -1.0f, 0.0f))));
     CHECK_FALSE(editor.Dragging());
 }
 
 TEST_CASE("The selection outline follows the part rather than its nominal size", "[editor]")
 {
-    // An imported mesh keeps its size at one, which is not its size. Outlining by that drew a metre
-    // of box around six centimetres of barrel, and a selection you cannot see the edges of is one
-    // that does not tell you what is selected.
+    // An imported mesh keeps its size at one
     ModelPart imported;
     imported.name = "imported";
     imported.shape = PartShape::Mesh;
@@ -233,7 +211,6 @@ TEST_CASE("The selection outline follows the part rather than its nominal size",
     CHECK(extent.y == Catch::Approx(0.04f).margin(0.001));
     CHECK(extent.z == Catch::Approx(0.4f).margin(0.001));
 
-    // A primitive still uses its own size, which for a primitive really is its size.
     ModelPart box;
     box.shape = PartShape::Box;
     box.size = {0.2f, 0.3f, 0.4f};
@@ -241,12 +218,8 @@ TEST_CASE("The selection outline follows the part rather than its nominal size",
     CHECK((boxBounds.max - boxBounds.min).y == Catch::Approx(0.3f).margin(0.001));
 }
 
-
 TEST_CASE("The editor takes a model file dropped on the window", "[editor][import]")
 {
-    // Importing used to mean finding the file in Explorer, copying its path, switching to the
-    // game, opening the editor, pasting the path into a box and pressing a button. That is five
-    // steps too many for something a window can simply be handed.
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
 
     SECTION("only files it can actually read")
@@ -254,10 +227,8 @@ TEST_CASE("The editor takes a model file dropped on the window", "[editor][impor
         CHECK(ModelEditor::IsImportableModel("weapon.glb"));
         CHECK(ModelEditor::IsImportableModel("weapon.obj"));
         CHECK(ModelEditor::IsImportableModel("weapon.gltf"));
-        // Case comes from whatever the exporter wrote, which is not something to be strict about.
         CHECK(ModelEditor::IsImportableModel("WEAPON.GLB"));
         CHECK(ModelEditor::IsImportableModel("Weapon.Obj"));
-        // And a refusal for everything else, so the caller can say so rather than swallowing it.
         CHECK_FALSE(ModelEditor::IsImportableModel("notes.txt"));
         CHECK_FALSE(ModelEditor::IsImportableModel("texture.png"));
         CHECK_FALSE(ModelEditor::IsImportableModel("model.json"));
@@ -274,12 +245,9 @@ TEST_CASE("The editor takes a model file dropped on the window", "[editor][impor
         ModelEditor editor;
         REQUIRE(editor.DropFile(source.string()));
         CHECK_FALSE(editor.Model().parts.empty());
-        // Named after the file, because that is nearly always what somebody meant when they
-        // dragged it in.
         CHECK(editor.Model().name == "m9_pistol");
 
-        // Already inside the assets tree, so nothing was copied. Re-importing from in there must
-        // not copy a file onto itself, which on Windows truncates it.
+        // Already inside the assets tree
         CHECK(editor.LastImportSource().empty());
         CHECK(std::filesystem::file_size(source) > 1000);
     }
@@ -295,14 +263,12 @@ TEST_CASE("The editor takes a model file dropped on the window", "[editor][impor
 
 TEST_CASE("A part is turned by dragging round a ring", "[editor]")
 {
-    // Turning used to be typing numbers. The rings round the selection turn it about their axis, in
-    // five-degree steps with snapping on.
     ModelEditor editor = MakeEditorWithParts();
-    // From the side, at the first box, clear of the socket, which would win the click.
+    // From the side, at the first box, clear of the socket
     REQUIRE(editor.SelectUnderRay({2.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}));
     glm::vec3 at{0.0f};
     REQUIRE(editor.SelectionPosition(at));
-    // Whichever part the ray found first: the nearest of the three.
+    // Whichever part the ray found first
     size_t chosen = 0;
     for (size_t i = 0; i < editor.Model().parts.size(); ++i)
     {
@@ -313,12 +279,12 @@ TEST_CASE("A part is turned by dragging round a ring", "[editor]")
     }
     const glm::vec3 before = editor.Model().parts[chosen].rotation;
 
-    // The Y ring lies flat, in the plane of X and Z. Grab it on its +Z side from above.
+    // The Y ring lies flat, in the plane of X and Z
     const float r = ModelEditor::kRingRadius;
     const glm::vec3 down{0.0f, -1.0f, 0.0f};
     REQUIRE(editor.BeginDrag(at + glm::vec3(0.0f, 1.0f, r), down));
     CHECK(editor.Dragging());
-    // A quarter of the way round, to +X: from Z towards X is a positive turn about Y.
+    // A quarter of the way round, to +X
     editor.UpdateDrag(at + glm::vec3(r * std::sin(0.5f), 1.0f, r * std::cos(0.5f)), down);
     editor.UpdateDrag(at + glm::vec3(r, 1.0f, 0.0f), down);
     editor.EndDrag();
@@ -366,19 +332,18 @@ TEST_CASE("A clip's hands can be swapped over, mirrored", "[editor]")
     CHECK(mirrored.tracks[0].keys[0].rotation.y == Catch::Approx(-20.0f));
     CHECK(mirrored.tracks[1].keys[0].holder == PartHolder::RightHand);
     CHECK(mirrored.tracks[1].keys[0].position.x == Catch::Approx(-0.03f));
-    // And it is one undo.
+    // It is one undo
     REQUIRE(editor.Undo());
     CHECK(editor.Model().clips[0].tracks[0].part == std::string(kLeftHandTrack));
 }
 
 TEST_CASE("The editor offers a model what it is, and works at its size", "[editor]")
 {
-    // A model that does not say what it is goes by its folder.
+    // A model that does not say what it is goes by its folder
     CHECK(ModelEditor::KindOfFolder("Vehicles") == ModelEditor::Kind::Vehicle);
     CHECK(ModelEditor::KindOfFolder("Props") == ModelEditor::Kind::Prop);
     CHECK(ModelEditor::KindOfFolder("Weapons") == ModelEditor::Kind::Weapon);
 
-    // A rifle is edited as it always was: handles a hand's width long.
     ModelEditor rifle;
     ModelAsset gun;
     ModelPart receiver;
@@ -389,8 +354,6 @@ TEST_CASE("The editor offers a model what it is, and works at its size", "[edito
     CHECK(rifle.IsWeapon());
     CHECK(rifle.ToolScale() == Catch::Approx(1.0f));
 
-    // A ship sixty metres long is a vehicle, and its handles are big enough to see and grab from where it can be seen
-    // whole; the camera crosses it in a few seconds rather than a minute.
     ModelEditor carrier;
     ModelAsset ship;
     ship.kind = "vehicle";
@@ -404,6 +367,6 @@ TEST_CASE("The editor offers a model what it is, and works at its size", "[edito
     CHECK(carrier.ToolScale() > 40.0f);
     CHECK(carrier.CameraSpeed() >= 15.0f);
 
-    // Said in the file, so it opens as one next time.
+    // Said in the file
     CHECK(std::string(ModelEditor::KindName(ModelEditor::Kind::Vehicle)) == "vehicle");
 }

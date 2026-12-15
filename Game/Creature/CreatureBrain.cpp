@@ -17,22 +17,12 @@ namespace pred
 {
 namespace
 {
-
 constexpr float kPerceiveInterval = 1.0f / 15.0f;
 constexpr float kDecideInterval = 1.0f / 10.0f;
 
-// Sight. The cone is wide because an animal's is; the edge of it sees poorly, which is what makes
-// creeping along a wall at the side of its view worth doing.
-// Anything right beside it is noticed whichever way it is facing: close enough to touch is close
-// enough to smell, and a creature that could be walked round in a circle would be a joke.
-// How fast watching somebody fills the exposure meter, and how fast looking away empties it. At full
-// visibility a little under half a second is a sighting; a dim, crouched, distant figure takes many
-// seconds, and a glance across a lit doorway is only a glance.
+// Striking
 
-// Striking.
-
-// How long each blow takes from start to finish, and how far through it lands. Quick: the swipe lands a
-// quarter of a second after it starts, which is about how long a person takes to notice it has.
+// How long each blow takes from start to finish, and how far through it lands
 struct AttackTiming
 {
     float duration;
@@ -56,15 +46,12 @@ AttackTiming TimingOf(AttackKind kind)
     return {0.5f, 0.5f};
 }
 
-// A decision already being carried out needs this much of a lead to be abandoned. Without it two
-// options scoring 0.50 and 0.51 in turn make a creature that twitches between them.
+// A decision already being carried out needs this much of a lead to be abandoned
 
 constexpr size_t kTimelineLength = 64;
 constexpr float kHeardMemorySeconds = 12.0f;
 
-// Across the floor, whatever the difference in height of a block or a crouch -- but not between storeys:
-// somebody on the floor above, straight overhead, is a flight of stairs away and not here, and taking them
-// for here is what kept a creature standing under where it wanted to be.
+// Across the floor, whatever the difference in height of a block or a crouch
 float Horizontal(const glm::vec3& a, const glm::vec3& b)
 {
     const glm::vec3 d = b - a;
@@ -73,7 +60,7 @@ float Horizontal(const glm::vec3& a, const glm::vec3& b)
     return rise > 2.8f ? flat + rise * 2.0f : flat;
 }
 
-// How close the straight line from `from` to `to` passes `past`, on the floor.
+// How close the straight line from `from` to `to` passes `past`, on the floor
 float Passes(const glm::vec3& from, const glm::vec3& to, const glm::vec3& past)
 {
     const glm::vec2 a{from.x, from.z};
@@ -91,7 +78,7 @@ glm::vec3 Flat(const glm::vec3& v)
     return length > 1e-4f ? flat / length : glm::vec3(0.0f);
 }
 
-// What it was, with "the": "the gunshot", "the scent" (not "the a scent").
+// What it was, with "the"
 std::string The(const std::string& what)
 {
     return "the " + (what.rfind("a ", 0) == 0 ? what.substr(2) : what);
@@ -194,8 +181,7 @@ Behavior CreatureBrain::RecentTactic(float time) const
 
 bool CreatureBrain::PickPlaceOfInterest(const CreatureSenses& senses, glm::vec3& out)
 {
-    // Somewhere that means something to a hunting animal: a way in or out of a room, the mouth of a
-    // crawlspace, a locker somebody could be in. Not the one it has just come from.
+    // Somewhere that means something to a hunting animal
     if (senses.nav == nullptr)
     {
         return false;
@@ -214,8 +200,7 @@ bool CreatureBrain::PickPlaceOfInterest(const CreatureSenses& senses, glm::vec3&
     }
     for (const glm::vec3& mouth : senses.nav->CrawlMouths())
     {
-        // A way into the vents, in a building, under its ceiling -- not the gap under a rock out on the land, which the navigation
-        // counts the same and which it went and stared at.
+        // A way into the vents, in a building, under its ceiling
         const float above = senses.ceilingAt ? senses.ceilingAt(mouth) : 0.0f;
         if (above > 1.9f && above < 6.0f)
         {
@@ -229,7 +214,7 @@ bool CreatureBrain::PickPlaceOfInterest(const CreatureSenses& senses, glm::vec3&
             places.push_back({place.front, place.inside, "a locker"});
         }
     }
-    // Near enough to be a walk, not a journey, and not where it already is.
+    // Near enough to be a walk
     std::vector<const Place*> near;
     for (const Place& place : places)
     {
@@ -244,7 +229,7 @@ bool CreatureBrain::PickPlaceOfInterest(const CreatureSenses& senses, glm::vec3&
         return false;
     }
     const Place& chosen = *near[static_cast<size_t>(m_random.Unit() * static_cast<float>(near.size())) % near.size()];
-    // Standing off it a little, facing it: not in the doorway, but where it can see through it.
+    // Standing off it a little, facing it
     glm::vec3 stand = chosen.at;
     const glm::vec3 back = Flat(senses.position - chosen.at);
     if (glm::length(back) > 1e-3f)
@@ -265,17 +250,16 @@ void CreatureBrain::StartPastime(const CreatureSenses& senses, float now)
     m_lookBaseSet = false;
     const bool somewhere = std::string(m_roamWhy) != "somewhere";
     const float dark = senses.lightAt ? 1.0f - std::clamp(senses.lightAt(senses.position + glm::vec3(0.0f, 0.5f, 0.0f)), 0.0f, 1.0f) : 0.5f;
-    // What it does here depends on what it is and where it has got to.
     const float listen = 0.25f + 0.5f * m_traits.hearing / 1.6f;
     const float sniff = 0.3f + 0.4f * m_traits.curiosity;
-    // Not straight after it has had somebody and lost them: it is restless then, and keeps moving.
+    // Not straight after it has had somebody and lost them
     const bool restless = std::any_of(m_tracks.begin(), m_tracks.end(),
                                       [&](const Track& track) { return track.lastSeen >= 0.0f && now - track.lastSeen < 90.0f; });
     const float rest = restless ? 0.0f : (0.1f + 0.4f * m_traits.patience) * (0.3f + dark);
     const float watch = somewhere ? (0.6f + 0.6f * m_traits.patience) * (m_traits.Has(Quirk::Watcher) ? 2.5f : 1.0f) : 0.0f;
     if (m_traits.Has(Quirk::Pacer) && senses.nav != nullptr && m_random.Unit() < 0.6f)
     {
-        // Back and forth, back and forth, between here and a few steps away.
+        // Back and forth, back and forth, between here and a few steps away
         uint32_t seed = static_cast<uint32_t>(m_random.Next());
         glm::vec3 other;
         if (senses.nav->RandomPointNear(senses.position, 3.5f, seed, other, senses.tall) && Horizontal(other, senses.position) > 1.8f)
@@ -387,13 +371,11 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
     }
     const float scale = 160.0f / std::max(maxHealth, 1.0f);
     m_state.pain = std::min(m_state.pain + amount * scale / 60.0f, 2.0f);
-    // Frightened by it at once, for what it decides now -- not on the next tick it feels: shot creeping up behind somebody, it
-    // decided with none of the fear yet and went for them half dead.
+    // Frightened by it at once, for what it decides now
     m_state.fear = std::max(m_state.fear, std::clamp(m_state.pain * (0.4f + m_traits.fear), 0.0f, 1.0f));
     m_state.arousal = std::min(m_state.arousal + 0.5f, 1.0f);
     m_threat = from;
-    // Shot by somebody it had not even noticed: it knows of them now, and where the shot came from. (Without this, shot out of the
-    // dark it had nobody to hold it against -- the harm, the provocation, where they are all went nowhere -- and went on as it was.)
+    // Shot by somebody it had not even noticed
     if (byPlayer >= 0 && FindTrack(byPlayer) == nullptr)
     {
         Track fresh;
@@ -404,7 +386,6 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
     }
     if (Track* track = FindTrack(byPlayer))
     {
-        // Being shot says exactly where the shooter is, and makes them somebody to be wary of.
         track->harm += amount * scale / 100.0f;
         track->provokedAt = time;
         track->confidence = 1.0f;
@@ -413,7 +394,7 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
     }
     Log(time, Format("hurt for %.0f", amount) +
                   (FindTrack(byPlayer) != nullptr ? " by " + FindTrack(byPlayer)->name : ""));
-    // Lit up and then shot, twice over: the light is what comes before the rounds.
+    // Lit up and then shot, twice over
     if (time - m_lastLitAt < 2.0f && byPlayer >= 0 && !m_litCounted)
     {
         m_litCounted = true;
@@ -423,8 +404,7 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
             Log(time, "has learnt that the light comes before the shooting");
         }
     }
-    // Shot in one encounter after another, it learns. Not machine learning: a thing it now knows, which
-    // opens other ways of going about people -- round the side, from hiding, one blow and away.
+    // Shot in one encounter after another, it learns
     if (byPlayer >= 0)
     {
         if (time - m_lastShotAt > 30.0f)
@@ -439,8 +419,6 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
         m_lastShotAt = time;
     }
 
-    // Found out, wherever it was: it thinks again at once rather than at its next leisure, and the cover,
-    // the spot it was waiting in, the body it was eating are all given up as found.
     m_shotAt = time;
     m_shotDuring = m_behavior;
     m_shotBy = byPlayer;
@@ -458,8 +436,7 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
     {
         m_fedUntil = time + 20.0f;
     }
-    // Shot while it runs: that way is no good, so another; and shot again and again by somebody close
-    // who is keeping up with it, it is cornered, and turns.
+    // Shot while it runs
     if (m_behavior == Behavior::Retreat)
     {
         m_haveFleePoint = false;
@@ -479,7 +456,6 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
         }
     }
 
-    // Shot off whoever it has hold of: enough of that, from the others coming to help, and it lets go.
     if (m_holding >= 0)
     {
         m_holdDamage += amount;
@@ -539,8 +515,7 @@ void CreatureBrain::PickUpScent(const std::vector<glm::vec3>& trail, const std::
 
 bool CreatureBrain::AskToWithdraw(float seconds, float time, bool insist)
 {
-    // Commitment. Whatever it is in the middle of that is about somebody, it finishes first: a creature
-    // that heard something and then wandered off before looking would not seem to have heard it at all.
+    // Commitment
     bool busy = false;
     switch (m_behavior)
     {
@@ -588,7 +563,7 @@ void CreatureBrain::OnStuck(float time)
         m_haveRoamPoint = false;
         break;
     case Behavior::Flank:
-        // No way to the place out to the side of it after all (shut off from here): in carefully, as when there is none.
+        // No way to the place out to the side of it after all (shut off from here)
         if (m_flankStage == 1)
         {
             m_flankStage = 3;
@@ -596,7 +571,7 @@ void CreatureBrain::OnStuck(float time)
         }
         break;
     default:
-        // Hunting, fleeing, going home: the goal stands, and the fresh route its body took is what it tries.
+        // Hunting, fleeing, going home
         break;
     }
 }
@@ -632,8 +607,7 @@ bool CreatureBrain::PickDragPoint(const CreatureSenses& senses, int victim, glm:
     {
         return false;
     }
-    // Otherwise away from everybody else: as far as it can get from the rest of them, out of their sight,
-    // not so far it will be shot to pieces getting there.
+    // Otherwise away from everybody else
     float bestScore = -1.0e9f;
     bool found = false;
     uint32_t seed = static_cast<uint32_t>(m_random.Next());
@@ -680,7 +654,7 @@ bool CreatureBrain::DoorInTheWay(const CreatureSenses& senses, DoorSense& door) 
     {
         return false;
     }
-    // From here towards the next corner of the route, as far as it would get in a second or so.
+    // From here towards the next corner of the route
     glm::vec3 next = m_route.empty() ? m_intent.destination : m_route.front();
     glm::vec2 from{senses.position.x, senses.position.z};
     glm::vec2 to{next.x, next.z};
@@ -690,10 +664,6 @@ bool CreatureBrain::DoorInTheWay(const CreatureSenses& senses, DoorSense& door) 
     {
         return false;
     }
-    // (As far as its head reaches and a little more: from its feet a metre and a half, its head was already through the door when it
-    // stopped -- it stuck its head through the doors it opened: you, 2026-11-17.)
-    // (And from its head, not its feet: a long one's head was through the door before its feet were near it -- you, 2026-11-24: stop
-    // before the door, then open it; FIX 745.)
     to = from + along / length * std::min(length, std::max({1.6f, m_traits.strikeReach + 0.6f, m_traits.headAhead + 1.0f}));
     const auto cross = [](const glm::vec2& a, const glm::vec2& b) { return a.x * b.y - a.y * b.x; };
     for (const DoorSense& candidate : senses.doors)
@@ -729,9 +699,7 @@ void CreatureBrain::OnDied(float time)
         return;
     }
     m_dead = true;
-    // Everything it meant to do goes with it. The intent is what the game reads each tick, and a
-    // creature killed on the tick a strike was due left that strike standing: the game went on
-    // applying it, every tick, from a corpse.
+    // Everything it meant to do goes with it
     m_intent = CreatureIntent{};
     m_goal = "dead";
     Log(time, "died");
@@ -739,10 +707,7 @@ void CreatureBrain::OnDied(float time)
 
 void CreatureBrain::ResolveInterestNear(const glm::vec3& where)
 {
-    // Something it was going to look into has been explained: it was whoever is at `where`. The
-    // question was "what was that", and now it knows. Left open, the question went on competing with
-    // hunting the answer -- a creature missed and then hit by the same shooter kept walking over to
-    // look at the first shot.
+    // Something it was going to look into has been explained
     if (!m_interest.resolved && glm::distance(m_interest.position, where) < 6.0f)
     {
         m_interest.resolved = true;
@@ -787,7 +752,7 @@ void CreatureBrain::Force(Behavior behavior, int target, float time, float secon
         track->confidence = std::max(track->confidence, 0.9f);
         track->provokedAt = time;
     }
-    // Straight into it where it needs nothing first; otherwise it decides now, with that above everything.
+    // Straight into it where it needs nothing first
     const bool plain = behavior == Behavior::Roam || behavior == Behavior::Hunt || behavior == Behavior::Attack || behavior == Behavior::Retreat ||
                        behavior == Behavior::Stalk || behavior == Behavior::Search || behavior == Behavior::Observe || behavior == Behavior::Avoid ||
                        behavior == Behavior::Warn || behavior == Behavior::PlayDead || behavior == Behavior::Investigate;
@@ -807,10 +772,9 @@ void CreatureBrain::WakeUp(float now, const char* why)
         return;
     }
     m_asleep = false;
-    // (Up off the ground: its pose no longer asleep -- you, 2026-11-23: creatures went about still lain down in their sleep.)
     m_intent.sleep = -1.0f;
     m_intent.crouch = 0.0f;
-    // Woken, it is wide awake at once, and keyed up: whatever woke it is the first thing it wants to know about.
+    // Woken, it is wide awake at once, and keyed up
     m_state.arousal = std::max(m_state.arousal, 0.7f);
     m_decideTimer = kDecideInterval;
     Log(now, std::string("wakes: ") + why);
@@ -829,14 +793,14 @@ void CreatureBrain::Update(const CreatureSenses& senses, float dt)
     m_lastTime = senses.time;
     m_lastPosition = senses.position;
     m_intent.strikeTarget = -1;
-    // (Lain down only while asleep -- which says so afresh each moment it is: below.)
+    // Lain down only while asleep
     m_intent.sleep = -1.0f;
     m_intent.openHidingPlace = -1;
-    // One memory per hiding place, before anything reads them.
+    // One memory per hiding place, before anything reads them
     m_places.resize(senses.hidingPlaces.size());
     m_pendingNoises.insert(m_pendingNoises.end(), senses.noises.begin(), senses.noises.end());
 
-    // Its ground: wherever it first found itself (it has no lair: you, 2026-11-15).
+    // Its ground
     if (!m_haveHome)
     {
         m_home = senses.position;
@@ -851,16 +815,14 @@ void CreatureBrain::Update(const CreatureSenses& senses, float dt)
         m_perceiveTimer = 0.0f;
         m_pendingNoises.clear();
     }
-    // Its needs: hunger over some ten minutes, faster on a hunt; tiredness over a quarter of an hour of going about, fast in a fight;
-    // asleep, rested over a couple of minutes, and a little hungrier.
+    // Its needs: hunger over some ten minutes, faster on a hunt
     {
         const bool hard = m_behavior == Behavior::Hunt || m_behavior == Behavior::Attack || m_behavior == Behavior::Retreat ||
                           m_behavior == Behavior::Drag || m_behavior == Behavior::Flank;
         m_hunger = std::min(m_hunger + dt / (hard ? 300.0f : 600.0f), 1.0f);
         m_fatigue = m_asleep ? std::max(m_fatigue - dt / 120.0f, 0.0f) : std::min(m_fatigue + dt / (hard ? 90.0f : 900.0f), 1.0f);
     }
-    // Asleep: nothing decided, nothing done, until something wakes it -- somebody it has come to know is there, a noise it took
-    // notice of, or the end of its sleep.
+    // Asleep: nothing decided, nothing done, until something wakes it
     if (m_asleep)
     {
         const bool someone = std::any_of(m_tracks.begin(), m_tracks.end(), [](const Track& track) { return track.confidence > 0.25f; });
@@ -878,7 +840,7 @@ void CreatureBrain::Update(const CreatureSenses& senses, float dt)
         }
         else
         {
-            // Settling first: round once on the spot, slowly, low, then down (you, 2026-11-16: a better way of going to sleep).
+            // Settling first
             if (!m_sleepPlaced)
             {
                 m_sleepPlaced = true;
@@ -916,29 +878,22 @@ void CreatureBrain::Update(const CreatureSenses& senses, float dt)
 
 void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
 {
-    // Its eyes decide how far it sees; one with none sees nothing at all, but still knows by touch and
-    // smell when somebody is right beside it.
+    // Its eyes decide how far it sees
     const bool hasEyes = m_traits.sight > 0.0f;
-    // Head down in a body, it sees and hears a good deal less: somebody can get past it, or up to it.
+    // Head down in a body, it sees and hears a good deal less
     const bool feeding = Feeding();
-    // Asleep its eyes are shut: it knows only what it hears, a third as far, and somebody right beside it.
+    // Asleep its eyes are shut
     const float baseSight = m_asleep ? 0.0f : SightRange() * (feeding ? 0.45f : 1.0f);
-    // In a fight it is keyed up, and feels somebody coming up at its back well before they touch it: the
-    // one it is busy with is not the only one in the room.
     const bool fighting = m_behavior == Behavior::Hunt || m_behavior == Behavior::Attack || m_behavior == Behavior::Drag;
     const float closeSense = Tuning().closeSense * (fighting ? 2.8f : 1.0f);
-    // Somebody near is felt whichever way it faces, less so with its head down in a body.
     const float presence = Tuning().presenceRange * (fighting ? 1.5f : 1.0f) * (feeding ? 0.6f : 1.0f) * (m_asleep ? 0.45f : 1.0f);
-    // Whoever it is busy with it keeps its head on: they are not lost by being off to one side of the
-    // way its body happens to point.
+    // Whoever it is busy with it keeps its head on
     const bool followsTarget = m_behavior == Behavior::Hunt || m_behavior == Behavior::Attack ||
                                m_behavior == Behavior::Stalk || m_behavior == Behavior::Observe ||
                                m_behavior == Behavior::Warn || m_behavior == Behavior::Avoid;
     const float cosHalfField = std::cos(glm::radians(Tuning().halfFieldDegrees));
     glm::vec3 flatForward{senses.forward.x, 0.0f, senses.forward.z};
     flatForward = glm::length(flatForward) > 1e-4f ? glm::normalize(flatForward) : glm::vec3(0, 0, -1);
-
-    // --- Sight --------------------------------------------------------------------------------
 
     for (const SensedPlayer& player : senses.players)
     {
@@ -947,7 +902,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         float visibility = 0.0f;
         Track::SightCheck check;
         check.verdict = !player.alive ? "dead" : "hidden in a locker";
-        // (Somebody out in open daylight seen from more than twice as far: indoors, at night, as far as its eyes reach in the dark.)
+        // Somebody out in open daylight seen from more than twice as far
         const float sightRange = baseSight * (1.0f + 1.3f * std::clamp(player.open, 0.0f, 1.0f)) * player.seen;
         const float senseRange = std::max({sightRange, closeSense, presence});
         if (player.alive && !player.hidden)
@@ -967,7 +922,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
                                         senses.time - track.lastSeen < 3.0f;
                 if (hasEyes && distance < sightRange && (facing >= cosHalfField || headOnThem))
                 {
-                    // Full in the middle of the view, falling to the edge value at the rim.
+                    // Full in the middle of the view, falling to the edge value at the rim
                     const float across = headOnThem ? 0.0f : (1.0f - facing) / (1.0f - cosHalfField);
                     field = 1.0f - (1.0f - Tuning().edgeOfView) * across;
                 }
@@ -984,8 +939,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
 
                 if (field > 0.0f)
                 {
-                    // Head, chest and hips: somebody behind a waist-high crate is partly visible, and
-                    // somebody whose head alone shows over a wall is mostly not.
+                    // Head, chest and hips
                     int clear = 0;
                     for (const float at : {0.92f, 0.6f, 0.3f})
                     {
@@ -1001,11 +955,9 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
                     const float size = std::clamp(player.height / 1.8f, Tuning().smallSight, 1.0f);
                     const float speed = glm::length(glm::vec3(player.velocity.x, 0.0f, player.velocity.z));
                     const float motion = std::clamp(0.7f + speed * 0.12f, 0.7f, 1.3f);
-                    // Touch and smell do not care how dark it is.
                     const float light = hasEyes ? std::clamp(player.light, Tuning().darkSight, 1.0f) : 1.0f;
                     visibility = hasEyes && distance < sightRange ? field * exposed * nearness * size * motion * light : 0.0f;
-                    // Close by, felt rather than seen: not how lit or how small, only how near and whether
-                    // they move -- and right against it, no question at all.
+                    // Close by, felt
                     if (clear > 0 && felt)
                     {
                         const float closeness = 1.0f - distance / presence;
@@ -1015,8 +967,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
                     {
                         visibility = 1.0f;
                     }
-                    // A couple of metres in front of its eyes is seen, however dark and however low: the dark
-                    // hides somebody across a room, not somebody at arm's length.
+                    // A couple of metres in front of its eyes is seen
                     if (clear > 0 && hasEyes && distance < 2.2f && field > 0.3f)
                     {
                         visibility = std::max(visibility, 0.9f);
@@ -1037,10 +988,9 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         if (visibility > 0.001f)
         {
             track.exposure = std::min(track.exposure + visibility * Tuning().exposureGain * dt, 1.0f);
-            // With no eyes there is nothing to stop and stare with: it goes on feeling for them instead.
             if (track.exposure < 1.0f && senses.time >= m_alertIgnoreUntil && hasEyes)
             {
-                // Not made out yet, but something is there: stop and look at it.
+                // Not made out yet, but something is there
                 if (senses.time > m_alertUntil)
                 {
                     m_alertStarted = senses.time;
@@ -1061,10 +1011,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         }
         track.sight = check;
 
-        // Made out a moment ago and not now: it keeps them through a pillar passing between, or a turn of
-        // its head, as anything does that has just been watching somebody move.
-        // Only somebody still about where it last saw them and within its sight: a moment of not seeing is not
-        // knowing where somebody has gone who is somewhere else entirely.
+        // Made out a moment ago and not now
         const bool held = visibility <= 0.001f && wasVisible && senses.time < track.heldUntil && player.alive && !player.hidden &&
                           Horizontal(player.feet, track.lastKnown) < 1.5f + 1.2f * glm::length(track.lastVelocity) &&
                           glm::distance(player.feet, senses.eye) < std::max(sightRange, presence);
@@ -1095,9 +1042,6 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
             track.visible = true;
             track.confidence = 1.0f;
             track.lastKnown = player.feet;
-            // Whatever it was going to look into there has been looked into: it is them. Without
-            // this a curious creature went on investigating the glimpse of somebody it could now see
-            // plainly, because the glimpse was still an unanswered question.
             if (!m_interest.resolved && glm::distance(m_interest.position, player.feet) < 5.0f)
             {
                 m_interest.resolved = true;
@@ -1105,8 +1049,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
             track.lastVelocity = player.velocity;
             track.lastForward = player.forward;
             track.lastSeen = senses.time;
-            // The way they go, as it watches them go: a step each time they have moved on a stride, or stood
-            // a while, so where they stopped is in it as well as where they walked.
+            // The way they go, as it watches them go
             if (track.trail.empty() || Horizontal(track.trail.back().at, player.feet) > 0.9f ||
                 senses.time - track.trail.back().time > 1.5f)
             {
@@ -1123,16 +1066,13 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
                  ((track.lastSeen >= 0.0f && senses.time - track.lastSeen < 6.0f) || senses.time - track.provokedAt < 10.0f) &&
                  Horizontal(player.feet, track.lastKnown) < 6.0f + 2.0f * glm::length(track.lastVelocity))
         {
-            // Half made out, about where somebody it is already after was a moment ago -- or somebody who has just shot it: it is
-            // them, not something else to go and look into. (You, 2026-11-17: shot from fifteen metres off in the open, a creature
-            // turned from chasing the shooter to "something caught its eye" and back, again and again, and never got to them.)
+            // Half made out, about where somebody it is already after was a moment ago
             track.lastKnown = player.feet;
             track.confidence = std::max(track.confidence, 0.85f);
         }
         else if (track.exposure >= Tuning().suspicion && visibility > 0.001f)
         {
-            // Not sure yet. Worth going to look, which is how a glimpse turns into a hunt -- or into
-            // nothing, if it arrives and finds the place empty.
+            // Not sure yet
             const float strength = 0.35f + 0.4f * track.exposure;
             if (m_interest.resolved || strength > m_interest.strength)
             {
@@ -1146,24 +1086,16 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
 
         if (!track.visible)
         {
-            // Half as fast for somebody it is stalking: it put the wall between them itself, and knows
-            // they were there a moment ago. Without this a patient stalker, waiting behind cover it
-            // could not see out of, simply forgot who it was waiting for and wandered off.
-            //
-            // And a quarter as fast for somebody it is lying in wait for: it chose the spot because they
-            // have to come past it, and waiting is the whole of what it is doing. A creature at the mouth
-            // of a crawlspace forgot the person in it after fifteen seconds and wandered off, when there
-            // was nowhere they could have gone but past it.
+            // Half as fast for somebody it is stalking
             const bool stalkingThem = m_behavior == Behavior::Stalk && m_target == track.id;
             const bool waitingForThem = m_behavior == Behavior::Ambush && m_target == track.id;
-            // And slower still for somebody who has hurt it: it does not forget where they were.
+            // Slower still for somebody who has hurt it
             const float remembers = 1.0f + std::min(track.harm, 2.0f) * 0.5f;
             track.confidence = std::max(
                 track.confidence - dt / (m_traits.persistence * remembers) * (waitingForThem ? 0.25f : stalkingThem ? 0.5f : 1.0f), 0.0f);
         }
 
-        // Gone from sight just now, beside a hiding place: the place is where they might have gone.
-        // Right at the door -- it watched them step up to it -- is as good as seeing them get in.
+        // Gone from sight just now, beside a hiding place
         if (wasVisible && !track.visible)
         {
             for (size_t i = 0; i < senses.hidingPlaces.size(); ++i)
@@ -1181,12 +1113,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         }
     }
 
-    // --- Being watched, and who is alone ------------------------------------------------------
-    //
-    // Whether each player is looking at it. Only for somebody it can at least half make out: it
-    // reads a face turned towards it, and a face it cannot see tells it nothing. And how far each
-    // one is from the nearest other living player, because somebody on their own is an opening in
-    // a way that somebody with company is not.
+    // Being watched, and who is alone
     const glm::vec3 body = senses.onCeiling ? senses.eye : senses.position + glm::vec3(0.0f, m_traits.bodyMiddle, 0.0f);
     const float cosWatched = std::cos(glm::radians(50.0f));
     for (const SensedPlayer& player : senses.players)
@@ -1196,14 +1123,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         {
             continue;
         }
-        // What it can see, it knows. What it cannot -- turned away to run, or behind cover, which
-        // blocks the view both ways -- it goes on believing for a few seconds and then does not know:
-        // it only just saw them looking, and they are probably still looking.
-        //
-        // Their gaze, not their line of sight. Somebody staring at the wall it is crouched behind
-        // cannot see it, but they are looking its way, and stepping out would put it straight in
-        // front of them -- which is what it did, when "cannot see me" counted as "not looking".
-        // Being out of sight is what cover is for; the opening is them looking elsewhere.
+        // What it can see, it knows
         if (player.alive && !player.hidden && track->inView)
         {
             const glm::vec3 eye = player.feet + glm::vec3(0.0f, player.height * 0.93f, 0.0f);
@@ -1226,7 +1146,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         }
     }
 
-    // --- Hearing ------------------------------------------------------------------------------
+    // Hearing
     for (const Noise& noise : m_pendingNoises)
     {
         float reach = noise.reach * m_traits.perception * m_traits.hearing * (feeding ? 0.55f : 1.0f) * (m_asleep ? 0.33f : 1.0f);
@@ -1234,7 +1154,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         const bool walled = senses.clearLine && !senses.clearLine(noise.position + glm::vec3(0.0f, 0.3f, 0.0f), ear);
         if (walled)
         {
-            // Through a wall: still heard, not as far.
+            // Through a wall
             reach *= Tuning().throughWalls;
         }
         const float distance = glm::distance(noise.position, ear);
@@ -1242,9 +1162,6 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         {
             continue;
         }
-        // Where it thinks the sound came from, which is not where it came from: about right in the open,
-        // a guess through a wall or a shut door. Taken as exact, every footstep behind a door told it to
-        // the step where somebody was, and it followed them from room to room as if it could see them.
         glm::vec3 where = noise.position;
         {
             const float spread = std::min(distance * (walled ? 0.25f : 0.1f), walled ? 5.0f : 2.5f);
@@ -1263,9 +1180,6 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         }
         Noise heardAs = noise;
         heardAs.position = where;
-        // How loud it seems, which falls off like hearing rather than in a straight line: a gunshot
-        // twenty metres off through a wall is still unmistakably a gunshot, not a quarter of one.
-        // Straight-line falloff scored exactly that, too faint to be worth getting up for.
         const float strength = std::clamp(std::sqrt(1.0f - distance / reach), 0.05f, 1.0f);
         m_heard.push_back({heardAs, strength, senses.time});
         if (noise.kind == NoiseKind::Voice && noise.player >= 0 &&
@@ -1283,17 +1197,12 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         }
         m_state.arousal = std::min(m_state.arousal + strength * 0.3f, 1.0f);
 
-        // Whose it was, when it was somebody's: a footstep puts them roughly there.
+        // Whose it was, when it was somebody's
         bool knownSource = false;
         if (noise.player >= 0)
         {
             if (Track* track = FindTrack(noise.player); track != nullptr)
             {
-                // It knows who that was when it can see them, or when they are the one who hurt it.
-                // Then the sound is not a question to go and answer; it is where they are, and
-                // hunting them is already an option. Left as a question of its own, the two competed,
-                // and a creature shot in the back walked off to "investigate the gunshot" rather than
-                // going for the person it knew had fired it.
                 knownSource = track->visible || track->harm > 0.0f;
                 if (!track->visible)
                 {
@@ -1308,9 +1217,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
                 }
             }
         }
-        // A locker door, heard and not seen: somebody has just got into it, or out. It cannot tell
-        // which, so it suspects it -- and if the person was in plain sight, it saw where they went and
-        // needs no noise to tell it.
+        // A locker door, heard and not seen
         if (noise.kind == NoiseKind::Door)
         {
             const Track* source = noise.player >= 0 ? FindTrack(noise.player) : nullptr;
@@ -1332,8 +1239,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
             continue;
         }
 
-        // A gunshot or a door is worth more than a footstep at the same loudness: it is the sound of
-        // somebody doing something.
+        // A gunshot or a door is worth more than a footstep at the same loudness
         const float weight = noise.kind == NoiseKind::Gunshot  ? 1.0f
                              : noise.kind == NoiseKind::Impact ? 0.7f
                              : noise.kind == NoiseKind::Door   ? 0.8f
@@ -1346,10 +1252,9 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         const bool gunshot = noise.kind == NoiseKind::Gunshot;
         if (gunshot && (m_traits.temperament == Temperament::Timid || m_traits.fear > 0.7f))
         {
-            // Somewhere with shooting in it is somewhere the fearful keep away from for a while.
             RememberDanger(where, senses.time + 40.0f);
         }
-        // The same shooting again: another shot from about the same place.
+        // The same shooting again
         const bool again = !m_interest.resolved && m_interest.gunfire && gunshot &&
                            Horizontal(m_interest.position, where) < 8.0f && senses.time - m_interest.time < 8.0f;
         if (pull > current)
@@ -1373,10 +1278,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         m_heard.pop_front();
     }
 
-    // --- Being lit ---------------------------------------------------------------------------
-    //
-    // Somebody's torch turned full on it, near enough to matter, with nothing in the way: a thing that
-    // lives in the dark feels that. What it does about it is its own affair (see Decide).
+    // Being lit
     {
         const int was = m_litBy;
         m_litBy = -1;
@@ -1404,7 +1306,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
                 m_litCounted = false;
                 Log(senses.time, "caught in " + player.name + "'s light");
             }
-            // Its eyes, dazzled; its nerves, if it is the nervous sort or has learnt to be.
+            // Its eyes, dazzled
             m_state.arousal = std::min(m_state.arousal + 0.4f * dt, 1.0f);
             if (m_traits.fear > 0.6f || m_lightShy)
             {
@@ -1414,10 +1316,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         }
     }
 
-    // --- The others of its kind --------------------------------------------------------------
-    //
-    // One it can see running at somebody, or crouched watching somebody, is telling it where that
-    // somebody is. It does not need to have seen them itself.
+    // The others of its kind
     for (const CreatureSenses::Kin& other : senses.kin)
     {
         const bool onToSomebody = other.target >= 0 && other.knowsWhere &&
@@ -1445,7 +1344,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
             track.confidence = 0.55f;
             if (track.lastSeen < 0.0f)
             {
-                // Enough to go after them as if it had glimpsed them itself.
+                // Enough to go after them as if it had glimpsed them itself
                 track.lastSeen = senses.time - 5.0f;
             }
         }
@@ -1453,22 +1352,18 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
 
     PerceivePlaces(senses, dt);
 
-    // Where people go, cooling: a place nobody has been seen in for a few minutes is forgotten.
+    // Where people go, cooling
     for (HeatCell& cell : m_heat)
     {
         cell.heat -= cell.heat * dt / 150.0f;
     }
     std::erase_if(m_heat, [](const HeatCell& cell) { return cell.heat < 0.02f; });
 
-    // --- Feelings -----------------------------------------------------------------------------
+    // Feelings
     m_state.pain = std::max(m_state.pain - 0.06f * dt, 0.0f);
     m_state.arousal = std::max(m_state.arousal - 0.1f * dt, 0.0f);
     const float injury = 1.0f - std::clamp(senses.healthFraction, 0.0f, 1.0f);
-    // A wound frightens it while whatever gave it the wound is about: somebody in sight and close,
-    // or a round in the last twenty seconds. Alone in the dark it is still hurt, and much less
-    // afraid. Fear that came from the wound alone never went away -- nothing mends a creature that
-    // has no lair -- so a timid one shot badly enough spent the rest of the match running from
-    // nobody, back and forth between a hiding place and the next hiding place.
+    // A wound frightens it while whatever gave it the wound is about
     m_threatened = senses.time - m_lastHurt < 20.0f;
     for (const Track& track : m_tracks)
     {
@@ -1495,7 +1390,7 @@ void CreatureBrain::UpdateHostility(const CreatureSenses& senses, float dt)
         }
         const glm::vec3 them = track.visible ? player->feet : track.lastKnown;
         const float distance = Horizontal(senses.position, them);
-        // Hurt by them in the last minute: whatever it is, it is dangerous to them now.
+        // Hurt by them in the last minute
         const bool provoked = now - track.provokedAt < 60.0f;
         bool hostile = true;
         switch (m_traits.temperament)
@@ -1507,13 +1402,10 @@ void CreatureBrain::UpdateHostility(const CreatureSenses& senses, float dt)
             hostile = provoked;
             break;
         case Temperament::Timid:
-            // Only at arm's length, and only once it has been hurt by them or has run out of room.
             hostile = distance < m_traits.strikeReach + 0.8f && (provoked || m_cornered > 2.5f);
             break;
         case Temperament::Territorial:
         {
-            // On its ground after being warned off it, the time they stay counts against them; off
-            // it, the count wears away. Coming right up to it is the same as staying.
             const bool onGround = Horizontal(them, m_home) < kTerritory;
             if (onGround && track.visible && now - track.warnedAt < 30.0f)
             {
@@ -1524,7 +1416,7 @@ void CreatureBrain::UpdateHostility(const CreatureSenses& senses, float dt)
                 track.trespass = std::max(track.trespass - dt * 0.5f, 0.0f);
             }
             const bool pressing = onGround && (distance < 5.0f || track.trespass > 5.0f);
-            // Chased off its ground and a little beyond it, but not across the map.
+            // Chased off its ground and a little beyond it, but not across the map
             const bool nearGround = Horizontal(them, m_home) < kTerritory + 12.0f;
             hostile = provoked || pressing || (was && nearGround);
             break;
@@ -1542,22 +1434,17 @@ void CreatureBrain::UpdateHostility(const CreatureSenses& senses, float dt)
 
 void CreatureBrain::Decide(const CreatureSenses& senses)
 {
-    // Lying still is not weighed tick by tick against everything else: an act abandoned the moment
-    // something else scored a little higher would not be an act. It ends on its own terms, in
-    // UpdatePlayingDead.
+    // Lying still is not weighed tick by tick against everything else
     if (m_behavior == Behavior::PlayDead)
     {
         return;
     }
-    // Nor is a blow it has already started. Half way through a wind-up -- or up off the floor and
-    // going for somebody who walked up to its body -- the moment for weighing it has gone; a creature
-    // that sprang from playing dead and then thought better of it, fear being what it was, was
-    // standing up in front of somebody to run away from them.
+    // Nor is a blow it has already started
     if (senses.time < m_committedUntil || (m_behavior == Behavior::Attack && m_attack != AttackKind::None))
     {
         return;
     }
-    // Nor carrying somebody off: that ends when it has done with them, or is made to let go.
+    // Nor carrying somebody off
     if (m_behavior == Behavior::Drag && m_holding >= 0)
     {
         return;
@@ -1582,17 +1469,14 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
 
     const float calm = 1.0f - m_state.fear;
 
-    // Wandering is always there, and always poor: it is what it does when nothing else scores.
+    // Wandering is always there, and always poor
     add(Behavior::Roam, -1, "Roam", {{"nothing better", 0.15f}});
 
-    // Going to look at whatever it last noticed.
+    // Going to look at whatever it last noticed
     if (!m_interest.resolved)
     {
         const float age = now - m_interest.time;
         const float recent = std::clamp(1.0f - age / 20.0f, 0.0f, 1.0f);
-        // Not towards somebody it has just been keeping away from. A noise near a person a timid one
-        // saw a moment ago is that person, and going to look is walking back to them: it did, saw them,
-        // backed off, heard them, and went to look again, over and over.
         float wary = 1.0f;
         if (m_traits.temperament == Temperament::Timid)
         {
@@ -1605,17 +1489,15 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                 }
             }
         }
-        // Anywhere it has lately been frightened -- by somebody it kept away from, or by shooting.
+        // Anywhere it has lately been frightened
         if (NearDanger(m_interest.position, 14.0f, now))
         {
             wary = std::min(wary, m_traits.temperament == Temperament::Timid ? 0.1f : 0.5f);
         }
-        // Shooting is not walked straight at by anything with sense: it goes round, out of sight, and
-        // listens before it goes in. Only the brazen come straight, and anything already close.
+        // Shooting is not walked straight at by anything with sense
         const float caution = std::max(m_traits.stealth, 0.8f * m_traits.fear + 0.3f * (1.0f - m_traits.aggression));
         const bool goRound = m_interest.gunfire && caution > 0.3f &&
                              (Horizontal(senses.position, m_interest.position) > 9.0f || m_behavior == Behavior::Flank);
-        // A lot of it is a fight, which the fearful keep out of.
         const float fight = m_interest.shots >= 2 ? 1.0f - 0.6f * m_traits.fear : 1.0f;
         if (goRound)
         {
@@ -1639,8 +1521,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         }
     }
 
-    // The nearest of everybody it means harm to and knows where to find: the others are not ignored for
-    // the one it happened to pick first.
+    // The nearest of everybody it means harm to and knows where to find
     float nearestThreat = 1.0e9f;
     for (const Track& track : m_tracks)
     {
@@ -1650,7 +1531,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         }
     }
 
-    // Each person it knows of, separately: hunting one and ignoring another is a real choice.
+    // Each person it knows of, separately
     for (const Track& track : m_tracks)
     {
         const SensedPlayer* player = FindPlayer(senses, track.id);
@@ -1662,9 +1543,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         }
         const float distance = Horizontal(senses.position, track.visible ? player->feet : track.lastKnown);
 
-        // Keeping away from them: what a timid one does about anybody near, until it has no room left.
-        // Kept up for a while after it loses sight of them, rather than dropped the moment they are out
-        // of view: out of view is where it was trying to get to, not a reason to turn round.
+        // Keeping away from them
         const bool keptAway = m_behavior == Behavior::Avoid && m_target == track.id && now - track.lastSeen < 12.0f;
         if (m_traits.temperament == Temperament::Timid && !track.hostile && distance < 18.0f &&
             (track.visible || keptAway || (track.confidence > 0.6f && distance < 10.0f)))
@@ -1673,7 +1552,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                 {{"timid", 0.6f + 0.4f * m_traits.fear},
                  {"too close", std::clamp(1.3f - distance / 18.0f, 0.3f, 1.0f)}});
         }
-        // Warning them off: a territorial one, at somebody on its ground it has not yet decided to fight.
+        // Warning them off
         if (m_traits.temperament == Temperament::Territorial && !track.hostile && track.visible &&
             distance < 14.0f && Horizontal(player->feet, m_home) < kTerritory)
         {
@@ -1683,25 +1562,18 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                  {"not afraid", 0.4f + 0.6f * calm}});
         }
 
-        // Nothing below is for somebody it does not mean harm to, apart from watching them. A timid one
-        // that does mean them harm only ever means it at arm's length: it does not chase.
         const bool chases = track.hostile && m_traits.temperament != Temperament::Timid;
 
-        // Closing the distance is what hunting is. Once they are within reach there is nothing left to
-        // close, and hunting scores low -- otherwise a creature standing on top of somebody went on
-        // "hunting" them, because for an aggressive one the two scored within the commitment margin.
         const float closeness = distance < m_traits.strikeReach ? 0.5f : std::clamp(1.2f - distance / 30.0f, 0.4f, 1.0f);
-        // Whoever hurt it most is who it wants most, and it does not let that go.
+        // Whoever hurt it most is who it wants most, and it does not let that go
         const float grudge = std::min(1.0f + track.harm * 0.6f, 2.0f);
-        // How much it cares that this is a good moment. A brazen creature comes regardless; a
-        // stealthy one comes when they are alone, looking away, or out of its patience.
+        // How much it cares that this is a good moment
         const float opening = Opening(track, distance);
         const float timing = 1.0f - m_traits.stealth * (1.0f - opening);
-        // In a crawlspace too small for it: going after them only puts it on the roof of the thing.
+        // In a crawlspace too small for it
         const bool beyond = OutOfItsReach(senses, *player);
         const float follow = beyond ? 0.15f : 1.0f;
-        // Through a door it has given up on, close by, with them on its far side: going at them is only going at the door again. It waits
-        // beside it instead, out of the line of it, for them to come through (you, 2026-11-16: it came back to the airlock for ever).
+        // Through a door it has given up on, close by, with them on its far side
         bool barred = false;
         if (now < m_doorGivenUpUntil)
         {
@@ -1718,10 +1590,9 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                          glm::dot(track.lastKnown - middle, across) * glm::dot(senses.position - middle, across) < 0.0f;
             }
         }
-        // Somebody nearer than them is the more pressing: every one of them in the room counts.
+        // Somebody nearer than them is the more pressing
         const float nearer = std::clamp(0.55f + 0.45f * (nearestThreat + 1.0f) / (distance + 1.0f), 0.55f, 1.0f);
-        // Another of its kind already going straight at them, and closer: that one drives them, and this
-        // one does better to go round, wait where they will run, or shadow them -- not pile in behind.
+        // Another of its kind already going straight at them, and closer
         bool driven = false;
         for (const CreatureSenses::Kin& other : senses.kin)
         {
@@ -1745,24 +1616,18 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                  {"nearest of them", nearer},
                  {"another drives them", driven ? 0.55f : 1.0f},
                  {"learnt to be careful", m_wary ? 0.7f : 1.0f},
-                 // Somebody shining a light in its face: the bold go for the light; the ones that have
-                 // learnt what follows it, do not.
+                 // Somebody shining a light in its face
                  {"into the light", m_litBy == track.id ? (m_lightShy ? 0.5f : (m_traits.aggression > 0.7f || m_traits.Has(Quirk::LightChaser) ? 1.3f : 1.0f)) : 1.0f},
                  {"carries a light", m_traits.Has(Quirk::LightChaser) && player->torchOn ? 1.4f : 1.0f},
-                 // Not while it is creeping up on them from behind: it goes on creeping until it is close
-                 // enough that running is quicker than being heard.
+                 // Not while it is creeping up on them from behind
                  {"creeping instead", m_creeping && m_behavior == Behavior::Stalk && m_target == track.id && distance > 4.5f ? 0.35f : 1.0f},
-                 // A stealthy one does not charge across the open at somebody who has looked away -- they would turn and see it come: it
-                 // creeps up behind them, unseen, and goes for them only from close.
                  {"creeps up instead", m_traits.stealth > 0.55f && track.visible && !track.watching && distance > 5.0f && !beyond && now >= m_angeredUntil &&
                                               BehindThem(senses.position, *player) ? 0.45f : 1.0f},
                  {"angered by being stared at", now < m_angeredUntil && m_angeredBy == track.id ? 2.5f : 1.0f},
                  {"a door it cannot open between", barred && !track.visible ? 0.3f : 1.0f}});
         }
 
-        // Lying in wait for them, where they will have to come: the mouth of the crawlspace it cannot
-        // follow them into, or -- for the patient -- the far side of a door from them, once they are out
-        // of sight. Planned a couple of times a second at most, and kept while it is waiting.
+        // Lying in wait for them, where they will have to come
         const bool waitingForThem = m_behavior == Behavior::Ambush && m_ambush.valid && m_ambush.target == track.id;
         if (chases && !player->hidden && (beyond || barred || (!track.visible && track.lastSeen >= 0.0f && now - track.lastSeen > 1.5f &&
                                                                track.confidence > 0.3f && m_traits.stealth > 0.35f) ||
@@ -1800,8 +1665,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
             }
         }
 
-        // Drawing them to it with a voice they know: the cunning ones, at somebody not in its sight or a
-        // good way off, once in a while -- a trick used every minute is a trick everybody knows.
+        // Drawing them to it with a voice they know
         const bool luring = m_behavior == Behavior::Lure && m_target == track.id;
         if (chases && m_traits.Mimics() && !beyond && track.lastSeen >= 0.0f &&
             (luring || ((!track.visible || distance > 14.0f) && now - m_lastLureAt > Tuning().lureEvery)))
@@ -1816,13 +1680,12 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                      {"patient", 0.5f + 0.5f * m_traits.patience},
                      {"not afraid", 0.3f + 0.7f * calm},
                      {"still at it", luring ? std::clamp(1.0f - static_cast<float>(m_lureSpoken) / 5.0f, 0.2f, 1.0f) : 1.0f},
-                     // On its way to somewhere to call from, it sees that through.
+                     // On its way to somewhere to call from, it sees that through
                      {"on its way to call", luring && m_lureSpoken == 0 && m_haveLureSpot ? 1.35f : 1.0f}});
             }
         }
 
-        // Shadowing them from cover instead. Only somebody it has actually seen: somebody it has
-        // only heard is a question to go and answer, not a person to follow.
+        // Shadowing them from cover instead
         if (chases && !player->hidden && track.lastSeen >= 0.0f && track.confidence > 0.3f && distance < 35.0f &&
             distance > m_traits.strikeReach + 0.4f)
         {
@@ -1837,44 +1700,32 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                  {"stealthy", 0.2f + 0.8f * m_traits.stealth},
                  {"not afraid", 0.3f + 0.7f * calm},
                  {"patience left", patienceLeft},
-                 // (A stealthy one takes its chance by creeping: its stalk goes on through it.)
+                 // A stealthy one takes its chance by creeping
                  {"waiting for a chance", m_traits.stealth > 0.55f && BehindThem(senses.position, *player) ? 1.0f : 1.0f - 0.8f * opening},
                  {"angered", now < m_angeredUntil && m_angeredBy == track.id ? 0.15f : 1.0f},
-                 // Being shot at by them, there is no creeping up on them: they know where it is (you, 2026-11-17: shot in the open,
-                 // it went from chasing to "no cover, backing off" and back with every round).
+                 // Being shot at by them, there is no creeping up on them
                  {"under their fire", now - track.provokedAt < 6.0f && now - m_shotAt < 6.0f && m_shotBy == track.id ? 0.3f : 1.0f},
                  {"can follow", beyond ? 0.3f : 1.0f},
-                 // Shadowing is for somebody it can see. Out of sight for a while, lying in wait where they
-                 // will come is the better use of patience.
+                 // Shadowing is for somebody it can see
                  {"in sight", track.visible || now - track.lastSeen < 2.0f || !m_ambush.valid || m_ambush.target != track.id
                                   ? 1.0f
                                   : std::max(0.35f, 1.0f - 0.13f * (now - track.lastSeen - 2.0f))}});
         }
 
-        // Watching them, out of curiosity rather than hunger: a creature that has never seen one of
-        // these before and is not sure yet what it is. Somebody who has hurt it is not a curiosity.
-        // Wears off with watching -- sooner for a less curious one -- and what it does next is
-        // whatever else was scoring underneath.
-        // Somebody it is already watching stays watched through a glance away: losing sight for a
-        // moment is not a reason to stop, and without this it dropped them every time it turned.
+        // Watching them, out of curiosity
         const bool watchingThem = m_behavior == Behavior::Observe && m_target == track.id &&
                                   now - track.lastSeen < 3.0f;
         if ((track.visible || watchingThem) && track.harm <= 0.0f)
         {
             add(Behavior::Observe, track.id, "Watch " + track.name,
                 {{"curious", 0.3f + 0.7f * m_traits.curiosity},
-                 // Hungry, it is less a question what they are than whether they can be eaten; and a hunter by nature watches
-                 // only a moment before it goes for them.
                  {"not hungry", 0.2f + 0.8f * (1.0f - m_traits.aggression) * (1.0f - 0.7f * m_hunger)},
                  {"not a hunter", m_traits.temperament == Temperament::Predator ? 0.8f : 1.0f},
                  {"not afraid", 0.3f + 0.7f * calm},
                  {"still new", std::clamp(1.0f - track.observed / m_traits.BoredomSeconds(), 0.0f, 1.0f)}});
         }
 
-        // Searching for them: somebody it had, and lost. As sure-where fades, going to where they
-        // were stops being enough and going through where they could have gone takes over.
-        // Once it has started, it is not a question of how sure it still is -- that is what searching
-        // is for -- but of how long ago it had them, which its persistence decides.
+        // Searching for them
         if (chases && !track.visible && track.lastSeen >= 0.0f &&
             ((track.confidence > 0.05f && track.confidence < 0.65f) || searchingThem))
         {
@@ -1888,16 +1739,15 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                  {"fresh", std::clamp(1.0f - since / (m_traits.persistence * 3.0f), 0.0f, 1.0f)}});
         }
 
-        // Going for them: in reach -- up on something too, if it can rear up that high -- or near enough
-        // to throw itself at them.
+        // Going for them
         const float rise = player->feet.y - senses.position.y;
         const bool canRise = rise < senses.verticalReach && rise > -1.6f;
         const float gap = Horizontal(senses.position, player->feet);
-        // And nothing solid between: in reach through a wall, or through the roof of a crawlspace, is not in reach.
+        // Nothing solid between
         const bool clearToThem = !senses.clearLine ||
                                  senses.clearLine(senses.eye, player->feet + glm::vec3(0.0f, player->height * 0.6f, 0.0f));
-// In a crawlspace it cannot get into, only somebody right at the mouth is in reach: a paw in at the
-        // opening. Alongside the tunnel, a wall away, is not in reach, however close.
+// In a crawlspace it cannot get into, only somebody right at the mouth is in reach
+        // opening
         bool atTheMouth = !beyond;
         if (beyond && senses.nav != nullptr)
         {
@@ -1907,19 +1757,16 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
             }
         }
         const bool inReach = gap < m_traits.strikeReach + 0.4f && clearToThem && atTheMouth;
-        // Not into a crawlspace it cannot follow them into: a swipe in at arm's length is all it has there.
         const bool pounce = gap > 2.6f && gap < 7.0f && std::abs(rise) < 0.8f && now >= m_lungeReadyAt && !beyond && clearToThem;
         if (track.hostile && track.visible && canRise && (inReach || (pounce && chases)))
         {
             add(Behavior::Attack, track.id, "Attack " + track.name,
                 {{inReach ? "in reach" : "pounce", inReach ? 1.0f : 0.55f + 0.4f * m_traits.aggression},
                  {"nearest of them", inReach ? 1.0f : nearer},
-                 // Leaping at somebody staring straight at it is what the brazen do; the stealthy wait for
-                 // them to look away, or for them to come the last step themselves.
                  {"not while watched", inReach || !track.watching ? 1.0f : 1.0f - 0.6f * m_traits.stealth},
                  {"aggression", 0.3f + 0.7f * m_traits.aggression},
                  {"not afraid", 0.2f + 0.8f * calm},
-                 // Out of hiding at somebody who has walked into it: the moment all the waiting was for.
+                 // Out of hiding at somebody who has walked into it
                  {"from hiding", m_behavior == Behavior::Ambush || m_behavior == Behavior::Stalk ||
                                          m_behavior == Behavior::Lure
                                      ? 1.4f
@@ -1927,12 +1774,10 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         }
     }
 
-    // A body: something to eat, for the hungry sort, when nothing else is happening. Feeding it keeps up
-    // while it is at it; afterwards it is not hungry again for a good while.
+    // A body: something to eat, for the hungry sort
     {
         const bool atIt = m_behavior == Behavior::Feed;
-        // Something left on it, and not in another's jaws: a body picked clean is not a meal, and one
-        // being carried off by another of its kind is that one's.
+        // Something left on it
         const BodySense* nearest = nullptr;
         for (const BodySense& body : senses.bodies)
         {
@@ -1946,8 +1791,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         const bool eats = m_traits.temperament == Temperament::Predator || m_traits.temperament == Temperament::Territorial;
         if (nearest != nullptr && eats && (atIt || now >= m_fedUntil))
         {
-            // Nobody about, not merely nobody in sight: somebody it has just chased round a corner is still
-            // there, and turning from them to a body was dropping a hunt for a meal mid-stride.
+            // Nobody about, not merely nobody in sight
             float quiet = 1.0f;
             for (const Track& track : m_tracks)
             {
@@ -1959,20 +1803,17 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                 {
                     quiet = std::min(quiet, 0.2f);
                 }
-                // And somebody it was after a moment ago goes on mattering until the trail is cold: half a
-                // minute, not the two seconds it takes to lose them round a corner.
                 if (track.hostile && track.lastSeen >= 0.0f)
                 {
                     quiet = std::min(quiet, 0.15f + 0.85f * std::clamp((now - std::max(track.lastSeen, track.lastHeard) - 5.0f) / 25.0f, 0.0f, 1.0f));
                 }
             }
-            // Nor in the middle of going through where they could have gone.
+            // Nor in the middle of going through where they could have gone
             if (m_behavior == Behavior::Search)
             {
                 quiet *= 0.5f;
             }
-            // Already at it, and whoever has turned up is not close: it does not give up its meal, it takes it
-            // somewhere quieter (see the act). Close, and the meal can wait.
+            // Already at it, and whoever has turned up is not close
             if (atIt)
             {
                 float nearestThem = 1.0e9f;
@@ -2002,15 +1843,10 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         }
     }
 
-    // Getting away. Once it has decided to, it keeps going for a while rather than turning back the
-    // moment the pain fades a little -- a wounded animal does not stop running at the first corner.
+    // Getting away
     const bool retreating = m_behavior == Behavior::Retreat && now < m_retreatUntil;
     if (m_behavior == Behavior::Retreat && !retreating && now >= m_retreatCooldownUntil)
     {
-        // It has run for as long as it meant to. Running is then off the table for a while, even
-        // afraid: left on it, the same fear that started the retreat chose it again the moment it
-        // ended, and the creature never came back. What it does instead is up to everything else --
-        // a frightened one will still prefer to keep its distance, just not by fleeing from nothing.
         m_retreatCooldownUntil = now + 12.0f;
     }
     if (retreating || (m_state.fear > 0.3f && now >= m_retreatCooldownUntil))
@@ -2020,14 +1856,13 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
              {"timid", 0.6f + 0.6f * m_traits.fear}});
     }
 
-    // Giving them room, because the director asked: it goes somewhere out of sight and stays there. Anything
-    // that matters -- a gunshot, somebody walking into it -- still scores above it.
+    // Giving them room
     if (now < m_withdrawUntil)
     {
         add(Behavior::Retreat, -1, "Withdraw", {{m_withdrawInsisted ? "had its fill for now" : "giving them room", m_withdrawInsisted ? 3.0f : 0.5f}});
     }
 
-    // Out of the light: the nervous, and anything that has learnt to fear lights, get out of the beam.
+    // Out of the light
     if (m_litBy >= 0 && (m_traits.fear > 0.6f || m_lightShy || (m_traits.stealth > 0.7f && m_behavior == Behavior::Stalk)))
     {
         add(Behavior::Retreat, -1, "Out of the light",
@@ -2035,10 +1870,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
              {"not cornered", m_cornered > 2.5f ? 0.3f : 1.0f}});
     }
 
-    // Dropping as if dead, instead of running: the other answer an animal has to something it cannot
-    // outrun. Only straight after a wound that has left it badly hurt, with somebody close -- a
-    // creature that lay down at random would be found out -- and not more than twice, because the
-    // second time is already a trick the players know. The patient, stealthy ones do it; the rest run.
+    // Dropping as if dead
     float nearest = 1.0e9f;
     for (const Track& track : m_tracks)
     {
@@ -2058,7 +1890,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
              {"cannot outrun them", nearest < 8.0f ? 1.0f : 0.6f}});
     }
 
-    // What the brood has learnt works against these people, and what has cost it.
+    // What the brood has learnt works against these people
     if (senses.learned != nullptr)
     {
         for (Option& option : m_options)
@@ -2072,9 +1904,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         }
     }
 
-    // In the middle of a charge at somebody it can see, not far off, it goes through with it: turning
-    // aside half way to watch from cover, look into a noise or run is what made it look as if it had
-    // changed its mind for no reason. Only real fear stops it.
+    // In the middle of a charge at somebody it can see
     {
         const SensedPlayer* them = m_target >= 0 ? FindPlayer(senses, m_target) : nullptr;
         const Track* track = m_target >= 0 ? FindTrack(m_target) : nullptr;
@@ -2095,7 +1925,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
             }
         }
     }
-    // Off after a blow: it goes, for a few seconds at least, whatever is shot after it.
+    // Off after a blow
     if (m_behavior == Behavior::Retreat && now < m_awayAfterBlowUntil)
     {
         for (Option& option : m_options)
@@ -2107,9 +1937,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
             }
         }
     }
-    // Shot where it was waiting, watching, eating or wandering: that place and that way of going about it
-    // are found out. It goes for whoever did it if it has the stomach, and otherwise it goes -- but it
-    // does not stay put.
+    // Shot where it was waiting, watching, eating or wandering
     if (now - m_shotAt < 4.0f)
     {
         const Behavior was = m_shotDuring;
@@ -2145,8 +1973,6 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         }
     }
 
-    // Going straight back to what it has only just given up needs a better reason than it had for giving
-    // it up, fading over eight seconds. Striking is never held back like this, nor wandering.
     const float sinceLeft = now - m_leftAt;
     if (sinceLeft < 8.0f && m_leftBehavior != m_behavior && m_leftBehavior != Behavior::Attack &&
         m_leftBehavior != Behavior::Roam)
@@ -2162,7 +1988,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         }
     }
 
-    // Made to (Force, a test's): that, if it is to be had at all, above everything else.
+    // Made to (Force, a test's)
     if (senses.time < m_forcedUntil)
     {
         for (Option& option : m_options)
@@ -2177,7 +2003,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
     std::sort(m_options.begin(), m_options.end(),
               [](const Option& a, const Option& b) { return a.score > b.score; });
 
-    // What it is doing now gets a head start.
+    // What it is doing now gets a head start
     const Option* current = nullptr;
     for (const Option& option : m_options)
     {
@@ -2188,15 +2014,13 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         }
     }
     const Option& best = m_options.front();
-    // No head start for wandering: the margin is there to stop two real plans taking turns, and
-    // wandering is not a plan worth holding on to against anything at all.
+    // No head start for wandering
     const float commitment = m_behavior == Behavior::Roam ? 0.0f : Tuning().commitment;
     if (current != nullptr && (current == &best || best.score < current->score + commitment))
     {
         return;
     }
-    // And from one person to another only after a while on the first, unless the other is far the better plan: with two
-    // or more about, their scores rose and fell as it moved, and it turned back and forth between them, pacing.
+    // From one person to another only after a while on the first
     constexpr float kHoldOnSomebody = 4.0f;
     constexpr float kMuchBetter = 0.35f;
     if (current != nullptr && m_target >= 0 && best.target >= 0 && best.target != m_target && now - m_leftAt < kHoldOnSomebody &&
@@ -2205,8 +2029,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
         return;
     }
 
-    // The reason is the considerations of the winner, the strongest first, because "Hunt Joe 0.71:
-    // sure where 1.00, aggression 0.84" says why at a glance and "switched to Hunt" does not.
+    // The reason is the considerations of the winner, the strongest first
     std::string reason = Format("%.2f", best.score);
     std::vector<Consideration> ordered = best.considerations;
     std::sort(ordered.begin(), ordered.end(),
@@ -2252,8 +2075,7 @@ void CreatureBrain::Switch(Behavior behavior, int target, const std::string& rea
         m_haveFleePoint = false;
         m_backstage = Backstage::None;
         m_retreatUntil = std::max(time + 6.0f + 6.0f * m_traits.fear, m_withdrawUntil);
-        // Going, it may take one swing at whoever is in reach on the way: the bold, and the ones that
-        // have learnt that running with nothing to show for it only brings them back to be shot again.
+        // Going, it may take one swing at whoever is in reach on the way
         m_hitAndRunReady = previous != Behavior::Attack && (m_wary || m_traits.aggression > 0.55f || m_traits.Has(Quirk::HitAndRun));
     }
     if (behavior == Behavior::PlayDead)
@@ -2276,7 +2098,7 @@ void CreatureBrain::Switch(Behavior behavior, int target, const std::string& rea
     }
     if (behavior == Behavior::Attack)
     {
-        // It went for them: the waiting is over, and a later stalk starts its patience afresh.
+        // It went for them
         if (Track* track = FindTrack(target))
         {
             track->stalked = 0.0f;
@@ -2293,7 +2115,7 @@ void CreatureBrain::Switch(Behavior behavior, int target, const std::string& rea
     if (behavior == Behavior::Avoid && previous != Behavior::Avoid)
     {
         m_avoidFleeing = false;
-        // A while since it last had to, it is willing to stand and watch again.
+        // A while since it last had to, it is willing to stand and watch again
         if (time - m_avoidLastAt > 60.0f)
         {
             m_avoidPushed = 0;
@@ -2311,13 +2133,11 @@ void CreatureBrain::Switch(Behavior behavior, int target, const std::string& rea
     }
     if (previous == Behavior::Lure && behavior != Behavior::Lure)
     {
-        // A trick used is not used again for a while. One never tried -- nowhere to call from -- can be
-        // tried again soon, from somewhere else.
+        // A trick used is not used again for a while
         m_lastLureAt = m_lureSpoken > 0 ? time : time - Tuning().lureEvery + 8.0f;
     }
     if (behavior == Behavior::PlayDead)
     {
-        // As long as it can bear to, which is as long as it is patient.
         m_playDeadUntil = time + 12.0f + 25.0f * m_traits.patience;
         ++m_playDeadCount;
         m_hurtWhileDown = false;
@@ -2332,7 +2152,7 @@ void CreatureBrain::Switch(Behavior behavior, int target, const std::string& rea
     }
     if (previous == Behavior::Feed && behavior != Behavior::Feed)
     {
-        // Fed: sated, and soon sleepy.
+        // Fed: sated, and soon sleepy
         m_hunger = std::max(m_hunger - 0.7f, 0.0f);
         m_fatigue = std::min(m_fatigue + 0.3f, 1.0f);
     }
@@ -2362,11 +2182,6 @@ bool CreatureBrain::PickFleePoint(const CreatureSenses& senses, glm::vec3& out)
     {
         return false;
     }
-    // A handful of candidates, each scored on being far from what hurt it and out of sight of
-    // everybody it knows about. Hiding emerges from that rather than from a list of hiding places.
-    // Out of sight is nearly everything: somewhere far away in plain view is not hiding, and a distance
-    // score that could outweigh it is what sent it to stand in the open. Then away from what hurt it,
-    // against something, dark, and not a journey.
     float bestScore = -1.0f;
     bool found = false;
     uint32_t seed = static_cast<uint32_t>(m_random.Next());
@@ -2390,7 +2205,7 @@ bool CreatureBrain::PickFleePoint(const CreatureSenses& senses, glm::vec3& out)
             score *= 1.1f - 0.5f * std::clamp(senses.lightAt(candidate + glm::vec3(0.0f, 0.5f, 0.0f)), 0.0f, 1.0f);
         }
         score *= 1.0f - std::min(Horizontal(candidate, senses.position) / 45.0f, 0.5f);
-        // Not past them to get there.
+        // Not past them to get there
         if (Passes(senses.position, candidate, m_threat) < 4.0f)
         {
             score *= 0.15f;
@@ -2407,8 +2222,7 @@ bool CreatureBrain::PickFleePoint(const CreatureSenses& senses, glm::vec3& out)
 
 bool CreatureBrain::PickCeilingSpot(const CreatureSenses& senses, glm::vec3& out)
 {
-    // Somewhere with a ceiling it can get up onto, out of everybody's sight, not far. Without a way of
-    // asking where the ceilings are, anywhere it would retreat to.
+    // Somewhere with a ceiling it can get up onto, out of everybody's sight
     if (!senses.ceilingAt || senses.nav == nullptr)
     {
         return PickFleePoint(senses, out);
@@ -2457,7 +2271,7 @@ float CreatureBrain::CloseSense()
 float CreatureBrain::Opening(const Track& track, float distance) const
 {
     float opening = 1.0f;
-    // Looking straight at it: the worst moment there is. Not knowing whether they are is half as bad.
+    // Looking straight at it
     if (track.watching)
     {
         opening *= 0.2f;
@@ -2466,17 +2280,17 @@ float CreatureBrain::Opening(const Track& track, float distance) const
     {
         opening *= 0.6f;
     }
-    // With somebody nearby, who would see it happen and come.
+    // With somebody nearby, who would see it happen and come
     if (track.isolation < 10.0f)
     {
         opening *= 1.0f - 0.7f * m_traits.isolationPreference;
     }
-    // Close enough that waiting gains nothing.
+    // Close enough that waiting gains nothing
     if (distance < 4.0f)
     {
         opening = 1.0f;
     }
-    // And past the end of its patience, any moment is the moment.
+    // Past the end of its patience, any moment is the moment
     const float impatience = std::clamp(track.stalked / m_traits.StalkPatienceSeconds(), 0.0f, 1.0f);
     return std::max(opening, impatience);
 }
@@ -2487,8 +2301,6 @@ bool CreatureBrain::SeenFrom(const CreatureSenses& senses, const glm::vec3& poin
     {
         return false;
     }
-    // From where it believes each of them is, not where they are: it can only hide from what it
-    // knows about.
     const glm::vec3 body = point + glm::vec3(0.0f, m_traits.bodyMiddle, 0.0f);
     const glm::vec3 top = point + glm::vec3(0.0f, std::max(m_traits.eyeHeight, m_traits.bodyMiddle * 1.5f), 0.0f);
     for (const Track& track : m_tracks)
@@ -2522,7 +2334,7 @@ bool CreatureBrain::FindCover(const CreatureSenses& senses, const Track& target,
     {
         return false;
     }
-    // Where they will be in a moment, not where they are: it is following somebody who is moving.
+    // Where they will be in a moment
     glm::vec3 centre = target.visible && player != nullptr ? player->feet : target.lastKnown;
     const glm::vec3 moving{target.lastVelocity.x, 0.0f, target.lastVelocity.z};
     const float pace = glm::length(moving);
@@ -2548,12 +2360,6 @@ bool CreatureBrain::FindCover(const CreatureSenses& senses, const Track& target,
         facing = glm::normalize(facing);
     }
 
-    // Candidates scattered round them, each scored on named grounds and multiplied, the same way the
-    // options are. The place it is already in is one of them, with a little credit for being where
-    // it already is, so it does not hop between two nearly equal spots.
-    // Round them, where cover is wanted, and round itself, where cover is quickest to reach -- the
-    // navigation mesh's random points bunch towards the middle of the circle asked for, so asking
-    // round both finds far more of the ring in between than asking round either.
     std::vector<glm::vec3> candidates;
     uint32_t seed = static_cast<uint32_t>(m_random.Next());
     for (int i = 0; i < 48; ++i)
@@ -2566,7 +2372,7 @@ bool CreatureBrain::FindCover(const CreatureSenses& senses, const Track& target,
             candidates.push_back(candidate);
         }
     }
-    // One whose body fits the vents hides in them too, where there are any near them: looking out of a grille.
+    // One whose body fits the vents hides in them too
     for (int i = 0; i < 6 && senses.crawl != 0; ++i)
     {
         glm::vec3 vent;
@@ -2585,7 +2391,7 @@ bool CreatureBrain::FindCover(const CreatureSenses& senses, const Track& target,
     for (const glm::vec3& candidate : candidates)
     {
         const float distance = Horizontal(candidate, centre);
-        // (Seen a moment ago, it keeps further off for a while.)
+        // Seen a moment ago, it keeps further off for a while
         const bool backingOff = senses.time < m_backOffUntil;
         if (distance < (backingOff ? 10.0f : 6.0f) || distance > (backingOff ? 28.0f : 20.0f))
         {
@@ -2594,32 +2400,27 @@ bool CreatureBrain::FindCover(const CreatureSenses& senses, const Track& target,
         CoverCandidate scored;
         scored.position = candidate;
         scored.hidden = !SeenFrom(senses, candidate);
-        // Out of sight is nearly everything. Somewhere they can see it is barely cover at all -- low
-        // enough that no combination of the other reasons lifts it over somewhere hidden, and only
-        // chosen when there is nowhere hidden at all.
+        // Out of sight is nearly everything
         float score = scored.hidden ? 1.0f : 0.01f;
-        // About eleven metres: near enough to close in a couple of seconds, far enough not to be heard.
+        // About eleven metres
         score *= 1.0f - std::min(std::abs(distance - (backingOff ? 18.0f : 11.0f)) / 12.0f, 0.7f);
-        // In the dark.
+        // In the dark
         if (senses.lightAt)
         {
             score *= 1.1f - 0.5f * std::clamp(senses.lightAt(candidate + glm::vec3(0.0f, 0.5f, 0.0f)), 0.0f, 1.0f);
         }
-        // Behind them rather than in front.
+        // Behind them rather than in front
         if (glm::length(facing) > 1e-3f)
         {
             const glm::vec3 away = glm::normalize(glm::vec3(candidate.x - centre.x, 0.0f, candidate.z - centre.z));
-            // Well behind them is worth a good deal more than somewhere in front: that is the way it will come.
+            // Well behind them is worth a good deal more than somewhere in front
             score *= 0.65f - 0.35f * glm::dot(facing, away);
         }
-        // Not on the far side of the map: somewhere forty metres away is a journey, not cover.
+        // Not on the far side of the map
         score *= 1.0f - std::min(Horizontal(candidate, senses.position) / 40.0f, 0.6f);
-        // Against something. Out of their sight in the middle of an empty floor is not hiding, it is
-        // standing where they happen not to be looking from -- a step to either side and it is in plain
-        // view -- and it is what it did, over and over. Behind a wall between it and them is best.
+        // Against something
         const float shelter = ShelterOf(senses, candidate);
         score *= 0.05f + 0.95f * shelter * shelter;
-        // In a vent: as hidden as anywhere can be.
         if (senses.crawl != 0 && senses.nav->InCrawlspace(candidate))
         {
             score *= 1.5f;
@@ -2628,14 +2429,12 @@ bool CreatureBrain::FindCover(const CreatureSenses& senses, const Track& target,
         {
             score *= 1.6f;
         }
-        // The patient wait ahead of somebody on the move, where they are going; the rest follow on.
+        // The patient wait ahead of somebody on the move, where they are going
         if (pace > 1.0f && m_traits.patience > 0.55f)
         {
             score *= 0.8f + 0.4f * std::max(glm::dot(moving / pace, Flat(candidate - centre)), 0.0f);
         }
-        // And not on the far side of them. The best hiding place in the world is no use if the way to
-        // it is straight past their nose -- which is what it did, walking slowly at somebody watching
-        // it to reach cover behind them. Measured by how close the straight line there passes them.
+        // Not on the far side of them
         {
             const glm::vec2 from{senses.position.x, senses.position.z};
             const glm::vec2 to{candidate.x, candidate.z};
@@ -2678,8 +2477,7 @@ void CreatureBrain::Warm(const glm::vec3& where, float amount)
             return;
         }
     }
-    // Bounded: a match is not long enough to fill it, but a bug that warmed every square should not
-    // turn into memory it cannot give back.
+    // Bounded: a match is not long enough to fill it
     if (m_heat.size() < 512)
     {
         m_heat.push_back({x, z, std::min(amount, 10.0f)});
@@ -2692,7 +2490,6 @@ bool CreatureBrain::PickWarmPlace(const CreatureSenses& senses, glm::vec3& out)
     {
         return false;
     }
-    // Weighted by warmth, among the squares within reach and warm enough to mean something.
     float total = 0.0f;
     for (const HeatCell& cell : m_heat)
     {
@@ -2728,8 +2525,6 @@ bool CreatureBrain::PickWarmPlace(const CreatureSenses& senses, glm::vec3& out)
 
 float CreatureBrain::HidingHabit() const
 {
-    // Everybody it has pulled out of a locker, and every locker door it has heard, teaches it that
-    // people hide. Learnt over one match and forgotten with it.
     return std::min(1.0f, 0.25f * static_cast<float>(m_foundHiding) + 0.1f * static_cast<float>(m_lockersHeard));
 }
 
@@ -2756,10 +2551,9 @@ void CreatureBrain::PerceivePlaces(const CreatureSenses& senses, float dt)
     {
         const HidingPlace& place = senses.hidingPlaces[i];
         PlaceMemory& memory = m_places[i];
-        // Suspicion fades over a minute or so: whoever got in has as likely got out again.
         memory.suspicion = std::max(memory.suspicion - 0.012f * dt, 0.0f);
 
-        // What it can see of it: the door, open or shut, from where it stands.
+        // What it can see of it
         const glm::vec3 door = place.front + glm::vec3(0.0f, 1.0f, 0.0f);
         if (glm::distance(senses.eye, door) > 18.0f || !senses.clearLine || !senses.clearLine(senses.eye, door))
         {
@@ -2767,14 +2561,12 @@ void CreatureBrain::PerceivePlaces(const CreatureSenses& senses, float dt)
         }
         if (!place.shut)
         {
-            // Standing open: nobody is in there, whatever it thought.
+            // Standing open
             memory.suspicion = 0.0f;
             memory.suspect = -1;
             memory.seenShut = false;
             continue;
         }
-        // Shut. What that means is something it has to learn: nothing much, until the first time it
-        // opens a shut one and finds somebody inside, after which a shut locker is a question it asks.
         if (!memory.seenShut)
         {
             memory.seenShut = true;
@@ -2792,8 +2584,7 @@ void CreatureBrain::PlanSearch(const CreatureSenses& senses, const Track& track)
     m_searchPlan.clear();
     m_searchStep = 0;
 
-    // Lockers first, the likeliest first: ones it has reason to suspect, and, the more it has learnt
-    // that people hide, any near where they vanished.
+    // Lockers first, the likeliest first
     std::vector<std::pair<float, int>> places;
     const float habit = HidingHabit();
     for (size_t i = 0; i < senses.hidingPlaces.size(); ++i)
@@ -2809,7 +2600,7 @@ void CreatureBrain::PlanSearch(const CreatureSenses& senses, const Track& track)
         {
             likely += 0.3f;
         }
-        // (Any shut locker on a whim: seldom, until it has learnt that people hide in them.)
+        // Any shut locker on a whim
         if (distance < 5.0f && m_random.Unit() < 0.06f + 0.5f * habit)
         {
             likely = std::max(likely, 0.3f);
@@ -2825,17 +2616,16 @@ void CreatureBrain::PlanSearch(const CreatureSenses& senses, const Track& track)
         m_searchPlan.push_back({senses.hidingPlaces[static_cast<size_t>(place)].front, place});
     }
 
-    // Then the ground they could have covered: a few places spread round where they were heading.
+    // The ground they could have covered
     if (senses.nav != nullptr)
     {
         const glm::vec3 heading = track.lastKnown + track.lastVelocity * 2.0f;
         glm::vec3 centre = track.lastKnown;
         senses.nav->NearestPoint(heading, 3.0f, centre, static_cast<uint16_t>(senses.crawl | senses.tall));
-        // One that fits the crawlspaces thinks of them too: somebody who vanished near the mouth of one
-        // has likely gone down it, and it goes in after them -- first, before the open floor.
+        // One that fits the crawlspaces thinks of them too
         if ((senses.crawl & NavMesh::kCrawl) != 0)
         {
-            // The mouth nearest where they were, and down it: a stop just inside, then one well in.
+            // The mouth nearest where they were, and down it
             const glm::vec3* nearestMouth = nullptr;
             for (const glm::vec3& mouth : senses.nav->CrawlMouths())
             {
@@ -2882,8 +2672,7 @@ void CreatureBrain::PlanSearch(const CreatureSenses& senses, const Track& track)
                                      (senses.nav->InCrawlspace(near) ? "" : " (only the mouth)"));
             }
         }
-        // Back searching the same place, it searches it closer and more thoroughly, not less: it was
-        // sure there was something here, and it has not found it yet.
+        // Back searching the same place, it searches it closer and more thoroughly
         const bool again = Horizontal(centre, m_lastSearchCentre) < 8.0f && senses.time - m_lastSearchAt < 120.0f;
         m_searchRound = again ? std::min(m_searchRound + 1, 3) : 0;
         m_lastSearchCentre = centre;
@@ -2898,7 +2687,7 @@ void CreatureBrain::PlanSearch(const CreatureSenses& senses, const Track& track)
             {
                 continue;
             }
-            // Spread out: somewhere already on the list, or where it already is, is not a new place.
+            // Spread out
             bool spread = Horizontal(point, senses.position) > apart * 0.75f;
             for (const SearchStop& stop : m_searchPlan)
             {
@@ -2932,8 +2721,7 @@ bool CreatureBrain::OpenPlace(const CreatureSenses& senses, int place)
         return true;
     }
 
-    // At the door: it takes hold of it -- the same drawing back a strike has, a beat to see coming
-    // from inside -- and pulls.
+    // At the door
     m_goal = "opening a locker";
     m_intent.face = true;
     m_intent.facePoint = hidingPlace.inside;
@@ -2953,7 +2741,7 @@ bool CreatureBrain::OpenPlace(const CreatureSenses& senses, int place)
     memory.suspect = -1;
     memory.checkedAt = now;
 
-    // Only now, with the door open, does it know who is inside.
+    // Only now, with the door open, does it know who is inside
     for (const SensedPlayer& player : senses.players)
     {
         if (player.hidden && player.hidingPlace == place && player.alive)
@@ -2961,7 +2749,7 @@ bool CreatureBrain::OpenPlace(const CreatureSenses& senses, int place)
             ++m_foundHiding;
             if (hidingPlace.shut)
             {
-                // The lesson: a shut locker had somebody in it.
+                // The lesson
                 m_shutMeansSomebody = std::min(1.0f, m_shutMeansSomebody + 0.6f);
             }
             Track& track = TrackFor(player);
@@ -2982,7 +2770,6 @@ void CreatureBrain::UpdatePlayingDead(const CreatureSenses& senses)
     m_intent.down = true;
     m_goal = "playing dead";
 
-    // Who is near, whether any of them is looking, and whether any of them can see it at all.
     const SensedPlayer* closest = nullptr;
     float closestDistance = 1.0e9f;
     int watching = 0;
@@ -3010,13 +2797,7 @@ void CreatureBrain::UpdatePlayingDead(const CreatureSenses& senses)
     }
     const bool seen = near > 0 && SeenFrom(senses, senses.position + glm::vec3(0.0f, 0.3f, 0.0f));
 
-    // Shot lying there. Somebody making sure: the patient take one small round without a twitch, which
-    // is the one that tells them it really is dead. A second, or a bad one, and the act is over: it goes
-    // for whoever fired if they are right there and it has the nerve, and otherwise it runs.
-    // Shot lying there: somebody making sure. The cunning take it without a twitch -- one round, two for
-    // the very cunning, three for a born faker -- because that is the round that tells them it really is
-    // dead. Past what it can bear, the act is over: up and at whoever fired, if they are close and it has
-    // the nerve; otherwise away, and for the bold, round and back at them from somewhere else.
+    // Shot lying there
     if (m_hurtWhileDown)
     {
         m_hurtWhileDown = false;
@@ -3045,9 +2826,7 @@ void CreatureBrain::UpdatePlayingDead(const CreatureSenses& senses)
         return;
     }
 
-    // Somebody right over it -- standing on it, prodding it -- gets it at once. Somebody near but with
-    // their back to it gets it too. Somebody near and looking at it, with others about, it holds still
-    // for: springing up in front of a room full of guns is not an ambush.
+    // Somebody right over it
     if (closest != nullptr && closestDistance < 2.4f)
     {
         const Track* track = FindTrack(closest->id);
@@ -3062,8 +2841,7 @@ void CreatureBrain::UpdatePlayingDead(const CreatureSenses& senses)
         m_goal = "playing dead, somebody standing over it";
     }
 
-    // Somebody near who was looking at it turned their back on it, and it is quick: up and at them before
-    // they turn round. Only once the act is under way and somebody has been taken in by it.
+    // Somebody near who was looking at it turned their back on it
     if (watching > 0)
     {
         m_downWatched = true;
@@ -3080,10 +2858,7 @@ void CreatureBrain::UpdatePlayingDead(const CreatureSenses& senses)
         }
     }
 
-    // Seen lying there, but nobody looking at it this moment: the cunning drag themselves a little way
-    // towards somewhere out of sight, and lie still again the moment anybody looks. Whoever looks back
-    // finds the body not quite where it was.
-    // Nobody looking means it has seen each of them looking elsewhere, not that it does not know.
+    // Seen lying there, but nobody looking at it this moment
     bool lookedAway = near > 0;
     for (const SensedPlayer& player : senses.players)
     {
@@ -3134,7 +2909,7 @@ void CreatureBrain::UpdatePlayingDead(const CreatureSenses& senses)
         }
     }
 
-    // Getting up only when nobody can see it, and has not for a few seconds: it waits for them to go.
+    // Getting up only when nobody can see it, and has not for a few seconds
     if (seen || watching > 0)
     {
         m_downClearSince = -1.0f;
@@ -3147,8 +2922,7 @@ void CreatureBrain::UpdatePlayingDead(const CreatureSenses& senses)
     const bool waited = now >= m_playDeadUntil || closestDistance > 25.0f || near == 0;
     if (clear && (waited || now - m_behaviorStarted > 6.0f))
     {
-        // Up, and then: somebody on their own with their back turned is somebody to creep up on, for
-        // the bold; for the rest, away, low and quiet.
+        // Up, and then
         for (const Track& track : m_tracks)
         {
             const SensedPlayer* player = FindPlayer(senses, track.id);
@@ -3163,7 +2937,7 @@ void CreatureBrain::UpdatePlayingDead(const CreatureSenses& senses)
         m_slinking = true;
         return;
     }
-    // Watched for far longer than it can bear: the act will not hold. Up and away at a run.
+    // Watched for far longer than it can bear
     if (now >= m_playDeadUntil + 25.0f)
     {
         Switch(Behavior::Retreat, -1, "cannot keep it up any longer; bolts", now);
@@ -3197,15 +2971,11 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     m_intent.eat = -1;
     m_intent.carry = -1;
     m_intent.eatLifted = false;
-    // Mending is something it does this tick, like everything else here: left set, whatever set it last
-    // went on healing it for good.
+    // Mending is something it does this tick, like everything else here
 
     const glm::vec3 eye = senses.eye;
     const auto lookAround = [&](float until)
     {
-        // Its head going slowly one way and the other, which is what searching looks like -- the head,
-        // not the body. Swung either side of the way it was facing when it began, which stays put: swung
-        // either side of the way it is facing now, it chased its own nose round in circles.
         if (!m_lookBaseSet)
         {
             m_lookBase = glm::length(senses.forward) > 1e-4f ? senses.forward : glm::vec3(0.0f, 0.0f, -1.0f);
@@ -3218,7 +2988,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         m_intent.lookAt = eye + glm::vec3(m_lookBase.x * c - m_lookBase.z * s, -0.15f, m_lookBase.x * s + m_lookBase.z * c) * 4.0f;
         return now < until;
     };
-    // Its eyes on whoever it is after, when it can see them.
+    // Its eyes on whoever it is after, when it can see them
     const auto watch = [&](const SensedPlayer& player)
     {
         m_intent.look = true;
@@ -3231,14 +3001,11 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     {
         if (!m_haveRoamPoint && now >= m_pauseUntil && senses.nav != nullptr)
         {
-            // More often than not, towards somewhere it has found people before: prowling rather than
-            // wandering. Not always, or it would wear a path between two rooms and never find a third.
-            // Where it wanders depends on what it is. A territorial one walks its own ground and
-            // nowhere else; a timid one keeps clear of where people have been; the rest prowl there.
+            // More often than not, towards somewhere it has found people before
             const Temperament temperament = m_traits.temperament;
             const bool prowls = temperament == Temperament::Predator || temperament == Temperament::Curious;
             m_goingHome = false;
-            // A storm out there: it goes in, under a roof, and wanders only where there is one (one too big for the doors stays out).
+            // A storm out there
             const bool sheltering = senses.storm > 0.6f && senses.tall == 0 && senses.ceilingAt;
             if (sheltering && senses.ceilingAt(senses.position) < 1.9f)
             {
@@ -3259,15 +3026,11 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
             if (m_haveRoamPoint)
             {
-                m_goingHome = false; // (somewhere in out of the weather, chosen just now)
+                m_goingHome = false;
             }
             else if (m_fatigue > 0.75f)
             {
-                // Tired, and nothing about: somewhere out of the way near by -- a corner, up a crawlspace, wherever it is -- to curl
-                // up and sleep (anywhere: it has no lair to go back to).
-                // Hurt not long since, never down out in the open, nor anywhere near where it was hurt: well away and tucked in
-                // first, as a wounded animal goes to ground (you, 2026-11-16: shot, it walked off and slept a little way off in the
-                // open).
+                // Tired, and nothing about
                 const bool shaken = now - m_lastHurt < 240.0f;
                 glm::vec3 nook;
                 if (PickHidingSpot(senses, shaken ? m_threat : senses.position, nook) && Horizontal(nook, senses.position) < 25.0f &&
@@ -3296,7 +3059,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
             else if (now < m_uneasyUntil)
             {
-                // Uneasy: about the place where it found nothing, slowly.
+                // Uneasy: about the place where it found nothing, slowly
                 uint32_t seed = static_cast<uint32_t>(m_random.Next());
                 m_haveRoamPoint = senses.nav->RandomPointNear(m_uneasyAt, 9.0f, seed, m_roamPoint, senses.tall);
                 m_roamWhy = "uneasy";
@@ -3310,7 +3073,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
             else if (!sheltering && senses.crawl != 0 && m_random.Unit() < 0.3f && [&]
                      {
-                         // Near itself, or near where people go.
+                         // Near itself, or near where people go
                          glm::vec3 near = senses.position;
                          glm::vec3 warm;
                          if (prowls && m_random.Unit() < 0.5f && PickWarmPlace(senses, warm))
@@ -3320,7 +3083,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                          return PickVentPoint(senses, near, 45.0f, m_roamPoint);
                      }())
             {
-                // Its body fits the vents: it goes about by them now and then, out of sight and heard in the walls.
+                // Its body fits the vents
                 m_haveRoamPoint = true;
                 m_roamWhy = "the vents";
                 m_goal = "going through the vents";
@@ -3342,9 +3105,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_roamWhy = "somewhere";
                 m_goal = "wandering";
             }
-            // A ceiling-dweller takes most legs of it overhead.
-            // Only a leg with a ceiling over both ends of it: up a wall to cross to a doorway out into the open is a
-            // climb that ends in a fall.
+            // A ceiling-dweller takes most legs of it overhead
             const auto roofed = [&](const glm::vec3& at)
             {
                 const float above = senses.ceilingAt ? senses.ceilingAt(at) : 0.0f;
@@ -3352,10 +3113,10 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             };
             m_roamOverhead = m_traits.Has(Quirk::CeilingDweller) && m_random.Unit() < 0.7f && m_haveRoamPoint &&
                              roofed(senses.position) && roofed(m_roamPoint);
-            // Its own pace for this leg of it: an amble, a steady walk, now and then a brisk trot.
+            // Its own pace for this leg of it
             const float pace = m_random.Unit();
             m_roamPace = pace < 0.35f ? 0.65f : pace < 0.85f ? 1.0f : 1.35f;
-            // Somewhere another of its kind already is, it leaves to that one: a brood spreads out.
+            // Somewhere another of its kind already is, it leaves to that one
             for (int attempt = 0; m_haveRoamPoint && !m_goingHome && attempt < 4; ++attempt)
             {
                 const bool crowded = std::any_of(senses.kin.begin(), senses.kin.end(), [&](const CreatureSenses::Kin& other) {
@@ -3369,7 +3130,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_haveRoamPoint = senses.nav->RandomPointNear(senses.position, 18.0f, seed, m_roamPoint, senses.tall);
             }
         }
-        // (Sheltering from a storm, under a roof: nowhere out in it.)
+        // Sheltering from a storm, under a roof
         if (m_haveRoamPoint && senses.storm > 0.6f && senses.tall == 0 && senses.ceilingAt && senses.ceilingAt(senses.position) > 1.9f &&
             senses.ceilingAt(m_roamPoint) < 1.9f)
         {
@@ -3384,12 +3145,12 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_haveRoamPoint = false;
                 if (m_goingHome)
                 {
-                    // There: curled up, asleep.
+                    // There: curled up, asleep
                     m_goingHome = false;
                     FallAsleep(now, m_random.Range(90.0f, 240.0f));
                     break;
                 }
-                // Up in the vents: it lies up there a while, listening, before it moves on.
+                // Up in the vents
                 if (senses.crawl != 0 && senses.nav != nullptr && senses.nav->InCrawlspace(senses.position))
                 {
                     m_pauseUntil = now + m_random.Range(8.0f, 22.0f);
@@ -3404,7 +3165,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_intent.move = true;
                 m_intent.destination = m_roamPoint;
                 m_intent.speed = m_traits.walkSpeed * m_roamPace;
-                // Low and quiet on the way, the sneaking sort, even with nobody about.
+                // Low and quiet on the way, the sneaking sort, even with nobody about
                 m_intent.crouch = m_traits.stealth > 0.75f ? 0.4f : 0.0f;
             }
         }
@@ -3413,7 +3174,6 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             switch (m_pastime)
             {
             case Pastime::Listen:
-                // Dead still, head up and a little on one side, turning slowly towards nothing.
                 m_goal = "listening";
                 m_intent.look = true;
                 m_intent.lookAt = eye + glm::vec3(senses.forward.x, 0.25f, senses.forward.z) * 4.0f +
@@ -3421,7 +3181,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 break;
             case Pastime::Sniff:
             {
-                // Nose to the floor in front of it, working from side to side.
+                // Nose to the floor in front of it, working from side to side
                 m_goal = "nosing at the floor";
                 m_intent.crouch = 0.8f;
                 const glm::vec3 across = glm::cross(senses.forward, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -3430,7 +3190,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 break;
             }
             case Pastime::Rest:
-                // Settled down low somewhere dark, head up now and then.
+                // Settled down low somewhere dark, head up now and then
                 m_goal = "lying low";
                 m_intent.crouch = 1.0f;
                 if (std::fmod(now - m_behaviorStarted, 7.0f) > 5.5f)
@@ -3471,7 +3231,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     case Behavior::Investigate:
     {
         m_goal = "going to look at " + m_interest.what;
-        // A scent: along the way they came, nose down, a step at a time, stopping now and then to sniff -- to where it goes cold.
+        // A scent: along the way they came, nose down, a step at a time
         if (!m_trail.empty())
         {
             if (m_trailIndex >= m_trail.size())
@@ -3497,7 +3257,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 }
                 if (Horizontal(senses.position, next) < 1.6f)
                 {
-                    // Fresh again with every step of it: a scent being followed is not an old noise.
+                    // Fresh again with every step of it
                     ++m_trailIndex;
                     m_interest.time = now;
                     if (m_random.Unit() < 0.3f)
@@ -3514,13 +3274,13 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 break;
             }
         }
-        // Something new to place: first it stops and turns to it, before it sets off -- unless it is close, or a call.
+        // Something new to place
         if (m_orientFor != m_interest.time)
         {
             m_orientFor = m_interest.time;
             m_peeked = false;
             const bool far = Horizontal(senses.position, m_interest.position) > 4.0f;
-            // (A glimpse it has already stopped and stared at: that is how it came to go and look.)
+            // A glimpse it has already stopped and stared at
             const bool heard = m_interest.what != "call" && m_interest.what != "a scent" && m_interest.what != "a glimpse";
             m_orientUntil = far && heard ? now + 0.35f + 0.7f * m_traits.patience : -1.0f;
         }
@@ -3533,7 +3293,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_intent.facePoint = m_interest.position;
             break;
         }
-        // Something new to look at, somewhere else: it has not got there yet, whatever it had got to before.
+        // Something new to look at, somewhere else
         if (m_arrived && Horizontal(m_interest.position, m_investigated) > 2.0f)
         {
             m_arrived = false;
@@ -3549,7 +3309,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         if (m_arrived && m_opening == -1)
         {
-            // Come to look at a noise that was a locker door: the thing to look into is the locker.
+            // Come to look at a noise that was a locker door
             for (size_t i = 0; i < senses.hidingPlaces.size() && m_opening == -1; ++i)
             {
                 if (m_places[i].suspicion > 0.3f &&
@@ -3574,7 +3334,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             {
                 m_interest.resolved = true;
                 m_interest.strength = 0.0f;
-                // Nothing -- but it does not believe it: it stays about the place a while, slower and warier.
+                // Nothing -- but it does not believe it
                 m_uneasyUntil = now + m_random.Range(18.0f, 40.0f) * (0.6f + 0.6f * m_traits.patience);
                 m_uneasyAt = senses.position;
                 m_uneasyWhy = m_interest.what;
@@ -3583,7 +3343,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         else
         {
-            // A few metres short, where it can see the place, it stops and peers at it a moment before going in.
+            // A few metres short, where it can see the place
             const float away = Horizontal(senses.position, m_interest.position);
             if (!m_peeked && m_interest.what != "a glimpse" && away < 4.5f && away > 1.8f && senses.clearLine &&
                 senses.clearLine(senses.eye, m_interest.position + glm::vec3(0.0f, 0.7f, 0.0f)))
@@ -3595,14 +3355,14 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
             m_intent.move = true;
             m_intent.destination = m_interest.position;
-            // A call from one of its own is answered at a run, shooting at a lope; anything else at a walk, the stealthy low.
+            // A call from one of its own is answered at a run, shooting at a lope
             m_intent.speed = m_interest.what == "call" ? m_traits.runSpeed * 0.9f
                              : m_interest.gunfire      ? std::max(m_traits.walkSpeed * 1.6f, m_traits.runSpeed * 0.65f)
                                                        : m_traits.walkSpeed * 1.4f;
             m_intent.crouch = !m_interest.gunfire && m_traits.stealth > 0.6f ? 0.4f : 0.0f;
             if (m_interest.what == "a glimpse")
             {
-                // The stealthy creep over to it; the bold just go and see.
+                // The stealthy creep over to it
                 const bool creeps = m_traits.stealth > 0.45f;
                 m_goal = creeps ? "creeping over to what it glimpsed" : "going to see what it glimpsed";
                 m_intent.speed = m_traits.walkSpeed * (creeps ? 0.85f : 1.5f);
@@ -3629,13 +3389,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             watch(*player);
             const float rise = player->feet.y - senses.position.y;
             const float gap = Horizontal(senses.position, player->feet);
-            // Up on something it cannot get onto and cannot reach: it paces underneath, looking up,
-            // calling the others, and in the end goes to wait somewhere they will have to come down to.
-            // Up on anything it cannot get onto and is not beside enough to strike: a crate too wide to reach
-            // across is as out of reach as a tower. Running at its side over and over was all it did.
-            // (Higher than it reaches is out of reach whatever route the map has up there -- a ladder up a tank is no way up for it:
-            // you, 2026-11-16, it pressed into the tank's side under somebody on top, its head in the wall. A climber goes up after
-            // them instead.)
+            // Up on something it cannot get onto and cannot reach
             const bool tooHigh = rise > senses.verticalReach && gap < 8.0f;
             if (tooHigh && m_traits.climbs)
             {
@@ -3663,8 +3417,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_goal = "pacing under " + track->name + ", out of reach";
                 if (now >= m_nextPaceAt && senses.nav != nullptr)
                 {
-                    // Round the foot of what they are on, at its own level -- not a point up there with them, which had it pressing
-                    // into the side of it.
+                    // Round the foot of what they are on, at its own level
                     m_pacePoint = senses.position;
                     for (int attempt = 0; attempt < 8; ++attempt)
                     {
@@ -3692,9 +3445,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                     m_nextRoarAt = now + m_random.Range(5.0f, 9.0f);
                     Log(now, "calls the others");
                 }
-                // A few moments of it, then it gives it up and runs off, out of their sight -- meaning to come back for them once they
-                // have come down (you, 2026-11-23: if it cannot reach its target it should run away; FIX 722). It stood waiting under them
-                // for good before.
+                // A few moments of it, then it gives it up and runs off
                 if (now - m_outOfReachSince > 5.0f)
                 {
                     m_outOfReachSince = -1.0f;
@@ -3706,8 +3457,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 break;
             }
             m_unreachableSince = -1.0f;
-            // Up to them, not onto them: it stops at striking distance. Out of hiding it comes in a burst,
-            // faster than it can keep up: the moment it stops waiting is the moment it is on you.
+            // Up to them, not onto them
             const bool charging = (m_leftBehavior == Behavior::Stalk || m_leftBehavior == Behavior::Ambush ||
                                    m_leftBehavior == Behavior::Lure) && now - m_behaviorStarted < 2.5f;
             if (gap > m_traits.strikeReach * 0.8f)
@@ -3715,14 +3465,9 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_intent.move = true;
                 m_intent.destination = player->feet;
                 m_intent.speed = m_traits.runSpeed * (charging ? 1.3f : 1.0f);
-                // Coming in under their eyes it does not run straight down their sights: it comes in on a slant, one side and then
-                // the other, wrapping round them as it closes -- harder to hit, and coming at them from where they are not looking
-                // (you, 2026-11-16).
+                // Coming in under their eyes it does not run straight down their sights
                 const glm::vec3 fromThem = Flat(senses.position - player->feet);
                 const bool watched = glm::dot(Flat(player->forward), fromThem) > 0.55f;
-                // (One way for a good stretch, then the other: changed every second or so, it looked as if it kept changing its mind --
-                // you, 2026-11-17.)
-                // (Only on their own floor: on another, one side of them and the other could be up different stairs, and it dithered between the two.)
                 if (watched && std::abs(senses.position.y - player->feet.y) < 2.0f && gap > 6.0f && gap < 30.0f && !charging && senses.nav != nullptr)
                 {
                     if (now >= m_weaveUntil)
@@ -3737,7 +3482,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                     {
                         m_intent.destination = onMesh;
                         m_goal = "chasing " + track->name + ", on a slant";
-                        // Close, it keeps its eyes on them as it goes: sidelong, circling in.
+                        // Close, it keeps its eyes on them as it goes
                         if (gap < 14.0f)
                         {
                             m_intent.face = true;
@@ -3754,9 +3499,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         else
         {
-            // Where they were, pushed a second along the way they were going: people keep moving
-            // after they drop out of sight, and a creature that searched only the exact spot would
-            // always be a step behind.
+            // Where they were, pushed a second along the way they were going
             glm::vec3 guess = track->lastKnown + track->lastVelocity * 1.0f;
             glm::vec3 onMesh;
             if (senses.nav != nullptr && senses.nav->NearestPoint(guess, 2.0f, onMesh, static_cast<uint16_t>(senses.crawl | senses.tall)))
@@ -3769,8 +3512,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_lookAroundUntil = now + 2.5f;
                 m_lookBaseSet = false;
                 track->lastVelocity = glm::vec3(0.0f);
-                // They are not here. That is news, and it lowers how sure it is of where they are --
-                // which is what hands over to searching the places they could have gone instead.
+                // They are not here
                 track->confidence = std::min(track->confidence, 0.45f);
                 Log(now, "lost " + track->name + ", searching");
             }
@@ -3802,8 +3544,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         const float gap = Horizontal(senses.position, player->feet);
         const float rise = player->feet.y - senses.position.y;
         m_goal = std::string(m_attack == AttackKind::None ? "going for " : "attacking ") + player->name;
-        // Hunting together: with one of its kind going round behind them, this one keeps them looking at it -- a roar now and then,
-        // in their face -- while the other comes up behind.
+        // Hunting together
         if (m_attack == AttackKind::None && now >= m_packRoarAt &&
             std::any_of(senses.kin.begin(), senses.kin.end(), [&](const CreatureSenses::Kin& other) { return other.target == m_target && other.doing == Behavior::Stalk; }))
         {
@@ -3815,7 +3556,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         watch(*player);
         if (senses.onCeiling)
         {
-            // Up on the ceiling, going for somebody is letting go on top of them.
+            // Up on the ceiling, going for somebody is letting go on top of them
             m_goal = "dropping onto " + player->name;
             m_intent.climb = true;
             m_intent.drop = true;
@@ -3833,7 +3574,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_intent.face = true;
             m_intent.facePoint = player->feet;
         }
-        // A blow already under way runs its course. How fast depends on how much it wants this.
+        // A blow already under way runs its course
         const float pace = 1.12f - 0.25f * m_traits.aggression;
         if (m_attack != AttackKind::None)
         {
@@ -3846,15 +3587,14 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_intent.windup = t < timing.lands ? t / timing.lands : 0.0f;
             if (m_attack == AttackKind::Lunge && t > 0.3f && t < 0.62f && gap > 0.9f)
             {
-                // The leap itself: across the gap faster than it could ever run it.
+                // The leap itself
                 m_intent.move = true;
                 m_intent.destination = player->feet;
                 m_intent.speed = m_traits.runSpeed * 2.4f;
             }
             if (!m_attackLanded && t >= timing.lands)
             {
-                // The game decides whether it connects: somebody who got out of the way is not hit, and
-                // seeing it coming is what the wind-up is for.
+                // The game decides whether it connects
                 m_attackLanded = true;
                 if (m_attack == AttackKind::Grab)
                 {
@@ -3873,7 +3613,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 {
                     m_lungeReadyAt = now + m_random.Range(3.5f, 6.0f);
                 }
-                // Barely a pause between blows for something that means it.
+                // Barely a pause between blows for something that means it
                 m_attackCooldownUntil = now + (m_attack == AttackKind::Lunge ? 0.5f : 0.12f + 0.35f * (1.0f - m_traits.aggression));
                 m_attack = AttackKind::None;
                 if (m_strikeThenFlee || (m_traits.Has(Quirk::HitAndRun) && m_attackLanded && now >= m_nextHitAndRunAt && m_random.Unit() < 0.7f))
@@ -3895,7 +3635,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         {
             if (gap < m_traits.strikeReach)
             {
-                // Somebody on their own is somebody to take away. Otherwise claws and teeth, in turn.
+                // Somebody on their own is somebody to take away
                 const bool alone = track != nullptr && track->isolation > 6.0f;
                 const float grabChance = (alone ? 0.4f : 0.12f) * (0.5f + m_traits.isolationPreference) *
                                          (player->feet.y - senses.position.y < 0.6f ? 1.0f : 0.0f);
@@ -3960,13 +3700,10 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_goal = "dragging " + victim->name + " away";
             m_intent.move = true;
             m_intent.destination = m_dragPoint;
-            // At a run: it has what it came for and wants it away from the others before they react.
             m_intent.speed = m_traits.runSpeed * 0.9f;
             break;
         }
-        // Away from the others it pins them down and mauls them, there, until they are dead -- or they struggle free, or somebody
-        // shoots it off them (the game bites: UpdateGrips). It used to throw them down and let go: taken was only being moved (you,
-        // 2026-11-17: grabs feel pointless).
+        // Away from the others it pins them down and mauls them, there
         if (m_goal.rfind("mauling", 0) != 0)
         {
             Log(now, "pins " + victim->name + " down");
@@ -4005,9 +3742,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 break;
             }
         }
-        // Withdrawing at the director's asking, and whole: it goes backstage -- down a crawlspace if its
-        // body fits one, up on the ceiling if it climbs -- and moves about there, out of reach and out of
-        // sight, where it can still be heard. The wounded go to the lair instead, as always.
+        // Withdrawing at the director's asking, and whole
         if (!m_haveFleePoint && now < m_withdrawUntil && senses.healthFraction > 0.5f && senses.nav != nullptr)
         {
             m_backstage = Backstage::None;
@@ -4054,14 +3789,14 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         if (m_backstage == Backstage::Ceiling)
         {
             m_intent.climb = true;
-            // Not up there yet, long after setting off: nowhere it can get up here. Somewhere else (and after a few, on the floor).
+            // Not up there yet, long after setting off
             if (senses.onCeiling)
             {
                 m_ceilingTries = 0;
             }
             else if (Horizontal(senses.position, m_fleePoint) > 1.5f && now - m_ceilingSince > 40.0f)
             {
-                m_ceilingSince = now - 34.0f; // (as good as there: a few seconds more to get up, then on)
+                m_ceilingSince = now - 34.0f; // As good as there
             }
             else if (Horizontal(senses.position, m_fleePoint) <= 1.5f && now - m_ceilingSince > 6.0f && m_ceilingArrived < 0.0f)
             {
@@ -4075,9 +3810,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_intent.climb = false;
             }
         }
-        // Backstage and arrived: it does not sit still up there. Now and then it moves on a little way,
-        // and is heard doing it.
-        // (Up on the ceiling first: moved on before it had climbed, to a place with no ceiling over it, it never went up at all.)
+        // Backstage and arrived
         if (m_backstage != Backstage::None && m_haveFleePoint && Horizontal(senses.position, m_fleePoint) <= 1.0f &&
             now >= m_backstageMoveAt && senses.nav != nullptr && (m_backstage != Backstage::Ceiling || senses.onCeiling))
         {
@@ -4091,7 +3824,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_fleePoint = next;
             }
         }
-        // Away after a blow, meaning to come back: out of that person's sight, not simply away.
+        // Away after a blow, meaning to come back
         if (!m_haveFleePoint && m_comeBackFor >= 0)
         {
             const Track* victim = FindTrack(m_comeBackFor);
@@ -4100,7 +3833,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_haveFleePoint = true;
             }
         }
-        // Got there, or run long enough: round at them again, from where it now is.
+        // Got there, or run long enough
         if (m_comeBackFor >= 0 && ((m_haveFleePoint && Horizontal(senses.position, m_fleePoint) <= 1.2f) || now >= m_retreatUntil) &&
             senses.healthFraction > 0.3f)
         {
@@ -4130,8 +3863,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         else
         {
-            // Arrived, and they can see it here after all -- they moved, or it chose badly: somewhere else,
-            // at once. Standing in view "hiding" is what it did.
+            // Arrived, and they can see it here after all
             if (m_backstage == Backstage::None && now >= m_stalkCheckAt && senses.nav != nullptr)
             {
                 m_stalkCheckAt = now + 0.8f;
@@ -4150,7 +3882,6 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                      : m_backstage == Backstage::Ceiling    ? "up on the ceiling, out of the way"
                                                             : "hiding";
             lookAround(1.0e9f);
-            // (Nothing mends it: a wound stays a wound -- you, 2026-11-15 -- which is what makes hurting one worth something.)
         }
         break;
     }
@@ -4171,14 +3902,13 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             watch(*player);
         }
 
-        // Whether where it is waiting is still cover: they move, and a spot out of sight a moment ago
-        // may be in plain view now. Checked a few times a second rather than every tick.
+        // Whether where it is waiting is still cover
         if (now >= m_stalkCheckAt)
         {
             m_stalkCheckAt = now + (track->visible ? 0.3f : 0.7f);
             if (senses.onCeiling)
             {
-                // Overhead, nobody sees it who is not looking up at it.
+                // Overhead, nobody sees it who is not looking up at it
                 m_stalkExposed = std::any_of(m_tracks.begin(), m_tracks.end(), [&](const Track& other) {
                     return other.watching && Horizontal(other.lastKnown, senses.position) < 25.0f;
                 });
@@ -4188,8 +3918,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_stalkExposed = SeenFrom(senses, senses.position) || m_litBy >= 0;
             }
             const float fromThem = m_haveStalkPoint ? Horizontal(m_stalkPoint, them) : 0.0f;
-            // Hunting together: another of its kind already at them, out in front -- this one goes round behind them, the far side
-            // from the other, caught between the two (you, 2026-11-15: one keeps them busy, the others come up behind).
+            // Hunting together
             const CreatureSenses::Kin* partner = nullptr;
             for (const CreatureSenses::Kin& other : senses.kin)
             {
@@ -4231,12 +3960,10 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
         }
 
-        // Seen: it is not there to be looked at. Caught in their sight it slips away out of it, fast, and keeps further off for a
-        // while; looked at too long all the same -- they keep their eyes on it, or come right up to it -- it is angered: it stands
-        // stock still, staring back, for a moment, and then it comes for them (you, 2026-11-17: like the thing in Lethal Company).
+        // Seen: it is not there to be looked at
         {
             const float away = Horizontal(senses.position, them);
-            // (Not going round behind them while another of its kind holds their eyes: that one is the one to look at.)
+            // Not going round behind them while another of its kind holds their eyes
             const bool spotted = m_stalkExposed && track->visible && track->watching && !m_pincer;
             if (spotted)
             {
@@ -4281,12 +4008,9 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
         }
 
-        // Creeping up behind them. Somebody in sight with their back to it, not looking its way, is the
-        // chance the waiting was for: it comes straight at them, low and slow and silent. If they turn it
-        // stops dead -- and then either it is close enough to go for them, or it goes back to cover.
+        // Creeping up behind them
         {
-            // (How far, measured: Flat gives only the way -- the gap was always one metre, and nothing with a reach longer than that ever
-            // crept up on anybody.)
+            // How far, measured
             const glm::vec3 fromThem = Flat(senses.position - them);
             const float gap = Horizontal(senses.position, them);
             const glm::vec3 theirFacing = Flat(player->forward);
@@ -4299,7 +4023,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_nextCreepAt = now + m_random.Range(2.0f, 4.0f);
                 if (track->watching)
                 {
-                    // Caught in the open: it is gone again, out of their sight (and nearer than that, they have angered it -- above).
+                    // Caught in the open
                     m_haveStalkPoint = false;
                     m_stalkCheckAt = now;
                     m_backOffUntil = now + m_random.Range(8.0f, 14.0f);
@@ -4324,7 +4048,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
         }
 
-        // A knocker, hidden, raps on the wall now and then: something is there, and it wants them to know.
+        // A knocker, hidden, raps on the wall now and then
         if (m_traits.Has(Quirk::Knocker) && !m_stalkExposed && !track->visible && now >= m_nextKnockAt)
         {
             m_nextKnockAt = now + m_random.Range(10.0f, 20.0f);
@@ -4332,13 +4056,8 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             Log(now, "knocks on the wall");
         }
 
-        // Peeking. Cover it cannot be seen from is cover it cannot see out of, so every few seconds it
-        // leans out -- to a spot beside it with a view of them -- takes a look, and slips back. A look
-        // that finds them turned away is the opening it has been waiting for.
-        // (Within a step of it: walking stops a little short, and at 0.81 m it was never there -- never looked out, for ever.)
+        // Peeking
         const bool inCover = m_haveStalkPoint && Horizontal(senses.position, m_stalkPoint) <= 1.3f && !m_stalkExposed;
-        // Up on the ceiling it can see them from where it is: it has no need to lean out. And it goes on
-        // across the ceiling to cover that has one over it, rather than coming down to walk there.
         const auto overhead = [&](const glm::vec3& point)
         {
             if (!m_traits.climbs || !senses.ceilingAt)
@@ -4352,9 +4071,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         {
             m_intent.climb = true;
         }
-        // Not while they were looking its way when it last saw them: leaning out into somebody staring at
-        // the corner it is behind is how it got seen.
-        // (For a few seconds: after that it has to look again to know -- it waited for ever behind cover for somebody who had long turned away.)
+        // Not while they were looking its way when it last saw them
         const bool lookingThisWay = track->watchKnown && track->lookedLooking && now - track->lastSeen < 3.0f;
         if (!m_peeking && inCover && !senses.onCeiling && !m_stalkExposed && !lookingThisWay && now >= m_nextPeekAt &&
             senses.nav != nullptr && senses.clearLine)
@@ -4383,7 +4100,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         if (m_peeking && track->watching)
         {
-            // Caught looking: straight back behind its cover, and it waits longer before the next look.
+            // Caught looking
             m_peeking = false;
             m_nextPeekAt = now + m_random.Range(3.5f, 7.0f);
             Log(now, track->name + " is looking this way; it ducks back");
@@ -4415,8 +4132,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         else if (m_haveStalkPoint && Horizontal(senses.position, m_stalkPoint) > (m_stalkExposed ? 0.3f : 1.3f))
         {
-            // Out in the open where they can see it, it gets out of sight, fast: creeping slowly
-            // across somebody's view is only a slower way of being seen. Once it is hidden it creeps.
+            // Out in the open where they can see it, it gets out of sight, fast
             m_intent.move = true;
             m_intent.destination = m_stalkPoint;
             if (m_stalkExposed)
@@ -4433,8 +4149,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         else if (!m_haveStalkPoint && m_stalkExposed)
         {
-            // No cover anywhere near them, and in their sight where it stands: it backs off somewhere
-            // out of it, against something, rather than standing in the open to be looked at.
+            // No cover anywhere near them, and in their sight where it stands
             glm::vec3 spot;
             if (now >= m_stalkCheckAt - 0.35f && PickHidingSpot(senses, them, spot))
             {
@@ -4451,8 +4166,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_goal = m_haveStalkPoint ? "watching " + track->name + " from cover"
                                       : "holding still out of sight, watching " + track->name;
             m_intent.face = true;
-            // Out of their sight, facing the way they would come -- the doorway, the corner -- not
-            // straight at them through the wall between, which was it standing staring at a wall.
+            // Out of their sight, facing the way they would come
             if (!track->visible && now >= m_wayTowardAt)
             {
                 m_wayTowardAt = now + 0.5f;
@@ -4464,7 +4178,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_intent.look = true;
                 m_intent.lookAt = m_intent.facePoint + glm::vec3(0.0f, 1.0f, 0.0f);
             }
-            // One that climbs watches from overhead where it can, where nobody looks.
+            // One that climbs watches from overhead where it can, where nobody looks
             if (m_haveStalkPoint && overhead(senses.position))
             {
                 m_intent.climb = true;
@@ -4481,7 +4195,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     {
         if (m_baiting)
         {
-            // Lying low near the body, watching it: whoever comes for their friend comes to it.
+            // Lying low near the body, watching it
             m_goal = "lying in wait by a body";
             m_intent.crouch = 1.0f;
             if (Horizontal(senses.position, m_baitSpot) > 0.8f)
@@ -4503,7 +4217,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
             break;
         }
-        // The body as it is now: somebody else's jaws, or eaten down to nothing, and it is no meal.
+        // The body as it is now
         const BodySense* meal = nullptr;
         for (const BodySense& body : senses.bodies)
         {
@@ -4526,7 +4240,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         m_meal = meal->at;
         const bool inMyJaws = meal->carriedBy == senses.selfId && senses.selfId >= 0;
 
-        // Is it safe to eat here? Anybody it knows of about, near the body or watching it.
+        // Is it safe to eat here?
         float threatGap = 1.0e9f;
         glm::vec3 threatAt{0.0f};
         for (const Track& track : m_tracks)
@@ -4544,9 +4258,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         const bool unsafe = threatGap < 22.0f;
 
-        // Where to eat it. Once, when it gets to the body: to the others of its kind now and then -- less
-        // often the more of them there are to share with -- and away out of sight whenever it is not safe
-        // where it lies. Its lair, when it has one near, over anywhere.
+        // Where to eat it
         if (!m_carryingBody && !m_bodyPlaced && Horizontal(senses.position, m_meal) < 2.5f)
         {
             if (!m_bodyShareDecided)
@@ -4581,8 +4293,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         if (m_carryingBody)
         {
-            // Somebody right on top of it: it drops the body and deals with them (or not) -- which is the
-            // rest of the mind's business, when feeding stops scoring.
+            // Somebody right on top of it
             if (threatGap < 5.0f && m_feedStarted < 0.0f && !inMyJaws)
             {
                 m_carryingBody = false;
@@ -4601,7 +4312,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_goal = m_toFriends ? "taking a body to the others" : "dragging a body away";
                 m_intent.move = true;
                 m_intent.destination = m_bodyTo;
-                // It is heavy.
+                // It is heavy
                 m_intent.speed = m_traits.walkSpeed * 1.25f;
                 m_intent.crouch = 0.6f;
                 if (Horizontal(senses.position, m_bodyTo) < 1.4f)
@@ -4616,8 +4327,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
         }
 
-        // Up to it, near enough to get its head down in it: a neck's length off, not standing on it.
-        // Standing over it, near enough that getting its body down puts its mouth on it.
+        // Up to it, near enough to get its head down in it
         const float eatFrom = std::clamp((m_traits.strikeReach - 1.0f) * 0.8f, 0.45f, 1.2f);
         if (Horizontal(senses.position, m_meal) > eatFrom + 0.2f)
         {
@@ -4633,11 +4343,9 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_biteMovedAt = -1.0e9f;
             Log(now, "feeds on a body");
         }
-        // Head down in it, tearing, moving about the body now and then; lifting its head every few seconds
-        // to look round. Eating mends it: this is what it came for.
+        // Head down in it, tearing, moving about the body now and then
         if (now - m_biteMovedAt > 3.0f)
         {
-            // A little way along from where it was biting, working round the body rather than jumping about it.
             const bool first = m_biteMovedAt < 0.0f;
             m_biteMovedAt = now;
             const float angle = m_random.Unit() * glm::two_pi<float>();
@@ -4654,8 +4362,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         m_intent.crouch = 1.0f;
         m_intent.face = true;
         m_intent.facePoint = m_biteAt;
-        // Mostly head down and tearing; every so often, still down over it, head up to look round and
-        // listen, and then down again.
+        // Mostly head down and tearing
         const float cycle = std::fmod(now - m_feedStarted, 7.0f);
         m_intent.eat = meal->id;
         m_intent.attackAt = m_biteAt + glm::vec3(0.0f, 0.1f, 0.0f);
@@ -4675,7 +4382,6 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         if (now - m_feedStarted > 18.0f + 20.0f * m_traits.aggression || meal->meat <= 0.08f)
         {
-            // Done. The patient and stealthy do not leave the body: somebody will come for it.
             glm::vec3 spot;
             if (meal->meat > 0.08f && ((m_traits.stealth > 0.55f && m_traits.patience > 0.45f) || m_traits.Has(Quirk::Baiter)) &&
                 PickHidingSpot(senses, m_meal, spot))
@@ -4718,11 +4424,10 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         watch(*player);
         m_intent.face = true;
         m_intent.facePoint = player->feet;
-        // Pressed: they have come right up to it for all its giving ground. It stops watching and decides
-        // -- the bold, or the cornered, turn on them; the rest turn tail and get well away.
+        // Pressed: they have come right up to it for all its giving ground
         if (now < m_shyUntil && senses.nav != nullptr)
         {
-            // Getting away from somebody who pressed it: turned and going, not backing off politely.
+            // Getting away from somebody who pressed it
             m_goal = "getting away from " + track->name;
             m_intent.face = false;
             m_intent.move = true;
@@ -4747,7 +4452,6 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 Switch(Behavior::Attack, track->id, track->name + " came too close" + std::string(cornered ? ", and it is cornered" : ""), now);
                 return;
             }
-            // Well off, on the far side from them, and then it watches again from there.
             glm::vec3 to;
             if (senses.nav->NearestPoint(senses.position + away * 8.0f, 3.0f, to, senses.tall))
             {
@@ -4757,8 +4461,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
             break;
         }
-        // Near enough to see them well, not so near it has to decide anything. Closer than that and it
-        // gives ground; further, and it follows.
+        // Near enough to see them well
         if (distance < 5.0f && senses.nav != nullptr)
         {
             m_goal = "backing away from " + track->name;
@@ -4766,7 +4469,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             away.y = 0.0f;
             away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(0.0f, 0.0f, 1.0f);
             glm::vec3 back;
-            // Backwards, still facing them: a wary animal does not turn its back on what it is wary of.
+            // Backwards, still facing them
             if (senses.nav->NearestPoint(senses.position + away * 3.0f, 2.0f, back, senses.tall))
             {
                 m_intent.move = true;
@@ -4776,16 +4479,14 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         else if (distance > 10.0f || m_retracing)
         {
-            // Gone on ahead: a curious one, now and then, does not simply follow -- it walks where they
-            // walked, step for step, getting down where they got down and standing where they stood, at the
-            // pace they went. Decided once each time it starts watching somebody.
+            // Gone on ahead
             if (!m_retraceDecided)
             {
                 m_retraceDecided = true;
                 m_retracing = m_traits.curiosity > 0.45f && track->trail.size() >= 6 && m_random.Unit() < 0.35f + 0.4f * m_traits.curiosity;
                 if (m_retracing)
                 {
-                    // From the step nearest it, onwards.
+                    // From the step nearest it, onwards
                     m_retraceStep = 0;
                     float nearest = 1.0e9f;
                     for (size_t k = 0; k < track->trail.size(); ++k)
@@ -4809,14 +4510,14 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_intent.crouch = step.height < 1.35f ? 1.0f : 0.0f;
                 if (now < m_retraceWaitUntil)
                 {
-                    // Stood where they stood, as long as they stood there.
+                    // Stood where they stood, as long as they stood there
                     m_goal = "standing where " + track->name + " stood";
                     watch(*player);
                     break;
                 }
                 if (Horizontal(senses.position, step.at) < 0.6f)
                 {
-                    // Their pause at this step, if they paused: how long till their next step.
+                    // Their pause at this step, if they paused
                     if (m_retraceStep + 1 < track->trail.size())
                     {
                         const Track::Step& next = track->trail[m_retraceStep + 1];
@@ -4830,7 +4531,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 }
                 m_intent.move = true;
                 m_intent.destination = step.at;
-                // As fast as they went between these two steps, as near as it can.
+                // As fast as they went between these two steps, as near as it can
                 float pace = m_traits.walkSpeed;
                 if (m_retraceStep > 0)
                 {
@@ -4850,9 +4551,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         else
         {
-            // Copying them. A curious one watching something it does not understand does what it does:
-            // gets down when they get down, steps the way they step, stands still when they stand still
-            // -- with its head on one side -- and makes back the noises they make.
+            // Copying them
             m_goal = m_litBy == track->id ? "staring into " + track->name + "'s light" : "watching " + track->name;
             const bool copies = m_traits.curiosity > 0.45f;
             if (copies)
@@ -4863,8 +4562,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                     m_goal = "getting down as " + track->name + " does";
                 }
                 glm::vec3 pace = Flat(player->velocity) * glm::length(glm::vec2(player->velocity.x, player->velocity.z));
-                // Looked at, it is their reflection: across it goes the same way they do, and towards or away
-                // it goes the other way -- they step towards it and it steps towards them.
+                // Looked at, it is their reflection
                 const bool reflection = track->watching;
                 if (reflection)
                 {
@@ -4885,7 +4583,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 }
                 else if (speed < 0.2f)
                 {
-                    // Head on one side.
+                    // Head on one side
                     const glm::vec3 across = glm::cross(Flat(player->feet - senses.position), glm::vec3(0.0f, 1.0f, 0.0f));
                     if (glm::length(across) > 1e-3f)
                     {
@@ -4923,15 +4621,8 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         const glm::vec3 them = track->visible ? player->feet : track->lastKnown;
         const float distance = Horizontal(senses.position, them);
         m_threat = them;
-        // Wherever they are is somewhere to keep clear of for a while after: not somewhere to go back to
-        // and look into the moment it has got away.
+        // Wherever they are is somewhere to keep clear of for a while after
         RememberDanger(them, now + 45.0f);
-        // Somewhere away from them and out of their sight, picked again whenever the old place is no
-        // longer away from them, or it has got there and they are still close.
-        //
-        // Moving off once they come within ten metres, and not stopping until they are eighteen away or out of
-        // sight: one line for both had it walking off, turning to look, being too close again, and walking
-        // off, over and over. And pushed three times it stops trying to watch and leaves.
         if (!m_avoidFleeing && distance < 10.0f)
         {
             m_avoidFleeing = true;
@@ -4963,14 +4654,13 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         else
         {
-            // Far enough. It stops and watches them, ready to go again.
+            // Far enough
             m_goal = "watching " + track->name + " from a distance";
             watch(*player);
             m_intent.face = true;
             m_intent.facePoint = them;
         }
-        // Cornered: they are close and staying close, and it is getting nowhere. That is what turns a
-        // timid animal round (UpdateHostility).
+        // Cornered: they are close and staying close, and it is getting nowhere
         m_cornered = distance < 3.0f ? m_cornered + dt : std::max(m_cornered - dt, 0.0f);
         break;
     }
@@ -4983,7 +4673,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         {
             break;
         }
-        // Up on its legs, facing them, holding its ground -- and every few seconds, showing it.
+        // Up on its legs, facing them, holding its ground
         m_goal = "warning " + track->name + " off its ground";
         watch(*player);
         m_intent.face = true;
@@ -5013,14 +4703,12 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             PlanSearch(senses, *track);
             if (m_searchPlan.empty())
             {
-                m_searchStep = 1; // nowhere to look; falls through to giving up below
+                m_searchStep = 1; // nowhere to look
             }
         }
         if (m_searchStep >= m_searchPlan.size())
         {
-            // Everywhere it could think of, and nothing. It lets them go -- for now: a sound or a
-            // glimpse brings them straight back.
-            // The persistent go round once more, closer, before they let it go.
+            // Everywhere it could think of, and nothing
             if (m_searchRound < 2 && m_traits.persistence > 16.0f && !m_searchPlan.empty())
             {
                 Log(now, "not satisfied; looks again, closer");
@@ -5050,8 +4738,6 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             break;
         }
         m_goal = "searching for " + track->name;
-        // A place it cannot get to, or is taking far too long getting to, it leaves for the next: a search that stands at a wall
-        // trying to reach the other side of it is no search.
         if (m_searchStopIndex != static_cast<int>(m_searchStep))
         {
             m_searchStopIndex = static_cast<int>(m_searchStep);
@@ -5066,7 +4752,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_searchStopIndex = -1;
             break;
         }
-        // There, and at the same height: on the roof of a crawlspace, over the place, is not in it.
+        // There, and at the same height
         if (!m_arrived && Horizontal(senses.position, stop.point) < 1.2f && std::abs(senses.position.y - stop.point.y) < 1.0f)
         {
             m_arrived = true;
@@ -5085,7 +4771,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         {
             m_intent.move = true;
             m_intent.destination = stop.point;
-            // Far off, it hurries there: they are getting further away while it walks.
+            // Far off, it hurries there
             const float far = glm::smoothstep(6.0f, 14.0f, Horizontal(senses.position, stop.point));
             m_intent.speed = glm::mix(m_traits.walkSpeed * 1.6f, std::max(m_traits.walkSpeed * 1.6f, m_traits.runSpeed * 0.7f), far);
         }
@@ -5093,17 +4779,12 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     }
     }
 
-    // The orienting response, over whatever it was doing if that was only wandering or looking into a
-    // noise: something moved at the edge of its view, so it stops and looks at it -- turning its head,
-    // and its body only when the thing is well round to the side -- until it has made it out or it has
-    // gone. Not while hunting, attacking or running, which already have somewhere to look.
-    // Stared at long enough without making it out: it goes to see what it is, low and slow.
     if ((m_behavior == Behavior::Roam || m_behavior == Behavior::Investigate) && now < m_alertUntil &&
         now - m_alertStarted > 0.5f + 1.2f * m_traits.stealth + 0.9f * m_traits.patience)
     {
         m_alertUntil = -1.0f;
         m_alertIgnoreUntil = now + 10.0f;
-        // Not when it already knows who is over there: then it is not a question, it is them.
+        // Not when it already knows who is over there
         const bool known = std::any_of(m_tracks.begin(), m_tracks.end(), [&](const Track& track) {
             return track.confidence > 0.5f && Horizontal(track.lastKnown, m_alertFeet) < 5.0f;
         });
@@ -5128,20 +4809,18 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         m_goal = "something caught its eye";
     }
 
-    // A shrieker, having seen somebody: the scream brings the rest.
+    // A shrieker, having seen somebody
     if (m_shriekPending)
     {
         m_shriekPending = false;
         m_intent.roar = true;
         Log(now, "shrieks");
     }
-    // A ceiling-dweller goes about overhead when it wanders.
+    // A ceiling-dweller goes about overhead when it wanders
     if (m_behavior == Behavior::Roam && m_roamOverhead && m_traits.climbs)
     {
         m_intent.climb = true;
     }
-    // Shot at as it comes on, indoors, one that climbs goes up the wall and comes on across the ceiling: out of the line of fire at
-    // a body's height, and at them from overhead -- dropping onto them when it gets there (you, 2026-11-16).
     if (m_behavior == Behavior::Hunt && m_traits.climbs && m_intent.move && now - m_shotAt < 8.0f && senses.ceilingAt)
     {
         const auto roofed = [&](const glm::vec3& at)
@@ -5159,16 +4838,14 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
     }
 
-    // A shut door across its way: it pulls it open, or, locked, throws itself at it until it gives.
+    // A shut door across its way
     DoorSense door;
-    // (Too big for a door, it leaves doors alone: it stood pulling at an airlock it could never have got through.)
+    // Too big for a door, it leaves doors alone
     const bool doorAhead = m_intent.move && senses.tall == 0 && DoorInTheWay(senses, door) &&
                            !(door.index == m_doorGivenUp && now < m_doorGivenUpUntil);
     if (doorAhead && (!door.locked || door.airlock) && door.index == m_doorPulled && m_doorPulls >= 3 && now - m_doorPullsSince < 15.0f)
     {
-        // Pulled at three times and still shut: it gives that door up for a while, and whatever it was going through it for.
-        // (The same door again, longer each time: it came back to the airlock it could not get through, over and over, for ever --
-        // you, 2026-11-16.)
+        // Pulled at three times and still shut
         m_doorGivenUpTimes = door.index == m_doorGivenUp && now < m_doorGivenUpUntil + 120.0f ? m_doorGivenUpTimes + 1 : 0;
         Log(now, m_doorGivenUpTimes > 0 ? "the door will not open, again; leaves it be" : "the door will not open; gives it up");
         m_doorGivenUp = door.index;
@@ -5180,8 +4857,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     }
     else if (doorAhead && door.airlock && door.cycling)
     {
-        // An airlock cycling, its air changing over: it waits for it in front of the door, as anybody does -- not pulling at it again
-        // and again, nor giving it up for not opening at once (you, 2026-11-22: the AI does not handle airlocks well).
+        // An airlock cycling, its air changing over
         const glm::vec3 middle = (door.a + door.b) * 0.5f;
         m_intent.move = false;
         m_intent.face = true;
@@ -5197,9 +4873,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_door = door.index;
             m_doorStarted = now;
             m_nextBash = now + 0.8f;
-            // How long a shut door holds it (you, 2026-11-15: longer): working at it a good second or three before it comes
-            // open -- the longer without hands to do it with.
-            // (Quicker again -- you, 2026-11-24: open doors faster again; FIX 745.)
+            // How long a shut door holds it
             m_doorOpenAfter = m_random.Range(0.6f, 1.2f) * (m_traits.climbs ? 0.85f : 1.15f);
             Log(now, door.locked ? "a locked door in the way" : "a door in the way");
         }
@@ -5244,8 +4918,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         m_door = -1;
     }
 
-    // Through a door it opened, going carefully -- after somebody unseen, getting away, lying in wait -- the
-    // stealthy pull it shut behind them: nothing left standing open to say which way they went.
+    // Through a door it opened, going carefully
     if (m_openedDoor >= 0)
     {
         const DoorSense* opened = nullptr;
@@ -5280,15 +4953,12 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
     }
 
-    // Moving again, the next look round starts from wherever it ends up facing.
     if (m_intent.move)
     {
         m_lookBaseSet = false;
     }
 
-    // Moving in the vents, it is heard: a knock and a scrape of the metal now and then, in the walls and the ceiling -- less often the
-    // more careful it is being, never while it is creeping.
-    // (Its chances drawn only in a vent: drawn everywhere, they changed every other choice it made.)
+    // Moving in the vents, it is heard
     if (m_intent.move && m_intent.echo.empty() && senses.crawl != 0 && senses.nav != nullptr && now >= m_nextVentNoiseAt)
     {
         m_nextVentNoiseAt = now + 0.8f;

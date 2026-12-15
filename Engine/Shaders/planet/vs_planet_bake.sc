@@ -3,7 +3,7 @@ $output v_texcoord0
 
 #include <bgfx_shader.sh>
 
-// A square over the whole of what a planet's face is baked into (fs_planet_bake): straight through, no camera.
+// A square over the whole of what a planet's face is baked into (fs_planet_bake)
 void main()
 {
 	v_texcoord0 = a_texcoord0;

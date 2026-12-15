@@ -1,5 +1,4 @@
-// The loadout locker: the gear room's one place for kit. Everybody chooses what they take down on a screen of their own,
-// and draws it, handing back whatever they had from the locker before.
+// The loadout locker
 
 #include "Game/World/ScreenHousing.h"
 #include "Game/PredationGame.h"
@@ -21,16 +20,14 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// The locker's screen: its size on the locker's face and in pixels.
+// The locker's screen
 constexpr float kScreenW = 1.1f;
 constexpr float kScreenH = 0.62f;
 constexpr int kWide = 512;
 constexpr int kHigh = 288;
-// How far from its screen someone can be and still be using it.
+// How far from its screen someone can be and still be using it
 constexpr float kLockerReach = 3.5f;
 
 const Rgb kAmber{255, 170, 60};
@@ -65,9 +62,7 @@ MeshData LockerQuad()
 
 void PredationGame::DrawLoadoutFront()
 {
-    // The locker's front (FIX 813, you: rework the front of the loadout): what the armoury holds, live -- each thing the locker issues
-    // as a tile, its count in the armoury beside it and a bar of how much of its full stock is left; what the briefing asked for lit,
-    // marked BRIEFED; along the foot how to use it. Redrawn whenever what it shows changes.
+    // The locker's front
     if (!m_loadoutTexture.IsValid())
     {
         return;
@@ -111,11 +106,11 @@ void PredationGame::DrawLoadoutFront()
         }
         const bool briefed = KitWanted(id);
         const int have = counts.count(item->key) != 0 ? counts[item->key] : -1;
-        // Its tile: lit for what the briefing asked for, dim for none left.
+        // Its tile: lit for what the briefing asked for, dim for none left
         const Rgb back = briefed ? Rgb{56, 34, 10} : Rgb{18, 22, 26};
         canvas.Fill(x, y, x + 237.0f, y + 30.0f, back);
         canvas.Box(x, y, x + 237.0f, y + 30.0f, briefed ? kAmber : kFaint);
-        // Its kind's colour along its left edge.
+        // Its kind's colour along its left edge
         const glm::vec3 tint = glm::clamp(item->color, 0.0f, 1.0f);
         canvas.Fill(x + 1.0f, y + 1.0f, x + 5.0f, y + 29.0f, {static_cast<uint8_t>(tint.r * 255.0f), static_cast<uint8_t>(tint.g * 255.0f), static_cast<uint8_t>(tint.b * 255.0f)});
         const Rgb ink = have == 0 ? kFaint : briefed ? kAmber : kSoft;
@@ -133,7 +128,7 @@ void PredationGame::DrawLoadoutFront()
         {
             const std::string count = "x" + std::to_string(have);
             canvas.Text(static_cast<int>(x + 230.0f) - canvas.TextWidth(count.c_str(), 2), static_cast<int>(y) + 5, count.c_str(), have == 0 ? kFaint : kSoft, 2);
-            // How much of what it began with is left.
+            // How much of what it began with is left
             const auto full = starting.find(item->key);
             const float share = full != starting.end() && full->second > 0 ? std::clamp(static_cast<float>(have) / static_cast<float>(full->second), 0.0f, 1.0f) : 1.0f;
             canvas.Fill(x + 150.0f, y + 23.0f, x + 230.0f, y + 26.0f, {30, 34, 40});
@@ -184,7 +179,7 @@ void PredationGame::BuildLoadoutLocker()
 
 glm::vec3 PredationGame::LockerBy(const glm::vec3& from) const
 {
-    // The ship's, or a shuttle's own once it is fitted: whichever is nearest.
+    // The ship's, or a shuttle's own once it is fitted
     glm::vec3 best = m_ship.LoadoutLocker().position;
     if (m_campaignOpen && m_campaign.Upgrade("shuttle") >= 1)
     {
@@ -202,7 +197,7 @@ glm::vec3 PredationGame::LockerBy(const glm::vec3& from) const
 
 void PredationGame::OpenLoadout()
 {
-    // Everybody chooses every time -- what the briefing said to take already picked, one of each (Phase 8), so far as the armoury has it.
+    // Everybody chooses every time
     m_loadoutChoice.clear();
     for (const ItemId id : Loadouts::Issued(m_items))
     {
@@ -220,7 +215,7 @@ void PredationGame::OpenLoadout()
                 m_loadoutChoice.push_back({id, 0});
             }
         }
-        // (In the locker's own order, as before.)
+        // In the locker's own order, as before
         const std::vector<ItemId> order = Loadouts::Issued(m_items);
         std::stable_sort(m_loadoutChoice.begin(), m_loadoutChoice.end(), [&](const LoadoutPick& a, const LoadoutPick& b)
                          { return std::find(order.begin(), order.end(), a.item) < std::find(order.begin(), order.end(), b.item); });
@@ -244,7 +239,7 @@ void PredationGame::CloseLoadout()
 
 void PredationGame::DrawKit(const Loadout& wanted)
 {
-    // Whatever is in the hands is put down first: it may be going back in the locker -- with what is left in its magazine.
+    // Whatever is in the hands is put down first
     if (m_ammoSlot != Inventory::kNoSlot && m_weapon.HasWeapon())
     {
         m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve);
@@ -252,8 +247,7 @@ void PredationGame::DrawKit(const Loadout& wanted)
     m_inventory.SelectSlot(Inventory::kNoSlot);
     m_weapon = WeaponState{};
     m_ammoSlot = Inventory::kNoSlot;
-    // In a campaign, out of the ship's armoury (Phase 8): what is handed back goes into it first, and only what it then has is drawn;
-    // weapons come loaded from its rounds. (Anywhere else -- the testing area, the creature lab -- the locker has everything.)
+    // In a campaign, out of the ship's armoury
     LoadoutMessage message;
     for (int i = 0; i < m_inventory.SlotCount(); ++i)
     {
@@ -274,12 +268,11 @@ void PredationGame::DrawKit(const Loadout& wanted)
         Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
         kit = Armoury::Within(m_items, stock, kit);
     }
-    // (In a campaign no limit per person: the armoury's count and the belt are the limits -- PROGRESSION_PLAN Q2, FIX 756.)
     const Loadout drawn = Loadouts::Draw(m_items, m_inventory, kit, !m_campaignOpen);
     if (m_campaignOpen)
     {
         Armoury::Issue(stock, m_items, m_weaponData, m_inventory, drawn);
-        // (A client's own count is the host's to keep: it is sent the campaign again.)
+        // A client's own count is the host's to keep
         if (IsAuthority())
         {
             m_campaign.stock = stock;
@@ -301,7 +294,7 @@ void PredationGame::DrawKit(const Loadout& wanted)
 
 void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
 {
-    // At the locker, or near enough allowing for the time it took to arrive.
+    // At the locker, or near enough allowing for the time it took to arrive
     const glm::vec3 at = PlayerPosition(player);
     const glm::vec3 locker = LockerBy(at);
     if (glm::length(glm::vec2(at.x - locker.x, at.z - locker.z)) > kLockerReach + 2.0f || std::abs(at.y - locker.y) > 3.0f)
@@ -315,8 +308,7 @@ void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
         kit.push_back({static_cast<ItemId>(pick.item), pick.count});
     }
     kit = Loadouts::Clamp(m_items, kit, m_inventory.SlotCount(), !m_campaignOpen);
-    // In a campaign, out of the armoury (Phase 8): what they carried of it back in -- and the rounds they say were left in its
-    // weapons, no more than those weapons hold -- then only what it has drawn, its weapons loaded from its rounds.
+    // In a campaign, out of the armoury
     if (m_campaignOpen)
     {
         std::map<std::string, int>& stock = Stock();
@@ -338,7 +330,7 @@ void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
         Armoury::Issue(stock, m_items, m_weaponData, kit);
         CampaignChanged();
     }
-    // Everything from the locker they had before went back into it: what they have of each is what they drew.
+    // Everything from the locker they had before went back into it
     for (const ItemId id : Loadouts::Issued(m_items))
     {
         const auto found = std::find_if(kit.begin(), kit.end(), [&](const LoadoutPick& pick) { return pick.item == id; });
@@ -349,9 +341,7 @@ void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
 
 void PredationGame::UpdateStowing(float dt)
 {
-    // Anything of the armoury's put down aboard goes back into it (PROGRESSION_PLAN Q2; FIX 756): at once by the locker, otherwise
-    // once nobody has been near it for a little while -- so nothing is lost lying on the ship's floor, or counted twice. The host's
-    // to do, as the count is; everybody sees it taken up.
+    // Anything of the armoury's put down aboard goes back into it
     if (!m_campaignOpen || !IsAuthority() || m_map != MapChoice::Ship)
     {
         m_stowSince.clear();
@@ -366,7 +356,7 @@ void PredationGame::UpdateStowing(float dt)
         const WorldObjects::Pickup& pickup = pickups[static_cast<size_t>(i)];
         const ItemDefinition* item = m_items.Get(pickup.item);
         const Transform* where = pickup.alive ? m_scene.GetTransform(pickup.entity) : nullptr;
-        // (Only what is in the ship's own rooms: the testing area's things stay loaded under it, and are not the armoury's.)
+        // Only what is in the ship's own rooms
         if (item == nullptr || item->loadoutMax <= 0 || where == nullptr || !ShipMap::Aboard(where->position))
         {
             m_stowSince.erase(i);
@@ -385,7 +375,7 @@ void PredationGame::UpdateStowing(float dt)
         {
             continue;
         }
-        // Back in: the thing, and the rounds a weapon has in it (its own load when never fired).
+        // Back in: the thing, and the rounds a weapon has in it
         std::map<ItemId, int> carried{{pickup.item, pickup.count}};
         std::map<ItemId, int> rounds;
         if (const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(item->key)))
@@ -412,7 +402,7 @@ void PredationGame::UpdateStowing(float dt)
 
 void PredationGame::DrawLoadoutPanel()
 {
-    // Walked away from it, or something else has the picture: it closes.
+    // Walked away from it, or something else has the picture
     const glm::vec3 eye = m_player.State().position + glm::vec3(0.0f, 1.5f, 0.0f);
     if (m_screen != Screen::Playing || CinematicFilmed() || !m_player.State().alive ||
         glm::distance(eye, LockerBy(eye)) > kLockerReach)
@@ -421,15 +411,12 @@ void PredationGame::DrawLoadoutPanel()
         return;
     }
 
-    // Made over to match the inventory (you, 2026-11-29: rework the loadout screen; FIX 767): the world dimmed behind it; a framed panel,
-    // its header and the belt's room; what the armoury issues as cards, each how many are being taken of how many there are, clicked for
-    // one more (right-clicked for one fewer, or its own buttons); beside them, the one under the pointer in detail; along the foot the
-    // belt as the kit will fill it, and taking it.
+    // Made over to match the inventory
     const int slots = m_inventory.SlotCount();
     const int kept = Loadouts::KeptSlots(m_items, m_inventory);
     const int room = slots - kept;
     const int used = Loadouts::SlotsFor(m_items, m_loadoutChoice);
-    // In a campaign, the ship's armoury: how many there are (what you carry of it counts -- it goes back in first), and its rounds.
+    // In a campaign, the ship's armoury
     std::map<std::string, int> stock;
     if (m_campaignOpen)
     {
@@ -438,13 +425,11 @@ void PredationGame::DrawLoadoutPanel()
     }
     const auto mostOf = [&](const ItemDefinition& item)
     {
-        // (The most there may be: in a campaign, what the armoury has -- taking more leaves less for the others, no rule per person
-        // (FIX 756); anywhere else, the most one person may take.)
         return m_campaignOpen ? std::max(stock[item.key], 0) : item.loadoutMax;
     };
     const auto canAdd = [&](const LoadoutPick& pick, const ItemDefinition& item)
     {
-        // More only while it fits: another of something already taken may fit in its stack where a new thing would need a slot.
+        // More only while it fits
         const bool needsSlot = pick.count % std::max(item.maxStack, 1) == 0;
         return pick.count < mostOf(item) && !(needsSlot && used >= room);
     };
@@ -486,7 +471,7 @@ void PredationGame::DrawLoadoutPanel()
     ImFont* font = ImGui::GetFont();
     const float base = ImGui::GetFontSize();
 
-    // The panel: as the inventory's.
+    // The panel: as the inventory's
     list->AddRectFilledMultiColor(at, end, IM_COL32(18, 22, 28, 244), IM_COL32(18, 22, 28, 244), IM_COL32(10, 12, 16, 250), IM_COL32(10, 12, 16, 250));
     list->AddRect(at, end, kLine, 0.0f, 0, 1.0f);
     for (const ImVec2 corner : {at, ImVec2{end.x, at.y}, ImVec2{at.x, end.y}, end})
@@ -505,7 +490,7 @@ void PredationGame::DrawLoadoutPanel()
         list->AddText(font, base * 1.05f, {end.x - kPad - size.x, at.y + 20.0f}, kMuted, from);
     }
 
-    // The cards.
+    // The cards
     const ImVec2 grid{at.x + kPad, at.y + 80.0f};
     list->AddText({grid.x, grid.y - 20.0f}, kMuted, "CLICK to take one more    RIGHT CLICK one fewer");
     const ImVec2 mouse = ImGui::GetIO().MousePos;
@@ -528,7 +513,7 @@ void PredationGame::DrawLoadoutPanel()
         const int most = mostOf(*item);
         const bool taken = pick.count > 0;
         const ItemKindLook kind = KindLookOf(pick.item);
-        // Its buttons, along its foot: fewer, more.
+        // Its buttons, along its foot
         const ImVec2 lessMin{min.x + 8.0f, max.y - 30.0f};
         const ImVec2 lessMax{lessMin.x + 26.0f, lessMin.y + 22.0f};
         const ImVec2 moreMin{max.x - 34.0f, max.y - 30.0f};
@@ -543,11 +528,11 @@ void PredationGame::DrawLoadoutPanel()
         {
             pick.count += clicked ? 1 : -1;
         }
-        // The card: lit while taken, brighter under the pointer; its kind's colour along its foot.
+        // The card: lit while taken, brighter under the pointer
         list->AddRectFilled(min, max, taken ? IM_COL32(52, 40, 20, 235) : over ? IM_COL32(36, 42, 52, 235) : IM_COL32(24, 28, 35, 235), 3.0f);
         list->AddRect(min, max, taken ? IM_COL32(255, 176, 64, 200) : over ? IM_COL32(120, 130, 146, 220) : kLine, 3.0f, 0, taken ? 2.0f : 1.0f);
         list->AddRectFilled({min.x + 1.0f, max.y - 4.0f}, {max.x - 1.0f, max.y - 1.0f}, kind.colour);
-        // (On a lit backing, as in the inventory: a dark rifle on a dark card was lost.)
+        // On a lit backing, as in the inventory
         const ImVec2 iconMin{min.x + (kCardW - 72.0f) * 0.5f, min.y + 8.0f};
         list->AddRectFilledMultiColor(iconMin, {iconMin.x + 72.0f, iconMin.y + 64.0f}, IM_COL32(120, 128, 140, 110), IM_COL32(120, 128, 140, 110),
                                       IM_COL32(50, 56, 66, 110), IM_COL32(50, 56, 66, 110));
@@ -561,7 +546,6 @@ void PredationGame::DrawLoadoutPanel()
         }
         const std::string name = item->name;
         list->AddText({min.x + (kCardW - ImGui::CalcTextSize(name.c_str()).x) * 0.5f, min.y + 80.0f}, taken ? kInk : IM_COL32(170, 176, 186, 255), name.c_str());
-        // How many: taken of there are.
         const std::string count = std::to_string(pick.count) + " / " + std::to_string(most);
         const ImVec2 countSize = font->CalcTextSizeA(base * 1.25f, FLT_MAX, 0.0f, count.c_str());
         list->AddText(font, base * 1.25f, {min.x + (kCardW - countSize.x) * 0.5f, max.y - 28.0f}, most == 0 ? IM_COL32(200, 90, 72, 255) : taken ? kGold : kMuted,
@@ -578,7 +562,7 @@ void PredationGame::DrawLoadoutPanel()
         button(moreMin, moreMax, "+", canMore);
     }
 
-    // Beside them: the one under the pointer, in detail.
+    // Beside them
     const ImVec2 detail{grid.x + gridWide + kPad, grid.y};
     const ImVec2 detailEnd{end.x - kPad, grid.y + gridHigh};
     list->AddRectFilled(detail, detailEnd, IM_COL32(14, 17, 22, 220), 3.0f);
@@ -588,7 +572,7 @@ void PredationGame::DrawLoadoutPanel()
     if (item == nullptr)
     {
         float y = detail.y + 16.0f;
-        // What the armoury has of rounds, and what is kept (found, not from here) and taking up room.
+        // What the armoury has of rounds, and what is kept
         if (m_campaignOpen)
         {
             list->AddText({detail.x + 16.0f, y}, kMuted, "ROUNDS IN THE ARMOURY");
@@ -663,7 +647,7 @@ void PredationGame::DrawLoadoutPanel()
         }
     }
 
-    // Along the foot: the belt as the kit will fill it -- what is kept (found here, not the locker's) grey, the kit amber, room dark.
+    // Along the foot
     const float beltY = grid.y + gridHigh + 28.0f;
     list->AddText({grid.x, beltY - 18.0f}, kMuted, ("BELT   " + std::to_string(used + kept) + " / " + std::to_string(slots) + " SLOTS").c_str());
     {
@@ -690,7 +674,7 @@ void PredationGame::DrawLoadoutPanel()
         }
     }
 
-    // And the buttons: take it, empty it, the briefing's kit, or not now.
+    // The buttons
     const auto bigButton = [&](ImVec2 min, float width, const char* label, bool primary) -> bool
     {
         const ImVec2 max{min.x + width, min.y + 34.0f};
@@ -731,7 +715,6 @@ void PredationGame::DrawLoadoutPanel()
     }
     if (bigButton({grid.x + 122.0f, buttonsY}, 170.0f, "BRIEFING'S KIT", false))
     {
-        // One of each thing the briefing asked for, as far as there is room and the armoury has it.
         for (LoadoutPick& pick : m_loadoutChoice)
         {
             pick.count = 0;
@@ -755,7 +738,7 @@ void PredationGame::RegisterLoadoutCommands()
     m_app->GetConsole().RegisterCommand("loadout", "Open the loadout locker's screen (aboard, stood in front of it first): loadout",
                             [this](const std::vector<std::string>&)
                             {
-                                // (Its screen closes anywhere further off: stood at it, aboard.)
+                                // Its screen closes anywhere further off
                                 if (m_map == MapChoice::Ship)
                                 {
                                     const CinePose at = m_ship.LoadoutLocker();

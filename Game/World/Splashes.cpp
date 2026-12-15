@@ -8,7 +8,6 @@
 
 namespace pred
 {
-
 namespace
 {
 constexpr size_t kMost = 600;
@@ -24,7 +23,7 @@ float Splashes::Random()
 void Splashes::Emit(const glm::vec3& at, float strength, const glm::vec3& tint)
 {
     const float hard = std::clamp(strength, 0.0f, 1.0f);
-    // Drops: more and faster the harder it broke, thrown up and out every way, a few higher than the rest.
+    // Drops: more and faster the harder it broke, thrown up and out every way
     const int drops = 6 + static_cast<int>(hard * 22.0f);
     for (int i = 0; i < drops && m_drops.size() < kMost; ++i)
     {
@@ -40,7 +39,7 @@ void Splashes::Emit(const glm::vec3& at, float strength, const glm::vec3& tint)
         drop.size = 0.012f + 0.02f * Random();
         m_drops.push_back(drop);
     }
-    // And the white where it broke, spreading and fading quickly.
+    // The white where it broke, spreading and fading quickly
     for (int i = 0; i < 2 + static_cast<int>(hard * 2.0f) && m_drops.size() < kMost; ++i)
     {
         Drop foam;
@@ -66,7 +65,7 @@ void Splashes::Update(float dt)
             drop.at += drop.velocity * dt;
         }
     }
-    // Gone once its time is up, or once it falls back through the water.
+    // Gone once its time is up, or once it falls back through the water
     m_drops.erase(std::remove_if(m_drops.begin(), m_drops.end(),
                                  [](const Drop& drop) { return drop.age >= drop.life || (!drop.foam && drop.velocity.y < 0.0f && drop.at.y < drop.level); }),
                   m_drops.end());
@@ -84,13 +83,13 @@ void Splashes::Sprites(std::vector<Sprite>& out, const glm::vec3& light, const g
         sprite.colour = glm::mix(drop.tint * light, fog, fogged);
         if (drop.foam)
         {
-            // Spreading as it fades.
+            // Spreading as it fades
             sprite.size = drop.size * (1.0f + 1.2f * t);
             sprite.alpha = 0.55f * (1.0f - t) * (1.0f - t);
         }
         else
         {
-            // Streaked along its flight, as quick things are seen.
+            // Streaked along its flight, as quick things are seen
             const float speed = glm::length(drop.velocity);
             sprite.size = drop.size;
             sprite.alpha = 0.8f * (1.0f - t * t);

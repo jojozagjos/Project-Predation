@@ -1,17 +1,4 @@
-"""CHV Atlas Benedict ("Big Ben") -- an Atlas-class carrier: the markers the game lays her rooms out from (kit.py) and the fittings
-it uses in them. Lived in where people live and work (you, 2026-12-13: fittings.py), and each slot with what its module puts there.
-
-The biggest of them, and still short to walk (you, 2026-12-08: big is fine if it is convenient and makes sense): the bay in a ring of
-corridors, four module slots down either side of it; everything else round the fore hall the ramp comes up into.
-  deck 0  meeting room  -12.0 .. -4.25  forward, the bunk room beside it (port), the loadout room (starboard)
-          fore hall     -4.0 .. 3.25    a ramp out of her port side; the stair up; the bay's door aft
-          the ring      3.5 .. 19.5     the bay, a corridor down either side of it, slots 1-4 (port) and 5-8 (starboard) outboard
-          aft hall      19.75 .. 23.5   the bay's aft door; the engine room behind it (23.75 .. 30.0)
-  deck 1  upper hall    -6.0 .. 3.25    the stair's top
-          bridge        -12.0 .. -6.25  her nose, the windows under the overhang of her top deck
-
-    blender --background --factory-startup --python atlas_interior.py -- <out.glb> <out.blend>
-"""
+"""CHV Atlas Benedict ("Big Ben")"""
 
 import os
 import sys
@@ -26,12 +13,10 @@ pal = fit.materials(kit.interior_materials())
 room, door, window = kit.room, kit.door, kit.window
 D = kit.DECK
 FW = 8.0                          # the forward rooms' half-width
-LANE0, LANE1, OUT = 5.65, 7.15, 11.5   # the corridors beside the bay, the slots out to her sides
+LANE0, LANE1, OUT = 5.65, 7.15, 11.5
 lit = []
 
-# =========================================================================================================================
 # Deck 0
-# =========================================================================================================================
 lit.append(room("bunks", -FW, -2.75, -12.0, -4.25))
 lit.append(room("briefing", -2.5, 4.25, -12.0, -4.25))
 lit.append(room("ready", 4.5, FW, -12.0, -4.25))
@@ -56,26 +41,22 @@ for sg in (-1.0, 1.0):
         slots.append(room("slot_%d" % n, *xs(LANE1 + 0.25, OUT), z0, z1))
         door("slot_%d" % n, *xs(LANE1, LANE1 + 0.25), (z0 + z1) / 2 - 0.6, (z0 + z1) / 2 + 0.6)
 
-# The way in: a wide ramp in the fore hall's floor against her port side, hinged inboard, swinging down and out.
+# The way in
 RAMP = (-FW, -2.5, -2.75, 0.25)
 kit.ramp("port", RAMP[0], RAMP[1], RAMP[2], RAMP[3], "-x")
 
-# The stair up, along the fore hall's starboard wall, climbing forward; the well over it.
+# The stair up, along the fore hall's starboard wall, climbing forward
 STAIR = (6.25, FW, 2.0, -1.75)    # x0, x1, its foot, its top
 kit.stairs("up", ((STAIR[0] + STAIR[1]) / 2, 0.0, STAIR[2]), 180.0, STAIR[1] - STAIR[0])
 kit.well("stair", STAIR[0], STAIR[1], STAIR[3], STAIR[2], 1)
 
-# =========================================================================================================================
 # Deck 1
-# =========================================================================================================================
 lit_upper = room("upper_hall", -1.0, FW, -6.0, 3.25, floor=D)
 lit.append(room("bridge", -3.5, 3.5, -12.0, -6.25, floor=D))
 door("bridge", -0.7, 0.7, -6.25, -6.0, floor=D)
 kit.railing([(STAIR[0] - 0.05, STAIR[3] + 0.05), (STAIR[0] - 0.05, STAIR[2] + 0.05), (FW - 0.05, STAIR[2] + 0.05)], pal, y=D)
 
-# =========================================================================================================================
-# Windows (lined to her skin: atlas_hull.py)
-# =========================================================================================================================
+# Windows
 window("bridge_f", -3.0, 3.0, -12.25, -12.0, D + 0.9, D + 2.2)
 kit.window_lining_z(-12.25, -12.34, -3.0, 3.0, D + 0.9, D + 2.2, pal)
 window("bunks", -FW - 0.25, -FW, -10.0, -7.0, 1.2, 1.8)
@@ -83,9 +64,7 @@ kit.window_lining(-FW - 0.25, -9.05, -10.0, -7.0, 1.2, 1.8, pal)
 
 kit.legs([(-6.5, -9.0), (6.5, -9.0), (-9.0, 26.0), (9.0, 26.0)])
 
-# =========================================================================================================================
-# The bridge: the helm across its front under the windows, two seats, the chart table behind them
-# =========================================================================================================================
+# The bridge
 with kit.raised(D):
     kit.helm(2.3, -11.95, -11.2, pal)
     for x in (-0.9, 0.9):
@@ -93,26 +72,20 @@ with kit.raised(D):
     kit.nav_table(0.0, -8.4, 180.0, pal)
 s.socket("anchor_cockpit", (0.0, D, -7.3))
 
-# =========================================================================================================================
-# The meeting room: the screens on its forward wall, the table down its middle, the contract terminal to port
-# =========================================================================================================================
+# The meeting room
 MID = (-2.5 + 4.25) / 2
-for i, x in enumerate((MID - 1.3, MID + 1.3)):  # (each 2.4 wide: ShipMap kScreenWidth)
+for i, x in enumerate((MID - 1.3, MID + 1.3)):  # Each 2.4 wide
     s.socket("briefing_screen_%d" % i, (x, 1.6, -11.95), 0.0)
 kit.meeting_table(MID, -8.6, pal)
 kit.contract_terminal(-2.5, -1.9, -9.4, -7.8, -90.0, pal)
 s.socket("anchor_briefing", (MID, 0.0, -5.0))
 kit.briefing_spots(MID - 1.5, -6.4, dx=1.0, dz=0.8)
 
-# =========================================================================================================================
-# The fore hall, kept clear: the ramp's hole (its rails rise out of the floor as it opens: WayIn), its control at the hinge
-# =========================================================================================================================
-OUTSIDE = ((-7.7, -1.15, 1.2), 90.0)  # atlas_hull.py's post under her port side by the ramp, facing out
+# The fore hall, kept clear
+OUTSIDE = ((-7.7, -1.15, 1.2), 90.0)
 kit.hatch_controls(kit.control_stand(-2.15, 0.75, 0.0, pal), 0.0, OUTSIDE[0], OUTSIDE[1])
 
-# =========================================================================================================================
 # The loadout room, off the hall to starboard
-# =========================================================================================================================
 kit.loadout_room((FW - 0.55, FW, -7.6, -5.9), "x0", suit=(FW, -9.2, 90.0), locker=(4.96, -9.6, 90.0),
                  ammo=[(5.5, -11.7, 180.0), (6.25, -11.7, 180.0)], pal=pal)
 with fit.at(4.5, -7.2, 90.0):
@@ -120,9 +93,7 @@ with fit.at(4.5, -7.2, 90.0):
 
 s.socket("anchor_engines", (0.0, 1.3, 40.0))
 
-# =========================================================================================================================
-# Lived in: the bunk room, the mess in the upper hall, the bridge's racks, the engine room and the hall before it, the slots
-# =========================================================================================================================
+# Lived in: the bunk room, the mess in the upper hall, the bridge's racks
 for x, flip in ((-6.9, False), (-3.85, True)):
     with fit.at(x, -12.0, 180.0):
         fit.bunks(pal, flip=flip)
@@ -161,7 +132,6 @@ fit.engine_room([r for r in lit if r["z1"] == 30.0][0], pal, 4.4)
 for n, r in enumerate(slots):
     fit.slot(n + 1, r, -1 if n < 4 else 1, pal)
 
-# --- Lamps ----------------------------------------------------------------------------------------------------------------------
 for r in lit + slots:
     kit.lamps(r)
 for r in (hall, lit_upper):

@@ -15,18 +15,16 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr float kHalfShaft = FacilityLayout::kCell * 0.5f - FacilitySpec::kHalfWall; // the shaft inside its walls, half across
 constexpr float kCarHalf = FacilitySpec::kLiftCarWidth * 0.5f;
-// The car's front: up to a few centimetres short of the shaft's wall, so stepping in is stepping over a hand's width.
+// The car's front
 constexpr float kCarFront = kHalfShaft - 0.03f;
 constexpr float kCarTop = FacilitySpec::kLiftCarHeight;
 constexpr float kWall = 0.05f;
 constexpr float kHalfDoor = FacilitySpec::kLiftDoorWidth * 0.5f;
-// Each stop's doors: two leaves in the middle of the wall, sliding apart into it.
+// Each stop's doors
 constexpr float kLeaf = kHalfDoor + 0.02f;
 constexpr float kLeafThick = 0.05f;
 constexpr float kDoorLine = -FacilityLayout::kCell * 0.5f;
@@ -39,7 +37,7 @@ const Material kPanelMaterial = Material::Diffuse({0.08f, 0.08f, 0.09f}, 0.5f);
 const Material kLightMaterial = Material::Emissive({1.0f, 0.97f, 0.9f}, 2.5f);
 const Material kButtonMaterial = Material::Emissive({1.0f, 0.75f, 0.35f}, 1.2f);
 const Material kDisplayMaterial = Material::Emissive({1.0f, 0.55f, 0.12f}, 2.0f);
-// The glass of a floor display, dark round the lit figures on it, with a faint warm glow from behind.
+// The glass of a floor display, dark round the lit figures on it, with a faint warm glow from behind
 Material ScreenMaterial()
 {
     Material made = Material::Diffuse({0.02f, 0.02f, 0.025f}, 0.15f);
@@ -59,7 +57,6 @@ std::string BoxName(const glm::vec3& size)
 
 namespace LiftRules
 {
-
 Pressed Press(LiftState& state, int stop, bool powered)
 {
     const bool asked = std::find(state.queue.begin(), state.queue.end(), stop) != state.queue.end();
@@ -72,7 +69,6 @@ Pressed Press(LiftState& state, int stop, bool powered)
         state.queue.push_back(stop);
         return Pressed::Queued;
     }
-    // Where it is: its doors open, power or none, so that nobody is ever shut in it (or out of it).
     if (stop == state.at)
     {
         if (state.phase == LiftState::Phase::Shut || state.phase == LiftState::Phase::Closing)
@@ -87,7 +83,7 @@ Pressed Press(LiftState& state, int stop, bool powered)
         return Pressed::Nothing;
     }
     state.queue.push_back(stop);
-    // Stood open: it shuts soon, and goes.
+    // Stood open
     if (state.phase == LiftState::Phase::Open)
     {
         state.hold = std::min(state.hold, 1.0f);
@@ -98,7 +94,7 @@ Pressed Press(LiftState& state, int stop, bool powered)
 float TripSeconds(const FacilityMap::Lift& lift, int from, int to)
 {
     const float rise = std::abs(lift.stops[static_cast<size_t>(to)] - lift.stops[static_cast<size_t>(from)]);
-    // Eased in and out (CarHeight): half again as long as at its fastest the whole way, and a moment to start and stop.
+    // Eased in and out (CarHeight)
     return 0.6f + 1.5f * rise / kSpeed;
 }
 
@@ -148,7 +144,6 @@ Ticked Tick(LiftState& state, const FacilityMap::Lift& lift, float dt, bool auth
         }
         break;
     case LiftState::Phase::Shut:
-        // Off to the next stop asked for -- by the host alone, which tells everybody (Depart).
         while (authority && powered && !state.queue.empty())
         {
             const int next = state.queue.front();
@@ -251,8 +246,6 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             lift.carBodyLocal.push_back((lo + hi) * 0.5f);
         };
 
-        // The car: a chequer-plate floor, steel walls with a handrail round the back, a lit panel in its ceiling, and its front
-        // either side of the doorway and over it.
         const glm::vec3 floorLo{-kCarHalf, -FacilitySpec::kLiftCarFloor, -kCarFront};
         const glm::vec3 floorHi{kCarHalf, 0.0f, kCarHalf};
         lift.car.push_back(box(floorLo, floorHi, kCarFloorMaterial, "lift_car_floor", bottom));
@@ -271,7 +264,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             const glm::vec3 frontHi{side < 0.0f ? -kHalfDoor : kCarHalf - kWall, kCarTop, -kCarFront + kWall};
             lift.car.push_back(box(frontLo, frontHi, kCarWallMaterial, "lift_car_front", bottom));
             solid(frontLo, frontHi);
-            // A handrail along it, a couple of centimetres off it.
+            // A handrail along it, a couple of centimetres off it
             const float railIn = side * (kCarHalf - kWall - 0.02f);
             lift.car.push_back(box({std::min(railIn, railIn - side * 0.04f), 0.9f, -0.9f}, {std::max(railIn, railIn - side * 0.04f), 0.95f, 0.9f},
                                    kRailMaterial, "lift_car_rail", bottom));
@@ -279,13 +272,12 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
         lift.car.push_back(box({-kHalfDoor, FacilitySpec::kLiftDoorHeight, -kCarFront}, {kHalfDoor, kCarTop, -kCarFront + kWall}, kCarWallMaterial,
                                "lift_car_front", bottom));
         lift.car.push_back(box({-kCarHalf, kCarTop, -kCarFront}, {kCarHalf, kCarTop + 0.06f, kCarHalf}, kCarWallMaterial, "lift_car_roof", bottom));
-        // Its roof and the header over its doorway felt as well as seen: jumping in it, the head meets them.
+        // Its roof and the header over its doorway felt as well as seen
         solid({-kCarHalf, kCarTop, -kCarFront}, {kCarHalf, kCarTop + 0.06f, kCarHalf});
         solid({-kHalfDoor, FacilitySpec::kLiftDoorHeight, -kCarFront}, {kHalfDoor, kCarTop, -kCarFront + kWall});
         lift.car.push_back(box({-0.55f, kCarTop - 0.02f, -0.6f}, {0.55f, kCarTop, 0.4f}, kLightMaterial, "lift_car_light", bottom));
         lift.car.push_back(box({-0.9f, 0.9f, kCarHalf - kWall - 0.06f}, {0.9f, 0.95f, kCarHalf - kWall - 0.02f}, kRailMaterial, "lift_car_rail", bottom));
-        // Its buttons, on a panel on the wall by the doorway: one for each stop, the lowest at the bottom, and under them the one
-        // that opens its doors.
+        // Its buttons, on a panel on the wall by the doorway
         const float panelX = kCarHalf - kWall;
         const float panelZ = -kCarFront + kWall + 0.2f;
         const size_t stops = def.stops.size();
@@ -308,7 +300,6 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             lift.buttons.push_back(button);
         }
 
-        // At every stop, its doors, solid while shut, and the button that calls the car there.
         for (size_t s = 0; s < stops; ++s)
         {
             const float floor = def.stops[s];
@@ -333,8 +324,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             interactions.Register(interactable);
             lift.calls.push_back(entity);
         }
-        // Its displays: over each stop's doors on the landing, in the lit window of the indicator there (FacilityMap's LiftShaft), and
-        // over the car's own doorway inside it -- the floor it is at, and an arrow while it goes.
+        // Its displays
         for (size_t s = 0; s < stops; ++s)
         {
             const std::string label = StopLabel(def, static_cast<int>(s));
@@ -352,8 +342,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             arrow.position = At(lift, def.stops[s], {0.11f, indicator, landingFace});
             lift.landingArrows.push_back(scene.CreateMeshEntity("lift_display", arrow, m_up, kDisplayMaterial));
         }
-        // (Inside, on a display over the doorway, facing in: a dark housing on the face of the header, its glass set in it, and
-        // the figures lit on the glass.)
+        // Inside, on a display over the doorway, facing in
         const float header = (FacilitySpec::kLiftDoorHeight + kCarTop) * 0.5f;
         const float headerFace = -kCarFront + kWall;
         lift.car.push_back(box({-0.21f, header - 0.1f, headerFace}, {0.21f, header + 0.1f, headerFace + 0.03f}, kPanelMaterial, "lift_car_display",
@@ -458,7 +447,7 @@ void Lifts::Show(Scene& scene, PhysicsWorld& physics)
         {
             place(part, height, glm::vec3(0.0f));
         }
-        // Its displays: the stop it is at, or passing, and which way it is going.
+        // Its displays
         int shownStop = lift.state.at;
         if (lift.state.phase == LiftState::Phase::Moving)
         {
@@ -481,7 +470,7 @@ void Lifts::Show(Scene& scene, PhysicsWorld& physics)
             }
         };
         const MeshHandle label = lift.labels[static_cast<size_t>(shownStop)];
-        // (Without power its displays are blank and nothing on it is lit.)
+        // Without power its displays are blank and nothing on it is lit
         for (size_t s = 0; s < lift.landing.size(); ++s)
         {
             show(lift.landing[s], label, lift.powered);
@@ -520,12 +509,12 @@ void Lifts::Show(Scene& scene, PhysicsWorld& physics)
         {
             const bool here = static_cast<int>(s) == lift.state.at && lift.state.phase != LiftState::Phase::Moving;
             const float open = here ? lift.state.doors : 0.0f;
-            // Eased, into the wall either side.
+            // Eased, into the wall either side
             const float slide = (kLeaf - 0.04f) * open * open * (3.0f - 2.0f * open);
             const float floor = lift.def.stops[s];
             place(lift.doors[s].first, floor, {-slide, 0.0f, 0.0f});
             place(lift.doors[s].second, floor, {slide, 0.0f, 0.0f});
-            // Solid only shut: open or opening, the doorway is the way into the car.
+            // Solid only shut
             const bool solid = open <= 0.0f;
             BodyHandle& body = lift.shut[s];
             if (solid && !body.IsValid())
@@ -563,7 +552,7 @@ bool Lifts::InDoorway(size_t lift, int stop, const glm::vec3& feet) const
 {
     const Built& built = m_lifts[lift];
     const glm::vec3 local = glm::inverse(built.turn) * (feet - At(built, built.def.stops[static_cast<size_t>(stop)], glm::vec3(0.0f)));
-    // Across the doorway: its body over the line its doors shut on, from the landing or from the car.
+    // Across the doorway
     return std::abs(local.x) < kHalfDoor + 0.2f && local.z > kDoorLine - 0.5f && local.z < kDoorLine + 0.35f && std::abs(local.y) < 1.0f;
 }
 

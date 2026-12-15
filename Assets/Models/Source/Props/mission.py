@@ -1,10 +1,4 @@
-"""The things worked on a job (Game/Mission/MissionProps.cpp): each part of each device, named as the part is there and about the same
-point -- a lever about its pivot, a door about its hinge -- so what is drawn changes and how it works does not. Front towards -z.
-
-A part of kind "Own" is drawn in the material the game gives it (a lamp it lights, a board it swaps).
-
-  blender --background --factory-startup --python mission.py -- <mission.glb> <mission.blend> [preview.png [model ...]]
-"""
+"""The things worked on a job (Game/Mission/MissionProps.cpp)"""
 
 import math
 import os
@@ -22,7 +16,6 @@ ORANGE = (1.0, 0.5, 0.14)
 COPPER = (0.85, 0.5, 0.3)
 BRASS = (0.95, 0.78, 0.42)
 
-
 def screws(p, pts, axis="z", r=0.006, high=0.004):
     """Screw heads, each with its slot."""
     for x, y, z in pts:
@@ -30,14 +23,12 @@ def screws(p, pts, axis="z", r=0.006, high=0.004):
         if axis == "z":
             p.box("DarkPlastic", (x - r * 0.75, y - 0.0007, z - high / 2 - 0.0003), (x + r * 0.75, y + 0.0007, z), 0, roll=(x * 7000) % 180)
 
-
 def vents(p, kind, x0, x1, y0, step, n, z, tint=WHITE):
     """Slots pressed out of a sheet facing -z: each a little hood over the dark."""
     for i in range(n):
         y = y0 + i * step
         p.box("DarkPlastic", (x0, y - step * 0.28, z - 0.0006), (x1, y + step * 0.1, z + 0.001), 0)
         p.prism(kind, [(z, y + step * 0.32), (z - step * 0.4, y - step * 0.12), (z - step * 0.4 + 0.001, y - step * 0.14), (z, y + step * 0.12)], "x", x0 - 0.002, x1 + 0.002, 0, tint=tint)
-
 
 def open_box(p, kind, w, h, d, wall, tint=WHITE, bevel=0.003, lip=0.012):
     """A sheet-steel box open at its front (-z), about its middle, its front edges folded in."""
@@ -52,7 +43,6 @@ def open_box(p, kind, w, h, d, wall, tint=WHITE, bevel=0.003, lip=0.012):
             a, b = (y - lip, y) if s > 0 else (-y, -y + lip)
             p.box(kind, (-x, a, -z - 0.0005), (x, b, -z + 0.002), 0, tint=tint)
 
-
 def gland(p, at, r=0.014, tail=0.05, up=True):
     """A cable gland in a top or a foot, and the conduit into it."""
     x, y, z = at
@@ -60,7 +50,6 @@ def gland(p, at, r=0.014, tail=0.05, up=True):
     p.cyl("DarkPlastic", (x, y + s * 0.006, z), r * 1.35, 0.012, seg=6)
     p.cyl("DarkPlastic", (x, y + s * 0.017, z), r * 1.1, 0.014, seg=14, bevel=0.003)
     p.cyl("DarkSteel", (x, y + s * (0.024 + tail / 2), z), r * 0.8, tail, seg=12)
-
 
 def lens(name, r, axis="z", high=0.01, square=False, seed=1):
     """A lamp's lens in its ring; the lens is the game's to light."""
@@ -73,8 +62,7 @@ def lens(name, r, axis="z", high=0.01, square=False, seed=1):
         p.lathe("Steel", [(r * 0.84, -high * 0.45), (r * 1.18, -high * 0.45), (r * 1.14, high * 0.2), (r, high * 0.5), (r * 0.84, high * 0.35)], seg=18)
     return p
 
-
-# ---- the breaker board ----
+# The breaker board
 def board():
     w, h, d = 0.6, 0.8, 0.14
     a = Prop("mission_board", 1)
@@ -84,7 +72,7 @@ def board():
     for x in (-0.24, 0.24):
         for y in (-0.36, 0.36):
             a.bolt("Steel", (x, y, d / 2 - 0.013), "z", 0.009, 0.006)
-    for s in (-1, 1):  # (its hinges' fixed halves)
+    for s in (-1, 1):  # Its hinges' fixed halves
         a.cyl("Steel", (w / 2 + 0.002, s * 0.28, -d / 2 - 0.004), 0.008, 0.07, seg=10, bevel=0.002)
     b = Prop("mission_board_main", 2)
     b.box("DarkPlastic", (-0.06, -0.075, -0.012), (0.06, 0.075, 0.02), 0.005, 2)
@@ -107,7 +95,7 @@ def board():
         e.box("DarkPlastic", (-0.006, s * 0.051 - 0.0008, -0.0111), (0.006, s * 0.051 + 0.0008, -0.0103), 0)
     f = Prop("mission_board_breaker_lever", 5)
     f.prism("DarkPlastic", [(-0.009, -0.006), (-0.006, 0.037), (0.005, 0.039), (0.009, -0.006)], "x", -0.0105, 0.0105, 0.002, 2)
-    # The door: its edge folded, a warning plate, a swing handle with its lock, louvres low down; inside, a pocket for the drawings.
+    # The door: its edge folded, a warning plate, a swing handle with its lock
     g = Prop("mission_board_door", 6)
     g.box("Enamel", (-w, -h / 2, -0.008), (0, h / 2, 0.0), 0.003, tint=PANEL)
     for lo, hi in (((-w, -h / 2), (-w + 0.012, h / 2)), ((-0.012, -h / 2), (0, h / 2)), ((-w, -h / 2), (0, -h / 2 + 0.012)), ((-w, h / 2 - 0.012), (0, h / 2))):
@@ -125,25 +113,24 @@ def board():
         g.cyl("Steel", (0.002, s * 0.28 + 0.06, 0.0), 0.0075, 0.05, seg=10, bevel=0.002)
     return [a, b, c, lens("mission_board_lamp", 0.013), e, f, lens("mission_board_led", 0.0065, high=0.006), g]
 
-
-# ---- the terminal ----
+# The terminal
 def terminal():
     w, h, d = 0.56, 0.42, 0.36
     f = -d / 2
     p = Prop("mission_terminal", 20)
     shell = (0.34, 0.36, 0.36)
     dark = (0.5, 0.52, 0.52)
-    # Its case: deep behind the screen, narrowing to the back; a bezel round the screen standing proud; feet; ribs on its sides.
+    # Its case: deep behind the screen, narrowing to the back
     p.prism("Plastic", [(f + 0.012, -h / 2 + 0.012), (f + 0.012, h / 2 - 0.004), (0.02, h / 2), (d / 2, h / 2 - 0.06), (d / 2, -h / 2 + 0.03), (0.1, -h / 2 + 0.012)], "x", -w / 2 + 0.006, w / 2 - 0.006,
             0.012, 3, tint=shell)
     sw, sh, sy = 0.22, 0.13, 0.045
     for lo, hi in (((-w / 2, sy + sh), (w / 2, h / 2)), ((-w / 2, -h / 2 + 0.008), (w / 2, sy - sh)), ((-w / 2, -h / 2 + 0.008), (-sw, h / 2)), ((sw, -h / 2 + 0.008), (w / 2, h / 2))):
         p.box("Plastic", (lo[0], lo[1], f), (hi[0], hi[1], f + 0.03), 0.006, 2, tint=dark)
-    # (The bezel's slope down to the glass.)
+    # The bezel's slope down to the glass
     for s in (-1, 1):
         p.prism("DarkPlastic", [(f - 0.014, sy + s * (sh + 0.014)), (f + 0.004, sy + s * (sh + 0.022)), (f + 0.004, sy + s * sh), (f - 0.0025, sy + s * sh)], "x", -sw - 0.02, sw + 0.02, 0.002, 2)
         p.prism("DarkPlastic", [(s * (sw + 0.016), f - 0.014), (s * (sw + 0.024), f + 0.004), (s * sw, f + 0.004), (s * sw, f - 0.0025)], "y", sy - sh - 0.018, sy + sh + 0.018, 0.002, 2)
-    # (The strip under it: a steel fascia, screwed on -- a station's switches go here -- with a drive slot and a socket at its ends.)
+    # The strip under it
     p.box("Enamel", (-0.255, -0.2, f - 0.0015), (0.255, -0.108, f + 0.002), 0.001, tint=(0.75, 0.77, 0.78))
     screws(p, [(sx * 0.245, y, f - 0.003) for sx in (-1, 1) for y in (-0.192, -0.116)], r=0.0045, high=0.003)
     p.box("DarkPlastic", (-0.235, -0.16, f - 0.003), (-0.205, -0.146, f), 0.001)
@@ -158,7 +145,7 @@ def terminal():
     for k in range(9):
         p.box("DarkPlastic", (-0.2 + k * 0.05 - 0.016, 0.02, d / 2 - 0.003), (-0.2 + k * 0.05 + 0.016, 0.1, d / 2 + 0.0015), 0)
     p.tube("DarkPlastic", [(0.12, -0.1, d / 2 - 0.01), (0.12, -0.1, d / 2 + 0.025), (0.12, -h / 2 + 0.008, d / 2 + 0.03), (0.2, -h / 2 + 0.008, d / 2 + 0.03)], 0.006, 8, bend=0.02)
-    # A station's switches.
+    # A station's switches
     q = Prop("mission_console_plate", 21)
     q.box("Steel", (-0.035, -0.025, -0.002), (0.035, 0.025, 0.004), 0.0015)
     q.lathe("DarkSteel", [(0.006, -0.0095), (0.009, -0.0095), (0.012, -0.004), (0.012, -0.001), (0.0, -0.001)], axis="z", seg=14)
@@ -167,11 +154,10 @@ def terminal():
     r.lathe("Steel", [(0.0, -0.004), (0.0045, -0.004), (0.0045, 0.02), (0.008, 0.032), (0.0085, 0.037), (0.006, 0.041), (0.0, 0.042)], seg=12)
     return [p, q, r]
 
-
 def station():
     w, h, d = 1.1, 0.9, 0.7
     p = Prop("mission_station", 23)
-    # A rugged steel case stood on end: corrugated sides, corner castings, latches along its lid's seam, carrying handles.
+    # A rugged steel case stood on end
     p.box("Enamel", (-w / 2 + 0.01, -h / 2 + 0.03, -d / 2 + 0.01), (w / 2 - 0.01, h / 2 - 0.004, d / 2 - 0.01), 0.015, 2, tint=OLIVE)
     for k in range(6):
         x = -0.4 + k * 0.16
@@ -189,7 +175,6 @@ def station():
     q.box("DarkPlastic", (-w / 2 - 0.002, -0.008, -d / 2 - 0.002), (w / 2 + 0.002, 0.008, d / 2 + 0.002), 0.003)
     return [p, q]
 
-
 def keypad():
     p = Prop("mission_keypad", 30)
     p.prism("Plastic", [(-0.1, -0.02), (-0.1, 0.014), (-0.094, 0.02), (0.094, 0.02), (0.1, 0.014), (0.1, -0.02)], "x", -0.08, 0.08, 0.004, 2, tint=(0.3, 0.32, 0.33))
@@ -199,10 +184,9 @@ def keypad():
             p.cyl("Steel", (x, 0.0212, z), 0.0032, 0.002, seg=8)
     p.tube("DarkPlastic", [(0.05, 0.0, 0.097), (0.05, 0.0, 0.13), (0.09, -0.012, 0.15)], 0.004, 8, bend=0.012)
     q = Prop("mission_keypad_key", 31)
-    # (Its colour the game's: clear red, enter green.)
+    # Its colour the game's
     q.prism("Own", [(-0.015, -0.006), (-0.0125, 0.006), (0.0125, 0.006), (0.015, -0.006)], "x", -0.0155, 0.0155, 0.0028, 2)
     return [p, q, lens("mission_keypad_lamp", 0.008, "y", 0.007)]
-
 
 def note_lamp():
     p = Prop("mission_note_lamp", 32)
@@ -216,8 +200,7 @@ def note_lamp():
     q.lathe("Own", [(0.0, -0.012), (0.02, -0.008), (0.03, 0.006), (0.028, 0.02), (0.014, 0.036), (0.0, 0.038)], seg=16)
     return [p, q]
 
-
-# ---- a faulted terminal's supply box ----
+# A faulted terminal's supply box
 def fusebox():
     w, h, d = 0.36, 0.52, 0.1
     blue = (0.5, 0.58, 0.68)
@@ -231,7 +214,7 @@ def fusebox():
         gland(a, (x, h / 2, 0.005), 0.012, 0.07)
     for x in (-0.15, 0.15):
         a.bolt("Steel", (x, 0.2, d / 2 - 0.011), "z", 0.007, 0.005)
-    # (Its wiring, in looms from the holders' feet to the isolator.)
+    # Its wiring, in looms from the holders' feet to the isolator
     for k, t in enumerate((RED, BLUE, BLACK, YELLOW)):
         x = (1.5 - k) * 0.066
         a.tube("Plastic", [(x, -0.02, 0.03), (x, -0.06, 0.034), (x * 0.5 - 0.06, -0.09, 0.036), (x * 0.3 - 0.09, -0.13, 0.034)], 0.0032, 6, bend=0.02, tint=t)
@@ -245,7 +228,7 @@ def fusebox():
         c.box("Plastic", (-0.025, s * 0.044 - 0.011, -0.013), (0.025, s * 0.044 + 0.011, 0.004), 0.003, 2, tint=CREAM)
         c.box("Steel", (-0.008, s * 0.03 - 0.006, -0.01), (0.008, s * 0.03 + 0.006, 0.002), 0.001, tint=COPPER)
         c.cyl("Steel", (0, s * 0.047, -0.014), 0.006, 0.003, "z", 10)
-    # The carrier: a black clip with its fuse through it, its pull at its top.
+    # The carrier
     e = Prop("mission_fusebox_carrier", 43)
     e.box("DarkPlastic", (-0.021, 0.0, -0.012), (0.021, 0.09, -0.005), 0.003, 2)
     for s in (0.014, 0.076):
@@ -263,7 +246,7 @@ def fusebox():
     g.lathe("Plastic", [(0.0, -0.016), (0.017, -0.016), (0.02, -0.012), (0.021, 0.0), (0.0, 0.0)], axis="z", seg=20, tint=RED)
     g.prism("Plastic", [(-0.008, -0.033), (0.008, -0.033), (0.0095, -0.01), (0.008, 0.028), (0.0, 0.036), (-0.008, 0.028), (-0.0095, -0.01)], "z", -0.032, -0.01, 0.004, 2, tint=RED)
     g.box("Plastic", (-0.0015, 0.012, -0.0325), (0.0015, 0.032, -0.0315), 0)
-    # The cover, about its hinge: its edge turned in, its maker's plate, a window of louvres.
+    # The cover, about its hinge
     i = Prop("mission_fusebox_cover", 46)
     cw = 0.35
     i.box("Enamel", (-cw, -cover_h / 2, -0.006), (0, cover_h / 2, -0.001), 0.003, tint=blue)
@@ -285,8 +268,7 @@ def fusebox():
     k.box("DarkPlastic", (-0.0055, -0.0008, -0.0034), (0.0055, 0.0008, -0.002), 0, roll=35)
     return [a, b, c, e, f, g, i, j, k]
 
-
-# ---- a feeder pillar ----
+# A feeder pillar
 def cabinet():
     w, h, d, plinth = 0.8, 1.25, 0.38, 0.15
     green = (0.36, 0.52, 0.42)
@@ -296,14 +278,14 @@ def cabinet():
     b = Prop("mission_cabinet", 51)
     with b.at((0, mid, 0)):
         open_box(b, "Steel", w, h, d, 0.012, green, lip=0.02)
-    # (Its roof: folded, falling a little to the front, over a gap that lets the air through.)
+    # Its roof: folded, falling a little to the front
     top = plinth + h
     b.prism("Enamel", [(-d / 2 - 0.045, top - 0.012), (-d / 2 - 0.045, top + 0.012), (0.0, top + 0.05), (d / 2 + 0.02, top + 0.04), (d / 2 + 0.02, top - 0.012)], "x", -w / 2 - 0.025, w / 2 + 0.025, 0.006, 2, tint=green)
     for s in (-1, 1):
         with b.at((s * (w / 2 - 0.002), mid + 0.2, 0), yaw=-90 * s):
             vents(b, "Steel", -0.12, 0.12, 0.0, 0.028, 8, -0.004, green)
         b.tube("Steel", [(s * 0.25, top + 0.045, 0), (s * 0.25, top + 0.085, 0), (s * 0.25 + 0.03, top + 0.085, 0), (s * 0.25 + 0.03, top + 0.045, 0)], 0.007, 8, bend=0.015)
-    # (Busbars and the cables up out of the ground, behind its panel's foot.)
+    # Busbars and the cables up out of the ground, behind its panel's foot
     for k, t in enumerate((RED, BLACK, YELLOW)):
         b.tube("Plastic", [(-0.2 + k * 0.2, plinth, 0.02), (-0.2 + k * 0.2, plinth + 0.16, 0.04), (-0.2 + k * 0.2, plinth + 0.3, 0.12)], 0.016, 8, bend=0.06, tint=t)
     c = Prop("mission_cabinet_panel", 52)
@@ -312,7 +294,7 @@ def cabinet():
     for x in (-pw / 2 + 0.02, pw / 2 - 0.02):
         for y in (-ph / 2 + 0.25, 0.0, ph / 2 - 0.03):
             screws(c, [(x, y, -0.007)], r=0.007, high=0.004)
-    # (Meters over the switches, a row of fuses under them.)
+    # Meters over the switches, a row of fuses under them
     for x in (-0.25, 0.25):
         c.lathe("DarkPlastic", [(0.0, -0.004), (0.048, -0.004), (0.052, -0.014), (0.06, -0.014), (0.062, -0.004)], (x, 0.36, 0), "z", 24)
         c.cyl("Paper", (x, 0.36, -0.006), 0.049, 0.004, "z", 22)
@@ -366,8 +348,7 @@ def cabinet():
     out.append(j)
     return out
 
-
-# ---- a signal's transmitter, in its field case ----
+# A signal's transmitter, in its field case
 def transmitter():
     w, d = 0.7, 0.5
     top, bottom = 0.115, -0.225
@@ -395,7 +376,7 @@ def transmitter():
     c.lathe("Steel", [(0.0, -0.006), (0.008, -0.006), (0.0065, 0.045), (0.0, 0.045)], seg=12)
     c.lathe("Own", [(0.0, 0.036), (0.01, 0.036), (0.015, 0.05), (0.016, 0.064), (0.012, 0.075), (0.0, 0.078)], seg=16)
     e = lens("mission_transmitter_led", 0.01, "y", 0.008)
-    # The lid, about its back edge: domed, ribbed as the case is, its latches hanging down its front; its seal inside it.
+    # The lid, about its back edge
     f = Prop("mission_transmitter_lid", 63)
     lh = 0.11
     f.box("Plastic", (-w / 2, 0.004, -d), (w / 2, lh, 0), 0.024, 3, tint=OLIVE)
@@ -426,8 +407,7 @@ def transmitter():
     j.cyl("DarkSteel", (0, 0.03, 0), 0.017, 0.008, seg=16, bevel=0.002)
     return [a, b, c, e, f, g, i, j]
 
-
-# ---- a survey's markers ----
+# A survey's markers
 def survey():
     out = []
     p = Prop("survey_pin", 70)
@@ -445,7 +425,7 @@ def survey():
     mid = (lo + hi) / 2
     a.box("Paint", (-0.0165, -0.4, -0.0165), (0.0165, hi - mid, 0.0165), 0.004, 2, tint=ORANGE)
     a.lathe("Steel", [(0.0, lo - mid), (0.004, lo - mid + 0.02), (0.02, lo - mid + 0.21), (0.02, lo - mid + 0.25), (0.0, lo - mid + 0.25)], seg=10)
-    for k in range(5):  # (white bands up it, a staff's)
+    for k in range(5):  # White bands up it, a staff's
         y = -0.15 + k * 0.16
         a.box("Paint", (-0.0168, y, -0.0168), (0.0168, y + 0.05, 0.0168), 0.004, 2, tint=(1.25, 2.2, 8.0))
     b = Prop("survey_collar", 73)
@@ -492,12 +472,11 @@ def survey():
     out += [a, b, c, lens("survey_lamp", 0.015), e, f, g, i, j, k, m]
     return out
 
-
 def crate():
     p = Prop("survey_crate", 90)
     w, h, d, t = 0.64, 0.3, 1.38, 0.025
     ply = (0.75, 0.72, 0.62)
-    # A transport crate: plywood sides in an aluminium frame, foam inside it, two straps over.
+    # A transport crate
     p.box("Wood", (-w / 2 + 0.004, -h / 2, -d / 2 + 0.004), (w / 2 - 0.004, -h / 2 + t, d / 2 - 0.004), 0.002, tint=ply)
     for s in (-1, 1):
         p.box("Wood", (s * (w / 2 - t / 2 - 0.002) - t / 2 + 0.004, -h / 2 + 0.01, -d / 2 + 0.01), (s * (w / 2 - t / 2 - 0.002) + t / 2 - 0.002, h / 2 - 0.008, d / 2 - 0.01), 0.002, tint=ply)
@@ -510,11 +489,11 @@ def crate():
             p.box("Steel", (s * (w / 2 - 0.016), -h / 2, z * (d / 2 - 0.016)), (s * (w / 2 + 0.004), h / 2, z * (d / 2 + 0.004)), 0.004)
             p.box("DarkSteel", (s * (w / 2 + 0.001) - 0.004, -h / 2, z * 0.414 - 0.025), (s * (w / 2 + 0.001) + 0.004, h / 2 - 0.01, z * 0.414 + 0.025), 0.001)
     p.box("DarkPlastic", (-w / 2 + t, -h / 2 + t, -d / 2 + t), (w / 2 - t, -h / 2 + t + 0.012, d / 2 - t), 0)
-    # Its two straps let go, hanging down its front, their buckles on the ends.
+    # Its two straps let go, hanging down its front
     for z in (-0.414, 0.414):
         p.tube("Fabric", [(-w / 2 + 0.03, h / 2 - 0.02, z), (-w / 2 - 0.004, h / 2 + 0.008, z), (-w / 2 - 0.012, h / 2 - 0.03, z), (-w / 2 - 0.013, -0.07, z + 0.006)], 0.008, 6, tint=(2.0, 1.2, 0.3), bend=0.01)
         p.box("Steel", (-w / 2 - 0.02, -0.1, z - 0.018), (-w / 2 - 0.006, -0.055, z + 0.03), 0.003)
-    # What long things lie in: foam bearers across it with a notch for each, and battens for a second row over them.
+    # What long things lie in
     bed = -h / 2 + t + 0.012
     out = [p]
     for name, rows in (("survey_battens", 1), ("survey_battens_both", 2)):
@@ -534,19 +513,18 @@ def crate():
         out.append(q)
     return out
 
-
-# ---- a server rack's drive bay ----
+# A server rack's drive bay
 def rack():
     w, h, d = 0.48, 0.18, 0.16
     a = Prop("rack_bay", 100)
     open_box(a, "DarkSteel", w, h, d, 0.006, lip=0)
-    for s in (-1, 1):  # (its ears, its thumbscrews, the sled's runners)
+    for s in (-1, 1):  # Its ears, its thumbscrews, the sled's runners
         a.box("DarkSteel", (s * w / 2 - (0.0 if s > 0 else 0.016), -h / 2, -d / 2 - 0.002), (s * w / 2 + (0.016 if s > 0 else 0.0), h / 2, -d / 2 + 0.002), 0.001)
         a.cyl("Steel", (s * (w / 2 + 0.008), 0.06, -d / 2 - 0.007), 0.006, 0.01, "z", 12, bevel=0.001)
         a.cyl("Steel", (s * (w / 2 + 0.008), -0.06, -d / 2 - 0.007), 0.006, 0.01, "z", 12, bevel=0.001)
     for x in (-0.206, 0.006):
         a.box("Steel", (x - 0.003, -h / 2 + 0.006, -d / 2 + 0.006), (x + 0.003, 0.03, d / 2 - 0.01), 0.001)
-    # (Right of the sled: the controller's face, its vents and its socket's plate.)
+    # Right of the sled
     a.box("DarkPlastic", (0.016, -h / 2 + 0.008, -0.07), (w / 2 - 0.01, h / 2 - 0.008, 0.06), 0.002)
     a.box("Enamel", (0.03, -h / 2 + 0.02, -0.0725), (w / 2 - 0.02, h / 2 - 0.02, -0.0695), 0.001, tint=(0.5, 0.52, 0.54))
     for k in range(9):
@@ -582,7 +560,7 @@ def rack():
     f.box("Own", (-0.03, -0.0175, -0.004), (0.03, 0.0175, 0.006), 0.003, 2)
     f.box("DarkPlastic", (-0.021, -0.0095, -0.0048), (0.021, 0.0095, 0.0), 0.002)
     f.box("Steel", (-0.016, -0.002, -0.0052), (0.016, 0.002, -0.002), 0, tint=BRASS)
-    # The copy unit: a case like a camera's, its reader on top, its vents, its handle.
+    # The copy unit
     g = Prop("rack_unit", 105)
     uw, uh, ud = 0.45, 0.3, 0.32
     g.box("Plastic", (-uw / 2, -uh / 2 + 0.012, -ud / 2), (uw / 2, uh / 2 - 0.006, ud / 2), 0.02, 3, tint=OLIVE)
@@ -596,12 +574,11 @@ def rack():
     vents(g, "Plastic", -0.13, 0.13, -0.08, 0.018, 6, -ud / 2, OLIVE)
     return [a, b, c, e, lens("rack_led", 0.008, high=0.006), f, g, lens("rack_unit_led", 0.011, "y", 0.008)]
 
-
-# ---- a plant's chain ----
+# A plant's chain
 def plant():
     w, h, d = 0.5, 0.36, 0.22
     out = []
-    # The filler's tank: welded, banded to the wall, a sight glass down its front, its drain.
+    # The filler's tank
     a = Prop("plant_tank", 110)
     red = (0.75, 0.2, 0.12)
     a.box("Plastic", (-w / 2, -h / 2, -d / 2), (w / 2, h / 2, d / 2 - 0.012), 0.035, 4, tint=red)
@@ -627,7 +604,6 @@ def plant():
     c.box("Steel", (-0.012, 0.002, -0.016), (0.012, 0.012, 0.006), 0.003)
     c.cyl("Steel", (0, 0.004, 0.0), 0.006, 0.034, "x", 10)
     out += [a, b, c]
-    # The pump: a cast body, its cylinder, its pipes in and out with their unions, on a bracket plate.
     pw, ph, pd = 0.22, 0.42, 0.16
     e = Prop("plant_pump", 113)
     cast = (0.35, 0.5, 0.62)
@@ -636,7 +612,7 @@ def plant():
     for k in range(6):
         an = 2 * math.pi * k / 6 + 0.3
         e.bolt("Steel", (0.062 * math.cos(an), 0.144, 0.005 + 0.062 * math.sin(an)), "y", 0.007, 0.008)
-    e.cyl("Plastic", (0, -0.08, -0.052), 0.074, 0.05, "z", 26, bevel=0.006, tint=cast)  # (the face its gauge is on)
+    e.cyl("Plastic", (0, -0.08, -0.052), 0.074, 0.05, "z", 26, bevel=0.006, tint=cast)  # The face its gauge is on
     for s, y in ((-1, -0.14), (1, 0.06)):
         e.tube("Steel", [(0.0, y, 0.005), (s * 0.12, y, 0.005), (s * 0.12, y + s * 0.2, 0.02)], 0.015, 12, bend=0.04)
         e.cyl("Steel", (s * 0.082, y, 0.005), 0.024, 0.024, "x", 6, tint=BRASS)
@@ -667,7 +643,7 @@ def plant():
     i.cyl("DarkSteel", (0, 0, -0.2), 0.0105, 0.36, "z", 14)
     i.lathe("Plastic", [(0.0, -0.47), (0.016, -0.468), (0.0195, -0.455), (0.017, -0.43), (0.0185, -0.405), (0.017, -0.38), (0.019, -0.362), (0.015, -0.355), (0.0, -0.355)], axis="z", seg=16, tint=RED)
     out += [e, f, g, i]
-    # The manifold: a header along the wall on saddles, a branch up and a branch down at each valve.
+    # The manifold
     j = Prop("plant_manifold", 117)
     mw = 0.9
     j.cyl("Steel", (0, -0.05, 0.02), 0.034, mw - 0.08, "x", 22)
@@ -699,7 +675,7 @@ def plant():
     m.cyl("Steel", (0, 0, -0.012), 0.007, 0.006, "z", 6)
     m.box("Paper", (-0.002, 0.044, -0.0095), (0.002, 0.066, -0.0082), 0)
     out += [j, k, m]
-    # A station's scrubber: its cabinet, the collar in it, its cartridge, its door.
+    # A station's scrubber
     s_ = Prop("plant_scrubber", 120)
     open_box(s_, "Steel", w, h, d, 0.01, PANEL, lip=0.012)
     s_.cyl("DarkSteel", (-0.17, 0.04, 0.05), 0.035, 0.22, seg=18, bevel=0.005)
@@ -735,12 +711,11 @@ def plant():
     out += [s_, t, v_, lens("plant_fuel_lamp", 0.019, high=0.014)]
     return out
 
-
-# ---- a beacon ----
+# A beacon
 def beacon():
     high = 3.2
     a = Prop("beacon_mast", 130)
-    # A lattice mast, three-legged, on a foot plate pegged down.
+    # A lattice mast, three-legged, on a foot plate pegged down
     r0 = 0.05
     legs = [(r0 * math.cos(math.radians(90 + k * 120)), r0 * math.sin(math.radians(90 + k * 120))) for k in range(3)]
     for x, z in legs:
@@ -760,7 +735,6 @@ def beacon():
     for y in (-0.4, high / 2 - 0.4):
         a.cyl("Steel", (0, y, 0), 0.068, 0.016, seg=18, bevel=0.002)
     a.cyl("DarkSteel", (0, high / 2 + 0.03, 0), 0.035, 0.1, seg=16, bevel=0.005)
-    # The dish: a true one, its back ribbed, its feed held out on three struts.
     b = Prop("beacon_dish", 131)
     R, deep = 0.5, 0.13
     prof = [(R * k / 9, 0.03 - deep * (k / 9) ** 2) for k in range(10)]
@@ -796,7 +770,7 @@ def beacon():
     for s in (-1, 1):
         f.box("DarkSteel", (s * 0.06 - 0.008, -0.12, 0.004), (s * 0.06 + 0.008, 0.06, 0.012), 0.002)
         f.box("Steel", (s * 0.136 - 0.006, -0.075, -0.0075), (s * 0.136 + 0.006, 0.075, -0.0035), 0.001)
-    # (About its own axis, its face the -y end.)
+    # About its own axis, its face the -y end
     g = Prop("beacon_knob", 135)
     g.lathe("DarkPlastic", [(0.0, -0.016), (0.022, -0.016), (0.026, -0.012), (0.028, 0.008), (0.033, 0.012), (0.033, 0.015), (0.0, 0.015)], seg=32, ripple=lambda a_, y: 1.0 + (0.035 * math.cos(a_ * 16) if y < 0.01 else 0.0))
     g.box("Paper", (-0.0016, -0.0168, -0.024), (0.0016, -0.0155, -0.006), 0)
@@ -807,8 +781,7 @@ def beacon():
     j.lathe("Plastic", [(0.0, -0.052), (0.007, -0.05), (0.009, -0.042), (0.005, -0.02), (0.0045, 0.0), (0.0, 0.0)], axis="z", seg=14, tint=RED)
     return [a, b, c, e, f, g, i, j, lens("beacon_lamp", 0.014)]
 
-
-# ---- the core drill ----
+# The core drill
 def drill():
     yellow = (1.0, 0.62, 0.16)
     a = Prop("drill_base", 140)
@@ -819,7 +792,7 @@ def drill():
         for z in (-0.18, 0.18):
             a.cyl("Steel", (x, 0.004, z), 0.014, 0.03, seg=6)
             a.cyl("Steel", (x, 0.024, z), 0.007, 0.03, seg=10)
-    # (The cores' rack on its left: a tray with three sockets and a rail round them.)
+    # The cores' rack on its left
     a.box("DarkPlastic", (-0.245, -0.004, -0.14), (-0.175, 0.04, 0.14), 0.005, 2)
     a.tube("Steel", [(-0.24, 0.03, -0.135), (-0.24, 0.17, -0.135), (-0.24, 0.17, 0.135), (-0.24, 0.03, 0.135)], 0.005, 8, bend=0.02)
     b = Prop("drill_leg", 141)
@@ -830,7 +803,7 @@ def drill():
     c = Prop("drill_column", 142)
     hh = 0.55
     c.prism("Steel", [(-0.034, -0.034), (-0.012, -0.034), (-0.012, -0.026), (0.012, -0.026), (0.012, -0.034), (0.034, -0.034), (0.034, 0.034), (-0.034, 0.034)], "y", -hh, hh, 0.002)
-    for k in range(44):  # (the rack its carriage climbs)
+    for k in range(44):  # The rack its carriage climbs
         y = -hh + 0.03 + k * 0.0235
         c.box("DarkSteel", (-0.011, y, -0.034), (0.011, y + 0.012, -0.024), 0)
     c.box("DarkPlastic", (-0.038, hh - 0.006, -0.038), (0.038, hh + 0.012, 0.038), 0.005, 2)
@@ -861,7 +834,7 @@ def drill():
     i.box("Paper", (-0.03, -0.02, -0.0795), (0.03, 0.02, -0.074), 0.001, tint=yellow)
     j = Prop("drill_barrel", 147)
     j.lathe("Steel", [(0.0, 0.3), (0.03, 0.3), (0.03, 0.26), (0.04, 0.25), (0.04, -0.27), (0.043, -0.272), (0.043, -0.296), (0.036, -0.3), (0.034, -0.27), (0.0, -0.268)], seg=24)
-    for k in range(8):  # (its cutting teeth)
+    for k in range(8):  # Its cutting teeth
         an = 2 * math.pi * k / 8
         j.box("DarkSteel", (0.0385 * math.cos(an) - 0.005, -0.31, 0.0385 * math.sin(an) - 0.005), (0.0385 * math.cos(an) + 0.005, -0.28, 0.0385 * math.sin(an) + 0.005), 0.001, yaw=-math.degrees(an))
 
@@ -891,7 +864,6 @@ def drill():
         q.cyl("Plastic", (0, s * 0.1, 0), 0.026, 0.022, seg=18, bevel=0.004, tint=BLUE)
     return [a, b, c, e, f, g, i, j, lens("drill_lamp", 0.013), k_, m, n, o, q]
 
-
 def cold_case():
     w, h, d = 0.4, 0.26, 0.5
     p = Prop("cold_case", 160)
@@ -914,7 +886,6 @@ def cold_case():
     r.lathe("Own", [(0.0, -0.007), (0.006, -0.006), (0.0105, -0.002), (0.011, 0.004), (0.0, 0.004)], axis="x", seg=16)
     r.lathe("Steel", [(0.0105, -0.002), (0.0125, -0.004), (0.0145, 0.0), (0.0145, 0.005), (0.0105, 0.005)], axis="x", seg=18)
     return [p, q, r]
-
 
 if __name__ == "__main__":
     export([board, terminal, station, keypad, note_lamp, fusebox, cabinet, transmitter, survey, crate, rack, plant, beacon, drill, cold_case], "mission")

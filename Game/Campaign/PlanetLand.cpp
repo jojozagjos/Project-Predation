@@ -8,11 +8,9 @@
 
 namespace pred::PlanetLand
 {
-
 namespace
 {
-
-// The shader's, line for line (planet_surface.sh): PlanetHash, PlanetGradient, PlanetNoise, PlanetNext, PlanetFbmN.
+// The shader's, line for line (planet_surface.sh)
 glm::vec3 Fract(const glm::vec3& v)
 {
     return v - glm::floor(v);
@@ -98,7 +96,7 @@ float Shore(float oceanAmount)
 
 bool Land(const glm::vec3& n, float seed, float oceanAmount, float margin)
 {
-    // No sea at all: ground everywhere.
+    // No sea at all
     if (oceanAmount <= 0.001f)
     {
         return true;
@@ -125,8 +123,7 @@ glm::vec2 Nearest(const glm::vec2& latLon, float seed, float oceanAmount, bool w
         const glm::vec3 n = Globe(at);
         return wantSea ? !Land(n, seed, oceanAmount, -0.02f) : Land(n, seed, oceanAmount);
     };
-    // And as it is for a few hundred kilometres round: right on a shore, the land coming up under a shuttle spread out green over
-    // what had been sea from higher up.
+    // As it is for a few hundred kilometres round
     const auto well = [&](const glm::vec2& at)
     {
         bool all = fits(at);
@@ -141,8 +138,6 @@ glm::vec2 Nearest(const glm::vec2& latLon, float seed, float oceanAmount, bool w
     {
         return latLon;
     }
-    // Round and out from it on a spiral, a step of a degree and a half or so: the first that will do -- or the first on it at all, on a
-    // world with no more than islands.
     constexpr float kGolden = 2.39996323f;
     glm::vec2 barely = latLon;
     bool found = fits(latLon);

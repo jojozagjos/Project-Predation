@@ -2,11 +2,9 @@ $input v_texcoord0
 
 #include <bgfx_shader.sh>
 
-// The shut-in-ness (fs_post_ao) smoothed: the average of the pixels round each one -- only those at much the same depth, so
-// the shade of a corner does not spread across the edge of a thing in front of it. It was worked out for every other pixel: this puts it
-// back at the picture's own size.
+// The shut-in-ness (fs_post_ao) smoothed
 
-SAMPLER2D(s_scene, 0); // what fs_post_ao made: how open, and how far off
+SAMPLER2D(s_scene, 0); // what fs_post_ao made
 SAMPLER2D(s_bloom, 1); // the scene's depth
 uniform vec4 u_postTexel; // xy = one pixel of the picture
 uniform vec4 u_postFlip;
@@ -20,7 +18,7 @@ void main()
 	z = u_aoParams.w > 0.5 ? z * 2.0 - 1.0 : z;
 	float here = 1.0 / (mul(u_aoInvProj, vec4(0.0, 0.0, 1.0, 0.0)).w * z + mul(u_aoInvProj, vec4(0.0, 0.0, 0.0, 1.0)).w);
 	float scale = 1.0 / max(here * 0.02, 0.01);
-	// The sixteen worked out round it, four at a time: a whole turn of fs_post_ao's noise.
+	// The sixteen worked out round it, four at a time
 	vec2 texel = u_postTexel.xy * 2.0;
 	vec2 middle = (floor(uv / texel - vec2_splat(0.5)) + vec2_splat(1.0)) * texel;
 	float sum = 0.0;

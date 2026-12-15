@@ -12,10 +12,7 @@ namespace pred::Primitives
 {
 namespace
 {
-
-// Adds a quad centred at `center`, spanned by half-axes u and v, facing cross(u, v).
-// Emitting corners in the order (-u,-v) (+u,-v) (+u,+v) (-u,+v) gives counter-clockwise winding
-// when viewed from the front, which is the glTF convention the renderer expects.
+// Adds a quad centred at `center`, spanned by half-axes u and v, facing cross(u, v)
 void AddQuad(MeshData& mesh, const glm::vec3& center, const glm::vec3& u, const glm::vec3& v,
              const glm::vec2& uvScale = glm::vec2(1.0f))
 {
@@ -32,9 +29,7 @@ void AddQuad(MeshData& mesh, const glm::vec3& center, const glm::vec3& u, const 
     mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
-// Adds a quad from four explicit corners in winding order. The normal is derived from the winding
-// rather than supplied, so the two can never disagree: supplying them separately is exactly how the
-// ramp ended up inside-out.
+// Adds a quad from four explicit corners in winding order
 void AddQuadCorners(MeshData& mesh, const glm::vec3& v0, const glm::vec3& v1, const glm::vec3& v2,
                     const glm::vec3& v3)
 {
@@ -68,12 +63,12 @@ MeshData Box(const glm::vec3& size)
     mesh.vertices.reserve(24);
     mesh.indices.reserve(36);
 
-    AddQuad(mesh, {h.x, 0.0f, 0.0f}, {0.0f, 0.0f, -h.z}, {0.0f, h.y, 0.0f}); // +X
-    AddQuad(mesh, {-h.x, 0.0f, 0.0f}, {0.0f, 0.0f, h.z}, {0.0f, h.y, 0.0f}); // -X
-    AddQuad(mesh, {0.0f, h.y, 0.0f}, {h.x, 0.0f, 0.0f}, {0.0f, 0.0f, -h.z}); // +Y
-    AddQuad(mesh, {0.0f, -h.y, 0.0f}, {h.x, 0.0f, 0.0f}, {0.0f, 0.0f, h.z}); // -Y
-    AddQuad(mesh, {0.0f, 0.0f, h.z}, {h.x, 0.0f, 0.0f}, {0.0f, h.y, 0.0f});  // +Z
-    AddQuad(mesh, {0.0f, 0.0f, -h.z}, {-h.x, 0.0f, 0.0f}, {0.0f, h.y, 0.0f}); // -Z
+    AddQuad(mesh, {h.x, 0.0f, 0.0f}, {0.0f, 0.0f, -h.z}, {0.0f, h.y, 0.0f});
+    AddQuad(mesh, {-h.x, 0.0f, 0.0f}, {0.0f, 0.0f, h.z}, {0.0f, h.y, 0.0f});
+    AddQuad(mesh, {0.0f, h.y, 0.0f}, {h.x, 0.0f, 0.0f}, {0.0f, 0.0f, -h.z});
+    AddQuad(mesh, {0.0f, -h.y, 0.0f}, {h.x, 0.0f, 0.0f}, {0.0f, 0.0f, h.z});
+    AddQuad(mesh, {0.0f, 0.0f, h.z}, {h.x, 0.0f, 0.0f}, {0.0f, h.y, 0.0f});
+    AddQuad(mesh, {0.0f, 0.0f, -h.z}, {-h.x, 0.0f, 0.0f}, {0.0f, h.y, 0.0f});
 
     return mesh;
 }
@@ -96,7 +91,6 @@ MeshData Plane(const glm::vec2& size, int subdivisions)
             MeshVertex vertex;
             vertex.position = {-half.x + tx * size.x, 0.0f, -half.y + tz * size.y};
             vertex.normal = {0.0f, 1.0f, 0.0f};
-            // One UV unit per metre keeps texture density constant regardless of plane size.
             vertex.uv = {tx * size.x, tz * size.y};
             mesh.vertices.push_back(vertex);
         }
@@ -111,7 +105,7 @@ MeshData Plane(const glm::vec2& size, int subdivisions)
             const auto i1 = static_cast<uint32_t>(i0 + 1);
             const auto i2 = static_cast<uint32_t>(i0 + verticesPerSide);
             const auto i3 = static_cast<uint32_t>(i2 + 1);
-            // Counter-clockwise seen from +Y.
+            // Counter-clockwise seen from +Y
             mesh.indices.insert(mesh.indices.end(), {i0, i2, i1, i1, i2, i3});
         }
     }
@@ -130,8 +124,7 @@ MeshData Sphere(float radius, int segments, int rings)
     {
         const float v = static_cast<float>(ring) / static_cast<float>(rings);
         const float phi = v * glm::pi<float>(); // 0 at the +Y pole
-        // Snap the poles: std::sin(pi) is about 8.7e-8 rather than 0 in float, which would otherwise
-        // spread the pole into a tiny circle and generate sliver triangles.
+        // Snap the poles
         const bool atPole = ring == 0 || ring == rings;
         const float sinPhi = atPole ? 0.0f : std::sin(phi);
         const float cosPhi = atPole ? (ring == 0 ? 1.0f : -1.0f) : std::cos(phi);
@@ -153,8 +146,7 @@ MeshData Sphere(float radius, int segments, int rings)
         {
             const auto i0 = static_cast<uint32_t>(ring * stride + segment);
             const auto i1 = static_cast<uint32_t>(i0 + stride);
-            // The rings touching a pole collapse to a fan: one triangle of each quad is degenerate
-            // there and is skipped rather than emitted with zero area.
+            // The rings touching a pole collapse to a fan
             if (ring != 0)
             {
                 mesh.indices.insert(mesh.indices.end(), {i0, i1, i0 + 1});
@@ -170,15 +162,12 @@ MeshData Sphere(float radius, int segments, int rings)
 
 namespace
 {
-
-// A closed surface of rings stacked from the +Y pole to the -Y pole: each ring a height, a radius
-// scale and a latitude for its normal, swept round Y. Spheres, ellipsoids and capsules are all this
-// with different rings, which is why they share it.
+// A closed surface of rings stacked from the +Y pole to the -Y pole
 struct Ring
 {
     float y = 0.0f;
-    float sinPhi = 0.0f; // how far from the axis, 0 at a pole and 1 at the equator
-    float cosPhi = 1.0f; // how far up, 1 at the top pole and -1 at the bottom
+    float sinPhi = 0.0f;
+    float cosPhi = 1.0f;
 };
 
 MeshData Sweep(const std::vector<Ring>& rings, const glm::vec3& radii, int segments)
@@ -195,8 +184,7 @@ MeshData Sweep(const std::vector<Ring>& rings, const glm::vec3& radii, int segme
             const float theta = u * glm::two_pi<float>();
             const glm::vec3 unit{ring.sinPhi * std::sin(theta), ring.cosPhi, ring.sinPhi * std::cos(theta)};
             const glm::vec3 position{unit.x * radii.x, ring.y + unit.y * radii.y, unit.z * radii.z};
-            // An ellipsoid's normal leans towards its short axes: the gradient of x^2/a^2 + ..., which is
-            // the unit direction divided by the radii.
+            // An ellipsoid's normal leans towards its short axes
             const glm::vec3 normal = glm::normalize(unit / radii);
             mesh.vertices.push_back(MeshVertex{position, normal, {u, v}});
         }
@@ -207,7 +195,7 @@ MeshData Sweep(const std::vector<Ring>& rings, const glm::vec3& radii, int segme
         {
             const auto i0 = static_cast<uint32_t>(r * stride + segment);
             const auto i1 = static_cast<uint32_t>(i0 + stride);
-            // Collapsed at a pole, where one triangle of each quad has no area.
+            // Collapsed at a pole, where one triangle of each quad has no area
             if (rings[r].sinPhi > 0.0f)
             {
                 mesh.indices.insert(mesh.indices.end(), {i0, i1, i0 + 1});
@@ -221,8 +209,7 @@ MeshData Sweep(const std::vector<Ring>& rings, const glm::vec3& radii, int segme
     return mesh;
 }
 
-// `count` rings over the latitudes from `phiFrom` to `phiTo` (0 is the top pole, pi the bottom),
-// lifted by `y`.
+// `count` rings over the latitudes from `phiFrom` to `phiTo`, lifted by `y`
 void AddRings(std::vector<Ring>& rings, int count, float phiFrom, float phiTo, float y)
 {
     for (int i = 0; i <= count; ++i)
@@ -248,9 +235,8 @@ MeshData Ellipsoid(const glm::vec3& radii, int segments, int rings)
 MeshData Capsule(float radius, float length, int segments, int rings)
 {
     segments = std::max(3, segments);
-    rings = std::max(2, rings + (rings % 2)); // an even count, so the equator is a ring of its own
-    // Two hemispheres pushed apart by the straight part between them. The equator ring appears once
-    // at the top of the straight part and once at the bottom, which is what makes the sides straight.
+    rings = std::max(2, rings + (rings % 2));
+    // Two hemispheres pushed apart by the straight part between them
     const float straight = std::max(length - 2.0f * radius, 0.0f) * 0.5f;
     std::vector<Ring> sweep;
     AddRings(sweep, rings / 2, 0.0f, glm::half_pi<float>(), straight);
@@ -264,8 +250,7 @@ MeshData Frustum(float bottomRadius, float topRadius, float height, int segments
     const float halfHeight = height * 0.5f;
     MeshData mesh;
 
-    // The side leans in by the difference of the radii over the height, and the normal leans out by
-    // the same amount, so a cone's light falls on it like a cone's rather than like a cylinder's.
+    // The side leans in by the difference of the radii over the height
     const float lean = (bottomRadius - topRadius) / std::max(height, 1e-4f);
     for (int segment = 0; segment < segments; ++segment)
     {
@@ -286,7 +271,7 @@ MeshData Frustum(float bottomRadius, float topRadius, float height, int segments
         mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     }
 
-    // A cap only where there is something to cap: a cone's point has none.
+    // A cap only where there is something to cap
     for (int cap = 0; cap < 2; ++cap)
     {
         const bool top = cap == 0;
@@ -328,7 +313,6 @@ MeshData Cylinder(float radius, float height, int segments)
 
     MeshData mesh;
 
-    // Side wall: one quad per segment, with duplicated vertices so normals stay faceted-correct.
     for (int segment = 0; segment < segments; ++segment)
     {
         const float t0 = static_cast<float>(segment) / static_cast<float>(segments);
@@ -347,7 +331,7 @@ MeshData Cylinder(float radius, float height, int segments)
         mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     }
 
-    // Caps as triangle fans.
+    // Caps as triangle fans
     for (int cap = 0; cap < 2; ++cap)
     {
         const bool top = cap == 0;
@@ -368,8 +352,6 @@ MeshData Cylinder(float radius, float height, int segments)
         {
             const auto i0 = static_cast<uint32_t>(center + 1 + segment);
             const auto i1 = static_cast<uint32_t>(center + 2 + segment);
-            // Angles increase counter-clockwise about +Y, so the fan runs in index order for the
-            // top cap and reversed for the bottom, keeping both faces pointing away from the solid.
             if (top)
             {
                 mesh.indices.insert(mesh.indices.end(), {center, i0, i1});
@@ -390,8 +372,7 @@ MeshData Stairs(int stepCount, float stepWidth, float stepRise, float stepRun)
 
     for (int step = 0; step < stepCount; ++step)
     {
-        // Each step is a full-height block from the ground up, so the staircase is solid underneath
-        // and can be turned into physics geometry without gaps.
+        // Each step is a full-height block from the ground up
         const float height = stepRise * static_cast<float>(step + 1);
         const MeshData block = Box({stepWidth, height, stepRun});
         const glm::mat4 transform = glm::translate(
@@ -407,17 +388,17 @@ MeshData Ramp(float width, float length, float height)
     MeshData mesh;
     const float hw = width * 0.5f;
 
-    // Corners: base at y = 0 spanning z in [0, length], rising to `height` at z = length.
+    // Corners: base at y = 0 spanning z in [0, length]
     const glm::vec3 a{-hw, 0.0f, 0.0f};      // bottom, near, -X
     const glm::vec3 b{hw, 0.0f, 0.0f};       // bottom, near, +X
-    const glm::vec3 c{hw, 0.0f, length};     // bottom, far,  +X
-    const glm::vec3 d{-hw, 0.0f, length};    // bottom, far,  -X
-    const glm::vec3 e{hw, height, length};   // top,    far,  +X
-    const glm::vec3 f{-hw, height, length};  // top,    far,  -X
+    const glm::vec3 c{hw, 0.0f, length};     // bottom, far, +X
+    const glm::vec3 d{-hw, 0.0f, length};    // bottom, far, -X
+    const glm::vec3 e{hw, height, length};   // top, far, +X
+    const glm::vec3 f{-hw, height, length};  // top, far, -X
 
-    AddQuadCorners(mesh, a, f, e, b); // sloped top, normal points up and back towards -Z
+    AddQuadCorners(mesh, a, f, e, b);
     AddQuadCorners(mesh, a, b, c, d); // underside, normal points down
-    AddQuadCorners(mesh, d, c, e, f); // tall back wall at z = length, normal points +Z
+    AddQuadCorners(mesh, d, c, e, f);
 
     AddTriangle(mesh, b, e, c); // +X side
     AddTriangle(mesh, a, d, f); // -X side

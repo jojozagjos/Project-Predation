@@ -5,7 +5,6 @@
 
 namespace pred::Difficulty
 {
-
 int Rate(const Inputs& inputs)
 {
     float score = 0.2f;
@@ -21,7 +20,7 @@ int Rate(const Inputs& inputs)
         }
     }
     score += inputs.charted ? 0.0f : 0.5f;
-    // What lives there, the most of it.
+    // What lives there, the most of it
     score += inputs.signs >= 0.65f ? 1.6f : inputs.signs >= 0.35f ? 0.8f : 0.0f;
     score += inputs.signs >= 0.6f ? 0.6f : inputs.signs >= 0.35f ? 0.3f : 0.0f;
     score += inputs.weather >= 0.7f ? 0.9f : inputs.weather >= 0.35f ? 0.4f : 0.0f;

@@ -12,7 +12,7 @@
 
 using namespace pred;
 
-// The giants on their own, in a world of nothing but functions: the sea's floor, the sea, and what is built in it.
+// The giants on their own, in a world of nothing but functions
 TEST_CASE("A leviathan swims round the floating pad between it and its prey, never through the pad or its moorings", "[giant]")
 {
     PhysicsWorld physics;
@@ -23,7 +23,7 @@ TEST_CASE("A leviathan swims round the floating pad between it and its prey, nev
     MeshLibrary meshes;
     meshes.SetHeadless(true);
 
-    // Sixty metres of sea; a pad twenty metres across moored on the line from it to somebody swimming on the far side.
+    // Sixty metres of sea
     const glm::vec2 pad{0.0f, -120.0f};
     const float padRadius = 20.0f;
     GiantWorld world;
@@ -46,7 +46,7 @@ TEST_CASE("A leviathan swims round the floating pad between it and its prey, nev
     swimmer.inWater = true;
     swimmer.light = 1.0f;
 
-    // (Shot by them: it knows where they are, whatever it can see that far through the water -- eighty metres.)
+    // Shot by them
     giant.TakeDamage(1.0f, swimmer.id, 0.0f);
     float nearest = 1.0e9f;
     float closestToPrey = 1.0e9f;
@@ -61,14 +61,13 @@ TEST_CASE("A leviathan swims round the floating pad between it and its prey, nev
         nearest = std::min(nearest, glm::distance(glm::vec2(at.x, at.z), pad));
         closestToPrey = std::min(closestToPrey, glm::distance(glm::vec2(at.x, at.z), glm::vec2(swimmer.feet.x, swimmer.feet.z)));
     }
-    // It went for them -- past the pad -- and never into it.
+    // It went for them
     CHECK(closestToPrey < 80.0f);
     CHECK(nearest > padRadius);
 }
 
 namespace
 {
-
 struct GiantLab
 {
     PhysicsWorld physics;
@@ -137,7 +136,7 @@ TEST_CASE("A strider picks somebody up with its strands and lets go only for a r
                     why = giant.Goal();
                 }
             }
-            // Held: where it holds them.
+            // Held: where it holds them
             if (giant.Holding() == person.id)
             {
                 person.feet = giant.HoldPoint() - glm::vec3(0.0f, 1.0f, 0.0f);
@@ -145,7 +144,7 @@ TEST_CASE("A strider picks somebody up with its strands and lets go only for a r
             time += dt;
         }
         INFO("its goal: " << giant.Goal() << "; " << giant.Describe());
-        // Taken only by its strands (you, 2026-11-16): one with none brings its foot down on them, and never has hold of anybody.
+        // Taken only by its strands
         if (!giant.HasStrands())
         {
             CHECK(stamped);
@@ -153,7 +152,7 @@ TEST_CASE("A strider picks somebody up with its strands and lets go only for a r
             continue;
         }
         REQUIRE(grabbed);
-        // Looked at for a while first, never dropped for nothing in the meantime -- then thrown (or it is still eating them).
+        // Looked at for a while first, never dropped for nothing in the meantime
         if (released)
         {
             CHECK(releasedAt - grabbedAt > 5.0f);
@@ -163,7 +162,7 @@ TEST_CASE("A strider picks somebody up with its strands and lets go only for a r
         {
             CHECK(giant.Holding() == person.id);
         }
-        // Killed while it holds somebody: it lets go, and it is dead.
+        // Killed while it holds somebody
         if (giant.Holding() >= 0)
         {
             giant.TakeDamage(giant.MaxHealth() * 2.0f, person.id, time);
@@ -185,7 +184,6 @@ TEST_CASE("A strider picks somebody up with its strands and lets go only for a r
 
 TEST_CASE("A leviathan is a serpent or of a serpent's kind, opens its jaws to bite somebody swimming in passing, and never takes them", "[giant]")
 {
-    // (You, 2026-11-16: serpents only, and they do not grab.)
     GiantLab lab(true);
     int bitten = 0;
     for (const uint32_t seed : {5u, 55u, 555u, 5555u, 7u, 77u})
@@ -204,7 +202,7 @@ TEST_CASE("A leviathan is a serpent or of a serpent's kind, opens its jaws to bi
         const float dt = 1.0f / 30.0f;
         bool hurt = false;
         bool gaped = false;
-        // (Two minutes: it goes off out of sight and round before it comes.)
+        // Two minutes
         for (int frame = 0; frame < 30 * 120 && !hurt; ++frame)
         {
             giant.Think(lab.world, {person}, time, dt);
@@ -220,7 +218,6 @@ TEST_CASE("A leviathan is a serpent or of a serpent's kind, opens its jaws to bi
         }
         INFO(giant.Describe() << "; " << Giant::ModeName(giant.CurrentMode()) << " -- " << giant.Goal());
         bitten += hurt ? 1 : 0;
-        // (Its jaws open wide as it comes at them: you, 2026-11-16.)
         CHECK((!hurt || gaped));
         CHECK_FALSE(giant.Dead());
     }
@@ -299,7 +296,7 @@ TEST_CASE("A leviathan's body moves smoothly as it swims: nothing of it jerks fr
             last = spine;
         }
         INFO("seed " << seed << ": " << giant.Describe() << "; worst " << worst << " m/s2 at joint " << worstAt << " of " << last.size() << " at " << worstTime << " s; its front " << headWorst << " at " << headWorstAt << "; " << worstLine);
-        // (Anything over a few g, frame to frame, is a twitch the eye sees.)
+        // Anything over a few g, frame to frame, is a twitch the eye sees
         CHECK(worst < 40.0f);
     }
 }
@@ -345,7 +342,7 @@ TEST_CASE("A strider's strands move smoothly, reaching, striking and hanging: no
         giant.Force(Giant::Mode::Hunt, 0, person.feet, time);
         for (int frame = 0; frame < 60 * 25; ++frame)
         {
-            // (Somebody walking slowly round it.)
+            // Somebody walking slowly round it
             person.feet = glm::vec3(std::sin(time * 0.1f) * 40.0f, 0.0f, -std::cos(time * 0.1f) * 40.0f);
             giant.Think(world, {person}, time, dt);
             (void)giant.TakeBlows();
@@ -370,17 +367,15 @@ TEST_CASE("A strider's strands move smoothly, reaching, striking and hanging: no
             last = points;
         }
         INFO("seed " << seed << ": " << giant.Describe() << "; worst " << worst << " m/s2 at " << worstAt << " s, " << worstMode);
-        // (Nothing shakes; a strike, though, whips out from rest at once.)
+        // Nothing shakes
         CHECK(worst < (worstMode.find("reaching down") != std::string::npos ? 1500.0f : 400.0f));
     }
 }
 
 TEST_CASE("A strider waiting where somebody went in never stamps at the building, and never reaches in through a shut door", "[giant]")
 {
-    // You, 2026-11-17: a giant grabbed me through the airlock; and its stamping by where I went in made no sense, its leg through the
-    // building.
     GiantLab lab(false);
-    // A building, its doorway in the middle of its south wall; whatever is between the doorway and somebody in it, shut (the door).
+    // A building, its doorway in the middle of its south wall
     lab.world.roofed = [](const glm::vec3& at) { return at.x > -10.0f && at.x < 10.0f && at.z > -40.0f && at.z < -20.0f; };
     lab.world.builtUp = [](float x, float z) { return x > -16.0f && x < 16.0f && z > -46.0f && z < -14.0f ? 8.0f : 0.0f; };
     lab.world.roof = [](float x, float z) { return x > -10.0f && x < 10.0f && z > -40.0f && z < -20.0f ? 8.0f : -1.0e9f; };
@@ -402,7 +397,7 @@ TEST_CASE("A strider waiting where somebody went in never stamps at the building
         bool waited = false;
         for (int frame = 0; frame < 30 * 70; ++frame)
         {
-            // In, three metres past the doorway, a moment after it knows of them.
+            // In, three metres past the doorway, a moment after it knows of them
             if (time > 1.0f)
             {
                 person.feet = {0.0f, 0.0f, -23.0f};
@@ -428,7 +423,6 @@ TEST_CASE("A strider waiting where somebody went in never stamps at the building
 
 TEST_CASE("A leviathan already close, or where somebody is not looking, comes straight in rather than going off round out of sight", "[giant][leviathan]")
 {
-    // You, 2026-11-17: close to it, its swimming off to go round out of sight made no sense.
     GiantLab lab(true);
     for (const uint32_t seed : {7u, 77u, 777u})
     {
@@ -438,7 +432,7 @@ TEST_CASE("A leviathan already close, or where somebody is not looking, comes st
         swimmer.id = 0;
         swimmer.feet = {0.0f, -1.5f, -30.0f};
         swimmer.inWater = true;
-        swimmer.look = {0.0f, 0.0f, -1.0f}; // (away from it)
+        swimmer.look = {0.0f, 0.0f, -1.0f}; // Away from it
         giant.TakeDamage(1.0f, swimmer.id, 0.0f);
         float time = 0.0f;
         const float dt = 1.0f / 30.0f;
@@ -463,7 +457,6 @@ TEST_CASE("A leviathan already close, or where somebody is not looking, comes st
 
 TEST_CASE("A leviathan turns in arcs as it swims, never round on the spot -- chasing somebody, and missing them", "[giant][leviathan]")
 {
-    // You, 2026-11-22: its head spun round in place, flipped round, twisted; going for me it swam back and forth where it was.
     GiantLab lab(true);
     for (const uint32_t seed : {7u, 77u, 777u})
     {
@@ -479,7 +472,7 @@ TEST_CASE("A leviathan turns in arcs as it swims, never round on the spot -- cha
         std::vector<glm::vec3> ways;
         for (int frame = 0; frame < 30 * 70; ++frame)
         {
-            // Swimming round in a circle, dodging it as it comes.
+            // Swimming round in a circle, dodging it as it comes
             const float a = time * 0.25f;
             const glm::vec3 was = swimmer.feet;
             swimmer.feet = {std::cos(a) * 18.0f, -1.5f, -40.0f + std::sin(a) * 18.0f};
@@ -506,7 +499,6 @@ TEST_CASE("A leviathan turns in arcs as it swims, never round on the spot -- cha
 
 TEST_CASE("A leviathan never rushes at somebody up out of its reach over the water, and does go for them once they are down at it", "[giant][leviathan]")
 {
-    // You, 2026-11-22: it misses more than anything, it keeps going past them -- maybe as I was on the roof.
     GiantLab lab(true);
     for (const uint32_t seed : {7u, 77u})
     {
@@ -514,7 +506,7 @@ TEST_CASE("A leviathan never rushes at somebody up out of its reach over the wat
         Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Swimmer, seed, {0.0f, -20.0f, 0.0f}, 0.0f);
         GiantSensed onRoof;
         onRoof.id = 0;
-        onRoof.feet = {0.0f, 12.0f, -30.0f}; // (twelve metres up over the sea: a roof)
+        onRoof.feet = {0.0f, 12.0f, -30.0f}; // Twelve metres up over the sea
         onRoof.look = {0.0f, 0.0f, 1.0f};
         onRoof.light = 1.0f;
         giant.TakeDamage(1.0f, onRoof.id, 0.0f);
@@ -530,7 +522,7 @@ TEST_CASE("A leviathan never rushes at somebody up out of its reach over the wat
         }
         INFO(giant.Goal());
         CHECK_FALSE(struck);
-        // Down in the water now: it goes for them.
+        // Down in the water now
         GiantSensed swimming = onRoof;
         swimming.feet = {0.0f, -1.5f, -30.0f};
         swimming.inWater = true;

@@ -35,7 +35,6 @@ namespace pred
 {
 namespace
 {
-
 using Cell = FacilityLayout::Cell;
 using Kind = FacilityMap::Piece::Kind;
 using Blueprint = FacilityMap::Blueprint;
@@ -45,27 +44,24 @@ constexpr float kStorey = FacilityLayout::kStorey;
 constexpr float kClear = FacilityLayout::kClearHeight;
 constexpr float kSlab = FacilityLayout::kSlab;
 constexpr float kDuct = FacilityLayout::kDuctHeight;
-// Half a wall's thickness: a wall stands on the edge between two cells, half in each.
+// Half a wall's thickness
 constexpr float kHalfWall = FacilitySpec::kHalfWall;
-// The building's outside wall: thicker than any inside it, outward from where a perimeter room's wall face is, with
-// a skin of cladding over it and a parapet round the roof capped with the same.
+// The building's outside wall
 constexpr float kShellThickness = FacilitySpec::kShellThickness;
 constexpr float kCladding = FacilitySpec::kCladding;
 constexpr float kParapet = FacilitySpec::kParapet;
 constexpr float kCapHeight = FacilitySpec::kCapHeight;
-// How far a way out's sill stands above the floor.
+// How far a way out's sill stands above the floor
 constexpr float kSill = 0.012f;
-// The sill's top over the doorway's foot: the wall and cladding left under a doorway end at its foot, so a sill whose top
-// were there too would lie on them across the wall's thickness, and the two flicker.
+// The sill's top over the doorway's foot
 constexpr float kSillTop = kSill + 0.006f;
-// How far a piece reaches into the one it meets, where it cannot be seen: so a join is never a line with nothing
-// behind it. Only ever into something, never along a face another piece shares, which is z-fighting.
+// How far a piece reaches into the one it meets, where it cannot be seen
 constexpr float kSink = 0.02f;
-// Outside the building, as a space (see Space).
+// Outside the building, as a space (see Space)
 constexpr int kOutside = -4;
-// The top of a slab, drawn as floor, over the rest of it, drawn as ceiling.
+// The top of a slab, drawn as floor, over the rest of it, drawn as ceiling
 constexpr float kFinish = 0.05f;
-// The holes in the walls.
+// The holes in the walls
 constexpr float kDoorWidth = FacilitySpec::kDoorWidth;
 constexpr float kAirlockDepth = FacilitySpec::kAirlockDepth;
 constexpr float kAirlockWidth = FacilitySpec::kAirlockWidth;
@@ -74,24 +70,21 @@ constexpr float kDoorHeight = FacilitySpec::kDoorHeight;
 constexpr float kLiftPit = FacilitySpec::kLiftPit;
 constexpr float kArchWidth = 1.6f;
 constexpr float kArchHeight = 2.5f;
-// A crawlspace's mouth: as wide as the duct behind it, so it runs straight on out through the wall.
+// A crawlspace's mouth
 constexpr float kMouthWidth = FacilityLayout::kDuctWidth;
-// A stairwell's way in and out: as wide and as tall as the corridor lets it be, for stairs this wide.
+// A stairwell's way in and out
 constexpr float kStairArchWidth = 2.2f;
 constexpr float kStairArchHeight = 2.7f;
-// The panel in a doorway: a little narrower and lower than the hole, so it swings clear of it.
+// The panel in a doorway
 constexpr float kPanelWidth = 1.18f;
 constexpr float kPanelHeight = 2.18f;
-// A stairwell, from its low end: a landing this long, then the flight, then the landing of the floor
-// above, which the flight arrives at.
+// A stairwell, from its low end
 constexpr float kFoot = 1.0f;
 constexpr float kFlight = static_cast<float>(FacilityMap::kSteps) * FacilityMap::kStepRun;
-// How far a lamp reaches: across the cells round it to the next lamp's. (It cannot light the floor under or over it: each is
-// kept to its own room or corridor by its box -- LevelLights::Bound -- and nothing here casts a lamp's shadow.)
+// How far a lamp reaches
 constexpr float kCeilingLampRange = 6.5f;
 constexpr float kEmergencyLampRange = 5.0f;
-// What things are left on to be found (PropKit, clutter.py: supplies), against a wall: what of it is solid, and the spots on it, at
-// its tops and shelves, from its foot's middle with its front towards -z.
+// What things are left on to be found
 struct Stand
 {
     const char* model;
@@ -114,7 +107,6 @@ const std::array<Stand, 4> kStands = {{
      {{0.14f, 0.624f, -0.02f}, {-0.2f, 1.064f, -0.02f}, {0.25f, 1.544f, 0.0f}}},
 }};
 
-// Which of them a room has: an office's table or cupboard, a workshop's chest, a store's rack.
 const Stand& StandFor(FacilityLayout::Purpose purpose, uint32_t roll)
 {
     using P = FacilityLayout::Purpose;
@@ -141,25 +133,25 @@ constexpr float kAmmoCrateDepth = 0.46f;
 const Material kFloorMaterial = Material::Diffuse({0.22f, 0.23f, 0.24f}, 0.9f);
 const Material kCeilingMaterial = Material::Diffuse({0.30f, 0.30f, 0.31f}, 0.95f);
 const Material kWallMaterial = Material::Diffuse({0.42f, 0.44f, 0.42f}, 0.9f);
-// Galvanised sheet steel: pale, dull, a little rough.
+// Galvanised sheet steel
 const Material kDuctMaterial = Material::Metal({0.58f, 0.6f, 0.61f}, 0.55f);
 const Material kStairMaterial = Material::Diffuse({0.34f, 0.33f, 0.31f}, 0.85f);
 const Material kPillarMaterial = Material::Diffuse({0.36f, 0.36f, 0.35f}, 0.9f);
-// The outside: weathered panels, darker than anything inside.
+// The outside
 const Material kCladdingMaterial = Material::Diffuse({0.24f, 0.25f, 0.25f}, 0.85f);
-// A way out's threshold: worn tread plate, not the cladding (whose ribs, seen from above, read as flicker).
+// A way out's threshold
 const Material kSillMaterial = Material::Metal({0.3f, 0.3f, 0.31f}, 0.5f);
-// Under the ground, the outside wall's face: poured concrete.
+// Under the ground, the outside wall's face
 const Material kFoundationMaterial = Material::Diffuse({0.4f, 0.4f, 0.38f}, 0.9f);
 const Material kRockMaterial = Material::Diffuse({0.36f, 0.33f, 0.3f}, 0.95f);
 const Material kRockFloorMaterial = Material::Diffuse({0.3f, 0.28f, 0.26f}, 0.95f);
 const Material kEarthMaterial = Material::Diffuse({0.3f, 0.36f, 0.22f}, 1.0f);
-// What a room's furnishing is made of (FacilityFurniture).
+// What a room's furnishing is made of (FacilityFurniture)
 const Material kWoodMaterial = Material::Diffuse({0.42f, 0.3f, 0.2f}, 0.6f);
 const Material kCardboardMaterial = Material::Diffuse({0.55f, 0.42f, 0.27f}, 0.9f);
 const Material kFabricMaterial = Material::Diffuse({0.2f, 0.26f, 0.32f}, 0.95f);
 const Material kBeddingMaterial = Material::Diffuse({0.7f, 0.7f, 0.68f}, 0.95f);
-// Part metal: bare metal only gives back what is round it, and by a torch in a dark building that is black.
+// Part metal
 Material PartMetal(const glm::vec3& colour, float metallic, float roughness)
 {
     Material made = Material::Metal(colour, roughness);
@@ -174,8 +166,7 @@ const Material kPlasticMaterial = Material::Diffuse({0.72f, 0.72f, 0.7f}, 0.45f)
 const Material kDarkPlasticMaterial = Material::Diffuse({0.08f, 0.085f, 0.09f}, 0.4f);
 const Material kPorcelainMaterial = Material::Diffuse({0.88f, 0.88f, 0.86f}, 0.2f);
 
-// Where the building being drawn stands: the corner of its cell (0, 0), at ground-floor level. Set for the
-// length of a Draw, from the plan; the facility's usual place otherwise.
+// Where the building being drawn stands
 thread_local glm::vec3 t_origin = FacilitySpec::kOrigin;
 
 struct OriginScope
@@ -208,7 +199,7 @@ float WorldZ(int cells)
     return WorldZ(static_cast<float>(cells));
 }
 
-// A box between two corners, in the world.
+// A box between two corners, in the world
 void Box(Blueprint& out, Kind kind, glm::vec3 lo, glm::vec3 hi)
 {
     const glm::vec3 a = glm::min(lo, hi);
@@ -224,8 +215,6 @@ void Box(Blueprint& out, Kind kind, glm::vec3 lo, glm::vec3 hi)
     out.pieces.push_back(piece);
 }
 
-// Which space a cell is part of. A wall stands between two cells in different ones; -1 is the solid
-// between everything, and -4 the outside, so the building has an outer wall all the way round.
 int Space(const FacilityLayout& layout, int f, int x, int z)
 {
     if (x < 0 || z < 0 || x >= layout.width || z >= layout.depth)
@@ -240,11 +229,11 @@ int Space(const FacilityLayout& layout, int f, int x, int z)
     case Cell::Corridor:
         return -2;
     case Cell::Duct:
-        return -3; // every duct is one space: two that touch are joined
+        return -3; // every duct is one space
     case Cell::Outside:
         return kOutside; // past its walls, or over a lower roof
     case Cell::Void:
-        return layout.roomOf[layout.Index(f, x, z)]; // the hall under it, walled round as it is
+        return layout.roomOf[layout.Index(f, x, z)];
     case Cell::Solid:
         break;
     }
@@ -257,7 +246,7 @@ struct Span
     float b = 0.0f;
 };
 
-// The union of some spans along a line, less some holes, as the pieces left.
+// The union of some spans along a line, less some holes, as the pieces left
 std::vector<Span> Cut(std::vector<Span> solid, const std::vector<Span>& holes)
 {
     std::sort(solid.begin(), solid.end(), [](const Span& l, const Span& r) { return l.a < r.a; });
@@ -294,8 +283,7 @@ std::vector<Span> Cut(std::vector<Span> solid, const std::vector<Span>& holes)
         }
         merged = std::move(next);
     }
-    // (Nor a sliver left beside a doorway at a corner, a few centimetres inside the wall crossing it there: drawn in the same
-    // place as that wall's faces, it flickered.)
+    // Nor a sliver left beside a doorway at a corner
     std::erase_if(merged, [](const Span& s) { return s.b - s.a < 0.05f; });
     return merged;
 }
@@ -304,11 +292,10 @@ struct Opening
 {
     float width = 0.0f;
     float height = 0.0f;
-    float sill = 0.0f; // wall left standing under it, from the floor (a wall broken through partway up: FacilityLayout::Ruin::Broken)
-    float shift = 0.0f; // its middle so far along the wall from the middle of the cell (a hole broken through: not in the middle)
+    float sill = 0.0f; // wall left standing under it, from the floor
+    float shift = 0.0f;
 };
-// By the edge they are in: floor, the cell on the low side, and which way the edge runs (0: between
-// the cell and the one at +x; 1: the one at +z).
+// By the edge they are in
 using Openings = std::map<std::tuple<int, int, int, int>, Opening>;
 
 std::tuple<int, int, int, int> ExitKey(const FacilityLayout::Exit& exit, int ground)
@@ -322,7 +309,7 @@ std::tuple<int, int, int, int> ExitKey(const FacilityLayout::Exit& exit, int gro
     }
 }
 
-// Whether a doorway is a lift's: on the edge of its shaft.
+// Whether a doorway is a lift's
 bool LiftDoor(const FacilityLayout& layout, const FacilityLayout::Door& door)
 {
     const glm::ivec2 next = door.cell + (door.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
@@ -346,7 +333,7 @@ uint32_t Mix(uint32_t a, uint32_t b)
     return h;
 }
 
-// How big a hall's catwalk is (Catwalk).
+// How big a hall's catwalk is (Catwalk)
 namespace CatwalkSize
 {
 constexpr float kDeck = 1.2f;    // out from the wall, along it
@@ -358,9 +345,7 @@ constexpr float kHoleOut = 1.11f;
 constexpr float kThick = 0.08f;
 } // namespace CatwalkSize
 
-// Where one runs: where along its wall it starts, which way it runs, which way is out into the room, how long it is, the cell its
-// ladder stands in and the one through the wall from it; and the doorway onto it from the corridor of the floor over, if there is one
-// (its middle so far along, and the cell on the low side of the wall it is in).
+// Where one runs
 struct CatwalkRun
 {
     glm::vec2 start{0.0f};
@@ -373,7 +358,7 @@ struct CatwalkRun
     glm::ivec2 doorCell{0};
 };
 
-// The wall of a hall its catwalk runs along (none: no room for one).
+// The wall of a hall its catwalk runs along
 std::optional<CatwalkRun> FindCatwalk(const FacilityLayout& layout, size_t index)
 {
     const FacilityLayout::Room& room = layout.rooms[index];
@@ -383,7 +368,7 @@ std::optional<CatwalkRun> FindCatwalk(const FacilityLayout& layout, size_t index
         return std::nullopt;
     }
     using namespace CatwalkSize;
-    // The walls it could run along -- the long ones, each from either end.
+    // The walls it could run along
     std::vector<CatwalkRun> runs;
     const bool alongX = size.x >= size.y;
     const glm::vec2 lo{WorldX(room.min.x) + kHalfWall + 0.01f, WorldZ(room.min.y) + kHalfWall + 0.01f};
@@ -415,8 +400,7 @@ std::optional<CatwalkRun> FindCatwalk(const FacilityLayout& layout, size_t index
         }
     }
     const auto at = [](const CatwalkRun& run, float a, float d) { return run.start + run.along * a + run.into * d; };
-    // Clear at the ladder's end: no doorway, vent or way out within reach of the ladder or the landing's posts; not an outside wall
-    // (its windows); nothing standing there.
+    // Clear at the ladder's end
     const auto clear = [&](const CatwalkRun& run)
     {
         const glm::vec2 foot = at(run, (kHoleFrom + kHoleTo) * 0.5f, 0.0f);
@@ -480,8 +464,7 @@ std::optional<CatwalkRun> FindCatwalk(const FacilityLayout& layout, size_t index
         {
             continue;
         }
-        // And a doorway onto it from the corridor of the floor over, where one runs past its wall: past the landing and short of its
-        // end, with nothing on that wall there.
+        // A doorway onto it from the corridor of the floor over
         const int up = room.floor + 1;
         const glm::ivec2 along{static_cast<int>(run.along.x), static_cast<int>(run.along.y)};
         const int cells = alongX ? size.x : size.y;
@@ -513,7 +496,7 @@ std::optional<CatwalkRun> FindCatwalk(const FacilityLayout& layout, size_t index
 Openings FindOpenings(const FacilityLayout& layout)
 {
     Openings openings;
-    // The windows inside, and the doorways onto the halls' catwalks.
+    // The windows inside, and the doorways onto the halls' catwalks
     for (const FacilityLayout::Window& window : layout.windows)
     {
         openings[{window.floor, window.cell.x, window.cell.y, window.side}] =
@@ -531,13 +514,13 @@ Openings FindOpenings(const FacilityLayout& layout)
         const bool stairs = door.room < 0;
         openings[{door.floor, door.cell.x, door.cell.y, door.side}] =
             door.hasDoor ? Opening{kDoorWidth, kDoorHeight} : stairs ? Opening{kStairArchWidth, kStairArchHeight} : Opening{kArchWidth, kArchHeight};
-        // A lift's doorway: its doors' (Lifts), not an arch.
+        // A lift's doorway
         if (LiftDoor(layout, door))
         {
             openings[{door.floor, door.cell.x, door.cell.y, door.side}] = Opening{FacilitySpec::kLiftDoorWidth, FacilitySpec::kLiftDoorHeight};
         }
     }
-    // The ways out: a door in the outer wall, on the edge between the cell inside and the one beyond it.
+    // The ways out
     for (const FacilityLayout::Exit& exit : layout.exits)
     {
         openings[ExitKey(exit, layout.ground)] = Opening{FacilitySpec::ExitWidth(exit), FacilitySpec::ExitHeight(exit)};
@@ -546,18 +529,16 @@ Openings FindOpenings(const FacilityLayout& layout)
     {
         openings[ExitKey(tunnel, layout.ground - 1)] = Opening{kDoorWidth, kDoorHeight};
     }
-    // And a mine's way into the rock, on its lowest floor.
+    // A mine's way into the rock, on its lowest floor
     for (const FacilityLayout::Exit& cave : layout.caves)
     {
         openings[ExitKey(cave, 0)] = Opening{kDoorWidth, kDoorHeight};
     }
-    // A wall inside broken through, a building half fallen in (FacilityLayout::Ruin::broken): most of its width, from the floor up,
-    // its edges ragged by FacilityRuin.
     for (const FacilityLayout::Ruin::Broken& wall : layout.ruin.broken)
     {
         openings[{wall.floor, wall.cell.x, wall.cell.y, wall.side}] = Opening{wall.to - wall.from, wall.high, wall.low, (wall.from + wall.to - kCell) * 0.5f};
     }
-    // A duct's mouth: a hole at the foot of the wall, as high as the crawlspace behind it.
+    // A duct's mouth
     for (const FacilityLayout::Duct& duct : layout.ducts)
     {
         for (const FacilityLayout::Mouth& mouth : duct.mouths)
@@ -570,22 +551,17 @@ Openings FindOpenings(const FacilityLayout& layout)
     return openings;
 }
 
-// The walls of a floor, as few boxes as will do, and none of them inside another: the walls along x
-// run through every corner they reach, and the walls along z stop at their faces.
+// The walls of a floor, as few boxes as will do, and none of them inside another
 void Walls(const FacilityLayout& layout, int f, const Openings& openings, Blueprint& out)
 {
     const int w = layout.width;
     const int d = layout.depth;
-    // A little into the slab under it and the one over it, where nothing sees: a wall that stops exactly at a
-    // floor or a ceiling leaves a hairline of whatever is behind it along the join.
+    // A little into the slab under it and the one over it, where nothing sees
     const float y0 = Base(f) - kSink;
     const float y1 = Base(f) + kClear + kSink;
-    // Round a stairwell, the whole storey: its walls go on up past the ceiling to the floor above, so the slab
-    // between is never seen edge on from the stairs.
-    const float tall = Base(f) + kStorey - kSink; // up to the next floor's walls, which start kSink under it: on, not into them
-                                                  // (their sides and these would be one face drawn twice where they met)
-    // (And round a hall two storeys high, the same: its walls on up past where its ceiling would be, through where the slab over
-    // it is not -- on its own storey and the one over it, Cell::Void.)
+    // Round a stairwell, the whole storey
+    const float tall = Base(f) + kStorey - kSink;
+    // Round a hall two storeys high, the same
     const auto stair = [&](int x, int z)
     {
         const Cell cell = layout.At(f, x, z);
@@ -597,11 +573,11 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
         return room >= 0 && layout.rooms[static_cast<size_t>(room)].tall;
     };
     std::vector<bool> corner(static_cast<size_t>((w + 1) * (d + 1)), false);
-    // (Which of those have a wall of a floor along x at them -- not only the building's shell, which is not one: see below.)
+    // Which of those have a wall of a floor along x at them
     std::vector<bool> walled(static_cast<size_t>((w + 1) * (d + 1)), false);
     const auto cornerIndex = [&](int i, int j) { return static_cast<size_t>(j * (w + 1) + i); };
 
-    // Along x, between row j - 1 and row j.
+    // Along x, between row j - 1 and row j
     for (int j = 0; j <= d; ++j)
     {
         std::vector<Span> solid;
@@ -609,7 +585,7 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
         std::vector<Span> holes;
         std::vector<std::pair<Span, float>> lintels;
         std::vector<std::pair<Span, float>> lintelsTall;
-        std::vector<std::pair<Span, float>> sills; // (wall left standing under an opening, from the floor: Opening::sill)
+        std::vector<std::pair<Span, float>> sills;
         for (int i = 0; i < w; ++i)
         {
             const int below = Space(layout, f, i, j - 1);
@@ -620,7 +596,7 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
             }
             corner[cornerIndex(i, j)] = true;
             corner[cornerIndex(i + 1, j)] = true;
-            // The outside of the building is its shell's (see Shell), not a wall a floor at a time.
+            // The outside of the building is its shell's (see Shell)
             if (below == kOutside || above == kOutside)
             {
                 continue;
@@ -628,8 +604,7 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
             walled[cornerIndex(i, j)] = true;
             walled[cornerIndex(i + 1, j)] = true;
             const bool high = stair(i, j - 1) || stair(i, j);
-            // (Each end reaching into the wall it meets -- but not on into the outside wall where that carries on along the same
-            // line, round an inside corner of the building: the two would have one face, drawn twice.)
+            // Each end reaching into the wall it meets
             const auto shellAt = [&](int along) { return (Space(layout, f, along, j - 1) == kOutside) != (Space(layout, f, along, j) == kOutside); };
             (high ? solidTall : solid).push_back({WorldX(i) - (shellAt(i - 1) ? 0.0f : kHalfWall), WorldX(i + 1) + (shellAt(i + 1) ? 0.0f : kHalfWall)});
             const auto found = openings.find({f, i, j - 1, 1});
@@ -646,7 +621,7 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
             }
         }
         const float z = WorldZ(j);
-        // (Stopping where a stairwell's taller wall in the same line takes over, rather than running on along its faces.)
+        // Stopping where a stairwell's taller wall in the same line takes over
         std::vector<Span> notHere = holes;
         for (const Span& span : Cut(solidTall, {}))
         {
@@ -660,7 +635,7 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
         {
             Box(out, Kind::Wall, {span.a, y0, z - kHalfWall}, {span.b, tall, z + kHalfWall});
         }
-        // Over each hole, flush with the wall either side.
+        // Over each hole, flush with the wall either side
         for (const auto& [hole, height] : lintels)
         {
             Box(out, Kind::Wall, {hole.a, Base(f) + height, z - kHalfWall}, {hole.b, y1, z + kHalfWall});
@@ -675,7 +650,6 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
         }
     }
 
-    // Along z, between column i - 1 and column i, stopping just inside every wall along x they meet.
     for (int i = 0; i <= w; ++i)
     {
         std::vector<Span> solid;
@@ -683,7 +657,7 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
         std::vector<Span> holes;
         std::vector<std::pair<Span, float>> lintels;
         std::vector<std::pair<Span, float>> lintelsTall;
-        std::vector<std::pair<Span, float>> sills; // (wall left standing under an opening, from the floor: Opening::sill)
+        std::vector<std::pair<Span, float>> sills;
         for (int k = 0; k < d; ++k)
         {
             const int left = Space(layout, f, i - 1, k);
@@ -699,15 +673,12 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
             {
                 if (corner[cornerIndex(i, v)] && !walled[cornerIndex(i, v)])
                 {
-                    // Met by the building's shell, and no wall of this floor across it: on into the shell by half a wall, its end
-                    // hidden in it -- not stopped at the shell's inside face, end to face, where a slit of light showed between the
-                    // rooms (you, 2026-11-23). (Only its outer half cut: the side away from the room.)
+                    // Met by the building's shell, and no wall of this floor across it
                     holes.push_back(v == k ? Span{WorldZ(v) - kHalfWall - 0.01f, WorldZ(v) - 0.0f} : Span{WorldZ(v), WorldZ(v) + kHalfWall + 0.01f});
                 }
                 else if (corner[cornerIndex(i, v)])
                 {
-                    // Into the wall across it only where that wall goes on past it both ways, and so is round it: where it
-                    // ends here, its end and this wall's side would be one face drawn twice (kSink), so this one stops at it.
+                    // Into the wall across it only where that wall goes on past it both ways
                     const bool through = Space(layout, f, i - 1, v - 1) != Space(layout, f, i - 1, v) && Space(layout, f, i, v - 1) != Space(layout, f, i, v);
                     const float sink = through ? kSink : 0.0f;
                     holes.push_back({WorldZ(v) - kHalfWall + sink, WorldZ(v) + kHalfWall - sink});
@@ -727,7 +698,7 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
             }
         }
         const float x = WorldX(i);
-        // (Stopping where a stairwell's taller wall in the same line takes over, rather than running on along its faces.)
+        // Stopping where a stairwell's taller wall in the same line takes over
         std::vector<Span> notHere = holes;
         for (const Span& span : Cut(solidTall, {}))
         {
@@ -756,22 +727,17 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
     }
 }
 
-// The building's outside: its walls in straight runs round its shape (FacilityLayout::OuterWalls), each from under the
-// ground floor -- or from the lower roof it rises over -- to a parapet over the roof behind it, with the ways out cut through
-// it: the whole building as one thing, not floors with walls stood between them. Its inside face is where every perimeter
-// room's wall face was, and it covers every slab's edge. A skin of cladding over it gives the outside a finish of its own,
-// and a post fills each outside corner.
+// The building's outside
 void Shell(const FacilityLayout& layout, Blueprint& out)
 {
-    const float bottom = Base(0) - kSlab - 0.03f; // (a little under the lowest slab's underside, not in one face with it: seen on stilts)
+    const float bottom = Base(0) - kSlab - 0.03f;
     struct Hole
     {
         Span along;
         float low = 0.0f;
         float high = 0.0f;
     };
-    // A face as a box between two corners, its long side along x or z, less its holes: cut into upright strips
-    // at every hole's edges, and each strip into what is above and below the holes in it.
+    // A face as a box between two corners, its long side along x or z
     const auto face = [&](bool alongX, float fixedLo, float fixedHi, float from, float to, const std::vector<Hole>& holes,
                           Kind kind, float faceBottom, float faceTop)
     {
@@ -812,18 +778,15 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
             }
         }
     };
-    // The cladding's foot, where a wall goes down to the ground: under the ground, but the shell and its skin one thing down
-    // the basements' walls where there are any.
+    // The cladding's foot, where a wall goes down to the ground
     const float skinBottom = layout.ground > 0 ? bottom : Base(0) - 0.25f;
-    // The windows that look out from somewhere: each an opening through the wall, inside its frame and clear of it by a hair
-    // (an edge of the hole on a face of the frame would be one face drawn twice), with a pane in it to stop anybody through.
+    // The windows that look out from somewhere
     const std::vector<FacilityOutside::Window> windows = FacilityOutside::Windows(layout);
     for (const FacilityLayout::OuterWall& wall : layout.OuterWalls())
     {
         const int side = wall.side;
         const bool alongX = side >= 2;
         std::vector<Hole> holes;
-        // The ways out through it on the ground floor, and the doorways into a passage a floor under it (SitePlan's tunnels).
         const auto cut = [&](const std::vector<FacilityLayout::Exit>& ways, int floor)
         {
             if (floor < wall.low || floor >= wall.high)
@@ -846,8 +809,6 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
         cut(layout.tunnels, layout.ground - 1);
         cut(layout.caves, 0);
         const size_t doorways = holes.size();
-        // Where it broke through, a building half fallen in (FacilityLayout::Ruin::breaches): a hole a little in from the cell's either
-        // side, its edges ragged by FacilityRuin.
         for (const FacilityLayout::Ruin::Breach& breach : layout.ruin.breaches)
         {
             const glm::ivec2 c = breach.cell;
@@ -882,7 +843,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
                                : glm::vec3(0.04f, hole.high - hole.low, hole.along.b - hole.along.a);
             out.panes.push_back(pane);
         }
-        // Inside face on the line every room's wall face along it is on; outwards from there.
+        // Inside face on the line every room's wall face along it is on
         const float at = alongX ? WorldZ(wall.line) : WorldX(wall.line);
         const float outward = (side == 0 || side == 2) ? -1.0f : 1.0f;
         const float inner = at - outward * kHalfWall;
@@ -890,22 +851,17 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
         const float skin = outer + outward * kCladding;
         const float from = alongX ? WorldX(wall.from) : WorldZ(wall.from);
         const float to = alongX ? WorldX(wall.to) : WorldZ(wall.to);
-        // From the ground, or from a little into the lower roof it stands on.
-        // (Along z a centimetre higher: where two meet at a corner, their feet are not one face -- under a building on stilts, seen.)
+        // From the ground, or from a little into the lower roof it stands on
         const float lift = alongX ? 0.0f : 0.01f;
         const float foot = (wall.low == 0 ? bottom : Base(wall.low) - kSink) + lift;
-        // (A buried part's, its roof the ground there -- FacilityLayout::Massing::Buried: no parapet, its top under the ground, the
-        // land run on over it unbroken: SiteTerrain.)
+        // A buried part's, its roof the ground there
         const bool buried = wall.high <= layout.ground;
-        // (Inside another's shell -- an outpost's, Outside::standalone -- no parapet: up to a hair over its roof, under the shell's own.)
+        // Inside another's shell
         const bool own = layout.outside.standalone;
-        const float top = Base(wall.high) + (buried ? (alongX ? -0.12f : -0.13f) : own ? kParapet : (alongX ? 0.02f : 0.015f)); // (along z a little under: corners)
-        // (A cap along z a centimetre under one along x: where two meet round an inside corner they overlap, and two tops in
-        // one place flicker.)
+        const float top = Base(wall.high) + (buried ? (alongX ? -0.12f : -0.13f) : own ? kParapet : (alongX ? 0.02f : 0.015f)); // Along z a little under
+        // A cap along z a centimetre under one along x
         const float capTop = top + kCapHeight - (alongX ? 0.0f : 0.01f);
-        // Where the building broke away (FacilityLayout::Ruin), a wall that was inside it as tall as it: no parapet over it, nor a cap
-        // -- the roof ran on over the part that fell, and broke off there. The parapet stops at the break and goes on past it.
-        // (The wall up to just under the roof all along; over that the parapet and its cap only along the runs of it that were outside.)
+        // Where the building broke away (FacilityLayout::Ruin)
         std::vector<Span> parapets{{from, to}};
         if (own && !buried && layout.ruin.Has())
         {
@@ -930,8 +886,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
             }
         }
         const bool split = own && !buried && !(parapets.size() == 1 && parapets.front().a == from && parapets.front().b == to);
-        // (Where it broke, a few centimetres under the roof: the roof broken off over it -- FacilityRuin -- and no top of the wall
-        // showing along it. But for its ends, up to the roof as before: round the corner another wall ends on it.)
+        // Where it broke, a few centimetres under the roof
         const float body = split ? Base(wall.high) - (alongX ? 0.07f : 0.08f) : top;
         const float roofTop = Base(wall.high) + (alongX ? 0.025f : 0.015f);
         std::vector<Span> raised;
@@ -948,7 +903,6 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
             }
         }
         face(alongX, std::min(inner, outer), std::max(inner, outer), from, to, holes, Kind::Wall, foot, body);
-        // (Down past basements, concrete under the ground and the cladding only over it.)
         const float under = Base(layout.ground) - 0.25f;
         if (wall.low == 0 && layout.ground > 0)
         {
@@ -976,9 +930,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
                 face(alongX, std::min(outer, skin), std::max(outer, skin), run.a, run.b, {}, Kind::Cladding, body, roofTop);
             }
         }
-        // A sill across each way out, through the whole wall, a little above the floor inside and the ground outside:
-        // the wall under the doorway otherwise ends exactly at the ground's height, and the two flicker. Standing a few
-        // millimetres proud of the cladding outside, as a sill does -- flush, its face and the cladding's were one, drawn twice.
+        // A sill across each way out, through the whole wall
         for (size_t h = 0; h < doorways; ++h)
         {
             const Hole& hole = holes[h];
@@ -995,8 +947,6 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
             }
         }
     }
-    // Each outside corner filled by a post, from where the corner begins to just over the caps, a couple of centimetres proud
-    // of the faces either side of it, so none of its faces is one of theirs.
     constexpr float kPostProud = 0.02f;
     const float reach = kShellThickness + kCladding - kHalfWall + kPostProud;
     for (const FacilityLayout::OuterCorner& corner : layout.OuterCorners())
@@ -1005,7 +955,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
         const glm::vec2 far = at + glm::vec2(corner.out) * reach;
         const float foot = corner.low == 0 ? skinBottom : Base(corner.low) - kSink;
         const bool buried = corner.high <= layout.ground;
-        // (At the end of a wall the building broke away from, FacilityLayout::Ruin, up only to its roof: no parapet along that wall.)
+        // At the end of a wall the building broke away from, FacilityLayout::Ruin
         const glm::ivec2 mine = corner.at + glm::ivec2(corner.out.x < 0 ? 0 : -1, corner.out.y < 0 ? 0 : -1);
         const bool broke = std::max(layout.ruin.Height(mine.x + corner.out.x, mine.y), layout.ruin.Height(mine.x, mine.y + corner.out.y)) >= corner.high;
         const float top = buried ? Base(corner.high) - 0.12f
@@ -1021,14 +971,13 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
     }
 }
 
-// The crawlspaces, lined in sheet metal (their floors are Slabs'): every duct cell filled from the top of the crawlspace to
-// the ceiling, inside its walls, and bridged to the duct cells beside it; and below that its sides.
+// The crawlspaces, lined in sheet metal (their floors are Slabs')
 void DuctRoofs(const FacilityLayout& layout, int f, const Openings& openings, Blueprint& out)
 {
     const float y0 = Base(f) + kDuct;
     const float y1 = Base(f) + kClear;
     const auto duct = [&](int x, int z) { return layout.At(f, x, z) == Cell::Duct; };
-    // Whether a side of a duct cell is a mouth: the opening through the wall out of it into a room.
+    // Whether a side of a duct cell is a mouth
     const auto mouth = [&](int x, int z, int dx, int dz)
     {
         const int lx = dx > 0 ? x : x + dx;
@@ -1052,10 +1001,7 @@ void DuctRoofs(const FacilityLayout& layout, int f, const Openings& openings, Bl
             const float xhi = WorldX(x + 1) - (duct(x + 1, z) ? 0.0f : kHalfWall);
             const float zlo = WorldZ(z) + (duct(x, z - 1) ? 0.0f : kHalfWall);
             const float zhi = WorldZ(z + 1) - (duct(x, z + 1) ? 0.0f : kHalfWall);
-            // The duct the one size all along: a square of its width in the middle of the cell, and an arm of the same width out
-            // to each side that is open -- more duct, or a mouth -- and all the rest of the cell up to its top solid sheet steel,
-            // so a corner turns at its width and a junction meets at it (closing only the sides that were not open left a corner
-            // a square chamber wider than the duct).
+            // The duct the one size all along
             const float cx = (WorldX(x) + WorldX(x + 1)) * 0.5f;
             const float cz = (WorldZ(z) + WorldZ(z + 1)) * 0.5f;
             const float half = FacilityLayout::kDuctWidth * 0.5f;
@@ -1118,7 +1064,7 @@ void DuctRoofs(const FacilityLayout& layout, int f, const Openings& openings, Bl
     }
 }
 
-// A point in a stairwell: how far along it from its low end, and how far across it from its low side.
+// A point in a stairwell
 glm::vec2 InWell(const FacilityLayout::Stairwell& well, float along, float across)
 {
     if (well.alongX)
@@ -1130,7 +1076,7 @@ glm::vec2 InWell(const FacilityLayout::Stairwell& well, float along, float acros
     return {WorldX(well.min.x) + across, z};
 }
 
-// Which way a flight climbs: the stairs climb along their own +z, which turned by yaw is (sin, cos).
+// Which way a flight climbs
 float ClimbYaw(const FacilityLayout::Stairwell& well)
 {
     if (well.alongX)
@@ -1140,15 +1086,14 @@ float ClimbYaw(const FacilityLayout::Stairwell& well)
     return well.rising ? 0.0f : glm::pi<float>();
 }
 
-// A ladder's hatch, in the ladder's frame (LadderFrame): half as wide across as it is, and how far out from the wall's face.
+// A ladder's hatch, in the ladder's frame (LadderFrame)
 constexpr float kHatchHalf = 0.6f;
 constexpr float kHatchOut = 1.1f;
 constexpr float kPoolHalf = FacilityMap::kPoolHalf;
-// Where the climber steps off at the top, out from the wall: past the hatch, with room for their body.
+// Where the climber steps off at the top, out from the wall
 constexpr float kLadderTopOut = 1.65f;
 
-// A ladder up the back wall of its cell (FacilityLayout::Stairwell::Way::Ladder), as a frame of its own: its origin the middle
-// of the foot of that wall, on the wall's face (in the world, at no height); +x across it, +z into the wall, -z out of it.
+// A ladder up the back wall of its cell (FacilityLayout::Stairwell::Way::Ladder)
 struct LadderFrame
 {
     glm::vec2 foot{0.0f};
@@ -1162,7 +1107,6 @@ LadderFrame FrameOf(const FacilityLayout::Stairwell& well)
     return {InWell(well, kCell - kHalfWall, kCell * 0.5f), glm::angleAxis(ClimbYaw(well), glm::vec3(0.0f, 1.0f, 0.0f))};
 }
 
-// A ceiling vent's hole (FacilityLayout::drops), half as wide as it is: room for somebody to drop through.
 constexpr float kVentHalf = 0.45f;
 
 void Slab(Blueprint& out, float top, glm::vec2 a, glm::vec2 b, Kind finish = Kind::Floor)
@@ -1171,9 +1115,7 @@ void Slab(Blueprint& out, float top, glm::vec2 a, glm::vec2 b, Kind finish = Kin
     Box(out, Kind::Ceiling, {a.x, top - kSlab, a.y}, {b.x, top - kFinish, b.y});
 }
 
-// Every floor's slab, and the roof over the top of each part -- as high as that part goes, covered as its outside says
-// (FacilityLayout::Outside::roofing): whole, but for the hole each stairwell climbs through, and the landing the flight
-// arrives at.
+// Every floor's slab, and the roof over the top of each part
 void Slabs(const FacilityLayout& layout, Blueprint& out)
 {
     const int w = layout.width;
@@ -1181,16 +1123,13 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
     for (int f = 0; f <= layout.floors; ++f)
     {
         const float top = Base(f);
-        // A floor under every cell with a storey here, a roof over every one whose storeys end under it.
-        std::vector<int> kind(static_cast<size_t>(w * d), 0); // 0 none, 1 floor, 2 roof, 3 a crawlspace's floor
+        std::vector<int> kind(static_cast<size_t>(w * d), 0);
         for (int z = 0; z < d; ++z)
         {
             for (int x = 0; x < w; ++x)
             {
                 const int h = layout.Height(x, z);
-                // (None over a hall two storeys high, Cell::Void: open from its floor up to the roof over the storey above.)
-                // (A buried part's roof, the ground over its floors, its own: 4 -- out in the open only. Where a part of the building is
-                // there at that level -- the top of a stairwell up out of the buried floors -- a floor: grass grew on the landing.)
+                // None over a hall two storeys high, Cell::Void
                 kind[static_cast<size_t>(z * w + x)] = h > f ? (layout.At(f, x, z) == Cell::Duct ? 3 : layout.At(f, x, z) == Cell::Void ? 0 : 1)
                                                        : h == f && h > 0 ? (f == layout.ground ? (layout.At(f, x, z) == Cell::Outside ? 4 : 1) : 2) : 0;
             }
@@ -1199,7 +1138,7 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
         {
             if (well.way == FacilityLayout::Stairwell::Way::Lift && f >= well.floor && f <= well.Top())
             {
-                // A lift's shaft open from its pit up through every floor it stops at; the car is its floor (Lifts).
+                // A lift's shaft open from its pit up through every floor it stops at
                 kind[static_cast<size_t>(well.min.y * w + well.min.x)] = 0;
                 if (f == well.floor)
                 {
@@ -1222,7 +1161,7 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
             }
             if (well.way == FacilityLayout::Stairwell::Way::Ladder)
             {
-                // The cell's floor round its hatch: in front of it, and either side of it back to the wall.
+                // The cell's floor round its hatch
                 const LadderFrame frame = FrameOf(well);
                 const float edge = kCell * 0.5f;
                 const auto slab = [&](float x0, float z0, float x1, float z1)
@@ -1238,7 +1177,7 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
             }
             Slab(out, top, InWell(well, kFoot + kFlight, 0.0f), InWell(well, 3.0f * kCell, kCell));
         }
-        // A ceiling vent's hole through the floor between (FacilityLayout::drops): the duct's floor only round it.
+        // A ceiling vent's hole through the floor between (FacilityLayout::drops)
         for (const FacilityLayout::Drop& drop : layout.drops)
         {
             if (drop.floor != f)
@@ -1257,7 +1196,7 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
             Slab(out, top, {mx - kVentHalf, z0}, {mx + kVentHalf, mz - kVentHalf}, Kind::Duct);
             Slab(out, top, {mx - kVentHalf, mz + kVentHalf}, {mx + kVentHalf, z1}, Kind::Duct);
         }
-        // A moon pool's hole through the lowest floor (FacilityLayout::moonPool): its cell's floor only round it.
+        // A moon pool's hole through the lowest floor (FacilityLayout::moonPool)
         if (f == 0 && layout.HasMoonPool())
         {
             const glm::ivec2 c = layout.moonPool;
@@ -1273,7 +1212,7 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
             Slab(out, top, {mx - kPoolHalf, z0}, {mx + kPoolHalf, mz - kPoolHalf});
             Slab(out, top, {mx - kPoolHalf, mz + kPoolHalf}, {mx + kPoolHalf, z1});
         }
-        // As few rectangles as a row-by-row sweep finds, floors, roofs, crawlspaces and a buried part's earth apart.
+        // As few rectangles as a row-by-row sweep finds, floors, roofs
         for (const int want : {1, 2, 3, 4})
         {
             const Kind finish = want == 4 ? Kind::Earth : want == 3 ? Kind::Duct : want == 2 && layout.outside.roofing ? Kind::Roofing : Kind::Floor;
@@ -1323,11 +1262,10 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
 
 glm::vec2 Forward(float yaw)
 {
-    // What a thing faces: its own -z, turned by yaw about y.
+    // What a thing faces
     return {-std::sin(yaw), -std::cos(yaw)};
 }
 
-// Whether a thing the plan put against a wall really is: the cell behind it is not the room's.
 bool BacksOntoWall(const FacilityLayout& layout, const FacilityLayout::Placed& thing)
 {
     const glm::ivec2 cell{static_cast<int>(std::floor(thing.at.x)), static_cast<int>(std::floor(thing.at.y))};
@@ -1336,8 +1274,7 @@ bool BacksOntoWall(const FacilityLayout& layout, const FacilityLayout::Placed& t
     return layout.RoomAt(thing.floor, cell.x, cell.y) != layout.RoomAt(thing.floor, behind.x, behind.y);
 }
 
-// Where something `depth` deep stands against the wall behind it: its back a couple of centimetres off
-// the wall's face, at floor level.
+// Where something `depth` deep stands against the wall behind it
 glm::vec3 AgainstWall(const FacilityLayout& layout, const FacilityLayout::Placed& thing, float depth)
 {
     if (!BacksOntoWall(layout, thing))
@@ -1350,7 +1287,7 @@ glm::vec3 AgainstWall(const FacilityLayout& layout, const FacilityLayout::Placed
     return {at.x, Base(thing.floor), at.y};
 }
 
-// What is left in a cabinet: mostly light, sometimes something to patch yourself up with.
+// What is left in a cabinet
 const char* SupplyItem(uint32_t roll)
 {
     roll %= 100;
@@ -1418,27 +1355,15 @@ void Things(const FacilityLayout& layout, Blueprint& out)
             AddPiece(out, Kind::Pillar, FacilityMap::ToWorld(thing.floor, thing.at), {thing.size.x, thing.height, thing.size.y}, 0.0f);
             break;
         case FacilityLayout::Thing::Breaker:
-            break; // something to use, not part of the building: the mission puts it up (MissionProps)
+            break; // something to use
         }
     }
 }
 
-// An airlock built out from a way out (FacilityLayout::Outside::airlocks): a steel vestibule, its own door at its far end opening out,
-// the building's door now its inner one -- the two never open together (WorldObjects::PlacedDoor::partner). Walls, roof and floor
-// felt; lined inside with steel, a lamp in its roof, a panel by the inner door to cycle it, hazard stripes across both thresholds,
-// AIRLOCK over its door outside.
-// Its vestibule, from a doorway in a wall on a floor: `line` the wall's line at the doorway's middle, `outward` the way it is built
-// out from it, `skin` how far out from the line the wall's face is. Outside the building (a way out's): clad, on a foundation, its
-// far door swinging out. Or inside it -- a clean room's (FacilityLayout::Room::clean), built into the room from its door: plain
-// walls, a lower roof under the room's lamps, its far door swinging on on into the room. `inside` how wide and high it is inside,
-// `doorway` its doors' (a vehicle bay's bigger: FacilityLayout::Exit::bay).
+// An airlock built out from a way out (FacilityLayout::Outside::airlocks)
 void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec2 outward, float skin, bool outside, glm::vec2 inside, float depth, glm::vec2 doorway, size_t inner, Blueprint& out,
                bool wayOut = false, float centre = 0.0f)
 {
-    // (centre: where its middle is along the wall from its doorway's -- its far door always straight on from the door into it -- so
-    // one built inside a room reaches the room's own walls, not standing in it with a slot beside it: FIX 783.)
-    // (wayOut: a way out's, built inside the building -- into the room behind the door out, the door out its outer door and its own
-    // far door, into the room, its inner one: steel all through, and a lockout on the sea's floor as one built out from the wall is.)
     const float base = Base(floor);
     const glm::vec2 along{std::abs(outward.y), std::abs(outward.x)};
     const float front = skin + depth; // its far wall's inside face
@@ -1447,13 +1372,13 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     const float hi = centre + half;
     const float top = base + (outside ? inside.y : inside.y - 0.2f);
     const float kThick = outside ? FacilitySpec::kAirlockWall : wayOut ? 0.18f : 0.1f;
-    const Kind shell = outside ? Kind::Cladding : Kind::Wall; // (lined with steel inside, below)
+    const Kind shell = outside ? Kind::Cladding : Kind::Wall; // Lined with steel inside, below
     const auto world = [&](float a, float o, float y)
     {
         const glm::vec2 p = line + along * a + outward * o;
         return glm::vec3(p.x, y, p.y);
     };
-    // A box from `a0` to `a1` along, `o0` to `o1` out, `y0` to `y1` up: felt (a piece of the building) or only drawn.
+    // A box from `a0` to `a1` along, `o0` to `o1` out, `y0` to `y1` up
     const auto piece = [&](Kind kind, float a0, float a1, float o0, float o1, float y0, float y1)
     {
         const glm::vec3 lo = glm::min(world(a0, o0, y0), world(a1, o1, y1));
@@ -1470,10 +1395,10 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
         box.size = glm::abs(q - p);
         out.dressing.push_back(box);
     };
-    // Its floor (down into the ground as a foundation is), its sides, its roof, and its far wall round its door.
+    // Its floor, its sides, its roof, and its far wall round its door
     if (outside && layout.outside.subsea)
     {
-        // (On the sea's floor, the building up on its legs: a steel skid under it, on legs of its own down into the sand.)
+        // On the sea's floor, the building up on its legs
         piece(Kind::DarkSteel, lo - kThick, hi + kThick, skin, front + kThick, base - 0.35f, base);
         for (const float a : {lo, hi - 0.25f})
         {
@@ -1487,7 +1412,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     {
         piece(Kind::Foundation, lo - kThick, hi + kThick, skin, front + kThick, base - 0.6f, base);
     }
-    // Outside, ring frames round it, a third and two thirds of the way out: a pressure vessel's, a container's ribs.
+    // Outside, ring frames round it, a third and two thirds of the way out
     if (outside)
     {
         for (const float at : {skin + (front - skin) * 0.33f, skin + (front - skin) * 0.67f})
@@ -1506,7 +1431,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     piece(shell, lo, -door, front, front + kThick, base, top);
     piece(shell, door, hi, front, front + kThick, base, top);
     piece(shell, -door, door, front, front + kThick, base + doorway.y, top);
-    // Lined inside with steel.
+    // Lined inside with steel
     constexpr float kLine = 0.012f;
     dressed(Kind::Steel, lo, lo + kLine, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
     dressed(Kind::Steel, hi - kLine, hi, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
@@ -1514,12 +1439,11 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     dressed(Kind::Steel, lo + kLine, -door, front - kLine, front, base + 0.02f, top - kLine);
     dressed(Kind::Steel, door, hi - kLine, front - kLine, front, base + 0.02f, top - kLine);
     dressed(Kind::Steel, -door, door, front - kLine, front, base + doorway.y, top - kLine);
-    // And the building's wall it is built against, round the inner door's frame: steel, not the cladding of the outside.
     const float jamb = door + 0.12f;
     dressed(Kind::Steel, lo + kLine, -jamb, skin, skin + kLine, base + 0.02f, top - kLine);
     dressed(Kind::Steel, jamb, hi - kLine, skin, skin + kLine, base + 0.02f, top - kLine);
     dressed(Kind::Steel, -jamb, jamb, skin, skin + kLine, base + doorway.y + 0.14f, top - kLine);
-    // Its floor a steel plate; hazard stripes across both its thresholds.
+    // Its floor a steel plate
     dressed(Kind::Steel, lo + kLine, hi - kLine, skin + 0.01f, front - 0.01f, base, base + 0.006f);
     for (const float o : {skin + 0.06f, front - 0.18f})
     {
@@ -1529,20 +1453,18 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
             dressed(i % 2 == 0 ? Kind::Accent : Kind::DarkSteel, a, a + doorway.x / 10.0f, o, o + 0.12f, base + 0.006f, base + 0.01f);
         }
     }
-    // The panel it is cycled at, beside the inner door: a steel box, its screen lit. And its twin by the far door, inside.
+    // The panel it is cycled at, beside the inner door
     dressed(Kind::Steel, door + 0.18f, door + 0.42f, skin + 0.01f, skin + 0.07f, base + 1.15f, base + 1.55f);
     dressed(Kind::Screen, door + 0.21f, door + 0.39f, skin + 0.07f, skin + 0.075f, base + 1.3f, base + 1.5f);
     dressed(Kind::Steel, door + 0.18f, door + 0.42f, front - 0.07f, front - 0.01f, base + 1.15f, base + 1.55f);
     dressed(Kind::Screen, door + 0.21f, door + 0.39f, front - 0.075f, front - 0.07f, base + 1.3f, base + 1.5f);
-    // What cycles its air (you, 2026-11-16: more to it than a box): a louvred vent low in each side wall, the air let out and in by
-    // them; a pair of ducts along the top of each side wall to them, a drop down the wall from each into its vent; and a drain grate in
-    // the middle of its floor.
+    // What cycles its air
     const float mid = (skin + front) * 0.5f;
     for (const float s : {-1.0f, 1.0f})
     {
         const float wall = centre + s * (half - kLine);
         const float face = wall - s * 0.05f;
-        // (along the wall: from `a0` to `a1` out from it; boxes given by their two along-the-wall extents a and o)
+        // Along the wall
         dressed(Kind::DarkSteel, std::min(wall, face), std::max(wall, face), mid - 0.42f, mid + 0.42f, base + 0.22f, base + 0.62f);
         for (int k = 0; k < 6; ++k)
         {
@@ -1566,7 +1488,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
         const float a = -0.27f + 0.09f * static_cast<float>(k);
         dressed(Kind::Steel, a, a + 0.03f, mid - 0.27f, mid + 0.27f, base + 0.012f, base + 0.018f);
     }
-    // Its name over its door, outside.
+    // Its name over its door, outside
     {
         FacilityMap::Dressing words;
         words.form = FacilityMap::Dressing::Form::Text;
@@ -1578,7 +1500,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
         words.rotation = glm::angleAxis(std::atan2(-facing.x, -facing.z), glm::vec3(0.0f, 1.0f, 0.0f));
         out.dressing.push_back(words);
     }
-    // A lamp in its roof, on the ground floor's circuit, lighting it and nothing past its walls.
+    // A lamp in its roof, on the ground floor's circuit
     {
         FacilityMap::Lamp lamp;
         lamp.position = world(0.0f, (skin + front) * 0.5f, top - 0.08f);
@@ -1597,26 +1519,22 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
         lamp.boundsMax = glm::max(world(lo, skin, base), world(hi, front, top));
         out.lamps.push_back(lamp);
     }
-    // Its own door, in its far wall, opening out; the building's door its inner one, the two never open together.
+    // Its own door, in its far wall, opening out
     WorldObjects::PlacedDoor outer = out.placements.doors[inner];
     const glm::vec3 shift = world(0.0f, front + kThick * 0.5f, 0.0f) - world(0.0f, 0.0f, 0.0f);
     outer.hinge += glm::vec3(shift.x, 0.0f, shift.z);
-    // (Outside, turned the other way: it swings out, as the inner one swings in. Inside, on into the room, as the inner one.)
+    // Outside, turned the other way
     if (outside)
     {
         outer.openYaw = outer.closedYaw - (outer.openYaw - outer.closedYaw);
     }
     outer.style = WorldObjects::PlacedDoor::Style::Airlock;
-    // A way out's: pressure doors, both, slid into the walls (a clean room's, built into a room and too narrow for one to slide into
-    // its wall, still swung; a vehicle bay's still its shutters) -- you, 2026-11-16.
     const bool slides = (outside || wayOut) && !outer.rollUp;
     outer.slides = slides;
     out.placements.doors[inner].slides = slides;
     outer.partner = static_cast<int>(inner);
     out.placements.doors[inner].style = WorldObjects::PlacedDoor::Style::Airlock;
     out.placements.doors[inner].partner = static_cast<int>(out.placements.doors.size());
-    // (A way out's, where it is: on the sea's floor, a lockout, the sea let into it and out of it as it cycles -- SiteMap. Built inside
-    // the building, the door out the one to the sea and its own the one into the building, the building beyond its far wall.)
     if (outside || wayOut)
     {
         Blueprint::Vestibule room;
@@ -1631,7 +1549,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     out.placements.doors.push_back(outer);
 }
 
-// A way out's airlock (FacilityLayout::Outside::airlocks): its vestibule built out from the building's outside face.
+// A way out's airlock (FacilityLayout::Outside::airlocks)
 void Airlock(const FacilityLayout& layout, const FacilityLayout::Exit& exit, size_t inner, Blueprint& out)
 {
     const glm::vec2 outward = exit.side == 0 ? glm::vec2(-1.0f, 0.0f) : exit.side == 1 ? glm::vec2(1.0f, 0.0f)
@@ -1640,14 +1558,13 @@ void Airlock(const FacilityLayout& layout, const FacilityLayout::Exit& exit, siz
                          : exit.side == 1 ? glm::vec2(WorldX(exit.cell.x + 1), WorldZ(static_cast<float>(exit.cell.y) + 0.5f))
                          : exit.side == 2 ? glm::vec2(WorldX(static_cast<float>(exit.cell.x) + 0.5f), WorldZ(exit.cell.y))
                                           : glm::vec2(WorldX(static_cast<float>(exit.cell.x) + 0.5f), WorldZ(exit.cell.y + 1));
-    // (A vehicle bay's wide enough and high enough round its shutter: a vehicle's airlock.)
+    // A vehicle bay's wide enough and high enough round its shutter
     const glm::vec2 inside = exit.bay ? glm::vec2(FacilitySpec::kBayWidth + 0.6f, FacilitySpec::kBayHeight + 0.4f) : glm::vec2(kAirlockWidth, kAirlockHeight);
     Vestibule(layout, layout.ground, line, outward, kShellThickness + kCladding - kHalfWall, true, inside, kAirlockDepth,
               {FacilitySpec::ExitWidth(exit), FacilitySpec::ExitHeight(exit)}, inner, out);
 }
 
-// A way out's airlock built inside the building (FacilityLayout::Exit::roomy): into the room behind the door out, filling the clear
-// ground kept for it there -- wide and deep enough for the whole crew to cycle together -- the door out its outer door.
+// A way out's airlock built inside the building (FacilityLayout::Exit::roomy)
 void InsideAirlock(const FacilityLayout& layout, const FacilityLayout::Exit& exit, size_t door, Blueprint& out)
 {
     const glm::vec2 inward = exit.side == 0 ? glm::vec2(1.0f, 0.0f) : exit.side == 1 ? glm::vec2(-1.0f, 0.0f)
@@ -1656,9 +1573,7 @@ void InsideAirlock(const FacilityLayout& layout, const FacilityLayout::Exit& exi
                          : exit.side == 1 ? glm::vec2(WorldX(exit.cell.x + 1), WorldZ(static_cast<float>(exit.cell.y) + 0.5f))
                          : exit.side == 2 ? glm::vec2(WorldX(static_cast<float>(exit.cell.x) + 0.5f), WorldZ(exit.cell.y))
                                           : glm::vec2(WorldX(static_cast<float>(exit.cell.x) + 0.5f), WorldZ(exit.cell.y + 1));
-    // Out to the room's own walls where they are near: built the size it is in a room only a little bigger, it left a strip a metre or
-    // less between its walls and the room's -- a slot, behind it or beside it (you, 2026-11-16: too close to the walls). How far the
-    // room goes in from the door, and along either side of it, in its own cells.
+    // Out to the room's own walls where they are near
     float depth = FacilitySpec::kInsideAirlockDepth;
     float width = FacilitySpec::kInsideAirlockWidth;
     float centre = 0.0f;
@@ -1672,7 +1587,6 @@ void InsideAirlock(const FacilityLayout& layout, const FacilityLayout::Exit& exi
         {
             ++deep;
         }
-        // How far the room reaches along the wall either way from the door's cell (sideways -1 and +1), over the cells the airlock is in.
         int reach[2] = {8, 8};
         for (const int s : {-1, 1})
         {
@@ -1686,24 +1600,18 @@ void InsideAirlock(const FacilityLayout& layout, const FacilityLayout::Exit& exi
                 reach[s < 0 ? 0 : 1] = std::min(reach[s < 0 ? 0 : 1], k - 1);
             }
         }
-        // Room inside from the wall's face to the room's far wall, and half its width either side of the door; the airlock's walls taken
-        // off them.
+        // Room inside from the wall's face to the room's far wall
         const float roomDeep = static_cast<float>(deep) * FacilityLayout::kCell - (kHalfWall + 0.02f) - kHalfWall - 0.18f;
-        // (Along: from the door's middle to the room's wall on each side, its own sideways sign -- which is +x or +z.)
+        // Along: from the door's middle to the room's wall on each side
         const float toWall[2] = {(static_cast<float>(reach[0]) + 0.5f) * FacilityLayout::kCell - kHalfWall - 0.18f,
                                  (static_cast<float>(reach[1]) + 0.5f) * FacilityLayout::kCell - kHalfWall - 0.18f};
-        // Not deeper, though, than leaves room to walk out of its far door into the building: stretched to the room's far wall,
-        // its door into the building opened onto that wall (you, 2026-11-17: the airlocks open up to a wall). Shorter instead.
-        // A good stride of the room left in front of its far door (you, 2026-11-30: still a box in the room, its door onto a slot) --
-        // the room is three cells deep there at least (FacilityLayout: Exit::roomy), so it always is; shallower where it is not.
         constexpr float kInFront = 2.6f;
         if (roomDeep - depth < kInFront)
         {
             depth = std::max(roomDeep - kInFront, FacilitySpec::kCleanAirlockDepth + 0.6f);
         }
-        // Either side, out to the room's wall where that is near -- never a strip under a metre and a half beside it. Its middle then
-        // where its sides are (its far door still straight on from the door out).
-        float sideA = -width * 0.5f; // its sides along, from the door's middle (the sideways axis)
+        // Either side, out to the room's wall where that is near
+        float sideA = -width * 0.5f;
         float sideB = width * 0.5f;
         if (toWall[0] - width * 0.5f < 1.5f)
         {
@@ -1714,15 +1622,14 @@ void InsideAirlock(const FacilityLayout& layout, const FacilityLayout::Exit& exi
             sideB = toWall[1] - 0.02f;
         }
         width = sideB - sideA;
-        // The sideways axis is +x or +z; the airlock's own "along" axis is its |outward| swapped -- the same, positive -- so the
-        // offset carries over as it is.
+        // The sideways axis is +x or +z
         centre = (sideA + sideB) * 0.5f;
     }
     Vestibule(layout, layout.ground, line, inward, kHalfWall + 0.02f, false, {width, FacilitySpec::kInsideAirlockHeight}, depth,
               {FacilitySpec::ExitWidth(exit), FacilitySpec::ExitHeight(exit)}, door, out, true, centre);
 }
 
-// A clean room's (FacilityLayout::Room::clean): its vestibule built into the room from its door, the room's door its inner one.
+// A clean room's (FacilityLayout::Room::clean)
 void CleanRoomAirlock(const FacilityLayout& layout, const FacilityLayout::Door& door, size_t inner, Blueprint& out)
 {
     const glm::ivec2 other = door.cell + (door.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
@@ -1734,7 +1641,6 @@ void CleanRoomAirlock(const FacilityLayout& layout, const FacilityLayout::Door& 
               {kDoorWidth, kDoorHeight}, inner, out);
 }
 
-// A door in every doorway the plan put one in, hung so it swings into the room it belongs to.
 void Doors(const FacilityLayout& layout, Blueprint& out)
 {
     const float swing = glm::radians(100.0f);
@@ -1748,19 +1654,16 @@ void Doors(const FacilityLayout& layout, Blueprint& out)
         placed.width = kPanelWidth;
         placed.height = kPanelHeight;
         placed.locked = door.locked;
-        // Its kind by the room it opens into: kept locked, or a room kept shut -- the servers, the control room -- a security door;
-        // the machinery's, a heavy one; any other room's own.
         {
             using Style = WorldObjects::PlacedDoor::Style;
             using P = FacilityLayout::Purpose;
             const P purpose = door.room >= 0 ? layout.rooms[static_cast<size_t>(door.room)].purpose : P::None;
-            // (And where the place is worked, its workshops', stores' and warehouses' too: FacilityLayout::heavyDoors.)
+            // Where the place is worked, its workshops'
             const bool works = layout.heavyDoors && (purpose == P::Workshop || purpose == P::Store || purpose == P::Warehouse);
             placed.style = door.locked || purpose == P::Servers || purpose == P::Control ? Style::Security : purpose == P::Plant || works ? Style::Heavy : Style::Room;
         }
         const float y = Base(door.floor) + 0.01f;
-        // A panel reaches along its own +x from the hinge; turned by yaw about y that is (cos, -sin), so
-        // turning it further swings it towards -z, and from -90 degrees, towards +x.
+        // A panel reaches along its own +x from the hinge
         if (door.side == 0)
         {
             const float mid = WorldZ(static_cast<float>(door.cell.y) + 0.5f);
@@ -1777,7 +1680,7 @@ void Doors(const FacilityLayout& layout, Blueprint& out)
             const bool roomBeyond = layout.RoomAt(door.floor, door.cell.x, door.cell.y + 1) == door.room;
             placed.openYaw = roomBeyond ? -swing : swing;
         }
-        // Two doors that would swing into each other: the second hung from the other side of its doorway.
+        // Two doors that would swing into each other
         const auto swingsTo = [](const WorldObjects::PlacedDoor& d)
         { return d.hinge + glm::vec3(std::cos(d.openYaw), 0.0f, -std::sin(d.openYaw)) * (d.width * 0.5f); };
         const auto clashes = [&](const WorldObjects::PlacedDoor& d)
@@ -1804,7 +1707,6 @@ void Doors(const FacilityLayout& layout, Blueprint& out)
             }
         }
         out.placements.doors.push_back(placed);
-        // Its frame, the stop on the side it does not open to.
         {
             const glm::vec3 along{std::cos(placed.closedYaw), 0.0f, -std::sin(placed.closedYaw)};
             const bool towards = placed.openYaw < placed.closedYaw; // swung to its own +z
@@ -1816,13 +1718,12 @@ void Doors(const FacilityLayout& layout, Blueprint& out)
             frame.rotation = glm::angleAxis(placed.closedYaw + (towards ? 0.0f : glm::pi<float>()), glm::vec3(0.0f, 1.0f, 0.0f));
             out.furnishing.push_back(frame);
         }
-        // (A clean room's: an airlock built into it from its door.)
+        // A clean room's
         if (door.room >= 0 && layout.rooms[static_cast<size_t>(door.room)].clean)
         {
             CleanRoomAirlock(layout, door, out.placements.doors.size() - 1, out);
         }
     }
-    // A door in each way out, and in each doorway a floor down into a passage to another building (SitePlan's tunnels).
     const auto outer = [&](const FacilityLayout::Exit& way, int at, WorldObjects::PlacedDoor::Style style)
     {
         WorldObjects::PlacedDoor placed;
@@ -1837,7 +1738,7 @@ void Doors(const FacilityLayout& layout, Blueprint& out)
             const float mid = WorldZ(static_cast<float>(lowZ) + 0.5f);
             placed.hinge = {WorldX(lowX + 1), y, mid - placed.width * 0.5f};
             placed.closedYaw = -glm::half_pi<float>();
-            // In, towards the building: +x through the west wall, -x through the east.
+            // In, towards the building
             placed.openYaw = placed.closedYaw + (way.side == 0 ? swing : -swing);
         }
         else
@@ -1847,8 +1748,7 @@ void Doors(const FacilityLayout& layout, Blueprint& out)
             placed.closedYaw = 0.0f;
             placed.openYaw = way.side == 2 ? -swing : swing;
         }
-        // A vehicle bay's: a roller shutter, rolled up into its drum on the wall inside over the doorway, running in a channel up
-        // either side of it.
+        // A vehicle bay's
         if (way.bay)
         {
             placed.rollUp = true;
@@ -1881,10 +1781,9 @@ void Doors(const FacilityLayout& layout, Blueprint& out)
     for (const FacilityLayout::Exit& exit : layout.exits)
     {
         outer(exit, layout.ground, exit.bay ? WorldObjects::PlacedDoor::Style::Heavy : WorldObjects::PlacedDoor::Style::Exit);
-        // (Through an airlock built out from it, where there is no air outside to breathe.)
-        if (layout.outside.airlocks && !exit.tubed) // (none where a dry tube is built against it: the tube is its way on)
+        if (layout.outside.airlocks && !exit.tubed) // None where a dry tube is built against it
         {
-            // Inside the building where there is room for it behind the door (you, 2026-11-15); out from the wall where there is not.
+            // Inside the building where there is room for it behind the door
             PRED_LOG_DEBUG(Gameplay, "Airlock at the way out at cell {} {} (side {}): built {}", exit.cell.x, exit.cell.y, exit.side,
                            exit.roomy && !exit.bay ? "inside" : "out from the wall");
             if (exit.roomy && !exit.bay)
@@ -1926,13 +1825,13 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
             placed.mood = LightMood::Dead;
             break;
         case FacilityLayout::LampMood::Emergency:
-            // On its own battery, breathing red, where the strip lights have gone.
+            // On its own battery, breathing red, where the strip lights have gone
             placed.kind = LightKind::Emergency;
             placed.mood = LightMood::Pulse;
             placed.range = kEmergencyLampRange;
             break;
         }
-        // The box it lights: its room, or the longer straight run of corridor it hangs over.
+        // The box it lights
         const glm::ivec2 cell{static_cast<int>(std::floor(lamp.at.x)), static_cast<int>(std::floor(lamp.at.y))};
         glm::ivec2 low = cell;
         glm::ivec2 high = cell;
@@ -1946,9 +1845,7 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
         }
         else if (inWell)
         {
-            // (A ladder's: its own cell. A flight's: its whole well, from the landing at its foot a floor down -- the flight coming up to
-            // this floor, not whichever of the flights stacked in the same well was found last: lit only from this floor up, going
-            // down the stairs walked out of its light at a hard line where the floor had been.)
+            // A ladder's
             for (const FacilityLayout::Stairwell& well : layout.stairwells)
             {
                 const bool here = well.floor == lamp.floor || well.floor == lamp.floor - 1;
@@ -1987,7 +1884,6 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
             high = alongX >= alongZ ? xHigh : zHigh;
         }
         placed.boundsMin = FacilityMap::ToWorld(fromFloor, glm::vec2(low)) - glm::vec3(0.0f, 0.02f, 0.0f);
-        // (In a hall two storeys high, up under its roof and lighting the whole height of it.)
         const bool tall = room >= 0 && layout.rooms[static_cast<size_t>(room)].tall;
         if (tall)
         {
@@ -2000,8 +1896,7 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
         {
             continue;
         }
-        // Every corridor that turns off this run near the lamp -- the other leg of a corner, a side
-        // corridor at a junction -- lit by it too, down its own length.
+        // Every corridor that turns off this run near the lamp
         const auto corridorCell = [&](glm::ivec2 c) { return layout.At(lamp.floor, c.x, c.y) == Cell::Corridor; };
         const bool runAlongX = high.x != low.x || (high.y == low.y);
         const glm::ivec2 along = runAlongX ? glm::ivec2(1, 0) : glm::ivec2(0, 1);
@@ -2047,8 +1942,7 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
         }
     }
 
-    // Through every doorway and archway, each way: the nearest working lamp on one side lights a little way
-    // into the other. Without it a lit room's doorway was a black hole into the corridor, and back.
+    // Through every doorway and archway, each way
     const size_t ownLamps = out.lamps.size();
     for (const FacilityLayout::Door& door : layout.doors)
     {
@@ -2078,10 +1972,9 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
             const glm::vec2 across = glm::vec2(to - from);
             FacilityMap::Lamp spill = out.lamps[static_cast<size_t>(best)];
             spill.spillOf = best;
-            // The middle of the doorway, a little below its top: the light is put just through it, facing on.
+            // The middle of the doorway, a little below its top
             spill.position = FacilityMap::ToWorld(door.floor, edge) + glm::vec3(0.0f, 1.95f, 0.0f);
             spill.direction = glm::normalize(glm::vec3(across.x, -0.35f, across.y));
-            // The cell beyond, and its neighbours along the doorway when they are the same kind of place.
             glm::ivec2 low = to;
             glm::ivec2 high = to;
             const glm::ivec2 along = door.side == 0 ? glm::ivec2(0, 1) : glm::ivec2(1, 0);
@@ -2110,8 +2003,6 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
 
 const Material& MaterialOf(Kind kind)
 {
-    // What each is made of: its surface set, how big it repeats and how much of the set's own colour shows -- laid on the first
-    // time it is asked for, once the textures are there to lay.
     struct Made
     {
         Kind kind;
@@ -2141,7 +2032,7 @@ const Material& MaterialOf(Kind kind)
         for (const Made& made : kMade)
         {
             laid.push_back(Surfaces::Apply(*made.plain, made.surface, made.metres, made.keep));
-            // (Snowed and rained on as the ground is, but not the ground: no footprint or wash up a shore drawn on a step.)
+            // Snowed and rained on as the ground is, but not the ground
             laid.back().weathering = 0.99f;
         }
     }
@@ -2155,8 +2046,7 @@ const Material& MaterialOf(Kind kind)
     return kWallMaterial;
 }
 
-// What its outside is made of (FacilityLayout::Outside): its cladding in its own colour and finish, its trim, accent, roof
-// plant and roof covering painted to suit, and dark glass.
+// What its outside is made of (FacilityLayout::Outside)
 Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
 {
     Material made;
@@ -2168,29 +2058,26 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
     case Kind::Kit: made = Surfaces::Apply(Material::Diffuse({0.5f, 0.51f, 0.5f}, 0.6f), "helmet_composite", 0.8f, 0.0f); break;
     case Kind::Roofing: made = Surfaces::Apply(Material::Diffuse({0.15f, 0.15f, 0.15f}, 0.95f), "asphalt", 3.0f, 0.3f); break;
     case Kind::Glazing:
-        // Dark, and smooth enough to give back the sky; hardly wet or snowed on, upright as it is.
+        // Dark, and smooth enough to give back the sky
         made = Material::Metal({0.05f, 0.065f, 0.08f}, 0.12f);
         made.weathering = 0.3f;
         return made;
     case Kind::Screen:
-        // A screen, lit: what is on it a cool glow.
+        // A screen, lit
         made = Material::Diffuse({0.04f, 0.06f, 0.08f}, 0.2f);
         made.emissive = {0.18f, 0.32f, 0.42f};
         made.weathering = 0.0f;
         return made;
     case Kind::Mirror:
-        // Silvered glass, a little hazy: with no reflection of the room to show (only the test map's mirrors have one), a mirror
-        // as sharp as a mirror gave back the sky over half of it and nothing under, black and white.
+        // Silvered glass, a little hazy
         made = Material::Metal({0.52f, 0.54f, 0.57f}, 0.32f);
-        // (Half metal, half the glass's own grey: wholly metal it gave back nothing but the lamps where it is not the one with the room
-        // drawn in it, and from the side it went black.)
+        // Half metal, half the glass's own grey
         made.metallic = 0.45f;
-        // (And the room in it, where it is the one being looked into: the game draws the room across its plane -- SiteMap::Mirrors.)
         made.reflectivity = 0.85f;
         made.weathering = 0.0f;
         return made;
     case Kind::Lettering:
-        // Paint, near white: on a dark plate, or straight on a wall.
+        // Paint, near white
         made = Material::Diffuse({0.86f, 0.86f, 0.82f}, 0.6f);
         made.weathering = 0.6f;
         return made;
@@ -2199,13 +2086,12 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
         made.weathering = 0.5f;
         return made;
     case Kind::Leaf:
-        // Leaves as the land's are: cards of the foliage picture, cut out by it, each tinted on its own corners.
         made = Material::Diffuse(glm::vec3(1.0f), 0.7f);
         made.baseColorTexture = Surfaces::FoliageAtlas();
         made.cutout = true;
         return made;
     case Kind::Frost:
-        // Rime and ice: pale, a little blue, a little glossy -- crusted as snow is, not a flat white cut out of the wall.
+        // Rime and ice
         made = Surfaces::Apply(Material::Diffuse({0.8f, 0.86f, 0.93f}, 0.3f), "snow_02", 1.2f, 0.6f);
         made.weathering = 0.2f;
         return made;
@@ -2264,13 +2150,11 @@ const char* NameOf(Kind kind)
     return "facility";
 }
 
-// A lift's shaft (FacilityLayout::Stairwell::Way::Lift), all that stands still of it: the pit under its lowest floor lined, and on
-// every floor it stops at a sill across the shaft's side of its doorway, a steel frame round the doorway, a lit indicator over it
-// and the plate its call button is on (Lifts makes the car, the doors and the buttons). And the lift itself, for Lifts to run.
+// A lift's shaft (FacilityLayout::Stairwell::Way::Lift), all that stands still of it
 void LiftShaft(const FacilityLayout& layout, const FacilityLayout::Stairwell& well, Blueprint& out)
 {
     using Form = FacilityMap::Dressing::Form;
-    // Its own frame: the middle of the shaft, +x across its doorway, -z out through it.
+    // Its own frame
     const glm::vec2 middle = InWell(well, kCell * 0.5f, kCell * 0.5f);
     const glm::quat turn = glm::angleAxis(ClimbYaw(well), glm::vec3(0.0f, 1.0f, 0.0f));
     const auto at = [&](float base, const glm::vec3& local) { return glm::vec3(middle.x, base, middle.y) + turn * local; };
@@ -2294,7 +2178,7 @@ void LiftShaft(const FacilityLayout& layout, const FacilityLayout::Stairwell& we
     const float inner = edge - kHalfWall;
     const float bottom = Base(well.floor);
 
-    // The pit's sides, in the shaft's halves of its walls, from the pit's floor (Slabs) up to the walls.
+    // The pit's sides, in the shaft's halves of its walls
     solid(Kind::Wall, bottom, {-edge, -kLiftPit, -edge}, {edge, -kSink, -inner});
     solid(Kind::Wall, bottom, {-edge, -kLiftPit, inner}, {edge, -kSink, edge});
     solid(Kind::Wall, bottom, {-edge, -kLiftPit, -inner}, {-inner, -kSink, inner});
@@ -2311,15 +2195,14 @@ void LiftShaft(const FacilityLayout& layout, const FacilityLayout::Stairwell& we
     {
         const float base = Base(f);
         lift.stops.push_back(base);
-        // A sill over the shaft's half of the wall under the doorway (the landing's floor reaches the wall's middle), a few
-        // millimetres proud.
+        // A sill over the shaft's half of the wall under the doorway
         solid(Kind::Sill, base, {-halfDoor, -kSink, -edge}, {halfDoor, kSill * 0.5f, -inner});
-        // The frame: jambs and a head, standing a little proud of the wall's face.
+        // The frame: jambs and a head, standing a little proud of the wall's face
         const float top = FacilitySpec::kLiftDoorHeight;
         drawn(Kind::Steel, base, {-halfDoor - 0.08f, 0.0f, face - 0.02f}, {-halfDoor, top + 0.08f, face + 0.01f});
         drawn(Kind::Steel, base, {halfDoor, 0.0f, face - 0.02f}, {halfDoor + 0.08f, top + 0.08f, face + 0.01f});
         drawn(Kind::Steel, base, {-halfDoor, top, face - 0.02f}, {halfDoor, top + 0.08f, face + 0.01f});
-        // The indicator over it -- a steel housing, its dark glass the floor is lit on -- and the plate beside it its call button is on.
+        // The indicator over it
         drawn(Kind::Steel, base, {-0.22f, top + 0.16f, face - 0.025f}, {0.22f, top + 0.34f, face + 0.01f});
         drawn(Kind::DarkPlastic, base, {-0.18f, top + 0.19f, face - 0.03f}, {0.18f, top + 0.31f, face - 0.02f});
         drawn(Kind::Steel, base, {halfDoor + 0.22f, 1.0f, face - 0.015f}, {halfDoor + 0.4f, 1.36f, face + 0.01f});
@@ -2327,7 +2210,7 @@ void LiftShaft(const FacilityLayout& layout, const FacilityLayout::Stairwell& we
     out.lifts.push_back(lift);
 }
 
-// What a floor is called on its signs: B1 (and on down) under the ground, G at it, 1 and on up over it.
+// What a floor is called on its signs
 std::string FloorLabel(const FacilityLayout& layout, int floor)
 {
     const int over = floor - layout.ground;
@@ -2343,7 +2226,7 @@ std::string Upper(std::string text)
     return text;
 }
 
-// Words on a face, `facing` out of it (flat), their middle at `at`: drawn, so far proud of whatever is behind them.
+// Words on a face, `facing` out of it (flat), their middle at `at`
 void Words(Blueprint& out, Kind kind, const std::string& text, float height, const glm::vec3& at, const glm::vec3& facing)
 {
     FacilityMap::Dressing words;
@@ -2356,7 +2239,7 @@ void Words(Blueprint& out, Kind kind, const std::string& text, float height, con
     out.furnishing.push_back(words);
 }
 
-// A flat plate on a face, its back on it: `size` across, high and thick.
+// A flat plate on a face, its back on it
 void Plate(Blueprint& out, Kind kind, const glm::vec3& at, const glm::vec3& facing, const glm::vec3& size)
 {
     FacilityMap::Dressing plate;
@@ -2367,13 +2250,9 @@ void Plate(Blueprint& out, Kind kind, const glm::vec3& at, const glm::vec3& faci
     out.furnishing.push_back(plate);
 }
 
-// What tells you where you are (all of it functional, nothing of the story): beside every room's door, on the side you come to
-// it from, a plate with its number -- its floor and where it comes on that floor -- what it is, and, locked, that it takes the
-// keycard; in every stairwell and ladder room, on each floor, its floor painted big on the wall; over every way out, inside,
-// a lit green EXIT.
 void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& out)
 {
-    // Each room's number on its floor, in the order the plan has them.
+    // Each room's number on its floor, in the order the plan has them
     std::vector<int> numberOf(layout.rooms.size(), 0);
     std::vector<int> onFloor(static_cast<size_t>(layout.floors), 0);
     for (size_t r = 0; r < layout.rooms.size(); ++r)
@@ -2388,7 +2267,7 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
         }
         const glm::ivec2 a = door.cell;
         const glm::ivec2 b = door.cell + (door.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
-        // On the side that is not the room's.
+        // On the side that is not the room's
         const bool fromA = layout.RoomAt(door.floor, b.x, b.y) == door.room;
         const glm::ivec2 near = fromA ? a : b;
         if (!layout.Open(door.floor, near.x, near.y))
@@ -2426,8 +2305,6 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
         }
     }
 
-    // Each stairwell's and ladder room's floors, painted big where you come into it: in a stairwell on its side wall by the landing at
-    // the bottom and at the top; in a ladder room on its side wall.
     for (const FacilityLayout::Stairwell& well : layout.stairwells)
     {
         if (well.way == FacilityLayout::Stairwell::Way::Lift)
@@ -2435,13 +2312,13 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
             continue;
         }
         const bool ladder = well.way == FacilityLayout::Stairwell::Way::Ladder;
-        // The side wall at across nought, facing across the well.
+        // The side wall at across nought, facing across the well
         const glm::vec2 a0 = InWell(well, 0.0f, 0.0f);
         const glm::vec2 a1 = InWell(well, 0.0f, 1.0f);
         const glm::vec3 facing = glm::normalize(glm::vec3(a1.x - a0.x, 0.0f, a1.y - a0.y));
         for (int f = well.floor; f <= well.Top(); ++f)
         {
-            // Along the well: at its low end's landing below, by the landing at the high end above; a ladder's by its way in on both.
+            // Along the well
             const float along = ladder || f == well.floor ? 0.55f : kFoot + kFlight + 1.4f;
             const glm::vec2 spot = InWell(well, along, kHalfWall + 0.002f);
             const glm::vec3 at{spot.x, Base(f) + 1.75f, spot.y};
@@ -2450,7 +2327,7 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
         }
     }
 
-    // Over every way out, inside, a lit green EXIT: over the doors out at the ground and into the passages under it.
+    // Over every way out, inside, a lit green EXIT
     const auto exitSign = [&](const FacilityLayout::Exit& exit, int floor)
     {
         const glm::vec2 outward = exit.side == 0 ? glm::vec2(-1.0f, 0.0f) : exit.side == 1 ? glm::vec2(1.0f, 0.0f)
@@ -2463,7 +2340,7 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
     };
     for (const FacilityLayout::Exit& exit : layout.exits)
     {
-        if (!exit.bay) // (a vehicle bay is no way out marked as one)
+        if (!exit.bay) // A vehicle bay is no way out marked as one
         {
             exitSign(exit, layout.ground);
         }
@@ -2474,10 +2351,7 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
     }
 }
 
-// A ladder's cell (FacilityLayout::Stairwell::Way::Ladder): the ladder up its back wall from the floor it stands on, through the
-// hatch in the floor above (cut by Slabs) and on up past it to hold on to stepping off; round the hatch up there a rail either
-// side, and the way on open in front. What is climbed is the player's (Blueprint::ladders);
-// what is drawn is drawn as furnishing, each rail felt as a box.
+// A ladder's cell (FacilityLayout::Stairwell::Way::Ladder)
 void LadderWell(const FacilityLayout::Stairwell& well, Blueprint& out)
 {
     using Form = FacilityMap::Dressing::Form;
@@ -2496,7 +2370,7 @@ void LadderWell(const FacilityLayout::Stairwell& well, Blueprint& out)
         out.furnishing.push_back(dressing);
     };
     const auto box = [&](Kind kind, float floor, const glm::vec3& lo, const glm::vec3& hi) { add(Form::Box, kind, floor, (lo + hi) * 0.5f, hi - lo); };
-    // Felt: a box in the world, square to it (the frame is turned by quarter turns).
+    // Felt: a box in the world, square to it
     const auto felt = [&](float floor, const glm::vec3& lo, const glm::vec3& hi)
     {
         const glm::vec3 a = frame.At(floor, lo);
@@ -2506,19 +2380,17 @@ void LadderWell(const FacilityLayout::Stairwell& well, Blueprint& out)
     const glm::quat across = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
     const glm::quat along = glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
 
-    // The ladder: two stiles from the floor to a metre over the one above, joined over the top; rungs a foot apart all the way
-    // up, past that floor to just under the top (with a bare metre of stiles over the hatch, it looked a ladder missing its
-    // steps); held off the wall by brackets.
+    // The ladder
     constexpr float kStile = 0.25f;
     constexpr float kRungOut = Ladder::kRungOut;
     const float reach = kStorey + 1.0f;
     for (const float side : {-1.0f, 1.0f})
     {
         const float x = side * kStile;
-        box(Kind::Steel, base, {x - 0.03f, 0.012f, -kRungOut - 0.03f}, {x + 0.03f, reach, -kRungOut + 0.03f}); // (on its foot plate)
+        box(Kind::Steel, base, {x - 0.03f, 0.012f, -kRungOut - 0.03f}, {x + 0.03f, reach, -kRungOut + 0.03f}); // On its foot plate
         for (const float y : {0.5f, 2.1f, kStorey + 0.75f})
         {
-            box(Kind::DarkSteel, base, {x - 0.02f, y - 0.03f, -kRungOut + 0.03f}, {x + 0.02f, y + 0.03f, 0.0f}); // (into its plate)
+            box(Kind::DarkSteel, base, {x - 0.02f, y - 0.03f, -kRungOut + 0.03f}, {x + 0.02f, y + 0.03f, 0.0f}); // Into its plate
             box(Kind::DarkSteel, base, {x - 0.05f, y - 0.07f, -0.012f}, {x + 0.05f, y + 0.07f, kHalfWall * 0.5f});
         }
         box(Kind::DarkSteel, base, {x - 0.06f, 0.0f, -kRungOut - 0.06f}, {x + 0.06f, 0.012f, -kRungOut + 0.06f});
@@ -2529,9 +2401,9 @@ void LadderWell(const FacilityLayout::Stairwell& well, Blueprint& out)
         add(Form::Cylinder, Kind::Steel, base, {0.0f, y, -kRungOut}, {0.032f, kStile * 2.0f - 0.04f, 0.032f}, across);
     }
 
-    // Up there, the hatch's lip: a painted strip on the floor along its open front.
+    // Up there, the hatch's lip
     box(Kind::Paint, top, {-kHatchHalf, 0.0f, -kHatchOut - 0.1f}, {kHatchHalf, 0.004f, -kHatchOut});
-    // A rail either side: two posts, a top rail and a knee rail, a toe board along the edge.
+    // A rail either side
     for (const float side : {-1.0f, 1.0f})
     {
         const float rail = side * (kHatchHalf + 0.06f);
@@ -2557,11 +2429,7 @@ void LadderWell(const FacilityLayout::Stairwell& well, Blueprint& out)
     out.ladders.push_back(ladder);
 }
 
-// A hall two storeys high (FacilityLayout::Room::tall): a catwalk along one of its long walls at the height of the floor over it --
-// a steel deck on brackets into the wall, a rail along its open side, toe boards -- widening at one end into a landing on two
-// posts, a hatch in it and a ladder up the wall through that from the floor, railed as a ladder well's is. Climbed (Blueprint::
-// ladders), walked and felt. At the end of whichever long wall the ladder's foot is clear there -- of doorways, vents, windows and
-// whatever stands on the floor; where neither end of either is, none.
+// A hall two storeys high (FacilityLayout::Room::tall)
 void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
 {
     using Form = FacilityMap::Dressing::Form;
@@ -2575,8 +2443,7 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
     const auto at = [](const CatwalkRun& from, float a, float d) { return from.start + from.along * a + from.into * d; };
     const CatwalkRun& run = *chosen;
 
-    // In its own terms: a along the wall from its start, y up from the hall's floor, d out from the wall -- every box square to the
-    // building, the wall running along x or z.
+    // In its own terms
     const auto point = [&](float a, float y, float d)
     {
         const glm::vec2 p = at(run, a, d);
@@ -2590,13 +2457,13 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
         box.size = glm::abs(q - p);
         out.furnishing.push_back(box);
     };
-    // A deck's plate: drawn as steel, felt.
+    // A deck's plate
     const auto plate = [&](float a0, float a1, float d0, float d1)
     {
         draw(Kind::DarkSteel, point(a0, kStorey - kThick, d0), point(a1, kStorey, d1));
         Box(out, Kind::Furniture, point(a0, kStorey - kThick, d0), point(a1, kStorey, d1));
     };
-    // A rod from one point to another.
+    // A rod from one point to another
     const auto rod = [&](Kind kind, glm::vec3 p, glm::vec3 q, float thick)
     {
         const glm::vec3 length = q - p;
@@ -2608,7 +2475,7 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
         bar.rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(length));
         out.furnishing.push_back(bar);
     };
-    // A rail along an edge, square to the wall or along it: posts, a top and a knee rail, a toe board -- felt as a low wall.
+    // A rail along an edge, square to the wall or along it
     const auto rail = [&](float a0, float d0, float a1, float d1)
     {
         const float length = std::abs(a1 - a0) + std::abs(d1 - d0);
@@ -2622,7 +2489,7 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
         {
             rod(Kind::Paint, point(a0, kStorey + y, d0), point(a1, kStorey + y, d1), 0.042f);
         }
-        const bool across = std::abs(d1 - d0) > std::abs(a1 - a0); // (running out from the wall)
+        const bool across = std::abs(d1 - d0) > std::abs(a1 - a0); // Running out from the wall
         const float wa = across ? 0.012f : 0.0f;
         const float wd = across ? 0.0f : 0.012f;
         draw(Kind::Paint, point(std::min(a0, a1) - wa, kStorey, std::min(d0, d1) - wd), point(std::max(a0, a1) + wa, kStorey + 0.1f, std::max(d0, d1) + wd));
@@ -2631,13 +2498,11 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
         Box(out, Kind::Furniture, point(std::min(a0, a1) - fa, kStorey, std::min(d0, d1) - fd), point(std::max(a0, a1) + fa, kStorey + 1.1f, std::max(d0, d1) + fd));
     };
 
-    // The deck: the landing round the hatch, then the catwalk on along the wall.
     plate(0.0f, kHoleFrom, 0.0f, kLanding);
     plate(kHoleTo, kLandingLong, 0.0f, kLanding);
     plate(kHoleFrom, kHoleTo, kHoleOut, kLanding);
     plate(kLandingLong, run.length, 0.0f, kDeck);
-    // Through the doorway onto it, from the corridor's floor: a steel threshold over the wall's thickness, and a frame.
-    // (The threshold drawn only: under it the corridor's slab and the wall of the floor below, all but level with the deck, are felt.)
+    // Through the doorway onto it, from the corridor's floor
     if (run.door > 0.0f)
     {
         constexpr float kWall = 2.0f * kHalfWall + 0.01f;
@@ -2651,14 +2516,12 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
         }
         draw(Kind::DarkSteel, point(a0 + 0.05f, kStorey + kDoorHeight - 0.05f, -kWall - 0.02f), point(a1 - 0.05f, kStorey + kDoorHeight + 0.05f, 0.012f));
     }
-    // Its open edges railed: along the catwalk, the landing's front and side, and either side of the hatch.
+    // Its open edges railed
     rail(kLandingLong, kDeck - 0.06f, run.length - 0.03f, kDeck - 0.06f);
     rail(0.03f, kLanding - 0.06f, kLandingLong - 0.06f, kLanding - 0.06f);
     rail(kLandingLong - 0.06f, kDeck - 0.06f, kLandingLong - 0.06f, kLanding - 0.12f);
     rail(kHoleFrom - 0.06f, 0.08f, kHoleFrom - 0.06f, kHoleOut - 0.04f);
     rail(kHoleTo + 0.06f, 0.08f, kHoleTo + 0.06f, kHoleOut - 0.04f);
-    // Held up: a bracket into the wall every two metres or so -- an arm under the deck, a strut from low on the wall up to its end --
-    // and the landing's two posts at its front corners.
     for (float a = kLandingLong + 0.6f; a < run.length - 0.3f; a += 2.0f)
     {
         draw(Kind::DarkSteel, point(a - 0.04f, kStorey - kThick - 0.08f, 0.0f), point(a + 0.04f, kStorey - kThick, kDeck - 0.05f));
@@ -2670,8 +2533,7 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
         Box(out, Kind::Furniture, point(a - 0.05f, 0.0f, kLanding - 0.12f), point(a + 0.05f, kStorey - kThick, kLanding - 0.02f));
     }
 
-    // The ladder up the wall through the hatch: stiles from the floor to a metre over the deck on their foot plates, held off the
-    // wall by brackets; rungs a foot apart.
+    // The ladder up the wall through the hatch
     constexpr float kStile = 0.25f;
     constexpr float kRungOut = Ladder::kRungOut;
     const float middle = (kHoleFrom + kHoleTo) * 0.5f;
@@ -2700,9 +2562,7 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
     out.ladders.push_back(ladder);
 }
 
-// A moon pool (FacilityLayout::moonPool), the way into a building on the sea's floor: a square hole through its lowest floor, open to the
-// sea under the building, the water standing in it a little under the floor (SiteMap) -- a steel lip round it, a rail round three sides
-// of it, and on the fourth a ladder down into the water, to be climbed out of it by, reaching down under the building.
+// A moon pool (FacilityLayout::moonPool), the way into a building on the sea's floor
 void MoonPool(const FacilityLayout& layout, Blueprint& out)
 {
     if (!layout.HasMoonPool())
@@ -2735,12 +2595,12 @@ void MoonPool(const FacilityLayout& layout, Blueprint& out)
         bar.rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(length));
         out.furnishing.push_back(bar);
     };
-    // The ladder's side: towards the middle of the room, where there is most floor to climb out onto.
+    // The ladder's side
     const FacilityLayout::Room& room = layout.rooms[static_cast<size_t>(layout.roomOf[layout.Index(0, c.x, c.y)])];
     const glm::vec2 roomMiddle = (glm::vec2(room.min + room.max) + glm::vec2(1.0f)) * 0.5f - glm::vec2(c) - glm::vec2(0.5f);
     const glm::vec2 toward = std::abs(roomMiddle.x) >= std::abs(roomMiddle.y) ? glm::vec2(roomMiddle.x >= 0.0f ? 1.0f : -1.0f, 0.0f)
                                                                                : glm::vec2(0.0f, roomMiddle.y >= 0.0f ? 1.0f : -1.0f);
-    // Each side by which way it faces out of the hole: the lip all round, a rail on all but the ladder's.
+    // Each side by which way it faces out of the hole
     constexpr float kLip = 0.12f;
     constexpr float kLipHigh = 0.06f;
     for (const glm::vec2 way : {glm::vec2(1.0f, 0.0f), glm::vec2(-1.0f, 0.0f), glm::vec2(0.0f, 1.0f), glm::vec2(0.0f, -1.0f)})
@@ -2754,7 +2614,7 @@ void MoonPool(const FacilityLayout& layout, Blueprint& out)
         {
             continue;
         }
-        // Posts at its ends and middle, a top rail and a knee rail -- felt as a low wall.
+        // Posts at its ends and middle, a top rail and a knee rail
         const glm::vec2 line = edge + way * (kLip * 0.5f);
         for (const float s : {-1.0f, 0.0f, 1.0f})
         {
@@ -2771,8 +2631,7 @@ void MoonPool(const FacilityLayout& layout, Blueprint& out)
         const glm::vec2 hi = line + along * (kPoolHalf + kLip * 0.5f) + way * 0.03f;
         Box(out, Kind::Furniture, {std::min(lo.x, hi.x), top + kLipHigh, std::min(lo.y, hi.y)}, {std::max(lo.x, hi.x), top + 1.05f, std::max(lo.y, hi.y)});
     }
-    // The ladder: down the hole's side under the floor, its stiles from well under the water up to a metre over the floor to hold
-    // climbing out, its rungs a foot apart -- climbed from the water, and over the lip onto the floor at its top.
+    // The ladder
     constexpr float kDown = 2.7f;
     constexpr float kStile = 0.25f;
     const glm::vec2 face = middle + toward * kPoolHalf;   // the hole's side it hangs on
@@ -2786,12 +2645,12 @@ void MoonPool(const FacilityLayout& layout, Blueprint& out)
     for (const float side : {-1.0f, 1.0f})
     {
         rod(Kind::Steel, at(side * kStile, -kDown, Ladder::kRungOut), at(side * kStile, 1.0f, Ladder::kRungOut), 0.06f);
-        // Held off the side at the floor and down under it.
+        // Held off the side at the floor and down under it
         for (const float y : {-kSlab - 0.3f, -kDown + 0.4f})
         {
             draw(Kind::DarkSteel, at(side * kStile - 0.02f, y - 0.03f, 0.0f), at(side * kStile + 0.02f, y + 0.03f, Ladder::kRungOut));
         }
-        // And bent over the lip at its top, down to the floor.
+        // Bent over the lip at its top, down to the floor
         rod(Kind::Steel, at(side * kStile, 1.0f, Ladder::kRungOut), at(side * kStile, 1.0f, -0.35f), 0.06f);
         rod(Kind::Steel, at(side * kStile, 1.0f, -0.35f), at(side * kStile, kLipHigh, -0.35f), 0.06f);
     }
@@ -2807,9 +2666,7 @@ void MoonPool(const FacilityLayout& layout, Blueprint& out)
     out.ladders.push_back(ladder);
 }
 
-// A rock face made of a box (a mine's wall or roof): each face of it a grid of small squares pushed in and out by the rock's own
-// noise, by where it is in the world (so the faces of walls side by side run on into each other), not at all along its edges (so
-// the faces meet). What is felt is the box still; this is only what is seen (FIX 773).
+// A rock face made of a box
 MeshData RockFaces(const FacilityMap::Piece& piece, uint32_t seed, bool roof)
 {
     MeshData mesh;
@@ -2839,11 +2696,9 @@ MeshData RockFaces(const FacilityMap::Piece& piece, uint32_t seed, bool roof)
                     local[u] = -half[u] + piece.size[u] * static_cast<float>(i) / static_cast<float>(nu);
                     local[v] = -half[v] + piece.size[v] * static_cast<float>(j) / static_cast<float>(nv);
                     const glm::vec3 world = piece.centre + turn * local;
-                    // Out from the face by the noise there, eased to nothing at its edges.
+                    // Out from the face by the noise there, eased to nothing at its edges
                     const float edge = std::min({local[u] + half[u], half[u] - local[u], local[v] + half[v], half[v] - local[v]});
                     const float lump = Sdf::Fbm(world * 0.75f, seed, 3);
-                    // (Only the faces looking into the workings: a wall's sides, a roof's underside -- a roof's top or a wall's, pushed up,
-                    // came through the floor over it as patches of rock: you, 2026-11-30; FIX 776.)
                     const bool inward = axis != 1 || (roof && sign < 0.0f);
                     const float push = inward ? (glm::clamp(lump * 1.25f - 0.15f, 0.0f, 1.0f) * kOut - 0.02f) * glm::smoothstep(0.0f, 0.35f, edge) : 0.0f;
                     points[static_cast<size_t>(j * (nu + 1) + i)] = world + out * push;
@@ -2878,7 +2733,7 @@ MeshData RockFaces(const FacilityMap::Piece& piece, uint32_t seed, bool roof)
                     const uint32_t b = a + 1;
                     const uint32_t c = a + static_cast<uint32_t>(nu + 1);
                     const uint32_t d = c + 1;
-                    // (Wound to face out of the box.)
+                    // Wound to face out of the box
                     if (glm::dot(glm::cross(points[b - first] - points[a - first], points[c - first] - points[a - first]), out) > 0.0f)
                     {
                         mesh.indices.insert(mesh.indices.end(), {a, b, c, b, d, c});
@@ -2894,10 +2749,7 @@ MeshData RockFaces(const FacilityMap::Piece& piece, uint32_t seed, bool roof)
     return mesh;
 }
 
-// A mine's workings (FacilityLayout::workings): the floor cut in the rock rather than built -- its walls and ceilings rock (the
-// building's outside wall round it left concrete, a wall holding the ground back), its floor the rock of the drive; along every
-// straight run of corridor a timber set each cell (two posts against its sides, a cap across), and rails down the middle on
-// their sleepers -- on round its corners and through where its drives meet.
+// A mine's workings (FacilityLayout::workings)
 void Workings(const FacilityLayout& layout, Blueprint& out)
 {
     const int f = layout.workings;
@@ -2907,13 +2759,11 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
     }
     const float base = Base(f);
     const float over = Base(f + 1);
-    // The building's own pieces on that floor, in the rock's: what lies wholly within its storey.
+    // The building's own pieces on that floor, in the rock's
     for (FacilityMap::Piece& piece : out.pieces)
     {
         const float low = piece.centre.y - piece.size.y * 0.5f;
         const float high = piece.centre.y + piece.size.y * 0.5f;
-        // (Walls and roof rock as it was dug, rough, not a concrete wall in a rock's colours -- you, 2026-11-29: they looked like
-        // retextured concrete; FIX 773. The box still what is felt: what is seen its rough faces.)
         const bool wall = piece.kind == Kind::Wall && low >= base - kSlab - 0.01f && high <= over + 0.01f;
         const bool roof = piece.kind == Kind::Ceiling && std::abs(high - (over - kFinish)) < 0.01f;
         if (wall || roof)
@@ -2923,7 +2773,7 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
             face.mesh = RockFaces(piece, layout.seed ^ 0x40C4u, roof);
             face.solid = false;
             out.shapes.push_back(std::move(face));
-            piece.kind = Kind::RockShell; // (felt, not drawn: still the building's own)
+            piece.kind = Kind::RockShell; // Felt, not drawn
         }
         else if (piece.kind == Kind::Floor && std::abs(high - base) < 0.01f)
         {
@@ -2938,7 +2788,7 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
         box.size = glm::abs(q - p);
         out.furnishing.push_back(box);
     };
-    // A box laid along a way on the ground (a rail, a sleeper): its middle, its length along `way`, how wide across, how high.
+    // A box laid along a way on the ground (a rail, a sleeper)
     const auto lay = [&](Kind kind, const glm::vec3& centre, const glm::vec3& way, float length, float width, float low, float high)
     {
         FacilityMap::Dressing box;
@@ -2948,7 +2798,7 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
         box.rotation = glm::angleAxis(std::atan2(way.x, way.z), glm::vec3(0.0f, 1.0f, 0.0f));
         out.furnishing.push_back(box);
     };
-    // Along each straight run of corridor, a cell at a time: a timber set, and the rails.
+    // Along each straight run of corridor, a cell at a time
     const auto corridor = [&](int x, int z) { return x >= 0 && z >= 0 && x < layout.width && z < layout.depth && layout.At(f, x, z) == Cell::Corridor; };
     for (int z = 0; z < layout.depth; ++z)
     {
@@ -2968,10 +2818,10 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
             const glm::vec3 along = alongX ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
             const glm::vec3 across{along.z, 0.0f, along.x};
             const float side = kCell * 0.5f - kHalfWall - 0.13f; // a post's middle, out from the corridor's
-            const float cap = kClear - 0.62f; // (under what runs along the ceiling)
+            const float cap = kClear - 0.62f; // Under what runs along the ceiling
             for (const float s : {-1.0f, 1.0f})
             {
-                // (Not across a doorway out of the corridor on that side.)
+                // Not across a doorway out of the corridor on that side
                 const glm::ivec2 beside = glm::ivec2(x, z) + (alongX ? glm::ivec2(0, s > 0.0f ? 1 : -1) : glm::ivec2(s > 0.0f ? 1 : -1, 0));
                 const bool doorway = std::any_of(layout.doors.begin(), layout.doors.end(), [&](const FacilityLayout::Door& door)
                 {
@@ -2989,9 +2839,6 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
                  middle + across * (side + 0.1f) + along * 0.12f + glm::vec3(0.0f, cap + 0.24f, 0.0f));
         }
     }
-    // The track: through every cell of corridor, each way it goes on from there joined to each other way -- straight on, round a
-    // corner on a curve, both ways through a crossing -- and ended at a stop where it goes no further (FIX 773: only on straight
-    // runs, it stopped short of every corner and every junction).
     static const glm::ivec2 kWays[4] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
     constexpr float kGauge = 0.45f; // each rail out from the middle
     const auto track = [&](const std::vector<glm::vec3>& points)
@@ -3011,7 +2858,6 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
             const glm::vec3 across{way.z, 0.0f, -way.x};
             for (const float s : {-1.0f, 1.0f})
             {
-                // (End to end, exactly: lengthened to overlap, the rails' faces fought where they met -- FIX 776.)
                 lay(Kind::Steel, (a + b) * 0.5f + across * (s * kGauge), way, length, 0.06f, 0.07f, 0.15f);
             }
             for (float t = 0.6f - since; t < length; t += 0.6f)
@@ -3021,14 +2867,14 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
             since = std::fmod(since + length, 0.6f);
         }
     };
-    // Where the track goes on from one point to the next (`goes`: each of kWays): straight through, round a corner, a stop at its end.
+    // Where the track goes on from one point to the next
     const auto node = [&](const glm::vec3& middle, const std::vector<int>& goes)
     {
         {
             const auto edge = [&](int w) { return middle + glm::vec3(static_cast<float>(kWays[w].x), 0.0f, static_cast<float>(kWays[w].y)) * (kCell * 0.5f); };
             if (goes.size() == 1)
             {
-                // The end of the line: in to the middle, and a stop across it.
+                // The end of the line
                 track({edge(goes[0]), middle});
                 const glm::vec3 way{static_cast<float>(kWays[goes[0]].x), 0.0f, static_cast<float>(kWays[goes[0]].y)};
                 lay(Kind::Wood, middle - way * 0.15f, way, 0.3f, 1.2f, 0.0f, 0.42f);
@@ -3045,9 +2891,7 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
                         track({edge(a), edge(b)});
                         continue;
                     }
-                    // Round the corner between them: a quarter of a circle about the cell's corner there. (Where three or four ways
-                    // meet, only between ways not both on a straight already, so a crossing is two straight tracks and a junction
-                    // a straight and its two curves.)
+                    // Round the corner between them
                     if (goes.size() == 4)
                     {
                         continue;
@@ -3062,7 +2906,7 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
                     for (int s = 0; s <= kSteps; ++s)
                     {
                         const float t = static_cast<float>(s) / static_cast<float>(kSteps) * glm::half_pi<float>();
-                        // From the middle of edge a (out from the corner along -db) round to the middle of edge b (out along -da).
+                        // From the middle of edge a round to the middle of edge b (out along -da)
                         arc.push_back(corner - db * (kCell * 0.5f) * std::cos(t) - da * (kCell * 0.5f) * std::sin(t));
                     }
                     track(arc);
@@ -3070,7 +2914,7 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
             }
         }
     };
-    // A drive one cell wide: the track down the middle of its cells, each way on that is one cell wide too.
+    // A drive one cell wide
     for (int z = 0; z < layout.depth; ++z)
     {
         for (int x = 0; x < layout.width; ++x)
@@ -3097,9 +2941,7 @@ void Workings(const FacilityLayout& layout, Blueprint& out)
             }
         }
     }
-    // A gallery two cells wide: the track down its middle -- along the line between its two lanes, from corner point to corner point
-    // of the cells: a point where four cells of corridor meet that are not part of anything wider (no three by three of corridor round
-    // it), joined to each such point next to it. Round its corners and through where galleries meet, as a drive's.
+    // A gallery two cells wide
     const auto block3 = [&](int x0, int z0)
     {
         for (int dz = 0; dz < 3; ++dz)
@@ -3185,14 +3027,13 @@ glm::vec3 FacilityMap::ExitOutside(const FacilityLayout& layout, const FacilityL
 {
     const glm::vec2 out = exit.side == 0 ? glm::vec2(-1.0f, 0.0f) : exit.side == 1 ? glm::vec2(1.0f, 0.0f)
                         : exit.side == 2 ? glm::vec2(0.0f, -1.0f) : glm::vec2(0.0f, 1.0f);
-    // (Past an airlock built out from it, where it has one: its far door is the way out.)
+    // Past an airlock built out from it, where it has one
     const float past = layout.outside.airlocks && !exit.tubed && !(exit.roomy && !exit.bay) && distance > 0.0f ? kAirlockDepth + FacilitySpec::kAirlockWall + 0.3f : 0.0f;
     const glm::vec2 centre = glm::vec2(exit.cell) + glm::vec2(0.5f) + out * (0.5f + (distance + past) / kCell);
     return ToWorld(layout, layout.ground, centre);
 }
 
-// The windows inside (FacilityLayout::Window): a steel frame through the wall, standing a little proud of it on both sides, a bar up its
-// middle and a ledge under it; its glass; and a blind on the room's side of some.
+// The windows inside (FacilityLayout::Window)
 void IndoorWindows(const FacilityLayout& layout, Blueprint& out)
 {
     using Window = FacilityLayout::Window;
@@ -3227,7 +3068,7 @@ void IndoorWindows(const FacilityLayout& layout, Blueprint& out)
         out.indoorPanes.push_back(pane);
         if (window.blind > 0)
         {
-            // Out of the wall into the room: whichever side of it the room is.
+            // Out of the wall into the room
             const float into = layout.RoomAt(window.floor, window.cell.x, window.cell.y) == window.room ? -1.0f : 1.0f;
             const glm::vec3 facing = alongX ? glm::vec3(0.0f, 0.0f, into) : glm::vec3(into, 0.0f, 0.0f);
             FacilityMap::Dressing blind;
@@ -3273,13 +3114,11 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
         const float base = Base(well.floor);
         const glm::vec2 foot = InWell(well, kFoot, kCell * 0.5f);
         out.flights.push_back({{foot.x, base, foot.y}, ClimbYaw(well)});
-        // Solid under the landing at the top, down to the floor the flight starts from.
         const glm::vec2 a = InWell(well, kFoot + kFlight, kHalfWall);
         const glm::vec2 b = InWell(well, 3.0f * kCell - kHalfWall, kCell - kHalfWall);
         Box(out, Kind::Fill, {a.x, base, a.y}, {b.x, base + kClear, b.y});
     }
-    // A part of a lower wing with nothing in it over the ground on any storey -- no room, no corridor, no stair -- stands as a block
-    // against the building, clad and roofed: solid all through, as it looks (you, 2026-11-22: walked into, it was not there).
+    // A part of a lower wing with nothing in it over the ground on any storey
     for (int z = 0; z < layout.depth; ++z)
     {
         for (int x = 0; x < layout.width; ++x)
@@ -3298,7 +3137,7 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
             {
                 continue;
             }
-            constexpr float kIn = 0.32f; // (inside its walls and its cladding, touching neither)
+            constexpr float kIn = 0.32f;
             for (int f = layout.ground; f < h; ++f)
             {
                 const float base = Base(f);
@@ -3318,7 +3157,7 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     FacilityServices::Fit(layout, out);
     const size_t conditionFrom = out.dressing.size();
     FacilityCondition::Dress(layout, out);
-    // (Nothing of the litter and the wear over a moon pool's opening: papers lay on the air over its water.)
+    // Nothing of the litter and the wear over a moon pool's opening
     if (layout.HasMoonPool())
     {
         const glm::vec2 pool{WorldX(static_cast<float>(layout.moonPool.x) + 0.5f), WorldZ(static_cast<float>(layout.moonPool.y) + 0.5f)};
@@ -3328,7 +3167,6 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
         };
         out.dressing.erase(std::remove_if(out.dressing.begin() + static_cast<std::ptrdiff_t>(conditionFrom), out.dressing.end(), over), out.dressing.end());
     }
-    // (Nor in an airlock: it is cycled, and swept by it -- papers lay on its floor and through its walls: you, 2026-11-30; FIX 782.)
     {
         const auto inLock = [&](const Dressing& d)
         {
@@ -3347,8 +3185,6 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     }
     Lamps(layout, out);
     Workings(layout, out);
-    // Nothing drawn on what is no longer there, a building half fallen in (FacilityLayout::Ruin): no stain, pipe, sign or anything else
-    // of a wall's across a hole broken through it, nor of a floor's over where it fell through -- the ruin's own (FacilityRuin) aside.
     if (layout.ruin.Has())
     {
         std::vector<std::pair<glm::vec3, glm::vec3>> gone;
@@ -3429,14 +3265,13 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         transform.position = piece.centre;
         transform.rotation = glm::angleAxis(piece.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
         builder.SetStructure(piece.Structural() ? structure : 0);
-        // (A room's furnishing is felt as its box, and drawn in its detail: FacilityFurniture.)
+        // A room's furnishing is felt as its box, and drawn in its detail
         if (piece.kind == Kind::Furniture)
         {
             const BodyHandle body = physics.CreateBox(piece.size * 0.5f, transform, BodyMotion::Static);
             m_bodies.push_back(body);
             continue;
         }
-        // (A mine's rock, felt as its box -- part of the building, with it -- and seen as its rough faces: FIX 776.)
         if (piece.kind == Kind::RockShell)
         {
             builder.AddSolid(transform, piece.size);
@@ -3445,7 +3280,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         builder.AddBox(NameOf(piece.kind), transform, piece.size,
                        piece.kind == Kind::Cladding ? cladding : piece.kind == Kind::Earth && m_hasEarth ? m_earth : MaterialOf(piece.kind));
     }
-    // What is shaped (Blueprint::Shape): part of the building where it is solid, as its pieces are.
+    // What is shaped (Blueprint::Shape)
     for (const Blueprint::Shape& shape : blueprint.shapes)
     {
         if (shape.mesh.indices.empty())
@@ -3455,10 +3290,9 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         builder.SetStructure(shape.solid ? structure : 0);
         builder.AddMesh(NameOf(shape.kind), Transform{}, shape.mesh, shape.kind == Kind::Cladding ? cladding : MaterialOf(shape.kind), shape.solid);
     }
-    // Its outside's dressing: drawn, not collided with. What is thin on a face casts no shadow -- in a lamp's shadow map it
-    // would be the face, and the two fight over which is in shadow.
+    // Its outside's dressing
     {
-        // (In big cells: a building's windows and bands are many small things, and in its own cells they made hundreds of meshes.)
+        // In big cells
         builder.BeginBatching(64.0f, true);
         std::map<Kind, Material> dressed;
         const auto materialOf = [&](Kind kind) -> const Material&
@@ -3485,7 +3319,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             transform.position = dressing.centre;
             transform.rotation = dressing.rotation;
             const glm::vec3& s = dressing.size;
-            // A prop (PropKit): in smaller cells and let go of past a few rooms off, for each is as much to draw as a wall of boxes.
+            // A prop (PropKit)
             if (dressing.form == Dressing::Form::Model)
             {
                 transform.scale = s;
@@ -3533,8 +3367,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             builder.SetShadows((std::min({s.x, s.y, s.z}) > 0.15f || dressing.form != Dressing::Form::Box) && dressing.form != Dressing::Form::Text &&
                                dressing.form != Dressing::Form::Patch && dressing.form != Dressing::Form::Pane && dressing.form != Dressing::Form::Shrub &&
                                dressing.form != Dressing::Form::Tuft && dressing.form != Dressing::Form::Sprig);
-            // A stain on a wall, a floor or a ceiling: a mark laid on it (Material::decal), darkening what is under it, not a solid
-            // colour over it. (Frost on them is a crust, drawn as one.)
+            // A stain on a wall, a floor or a ceiling
             const bool mark = dressing.form == Dressing::Form::Patch && dressing.kind != Kind::Frost;
             static const Material kMark = []
             {
@@ -3542,8 +3375,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
                 decal.decal = true;
                 return decal;
             }();
-            // A window's glass: glass, seen through from outside into the room behind it, a little tinted and giving back some of the sky --
-            // not the dark solid sheet it was, a window painted on (you, 2026-11-30: get rid of the fake windows, see through them; FIX 831).
+            // A window's glass
             static const Material kWindowGlass = []
             {
                 Material glass = Material::Metal({0.06f, 0.075f, 0.09f}, 0.08f);
@@ -3556,11 +3388,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         }
         builder.SetShadows(true);
     }
-    // The panes in the windows open through the walls: felt, not seen -- part of the building as its walls are. (On the sea's floor,
-    // seen: thick glass with the sea pressed against it, dark and green, so the water outside is murk beyond a few metres as it is
-    // from in it -- through an open window it looked as clear as air: you, 2026-11-24; FIX 735.)
-    // (Next to black itself, and less of it: what is seen in it is the murk past it -- fs_mesh's sea beyond -- and a glint, not the glass.
-    // Lit as a green wall, the torch made the window glow: you, 2026-12-06.)
+    // The panes in the windows open through the walls
     static const Material kSeaGlass = []
     {
         Material glass = Material::Diffuse({0.003f, 0.01f, 0.012f}, 0.1f);
@@ -3568,7 +3396,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         glass.weathering = 0.0f;
         return glass;
     }();
-    // (And those inside: clear, hardly there but for what it gives back.)
+    // Those inside
     static const Material kIndoorGlass = []
     {
         Material glass = Material::Metal({0.2f, 0.22f, 0.23f}, 0.07f);
@@ -3616,7 +3444,6 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
     if (lights != nullptr)
     {
         m_firstLight = lights->Count();
-        // Every box here ends in the middle of a wall, a tenth of a metre inside it: no margin wanted.
         lights->SetBoundsMargin(0.0f);
         m_hasLights = true;
         const glm::vec3 down{0.0f, -1.0f, 0.0f};
@@ -3652,7 +3479,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
     {
         if (dressing.kind == Kind::Mirror && dressing.form == Dressing::Form::Box)
         {
-            // (Thinnest across its face: that is the way out of it.)
+            // Thinnest across its face
             const glm::vec3 axis = dressing.size.x < dressing.size.z ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
             m_mirrors.emplace_back(dressing.centre, glm::normalize(dressing.rotation * axis));
         }

@@ -30,7 +30,6 @@ namespace pred
 {
 namespace
 {
-
 CVar<int> cv_fixedHz{"app.fixed_hz", 60, "Fixed simulation tick rate in Hz"};
 CVar<int> cv_maxFrames{"app.max_frames", 0, "Exit after this many frames (0 = run until closed)"};
 CVar<float> cv_timeScale{"app.time_scale", 1.0f, "How fast the game's time runs (0.05 to 4): slowed right down, to watch a movement through frame by frame"};
@@ -39,8 +38,7 @@ CVar<int> cv_height{"r.height", 900, "Window height", CVarFlags::Archive};
 CVar<bool> cv_fullscreen{"r.fullscreen", false, "Fullscreen window (applied at startup)", CVarFlags::Archive};
 CVar<bool> cv_vsync{"r.vsync", true, "Vertical sync", CVarFlags::Archive};
 CVar<int> cv_msaa{"r.msaa", 0, "MSAA samples: 0, 2, 4, 8, 16", CVarFlags::Archive};
-// A cap on the frame rate, 0 for none. With v-sync off an uncapped game renders as fast as it can, which
-// is a hot, loud machine drawing frames nobody's screen can show.
+// A cap on the frame rate, 0 for none
 CVar<int> cv_maxFps{"r.max_fps", 0, "Most frames a second, 0 for no limit", CVarFlags::Archive};
 CVar<bool> cv_muteUnfocused{"audio.mute_unfocused", false, "Silence the game while its window is behind another",
                             CVarFlags::Archive};
@@ -70,9 +68,7 @@ std::string TimestampForFile()
 
 } // namespace
 
-// ---------------------------------------------------------------------------
 // Command line
-// ---------------------------------------------------------------------------
 
 const char* CommandLine::Usage()
 {
@@ -174,9 +170,7 @@ CommandLine CommandLine::Parse(int argc, char** argv)
     return result;
 }
 
-// ---------------------------------------------------------------------------
 // Application
-// ---------------------------------------------------------------------------
 
 Application::Application() = default;
 
@@ -204,8 +198,7 @@ int Application::Run(Game& game, int argc, char** argv)
         Log::SetGlobalLevel(spdlog::level::from_str(*m_commandLine.logLevel));
     }
 
-    // Which of the two builds this is, said once and in the log, because the difference is invisible
-    // from the outside until somebody goes looking for a menu entry that is not there.
+    // Which of the two builds this is, said once and in the log
 #if PRED_DEV_TOOLS
     PRED_LOG_INFO(Engine, "Project Predation {} ({}) starting (developer build)", BuildInfo::Label(), BuildInfo::Commit());
 #else
@@ -272,8 +265,6 @@ int Application::Run(Game& game, int argc, char** argv)
             m_fixedStepsLastFrame = m_fixedStep.Accumulate(m_simulationHeld ? 0.0 : dt);
             for (int i = 0; i < m_fixedStepsLastFrame; ++i)
             {
-                // Gameplay decides first, then physics resolves what it asked for. Both run at the
-                // fixed rate so the simulation stays reproducible and network-predictable.
                 game.OnFixedUpdate(m_fixedStep.Step());
                 if (cv_physicsEnabled.Get())
                 {
@@ -299,7 +290,7 @@ int Application::Run(Game& game, int argc, char** argv)
         size_t debugLines = 0;
         {
             PRED_PROFILE_SCOPE("Render");
-            // Into post-processing's target when it has one, and finished onto the screen by it after.
+            // Into post-processing's target when it has one
             const bgfx::FrameBufferHandle sceneTarget =
                 m_postProcess.Prepare(m_renderer.Width(), m_renderer.Height(), m_renderer.Msaa());
             m_renderer.SetSceneTarget(sceneTarget);
@@ -333,7 +324,7 @@ int Application::Run(Game& game, int argc, char** argv)
                 info.physicsEnabled = cv_physicsEnabled.Get();
                 m_overlay.Draw(info);
             }
-            // (In the interface's own units, scaled with the window -- ImGuiLayer -- not the window's pixels.)
+            // In the interface's own units, scaled with the window
             const ImVec2 shown = ImGui::GetIO().DisplaySize;
             m_console.Draw(static_cast<int>(shown.x), static_cast<int>(shown.y));
             game.OnImGui();
@@ -347,9 +338,7 @@ int Application::Run(Game& game, int argc, char** argv)
 
         m_fileWatcher.Poll(m_clock.ElapsedSeconds());
 
-        // Held to the cap, if there is one: slept most of the way and waited out the last millisecond,
-        // because a sleep on Windows can overshoot by that much and a cap that misses by a millisecond
-        // every frame is a stutter.
+        // Held to the cap, if there is one
         if (const int cap = cv_maxFps.Get(); cap > 0 && m_commandLine.execCommands.empty())
         {
             const double frame = 1.0 / static_cast<double>(cap);
@@ -377,8 +366,6 @@ int Application::Run(Game& game, int argc, char** argv)
         }
     }
 
-    // Said out loud at the end of every run, so a headless one answers the only performance
-    // question that matters here without anyone having to watch an overlay. Sixty is the floor.
     const float averageMs = stats.AverageFrameMs();
     PRED_LOG_INFO(Engine, "Main loop finished after {} frames, {:.2f} ms average ({:.0f} FPS)",
                   m_frameIndex, averageMs, averageMs > 0.0f ? 1000.0f / averageMs : 0.0f);
@@ -471,8 +458,7 @@ bool Application::InitSubsystems(const CommandLine& commandLine)
     SetHeldPulse([](void* context) { static_cast<Renderer*>(context)->ShowAgain(); }, &m_renderer);
     m_renderer.SetBgfxStatsOverlay(cv_bgfxStats.Get());
     cv_vsync.OnChange([this](CVarBase&) { m_renderer.SetVSync(cv_vsync.Get()); });
-    // The display, as it is changed rather than at the next start: a setting that only applies after a
-    // restart is a setting nobody can judge.
+    // The display, as it is changed
     cv_msaa.OnChange([this](CVarBase&) { m_renderer.SetMsaa(cv_msaa.Get()); });
     cv_fullscreen.OnChange([this](CVarBase&) { m_window.SetFullscreen(cv_fullscreen.Get()); });
     cv_width.OnChange([this](CVarBase&) { m_window.SetSize(cv_width.Get(), cv_height.Get()); });
@@ -488,16 +474,11 @@ bool Application::InitSubsystems(const CommandLine& commandLine)
     {
         return false;
     }
-    // Optional: a machine that cannot build it gets the clear colour behind the world, which is what
-    // was there before there was a sky at all.
     m_skyRenderer.Init(m_shaders);
     m_postProcess.Init(m_shaders);
-    // Before anything can be drawn: the first entry is the white pixel every untextured material
-    // samples, so a draw with no texture of its own still has one bound.
+    // Before anything can be drawn
     m_textures.Init();
     m_sceneRenderer.SetTextures(m_textures);
-    // So the reflection pass can draw the same sky behind itself that the world has. Without it a
-    // mirror shows a flat clear colour everywhere the world does not reach.
     m_sceneRenderer.SetSky(m_skyRenderer);
 
     PhysicsWorld::Settings physicsSettings;
@@ -506,9 +487,7 @@ bool Application::InitSubsystems(const CommandLine& commandLine)
     {
         return false;
     }
-    // Not checked, deliberately. A machine with no sound card, or one running this over a remote
-    // desktop, still plays the game; the engine holds its sounds and its voices either way and
-    // simply mixes nothing. Refusing to start over it would be the tail wagging the dog.
+    // Not checked, deliberately
     {
         AudioEngine::Settings audioSettings;
         audioSettings.sampleRate = std::clamp(cv_audioRate.Get(), 8000, 192000);
@@ -526,11 +505,7 @@ bool Application::InitSubsystems(const CommandLine& commandLine)
     m_console.AttachLogSink();
     RegisterCoreCommands();
 
-    // The shipped bindings, then whatever the player has rebound on top.
-    //
-    // Two files rather than one, and the player's holds only what they changed. A copy of the whole
-    // set would go stale the first time an action was added to the game: it would arrive unbound for
-    // everybody who had ever touched a key, because their file was written before it existed.
+    // The shipped bindings, then whatever the player has rebound on top
     const std::filesystem::path bindingsFile = Paths::AssetsRoot() / "Config" / "input.json";
     m_input.LoadBindings(bindingsFile);
     m_input.MergeBindings(Paths::UserBindings());
@@ -549,8 +524,7 @@ bool Application::InitSubsystems(const CommandLine& commandLine)
 
 void Application::ShutdownSubsystems()
 {
-    // Not from a scripted run: a test that turns the exposure up to see something in the dark should not
-    // leave the player's own game four times too bright. Only a game somebody played saves what they set.
+    // Not from a scripted run
     const bool scripted = !m_commandLine.execCommands.empty() || m_commandLine.maxFrames.has_value();
     if (m_subsystemsInitialized && !scripted)
     {
@@ -567,10 +541,7 @@ void Application::ShutdownSubsystems()
     cv_height.ClearOnChange();
     cv_bgfxStats.ClearOnChange();
     cv_audioVolume.ClearOnChange();
-    // First of everything, and before SDL is shut down. The audio device runs a thread of its own
-    // that is inside the mixer whenever it likes, so it has to be stopped while the thing it is
-    // mixing still exists. Left to the destructor it ran after SDL_Quit had already taken the
-    // subsystem out from under it.
+    // First of everything, and before SDL is shut down
     m_audio.Shutdown();
     m_fileWatcher.Clear();
     m_console.Shutdown();
@@ -580,7 +551,7 @@ void Application::ShutdownSubsystems()
     m_postProcess.Shutdown();
     m_skyRenderer.Shutdown();
     m_sceneRenderer.Shutdown();
-    // GPU buffers must go before the shader library and the device itself.
+    // GPU buffers must go before the shader library and the device itself
     m_meshes.Shutdown();
     m_textures.Shutdown();
     m_shaders.Shutdown();
@@ -610,8 +581,6 @@ void Application::RunExecQueue()
     while (m_execNext < m_execQueue.size())
     {
         const std::string& command = m_execQueue[m_execNext++];
-        // Not a console command, so a typo in it is not "unknown command" in the middle of a run
-        // but simply a number of frames.
         if (command.rfind("wait", 0) == 0 && (command.size() == 4 || command[4] == ' '))
         {
             const int frames = command.size() > 5 ? std::atoi(command.c_str() + 5) : 1;
@@ -637,7 +606,6 @@ void Application::ShowLoading(const std::string& what, float progress)
     m_loadingWhat = what;
     m_loadingAt = std::max(progress, m_loadingAt);
     m_loadingSince = m_clock.ElapsedSeconds();
-    // Up until it is done, the work between the steps keeps it moving (LoadingPulse).
     if (progress < 1.0f)
     {
         SetLoadingPulse(
@@ -661,7 +629,7 @@ void Application::ShowLoading(const std::string& what, float progress)
 
 void Application::DrawLoading()
 {
-    // The window kept answering (dragged, or closed: that is seen once the loading is done) -- nothing else of the input.
+    // The window kept answering
     SDL_Event event;
     while (SDL_PollEvent(&event))
     {
@@ -674,8 +642,7 @@ void Application::DrawLoading()
             m_renderer.Resize(event.window.data1, event.window.data2);
         }
     }
-    // The line: never back, and never a jump -- eased on towards where its step began, and on past it while the step takes
-    // its time, a little less far the longer (the next step is somewhere ahead; it should not be passed).
+    // The line: never back, and never a jump
     const double now = m_clock.ElapsedSeconds();
     const auto since = static_cast<float>(now - m_loadingSince);
     const float creep = std::min(0.12f, 1.0f - m_loadingAt) * (1.0f - std::exp(-since / 1.5f));
@@ -685,13 +652,10 @@ void Application::DrawLoading()
     m_loadingDrawn = now;
     const std::string& what = m_loadingWhat;
     const float progress = m_loadingShown;
-    // A frame of its own, as the boot cards that follow it look: black, what is being made ready low on the right with three
-    // dots walking beside it, and a hairline along the foot of the screen filling as it goes.
+    // A frame of its own, as the boot cards that follow it look
     m_renderer.SetSceneTarget(BGFX_INVALID_HANDLE);
     m_renderer.BeginFrame();
     m_imgui.BeginFrame();
-    // (The whole screen in the interface's own units -- scaled with the window, ImGuiLayer -- not the window's pixels: on a window
-    // shorter than the interface is laid out for, it fell short of the right and the bottom: you, 2026-11-17.)
     const ImVec2 shown = ImGui::GetIO().DisplaySize;
     const float width = shown.x;
     const float height = shown.y;
@@ -728,8 +692,6 @@ void Application::DrawLoading()
 void Application::PumpEvents(Game& game)
 {
     m_input.BeginFrame();
-    // A captured mouse belongs to the game, and the UI is told so before it sees any of this frame's
-    // events (see ImGuiLayer::SetMouseIgnored for what went wrong when it was not).
     m_imgui.SetMouseIgnored(m_window.IsRelativeMouse());
 
     SDL_Event event;
@@ -763,11 +725,7 @@ void Application::PumpEvents(Game& game)
         game.OnEvent(event);
     }
 
-    // While the mouse is captured the OS cursor does not move, so ImGui's idea of where the pointer
-    // is freezes wherever it last was. If that happened to be over a panel, it reports wanting the
-    // mouse for ever, and the game stops receiving any mouse movement at all: opening the debug
-    // overlay would silently take mouse look away until the pointer was released and moved. A
-    // captured mouse belongs to the game, full stop.
+    // While the mouse is captured the OS cursor does not move
     const bool captured = m_window.IsRelativeMouse();
     m_input.SetBlocked(m_console.IsOpen() || m_imgui.WantCaptureKeyboard(),
                        !captured && m_imgui.WantCaptureMouse());
@@ -840,8 +798,6 @@ void Application::RegisterCoreCommands()
         "screenshot [name]");
 
 #if PRED_DEV_TOOLS
-    // A scripted pointer and keys for the UI, for testing panels from --exec with nobody at the machine. Positions are
-    // the UI's, from the top left of the window.
     m_console.RegisterCommand(
         "ui_move", "Put the scripted UI pointer somewhere: ui_move <x> <y>",
         [this](const std::vector<std::string>& args)

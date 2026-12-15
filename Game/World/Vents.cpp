@@ -12,16 +12,12 @@
 
 namespace pred
 {
-
 namespace Vents
 {
-
 namespace
 {
-
 constexpr float kTau = 6.28318530718f;
 
-// SplitMix64, as the sites are planned with: the same sequence on every machine.
 struct Random
 {
     uint64_t state;
@@ -67,8 +63,7 @@ std::vector<Vent> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
         return vents;
     }
     Random random((static_cast<uint64_t>(seed) << 27) ^ 0x7E47ull);
-    // Over the site's ground and as far round it as anybody may go, a little further: some among the buildings' open
-    // ground, most out on the world's own.
+    // Over the site's ground and as far round it as anybody may go
     const float reach = SiteTerrain::kRoam + 30.0f;
     const int wanted = 8 + static_cast<int>(random.Unit() * 7.0f);
     for (int tries = 0; tries < wanted * 12 && static_cast<int>(vents.size()) < wanted; ++tries)
@@ -97,8 +92,7 @@ std::vector<Vent> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
 
 MeshData Mound(const Vent& vent, const std::string& biome, uint32_t seed)
 {
-    // A low cone of rock round a mouth, its rim broken, crusted with what it breathes out -- the crust brightest at the
-    // mouth and spattered down its sides.
+    // A low cone of rock round a mouth, its rim broken
     MeshData mesh;
     const bool toxic = biome == "toxic";
     const glm::vec3 crust = toxic ? glm::vec3(0.95f, 0.8f, 0.18f) : glm::vec3(0.85f, 0.83f, 0.78f);
@@ -111,7 +105,7 @@ MeshData Mound(const Vent& vent, const std::string& biome, uint32_t seed)
     for (int r = 0; r <= kRings; ++r)
     {
         const float t = static_cast<float>(r) / kRings; // 0 at the foot, 1 at the mouth
-        // Up the cone from its foot, then down into the mouth.
+        // Up the cone from its foot, then down into the mouth
         const float radius = wide * (1.0f - 0.82f * t);
         const float y = r == kRings ? high * 0.55f : high * std::sin(t * 1.5708f);
         for (int s = 0; s < kSides; ++s)
@@ -136,8 +130,7 @@ MeshData Mound(const Vent& vent, const std::string& biome, uint32_t seed)
             mesh.indices.insert(mesh.indices.end(), {a + s, b + s, a + n, a + n, b + s, b + n});
         }
     }
-    // And its throat: down from the mouth into the dark, narrowing, and closed just over the ground (the ground would hide it
-    // any lower) in a dark that reads as deep from above. An open ring, it showed the ground straight through it.
+    // Its throat
     {
         const auto mouth = static_cast<uint32_t>(kRings * kSides);
         const auto throat = static_cast<uint32_t>(mesh.vertices.size());
@@ -160,7 +153,7 @@ MeshData Mound(const Vent& vent, const std::string& biome, uint32_t seed)
         for (uint32_t s = 0; s < kSides; ++s)
         {
             const uint32_t n = (s + 1) % kSides;
-            // (Facing in and up, to an eye looking down into it.)
+            // Facing in and up, to an eye looking down into it
             mesh.indices.insert(mesh.indices.end(), {mouth + s, throat + s, mouth + n, mouth + n, throat + s, throat + n});
             mesh.indices.insert(mesh.indices.end(), {throat + s, end, throat + n});
         }
@@ -175,7 +168,7 @@ void Plumes(const std::vector<Vent>& vents, const glm::vec3& own, float thick, d
     {
         return;
     }
-    // Lit by the sky and a little by the sun, which it scatters.
+    // Lit by the sky and a little by the sun, which it scatters
     const glm::vec3 lit = light.ambientSky * 0.9f + light.ambientGround * 0.3f + light.sunColor * std::max(light.sunIntensity, 0.0f) * 0.35f;
     constexpr int kPuffs = 44;
     constexpr float kLife = 12.0f; // seconds from the mouth to gone
@@ -190,7 +183,6 @@ void Plumes(const std::vector<Vent>& vents, const glm::vec3& own, float thick, d
         const float fog = std::clamp((distance - light.fogStart) / std::max(light.fogEnd - light.fogStart, 1.0f), 0.0f, 1.0f);
         for (int p = 0; p < kPuffs; ++p)
         {
-            // Each puff its own way through its life, the vent breathing harder and softer as it goes.
             const float offset = Hash(static_cast<uint32_t>(v) * 977u, static_cast<uint32_t>(p));
             const double cycle = seconds / kLife + offset;
             const float age = static_cast<float>(cycle - std::floor(cycle));
@@ -212,7 +204,7 @@ void Plumes(const std::vector<Vent>& vents, const glm::vec3& own, float thick, d
 void Plumes(const std::vector<Vent>& vents, const std::string& biome, double seconds, const glm::vec3& wind, const Environment& light,
             const glm::vec3& eye, std::vector<Sprite>& out)
 {
-    // Steam white, gas a sickly yellow-green, and thicker.
+    // Steam white, gas a sickly yellow-green, and thicker
     const bool toxic = biome == "toxic";
     Plumes(vents, toxic ? glm::vec3(0.62f, 0.68f, 0.18f) : glm::vec3(0.86f, 0.86f, 0.86f), toxic ? 0.3f : 0.16f, seconds, wind, light, eye, out);
 }

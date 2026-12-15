@@ -21,15 +21,10 @@
 using namespace pred;
 using namespace pred::TestMapSpec;
 
-// The creature on the real test map, brain and body together, with players that are nothing but
-// what its senses are told. Everything the exit criterion for this phase asks for is here: it
-// navigates, sees, hears, pursues, investigates, attacks and retreats.
+// The creature on the real test map, brain and body together
 namespace
 {
-
-// A hunter from this seed, whatever temperament the seed itself would give it. Most of these tests are
-// about how a creature hunts, and a timid one would pass them by keeping out of the way; the
-// temperaments have tests of their own.
+// A hunter from this seed, whatever temperament the seed itself would give it
 CreatureTraits Hunter(uint32_t seed)
 {
     CreatureTraits traits = CreatureTraits::FromSeed(seed);
@@ -62,12 +57,7 @@ struct CreatureHarness
         creature->SetShownState(creature->Position(), yaw, 0.0f, 0.0f, true);
     }
 
-    // The same question the game answers: is anything solid between two points. Stopping a little
-    // short of the far end, because the far end is usually a body with a shape of its own.
-    //
-    // And seeing through creatures, its own body and any other, as the game does: its eyes are inside
-    // its own box, and a second creature standing in the same place -- the copy a client is shown --
-    // would otherwise blind it.
+    // The same question the game answers
     bool Clear(const glm::vec3& from, const glm::vec3& to) const
     {
         const glm::vec3 along = to - from;
@@ -99,7 +89,7 @@ struct CreatureHarness
         }
         return true;
     }
-    // Other creatures, whose bodies sight passes through, as its own.
+    // Other creatures, whose bodies sight passes through, as its own
     std::vector<const Creature*> seeThrough;
 
     CreatureSenses Senses(const std::vector<SensedPlayer>& players, const std::vector<Noise>& noises = {})
@@ -113,12 +103,11 @@ struct CreatureHarness
         return senses;
     }
 
-    // Lockers, as the game describes them. The test map has none of its own.
+    // Lockers, as the game describes them
     std::vector<HidingPlace> places;
     std::vector<BodySense> bodies;
 
-    // Runs for a while at the game's tick. The noises are made on the first tick only; `watch` sees
-    // every tick, so a test can notice a moment that does not last -- a strike -- as it happens.
+    // Runs for a while at the game's tick
     template <typename Watch>
     void Run(float seconds, const std::vector<SensedPlayer>& players, std::vector<Noise> noises,
              Watch&& watch)
@@ -137,8 +126,6 @@ struct CreatureHarness
         Run(seconds, players, std::move(noises), [](const Creature&) {});
     }
 
-    // The same, with the players worked out afresh every tick from where the creature is -- for
-    // somebody who turns to keep it in view, as anybody watching something move would.
     template <typename Players, typename Watch>
     void RunLive(float seconds, Players&& players, Watch&& watch)
     {
@@ -164,9 +151,7 @@ struct CreatureHarness
     }
 };
 
-// Damage as a share of what this creature can take, after its plates. The tests were written against
-// one body with 160 health; a body from a seed can take anything from 700 to 4000, and "a round" or
-// "badly hurt" has to mean the same thing to every one of them.
+// Damage as a share of what this creature can take, after its plates
 float Share(const Creature& creature, float oldAmount)
 {
     return oldAmount / 160.0f * creature.MaxHealth() / std::max(1.0f - creature.Capabilities().armour, 0.1f);
@@ -183,8 +168,7 @@ SensedPlayer Somebody(int id, const glm::vec3& feet, float height = 1.8f, float 
     return player;
 }
 
-// A place in open ground with a clear view a given distance ahead of a creature facing -Z. Found
-// rather than assumed, because the plaza has things standing in it.
+// A place in open ground with a clear view a given distance ahead of a creature facing -Z
 bool OpenView(CreatureHarness& harness, float distance, glm::vec3& creatureAt, glm::vec3& playerAt)
 {
     for (float x = -6.0f; x <= 6.0f; x += 1.5f)
@@ -232,11 +216,11 @@ TEST_CASE("A creature's temperament comes from its seed", "[creature]")
     CHECK(a.perception == b.perception);
     CHECK(a.runSpeed == b.runSpeed);
 
-    // And different seeds are different animals.
+    // Different seeds are different animals
     const CreatureTraits c = CreatureTraits::FromSeed(43);
     CHECK((c.aggression != a.aggression || c.fear != a.fear || c.curiosity != a.curiosity));
 
-    // Every trait inside its range, across a spread of seeds.
+    // Every trait inside its range, across a spread of seeds
     for (uint32_t seed = 0; seed < 200; ++seed)
     {
         const CreatureTraits t = CreatureTraits::FromSeed(seed);
@@ -266,14 +250,13 @@ TEST_CASE("A glimpse is not a sighting; a steady look is", "[creature][senses]")
     track = harness.TrackOf(1);
     INFO("exposure after a steady look " << track->exposure);
     CHECK(track->visible);
-    // Hunting them, or already on them: 8 m is a second and a half at a run.
+    // Hunting them, or already on them
     const Behavior now = harness.creature->Brain().Current();
     CHECK((now == Behavior::Hunt || now == Behavior::Attack));
 }
 
 TEST_CASE("It does not see through walls", "[creature][senses]")
 {
-    // Inside the dark room facing its back wall, with somebody standing in the open behind it.
     const glm::vec3 inside{kDarkRoomX, 0.06f, kDarkRoomZ};
     CreatureHarness harness(7, inside, glm::radians(-90.0f)); // yaw -90: facing -X, the back wall
     const glm::vec3 behindWall{kDarkRoomX - kDarkRoomWidth * 0.5f - 3.0f, 0.0f, kDarkRoomZ};
@@ -309,7 +292,7 @@ TEST_CASE("Lying low in the dark a few metres in front of it is harder to see, n
     glm::vec3 at;
     glm::vec3 player;
     REQUIRE(OpenView(harness, 6.0f, at, player));
-    // Prone in a dark duct, near enough to touch in a few strides: made out in a few seconds.
+    // Prone in a dark duct, near enough to touch in a few strides
     harness.Run(4.0f, {Somebody(1, player, 0.45f, 0.05f)});
     INFO("exposure " << harness.TrackOf(1)->exposure << "; " << harness.TrackOf(1)->sight.verdict);
     CHECK(harness.TrackOf(1)->exposure >= 1.0f);
@@ -321,7 +304,7 @@ TEST_CASE("Standing right behind one, out of its view, is felt", "[creature][sen
     glm::vec3 at;
     glm::vec3 ahead;
     REQUIRE(OpenView(harness, 6.0f, at, ahead));
-    // Behind it, two and a half metres back: where its eyes cannot reach, and close enough to hear breathing.
+    // Behind it, two and a half metres back
     glm::vec3 behind;
     REQUIRE(harness.nav.NearestPoint(at + glm::vec3(0.0f, 0.0f, 2.5f), 0.8f, behind));
     harness.Run(3.0f, {Somebody(1, behind, 1.8f, 0.1f)});
@@ -337,7 +320,7 @@ TEST_CASE("Somebody it can see stays seen through a moment behind something", "[
     REQUIRE(OpenView(harness, 10.0f, at, player));
     harness.Run(1.5f, {Somebody(1, player)});
     REQUIRE(harness.TrackOf(1)->visible);
-    // A pillar between them for a third of a second: the answer to "is anything in the way" is yes.
+    // A pillar between them for a third of a second
     bool lost = false;
     constexpr float dt = 1.0f / 60.0f;
     for (float t = 0.0f; t < 0.33f; t += dt)
@@ -349,7 +332,7 @@ TEST_CASE("Somebody it can see stays seen through a moment behind something", "[
         lost = lost || !harness.TrackOf(1)->visible;
     }
     CHECK_FALSE(lost);
-    // And for long enough, it is gone.
+    // For long enough, it is gone
     for (float t = 0.0f; t < 1.5f; t += dt)
     {
         harness.time += dt;
@@ -362,13 +345,12 @@ TEST_CASE("Somebody it can see stays seen through a moment behind something", "[
 
 TEST_CASE("A gunshot draws it to look", "[creature][hearing]")
 {
-    // Across temperaments: a gunshot is the loudest thing that happens, and even an incurious
-    // creature goes to see -- straight there if it is brazen, round the side if it has any sense.
+    // Across temperaments
     const uint32_t seed = GENERATE(1u, 5u, 7u, 23u, 42u, 99u);
     INFO("seed " << seed << ": " << Hunter(seed).Describe());
     CreatureHarness harness(seed);
     const glm::vec3 start = harness.creature->Position();
-    // Somewhere it cannot see, far enough that it has to walk.
+    // Somewhere it cannot see, far enough that it has to walk
     Noise shot;
     shot.kind = NoiseKind::Gunshot;
     shot.reach = NoiseReach::kGunshot;
@@ -398,13 +380,7 @@ TEST_CASE("A gunshot draws it to look", "[creature][hearing]")
 
 TEST_CASE("Shot in the back, it goes for the shooter rather than the sound", "[creature][hearing]")
 {
-    // What happened the first time it was shot in the game: hurt by somebody behind it, it heard the
-    // gunshot as well, and went to "investigate the gunshot" at a walk -- the sound of the person
-    // it already knew had shot it, and was already scoring a hunt for.
-    //
-    // And the same when the first round missed, which is what the second time in the game was: the
-    // miss is a gunshot from nobody in particular and rightly starts it looking, and the hit that
-    // follows says who that was -- so the looking is over.
+    // What happened the first time it was shot in the game
     const uint32_t seed = GENERATE(1u, 5u, 7u, 23u, 42u, 99u);
     const bool missedFirst = GENERATE(false, true);
     INFO("seed " << seed << ": " << Hunter(seed).Describe()
@@ -413,7 +389,7 @@ TEST_CASE("Shot in the back, it goes for the shooter rather than the sound", "[c
     glm::vec3 at;
     glm::vec3 player;
     REQUIRE(OpenView(harness, 8.0f, at, player));
-    // Turned round, so the shooter is behind it and it has not seen them.
+    // Turned round, so the shooter is behind it and it has not seen them
     harness.creature->SetShownState(at, glm::pi<float>(), 0.0f, 0.0f, true);
     const std::vector<SensedPlayer> players{Somebody(1, player)};
     harness.Run(0.3f, players);
@@ -431,8 +407,7 @@ TEST_CASE("Shot in the back, it goes for the shooter rather than the sound", "[c
     }
     harness.creature->TakeDamage(Share(*harness.creature, 21.0f), 1, muzzle, harness.time);
 
-    // Given a decision's worth of time to change its mind, since after a miss it was, rightly,
-    // already on its way to look.
+    // Given a decision's worth of time to change its mind
     const float hitAt = harness.time;
     bool investigated = false;
     harness.Run(1.0f, players, {shot},
@@ -474,7 +449,6 @@ TEST_CASE("It hunts somebody it sees and strikes when it reaches them", "[creatu
     harness.Run(10.0f, players, {},
                 [&](const Creature& creature)
                 {
-                    // (Hunting, or -- a stealthy one, behind them -- creeping up on them unseen.)
                     hunted = hunted || creature.Brain().Current() == Behavior::Hunt || creature.Brain().Creeping();
                     attacked = attacked || creature.Brain().Current() == Behavior::Attack;
                     struck = struck || creature.Brain().Intent().strikeTarget == 1;
@@ -484,13 +458,13 @@ TEST_CASE("It hunts somebody it sees and strikes when it reaches them", "[creatu
     CHECK(hunted);
     CHECK(attacked);
     CHECK(struck);
-    // Within its own reach, which its neck and head decide.
+    // Within its own reach, which its neck and head decide
     CHECK(closest < harness.creature->Capabilities().strikeReach + 0.2f);
 }
 
 TEST_CASE("Badly hurt, it gets away from whoever hurt it", "[creature][retreat]")
 {
-    // A timid one, so a few hits are enough: seed chosen for high fear.
+    // A timid one, so a few hits are enough
     uint32_t seed = 0;
     for (uint32_t candidate = 1; candidate < 500; ++candidate)
     {
@@ -507,7 +481,7 @@ TEST_CASE("Badly hurt, it gets away from whoever hurt it", "[creature][retreat]"
     REQUIRE(OpenView(harness, 9.0f, at, player));
     const std::vector<SensedPlayer> players{Somebody(1, player)};
 
-    // It sees them, then they shoot it three times.
+    // It sees them, then they shoot it three times
     harness.Run(1.0f, players);
     for (int i = 0; i < 3; ++i)
     {
@@ -526,7 +500,7 @@ TEST_CASE("Badly hurt, it gets away from whoever hurt it", "[creature][retreat]"
     CHECK(retreated);
     CHECK(after > before + 5.0f);
 
-    // And every change of mind is on the timeline with its reason.
+    // Every change of mind is on the timeline with its reason
     bool logged = false;
     for (const CreatureBrain::TimelineEntry& entry : harness.creature->Brain().Timeline())
     {
@@ -537,8 +511,6 @@ TEST_CASE("Badly hurt, it gets away from whoever hurt it", "[creature][retreat]"
 
 TEST_CASE("A creature shown from the host's state keeps up smoothly, and dies there too", "[creature][net]")
 {
-    // The host's creature hunting somebody, and a second one standing in for a client's copy of it,
-    // told where the first is thirty times a second as the wire does. A bold one, so it comes at a run.
     CreatureTraits bold = Hunter(5);
     bold.stealth = 0.05f;
     bold.fear = 0.1f;
@@ -550,7 +522,6 @@ TEST_CASE("A creature shown from the host's state keeps up smoothly, and dies th
     Creature shown(harness.scene, harness.meshes, harness.physics, &harness.nav, Hunter(5), at);
     harness.seeThrough.push_back(&shown);
     const std::vector<SensedPlayer> players{Somebody(1, player)};
-    // Shot by them, so it knows where they are and comes at a run rather than making up its mind.
     harness.Run(0.1f, players, {});
     harness.creature->Brain().OnDamaged(1.0f, 1, player + glm::vec3(0.0f, 1.5f, 0.0f), harness.time);
 
@@ -583,13 +554,11 @@ TEST_CASE("A creature shown from the host's state keeps up smoothly, and dies th
                                 << " m off and moved at most " << biggestStep << " m in a frame");
     INFO("its mind:" << MindOf(*harness.creature));
     REQUIRE(fastest > 3.0f); // it did run, or this proves nothing
-    // Close enough that a round aimed at the copy hits the host's creature: its body is a metre and
-    // a half long.
+    // Close enough that a round aimed at the copy hits the host's creature
     CHECK(furthestBehind < 0.4f);
-    // And no frame jumps further than running for a frame and a bit would carry it.
     CHECK(biggestStep < fastest * dt * 1.6f);
 
-    // Killed on the host, and the copy goes down with it.
+    // Killed on the host, and the copy goes down with it
     harness.creature->TakeDamage(Share(*harness.creature, 1000.0f), 1, player, harness.time);
     harness.Run(1.0f, players, {}, follow);
     CHECK_FALSE(shown.Alive());
@@ -598,11 +567,7 @@ TEST_CASE("A creature shown from the host's state keeps up smoothly, and dies th
 
 namespace
 {
-
-// The first seed whose temperament passes a test, so a test can ask for "a stealthy one" rather than
-// for a number that means stealthy only until somebody changes how traits are drawn.
-// Only seeds whose bodies have eyes: these tests are about what a creature does with what it sees. An
-// eyeless one hunts by sound and has a test of its own.
+// The first seed whose temperament passes a test
 template <typename Want>
 uint32_t SeedWhere(Want&& want)
 {
@@ -616,7 +581,7 @@ uint32_t SeedWhere(Want&& want)
     return 0;
 }
 
-// Somebody standing at `feet` and looking at `at`.
+// Somebody standing at `feet` and looking at `at`
 SensedPlayer Watching(int id, const glm::vec3& feet, const glm::vec3& at)
 {
     SensedPlayer player = Somebody(id, feet);
@@ -654,7 +619,7 @@ std::string MindOf(const Creature& creature)
     return mind;
 }
 
-// Cunning beating timid by a clear margin is what makes lying still win over running.
+// Cunning beating timid by a clear margin is what makes lying still win over running
 uint32_t CunningSeed()
 {
     return SeedWhere(
@@ -676,7 +641,7 @@ TEST_CASE("Dead is dead: its mind stops, and a strike it was winding up never la
     REQUIRE(OpenView(harness, 1.8f, at, player));
     const std::vector<SensedPlayer> players{Somebody(1, player)};
 
-    // Until it is part way through a wind-up: the moment a strike is on its way.
+    // Until it is part way through a wind-up
     bool windingUp = false;
     for (int i = 0; i < 600 && !windingUp; ++i)
     {
@@ -726,7 +691,7 @@ TEST_CASE("A stealthy creature being watched stalks from cover, and comes when t
     glm::vec3 player;
     REQUIRE(OpenView(harness, 14.0f, at, player));
 
-    // Somebody standing in the open looking straight at it.
+    // Somebody standing in the open looking straight at it
     bool charged = false;
     bool stalked = false;
     harness.RunLive(8.0f, [&](const Creature& c) { return std::vector<SensedPlayer>{Watching(1, player, c.Position())}; },
@@ -747,10 +712,10 @@ TEST_CASE("A stealthy creature being watched stalks from cover, and comes when t
     CHECK_FALSE(inTheirSight);
     CHECK(harness.creature->Brain().Intent().crouch > 0.5f);
 
-    // They turn their back: it comes -- creeping up behind them, unseen, or at them.
+    // They turn their back
     SensedPlayer away = Somebody(1, player);
     away.forward = glm::normalize(player - at);
-    // (In its own time: seen a moment ago, it keeps off a while first.)
+    // In its own time
     bool came = false;
     harness.Run(16.0f, {away}, {},
                 [&](const Creature& creature)
@@ -796,7 +761,7 @@ TEST_CASE("A stalker's patience runs out, and then any moment will do", "[creatu
     glm::vec3 player;
     REQUIRE(OpenView(harness, 14.0f, at, player));
 
-    // Watched the whole time: it never gets the opening it wants.
+    // Watched the whole time
     float firstCame = -1.0f;
     harness.RunLive(traits.StalkPatienceSeconds() + 8.0f, [&](const Creature& c) { return std::vector<SensedPlayer>{Watching(1, player, c.Position())}; },
                 [&](const Creature& creature)
@@ -810,7 +775,7 @@ TEST_CASE("A stalker's patience runs out, and then any moment will do", "[creatu
     INFO("its mind:" << MindOf(*harness.creature));
     INFO("patience " << traits.StalkPatienceSeconds() << " s; first came at " << firstCame << " s");
     REQUIRE(firstCame > 0.0f);
-    // Not straight away -- it waited -- and not long after its patience was spent.
+    // Not straight away
     CHECK(firstCame > 3.0f);
     CHECK(firstCame < traits.StalkPatienceSeconds() + 8.0f);
 }
@@ -835,11 +800,11 @@ TEST_CASE("Badly hurt, a cunning creature plays dead -- alive underneath -- and 
     CHECK(harness.creature->Down());
     CHECK_FALSE(harness.creature->Brain().Dead());
 
-    // Lying there while they stand off watching: it stays down.
+    // Lying there while they stand off watching
     harness.Run(3.0f, {Watching(1, player, at)});
     CHECK(harness.creature->Brain().Current() == Behavior::PlayDead);
 
-    // They walk up to it.
+    // They walk up to it
     const glm::vec3 close =
         harness.creature->Position() + glm::normalize(player - harness.creature->Position()) * 1.6f;
     bool sprang = false;
@@ -869,7 +834,7 @@ TEST_CASE("Shot again and again while playing dead, it gives up the act and runs
     harness.Run(0.5f, {Somebody(1, player)});
     REQUIRE(harness.creature->Brain().Current() == Behavior::PlayDead);
 
-    // Somebody making sure, round after round: it takes what it can bear without a twitch, and then no more.
+    // Somebody making sure, round after round
     for (int round = 0; round < 5 && harness.creature->Brain().Current() == Behavior::PlayDead; ++round)
     {
         harness.creature->TakeDamage(Share(*harness.creature, 10.0f), 1, player + glm::vec3(0.0f, 1.5f, 0.0f), harness.time);
@@ -883,9 +848,7 @@ TEST_CASE("Shot again and again while playing dead, it gives up the act and runs
 TEST_CASE("The same seed in the same situation makes the same creature, decision for decision",
           "[creature][seed]")
 {
-    // The exit criterion for Milestone 9: reproducible from seed. Two creatures from one seed, given
-    // the same world and the same things happening, think the same thoughts at the same moments and
-    // end up in the same place.
+    // The exit criterion for Milestone 9
     const uint32_t seed = GENERATE(3u, 17u, 256u);
     std::vector<std::string> minds;
     std::vector<glm::vec3> ends;
@@ -919,15 +882,13 @@ TEST_CASE("The same seed in the same situation makes the same creature, decision
 
 namespace
 {
-
-// Distance across the ground, ignoring height.
+// Distance across the ground, ignoring height
 float Horizontal(const glm::vec3& a, const glm::vec3& b)
 {
     return glm::length(glm::vec2(b.x - a.x, b.z - a.z));
 }
 
-// A locker standing on open ground at `front`, its back to the direction `away` points. What the game
-// hands the brain for a real one.
+// A locker standing on open ground at `front`, its back to the direction `away` points
 HidingPlace LockerAt(const glm::vec3& front, const glm::vec3& away, bool shut)
 {
     HidingPlace place;
@@ -937,7 +898,7 @@ HidingPlace LockerAt(const glm::vec3& front, const glm::vec3& away, bool shut)
     return place;
 }
 
-// Somebody inside locker `index`: out of sight, where the locker is.
+// Somebody inside locker `index`
 SensedPlayer InLocker(int id, const HidingPlace& place, int index)
 {
     SensedPlayer player = Somebody(id, place.inside);
@@ -959,7 +920,7 @@ TEST_CASE("It loses somebody, searches where they could have gone, and in the en
     glm::vec3 player;
     REQUIRE(OpenView(harness, 12.0f, at, player));
 
-    // Seen, then gone -- somewhere far out of sight, nowhere it could know about.
+    // Seen, then gone
     harness.Run(1.5f, {Somebody(1, player)});
     REQUIRE(harness.TrackOf(1)->lastSeen >= 0.0f);
     const std::vector<SensedPlayer> gone{Somebody(1, glm::vec3(40.0f, 0.0f, 40.0f))};
@@ -990,7 +951,7 @@ TEST_CASE("It loses somebody, searches where they could have gone, and in the en
                 });
     INFO("its mind:" << MindOf(*harness.creature) << "\n what it was doing:" << goals);
     CHECK(searched);
-    CHECK(furthestStep >= 2); // went through more than one place, not only where they were last
+    CHECK(furthestStep >= 2);
     CHECK(gaveUp);
 }
 
@@ -1010,8 +971,7 @@ TEST_CASE("It hears a locker door, goes to it, and pulls out whoever is inside",
     slam.reach = NoiseReach::kDoor * 0.7f;
     slam.position = harness.places[0].inside;
     slam.player = 1;
-    // Somebody it never saw, getting into a locker it can hear. Once the door is pulled open they are
-    // out, standing in front of it, as the game would leave them.
+    // Somebody it never saw, getting into a locker it can hear
     harness.Run(0.1f, {InLocker(1, harness.places[0], 0)}, {slam});
     harness.RunLive(
         12.0f,
@@ -1047,7 +1007,7 @@ TEST_CASE("Seen stepping up to a locker and vanishing, it checks that locker fir
     REQUIRE(OpenView(harness, 12.0f, at, player));
     harness.places = {LockerAt(player, player - at, false)};
 
-    // In plain sight, standing at the locker; then inside it, and the door shut.
+    // In plain sight, standing at the locker
     harness.Run(1.2f, {Somebody(1, player)});
     harness.places[0].shut = true;
     int firstOpened = -1;
@@ -1074,8 +1034,7 @@ TEST_CASE("Seen stepping up to a locker and vanishing, it checks that locker fir
 
 TEST_CASE("A shut locker means little to it -- until it has found somebody in one", "[creature][locker][learn]")
 {
-    // Two lockers in view, both shut. Before it has ever found anybody hiding, a shut door is barely
-    // worth a thought; after pulling somebody out of one, every shut door is a question.
+    // Two lockers in view, both shut
     CreatureHarness harness(5);
     glm::vec3 at;
     glm::vec3 near;
@@ -1089,10 +1048,10 @@ TEST_CASE("A shut locker means little to it -- until it has found somebody in on
     const float before = harness.creature->Brain().Places()[1].suspicion;
     CHECK(harness.creature->Brain().ShutMeansSomebody() == 0.0f);
 
-    // A slam at the first; it finds somebody in it.
+    // A slam at the first
     Noise slam;
     slam.kind = NoiseKind::Door;
-    slam.reach = NoiseReach::kDoor * 1.5f; // heard wherever it has wandered to
+    slam.reach = NoiseReach::kDoor * 1.5f;
     slam.position = harness.places[0].inside;
     slam.player = 1;
     bool pulledOut = false;
@@ -1121,7 +1080,7 @@ TEST_CASE("A curious, gentle creature watches from a distance, gives ground, and
     const uint32_t seed = SeedWhere([](const CreatureTraits& t)
                                     { return t.curiosity > 0.8f && t.aggression < 0.4f && t.fear < 0.6f; });
     REQUIRE(seed != 0);
-    // Curious by nature: a hunter by nature watches only a moment before it goes for them.
+    // Curious by nature
     CreatureTraits traits = CreatureTraits::FromSeed(seed);
     traits.temperament = Temperament::Curious;
     INFO("seed " << seed << ": " << traits.Describe());
@@ -1130,7 +1089,7 @@ TEST_CASE("A curious, gentle creature watches from a distance, gives ground, and
     glm::vec3 player;
     REQUIRE(OpenView(harness, 14.0f, at, player));
 
-    // Somebody standing in the open. It comes to look, and it does not come for them.
+    // Somebody standing in the open
     bool watched = false;
     bool attacked = false;
     harness.Run(10.0f, {Somebody(1, player)}, {},
@@ -1148,7 +1107,7 @@ TEST_CASE("A curious, gentle creature watches from a distance, gives ground, and
     CHECK(watching > 4.0f);
     CHECK(watching < 12.0f);
 
-    // They walk right up to it: it gives ground rather than meeting them.
+    // They walk right up to it
     glm::vec3 toward = harness.creature->Position() - player;
     toward.y = 0.0f;
     glm::vec3 close;
@@ -1159,7 +1118,7 @@ TEST_CASE("A curious, gentle creature watches from a distance, gives ground, and
     INFO("after they walked up:" << MindOf(*harness.creature));
     CHECK(afterApproach > 3.5f);
 
-    // And in the end it has seen enough.
+    // In the end it has seen enough
     bool stoppedWatching = false;
     harness.Run(traits.BoredomSeconds() + 5.0f, {Somebody(1, close)}, {},
                 [&](const Creature& creature)
@@ -1192,18 +1151,17 @@ TEST_CASE("It remembers where it found people, prowls back there, and forgets in
         return 0.0f;
     };
 
-    // Somebody in view for a few seconds, then gone somewhere it cannot know about.
     harness.Run(3.0f, {Somebody(1, player)});
     const float warmth = heatAt(player);
     INFO("warmth where they stood: " << warmth);
     CHECK(warmth > 1.0f);
 
-    // Searched for and given up on, it goes back to prowling -- and some of that is back where they were.
+    // Searched for and given up on, it goes back to prowling
     const std::vector<SensedPlayer> gone{Somebody(1, glm::vec3(40.0f, 0.0f, 40.0f))};
     int prowls = 0;
     bool prowledThere = false;
     glm::vec3 lastDestination{1.0e9f};
-    // Long enough to search the place over, closer each time, and give up.
+    // Long enough to search the place over, closer each time, and give up
     harness.Run(150.0f, gone, {},
                 [&](const Creature& creature)
                 {
@@ -1221,7 +1179,7 @@ TEST_CASE("It remembers where it found people, prowls back there, and forgets in
     INFO(prowls << " prowls");
     CHECK(prowledThere);
 
-    // Left alone long enough, the memory fades.
+    // Left alone long enough, the memory fades
     harness.Run(400.0f, gone);
     CHECK(heatAt(player) < warmth * 0.25f);
 }
@@ -1229,7 +1187,6 @@ TEST_CASE("It remembers where it found people, prowls back there, and forgets in
 TEST_CASE("Eight creatures at once keep out of each other, all keep thinking, and cost little",
           "[creature][pack]")
 {
-    // The most there can be, all made on one spot, all given the same person to go for.
     PhysicsWorld physics;
     PhysicsWorld::Settings settings;
     settings.workerThreads = 1;
@@ -1266,7 +1223,7 @@ TEST_CASE("Eight creatures at once keep out of each other, all keep thinking, an
             senses.players = players;
             senses.clearLine = [&physics, &pack](const glm::vec3& a, const glm::vec3& b)
             {
-                // Through creatures, as the game sees: only the level blocks sight.
+                // Through creatures, as the game sees
                 const glm::vec3 along = b - a;
                 const float length = glm::length(along);
                 if (length < 0.4f)
@@ -1322,21 +1279,19 @@ TEST_CASE("Eight creatures at once keep out of each other, all keep thinking, an
                          << " doing something about the player; " << perTick << " ms a tick for all eight");
     CHECK(closest > 1.0f);
     CHECK(moved == 8);
-    // Not all of them: packed together, some cannot see past the others' bodies, which is right.
+    // Not all of them
     CHECK(noticed >= 4);
-    // A frame at sixty is 16.7 ms. Eight creatures thinking should be a small part of it.
+    // A frame at sixty is 16.7 ms
     CHECK(perTick < 3.0);
 }
 
 TEST_CASE("A creature that ran away comes back out rather than running for ever", "[creature][retreat]")
 {
-    // Reported as "they go retreat and get stuck retreating". Its fear was made partly of its wound,
-    // and nothing mends a creature, so a timid one shot badly enough was afraid for
-    // the rest of the match and chose running every time it was asked.
+    // Reported as "they go retreat and get stuck retreating"
     uint32_t seed = 0;
     for (uint32_t candidate = 1; candidate < 500; ++candidate)
     {
-        // Very timid, and not the sort to lie down and pretend instead.
+        // Very timid, and not the sort to lie down and pretend instead
         const CreatureTraits traits = Hunter(candidate);
         if (traits.fear > 0.85f && traits.stealth < 0.5f && traits.patience < 0.5f)
         {
@@ -1351,7 +1306,6 @@ TEST_CASE("A creature that ran away comes back out rather than running for ever"
     REQUIRE(OpenView(harness, 9.0f, at, player));
     const std::vector<SensedPlayer> players{Somebody(1, player)};
     harness.Run(1.0f, players);
-    // Down to an eighth of its health: hurt enough that the wound alone used to keep it afraid.
     for (int i = 0; i < 4; ++i)
     {
         harness.creature->TakeDamage(Share(*harness.creature, 35.0f), 1, player + glm::vec3(0.0f, 1.5f, 0.0f),
@@ -1361,8 +1315,7 @@ TEST_CASE("A creature that ran away comes back out rather than running for ever"
     harness.Run(4.0f, players);
     REQUIRE(harness.creature->Brain().Current() == Behavior::Retreat);
 
-    // Then the shooter goes. Given the rest of a couple of minutes on its own it does something other
-    // than hide -- still hurt: nothing mends it.
+    // The shooter goes
     const float hurt = harness.creature->Health();
     float retreatingLate = 0.0f;
     float late = 0.0f;
@@ -1387,14 +1340,10 @@ TEST_CASE("A creature that ran away comes back out rather than running for ever"
     CHECK(harness.creature->Brain().Current() != Behavior::Retreat);
 }
 
-// --- Temperament -------------------------------------------------------------------------------------
-//
-// Dangerous is not the same as malicious. Most of them hunt; the rest hold ground, keep away, or watch,
-// and any of them turns on somebody who hurts it.
+// Temperament
 
 namespace
 {
-
 CreatureTraits WithTemperament(uint32_t seed, Temperament temperament)
 {
     CreatureTraits traits = Hunter(seed);
@@ -1427,7 +1376,7 @@ TEST_CASE("Most creatures hunt, and the rest are a spread of the other temperame
     {
         CHECK(counts[i] > kSeeds * 0.05f);
     }
-    // And the timid ones are the frightened ones.
+    // The timid ones are the frightened ones
     float timidFear = 0.0f;
     float otherFear = 0.0f;
     for (uint32_t seed = 1; seed <= kSeeds; ++seed)
@@ -1476,7 +1425,7 @@ TEST_CASE("A timid creature hurt and followed closely enough turns and fights", 
     harness.creature->TakeDamage(Share(*harness.creature, 12.0f), 1, player + glm::vec3(0.0f, 1.5f, 0.0f),
                                  harness.time);
 
-    // Whoever shot it stays on top of it, wherever it goes.
+    // Whoever shot it stays on top of it, wherever it goes
     bool struck = false;
     harness.RunLive(
         6.0f,
@@ -1511,7 +1460,7 @@ TEST_CASE("A curious creature watches, and turns only on somebody who hurts it",
     CHECK(watched);
     CHECK_FALSE(went);
 
-    // Shot, it is somebody else's animal.
+    // Shot, it is somebody else's animal
     harness.creature->TakeDamage(Share(*harness.creature, 15.0f), 1, player + glm::vec3(0.0f, 1.5f, 0.0f),
                                  harness.time);
     bool turned = false;
@@ -1549,7 +1498,7 @@ TEST_CASE("A territorial creature warns somebody off its ground before it fights
     INFO("warned at " << warnedAt << ", went for them at " << wentAt);
     REQUIRE(warnedAt >= 0.0f);
     CHECK(displayed);
-    // It fought, in the end, for somebody who would not leave -- but not before it had said so.
+    // It fought, in the end, for somebody who would not leave
     REQUIRE(wentAt >= 0.0f);
     CHECK(wentAt > warnedAt + 2.0f);
 }
@@ -1560,7 +1509,6 @@ TEST_CASE("A territorial creature leaves alone somebody who is not on its ground
     REQUIRE(seed != 0);
     CreatureHarness harness(WithTemperament(seed, Temperament::Territorial));
 
-    // Its ground is well away from where the two of them are about to be.
     glm::vec3 home;
     bool found = false;
     uint32_t pick = 99u;
@@ -1631,7 +1579,7 @@ TEST_CASE("A careful creature goes round to shooting, out of sight of it, rather
     CreatureTraits traits = Hunter(23);
     traits.stealth = 0.8f;
     traits.aggression = 0.45f;
-    traits.patience = 0.3f; // goes in after listening, rather than waiting by a door
+    traits.patience = 0.3f;
     CreatureHarness harness(traits);
     const glm::vec3 start = harness.creature->Position();
     Noise shot;
@@ -1643,7 +1591,7 @@ TEST_CASE("A careful creature goes round to shooting, out of sight of it, rather
     REQUIRE(harness.creature->Brain().Current() == Behavior::Flank);
     REQUIRE(harness.creature->Brain().HasFlankPoint());
     const glm::vec3 flank = harness.creature->Brain().FlankPoint();
-    // Off to the side of the way straight in: not on the line from where it was to the shot.
+    // Off to the side of the way straight in
     const glm::vec2 straight = glm::normalize(glm::vec2(start.x - shot.position.x, start.z - shot.position.z));
     const glm::vec2 round = glm::normalize(glm::vec2(flank.x - shot.position.x, flank.z - shot.position.z));
     INFO("flank point " << flank.x << ", " << flank.z << "; " << glm::dot(straight, round) << " along the way in");
@@ -1652,7 +1600,7 @@ TEST_CASE("A careful creature goes round to shooting, out of sight of it, rather
     CHECK(away > 5.5f);
     CHECK(away < 14.5f);
 
-    // In the end it does go in, having listened first.
+    // In the end it does go in, having listened first
     harness.Run(30.0f, {});
     INFO("after: " << MindOf(*harness.creature) << " at " << harness.creature->Position().x << ", " << harness.creature->Position().z);
     bool listened = false;
@@ -1665,8 +1613,7 @@ TEST_CASE("A careful creature goes round to shooting, out of sight of it, rather
 
 TEST_CASE("It does not go straight back to what it has only just given up", "[creature][decide]")
 {
-    // A timid one near somebody: it keeps away, and a noise they make right after is not a reason to walk
-    // straight back to them. It used to flip between the two every few seconds.
+    // A timid one near somebody
     CreatureTraits traits = CreatureTraits::FromSeed(11);
     traits.temperament = Temperament::Timid;
     traits.fear = 0.8f;
@@ -1687,7 +1634,7 @@ TEST_CASE("It does not go straight back to what it has only just given up", "[cr
     for (int second = 0; second < 30; ++second)
     {
         step.position = player.feet;
-        // Visible for the first few seconds, then only heard.
+        // Visible for the first few seconds, then only heard
         std::vector<SensedPlayer> players{player};
         if (second > 4)
         {
@@ -1708,7 +1655,7 @@ TEST_CASE("It does not go straight back to what it has only just given up", "[cr
 
 TEST_CASE("A creature that mimics hides near somebody and calls them in a friend's voice", "[creature][mimic]")
 {
-    // A cunning one that has heard the friend talking, hunting somebody who has just gone out of its sight.
+    // A cunning one that has heard the friend talking
     CreatureTraits traits = Hunter(9);
     traits.stealth = 0.85f;
     traits.curiosity = 0.8f;
@@ -1740,7 +1687,7 @@ TEST_CASE("A creature that mimics hides near somebody and calls them in a friend
     for (int tick = 0; tick < 60 * 40 && mimicked < 0; ++tick)
     {
         harness.time += dt;
-        // Seen for a moment, then out of its sight behind the others.
+        // Seen for a moment, then out of its sight behind the others
         std::vector<SensedPlayer> players{target, friendOf};
         players[0].hidden = tick > 150;
         CreatureSenses senses = harness.Senses(players, tick == 5 ? std::vector<Noise>{talking} : std::vector<Noise>{});
@@ -1749,7 +1696,7 @@ TEST_CASE("A creature that mimics hides near somebody and calls them in a friend
         mimicked = harness.creature->Brain().Intent().mimic;
     }
     INFO(MindOf(*harness.creature));
-    // It used the friend's voice, not the target's own.
+    // It used the friend's voice
     CHECK(mimicked == 2);
 }
 
@@ -1805,7 +1752,7 @@ TEST_CASE("Tired, with nobody about, it lies down somewhere near and sleeps; res
     INFO("its mind:" << MindOf(*harness.creature));
     REQUIRE(slept);
     CHECK(nearWhenAsleep);
-    // Asleep, it rests; slept enough, it wakes of itself.
+    // Asleep, it rests
     harness.Run(250.0f, {});
     CHECK_FALSE(harness.creature->Brain().Asleep());
     CHECK(harness.creature->Brain().Fatigue() < 0.5f);
@@ -1815,7 +1762,7 @@ TEST_CASE("Put on somebody's scent, it noses along the way they came, to where i
           "[creature][scent]")
 {
     CreatureHarness harness(7);
-    // A way somebody walked: from near it out across the plaza, a point every two metres.
+    // A way somebody walked
     std::vector<glm::vec3> trail;
     glm::vec3 end;
     uint32_t pick = 77u;
@@ -1853,14 +1800,14 @@ TEST_CASE("Put on somebody's scent, it noses along the way they came, to where i
     CHECK(followed);
     CHECK(sniffed);
     CHECK(cold);
-    // It got to the end of it, and is uneasy about the place, keeping near it.
+    // It got to the end of it, and is uneasy about the place, keeping near it
     CHECK(Horizontal(harness.creature->Position(), trail.back()) < 16.0f);
     CHECK(MindOf(*harness.creature).find("uneasy") != std::string::npos);
 }
 
 TEST_CASE("Hungry, it hunts somebody harder than when it has just fed", "[creature][needs]")
 {
-    // The same creature, the same somebody at the edge of its notice: hungry it goes for them, sated it is likelier to let them be.
+    // The same creature, the same somebody at the edge of its notice
     const auto huntScore = [](float hunger)
     {
         CreatureHarness harness(7);
@@ -1904,13 +1851,13 @@ TEST_CASE("Playing dead, a patient one takes one small shot without a twitch, an
     harness.Run(0.5f, {Somebody(1, player)});
     REQUIRE(harness.creature->Brain().Current() == Behavior::PlayDead);
 
-    // A round to make sure: small, and it does not so much as twitch.
+    // A round to make sure
     harness.creature->TakeDamage(harness.creature->MaxHealth() * 0.02f, 1, player + glm::vec3(0.0f, 1.5f, 0.0f), harness.time);
     harness.Run(0.5f, {Watching(1, player, at)});
     INFO("its mind:" << MindOf(*harness.creature));
     CHECK(harness.creature->Brain().Current() == Behavior::PlayDead);
 
-    // More: past what it can bear, the act is over.
+    // More: past what it can bear, the act is over
     for (int round = 0; round < 4 && harness.creature->Brain().Current() == Behavior::PlayDead; ++round)
     {
         harness.creature->TakeDamage(harness.creature->MaxHealth() * 0.02f, 1, player + glm::vec3(0.0f, 1.5f, 0.0f), harness.time);
@@ -1933,11 +1880,11 @@ TEST_CASE("Playing dead, it waits for everybody to go before it gets up, and the
     harness.Run(0.5f, {Somebody(1, player)});
     REQUIRE(harness.creature->Brain().Current() == Behavior::PlayDead);
 
-    // Watched for a long while, well past what it would lie there for alone: it holds on while it can.
+    // Watched for a long while, well past what it would lie there for alone
     harness.Run(10.0f, {Watching(1, player, at)});
     CHECK(harness.creature->Brain().Current() == Behavior::PlayDead);
 
-    // They go, far away: a few seconds unseen, and it is up and away, low.
+    // They go, far away
     bool slinking = false;
     harness.Run(8.0f, {Somebody(1, glm::vec3(60.0f, 0.0f, 60.0f))}, {},
                 [&](const Creature& creature)
@@ -1974,7 +1921,7 @@ TEST_CASE("Caught in a torch beam, a nervous one gets out of it; lit and shot tw
     CHECK(lit);
     CHECK(gotOut);
 
-    // Lit, then shot; twice: it has learnt.
+    // Lit, then shot
     const uint32_t bold = SeedWhere([](const CreatureTraits& t) { return t.fear < 0.3f && t.aggression > 0.6f; });
     REQUIRE(bold != 0);
     CreatureHarness second(bold);
@@ -1984,7 +1931,7 @@ TEST_CASE("Caught in a torch beam, a nervous one gets out of it; lit and shot tw
         second.RunLive(1.0f, beam, [](const Creature&) {});
         second.creature->TakeDamage(second.creature->MaxHealth() * 0.02f, 1, player + glm::vec3(0.0f, 1.5f, 0.0f), second.time);
         second.RunLive(0.2f, beam, [](const Creature&) {});
-        second.Run(1.0f, {Somebody(1, player)}); // the light off a moment, so the next is a fresh one
+        second.Run(1.0f, {Somebody(1, player)});
     }
     INFO("second's mind:" << MindOf(*second.creature));
     CHECK(second.creature->Brain().LightShy());
@@ -2007,7 +1954,7 @@ TEST_CASE("A hungry one finds a body and feeds on it, and feeding it sees and he
     REQUIRE(fed);
     CHECK(Horizontal(harness.creature->Position(), body) < 1.8f);
 
-    // Somebody walking past at eleven metres, lit, in the open: it does not look up.
+    // Somebody walking past at eleven metres, lit, in the open
     CHECK(harness.creature->Brain().Feeding());
     const glm::vec3 past = body + glm::vec3(11.0f, 0.0f, 0.0f);
     glm::vec3 onMesh;
@@ -2025,10 +1972,10 @@ TEST_CASE("Chasing somebody who ducks out of sight, it does not stop for a body 
     glm::vec3 at;
     glm::vec3 player;
     REQUIRE(OpenView(harness, 12.0f, at, player));
-    // A body a few metres off to one side.
+    // A body a few metres off to one side
     glm::vec3 body;
     REQUIRE(harness.nav.NearestPoint(at + glm::vec3(3.0f, 0.0f, -2.0f), 2.0f, body));
-    // Heard first, so it turns to them whatever it was doing.
+    // Heard first, so it turns to them whatever it was doing
     Noise step;
     step.kind = NoiseKind::Footstep;
     step.reach = 20.0f;
@@ -2039,7 +1986,7 @@ TEST_CASE("Chasing somebody who ducks out of sight, it does not stop for a body 
     REQUIRE(harness.TrackOf(1)->visible);
     harness.bodies = {body};
 
-    // Round a corner: a few metres on, and nothing can be seen of them.
+    // Round a corner
     const glm::vec3 round = player + glm::vec3(4.0f, 0.0f, 0.0f);
     bool fed = false;
     constexpr float dt = 1.0f / 60.0f;
@@ -2086,7 +2033,6 @@ TEST_CASE("Shot in its cover, a stalker does not stay in it", "[creature][decide
 TEST_CASE("Playing dead, a cunning one drags itself towards cover while nobody looks, and freezes when they do",
           "[creature][playdead]")
 {
-    // Cunning enough to lie down rather than run, and not so bold it springs up the moment a back turns.
     const uint32_t seed = SeedWhere(
         [](const CreatureTraits& t)
         {
@@ -2104,13 +2050,12 @@ TEST_CASE("Playing dead, a cunning one drags itself towards cover while nobody l
     INFO("its mind:" << MindOf(*harness.creature));
     REQUIRE(harness.creature->Brain().Current() == Behavior::PlayDead);
 
-    // Looked at for a while: still as the dead.
+    // Looked at for a while
     bool movedWatched = false;
     harness.Run(3.0f, {Watching(1, player, at)}, {},
                 [&](const Creature& creature) { movedWatched = movedWatched || creature.Brain().Intent().move; });
     CHECK_FALSE(movedWatched);
 
-    // They turn away, standing where they are: it pulls itself along.
     SensedPlayer away = Watching(1, player, player + (player - at));
     bool crawled = false;
     harness.Run(3.0f, {away}, {},
@@ -2120,7 +2065,7 @@ TEST_CASE("Playing dead, a cunning one drags itself towards cover while nobody l
                 });
     CHECK(crawled);
 
-    // They look back: it is still again.
+    // They look back
     harness.Run(0.5f, {Watching(1, player, at)});
     bool movedAgain = false;
     harness.Run(1.5f, {Watching(1, player, at)}, {},
@@ -2130,9 +2075,7 @@ TEST_CASE("Playing dead, a cunning one drags itself towards cover while nobody l
 
 namespace
 {
-
-// The game's part in feeding, for a creature on its own: the body goes as it is eaten and moves with the
-// jaws it is in.
+// The game's part in feeding, for a creature on its own
 void TendBodies(CreatureHarness& harness, float dt)
 {
     const CreatureIntent& intent = harness.creature->Brain().Intent();
@@ -2192,7 +2135,6 @@ TEST_CASE("Eating a body uses it up -- it mends nothing -- and one picked clean 
     CHECK(harness.creature->Health() <= hurt);
     CHECK(harness.bodies[0].meat < 0.3f);
 
-    // Picked over, it is not gone back to.
     bool again = false;
     RunFeeding(harness, 20.0f, {}, [&](const Creature& creature) { again = again || creature.Brain().Intent().eat == 7; });
     CHECK_FALSE(again);
@@ -2213,7 +2155,7 @@ TEST_CASE("Feeding, and somebody turns up a way off: it drags the body away out 
     RunFeeding(harness, 8.0f, {}, [](const Creature&) {});
     REQUIRE(harness.creature->Brain().Feeding());
 
-    // Somebody ten metres off, heard, looking elsewhere.
+    // Somebody ten metres off, heard, looking elsewhere
     glm::vec3 them;
     REQUIRE(harness.nav.NearestPoint(where + glm::vec3(0.0f, 0.0f, -10.0f), 3.0f, them));
     SensedPlayer somebody = Somebody(1, them);
@@ -2233,16 +2175,11 @@ TEST_CASE("Feeding, and somebody turns up a way off: it drags the body away out 
 
 TEST_CASE("Somebody walking straight up to one gets a reaction before they are on top of it", "[creature][close]")
 {
-    // Any creature, of any temperament: whatever it makes of them, walking up to arm's length of it is
-    // not something it lets happen while it goes on with what it was doing.
-    // Walking up, running up, and creeping up crouched in the dark -- which is allowed to get closer.
+    // Any creature, of any temperament
     const int mode = GENERATE(0, 1, 2);
     const float pace = mode == 1 ? 5.0f : (mode == 2 ? 0.9f : 1.6f);
     const float stepReach = mode == 1 ? NoiseReach::kFootstepSprint : (mode == 2 ? NoiseReach::kFootstepCrouch : NoiseReach::kFootstepWalk);
     const float stepEvery = mode == 1 ? 0.3f : 0.5f;
-    // Creeping up crouched in the dark is what stealth is for, and is allowed nearer.
-    // Sprinting at something that is itself coming to see what the running was, the two close at seven
-    // metres a second: a fraction of a second to react is most of a metre.
     const float sighted = mode == 2 ? 1.0f : (mode == 1 ? 0.6f : 2.0f);
     INFO((mode == 0 ? "walking" : (mode == 1 ? "running" : "creeping, crouched in the dark")));
     int quiet = 0;
@@ -2268,8 +2205,7 @@ TEST_CASE("Somebody walking straight up to one gets a reaction before they are o
         {
             harness.time += dt;
             const Creature& creature = *harness.creature;
-            // Walking at it, looking at it, until they are a stride off -- and heard walking, as anybody
-            // walking is: a footstep every half second or so.
+            // Walking at it, looking at it, until they are a stride off
             glm::vec3 toward{creature.Position().x - feet.x, 0.0f, creature.Position().z - feet.z};
             const float gap = glm::length(toward);
             SensedPlayer player = mode == 2 ? Somebody(1, feet, 1.1f, 0.25f) : Somebody(1, feet);
@@ -2341,7 +2277,7 @@ TEST_CASE("Hunting together: with another of its kind at them, a stalker goes ro
     const auto watching = [&](const Creature& c) { return std::vector<SensedPlayer>{Watching(1, player, c.Position())}; };
     harness.RunLive(8.0f, watching, [](const Creature&) {});
     REQUIRE(harness.creature->Brain().Current() == Behavior::Stalk);
-    // Another of its kind at them, out in front of them, from off to one side of this one.
+    // Another of its kind at them, out in front of them
     const glm::vec3 toThis = glm::normalize(glm::vec3(harness.creature->Position().x - player.x, 0.0f, harness.creature->Position().z - player.z));
     const glm::vec3 side{-toThis.z, 0.0f, toThis.x};
     CreatureSenses::Kin partner;
@@ -2377,7 +2313,7 @@ TEST_CASE("In a storm, a creature goes in under a roof and keeps in", "[creature
         const RayHit roof = harness.physics.RayCastStatic(at + glm::vec3(0.0f, 0.4f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 6.0f);
         return roof ? roof.distance + 0.4f : 0.0f;
     };
-    REQUIRE(ceilingAt(harness.creature->Position()) < 1.9f); // (out in the open to start with)
+    REQUIRE(ceilingAt(harness.creature->Position()) < 1.9f);
     constexpr float dt = 1.0f / 60.0f;
     bool inside = false;
     for (float t = 0.0f; t < 40.0f && !inside; t += dt)
@@ -2395,8 +2331,6 @@ TEST_CASE("In a storm, a creature goes in under a roof and keeps in", "[creature
 
 TEST_CASE("Shot at in the open, a big hunter goes for the shooter without changing its mind on the way", "[creature][decide]")
 {
-    // You, 2026-11-17: a big one shot at from twenty metres ran off, chased, ran off, "something caught its eye", "no cover, backing
-    // off" -- round and round, and never got to the one shooting it.
     int tried = 0;
     for (uint32_t seed = 1; seed < 4000 && tried < 6; ++seed)
     {

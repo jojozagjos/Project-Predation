@@ -1,12 +1,4 @@
-"""What people live and work with aboard the later ships (you, 2026-12-13: decorated where it is needed -- the bunks, the engine room and
-the like): bunks, lockers, a galley, a washroom, the engine room's machinery; and what each module puts in the room of the slot it is
-fitted in (ArmouryRules::Module), an unfitted slot left bare with its tie-downs and capped lines.
-
-Each piece is built standing at the origin with its back to a wall at z 0, facing -z, so far out along -z, and put against its wall
-by `with at(x, z, yaw):` -- yaw the way it faces (shiplib: 0 to -z, 90 to +x, 180 to +z, -90 to -x).
-
-A module's pieces are named "slotN_key_..." (`with fitted(N, key):`): the game shows the ones for what is in the slot (ShipMap).
-"""
+"""What people live and work with aboard the later ships"""
 
 import math
 
@@ -15,7 +7,6 @@ import bpy
 import hullkit
 import kit
 import shiplib as s
-
 
 class at:
     """Everything made inside put at a place and turned: its back against a wall there, facing yaw."""
@@ -36,7 +27,6 @@ class at:
                 o.matrix_world = self.m @ o.matrix_world
         return False
 
-
 class fitted:
     """Everything made inside shown only with a module (its key, or "empty") in a slot."""
 
@@ -50,7 +40,6 @@ class fitted:
         for o in set(bpy.context.scene.objects) - self.before:
             o.name = self.prefix + o.name
         return False
-
 
 def materials(pal):
     """The palette with what only these use."""
@@ -73,11 +62,9 @@ def materials(pal):
     )
     return pal
 
-
-# --- Where people sleep, wash and eat ---------------------------------------------------------------------------------------------------
+# Where people sleep, wash and eat
 
 BUNK_LONG, BUNK_DEEP = 2.1, 0.95
-
 
 def bunks(pal, flip=False):
     """Two bunks one over the other, 2.1 along the wall: drawers under the lower, a reading lamp over each, a ladder at the foot."""
@@ -110,7 +97,6 @@ def bunks(pal, flip=False):
         s.cyl("bunk_rung", (x, y, -d - 0.05), 0.013, 0.32, "x", pal["rail"], segments=8)
     kit.solid((-h, 0.0, -d - 0.03), (h, 1.95, 0.0))
 
-
 def lockers(pal, n=4, w=0.45, d=0.5, h=2.0):
     """Personal lockers side by side."""
     x0 = -n * w / 2
@@ -123,7 +109,6 @@ def lockers(pal, n=4, w=0.45, d=0.5, h=2.0):
         for j in range(3):
             s.box("locker_vent", (a + 0.1, h - 0.16 - j * 0.05, -d - 0.004), (a + w - 0.1, h - 0.145 - j * 0.05, -d + 0.002), pal["dark"])
     kit.solid((x0, 0.0, -d), (-x0, h, 0.0))
-
 
 def desk(pal, w=1.2, d=0.55):
     """A small desk on brackets, for under a window: a lamp on an arm on it, a slate, a stool at it."""
@@ -143,7 +128,6 @@ def desk(pal, w=1.2, d=0.55):
     s.cyl("stool_seat", (0.0, 0.47, z), 0.17, 0.06, "y", pal["seat"], segments=18, bevel=0.015)
     kit.sit(0.0, z, 0.5, 180.0)
     kit.solid((-w / 2, 0.0, -d), (w / 2, 0.76, 0.0))
-
 
 def galley(pal, w=2.6, d=0.62):
     """A galley: a counter with a sink and a hot plate, cupboards over it, a water heater at one end."""
@@ -176,7 +160,6 @@ def galley(pal, w=2.6, d=0.62):
     kit.solid((-w / 2, 0.0, -d), (w / 2, 0.91, 0.0))
     kit.solid((-w / 2, 1.48, -0.36), (w / 2, 2.12, 0.0))
 
-
 def mess_table(pal, w=1.6):
     """A table bolted down between two benches (its middle at the origin, the benches along x either side of it)."""
     s.box("mess_top", (-w / 2, 0.72, -0.36), (w / 2, 0.77, 0.36), pal["top"], bevel=0.012)
@@ -197,7 +180,6 @@ def mess_table(pal, w=1.6):
         s.cyl("mug", (x, 0.812, z), 0.037, 0.09, "y", pal["enamel"], segments=12)
     kit.solid((-w / 2, 0.0, -0.36), (w / 2, 0.77, 0.36))
 
-
 def boot_bench(pal, w=1.5):
     """A bench to pull boots on at, a rail of hooks over it."""
     s.box("boot_seat", (-w / 2, 0.42, -0.4), (w / 2, 0.48, 0.0), pal["seat"], bevel=0.02)
@@ -215,7 +197,6 @@ def boot_bench(pal, w=1.5):
         kit.sit(-w / 2 + w * (k + 0.5) / places, -0.28, 0.48)
     kit.solid((-w / 2, 0.0, -0.4), (w / 2, 0.48, 0.0))
 
-
 def extinguisher(pal):
     """A fire extinguisher in its bracket, its sign over it."""
     s.cyl("extinguisher", (0.0, 1.02, -0.11), 0.075, 0.46, "y", pal["red"], segments=16, bevel=0.02)
@@ -225,7 +206,6 @@ def extinguisher(pal):
         s.box("extinguisher_strap", (-0.085, y - 0.015, -0.195), (0.085, y + 0.015, 0.0), pal["bare"])
     s.box("extinguisher_sign", (-0.09, 1.5, -0.015), (0.09, 1.68, 0.0), pal["red"])
 
-
 def grab_rail(pal, w):
     """A rail along a wall at the hand."""
     s.cyl("grab_rail", (0.0, 1.0, -0.085), 0.018, w, "x", pal["rail"], segments=10)
@@ -233,7 +213,6 @@ def grab_rail(pal, w):
     for k in range(n):
         x = -w / 2 + 0.08 + (w - 0.16) * k / (n - 1)
         s.cyl("grab_lug", (x, 1.0, -0.042), 0.014, 0.085, "z", pal["rail"], segments=8)
-
 
 def ceiling_run(pal, r, axis, wall, inward, pipes=2):
     """Conduits under a room's ceiling along a wall (a trunk and a pipe or two), clamped up: r as kit.room() gives it, axis the way
@@ -254,7 +233,6 @@ def ceiling_run(pal, r, axis, wall, inward, pipes=2):
         t = a + (c - a) * (k + 0.5) / n
         s.box("pipe_clamp", *span(y - 0.15, y - 0.004, 0.23, 0.26 + 0.12 * pipes, t - 0.02, t + 0.02), pal["dark"])
 
-
 def flight_rack(pal):
     """A standing rack of breakers and dials, for a flight deck's back wall."""
     s.box("rack", (-0.45, 0.0, -0.35), (0.45, 1.9, 0.0), pal["casing"], bevel=0.015)
@@ -271,7 +249,6 @@ def flight_rack(pal):
         s.box("vent_slot", (-0.34, 1.52 + i * 0.05, -0.37), (0.34, 1.54 + i * 0.05, -0.36), pal["dark"])
     kit.solid((-0.45, 0.0, -0.385), (0.45, 1.9, 0.0))
 
-
 def _dial(pal, x, y, z, r, k):
     """A dial on a face at z, its hand somewhere."""
     s.cyl("dial_rim", (x, y, z - 0.005), r, 0.04, "z", pal["dark"], segments=20)
@@ -280,8 +257,7 @@ def _dial(pal, x, y, z, r, k):
     c, n = math.cos(t), math.sin(t)
     hullkit.pipe([(x, y, z - 0.032), (x + c * r * 0.68, y + n * r * 0.68, z - 0.032)], 0.004, pal["dark"], "dial_hand", 4)
 
-
-# --- The engine room ------------------------------------------------------------------------------------------------------------------
+# The engine room
 
 def reactor(pal, length, r=0.72, y=1.1):
     """The plant, lying fore and aft, its middle at the origin: a ribbed vessel on saddles, the core's glow in its ports, the feed
@@ -291,7 +267,7 @@ def reactor(pal, length, r=0.72, y=1.1):
     for e in (-1.0, 1.0):
         s.cyl("vessel_head", (0.0, y, e * (h - 0.22)), r * 0.62 if e < 0 else r, 0.26, "z", pal["bare"], segments=28, radius2=r if e < 0 else r * 0.62)
         s.cyl("vessel_flange", (0.0, y, e * (h - 0.37)), r * 1.09, 0.1, "z", pal["dark"], segments=28)
-    # Its aft end fed; in its forward one, which the doorway looks at, the sight glass, the bolts round it, the warning.
+    # Its aft end fed
     s.cyl("vessel_nozzle", (0.0, y, h - 0.05), r * 0.28, 0.14, "z", pal["pipe"], segments=16)
     s.cyl("sight_rim", (0.0, y, -h + 0.07), r * 0.36, 0.1, "z", pal["trim"], segments=28)
     s.cyl("sight_seat", (0.0, y, -h + 0.06), r * 0.29, 0.1, "z", pal["dark"], segments=28)
@@ -313,7 +289,6 @@ def reactor(pal, length, r=0.72, y=1.1):
         s.box("saddle_foot", (-r, 0.0, z - 0.2), (r, 0.05, z + 0.2), pal["trim"])
     kit.solid((-r * 1.1, 0.0, -h), (r * 1.1, y + r * 1.1, h))
 
-
 def pump(pal, flip=False):
     """A coolant pump and its motor on a bedplate against a wall, its line up to the ceiling, a hand wheel on it."""
     f = -1.0 if flip else 1.0
@@ -334,7 +309,6 @@ def pump(pal, flip=False):
         s.box("pump_foot", (x - 0.08, 0.09, -0.56), (x + 0.08, 0.24, -0.2), pal["dark"])
     kit.solid((-0.55, 0.0, -0.7), (0.55, 0.7, 0.0))
     kit.solid((f * 0.28 - 0.12, 0.7, -0.5), (f * 0.28 + 0.12, 2.65, -0.26))
-
 
 def engine_board(pal, w=1.8):
     """The engineer's board: a sloped desk of levers under a wall of dials and switches."""
@@ -358,7 +332,6 @@ def engine_board(pal, w=1.8):
         s.cyl("lever_knob", (x, 1.09, -0.46), 0.024, 0.035, "y", pal["red"], segments=12)
     kit.solid((-w / 2, 0.0, -0.58), (w / 2, 1.95, 0.0))
 
-
 def cabinet_row(pal, n=3, w=0.7, d=0.55, h=2.05):
     """Switchgear: steel cabinets with vents, a warning strip and a lamp each."""
     x0 = -n * w / 2
@@ -372,7 +345,6 @@ def cabinet_row(pal, n=3, w=0.7, d=0.55, h=2.05):
         s.box("fx_gear_lamp", (a + w / 2 - 0.02, 1.72, -d - 0.03), (a + w / 2 + 0.02, 1.76, -d - 0.013), pal["glow_b"] if k % 3 else pal["glow_a"])
         s.box("gear_handle", (a + w - 0.12, 0.95, -d - 0.04), (a + w - 0.09, 1.12, -d - 0.01), pal["bare"])
     kit.solid((x0, 0.0, -d - 0.02), (-x0, h, 0.0))
-
 
 def tool_wall(pal, w=1.6):
     """A bench with a vice and a board of tools over it."""
@@ -400,7 +372,6 @@ def tool_wall(pal, w=1.6):
     s.cyl("vice_screw", (vx, 1.0, -0.6), 0.013, 0.22, "z", pal["bare"], segments=8)
     s.cyl("vice_bar", (vx, 1.0, -0.69), 0.008, 0.16, "x", pal["bare"], segments=6)
     kit.solid((-w / 2, 0.0, -0.62), (w / 2, 0.92, 0.0))
-
 
 def engine_room(r, pal, length=None, doors=()):
     """An engine room about the plant down its middle, its doorway in its forward wall: gangways either side of the plant; where it is
@@ -432,8 +403,7 @@ def engine_room(r, pal, length=None, doors=()):
             with at(wall, c - 0.7 - k * 1.3, yaw):
                 pump(pal, flip=sg > 0)
 
-
-# --- What a module puts in its slot's room ------------------------------------------------------------------------------------------------
+# What a module puts in its slot's room
 
 def _shelving(pal, w, crates):
     d = 0.75
@@ -450,7 +420,6 @@ def _shelving(pal, w, crates):
         mx = (x0 + x1) / 2
         s.box("crate_latch", (mx - 0.04, y + 0.04 + h * 0.42, -d + 0.05), (mx + 0.04, y + 0.04 + h * 0.58, -d + 0.075), pal["bare"])
     kit.solid((-w / 2, 0.0, -d), (w / 2, 2.1, 0.0))
-
 
 def module_drive(pal, w):
     """A drive section: the bank that feeds the extra drive, its coils, its board."""
@@ -470,7 +439,6 @@ def module_drive(pal, w):
     kit.solid((a, 0.0, -0.72), (c, 2.15, 0.0))
     with at(w / 2 - 0.65, 0.0):
         engine_board(pal, 1.1)
-
 
 def module_sensors(pal, w):
     """A sensor suite: racks of receivers and the operator's desk and seat."""
@@ -502,7 +470,6 @@ def module_sensors(pal, w):
         kit.solid((-0.77, 0.0, -0.72), (0.77, 1.6, 0.0))
     kit.seat((x, -1.2), 180.0, pal)
 
-
 def module_cargo(pal, w):
     """Another hold: shelving to the ceiling, crates strapped into it."""
     half = (w - 0.4) / 2
@@ -513,7 +480,6 @@ def module_cargo(pal, w):
     for k, sg in enumerate((-1.0, 1.0)):
         with at(sg * (half / 2 + 0.06), 0.0):
             _shelving(pal, half, loads[k])
-
 
 def module_medbay(pal, w):
     """A medbay: the bed and its monitor, the supplies, a sink."""
@@ -555,7 +521,6 @@ def module_medbay(pal, w):
     kit.solid((a, 0.0, -0.53), (c, 0.9, 0.0))
     kit.solid((a, 1.45, -0.34), (c, 2.1, 0.0))
 
-
 def module_workshop(pal, w):
     """A workshop: the bench and its tools, the fabricator in its cabinet."""
     with at(-w / 2 + 1.1, 0.0):
@@ -577,14 +542,12 @@ def module_workshop(pal, w):
         bench_screen(pal, -0.15, 1.73, -0.85)
         kit.solid((-0.6, 0.0, -0.85), (0.6, 1.95, 0.0))
 
-
 def bench_screen(pal, x, y, z):
     """A bench's own screen, on a face at z: its picture is the game's (PredationGameWorkshop.cpp), put where "bench_screen" is and facing
     away from "bench_case"."""
     w, h = 0.3, 0.3 * 608 / 1024
     s.box("bench_case", (x - w - 0.03, y - h - 0.03, z - 0.03), (x + w + 0.03, y + h + 0.03, z), pal["casing"], bevel=0.008)
     s.box("bench_screen", (x - w, y - h, z - 0.034), (x + w, y + h, z - 0.028), pal["dark"])
-
 
 def module_lab(pal, w):
     """A laboratory: the bench with its microscope and sample racks, a cold cabinet, the analyser with its chamber and screen."""
@@ -632,7 +595,7 @@ def module_lab(pal, w):
         x += 0.19
         k += 1
     kit.solid((b0, 0.0, -0.65), (b1, 0.9, 0.0))
-    c = (b1 + w / 2 - 1.3) / 2  # the cold cabinet, its samples lit behind its glass
+    c = (b1 + w / 2 - 1.3) / 2
     s.box("cold_case", (c - 0.25, 0.0, -0.55), (c + 0.25, 2.0, 0.0), pal["enamel"], bevel=0.015)
     s.box("cold_inside", (c - 0.2, 0.5, -0.556), (c + 0.2, 1.8, -0.5), pal["dark"])
     for y in (0.75, 1.05, 1.35, 1.62):
@@ -665,7 +628,6 @@ def module_lab(pal, w):
         s.box("fx_analyser_light", (0.45, 1.69, -0.81), (0.5, 1.74, -0.798), pal["glow_b"])
         kit.solid((-0.6, 0.0, -0.8), (0.6, 1.98, 0.0))
 
-
 def module_armoury(pal, w):
     """A gun room: long guns upright in a barred rack, sidearms on a board, ammunition on the shelves and a bench to work at."""
     r0, r1 = -w / 2 + 0.1, -w / 2 + 2.2
@@ -678,7 +640,7 @@ def module_armoury(pal, w):
     s.box("rack_barrels", (r0 + 0.05, 1.0, -0.2), (r1 - 0.05, 1.05, -0.05), pal["seat"])
     n = 7
     for k in range(n):
-        if k == 4:  # (one out)
+        if k == 4:  # One out
             continue
         x = r0 + 0.2 + (r1 - r0 - 0.4) * k / (n - 1)
         kit.slab("gun_stock", [(x - 0.02, 0.2, -0.29), (x - 0.02, 0.2, -0.15), (x - 0.02, 0.5, -0.17), (x - 0.02, 0.5, -0.25)],
@@ -726,7 +688,6 @@ def module_armoury(pal, w):
         kit.solid((-half / 2, 0.0, -0.6), (half / 2, 0.91, 0.0))
         kit.solid((-half / 2, 1.35, -0.34), (half / 2, 2.1, 0.0))
 
-
 def module_quarters(pal, w):
     """Crew quarters: two bunks, lockers, a desk."""
     with at(-w / 2 + 1.15, 0.0):
@@ -736,7 +697,6 @@ def module_quarters(pal, w):
         lockers(pal, 2, 0.42)
     with at(w / 2 - (rest - 0.9) / 2 - 0.05, 0.0):
         desk(pal, min(rest - 1.0, 1.2))
-
 
 def module_empty(pal, w):
     """A slot with nothing in it: tie-down rails in the floor, its lines brought to the wall and capped."""
@@ -751,10 +711,8 @@ def module_empty(pal, w):
         s.cyl("line_stub", (x, 1.25, -0.1), 0.06 if k % 2 else 0.045, 0.1, "z", pal["pipe"], segments=14)
         s.cyl("line_cap", (x, 1.25, -0.16), 0.075 if k % 2 else 0.06, 0.04, "z", pal["trim"] if k % 2 else pal["bare"], segments=14)
 
-
 ROOMS = dict(drive=module_drive, sensors=module_sensors, cargo=module_cargo, medbay=module_medbay, workshop=module_workshop, lab=module_lab,
              armoury=module_armoury, quarters=module_quarters, empty=module_empty)
-
 
 def slot(n, r, back, pal):
     """A slot's room (kit.room) furnished for every module there is, along its wall on the `back` side (-1 port, 1 starboard)."""
@@ -764,8 +722,7 @@ def slot(n, r, back, pal):
             with at(x, (r["z0"] + r["z1"]) / 2, 90.0 if back < 0 else -90.0):
                 build(pal, r["z1"] - r["z0"] - 0.1)
 
-
-# --- What a module puts on the hull outside its slot ---------------------------------------------------------------------------------------
+# What a module puts on the hull outside its slot
 
 def outside(n, sg, x, z, hm, length=2.9):
     """A slot's hardpoint on the hull's belt (its upright side at sg * x, plates included), for every module there is: its middle at z,
@@ -811,7 +768,7 @@ def outside(n, sg, x, z, hm, length=2.9):
             bx("cargo_slat", -0.02, 0.04, 0.6, 1.7, a + 0.02, a + (length - 0.24) / 5 - 0.02, "patch", 0.01)
         for zz in (-h + 0.4, h - 0.4):
             bx("cargo_lug", 0.02, 0.12, 1.0, 1.3, zz - 0.07, zz + 0.07, "dark", 0.02)
-    with fitted(n, "medbay"):  # its supply: a pale panel with the green cross, the oxygen bottles in their rack
+    with fitted(n, "medbay"):  # its supply
         frame("bare")
         bx("med_panel", -0.02, 0.03, 0.6, 1.7, -h + 0.1, 0.1, "lettering")
         bx("med_mark", 0.02, 0.04, 1.06, 1.24, -0.95, -0.35, "med_green")
@@ -821,7 +778,7 @@ def outside(n, sg, x, z, hm, length=2.9):
             s.cyl("med_bottle", (sg * (x + 0.09), 1.13, z + 0.4 + k * 0.32), 0.11, 0.86, "y", hm["lettering"], segments=16, bevel=0.03)
         for y in (0.85, 1.4):
             bx("med_strap", 0.0, 0.21, y - 0.025, y + 0.025, 0.2, h - 0.15, "dark")
-    with fitted(n, "workshop"):  # its arm, folded flat along the flank, a work lamp
+    with fitted(n, "workshop"):
         bx("arm_bed", -0.02, 0.05, 0.6, 1.75, -h + 0.05, h - 0.05, "secondary", 0.01)
         s.cyl("arm_base", (sg * (x + 0.14), 1.4, z - h + 0.4), 0.2, 0.24, "x", hm["accent"], segments=20)
         bx("arm_upper", 0.1, 0.24, 1.3, 1.5, -h + 0.4, h - 0.55, "primary", 0.02)
@@ -833,7 +790,7 @@ def outside(n, sg, x, z, hm, length=2.9):
         bx("arm_rest", 0.03, 0.13, 0.8, 1.0, -0.1, 0.1, "dark")
         bx("arm_lamp", 0.04, 0.14, 1.56, 1.7, h - 0.35, h - 0.1, "dark", 0.01)
         bx("fx_arm_lamp", 0.13, 0.15, 1.58, 1.68, h - 0.33, h - 0.12, "white")
-    with fitted(n, "lab"):  # a sample lock, its round door bolted shut, and the filters its air goes out through
+    with fitted(n, "lab"):
         frame("bare")
         bx("lab_panel", -0.02, 0.03, 0.6, 1.7, -h + 0.1, h - 0.1, "lettering")
         c = -h + 0.85
@@ -848,7 +805,7 @@ def outside(n, sg, x, z, hm, length=2.9):
             bx("filter_case", 0.0, 0.16, 0.72, 1.58, a, a + (length - 1.85) / 2 - 0.08, "secondary", 0.02)
             for j in range(5):
                 bx("filter_vent", 0.155, 0.168, 0.82 + j * 0.14, 0.88 + j * 0.14, a + 0.06, a + (length - 1.85) / 2 - 0.14, "dark")
-    with fitted(n, "armoury"):  # armour bolted over it, in three plates, hazard stripes along its foot
+    with fitted(n, "armoury"):
         for k in range(3):
             a = -h + length * k / 3
             faired("armour_plate", 0.14, 0.62, 1.82, a + 0.02, a + length / 3 - 0.02, "secondary", 0.09)

@@ -18,16 +18,14 @@
 
 namespace pred
 {
-
-// Builds visual and collision geometry together so the two can never drift apart.
+// Builds visual and collision geometry together so the two can never drift apart
 class MapBuilder
 {
 public:
-    // How big a drawn piece of a box may be across, in metres. See AddBox.
+    // How big a drawn piece of a box may be across, in metres
     static constexpr float kTile = 4.0f;
 
-    // For tests: when set, every box drawn square to the world (not turned) is listed here as well, to look for two faces
-    // drawn in the same place, which flicker.
+    // For tests: when set, every box drawn square to the world (not turned) is listed here as well
     struct DrawnBox
     {
         std::string name;
@@ -36,8 +34,7 @@ public:
     };
     static inline std::vector<DrawnBox>* s_drawnBoxes = nullptr;
 
-    // `prefix` goes on the front of every mesh name, so two maps built into one world do not share each
-    // other's numbered meshes.
+    // `prefix` goes on the front of every mesh name
     MapBuilder(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, std::string prefix = {})
         : m_scene(scene), m_meshes(meshes), m_physics(physics), m_prefix(std::move(prefix))
     {
@@ -46,21 +43,13 @@ public:
     MapBuilder(const MapBuilder&) = delete;
     MapBuilder& operator=(const MapBuilder&) = delete;
 
-    // Draws what is added from here on in batches: everything of one material within one cell of the world
-    // this big goes into one mesh, drawn as one thing, instead of every box and every four-metre piece of
-    // one being drawn on its own. What collides is not batched -- each box is still its own body.
-    //
-    // Lamps are found per pixel now (SceneRenderer::SetClusterCamera), so how a level is cut up no longer
-    // decides how it is lit, and a building drawn as a few hundred things rather than several thousand is
-    // most of the difference between thirty frames a second and a hundred.
-    // `flat`: cells all the way up and down (no split by height) -- for what lies over open ground, where a hill would
-    // otherwise cut a cell's batch in two. May be called again partway, to batch what follows in other cells.
+    // Draws what is added from here on in batches
     void BeginBatching(float cellSize = 16.0f, bool flat = false)
     {
         m_batchCell = cellSize;
         m_batchFlat = flat;
     }
-    // Uploads what has been batched and puts it in the scene. Called by the destructor if not before.
+    // Uploads what has been batched and puts it in the scene
     void FlushBatches()
     {
         for (Batch& batch : m_batches)
@@ -85,8 +74,7 @@ public:
         m_batchIndex.clear();
     }
 
-    // Keeps every entity and body made from here on in these lists, so a map that is rebuilt (a
-    // generated facility, from a new seed) can take everything it made away again.
+    // Keeps every entity and body made from here on in these lists
     void Track(std::vector<Entity>* entities, std::vector<BodyHandle>* bodies, std::vector<MeshHandle>* meshes = nullptr)
     {
         m_trackedEntities = entities;
@@ -94,44 +82,22 @@ public:
         m_trackedMeshes = meshes;
     }
 
-    // What is added from here on is part of one structure, whose pieces are built to reach into one another
-    // (PhysicsWorld::SetOverlapGroup): a group from PhysicsWorld::NewOverlapGroup, or 0 for things that
-    // have to keep clear of everything.
+    // What is added from here on is part of one structure
     void SetStructure(uint32_t group) { m_overlapGroup = group; }
 
-    // Whether what is added from here on casts shadows and counts as the level's own geometry. Off for thin things laid
-    // on a surface -- a screen on a wall, paint on a floor: a few millimetres off it, in a lamp's shadow map they are
-    // the surface, and the two fight over which is in shadow as the lamps with shadow maps change with the view.
+    // Whether what is added from here on casts shadows and counts as the level's own geometry
     void SetShadows(bool cast) { m_shadows = cast; }
-    // And whether it counts as a roof over what is under it, for the light from the sky (MeshRenderer::blocksSky): off for a thing
-    // up in the air that hides little of the sky -- a dish on its pedestal, which made a dark blot of the ground round its foot.
+    // Whether it counts as a roof over what is under it
     void SetBlocksSky(bool blocks) { m_blocksSky = blocks; }
-    // And how far off it is still drawn, when batched (MeshRenderer::drawDistance; 0: however far).
+    // How far off it is still drawn, when batched
     void SetDrawDistance(float distance) { m_drawDistance = distance; }
 
-    // Box: rendered as a box mesh, collided as a box shape. Cheaper and more robust than a
-    // triangle mesh, and exact for this shape.
-    //
-    // `tile` is how big a drawn piece may be: kTile indoors, where every room has lamps of its own, and more
-    // out on open ground, where the lamps are few and a ground cut into four-metre squares is thousands of
-    // things to draw.
+    // Box: rendered as a box mesh, collided as a box shape
     void AddBox(const std::string& name, const Transform& transform, const glm::vec3& size,
                 const Material& material, float tile = kTile)
     {
         Record(name, transform, size);
-        // The mesh gets a name of its own, numbered in the order the map is built.
-        //
-        // Meshes are shared by name, so several boxes that call themselves the same thing and are
-        // not the same size all end up drawing whichever of them was uploaded last. The corridor
-        // builds a row of doorways that narrow as they go and calls every lintel "gap_lintel", so
-        // they all came out the width of the last one and the tops of the wide ones stopped
-        // reaching their walls. Numbered by build order rather than made unique some other way,
-        // because the map is rebuilt for every new game and a name that changes each time would
-        // upload the whole level again.
-        //
-        // Drawn in tiles of at most four metres across when it is bigger than that, and collided as one.
-        // Each drawn piece is lit by the lamps nearest it, up to a handful; a wall the length of the
-        // building as one piece would be lit by the handful nearest its middle and dark at both ends.
+        // The mesh gets a name of its own, numbered in the order the map is built
         if (m_batchCell > 0.0f)
         {
             AddToBatch(name, Primitives::Box(size), transform.Matrix(), transform.position, material);
@@ -163,7 +129,7 @@ public:
         }
     }
 
-    // Reuses an already-uploaded mesh, for shapes placed many times.
+    // Reuses an already-uploaded mesh, for shapes placed many times
     void AddBoxInstance(const std::string& name, const Transform& transform, MeshHandle mesh,
                         const glm::vec3& size, const Material& material)
     {
@@ -175,14 +141,13 @@ public:
         }
     }
 
-    // Arbitrary geometry: collided as a static triangle mesh so stairs and ramps are exact.
+    // Arbitrary geometry
     void AddMesh(const std::string& name, const Transform& transform, const MeshData& data,
                  const Material& material, bool collide = true)
     {
         if (m_batchCell > 0.0f)
         {
-            // In the cell of its own middle: a mesh made in world space (Transform{}) all went into the cell at the origin, and
-            // a site's pebbles, made in blocks so the far ones could be let go of, were drawn as one.
+            // In the cell of its own middle
             glm::vec3 low{std::numeric_limits<float>::max()};
             glm::vec3 high{std::numeric_limits<float>::lowest()};
             for (const MeshVertex& vertex : data.vertices)
@@ -195,8 +160,7 @@ public:
         }
         else
         {
-            // Numbered like the boxes above, and for the same reason: two stairs of different sizes
-            // both called "stairs" would share one mesh and the second would draw as the first.
+            // Numbered like the boxes above, and for the same reason
             const MeshHandle mesh = Uploaded(m_meshes.Upload(data, m_prefix + name + "#" + std::to_string(m_boxCount++)));
             Keep(m_scene.CreateMeshEntity(name, transform, mesh, material));
         }
@@ -206,7 +170,7 @@ public:
         }
     }
 
-    // Felt and not seen: a box nobody can walk through -- the wire of a fence, drawn as its strands.
+    // Felt and not seen
     void AddSolid(const Transform& transform, const glm::vec3& size)
     {
         if (m_physics != nullptr)
@@ -215,8 +179,7 @@ public:
         }
     }
 
-    // As AddMesh, collided as a shape already made (PhysicsWorld::PrepareMesh, perhaps on another thread), or not at all
-    // when there is none.
+    // As AddMesh, collided as a shape already made, or not at all when there is none
     void AddMesh(const std::string& name, const Transform& transform, const MeshData& data, const Material& material,
                  const PhysicsWorld::PreparedMesh& shape)
     {
@@ -237,7 +200,7 @@ public:
         }
     }
 
-    // Visual only: markers and other things the player should pass through.
+    // Visual only
     void AddDecoration(const std::string& name, const Transform& transform, MeshHandle mesh,
                        const Material& material)
     {
@@ -310,7 +273,6 @@ private:
 
     void Keep(Entity entity)
     {
-        // Everything a map builds is the level, and is what the lamps' kept shadows are drawn from.
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
         {
             renderer->levelGeometry = true;
@@ -321,7 +283,6 @@ private:
             m_trackedEntities->push_back(entity);
         }
     }
-    // And what it sounds like underfoot, from what it is made of.
     void Keep(BodyHandle body, const Material& material)
     {
         Keep(body);
@@ -342,8 +303,6 @@ private:
         }
     }
 
-    // And every mesh it uploads, so the map can give them back (MeshLibrary::Release) when it is taken away -- or each site
-    // visited would keep its buffers, and after enough of them there would be none left for anything.
     MeshHandle Uploaded(MeshHandle mesh)
     {
         if (m_trackedMeshes != nullptr && mesh.IsValid())
@@ -358,7 +317,7 @@ private:
     Scene& m_scene;
     MeshLibrary& m_meshes;
     PhysicsWorld* m_physics;
-    // How many boxes have been added, so each gets a mesh name of its own in a stable order.
+    // How many boxes have been added
     size_t m_boxCount = 0;
     std::string m_prefix;
     float m_batchCell = 0.0f;
@@ -368,7 +327,7 @@ private:
     bool m_blocksSky = true;
     float m_drawDistance = 0.0f;
     std::vector<Batch> m_batches;
-    // The batches by their cell and whether they cast shadows, so one is found without comparing against every one there is.
+    // The batches by their cell and whether they cast shadows
     std::unordered_map<uint64_t, std::vector<size_t>> m_batchIndex;
 };
 

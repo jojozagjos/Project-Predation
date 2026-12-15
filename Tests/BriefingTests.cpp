@@ -7,7 +7,6 @@ using namespace pred;
 
 namespace
 {
-
 BriefingFacts Facts()
 {
     BriefingFacts facts;
@@ -43,7 +42,7 @@ TEST_CASE("A briefing says a site's names in recordings of their own words and n
     CHECK(planet.text == "Kepler-91 IV");
     CHECK(planet.clips == std::vector<std::string>{"Briefing/Words/kepler", "Briefing/Numbers/90", "Briefing/Numbers/1", "Briefing/Numbers/4"});
 
-    // The site's number a figure at a time, as a designation is said.
+    // The site's number a figure at a time, as a designation is said
     const Spoken site = Expand({"", "", "site"}, facts, script);
     CHECK(site.text == "Polar Research Facility 06, North Cryosphere");
     CHECK(site.clips == std::vector<std::string>{"Briefing/Words/polar", "Briefing/Words/research", "Briefing/Words/facility",
@@ -60,7 +59,7 @@ TEST_CASE("A briefing is laid out as long as what is said takes, recorded yet or
     const BriefingScript script = BriefingScript::Default();
     const BriefingFacts facts = Facts();
 
-    // Nothing recorded: every slide still has its time, its subtitle and its cues, one after another.
+    // Nothing recorded
     const BriefingTimeline silent = BuildBriefing(script, facts, [](const std::string&) { return -1.0f; });
     REQUIRE(silent.parts.size() == script.slides.size());
     for (size_t i = 0; i < silent.parts.size(); ++i)
@@ -80,7 +79,7 @@ TEST_CASE("A briefing is laid out as long as what is said takes, recorded yet or
     CHECK(silent.PartAt(0.1f)->show == "header");
     CHECK(silent.CaptionAt(silent.captions[1].from + 0.1f)->text.find("Kepler-91 IV") != std::string::npos);
 
-    // Long recordings stretch the slide they are in, and only that one.
+    // Long recordings stretch the slide they are in, and only that one
     const BriefingTimeline slow = BuildBriefing(script, facts, [](const std::string& clip) { return clip == "Briefing/Words/kepler" ? 9.0f : -1.0f; });
     CHECK(slow.parts[1].to - slow.parts[1].from > 9.0f);
     CHECK(slow.parts[0].to - slow.parts[0].from == Catch::Approx(silent.parts[0].to - silent.parts[0].from));

@@ -4,13 +4,10 @@
 
 namespace pred
 {
-
 namespace Depth
 {
-
 namespace
 {
-
 bool g_homogeneous = false;
 bool g_reversed = false;
 
@@ -48,7 +45,7 @@ glm::mat4 Perspective(float verticalFov, float aspect, float nearPlane, float fa
     {
         return glm::perspectiveRH_NO(verticalFov, aspect, nearPlane, farPlane);
     }
-    // Near and far swapped: the near plane goes to 1 and the far to 0.
+    // Near and far swapped
     return g_reversed ? glm::perspectiveRH_ZO(verticalFov, aspect, farPlane, nearPlane) : glm::perspectiveRH_ZO(verticalFov, aspect, nearPlane, farPlane);
 }
 

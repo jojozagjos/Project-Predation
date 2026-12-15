@@ -6,7 +6,6 @@
 
 namespace pred
 {
-
 MeshData SimplifyMesh(const MeshData& mesh, size_t targetTriangles, float maxError, std::vector<uint32_t>& kept)
 {
     kept.clear();
@@ -21,7 +20,7 @@ MeshData SimplifyMesh(const MeshData& mesh, size_t targetTriangles, float maxErr
         return mesh;
     }
 
-    // What else should hold its shape besides the positions: which way the surface faces, and its paint.
+    // What else should hold its shape besides the positions
     constexpr size_t kAttributes = 6;
     std::vector<float> attributes(vertexCount * kAttributes);
     for (size_t v = 0; v < vertexCount; ++v)
@@ -45,8 +44,7 @@ MeshData SimplifyMesh(const MeshData& mesh, size_t targetTriangles, float maxErr
         targetTriangles * 3, maxError, 0, &error);
     indices.resize(count);
 
-    // Only the vertices still used, in the order they are first used, which is also the order the card
-    // reads them fastest in.
+    // Only the vertices still used, in the order they are first used
     std::vector<uint32_t> remap(vertexCount);
     const size_t unique = meshopt_optimizeVertexFetchRemap(remap.data(), indices.data(), indices.size(), vertexCount);
     MeshData out;

@@ -9,7 +9,6 @@
 
 namespace pred
 {
-
 void OutpostInteriors::Set(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights, std::vector<Outpost::Layout::Building> buildings,
                            const glm::vec3& origin, uint32_t structure)
 {
@@ -17,7 +16,7 @@ void OutpostInteriors::Set(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phys
     m_meshes = &meshes;
     m_structure = structure;
     m_planned = true;
-    // The door shut in each, steel painted dark.
+    // The door shut in each, steel painted dark
     Material shut = Material::Diffuse({0.2f, 0.21f, 0.22f}, 0.45f);
     shut.metallic = 0.5f;
     for (size_t i = 0; i < buildings.size(); ++i)
@@ -29,12 +28,12 @@ void OutpostInteriors::Set(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phys
         entry.plan.box += glm::vec4(origin.x, origin.z, origin.x, origin.z);
         entry.plan.floor += origin.y;
         entry.plan.roof += origin.y;
-        // (Its lamps on circuits of their own: none of them the ship's, or another building's.)
+        // Its lamps on circuits of their own
         for (FacilityLayout::Lamp& lamp : layout.lamps)
         {
             lamp.circuit += 5000 + 100 * static_cast<int>(i);
         }
-        // Its stand-in: the box it fills, in its cladding; felt, part of the outpost.
+        // Its stand-in
         const glm::vec4& box = entry.plan.box;
         const glm::vec3 size{box.z - box.x, entry.plan.roof - entry.plan.floor, box.w - box.y};
         Transform transform;
@@ -49,7 +48,6 @@ void OutpostInteriors::Set(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phys
         }
         entry.body = physics.CreateBox(size * 0.5f, transform, BodyMotion::Static);
         physics.SetOverlapGroup(entry.body, structure);
-        // And its door, shut, where its way out will be: a panel a hair proud of the box's face.
         if (!layout.exits.empty())
         {
             const FacilityLayout::Exit& exit = layout.exits.front();
@@ -84,7 +82,7 @@ bool OutpostInteriors::BuildNext(Scene& scene, MeshLibrary& meshes, PhysicsWorld
     RemoveStandIn(scene, physics, entry);
     entry.map = std::make_unique<FacilityMap>();
     entry.map->Build(entry.plan.layout, entry.plan.layout.seed, scene, meshes, physics, lights, "outpost_b" + std::to_string(index) + "_", m_structure);
-    // Only its doors: an outpost's buildings have nothing in them to take (Outpost: Enterable).
+    // Only its doors
     doors = WorldObjects::Placements{};
     doors.doors = entry.map->Placements().doors;
     return true;
@@ -105,7 +103,7 @@ void OutpostInteriors::RemoveStandIn(Scene& scene, PhysicsWorld& physics, Entry&
 
 void OutpostInteriors::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
 {
-    // The last built first: each takes its lamps away from where its own began (LevelLights::RemoveFrom).
+    // The last built first
     for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it)
     {
         if (it->map != nullptr)

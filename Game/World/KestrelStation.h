@@ -13,36 +13,18 @@
 
 namespace pred
 {
-
 struct PartBuilder;
 
-// Kestrel Station: a CIRRA frontier logistics and contract station on the settled world a campaign starts on, where the
-// crew's ship stands in its bay on Hangar Row (and where the tutorial will end). Not a city: one working station that
-// has grown by additions --
-//   Hangar Row   the ship's bay, open to the sky, its blast walls round three sides, floodlight masts at its corners, a
-//                control booth over its back corner, and a gate in its port wall onto the street
-//   Shipworks    the great shed to starboard, its side the bay's starboard wall, its hangar door onto the pad
-//   the street   through the gate: a road between pavements, sodium lamps, pipes carried over it on trestles, and the
-//                buildings along its far side -- Operations Hall (the CIRRA mark and the station's name over its entrance),
-//                the Research Annex, Crew Services, and the Navigation Relay closing its far end with its mast
-//   the apron    ahead of the bay: Salvage Intake, its docks, containers and gantry crane, lamp masts; a fence round it all
-//
-// Everything is in the ship's frame (ShipSpec: the ship's middle at the origin, its bow towards -z, its deck at y = 0),
-// the ground at ShipSpec::kFieldGround. Other worlds' outposts are planned from their seeds (Outpost).
+// Kestrel Station
 namespace KestrelStation
 {
-
-// What is walked on and bumped into: the slab, walls, buildings, masts and posts, containers, the fence, and
-// the ship's boarding stair. Solid, every part of it.
 ModelAsset Solid();
-// What is only looked at: paint, lamp heads, conduits, gantries out of reach, windows, grime. Not solid.
+// What is only looked at
 ModelAsset Dressing();
-// Where it stands on its world's own ground (made by the game, as round any outpost: SiteMap): the square round all of it,
-// what is levelled -- the fence's square -- and the road out of its gate, in the ship's frame.
+// Where it stands on its world's own ground
 void Footprint(glm::vec4& slab, std::vector<glm::vec4>& levelled, std::vector<SitePlan::Road>& roads);
 
-// A lamp that lights the station: where it is (the ship's frame), which way it shines, its colour, how bright and how far,
-// and its cone (degrees across; 180 for all round). Its fitting is part of the dressing.
+// A lamp that lights the station
 struct Lamp
 {
     glm::vec3 at{0.0f};
@@ -55,17 +37,15 @@ struct Lamp
 };
 std::vector<Lamp> Lamps();
 
-// A sign: what it says, where it hangs (its middle, in the ship's frame), which way it faces (degrees about up; 0 faces
-// +z), how big, and whether it is lit from behind or painted on. A sign on the floor lies flat, its top towards where
-// `yaw` faces.
+// A sign: what it says, where it hangs, which way it faces
 struct Sign
 {
     enum class Style
     {
-        Lit,     // a lit panel: light letters on dark
-        Painted, // painted on a wall: dark on the wall's colour
+        Lit,     // a lit panel
+        Painted, // painted on a wall
         Logo,    // the CIRRA mark, lit
-        Floor    // painted on the ground: light on the dark of the pad
+        Floor    // painted on the ground
     };
     std::string id;
     std::vector<std::string> lines;
@@ -74,32 +54,28 @@ struct Sign
     float width = 4.0f;
     float height = 1.0f;
     Style style = Style::Lit;
-    // Lit no longer: a place nobody keeps the power on in.
     bool dark = false;
 };
-// Every sign; `named` puts Kestrel's own name up (only at Kestrel).
+// Every sign
 std::vector<Sign> Signs(bool named);
-// A sign's picture, at the size its texture is made (wide by high, in pixels, from its proportions).
+// A sign's picture, at the size its texture is made
 void Draw(ScreenCanvas& canvas, const Sign& sign);
-// The CIRRA mark: the letters, and the orange bar in the A, filling the box given.
+// The CIRRA mark
 void DrawLogo(ScreenCanvas& canvas, float x, float y, float width, float height, Rgb letters, Rgb bar);
 
-// --- What every outpost's field has, Kestrel's and the generated ones' (Outpost) alike ----------------------------------
-// The concrete's top, walked on.
 inline constexpr float kSlabTop = ShipSpec::kFieldGround + 0.12f;
-// The way from the stair across to the street, the crossing on it, between these (z).
+// The way from the stair across to the street, the crossing on it, between these (z)
 inline constexpr float kCrossFrom = -8.6f;
 inline constexpr float kCrossTo = -5.2f;
-// The ground supply the ship is plugged into, beside where its stair comes down (the stair is the ship's: ShipMap).
+// The ground supply the ship is plugged into, beside where its stair comes down
 void Supply(PartBuilder& solid);
-// A head and a hood on each lamp; dark heads, for lamps that no longer work.
 void LampHeads(PartBuilder& dressing, const std::vector<Lamp>& lamps, bool lit = true);
 
-// Where people stand when the campaign begins: on the bay's floor by the ship's stair, looking at the ship.
+// Where people stand when the campaign begins
 glm::vec3 Spawn(int player);
 float SpawnYaw();
 
-// The ship's boarding door: to port, in the ops room, between these, up to the door's top.
+// The ship's boarding door
 inline constexpr float kAirlockFrom = -7.6f;
 inline constexpr float kAirlockTo = -6.2f;
 

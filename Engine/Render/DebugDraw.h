@@ -9,10 +9,9 @@
 
 namespace pred
 {
-
 class ShaderLibrary;
 
-// Packed ABGR color helpers matching bgfx's Uint8x4 normalized Color0 attribute.
+// Packed ABGR color helpers matching bgfx's Uint8x4 normalized Color0 attribute
 namespace Color
 {
 constexpr uint32_t RGBA(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255)
@@ -31,8 +30,7 @@ constexpr uint32_t kGrey = RGBA(120, 120, 130);
 constexpr uint32_t kDarkGrey = RGBA(60, 60, 70);
 } // namespace Color
 
-// Immediate-mode line drawing for debug overlays. Lines are accumulated during
-// the frame and submitted in one draw call by Flush().
+// Immediate-mode line drawing for debug overlays
 class DebugDraw
 {
 public:
@@ -41,10 +39,10 @@ public:
 
     void Line(const glm::vec3& a, const glm::vec3& b, uint32_t color);
     void Box(const glm::vec3& min, const glm::vec3& max, uint32_t color);
-    // Box in the local space of `transform`, so rotated bodies draw correctly.
+    // Box in the local space of `transform`
     void BoxOriented(const glm::mat4& transform, const glm::vec3& halfExtents, uint32_t color);
     void Axes(const glm::mat4& transform, float size = 1.0f);
-    // `height` lifts the grid off y = 0 so it does not z-fight with a floor at the same level.
+    // `height` lifts the grid off y = 0 so it does not z-fight with a floor at the same level
     void Grid(float halfExtent, float step, float height = 0.0f, uint32_t minorColor = Color::kDarkGrey,
               uint32_t majorColor = Color::kGrey, int majorEvery = 5);
     void Sphere(const glm::vec3& center, float radius, uint32_t color, int segments = 16);

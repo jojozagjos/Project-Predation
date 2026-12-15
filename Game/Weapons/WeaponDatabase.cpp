@@ -12,7 +12,6 @@ namespace pred
 {
 namespace
 {
-
 glm::vec3 ReadVec3(const nlohmann::json& node, const glm::vec3& fallback)
 {
     if (!node.is_array() || node.size() != 3)
@@ -64,7 +63,7 @@ WeaponId WeaponDatabase::Add(WeaponDefinition definition)
 {
     if (m_weapons.empty())
     {
-        // Slot 0 stands for "no weapon", so a default WeaponState is unarmed.
+        // Slot 0 stands for "no weapon"
         m_weapons.push_back(WeaponDefinition{});
     }
     if (definition.key.empty())
@@ -171,7 +170,7 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
         ReadField(node, "aim_speed_scale", definition.aimSpeedScale);
         ReadField(node, "muzzle_forward", definition.muzzleForward);
 
-        // The reload's sounds, each at a fraction of the way through it.
+        // The reload's sounds, each at a fraction of the way through it
         const auto readCues = [&](const char* field, std::vector<WeaponSoundCue>& cues)
         {
             if (const auto it = node.find(field); it != node.end() && it->is_array())

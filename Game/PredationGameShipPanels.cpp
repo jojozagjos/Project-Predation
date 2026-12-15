@@ -1,10 +1,4 @@
-// The ship's lesser screens (you, 2026-12-07: think where each screen goes, nothing cut off, make them look like screens):
-// the helm's either side of its course screen, the boarding hatch's and the bay's. Where each
-// is comes from the ship (ShipMap::Panels), so another ship lays out its own; what each shows is drawn here, from the ship's
-// own state, twice a second while anybody is aboard to see it. Every one is housed as every screen is (ScreenHousing).
-//
-// Laid out to fit: each picture keeps a margin inside its bezel that nothing is drawn in, and a line too long for its
-// width is drawn smaller, then cut short, rather than run off the edge.
+// The ship's lesser screens
 
 #include "Game/PredationGame.h"
 
@@ -23,10 +17,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 constexpr int kPanelWide = 256;
 constexpr int kMargin = 10; // nothing drawn nearer the bezel than this
 constexpr float kPanelRedraw = 0.5f;
@@ -50,8 +42,7 @@ std::string Caps(std::string text)
     return text;
 }
 
-// A line of text kept inside the margins: at its size when it fits, smaller when it does not, and cut short (with a dot)
-// only when even the small size will not go.
+// A line of text kept inside the margins
 void Fitted(ScreenCanvas& canvas, int x, int y, std::string text, Rgb colour, int scale, int right = kPanelWide - kMargin)
 {
     const int room = right - x;
@@ -88,7 +79,7 @@ void PredationGame::BuildShipPanels()
     {
         ShipPanelScreen screen;
         screen.page = panel.page;
-        // As tall as the panel is for its width, so nothing drawn is stretched.
+        // As tall as the panel is for its width
         screen.wide = screen.page == ShipMap::PanelPage::Chart ? kPanelWide * 2 : kPanelWide;
         screen.high = std::max(static_cast<int>(std::lround(screen.wide * panel.size.y / panel.size.x)), 48);
         screen.texture = textures.CreateDynamic(screen.wide, screen.high, "ship_panel_" + std::to_string(index++));
@@ -109,10 +100,9 @@ void PredationGame::BuildShipPanels()
         picture.baseColorTexture = screen.texture;
         picture.emissive = glm::vec3(1.15f);
         picture.emissiveTextured = true;
-        // Set into a console, the housing is shallow; on a wall it stands off it. Lying face up under the windscreen, smooth glass
-        // showed the daylight as white patches over the picture; a console screen's glass is matte for it, as real ones are.
-        const bool table = panel.page == ShipMap::PanelPage::Chart; // (let into the navigation table's top)
-        const bool flat = std::abs((panel.pose.rotation * glm::vec3(0.0f, 0.0f, 1.0f)).y) > 0.7f; // (tipped up, still mostly up)
+        // Set into a console, the housing is shallow
+        const bool table = panel.page == ShipMap::PanelPage::Chart; // Let into the navigation table's top
+        const bool flat = std::abs((panel.pose.rotation * glm::vec3(0.0f, 0.0f, 1.0f)).y) > 0.7f; // Tipped up, still mostly up
         MakeScreenGlass(picture, flat ? 0.3f : 0.22f);
         char name[48];
         std::snprintf(name, sizeof(name), "ship_panel_%dx%d", static_cast<int>(panel.size.x * 1000.0f), static_cast<int>(panel.size.y * 1000.0f));
@@ -121,7 +111,6 @@ void PredationGame::BuildShipPanels()
         {
             renderer->castsShadow = false;
         }
-        // A console screen's case goes down to the console under its raised far edge.
         AddScreenHousing(m_scene, meshes, at, panel.size, table  ? ScreenHousingStyle{0.03f, 0.03f, 0.03f, false}
                                                        : flat ? ScreenHousingStyle{0.035f, 0.05f, 0.03f + panel.size.y * 0.42f, true}
                                                                : ScreenHousingStyle{0.045f, 0.065f, 0.04f, true});
@@ -131,8 +120,7 @@ void PredationGame::BuildShipPanels()
 
 void PredationGame::DrawChart(ScreenCanvas& canvas, const std::string& state)
 {
-    // The system the ship is in, from over it: its orbits drawn closer together the further out they are, or the inner worlds would be
-    // lost in their star; where each world is in its own by now; the ship; and the course it is on or has had plotted.
+    // The system the ship is in, from over it
     const float wide = static_cast<float>(canvas.width);
     const float high = static_cast<float>(canvas.height);
     const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
@@ -177,7 +165,7 @@ void PredationGame::DrawChart(ScreenCanvas& canvas, const std::string& state)
             const float half = std::sqrt(std::max(radius * radius - y * y, 0.0f));
             for (float x = -std::round(half); x <= half; x += 1.0f)
             {
-                canvas.Put(static_cast<int>(std::lround(at.x + x)), static_cast<int>(std::lround(at.y + y)), colour); // (clipped)
+                canvas.Put(static_cast<int>(std::lround(at.x + x)), static_cast<int>(std::lround(at.y + y)), colour); // Clipped
             }
         }
     };
@@ -229,7 +217,7 @@ void PredationGame::DrawChart(ScreenCanvas& canvas, const std::string& state)
         const float radius = std::clamp(2.0f + body.radius * 0.35f, 2.0f, 6.0f);
         dot(at, radius, seen(body.oceanAmount > 0.4f ? body.ocean : body.groundA, 0.85f));
     }
-    // The ship: a small bright cross, beside the world it is at.
+    // The ship: a small bright cross, beside the world it is at
     if (!underway)
     {
         ship += glm::vec2(8.0f, -8.0f);
@@ -244,8 +232,7 @@ void PredationGame::DrawShipPanels()
     {
         return;
     }
-    // The one longest due: the chart often, its course running along it; the rest are words, and change by the second. (All of them
-    // quicker while the bay is being pumped, so its gauge is seen to fall.)
+    // The one longest due
     float most = 1.0f;
     size_t due = m_shipPanels.size();
     for (size_t i = 0; i < m_shipPanels.size(); ++i)
@@ -264,7 +251,7 @@ void PredationGame::DrawShipPanels()
     }
     m_shipPanels[due].drawnAt = m_orderClock;
 
-    // What every page reads, worked out once.
+    // What every page reads, worked out once
     const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
     const bool crossing = m_campaignOpen && m_campaign.travel.interstellar;
     const bool underway = m_campaignOpen && (m_campaign.travel.underway || crossing);
@@ -276,14 +263,12 @@ void PredationGame::DrawShipPanels()
         ScreenCanvas canvas(screen.wide, screen.high);
         canvas.Clear(kBack);
         const int bottom = screen.high - kMargin;
-        // Rows below the heading, spaced to the height there is.
         const int rows = 4;
         const int first = 32;
         const int step = std::max((bottom - first - 12) / rows, 14);
-        // The big lines a size down where the rows are close, so no line runs into the one under it.
+        // The big lines a size down where the rows are close
         const int big = step >= 22 ? 2 : 1;
-        // Only what is true of the ship and worth a look (you, 2026-12-07: get rid of what we don't need on the screens):
-        // no made-up readings.
+        // Only what is true of the ship and worth a look
         switch (screen.page)
         {
         case ShipMap::PanelPage::Chart: DrawChart(canvas, state); break;
@@ -328,7 +313,7 @@ void PredationGame::DrawShipPanels()
         }
         case ShipMap::PanelPage::Bay:
         {
-            // Its air, which is real: the bay is pumped down to launch and filled again after (ShipMap::PumpBay).
+            // Its air, which is real
             const bool away = ShuttleFlying();
             const float air = m_ship.BayPressure();
             const bool sealed = m_ship.BayLocked();
@@ -339,7 +324,7 @@ void PredationGame::DrawShipPanels()
                     kWarn);
             std::snprintf(text, sizeof(text), "AIR  %d KPA", static_cast<int>(std::lround(air * 101.0f)));
             Fitted(canvas, kMargin, first, text, air >= 1.0f ? kGood : kWarn, big);
-            // The gauge: how much of a full atmosphere is in it.
+            // The gauge: how much of a full atmosphere is in it
             const float gaugeY = static_cast<float>(first + step - 4);
             const float gaugeX1 = static_cast<float>(kPanelWide - kMargin);
             canvas.Fill(static_cast<float>(kMargin), gaugeY, gaugeX1, gaugeY + 8.0f, kFaint);

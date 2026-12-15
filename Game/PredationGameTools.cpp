@@ -1,5 +1,4 @@
-// PredationGame: the F3 menu -- one window of tabs, for looking at the game and turning things on, off, up and down while it runs (you,
-// 2026-12-14: five windows lying over each other, some out of the picture once it was resized). For development builds only.
+// PredationGame
 
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
@@ -19,13 +18,12 @@
 
 namespace pred
 {
-
 #if PRED_DEV_TOOLS
 namespace
 {
 constexpr ImVec4 kChanged{0.98f, 0.72f, 0.28f, 1.0f};
 
-// One setting's row: its name, the thing to set it with, and a button putting it back once it is not as it comes.
+// One setting's row
 void Row(const char* name, const char* label, float low = 0.0f, float high = 1.0f, const char* format = "%.2f")
 {
     CVarBase* var = CVarRegistry::Instance().Find(name);
@@ -94,7 +92,7 @@ void Row(const char* name, const char* label, float low = 0.0f, float high = 1.0
     ImGui::PopID();
 }
 
-// Several put back at once.
+// Several put back at once
 void PutBack(const char* label, std::initializer_list<const char*> names)
 {
     const bool any = std::any_of(names.begin(), names.end(),
@@ -118,7 +116,7 @@ void PutBack(const char* label, std::initializer_list<const char*> names)
     ImGui::EndDisabled();
 }
 
-// Whether the next of a row of buttons goes on this line, or has to start another.
+// Whether the next of a row of buttons goes on this line, or has to start another
 void NextTo(const char* next)
 {
     const ImGuiStyle& style = ImGui::GetStyle();
@@ -135,7 +133,7 @@ bool Holds(const std::string& text, const std::string& wanted)
                        [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }) != text.end();
 }
 
-// A button for each, running a console line.
+// A button for each, running a console line
 struct Press
 {
     std::string label;
@@ -159,8 +157,7 @@ void Buttons(Console& console, const std::vector<Press>& presses)
 
 void PredationGame::FitToolWindows()
 {
-    // Where each was put, as parts of the picture: the game's window resized, it is the same part of it still -- worked out from where
-    // it was put, not from where the last size left it, so that small and large again it is back where it was -- and is never outside it.
+    // Where each was put, as parts of the picture
     const ImVec2 now = ImGui::GetMainViewport()->Size;
     if (now.x < 64.0f || now.y < 64.0f)
     {
@@ -178,7 +175,6 @@ void PredationGame::FitToolWindows()
         const bool held = !resized && ImGui::IsMouseDown(ImGuiMouseButton_Left);
         if (held || m_toolsHomes.find(name) == m_toolsHomes.end())
         {
-            // (Its middle, and how big it is.)
             m_toolsHomes[name] = {(window->Pos.x + window->SizeFull.x * 0.5f) / now.x, (window->Pos.y + window->SizeFull.y * 0.5f) / now.y,
                                   window->SizeFull.x / now.x, window->SizeFull.y / now.y};
         }
@@ -187,7 +183,6 @@ void PredationGame::FitToolWindows()
         const float high = window->Collapsed ? window->Size.y : size.y;
         const ImVec2 at{std::clamp(put.x * now.x - size.x * 0.5f, 0.0f, std::max(now.x - size.x, 0.0f)),
                         std::clamp(put.y * now.y - size.y * 0.5f, 0.0f, std::max(now.y - high, 0.0f))};
-        // (Only let go of: pulled about by its edge or its bar, it is where it is being put.)
         if (held)
         {
             continue;
@@ -219,7 +214,7 @@ void PredationGame::DrawToolsWindow()
     {
         ImGui::TextDisabled("%s", m_mouseCaptured ? "F4: use the mouse here" : "F4, or click the world: back to looking round");
     }
-    // Every page there is always in sight, six to a line.
+    // Every page there is always in sight, six to a line
     struct Page
     {
         const char* name;
@@ -561,7 +556,6 @@ void PredationGame::DrawSpeedTools()
 
 void PredationGame::DrawEverySetting()
 {
-    // Every setting there is, by any part of its name or what it does.
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##find", "Find a setting", m_toolsFind, sizeof(m_toolsFind));
     ImGui::Checkbox("Only those changed", &m_toolsOnlyChanged);
@@ -581,7 +575,7 @@ void PredationGame::DrawEverySetting()
             group = in;
             ImGui::SeparatorText(group.c_str());
         }
-        // (How far each goes nothing says: some way past what it usually is.)
+        // How far each goes nothing says
         const bool number = var->Type() == CVarType::Float || var->Type() == CVarType::Int;
         const float usual = number ? std::strtof(var->GetDefaultString().c_str(), nullptr) : 0.0f;
         const float reach = std::max(std::abs(usual) * 4.0f, var->Type() == CVarType::Int ? 10.0f : 1.0f);

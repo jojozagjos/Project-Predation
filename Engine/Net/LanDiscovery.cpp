@@ -30,13 +30,9 @@ namespace pred
 {
 namespace
 {
-
-// Its own magic, different from the game's and from the relay's. All three can end up on one
-// machine and a datagram arriving at the wrong one should be dropped, not half understood.
+// Its own magic, different from the game's and from the relay's
 constexpr uint32_t kLanMagic = 0x504C414Eu; // 'PLAN'
-// Four a second. Small enough to be nothing -- a beacon is about forty bytes -- and frequent enough
-// that a browser opened after the host started fills in immediately rather than after a pause long
-// enough to make somebody think it is broken.
+// Four a second
 constexpr float kBeaconInterval = 0.25f;
 constexpr size_t kMaxBeaconBytes = 128;
 
@@ -65,28 +61,19 @@ bool SetNonBlocking(SocketHandle handle)
 #endif
 }
 
-// 'PLAQ': "is anybody hosting?", from somebody browsing. Its own magic, so a host can tell it from the
-// beacons it also hears on the same port.
+// 'PLAQ': "is anybody hosting?", from somebody browsing
 constexpr uint32_t kLanQueryMagic = 0x504C4151u;
-// How often a browser asks, and how often the list of places to shout is looked up again. Adapters
-// come and go -- a VPN connects, wifi changes -- but not every quarter of a second.
+// How often a browser asks, and how often the list of places to shout is looked up again
 constexpr float kQueryInterval = 1.0f;
 constexpr float kTargetRefreshSeconds = 5.0f;
 
-// Where to shout, in network byte order: everywhere at once, and each network adapter's own
-// broadcast address.
-//
-// Windows sends the first of those -- 255.255.255.255 -- out of one adapter only, whichever it thinks
-// is the default. A PC with a VPN, a virtual switch for WSL or Docker, or wired and wifi both
-// connected was shouting into the wrong one, and the PC across the room never heard it. An adapter's
-// own broadcast address (192.168.1.255 for 192.168.1.20/24) goes out of that adapter, so sending to
-// each of them reaches every network this PC is on.
+// Where to shout, in network byte order
 std::vector<uint32_t> BroadcastTargets()
 {
     std::vector<uint32_t> targets{htonl(INADDR_BROADCAST)};
     const auto add = [&](uint32_t address, uint32_t mask)
     {
-        // Host byte order in, network order out. Link-local and loopback are nowhere to shout.
+        // Host byte order in, network order out
         if ((address >> 24) == 127 || (address >> 16) == 0xA9FEu || mask == 0 || mask == 0xFFFFFFFFu)
         {
             return;
@@ -159,8 +146,7 @@ void SendToAll(SocketHandle handle, const std::vector<uint32_t>& targets, const 
         to.sin_family = AF_INET;
         to.sin_port = htons(kLanDiscoveryPort);
         to.sin_addr.s_addr = target;
-        // Results ignored on purpose: an adapter that refuses broadcast -- a VPN, a virtual switch --
-        // fails on its own address and the others still go.
+        // Results ignored on purpose
         sendto(handle, reinterpret_cast<const char*>(datagram.data()), static_cast<int>(datagram.size()), 0,
                reinterpret_cast<const sockaddr*>(&to), sizeof(to));
     }
@@ -185,7 +171,7 @@ bool IsLanQuery(const uint8_t* data, size_t bytes)
     return reader.ReadUInt() == kLanQueryMagic;
 }
 
-// --- The wire ----------------------------------------------------------------------------------
+// The wire
 
 std::vector<uint8_t> EncodeLanBeacon(const LanLobby& lobby)
 {
@@ -228,12 +214,10 @@ bool DecodeLanBeacon(const uint8_t* data, size_t bytes, LanLobby& out)
     for (uint32_t i = 0; i < length && !reader.Overran(); ++i)
     {
         const auto c = static_cast<char>(reader.ReadByte());
-        // Printable ASCII only. This is drawn in a list on the screen of everybody on the network,
-        // and anybody on the network can send one, so it does not get to carry control characters.
+        // Printable ASCII only
         out.name.push_back(c >= 0x20 && c < 0x7F ? c : '?');
     }
-    // A port of zero is a beacon pointing nowhere. Refused rather than listed, because the only
-    // thing clicking it could do is fail.
+    // A port of zero is a beacon pointing nowhere
     return !reader.Overran() && out.port != 0;
 }
 
@@ -243,8 +227,7 @@ void MergeLanLobby(std::vector<LanLobby>& lobbies, const LanLobby& heard)
     {
         if (known.address == heard.address && known.port == heard.port)
         {
-            // Replaced rather than merged: the beacon is the whole truth about that lobby, and the
-            // player count is the field most likely to have changed.
+            // Replaced rather than merged
             const std::string address = known.address;
             known = heard;
             known.address = address;
@@ -252,8 +235,6 @@ void MergeLanLobby(std::vector<LanLobby>& lobbies, const LanLobby& heard)
             return;
         }
     }
-    // A cap, because the port is reachable by everybody on the network and the list is drawn on a
-    // screen. Far more than any house has.
     if (lobbies.size() < 32)
     {
         lobbies.push_back(heard);
@@ -273,7 +254,7 @@ void AgeLanLobbies(std::vector<LanLobby>& lobbies, float dt)
                   lobbies.end());
 }
 
-// --- The beacon --------------------------------------------------------------------------------
+// The beacon
 
 struct LanBeacon::Impl
 {
@@ -281,7 +262,6 @@ struct LanBeacon::Impl
     LanLobby lobby;
     float timer = 0.0f;
     bool acquired = false;
-    // Bound to the discovery port, so it hears browsers asking and can answer them.
     bool answering = false;
     std::vector<uint32_t> targets;
     float targetAge = 1.0e9f;
@@ -324,11 +304,6 @@ bool LanBeacon::Start()
     }
     SetNonBlocking(impl->handle);
 
-    // Bound to the discovery port, shared, so it also hears browsers asking who is there and can
-    // answer each one directly. That answer is what gets through when the browsing PC's firewall
-    // throws away announcements nobody asked for: Windows lets a reply to its own broadcast back in
-    // for a few seconds, even on a network it treats as public. Shared with the listener in the same
-    // process, and not fatal if it cannot be had -- the beacon still announces.
     int reuse = 1;
     setsockopt(impl->handle, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
     sockaddr_in local{};
@@ -380,9 +355,7 @@ void LanBeacon::Tick(float dt)
     }
     const std::vector<uint8_t> datagram = EncodeLanBeacon(m_impl->lobby);
 
-    // Anybody asking who is there is answered straight back, to exactly where they asked from. It is
-    // a reply to their own question, so their firewall lets it in. Bounded, like everything else a
-    // stranger on the network can make this do.
+    // Anybody asking who is there is answered straight back
     if (m_impl->answering)
     {
         std::array<uint8_t, kMaxBeaconBytes> buffer{};
@@ -422,17 +395,16 @@ void LanBeacon::Tick(float dt)
         return;
     }
     m_impl->timer = 0.0f;
-    // Out of every network adapter, not only the one Windows picks for the all-networks address.
     SendToAll(m_impl->handle, m_impl->targets, datagram);
 }
 
-// --- The listener ------------------------------------------------------------------------------
+// The listener
 
 struct LanListener::Impl
 {
     SocketHandle handle = kInvalidSocket;
     bool acquired = false;
-    // Asking, as well as listening: see Tick.
+    // Asking, as well as listening
     float queryTimer = 0.0f;
     float targetAge = 1.0e9f;
     std::vector<uint32_t> targets;
@@ -464,13 +436,10 @@ bool LanListener::Start()
         return false;
     }
 
-    // Two copies of the game on one machine is the ordinary way this gets tested, and it is also
-    // two people on one PC with two accounts. Without this the second one cannot bind and simply
-    // never finds anything.
     int reuse = 1;
     setsockopt(impl->handle, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse),
                sizeof(reuse));
-    // And allowed to shout, because it asks as well as listens.
+    // Allowed to shout
     int broadcast = 1;
     setsockopt(impl->handle, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&broadcast),
                sizeof(broadcast));
@@ -522,9 +491,7 @@ void LanListener::Tick(float dt)
         return;
     }
 
-    // Asking who is there, once a second, out of every adapter. Hosts answer straight back, and an
-    // answer to a question this machine asked gets through its firewall even where announcements
-    // nobody asked for do not -- which is the usual reason a game on the same wifi never showed up.
+    // Asking who is there, once a second, out of every adapter
     m_impl->targetAge += dt;
     if (m_impl->targetAge >= kTargetRefreshSeconds)
     {
@@ -539,8 +506,7 @@ void LanListener::Tick(float dt)
     }
 
     std::array<uint8_t, kMaxBeaconBytes> buffer{};
-    // Bounded, so a flood of beacons cannot hold the frame. Anything past this waits for the next
-    // one, which at four beacons a second per host is a long way beyond any real network.
+    // Bounded, so a flood of beacons cannot hold the frame
     for (int i = 0; i < 64; ++i)
     {
         sockaddr_in from{};

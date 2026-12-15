@@ -4,10 +4,9 @@
 
 namespace pred
 {
-
 void VoiceMemory::Close(Voice& voice)
 {
-    // A phrase finished: kept if it is long enough to be a phrase at all.
+    // A phrase finished
     if (voice.current.frames.size() >= kShortest)
     {
         voice.phrases.push_back(std::move(voice.current));
@@ -59,7 +58,7 @@ size_t VoiceMemory::Count(uint8_t player) const
     {
         return 0;
     }
-    // A phrase still being spoken counts once it is long enough to be one.
+    // A phrase still being spoken counts once it is long enough to be one
     return found->second.phrases.size() + (found->second.current.frames.size() >= kShortest ? 1 : 0);
 }
 
@@ -71,13 +70,12 @@ const VoiceMemory::Phrase* VoiceMemory::Pick(uint8_t player, uint32_t seed)
         return nullptr;
     }
     Voice& voice = found->second;
-    // One they have stopped saying, if there is one: a phrase still coming in is not finished yet.
+    // One they have stopped saying, if there is one
     if (voice.phrases.empty())
     {
         return nullptr;
     }
-    // Not the same thing twice running while there is anything else: a voice saying one sentence over
-    // and over is a recording, and everybody knows it.
+    // Not the same thing twice running while there is anything else
     std::vector<uint32_t> fresh;
     for (uint32_t i = 0; i < voice.phrases.size(); ++i)
     {

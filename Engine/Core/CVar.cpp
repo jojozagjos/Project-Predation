@@ -7,7 +7,6 @@
 
 namespace pred
 {
-
 const char* CVarTypeName(CVarType type)
 {
     switch (type)
@@ -24,9 +23,7 @@ const char* CVarTypeName(CVarType type)
     return "unknown";
 }
 
-// ---------------------------------------------------------------------------
 // CVarBase
-// ---------------------------------------------------------------------------
 
 CVarBase::CVarBase(std::string_view name, std::string_view description, CVarFlags flags, CVarType type)
     : m_name(name), m_description(description), m_flags(flags), m_type(type)
@@ -61,13 +58,10 @@ void CVarBase::ApplyPendingValue()
     }
 }
 
-// ---------------------------------------------------------------------------
 // Parsing / formatting
-// ---------------------------------------------------------------------------
 
 namespace detail
 {
-
 namespace
 {
 std::string_view Trim(std::string_view text)
@@ -123,7 +117,6 @@ bool ParseCVarValue(std::string_view text, int& out)
     const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
     if (result.ec != std::errc() || result.ptr != text.data() + text.size())
     {
-        // Allow "12.0" style input for ints by parsing as float and truncating exact integers.
         float asFloat = 0.0f;
         if (!ParseCVarValue(text, asFloat) || asFloat != static_cast<float>(static_cast<int>(asFloat)))
         {
@@ -178,9 +171,7 @@ std::string CVarValueToString(const std::string& value)
 
 } // namespace detail
 
-// ---------------------------------------------------------------------------
 // CVarRegistry
-// ---------------------------------------------------------------------------
 
 CVarRegistry& CVarRegistry::Instance()
 {
@@ -190,8 +181,7 @@ CVarRegistry& CVarRegistry::Instance()
 
 void CVarRegistry::Register(CVarBase& var)
 {
-    // Only records the pointer. Any pending value is applied by the most-derived constructor via
-    // CVarBase::ApplyPendingValue(), because a virtual call is not usable during base construction.
+    // Only records the pointer
     std::lock_guard lock(m_mutex);
     m_vars[var.Name()] = &var;
 }

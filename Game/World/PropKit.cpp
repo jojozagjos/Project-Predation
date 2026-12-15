@@ -14,16 +14,13 @@
 
 namespace pred
 {
-
 namespace PropKit
 {
-
 namespace
 {
-
 using Kind = FacilityMap::Piece::Kind;
 
-// What a part says it is made of, in its name ("bed_a-DarkSteel-1").
+// What a part says it is made of, in its name ("bed_a-DarkSteel-1")
 constexpr std::array<std::pair<const char*, Kind>, 16> kKinds = {{
     {"Wood", Kind::Wood},
     {"Cardboard", Kind::Cardboard},
@@ -78,8 +75,7 @@ const Models& All()
                     PRED_LOG_ERROR(Asset, "Prop {}: made of nothing known", part.name);
                     continue;
                 }
-                // Where it goes in its model, and its colour on its corners, so that what is made of the same thing is drawn together
-                // whatever colour it is.
+                // Where it goes in its model, and its colour on its corners
                 Part out;
                 out.kind = found->second;
                 out.mesh.Append(part.mesh, part.LocalMatrix());

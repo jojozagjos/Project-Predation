@@ -12,7 +12,6 @@ namespace pred
 {
 namespace
 {
-
 void SDLCALL Recorded(void* userdata, SDL_AudioStream* stream, int additional, int /*total*/)
 {
     auto* capture = static_cast<VoiceCapture*>(userdata);
@@ -20,8 +19,6 @@ void SDLCALL Recorded(void* userdata, SDL_AudioStream* stream, int additional, i
     {
         return;
     }
-    // Everything the device has, in blocks, so a driver handing over a large buffer does not put a
-    // large buffer on the stack.
     constexpr int kBlockSamples = 1024;
     float block[kBlockSamples];
     int left = additional;
@@ -71,8 +68,7 @@ bool VoiceCapture::Start(const Settings& settings)
     spec.channels = 1;
     spec.freq = m_settings.sampleRate;
 
-    // The chosen device, or the system default. A device that has been unplugged since it was
-    // chosen simply is not there any more, and falling back is better than refusing to record.
+    // The chosen device, or the system default
     SDL_AudioDeviceID wanted = m_settings.deviceId != 0
                                    ? static_cast<SDL_AudioDeviceID>(m_settings.deviceId)
                                    : SDL_AUDIO_DEVICE_DEFAULT_RECORDING;
@@ -85,8 +81,7 @@ bool VoiceCapture::Start(const Settings& settings)
     if (m_stream == nullptr)
     {
         m_message = SDL_GetError();
-        // No microphone, none permitted, or none chosen. All three are ordinary and none of them
-        // stops the game, so this is said once and then left alone.
+        // No microphone, none permitted, or none chosen
         PRED_LOG_INFO(Engine, "No microphone: {}", m_message);
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
@@ -102,8 +97,6 @@ void VoiceCapture::Stop()
 {
     if (m_stream != nullptr)
     {
-        // Destroying the stream stops the callback, so nothing is writing by the time the queue is
-        // cleared below.
         SDL_DestroyAudioStream(m_stream);
         m_stream = nullptr;
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
@@ -129,9 +122,6 @@ void VoiceCapture::OnRecorded(const float* samples, size_t count)
     std::lock_guard<std::mutex> lock(m_mutex);
     m_pending.insert(m_pending.end(), samples, samples + count);
 
-    // Past the cap the oldest go, for the same reason the mixer's streams drop theirs: a game that
-    // stalled must not then send the backlog. Everybody else has already moved on, and audio that
-    // arrives late in a conversation is worse than audio that never arrives.
     const auto cap =
         static_cast<size_t>(m_settings.maxQueuedSeconds * static_cast<float>(m_settings.sampleRate));
     if (m_pending.size() > cap)
@@ -167,11 +157,9 @@ bool VoiceCapture::ReadFrame(std::vector<float>& out)
 
 bool VoiceCapture::ShouldTransmit(float level, float threshold, float dt)
 {
-    // Opens at the threshold and closes at two thirds of it. A single threshold opens and closes on
-    // the same number, so a voice sitting near it flickers, and flicker is worse than either state.
+    // Opens at the threshold and closes at two thirds of it
     constexpr float kCloseShare = 0.66f;
-    // And then holds on for a moment after the last loud frame, so the quiet end of a word is not
-    // cut off and the pause between two words does not close the channel.
+    // Then holds on for a moment after the last loud frame
     constexpr float kHoldSeconds = 0.45f;
 
     if (level >= threshold)
@@ -186,7 +174,7 @@ bool VoiceCapture::ShouldTransmit(float level, float threshold, float dt)
     }
     if (level >= threshold * kCloseShare)
     {
-        // Still speaking, just quieter. The hold does not start running until it drops properly.
+        // Still speaking, just quieter
         m_quietFor = 0.0f;
         return true;
     }
@@ -205,15 +193,7 @@ float VoiceCapture::LastLevel() const
     return m_lastLevel;
 }
 
-// Listed rather than remembered: devices come and go while the game is running, and a settings
-// screen that shows what was plugged in at startup is worse than one that shows nothing.
-//
-// But not on every frame either, which is what it was doing. The settings panel calls this while it
-// is being drawn, so at two hundred frames a second it was asking the operating system to enumerate
-// every recording device two hundred times a second, on the thread the game is drawn on. Windows
-// walks the device graph for that, and the audio it interrupts is the audio coming out of the
-// speakers -- which is most of what "the audio sounds bit crushed while I'm in the audio settings"
-// was. A second between listings is faster than anybody can plug something in and notice.
+// Listed rather than remembered
 std::vector<VoiceCapture::Device> VoiceCapture::Devices()
 {
     static std::mutex cacheLock;

@@ -11,7 +11,6 @@
 
 namespace pred
 {
-
 void FlyCamera::Update(const Input& input, float dt, bool looking)
 {
     if (looking)

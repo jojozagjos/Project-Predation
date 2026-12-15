@@ -14,7 +14,6 @@ using namespace pred;
 
 namespace
 {
-
 std::vector<SoundPatch> TheLibrary()
 {
     const std::filesystem::path path = std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "Sounds";
@@ -25,7 +24,6 @@ std::vector<SoundPatch> TheLibrary()
     return patches;
 }
 
-// How loud, on average, a stretch is: a sound that is all click and no body is almost all silence.
 float Rms(const std::vector<float>& samples, size_t from, size_t count)
 {
     double sum = 0.0;
@@ -59,10 +57,10 @@ TEST_CASE("Every designed sound renders to something usable", "[audio][design]")
                 peak = std::max(peak, std::abs(sample));
             }
             CHECK(finite);
-            // Brought to its level, and never past full scale.
+            // Brought to its level, and never past full scale
             CHECK(peak == Catch::Approx(patch.gain).margin(0.01));
             CHECK(peak <= 1.0f);
-            // Something there: not one sample and silence.
+            // Something there
             CHECK(Rms(data.samples, 0, data.samples.size()) > patch.gain * 0.01f);
         }
     }
@@ -101,8 +99,7 @@ TEST_CASE("A looping sound runs back into its own start without a step", "[audio
         ++loops;
         const SoundData data = RenderPatch(patch, 0, 48000);
         INFO(patch.name);
-        // The last sample and the first are neighbours when it loops: the jump between them has to be
-        // no bigger than the jumps the sound makes between any two of its own samples.
+        // The last sample and the first are neighbours when it loops
         float biggestStep = 0.0f;
         for (size_t i = 1; i < data.samples.size(); ++i)
         {
@@ -110,7 +107,7 @@ TEST_CASE("A looping sound runs back into its own start without a step", "[audio
         }
         const float seam = std::abs(data.samples.front() - data.samples.back());
         CHECK(seam <= biggestStep * 1.5f + 1e-4f);
-        // And it is as loud at its start as through its middle: it does not fade up each time round.
+        // It is as loud at its start as through its middle
         const size_t tenth = data.samples.size() / 10;
         CHECK(Rms(data.samples, 0, tenth) > Rms(data.samples, tenth * 4, tenth) * 0.5f);
     }

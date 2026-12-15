@@ -8,8 +8,7 @@ namespace pred
 {
 namespace
 {
-// Not atomic. Every caller is on the game thread or the relay's own loop, and a socket being opened
-// from two threads at once is not a thing this engine does; making it atomic would imply otherwise.
+// Not atomic
 int g_users = 0;
 } // namespace
 

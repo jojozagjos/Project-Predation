@@ -9,12 +9,11 @@
 
 using namespace pred;
 
-// What the creatures remember of what people say, and how a creature saying it back travels.
+// What the creatures remember of what people say, and how a creature saying it back travels
 
 namespace
 {
-
-// Somebody talking for `seconds`, one frame every twenty milliseconds, starting at `from`.
+// Somebody talking for `seconds`, one frame every twenty milliseconds, starting at `from`
 float Say(VoiceMemory& memory, uint8_t player, float from, float seconds, uint8_t marker)
 {
     float t = from;
@@ -34,14 +33,14 @@ TEST_CASE("What somebody says is kept as phrases split at their pauses", "[mimic
     float t = Say(memory, 1, 0.0f, 1.2f, 10);
     t = Say(memory, 1, t + 0.8f, 0.2f, 11); // a cough: too short to keep
     t = Say(memory, 1, t + 0.8f, 2.0f, 12);
-    // One more pause closes the last phrase.
+    // One more pause closes the last phrase
     Say(memory, 1, t + 1.0f, 0.1f, 13);
     REQUIRE(memory.Count(1) == 2);
     const VoiceMemory::Phrase* first = memory.Pick(1, 7);
     const VoiceMemory::Phrase* second = memory.Pick(1, 7);
     REQUIRE(first != nullptr);
     REQUIRE(second != nullptr);
-    // Not the same one twice running while there is another.
+    // Not the same one twice running while there is another
     CHECK(first != second);
     const std::set<uint8_t> markers{first->frames.front()[0], second->frames.front()[0]};
     CHECK(markers == std::set<uint8_t>{10, 12});
@@ -53,7 +52,6 @@ TEST_CASE("A phrase that goes on is cut, and only so many are kept", "[mimic]")
     VoiceMemory memory;
     Say(memory, 2, 0.0f, 10.0f, 1);
     Say(memory, 2, 20.0f, 0.1f, 2);
-    // Ten seconds without a pause is several phrases of at most three and a half seconds.
     CHECK(memory.Count(2) >= 2);
     for (uint32_t seed = 0; seed < 8; ++seed)
     {

@@ -12,18 +12,15 @@
 
 namespace pred
 {
-
 namespace FacilityRuin
 {
-
 namespace
 {
-
 using Kind = FacilityMap::Piece::Kind;
 constexpr float kCell = FacilityLayout::kCell;
 constexpr float kStorey = FacilityLayout::kStorey;
 constexpr float kSlab = FacilityLayout::kSlab;
-// Where the outside wall stands about the line of its cells: its inside face, its concrete, its cladding.
+// Where the outside wall stands about the line of its cells
 constexpr float kHalfWall = FacilitySpec::kHalfWall;
 constexpr float kShell = FacilitySpec::kShellThickness;
 constexpr float kCladding = FacilitySpec::kCladding;
@@ -43,7 +40,7 @@ float Hash01(uint32_t seed, uint32_t n)
     return static_cast<float>(Mix(seed, n) & 0xFFFFFFu) / static_cast<float>(0x1000000u);
 }
 
-// Smooth noise along a line, 0 to 1: a value at every whole x, eased between.
+// Smooth noise along a line, 0 to 1
 float Noise(uint32_t seed, float x)
 {
     const float f = std::floor(x);
@@ -52,7 +49,7 @@ float Noise(uint32_t seed, float x)
     return glm::mix(Hash01(seed, i), Hash01(seed, i + 1u), t * t * (3.0f - 2.0f * t));
 }
 
-// And over a plane.
+// Over a plane
 float Noise(uint32_t seed, glm::vec2 p)
 {
     const glm::vec2 f = glm::floor(p);
@@ -64,8 +61,7 @@ float Noise(uint32_t seed, glm::vec2 p)
     return glm::mix(glm::mix(at(ix, iz), at(ix + 1u, iz), s.x), glm::mix(at(ix, iz + 1u), at(ix + 1u, iz + 1u), s.x), s.y);
 }
 
-// A triangle facing `outward` (whichever way round it is given): its own corners, lit flat as broken concrete is, its texture laid
-// on by whichever way it faces most, a metre to a unit.
+// A triangle facing `outward`
 void Tri(MeshData& mesh, glm::vec3 a, glm::vec3 b, glm::vec3 c, const glm::vec3& outward)
 {
     glm::vec3 n = glm::cross(b - a, c - a);
@@ -107,11 +103,11 @@ struct Builder
     const FacilityLayout::Ruin& ruin;
     uint32_t seed = 0;
     float ground = 0.0f;
-    MeshData concrete; // what broke: the tops of the stumps, the edges of the floors, the slabs' sides
+    MeshData concrete; // what broke
     MeshData inside;   // the stumps' inside faces, in the walls' paint
     MeshData skin;     // their cladding
-    MeshData floor;    // the floor, and the tops of floors that jut or fell
-    MeshData roofs;    // the roof broken off where the building broke away: its finish on top
+    MeshData floor;
+    MeshData roofs;
     MeshData under;    // the undersides of those
     MeshData heaps;    // the rubble heaped up
     MeshData chunks;   // and lying about
@@ -127,7 +123,7 @@ struct Builder
     bool Open(int x, int z) const { return !Ruined(x, z) && !Standing(x, z); }
     static glm::vec3 At(bool alongX, float along, float y, float across) { return alongX ? glm::vec3(along, y, across) : glm::vec3(across, y, along); }
 
-    // How far a place is from what still stands, in cells (to four).
+    // How far a place is from what still stands, in cells (to four)
     float FromStanding(glm::vec2 cells) const
     {
         float nearest = 4.0f;
@@ -154,7 +150,7 @@ struct Builder
         return nearest;
     }
 
-    // A steel bar out of what broke: from `foot` along `way`, so long.
+    // A steel bar out of what broke
     void Bar(const glm::vec3& foot, const glm::vec3& way, float length)
     {
         FacilityMap::Dressing bar;
@@ -166,8 +162,7 @@ struct Builder
         out.dressing.push_back(bar);
     }
 
-    // A chunk of broken concrete, about `size` across, flattish: a box with every corner pushed about, turned any way and tipped a little
-    // -- lying on what is under `at` (its lowest corner just into it), not hung over it nor sunk in it.
+    // A chunk of broken concrete, about `size` across, flattish
     void Chunk(MeshData& mesh, const glm::vec3& at, const glm::vec3& size)
     {
         const glm::quat turn = glm::angleAxis(Roll(0.0f, glm::two_pi<float>()), glm::vec3(0.0f, 1.0f, 0.0f)) *
@@ -193,8 +188,7 @@ struct Builder
         }
     }
 
-    // A straight run of edges of the ruin's cells, all of one kind: on the line of `line` (cells), facing `side` (0 -x, 1 +x, 2 -z,
-    // 3 +z), cells `from` to `to` along it (not including `to`).
+    // A straight run of edges of the ruin's cells, all of one kind
     struct Run
     {
         int side = 0;
@@ -208,7 +202,6 @@ struct Builder
         static const glm::ivec2 steps[4] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
         return Cell(run, along) + steps[run.side];
     }
-    // The runs of edges out of the ruin past which there is nothing (free: the stumps of its outside walls) or what still stands.
     std::vector<Run> Runs(bool free) const
     {
         std::vector<Run> runs;
@@ -247,7 +240,6 @@ struct Builder
         return runs;
     }
 
-    // Where a run's wall line is (world), which way is out of the ruin across it, and its cells' extent along it (world).
     void Frame(const Run& run, float& line, glm::vec3& away, float& from, float& to) const
     {
         const bool alongX = run.side >= 2;
@@ -258,7 +250,7 @@ struct Builder
         to = alongX ? X(static_cast<float>(run.to)) : Z(static_cast<float>(run.to));
     }
 
-    // How many storeys the ruin had over a place along a run.
+    // How many storeys the ruin had over a place along a run
     float Full(const Run& run, float along) const
     {
         const float origin = run.side >= 2 ? layout.origin.x : layout.origin.z;
@@ -267,8 +259,7 @@ struct Builder
         return static_cast<float>(ruin.Height(c.x, c.y) - layout.ground) * kStorey;
     }
 
-    // Rubble heaped along a wall, from `start` (across, world) out the way `way` points, `wide` metres, along `from` to `to`, as high
-    // as `high` says at a place along it; kept down near the doors. Chunks on it, and now and then a shard of cladding.
+    // Rubble heaped along a wall, from `start`
     template <typename High>
     void Heap(bool alongX, float start, float way, float from, float to, float wide, const High& high, uint32_t key)
     {
@@ -310,9 +301,7 @@ struct Builder
         }
     }
 
-    // The stump of an outside wall along a free run: its concrete broken off at a height wandering along it -- higher nearer what
-    // stands, notched here and there nearly to the floor -- its top ragged across its thickness, its cladding torn off lower than
-    // the concrete behind it; steel out of its top; rubble heaped along it inside and out.
+    // The stump of an outside wall along a free run
     void Stump(const Run& run)
     {
         const bool alongX = run.side >= 2;
@@ -325,8 +314,6 @@ struct Builder
         const float inner = line - sign * kHalfWall;
         const float outer = inner + sign * kShell;
         const float clad = outer + sign * kCladding;
-        // (At an outside corner of the ruin, the one along x carried over the corner, a few millimetres past the other's face; the one
-        // along z stopping just inside it.)
         const glm::ivec2 before = Cell(run, run.from - 1);
         const glm::ivec2 after = Cell(run, run.to);
         if (Open(before.x, before.y))
@@ -355,8 +342,7 @@ struct Builder
             const glm::vec2 cells = (glm::vec2(p.x, p.z) - glm::vec2(layout.origin.x, layout.origin.z)) / kCell;
             const float full = Full(run, s);
             const float near = FromStanding(cells);
-            // (Lower away from what stands, but not on a straight slope: wandering, and broken off in lumps -- a length here gone, its
-            // neighbour standing -- each lump's edge a few centimetres across, not a cut.)
+            // Lower away from what stands, but not on a straight slope
             const float lump = s / 0.85f;
             const float edge = glm::smoothstep(0.0f, 0.12f, lump - std::floor(lump)) * glm::smoothstep(1.0f, 0.88f, lump - std::floor(lump));
             const float lumps = glm::mix(Hash01(key + 9u, static_cast<uint32_t>(static_cast<int32_t>(std::floor(lump)) + 0x40000000)), 0.5f, 1.0f - edge);
@@ -387,14 +373,14 @@ struct Builder
             float hiA = 0.0f, hoA = 0.0f, kA = 0.0f, hiB = 0.0f, hoB = 0.0f, kB = 0.0f;
             tops(a, hiA, hoA, kA);
             tops(b, hiB, hoB, kB);
-            // Its inside face, its broken top, the concrete over the torn cladding, the cladding and its torn edge.
+            // Its inside face, its broken top, the concrete over the torn cladding
             Quad(inside, At(alongX, a, bottom, inner), At(alongX, b, bottom, inner), At(alongX, b, hiB, inner), At(alongX, a, hiA, inner), -away);
             Quad(concrete, At(alongX, a, hiA, inner), At(alongX, b, hiB, inner), At(alongX, b, hoB, outer), At(alongX, a, hoA, outer), up);
             Quad(concrete, At(alongX, a, kA, outer), At(alongX, b, kB, outer), At(alongX, b, hoB, outer), At(alongX, a, hoA, outer), away);
             Quad(skin, At(alongX, a, ground - 0.27f, clad), At(alongX, b, ground - 0.27f, clad), At(alongX, b, kB, clad), At(alongX, a, kA, clad), away);
             Quad(skin, At(alongX, a, kA, outer), At(alongX, b, kB, outer), At(alongX, b, kB, clad), At(alongX, a, kA, clad), up);
         }
-        // Its ends, where they stand free.
+        // Its ends, where they stand free
         for (const bool start : {true, false})
         {
             const float s = start ? from : to;
@@ -404,7 +390,6 @@ struct Builder
             Quad(concrete, At(alongX, s, bottom, inner), At(alongX, s, bottom, outer), At(alongX, s, ho, outer), At(alongX, s, hi, inner), way);
             Quad(skin, At(alongX, s, ground - 0.27f, outer), At(alongX, s, ground - 0.27f, clad), At(alongX, s, k, clad), At(alongX, s, k, outer), way);
         }
-        // Steel out of its top, bent this way and that.
         for (float s = from + Roll(0.2f, 0.8f); s < to - 0.15f; s += Roll(0.5f, 1.2f))
         {
             if (Roll(0.0f, 1.0f) < 0.5f)
@@ -415,15 +400,13 @@ struct Builder
             const glm::vec3 lean = glm::normalize(up + along * Roll(-0.8f, 0.8f) + away * Roll(-0.7f, 0.7f));
             Bar(At(alongX, s, h, (inner + outer) * 0.5f), lean, Roll(0.25f, 0.9f));
         }
-        // The rubble along its foot, inside, and spilt out past it.
+        // The rubble along its foot, inside, and spilt out past it
         const auto heaped = [&](float scale) { return [&, scale](float s) { return std::min(Full(run, s) * 0.18f + 0.25f, 1.15f) * scale * (0.3f + 0.9f * Noise(key + 6u, s / 1.3f)); }; };
         Heap(alongX, inner + sign * 0.05f, -sign, from, to, Roll(1.3f, 2.6f), heaped(1.0f), key + 7u);
         Heap(alongX, clad - sign * 0.05f, sign, from, to, Roll(0.8f, 1.8f), heaped(0.7f), key + 8u);
     }
 
-    // What is left of the floors that were over the ruin, at the wall left standing along a run: the end of each, jutting from it
-    // broken -- further here, hardly at all there -- sagging as it goes, its edge crumbled thinner; none over a door through it; steel
-    // hanging out of its edge; rubble heaped at the wall's foot.
+    // What is left of the floors that were over the ruin
     void Stubs(const Run& run)
     {
         const bool alongX = run.side >= 2;
@@ -433,7 +416,7 @@ struct Builder
         glm::vec3 away{0.0f};
         Frame(run, line, away, from, to);
         const float sign = alongX ? away.z : away.x;
-        const float face = line - sign * kReach; // the standing wall's face (`away` points into it from the ruin)
+        const float face = line - sign * kReach; // the standing wall's face
         const float in = -sign;
         const uint32_t key = Mix(seed ^ 0x57B5u, static_cast<uint32_t>(run.side * 7919 + run.line * 131 + run.from));
         const float origin = alongX ? layout.origin.x : layout.origin.z;
@@ -465,7 +448,6 @@ struct Builder
         {
             const float top = ground + static_cast<float>(f) * kStorey;
             const uint32_t floorKey = key + static_cast<uint32_t>(f) * 977u;
-            // How far it juts at a place, how far its edge has sagged and how thin it has crumbled there.
             const auto jut = [&](float s)
             {
                 if (f > storeysAt(s) || (f == 1 && doorAt(s)))
@@ -475,8 +457,7 @@ struct Builder
                 const float far = 1.5f * (0.1f + 0.9f * Noise(floorKey, s / 0.9f));
                 return Noise(floorKey + 1u, s / 0.5f) < 0.3f ? far * 0.08f : far;
             };
-            // (At the standing part's roof, the roof itself broken off: from the line its cells end on -- the roof's edge -- out over
-            // the wall and past it, so no top of the wall shows along the break, its top the roof's finish.)
+            // At the standing part's roof, the roof itself broken off
             const auto roofAt = [&](float s)
             {
                 const glm::ivec2 p = Past(run, cellOf(s));
@@ -488,12 +469,9 @@ struct Builder
                 const float j = roof ? std::max(jut(s), 0.12f + 0.3f * Noise(floorKey + 5u, s / 0.3f)) : jut(s);
                 const float sag = j * (0.05f + 0.35f * Noise(floorKey + 2u, s / 0.7f));
                 const float thin = kSlab * (0.35f + 0.55f * Noise(floorKey + 3u, s / 0.35f));
-                const float wall = roof ? line : face - in * 0.03f; // (a little into the wall: where it does not jut, all of it there)
+                const float wall = roof ? line : face - in * 0.03f; // A little into the wall
                 const float reach = roof ? kReach + j : j;
-                // (Just over the roof -- the wall under it sunk under the roof there, FacilityMap -- but for near its ends, over the wall's top
-                // and the post at its corner there.)
-                // (Only a hair over it: raised five centimetres along the whole break, its edge cast a hard straight line across the roof
-                // where the break began.)
+                // Just over the roof
                 const float lift = roof ? 0.004f : 0.0f;
                 wallTop = At(alongX, s, top + lift, wall);
                 wallBottom = At(alongX, s, top - kSlab, wall);
@@ -529,8 +507,7 @@ struct Builder
                 Bar(glm::mix(tt, tb, Roll(0.3f, 0.7f)) - away * 0.02f, glm::normalize(-away * std::cos(droop) - up * std::sin(droop)), Roll(0.3f, 1.0f));
             }
         }
-        // What came down from them, heaped at the wall's foot.
-        // (Low in front of a way in broken through on the ground floor: to be stepped over.)
+        // What came down from them, heaped at the wall's foot
         const auto breachedAt = [&](float s)
         {
             const glm::ivec2 p = Past(run, cellOf(s));
@@ -544,7 +521,7 @@ struct Builder
         Heap(alongX, face + in * 0.05f, in, from, to, Roll(1.4f, 2.8f), heaped, key + 10u);
     }
 
-    // A slab come down from over the ruin, lying tipped across the floor: a broken plate, its edge ragged, a bar or two out of it.
+    // A slab come down from over the ruin, lying tipped across the floor
     void Fallen(const glm::vec3& at, float scale = 1.0f)
     {
         constexpr int kSides = 7;
@@ -564,7 +541,7 @@ struct Builder
         {
             lowest = std::min(lowest, (turn * (p - half)).y);
         }
-        const glm::vec3 centre{at.x, at.y - 0.03f - lowest, at.z}; // (its lowest corner just into the floor it lies on)
+        const glm::vec3 centre{at.x, at.y - 0.03f - lowest, at.z};
         const auto world = [&](const glm::vec3& p) { return centre + turn * p; };
         const glm::vec3 up = turn * glm::vec3(0.0f, 1.0f, 0.0f);
         MeshData top;
@@ -580,7 +557,7 @@ struct Builder
         }
         out.shapes.push_back({Kind::Floor, std::move(top), true});
         out.shapes.push_back({Kind::Ceiling, std::move(bottom), true});
-        // Its raised end resting on something: the rubble heaped under it, up to its underside there (not held up on nothing).
+        // Its raised end resting on something
         glm::vec3 raised = world(rim.front() - half);
         for (const glm::vec3& p : rim)
         {
@@ -600,10 +577,7 @@ struct Builder
 
     float Base(int storey) const { return layout.origin.y + static_cast<float>(storey) * kStorey; }
 
-    // A ragged edge along one side of a hole through a wall: from just inside the wall's solid, out into the hole as far as `reach`
-    // says along it, through the whole of the wall -- its faces the wall's (its paint inside, its cladding out), its broken edge
-    // concrete. In the wall's own terms: `a` along it, `y` up it; the edge from (a0, y0) to (a1, y1), the hole the way `into` points;
-    // the wall from `inner` to `outer` across it.
+    // A ragged edge along one side of a hole through a wall
     template <typename Reach>
     void Ragged(MeshData& outerFace, MeshData& innerFace, bool alongX, float inner, float outer, glm::vec2 from, glm::vec2 to, glm::vec2 into, const Reach& reach)
     {
@@ -626,9 +600,7 @@ struct Builder
         }
     }
 
-    // Where it broke through into what stands (FacilityLayout::Ruin::breaches): each hole's edges ragged -- its sides and top, and its
-    // sill where it has one -- steel out of them; inside, the rubble that came in through it heaped along the wall's foot and lying
-    // about the room.
+    // Where it broke through into what stands (FacilityLayout::Ruin::breaches)
     void Breaches()
     {
         for (const FacilityLayout::Ruin::Breach& breach : ruin.breaches)
@@ -645,8 +617,7 @@ struct Builder
             const float y0 = Base(breach.floor) + std::max(breach.low, 0.02f);
             const float y1 = Base(breach.floor) + breach.high;
             const uint32_t key = Mix(seed ^ 0xB4EAu, static_cast<uint32_t>(c.x * 977 + c.y * 31 + breach.floor * 7 + breach.side));
-            // (Rounded off at its corners -- but the floor's two, where it is to be walked through -- and broken unevenly all along:
-            // where it was not the way in, lumps of the wall still hanging out into it, and its top broken lower on one side.)
+            // Rounded off at its corners
             const bool sill = breach.low > 0.1f;
             const auto ragged = [&](uint32_t n, float most, bool roundFrom, bool roundTo, float lumps, float tilt)
             {
@@ -668,17 +639,16 @@ struct Builder
                            std::max(tilt * (tilt > 0.0f ? t : t - 1.0f), 0.0f) + 0.02f;
                 };
             };
-            const float span = std::min(a1 - a0, y1 - y0); // (no more of it hanging into a small hole than leaves it a hole)
+            const float span = std::min(a1 - a0, y1 - y0);
             const float lumps = sill ? std::clamp(0.25f * span - 0.15f, 0.05f, 0.45f) : 0.0f;
             const float tilt = sill ? (Hash01(key, 99u) - 0.5f) * std::min(1.0f, span - 0.8f) : 0.0f;
-            // Its sides (the broken wall either side of it), its top, and -- where it has one -- its sill.
             Ragged(skin, inside, alongX, inner, outer, {a0, y0}, {a0, y1}, {1.0f, 0.0f}, ragged(1u, sill ? 0.4f : 0.25f, sill, true, lumps, 0.0f));
             Ragged(skin, inside, alongX, inner, outer, {a1, y0}, {a1, y1}, {-1.0f, 0.0f}, ragged(2u, sill ? 0.4f : 0.25f, sill, true, lumps, 0.0f));
             Ragged(skin, inside, alongX, inner, outer, {a0, y1}, {a1, y1}, {0.0f, -1.0f}, ragged(3u, sill ? 0.45f : 0.3f, true, true, lumps, tilt));
             if (sill)
             {
                 Ragged(skin, inside, alongX, inner, outer, {a0, y0}, {a1, y0}, {0.0f, 1.0f}, ragged(4u, 0.3f, true, true, lumps * 0.6f, 0.0f));
-                // The steel through the wall still across it here and there: bent out the way it was pushed, or snapped partway.
+                // The steel through the wall still across it here and there
                 for (int b = static_cast<int>(Roll(1.0f, 3.99f)); b > 0; --b)
                 {
                     const float y = Roll(y0 + 0.35f, y1 - 0.35f);
@@ -704,7 +674,7 @@ struct Builder
                                                                                     : glm::vec3(0.0f, 0.0f, foot.z < (a0 + a1) * 0.5f ? 1.0f : -1.0f));
                 Bar(foot, glm::normalize(way + glm::vec3(Roll(-0.4f, 0.4f), Roll(-0.3f, 0.3f), Roll(-0.4f, 0.4f))), Roll(0.25f, 0.7f));
             }
-            // Inside: rubble heaped low along the wall's foot (to be walked over -- the way in), and lying about the room.
+            // Inside: rubble heaped low along the wall's foot
             const float level = Base(breach.floor);
             const float saved = ground;
             ground = level;
@@ -720,19 +690,18 @@ struct Builder
         }
     }
 
-    // The walls inside broken through near it (FacilityLayout::Ruin::broken): each hole's sides and top ragged, painted either side,
-    // steel out of its top; what came down off it lying either side of it.
+    // The walls inside broken through near it (FacilityLayout::Ruin::broken)
     void BrokenWalls()
     {
         for (const FacilityLayout::Ruin::Broken& wall : ruin.broken)
         {
             const glm::ivec2 c = wall.cell;
-            const bool alongX = wall.side == 1; // (the edge to the cell at +z runs along x)
+            const bool alongX = wall.side == 1; // The edge to the cell at +z runs along x
             const float line = alongX ? Z(static_cast<float>(c.y + 1)) : X(static_cast<float>(c.x + 1));
             const float a0 = (alongX ? X(static_cast<float>(c.x)) : Z(static_cast<float>(c.y))) + wall.from;
             const float a1 = a0 + (wall.to - wall.from);
             const float level = Base(wall.floor);
-            const float y0 = level + wall.low; // (the hole's foot: the floor, or the top of what is left standing under it)
+            const float y0 = level + wall.low; // The hole's foot
             const float y1 = level + wall.high;
             const bool sill = wall.low > 0.1f;
             const uint32_t key = Mix(seed ^ 0xB60Cu, static_cast<uint32_t>(c.x * 977 + c.y * 31 + wall.floor * 7 + wall.side));
@@ -750,7 +719,7 @@ struct Builder
             Ragged(inside, inside, alongX, inner, outer, {a0, y0}, {a0, y1}, {1.0f, 0.0f}, ragged(1u, 0.22f, sill, true));
             Ragged(inside, inside, alongX, inner, outer, {a1, y0}, {a1, y1}, {-1.0f, 0.0f}, ragged(2u, 0.22f, sill, true));
             Ragged(inside, inside, alongX, inner, outer, {a0, y1}, {a1, y1}, {0.0f, -1.0f}, ragged(3u, 0.35f, true, true));
-            // (Over what is left standing under it, that broken unevenly too: FacilityMap's sill under the hole.)
+            // Over what is left standing under it, that broken unevenly too
             if (sill)
             {
                 Ragged(inside, inside, alongX, inner, outer, {a0, y0}, {a1, y0}, {0.0f, 1.0f}, ragged(4u, 0.3f, true, true));
@@ -768,7 +737,7 @@ struct Builder
         }
     }
 
-    // A mound of rubble on a floor: about its middle, so far round and so high, uneven, its edge just into the floor.
+    // A mound of rubble on a floor
     void Mound(const glm::vec3& middle, float radius, float high, uint32_t key)
     {
         constexpr int kRings = 6;
@@ -797,8 +766,7 @@ struct Builder
         }
     }
 
-    // A floor fallen through (FacilityLayout::Ruin::fallen): round the hole, where the floor goes on, its edge broken and sagging,
-    // steel hanging out of it; under it, on the floor below, what came down -- a heap, a broken piece of the slab tipped on it.
+    // A floor fallen through (FacilityLayout::Ruin::fallen)
     void Holes()
     {
         const glm::ivec2 steps[4] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
@@ -814,9 +782,9 @@ struct Builder
                 const FacilityLayout::Cell beside = layout.At(f, n.x, n.y);
                 if (beside != FacilityLayout::Cell::Room && beside != FacilityLayout::Cell::Corridor)
                 {
-                    continue; // (a wall there, or another hole)
+                    continue; // A wall there, or another hole
                 }
-                // Along the edge between the two, the broken floor jutting into the hole.
+                // Along the edge between the two, the broken floor jutting into the hole
                 const bool alongX = e >= 2;
                 const float edge = alongX ? Z(static_cast<float>(e == 2 ? c.y : c.y + 1)) : X(static_cast<float>(e == 0 ? c.x : c.x + 1));
                 const float into = e == 0 || e == 2 ? 1.0f : -1.0f;
@@ -859,7 +827,7 @@ struct Builder
                     Bar(glm::mix(tt, tb, 0.5f), glm::normalize(inward * std::cos(droop) - up * std::sin(droop)), Roll(0.3f, 0.9f));
                 }
             }
-            // Under it: what came down, heaped, a piece of the slab tipped on it.
+            // Under it: what came down, heaped, a piece of the slab tipped on it
             const glm::vec3 below{X(static_cast<float>(c.x) + 0.5f), Base(f - 1), Z(static_cast<float>(c.y) + 0.5f)};
             Mound(below, 1.3f, Roll(0.45f, 0.85f), key + 21u);
             Fallen(below + glm::vec3(Roll(-0.3f, 0.3f), 0.25f, Roll(-0.3f, 0.3f)), 0.6f);
@@ -873,7 +841,7 @@ struct Builder
             const glm::vec3 at = FacilityMap::ExitOutside(layout, exit, 0.5f);
             doors.emplace_back(at.x, at.z);
         }
-        // The floor: whole (it was poured as one), at the ground floor's level.
+        // The floor: whole, at the ground floor's level
         for (int z = ruin.min.y; z <= ruin.max.y; ++z)
         {
             for (int x = ruin.min.x; x <= ruin.max.x; ++x)
@@ -887,9 +855,7 @@ struct Builder
                 const float z0 = Z(static_cast<float>(z));
                 const float z1 = Z(static_cast<float>(z + 1));
                 Quad(floor, {x0, ground, z0}, {x1, ground, z0}, {x1, ground, z1}, {x0, ground, z1}, {0.0f, 1.0f, 0.0f});
-                // Its edge down into the ground where it meets the open: the slab's own thickness and the footing under it -- left a
-                // plane, where the land outside fell away under it there was a black gap through the world along the ruin's edge (you,
-                // 2026-11-23).
+                // Its edge down into the ground where it meets the open
                 {
                     constexpr float kFooting = 2.5f;
                     const glm::vec3 down{0.0f, -kFooting, 0.0f};
@@ -910,8 +876,7 @@ struct Builder
                         Quad(concrete, {x1, ground, z0}, {x1, ground, z1}, glm::vec3(x1, ground, z1) + down, glm::vec3(x1, ground, z0) + down, {1.0f, 0.0f, 0.0f});
                     }
                 }
-                // Grimed, under the open sky: dirt and the dust of what came down, in patches (FacilityMap's stains), each a
-                // millimetre over the last so none lies in another's place.
+                // Grimed, under the open sky
                 for (int g = static_cast<int>(Roll(1.0f, 3.99f)); g > 0; --g)
                 {
                     FacilityMap::Dressing stain;
@@ -926,7 +891,7 @@ struct Builder
                     stain.shape = Mix(seed, draws++);
                     out.dressing.push_back(stain);
                 }
-                // Chunks over it.
+                // Chunks over it
                 for (int c = static_cast<int>(Roll(1.0f, 5.0f)); c > 0; --c)
                 {
                     const float size = Roll(0.1f, 0.4f);
@@ -946,11 +911,11 @@ struct Builder
         {
             Stubs(run);
         }
-        // Where it broke into what stands, and the floors fallen through there.
+        // Where it broke into what stands, and the floors fallen through there
         Breaches();
         Holes();
         BrokenWalls();
-        // A slab or two come down, out of the way of the doors.
+        // A slab or two come down, out of the way of the doors
         const int cells = (ruin.max.x - ruin.min.x + 1) * (ruin.max.y - ruin.min.y + 1);
         for (int s = std::clamp(cells / 6, 1, 3); s > 0; --s)
         {
@@ -968,7 +933,7 @@ struct Builder
         out.shapes.push_back({Kind::Wall, std::move(inside), true});
         out.shapes.push_back({Kind::Cladding, std::move(skin), true});
         out.shapes.push_back({Kind::Rubble, std::move(concrete), true});
-        out.shapes.push_back({Kind::RockFloor, std::move(heaps), true}); // (gravelly: what was crushed)
+        out.shapes.push_back({Kind::RockFloor, std::move(heaps), true}); // gravelly: what was crushed
         out.shapes.push_back({Kind::Rubble, std::move(chunks), false});
         out.shapes.push_back({Kind::Cladding, std::move(shards), false});
     }

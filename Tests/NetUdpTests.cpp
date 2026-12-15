@@ -12,12 +12,9 @@
 
 using namespace pred;
 
-// These run over a real socket on 127.0.0.1 rather than a stub. The loopback transport proves the
-// game logic; only a real socket proves the packet format, the sequence numbers, the resends and
-// the acknowledgements, which is where a networking bug actually lives.
+// These run over a real socket on 127.0.0.1
 namespace
 {
-
 constexpr float kTick = 1.0f / 60.0f;
 
 struct UdpPair
@@ -34,9 +31,7 @@ struct UdpPair
         REQUIRE(client->Connect("127.0.0.1", port));
     }
 
-    // The simulated clock runs faster than the wall clock on purpose: a millisecond of real waiting
-    // is enough for a datagram to cross localhost, and the transport's own timers should not have
-    // to be waited out in real time for a test to finish.
+    // The simulated clock runs faster than the wall clock on purpose
     void Pump(int iterations)
     {
         std::vector<NetPacket> batch;
@@ -147,7 +142,6 @@ TEST_CASE("A reliable message survives a link that drops half of everything", "[
         }
     }
     CHECK(arrived);
-    // Resent until acknowledged, but handed to the game exactly once however many copies crossed.
     CHECK(copies == 1);
 }
 
@@ -205,13 +199,10 @@ TEST_CASE("Two hosts cannot bind the same UDP port", "[net][udp]")
 
 TEST_CASE("The host can say where it can be reached", "[net][udp]")
 {
-    // Telling a player to hand out "your address" is advice nobody can act on: the obvious thing to
-    // look up is the public address, which belongs to the router rather than to the machine, and a
-    // friend on the same network cannot reach it. So the game lists the addresses it is actually
-    // listening on.
+    // Telling a player to hand out "your address" is advice nobody can act on
     const std::vector<std::string> addresses = LocalNetworkAddresses();
 
-    // Loopback is the one that always works and never helps, so it is left out.
+    // Loopback is the one that always works and never helps
     for (const std::string& address : addresses)
     {
         INFO("address " << address);
@@ -219,8 +210,6 @@ TEST_CASE("The host can say where it can be reached", "[net][udp]")
         CHECK(address.find_first_not_of("0123456789.") == std::string::npos);
     }
 
-    // And whatever it lists, a host really does accept a connection on the loopback that is not
-    // listed, because it binds every interface rather than one.
     auto host = CreateUdpTransport(1);
     REQUIRE(host->Listen(48311));
     auto client = CreateUdpTransport(2);
@@ -239,10 +228,7 @@ TEST_CASE("The host can say where it can be reached", "[net][udp]")
 
 TEST_CASE("A host stops taking peers rather than growing without limit", "[net][udp][security]")
 {
-    // An open UDP port is reachable by anybody who knows the address, and a connect request is the
-    // cheapest thing to send: one datagram bought a peer with two vectors in it, and a stream of
-    // datagrams with different source addresses bought as many as the sender cared to send. Not a
-    // way in, but a way to use the machine up. A full game is four players.
+    // An open UDP port is reachable by anybody who knows the address
     auto host = CreateUdpTransport(99u);
     REQUIRE(host->Listen(41200));
 
@@ -267,19 +253,12 @@ TEST_CASE("A host stops taking peers rather than growing without limit", "[net][
 
     INFO("the host took " << host->Peers().size() << " of 24 callers");
     CHECK(host->Peers().size() <= 16);
-    // And it still took some, so the limit is a limit rather than a refusal to work.
     CHECK(host->Peers().size() >= 4);
 }
 
 namespace
 {
-
-// Two of these wired to each other are a pipe: what one sends, the other receives. It stands in for
-// a connection punched through two routers, which is a thing no test can make happen.
-//
-// A carrier can have several far ends, so this one can be joined to several partners. Link n is
-// whoever was joined nth, on both sides, which is the same arrangement the game makes: the host
-// adds a link per invitation and the guest who answers it has that host as its only link.
+// Two of these wired to each other are a pipe
 class PairedCarrier final : public DatagramCarrier
 {
 public:
@@ -291,8 +270,7 @@ public:
         {
             return false;
         }
-        // Delivered to the link the far side holds this one under, which is not always the same
-        // number: the host may know a guest as link 2 while that guest knows the host as link 0.
+        // Delivered to the link the far side holds this one under
         PairedCarrier* target = m_far[link];
         size_t back = 0;
         for (size_t i = 0; i < target->m_far.size(); ++i)
@@ -336,10 +314,6 @@ private:
 
 TEST_CASE("The transport works over a carrier as well as over a socket", "[net][udp][ice]")
 {
-    // A connection punched through two routers carries datagrams exactly as a socket does and
-    // cannot be bound to or read from like one. Rather than writing the sequence numbers and the
-    // acknowledgements a second time underneath it, the transport takes a carrier and uses that:
-    // everything above, which is all of the game, cannot tell the difference.
     auto hostCarrier = std::make_shared<PairedCarrier>();
     auto clientCarrier = std::make_shared<PairedCarrier>();
     PairedCarrier::Join(hostCarrier, clientCarrier);
@@ -349,7 +323,7 @@ TEST_CASE("The transport works over a carrier as well as over a socket", "[net][
     REQUIRE(host != nullptr);
     REQUIRE(client != nullptr);
 
-    // No port is bound and no address is resolved: the far end is wherever the carrier goes.
+    // No port is bound and no address is resolved
     REQUIRE(host->Listen(0));
     REQUIRE(client->Connect("ignored", 0));
 
@@ -378,7 +352,7 @@ TEST_CASE("The transport works over a carrier as well as over a socket", "[net][
     REQUIRE(host->Peers().size() == 1);
     const PeerId clientPeer = host->Peers().front();
 
-    // Both channels, both ways.
+    // Both channels, both ways
     const std::string reliable = "the door is open";
     const std::string unreliable = "where everybody is";
     host->Send(clientPeer, Channel::Reliable, reinterpret_cast<const uint8_t*>(reliable.data()),
@@ -407,11 +381,6 @@ TEST_CASE("The transport works over a carrier as well as over a socket", "[net][
 
 TEST_CASE("A host takes a full lobby over punched connections", "[net][udp][ice]")
 {
-    // A punched hole joins two machines and no more, so a carrier used to be a single pipe and a
-    // game over the internet was two players however large the lobby said it was. The host now
-    // holds one link per guest, each becoming an ordinary peer with its own stand-in address, so
-    // everything above this — the reliability, the roster, the snapshots — is unchanged and does
-    // not know the difference between a punched link and a socket.
     auto hostCarrier = std::make_shared<PairedCarrier>();
     std::vector<std::shared_ptr<PairedCarrier>> guestCarriers;
     for (int i = 0; i < 3; ++i)
@@ -462,7 +431,7 @@ TEST_CASE("A host takes a full lobby over punched connections", "[net][udp][ice]
 
     pump(20);
 
-    // Three guests, three peers, told apart.
+    // Three guests, three peers, told apart
     INFO("host holds " << host->Peers().size() << " peers");
     REQUIRE(host->Peers().size() == 3);
     const std::vector<PeerId> peers = host->Peers();
@@ -470,8 +439,7 @@ TEST_CASE("A host takes a full lobby over punched connections", "[net][udp][ice]
     CHECK(peers[1] != peers[2]);
     CHECK(peers[0] != peers[2]);
 
-    // A message to one guest reaches that guest and nobody else. This is the part a single shared
-    // pipe cannot do at all: everything sent went to everyone.
+    // A message to one guest reaches that guest and nobody else
     const std::string secret = "only for the second";
     host->Send(peers[1], Channel::Reliable, reinterpret_cast<const uint8_t*>(secret.data()),
                secret.size());
@@ -492,7 +460,7 @@ TEST_CASE("A host takes a full lobby over punched connections", "[net][udp][ice]
     CHECK(heard(1));
     CHECK_FALSE(heard(2));
 
-    // And each guest's own words come back tagged with the right sender.
+    // Each guest's own words come back tagged with the right sender
     for (size_t g = 0; g < guests.size(); ++g)
     {
         const std::string line = "guest " + std::to_string(g);
@@ -520,8 +488,7 @@ TEST_CASE("A host takes a full lobby over punched connections", "[net][udp][ice]
 
 TEST_CASE("What this machine offers as its address", "[.][net][addresses]")
 {
-    // Not run by default: the answer depends on the machine. Run it by name to see what the host
-    // panel would put in front of a player.
+    // Not run by default
     const std::vector<std::string> addresses = LocalNetworkAddresses();
     for (const std::string& address : addresses)
     {

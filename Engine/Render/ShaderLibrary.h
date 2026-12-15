@@ -7,9 +7,6 @@
 
 namespace pred
 {
-
-// Loads compiled bgfx shaders from "Shaders/<profile>/<name>.bin" via the asset
-// search roots and caches programs by name. Hot reload arrives with the material system.
 class ShaderLibrary
 {
 public:

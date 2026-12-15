@@ -1,7 +1,4 @@
-// The ship's armoury and refit (Phase 8; Campaign/Armoury.h). The armoury holds what the crew draws at the loadout locker, in
-// numbers: drawn, it is out of it until handed back there; used up or left on a site, it is gone. More of it is bought at an outpost
-// from the ship's terminal (its STORES page), each outpost its own goods at its own prices; the ship's upgrades are fitted there too
-// (REFIT), for credits, samples from the hold and a part found on a site. Losing the whole crew down a site costs a fee besides.
+// The ship's armoury and refit
 
 #include "Game/PredationGame.h"
 
@@ -13,7 +10,6 @@
 
 namespace pred
 {
-
 void PredationGame::LoadArmouryRules()
 {
     const std::filesystem::path file = Paths::AssetsRoot() / "Data" / "armoury.json";
@@ -23,7 +19,6 @@ void PredationGame::LoadArmouryRules()
         PRED_LOG_WARN(Gameplay, "Armoury: {} -- nothing in it, nothing sold, no upgrades", error);
     }
     m_shipTerminal.SetArmoury(&m_armouryRules);
-    // The ships a yard sells, and how many slots each has.
     std::vector<ShipTerminal::YardShip> yard;
     for (const ShipKind& kind : kShipKinds)
     {
@@ -47,7 +42,7 @@ void PredationGame::LoadArmouryRules()
 
 std::map<std::string, int>& PredationGame::Stock()
 {
-    // A campaign begun before there was an armoury, or just now: a new one's.
+    // A campaign begun before there was an armoury, or just now
     if (!m_campaign.stocked)
     {
         m_campaign.stock = m_armouryRules.Starting();
@@ -58,7 +53,7 @@ std::map<std::string, int>& PredationGame::Stock()
 
 std::string PredationGame::OutpostHere() const
 {
-    // The outpost the ship stands at -- landed at a hub, not while it is filmed coming down or going -- by its area's key.
+    // The outpost the ship stands at
     if (!m_campaignOpen || !ShipLanded() || GroundCinematic() || m_campaign.travel.region < 0)
     {
         return std::string();
@@ -96,7 +91,7 @@ void PredationGame::FitBelt()
 
 std::string PredationGame::StockName(const std::string& key) const
 {
-    // (As the stores sell it.)
+    // As the stores sell it
     for (const ArmouryRules::Good& good : m_armouryRules.Goods())
     {
         if (good.key == key && !good.name.empty())
@@ -167,9 +162,7 @@ bool PredationGame::BuySuit(uint8_t player, int thing)
 
 bool PredationGame::TakeShip(uint8_t player, int row)
 {
-    // A ship at the yard (the workshop's SHIPS page, its rows kShipKinds' order): bought, and the crew's from then on, or one of theirs
-    // already taken out in place of the one they fly. The ship left keeps what is in her slots; every refit goes by the ship flown.
-    // Everybody's ship changes with the campaign's (ApplyShipKind).
+    // A ship at the yard
     if (!IsAuthority() || OutpostHere().empty() || row < 0 || row >= static_cast<int>(std::size(kShipKinds)))
     {
         return false;
@@ -216,7 +209,6 @@ bool PredationGame::BuyModule(uint8_t player, int module)
 
 bool PredationGame::InstallModule(uint8_t player, int slot, int module)
 {
-    // One of their modules put in a slot of the crew's ship (the workshop's MODULES page).
     const ShipKind* ship = FindShipKind(m_campaign.ship);
     if (!IsAuthority() || OutpostHere().empty() || ship == nullptr || module < 0 || module >= static_cast<int>(m_armouryRules.Modules().size()))
     {
@@ -257,8 +249,7 @@ bool PredationGame::PaintShip(uint8_t player, int part, int colour)
 
 bool PredationGame::StudySample(uint8_t player, int sample)
 {
-    // At a Laboratory's bench (research: FIX 739): one of a kind out of the hold, analysed -- once for each kind, and from then on the
-    // star map marks the worlds it is found on.
+    // At a Laboratory's bench
     const ResourceDef* def = nullptr;
     for (const ResourceDef& each : m_resourceRules.All())
     {
@@ -281,7 +272,7 @@ bool PredationGame::StudySample(uint8_t player, int sample)
 
 bool PredationGame::MakeSupply(uint8_t player, int recipe)
 {
-    // At a Workshop's bench (the Fabricator, Phase 8): its samples out of the hold, and what they make into the armoury.
+    // At a Workshop's bench
     const std::vector<ShipTerminal::Recipe>& recipes = ShipTerminal::Recipes();
     if (!IsAuthority() || recipe < 0 || recipe >= static_cast<int>(recipes.size()))
     {
@@ -355,7 +346,6 @@ std::vector<std::string> PredationGame::StudiedFoundOn(const std::string& biome)
 
 CampaignState PredationGame::CampaignToSave()
 {
-    // What the crew carries of the armoury's is put back into it as the campaign is written down: loaded again, nobody has it.
     CampaignState saved = m_campaign;
     if (!m_campaignOpen)
     {
@@ -390,14 +380,13 @@ CampaignState PredationGame::CampaignToSave()
 
 void PredationGame::ChargeWipe(CampaignState::Debrief& debrief, const std::string& area, const std::string& key)
 {
-    // Everybody lost down there: the crew is got back (Phase 8: your rule) at a cost -- a share of the credits.
+    // Everybody lost down there
     debrief.fee = m_armouryRules.WipeFee(m_campaign.credits);
-    // (Half, with the Medbay's refit: Phase 8.)
     if (ShipLevel("medbay") > 1)
     {
         debrief.fee /= 2;
     }
-    // (And half with a recovery crew aboard: the Atlas.)
+    // Half with a recovery crew aboard
     if (ShipMap::Kind().rescue)
     {
         debrief.fee /= 2;

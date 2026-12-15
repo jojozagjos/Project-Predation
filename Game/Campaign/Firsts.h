@@ -7,12 +7,9 @@
 
 namespace pred
 {
-
-// Milestones: things done for the first time, each giving a paint no yard sells (ShipTerminal::kPaints, from kSoldPaints on). Listed on
-// the terminal's RECORD page by name; what one takes is not said until it has been done.
+// Milestones
 namespace Firsts
 {
-
 struct First
 {
     const char* key;
@@ -31,9 +28,9 @@ inline constexpr std::array<First, 8> kAll{{
     {"fleet", "Fleet owner", "Owned every ship.", 31},
 }};
 const First* Find(const std::string& key);
-// Reached: false, and nothing changed, if it had been already.
+// Reached: false, and nothing changed, if it had been already
 bool Reach(CampaignState& campaign, const std::string& key);
-// Whether a paint is the crew's to use: one the yards sell, or one a milestone gave.
+// Whether a paint is the crew's to use
 bool PaintOpen(const CampaignState& campaign, int paint);
 
 } // namespace Firsts

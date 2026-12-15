@@ -73,7 +73,7 @@ void MeshData::RecalculateNormals()
         const glm::vec3& p0 = vertices[i0].position;
         const glm::vec3& p1 = vertices[i1].position;
         const glm::vec3& p2 = vertices[i2].position;
-        // Unnormalized cross product weights each face by its area, which is what we want.
+        // Unnormalized cross product weights each face by its area
         const glm::vec3 faceNormal = glm::cross(p1 - p0, p2 - p0);
         vertices[i0].normal += faceNormal;
         vertices[i1].normal += faceNormal;
@@ -89,11 +89,9 @@ void MeshData::RecalculateNormals()
 void MeshData::Append(const MeshData& other, const glm::mat4& transform)
 {
     const auto baseIndex = static_cast<uint32_t>(vertices.size());
-    // Normals need the inverse transpose so that non-uniform scale does not skew them.
     const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(transform)));
 
-    // Room grown by half again at least, not to the exact size: reserving exactly what this one needs made every append
-    // copy the whole of what was there before, and a batch of thousands of pieces cost the square of its size to make.
+    // Room grown by half again at least
     const auto grow = [](auto& list, size_t needed)
     {
         if (list.capacity() < needed)
@@ -124,11 +122,7 @@ MeshLibrary::~MeshLibrary()
 
 namespace
 {
-
-// Enough of a mesh to tell whether it is the same one as last time. Counts and bounds, because the
-// things that ask for the same name twice are re-uploading a part that has either not changed at
-// all or has been resized, and both of those show up here. Hashing every vertex would be exact and
-// would cost more than the upload it is trying to avoid.
+// Enough of a mesh to tell whether it is the same one as last time
 size_t MeshFingerprintImpl(const MeshData& data)
 {
     const AABB bounds = data.ComputeBounds();
@@ -163,12 +157,8 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
         return MeshHandle{};
     }
 
-    // The same name twice is the same mesh, and it is asked for constantly: the editor rebuilds its
-    // preview on every change, and every rebuild used to take four more buffer handles and never
-    // give any back. Four thousand of them is a couple of minutes of dragging a socket, and after
-    // that nothing can be uploaded at all and the model quietly disappears.
     const size_t fingerprint = MeshFingerprintImpl(data);
-    // Whoever asks has it until they give it back (Mesh::owners), as well as whoever had it already.
+    // Whoever asks has it until they give it back (Mesh::owners)
     uint32_t owners = 1;
     if (const auto found = m_byName.find(name); found != m_byName.end())
     {
@@ -179,8 +169,7 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
             existing.owners = owners;
             return MeshHandle{found->second};
         }
-        // Same name, different geometry: a part that has been resized. The buffers are replaced
-        // where they are, so everything already holding the handle keeps working.
+        // Same name, different geometry
         if (bgfx::isValid(existing.vertexBuffer))
         {
             bgfx::destroy(existing.vertexBuffer);
@@ -200,8 +189,7 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
 
     if (m_headless)
     {
-        // A record with no buffers: the handle is real, the bounds are right, and nothing is ever
-        // drawn from it because nothing is ever drawn.
+        // A record with no buffers
         Mesh record;
         record.bounds = data.ComputeBounds();
         record.vertexCount = static_cast<uint32_t>(data.vertices.size());
@@ -234,7 +222,7 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
 
     if (!mesh.IsValid())
     {
-        // (With how many buffers bgfx holds and how many it can: one past its limit is rejected.)
+        // With how many buffers bgfx holds and how many it can
         const bgfx::Stats* stats = bgfx::getStats();
         const bgfx::Caps* caps = bgfx::getCaps();
         PRED_LOG_ERROR(Render, "bgfx rejected buffers for mesh '{}' (vertex buffers {} of {}, index buffers {} of {})", mesh.name, stats->numVertexBuffers,
@@ -256,8 +244,7 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
     PRED_LOG_DEBUG(Render, "Uploaded mesh '{}': {} vertices, {} triangles", mesh.name, mesh.vertexCount,
                    mesh.indexCount / 3);
 
-    // Back into the slot the name already had, when it had one, so every handle handed out before
-    // still points at the right thing.
+    // Back into the slot the name already had, when it had one
     if (const auto found = m_byName.find(mesh.name); found != m_byName.end())
     {
         const uint16_t index = found->second;
@@ -273,7 +260,6 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
 
 uint16_t MeshLibrary::Place(Mesh&& mesh)
 {
-    // In a slot given back if there is one, so a long session of places built and taken away does not run out of handles.
     if (!m_free.empty())
     {
         const uint16_t index = m_free.back();
@@ -292,11 +278,9 @@ MeshHandle MeshLibrary::Replace(MeshHandle handle, const MeshData& data)
     {
         return MeshHandle{};
     }
-    // A fingerprint that cannot match, so Upload replaces the buffers rather than deciding this is
-    // the mesh it already has. Same slot, same name, so every handle already out keeps working.
     Mesh& existing = m_meshes[handle.index];
     existing.fingerprint = MeshFingerprintImpl(data) ^ 1u;
-    // New geometry for the same owners, not another of them.
+    // New geometry for the same owners
     const uint32_t owners = existing.owners;
     const MeshHandle replaced = Upload(data, existing.name);
     if (replaced.IsValid())
@@ -313,7 +297,6 @@ MeshHandle MeshLibrary::CreateDynamic(const MeshData& data, std::string name)
         PRED_LOG_ERROR(Render, "Dynamic mesh '{}' has no geometry", name);
         return MeshHandle{};
     }
-    // Made again under a name it already has: the old buffers go first, whatever they were.
     if (const auto found = m_byName.find(name); found != m_byName.end())
     {
         Free(found->second);
@@ -398,8 +381,7 @@ void MeshLibrary::Release(MeshHandle handle)
     {
         return;
     }
-    // Gone already (given back twice would put its slot on the free list twice, and two meshes made later would share
-    // it), or still somebody else's as well.
+    // Gone already, or still somebody else's as well
     Mesh& mesh = m_meshes[handle.index];
     if (mesh.owners == 0)
     {
@@ -410,9 +392,7 @@ void MeshLibrary::Release(MeshHandle handle)
         --mesh.owners;
         return;
     }
-    // The last of them: freed with its owners still counted, as Free looks for -- counted down to nought first, Free took it
-    // for a slot freed already and kept its buffers, and every mesh ever given back held its buffers for the rest of the
-    // session (a few site visits in a row ran the renderer out of them).
+    // The last of them
     Free(handle.index);
 }
 

@@ -8,10 +8,7 @@ using namespace pred;
 
 TEST_CASE("A router's description is read for the service that forwards a port", "[net][upnp]")
 {
-    // Hosting on a home connection reaches the local network and nothing else, because the router
-    // has one public address and no idea which machine behind it a stranger's packet is for. Asking
-    // it to forward the port is what fixes that, and reading its description is the part most likely
-    // to be wrong against somebody's firmware. The rest needs a router in the room.
+    // Hosting on a home connection reaches the local network and nothing else
     SECTION("an address comes apart into a host, a port and a path")
     {
         std::string host;
@@ -23,13 +20,13 @@ TEST_CASE("A router's description is read for the service that forwards a port",
         CHECK(port == 5000);
         CHECK(path == "/rootDesc.xml");
 
-        // No port means the web's own, and no path means the root.
+        // No port means the web's own, and no path means the root
         REQUIRE(ParseHttpUrlForTesting("http://192.168.0.1", host, port, path));
         CHECK(host == "192.168.0.1");
         CHECK(port == 80);
         CHECK(path == "/");
 
-        // Anything that is not an address is refused rather than half read.
+        // Anything that is not an address is refused
         CHECK_FALSE(ParseHttpUrlForTesting("https://192.168.1.1/x", host, port, path));
         CHECK_FALSE(ParseHttpUrlForTesting("192.168.1.1:80", host, port, path));
         CHECK_FALSE(ParseHttpUrlForTesting("http://:80/x", host, port, path));
@@ -37,9 +34,7 @@ TEST_CASE("A router's description is read for the service that forwards a port",
 
     SECTION("the connection service is found among the others")
     {
-        // Cut down from what a real gateway serves. The layer service comes first on purpose: the
-        // one that forwards ports is never the only one on the device, and taking the first control
-        // URL in the document sends every request to the wrong place.
+        // Cut down from what a real gateway serves
         const std::string description =
             "<root><device><deviceType>InternetGatewayDevice:1</deviceType><serviceList>"
             "<service><serviceType>urn:schemas-upnp-org:service:Layer3Forwarding:1</serviceType>"
@@ -55,7 +50,6 @@ TEST_CASE("A router's description is read for the service that forwards a port",
         std::string type;
         REQUIRE(FindConnectionServiceForTesting(description, "192.168.1.1", 5000, url, type));
         CHECK(type == "urn:schemas-upnp-org:service:WANIPConnection:1");
-        // A relative control URL is made absolute against the address the description came from.
         CHECK(url == "http://192.168.1.1:5000/ctl/IPConn");
     }
 
@@ -71,7 +65,7 @@ TEST_CASE("A router's description is read for the service that forwards a port",
         std::string type;
         REQUIRE(FindConnectionServiceForTesting(description, "10.0.0.1", 80, url, type));
         CHECK(type == "urn:schemas-upnp-org:service:WANPPPConnection:1");
-        // An absolute one is left alone.
+        // An absolute one is left alone
         CHECK(url == "http://10.0.0.1:80/upnp/control/WANPPPConn1");
     }
 
@@ -91,10 +85,7 @@ TEST_CASE("A router's description is read for the service that forwards a port",
 
 TEST_CASE("A device cannot send the port mapper somewhere else", "[net][upnp][security]")
 {
-    // A device description is a document fetched off the network, so every address in it was
-    // written by whatever answered the search. An absolute control URL naming a different host
-    // would have the game post SOAP to wherever that device fancied, which is a machine on this
-    // network being used to reach a machine somewhere else.
+    // A device description is a document fetched off the network
     const std::string description =
         "<root><device><serviceList>"
         "<service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>"
@@ -105,21 +96,16 @@ TEST_CASE("A device cannot send the port mapper somewhere else", "[net][upnp][se
     std::string type;
     CHECK_FALSE(FindConnectionServiceForTesting(description, "192.168.1.1", 5000, url, type));
 
-    // The same document served by the host it names is fine, because then it is that host talking
-    // about itself.
+    // The same document served by the host it names is fine
     CHECK(FindConnectionServiceForTesting(description, "198.51.100.7", 8080, url, type));
     CHECK(url == "http://198.51.100.7:8080/ctl/IPConn");
 }
-
 
 #include <chrono>
 #include <thread>
 
 TEST_CASE("Ask this network's router to open a port, for real", "[.][upnp-live]")
 {
-    // Hidden, because it talks to whatever router is in the room and takes a few seconds. Run it by
-    // name to find out whether hosting over the internet will open itself on this network:
-    //   PredationTests.exe "[upnp-live]"
     PortMapper mapper;
     mapper.Open(27015);
     for (int i = 0; i < 150 && mapper.Status() == PortMapper::State::Working; ++i)

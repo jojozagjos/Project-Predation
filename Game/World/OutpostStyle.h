@@ -6,11 +6,6 @@
 
 namespace pred
 {
-
-// How an outpost's owner has it (OwnerDef, from the universe's data), which with its seed is what the outpost is planned from
-// (Outpost::Generate): CIRRA's mark and its standard outpost (its paint, walls and fence the same everywhere), or nobody there
-// at all; how many of its lamps work; what its buildings are called; and how often each kind of building or yard goes along its
-// street ("block", "shed", "habitat", "tanks", "containers", "comms", "open").
 struct OutpostStyle
 {
     bool mark = false;

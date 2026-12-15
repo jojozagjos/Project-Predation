@@ -19,8 +19,7 @@
 
 using namespace pred;
 
-// The generated facility, as a plan: the same seed, the same building; all of it reachable; loops;
-// locked doors that cut nothing off; and vents that join things up.
+// The generated facility, as a plan
 
 TEST_CASE("The same seed plans the same facility, and another seed another one", "[facility]")
 {
@@ -48,15 +47,14 @@ TEST_CASE("Every facility can be walked from the way in, round loops, with nothi
         CHECK(plan.lairRoom != plan.entranceRoom);
         CHECK(plan.rooms.size() >= 12);
 
-        // Every floor reached by a stairwell from the one below.
+        // Every floor reached by a stairwell from the one below
         for (int f = 0; f + 1 < plan.floors; ++f)
         {
             CHECK(std::any_of(plan.stairwells.begin(), plan.stairwells.end(),
                               [&](const FacilityLayout::Stairwell& well) { return well.floor == f; }));
         }
 
-        // Through every door, everything; through only the unlocked ones, everything but the rooms
-        // behind the locked ones.
+        // Through every door, everything
         const std::vector<bool> all = plan.Reachable(true);
         const std::vector<bool> open = plan.Reachable(false);
         for (size_t r = 0; r < plan.rooms.size(); ++r)
@@ -75,7 +73,6 @@ TEST_CASE("Every facility can be walked from the way in, round loops, with nothi
             CHECK(open[plan.Index(well.floor, well.min.x, well.min.y)]);
             CHECK(open[plan.Index(well.floor + 1, well.min.x, well.min.y)]);
         }
-        // The keycard, when anything is locked, somewhere you can get to without it.
         if (std::any_of(plan.doors.begin(), plan.doors.end(), [](const FacilityLayout::Door& d) { return d.locked; }))
         {
             bool found = false;
@@ -90,7 +87,6 @@ TEST_CASE("Every facility can be walked from the way in, round loops, with nothi
             CHECK(found);
         }
 
-        // A loop: some doorway that can be taken away and everything is still reachable.
         for (size_t d = 0; d < plan.doors.size() && withLoops < static_cast<int>(seed); ++d)
         {
             FacilityLayout without = plan;
@@ -107,7 +103,6 @@ TEST_CASE("Every facility can be walked from the way in, round loops, with nothi
             }
         }
 
-        // The vents: every duct cell is a duct, and every mouth opens onto a room or a corridor.
         for (const FacilityLayout::Duct& duct : plan.ducts)
         {
             CHECK(duct.cells.size() >= 2);
@@ -125,16 +120,14 @@ TEST_CASE("Every facility can be walked from the way in, round loops, with nothi
         }
         withDucts += plan.ducts.size() >= static_cast<size_t>(plan.floors) ? 1 : 0;
     }
-    // Nearly every facility has loops and a vent or more a floor.
+    // Nearly every facility has loops and a vent or more a floor
     CHECK(withLoops >= 36);
     CHECK(withDucts >= 32);
 }
 
-
 TEST_CASE("Every room of a facility is big enough for what it is for, and has something in it", "[facility][rooms]")
 {
     using P = FacilityLayout::Purpose;
-    // (The least floor, in cells, a room for each thing must have; anything else a store, which suits any size.)
     const auto least = [](P purpose)
     {
         switch (purpose)
@@ -184,7 +177,7 @@ TEST_CASE("Every room of a facility is big enough for what it is for, and has so
 }
 TEST_CASE("Print a facility, floor by floor", "[.facilitymap]")
 {
-    // (PRED_PLAN_SEED and PRED_PLAN_MASSING, 0 a block to 8 a tower, print another; PRED_PLAN_SITE as a site plans one, with ways out.)
+    // PRED_PLAN_SEED and PRED_PLAN_MASSING, 0 a block to 8 a tower
     const char* seedText = std::getenv("PRED_PLAN_SEED");
     const char* massingText = std::getenv("PRED_PLAN_MASSING");
     FacilityLayout::Options options;
@@ -233,7 +226,6 @@ TEST_CASE("Print a facility, floor by floor", "[.facilitymap]")
 
 namespace
 {
-
 struct Solid
 {
     glm::vec3 lo{0.0f};
@@ -241,14 +233,13 @@ struct Solid
     std::string what;
 };
 
-// The box a thing turned by `yaw` takes up, axis-aligned. Exact for the quarter turns everything against
-// a wall is at; for a crate turned any other way, the box round it, which is only ever bigger.
+// The box a thing turned by `yaw` takes up, axis-aligned
 Solid Around(const glm::vec3& centre, const glm::vec3& size, float yaw, std::string what)
 {
     const float c = std::abs(std::cos(yaw));
     const float s = std::abs(std::sin(yaw));
     const glm::vec3 half{(size.x * c + size.z * s) * 0.5f, size.y * 0.5f, (size.x * s + size.z * c) * 0.5f};
-    // Quarter turns come out a hair bigger from the sine and cosine; not enough to count.
+    // Quarter turns come out a hair bigger from the sine and cosine
     const glm::vec3 slack{0.0005f, 0.0f, 0.0005f};
     return {centre - half + slack, centre + half - slack, std::move(what)};
 }
@@ -259,8 +250,7 @@ bool Overlap(const Solid& a, const Solid& b, float by)
            a.hi.z - b.lo.z > by && b.hi.z - a.lo.z > by;
 }
 
-// The building's structure joining up is not anything being inside anything else (Piece::Structural). What must
-// never overlap is everything else, with the building or with each other.
+// The building's structure joining up is not anything being inside anything else (Piece::Structural)
 std::vector<Solid> SolidsOf(const FacilityMap::Blueprint& blueprint)
 {
     std::vector<Solid> solids;
@@ -291,8 +281,6 @@ std::vector<Solid> SolidsOf(const FacilityMap::Blueprint& blueprint)
 
 TEST_CASE("Through an airlock's inner door there is room to walk into the building, not a wall", "[facility][door]")
 {
-    // You, 2026-11-17: the airlocks opened up to a wall. One built inside the building, filling a room only a little deeper than it,
-    // was stretched out to the room's far wall -- and its door into the building with it.
     int checked = 0;
     for (uint32_t seed = 1; seed <= 40; ++seed)
     {
@@ -304,11 +292,10 @@ TEST_CASE("Through an airlock's inner door there is room to walk into the buildi
         const std::vector<Solid> solids = SolidsOf(blueprint);
         for (const FacilityMap::Blueprint::Vestibule& room : blueprint.vestibules)
         {
-            // The middle of its inner door, on the face of the vestibule towards the building; then on in, a metre and a half.
             const glm::vec3 centre = (room.min + room.max) * 0.5f;
             const glm::vec3 half = (room.max - room.min) * 0.5f;
             const glm::vec3 in{room.inward.x, 0.0f, room.inward.y};
-            // (And out through its outer door the same: nothing of the building's in the way out.)
+            // Out through its outer door the same
             for (const float way : {1.0f, -1.0f})
             {
                 const glm::vec3 face = centre + in * way * (std::abs(in.x) * half.x + std::abs(in.z) * half.z) + glm::vec3(0.0f, -half.y + 1.0f, 0.0f);
@@ -348,18 +335,17 @@ TEST_CASE("Where there is no air, every way out is through an airlock: two doors
             {
                 continue;
             }
-            // Each airlock door's other is an airlock door, and it is the other's other.
             REQUIRE(doors[i].partner >= 0);
             REQUIRE(static_cast<size_t>(doors[i].partner) < doors.size());
             const WorldObjects::PlacedDoor& other = doors[static_cast<size_t>(doors[i].partner)];
             CHECK(other.style == WorldObjects::PlacedDoor::Style::Airlock);
             CHECK(other.partner == static_cast<int>(i));
-            // Its far door the depth of the airlock out from the building's.
+            // Its far door the depth of the airlock out from the building's
             CHECK(glm::distance(glm::vec2(doors[i].hinge.x, doors[i].hinge.z), glm::vec2(other.hinge.x, other.hinge.z)) > FacilitySpec::kAirlockDepth);
             ++pairs;
         }
         CHECK(pairs == static_cast<int>(layout.exits.size()) * 2);
-        // And what is felt does not cut into anything else: the airlocks are built against the building, not into its rooms.
+        // What is felt does not cut into anything else
         const std::vector<Solid> solids = SolidsOf(blueprint);
         int overlaps = 0;
         for (size_t i = 0; i < solids.size(); ++i)
@@ -391,7 +377,7 @@ TEST_CASE("Where a place is worked, a vehicle bay: a wide way in, open through t
             options.exits = 2;
             FacilityLayout layout = FacilityLayout::Generate(seed, options);
             layout.outside.airlocks = airless;
-            CHECK(layout.heavyDoors); // (its workshops', stores' and warehouses' doors heavy ones, where the place is worked)
+            CHECK(layout.heavyDoors);
             const auto bay = std::find_if(layout.exits.begin(), layout.exits.end(), [](const FacilityLayout::Exit& exit) { return exit.bay; });
             if (bay == layout.exits.end())
             {
@@ -399,13 +385,13 @@ TEST_CASE("Where a place is worked, a vehicle bay: a wide way in, open through t
             }
             bays += airless ? 0 : 1;
             CHECK(std::count_if(layout.exits.begin(), layout.exits.end(), [](const FacilityLayout::Exit& exit) { return exit.bay; }) == 1);
-            // Into a room the place is worked in.
+            // Into a room the place is worked in
             REQUIRE(bay->room >= 0);
             const FacilityLayout::Purpose purpose = layout.rooms[static_cast<size_t>(bay->room)].purpose;
             CHECK((purpose == FacilityLayout::Purpose::Workshop || purpose == FacilityLayout::Purpose::Warehouse || purpose == FacilityLayout::Purpose::Plant ||
                    purpose == FacilityLayout::Purpose::Store));
             const FacilityMap::Blueprint blueprint = FacilityMap::Draw(layout);
-            // A roller shutter in it, as wide as it nearly -- and, with no air outside, a second one out at the end of an airlock.
+            // A roller shutter in it, as wide as it nearly
             const int shutters = static_cast<int>(std::count_if(blueprint.placements.doors.begin(), blueprint.placements.doors.end(),
                                                                 [](const WorldObjects::PlacedDoor& door) { return door.rollUp; }));
             CHECK(shutters == (airless ? 2 : 1));
@@ -416,7 +402,7 @@ TEST_CASE("Where a place is worked, a vehicle bay: a wide way in, open through t
                     CHECK(door.width > FacilitySpec::kBayWidth - 0.1f);
                 }
             }
-            // Open through the wall, and clear for a couple of metres inside: nothing solid where a vehicle would drive in.
+            // Open through the wall, and clear for a couple of metres inside
             const glm::vec2 inward = bay->side == 0 ? glm::vec2(1.0f, 0.0f) : bay->side == 1 ? glm::vec2(-1.0f, 0.0f)
                                    : bay->side == 2 ? glm::vec2(0.0f, 1.0f) : glm::vec2(0.0f, -1.0f);
             const glm::vec2 along{std::abs(inward.y), std::abs(inward.x)};
@@ -484,7 +470,7 @@ TEST_CASE("A clean room is behind an airlock built inside its one door: two door
         ++clean;
         CHECK(std::count_if(plan.rooms.begin(), plan.rooms.end(), [](const FacilityLayout::Room& room) { return room.clean; }) == 1);
         const FacilityMap::Blueprint blueprint = FacilityMap::Draw(plan);
-        // Its two doors, each the other's partner (none of the building's ways out are through airlocks: it has air).
+        // Its two doors, each the other's partner
         const std::vector<WorldObjects::PlacedDoor>& doors = blueprint.placements.doors;
         int airlock = 0;
         for (size_t i = 0; i < doors.size(); ++i)
@@ -499,7 +485,7 @@ TEST_CASE("A clean room is behind an airlock built inside its one door: two door
             CHECK(doors[static_cast<size_t>(doors[i].partner)].partner == static_cast<int>(i));
         }
         CHECK(airlock == 2);
-        // And nothing solid inside anything else.
+        // Nothing solid inside anything else
         const std::vector<Solid> solids = SolidsOf(blueprint);
         int overlaps = 0;
         for (size_t i = 0; i < solids.size(); ++i)
@@ -531,7 +517,7 @@ TEST_CASE("A built facility's way in is clear to stand in, and every door fits i
         const FacilityMap::Blueprint blueprint = FacilityMap::Draw(layout);
         const std::vector<Solid> solids = SolidsOf(blueprint);
 
-        // Somebody standing at the spawn: a column as wide as a person, from their feet to over their head.
+        // Somebody standing at the spawn
         const glm::vec3 feet = blueprint.spawn - glm::vec3(0.0f, 0.5f, 0.0f);
         const Solid person{feet + glm::vec3(-0.35f, 0.05f, -0.35f), feet + glm::vec3(0.35f, 1.9f, 0.35f), "person"};
         for (const Solid& solid : solids)
@@ -540,10 +526,10 @@ TEST_CASE("A built facility's way in is clear to stand in, and every door fits i
             CHECK_FALSE(Overlap(person, solid, 0.0f));
         }
 
-        // Every door, shut: its panel in its doorway, touching nothing.
+        // Every door, shut
         for (const WorldObjects::PlacedDoor& door : blueprint.placements.doors)
         {
-            // (A ceiling vent's grille lies flat in its hole: reaching along x turned by its yaw from its hinge, and along z.)
+            // A ceiling vent's grille lies flat in its hole
             const glm::vec3 along{std::cos(door.flat ? door.flatYaw : door.closedYaw), 0.0f, -std::sin(door.flat ? door.flatYaw : door.closedYaw)};
             const glm::vec3 across{-along.z, 0.0f, along.x};
             const glm::vec3 middle = door.flat ? door.hinge + along * (door.width * 0.5f) + across * (door.height * 0.5f)
@@ -568,8 +554,7 @@ TEST_CASE("Every room of a built facility can be walked to from the way in, up a
         const FacilityLayout layout = FacilityLayout::Generate(seed);
         const FacilityMap::Blueprint blueprint = FacilityMap::Draw(layout);
 
-        // The level as the navigation sees it: every solid piece and every flight, as triangles. The doors
-        // are not in it -- they are moved, not walked round -- so this is the building with them all open.
+        // The level as the navigation sees it
         MeshData level;
         for (const FacilityMap::Piece& piece : blueprint.pieces)
         {
@@ -598,7 +583,7 @@ TEST_CASE("Every room of a built facility can be walked to from the way in, up a
         for (size_t r = 0; r < layout.rooms.size(); ++r)
         {
             const FacilityLayout::Room& room = layout.rooms[r];
-            // A cell of the room with nothing standing in it: its middle, or failing that its corners'.
+            // A cell of the room with nothing standing in it
             const glm::vec3 target = FacilityMap::ToWorld(room.floor, glm::vec2(room.min) + glm::vec2(0.5f)) + glm::vec3(0.0f, 0.1f, 0.0f);
             std::vector<glm::vec3> corners;
             bool reached = false;
@@ -668,7 +653,7 @@ TEST_CASE("Print a facility's doorways", "[.facilitydoors]")
 TEST_CASE("A stairwell's walls run unbroken from its floor up to the floor over it, with nothing showing between", "[facility]")
 {
     using Kind = FacilityMap::Piece::Kind;
-    // How far a wall's face is from the middle of the cell it stands round: half a cell, less half the wall.
+    // How far a wall's face is from the middle of the cell it stands round
     constexpr float kToFace = FacilityLayout::kCell * 0.5f - 0.1f;
     int edges = 0;
     int cracks = 0;
@@ -686,7 +671,7 @@ TEST_CASE("A stairwell's walls run unbroken from its floor up to the floor over 
                 building.push_back(Around(piece.centre, piece.size, piece.yaw, ""));
             }
         }
-        // Every edge with a way through it, by floor, the cell on its low side, and which way it runs.
+        // Every edge with a way through it, by floor, the cell on its low side
         std::set<std::tuple<int, int, int, int>> openings;
         for (const FacilityLayout::Door& door : layout.doors)
         {
@@ -732,7 +717,7 @@ TEST_CASE("A stairwell's walls run unbroken from its floor up to the floor over 
                             continue;
                         }
                         ++edges;
-                        // From the middle of the stairwell, straight at the wall, every few millimetres of the way up.
+                        // From the middle of the stairwell, straight at the wall
                         const glm::vec3 middle = FacilityMap::ToWorld(layout, f, glm::vec2(x, z) + glm::vec2(0.5f));
                         const glm::vec3 along{static_cast<float>(way.x), 0.0f, static_cast<float>(way.y)};
                         std::vector<const Solid*> near;
@@ -769,7 +754,7 @@ TEST_CASE("A stairwell's walls run unbroken from its floor up to the floor over 
                                 }
                                 if (a > sLo && a < sHi)
                                 {
-                                    buried = true; // inside a landing's slab: nothing to see from here
+                                    buried = true; // inside a landing's slab
                                     break;
                                 }
                                 const float distance = (way.x + way.y) > 0 ? sLo - a : a - sHi;
@@ -820,7 +805,7 @@ TEST_CASE("A building's outside is one flat face a side, from the ground to the 
         const float top = FacilityMap::ToWorld(layout, layout.floors, glm::vec2(0.0f)).y;
         const float w = static_cast<float>(layout.width) * FacilityLayout::kCell;
         const float d = static_cast<float>(layout.depth) * FacilityLayout::kCell;
-        // Each side in turn: the ray comes in from 5 m out, square to it.
+        // Each side in turn
         for (int side = 0; side < 4; ++side)
         {
             const bool alongZ = side < 2; // the x sides run along z
@@ -831,7 +816,6 @@ TEST_CASE("A building's outside is one flat face a side, from the ground to the 
             int dents = 0;
             for (float t = 0.3f; t < length - 0.3f; t += 0.35f)
             {
-                // Not where a way out is: that is a hole on purpose.
                 bool atExit = false;
                 for (const FacilityLayout::Exit& exit : layout.exits)
                 {
@@ -901,7 +885,6 @@ TEST_CASE("A facility with basements has them under the ground, its ways out at 
         {
             CHECK(layout.Open(layout.ground, exit.cell.x, exit.cell.y));
         }
-        // Rooms under the ground, and every room and stairwell reached from the way in.
         CHECK(std::any_of(layout.rooms.begin(), layout.rooms.end(), [&](const FacilityLayout::Room& room) { return room.floor < layout.ground; }));
         const std::vector<bool> reach = layout.Reachable(true);
         for (const FacilityLayout::Room& room : layout.rooms)
@@ -921,7 +904,7 @@ TEST_CASE("Every building a site plans, basements and all, can be walked from it
     int unwalkable = 0;
     for (uint32_t seed = 1; seed <= 12; ++seed)
     {
-        // (By the raw seed too, as a test site is built.)
+        // By the raw seed too, as a test site is built
         const SitePlan plan = SitePlan::Generate(seed % 2u == 0u ? SitePlan::SeedFor(static_cast<uint16_t>(seed), SitePlan::SiteKind::Facility) : seed);
         for (const FacilityLayout& building : plan.buildings)
         {
@@ -955,7 +938,6 @@ TEST_CASE("Buildings of every shape can be walked, are walled all round on every
             options.maxFloors = 4;
             options.exits = 2;
             options.massing = massing;
-            // (A bunker its floors under the ground, an entrance block a storey high over them.)
             if (massing == Massing::Buried)
             {
                 options.basements = 2;
@@ -971,7 +953,7 @@ TEST_CASE("Buildings of every shape can be walked, are walled all round on every
             const auto [lowest, highest] = std::minmax_element(layout.heights.begin(), layout.heights.end());
             shaped += *lowest != *highest ? 1 : 0;
 
-            // Every room reachable, and every way out on the edge of its shape, leading in.
+            // Every room reachable, and every way out on the edge of its shape
             const std::vector<bool> reach = layout.Reachable(true);
             for (const FacilityLayout::Room& room : layout.rooms)
             {
@@ -985,7 +967,7 @@ TEST_CASE("Buildings of every shape can be walked, are walled all round on every
                 CHECK(reach[layout.Index(layout.ground, exit.cell.x, exit.cell.y)]);
             }
 
-            // Every edge between a part of it and what is past it, on every floor, has the outside wall along it.
+            // Every edge between a part of it and what is past it, on every floor
             const std::vector<FacilityLayout::OuterWall> walls = layout.OuterWalls();
             int gaps = 0;
             for (int f = 0; f < layout.floors; ++f)
@@ -1016,7 +998,7 @@ TEST_CASE("Buildings of every shape can be walked, are walled all round on every
             }
             CHECK(gaps == 0);
 
-            // Nothing solid inside anything else, whatever its shape.
+            // Nothing solid inside anything else, whatever its shape
             const FacilityMap::Blueprint blueprint = FacilityMap::Draw(layout);
             const std::vector<Solid> solids = SolidsOf(blueprint);
             int overlaps = 0;
@@ -1034,7 +1016,7 @@ TEST_CASE("Buildings of every shape can be walked, are walled all round on every
             }
             CHECK(overlaps == 0);
 
-            // And what dresses it reaches nowhere into it: no box of it into the space of any storey of any cell inside its walls.
+            // What dresses it reaches nowhere into it
             CHECK(blueprint.dressing.size() > 20);
             int inside = 0;
             for (const FacilityMap::Dressing& dressing : blueprint.dressing)
@@ -1069,7 +1051,6 @@ TEST_CASE("Buildings of every shape can be walked, are walled all round on every
             }
             CHECK(inside == 0);
         }
-        // (A shape that cannot be made at this size falls back to a block now and then, but not every time.)
         CHECK(shaped > 0);
     }
 }
@@ -1103,8 +1084,7 @@ TEST_CASE("A facility's signs: a plate at every room's door, its floors in its s
         CHECK(count("G") >= 1);
         const size_t roomDoors = static_cast<size_t>(std::count_if(layout.doors.begin(), layout.doors.end(), [](const FacilityLayout::Door& d) { return d.room >= 0; }));
         CHECK(words.size() > roomDoors);
-        // Each word on a face, not in the middle of nowhere: something solid just behind it.
-        // (Its front is its -z: behind is +z.)
+        // Each word on a face
         int behind = 0;
         for (const FacilityMap::Dressing* each : words)
         {
@@ -1130,7 +1110,7 @@ TEST_CASE("A facility's corridor services are one joined line: every pipe's end 
         INFO("seed " << seed);
         const FacilityLayout layout = FacilityLayout::Generate(seed);
         const FacilityMap::Blueprint blueprint = FacilityMap::Draw(layout);
-        // The services' pipes and cable bundles: lying cylinders as thick as one of them, at its height over some floor.
+        // The services' pipes and cable bundles
         struct Segment
         {
             glm::vec3 a;
@@ -1171,7 +1151,7 @@ TEST_CASE("A facility's corridor services are one joined line: every pipe's end 
                 }
                 pipes.push_back({d.centre - axis * (d.size.y * 0.5f), d.centre + axis * (d.size.y * 0.5f), d.size.x});
             }
-            // And the plates on the walls the line goes into where it ends (thin, upright, round the whole stack).
+            // The plates on the walls the line goes into where it ends
             if (d.form == FacilityMap::Dressing::Form::Box && d.kind == FacilityMap::Piece::Kind::DarkSteel && d.size.y > 0.3f &&
                 std::min(d.size.x, d.size.z) < 0.025f)
             {
@@ -1191,7 +1171,6 @@ TEST_CASE("A facility's corridor services are one joined line: every pipe's end 
             ends.push_back(pipe.a);
             ends.push_back(pipe.b);
         }
-        // Each end: on another (a pipe's or a bend's), on the line of a pipe it runs into -- a junction's through run -- or in a wall's plate.
         int loose = 0;
         for (size_t i = 0; i < ends.size(); ++i)
         {
@@ -1226,9 +1205,7 @@ TEST_CASE("A facility's corridor services are one joined line: every pipe's end 
     }
 }
 
-
-// How many boxes drawn in a building have a face in the same place as another's, facing the same way and overlapping it -- they
-// would flicker through each other -- listed by what they are made of (FacilityMap::Piece::Kind), with where the first of each was.
+// How many boxes drawn in a building have a face in the same place as another's
 static std::map<std::pair<int, int>, std::pair<int, std::string>> FaceFights(const FacilityMap::Blueprint& blueprint)
 {
     struct Box
@@ -1261,7 +1238,7 @@ static std::map<std::pair<int, int>, std::pair<int, std::string>> FaceFights(con
             }
             if (b.lo.x > a.hi.x + 0.01f && std::abs(glm::dot(a.turn, glm::quat(1.0f, 0.0f, 0.0f, 0.0f))) > 0.99999f)
             {
-                break; // (sorted along x, square to the building: nothing further on can touch it)
+                break; // Sorted along x, square to the building
             }
             for (int axis = 0; axis < 3; ++axis)
             {
@@ -1298,7 +1275,7 @@ TEST_CASE("In a building of any kind, nothing drawn fights another for its face"
         options.basements = static_cast<int>(seed % 3 == 0);
         options.massing = static_cast<FacilityLayout::Massing>(seed % 9);
         FacilityLayout layout = FacilityLayout::Generate(seed, options);
-        layout.workings = options.basements > 0 ? 0 : -1; // (a mine's workings, timbered and railed, where it has a floor down there)
+        layout.workings = options.basements > 0 ? 0 : -1;
         for (const auto& [kinds, fight] : FaceFights(FacilityMap::Draw(layout)))
         {
             text += "seed " + std::to_string(seed) + " k" + std::to_string(kinds.first) + " k" + std::to_string(kinds.second) + " x" + std::to_string(fight.first) + " at " + fight.second + "\n";
@@ -1326,7 +1303,6 @@ TEST_CASE("A facility's corridor services are held up all along, and nothing dra
             }
             return false;
         };
-        // Held up: every bit of the lagged pipe is within a metre and a half of a channel under it or the wall it goes into.
         std::vector<glm::vec2> holds;
         std::vector<std::pair<glm::vec3, glm::vec3>> pipes;
         for (const FacilityMap::Dressing& d : blueprint.furnishing)
@@ -1364,8 +1340,7 @@ TEST_CASE("A facility's corridor services are held up all along, and nothing dra
         }
         CHECK(unheld == 0);
 
-        // No two boxes with a face in the same place facing the same way, overlapping: they would flicker through each other.
-        // (Each in the frame of its own turn, so two turned the same way are compared square to each other.)
+        // No two boxes with a face in the same place facing the same way
         std::vector<std::pair<glm::vec3, glm::vec3>> boxes;
         std::vector<int> kinds;
         std::vector<glm::quat> turns;
@@ -1429,7 +1404,7 @@ TEST_CASE("Ducts on upper floors drop through the ceiling of a room under them n
             CHECK(layout.At(drop.floor, drop.cell.x, drop.cell.y) == FacilityLayout::Cell::Duct);
             const FacilityLayout::Cell below = layout.At(drop.floor - 1, drop.cell.x, drop.cell.y);
             CHECK((below == FacilityLayout::Cell::Room || below == FacilityLayout::Cell::Corridor));
-            // Nothing solid through the floor between, in the middle of the hole.
+            // Nothing solid through the floor between, in the middle of the hole
             const glm::vec3 middle = FacilityMap::ToWorld(layout, drop.floor, glm::vec2(drop.cell) + glm::vec2(0.5f));
             const Solid hole{middle + glm::vec3(-0.3f, -FacilityLayout::kSlab + 0.05f, -0.3f), middle + glm::vec3(0.3f, -0.05f, 0.3f), "hole"};
             for (const Solid& solid : solids)
@@ -1437,7 +1412,7 @@ TEST_CASE("Ducts on upper floors drop through the ceiling of a room under them n
                 INFO(solid.what);
                 CHECK_FALSE(Overlap(hole, solid, 0.0f));
             }
-            // And its grille lying in it, flat.
+            // Its grille lying in it, flat
             const auto grille = std::find_if(blueprint.placements.doors.begin(), blueprint.placements.doors.end(),
                                              [&](const WorldObjects::PlacedDoor& door)
                                              { return door.flat && glm::distance(glm::vec2(door.hinge.x, door.hinge.z), glm::vec2(middle.x, middle.z)) < 0.7f; });

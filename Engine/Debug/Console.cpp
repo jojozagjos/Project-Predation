@@ -13,7 +13,6 @@ namespace pred
 {
 namespace
 {
-
 uint32_t ColorForLevel(spdlog::level::level_enum level)
 {
     switch (level)
@@ -35,8 +34,7 @@ uint32_t ColorForLevel(spdlog::level::level_enum level)
     }
 }
 
-// Set while a line passes between the console and the log, either way: the console's own line written to the log is not printed
-// by the sink a second time, and a log line the sink prints is not written to the log again (doing so re-entered the sink).
+// Set while a line passes between the console and the log, either way
 thread_local bool t_echoing = false;
 
 class ConsoleLogSink final : public spdlog::sinks::base_sink<std::mutex>
@@ -179,7 +177,7 @@ void Console::Execute(std::string_view line)
     const std::string& name = args[0];
     if (const auto it = m_commands.find(name); it != m_commands.end())
     {
-        // (A command given a word where it reads a number -- std::stoull and its kind throw -- says so, rather than ending the game.)
+        // A command given a word where it reads a number
         try
         {
             it->second.fn(args);
@@ -368,7 +366,7 @@ std::vector<Console::CommandInfo> Console::Suggestions(size_t& wordStart, std::s
     const size_t lastSpace = line.rfind(' ');
     wordStart = lastSpace == std::string_view::npos ? 0 : lastSpace + 1;
     const std::string_view typed = line.substr(wordStart);
-    // Those that start with what is typed, then those with it anywhere: a half-remembered name found by any part of it.
+    // Those that start with what is typed, then those with it anywhere
     std::vector<CommandInfo> starting;
     std::vector<CommandInfo> within;
     const auto offer = [&](const std::string& name, const std::string& description, const std::string& help)
@@ -384,7 +382,7 @@ std::vector<Console::CommandInfo> Console::Suggestions(size_t& wordStart, std::s
     };
     if (wordStart == 0)
     {
-        // The command's name.
+        // The command's name
         if (typed.empty())
         {
             return {};
@@ -400,7 +398,7 @@ std::vector<Console::CommandInfo> Console::Suggestions(size_t& wordStart, std::s
     }
     else
     {
-        // One of its arguments: what the command says it can be.
+        // One of its arguments
         const std::vector<std::string> words = Tokenize(line.substr(0, wordStart));
         if (words.empty())
         {
@@ -421,7 +419,7 @@ std::vector<Console::CommandInfo> Console::Suggestions(size_t& wordStart, std::s
                 offer(value, std::string(), std::string());
             }
         }
-        // And help, about any command.
+        // Help, about any command
         if (words[0] == "help" && words.size() == 1)
         {
             for (const auto& [name, command] : m_commands)
@@ -434,7 +432,7 @@ std::vector<Console::CommandInfo> Console::Suggestions(size_t& wordStart, std::s
     std::sort(starting.begin(), starting.end(), byName);
     std::sort(within.begin(), within.end(), byName);
     starting.insert(starting.end(), within.begin(), within.end());
-    // (Nothing to offer once it is typed out in full.)
+    // Nothing to offer once it is typed out in full
     if (starting.size() == 1 && starting[0].name == typed)
     {
         starting.clear();
@@ -442,9 +440,7 @@ std::vector<Console::CommandInfo> Console::Suggestions(size_t& wordStart, std::s
     return starting;
 }
 
-// What is being typed, matched against everything that could be typed, as it is typed: the command's name, then each of
-// its arguments, with what each command does beside it and its usage over its arguments. Up and down pick one; Tab or a
-// click takes it.
+// What is being typed, matched against everything that could be typed, as it is typed
 void Console::DrawSuggestions(float x, float y, float width)
 {
     size_t wordStart = 0;
@@ -525,12 +521,12 @@ int Console::TextEditCallback(ImGuiInputTextCallbackData* data)
     switch (data->EventFlag)
     {
     case ImGuiInputTextFlags_CallbackEdit:
-        // Typing again: nothing picked from the list until the arrows pick again.
+        // Typing again
         m_picked = -1;
         break;
     case ImGuiInputTextFlags_CallbackCompletion:
     {
-        // The word under the cursor (the last on the line, as the list has it).
+        // The word under the cursor
         const char* wordEnd = data->Buf + data->CursorPos;
         const char* wordStart = wordEnd;
         while (wordStart > data->Buf && wordStart[-1] != ' ')
@@ -543,7 +539,6 @@ int Console::TextEditCallback(ImGuiInputTextCallbackData* data)
             data->DeleteChars(static_cast<int>(wordStart - data->Buf), static_cast<int>(wordEnd - wordStart));
             data->InsertChars(data->CursorPos, with.c_str());
         };
-        // The one picked with the arrows, or the only one there is.
         if (m_picked >= 0 && m_picked < static_cast<int>(m_shown.size()))
         {
             replace(m_shown[static_cast<size_t>(m_picked)] + " ");
@@ -560,7 +555,7 @@ int Console::TextEditCallback(ImGuiInputTextCallbackData* data)
         }
         if (candidates.empty() && m_shown.size() == 1)
         {
-            candidates = m_shown; // (matched within the name, not at its start)
+            candidates = m_shown; // Matched within the name
         }
         if (candidates.size() == 1)
         {
@@ -568,7 +563,7 @@ int Console::TextEditCallback(ImGuiInputTextCallbackData* data)
         }
         else if (candidates.size() > 1)
         {
-            // As far as they all agree; the list shows the rest.
+            // As far as they all agree
             size_t common = candidates[0].size();
             for (const std::string& candidate : candidates)
             {
@@ -588,8 +583,7 @@ int Console::TextEditCallback(ImGuiInputTextCallbackData* data)
     }
     case ImGuiInputTextFlags_CallbackHistory:
     {
-        // With a list showing under what is being typed, the arrows go up and down it; with nothing typed (or going back
-        // through what was typed before), through the history.
+        // With a list showing under what is being typed
         if (!m_shown.empty() && data->BufTextLen > 0 && m_historyPos == -1)
         {
             const int count = static_cast<int>(m_shown.size());

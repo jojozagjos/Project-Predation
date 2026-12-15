@@ -7,8 +7,7 @@ namespace pred
 {
 namespace
 {
-
-// Zigzag, so a small negative number costs as few bits as a small positive one.
+// Zigzag, so a small negative number costs as few bits as a small positive one
 uint32_t ZigZag(int32_t value)
 {
     return (static_cast<uint32_t>(value) << 1) ^ static_cast<uint32_t>(value >> 31);
@@ -67,10 +66,7 @@ void BitWriter::WriteFloat(float value)
     WriteBits(bits, 32);
 }
 
-// One code short of the full range on purpose. With an even number of intervals the exact middle
-// of the range has a code of its own, so a centred stick, a level pitch and a zero lean all decode
-// back to exactly zero. An odd number would round them to the nearest step instead, and the player
-// would drift forwards while standing still.
+// One code short of the full range on purpose
 namespace
 {
 uint32_t QuantisationSteps(int bits)
@@ -97,9 +93,7 @@ void BitWriter::WriteVec3(const glm::vec3& value)
 
 namespace
 {
-// A unit quaternion's largest component is at least 1/sqrt(2), so the other three all fit in
-// [-1/sqrt(2), 1/sqrt(2)] and the largest can be rebuilt from them. Dropping the biggest one keeps
-// the reconstruction best conditioned.
+// A unit quaternion's largest component is at least 1/sqrt(2)
 constexpr float kQuatRange = 0.7071068f;
 constexpr int kQuatBits = 9;
 } // namespace
@@ -118,8 +112,6 @@ void BitWriter::WriteQuaternion(const glm::quat& value)
         }
     }
 
-    // q and -q are the same rotation, so the dropped component is made positive and its sign never
-    // has to be sent.
     const float sign = components[largest] < 0.0f ? -1.0f : 1.0f;
     WriteBits(static_cast<uint32_t>(largest), 2);
     for (int i = 0; i < 4; ++i)
@@ -167,8 +159,7 @@ uint32_t BitReader::ReadBits(int bits)
     bits = std::clamp(bits, 1, 32);
     if (m_bitCount + static_cast<size_t>(bits) > m_totalBits)
     {
-        // Everything past the end is zero. A truncated or hostile packet then decodes to something
-        // harmless instead of reading whatever happens to follow the buffer.
+        // Everything past the end is zero
         m_overran = true;
         m_bitCount = m_totalBits;
         return 0u;

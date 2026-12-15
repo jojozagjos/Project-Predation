@@ -9,9 +9,7 @@
 
 namespace pred
 {
-
-// Axis-aligned bounding box. Default-constructed boxes are "empty": min > max, so the
-// first Expand() sets both ends. Used for mesh bounds, culling, and physics shape fitting.
+// Axis-aligned bounding box
 struct AABB
 {
     glm::vec3 min{std::numeric_limits<float>::max()};
@@ -41,7 +39,7 @@ struct AABB
     float BoundingRadius() const { return IsValid() ? glm::length(HalfExtents()) : 0.0f; }
 };
 
-// Position, rotation, scale. The engine is right-handed with +Y up.
+// Position, rotation, scale
 struct Transform
 {
     glm::vec3 position{0.0f};

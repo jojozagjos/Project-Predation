@@ -15,12 +15,10 @@
 
 using namespace pred;
 
-// The campaign: a universe made from one seed, the same every time, and a save that holds only what the crew has
-// done, read back exactly as it was written.
+// The campaign
 
 namespace
 {
-
 const UniverseData& ShippedData()
 {
     static UniverseData data = []
@@ -56,7 +54,7 @@ TEST_CASE("The universe's data file reads, and every table has something in it",
     CHECK_FALSE(data.civilizations.empty());
     CHECK_FALSE(data.stars.empty());
     CHECK_FALSE(data.regionKinds.empty());
-    // Every biome's lists name entries that exist.
+    // Every biome's lists name entries that exist
     for (const BiomeDef& biome : data.biomes)
     {
         INFO(biome.id);
@@ -105,7 +103,7 @@ TEST_CASE("A system comes out the same from the same seed, and differently from 
         names.insert(a.name);
         homes.insert(Universe::Generate(seed, SystemId{}, data).name);
     }
-    // Twenty seeds, nearly twenty names out there; one home.
+    // Twenty seeds, nearly twenty names out there
     CHECK(names.size() >= 15);
     CHECK(homes.size() == 1);
 }
@@ -129,7 +127,7 @@ TEST_CASE("Home always has a settled world with a hub on it, where the ship itse
         const RegionKindDef* kind = data.RegionKind(hub.kind);
         REQUIRE(kind != nullptr);
         CHECK(kind->ship);
-        // Only one hub, and none of the other places is one.
+        // Only one hub, and none of the other places is one
         int hubs = 0;
         for (const LandingRegion& region : world.regions)
         {
@@ -159,20 +157,19 @@ TEST_CASE("Every body is something, moons designated as moons, and only solid on
             {
                 REQUIRE(body.parent >= 0);
                 const Body& planet = system.bodies[static_cast<size_t>(body.parent)];
-                // A designation of its own ("LV-426"), not its planet's name.
+                // A designation of its own ("LV-426")
                 CHECK(body.name.rfind("LV-", 0) == 0);
                 CHECK(planet.kind == BodyKind::Planet);
-                // Smaller than its planet, well outside it, and clear of every other moon of it.
                 CHECK(body.radius < planet.radius);
                 CHECK(body.orbit > 3.0f);
-                // Clear of the planet's rings.
+                // Clear of the planet's rings
                 CHECK(body.orbit > planet.rings.y * 1.5f);
                 for (const Body& other : system.bodies)
                 {
                     if (other.kind == BodyKind::Moon && other.parent == body.parent && other.index != body.index)
                     {
                         CHECK(std::abs(other.orbit - body.orbit) > 1.0f);
-                        // Further out is slower: no moon laps one inside it.
+                        // Further out is slower
                         CHECK((other.orbit > body.orbit) == (other.period > body.period));
                     }
                 }
@@ -183,7 +180,7 @@ TEST_CASE("Every body is something, moons designated as moons, and only solid on
                 CHECK_FALSE(region.designation.empty());
             }
         }
-        // Planets go outwards.
+        // Planets go outwards
         float last = 0.0f;
         for (const Body& body : system.bodies)
         {
@@ -224,7 +221,7 @@ TEST_CASE("The galaxy has systems around home, the same ones every time, home fi
         CHECK(SystemId::Unpack(id.Packed()) == id);
         CHECK(universe.System(id) != nullptr);
     }
-    // A cell beyond its systems has none to give.
+    // A cell beyond its systems has none to give
     CHECK(universe.System(SystemId{0, 0, 0, 5}) == nullptr);
 }
 
@@ -242,11 +239,11 @@ TEST_CASE("A campaign begins with the ship landed at home's hub, home's records 
     CHECK(state.region == -1);
     CHECK(state.credits > 0);
     CHECK((state.Known(home->id.Packed(), home->hub) & CampaignState::kKnownVisited) != 0);
-    // Landed is kept in the save.
+    // Landed is kept in the save
     CampaignState back;
     REQUIRE(CampaignState::FromJson(state.ToJson(), back));
     CHECK(back.landed);
-    // So is a course plotted and not yet flown.
+    // Is a course plotted and not yet flown
     CampaignState planned = state;
     planned.plan = {true, false, 0, 3, 1};
     CampaignState plannedBack;
@@ -255,7 +252,7 @@ TEST_CASE("A campaign begins with the ship landed at home's hub, home's records 
     CHECK_FALSE(plannedBack.plan.toSystem);
     CHECK(plannedBack.plan.body == 3);
     CHECK(plannedBack.plan.region == 1);
-    // Setting out takes off.
+    // Setting out takes off
     CampaignState leaving = state;
     int other = -1;
     for (const Body& body : home->bodies)
@@ -278,7 +275,7 @@ TEST_CASE("A campaign written out reads back the same, keeping what it does not 
     state.travel.underway = true;
     state.travel.target = 4;
     state.travel.position = {1.5f, 0.0f, -2.0f};
-    // Somewhere away from home.
+    // Somewhere away from home
     state.system = SystemId{1, 0, 0, 0}.Packed();
     state.Learn(state.system, 3, CampaignState::kKnownVisited);
     state.regionChanges[CampaignState::RegionKey(state.system, 3, 2)] = {{"doors", {1, 4}}};
@@ -308,7 +305,7 @@ TEST_CASE("A campaign written out reads back the same, keeping what it does not 
     CHECK(back.story["met_somebody"] == true);
     CHECK(back.cargo["salvage_plate"] == 5);
     CHECK(back.extra["fromTheFuture"]["thing"] == 7);
-    // And out again, the same.
+    // Out again, the same
     CHECK(back.ToJson() == json);
 }
 
@@ -345,10 +342,10 @@ TEST_CASE("The store saves a campaign, lists it, loads the newest, and survives 
 
     CampaignState loaded;
     REQUIRE(store.Load(folder, loaded));
-    // Saved within the same second, either may be "newest"; both are good.
+    // Saved within the same second, either may be "newest"
     CHECK((loaded.credits == 100 || loaded.credits == 200));
 
-    // The hand-saved file ruined: the autosave is still there.
+    // The hand-saved file ruined
     {
         std::ofstream ruin(store.FileFor(folder, false), std::ios::trunc);
         ruin << "{ not json";
@@ -356,8 +353,7 @@ TEST_CASE("The store saves a campaign, lists it, loads the newest, and survives 
     REQUIRE(store.Load(folder, loaded));
     CHECK(loaded.credits == 200);
 
-    // Both ruined: the backups (the hand save's, from before it was replaced, is absent; the autosave has none either
-    // since it was written once) -- so nothing loads, and it says so.
+    // Both ruined
     {
         std::ofstream ruin(store.FileFor(folder, true), std::ios::trunc);
         ruin << "";
@@ -398,7 +394,7 @@ TEST_CASE("The ship flies to a moving planet and arrives at it, sooner with a be
     for (const int tier : {0, 2})
     {
         CampaignState campaign = CampaignState::Begin("Flight", 321, universe);
-        // To the planet furthest from where it starts, of the first four.
+        // To the planet furthest from where it starts, of the first four
         int target = -1;
         float farthest = 0.0f;
         for (const Body& body : system.bodies)
@@ -430,7 +426,6 @@ TEST_CASE("The ship flies to a moving planet and arrives at it, sooner with a be
         REQUIRE(arrived);
         CHECK(campaign.body == target);
         CHECK_FALSE(campaign.travel.underway);
-        // Not instant, and not wildly longer than the estimate though the planet moved.
         CHECK(flown > expected * 0.5f);
         CHECK(flown < expected * 2.0f);
     }
@@ -444,7 +439,7 @@ TEST_CASE("A course across the system goes round the star, never through it, and
     universe.Reset(321, &ShippedData());
     const StarSystem& system = *universe.System(universe.Home());
     CampaignState campaign = CampaignState::Begin("Round", 321, universe);
-    // The ship dead opposite a planet, across the star from it, at rest.
+    // The ship dead opposite a planet, across the star from it, at rest
     int target = -1;
     for (const Body& body : system.bodies)
     {
@@ -508,7 +503,7 @@ TEST_CASE("A new destination part way is simply steered for, and no destination 
     CHECK(arrived);
     CHECK(campaign.body == second);
 
-    // Off again, then stopped: it comes to rest between the planets.
+    // Off again, then stopped
     REQUIRE(Travel::SetCourse(campaign, system, first));
     for (int i = 0; i < 200; ++i)
     {
@@ -525,7 +520,7 @@ TEST_CASE("A new destination part way is simply steered for, and no destination 
     CHECK(stopped);
     CHECK(campaign.body == -1);
     CHECK_FALSE(campaign.travel.underway);
-    // Nowhere to go from where it is already.
+    // Nowhere to go from where it is already
     CHECK_FALSE(Travel::SetCourse(campaign, system, -1));
 }
 
@@ -547,7 +542,6 @@ TEST_CASE("The map draws planets outwards in order, moons by their planets, and 
         else
         {
             const SystemMapView::Drawn& planet = drawn[static_cast<size_t>(body.parent)];
-            // Clear of its planet, and nearer it than any other planet is.
             CHECK(glm::length(at.at - planet.at) > planet.radius + at.radius);
             for (const SystemMapView::Drawn& other : drawn)
             {
@@ -558,8 +552,7 @@ TEST_CASE("The map draws planets outwards in order, moons by their planets, and 
             }
         }
     }
-    // Nothing drawn over anything else -- no planet over another or its moons, no moon over another -- in any system, at any
-    // time.
+    // Nothing drawn over anything else
     for (const uint64_t seed : {55ull, 7ull, 1234ull, 98765ull})
     {
         const StarSystem other = Universe::Generate(seed, SystemId{}, ShippedData());
@@ -576,7 +569,6 @@ TEST_CASE("The map draws planets outwards in order, moons by their planets, and 
             }
         }
     }
-    // Looking straight at a planet from close by, the middle of the picture is that planet.
     SystemMapView view;
     const SystemMapView::Drawn& planet = drawn[0];
     view.Focus(planet.at, 4.0f);
@@ -597,19 +589,19 @@ TEST_CASE("The ship crosses to another system, arrives at its edge, and can be t
     REQUIRE(near.size() >= 3);
     const uint64_t first = near[1].Packed();
     const uint64_t second = near[2].Packed();
-    // The first drive is for the ship's own system only.
+    // The first drive is for the ship's own system only
     CHECK_FALSE(Travel::SetSystemCourse(campaign, universe, first, 0));
     REQUIRE(Travel::SetSystemCourse(campaign, universe, first, Travel::kCrossingTier));
     CHECK(campaign.travel.interstellar);
     CHECK(campaign.body == -1);
-    // Not straight away, not for ever.
+    // Not straight away
     CHECK(campaign.travel.duration >= 60.0f);
     CHECK(Travel::InterstellarSeconds(10.0f, 4) < Travel::InterstellarSeconds(10.0f, 0));
-    // Half way, it is between them; turned for the second, it sets out from there.
+    // Half way, it is between them
     campaign.clock += campaign.travel.duration * 0.5;
     const glm::vec3 between = Travel::GalaxyPosition(campaign, universe);
     CHECK(glm::length(between - universe.SystemPosition(SystemId{})) > 0.1f);
-    // A drive reaches only so far: the furthest of these is out of the first one's reach, not out of a better one's.
+    // A drive reaches only so far
     const uint64_t far = near.back().Packed();
     const float farAway = glm::length(universe.SystemPosition(near.back()) - between);
     if (farAway > Travel::CrossingRange(Travel::kCrossingTier))
@@ -622,7 +614,7 @@ TEST_CASE("The ship crosses to another system, arrives at its edge, and can be t
     REQUIRE(Travel::SetSystemCourse(campaign, universe, second, 4));
     CHECK(glm::length(campaign.travel.fromGalaxy - between) < 1.0e-3f);
     CHECK_FALSE(Travel::StepInterstellar(campaign, universe));
-    // No course to a planet while between the stars.
+    // No course to a planet while between the stars
     CHECK_FALSE(Travel::SetCourse(campaign, *universe.System(universe.Home()), 0));
     campaign.clock += campaign.travel.duration + 1.0;
     REQUIRE(Travel::StepInterstellar(campaign, universe));
@@ -630,7 +622,7 @@ TEST_CASE("The ship crosses to another system, arrives at its edge, and can be t
     CHECK_FALSE(campaign.travel.interstellar);
     CHECK_FALSE(campaign.travel.underway);
     CHECK(campaign.body == -1);
-    // At the edge of the new system, outside its planets.
+    // At the edge of the new system, outside its planets
     const StarSystem& arrived = *universe.System(second);
     float outermost = 0.0f;
     for (const Body& body : arrived.bodies)
@@ -638,10 +630,10 @@ TEST_CASE("The ship crosses to another system, arrives at its edge, and can be t
         outermost = body.kind == BodyKind::Planet ? std::max(outermost, body.orbit) : outermost;
     }
     CHECK(glm::length(campaign.travel.position) > outermost);
-    // And a glance at a system agrees with the system.
+    // A glance at a system agrees with the system
     CHECK(universe.Glance(SystemId::Unpack(second)).name == arrived.name);
     CHECK(universe.Glance(SystemId::Unpack(second)).star == arrived.star);
-    // The crossing is kept in a save.
+    // The crossing is kept in a save
     REQUIRE(Travel::SetSystemCourse(campaign, universe, first, 2));
     CampaignState back;
     REQUIRE(CampaignState::FromJson(campaign.ToJson(), back));
@@ -649,7 +641,6 @@ TEST_CASE("The ship crosses to another system, arrives at its edge, and can be t
     CHECK(back.travel.toSystem == first);
     CHECK(back.travel.duration == campaign.travel.duration);
 }
-
 
 TEST_CASE("Setting out from orbit turns first, leaves gently, never passes through a world, and arrives in orbit", "[campaign][travel]")
 {
@@ -681,7 +672,7 @@ TEST_CASE("Setting out from orbit turns first, leaves gently, never passes throu
             campaign.clock += 0.05;
             arrived = Travel::Step(campaign, system, 0.05f, 0);
             const double t = campaign.clock - campaign.travel.setOut;
-            // (Arrived, its place is the world's own: it is in orbit of it.)
+            // Arrived, its place is the world's own
             for (const Body* body : {&from, &to})
             {
                 if (arrived)
@@ -694,12 +685,12 @@ TEST_CASE("Setting out from orbit turns first, leaves gently, never passes throu
             const float fromHome = static_cast<float>(glm::length(system.PositionD(home, campaign.clock) - campaign.travel.position));
             if (t < align)
             {
-                // Turning: still in orbit, a little higher, carried round with the world.
+                // Turning: still in orbit, a little higher, carried round with the world
                 CHECK(fromHome < Travel::OrbitRadius(from) * 1.3f);
             }
             else if (t < align + 12.0 && !arrived)
             {
-                // Then away, gathering way -- seconds in, still near enough to see the world fall away.
+                // Away, gathering way
                 steadilyAway = steadilyAway && fromHome >= lastFromHome * 0.999f;
                 if (t > align + 5.0 && t < align + 5.05)
                 {
@@ -711,9 +702,8 @@ TEST_CASE("Setting out from orbit turns first, leaves gently, never passes throu
         REQUIRE(arrived);
         CHECK(steadilyAway);
         CHECK(campaign.body == destination);
-        // Never inside a world it left or came to.
         CHECK(closestToAWorld > 1.0f);
-        // In orbit where it came in, from now.
+        // In orbit where it came in, from now
         CHECK(glm::length(campaign.travel.orbitOut) > 0.99f);
         CHECK(campaign.travel.orbitSince == campaign.clock);
         glm::vec3 out;
@@ -758,7 +748,7 @@ TEST_CASE("Outposts have owners: Kestrel is CIRRA's, the rest are a mix, each fr
             CHECK(data.Owner(hub.owner) != nullptr);
             CHECK(hub.operatorNumber >= 100);
             CHECK(hub.operatorNumber <= 9999);
-            // The same again, built again.
+            // The same again, built again
             Universe again;
             again.Reset(seed, &data);
             const StarSystem* same = again.System(id.Packed());
@@ -782,7 +772,7 @@ TEST_CASE("No course passes through any world on the way: between a planet and i
         Universe universe;
         universe.Reset(seed, &ShippedData());
         const StarSystem& system = *universe.System(universe.Home());
-        // The trips most likely to go through something: those round a planet with moons.
+        // The trips most likely to go through something
         std::vector<std::pair<int, int>> courses;
         for (const Body& moon : system.bodies)
         {
@@ -829,7 +819,7 @@ TEST_CASE("No course passes through any world on the way: between a planet and i
             ++trips;
             CHECK(arrived);
             CHECK(campaign.body == to);
-            // Never inside a world, nor nearer one than the lowest orbit (a gas giant's, 1.35 of its radii).
+            // Never inside a world, nor nearer one than the lowest orbit
             CHECK(closest > 1.3f);
         }
     }
@@ -844,7 +834,6 @@ TEST_CASE("The time left to arrive counts down with the trip, as the ship is rea
     CampaignState campaign = CampaignState::Begin("Flight", 321, universe);
     const int destination = campaign.body == 0 ? 3 : 0;
     REQUIRE(Travel::SetCourse(campaign, system, destination));
-    // Every so often along the way, what it says is left against what was really left.
     std::vector<std::pair<double, float>> said;
     bool arrived = false;
     int step = 0;
@@ -876,11 +865,11 @@ TEST_CASE("Picking where to go down, the ship goes round its orbit to be over it
     const int body = campaign.body;
     Travel::Lift(campaign);
 
-    // A direction on the globe out into the system and back is itself.
+    // A direction on the globe out into the system and back is itself
     const glm::vec3 somewhere = glm::normalize(glm::vec3(0.3f, 0.5f, -0.8f));
     CHECK(glm::distance(system.Over(body, system.FromOver(body, somewhere, 1234.0), 1234.0), somewhere) < 1.0e-4f);
 
-    // Over the far side of the world from where it is, it takes a while; over the near side, less.
+    // Over the far side of the world from where it is, it takes a while
     glm::vec3 out;
     glm::vec3 along;
     Travel::OrbitFrame(campaign, system, body, campaign.clock, out, along);
@@ -893,7 +882,7 @@ TEST_CASE("Picking where to go down, the ship goes round its orbit to be over it
     Travel::MoveOver(near, system, body, glm::normalize(here + glm::vec3(0.0f, 0.2f, 0.0f)), 0);
     CHECK(Travel::SecondsToOver(near) < far);
 
-    // It starts from where it was, and ends over the place -- and stays over it as the world turns under it.
+    // It starts from where it was, and ends over the place
     CHECK(glm::distance(Travel::OverGlobe(campaign, campaign.clock), here) < 1.0e-3f);
     campaign.clock += static_cast<double>(far) + 1.0;
     CHECK(Travel::SecondsToOver(campaign) == 0.0f);
@@ -910,7 +899,7 @@ TEST_CASE("Past the fastest tier the drive is no quicker within a system", "[cam
     CHECK(Travel::Acceleration(Travel::kFastestTier + 6) == Travel::Acceleration(Travel::kFastestTier));
     CHECK(Travel::Gentleness(12) == Travel::Gentleness(Travel::kFastestTier));
     CHECK(Travel::Seconds(1.0f, 12) == Travel::Seconds(1.0f, Travel::kFastestTier));
-    // And still something seen to happen: a planet an astronomical unit off is a few seconds away at the quickest.
+    // Still something seen to happen
     CHECK(Travel::Seconds(1.0f, 12) > 5.0f);
     CHECK(Travel::Acceleration(Travel::kFastestTier) > Travel::Acceleration(Travel::kFastestTier - 1));
 }
@@ -927,11 +916,11 @@ TEST_CASE("Going round to be over a place, the ship's way round never swings at 
     glm::vec3 along;
     Travel::OrbitFrame(campaign, system, body, campaign.clock, out, along);
     const glm::vec3 here = system.Over(body, out, campaign.clock);
-    // A good way round, not straight across (which has no one way round).
+    // A good way round
     const glm::vec3 wasGoing = along;
     const glm::vec3 there = glm::normalize(glm::cross(here, glm::vec3(0.0f, 1.0f, 0.0f)) + here * 0.3f);
     Travel::MoveOver(campaign, system, body, there, 0);
-    // Setting off the way it was going already -- not turned round on the spot to face the place first.
+    // Setting off the way it was going already
     Travel::OrbitFrame(campaign, system, body, campaign.clock, out, along);
     CHECK(glm::dot(along, wasGoing) > 0.99f);
     const double end = campaign.clock + static_cast<double>(Travel::SecondsToOver(campaign));
@@ -951,7 +940,7 @@ TEST_CASE("Going round to be over a place, the ship's way round never swings at 
 
 TEST_CASE("Places to land are where the globe shows ground, or sea on a sea world", "[campaign][planet]")
 {
-    // The shuttle going down to one sees it coming up out of the window: land under a place on land, never open sea.
+    // The shuttle going down to one sees it coming up out of the window
     int checked = 0;
     int onWhatTheyShouldBe = 0;
     for (uint64_t seed = 1; seed <= 6; ++seed)
@@ -975,7 +964,7 @@ TEST_CASE("Places to land are where the globe shows ground, or sea on a sea worl
         }
     }
     REQUIRE(checked > 20);
-    // (A world with hardly any ground may have none near enough to some: nearly all of them, then.)
+    // A world with hardly any ground may have none near enough to some
     CHECK(onWhatTheyShouldBe >= checked * 9 / 10);
 }
 
@@ -984,7 +973,7 @@ TEST_CASE("Deposits are found where their world has them, out on the open ground
     ResourceRules rules;
     std::string error;
     REQUIRE(rules.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "resources.json", &error));
-    // Every resource is an item to carry.
+    // Every resource is an item to carry
     for (const ResourceDef& def : rules.All())
     {
         CHECK(def.value > 0);
@@ -1005,8 +994,8 @@ TEST_CASE("Deposits are found where their world has them, out on the open ground
         REQUIRE(def != nullptr);
         CHECK(def->biomes.count("frozen") == 1);
     }
-    // Nothing to dig on a gas giant.
+    // Nothing to dig on a gas giant
     CHECK(rules.Place(site, 4242, "gas_cold").empty());
-    // And what a hold is worth.
+    // What a hold is worth
     CHECK(rules.ValueOf({{"res_iron", 3}}) == 3 * rules.Find("res_iron")->value);
 }

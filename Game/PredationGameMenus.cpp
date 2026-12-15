@@ -42,20 +42,13 @@
 #include <limits>
 #include <string>
 
-
-// The menus: title, pause, settings, key bindings, the lobby's screens and the boot cards.
+// The menus: title, pause, settings, key bindings, the lobby's screens and the boot cards
 
 namespace pred
 {
-
 namespace
 {
-
-// Puts every setting back the way it shipped.
-//
-// Only the archived ones, which are the ones a settings screen can reach. The console can set a
-// great many more and those are not the player's to lose: a developer who has turned occlusion off
-// to look at something has not asked for their graphics settings to be restored.
+// Puts every setting back the way it shipped
 void ResetSettingsToDefaults()
 {
     for (CVarBase* cvar : CVarRegistry::Instance().All())
@@ -71,10 +64,7 @@ void ResetSettingsToDefaults()
 
 namespace
 {
-
-// A settings row: the name on the left, the control filling the right, in a two-column table so every
-// control in a tab starts at the same place. A list of controls each with its own label trailing off
-// its right-hand end reads as a form nobody laid out.
+// A settings row
 bool BeginSettingsTable(const char* id)
 {
     if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX))
@@ -86,8 +76,7 @@ bool BeginSettingsTable(const char* id)
     return true;
 }
 
-// A setting's row: its name, and -- when it has been changed -- a button beside the name that puts that one setting back
-// as it shipped. True the frame it is put back, for a setting that has to be applied as well as stored.
+// A setting's row
 bool SettingsRow(const char* name, const char* setting = nullptr)
 {
     ImGui::TableNextRow();
@@ -119,13 +108,10 @@ struct QualityPreset
     bool reflections;
     float reflectionDistance;
     int msaa;
-    float ambientOcclusion; // r.ao (only without multisampling, which it cannot read the depth of)
+    float ambientOcclusion;
 };
 
-// What each word means, in the settings it sets. Anything that does not match one of these exactly is
-// Custom. None of them takes the light's shadows away -- the sun's, the torch's, a roof keeping the sky out of a room:
-// they are what the game looks like, not a cost to save, and those stay on at every quality. What scales is how far the
-// sun's shadows reach, how much grass and weather is drawn, mirrors and edges.
+// What each word means, in the settings it sets
 constexpr QualityPreset kPresets[] = {
     {"Low", 40.0f, 0.45f, 0.5f, false, 10.0f, 0, 0.0f},
     {"Medium", 52.0f, 0.7f, 0.75f, true, 18.0f, 0, 0.7f},
@@ -142,8 +128,7 @@ int GetSettingInt(const char* name, int fallback)
 
 namespace
 {
-
-// Any key or button, this frame: what "press any key" waits for.
+// Any key or button, this frame
 bool AnyKeyPressed()
 {
     for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; ++key)
@@ -162,7 +147,7 @@ void PredationGame::DrawTitleBrowse()
 {
     const ImVec2 wide{-1.0f, 34.0f};
 
-    // Joining with a code, first: it is what most people came to this screen to do.
+    // Joining with a code, first
     ImGui::TextUnformatted("Got a code from a friend?");
     const float buttons = 64.0f * 2.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
     ImGui::SetNextItemWidth(-buttons);
@@ -173,8 +158,6 @@ void PredationGame::DrawTitleBrowse()
     {
         if (const char* clip = ImGui::GetClipboardText(); clip != nullptr)
         {
-            // Trimmed, because a code copied out of a chat app usually brings a space or a line
-            // break with it.
             std::string text = clip;
             text.erase(0, text.find_first_not_of(" \t\r\n"));
             text.erase(text.find_last_not_of(" \t\r\n") + 1);
@@ -192,12 +175,9 @@ void PredationGame::DrawTitleBrowse()
     ImGui::EndDisabled();
     ImGui::Spacing();
 
-    // (No list of the games on the network any more -- you, 2026-11-30: get rid of the lobby list, just the code to type; FIX 818. On the same
-    // network, the host's address and port, typed into the box above, as "Other ways to join" on the host's screen says.)
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("On the same network, the host's address works too (it is under \"Other ways to join\" on their screen).");
     ImGui::PopTextWrapPos();
-
 
     if (!m_titleStatus.empty())
     {
@@ -233,7 +213,7 @@ void PredationGame::DrawInvite()
         }
         if (haveCode)
         {
-            // The whole of the invitation: one code, and anybody who types it is in.
+            // The whole of the invitation
             ImGui::TextUnformatted("Send your friends this code:");
             ImGui::SetWindowFontScale(2.2f);
             ImGui::TextColored(kCodeColour, "%s", m_lobby.CodeText().c_str());
@@ -246,7 +226,7 @@ void PredationGame::DrawInvite()
             {
                 ImGui::TextColored({0.90f, 0.80f, 0.45f, 1.0f}, "Somebody is connecting...");
             }
-            // Said up front rather than discovered by a friend who cannot get in.
+            // Said up front rather than discovered by a friend who cannot get in
             if (m_lobby.StrictRouter() && m_ports.Status() != PortMapper::State::Open)
             {
                 ImGui::TextColored(kWarning, "Your router is strict, so some friends may not get "
@@ -255,8 +235,7 @@ void PredationGame::DrawInvite()
         }
     }
 
-    // The other ways in, folded away: most people never need them, and the one who does is
-    // usually on a network that blocks everything else.
+    // The other ways in, folded away
     if (ImGui::TreeNode("Other ways to join"))
     {
         const std::string port = std::to_string(m_hostPort);
@@ -317,11 +296,7 @@ void PredationGame::DrawLobbyPlayers()
     ImGui::EndChild();
 }
 
-// The key list, and the whole of rebinding.
-//
-// Every action is named here rather than enumerated out of the input system, because that map is in
-// whatever order a hash table put it and a settings screen has to be in the order somebody thinks
-// about the game: moving, then fighting, then carrying, then the rest.
+// The key list, and the whole of rebinding
 void PredationGame::DrawKeyBindings()
 {
     struct Row
@@ -362,15 +337,14 @@ void PredationGame::DrawKeyBindings()
         {"voice", "Talk"},
         {"flashlight", "Flashlight"},
 #if PRED_DEV_TOOLS
-        // Developer keys: a free camera goes through walls and respawning heals, and in a player's
-        // hands both are ways round the game rather than parts of it.
+        // Developer keys
         {"toggle_camera", "Change camera"},
         {"respawn", "Respawn"},
 #endif
     };
 
     Input& input = m_app->GetInput();
-    // What each shipped as, for putting one key back on its own.
+    // What each shipped as, for putting one key back on its own
     static Input shipped;
     static bool shippedRead = shipped.LoadBindings(Paths::AssetsRoot() / "Config" / "input.json");
     const std::vector<std::string> changed = shippedRead ? ChangedActions() : std::vector<std::string>{};
@@ -403,9 +377,7 @@ void PredationGame::DrawKeyBindings()
             ImGui::TextUnformatted(row.label);
             ImGui::TableNextColumn();
 
-            // Every key on the action, not only the first. Crouch ships bound to both Ctrl and C,
-            // and a row that showed one of them would silently drop the other the moment anybody
-            // changed it.
+            // Every key on the action
             std::string shown;
             const auto found = input.Bindings().find(row.action);
             if (found != input.Bindings().end())
@@ -438,7 +410,7 @@ void PredationGame::DrawKeyBindings()
             {
                 ImGui::PopStyleColor();
             }
-            // This one key back as it shipped, when it has been changed.
+            // This one key back as it shipped, when it has been changed
             ImGui::TableNextColumn();
             const auto original = shipped.Bindings().find(row.action);
             if (original != shipped.Bindings().end() && std::find(changed.begin(), changed.end(), row.action) != changed.end())
@@ -472,10 +444,7 @@ void PredationGame::DrawKeyBindings()
     ImGui::SetItemTooltip("Throws away every key you have changed and reloads the shipped set.");
 }
 
-// Takes the next key or button pressed and gives it to whatever action is waiting for one.
-//
-// Read raw, because a settings window has the keyboard and the mouse: the filtered queries return
-// nothing while an ImGui widget has focus, which is exactly the situation this runs in.
+// Takes the next key or button pressed and gives it to whatever action is waiting for one
 void PredationGame::UpdateRebinding()
 {
     if (m_rebinding.empty())
@@ -499,8 +468,7 @@ void PredationGame::UpdateRebinding()
 
     Input::Binding chosen;
     bool got = false;
-    // From 4, which is where SDL's usable scancodes start: below it are reserved values and the
-    // "unknown" slot, and a loop from zero picks one of those up on the first frame.
+    // From 4, which is where SDL's usable scancodes start
     for (int code = 4; code < SDL_SCANCODE_COUNT && !got; ++code)
     {
         if (input.WasKeyPressedRaw(static_cast<SDL_Scancode>(code)))
@@ -510,8 +478,7 @@ void PredationGame::UpdateRebinding()
             got = true;
         }
     }
-    // The mouse too. Fire and aim live on it, and a rebinding screen that cannot reach them is a
-    // rebinding screen for everything except the two that matter most.
+    // The mouse too
     for (int button = 0; button < static_cast<int>(MouseButton::Count) && !got; ++button)
     {
         if (input.WasMousePressedRaw(static_cast<MouseButton>(button)))
@@ -526,8 +493,7 @@ void PredationGame::UpdateRebinding()
         return;
     }
 
-    // Taken off whatever else had it. One key on two actions means pressing it does both, which is
-    // never what somebody rebinding meant and is very hard to work out afterwards.
+    // Taken off whatever else had it
     std::vector<std::pair<std::string, std::vector<Input::Binding>>> edits;
     for (const auto& [action, bindings] : input.Bindings())
     {
@@ -548,7 +514,7 @@ void PredationGame::UpdateRebinding()
             edits.emplace_back(action, std::move(kept));
         }
     }
-    // Applied after the walk rather than during it: SetAction writes into the map being iterated.
+    // Applied after the walk
     for (auto& [action, kept] : edits)
     {
         input.SetAction(action, kept);
@@ -559,16 +525,15 @@ void PredationGame::UpdateRebinding()
     m_rebinding.clear();
 }
 
-// Which actions differ from the shipped file, so only those are written out. See Input::MergeBindings
-// for why the player's file holds the difference rather than the whole set.
+// Which actions differ from the shipped file
 std::vector<std::string> PredationGame::ChangedActions() const
 {
-    // Read once: the key list asks every frame it is open.
+    // Read once: the key list asks every frame it is open
     static Input shipped;
     static const bool read = shipped.LoadBindings(Paths::AssetsRoot() / "Config" / "input.json");
     if (!read)
     {
-        return {}; // nothing to compare against, so write everything
+        return {};
     }
     std::vector<std::string> changed;
     for (const auto& [action, bindings] : m_app->GetInput().Bindings())
@@ -589,7 +554,7 @@ std::vector<std::string> PredationGame::ChangedActions() const
 
 void PredationGame::DrawLobbyRules()
 {
-    // The few things about a game that are the host's to choose, and the same for everybody in it.
+    // The few things about a game that are the host's to choose
     const bool hosting = m_sessionMode == SessionMode::Host;
     ImGui::TextDisabled(hosting ? "Game settings" : "Game settings (the host's)");
     bool changed = false;
@@ -618,20 +583,14 @@ void PredationGame::DrawLobbyRules()
 
 void PredationGame::DrawSettings()
 {
-    // One panel, drawn from the menu and from the pause screen alike.
-    //
-    // Everything here is a cvar, which means the console already reaches all of it and the archived
-    // ones are already remembered between runs. What this adds is a place to find them: a setting
-    // nobody can find is a setting nobody has. Every change applies at once -- a setting that waits
-    // for a restart cannot be judged by looking at it.
+    // One panel, drawn from the menu and from the pause screen alike
     ImGui::SetWindowFontScale(1.2f);
     ImGui::TextUnformatted("Settings");
     ImGui::SetWindowFontScale(1.0f);
     ImGui::Separator();
     ImGui::Spacing();
 
-    // Every tab the same height, and scrolling inside it rather than growing: a panel that changed size
-    // with its tab moved Back and Reset out from under the cursor.
+    // Every tab the same height, and scrolling inside it
     ImGui::BeginChild("##settingsbody", {0.0f, 430.0f}, ImGuiChildFlags_None);
     if (!ImGui::BeginTabBar("##settings"))
     {
@@ -639,8 +598,7 @@ void PredationGame::DrawSettings()
         return;
     }
 
-    // A tab can be asked for from outside -- the console, so each one can be captured headlessly --
-    // and is pushed into the bar once, because the bar otherwise keeps its own idea of which is open.
+    // A tab can be asked for from outside
     const auto tab = [this](const char* name)
     {
         const bool wanted = m_settingsTab == name;
@@ -659,7 +617,7 @@ void PredationGame::DrawSettings()
         }
     };
 
-    // --- Display ------------------------------------------------------------------------------------
+    // Display
     if (tab("Display"))
     {
         ImGui::BeginChild("##display");
@@ -769,7 +727,7 @@ void PredationGame::DrawSettings()
         ImGui::EndTabItem();
     }
 
-    // --- Graphics -----------------------------------------------------------------------------------
+    // Graphics
     if (tab("Graphics"))
     {
         ImGui::BeginChild("##graphics");
@@ -781,7 +739,7 @@ void PredationGame::DrawSettings()
         const int msaa = GetSettingInt("r.msaa", 0);
         const float ambientOcclusion = GetSettingFloat("r.ao", 0.7f);
 
-        // The preset the settings amount to right now, or Custom.
+        // The preset the settings amount to right now, or Custom
         const char* presetName = "Custom";
         for (const QualityPreset& preset : kPresets)
         {
@@ -900,7 +858,7 @@ void PredationGame::DrawSettings()
             ImGui::PopID();
 
 #if PRED_DEV_TOOLS
-            // Development only: a way to look at a level without its lighting in the way.
+            // Development only
             ImGui::PushID("fullbright");
             SettingsRow("Fullbright (dev)");
             check("r.fullbright", GetSettingBool("r.fullbright", false));
@@ -913,7 +871,6 @@ void PredationGame::DrawSettings()
         ImGui::EndTabItem();
     }
 
-    // --- Audio --------------------------------------------------------------------------------------
     if (tab("Audio"))
     {
         ImGui::BeginChild("##audio");
@@ -1018,8 +975,7 @@ void PredationGame::DrawSettings()
             ImGui::EndDisabled();
             ImGui::PopID();
 
-            // Which microphone, listed fresh rather than remembered: devices come and go while the game
-            // is running, and a list of what was plugged in at startup is worse than no list.
+            // Which microphone, listed fresh
             ImGui::PushID("device");
             SettingsRow("Microphone", "audio.voice_device");
             const std::vector<VoiceCapture::Device> devices = VoiceCapture::Devices();
@@ -1056,9 +1012,7 @@ void PredationGame::DrawSettings()
             ImGui::EndTable();
         }
 
-        // The level meter, with the threshold drawn on it. Setting a threshold blind is guesswork;
-        // watching your own voice cross a line is not. Clamped: a loud voice's peak exceeds one, and a
-        // bar handed more than one draws past its own frame.
+        // The level meter, with the threshold drawn on it
         ImGui::BeginDisabled(!voice);
         ImGui::ProgressBar(std::clamp(m_voiceLevel, 0.0f, 1.0f), ImVec2(-1.0f, 12.0f), "");
         if (cv_voiceOpenMic.Get())
@@ -1077,7 +1031,7 @@ void PredationGame::DrawSettings()
         ImGui::EndTabItem();
     }
 
-    // --- Controls -----------------------------------------------------------------------------------
+    // Controls
     if (tab("Controls"))
     {
         ImGui::BeginChild("##controls");
@@ -1119,14 +1073,13 @@ void PredationGame::DrawSettings()
         }
         ImGui::Spacing();
         ImGui::SeparatorText("Keys");
-        // A table rather than a paragraph. Twenty bindings written as prose is a sentence nobody
-        // finishes, and the one key somebody came to look up is in the middle of it.
+        // A table rather than a paragraph
         DrawKeyBindings();
         ImGui::EndChild();
         ImGui::EndTabItem();
     }
 
-    // --- Gameplay -----------------------------------------------------------------------------------
+    // Gameplay
     if (tab("Gameplay"))
     {
         ImGui::BeginChild("##gameplay");
@@ -1170,12 +1123,11 @@ void PredationGame::DrawSettings()
         ImGui::EndTabItem();
     }
 
-    // --- Multiplayer --------------------------------------------------------------------------------
+    // Multiplayer
     if (tab("Multiplayer"))
     {
         ImGui::BeginChild("##multiplayer");
-        // Not once a game is running, for the same reason the title screen refuses: everybody else was
-        // told this name when the connection was made and nothing re-tells them.
+        // Not once a game is running, for the same reason the title screen refuses
         const bool inSession = m_sessionMode != SessionMode::Offline;
         if (BeginSettingsTable("##multiplayertable"))
         {
@@ -1190,7 +1142,7 @@ void PredationGame::DrawSettings()
             ImGui::PopID();
             ImGui::EndTable();
         }
-        // The lobby server is net.lobby_server, from the console: only somebody running their own needs it.
+        // The lobby server is net.lobby_server, from the console
         ImGui::EndChild();
         ImGui::EndTabItem();
     }
@@ -1202,7 +1154,6 @@ void PredationGame::DrawSettings()
     {
         ImGui::OpenPopup("##resetsettings");
     }
-    // Asked about, because it throws away everything the player has set and there is no undo.
     if (ImGui::BeginPopupModal("##resetsettings", nullptr,
                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar))
     {
@@ -1230,8 +1181,7 @@ void PredationGame::DrawPauseMenu()
     const ImVec2 centre{viewport->Pos.x + viewport->Size.x * 0.5f,
                         viewport->Pos.y + viewport->Size.y * 0.5f};
     ImGui::SetNextWindowPos(centre, ImGuiCond_Always, {0.5f, 0.5f});
-    // The settings panel keeps one size whichever tab is showing. Sized to the tab, the whole window
-    // jumped between Controls and Audio and the buttons under it moved out from under the cursor.
+    // The settings panel keeps one size whichever tab is showing
     ImGui::SetNextWindowSize({m_settingsOpen ? 700.0f : 320.0f, m_settingsOpen ? 580.0f : 0.0f},
                              ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.92f);
@@ -1287,15 +1237,13 @@ void PredationGame::DrawPauseMenu()
         ImGui::TextDisabled("The host saves the campaign.");
     }
 
-    // Begun from MULTIPLAYER, it is open to others: how to let somebody in (people can join a game that has already started: the
-    // host only has to read the code out again).
+    // Begun from MULTIPLAYER, it is open to others
     if (m_sessionMode == SessionMode::Host)
     {
         ImGui::Spacing();
         DrawInvite();
     }
-    // In a session the world carries on without you, and saying so is better than letting somebody
-    // believe they have stopped the game everyone else is in.
+    // In a session the world carries on without you
     if (m_sessionMode != SessionMode::Offline)
     {
         ImGui::TextDisabled("The others are still playing.");
@@ -1331,8 +1279,7 @@ void PredationGame::ReturnToTitle()
     ClearCreatures();
     RemoveAllDrones();
     m_app->GetAudio().StopAll();
-    // Back to the first choice, not to whichever page somebody was last on. Coming out of a game
-    // onto a half-filled join box is a screen nobody asked for.
+    // Back to the first choice
     m_titlePage = TitlePage::Root;
     m_titleMode = TitleMode::Choose;
     m_openWhenPlaying = false;
@@ -1340,8 +1287,7 @@ void PredationGame::ReturnToTitle()
     if (m_editor.IsOpen())
     {
         m_editor.SetOpen(m_editorScene, false);
-        // Whatever was saved in there is what the game uses now: the models are read again, and the
-        // reload times follow the reload clips.
+        // Whatever was saved in there is what the game uses now
         ForgetWeaponModels();
         ApplyWeaponClipTimings();
     }
@@ -1361,18 +1307,15 @@ void PredationGame::ReturnToTitle()
 
 void PredationGame::UpdateTitleCamera(float frameDeltaSeconds)
 {
-    // On a clock that runs evenly: a frame's measured time wobbles round the screen's steady refresh, and a camera moved
-    // by it judders -- slowly enough to see, in a shot this slow. A spike (a load, a dragged window) is not followed.
+    // On a clock that runs evenly
     m_titleStep = m_titleStep <= 0.0f ? frameDeltaSeconds : glm::mix(m_titleStep, std::min(frameDeltaSeconds, 0.05f), 0.02f);
     m_titleClock += m_titleStep;
 
-    // Out in orbit -- the stage, so nothing of anybody's is near -- the camera drifting slowly round an empty point, the planet's lit
-    // face below; no ship in the shot (ShipMap::ShowFor). Held for a long time, as a title's shot is.
+    // Out in orbit
     const glm::vec3 centre = ShipSpec::kStage + glm::vec3(0.0f, 2.5f, 4.0f);
     const float angle = kTitleAngle + 0.32f * std::sin(m_titleClock * 0.018f);
     const float lift = 11.0f + 3.5f * std::sin(m_titleClock * 0.013f + 0.7f);
     m_camera.position = centre + glm::vec3(std::sin(angle), 0.0f, std::cos(angle)) * 66.0f + glm::vec3(0.0f, lift, 0.0f);
-    // Looking a little to the ship's left of it, so it sits right of the middle, clear of the menu down the left.
     const glm::vec3 toShip = glm::normalize(centre - m_camera.position);
     const glm::vec3 across = glm::normalize(glm::cross(toShip, glm::vec3(0.0f, 1.0f, 0.0f)));
     const glm::vec3 look = glm::normalize(centre - across * 19.0f + glm::vec3(0.0f, -6.5f, 0.0f) - m_camera.position);
@@ -1385,16 +1328,15 @@ void PredationGame::DrawTitleScreen()
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 size = viewport->WorkSize;
 
-    // The planet behind it is the sky's (UpdateTitleCamera): over it, only a darkening down the left, so type reads.
+    // The planet behind it is the sky's (UpdateTitleCamera)
     ImDrawList* backdrop = ImGui::GetBackgroundDrawList();
     const ImVec2 topLeft = viewport->WorkPos;
-    // Everything of the title's own comes up together once the boot cards have gone: the shade, the name, the rest.
     m_titleShownFor += ImGui::GetIO().DeltaTime;
     const float titleFade = glm::smoothstep(0.0f, 1.2f, m_titleShownFor);
     const int shade = static_cast<int>(175.0f * titleFade);
     backdrop->AddRectFilledMultiColor(topLeft, {topLeft.x + size.x * 0.5f, topLeft.y + size.y}, IM_COL32(0, 0, 0, shade),
                                       IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, shade));
-    // Who made it and which version, in the corner, on every page of it.
+    // Who made it and which version, in the corner, on every page of it
     {
         std::string foot = std::string("made by jojozagjos  |  ") + BuildInfo::Label();
 #if PRED_DEV_TOOLS
@@ -1405,14 +1347,14 @@ void PredationGame::DrawTitleScreen()
                                                 IM_COL32(150, 158, 164, static_cast<int>(255.0f * titleFade)), foot.c_str());
     }
 
-    // First the name and "press any key"; everything else after a key.
+    // First the name and "press any key"
     if (!m_titleAwake)
     {
         DrawTitleSplash();
         return;
     }
 
-    // The first page is the title's own menu, drawn over the planet; the pages under it are a panel in the same style.
+    // The first page is the title's own menu, drawn over the planet
     const bool waitingForHost =
         m_sessionMode == SessionMode::Client && m_client.Connected() && !m_client.HostStarted();
     const bool joining = m_sessionMode == SessionMode::Client && !m_client.Connected();
@@ -1440,20 +1382,14 @@ void PredationGame::DrawTitleScreen()
     }
     const WrapText wrap;
 
-
-
     const ImVec2 wide{-1.0f, 34.0f};
 
-    // The lobby: a host waiting for everybody, a guest waiting for the host to start, or a guest
-    // still finding the host from a code.
     if (m_inLobby || m_joinTransport != nullptr || waitingForHost)
     {
         DrawLobby();
         return;
     }
 
-    // The same panel the pause screen shows, because they are the same settings and a player who
-    // finds them in one place should not have to find them again in the other.
     if (m_settingsOpen)
     {
         DrawSettings();
@@ -1467,8 +1403,6 @@ void PredationGame::DrawTitleScreen()
 
     if (m_sessionMode == SessionMode::Client && !m_client.Connected())
     {
-        // Joining takes a moment and can fail, so it gets its own state rather than dropping the
-        // player into an empty world and leaving them to work out that nothing happened.
         ImGui::TextUnformatted("Joining...");
         if (m_client.Rejection() == JoinRejection::ServerFull)
         {
@@ -1485,9 +1419,6 @@ void PredationGame::DrawTitleScreen()
         return;
     }
 
-
-    // Everything about ports, addresses and codes belongs on the screen for the thing it is part of, not on the first
-    // screen somebody sees. (What others see you called is in the settings, under Multiplayer.)
     if (m_titlePage == TitlePage::Browse || m_titlePage == TitlePage::NewCampaign || m_titlePage == TitlePage::LoadCampaign)
     {
         if (m_titlePage == TitlePage::NewCampaign)
@@ -1510,8 +1441,7 @@ void PredationGame::DrawTitleScreen()
         ImGui::Spacing();
         if (ImGui::Button("Back", wide))
         {
-            // Nothing to listen for from the root menu. The beacon is a different thing and keeps going, because it
-            // belongs to a game rather than to this screen.
+            // Nothing to listen for from the root menu
             StopBrowsing();
             m_titlePage = TitlePage::Root;
             m_titleStatus.clear();
@@ -1519,17 +1449,14 @@ void PredationGame::DrawTitleScreen()
         return;
     }
 
-    // The first page -- Play, Settings, Quit -- is DrawTitleMenu's.
+    // The first page
 }
 
 bool PredationGame::DrawBootScreen()
 {
-    // Black and white, one card after another, each coming up out of the black and going back into it, straight on from the
-    // loading screen (Application::ShowLoading), which looks the same: who made it, headphones, the name -- and then the
-    // title. A key moves on to the next.
     static constexpr float kCards[] = {2.8f, 2.8f, 3.0f};
     constexpr int kCount = static_cast<int>(sizeof(kCards) / sizeof(kCards[0]));
-    // A scripted run goes straight in: its first commands are for the game, not for waiting on cards.
+    // A scripted run goes straight in
     if (m_app->IsScripted() && !m_bootForced)
     {
         m_bootDone = true;
@@ -1548,7 +1475,7 @@ bool PredationGame::DrawBootScreen()
         ++m_bootCard;
         m_bootClock = 0.0f;
     }
-    // After the last card, the black itself lifts off the planet; the title's own things fade in after (DrawTitleScreen).
+    // After the last card, the black itself lifts off the planet
     constexpr float kLift = 1.2f;
     if (m_bootCard >= kCount && m_bootClock >= kLift)
     {
@@ -1561,7 +1488,7 @@ bool PredationGame::DrawBootScreen()
     const OverlayLayer layer("##boot");
     ImDrawList* draw = layer.Draw();
     const auto alpha = [](float a) { return static_cast<int>(std::clamp(a, 0.0f, 1.0f) * 255.0f); };
-    // The name as the title sets it -- PROJECT large, PREDATION under it -- with its top left at `at`.
+    // The name as the title sets it
     const float bigSize = ImGui::GetFontSize() * 3.2f;
     const float midSize = ImGui::GetFontSize() * 1.6f;
     const std::string project = std::string("PROJECT");
@@ -1587,7 +1514,7 @@ bool PredationGame::DrawBootScreen()
     }
     const float t = m_bootClock;
     const float length = kCards[m_bootCard];
-    // Each card up out of the black and back into it.
+    // Each card up out of the black and back into it
     const float shown = std::min(std::clamp(t / 0.6f, 0.0f, 1.0f), std::clamp((length - t) / 0.6f, 0.0f, 1.0f));
     ImFont* font = ImGui::GetFont();
     const ImVec2 centre{origin.x + size.x * 0.5f, origin.y + size.y * 0.5f};
@@ -1605,7 +1532,7 @@ bool PredationGame::DrawBootScreen()
         break;
     case 1:
     {
-        // Headphones: a band over two cups.
+        // Headphones
         const float r = 34.0f;
         const ImVec2 at{centre.x, centre.y - 40.0f};
         const ImU32 white = IM_COL32(236, 236, 236, alpha(shown));
@@ -1625,9 +1552,7 @@ bool PredationGame::DrawBootScreen()
 
 void PredationGame::DrawTitleMenu()
 {
-    // The name top left, as the splash had it; under it a few words, each a choice. Under the pointer one brightens,
-    // slides out a little and an amber bar comes up beside it (the hover and click sounds are MenuSounds', for every
-    // control). Your name below them, and who made it at the foot.
+    // The name top left, as the splash had it
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 origin = viewport->WorkPos;
     const ImVec2 size = viewport->WorkSize;
@@ -1657,8 +1582,7 @@ void PredationGame::DrawTitleMenu()
         const char* label;
         int action;
     };
-    // First, on your own or with others; then the campaigns -- carrying on first when there is something to carry on with --
-    // and, with others, joining somebody else's game too.
+    // First, on your own or with others
     ReadCampaignSlots();
     std::vector<Entry> entries;
     if (m_titleMode == TitleMode::Choose)
@@ -1692,7 +1616,7 @@ void PredationGame::DrawTitleMenu()
     const float entrySize = ImGui::GetFontSize() * 1.55f;
     bool anyHovered = false;
     float y = origin.y + size.y * 0.44f;
-    // Which it is, over its choices.
+    // Which it is, over its choices
     if (m_titleMode != TitleMode::Choose)
     {
         const char* which = m_titleMode == TitleMode::Solo ? "SOLO" : "MULTIPLAYER";
@@ -1706,7 +1630,7 @@ void PredationGame::DrawTitleMenu()
     int chosen = -1;
     for (const Entry& entry : entries)
     {
-        // Plain words, not spaced out letter by letter: only the name above is set that way.
+        // Plain words, not spaced out letter by letter
         const std::string text = entry.label;
         const ImVec2 extent = font->CalcTextSizeA(entrySize, FLT_MAX, 0.0f, text.c_str());
         ImGui::SetCursorScreenPos({x - 14.0f, y});
@@ -1715,7 +1639,7 @@ void PredationGame::DrawTitleMenu()
             chosen = entry.action;
         }
         const bool hovered = ImGui::IsItemHovered();
-        // A tick as the pointer comes onto an entry -- once for each one it moves onto, not for anything else on the page.
+        // A tick as the pointer comes onto an entry
         if (hovered && m_titleHoveredEntry != entry.label)
         {
             m_titleHoveredEntry = entry.label;
@@ -1726,11 +1650,9 @@ void PredationGame::DrawTitleMenu()
         shown += ((hovered ? 1.0f : 0.0f) - shown) * std::min(dt * 14.0f, 1.0f);
         const auto mix = [&](int a, int b) { return static_cast<int>(static_cast<float>(a) + static_cast<float>(b - a) * shown); };
         draw->AddRectFilled({x - 14.0f, y + 6.0f}, {x - 11.0f, y + entrySize + 8.0f}, IM_COL32(230, 150, 60, static_cast<int>(230.0f * shown)));
-        // A shadow under each, so it reads over the stars and the lit edge of the planet alike.
         draw->AddText(font, entrySize, {x + 12.0f * shown + 2.0f, y + 9.0f}, IM_COL32(0, 0, 0, 200), text.c_str());
         draw->AddText(font, entrySize, {x + 12.0f * shown, y + 7.0f}, IM_COL32(mix(200, 255), mix(206, 250), mix(212, 244), 255), text.c_str());
         y += entrySize + 20.0f;
-        // Under Continue, which campaign and where its ship is.
         if (entry.action == 4 && !m_campaignSlots.empty())
         {
             const std::string what = m_campaignSlots.front().name + "  -  " + (m_campaignSlotWhere.empty() ? std::string() : m_campaignSlotWhere.front());
@@ -1793,7 +1715,7 @@ void PredationGame::DrawTitleMenu()
 
 void PredationGame::DrawTitleSplash()
 {
-    // The name to the left over the planet, and a prompt, breathing.
+    // The name to the left over the planet, and a prompt, breathing
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 origin = viewport->WorkPos;
     const ImVec2 size = viewport->WorkSize;
@@ -1873,9 +1795,7 @@ void PredationGame::DrawSoundPanel()
     }
     else
     {
-        // The surface the whole world walks on, for now. Changing it here is the point of the
-        // panel: walk a few steps, change it, walk a few more, and the difference is obvious in a
-        // way that no amount of looking at waveforms will tell you.
+        // The surface the whole world walks on, for now
         std::string current = m_footsteps[static_cast<size_t>(m_footstepSurface)].name;
         if (ImGui::BeginCombo("Surface", current.c_str()))
         {
@@ -1894,8 +1814,6 @@ void PredationGame::DrawSoundPanel()
             ImGui::EndCombo();
         }
 
-        // What the floor says, which overrides the combo while standing on the surface row. Shown
-        // rather than hidden, so a clip that sounds wrong can be blamed on the right surface.
         if (const char* underfoot = SurfaceUnderfoot(m_player.State().position.x,
                                                      m_player.State().position.z))
         {
@@ -1911,8 +1829,6 @@ void PredationGame::DrawSoundPanel()
         ImGui::SetItemTooltip("Levels this surface against the others. Not saved: when it sounds "
                               "right, put the number in Assets/Data/footsteps.json.");
 
-        // One step, and a run of them, because a footstep is judged in a sequence and not alone.
-        // A single clip can sound fine and still turn into a machine gun at a sprint.
         if (ImGui::Button("One step"))
         {
             float gain = 0.30f;
@@ -1944,6 +1860,5 @@ void PredationGame::DrawSoundPanel()
         }
     }
 }
-
 
 } // namespace pred

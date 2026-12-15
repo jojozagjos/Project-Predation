@@ -13,16 +13,14 @@
 
 namespace pred::SitePads
 {
-
 namespace
 {
-
 constexpr float kRise = 0.18f; // a step's, at most
 constexpr float kRun = 0.28f;
 constexpr float kRailHigh = 1.05f;
-constexpr float kLadderGap = 0.48f; // half the opening at the head of a ladder, its stiles joined to the rail either side (sea_ladder_head)
+constexpr float kLadderGap = 0.48f;
 
-// The pad's own draws: the same numbers on every machine for a seed.
+// The pad's own draws
 class Draw
 {
 public:
@@ -45,7 +43,7 @@ private:
     uint64_t m_state;
 };
 
-// Kept clear: where the shuttle stands, and the way off its ramp and a few metres on.
+// Kept clear
 bool InTheWay(const glm::vec2& at, float radius)
 {
     const bool craft = std::abs(at.x) < 6.2f + radius && std::abs(at.y) < 8.2f + radius;
@@ -53,7 +51,7 @@ bool InTheWay(const glm::vec2& at, float radius)
     return craft || ramp;
 }
 
-// How much room a thing wants round its middle.
+// How much room a thing wants round its middle
 float RoomOf(const std::string& model)
 {
     float reach = 0.3f;
@@ -67,7 +65,7 @@ float RoomOf(const std::string& model)
     return reach;
 }
 
-// Rails round a deck, but for gaps along its edges (each a place on an edge and half its width).
+// Rails round a deck, but for gaps along its edges
 void RailRound(Layout& layout, const Deck& deck, const std::vector<std::pair<glm::vec2, float>>& gaps)
 {
     constexpr float kIn = 0.08f;
@@ -106,7 +104,7 @@ void RailRound(Layout& layout, const Deck& deck, const std::vector<std::pair<glm
     }
 }
 
-// Things put about on a deck, against its edges, clear of one another, of the stairs and of the ways to them.
+// Things put about on a deck, against its edges, clear of one another
 void Furnish(Layout& layout, Draw& draw, const Deck& deck, int count, const std::vector<const char*>& kinds, bool open, std::vector<glm::vec3>& taken)
 {
     std::vector<const char*> left = kinds;
@@ -125,7 +123,6 @@ void Furnish(Layout& layout, Draw& draw, const Deck& deck, int count, const std:
         }
         glm::vec2 at{draw.Range(lo.x, hi.x), draw.Range(lo.y, hi.y)};
         (side < 2 ? at.x : at.y) = side == 0 ? lo.x : side == 1 ? hi.x : side == 2 ? lo.y : hi.y;
-        // (Its back to the edge it is by: its front is its -z.)
         const glm::vec2 front = side == 0 ? glm::vec2(1.0f, 0.0f) : side == 1 ? glm::vec2(-1.0f, 0.0f) : side == 2 ? glm::vec2(0.0f, 1.0f) : glm::vec2(0.0f, -1.0f);
         bool fits = !open || !InTheWay(at, room);
         for (const glm::vec3& each : taken)
@@ -143,7 +140,7 @@ void Furnish(Layout& layout, Draw& draw, const Deck& deck, int count, const std:
     }
 }
 
-// Both ends of some stairs kept clear to walk on and off, and the stairs themselves.
+// Both ends of some stairs kept clear to walk on and off, and the stairs themselves
 void KeepClear(std::vector<glm::vec3>& taken, const Stair& stair)
 {
     for (float s = -1.0f; s < stair.Length() + 1.2f; s += 0.7f)
@@ -191,7 +188,7 @@ Layout Plan(uint32_t seed, const std::function<bool(const glm::vec2&, float)>& f
 {
     Draw draw(seed);
     Layout layout;
-    // Its outline: square, its corners cut, long with the ramp coming down on it, broad, or round.
+    // Its outline
     const int shape = draw.Pick(5);
     glm::vec2& half = layout.half;
     half = shape == 0 ? glm::vec2(8.5f, 9.5f) : shape == 1 ? glm::vec2(9.5f, 9.5f) : shape == 2 ? glm::vec2(7.5f, 13.0f) : shape == 3 ? glm::vec2(11.5f, 8.5f) : glm::vec2(10.5f, 10.5f);
@@ -222,7 +219,7 @@ Layout Plan(uint32_t seed, const std::function<bool(const glm::vec2&, float)>& f
         }
     }
 
-    // A cargo deck built on to one side of it, up a few steps, and perhaps a smaller one higher again off its end.
+    // A cargo deck built on to one side of it, up a few steps
     std::vector<glm::vec3> taken;
     const float first = draw.Chance(0.5f) ? 1.0f : -1.0f;
     const float deep = draw.Range(4.4f, 6.0f);
@@ -255,7 +252,7 @@ Layout Plan(uint32_t seed, const std::function<bool(const glm::vec2&, float)>& f
             continue;
         }
         layout.decks.push_back(deck);
-        // Its stairs, on the pad, up against its face near one end.
+        // Its stairs, on the pad, up against its face near one end
         Stair up;
         up.width = 1.8f;
         up.low = kTop;
@@ -268,7 +265,6 @@ Layout Plan(uint32_t seed, const std::function<bool(const glm::vec2&, float)>& f
         std::vector<std::pair<glm::vec2, float>> gaps{{{s * (x0 + 0.08f), stairZ}, up.width * 0.5f}};
         if (second)
         {
-            // Off the end away from the stairs, its own stairs up along the first one's outer edge.
             const float e = stairZ < shift ? 1.0f : -1.0f;
             const float edge = e > 0.0f ? deck.hi.y : deck.lo.y;
             Deck top;
@@ -289,7 +285,7 @@ Layout Plan(uint32_t seed, const std::function<bool(const glm::vec2&, float)>& f
                 layout.stairs.push_back(on);
                 KeepClear(taken, on);
                 RailRound(layout, top, {{{stairX, edge + e * 0.08f}, on.width * 0.5f}});
-                // (Nothing to fall off where the second stands against the first.)
+                // Nothing to fall off where the second stands against the first
                 gaps.emplace_back(glm::vec2((deck.lo.x + deck.hi.x) * 0.5f, edge - e * 0.08f), deep);
                 Furnish(layout, draw, top, 2, {"pad_gas_rack", "pad_drum", "pad_case", "pad_tool_chest", "pad_pallet_drums"}, false, taken);
             }
@@ -299,12 +295,11 @@ Layout Plan(uint32_t seed, const std::function<bool(const glm::vec2&, float)>& f
         break;
     }
 
-    // On the pad itself, round its edges: what looks after the shuttle.
+    // On the pad itself, round its edges
     const Deck pad{glm::vec2(-half.x, -half.y) * (shape == 1 || shape == 4 ? 0.8f : 0.97f), half * (shape == 1 || shape == 4 ? 0.8f : 0.97f), kTop};
     layout.props.push_back({"pad_chocks", {draw.Chance(0.5f) ? 3.6f : -3.6f, -draw.Range(2.0f, 4.5f)}, kTop, draw.Range(-0.6f, 0.6f)});
     Furnish(layout, draw, pad, 3 + draw.Pick(2), {"pad_power_cart", "pad_bowser", "pad_fire_point", "pad_hose_reel", "pad_tool_chest", "pad_trolley"}, true, taken);
 
-    // Low lamps round its edge, not on the way off the ramp nor where something is built against it.
     float round = 0.0f;
     for (size_t k = 0; k < layout.outline.size(); ++k)
     {
@@ -340,16 +335,15 @@ Layout PlanAtSea(uint32_t seed, float halfDeck, float sea)
     layout.half = glm::vec2(halfDeck);
     std::vector<glm::vec3> taken;
     const float s = draw.Chance(0.5f) ? 1.0f : -1.0f;
-    // (Its rail open at its three ladders, and where the stairs are.)
     std::vector<std::pair<glm::vec2, float>> open{{{-halfDeck, 0.0f}, kLadderGap}, {{halfDeck, 0.0f}, kLadderGap}, {{0.0f, -halfDeck}, kLadderGap}, {{s * 2.5f, -halfDeck}, 0.7f}};
-    // A lower deck off its back, down a flight along its edge: nearer the water, a ladder up onto it out of the sea.
+    // A lower deck off its back, down a flight along its edge
     {
         Deck low;
         const float far = draw.Range(5.0f, 6.5f);
         low.lo = {s > 0.0f ? 1.8f : -halfDeck + 0.8f, -halfDeck - far};
         low.hi = {s > 0.0f ? halfDeck - 0.8f : -1.8f, -halfDeck - 0.05f};
         low.top = -(sea - 3.3f);
-        // The head of the flight, level with the platform, and the flight down along the edge from it.
+        // The head of the flight, level with the platform
         constexpr float kWide = 1.5f;
         Deck head;
         head.lo = {s > 0.0f ? 1.8f : -3.2f, -halfDeck - kWide - 0.05f};
@@ -374,7 +368,7 @@ Layout PlanAtSea(uint32_t seed, float halfDeck, float sea)
         RailRound(layout, low, {{{ladder.x, ladder.y + 0.08f}, kLadderGap}});
         Furnish(layout, draw, low, 3 + draw.Pick(2), {"pad_life_ring", "pad_drum", "pad_case", "pad_gas_rack", "pad_hose_reel", "pad_trolley"}, false, taken);
     }
-    // And a deck up over one side of it, for its stores.
+    // A deck up over one side of it, for its stores
     {
         Deck up;
         const float t = draw.Chance(0.5f) ? 1.0f : -1.0f;
@@ -396,7 +390,7 @@ Layout PlanAtSea(uint32_t seed, float halfDeck, float sea)
         RailRound(layout, up, {{{t * (halfDeck + 0.13f), z}, on.width * 0.5f}});
         Furnish(layout, draw, up, 4 + draw.Pick(3), {"pad_pallet_cartons", "pad_pallet_drums", "pad_case", "pad_case", "pad_drum", "pad_gas_rack", "pad_tool_chest"}, false, taken);
     }
-    // On the platform: clear of its ladders, its lamps' posts at its corners and the head of the flight down.
+    // On the platform
     for (const glm::vec2 each : {glm::vec2(-halfDeck, 0.0f), glm::vec2(halfDeck, 0.0f), glm::vec2(0.0f, -halfDeck), glm::vec2(s * 2.5f, -halfDeck)})
     {
         taken.emplace_back(each, 1.4f);
@@ -449,7 +443,7 @@ void Build(const Layout& layout, const glm::vec3& origin, const glm::vec2& along
     placed.position = origin;
     placed.rotation = turn;
 
-    // Its slab, set into the ground, and the marks on it: a line in from its edge all round, and a square where the shuttle stands.
+    // Its slab, set into the ground, and the marks on it
     if (!sea)
     {
         MeshData slab;
@@ -467,7 +461,7 @@ void Build(const Layout& layout, const glm::vec3& origin, const glm::vec2& along
                 slab.indices.push_back(first + i);
             }
         };
-        constexpr float kLip = 0.04f; // (its edge taken off, so light finds it)
+        constexpr float kLip = 0.04f; // Its edge taken off
         const auto in = [&](const glm::vec2& p) { return p * (1.0f - kLip / glm::length(layout.half)); };
         slab.vertices.push_back(MeshVertex{{0.0f, kTop, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}});
         for (const glm::vec2& p : layout.outline)
@@ -513,7 +507,7 @@ void Build(const Layout& layout, const glm::vec3& origin, const glm::vec2& along
         {
             for (const float sz : {-1.0f, 1.0f})
             {
-                // (The corners of the square only.)
+                // The corners of the square only
                 const glm::vec2 corner{sx * 5.2f, sz * 6.6f};
                 line(corner + glm::vec2(sx * 0.1f, 0.0f), corner - glm::vec2(sx * 1.8f, 0.0f), 0.2f);
                 line(corner, corner - glm::vec2(0.0f, sz * 1.8f), 0.2f);
@@ -528,7 +522,6 @@ void Build(const Layout& layout, const glm::vec3& origin, const glm::vec2& along
         const glm::vec2 size = deck.hi - deck.lo;
         if (sea)
         {
-            // Plate over beams, on posts down into the sea and braced back under the platform.
             box("site_pad_deck", {deck.lo.x, deck.top - 0.12f, deck.lo.y}, {deck.hi.x, deck.top, deck.hi.y}, materials.deck, true);
             for (const float z : {deck.lo.y + 0.15f, (deck.lo.y + deck.hi.y) * 0.5f, deck.hi.y - 0.15f})
             {
@@ -550,7 +543,7 @@ void Build(const Layout& layout, const glm::vec3& origin, const glm::vec2& along
         }
         else
         {
-            // Poured, its edge bound in steel.
+            // Poured, its edge bound in steel
             box("site_pad_deck", {deck.lo.x, -0.5f, deck.lo.y}, {deck.hi.x, deck.top, deck.hi.y}, materials.slab, true);
             for (const float z : {deck.lo.y, deck.hi.y})
             {
@@ -591,7 +584,6 @@ void Build(const Layout& layout, const glm::vec3& origin, const glm::vec2& along
                 span("site_pad_nosing", s - 0.004f, s + 0.05f, -half, half, top - 0.02f, top + 0.004f, materials.steel, false);
             }
         }
-        // A stringer either side of steel ones, and a rail up each side on its two posts.
         const glm::vec2 low = stair.foot;
         const glm::vec2 high = stair.foot + stair.up * stair.Length();
         for (const float side : {-1.0f, 1.0f})
@@ -611,7 +603,7 @@ void Build(const Layout& layout, const glm::vec3& origin, const glm::vec2& along
             rod(b - glm::vec3(0.0f, 0.1f, 0.0f), b + hand, 0.024f);
             rod(a + hand, b + hand, 0.024f);
             rod(a + hand * 0.5f, b + hand * 0.5f, 0.016f);
-            // (Felt: nobody steps off its side.)
+            // Felt: nobody steps off its side
             Transform felt;
             felt.position = (a + b) * 0.5f + hand * 0.5f;
             felt.rotation = turn * glm::angleAxis(std::atan2(stair.up.x, stair.up.y), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -653,7 +645,7 @@ void Build(const Layout& layout, const glm::vec3& origin, const glm::vec2& along
                 hi = glm::max(hi, vertex.position);
             }
         }
-        // (A little inside all it reaches: a tow bar or a hose's end is stepped over.)
+        // A little inside all it reaches
         if (hi.y > 0.25f)
         {
             Transform felt = where;

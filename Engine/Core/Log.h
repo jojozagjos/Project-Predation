@@ -8,8 +8,7 @@
 
 namespace pred
 {
-
-// Every log line belongs to a category so output can be filtered per system.
+// Every log line belongs to a category so output can be filtered per system
 enum class LogCategory : uint8_t
 {
     Engine,
@@ -48,7 +47,7 @@ public:
     static void SetGlobalLevel(spdlog::level::level_enum level);
     static void Flush();
 
-    // Extra sinks receive every category. Used by the in-game console.
+    // Extra sinks receive every category
     static void AddSink(const spdlog::sink_ptr& sink);
     static void RemoveSink(const spdlog::sink_ptr& sink);
 };

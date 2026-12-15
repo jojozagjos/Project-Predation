@@ -44,12 +44,10 @@
 #include <limits>
 #include <string>
 
-
-// The console commands: what can be typed, and the reports a developer asks for.
+// The console commands
 
 namespace pred
 {
-
 std::string PredationGame::DescribeBody(BodyHandle body) const
 {
     if (m_app == nullptr || !m_app->GetPhysics().IsValid(body))
@@ -68,8 +66,6 @@ std::string PredationGame::DescribeBody(BodyHandle body) const
             best = m_scene.Name(entity);
         }
     });
-    // A body far from every entity centre is one of several making up a compound object, such as a
-    // locker wall, so say so rather than claiming a name that is only roughly right.
     return bestDistance > 1.5f ? best + "?" : best;
 }
 
@@ -125,7 +121,7 @@ void PredationGame::RegisterCommands()
                                     PRED_LOG_INFO(Gameplay, "Drone at {:.2f} {:.2f} {:.2f}{}", drone.x, drone.y, drone.z, m_supportDrone.Swimming() ? ", swimming" : "");
                                 }
                             });
-    // (For looking at what the player's own torch and body do somewhere -- under the water, in a room: the flying camera has neither.)
+    // For looking at what the player's own torch and body do somewhere
     console.RegisterCommand("yard", "Stand in front of a model in the test map's yard: yard <part of its name> [n]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -168,8 +164,7 @@ void PredationGame::RegisterCommands()
                                     m_lookPitch = glm::radians(std::strtof(args[5].c_str(), nullptr));
                                 }
                                 PRED_LOG_INFO(Gameplay, "goto {:.2f} {:.2f} {:.2f}", at.x, at.y, at.z);
-                                // (The host takes everybody with it, a step apart -- a player's place is the host's to say: a client's own goto
-                                // is only on its screen. "all" last.)
+                                // The host takes everybody with it, a step apart
                                 if (args.back() == "all" && m_sessionMode == SessionMode::Host)
                                 {
                                     float side = 0.0f;
@@ -239,8 +234,7 @@ void PredationGame::RegisterCommands()
             const std::string which = args.size() > 1 ? args[1] : "auto";
             m_forceCrouch = which == "crouch";
             m_forceProne = which == "prone";
-            // (And the toggles with them: they follow the stance the body is in, so after "prone" they held it down and "stand"
-            // never got it up.)
+            // The toggles with them
             m_crouchToggleState = m_forceCrouch;
             m_proneToggleState = m_forceProne;
             if (which != "stand" && which != "crouch" && which != "prone" && which != "auto")
@@ -261,7 +255,7 @@ void PredationGame::RegisterCommands()
                 m_forceLeanOn = args[1] != "off";
                 m_forceLean = m_forceLeanOn ? std::clamp(std::strtof(args[1].c_str(), nullptr), -1.0f, 1.0f) : 0.0f;
             }
-            // How far the eye actually sits out to the side of the body, which is what a lean is for.
+            // How far the eye actually sits out to the side of the body
             const PlayerView& view = m_player.View();
             const glm::vec3 fromBody = view.eyePosition - m_player.View().renderPosition;
             const float sideways = glm::dot(fromBody, view.Right());
@@ -277,9 +271,6 @@ void PredationGame::RegisterCommands()
         "lean [amount|off]");
 
 #if PRED_DEV_TOOLS
-    // Real input events, put on the queue exactly as the operating system would, so a problem that
-    // only happens with a key and a mouse button held together can be reproduced without hands.
-    // Everything downstream -- the UI, the input system, the game -- sees them as the real thing.
     console.RegisterCommand(
         "sim_input",
         "Inject input: sim_input key <name> <down|up> | mouse <x> <y> | button <left|right> <down|up> | focus",
@@ -304,7 +295,6 @@ void PredationGame::RegisterCommands()
             }
             else if (args.size() >= 2 && args[1] == "focus")
             {
-                // The window being clicked into, which is what lets the game capture the mouse.
                 event.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
                 event.window.windowID = window;
             }
@@ -396,8 +386,6 @@ void PredationGame::RegisterCommands()
                                               state.HorizontalSpeed(), PlayerStanceName(state.stance),
                                               state.grounded ? "grounded" : "airborne", state.health);
                                 m_app->GetConsole().Print(buffer);
-                                // In the log too, and where the picture is taken from and which map this machine thinks it is on, so a
-                                // scripted run of two machines can say where each one is.
                                 PRED_LOG_INFO(Gameplay, "{}; eye {:.1f} {:.1f} {:.1f}; map {}; aboard {}; camera mode {}", buffer, m_renderEye.x, m_renderEye.y, m_renderEye.z,
                                               static_cast<int>(m_map), m_ship.Contains(state.position), static_cast<int>(m_cameraMode));
                             });
@@ -448,7 +436,6 @@ void PredationGame::RegisterCommands()
                                               std::strtof(args[2].c_str(), nullptr),
                                               std::strtof(args[3].c_str(), nullptr));
                 m_cameraMode = CameraMode::Fly;
-                // In the editor, its camera is the one the view is taken from.
                 m_editor.Camera().position = m_camera.position;
             }
             if (args.size() >= 6)
@@ -465,8 +452,6 @@ void PredationGame::RegisterCommands()
         },
         "cam_pos [x y z [yaw pitch]]");
 
-    // For looking at the body from close by, wherever it is: the free camera put beside the player, by the way the player looks, and
-    // turned on a point of them -- a height over the feet, so many metres out in front.
     console.RegisterCommand(
         "cam_near", "Put the free camera near the player and look at them: cam_near <right> <up> <forward> [look at height] [look at forward] (metres, by the player's view)",
         [this](const std::vector<std::string>& args)
@@ -529,7 +514,7 @@ void PredationGame::RegisterCommands()
         "what_is","Name the drawn things along the middle of the view, nearest first: what_is [how many]",
         [this](const std::vector<std::string>& args)
         {
-            // Along the view from the eye, through every drawn thing's box (its mesh's bounds, turned and scaled as it is).
+            // Along the view from the eye, through every drawn thing's box
             const glm::vec3 from = m_cameraMode == CameraMode::Fly ? m_camera.position : m_player.View().eyePosition;
             const glm::vec3 way = glm::normalize(m_cameraMode == CameraMode::Fly ? m_camera.Forward() : m_player.View().Forward());
             std::vector<std::pair<float, std::string>> hits;
@@ -541,7 +526,7 @@ void PredationGame::RegisterCommands()
                     {
                         return;
                     }
-                    // Into the thing's own frame, where its box is square to the axes.
+                    // Into the thing's own frame, where its box is square to the axes
                     const glm::mat4 toThing = glm::inverse(transform.Matrix());
                     const glm::vec3 o = glm::vec3(toThing * glm::vec4(from, 1.0f));
                     const glm::vec3 d = glm::vec3(toThing * glm::vec4(way, 0.0f));
@@ -568,7 +553,7 @@ void PredationGame::RegisterCommands()
                     }
                     if (near <= far)
                     {
-                        // Back in metres along the view.
+                        // Back in metres along the view
                         const glm::vec3 at = glm::vec3(transform.Matrix() * glm::vec4(o + d * near, 1.0f));
                         hits.emplace_back(glm::length(at - from), m_scene.Name(entity) + " (" + mesh->name + ")");
                     }
@@ -779,7 +764,7 @@ void PredationGame::RegisterCommands()
         "editor", "Open the model and animation editor, a place of its own (the game is left for it); in it, with no name, leave it for the title: editor [model name]",
         [this](const std::vector<std::string>& args)
         {
-            // (It said "open or close" and only ever opened, again.)
+            // It said "open or close" and only ever opened, again
             if (m_screen == Screen::Editor && args.size() < 2)
             {
                 ReturnToTitle();
@@ -846,9 +831,7 @@ void PredationGame::RegisterCommands()
         "Print where the weapon sits relative to the eye, in the view's own frame: hold_report [frames]",
         [this](const std::vector<std::string>& args)
         {
-            // Optionally after a wait. Commands from --exec all run before the first frame, when
-            // nothing has been equipped and no body has been posed, so a report taken then is a
-            // report about an empty hand.
+            // Optionally after a wait
             if (args.size() >= 2)
             {
                 m_holdReportIn = std::max(std::atoi(args[1].c_str()), 1);
@@ -899,9 +882,7 @@ void PredationGame::RegisterCommands()
             GoToMap(MapChoice::Facility);
         });
 
-    // On your own: carrying on the most recent campaign, as the title's Continue does -- or, with none, in a world kept in
-    // memory only (nothing saved, nothing added to the list), the ship over it ready to go down. It once started a game
-    // with no campaign at all: the ship in space over nothing, its briefing waiting for orders that could never come.
+    // On your own
     console.RegisterCommand("solo", "Leave the title screen and play on your own: your most recent campaign, or with none a world kept in memory only",
                             [this](const std::vector<std::string>&)
                             {
@@ -939,8 +920,7 @@ void PredationGame::RegisterCommands()
                 return;
             }
             GltfImportOptions options;
-            // Images inside the file are written out beside the model, because a model file is meant
-            // to stay something a person can open and a base colour image is two megabytes of it.
+            // Images inside the file are written out beside the model
             options.textureDirectory = ModelDirectory() / "Textures";
             options.texturePrefix = args[2];
             if (args.size() >= 4)
@@ -953,8 +933,7 @@ void PredationGame::RegisterCommands()
                                            static_cast<float>(std::atof(args[5].c_str())),
                                            static_cast<float>(std::atof(args[6].c_str()))};
             }
-            // Display props to leave behind -- the spare magazine and loose rounds a download often
-            // comes with. Anywhere on the line, so it does not care which of the numbers were given.
+            // Display props to leave behind
             for (const std::string& arg : args)
             {
                 if (arg.rfind("skip=", 0) != 0)
@@ -1003,9 +982,6 @@ void PredationGame::RegisterCommands()
         "model_info", "Print a model's extents and sockets: model_info <name>",
         [this](const std::vector<std::string>& args)
         {
-            // Placing a socket needs to know where the geometry actually is, and an imported model
-            // arrives in whatever frame its author used. This says: how big it is, which way the
-            // long axis runs, and what sockets it already has.
             Console& out = m_app->GetConsole();
             if (args.size() < 2)
             {
@@ -1104,7 +1080,7 @@ void PredationGame::RegisterCommands()
         },
         "look <yaw> [pitch]");
 
-    // (There were three of these, each registered over the last; one now: the sun where the sky draws it, the other bodies logged.)
+    // There were three of these, each registered over the last
     console.RegisterCommand("look_sun", "Point the view at the sun (its flare, its glow), or so many degrees right and up of it: look_sun [yaw] [pitch]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1145,15 +1121,7 @@ void PredationGame::RegisterCommands()
         "Render the placeholder sound library (Assets/Data/Sounds) into wavs in Assets/Audio: sound_bake [name]",
         [this](const std::vector<std::string>& args)
         {
-            // Turns the designed sounds into files somebody can replace.
-            //
-            // Nothing in the game reads the design: it plays wavs. This renders each sound into the
-            // folder the game loads it from, several takes of each so nothing repeats, and replacing
-            // one is dropping a recording on top. Only files named <sound>_<take>.wav are touched, so
-            // a recording somebody has put in the folder under any other name is left alone.
-            //
-            // A command rather than a build step because it is run when the design changes, which is
-            // rarely, and baking on every build would rewrite a hundred files nobody asked about.
+            // Turns the designed sounds into files somebody can replace
             Console& out = m_app->GetConsole();
             const std::filesystem::path design = Paths::AssetsRoot() / "Data" / "Sounds";
             std::vector<std::string> problems;
@@ -1177,12 +1145,11 @@ void PredationGame::RegisterCommands()
                 std::filesystem::create_directories(folder, ec);
                 for (int take = 0; take < 12; ++take)
                 {
-                    // Named for the sound itself, not its category: Creature/growl/growl_1.wav.
+                    // Named for the sound itself
                     const std::string leaf = patch.name.substr(patch.name.find_last_of('/') + 1);
                     const std::filesystem::path target = folder / (leaf + "_" + std::to_string(take + 1) + ".wav");
                     if (take >= patch.variants)
                     {
-                        // A take the design no longer asks for, from a bake when it asked for more.
                         std::filesystem::remove(target, ec);
                         continue;
                     }
@@ -1206,9 +1173,7 @@ void PredationGame::RegisterCommands()
         "mic_probe", "List the recording devices and try to open the chosen one",
         [this](const std::vector<std::string>&)
         {
-            // The settings panel says "microphone shut" when the device will not open, and that is
-            // all it can say: it has one bool to work with. This says why, which is the difference
-            // between a setting somebody can fix and one they can only stare at.
+            // The settings panel says "microphone shut" when the device will not open
             Console& out = m_app->GetConsole();
             const std::vector<VoiceCapture::Device> devices = VoiceCapture::Devices();
             if (devices.empty())
@@ -1223,8 +1188,6 @@ void PredationGame::RegisterCommands()
                                                                               : ""));
             }
 
-            // And actually open it, because a device that lists and will not open is the common
-            // case and the list alone looks like everything is fine.
             VoiceCapture probe;
             VoiceCapture::Settings settings;
             settings.sampleRate = 48000;
@@ -1314,9 +1277,6 @@ void PredationGame::RegisterCommands()
             PRED_LOG_INFO(Network, "{}", line);
         });
 
-    // A lobby server, and a STUN server, for this run only and without saving them. Testing on one PC
-    // runs Tools/LobbyWorker/local-server.js, which is both, and points each copy of the game at it:
-    // lobby_use http://127.0.0.1:8787 127.0.0.1:3478
     console.RegisterCommand(
         "lobby_use", "Use a lobby server for this run only, without saving it: lobby_use <web address> [stun host:port]",
         [](const std::vector<std::string>& args)
@@ -1342,8 +1302,7 @@ void PredationGame::RegisterCommands()
                                               m_scene.EntityCount(), m_app->GetMeshes().Count(),
                                               stats.meshesSubmitted, stats.trianglesSubmitted);
                                 m_app->GetConsole().Print(buffer);
-                                // (And by what drew them, the most first -- from the frame after it was asked for: scene_stats twice.)
-                                // And what drew the most times, and the same of the shadow maps'.
+                                // By what drew them, the most first
                                 PRED_LOG_INFO(Render, "{}", buffer);
                                 const auto most = [&](const char* heading, const std::map<std::string, std::pair<size_t, size_t>>& byName, bool draws)
                                 {
@@ -1389,7 +1348,7 @@ void PredationGame::RegisterCommands()
                                     {
                                         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity); renderer != nullptr && m_scene.Name(entity).rfind(args[1], 0) == 0)
                                         {
-                                            // (By its range, which nothing changes: whether it is shown is the game's, frame by frame.)
+                                            // By its range, which nothing changes
                                             renderer->drawDistance = show ? 0.0f : 0.001f;
                                             ++changed;
                                         }
@@ -1404,9 +1363,7 @@ void PredationGame::RegisterCommands()
         {
             const bool sphere = args.size() < 2 || args[1] != "box";
             const int count = args.size() > 2 ? std::atoi(args[2].c_str()) : 1;
-            // Thrown by default, which is what a person at the console wants. Zero sets it down
-            // where it is, which is what a scripted run wants: a ball that has been thrown is
-            // somewhere out of shot by the time anything is aimed at it.
+            // Thrown by default
             const float speed = args.size() > 3 ? std::strtof(args[3].c_str(), nullptr) : 6.0f;
             for (int i = 0; i < std::clamp(count, 1, 64); ++i)
             {
@@ -1425,12 +1382,10 @@ void PredationGame::RegisterCommands()
                             });
 }
 
-// Where the weapon sits relative to the eye, in the view's own frame. The same numbers from the
-// editor and from the game, so the two can be compared rather than argued about.
+// Where the weapon sits relative to the eye, in the view's own frame
 void PredationGame::ReportHold()
 {
-    // The same numbers from the editor and from the game, so the two can be compared rather
-    // than argued about. Everything is in the view frame: across, up and out from the eye.
+    // The same numbers from the editor and from the game
     const bool inEditor = m_screen == Screen::Editor && m_editorBodyBuilt;
     const PlayerBody& body = inEditor ? m_editorBody : m_body;
     const PlayerView& view = inEditor ? m_editorView : m_player.View();
@@ -1466,9 +1421,7 @@ void PredationGame::RegisterNetCommands()
         "play", "Enter the world on your own, without a session",
         [this](const std::vector<std::string>&)
         {
-            // The menu has no solo button any more, on purpose: this is a game about a team. But
-            // walking into the map to look at something is most of what development is, and doing
-            // that through a lobby is three steps for no reason.
+            // The menu has no solo button any more, on purpose
             if (m_screen != Screen::Playing)
             {
                 m_sessionMode = SessionMode::Offline;
@@ -1480,7 +1433,7 @@ void PredationGame::RegisterNetCommands()
         "torch", "Switch the flashlight on or off",
         [this](const std::vector<std::string>&)
         {
-            // Or, dead, the lamp on the drone.
+            // Or, dead, the lamp on the drone
             if (m_supportDrone.Active())
             {
                 m_supportDrone.lightOn = !m_supportDrone.lightOn;
@@ -1493,13 +1446,9 @@ void PredationGame::RegisterNetCommands()
         "menu", "Show a page of the title screen: menu <root|browse|host|settings>",
         [this](const std::vector<std::string>& args)
         {
-            // So a menu page can be looked at without clicking through to it, which is what makes
-            // it possible to take a screenshot of one from a headless run and see what a change to
-            // it actually did.
+            // A menu page can be looked at without clicking through to it
             const std::string page = args.size() >= 2 ? args[1] : "root";
-            // The pause menu is over the world rather than a page of the title screen, so it is
-            // opened where it is -- and with the settings on it when asked, the other way that
-            // panel is reached.
+            // The pause menu is over the world
             if (page == "pause")
             {
                 m_paused = true;
@@ -1529,7 +1478,7 @@ void PredationGame::RegisterNetCommands()
             else if (page == "settings")
             {
                 m_settingsOpen = true;
-                // And which tab, capitalised the way the tab reads: menu settings Graphics.
+                // Which tab, capitalised the way the tab reads
                 m_settingsTab = args.size() >= 3 ? args[2] : std::string();
             }
             else
@@ -1553,8 +1502,7 @@ void PredationGame::RegisterNetCommands()
         {
             if (args.size() >= 2)
             {
-                // Everything after the command, not just the first word: a game called "kitchen pc"
-                // is two arguments and one name.
+                // Everything after the command
                 std::string name = args[1];
                 for (size_t i = 2; i < args.size(); ++i)
                 {
@@ -1573,8 +1521,7 @@ void PredationGame::RegisterNetCommands()
                                       std::to_string(m_hostPort) +
                                       (m_beacon.Running() ? ", announced on this network"
                                                           : ", NOT announced: " + m_beacon.Message()));
-            // The console's own output does not reach the log file, and this is a command whose
-            // whole purpose is to be checked from a headless run.
+            // The console's own output does not reach the log file
             PRED_LOG_INFO(Network, "host_lan: hosting \"{}\" on {}, announcing {}", LobbyName(),
                           m_hostPort, m_beacon.Running());
         },
@@ -1609,8 +1556,6 @@ void PredationGame::RegisterNetCommands()
                 return;
             }
             AudioEngine& audio = m_app->GetAudio();
-            // (By the name the game plays it by -- a folder of takes -- or else a single file's: it knew only the files, so
-            // "Creature/growl", as everything else names it, was "no sound".)
             SoundId sound = Sounds(args[1]).Pick();
             if (sound == kInvalidSound)
             {
@@ -1628,7 +1573,6 @@ void PredationGame::RegisterNetCommands()
                                       (audio.HasDevice() ? "" : " (no audio device, so silently)"));
         },
         "snd <name> [gain] [pitch]");
-
 
     console.RegisterCommand(
         "net_host", "Start hosting on a UDP port: net_host [port]",
@@ -1648,10 +1592,7 @@ void PredationGame::RegisterNetCommands()
                 return;
             }
             m_sessionMode = SessionMode::Host;
-            // Hosting from the console at the menu should put you in the game, the same as the
-            // button does. Joining does not, because it is not a game until the host answers.
-            // Started, then, and said so: without it anybody joining waited in a lobby for a start
-            // that had already happened.
+            // Hosting from the console at the menu should put you in the game
             m_host.SetStarted(true);
             EnterWorld();
             m_app->GetConsole().Print("Hosting on port " + std::to_string(config.port) + " for up to " +
@@ -1711,7 +1652,7 @@ void PredationGame::RegisterNetCommands()
                                       " ms jitter, " + args[3] + "% loss");
         });
 
-    // For testing a game played together (each machine's own view of what everybody shares, to compare): mp_state.
+    // For testing a game played together
     console.RegisterCommand(
         "mp_state", "What this machine thinks is shared: the map, the ship and its course, the site and its weather, the cinematic, the seats",
         [this](const std::vector<std::string>&)
@@ -1728,7 +1669,6 @@ void PredationGame::RegisterNetCommands()
                           m_cine.Active() ? m_cine.Playing().name.c_str() : "-", m_cine.Active() ? m_cine.Time() : 0.0f, m_mySeat, state.position.x,
                           state.position.y, state.position.z, state.alive ? "alive" : "dead", m_campaign.clock);
             std::string all = line;
-            // (And what lies in the shuttle, by item, and how the mission and a survey stand -- to compare the machines' shares of it.)
             if (m_facility.Built())
             {
                 std::map<std::string, int> kit;
@@ -1754,7 +1694,7 @@ void PredationGame::RegisterNetCommands()
                            std::to_string(m_mission.survey[static_cast<size_t>(m)].read);
                 }
             }
-            // (And the giant, as drawn here: where it is, its head, a strand's end -- to put beside the other machines'.)
+            // The giant, as drawn here
             if (m_giant)
             {
                 const glm::vec3 at = m_giant->Position();
@@ -1794,6 +1734,5 @@ void PredationGame::RegisterNetCommands()
             }
         });
 }
-
 
 } // namespace pred

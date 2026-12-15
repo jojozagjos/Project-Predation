@@ -11,15 +11,9 @@
 
 namespace pred
 {
-
-// What a site has in it that a mission can use, laid out so a mission asks for "a terminal" or "a breaker" and is told which
-// and where (the objective graph, Phase 4): its terminals and whether each can be reached without the keycard; each building's
-// power -- its circuits and its breaker; its locked doors and where the keycard is;
-// its ways in (a vehicle bay's, an airlock's); what is left to find in it; and its rooms, by what they are for. Read from the
-// site's plan, so the same on every machine.
 struct SiteSystems
 {
-    // Somewhere in a building: which, its floor and room (-1: none), where (cells, fractional) and which way it faces.
+    // Somewhere in a building
     struct Spot
     {
         int building = -1;
@@ -28,8 +22,7 @@ struct SiteSystems
         glm::vec2 at{0.0f};
         float yaw = 0.0f;
     };
-    // A bench a terminal can stand on (FacilityLayout::Fitting::Terminal): which of its building's fittings, whether it can be
-    // reached without the keycard and is not where a creature would build (open), and what its room is for.
+    // A bench a terminal can stand on (FacilityLayout::Fitting::Terminal)
     struct Terminal
     {
         Spot spot;
@@ -37,7 +30,7 @@ struct SiteSystems
         bool open = false;
         FacilityLayout::Purpose purpose = FacilityLayout::Purpose::None;
     };
-    // A building's power: its lamps' circuits, and its breaker panel when it has one.
+    // A building's power
     struct Power
     {
         int building = -1;
@@ -45,14 +38,14 @@ struct SiteSystems
         bool breaker = false;
         Spot panel;
     };
-    // A door kept locked: which of its building's doorways, and the room behind it.
+    // A door kept locked
     struct Lock
     {
         int building = -1;
         size_t door = 0;
         int room = -1;
     };
-    // A way in: which of its building's ways out, whether it is a vehicle bay's, and whether it is through an airlock.
+    // A way in: which of its building's ways out, whether it is a vehicle bay's
     struct Way
     {
         int building = -1;
@@ -60,7 +53,7 @@ struct SiteSystems
         bool bay = false;
         bool airlock = false;
     };
-    // A room: where it is, what it is for, and whether it is kept clean (an airlock inside its door) or two storeys high.
+    // A room: where it is, what it is for, and whether it is kept clean or two storeys high
     struct Room
     {
         Spot spot;
@@ -70,7 +63,7 @@ struct SiteSystems
     };
 
     std::vector<Terminal> terminals;
-    // Its server racks (FacilityLayout::Fitting::Rack), as its terminals' benches (Phase 6: the data in a rack).
+    // Its server racks (FacilityLayout::Fitting::Rack), as its terminals' benches
     std::vector<Terminal> racks;
     std::vector<Power> power;
     std::vector<Lock> locks;
@@ -80,8 +73,7 @@ struct SiteSystems
     std::vector<Spot> lockers;
     std::vector<Spot> ammo;
     std::vector<Room> rooms;
-    // A cave down from a mine's workings (SitePlan::Cave): the mine it was broken into from, the middle of each of its chambers' floors
-    // out of any water (where a thing can be put down, or met), and whether it is flooded.
+    // A cave down from a mine's workings (SitePlan::Cave)
     struct Cave
     {
         int building = -1;
@@ -92,11 +84,11 @@ struct SiteSystems
 
     static SiteSystems Survey(const SitePlan& site);
 
-    // The terminals a mission may put its business on: open ones, in the order they were found (building by building).
+    // The terminals a mission may put its business on
     std::vector<const Terminal*> OpenTerminals() const;
-    // A building's power (none: null).
+    // A building's power
     const Power* PowerOf(int building) const;
-    // The rooms for something, all buildings.
+    // The rooms for something, all buildings
     std::vector<const Room*> RoomsFor(FacilityLayout::Purpose purpose) const;
 };
 

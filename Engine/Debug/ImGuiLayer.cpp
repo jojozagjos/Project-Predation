@@ -22,7 +22,6 @@ namespace pred
 {
 namespace
 {
-
 static_assert(sizeof(ImDrawIdx) == 2, "ImGui bgfx backend expects 16-bit indices");
 static_assert(sizeof(ImDrawVert) == 20, "ImDrawVert layout changed; update the bgfx vertex layout");
 
@@ -47,15 +46,10 @@ bool ImGuiLayer::Init(Window& window, Renderer& renderer, ShaderLibrary& shaders
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    // Keyboard navigation is deliberately off. With it on, ImGui reports that it wants the
-    // keyboard whenever any window has focus, and the application honours that by blocking game
-    // input; opening the inventory then froze the player where they stood. Every panel here is
-    // driven with the mouse, and the console still receives keys because its text field is an
-    // active item, which claims the keyboard on its own.
+    // Keyboard navigation is deliberately off
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
     io.BackendRendererName = "predation_bgfx";
-    // The scalable one, not the pixel font: the title and the cards draw text three times its size, and the pixel font
-    // blown up that far was blocks. This one is drawn fresh at whatever size it is asked for.
+    // The scalable one
     ImFontConfig fontConfig;
     fontConfig.SizePixels = 14.0f;
     io.Fonts->AddFontDefaultVector(&fontConfig);
@@ -100,8 +94,7 @@ void ImGuiLayer::Shutdown()
     {
         return;
     }
-    // Release textures ImGui still references (font atlas). Mirrors the official backends:
-    // only textures used solely by this context are destroyed here.
+    // Release textures ImGui still references (font atlas)
     for (ImTextureData* texture : ImGui::GetPlatformIO().Textures)
     {
         if (texture->RefCount == 1)
@@ -156,10 +149,6 @@ void ImGuiLayer::SetMouseIgnored(bool ignored)
     }
     if (ignored && m_window != nullptr)
     {
-        // Let go of every button first, through the backend so its own record of what is held
-        // agrees. The click that captured the mouse went down while the UI could still see it, and
-        // its release will now never arrive: without this the UI would hold that button, and the
-        // keyboard with it, until the mouse was next freed.
         for (const int button : {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE, SDL_BUTTON_X1, SDL_BUTTON_X2})
         {
             SDL_Event release{};
@@ -182,13 +171,10 @@ CVar<float> cv_uiScale{"ui.scale", 1.0f, "How big the interface is drawn, on top
 void ImGuiLayer::BeginFrame()
 {
     ImGui_ImplSDL3_NewFrame();
-    // The backend reads the operating system's pointer position each frame on its own, which would
-    // put the invisible pointer back over whatever window it is under. Last word goes to this.
     if (m_mouseIgnored)
     {
         ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
     }
-    // Scripted, the scripted pointer is where the pointer is, and one thing it was asked to do happens each frame.
     if (m_scripted)
     {
         ImGuiIO& io = ImGui::GetIO();
@@ -206,15 +192,14 @@ void ImGuiLayer::BeginFrame()
             }
         }
     }
-    // Scaled with the window: the interface laid out for a picture 1080 pixels high, drawn as much bigger or smaller as the window is
-    // (gently: on 900 it felt zoomed in -- you, 2026-11-16), and by ui.scale on top of that.
+    // Scaled with the window
     {
         ImGuiIO& io = ImGui::GetIO();
         const float scale = io.DisplaySize.y > 1.0f ? std::clamp(io.DisplaySize.y / 1080.0f, 0.8f, 2.0f) * std::clamp(cv_uiScale.Get(), 0.5f, 2.0f) : 1.0f;
         m_uiScale = scale;
         io.DisplaySize = ImVec2(io.DisplaySize.x / scale, io.DisplaySize.y / scale);
         io.DisplayFramebufferScale = ImVec2(io.DisplayFramebufferScale.x * scale, io.DisplayFramebufferScale.y * scale);
-        // Every pointer position this frame (the operating system's, or a script's) in the same scale.
+        // Every pointer position this frame in the same scale
         for (ImGuiInputEvent& event : GImGui->InputEventsQueue)
         {
             if (event.Type == ImGuiInputEventType_MousePos && event.MousePos.PosX > -FLT_MAX * 0.5f)
@@ -225,7 +210,7 @@ void ImGuiLayer::BeginFrame()
         }
     }
     ImGui::NewFrame();
-    // Its letters drawn at the picture's own resolution, sharp, not small ones blown up.
+    // Its letters drawn at the picture's own resolution, sharp
     ImGui::SetFontRasterizerDensity(ImGui::GetIO().DisplayFramebufferScale.y);
 }
 
@@ -327,13 +312,7 @@ void ImGuiLayer::UpdateTexture(ImTextureData* texture)
     {
         IM_ASSERT(texture->Format == ImTextureFormat_RGBA32);
 
-        // Create the texture WITHOUT initial data, then fill it with an update.
-        //
-        // Passing pixels to createTexture2D makes bgfx allocate an immutable resource, and every
-        // later updateTexture2D against it is silently discarded. ImGui 1.92 rasterizes glyphs on
-        // demand and streams them into the atlas as they are first used, so an immutable atlas
-        // freezes at whatever was baked on the first frame: most text then renders as blanks with
-        // only a few scattered letters visible.
+        // Create the texture WITHOUT initial data, then fill it with an update
         const bgfx::TextureHandle handle =
             bgfx::createTexture2D(static_cast<uint16_t>(texture->Width), static_cast<uint16_t>(texture->Height),
                                   false, 1, bgfx::TextureFormat::RGBA8,

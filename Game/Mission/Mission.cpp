@@ -14,8 +14,6 @@ namespace pred
 {
 namespace
 {
-
-// SplitMix64, as the site is planned with: the same sequence on every machine.
 class Random
 {
 public:
@@ -30,7 +28,7 @@ public:
     float Unit() { return static_cast<float>(Next() >> 40) / static_cast<float>(1ull << 24); }
     float Range(float low, float high) { return low + (high - low) * Unit(); }
     bool Chance(float p) { return Unit() < p; }
-    // One of `count` things, each as likely.
+    // One of `count` things, each as likely
     size_t Index(size_t count) { return std::min(static_cast<size_t>(Unit() * static_cast<float>(count)), count - 1); }
 
 private:
@@ -52,8 +50,7 @@ bool BreakerPanel(const FacilityLayout& building, glm::vec3& at, float& yaw)
         {
             continue;
         }
-        // Flat on the wall: its back a couple of millimetres off the wall's face rather than the couple of centimetres
-        // something standing on the floor is given.
+        // Flat on the wall
         at = FacilityMap::PlacedAgainstWall(building, thing, MissionSpec::kBreakerSize.z) +
              glm::vec3(0.0f, MissionSpec::kBreakerHeight, 0.0f) - Facing(thing.yaw) * 0.018f;
         yaw = thing.yaw;
@@ -64,14 +61,13 @@ bool BreakerPanel(const FacilityLayout& building, glm::vec3& at, float& yaw)
 
 MissionPlan::Kind MissionPlan::KindFor(uint32_t siteSeed, bool submerged)
 {
-    // (Which way a facility's or a signal's goes, on a draw of its own from the site's seed.)
     const bool other = SitePlan::OtherWay(siteSeed);
     switch (SitePlan::KindOf(siteSeed))
     {
     case SitePlan::SiteKind::Station: return Kind::Restore;
     case SitePlan::SiteKind::Survey:
     {
-        // (Readings most of the time; now and then a beacon to set up, or samples to bring back cold -- on a draw of its own.)
+        // Readings most of the time
         const uint32_t way = ((static_cast<uint32_t>(siteSeed) * 2654435761u) >> 20) % 5u;
         return way == 3u && !submerged ? Kind::Beacon : way == 4u ? Kind::Samples : Kind::Survey;
     }
@@ -84,13 +80,9 @@ MissionPlan::Kind MissionPlan::KindFor(uint32_t siteSeed, bool submerged)
 
 namespace
 {
-
-// A facility's plant got running as a chain, not a switch (Phase 6), where its building has benches enough in rooms other than the
-// console's: its generator's filler, its pump and its valves each on the wall over one of them, in a room of its own as far as there are
-// rooms, and a fuel can on another (or with the valves, where there is none). The valves found anyhow, and their line-up another way.
+// A facility's plant got running as a chain
 void PlacePlantChain(MissionPlan& plan, const SitePlan& site, uint32_t seed)
 {
-    // (And a station's life support the same way -- you, 2026-11-23: not just click something and wait; FIX 724.)
     if ((plan.kind != MissionPlan::Kind::Activate && plan.kind != MissionPlan::Kind::Restore) || plan.cave >= 0 || plan.building < 0)
     {
         return;
@@ -110,7 +102,7 @@ void PlacePlantChain(MissionPlan& plan, const SitePlan& site, uint32_t seed)
         return;
     }
     Random draw((static_cast<uint64_t>(seed) << 20) ^ 0x91A47ull);
-    // Shuffled, and then those against inner walls first (the outside ones have windows), and those in rooms not yet used.
+    // Shuffled, and then those against inner walls first
     for (size_t k = benches.size(); k > 1; --k)
     {
         std::swap(benches[k - 1], benches[draw.Index(k)]);
@@ -137,7 +129,7 @@ void PlacePlantChain(MissionPlan& plan, const SitePlan& site, uint32_t seed)
             }
         }
     }
-    // Over a bench, on its wall: its middle so high over the bench's top.
+    // Over a bench, on its wall
     const auto onWall = [&](const SiteSystems::Terminal& bench, float depth, float over, glm::vec3& at, float& yaw)
     {
         const FacilityLayout::Fitted& fitted = building.fittings[bench.fitting];
@@ -160,8 +152,6 @@ void PlacePlantChain(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     glm::vec3 unusedAt{0.0f};
     plan.fuelCan = picked.size() > 3 ? onWall(*picked[3], 0.1f, 0.5f, unusedAt, unused) : valvesBench;
     plan.fuelCan += glm::vec3(0.0f, 0.25f, 0.0f);
-    // (Kept in another of the site's buildings, where it has one with a bench -- its stores: you, 2026-11-24, missions hardly took
-    // anybody to other buildings; FIX 738. On a draw of its own, so nothing else about the chain changes.)
     {
         std::vector<const SiteSystems::Terminal*> stores;
         for (const SiteSystems::Terminal* bench : systems.OpenTerminals())
@@ -186,7 +176,7 @@ void PlacePlantChain(MissionPlan& plan, const SitePlan& site, uint32_t seed)
             plan.fuelBuilding = bench.spot.building;
         }
     }
-    // The line-up: two or three open; found otherwise.
+    // The line-up
     do
     {
         plan.lineUp = static_cast<uint8_t>(draw.Index(1u << MissionSpec::kPlantValves));
@@ -197,11 +187,7 @@ void PlacePlantChain(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     } while (plan.valvesFound == plan.lineUp);
 }
 
-// The data in a server rack rather than on a terminal's bench (Phase 6: data got out by hand), more often than not where the
-// terminal's building has a server room (on a draw of its own): the drive bay on the face of one of its racks, at chest height. Pulled
-// out; or, damaged (a third of the time where there is another rack to take a board from), fitted with a controller board out of
-// another rack's service hatch first; or, an archive too big for a drive (a third of the time), copied onto the copy unit from the
-// shuttle and carried back in that. (Not secured, nor its supply faulted: those are a terminal's.)
+// The data in a server rack
 void PlaceInRack(MissionPlan& plan, const SitePlan& site, uint32_t seed)
 {
     if (plan.kind != MissionPlan::Kind::Download || plan.cave >= 0 || plan.building < 0)
@@ -255,7 +241,7 @@ void PlaceInRack(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     }
     if (plan.data == MissionPlan::Data::Damaged)
     {
-        // Its board from another rack of the building -- any, in this room or another.
+        // Its board from another rack of the building
         std::vector<const SiteSystems::Terminal*> others;
         for (const SiteSystems::Terminal& rack : systems.racks)
         {
@@ -275,9 +261,7 @@ void PlaceInRack(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     }
 }
 
-// The optional goal (MissionPlan::extra): about three missions in five (on a draw of their own, so nothing else about the mission
-// changes for it), a records drive on a bench in another of the site's buildings than the mission's own -- any bench a room that
-// runs things has, reached without the keycard. None where the site has no other building with one.
+// The optional goal (MissionPlan::extra)
 void PlaceExtra(MissionPlan& plan, const SitePlan& site, uint32_t seed)
 {
     Random extra((static_cast<uint64_t>(seed) << 20) ^ 0xE7A4ull);
@@ -285,7 +269,7 @@ void PlaceExtra(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     {
         return;
     }
-    // (The survey kept while its terminals are looked through: they are its own.)
+    // The survey kept while its terminals are looked through
     const SiteSystems systems = SiteSystems::Survey(site);
     std::vector<const SiteSystems::Terminal*> benches;
     for (const SiteSystems::Terminal* terminal : systems.OpenTerminals())
@@ -307,9 +291,9 @@ void PlaceExtra(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     bench.at = fitted.at;
     bench.yaw = fitted.yaw;
     const glm::vec3 benchSize = FacilityLayout::FittingSize(fitted.kind);
-    // Lying on the bench top, a little off its middle towards the room.
+    // Lying on the bench top, a little off its middle towards the room
     plan.extraBuilding = chosen.spot.building;
-    // (Now and then a part for the ship instead of a records drive.)
+    // Now and then a part for the ship instead of a records drive
     if (extra.Chance(MissionSpec::kPartChance))
     {
         plan.extraPart = static_cast<int>(extra.Index(MissionSpec::kPartKinds));
@@ -371,7 +355,7 @@ std::vector<std::string> MissionPlan::KitWanted() const
     {
         kit.emplace_back("circuit_tester");
     }
-    // (A transmitter is tracked down by its signal.)
+    // A transmitter is tracked down by its signal
     if (AtTransmitter())
     {
         kit.emplace_back("direction_finder");
@@ -401,10 +385,7 @@ float MissionPlan::Complexity() const
 
 namespace
 {
-
-// The complication budget (FIX 741): complications taken away, one at a time, until what is left costs no more than `budget` --
-// which, from the plan's own seed, so the same on every machine. How much each would save decides nothing: any of them may go, so
-// two missions of a budget are not the same two complications.
+// The complication budget
 void Trim(MissionPlan& plan, uint32_t seed, float budget)
 {
     if (budget < 0.0f)
@@ -413,7 +394,7 @@ void Trim(MissionPlan& plan, uint32_t seed, float budget)
     }
     enum class Cut { Code, Power, Breaker, Feed, Fuse, Rack, Chain };
     Random draw((static_cast<uint64_t>(seed) << 20) ^ 0xB0D6E7ull);
-    // (And now and then less than it allows: a quiet one -- not every mission has everything go wrong.)
+    // Now and then less than it allows
     budget *= draw.Range(0.55f, 1.0f);
     while (plan.Complexity() > budget + 1e-3f)
     {
@@ -422,7 +403,7 @@ void Trim(MissionPlan& plan, uint32_t seed, float budget)
         {
             cuts.push_back(Cut::Code);
         }
-        // (A station's power is its mission: never taken away -- only what is on top of it.)
+        // A station's power is its mission
         if (plan.powerOut && plan.kind != MissionPlan::Kind::Restore)
         {
             cuts.push_back(Cut::Power);
@@ -482,8 +463,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     plan.seed = seed;
     Random random((static_cast<uint64_t>(seed) << 20) ^ 0xDA7A5EEDull);
 
-    // A signal site's mission is a signal (Phase 4): a transmitter set up somewhere out on the site, among the buildings or round them,
-    // to be found and shut down -- or, gone dead, brought back on the air -- worked by hand at it, and back to the shuttle.
+    // A signal site's mission is a signal
     if (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Signal)
     {
         MissionPlan signal;
@@ -492,9 +472,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
         Random where((static_cast<uint64_t>(seed) << 20) ^ 0x516A1ull);
         const glm::vec2 middle = glm::vec2(site.origin.x, site.origin.z) + glm::vec2(site.size * 0.5f);
         const glm::vec2 pad{site.landing.x, site.landing.z};
-        // About four in ten (on a draw of their own), set up indoors (you, 2026-11-15: missions that use the place): on the floor of a
-        // room of one of the site's buildings, in front of a bench -- tracked down from outside, then hunted for through the rooms. On the
-        // sea's floor always (a radio's aerial stood up out of the sand under the sea made no sense: you, 2026-11-30; FIX 784).
+        // About four in ten, set up indoors
         if (Random((static_cast<uint64_t>(seed) << 20) ^ 0x1D00Bull).Chance(0.4f) || site.submerged)
         {
             const SiteSystems systems = SiteSystems::Survey(site);
@@ -511,7 +489,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
                 const glm::vec3 benchSize = FacilityLayout::FittingSize(fitted.kind);
                 const glm::vec3 foot = FacilityMap::PlacedAgainstWall(building, bench, benchSize.y);
                 signal.markers.push_back(foot + Facing(bench.yaw) * (benchSize.y * 0.5f + 0.55f));
-                signal.heightSet = 1u; // (its height its floor's, not the ground's out there)
+                signal.heightSet = 1u;
                 return signal;
             }
         }
@@ -529,17 +507,14 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
             return signal;
         }
     }
-    // A survey site's mission is a survey (Phase 4): readings at markers set out across the site -- four to six of them (you,
-    // 2026-11-15: longer missions), out on the open ground among the buildings and round them and out to its edges, well apart, none
-    // in a building nor by the pad -- and back to the shuttle with them.
+    // A survey site's mission is a survey
     if (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Survey)
     {
         MissionPlan survey;
         survey.seed = seed;
         survey.kind = KindFor(site.seed, site.submerged);
         Random markers((static_cast<uint64_t>(seed) << 20) ^ 0x5E7A11ull);
-        // A beacon: one place, the site's highest ground (the game finds it, from the land as it is made: its middle stands in until
-        // then), and its aim. Samples: three outcrops, well apart.
+        // A beacon: one place, the site's highest ground, and its aim
         if (survey.kind == Kind::Beacon)
         {
             survey.markers.emplace_back(site.origin.x + site.size * 0.5f, site.origin.y, site.origin.z + site.size * 0.5f);
@@ -574,8 +549,6 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
             return survey;
         }
     }
-    // The terminal stands on a bench, in a room that can be reached without the keycard and is not the one a creature
-    // would build in -- in any of the site's buildings (SiteSystems: its open terminals).
     struct Candidate
     {
         int building = 0;
@@ -583,8 +556,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     };
     std::vector<Candidate> candidates;
     const SiteSystems systems = SiteSystems::Survey(site);
-    // (Something to be got running -- a station's life support, a facility's plant -- only in a building that could still run: not one
-    // burnt out, nor one half fallen in. Data can be got off a terminal anywhere it survived.)
+    // Something to be got running
     const bool running = SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Station ||
                          (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Facility && KindFor(site.seed, site.submerged) == Kind::Activate);
     const auto couldRun = [&](int b)
@@ -608,8 +580,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     {
         return plan;
     }
-    // Any building as likely as any other -- the big one has the most benches, and picking among benches put the data in
-    // it nearly every time -- and then any bench in it.
+    // Any building as likely as any other
     std::vector<int> withBenches;
     for (const Candidate& candidate : candidates)
     {
@@ -630,7 +601,6 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     const Candidate& chosen = *inIt[random.Index(inIt.size())];
 
     const FacilityLayout& building = site.buildings[static_cast<size_t>(chosen.building)];
-    // The plain bench a room that runs things has, nothing on it (FacilityLayout::Fitting::Terminal).
     const FacilityLayout::Fitted& fitted = building.fittings[chosen.thing];
     FacilityLayout::Placed bench;
     bench.floor = fitted.floor;
@@ -642,13 +612,11 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     plan.building = chosen.building;
     plan.floor = bench.floor;
     plan.room = building.RoomAt(bench.floor, static_cast<int>(std::floor(bench.at.x)), static_cast<int>(std::floor(bench.at.y)));
-    // At the back of the bench, its screen towards the room; the drive comes out in front of it.
+    // At the back of the bench, its screen towards the room
     const glm::vec3 benchFoot = FacilityMap::PlacedAgainstWall(building, bench, benchSize.y);
     plan.terminal = benchFoot + glm::vec3(0.0f, benchSize.z + size.y * 0.5f, 0.0f) - facing * (benchSize.y * 0.5f - size.z * 0.5f - 0.06f);
     plan.terminalYaw = bench.yaw;
-    // Secured, about two data terminals in five (on a draw of their own): its access code on a note on a bench elsewhere -- in another
-    // of the site's buildings where there is one to leave it in (you, 2026-11-24: missions hardly took anybody to other buildings;
-    // FIX 738), otherwise another room of its own -- to be searched for. (Not where there is no other bench to leave it on.)
+    // Secured, about two data terminals in five
     {
         Random secured((static_cast<uint64_t>(seed) << 20) ^ 0xC0DEull);
         if (secured.Range(0.0f, 1.0f) < 0.4f)
@@ -659,8 +627,6 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
                 const FacilityLayout::Fitted& at = in.fittings[c.thing];
                 return in.RoomAt(at.floor, static_cast<int>(std::floor(at.at.x)), static_cast<int>(std::floor(at.at.y)));
             };
-            // (Where somebody would write it down and leave it, given the choice: an office, the control room, a lab -- you, 2026-11-23: it
-            // was too easy to miss.)
             const auto isDesk = [&](const Candidate& c)
             {
                 const int room = roomOf(c);
@@ -730,10 +696,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     }
     plan.mapGiven = !random.Chance(0.3f);
     plan.downloadSeconds = random.Range(35.0f, 60.0f);
-    // More often than not, where the site has a cave (you, 2026-11-15: missions in the caves), down there instead: a survey station
-    // on the floor of its deepest chamber the water has not reached (on a draw of its own, so nothing else about the mission changes
-    // for it), on the mine's power.
-    // (At a mine, nearly always: the caves are what a mining site is about -- you, 2026-11-23.)
+    // More often than not, where the site has a cave, down there instead
     if (!site.caves.empty() && Random((static_cast<uint64_t>(seed) << 20) ^ 0xCA7E5EEDull).Chance(site.type == SitePlan::FacilityType::Mining ? 0.9f : 0.6f))
     {
         const SitePlan::Cave& cave = site.caves.front();
@@ -748,13 +711,13 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
         }
         if (deepest != nullptr)
         {
-            // (On the floor found there: the cave's floor runs from one part's to the next's, and is not quite the chamber's own.)
+            // On the floor found there
             const float floor = cave.FloorUnder(glm::vec3(deepest->x, deepest->y - deepest->w * 0.45f, deepest->z));
             plan.cave = 0;
             plan.building = cave.building;
             plan.room = -1;
             plan.floor = 0;
-            // In the middle of the chamber, on its stand, facing back the way into it.
+            // In the middle of the chamber, on its stand, facing back the way into it
             plan.terminalYaw = std::atan2(cave.mouth.x - deepest->x, cave.mouth.z - deepest->z) + glm::pi<float>();
             const glm::vec3 faces = Facing(plan.terminalYaw);
             plan.terminal = glm::vec3(deepest->x, floor + MissionSpec::kStandHeight + size.y * 0.5f, deepest->z);
@@ -768,41 +731,33 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
                 }
             }
             plan.powerOut = plan.powerOut && BreakerPanel(site.buildings[static_cast<size_t>(cave.building)], panel, panelYaw);
-            // (A survey station down a mine's cave has no access code: nobody would lock one down there, nor leave its code on a bench
-            // up in the buildings -- you, 2026-11-23.)
             plan.code = 0;
             plan.clue = glm::vec3(0.0f);
             plan.clueRoom = -1;
             plan.clueBuilding = -1;
         }
     }
-    // A station's on the ground: its power out and its life support down -- the breaker reset, then the system restarted at the
-    // console (the terminal's place), and back to the shuttle. Nothing to carry: what was wanted is done there.
+    // A station's on the ground
     if (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Station && plan.cave < 0)
     {
         plan.kind = Kind::Restore;
         plan.powerOut = BreakerPanel(building, panel, panelYaw);
         plan.downloadSeconds = Random((static_cast<uint64_t>(seed) << 20) ^ 0x2E57ull).Range(20.0f, 32.0f);
     }
-    // A facility's, half the time, is to get its systems running: its power back where it is out (as for the data), then its plant
-    // started at a control console in the terminal's place, a system at a time -- and back to the shuttle, nothing to carry.
-    // (Not down a cave: the station there is a survey station on a stand, with data on it.)
+    // A facility's, half the time, is to get its systems running
     if (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Facility && KindFor(site.seed, site.submerged) == Kind::Activate && plan.cave < 0)
     {
         plan.kind = Kind::Activate;
         plan.downloadSeconds = Random((static_cast<uint64_t>(seed) << 20) ^ 0xAC71ull).Range(22.0f, 34.0f);
     }
-    // (Only a data terminal is secured: a console's switches are its own.)
+    // Only a data terminal is secured
     if (plan.AtConsole())
     {
         plan.code = 0;
         plan.clue = glm::vec3(0.0f);
         plan.clueYaw = 0.0f;
     }
-    // Its feed cut too, about four times in ten where the power is out (on a draw of its own): its feeder cabinet outside, against its
-    // wall beside one of its doors (not a vehicle bay's, nor one a covered way joins), its front away from the building, where a
-    // building's supply comes in. (Not on the sea's floor: its supply comes down to it under the sea, and a cabinet stood out on the
-    // sand made no sense; nor stood out in the open a few metres off -- you, 2026-11-24; FIX 737.)
+    // Its feed cut too, about four times in ten where the power is out
     if (plan.powerOut && plan.cave < 0 && !site.buildings[static_cast<size_t>(plan.building)].HasMoonPool())
     {
         Random feed((static_cast<uint64_t>(seed) << 20) ^ 0xFEEDull);
@@ -826,17 +781,16 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
             const glm::vec3 along{-out.z, 0.0f, out.x};
             plan.feedCut = true;
             const float side = feed.Chance(0.5f) ? 1.0f : -1.0f;
-            // Against the wall, a little to one side of the door -- and of the airlock built out round it, where it has one.
+            // Against the wall, a little to one side of the door
             const glm::vec3 wall = (inside + FacilityMap::ToWorld(fed, fed.ground, cell + outward)) * 0.5f;
             const bool locked = fed.outside.airlocks && !(door.roomy && !door.bay);
-            // (Clear of the wall's own thickness and its cladding, out from the cells' line.)
+            // Clear of the wall's own thickness and its cladding
             plan.cabinet = wall + out * (MissionSpec::kCabinetSize.z * 0.5f + 0.8f) +
                            along * ((locked ? FacilitySpec::kAirlockWidth * 0.5f + FacilitySpec::kAirlockWall + 1.1f : 1.9f) * side);
             plan.cabinetYaw = std::atan2(-out.x, -out.z);
         }
     }
-    // Its supply faulted, about a terminal or a console in three (on a draw of its own): a fuse blown in the supply box on the wall
-    // over its bench, beside it. (Not down a cave: a survey station's stand has no wall.)
+    // Its supply faulted, about a terminal or a console in three
     if (plan.cave < 0)
     {
         Random fault((static_cast<uint64_t>(seed) << 20) ^ 0xF05Eull);
@@ -850,8 +804,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
             plan.fuseBoxYaw = bench.yaw;
         }
     }
-    // The board, where the power is out (on a draw of its own): two to four of its breakers found tripped, and about half the time
-    // one of those on a circuit with a fault -- which takes the main switch out again until it is found and left off.
+    // The board, where the power is out
     if (plan.powerOut)
     {
         Random board((static_cast<uint64_t>(seed) << 20) ^ 0xB0A2Dull);
@@ -881,31 +834,29 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
 
 namespace MissionRules
 {
-
 MissionState Start(const MissionPlan& plan)
 {
     MissionState state;
-    // (Only looking round: from the start, it is getting back to the shuttle with what was found -- and the shuttle may go whenever.)
+    // Only looking round
     state.stage = plan.kind == MissionPlan::Kind::Explore ? MissionState::Stage::Carry
                   : plan.Valid()                          ? MissionState::Stage::Find
                                                           : MissionState::Stage::None;
     state.powered = !plan.powerOut;
-    // The board as it is found: with the power out, its main switch gone and some of its breakers with it.
+    // The board as it is found
     state.boardMain = state.powered;
     state.boardOn = state.powered ? MissionSpec::kBoardAll : static_cast<uint8_t>(MissionSpec::kBoardAll & ~plan.boardTripped);
     state.unlocked = !plan.Secured();
     state.supplied = !plan.Faulted();
     state.fed = !plan.feedCut;
-    // A plant's valves as they are found.
+    // A plant's valves as they are found
     state.valves = plan.valvesFound;
-    // A rack's drive: good, unless it is the damaged one.
+    // A rack's drive
     state.rack = plan.data == MissionPlan::Data::Damaged ? 0 : MissionState::kRackBoard;
-    // A survey's markers, all in their crate to begin with.
     if (plan.kind == MissionPlan::Kind::Survey)
     {
         state.markers = static_cast<uint8_t>(std::min<size_t>(plan.markers.size(), MissionSpec::kMaxMarkers));
     }
-    // A dead transmitter, to be brought back: found off, its power and its sender both.
+    // A dead transmitter, to be brought back
     if (plan.kind == MissionPlan::Kind::Revive)
     {
         state.device = static_cast<uint8_t>(MissionState::kSenderOff | MissionState::kPowerOff);
@@ -952,7 +903,7 @@ Worked WorkBox(MissionState& state, const MissionPlan& plan, int control, bool t
     {
         return Worked::Nothing;
     }
-    // Whether that has given the terminal its supply back.
+    // Whether that has given the terminal its supply back
     const auto settled = [&]
     {
         state.supplied = state.boxIsolator && state.boxFuses == MissionSpec::kFusesAll && state.boxSpared;
@@ -979,11 +930,11 @@ Worked WorkBox(MissionState& state, const MissionPlan& plan, int control, bool t
     }
     const int fuse = control - kBoxFuse;
     const uint8_t bit = static_cast<uint8_t>(1u << fuse);
-    // A holder opened, or shut again -- on the spare, where the blown fuse was. Live, either draws an arc.
+    // A holder opened, or shut again
     if ((state.boxFuses & bit) != 0)
     {
         state.boxFuses = static_cast<uint8_t>(state.boxFuses & ~bit);
-        // (No arc from the blown one: nothing flows through it.)
+        // No arc from the blown one
         return state.boxIsolator && (fuse != plan.blownFuse || state.boxSpared) ? Worked::Tripped : Worked::Switched;
     }
     state.boxFuses = static_cast<uint8_t>(state.boxFuses | bit);
@@ -1051,15 +1002,14 @@ bool MarkerPackable(const MissionState& state, int marker)
 
 glm::vec2 LegWay(int leg)
 {
-    // The first leg towards whoever faces it (its -z), the other two a third of a turn either side of it, back and out -- each in sight
-    // beside the stake from in front (you, 2026-11-23: the back leg was hidden behind it, hard to adjust).
+    // The first leg towards whoever faces it (its -z)
     const float angle = glm::pi<float>() + static_cast<float>(leg) * glm::two_pi<float>() / static_cast<float>(MissionSpec::kMarkerLegs);
     return {std::sin(angle), std::cos(angle)};
 }
 
 glm::vec2 MarkerLean(const MissionState::Marker& marker)
 {
-    // A leg bearing more than the others (longer, or on higher ground) pushes the head away from it.
+    // A leg bearing more than the others pushes the head away from it
     float mean = 0.0f;
     for (int leg = 0; leg < MissionSpec::kMarkerLegs; ++leg)
     {
@@ -1086,7 +1036,7 @@ Worked PlantMarker(MissionState& state, const MissionPlan& plan, int marker, uin
     {
         return Worked::Nothing;
     }
-    // Pushed into the ground, its legs folded along it, off -- and its reading where it had got to, if it had been up before.
+    // Pushed into the ground, its legs folded along it, off
     one.setup = MissionState::kPlanted;
     one.legs = 0;
     one.ground = ground;
@@ -1108,7 +1058,7 @@ Worked WorkMarker(MissionState& state, const MissionPlan& plan, int marker, int 
     const bool fallen = (one.setup & MissionState::kFallen) != 0u;
     if (control == kMarkerStake)
     {
-        // Knocked over: stood back up, pushed in again where it stood -- not quite as it was, so it wants levelling again.
+        // Knocked over
         if (fallen)
         {
             one.setup = static_cast<uint8_t>(one.setup & ~MissionState::kFallen);
@@ -1159,7 +1109,7 @@ Worked WorkRack(MissionState& state, const MissionPlan& plan, int control, bool 
     switch (control)
     {
     case kRackCover:
-        // (Not shut on the copy unit's cable.)
+        // Not shut on the copy unit's cable
         if (has(MissionState::kRackUnit) || has(MissionState::kRackSled))
         {
             return Worked::Nothing;
@@ -1171,7 +1121,7 @@ Worked WorkRack(MissionState& state, const MissionPlan& plan, int control, bool 
         {
             return Worked::Nothing;
         }
-        // Damaged: drawn out to its board, or pushed back; good: pulled, the drive out in the hand.
+        // Damaged: drawn out to its board, or pushed back
         if (!has(MissionState::kRackBoard))
         {
             set(MissionState::kRackSled, !has(MissionState::kRackSled));
@@ -1259,7 +1209,7 @@ Worked WorkBeacon(MissionState& state, const MissionPlan& plan, int control, boo
         worked = Worked::Opened;
         break;
     case kBeaconBearing:
-        if (next <= 1) // (its dish not on yet)
+        if (next <= 1) // Its dish not on yet
         {
             return Worked::Nothing;
         }
@@ -1275,7 +1225,7 @@ Worked WorkBeacon(MissionState& state, const MissionPlan& plan, int control, boo
         worked = Worked::Switched;
         break;
     case kBeaconSwitch:
-        if (next < MissionSpec::kBeaconParts) // (no cell in it)
+        if (next < MissionSpec::kBeaconParts) // No cell in it
         {
             return Worked::Nothing;
         }
@@ -1284,7 +1234,7 @@ Worked WorkBeacon(MissionState& state, const MissionPlan& plan, int control, boo
         break;
     default: return Worked::Nothing;
     }
-    // On and aimed: it is working, and that is the work done.
+    // On and aimed
     if ((state.beacon & MissionState::kBeaconOn) != 0u && NextBeaconPart(state) >= MissionSpec::kBeaconParts && BeaconAimed(state, plan))
     {
         state.stage = MissionState::Stage::Carry;
@@ -1302,7 +1252,7 @@ Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bo
     }
     const int sites = std::min(static_cast<int>(plan.markers.size()), MissionSpec::kSampleSites);
     const unsigned all = (1u << sites) - 1u;
-    // Set up on an outcrop not yet cored, carried there.
+    // Set up on an outcrop not yet cored, carried there
     if (control >= kSampleSet && control < kSampleSet + MissionSpec::kSampleSites)
     {
         const int site = control - kSampleSet;
@@ -1317,7 +1267,7 @@ Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bo
         state.bound = false;
         return Worked::Opened;
     }
-    // Its cores into the cold case aboard.
+    // Its cores into the cold case aboard
     if (control == kColdCase)
     {
         if (!carrying || LooseCores(state) == 0u)
@@ -1342,7 +1292,7 @@ Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bo
     switch (control)
     {
     case kDrillMotor:
-        // (Bound, it will not start until the bit has cooled and come free.)
+        // Bound, it will not start until the bit has cooled and come free
         if (state.bound)
         {
             return Worked::Nothing;
@@ -1373,7 +1323,7 @@ Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bo
         state.depth = 0;
         return Worked::Opened;
     case kDrillPack:
-        // (Its motor off first. A hole left part drilled is not gone back to: the next is started fresh.)
+        // Its motor off first
         if (state.motor)
         {
             return Worked::Nothing;
@@ -1436,12 +1386,12 @@ Worked WorkPlant(MissionState& state, const MissionPlan& plan, int control, bool
         {
             return Worked::Nothing;
         }
-        // A station's scrubber: its spent cartridge out first, by hand; then the fresh one in.
+        // A station's scrubber
         if (plan.kind == MissionPlan::Kind::Restore && (state.plant & MissionState::kSpentOut) == 0u)
         {
             if (carrying)
             {
-                return Worked::Nothing; // (the slot still full)
+                return Worked::Nothing; // The slot still full
             }
             state.plant = static_cast<uint8_t>(state.plant | MissionState::kSpentOut);
             return Worked::Opened;
@@ -1466,7 +1416,7 @@ Worked WorkPlant(MissionState& state, const MissionPlan& plan, int control, bool
     {
         state.valves = static_cast<uint8_t>(state.valves ^ (1u << (control - kValve)));
         worked = Worked::Switched;
-        // Turned while the plant comes up: the lot trips, to be started again.
+        // Turned while the plant comes up
         if (state.stage == MissionState::Stage::Downloading)
         {
             state.device = MissionState::kConsoleTripped;
@@ -1491,7 +1441,7 @@ bool KnockMarker(MissionState& state, int marker)
     {
         return false;
     }
-    // (Its legs folded under it as it went over: kicked out again once it is stood up.)
+    // Its legs folded under it as it went over
     one.setup = static_cast<uint8_t>((one.setup | MissionState::kFallen) & ~(MissionState::kLegOut * 7u));
     return true;
 }
@@ -1513,7 +1463,7 @@ bool CanRestorePower(const MissionState& state)
 
 bool StartDownload(MissionState& state)
 {
-    // (A secured terminal not until its code has been entered.)
+    // A secured terminal not until its code has been entered
     if (!state.unlocked)
     {
         return false;
@@ -1557,7 +1507,7 @@ Worked WorkBoard(MissionState& state, const MissionPlan& plan, int control)
         }
         else if ((state.boardOn & fault) != 0)
         {
-            worked = Worked::Tripped; // (onto a fault: it will not stay on)
+            worked = Worked::Tripped; // Onto a fault
         }
         else
         {
@@ -1570,7 +1520,7 @@ Worked WorkBoard(MissionState& state, const MissionPlan& plan, int control)
         state.boardOn = static_cast<uint8_t>(state.boardOn ^ bit);
         if (state.boardMain && (state.boardOn & bit & fault) != 0)
         {
-            state.boardMain = false; // (the fault switched in under power: the main switch goes)
+            state.boardMain = false; // The fault switched in under power
             worked = Worked::Tripped;
         }
     }
@@ -1604,7 +1554,7 @@ Worked WorkCabinet(MissionState& state, const MissionPlan& plan, int control)
     }
     if (control == kCabinetMain)
     {
-        // (Into the cut cable with the standby on the bus: it trips.)
+        // Into the cut cable with the standby on the bus
         if (!state.feedMain && state.changeover == 2)
         {
             return Worked::Tripped;
@@ -1624,7 +1574,7 @@ Worked WorkCabinet(MissionState& state, const MissionPlan& plan, int control)
         }
         if (next == 2 && state.feedMain)
         {
-            state.changeover = 1; // (thrown back to off)
+            state.changeover = 1; // Thrown back to off
             state.changeoverBack = false;
             return Worked::Tripped;
         }
@@ -1635,7 +1585,7 @@ Worked WorkCabinet(MissionState& state, const MissionPlan& plan, int control)
     {
         return Worked::Switched;
     }
-    // Fed: and with the board already set, the power is back.
+    // Fed: and with the board already set, the power is back
     const uint8_t fault = plan.boardFault >= 0 ? static_cast<uint8_t>(1u << plan.boardFault) : uint8_t{0};
     if (state.boardMain && static_cast<uint8_t>(state.boardOn | fault) == MissionSpec::kBoardAll)
     {
@@ -1651,8 +1601,7 @@ bool BreakerLive(const MissionState& state, int breaker)
 
 int BreakerOf(const MissionPlan& plan, size_t circuit)
 {
-    // The lamps come through the sound breakers only -- the faulted one feeds something else, so a building is not left dark by
-    // the one breaker it has to leave off -- from a different one a seed, so they are not always the board's first few.
+    // The lamps come through the sound breakers only
     int sound[MissionSpec::kBoardBreakers] = {};
     int count = 0;
     for (int b = 0; b < MissionSpec::kBoardBreakers; ++b)
@@ -1679,11 +1628,10 @@ Worked WorkConsole(MissionState& state, const MissionPlan& plan, int system)
     }
     const uint8_t systems = static_cast<uint8_t>(state.device & ((1u << kConsoleSystems) - 1u));
     const uint8_t bit = static_cast<uint8_t>(1u << system);
-    const uint8_t before = static_cast<uint8_t>(bit - 1u); // (those before it, all on)
+    const uint8_t before = static_cast<uint8_t>(bit - 1u); // Those before it, all on
     const float held = static_cast<float>(system) / static_cast<float>(kConsoleSystems);
     if ((systems & bit) != 0)
     {
-        // Off: it and those after it stop, and the pressure falls back to what the ones before it hold.
         state.device = static_cast<uint8_t>(systems & before);
         state.progress = std::min(state.progress, held);
         if (state.device == 0)
@@ -1695,7 +1643,7 @@ Worked WorkConsole(MissionState& state, const MissionPlan& plan, int system)
     }
     if (systems != before || state.progress < held - 1e-4f)
     {
-        // Out of its turn, or before the one before it is up to pressure: the lot trips.
+        // Out of its turn, or before the one before it is up to pressure
         state.device = MissionState::kConsoleTripped;
         state.progress = 0.0f;
         state.stage = MissionState::Stage::Find;
@@ -1713,8 +1661,7 @@ Worked WorkTransmitter(MissionState& state, const MissionPlan& plan, int control
     {
         return Worked::Nothing;
     }
-    // Brought back on the air: its lid open, its power on, and then -- powered -- its sender, and it is sending again. (The sender
-    // with no power under it does nothing.)
+    // Brought back on the air
     if (plan.kind == MissionPlan::Kind::Revive)
     {
         if (control == kCaseLid)
@@ -1733,7 +1680,7 @@ Worked WorkTransmitter(MissionState& state, const MissionPlan& plan, int control
         if (control == kCasePower)
         {
             state.device = static_cast<uint8_t>(state.device ^ MissionState::kPowerOff);
-            // (Power pulled from under it: its sender drops out with it.)
+            // Power pulled from under it
             if ((state.device & MissionState::kPowerOff) != 0)
             {
                 state.device = static_cast<uint8_t>(state.device | MissionState::kSenderOff);
@@ -1773,7 +1720,7 @@ Worked WorkTransmitter(MissionState& state, const MissionPlan& plan, int control
     }
     if ((state.device & MissionState::kSenderOff) == 0)
     {
-        return Worked::Tripped; // (the power pulled from under it while it sends)
+        return Worked::Tripped; // The power pulled from under it while it sends
     }
     state.device = static_cast<uint8_t>(state.device | MissionState::kPowerOff);
     state.readings = 1;
@@ -1795,8 +1742,7 @@ Ticked Tick(MissionState& state, const MissionPlan& plan, float dt, bool attende
 {
     Ticked ticked;
     state.attended = attended && state.stage == MissionState::Stage::Downloading;
-    // A survey's readings: each working marker's taken while enough are working at once (`attended`: they are); then back to the
-    // shuttle once all are. (`progress`: how far they have all got.)
+    // A survey's readings
     if (plan.kind == MissionPlan::Kind::Survey)
     {
         if (state.stage == MissionState::Stage::Find && state.markers > 0)
@@ -1829,7 +1775,6 @@ Ticked Tick(MissionState& state, const MissionPlan& plan, float dt, bool attende
     }
     else if (!plan.AtTransmitter() && state.stage == MissionState::Stage::Downloading && state.attended && state.powered && state.supplied)
     {
-        // (A station's restart goes only as far as what is switched on at its console allows, and waits there.)
         const float cap = plan.AtConsole() ? ConsoleCap(state) : 1.0f;
         state.progress = std::max(state.progress, std::min(state.progress + dt / std::max(plan.downloadSeconds, 1.0f), cap));
         if (state.progress >= 1.0f)

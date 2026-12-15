@@ -20,7 +20,6 @@ namespace pred
 {
 namespace
 {
-
 JPH::Vec3 ToJolt(const glm::vec3& v)
 {
     return JPH::Vec3(v.x, v.y, v.z);
@@ -42,14 +41,10 @@ glm::vec3 FromJoltR(JPH::RVec3Arg v)
                      static_cast<float>(v.GetZ()));
 }
 
-// Builds a capsule whose bottom sits at the origin, so the character's position is its feet rather
-// than its middle. Everything downstream (eye height, ground checks, spawn points) is easier to
-// reason about in those terms.
+// Builds a capsule whose bottom sits at the origin
 JPH::RefConst<JPH::Shape> MakeStandingShape(float height, float radius)
 {
-    // A capsule is a cylinder capped by two hemispheres, so its total height can never be less than
-    // twice its radius. Prone is shorter than a standing radius is wide, so the radius is what has
-    // to give; keeping a sliver of cylinder leaves a valid shape instead of a degenerate one.
+    // A capsule is a cylinder capped by two hemispheres
     constexpr float kMinCylinderHalfHeight = 0.01f;
     const float safeHeight = std::max(height, 4.0f * kMinCylinderHalfHeight);
     const float maxRadius = safeHeight * 0.5f - kMinCylinderHalfHeight;
@@ -62,8 +57,7 @@ JPH::RefConst<JPH::Shape> MakeStandingShape(float height, float radius)
                        radius, clampedRadius, safeHeight);
     }
 
-    // Built through settings rather than constructed directly: the settings path reports invalid
-    // dimensions as an error we can handle, where the direct constructor asserts.
+    // Built through settings
     JPH::CapsuleShapeSettings capsuleSettings(halfCylinder, clampedRadius);
     capsuleSettings.SetEmbedded();
     const JPH::ShapeSettings::ShapeResult capsuleResult = capsuleSettings.Create();
@@ -74,7 +68,7 @@ JPH::RefConst<JPH::Shape> MakeStandingShape(float height, float radius)
         return {};
     }
 
-    // Offset so the shape's base sits at the origin, making the character's position its feet.
+    // Offset so the shape's base sits at the origin
     JPH::RotatedTranslatedShapeSettings offsetSettings(JPH::Vec3(0.0f, safeHeight * 0.5f, 0.0f),
                                                        JPH::Quat::sIdentity(), capsuleResult.Get());
     offsetSettings.SetEmbedded();
@@ -138,8 +132,7 @@ bool CharacterController::Create(PhysicsWorld& world, const Settings& settings,
     characterSettings.mCharacterPadding = settings.padding;
     characterSettings.mPenetrationRecoverySpeed = settings.penetrationRecoverySpeed;
     characterSettings.mPredictiveContactDistance = settings.predictiveContactDistance;
-    // Contacts below this plane can hold the character up. Restricting it to the bottom of the
-    // capsule stops the character treating a wall brushed by its side as walkable ground.
+    // Contacts below this plane can hold the character up
     characterSettings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -settings.radius);
 
     impl.character = new JPH::CharacterVirtual(&characterSettings, ToJoltR(footPosition),
@@ -177,8 +170,6 @@ void CharacterController::Update(float deltaSeconds, const glm::vec3& gravity)
     }
 
     JPH::CharacterVirtual::ExtendedUpdateSettings updateSettings;
-    // Searching downwards keeps the character glued to the floor when walking down slopes and
-    // stairs instead of launching off every edge.
     updateSettings.mStickToFloorStepDown = JPH::Vec3(0.0f, -impl.settings.stickToFloorDistance, 0.0f);
     updateSettings.mWalkStairsStepUp = JPH::Vec3(0.0f, impl.settings.stepHeight, 0.0f);
 
@@ -264,20 +255,6 @@ bool CharacterController::TryResize(float height, float radius)
     }
 
     const JPH::ObjectLayer movingLayer = PhysicsLayers::kMoving;
-    // A zero penetration allowance means the resize is rejected outright if the new shape would
-    // overlap anything, which is exactly the "cannot stand up under this ceiling" test.
-    //
-    // Only when growing, though. A shape that is smaller in every dimension fits wherever the
-    // current one does, so there is nothing to test and testing anyway is actively wrong: a
-    // character resting on the floor is touching it, and whether that contact reports a
-    // penetration of exactly zero or of a millionth of a metre depends on the capsule's
-    // dimensions. Crouching therefore worked at some heights and was silently refused at others,
-    // with nothing to distinguish them but rounding. FLT_MAX tells Jolt to skip the check.
-    // And growing gets a couple of millimetres rather than nothing, for the same reason. The floor
-    // the character is already standing on is in the way of every shape it could possibly take, so
-    // a hard zero there means standing up is refused whenever that contact happens to round the
-    // wrong way. Two millimetres is far below anything a player could stand under and far above
-    // what a resting contact reports, so a ceiling still blocks and a floor no longer does.
     constexpr float kRestingContact = 0.002f;
     const bool shrinking = height <= impl.height + 1e-4f && radius <= impl.radius + 1e-4f;
     const float allowance = shrinking ? FLT_MAX : kRestingContact;

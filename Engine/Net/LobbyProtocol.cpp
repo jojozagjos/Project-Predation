@@ -10,9 +10,7 @@ namespace pred
 {
 namespace
 {
-
-// 'PLBY'. Different from the game's own and from the network beacon's, so a datagram that reaches
-// the wrong one is dropped rather than half understood.
+// 'PLBY'
 constexpr uint32_t kLobbyMagic = 0x50424C59u;
 constexpr int kAlphabetBits = 5;
 constexpr size_t kProbeBytes = 9;
@@ -50,7 +48,7 @@ uint32_t GetU32(const uint8_t* at)
            (static_cast<uint32_t>(at[2]) << 16) | (static_cast<uint32_t>(at[3]) << 24);
 }
 
-// STUN is big-endian, unlike everything else of ours.
+// STUN is big-endian, unlike everything else of ours
 void PutBig16(std::vector<uint8_t>& out, uint16_t value)
 {
     out.push_back(static_cast<uint8_t>(value >> 8));
@@ -77,8 +75,6 @@ uint32_t GetBig32(const uint8_t* at)
 
 bool EncodeLobbyCode(const std::string& text, uint32_t& out)
 {
-    // Whatever somebody pasted, with the spacing and dashes people add to codes taken back out.
-    // "k7x-2qm" and "K7X2QM" are the same code.
     std::string cleaned;
     for (const char c : text)
     {
@@ -88,7 +84,7 @@ bool EncodeLobbyCode(const std::string& text, uint32_t& out)
         }
         else if (c != ' ' && c != '-' && c != '\t' && c != '\r' && c != '\n')
         {
-            return false; // a dot or a colon: an address, not a code
+            return false; // a dot or a colon
         }
     }
     if (static_cast<int>(cleaned.size()) != kLobbyCodeLength)
@@ -213,7 +209,7 @@ LobbyRejection RejectionFromText(const std::string& error)
     return LobbyRejection::Malformed;
 }
 
-// --- Probes ------------------------------------------------------------------------------------
+// Probes
 
 std::vector<uint8_t> EncodeLobby(const LobbyPacket& packet)
 {
@@ -245,7 +241,7 @@ bool DecodeLobby(const uint8_t* data, size_t bytes, LobbyPacket& out)
     return true;
 }
 
-// --- STUN --------------------------------------------------------------------------------------
+// STUN
 
 std::vector<uint8_t> EncodeStunRequest(const StunTransaction& transaction)
 {
@@ -260,8 +256,6 @@ std::vector<uint8_t> EncodeStunRequest(const StunTransaction& transaction)
 
 bool IsStunDatagram(const uint8_t* data, size_t bytes)
 {
-    // The top two bits of every STUN message are zero and the cookie is always in the same place,
-    // which is how STUN is told apart from anything else arriving on the same socket.
     return data != nullptr && bytes >= 20 && bytes <= 1024 && (data[0] & 0xC0u) == 0 && GetBig32(data + 4) == kStunCookie;
 }
 
@@ -288,8 +282,7 @@ bool DecodeStunResponse(const uint8_t* data, size_t bytes, const StunTransaction
     {
         return false;
     }
-    // Attributes, each four-byte aligned. XOR-MAPPED-ADDRESS is what every modern server sends; plain
-    // MAPPED-ADDRESS is the old spelling of the same answer, kept for servers that still use it.
+    // Attributes, each four-byte aligned
     LobbyEndpoint plain;
     for (size_t at = 20; at + 4 <= 20 + length;)
     {

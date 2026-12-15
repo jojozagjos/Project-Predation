@@ -1,10 +1,4 @@
-// The creature's tactics: where to hide, where to lie in wait, and how to come at shooting.
-//
-// Part of CreatureBrain, in a file of its own because the brain is long enough already and this is one
-// subject with an edge: every function here is a question about places -- which of them is cover, which
-// is on the way somebody has to go, which is out of sight of somewhere -- answered from the navigation
-// mesh and the line-of-sight and shelter questions the game answers. None of it is a list of places a
-// map names. A doorway, a crawlspace or a corner added to a level is used without being told about.
+// The creature's tactics
 
 #include "Game/Creature/CreatureBrain.h"
 #include "Game/Creature/CreatureTuning.h"
@@ -22,10 +16,7 @@ namespace pred
 {
 namespace
 {
-
-// Across the floor, whatever the difference in height of a block or a crouch -- but not between storeys:
-// somebody on the floor above, straight overhead, is a flight of stairs away and not here, and taking them
-// for here is what kept a creature standing under where it wanted to be.
+// Across the floor, whatever the difference in height of a block or a crouch
 float Horizontal(const glm::vec3& a, const glm::vec3& b)
 {
     const glm::vec3 d = b - a;
@@ -41,7 +32,7 @@ glm::vec3 Flat(const glm::vec3& v)
     return length > 1e-4f ? flat / length : glm::vec3(0.0f);
 }
 
-// How close the straight line from `from` to `to` passes `past`, on the floor.
+// How close the straight line from `from` to `to` passes `past`, on the floor
 float Passes(const glm::vec3& from, const glm::vec3& to, const glm::vec3& past)
 {
     const glm::vec2 a{from.x, from.z};
@@ -68,8 +59,7 @@ float CreatureBrain::ShelterOf(const CreatureSenses& senses, const glm::vec3& po
 
 glm::vec3 CreatureBrain::WayToward(const CreatureSenses& senses, const glm::vec3& from, const glm::vec3& to) const
 {
-    // The first turn of the way there that is a few steps off: the doorway, the corner, the end of the
-    // corridor -- where somebody coming from there will appear.
+    // The first turn of the way there that is a few steps off
     if (senses.nav == nullptr)
     {
         return to;
@@ -100,8 +90,7 @@ bool CreatureBrain::TightCover(const CreatureSenses& senses, const glm::vec3& po
     {
         return false;
     }
-    // Within a couple of strides of it, towards them: a wall it is behind, rather than a corner forty
-    // metres off that happens to be in the way.
+    // Within a couple of strides of it, towards them
     return !senses.clearLine(body, body + toward / distance * std::min(2.5f, distance - 0.5f));
 }
 
@@ -146,8 +135,6 @@ bool CreatureBrain::PlanAmbush(const CreatureSenses& senses, const Track& track,
     }
     const glm::vec3 them = track.visible && player != nullptr ? player->feet : track.lastKnown;
 
-    // In a crawlspace it cannot get into: beside whichever mouth they are nearest, or heading for, out
-    // of the line of the tunnel so that looking out of it they do not see it waiting.
     if (player != nullptr && OutOfItsReach(senses, *player))
     {
         const glm::vec3 heading = Flat(track.lastVelocity);
@@ -168,7 +155,7 @@ bool CreatureBrain::PlanAmbush(const CreatureSenses& senses, const Track& track,
             {
                 continue;
             }
-            // Beside the opening: square to the way the tunnel runs, which is roughly from them to it.
+            // Beside the opening
             const glm::vec3 along = Flat(mouth - them);
             const glm::vec3 side{-along.z, 0.0f, along.x};
             for (const float s : {1.0f, -1.0f})
@@ -213,7 +200,7 @@ bool CreatureBrain::PlanDoorAmbushNear(const CreatureSenses& senses, const glm::
     {
         const glm::vec3 middle = (door.a + door.b) * 0.5f;
         const float away = Horizontal(middle, them);
-        // A locked door is not a way out of anywhere; one far from them is not one they are about to use.
+        // A locked door is not a way out of anywhere
         if (door.locked || away > 16.0f)
         {
             continue;
@@ -224,21 +211,18 @@ bool CreatureBrain::PlanDoorAmbushNear(const CreatureSenses& senses, const glm::
         const float theirSide = glm::dot(them - middle, across);
         if (std::abs(theirSide) < 0.6f)
         {
-            continue; // standing in the doorway: that is not an ambush, that is a meeting
+            continue; // standing in the doorway
         }
         const float sign = theirSide > 0.0f ? 1.0f : -1.0f;
         for (const float s : {1.0f, -1.0f})
         {
-            // On the far side from them, flat against the wall beside the frame, where somebody coming
-            // through sees it only once they are through.
+            // On the far side from them, flat against the wall beside the frame
             glm::vec3 spot;
             const glm::vec3 wanted = middle - across * sign * 0.75f + along * s * (half + 0.6f);
             if (!senses.nav->NearestPoint(wanted, 0.8f, spot, senses.tall) || Horizontal(spot, wanted) > 0.7f)
             {
                 continue;
             }
-            // Not somewhere it would have to walk past them to get to: on their side of the door, the way
-            // there is through the doorway, and not when they are standing by it.
             const bool theirSideToo = glm::dot(senses.position - middle, across) * theirSide > 0.0f;
             if (theirSideToo && Passes(senses.position, middle, them) < 3.0f)
             {
@@ -249,7 +233,7 @@ bool CreatureBrain::PlanDoorAmbushNear(const CreatureSenses& senses, const glm::
             float score = hidden ? 1.0f : 0.15f;
             score *= 1.0f - 0.3f * away / 16.0f;
             score *= 0.8f + 0.2f * ShelterOf(senses, spot);
-            // Near enough to get to before they move on.
+            // Near enough to get to before they move on
             score *= 1.0f - std::min(Horizontal(senses.position, spot) / 60.0f, 0.4f);
             if (score > best)
             {
@@ -283,18 +267,16 @@ bool CreatureBrain::PickFlankPoint(const CreatureSenses& senses, const glm::vec3
         {
             continue;
         }
-        // On their floor: round to them is not the floor below them.
+        // On their floor
         const float distance = Horizontal(candidate, source);
         if (distance < 6.0f || distance > 14.0f || std::abs(candidate.y - source.y) > 1.5f)
         {
             continue;
         }
-        // Whoever fired should not see it arrive.
+        // Whoever fired should not see it arrive
         const bool hidden = !senses.clearLine || !senses.clearLine(source + glm::vec3(0.0f, 1.5f, 0.0f),
                                                                    candidate + glm::vec3(0.0f, m_traits.bodyMiddle, 0.0f));
         float score = hidden ? 1.0f : 0.12f;
-        // Off to the side of the way straight in, which is the way they are looking if they are looking
-        // for it: square to it is best, straight along it worst.
         if (glm::length(direct) > 0.5f)
         {
             const float along = glm::dot(direct, Flat(candidate - source));
@@ -302,14 +284,13 @@ bool CreatureBrain::PickFlankPoint(const CreatureSenses& senses, const glm::vec3
         }
         score *= 0.4f + 0.6f * ShelterOf(senses, candidate);
         score *= 1.0f - std::min(Horizontal(candidate, senses.position) / 50.0f, 0.6f);
-        // And not reached by walking up to them first.
+        // Not reached by walking up to them first
         const float passes = Passes(senses.position, candidate, source);
         if (passes < 5.0f)
         {
             score *= 0.1f + 0.9f * passes / 5.0f;
         }
-        // And near them by walking, not only as the crow flies: a floor above them, or the far side of a
-        // wall with the way round it through a stairwell, is not round to them at all.
+        // Near them by walking
         if (score > best)
         {
             std::vector<glm::vec3> corners;
@@ -384,9 +365,7 @@ bool CreatureBrain::PickHidingSpot(const CreatureSenses& senses, const glm::vec3
             continue;
         }
         float score = SeenFrom(senses, candidate) ? 0.05f : 1.0f;
-        // Up against something -- a wall, a corner, a crate -- not out in the middle of a floor, which is
-        // only somewhere nobody happens to be looking from yet. A corner best, and tucked in behind a wall
-        // between it and them better still.
+        // Up against something
         const float shelter = ShelterOf(senses, candidate);
         score *= 0.05f + 0.95f * shelter * shelter;
         if (TightCover(senses, candidate, awayFrom))
@@ -438,16 +417,13 @@ void CreatureBrain::ActAmbush(const CreatureSenses& senses, float dt)
             m_goal = (m_ambush.kind == AmbushKind::Crawlspace ? "going round to where " : "getting ahead of ") + who;
             m_intent.move = true;
             m_intent.destination = m_ambush.point;
-            // Quickly while it is still far from where they are, and quietly as it gets close.
             const bool close = Horizontal(senses.position, m_ambush.watch) < 10.0f;
             m_intent.speed = seen || !close ? m_traits.runSpeed * 0.8f : m_traits.walkSpeed * 1.3f;
             m_intent.crouch = close ? 0.6f : 0.0f;
             return;
         }
     }
-    // Found out where it waits (you, 2026-11-22: I could stare at it waiting by a door and nothing happened): somebody right on top of
-    // it, it springs at; somebody looking straight at it from near by, the wait is over -- the bold go for them, the rest slip away
-    // (as a stalker caught at it does).
+    // Found out where it waits
     for (const Track& other : m_tracks)
     {
         const SensedPlayer* player = FindPlayer(senses, other.id);
@@ -481,13 +457,12 @@ void CreatureBrain::ActAmbush(const CreatureSenses& senses, float dt)
             return;
         }
     }
-    // Waiting: low, still, facing the way they will come, its head on the doorway or the opening.
+    // Waiting: low, still, facing the way they will come
     m_goal = (m_ambush.kind == AmbushKind::Crawlspace ? "waiting at the crawlspace for " : "waiting by the door for ") + who;
     m_intent.crouch = 1.0f;
     m_intent.face = true;
     m_intent.facePoint = m_ambush.watch;
-    // Not frozen on the doorway the whole time: now and then it turns a way to one side, low, and looks about, and back -- so whoever
-    // comes up on it from the side is seen (as it was, it never saw anybody it was not facing).
+    // Not frozen on the doorway the whole time
     if (now >= m_nextGlanceAt)
     {
         m_glanceSide = m_random.Unit() < 0.5f ? -1.0f : 1.0f;
@@ -502,13 +477,13 @@ void CreatureBrain::ActAmbush(const CreatureSenses& senses, float dt)
     }
     m_intent.look = true;
     m_intent.lookAt = m_intent.facePoint + glm::vec3(0.0f, 0.8f, 0.0f);
-    // One that climbs waits overhead, where nobody looks.
+    // One that climbs waits overhead, where nobody looks
     if (m_traits.climbs && senses.ceilingAt)
     {
         const float ceiling = senses.ceilingAt(senses.position);
         m_intent.climb = ceiling > 2.2f && ceiling < 4.8f;
     }
-    // Longer for a patient one, and never for ever.
+    // Longer for a patient one, and never for ever
     const float patience = Tuning().ambushPatience + Tuning().ambushPatienceRange * m_traits.patience;
     const bool movedOn = track != nullptr && !track->visible && track->confidence > 0.3f &&
                          Horizontal(track->lastKnown, m_ambush.watch) > 26.0f;
@@ -534,8 +509,7 @@ int CreatureBrain::VoiceFor(const CreatureSenses& senses, int target) const
                std::find(senses.voices.begin(), senses.voices.end(), player) != senses.voices.end();
     };
     const SensedPlayer* them = FindPlayer(senses, target);
-    // A friend of theirs, best of all one who is not beside them: a voice from over there that they
-    // know is somewhere else is a reason to go and look.
+    // A friend of theirs, best of all one who is not beside them
     int best = -1;
     float furthest = -1.0f;
     for (const SensedPlayer& player : senses.players)
@@ -555,7 +529,7 @@ int CreatureBrain::VoiceFor(const CreatureSenses& senses, int target) const
     {
         return best;
     }
-    // Alone, or only ever heard them: their own voice, out of the dark.
+    // Alone, or only ever heard them
     return usable(target) ? target : -1;
 }
 
@@ -580,7 +554,7 @@ bool CreatureBrain::PickLureSpot(const CreatureSenses& senses, const glm::vec3& 
         {
             continue;
         }
-        // Heard, not seen: round a corner from them, against something, in the dark.
+        // Heard, not seen
         float score = SeenFrom(senses, candidate) ? 0.05f : 1.0f;
         score *= 0.3f + 0.7f * ShelterOf(senses, candidate);
         if (TightCover(senses, candidate, them))
@@ -648,7 +622,7 @@ void CreatureBrain::ActLure(const CreatureSenses& senses, float dt)
         m_intent.crouch = close ? 0.8f : 0.2f;
         return;
     }
-    // There: low, still, facing the way they will come, and every so often, a voice they know.
+    // There: low, still, facing the way they will come, and every so often
     m_goal = "calling " + track->name + " in a voice they know";
     m_intent.crouch = 1.0f;
     m_intent.face = true;
@@ -665,7 +639,7 @@ void CreatureBrain::ActLure(const CreatureSenses& senses, float dt)
         m_nextMimicAt = now + m_random.Range(6.0f, 13.0f);
         Log(now, "speaks in " + (m_lureVoice == m_target ? track->name + "'s own voice" : std::string("a friend's voice")));
     }
-    // Four times, and a while to see whether anybody comes. Then it gives it up for now.
+    // Four times, and a while to see whether anybody comes
     if (m_lureSpoken >= 4 && now >= m_nextMimicAt + 6.0f)
     {
         Switch(Behavior::Stalk, m_target, "nobody came", now);
@@ -682,7 +656,7 @@ void CreatureBrain::ActFlank(const CreatureSenses& senses, float dt)
         return;
     }
     const glm::vec3 source = m_interest.position;
-    // The shooting has moved: where it is going round to was chosen for somewhere else.
+    // The shooting has moved
     if (m_flankStage > 0 && Horizontal(source, m_flankSource) > 7.0f)
     {
         m_flankStage = 0;
@@ -727,7 +701,7 @@ void CreatureBrain::ActFlank(const CreatureSenses& senses, float dt)
     {
         m_goal = "listening, out of sight of the " + m_interest.what;
         m_intent.crouch = 0.85f;
-        // More shooting: whoever it is is still at it. It waits for it to stop -- up to a point.
+        // More shooting
         if (m_interest.time > m_flankHeard + 0.1f)
         {
             m_flankHeard = m_interest.time;
@@ -737,9 +711,6 @@ void CreatureBrain::ActFlank(const CreatureSenses& senses, float dt)
         {
             break;
         }
-        // Then in. (It used to hand over here, for the patient sort, to waiting by the way out -- but with
-        // nobody known to wait for, that was given up the moment after it was chosen, and it wandered off
-        // having never looked. The patient sort listens longer before it goes, instead: see stage 1.)
         m_flankStage = 3;
         Log(now, "goes in");
         break;
@@ -764,7 +735,7 @@ void CreatureBrain::ActFlank(const CreatureSenses& senses, float dt)
     {
         m_goal = "looking around where the shooting was";
         m_intent.look = false;
-        // The same look round as anywhere else it arrives, swung either side of the way it came in.
+        // The same look round as anywhere else it arrives
         if (!m_lookBaseSet)
         {
             m_lookBase = glm::length(senses.forward) > 1e-4f ? senses.forward : glm::vec3(0.0f, 0.0f, -1.0f);

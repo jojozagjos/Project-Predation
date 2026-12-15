@@ -15,11 +15,7 @@ namespace pred
 {
 namespace
 {
-
-// How fast a voice's channel gains are allowed to change, per frame of output, when a source moves
-// or the listener turns. A gain that jumps from one buffer to the next is a click, and a click is
-// the single most audible fault a mixer has. At 48 kHz this crosses the whole range in about eight
-// milliseconds, which is faster than anything anybody can hear moving and slow enough to be silent.
+// How fast a voice's channel gains are allowed to change, per frame of output
 constexpr float kGainStep = 1.0f / 384.0f;
 
 void SDLCALL FeedStream(void* userdata, SDL_AudioStream* stream, int additional, int /*total*/)
@@ -30,18 +26,14 @@ void SDLCALL FeedStream(void* userdata, SDL_AudioStream* stream, int additional,
         return;
     }
 
-    // Asked for bytes, thought about in frames. Interleaved stereo floats, so one frame is eight
-    // bytes; a request that is not a whole number of them is rounded down rather than trusted.
+    // Asked for bytes, thought about in frames
     constexpr int kBytesPerFrame = static_cast<int>(sizeof(float)) * 2;
     int framesWanted = additional / kBytesPerFrame;
-    // And a little over, kept queued: the least the device asks for leaves nothing in hand, and a slow moment in the mix
-    // on a slower machine was then a moment the speaker had nothing to play -- a crackle.
+    // A little over, kept queued
     const int queuedFrames = SDL_GetAudioStreamQueued(stream) / kBytesPerFrame;
     const int aheadFrames = engine->SampleRate() * 30 / 1000;
     framesWanted = std::max(framesWanted, aheadFrames - queuedFrames);
 
-    // In blocks, so a device asking for a quarter of a second at a time does not put a quarter of a
-    // second of buffer on the stack.
     constexpr int kBlockFrames = 512;
     float block[kBlockFrames * 2];
     while (framesWanted > 0)
@@ -70,8 +62,7 @@ bool AudioEngine::Init(const Settings& settings)
 
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
     {
-        // No sound card, no driver, or a machine with audio switched off. The game is playable
-        // without it, so this is said once and then forgotten about.
+        // No sound card, no driver, or a machine with audio switched off
         PRED_LOG_WARN(Engine, "No audio: {}", SDL_GetError());
         return false;
     }
@@ -89,7 +80,6 @@ bool AudioEngine::Init(const Settings& settings)
         return false;
     }
 
-    // Opened paused, which is the one thing about this API that catches everybody.
     SDL_ResumeAudioStreamDevice(m_stream);
     PRED_LOG_INFO(Engine, "Audio open: {} Hz stereo, up to {} voices", m_settings.sampleRate,
                   m_settings.maxVoices);
@@ -100,7 +90,6 @@ void AudioEngine::Shutdown()
 {
     if (m_stream != nullptr)
     {
-        // Destroying the stream stops the callback, so nothing is mixing by the time the voices go.
         SDL_DestroyAudioStream(m_stream);
         m_stream = nullptr;
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
@@ -168,7 +157,6 @@ void AudioEngine::SetVoiceOcclusion(VoiceId id, float occlusion)
 void AudioEngine::SetRoom(const Room& room)
 {
     std::lock_guard lock(m_mutex);
-    // (Eased towards, so one value not a number stayed for ever, the reverb with it: kept out -- FIX 820.)
     if (!std::isfinite(room.size) || !std::isfinite(room.damping) || !std::isfinite(room.wet))
     {
         return;
@@ -192,7 +180,7 @@ void AudioEngine::SetVacuum(float amount)
 
 void AudioEngine::BuildReverb()
 {
-    // The classic Freeverb lengths, which were tuned at 44.1 kHz, scaled to the rate the mix runs at.
+    // The classic Freeverb lengths, which were tuned at 44.1 kHz
     static const int kComb[8] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
     static const int kAllPass[4] = {556, 441, 341, 225};
     constexpr int kSpread = 23;
@@ -263,9 +251,7 @@ VoiceId AudioEngine::Play(const PlayDesc& desc)
     std::lock_guard lock(m_mutex);
     if (desc.stream != kInvalidStream)
     {
-        // A stream is allowed to be empty: that is the ordinary state of one at the moment somebody
-        // starts talking, and refusing it here would mean the first syllable is the one that opens
-        // the voice and therefore the one that is lost.
+        // A stream is allowed to be empty
         if (FindStream(desc.stream) == nullptr)
         {
             return kInvalidVoice;
@@ -278,9 +264,7 @@ VoiceId AudioEngine::Play(const PlayDesc& desc)
 
     if (static_cast<int>(m_voices.size()) >= m_settings.maxVoices)
     {
-        // Everything is busy. The quietest thing sounding gives way, which for a full mix is
-        // whatever is furthest off: a footstep across the map losing to a gunshot beside you is the
-        // right way round, and dropping the oldest instead would take the gunshot.
+        // Everything is busy
         auto quietest = m_voices.end();
         float worst = std::numeric_limits<float>::max();
         for (auto it = m_voices.begin(); it != m_voices.end(); ++it)
@@ -310,7 +294,6 @@ VoiceId AudioEngine::Play(const PlayDesc& desc)
     }
     voice.sound = desc.sound;
     voice.stream = desc.stream;
-    // (Played from where it cannot be -- not a number -- it is played where the listener is, never into the mix as that: FIX 820.)
     const bool placed = std::isfinite(desc.position.x) && std::isfinite(desc.position.y) && std::isfinite(desc.position.z);
     voice.position = placed ? desc.position : m_listenerPosition;
     voice.positioned = desc.positioned;
@@ -371,8 +354,6 @@ void AudioEngine::PushStream(StreamId stream, const float* samples, size_t count
     {
         return;
     }
-    // (A sample that is not a number, or wildly out of range, from somebody's microphone or its decoding, kept out: one of them in
-    // the mix stayed in the reverb's lines for good -- every sound gone for the rest of the game: you, 2026-11-30; FIX 820.)
     const size_t from = target->pending.size();
     target->pending.insert(target->pending.end(), samples, samples + count);
     for (size_t i = from; i < target->pending.size(); ++i)
@@ -381,12 +362,7 @@ void AudioEngine::PushStream(StreamId stream, const float* samples, size_t count
         sample = std::isfinite(sample) ? std::clamp(sample, -4.0f, 4.0f) : 0.0f;
     }
 
-    // Past the cap, the oldest go.
-    //
-    // The alternative is to let the queue grow, and what that sounds like is somebody talking to you
-    // from further and further in the past: a listener whose machine stalled for a second is then a
-    // second behind the conversation for the rest of it and has no way to catch up. Dropping audio
-    // is audible and being permanently late is worse.
+    // Past the cap, the oldest go
     const auto cap = static_cast<size_t>(kMaxQueuedSeconds * static_cast<float>(target->sampleRate));
     if (target->pending.size() > cap)
     {
@@ -412,8 +388,7 @@ void AudioEngine::CloseStream(StreamId stream)
     {
         return;
     }
-    // Marked rather than removed. Whatever has already arrived is still played out, and the voice
-    // reading it ends when it reaches the end rather than being cut off mid-word.
+    // Marked rather than removed
     target->open = false;
 }
 
@@ -424,8 +399,6 @@ void AudioEngine::Stop(VoiceId voice)
                                     [&](const Voice& candidate) { return candidate.id == voice; });
     if (found != m_voices.end())
     {
-        // Marked rather than removed, so the mixer can take its gain down over a few hundred frames.
-        // Cutting a sounding voice at a buffer boundary is a click.
         found->stopping = true;
         found->loop = false;
     }
@@ -469,7 +442,6 @@ void AudioEngine::SetListener(const glm::vec3& position, const glm::vec3& forwar
                              const glm::vec3& up)
 {
     std::lock_guard lock(m_mutex);
-    // (Not where it cannot be -- a position that is not a number, from a camera between maps: kept where it was.)
     if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) || !std::isfinite(forward.x) ||
         !std::isfinite(forward.y) || !std::isfinite(forward.z))
     {
@@ -480,8 +452,6 @@ void AudioEngine::SetListener(const glm::vec3& position, const glm::vec3& forwar
     m_listenerForward = length > 1e-5f ? forward / length : glm::vec3(0.0f, 0.0f, -1.0f);
     const glm::vec3 right = glm::cross(m_listenerForward, up);
     const float rightLength = glm::length(right);
-    // Looking straight up or down, forward and up line up and the cross product collapses. Keeping
-    // the last good answer is right: which way your ears face has not changed.
     if (rightLength > 1e-4f)
     {
         m_listenerRight = right / rightLength;
@@ -500,7 +470,7 @@ void AudioEngine::SetWorldHeld(bool held)
     for (Voice& voice : m_voices)
     {
         voice.frozen = held && !voice.helmet;
-        // (Faded back in from nothing when let go, not stepped in: a click otherwise.)
+        // Faded back in from nothing when let go
         voice.mixedLeft = -1.0f;
         voice.mixedRight = -1.0f;
     }
@@ -560,9 +530,7 @@ void AudioEngine::MixLocked(float* out, int frames)
     for (size_t index = 0; index < m_voices.size();)
     {
         Voice& voice = m_voices[index];
-        // Either a finished buffer or one that is still arriving. The difference is only where the
-        // samples come from and what running out of them means: a sound that ends is over, a stream
-        // that runs dry is waiting.
+        // Either a finished buffer or one that is still arriving
         Stream* stream = voice.stream != kInvalidStream ? FindStream(voice.stream) : nullptr;
         const SoundData* sound = stream == nullptr ? &m_sounds[voice.sound] : nullptr;
         if (stream == nullptr && sound == nullptr)
@@ -570,7 +538,7 @@ void AudioEngine::MixLocked(float* out, int frames)
             m_voices.erase(m_voices.begin() + static_cast<ptrdiff_t>(index));
             continue;
         }
-        // (Held still: nothing of it heard, and where it has got to kept.)
+        // Held still
         if (voice.frozen)
         {
             ++index;
@@ -580,13 +548,7 @@ void AudioEngine::MixLocked(float* out, int frames)
         const double rate = static_cast<double>(sourceRate) /
                             static_cast<double>(m_settings.sampleRate) * voice.pitch;
 
-        // Where this voice sits, as two channel gains.
-        //
-        // Volume falls off between the near and far distances rather than by an inverse square.
-        // Inverse square is what sound actually does and it is the wrong thing here: it is either
-        // deafening at two metres or inaudible at twenty, and a game needs the same footstep to be
-        // audible across a room and not overwhelming beside you. Two distances and a straight line
-        // between them is a thing a person can tune by walking away from a sound.
+        // Where this voice sits, as two channel gains
         float left = voice.gain * (m_muted ? 0.0f : m_masterGain);
         float right = left;
         if (voice.positioned)
@@ -599,41 +561,26 @@ void AudioEngine::MixLocked(float* out, int frames)
                     : std::max(1.0f - (distance - voice.nearDistance) /
                                           (voice.farDistance - voice.nearDistance),
                                0.0f);
-            // Which ear. The sideways part of the direction to the source, with the pan pulled in
-            // as the source gets close: something a hand's width away is not in one ear only, it is
-            // all around you, and panning it hard is the most obvious way a mix sounds wrong.
+            // Which ear
             const float sideways =
                 distance > 1e-4f ? glm::dot(toSource / distance, m_listenerRight) : 0.0f;
             const float closeness = std::min(distance / std::max(voice.nearDistance, 0.01f), 1.0f);
-            // (Under water hardly placed at all: sound comes through it four times as fast, too fast for the ears to tell the way.)
+            // Under water hardly placed at all
             const float pan = sideways * closeness * 0.85f * (1.0f - 0.7f * m_submergedMixed);
-            // Constant power, so a sound crossing in front of you does not dip in the middle: the
-            // two channels together hold the same energy at every angle, which is what the ear
-            // hears rather than the amplitude in either one.
-            //
-            // And no louder than one at the extremes. Scaling this up so that a hard-panned sound
-            // reaches full amplitude in its own channel is the obvious mistake and makes every
-            // sound beside the listener clip on its own, before anything else is mixed in.
             const float angle = (pan + 1.0f) * 0.25f * 3.14159265f;
-            // (In vacuum, only from close by: through the ground and the suit, a few metres at most.)
             const float carried = voice.helmet ? 1.0f : 1.0f - m_vacuumMixed * glm::smoothstep(2.0f, 7.0f, distance);
             left *= std::cos(angle) * falloff * carried;
             right *= std::sin(angle) * falloff * carried;
         }
-        // Behind something: quieter, and dull -- the top taken off by a one-pole low-pass whose corner
-        // falls from the top of hearing to about seven hundred hertz as the way is blocked. Eased, so a
-        // source walking behind a pillar is heard to go behind it.
+        // Behind something
         if (voice.occlusionMixed < 0.0f)
         {
             voice.occlusionMixed = voice.occlusion;
         }
         voice.occlusionMixed += (voice.occlusion - voice.occlusionMixed) *
                                 (1.0f - std::exp(-static_cast<float>(frames) / (0.08f * static_cast<float>(m_settings.sampleRate))));
-        // (And under water or in vacuum, everything in the world dull, and quieter, whatever is in the way; not what is heard
-        // in the helmet.)
+        // Under water or in vacuum, everything in the world dull, and quieter
         const float world = voice.helmet ? 0.0f : 1.0f;
-        // (Past one, through the earth -- a cave or a basement heard from out on the ground, or the other way: far less of it, and only
-        // its lowest -- FIX 779: heard as if through a wall, it carried up through the ground far too well.)
         const float buried = voice.positioned ? std::clamp(voice.occlusionMixed - 1.0f, 0.0f, 1.0f) : 0.0f;
         const float muffle = std::max({voice.positioned ? std::min(voice.occlusionMixed, 1.0f) : 0.0f, world * m_submergedMixed * 0.96f, world * m_vacuumMixed * 0.95f});
         const float corner = 18000.0f * std::pow(700.0f / 18000.0f, muffle) * (1.0f - 0.75f * buried);
@@ -641,12 +588,12 @@ void AudioEngine::MixLocked(float* out, int frames)
         const float through = 1.0f - world * (1.0f - (1.0f - 0.3f * m_submergedMixed) * (1.0f - 0.35f * m_vacuumMixed));
         left *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
         right *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
-        // What goes to the room: as loud as the sound is where it is, not panned -- the room is all round.
+        // What goes to the room
         float send = voice.gain * (m_muted ? 0.0f : m_masterGain) * voice.reverbSend;
         if (voice.positioned)
         {
             const float distance = glm::length(voice.position - m_listenerPosition);
-            // Further off, more of what is heard of it is the room.
+            // Further off, more of what is heard of it is the room
             const float falloff = distance <= voice.nearDistance
                                       ? 1.0f
                                       : std::max(1.0f - (distance - voice.nearDistance) / (voice.farDistance - voice.nearDistance), 0.0f);
@@ -659,8 +606,6 @@ void AudioEngine::MixLocked(float* out, int frames)
             send = 0.0f;
         }
 
-        // Started where it is meant to be rather than swept up from silence, or every sound would
-        // begin with a fade nobody asked for.
         if (voice.mixedLeft < 0.0f)
         {
             voice.mixedLeft = left;
@@ -675,16 +620,13 @@ void AudioEngine::MixLocked(float* out, int frames)
             float value = 0.0f;
             if (stream != nullptr)
             {
-                // The cursor counts samples since the stream opened, not samples into the buffer,
-                // because the buffer keeps having its front thrown away as it is consumed.
+                // The cursor counts samples since the stream opened
                 const uint64_t arrived = stream->consumed + stream->pending.size();
                 const double position = voice.cursor - static_cast<double>(stream->consumed);
                 const double ahead = static_cast<double>(arrived) - voice.cursor;
                 if (voice.cursor + 1.0 >= static_cast<double>(arrived))
                 {
-                    // Run dry. A closed stream that has really is over; an open one waits for a little in hand
-                    // again, and the cursor stays where it is: a hole in the network is a gap in the sound and not
-                    // a reason to start reading the next words early.
+                    // Run dry
                     if (!stream->open)
                     {
                         finished = true;
@@ -699,7 +641,6 @@ void AudioEngine::MixLocked(float* out, int frames)
                 }
                 if (voice.buffering)
                 {
-                    // Waiting: what was playing fades away over a few milliseconds rather than stopping dead.
                     voice.held *= 0.995f;
                     value = voice.held;
                 }
@@ -725,9 +666,7 @@ void AudioEngine::MixLocked(float* out, int frames)
                     voice.cursor = std::fmod(voice.cursor, length);
                 }
 
-                // Linear interpolation between the two nearest samples. At a pitch of one this is
-                // exact and costs nothing; away from one it is what stops a resampled sound
-                // sounding gritty.
+                // Linear interpolation between the two nearest samples
                 const auto whole = static_cast<size_t>(voice.cursor);
                 const float fraction = static_cast<float>(voice.cursor - static_cast<double>(whole));
                 const float a = sound->samples[whole];
@@ -742,7 +681,7 @@ void AudioEngine::MixLocked(float* out, int frames)
 
             if (!voice.primed)
             {
-                voice.lowpass = value; // from its first sample, not swept up from silence
+                voice.lowpass = value;
                 voice.primed = true;
             }
             voice.lowpass = value + (voice.lowpass - value) * smooth;
@@ -756,9 +695,7 @@ void AudioEngine::MixLocked(float* out, int frames)
             }
         }
 
-        // Everything this voice has read can go. The front of the queue is thrown away rather than
-        // kept, because a conversation that ran for an hour would otherwise be an hour of audio
-        // held in memory. One voice reads one stream, which is what makes this safe to do here.
+        // Everything this voice has read can go
         if (stream != nullptr && voice.cursor > static_cast<double>(stream->consumed))
         {
             const auto used = static_cast<size_t>(voice.cursor - static_cast<double>(stream->consumed));
@@ -771,8 +708,6 @@ void AudioEngine::MixLocked(float* out, int frames)
             }
         }
 
-        // A stopping voice goes when it has faded out, which the gain step above guarantees within
-        // a few hundred frames.
         if (voice.stopping && voice.mixedLeft <= 0.0f && voice.mixedRight <= 0.0f)
         {
             finished = true;
@@ -788,21 +723,7 @@ void AudioEngine::MixLocked(float* out, int frames)
         }
     }
 
-    // And nothing leaves here outside what a speaker can take -- by turning the whole mix down for a
-    // moment, not by bending the waveform.
-    //
-    // This used to be a soft clipper: every sample over 0.7 run through a curve. That keeps a sample
-    // under one, and it is distortion -- a waveform bent at the top is harmonics that were never in the
-    // sound -- starting three decibels below full scale, where a gunshot, or two sounds on top of the
-    // ambience, spend most of their time. It was heard as everything sounding compressed and wrong.
-    //
-    // Now: some headroom, so ordinary scenes never get near the top, and a limiter above it. Any frame
-    // that would pass the ceiling pulls the gain down to exactly what fits, at once; the gain then
-    // recovers over about a tenth of a second. A loud moment gets a little quieter, briefly, and
-    // nothing is ever reshaped.
-    // Nothing that is not a number goes on (FIX 820): one such sample in the mix -- a voice at a position that is not a number, a
-    // microphone's bad frame -- went round the reverb's lines for ever, and every sound in the game was gone until it was restarted.
-    // Found, that block is silence, and the reverb and the limiter start again clean.
+    // Nothing leaves here outside what a speaker can take
     {
         bool bad = !std::isfinite(m_limiterGain);
         for (int i = 0; i < frames * 2 && !bad; ++i)
@@ -836,7 +757,7 @@ void AudioEngine::MixLocked(float* out, int frames)
             ++m_stats.recovered;
         }
     }
-    // The room, from everything that was sent to it.
+    // The room, from everything that was sent to it
     ProcessReverb(m_send.data(), out, frames);
 
     constexpr float kCeiling = 0.97f;
@@ -857,7 +778,6 @@ void AudioEngine::MixLocked(float* out, int frames)
         left *= m_limiterGain;
         right *= m_limiterGain;
     }
-    // (And once more on the way out, the room's reverb and the limiter in it: FIX 820.)
     for (int i = 0; i < frames * 2; ++i)
     {
         if (!std::isfinite(out[i]))

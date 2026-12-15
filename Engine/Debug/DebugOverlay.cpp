@@ -12,14 +12,11 @@
 
 namespace pred
 {
-
 void DebugOverlay::Draw(const Info& info)
 {
 #if PRED_DEV_TOOLS
     ImGui::SetNextWindowPos(ImVec2(8.0f, 8.0f), ImGuiCond_Always);
 #else
-    // Top right in the public build, where a frame counter usually is: the top left is where the
-    // voice meter goes in a multiplayer game, and the two drew through each other.
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 8.0f, 8.0f),
                             ImGuiCond_Always, ImVec2(1.0f, 0.0f));
@@ -40,11 +37,7 @@ void DebugOverlay::Draw(const Info& info)
 
 #if !PRED_DEV_TOOLS
     (void)renderer;
-    // The public build shows what a player can act on and nothing else: how fast the game is
-    // running, and a graph that makes a stutter visible as a spike. Draw calls, memory, physics
-    // bodies and the debug toggles are questions only somebody working on the game can answer, and
-    // shown to a player they read as a wall of numbers with something wrong in it somewhere. The
-    // game adds the connection underneath when there is one.
+    // The public build shows what a player can act on and nothing else
     if (stats != nullptr)
     {
         ImGui::Text("%.0f FPS   %.1f ms", stats->Fps(), stats->AverageFrameMs());
@@ -61,7 +54,7 @@ void DebugOverlay::Draw(const Info& info)
             ImGui::SameLine();
             ImGui::TextDisabled(" CPU %.1f  GPU %.1f", stats->CpuFrameMs(), renderer->GpuFrameMs());
         }
-        // (On the same line: any taller, it lay over the game's own top left.)
+        // On the same line
         ImGui::SameLine();
         ImGui::PlotLines("##FrameHistory", stats->History().data(), static_cast<int>(stats->History().size()),
                          stats->HistoryOffset(), nullptr, 0.0f, 33.3f, ImVec2(150.0f, ImGui::GetTextLineHeight()));
@@ -86,7 +79,7 @@ void DebugOverlay::DrawDetails() const
             ImGui::Text("Graphics card %.2f ms   renderer %.2f ms", renderer->GpuFrameMs(), renderer->BgfxCpuFrameMs());
         }
         ImGui::SeparatorText("Where the processor's goes");
-        // (Each a bar against the whole frame, in the order they are done: sorted by how long, they would jump about.)
+        // Each a bar against the whole frame, in the order they are done
         for (const FrameStats::Timing& timing : stats->SmoothedTimings())
         {
             char text[64];

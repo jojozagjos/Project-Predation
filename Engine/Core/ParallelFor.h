@@ -7,11 +7,7 @@
 
 namespace pred
 {
-
-// Runs `work(begin, end)` over [0, count) split across the machine's cores, and returns when all of it
-// is done. For loops whose iterations share nothing but what they read -- sampling a shape on a grid,
-// painting every vertex of a mesh -- and are long enough to be worth a thread each: below `grain`
-// iterations a piece, it simply runs on the caller.
+// Runs `work(begin, end)` over [0, count split across the machine's cores
 template <typename Work>
 void ParallelFor(size_t count, Work&& work, size_t grain = 256)
 {

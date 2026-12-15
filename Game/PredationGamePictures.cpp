@@ -1,6 +1,4 @@
-// What the screens show turning (ScreenModel): for each upgrade what it really is -- the suit with the pieces that tier adds lit, the
-// crew's own ship with its engines or its sensors lit, the room's kit, the tool itself -- and for each ship at a yard, each module and
-// each thing in the stores, that thing. Made from the game's own models the first time it is looked at, and kept.
+// What the screens show turning (ScreenModel)
 
 #include "Game/PredationGame.h"
 
@@ -20,22 +18,20 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// What an upgrade adds, and what it goes on (the screens' amber and a quiet steel).
+// What an upgrade adds, and what it goes on
 constexpr glm::vec3 kLit{1.0f, 0.42f, 0.06f};
 constexpr glm::vec3 kLitBefore{0.5f, 0.26f, 0.09f}; // what its earlier tiers have already put there
 constexpr glm::vec3 kRest{0.1f, 0.145f, 0.18f};
 
-// A thing in its own colours, its darks lifted to read on a dark screen.
+// A thing in its own colours, its darks lifted to read on a dark screen
 glm::vec3 Shown(const glm::vec3& colour)
 {
     return glm::clamp(colour * 0.8f + 0.018f, 0.0f, 1.0f);
 }
 
-// How light what the suit is made of is beside the rest of it, so its parts still read in the one quiet colour.
+// How light what the suit is made of is beside the rest of it
 float SuitShade(const std::string& role)
 {
     if (role == "SuitCloth") return 1.25f;
@@ -46,8 +42,7 @@ float SuitShade(const std::string& role)
     return 1.0f;
 }
 
-// The suit as issued with everything of `key`'s tiers up to `tier` on it, the newest lit. Looked for by tier where that adds nothing you
-// can see.
+// The suit as issued with everything of `key`'s tiers up to `tier` on it, the newest lit
 void SuitPicture(ScreenModel& into, const std::string& key, int tier)
 {
     const SuitAsset* suit = SharedSuitAsset();
@@ -59,7 +54,7 @@ void SuitPicture(ScreenModel& into, const std::string& key, int tier)
     {
         if (part.atlas == 3)
         {
-            return false; // (the work clothes)
+            return false; // The work clothes
         }
         const int have = part.upgrade == key ? tier : 0;
         return part.upgrade.empty() || (have >= part.tierMin && have <= part.tierMax);
@@ -93,7 +88,7 @@ void SuitPicture(ScreenModel& into, const std::string& key, int tier)
     }
 }
 
-// The belt of the issued suit, lit, on the rest of it: what the webbing puts more on.
+// The belt of the issued suit, lit, on the rest of it
 void BeltPicture(ScreenModel& into)
 {
     const SuitAsset* suit = SharedSuitAsset();
@@ -135,17 +130,16 @@ void BeltPicture(ScreenModel& into)
     }
 }
 
-// Whether a model's part is only there for the game to stand on or light by.
 bool Unseen(const std::string& name)
 {
     return name.find("solid_") != std::string::npos || name.find("lettering") != std::string::npos || name.find("fx_rack_light") != std::string::npos;
 }
 
-// A ship's outside with this look on it, in her own colours; or (`lights` given) all of it quiet but what it picks out.
+// A ship's outside with this look on it, in her own colours
 template <typename Lights>
 void HullPicture(ScreenModel& into, const ShipKind& kind, const ShipHullLook& look, bool own, const Lights& lights)
 {
-    // (`own`: the crew's own paints on her, as they are when she is drawn -- ScreenModel::SetPaints.)
+    // `own`: the crew's own paints on her, as they are when she is drawn
     const std::shared_ptr<const ModelAsset> hull = Vehicles::Load(kind.hullModel);
     if (hull == nullptr)
     {
@@ -169,8 +163,7 @@ void HullPicture(ScreenModel& into, const ShipKind& kind, const ShipHullLook& lo
     }
 }
 
-// A module's room kit, as the later ships have it in a slot: its crates, its bench, its bed.
-// (`low` and `high`: only what stands between these along the room.)
+// A module's room kit, as the later ships have it in a slot
 void RoomPicture(ScreenModel& into, const std::string& module, float low = -1000.0f, float high = 1000.0f)
 {
     const std::shared_ptr<const ModelAsset> rooms = Vehicles::Load("lantern_interior");
@@ -178,7 +171,7 @@ void RoomPicture(ScreenModel& into, const std::string& module, float low = -1000
     {
         return;
     }
-    into.Face({-1.0f, 0.0f, 0.0f}); // (it stands along the starboard wall)
+    into.Face({-1.0f, 0.0f, 0.0f}); // It stands along the starboard wall
     const std::string prefix = "slot1_" + module + "_";
     for (const ModelPart& part : rooms->parts)
     {
@@ -205,16 +198,16 @@ void RoomPicture(ScreenModel& into, const std::string& module, float low = -1000
 
 const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
 {
-    // ("upgrade:<key>:<tier it would be>", "good:<armoury's key>", "ship:<kind>", "module:<key>", "suit:<part>:<kind>".)
+    // "upgrade:<key>:<tier it would be>", "good:<armoury's key>"
     std::string name = what;
     if (name.rfind("upgrade:", 0) == 0)
     {
-        name += ":" + std::string(ShipMap::Kind().id); // (the crew's own ship's, where it is one of hers)
+        name += ":" + std::string(ShipMap::Kind().id);
     }
     const ShipHullLook paint = m_ship.Look();
     if (what == "slots")
     {
-        // (As she is: her refits on her, and what is in each slot.)
+        // As she is: her refits on her, and what is in each slot
         name += ":" + std::string(ShipMap::Kind().id) + std::to_string(paint.drive) + std::to_string(paint.sensors);
         for (const std::string& module : paint.modules)
         {
@@ -239,8 +232,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
                     model->Add(part.mesh, place * part.transform, Shown(part.material.baseColor));
                     continue;
                 }
-                // A device: its case in its own colour and its screen lit (its picture is the corner of it the case is painted from, and
-                // the rest -- ScreenCanvas::PaintCase).
+                // A device: its case in its own colour and its screen lit
                 MeshData mesh = part.mesh;
                 for (MeshVertex& vertex : mesh.vertices)
                 {
@@ -277,7 +269,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     }
     if (sort == "good" && key.rfind("ammo:", 0) == 0)
     {
-        // A box of rounds, open, its rounds standing in it.
+        // A box of rounds, open, its rounds standing in it
         const bool rifle = key == "ammo:carbine";
         const glm::vec3 tin{0.13f, 0.15f, 0.08f};
         const glm::vec3 brass{0.75f, 0.5f, 0.18f};
@@ -311,7 +303,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     }
     else if (sort == "slots")
     {
-        // Lying across the picture, her bow to the right, seen from high over her side: what is in her slots lit on her.
+        // Lying across the picture, her bow to the right
         model->Still(-1.2f, 0.95f);
         model->Make([kind = &ShipMap::Kind(), paint](ScreenModel& into)
                     { HullPicture(into, *kind, paint, false, [](const std::string& part) { return part.rfind("slot", 0) == 0 && part.find("_empty_") == std::string::npos; }); });
@@ -327,7 +319,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     }
     else if (key == "lamp" || key == "plating" || key == "insulation" || key == "seals")
     {
-        SharedSuitAsset(); // (read here if it has not been: not from another thread)
+        SharedSuitAsset(); // Read here if it has not been
         model->Make([key, tier](ScreenModel& into) { SuitPicture(into, key == "lamp" ? "lamp_head" : key, tier); });
     }
     else if (key == "webbing")
@@ -343,7 +335,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
         const std::string added = (drive ? "drive" : "sensors") + std::to_string(tier) + "_";
         if (drive)
         {
-            model->Face({0.0f, 0.0f, 1.0f}); // (her stern)
+            model->Face({0.0f, 0.0f, 1.0f}); // Her stern
         }
         model->Make([kind = &ShipMap::Kind(), look, drive, added](ScreenModel& into)
                     {
@@ -352,7 +344,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
                     { return hull != nullptr && std::any_of(hull->parts.begin(), hull->parts.end(), [&](const ModelPart& part) { return part.name.rfind(prefix, 0) == 0; }); };
                     if (!drive && !has("sensors"))
                     {
-                        // (Hers are inside: the sensor room's racks and scopes.)
+                        // Hers are inside
                         RoomPicture(into, "sensors");
                     }
                     else
@@ -369,7 +361,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     }
     else if (key == "hold" || key == "medbay" || key == "fabricator")
     {
-        // (The fabricator itself, of the workshop's kit: at the end of the room by the bench.)
+        // The fabricator itself, of the workshop's kit
         model->Make([key](ScreenModel& into)
                     { RoomPicture(into, key == "hold" ? "cargo" : key == "fabricator" ? "workshop" : "medbay", -1000.0f, key == "fabricator" ? -5.3f : 1000.0f); });
     }

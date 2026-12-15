@@ -3,11 +3,7 @@ $input v_texcoord0
 #include <bgfx_shader.sh>
 #include "planet/planet_surface.sh"
 
-// A planet's face worked out once, into two maps of its whole surface (longitude across, from the pole down), for
-// fs_planet to read instead of working it out again for every pixel every frame (PlanetRenderer::Body). The first holds
-// its colour under the cloud (square-rooted, for the dark end's sake) and how much of it is open water; the second how
-// its ground tips the light (the bumped normal against the sphere's, in the same two directions across it fs_planet
-// uses), and its cloud as it stands with no drift -- the drift is a turn, so fs_planet turns where it reads.
+// A planet's face worked out once, into two maps of its whole surface
 uniform vec4 u_planetA; // ground colour A, sea's share
 uniform vec4 u_planetB; // ground colour B, ice
 uniform vec4 u_planetC; // sea colour, cloud

@@ -3,7 +3,7 @@ $output v_depth, v_texcoord0
 
 #include <bgfx_shader.sh>
 
-// As vs_shadow, and the texture's coordinates passed on, for what is cut out by its texture (fs_shadow_cut).
+// As vs_shadow, and the texture's coordinates passed on
 void main()
 {
 	vec4 worldPosition = mul(u_model[0], vec4(a_position, 1.0));

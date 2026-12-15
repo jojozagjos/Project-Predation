@@ -10,13 +10,10 @@
 
 namespace pred
 {
-
 namespace Foliage
 {
-
 namespace
 {
-
 constexpr int kSize = 1024;
 constexpr int kCell = 512;
 constexpr float kPi = 3.14159265f;
@@ -54,7 +51,7 @@ struct Canvas
         p[2] = static_cast<uint8_t>(std::clamp(colour.b, 0.0f, 1.0f) * 255.0f);
         p[3] = 255;
     }
-    // A line `r` pixels either side of it, from a to b.
+    // A line `r` pixels either side of it, from a to b
     void Line(glm::vec2 a, glm::vec2 b, float r0, float r1, const glm::vec3& colour)
     {
         const int lx = static_cast<int>(std::floor(std::min(a.x, b.x) - std::max(r0, r1) - 1.0f));
@@ -77,8 +74,7 @@ struct Canvas
             }
         }
     }
-    // A leaf from `base`, `length` long along `angle` (radians, 0 up the picture), `width` across at its widest, pointed at
-    // both ends; lighter on one side of its midrib than the other, the midrib darker.
+    // A leaf from `base`, `length` long along `angle`
     void Leaf(glm::vec2 base, float angle, float length, float width, const glm::vec3& colour)
     {
         const glm::vec2 along{std::sin(angle), -std::cos(angle)};
@@ -114,7 +110,6 @@ struct Canvas
 
 void BroadSpray(Canvas& canvas, Random& random, int leaves, float size)
 {
-    // Twigs from the foot of the cell up and out, leaves along them and at their ends.
     const glm::vec3 twig{0.36f, 0.3f, 0.24f};
     const glm::vec2 foot{256.0f, 505.0f};
     const int twigs = 5;
@@ -135,7 +130,7 @@ void BroadSpray(Canvas& canvas, Random& random, int leaves, float size)
         const glm::vec2 way = glm::normalize(span.second - span.first);
         const float along = std::atan2(way.x, -way.y);
         const float angle = along + (random.Unit() < 0.5f ? -1.0f : 1.0f) * random.Range(0.4f, 1.2f);
-        // Greens a little apart: younger leaves yellower and lighter, older darker.
+        // Greens a little apart
         const float age = random.Unit();
         const glm::vec3 colour = glm::mix(glm::vec3(0.86f, 0.92f, 0.7f), glm::vec3(0.66f, 0.76f, 0.6f), age) * random.Range(0.85f, 1.05f);
         canvas.Leaf(at, angle, size * random.Range(0.8f, 1.2f), size * random.Range(0.38f, 0.5f), colour);
@@ -144,7 +139,7 @@ void BroadSpray(Canvas& canvas, Random& random, int leaves, float size)
 
 void NeedleBranch(Canvas& canvas, Random& random)
 {
-    // A stem up the middle, twigs off it, needles off everything.
+    // A stem up the middle, twigs off it, needles off everything
     const glm::vec3 stem{0.4f, 0.34f, 0.27f};
     const glm::vec2 foot{256.0f, 508.0f};
     const glm::vec2 top{256.0f + random.Range(-20.0f, 20.0f), 20.0f};
@@ -181,8 +176,7 @@ void NeedleBranch(Canvas& canvas, Random& random)
 
 void GrassTuft(Canvas& canvas, Random& random)
 {
-    // Blades from one root, fanning out from it: the tallest in the middle and leaning least, the outer ones shorter and
-    // leaning further out, so a tuft is a fountain of blades -- not a rectangle of them with a flat top.
+    // Blades from one root, fanning out from it
     for (int i = 0; i < 90; ++i)
     {
         const float out = (random.Unit() + random.Unit() - 1.0f); // -1 to 1, most near the middle
@@ -211,7 +205,6 @@ ImageData Atlas()
     Canvas canvas;
     canvas.image.width = kSize;
     canvas.image.height = kSize;
-    // Clear, its colour a mid green, so where a filtered edge reads into it no dark or bright rim shows.
     canvas.image.pixels.assign(static_cast<size_t>(kSize) * kSize * 4, 0);
     for (size_t i = 0; i < canvas.image.pixels.size(); i += 4)
     {
@@ -239,7 +232,7 @@ glm::vec4 Cell(int cell)
 {
     const float u = static_cast<float>(cell % 2) * 0.5f;
     const float v = static_cast<float>(cell / 2) * 0.5f;
-    // A texel in from each edge, so its neighbour never bleeds in.
+    // A texel in from each edge
     const float in = 1.5f / static_cast<float>(kSize);
     return {u + in, v + in, u + 0.5f - in, v + 0.5f - in};
 }

@@ -5,13 +5,7 @@
 
 namespace pred
 {
-
-// A generational handle to a scene entity.
-//
-// `index` addresses a slot in the scene's arrays; `generation` is bumped every time that slot is
-// reused. Holding a stale Entity is therefore safe: the generation no longer matches and every
-// lookup returns null instead of silently pointing at a different object. Generation 0 means "never
-// used", so a default-constructed Entity is always invalid.
+// A generational handle to a scene entity
 struct Entity
 {
     uint32_t index = 0;

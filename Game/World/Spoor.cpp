@@ -18,10 +18,8 @@
 
 namespace pred
 {
-
 namespace
 {
-
 uint32_t Pack(const glm::vec3& c)
 {
     const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
@@ -36,7 +34,7 @@ struct Builder
     const SitePlan& plan;
     const std::function<glm::vec3(float, float)>& tint;
     const std::function<bool(float, float)>& covered;
-    MeshData mesh;  // the stains (a decal: multiplied into what is under it)
+    MeshData mesh;  // the stains
     MeshData solid; // things lying there
     SeededRandom random;
 
@@ -44,8 +42,6 @@ struct Builder
     bool Open(float x, float z) const { return terrain.WaterDepth(x, z) <= 0.0f && !plan.OnBuilding({x, z}, 0.5f) && !(covered && covered(x, z)); }
     bool Built(float x, float z) const { return plan.OnBuilding({x, z}, 0.8f); }
 
-    // What the ground there takes a print as (you, 2026-11-23: footprints that make sense for what they are on): bare rock and steep
-    // ground none; grass a little, flattened; earth, sand and gravel plainly; snow deep; the mud by water deepest. 0: none.
     float Takes(float x, float z) const
     {
         if (SiteTerrain::Rockiness(terrain.GroundNormal(x, z)) > 0.45f)
@@ -61,8 +57,7 @@ struct Builder
         }
         return wet ? 1.0f : grassy ? 0.35f : 0.85f;
     }
-    // Whether the ground there is grown over: a print in it the grass pressed flat, darker than the green drawn over the ground round
-    // it (the ground's own colour there is lighter than the grass drawn: a print darkened from it came out pale -- you, 2026-11-23).
+    // Whether the ground there is grown over
     bool Grassy(float x, float z) const
     {
         const glm::vec3 ground = tint ? tint(x, z) : glm::vec3(0.35f);
@@ -78,9 +73,7 @@ struct Builder
         mesh.vertices.push_back(vertex);
     }
 
-    // A stain laid on the ground (each point at the ground's own height there, a little over it), its long way `along`: `mark` what it
-    // multiplies the ground by, all over its middle, fading to nothing (white) at its edge; its outline `ragged` -- uneven by that much
-    // of its size, never a drawn oval.
+    // A stain laid on the ground, its long way `along`
     void Oval(const glm::vec3& at, const glm::vec2& along, float length, float width, const glm::vec3& mark, float lift = 0.02f, float ragged = 0.12f)
     {
         const glm::vec2 a = glm::length(along) > 1e-4f ? glm::normalize(along) : glm::vec2(0.0f, 1.0f);
@@ -94,7 +87,7 @@ struct Builder
         {
             out[k] = 1.0f + random.Range(-ragged, ragged);
         }
-        // An inner ring as dark as the middle, and an outer one fading out: soft at its edge, as a stain or a print in soft ground is.
+        // An inner ring as dark as the middle, and an outer one fading out
         for (const float ring : {0.62f, 1.0f})
         {
             for (int k = 0; k < kAround; ++k)
@@ -114,7 +107,7 @@ struct Builder
         }
     }
 
-    // A smear along the ground from a to b, `width` across: `mark` down its middle, fading out to either side.
+    // A smear along the ground from a to b, `width` across
     void Strip(const glm::vec3& a, const glm::vec3& b, float width, const glm::vec3& mark, float lift = 0.02f)
     {
         glm::vec2 way{b.x - a.x, b.z - a.z};
@@ -141,8 +134,7 @@ struct Builder
         }
     }
 
-    // A score on a wall from a to b (both on its face, a little out from it), `width` across along `across`: `mark` down its middle,
-    // fading out to either side.
+    // A score on a wall from a to b, `width` across along `across`
     void Score(const glm::vec3& a, const glm::vec3& b, const glm::vec3& across, const glm::vec3& normal, float width, const glm::vec3& mark)
     {
         const float offsets[4] = {-1.0f, -0.25f, 0.25f, 1.0f};
@@ -157,12 +149,12 @@ struct Builder
             Put(a + s1, normal, c1);
             Put(b + s1, normal, c1);
             Put(b + s0, normal, c0);
-            // (Both ways round: whichever way the wall faces, it is seen from in front of it.)
+            // Both ways round
             mesh.indices.insert(mesh.indices.end(), {first, first + 2, first + 1, first, first + 3, first + 2, first, first + 1, first + 2, first, first + 2, first + 3});
         }
     }
 
-    // A thing lying there (a shed skin), painted one colour.
+    // A thing lying there (a shed skin), painted one colour
     void Piece(const MeshData& shape, const glm::mat4& place, const glm::vec3& colour)
     {
         const size_t first = solid.vertices.size();
@@ -174,7 +166,7 @@ struct Builder
     }
 };
 
-// A way it goes from one place to another: not straight, wandering a little either side.
+// A way it goes from one place to another
 std::vector<glm::vec3> Trail(SeededRandom& random, const glm::vec3& from, const glm::vec3& to)
 {
     std::vector<glm::vec3> points{from};
@@ -201,10 +193,8 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
     const bool strider = fauna.giant && !fauna.giantSwims;
     if (!fauna.Any() || (fauna.giant && fauna.giantSwims))
     {
-        return done(); // (nothing lives here; or it lives in the sea, and leaves nothing on the land)
+        return done(); // Nothing lives here
     }
-    // How big what made them is, and how fresh they are: about now where it lives and goes about, a while ago where it sleeps it off,
-    // and older still where it only came through.
     const float scale = strider ? 1.0f
                         : fauna.size == CreatureSize::Tiny  ? 0.4f
                         : fauna.size == CreatureSize::Small ? 0.6f
@@ -215,16 +205,13 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
     const glm::vec2 middle = glm::vec2(plan.origin.x, plan.origin.z) + glm::vec2(plan.size * 0.5f);
     const auto darker = [&](float x, float z, float how)
     {
-        // Pressed in: what the ground there is multiplied by -- darker the fresher (wet, its edges crisp), in snow a shadowed blue-grey,
-        // in grass pressed flat a darker green.
+        // Pressed in
         const glm::vec3 ground = groundTint ? groundTint(x, z) : glm::vec3(0.35f);
         const float pale = glm::dot(ground, glm::vec3(0.3f, 0.5f, 0.2f));
         const glm::vec3 pressed = pale > 0.6f ? glm::vec3(0.7f, 0.77f, 0.9f) : b.Grassy(x, z) ? glm::vec3(0.6f, 0.68f, 0.55f) : glm::vec3(0.55f, 0.52f, 0.5f);
         return glm::mix(kWhite, pressed, how * fresh);
     };
 
-    // Where it starts from: its lair's way out -- a building's door, a cave's mouth, the spot out on the land -- or, passing through, one
-    // edge of the site.
     glm::vec3 lair{middle.x, 0.0f, middle.y};
     std::vector<glm::vec3> ends;
     if (strider)
@@ -258,7 +245,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
         {
             lair = fauna.lairAt;
         }
-        // Down to the water, where there is any near: the nearest shore round it.
+        // Down to the water, where there is any near
         float nearest = 1.0e9f;
         glm::vec3 shore{0.0f};
         for (int k = 0; k < 24; ++k)
@@ -283,7 +270,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
         {
             ends.push_back(shore);
         }
-        // And out among the buildings: to another's door, or out across the open.
+        // Out among the buildings
         for (const FacilityLayout& building : plan.buildings)
         {
             if (!building.exits.empty() && ends.size() < 3 && b.random.Unit() < 0.5f)
@@ -306,7 +293,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
     {
         PRED_LOG_DEBUG(Gameplay, "Spoor: tracks from {:.0f} {:.0f} to {:.0f} {:.0f}", lair.x, lair.z, end.x, end.z);
     }
-    // The tracks along each way.
+    // The tracks along each way
     for (const glm::vec3& end : ends)
     {
         const std::vector<glm::vec3> trail = Trail(b.random, lair, end);
@@ -323,13 +310,13 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
             for (float along = 0.0f; along < length; along += stride * b.random.Range(0.85f, 1.15f))
             {
                 left = !left;
-                // (Older, fewer of them left to see.)
+                // Older, fewer of them left to see
                 if (b.random.Unit() > 0.45f + 0.55f * fresh)
                 {
                     continue;
                 }
                 glm::vec2 at = glm::vec2(from.x, from.z) + way * along + side * ((left ? 1.0f : -1.0f) * (strider ? b.random.Range(4.0f, 9.0f) : 0.22f * scale));
-                // (Come to a building's wall: the trail ends there -- never on through it and out the other side.)
+                // Come to a building's wall
                 const glm::vec2 onWay = glm::vec2(from.x, from.z) + way * along;
                 if (b.Built(onWay.x, onWay.y))
                 {
@@ -348,7 +335,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                 const glm::vec3 spot{at.x, 0.0f, at.y};
                 if (strider)
                 {
-                    // A pit where a foot came down, the ground pushed up round it in a lip.
+                    // A pit where a foot came down, the ground pushed up round it in a lip
                     const float r = b.random.Range(1.3f, 2.2f);
                     b.Oval(spot, way, r * 2.6f, r * 2.6f, darker(at.x, at.y, 0.3f * takes), 0.03f, 0.18f);
                     b.Oval(spot, way, r * 1.8f, r * 1.8f, darker(at.x, at.y, 0.7f * takes), 0.045f, 0.15f);
@@ -358,7 +345,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                 switch (fauna.plan)
                 {
                 case BodyPlan::Biped:
-                    // Three long toes forward, one back, a bird's.
+                    // Three long toes forward, one back, a bird's
                     for (const float turn : {-0.45f, 0.0f, 0.45f})
                     {
                         const glm::vec2 toe = glm::vec2(glm::cos(turn) * way.x - glm::sin(turn) * way.y, glm::sin(turn) * way.x + glm::cos(turn) * way.y);
@@ -367,7 +354,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                     b.Oval(glm::vec3(at.x - way.x * 0.08f * scale, 0.0f, at.y - way.y * 0.08f * scale), way, 0.1f * scale, 0.04f * scale, colour);
                     break;
                 case BodyPlan::Crawler:
-                    // A hand: a long palm and four long fingers, spread.
+                    // A hand: a long palm and four long fingers, spread
                     b.Oval(spot, way, 0.2f * scale, 0.13f * scale, colour);
                     for (int f = 0; f < 4; ++f)
                     {
@@ -377,7 +364,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                     }
                     break;
                 default:
-                    // A pad and four toes in front of it, a claw mark ahead of each.
+                    // A pad and four toes in front of it, a claw mark ahead of each
                     b.Oval(spot, way, 0.13f * scale, 0.11f * scale, colour);
                     for (int t = 0; t < 4; ++t)
                     {
@@ -399,9 +386,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
         return done();
     }
 
-    // Where it fed (you, 2026-11-23: no bodies -- blood): off its way a little, a pool of it soaked into the ground and spattered round,
-    // fresh and red where it feeds now, dried brown where it fed a while ago; dragged there from further off, the ground smeared along the
-    // way; and from there back towards its lair, drops of it where it went.
+    // Where it fed
     if (lives && !ends.empty())
     {
         const glm::vec3 toward = ends.front() - lair;
@@ -413,21 +398,19 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
             PRED_LOG_DEBUG(Gameplay, "Spoor: blood at {:.1f} {:.1f}", kill.x, kill.z);
             kill.y = b.Ground(kill.x, kill.z);
             const bool feeding = fauna.doing == SiteFauna::Doing::Feeding;
-            // What blood soaked into the ground multiplies it by: dark red fresh, a dried brown-black older -- over grass, earth or snow
-            // alike, its grain showing through (a decal). Layered, the patches darken each other where they overlap, as a pool does.
             const glm::vec3 blood = feeding ? glm::vec3(0.66f, 0.17f, 0.14f) : glm::vec3(0.55f, 0.38f, 0.3f);
             const auto stained = [&](float, float, float how) { return glm::mix(kWhite, blood, how); };
-            // The pool: soaked patches over each other, darkest where most of them lie, ragged as it ran into the ground.
+            // The pool: soaked patches over each other, darkest where most of them lie
             for (int k = 0; k < 6; ++k)
             {
-                // (What it ate was its own size or more: the pool no smaller than a person's worth would leave.)
+                // What it ate was its own size or more
                 const float pool = std::max(scale, 0.9f);
                 const glm::vec3 at = kill + glm::vec3(b.random.Range(-0.5f, 0.5f), 0.0f, b.random.Range(-0.5f, 0.5f)) * pool;
                 const glm::vec2 way{b.random.Range(-1.0f, 1.0f), b.random.Range(-1.0f, 1.0f)};
                 b.Oval(at, way, b.random.Range(0.7f, 1.6f) * pool, b.random.Range(0.5f, 1.1f) * pool, stained(at.x, at.z, k == 0 ? 0.9f : 0.4f),
                        0.022f + 0.002f * static_cast<float>(k), 0.3f);
             }
-            // Spattered round it: drops thrown out, each a little tail away from the middle -- most close in, fewer further.
+            // Spattered round it
             for (int k = 0; k < 30; ++k)
             {
                 const float angle = b.random.Range(0.0f, glm::two_pi<float>());
@@ -439,7 +422,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                     b.Oval(at, {std::cos(angle), std::sin(angle)}, r * b.random.Range(1.2f, 3.0f), r, stained(at.x, at.z, 0.8f), 0.026f, 0.2f);
                 }
             }
-            // Dragged there: a smear back along the ground the way it was brought, its edges two furrows.
+            // Dragged there
             const glm::vec3 from = kill + glm::normalize(glm::vec3(b.random.Range(-1.0f, 1.0f), 0.0f, b.random.Range(-1.0f, 1.0f)) + glm::vec3(1e-3f)) * (12.0f + 8.0f * scale);
             const std::vector<glm::vec3> drag = Trail(b.random, from, kill);
             for (size_t s = 0; s + 1 < drag.size(); ++s)
@@ -453,7 +436,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                     {
                         continue;
                     }
-                    // (Thinning out the further from where it lay: smeared heavily near it, faint where the dragging began.)
+                    // Thinning out the further from where it lay
                     const float near = 1.0f - static_cast<float>(s * static_cast<size_t>(pieces) + static_cast<size_t>(p)) /
                                                   static_cast<float>(std::max<size_t>((drag.size() - 1) * static_cast<size_t>(pieces), 1));
                     b.Strip(a, c, 0.6f * scale, stained(a.x, a.z, (feeding ? 0.4f : 0.2f) * (0.4f + 0.6f * (1.0f - near))), 0.015f);
@@ -462,7 +445,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                     b.Strip(a - edge, c - edge, 0.1f * scale, darker(a.x, a.z, 0.6f), 0.025f);
                 }
             }
-            // Drops of it from there back towards its lair, thinning out.
+            // Drops of it from there back towards its lair, thinning out
             const std::vector<glm::vec3> home = Trail(b.random, kill, lair);
             float walked = 0.0f;
             for (size_t s = 0; s + 1 < home.size() && walked < 40.0f; ++s)
@@ -488,20 +471,16 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
         }
     }
 
-    // Claw marks scored in the wall either side of the doors of a building it lives in, in fours: dark grooves laid on the wall (a decal),
-    // each tapering out at its ends.
     if (lives && fauna.lair == SiteFauna::Lair::Building && fauna.lairBuilding >= 0 && fauna.lairBuilding < static_cast<int>(plan.buildings.size()))
     {
         const FacilityLayout& building = plan.buildings[static_cast<size_t>(fauna.lairBuilding)];
         for (const FacilityLayout::Exit& exit : building.exits)
         {
-            // (Not where a covered way is built against it: there is no wall there to score.)
+            // Not where a covered way is built against it
             if (exit.tubed)
             {
                 continue;
             }
-            // (Beside the doorway, whatever its width, past its frame: a vehicle bay's shutter is a good deal wider than a door, and marks
-            // a metre out from its middle hung in the air when it was rolled up -- you, 2026-11-30; FIX 795.)
             const float beside = FacilitySpec::ExitWidth(exit) * 0.5f + 0.45f;
             const glm::vec3 face = FacilityMap::ExitOutside(building, exit, 0.0f);
             glm::vec3 out = FacilityMap::ExitOutside(building, exit, 1.0f) - face;
@@ -524,7 +503,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                 {
                     const glm::vec3 at = face + along * (s * (beside + 0.07f * static_cast<float>(c) * std::max(scale, 0.7f))) + glm::vec3(0.0f, high, 0.0f) + out * 0.012f;
                     const float half = b.random.Range(0.2f, 0.35f) * std::max(scale, 0.7f);
-                    // (Deepest in its middle: two halves, each fading to nothing at its far end.)
+                    // Deepest in its middle
                     const glm::vec3 centre = at + up * b.random.Range(-0.04f, 0.04f);
                     b.Score(centre - up * half, centre, across, out, 0.016f, glm::vec3(0.3f, 0.29f, 0.28f));
                     b.Score(centre, centre + up * half * 0.8f, across, out, 0.012f, glm::vec3(0.38f, 0.37f, 0.36f));
@@ -533,7 +512,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
         }
     }
 
-    // A skin it shed, by its lair: pale, papery, crumpled flat, as long as it is.
+    // A skin it shed, by its lair
     if (lives && fauna.lair != SiteFauna::Lair::None && b.random.Unit() < 0.8f)
     {
         glm::vec3 at = fauna.lair == SiteFauna::Lair::Building ? fauna.lairAt : lair + glm::vec3(b.random.Range(-3.0f, 3.0f), 0.0f, b.random.Range(-3.0f, 3.0f));

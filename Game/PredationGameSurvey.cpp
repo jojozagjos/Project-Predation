@@ -1,8 +1,4 @@
-// A survey set up by hand (Phase 6): its markers lie in a crate in the shuttle's cabin, each carried out to its point and planted
-// there, its legs kicked out, levelled and switched on; readings are taken while three or more are working at once. Something that
-// walks into one knocks it over, and it stops reading until it is stood up and levelled again. Once its reading is taken it can be
-// switched off, folded and pulled up, and carried back aboard: each one brought home pays. The host works it all and tells everybody
-// how the markers stand (WorldEventKind::Survey); each player's own marker leaves their hands as they plant it (SpendItem).
+// A survey set up by hand
 
 #include "Game/PredationGame.h"
 
@@ -17,11 +13,9 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// How often a working marker pings while it reads, and how far that is heard (by whatever listens: it may come to see).
+// How often a working marker pings while it reads, and how far that is heard
 constexpr float kPingEvery = 6.0f;
 constexpr float kPingReach = 30.0f;
 
@@ -87,7 +81,7 @@ void PredationGame::LieInCrate(int pickup, size_t slot)
     lying.position = m_missionProps.CrateSlots()[slot].at;
     lying.rotation = m_missionProps.CrateSlots()[slot].turn;
     m_app->GetPhysics().SetTransform(placed->body, lying);
-    // Held, or whoever brushes past knocks it about.
+    // Held, or whoever brushes past knocks it about
     m_app->GetPhysics().SetHeld(placed->body, true);
 }
 
@@ -105,7 +99,7 @@ void PredationGame::PutMarkersInShuttle()
 
 uint8_t PredationGame::DealGround()
 {
-    // How far down the ground is under each of a marker's three feet, 0 to 2 steps -- never all alike, so it wants levelling.
+    // How far down the ground is under each of a marker's three feet
     for (;;)
     {
         m_surveyDice ^= m_surveyDice << 13;
@@ -162,7 +156,7 @@ bool PredationGame::PerformSurveyInteraction(int index, uint8_t player)
     const glm::vec3 foot = m_missionPlan.markers[static_cast<size_t>(marker)];
     const MissionState::Marker before = m_mission.survey[static_cast<size_t>(marker)];
     const bool planted = (before.setup & MissionState::kPlanted) != 0u;
-    // Its point's flag: a marker carried there, planted -- out of whoever planted it's hands.
+    // Its point's flag
     if (!planted && control == MissionRules::kMarkerStake)
     {
         if (!Carries(player, m_markerItem) || MissionRules::PlantMarker(m_mission, m_missionPlan, marker, DealGround()) == MissionRules::Worked::Nothing)
@@ -185,7 +179,7 @@ bool PredationGame::PerformSurveyInteraction(int index, uint8_t player)
     const MissionState::Marker& after = m_mission.survey[static_cast<size_t>(marker)];
     if (worked == MissionRules::Worked::Done)
     {
-        // Pulled up and folded: laid on the ground beside where it stood, for whoever is to carry it.
+        // Pulled up and folded
         const glm::vec3 beside = foot + glm::vec3(0.35f, 0.25f, 0.2f);
         const int pickup = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_markerItem, 1, beside,
                                                glm::vec3(0.0f), -1, -1);
@@ -210,7 +204,7 @@ bool PredationGame::PerformSurveyInteraction(int index, uint8_t player)
     {
         ShareSound("World/switch", head, control == MissionRules::kMarkerSwitch ? 0.7f : 0.4f);
     }
-    // Just come to be working: it beeps once, ready.
+    // Just come to be working
     if (!MissionRules::MarkerWorking(before) && MissionRules::MarkerWorking(after))
     {
         ShareSound("World/terminal_beep", head, 0.6f);
@@ -262,7 +256,7 @@ void PredationGame::UpdateSurvey(float dt)
         return;
     }
     bool changed = false;
-    // Something walked into a standing marker: knocked over -- heard as it clatters down.
+    // Something walked into a standing marker
     const auto knock = [&](int m, const char* by)
     {
         if (MissionRules::KnockMarker(m_mission, m))
@@ -304,7 +298,7 @@ void PredationGame::UpdateSurvey(float dt)
             }
         }
     }
-    // Working and reading: a ping now and then, each marker in its turn -- heard by whatever listens.
+    // Working and reading
     if (m_mission.attended)
     {
         m_surveyPingIn -= dt;
@@ -322,7 +316,6 @@ void PredationGame::UpdateSurvey(float dt)
             }
         }
     }
-    // Told to everybody as it changes, and every half second while readings come in.
     m_surveySendIn -= dt;
     if (changed || !SameSetup(m_mission, m_surveySent) || (m_mission.attended && m_surveySendIn <= 0.0f))
     {

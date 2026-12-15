@@ -7,7 +7,6 @@
 
 namespace pred
 {
-
 const char* NoiseKindName(NoiseKind kind)
 {
     switch (kind)
@@ -41,14 +40,12 @@ uint64_t SeededRandom::Next()
 
 float SeededRandom::Unit()
 {
-    // The top 24 bits, which a float holds exactly.
+    // The top 24 bits, which a float holds exactly
     return static_cast<float>(Next() >> 40) / static_cast<float>(1u << 24);
 }
 
 CreatureTraits CreatureTraits::FromSeed(uint32_t seed)
 {
-    // Drawn in a fixed order, so adding a trait at the end later does not change any creature that
-    // already exists -- a seed somebody wrote down keeps meaning the same animal.
     SeededRandom random(seed);
     CreatureTraits traits;
     traits.seed = seed;
@@ -59,16 +56,12 @@ CreatureTraits CreatureTraits::FromSeed(uint32_t seed)
     traits.perception = random.Range(0.8f, 1.25f);
     traits.runSpeed = random.Range(4.4f, 6.0f);
     traits.walkSpeed = random.Range(1.3f, 2.0f);
-    // Milestone 9. After everything above, so each creature seeded before keeps its temperament and
-    // only gains these.
+    // Milestone 9
     traits.patience = random.Range(0.1f, 1.0f);
     traits.stealth = random.Range(0.1f, 1.0f);
     traits.isolationPreference = random.Range(0.2f, 1.0f);
-    // Drawn last, so every seed keeps the temperament it had: how much it wants to carry off what it catches.
     traits.carrying = random.Range(0.0f, 1.0f);
-    // And last of all, how it takes to people. Weighted by what it already is, so the timid ones are
-    // the fearful, unaggressive ones and the curious ones the curious, unaggressive ones -- about six in
-    // ten hunt, two hold ground, and the rest keep away or watch.
+    // Last of all, how it takes to people
     {
         const float weights[] = {
             0.55f * (0.5f + traits.aggression),
@@ -93,8 +86,7 @@ CreatureTraits CreatureTraits::FromSeed(uint32_t seed)
             roll -= weights[i];
         }
     }
-    // Its habits, from a stream of their own so nothing above changes: as many as creatures.json says,
-    // each as likely as it says, never two that contradict each other.
+    // Its habits, from a stream of their own so nothing above changes
     {
         SeededRandom habits(static_cast<uint64_t>(seed) * 0x9E3779B97F4A7C15ull + 0x51ED270Bull);
         const int count = static_cast<int>(Quirk::Count);
@@ -200,7 +192,6 @@ std::string CreatureTraits::Describe() const
 
 namespace pred
 {
-
 float CreatureTraits::StalkPatienceSeconds() const
 {
     return (Tuning().stalkPatience + Tuning().stalkPatienceRange * patience) * (Has(Quirk::Watcher) ? 2.0f : 1.0f);

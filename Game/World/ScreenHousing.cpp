@@ -10,18 +10,15 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// A box between two corners, added to the mesh.
+// A box between two corners, added to the mesh
 void AddBox(MeshData& mesh, const glm::vec3& lo, const glm::vec3& hi)
 {
     mesh.Append(Primitives::Box(hi - lo), glm::translate(glm::mat4(1.0f), (lo + hi) * 0.5f));
 }
 
-// A frame round an opening: four bars, the sides full height and the top and bottom between them, so no two overlap
-// (overlapping faces in the same place flicker).
+// A frame round an opening
 void AddRing(MeshData& mesh, const glm::vec2& opening, float side, float top, float bottom, float z0, float z1)
 {
     const float x = opening.x * 0.5f;
@@ -33,7 +30,7 @@ void AddRing(MeshData& mesh, const glm::vec2& opening, float side, float top, fl
 }
 
 constexpr float kLip = 0.008f;     // the step down from the bezel to the glass
-constexpr float kProud = 0.012f;   // how far the bezel stands in front of the glass
+constexpr float kProud = 0.012f;
 constexpr float kLipProud = 0.004f;
 
 } // namespace
@@ -41,17 +38,16 @@ constexpr float kLipProud = 0.004f;
 MeshData ScreenBezelMesh(const glm::vec2& size, const ScreenHousingStyle& style)
 {
     MeshData mesh;
-    // The lip: a narrow step just round the glass, lower than the bezel, so the glass sits down in the housing rather
-    // than flush with its face.
+    // The lip: a narrow step just round the glass, lower than the bezel
     AddRing(mesh, size, kLip, kLip, kLip, -style.depth, kLipProud);
-    // The bezel itself, round the lip.
+    // The bezel itself, round the lip
     const glm::vec2 inner = size + glm::vec2(2.0f * kLip);
     const float side = std::max(style.border - kLip, 0.005f);
     const float chin = std::max(style.chin - kLip, 0.005f);
     AddRing(mesh, inner, side, side, chin, -style.depth, kProud);
-    // Behind the glass, so nothing behind it shows through at its edges.
+    // Behind the glass
     AddBox(mesh, {-size.x * 0.5f, -size.y * 0.5f, -style.depth}, {size.x * 0.5f, size.y * 0.5f, -0.003f});
-    // The case behind, a little smaller than the bezel: the depth a screen has seen from the side.
+    // The case behind, a little smaller than the bezel
     const float top = size.y * 0.5f + style.border - 0.03f;
     const float bottom = -size.y * 0.5f - style.chin + 0.03f;
     const float across = size.x * 0.5f + style.border - 0.03f;
@@ -70,7 +66,7 @@ MeshData ScreenLightMesh(const glm::vec2& size, const ScreenHousingStyle& style)
 
 Material ScreenBezelMaterial()
 {
-    // Dark moulded casing, a little sheen on it.
+    // Dark moulded casing, a little sheen on it
     Material material = Material::Diffuse({0.045f, 0.047f, 0.052f}, 0.45f);
     material.weathering = 0.0f;
     return material;
@@ -86,8 +82,7 @@ Material ScreenLightMaterial()
 
 void MakeScreenGlass(Material& picture, float roughness)
 {
-    // Smooth glass catches the lights in the room as a glint across its face, which is most of what tells a screen from a
-    // lit panel.
+    // Smooth glass catches the lights in the room as a glint across its face
     picture.roughness = roughness;
     picture.weathering = 0.0f;
 }
@@ -95,7 +90,7 @@ void MakeScreenGlass(Material& picture, float roughness)
 Entity AddScreenHousing(Scene& scene, MeshLibrary& meshes, const Transform& picture, const glm::vec2& size,
                         const ScreenHousingStyle& style)
 {
-    // Meshes are named by size, so screens of the same size share one.
+    // Meshes are named by size
     char key[64];
     std::snprintf(key, sizeof(key), "screen_bezel_%dx%d_%d", static_cast<int>(size.x * 1000.0f), static_cast<int>(size.y * 1000.0f),
                   static_cast<int>(style.depth * 1000.0f));

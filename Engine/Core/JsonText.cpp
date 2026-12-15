@@ -7,7 +7,6 @@ namespace pred
 {
 namespace
 {
-
 std::string Number(double value, int decimals)
 {
     if (!std::isfinite(value))
@@ -17,8 +16,7 @@ std::string Number(double value, int decimals)
     char text[64];
     std::snprintf(text, sizeof(text), "%.*f", decimals, value);
     std::string out = text;
-    // No trailing zeros, and no point with nothing after it; a whole number stays a float to the eye
-    // with one decimal place, so a size of 1.0 does not read back as an integer to anybody editing it.
+    // No trailing zeros, and no point with nothing after it
     if (out.find('.') != std::string::npos)
     {
         while (!out.empty() && out.back() == '0')

@@ -12,8 +12,7 @@ namespace pred
 {
 namespace
 {
-
-// SplitMix64: the same sequence on every machine.
+// SplitMix64
 class Random
 {
 public:
@@ -146,7 +145,7 @@ SiteTitle TitleFrom(const std::string& planet, const std::string& site)
     SiteTitle title;
     title.planet = planet;
     title.site = site;
-    // The planet: the catalogue, a dash, its number, and which planet of its star.
+    // The planet
     std::string name = planet;
     if (const size_t space = name.rfind(' '); space != std::string::npos && NumeralValue(name.substr(space + 1)) > 0)
     {
@@ -158,7 +157,6 @@ SiteTitle TitleFrom(const std::string& planet, const std::string& site)
                           std::all_of(name.begin() + static_cast<std::ptrdiff_t>(dash + 1), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
     title.catalogue = numbered ? name.substr(0, dash) : name;
     title.catalogueNumber = numbered ? std::atoi(name.c_str() + dash + 1) : 0;
-    // The site: its kind, its number, then where.
     std::string designation = site;
     if (const size_t comma = designation.find(", "); comma != std::string::npos)
     {
@@ -263,7 +261,6 @@ const IntercomLine* IntercomLines::Pick(const std::string& moment, uint32_t seed
     {
         return nullptr;
     }
-    // FNV-1a of the moment rather than std::hash, which is not the same on every machine.
     uint64_t hash = 1469598103934665603ull;
     for (const char c : moment)
     {
@@ -289,7 +286,7 @@ float IntercomLines::SecondsFor(const IntercomLine& line)
     {
         return line.seconds;
     }
-    // Long enough to read: a second and a half, and a little more a letter.
+    // Long enough to read
     return std::clamp(1.5f + 0.06f * static_cast<float>(line.subtitle.size()), 2.5f, 10.0f);
 }
 

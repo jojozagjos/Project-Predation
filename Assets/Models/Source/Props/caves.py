@@ -1,10 +1,4 @@
-"""The ways out of a building into a cave (Game/World/SiteMap.cpp: BuildCave): the linings of the tunnel through the rock.
-
-  blender --background --factory-startup --python caves.py -- <caves.glb> <caves.blend> [preview.png [model ...]]
-
-The tunnel runs from the building's wall (z 0) out along +z, 2.2 across and 2.6 high; a bay is a metre of it, from z 0 to 1, a set
-stands at z 0.
-"""
+"""The ways out of a building into a cave"""
 
 import math
 import os
@@ -20,8 +14,7 @@ from proplib import Prop, export  # noqa: E402
 OLD_WOOD = (0.5, 0.4, 0.3)
 DARK_WOOD = (0.36, 0.28, 0.21)
 CONCRETE = (1.15, 1.15, 1.12)
-SPRING = 1.46  # where the legs of an arch end and its crown begins
-
+SPRING = 1.46
 
 def arch(r, seg=18, foot=0.0, through=None):
     """From one foot up and over to the other: (point, outward) across the tunnel, with a point at the angle `through` either side."""
@@ -33,7 +26,6 @@ def arch(r, seg=18, foot=0.0, through=None):
         pts.append(((r * math.cos(a), SPRING + r * math.sin(a)), (math.cos(a), math.sin(a))))
     pts += [((-r, SPRING), (-1.0, 0.0)), ((-r, foot), (-1.0, 0.0))]
     return pts
-
 
 def sweep(p, kind, path, profile, tint=(1, 1, 1), sharp=35.0, caps=True):
     """A closed profile [(out, along z)] carried round a path across the tunnel."""
@@ -49,7 +41,6 @@ def sweep(p, kind, path, profile, tint=(1, 1, 1), sharp=35.0, caps=True):
         bm.faces.new(rings[0])
         bm.faces.new(list(reversed(rings[-1])))
     p.add(kind, bm, tint, sharp)
-
 
 def log(p, a, b, r, tint, seed):
     """A round timber, not quite straight nor quite round, sawn at its ends."""
@@ -76,23 +67,20 @@ def log(p, a, b, r, tint, seed):
     bm.faces.new(list(reversed(rings[-1])))
     p.add("Wood", bm, tint, 45.0)
 
-
 def plank(p, lo, hi, rng, tint):
     shade = rng.choice((0.85, 1.0, 1.15))
     p.box("Wood", lo, hi, 0.006, 1, tint=tuple(c * shade for c in tint), roll=rng.uniform(-0.5, 0.5))
-
 
 def timber_set():
     p = Prop("adit_timber_set", 1)
     for s in (-1, 1):
         log(p, (s * 0.97, -0.05, 0), (s * 0.9, 2.3, 0), 0.095, OLD_WOOD, 3.0 + s)
         p.box("Wood", (s * 0.96 - 0.17, -0.02, -0.13), (s * 0.96 + 0.17, 0.045, 0.13), 0.008, tint=DARK_WOOD)
-        # The wedges its cap is driven tight with, and the dog that holds it.
+        # The wedges its cap is driven tight with, and the dog that holds it
         p.prism("Wood", [(s * 1.0, 2.5), (s * 0.78, 2.5), (s * 0.78, 2.56)], "z", -0.07, 0.07, 0.003, tint=OLD_WOOD)
         p.tube("DarkSteel", [(s * 0.9, 2.08, -0.09), (s * 0.9, 2.08, -0.125), (s * 0.8, 2.36, -0.135), (s * 0.8, 2.36, -0.1)], 0.008, 8, bend=0.02)
     log(p, (-1.08, 2.4, 0), (1.08, 2.4, 0), 0.115, OLD_WOOD, 9.0)
     return p
-
 
 def timber_bay():
     p = Prop("adit_timber_bay", 2)
@@ -109,7 +97,7 @@ def timber_bay():
         w = p.rng.uniform(0.14, 0.2)
         plank(p, (x, 2.512, -0.02), (min(x + w, 1.04), 2.54, 1.02), p.rng, DARK_WOOD)
         x += w + p.rng.uniform(0.004, 0.02)
-    # Its floor: boards across on two bearers, worn down the middle.
+    # Its floor: boards across on two bearers, worn down the middle
     for s in (-1, 1):
         p.box("Wood", (s * 0.6 - 0.05, -0.12, 0.0), (s * 0.6 + 0.05, 0.0, 1.0), 0, tint=DARK_WOOD)
     for k in range(5):
@@ -121,7 +109,6 @@ def timber_bay():
             for d in (0.05, 0.15):
                 p.cyl("DarkSteel", (s * 0.6, 0.033, z + d), 0.006, 0.003, "y", 8)
     return p
-
 
 def steel_set():
     """A colliery arch: an H section bent round, its crown bolted to its legs with plates, on feet."""
@@ -143,10 +130,9 @@ def steel_set():
                     p.bolt("Steel", (0.0, k, z * 0.011), "z", 0.012, 0.014)
     return p
 
-
 def steel_bay():
     p = Prop("adit_steel_bay", 4)
-    # Corrugated sheet behind the arches, its laps and bolts.
+    # Corrugated sheet behind the arches, its laps and bolts
     n = 32
     inside, outside = [], []
     for k in range(n + 1):
@@ -162,13 +148,13 @@ def steel_bay():
                 x, y = 1.05 * math.cos(math.radians(a)), SPRING + 1.05 * math.sin(math.radians(a))
                 with p.at((s * x, y, z), roll=s * a):
                     p.bolt("DarkSteel", (-s * 0.006, 0.0, 0.0), "x", 0.011, 0.014)
-    # A cable tray up one side, and the cables in it.
+    # A cable tray up one side, and the cables in it
     for z in (0.15, 0.85):
         p.box("DarkSteel", (-1.05, 1.62, z - 0.015), (-0.77, 1.63, z + 0.015), 0.002)
         p.box("DarkSteel", (-0.78, 1.62, z - 0.015), (-0.77, 1.68, z + 0.015), 0.002)
     for k, r in enumerate((0.018, 0.013, 0.022)):
         p.cyl("DarkPlastic", (-0.81 - k * 0.04, 1.632 + r, 0.5), r, 1.0, "z", 10)
-    # Its deck: plate on bearers, in panels, the gap down either side.
+    # Its deck: plate on bearers, in panels, the gap down either side
     p.box("DarkSteel", (-0.86, -0.08, 0.02), (-0.8, 0.0, 0.98), 0)
     p.box("DarkSteel", (0.8, -0.08, 0.02), (0.86, 0.0, 0.98), 0)
     for s in (-1, 1):
@@ -182,24 +168,23 @@ def steel_bay():
                     p.box("Steel", (-0.028, 0.0, -0.005), (0.028, 0.0022, 0.005), 0, tint=(0.75, 0.76, 0.77))
     return p
 
-
 def concrete_bay():
     p = Prop("adit_concrete_bay", 5)
     path = arch(0.98, 26)
     sweep(p, "Rubble", path, [(0.0, 0.006), (0.0, 0.994), (0.008, 1.0), (0.12, 1.0), (0.12, 0.0), (0.008, 0.0)], CONCRETE, 30.0)
-    # The holes its shuttering was tied through, the marks of its boards.
+    # The holes its shuttering was tied through, the marks of its boards
     for s in (-1, 1):
         for y in (0.5, 1.2):
             for z in (0.25, 0.75):
                 p.cyl("DarkPlastic", (s * 0.9795, y, z), 0.011, 0.002, "x", 12)
         p.box("Rubble", (s * 0.86, 0.0, 0.0), (s * 0.99, 0.09, 1.0), 0.02, 2, tint=CONCRETE)
-    # Two conduits along its shoulder on saddles.
+    # Two conduits along its shoulder on saddles
     for k, a in enumerate((38, 44)):
         x, y = 0.955 * math.cos(math.radians(a)), SPRING + 0.955 * math.sin(math.radians(a))
         p.cyl("Steel", (x, y, 0.5), 0.0125, 1.0, "z", 12, tint=(0.9, 0.9, 0.9))
         with p.at((x, y, 0.5), roll=a):
             p.box("DarkSteel", (-0.015, -0.028, -0.012), (0.026, 0.028, 0.012), 0.004)
-    # Its floor: a slab, and the drain down one side under its grating.
+    # Its floor: a slab, and the drain down one side under its grating
     p.box("Rubble", (-0.88, -0.2, 0.004), (0.6, 0.022, 0.996), 0.004, tint=(1.0, 1.0, 0.98))
     p.box("Rubble", (0.74, -0.2, 0.004), (0.88, 0.022, 0.996), 0.004, tint=(1.0, 1.0, 0.98))
     p.box("DarkPlastic", (0.6, -0.2, 0.0), (0.74, -0.08, 1.0), 0)
@@ -210,12 +195,10 @@ def concrete_bay():
         p.box("DarkSteel", (x - 0.003, -0.012, 0.0), (x + 0.003, 0.019, 1.0), 0)
     return p
 
-
 def concrete_rib():
     p = Prop("adit_concrete_rib", 6)
     sweep(p, "Rubble", arch(0.86, 26), [(0.02, -0.11), (0.0, -0.09), (0.0, 0.09), (0.02, 0.11), (0.14, 0.11), (0.14, -0.11)], CONCRETE, 30.0)
     return p
-
 
 def head():
     """The building's end of it: a wall across the tunnel round its doorway (1.2 by 2.2), the doorway's steel surround."""
@@ -243,7 +226,6 @@ def head():
     p.box("DarkSteel", (-half, high - 0.004, 0.01), (half, high + 0.07, 0.085), 0.005, 2, tint=(1.4, 1.4, 1.4))
     return p
 
-
 def lumps(p, kind, path0, path1, z0, z1, seed, rough, tint=(1, 1, 1), across=6):
     """A skin of sprayed or broken rock between two arches, one at either depth."""
     bm = bmesh.new()
@@ -265,7 +247,6 @@ def lumps(p, kind, path0, path1, z0, z1, seed, rough, tint=(1, 1, 1), across=6):
     bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=0.05)
     p.add(kind, bm, tint, 55.0)
 
-
 def fine(path, each=3):
     out = []
     for (a, na), (b, nb) in zip(path, path[1:]):
@@ -276,7 +257,6 @@ def fine(path, each=3):
     out.append(path[-1])
     return out
 
-
 def collar():
     """The cave's end of a lining: rock sprayed over from its edge back to the face of the cave round it."""
     p = Prop("adit_collar", 8)
@@ -285,11 +265,9 @@ def collar():
     lumps(p, "Own", inner, outer, 0.07, -0.4, 3.0, 0.2)
     return p
 
-
 def stone(p, at, size, seed, kind="Own", tint=(1, 1, 1)):
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
-    # Flattened on a few sides, as broken rock is.
     cuts = []
     rng = p.rng
     for _ in range(9):
@@ -305,12 +283,11 @@ def stone(p, at, size, seed, kind="Own", tint=(1, 1, 1)):
         v.co = Vector(at) + Vector((q.x * size[0], q.y * size[1], q.z * size[2]))
     p.add(kind, bm, tint, 28.0)
 
-
 def breach():
     """The wall broken through and never lined: what is left of it round the hole."""
     p = Prop("adit_breach", 9)
     rng = p.rng
-    # What is left of the wall: a ragged edge of it round the doorway, thick and broken.
+    # What is left of the wall
     bm = bmesh.new()
     path = fine(arch(1.2, 26, 0.0, math.atan2(2.2 - SPRING, 0.6)))
     rows = []
@@ -332,7 +309,6 @@ def breach():
     p.add("Rubble", bm, CONCRETE, 25.0)
     return p
 
-
 def spoil():
     """Broken wall and rock heaped along the sides of a breach, a metre of it, the way down the middle clear."""
     p = Prop("adit_spoil", 10)
@@ -348,9 +324,7 @@ def spoil():
         stone(p, (rng.uniform(-0.7, 0.7), size * 0.4, rng.uniform(0.0, 1.0)), (size, size * 0.7, size), k * 1.7)
     return p
 
-
 def everything():
     return [timber_set(), timber_bay(), steel_set(), steel_bay(), concrete_bay(), concrete_rib(), head(), collar(), breach(), spoil()]
-
 
 export([everything], "caves")

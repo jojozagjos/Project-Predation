@@ -1,4 +1,3 @@
-
 #include "Engine/Net/BitStream.h"
 #include "Engine/Net/Transport.h"
 #include "Game/Interaction/Interactable.h"
@@ -16,10 +15,9 @@ using namespace pred;
 
 namespace
 {
-
 constexpr float kTick = 1.0f / 60.0f;
 
-// Runs both ends for a while and hands back everything the receiver got.
+// Runs both ends for a while and hands back everything the receiver got
 std::vector<NetPacket> PumpUntil(Transport& receiver, size_t wanted, int maxTicks)
 {
     std::vector<NetPacket> collected;
@@ -47,7 +45,7 @@ std::string TextOf(const NetPacket& packet)
 
 } // namespace
 
-// --- The bit stream ----------------------------------------------------------------------------
+// The bit stream
 
 TEST_CASE("Bit stream round-trips every kind of value", "[net][bitstream]")
 {
@@ -98,8 +96,7 @@ TEST_CASE("Bits are packed, not rounded up to bytes", "[net][bitstream]")
 
 TEST_CASE("Signed values cost what their magnitude costs", "[net][bitstream]")
 {
-    // Zigzag is the whole point of WriteSignedBits: without it the sign bits of a small negative
-    // number force a full word.
+    // Zigzag is the whole point of WriteSignedBits
     BitWriter writer;
     writer.WriteSignedBits(-3, 8);
     writer.WriteSignedBits(3, 8);
@@ -137,8 +134,7 @@ TEST_CASE("Quantised values stay inside their error bound", "[net][bitstream]")
 
 TEST_CASE("The middle of a symmetric range survives quantisation exactly", "[net][bitstream]")
 {
-    // A resting stick has to decode to zero. Anything else and the player walks forward while
-    // nobody is touching the controls.
+    // A resting stick has to decode to zero
     for (int bits : {4, 8, 10, 13, 16})
     {
         BitWriter writer;
@@ -158,7 +154,7 @@ TEST_CASE("Reading past the end reports an overrun instead of reading memory", "
     writer.WriteUInt(42);
     const std::vector<uint8_t> bytes = writer.Finish();
 
-    // Half a packet, the way a truncated or malicious one arrives.
+    // Half a packet, the way a truncated or malicious one arrives
     BitReader reader(bytes.data(), 2);
     CHECK(reader.ReadUInt() == 0u);
     CHECK(reader.Overran());
@@ -169,7 +165,7 @@ TEST_CASE("Reading past the end reports an overrun instead of reading memory", "
     CHECK(empty.Overran());
 }
 
-// --- The protocol ------------------------------------------------------------------------------
+// The protocol
 
 TEST_CASE("An input message round-trips through the wire format", "[net][protocol]")
 {
@@ -194,10 +190,6 @@ TEST_CASE("An input message round-trips through the wire format", "[net][protoco
     WriteInput(writer, sent);
     const std::vector<uint8_t>& bytes = writer.Finish();
 
-    // Three ticks of input in a packet small enough to send sixty times a second without noticing.
-    // Thirty-three bytes: thirty-two of intent and twelve bits of the last host tick this client
-    // saw, which is the whole of how a ping is measured. A UDP datagram carries twenty-eight bytes
-    // of headers before any of this, so the byte it costs is not where the bandwidth goes.
     CHECK(bytes.size() <= 34);
 
     BitReader reader(bytes.data(), bytes.size());
@@ -252,11 +244,7 @@ TEST_CASE("A snapshot round-trips and stays small enough to send at 30 Hz", "[ne
     WriteSnapshot(writer, sent);
     const std::vector<uint8_t>& bytes = writer.Finish();
 
-    // A full four-player snapshot is 102 bytes: 170 bits per player (positions across the whole world, the ship
-    // a kilometre and a half out included) plus a 71-bit header, the last eight of those being what is in their
-    // hands and one whether a creature has hold of them. At the 30 Hz send rate that is 3.1 kB/s to each client,
-    // so a host with three of them spends under 10 kB/s upstream. The bound is here to catch a field being added
-    // carelessly, not to be tight.
+    // A full four-player snapshot is 102 bytes
     CHECK(bytes.size() <= 110);
 
     BitReader reader(bytes.data(), bytes.size());
@@ -326,8 +314,6 @@ TEST_CASE("A join and a welcome round-trip", "[net][protocol]")
 
 TEST_CASE("Every kind of interaction reaches the host as itself", "[net][protocol]")
 {
-    // It was sent in three bits, so everything past the eighth kind arrived as another: the deployment console as a
-    // door, the shuttle's controls as a pickup.
     for (int kind = 0; kind <= static_cast<int>(InteractionKind::Loadout); ++kind)
     {
         INFO(InteractionKindName(static_cast<InteractionKind>(kind)));
@@ -407,7 +393,7 @@ TEST_CASE("The shared map round-trips, and a broken one is refused", "[net][prot
     CHECK(received.yaw == -1.25f);
     CHECK(received.pitch == 0.4f);
 
-    // No camera at nowhere: a distance of nothing is refused.
+    // No camera at nowhere
     view.distance = 0.0f;
     BitWriter broken;
     WriteMapView(broken, view);
@@ -463,7 +449,6 @@ TEST_CASE("Malformed packets are rejected rather than half-applied", "[net][prot
 
 TEST_CASE("A diagonal move cannot be made faster than a straight one", "[net][protocol]")
 {
-    // The one place a client could cheat for free if the host simply believed the packet.
     InputMessage sent;
     sent.count = 1;
     sent.commands[0].input.move = {1.0f, 1.0f};
@@ -478,7 +463,7 @@ TEST_CASE("A diagonal move cannot be made faster than a straight one", "[net][pr
     CHECK(glm::length(received.commands[0].input.move) == Catch::Approx(1.0f).margin(0.005));
 }
 
-// --- The transport -----------------------------------------------------------------------------
+// The transport
 
 TEST_CASE("A client connects to a host and both are told", "[net][transport]")
 {
@@ -496,7 +481,7 @@ TEST_CASE("A client connects to a host and both are told", "[net][transport]")
     CHECK(clientSaw[0] == kHostPeer);
     CHECK(host->Peers() == hostSaw);
 
-    // Reading the events clears them.
+    // Reading the events clears them
     CHECK(host->TakeConnected().empty());
 }
 
@@ -583,7 +568,6 @@ TEST_CASE("Unreliable packets are lost and reliable ones are not", "[net][transp
     CHECK(PumpUntil(*host, 1, 60).empty());
     CHECK(client->Stats().packetsDropped == 10);
 
-    // The same link, the same 100% loss, on the channel that promises delivery.
     SendText(*client, kHostPeer, Channel::Reliable, "fire");
     const std::vector<NetPacket> arrived = PumpUntil(*host, 1, 120);
     REQUIRE(arrived.size() == 1);
@@ -599,7 +583,7 @@ TEST_CASE("Reliable packets arrive in order however bad the jitter", "[net][tran
 
     NetConditions conditions;
     conditions.latencyMs = 40.0f;
-    conditions.jitterMs = 120.0f; // jitter three times the latency: packets overtake each other
+    conditions.jitterMs = 120.0f; // jitter three times the latency
     conditions.lossPercent = 20.0f;
     client->SetConditions(conditions);
 
@@ -694,14 +678,12 @@ TEST_CASE("A client that goes away leaves the host intact", "[net][transport]")
 
     CHECK(host->TakeDisconnected() == std::vector<PeerId>{clientPeer});
     CHECK(host->Peers().empty());
-    // Sending to a peer that is gone is a no-op, not a crash.
+    // Sending to a peer that is gone is a no-op
     SendText(*host, clientPeer, Channel::Reliable, "anyone there");
 }
 
 TEST_CASE("A rotation round-trips in 29 bits", "[net][bitstream]")
 {
-    // Dropping the largest component and rebuilding it costs about a tenth of a degree, which is
-    // far below what anyone can see on a crate sliding across a floor.
     const glm::quat rotations[] = {
         glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
         glm::normalize(glm::quat(0.5f, 0.5f, 0.5f, 0.5f)),
@@ -719,7 +701,6 @@ TEST_CASE("A rotation round-trips in 29 bits", "[net][bitstream]")
         BitReader reader(bytes.data(), bytes.size());
         const glm::quat decoded = reader.ReadQuaternion();
 
-        // q and -q are the same rotation, so compare what they do rather than their components.
         const glm::vec3 axis{0.37f, -0.51f, 0.77f};
         const glm::vec3 before = rotation * axis;
         const glm::vec3 after = decoded * axis;
@@ -736,16 +717,12 @@ TEST_CASE("World events carry only what their kind needs", "[net][protocol]")
     {
         WorldEventMessage sent;
         sent.kind = WorldEventKind::DoorMoved;
-        // (Past 255: a big site has more doors than that, and cut to eight bits the 256th opened the first -- FIX 837.)
         sent.index = 300;
         sent.flag = true;
 
         BitWriter writer;
         WriteMessageHeader(writer, MessageType::WorldEvent);
         WriteWorldEvent(writer, sent);
-        // Five bits of message type, six of event kind, one saying whether it is a catch-up to be
-        // applied without a sound, sixteen of index (a site of several buildings has hundreds of doors)
-        // and one flag.
         CHECK(writer.BitsWritten() == 29);
 
         const std::vector<uint8_t>& bytes = writer.Finish();
@@ -797,7 +774,6 @@ TEST_CASE("World events carry only what their kind needs", "[net][protocol]")
         sent.index = 12;
         sent.item = 5;
         sent.other = 3;
-        // And what it is carrying, so a rifle dropped with three rounds left is picked up with three.
         sent.rounds = 7;
         sent.reserve = 90;
         sent.position = {1.5f, 0.8f, -2.25f};
@@ -923,7 +899,7 @@ TEST_CASE("A shot request round-trips its aim", "[net][protocol]")
     REQUIRE(ReadShot(reader, received));
     CHECK(received.shotNumber == 41);
     CHECK(received.origin.y == Catch::Approx(1.6f).margin(0.002));
-    // A tenth of a degree at sixty metres is six centimetres, which is inside a torso.
+    // A tenth of a degree at sixty metres is six centimetres
     CHECK(glm::distance(received.direction, sent.direction) < 0.005f);
 }
 
@@ -941,8 +917,6 @@ TEST_CASE("Loose objects are sent as state, and stay small", "[net][protocol]")
     BitWriter writer;
     WriteWorldState(writer, sent);
     const std::vector<uint8_t>& bytes = writer.Finish();
-    // Sixteen loose objects in under 246 bytes, at the same rate as a snapshot (positions across 32 km, the sites 6 km out).
-    // (A byte more each than it was: which pickup, in sixteen bits -- FIX 837.)
     CHECK(bytes.size() < 246);
 
     BitReader reader(bytes.data(), bytes.size());
@@ -972,22 +946,17 @@ TEST_CASE("Creatures are sent as state: what they are, where, and what their bod
         c.windup = static_cast<float>(i) / 7.0f;
         c.health = 1.0f - static_cast<float>(i) / 8.0f;
         c.alive = i != 5;
-        c.down = i == 3; // lying there, alive: playing dead
+        c.down = i == 3; // lying there, alive
         c.crouch = (i % 2) == 0 ? 1.0f : 0.0f;
         c.behavior = static_cast<uint8_t>(i % 13); // Roam to Warn
     }
-    // A body that has turned round twice and a bit: the yaw is not bounded, and has to arrive as the
-    // direction it faces rather than clamped to the end of the range.
+    // A body that has turned round twice and a bit
     sent.creatures[7].yaw = 7.0f;
 
     BitWriter writer;
     WriteCreatureState(writer, sent);
     const std::vector<uint8_t>& bytes = writer.Finish();
-    // Eight creatures in 172 bytes -- 169 bits each (positions across 32 km), seventeen of them what the body is doing when it is
-    // doing nothing in particular (four of those which action, since feeding made nine), two what it is
-    // clinging to -- thirty times a second, is about 4.5 KB/s per client: about the players' own
-    // snapshots. A creature mid-blow, looking at somebody, costs about a hundred bits more, and one up a
-    // wall seven more.
+    // Eight creatures in 172 bytes
     CHECK(bytes.size() <= 174);
 
     BitReader reader(bytes.data(), bytes.size());
@@ -1052,9 +1021,7 @@ TEST_CASE("Creatures are sent as state: what they are, where, and what their bod
 
 TEST_CASE("Whether a torch is lit reaches everybody else", "[net][protocol]")
 {
-    // Nothing else in the protocol implies this: it is a key somebody pressed. Without it a torch is
-    // visible only to the player holding it, so two people in the same dark room see two different
-    // rooms, and that is not something either of them can tell is happening.
+    // Nothing else in the protocol implies this
     SnapshotMessage sent;
     sent.tick = 99;
     sent.count = 2;
@@ -1073,7 +1040,6 @@ TEST_CASE("Whether a torch is lit reaches everybody else", "[net][protocol]")
     CHECK(received.players[0].torchOn);
     CHECK_FALSE(received.players[1].torchOn);
 
-    // And the other way, so a bit read from the wrong place cannot pass by being true both times.
     sent.players[0].torchOn = false;
     sent.players[1].torchOn = true;
     BitWriter second;
@@ -1085,7 +1051,7 @@ TEST_CASE("Whether a torch is lit reaches everybody else", "[net][protocol]")
     CHECK_FALSE(back.players[0].torchOn);
     CHECK(back.players[1].torchOn);
 
-    // A client tells the host the same thing on the way up, or the host has nothing to forward.
+    // A client tells the host the same thing on the way up
     InputMessage input;
     input.count = 1;
     input.torchOn = true;
@@ -1100,23 +1066,16 @@ TEST_CASE("Whether a torch is lit reaches everybody else", "[net][protocol]")
 
 TEST_CASE("A dropped weapon keeps its magazine all the way to everybody else", "[net][protocol]")
 {
-    // The wire format for this was right and tested, and a weapon dropped by anybody other than the
-    // host was still picked up full. The host spawned its own copy with the right magazine and then
-    // told everybody about it without saying what was in it: the field kept its default, which means
-    // "whatever this item starts with", so every other machine put a full one on the floor.
-    //
-    // The two callers now share one builder, and this is the test on the builder rather than on the
-    // wire, because the wire was never the part that was wrong.
+    // The wire format for this was right and tested
     const WorldEventMessage event =
         PickupSpawnedEvent(3, 4, 1, 3, 0, {-2.0f, 1.1f, 6.5f}, {0.0f, 1.0f, -2.5f});
     CHECK(event.kind == WorldEventKind::PickupSpawned);
     CHECK(event.index == 3);
     CHECK(event.item == 4);
-    CHECK(event.other == 1); // the stack count, which is what `other` means for this kind
+    CHECK(event.other == 1);
     CHECK(event.rounds == 3);
     CHECK(event.reserve == 0);
 
-    // And it survives the wire, so what the other machines read is what was put in.
     BitWriter writer;
     WriteWorldEvent(writer, event);
     const std::vector<uint8_t>& bytes = writer.Finish();
@@ -1127,7 +1086,6 @@ TEST_CASE("A dropped weapon keeps its magazine all the way to everybody else", "
     CHECK(received.reserve == 0);
     CHECK(received.other == 1);
 
-    // An item with no state of its own still says so, rather than saying "empty".
     const WorldEventMessage plain =
         PickupSpawnedEvent(1, 9, 2, kDefaultLoad, kDefaultLoad, {}, {});
     CHECK(plain.rounds == kDefaultLoad);
@@ -1136,9 +1094,7 @@ TEST_CASE("A dropped weapon keeps its magazine all the way to everybody else", "
 
 TEST_CASE("A round that stops in a person leaves no hole", "[net][protocol]")
 {
-    // A hole put on somebody hangs in the air the moment they walk away, so a shot carries both
-    // "it hit something" and "that something was a surface". They are different questions and the
-    // second one did not exist, which is why holes were left floating at head height.
+    // A hole put on somebody hangs in the air the moment they walk away
     WorldEventMessage shot;
     shot.kind = WorldEventKind::ShotFired;
     shot.player = 2;
@@ -1169,8 +1125,6 @@ TEST_CASE("A round that stops in a person leaves no hole", "[net][protocol]")
 
 TEST_CASE("A drop request carries what the weapon had left in it", "[net][protocol]")
 {
-    // Without this the host spawned a fresh weapon wherever a client put one down, so throwing an
-    // empty rifle on the floor and picking it up again was a reload.
     DropMessage sent;
     sent.item = 4;
     sent.count = 1;
@@ -1191,7 +1145,6 @@ TEST_CASE("A drop request carries what the weapon had left in it", "[net][protoc
     CHECK(received.rounds == 3);
     CHECK(received.reserve == 0);
 
-    // Anything with no state of its own says so, and says it the same way at both ends.
     DropMessage plain;
     plain.item = 9;
     plain.count = 2;
@@ -1207,18 +1160,14 @@ TEST_CASE("A drop request carries what the weapon had left in it", "[net][protoc
 
 TEST_CASE("An address with a port on it is taken apart rather than resolved", "[net][udp]")
 {
-    // The menu copies an address as "1.2.3.4:27015", because that is how anybody writes one down.
-    // Pasted into the address box whole it used to be handed to the resolver as the name of a
-    // machine, which fails, and from the outside that is "I put in the address they gave me and it
-    // says it cannot reach them". The transport is only asked about the host part.
+    // The menu copies an address as "1.2.3.4:27015"
     auto transport = CreateUdpTransport(7u);
     CHECK(transport->Connect("127.0.0.1", 41300));
 
-    // And a name is now tried when it is not a dotted address, rather than refused outright.
+    // A name is now tried when it is not a dotted address
     auto byName = CreateUdpTransport(8u);
     CHECK(byName->Connect("localhost", 41301));
 
-    // Something that is neither is still a failure, and says so rather than reaching nowhere.
     auto nonsense = CreateUdpTransport(9u);
     CHECK_FALSE(nonsense->Connect("not a machine anybody has", 41302));
 }
@@ -1227,7 +1176,7 @@ TEST_CASE("A voice frame survives the wire", "[net][protocol][voice]")
 {
     VoiceMessage sent;
     sent.speaker = 2;
-    sent.sequence = 40000; // past the middle, so a sign error in sixteen bits shows
+    sent.sequence = 40000;
     sent.frame.resize(82);
     for (size_t i = 0; i < sent.frame.size(); ++i)
     {
@@ -1247,19 +1196,17 @@ TEST_CASE("A voice frame survives the wire", "[net][protocol][voice]")
     CHECK(back.frame == sent.frame);
 
     INFO("an 82 byte frame took " << bytes.size() << " bytes on the wire");
-    // The header costs a few bits and nothing else. A frame that doubled in size on the wire would
-    // undo the point of compressing it.
+    // The header costs a few bits and nothing else
     CHECK(bytes.size() < sent.frame.size() + 8);
 }
 
 TEST_CASE("A forged voice packet is refused rather than believed", "[net][protocol][voice]")
 {
-    // Packets are attacker-controlled. A reader that believes a length field will happily be told
-    // to allocate more than the packet contains.
+    // Packets are attacker-controlled
     BitWriter writer;
     writer.WriteBits(1, 3);      // speaker
     writer.WriteBits(7, 16);     // sequence
-    writer.WriteBits(320, 9);    // claims the maximum...
+    writer.WriteBits(320, 9);    // claims the maximum
     writer.WriteByte(0xAB);      // ...and provides one byte
     const std::vector<uint8_t>& bytes = writer.Finish();
 
@@ -1267,7 +1214,7 @@ TEST_CASE("A forged voice packet is refused rather than believed", "[net][protoc
     VoiceMessage out;
     CHECK_FALSE(ReadVoice(reader, out));
 
-    // And a speaker who could not exist.
+    // A speaker who could not exist
     BitWriter second;
     second.WriteBits(7, 3); // past kMaxPlayers
     second.WriteBits(0, 16);
@@ -1279,8 +1226,6 @@ TEST_CASE("A forged voice packet is refused rather than believed", "[net][protoc
 
 TEST_CASE("A catch-up event arrives marked quiet, and a live one does not", "[net][protocol]")
 {
-    // Joining a game used to play a burst of every door and dropped item at once, because the
-    // catch-up was indistinguishable from things happening now.
     for (const bool quiet : {false, true})
     {
         WorldEventMessage sent;
@@ -1354,9 +1299,7 @@ TEST_CASE("What a creature is doing, and who it has hold of, go across with it",
 
 TEST_CASE("A sound the host shares arrives by the key of its name, where it was made", "[net][protocol][audio]")
 {
-    // For the sounds nothing else carries -- a locked door rattled, a door being broken down, somebody
-    // struggling in a grip. The name travels as a sixteen-bit key rather than an index into a list, so
-    // two machines whose Assets/Audio differ by a folder still agree about every other sound.
+    // For the sounds nothing else carries
     WorldEventMessage sent;
     sent.kind = WorldEventKind::Sound;
     sent.item = 0xBEEF;
@@ -1403,8 +1346,7 @@ TEST_CASE("A creature up a wall or on the ceiling arrives as one", "[net][protoc
 
 TEST_CASE("The ship is inside what the wire can say", "[net][protocol]")
 {
-    // Aboard: a kilometre and a half out from the sites. Sent in a range that did not reach it, everybody else
-    // arrived at its edge, in empty space, and saw nothing.
+    // Aboard: a kilometre and a half out from the sites
     SECTION("somebody put aboard arrives aboard")
     {
         WorldEventMessage sent;
@@ -1461,7 +1403,7 @@ TEST_CASE("The ship's travel round-trips exactly, setting out and the orbit with
     travel.target = 5;
     travel.body = -1;
     travel.region = 2;
-    // Near a moon an astronomical unit out: the last of the way is smaller than a float can hold there.
+    // Near a moon an astronomical unit out
     travel.position = {0.987654321012345, -0.000123456789, 1.234567890123};
     travel.velocity = {1.0e-3f, -2.0e-6f, 3.5e-4f};
     travel.from = 4;
@@ -1516,7 +1458,7 @@ TEST_CASE("A deposit's state and the terminal's cargo page cross the wire", "[ne
 
     WorldEventMessage terminal;
     terminal.kind = WorldEventKind::Terminal;
-    terminal.index = 4; // the fifth page: the hold
+    terminal.index = 4; // the fifth page
     terminal.item = 2;
     const WorldEventMessage gotTerminal = roundTrip(terminal);
     CHECK(gotTerminal.index == 4);
@@ -1535,7 +1477,7 @@ TEST_CASE("Who has the navigation map crosses the wire: nobody, or which player"
         const std::vector<uint8_t>& bytes = writer.Finish();
         BitReader reader(bytes.data(), bytes.size());
         WorldEventMessage received;
-        received.player = 5; // (anything but what was sent: it must come from the wire)
+        received.player = 5; // Anything but what was sent
         REQUIRE(ReadWorldEvent(reader, received));
         CHECK(received.kind == WorldEventKind::MapHeld);
         CHECK(received.player == holder);
@@ -1544,13 +1486,13 @@ TEST_CASE("Who has the navigation map crosses the wire: nobody, or which player"
 
 TEST_CASE("Every kind of world event reads back as the kind it was written as, and reads no further than it wrote", "[net][protocol]")
 {
-    for (uint32_t kind = 1; kind < static_cast<uint32_t>(WorldEventKind::Count); ++kind) // (0 is none)
+    for (uint32_t kind = 1; kind < static_cast<uint32_t>(WorldEventKind::Count); ++kind) // 0 is none
     {
         WorldEventMessage sent;
         sent.kind = static_cast<WorldEventKind>(kind);
         BitWriter writer;
         WriteWorldEvent(writer, sent);
-        writer.WriteBits(0x2Du, 6); // a marker after it: what is read for this event must stop short of it
+        writer.WriteBits(0x2Du, 6); // a marker after it
         const std::vector<uint8_t>& bytes = writer.Finish();
         BitReader reader(bytes.data(), bytes.size());
         WorldEventMessage received;
@@ -1563,7 +1505,6 @@ TEST_CASE("Every kind of world event reads back as the kind it was written as, a
 
 TEST_CASE("A cinematic the host films is filmed for everybody: whether it is, sent with it", "[net][protocol]")
 {
-    // You, 2026-11-22: none of the cutscenes worked for the others -- whether it was filmed was never sent.
     for (const bool film : {true, false})
     {
         WorldEventMessage sent;
@@ -1587,7 +1528,6 @@ TEST_CASE("A cinematic the host films is filmed for everybody: whether it is, se
 
 TEST_CASE("A giant's pose is sent whole: how far it bends down, standing still, reaching in, whom it holds, its throw", "[net][protocol][giant]")
 {
-    // You, 2026-11-22: on the others' machines a giant stood at another height, its strands somewhere else.
     CreatureStateMessage sent;
     sent.giant.present = true;
     sent.giant.kind = 0;
@@ -1616,7 +1556,7 @@ TEST_CASE("A giant's pose is sent whole: how far it bends down, standing still, 
     CHECK(std::abs(got.thrown - 1.25f) < 0.07f);
     CHECK(std::abs(got.pullOut - 0.8f) < 0.07f);
 
-    // And nobody held, nothing thrown: as it was.
+    // Nobody held, nothing thrown
     sent.giant.holding = -1;
     sent.giant.thrown = -1.0f;
     sent.giant.flags = 0;

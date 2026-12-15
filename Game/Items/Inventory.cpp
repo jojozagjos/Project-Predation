@@ -4,7 +4,6 @@
 
 namespace pred
 {
-
 Inventory::Inventory(int slotCount)
 {
     Resize(slotCount);
@@ -39,7 +38,7 @@ bool Inventory::CanAdd(const ItemDatabase& database, ItemId item, int count) con
     {
         return false;
     }
-    // (Hands already full with something big: no second.)
+    // Hands already full with something big
     if (definition->twoHanded && TwoHandedSlot(database) != kNoSlot)
     {
         return false;
@@ -78,7 +77,6 @@ int Inventory::Add(const ItemDatabase& database, ItemId item, int count, int rou
 
     int remaining = count;
 
-    // Top up existing stacks first, so picking things up does not fragment the bag.
     for (Slot& slot : m_slots)
     {
         if (remaining <= 0)
@@ -105,9 +103,7 @@ int Inventory::Add(const ItemDatabase& database, ItemId item, int count, int rou
             const int moved = std::min(definition->maxStack, remaining);
             slot.item = item;
             slot.count = moved;
-            // The state travels with the item onto the slot it opens for itself. Anything that
-            // stacked onto an existing pile above keeps that pile's state, because a stack of
-            // identical things cannot say which of them a magazine belongs to.
+            // The state travels with the item onto the slot it opens for itself
             slot.rounds = rounds;
             slot.reserve = reserve;
             remaining -= moved;
@@ -240,8 +236,7 @@ void Inventory::SelectNext(int direction)
     {
         return;
     }
-    // The wheel runs through the slots and through empty hands, so there is a way back to carrying
-    // nothing without having to remember which slot you had out.
+    // The wheel runs through the slots and through empty hands
     const int count = SlotCount() + 1;
     const int from = m_selected == kNoSlot ? SlotCount() : m_selected;
     const int next = ((from + direction) % count + count) % count;

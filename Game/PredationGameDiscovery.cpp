@@ -1,8 +1,4 @@
-// What the crew has found (Q1 of the gameplay review, FIX 742): the mission's things -- its terminal, its breaker board, a fuse box,
-// a feeder cabinet, a plant's or a station's chain and its fuel, a code note, a donor rack, the optional find -- are known to the
-// objective tracker only once somebody has seen them: looked at from near enough, with nothing between. The host watches everybody
-// and says what has been seen (MissionState::seen), so a thing found by one is known to all. Before that the tracker knows only what
-// the briefing's map gave: which building it is in, by the name on its sign -- found the rest of the way by looking.
+// What the crew has found
 
 #include "Game/PredationGame.h"
 
@@ -16,11 +12,9 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// How near, and how squarely looked at, a thing has to be to be seen; and how near it is seen whichever way somebody faces.
+// How near, and how squarely looked at, a thing has to be to be seen
 constexpr float kSeenFrom = 16.0f;
 constexpr float kSeenAhead = 0.3f;
 constexpr float kTouching = 2.5f;
@@ -80,7 +74,7 @@ void PredationGame::UpdateSeen(float dt)
         return;
     }
     m_discoveryIn = 0.25f;
-    // Everybody's eyes, and the way each is looking.
+    // Everybody's eyes, and the way each is looking
     struct Eye
     {
         glm::vec3 at;
@@ -103,7 +97,7 @@ void PredationGame::UpdateSeen(float dt)
         }
     }
     const uint16_t before = m_mission.seen;
-    // (The terminal found dead without a map is seen too.)
+    // The terminal found dead without a map is seen too
     if (m_mission.found)
     {
         m_mission.seen = static_cast<uint16_t>(m_mission.seen | MissionState::kSeenTerminal);
@@ -129,7 +123,7 @@ void PredationGame::UpdateSeen(float dt)
             {
                 continue;
             }
-            // Nothing between: the first thing the line meets is the thing itself, or near enough it (a wall it is on).
+            // Nothing between
             const RayHit hit = physics.RayCastStatic(eye.at, way, away);
             if (hit && hit.distance < away - 0.8f)
             {
@@ -156,8 +150,7 @@ bool PredationGame::ObjectiveTargetFrom(const glm::vec3& here, glm::vec3& at, st
     {
         return true;
     }
-    // One of the mission's things not yet seen: only the building it is in, by its sign, where the briefing gave a map -- and nothing
-    // more once inside it: it is to be searched for.
+    // One of the mission's things not yet seen
     for (int bit = 0; bit < MissionState::kSeenCount; ++bit)
     {
         glm::vec3 thing;
@@ -191,7 +184,7 @@ bool PredationGame::ObjectiveTargetFrom(const glm::vec3& here, glm::vec3& at, st
             }
             return false;
         }
-        // Its nearest way in.
+        // Its nearest way in
         float best = 1.0e9f;
         for (const FacilityLayout::Exit& exit : building.exits)
         {

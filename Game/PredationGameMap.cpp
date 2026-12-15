@@ -1,6 +1,4 @@
-// The system map and the ship's travel: looking at the system from the navigation console, pointing things out to the
-// others, choosing where to go and where to go down, and the ship flying there. The map's picture is Game/Campaign/
-// SystemMap and Engine/Render/PlanetRenderer; travel is Game/Campaign/Travel.
+// The system map and the ship's travel
 
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
@@ -26,25 +24,21 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// How often the host tells everybody how the ship stands and who is pointing at what.
 constexpr float kTravelSendEvery = 0.1f;
 
-// Colder than this (degrees Celsius), a site's water is ice and its rain falls as snow.
+// Colder than this (degrees Celsius), a site's water is ice and its rain falls as snow
 constexpr float kFreezes = -2.0f;
-// When the shuttle, dropped out of the bay, starts down at the world (ship_launch's clock).
+// When the shuttle, dropped out of the bay, starts down at the world (ship_launch's clock)
 constexpr float kDiveFrom = 11.5f;
 
-// A region's seed as the site builder takes it.
+// A region's seed as the site builder takes it
 uint16_t SiteSeed(uint32_t seed)
 {
     const auto folded = static_cast<uint16_t>((seed ^ (seed >> 16)) & 0xFFFFu);
     return folded == 0 ? uint16_t{1} : folded;
 }
-
 
 } // namespace
 
@@ -60,18 +54,17 @@ PlanetLook PredationGame::LookOf(const Body& body)
     look.cloudColor = body.cloudColor;
     look.airColor = body.airColor;
     look.air = body.air;
-    // (Its air's height against its size: higher on a small world, deep on a giant -- PlanetRenderer's haze round its edge.)
+    // Its air's height against its size
     look.airHeight = body.gas ? 2.2f : std::clamp(1.0f / std::sqrt(std::max(body.radius, 0.05f)), 0.6f, 2.6f);
     look.gas = body.gas;
     look.seed = static_cast<float>(body.seed % 997u) * 0.37f;
     look.rings = body.rings;
     look.ringColor = body.ringColor;
-    // Its weather, seen from space as it is felt on the ground: more cloud and storms turning in it where it rains or snows,
-    // grey sheets of fog, tan veils of dust over a dusty world, dark plumes over an ash-choked one.
+    // Its weather, seen from space as it is felt on the ground
     if (!body.gas && body.air >= 0.015f)
     {
         const std::string& w = body.weather;
-        // (A sea world under clear skies -- Universe -- keeps them: its weather in a few storms, its sea seen.)
+        // A sea world under clear skies
         const float clear = body.oceanAmount > 0.8f && body.clouds < 0.3f ? 0.4f : 1.0f;
         const auto more = [&](float clouds, float storms) {
             look.clouds = std::max(look.clouds, clouds * clear);
@@ -134,7 +127,7 @@ bool PredationGame::RegionLandable(const Body& body, int region) const
     return RegionKnown(body, region) && body.Landable();
 }
 
-// --- What is asked of the campaign ----------------------------------------------------------------------------------
+// What is asked of the campaign
 
 void PredationGame::AskCampaign(CampaignAction action, int a, int b)
 {
@@ -152,7 +145,7 @@ void PredationGame::AskCampaign(CampaignAction action, int a, int b)
 
 bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int a, int b)
 {
-    // The ship's terminal's, which are not the map's.
+    // The ship's terminal's
     switch (action)
     {
     case CampaignAction::WearSuit: WearSuit(player, static_cast<uint32_t>(a) | (static_cast<uint64_t>(static_cast<uint32_t>(b)) << 32)); return true;
@@ -181,7 +174,6 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     {
     case CampaignAction::SetCourse:
     {
-        // Only aboard, and not while the ship is already doing something that has the picture.
         if (m_map != MapChoice::Ship || m_cine.Active() || system->Find(a) == nullptr)
         {
             return false;
@@ -268,8 +260,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     }
 
     case CampaignAction::Door:
-        // Only on the ground does it open; it can always be shut -- and, shutting, it waits open while anybody stands in it
-        // (ShipMap::UpdateHatch).
+        // Only on the ground does it open
         if (a != 0 && !ShipLanded())
         {
             return false;
@@ -280,7 +271,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
 
     case CampaignAction::PlotOnward:
     {
-        // A world of the system just plotted for, to fly on to once there.
+        // A world of the system just plotted for, to fly on to once there
         const StarSystem* to = m_campaign.plan.set && m_campaign.plan.toSystem ? m_universe.System(m_campaign.plan.system) : nullptr;
         if (to == nullptr || to->Find(a) == nullptr)
         {
@@ -292,7 +283,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     }
 
     case CampaignAction::HoldMap:
-        // The first to ask has it, until they give it up; anybody else asking is told who has it.
+        // The first to ask has it, until they give it up
         if (a != 0 && m_mapHolder != kNobody && m_mapHolder != player)
         {
             SendMapHolder();
@@ -311,7 +302,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
 
     case CampaignAction::Depart:
     {
-        // Off the ground only with everybody aboard: nobody is left on the pad as the station is left behind.
+        // Off the ground only with everybody aboard
         if (!m_campaign.plan.set || !LeavingBlocked().empty())
         {
             return false;
@@ -321,7 +312,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
         const bool done = plan.toSystem ? DoCampaignAction(player, CampaignAction::SetSystemCourse, static_cast<int>(static_cast<uint32_t>(plan.system & 0xFFFFFFFFu)),
                                                            static_cast<int>(static_cast<uint32_t>(plan.system >> 32)))
                                         : DoCampaignAction(player, CampaignAction::SetCourse, plan.body, plan.region);
-        // Across the stars and on to a world there, if one was picked: the crossing knows where it goes on to.
+        // Across the stars and on to a world there, if one was picked
         if (done && plan.toSystem)
         {
             m_campaign.travel.onward = plan.body;
@@ -375,11 +366,10 @@ void PredationGame::ChooseLandingRegion(int region)
     }
     if (!RegionLandable(*body, region))
     {
-        // Nowhere chosen: the ship stays in orbit until somebody picks where to go down on the map -- never a place picked
-        // for them.
+        // Nowhere chosen
         region = -1;
     }
-    // A hub's field: the ship itself sets down there, and nobody needs the shuttle.
+    // A hub's field
     if (RegionIsPort(*body, region))
     {
         const bool already = m_campaign.landed;
@@ -389,9 +379,7 @@ void PredationGame::ChooseLandingRegion(int region)
         m_shipOrbiting = 0;
         m_groundBody = body->index;
         m_groundRegion = region;
-        // Setting down: its cutscenes (you, 2026-11-12: the ship's comings and goings filmed; only the shuttle's flights seen from the
-        // seats) -- going down into the world out of its orbit (ship_entry, you 2026-11-13: it skipped going into it), then onto the
-        // field (ship_land) -- after whatever is playing.
+        // Setting down
         if (!already && m_map == MapChoice::Ship && HasCinematic("ship_land"))
         {
             const std::string first = HasCinematic("ship_entry") ? "ship_entry" : "ship_land";
@@ -414,7 +402,7 @@ void PredationGame::ChooseLandingRegion(int region)
         CampaignChanged();
         return;
     }
-    // Anywhere else the ship stays up, in orbit, and the shuttle goes down: up off the pad first, if it was on one.
+    // Anywhere else the ship stays up, in orbit, and the shuttle goes down
     if (m_campaign.landed && m_map == MapChoice::Ship && !m_cine.Active())
     {
         Travel::Lift(m_campaign);
@@ -429,10 +417,9 @@ void PredationGame::ChooseLandingRegion(int region)
         m_shipOrbiting = 0;
         return;
     }
-    // The kind of place it is decides what is there (SitePlan::SiteKind), carried in the seed.
+    // The kind of place it is decides what is there (SitePlan::SiteKind)
     const uint16_t seed = SitePlan::SeedFor(SiteSeed(body->regions[static_cast<size_t>(region)].seed), SiteKindOf(body->regions[static_cast<size_t>(region)]));
-    // A real place: whatever a test asked its site to be made as (test_site's biome, ground, water, warmth) is forgotten -- kept, the
-    // next real site was made as the test's (a sea on an airless moon: you, 2026-11-24; FIX 729).
+    // A real place
     const bool tested = !m_siteBiomePreview.empty() || !m_siteTerrainPreview.empty() || !m_siteWaterPreview.empty() || !std::isnan(m_siteTemperaturePreview);
     m_siteBiomePreview.clear();
     m_siteTerrainPreview.clear();
@@ -442,18 +429,16 @@ void PredationGame::ChooseLandingRegion(int region)
     {
         SendSiteChoices();
     }
-    // Made once the ship is over it, before anybody launches for it (OnUpdate) -- not now, while it may yet go somewhere else.
+    // Made once the ship is over it, before anybody launches for it (OnUpdate)
     m_siteToBuild = m_facility.Seed() != seed || m_mission.stage == MissionState::Stage::Over || tested ? seed : 0;
     m_shipOrbiting = seed;
     m_shipReady = true;
-    // And round the orbit to be over it -- the shuttle goes down from right above it, not from wherever the ship happened to
-    // be (LaunchFromShip waits for it). Not begun again for the place it is already going to or over.
+    // Round the orbit to be over it
     const glm::vec3 over = AreaOnGlobe(body->regions[static_cast<size_t>(region)]);
     if (glm::length(m_campaign.travel.overAt) < 0.5f || glm::dot(glm::normalize(m_campaign.travel.overAt), glm::normalize(over)) < 0.9999f)
     {
         Travel::MoveOver(m_campaign, *system, body->index, over, ShipDrive());
-        // Not while its coming into orbit is filmed: it goes round to be over the place once that is over, not turning under the
-        // camera as it arrives (you, 2026-11-17).
+        // Not while its coming into orbit is filmed
         if (m_cine.Active() && m_cine.Playing().name == "ship_arrive")
         {
             m_campaign.travel.overSince += std::max(m_cine.Playing().duration - m_cine.Time(), 0.0f);
@@ -465,7 +450,7 @@ void PredationGame::ChooseLandingRegion(int region)
 
 std::string PredationGame::SummaryOf(const Body& body) const
 {
-    // What is known of it, in a line: for the log.
+    // What is known of it, in a line
     std::string text;
     const auto add = [&text](const std::string& part)
     {
@@ -498,7 +483,7 @@ SiteTitle PredationGame::PlaceTitle()
         {
             SiteTitle title;
             title.planet = body->name;
-            // On the site, the one stood on; aboard, the one chosen to go down to (the shuttle's screen, the briefing).
+            // On the site, the one stood on
             const int region = m_map == MapChoice::Facility && m_campaign.region >= 0 ? m_campaign.region
                                : m_campaign.travel.region >= 0                       ? m_campaign.travel.region
                                                                                      : m_campaign.region;
@@ -520,8 +505,7 @@ SiteConditions PredationGame::PlaceConditions(float fogEnd)
     {
         return ConditionsFor(m_facility.Seed(), fogEnd);
     }
-    // The planet's own: how warm, how windy its weather is (somewhere in its range, the same each time for the region),
-    // and how far its weather and its air let anybody see.
+    // The planet's own
     SiteConditions conditions;
     conditions.temperature = static_cast<int>(std::round(body->temperature));
     const WeatherDef* weather = m_universeData.Weather(body->weather);
@@ -530,7 +514,7 @@ SiteConditions PredationGame::PlaceConditions(float fogEnd)
     conditions.wind = weather != nullptr ? static_cast<int>(std::round(weather->wind.x + (weather->wind.y - weather->wind.x) * spread)) : 0;
     const float seeing = (weather != nullptr ? weather->visibility : 1.0f) * (air != nullptr ? air->visibility : 1.0f);
     conditions.visibility = seeing < 0.45f ? "POOR" : seeing < 0.8f ? "LOW" : seeing < 1.15f ? "FAIR" : "GOOD";
-    // No air: nothing to blow, nothing in the way.
+    // No air: nothing to blow, nothing in the way
     conditions.air = body->air > 0.015f;
     if (!conditions.air)
     {
@@ -549,8 +533,7 @@ void PredationGame::ArriveAtBody(bool arriving)
         return;
     }
     m_campaign.AddLog("planet", CampaignState::BodyKey(m_campaign.system, body->index), body->name, "In orbit. " + SummaryOf(*body));
-    // Coming into orbit: filmed (ship_arrive), as the ship's comings and goings are (you, 2026-11-12 and 2026-11-13) -- seen from
-    // aboard it. (Then setting down, where it is a hub's field: ship_land after it.)
+    // Coming into orbit
     if (arriving && m_map == MapChoice::Ship && m_screen == Screen::Playing && !m_campaign.landed && HasCinematic("ship_arrive") && !m_cine.Active())
     {
         PlayCinematic("ship_arrive", 0.0f, true);
@@ -560,7 +543,7 @@ void PredationGame::ArriveAtBody(bool arriving)
     PRED_LOG_INFO(Gameplay, "In orbit of {}", body->name);
 }
 
-// --- Under way ------------------------------------------------------------------------------------------------------
+// Under way
 
 void PredationGame::UpdateTravel(float dt)
 {
@@ -569,7 +552,7 @@ void PredationGame::UpdateTravel(float dt)
     {
         return;
     }
-    // The map, shared with everybody.
+    // The map, shared with everybody
     UpdateSharedMap(dt);
     if (m_sessionMode == SessionMode::Client)
     {
@@ -599,7 +582,7 @@ void PredationGame::UpdateTravel(float dt)
         }
         else if (m_campaign.travel.underway && !m_campaign.travel.interstellar)
         {
-            // Between the host's words, flown the same way here, so the map moves smoothly.
+            // Between the host's words, flown the same way here
             Travel::Step(m_campaign, *system, dt, ShipDrive());
         }
     }
@@ -607,7 +590,7 @@ void PredationGame::UpdateTravel(float dt)
     {
         if (m_campaign.travel.interstellar)
         {
-            // Between the stars: there when the time is up, at the edge of the new system, shown arriving.
+            // Between the stars
             if (!CinematicHoldsWorld() && Travel::StepInterstellar(m_campaign, m_universe))
             {
                 const StarSystem* arrived = CurrentSystem();
@@ -620,8 +603,7 @@ void PredationGame::UpdateTravel(float dt)
                 }
                 ReachFirst("crossing");
                 CampaignChanged();
-                // At the system's edge there is nothing to be shown arriving at (the arrival over a planet is for reaching
-                // one): straight on to the world picked across the stars, if one was, or waiting here to be told where.
+                // At the system's edge there is nothing to be shown arriving at
                 const int onward = m_campaign.travel.onward;
                 m_campaign.travel.onward = -1;
                 if (arrived != nullptr && onward >= 0 && arrived->Find(onward) != nullptr)
@@ -637,7 +619,6 @@ void PredationGame::UpdateTravel(float dt)
                 CampaignChanged();
                 if (m_campaign.body >= 0)
                 {
-                    // There, in orbit of it, or going straight down onto its outpost (ChooseLandingRegion: its cutscene).
                     ArriveAtBody(true);
                 }
                 else
@@ -676,7 +657,7 @@ void PredationGame::UpdateTravel(float dt)
             }
         }
     }
-    // The intercom, on every machine alike, from what it sees change: a course set, changed or called off.
+    // The intercom, on every machine alike, from what it sees change
     {
         const bool underway = m_campaign.travel.underway;
         const int target = m_campaign.travel.target;
@@ -692,7 +673,7 @@ void PredationGame::UpdateTravel(float dt)
             }
             else if (const Body* reached = !underway && m_travelSeenUnderway && !m_campaign.landed ? system->Find(m_campaign.body) : nullptr)
             {
-                // Come into orbit of a world: its name on the picture, and the intercom says so.
+                // Come into orbit of a world
                 ShowPlaceCard({reached->name}, 0.6f);
                 Say("orbit", 1.6f);
             }
@@ -703,12 +684,12 @@ void PredationGame::UpdateTravel(float dt)
     }
     UpdateShipGround();
     m_ship.UpdateHatch(m_scene, m_app->GetMeshes(), dt, DoorwayBlocked());
-    // Her way in heard as it works (everybody's own: its being open is the campaign's).
+    // Her way in heard as it works
     for (const WayIn::Cue& cue : m_ship.TakeWayCues())
     {
         PlayNamed(cue.sound, cue.at, cue.gain, cue.pitch);
     }
-    // What the lamps round it can see changes with it: theirs drawn again as it moves, and once more when it has stopped.
+    // What the lamps round it can see changes with it
     const bool wayMoving = m_ship.WayInMoving();
     if (wayMoving || m_wayWasMoving)
     {
@@ -716,13 +697,13 @@ void PredationGame::UpdateTravel(float dt)
     }
     m_wayWasMoving = wayMoving;
     m_ship.UpdateFittings(m_scene, m_app->GetMeshes(), dt);
-    // (Off the ground it is shut, whichever way she left it: only somewhere landed is there anything to open it onto.)
+    // Off the ground it is shut, whichever way she left it
     if (IsAuthority() && !m_campaign.landed && m_campaign.doorOpen)
     {
         m_campaign.doorOpen = false;
         CampaignChanged();
     }
-    // The hatch's controls, inside and out, on the ground: each opens it or shuts it.
+    // The hatch's controls, inside and out, on the ground
     for (const Entity control : m_hatchControls)
     {
         if (Interactable* door = m_interactions.Find(control))
@@ -743,8 +724,7 @@ void PredationGame::UpdateTravel(float dt)
         helm->verb = m_campaign.travel.underway ? "Change course" : "Set out";
         helm->name = PlanName();
     }
-    // The ship as the campaign has it: its colours, its drive and sensors (their refits: a module's part of it is a thing of its own on
-    // her outside), and what is in its slots.
+    // The ship as the campaign has it
     ShipHullLook look;
     look.primary = m_campaign.colors.primary;
     look.secondary = m_campaign.colors.secondary;
@@ -753,12 +733,12 @@ void PredationGame::UpdateTravel(float dt)
     look.sensors = std::min(m_campaign.Upgrade("sensors"), m_armouryRules.Hull(m_campaign.ship, "sensors"));
     look.modules = m_campaign.modules;
     m_ship.SetLook(m_scene, m_app->GetMeshes(), look);
-    // The shuttle goes with her, in the same paint: in her bay, and down on a site.
+    // The shuttle goes with her, in the same paint
     for (VehicleProp* shuttle : {&m_ship.Shuttle(), &m_facility.Shuttle()})
     {
         shuttle->Repaint(m_scene, Shuttle::kPaint, look.primary);
         shuttle->Repaint(m_scene, Shuttle::kTrim, look.secondary);
-        // Her locker, once it is fitted.
+        // Her locker, once it is fitted
         const bool fitted = m_campaign.Upgrade("shuttle") >= 1;
         shuttle->SetPartsHidden(m_scene, "supply_", !fitted);
         shuttle->SetPartsHidden(m_scene, "fx_supply_", !fitted);
@@ -769,14 +749,13 @@ void PredationGame::UpdateTravel(float dt)
         }
     }
     ShowFitting(dt);
-    // What the ship's own systems go by: under way or not.
     m_shipTravel = m_campaign.travel.underway ? 1.0f : 0.0f;
     m_shipTravelTotal = m_shipTravel;
 }
 
 void PredationGame::ShowFitting(float dt)
 {
-    // A module just put in a slot, for everybody: welded on from outside, sparks off her where it went, and driven home.
+    // A module just put in a slot, for everybody
     if (m_fitShip != m_campaign.ship || m_fitSeen.size() != m_campaign.modules.size())
     {
         m_fitShip = m_campaign.ship;
@@ -817,7 +796,7 @@ void PredationGame::ShowFitting(float dt)
     }
 }
 
-// --- Space out of the windows ------------------------------------------------------------------------------------
+// Space out of the windows
 
 void PredationGame::ClearOutpostInteriors()
 {
@@ -831,11 +810,6 @@ void PredationGame::ClearOutpostInteriors()
 
 void PredationGame::BuildOutpostGround(const FieldLook& field)
 {
-    // As a site's ground (SiteMap::BuildFrom), round a plan with nothing on it but what the outpost pours, levelled under it and
-    // the land blending into it round about -- the world's own ground between its yards: a square round all of it, in the
-    // ship's frame; no cliffs round it, the land running on; the way the ship comes in -- low over the pad's front, from far
-    // out ahead of it -- kept low.
-    // (Kestrel Station's the same way, its fence's square levelled and the road out of its gate: KestrelStation::Footprint.)
     Outpost::Layout layout;
     if (field.kestrel)
     {
@@ -851,7 +825,7 @@ void PredationGame::BuildOutpostGround(const FieldLook& field)
     const glm::vec2 hi{layout.slab.z, layout.slab.w};
     const glm::vec2 middle = (lo + hi) * 0.5f;
     SitePlan plan;
-    // (Kestrel's, whose field has no seed of its own, the same in every campaign: the home world is.)
+    // Kestrel's, whose field has no seed of its own
     constexpr uint32_t kKestrelGround = 0x4B35u;
     plan.seed = field.kestrel ? kKestrelGround : field.seed;
     plan.size = std::max(hi.x - lo.x, hi.y - lo.y) + 20.0f;
@@ -861,7 +835,6 @@ void PredationGame::BuildOutpostGround(const FieldLook& field)
     {
         plan.levelled.push_back(rect + glm::vec4(origin.x, origin.z, origin.x, origin.z));
     }
-    // Its road in, graded into the land, and what stands out on the land round it, stood where the ground is.
     for (SitePlan::Road road : layout.roads)
     {
         for (glm::vec2& point : road.line)
@@ -881,21 +854,21 @@ void PredationGame::BuildOutpostGround(const FieldLook& field)
     }
     plan.keepLow.push_back({origin.x - 80.0f, origin.z - 3000.0f, origin.x + 80.0f, origin.z});
     plan.openEdge = true;
-    // Its world's own ground, weather and all; no water, none of the organism's signs.
+    // Its world's own ground, weather and all
     SiteMap::Look look = SiteLookHere();
     look.water = SiteTerrain::Water::None;
     look.signs = 0.0f;
     m_outpostGround.SetLook(look);
     m_outpostGround.BuildFrom(plan, static_cast<uint16_t>(plan.seed & 0xFFFFu), true, m_scene, m_app->GetMeshes(), m_app->GetPhysics(), nullptr);
     m_outpostGroundSeed = field.seed;
-    // Its smoke and steam, by where they rise.
+    // Its smoke and steam, by where they rise
     m_outpostSmoke.clear();
     m_outpostSteam.clear();
     for (const glm::vec4& plume : layout.plumes)
     {
         (plume.w <= 0.0f ? m_outpostSmoke : m_outpostSteam).push_back({glm::vec3(plume) + origin, plume.w <= 0.0f ? 0.8f : plume.w});
     }
-    // Its roofs, where no weather falls.
+    // Its roofs, where no weather falls
     m_outpostRoofs.clear();
     for (const Outpost::Layout::Roof& roof : layout.roofs)
     {
@@ -906,8 +879,7 @@ void PredationGame::BuildOutpostGround(const FieldLook& field)
 
 void PredationGame::UpdateWater()
 {
-    // A site's water when it is water (lava and acid are not swum in; ice is walked on), its surface where the site has it --
-    // and the water standing in its flooded buildings (SiteMap::Flood), wherever there is a flood under the roof.
+    // A site's water when it is water, its surface where the site has it
     const auto siteWater = [this]
     {
         return m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water && (m_facility.Terrain().HasWater() || m_facility.Terrain().HasStreams());
@@ -926,19 +898,19 @@ void PredationGame::UpdateWater()
                 const float depth = m_facility.WaterAt(at, surface, &standing);
                 return standing || siteWater() ? depth : -1.0f;
             };
-            // (A stream's surface where one runs: it falls as it goes, and is no one level. A flood's, its own.)
+            // A stream's surface where one runs
             m_swimWater.surface = [this](const glm::vec3& at)
             {
                 float surface = m_facility.Terrain().WaterLevel();
                 m_facility.WaterAt(at, surface);
                 return surface;
             };
-            // (The waves only on the sea or a lake, not a stream -- nor a flood, still under its roof.)
+            // The waves only on the sea or a lake
             m_swimWater.rise = [this](float x, float z)
             {
                 const SiteTerrain& terrain = m_facility.Terrain();
                 float flooded = 0.0f;
-                // (Nor in a moon pool, under a building on the sea's floor.)
+                // Nor in a moon pool, under a building on the sea's floor
                 if (!terrain.HasWater() || terrain.WaterSurface(x, z) > terrain.WaterLevel() + 0.01f || m_facility.Flood(x, z, flooded) > 0.0f ||
                     m_facility.UnderBuilding(x, z))
                 {
@@ -951,8 +923,7 @@ void PredationGame::UpdateWater()
     if (swimmable)
     {
         m_swimWater.level = m_facility.Terrain().WaterLevel();
-        // The waves its wind raises -- higher in a storm, and on the open sea far higher than a lake has room for -- by the
-        // campaign's clock, so everybody's are the same.
+        // The waves its wind raises
         const SiteMap::Look& look = m_facility.GetLook();
         const Weather::Kind kind = Weather::KindOf(look.weather);
         const float storm = kind == Weather::Kind::Rain || kind == Weather::Kind::Snow ? glm::smoothstep(0.55f, 1.0f, look.weatherAmount) : 0.0f;
@@ -969,9 +940,7 @@ void PredationGame::UpdateWater()
 
 void PredationGame::UpdateLockouts(float dt)
 {
-    // Each lockout as full of the sea as its doors have it (SiteMap::Lockout): its door into the sea open, full; its door into the
-    // building open, empty; while one waits to open, the air cycling (WorldObjects::kAirlockCycle) -- the sea let in as the far one
-    // waits, let out as the near one does. The same on every machine: the doors are.
+    // Each lockout as full of the sea as its doors have it (SiteMap::Lockout)
     const std::vector<SiteMap::Lockout>& lockouts = m_facility.Lockouts();
     const std::vector<WorldObjects::Door>& doors = m_world.Doors();
     for (size_t k = 0; k < lockouts.size(); ++k)
@@ -1004,8 +973,7 @@ void PredationGame::UpdateLockouts(float dt)
         }
         else
         {
-            // Both shut and nothing cycling: it pumps itself dry (you, 2026-11-15) -- come in out of the sea and the door shut behind,
-            // the water goes down round you over a cycle rather than standing there until the inner door is asked for.
+            // Both shut and nothing cycling
             level = std::max(level - dt / WorldObjects::kAirlockCycle, 0.0f);
         }
         m_facility.SetLockoutLevel(k, level);
@@ -1014,10 +982,7 @@ void PredationGame::UpdateLockouts(float dt)
 
 void PredationGame::UpdateAirlocks(float dt)
 {
-    // An airlock shuts the door behind whoever has come into it by it: once everybody in it is well clear of it (out of its
-    // swing), two seconds on, that door closes by itself -- so the far door is ready to be cycled. Never the door opened from inside to
-    // leave by, never with
-    // anybody in the doorway or about it, nor while the air cycles. The host decides, as for every door; what it does is shared.
+    // An airlock shuts the door behind whoever has come into it by it
     const std::vector<SiteMap::Lockout>& airlocks = m_facility.Airlocks();
     m_airlockHeld.resize(airlocks.size(), 0.0f);
     m_airlockOpen.resize(airlocks.size(), 0);
@@ -1051,7 +1016,7 @@ void PredationGame::UpdateAirlocks(float dt)
         const WorldObjects::Door& out = doors[outer];
         const bool inOpen = std::abs(in.target - in.closedYaw) > 1e-3f;
         const bool outOpen = std::abs(out.target - out.closedYaw) > 1e-3f;
-        // (Exactly one open and nothing cycling: the door somebody came in by.)
+        // Exactly one open and nothing cycling
         if (inOpen == outOpen || in.openIn >= 0.0f || out.openIn >= 0.0f)
         {
             m_airlockHeld[k] = 0.0f;
@@ -1068,7 +1033,7 @@ void PredationGame::UpdateAirlocks(float dt)
             inside = inside || within;
             near = near || glm::distance(glm::vec2(at.x, at.z), glm::vec2(open.hinge.x, open.hinge.z)) < 1.7f;
         }
-        // Which way it was opened: from inside (on the way out -- never shut on whoever opened it) or from outside (on the way in).
+        // Which way it was opened
         if (m_airlockOpen[k] == 0)
         {
             m_airlockOpen[k] = inside ? 2 : 1;
@@ -1095,10 +1060,7 @@ void PredationGame::UpdateAirlocks(float dt)
 
 void PredationGame::MarineSnow(std::vector<Sprite>& out) const
 {
-    // Under water, what the water carries: flecks of it close round the eye, each drifting slowly down and along with the current
-    // and swaying a little, seen faintly by the murk's own light -- and bright where the torch's beam catches them, as a diver's
-    // light lights up the water in front of it. Each in a cell of a grid carried along with the drift, so they stay put as the eye
-    // moves among them. Fogged as the world is.
+    // Under water, what the water carries
     const Environment& lit = m_scene.GetEnvironment();
     const glm::vec3 eye = m_renderEye;
     constexpr float kCell = 1.25f;
@@ -1166,7 +1128,7 @@ void PredationGame::MarineSnow(std::vector<Sprite>& out) const
 
 float PredationGame::SiteLightReach() const
 {
-    // The open sea, clear, lets the day down tens of metres; a lake, a stream or a flood only a couple.
+    // The open sea, clear, lets the day down tens of metres
     const SiteTerrain::Water water = m_facility.GetLook().water;
     const bool sea = water == SiteTerrain::Water::Coast || water == SiteTerrain::Water::Island || water == SiteTerrain::Water::Seabed;
     glm::vec3 tint;
@@ -1207,16 +1169,14 @@ void PredationGame::UpdateShipGround()
     {
         return;
     }
-    // Standing at a hub: its legs down, the station round it, the world's ground in its own colours, the door open.
+    // Standing at a hub
     {
-        // (Or showing an outpost to look at it, wherever the ship is: outpost_preview.)
         const bool down = (ShipLanded() || m_outpostPreview != 0) && system->Find(m_campaign.body) != nullptr;
         if (down)
         {
             m_groundBody = m_campaign.body;
             m_groundRegion = m_campaign.travel.region;
         }
-        // (And while the ship is filmed lifting off it, still standing there to be seen going: SetStageAtShip.)
         const bool landed = down || (GroundCinematic() && system->Find(m_groundBody) != nullptr);
         const Body* at = system->Find(m_groundBody);
         glm::vec3 ground{0.4f};
@@ -1226,13 +1186,12 @@ void PredationGame::UpdateShipGround()
             ground = biome->siteGround;
             rock = biome->siteRock;
         }
-        // Kestrel Station on the home world, built by hand; any other world's outpost planned from its own seed, its name on it.
+        // Kestrel Station on the home world, built by hand
         FieldLook field;
         field.ground = ground;
         field.rock = rock;
         const StarSystem* home = m_universe.System(m_universe.Home());
         field.kestrel = home != nullptr && m_campaign.system == home->id.Packed() && m_groundBody == home->hub;
-        // Its name over the operations block's door, and its operator's number under it where its owner goes by one.
         std::vector<std::string> name;
         if (at != nullptr && m_groundRegion >= 0 && m_groundRegion < static_cast<int>(at->regions.size()))
         {
@@ -1256,7 +1215,7 @@ void PredationGame::UpdateShipGround()
             preview.seed = m_outpostPreview;
             preview.designation = "OUTPOST " + std::to_string(10 + m_outpostPreview % 90u);
             preview.operatorNumber = static_cast<int>(100 + m_outpostPreview % 9900u);
-            // Its owner as asked, or one by its seed.
+            // Its owner as asked, or one by its seed
             preview.owner = m_outpostPreviewOwner;
             if (preview.owner.empty() && !m_universeData.owners.empty())
             {
@@ -1272,7 +1231,6 @@ void PredationGame::UpdateShipGround()
             }
         }
         m_ship.SetField(m_scene, m_app->GetMeshes(), landed, field);
-        // And the world's own ground round it, at an outpost and at Kestrel Station.
         const bool outpostGround = landed;
         if (outpostGround && (!m_outpostGround.Built() || m_outpostGroundSeed != field.seed))
         {
@@ -1282,9 +1240,7 @@ void PredationGame::UpdateShipGround()
         {
             m_outpostGround.Clear(m_scene, m_app->GetPhysics(), nullptr);
         }
-        // Its buildings to go into (OutpostInteriors) -- another world's outpost, not Kestrel's -- stood in for at once, then built inside
-        // one every so many frames, in their order: the same on every machine.
-        // (Not while the ship is coming down onto it or going up off it: nobody goes into them then.)
+        // Its buildings to go into (OutpostInteriors)
         const bool interiors = landed && !GroundCinematic() && !field.kestrel && m_outpostGround.Built();
         if (m_outpostInteriors.Planned() && (!interiors || !(m_interiorsLook == field)))
         {
@@ -1310,7 +1266,7 @@ void PredationGame::UpdateShipGround()
             }
             m_interiorWait = 20;
         }
-        // The stage ship's gear and stair as the cutscene has them (its "gear" and "stair" markers), folding and sliding as they go.
+        // The stage ship's gear and stair as the cutscene has them
         m_ship.SetStageAtShip(GroundCinematic());
         m_ship.SetGear(landed, GroundCinematic() && m_stageGear);
         m_ship.SetStair(landed, GroundCinematic() && m_stageStair);
@@ -1322,8 +1278,6 @@ void PredationGame::UpdateShipGround()
 Entity PredationGame::MakeSign(const KestrelStation::Sign& sign, const std::string& meshName, TextureHandle texture, int wide, int high, int textureWide,
                                int textureHigh, MeshHandle& mesh)
 {
-    // A flat panel facing +z, both faces, its picture the part of the texture drawn into (wide by high of it; half a texel in
-    // from the edge, where what is beyond would be blended in).
     MeshData quad;
     const float w = sign.width * 0.5f;
     const float h = sign.height * 0.5f;
@@ -1339,14 +1293,13 @@ Entity PredationGame::MakeSign(const KestrelStation::Sign& sign, const std::stri
     Transform at;
     at.position = ShipMap::ToWorld(sign.at);
     at.rotation = glm::angleAxis(glm::radians(sign.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
-    // Paint on the ground lies flat, its top where it faces.
+    // Paint on the ground lies flat, its top where it faces
     const bool floor = sign.style == KestrelStation::Sign::Style::Floor;
     if (floor)
     {
         at.rotation = at.rotation * glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
     }
     const bool logo = sign.style == KestrelStation::Sign::Style::Logo;
-    // Painted, or lit no longer: only as light falls on it.
     const bool painted = sign.style == KestrelStation::Sign::Style::Painted || floor || sign.dark;
     Material material = Material::Diffuse(sign.dark ? glm::vec3(0.45f) : glm::vec3(1.0f), painted ? 0.9f : 0.4f);
     material.baseColorTexture = texture;
@@ -1423,7 +1376,7 @@ std::string PredationGame::OutpostTag(const LandingRegion& region) const
 void PredationGame::UpdateHubSigns(bool shown, const FieldLook& field, const std::vector<std::string>& name)
 {
     TextureLibrary& textures = m_app->GetTextures();
-    // Kestrel's, made once, the first time the ship stands there; shown and hidden after.
+    // Kestrel's, made once, the first time the ship stands there
     if (shown && field.kestrel && m_hubSigns.empty())
     {
         for (const KestrelStation::Sign& sign : KestrelStation::Signs(true))
@@ -1439,9 +1392,7 @@ void PredationGame::UpdateHubSigns(bool shown, const FieldLook& field, const std
             m_hubSigns.push_back(MakeSign(sign, "sign_" + sign.id, texture, wide, high, wide, high, mesh));
         }
     }
-    // Another outpost's, made again whenever it is another outpost: what its plan puts up, and its name on its operations block.
-    // Each sign drawn into a texture kept for its place in the list, as wide as any sign is, so going from outpost to outpost
-    // makes no more of them.
+    // Another outpost's, made again whenever it is another outpost
     if (shown && !field.kestrel && (!m_outpostSignsBuilt || m_outpostSignsSeed != field.seed || m_outpostSignsName != name || !(m_outpostSignsStyle == field.style)))
     {
         for (const Entity entity : m_outpostSigns)
@@ -1496,8 +1447,7 @@ void PredationGame::UpdateHubSigns(bool shown, const FieldLook& field, const std
 
 std::string PredationGame::LeavingBlocked() const
 {
-    // Nobody is left behind -- on the pad, or down at a site with the ship in orbit over it -- everybody up is aboard (you, 2026-11-22:
-    // make sure everyone has to be in the ship).
+    // Nobody is left behind
     int outside = m_player.State().alive && !ShipMap::Aboard(m_player.State().position) ? 1 : 0;
     for (const RemotePlayerView& remote : RemotePlayers())
     {
@@ -1528,8 +1478,6 @@ bool PredationGame::DoorwayBlocked(bool (*inDoorway)(const glm::vec3&)) const
 
 bool PredationGame::ShipLanded() const
 {
-    // (Not yet while it is filmed coming into orbit or going down into the world out of it -- ship_arrive, ship_entry -- in space, before
-    // it is over the field.)
     return m_campaignOpen && m_campaign.landed && !m_campaign.travel.underway && m_campaign.body >= 0 &&
            !(m_cine.Active() && (m_cine.Playing().name == "ship_entry" || m_cine.Playing().name == "ship_arrive"));
 }
@@ -1565,8 +1513,7 @@ float PredationGame::LaunchDive() const
     {
         return 0.0f;
     }
-    // From the nose going down at it, after the drop out of the bay, to the heat at its height (the track's go_to_site); and
-    // back up from it to the ship, out of the heat with the world filling everything behind, falling away below.
+    // From the nose going down at it, after the drop out of the bay
     const std::string& name = m_cine.Playing().name;
     if (name == "ship_launch")
     {
@@ -1581,8 +1528,7 @@ float PredationGame::LaunchDive() const
 
 void PredationGame::PlayLeaving(bool fromGround)
 {
-    // Up off a hub's pad: its cutscene. Out of orbit, nobody is taken out of the ship to watch it go: the engines light, the dust
-    // starts past the windows, the intercom says so -- however good the drive.
+    // Up off a hub's pad
     PRED_LOG_INFO(Gameplay, "The ship leaves {}", fromGround ? "the ground" : "orbit");
     if (fromGround && m_map == MapChoice::Ship && HasCinematic("ship_takeoff"))
     {
@@ -1644,7 +1590,7 @@ std::string PredationGame::NameOfPlayer(uint8_t player) const
 
 float PredationGame::TravelTimeLeft()
 {
-    // Flown ahead twice a second of the campaign's clock, counted down between.
+    // Flown ahead twice a second of the campaign's clock
     const StarSystem* system = CurrentSystem();
     if (system == nullptr || !m_campaign.travel.underway)
     {
@@ -1667,7 +1613,6 @@ std::string PredationGame::PlanName()
     }
     if (plan.toSystem)
     {
-        // Its world, if one there was picked to fly on to; otherwise the system.
         const StarSystem* to = m_universe.System(plan.system);
         const Body* onward = to != nullptr ? to->Find(plan.body) : nullptr;
         return onward != nullptr ? onward->name : m_universe.Glance(SystemId::Unpack(plan.system)).name;
@@ -1727,8 +1672,6 @@ PredationGame::SkyState PredationGame::SkyState::Toward(const SkyState& other, f
     };
     SkyState state;
     state.sunDirection = way(sunDirection, other.sunDirection);
-    // The sun in the sky does not slide across it from where it was to where it will be (two frames that do not line
-    // up: over the ground and in space) -- it goes out, and comes back where it now is, while the sky changes round it.
     state.skySunDirection = t < 0.5f ? skySunDirection : other.skySunDirection;
     state.skySun = t < 0.5f ? skySun * (1.0f - glm::smoothstep(0.3f, 0.5f, t)) : other.skySun * glm::smoothstep(0.5f, 0.7f, t);
     state.sunColor = glm::mix(sunColor, other.sunColor, t);
@@ -1736,14 +1679,14 @@ PredationGame::SkyState PredationGame::SkyState::Toward(const SkyState& other, f
     state.ambientSky = glm::mix(ambientSky, other.ambientSky, t);
     state.ambientGround = glm::mix(ambientGround, other.ambientGround, t);
     state.fogColor = glm::mix(fogColor, other.fogColor, t);
-    // Fog thins away as it is left behind: by how far, which a mix of distances does not do evenly.
+    // Fog thins away as it is left behind
     state.fogStart = std::exp(glm::mix(std::log(std::max(fogStart, 1.0f)), std::log(std::max(other.fogStart, 1.0f)), t));
     state.fogEnd = std::exp(glm::mix(std::log(std::max(fogEnd, 1.0f)), std::log(std::max(other.fogEnd, 1.0f)), t));
     state.stars = glm::mix(stars, other.stars, t);
     state.skyAir = glm::mix(skyAir, other.skyAir, t);
     state.skyAirColor = glm::mix(skyAirColor, other.skyAirColor, t);
     state.sunDisc = glm::mix(sunDisc, other.sunDisc, t);
-    // What hangs in the sky is the one being gone to's.
+    // What hangs in the sky is the one being gone to's
     state.planetRadius = t < 0.5f ? planetRadius : other.planetRadius;
     state.planetDirection = t < 0.5f ? planetDirection : other.planetDirection;
     return state;
@@ -1771,7 +1714,7 @@ void PredationGame::SkyState::Into(Environment& environment) const
 
 void PredationGame::SetGroundSky(Environment& environment)
 {
-    // Under a sky, not in space: no bodies hung in it.
+    // Under a sky, not in space
     m_spaceBodies.clear();
     const StarSystem* system = CurrentSystem();
     if (const Body* body = system != nullptr ? system->Find(m_groundBody) : nullptr)
@@ -1782,31 +1725,26 @@ void PredationGame::SetGroundSky(Environment& environment)
 
 float PredationGame::RegionTemperature(const Body& body, const LandingRegion& region)
 {
-    // (Far towards a pole, a good deal colder.)
+    // Far towards a pole, a good deal colder
     return body.temperature + (std::abs(region.latLon.x) > 55.0f ? -25.0f : 0.0f);
 }
 
 SiteMap::Look PredationGame::SiteLookHere()
 {
-    // The site the shuttle goes down to is on the body the ship is over: its own ground and rock, and its own weather --
-    // rain freezing to snow where it is cold enough and snow melting to rain where it is not, and nothing at all without
-    // air to carry it.
+    // The site the shuttle goes down to is on the body the ship is over
     SiteMap::Look look;
     const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
     const Body* body = system != nullptr ? system->Find(m_campaign.body) : nullptr;
     const std::string terrain = !m_siteTerrainPreview.empty() ? m_siteTerrainPreview : body != nullptr ? body->terrain : std::string();
     look.terrain = SiteTerrain::ShapeOf(terrain);
     look.dunes = terrain == "dunes";
-    // What a test asked to live there (site_fauna), and its main building flooded (site_flood): set before anything else, for a
-    // test map with no world under it too.
     look.fauna = m_siteFaunaPreview;
-    // (Where there is work -- a contract, a finding -- something nearly always lives there.)
+    // Where there is work
     look.fauna.work = m_campaignOpen && m_campaign.travel.region >= 0 &&
                       (ContractAt(m_campaign.system, m_campaign.body, m_campaign.travel.region) != nullptr ||
                        LeadAt(m_campaign.system, m_campaign.body, m_campaign.travel.region) != nullptr);
     look.flood = m_siteFloodPreview;
     look.floodLevel = m_siteFloodLevelPreview;
-    // (With no world under the ship, only what a test asked for: test_site.)
     const std::string biomeId = !m_siteBiomePreview.empty() ? m_siteBiomePreview : body != nullptr ? body->biome : std::string();
     if (biomeId.empty())
     {
@@ -1822,10 +1760,10 @@ SiteMap::Look PredationGame::SiteLookHere()
         look.blendColour = biome->blendColour;
         look.blendShare = biome->blendShare;
         look.biome = biomeId;
-        // (A test's site, by its biome: airless if that kind of world never has air.)
+        // A test's site, by its biome
         const bool neverAir = std::all_of(biome->atmospheres.begin(), biome->atmospheres.end(), [](const auto& kind) { return kind.first == "none"; });
         look.airless = m_siteBiomePreview.empty() ? body != nullptr && body->air <= 0.0f : neverAir;
-        // Its air as the world has it -- or, for a test's site, as that kind of world mostly has it.
+        // Its air as the world has it
         if (m_siteBiomePreview.empty() && body != nullptr)
         {
             look.air = body->atmosphere;
@@ -1835,8 +1773,7 @@ SiteMap::Look PredationGame::SiteLookHere()
             look.air = std::max_element(biome->atmospheres.begin(), biome->atmospheres.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
         }
     }
-    // How warm it is there: the world's at the place it is going down to; a test's biome's usual (site_biome, test_site),
-    // so a volcanic test site is not snowed on by the world it was built on; or what a test asked for (site_temperature).
+    // How warm it is there
     float temperature = body != nullptr ? body->temperature : 15.0f;
     if (body != nullptr && m_campaign.travel.region >= 0 && m_campaign.travel.region < static_cast<int>(body->regions.size()))
     {
@@ -1853,9 +1790,7 @@ SiteMap::Look PredationGame::SiteLookHere()
     {
         temperature = m_siteTemperaturePreview;
     }
-    // Its water: the sea over all of it on an ocean world (you, 2026-11-03: its facilities on the sea's floor, not over the water),
-    // all round on an island world, along one side at a coast; lakes in the low ground where things grow -- and pools of lava in a
-    // volcanic world's, of acid in a toxic one's, frozen lakes on an icy one; none in a desert or on bare rock.
+    // Its water: the sea over all of it on an ocean world
     {
         const bool coast = body != nullptr && m_campaign.travel.region >= 0 && m_campaign.travel.region < static_cast<int>(body->regions.size()) &&
                            body->regions[static_cast<size_t>(m_campaign.travel.region)].designation.find("COAST") != std::string::npos;
@@ -1865,12 +1800,11 @@ SiteMap::Look PredationGame::SiteLookHere()
                      : look.biome == "temperate" || look.biome == "jungle" || look.biome == "volcanic" || look.biome == "toxic" || look.biome == "frozen"
                          ? SiteTerrain::Water::Lakes
                                                              : SiteTerrain::Water::None;
-        // (No lakes nor sea on an airless world -- a moon, a bare rock: nothing liquid stands without air over it.)
+        // No lakes nor sea on an airless world
         if (look.airless)
         {
             look.water = SiteTerrain::Water::None;
         }
-        // (Or what a test asked for: site_water, test_site.)
         if (m_siteWaterPreview == "none" || m_siteWaterPreview == "lakes" || m_siteWaterPreview == "coast" || m_siteWaterPreview == "island" ||
             m_siteWaterPreview == "seabed")
         {
@@ -1880,9 +1814,6 @@ SiteMap::Look PredationGame::SiteLookHere()
                          : m_siteWaterPreview == "seabed" ? SiteTerrain::Water::Seabed
                                                           : SiteTerrain::Water::None;
         }
-        // What it is: lava and acid in their worlds' low ground (the sea is the sea); ice wherever it is cold enough to freeze --
-        // sea, lake or stream -- as cold as the rain falls as snow there. (Never a sea with a site on its floor: frozen over, nobody
-        // could get down to it.)
         const bool lakes = look.water == SiteTerrain::Water::Lakes;
         const bool seabed = look.water == SiteTerrain::Water::Seabed;
         look.temperature = temperature;
@@ -1890,16 +1821,14 @@ SiteMap::Look PredationGame::SiteLookHere()
                       : lakes && look.biome == "toxic"  ? SiteMap::Look::Liquid::Acid
                       : !seabed && (look.biome == "frozen" || temperature < kFreezes) ? SiteMap::Look::Liquid::Ice
                                                                                        : SiteMap::Look::Liquid::Water;
-        // Along the sea, a beach: sand up from the water (a sand world's beach is its own sand; an icy one's, its snow) --
-        // and bare sandy patches inland, the grass thin on them. Round a lake, its second ground a little way up from the water.
-        // (The sea's floor sand too, in patches.)
+        // Along the sea, a beach
         const bool sea = look.water == SiteTerrain::Water::Coast || look.water == SiteTerrain::Water::Island || seabed;
         if (sea && look.surface != "sand" && look.surface != "snow_02")
         {
             if (look.blend != "sand")
             {
                 look.blend = "sand";
-                // (Black sand on a volcanic world's shore.)
+                // Black sand on a volcanic world's shore
                 look.blendColour = look.biome == "volcanic" ? glm::vec3(0.07f, 0.065f, 0.06f) : glm::vec3(0.36f, 0.31f, 0.22f);
                 look.blendShare = 0.14f;
             }
@@ -1910,9 +1839,6 @@ SiteMap::Look PredationGame::SiteLookHere()
             look.blendShore = 1.0f;
         }
     }
-    // Signs of the organism wherever the creatures are -- at every site -- faint near home, plainer the further out it is
-    // (until a site has a difficulty of its own, the further out the harder): by the place, so the same for everyone and every
-    // visit. (Or as a test asked for: site_signs.)
     if (system != nullptr && body != nullptr)
     {
         look.signs = RegionSigns(*system, m_campaign.body, m_campaign.travel.region);
@@ -1923,8 +1849,7 @@ SiteMap::Look PredationGame::SiteLookHere()
     }
     look.weather = "none";
     look.weatherAmount = 0.0f;
-    // Its weather: the world's -- or, for a site built as on another biome (site_biome, test_site), that biome's usual
-    // weather -- at how warm it is there (above).
+    // Its weather
     std::string weatherId = body != nullptr ? body->weather : std::string();
     bool air = body != nullptr && body->air > 0.015f;
     if (!m_siteBiomePreview.empty())
@@ -1967,12 +1892,11 @@ uint16_t PredationGame::SiteSeedOf(const LandingRegion& region)
 std::string PredationGame::RegionRead(const LandingRegion& region) const
 {
     const RegionKindDef* kind = m_universeData.RegionKind(region.kind);
-    // (The other way round where its mission is: a facility's plant to start, a signal gone silent -- MissionPlan::KindFor.)
     const uint16_t seed = SiteSeedOf(region);
     const MissionPlan::Kind mission = MissionPlan::KindFor(seed);
     const bool other = mission == MissionPlan::Kind::Activate || mission == MissionPlan::Kind::Revive;
     std::string read = kind != nullptr ? (other ? kind->readOther : kind->read) : std::string();
-    // What the place is for, from its seed alone: known from orbit by what is built there.
+    // What the place is for, from its seed alone
     const std::string key = "{type}";
     if (const size_t at = read.find(key); at != std::string::npos)
     {
@@ -1983,7 +1907,7 @@ std::string PredationGame::RegionRead(const LandingRegion& region) const
 
 float PredationGame::RegionSigns(const StarSystem& system, int body, int region) const
 {
-    // By the place, so the same for everyone and every visit: further from home plainer, give or take a little.
+    // By the place, so the same for everyone and every visit
     uint64_t h = system.id.Packed() * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(body + 1) * 0xBF58476D1CE4E5B9ull ^
                  static_cast<uint64_t>(region + 7) * 0x94D049BB133111EBull;
     h ^= h >> 31;
@@ -1996,9 +1920,6 @@ float PredationGame::RegionSigns(const StarSystem& system, int body, int region)
 
 float PredationGame::ComplicationBudget()
 {
-    // A client builds the mission the host has: the host's budget, sent with the site (FIX 765). Its own reckoning, from what of the
-    // campaign it had been told yet, could differ -- and the mission with it: the host's with its power out, the client's with no
-    // breaker board to restore it at.
     if (m_sessionMode == SessionMode::Client && m_hostBudgetSet)
     {
         return m_hostBudget;
@@ -2014,13 +1935,13 @@ float PredationGame::ComplicationBudget()
     {
         return -1.0f;
     }
-    // The set contracts that begin a campaign: one thing to put right at most -- learning the ropes.
+    // The set contracts that begin a campaign
     const CampaignState::Contract* contract = ContractAt(m_campaign.system, m_campaign.body, m_campaign.travel.region);
     if (contract != nullptr && contract->set >= 0)
     {
         return 1.0f;
     }
-    // Further out, more: from one and a half near home to five and a half at the edge.
+    // Further out, more
     return 1.5f + 4.0f * RegionSigns(*system, m_campaign.body, m_campaign.travel.region);
 }
 
@@ -2037,7 +1958,6 @@ int PredationGame::RegionRisk(const StarSystem& system, int body, int region) co
     in.charted = area.charted;
     in.signs = RegionSigns(system, body, region);
     in.air = world->air > 0.015f;
-    // How rough its weather is: by how much falls and how little can be seen in it, the storms the worst.
     if (const WeatherDef* weather = in.air ? m_universeData.Weather(world->weather) : nullptr)
     {
         const std::string& w = world->weather;
@@ -2046,7 +1966,7 @@ int PredationGame::RegionRisk(const StarSystem& system, int body, int region) co
     }
     in.temperature = RegionTemperature(*world, area);
     in.night = system.SunHeight(body, area.latLon, m_campaign.clock) < 0.0f;
-    // Work there only with a contract or a finding (FIX 496).
+    // Work there only with a contract or a finding
     in.work = !m_campaignOpen || ContractAt(system.id.Packed(), body, region) != nullptr || LeadAt(system.id.Packed(), body, region) != nullptr;
     return Difficulty::Rate(in);
 }
@@ -2066,7 +1986,7 @@ float PredationGame::LocalHour(const StarSystem& system, const Body& body, int r
     {
         return 12.0f;
     }
-    // As SetSkyOver: the star's way over the place, in its east and up; noon with it overhead, sunrise with it to the east.
+    // As SetSkyOver
     const glm::vec3 up = AreaOnGlobe(body.regions[static_cast<size_t>(region)]);
     glm::vec3 east = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), up);
     east = glm::length(east) > 1.0e-4f ? glm::normalize(east) : glm::vec3(1.0f, 0.0f, 0.0f);
@@ -2081,13 +2001,12 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     {
         return;
     }
-    // Where the star is from the place: its height and bearing over the ground there, as the world turns. In the
-    // ship's frame, up is up, north is ahead of the bow and east to starboard.
+    // Where the star is from the place
     const glm::vec3 up = AreaOnGlobe(body.regions[static_cast<size_t>(region)]);
     glm::vec3 east = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), up);
     east = glm::length(east) > 1.0e-4f ? glm::normalize(east) : glm::vec3(1.0f, 0.0f, 0.0f);
     const glm::vec3 north = glm::cross(up, east);
-    // A direction in the body's frame, over the place.
+    // A direction in the body's frame, over the place
     const auto overHere = [&](const glm::vec3& d) { return glm::normalize(glm::vec3(glm::dot(d, east), glm::dot(d, up), -glm::dot(d, north))); };
     const glm::vec3 towardsSun = overHere(SunOverBody(system, body));
     const float height = towardsSun.y;
@@ -2106,12 +2025,10 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     }
     environment.planetRadius = 0.0f;
     environment.skySun = 1.0f;
-    // Its own star's light: a red dwarf's orange, a white star's cold white -- the eye adjusting a little towards white, not
-    // all the way.
+    // Its own star's light
     const glm::vec3 starLight = glm::mix(system.starColor, glm::vec3(1.0f), 0.08f);
 
-    // A ringed world's own rings, over its ground: their plane through its middle about its pole (the globe's y), seen from
-    // here (the sky shader draws them from that; their size and colour as a near planet's are).
+    // A ringed world's own rings, over its ground
     environment.ownRings = glm::vec4(0.0f);
     if (body.rings.y > 0.0f && body.parent < 0)
     {
@@ -2119,16 +2036,10 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
         environment.ownRings = glm::vec4(overHere(glm::vec3(0.0f, 1.0f, 0.0f)), 1.0f);
     }
 
-    // --- The other worlds in the sky, and what lights the night ------------------------------------------------------
-    // A moon's planet hangs huge over it; a planet's moons cross its sky. Each where it really is from here, as big as it
-    // really looks, lit by the star as it really is -- and the brightest of them above the horizon is the light at night
-    // (a planet over its moon a great deal of it, a moon over its planet some), or, with none up, the stars.
     constexpr float kEarthRadiusAu = 4.26e-5f;
     const double clock = m_campaign.clock;
     const glm::dvec3 here = system.PositionD(body.index, clock);
-    // A second sun, where the system has a companion star: where it is from here, as big and as bright against the first as it
-    // really is -- a close pair's two together, a far one's a brilliant point (seen, however faint against the first: a star a few
-    // dozen AU off is brighter than any moon).
+    // A second sun, where the system has a companion star
     environment.secondSun = glm::vec4(0.0f);
     environment.secondSunColor = glm::vec4(0.0f);
     if (system.HasCompanion() && m_debugCompanion == 0)
@@ -2144,7 +2055,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
         environment.secondSun = glm::vec4(way, std::max(system.companionRadius * kSunRadiusAu / static_cast<float>(distance), 0.0006f));
         environment.secondSunColor = glm::vec4(glm::mix(system.companionColor, glm::vec3(1.0f), 0.08f), 0.55f * std::clamp(ratio, 0.012f, 1.0f));
     }
-    // (Or, to look at: sky_companion -- a close pair's second sun beside the first, or a far one's off across the sky.)
+    // Or, to look at
     if (m_debugCompanion != 0)
     {
         const glm::vec3 first = overHere(SunOverBody(system, body));
@@ -2163,7 +2074,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
         if (other.index == body.index || (other.parent != body.index && body.parent != other.index &&
                                           !(body.parent >= 0 && other.parent == body.parent)))
         {
-            continue; // only the worlds of the same planet's family are near enough to be more than points
+            continue;
         }
         const glm::dvec3 there = system.PositionD(other.index, clock);
         const glm::dvec3 apart = there - here;
@@ -2174,7 +2085,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
         }
         const float angle = static_cast<float>(std::asin(std::min(static_cast<double>(std::max(other.radius, 0.02f) * kEarthRadiusAu) / distance, 0.95)));
         const glm::vec3 way = overHere(system.Over(body.index, glm::vec3(apart / distance), clock));
-        // How much of its face is lit, seen from here: all of it with the star behind us, none with it behind the world.
+        // How much of its face is lit, seen from here
         const glm::vec3 fromItToStar = glm::normalize(glm::vec3(-there));
         const float lit = 0.5f * (1.0f + glm::dot(fromItToStar, glm::vec3(-apart / distance)));
         const glm::vec3 colour = glm::mix(other.groundA, other.cloudColor, other.clouds * 0.6f);
@@ -2201,9 +2112,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     }
     nightLight = std::min(nightLight, 0.5f) * (1.0f - 0.7f * body.clouds);
 
-    // And the ship, in orbit of this world: a point of sunlit light going over, as a satellite is -- brighter the nearer it
-    // is (the orbit is so many of the world's radii up, so over a small moon it is close), seen once the sky is dark enough
-    // for the stars.
+    // The ship, in orbit of this world
     if (discs < Environment::kSkyBodies && m_campaign.body == body.index && !m_campaign.travel.underway && !m_campaign.landed)
     {
         glm::vec3 out;
@@ -2214,7 +2123,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
         const glm::vec3 way = overHere(apart);
         if (way.y > 0.0f)
         {
-            // Its distance in kilometres: the world's radius (6371 km an Earth radius) times how far off it is in them.
+            // Its distance in kilometres
             const float distance = glm::length(apart) * std::max(body.radius, 0.02f) * 6371.0f;
             const float bright = std::clamp(1500.0f / std::max(distance, 1.0f), 0.25f, 2.0f);
             environment.skyBodies[discs * 2] = glm::vec4(way * bright, 1.0e-6f);
@@ -2223,30 +2132,21 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
         }
     }
 
-    // The light on the ground: the star by day; by night what is up; between, the one fading into the other as the light
-    // swings from the one to the other. The sky still draws its star where it is.
+    // The light on the ground
     const float sunUp = glm::smoothstep(-0.1f, 0.12f, height);
-    // The sun's light through the air, low down: what the air scatters out of the beam is the colour of its sky -- air that makes a blue
-    // sky takes the blue out, leaving a low sun yellow, orange, then red; a dusty ochre sky's takes the red out and leaves it pale and
-    // bluish (as Mars's sunsets are) -- through as much air as the light comes through (Kasten and Young's air mass: some 38 times
-    // as much at the horizon as overhead), and the thicker the air the more. Its star's own colour under it: a red dwarf's sunsets
-    // deeper still.
+    // The sun's light through the air, low down
     const float elevation = glm::degrees(std::asin(std::clamp(height, -1.0f, 1.0f)));
     const float mass = 1.0f / (std::max(height, 0.0f) + 0.50572f * std::pow(std::max(elevation + 6.07995f, 0.5f), -1.6364f));
-    // (Its sky's colour is a soft one; the air's choosing among colours is far sharper -- a clear sky's air takes blue out some five
-    // times as readily as red: so the sky's colour taken to a power.)
+    // Its sky's colour is a soft one
     glm::vec3 scattered = glm::pow(glm::max(body.airColor, glm::vec3(0.02f)), glm::vec3(2.5f));
     scattered /= (scattered.r + scattered.g + scattered.b) / 3.0f;
     const glm::vec3 through = glm::exp(-scattered * (0.16f * std::clamp(air, 0.0f, 3.0f) * std::min(mass, 40.0f)));
     const float throughMost = std::max(std::max(through.r, through.g), std::max(through.b, 1.0e-4f));
     const glm::vec3 sunColour = starLight * (through / throughMost);
-    // Bright, not blinding; and dimmer through thick air, which spreads some of it over the sky instead.
-    // How much of its star reaches here (its light over the square of how far off it is, against the Sun's at Earth): a
-    // little brighter or dimmer for it, the eye taking up most of the difference. And the star as big as it really looks from
-    // here -- a red dwarf's near worlds under a big dim sun, a blue-white star's a small fierce one.
+    // Bright, not blinding
     const double fromStar = std::max(glm::length(here), 1.0e-4);
     const float reaching = static_cast<float>(static_cast<double>(std::max(system.luminosity, 0.001f)) / (fromStar * fromStar));
-    // (Dimmer the more air it comes through.)
+    // Dimmer the more air it comes through
     const float sunLight = 1.6f * day * glm::mix(1.0f, std::sqrt(throughMost), 0.6f) * (1.0f - 0.35f * body.clouds) * (1.0f - 0.2f * glm::smoothstep(0.2f, 1.0f, air)) *
                            std::clamp(std::pow(reaching, 0.2f), 0.7f, 1.35f);
     environment.sunDisc = std::clamp(static_cast<float>(0.00465 * static_cast<double>(std::max(system.starRadius, 0.05f)) / fromStar), 0.0012f, 0.06f);
@@ -2259,8 +2159,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
 
     if (air < 0.015f)
     {
-        // No air at all: a black sky with the stars in it whatever the hour, and a hard sun -- the shadows lit only by what
-        // the sunlit ground round them throws back.
+        // No air at all
         environment.stars = 1.0f;
         environment.ambientSky = glm::vec3(0.022f, 0.025f, 0.034f) + ground * sunLight * 0.045f + nightColour * nightGlow * 0.12f;
         environment.ambientGround = ground * (0.08f * sunLight / 1.6f + 0.1f * nightGlow) + glm::vec3(0.01f);
@@ -2269,21 +2168,20 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
         environment.fogEnd = 9000.0f;
         return;
     }
-    // Any air at all lights the sky by day -- a thin one less blue and less bright, its stars showing through as the sun goes
-    // low -- and the stars come out at night, as much as the cloud lets them; and at night it is still air, not space.
+    // Any air at all lights the sky by day
     const float thick = glm::smoothstep(0.015f, 0.2f, air);
     environment.skyAir = std::max(thick, 0.25f);
     environment.skyAirColor = body.airColor;
     environment.stars = std::clamp((1.0f - day * (0.6f + 0.4f * thick)) * (1.0f - 0.8f * body.clouds), 0.0f, 1.0f);
-    // Night not black: the sky's own glow, and whatever is up, are enough to see the shapes of things by.
+    // Night not black
     const glm::vec3 night = glm::vec3(0.045f, 0.054f, 0.078f) + nightColour * nightGlow * 0.12f;
     const glm::vec3 daySky = body.airColor * (0.3f + 0.25f * air) * glm::mix(0.55f, 1.0f, thick);
     environment.ambientSky = glm::mix(night, daySky, day);
     const glm::vec3 haze = glm::mix(body.airColor, ground, 0.25f) * 0.42f;
-    // The haze round the horizon in the low sun's light: the colour that came through.
+    // The haze round the horizon in the low sun's light
     environment.fogColor = glm::mix(night * 0.8f, glm::mix(haze, haze * glm::mix(glm::vec3(1.0f), 1.6f * through / throughMost, 0.75f), low), day);
     environment.ambientGround = ground * (0.12f * day + 0.1f * nightGlow) + glm::vec3(0.018f, 0.02f, 0.026f);
-    // How far anybody can see: by the air and the weather.
+    // How far anybody can see
     float visibility = 1.0f;
     if (const WeatherDef* weather = m_universeData.Weather(body.weather))
     {
@@ -2293,7 +2191,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     {
         visibility *= atmosphere->visibility;
     }
-    // As far as a site's: the land round an outpost is made out to the horizon (SiteMap::BuildFrom), so it is seen a long way.
+    // As far as a site's
     environment.fogStart = 60.0f * visibility;
     environment.fogEnd = std::clamp(4500.0f * visibility, 800.0f, 6500.0f);
 }

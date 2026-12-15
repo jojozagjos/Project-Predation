@@ -36,12 +36,10 @@
 
 using namespace pred;
 
-// A mission site: a few buildings on open ground, closed in by rock, with a pad to land on. Everybody
-// arrives at the pad, and every room of every building has to be somewhere they can walk to from it.
+// A mission site
 
 namespace
 {
-
 bool Overlap(glm::vec2 aMin, glm::vec2 aMax, glm::vec2 bMin, glm::vec2 bMax)
 {
     return aMin.x < bMax.x && aMax.x > bMin.x && aMin.y < bMax.y && aMax.y > bMin.y;
@@ -82,23 +80,22 @@ TEST_CASE("A site's buildings stand apart on its ground, each with a way in, cle
                 SitePlan::Footprint(plan.buildings[other], 10.0f, oMin, oMax);
                 CHECK_FALSE(Overlap(min, max, oMin, oMax));
             }
-            // Every way out is on the edge of the building, facing out of it, and into somewhere open.
+            // Every way out is on the edge of the building, facing out of it
             for (const FacilityLayout::Exit& exit : building.exits)
             {
-                // (On the edge of its shape, whatever that is: the cell past it on the ground floor no part of the building.)
                 const glm::ivec2 out = exit.side == 0 ? glm::ivec2(-1, 0) : exit.side == 1 ? glm::ivec2(1, 0) : exit.side == 2 ? glm::ivec2(0, -1) : glm::ivec2(0, 1);
                 const bool onEdge = building.Height(exit.cell.x, exit.cell.y) > building.ground && building.Height(exit.cell.x + out.x, exit.cell.y + out.y) == 0;
                 CHECK(onEdge);
                 CHECK(building.Open(building.ground, exit.cell.x, exit.cell.y));
             }
-            // And the whole of it can be walked from them.
+            // The whole of it can be walked from them
             const std::vector<bool> reach = building.Reachable(true);
             for (const FacilityLayout::Room& room : building.rooms)
             {
                 CHECK(reach[building.Index(room.floor, room.min.x, room.min.y)]);
             }
         }
-        // Nothing to get behind stands in a building or on the pad.
+        // Nothing to get behind stands in a building or on the pad
         for (const SitePlan::Block& block : plan.blocks)
         {
             if (block.kind == SitePlan::BlockKind::Rock || block.kind == SitePlan::BlockKind::Container ||
@@ -124,7 +121,7 @@ TEST_CASE("Inside a site's building is within its walls and under its roof; the 
             CHECK(plan.Indoors(middle + glm::vec3(0.0f, 0.1f, 0.0f)));
             ++rooms;
         }
-        // On the roof is outside.
+        // On the roof is outside
         const glm::vec3 roof = FacilityMap::ToWorld(building, building.floors, glm::vec2(building.width, building.depth) * 0.5f);
         CHECK_FALSE(plan.Indoors(roof + glm::vec3(0.0f, 0.1f, 0.0f)));
     }
@@ -149,7 +146,7 @@ TEST_CASE("A site is planned the same from the same seed, on every machine", "[s
     {
         CHECK(a.blocks[i].centre == b.blocks[i].centre);
     }
-    // And a different seed is a different site.
+    // A different seed is a different site
     const SitePlan c = SitePlan::Generate(78);
     CHECK((c.landing != a.landing || c.buildings.front().origin != a.buildings.front().origin));
 }
@@ -166,13 +163,13 @@ TEST_CASE("A building planned with ways out has an outer wall all round, with a 
     const FacilityLayout layout = FacilityLayout::Generate(5, options);
     REQUIRE(layout.exits.size() == 2);
     const FacilityMap::Blueprint blueprint = FacilityMap::Draw(layout);
-    // Drawn where it was put.
+    // Drawn where it was put
     for (const FacilityMap::Piece& piece : blueprint.pieces)
     {
         CHECK(piece.centre.x > 299.0f);
         CHECK(piece.centre.z > 299.0f);
     }
-    // A door hung in each way out, on the building's edge.
+    // A door hung in each way out, on the building's edge
     int onEdge = 0;
     for (const WorldObjects::PlacedDoor& door : blueprint.placements.doors)
     {
@@ -183,8 +180,6 @@ TEST_CASE("A building planned with ways out has an outer wall all round, with a 
         onEdge += (std::abs(x) < 0.01f || std::abs(x - w) < 0.01f || std::abs(z) < 0.01f || std::abs(z - d) < 0.01f) ? 1 : 0;
     }
     CHECK(onEdge == 2);
-    // Just outside each, and just inside it, a ray along the ground meets no wall between them.
-    // (Only the door itself stands there, and that is not part of the building.)
     PhysicsWorld physics;
     PhysicsWorld::Settings settings;
     settings.workerThreads = 1;
@@ -201,16 +196,14 @@ TEST_CASE("A building planned with ways out has an outer wall all round, with a 
         const glm::vec3 inside = FacilityMap::ExitOutside(layout, exit, -3.0f) + glm::vec3(0.0f, 1.0f, 0.0f);
         const glm::vec3 along = inside - outside;
         CHECK_FALSE(physics.RayCast(outside, along, glm::length(along)).hit);
-        // And beside the doorway, the wall.
+        // Beside the doorway, the wall
         const glm::vec3 sideways = exit.side < 2 ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
         const glm::vec3 beside = outside + sideways * 1.6f;
         CHECK(physics.RayCast(beside, along, glm::length(along)).hit);
     }
 }
 
-// The game checks every level it builds for solids inside one another, and warns of each. A building's own walls
-// and floors are made to reach into each other and are one structure, so say nothing of that; but nothing in it
-// may be inside them, or inside anything else.
+// The game checks every level it builds for solids inside one another, and warns of each
 TEST_CASE("Nothing in a site's buildings is inside anything else, as far as the check the game makes on loading goes", "[site][facility]")
 {
     for (const uint32_t seed : {1u, 3u})
@@ -266,7 +259,7 @@ TEST_CASE("Nothing in a site's buildings is inside anything else, as far as the 
 
 TEST_CASE("From where everybody lands, every room of every building on a site can be walked to", "[site][navigation]")
 {
-    // On the flattest ground and the roughest.
+    // On the flattest ground and the roughest
     const SiteTerrain::Shape shape = GENERATE(SiteTerrain::Shape::Flat, SiteTerrain::Shape::Mountainous, SiteTerrain::Shape::Canyons);
     INFO("shape " << static_cast<int>(shape));
     PhysicsWorld physics;
@@ -314,7 +307,6 @@ TEST_CASE("From where everybody lands, every room of every building on a site ca
     CHECK(unreachable == 0);
 }
 
-
 TEST_CASE("A building set into a hillside: the land risen behind it, the bank against its wall to stand on, no way out or window under it", "[site][hillside]")
 {
     PhysicsWorld physics;
@@ -330,7 +322,7 @@ TEST_CASE("A building set into a hillside: the land risen behind it, the bank ag
     look.biome = "temperate";
     look.weather = "rain";
     site.SetLook(look);
-    // (The first site from seed 3 on with a building set into a hillside: which seeds do changes with how the buildings are planned.)
+    // The first site from seed 3 on with a building set into a hillside
     uint16_t seed = 3;
     const auto anyBanked = [&] { return std::any_of(site.Plan().buildings.begin(), site.Plan().buildings.end(), [](const FacilityLayout& b) { return b.bank.side >= 0; }); };
     site.Build(seed, scene, meshes, physics, nullptr);
@@ -366,7 +358,7 @@ TEST_CASE("A building set into a hillside: the land risen behind it, the bank ag
         const glm::vec2 out = bank.side == 0 ? glm::vec2(-1.0f, 0.0f) : bank.side == 1 ? glm::vec2(1.0f, 0.0f) : bank.side == 2 ? glm::vec2(0.0f, -1.0f)
                                                                                                                                   : glm::vec2(0.0f, 1.0f);
         const glm::vec2 along = glm::vec2(out.y, out.x);
-        // Along the middle of the wall it is banked against: the land kept down by it, risen further back; the bank on it to stand on.
+        // Along the middle of the wall it is banked against
         const glm::vec2 wall = (min + max) * 0.5f + out * glm::abs(glm::dot(max - min, out)) * 0.5f;
         const float floor = building.GroundLevel();
         for (const float offset : {-6.0f, 0.0f, 6.0f})
@@ -379,7 +371,7 @@ TEST_CASE("A building set into a hillside: the land risen behind it, the bank ag
             REQUIRE(hit.hit);
             CHECK(hit.position.y > floor + bank.height * 0.8f);
         }
-        // And nothing of the bank inside it, all of it within reach of the walls.
+        // Nothing of the bank inside it, all of it within reach of the walls
         const MeshData mesh = terrain.Bank(building, look.ground, look.rock);
         REQUIRE_FALSE(mesh.indices.empty());
         for (const uint32_t index : mesh.indices)
@@ -417,15 +409,13 @@ TEST_CASE("A building left to the cold on a frozen world is snowed under: deep d
         ++under;
         CHECK(building.frozen);
         INFO("building at " << building.origin.x << " " << building.origin.z);
-        // Against the side it is deepest on, along the middle of every stretch of wall there well away from a door: standing on snow
-        // a good way up it.
         const int side = static_cast<int>(std::max_element(drifted.begin(), drifted.end()) - drifted.begin());
         const float floor = building.GroundLevel();
         int tried = 0;
         int deep = 0;
         for (const FacilityLayout::OuterWall& wall : building.OuterWalls())
         {
-            if (wall.side != side || wall.low != 0 || wall.high <= building.ground || wall.to - wall.from < 2) // (none against a buried part's)
+            if (wall.side != side || wall.low != 0 || wall.high <= building.ground || wall.to - wall.from < 2) // None against a buried part's
             {
                 continue;
             }
@@ -449,7 +439,7 @@ TEST_CASE("A building left to the cold on a frozen world is snowed under: deep d
             deep += hit.position.y > floor + 1.0f ? 1 : 0;
         }
         CHECK(deep * 2 >= tried);
-        // And at every door, down at the ground: the snow kept out of it.
+        // At every door, down at the ground
         for (const FacilityLayout::Exit& exit : building.exits)
         {
             const glm::vec3 door = FacilityMap::ExitOutside(building, exit, 0.5f);
@@ -479,7 +469,7 @@ TEST_CASE("A building left long ago or burnt is now and then half fallen in: a c
             INFO("seed " << seed << " building " << b);
             CHECK(b > 0);
             CHECK((building.condition == FacilityLayout::Condition::Abandoned || building.condition == FacilityLayout::Condition::Burnt));
-            // What fell is no part of what stands, and most of it stands.
+            // What fell is no part of what stands, and most of it stands
             int fell = 0;
             int stands = 0;
             for (int z = 0; z < building.depth; ++z)
@@ -493,20 +483,19 @@ TEST_CASE("A building left long ago or burnt is now and then half fallen in: a c
             }
             CHECK(fell >= 6);
             CHECK(stands >= fell * 2);
-            // Every room of what stands reached from the way in.
+            // Every room of what stands reached from the way in
             const std::vector<bool> reach = building.Reachable(true);
             for (const FacilityLayout::Room& room : building.rooms)
             {
                 CHECK(reach[building.Index(room.floor, room.min.x, room.min.y)]);
             }
-            // No window in the wall left standing where it broke.
+            // No window in the wall left standing where it broke
             for (const FacilityOutside::Window& window : FacilityOutside::Windows(building))
             {
                 const int past = window.side == 0 || window.side == 2 ? window.line - 1 : window.line;
                 CHECK((window.side < 2 ? ruin.Height(past, window.bay) : ruin.Height(window.bay, past)) == 0);
             }
-            // Its ruin drawn (FacilityRuin), as broken concrete is, in shapes: a floor over every cell of it, felt; the stumps of its walls
-            // standing on its outline, felt, their tops at heights all along -- not one height, not steps of one; rubble heaped, felt.
+            // Its ruin drawn (FacilityRuin), as broken concrete is, in shapes
             const FacilityMap::Blueprint blueprint = FacilityMap::Draw(building);
             float floorArea = 0.0f;
             std::vector<float> tops;
@@ -519,7 +508,7 @@ TEST_CASE("A building left long ago or burnt is now and then half fallen in: a c
                     const glm::vec3& a = mesh.vertices[mesh.indices[i]].position;
                     const glm::vec3& q = mesh.vertices[mesh.indices[i + 1]].position;
                     const glm::vec3& r = mesh.vertices[mesh.indices[i + 2]].position;
-                    // (Within the building's ground and a little: the ruin, and the damage carried into what stands.)
+                    // Within the building's ground and a little
                     CHECK(a.x > building.origin.x - 4.0f);
                     CHECK(a.x < building.origin.x + static_cast<float>(building.width) * FacilityLayout::kCell + 4.0f);
                     CHECK(a.z > building.origin.z - 4.0f);
@@ -636,7 +625,7 @@ TEST_CASE("Each kind of place plans what that kind has, and keeps its kind throu
             CHECK(SitePlan::KindOf(seed) == kind);
             const SitePlan plan = SitePlan::Generate(seed);
             CHECK(plan.kind == kind);
-            // Always somewhere to go in -- a mission's business is in the first building.
+            // Always somewhere to go in
             REQUIRE(!plan.buildings.empty());
             const auto count = [&](SitePlan::BlockKind block)
             {
@@ -649,14 +638,14 @@ TEST_CASE("Each kind of place plans what that kind has, and keeps its kind throu
             case SiteKind::Wreck: CHECK(count(SitePlan::BlockKind::Debris) >= 8); break;
             case SiteKind::Station:
             case SiteKind::Signal:
-                // (Its own mast.)
+                // Its own mast
                 CHECK(std::count_if(plan.blocks.begin(), plan.blocks.end(), [](const SitePlan::Block& b) { return b.kind == SitePlan::BlockKind::Mast; }) == 1);
                 break;
             }
             CHECK((kind == SiteKind::Wreck) == (count(SitePlan::BlockKind::Debris) > 0));
         }
     }
-    // A seed of an old campaign, from before kinds, is a facility.
+    // A seed of an old campaign, from before kinds, is a facility
     CHECK(SitePlan::KindOf(1) == SiteKind::Facility);
 }
 
@@ -672,7 +661,6 @@ TEST_CASE("A stream or a river runs in from far off, downhill across the world's
             INFO("shape " << static_cast<int>(shape) << " seed " << plan.seed);
             SiteTerrain terrain;
             terrain.Plan(plan, shape, false, SiteTerrain::Water::None, true);
-            // Its ground all there, wherever it is.
             for (float z = plan.origin.z - 60.0f; z < plan.origin.z + plan.size + 60.0f; z += 5.0f)
             {
                 for (float x = plan.origin.x - 60.0f; x < plan.origin.x + plan.size + 60.0f; x += 5.0f)
@@ -680,13 +668,13 @@ TEST_CASE("A stream or a river runs in from far off, downhill across the world's
                     REQUIRE(std::isfinite(terrain.Height(x, z)));
                 }
             }
-            // The buildings' ground still level.
+            // The buildings' ground still level
             for (const FacilityLayout& building : plan.buildings)
             {
                 glm::vec2 min;
                 glm::vec2 max;
                 SitePlan::Footprint(building, 2.0f, min, max);
-                // (Over a bunker's floors, where nothing of it stands, its earth over it.)
+                // Over a bunker's floors, where nothing of it stands, its earth over it
                 const glm::vec2 middle = (min + max) * 0.5f;
                 const glm::vec2 cell = (middle - glm::vec2(building.origin.x, building.origin.z)) / FacilityLayout::kCell;
                 const bool earth = building.ground > 0 && building.Height(static_cast<int>(std::floor(cell.x)), static_cast<int>(std::floor(cell.y))) == building.ground;
@@ -698,13 +686,12 @@ TEST_CASE("A stream or a river runs in from far off, downhill across the world's
                 REQUIRE(stream.line.size() >= 2);
                 for (size_t k = 0; k < stream.line.size(); ++k)
                 {
-                    // Falling as it goes, never rising.
+                    // Falling as it goes, never rising
                     if (k > 0)
                     {
                         CHECK(stream.surface[k] <= stream.surface[k - 1] + 1.0e-4f);
                     }
-                    // Water in its middle, as deep as it is (knee-deep, or a river to swim) and no deeper, where it runs
-                    // over the ground, not where it falls (a cliff's face is not followed so closely by the ground's grid).
+                    // Water in its middle, as deep as it is and no deeper
                     const glm::vec2 at = stream.line[k];
                     const float depth = terrain.WaterDepth(at.x, at.y);
                     const float before = stream.surface[k > 1 ? k - 2 : 0];
@@ -718,7 +705,7 @@ TEST_CASE("A stream or a river runs in from far off, downhill across the world's
                     CHECK(std::isfinite(stream.surface[k]));
                 }
             }
-            // Far from it, dry.
+            // Far from it, dry
             CHECK(terrain.WaterDepth(plan.origin.x + plan.size * 0.5f, plan.origin.z + plan.size * 0.5f) < 0.0f);
         }
     }
@@ -741,7 +728,7 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                 terrain.Plan(plan, shape, shape == Shape::Flat);
                 const auto level = [&](float x, float z) { return std::abs(terrain.Height(x, z) - terrain.Base()) < 0.01f; };
 
-                // Under every building and round it, and at every way in.
+                // Under every building and round it, and at every way in
                 for (const FacilityLayout& building : plan.buildings)
                 {
                     glm::vec2 min;
@@ -760,16 +747,14 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                         CHECK(level(door.x, door.z));
                     }
                 }
-                // The pad, all of it, and where everybody stands off the ramp.
+                // The pad, all of it, and where everybody stands off the ramp
                 for (const glm::vec2 corner : {glm::vec2(0.0f), glm::vec2(-1.0f, -1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, 1.0f), glm::vec2(1.0f, 1.0f)})
                 {
                     CHECK(level(plan.landing.x + corner.x * 8.0f, plan.landing.z + corner.y * 8.0f));
                 }
                 CHECK(level(plan.rampFoot.position.x, plan.rampFoot.position.z));
 
-                // The edge of where anybody may go is the land itself: going straight out from the site, most ways meet ground
-                // too steep to climb (a cliff, or a ravine's side) by about kRoam -- but not every way, no ring of rock -- and
-                // the ground short of it open.
+                // The edge of where anybody may go is the land itself
                 {
                     int blocked = 0;
                     int ways = 0;
@@ -785,7 +770,7 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                         for (int side = 0; side < 4; ++side)
                         {
                             bool stopped = false;
-                            // (Out past where the edge wanders in and out, sixteen metres either way.)
+                            // Out past where the edge wanders in and out, sixteen metres either way
                             for (float d = 12.0f; d <= SiteTerrain::kRoam + 24.0f; d += 1.0f)
                             {
                                 const glm::vec2 at = starts[side] + outs[side] * d;
@@ -802,7 +787,7 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                     CHECK(blocked < ways);
                     CHECK(openNear * 10 > near * 8);
                 }
-                // And the land round it out to the horizon, every way.
+                // The land round it out to the horizon, every way
                 {
                     const MeshData far = terrain.FarMesh(glm::vec3(0.5f), glm::vec3(0.3f));
                     REQUIRE_FALSE(far.indices.empty());
@@ -816,8 +801,7 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                     CHECK(reach.y >= SiteTerrain::kFar - 1.0f);
                 }
 
-                // Every cell drawn -- but those left out under buildings with basements; those partly over a hole cut round it, into more
-                // pieces (FIX 763) -- and nothing drawn over a hole.
+                // Every cell drawn
                 size_t triangles = 0;
                 size_t overHoles = 0;
                 for (int cz = 0; cz < terrain.Chunks(); ++cz)
@@ -846,7 +830,7 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                 }
                 CHECK(triangles >= (cells * cells - leftOut) * 2);
 
-                // And the same everywhere from the same seed.
+                // The same everywhere from the same seed
                 SiteTerrain again;
                 again.Plan(plan, shape, shape == Shape::Flat);
                 for (float x = 0.0f; x < plan.size; x += 37.0f)
@@ -868,7 +852,6 @@ TEST_CASE("Not every world's ground is flat: each shape rises and falls as it sh
         terrain.Plan(plan, shape, dunes);
         float low = 1.0e9f;
         float high = -1.0e9f;
-        // The open ground, clear of the rock rising round it (and its rounded corners).
         for (float z = 40.0f; z < plan.size - 40.0f; z += 4.0f)
         {
             for (float x = 40.0f; x < plan.size - 40.0f; x += 4.0f)
@@ -896,7 +879,7 @@ TEST_CASE("Not every world's ground is flat: each shape rises and falls as it sh
     CHECK(SiteTerrain::ShapeOf("anything") == Shape::Flat);
 }
 
-// Not run with the rest: writes each shape of ground, shaded from above, to terrain_<shape>.ppm for looking at.
+// Not run with the rest
 TEST_CASE("Draw each shape of a site's ground from above", "[.terrain_pictures]")
 {
     using Shape = SiteTerrain::Shape;
@@ -944,7 +927,7 @@ TEST_CASE("What a step sounds like comes from what the ground is laid with", "[s
     CHECK(step("concrete_slab", false) == "concrete");
     CHECK(step("grass_dirt", false) == "grass");
     CHECK(step("building_cladding", false) == "metal");
-    // Nothing laid on it: metal if it is metal, concrete if not.
+    // Nothing laid on it
     CHECK(step("", true) == "metal");
     CHECK(step("", false) == "concrete");
     CHECK(Surfaces::StepName(0) == nullptr);
@@ -961,15 +944,15 @@ TEST_CASE("A site's weather comes and goes in spells, smoothly, the same for eve
         {
             const float now = Weather::SpellAt(seed, clock);
             INFO("seed " << seed << " at " << clock);
-            // Never switched on or off: a second's change is small.
+            // Never switched on or off
             CHECK(std::abs(now - last) < 0.02f);
-            // The same moment, the same weather (every player's clock is the campaign's).
+            // The same moment, the same weather
             CHECK(now == Weather::SpellAt(seed, clock));
             least = std::min(least, now);
             most = std::max(most, now);
             last = now;
         }
-        // Over a few hours: a lull with nothing coming down, and a spell past the usual.
+        // Over a few hours
         CHECK(least < 0.02f);
         CHECK(most > 1.0f);
         CHECK(most <= 1.31f);
@@ -1006,13 +989,13 @@ TEST_CASE("A coast or an island has the sea past it, and nothing built is ever i
             INFO("water " << static_cast<int>(water) << " seed " << plan.seed);
             SiteTerrain terrain;
             terrain.Plan(plan, SiteTerrain::Shape::Rolling, false, water);
-            // (Lakes lie only at some places.)
+            // Lakes lie only at some places
             if (water == Water::Lakes && !terrain.HasWater())
             {
                 continue;
             }
             REQUIRE(terrain.HasWater());
-            // Dry where people built: the buildings, the pad.
+            // Dry where people built
             for (const FacilityLayout& building : plan.buildings)
             {
                 glm::vec2 min;
@@ -1021,7 +1004,7 @@ TEST_CASE("A coast or an island has the sea past it, and nothing built is ever i
                 CHECK(terrain.WaterDepth((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f) < 0.0f);
             }
             CHECK(terrain.WaterDepth(plan.landing.x, plan.landing.z) < 0.0f);
-            // And at a coast or round an island, the sea out there: water in its mesh, deep somewhere.
+            // At a coast or round an island, the sea out there
             if (water != Water::Lakes)
             {
                 const MeshData surface = terrain.WaterMesh();
@@ -1035,7 +1018,7 @@ TEST_CASE("A coast or an island has the sea past it, and nothing built is ever i
             }
         }
     }
-    // No water, no surface.
+    // No water, no surface
     SiteTerrain dry;
     dry.Plan(SitePlan::Generate(1), SiteTerrain::Shape::Flat, false);
     CHECK_FALSE(dry.HasWater());
@@ -1044,9 +1027,9 @@ TEST_CASE("A coast or an island has the sea past it, and nothing built is ever i
 
 TEST_CASE("The ground is two surfaces in patches, and sand along the water", "[site][surfaces]")
 {
-    // None asked for, none anywhere.
+    // None asked for, none anywhere
     CHECK_FALSE(Surfaces::BlendAt(10.0f, 10.0f, 0.0f, 0.0f, -1.0e9f, 0.0f));
-    // About as much of the ground as asked for, in patches (not none, not all).
+    // About as much of the ground as asked for, in patches
     int in = 0;
     int samples = 0;
     for (float z = -400.0f; z < 400.0f; z += 4.0f)
@@ -1060,7 +1043,7 @@ TEST_CASE("The ground is two surfaces in patches, and sand along the water", "[s
     const float share = static_cast<float>(in) / static_cast<float>(samples);
     CHECK(share > 0.1f);
     CHECK(share < 0.5f);
-    // A beach: at the water's edge always, well up from it never.
+    // A beach: at the water's edge always, well up from it never
     CHECK(Surfaces::BlendAt(5.0f, 5.0f, 0.2f, 0.0f, 0.0f, 1.4f));
     CHECK_FALSE(Surfaces::BlendAt(5.0f, 5.0f, 6.0f, 0.0f, 0.0f, 1.4f));
 }
@@ -1070,7 +1053,7 @@ TEST_CASE("Trees grow in woods with clearings, round the site and out to the hor
     const SitePlan plan = SitePlan::Generate(SitePlan::SeedFor(3, SitePlan::SiteKind::Facility));
     SiteTerrain terrain;
     terrain.Plan(plan, SiteTerrain::Shape::Rolling, false, SiteTerrain::Water::Coast);
-    // Nothing grows on ice; a temperate world has both woods and open ground.
+    // Nothing grows on ice
     CHECK(SiteScatter::Woodland(plan.seed, "frozen", 0.0f, 0.0f) == 0.0f);
     int wooded = 0;
     int open = 0;
@@ -1085,7 +1068,7 @@ TEST_CASE("Trees grow in woods with clearings, round the site and out to the hor
     }
     CHECK(wooded > 500);
     CHECK(open > 500);
-    // Trees past the site's own square, not only round the buildings, and none of them standing in the water.
+    // Trees past the site's own square
     int outside = 0;
     for (const SiteScatter::Item& item : SiteScatter::Plan(plan.seed, "temperate", plan, terrain))
     {
@@ -1100,7 +1083,7 @@ TEST_CASE("Trees grow in woods with clearings, round the site and out to the hor
     CHECK(outside > 50);
     CHECK_FALSE(SiteScatter::FarTrees(plan.seed, "temperate", plan, terrain, glm::vec3(0.2f, 0.3f, 0.1f)).indices.empty());
     CHECK(SiteScatter::FarTrees(plan.seed, "desert", plan, terrain, glm::vec3(0.2f, 0.3f, 0.1f)).indices.empty());
-    // The ground as drawn: the field's on it, and no step where the field gives way to the land round it.
+    // The ground as drawn
     const glm::vec2 corner = terrain.Min();
     CHECK(terrain.GroundHeight(corner.x + 50.0f, corner.y + 50.0f) == terrain.Height(corner.x + 50.0f, corner.y + 50.0f));
     const float z = corner.y + terrain.Extent() * 0.5f;
@@ -1117,11 +1100,11 @@ TEST_CASE("Landmarks stand out on the land, never on the site, each its own shap
     const glm::vec2 middle{plan.origin.x + plan.size * 0.5f, plan.origin.z + plan.size * 0.5f};
     for (const Landmark::Placed& landmark : desert)
     {
-        // Out on the land, well past where anybody may go.
+        // Out on the land, well past where anybody may go
         CHECK(glm::distance(glm::vec2(landmark.at.x, landmark.at.z), middle) > plan.size * 0.5f + SiteTerrain::kRoam + 200.0f);
         CHECK(landmark.size > 20.0f);
     }
-    // The same from the same seed; no two of a kind the same shape.
+    // The same from the same seed
     const std::vector<Landmark::Placed> again = Landmark::Scatter(plan.seed, "desert", SiteTerrain::Shape::Flat, plan, terrain);
     REQUIRE(again.size() == desert.size());
     for (size_t i = 0; i < desert.size(); ++i)
@@ -1149,7 +1132,7 @@ TEST_CASE("What lives at a site: often nothing; where something does, its lair s
     {
         const SitePlan plan = SitePlan::Generate(SitePlan::SeedFor(n, SitePlan::SiteKind::Facility));
         const SiteFauna fauna = SiteFauna::Plan(plan, "rocky", 0.6f, plan.seed);
-        // The same every time it is asked, on every machine.
+        // The same every time it is asked, on every machine
         const SiteFauna again = SiteFauna::Plan(plan, "rocky", 0.6f, plan.seed);
         CHECK(fauna.Describe() == again.Describe());
         CHECK(fauna.SeedOf(0) == again.SeedOf(0));
@@ -1158,7 +1141,7 @@ TEST_CASE("What lives at a site: often nothing; where something does, its lair s
             ++empty;
             continue;
         }
-        // A giant, now and then on land: then nothing else, and it starts well out from the buildings.
+        // A giant, now and then on land
         if (fauna.giant)
         {
             ++giants;
@@ -1168,7 +1151,7 @@ TEST_CASE("What lives at a site: often nothing; where something does, its lair s
             CHECK_FALSE(plan.Indoors(glm::vec3(fauna.giantAt.x, plan.origin.y + 1.0f, fauna.giantAt.y), 20.0f));
             continue;
         }
-        // Every one of a group its kind -- chosen, its colours its world's -- and each its own animal.
+        // Every one of a group its kind
         CHECK(CreatureSeed::IsChosen(fauna.SeedOf(0)));
         CHECK(CreatureSeed::Family(fauna.SeedOf(0)) == fauna.family);
         if (fauna.count > 1)
@@ -1209,7 +1192,7 @@ TEST_CASE("What lives at a site: often nothing; where something does, its lair s
     CHECK(outside > 0);
     CHECK(giants < 20); // now and then, on land
 
-    // On the sea's floor, most of the time a leviathan.
+    // On the sea's floor, most of the time a leviathan
     int leviathans = 0;
     for (uint16_t n = 1; n <= 40; ++n)
     {
@@ -1222,7 +1205,7 @@ TEST_CASE("What lives at a site: often nothing; where something does, its lair s
 
 TEST_CASE("The organism's signs: none where nothing lives, round its lair where something does, plainer the nearer; one rhythm everywhere", "[site][signs]")
 {
-    // A site something lives at, its lair out on the land.
+    // A site something lives at, its lair out on the land
     SitePlan plan;
     SiteFauna fauna;
     for (uint16_t n = 1; n <= 200 && fauna.lair != SiteFauna::Lair::Outside; ++n)
@@ -1241,18 +1224,17 @@ TEST_CASE("The organism's signs: none where nothing lives, round its lair where 
     REQUIRE_FALSE(plain.empty());
     CHECK(plain.size() >= faint.size());
     CHECK(plain.front().size > faint.front().size);
-    // Its knot at the lair, the rest round it.
+    // Its knot at the lair, the rest round it
     for (const Signs::Formation& formation : plain)
     {
         CHECK(glm::distance(glm::vec2(formation.at.x, formation.at.z), glm::vec2(fauna.lairAt.x, fauna.lairAt.z)) < 45.0f);
     }
     CHECK_FALSE(Signs::Rock(plain.front(), 1.0f, terrain, plan).indices.empty());
-    // One beside a building grows up its wall, not only along the ground at its foot.
     {
         REQUIRE_FALSE(plan.buildings.empty());
         glm::vec2 lo;
         glm::vec2 hi;
-        // (Beside what stands of it over the ground: a wall under the ground is no wall to climb.)
+        // Beside what stands of it over the ground
         REQUIRE(SitePlan::StandingFootprint(plan.buildings.front(), 0.0f, lo, hi));
         const glm::vec2 by{lo.x - 5.0f, (lo.y + hi.y) * 0.5f};
         Signs::Formation beside;
@@ -1268,7 +1250,7 @@ TEST_CASE("The organism's signs: none where nothing lives, round its lair where 
         }
         CHECK(highest > 2.5f);
     }
-    // The rhythm: between nought and one, at its height once in each, and the same at the same moment wherever it is asked.
+    // The rhythm
     float most = 0.0f;
     for (double t = 0.0; t < 47.0; t += 0.05)
     {
@@ -1283,7 +1265,7 @@ TEST_CASE("The organism's signs: none where nothing lives, round its lair where 
 
 TEST_CASE("A crater field has craters on the ground anybody walks on, not only far off", "[site][terrain]")
 {
-    // (Over a few sites: how many craters land on any one site's walkable ground goes up and down.)
+    // Over a few sites
     int wild = 0;
     int bowls = 0;
     for (const uint16_t seed : {uint16_t{11}, uint16_t{12}, uint16_t{13}, uint16_t{14}})
@@ -1291,8 +1273,7 @@ TEST_CASE("A crater field has craters on the ground anybody walks on, not only f
         const SitePlan plan = SitePlan::Generate(SitePlan::SeedFor(seed, SitePlan::SiteKind::Facility));
         SiteTerrain terrain;
         terrain.Plan(plan, SiteTerrain::Shape::Cratered, false);
-        // Over the wild ground of the site (not what was levelled for it): how many places lie a metre or more below the ground
-        // five metres round them every way -- the floor of a crater.
+        // Over the wild ground of the site
         for (float z = plan.origin.z - 30.0f; z < plan.origin.z + plan.size + 30.0f; z += 4.0f)
         {
             for (float x = plan.origin.x - 30.0f; x < plan.origin.x + plan.size + 30.0f; x += 4.0f)
@@ -1325,13 +1306,12 @@ TEST_CASE("The sea's waves rise and fall with time, higher on the open sea and i
     const Waves lake = Waves::Raised(9.0f, 0.4f, 0.0f, false, 7u);
     CHECK(storm.Highest() > sea.Highest() * 1.5f);
     CHECK(lake.Highest() < 0.5f);
-    // Even in a storm, short and steep off a coast, not an ocean's swell: none of its waves over sixty metres long (one that
-    // long goes by at near ten metres a second).
+    // Even in a storm, short and steep off a coast
     for (int i = 0; i < storm.count; ++i)
     {
         CHECK(storm.waves[static_cast<size_t>(i)].z < 60.0f);
     }
-    // Over a minute at one place out at sea, as drawn three metres apart: up and down by a metre or more.
+    // Over a minute at one place out at sea, as drawn three metres apart
     float lowest = 1.0e9f;
     float highest = -1.0e9f;
     for (int i = 0; i < 120; ++i)
@@ -1342,11 +1322,11 @@ TEST_CASE("The sea's waves rise and fall with time, higher on the open sea and i
     }
     CAPTURE(lowest, highest, sea.Highest());
     CHECK(highest - lowest > 1.0f);
-    // The rise over a place is the moved water's height there: the water moved to it from where it rests.
+    // The rise over a place is the moved water's height there
     const glm::vec2 rest{4.0f, 9.0f};
     const glm::vec3 moved = sea.Moved(rest, 3.0f, 50.0f, 3.0f);
     CHECK(sea.Rise(rest + glm::vec2(moved.x, moved.z), 3.0f, 50.0f, 3.0f) == Catch::Approx(moved.y).margin(0.05f));
-    // In water half a metre deep, hardly anything.
+    // In water half a metre deep, hardly anything
     CHECK(std::abs(sea.Rise({30.0f, -12.0f}, 3.0f, 0.5f, 3.0f)) < 0.3f);
 }
 
@@ -1362,7 +1342,7 @@ TEST_CASE("Valleys reach out into the land from every site, in reach", "[site][t
         const glm::vec2 middle{plan.origin.x + plan.size * 0.5f, plan.origin.z + plan.size * 0.5f};
         for (const SitePlan::Valley& valley : plan.valleys)
         {
-            // Its end well out past the open ground, and everywhere along it in reach.
+            // Its end well out past the open ground, and everywhere along it in reach
             CHECK(glm::distance(valley.end, middle) > plan.size * 0.5f + SiteSpec::kRoam + 40.0f);
             for (size_t i = 0; i + 1 < valley.line.size(); ++i)
             {
@@ -1374,7 +1354,7 @@ TEST_CASE("Valleys reach out into the land from every site, in reach", "[site][t
             }
             CHECK(terrain.PastRoam(valley.end.x, valley.end.y) < 0.0f);
         }
-        // And out there the ground goes on: much more of it in reach than the band round the square alone.
+        // Out there the ground goes on
         int inReach = 0;
         int inBand = 0;
         for (float z = plan.origin.z - 250.0f; z < plan.origin.z + plan.size + 250.0f; z += 5.0f)
@@ -1393,8 +1373,7 @@ TEST_CASE("Valleys reach out into the land from every site, in reach", "[site][t
 
 TEST_CASE("Everything scattered on the ground reaches down to its foot: nothing stands on air", "[site][scatter]")
 {
-    // Each kind's shapes are about a metre, their foot at nought, Plan sinking them into the ground from there: the lowest of
-    // each shape must be at its foot or under it (a boulder's cut-flat underside was a quarter of its height up).
+    // Each kind's shapes are about a metre, their foot at nought
     for (int k = 0; k < static_cast<int>(SiteScatter::Kind::Count); ++k)
     {
         for (int variant = 0; variant < SiteScatter::kVariants; ++variant)
@@ -1436,7 +1415,7 @@ TEST_CASE("Now and then two of a site's buildings are joined under the ground, b
             const glm::vec2 origin{plan.origin.x, plan.origin.z};
             const auto local = [&](const FacilityLayout& building, glm::ivec2 cell)
             { return cell - glm::ivec2(glm::round((glm::vec2(building.origin.x, building.origin.z) - origin) / FacilityLayout::kCell)); };
-            // Each end beside its building's doorway down there; every step to the next cell, side by side.
+            // Each end beside its building's doorway down there
             for (const auto& [index, end] : {std::pair{tunnel.from, tunnel.cells.front()}, std::pair{tunnel.to, tunnel.cells.back()}})
             {
                 const FacilityLayout& building = plan.buildings[static_cast<size_t>(index)];
@@ -1451,7 +1430,7 @@ TEST_CASE("Now and then two of a site's buildings are joined under the ground, b
                 const glm::ivec2 step = tunnel.cells[i] - tunnel.cells[i - 1];
                 CHECK(std::abs(step.x) + std::abs(step.y) == 1);
             }
-            // Under no building, anywhere along it.
+            // Under no building, anywhere along it
             for (const glm::ivec2 cell : tunnel.cells)
             {
                 for (const FacilityLayout& building : plan.buildings)
@@ -1460,12 +1439,12 @@ TEST_CASE("Now and then two of a site's buildings are joined under the ground, b
                     CHECK(building.Height(at.x, at.y) == 0);
                 }
             }
-            // And the ground over it levelled.
+            // The ground over it levelled
             const glm::vec2 middle = origin + (glm::vec2(tunnel.cells[tunnel.cells.size() / 2]) + glm::vec2(0.5f)) * FacilityLayout::kCell;
             CHECK(plan.InBuilding(middle, 0.0f));
         }
     }
-    // Sometimes, not often.
+    // Sometimes, not often
     CHECK(joined > 0);
     CHECK(joined < sites / 3);
 }
@@ -1482,14 +1461,13 @@ TEST_CASE("A building is broken into a cave (a mine's out of its workings): an a
         {
             INFO("seed " << seed);
             ++caves;
-            // Out of a mine's workings, through its doorway there.
+            // Out of a mine's workings, through its doorway there
             REQUIRE(cave.building >= 0);
             const FacilityLayout& building = plan.buildings[static_cast<size_t>(cave.building)];
-            // (A mine's out of its workings; any other's out of its lowest basement.)
+            // A mine's out of its workings
             CHECK((plan.type != SitePlan::FacilityType::Mining || building.workings == 0));
             CHECK_FALSE(building.caves.empty());
             CHECK(cave.passages.size() >= 4);
-            // Open along its passages and in its chambers, the way on from the adit's end open; and that counts as indoors.
             for (const SitePlan::Cave::Passage& passage : cave.passages)
             {
                 const glm::vec3 middle = (passage.a + passage.b) * 0.5f;
@@ -1497,13 +1475,13 @@ TEST_CASE("A building is broken into a cave (a mine's out of its workings): an a
                 CHECK(plan.Indoors(middle));
             }
             CHECK(plan.Indoors(cave.mouth + cave.out * (cave.adit * 0.5f) + glm::vec3(0.0f, 1.0f, 0.0f)));
-            // Flooded, now and then: in its low ground, never up to the adit's floor.
+            // Flooded, now and then
             if (cave.water > cave.bottom)
             {
                 ++flooded;
                 CHECK(cave.water < cave.mouth.y - 0.5f);
             }
-            // Nowhere near under another building, nor back into its own.
+            // Nowhere near under another building, nor back into its own
             for (const FacilityLayout& other : plan.buildings)
             {
                 glm::vec2 min;
@@ -1513,7 +1491,7 @@ TEST_CASE("A building is broken into a cave (a mine's out of its workings): an a
                 {
                     for (const glm::vec3& end : {passage.a, passage.b})
                     {
-                        // (Far enough under its lowest floor, a passage may go under it.)
+                        // Far enough under its lowest floor, a passage may go under it
                         CHECK_FALSE((end.x > min.x && end.x < max.x && end.z > min.y && end.z < max.y && end.y + passage.radius > other.origin.y - 1.0f));
                     }
                 }
@@ -1542,7 +1520,7 @@ TEST_CASE("Other buildings are joined to a cave now and then, each by an adit of
                 const FacilityLayout& building = plan.buildings[static_cast<size_t>(adit.building)];
                 CHECK_FALSE(building.caves.empty());
                 CHECK(building.ground >= 2);
-                // Its adit open, and on from its end to the cave: walked along the way it was laid, every step open and indoors.
+                // Its adit open, and on from its end to the cave
                 for (float a = 0.3f; a < adit.length; a += 0.5f)
                 {
                     const glm::vec3 at = adit.mouth + adit.out * a + glm::vec3(0.0f, 1.2f, 0.0f);
@@ -1550,7 +1528,7 @@ TEST_CASE("Other buildings are joined to a cave now and then, each by an adit of
                     CHECK(plan.Indoors(at));
                 }
             }
-            // Every passage open along its middle, a metre over its floor.
+            // Every passage open along its middle, a metre over its floor
             for (const SitePlan::Cave::Passage& passage : cave.passages)
             {
                 for (float t = 0.0f; t <= 1.0f; t += 0.1f)
@@ -1577,10 +1555,10 @@ TEST_CASE("What lies in a cave lies on its floor", "[site]")
                 ++checked;
                 const glm::vec3 middle{chamber.x, chamber.y - chamber.w * 0.45f, chamber.z};
                 const float floor = cave.FloorUnder(middle);
-                // Just over it open, just under it rock.
+                // Just over it open, just under it rock
                 CHECK(cave.Distance({middle.x, floor + 0.03f, middle.z}) < 0.0f);
                 CHECK(cave.Distance({middle.x, floor - 0.03f, middle.z}) > 0.0f);
-                // And flat there: the chamber's own floor, not dipped where the passage into it runs in.
+                // Flat there
                 CHECK(std::abs(floor - middle.y) < 0.12f);
             }
         }
@@ -1601,23 +1579,22 @@ TEST_CASE("A site on the sea's floor: sealed buildings come into by a moon pool,
             REQUIRE_FALSE(plan.buildings.empty());
             for (const FacilityLayout& building : plan.buildings)
             {
-                CHECK(building.exits.size() <= 2); // (a lockout -- and a way out for a tube -- at most: the rest by its moon pool)
+                CHECK(building.exits.size() <= 2); // A lockout -- and a way out for a tube
                 CHECK(building.ground == 0);
-                // (Half fallen in only where it was left long ago or burnt: and then full of the sea, where it can be seen broken.)
+                // Half fallen in only where it was left long ago or burnt
                 CHECK((!building.ruin.Has() || building.condition == FacilityLayout::Condition::Abandoned ||
                        building.condition == FacilityLayout::Condition::Burnt));
                 CHECK(building.caves.empty());
                 CHECK(building.tunnels.empty());
                 REQUIRE(building.entranceRoom >= 0);
-                // Come into by one way or the other, never both: a lockout through its wall, or a moon pool on its lowest floor.
+                // Come into by one way or the other, never both
                 CHECK(building.HasMoonPool() != !building.exits.empty());
                 if (!building.HasMoonPool())
                 {
                     continue;
                 }
-                // Its moon pool in a room reached from where everybody comes in.
+                // Its moon pool in a room reached from where everybody comes in
                 CHECK(building.At(0, building.moonPool.x, building.moonPool.y) == FacilityLayout::Cell::Room);
-                // (Where everybody comes in, or -- a lockout's little room theirs -- another room on that floor, reached from it.)
                 CHECK(building.Reachable(true)[building.Index(0, building.moonPool.x, building.moonPool.y)]);
             }
             CHECK(plan.caves.empty());
@@ -1643,7 +1620,7 @@ TEST_CASE("A site on the sea's floor: sealed buildings come into by a moon pool,
             }
         }
     }
-    // Its own rooms, furnished as such: suits racked in its dive lockers, decompression chambers, specimen tanks in its wet labs.
+    // Its own rooms, furnished as such
     int suits = 0;
     int chambers = 0;
     int tanks = 0;
@@ -1690,7 +1667,7 @@ TEST_CASE("On the sea's floor: dry inside its buildings, the sea round and under
     const SiteTerrain& terrain = site.Terrain();
     REQUIRE(terrain.Submerged());
     REQUIRE(site.Plan().submerged);
-    // The pad standing in the sea, its deck well over the waves -- and ladders up its sides out of the water onto its deck, to get back on.
+    // The pad standing in the sea, its deck well over the waves
     CHECK(site.Plan().ShuttleBase().y > terrain.WaterLevel() + 0.3f);
     CHECK(site.Plan().ShuttleBase().y > terrain.WaterLevel() + 4.5f);
     CHECK(site.Plan().ShuttleBase().y < terrain.WaterLevel() + 8.0f);
@@ -1704,7 +1681,7 @@ TEST_CASE("On the sea's floor: dry inside its buildings, the sea round and under
     CHECK(padLadders == 3);
     for (const FacilityLayout& building : site.Plan().buildings)
     {
-        // (Come into by a lockout instead: SiteTests' lockout test.)
+        // Come into by a lockout instead
         if (!building.HasMoonPool())
         {
             CHECK(!building.exits.empty());
@@ -1712,9 +1689,9 @@ TEST_CASE("On the sea's floor: dry inside its buildings, the sea round and under
         }
         float surface = 0.0f;
         bool standing = false;
-        // Every building well under the sea, its roof too.
+        // Every building well under the sea, its roof too
         CHECK(building.origin.y + static_cast<float>(building.floors) * FacilityLayout::kStorey < terrain.WaterLevel() - 2.0f);
-        // In its rooms, dry.
+        // In its rooms, dry
         const FacilityLayout::Room& room = building.rooms[static_cast<size_t>(building.entranceRoom)];
         for (int z = room.min.y; z <= room.max.y; ++z)
         {
@@ -1729,14 +1706,14 @@ TEST_CASE("On the sea's floor: dry inside its buildings, the sea round and under
                 CHECK(site.Sealed(at));
             }
         }
-        // In its pool, the sea standing a little under the floor, deep: down to the floor of the sea under the building.
+        // In its pool, the sea standing a little under the floor, deep
         const glm::vec3 pool = FacilityMap::ToWorld(building, 0, glm::vec2(building.moonPool) + glm::vec2(0.5f));
         CHECK(site.WaterAt(pool + glm::vec3(0.0f, -0.6f, 0.0f), surface, &standing) > 2.0f);
         CHECK(standing);
         CHECK(surface == Catch::Approx(building.origin.y - FacilityMap::kPoolWater).margin(0.01f));
         CHECK(site.WaterAt(pool - glm::vec3(0.0f, 2.0f, 0.0f), surface) > 2.0f);
         CHECK(surface == Catch::Approx(building.origin.y - FacilityMap::kPoolWater).margin(0.01f));
-        // Under it beside the pool, and out round it: the sea, its surface far over.
+        // Under it beside the pool, and out round it
         glm::vec2 min;
         glm::vec2 max;
         SitePlan::Footprint(building, 0.0f, min, max);
@@ -1761,7 +1738,7 @@ TEST_CASE("Every airlock on a site of several buildings has its own two doors, e
     SiteMap site;
     SiteMap::Look look;
     look.biome = "barren";
-    look.airless = true; // (where the ways out are airlocks)
+    look.airless = true; // Where the ways out are airlocks
     int checked = 0;
     for (uint16_t seed = 1; seed <= 8; ++seed)
     {
@@ -1776,7 +1753,7 @@ TEST_CASE("Every airlock on a site of several buildings has its own two doors, e
             CHECK(placements.doors[airlock.outer].partner == static_cast<int>(airlock.inner));
             ++checked;
         }
-        // And every door with a partner is that partner's.
+        // Every door with a partner is that partner's
         for (size_t i = 0; i < placements.doors.size(); ++i)
         {
             const int partner = placements.doors[i].partner;
@@ -1804,7 +1781,7 @@ TEST_CASE("A lockout on the sea's floor: its vestibule as full of the sea as its
     look.biome = "oceanic";
     look.liquid = SiteMap::Look::Liquid::Water;
     look.water = SiteTerrain::Water::Seabed;
-    // The first site with a lockout.
+    // The first site with a lockout
     bool found = false;
     for (uint16_t seed = 1; seed <= 30 && !found; ++seed)
     {
@@ -1814,7 +1791,7 @@ TEST_CASE("A lockout on the sea's floor: its vestibule as full of the sea as its
     }
     REQUIRE(found);
     const SiteMap::Lockout lockout = site.Lockouts().front();
-    // Its doors the airlock's two, each the other's partner.
+    // Its doors the airlock's two, each the other's partner
     const WorldObjects::Placements& placements = site.Placements();
     REQUIRE(lockout.inner < placements.doors.size());
     REQUIRE(lockout.outer < placements.doors.size());
@@ -1823,15 +1800,15 @@ TEST_CASE("A lockout on the sea's floor: its vestibule as full of the sea as its
     const glm::vec3 middle = (lockout.min + lockout.max) * 0.5f;
     float surface = 0.0f;
     bool standing = false;
-    // Full, as it starts (ready for whoever comes from the sea).
+    // Full, as it starts
     CHECK(site.WaterAt(middle, surface, &standing) > 1.5f);
     CHECK(standing);
     CHECK(surface == Catch::Approx(lockout.max.y).margin(0.01f));
-    // Half drained, the water half way up it.
+    // Half drained, the water half way up it
     site.SetLockoutLevel(0, 0.5f);
     CHECK(site.WaterAt(middle, surface) > 0.0f);
     CHECK(surface == Catch::Approx((lockout.min.y + lockout.max.y) * 0.5f).margin(0.01f));
-    // Drained: dry.
+    // Drained: dry
     site.SetLockoutLevel(0, 0.0f);
     CHECK(site.WaterAt(middle, surface) <= 0.0f);
 }
@@ -1859,7 +1836,6 @@ TEST_CASE("A building on the sea's floor that has lost its air: the sea up throu
     REQUIRE(building.flooded == 0);
     float surface = 0.0f;
     bool standing = false;
-    // In the room everybody comes in by, the water a metre deep over the floor.
     const FacilityLayout::Room& room = building.rooms[static_cast<size_t>(building.entranceRoom)];
     glm::ivec2 cell = room.min;
     if (cell == building.moonPool)
@@ -1870,11 +1846,11 @@ TEST_CASE("A building on the sea's floor that has lost its air: the sea up throu
     CHECK(site.WaterAt(floor + glm::vec3(0.0f, 0.4f, 0.0f), surface, &standing) > 0.0f);
     CHECK(standing);
     CHECK(surface == Catch::Approx(building.origin.y + 1.0f).margin(0.05f));
-    // Its pool's water at the same level.
+    // Its pool's water at the same level
     const glm::vec3 pool = FacilityMap::ToWorld(building, 0, glm::vec2(building.moonPool) + glm::vec2(0.5f));
     CHECK(site.WaterAt(pool - glm::vec3(0.0f, 1.0f, 0.0f), surface) > 0.0f);
     CHECK(surface == Catch::Approx(building.origin.y + 1.0f).margin(0.05f));
-    // And under the building, away from the pool, the sea's own: its surface far over.
+    // Under the building, away from the pool, the sea's own
     CHECK(site.WaterAt(glm::vec3(pool.x + 1.6f, building.origin.y - 1.2f, pool.z), surface, &standing) > 0.0f);
     CHECK_FALSE(standing);
     CHECK(surface == Catch::Approx(site.Terrain().WaterLevel()));
@@ -1882,7 +1858,7 @@ TEST_CASE("A building on the sea's floor that has lost its air: the sea up throu
 
 TEST_CASE("Water standing in a flooded building never lies in one plane with a step's top", "[site][flood]")
 {
-    // At a metre over its lowest floor -- five steps up exactly -- as a test may ask (site_flood on 1), and with the depths it picks.
+    // At a metre over its lowest floor
     for (const float level : {1.0f, -1.0f})
     {
         INFO("level " << level);
@@ -1924,7 +1900,7 @@ TEST_CASE("Water standing in a flooded building never lies in one plane with a s
 
 TEST_CASE("A building half fallen in is got into through where it broke, and the damage goes on inside it", "[site][ruin]")
 {
-    // A site with one: its ground floor broken through somewhere, into a room or a corridor -- and a floor fallen through, near it.
+    // A site with one
     uint16_t seed = 0;
     for (uint16_t s = 1; s <= 30 && seed == 0; ++s)
     {
@@ -1962,17 +1938,16 @@ TEST_CASE("A building half fallen in is got into through where it broke, and the
         const glm::ivec2 steps[4] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
         for (const FacilityLayout::Ruin::Breach& breach : ruin.breaches)
         {
-            // Every one into a room or a corridor of what stands, from a cell of the ruin.
+            // Every one into a room or a corridor of what stands
             const glm::ivec2 past = breach.cell + steps[breach.side];
             CHECK(ruin.Height(past.x, past.y) > 0);
             const FacilityLayout::Cell behind = building.At(breach.floor, breach.cell.x, breach.cell.y);
             CHECK((behind == FacilityLayout::Cell::Room || behind == FacilityLayout::Cell::Corridor));
-            // (Only the ways in broken right down to the floor: the rest have what is left of the wall standing under them.)
+            // Only the ways in broken right down to the floor
             if (breach.floor != building.ground || breach.low > 0.2f)
             {
                 continue;
             }
-            // Walked through, from out in the ruin to the middle of the cell behind it.
             const glm::vec3 from = FacilityMap::ToWorld(building, building.ground, glm::vec2(past) + glm::vec2(0.5f) + glm::vec2(steps[breach.side]) * 0.2f) + glm::vec3(0.0f, 0.1f, 0.0f);
             const glm::vec3 to = FacilityMap::ToWorld(building, building.ground, glm::vec2(breach.cell) + glm::vec2(0.5f) - glm::vec2(steps[breach.side]) * 0.15f) + glm::vec3(0.0f, 0.1f, 0.0f);
             std::vector<glm::vec3> corners;
@@ -1982,7 +1957,7 @@ TEST_CASE("A building half fallen in is got into through where it broke, and the
             CHECK(reached);
             if (!corners.empty())
             {
-                // Straight through, not round by a door: no further than the two are apart and a little.
+                // Straight through
                 float length = 0.0f;
                 glm::vec3 at = from;
                 for (const glm::vec3& corner : corners)
@@ -1994,19 +1969,17 @@ TEST_CASE("A building half fallen in is got into through where it broke, and the
             }
             ++ways;
         }
-        // And everything in it still reached from its way in, the fallen floors and all.
+        // Everything in it still reached from its way in
         const std::vector<bool> reach = building.Reachable(true);
         for (const FacilityLayout::Room& room : building.rooms)
         {
             CHECK(reach[building.Index(room.floor, room.min.x, room.min.y)]);
         }
-        // Through each wall inside broken through, from the middle of the one cell to the middle of the other, halfway up the hole
-        // (over what is left standing under it, if anything): open.
         for (const FacilityLayout::Ruin::Broken& wall : ruin.broken)
         {
             const glm::ivec2 other = wall.cell + (wall.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
             const float y = (wall.low + wall.high) * 0.5f;
-            // (Through the hole's middle along the wall: it is not in the cell's.)
+            // Through the hole's middle along the wall
             const float along = (wall.from + wall.to) * 0.5f / FacilityLayout::kCell;
             const glm::vec2 shift = wall.side == 0 ? glm::vec2(0.0f, along - 0.5f) : glm::vec2(along - 0.5f, 0.0f);
             const glm::vec3 a = FacilityMap::ToWorld(building, wall.floor, glm::vec2(wall.cell) + glm::vec2(0.5f) + shift) + glm::vec3(0.0f, y, 0.0f);
@@ -2014,7 +1987,7 @@ TEST_CASE("A building half fallen in is got into through where it broke, and the
             CAPTURE(wall.floor, wall.cell.x, wall.cell.y, wall.side);
             CHECK_FALSE(physics.RayCastStatic(a, glm::normalize(b - a), glm::distance(a, b) * 0.8f).hit);
         }
-        // Down through a fallen floor: nothing there but what came down, on the floor under it -- a storey down, a heap's height over it.
+        // Down through a fallen floor
         for (const glm::ivec3& hole : ruin.fallen)
         {
             CHECK(building.At(hole.y, hole.x, hole.z) == FacilityLayout::Cell::Void);
@@ -2043,7 +2016,7 @@ TEST_CASE("On a cold world, buildings joined by an insulated tube above the grou
     look.biome = "frozen";
     look.weather = "snow";
     site.SetLook(look);
-    // (The first site from seed 7 on that has one: which seeds do changes with how the buildings are planned.)
+    // The first site from seed 7 on that has one
     uint16_t seed = 7;
     site.Build(seed, scene, meshes, physics, nullptr);
     while (site.Plan().tubes.empty() && seed < 40)
@@ -2057,22 +2030,22 @@ TEST_CASE("On a cold world, buildings joined by an insulated tube above the grou
     for (const SitePlan::Tube& tube : plan.tubes)
     {
         REQUIRE(tube.points.size() >= 2);
-        // Each end at a way out of its building, marked as joined.
+        // Each end at a way out of its building, marked as joined
         CHECK(plan.buildings[static_cast<size_t>(tube.buildingA)].exits[static_cast<size_t>(tube.exitA)].tubed);
         CHECK(plan.buildings[static_cast<size_t>(tube.buildingB)].exits[static_cast<size_t>(tube.exitB)].tubed);
         for (size_t w = 0; w + 1 < tube.points.size(); ++w)
         {
             const glm::vec3 a = tube.points[w];
             const glm::vec3 b = tube.points[w + 1];
-            // Each run along x or z.
+            // Each run along x or z
             CHECK((std::abs(a.x - b.x) < 0.01f || std::abs(a.z - b.z) < 0.01f));
             const glm::vec3 middle = (a + b) * 0.5f;
-            // Its floor under the middle of each run, at the doors' floor; nothing between there and head height.
+            // Its floor under the middle of each run, at the doors' floor
             const RayHit down = physics.RayCastStatic(middle + glm::vec3(0.0f, 1.5f, 0.0f), {0.0f, -1.0f, 0.0f}, 3.0f);
             REQUIRE(down.hit);
             CHECK(down.position.y == Catch::Approx(a.y).margin(0.25f));
             CHECK_FALSE(physics.RayCastStatic(middle + glm::vec3(0.0f, 0.3f, 0.0f), {0.0f, 1.0f, 0.0f}, 1.8f).hit);
-            // And walls either side of it.
+            // Walls either side of it
             const glm::vec3 along = glm::normalize(b - a);
             const glm::vec3 across{-along.z, 0.0f, along.x};
             CHECK(physics.RayCastStatic(middle + glm::vec3(0.0f, 1.2f, 0.0f), across, 2.0f).hit);
@@ -2080,7 +2053,6 @@ TEST_CASE("On a cold world, buildings joined by an insulated tube above the grou
         }
     }
 }
-
 
 TEST_CASE("Near home, no giant and gentler, smaller things; out in the far reaches, bigger and tougher ones", "[site][fauna]")
 {
@@ -2101,7 +2073,7 @@ TEST_CASE("Near home, no giant and gentler, smaller things; out in the far reach
         CHECK(home.Toughness() >= 0.75f);
         CHECK(far.Toughness() <= 1.34f);
     }
-    // And never a giant in the home system, even on the sea's floor.
+    // Never a giant in the home system, even on the sea's floor
     for (uint16_t n = 1; n <= 40; ++n)
     {
         const SitePlan plan = SitePlan::Generate(SitePlan::SeedFor(n, SitePlan::SiteKind::Facility), true);

@@ -15,7 +15,6 @@ namespace pred
 {
 namespace
 {
-
 constexpr std::array<const char*, static_cast<size_t>(LogCategory::Count)> kCategoryNames = {
     "ENGINE", "PLATFORM", "RENDER", "AUDIO", "NETWORK", "AI", "ANIMATION", "PHYSICS", "GAMEPLAY", "ASSET", "DEBUG"};
 
@@ -94,9 +93,7 @@ void Log::Init(const InitOptions& options)
     {
         std::error_code ec;
         std::filesystem::create_directories(options.logFile.parent_path(), ec);
-        // The run before this one is kept alongside it. A crash is reported after the game has been
-        // restarted, by which time the log that would explain it has been truncated by the restart;
-        // one file back is the difference between a diagnosable fault and a description of one.
+        // The run before this one is kept alongside it
         {
             std::filesystem::path previous = options.logFile;
             previous.replace_extension(".prev.log");
@@ -147,7 +144,7 @@ spdlog::logger& Log::Get(LogCategory category)
     const auto index = std::min(static_cast<size_t>(category), state.loggers.size() - 1);
     if (!state.loggers[index])
     {
-        // Logging before Init (static initializers, unit tests): create a console-only logger on demand.
+        // Logging before Init (static initializers, unit tests)
         std::lock_guard lock(state.mutex);
         if (!state.loggers[index])
         {

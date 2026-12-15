@@ -24,44 +24,36 @@ namespace pred
 {
 namespace
 {
-
-// Every walkable polygon carries this flag, and every query includes it. One flag for now; the later
-// phases add others for doors, vents and ledges, which is what flags are for.
+// Every walkable polygon carries this flag, and every query includes it
 constexpr unsigned short kWalkFlag = 0x01;
 constexpr unsigned short kCrawlFlag = NavMesh::kCrawl;
-// Recast's own area for floor that can be stood on is RC_WALKABLE_AREA; this is the one for floor that
-// can only be crawled along.
+// Recast's own area for floor that can be stood on is RC_WALKABLE_AREA
 constexpr unsigned char kCrawlArea = 2;
-// And for floor that can be stood on under a roof lower than the roomy height, flagged so a tall body's queries leave it out.
+// For floor that can be stood on under a roof lower than the roomy height
 constexpr unsigned char kLowRoofArea = 3;
 constexpr unsigned short kLowRoofFlag = 0x100;
 constexpr unsigned short kTallFlag = NavMesh::kTall;
-// Jumps: joined across a ledge by a link rather than by floor, flagged by how high the top is above the
-// bottom, so each creature takes only the ones its body can make.
+// Jumps: joined across a ledge by a link
 constexpr unsigned short kJumpLowFlag = NavMesh::kJumpLow;
 constexpr unsigned short kJumpMidFlag = NavMesh::kJumpMid;
 constexpr unsigned short kJumpHighFlag = NavMesh::kJumpHigh;
 constexpr unsigned short kDropFlag = NavMesh::kDrop;
-// The longest route a query will return, in polygons and in corners: from where everybody lands to the top floor of a
-// building of six, its stairs up reached by way of its basements, is hundreds of polygons (and the search's nodes, Init,
-// thousands); this is well past that.
+// The longest route a query will return, in polygons and in corners
 constexpr int kMaxPolys = 2048;
 constexpr int kMaxCorners = 256;
 
-// Detour's random point takes a plain function pointer, so the random state it draws on cannot be
-// captured. It lives here, per thread, and is loaded from the caller's seed for the one call.
+// Detour's random point takes a plain function pointer
 thread_local uint32_t t_randomState = 1;
 float DetourRandom()
 {
-    // xorshift, returning [0, 1).
+    // xorshift, returning [0, 1
     t_randomState ^= t_randomState << 13;
     t_randomState ^= t_randomState >> 17;
     t_randomState ^= t_randomState << 5;
     return static_cast<float>(t_randomState & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
 }
 
-// The frees Recast asks for, as unique_ptr deleters, so an early return part way through a build
-// cannot leak the pieces built so far.
+// The frees Recast asks for, as unique_ptr deleters
 struct HeightfieldDeleter
 {
     void operator()(rcHeightfield* p) const { rcFreeHeightField(p); }
@@ -83,9 +75,7 @@ struct DetailDeleter
     void operator()(rcPolyMeshDetail* p) const { rcFreePolyMeshDetail(p); }
 };
 
-
-// The level's triangles, bucketed on a grid across the floor plan, for asking whether a short segment
-// passes through any of them without trying every triangle in the level.
+// The level's triangles, bucketed on a grid across the floor plan
 class TriangleGrid
 {
 public:
@@ -106,7 +96,7 @@ public:
         m_stamp.assign(triangles.size() / 3 + 1, 0);
     }
 
-    // Whether the segment from a to b passes through any triangle.
+    // Whether the segment from a to b passes through any triangle
     bool Blocked(const glm::vec3& a, const glm::vec3& b)
     {
         ++m_visit;
@@ -142,7 +132,7 @@ public:
 private:
     static int Cell(float v) { return static_cast<int>(std::floor(v / 2.0f)); }
     static int64_t Key(int x, int z) { return (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z); }
-    // Moller and Trumbore, for a segment rather than a ray.
+    // Moller and Trumbore, for a segment
     static bool Crosses(const glm::vec3& a, const glm::vec3& b, const glm::vec3& v0, const glm::vec3& v1, const glm::vec3& v2)
     {
         const glm::vec3 direction = b - a;
@@ -188,10 +178,7 @@ struct JumpLinks
     size_t Count() const { return radius.size(); }
 };
 
-// Where a body could jump between two floors: from every open edge of the mesh -- the lip of a crate top,
-// the edge of a platform -- out over the drop to the floor below it, when there is floor below within
-// jumping distance and nothing in the way. Found on the finished mesh, and added to it as links that a
-// route may cross but that are not floor.
+// Where a body could jump between two floors
 JumpLinks FindJumps(const dtNavMesh& mesh, const dtNavMeshQuery& query, const std::vector<glm::vec3>& triangles)
 {
     JumpLinks links;
@@ -200,7 +187,7 @@ JumpLinks FindJumps(const dtNavMesh& mesh, const dtNavMeshQuery& query, const st
     walk.setIncludeFlags(kWalkFlag);
     constexpr size_t kMaxLinks = 8192;
     constexpr float kHighest = 4.6f;   // no drop further than this
-    constexpr float kLowest = 0.45f;   // anything less is a step, not a jump
+    constexpr float kLowest = 0.45f;   // anything less is a step
     constexpr float kJumpableUp = 2.7f; // higher than this is only ever a drop
 
     for (int t = 0; t < mesh.getMaxTiles(); ++t)
@@ -228,7 +215,7 @@ JumpLinks FindJumps(const dtNavMesh& mesh, const dtNavMeshQuery& query, const st
             {
                 if (poly.neis[v] != 0)
                 {
-                    continue; // floor on the other side: not an edge
+                    continue; // floor on the other side
                 }
                 const float* pa = &tile->verts[poly.verts[v] * 3];
                 const float* pb = &tile->verts[poly.verts[(v + 1) % poly.vertCount] * 3];
@@ -253,7 +240,7 @@ JumpLinks FindJumps(const dtNavMesh& mesh, const dtNavMeshQuery& query, const st
                     for (const float reach : {0.75f, 1.0f, 1.35f})
                     {
                         const glm::vec3 over{top.x + out.x * reach, top.y, top.z + out.y * reach};
-                        // Floor below, somewhere between a step and the furthest drop.
+                        // Floor below, somewhere between a step and the furthest drop
                         const float centreY = top.y - (kLowest + kHighest) * 0.5f;
                         const float look[3] = {0.25f, (kHighest - kLowest) * 0.5f, 0.25f};
                         const float centreAt[3] = {over.x, centreY, over.z};
@@ -269,14 +256,14 @@ JumpLinks FindJumps(const dtNavMesh& mesh, const dtNavMeshQuery& query, const st
                         {
                             continue;
                         }
-                        // Clear all the way: out over the lip at head height, then down to the floor.
+                        // Clear all the way
                         const glm::vec3 above{bottom.x, top.y + 0.5f, bottom.z};
                         if (grid.Blocked(top + glm::vec3(0.0f, 0.5f, 0.0f), above) ||
                             grid.Blocked(above, bottom + glm::vec3(0.0f, 0.3f, 0.0f)))
                         {
                             continue;
                         }
-                        // Not one already made from right here to right there.
+                        // Not one already made from right here to right there
                         bool known = false;
                         for (size_t k = 0; k < links.Count() && !known; ++k)
                         {
@@ -307,9 +294,7 @@ JumpLinks FindJumps(const dtNavMesh& mesh, const dtNavMeshQuery& query, const st
     return links;
 }
 
-// Every edge where crawlspace floor meets floor that can be stood on: the middle of the opening, pushed a
-// little out onto the standing side. Openings that are really one wide mouth come out as several edges,
-// so edges near one another are merged.
+// Every edge where crawlspace floor meets floor that can be stood on
 std::vector<glm::vec3> FindCrawlMouths(const dtNavMesh& mesh)
 {
     std::vector<glm::vec3> mouths;
@@ -343,7 +328,7 @@ std::vector<glm::vec3> FindCrawlMouths(const dtNavMesh& mesh)
                 const float* a = &tile->verts[poly.verts[v] * 3];
                 const float* b = &tile->verts[poly.verts[(v + 1) % poly.vertCount] * 3];
                 glm::vec3 middle{(a[0] + b[0]) * 0.5f, (a[1] + b[1]) * 0.5f, (a[2] + b[2]) * 0.5f};
-                // Out onto the standing floor, towards the middle of this polygon.
+                // Out onto the standing floor, towards the middle of this polygon
                 glm::vec3 centre{0.0f};
                 for (int k = 0; k < poly.vertCount; ++k)
                 {
@@ -361,7 +346,7 @@ std::vector<glm::vec3> FindCrawlMouths(const dtNavMesh& mesh)
                 {
                     if (glm::distance(mouths[k], middle) < 2.5f)
                     {
-                        // One opening: kept at the average of its pieces.
+                        // One opening
                         mouths[k] = (mouths[k] * static_cast<float>(merged[k]) + middle) / static_cast<float>(merged[k] + 1);
                         ++merged[k];
                         near = true;
@@ -395,8 +380,7 @@ struct NavMesh::Impl
         dtFreeNavMesh(mesh);
     }
 
-    // How far to look for the mesh around a point: sideways a little, up and down more, because a
-    // point handed in is usually a body's position and that is somewhere above the floor.
+    // How far to look for the mesh around a point
     static void Extents(float reach, float out[3])
     {
         out[0] = reach;
@@ -414,12 +398,12 @@ struct NavMesh::Impl
         return dtStatusSucceed(status) && ref != 0;
     }
 
-    // The filter, with more kinds of floor or link allowed on it.
+    // The filter, with more kinds of floor or link allowed on it
     dtQueryFilter With(uint16_t allowed) const
     {
         dtQueryFilter widened = filter;
         widened.setIncludeFlags(static_cast<unsigned short>(filter.getIncludeFlags() | (allowed & ~kTallFlag)));
-        // A tall body: none of the floor under a low roof.
+        // A tall body
         if ((allowed & kTallFlag) != 0)
         {
             widened.setExcludeFlags(static_cast<unsigned short>(filter.getExcludeFlags() | kLowRoofFlag));
@@ -462,20 +446,16 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
     }
     const auto started = std::chrono::steady_clock::now();
 
-    // Recast wants flat arrays: every corner, and three indices per triangle. The soup is already one corner
-    // per entry, so the indices are just counting.
+    // Recast wants flat arrays
     const int vertexCount = static_cast<int>(triangles.size());
     const int triangleCount = vertexCount / 3;
     const float* vertices = &triangles.front().x;
 
-    // Every number here is in cells, so the metres the caller gave are converted once, rounding in whichever
-    // direction keeps the creature out of trouble: up for its size, down for what it can climb.
     rcConfig base{};
     base.cs = settings.cellSize;
     base.ch = settings.cellHeight;
     base.walkableSlopeAngle = settings.agentMaxSlopeDegrees;
-    // Built for the lowest body that uses it -- one crawling -- with the floor too low to stand on marked
-    // below, so that a body standing up is never routed along it.
+    // Built for the lowest body that uses it
     const bool crawlspaces = settings.crawlHeight > 0.0f && settings.crawlHeight < settings.agentHeight;
     const float lowest = crawlspaces ? settings.crawlHeight : settings.agentHeight;
     base.walkableHeight = static_cast<int>(std::ceil(lowest / base.ch));
@@ -497,9 +477,7 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
     int gridHeight = 0;
     rcCalcGridSize(boundsMin, boundsMax, base.cs, &gridWidth, &gridHeight);
 
-    // In tiles, each built on its own, at once: a level of any size, where one piece the size of a whole site ran
-    // out of room to number its cells and came out with nothing walkable in it. A level small enough for one piece
-    // -- the testing area -- is still built as one: its tiles would only cut its floor into different polygons.
+    // In tiles, each built on its own, at once
     constexpr int kOnePieceCells = 1536;
     const int longest = std::max(gridWidth, gridHeight);
     const int kTileCells = longest <= kOnePieceCells ? longest : 512;
@@ -508,7 +486,6 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
     PRED_LOG_DEBUG(AI, "Navigation: building from {} triangles over {:.0f} by {:.0f} m ({:.0f} to {:.0f} m high), {} by {} tiles", triangleCount,
                    boundsMax[0] - boundsMin[0], boundsMax[2] - boundsMin[2], boundsMin[1], boundsMax[1], tilesX, tilesY);
     const float tileSize = static_cast<float>(kTileCells) * base.cs;
-    // One piece is exactly the level's own grid, with no border to share with a neighbour it does not have.
     const bool onePiece = tilesX == 1 && tilesY == 1;
     base.tileSize = onePiece ? 0 : kTileCells;
     base.borderSize = onePiece ? 0 : base.walkableRadius + 3;
@@ -516,7 +493,7 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
     base.height = onePiece ? gridHeight : kTileCells + base.borderSize * 2;
     const float border = static_cast<float>(base.borderSize) * base.cs;
 
-    // Which triangles each tile needs: those reaching into it or its border.
+    // Which triangles each tile needs
     const int tileCount = tilesX * tilesY;
     std::vector<std::vector<int>> tileTriangles(static_cast<size_t>(tileCount));
     for (int t = 0; t < triangleCount; ++t)
@@ -576,7 +553,6 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
             tile.failure = "could not allocate the heightfield";
             return;
         }
-        // Which triangles are floor rather than wall, then the level drawn into voxels.
         std::vector<int> indices(mine.size() * 3);
         for (size_t i = 0; i < mine.size(); ++i)
         {
@@ -592,8 +568,7 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
             tile.failure = "could not rasterise the level";
             return;
         }
-        // Removing what a body cannot use: a kerb it can step onto is kept, the lip of a ledge it would fall from
-        // is not, and anywhere the ceiling is lower than it is tall is not floor at all.
+        // Removing what a body cannot use
         rcFilterLowHangingWalkableObstacles(&context, config.walkableClimb, *solid);
         rcFilterLedgeSpans(&context, config.walkableHeight, config.walkableClimb, *solid);
         rcFilterWalkableLowHeightSpans(&context, config.walkableHeight, *solid);
@@ -605,7 +580,7 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
             return;
         }
         solid.reset();
-        // Floor too low to stand on, a crawlspace; floor to stand on under a low roof, marked for the tall.
+        // Floor too low to stand on, a crawlspace
         if (crawlspaces || settings.roomyHeight > settings.agentHeight)
         {
             for (int y = 0; y < compact->height; ++y)
@@ -632,8 +607,7 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
                 }
             }
         }
-        // Shrunk away from the walls by the body's radius, so a route along the mesh is a route the whole body fits
-        // along rather than one its centre fits along.
+        // Shrunk away from the walls by the body's radius
         if (!rcErodeWalkableArea(&context, config.walkableRadius, *compact) || !rcBuildDistanceField(&context, *compact) ||
             !rcBuildRegions(&context, *compact, config.borderSize, config.minRegionArea, config.mergeRegionArea))
         {
@@ -680,7 +654,7 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
         }
     };
 
-    // On every core there is, a tile at a time.
+    // On every core there is, a tile at a time
     {
         std::atomic<int> next{0};
         const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
@@ -712,7 +686,6 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
         return fail("nothing in the level is walkable for a body this size");
     }
 
-    // The mesh, the tiles in it, and -- given the jumps each tile's floor starts -- the same again with them in it.
     int tileBits = 0;
     while ((1 << tileBits) < tileCount)
     {
@@ -805,10 +778,9 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
         return fail("could not load the navigation data");
     }
 
-    // Jumps between floors, found on the finished mesh, each given to the tile its take-off is in, and the mesh made
-    // again with them in it.
+    // Jumps between floors, found on the finished mesh
     JumpLinks links = FindJumps(*impl->mesh, *impl->query, triangles);
-    // And the level's own ways up and down (its ladders), both ways.
+    // The level's own ways up and down (its ladders), both ways
     for (const Link& link : extra)
     {
         links.verts.insert(links.verts.end(), {link.from.x, link.from.y, link.from.z, link.to.x, link.to.y, link.to.z});
@@ -878,8 +850,7 @@ bool NavMesh::InCrawlspace(const glm::vec3& point) const
     {
         return false;
     }
-    // The nearest floor of either kind: crawlspace floor is only the answer when it is nearer than
-    // standing floor, which rules out the roof of a tunnel for somebody standing on it.
+    // The nearest floor of either kind
     dtPolyRef ref = 0;
     float at[3];
     if (!m_impl->Nearest(point, 0.8f, ref, at, kCrawlFlag))
@@ -927,8 +898,7 @@ bool NavMesh::FindPath(const glm::vec3& from, const glm::vec3& to, std::vector<g
     {
         return false;
     }
-    // The destination is allowed to be further off the mesh than the start: a sound heard on the
-    // far side of a crate is still worth walking towards, as far as the crate.
+    // The destination is allowed to be further off the mesh than the start
     if (!m_impl->Nearest(to, 4.0f, endRef, end, allowed))
     {
         return false;
@@ -936,7 +906,7 @@ bool NavMesh::FindPath(const glm::vec3& from, const glm::vec3& to, std::vector<g
 
     dtPolyRef route[kMaxPolys];
     int routeCount = 0;
-    // Across the floor, and across whichever jumps this body can make.
+    // Across the floor, and across whichever jumps this body can make
     const dtQueryFilter filter = m_impl->With(allowed);
     if (dtStatusFailed(m_impl->query->findPath(startRef, endRef, start, end, &filter, route,
                                                &routeCount, kMaxPolys)) ||
@@ -945,11 +915,7 @@ bool NavMesh::FindPath(const glm::vec3& from, const glm::vec3& to, std::vector<g
         return false;
     }
 
-    // A partial route -- the destination is somewhere not joined to here -- ends at the nearest
-    // point of the last polygon it did reach.
-    // Nor is it the whole way when the floor nearest the destination is a floor above or below it: the
-    // roof of a crawlspace is the standing floor nearest somebody lying in it, and a creature that took
-    // reaching the roof for reaching them climbed on top of the tunnel and stayed there.
+    // A partial route
     const bool whole = route[routeCount - 1] == endRef && std::abs(end[1] - to.y) < 1.2f;
     if (!whole)
     {
@@ -1013,7 +979,6 @@ bool NavMesh::StraightWalk(const glm::vec3& from, const glm::vec3& to) const
     {
         return false;
     }
-    // Detour reports a ray that reached its end without touching a wall as FLT_MAX.
     return hit > 1.0f;
 }
 
@@ -1040,8 +1005,7 @@ bool NavMesh::MoveAlongSurface(const glm::vec3& from, const glm::vec3& to, glm::
     {
         return false;
     }
-    // The surface move keeps its height from where it started; the floor under where it arrived
-    // is asked for separately, which is what carries it up a staircase.
+    // The surface move keeps its height from where it started
     float height = result[1];
     if (dtStatusSucceed(m_impl->query->getPolyHeight(visited[visitedCount - 1], result, &height)))
     {
@@ -1066,9 +1030,7 @@ bool NavMesh::RandomPointNear(const glm::vec3& centre, float radius, uint32_t& s
     }
     const dtQueryFilter filter = m_impl->With(allowed & (kCrawlFlag | kTallFlag));
     t_randomState = seed != 0 ? seed : 0x9E3779B9u;
-    // Not on a flight of stairs, if there is anywhere else: a place to wander to, wait at or listen from is
-    // somewhere to stand, and one halfway up a staircase had things standing about on the stairs, or turning
-    // back down them. A stair is a sloping polygon; the floor is level.
+    // Not on a flight of stairs, if there is anywhere else
     const auto sloped = [&](dtPolyRef polyRef)
     {
         const dtMeshTile* tile = nullptr;
@@ -1113,7 +1075,6 @@ void NavMesh::Draw(DebugDraw& draw) const
         return;
     }
     const dtNavMesh& mesh = *m_impl->mesh;
-    // Lifted a couple of centimetres, or the lines sink into the floor they lie on.
     const glm::vec3 lift{0.0f, 0.03f, 0.0f};
     for (int t = 0; t < mesh.getMaxTiles(); ++t)
     {
@@ -1127,7 +1088,7 @@ void NavMesh::Draw(DebugDraw& draw) const
             const dtPoly& poly = tile->polys[p];
             if (poly.getType() == DT_POLYTYPE_OFFMESH_CONNECTION)
             {
-                // A jump, drawn as the arc it is taken along.
+                // A jump, drawn as the arc it is taken along
                 const float* a = &tile->verts[poly.verts[0] * 3];
                 const float* b = &tile->verts[poly.verts[1] * 3];
                 const glm::vec3 from{a[0], a[1], a[2]};
@@ -1147,8 +1108,7 @@ void NavMesh::Draw(DebugDraw& draw) const
             {
                 const float* a = &tile->verts[poly.verts[v] * 3];
                 const float* b = &tile->verts[poly.verts[(v + 1) % poly.vertCount] * 3];
-                // Outer edges, the ones with nothing across them, drawn brighter: those are the
-                // limits of where the creature can go, which is the thing worth reading.
+                // Outer edges, the ones with nothing across them, drawn brighter
                 const bool edge = poly.neis[v] == 0;
                 const bool crawl = (poly.flags & kCrawlFlag) != 0;
                 draw.Line(glm::vec3(a[0], a[1], a[2]) + lift, glm::vec3(b[0], b[1], b[2]) + lift,

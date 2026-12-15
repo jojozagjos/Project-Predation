@@ -8,14 +8,11 @@
 
 namespace pred
 {
-
 namespace
 {
-
-// How much one outcome moves the value: a fifth of the way towards it. Quick enough that a few
-// encounters show, slow enough that one lucky blow does not decide the match.
+// How much one outcome moves the value
 constexpr float kLearningRate = 0.2f;
-// How far the value can tilt a choice either way.
+// How far the value can tilt a choice either way
 constexpr float kLean = 0.4f;
 
 } // namespace

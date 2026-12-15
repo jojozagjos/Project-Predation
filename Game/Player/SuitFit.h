@@ -6,10 +6,6 @@
 
 namespace pred
 {
-
-// What how a suit is made up does (you, 2026-12-13: all of it should affect play, not only be looked at). Every choice at the suit locker
-// beside the one the suit comes with is better at something and worse at something else; as it comes, every number here is 1. Each is how
-// many times as much of it there is.
 struct SuitFit
 {
     enum Stat : int
@@ -17,20 +13,20 @@ struct SuitFit
         Speed,     // on foot
         Stamina,   // how long it can be run in
         Recovery,  // and how fast the breath comes back
-        Falls,     // what a fall does
+        Falls,
         Steps,     // how far a footstep is heard
         Seen,      // how far off its wearer is seen, keeping still
         SeenMoving, // and on the move
-        Hits,      // what a hit does
+        Hits,
         Tears,     // how much one tears
         Cold,      // how fast the cold gets in
         Heat,
         Radiation,
         Air,       // how long the air lasts through a tear
         Recoil,
-        Reloads,   // how fast the hands are: a reload
+        Reloads,
         LampCell,  // how long the lamp's charge lasts
-        View,      // how wide the visor's opening is
+        View,
         Light,     // how much light the visor lets through
         Haze,      // how far is seen through fog and weather
         kStats
@@ -43,7 +39,7 @@ struct SuitFit
     SuitFit& operator*=(const SuitFit& other);
 };
 
-// One thing a choice changes, as the locker's screen says it: "Footsteps -20%", and whether that is to the good.
+// One thing a choice changes, as the locker's screen says it
 struct SuitEffect
 {
     SuitFit::Stat stat = SuitFit::Speed;
@@ -54,7 +50,7 @@ struct SuitEffect
     bool Good() const;
 };
 
-// What each effect in `fit` is, worst left out: those far enough from 1 to be worth saying.
+// What each effect in `fit` is, worst left out
 std::vector<SuitEffect> EffectsOf(const SuitFit& fit);
 
 } // namespace pred

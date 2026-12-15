@@ -14,11 +14,9 @@ namespace pred
 {
 namespace
 {
-
 class LoopbackTransport;
 
-// Every listening loopback transport puts itself here under its port. That is how a client finds a
-// host with no socket involved, so the address a client passes is ignored.
+// Every listening loopback transport puts itself here under its port
 std::mutex& RegistryMutex()
 {
     static std::mutex mutex;
@@ -31,7 +29,7 @@ std::map<uint16_t, LoopbackTransport*>& Registry()
     return registry;
 }
 
-// A packet in flight, with the time left before it lands.
+// A packet in flight, with the time left before it lands
 struct Pending
 {
     Channel channel = Channel::Unreliable;
@@ -39,9 +37,7 @@ struct Pending
     float delay = 0.0f;
 };
 
-// Incoming packets from one peer. Unreliable ones each carry their own timer and may therefore
-// arrive out of order, which is exactly the case prediction has to survive. Reliable ones leave in
-// order and land in order, so only the one at the front can ever be delivered.
+// Incoming packets from one peer
 struct Mailbox
 {
     std::vector<Pending> unreliable;
@@ -77,7 +73,7 @@ public:
     std::string AddressOf(PeerId) const override { return {}; }
     bool IsListening() const override { return m_listening; }
 
-    // Called by the transport at the other end of a link.
+    // Called by the transport at the other end of a link
     void Deliver(PeerId from, Channel channel, const std::vector<uint8_t>& bytes, float delay);
     void AddPeer(PeerId id, LoopbackTransport* other, PeerId idOnTheirSide);
     void DropPeer(PeerId id);
@@ -107,8 +103,7 @@ LoopbackTransport::~LoopbackTransport()
 
 void LoopbackTransport::TearDown()
 {
-    // Tell the far end first: it holds a raw pointer to this object and has to forget it before the
-    // object goes away.
+    // Tell the far end first
     for (auto& entry : m_peers)
     {
         if (entry.second.other != nullptr)
@@ -163,7 +158,7 @@ bool LoopbackTransport::Connect(const std::string& address, uint16_t port)
         return false;
     }
 
-    // The host names the connection. A client always calls the host peer 1.
+    // The host names the connection
     const PeerId assigned = host->NextPeerId();
     host->AddPeer(assigned, this, kHostPeer);
     AddPeer(kHostPeer, host, assigned);
@@ -253,9 +248,6 @@ void LoopbackTransport::Send(PeerId peer, Channel channel, const uint8_t* data, 
 
     if (channel == Channel::Reliable)
     {
-        // A reliable packet is never lost, but losing one costs a round trip to notice and resend,
-        // and everything queued behind it waits. That stall is the reason it matters which channel
-        // a message goes on, so the simulation has to show it.
         float delay = DrawDelay();
         if (DrawChance(m_conditions.lossPercent))
         {
@@ -325,8 +317,7 @@ void LoopbackTransport::Poll(float dt, std::vector<NetPacket>& out)
             }
         }
 
-        // Only the front of the reliable queue can land, whatever the jitter drew for the ones
-        // behind it. Everything still counts down, so a stalled queue catches up in one go.
+        // Only the front of the reliable queue can land
         for (Pending& pending : box.reliable)
         {
             pending.delay -= dt;

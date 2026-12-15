@@ -5,7 +5,6 @@
 
 namespace pred
 {
-
 namespace
 {
 struct Named
@@ -49,7 +48,7 @@ std::vector<SuitEffect> EffectsOf(const SuitFit& fit)
     {
         for (int stat = 0; stat < SuitFit::kStats; ++stat)
         {
-            // (Seen as far off moving as still: said once.)
+            // Seen as far off moving as still
             const bool once = alike && stat == SuitFit::SeenMoving;
             const char* name = alike && stat == SuitFit::Seen ? "Seen from" : kNamed[stat].name;
             const SuitEffect effect{static_cast<SuitFit::Stat>(stat), fit.times[static_cast<size_t>(stat)], name};

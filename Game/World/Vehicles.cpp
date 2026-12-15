@@ -18,7 +18,6 @@ namespace pred
 {
 namespace
 {
-
 struct Builder
 {
     ModelAsset& model;
@@ -54,11 +53,8 @@ struct Builder
 
 namespace Vehicles
 {
-
 void FitShuttle(ModelAsset& model)
 {
-    // Its one door, the ramp, swings about the part the model puts where it is hinged (Assets/Models/Source/Ships/shuttle.py):
-    // its pieces go with fx_ramp_hinge.
     for (ModelPart& part : model.parts)
     {
         if (part.name.rfind("ramp_", 0) == 0 && part.name != "ramp_hinge_barrel")
@@ -66,7 +62,7 @@ void FitShuttle(ModelAsset& model)
             part.parent = "fx_ramp_hinge";
         }
     }
-    // One clip swings it from down (0) up shut (kRampShut), and backwards, down.
+    // One clip swings it from down (0) up shut (kRampShut), and backwards
     const auto key = [](float time, const glm::vec3& position, const glm::vec3& rotation)
     {
         AnimationKey k;
@@ -81,7 +77,7 @@ void FitShuttle(ModelAsset& model)
     doors.duration = Shuttle::kRampShut;
     doors.tracks.push_back({"fx_ramp_hinge", {key(0.0f, {}, open), key(Shuttle::kRampShut, {}, {})}});
     model.clips.push_back(doors);
-    // Flying: the ramp up (the cinematics).
+    // Flying: the ramp up (the cinematics)
     AnimationClip flying;
     flying.name = "ramp_closed";
     flying.duration = 0.1f;
@@ -105,7 +101,6 @@ ModelAsset Posed(const ModelAsset& model, const std::string& clip, float time)
         still.parent.clear();
         if (part.shape == PartShape::Mesh)
         {
-            // Its corners moved where the clip has them, the part left where it rests (at the model's origin).
             const glm::mat4 rest = part.LocalMatrix();
             const glm::mat4 by = glm::inverse(rest) * at;
             const glm::mat3 turn(by);
@@ -132,8 +127,6 @@ ModelAsset Posed(const ModelAsset& model, const std::string& clip, float time)
 
 ModelAsset BayDoorsModel()
 {
-    // Nine metres across and fourteen long, their tops flush with the hangar floor at y = 0: two leaves, each hinged
-    // along its outer edge, that swing down and out of the way for the shuttle to drop through.
     ModelAsset model;
     model.name = "hangar_doors";
     Builder b{model};
@@ -152,7 +145,7 @@ ModelAsset BayDoorsModel()
         const float inner = side * 0.01f;
         ModelPart& leaf = b.Box("door_" + name, std::min(outer, inner), std::max(outer, inner), -thickness, 0.0f, -length, length, steel, 0.6f, 0.5f);
         leaf.parent = hinge;
-        // Stripes across its inner edge, where the two meet.
+        // Stripes across its inner edge, where the two meet
         for (int stripe = 0; stripe < 10; ++stripe)
         {
             const float z0 = -length + static_cast<float>(stripe) * 1.4f;
@@ -210,8 +203,7 @@ std::shared_ptr<ModelAsset> Load(const std::string& name)
     {
         return nullptr;
     }
-    // Written the first time, so from now on it is a model like any other -- where the game keeps its models, and
-    // nowhere else: a test, run from somewhere with no models folder, makes it and leaves the disk alone.
+    // Written the first time
     if (!std::filesystem::exists(Paths::AssetsRoot() / "Models"))
     {
         return model;
@@ -227,8 +219,7 @@ std::shared_ptr<ModelAsset> Load(const std::string& name)
 
 bool RebuildPart(const std::string& name, const std::string& part)
 {
-    // The model as its file has it -- whatever has been changed in the editor kept -- with just this part's shape made again by
-    // the code that first made it.
+    // The model as its file has it
     const std::filesystem::path file = ModelPath(name);
     ModelAsset model;
     if (file.empty() || !model.LoadFromFile(file))
@@ -257,11 +248,10 @@ bool RebuildPart(const std::string& name, const std::string& part)
 
 } // namespace Vehicles
 
-// --- One standing in the world ---------------------------------------------------------------------------
+// One standing in the world
 
 namespace
 {
-
 bool SameMaterial(const Material& a, const Material& b)
 {
     return a.baseColor == b.baseColor && a.metallic == b.metallic && a.roughness == b.roughness && a.emissive == b.emissive && a.cutout == b.cutout && a.cover == b.cover && a.weathering == b.weathering &&
@@ -287,7 +277,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
         return false;
     }
     m_model = std::move(model);
-    // The box round the whole of it, as it rests (Within).
+    // The box round the whole of it, as it rests (Within)
     m_lo = glm::vec3(1.0e9f);
     m_hi = glm::vec3(-1.0e9f);
     for (const ModelPart& part : m_model->parts)
@@ -305,7 +295,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
         }
     }
     m_home = home;
-    // Merged: every part's mesh in the model's own frame, gathered by material and by stretch of it, each gathering one mesh.
+    // Merged: every part's mesh in the model's own frame
     struct Gathered
     {
         Material material;
@@ -326,7 +316,6 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
                                                : Surfaces::Apply(material, part.surface, part.surfaceScale, part.surfaceKeep);
             material.surfaceOnThing = part.surfaceOnThing;
         }
-        // A solid_ part is only there to be walked into: never drawn.
         const bool collider = part.name.rfind("solid_", 0) == 0;
         if (m_merged)
         {
@@ -336,9 +325,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
                 const glm::mat3 turn(local);
                 const glm::ivec3 cell = glm::ivec3(glm::floor(glm::vec3(local[3]) / 96.0f));
                 const bool shadow = part.emissive <= 0.0f && part.glass <= 0.0f;
-                // Its colour carried on its corners rather than its material, so parts of many colours and one make (the same
-                // set laid on, or none) are drawn as one mesh -- not one each, which a large model would run out of buffers
-                // with. (Not worn paint, whose shading needs the material's own colour; nor a colour too bright to carry.)
+                // Its colour carried on its corners
                 constexpr float kFold = 3.0f;
                 Material grouped = material;
                 glm::vec3 fold{1.0f};
@@ -374,8 +361,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
         }
         else
         {
-            // Named by where the part is in the model as well as by its name: meshes are shared by name, and two parts of one
-            // name (a long stringer and the short pieces at its ends) would otherwise all be drawn as whichever came last.
+            // Named by where the part is in the model as well as by its name
             const MeshHandle mesh = meshes.Upload(m_model->BuildPartMesh(part), "vehicle_" + m_model->name + "_" + part.name + "#" +
                                                                                      std::to_string(&part - m_model->parts.data()));
             m_parts.push_back(scene.CreateMeshEntity(prefix + part.name, Transform{}, mesh, material));
@@ -384,8 +370,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
                 renderer->castsShadow = part.emissive <= 0.0f && part.glass <= 0.0f;
             }
         }
-        // Solid where it rests, all but its glass, its lamps and its glow -- and its modelled shapes, whose box would be a guess:
-        // where one of those is to be walked into, the model says so with a solid_ box.
+        // Solid where it rests, all but its glass, its lamps and its glow
         if (physics == nullptr || part.name.rfind("fx_", 0) == 0 || !part.visible || part.shape == PartShape::Mesh)
         {
             continue;
@@ -398,7 +383,6 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
                                : part.shape == PartShape::Sphere ? glm::vec3(part.size.x)
                                                                  : glm::vec3(part.size.x, part.size.y, part.size.x);
         const BodyHandle body = physics->CreateBox(glm::max(size * 0.5f, glm::vec3(0.005f)), transform, BodyMotion::Static);
-        // (One that is only there to be walked into is the hull it stands in for: metal.)
         physics->SetTag(body, Surfaces::StepOfSet(part.surface, part.metallic > 0.3f || part.name.rfind("solid_", 0) == 0));
         if (overlapGroup != 0)
         {
@@ -501,7 +485,7 @@ void VehicleProp::SetPartSolid(PhysicsWorld& physics, const std::string& name, b
             continue;
         }
         m_bodyOff[i] = solid ? 0 : 1;
-        // Out of the way, far under the world, rather than gone: put back where it was, it is the same body.
+        // Out of the way, far under the world
         Transform at = m_bodyAt[i];
         if (!solid)
         {
@@ -532,7 +516,7 @@ void VehicleProp::Show(Scene& scene, const CinePose& pose, const std::string& cl
     m_shown = pose;
     if (m_merged)
     {
-        // All of it in one frame, the model's own.
+        // All of it in one frame, the model's own
         for (const Entity entity : m_parts)
         {
             if (Transform* transform = scene.GetTransform(entity))

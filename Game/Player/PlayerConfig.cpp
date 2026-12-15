@@ -12,7 +12,6 @@
 
 namespace pred
 {
-
 const char* PlayerStanceName(PlayerStance stance)
 {
     switch (stance)
@@ -76,8 +75,6 @@ glm::vec3 PlayerConfig::LeanEyeShift(float leanAmount, const glm::vec3& right) c
 
 float PlayerConfig::StanceFraction(float speed) const
 {
-    // Walking pace keeps both feet down for part of the cycle; by sprint speed the stances no
-    // longer overlap and there is a moment with neither foot on the ground.
     const float t = std::clamp((speed - walkSpeed) / std::max(sprintSpeed - walkSpeed, 0.1f), 0.0f, 1.0f);
     return stanceFractionWalk + (stanceFractionRun - stanceFractionWalk) * t;
 }
@@ -94,7 +91,7 @@ float PlayerConfig::SpeedForStance(PlayerStance stance, bool sprint, bool walk) 
     default:
         break;
     }
-    // Sprinting and slow-walking are only meaningful while standing.
+    // Sprinting and slow-walking are only meaningful while standing
     if (walk)
     {
         return walkSpeed;
@@ -104,9 +101,7 @@ float PlayerConfig::SpeedForStance(PlayerStance stance, bool sprint, bool walk) 
 
 namespace
 {
-
-// Reads a value if present, otherwise leaves the existing default alone. Missing keys are not
-// errors: a partial player.json overriding two values is a legitimate and useful thing to write.
+// Reads a value if present, otherwise leaves the existing default alone
 template <typename T>
 void ReadField(const nlohmann::json& node, const char* key, T& out)
 {

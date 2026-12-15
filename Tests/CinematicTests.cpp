@@ -10,12 +10,10 @@
 
 using namespace pred;
 
-// Cinematics: keys on a timeline, measured from anchors the game supplies, sampled at any moment. What is tested here is
-// the sampling -- that the picture, the actors and the words are where the file says, whatever site it is played at.
+// Cinematics
 
 namespace
 {
-
 bool Near(const glm::vec3& a, const glm::vec3& b, float within = 0.01f)
 {
     return glm::distance(a, b) < within;
@@ -38,7 +36,7 @@ TEST_CASE("Easing starts at the key before and ends at the key after, however it
         ease.kind = kind;
         CHECK(std::abs(ease.Apply(0.0f)) < 1.0e-4f);
         CHECK(std::abs(ease.Apply(1.0f) - 1.0f) < 1.0e-4f);
-        // Never back, and never past.
+        // Never back, and never past
         float was = 0.0f;
         for (float t = 0.05f; t <= 1.0f; t += 0.05f)
         {
@@ -52,7 +50,7 @@ TEST_CASE("Easing starts at the key before and ends at the key after, however it
     step.kind = Ease::Kind::Step;
     CHECK(step.Apply(0.99f) == 0.0f);
     CHECK(step.Apply(1.0f) == 1.0f);
-    // A curve with its handles on the diagonal is a straight line.
+    // A curve with its handles on the diagonal is a straight line
     Ease straight;
     straight.kind = Ease::Kind::Curve;
     straight.a = {0.25f, 0.25f};
@@ -88,7 +86,7 @@ TEST_CASE("A camera measured from an anchor is where the anchor puts it, and a s
     cinematic.shots.push_back({0.0f, "a", 0.0f, Linear()});
     cinematic.shots.push_back({5.0f, "b", 2.0f, Linear()});
     CinematicBindings bindings;
-    // The pad ten metres along x, turned a quarter to the right: five metres ahead of it is fifteen along x.
+    // The pad ten metres along x, turned a quarter to the right
     bindings.anchors["pad"] = {{10.0f, 0.0f, 0.0f}, TurnFromDegrees({0.0f, 90.0f, 0.0f})};
     const CinematicSampler sampler(cinematic, bindings);
 
@@ -98,7 +96,7 @@ TEST_CASE("A camera measured from an anchor is where the anchor puts it, and a s
     CHECK(shot == "a");
     CHECK(Near(first.position, {15.0f, 0.0f, 0.0f}));
     CHECK(first.fov == 40.0f);
-    // Halfway through the blend to b.
+    // Halfway through the blend to b
     const CameraState between = sampler.Picture(6.0f, &shot, &blend);
     CHECK(shot == "b");
     CHECK(std::abs(blend - 0.5f) < 1.0e-4f);
@@ -125,14 +123,14 @@ TEST_CASE("An actor goes along the path the game supplies, facing where it goes,
     const CinematicSampler sampler(cinematic, bindings);
 
     CHECK(Near(sampler.Actor("crawler", 0.0f).position, {0.0f, 0.0f, 0.0f}));
-    // Halfway along twenty metres is the corner.
+    // Halfway along twenty metres is the corner
     CHECK(Near(sampler.Actor("crawler", 4.0f).position, {10.0f, 0.0f, 0.0f}));
     const CinePose going = sampler.Actor("crawler", 3.0f);
     CHECK(Near(going.position, {5.0f, 0.0f, 0.0f}));
     CHECK(Near(going.rotation * glm::vec3(0.0f, 0.0f, -1.0f), {1.0f, 0.0f, 0.0f}));
     CHECK(Near(sampler.Actor("crawler", 9.0f).position, {10.0f, 0.0f, 10.0f}));
 
-    // And a camera riding on it, and one watching it.
+    // A camera riding on it, and one watching it
     CameraTrack riding;
     riding.name = "riding";
     riding.anchor = "crawler";
@@ -143,7 +141,7 @@ TEST_CASE("An actor goes along the path the game supplies, facing where it goes,
     watching.keys.push_back({0.0f, {5.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 0.0f}, 60.0f, 0.0f, Linear()});
     cinematic.cameras = {riding, watching};
     const CinematicSampler again(cinematic, bindings);
-    // Going along +x, a metre behind it is a metre towards -x.
+    // Going along +x, a metre behind it is a metre towards -x
     CHECK(Near(again.Camera(cinematic.cameras[0], 3.0f).position, {4.0f, 2.0f, 0.0f}));
     const CameraState watched = again.Camera(cinematic.cameras[1], 3.0f);
     CHECK(Near(watched.rotation * glm::vec3(0.0f, 0.0f, -1.0f), {0.0f, 0.0f, 1.0f}));
@@ -164,10 +162,10 @@ TEST_CASE("A title card's words are filled in by the game and typed out a letter
     CHECK(sampler.Text(card, 0, 0.5f).empty());
     CHECK(sampler.Text(card, 0, 1.3f) == "ALP");
     CHECK(sampler.Text(card, 0, 5.0f) == "ALPHA");
-    // The second line starts once the first is done and a pause has passed: five letters and six of pause.
+    // The second line starts once the first is done and a pause has passed
     CHECK(sampler.Text(card, 1, 1.0f + 1.0f).empty());
     CHECK(sampler.Text(card, 1, 1.0f + 1.4f) == "K-9");
-    // A word the game does not know stays as it is written.
+    // A word the game does not know stays as it is written
     CHECK(sampler.Text(card, 1, 30.0f) == "K-9 -- {nothing}");
 }
 
@@ -182,7 +180,7 @@ TEST_CASE("What happens as time passes is found once, in order", "[cinematic]")
     CHECK(passed[0].time == 2.0f);
     CHECK(passed[1].kind == CinematicHappening::Kind::Sound);
     CHECK(passed[2].time == 3.0f);
-    // From before the start, what is at the start.
+    // From before the start, what is at the start
     CHECK(HappeningsBetween(cinematic, -1.0f, 1.0f).size() == 1);
     CHECK(cinematic.duration >= 3.0f);
 }
@@ -243,7 +241,7 @@ TEST_CASE("A cinematic written to its file and read back is the same cinematic",
     CHECK(back.shake.size() == 2);
     CHECK(back.fade.size() == 2);
     CHECK(back.heat.size() == 1);
-    // And it samples the same.
+    // It samples the same
     CinematicBindings bindings;
     bindings.anchors["pad"] = {{3.0f, 0.0f, 1.0f}, TurnFromDegrees({0.0f, 30.0f, 0.0f})};
     const CinematicSampler a(cinematic, bindings);
@@ -266,7 +264,7 @@ TEST_CASE("An actor that drives a route and then turns on the spot waits at the 
     follow.end = 6.0f;
     follow.ease = Linear();
     cinematic.paths.push_back(follow);
-    // At the end of the route, facing along it (+x), it turns round on the spot to face -x.
+    // At the end of the route, facing along it (+x)
     ActorTrack turn;
     turn.actor = "crawler";
     turn.anchor = "park";
@@ -275,7 +273,7 @@ TEST_CASE("An actor that drives a route and then turns on the spot waits at the 
     cinematic.actorTracks.push_back(turn);
     CinematicBindings bindings;
     bindings.paths["route"] = {{0.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}};
-    // The park faces -x: turned a quarter to the left.
+    // The park faces -x
     bindings.anchors["park"] = {{10.0f, 0.0f, 0.0f}, TurnFromDegrees({0.0f, -90.0f, 0.0f})};
     const CinematicSampler sampler(cinematic, bindings);
     CHECK(Near(sampler.Actor("crawler", 0.0f).position, {0.0f, 0.0f, 0.0f}));
@@ -290,8 +288,7 @@ TEST_CASE("An actor that drives a route and then turns on the spot waits at the 
 
 TEST_CASE("A saved cinematic reads as it was laid out, with its numbers as short as they can be", "[cinematic]")
 {
-    // The editor saves over files people have laid out and edited by hand: saving must not reorder them or turn every
-    // number into a float's own digits, or every edit would be a diff of the whole file.
+    // The editor saves over files people have laid out and edited by hand
     Cinematic cinematic;
     cinematic.name = "layout";
     cinematic.duration = 12.0f;
@@ -306,7 +303,6 @@ TEST_CASE("A saved cinematic reads as it was laid out, with its numbers as short
     CHECK(text.find("-2.35") != std::string::npos);
     CHECK(text.find("\"duration\": 12,") != std::string::npos);
     CHECK(text.find("0000000") == std::string::npos);
-    // And it still reads back as it was.
     Cinematic back;
     REQUIRE(back.FromJsonText(text));
     REQUIRE(back.cameras.size() == 1);
@@ -332,9 +328,9 @@ TEST_CASE("Something backing along a path faces the way it came from", "[cinemat
     const CinematicSampler sampler(cinematic, bindings);
     const CinePose pose = sampler.Actor("crawler", 5.0f);
     CHECK(Near(pose.position, {0.0f, 0.0f, -10.0f}));
-    // Its front (-z of it) is towards +z: where it came from.
+    // Its front (-z of it) is towards +z
     CHECK((pose.rotation * glm::vec3(0.0f, 0.0f, -1.0f)).z > 0.99f);
-    // And the flag is kept in the file.
+    // The flag is kept in the file
     Cinematic back;
     REQUIRE(back.FromJsonText(cinematic.ToJsonText()));
     CHECK(back.paths[0].reverse);
@@ -342,7 +338,7 @@ TEST_CASE("Something backing along a path faces the way it came from", "[cinemat
 
 TEST_CASE("A camera lagging behind its actor follows where it was, and still looks at where it is", "[cinematic]")
 {
-    // A ship going along -z at 10 m/s from the start; a camera 5 m behind it (+z), half a second late.
+    // A ship going along -z at 10 m/s from the start
     Cinematic cinematic;
     cinematic.actors.push_back({"ship", "", ""});
     ActorTrack flight;
@@ -359,16 +355,16 @@ TEST_CASE("A camera lagging behind its actor follows where it was, and still loo
     cinematic.cameras.push_back(chase);
     const CinematicSampler sampler(cinematic, CinematicBindings{});
 
-    // Going steadily, it is where the ship was half a second ago (5 m back), plus its 5 m: 10 m behind.
+    // Going steadily, it is where the ship was half a second ago (5 m back)
     const CameraState steady = sampler.Camera(cinematic.cameras.front(), 5.0f);
     CHECK(Near(steady.position, {0.0f, 0.0f, -40.0f}, 0.05f));
     CHECK(Near(steady.rotation * glm::vec3(0.0f, 0.0f, -1.0f), {0.0f, 0.0f, -1.0f}, 0.01f));
-    // Without the lag, 5 m behind; and before it sets off it waits where the ship stands.
+    // Without the lag, 5 m behind
     cinematic.cameras.front().lag = 0.0f;
     CHECK(Near(CinematicSampler(cinematic, CinematicBindings{}).Camera(cinematic.cameras.front(), 5.0f).position, {0.0f, 0.0f, -45.0f}));
     cinematic.cameras.front().lag = 0.5f;
     CHECK(Near(CinematicSampler(cinematic, CinematicBindings{}).Camera(cinematic.cameras.front(), 0.0f).position, {0.0f, 0.0f, 5.0f}));
-    // Written and read back, the lag is kept.
+    // Written and read back, the lag is kept
     Cinematic again;
     REQUIRE(again.FromJsonText(cinematic.ToJsonText()));
     CHECK(again.cameras.front().lag == 0.5f);
@@ -376,8 +372,7 @@ TEST_CASE("A camera lagging behind its actor follows where it was, and still loo
 
 TEST_CASE("The ship's take-off and landing keep every camera inside the pad's walls", "[cinematic]")
 {
-    // An outpost's pads have walls and lamp posts down both long sides (Kestrel's at 17 m either side of the ship's middle): a
-    // camera measured from the pad (the stage) stays within 14 m of her middle across, or it films the inside of a wall.
+    // An outpost's pads have walls and lamp posts down both long sides
     for (const char* name : {"ship_takeoff", "ship_land"})
     {
         Cinematic cinematic;

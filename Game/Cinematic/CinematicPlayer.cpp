@@ -13,7 +13,6 @@ namespace pred
 {
 namespace
 {
-
 constexpr size_t kHistory = 40;
 
 glm::mat4 Matrix(const CinePose& pose)
@@ -21,7 +20,7 @@ glm::mat4 Matrix(const CinePose& pose)
     return glm::translate(glm::mat4(1.0f), pose.position) * glm::mat4_cast(pose.rotation);
 }
 
-// The last of an actor's clips started by `time`, and how far into it.
+// The last of an actor's clips started by `time`, and how far into it
 const ClipEvent* ClipAt(const Cinematic& cinematic, const std::string& actor, float time)
 {
     const ClipEvent* found = nullptr;
@@ -35,7 +34,7 @@ const ClipEvent* ClipAt(const Cinematic& cinematic, const std::string& actor, fl
     return found;
 }
 
-// Whether anything in the cinematic moves this actor: otherwise a bound one is left where the game has it.
+// Whether anything in the cinematic moves this actor
 bool Moved(const Cinematic& cinematic, const std::string& actor)
 {
     return std::any_of(cinematic.actorTracks.begin(), cinematic.actorTracks.end(),
@@ -102,7 +101,7 @@ void CinematicPlayer::Play(const Cinematic& cinematic, const CinematicBindings& 
     m_time = std::clamp(from, 0.0f, m_cinematic.duration);
     m_state = State::Playing;
     Place(scene, host);
-    // What is at the very start happens now.
+    // What is at the very start happens now
     Happen(m_time - 1.0e-4f, m_time, host);
     PRED_LOG_INFO(Gameplay, "Cinematic '{}' playing, {:.1f} s", m_cinematic.name, m_cinematic.duration);
 }

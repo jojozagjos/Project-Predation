@@ -21,12 +21,10 @@
 
 using namespace pred;
 
-// Using items: what each one does, read from items.json, how the hand moves through it, how it
-// travels, and that every one of them is on both benches.
+// Using items
 
 namespace
 {
-
 std::filesystem::path ItemsFile()
 {
     return std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "items.json";
@@ -49,7 +47,7 @@ TEST_CASE("Every item that is not a weapon has a use, and the use says what it d
         INFO(key);
         CHECK(item->use.kind == kind);
         CHECK(item->use.seconds > 0.2f);
-        // A hand that moves, and comes back to where it started.
+        // A hand that moves, and comes back to where it started
         REQUIRE(item->use.motion.size() >= 3);
         CHECK(item->use.motion.front().t == 0.0f);
         CHECK(item->use.motion.back().t == 1.0f);
@@ -59,7 +57,7 @@ TEST_CASE("Every item that is not a weapon has a use, and the use says what it d
     CHECK(items.Find("medkit")->use.consumed);
     CHECK(items.Find("medkit")->use.amount > 20.0f);
     CHECK_FALSE(items.Find("keycard")->use.consumed);
-    // A flare is struck and then thrown: two halves, and the second starts where the first ends.
+    // A flare is struck and then thrown
     const ItemUse& flare = items.Find("flare")->use;
     REQUIRE_FALSE(flare.secondMotion.empty());
     CHECK(glm::distance(flare.motion.back().offset, flare.secondMotion.front().offset) < 0.001f);
@@ -73,7 +71,6 @@ TEST_CASE("A use's motion is eased between its keys", "[items][use]")
                                     {1.0f, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}}};
     CHECK(SampleMotion(keys, 0.5f).offset.y == Catch::Approx(0.4f));
     CHECK(SampleMotion(keys, 0.25f).offset.y == Catch::Approx(0.2f));
-    // Eased: a quarter of the way into a span is less than a quarter of the way there.
     CHECK(SampleMotion(keys, 0.125f).offset.y < 0.1f);
     CHECK(SampleMotion(keys, 2.0f).offset.y == Catch::Approx(0.0f));
     CHECK(glm::length(SampleMotion({}, 0.5f).offset) == 0.0f);
@@ -90,7 +87,6 @@ TEST_CASE("Data files are written the way a person would write them", "[json]")
     CHECK(text.find("[-0.106, 0.0, 1.5]") != std::string::npos);
     CHECK(text.find("0.10599999") == std::string::npos);
     CHECK(text.find("[0.5, 2.25]") != std::string::npos);
-    // And it reads back as the same thing, to the places it was rounded to.
     const nlohmann::json back = nlohmann::json::parse(text);
     CHECK(back["offset"][0].get<double>() == Catch::Approx(-0.106));
     CHECK(back["name"] == "flare");
@@ -202,7 +198,7 @@ TEST_CASE("Every item but the mission's drive is on both equipment benches", "[i
             continue;
         }
         INFO(item.key);
-        // Except what is only ever had from somewhere in the world -- the mission's drive, from its terminal.
+        // Except what is only ever had from somewhere in the world
         if (item.benchCount == 0)
         {
             CHECK(test.count(item.id) == 0);

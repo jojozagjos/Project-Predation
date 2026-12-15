@@ -17,7 +17,6 @@
 
 namespace pred
 {
-
 void SystemInfo::PreferThisProcess()
 {
 #ifdef _WIN32
@@ -39,9 +38,7 @@ ProcessMemoryInfo SystemInfo::QueryProcessMemory()
         info.peakWorkingSetBytes = counters.PeakWorkingSetSize;
     }
 #else
-    // Linux keeps the same numbers in a text file, in kilobytes. VmRSS is what is resident now and
-    // VmHWM the most it has ever been, which are the two the overlay shows; VmData is the closest
-    // thing to what Windows calls private bytes.
+    // Linux keeps the same numbers in a text file, in kilobytes
     std::ifstream status("/proc/self/status");
     std::string line;
     while (std::getline(status, line))
@@ -86,7 +83,6 @@ std::string SystemInfo::CpuName()
     std::string line;
     while (std::getline(info, line))
     {
-        // "model name" on x86, "Hardware" or "Model" on the ARM boards this might one day run on.
         for (const char* key : {"model name", "Hardware", "Model"})
         {
             if (line.compare(0, std::strlen(key), key) != 0)

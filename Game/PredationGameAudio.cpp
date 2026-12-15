@@ -42,12 +42,10 @@
 #include <limits>
 #include <string>
 
-
-// Sounds as they are played: footsteps by what is underfoot, what a wall between muffles, and the world's sounds each frame.
+// Sounds as they are played
 
 namespace pred
 {
-
 namespace
 {
 float StanceLoudness(PlayerStance stance)
@@ -150,7 +148,7 @@ void PredationGame::LoadFootsteps(AudioEngine& audio)
         }
     }
 
-    // Whichever surface the file names, or the first one it described.
+    // Whichever surface the file names, or the first one it described
     const auto preferred = root.find("default_surface");
     if (preferred != root.end() && preferred->is_string())
     {
@@ -210,27 +208,24 @@ const SiteMap* PredationGame::GroundHere(const glm::vec3& at) const
 
 int PredationGame::SurfaceIndexAt(const glm::vec3& position) const
 {
-    // What the foot is on: what the body under it is made of (PhysicsWorld::Tag), and the test map's surface row, standing on
-    // it -- with a surface that has no clips of its own falling back on the nearest that has.
+    // What the foot is on
     const char* name = SurfaceUnderfoot(position.x, position.z);
     if (name == nullptr)
     {
         const RayHit under = m_app->GetPhysics().RayCastStatic(position + glm::vec3(0.0f, 0.4f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f);
         name = under ? Surfaces::StepName(m_app->GetPhysics().Tag(under.body)) : nullptr;
-        // On a site's own ground, where its rock shows through it (Surfaces::OutcropAt, as the ground is drawn): the rock's. (Not in a
-        // building: its ground floor is at the ground's height, and its concrete was heard as the gravel outside it.)
+        // On a site's own ground, where its rock shows through it
         if (under && m_facility.Built() && m_facility.Contains(position) && !m_facility.GetLook().steep.empty() && !m_facility.Plan().Indoors(position))
         {
             const SiteTerrain& ground = m_facility.Terrain();
             const SiteMap::Look& look = m_facility.GetLook();
-            // (The ground itself underfoot, not the pad or a path laid on it at its height.)
             const bool onGround = std::abs(under.position.y - ground.Height(position.x, position.z)) < 0.15f &&
                                   m_app->GetPhysics().Tag(under.body) == Surfaces::StepOfSet(look.surface, false);
             if (onGround && Surfaces::OutcropAt(position.x, position.z, ground.Normal(position.x, position.z).y))
             {
                 name = Surfaces::StepName(Surfaces::StepOfSet(look.steep, false));
             }
-            // Or where its second ground lies across it (Surfaces::BlendAt): that one's.
+            // Or where its second ground lies across it (Surfaces::BlendAt)
             else if (onGround && !look.blend.empty() &&
                      Surfaces::BlendAt(position.x, position.z, under.position.y, look.blendShare, ground.HasWater() ? ground.WaterLevel() : -1.0e9f,
                                        ground.HasWater() ? look.blendShore : 0.0f))
@@ -269,8 +264,7 @@ SoundId PredationGame::PickFootstep(float& gain, int surfaceIndex) const
     {
         return m_sounds.step.Pick();
     }
-    // Not round-robin. Two clips alternating strictly is a pattern the ear finds within about six
-    // steps; picking at random and refusing an immediate repeat is not.
+    // Not round-robin
     size_t pick = static_cast<size_t>(m_footstepRandom() % surface.clips.size());
     if (surface.clips.size() > 1 && surface.clips[pick] == m_lastFootstep)
     {
@@ -288,9 +282,7 @@ VoiceId PredationGame::PlaySound(SoundId sound, const glm::vec3& at, float gain,
     {
         return kInvalidVoice;
     }
-    // Every sound, by name, at debug level: sound is the one thing with nothing to look at, and "what
-    // is that noise" is otherwise a question with no way to answer it. Checked first, because the
-    // name lookup walks a table.
+    // Every sound, by name, at debug level
     if (Log::Get(LogCategory::Audio).should_log(spdlog::level::debug))
     {
         PRED_LOG_DEBUG(Audio, "Sound '{}' gain {:.2f} pitch {:.2f}{}", m_app->GetAudio().NameOf(sound), gain,
@@ -309,9 +301,7 @@ VoiceId PredationGame::PlaySound(SoundId sound, const glm::vec3& at, float gain,
 
 float PredationGame::OcclusionAt(const glm::vec3& at) const
 {
-    // Straight from the ears, and again from a little above them: a wall between is both lines
-    // blocked, and a crate or a doorframe in the way only one -- round a corner a sound is thinner, not
-    // gone.
+    // Straight from the ears, and again from a little above them
     const PhysicsWorld& physics = m_app->GetPhysics();
     const auto blocked = [&](const glm::vec3& from, const glm::vec3& to)
     {
@@ -331,7 +321,7 @@ float PredationGame::OcclusionAt(const glm::vec3& at) const
         return 0.0f;
     }
     const bool over = blocked(m_renderEye + glm::vec3(0.0f, 0.8f, 0.0f), source + glm::vec3(0.0f, 0.8f, 0.0f));
-    // Through the earth: one under the ground (a cave, a basement) and the other out over it, the line between them through it.
+    // Through the earth
     if (m_facility.Built() && m_map == MapChoice::Facility)
     {
         const SiteTerrain& ground = m_facility.Terrain();
@@ -348,12 +338,9 @@ void PredationGame::UpdateSounds(float dt)
 {
     AudioEngine& audio = m_app->GetAudio();
 
-    // Where the ears are. The camera rather than the body, because the camera is what the player is
-    // looking through: spectating a teammate, their ears are the ones that matter.
     audio.SetListener(m_renderEye, m_renderForward, glm::vec3(0.0f, 1.0f, 0.0f));
 
-    // Walking on the spot for the sound panel. Above the check below on purpose, so it keeps going
-    // while the game is paused: judging a footstep means listening to it and not to the game.
+    // Walking on the spot for the sound panel
     if (m_footstepAudition > 0.0f)
     {
         m_footstepAudition += dt;
@@ -376,14 +363,6 @@ void PredationGame::UpdateSounds(float dt)
     }
     UpdateWorldSounds(dt);
 
-    // Footsteps, from the stride the body is already walking to.
-    //
-    // Not from a timer of its own: the leg animation runs on a phase that goes round once per pair
-    // of steps, and a foot lands as it passes nought and a half. Reading that is the only way the
-    // sound and the foot arrive together, and a footstep that lands a tenth of a second from the
-    // foot is worse than none.
-    // How far a step carries, for the creature, which is not how loud it is in anybody's ears: a
-    // creature listening for prey hears a sprint across the building and a crawl from arm's length.
     const auto stepReach = [](PlayerStance stance, const glm::vec3& velocity)
     {
         const float speed = glm::length(glm::vec2(velocity.x, velocity.z));
@@ -399,7 +378,7 @@ void PredationGame::UpdateSounds(float dt)
         {
             return NoiseReach::kFootstepSprint;
         }
-        // Walking slowly on purpose is most of the way to crouching.
+        // Walking slowly on purpose is most of the way to crouching
         return speed < 2.2f ? NoiseReach::kFootstepCrouch + 0.5f : NoiseReach::kFootstepWalk;
     };
 
@@ -415,38 +394,30 @@ void PredationGame::UpdateSounds(float dt)
         { return (previous < mark && phase >= mark) || (previous > phase && mark < 0.25f); };
         if (crossed(0.0f) || crossed(0.5f))
         {
-            // A little variation in pitch, or twenty identical steps in a row read as a machine.
-            // With recorded clips the random pick does most of that work and the pitch nudge only
-            // has to stop two plays of the same clip being identical, so it is gentler than it was.
-            // (Soft boots, or heavy ones: SuitFit.)
             const float quiet = SuitFitOf(static_cast<uint8_t>(player))[SuitFit::Steps];
             float loudness = gain * quiet;
             const int surface = SurfaceIndexAt(where);
             const SoundId clip = PickFootstep(loudness, surface);
             const float wobble = 0.96f + 0.08f * std::fmod(std::abs(phase) * 7.13f, 1.0f);
-            // How deep in water (or acid) the foot comes down, where there is any. (Not on ice: that is ground.)
+            // How deep in water (or acid) the foot comes down, where there is any
             const SiteMap::Look::Liquid liquid = m_facility.GetLook().liquid;
             const bool wet = m_facility.Built() && m_facility.Contains(where) && (liquid == SiteMap::Look::Liquid::Water || liquid == SiteMap::Look::Liquid::Acid);
-            // (Over the foot, not over the ground under it: on a rock in the water, it is dry.)
-            // (Or the water standing in a flooded building, under its roof: SiteMap::Flood.)
+            // Over the foot, not over the ground under it
             float floodSurface = 0.0f;
             bool flooded = false;
             const float water = m_facility.Built() ? m_facility.WaterAt(where, floodSurface, &flooded) : -1.0f;
             const float depth = flooded ? std::max(floodSurface - where.y, 0.0f)
                                 : wet   ? std::min(water, floodSurface - where.y)
                                         : 0.0f;
-            // The ground underfoot, less of it the deeper the water over it: by the knees, only the water is heard.
+            // The ground underfoot, less of it the deeper the water over it
             PlaySound(clip, where, loudness * (1.0f - glm::smoothstep(0.05f, 0.35f, depth)), wobble, positioned);
             MakeNoise(NoiseKind::Footstep, where, reach * quiet, player);
-            // In water: the foot going through it, louder the deeper; past the knees a heavier slosh as well, and the drops
-            // thrown up falling back.
-            // (Not with the head under it: nothing thrown up into the air, no foot heard going through its top.)
+            // In water: the foot going through it, louder the deeper
             if (depth > 0.03f && depth < 1.5f)
             {
                 const float level = floodSurface;
                 const float deep = std::min(depth / 0.6f, 1.0f);
                 PlayNamed("Player/wade", {where.x, level, where.z}, gain * (0.45f + 0.55f * deep), wobble * (1.05f - 0.1f * deep), positioned);
-                // (Soft drops and a puff of white, drawn as the weather is: Splashes. Harder the deeper the foot goes in.)
                 m_splashes.Emit({where.x, level, where.z}, 0.25f + 0.6f * deep,
                                 liquid == SiteMap::Look::Liquid::Acid ? glm::vec3(0.6f, 0.65f, 0.25f) : glm::vec3(0.8f, 0.85f, 0.9f));
                 AddRipple({where.x, level, where.z}, 0.35f + 0.5f * deep);
@@ -455,24 +426,19 @@ void PredationGame::UpdateSounds(float dt)
                     PlayNamed("World/splash", {where.x, level, where.z}, 0.25f * glm::smoothstep(0.4f, 1.0f, depth), 0.9f + 0.2f * glm::fract(where.x * 13.7f + where.z * 7.3f), true);
                 }
             }
-            // And in soft ground at a site or round an outpost, a print where the foot came down: the left foot at one mark, the
-            // right at the other --
-            // in sand, snow and soft earth, in any ground with snow lying on it, and in grass or earth gone to mud in the rain; on
-            // the ground itself (not a pad or a floor). Filled in sooner while snow is falling or sand blowing, and in rain.
+            // In soft ground at a site or round an outpost
             const SiteMap* ground = GroundHere(where);
             if (surface >= 0 && surface < static_cast<int>(m_footsteps.size()) && ground != nullptr)
             {
                 const std::string& underfoot = m_footsteps[static_cast<size_t>(surface)].name;
-                // (Out under the sky: a floor in a building or the shuttle is at the ground's height too, and snow lying outside is no
-                // snow on it.)
+                // Out under the sky
                 const bool onGround = std::abs(where.y - ground->Terrain().Height(where.x, where.z)) < 0.25f &&
                                       !ground->Plan().Indoors(where) && !(ground == &m_facility && m_facility.Shuttle().Aboard(where));
                 const bool soft = underfoot == "sand" || underfoot == "snow" || underfoot == "dirt";
-                // (Snow lying on a step, a pad or a floor at the ground's height is no ground to press into: only the ground itself.)
                 const bool natural = underfoot != "metal" && underfoot != "concrete" && underfoot != "wood";
                 const bool snowedOver = natural && m_surfaceSnow > 0.3f;
                 const bool muddy = m_surfaceWet > 0.5f && (underfoot == "grass" || underfoot == "dirt");
-                // (Not lying down: a crawl drags, it does not step, and prints laid by the stride's clock fell beside the body.)
+                // Not lying down
                 if (onGround && depth < 0.02f && (soft || snowedOver || muddy) && stance != PlayerStance::Prone)
                 {
                     const SiteMap::Look& look = ground->GetLook();
@@ -491,9 +457,6 @@ void PredationGame::UpdateSounds(float dt)
                     {
                         last = glm::mix(Footprints::kLast, 70.0, static_cast<double>(amount));
                     }
-                    // Where that foot is, turned the way the body is: laid a foot's width off the middle of the body, by the view, the
-                    // prints walked off to the side of a crouched step and of anybody looking one way and going another (you,
-                    // 2026-12-06). Leave puts it a foot's width out from the point it is given, so given back that much.
                     const bool left = crossed(0.0f);
                     glm::vec3 at = where;
                     float turned = facing;
@@ -513,8 +476,7 @@ void PredationGame::UpdateSounds(float dt)
     const PlayerState& local = m_player.State();
     const bool localMoving = local.alive && local.grounded &&
                              glm::length(glm::vec2(local.velocity.x, local.velocity.z)) > 0.8f;
-    // Your own steps are not placed in the world either: they come from under you, and panning
-    // them puts your own feet in one ear.
+    // Your own steps are not placed in the world either
     footfalls(local.stridePhase, m_lastStridePhase, local.position, local.velocity, local.yaw, localMoving,
               0.30f * StanceLoudness(local.stance), false, LocalPlayerId(),
               stepReach(local.stance, local.velocity), &m_body, local.stance);
@@ -529,7 +491,7 @@ void PredationGame::UpdateSounds(float dt)
                   stepReach(avatar->state.stance, avatar->state.velocity), &avatar->body, avatar->state.stance);
     }
 
-    // And landing, which is an event rather than a phase.
+    // Landing, which is an event rather than a phase
     if (local.landedThisTick && local.fallPeakSpeed > 2.0f)
     {
         const float force = std::clamp(local.fallPeakSpeed / 9.0f, 0.2f, 1.0f);
@@ -538,6 +500,5 @@ void PredationGame::UpdateSounds(float dt)
     }
 
 }
-
 
 } // namespace pred

@@ -1,6 +1,4 @@
-// The support drone a dead player drives, as the game uses it: when one arrives, how it is driven and
-// shown, what knocks it about, and how everybody else sees theirs. The drone itself -- its body, its
-// tracks, its camera -- is SupportDrone; this is everything round it.
+// The support drone a dead player drives, as the game uses it
 
 #include "Game/PredationGame.h"
 
@@ -23,31 +21,28 @@
 
 namespace pred
 {
-
 namespace
 {
-
 CVar<float> cv_droneSeconds{"game.drone_seconds", 3.0f, "How long after dying the support drone arrives"};
-// For trying the drone on your own: a lone dead player gets one, and nothing ends. Back with the respawn key.
+// For trying the drone on your own
 CVar<bool> cv_droneWhenAlone{"game.drone_when_alone", false,
                              "Give a player who dies on their own a drone anyway, rather than ending the deployment "
                              "(for trying the drone; come back with the respawn key)"};
 CVar<float> cv_wipeSeconds{"game.wipe_seconds", 10.0f,
                            "With everybody down for good, how long before the deployment is over and everybody is back"};
 
-// How long a creature leaves between swipes at the same drone, and how hard they are.
 constexpr float kSwatEvery = 1.8f;
 constexpr float kSwatReach = 1.6f;
 constexpr float kSwatDamage = 34.0f;
-// How far a drone has to have moved to have been heard doing it, and how far its motor carries.
+// How far a drone has to have moved to have been heard doing it, and how far its motor carries
 constexpr float kMotorHeardEvery = 0.6f;
 constexpr float kMotorReach = 4.0f;
-// A light on a mast, not a hand torch: a little dimmer and shorter.
+// A light on a mast
 constexpr float kDroneLampStrength = 0.7f;
 constexpr float kDroneLampReach = 0.8f;
-// Where a timer is parked for a death that is not coming back.
+// Where a timer is parked for a death that is not coming back
 constexpr float kForGood = 1.0e9f;
-// Dead somewhere that is not a site: back on your feet after this long.
+// Dead somewhere that is not a site
 constexpr float kBackInSeconds = 3.0f;
 
 } // namespace
@@ -108,8 +103,7 @@ void PredationGame::RegisterDroneCommands()
                                     }
                                     return;
                                 }
-                                // Out of the body and into a drone at your feet, straight away, with nothing ending
-                                // because you are down.
+                                // Out of the body and into a drone at your feet, straight away
                                 m_playingDrone = true;
                                 const glm::vec3 feet = m_player.State().position;
                                 const glm::vec3 ahead{std::sin(m_lookYaw), 0.0f, -std::cos(m_lookYaw)};
@@ -136,7 +130,6 @@ void PredationGame::RegisterDroneCommands()
                                 }
                                 const FacilityLayout& building = plan.buildings[b];
                                 const FacilityLayout::Stairwell& well = building.stairwells[w];
-                                // The middle of its low end, half a cell in, and which way the flight climbs.
                                 const glm::vec2 low = well.alongX ? glm::vec2(well.rising ? well.min.x : well.max.x + 1, well.min.y + 0.5f)
                                                                   : glm::vec2(well.min.x + 0.5f, well.rising ? well.min.y : well.max.y + 1);
                                 const glm::vec2 climb = well.alongX ? glm::vec2(well.rising ? 1.0f : -1.0f, 0.0f)
@@ -150,8 +143,7 @@ void PredationGame::RegisterDroneCommands()
                             "site_workings [nth]",
                             [this](const std::vector<std::string>& args)
                             {
-                                // (For looking at its rails and rock: the nth cell of corridor there with drives one cell wide two ways at
-                                // right angles -- a corner -- or else any one cell wide.)
+                                // For looking at its rails and rock
                                 const int wanted = args.size() >= 2 ? std::atoi(args[1].c_str()) : 0;
                                 int seen = 0;
                                 for (const FacilityLayout& building : m_facility.Plan().buildings)
@@ -173,7 +165,7 @@ void PredationGame::RegisterDroneCommands()
                                             {
                                                 continue;
                                             }
-                                            // Back down the +z arm, looking at the corner (towards -z).
+                                            // Back down the +z arm, looking at the corner (towards -z)
                                             const glm::vec3 at = FacilityMap::ToWorld(building, f, glm::vec2(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 3.2f));
                                             m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
                                             m_lookYaw = 0.0f;
@@ -196,12 +188,12 @@ void PredationGame::RegisterDroneCommands()
                                     return;
                                 }
                                 const Ladder& ladder = ladders[l];
-                                // At its foot, or on the floor it reaches where a climber steps off.
+                                // At its foot, or on the floor it reaches where a climber steps off
                                 const bool top = args.size() >= 3 && args[2] == "top";
                                 const glm::vec3 at = top ? ladder.foot + ladder.out * (ladder.topOut + 0.3f) + glm::vec3(0.0f, ladder.height, 0.0f)
                                                          : ladder.foot + ladder.out * 1.6f;
                                 m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
-                                // (Facing the wall it is on: -out, as the look turns -- atan2(x, -z) of where it faces.)
+                                // Facing the wall it is on
                                 m_lookYaw = std::atan2(-ladder.out.x, ladder.out.z);
                                 PRED_LOG_INFO(Gameplay, "Ladder {} at {:.2f} {:.2f} {:.2f}, out {:.2f} {:.2f}", l, ladder.foot.x, ladder.foot.y, ladder.foot.z, ladder.out.x, ladder.out.z);
                                 m_lookPitch = glm::radians(top ? -35.0f : 20.0f);
@@ -217,7 +209,7 @@ void PredationGame::RegisterDroneCommands()
                                 }
                                 const FacilityMap::Lift& lift = m_lifts.Def(l);
                                 const int stop = std::clamp(args.size() >= 3 ? std::atoi(args[2].c_str()) : 0, 0, static_cast<int>(lift.stops.size()) - 1);
-                                // On the landing facing its doors; or ("in") in its car, wherever that is, facing out.
+                                // On the landing facing its doors
                                 const bool in = args.size() >= 4 && args[3] == "in";
                                 if (in)
                                 {
@@ -369,7 +361,7 @@ void PredationGame::RegisterDroneCommands()
                                     {
                                         continue;
                                     }
-                                    // The biggest room on the floor the water stands on.
+                                    // The biggest room on the floor the water stands on
                                     const FacilityLayout::Room* best = nullptr;
                                     for (const FacilityLayout::Room& room : building.rooms)
                                     {
@@ -455,7 +447,7 @@ void PredationGame::RegisterDroneCommands()
                                             {
                                                 continue;
                                             }
-                                            // Which way the most of it runs on from here. Yaw 0 looks along -z, 90 along +x.
+                                            // Which way the most of it runs on from here
                                             const glm::ivec2 ways[] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
                                             int best = 0;
                                             int longest = -1;
@@ -503,7 +495,7 @@ void PredationGame::RegisterDroneCommands()
                                         {
                                             continue;
                                         }
-                                        // A couple of metres out from it into the room, looking back at it. Yaw 0 looks along -z, 90 along +x.
+                                        // A couple of metres out from it into the room, looking back at it
                                         const glm::vec2 out = glm::vec2(mouth.open - mouth.duct);
                                         const glm::vec3 at = FacilityMap::ToWorld(building, duct.floor, glm::vec2(mouth.open) + glm::vec2(0.5f) + out * 0.3f);
                                         m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
@@ -534,7 +526,7 @@ void PredationGame::RegisterDroneCommands()
                                         const glm::vec2 middle = glm::vec2(drop.cell) + glm::vec2(0.5f);
                                         const glm::vec3 over = FacilityMap::ToWorld(plan.buildings[b], drop.floor, middle);
                                         const glm::vec3 under = FacilityMap::ToWorld(plan.buildings[b], drop.floor - 1, middle);
-                                        // (Under it, a step to one side, looking up at it; or in the duct beside it, looking down at it.)
+                                        // Under it, a step to one side, looking up at it
                                         m_player.Teleport((top ? over + glm::vec3(0.0f, 0.05f, 0.9f) : under + glm::vec3(0.0f, 0.1f, 0.9f)));
                                         m_lookYaw = 0.0f;
                                         m_lookPitch = glm::radians(top ? -45.0f : 60.0f);
@@ -550,7 +542,7 @@ void PredationGame::RegisterDroneCommands()
                             "suitrack, chamber, tank",
                             [this](const std::vector<std::string>& args)
                             {
-                                // In the order of FacilityLayout::Fitting.
+                                // In the order of FacilityLayout::Fitting
                                 static const char* const kKinds[] = {"reception", "seat",     "plantpot",  "noticeboard", "desk",   "cabinet",
                                                                      "console",   "wallscreen", "labbench", "fumehood",    "bed",    "bunk",
                                                                      "table",     "counter",  "cooker",    "fridge",      "basin",  "toilet",
@@ -575,9 +567,7 @@ void PredationGame::RegisterDroneCommands()
                                         {
                                             continue;
                                         }
-                                        // Over two metres out in front of it, at eye height, looking down at it. It faces its -z turned
-                                        // by its yaw, (-sin, -cos); the look's yaw 0 is along -z, (sin, -cos) of it, so facing back at it --
-                                        // along (sin, cos) of its yaw -- is a half turn less its yaw.
+                                        // Over two metres out in front of it, at eye height, looking down at it
                                         const glm::vec3 at = FacilityMap::ToWorld(plan.buildings[b], fitted.floor, fitted.at);
                                         const glm::vec3 facing{-std::sin(fitted.yaw), 0.0f, -std::cos(fitted.yaw)};
                                         const float out = args.size() >= 4 ? std::strtof(args[3].c_str(), nullptr) : 2.4f;
@@ -603,7 +593,7 @@ void PredationGame::RegisterDroneCommands()
                                     {
                                         continue;
                                     }
-                                    // Out along where it shines and a little to the side, looking back up at it.
+                                    // Out along where it shines and a little to the side
                                     const glm::vec3 side = glm::normalize(glm::cross(light.direction, std::abs(light.direction.y) > 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f)
                                                                                                                                         : glm::vec3(0.0f, 1.0f, 0.0f)));
                                     m_camera.position = light.position + light.direction * 1.4f + side * 0.9f;
@@ -654,7 +644,7 @@ void PredationGame::RegisterDroneCommands()
                                 }
                                 const FacilityLayout& building = plan.buildings[b];
                                 const FacilityLayout::Exit& exit = building.exits[e];
-                                // Sides: 0 the -x wall, 1 the +x, 2 the -z, 3 the +z. Yaw 0 looks along -z, 90 along +x.
+                                // Sides: 0 the -x wall, 1 the +x, 2 the -z, 3 the +z
                                 const float yaw = exit.side == 0 ? 270.0f : exit.side == 1 ? 90.0f : exit.side == 2 ? 0.0f : 180.0f;
                                 const glm::vec3 at = FacilityMap::ToWorld(building, building.ground, glm::vec2(exit.cell) + glm::vec2(0.5f));
                                 m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
@@ -663,8 +653,6 @@ void PredationGame::RegisterDroneCommands()
                                 PRED_LOG_INFO(Gameplay, "site_exit: building {} exit {} at {:.1f} {:.1f} {:.1f}, facing yaw {:.0f}", b, e, at.x, at.y, at.z,
                                               yaw);
                             });
-    // In the room behind one of the site's windows, a couple of metres back from it, looking out of it (the site's windows that look
-    // out of somewhere, counted building by building).
     console.RegisterCommand("site_window", "Stand in the room behind one of the site's windows, looking out of it: site_window [n]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -678,7 +666,7 @@ void PredationGame::RegisterDroneCommands()
                                         {
                                             continue;
                                         }
-                                        // Sides: 0 the -x wall, 1 the +x, 2 the -z, 3 the +z (its line of cells' edges); out of it that way.
+                                        // Sides: 0 the -x wall, 1 the +x, 2 the -z, 3 the +z
                                         const bool alongX = window.side >= 2;
                                         const float line = (alongX ? building.origin.z : building.origin.x) + static_cast<float>(window.line) * FacilityLayout::kCell;
                                         const float along = (window.a + window.b) * 0.5f;
@@ -704,7 +692,7 @@ void PredationGame::RegisterDroneCommands()
                                     m_app->GetConsole().PrintError("The site has no windsock.");
                                     return;
                                 }
-                                // (From the pad's side: open ground.)
+                                // From the pad's side
                                 const glm::vec3 pad = m_facility.Plan().landing;
                                 const glm::vec3 at = pivot + glm::normalize(glm::vec3(pad.x - pivot.x, 0.0f, pad.z - pivot.z) + glm::vec3(1.0e-4f, 0.0f, 0.0f)) * 8.0f;
                                 m_player.Teleport(glm::vec3(at.x, m_facility.Terrain().Height(at.x, at.z) + 0.1f, at.z));
@@ -736,7 +724,7 @@ void PredationGame::RegisterDroneCommands()
                                         m_app->GetConsole().PrintError("That cave is not flooded.");
                                         return;
                                     }
-                                    const glm::vec3 at{lowest->x, std::min(cave.water + 0.6f, lowest->y), lowest->z}; // (in it, where it is far under)
+                                    const glm::vec3 at{lowest->x, std::min(cave.water + 0.6f, lowest->y), lowest->z}; // In it, where it is far under
                                     m_player.Teleport(at);
                                     m_lookPitch = -0.2f;
                                     PRED_LOG_INFO(Gameplay, "site_cave: cave {} over its water at {:.1f} {:.1f} {:.1f} (a chamber {:.1f} across)", c, at.x, at.y, at.z, lowest->w);
@@ -749,10 +737,10 @@ void PredationGame::RegisterDroneCommands()
                                     return;
                                 }
                                 const SitePlan::Cave::Adit adit = a == 0 ? cave.First() : cave.joins[a - 1];
-                                const bool back = args.size() >= 4 && args[3] == "back"; // (out in the cave, looking back at the way in)
+                                const bool back = args.size() >= 4 && args[3] == "back"; // Out in the cave, looking back at the way in
                                 const glm::vec3 at = adit.mouth + adit.out * (adit.length + (back ? 3.0f : -0.8f));
                                 m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
-                                // (Yaw 0 looks along -z, a quarter turn along +x.)
+                                // Yaw 0 looks along -z, a quarter turn along +x
                                 m_lookYaw = std::atan2(adit.out.x, -adit.out.z) + (back ? glm::pi<float>() : 0.0f);
                                 m_lookPitch = 0.0f;
                                 PRED_LOG_INFO(Gameplay, "site_cave: cave {} adit {} of building {}, at {:.1f} {:.1f} {:.1f} facing {:.0f} {:.0f}, {} passages, {} chambers, {} adits, lined {}", c, a,
@@ -815,7 +803,7 @@ void PredationGame::UpdatePerfReport()
             m_perfGpuTimes.push_back(static_cast<float>(frameGpu));
             m_perfGpuWorstFrame = std::max(m_perfGpuWorstFrame, frameGpu);
             std::map<std::string, double> thisFrame;
-            // And by view, as far as the GPU says (from the frame after the profiler went on).
+            // By view, as far as the GPU says
             for (uint16_t v = 0; v < gpu->numViews; ++v)
             {
                 const bgfx::ViewStats& view = gpu->viewStats[v];
@@ -854,7 +842,7 @@ void PredationGame::UpdatePerfReport()
         return;
     }
     const double n = std::max(m_perfFrames, 1);
-    // So far up a run of times, shortest first: the middle one at a half, the slowest hundredth at 0.99.
+    // Far up a run of times, shortest first
     const auto at = [](std::vector<float>& times, double share)
     {
         if (times.empty())
@@ -892,8 +880,7 @@ void PredationGame::UpdatePerfReport()
 
 bool PredationGame::DeathIsPermanent() const
 {
-    // On a site: nobody comes back until the deployment is over, and a drone is what they have. Anywhere else -- aboard,
-    // in the creature lab -- there is nothing to lose, and they are back on their feet in a moment.
+    // On a site: nobody comes back until the deployment is over
     return m_map == MapChoice::Facility;
 }
 
@@ -924,24 +911,21 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
             m_droneArrivesIn = cv_droneSeconds.Get();
         }
         m_droneArrivesIn -= dt;
-        // A death that is only a pause is not worth a drone arriving for it.
+        // A death that is only a pause is not worth a drone arriving for it
         const bool backSoon = !m_deadForGood;
-        // Nor is one sent for nobody: with everybody down, the deployment is over.
+        // Nor is one sent for nobody
         const bool over = IsAuthority() && m_wipeTimer > 0.0f;
         if (m_droneArrivesIn > 0.0f || backSoon || over)
         {
             return;
         }
-        // Put down near where they fell, outside: the nearest open ground a few metres off that can be driven to from the
-        // body -- out of the building they died in, not on top of the body, and not all the way back at the shuttle.
-        // Failing that, where the team came in -- the site's own landing, when the body is at the site (never the ship's,
-        // a world away) -- side by side so two dead players' drones do not arrive in one another.
+        // Put down near where they fell, outside
         const glm::vec3 body = m_player.State().position;
         const bool atSite = m_facility.Built() && m_facility.Contains(body);
         const float yaw = atSite ? m_facility.SpawnYaw() : m_spawnYaw;
         const glm::vec3 across{std::cos(yaw), 0.0f, std::sin(yaw)};
         glm::vec3 at = (atSite ? m_facility.Spawn() : m_spawnPoint) + across * ((static_cast<float>(LocalPlayerId()) - 1.5f) * 0.7f);
-        // Only over the site's own navigation: the ship's, still in place while the site's is built, has nothing near.
+        // Only over the site's own navigation
         if (atSite && m_nav.Valid() && !m_navRebuilding)
         {
             uint32_t seed = 0x5EED0u + LocalPlayerId() * 977u;
@@ -984,7 +968,7 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
     controls.rightItself = input.jump;
     controls.jump = input.jump;
     controls.sink = input.crouchHeld || input.proneHeld;
-    // The water it is in, where the site has any: it swims under it (FIX 835).
+    // The water it is in, where the site has any
     if (m_swimWaterSet && m_swimWater.depth)
     {
         const glm::vec3 at = m_supportDrone.Position();
@@ -1027,13 +1011,12 @@ void PredationGame::UpdateDroneVisuals(float dt)
     {
         m_supportDrone.UpdateVisual(m_scene, physics, dt);
         m_supportDrone.SetHeadHidden(m_scene, m_cameraMode == CameraMode::FirstPerson);
-        // The mouse cannot look further than the mast tips: otherwise it winds on past the stop, and has
-        // to be wound back before the picture moves again.
+        // The mouse cannot look further than the mast tips
         const float most = glm::radians(SupportDrone::kMostPitchDegrees);
         m_lookPitch = std::clamp(m_lookPitch, -most, most);
     }
 
-    // Everybody else's, where their machines say, eased between what they say.
+    // Everybody else's, where their machines say, eased between what they say
     std::set<uint8_t> shown;
     if (m_sessionMode != SessionMode::Offline && m_screen == Screen::Playing)
     {
@@ -1125,7 +1108,6 @@ bool PredationGame::DroneOf(uint8_t player, glm::vec3& eye) const
 
 void PredationGame::HitDrone(uint8_t owner, const glm::vec3& impulse, float damage)
 {
-    // Its owner's machine is the one moving it, so that is where the blow lands; here it is only heard.
     PRED_LOG_INFO(Gameplay, "Player {}'s drone struck: {:.0f} damage, shoved {:.0f}", owner, damage, glm::length(impulse));
     if (owner == LocalPlayerId() && m_supportDrone.Active())
     {
@@ -1190,8 +1172,7 @@ void PredationGame::UpdateDroneThreats(float dt)
 
     for (const Seen& drone : drones)
     {
-        // Its motor is heard when it goes anywhere: a whirr that does not carry far, and says only that
-        // something moved there, not who.
+        // Its motor is heard when it goes anywhere
         const auto heard = m_droneHeardAt.find(drone.owner);
         if (heard == m_droneHeardAt.end())
         {
@@ -1203,7 +1184,6 @@ void PredationGame::UpdateDroneThreats(float dt)
             heard->second = drone.at;
         }
 
-        // And anything big enough that passes close enough swipes it out of the way.
         if (m_droneSwatCooldown[drone.owner] > 0.0f)
         {
             continue;
@@ -1233,8 +1213,7 @@ void PredationGame::UpdateDroneThreats(float dt)
 
 void PredationGame::UpdateWipe(float dt)
 {
-    // Everybody down is the end of the deployment: from a site, everybody goes back aboard; anywhere else it starts again.
-    // Only on a site: anywhere else everybody is back on their feet in a moment anyway.
+    // Everybody down is the end of the deployment
     if (!IsAuthority() || m_screen != Screen::Playing || cv_droneWhenAlone.Get() || m_playingDrone || m_map != MapChoice::Facility)
     {
         m_wipeTimer = 0.0f;
@@ -1250,8 +1229,7 @@ void PredationGame::UpdateWipe(float dt)
         m_wipeTimer = 0.0f;
         return;
     }
-    // At a site, the deployment has failed: after a moment to see it has happened, everybody is back aboard -- waiting in
-    // the briefing room -- and what is seen is the shuttle coming home to the ship on its own.
+    // At a site, the deployment has failed
     if (m_wipeTimer > 2.5f && m_map == MapChoice::Facility && !m_missionLeaving && m_mission.stage != MissionState::Stage::Over &&
         m_mission.stage != MissionState::Stage::None)
     {
@@ -1260,8 +1238,7 @@ void PredationGame::UpdateWipe(float dt)
         OnMissionOver();
         BroadcastMission();
         m_wipeTimer = 0.0f;
-        // Seen happen: where they fell, and the shuttle shutting up and lifting off the pad without them (site_lost) -- then home
-        // to the ship on its own (its marker: ship_return_empty).
+        // Seen happen
         if (HasCinematic("site_lost"))
         {
             PlayCinematic("site_lost", 0.0f, true);
@@ -1281,7 +1258,7 @@ void PredationGame::UpdateWipe(float dt)
     }
     if (m_wipeTimer <= 0.0f)
     {
-        // Said to everybody, and on everybody's screen: otherwise the way back looks like any other.
+        // Said to everybody, and on everybody's screen
         m_everybodyDownFor = cv_wipeSeconds.Get();
         if (m_sessionMode == SessionMode::Host)
         {
@@ -1299,7 +1276,7 @@ void PredationGame::UpdateWipe(float dt)
     m_wipeTimer = 0.0f;
     m_remoteRespawnTimers.clear();
     m_respawnTimer = 0.0f;
-    // Back aboard from a site; anywhere else -- the creature lab, the testing area -- it starts again where it was.
+    // Back aboard from a site
     GoToMap(m_map == MapChoice::Facility ? MapChoice::Ship : m_map);
 }
 
@@ -1339,7 +1316,7 @@ void PredationGame::DrawDroneHud()
     const float width = viewport->Size.x;
     const float height = viewport->Size.y;
 
-    // A camera's picture rather than eyes: its corners marked, and faint lines across it.
+    // A camera's picture
     const ImU32 frame = IM_COL32(210, 215, 220, 150);
     const float inset = 28.0f;
     const float arm = 36.0f;
@@ -1359,8 +1336,6 @@ void PredationGame::DrawDroneHud()
         draw->AddLine({min.x, y}, {max.x, y}, IM_COL32(0, 0, 0, 22), 1.0f);
     }
 
-    // Shut down: no picture at all, only the noise of a feed with nothing on it, and how far along its
-    // reboot is.
     if (m_supportDrone.Disabled())
     {
         std::minstd_rand noise(static_cast<uint32_t>(m_time * 60.0));
@@ -1396,8 +1371,6 @@ void PredationGame::DrawDroneHud()
         return;
     }
 
-    // What it has left, bottom left, where a living player's own condition is shown (the top left is the
-    // microphone's).
     const ImVec2 at{min.x + inset + 12.0f, max.y - inset - 58.0f};
     draw->AddText(at, IM_COL32(220, 225, 230, 230), "DRONE");
     const float health = std::clamp(m_supportDrone.Health() / SupportDrone::kMaxHealth, 0.0f, 1.0f);
@@ -1409,7 +1382,7 @@ void PredationGame::DrawDroneHud()
         draw->AddText({at.x, at.y + 36.0f}, IM_COL32(220, 225, 230, 200), "LAMP");
     }
 
-    // What can be done with it, bottom middle, and only what applies.
+    // What can be done with it, bottom middle, and only what applies
     std::string hint = "[" + KeyFor(m_app->GetInput(), "flashlight") + "] lamp";
     if (m_supportDrone.Upended())
     {

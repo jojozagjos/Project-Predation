@@ -11,12 +11,9 @@
 
 namespace pred
 {
-
 class ShaderLibrary;
 
-// Planets, stars and rings, drawn as they look from space (Shaders/planet): for the system map, which is a picture
-// of a solar system rather than a scene in the world. Everything is lit by the star at the origin and developed for
-// the screen in the shader, so what it draws into is a finished picture.
+// Planets, stars and rings, drawn as they look from space (Shaders/planet)
 class PlanetRenderer
 {
 public:
@@ -24,55 +21,35 @@ public:
     void Shutdown();
     bool IsValid() const { return bgfx::isValid(m_program); }
 
-    // Where the camera is, how bright the picture is, and how many pixels a radian of view is across (for how big a body
-    // is on the screen), for everything drawn after.
+    // Where the camera is, how bright the picture is, and how many pixels a radian of view is across
     void SetCamera(const glm::vec3& eye, float exposure, float pixelsPerRadian);
-    // Once a frame, before anything is drawn: a body's face is baked a strip a frame, and only one body's.
+    // Once a frame, before anything is drawn
     void NewFrame();
-    // What it draws into: a finished picture of its own (the system map: developed for the screen, depth less), or the
-    // world's picture, which is developed after (linear light) and whose depth runs as DepthConvention has it.
     void SetOutput(bool linear, uint64_t depthTest);
-    // A planet or moon: `model` places, sizes and turns the unit sphere; `towardsLight` is the direction of its star.
-    // Big on the screen, it is drawn from maps of its face baked once (a few frames after it first is) rather than worked out
-    // again for every pixel of it every frame, which for a world filling the screen cost more than everything else drawn.
+    // A planet or moon
     void Body(bgfx::ViewId view, const glm::mat4& model, const PlanetLook& look, const glm::vec3& towardsLight,
               const glm::vec3& lightColor, float drift);
-    // A place on the next bodies drawn being come down to (until ClearSite): its middle (the body's frame), the land's colour round it
-    // as it is from high up, and how far round it (radians) that colour is all there is and how far before it has gone into the
-    // body's own -- the land and the globe one picture.
+    // A place on the next bodies drawn being come down to (until ClearSite)
     void SetSite(const glm::vec3& middle, const glm::vec3& colour, float all, float gone);
     void ClearSite();
-    // Whether the next bodies drawn are behind everything else in the picture, whatever their depth (the world under a site: its land
-    // is never behind it): with the depth just in front of the cleared one.
-    // (And fog: round the site, so much (w) of the very colour its land fades into at its rim, rgb -- the globe and the land one picture.)
-    // (everywhere: so much of it over the whole of the globe, not only round the site -- low down, the globe seen at all is far off.)
-    // (space: how much of it is as seen from out in space, coming down to it: its air round its edge, its cloud in all its detail.)
+    // Whether the next bodies drawn are behind everything else in the picture, whatever their depth
     void SetBehind(bool behind, float depth, const glm::vec4& fog = glm::vec4(0.0f), float everywhere = 0.0f, float space = 0.0f);
-    // And there, round the site, the land past its rim on to the horizon (far_land.sh) in place of the one colour it fades into: the
-    // eye over it (x, z: where it is, the site's offset into the pattern added; y: how high over the land), how much of the pattern
-    // (w; 0 none), then the fog as the meshes have it (x start, y end, z one over its scale height) and the world's radius (w, metres).
-    // Until SetBehind(false).
-    // (haze: the air's colour far off and how much of it there is, Environment::farHaze; fogColor: the fog's; turn: from the way the picture lies to the way the
-    // land does, up over the eye along y.)
     void SetFarLand(const glm::vec4& eye, const glm::vec4& fog, const glm::vec4& haze, const glm::vec3& fogColor, const glm::mat3& turn);
-    // And the cloud over the site in place of the world's own (cloud_deck.sh): its underside, its top, how much of the sky it covers and
-    // how far it has drifted; then the site's offset into the pattern (x, y), how thick it is (z), and 1 (w) when the deck itself is drawn;
-    // its clouds as they are lit; and how far out from the site (radians) it is all there is, and none of it. After SetSite and SetBehind.
+    // The cloud over the site in place of the world's own (cloud_deck.sh)
     void SetFarDeck(const glm::vec4& deck, const glm::vec4& lie, const glm::vec3& lit, float all, float gone);
-    // A star, and the glow round it (drawn into `glowView`, after the bodies, added on).
+    // A star, and the glow round it
     void Star(bgfx::ViewId view, bgfx::ViewId glowView, const glm::vec3& at, float radius, const glm::vec3& color,
               const glm::vec3& cameraRight, const glm::vec3& cameraUp, float time);
-    // A planet's rings: flat round it in its own equator, from `inner` to `outer` times `radius`.
+    // A planet's rings
     void Rings(bgfx::ViewId view, const glm::mat4& model, const PlanetLook& look, const glm::vec3& towardsLight,
                const glm::vec3& lightColor);
-    // Lines: an orbit, a route. Collected, then drawn in one go, over the bodies they are not behind.
+    // Lines: an orbit, a route
     void Line(const glm::vec3& a, const glm::vec3& b, uint32_t abgr);
     void FlushLines(bgfx::ViewId view);
 
 private:
     void SetLook(const PlanetLook& look, const glm::vec3& towardsLight, const glm::vec3& lightColor, float mode, float drift);
-    // A body's baked face: its two maps, the target they are drawn into, how many rows of them are done, and when it was
-    // last wanted (the least wanted goes first when there are too many).
+    // A body's baked face
     struct Baked
     {
         uint64_t key = 0;
@@ -83,8 +60,7 @@ private:
         uint64_t doneFrame = 0;
         uint64_t wanted = 0;
     };
-    // The baked face of a body that looks like this: made if it is not there; a strip more of it baked if this frame has
-    // not baked one yet; null when there are no maps to be had.
+    // The baked face of a body that looks like this
     Baked* BakedFor(const PlanetLook& look);
     void BakeStrip(Baked& baked, const PlanetLook& look);
     void Forget(Baked& baked);
@@ -124,7 +100,7 @@ private:
     bgfx::UniformHandle m_uLightColor = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uMode = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uEye = BGFX_INVALID_HANDLE;
-    // A body's rings for the shadow they cast on it: its pole (the way its rings face) in the world, and their size.
+    // A body's rings for the shadow they cast on it
     bgfx::UniformHandle m_uRingPole = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uRingSize = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uTrace = BGFX_INVALID_HANDLE;

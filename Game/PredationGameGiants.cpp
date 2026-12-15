@@ -8,11 +8,10 @@
 #include <algorithm>
 #include <cmath>
 
-// The giants (Giant): put in a site, thought for on the host, shown and heard everywhere, felt through the ground.
+// The giants (Giant)
 
 namespace pred
 {
-
 GiantWorld PredationGame::GiantWorldHere()
 {
     GiantWorld world;
@@ -25,9 +24,6 @@ GiantWorld PredationGame::GiantWorldHere()
     world.ground = [&site](float x, float z) { return site.Terrain().GroundHeight(x, z); };
     world.water = [&site](const glm::vec3& at, float& surface) { return site.WaterAt(at, surface); };
     world.roofed = [&site](const glm::vec3& at) { return site.Indoors(at) || site.Sealed(at); };
-    // (A door shut across the way is as solid as a wall: the level alone left them out -- they move -- and a strider reached in after
-    // somebody through a shut airlock -- you, 2026-11-17. Anything else the line meets -- somebody, a creature, its own strands -- it
-    // goes on through.)
     world.clear = [this, &physics](const glm::vec3& from, const glm::vec3& to)
     {
         const glm::vec3 along = to - from;
@@ -63,7 +59,7 @@ GiantWorld PredationGame::GiantWorldHere()
         }
         return true;
     };
-    // How high what is built stands at a place, over the ground there (0: nothing): its buildings' roofs, a margin round them.
+    // How high what is built stands at a place, over the ground there
     world.builtUp = [&site](float x, float z)
     {
         float highest = 0.0f;
@@ -78,8 +74,7 @@ GiantWorld PredationGame::GiantWorldHere()
                 highest = std::max(highest, std::max(top, 1.0f));
             }
         }
-        // And what stands out in the open big enough to matter: the landing pad (on the sea, the floating one and the posts it is
-        // moored on, which the leviathan swam through) with the shuttle on it, tanks, masts, containers, the field generator.
+        // What stands out in the open big enough to matter
         const float ground = site.Terrain().GroundHeight(x, z);
         const auto standing = [&](const glm::vec3& middle, float radius, float top)
         {
@@ -101,7 +96,6 @@ GiantWorld PredationGame::GiantWorldHere()
         }
         return highest;
     };
-    // A roof's top where one is (its building's own walls, no margin round them): what a strider can put its foot on.
     world.roof = [&site](float x, float z)
     {
         float top = -1.0e9f;
@@ -109,7 +103,7 @@ GiantWorld PredationGame::GiantWorldHere()
         {
             glm::vec2 low;
             glm::vec2 high;
-            // (Not a half-fallen one: its roof is broken, and a foot put on it would stand on nothing.)
+            // Not a half-fallen one
             if (building.ruin.max.x >= building.ruin.min.x)
             {
                 continue;
@@ -130,7 +124,7 @@ GiantWorld PredationGame::GiantWorldHere()
 
 bool PredationGame::InSiteShuttle(const glm::vec3& at) const
 {
-    // Inside the shuttle's cabin, on its pad: out of a giant's reach and its sight, as under a roof (you, 2026-11-15: it reached in).
+    // Inside the shuttle's cabin, on its pad
     CinePose cabin;
     if (!m_facility.Shuttle().Built() || !m_facility.Shuttle().SocketShown("lamp", cabin))
     {
@@ -167,7 +161,7 @@ void PredationGame::UpdateGiant(float dt)
     const GiantWorld world = GiantWorldHere();
     if (IsAuthority())
     {
-        // Everybody, as it could know them: where, how lit, under a roof or not, in the water or not.
+        // Everybody, as it could know them
         std::vector<GiantSensed> people;
         const auto sense = [&](int id, const glm::vec3& feet, const glm::vec3& velocity, PlayerStance stance, bool alive, bool torch, float yaw, float pitch)
         {
@@ -182,9 +176,6 @@ void PredationGame::UpdateGiant(float dt)
             const glm::vec3 chest = feet + glm::vec3(0.0f, 1.0f, 0.0f);
             who.roofed = m_facility.Indoors(chest) || m_facility.Sealed(chest) || InSiteShuttle(chest);
             float surface = 0.0f;
-            // (In it: under its surface, not only over water -- WaterAt says how deep the water is there, whatever the height asked at,
-            // so anybody up on the landing platform over the sea counted as in it, and the leviathan went on hunting them and circling
-            // under the deck: you, 2026-11-24; FIX 752. Half a metre of it over the chest, or swimming.)
             who.inWater = !who.roofed && m_facility.WaterAt(chest, surface) > 0.0f && chest.y < surface + 0.3f;
             people.push_back(who);
         };
@@ -205,17 +196,17 @@ void PredationGame::UpdateGiant(float dt)
         {
             if (blow.grab)
             {
-                // Taken up: held where it holds them until it is done with them, they struggle free, or it is shot into letting go.
+                // Taken up: held where it holds them until it is done with them
                 m_giantHeld = blow.player;
                 m_giantStruggle = 0.0f;
                 ShareSound("Creature/grab", blow.at, 0.8f);
             }
-            // Let go only when it lets go (Giant::Blow::release): thrown, done with, shot off, or killed -- never on a bite.
+            // Let go only when it lets go (Giant::Blow::release)
             if (blow.release && blow.player == m_giantHeld)
             {
                 ReleaseGiantHold(m_giant->Goal().c_str());
             }
-            // A leviathan's bite heard as it lands.
+            // A leviathan's bite heard as it lands
             if (blow.damage > 0.0f && m_giant->Kind() == GiantKind::Swimmer)
             {
                 ShareGiant("Creature/bite", blow.at, 1.0f, 0.5f);
@@ -230,14 +221,13 @@ void PredationGame::UpdateGiant(float dt)
             }
         }
         UpdateGiantHold(dt);
-        // The leviathan heard in the water now and then: a long low call, carrying.
-        // (Never dead: it went on calling in the water after it was killed -- you, 2026-11-23.)
+        // The leviathan heard in the water now and then
         if (m_giant->Kind() == GiantKind::Swimmer && !m_giant->Dead() && m_creatureClock >= m_giantMoanAt)
         {
             m_giantMoanAt = m_creatureClock + 18.0f + static_cast<float>(std::rand() % 22);
             ShareGiant(std::rand() % 2 == 0 ? "Creature/call" : "Creature/growl", m_giant->Head(), 1.0f, 0.22f + 0.06f * static_cast<float>(std::rand() % 4) / 4.0f);
         }
-        // Its rush heard, a roar coming at you through the water.
+        // Its rush heard, a roar coming at you through the water
         if (m_giant->TakeRush())
         {
             ShareGiant("Creature/lunge", m_giant->Head(), 1.0f, 0.4f);
@@ -248,8 +238,7 @@ void PredationGame::UpdateGiant(float dt)
         }
     }
     m_giant->Animate(world, m_creatureClock, dt);
-    // A leviathan's body is solid to whoever is in the water with it (you, 2026-11-16: it went round you and through you): your own body,
-    // here on your own machine, shoved out of its by the way out nearest, and carried along by it as it passes.
+    // A leviathan's body is solid to whoever is in the water with it
     if (m_giant->Kind() == GiantKind::Swimmer && m_player.State().alive && m_giantHeld != LocalPlayerId())
     {
         PlayerState& state = m_player.State();
@@ -267,18 +256,16 @@ void PredationGame::UpdateGiant(float dt)
             state.velocity += way * std::min(deep * 10.0f, 7.0f);
         }
     }
-    // Its feet coming down: heard a long way off, felt through the ground near by, and a noise to everything else that hears.
+    // Its feet coming down
     for (const glm::vec3& foot : m_giant->TakeFootfalls())
     {
         PlayGiant("Creature/step_heavy", foot, 1.0f, std::clamp(0.55f - m_giant->Size() * 0.008f, 0.28f, 0.45f));
         const float away = glm::distance(foot, m_renderEye);
-        // (Felt within one and a half times its size, not four: a big one walking a couple of hundred metres off kept the picture -- the
-        // weapon, the hands -- shaking as you stood still.)
+        // Felt within one and a half times its size
         m_tremor = std::max(m_tremor, std::clamp(1.0f - away / (m_giant->Size() * 1.5f), 0.0f, 1.0f));
         MakeNoise(NoiseKind::Impact, foot, 60.0f, -1);
     }
-    // Its blow coming down: the ground jumping under it, heard as a great weight hitting the ground, and anybody near it thrown back
-    // off their feet whether it had them or not -- each machine its own player.
+    // Its blow coming down
     for (const glm::vec3& slam : m_giant->TakeSlams())
     {
         PlayGiant("Creature/step_heavy", slam, 1.0f, 0.25f);
@@ -310,7 +297,7 @@ void PredationGame::UpdateGiantHold(float dt)
         ReleaseGiantHold("it let go");
         return;
     }
-    // Struggling: every fresh press of jump works them a little loose (harder than out of a creature's grip).
+    // Struggling
     int presses = 0;
     if (m_giantHeld == LocalPlayerId())
     {
@@ -345,8 +332,7 @@ void PredationGame::ReleaseGiantHold(const char* why)
 
 void PredationGame::ShareGiant(const std::string& name, const glm::vec3& at, float gain, float pitch)
 {
-    // What the host's giant does is decided only there: its calls, its rush, its bite heard by everybody, as far off as it is here
-    // (you, 2026-11-29: none of its sounds heard playing together; FIX 762).
+    // What the host's giant does is decided only there
     PlayGiant(name, at, gain, pitch);
     if (m_sessionMode == SessionMode::Host)
     {
@@ -362,7 +348,6 @@ void PredationGame::ShareGiant(const std::string& name, const glm::vec3& at, flo
 
 void PredationGame::PlayGiant(const std::string& name, const glm::vec3& at, float gain, float pitch)
 {
-    // Heard a long way off, as something that size is: full within thirty metres, gone past seven hundred.
     AudioEngine::PlayDesc desc;
     desc.sound = Sounds(name).Pick();
     if (desc.sound == kInvalidSound)

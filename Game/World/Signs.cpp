@@ -15,16 +15,12 @@
 
 namespace pred
 {
-
 namespace Signs
 {
-
 namespace
 {
-
 constexpr float kTau = 6.28318530718f;
 
-// SplitMix64, as the sites are planned with: the same sequence on every machine.
 struct Random
 {
     uint64_t state;
@@ -50,8 +46,7 @@ std::vector<Formation> Make(uint32_t seed, float strength, const SitePlan& plan,
         return formations;
     }
     Random random((static_cast<uint64_t>(seed) << 35) ^ 0x516A5ull);
-    // Where they gather: round the lair -- out on the land, the lair itself; in a building or a cave, the ground outside its way in --
-    // or, for one only passing, along a line across the site.
+    // Where they gather
     glm::vec3 centre = plan.origin + glm::vec3(plan.size * 0.5f, 0.0f, plan.size * 0.5f);
     glm::vec3 along{1.0f, 0.0f, 0.0f};
     bool knot = false;
@@ -67,7 +62,7 @@ std::vector<Formation> Make(uint32_t seed, float strength, const SitePlan& plan,
     }
     else if (fauna.lair == SiteFauna::Lair::Building && fauna.lairBuilding >= 0)
     {
-        // Outside the building, the side towards its lair.
+        // Outside the building, the side towards its lair
         const glm::vec3 lair = fauna.lairAt;
         const glm::vec3 away = glm::vec3(lair.x - centre.x, 0.0f, lair.z - centre.z);
         centre = lair + (glm::length(away) > 1.0f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f)) * 22.0f;
@@ -85,13 +80,13 @@ std::vector<Formation> Make(uint32_t seed, float strength, const SitePlan& plan,
         glm::vec2 at;
         if (passing)
         {
-            // Along its way across, a little either side of it.
+            // Along its way across, a little either side of it
             const float t = random.Range(-0.45f, 0.45f) * plan.size;
             at = glm::vec2(centre.x + along.x * t - along.z * random.Range(-8.0f, 8.0f), centre.z + along.z * t + along.x * random.Range(-8.0f, 8.0f));
         }
         else
         {
-            // The first by where it lives (its knot, a few metres off: not over it), the rest round it.
+            // The first by where it lives, the rest round it
             const float out = formations.empty() && knot ? random.Range(6.0f, 10.0f) : random.Range(12.0f, 38.0f);
             const float angle = random.Range(0.0f, kTau);
             at = glm::vec2(centre.x + std::cos(angle) * out, centre.z + std::sin(angle) * out);
@@ -100,8 +95,7 @@ std::vector<Formation> Make(uint32_t seed, float strength, const SitePlan& plan,
         {
             continue;
         }
-        // (On the site's own ground as much as the wild round it -- it lives here -- but not on the shuttle's pad, nor up a slope, in
-        // water, in a building or far past where anybody goes.)
+        // On the site's own ground as much as the wild round it
         if (terrain.GroundNormal(at.x, at.y).y < 0.7f || terrain.WaterDepth(at.x, at.y) > -0.5f || terrain.PastRoam(at.x, at.y) > 10.0f ||
             glm::distance(at, glm::vec2(plan.landing.x, plan.landing.z)) < 22.0f ||
             plan.Indoors(glm::vec3(at.x, terrain.GroundHeight(at.x, at.y), at.y), 3.0f))
@@ -119,16 +113,13 @@ std::vector<Formation> Make(uint32_t seed, float strength, const SitePlan& plan,
         }
         Formation formation;
         formation.at = {at.x, terrain.GroundHeight(at.x, at.y), at.y};
-        // The knot at the lair the biggest; the rest smaller, the fainter the smaller.
+        // The knot at the lair the biggest
         const float big = formations.empty() && knot ? 1.15f : 1.0f;
         formation.size = glm::mix(4.0f, 22.0f, strength) * random.Range(0.75f, 1.2f) * big * (passing ? 0.6f : 1.0f);
         formation.yaw = random.Range(0.0f, kTau);
         formation.seed = static_cast<uint32_t>(random.Next());
         formations.push_back(formation);
     }
-    // Where a giant lives, its signs as big as it is (you, 2026-11-16): two or three formations three times the size, their branches
-    // as thick as a trunk, along its way in from where it keeps to the site -- out on the land for a strider, on the sea's floor for a
-    // leviathan.
     if (fauna.giant)
     {
         const glm::vec2 from = fauna.giantAt;
@@ -171,17 +162,9 @@ std::vector<Formation> Make(uint32_t seed, float strength, const SitePlan& plan,
 
 MeshData Rock(const Formation& formation, float strength, const SiteTerrain& terrain, const SitePlan& plan)
 {
-    // From a knot half sunk in the ground, branches running out over it as roots do -- rising out of it, arching along and
-    // dipping back under, forking and thinning as they go -- low over the ground, nothing standing up out of it. Too regular a
-    // branching for rock, if anybody looked at it long enough.
-    //
-    // One surface, the knot and every branch and fork blended into each other as one thing grown (a distance field sculpted and
-    // meshed: Sdf, SurfaceNets): made of tubes swept along each branch and a swell for the knot, it was pieces stuck into each
-    // other -- seams where they met, and the swell running out along it broke at every one.
     Random random((static_cast<uint64_t>(formation.seed) << 13) ^ 0xB2A2Cull);
     const float thick = glm::mix(0.25f, 1.2f, strength) * formation.scale;
     const float cell = std::clamp(thick * 0.22f, 0.06f, 0.3f * formation.scale);
-    // A tube of the field between two rings, with how far out from the knot each end is.
     struct Segment
     {
         glm::vec3 a;
@@ -199,22 +182,18 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         float length;
         float radius;
         int depth;
-        float along; // how far out from the knot it starts, along the branches it grows from
+        float along;
     };
     std::vector<Branch> branches;
-    // The buildings within its reach (you, 2026-11-15: wrapped round everything, buildings too): what a branch climbs when it meets
-    // one -- up the wall, along it a little, and over the edge of the roof.
+    // The buildings within its reach
     struct Block
     {
         glm::vec2 lo;
         glm::vec2 hi;
         float top;
-        bool building = false; // a building's cell (what is inside it never to show)
+        bool building = false; // a building's cell
     };
     std::vector<Block> blocks;
-    // (Each of its cells that stands over the ground, as high as it stands there -- not the whole of its footprint as high as its
-    // floors: one bigger under the ground than over it, or buried but for its entrance, had a sign climbing walls that are not there,
-    // bent round a box of nothing: you, 2026-11-17.)
     for (const FacilityLayout& building : plan.buildings)
     {
         glm::vec2 lo;
@@ -247,8 +226,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
             }
         }
     }
-    // And whatever else stands in its way that it would grow over, not through (you, 2026-11-24; FIX 747): the covered ways between
-    // buildings (a run of each, as wide and high as its shell), and the site's standing things -- a tank, a mast's foot, a crate stack.
+    // Whatever else stands in its way that it would grow over
     const auto inReach = [&](const glm::vec2& lo, const glm::vec2& hi)
     {
         const glm::vec2 nearest = glm::clamp(glm::vec2(formation.at.x, formation.at.z), lo, hi);
@@ -273,14 +251,11 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
     }
     for (const SitePlan::Block& thing : plan.blocks)
     {
-        // (Only what is a solid box: a container, a tank. A fence is round an open yard, a pipe or a gantry up over open ground, a mast or
-        // a dish a frame -- taken as a block as high as each, a branch climbed nothing and grew out over its top in the air, forking at
-        // its end, a great hand held out over the ground: you, 2026-11-30; FIX 788.)
         if (thing.size.y < 0.6f || (thing.kind != SitePlan::BlockKind::Container && thing.kind != SitePlan::BlockKind::Tank))
         {
             continue;
         }
-        // (Its footprint as it is turned, not a square as wide as its longest side.)
+        // Its footprint as it is turned
         const glm::vec2 half{0.5f * (std::abs(std::cos(thing.yaw)) * thing.size.x + std::abs(std::sin(thing.yaw)) * thing.size.z),
                              0.5f * (std::abs(std::sin(thing.yaw)) * thing.size.x + std::abs(std::cos(thing.yaw)) * thing.size.z)};
         Block block;
@@ -307,10 +282,10 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
     for (int a = 0; a < arms; ++a)
     {
         float heading = formation.yaw + kTau * (static_cast<float>(a) + random.Range(0.0f, 0.6f)) / static_cast<float>(arms);
-        // One of them, often, made for the nearest building in reach: it grows towards walls.
+        // One of them, often, made for the nearest building in reach
         if (a == 0 && !blocks.empty() && random.Unit() < 0.8f)
         {
-            // (Towards the nearest of the cells it could climb.)
+            // Towards the nearest of the cells it could climb
             glm::vec2 to{1.0f, 0.0f};
             float nearest = 1.0e9f;
             for (const Block& block : blocks)
@@ -332,35 +307,35 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         glm::vec2 p{branch.from.x, branch.from.z};
         float heading = branch.heading;
         constexpr int kSteps = 12;
-        // How many times along it it rises out of the ground and dips back: the branch's own.
+        // How many times along it it rises out of the ground and dips back
         const float waves = random.Range(1.0f, 2.5f);
         glm::vec3 last{0.0f};
         float lastR = 0.0f;
-        // Climbing a wall: how high up it, and which wall (and the roof it comes over onto).
+        // Climbing a wall
         const Block* wall = nullptr;
         float climbed = 0.0f;
         bool onRoof = false;
         for (int i = 0; i <= kSteps; ++i)
         {
             const float t = static_cast<float>(i) / kSteps;
-            // Never thinner than the field can hold (a third of a cell less would break into beads).
+            // Never thinner than the field can hold
             const float r = std::max(branch.radius * (1.0f - 0.8f * t), cell * 0.75f);
             const float ground = terrain.GroundHeight(p.x, p.y);
             const float showing = std::sin(t * 3.14159265f * waves) * 0.5f + 0.2f;
             float y = ground + r * showing;
             if (branch.depth > 0 && wall == nullptr)
             {
-                // A fork grows out of the middle of the branch it leaves, and settles to its own height over its first steps.
+                // A fork grows out of the middle of the branch it leaves
                 y = glm::mix(branch.from.y, y, glm::smoothstep(0.0f, 0.2f, t));
             }
             if (wall != nullptr && !onRoof)
             {
-                // Up the face of the wall, pressed to it.
+                // Up the face of the wall, pressed to it
                 y = ground + climbed;
             }
             else if (onRoof && wall != nullptr)
             {
-                // Over the roof's edge and across it, low on it.
+                // Over the roof's edge and across it, low on it
                 y = wall->top + r * 0.4f;
             }
             const glm::vec3 at{p.x, y, p.y};
@@ -378,12 +353,12 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
             {
                 if (const Block* met = inside(next, r))
                 {
-                    // At a wall: held against it, and up it from here on.
+                    // At a wall: held against it, and up it from here on
                     wall = met;
                     climbed = std::max(y - ground, r);
                     const glm::vec2 lo = met->lo - glm::vec2(r * 0.6f);
                     const glm::vec2 hi = met->hi + glm::vec2(r * 0.6f);
-                    // Onto the nearest face, outside it.
+                    // Onto the nearest face, outside it
                     const float dx0 = std::abs(p.x - lo.x);
                     const float dx1 = std::abs(hi.x - p.x);
                     const float dz0 = std::abs(p.y - lo.y);
@@ -397,7 +372,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
             }
             else if (!onRoof)
             {
-                // Up, wandering a little along the face.
+                // Up, wandering a little along the face
                 climbed += stepLength * 0.85f;
                 const glm::vec2 tangent = std::abs(p.x - wall->lo.x) < 0.01f || std::abs(p.x - wall->hi.x) < 0.01f || p.x <= wall->lo.x || p.x >= wall->hi.x
                                               ? glm::vec2(0.0f, 1.0f)
@@ -405,7 +380,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
                 p += tangent * random.Range(-0.3f, 0.3f) * stepLength;
                 if (terrain.GroundHeight(p.x, p.y) + climbed >= wall->top)
                 {
-                    // Over the top: onto the roof, heading in.
+                    // Over the top
                     onRoof = true;
                     const glm::vec2 middle = (wall->lo + wall->hi) * 0.5f;
                     const glm::vec2 in = middle - p;
@@ -425,13 +400,12 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         }
     }
 
-    // The knot: a swell half sunk, the branches growing out of it.
+    // The knot: a swell half sunk, the branches growing out of it
     const glm::vec3 knot = formation.at + glm::vec3(0.0f, -thick * 0.25f, 0.0f);
     const glm::vec3 knotRadii{thick * 2.2f, thick * 1.35f, thick * 2.2f};
-    // How far into each other the parts melt: the forks and the knot's foot as one growth.
+    // How far into each other the parts melt
     const float blend = thick * 0.45f;
 
-    // The segments by where they are, so a point asks only the few near it.
     glm::vec3 lo = knot - knotRadii;
     glm::vec3 hi = knot + knotRadii;
     float widest = 0.0f;
@@ -447,7 +421,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
     const int bucketsX = std::max(1, static_cast<int>(std::ceil((hi.x - lo.x) / kBucket)));
     const int bucketsZ = std::max(1, static_cast<int>(std::ceil((hi.z - lo.z) / kBucket)));
     std::vector<std::vector<uint32_t>> buckets(static_cast<size_t>(bucketsX * bucketsZ));
-    // Asked of anything within this of a point: far enough that what is coarsely sampled between is still the right side.
+    // Asked of anything within this of a point
     const float reach = widest + blend + cell * 6.0f;
     for (size_t i = 0; i < segments.size(); ++i)
     {
@@ -477,15 +451,13 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
             const Segment& s = segments[i];
             d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, s.a, s.b, s.ra, s.rb), blend * std::min(1.0f, (s.ra + s.rb) / thick));
         }
-        // Lumped a little, as grown things are: never as much as a boulder.
         return d + (Sdf::Fbm(p / (thick * 1.6f), lumps, 2) - 0.5f) * thick * 0.18f;
     };
 
     const DistanceGrid grid = SampleDistance(lo, hi, cell, field);
     MeshData surface = SurfaceNets(grid);
 
-    // Onto the surface itself, its normal from the shape; and for the swell running out along it (Material::organic), how far out
-    // from the knot each point is (x) and how thick it is there (y), blended between the parts near it as the shape is.
+    // Onto the surface itself, its normal from the shape
     const auto normalAt = [&](const glm::vec3& p)
     {
         const float h = cell * 0.5f;
@@ -520,9 +492,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         vertex.color = 0xffffffffu;
     }
 
-    // Nor what has come inside a building: up its wall and over its roof the growth is pressed to them, and its far side went in
-    // through them -- a lump of it hanging under a ceiling, through a wall into a room (you, 2026-11-30; FIX 796). Left out wherever
-    // it is in a building's cell under its roof's top: what is left is cut off inside the wall or the roof, never seen.
+    // Nor what has come inside a building
     {
         std::vector<uint32_t> kept;
         kept.reserve(surface.indices.size());
@@ -542,7 +512,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         }
         surface.indices = std::move(kept);
     }
-    // What lies well under the ground is never seen: left out, before it is made simpler.
+    // What lies well under the ground is never seen
     {
         std::vector<uint32_t> kept;
         kept.reserve(surface.indices.size());
@@ -568,7 +538,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
 
 float Pulse(double seconds, float rhythm)
 {
-    // A soft swell, rising over a second or so and dying away over a few more, once in each `rhythm`.
+    // A soft swell, rising over a second or so and dying away over a few more
     const double cycle = seconds / std::max(static_cast<double>(rhythm), 1.0);
     const auto p = static_cast<float>(cycle - std::floor(cycle));
     const float span = 5.0f / std::max(rhythm, 6.0f);

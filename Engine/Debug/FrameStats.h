@@ -7,9 +7,7 @@
 
 namespace pred
 {
-
-// Lightweight per-frame timing used by the F3 overlay. Tracy replaces the
-// detailed view later; this stays as the always-available in-game summary.
+// Lightweight per-frame timing used by the F3 overlay
 class FrameStats
 {
 public:
@@ -33,9 +31,9 @@ public:
 
     const std::vector<float>& History() const { return m_history; }
     int HistoryOffset() const { return m_historyIndex; }
-    // Last frame's, a row a name, the same rows every frame.
+    // Last frame's, a row a name, the same rows every frame
     const std::vector<Timing>& Timings() const { return m_previousTimings; }
-    // The same, eased over a few dozen frames, for reading off the overlay.
+    // The same, eased over a few dozen frames, for reading off the overlay
     std::vector<Timing> SmoothedTimings() const;
 
 private:
@@ -54,7 +52,7 @@ private:
     std::vector<double> m_smoothed;
 };
 
-// A long function's parts one after another: each Mark is the time since the last, under that name.
+// A long function's parts one after another
 class LapTimer
 {
 public:

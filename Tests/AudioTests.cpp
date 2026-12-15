@@ -14,15 +14,12 @@
 
 using namespace pred;
 
-// Sound is the one subsystem where a fault is hard to see and easy to hear, and "play it and
-// listen" is not a test anybody can run twice the same way. So the mixer is a plain function of a
-// list of voices and a listener, and everything below runs it with no sound card at all.
+// Sound is the one subsystem where a fault is hard to see and easy to hear
 namespace
 {
-
 constexpr int kRate = 48000;
 
-// A flat buffer of ones, which makes every reading below a gain rather than a waveform.
+// A flat buffer of ones, which makes every reading below a gain
 SoundData Steady(float seconds)
 {
     SoundData data;
@@ -31,7 +28,7 @@ SoundData Steady(float seconds)
     return data;
 }
 
-// The loudest sample in each channel over a mix.
+// The loudest sample in each channel over a mix
 struct Peaks
 {
     float left = 0.0f;
@@ -51,7 +48,7 @@ Peaks MixPeaks(AudioEngine& audio, int frames)
     return peaks;
 }
 
-// Long enough for the gain smoothing to have arrived wherever it is going.
+// Long enough for the gain smoothing to have arrived wherever it is going
 constexpr int kSettled = 4096;
 
 } // namespace
@@ -66,7 +63,7 @@ TEST_CASE("A sound gets quieter as you walk away from it", "[audio]")
     {
         AudioEngine::PlayDesc desc;
         desc.sound = tone;
-        desc.position = {0.0f, 0.0f, -distance}; // straight ahead, so both ears get the same
+        desc.position = {0.0f, 0.0f, -distance}; // straight ahead
         desc.nearDistance = 3.0f;
         desc.farDistance = 40.0f;
         const VoiceId voice = audio.Play(desc);
@@ -85,11 +82,9 @@ TEST_CASE("A sound gets quieter as you walk away from it", "[audio]")
     INFO("1 m " << close << ", 20 m " << middle << ", 39 m " << far << ", 60 m " << beyond);
     CHECK(close > middle);
     CHECK(middle > far);
-    // Inside the near distance nothing is taken off by distance at all. A centred sound is 0.707 in
-    // each ear rather than 1, which is the same energy in the pair: that is what constant power
-    // means and it is what stops a sound dipping as it crosses in front of you.
+    // Inside the near distance nothing is taken off by distance at all
     CHECK(close == Catch::Approx(0.7071f * AudioEngine::kHeadroom).margin(0.02));
-    // And past the far one there is nothing to hear.
+    // Past the far one there is nothing to hear
     CHECK(beyond == Catch::Approx(0.0f).margin(0.001));
 }
 
@@ -97,7 +92,7 @@ TEST_CASE("A sound to your left comes out of the left", "[audio]")
 {
     AudioEngine audio;
     const SoundId tone = audio.Add("tone", Steady(2.0f));
-    // Facing -Z with +Y up, which is the game's convention, puts +X on the listener's right.
+    // Facing -Z with +Y up
     audio.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f});
 
     const auto play = [&](const glm::vec3& where)
@@ -123,8 +118,7 @@ TEST_CASE("A sound to your left comes out of the left", "[audio]")
     INFO("to the right: " << right.left << " / " << right.right);
     CHECK(right.right > right.left * 1.5f);
 
-    // Straight ahead is even, and no quieter than either side: a sound crossing in front of you
-    // must not dip as it passes the middle, which is what panning without constant power does.
+    // Straight ahead is even, and no quieter than either side
     const Peaks ahead = play({0.0f, 0.0f, -8.0f});
     INFO("ahead: " << ahead.left << " / " << ahead.right);
     CHECK(ahead.left == Catch::Approx(ahead.right).margin(0.01));
@@ -133,7 +127,7 @@ TEST_CASE("A sound to your left comes out of the left", "[audio]")
 
 TEST_CASE("Turning round swaps which ear a sound is in", "[audio]")
 {
-    // The listener's own facing is what decides left and right, not the world's axes.
+    // The listener's own facing is what decides left and right
     AudioEngine audio;
     const SoundId tone = audio.Add("tone", Steady(2.0f));
 
@@ -149,8 +143,7 @@ TEST_CASE("Turning round swaps which ear a sound is in", "[audio]")
     const Peaks facingAway = MixPeaks(audio, kSettled);
 
     audio.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f});
-    // One buffer for the gains to cross, then measure. Measuring across the crossing would read the
-    // loudest moment of the turn rather than where the turn ended up.
+    // One buffer for the gains to cross, then measure
     MixPeaks(audio, kSettled);
     const Peaks turnedRound = MixPeaks(audio, kSettled);
 
@@ -186,8 +179,7 @@ TEST_CASE("A one-shot ends by itself and a loop does not", "[audio]")
 
 TEST_CASE("Nothing leaves the mixer louder than a speaker can take", "[audio]")
 {
-    // Eight sounds at full volume at once really do add up past one, and what a sound card does
-    // with a sample past one is not a louder noise, it is a tearing one.
+    // Eight sounds at full volume at once really do add up past one
     AudioEngine audio;
     const SoundId tone = audio.Add("tone", Steady(1.0f));
 
@@ -213,9 +205,7 @@ TEST_CASE("Nothing leaves the mixer louder than a speaker can take", "[audio]")
 
 TEST_CASE("A voice that moves does not click", "[audio]")
 {
-    // A gain that jumps from one buffer to the next is a click, and a click is the most audible
-    // fault a mixer has. What that looks like in the samples is a step: the signal here is flat, so
-    // every difference between one sample and the next is the gain moving.
+    // A gain that jumps from one buffer to the next is a click
     AudioEngine audio;
     const SoundId tone = audio.Add("tone", Steady(3.0f));
     audio.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f});
@@ -233,8 +223,7 @@ TEST_CASE("A voice that moves does not click", "[audio]")
     float previous = out[0];
     float worst = 0.0f;
 
-    // Flung across the listener, ten metres a buffer, which is far faster than anything in the game
-    // moves.
+    // Flung across the listener, ten metres a buffer
     for (int buffer = 0; buffer < 20; ++buffer)
     {
         audio.SetVoicePosition(voice, {-10.0f + static_cast<float>(buffer), 0.0f, 0.0f});
@@ -248,15 +237,12 @@ TEST_CASE("A voice that moves does not click", "[audio]")
     }
 
     INFO("the biggest step between two samples was " << worst);
-    // The gain is allowed to cross its whole range in about eight milliseconds, which at this rate
-    // is a step of about 1/384 a sample. Anything near a tenth is a jump between buffers.
+    // The gain is allowed to cross its whole range in about eight milliseconds
     CHECK(worst < 0.01f);
 }
 
 TEST_CASE("The same recipe always makes the same sound", "[audio]")
 {
-    // Two machines in a game must not disagree about what a gunshot sounds like, and a test that
-    // asserts on a waveform is only worth writing if the waveform is the same every time.
     SoundRecipe recipe;
     recipe.seconds = 0.3f;
     recipe.decay = 0.08f;
@@ -268,7 +254,7 @@ TEST_CASE("The same recipe always makes the same sound", "[audio]")
     REQUIRE(first.samples.size() == second.samples.size());
     CHECK(first.samples == second.samples);
 
-    // And it is a sound rather than silence or a constant.
+    // It is a sound
     float loudest = 0.0f;
     for (const float sample : first.samples)
     {
@@ -276,7 +262,7 @@ TEST_CASE("The same recipe always makes the same sound", "[audio]")
     }
     INFO("peak " << loudest << " over " << first.Seconds() << " s");
     CHECK(loudest > 0.2f);
-    // It decays: the end is far quieter than the start, which is what makes a bang a bang.
+    // It decays: the end is far quieter than the start
     const size_t quarter = first.samples.size() / 4;
     float early = 0.0f;
     float late = 0.0f;
@@ -314,19 +300,16 @@ TEST_CASE("A recipe file is read, and a broken one does not take the rest with i
     CHECK(named("door")->recipe.toneHz == Catch::Approx(90.0f));
     CHECK(named("pickup")->recipe.toneDrop == Catch::Approx(-0.6f));
 
-    // A key beginning with an underscore is a note to whoever is editing the file, not a sound, and
-    // warning about one every startup teaches people to ignore the warnings.
     CHECK(LoadSoundRecipes(R"({"_note": "a comment", "bang": {"seconds": 0.2}})").size() == 1);
 
-    // Nonsense in gives nothing out rather than taking the process down.
+    // Nonsense in gives nothing out
     CHECK(LoadSoundRecipes("not json at all").empty());
     CHECK(LoadSoundRecipes("[1, 2, 3]").empty());
 }
 
 TEST_CASE("Everything still works with no sound card", "[audio]")
 {
-    // A headless run makes no noise and takes no special path to do it: the device is the outer
-    // layer, and everything above it runs whether or not there is one.
+    // A headless run makes no noise and takes no special path to do it
     AudioEngine audio;
     CHECK_FALSE(audio.HasDevice());
 
@@ -339,19 +322,16 @@ TEST_CASE("Everything still works with no sound card", "[audio]")
     CHECK(audio.Play(desc) != kInvalidVoice);
     CHECK(audio.GetStats().voices == 1);
 
-    // Playing something that does not exist is refused rather than crashing on it.
     desc.sound = kInvalidSound;
     CHECK(audio.Play(desc) == kInvalidVoice);
 }
 
 TEST_CASE("A full mixer drops the quietest voice, not the newest", "[audio]")
 {
-    // A footstep across the map losing to a gunshot beside you is the right way round.
     AudioEngine::Settings settings;
     settings.maxVoices = 4;
     AudioEngine mixer;
-    // Opened and closed again: the settings stick, and the mixer is then driven by this test alone
-    // rather than by a sound card asking for buffers underneath it.
+    // Opened and closed again
     mixer.Init(settings);
     mixer.Shutdown();
     const SoundId tone = mixer.Add("tone", Steady(2.0f));
@@ -362,7 +342,7 @@ TEST_CASE("A full mixer drops the quietest voice, not the newest", "[audio]")
     desc.nearDistance = 1.0f;
     desc.farDistance = 200.0f;
 
-    // Four voices, the first of them a long way off.
+    // Four voices, the first of them a long way off
     desc.position = {0.0f, 0.0f, -150.0f};
     const VoiceId distant = mixer.Play(desc);
     for (int i = 0; i < 3; ++i)
@@ -372,7 +352,7 @@ TEST_CASE("A full mixer drops the quietest voice, not the newest", "[audio]")
     }
     REQUIRE(mixer.IsPlaying(distant));
 
-    // A fifth, right beside the listener.
+    // A fifth, right beside the listener
     desc.position = {0.0f, 0.0f, -0.5f};
     const VoiceId close = mixer.Play(desc);
     CHECK(close != kInvalidVoice);
@@ -383,9 +363,7 @@ TEST_CASE("A full mixer drops the quietest voice, not the newest", "[audio]")
 
 namespace
 {
-
-// Builds a wav in memory. `junk` puts a JUNK chunk before the format, which is what the footstep
-// pack this was written for actually does and what a reader that seeks to a fixed offset gets wrong.
+// Builds a wav in memory
 std::vector<unsigned char> MakeWav(const std::vector<std::vector<int16_t>>& channels, int rate,
                                    bool junk)
 {
@@ -420,12 +398,12 @@ std::vector<unsigned char> MakeWav(const std::vector<std::vector<int16_t>>& chan
     }
     tag("fmt ");
     u32(16);
-    u16(1);                                        // PCM
+    u16(1);
     u16(static_cast<uint16_t>(channelCount));
     u32(static_cast<uint32_t>(rate));
     u32(static_cast<uint32_t>(rate * channelCount * 2)); // bytes per second
     u16(static_cast<uint16_t>(channelCount * 2));        // block align
-    u16(16);                                             // bits
+    u16(16);
     tag("data");
     u32(static_cast<uint32_t>(dataBytes));
     for (size_t frame = 0; frame < frames; ++frame)
@@ -464,8 +442,6 @@ TEST_CASE("A wav is read past whatever chunks come before the format")
 
 TEST_CASE("A stereo wav is averaged down to mono")
 {
-    // The mixer places sounds itself, so a source that has already decided which ear it is in is
-    // fighting the positioning. Left and right that cancel must come out silent, not one-sided.
     const std::vector<int16_t> left{16384, 16384};
     const std::vector<int16_t> right{-16384, 16384};
     const std::vector<unsigned char> file = MakeWav({left, right}, 48000, false);
@@ -480,16 +456,11 @@ TEST_CASE("A stereo wav is averaged down to mono")
 
 TEST_CASE("A sound written out reads back as the same sound", "[audio][wav]")
 {
-    // Every sound in the game is now a wav on disk, and they were produced by this writer. A writer
-    // that is subtly wrong -- a header field off by four, a sample scaled by 32768 so the loudest
-    // one wraps to silence -- would put twelve broken files in the repository and the fault would
-    // look like the mixer.
     SoundData original;
     original.sampleRate = 48000;
     original.samples.reserve(512);
     for (size_t i = 0; i < 512; ++i)
     {
-        // A sweep that reaches both rails, because the interesting mistakes are all at the extremes.
         const float t = static_cast<float>(i) / 511.0f;
         original.samples.push_back(std::sin(t * 37.0f) * (0.02f + 0.98f * t));
     }
@@ -505,27 +476,18 @@ TEST_CASE("A sound written out reads back as the same sound", "[audio][wav]")
     CHECK(read.sampleRate == original.sampleRate);
     REQUIRE(read.samples.size() == original.samples.size());
 
-    // Two least significant bits, which is all that is available to lose.
-    //
-    // One of them is the rounding to sixteen bits. The other is that the writer scales by 32767 so
-    // that full scale lands exactly on the largest value a signed short holds, while the reader
-    // divides by 32768 so that the largest *negative* value maps to exactly -1. Both conventions are
-    // right on their own end of the range and they differ by one part in 32768; picking either one
-    // for both ends makes one rail slightly wrong instead. Under a thousandth of a decibel either
-    // way, and worth a sentence here rather than a bug report later.
+    // Two least significant bits
     for (size_t i = 0; i < original.samples.size(); ++i)
     {
         CHECK(std::abs(read.samples[i] - original.samples[i]) < 2.0f / 32767.0f);
     }
-    // And the rails survive, rather than wrapping to the opposite one.
+    // The rails survive
     CHECK(read.samples[read.samples.size() - 2] > 0.99f);
     CHECK(read.samples[read.samples.size() - 1] < -0.99f);
 }
 
 TEST_CASE("Anything above full scale is held at it rather than wrapping", "[audio][wav]")
 {
-    // A sample above one truncated into a signed short wraps to a large negative number, which is
-    // the loudest noise a sound card can make. Clamped before scaling, not after.
     SoundData loud;
     loud.sampleRate = 48000;
     loud.samples = {4.0f, -4.0f, 1.5f, -1.5f};
@@ -553,8 +515,7 @@ TEST_CASE("Nonsense is refused with a reason rather than crashing")
 
 TEST_CASE("Trailing silence is trimmed and the cut is faded")
 {
-    // A sound pack pads its clips. That padding holds a voice open for its whole length, and at a
-    // sprint the next step starts before the last file has finished being silent at us.
+    // A sound pack pads its clips
     SoundData data;
     data.sampleRate = 1000;
     data.samples.assign(1000, 0.0f);
@@ -566,12 +527,11 @@ TEST_CASE("Trailing silence is trimmed and the cut is faded")
     const size_t removed = TrimTrailingSilence(data, 0.0025f, 0.005f);
     CHECK(removed == 900);
     REQUIRE(data.samples.size() == 100);
-    // The last sample is on its way down rather than landing on full scale, which is the click.
+    // The last sample is on its way down
     CHECK(data.samples.back() < 0.8f);
     CHECK(data.samples.back() > 0.0f);
     CHECK(data.samples[0] == Catch::Approx(0.8f));
 
-    // Nothing to trim leaves the buffer exactly as it was.
     SoundData loud;
     loud.sampleRate = 1000;
     loud.samples.assign(10, 0.5f);
@@ -581,9 +541,6 @@ TEST_CASE("Trailing silence is trimmed and the cut is faded")
 
 TEST_CASE("A stream plays what has arrived and waits for the rest", "[audio][stream][voice]")
 {
-    // Every other sound in this game is a complete buffer before anybody hears it. A voice coming
-    // down a wire is not: it arrives while it is being played, in fragments, with holes. The mixer
-    // has to keep going through all of that rather than deciding the voice ended at the first gap.
     AudioEngine mixer;
     AudioEngine::Settings settings;
     settings.sampleRate = 48000;
@@ -598,13 +555,12 @@ TEST_CASE("A stream plays what has arrived and waits for the rest", "[audio][str
     desc.positioned = false;
     const VoiceId voice = mixer.Play(desc);
     REQUIRE(voice != kInvalidVoice);
-    // Opened empty on purpose: a voice that refused an empty stream would lose the first syllable,
-    // because the first syllable is what opens it.
+    // Opened empty on purpose
     CHECK(mixer.IsPlaying(voice));
 
     std::vector<float> out(64 * 2, 0.0f);
 
-    // Nothing has arrived. Silence, and the voice is still there.
+    // Nothing has arrived
     mixer.Mix(out.data(), 64);
     for (float sample : out)
     {
@@ -612,8 +568,7 @@ TEST_CASE("A stream plays what has arrived and waits for the rest", "[audio][str
     }
     CHECK(mixer.IsPlaying(voice));
 
-    // A little arrives: not enough to be sure of the next moment, so it is held rather than played. Played the instant
-    // it arrived, a stream caught up with what was coming every few milliseconds, and every catch-up was a click.
+    // A little arrives
     std::vector<float> trickle(32, 0.5f);
     mixer.PushStream(stream, trickle.data(), trickle.size());
     CHECK(mixer.StreamQueued(stream) == 32);
@@ -622,7 +577,6 @@ TEST_CASE("A stream plays what has arrived and waits for the rest", "[audio][str
     CHECK(out[0] == Catch::Approx(0.0f));
     CHECK(mixer.StreamQueued(stream) == 32);
 
-    // Enough to be going on with: it plays, from the first sample that came.
     const auto lead = static_cast<size_t>(AudioEngine::kStreamLeadSeconds * 48000.0f);
     std::vector<float> speech(lead, 0.5f);
     mixer.PushStream(stream, speech.data(), speech.size());
@@ -632,10 +586,10 @@ TEST_CASE("A stream plays what has arrived and waits for the rest", "[audio][str
     CHECK(out[2 * 20] > 0.0f);
     CHECK(mixer.IsPlaying(voice));
 
-    // What was played is not kept: an hour of conversation must not be an hour of audio in memory.
+    // What was played is not kept
     CHECK(mixer.StreamQueued(stream) < lead + 32);
 
-    // Played out to the end, and then a gap: it fades away rather than stopping dead, and waits.
+    // Played out to the end, and then a gap
     std::vector<float> rest((lead + 32) * 2, 0.0f);
     mixer.Mix(rest.data(), static_cast<int>(lead + 32));
     std::vector<float> gap(4800 * 2, 0.0f);
@@ -644,7 +598,6 @@ TEST_CASE("A stream plays what has arrived and waits for the rest", "[audio][str
     CHECK(std::abs(gap[2 * 4799]) < 0.01f);
     CHECK(mixer.IsPlaying(voice));
 
-    // More arrives after the gap and is heard, rather than the voice having given up.
     mixer.PushStream(stream, speech.data(), speech.size());
     std::fill(out.begin(), out.end(), 0.0f);
     mixer.Mix(out.data(), 64);
@@ -669,21 +622,17 @@ TEST_CASE("A closed stream finishes what it has and then ends", "[audio][stream]
     std::vector<float> speech(16, 0.25f);
     mixer.PushStream(stream, speech.data(), speech.size());
     mixer.CloseStream(stream);
-    // Closing does not cut anybody off mid-word: what arrived is still played.
+    // Closing does not cut anybody off mid-word
     CHECK(mixer.IsPlaying(voice));
 
     std::vector<float> out(64 * 2, 0.0f);
     mixer.Mix(out.data(), 64);
     CHECK(out[0] > 0.0f);
-    // And then it really is over, rather than sitting open forever waiting for a speaker who left.
     CHECK_FALSE(mixer.IsPlaying(voice));
 }
 
 TEST_CASE("A stream that falls behind drops the oldest, not the newest", "[audio][stream][voice]")
 {
-    // A listener whose machine stalled would otherwise be permanently behind the conversation, with
-    // no way to catch up: everything they hear from then on is late by however long the stall was.
-    // Dropping audio is audible; being a second late for the rest of the game is worse.
     AudioEngine mixer;
     AudioEngine::Settings settings;
     settings.sampleRate = 48000;
@@ -691,7 +640,7 @@ TEST_CASE("A stream that falls behind drops the oldest, not the newest", "[audio
     mixer.Shutdown();
 
     const StreamId stream = mixer.OpenStream(48000);
-    // Two seconds of it, against a half-second cap.
+    // Two seconds of it, against a half-second cap
     std::vector<float> flood(48000 * 2, 0.1f);
     mixer.PushStream(stream, flood.data(), flood.size());
 
@@ -703,12 +652,7 @@ TEST_CASE("A stream that falls behind drops the oldest, not the newest", "[audio
 
 TEST_CASE("Captured audio comes out in whole frames", "[audio][voice][capture]")
 {
-    // The device hands over whatever it has, in whatever size it likes. What goes on the wire has
-    // to be the same size every time, so the queue is cut into frames here and a part frame waits.
-    //
-    // Configured rather than started, and driven through OnRecorded rather than through a
-    // microphone. Opening a real device in a test would mix whatever the build machine can hear
-    // into the thing being measured, which is not a test.
+    // The device hands over whatever it has, in whatever size it likes
     VoiceCapture capture;
     VoiceCapture::Settings settings;
     settings.sampleRate = 48000;
@@ -719,14 +663,14 @@ TEST_CASE("Captured audio comes out in whole frames", "[audio][voice][capture]")
     std::vector<float> frame;
     CHECK_FALSE(capture.ReadFrame(frame));
 
-    // One and a half frames in: one comes out, the half waits rather than being sent short.
+    // One and a half frames in
     std::vector<float> recorded(1440, 0.3f);
     capture.OnRecorded(recorded.data(), recorded.size());
     REQUIRE(capture.ReadFrame(frame));
     CHECK(frame.size() == 960);
     CHECK_FALSE(capture.ReadFrame(frame));
 
-    // The rest of it arrives and completes the second frame.
+    // The rest of it arrives and completes the second frame
     capture.OnRecorded(recorded.data(), 480);
     REQUIRE(capture.ReadFrame(frame));
     CHECK(frame.size() == 960);
@@ -734,8 +678,7 @@ TEST_CASE("Captured audio comes out in whole frames", "[audio][voice][capture]")
 
 TEST_CASE("The microphone queue drops the oldest when nobody reads it", "[audio][voice][capture]")
 {
-    // A game that stalls must not then transmit the backlog. Everybody else has moved on, and
-    // audio that arrives late in a conversation is worse than audio that never arrives.
+    // A game that stalls must not then transmit the backlog
     VoiceCapture capture;
     VoiceCapture::Settings settings;
     settings.sampleRate = 8000;
@@ -746,7 +689,7 @@ TEST_CASE("The microphone queue drops the oldest when nobody reads it", "[audio]
     std::vector<float> loud(16000, 0.0f);
     for (size_t i = 0; i < loud.size(); ++i)
     {
-        // A ramp, so which part survived can be told from the values.
+        // A ramp, so which part survived can be told from the values
         loud[i] = static_cast<float>(i) / static_cast<float>(loud.size());
     }
     capture.OnRecorded(loud.data(), loud.size());
@@ -754,11 +697,11 @@ TEST_CASE("The microphone queue drops the oldest when nobody reads it", "[audio]
     std::vector<float> frame;
     REQUIRE(capture.ReadFrame(frame));
     REQUIRE(frame.size() == 160);
-    // The samples that survived are from the end of what was recorded, not the beginning.
+    // The samples that survived are from the end of what was recorded
     INFO("first surviving sample is " << frame.front());
     CHECK(frame.front() > 0.85f);
 
-    // And only the cap's worth is there: five frames of 160, minus the one just taken.
+    // Only the cap's worth is there
     int remaining = 0;
     while (capture.ReadFrame(frame))
     {
@@ -791,16 +734,13 @@ TEST_CASE("The level meter follows the loudest sample in the frame", "[audio][vo
 
 TEST_CASE("Voice compresses to something that fits in a datagram", "[audio][voice][codec]")
 {
-    // A twenty millisecond frame at 48 kHz is 960 floats, which is 3840 bytes: three times what
-    // fits in a datagram, for a twentieth of a second of one person talking. Compression is not an
-    // optimisation here, it is the difference between voice being possible and not.
+    // A twenty millisecond frame at 48 kHz is 960 floats
     VoiceCodec codec;
     VoiceCodec::Settings settings;
     REQUIRE(codec.Init(settings));
     REQUIRE(codec.FrameSamples() == 960);
 
-    // Something speech-shaped rather than silence: a couple of tones in the range a voice occupies,
-    // because an encoder handed nothing at all produces a packet of nothing at all and proves less.
+    // Something speech-shaped
     std::vector<float> frame(codec.FrameSamples());
     for (size_t i = 0; i < frame.size(); ++i)
     {
@@ -813,14 +753,12 @@ TEST_CASE("Voice compresses to something that fits in a datagram", "[audio][voic
     REQUIRE(codec.Encode(frame.data(), frame.size(), packet));
     INFO("960 samples, " << frame.size() * sizeof(float) << " bytes raw, became " << packet.size());
     CHECK(packet.size() > 0);
-    CHECK(packet.size() < 200); // comfortably inside a datagram, with the game's own traffic too
+    CHECK(packet.size() < 200);
 
     std::vector<float> back;
     REQUIRE(codec.Decode(packet.data(), packet.size(), back));
     CHECK(back.size() == frame.size());
 
-    // Lossy, so the samples do not come back identical and asserting that they do would be wrong.
-    // What must survive is the shape: roughly the same energy, and not silence.
     const auto energy = [](const std::vector<float>& samples)
     {
         double sum = 0.0;
@@ -839,10 +777,7 @@ TEST_CASE("Voice compresses to something that fits in a datagram", "[audio][voic
 
 TEST_CASE("A lost voice frame is filled in rather than left as a hole", "[audio][voice][codec]")
 {
-    // Packets go missing. Handing the decoder silence for a missing one puts a hole in the middle
-    // of a word, and a hole is the most noticeable thing a voice connection can do. Opus can invent
-    // something plausible from what it has already heard, but only if it is told the frame was lost
-    // rather than being given zeroes.
+    // Packets go missing
     VoiceCodec codec;
     REQUIRE(codec.Init(VoiceCodec::Settings{}));
 
@@ -853,7 +788,7 @@ TEST_CASE("A lost voice frame is filled in rather than left as a hole", "[audio]
         frame[i] = 0.4f * std::sin(6.2831853f * 220.0f * t);
     }
 
-    // Several frames of speech, so the decoder has something to work from.
+    // Several frames of speech
     std::vector<uint8_t> packet;
     std::vector<float> back;
     for (int i = 0; i < 5; ++i)
@@ -862,7 +797,7 @@ TEST_CASE("A lost voice frame is filled in rather than left as a hole", "[audio]
         REQUIRE(codec.Decode(packet.data(), packet.size(), back));
     }
 
-    // Now one goes missing.
+    // Now one goes missing
     std::vector<float> filled;
     REQUIRE(codec.Decode(nullptr, 0, filled));
     REQUIRE(filled.size() == frame.size());
@@ -873,40 +808,33 @@ TEST_CASE("A lost voice frame is filled in rather than left as a hole", "[audio]
         loudest = std::max(loudest, std::abs(static_cast<double>(sample)));
     }
     INFO("the invented frame peaked at " << loudest);
-    // Not silence. It does not have to be right, it has to be something.
+    // Not silence
     CHECK(loudest > 0.01);
 }
 
 TEST_CASE("Open mic opens on speech and does not chatter", "[audio][voice][gate]")
 {
-    // One threshold opens and closes on the same number, so a voice sitting near it flickers on and
-    // off, and flicker is worse than either state. This opens at the threshold, stays open until
-    // well below it, and then holds on a moment longer so the pause between two words does not cut
-    // the channel.
-    //
-    // Tested without a microphone because the whole of it is a decision about a number.
+    // One threshold opens and closes on the same number
     VoiceCapture mic;
     constexpr float kThreshold = 0.04f;
     constexpr float kFrame = 0.020f;
 
-    // Silence says nothing.
+    // Silence says nothing
     CHECK_FALSE(mic.ShouldTransmit(0.001f, kThreshold, kFrame));
     CHECK_FALSE(mic.Transmitting());
 
-    // Speech opens it at once: the first syllable is the one that must not be lost.
+    // Speech opens it at once
     CHECK(mic.ShouldTransmit(0.20f, kThreshold, kFrame));
     CHECK(mic.Transmitting());
 
-    // Just under the threshold keeps it open rather than closing on the quiet part of a word.
     CHECK(mic.ShouldTransmit(kThreshold * 0.8f, kThreshold, kFrame));
 
-    // A short gap between words does not close it.
+    // A short gap between words does not close it
     for (int i = 0; i < 10; ++i) // 0.2 s
     {
         CHECK(mic.ShouldTransmit(0.0f, kThreshold, kFrame));
     }
 
-    // A long enough silence does.
     bool closed = false;
     for (int i = 0; i < 60 && !closed; ++i) // up to 1.2 s more
     {
@@ -915,21 +843,19 @@ TEST_CASE("Open mic opens on speech and does not chatter", "[audio][voice][gate]
     CHECK(closed);
     CHECK_FALSE(mic.Transmitting());
 
-    // And it opens again for the next thing said.
+    // It opens again for the next thing said
     CHECK(mic.ShouldTransmit(0.30f, kThreshold, kFrame));
 }
 
 TEST_CASE("A voice hovering at the threshold does not flicker", "[audio][voice][gate]")
 {
-    // The failure this guards against is not silence being sent, it is the channel opening and
-    // closing several times a second, which sounds like somebody's connection failing.
+    // The failure this guards against is not silence being sent
     VoiceCapture mic;
     constexpr float kThreshold = 0.05f;
     constexpr float kFrame = 0.020f;
 
     int changes = 0;
     bool previous = false;
-    // Two seconds of somebody speaking quietly, wavering either side of the threshold.
     for (int i = 0; i < 100; ++i)
     {
         const float level = kThreshold * (i % 2 == 0 ? 1.1f : 0.85f);
@@ -941,7 +867,7 @@ TEST_CASE("A voice hovering at the threshold does not flicker", "[audio][voice][
         }
     }
     INFO("the channel changed state " << changes << " times in two seconds");
-    // Once: open, and stay open.
+    // Once: open, and stay open
     CHECK(changes == 1);
     CHECK(previous);
 }
@@ -962,7 +888,7 @@ TEST_CASE("A sound behind a wall is quieter and duller, and a room rings after a
         }
         return peak;
     };
-    // Noise, so there is plenty at the top for a wall to take away.
+    // Noise, so there is plenty at the top for a wall to take away
     SoundData noise;
     noise.sampleRate = kRate;
     uint32_t state = 12345u;
@@ -989,8 +915,7 @@ TEST_CASE("A sound behind a wall is quieter and duller, and a room rings after a
     INFO("clear " << clear << ", behind a wall " << blocked);
     CHECK(blocked < clear * 0.6f);
 
-    // A short click in a big, live room: after the click is over, the room is still sounding. In a
-    // dead one it is not.
+    // A short click in a big, live room
     for (const float wet : {0.0f, 0.6f})
     {
         AudioEngine audio;
@@ -1004,7 +929,7 @@ TEST_CASE("A sound behind a wall is quieter and duller, and a room rings after a
         desc.sound = sound;
         desc.position = {0.0f, 0.0f, -2.0f};
         audio.Play(desc);
-        loudest(audio, 60); // the click, and the room settling to what it was asked for
+        loudest(audio, 60);
         audio.Play(desc);
         loudest(audio, 2);
         const float tail = loudest(audio, 6);

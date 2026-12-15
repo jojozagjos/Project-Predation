@@ -15,9 +15,7 @@ namespace pred
 {
 namespace
 {
-
-// SplitMix64: a dozen lines, and the same sequence on every compiler, which a facility every machine
-// has to build identically needs.
+// SplitMix64
 class Random
 {
 public:
@@ -40,14 +38,13 @@ private:
 
 constexpr int kWellBase = 1000;
 
-// One end of a corridor: a room, or a stairwell's way in on the floor below or its way out above.
+// One end of a corridor
 struct Node
 {
     int floor = 0;
     glm::vec2 centre{0.0f};
     int room = -1;
     int well = -1;
-    // For a stairwell, where its opening is: the cell inside, and the cell outside it.
     glm::ivec2 inside{0};
     glm::ivec2 outside{0};
 };
@@ -56,19 +53,14 @@ struct Planner
 {
     FacilityLayout& plan;
     Random random;
-    // Cells something already stands against a wall of: one thing to a cell, or a shelf along one wall
-    // and a bench along the next meet in the corner.
     std::set<std::tuple<int, int, int>> furnished;
-    // What a room scores (AssignPurposes) for something it is no room for: never chosen while anything else will do.
     static constexpr float kUnfit = 100.0f;
 
     bool InBounds(int x, int z) const { return x >= 0 && z >= 0 && x < plan.width && z < plan.depth; }
     FacilityLayout::Cell& CellAt(int f, int x, int z) { return plan.cells[plan.Index(f, x, z)]; }
     int& OwnerAt(int f, int x, int z) { return plan.roomOf[plan.Index(f, x, z)]; }
 
-    // Whether a rectangle, with a margin of `gap` cells round it, is all solid on these floors -- or, `againstOutside`, its
-    // margin past the building's walls where it runs up to them: a room against the outside wall, so a window in that wall is
-    // a window in the room.
+    // Whether a rectangle, with a margin of `gap` cells round it
     bool Free(int floorLow, int floorHigh, glm::ivec2 min, glm::ivec2 max, int gap, bool againstOutside = false)
     {
         for (int f = floorLow; f <= floorHigh; ++f)
@@ -93,9 +85,7 @@ struct Planner
         return true;
     }
 
-    // The building's shape (Options::massing): which cells are part of it, and how many storeys each has -- wings no narrower
-    // than kArm cells, so a room and a stair fit inside one beside its walls. Cells past it are Outside on every floor, and
-    // over a lower part on the floors above it. A plain block takes nothing from the draw, and is planned as it always was.
+    // The building's shape (Options::massing)
     void Shape(FacilityLayout::Massing massing, bool ruined)
     {
         using Massing = FacilityLayout::Massing;
@@ -108,7 +98,7 @@ struct Planner
         for (int attempt = 0; attempt < 16 && massing != Massing::Block; ++attempt)
         {
             std::vector<int> h(static_cast<size_t>(w * d), top);
-            // A rectangle of cells measured from one side (0 -x, 1 +x, 2 -z, 3 +z): `u` along that side, `v` in from it.
+            // A rectangle of cells measured from one side (0 -x, 1 +x, 2 -z, 3 +z)
             const int side = random.Int(0, 3);
             const int length = side < 2 ? d : w;
             const int deep = side < 2 ? w : d;
@@ -136,7 +126,7 @@ struct Planner
             case Massing::Block: break;
             case Massing::L:
             {
-                // A corner taken out: two wings at a right angle.
+                // A corner taken out
                 const int a = span(std::max(4, length * 2 / 5), length - kArm);
                 const int b = span(std::max(4, deep * 2 / 5), deep - kArm);
                 shaped = a > 0 && b > 0;
@@ -149,7 +139,7 @@ struct Planner
             }
             case Massing::T:
             {
-                // Both corners of one side taken out: a stem out from a long bar.
+                // Both corners of one side taken out
                 const int stem = span(kArm, length - 8);
                 const int b = span(4, deep - kArm);
                 shaped = stem > 0 && b > 0;
@@ -164,7 +154,7 @@ struct Planner
             case Massing::U:
             case Massing::H:
             {
-                // The middle of one side taken out -- and for an H, of the side across from it too.
+                // The middle of one side taken out
                 const int gap = span(4, length - 2 * kArm);
                 const int b = span(4, massing == Massing::H ? (deep - kArm) / 2 : deep - kArm);
                 shaped = gap > 0 && b > 0;
@@ -181,7 +171,7 @@ struct Planner
             }
             case Massing::Cross:
             {
-                // All four corners taken out.
+                // All four corners taken out
                 const int a = span(4, (length - kArm) / 2);
                 const int b = span(4, (deep - kArm) / 2);
                 shaped = a > 0 && b > 0;
@@ -196,7 +186,7 @@ struct Planner
             }
             case Massing::Court:
             {
-                // A ring of wings round a courtyard open to the sky.
+                // A ring of wings round a courtyard open to the sky
                 const int t = span(kArm, std::min(w, d) / 2 - 3);
                 shaped = t > 0 && w - 2 * t >= 4 && d - 2 * t >= 4;
                 if (shaped)
@@ -207,7 +197,7 @@ struct Planner
             }
             case Massing::Stepped:
             {
-                // Stepping back as it rises: lower along one side, or two.
+                // Stepping back as it rises
                 shaped = top - lowest >= 1;
                 const int sides = random.Int(1, 2);
                 for (int k = 0; shaped && k < sides; ++k)
@@ -220,7 +210,7 @@ struct Planner
             }
             case Massing::Tower:
             {
-                // A lower hall, a storey or two, with a tower standing out of it.
+                // A lower hall, a storey or two, with a tower standing out of it
                 shaped = top - lowest >= 1;
                 if (shaped)
                 {
@@ -244,8 +234,7 @@ struct Planner
             }
             case Massing::Buried:
             {
-                // Mostly under the ground: every cell its floors under the ground and nothing over them, but for an entrance block
-                // standing out of one side of it, the way in (an earth mound over the rest: SiteTerrain).
+                // Mostly under the ground
                 shaped = plan.ground >= 1;
                 if (shaped)
                 {
@@ -266,7 +255,7 @@ struct Planner
                 break;
             }
             }
-            // Now and then a wing of an L, T, U, H or cross lower than the rest.
+            // Now and then a wing of an L, T, U, H or cross lower than the rest
             if (shaped && top - lowest >= 1 &&
                 (massing == Massing::L || massing == Massing::T || massing == Massing::U || massing == Massing::H || massing == Massing::Cross) &&
                 random.Chance(0.45f))
@@ -280,11 +269,7 @@ struct Planner
                 break;
             }
         }
-        // Half fallen in (Options::ruined): a corner of it, a third to a half of the way along each side, come down -- cut out of it
-        // here, before anything is planned in it, and kept (FacilityLayout::ruin) to be drawn as the ruin it is. A corner that leaves
-        // a shape that will still do, and most of it standing; none, if no corner will.
-        // (Where it came down, any of the ways a building does: a corner; a bay out of the middle of a side, both its corners standing;
-        // or the whole of one side, a strip along it.)
+        // Half fallen in (Options::ruined)
         for (int attempt = 0; attempt < 8 && ruined && massing != Massing::Buried; ++attempt)
         {
             const int way = random.Int(0, 9);
@@ -351,8 +336,6 @@ struct Planner
         }
     }
 
-    // Whether a shape will do: every part of it at least the ground floor high (but where it is `buried`); no two parts meeting only at a corner on
-    // any floor (no wall can be built round that); each floor all one piece; and its top floor no mere sliver.
     bool Fits(const std::vector<int>& h, bool buried) const
     {
         const int w = plan.width;
@@ -416,9 +399,7 @@ struct Planner
         return true;
     }
 
-    // A lift, in a building of three floors or more -- the taller, the likelier: its shaft a cell up through every floor from the
-    // lowest to the top of the part it stands in, its doors on the same side on every one. Placed before the stairs, while there
-    // is a column of cells free for it.
+    // A lift, in a building of three floors or more
     void PlaceLift()
     {
         if (plan.floors < 3 || !random.Chance(std::min(0.45f + 0.15f * static_cast<float>(plan.floors - 3), 0.9f)))
@@ -471,23 +452,21 @@ struct Planner
                 well.floor = f;
                 well.alongX = random.Chance(0.5f);
                 well.rising = random.Chance(0.5f);
-                // The first between two floors a flight, so that whatever cannot climb a ladder can still get about; a second, as
-                // often as not, a ladder through a hatch.
                 if (placedHere > 0 && random.Chance(0.6f))
                 {
                     well.way = FacilityLayout::Stairwell::Way::Ladder;
                 }
                 const bool ladder = well.way == FacilityLayout::Stairwell::Way::Ladder;
-                // One cell wide, three long: a flight as wide as the way in and out of it. A ladder's one cell.
+                // One cell wide, three long
                 const glm::ivec2 size = ladder ? glm::ivec2(1, 1) : well.alongX ? glm::ivec2(3, 1) : glm::ivec2(1, 3);
-                // Room at the ends for the way in and the way out.
+                // Room at the ends for the way in and the way out
                 well.min = {random.Int(2, plan.width - size.x - 2), random.Int(2, plan.depth - size.y - 2)};
                 well.max = well.min + size - glm::ivec2(1);
                 if (!Free(f, f + 1, well.min, well.max, 1))
                 {
                     continue;
                 }
-                // Not right on top of another floor's stairwell either, or two flights would share a hole.
+                // Not right on top of another floor's stairwell either
                 bool clear = true;
                 for (const FacilityLayout::Stairwell& other : plan.stairwells)
                 {
@@ -515,7 +494,7 @@ struct Planner
         }
     }
 
-    // Whether a cell has the outside beside it, past the building's wall.
+    // Whether a cell has the outside beside it, past the building's wall
     bool AgainstOutside(int f, glm::ivec2 c) const
     {
         for (const glm::ivec2 step : {glm::ivec2(1, 0), glm::ivec2(-1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1)})
@@ -529,14 +508,13 @@ struct Planner
         return false;
     }
 
-    // How far from a corridor anywhere on a floor may be, in cells: a room against the outside wall at most this deep. Under the
-    // ground, where nothing has a window, further: the plant and the stores in big rooms off few corridors.
+    // How far from a corridor anywhere on a floor may be, in cells
     int Reach(int f) const { return f < plan.ground ? 6 : 4; }
 
-    // Part of the building on this floor, with nothing made of it yet.
+    // Part of the building on this floor, with nothing made of it yet
     bool Unmade(int f, glm::ivec2 c) const { return InBounds(c.x, c.y) && plan.cells[plan.Index(f, c.x, c.y)] == FacilityLayout::Cell::Solid; }
 
-    // How many steps each cell of a floor is from its nearest corridor, through what is not made yet (1 << 20: none to be reached).
+    // How many steps each cell of a floor is from its nearest corridor
     std::vector<int> FromCorridors(int f) const
     {
         std::vector<int> steps(static_cast<size_t>(plan.width * plan.depth), 1 << 20);
@@ -569,10 +547,7 @@ struct Planner
         return steps;
     }
 
-    // The corridors of every floor, before any room: straight runs the length of the wings, as many as it takes for nowhere on the
-    // floor to be further than its reach from one (Reach) -- so what lies between them and the outside walls is a room deep, and the
-    // rooms there have the windows -- most often over the corridors of the floor below, as a building's are; then joined, with
-    // the stairwells' ways in and out, into one network.
+    // The corridors of every floor, before any room
     void LayCorridors()
     {
         for (int f = 0; f < plan.floors; ++f)
@@ -594,7 +569,7 @@ struct Planner
             for (int line = 0; line < 40; ++line)
             {
                 const std::vector<int> steps = FromCorridors(f);
-                // The cell furthest from any corridor, past its reach.
+                // The cell furthest from any corridor, past its reach
                 glm::ivec2 far{-1};
                 int furthest = reach;
                 for (int z = 0; z < plan.depth; ++z)
@@ -613,7 +588,7 @@ struct Planner
                 {
                     break;
                 }
-                // Along the wing it is in: the longer way through the building from there.
+                // Along the wing it is in
                 const auto run = [&](glm::ivec2 step)
                 {
                     int n = 1;
@@ -633,8 +608,7 @@ struct Planner
                                          : runX > runZ               ? glm::ivec2(1, 0)
                                                                      : glm::ivec2(0, 1);
                 const glm::ivec2 across{along.y, along.x};
-                // Across the wing there, the stretch not made yet, and what is at either end of it: a corridor already, with rooms
-                // back to back between the two (seven cells between at most), or the outside wall or a stairwell (four).
+                // Across the wing there, the stretch not made yet
                 int lo = 0;
                 int hi = 0;
                 while (Unmade(f, far + across * (lo - 1)))
@@ -652,16 +626,15 @@ struct Planner
                 int p = 0;
                 if (n - 1 <= capLo + capHi)
                 {
-                    // One corridor does for the whole stretch: as near the middle of what it serves as it can be.
+                    // One corridor does for the whole stretch
                     p = lo + static_cast<int>(std::lround(static_cast<float>(n - 1) * static_cast<float>(capLo) / static_cast<float>(capLo + capHi)));
                     p = std::clamp(p + random.Int(-1, 1), std::max(lo, hi - capHi), std::min(hi, lo + capLo));
                 }
                 else
                 {
-                    // More than one: this one a room deep from the low end (or two back to back, from a corridor), the rest after.
+                    // More than one
                     p = lo + (capLo == reach ? random.Int(3, reach) : random.Int(5, reach * 2 - 1));
                 }
-                // Along the wing both ways till it meets a corridor there is (a junction, not a crossing) or the outside walls or a stairwell.
                 const glm::ivec2 start = far + across * p;
                 for (const int sign : {1, -1})
                 {
@@ -672,7 +645,7 @@ struct Planner
                     }
                 }
             }
-            // The stairwells' ways in and out onto the corridors.
+            // The stairwells' ways in and out onto the corridors
             for (const Node& node : Nodes(f))
             {
                 if (node.well < 0)
@@ -700,14 +673,14 @@ struct Planner
                         CellAt(f, node.outside.x, node.outside.y) = FacilityLayout::Cell::Corridor;
                     }
                 }
-                // (An archway, nothing to open.)
+                // An archway, nothing to open
                 AddDoor(f, node.inside, node.outside, -1, false);
             }
             JoinCorridors(f);
         }
     }
 
-    // Every corridor on a floor joined to the rest: each piece on its own carved through to the nearest of the others.
+    // Every corridor on a floor joined to the rest
     void JoinCorridors(int f)
     {
         for (int guard = 0; guard < 24; ++guard)
@@ -745,7 +718,7 @@ struct Planner
             {
                 return;
             }
-            // The nearest two cells, one in the first piece and one in any other.
+            // The nearest two cells, one in the first piece and one in any other
             glm::ivec2 from{-1};
             glm::ivec2 to{-1};
             int best = 1 << 30;
@@ -777,18 +750,13 @@ struct Planner
         }
     }
 
-    // The rooms, filling what the corridors leave: off each corridor in turn along it, a room as deep as there is to the outside
-    // wall, or to halfway to the next corridor -- or the whole way, a room with a door on each -- and two to four cells along it,
-    // now and then a hall. What is left between them -- a cell's width here and there behind the rooms -- is the building's
-    // service space, which the ducts are dug through.
+    // The rooms, filling what the corridors leave
     void FillRooms()
     {
         for (int f = 0; f < plan.floors; ++f)
         {
-            // Now and then a whole block between corridors one hall: the first such block of a floor that is a plain rectangle
-            // of the size for one -- under the ground, two, the plant and the stores in a basement being big rooms.
+            // Now and then a whole block between corridors one hall
             const bool below = f < plan.ground;
-            // (More of them, and now and then two -- you, 2026-11-29: bigger rooms would help the insides; FIX 811.)
             const int wanted = below ? 2 : random.Chance(0.3f) ? 2 : random.Chance(0.75f) ? 1 : 0;
             int halls = 0;
             if (wanted > 0)
@@ -847,7 +815,7 @@ struct Planner
                     {
                         continue;
                     }
-                    // Away from the corridor it is beside; along it the way the cells are being gone through.
+                    // Away from the corridor it is beside
                     glm::ivec2 away{0};
                     for (const glm::ivec2 step : {glm::ivec2(0, 1), glm::ivec2(0, -1), glm::ivec2(1, 0), glm::ivec2(-1, 0)})
                     {
@@ -872,12 +840,12 @@ struct Planner
                     const FacilityLayout::Cell end = InBounds(beyond.x, beyond.y) ? plan.At(f, beyond.x, beyond.y) : FacilityLayout::Cell::Outside;
                     if (end == FacilityLayout::Cell::Corridor)
                     {
-                        // Another corridor: across to it, or halfway, the rest for the rooms off that one (and a cell between, odd).
+                        // Another corridor
                         deep = deep <= 4 ? deep : deep / 2;
                     }
                     else if (end == FacilityLayout::Cell::Room && deep >= 3)
                     {
-                        deep -= 1; // a service space behind it, between it and the room backing onto it: where the ducts go
+                        deep -= 1;
                     }
                     deep = std::min(deep, Reach(f) + 1);
                     const float roll = random.Unit();
@@ -898,7 +866,7 @@ struct Planner
                     {
                         ++made;
                     }
-                    // Not leaving a cell's sliver at the end of a run, too narrow for anything.
+                    // Not leaving a cell's sliver at the end of a run
                     if (column(made) && !column(made + 1) && made < 9)
                     {
                         ++made;
@@ -938,7 +906,6 @@ struct Planner
         room.max = max;
         const glm::ivec2 size = max - min + glm::ivec2(1);
         const int area = size.x * size.y;
-        // (Under the ground, mostly machinery and storage, as a basement is.)
         const bool below = f < plan.ground;
         room.kind = area >= 25   ? FacilityLayout::RoomKind::Hall
                     : area >= 12 ? (random.Chance(below ? 0.75f : 0.35f) ? FacilityLayout::RoomKind::Plant : FacilityLayout::RoomKind::Lab)
@@ -953,10 +920,7 @@ struct Planner
                 OwnerAt(f, x, z) = index;
             }
         }
-        // A hall, now and then, two storeys high: up through the floor over it where nothing is made of that yet, and away from the
-        // outside wall up there (where its opening would meet the shell's edge) -- a room to feel
-        // the size of.
-        // (And not only halls: a plant room, now and then a lab, two storeys high too -- not every ceiling at the one height: FIX 811.)
+        // A hall, now and then, two storeys high
         const float rises = room.kind == FacilityLayout::RoomKind::Hall ? 0.6f : room.kind == FacilityLayout::RoomKind::Plant ? 0.3f
                             : room.kind == FacilityLayout::RoomKind::Lab                                                    ? 0.12f
                                                                                                                             : 0.0f;
@@ -983,15 +947,14 @@ struct Planner
         plan.rooms.push_back(room);
     }
 
-    // A door into every room from the corridor it is off, along the middle of that wall rather than in its corner, and not beside
-    // another; a second, into another corridor, for some of those between two -- and every hall -- so there is a way through.
+    // A door into every room from the corridor it is off
     void DoorRooms()
     {
         for (size_t r = 0; r < plan.rooms.size(); ++r)
         {
             const FacilityLayout::Room& room = plan.rooms[r];
             const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
-            // The best doorway on each side of it there is a corridor beyond.
+            // The best doorway on each side of it there is a corridor beyond
             struct Way
             {
                 glm::ivec2 in{0};
@@ -1073,8 +1036,7 @@ struct Planner
             {
                 continue;
             }
-            // Below, the way in is at the low end; above, the way out at the high end -- but for a ladder's, at the low end on both,
-            // and a lift's on every floor it stops at.
+            // Below, the way in is at the low end
             const bool lowEndAtMin = well.rising;
             const bool atMin = below || well.way != FacilityLayout::Stairwell::Way::Flight ? lowEndAtMin : !lowEndAtMin;
             Node node;
@@ -1101,7 +1063,7 @@ struct Planner
         return nodes;
     }
 
-    // Records a doorway on the edge between two neighbouring cells.
+    // Records a doorway on the edge between two neighbouring cells
     void AddDoor(int floor, glm::ivec2 a, glm::ivec2 b, int room, bool hasDoor)
     {
         FacilityLayout::Door door;
@@ -1128,8 +1090,6 @@ struct Planner
         plan.doors.push_back(door);
     }
 
-    // Whether a doorway on the edge between two cells would stand beside one there already is: within a cell and
-    // a half of it, side by side or round a corner. Two doorways together read as a mistake, not a building.
     bool NearDoorway(int floor, glm::ivec2 a, glm::ivec2 b) const
     {
         const glm::vec2 middle = (glm::vec2(a) + glm::vec2(b)) * 0.5f;
@@ -1150,8 +1110,6 @@ struct Planner
         return false;
     }
 
-    // A corridor from one cell to another, through solid rock or existing corridor, preferring the
-    // corridor that is already there.
     bool Carve(int floor, glm::ivec2 from, glm::ivec2 to)
     {
         const auto passable = [&](glm::ivec2 c)
@@ -1192,10 +1150,9 @@ struct Planner
                 {
                     continue;
                 }
-                // Along corridor that is already there is cheap; new corridor dearer; and a turn dearer
-                // still, so corridors run straight rather than stepping like a staircase.
+                // Along corridor that is already there is cheap
                 float step_cost = CellAt(floor, next.x, next.y) == FacilityLayout::Cell::Corridor ? 0.6f : 1.4f;
-                // New corridor along the outside wall dearer again: that is where the rooms with the windows go.
+                // New corridor along the outside wall dearer again
                 if (CellAt(floor, next.x, next.y) != FacilityLayout::Cell::Corridor && AgainstOutside(floor, next))
                 {
                     step_cost += 1.2f;
@@ -1234,15 +1191,13 @@ struct Planner
         return true;
     }
 
-    // Whether a cell is clear of the building on a floor: outside it there, and nothing of it under there either (not over the
-    // floors of a buried building, under its earth: FacilityLayout::Massing::Buried).
+    // Whether a cell is clear of the building on a floor
     bool Clear(int floor, int x, int z) const
     {
         return plan.At(floor, x, z) == FacilityLayout::Cell::Outside && (plan.heights.empty() || plan.heights[static_cast<size_t>(z * plan.width + x)] == 0);
     }
 
-    // The open ground round the building on a floor, cell by cell: past its edge, or beside a wing and out to the edge -- not a
-    // courtyard shut in by it, where a way out would lead nowhere.
+    // The open ground round the building on a floor, cell by cell
     std::vector<bool> OpenGround(int floor)
     {
         std::vector<bool> open(static_cast<size_t>(plan.width * plan.depth), false);
@@ -1275,9 +1230,7 @@ struct Planner
         return open;
     }
 
-    // Where the place is worked -- industry, a depot, a field camp -- most often a vehicle bay (Exit::bay): a wide way in through
-    // the outside wall, on the ground floor, into a workshop, a warehouse, a plant room or a store, on a straight stretch of wall
-    // with open ground beyond it and no other way out or doorway near; nothing put down in the way of it, inside.
+    // Where the place is worked
     void AddBay(FacilityLayout::Program program)
     {
         using G = FacilityLayout::Program;
@@ -1343,10 +1296,7 @@ struct Planner
         furnished.insert({floor, spot.cell.x + inward.x, spot.cell.y + inward.y});
     }
 
-    // A way out of the building in the wall facing `side` (0 -x, 1 +x, 2 -z, 3 +z): on the ground floor -- or, `underground`,
-    // on the floor under it, into a passage to another building, with nothing of the building past it that way; or, `cave`, on its
-    // lowest floor, out into the rock (a mine's). Straight into a room or a corridor that already reaches the wall, or along a
-    // corridor dug in from the wall to the nearest one.
+    // A way out of the building in the wall facing `side`
     bool AddExit(int side, bool underground = false, bool cave = false, int wanted = -1)
     {
         const int floor = cave ? 0 : underground ? plan.ground - 1 : plan.ground;
@@ -1355,7 +1305,7 @@ struct Planner
         const glm::ivec2 along = side < 2 ? glm::ivec2(0, 1) : glm::ivec2(1, 0);
         const std::vector<bool> open = OpenGround(floor);
         const auto outside = [&](glm::ivec2 c) { return !InBounds(c.x, c.y) || open[static_cast<size_t>(c.y * plan.width + c.x)]; };
-        // (Under the ground, nothing of the building at all on the way out from it, so a passage can run straight off.)
+        // Under the ground, nothing of the building at all on the way out from it
         const auto clearOut = [&](glm::ivec2 c)
         {
             for (glm::ivec2 p = c - inward; InBounds(p.x, p.y); p -= inward)
@@ -1369,8 +1319,6 @@ struct Planner
         };
         const auto onWall = [&](glm::ivec2 c)
         { return InBounds(c.x, c.y) && CellAt(floor, c.x, c.y) != FacilityLayout::Cell::Outside && outside(c - inward) && (!(underground || cave) || clearOut(c)); };
-        // The cells inside the wall facing that way, along a straight stretch of it two cells either side: room for a door
-        // and its frame, away from any corner.
         std::vector<glm::ivec2> edges;
         for (int z = 0; z < plan.depth; ++z)
         {
@@ -1388,7 +1336,7 @@ struct Planner
             return false;
         }
         const auto alongOf = [&](glm::ivec2 c) { return side < 2 ? c.y : c.x; };
-        // (Asked for at a place along the wall, Options::exitAlong: there, or as near it as a way out can be.)
+        // Asked for at a place along the wall, Options::exitAlong
         if (wanted >= 0)
         {
             int nearest = 1 << 30;
@@ -1409,9 +1357,6 @@ struct Planner
             }
             return false;
         };
-        // Into a room with space inside the doorway, where one is to be had: three cells along the wall and two deep, all that room's
-        // and no doorway into any of them -- kept clear, for an airlock built inside the building where it needs one (FacilityMap; you,
-        // 2026-11-15: not stuck out of the facility, and big enough for everybody).
         if (!underground && !cave)
         {
             const auto roomy = [&](glm::ivec2 c)
@@ -1444,8 +1389,7 @@ struct Planner
                         }
                     }
                 }
-                // And a third cell of the room straight on behind those, clear, to walk out of its far door into (you, 2026-11-30: an
-                // airlock in a room only a little deeper than it stood with its door onto a slot; FIX 783).
+                // A third cell of the room straight on behind those, clear
                 const glm::ivec2 ahead = c + inward * 2;
                 if (!InBounds(ahead.x, ahead.y) || CellAt(floor, ahead.x, ahead.y) != FacilityLayout::Cell::Room || OwnerAt(floor, ahead.x, ahead.y) != owner ||
                     furnished.count({floor, ahead.x, ahead.y}) != 0)
@@ -1509,7 +1453,7 @@ struct Planner
             {
                 continue;
             }
-            // Straight in, through solid, until something open.
+            // Straight in, through solid, until something open
             std::vector<glm::ivec2> dug;
             glm::ivec2 c = edge;
             bool reached = false;
@@ -1540,7 +1484,7 @@ struct Planner
             made.push_back({edge, side, -1});
             return true;
         }
-        // Nothing straight in: a corridor dug from the wall round to the nearest corridor there is.
+        // Nothing straight in
         for (int attempt = 0; attempt < 8; ++attempt)
         {
             const glm::ivec2 edge = edges[static_cast<size_t>(random.Int(0, static_cast<int>(edges.size()) - 1))];
@@ -1571,7 +1515,7 @@ struct Planner
         return false;
     }
 
-    // `count` ways out, the first facing `firstSide` when there is one, each of the rest on another side.
+    // `count` ways out, the first facing `firstSide` when there is one
     void AddExits(int count, int firstSide, int firstAlong = -1)
     {
         std::vector<int> sides{0, 1, 2, 3};
@@ -1587,10 +1531,8 @@ struct Planner
         size_t next = 0;
         for (int made = 0; made < count && next < sides.size() * 2; ++next)
         {
-            // (The first where it is asked for along its side, if it is; tried there again only after every side.)
             made += AddExit(sides[next % sides.size()], false, false, made == 0 && firstSide >= 0 && next % sides.size() == 0 ? firstAlong : -1) ? 1 : 0;
         }
-        // Everybody comes in through the first, so that is the room the rest of the plan works out from.
         if (!plan.exits.empty() && plan.exits.front().room >= 0)
         {
             plan.entranceRoom = plan.exits.front().room;
@@ -1598,9 +1540,7 @@ struct Planner
         }
     }
 
-    // The long straight runs of corridor, two cells wide now and then: a hall to cross rather than a passage to
-    // squeeze along. A run of six or more, now and then, is widened to one side where everything along that side is solid rock
-    // or corridor already, so nothing is cut into a room or a stairwell.
+    // The long straight runs of corridor, two cells wide now and then
     void WidenCorridors()
     {
         for (int f = 0; f < plan.floors; ++f)
@@ -1649,7 +1589,6 @@ struct Planner
         }
     }
 
-    // Locks the one door of a few dead-end rooms, so the keycard is worth finding.
     void LockSome()
     {
         std::vector<int> doorsOf(plan.rooms.size(), 0);
@@ -1680,11 +1619,7 @@ struct Planner
         Duct
     };
 
-    // Crawlspace ducts through the service space behind the rooms: from a room to another room beside the same stretch of it,
-    // out to a corridor, or into a duct already dug, so the ducts of a floor become a network rather than a handful of tunnels.
-    // Now and then a duct on an upper floor dropped through into a room or a corridor under it (FacilityLayout::drops): about three in
-    // four of those that run over one, at one of the cells over it -- not one at a mouth, whose opening is in the wall beside it. On a
-    // draw of its own, so nothing else about the building comes out any different for it.
+    // Crawlspace ducts through the service space behind the rooms
     void DropVents()
     {
         Random drops((static_cast<uint64_t>(plan.seed) << 16) ^ 0xD20B5EEDull);
@@ -1715,7 +1650,7 @@ struct Planner
     {
         for (int f = 0; f < plan.floors; ++f)
         {
-            // Each stretch of the floor's service space, and the rooms beside it.
+            // Each stretch of the floor's service space, and the rooms beside it
             std::vector<int> piece(static_cast<size_t>(plan.width * plan.depth), -1);
             std::vector<std::vector<int>> beside;
             for (int z = 0; z < plan.depth; ++z)
@@ -1793,8 +1728,7 @@ struct Planner
         }
     }
 
-    // How many steps it is to walk from one open cell to another on a floor, through doorways only, or -1 when
-    // there is no way on this floor.
+    // How many steps it is to walk from one open cell to another on a floor
     int WalkDistance(int f, glm::ivec2 from, glm::ivec2 to) const
     {
         if (from.x < 0 || to.x < 0)
@@ -1856,7 +1790,7 @@ struct Planner
         return -1;
     }
 
-    // The first open neighbour of a cell that the test accepts.
+    // The first open neighbour of a cell that the test accepts
     template <typename Want>
     bool Neighbour(glm::ivec2 c, Want&& wanted, glm::ivec2& found)
     {
@@ -1873,7 +1807,7 @@ struct Planner
         return false;
     }
 
-    // Whether a cell touches a duct already dug, sideways or corner to corner.
+    // Whether a cell touches a duct already dug, sideways or corner to corner
     bool NearDuct(int f, glm::ivec2 c)
     {
         for (int dz = -1; dz <= 1; ++dz)
@@ -1889,7 +1823,7 @@ struct Planner
         return false;
     }
 
-    // Whether a vent's mouth here would be beside another: two vents side by side into one room are one too many.
+    // Whether a vent's mouth here would be beside another
     bool NearMouth(int f, glm::ivec2 duct, glm::ivec2 open) const
     {
         const glm::vec2 middle = (glm::vec2(duct) + glm::vec2(open)) * 0.5f;
@@ -1913,8 +1847,6 @@ struct Planner
     bool TryDuct(int f, int a, Goal goal, int b)
     {
         const auto solid = [&](glm::ivec2 c) { return InBounds(c.x, c.y) && CellAt(f, c.x, c.y) == FacilityLayout::Cell::Solid; };
-        // A new duct keeps clear of the ones there are, unless joining one is the point of it: side by side they read
-        // as one wide duct, or two vents where one would do.
         const auto clear = [&](glm::ivec2 c) { return goal == Goal::Duct || !NearDuct(f, c); };
         const auto inA = [&](glm::ivec2 n) { return CellAt(f, n.x, n.y) == FacilityLayout::Cell::Room && OwnerAt(f, n.x, n.y) == a; };
         const auto arrived = [&](glm::ivec2 n)
@@ -1955,8 +1887,7 @@ struct Planner
             const glm::ivec2 c = open.front();
             open.pop();
             const int here = c.y * plan.width + c.x;
-            // At least two cells long before it may arrive -- a duct a wall thick is only a hole -- and not
-            // arriving somewhere still beside the room it set out from.
+            // At least two cells long before it may arrive
             if (depthOf[static_cast<size_t>(here)] >= 3 && Neighbour(c, arrived, endOpen) && !Neighbour(c, inA, unused) &&
                 (goal == Goal::Duct || !NearMouth(f, c, endOpen)))
             {
@@ -1983,8 +1914,7 @@ struct Planner
         {
             return false;
         }
-        // Worth crawling: walking from one end to the other has to be a good deal further than the duct. A duct
-        // between two rooms a door apart is a hole in the wall that nobody would have dug.
+        // Worth crawling
         {
             int length = 0;
             for (int at = end.y * plan.width + end.x; at >= 0; at = came[static_cast<size_t>(at)])
@@ -2030,8 +1960,6 @@ struct Planner
         return true;
     }
 
-    // Whether a cell in a room touches a doorway, so nothing is put in front of one -- or, `reach` 0, is the doorway's own: what
-    // stands against a wall beside a door is no more in the way than the wall.
     bool ByADoor(int floor, glm::ivec2 c, int reach = 1) const
     {
         for (const FacilityLayout::Door& door : plan.doors)
@@ -2056,7 +1984,7 @@ struct Planner
                 }
             }
         }
-        // And the ways out of the building, on the ground floor.
+        // The ways out of the building, on the ground floor
         for (const FacilityLayout::Exit& exit : plan.exits)
         {
             if (floor == plan.ground && std::abs(exit.cell.x - c.x) + std::abs(exit.cell.y - c.y) <= reach)
@@ -2071,8 +1999,7 @@ struct Planner
                 return true;
             }
         }
-        // And the way into a mine's cave, on its lowest floor: nothing stood in front of it (you, 2026-11-29: things were put down in
-        // front of it a lot; FIX 773).
+        // The way into a mine's cave, on its lowest floor
         for (const FacilityLayout::Exit& cave : plan.caves)
         {
             if (floor == 0 && std::abs(cave.cell.x - c.x) + std::abs(cave.cell.y - c.y) <= std::max(reach, 2))
@@ -2083,8 +2010,7 @@ struct Planner
         return false;
     }
 
-    // Against a wall of a room, facing into it: a cell on the room's edge with solid beyond, and not
-    // by a door. Out: where, and which way it faces (radians about y; 0 faces -z).
+    // Against a wall of a room, facing into it
     bool AgainstWall(const FacilityLayout::Room& room, glm::vec2& at, float& yaw)
     {
         for (int attempt = 0; attempt < 30; ++attempt)
@@ -2103,8 +2029,7 @@ struct Planner
                 continue;
             }
             furnished.insert({room.floor, x, z});
-            // Pushed to the wall, facing away from it: a thing faces its own -z, and turned by `yaw` about y
-            // that is (-sin, -cos), which is minus the step towards the wall when yaw = atan2(step).
+            // Pushed to the wall, facing away from it
             at = glm::vec2(static_cast<float>(x) + 0.5f + static_cast<float>(step.x) * 0.3f,
                            static_cast<float>(z) + 0.5f + static_cast<float>(step.y) * 0.3f);
             yaw = std::atan2(static_cast<float>(step.x), static_cast<float>(step.y));
@@ -2113,13 +2038,10 @@ struct Planner
         return false;
     }
 
-    // The panel the building's power is switched at, on a wall: in the plant room if there is one, or else a room on the
-    // ground floor, or anywhere -- always somewhere that can be reached without the keycard. Planned before the furniture, which
-    // leaves its bit of wall clear.
+    // The panel the building's power is switched at, on a wall
     void PlaceBreaker()
     {
-        // On a wall inside the building: not an outer wall (where the windows are), not by a door. In a plant room if there is
-        // one, or else on the ground floor, or else anywhere -- reachable without the keycard, and not where a creature builds.
+        // On a wall inside the building
         const std::vector<bool> reach = plan.Reachable(false);
         const auto onWall = [&](const FacilityLayout::Room& room)
         {
@@ -2134,7 +2056,7 @@ struct Planner
                     for (const glm::ivec2 step : {glm::ivec2(1, 0), glm::ivec2(-1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1)})
                     {
                         const glm::ivec2 out{x + step.x, z + step.y};
-                        // (The same room on through there is no wall; nothing at all, past the building's edge, is an outer one.)
+                        // The same room on through there is no wall
                         if (!InBounds(out.x, out.y) || CellAt(room.floor, out.x, out.y) == FacilityLayout::Cell::Outside ||
                             plan.roomOf[plan.Index(room.floor, out.x, out.y)] == plan.roomOf[plan.Index(room.floor, x, z)])
                         {
@@ -2183,7 +2105,6 @@ struct Planner
         furnished.insert({floor, static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.y))});
     }
 
-    // Whether there is a window inside (FacilityLayout::Window) in the wall a step from a cell.
     bool Glazed(int floor, glm::ivec2 c, glm::ivec2 step) const
     {
         const glm::ivec2 low = glm::min(c, c + step);
@@ -2191,9 +2112,7 @@ struct Planner
                            { return window.floor == floor && window.cell == low && window.side == (step.x != 0 ? 0 : 1); });
     }
 
-    // Windows from rooms into the corridors past them: labs, control rooms and the like mostly, offices and the rest now and then,
-    // along one wall of the room -- every cell of it there is corridor beyond, but by a doorway, a vent or the breaker. Before
-    // the furniture, which stands nothing taller than their sills against them. (Draws of its own: what is planned after is as it was.)
+    // Windows from rooms into the corridors past them
     void GlazeRooms()
     {
         using P = FacilityLayout::Purpose;
@@ -2257,15 +2176,14 @@ struct Planner
         }
     }
 
-    // A building on the sea's floor (Options::moonPool): its way in a pool open to the sea under it, in a cell of the room everybody
-    // comes in by -- away from its doorways, and from its walls where it can be; nothing put there.
+    // A building on the sea's floor (Options::moonPool)
     void PlaceMoonPool()
     {
         if (plan.entranceRoom < 0)
         {
             return;
         }
-        // (Where everybody comes in first; failing that -- all doorway, a lockout's little room -- the biggest other room on the floor.)
+        // Where everybody comes in first
         std::vector<int> rooms{plan.entranceRoom};
         for (size_t r = 0; r < plan.rooms.size(); ++r)
         {
@@ -2310,7 +2228,7 @@ struct Planner
 
     void Furnish()
     {
-        // The way in: the biggest room on the ground floor. The lair: a room far from it, dark.
+        // The way in
         int bestArea = -1;
         for (size_t r = 0; r < plan.rooms.size(); ++r)
         {
@@ -2328,9 +2246,6 @@ struct Planner
         }
     }
 
-    // A research building's or an observatory's lab, more often than not, kept clean (Room::clean): an airlock built inside its door
-    // (FacilityMap), so going in or getting out takes a cycle. One with a single doorway, a door in it and not locked, not where a
-    // creature would build, two cells across at the least -- and nothing put down in the cell inside its door, where the airlock stands.
     void ChooseCleanRoom(FacilityLayout::Program program)
     {
         using G = FacilityLayout::Program;
@@ -2409,14 +2324,13 @@ struct Planner
                 return random.Chance(0.3f) ? FacilityLayout::LampMood::Emergency : FacilityLayout::LampMood::Dead;
             }
             const float roll = random.Unit();
-            // Looked after, all of them steady but the odd one out; what flickers is what has been damaged (SitePlan: Neglect).
+            // Looked after, all of them steady but the odd one out
             return roll < 0.96f ? FacilityLayout::LampMood::Steady : FacilityLayout::LampMood::Dead;
         };
         for (const FacilityLayout::Room& room : plan.rooms)
         {
             const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
-            // A lamp to every two cells or so each way -- six metres apart, as a ceiling's lights are -- so a room is lit to its
-            // corners, not a pool under one lamp with the rest of it black.
+            // A lamp to every two cells or so each way
             const int across = std::max(1, (size.x + 1) / 2);
             const int along = std::max(1, (size.y + 1) / 2);
             for (int i = 0; i < across; ++i)
@@ -2433,8 +2347,7 @@ struct Planner
                 }
             }
         }
-        // A ladder's cell, on both its floors: a lamp of its own over the floor in front of the hatch. A flight's, one over the
-        // landing at its foot and one over the landing at its head.
+        // A ladder's cell, on both its floors
         for (const FacilityLayout::Stairwell& well : plan.stairwells)
         {
             if (well.way == FacilityLayout::Stairwell::Way::Lift)
@@ -2449,9 +2362,6 @@ struct Planner
                 lamp.at = glm::vec2(well.min) + glm::vec2(0.5f);
                 if (flight)
                 {
-                    // Both from the ceiling of the floor it climbs to -- the one over its foot, over the open well (on the floor it
-                    // climbs from there is no ceiling over the foot, only the hole up), and the one over its head -- each lighting
-                    // the well down to the landing at its foot (FacilityMap's Lamps).
                     const bool overFoot = f == well.floor;
                     lamp.floor = well.floor + 1;
                     const bool atMin = overFoot == well.rising;
@@ -2466,7 +2376,6 @@ struct Planner
                 plan.lamps.push_back(lamp);
             }
         }
-        // Corridors: a lamp every third cell or so, in a pattern that does not line up with anything.
         for (int f = 0; f < plan.floors; ++f)
         {
             for (int z = 0; z < plan.depth; ++z)
@@ -2487,12 +2396,7 @@ struct Planner
         }
     }
 
-    // What each room is for, by the building's program: the way in its lobby; the big halls the program's own; then the rooms
-    // it needs, each given the room that suits it best -- by its size, its floor (no one sleeps or eats under the ground; the
-    // plant and the stores go down there where they can), its neighbours (the kitchen by the mess, washrooms by the
-    // quarters); the rest stores and offices.
-    // A door, not an open archway, into a room that would always have one: where people sleep, wash, are treated, keep things or
-    // work shut away -- left open by chance before what the room was for was known, a bunk room stood open to the corridor.
+    // What each room is for, by the building's program
     void HangDoors()
     {
         using Purpose = FacilityLayout::Purpose;
@@ -2591,7 +2495,7 @@ struct Planner
             const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
             return size.x * size.y;
         };
-        // How far apart two rooms are, in cells: nought if they touch.
+        // How far apart two rooms are, in cells
         const auto apart = [](const FacilityLayout::Room& a, const FacilityLayout::Room& b)
         {
             const int dx = std::max({0, a.min.x - b.max.x - 1, b.min.x - a.max.x - 1});
@@ -2602,13 +2506,12 @@ struct Planner
         {
             room.purpose = P::None;
         }
-        // (On the sea's floor, where everybody comes in is by the moon pool: the dive locker.)
+        // On the sea's floor, where everybody comes in is by the moon pool
         if (plan.entranceRoom >= 0)
         {
             plan.rooms[static_cast<size_t>(plan.entranceRoom)].purpose = program == G::Subsea ? P::DiveLocker : P::Lobby;
         }
-        // The halls: the biggest over the ground the program's own, the next what else it would want a big room for; under the
-        // ground, machinery and storage.
+        // The halls: the biggest over the ground the program's own
         std::vector<P> halls{hall};
         switch (program)
         {
@@ -2646,7 +2549,7 @@ struct Planner
         }
         const auto score = [&](const FacilityLayout::Room& room, P purpose)
         {
-            // Its size, against what suits it.
+            // Its size, against what suits it
             const auto [smallest, biggest] = [purpose]() -> std::pair<int, int>
             {
                 switch (purpose)
@@ -2671,8 +2574,6 @@ struct Planner
             }();
             const int size = area(room);
             float s = -0.4f * static_cast<float>(std::max({0, smallest - size, size - biggest}));
-            // (A room a cell wide is a cupboard, a washroom, a bunk room or an office at most: nothing that needs room to stand
-            // round what is in it.)
             const glm::ivec2 sides = room.max - room.min + glm::ivec2(1);
             const bool roomy = purpose == P::Servers || purpose == P::Control || purpose == P::Lab || purpose == P::Medbay ||
                                purpose == P::Mess || purpose == P::Workshop || purpose == P::Plant || purpose == P::Warehouse || purpose == P::Decompression ||
@@ -2681,7 +2582,7 @@ struct Planner
             {
                 s -= kUnfit;
             }
-            // Its floor.
+            // Its floor
             const bool below = room.floor < plan.ground;
             const bool ground = room.floor == plan.ground;
             switch (purpose)
@@ -2699,7 +2600,7 @@ struct Planner
             case P::Control: s += below ? -6.0f : ground ? 0.0f : 1.5f; break;
             default: break;
             }
-            // Its neighbours.
+            // Its neighbours
             for (const FacilityLayout::Room& other : plan.rooms)
             {
                 const int d = apart(room, other);
@@ -2736,8 +2637,7 @@ struct Planner
                 }
             }
         }
-        // What is left: whatever of what the program would have more of suits each best -- its size, its floor, its neighbours
-        // (score) -- and is not already everywhere, so a building is not one office after another.
+        // What is left
         std::vector<P> more;
         switch (program)
         {
@@ -2762,7 +2662,7 @@ struct Planner
             {
                 continue;
             }
-            P chosen = P::Store; // (what suits any room, when nothing else does)
+            P chosen = P::Store;
             float best = -kUnfit * 0.5f;
             for (const P purpose : more)
             {
@@ -2778,8 +2678,7 @@ struct Planner
         }
     }
 
-    // Whether the wall of a cell a step from it is a way through: a doorway, a vent's mouth -- or the cell a way out of the
-    // building or a tunnel's, any wall of it.
+    // Whether the wall of a cell a step from it is a way through
     bool Through(int floor, glm::ivec2 c, glm::ivec2 step) const
     {
         const glm::ivec2 out = c + step;
@@ -2825,20 +2724,13 @@ struct Planner
         return false;
     }
 
-    // A stair's cell (a flight marks every floor it joins): nothing is stood on it (a bench stood on the landing over a flight down --
-    // you, 2026-11-24; FIX 748).
+    // A stair's cell
     bool OnStairs(int floor, glm::vec<2, int> c) { return CellAt(floor, c.x, c.y) == FacilityLayout::Cell::Stair; }
 
-    // Spots against a room's walls: a cell on its edge and the way to the wall, by no doorway, not furnished -- and, for
-    // something tall, not against the building's outside wall, where its windows are. Something `flat` on the wall (a board,
-    // a mirror) in no one's way, so in a doorway's cell too, on any wall but the one with the way through it. In no particular
-    // order.
+    // Spots against a room's walls
     std::vector<std::pair<glm::ivec2, glm::ivec2>> WallSpots(const FacilityLayout::Room& room, bool tall, bool flat, float depth, bool bare)
     {
         std::vector<std::pair<glm::ivec2, glm::ivec2>> spots;
-        // In a room a cell wide, what stands out far from a wall stands only at its ends, and what stands out less only along one
-        // of its long walls -- the one with its doorway in, when only one has; neither, when both do: the way along it left
-        // clear, not a slalom between them.
         const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
         const bool narrow = depth > 0.9f && (size.x == 1) != (size.y == 1);
         const glm::ivec2 across = size.x == 1 ? glm::ivec2(1, 0) : glm::ivec2(0, 1);
@@ -2888,7 +2780,7 @@ struct Planner
         }
         if (bare)
         {
-            // The building's outside walls last: their windows are where the work would hang.
+            // The building's outside walls last
             std::stable_partition(spots.begin(), spots.end(), [&](const std::pair<glm::ivec2, glm::ivec2>& spot)
             {
                 const glm::ivec2 out = spot.first + spot.second;
@@ -2898,7 +2790,7 @@ struct Planner
         return spots;
     }
 
-    // Spots out in a room, clear of its walls -- every other column, so what stands there stands in rows with aisles between.
+    // Spots out in a room, clear of its walls
     std::vector<glm::ivec2> MiddleSpots(const FacilityLayout::Room& room)
     {
         std::vector<glm::ivec2> spots;
@@ -2906,7 +2798,7 @@ struct Planner
         {
             for (int x = room.min.x + 1; x < room.max.x; x += 2)
             {
-                // (Clear of the walls, and so of the doorways in them: what stands here leaves the edge of the room to walk round.)
+                // Clear of the walls, and so of the doorways in them
                 if (furnished.count({room.floor, x, z}) == 0 && !OnStairs(room.floor, {x, z}))
                 {
                     spots.push_back({x, z});
@@ -2916,14 +2808,12 @@ struct Planner
         return spots;
     }
 
-    // Each room furnished as what it is for (Purpose): so many of each thing, against its walls or out in it, as many as there
-    // is room for.
-    // Something of `kind` against a wall of a room, at the first spot along its walls there is room for it: false when there is none.
+    // Each room furnished as what it is for (Purpose)
     bool AgainstWall(const FacilityLayout::Room& room, FacilityLayout::Fitting kind)
     {
         const glm::vec3 size = FacilityLayout::FittingSize(kind);
         const bool tall = size.z > 1.15f;
-        // (A mission's bench, with its wall bare over it: what is worked there hangs on that.)
+        // A mission's bench, with its wall bare over it
         const auto spots = WallSpots(room, tall, size.y < 0.1f, size.y, kind == FacilityLayout::Fitting::Terminal);
         if (spots.empty())
         {
@@ -2976,8 +2866,7 @@ struct Planner
                     plan.fittings.push_back(fitted);
                 }
             };
-            // Two of something back to back out in the room, so many pairs: an island to walk round, in a room too big for what stands
-            // along its walls.
+            // Two of something back to back out in the room
             const auto pairs = [&](F kind, int count)
             {
                 const std::vector<glm::ivec2> spots = MiddleSpots(room);
@@ -2992,7 +2881,7 @@ struct Planner
                         FacilityLayout::Fitted fitted;
                         fitted.kind = kind;
                         fitted.floor = room.floor;
-                        // (Its front the way it faces, -z turned by its yaw: its back to the other's.)
+                        // Its front the way it faces, -z turned by its yaw
                         fitted.at = glm::vec2(c) + glm::vec2(0.5f) - glm::vec2(std::sin(turned), std::cos(turned)) * off;
                         fitted.yaw = turned;
                         fitted.wall = false;
@@ -3048,8 +2937,6 @@ struct Planner
                 pairs(F::Counter, 3);
                 break;
             case P::Washroom:
-                // (A row of stalls, as a washroom has -- not one in a room built for several: you, 2026-11-23 -- basins to match, a
-                // mirror over them, a second shower in a big one.)
                 wall(F::Toilet, std::clamp(edge / 3, 2, 5));
                 wall(F::Basin, std::clamp(edge / 5, 2, 3));
                 wall(F::Mirror, 1);
@@ -3079,7 +2966,7 @@ struct Planner
             case P::Servers:
                 wall(F::Terminal, 1);
                 middle(F::Rack, 8);
-                wall(F::Rack, std::min(6, edge / 3)); // (along the walls too: in rows where there is room, and lining it besides)
+                wall(F::Rack, std::min(6, edge / 3)); // Along the walls too
                 wall(F::Console, 1);
                 break;
             case P::Warehouse:
@@ -3114,7 +3001,7 @@ struct Planner
                 break;
             case P::None: break;
             }
-            // Nothing went in -- too narrow for what it is for, or all doorway: whatever any room might have against its walls.
+            // Nothing went in
             if (plan.fittings.size() == before)
             {
                 for (const F kind : {F::Shelving, F::Cabinet, F::Drum, F::Pallet, F::Noticeboard})
@@ -3126,9 +3013,7 @@ struct Planner
                 }
             }
         }
-        // And every building a bench to work at somewhere -- what a mission's terminal stands on (MissionPlan) -- when the rooms
-        // that run things had no wall left for one, or it has none: in the first room that will take one, of those that run
-        // things first, and not one behind a locked door or where a creature would build.
+        // Every building a bench to work at somewhere
         if (std::any_of(plan.fittings.begin(), plan.fittings.end(), [](const FacilityLayout::Fitted& fitted) { return fitted.kind == F::Terminal; }))
         {
             return;
@@ -3148,11 +3033,7 @@ struct Planner
         }
     }
 
-    // Half fallen in (FacilityLayout::Ruin): where it broke, the damage carried into what stands. Its outside wall facing the ruin
-    // broken through here and there -- on the ground floor one at the least, into a room or a corridor, to get in by; higher up now and
-    // then -- and near those, now and then, a room's floor fallen through into the storey under it (only where a room has floor enough
-    // round it, and everything is still reached from the way in); what stood on a fallen floor gone, the lamps under it and by the holes
-    // out. On a draw of its own.
+    // Half fallen in (FacilityLayout::Ruin)
     void Damage()
     {
         FacilityLayout::Ruin& ruin = plan.ruin;
@@ -3185,7 +3066,7 @@ struct Planner
         const auto walkable = [&](int f, glm::ivec2 c) { const Cell k = CellAt(f, c.x, c.y); return k == Cell::Room || k == Cell::Corridor; };
         const auto exitAt = [&](const Edge& e)
         { return std::any_of(plan.exits.begin(), plan.exits.end(), [&](const FacilityLayout::Exit& exit) { return exit.cell == e.cell && exit.side == e.side; }); };
-        // The breaches, floor by floor over the ground.
+        // The breaches, floor by floor over the ground
         for (int f = plan.ground; f < plan.floors; ++f)
         {
             std::vector<Edge> can;
@@ -3207,20 +3088,18 @@ struct Planner
                 breach.cell = can[static_cast<size_t>(b)].cell;
                 breach.side = can[static_cast<size_t>(b)].side;
                 breach.floor = f;
-                // The first on the ground floor from the floor itself, to step in through (room to walk in under it); the rest from what is
-                // left standing of the wall under them, waist or chest high -- seen through, climbed in at best -- and not as tall.
+                // The first on the ground floor from the floor itself, to step in through
                 const bool way = f == plan.ground && b == 0;
                 breach.low = way ? 0.0f : random.Range(0.5f, 1.1f);
                 breach.high = way ? random.Range(2.3f, 2.8f) : random.Range(breach.low + 0.9f, 2.6f);
-                // (Not the cell's width, and not in its middle: where it gave.)
+                // Not the cell's width
                 const float wide = way ? random.Range(1.7f, 2.5f) : random.Range(1.0f, 2.3f);
                 breach.from = 0.25f + random.Range(0.0f, 2.5f - wide);
                 breach.to = breach.from + wide;
                 ruin.breaches.push_back(breach);
             }
         }
-        // The floors fallen through near them: a room's cell by a breach, or by the wall it broke at, on a floor over the ground, over a
-        // room or a corridor; not the cell a room is counted from, nor one by a door or a stair; kept only if all is still reached.
+        // The floors fallen through near them
         const auto whole = [&]()
         {
             const std::vector<bool> reach = plan.Reachable(true);
@@ -3256,12 +3135,11 @@ struct Planner
                     continue;
                 }
                 const FacilityLayout::Room& in = plan.rooms[static_cast<size_t>(room)];
-                // (Into a room under it wide enough to get round what came down -- two cells each way at the least, not a corridor --
-                // and not onto the cell that room is counted from.)
+                // Into a room under it wide enough to get round what came down
                 const int under = plan.RoomAt(f - 1, e.cell.x, e.cell.y);
                 const FacilityLayout::Room* below = under >= 0 ? &plan.rooms[static_cast<size_t>(under)] : nullptr;
                 const bool breached = std::any_of(ruin.breaches.begin(), ruin.breaches.end(),
-                                                  [&](const FacilityLayout::Ruin::Breach& b) { return b.floor == f && b.cell == e.cell; }); // (its floor where it broke in)
+                                                  [&](const FacilityLayout::Ruin::Breach& b) { return b.floor == f && b.cell == e.cell; }); // Its floor where it broke in
                 if (breached || in.min == e.cell || in.tall || (in.max.x - in.min.x + 1) * (in.max.y - in.min.y + 1) < 6 || below == nullptr ||
                     below->min == e.cell || below->max.x - below->min.x < 1 || below->max.y - below->min.y < 1)
                 {
@@ -3277,8 +3155,7 @@ struct Planner
                 ++fell;
             }
         }
-        // Walls inside broken through near where it broke, or a floor fell: between two different spaces (two rooms, a room and a
-        // corridor), both walked in, where there is no doorway already -- a few, now and then.
+        // Walls inside broken through near where it broke, or a floor fell
         const auto near = [&](int f, glm::ivec2 c)
         {
             const auto close = [&](glm::ivec2 other) { return std::max(std::abs(other.x - c.x), std::abs(other.y - c.y)) <= 2; };
@@ -3306,8 +3183,7 @@ struct Planner
                         {
                             continue;
                         }
-                        // (Broken through as a wall is when something came down on it: now and then right down, to walk through; more
-                        // often partway, a ragged hole over what is left standing of it -- seen through, climbed over at best.)
+                        // Broken through as a wall is when something came down on it
                         const bool right = random.Chance(0.35f);
                         const float low = right ? 0.0f : random.Range(0.55f, 1.15f);
                         ruin.broken.push_back({f, c, side, right ? random.Range(1.95f, 2.5f) : random.Range(low + 0.9f, 2.6f), low});
@@ -3318,13 +3194,13 @@ struct Planner
                 }
             }
         }
-        // What stood on a fallen floor gone with it; the lamps under it, and by every hole, out.
+        // What stood on a fallen floor gone with it
         const auto fallenAt = [&](int f, glm::vec2 at)
         {
             const glm::ivec2 c{static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.y))};
             return std::any_of(plan.ruin.fallen.begin(), plan.ruin.fallen.end(), [&](const glm::ivec3& hole) { return hole.x == c.x && hole.y == f && hole.z == c.y; });
         };
-        // (And from in front of where it broke through: thrown down, buried in what came in -- and the way in kept clear.)
+        // From in front of where it broke through
         const auto breachedAt = [&](int f, glm::vec2 at)
         {
             const glm::ivec2 c{static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.y))};
@@ -3335,7 +3211,7 @@ struct Planner
         plan.things.erase(std::remove_if(plan.things.begin(), plan.things.end(),
                                          [&](const FacilityLayout::Placed& thing)
                                          {
-                                             // (Not its breaker: a building's power is always somewhere to be put right, up on its wall.)
+                                             // Not its breaker
                                              return thing.thing != FacilityLayout::Thing::Breaker && (fallenAt(thing.floor, thing.at) || fallenAt(thing.floor + 1, thing.at) || breachedAt(thing.floor, thing.at));
                                          }),
                           plan.things.end());
@@ -3360,8 +3236,7 @@ struct Planner
 
     void Fill()
     {
-        // Where everybody comes in -- the middle of the way in, where they stand when they arrive (FacilityMap::Draw) -- kept clear:
-        // nothing put down within a stride of it.
+        // Where everybody comes in
         if (plan.entranceRoom >= 0)
         {
             const FacilityLayout::Room& room = plan.rooms[static_cast<size_t>(plan.entranceRoom)];
@@ -3383,7 +3258,7 @@ struct Planner
             placed.floor = room.floor;
             glm::vec2 at;
             float yaw = 0.0f;
-            // Lockers, in the smaller rooms.
+            // Lockers, in the smaller rooms
             if (!entrance && (room.kind == FacilityLayout::RoomKind::Office || room.kind == FacilityLayout::RoomKind::Store ||
                               room.kind == FacilityLayout::RoomKind::Lab) &&
                 random.Chance(0.4f))
@@ -3400,7 +3275,7 @@ struct Planner
                     }
                 }
             }
-            // What there is to find.
+            // What there is to find
             if (entrance || random.Chance(0.4f))
             {
                 if (AgainstWall(room, at, yaw))
@@ -3411,7 +3286,7 @@ struct Planner
                     plan.things.push_back(placed);
                 }
             }
-            // A hall's pillars, holding up its roof (what is in it, and in every other room, FitOut).
+            // A hall's pillars, holding up its roof
             if (room.kind == FacilityLayout::RoomKind::Hall)
             {
                 for (int x = room.min.x + 1; x < room.max.x; x += 2)
@@ -3423,9 +3298,9 @@ struct Planner
                         placed.size = {0.6f, 0.6f};
                         placed.height = FacilityLayout::kClearHeight + (room.tall ? FacilityLayout::kStorey : 0.0f);
                         placed.yaw = 0.0f;
-                        // (Not in the middle of the way in, where everybody arrives.)
+                        // Not in the middle of the way in, where everybody arrives
                         const bool middle = entrance && glm::length(placed.at - glm::vec2(room.min + room.max + glm::ivec2(1)) * 0.5f) < 1.0f;
-                        // (Nor in the ground kept clear for something -- an airlock built inside the way out, a bay's way in.)
+                        // Nor in the ground kept clear for something
                         bool kept = false;
                         for (const glm::ivec2 c : {glm::ivec2(x, z), glm::ivec2(x + 1, z), glm::ivec2(x, z + 1), glm::ivec2(x + 1, z + 1)})
                         {
@@ -3440,7 +3315,7 @@ struct Planner
             }
         }
         FitOut();
-        // One ammunition crate a floor, and the keycard, when anything is locked, somewhere reachable.
+        // One ammunition crate a floor, and the keycard, when anything is locked
         const std::vector<bool> reach = plan.Reachable(false);
         const auto reachableRoom = [&](int floor, int& chosen)
         {
@@ -3473,8 +3348,7 @@ struct Planner
         }
         if (std::any_of(plan.doors.begin(), plan.doors.end(), [](const FacilityLayout::Door& d) { return d.locked; }))
         {
-            // Somewhere reachable without it, always: against a wall of a room -- any of them, before -- in the middle of
-            // one, where nothing else stands already.
+            // Somewhere reachable without it, always
             FacilityLayout::Placed card;
             card.thing = FacilityLayout::Thing::Keycard;
             bool placed = false;
@@ -3564,7 +3438,7 @@ std::vector<bool> FacilityLayout::Reachable(bool throughLocked) const
     {
         return reached;
     }
-    // The doorways, by the edge they are on.
+    // The doorways, by the edge they are on
     std::map<std::tuple<int, int, int, int>, bool> doorways;
     for (const Door& door : doors)
     {
@@ -3612,7 +3486,7 @@ std::vector<bool> FacilityLayout::Reachable(bool throughLocked) const
                 open.push({f, next.x, next.y});
             }
         }
-        // Up or down a stairwell: the same well on the floor above or below.
+        // Up or down a stairwell
         if (At(f, x, z) == Cell::Stair)
         {
             for (const int other : {f - 1, f + 1})
@@ -3668,11 +3542,10 @@ glm::vec3 FacilityLayout::MirrorFace(Purpose purpose)
 
 glm::vec3 FacilityLayout::FittingSize(Fitting kind)
 {
-    // Across, deep and high: what each takes of a room. (Out in a room, nothing over 2.2 m across, so it keeps clear of a
-    // hall's pillars at its cells' corners.)
+    // Across, deep and high
     switch (kind)
     {
-    case Fitting::Reception: return {2.4f, 1.8f, 1.1f}; // (the counter, and room behind it for whoever is at it)
+    case Fitting::Reception: return {2.4f, 1.8f, 1.1f};
     case Fitting::Seat: return {1.6f, 0.55f, 0.9f};
     case Fitting::PlantPot: return {0.6f, 0.6f, 1.1f};
     case Fitting::Noticeboard: return {1.4f, 0.06f, 2.0f};
@@ -3700,7 +3573,7 @@ glm::vec3 FacilityLayout::FittingSize(Fitting kind)
     case Fitting::Pump: return {1.2f, 0.8f, 1.0f};
     case Fitting::Rack: return {0.7f, 1.1f, 2.1f};
     case Fitting::Racking: return {2.2f, 1.1f, 2.6f};
-    case Fitting::Mirror: return {2.3f, 0.04f, 2.2f}; // (the biggest: MirrorFace)
+    case Fitting::Mirror: return {2.3f, 0.04f, 2.2f}; // The biggest
     case Fitting::Terminal: return {1.6f, 0.8f, 0.92f};
     case Fitting::SuitRack: return {1.6f, 0.6f, 2.0f};
     case Fitting::Chamber: return {2.2f, 1.7f, 1.9f};
@@ -3726,13 +3599,13 @@ float FacilityLayout::BankAt(glm::vec2 at) const
     }
     const glm::vec2 min{origin.x, origin.z};
     const glm::vec2 max = min + glm::vec2(static_cast<float>(width), static_cast<float>(depth)) * kCell;
-    // (Not a wall well inside its outline -- round a courtyard, or in the notch of an L: the bank is only against the outside.)
+    // Not a wall well inside its outline
     const glm::vec2 in = glm::min(at - min, max - at);
     if (std::min(in.x, in.y) > 1.0f)
     {
         return 0.0f;
     }
-    // How far forward of the wall it is banked against.
+    // How far forward of the wall it is banked against
     const float forward = bank.side == 0 ? at.x - min.x : bank.side == 1 ? max.x - at.x : bank.side == 2 ? at.y - min.y : max.y - at.y;
     if (forward <= bank.hold)
     {
@@ -3743,9 +3616,7 @@ float FacilityLayout::BankAt(glm::vec2 at) const
 
 std::vector<FacilityLayout::OuterWall> FacilityLayout::OuterWalls() const
 {
-    // Every edge between a part of it and something lower -- the ground past it, or a lower roof -- is outside wall of the
-    // part that stands higher, from the top of the lower up to its own; edges side by side along one line, the same storeys
-    // high, one run.
+    // Every edge between a part of it and something lower
     std::vector<OuterWall> walls;
     for (int side = 0; side < 4; ++side)
     {
@@ -3787,8 +3658,6 @@ std::vector<FacilityLayout::OuterWall> FacilityLayout::OuterWalls() const
 
 std::vector<FacilityLayout::OuterCorner> FacilityLayout::OuterCorners() const
 {
-    // At each corner of cells, a part standing higher than the three others round it turns its walls there, from the top of
-    // the highest of those up to its own.
     std::vector<OuterCorner> corners;
     for (int z = 0; z <= depth; ++z)
     {
@@ -3823,8 +3692,7 @@ std::vector<FacilityLayout::OuterCorner> FacilityLayout::OuterCorners() const
 
 FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
 {
-    // Tried again, from the same seed and a counted attempt, until the whole of it can be walked from
-    // the way in. Nearly always the first time.
+    // Tried again, from the same seed and a counted attempt
     FacilityLayout best;
     for (uint32_t attempt = 0; attempt < 40; ++attempt)
     {
@@ -3833,7 +3701,6 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
         plan.origin = options.origin;
         plan.heavyDoors = options.program == Program::Industrial || options.program == Program::Depot;
         Planner planner{plan, Random((static_cast<uint64_t>(seed) << 8) ^ (attempt * 0x9E3779B9u) ^ 0xFAC11177ull)};
-        // (Any basements under the floors asked for, the whole of it let down into the ground by them.)
         plan.ground = std::max(options.basements, 0);
         plan.floors = planner.random.Int(options.minFloors, std::max(options.minFloors, options.maxFloors)) + plan.ground;
         plan.origin.y -= static_cast<float>(plan.ground) * kStorey;
@@ -3857,9 +3724,7 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
         {
             planner.AddExit(options.tunnelSide, true);
         }
-        // A mine's way into the rock, out of its lowest floor: on whichever side it can be, tried in turn from one of them. (Only out of
-        // a floor under the ground: out of one at the ground's level, its doorway stood out in the open at the foot of the wall, over
-        // the hole cut down into the cave -- you, 2026-11-23.)
+        // A mine's way into the rock, out of its lowest floor
         if (options.cave && plan.ground > 0)
         {
             const int first = options.caveSide >= 0 ? options.caveSide : planner.random.Int(0, 3);
@@ -3871,7 +3736,7 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
                 }
             }
         }
-        // Everything reachable from the way in, through every door, or it is tried again.
+        // Everything reachable from the way in, through every door
         const std::vector<bool> reach = plan.Reachable(true);
         bool whole = !plan.rooms.empty() && plan.entranceRoom >= 0;
         for (const Room& room : plan.rooms)
@@ -3882,14 +3747,13 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
         {
             whole = whole && reach[plan.Index(well.floor, well.min.x, well.min.y)];
         }
-        // And every floor up to the next by stairs or a ladder, not by the lift alone: a lift with its power out goes nowhere.
+        // Every floor up to the next by stairs or a ladder
         for (int f = 0; f + 1 < plan.floors; ++f)
         {
             whole = whole && std::any_of(plan.stairwells.begin(), plan.stairwells.end(), [&](const Stairwell& well)
                                          { return well.floor == f && well.way != Stairwell::Way::Lift; });
         }
-        // And every way out, as many as were asked for, leads in -- the first where it was asked for along its side (Options::exitAlong),
-        // tried for until the last few tries, when anywhere will do.
+        // Every way out, as many as were asked for, leads in
         whole = whole && (options.exits == 0 || !plan.exits.empty());
         whole = whole && (options.exitAlong < 0 || attempt >= 30 ||
                           (plan.exits.front().side == options.exitSide &&
@@ -3898,7 +3762,7 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
         {
             whole = whole && reach[plan.Index(plan.ground, exit.cell.x, exit.cell.y)];
         }
-        // And the way down to a passage, when one was asked for, leads in too.
+        // The way down to a passage, when one was asked for, leads in too
         whole = whole && (options.tunnelSide < 0 || plan.ground == 0 || !plan.tunnels.empty());
         for (const Exit& tunnel : plan.tunnels)
         {
@@ -3923,13 +3787,13 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
         planner.ChooseCleanRoom(options.program);
         if (options.program != FacilityLayout::Program::Subsea)
         {
-            planner.AddBay(options.program); // (none on the sea's floor: nothing drives up to it)
+            planner.AddBay(options.program); // None on the sea's floor
         }
         planner.PlaceBreaker();
         planner.GlazeRooms();
         planner.Fill();
         planner.Damage();
-        // (No window in a wall broken through, nor by a floor that fell.)
+        // No window in a wall broken through, nor by a floor that fell
         std::erase_if(plan.windows, [&](const Window& window)
                       {
                           const glm::ivec2 other = window.cell + (window.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));

@@ -5,22 +5,19 @@
 
 #include <algorithm>
 
-// The site's lifts (Lifts): built with each site, run by the host -- which decides when a car goes and tells everybody, and
-// opens its doors when it is asked to -- and everybody carried who is in a car when it goes, each machine its own player (and
-// the host each client's body too), held in it until it gets there.
+// The site's lifts (Lifts)
 
 namespace pred
 {
-
 bool PredationGame::LiftPowered(size_t lift) const
 {
-    // Only the mission's building is ever without power (its breaker out): a lift there goes nowhere until it is reset.
+    // Only the mission's building is ever without power (its breaker out)
     return !(m_missionPlan.Valid() && !m_mission.powered && m_lifts.Def(lift).building == m_missionPlan.building);
 }
 
 void PredationGame::BuildLifts()
 {
-    // The ship's lifts first (a bigger kind's, between its decks), then the site's: every machine the same list, in the same order.
+    // The ship's lifts first, then the site's
     EndLiftRides();
     std::vector<FacilityMap::Lift> lifts = m_ship.Lifts();
     if (m_facility.Built())
@@ -48,7 +45,7 @@ bool PredationGame::PerformLiftInteraction(int payload, uint8_t player)
         return false;
     }
     LiftState& state = m_lifts.State(lift);
-    // The inside button that opens its doors: the stop it stands at, asked for again.
+    // The inside button that opens its doors
     const int stop = Lifts::StopOf(payload) == Lifts::kOpenButton ? state.at : Lifts::StopOf(payload);
     if (stop < 0 || stop >= static_cast<int>(m_lifts.Def(lift).stops.size()))
     {
@@ -98,7 +95,7 @@ void PredationGame::SendLiftsTo(uint8_t player)
         WorldEventMessage event;
         event.kind = WorldEventKind::Lift;
         event.index = static_cast<uint8_t>(lift);
-        // (Somewhere between two, where it is going.)
+        // Somewhere between two, where it is going
         event.item = static_cast<uint16_t>(state.phase == LiftState::Phase::Moving ? state.to : state.at);
         event.flag2 = true;
         event.quiet = true;
@@ -110,7 +107,7 @@ void PredationGame::TakeLiftRiders(size_t lift)
 {
     std::vector<LiftRider>& riders = m_liftRiders[lift];
     riders.clear();
-    // This machine's own player, standing in the car (not dead, not held by something).
+    // This machine's own player, standing in the car
     const PlayerState& self = m_player.State();
     if (self.alive && !m_player.IsAttached() && m_hidingSpot < 0 && m_lifts.InCar(lift, self.position))
     {
@@ -120,7 +117,7 @@ void PredationGame::TakeLiftRiders(size_t lift)
             m_client.SetRiding(true);
         }
     }
-    // And on the host, each client's body as it has it.
+    // On the host, each client's body as it has it
     if (m_sessionMode == SessionMode::Host)
     {
         for (const RemotePlayerView& remote : RemotePlayers())
@@ -136,7 +133,7 @@ void PredationGame::TakeLiftRiders(size_t lift)
 void PredationGame::CarryLiftRiders(size_t lift, float rise, bool release)
 {
     std::vector<LiftRider>& riders = m_liftRiders[lift];
-    // Nobody dead is carried: their body is let go of where it is (and whoever comes back comes back where they come back).
+    // Nobody dead is carried
     riders.erase(std::remove_if(riders.begin(), riders.end(),
                                 [&](const LiftRider& rider)
                                 {
@@ -163,7 +160,7 @@ void PredationGame::CarryLiftRiders(size_t lift, float rise, bool release)
                                     return false;
                                 }),
                  riders.end());
-    // Each carried up or down as far as the car went this tick, walking about in it as they like; let go of at the end.
+    // Each carried up or down as far as the car went this tick
     for (const LiftRider& rider : riders)
     {
         if (rider.player == LocalPlayerId())
@@ -202,7 +199,7 @@ void PredationGame::UpdateLifts(float dt)
     for (size_t lift = 0; lift < m_lifts.Count(); ++lift)
     {
         LiftState& state = m_lifts.State(lift);
-        // Somebody in its doorway where it stands open: anybody, as this machine sees them.
+        // Somebody in its doorway where it stands open
         bool blocked = false;
         if (state.phase == LiftState::Phase::Open || state.phase == LiftState::Phase::Closing)
         {
@@ -238,14 +235,14 @@ void PredationGame::UpdateLifts(float dt)
             CarryLiftRiders(lift, 0.0f, true);
             PlayNamed("UI/confirm", m_lifts.Doorway(lift, state.at) + glm::vec3(0.0f, 2.4f, 0.0f), 0.5f, 1.8f, false);
         }
-        // Its doors, heard where they are, starting to open or to shut -- here, or as the host said.
+        // Its doors, heard where they are, starting to open or to shut
         LiftState::Phase& seen = m_liftPhases[lift];
         if (seen != state.phase && (state.phase == LiftState::Phase::Opening || state.phase == LiftState::Phase::Closing))
         {
             PlaySound(m_sounds.door.Pick(), m_lifts.Doorway(lift, state.at) + glm::vec3(0.0f, 1.2f, 0.0f), 0.55f, 1.3f);
         }
         seen = state.phase;
-        // Its light, with its car: shining down from its ceiling, kept to the shaft about the car.
+        // Its light, with its car
         const FacilityMap::Lift& def = m_lifts.Def(lift);
         if (def.lamp >= 0 && static_cast<size_t>(def.lamp) < m_levelLights.Count())
         {
@@ -270,7 +267,7 @@ void PredationGame::RideLift(Creature& creature, float dt)
     {
         return;
     }
-    // Which lift, and its stops at either end: the one whose doors it is in front of.
+    // Which lift, and its stops at either end
     if (ride.lift < 0)
     {
         float nearest = 3.0f;
@@ -308,7 +305,7 @@ void PredationGame::RideLift(Creature& creature, float dt)
     }
     const size_t lift = static_cast<size_t>(ride.lift);
     LiftState& state = m_lifts.State(lift);
-    // (No power, or too long at it -- held, stuck: given up on, the way round taken instead.)
+    // No power, or too long at it
     if (!LiftPowered(lift) || ride.since > 60.0f)
     {
         creature.EndLift(false, m_creatureClock);
@@ -317,7 +314,7 @@ void PredationGame::RideLift(Creature& creature, float dt)
     const bool openHere = state.phase == LiftState::Phase::Open || state.phase == LiftState::Phase::Opening;
     if (ride.phase == 0)
     {
-        // Waiting at its doors, called -- pressed now and then, as anybody waiting does -- and in when they are open.
+        // Waiting at its doors, called
         if (openHere && state.at == ride.stopFrom && state.doors > 0.6f)
         {
             creature.PlaceForLift(m_lifts.CarFloor(lift));
@@ -332,7 +329,7 @@ void PredationGame::RideLift(Creature& creature, float dt)
         }
         return;
     }
-    // In the car, carried with it; off at its stop once the doors there are open.
+    // In the car, carried with it
     creature.PlaceForLift(m_lifts.CarFloor(lift));
     if (state.at == ride.stopTo && openHere && state.doors > 0.6f)
     {

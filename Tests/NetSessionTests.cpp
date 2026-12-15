@@ -16,17 +16,12 @@
 
 using namespace pred;
 
-// A host and a client in one process, over a transport that can be made as bad as we like.
-//
-// The point of these tests is that prediction is only exercised by latency: on a perfect link the
-// client and the host agree because nothing has had time to disagree. Everything here therefore
-// runs with a round trip a real player would have.
+// A host and a client in one process, over a transport that can be made as bad as we like
 namespace
 {
-
 constexpr float kTick = 1.0f / 60.0f;
 
-// One machine: a physics world, a floor, and a player in it.
+// One machine
 struct Machine
 {
     PhysicsWorld physics;
@@ -70,7 +65,7 @@ PlayerInput WalkBackward()
     return input;
 }
 
-// Runs both ends for `ticks` fixed ticks, with the client predicting and the host authoritative.
+// Runs both ends for `ticks` fixed ticks, with the client predicting and the host authoritative
 struct Link
 {
     Machine hostMachine;
@@ -109,7 +104,6 @@ struct Link
         }
     }
 
-    // Where the host thinks the client's player is.
     glm::vec3 HostViewOfClient() const
     {
         REQUIRE(host.Remotes().size() == 1);
@@ -119,7 +113,7 @@ struct Link
 
 } // namespace
 
-// --- The prediction buffer ---------------------------------------------------------------------
+// The prediction buffer
 
 TEST_CASE("The prediction buffer keeps ticks in order and forgets settled ones", "[net][prediction]")
 {
@@ -162,7 +156,7 @@ TEST_CASE("The prediction buffer never grows past its capacity", "[net][predicti
     }
     CHECK(buffer.Size() == PredictionBuffer::kCapacity);
     CHECK(buffer.NewestSequence() == PredictionBuffer::kCapacity * 2);
-    // The oldest ticks are the ones dropped: a correction that far behind is unrecoverable anyway.
+    // The oldest ticks are the ones dropped
     CHECK(buffer.OldestSequence() == PredictionBuffer::kCapacity + 1);
 }
 
@@ -181,7 +175,7 @@ TEST_CASE("Replaying a tick replaces what was remembered about it", "[net][predi
     CHECK(buffer.Size() == 1);
 }
 
-// --- Joining -----------------------------------------------------------------------------------
+// Joining
 
 TEST_CASE("A client joins and is given a player slot", "[net][session]")
 {
@@ -223,7 +217,7 @@ TEST_CASE("A fifth player is turned away rather than squeezed in", "[net][sessio
         }
     }
 
-    // Three clients plus the host is a full game. The fourth is refused and told why.
+    // Three clients plus the host is a full game
     CHECK(host.ConnectedCount() == 3);
     int refused = 0;
     for (auto& client : clients)
@@ -236,12 +230,12 @@ TEST_CASE("A fifth player is turned away rather than squeezed in", "[net][sessio
     CHECK(refused == 1);
 }
 
-// --- Prediction --------------------------------------------------------------------------------
+// Prediction
 
 TEST_CASE("A client moves at once rather than waiting for the host", "[net][session]")
 {
     NetConditions laggy;
-    laggy.latencyMs = 80.0f; // a round trip of 160 ms, which would be a sixth of a second of nothing
+    laggy.latencyMs = 80.0f;
     Link link(41003, laggy);
 
     link.Run(12, PlayerInput{});
@@ -251,7 +245,6 @@ TEST_CASE("A client moves at once rather than waiting for the host", "[net][sess
     link.Run(6, WalkForward()); // a tenth of a second, less than one round trip
     const glm::vec3 after = link.clientMachine.player.State().position;
 
-    // The player is already moving even though the host cannot possibly have answered yet.
     CHECK(glm::length(after - before) > 0.02f);
 }
 
@@ -266,16 +259,15 @@ TEST_CASE("The host arrives at the same place the client predicted", "[net][sess
     REQUIRE(link.client.Connected());
 
     link.Run(120, WalkForward()); // two seconds of walking
-    link.Run(40, PlayerInput{});  // and long enough for the host to catch up and answer
+    link.Run(40, PlayerInput{});
 
     const glm::vec3 predicted = link.clientMachine.player.State().position;
     const glm::vec3 authoritative = link.HostViewOfClient();
 
-    // Both ran the same movement code over the same inputs, so they end up in the same place. The
-    // tolerance is the buffered input the host has not run yet, not a disagreement.
+    // Both ran the same movement code over the same inputs
     INFO("predicted " << predicted.z << " authoritative " << authoritative.z);
     CHECK(glm::length(predicted - authoritative) < 0.25f);
-    CHECK(predicted.z < -1.0f); // forward is negative Z, so it really did walk
+    CHECK(predicted.z < -1.0f); // forward is negative Z
 }
 
 TEST_CASE("A wrong guess is corrected and the remaining inputs replayed", "[net][session]")
@@ -288,8 +280,7 @@ TEST_CASE("A wrong guess is corrected and the remaining inputs replayed", "[net]
 
     link.Run(30, WalkForward());
 
-    // Shove the client's prediction somewhere the host never put it, the way a missed collision or
-    // a dropped input would.
+    // Shove the client's prediction somewhere the host never put it
     PlayerState wrong = link.clientMachine.player.State();
     wrong.position += glm::vec3(0.0f, 0.0f, -1.5f);
     link.clientMachine.player.RestoreState(wrong);
@@ -297,12 +288,9 @@ TEST_CASE("A wrong guess is corrected and the remaining inputs replayed", "[net]
     const uint32_t before = link.client.CorrectionCount();
     link.Run(30, WalkForward());
 
-    // The host's answer disagreed, so the client took the host state and replayed on top of it.
     CHECK(link.client.CorrectionCount() > before);
 
-    // Standing still lets the host run everything it has buffered. While the player is walking the
-    // client is legitimately a round trip ahead, and comparing the two then would be measuring the
-    // latency rather than the correction.
+    // Standing still lets the host run everything it has buffered
     link.Run(40, PlayerInput{});
     const glm::vec3 predicted = link.clientMachine.player.State().position;
     INFO("predicted " << predicted.z << " authoritative " << link.HostViewOfClient().z);
@@ -325,8 +313,6 @@ TEST_CASE("A correction is hidden in the drawing rather than snapping the camera
     link.Run(20, WalkForward());
 
     REQUIRE(link.client.CorrectionCount() > before);
-    // Whatever the correction moved, the visual offset absorbed it and is now decaying towards
-    // nothing rather than having been applied in one frame.
     const float carried = glm::length(link.client.VisualOffset());
     link.Run(40, WalkForward());
     CHECK(glm::length(link.client.VisualOffset()) < carried);
@@ -337,7 +323,7 @@ TEST_CASE("Losing input packets does not stop the player", "[net][session]")
     NetConditions lossy;
     lossy.latencyMs = 50.0f;
     lossy.jitterMs = 30.0f;
-    lossy.lossPercent = 25.0f; // one packet in four, which is a genuinely bad connection
+    lossy.lossPercent = 25.0f;
     Link link(41007, lossy);
 
     link.Run(30, PlayerInput{});
@@ -346,14 +332,13 @@ TEST_CASE("Losing input packets does not stop the player", "[net][session]")
     link.Run(180, WalkForward());
     link.Run(60, PlayerInput{});
 
-    // Every input packet repeats the last three ticks, so a quarter of them going missing costs
-    // almost nothing: the host still ran nearly every tick.
+    // Every input packet repeats the last three ticks
     const glm::vec3 authoritative = link.HostViewOfClient();
     CHECK(authoritative.z < -3.0f);
     CHECK(glm::length(link.clientMachine.player.State().position - authoritative) < 0.6f);
 }
 
-// --- Seeing other people ----------------------------------------------------------------------
+// Seeing other people
 
 TEST_CASE("A client sees the host move, interpolated and slightly behind", "[net][session]")
 {
@@ -370,8 +355,6 @@ TEST_CASE("A client sees the host move, interpolated and slightly behind", "[net
     CHECK(hostView.id == 0);
 
     const glm::vec3 truth = link.hostMachine.player.State().position;
-    // Drawn behind where the host actually is, by the interpolation delay and the latency, but on
-    // the same path rather than lagging further and further behind.
     CHECK(hostView.position.z > truth.z);
     CHECK(hostView.position.z - truth.z < 1.0f);
     CHECK(hostView.position.z < -1.0f);
@@ -408,9 +391,7 @@ TEST_CASE("A disconnecting client is dropped by the host", "[net][session]")
 
 TEST_CASE("World changes reach every client, and losses do not lose them", "[net][session]")
 {
-    // A door opening is an event, not a value that will be sent again. If it goes missing the door
-    // is shut on that player's screen for the rest of the game, so these go on the channel that
-    // resends. This runs on a link that drops a third of everything.
+    // A door opening is an event
     NetConditions awful;
     awful.latencyMs = 40.0f;
     awful.jitterMs = 30.0f;
@@ -466,7 +447,7 @@ TEST_CASE("A client asks the host to open things rather than opening them", "[ne
     CHECK(requests[0].kind == 1);
     CHECK(requests[0].index == 3);
 
-    // Reading them clears them, so one press is one request.
+    // Reading them clears them
     CHECK(link.host.TakeInteractRequests().empty());
 }
 
@@ -514,9 +495,6 @@ TEST_CASE("Loose objects are replicated as state", "[net][session]")
         state.bodies[i].id = i;
         state.bodies[i].position = {static_cast<float>(i) * 2.0f, 0.5f, -1.0f};
     }
-    // Sent again every tick, as the host really does. A single unreliable packet on a link that
-    // drops one in seven is a coin toss, and the point of the channel is that the next one is
-    // along in a moment.
     for (int i = 0; i < 100 && !link.client.HasWorldState(); ++i)
     {
         link.host.SendWorldState(state);
@@ -554,8 +532,7 @@ TEST_CASE("The host's creatures reach a client, and an old packet does not pull 
     CHECK(link.client.LatestCreatureState().creatures[0].seed == 777);
     CHECK(link.client.LatestCreatureState().creatures[0].position.x == Catch::Approx(4.0f).margin(0.002));
 
-    // One that left the host before the one already here, arriving after it: overtaken on the way,
-    // and ignored, or the creature would jump back to where it was a moment ago.
+    // One that left the host before the one already here, arriving after it
     const uint32_t before = link.client.CreatureStatesReceived();
     CreatureStateMessage stale = state;
     stale.sequence = 9;
@@ -568,7 +545,6 @@ TEST_CASE("The host's creatures reach a client, and an old packet does not pull 
     CHECK(link.client.CreatureStatesReceived() == before);
     CHECK(link.client.LatestCreatureState().creatures[0].position.x == Catch::Approx(4.0f).margin(0.002));
 
-    // And when the host has none left, the client is told so: that is how it knows to remove its own.
     CreatureStateMessage gone;
     gone.sequence = 11;
     for (int i = 0; i < 100 && link.client.LatestCreatureState().count != 0; ++i)
@@ -581,17 +557,14 @@ TEST_CASE("The host's creatures reach a client, and an old packet does not pull 
 
 TEST_CASE("The host can rewind to where a client was looking", "[net][session][lag]")
 {
-    // A client draws everyone else a fixed delay behind the newest snapshot, and that snapshot took
-    // a one-way trip to reach it. It therefore aims at where somebody was. Testing a shot against
-    // the present punishes a player for their own connection, so the host keeps a second of history
-    // and rewinds to the moment the shot was aimed.
+    // A client draws everyone else a fixed delay behind the newest snapshot
     NetConditions laggy;
     laggy.latencyMs = 90.0f;
     Link link(41015, laggy);
     link.Run(40, PlayerInput{});
     REQUIRE(link.client.Connected());
 
-    // The host walks steadily while the client stands still and watches.
+    // The host walks steadily while the client stands still and watches
     link.Run(150, PlayerInput{}, WalkForward());
 
     const uint32_t renderTick = link.client.RenderTick();
@@ -602,15 +575,15 @@ TEST_CASE("The host can rewind to where a client was looking", "[net][session][l
     REQUIRE_FALSE(then.empty());
     REQUIRE_FALSE(now.empty());
 
-    // The host is player zero in both.
+    // The host is player zero in both
     const float thenZ = then[0].position.z;
     const float nowZ = now[0].position.z;
     INFO("client was looking at z " << thenZ << ", host is now at z " << nowZ);
 
-    // The rewind actually goes back: the host has moved on since the moment the client was drawing.
+    // The rewind actually goes back
     CHECK(nowZ < thenZ - 0.05f);
 
-    // And it matches where the client is actually drawing the host, which is the whole point.
+    // It matches where the client is actually drawing the host
     REQUIRE(link.client.Remotes().size() == 1);
     const float drawnZ = link.client.Remotes()[0].position.z;
     INFO("client is drawing the host at z " << drawnZ);
@@ -619,8 +592,6 @@ TEST_CASE("The host can rewind to where a client was looking", "[net][session][l
 
 TEST_CASE("A rewind further back than anyone could need is refused", "[net][session][lag]")
 {
-    // The obvious way to cheat with lag compensation is to claim you were looking a long way into
-    // the past and shoot people where they used to be. The clamp is what stops that.
     NetConditions laggy;
     laggy.latencyMs = 40.0f;
     Link link(41016, laggy);
@@ -634,20 +605,16 @@ TEST_CASE("A rewind further back than anyone could need is refused", "[net][sess
     REQUIRE_FALSE(honest.empty());
     REQUIRE_FALSE(absurd.empty());
 
-    // The absurd claim is answered with the oldest rewind anyone is allowed, not with tick one.
+    // The absurd claim is answered with the oldest rewind anyone is allowed
     const std::vector<NetHost::PlayerPose> limit = link.host.PosesAt(now - 15);
     INFO("absurd " << absurd[0].position.z << ", limit " << limit[0].position.z);
     CHECK(std::abs(absurd[0].position.z - limit[0].position.z) < 0.01f);
-    // And the honest one is more recent than the limit, so the clamp is not just flattening
-    // everything to one answer.
+    // The honest one is more recent than the limit
     CHECK(honest[0].position.z < limit[0].position.z - 0.01f);
 }
 
 TEST_CASE("What a client holds reaches the host and the other clients", "[net][session]")
 {
-    // The host cannot see inside another machine, so unless a client says what it is holding
-    // nobody else ever sees it holding anything. This has been reported fixed once already, so it
-    // gets a test rather than an assurance.
     NetConditions laggy;
     laggy.latencyMs = 45.0f;
     laggy.lossPercent = 10.0f;
@@ -655,7 +622,7 @@ TEST_CASE("What a client holds reaches the host and the other clients", "[net][s
     link.Run(40, PlayerInput{});
     REQUIRE(link.client.Connected());
 
-    // A rifle, half raised, mid-reload.
+    // A rifle, half raised, mid-reload
     link.client.SetHeld(7, 0.5f, true, 0.4f);
     link.Run(60, PlayerInput{});
 
@@ -667,7 +634,7 @@ TEST_CASE("What a client holds reaches the host and the other clients", "[net][s
     CHECK(seen.reloading);
     CHECK(seen.reloadProgress == Catch::Approx(0.4f).margin(0.05));
 
-    // Putting it away is seen too.
+    // Putting it away is seen too
     link.client.SetHeld(0, 0.0f, false, 0.0f);
     link.Run(60, PlayerInput{});
     CHECK(link.host.Remotes()[0].heldItem == 0);
@@ -676,7 +643,7 @@ TEST_CASE("What a client holds reaches the host and the other clients", "[net][s
 
 TEST_CASE("Aim reaches other players as a number, not a switch", "[net][session]")
 {
-    // Sights come up over a fifth of a second. Sent as a yes or no, everyone else watches them snap.
+    // Sights come up over a fifth of a second
     NetConditions laggy;
     laggy.latencyMs = 40.0f;
     Link link(41018, laggy);
@@ -691,7 +658,7 @@ TEST_CASE("Aim reaches other players as a number, not a switch", "[net][session]
         seen.push_back(link.host.Remotes()[0].aim);
     }
 
-    // It climbed rather than jumping from nothing to everything.
+    // It climbed rather than jumping from nothing to everything
     int distinct = 0;
     for (size_t i = 1; i < seen.size(); ++i)
     {
@@ -706,16 +673,14 @@ TEST_CASE("Aim reaches other players as a number, not a switch", "[net][session]
 
 TEST_CASE("A climb is visible to everyone else", "[net][session]")
 {
-    // A climb moves the character along a fixed path. Sent as position alone it reads as a body
-    // sliding up a wall, so the fact of it, how far through it is, and where the ledge is all go
-    // over the wire while it lasts.
+    // A climb moves the character along a fixed path
     NetConditions laggy;
     laggy.latencyMs = 40.0f;
     Link link(41019, laggy);
     link.Run(40, PlayerInput{});
     REQUIRE(link.client.Connected());
 
-    // Put the host mid-climb by hand: what is being tested is the replication, not the ledge search.
+    // Put the host mid-climb by hand
     PlayerState& state = link.hostMachine.player.State();
     state.mantling = true;
     state.mantleTime = 0.4f;
@@ -725,7 +690,7 @@ TEST_CASE("A climb is visible to everyone else", "[net][session]")
     for (int i = 0; i < 40; ++i)
     {
         link.Run(1, PlayerInput{});
-        state.mantling = true; // the harness steps the controller, which would end it
+        state.mantling = true;
         state.mantleTime = 0.4f;
         state.mantleDuration = 0.8f;
         state.mantleEdge = {1.5f, 1.1f, -2.5f};
@@ -743,7 +708,7 @@ TEST_CASE("A climb is visible to everyone else", "[net][session]")
 
 TEST_CASE("Everyone is told who else is here, by name", "[net][session]")
 {
-    // The roster: a player list needs a name for every row, and only the host knows them all.
+    // The roster
     NetConditions perfect;
     Link link(41020, perfect);
     link.Run(40, PlayerInput{});
@@ -752,11 +717,10 @@ TEST_CASE("Everyone is told who else is here, by name", "[net][session]")
     const std::vector<NetClient::KnownPeer>& peers = link.client.Peers();
     REQUIRE_FALSE(peers.empty());
 
-    // The host is on it too, first, because its name cannot come from anywhere else.
     CHECK(peers[0].id == 0);
     CHECK_FALSE(peers[0].name.empty());
 
-    // And this client.
+    // This client
     const auto self = std::find_if(peers.begin(), peers.end(),
                                    [&](const NetClient::KnownPeer& peer)
                                    { return peer.id == link.client.PlayerId(); });
@@ -766,7 +730,7 @@ TEST_CASE("Everyone is told who else is here, by name", "[net][session]")
 
 TEST_CASE("Every client knows when the host has gone", "[net][session]")
 {
-    // The game is the host's, so when it goes it is over for everybody: each of them has to know.
+    // The game is the host's
     Machine hostMachine;
     NetHost host;
     NetHost::Config config;
@@ -801,7 +765,7 @@ TEST_CASE("Every client knows when the host has gone", "[net][session]")
         REQUIRE(client->Connected());
     }
 
-    // The host goes.
+    // The host goes
     host.Stop();
     pump(40);
 
@@ -812,20 +776,14 @@ TEST_CASE("Every client knows when the host has gone", "[net][session]")
     }
 }
 
-
 TEST_CASE("A joining client is caught up only once it asks", "[net][session]")
 {
-    // The host used to send the state of the world the instant it let somebody in. A client builds
-    // its world when it leaves the title screen, a frame or more after the welcome arrives, so
-    // every door that had been opened and every item that had been taken landed on a world that was
-    // then thrown away and rebuilt from the map: the joiner saw items still sitting on the table
-    // that everyone else had already taken.
     NetConditions perfect;
     Link link(41031, perfect);
     link.Run(6, PlayerInput{});
     REQUIRE(link.client.Connected());
 
-    // Nothing yet. Being let in is not the same as being ready for an answer.
+    // Nothing yet
     CHECK(link.host.TakeJoined().empty());
 
     link.client.SendReady();
@@ -838,8 +796,7 @@ TEST_CASE("A joining client is caught up only once it asks", "[net][session]")
 
 TEST_CASE("What a departing player was carrying is handed back", "[net][session]")
 {
-    // It came out of the world and it belongs to the world. Without this a player who quits holding
-    // the keycard takes it with them and nobody left can finish.
+    // It came out of the world and it belongs to the world
     NetConditions perfect;
     Link link(41032, perfect);
     link.Run(10, PlayerInput{});
@@ -864,27 +821,19 @@ TEST_CASE("What a departing player was carrying is handed back", "[net][session]
 
 TEST_CASE("The host times everybody's round trip and tells everybody", "[net][session][ping]")
 {
-    // Nobody can measure their own connection from one end, and nobody can measure a third party's
-    // at all, so the host does both: every input carries back the last host tick that client saw,
-    // and the host counts its own ticks. Neither machine has to carry a clock or agree what time
-    // it is.
+    // Nobody can measure their own connection from one end
     NetConditions slow;
     slow.latencyMs = 60.0f; // one way, so a round trip of about 120 ms
     Link link(41030, slow);
     link.Run(240, PlayerInput{});
     REQUIRE(link.client.Connected());
 
-    // What the client reads back off its own row in the snapshot.
+    // What the client reads back off its own row in the snapshot
     const int measured = static_cast<int>(link.client.PingMs());
     INFO("client reads its ping as " << measured << " ms, against 120 ms of simulated round trip");
-    // The reading includes however long the host sat on the input before running it, which is the
-    // input buffer, and however long the client waited before its next packet went out. Both are a
-    // tick or two, so the window is wide on the upper side and tight on the lower: a ping that
-    // reads zero means nothing is being measured at all, which is what this is here to catch.
     CHECK(measured >= 100);
     CHECK(measured <= 220);
 
-    // And the same figure reaches everyone else, because a player list shows the whole table.
     REQUIRE_FALSE(link.host.Remotes().empty());
     const int asHostSeesIt = static_cast<int>(link.host.Remotes()[0].pingMs);
     INFO("host has that client at " << asHostSeesIt << " ms");
@@ -894,9 +843,6 @@ TEST_CASE("The host times everybody's round trip and tells everybody", "[net][se
 
 TEST_CASE("Hosting on your own costs nothing per tick", "[net][session]")
 {
-    // A game somebody opened and then played alone used to run the whole server loop anyway: views
-    // rebuilt for an empty table, a second of rewind history nobody would ever ask about, and a
-    // snapshot written thirty times a second and sent nowhere.
     Machine machine;
     NetHost host;
     NetHost::Config config;
@@ -910,24 +856,17 @@ TEST_CASE("Hosting on your own costs nothing per tick", "[net][session]")
         host.Tick(i, machine.player.State(), kTick);
     }
 
-    // Nothing was built, and the tick counter still moved so that a client joining a minute in is
-    // welcomed to the right tick rather than to tick zero.
     CHECK(host.Remotes().empty());
     CHECK(host.CurrentTick() == 120);
     CHECK(host.PosesAt(119).empty());
 
-    // And the socket is still listening, which is the one thing hosting alone has to keep doing.
     CHECK(host.Running());
 }
 
-// --- Proximity voice ---------------------------------------------------------------------------
+// Proximity voice
 
 TEST_CASE("Voice reaches the people near the speaker and nobody else", "[net][session][voice]")
 {
-    // Proximity chat is decided by the host, because the host is the only machine that knows where
-    // everybody really is. The other arrangement -- forward the lot, let each listener turn down
-    // what it should not hear -- puts the whole conversation on every machine, and a player who is
-    // not meant to hear something is then one edited client away from hearing it.
     Machine hostMachine;
     Machine closeMachine({2.0f, 0.05f, 0.0f});
     Machine walkerMachine({4.0f, 0.05f, 0.0f});
@@ -968,8 +907,6 @@ TEST_CASE("Voice reaches the people near the speaker and nobody else", "[net][se
     const uint8_t besideId = beside.PlayerId();
     const uint8_t walkerId = walker.PlayerId();
 
-    // How far the host has the walker from itself, which is the distance every decision below is
-    // made on.
     const auto walkerRange = [&]()
     {
         for (const RemotePlayerView& remote : host.Remotes())
@@ -997,7 +934,7 @@ TEST_CASE("Voice reaches the people near the speaker and nobody else", "[net][se
         std::vector<uint8_t> speakers;
         for (const NetHost::VoiceHeard& heard : host.TakeVoice())
         {
-            // What the host plays out loud; the rest is only for the creatures to learn.
+            // What the host plays out loud
             if (heard.audible)
             {
                 speakers.push_back(heard.speaker);
@@ -1006,7 +943,7 @@ TEST_CASE("Voice reaches the people near the speaker and nobody else", "[net][se
         return speakers;
     };
 
-    // Everybody is standing together, so everybody hears everybody.
+    // Everybody is standing together
     host.SendVoice(1, frame, hostMachine.player.State().position);
     beside.SendVoice(1, frame);
     walker.SendVoice(1, frame);
@@ -1016,7 +953,7 @@ TEST_CASE("Voice reaches the people near the speaker and nobody else", "[net][se
     CHECK(heardBy(beside).size() == 2);
     CHECK(heardBy(walker).size() == 2);
 
-    // One of them walks off until the host has it well out of earshot.
+    // One of them walks off until the host has it well out of earshot
     for (int guard = 0; guard < 20 && walkerRange() < kVoiceRange + 6.0f; ++guard)
     {
         run(60, WalkForward());
@@ -1027,26 +964,25 @@ TEST_CASE("Voice reaches the people near the speaker and nobody else", "[net][se
     heardBy(walker);
     heardByHost();
 
-    // The host speaks. The player beside it hears; the one across the map does not.
+    // The host speaks
     host.SendVoice(2, frame, hostMachine.player.State().position);
     run(20, PlayerInput{});
     CHECK(heardBy(beside) == std::vector<uint8_t>{0});
     CHECK(heardBy(walker).empty());
 
-    // The player beside the host speaks, and is heard by the host and by nobody else.
     beside.SendVoice(2, frame);
     run(20, PlayerInput{});
     CHECK(heardByHost() == std::vector<uint8_t>{besideId});
     CHECK(heardBy(walker).empty());
     CHECK(heardBy(beside).empty()); // and never your own voice back
 
-    // The one across the map speaks and is heard by nobody at all.
+    // The one across the map speaks and is heard by nobody at all
     walker.SendVoice(2, frame);
     run(20, PlayerInput{});
     CHECK(heardByHost().empty());
     CHECK(heardBy(beside).empty());
 
-    // And once it has walked back, the same words arrive.
+    // Once it has walked back, the same words arrive
     for (int guard = 0; guard < 20 && walkerRange() > 6.0f; ++guard)
     {
         run(60, WalkBackward());
@@ -1065,10 +1001,6 @@ TEST_CASE("Voice reaches the people near the speaker and nobody else", "[net][se
 
 TEST_CASE("The host does not fall further behind a client with every hiccup", "[net][session]")
 {
-    // The host ran one input a tick, so its queue of a client's inputs could only grow: a hiccup on the
-    // host that stalls for half a second finds half a second of inputs waiting, and that player then ran
-    // half a second late on the host for the rest of the game. How far behind the host is running a client's inputs has to come
-    // back down after a hiccup, not stay up.
     NetConditions steady;
     steady.latencyMs = 40.0f;
     steady.jitterMs = 10.0f;
@@ -1079,8 +1011,7 @@ TEST_CASE("The host does not fall further behind a client with every hiccup", "[
     const auto unrun = [&] { return static_cast<int>(link.client.Sequence() - link.client.LastAcknowledged()); };
     const int before = unrun();
 
-    // The host stalls for half a second -- a navigation rebuild, a body being built -- and loses that
-    // time rather than running thirty ticks at once to make it up, while the client goes on sending.
+    // The host stalls for half a second
     for (int i = 0; i < 30; ++i)
     {
         link.clientMachine.physics.Step(kTick);
@@ -1094,7 +1025,6 @@ TEST_CASE("The host does not fall further behind a client with every hiccup", "[
     CHECK(after <= before + 3);
 }
 
-
 TEST_CASE("Somebody on a ladder is seen on it, on the same ladder, by everyone else", "[net][session][ladder]")
 {
     NetConditions laggy;
@@ -1102,7 +1032,7 @@ TEST_CASE("Somebody on a ladder is seen on it, on the same ladder, by everyone e
     Link link(41033, laggy);
     link.Run(40, PlayerInput{});
     REQUIRE(link.client.Connected());
-    // The host's player on the fourth of the level's ladders, standing still on it.
+    // The host's player on the fourth of the level's ladders
     std::vector<Ladder> ladders(4);
     for (Ladder& ladder : ladders)
     {
@@ -1124,13 +1054,12 @@ TEST_CASE("Somebody on a ladder is seen on it, on the same ladder, by everyone e
 
 TEST_CASE("A client carried up in a lift is not corrected on the way, and both ends have it at the top", "[net][session][lift]")
 {
-    // The car goes on each machine's own clock: the host's sets off first, and the client's when it is told, a round trip's
-    // worth later. Corrected as it went, the client would be pulled up and down the shaft by the difference.
+    // The car goes on each machine's own clock
     NetConditions laggy;
     laggy.latencyMs = 60.0f;
     laggy.jitterMs = 10.0f;
     Link link(41031, laggy);
-    // Its car's floor, under where the client stands, in both worlds.
+    // Its car's floor, under where the client stands, in both worlds
     const auto platform = [](Machine& machine)
     {
         const BodyHandle body = machine.physics.CreateBox({1.2f, 0.06f, 1.2f}, Transform{{0.0f, -0.06f, 0.0f}}, BodyMotion::Kinematic);
@@ -1144,7 +1073,7 @@ TEST_CASE("A client carried up in a lift is not corrected on the way, and both e
     const uint8_t id = link.client.PlayerId();
 
     constexpr int kTrip = 150;
-    constexpr int kLate = 5; // the client hears of it a few ticks after the host sets off
+    constexpr int kLate = 5;
     const auto car = [&](int t) { return 3.6f * std::clamp(static_cast<float>(t) / kTrip, 0.0f, 1.0f); };
     const uint32_t before = link.client.CorrectionCount();
     for (int t = 1; t <= kTrip + kLate; ++t)

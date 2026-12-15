@@ -3,11 +3,9 @@ $input v_texcoord0
 #include <bgfx_shader.sh>
 
 SAMPLER2D(s_scene, 0);
-uniform vec4 u_postTexel; // xy = one texel of the smaller level being brought up
+uniform vec4 u_postTexel;
 
-// The smaller level spread back over the larger one, added to it: a tent over eight neighbours, so
-// the glow is round and soft rather than square -- and each smaller level brought up at a little over half, so a lamp's glow
-// is mostly close round it, the widest of it faint, not a ball of light a fifth of the screen across.
+// The smaller level spread back over the larger one, added to it
 void main()
 {
 	vec2 t = u_postTexel.xy;

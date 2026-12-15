@@ -14,7 +14,6 @@ namespace pred
 {
 namespace
 {
-
 void FlattenInto(const nlohmann::json& node, const std::string& prefix, Config::LoadResult& result,
                  std::string_view sourceName)
 {

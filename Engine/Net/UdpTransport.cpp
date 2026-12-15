@@ -31,31 +31,14 @@ namespace pred
 {
 namespace
 {
-
-// Reliability is built here rather than taken from TCP because a game wants exactly one of the two
-// things TCP bundles together. Ordered, guaranteed delivery is right for a fire event. It is wrong
-// for a snapshot: TCP would hold every later snapshot behind a lost one, and by the time the
-// resend arrived the world would have moved on twice. So both channels share one UDP socket, and
-// only the reliable one waits.
-
-constexpr uint32_t kMagic = 0x50524544u; // 'PRED', so a stray datagram on the port is ignored
+constexpr uint32_t kMagic = 0x50524544u;
 constexpr size_t kHeaderBytes = 12;
-constexpr size_t kMaxDatagram = 1200; // comfortably inside the smallest path MTU anyone still has
+constexpr size_t kMaxDatagram = 1200;
 constexpr float kResendSeconds = 0.10f;
 constexpr float kKeepAliveSeconds = 1.0f;
 constexpr float kTimeoutSeconds = 10.0f;
 constexpr float kConnectRetrySeconds = 0.25f;
 constexpr float kConnectTimeoutSeconds = 6.0f;
-// How many peers this socket will ever hold, and how many out-of-order reliable packets it will
-// hold for any one of them. Both are limits on what a stranger can make this machine allocate.
-//
-// An open UDP port is reachable by anybody who knows the address, and neither of these costs
-// anything in a real game: a full game is four players, and a reliable packet arriving more than
-// sixty ahead of the gap in front of it means the connection is long past playable. Without them,
-// a packet with a forged source address bought a peer with two vectors in it, and a stream of
-// forged addresses bought as many as the sender cared to send; a peer could separately hold a gap
-// open and post sixty thousand packets behind it, which is eighty megabytes of held payload for
-// one connection. Neither is a way in, but both are a way to use this machine up.
 constexpr size_t kMaxPeers = 16;
 constexpr size_t kMaxHeldReliable = 64;
 
@@ -68,8 +51,7 @@ enum class PacketKind : uint8_t
     Payload
 };
 
-// Sequence numbers are sixteen bits and wrap. Comparing them with < would decide that 1 is older
-// than 65535 forever after the first wrap, so the comparison has to be made on the short way round.
+// Sequence numbers are sixteen bits and wrap
 bool SequenceGreater(uint16_t a, uint16_t b)
 {
     constexpr uint16_t kHalf = 32768;
@@ -101,13 +83,7 @@ uint32_t ReadU32(const uint8_t* at)
            (static_cast<uint32_t>(at[2]) << 16) | (static_cast<uint32_t>(at[3]) << 24);
 }
 
-// A stand-in address for one of a carrier's far ends.
-//
-// Nothing routes to these and nothing outside this process ever sees them. They exist so that a
-// carrier's links can go through the same peer table, the same reliability and the same timeouts as
-// real addresses: 0.0.0.1, 0.0.0.2 and so on, one per link. The alternative was a second set of
-// machinery that did the same work for punched connections, which is how two implementations of
-// acknowledgement end up disagreeing about what arrived.
+// A stand-in address for one of a carrier's far ends
 sockaddr_in CarrierAddress(size_t link)
 {
     sockaddr_in address{};
@@ -117,7 +93,7 @@ sockaddr_in CarrierAddress(size_t link)
     return address;
 }
 
-// And back again, so a datagram addressed to a peer knows which link to leave by.
+// Back again
 size_t CarrierLinkOf(const sockaddr_in& address)
 {
     const uint32_t host = ntohl(address.sin_addr.s_addr);
@@ -136,7 +112,7 @@ std::string DescribeAddress(const sockaddr_in& address)
     return std::string(text) + ":" + std::to_string(ntohs(address.sin_port));
 }
 
-// Winsock has to be started once per process and stopped when the last user is done with it.
+// Winsock has to be started once per process and stopped when the last user is done with it
 class SocketSystem
 {
 public:
@@ -247,7 +223,7 @@ private:
         float sinceSent = 0.0f;
     };
 
-    struct Buffered // arrived out of order, waiting for the gap in front of it to be filled
+    struct Buffered
     {
         uint16_t sequence = 0;
         std::vector<uint8_t> payload;
@@ -303,9 +279,8 @@ private:
     PeerId m_nextPeerId = kHostPeer + 1;
     float m_connectTimer = 0.0f;
     float m_connectElapsed = 0.0f;
-    // Where the datagrams go when they are not going out of a socket of this transport.s own.
     std::shared_ptr<DatagramCarrier> m_carrier;
-    // Datagrams that were not the game's, kept for the side door.
+    // Datagrams that were not the game's, kept for the side door
     std::vector<UnframedDatagram> m_unframed;
     bool m_peersFullReported = false;
     bool m_listening = false;
@@ -353,7 +328,7 @@ bool UdpTransport::OpenSocket(uint16_t port)
         return false;
     }
 
-    // Everything here polls; nothing is allowed to block the frame.
+    // Everything here polls
     if (!SetNonBlocking(m_socket))
     {
         PRED_LOG_ERROR(Network, "Could not put the socket into non-blocking mode");
@@ -362,9 +337,6 @@ bool UdpTransport::OpenSocket(uint16_t port)
         return false;
     }
 #if defined(_WIN32)
-    // Windows reports "nothing was listening there" for a datagram this socket sent earlier as an
-    // error on the next receive, which ended that frame's reading early. Punching through to a
-    // player sends to several of their addresses at once, most of which answer exactly that.
     BOOL report = FALSE;
     DWORD returned = 0;
     WSAIoctl(m_socket, _WSAIOW(IOC_VENDOR, 12) /* SIO_UDP_CONNRESET */, &report, sizeof(report), nullptr, 0,
@@ -375,17 +347,14 @@ bool UdpTransport::OpenSocket(uint16_t port)
 
 bool UdpTransport::Listen(uint16_t port)
 {
-    // Over a carrier there is no port to bind and nothing to listen on: the far end is already
-    // decided and already reachable. Listening is then only a statement that connections from it
-    // are welcome.
+    // Over a carrier there is no port to bind and nothing to listen on
     if (m_carrier != nullptr)
     {
         m_listening = true;
         PRED_LOG_INFO(Network, "Listening on a punched connection");
         return true;
     }
-    // Opened already, through the side door, for a lobby: that socket is the one to listen on,
-    // because it is the one the lobby server has seen and the one the holes were punched for.
+    // Opened already, through the side door, for a lobby
     if (m_socket == kInvalidSocket && !OpenSocket(port))
     {
         return false;
@@ -397,12 +366,10 @@ bool UdpTransport::Listen(uint16_t port)
 
 bool UdpTransport::Connect(const std::string& address, uint16_t port)
 {
-    // Over a carrier the far end is wherever the carrier goes, and there is nothing to resolve or
-    // bind. The address it is given is a stand-in so that everything downstream, which addresses
-    // peers by one, has something to hold.
+    // Over a carrier the far end is wherever the carrier goes
     if (m_carrier != nullptr)
     {
-        // A client has exactly one far end: the host.
+        // A client has exactly one far end
         m_hostAddress = CarrierAddress(0);
         Peer& peer = AddPeer(m_hostAddress, kHostPeer);
         peer.established = false;
@@ -425,9 +392,7 @@ bool UdpTransport::Connect(const std::string& address, uint16_t port)
     const std::string target = address.empty() ? "127.0.0.1" : address;
     if (inet_pton(AF_INET, target.c_str(), &m_hostAddress.sin_addr) != 1)
     {
-        // Not a dotted address, so try it as a name. People share the name of a machine on their
-        // own network, or whatever their connection is registered as, as readily as they share
-        // numbers, and refusing those outright is a failure with nothing to learn from.
+        // Not a dotted address
         addrinfo hints{};
         hints.ai_family = AF_INET;
         hints.ai_socktype = SOCK_DGRAM;
@@ -441,7 +406,7 @@ bool UdpTransport::Connect(const std::string& address, uint16_t port)
         freeaddrinfo(results);
     }
 
-    // The host end of the connection is always peer 1, whatever its address turns out to be.
+    // The host end of the connection is always peer 1
     Peer& peer = AddPeer(m_hostAddress, kHostPeer);
     peer.established = false;
     m_connecting = true;
@@ -516,11 +481,7 @@ std::vector<PeerId> UdpTransport::Peers() const
 
 std::string UdpTransport::AddressOf(PeerId peer) const
 {
-    // Over a carrier there is no address to give. The one the peers are held under is a stand-in
-    // that means nothing outside this process, and the thing that asks for these is the roster the
-    // others would use to find each other if the host went: handing them a made-up address would
-    // have them all dial it and fail, where an empty one correctly means "there is no way to reach
-    // this player except through the connection we already have".
+    // Over a carrier there is no address to give
     if (m_carrier != nullptr)
     {
         return {};
@@ -529,9 +490,7 @@ std::string UdpTransport::AddressOf(PeerId peer) const
     {
         if (entry.id == peer)
         {
-            // The address as seen from here. On one network that is the machine's own address and
-            // works for everybody; through a router it is the hole that router punched, which is
-            // open only as long as it stays open.
+            // The address as seen from here
             return DescribeAddress(entry.address);
         }
     }
@@ -605,7 +564,6 @@ void UdpTransport::SendRaw(const std::vector<uint8_t>& datagram, const sockaddr_
 {
     if (m_carrier != nullptr)
     {
-        // The address is a stand-in, and which stand-in it is says which link to send on.
         m_carrier->Send(CarrierLinkOf(address), datagram.data(), datagram.size());
         return;
     }
@@ -619,8 +577,7 @@ void UdpTransport::SendRaw(const std::vector<uint8_t>& datagram, const sockaddr_
 
 void UdpTransport::Transmit(std::vector<uint8_t> datagram, const sockaddr_in& address)
 {
-    // The simulated conditions are applied to real sockets too, so a bad connection can be
-    // reproduced on a good one. On a real link with nothing configured this is a straight send.
+    // The simulated conditions are applied to real sockets too
     if (m_conditions.latencyMs <= 0.0f && m_conditions.jitterMs <= 0.0f &&
         m_conditions.lossPercent <= 0.0f && m_conditions.duplicatePercent <= 0.0f)
     {
@@ -674,8 +631,7 @@ void UdpTransport::Send(PeerId peerId, Channel channel, const uint8_t* data, siz
     }
     if (bytes + kHeaderBytes > kMaxDatagram)
     {
-        // Fragmenting is a whole subsystem and nothing in this game needs it: the largest message
-        // is a snapshot, and a snapshot is under a hundred bytes.
+        // Fragmenting is a whole subsystem and nothing in this game needs it
         PRED_LOG_WARN(Network, "Dropping a {} byte message, over the datagram limit", bytes);
         return;
     }
@@ -693,8 +649,7 @@ void UdpTransport::Send(PeerId peerId, Channel channel, const uint8_t* data, siz
         sequence = peer->nextReliable++;
         if (peer->nextReliable == 0)
         {
-            // Zero means "nothing acknowledged yet" in the ack field, so it is never a real
-            // sequence number. After sixty-five thousand reliable messages the counter skips it.
+            // Zero means "nothing acknowledged yet" in the ack field
             peer->nextReliable = 1;
         }
     }
@@ -705,8 +660,7 @@ void UdpTransport::Send(PeerId peerId, Channel channel, const uint8_t* data, siz
 
     if (channel == Channel::Reliable)
     {
-        // Kept until the far end says it has it. This is the entire difference between the two
-        // channels: an unreliable packet is forgotten the moment it leaves.
+        // Kept until the far end says it has it
         Outgoing pending;
         pending.sequence = sequence;
         pending.datagram = datagram;
@@ -723,19 +677,12 @@ void UdpTransport::DeliverReliable(Peer& peer, uint16_t sequence, const uint8_t*
 {
     if (SequenceGreater(peer.expectedReliable, sequence))
     {
-        return; // already delivered: this is a resend of something the ack for was lost
+        return; // already delivered
     }
 
     if (sequence != peer.expectedReliable)
     {
-        // Arrived early. Hold it until the gap in front is filled, because reliable means in order
-        // as well as eventually.
-        //
-        // Only so far ahead, though. Nothing makes the sender fill the gap, and a peer that never
-        // does can post as many packets behind it as it likes: sixty thousand sequence numbers of
-        // held payload is eighty megabytes for one connection. Anything further out than this is
-        // dropped, which costs a well-behaved sender nothing because reliable packets are resent
-        // until acknowledged and this one never was.
+        // Arrived early
         if (peer.received.size() >= kMaxHeldReliable)
         {
             return;
@@ -761,7 +708,7 @@ void UdpTransport::DeliverReliable(Peer& peer, uint16_t sequence, const uint8_t*
     out.push_back(std::move(packet));
     ++peer.expectedReliable;
 
-    // Whatever was waiting behind it can go now.
+    // Whatever was waiting behind it can go now
     bool progressed = true;
     while (progressed)
     {
@@ -792,9 +739,7 @@ void UdpTransport::HandleDatagram(const uint8_t* data, size_t bytes, const socka
 {
     if (bytes < kHeaderBytes || ReadU32(data) != kMagic)
     {
-        // Not the game's. Kept for the side door -- a lobby server answering, a player probing for a
-        // way through -- up to a bound, because any open UDP port also collects scanner traffic and
-        // nothing may be asking. Never on a carrier, whose far ends are only ever the game.
+        // Not the game's
         if (m_carrier == nullptr && bytes > 0 && m_unframed.size() < 64)
         {
             char text[INET_ADDRSTRLEN] = {};
@@ -825,8 +770,6 @@ void UdpTransport::HandleDatagram(const uint8_t* data, size_t bytes, const socka
         {
             if (m_peers.size() >= kMaxPeers)
             {
-                // Full. Said once rather than once a datagram, because the thing that fills this is
-                // a flood and logging a flood is the flood's job done for it.
                 if (!m_peersFullReported)
                 {
                     m_peersFullReported = true;
@@ -839,7 +782,6 @@ void UdpTransport::HandleDatagram(const uint8_t* data, size_t bytes, const socka
             m_connected.push_back(peer->id);
             PRED_LOG_INFO(Network, "Peer {} connected from {}", peer->id, DescribeAddress(from));
         }
-        // Repeated because the accept can be lost, and a client that never hears one keeps asking.
         SendControl(PacketKind::ConnectAccept, from, peer);
         peer->sinceHeard = 0.0f;
         return;
@@ -869,8 +811,7 @@ void UdpTransport::HandleDatagram(const uint8_t* data, size_t bytes, const socka
         return;
     }
 
-    // Every packet carries the highest reliable sequence its sender has seen, so acknowledgements
-    // cost nothing: they ride along on traffic that was going anyway.
+    // Every packet carries the highest reliable sequence its sender has seen
     if (ack != 0)
     {
         peer->unacked.erase(std::remove_if(peer->unacked.begin(), peer->unacked.end(),
@@ -908,9 +849,7 @@ void UdpTransport::Receive(std::vector<NetPacket>& out)
 {
     if (m_carrier != nullptr)
     {
-        // Everything waiting, up to the same bound a socket gets. Which link a datagram arrived
-        // on becomes which stand-in address it came from, so the peer table tells the far ends
-        // apart exactly as it would tell two real addresses apart.
+        // Everything waiting, up to the same bound a socket gets
         std::vector<uint8_t> datagram;
         for (int guard = 0; guard < 256; ++guard)
         {
@@ -933,7 +872,7 @@ void UdpTransport::Receive(std::vector<NetPacket>& out)
     }
 
     std::array<uint8_t, kMaxDatagram> buffer{};
-    for (int guard = 0; guard < 256; ++guard) // a bound, so a flood cannot hold the frame open
+    for (int guard = 0; guard < 256; ++guard)
     {
         sockaddr_in from{};
 #if defined(_WIN32)
@@ -948,8 +887,6 @@ void UdpTransport::Receive(std::vector<NetPacket>& out)
         {
             if (received < 0 && !WouldBlock())
             {
-                // On Windows an unreachable destination surfaces here as an error about a datagram
-                // this socket sent earlier. It says nothing about the socket, so keep going.
             }
             return;
         }
@@ -960,13 +897,12 @@ void UdpTransport::Receive(std::vector<NetPacket>& out)
 void UdpTransport::Poll(float dt, std::vector<NetPacket>& out)
 {
     out.clear();
-    // A carrier has no socket, and a transport with neither has nothing to do.
     if (m_socket == kInvalidSocket && m_carrier == nullptr)
     {
         return;
     }
 
-    // Anything the simulated conditions were holding back.
+    // Anything the simulated conditions were holding back
     for (size_t i = 0; i < m_delayed.size();)
     {
         m_delayed[i].delay -= dt;
@@ -997,8 +933,7 @@ void UdpTransport::Poll(float dt, std::vector<NetPacket>& out)
             PRED_LOG_WARN(Network, "No answer from {}", DescribeAddress(m_hostAddress));
             m_connecting = false;
             DropPeer(kHostPeer, false);
-            // A connection that never came up still has to be reported, or the game sits waiting
-            // for a welcome that is never coming and never says so.
+            // A connection that never came up still has to be reported
             m_disconnected.push_back(kHostPeer);
         }
     }
@@ -1021,8 +956,6 @@ void UdpTransport::Poll(float dt, std::vector<NetPacket>& out)
             if (pending.sinceSent >= kResendSeconds)
             {
                 pending.sinceSent = 0.0f;
-                // Resent with the ack field as it stands now, not as it stood when the packet was
-                // first built, so a resend also carries the newest acknowledgement.
                 WriteU16(&pending.datagram[8], static_cast<uint16_t>(peer.expectedReliable - 1));
                 Transmit(pending.datagram, peer.address);
                 peer.sinceSent = 0.0f;
@@ -1031,8 +964,7 @@ void UdpTransport::Poll(float dt, std::vector<NetPacket>& out)
 
         if (peer.established && peer.sinceSent >= kKeepAliveSeconds)
         {
-            // Silence is indistinguishable from a dead connection, and it also lets a router forget
-            // the hole a client punched through it.
+            // Silence is indistinguishable from a dead connection
             SendControl(PacketKind::KeepAlive, peer.address, &peer);
         }
     }
@@ -1060,14 +992,7 @@ std::unique_ptr<Transport> CreateCarrierTransport(std::shared_ptr<DatagramCarrie
     return std::make_unique<UdpTransport>(std::move(carrier), seed);
 }
 
-// Every address on this machine another machine could reach it on.
-//
-// The host binds to every interface, so it is listening on all of these at once. What it cannot do
-// is know which one to tell a player to hand out, and "your address" turned out to be advice nobody
-// could act on: the obvious thing to look up is the public address, which is the router's and not
-// this machine's. Showing the actual list removes the guess.
-//
-// Loopback is left out on purpose. It is the one that always works and never helps.
+// Every address on this machine another machine could reach it on
 std::vector<std::string> LocalNetworkAddresses()
 {
     std::vector<std::string> found;
@@ -1077,17 +1002,7 @@ std::vector<std::string> LocalNetworkAddresses()
     }
 
 #if defined(_WIN32)
-    // Ask Windows for the adapters rather than resolving our own hostname.
-    //
-    // Resolving the hostname returns an address for every adapter the machine has, and a developer
-    // machine has several that no other machine can reach: WSL and Docker each install a virtual
-    // Ethernet adapter with an address in private space, and those look exactly like a real LAN
-    // address in a list. Telling a friend 172.21.96.1 and waiting is a bad ten minutes.
-    //
-    // The discriminator is the default gateway. A virtual switch for containers has none, because
-    // there is nowhere for it to go; the adapter plugged into the actual network has one. It is not
-    // a perfect rule — a machine on a switch with no router would be filtered out too — so if it
-    // leaves nothing at all, everything found is used instead of showing an empty list.
+    // Ask Windows for the adapters
     std::vector<std::string> gatewayed;
     ULONG size = 16 * 1024;
     std::vector<unsigned char> buffer(size);
@@ -1154,8 +1069,7 @@ std::vector<std::string> LocalNetworkAddresses()
         SocketSystem::Release();
         return found;
     }
-    // Nothing came back. Fall through to the hostname lookup below rather than reporting that this
-    // machine has no network at all.
+    // Nothing came back
 #endif
 
     char host[256] = {};
@@ -1184,10 +1098,7 @@ std::vector<std::string> LocalNetworkAddresses()
                 {
                     continue;
                 }
-                // And nothing an adapter gave itself because nothing gave it one. A machine with a
-                // Bluetooth adapter and two virtual ones has three of these, all of them 169.254,
-                // none of them reachable by anybody, and all of them printed above the one address
-                // that works. A list where most entries are wrong is a list nobody can use.
+                // Nothing an adapter gave itself
                 if (entry.rfind("169.254.", 0) == 0)
                 {
                     continue;

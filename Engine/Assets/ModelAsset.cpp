@@ -22,7 +22,6 @@ namespace pred
 {
 namespace
 {
-
 glm::vec3 ReadVec3(const nlohmann::json& node, const glm::vec3& fallback)
 {
     if (!node.is_array() || node.size() != 3)
@@ -48,7 +47,7 @@ void ReadField(const nlohmann::json& node, const char* key, T& target)
 
 glm::mat4 EulerMatrix(const glm::vec3& degrees)
 {
-    // X then Y then Z, which is the order the editor's three fields read in.
+    // X then Y then Z
     return glm::rotate(glm::mat4(1.0f), glm::radians(degrees.z), glm::vec3(0.0f, 0.0f, 1.0f)) *
            glm::rotate(glm::mat4(1.0f), glm::radians(degrees.y), glm::vec3(0.0f, 1.0f, 0.0f)) *
            glm::rotate(glm::mat4(1.0f), glm::radians(degrees.x), glm::vec3(1.0f, 0.0f, 0.0f));
@@ -63,7 +62,6 @@ glm::mat4 EulerDegreesMatrix(const glm::vec3& degrees)
 
 glm::vec3 EulerDegreesFromMatrix(const glm::mat4& matrix)
 {
-    // The matrix above is Z times Y times X, which is exactly what this takes apart.
     float z = 0.0f;
     float y = 0.0f;
     float x = 0.0f;
@@ -124,8 +122,7 @@ MeshData ModelAsset::BuildPartMesh(const ModelPart& part) const
         return Primitives::Sphere(part.size.x * 0.5f, 16, 12);
     case PartShape::Mesh:
     {
-        // An imported mesh carries its own vertices; size scales it, so a download that came in at
-        // the wrong scale can be fixed without touching the file it came from.
+        // An imported mesh carries its own vertices
         MeshData scaled = part.mesh;
         for (MeshVertex& vertex : scaled.vertices)
         {
@@ -195,9 +192,7 @@ TrackSample SampleTrack(const AnimationTrack& track, float time)
     }
     for (size_t i = 1; i < keys.size(); ++i)
     {
-        // The first key after `time`, strictly. Exactly on a key, that key is the one being left, so
-        // a key that hands a part to something else takes effect at its own moment and not a hair
-        // after it -- which is what lets the editor ask where a part is at a key and get that key.
+        // The first key after `time`, strictly
         if (time >= keys[i].time)
         {
             continue;
@@ -205,39 +200,25 @@ TrackSample SampleTrack(const AnimationTrack& track, float time)
         const AnimationKey& a = keys[i - 1];
         const AnimationKey& b = keys[i];
         take(a);
-        // A part that changes hands does so at the key, all at once. Its two keys are in different
-        // frames -- one an offset in the weapon, the other a place in a hand -- and a blend between
-        // them would be a blend between two different questions.
+        // A part that changes hands does so at the key, all at once
         if (a.holder != b.holder)
         {
             return sample;
         }
         const float span = std::max(b.time - a.time, 1e-5f);
         const float raw = std::clamp((time - a.time) / span, 0.0f, 1.0f);
-        // How the gap is crossed is a property of the key being left, not the one being arrived at:
-        // a key says how it hands over.
+        // How the gap is crossed is a property of the key being left
         const float t = a.ease == KeyEase::Step      ? 0.0f
                         : a.ease == KeyEase::Linear ? raw
                                                     : raw * raw * (3.0f - 2.0f * raw);
         sample.position = glm::mix(a.position, b.position, t);
 
-        // Rotation goes the short way round, as a rotation rather than as three numbers.
-        //
-        // Mixing Euler triples is not interpolating a rotation, it is interpolating the notation. Two
-        // turns a hundred and eighty degrees apart average to something that is neither; a part
-        // crossing the wrap from 179 to -179 degrees takes the long way round the whole circle rather
-        // than the two degrees it actually moved; and near the poles the three numbers stop being
-        // independent at all. Converting each key to a rotation and taking the shortest arc between
-        // them does none of that, and for the small turns most keys hold it agrees with the old way to
-        // within a rounding error.
         const glm::quat from = glm::quat(glm::radians(a.rotation));
         const glm::quat to = glm::quat(glm::radians(b.rotation));
         sample.rotation = glm::slerp(from, to, t);
         sample.euler = glm::degrees(glm::eulerAngles(sample.rotation));
 
-        // Visibility does not fade: a magazine is in the weapon or it is not. Mixed, the value only
-        // crosses the threshold the renderer tests against right at the far key, so a part keyed away
-        // at one moment and back at another stayed on screen for essentially the whole gap.
+        // Visibility does not fade
         sample.visible = a.visible;
         return sample;
     }
@@ -266,8 +247,7 @@ bool ModelAsset::HandAt(const AnimationClip* clip, int side, float time, glm::ve
         {
             const TrackSample sample = SampleTrack(track, time);
             offset = sample.position;
-            // The same order of turns the editor's fields and the parts use, so a hand turned by the
-            // numbers in the editor turns the way a part given the same numbers would.
+            // The same order of turns the editor's fields and the parts use
             turn = glm::quat_cast(EulerMatrix(sample.euler));
             return true;
         }
@@ -291,7 +271,7 @@ glm::mat4 ModelAsset::PartMatrixAt(const ModelPart& part, const AnimationClip* c
         *visibility = part.visible ? 1.0f : 0.0f;
     }
 
-    // Its own movement first: where its own track puts it, or where it rests.
+    // Its own movement first
     glm::mat4 own = part.LocalMatrix();
     bool ownHand = false;
     if (clip != nullptr && !clip->tracks.empty())
@@ -307,7 +287,7 @@ glm::mat4 ModelAsset::PartMatrixAt(const ModelPart& part, const AnimationClip* c
             }
             if (sample.holder != PartHolder::Weapon)
             {
-                // In a hand: wherever the hand is, and where the part sits in it.
+                // In a hand: wherever the hand is, and where the part sits in it
                 const int side = sample.holder == PartHolder::LeftHand ? 0 : 1;
                 const glm::vec3 rest = handRest != nullptr ? handRest[side] : HandRest(side);
                 own = HandFrameAt(clip, side, time, rest) * glm::translate(glm::mat4(1.0f), sample.position) *
@@ -316,18 +296,14 @@ glm::mat4 ModelAsset::PartMatrixAt(const ModelPart& part, const AnimationClip* c
             }
             else
             {
-                // In the weapon: offsets from the rest pose, so editing the model does not invalidate a
-                // clip that was authored against it.
+                // In the weapon
                 own = glm::translate(glm::mat4(1.0f), part.position + sample.position) *
                       EulerMatrix(part.rotation + sample.euler);
             }
         }
     }
 
-    // Then the part it moves with, if any: carried by however far that one has moved from where it
-    // rests. At rest that is no movement at all, which is why grouping never shifts anything. A part a
-    // hand is holding answers to the hand, not to its group. Bounded, so a loop of parts that each move
-    // with the next cannot hang the game.
+    // The part it moves with, if any
     if (!part.parent.empty() && !ownHand && depth < 8)
     {
         if (const ModelPart* parent = FindPart(part.parent); parent != nullptr && parent != &part)
@@ -335,7 +311,7 @@ glm::mat4 ModelAsset::PartMatrixAt(const ModelPart& part, const AnimationClip* c
             float parentVisible = 1.0f;
             const glm::mat4 moved = PartMatrixAt(*parent, clip, time, &parentVisible, handRest, depth + 1);
             own = moved * glm::inverse(parent->LocalMatrix()) * own;
-            // A magazine gone into a pouch takes its pieces with it.
+            // A magazine gone into a pouch takes its pieces with it
             if (visibility != nullptr)
             {
                 *visibility = std::min(*visibility, parentVisible);
@@ -347,7 +323,7 @@ glm::mat4 ModelAsset::PartMatrixAt(const ModelPart& part, const AnimationClip* c
 
 bool ModelAsset::LoadFromFile(const std::filesystem::path& file)
 {
-    // A model made for the game in Blender (the ship's hull and fittings) is read straight from its .glb, as it was made.
+    // A model made for the game in Blender is read straight from its .glb
     if (IsGltfFile(file))
     {
         GltfImportOptions options;
@@ -426,7 +402,7 @@ bool ModelAsset::LoadFromFile(const std::filesystem::path& file)
             ReadField(node, "glass", part.glass);
             ReadField(node, "parent", part.parent);
 
-            // An imported mesh is stored inline, as flat arrays, so the model stays one file.
+            // An imported mesh is stored inline, as flat arrays
             if (const auto field = node.find("mesh"); field != node.end() && field->is_object())
             {
                 const auto positions = field->find("positions");
@@ -503,17 +479,12 @@ bool ModelAsset::LoadFromFile(const std::filesystem::path& file)
                                 key.rotation = ReadVec3(*field, key.rotation);
                             }
                             ReadField(keyNode, "visible", key.visible);
-                            // Absent in anything authored before easing existed, which is every
-                            // clip currently on disk. Those were all linear, so that is what they
-                            // are read back as: a file that has never been opened in the editor
-                            // should not quietly start moving differently.
+                            // Absent in anything authored before easing existed
                             std::string ease = "linear";
                             ReadField(keyNode, "ease", ease);
                             key.ease = ease == "step"     ? KeyEase::Step
                                        : ease == "smooth" ? KeyEase::Smooth
                                                           : KeyEase::Linear;
-                            // Absent means the weapon, which is every key written before a hand
-                            // could hold anything.
                             std::string held = "weapon";
                             ReadField(keyNode, "held", held);
                             key.holder = held == "left"    ? PartHolder::LeftHand
@@ -564,9 +535,7 @@ bool ModelAsset::SaveToFile(const std::filesystem::path& file) const
         {
             node["parent"] = part.parent;
         }
-        // Any part can wear an image, not only an imported one. This used to be written inside the
-        // imported-mesh block below, so a texture put on a box or a cylinder in the editor was simply
-        // not saved, and came back as a plain grey part the next time the model was opened.
+        // Any part can wear an image
         if (!part.texture.empty())
         {
             node["texture"] = part.texture;
@@ -653,9 +622,7 @@ bool ModelAsset::SaveToFile(const std::filesystem::path& file) const
     }
     stream << JsonText(json);
     PRED_LOG_INFO(Asset, "Saved model '{}' to {}", name, file.string());
-    // The name-to-file index is now out of date by exactly this one file. Done here rather than by
-    // every caller, because "remember to rescan after you save" is a rule that gets forgotten and
-    // whose symptom is a model that exists on disk and cannot be found by name.
+    // The name-to-file index is now out of date by exactly this one file
     RescanModels();
     return true;
 }
@@ -667,26 +634,10 @@ std::filesystem::path ModelDirectory()
 
 namespace
 {
-
-// Name to file, for every model under the models folder whatever folder that is.
-//
-// The folders are for people, not for the game. A model is named by its file and found wherever it
-// sits, so moving one into a subfolder does not rewrite weapons.json, the editor's list or anybody
-// else's reference to it, and adding an asset is genuinely dropping a file in.
-//
-// Built once and thrown away when something writes a model, rather than kept live: the alternative
-// is walking the asset tree every time a weapon is drawn, and models are read far more often than
-// they are added.
 struct Index
 {
     std::map<std::string, std::filesystem::path> byName;
     bool built = false;
-    // Which folder it was built for.
-    //
-    // The index holds whole paths, so it belongs to one assets root. Anything that moves the root
-    // underneath it -- a tool pointed at a different tree, and every test that calls Paths::Init --
-    // leaves it holding paths into the old one, and the symptom is a model that exists and cannot
-    // be found, depending on what ran first.
     std::filesystem::path root;
 };
 
@@ -715,8 +666,7 @@ Index& ModelIndex()
         {
             continue;
         }
-        // Source art and textures are not models. They live under here so everything about a model
-        // is in one place, and a .json among them belongs to an exporter or a texture pack.
+        // Source art and textures are not models
         const std::filesystem::path relative = std::filesystem::relative(entry->path(), root, ec);
         if (!relative.empty())
         {
@@ -729,8 +679,7 @@ Index& ModelIndex()
 
         const std::string name = entry->path().stem().string();
         const auto [existing, added] = index.byName.emplace(name, entry->path());
-        // A .glb (made in Blender) and a .json of the same name beside it: the .json is it saved from the model editor, which
-        // is the one wanted.
+        // A .glb (made in Blender) and a .json of the same name beside it
         if (!added && existing->second.parent_path() == entry->path().parent_path() &&
             (glb || existing->second.extension() == ".glb"))
         {
@@ -742,9 +691,6 @@ Index& ModelIndex()
         }
         if (!added)
         {
-            // Said out loud rather than settled by whichever the directory walk reached first. Two
-            // models with one name is a mistake somebody made a minute ago and would otherwise
-            // spend an hour on, because the symptom is that edits to one of them do nothing.
             PRED_LOG_ERROR(Asset, "Two models are called '{}': {} and {}. Using the first.", name,
                            existing->second.string(), entry->path().string());
         }
@@ -768,11 +714,9 @@ std::filesystem::path ModelPath(const std::string& name)
 
 std::filesystem::path ModelPathFor(const std::string& name, const std::string& folder)
 {
-    // An existing model is rewritten where it already is. Moving somebody's file because they
-    // saved it is the kind of helpfulness nobody asked for.
     if (const std::filesystem::path existing = ModelPath(name); !existing.empty())
     {
-        // Never over a .glb: saved from the editor it goes beside it, as a .json that is then read instead.
+        // Never over a .glb
         if (existing.extension() == ".glb")
         {
             return std::filesystem::path(existing).replace_extension(".json");
@@ -789,7 +733,6 @@ std::filesystem::path ModelPathFor(const std::string& name, const std::string& f
     return directory / (name + ".json");
 }
 
-
 std::vector<std::string> ListModels()
 {
     std::vector<std::string> names;
@@ -797,8 +740,7 @@ std::vector<std::string> ListModels()
     {
         names.push_back(name);
     }
-    // Already in order -- a std::map is sorted by key -- but said rather than relied on, because
-    // the container is an implementation detail and this list is drawn on a screen.
+    // Already in order
     std::sort(names.begin(), names.end());
     return names;
 }

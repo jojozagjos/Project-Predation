@@ -1,9 +1,4 @@
-// Two kinds of mission on survey ground (Phase 6, new kinds). A beacon: its three parts -- mast, dish, power cell -- in the crate in the
-// shuttle, each carried up (both hands) to the site's highest ground and fitted in turn, then its dish aimed up close with its knobs to
-// the bearing on its plate and switched on. Samples: the core drill from the shuttle's bench carried to each of three outcrops, set up on
-// it and worked up close -- its motor on, its lever fed down a step at a time with a pause for the bit to cool (fed hot, it binds), its
-// core let up into its rack -- packed up and carried on; the cores put in the cold case aboard before they warm (five minutes in the
-// rack). The host works both and says how they stand with the mission.
+// Two kinds of mission on survey ground
 
 #include "Game/PredationGame.h"
 
@@ -18,11 +13,9 @@
 
 namespace pred
 {
-
 glm::vec3 PredationGame::HighGround() const
 {
-    // Out among the site's open ground -- not on or by a building, nor by the pad, nor in water -- the highest of a few dozen places,
-    // the same on every machine (from the site's seed, and its land).
+    // Out among the site's open ground
     const SitePlan& plan = m_facility.Plan();
     const glm::vec2 middle = glm::vec2(plan.origin.x, plan.origin.z) + glm::vec2(plan.size * 0.5f);
     const glm::vec2 pad{plan.landing.x, plan.landing.z};
@@ -111,7 +104,7 @@ bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
     const glm::vec3 head = foot + glm::vec3(0.0f, 1.3f, 0.0f);
     if (control < MissionSpec::kSampleSites)
     {
-        // Set up on the outcrop: out of whoever carried it's hands.
+        // Set up on the outcrop
         SpendItem(player, m_drillItem);
         ShareSound("World/crate_close", foot + glm::vec3(0.0f, 0.8f, 0.0f), 0.7f);
         MakeNoise(NoiseKind::Item, foot, 12.0f, player);
@@ -124,7 +117,7 @@ bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
     }
     else if (control == MissionRules::kDrillFeed)
     {
-        // The bit biting into the rock: heard a long way. Fed again before it cooled, it binds -- the motor stalls with a bang.
+        // The bit biting into the rock
         m_drillCoolIn = MissionSpec::kDrillCoolSeconds;
         if (worked == MissionRules::Worked::Tripped)
         {
@@ -148,7 +141,7 @@ bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
     }
     else if (control == MissionRules::kDrillPack)
     {
-        // Packed up: laid on the ground beside the outcrop, for whoever is to carry it on.
+        // Packed up: laid on the ground beside the outcrop
         const glm::vec3 beside = foot + glm::vec3(0.9f, 0.3f, 0.4f);
         const int pickup = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_drillItem, 1, beside, glm::vec3(0.0f), -1, -1);
         if (m_sessionMode == SessionMode::Host && pickup >= 0)
@@ -175,8 +168,7 @@ bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
 
 void PredationGame::UpdateSamples(float dt)
 {
-    // The drill's bit cooling a step at a time since it was last fed (bound, it comes free once cooled right down); the cores in its
-    // rack warming, out of the cold case -- except aboard the shuttle -- and warmed through, spoiled.
+    // The drill's bit cooling a step at a time since it was last fed
     if (m_missionPlan.kind != MissionPlan::Kind::Samples || !IsAuthority() || m_mission.stage != MissionState::Stage::Find)
     {
         return;

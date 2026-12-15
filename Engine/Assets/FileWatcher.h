@@ -6,10 +6,7 @@
 
 namespace pred
 {
-
-// Polling file watcher for hot reload of config, bindings, and later shaders
-// and data files. Polling is deliberate: it is portable, cheap at the scale
-// of a few dozen files, and never misses a change.
+// Polling file watcher for hot reload of config, bindings, and later shaders and data files
 class FileWatcher
 {
 public:
@@ -19,7 +16,7 @@ public:
     void Unwatch(const std::filesystem::path& file);
     void Clear();
 
-    // Checks watched files at most once per interval; invokes callbacks for changed files.
+    // Checks watched files at most once per interval
     void Poll(double nowSeconds);
     void SetInterval(double seconds) { m_interval = seconds; }
     size_t Count() const { return m_entries.size(); }

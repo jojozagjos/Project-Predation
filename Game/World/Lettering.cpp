@@ -8,14 +8,11 @@
 
 namespace pred
 {
-
 namespace Lettering
 {
-
 namespace
 {
-
-// Each glyph seven rows of five dots, the top row first, the leftmost dot the highest bit.
+// Each glyph seven rows of five dots, the top row first, the leftmost dot the highest bit
 struct Glyph
 {
     char c;
@@ -65,7 +62,7 @@ constexpr Glyph kGlyphs[] = {
     {'<', {0b00010, 0b00100, 0b01000, 0b10000, 0b01000, 0b00100, 0b00010}},
     {'>', {0b01000, 0b00100, 0b00010, 0b00001, 0b00010, 0b00100, 0b01000}},
     {'&', {0b01100, 0b10010, 0b10100, 0b01000, 0b10101, 0b10010, 0b01101}},
-    // Up and down arrows (a lift's, going), for ^ and ~.
+    // Up and down arrows (a lift's, going), for ^ and ~
     {'^', {0b00100, 0b01110, 0b10101, 0b00100, 0b00100, 0b00100, 0b00100}},
     {'~', {0b00100, 0b00100, 0b00100, 0b00100, 0b10101, 0b01110, 0b00100}},
 };
@@ -83,7 +80,7 @@ const Glyph* Find(char c)
     return nullptr;
 }
 
-// Five dots and one between letters.
+// Five dots and one between letters
 constexpr int kAdvance = 6;
 
 } // namespace
@@ -98,7 +95,7 @@ MeshData Mesh(const std::string& text, float height)
 {
     MeshData mesh;
     const float dot = height / 7.0f;
-    // Read by somebody in front of it, facing its +z: their right is its -x, so the letters go that way from its left edge.
+    // Read by somebody in front of it, facing its +z
     const float left = Width(text, height) * 0.5f;
     const glm::vec3 normal{0.0f, 0.0f, -1.0f};
     for (size_t i = 0; i < text.size(); ++i)
@@ -113,7 +110,7 @@ MeshData Mesh(const std::string& text, float height)
         {
             const uint8_t bits = glyph->rows[static_cast<size_t>(row)];
             const float top = height * 0.5f - static_cast<float>(row) * dot;
-            // Each run of dots along the row one piece.
+            // Each run of dots along the row one piece
             for (int col = 0; col < 5;)
             {
                 if ((bits & (1u << (4 - col))) == 0)
@@ -129,7 +126,7 @@ MeshData Mesh(const std::string& text, float height)
                 const float x0 = start - static_cast<float>(col) * dot;
                 const float x1 = start - static_cast<float>(end) * dot;
                 const auto base = static_cast<uint32_t>(mesh.vertices.size());
-                // Wound to face -z (as Primitives' quads are: the normal is the cross of the first two edges).
+                // Wound to face -z
                 mesh.vertices.push_back(MeshVertex{{x0, top - dot, 0.0f}, normal, {0.0f, 0.0f}});
                 mesh.vertices.push_back(MeshVertex{{x1, top - dot, 0.0f}, normal, {1.0f, 0.0f}});
                 mesh.vertices.push_back(MeshVertex{{x1, top, 0.0f}, normal, {1.0f, 1.0f}});

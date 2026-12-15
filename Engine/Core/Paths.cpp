@@ -11,7 +11,6 @@ namespace pred
 {
 namespace
 {
-
 struct PathState
 {
     std::filesystem::path executableDir;
@@ -56,12 +55,12 @@ bool LooksLikeAssetsRoot(const std::filesystem::path& candidate)
 
 std::filesystem::path DiscoverAssetsRoot(const std::filesystem::path& executableDir)
 {
-    // Packaged layout: Assets next to the executable.
+    // Packaged layout
     if (LooksLikeAssetsRoot(executableDir / "Assets"))
     {
         return executableDir / "Assets";
     }
-    // Development layout: walk up from the build directory to the repository root.
+    // Development layout
     std::filesystem::path dir = executableDir;
     for (int i = 0; i < 8 && !dir.empty(); ++i)
     {
@@ -113,10 +112,6 @@ void Paths::Init(const char* argv0, const std::filesystem::path& assetsOverride)
 
     std::error_code ec;
 #ifdef _WIN32
-    // The folder used to be named after ACRD, the organisation's old name. The first run under the
-    // new name copies everything across -- settings, key bindings, window layout, screenshots, logs
-    // -- so nobody loses their settings to a rename. Copied, not moved: the old folder stays until
-    // whoever owns it deletes it, and a copy that fails half way loses nothing.
     if (const char* appData = std::getenv("APPDATA"); appData != nullptr && *appData != '\0')
     {
         const std::filesystem::path old = std::filesystem::path(appData) / "ACRD" / "ProjectPredation";

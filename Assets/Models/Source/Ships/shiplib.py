@@ -1,26 +1,4 @@
-"""Helpers for building the ships' models in Blender from a script.
-
-Everything is given in the GAME's frame -- x to starboard (port is -x), y up, the bow towards -z, metres -- and turned into
-Blender's (z up) here, so the numbers in the build scripts are the same numbers as in Game/World/ShipMap.cpp. The glTF
-exporter turns Blender's frame back into the game's.
-
-Conventions the game reads (Game/World/ShipMap.cpp, Engine/Assets/GltfImport.cpp):
-  * An EMPTY is a socket: where something goes (a screen on a console, a seat). Its name is the socket's name.
-  * An EMPTY with a size (boxpart) is a box instead: solid where it is if named "solid_...", or a place the game asks for by
-    name and that moves with the model (a seat, a console), never drawn ("hidden").
-  * An object named "solid_..." is never drawn: only something to walk into, as the box round it.
-  * An object named "fx_..." is drawn and never solid: glass, glow, lamps. "fx_engine_glow..." is what a burn lights.
-  * A material's custom properties lay a surface set on it: surface, surface_scale, surface_keep, surface_wear,
-    surface_on_thing, glass. Its emission is its glow.
-  * The hull's paint: materials named paint_primary / paint_secondary / paint_accent are coloured by the campaign's look.
-  * An object of one material is called what it is named, so the game can ask for it (fx_windscreen, fx_console_screen).
-  * Objects named "ramp_..." or "innerdoor_..." (the shuttle's back door and airlock door) are kept apart from the rest, to move.
-  * On the hull, an object whose name starts "driveN_" shows only at drive tier N or more, "driveltN_" only under it,
-    "sensorsN_" at sensor tier N or more, "stage_" only on the ship cinematics fly (its rooms filled in).
-  * On a hull or in its rooms, "slotN_key_..." shows only with the module of that key in slot N ("empty": with none) -- fittings.py.
-
-Run with:  blender --background --factory-startup --python <script> -- <out.glb> <out.blend>
-"""
+"""Helpers for building the ships' models in Blender from a script"""
 
 import math
 import re
@@ -30,21 +8,17 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-# The game's frame to Blender's: (x, y, z) -> (x, -z, y).
+# The game's frame to Blender's
 G2B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
-
 
 def b(p):
     """A point in the game's frame, in Blender's."""
     return Vector((p[0], -p[2], p[1]))
 
-
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
-
 _materials = {}
-
 
 def mat(name, colour, rough=0.6, metal=0.0, glow=None, glow_strength=1.0, **extras):
     """A material once by name: its colour, roughness, metalness, glow, and the game's own properties (extras)."""
@@ -66,14 +40,12 @@ def mat(name, colour, rough=0.6, metal=0.0, glow=None, glow_strength=1.0, **extr
     _materials[name] = m
     return m
 
-
 def _object(name, mesh_data, material, collection=None):
     obj = bpy.data.objects.new(name, mesh_data)
     (collection or bpy.context.scene.collection).objects.link(obj)
     if material is not None:
         obj.data.materials.append(material)
     return obj
-
 
 def _bevel(obj, width, segments=1, angle=40.0):
     if width <= 0.0:
@@ -84,7 +56,6 @@ def _bevel(obj, width, segments=1, angle=40.0):
     mod.limit_method = "ANGLE"
     mod.angle_limit = math.radians(angle)
     mod.harden_normals = False
-
 
 def box(name, lo, hi, material, bevel=0.0, segments=1):
     """A box between two corners in the game's frame."""
@@ -104,13 +75,11 @@ def box(name, lo, hi, material, bevel=0.0, segments=1):
     _bevel(obj, min(bevel, max_bevel), segments)
     return obj
 
-
 def turned_box(name, centre, size, yaw, material, bevel=0.0, pitch=0.0, roll=0.0):
     """A box of a size about its middle, turned yaw degrees about up (0 its front to -z), then pitched about its own x."""
     obj = box(name, (-size[0] / 2, -size[1] / 2, -size[2] / 2), (size[0] / 2, size[1] / 2, size[2] / 2), material, bevel)
     place(obj, centre, yaw, pitch, roll)
     return obj
-
 
 def game_matrix(at, yaw=0.0, pitch=0.0, roll=0.0):
     """A place and turn in the game's frame: yaw about up as the game has it (TurnFromDegrees: positive to the right, 0 facing
@@ -118,14 +87,12 @@ def game_matrix(at, yaw=0.0, pitch=0.0, roll=0.0):
     rot = Matrix.Rotation(math.radians(-yaw), 4, "Y") @ Matrix.Rotation(math.radians(pitch), 4, "X") @ Matrix.Rotation(math.radians(roll), 4, "Z")
     return Matrix.Translation(Vector(at)) @ rot
 
-
 def place(obj, at, yaw=0.0, pitch=0.0, roll=0.0):
     """Moves an object built about the game's origin to a place and turn in the game's frame."""
     m = G2B @ game_matrix(at, yaw, pitch, roll) @ G2B.inverted()
     obj.data.transform(m)
     obj.data.update()
     return obj
-
 
 def cyl(name, centre, radius, length, axis, material, segments=16, bevel=0.0, cap=True, smooth=True, radius2=None, wall=0.0):
     """A cylinder (or a cone, radius2) along one of the game's axes ('x', 'y' or 'z') about its middle. Open (cap=False), give it
@@ -137,7 +104,7 @@ def cyl(name, centre, radius, length, axis, material, segments=16, bevel=0.0, ca
     bm.to_mesh(me)
     bm.free()
     obj = _object(name, me, material)
-    # Blender's cone runs along its z, which is the game's y.
+    # Blender's cone runs along its z
     turn = {"y": Matrix.Identity(4), "x": Matrix.Rotation(math.radians(90), 4, "Y"), "z": Matrix.Rotation(math.radians(90), 4, "X")}[axis]
     obj.data.transform(Matrix.Translation(b(centre)) @ turn)
     if smooth:
@@ -151,7 +118,6 @@ def cyl(name, centre, radius, length, axis, material, segments=16, bevel=0.0, ca
         sol.use_even_offset = True
     return obj
 
-
 def bell(name, throat, length, r_throat, r_exit, material, back, glow_name=None, glow=None, segments=20):
     """An engine's bell opening aft (+z) from its throat (x, y, z): a walled cone, its throat closed by a dark plate, and the burn's
     glow (glow_name: fx_engine_glow..., lit by the game) just in front of that plate."""
@@ -161,12 +127,10 @@ def bell(name, throat, length, r_throat, r_exit, material, back, glow_name=None,
     if glow_name:
         cyl(glow_name, (x, y, z + 0.075), r_throat * 0.88, 0.02, "z", glow, segments=segments)
 
-
 def octagon(half, low, high, cut):
     """A section across something long, (x, y): eight points round, its corners cut by `cut`."""
     return [(-half + cut, low), (-half, low + cut), (-half, high - cut), (-half + cut, high),
             (half - cut, high), (half, high - cut), (half, low + cut), (half - cut, low)]
-
 
 def thruster(name, at, half, length, body, band, nozzle, back, glow_name, glow, segments=20):
     """A thruster pod (the ship's and the shuttle's the same make): an eight-sided body from its nose to its aft face at z, its
@@ -180,7 +144,6 @@ def thruster(name, at, half, length, body, band, nozzle, back, glow_name, glow, 
                           (zb + 0.05 * half, [(x + px, y + py) for px, py in octagon(half * 1.03, -half * 1.03, half * 1.03, half * 0.39)])],
          band, closed=True)
     bell(name + "_bell", (x, y, z - 0.02), half * 1.1, half * 0.62, half * 0.84, nozzle, back, glow_name, glow, segments)
-
 
 def cirra_mark(name, at, height, yaw, letters, bar):
     """The CIRRA mark painted flat (as KestrelStation's DrawLogo draws it on its signs: five squared letters, an orange bar low in
@@ -202,7 +165,7 @@ def cirra_mark(name, at, height, yaw, letters, bar):
         for cx_, cy_ in ((x0 + rr, y0 + rr), (x1 - rr, y0 + rr), (x0 + rr, y1 - rr), (x1 - rr, y1 - rr)):
             disc(cx_, cy_, rr)
 
-    cx, top, bottom = -total / 2, 0.0, 1.0  # (as on the canvas: y down)
+    cx, top, bottom = -total / 2, 0.0, 1.0  # As on the canvas
     rounded(cx, top, cx + t * 1.6, bottom)
     rect(cx + t, top, cx + w, top + t)
     rect(cx + t, bottom - t, cx + w, bottom)
@@ -233,7 +196,7 @@ def cirra_mark(name, at, height, yaw, letters, bar):
         me = bpy.data.meshes.new(name + suffix)
         bm = bmesh.new()
         for poly in polys:
-            # Into the mark's own plane (Blender's xy, facing +z): across, and up from its middle; wound to face +z.
+            # Into the mark's own plane (Blender's xy, facing +z)
             pts = [(px * height, (0.5 - py) * height) for px, py in poly]
             area = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
             if area < 0:
@@ -246,7 +209,6 @@ def cirra_mark(name, at, height, yaw, letters, bar):
         place(obj, at, yaw + 180.0)
         made.append(obj)
     return made
-
 
 def loft(name, sections, material, closed=True, cap_start=False, cap_end=False, bevel=0.0):
     """A skin through outlines across the ship: [(z, [(x, y), ...]), ...], each the same number of points, in order round."""
@@ -272,7 +234,6 @@ def loft(name, sections, material, closed=True, cap_start=False, cap_end=False, 
     _bevel(obj, bevel)
     return obj
 
-
 def plate(name, corners, thick, material, bevel=0.0):
     """A plate of a thickness from four corners in the game's frame (in order round), thickened along its normal outward."""
     me = bpy.data.meshes.new(name)
@@ -291,7 +252,6 @@ def plate(name, corners, thick, material, bevel=0.0):
     _bevel(obj, bevel)
     return obj
 
-
 def text(name, words, at, yaw, height, material, depth=0.01, align="CENTER"):
     """Lettering standing upright, its face towards yaw (0: facing -z), its baseline's middle at `at`."""
     curve = bpy.data.curves.new(name, "FONT")
@@ -308,11 +268,10 @@ def text(name, words, at, yaw, height, material, depth=0.01, align="CENTER"):
         o.select_set(o == obj)
     bpy.ops.object.convert(target="MESH")
     obj = bpy.context.view_layer.objects.active
-    # Lettering lies in Blender's xy plane facing +z; stood up to face the game's +z, then turned to yaw (+180, so 0 faces -z).
+    # Lettering lies in Blender's xy plane facing +z
     obj.data.transform(Matrix.Rotation(math.radians(90), 4, "X"))
     place(obj, at, yaw + 180.0)
     return obj
-
 
 def socket(name, at, yaw=0.0, pitch=0.0, roll=0.0):
     """An empty where something goes: at a place, turned (yaw about up, 0 its front -z; then pitch about its x)."""
@@ -322,7 +281,6 @@ def socket(name, at, yaw=0.0, pitch=0.0, roll=0.0):
     bpy.context.scene.collection.objects.link(e)
     e.matrix_world = G2B @ game_matrix(at, yaw, pitch, roll) @ G2B.inverted()
     return e
-
 
 def boxpart(name, centre, size, yaw=0.0, pitch=0.0, roll=0.0, hidden=False):
     """A box the game makes a part of (GltfImport): its middle, its size in the game's frame, turned as socket() turns."""
@@ -334,7 +292,6 @@ def boxpart(name, centre, size, yaw=0.0, pitch=0.0, roll=0.0, hidden=False):
     if hidden:
         e["hidden"] = 1
     return e
-
 
 def boxpart_axes(name, centre, size, x_axis, y_axis, hidden=False):
     """A box part as boxpart() makes, turned any way: its own x along x_axis and its y along y_axis (made square to x), in the
@@ -356,7 +313,6 @@ def boxpart_axes(name, centre, size, x_axis, y_axis, hidden=False):
         e["hidden"] = 1
     return e
 
-
 def mirror_x(obj, name=None):
     """A copy of an object mirrored across the ship's middle (port to starboard)."""
     copy = obj.copy()
@@ -366,7 +322,6 @@ def mirror_x(obj, name=None):
     copy.data.transform(Matrix.Scale(-1, 4, Vector((1, 0, 0))))
     copy.data.flip_normals()
     return copy
-
 
 def finish(glb_path, blend_path, join=True):
     """Modifiers applied, the drawn objects joined by material and by what the game reads in their names, then saved and exported."""
@@ -406,7 +361,6 @@ def finish(glb_path, blend_path, join=True):
     bpy.ops.export_scene.gltf(filepath=glb_path, export_format="GLB", export_extras=True, export_yup=True, export_apply=True,
                               export_lights=False, export_cameras=False)
     return tris
-
 
 def args():
     argv = sys.argv

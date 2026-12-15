@@ -25,12 +25,11 @@ namespace pred
 {
 namespace
 {
-
 constexpr float kTurnRate = 5.0f;
 
 glm::quat YawRotation(float yaw)
 {
-    // Forward is -Z at yaw zero and yaw increases turning right, so the turn about +Y is negative.
+    // Forward is -Z at yaw zero and yaw increases turning right
     return glm::angleAxis(-yaw, glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
@@ -72,11 +71,7 @@ glm::mat4 Unscaled(const glm::mat4& m)
     return out;
 }
 
-// Skins by seed. Building one is the most expensive thing a creature does -- tens of milliseconds -- and
-// the same seed always builds the same skin, so a creature made again, on this machine or in the next
-// game, takes the one already made. A handful are kept; beyond that the oldest go. Made ahead on another thread when
-// it is known what is coming (Creature::MakeSkinAhead): asked for while that is still making it, it waits for that one
-// rather than making a second.
+// Skins by seed
 std::shared_ptr<const CreatureSkin> SkinFor(const CreatureAnatomy& anatomy)
 {
     using Made = std::shared_future<std::shared_ptr<const CreatureSkin>>;
@@ -115,7 +110,7 @@ std::shared_ptr<const CreatureSkin> SkinFor(const CreatureAnatomy& anatomy)
     return skin;
 }
 
-// How much a round counts for, by what it hit.
+// How much a round counts for, by what it hit
 float ScaleFor(BoneKind kind)
 {
     switch (kind)
@@ -144,8 +139,7 @@ float ScaleFor(BoneKind kind)
 
 CreatureTraits Creature::WithBody(CreatureTraits traits, const CreatureCapabilities& caps)
 {
-    // The temperament is the seed's; everything physical is the body's. A heavy thing does not run as
-    // fast as a light one because it has decided not to.
+    // The temperament is the seed's
     traits.runSpeed = caps.runSpeed;
     traits.walkSpeed = caps.walkSpeed;
     traits.sight = caps.sight;
@@ -177,8 +171,6 @@ Creature::Creature(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, con
 
     m_anchor = m_position;
 
-    // What the players bump into: the torso, and no further. Legs and the head stand out of it, and
-    // rounds find those through their own capsules.
     m_bodyHalfExtents = {std::max(m_anatomy.width * 0.38f, 0.12f), std::max(m_anatomy.depth * 0.42f, 0.12f),
                          std::max(m_anatomy.length * 0.42f, 0.2f)};
     m_bodyCentre = {0.0f, m_anatomy.hipHeight + m_anatomy.depth * 0.5f + m_anatomy.hunch * 0.5f, 0.0f};
@@ -244,7 +236,6 @@ RayHit Creature::SolidRay(const glm::vec3& from, const glm::vec3& direction, flo
     {
         return hit;
     }
-    // Anything else along it short of that -- passing through creatures, people and what lies loose -- that is a door.
     glm::vec3 start = from;
     float left = hit ? hit.distance : reach;
     float gone = 0.0f;
@@ -271,7 +262,7 @@ RayHit Creature::SolidRay(const glm::vec3& from, const glm::vec3& direction, flo
 
 float Creature::SurfaceYaw() const
 {
-    // Up a wall it faces up it; otherwise the way it is heading, laid onto whatever it is on.
+    // Up a wall it faces up it
     const glm::vec3 forward = m_cling == Cling::Wall ? m_wallHeading : Forward();
     const glm::vec3 local = glm::inverse(m_surface) * forward;
     if (glm::length(glm::vec2(local.x, local.z)) > 1e-3f)
@@ -288,7 +279,7 @@ glm::quat Creature::Orientation() const
 
 void Creature::SetShownCling(Cling cling, float wallYaw)
 {
-    // Onto a wall from the floor it starts up it; from the ceiling, down it.
+    // Onto a wall from the floor it starts up it
     if (cling == Cling::Wall && m_cling != Cling::Wall)
     {
         m_wallHeading = m_cling == Cling::Ceiling ? glm::vec3(0.0f, -1.0f, 0.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
@@ -325,8 +316,6 @@ bool Creature::LevelFloorAt(const glm::vec3& at, const glm::vec3& across) const
 
 bool Creature::FindWall()
 {
-    // Round it at the height of its body, the nearest wall with floor at its foot, a ceiling it can
-    // hang from over it, and wall all the way up to that ceiling.
     const glm::vec3 from = m_position + glm::vec3(0.0f, 0.7f, 0.0f);
     float nearest = 1.0e9f;
     bool found = false;
@@ -334,7 +323,7 @@ bool Creature::FindWall()
     {
         const float angle = static_cast<float>(i) * (glm::two_pi<float>() / 16.0f);
         const glm::vec3 direction{std::cos(angle), 0.0f, std::sin(angle)};
-        // (Out to seven metres: wanting the ceiling from the middle of a big room, with no wall within three, it stood there wanting it.)
+        // Out to seven metres
         const RayHit hit = m_physics.RayCastStatic(from, direction, 7.0f);
         if (!hit || std::abs(hit.normal.y) > 0.3f || hit.distance >= nearest)
         {
@@ -354,14 +343,14 @@ bool Creature::FindWall()
         {
             continue;
         }
-        // Not beside a flight of stairs.
+        // Not beside a flight of stairs
         if (!LevelFloorAt(onMesh, glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), normal))))
         {
             continue;
         }
         if (!m_physics.RayCastStatic(onMesh + glm::vec3(0.0f, top - 0.35f, 0.0f), -normal, depth + 0.5f))
         {
-            continue; // no wall up by the ceiling: it would climb into thin air
+            continue; // no wall up by the ceiling
         }
         nearest = hit.distance;
         found = true;
@@ -399,7 +388,7 @@ bool Creature::DescendNearestWall()
         m_physics.RayCastStatic(m_anchor + glm::vec3(0.0f, 0.3f, 0.0f), glm::normalize(foot - m_anchor + glm::vec3(0.0f, 1e-4f, 0.0f)),
                                 glm::distance(foot, m_anchor)))
     {
-        return false; // on stairs, or on the far side of something from under it
+        return false;
     }
     m_cling = Cling::Wall;
     m_wallSince = m_time;
@@ -421,8 +410,7 @@ void Creature::StartDrop(const glm::vec3& onto)
     glm::vec3 landing = m_anchor;
     if (m_nav != nullptr)
     {
-        // Onto them, or as near as the floor allows: beside them, not on top of them, and no further
-        // than a fall can carry it.
+        // Onto them, or as near as the floor allows
         glm::vec3 target{onto.x, m_anchor.y, onto.z};
         glm::vec3 back{m_anchor.x - onto.x, 0.0f, m_anchor.z - onto.z};
         if (glm::length(back) > 0.7f)
@@ -466,11 +454,10 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
             StartDrop(intent.dropAt);
             return;
         }
-        // Across the wall as well as up it: on a slant towards wherever it is going, as far along as the
-        // wall goes, up to the ceiling -- or, wanting the floor, down it head first.
+        // Across the wall as well as up it
         const glm::vec3 across = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), m_wallNormal));
         const float highest = std::max(m_wallTop - 0.25f, 0.3f);
-        // Too long on one wall is stuck on it: down, and not straight back up another.
+        // Too long on one wall is stuck on it
         if (m_time - m_wallSince > 12.0f && m_noClimbUntil < m_time)
         {
             m_noClimbUntil = m_time + 10.0f;
@@ -483,16 +470,13 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
         }
         const float wantHeight = down ? 0.0f : highest;
         const glm::vec2 now{m_wallAlong, m_climbT * highest};
-        // Sideways only where there is still wall under its feet a little further along, and floor under
-        // that to come down to. Where there is not, it goes straight up or down instead.
         if (std::abs(wantAlong - now.x) > 0.05f)
         {
             const float sign = wantAlong > now.x ? 1.0f : -1.0f;
             const float further = now.x + sign * 0.3f;
             const glm::vec3 probe = m_wallFoot + across * further + glm::vec3(0.0f, now.y + 0.3f, 0.0f);
             const RayHit still = m_physics.RayCastStatic(probe, -m_wallNormal, m_wallDepth + 0.4f);
-            // Nothing standing across the way along the wall: the corner of a room, a wall meeting this one.
-            // Slid on into it, it went through it and out of the building.
+            // Nothing standing across the way along the wall
             const glm::vec3 offWall = m_wallFoot - m_wallNormal * (m_wallDepth - 0.3f) + across * now.x + glm::vec3(0.0f, now.y + 0.3f, 0.0f);
             const RayHit blocked = m_physics.RayCastStatic(offWall, across * sign, 0.3f + m_anatomy.length * 0.5f);
             glm::vec3 floor;
@@ -504,8 +488,7 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
                 wantAlong = now.x;
             }
         }
-        // Up only while there is wall above to climb: a doorway's opening, the edge of a landing, the top of
-        // a wall that stops short -- it comes back down rather than hang at the top of nothing.
+        // Up only while there is wall above to climb
         if (!down)
         {
             const glm::vec3 above = m_wallFoot + across * now.x + glm::vec3(0.0f, now.y + 0.7f, 0.0f);
@@ -539,7 +522,7 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
         m_speed = glm::length(went) / std::max(dt, 1e-4f);
         if (down && next.y <= 0.01f)
         {
-            // Down: off the wall and onto its feet.
+            // Down: off the wall and onto its feet
             m_cling = Cling::Floor;
             m_position = m_anchor;
             m_surfaceUp = glm::vec3(0.0f, 1.0f, 0.0f);
@@ -550,15 +533,14 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
             break;
         }
         (void)wantHeight;
-        // At the top, and either where it meant to be along the wall or unable to get any further along it.
         const bool alongDone = std::abs(next.x - wantAlong) < 0.05f || std::abs(went.x) < 1e-4f;
         if (!down && next.y >= highest - 0.01f && alongDone)
         {
-            // Over onto the ceiling, just out from the wall, heading away from it -- where there is one.
+            // Over onto the ceiling, just out from the wall, heading away from it
             const float roof = CeilingAbove(m_anchor);
             if (roof < 2.0f || roof > 5.2f)
             {
-                // Nothing to go over onto: back down, and not straight up again.
+                // Nothing to go over onto
                 m_wallBack = true;
                 m_noClimbUntil = m_time + 10.0f;
                 break;
@@ -584,15 +566,13 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
         }
         if (!intent.climb)
         {
-            // Wanting the floor with nobody to fall on, it comes down the nearest wall rather than
-            // letting go -- over the edge of the ceiling and down it, the way it went up.
             if (!DescendNearestWall())
             {
                 StartDrop(m_anchor);
             }
             return;
         }
-        // Across the ceiling over the floor it would walk: the route is the floor's, with no jumps in it.
+        // Across the ceiling over the floor it would walk
         glm::vec3 heading{0.0f};
         float wanted = 0.0f;
         if (intent.move && m_nav != nullptr)
@@ -640,9 +620,6 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
             glm::vec3 moved;
             if (m_nav->MoveAlongSurface(m_anchor, m_anchor + heading * m_speed * dt, moved))
             {
-                // Only as far as there is a ceiling to hang from. Where it ends -- a doorway out, the open sky
-                // -- it goes down a wall to the floor first, and on from there on its feet. Letting go there
-                // turned it over in the air in a moment, and back on its feet it went up again to do the same.
                 const float above = CeilingAbove(moved);
                 if (above < 2.0f || above > 5.2f)
                 {
@@ -674,7 +651,6 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
 
     case Cling::Dropping:
     {
-        // Falling, faster as it goes, turning over on the way down to land on its feet.
         m_surfaceUp = glm::vec3(0.0f, 1.0f, 0.0f);
         m_climbT = std::min(m_climbT + dt / std::max(m_dropDuration, 0.1f), 1.0f);
         const float t = m_climbT;
@@ -709,27 +685,22 @@ void Creature::BuildVisual(MeshLibrary& meshes)
     m_skin = SkinFor(m_anatomy);
     const CreatureSkin& skin = *m_skin;
 
-    // The skin: one mesh, painted per vertex, rewritten every frame as the skeleton bends it. White and
-    // a little glossy as a material, because the colour is all in the vertices.
     const std::string prefix = "creature_" + std::to_string(m_anatomy.seed) + "_" + std::to_string(reinterpret_cast<uintptr_t>(this));
     m_skinMesh = meshes.CreateDynamic(skin.mesh, prefix + "_skin");
     Material flesh = Material::Diffuse(glm::vec3(1.0f), m_anatomy.roughness);
-    flesh.weathering = 0.0f; // (Material::weathering: it would be white the moment it came out under the sky)
+    flesh.weathering = 0.0f; // Material::weathering
     m_skinEntity = m_scene.CreateMeshEntity(prefix + "_skin", Transform{}, m_skinMesh, flesh);
     if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_skinEntity))
     {
         renderer->castsShadow = true;
-        // A sun shadow and not a sky one (MeshRenderer::blocksSky): the snow and the wet under it are not kept off by it.
+        // A sun shadow and not a sky one (MeshRenderer::blocksSky)
         renderer->blocksSky = false;
     }
 
-    // The pinpricks deep in its sockets, which go out when it goes down. Faint: enough to find it by in a
-    // dark room, not enough to light the room.
+    // The pinpricks deep in its sockets, which go out when it goes down
     if (!skin.glints.empty())
     {
-        // Each the glow of its eye: a lens domed over the front of the dark ball, nearly the whole of it -- its iris lit all over,
-        // streaked and hottest round the pupil, the pupil a dark slit down its middle (EyeGlowLevel; you, 2026-11-23: more of it
-        // glowing).
+        // Each the glow of its eye
         MeshData glints;
         for (size_t e = 0; e < skin.glints.size(); ++e)
         {
@@ -746,7 +717,6 @@ void Creature::BuildVisual(MeshLibrary& meshes)
                 const auto level = static_cast<uint32_t>(EyeGlowLevel(p.x, p.y) * 255.0f + 0.5f);
                 vertex.color = level | (level << 8) | (level << 16) | (255u << 24);
             }
-            // (Its middle back in the ball, so the dome stands just proud of the ball's front.)
             const glm::vec3 middle = skin.glints[e] - facing * (ball * 0.42f);
             const glm::mat4 place = glm::translate(glm::mat4(1.0f), middle) * glm::mat4(glm::mat3(right * size, up * size, facing * (size * 0.55f)));
             glints.Append(eye, place);
@@ -765,7 +735,7 @@ void Creature::BuildVisual(MeshLibrary& meshes)
 
     m_rig.Init(m_anatomy, skin, m_position, m_yaw);
 
-    // A capsule round every bone with any thickness to it, which is what rounds find.
+    // A capsule round every bone with any thickness to it
     for (size_t b = 0; b < skin.bones.size(); ++b)
     {
         const SkinBone& bone = skin.bones[b];
@@ -835,7 +805,6 @@ void Creature::TakeDamage(float amount, int byPlayer, const glm::vec3& from, flo
 {
     if (!Alive())
     {
-        // Rounds into a body push it about, even so.
         const int bone = BoneOf(hit);
         if (bone >= 0 && m_ragdoll.Active())
         {
@@ -850,12 +819,11 @@ void Creature::TakeDamage(float amount, int byPlayer, const glm::vec3& from, flo
     {
         amount *= ScaleFor(m_skin->bones[static_cast<size_t>(bone)].kind);
     }
-    // Plates stop part of every round.
+    // Plates stop part of every round
     amount *= 1.0f - m_caps.armour;
     m_health = std::max(m_health - amount, 0.0f);
     m_brain.OnDamaged(amount, byPlayer, from, time, m_maxHealth);
 
-    // It flinches away from the hit, and remembers the push for which way it falls.
     const glm::vec3 at = bone >= 0 ? glm::vec3(BoneWorld(bone)[3]) : m_position + glm::vec3(0.0f, m_bodyCentre.y, 0.0f);
     glm::vec3 direction = at - from;
     direction = glm::length(direction) > 1e-3f ? glm::normalize(direction) : Forward();
@@ -865,8 +833,7 @@ void Creature::TakeDamage(float amount, int byPlayer, const glm::vec3& from, flo
 
     if (!Alive())
     {
-        // Dead for real. The mind stops with it -- nothing after this perceives or decides -- which
-        // is what makes lying still as a trick a different thing from this.
+        // Dead for real
         m_brain.OnDied(time);
         m_speed = 0.0f;
         m_windup = 0.0f;
@@ -899,8 +866,7 @@ void Creature::Receive(const glm::vec3& position, float yaw, float speed, float 
     m_received = {position, yaw, speed, windup, alive, down, crouch};
     m_receivedAge = 0.0f;
     m_hasReceived = true;
-    // Health follows the host's, for anything that shows it. Not when it has died: dying is left to
-    // SetShownState, which only notices a death while the body is still alive to have one.
+    // Health follows the host's, for anything that shows it
     if (alive)
     {
         m_health = std::max(healthFraction * m_maxHealth, 0.01f);
@@ -914,17 +880,11 @@ void Creature::FollowReceived(float dt)
         return;
     }
     m_receivedAge += dt;
-    // Guessed forward by what it was doing, for no longer than a few packets: past that a guess is
-    // worse than waiting to be told.
-    // Not up a wall or falling, where its heading is not the way it is going.
     const bool guessable = m_cling == Cling::Floor || m_cling == Cling::Ceiling;
     const float lead = m_received.alive && guessable ? std::min(m_receivedAge, 0.1f) : 0.0f;
     const glm::vec3 heading{std::sin(m_received.yaw), 0.0f, -std::cos(m_received.yaw)};
     const glm::vec3 goal = m_received.position + heading * (m_received.speed * lead);
 
-    // Eased rather than set, or thirty updates a second would draw as thirty small jumps. Too far
-    // off to ease -- the first packet, or a creature that has been somewhere else entirely -- it is
-    // simply put there.
     const float blend = 1.0f - std::exp(-15.0f * dt);
     glm::vec3 position = goal;
     float yaw = m_received.yaw;
@@ -933,8 +893,7 @@ void Creature::FollowReceived(float dt)
         position = m_position + (goal - m_position) * blend;
         yaw = m_yaw + std::remainder(m_received.yaw - m_yaw, glm::two_pi<float>()) * blend;
     }
-    // On a wall, the way it is going across it is the way it faces -- up, down, along or on a slant --
-    // which nothing sends: it is read off how it moves.
+    // On a wall, the way it is going across it is the way it faces
     if (m_cling == Cling::Wall)
     {
         glm::vec3 moved = position - m_position;
@@ -961,10 +920,7 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     senses.time = time;
     senses.position = m_cling == Cling::Floor ? m_position : m_anchor;
     senses.onCeiling = m_cling != Cling::Floor;
-    // Its eyes, but never on the far side of a wall. On something long the eyes are a good way out in front
-    // of the body, and facing a wall close up they were through it -- seeing the next room, and whoever
-    // was in it, as if the wall were not there. Pulled back to this side of whatever is between its chest
-    // and its head.
+    // Its eyes, but never on the far side of a wall
     {
         const glm::vec3 eye = Eye();
         const glm::vec3 chest = m_position + Orientation() * glm::vec3(0.0f, m_caps.eye.y * 0.8f, 0.0f);
@@ -973,7 +929,7 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
         senses.eye = eye;
         if (length > 0.05f)
         {
-            // (A door as much as a wall: its head through a door, it saw through the door.)
+            // A door as much as a wall
             if (const RayHit wall = SolidRay(chest, reach / length, length))
             {
                 senses.eye = chest + reach / length * std::max(wall.distance - 0.1f, 0.0f);
@@ -988,11 +944,10 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     senses.routeReached = m_routeReached;
     senses.selfId = m_netId;
     senses.verticalReach = m_caps.verticalReach;
-    // Where it lives, if it lives here: home to go back to.
+    // Where it lives, if it lives here
 
     m_brain.Update(senses, dt);
-    // Standing up like a person (CreatureAnatomy::uprightLean): mostly when it has somebody in sight -- drawing itself up to look at
-    // them -- and only now and then, briefly, with nobody about (you, 2026-11-15: rarely, and mostly on seeing a player).
+    // Standing up like a person (CreatureAnatomy::uprightLean)
     if (m_anatomy.uprightLean > 0.0f)
     {
         bool sees = false;
@@ -1020,7 +975,7 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     const CreatureIntent& intent = m_brain.Intent();
     m_windup = intent.windup;
     m_down = intent.down;
-    // Down and still wanting to go somewhere: it drags itself there, lying as it is.
+    // Down and still wanting to go somewhere
     m_crawling = m_down && intent.move;
     if (m_crawling)
     {
@@ -1045,8 +1000,7 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     m_look = intent.look;
     m_lookAt = intent.lookAt;
 
-    // What the body shows of what it is doing, beyond walking.
-    // A call to the others and a threat display at somebody are the same rearing-up to look at.
+    // What the body shows of what it is doing, beyond walking
     if (intent.roar || intent.display)
     {
         m_roarUntil = time + 1.3f;
@@ -1085,16 +1039,15 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     }
     else if (intent.eat >= 0)
     {
-        // Tearing at a body: the head down in it, a pull every second or so.
+        // Tearing at a body
         action.kind = RigAction::Feed;
         action.phase = std::fmod(time * 0.85f, 1.0f);
         action.target = intent.attackAt;
-        // Which way the side is sent says whether its mouth is in it or it has lifted its head.
         action.side = intent.eatLifted ? -1 : 1;
     }
     else if (intent.carry >= 0)
     {
-        // A body in its jaws, dragged along in front of it.
+        // A body in its jaws, dragged along in front of it
         action.kind = RigAction::Carry;
         action.phase = 0.5f;
         action.target = m_position + Forward() * (m_anatomy.length * 0.6f) + glm::vec3(0.0f, m_anatomy.hipHeight * 0.4f, 0.0f);
@@ -1119,7 +1072,7 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     }
     else if (intent.sleep >= 0.0f)
     {
-        // Asleep (or settling down to it, turning round on the spot first, as an animal does): shown on every machine.
+        // Asleep: shown on every machine
         action.kind = RigAction::Sleep;
         action.phase = std::min(intent.sleep, 1.0f);
         action.target = m_position + Forward();
@@ -1145,7 +1098,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
     m_routeAge += dt;
     if (m_jumps == 0)
     {
-        // The jumps its body can make, as the navigation mesh names them. A drop it can always take.
+        // The jumps its body can make, as the navigation mesh names them
         m_jumps = NavMesh::kDrop;
         if (m_caps.jump >= 0.9f)
         {
@@ -1159,22 +1112,21 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         {
             m_jumps |= NavMesh::kJumpHigh;
         }
-        // And along crawlspaces, when it is small enough to get into one.
+        // Along crawlspaces, when it is small enough to get into one
         if (m_caps.fitsVents)
         {
             m_jumps |= NavMesh::kCrawl;
         }
-        // And up a ladder through its hatch, when it climbs and is no bigger than somebody.
         if (m_caps.climbs && m_caps.size != SizeClass::Large)
         {
             m_jumps |= NavMesh::kLadder;
         }
-        // And kept out of doorways, when it is too big for one.
+        // Kept out of doorways, when it is too big for one
         if (m_caps.outdoors)
         {
             m_jumps |= NavMesh::kTall;
         }
-        // And into a lift's car, when it fits through a door and in the car (not for a while after giving up on one).
+        // Into a lift's car, when it fits through a door and in the car
         else if (m_caps.size != SizeClass::Large && m_time >= m_noLiftUntil)
         {
             m_jumps |= NavMesh::kLift;
@@ -1188,10 +1140,6 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         m_brain.Route() = m_route;
         return;
     }
-    // Wanting the ceiling, one that climbs goes to the foot of the nearest wall that has one over it, and
-    // up. Not from a crawlspace, not lying down, and not in the middle of a jump.
-    // And not for a journey that ends somewhere with no ceiling over it: it would only have to come down
-    // again, or fall.
     if (intent.climb && intent.move && m_time >= m_ceilingAheadCheck)
     {
         m_ceilingAheadCheck = m_time + 0.5f;
@@ -1230,7 +1178,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
                 m_haveWall = false;
                 m_route.clear();
                 m_routeJumps.clear();
-                // Facing the wall, to go up it.
+                // Facing the wall, to go up it
                 m_yaw = std::atan2(-m_wallNormal.x, m_wallNormal.z);
                 m_brain.Route() = m_route;
                 return;
@@ -1242,8 +1190,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         m_haveWall = false;
     }
 
-    // In the air: carried along the arc from where it left the ground to where it lands, the feet
-    // tucked up, and nothing else to decide until it is down.
+    // In the air
     if (m_jumping)
     {
         m_jumpTime += dt;
@@ -1251,9 +1198,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         const glm::vec3 along{m_jumpTo.x - m_jumpFrom.x, 0.0f, m_jumpTo.z - m_jumpFrom.z};
         if (m_jumpClimbs)
         {
-            // Up a ladder: straight up it, facing it, then off at the top onto the floor; down one, onto it at the top and
-            // straight down. (The foot of the link is in front of the ladder, its top out past the hatch: the ladder is
-            // the way the foot is from the top.)
+            // Up a ladder
             const bool up = m_jumpTo.y > m_jumpFrom.y;
             constexpr float kStepPart = 0.15f;
             const float vertical = up ? std::clamp(t / (1.0f - kStepPart), 0.0f, 1.0f) : std::clamp((t - kStepPart) / (1.0f - kStepPart), 0.0f, 1.0f);
@@ -1293,7 +1238,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         return;
     }
     m_airborne = 0.0f;
-    // Riding a lift: where the game puts it, until it gets off (PredationGame::RideLift).
+    // Riding a lift
     if (m_lift.active)
     {
         m_lift.since += dt;
@@ -1311,15 +1256,13 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
             m_routeAge = 0.0f;
             m_routeGoal = intent.destination;
         }
-        // Corners already reached are behind it, including the first, which is where it stands. A corner
-        // that is the take-off of a jump is not passed but jumped from.
-        // Reached is reached on the same floor: a corner of the route on the landing overhead is not.
+        // Corners already reached are behind it, including the first
         while (!m_route.empty() && Horizontal(m_route.front(), m_position) < 0.35f && std::abs(m_route.front().y - m_position.y) < 1.2f)
         {
             const bool takeOff = !m_routeJumps.empty() && m_routeJumps.front() != 0 && m_route.size() >= 2;
             if (takeOff && m_routeJumps.front() == 3)
             {
-                // A lift: the game calls it, puts it in, sends it, and lets it off at the other end.
+                // A lift: the game calls it, puts it in, sends it
                 m_lift = LiftRide{};
                 m_lift.active = true;
                 m_lift.from = m_position;
@@ -1337,7 +1280,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
                 m_jumpTime = 0.0f;
                 m_jumpClimbs = m_routeJumps.front() == 2;
                 const float gap = glm::distance(m_jumpFrom, m_jumpTo);
-                // (A ladder at a climber's pace, a metre and a half a second.)
+                // A ladder at a climber's pace, a metre and a half a second
                 m_jumpDuration = m_jumpClimbs ? 0.5f + std::abs(m_jumpTo.y - m_jumpFrom.y) / 1.5f
                                               : std::clamp(0.3f + gap * 0.12f + std::max(m_jumpTo.y - m_jumpFrom.y, 0.0f) * 0.08f, 0.35f, 0.9f);
                 m_route.erase(m_route.begin(), m_route.begin() + 2);
@@ -1357,11 +1300,8 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         {
             heading = glm::normalize(toward);
             wanted = intent.speed;
-            // Coming up to a corner it starts round it early, the faster the earlier, so the route is
-            // run as a curve and not as a string of straight lines with a pivot at each end. Not a corner
-            // it jumps from: that it has to reach.
+            // Coming up to a corner it starts round it early, the faster the earlier
             const bool takeOffNext = !m_routeJumps.empty() && m_routeJumps.front() != 0;
-            // (Not while it is stalled, which is most often from starting round a doorway early, against its frame.)
             if (m_route.size() >= 2 && !takeOffNext && m_stalled == 0)
             {
                 const float ahead = 0.6f + m_speed * 0.35f;
@@ -1385,9 +1325,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         m_routeJumps.clear();
     }
     m_brain.Route() = m_route;
-    // Round open doors -- unless going round them is getting it nowhere. A second of trying to move and
-    // not getting half a metre, and it gives the panels up for a few seconds and goes straight through:
-    // brushing through the edge of a door looks far less wrong than standing stuck against one.
+    // Round open doors
     if (intent.move && m_time >= m_progressCheckAt)
     {
         if (Horizontal(m_position, m_progressFrom) < 0.4f && m_progressCheckAt > 0.0f)
@@ -1396,7 +1334,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
             ++m_stalled;
             if (m_stalled == 3 && m_nav != nullptr)
             {
-                // Onto the walkable surface, wherever it has got itself, and a route from there.
+                // Onto the walkable surface, wherever it has got itself
                 glm::vec3 onFloor;
                 if (m_nav->NearestPoint(m_position, 2.5f, onFloor))
                 {
@@ -1406,7 +1344,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
             }
             else if (m_stalled >= 6)
             {
-                // Not getting there: somewhere else, then.
+                // Not getting there
                 m_stalled = 0;
                 m_brain.OnStuck(m_time);
             }
@@ -1423,17 +1361,11 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         heading = AroundDoors(heading, doors);
     }
 
-    // Getting up to speed and stopping take a moment, both ways. Faster to stop than to start,
-    // because what it stops for is usually something in front of it.
+    // Getting up to speed and stopping take a moment, both ways
     const float rate = wanted > m_speed ? 10.0f : 14.0f;
     m_speed += std::clamp(wanted - m_speed, -rate * dt, rate * dt);
 
-    // Turning: towards whatever it is looking at, or else the way it is going.
-    //
-    // Not towards anything right on top of it -- the direction to a point under its own nose swings all
-    // the way round with every centimetre either of them moves, and it spun on the spot chasing it -- and,
-    // standing still, not for a small turn at all: its head does that. Turning on the spot is also slower
-    // than turning on the run, the way a body has to step itself round.
+    // Turning: towards whatever it is looking at, or else the way it is going
     glm::vec3 lookAlong = heading;
     bool faceTarget = false;
     if (intent.face)
@@ -1451,15 +1383,13 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         const float target = std::atan2(lookAlong.x, -lookAlong.z);
         const float turn = WrapAngle(target - m_yaw);
         const bool standing = m_speed < 0.3f;
-        // How fast it would like to be turning: in proportion to how far it has to go, up to what its
-        // body manages -- less for a big one, less standing than on the move. How fast it gets there is
-        // its weight: it swings into a turn and out of it.
+        // How fast it would like to be turning
         const float bulk = std::clamp(1.35f - 0.3f * m_anatomy.length, 0.55f, 1.2f);
         const float most = (standing ? 2.4f : kTurnRate * 0.8f) * bulk;
         float desired = std::clamp(turn * 3.5f, -most, most);
         if (standing && faceTarget && std::abs(turn) < 0.3f)
         {
-            desired = 0.0f; // a small turn, standing, is for the head to make
+            desired = 0.0f;
         }
         const float swing = 9.0f * bulk * dt;
         m_yawRate += std::clamp(desired - m_yawRate, -swing, swing);
@@ -1472,15 +1402,11 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
 
     if (m_speed > 0.01f && glm::length(heading) > 0.5f)
     {
-        // Slower while it is still turning to face the way it is going, so it turns and then runs
-        // rather than running sideways.
-        // Stepping back on purpose, still facing what it is backing away from, is not a turn it has not
-        // finished: it goes at a good part of its pace. At a crawl, anybody walking at it caught it.
+        // Slower while it is still turning to face the way it is going
         const float aligned = std::clamp(glm::dot(Forward(), heading), intent.face ? 0.65f : 0.3f, 1.0f);
-        // On its belly it goes no faster than a crawl.
+        // On its belly it goes no faster than a crawl
         const float crawling = m_squeeze > 0.5f ? std::min(m_speed, m_caps.walkSpeed * 1.2f) : m_speed;
-        // It goes a little the way it faces as well as the way it wants: a body on the move carries
-        // round a turn, it does not slide sideways into the new direction.
+        // It goes a little the way it faces as well as the way it wants
         glm::vec3 going = heading;
         if (glm::dot(Forward(), heading) > 0.2f)
         {
@@ -1490,10 +1416,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         m_position = StepOnFloor(step, crawl);
     }
 
-    // Room for each other. Two creatures on the same errand take the same route and would end up
-    // standing inside one another, because nothing but this keeps them apart: their bodies are moved,
-    // not pushed, and the navigation mesh knows nothing of either. So each eases away from any other
-    // closer than its own length, along the walkable surface, and a pack stays a pack of bodies.
+    // Room for each other
     constexpr float kPersonalSpace = 1.8f;
     glm::vec3 push{0.0f};
     for (const glm::vec3& other : others)
@@ -1504,8 +1427,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         {
             continue;
         }
-        // Exactly on top of each other -- made at one spot -- there is no "away"; each takes a side of
-        // its own, by its number, so the two do not both step the same way.
+        // Exactly on top of each other
         const float angle = static_cast<float>(m_netId) * 2.39996f;
         apart = distance > 1e-3f ? apart / distance : glm::vec3(std::cos(angle), 0.0f, std::sin(angle));
         push += apart * (kPersonalSpace - distance);
@@ -1524,8 +1446,7 @@ float Creature::DoorRadius() const
 
 glm::vec3 Creature::AroundDoors(const glm::vec3& heading, const std::vector<DoorSense>& doors) const
 {
-    // Its route goes through every doorway as if nothing stood in it: an open panel across the way is
-    // walked round by aiming, until it is past it, for a point just beyond the panel's free edge.
+    // Its route goes through every doorway as if nothing stood in it
     const float radius = DoorRadius();
     const glm::vec2 here{m_position.x, m_position.z};
     const glm::vec2 going{heading.x, heading.z};
@@ -1578,11 +1499,7 @@ glm::vec3 Creature::AroundDoors(const glm::vec3& heading, const std::vector<Door
 
 glm::vec3 Creature::StepOnFloor(const glm::vec3& step, uint16_t crawl) const
 {
-    // Along the walkable floor, sliding along walls, never through them. With no floor to be had under it
-    // -- the navigation still being rebuilt for a level just put in, or somewhere it should not be -- it
-    // does not move at all, or only back onto the nearest floor it can reach without passing through
-    // anything. It used to take the step straight, walls and all: that walked creatures through walls,
-    // shuffled them in little jerks at doorways, and put them outside the building.
+    // Along the walkable floor, sliding along walls, never through them
     if (m_nav == nullptr)
     {
         return m_position + step;
@@ -1590,7 +1507,6 @@ glm::vec3 Creature::StepOnFloor(const glm::vec3& step, uint16_t crawl) const
     glm::vec3 moved;
     if (m_nav->MoveAlongSurface(m_position, m_position + step, moved, crawl))
     {
-        // Water: deeper than half its height, one that does not swim goes no further in; one that does, slower.
         if (m_water)
         {
             float surface = 0.0f;
@@ -1619,7 +1535,7 @@ glm::vec3 Creature::StepOnFloor(const glm::vec3& step, uint16_t crawl) const
         const float apart = glm::distance(from, to);
         if (apart < 0.05f || !m_physics.RayCastStatic(from, (to - from) / apart, apart))
         {
-            // Back on, a little at a time, not in one jump.
+            // Back on, a little at a time
             return m_position + (floor - m_position) * std::min(1.0f, glm::length(step) / std::max(apart, 1e-4f) + 0.1f);
         }
     }
@@ -1628,9 +1544,7 @@ glm::vec3 Creature::StepOnFloor(const glm::vec3& step, uint16_t crawl) const
 
 glm::vec3 Creature::KeptOffWalls(const glm::vec3& at, uint16_t crawl) const
 {
-    // The walkable floor is kept a person's width off the walls; a body wider than that, or long, had its flanks, its head or its
-    // rump through them. Felt for round it at the middle of its body -- out to its own width at its sides and its own length fore
-    // and aft -- and moved off whatever it would be in, along the floor. Not squeezed down a crawlspace, which is all wall.
+    // The walkable floor is kept a person's width off the walls
     if (m_squeeze > 0.3f || m_nav == nullptr)
     {
         return at;
@@ -1642,12 +1556,11 @@ glm::vec3 Creature::KeptOffWalls(const glm::vec3& at, uint16_t crawl) const
     {
         const float angle = static_cast<float>(i) * (glm::two_pi<float>() / 8.0f);
         const glm::vec3 local{std::sin(angle), 0.0f, std::cos(angle)};
-        // Out to the edge of its body that way (an ellipse of its width and its length), a hand past it.
+        // Out to the edge of its body that way, a hand past it
         const float reach = 1.0f / std::sqrt(local.x * local.x / std::max(m_bodyHalfExtents.x * m_bodyHalfExtents.x, 1e-4f) +
                                              local.z * local.z / std::max(m_bodyHalfExtents.z * m_bodyHalfExtents.z, 1e-4f)) + 0.05f;
         const glm::vec3 way = turn * local;
-        // (Only walls along its flanks -- facing across the way it goes: a stair's risers ahead or behind it face it, and pushed it back
-        // down every flight. Its head and rump are kept out of what is ahead and behind by its rig.)
+        // Only walls along its flanks
         if (std::abs(local.x) < 0.5f)
         {
             continue;
@@ -1681,7 +1594,6 @@ void Creature::SyncBody(float dt)
     Transform body;
     if (m_ragdoll.Active())
     {
-        // Lying as a ragdoll, its pieces are what rounds find and nothing is left standing to bump into.
         body.position = m_position + glm::vec3(0.0f, -500.0f, 0.0f);
         m_physics.SetTransform(m_body, body);
         return;
@@ -1741,7 +1653,7 @@ void Creature::GoLimp()
     {
         world[b] = m_rig.Root() * (b < m_pose.size() ? m_pose[b] : m_skin->bones[b].rest);
     }
-    // Falling the way it was going, and the way the last round pushed it.
+    // Falling the way it was going, and the way the last round pushed it
     m_ragdoll.Start(m_physics, *m_skin, world, m_velocity * 0.8f, m_lastHitBone, m_lastHitPush);
     m_fallen.clear();
     m_getUp = 0.0f;
@@ -1751,16 +1663,12 @@ void Creature::GoLimp()
 
 void Creature::GetUp()
 {
-    // Out of the heap: where it lies becomes where it stands, and every bone eases from where it fell to
-    // where it stands over the next second, rather than the body snapping upright.
+    // Out of the heap
     m_ragdoll.Update(m_physics);
     m_fallen = m_ragdoll.World();
     const glm::vec3 centre = m_skin ? glm::vec3(m_fallen[static_cast<size_t>(m_skin->pelvis)][3]) : m_position;
     if (!m_hasReceived)
     {
-        // Where the body lies, if it can be got to from where it went down without passing through anything.
-        // A body in a crawlspace, dragged or thrown against its wall, can end up with its middle nearest the
-        // floor on the far side, and getting up there put it out of the level.
         glm::vec3 onMesh;
         if (m_nav != nullptr && m_nav->NearestPoint(centre, 1.5f, onMesh))
         {
@@ -1770,7 +1678,7 @@ void Creature::GetUp()
             const bool blocked = apart > 0.05f && static_cast<bool>(m_physics.RayCastStatic(from, (to - from) / apart, apart));
             m_position = blocked || apart > 4.0f ? m_limpFrom : onMesh;
         }
-        // Facing the way its spine lies.
+        // Facing the way its spine lies
         if (m_skin)
         {
             const glm::vec3 along = glm::vec3(m_fallen[static_cast<size_t>(m_skin->pelvis)][1]);
@@ -1802,7 +1710,7 @@ void Creature::UpdateVisual(float dt)
     if (dt > 0.0f)
     {
         glm::vec3 moved = (m_position - m_lastShown) / dt;
-        // A jump across the map is being put somewhere, not moving there.
+        // A jump across the map is being put somewhere
         if (glm::length(moved) > 25.0f)
         {
             moved = glm::vec3(0.0f);
@@ -1810,8 +1718,7 @@ void Creature::UpdateVisual(float dt)
         m_velocity += (moved - m_velocity) * (1.0f - std::exp(-12.0f * dt));
     }
     m_lastShown = m_position;
-    // Clinging to a wall or a ceiling it keeps its body flat to it, legs splayed, the way anything that
-    // climbs does: hanging a whole hip's height off a ceiling on straight legs looked like a puppet.
+    // Clinging to a wall or a ceiling it keeps its body flat to it
     const float crouchWanted = m_cling == Cling::Wall || m_cling == Cling::Ceiling ? std::max(m_crouchTarget, 0.85f) : m_crouchTarget;
     m_crouch += (crouchWanted - m_crouch) * (1.0f - std::exp(-6.0f * dt));
 
@@ -1830,7 +1737,7 @@ void Creature::UpdateVisual(float dt)
     glm::mat4 placed(1.0f);
     if (m_ragdoll.Active() && Alive() && m_crawling && m_skin)
     {
-        // A heave every so often: chest and head thrown forward along the floor, the rest dragged after.
+        // A heave every so often
         m_crawlClock += dt;
         if (m_crawlClock > 0.8f)
         {
@@ -1847,7 +1754,7 @@ void Creature::UpdateVisual(float dt)
     }
     if (m_ragdoll.Active())
     {
-        // In water, it floats (you, 2026-11-15): up to the surface and lying there -- a plated one sinks, slowly.
+        // In water, it floats
         if (m_water && dt > 0.0f)
         {
             m_ragdoll.Float(m_physics, m_water, m_caps.armour > 0.15f, dt);
@@ -1855,9 +1762,7 @@ void Creature::UpdateVisual(float dt)
         m_ragdoll.Update(m_physics);
         const std::vector<glm::mat4>& world = m_ragdoll.World();
         const glm::mat4 rootInverse = glm::inverse(m_rig.Root());
-        // Drawn from where it lies (its pelvis), not from the world's origin: a body whose vertices move is placed by where it is
-        // drawn from, and out on a site the origin is in what is hidden there (the ship's and the test map's ground) -- a body
-        // going limp vanished.
+        // Drawn from where it lies (its pelvis)
         placed = glm::translate(glm::mat4(1.0f), glm::vec3(world[static_cast<size_t>(skin.pelvis)][3]));
         const glm::mat4 fromPlaced = glm::inverse(placed);
         m_pose.resize(count);
@@ -1870,21 +1775,18 @@ void Creature::UpdateVisual(float dt)
     else
     {
         RigInput input;
-        // Its body turned towards the up of whatever it is on, a quarter turn at a time rather than all
-        // at once: up a wall, over onto the ceiling, and over again as it falls.
+        // Its body turned towards the up of whatever it is on
         const glm::vec3 current = m_surface * glm::vec3(0.0f, 1.0f, 0.0f);
         const float agree = glm::dot(current, m_surfaceUp);
         if (agree < 0.9999f && dt > 0.0f)
         {
             const glm::quat turn = agree < -0.999f ? glm::angleAxis(glm::pi<float>(), Forward())
                                                    : glm::rotation(current, m_surfaceUp);
-            // Over a good half second for a right angle, not a quarter: it walks round onto a wall, it does
-            // not snap onto it.
+            // Over a good half second for a right angle
             const float rate = m_cling == Cling::Dropping ? 6.0f : 3.2f;
             m_surface = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), turn, std::min(rate * dt, 1.0f)) * m_surface);
         }
-        // A jump in where it is between one drawn frame and the next -- far more than it could have moved -- is
-        // eased away instead of drawn.
+        // A jump in where it is between one drawn frame and the next
         {
             const glm::vec3 jumped = m_position - m_lastDrawn;
             const float leap = glm::length(jumped);
@@ -1896,7 +1798,7 @@ void Creature::UpdateVisual(float dt)
             m_haveDrawn = true;
             m_drawOffset *= std::exp(-6.0f * dt);
         }
-        // Swimming: floated up to the surface, its head out of the water.
+        // Swimming: floated up to the surface, its head out of the water
         {
             float lift = 0.0f;
             if (m_water && m_caps.swims)
@@ -1919,7 +1821,7 @@ void Creature::UpdateVisual(float dt)
             }
             return static_cast<bool>(found);
         };
-        // (Its head kept on this side of a door as of a wall.)
+        // Its head kept on this side of a door as of a wall
         input.headProbe = [this](const glm::vec3& from, const glm::vec3& direction, float reach, glm::vec3& hit)
         {
             const RayHit found = SolidRay(from, direction, reach);
@@ -1930,8 +1832,7 @@ void Creature::UpdateVisual(float dt)
             return static_cast<bool>(found);
         };
         input.velocity = m_velocity;
-        // In a crawlspace: flat to its belly while it is in one, eased in and out at either end. Worked
-        // out here, where it is drawn, so a machine that is only shown it lays it down in there too.
+        // In a crawlspace
         m_crawlCheck -= dt;
         if (m_caps.fitsVents && m_nav != nullptr && m_crawlCheck <= 0.0f)
         {
@@ -1942,8 +1843,6 @@ void Creature::UpdateVisual(float dt)
         input.crouch = m_crouch;
         input.squeeze = m_squeeze;
         input.windup = m_windup;
-        // Up on its back legs, if it is one that stands (CreatureAnatomy::uprightLean): walking, standing, looking about, reaching
-        // for something; down on all fours to run, creep, squeeze along a crawlspace, climb, leap, gather itself, bite or eat.
         {
             const RigAction doing = m_action.kind;
             const bool busyLow = doing == RigAction::Lunge || doing == RigAction::Bite || doing == RigAction::Feed || doing == RigAction::Bash;
@@ -1978,7 +1877,7 @@ void Creature::UpdateVisual(float dt)
 
         if (m_getUp > 0.0f && m_fallen.size() == count)
         {
-            // Easing out of where it fell.
+            // Easing out of where it fell
             const float t = 1.0f - m_getUp;
             const float s = t * t * (3.0f - 2.0f * t);
             const glm::mat4 rootInverse = glm::inverse(placed);
@@ -2013,8 +1912,7 @@ void Creature::UpdateVisual(float dt)
     }
     if (m_glintEntity.IsValid())
     {
-        // Carried by the head, and out as it goes down. Dead or pretending, the same: a body lying there
-        // with its eyes lit is not dead, and the players should not be able to tell which it is.
+        // Carried by the head, and out as it goes down
         const glm::mat4 head = placed * skinning[static_cast<size_t>(skin.head)];
         if (Transform* transform = m_scene.GetTransform(m_glintEntity))
         {

@@ -12,19 +12,16 @@
 
 namespace pred
 {
-
-// Kept in the order written -- name first, then how long, then what it has -- so a saved file reads as it was
-// laid out, and an edit changes only the lines it changed.
+// Kept in the order written
 using json = nlohmann::ordered_json;
 
-// --- Easing ------------------------------------------------------------------------------------------
+// Easing
 
 namespace
 {
-
 float Bezier(float a, float b, float s)
 {
-    // One axis of a cubic Bezier from 0 to 1 with its handles at a and b.
+    // One axis of a cubic Bezier from 0 to 1 with its handles at a and b
     const float u = 1.0f - s;
     return 3.0f * u * u * s * a + 3.0f * u * s * s * b + s * s * s;
 }
@@ -47,8 +44,7 @@ float Ease::Apply(float t) const
     case Kind::InOut: return t * t * (3.0f - 2.0f * t);
     case Kind::Curve:
     {
-        // The curve's x is time and its y is how far: find where x is t, by halving, which cannot fail to converge as
-        // Newton's method can on a steep handle.
+        // The curve's x is time and its y is how far
         float low = 0.0f;
         float high = 1.0f;
         float s = t;
@@ -84,12 +80,8 @@ const char* Ease::Name(Kind kind)
     return "in_out";
 }
 
-// --- Turns -------------------------------------------------------------------------------------------
-
 glm::quat TurnFromDegrees(const glm::vec3& degrees)
 {
-    // Yaw positive to the right, as a player's look is; pitch positive up; roll positive tips the top of the picture
-    // to the left.
     const glm::quat yaw = glm::angleAxis(glm::radians(-degrees.y), glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::quat pitch = glm::angleAxis(glm::radians(degrees.x), glm::vec3(1.0f, 0.0f, 0.0f));
     const glm::quat roll = glm::angleAxis(glm::radians(degrees.z), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -101,7 +93,7 @@ glm::vec3 DegreesFromTurn(const glm::quat& turn)
     const glm::vec3 forward = turn * glm::vec3(0.0f, 0.0f, -1.0f);
     const float yaw = std::atan2(forward.x, -forward.z);
     const float pitch = std::asin(std::clamp(forward.y, -1.0f, 1.0f));
-    // What is left once the yaw and the pitch are taken back out is the roll.
+    // What is left once the yaw and the pitch are taken back out is the roll
     const glm::quat level = glm::angleAxis(-yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(pitch, glm::vec3(1.0f, 0.0f, 0.0f));
     const glm::quat left = glm::inverse(level) * turn;
     const glm::vec3 right = left * glm::vec3(1.0f, 0.0f, 0.0f);
@@ -109,12 +101,9 @@ glm::vec3 DegreesFromTurn(const glm::quat& turn)
     return {glm::degrees(pitch), glm::degrees(yaw), glm::degrees(roll)};
 }
 
-// --- Keys ------------------------------------------------------------------------------------------
-
 namespace
 {
-
-// The key at or before `time` and the one after it, and how far between them, eased by the later one.
+// The key at or before `time` and the one after it, and how far between them, eased by the later one
 template <typename Key>
 bool Segment(const std::vector<Key>& keys, float time, size_t& from, size_t& to, float& t)
 {
@@ -213,11 +202,10 @@ CameraState LerpCamera(const CameraState& a, const CameraState& b, float t)
     return out;
 }
 
-// --- Sampling ----------------------------------------------------------------------------------------
+// Sampling
 
 namespace
 {
-
 CinePose Facing(const glm::vec3& position, const glm::vec3& heading)
 {
     CinePose pose;
@@ -249,10 +237,7 @@ CinePose CinematicSampler::Frame(const std::string& anchor, float time) const
 
 CinePose CinematicSampler::Actor(const std::string& actor, float time) const
 {
-    // What moves an actor is a set of spans: each path it follows, from its start to its end, and its keys, from the first
-    // to the last. The one that began most recently owns the moment; before any has begun, the first to begin holds it
-    // where it will start. So a crawler can drive a route and then turn on the spot at the end of it, and wait at the start
-    // of the route until it goes.
+    // What moves an actor is a set of spans
     struct Span
     {
         float start = 0.0f;
@@ -345,8 +330,7 @@ CameraState CinematicSampler::Camera(const CameraTrack& camera, float time) cons
     CinePose frame = Frame(camera.anchor, time);
     if (camera.lag > 0.0f && m_cinematic.FindActor(camera.anchor) != nullptr)
     {
-        // Behind its actor: where it was over the last two lags, weighted to the middle (so lag seconds ago on the whole), and
-        // turned as it was a lag ago. Only a function of the time, so seeking anywhere gives the same picture.
+        // Behind its actor
         glm::vec3 sum{0.0f};
         float weights = 0.0f;
         for (int k = 0; k <= 8; ++k)
@@ -502,7 +486,7 @@ std::string CinematicSampler::Text(const TextItem& item, size_t line, float time
     {
         return full;
     }
-    // The lines are typed one after another, with a short pause between them.
+    // The lines are typed one after another, with a short pause between them
     float typed = (time - item.time) * item.typeSpeed;
     for (size_t i = 0; i < line; ++i)
     {
@@ -512,7 +496,6 @@ std::string CinematicSampler::Text(const TextItem& item, size_t line, float time
     {
         return {};
     }
-    // A hair over, so that a letter due exactly now is not lost to the arithmetic.
     return full.substr(0, std::min(full.size(), static_cast<size_t>(typed + 1.0e-3f)));
 }
 
@@ -553,19 +536,17 @@ std::vector<CinematicHappening> HappeningsBetween(const Cinematic& cinematic, fl
     return out;
 }
 
-// --- The file ----------------------------------------------------------------------------------------
+// The file
 
 namespace
 {
-
-// Every number written to a tenth of a millimetre, a ten-thousandth of a second: a float's own digits (0.800000011920929
-// for 0.8) would make every saved file unreadable, and every edit a diff of the whole thing.
+// Every number written to a tenth of a millimetre, a ten-thousandth of a second
 void Rounded(json& j)
 {
     if (j.is_number_float())
     {
         const double value = std::round(j.get<double>() * 10000.0) / 10000.0;
-        // A whole number as one: 6, not 6.0.
+        // A whole number as one
         if (value == std::floor(value) && std::abs(value) < 1.0e9)
         {
             j = static_cast<int64_t>(value);

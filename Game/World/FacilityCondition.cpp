@@ -15,13 +15,10 @@
 
 namespace pred
 {
-
 namespace FacilityCondition
 {
-
 namespace
 {
-
 using Kind = FacilityMap::Piece::Kind;
 using Form = FacilityMap::Dressing::Form;
 using Cell = FacilityLayout::Cell;
@@ -30,7 +27,6 @@ constexpr float kCell = FacilityLayout::kCell;
 constexpr float kHalfWall = FacilitySpec::kHalfWall;
 constexpr float kClear = FacilityLayout::kClearHeight;
 
-// SplitMix64, as the plan is made with.
 class Random
 {
 public:
@@ -57,18 +53,18 @@ uint32_t Paint(const glm::vec3& colour)
     return byte(colour.r) | (byte(colour.g) << 8) | (byte(colour.b) << 16) | 0xFF000000u;
 }
 
-// A wall's face, inside the building, with nothing through it: the middle of its foot, along it, and out of it into the cell.
+// A wall's face, inside the building, with nothing through it
 struct Face
 {
     int floor;
     glm::vec3 middle;
     glm::vec3 along;
     glm::vec3 out;
-    float clear = kClear; // how high its ceiling is: a hall two storeys high's a storey higher (FacilityLayout::Room::tall)
+    float clear = kClear;
     glm::ivec2 cell{0};   // the cell it is in
 };
 
-// How far along a cell's face anything laid on it may reach either way of its middle: short of the walls at its ends.
+// How far along a cell's face anything laid on it may reach either way of its middle
 constexpr float kFaceHalf = kCell * 0.5f - kHalfWall - 0.06f;
 
 struct Dresser
@@ -88,7 +84,7 @@ struct Dresser
         dressing.rotation = rotation;
         out.furnishing.push_back(dressing);
     }
-    // One of the props modelled for a building (PropKit), its foot at a place; and what of it is walked into, a box in its own frame.
+    // One of the props modelled for a building (PropKit), its foot at a place
     void Model(const char* name, const glm::vec3& at, float yaw, const glm::vec3& scale = glm::vec3(1.0f))
     {
         Add(Form::Model, Kind::Furniture, at, scale, Yaw(yaw));
@@ -104,13 +100,12 @@ struct Dresser
         out.pieces.push_back(solid);
     }
     glm::quat Yaw(float yaw) const { return glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)); }
-    // Turned to lie on a face: its own -z out of it.
+    // Turned to lie on a face
     glm::quat Facing(const glm::vec3& n) const { return Yaw(std::atan2(-n.x, -n.z)); }
     glm::quat Down() const { return glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)); }
     glm::quat Up() const { return glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)); }
 
-    // A stain on a face (FacilityMap::Dressing::Form::Patch), in that face's material, a few millimetres proud of it: each in turn a
-    // millimetre further out than the last, over four layers, so two that overlap never lie in the same place and flicker.
+    // A stain on a face (FacilityMap::Dressing::Form::Patch)
     void Stain(Kind face, const glm::vec3& at, const glm::quat& lie, float wide, float high, const glm::vec3& tint, float fade, float from = 0.0f)
     {
         FacilityMap::Dressing patch;
@@ -124,7 +119,7 @@ struct Dresser
         patch.from = from;
         out.furnishing.push_back(patch);
     }
-    // On a wall's face: so wide (kept on the face), from one height to another.
+    // On a wall's face
     void OnWall(const Face& face, Kind kind, float wide, float bottom, float top, const glm::vec3& tint, float fade, float from = 0.0f)
     {
         wide = std::min(wide, kFaceHalf * 2.0f);
@@ -137,7 +132,7 @@ struct Dresser
     {
         return FacilityMap::ToWorld(layout, f, {static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f});
     }
-    // Which space a cell is part of (a room, the corridors, a stairwell), or none.
+    // Which space a cell is part of, or none
     int Space(int f, int x, int z) const
     {
         if (x < 0 || z < 0 || x >= layout.width || z >= layout.depth)
@@ -148,8 +143,7 @@ struct Dresser
         return cell == Cell::Room || cell == Cell::Stair ? layout.roomOf[layout.Index(f, x, z)] : cell == Cell::Corridor ? -2 : cell == Cell::Duct ? -3 : -9;
     }
 
-    // Where the floors are clear (rooms and corridors with nothing standing in them and no doorway at their edge), every room and
-    // corridor cell, and every inside face of a wall with no opening in it.
+    // Where the floors are clear, every room and corridor cell
     std::vector<std::pair<int, glm::ivec2>> clear;
     std::vector<std::pair<int, glm::ivec2>> open;
     std::vector<Face> faces;
@@ -217,7 +211,7 @@ struct Dresser
                     for (const glm::ivec2 way : kWays)
                     {
                         const int there = Space(f, x + way.x, z + way.y);
-                        // An inside wall (not the outside, where the windows are), with no doorway or vent through it.
+                        // An inside wall, with no doorway or vent through it
                         if (there == here || there == -9)
                         {
                             continue;
@@ -235,7 +229,7 @@ struct Dresser
         }
     }
 
-    // A point on a cell's floor, so far off its middle at most.
+    // A point on a cell's floor
     glm::vec3 OnFloor(const std::pair<int, glm::ivec2>& cell, float keep = 1.0f)
     {
         keep = std::max(keep, 0.0f);
@@ -245,7 +239,7 @@ struct Dresser
     {
         return OnFloor(cell, keep) + glm::vec3(0.0f, ClearOver(cell.first, cell.second), 0.0f);
     }
-    // How high the ceiling is over a cell: a storey higher in a hall two storeys high (FacilityLayout::Room::tall).
+    // How high the ceiling is over a cell
     float ClearOver(int f, glm::ivec2 c) const
     {
         const int room = layout.RoomAt(f, c.x, c.y);
@@ -254,9 +248,7 @@ struct Dresser
 
     void Papers(const glm::vec3& at, int count, float spread)
     {
-        // Under a flood over the head, not lying on the floor: hanging in the water at every depth, tipped every way, drifted.
-        // (The storey the water stands in, over a man's height there -- or any under it, full to its roof: on the sea's floor, one
-        // breached fills every storey under its water.)
+        // Under a flood over the head
         const float lowest = FacilityMap::ToWorld(layout, 0, {0.5f, 0.5f}).y;
         const int storey = static_cast<int>(std::lround((at.y - lowest) / FacilityLayout::kStorey));
         const bool full = layout.flooded >= 0 && storey < layout.flooded;
@@ -275,22 +267,19 @@ struct Dresser
         }
     }
 
-    // What people left behind them, a few in a building and each where it would have been (nothing said of it): a doorway that was
-    // blocked, pulled clear since; a door sealed for good; where somebody slept; the hurt laid out; a bench's work gone wrong; what was
-    // to be carried out and was not. Each takes the cells it stands in, so none of the litter lies through it.
     void Scenes()
     {
         using P = FacilityLayout::Purpose;
         std::set<std::tuple<int, int, int>> free;
         for (const auto& [f, c] : clear)
         {
-            // (Nor where water stands: what lay there is gone, or afloat.)
+            // Nor where water stands
             if (f > layout.flooded)
             {
                 free.insert({f, c.x, c.y});
             }
         }
-        // (The order they are tried in.)
+        // The order they are tried in
         std::vector<size_t> order(faces.size());
         for (size_t i = 0; i < order.size(); ++i)
         {
@@ -306,7 +295,6 @@ struct Dresser
             return room >= 0 && room != layout.lairRoom && std::find(any.begin(), any.end(), layout.rooms[static_cast<size_t>(room)].purpose) != any.end();
         };
         const auto corridor = [&](const Face& face) { return layout.At(face.floor, face.cell.x, face.cell.y) == Cell::Corridor; };
-        // Against a wall in a cell with nothing in it, the first that will do; taken.
         const auto against = [&](const auto& wanted) -> const Face*
         {
             for (const size_t i : order)
@@ -335,7 +323,7 @@ struct Dresser
         }
         if (random.Chance(burnt ? 0.25f : 0.5f))
         {
-            // In a room, beside its doorway: the next cell along the same wall.
+            // In a room, beside its doorway
             const auto byDoor = [&](const Face& face)
             {
                 const glm::ivec2 into{static_cast<int>(std::lround(face.out.x)), static_cast<int>(std::lround(face.out.z))};
@@ -368,7 +356,6 @@ struct Dresser
                 Model("scene_bedroll", at(*face, -0.3f, 0.46f), yawOf(*face) + glm::half_pi<float>() + random.Range(-0.06f, 0.06f));
                 Model("scene_stove", at(*face, 0.5f, 1.2f), random.Range(0.0f, glm::two_pi<float>()));
                 Model("scene_lamp", at(*face, 1.02f, 0.4f), yawOf(*face) + random.Range(-0.3f, 0.3f));
-                // Somebody with them, as often as not.
                 const int room = layout.RoomAt(face->floor, face->cell.x, face->cell.y);
                 const Face* second = random.Chance(0.5f) ? against([&](const Face& other) { return other.floor == face->floor && layout.RoomAt(other.floor, other.cell.x, other.cell.y) == room; }) : nullptr;
                 if (second != nullptr)
@@ -422,7 +409,7 @@ struct Dresser
 
     void Abandoned()
     {
-        // Water come in where it could: stains run down from the ceiling, and dried on the ceilings and floors under them.
+        // Water come in where it could
         for (const Face& face : faces)
         {
             if (random.Chance(0.14f))
@@ -449,7 +436,7 @@ struct Dresser
             {
                 Papers(OnFloor(cell), random.Int(1, 3), 0.5f);
             }
-            // The ceiling's skin come away over a spot, and what fell under it.
+            // The ceiling's skin come away over a spot, and what fell under it
             if (random.Chance(0.1f))
             {
                 const glm::vec3 at = OnFloor(cell, 0.8f);
@@ -469,12 +456,12 @@ struct Dresser
             }
             if (random.Chance(0.15f))
             {
-                // A bag, dropped.
+                // A bag, dropped
                 Model("scene_bag", OnFloor(cell), random.Range(0.0f, glm::two_pi<float>()));
             }
             if (random.Chance(0.08f))
             {
-                // A chair knocked over (low: stepped over, not felt).
+                // A chair knocked over
                 Model("chair_fallen", OnFloor(cell, 0.7f), random.Range(0.0f, glm::two_pi<float>()));
             }
         }
@@ -482,7 +469,7 @@ struct Dresser
 
     void Burnt()
     {
-        // Soot: up the walls from where it burnt, thickest under the ceiling; across the ceilings; scorched into the floors.
+        // Soot: up the walls from where it burnt, thickest under the ceiling
         for (const Face& face : faces)
         {
             if (random.Chance(0.25f))
@@ -491,7 +478,7 @@ struct Dresser
             }
             if (random.Chance(0.1f))
             {
-                // Where it burnt against the wall: a tongue of it up from the floor.
+                // Where it burnt against the wall
                 OnWall(face, Kind::Wall, random.Range(0.6f, 1.1f), -0.05f, random.Range(1.5f, 2.6f), glm::vec3(0.07f), 0.55f, -1.0f);
             }
         }
@@ -510,7 +497,7 @@ struct Dresser
                 const float wide = random.Range(0.8f, 1.8f);
                 const glm::vec3 at = OnFloor(cell, 1.4f - wide * 0.5f);
                 Stain(Kind::Floor, at, Up(), wide, wide * random.Range(0.6f, 1.0f), glm::vec3(0.12f), 0.6f);
-                // What burnt there: charred planks and lumps.
+                // What burnt there
                 Model(random.Chance(0.5f) ? "scene_charred_a" : "scene_charred_b", at, random.Range(0.0f, glm::two_pi<float>()), glm::vec3(random.Range(0.8f, 1.2f)));
             }
         }
@@ -518,7 +505,7 @@ struct Dresser
 
     void Frozen()
     {
-        // Ice built up in the corner of the floor and the walls, and icicles hanging along the ceilings' edges.
+        // Ice built up in the corner of the floor and the walls
         for (const Face& face : faces)
         {
             if (random.Chance(0.25f))
@@ -544,8 +531,7 @@ struct Dresser
         }
     }
 
-    // Flooded: a tide line all round the walls where the water stands, a band of silt and scum darkest at the waterline and
-    // fading up the wall, ragged at its top -- where it has stood a long time.
+    // Flooded: a tide line all round the walls where the water stands
     void Flooded()
     {
         for (const Face& face : faces)
@@ -555,8 +541,6 @@ struct Dresser
                 continue;
             }
             const float line = layout.floodDepth;
-            // (Laid as several of different widths and heights along each face, overlapping, so it runs on unevenly: one to a face, the
-            // same rounded blot came again and again down a corridor -- you, 2026-11-30; FIX 790.)
             for (int n = random.Int(3, 5); n > 0; --n)
             {
                 const float shade = random.Range(0.85f, 1.1f);
@@ -564,8 +548,7 @@ struct Dresser
                        glm::vec3(0.34f, 0.29f, 0.21f) * shade + glm::vec3(0.06f), random.Range(0.3f, 0.6f));
             }
         }
-        // And what floats on it, where there is air over it: what the water lifted and carried and left lying on its top -- sodden
-        // paper, flattened cardboard, a bottle, a bit of wood, a cup -- drifted most of it into the corners and along the walls.
+        // What floats on it, where there is air over it
         if (layout.floodDepth > kClear - 0.05f)
         {
             return;
@@ -580,12 +563,12 @@ struct Dresser
             {
                 const glm::vec3 floor = OnFloor(cell, 1.3f);
                 const glm::vec3 at = floor + glm::vec3(0.0f, layout.floodDepth, 0.0f);
-                // (A little over, a little under, as it lies in it, and tipped a little -- never lying flat in the water's own face.)
+                // A little over, a little under, as it lies in it, and tipped a little
                 const glm::quat lie = Yaw(random.Range(0.0f, glm::two_pi<float>())) * glm::angleAxis(random.Range(0.03f, 0.08f), glm::vec3(1.0f, 0.0f, 0.0f));
                 const float roll = random.Unit();
                 if (roll < 0.45f)
                 {
-                    Add(Form::Box, Kind::Paper, at, {0.21f, 0.004f, 0.297f}, lie); // (sodden, in it: its face never the water's, seen from under it)
+                    Add(Form::Box, Kind::Paper, at, {0.21f, 0.004f, 0.297f}, lie); // Sodden, in it
                 }
                 else if (roll < 0.65f)
                 {
@@ -607,20 +590,19 @@ struct Dresser
         }
     }
 
-    // The green of what grows in here, a little apart each time.
+    // The green of what grows in here, a little apart each time
     glm::vec3 Green() { return glm::vec3(0.34f, 0.52f, 0.24f) * random.Range(0.8f, 1.15f); }
 
     void Overgrown()
     {
         for (const Face& face : faces)
         {
-            // Damp up the foot of the wall, green.
+            // Damp up the foot of the wall, green
             if (random.Chance(0.45f))
             {
                 OnWall(face, Kind::Wall, random.Range(1.0f, 2.4f), -0.05f, random.Range(0.4f, 1.1f), {0.42f, 0.5f, 0.32f}, 0.8f, -1.0f);
             }
-            // Ivy down from the ceiling: a woody stem wandering down the wall, sprigs of leaves off it as the land's grow
-            // (Form::Sprig), standing a little off the wall it clings to.
+            // Ivy down from the ceiling
             if (random.Chance(0.4f))
             {
                 for (int v = random.Int(2, 5); v > 0; --v)
@@ -632,7 +614,7 @@ struct Dresser
                     {
                         const float step = random.Range(0.18f, 0.3f);
                         glm::vec3 to = at + face.along * random.Range(-0.06f, 0.06f) - glm::vec3(0.0f, step, 0.0f);
-                        // (Kept on its wall's face.)
+                        // Kept on its wall's face
                         const float along = glm::dot(to - face.middle, face.along);
                         to += face.along * (std::clamp(along, -kFaceHalf, kFaceHalf) - along);
                         const glm::vec3 run = to - at;
@@ -648,7 +630,7 @@ struct Dresser
                     }
                 }
             }
-            // And growing up out of the corner of the floor and the wall: grass, and now and then a shrub.
+            // Growing up out of the corner of the floor and the wall
             if (random.Chance(0.25f))
             {
                 const glm::vec3 root = face.middle + face.along * random.Range(-kFaceHalf + 0.4f, kFaceHalf - 0.4f) + face.out * 0.22f;
@@ -663,11 +645,11 @@ struct Dresser
         {
             if (random.Chance(0.5f))
             {
-                // Moss over the floor.
+                // Moss over the floor
                 const float wide = random.Range(0.8f, 2.2f);
                 Stain(Kind::Floor, OnFloor(cell, 1.4f - wide * 0.5f), Up(), wide, wide * random.Range(0.6f, 1.0f), {0.22f, 0.36f, 0.12f}, 0.6f);
             }
-            // Leaves blown in and rotted down where they lay, brown; and grass up through the cracks here and there.
+            // Leaves blown in and rotted down where they lay, brown
             if (random.Chance(0.4f))
             {
                 const float wide = random.Range(0.5f, 1.2f);
@@ -680,7 +662,7 @@ struct Dresser
         }
     }
 
-    // Something growing (Form::Shrub, Tuft, Sprig) at its foot, so big, so green.
+    // Something growing (Form::Shrub, Tuft, Sprig) at its foot
     void Grows(Form form, const glm::vec3& at, const glm::vec3& size, const glm::vec3& green)
     {
         Add(form, Kind::Leaf, at, size);
@@ -691,7 +673,7 @@ struct Dresser
 
 } // namespace
 
-// A stain: its tint on the corners of a grid, a smooth falling away of it, broken only as broadly as the grid can show.
+// A stain: its tint on the corners of a grid, a smooth falling away of it
 MeshData StainMesh(float wide, float high, const glm::vec3& tint, float fade, uint32_t shape, float from)
 {
     const int across = std::clamp(static_cast<int>(wide / 0.045f), 8, 44);
@@ -745,7 +727,7 @@ MeshData StainMesh(float wide, float high, const glm::vec3& tint, float fade, ui
             mesh.vertices.push_back(MeshVertex{{q.x, q.y, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.5f + q.x, 0.5f + q.y}, Paint(glm::mix(glm::vec3(1.0f), tint, strength))});
         }
     }
-    // Facing -z.
+    // Facing -z
     for (int j = 0; j < up; ++j)
     {
         for (int i = 0; i < across; ++i)
@@ -760,8 +742,7 @@ MeshData StainMesh(float wide, float high, const glm::vec3& tint, float fade, ui
     return mesh;
 }
 
-// Ice built up in the corner of a floor and a wall: so long along the wall, so high up it and about as far out over the floor, hollow
-// between the two as it runs down, lumped and ridged, gone to nothing at its ends. Its edges a little into the wall and the floor.
+// Ice built up in the corner of a floor and a wall
 MeshData DriftMesh(float wide, float high, uint32_t shape)
 {
     const int along = std::clamp(static_cast<int>(wide / 0.05f), 12, 60);
@@ -802,7 +783,7 @@ MeshData DriftMesh(float wide, float high, uint32_t shape)
             normals[mesh.indices[t + k]] += face;
         }
     }
-    // (Wound so its faces look out of the corner, whichever way they came out.)
+    // Wound so its faces look out of the corner, whichever way they came out
     const size_t middle = static_cast<size_t>(along / 2) * (kUp + 1) + kUp / 2;
     if (normals[middle].z - normals[middle].y > 0.0f)
     {

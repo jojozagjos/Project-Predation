@@ -42,12 +42,10 @@
 #include <limits>
 #include <string>
 
-
-// What is drawn over the game: the HUD, the inventory, the player panels and the debug overlays.
+// What is drawn over the game
 
 namespace pred
 {
-
 void PredationGame::DrawDebugOverlays()
 {
     DebugDraw& draw = m_app->GetDebugDraw();
@@ -59,12 +57,8 @@ void PredationGame::DrawDebugOverlays()
         return;
     }
 
-    // What the creature sees, hears and means to do, and the surface it walks on.
     DrawCreatureOverlays(draw);
 
-    // A round is drawn as something that travels, with a short lit section and a mark where it
-    // arrives. Lighting the whole line at once, which is what this used to do, draws a diagram of
-    // a shot rather than a shot, and it stayed on screen long enough to read as a laser.
     for (const Tracer& tracer : m_tracers)
     {
         const glm::vec3 travel = tracer.to - tracer.from;
@@ -79,7 +73,7 @@ void PredationGame::DrawDebugOverlays()
         if (head < distance)
         {
             const float tail = std::max(head - kTracerLength, 0.0f);
-            // Dimmer the further it has gone, so a long shot thins out down range.
+            // Dimmer the further it has gone
             const float bright = 1.0f - 0.40f * (head / distance);
             const auto level = [bright](float channel)
             { return static_cast<uint8_t>(std::clamp(channel * bright, 0.0f, 255.0f)); };
@@ -88,18 +82,9 @@ void PredationGame::DrawDebugOverlays()
         }
         else if (tracer.hit && tracer.surface && !tracer.marked)
         {
-            // Arrived. The round leaves a hole where it landed and that is the whole of the effect:
-            // a burst that flashes and vanishes says only that something happened, and a hole says
-            // what happened and where, and is still saying it a minute later. Reading a room by the
-            // marks in it is worth more to this game than a spark is.
-            //
-            // `marked` rather than a test on the age, so it happens on the one frame the round
-            // arrives rather than on every frame the tracer survives afterwards.
+            // Arrived
             const_cast<Tracer&>(tracer).marked = true;
-            //
-            // Where the round struck is taken from the body it struck, as that body stands now, when
-            // there is one that moves: the shove from this same round has had the whole flight of
-            // the drawn tracer to carry it away from the point in the world where it was hit.
+            // Where the round struck is taken from the body it struck
             glm::vec3 at = tracer.to;
             glm::vec3 facing = tracer.normal;
             const PhysicsWorld& physics = m_app->GetPhysics();
@@ -113,10 +98,6 @@ void PredationGame::DrawDebugOverlays()
         }
     }
 
-    // The line a round was actually traced along, which is not the line it is drawn along: rounds
-    // are traced from the eye so the crosshair tells the truth, and drawn from the muzzle so they
-    // look right. Seeing both at once is the only way to check that difference has not become a
-    // lie, and it is a developer's question, so it lives behind a toggle rather than on screen.
     if (DebugCategories::IsEnabled(DebugCategory::Combat))
     {
         for (const Tracer& tracer : m_tracers)
@@ -130,9 +111,7 @@ void PredationGame::DrawDebugOverlays()
         }
     }
 
-    // The sockets on the weapon as it is actually held, with a line to the hand that is meant to be
-    // at each. Placing a grip is a matter of looking at where the hand lands, and there is nothing
-    // else that shows both at once.
+    // The sockets on the weapon as it is actually held
     if (m_screen == Screen::Editor && m_benchSockets && m_editorBodyBuilt && m_editorBody.HasWeapon())
     {
         const glm::quat hold = m_editorBody.WeaponRotation();
@@ -162,7 +141,7 @@ void PredationGame::DrawDebugOverlays()
 
     if (DebugCategories::IsEnabled(DebugCategory::Player) && m_cameraMode != CameraMode::FirstPerson)
     {
-        // Only worth drawing the capsule when it is not wrapped around the camera.
+        // Only worth drawing the capsule when it is not wrapped around the camera
         m_player.DebugDraw(draw);
     }
 
@@ -182,9 +161,7 @@ void PredationGame::DrawDebugOverlays()
                 {
                     return;
                 }
-                // Drawn in the entity's own frame. Building an axis-aligned box from the position
-                // and scale alone ignored the rotation, so anything turned showed a bounds box
-                // sitting at an angle to the collider it was supposed to describe.
+                // Drawn in the entity's own frame
                 const glm::mat4 model =
                     transform.Matrix() * glm::translate(glm::mat4(1.0f), mesh->bounds.Center());
                 draw.BoxOriented(model, mesh->bounds.HalfExtents(), Color::kCyan);
@@ -330,7 +307,7 @@ void PredationGame::DrawPlayerPanel()
 
 void PredationGame::DrawHud()
 {
-    // At the suit locker, only its own screen.
+    // At the suit locker, only its own screen
     if (m_suitLockerOpen)
     {
         DrawSuitLockerPanel();
@@ -345,21 +322,10 @@ void PredationGame::DrawHud()
                                            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
                                            ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground;
 
-    // Reticle. The gap opens with the weapon's current cone, so the crosshair says where rounds can
-    // actually go rather than always promising the centre of the screen.
+    // Reticle
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
 
-    // The microphone, top left, whenever voice could be sending.
-    //
-    // Everything about a microphone is otherwise invisible until somebody else says whether they
-    // could hear you, which is a slow way to find out that Windows never granted the game the
-    // device. This says three things at a glance: whether the microphone is open at all, how loud it
-    // is hearing you, and whether what it hears is actually going out.
-    //
-    // Mostly a testing tool, which is why it is plain and in a corner rather than designed.
-    //
-    // Only with somebody to talk to. Alone it said "nobody to hear you" in the corner of every single
-    // player game, which is true and of no use to anybody.
+    // The microphone, top left, whenever voice could be sending
     if (cv_micMeter.Get() && m_screen == Screen::Playing && m_sessionMode != SessionMode::Offline)
     {
         const bool open = m_microphone.Running();
@@ -371,8 +337,6 @@ void PredationGame::DrawHud()
         draw->AddRectFilled(origin, {origin.x + kWidth, origin.y + kHeight},
                             IM_COL32(18, 20, 26, 190), 2.0f);
 
-        // Green while it is going out, amber while it is heard but held back by the gate, grey when
-        // the microphone is shut. The colour is the state; the length is the loudness.
         const ImU32 colour = !open              ? IM_COL32(90, 94, 104, 200)
                              : m_voiceSending   ? IM_COL32(120, 210, 130, 230)
                                                 : IM_COL32(220, 180, 90, 230);
@@ -381,8 +345,6 @@ void PredationGame::DrawHud()
             draw->AddRectFilled(origin, {origin.x + kWidth * level, origin.y + kHeight}, colour, 2.0f);
         }
 
-        // Where the gate opens, so a threshold can be set by watching your own voice cross a line
-        // rather than by guessing at a number.
         if (cv_voiceOpenMic.Get())
         {
             const float mark = origin.x + kWidth * std::clamp(cv_voiceThreshold.Get(), 0.0f, 1.0f);
@@ -399,19 +361,14 @@ void PredationGame::DrawHud()
                       what.c_str());
     }
 
-    // The version, bottom left, quietly.
-    //
-    // It is on the title screen too, but by the time somebody is describing a problem they are
-    // usually in the game and not looking at the menu. A screenshot of a bug that says which build
-    // took it is worth a round of "which version were you running"; this whole session has had two
-    // of those.
+    // The version, bottom left, quietly
     {
         const char* version = BuildInfo::Label();
         const ImVec2 size = ImGui::CalcTextSize(version);
         draw->AddText({viewport->Pos.x + 10.0f, viewport->Pos.y + viewport->Size.y - size.y - 8.0f},
                       IM_COL32(180, 190, 200, 90), version);
     }
-    // Held by a creature: what is happening, and what to do about it.
+    // Held by a creature
     if (m_screen == Screen::Playing && m_player.State().alive)
     {
         bool held = false;
@@ -434,8 +391,7 @@ void PredationGame::DrawHud()
             const float t = static_cast<float>(m_time);
             const ImVec2 middle{centre.x, viewport->Pos.y + viewport->Size.y * 0.74f};
             {
-                // Struggling: the key to hammer in a ring that fills as you work free and drains as you
-                // tire, jerked each time you press it.
+                // Struggling
                 const float progress = std::clamp(struggle, 0.0f, 1.0f);
                 const float jolt = m_struggleKick;
                 const ImVec2 at{middle.x + m_struggleSide * jolt * 10.0f, middle.y - jolt * 6.0f};
@@ -470,8 +426,7 @@ void PredationGame::DrawHud()
     float gap = 2.0f;
     if (const WeaponDefinition* weapon = EquippedWeapon())
     {
-        // Half the vertical field of view maps to half the screen height, so a cone in degrees
-        // converts to pixels through the same projection the world is drawn with.
+        // Half the vertical field of view maps to half the screen height
         const float halfFov = glm::radians(cv_fov.Get()) * 0.5f;
         const float aspect = viewport->Size.x / std::max(viewport->Size.y, 1.0f);
         const float verticalHalfFov = std::atan(std::tan(halfFov) / std::max(aspect, 0.01f));
@@ -480,7 +435,7 @@ void PredationGame::DrawHud()
         gap = std::min(gap, viewport->Size.y * 0.25f);
     }
     const float tick = 5.0f;
-    // Dead, there is nothing in anybody's hands to aim.
+    // Dead, there is nothing in anybody's hands to aim
     if (cv_crosshair.Get() && m_player.State().alive && !DeviceOpen())
     {
         draw->AddLine({centre.x - gap - tick, centre.y}, {centre.x - gap, centre.y}, reticleColor, 1.5f);
@@ -490,7 +445,7 @@ void PredationGame::DrawHud()
     }
     if (cv_showFps.Get())
     {
-        // Averaged, so it can be read: a number that changes every frame is a blur.
+        // Averaged, so it can be read
         const float ms = FrameStats::Instance().AverageFrameMs();
         char fps[32];
         std::snprintf(fps, sizeof(fps), "%.0f fps", ms > 0.0f ? 1000.0f / ms : 0.0f);
@@ -498,17 +453,15 @@ void PredationGame::DrawHud()
         draw->AddText({viewport->Pos.x + viewport->Size.x - size.x - 12.0f, viewport->Pos.y + 10.0f},
                       IM_COL32(220, 220, 225, 170), fps);
     }
-    // Interaction prompt, just below the reticle.
+    // Interaction prompt, just below the reticle
     const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
-    // Nothing in the middle of the view from inside a locker: it is the slits you are looking at.
-    // Nor over a panel that is open.
+    // Nothing in the middle of the view from inside a locker
     const std::string prompt = m_hidingSpot >= 0 || LockerOpen() || m_mapOpen || m_inventoryOpen || m_paused || m_settingsOpen || CinematicFilmed() || DeviceOpen()
                                    ? std::string()
                                    : focus.prompt;
     if (!prompt.empty())
     {
-        // Marking the thing itself: the door, the locker, the crate -- where it is on the screen. At the crosshair still when the thing
-        // has no place on screen -- leaving a locker from the inside, or something at the very edge of the view.
+        // Marking the thing itself
         ImVec2 at{centre.x, centre.y};
         if (m_hidingSpot < 0)
         {
@@ -531,11 +484,7 @@ void PredationGame::DrawHud()
                 }
             }
         }
-        // (Made over -- you, 2026-11-29: it covered what you were looking at; FIX 770.) The thing itself marked, not covered: four small
-        // corner brackets round it, open in the middle. What can be done, beside them, never over it: a key cap, the verb, the thing's
-        // name quieter -- on a backing that fades out rather than a box -- turned to the other side near the screen's edge; eased in as
-        // the thing comes under the eye.
-        // A locked door with the keycard in hand is opened by swiping it: the fire button, not interact.
+        // The thing itself marked
         const bool swipe = m_hidingSpot < 0 && focus.kind == InteractionKind::Door && m_heldItem != kInvalidItem &&
                            m_heldItem == m_items.IdOf("keycard") && m_world.GetDoor(focus.payload) != nullptr &&
                            m_world.GetDoor(focus.payload)->locked;
@@ -564,7 +513,7 @@ void PredationGame::DrawHud()
         const ImVec2 nameText = font->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, name.c_str());
         const OverlayLayer layer("##prompt");
         ImDrawList* list = layer.Draw();
-        // The brackets, a little in as it eases in.
+        // The brackets, a little in as it eases in
         const float ring = 16.0f + 6.0f * (1.0f - alpha);
         const float arm = 6.0f;
         const ImU32 bracket = fade(255, 184, 84, 230);
@@ -574,7 +523,7 @@ void PredationGame::DrawHud()
             list->AddLine(c, {c.x - sign.x * arm, c.y}, bracket, 2.0f);
             list->AddLine(c, {c.x, c.y - sign.y * arm}, bracket, 2.0f);
         }
-        // The label: its key cap, the verb, the name.
+        // The label: its key cap, the verb, the name
         const float capH = std::max(keySize.y, verbSize.y) + 8.0f;
         const float capW = std::max(keySize.x + 14.0f, capH);
         const float space = 8.0f;
@@ -582,7 +531,7 @@ void PredationGame::DrawHud()
         const bool left = at.x + ring + 14.0f + width > viewport->Pos.x + viewport->Size.x - 24.0f;
         const float x0 = left ? at.x - ring - 14.0f - width : at.x + ring + 14.0f;
         const float y0 = at.y - capH * 0.5f;
-        // (Its backing: dark behind the words, readable over a lit screen or a white wall, fading out only past their end.)
+        // Its backing
         const ImU32 dark = fade(6, 8, 11, 215);
         const ImU32 clear = fade(6, 8, 11, 0);
         constexpr float kTail = 28.0f;
@@ -606,7 +555,7 @@ void PredationGame::DrawHud()
         {
             tx -= space + nameText.x;
         }
-        // (Outlined, so it holds against anything behind it.)
+        // Outlined, so it holds against anything behind it
         const float ty = y0 + (capH - verbSize.y) * 0.5f;
         for (const ImVec2 off : {ImVec2{1.0f, 1.0f}, ImVec2{-1.0f, 1.0f}, ImVec2{1.0f, -1.0f}, ImVec2{-1.0f, -1.0f}})
         {
@@ -625,15 +574,13 @@ void PredationGame::DrawHud()
         m_promptEntity = Entity{};
     }
 
-    // The belt (PredationGameSuitHud.cpp). Dead, what they carried is on the floor where they fell, and so is what showed it.
+    // The belt (PredationGameSuitHud.cpp)
     const bool showHands = m_player.State().alive;
     if (showHands)
     {
         DrawBelt();
     }
 
-    // What has just been picked out of the bar, named over it for a moment and fading: the bar is pictures, and a
-    // picture of a box is not always enough to say which box.
     {
         const Inventory::Slot& chosen = m_inventory.Selected();
         const ItemId chosenItem = chosen.IsEmpty() ? kInvalidItem : chosen.item;
@@ -660,14 +607,13 @@ void PredationGame::DrawHud()
         }
     }
 
-    // How the player is doing. Nothing to do with what is in their hands, which is where this was
-    // and why it only appeared when a weapon was out.
+    // How the player is doing
     if (m_player.State().alive)
     {
         DrawCondition();
     }
 
-    // What is in the weapon in hand, bottom right.
+    // What is in the weapon in hand, bottom right
     if (const WeaponDefinition* weapon = EquippedWeapon())
     {
         DrawRounds(*weapon);
@@ -680,9 +626,7 @@ void PredationGame::DrawHud()
     DrawSubtitle();
     DrawPlayerList();
 
-    // Whose eyes these are, and how to move to somebody else's. Without it a dead player is looking
-    // through a stranger with no way to tell whose view it is or that it can be changed.
-    // And when you are back. Nothing to press: it happens on its own, and this says so.
+    // Whose eyes these are, and how to move to somebody else's
     if (!m_player.State().alive && (m_respawnTimer > 0.0f || m_deadForGood) && !m_supportDrone.Active())
     {
         ImGui::SetNextWindowPos({centre.x, viewport->Pos.y + viewport->Size.y * 0.32f}, ImGuiCond_Always,
@@ -737,8 +681,7 @@ void PredationGame::DrawHud()
 
 void PredationGame::DrawPlayerList()
 {
-    // Only in a game with other people in it. On your own it is a list of one, which is a panel
-    // asking the player to look at their own name.
+    // Only in a game with other people in it
     if (m_sessionMode == SessionMode::Offline)
     {
         return;
@@ -750,7 +693,7 @@ void PredationGame::DrawPlayerList()
     }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    // Under the frame counter when there is one, rather than on top of it.
+    // Under the frame counter when there is one
     const float below = cv_showFps.Get() ? 34.0f : 16.0f;
     ImGui::SetNextWindowPos({viewport->Pos.x + viewport->Size.x - 16.0f, viewport->Pos.y + below},
                             ImGuiCond_Always, {1.0f, 0.0f});
@@ -765,8 +708,7 @@ void PredationGame::DrawPlayerList()
         return;
     }
 
-    // One row per player, this machine first. Health as a short bar rather than a number: from
-    // across the screen a bar says "hurt" at a glance and a number has to be read.
+    // One row per player, this machine first
     const auto row = [](const char* name, float health, bool alive, int pingMs, bool self,
                         bool spectated, bool host)
     {
@@ -799,9 +741,7 @@ void PredationGame::DrawPlayerList()
             ImGui::TextColored({0.62f, 0.40f, 0.38f, 1.0f}, "down");
         }
 
-        // Everybody's ping (you, 2026-11-29; FIX 761) -- and the host marked "host" again, on everybody's list (you, 2026-12-01): on
-        // its own it had a ping of 0 ms, waiting on nobody, and nobody could tell which of the crew it was. Seen from a client, the
-        // round trip to it after.
+        // Everybody's ping
         ImGui::SameLine(200.0f);
         if (host)
         {
@@ -825,7 +765,7 @@ void PredationGame::DrawPlayerList()
     for (const RemotePlayerView& other : others)
     {
         const bool watched = m_spectating >= 0 && static_cast<int>(other.id) == m_spectating;
-        // (The host, seen from a client: the round trip to it.)
+        // The host, seen from a client
         const int ping = !hosting && other.id == 0 ? static_cast<int>(m_client.PingMs()) : static_cast<int>(other.pingMs);
         row(other.name.c_str(), other.health, other.alive, ping, false, watched, other.id == 0);
     }
@@ -841,13 +781,10 @@ void PredationGame::DrawItemIcon(ItemId item, float boxSize) const
         return;
     }
 
-    // Inset a little, so the render's own framing does not touch the slot border.
     const float inset = boxSize * 0.06f;
     const ImVec2 origin = ImGui::GetCursorScreenPos();
 
-    // A pale backing, lighter at the top like a lit shelf, so a dark object has something to stand
-    // against. The weapons are near-black metal and polymer, which is right for them and made them
-    // black shapes on a black slot: the icon was there, in its real colours, and could not be seen.
+    // A pale backing, lighter at the top like a lit shelf
     ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
         {origin.x + 2.0f, origin.y + 2.0f}, {origin.x + boxSize - 2.0f, origin.y + boxSize - 2.0f},
         IM_COL32(128, 134, 144, 150), IM_COL32(128, 134, 144, 150), IM_COL32(74, 78, 88, 150),
@@ -860,7 +797,6 @@ void PredationGame::DrawItemIcon(ItemId item, float boxSize) const
 
 void PredationGame::MoveInventorySlot(int from, int to)
 {
-    // What is in the hands is written back first, so its magazine goes with it to the new slot.
     if (m_ammoSlot != Inventory::kNoSlot && m_weapon.HasWeapon())
     {
         m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve);
@@ -894,7 +830,7 @@ void PredationGame::DrawItemIconAt(ImDrawList* list, ItemId item, glm::vec2 min,
 
 PredationGame::ItemKindLook PredationGame::KindLookOf(ItemId id) const
 {
-    // What a thing is, for the inventory's and the loadout's eye: its kind's name and the colour it is marked in.
+    // What a thing is, for the inventory's and the loadout's eye
     const ItemDefinition* item = m_items.Get(id);
     if (item == nullptr)
     {
@@ -929,8 +865,7 @@ PredationGame::ItemKindLook PredationGame::KindLookOf(ItemId id) const
 
 void PredationGame::DrawMissionNotes(float right, float top, float high)
 {
-    // Every step known of the mission, in order: done, ticked and dimmed; open, with its note; still to come, dim -- what the crew
-    // has to go on, for whoever stops to read it (FIX 744). Nothing where there is no mission.
+    // Every step known of the mission, in order
     if (!AtSite() || !m_missionPlan.Valid() || m_objectives.steps.empty())
     {
         return;
@@ -980,11 +915,7 @@ void PredationGame::DrawMissionNotes(float right, float top, float high)
 
 void PredationGame::DrawInventoryPanel()
 {
-    // The inventory (FIX 740: made over -- you, 2026-11-24: "more like a AAA game, not a placeholder, and the dragging better"): the
-    // world dimmed behind it; a framed panel, its header and the weight carried; the belt's slots, large, each marked along its foot in
-    // its kind's colour, with what is in the hands lit; beside them, whatever is under the pointer (or in the hands) in detail. Dragged
-    // by hand: the thing lifted follows the pointer, the slot it would go to lights, let go there it goes, let go off the panel it is put
-    // down. A click takes it out (or puts it away); a double click the same; the right button puts it down.
+    // The inventory
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
 
     constexpr float kSlot = 104.0f;
@@ -1000,7 +931,7 @@ void PredationGame::DrawInventoryPanel()
     const float high = std::max(gridHigh + 150.0f, 470.0f);
     const ImVec2 at{viewport->Pos.x + (viewport->Size.x - wide) * 0.5f, viewport->Pos.y + (viewport->Size.y - high) * 0.5f};
 
-    // (The mission's whole list of steps beside it, to its left.)
+    // The mission's whole list of steps beside it, to its left
     DrawMissionNotes(at.x - 12.0f, at.y, high);
     ImGui::SetNextWindowPos(at, ImGuiCond_Always);
     ImGui::SetNextWindowSize({wide, high}, ImGuiCond_Always);
@@ -1016,8 +947,7 @@ void PredationGame::DrawInventoryPanel()
     }
     ImDrawList* list = ImGui::GetWindowDrawList();
     const ImVec2 end{at.x + wide, at.y + high};
-    // The world dimmed behind it: under every window -- the mission's steps beside it too, which had been under the dim until clicked
-    // (you, 2026-11-29; FIX 761).
+    // The world dimmed behind it
     ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, {viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y}, IM_COL32(4, 6, 9, 175));
     const ImU32 kAmber = IM_COL32(255, 176, 64, 255);
     const ImU32 kAmberSoft = IM_COL32(255, 176, 64, 60);
@@ -1025,7 +955,7 @@ void PredationGame::DrawInventoryPanel()
     const ImU32 kMuted = IM_COL32(128, 136, 148, 255);
     const ImU32 kLine = IM_COL32(70, 78, 90, 200);
 
-    // The panel: a deep gradient, a fine frame, cut corners' accents, the header strip.
+    // The panel: a deep gradient, a fine frame, cut corners' accents
     list->AddRectFilledMultiColor(at, end, IM_COL32(18, 22, 28, 244), IM_COL32(18, 22, 28, 244), IM_COL32(10, 12, 16, 250), IM_COL32(10, 12, 16, 250));
     list->AddRect(at, end, kLine, 0.0f, 0, 1.0f);
     for (const ImVec2 corner : {at, ImVec2{end.x, at.y}, ImVec2{at.x, end.y}, end})
@@ -1040,7 +970,7 @@ void PredationGame::DrawInventoryPanel()
     ImFont* font = ImGui::GetFont();
     const float base = ImGui::GetFontSize();
     list->AddText(font, base * 1.7f, {at.x + kPad, at.y + 14.0f}, kAmber, "INVENTORY");
-    // The weight carried, and the belt's slots in use.
+    // The weight carried, and the belt's slots in use
     float carried = 0.0f;
     int used = 0;
     for (int i = 0; i < slots; ++i)
@@ -1059,7 +989,7 @@ void PredationGame::DrawInventoryPanel()
 
     const auto kindOf = [this](ItemId id) { return KindLookOf(id); };
 
-    // The belt.
+    // The belt
     const ImVec2 grid{at.x + kPad, at.y + 80.0f};
     list->AddText({grid.x, grid.y - 20.0f}, kMuted, m_inventory.SlotCount() > kBeltSlots ? "BELT  (WEBBING FITTED)" : "BELT");
     const ImVec2 mouse = ImGui::GetIO().MousePos;
@@ -1076,7 +1006,6 @@ void PredationGame::DrawInventoryPanel()
             hovered = i;
         }
     }
-    // Dragging: begun on a press over something, a drag once it has moved a few pixels; ended on letting go.
     const bool overPanel = mouse.x >= at.x && mouse.x < end.x && mouse.y >= at.y && mouse.y < end.y;
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hovered >= 0 && !m_inventory.At(hovered).IsEmpty())
     {
@@ -1101,14 +1030,14 @@ void PredationGame::DrawInventoryPanel()
             }
             else if (!overPanel)
             {
-                // Let go off the panel: put down.
+                // Let go off the panel
                 m_inventory.SelectSlot(from);
                 DropSelected();
             }
         }
         else if (hovered == from && HandsAreFree() && (big == Inventory::kNoSlot || big == from))
         {
-            // A click: out into the hands, or put away again.
+            // A click: out into the hands, or put away again
             m_inventory.SelectSlot(m_inventory.SelectedSlot() == from ? Inventory::kNoSlot : from);
         }
         m_invPressed = -1;
@@ -1129,7 +1058,6 @@ void PredationGame::DrawInventoryPanel()
         const bool lifted = m_invDragging && i == m_invPressed;
         const bool target = m_invDragging && i == hovered && i != m_invPressed;
         const ItemKindLook kind = kindOf(slot.item);
-        // The tile: darker below, lit on the hover, its frame amber in the hands or under a dragged thing.
         const bool lit = i == hovered && !m_invDragging;
         list->AddRectFilledMultiColor(min, max, IM_COL32(40, 46, 56, lit ? 255 : 230), IM_COL32(40, 46, 56, lit ? 255 : 230),
                                       IM_COL32(20, 23, 29, 240), IM_COL32(20, 23, 29, 240));
@@ -1138,13 +1066,13 @@ void PredationGame::DrawInventoryPanel()
             list->AddRectFilled(min, max, kAmberSoft);
         }
         list->AddRect(min, max, inHands || target ? kAmber : lit ? IM_COL32(150, 160, 176, 255) : kLine, 2.0f, 0, inHands || target ? 2.0f : 1.0f);
-        // Its number, as on the keys.
+        // Its number, as on the keys
         const std::string number = std::to_string(i + 1);
         list->AddText({min.x + 6.0f, min.y + 4.0f}, IM_COL32(150, 156, 168, 200), number.c_str());
         if (item != nullptr && !lifted)
         {
             DrawItemIconAt(list, slot.item, glm::vec2(min.x + 8.0f, min.y + 6.0f), kSlot - 16.0f, 1.0f);
-            // Its kind, a bar along its foot.
+            // Its kind, a bar along its foot
             list->AddRectFilled({min.x + 1.0f, max.y - 4.0f}, {max.x - 1.0f, max.y - 1.0f}, kind.colour);
             if (slot.count > 1)
             {
@@ -1157,7 +1085,7 @@ void PredationGame::DrawInventoryPanel()
                 list->AddText({max.x - ImGui::CalcTextSize("2H").x - 6.0f, min.y + 4.0f}, kAmber, "2H");
             }
         }
-        // Its name under it, shortened to fit.
+        // Its name under it, shortened to fit
         std::string name = item != nullptr ? item->name : std::string("Empty");
         while (name.size() > 2 && ImGui::CalcTextSize(name.c_str()).x > kSlot)
         {
@@ -1166,7 +1094,7 @@ void PredationGame::DrawInventoryPanel()
         list->AddText({min.x, max.y + 5.0f}, item != nullptr ? (inHands ? kAmber : kInk) : IM_COL32(80, 86, 96, 255), name.c_str());
         if (inHands)
         {
-            // (A tag on the tile's top edge, not over its name.)
+            // A tag on the tile's top edge
             const ImVec2 tag = ImGui::CalcTextSize("IN HAND");
             list->AddRectFilled({min.x + (kSlot - tag.x) * 0.5f - 5.0f, min.y - tag.y * 0.5f - 1.0f},
                                 {min.x + (kSlot + tag.x) * 0.5f + 5.0f, min.y + tag.y * 0.5f + 1.0f}, kAmber, 2.0f);
@@ -1174,7 +1102,7 @@ void PredationGame::DrawInventoryPanel()
         }
     }
 
-    // In detail: what is under the pointer, or else what is in the hands.
+    // In detail: what is under the pointer, or else what is in the hands
     const ImVec2 detail{at.x + kPad * 2.0f + gridWide, at.y + 66.0f};
     const ImVec2 detailEnd{end.x - kPad, end.y - 56.0f};
     list->AddRectFilled(detail, detailEnd, IM_COL32(14, 17, 22, 230));
@@ -1201,14 +1129,13 @@ void PredationGame::DrawInventoryPanel()
         list->AddRectFilled({detail.x + 16.0f, y + 3.0f}, {detail.x + 22.0f, y + 13.0f}, kind.colour);
         list->AddText({detail.x + 28.0f, y}, kind.colour, kind.name);
         y += base + 10.0f;
-        // What it is for.
         if (!item->blurb.empty())
         {
             const float wrap = kDetailWide - 34.0f;
             list->AddText(font, base, {detail.x + 16.0f, y}, IM_COL32(186, 192, 202, 255), item->blurb.c_str(), nullptr, wrap);
             y += font->CalcTextSizeA(base, FLT_MAX, wrap, item->blurb.c_str()).y + 10.0f;
         }
-        // Its numbers.
+        // Its numbers
         const auto row = [&](const char* name, const std::string& value, ImU32 colour)
         {
             list->AddText({detail.x + 16.0f, y}, kMuted, name);
@@ -1238,12 +1165,12 @@ void PredationGame::DrawInventoryPanel()
         }
     }
 
-    // Along the foot: what the keys and the pointer do.
+    // Along the foot
     const char* help = "CLICK take out / put away    DRAG move    DRAG OFF or RIGHT CLICK put down    TAB close";
     list->AddLine({at.x + kPad, end.y - 40.0f}, {end.x - kPad, end.y - 40.0f}, kLine);
     list->AddText({at.x + kPad, end.y - 30.0f}, kMuted, help);
 
-    // The thing lifted, under the pointer, over everything.
+    // The thing lifted, under the pointer, over everything
     if (m_invDragging && m_invPressed >= 0 && m_invPressed < slots)
     {
         ImDrawList* front = ImGui::GetForegroundDrawList();
@@ -1257,7 +1184,7 @@ void PredationGame::DrawInventoryPanel()
             front->AddText({min.x, min.y + size + 4.0f}, kAmber, "PUT DOWN");
         }
     }
-    // (A drag let go of with the panel closing, or nothing under it: forgotten.)
+    // A drag let go of with the panel closing, or nothing under it
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left))
     {
         m_invPressed = -1;
@@ -1269,13 +1196,11 @@ void PredationGame::DrawInventoryPanel()
 
 void PredationGame::OnImGui()
 {
-    // The editor is a tool, not part of the game's own interface, so it is drawn whether or not the
-    // debug overlay is showing and it takes the screen to itself.
+    // The editor is a tool
     if (m_editor.IsOpen())
     {
         m_editor.DrawUi(m_editorScene, m_app->GetMeshes());
-        // Beside it, because it answers the one question the editor cannot: where does the hand end
-        // up. Only for something held: a ship has no grip to be placed.
+        // Beside it, because it answers the one question the editor cannot
         if (m_editor.IsWeapon())
         {
             DrawWeaponBench();
@@ -1284,7 +1209,7 @@ void PredationGame::OnImGui()
         return;
     }
 
-    // The boot screen first, once, over everything.
+    // The boot screen first, once, over everything
     if (!m_bootDone && DrawBootScreen())
     {
         return;
@@ -1296,8 +1221,7 @@ void PredationGame::OnImGui()
         return;
     }
 
-    // The HUD is part of the game, not the debug overlay, so it is always drawn -- except while a cinematic has the picture
-    // (a developer's), when there is nothing for it to say but what the intercom does.
+    // The HUD is part of the game
     if (m_cameraMode != CameraMode::Fly && !CinematicFilmed() && !m_mapOpen)
     {
         DrawHud();
@@ -1316,7 +1240,6 @@ void PredationGame::OnImGui()
         DrawPauseMenu();
     }
 
-    // Outside the overlay's switch, because it is asked for by name and read while playing.
     DrawBrainInspector();
 
     if (!m_app->IsOverlayVisible())
@@ -1326,9 +1249,7 @@ void PredationGame::OnImGui()
     }
 
 #if !PRED_DEV_TOOLS
-    // A player's F3: the frame rate the engine already shows, and the connection under it. The
-    // tuning panels below are for building the game, and in a player's hands a slider that moves
-    // the sun or the sprint speed is a way to break it rather than a setting.
+    // A player's F3
     DrawConnectionReadout();
 #else
     DrawToolsWindow();
@@ -1338,8 +1259,7 @@ void PredationGame::OnImGui()
 
 void PredationGame::KeepDebugOnTop()
 {
-    // The developer's windows -- the F3 overlay, the panels, the console last -- over everything else, whatever is open: the
-    // map, a cinematic, the title. (They are made before most of the game's windows, which otherwise came up over them.)
+    // The developer's windows
 #if PRED_DEV_TOOLS
     FitToolWindows();
 #endif
@@ -1352,6 +1272,5 @@ void PredationGame::KeepDebugOnTop()
         }
     }
 }
-
 
 } // namespace pred

@@ -32,7 +32,7 @@ TEST_CASE("A lamp's mood is the same on every machine at the same moment", "[lig
 
 TEST_CASE("Each mood behaves as its name says", "[lights]")
 {
-    // Sampled over two minutes at sixty a second.
+    // Sampled over two minutes at sixty a second
     const auto sample = [](LightMood mood, uint32_t seed)
     {
         std::vector<float> levels;
@@ -52,18 +52,18 @@ TEST_CASE("Each mood behaves as its name says", "[lights]")
         return static_cast<float>(count) / static_cast<float>(levels.size());
     };
 
-    // Steady is always on, dead always off.
+    // Steady is always on, dead always off
     CHECK(fractionBelow(sample(LightMood::Steady, 1u), 1.0f) == 0.0f);
     CHECK(fractionBelow(sample(LightMood::Dead, 1u), 0.001f) == 1.0f);
-    // A flickering lamp is mostly on, and does dip.
+    // A flickering lamp is mostly on, and does dip
     const std::vector<float> flicker = sample(LightMood::Flicker, 7u);
     CHECK(fractionBelow(flicker, 0.6f) > 0.002f);
     CHECK(fractionBelow(flicker, 0.6f) < 0.12f);
-    // A failing one is mostly off, and does come on.
+    // A failing one is mostly off, and does come on
     const std::vector<float> failing = sample(LightMood::Failing, 7u);
     CHECK(fractionBelow(failing, 0.05f) > 0.6f);
     CHECK(fractionBelow(failing, 0.05f) < 0.97f);
-    // A pulse never goes out and never stays still.
+    // A pulse never goes out and never stays still
     const std::vector<float> pulse = sample(LightMood::Pulse, 7u);
     CHECK(fractionBelow(pulse, 0.25f) == 0.0f);
     CHECK(fractionBelow(pulse, 0.6f) > 0.2f);
@@ -93,7 +93,7 @@ TEST_CASE("A circuit without power puts its lamps out, and emergency lamps stay 
     REQUIRE(lit.size() == 1);
     CHECK(lit.front().color.r > lit.front().color.g * 3.0f); // what is left is the red one
 
-    // And a dark lamp's fitting is dark: nothing glowing where no light comes from.
+    // A dark lamp's fitting is dark
     const MeshRenderer* ceiling = scene.GetMeshRenderer(lights.Lights()[0].fitting);
     REQUIRE(ceiling != nullptr);
     CHECK(ceiling->material.emissive.r == 0.0f);
@@ -107,7 +107,7 @@ TEST_CASE("A circuit without power puts its lamps out, and emergency lamps stay 
 
 TEST_CASE("A lamp is put in the cells of the view its light reaches, and in none it does not", "[light][cluster]")
 {
-    // Looking down -z from the origin, with a 90 degree view.
+    // Looking down -z from the origin, with a 90 degree view
     const glm::mat4 view = glm::lookAtRH(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::mat4 projection = glm::perspectiveRH_ZO(glm::radians(90.0f), 16.0f / 9.0f, 0.1f, 300.0f);
     constexpr int kAcross = SceneRenderer::kClusterAcross;
@@ -117,7 +117,7 @@ TEST_CASE("A lamp is put in the cells of the view its light reaches, and in none
     const auto slice = [&](int cell) { return cell / (kAcross * kUp); };
     std::vector<int> cells;
 
-    // A small lamp dead ahead, ten metres off: the middle cells, and the slices round ten metres.
+    // A small lamp dead ahead, ten metres off
     SceneRenderer::ClusterCells(view, projection, {0.0f, 0.0f, -10.0f}, 0.5f, false, {}, {}, cells);
     REQUIRE_FALSE(cells.empty());
     const float perLog = static_cast<float>(SceneRenderer::kClusterSlices) / std::log(SceneRenderer::kClusterFar / SceneRenderer::kClusterNear);
@@ -129,7 +129,7 @@ TEST_CASE("A lamp is put in the cells of the view its light reaches, and in none
         CHECK(std::abs(slice(cell) - tenMetres) <= 1);
     }
 
-    // Off to the right: the right-hand cells only.
+    // Off to the right
     SceneRenderer::ClusterCells(view, projection, {6.5f, 0.0f, -8.0f}, 0.5f, false, {}, {}, cells);
     REQUIRE_FALSE(cells.empty());
     for (const int cell : cells)
@@ -137,11 +137,11 @@ TEST_CASE("A lamp is put in the cells of the view its light reaches, and in none
         CHECK(column(cell) > kAcross / 2);
     }
 
-    // Wholly behind the camera: nowhere.
+    // Wholly behind the camera
     SceneRenderer::ClusterCells(view, projection, {0.0f, 0.0f, 6.0f}, 1.0f, false, {}, {}, cells);
     CHECK(cells.empty());
 
-    // Round the camera itself: the nearest slice everywhere across and up.
+    // Round the camera itself
     SceneRenderer::ClusterCells(view, projection, glm::vec3(0.0f), 3.0f, false, {}, {}, cells);
     int nearest = 0;
     for (const int cell : cells)
@@ -150,8 +150,6 @@ TEST_CASE("A lamp is put in the cells of the view its light reaches, and in none
     }
     CHECK(nearest == kAcross * kUp);
 
-    // Beside the camera, a lamp reaches the near cells on its own side and not the far side of the picture:
-    // round, not a box. This is what used to put a lamp in every cell there was.
     SceneRenderer::ClusterCells(view, projection, {4.0f, 0.0f, -1.0f}, 4.5f, false, {}, {}, cells);
     REQUIRE_FALSE(cells.empty());
     int farLeft = 0;
@@ -162,7 +160,7 @@ TEST_CASE("A lamp is put in the cells of the view its light reaches, and in none
     CHECK(farLeft == 0);
     CHECK(cells.size() < static_cast<size_t>(kAcross * kUp * SceneRenderer::kClusterSlices / 2));
 
-    // Kept in a box that ends before the view: nowhere.
+    // Kept in a box that ends before the view
     SceneRenderer::ClusterCells(view, projection, {0.0f, 0.0f, -5.0f}, 5.0f, true, {-1.0f, -1.0f, 1.0f}, {1.0f, 1.0f, 3.0f}, cells);
     CHECK(cells.empty());
 }
@@ -179,7 +177,7 @@ TEST_CASE("A lamp kept ready is made another where it is wanted, and put out whe
     lights.Gather(lit);
     CHECK(lit.size() == 1);
 
-    // Aimed somewhere else, coloured, and put on a circuit with power: it lights there, and the lamp after it is untouched.
+    // Aimed somewhere else, coloured, and put on a circuit with power
     lights.Retune(lamp, {20.0f, 9.0f, -3.0f}, {1.0f, -1.0f, 0.0f}, {1.0f, 0.7f, 0.3f}, 40.0f, 18.0f, 70.0f, 120.0f, 1);
     lights.Update(scene, 2.0f);
     lit.clear();
@@ -190,7 +188,7 @@ TEST_CASE("A lamp kept ready is made another where it is wanted, and put out whe
     CHECK(lit[0].range == 18.0f);
     CHECK(lit[1].position == glm::vec3(0.0f, 5.0f, 0.0f));
 
-    // Back on a dead circuit: dark again.
+    // Back on a dead circuit
     lights.Retune(lamp, {0.0f, 0.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, glm::vec3(0.0f), 0.0f, 1.0f, 60.0f, 90.0f, 7);
     lights.Update(scene, 3.0f);
     lit.clear();
@@ -205,7 +203,7 @@ TEST_CASE("A failing lamp dark for the moment is still gathered, giving no light
     meshes.SetHeadless(true);
     LevelLights lights;
     lights.Add(scene, meshes, LightKind::Ceiling, LightMood::Failing, {0.0f, 3.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 1);
-    // A moment when it is out (a failing lamp is dark for seconds at a time).
+    // A moment when it is out
     float when = -1.0f;
     for (float t = 0.0f; t < 60.0f && when < 0.0f; t += 0.05f)
     {

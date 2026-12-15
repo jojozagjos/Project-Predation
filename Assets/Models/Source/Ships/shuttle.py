@@ -1,19 +1,4 @@
-"""The ship's shuttle -- a worn CIRRA dropship that sets four people down on a site and takes them off again.
-
-In the game's frame (shiplib), its feet on y 0, its nose towards -z: the cabin floor at 0.7; the cockpit ahead (the windscreen
-raked up from the prow, the console under it, two seats at the controls and two raised behind them), the cabin and hold behind
-that, and at the back the one door: the ramp, hinged at its foot (no airlock -- you, 2026-12-07).
-
-The game reads, by name (Game/World/Vehicles.h):
-  sockets   arrival, console, lamp, cabin_min, cabin_max
-  boxes     seat_left, seat_right, seat_rear_left, seat_rear_right, seat_riser, console, dash_top, tool_shelf,
-            door_control_0 (inside, by the ramp) / _1 (outside, on the stern beside it)   -- never drawn
-            fx_ramp_hinge   -- what the ramp swings about (Vehicles.cpp)
-            solid_...   what is walked into; solid_ramp (the ramp down), solid_ramp_shut (up); the hull a slab on every face
-  drawn     fx_windscreen (the glass: rain runs on it), fx_console_screen, fx_door_lamp_0, fx_engine_glow_*, ramp_*
-
-    blender --background --factory-startup --python shuttle.py -- <out.glb> <out.blend>
-"""
+"""The ship's shuttle"""
 
 import math
 import os
@@ -30,7 +15,7 @@ import shiplib as s  # noqa: E402
 s.reset()
 box, cyl, socket, turned, boxpart = s.box, s.cyl, s.socket, s.turned_box, s.boxpart
 
-# --- Materials -----------------------------------------------------------------------------------------------------------
+# Materials
 paint = s.mat("shuttle_paint", (0.26, 0.27, 0.285), 0.6, 0.4, surface="painted_metal", surface_scale=1.4, surface_on_thing=1, surface_wear=0.65)
 trim = s.mat("shuttle_trim", (0.07, 0.075, 0.08), 0.55, 0.55, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
 lining = s.mat("shuttle_lining", (0.47, 0.48, 0.48), 0.6, 0.3, surface="ship_panel", surface_scale=8.0, surface_on_thing=1, surface_keep=0.2)
@@ -59,20 +44,19 @@ glow_amber = s.mat("shuttle_glow_amber", (1.0, 0.6, 0.15), 0.4, 0.0, glow=(1.0, 
 engine_glow = s.mat("shuttle_engine_glow", (1.0, 0.55, 0.25), 0.4, 0.0, glow=(1.0, 0.55, 0.25), glow_strength=0.25)
 tool_place = s.mat("shuttle_tool_place", (0.78, 0.62, 0.1), 0.6, 0.0)
 
-# --- The numbers -----------------------------------------------------------------------------------------------------------
+# The numbers
 DECK = 0.7         # the floor's top
-STERN = 3.3        # the hull's back face, round the ramp's opening
+STERN = 3.3
 SKIN = 0.06        # the hull's thickness
-OPEN_HALF = 1.6    # the opening at the back: x +-1.6, from the floor to 3.0
+OPEN_HALF = 1.6    # the opening at the back
 OPEN_TOP = 3.0
-HINGE = (0.0, 0.68, STERN + 0.06)   # the ramp's hinge (Vehicles.cpp: kRampHinge)
+HINGE = (0.0, 0.68, STERN + 0.06)   # the ramp's hinge
 RAMP_HALF = 1.75
 RAMP_TOP = 3.3
 RAMP_THICK = 0.07
 RAMP_LONG = RAMP_TOP - HINGE[1]
-RAMP_OPEN = 90.0 + math.degrees(math.asin((HINGE[1] - 0.03) / RAMP_LONG))   # how far it swings down (Vehicles.cpp: kRampOpen)
-NOSE = -4.45       # ahead of here the hull is faceted, flat-shaded (you, 2026-12-07: "not smooth")
-
+RAMP_OPEN = 90.0 + math.degrees(math.asin((HINGE[1] - 0.03) / RAMP_LONG))   # how far it swings down
+NOSE = -4.45
 
 def outline(half, low, high, bottom_round, top_round):
     """A section across the hull, (x, y), twelve points round from the belly's port edge: rounded corners, top and bottom."""
@@ -81,7 +65,6 @@ def outline(half, low, high, bottom_round, top_round):
              (half, high - top_round), (half - top_round * k, high - top_round * k), (half - top_round, high)]
     left = [(-x, y) for x, y in reversed(right)]
     return list(reversed(left)) + list(reversed(right))
-
 
 BODY = outline(2.3, 0.45, 3.45, 0.4, 0.7)
 SECTIONS = [
@@ -94,12 +77,10 @@ SECTIONS = [
     (STERN, outline(2.15, 0.52, 3.3, 0.38, 0.6)),   # drawn in at the back
 ]
 
-
 def inset(points, by):
     """An outline drawn in all round by `by` (towards the middle: x to 0, y to the section's middle height)."""
     mid = (min(y for _, y in points) + max(y for _, y in points)) / 2.0
     return [(x - by * (1 if x > 0 else -1), y - by * (1 if y > mid else -1)) for x, y in points]
-
 
 def at_z(z):
     """The hull's outline at z, between its sections."""
@@ -108,7 +89,6 @@ def at_z(z):
             t = (z - z0) / (z1 - z0)
             return [(pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t) for pa, pb in zip(a, b)]
     return SECTIONS[-1][1]
-
 
 def half_at(z, y):
     """How far out the hull's inside is at z, at a height y."""
@@ -120,8 +100,7 @@ def half_at(z, y):
             best = max(best, x0 + (x1 - x0) * (y - y0) / (y1 - y0))
     return best
 
-
-# --- The shell: one skin from the prow to the stern, lined inside, its windows and the opening at the back cut in it ----------
+# The shell: one skin from the prow to the stern, lined inside
 shell = s.loft("shell", SECTIONS, paint, closed=True, cap_start=True, cap_end=True)
 shell.data.materials.append(lining)
 thick = shell.modifiers.new("thick", "SOLIDIFY")
@@ -130,7 +109,7 @@ thick.offset = -1.0
 thick.use_even_offset = True
 thick.material_offset = 1
 thick.material_offset_rim = 1
-# The windscreen down the whole slope from the prow to the roof, three panes nearly the cockpit's width (you, 2026-12-07: bigger).
+# The windscreen down the whole slope from the prow to the roof
 WINDSCREEN = [((-1.32, 1.47, -6.6), (-0.42, 2.9, -5.32)), ((-0.36, 1.47, -6.6), (0.36, 2.9, -5.32)), ((0.42, 1.47, -6.6), (1.32, 2.9, -5.32))]
 SIDE_WINDOWS = [((sx * 1.9, 1.75, -5.05), (sx * 2.6, 2.45, -4.62)) for sx in (-1, 1)] + [((sx * 1.9, 1.75, -4.38), (sx * 2.6, 2.45, -3.95)) for sx in (-1, 1)] + \
                [((sx * 1.9, 2.35, -2.05), (sx * 2.6, 2.72, -1.45)) for sx in (-1, 1)]
@@ -150,12 +129,12 @@ for o in [o for o in bpy.context.scene.objects if o.name.startswith("cutter_")]:
     bpy.data.objects.remove(o, do_unlink=True)
 shell.data.shade_smooth()
 shell.data.set_sharp_from_angle(angle=math.radians(38))
-# The nose faceted: every face ahead of NOSE flat (Blender's y is the game's -z).
+# The nose faceted
 for poly in shell.data.polygons:
     if -poly.center.y < NOSE:
         poly.use_smooth = False
 
-# The glass: the shell's own surface a little in, kept only in the windows, its edges let into the frames.
+# The glass: the shell's own surface a little in, kept only in the windows
 glass_skin = s.loft("fx_windscreen", [(z, inset(o, SKIN * 0.5)) for z, o in SECTIONS[:6]], glass, closed=True)
 keep_boxes = []
 for i, (lo, hi) in enumerate(WINDSCREEN + SIDE_WINDOWS):
@@ -177,7 +156,7 @@ bpy.context.view_layer.objects.active = glass_skin
 for m in list(glass_skin.modifiers):
     bpy.ops.object.modifier_apply(modifier=m.name)
 bpy.data.objects.remove(keep, do_unlink=True)
-# Only its outward faces: seen from outside, looked out through from in (and what rain runs down).
+# Only its outward faces
 bm = bmesh.new()
 bm.from_mesh(glass_skin.data)
 inward = []
@@ -191,8 +170,7 @@ bmesh.ops.delete(bm, geom=inward, context="FACES")
 bm.to_mesh(glass_skin.data)
 bm.free()
 
-
-# --- Outside ---------------------------------------------------------------------------------------------------------------
+# Outside
 def ring(name, z, width, proud, material):
     """A raised band of steel round the hull at z."""
     base = at_z(z)
@@ -205,14 +183,12 @@ def ring(name, z, width, proud, material):
     band.data.set_sharp_from_angle(angle=math.radians(38))
     return band
 
-
 for z in (-4.5, -2.1, 1.0, 2.55):
     ring("frame_ring", z, 0.16, 0.035, trim)
 
 def side_half(z):
     """How far out the hull's straight side is at z (its outline's third point, to port)."""
     return -at_z(z)[2][0]
-
 
 def side_strip(name, z0, z1, y0, y1, proud, material):
     """A strip painted along a side, following the skin from z0 to z1 (through every section between), `proud` of it."""
@@ -224,18 +200,16 @@ def side_strip(name, z0, z1, y0, y1, proud, material):
             rows.append((z, [(sx * (h - 0.01), y0), (sx * (h + proud), y0), (sx * (h + proud), y1), (sx * (h - 0.01), y1)]))
         s.loft(name, rows, material, closed=True, cap_start=True, cap_end=True)
 
-
-# The yellow belt along each side, under the windows, on the skin all the way.
+# The yellow belt along each side, under the windows, on the skin all the way
 side_strip("belt", -4.4, 2.5, 1.62, 1.72, 0.012, hazard_y)
-# The company's mark on each side, aft of the windows: painted flat on the skin (as the Kestrel's signs draw it), turned with
-# the side as it widens aft.
+# The company's mark on each side, aft of the windows
 MARK_Z = -3.0
 MARK_H = 0.3
 lean = math.degrees(math.atan2(side_half(MARK_Z + 0.5) - side_half(MARK_Z - 0.5), 1.0))
 for sx in (-1, 1):
     s.cirra_mark("lettering", (sx * (side_half(MARK_Z) + 0.007), 2.02, MARK_Z), MARK_H, sx * (90.0 - lean), lettering, mark_bar)
 
-# The stern round the opening: a dark frame, the ramp's hinge barrels at its foot.
+# The stern round the opening
 for sx in (-1, 1):
     box("stern_jamb", (sx * OPEN_HALF, DECK, STERN - 0.08), (sx * (OPEN_HALF + 0.12), OPEN_TOP + 0.02, STERN + 0.015), trim, bevel=0.01)
 box("stern_head", (-OPEN_HALF - 0.12, OPEN_TOP, STERN - 0.08), (OPEN_HALF + 0.12, OPEN_TOP + 0.12, STERN + 0.015), trim, bevel=0.01)
@@ -243,16 +217,15 @@ box("stern_sill", (-OPEN_HALF - 0.12, 0.5, STERN - 0.08), (OPEN_HALF + 0.12, DEC
 for x in (-1.2, 0.0, 1.2):
     cyl("ramp_hinge_barrel", (x, HINGE[1], HINGE[2] + 0.005), 0.055, 0.5, "x", trim, segments=12)
 
-# The prow: one headlight in its middle (you, 2026-12-07), a sensor blister under it, a bumper strip along its foot.
+# The prow: one headlight in its middle, a sensor blister under it, a bumper strip along its foot
 cyl("headlight_rim", (0.0, 1.1, -6.81), 0.14, 0.06, "z", trim, segments=16)
 cyl("fx_headlight", (0.0, 1.1, -6.835), 0.105, 0.02, "z", head_white, segments=16)
 cyl("blister", (0.0, 0.5, -6.0), 0.22, 0.2, "y", trim, segments=16, radius2=0.16)
 box("bumper", (-0.75, 0.86, -6.85), (0.75, 0.95, -6.75), rubber, bevel=0.01)
 
-# On top: a fairing along the roof, the fin at the back, the mast and its light, an aerial.
+# On top: a fairing along the roof, the fin at the back, the mast and its light, an aerial
 def fairing_ring(z, half, top, bottom):
     return [(-half, bottom), (half, bottom), (half * 0.65, top), (-half * 0.65, top)]
-
 
 s.loft("spine", [(-4.3, fairing_ring(-4.3, 0.2, 3.47, 3.4)), (-3.4, fairing_ring(-3.4, 0.5, 3.68, 3.4)),
                  (1.6, fairing_ring(1.6, 0.5, 3.68, 3.4)), (2.9, fairing_ring(2.9, 0.3, 3.52, 3.38))], paint, closed=True, cap_start=True, cap_end=True)
@@ -275,8 +248,7 @@ box("fx_mast_light", (-0.06, 4.15, -3.07), (0.06, 4.25, -2.96), red)
 cyl("aerial", (0.3, 3.95, 0.4), 0.008, 0.6, "y", bare, segments=6)
 cyl("aerial_base", (0.3, 3.68, 0.4), 0.04, 0.06, "y", trim, segments=10)
 
-# The engines: a pod up on either flank on a stub wing -- the same make of thruster as the ship's (shiplib.thruster), its bell
-# glowing when they burn; a nav lamp on each pod's outer side.
+# The engines
 ENGINE_HALF = 0.48
 for sx, side in ((-1, "left"), (1, "right")):
     x = sx * 3.05
@@ -287,7 +259,7 @@ for sx, side in ((-1, "left"), (1, "right")):
     s.thruster("engine_" + side, (x, y, 1.55), ENGINE_HALF, 3.2, paint, trim, nozzle, trim, "fx_engine_glow_" + side, engine_glow, segments=20)
     box("fx_nav_" + side, (x + sx * ENGINE_HALF, y - 0.06, -0.5), (x + sx * (ENGINE_HALF + 0.03), y + 0.06, -0.3), red if sx < 0 else green)
 
-# Underneath: the belly lift jets, and the legs -- a sleeve out of the belly, a polished strut, a piston, a broad foot.
+# Underneath
 for (x, z) in ((-0.9, -4.6), (0.9, -4.6), (-1.2, 1.9), (1.2, 1.9)):
     cyl("lift_housing", (x, 0.42, z), 0.3, 0.1, "y", trim, segments=16)
     cyl("lift_nozzle", (x, 0.34, z), 0.22, 0.08, "y", nozzle, segments=16, radius2=0.26)
@@ -300,44 +272,40 @@ for sx in (-1, 1):
         cyl("leg_piston", (x + sx * 0.18, 0.2, z + 0.12), 0.03, 0.26, "y", bare, segments=8)
         cyl("leg_foot", (x, 0.035, z), 0.26, 0.07, "y", trim, segments=16, radius2=0.22)
 
-# --- Inside: the floor, the ribs, the ceiling's lamp and trays ---------------------------------------------------------------
+# Inside: the floor, the ribs, the ceiling's lamp and trays
 fl = lambda z, w: [(-w, DECK - 0.04), (w, DECK - 0.04), (w, DECK), (-w, DECK)]  # noqa: E731
 s.loft("deck", [(-6.15, fl(-6.15, 1.4)), (-5.4, fl(-5.4, 1.88)), (-4.5, fl(-4.5, 2.12)), (2.6, fl(2.6, 2.12)), (STERN - 0.08, fl(STERN, 1.98))], deck,
        closed=True, cap_start=True, cap_end=True)
-# Ribs inside the hull, from the floor up and over (behind the cockpit), and the lining's seams between them.
+# Ribs inside the hull, from the floor up and over (behind the cockpit)
 for z in (-2.6, 1.75):
     pts = inset(at_z(z), SKIN)
     upper = [p for p in pts if p[1] > DECK]
     rib_in = [(x - 0.07 * (1 if x > 0 else -1), y - (0.07 if y > 2.0 else 0.0)) for x, y in upper]
     prof = upper + list(reversed(rib_in))
     rib = s.loft("rib", [(z - 0.05, prof), (z + 0.05, prof)], trim, closed=True, cap_start=True, cap_end=True)
-# The ceiling: a lamp down the middle of the cabin and one over the ramp.
+# The ceiling
 for z0, z1 in ((-1.5, -0.4), (1.8, 2.4)):
     box("fx_cabin_light", (-0.35, 3.33, z0), (0.35, 3.37, z1), lamp_white)
     box("light_housing", (-0.42, 3.36, z0 - 0.07), (0.42, 3.39, z1 + 0.07), trim)
 
-# --- The cockpit: the console under the windscreen, its dash sloping up to the glass, two seats at it and two raised behind ------
+# The cockpit
 DASH_TILT = 38.0
 DASH_LONG = 0.7
 DASH_WIDE = 2.0  # between the side consoles
 dash_mid = (0.0, 1.42 - DASH_LONG * 0.5 * math.sin(math.radians(DASH_TILT)), -6.08 + DASH_LONG * 0.5 * math.cos(math.radians(DASH_TILT)))
-# The console under it: its body only up to the dash's low edge (any higher and it comes up through the dash, across the screen),
-# a panel closing the back of it under the dash's high edge.
+# The console under it
 box("console_body", (-DASH_WIDE / 2, DECK, -6.12), (DASH_WIDE / 2, 0.96, -5.5), casing, bevel=0.02)
 box("console_back", (-DASH_WIDE / 2, 0.96, -6.14), (DASH_WIDE / 2, 1.4, -6.06), casing)
 turned("dash", dash_mid, (DASH_WIDE, 0.06, DASH_LONG), 0.0, casing, bevel=0.01, pitch=DASH_TILT)
 boxpart("dash_top", dash_mid, (DASH_WIDE, 0.06, DASH_LONG), pitch=DASH_TILT, hidden=True)
 
-
 def on_dash(over, along, across=0.0):
     """A point on the dash: `across` it, `along` it from its middle towards the seats, `over` its top."""
     t = math.radians(DASH_TILT)
-    # The dash's own axes: x across; y its top's normal (up, tipped towards the seats); z along it, down towards the seats.
+    # The dash's own axes
     return (dash_mid[0] + across, dash_mid[1] + over * math.cos(t) - along * math.sin(t), dash_mid[2] + over * math.sin(t) + along * math.cos(t))
 
-
-# The site's screen sits in a bezel in the middle (PredationGameContracts: at dash_top); switches on either side of it, and the
-# launch console's lit strip along its top edge.
+# The site's screen sits in a bezel in the middle
 turned("dash_bezel", on_dash(0.036, 0.02), (1.02, 0.012, 0.52), 0.0, hazard_k, pitch=DASH_TILT)
 turned("fx_console_screen", on_dash(0.036, -0.27), (DASH_WIDE - 0.2, 0.008, 0.03), 0.0, screen_glow, pitch=DASH_TILT)
 for sx in (-1, 1):
@@ -346,14 +314,14 @@ for sx in (-1, 1):
             m = glow_green if (i + r) % 4 == 0 else glow_amber if (i * 3 + r) % 7 == 0 else cap
             turned("dash_switch", on_dash(0.04, -0.12 + r * 0.11, sx * (0.62 + i * 0.08)), (0.05, 0.02, 0.05), 0.0, m, pitch=DASH_TILT)
 boxpart("console", (0.0, 1.05, -5.9), (0.9, 0.4, 0.4), hidden=True)
-# The overhead panel behind the windscreen's top, flat on the ceiling (which rises aft at the slope between the sections).
+# The overhead panel behind the windscreen's top, flat on the ceiling
 CEILING_PITCH = -math.degrees(math.atan2(SECTIONS[3][1][6][1] - SECTIONS[2][1][6][1], SECTIONS[3][0] - SECTIONS[2][0]))
 OVER_Z = -5.04
 over_y = SECTIONS[2][1][6][1] - SKIN + (SECTIONS[3][1][6][1] - SECTIONS[2][1][6][1]) * (OVER_Z - SECTIONS[2][0]) / (SECTIONS[3][0] - SECTIONS[2][0])
 turned("overhead", (0.0, over_y - 0.045, OVER_Z), (2.2, 0.08, 0.36), 0.0, casing, pitch=CEILING_PITCH)
 for i in range(10):
     turned("overhead_switch", (-0.9 + i * 0.2, over_y - 0.1, OVER_Z), (0.05, 0.03, 0.05), 0.0, glow_green if i % 4 == 1 else cap, pitch=CEILING_PITCH)
-# Side consoles beside the front seats, a stick and a throttle on them.
+# Side consoles beside the front seats, a stick and a throttle on them
 for sx in (-1, 1):
     box("side_console", (sx * 1.0, DECK, -5.75), (sx * 1.55, 1.25, -4.15), casing, bevel=0.015)
     for r in range(2):
@@ -362,7 +330,7 @@ for sx in (-1, 1):
                 glow_amber if (i + r) % 5 == 2 else cap)
     cyl("stick", (sx * 1.15, 1.4, -4.55), 0.022, 0.3, "y", trim, segments=8)
     cyl("stick_grip", (sx * 1.15, 1.58, -4.55), 0.035, 0.12, "y", rubber, segments=8)
-# The four seats: a pedestal, a cushion, a tall back with a headrest, harness straps; the back two on a step.
+# The four seats
 SEATS = (("seat_left", -0.6, 0.925, -4.6), ("seat_right", 0.6, 0.925, -4.6), ("seat_rear_left", -0.6, 1.275, -3.15),
          ("seat_rear_right", 0.6, 1.275, -3.15))
 box("riser", (-1.45, DECK, -3.7), (1.45, 1.05, -2.9), deck, bevel=0.01)
@@ -379,7 +347,7 @@ for name, x, y, z in SEATS:
     for sx in (-1, 1):
         box("seat_arm", (x + sx * 0.25, y + 0.2, z - 0.15), (x + sx * 0.29, y + 0.3, z + 0.28), trim)
         turned("seat_strap", (x + sx * 0.13, y + 0.62, z + 0.235), (0.05, 0.75, 0.012), 0.0, strap, pitch=8.0)
-# What is walked into in the cockpit: the console, its sides, the seats, the step.
+# What is walked into in the cockpit
 boxpart("solid_console", (0.0, 0.97, -5.93), (2.7, 0.55, 0.4))
 boxpart("solid_dash", dash_mid, (DASH_WIDE, 0.08, DASH_LONG), pitch=DASH_TILT)
 for sx in (-1, 1):
@@ -389,7 +357,7 @@ for name, x, y, z in SEATS:
     boxpart("solid_" + name + "_back", (x, y + 0.6, z + 0.32), (0.5, 0.85, 0.16))
 boxpart("solid_riser", (0.0, 0.875, -3.3), (2.9, 0.35, 0.8))
 
-# --- The cabin and hold: the tools' shelf to port, tie-down rails on the floor, the rest kept clear (you, 2026-12-07) -----------
+# The cabin and hold
 SHELF_X = -half_at(-0.8, 1.6) + 0.17
 box("tool_board", (SHELF_X - 0.16, 1.6, -1.25), (SHELF_X - 0.13, 2.3, -0.35), trim)
 box("tool_shelf", (SHELF_X - 0.14, 1.63, -1.22), (SHELF_X + 0.15, 1.67, -0.38), trim)
@@ -398,8 +366,7 @@ box("tool_place", (SHELF_X - 0.05, 1.665, -1.16), (SHELF_X + 0.03, 1.676, -0.94)
 box("tool_place", (SHELF_X - 0.07, 1.665, -0.82), (SHELF_X + 0.05, 1.676, -0.62), tool_place)
 boxpart("tool_shelf", (SHELF_X + 0.005, 1.65, -0.8), (0.29, 0.04, 0.84), hidden=True)
 boxpart("solid_tool_shelf", (SHELF_X + 0.01, 1.65, -0.8), (0.3, 0.05, 0.86))
-# To starboard, the refit's locker (ArmouryRules' "shuttle"): the armoury's kit on its shelves behind a roller front, pushed up. The game
-# hides everything named "supply_" until it is fitted.
+# To starboard, the refit's locker (ArmouryRules' "shuttle")
 LX = half_at(-0.8, 1.2) - 0.02
 LZ0, LZ1 = -1.35, -0.25
 box("supply_back", (LX - 0.04, 1.0, LZ0), (LX, 2.2, LZ1), trim)
@@ -428,22 +395,18 @@ boxpart("solid_supply", (LX - 0.18, 1.6, (LZ0 + LZ1) / 2), (0.36, 1.2, LZ1 - LZ0
 for x in (-0.9, 0.9):
     box("tie_rail", (x - 0.04, DECK, -2.7), (x + 0.04, DECK + 0.015, STERN - 0.1), bare)
 
-# --- The door controls: inside by the ramp, and outside on the stern beside it ----------------------------------------------------
-# The same control the ships' ways in have (door_control.py), flat on the wall: only it works the ramp (you, 2026-12-08), never the ramp
-# itself.
+# The door controls
 control_metal = door_control.materials()
-
 
 def control(i, at, yaw):
     door_control.build(at, yaw, "_%d" % i, control_metal)
     out = math.radians(yaw)
     boxpart("door_control_%d" % i, (at[0] - math.sin(out) * 0.035, at[1], at[2] + math.cos(out) * 0.035), (0.21, 0.36, 0.07), yaw=yaw, hidden=True)
 
-
 control(0, (-half_at(2.0, 1.45), 1.45, 2.0), -90.0)
 control(1, (-1.97, 1.45, STERN), 0.0)
 
-# --- The ramp: hinged at its foot behind the stern, modelled shut (Vehicles.cpp swings it down open) ----------------------------
+# The ramp: hinged at its foot behind the stern, modelled shut
 hz = HINGE[2]
 box("ramp_skin", (-RAMP_HALF, HINGE[1], hz + 0.012), (RAMP_HALF, RAMP_TOP, hz + RAMP_THICK), paint, bevel=0.015)
 box("ramp_tread", (-RAMP_HALF + 0.08, HINGE[1] + 0.06, hz), (RAMP_HALF - 0.08, RAMP_TOP - 0.06, hz + 0.013), deck)
@@ -452,21 +415,19 @@ for k in range(8):
     box("ramp_cleat", (-RAMP_HALF + 0.15, y, hz - 0.018), (RAMP_HALF - 0.15, y + 0.05, hz + 0.001), rubber)
 for sx in (-1, 1):
     box("ramp_edge", (sx * (RAMP_HALF - 0.08), HINGE[1] + 0.02, hz - 0.01), (sx * (RAMP_HALF - 0.01), RAMP_TOP - 0.02, hz + 0.013), hazard_y)
-    # Its outside: two ribs, plain.
+    # Its outside
     box("ramp_rib", (sx * 0.9 - 0.06, HINGE[1] + 0.15, hz + RAMP_THICK - 0.005), (sx * 0.9 + 0.06, RAMP_TOP - 0.15, hz + RAMP_THICK + 0.03), trim)
 boxpart("fx_ramp_hinge", HINGE, (0.01, 0.01, 0.01))
-# Walked on when it is down (a slab under its tread, at its slope), and walked into when it is up.
+# Walked on when it is down, and walked into when it is up
 t = math.radians(RAMP_OPEN)
 local = (0.0, RAMP_LONG / 2, RAMP_THICK / 2)
 open_mid = (0.0, HINGE[1] + local[1] * math.cos(t) - local[2] * math.sin(t), HINGE[2] + local[1] * math.sin(t) + local[2] * math.cos(t))
 boxpart("solid_ramp", open_mid, (2 * RAMP_HALF - 0.1, RAMP_LONG, RAMP_THICK), pitch=RAMP_OPEN)
 boxpart("solid_ramp_shut", (0.0, (HINGE[1] + RAMP_TOP) / 2, hz + RAMP_THICK / 2 + 0.01), (2 * RAMP_HALF, RAMP_LONG, RAMP_THICK + 0.02))
 
-# --- What is walked into round the hull: a slab along every face of the skin between two sections (its sides, its rounded
-# corners, the roof stood on, the windscreen's slope, the belly), so nobody finds a gap in it; the prow's face; the stern ---------
+# What is walked into round the hull
 SLAB = 0.1
-# Where the hull changes shape fast (the nose, the stern drawn in) its faces twist, and one flat slab along a twisted face leaves
-# a gap at its corner: there the stretch between two sections is cut into shorter ones.
+# Where the hull changes shape fast its faces twist
 rings = []
 for (z0, _), (z1, _) in zip(SECTIONS[:-1], SECTIONS[1:]):
     pieces = 1 if z1 - z0 > 2.0 else max(1, math.ceil((z1 - z0) / (0.3 if z1 <= -4.5 else 0.45)))
@@ -487,7 +448,7 @@ for z0, z1 in zip(rings[:-1], rings[1:]):
         if normal.dot(Vector((centre.x, centre.y - mid, 0.0))) < 0.0:
             normal = -normal
         length = abs(along.dot(across.normalized().cross(normal)))
-        # Its outer face a centimetre proud of the skin, the rest in it and a little inside.
+        # Its outer face a centimetre proud of the skin
         s.boxpart_axes("solid_skin", centre - normal * (SLAB / 2 - 0.01), (across.length + 0.06, SLAB, length + 0.06), across, normal)
 prow = SECTIONS[0][1]
 boxpart("solid_prow", (0.0, (min(y for _, y in prow) + max(y for _, y in prow)) / 2, SECTIONS[0][0] + 0.04),
@@ -496,21 +457,21 @@ boxpart("solid_deck", (0.0, DECK - 0.075, (-6.15 + STERN) / 2), (4.4, 0.15, STER
 for sx in (-1, 1):
     boxpart("solid_stern", (sx * (OPEN_HALF + 2.15) / 2, 1.9, STERN - 0.04), (2.15 - OPEN_HALF, 2.8, 0.1))
 boxpart("solid_stern_head", (0.0, (OPEN_TOP + 3.3) / 2, STERN - 0.04), (2 * OPEN_HALF, 3.3 - OPEN_TOP, 0.1))
-# On the roof: the spine along it and the fin.
+# On the roof
 boxpart("solid_spine", (0.0, 3.54, -0.9), (1.0, 0.3, 5.0))
 boxpart("solid_fin", (0.0, 4.0, 2.2), (0.16, 1.1, 1.2))
-# Outside: the engines and their wings, the legs.
+# Outside: the engines and their wings, the legs
 for sx in (-1, 1):
     boxpart("solid_engine", (sx * 3.05, 1.95, 0.0), (2 * ENGINE_HALF, 2 * ENGINE_HALF, 3.7))
     boxpart("solid_pylon", (sx * 2.45, 1.95, -0.15), (0.4, 0.3, 2.1))
     for z in (-4.1, 1.95):
         boxpart("solid_leg", (sx * 1.75, 0.2, z), (0.3, 0.4, 0.3))
 
-# --- Where things go --------------------------------------------------------------------------------------------------------
-socket("arrival", (0.0, DECK, -0.4), yaw=180.0)          # in the cabin, side by side across it, facing the ramp
-socket("console", (0.0, DECK, -5.0), yaw=180.0)          # stood at the launch console, facing back down the shuttle
+# Where things go
+socket("arrival", (0.0, DECK, -0.4), yaw=180.0)
+socket("console", (0.0, DECK, -5.0), yaw=180.0)
 socket("lamp", (0.0, 3.3, -1.0))                         # the cabin's lamp (the site lights it)
-socket("cabin_min", (-2.3, 0.2, -6.6))                   # aboard: from here...
+socket("cabin_min", (-2.3, 0.2, -6.6))                   # aboard: from here
 socket("cabin_max", (2.3, 3.45, STERN))                  # ...to here
 
 out = s.args()

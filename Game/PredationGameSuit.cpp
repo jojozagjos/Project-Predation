@@ -1,7 +1,4 @@
-// The suit (Phase 9). How each player has theirs made up (SuitChoice), kept by them and told to everybody; what has been fitted to it
-// at an outpost, shown on everybody's and worn by everybody; and the suit against the world (Suit): what each world throws at whoever is
-// out on it, the suit's state for everybody, and the harm when something has beaten it -- given out by whoever decides what hurts, as
-// burns are. What it tells its wearer is on the visor and in the ears: frost, breath on the glass, a leak's hiss, a Geiger counter.
+// The suit
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
 
@@ -15,18 +12,17 @@
 
 namespace pred
 {
-
 namespace
 {
-// The top bit of a player's word (WorldEventKind::Suits): in work clothes, the suit not on.
+// The top bit of a player's word (WorldEventKind::Suits)
 constexpr uint64_t kWorkClothes = 1ull << 63;
 } // namespace
 
-// --- How everybody's is made up ------------------------------------------------------------------------------------------------------
+// How everybody's is made up
 
 SuitChoice PredationGame::MySuit() const
 {
-    // ("<campaign>=<bits>;...", the latest first: a new campaign starts in the suit as issued, whatever was worn in the last one.)
+    // "<campaign>=<bits>;...", the latest first
     const std::string& made = cv_suit.Get();
     const std::string mine = SuitCampaign() + "=";
     for (size_t at = 0; at < made.size();)
@@ -49,7 +45,7 @@ std::string PredationGame::SuitCampaign() const
 
 void PredationGame::SetMySuit(const SuitChoice& choice)
 {
-    // This campaign's first, and the last few others' kept after it.
+    // This campaign's first, and the last few others' kept after it
     constexpr int kKept = 12;
     const std::string mine = SuitCampaign() + "=";
     const std::string was = cv_suit.Get();
@@ -91,13 +87,13 @@ bool PredationGame::SuitWorn(uint8_t player) const
 
 std::map<std::string, int> PredationGame::SuitTiersOf(uint8_t player) const
 {
-    // What the crew has had fitted is on every suit; which kind of each part is each player's own.
+    // What the crew has had fitted is on every suit
     std::map<std::string, int> tiers;
     for (const char* upgrade : {"plating", "insulation", "seals"})
     {
         tiers[upgrade] = m_campaignOpen ? m_campaign.Upgrade(upgrade) : 0;
     }
-    // (The lamp and the cell that feeds it: one refit, two places on the suit.)
+    // The lamp and the cell that feeds it
     tiers["lamp_head"] = tiers["lamp_cell"] = m_campaignOpen ? m_campaign.Upgrade("lamp") : 0;
     SuitOf(player).AddTo(tiers);
     return tiers;
@@ -122,14 +118,14 @@ SuitRatings PredationGame::SuitRatingsOf(uint8_t player) const
 SuitFit PredationGame::SuitFitOf(uint8_t player) const
 {
     SuitFit fit = SuitWorn(player) ? SuitOf(player).Fit() : SuitFit{};
-    // (Rested: the ship's quarters.)
+    // Rested: the ship's quarters
     fit[SuitFit::Stamina] *= ShipLevel("quarters") > 0 ? 1.25f : 1.0f;
     return fit;
 }
 
 void PredationGame::FitSuits()
 {
-    // Each player moves as their suit lets them: this one's, and on the host everybody's, the same there as on their own machine.
+    // Each player moves as their suit lets them
     m_player.SetFit(SuitFitOf(LocalPlayerId()));
     if (m_sessionMode == SessionMode::Host)
     {
@@ -159,7 +155,6 @@ void PredationGame::DressBody(PlayerBody& body, uint8_t player)
 
 void PredationGame::UpdateSuitChoices()
 {
-    // Mine told when it changes, or the game joined does: to the host, which tells everybody.
     const uint64_t mine = MySuit().Bits() | (m_workClothes ? kWorkClothes : 0ull);
     if (m_sessionMode != m_suitToldTo)
     {
@@ -227,12 +222,12 @@ void PredationGame::ApplySuitsEvent(const WorldEventMessage& event)
     }
 }
 
-// --- Against the world ---------------------------------------------------------------------------------------------------------------
+// Against the world
 
 SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
 {
     SuitConditions out;
-    // Aboard the ship, at an outpost (air is kept over all of one), anywhere else but a site: under cover.
+    // Aboard the ship, at an outpost, anywhere else but a site
     if (!m_facility.Built() || !m_facility.Contains(at))
     {
         out.sheltered = true;
@@ -243,12 +238,10 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
     float surface = 0.0f;
     const bool underWater = m_facility.WaterAt(chest, surface) > 0.0f && chest.y < surface;
     const bool indoors = m_facility.Indoors(chest) || m_facility.Sealed(chest) || m_facility.Shuttle().Aboard(at);
-    // (A half-fallen building has no air of its own; a flooded one is as cold as it is, but there is no breathing in it.)
+    // A half-fallen building has no air of its own
     out.sheltered = indoors && !underWater && !m_facility.InRuin(at);
     out.breathable = look.air == "breathable" && !underWater;
     out.toxic = look.air == "toxic" && !underWater;
-    // The cold: a frozen world's, harder the colder it is there and in a blizzard; the heat: a scorching world's, and beside lava,
-    // whatever the world. (Under a roof, however broken, neither the wind nor the sun gets at anybody.)
     const Weather::Kind falling = Weather::KindOf(look.weather);
     const float storm = std::clamp(look.weatherAmount, 0.0f, 1.0f);
     if (!indoors)
@@ -262,7 +255,7 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
     }
     if (look.liquid == SiteMap::Look::Liquid::Lava && m_facility.Terrain().HasWater())
     {
-        // How near the nearest lava is, within a few metres every way.
+        // How near the nearest lava is, within a few metres every way
         float nearest = 9.0f;
         for (int k = 0; k < 8; ++k)
         {
@@ -279,8 +272,7 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
     }
     out.cold = std::clamp(out.cold, 0.0f, 1.0f);
     out.heat = std::clamp(out.heat, 0.0f, 1.0f);
-    // Radiation: on worlds with no air to stop it and on storm-beaten ones, in spells that come and go over the hours -- the same for
-    // everybody, by the campaign's clock. (Water stops it.)
+    // Radiation: on worlds with no air to stop it and on storm-beaten ones
     const float exposedTo = underWater ? 0.0f : look.airless ? 0.9f : look.biome == "stormworld" ? 0.6f : look.biome == "crystalline" ? 0.35f : 0.0f;
     if (exposedTo > 0.0f)
     {
@@ -292,7 +284,6 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
 void PredationGame::UpdateSuits(float dt)
 {
     const bool deciding = IsAuthority();
-    // Everybody alive, where they are -- or, on a client, only its own player (for what the visor shows; the host hurts).
     std::vector<std::pair<uint8_t, glm::vec3>> here;
     if (m_player.State().alive)
     {
@@ -320,7 +311,7 @@ void PredationGame::UpdateSuits(float dt)
             }
         }
     }
-    // A client tears its own when it is hurt (the host does so for everybody as it hurts them: ApplyPlayerDamage).
+    // A client tears its own when it is hurt
     if (!deciding)
     {
         const float health = m_player.State().health;
@@ -343,7 +334,7 @@ void PredationGame::UpdateSuits(float dt)
         {
             continue;
         }
-        // Given out a few at a time, not a sliver every frame.
+        // Given out a few at a time
         float& owed = m_suitHarm[id];
         owed += harm.perSecond * dt;
         if (owed >= 3.0f)
@@ -361,8 +352,7 @@ void PredationGame::UpdateSuits(float dt)
 
 void PredationGame::UpdateSuitSounds(float dt)
 {
-    // What the suit tells its wearer by ear: air going out through a tear, the counter ticking, and the alarm when one of them is near
-    // beating it.
+    // What the suit tells its wearer by ear
     if (!m_player.State().alive || m_screen != Screen::Playing || !SuitWorn(LocalPlayerId()))
     {
         return;
@@ -375,7 +365,7 @@ void PredationGame::UpdateSuitSounds(float dt)
         m_suitHissIn = 0.85f;
         PlayNamed("Player/suit_leak", m_player.State().position, 0.12f + 0.3f * suit.breach, 0.95f + 0.1f * Random01(), false);
     }
-    // Ticks as they fall, not evenly: so many a second on average.
+    // Ticks as they fall
     const float ticks = m_suitOutside.radiation * (m_suitOutside.sheltered ? 0.15f : 1.0f) * 16.0f;
     if (ticks > 0.05f && Random01() < ticks * dt)
     {
@@ -392,14 +382,14 @@ void PredationGame::UpdateSuitSounds(float dt)
 
 void PredationGame::ShowVisor(PostProcess::Settings& post, bool throughIt)
 {
-    // The helmet a little behind the head as it turns, and settling after it.
+    // The helmet a little behind the head as it turns, and settling after it
     const glm::vec2 look{m_lookYaw, m_lookPitch};
     const float dt = std::clamp(m_lastFrameSeconds, 0.001f, 0.1f);
     const glm::vec2 turned{std::remainder(look.x - m_visorLooked.x, 6.2831853f), look.y - m_visorLooked.y};
     m_visorLooked = look;
     const glm::vec2 wanted = glm::clamp(-turned / dt * glm::vec2(0.006f, 0.008f), glm::vec2(-0.022f), glm::vec2(0.022f));
     m_visorShift += (wanted - m_visorShift) * (1.0f - std::exp(-9.0f * dt));
-    // Seen out of the helmet, alive (bare-headed in the work clothes: none): the visor's tint and its rim, and whatever is on the glass.
+    // Seen out of the helmet, alive
     post.visorRim = 0.0f;
     post.visorFrost = 0.0f;
     post.visorMist = 0.0f;

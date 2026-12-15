@@ -12,9 +12,7 @@
 
 namespace pred
 {
-
-// Builds a model out of boxes and cylinders, each part named by what it is and a count -- for the places made of them (Kestrel
-// Station, the outposts generated for other worlds). A part named starting "fx_" is never solid (VehicleProp).
+// Builds a model out of boxes and cylinders, each part named by what it is and a count
 struct PartBuilder
 {
     ModelAsset& model;
@@ -22,7 +20,7 @@ struct PartBuilder
 
     std::string Name(const char* stem) { return std::string(stem) + "_" + std::to_string(count++); }
 
-    // A box between two corners.
+    // A box between two corners
     ModelPart& Box(const char* stem, const glm::vec3& lo, const glm::vec3& hi, const glm::vec3& colour, float rough = 0.8f, float metal = 0.0f,
                    float emissive = 0.0f)
     {
@@ -39,7 +37,6 @@ struct PartBuilder
         model.parts.push_back(part);
         return model.parts.back();
     }
-    // What a part is made of, by what it is: the surface texture set it is laid with, and how big it repeats.
     static void SurfaceOf(const char* stem, ModelPart& part)
     {
         struct Made
@@ -47,7 +44,7 @@ struct PartBuilder
             const char* stem;
             const char* surface;
             float metres;
-            float keep; // how much of the set's own colour shows: little, the part's colour is its paint
+            float keep; // how much of the set's own colour shows
         };
         static constexpr Made kMade[] = {
             {"slab", "concrete_slab", 6.0f, 0.3f},         {"pad", "concrete_slab", 6.0f, 0.3f},
@@ -78,7 +75,7 @@ struct PartBuilder
             }
         }
     }
-    // A box about its middle, turned about up by `yaw` degrees and tipped about its own x by `tip`.
+    // A box about its middle, turned about up by `yaw` degrees and tipped about its own x by `tip`
     ModelPart& Turned(const char* stem, const glm::vec3& centre, const glm::vec3& size, float yaw, const glm::vec3& colour, float tip = 0.0f,
                       float rough = 0.8f, float metal = 0.0f, float emissive = 0.0f)
     {
@@ -86,7 +83,7 @@ struct PartBuilder
         part.rotation = {tip, yaw, 0.0f};
         return part;
     }
-    // A cylinder about its middle, standing along y unless turned (degrees).
+    // A cylinder about its middle, standing along y unless turned (degrees)
     ModelPart& Cylinder(const char* stem, const glm::vec3& centre, float diameter, float length, const glm::vec3& rotation, const glm::vec3& colour,
                         float rough = 0.6f, float metal = 0.0f, float emissive = 0.0f)
     {
@@ -96,8 +93,7 @@ struct PartBuilder
         part.rotation = rotation;
         return part;
     }
-    // A ring of four along the top of a block, the long sides whole and the short ones between them, so no two meet face
-    // to face on top.
+    // A ring of four along the top of a block, the long sides whole and the short ones between them
     void Parapet(const char* stem, const glm::vec3& lo, const glm::vec3& hi, float thick, const glm::vec3& colour)
     {
         Box(stem, {lo.x, lo.y, lo.z}, {hi.x, hi.y, lo.z + thick}, colour, 0.85f);
@@ -107,8 +103,7 @@ struct PartBuilder
     }
 };
 
-// A rectangle on the ground (x0, z0, x1, z1), less the holes in it: the pieces left, as rectangles. For pouring one surface
-// into another (a pad into a slab) rather than laying it on top, where the two would flicker.
+// A rectangle on the ground (x0, z0, x1, z1), less the holes in it
 inline std::vector<glm::vec4> SubtractRects(const glm::vec4& rect, const std::vector<glm::vec4>& holes)
 {
     std::vector<glm::vec4> pieces{rect};
@@ -126,7 +121,7 @@ inline std::vector<glm::vec4> SubtractRects(const glm::vec4& rect, const std::ve
                 next.push_back(r);
                 continue;
             }
-            // Either side of the hole the full depth; before and after it between those.
+            // Either side of the hole the full depth
             if (x0 > r.x)
             {
                 next.push_back({r.x, r.y, x0, r.w});

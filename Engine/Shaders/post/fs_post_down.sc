@@ -5,7 +5,7 @@ $input v_texcoord0
 SAMPLER2D(s_scene, 0);
 uniform vec4 u_postTexel; // xy = one texel of the source
 
-// Half the size again, blurring as it goes: four bilinear reads a texel off each corner.
+// Half the size again, blurring as it goes
 void main()
 {
 	vec2 t = u_postTexel.xy;

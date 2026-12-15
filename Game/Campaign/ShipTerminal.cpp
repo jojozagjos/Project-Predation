@@ -16,7 +16,6 @@
 
 namespace pred
 {
-
 const std::vector<ShipTerminal::Recipe>& ShipTerminal::Recipes()
 {
     static const std::vector<Recipe> kRecipes{{"battery", 2, "res_copper", 1, 1},
@@ -29,13 +28,12 @@ const std::vector<ShipTerminal::Recipe>& ShipTerminal::Recipes()
 
 int ShipTerminal::YardShip::FlightMinutes(int drive) const
 {
-    // (Half an astronomical unit: about what lies between one planet and the next.)
+    // Half an astronomical unit
     return std::max(static_cast<int>(std::lround(Travel::Seconds(0.5f, Travel::Drive(drive, pace)) / 60.0f)), 1);
 }
 
 namespace
 {
-
 const Rgb kBack{7, 10, 12};
 const Rgb kPanel{12, 17, 20};
 const Rgb kHeader{24, 17, 9};
@@ -49,8 +47,7 @@ const Rgb kFaint{46, 56, 62};
 const Rgb kGreen{110, 222, 154};
 const Rgb kRed{240, 98, 78};
 
-// Everything on it is written in letters twice a letter's dots or bigger: one size smaller could not be read from where a player stands
-// to work it (you, 2026-12-14).
+// Everything on it is written in letters twice a letter's dots or bigger
 constexpr int kListX0 = 16;
 constexpr int kListX1 = 408;
 constexpr int kTop = 96;
@@ -59,11 +56,11 @@ constexpr int kDetailX0 = 424;
 constexpr int kDetailX1 = ShipTerminal::kWide - 16;
 constexpr int kBottom = ShipTerminal::kHigh - 12;
 constexpr int kIn = 16; // a panel's words in from its edge
-// A line of words, and a letter of it, at that size.
+// A line of words, and a letter of it, at that size
 constexpr int kLine = 20;
 constexpr int kLetter = 12;
 
-// As the screen's letters have it: capitals, figures and a few marks; anything else left out.
+// As the screen's letters have it
 std::string Up(const std::string& text)
 {
     std::string out;
@@ -79,7 +76,7 @@ std::string Up(const std::string& text)
     return out;
 }
 
-// An amount with its thousands marked off: 12,450.
+// An amount with its thousands marked off
 std::string Money(int64_t amount)
 {
     std::string digits = std::to_string(std::abs(amount));
@@ -91,13 +88,13 @@ std::string Money(int64_t amount)
 }
 std::string Credits(int64_t amount) { return Money(amount) + " CREDITS"; }
 
-// Cut to so many letters, with dots where it was cut.
+// Cut to so many letters, with dots where it was cut
 std::string Fit(const std::string& text, int letters)
 {
     return static_cast<int>(text.size()) <= letters ? text : text.substr(0, static_cast<size_t>(std::max(letters - 2, 0))) + "..";
 }
 
-// Into lines of so many letters at most, broken between words.
+// Into lines of so many letters at most, broken between words
 std::vector<std::string> Wrap(const std::string& text, int letters)
 {
     std::vector<std::string> lines;
@@ -140,7 +137,7 @@ std::vector<std::string> Wrap(const std::string& text, int letters)
     return lines;
 }
 
-// The campaign's clock as the log keeps it: the day, and the time on it.
+// The campaign's clock as the log keeps it
 std::string Stamp(double clock)
 {
     const long long seconds = std::max(static_cast<long long>(clock), 0LL);
@@ -149,7 +146,7 @@ std::string Stamp(double clock)
     return text;
 }
 
-// A while left, in words: 42 MIN, 1 H 20 MIN.
+// A while left, in words
 std::string Left(double seconds)
 {
     const int minutes = std::max(static_cast<int>(std::ceil(seconds / 60.0)), 1);
@@ -172,8 +169,7 @@ int CountOf(const std::map<std::string, int>& in, const std::string& key)
 
 std::vector<const CampaignState::Contract*> ShipTerminal::ContractRows(const CampaignState& campaign)
 {
-    // Those taken on first, then those on offer, each newest first. One finished or failed is gone from the board (you, 2026-12-14):
-    // the report says how it went.
+    // Those taken on first, then those on offer, each newest first
     std::vector<const CampaignState::Contract*> rows;
     for (const CampaignState::Contract& contract : campaign.contracts)
     {
@@ -197,7 +193,7 @@ std::vector<const CampaignState::LogEntry*> ShipTerminal::LeadRows(const Campaig
             rows.push_back(&*it);
         }
     }
-    // Those not yet been to first.
+    // Those not yet been to first
     std::stable_sort(rows.begin(), rows.end(), [&campaign](const CampaignState::LogEntry* a, const CampaignState::LogEntry* b)
                      { return !Visited(campaign, a->subject) && Visited(campaign, b->subject); });
     return rows;
@@ -252,8 +248,7 @@ int ShipTerminal::Slots(const CampaignState& campaign) const
     return ship != nullptr ? ship->slots : 0;
 }
 
-// (Linear: greys, earths, greens, blues, reds and the bright ones of warning paint -- what is put on working machines. Then eight no yard
-// sells, each a milestone's -- Firsts.)
+// Linear: greys, earths, greens, blues, reds and the bright ones of warning paint
 const std::array<glm::vec3, 32> ShipTerminal::kPaints{{
     {0.62f, 0.61f, 0.57f}, {0.4f, 0.41f, 0.41f},  {0.26f, 0.27f, 0.285f}, {0.15f, 0.155f, 0.165f}, {0.09f, 0.095f, 0.1f},  {0.035f, 0.037f, 0.04f},
     {0.5f, 0.43f, 0.3f},   {0.3f, 0.235f, 0.15f}, {0.14f, 0.09f, 0.055f}, {0.2f, 0.21f, 0.1f},     {0.1f, 0.135f, 0.07f},  {0.035f, 0.075f, 0.05f},
@@ -309,7 +304,7 @@ void ShipTerminal::SetPages(std::vector<Page> pages, std::string title)
 ShipTerminal::View ShipTerminal::Clamped(const CampaignState& campaign, View view) const
 {
     view.page = static_cast<Page>(std::min(static_cast<int>(view.page), static_cast<int>(Page::Count) - 1));
-    // (One of the pages it shows: the first, otherwise.)
+    // One of the pages it shows
     if (std::find(m_pages.begin(), m_pages.end(), view.page) == m_pages.end())
     {
         view = {m_pages.front(), 0, 0};
@@ -318,7 +313,7 @@ ShipTerminal::View ShipTerminal::Clamped(const CampaignState& campaign, View vie
     view.selected = std::clamp(view.selected, 0, std::max(rows - 1, 0));
     if (view.page == Page::Fitting)
     {
-        // (Its scroll is the module picked: one of theirs, where they have any.)
+        // Its scroll is the module picked
         view.scroll = std::clamp(view.scroll, 0, m_armoury != nullptr ? std::max(static_cast<int>(m_armoury->Modules().size()) - 1, 0) : 0);
         if (m_armoury != nullptr && !m_armoury->Modules().empty() && CountOf(campaign.ownedModules, m_armoury->Modules()[static_cast<size_t>(view.scroll)].key) == 0)
         {
@@ -393,7 +388,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         const std::string up = Up(line);
         canvas.Text((x0 + x1 - canvas.TextWidth(up.c_str(), scale)) / 2, at, up.c_str(), colour, scale);
     };
-    // A button: lit under the pointer, and what pressing it asks.
+    // A button: lit under the pointer, and what pressing it asks
     const auto button = [&](int x0, int y0, int x1, int y1, const std::string& label, Press press, bool strong)
     {
         const bool hot = over(x0, y0, x1, y1);
@@ -404,11 +399,11 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     };
 
     canvas.Clear(kBack);
-    // Along the top: what it is, and the crew's credits.
+    // Along the top
     fill(0, 0, kWide, 40, kHeader);
     text(16, 13, m_title, kAmber);
     right(kWide - 16, 13, Credits(campaign.credits), kText);
-    // The pages it has, as tabs.
+    // The pages it has, as tabs
     static const std::array<const char*, static_cast<size_t>(Page::Count)> kPageNames{"CONTRACTS", "FINDINGS", "REPORT", "CARGO", "SHIP",    "SLOTS",
                                                                                       "RECORD",    "STORES",   "REFITS", "SUITS", "SHIPS", "MODULES", "PAINT",
                                                                                       "FABRICATE", "ANALYSE"};
@@ -427,8 +422,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         m_buttons.push_back({x0, 50, x1, 84, {Press::Kind::Page, static_cast<int>(page)}});
     }
 
-    // The list down the left: its rows, the picked one lit, and a bar down its edge for how far down it is when there are more than fit
-    // (the wheel goes down it).
+    // The list down the left
     const auto list = [&](int count, const std::function<void(int row, int x, int x1, int y)>& draw)
     {
         panel(kListX0, kTop, kListX1, kBottom);
@@ -458,13 +452,13 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
     };
     constexpr int kRowLetters = (kListX1 - 16 - kListX0 - 20) / kLetter;
-    // The details down the right, a line after another from the top.
+    // The details down the right, a line after another from the top
     constexpr int kX = kDetailX0 + kIn;
     constexpr int kX1 = kDetailX1 - kIn;
     constexpr int kLetters = (kX1 - kX) / kLetter;
     int y = kTop + 18;
     const auto details = [&] { panel(kDetailX0, kTop, kDetailX1, kBottom); };
-    // Its name: big where it fits on a line, or on two of the usual size -- never cut (you, 2026-12-07).
+    // Its name: big where it fits on a line, or on two of the usual size
     const auto heading = [&](const std::string& title)
     {
         const std::string up = Up(title);
@@ -494,7 +488,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             y += kLine;
         }
     };
-    // What something is, and how much: a label, and its value on from it.
+    // What something is, and how much
     const auto field = [&](const std::string& label, const std::string& value, Rgb colour = kText)
     {
         constexpr int kOn = 204;
@@ -506,7 +500,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         y += 4;
     };
-    // A mark for each step of something: those had, those this ship could still have, and those she cannot.
+    // A mark for each step of something
     const auto pips = [&](int x, int at, int had, int takes, int most)
     {
         for (int i = 0; i < most; ++i)
@@ -526,7 +520,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             }
         }
     };
-    // What the page is about, turning, in a frame of its own.
+    // What the page is about, turning, in a frame of its own
     const auto turning = [&](const std::string& what, int left, int top, int rightEdge, int bottom)
     {
         const ScreenModel* model = words.picture ? words.picture(what) : nullptr;
@@ -552,7 +546,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         m_moving = true;
         return model;
     };
-    // At the foot of the details: the one thing to press, or why there is nothing to.
+    // At the foot of the details
     const auto action = [&](const std::string& label, Press press) { button(kX, kBottom - 52, kX1, kBottom - 12, label, press, true); };
     const auto note = [&](const std::string& line, Rgb colour) { centred(kDetailX0, kDetailX1, kBottom - 39, line, colour); };
     const auto price = [&](int64_t listed) { return m_armoury != nullptr ? m_armoury->Price(campaign, words.outpost, listed) : listed; };
@@ -597,7 +591,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         {
             field("FOLLOWS", c.after);
         }
-        // What it pays, in a frame of its own: the money, what comes with it, and what more there is for keeping to its term.
+        // What it pays, in a frame of its own
         {
             const int y0 = kBottom - 222;
             const int y1 = kBottom - 64;
@@ -669,7 +663,6 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             text(kX, y, "NO FINDINGS", kDim);
             break;
         }
-        // (A clue as it was found -- what the note says, nothing more; FIX 743.)
         const CampaignState::LogEntry& e = *rows[static_cast<size_t>(view.selected)];
         heading(e.title);
         para(Stamp(e.time), kDim, 1);
@@ -680,7 +673,6 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Cargo:
     {
-        // What is in the hold, what it is for, and what it sells for; sold at an outpost's stores.
         const std::vector<std::pair<std::string, int>> rows = CargoRows(campaign);
         const auto name = [&](const std::string& key) { return words.resourceName ? words.resourceName(key) : key; };
         const auto value = [&](const std::string& key) { return static_cast<int64_t>(words.resourceValue ? words.resourceValue(key) : 0); };
@@ -732,7 +724,6 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Ship:
     {
-        // The crew's ship as she is: what she looks like, what she can do, and how far along each refit is.
         const YardShip* ship = Flown(campaign);
         if (ship == nullptr || m_armoury == nullptr)
         {
@@ -829,9 +820,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Fitting:
     {
-        // The crew's ship from above with her slots marked on her, one picked by pressing it; under her what she can do as she is; and
-        // down the right the modules they own -- put in whichever slot is picked and taken out again for nothing, at an outpost -- with
-        // what the one picked would make of her.
+        // The crew's ship from above with her slots marked on her
         if (m_armoury == nullptr || m_armoury->Modules().empty())
         {
             break;
@@ -862,7 +851,6 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             centred(x - 17, x + 19, at1 - 7, std::to_string(i + 1), picked ? kBack : full ? kAmber : kText);
             m_buttons.push_back({x - 17, at1 - 15, x + 17, at1 + 15, {Press::Kind::Select, i}});
         }
-        // What she can do: a figure lit for a moment when it changes.
         static const std::array<std::pair<const char*, const char*>, 5> kFigures{
             {{"RANGE", "travel"}, {"STAR MAP", "sensors"}, {"CARGO", "hold"}, {"MEDBAY", "medbay"}, {"WORKSHOP", "fabricator"}}};
         for (size_t i = 0; i < kFigures.size(); ++i)
@@ -934,7 +922,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             text(kSideX0 + kIn, y, "NO MODULES OWNED", kDim);
             break;
         }
-        // The one picked: what it is, and what it would make of her in the slot picked.
+        // The one picked
         const ArmouryRules::Module& module = modules[static_cast<size_t>(view.scroll)];
         y += 8;
         rule(kSideX0 + kIn, kDetailX1 - kIn, y);
@@ -994,7 +982,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Record:
     {
-        // The crew's record: contracts done, each outpost's standing, and the milestones -- what one is only once it has been reached.
+        // The crew's record
         panel(kListX0, kTop, kDetailX1, kBottom);
         constexpr int kMiddle = 520;
         y = kTop + 18;
@@ -1049,7 +1037,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Stores:
     {
-        // The armoury: how many of each thing are in it, and -- at an outpost -- more bought, a pack at a time, where it is sold there.
+        // The armoury
         if (m_armoury == nullptr || m_armoury->Goods().empty())
         {
             break;
@@ -1104,8 +1092,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Refit:
     {
-        // The ship's refits: each at its tier, what the next does and what it takes -- credits, samples from the hold, a part found
-        // on a site -- and fitted at an outpost.
+        // The ship's refits
         if (m_armoury == nullptr || m_armoury->Upgrades().empty())
         {
             break;
@@ -1153,7 +1140,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         y += 26;
         for (const auto& [key, count] : next.cargo)
         {
-            // (How many it takes, and how many are in the hold.)
+            // How many it takes, and how many are in the hold
             const int have = CountOf(campaign.cargo, key);
             para(std::to_string(count) + " " + (words.resourceName ? words.resourceName(key) : key), have >= count ? kText : kRed, 2, kBeside);
             para("HAVE " + std::to_string(have), kDim, 1, kBeside);
@@ -1179,8 +1166,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Suit:
     {
-        // Parts for the suits: each better at something and worse at something else, bought once for the whole crew and worn from the
-        // suit locker.
+        // Parts for the suits
         if (m_armoury == nullptr || m_armoury->SuitThings().empty())
         {
             break;
@@ -1226,7 +1212,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Modules:
     {
-        // What the yard has for a ship's slots: each a room of its own, bought here and put in a slot from the ship's own terminal.
+        // What the yard has for a ship's slots
         if (m_armoury == nullptr || m_armoury->Modules().empty())
         {
             break;
@@ -1275,8 +1261,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Yard:
     {
-        // Every ship, smallest first, beside the one the crew flies: what she looks like, how fast she is, what her hull takes and what
-        // she costs. One bought is theirs for good; any of theirs can be taken out instead, as she was left.
+        // Every ship, smallest first, beside the one the crew flies
         if (m_yard.empty())
         {
             break;
@@ -1376,8 +1361,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Paint:
     {
-        // The ship in her paint, turning; down the left the parts it goes on, and the paints for the one picked: the yard's, and those
-        // the crew has been given.
+        // The ship in her paint, turning
         const auto screen = [](const glm::vec3& linear)
         {
             const glm::vec3 lit = glm::sqrt(glm::clamp(linear, 0.0f, 1.0f)) * 255.0f;
@@ -1434,7 +1418,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Make:
     {
-        // A Workshop's bench: what it makes, out of what, and how many of that are in the hold.
+        // A Workshop's bench
         const std::vector<Recipe>& recipes = Recipes();
         const int tier = m_armoury != nullptr ? m_armoury->Level(campaign, "fabricator") : 0;
         const auto name = [&](const char* key) { return words.stockName ? words.stockName(key) : std::string(key); };
@@ -1477,7 +1461,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
 
     case Page::Analyse:
     {
-        // A Laboratory's bench: every kind of sample, one of each analysed once -- and from then on, where it is found.
+        // A Laboratory's bench
         if (m_samples.empty())
         {
             break;
@@ -1518,7 +1502,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     case Page::Debrief:
     case Page::Count:
     {
-        // The last expedition, as an account of it: how it went, who came back, and what each thing paid, added up.
+        // The last expedition, as an account of it
         panel(kListX0, kTop, kDetailX1, kBottom);
         const CampaignState::Debrief& d = campaign.debrief;
         const int x = kListX0 + 20;
@@ -1537,7 +1521,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         at += 30;
         rule(x, kDetailX1 - 20, at);
         at += 18;
-        // The account, down the left.
+        // The account, down the left
         constexpr int kAmounts = 560;
         const int top = at;
         text(x, at, "ACCOUNT", kDim);
@@ -1592,7 +1576,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                 at += 24;
             }
         }
-        // Who went, and where it points next, down the right.
+        // Who went, and where it points next, down the right
         fill(kAmounts + 24, top, kAmounts + 25, kBottom - 20, kFaint);
         constexpr int kRight = kAmounts + 48;
         at = top;

@@ -7,11 +7,7 @@
 
 namespace pred
 {
-
-// How brightly a point on the front of a creature's eye glows (0 to 1), its lamp's colour times this -- the same for every creature,
-// giant and leviathan (you, 2026-11-23: more of the eye glowing). `across` and `high` are where the point is over the eye's front
-// (each -1 to 1 across the disc that shows): the iris lit all over, as an animal's eyes shine back at a light, streaked with fibres
-// out from the middle and hottest in a ring round the pupil; darker towards its rim; and the pupil a dark upright slit down its middle.
+// How brightly a point on the front of a creature's eye glows (0 to 1), its lamp's colour times this
 inline float EyeGlowLevel(float across, float high)
 {
     const float r = std::min(std::sqrt(across * across + high * high), 1.0f);

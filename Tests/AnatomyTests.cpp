@@ -12,7 +12,7 @@
 
 using namespace pred;
 
-// Milestone 10: bodies from seeds, and what those bodies can do.
+// Milestone 10
 
 TEST_CASE("The same seed makes the same body, and different seeds different ones", "[anatomy]")
 {
@@ -38,7 +38,7 @@ TEST_CASE("The same seed makes the same body, and different seeds different ones
 
 TEST_CASE("A body does not change the temperament a seed already had", "[anatomy]")
 {
-    // Seed 14 as it was before it had a body: the stalking tests were written against this animal.
+    // Seed 14 as it was before it had a body
     const CreatureTraits traits = CreatureTraits::FromSeed(14);
     CHECK(traits.aggression == Catch::Approx(0.54f).margin(0.005));
     CHECK(traits.fear == Catch::Approx(0.25f).margin(0.005));
@@ -66,8 +66,6 @@ TEST_CASE("Across many seeds, every kind of body turns up", "[anatomy]")
     }
     INFO("four " << plans[0] << ", six " << plans[1] << ", two " << plans[2] << ", crawling " << plans[3] << "; small " << sizes[0]
                  << ", medium " << sizes[1] << ", large " << sizes[2] << "; eyeless " << eyes[0]);
-    // Roughly the shares it is drawn with, and every kind present in a useful number.
-    // Every kind turns up; standing up on two the likeliest (you, 2026-11-13).
     for (const int plan : plans)
     {
         CHECK(plan > kSeeds * 0.08);
@@ -78,7 +76,7 @@ TEST_CASE("Across many seeds, every kind of body turns up", "[anatomy]")
     {
         CHECK(count > kSeeds / 20);
     }
-    CHECK(eyes[0] == 0); // none is blind (you, 2026-11-13)
+    CHECK(eyes[0] == 0); // none is blind
     CHECK(eyes[2] > 0);
     CHECK(eyes[4] > 0);
     CHECK(eyes[6] > 0);
@@ -95,7 +93,7 @@ TEST_CASE("Every body can stand: legs reach the ground with the knee bent, and t
         const CreatureAnatomy::RestPose pose = a.Rest();
         INFO("seed " << seed << ": " << a.Describe());
         const size_t pairs = a.plan == BodyPlan::Hexapod ? 3 : (a.plan == BodyPlan::Quadruped ? 2 : 1);
-        // A crawler has arms and legs, and sometimes a second pair of arms.
+        // A crawler has arms and legs, and sometimes a second pair of arms
         const size_t limbs = a.legs.size();
         if (a.plan == BodyPlan::Crawler)
         {
@@ -106,7 +104,7 @@ TEST_CASE("Every body can stand: legs reach the ground with the knee bent, and t
         }
         else if (a.plan == BodyPlan::Hexapod)
         {
-            // (Three pairs; four to seven for a many-legged runner.)
+            // Three pairs
             REQUIRE((limbs >= 3 && limbs <= 7));
         }
         else
@@ -117,17 +115,15 @@ TEST_CASE("Every body can stand: legs reach the ground with the knee bent, and t
         REQUIRE(pose.legs.size() == pairsDrawn * 2);
         for (const CreatureAnatomy::Leg& leg : pose.legs)
         {
-            // Every limb there is is a leg, and every leg stands on the ground. There is no such thing
-            // as a limb that does not, which is how there are no wings.
+            // Every limb there is is a leg, and every leg stands on the ground
             CHECK(leg.foot.y == 0.0f);
             CHECK(leg.hip.y > 0.15f);
-            // Long enough to reach its foot, and not so long it could not help but stand straight.
             const float reach = glm::distance(leg.hip, leg.foot + glm::vec3(0.0f, leg.pair->thickness, 0.0f));
             const float total = leg.pair->upper + leg.pair->lower;
             CHECK(total > reach * 1.05f);
             CHECK(total < reach * 1.4f);
         }
-        // The body above the legs, the head in front of the body, the tail behind it.
+        // The body above the legs, the head in front of the body
         CHECK(pose.shoulders.y > a.hipHeight);
         CHECK(pose.head.z < pose.shoulders.z);
         CHECK(pose.tailBase.z > 0.0f);
@@ -147,7 +143,7 @@ TEST_CASE("What a body can do follows from the body", "[anatomy]")
         const CreatureAnatomy a = CreatureAnatomy::FromSeed(seed);
         const CreatureCapabilities c = CreatureCapabilities::From(a);
         INFO("seed " << seed << ": " << a.Describe() << " / " << c.Describe());
-        // In range, every one.
+        // In range, every one
         CHECK(c.health >= 300.0f);
         CHECK(c.health <= 5000.0f);
         CHECK(c.runSpeed >= 3.6f);
@@ -157,18 +153,17 @@ TEST_CASE("What a body can do follows from the body", "[anatomy]")
         CHECK(c.strikeDamage <= 60.0f);
         CHECK(c.strikeReach >= 1.8f);
         CHECK(c.strikeReach <= 3.0f);
-        // Every creature has eyes (none is blind, for now), and they decide its sight.
+        // Every creature has eyes, and they decide its sight
         CHECK(a.eyes >= 2);
         CHECK(c.sight > 0.8f);
         CHECK(c.hearing < 1.3f);
-        // Plates stop rounds; no plates, nothing stopped.
+        // Plates stop rounds
         CHECK((c.armour > 0.0f) == (a.plates > 0));
         CHECK(c.armour <= 0.3f);
-        // Only a small body fits a vent, or a middling one low enough to squeeze along on its belly.
         CHECK(c.fitsVents == (c.size == SizeClass::Small || (c.size == SizeClass::Medium && a.TopHeight() < 1.35f)));
         CHECK_FALSE((c.size == SizeClass::Large && c.fitsVents));
 
-        // The box rounds hit holds the whole body: head, rump and the top of its back.
+        // The box rounds hit holds the whole body
         const CreatureAnatomy::RestPose pose = a.Rest();
         const glm::vec3 low = c.bodyCentre - c.bodyHalfExtents - glm::vec3(0.01f);
         const glm::vec3 high = c.bodyCentre + c.bodyHalfExtents + glm::vec3(0.01f);
@@ -192,7 +187,7 @@ TEST_CASE("What a body can do follows from the body", "[anatomy]")
     }
     REQUIRE(light > 0);
     REQUIRE(heavy > 0);
-    // The heavy ones take a great deal more killing.
+    // The heavy ones take a great deal more killing
     CHECK(heavyHealth / static_cast<float>(heavy) > lightHealth / static_cast<float>(light) * 1.5f);
 }
 

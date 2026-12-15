@@ -13,7 +13,6 @@
 
 namespace pred
 {
-
 const char* InteractionKindName(InteractionKind kind)
 {
     switch (kind)
@@ -137,7 +136,6 @@ bool InteractionSystem::InSight(const PhysicsWorld& physics, const glm::vec3& ey
     const glm::vec3 to = point - eye;
     const float distance = glm::length(to);
     const glm::vec3 along = to / std::max(distance, 1e-4f);
-    // (Stopping a little short, so its own collision does not count as in the way of it.)
     const RayHit front = physics.RayCast(eye, along, distance - 0.05f);
     if (!front || std::find(interactable.own.begin(), interactable.own.end(), front.body) != interactable.own.end())
     {
@@ -147,9 +145,7 @@ bool InteractionSystem::InSight(const PhysicsWorld& physics, const glm::vec3& ey
     {
         return false;
     }
-    // Something right at it. What it is sunk in or set on is no matter -- the rock round a core in its drilled hole, the bench a thing
-    // lies against (FIX 778) -- but a wall between is: looked at from it back towards the eye, there is clear air, then the wall's far
-    // face (you, 2026-12-13: the hatch's inside control was offered from outside, through the hull).
+    // Something right at it
     const RayHit back = physics.RayCast(point, -along, distance);
     return !back || back.distance < 0.03f || front.distance + back.distance > distance - 0.02f;
 }

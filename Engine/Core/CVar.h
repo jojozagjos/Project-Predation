@@ -10,16 +10,13 @@
 
 namespace pred
 {
-
-// Console variables: named, typed values that can be changed from config files,
-// the command line, and the in-game console. Gameplay tuning that designers
-// edit lives in data files; cvars are for engine and application settings.
+// Console variables
 enum class CVarFlags : uint32_t
 {
     None = 0,
     Archive = 1u << 0,  // persisted to the user settings file
     ReadOnly = 1u << 1, // cannot be changed from console/config
-    Cheat = 1u << 2,    // only settable in developer mode (enforced later)
+    Cheat = 1u << 2,
     Hidden = 1u << 3,   // not listed by default
 };
 
@@ -61,23 +58,19 @@ public:
 
     virtual std::string GetString() const = 0;
     virtual std::string GetDefaultString() const = 0;
-    // Returns false if the text could not be parsed; the value is left unchanged.
+    // Returns false if the text could not be parsed
     virtual bool SetFromString(std::string_view text) = 0;
     virtual void ResetToDefault() = 0;
     virtual bool IsDefault() const = 0;
 
-    // Callbacks run synchronously on the thread that changed the value.
+    // Callbacks run synchronously on the thread that changed the value
     void OnChange(ChangeCallback callback);
     void ClearOnChange() { m_callbacks.clear(); }
 
 protected:
     void NotifyChanged();
 
-    // Applies a value that arrived from config before this cvar existed.
-    //
-    // This MUST be called from the most-derived constructor's body, never from CVarBase's own
-    // constructor: during base-class construction the object's dynamic type is still CVarBase, so a
-    // virtual call would dispatch to the pure virtual SetFromString and abort the process.
+    // Applies a value that arrived from config before this cvar existed
     void ApplyPendingValue();
 
 private:
@@ -132,7 +125,6 @@ public:
         : CVarBase(name, description, flags, detail::CVarTypeOf<T>()), m_value(defaultValue),
           m_default(std::move(defaultValue))
     {
-        // Safe here: this object is fully constructed, so the virtual call resolves correctly.
         ApplyPendingValue();
     }
 
@@ -176,7 +168,7 @@ public:
     enum class SetResult
     {
         Applied,
-        Pending, // no cvar with that name yet; value stored and applied on registration
+        Pending, // no cvar with that name yet
         ParseError,
         ReadOnly
     };
@@ -189,7 +181,7 @@ public:
     CVarBase* Find(std::string_view name) const;
     SetResult Set(std::string_view name, std::string_view value, bool allowReadOnly = false);
 
-    // Removes and returns a value stored for a cvar that had not registered yet.
+    // Removes and returns a value stored for a cvar that had not registered yet
     bool TakePending(const std::string& name, std::string& outValue);
 
     std::vector<CVarBase*> All() const; // sorted by name
