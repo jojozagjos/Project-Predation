@@ -186,16 +186,6 @@ void PredationGame::RegisterShipCommands()
                                                 m_shipStateSent = ~0ull;
                                             }
                                         });
-    m_app->GetConsole().RegisterCommand("vehicle_rebuild_part", "Make one part of a vehicle model's file again from the code (its shape): vehicle_rebuild_part <model> <part>",
-                                        [this](const std::vector<std::string>& args)
-                                        {
-                                            if (args.size() < 3 || !Vehicles::RebuildPart(args[1], args[2]))
-                                            {
-                                                m_app->GetConsole().PrintError("usage: vehicle_rebuild_part <model> <part> (one the model and its code both have)");
-                                                return;
-                                            }
-                                            m_app->GetConsole().Print("Rebuilt " + args[2] + " in " + args[1] + "; it shows from the next build of it.");
-                                        });
     m_app->GetConsole().RegisterCommand("bay", "The shuttle bay, as the cinematics' markers work it: bay <seal | out <seconds> | in <seconds> | empty>",
                                         [this](const std::vector<std::string>& args)
                                         {
@@ -239,7 +229,7 @@ void PredationGame::RegisterShipCommands()
     m_app->GetConsole().RegisterCommand("seat", "Sit down in a seat of the shuttle where you are, or one of the ship's, as using it does (stand: seat -1): seat <0-3, or 8 on for the ship's> -- the host at once, a client asking the host as using it does",
                                         [this](const std::vector<std::string>& args)
                                         {
-                                            const int seat = std::clamp(args.size() >= 2 ? std::atoi(args[1].c_str()) : 0, -1, kChairs + static_cast<int>(m_ship.Chairs().size()) - 1);
+                                            const int seat = std::clamp(args.size() >= 2 ? std::atoi(args[1].c_str()) : 0, -1, kChairs + static_cast<int>(m_chairs.size()) - 1);
                                             if (IsAuthority())
                                             {
                                                 SeatPlayer(LocalPlayerId(), seat);
@@ -553,7 +543,7 @@ void PredationGame::DrawShipHud()
         return;
     }
     // The last deployment's result has the screen for a while first
-    if (m_mission.stage == MissionState::Stage::Over && (!m_missionDocked || m_missionOverFor <= MissionSpec::kResultSeconds + 5.0f))
+    if (m_mission.stage == MissionState::Stage::Over && (!m_missionDocked || m_missionOverFor <= MissionSpec::kReportSeconds))
     {
         return;
     }

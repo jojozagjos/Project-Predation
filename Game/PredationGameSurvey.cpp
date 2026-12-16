@@ -180,14 +180,7 @@ bool PredationGame::PerformSurveyInteraction(int index, uint8_t player)
     if (worked == MissionRules::Worked::Done)
     {
         // Pulled up and folded
-        const glm::vec3 beside = foot + glm::vec3(0.35f, 0.25f, 0.2f);
-        const int pickup = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_markerItem, 1, beside,
-                                               glm::vec3(0.0f), -1, -1);
-        if (m_sessionMode == SessionMode::Host && pickup >= 0)
-        {
-            m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(pickup), static_cast<uint16_t>(m_markerItem), 1, LoadToWire(-1), LoadToWire(-1), beside,
-                                                glm::vec3(0.0f)));
-        }
+        HandTo(player, m_markerItem, foot + glm::vec3(0.35f, 0.25f, 0.2f));
         ShareSound("World/crate_close", foot + glm::vec3(0.0f, 0.4f, 0.0f), 0.7f);
         PRED_LOG_INFO(Gameplay, "Player {} packed survey marker {}", player, marker);
     }

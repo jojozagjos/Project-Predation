@@ -175,7 +175,6 @@
     {"key": "visor:2", "cost": 900},
     {"key": "visor:3", "cost": 700}
   ],
-  "standing": {"jobs": [2, 5, 10], "off": [0.05, 0.1, 0.15]},
   "wipe_fee": 0.15,
   "wipe_fee_keeps": 300
 }

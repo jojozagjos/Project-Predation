@@ -331,7 +331,7 @@ void main()
 			float fogged = clamp((enter - u_aoFog.x) / max(u_aoFog.y - u_aoFog.x, 1.0), 0.0, 1.0) * (u_aoFog.y >= 1.0 ? 1.0 : 0.0);
 			color = mix(color, cloudless, fogged);
 		}
-		color = mix(cloudless, color, curve);
+		color = mix(cloudless, color, curve * u_cloudRing.x);
 	}
 
 	// The air burning round a craft going in, seen out of its windows

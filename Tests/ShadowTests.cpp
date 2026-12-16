@@ -1,3 +1,5 @@
+#include "Engine/Core/Math.h"
+#include "Engine/Render/OcclusionBuffer.h"
 #include "Engine/Render/ShadowMap.h"
 
 #include <catch2/catch_approx.hpp>
@@ -66,4 +68,35 @@ TEST_CASE("A shadow map still covers what it was aimed at", "[render][shadow]")
     // Within half a texel of the middle of the map
     CHECK(std::abs(middle.x - kResolution * 0.5f) < 1.0f);
     CHECK(std::abs(middle.y - kResolution * 0.5f) < 1.0f);
+}
+
+TEST_CASE("What is wholly behind a wall is hidden by it, and nothing that could be seen is", "[render][occlusion]")
+{
+    const glm::vec3 eye{0.0f, 1.7f, 0.0f};
+    const glm::mat4 view = glm::lookAt(eye, eye + glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 projection = glm::perspective(glm::radians(70.0f), 16.0f / 9.0f, 0.1f, 1000.0f);
+    OcclusionBuffer buffer;
+    buffer.Begin(view, projection);
+    CHECK_FALSE(buffer.Hides({0.0f, 1.7f, -20.0f}, 0.5f));
+    // A wall ten metres wide, five ahead, with a doorway in it
+    buffer.Add({-5.0f, 0.0f, -5.2f}, {-0.6f, 3.0f, -5.0f});
+    buffer.Add({0.6f, 0.0f, -5.2f}, {5.0f, 3.0f, -5.0f});
+    buffer.Add({-0.6f, 2.1f, -5.2f}, {0.6f, 3.0f, -5.0f});
+    CHECK(buffer.Hides({-4.0f, 1.5f, -10.0f}, 0.5f));
+    CHECK(buffer.Hides({4.0f, 1.5f, -10.0f}, 0.5f));
+    CHECK(buffer.Hides(AABB{{2.0f, 0.5f, -12.0f}, {6.0f, 2.0f, -8.0f}}, glm::mat4(1.0f)));
+    // Through the doorway, before the wall, in it, past its end, and over it
+    CHECK_FALSE(buffer.Hides({0.0f, 1.5f, -10.0f}, 0.5f));
+    CHECK_FALSE(buffer.Hides({-4.0f, 1.5f, -3.0f}, 0.5f));
+    CHECK_FALSE(buffer.Hides({-4.0f, 1.5f, -5.1f}, 0.2f));
+    CHECK_FALSE(buffer.Hides({-5.5f, 1.5f, -5.5f}, 0.6f));
+    CHECK_FALSE(buffer.Hides({-3.0f, 6.0f, -10.0f}, 0.5f));
+    // A thing with its edge just showing in the doorway
+    CHECK_FALSE(buffer.Hides({1.9f, 1.5f, -10.0f}, 0.9f));
+    // Standing on a floor, what is under it
+    OcclusionBuffer floor;
+    floor.Begin(glm::lookAt(eye, eye + glm::vec3(0.0f, -0.5f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f)), projection);
+    floor.Add({-30.0f, -0.4f, -30.0f}, {30.0f, 0.0f, 30.0f});
+    CHECK(floor.Hides({0.0f, -2.0f, -6.0f}, 0.5f));
+    CHECK_FALSE(floor.Hides({0.0f, 0.5f, -6.0f}, 0.5f));
 }

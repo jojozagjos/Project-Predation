@@ -181,7 +181,7 @@ def control_stand(x, z, yaw, pal):
     return (x, 1.3, z)
 
 def meeting_table(x, z, pal, along="z", places=4, floor=0.0):
-    """The crew's table, its middle at (x, z), long along x or z: a heavy top on two pedestals, a dark inlay down it with a lit line, a chair
+    """The crew's table, its middle at (x, z), long along x or z: a heavy top on two pedestals, a chair
     to every place, `places` a side, all facing it."""
     pitch = 0.68
     long, half = places * pitch / 2 + 0.06, 0.52
@@ -189,8 +189,6 @@ def meeting_table(x, z, pal, along="z", places=4, floor=0.0):
     parts = [
         s.box("meet_top", (-long, 0.7, -half), (long, 0.76, half), pal["top"], bevel=0.014),
         s.box("meet_rim", (-long + 0.04, 0.64, -half + 0.04), (long - 0.04, 0.705, half - 0.04), pal["frame"]),
-        s.box("meet_inlay", (-long + 0.3, 0.755, -0.13), (long - 0.3, 0.766, 0.13), pal["dark"], bevel=0.003),
-        s.box("meet_line", (-long + 0.36, 0.764, -0.012), (long - 0.36, 0.769, 0.012), pal["glow_a"]),
         s.box("meet_beam", (-long + 0.5, 0.12, -0.04), (long - 0.5, 0.24, 0.04), pal["frame"], bevel=0.008),
     ]
     for sx in (-1.0, 1.0):

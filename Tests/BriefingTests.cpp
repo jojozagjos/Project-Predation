@@ -19,7 +19,7 @@ BriefingFacts Facts()
     facts.title.region = "NORTH CRYOSPHERE";
     facts.conditions.temperature = -23;
     facts.conditions.wind = 12;
-    facts.conditions.visibility = "POOR";
+    facts.conditions.seen = 900;
     facts.mapGiven = false;
     return facts;
 }

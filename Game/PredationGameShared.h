@@ -161,6 +161,7 @@ extern CVar<float> cv_sunScale;
 extern CVar<float> cv_skyLightScale;
 extern CVar<float> cv_sunIntensity;
 extern CVar<bool> cv_fullbright;
+extern CVar<bool> cv_occlusion;
 extern CVar<bool> cv_clusteredLights;
 
 // How a round is drawn

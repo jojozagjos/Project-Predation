@@ -1775,6 +1775,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                           exit.side == 0 ? "west" : exit.side == 1 ? "east" : exit.side == 2 ? "north" : "south");
         }
         m_ladders.insert(m_ladders.end(), building->Ladders().begin(), building->Ladders().end());
+        m_seats.insert(m_seats.end(), building->Seats().begin(), building->Seats().end());
         for (FacilityMap::Lift shaft : building->Lifts())
         {
             shaft.building = static_cast<int>(b);
@@ -1793,6 +1794,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         m_buildings.push_back(std::move(building));
     }
 
+    ++m_seatsMade;
     mark("buildings");
     // Outside
     MapBuilder builder(scene, meshes, &physics, m_tag + "_");
@@ -4220,6 +4222,42 @@ CinePose SiteMap::ShuttleHome() const
     return {m_plan.ShuttleBase(), TurnFromDegrees({0.0f, glm::degrees(m_plan.landingYaw) + 180.0f, 0.0f})};
 }
 
+void SiteMap::FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye) const
+{
+    constexpr size_t kMost = 160;
+    constexpr float kLeast = 0.012f;
+    into.Begin(view, projection);
+    const glm::vec3 ahead = -glm::vec3(glm::transpose(glm::mat3(view))[2]);
+    thread_local std::vector<std::pair<float, const AABB*>> best;
+    best.clear();
+    for (const std::unique_ptr<FacilityMap>& building : m_buildings)
+    {
+        for (const AABB& box : building->Occluders())
+        {
+            const glm::vec3 size = box.max - box.min;
+            const glm::vec3 from = glm::clamp(eye, box.min, box.max) - eye;
+            const glm::vec3 middle = (box.min + box.max) * 0.5f - eye;
+            if (glm::dot(middle, ahead) + glm::length(size) * 0.5f < 0.0f)
+            {
+                continue;
+            }
+            const glm::vec3 way = glm::abs(middle) / std::max(glm::length(middle), 0.01f);
+            const float face = size.y * size.z * way.x + size.x * size.z * way.y + size.x * size.y * way.z;
+            const float share = face / std::max(glm::dot(from, from), 1.0f);
+            if (share > kLeast)
+            {
+                best.emplace_back(share, &box);
+            }
+        }
+    }
+    const size_t many = std::min(best.size(), kMost);
+    std::partial_sort(best.begin(), best.begin() + static_cast<std::ptrdiff_t>(many), best.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (size_t i = 0; i < many; ++i)
+    {
+        into.Add(best[i].second->min, best[i].second->max);
+    }
+}
+
 void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
 {
     // The grass being made on another thread reads the ground
@@ -4278,6 +4316,8 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
     m_stilts.clear();
     m_indoorWater = MeshHandle{};
     m_lifts.clear();
+    m_seats.clear();
+    ++m_seatsMade;
     if (lights != nullptr && m_hasLights)
     {
         lights->RemoveFrom(scene, m_firstLight);

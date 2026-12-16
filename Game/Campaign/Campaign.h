@@ -30,6 +30,9 @@ struct CampaignState
         glm::vec3 primary{0.26f, 0.27f, 0.285f};
         glm::vec3 secondary{0.09f, 0.095f, 0.1f};
         glm::vec3 accent{0.92f, 0.52f, 0.14f};
+        // The shuttle's own
+        glm::vec3 shuttleHull{0.26f, 0.27f, 0.285f};
+        glm::vec3 shuttleTrim{0.09f, 0.095f, 0.1f};
     };
 
     // An entry in the ship's log
@@ -98,7 +101,6 @@ struct CampaignState
         int64_t bonus = 0;
         std::string term;
         std::string thing;
-        std::vector<std::string> firsts; // the milestones it reached (Firsts), by key
         uint32_t contract = 0;
         std::vector<uint32_t> entries;
         double time = 0.0;
@@ -153,11 +155,19 @@ struct CampaignState
     std::map<std::string, int> ownedModules;
     // The suit parts, patterns and visors they have bought
     std::vector<std::string> suitParts;
-    // How many contracts they have finished near each outpost (by its RegionKey), and in all
-    std::map<std::string, int> standing;
-    int jobs = 0;
-    std::vector<std::string> firsts;
-    bool HasFirst(const std::string& key) const;
+    // A job they went down to, however it went
+    struct Job
+    {
+        double time = 0.0;
+        std::string place;
+        std::string world;
+        std::string work;
+        bool done = false;
+        int crew = 0;
+        int back = 0;
+        int64_t paid = 0;
+    };
+    std::vector<Job> history; // oldest first
     // Whether a ship is theirs
     bool Owns(const std::string& kind) const;
     int Spare(const std::string& module) const;

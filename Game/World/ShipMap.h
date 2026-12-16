@@ -270,6 +270,8 @@ public:
 
     VehicleProp& Shuttle() { return m_shuttle; }
     // The lamp in its cabin
+    // The lamps of the briefing room turned down to a share
+    void DimBriefing(float share);
     int ShuttleLamp() const { return m_shuttleLamp; }
     const VehicleProp& Shuttle() const { return m_shuttle; }
     VehicleProp& BayDoors() { return m_bayDoors; }
@@ -320,6 +322,7 @@ private:
     std::vector<Ladder> m_ladders;
     std::vector<FacilityMap::Lift> m_lifts;
     std::vector<int> m_liftLamps;
+    std::vector<int> m_briefingLamps;
     // Its lamps, kept ready when it is first built
     std::vector<int> m_lampPool[3];
     WorldObjects::Placements m_placements;

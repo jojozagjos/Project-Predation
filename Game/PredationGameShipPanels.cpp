@@ -279,8 +279,10 @@ void PredationGame::DrawShipPanels()
             Fitted(canvas, kMargin, first, system != nullptr ? Caps(system->name) : "NO CHART", kText, big);
             Fitted(canvas, kMargin, first + step, body != nullptr ? Caps(body->name) : "OPEN SPACE", kSoft, big);
             canvas.Text(kMargin, first + 2 * step, "COURSE", kSoft, 1);
-            Fitted(canvas, kMargin, first + 2 * step + 10, m_campaignOpen && m_campaign.plan.set ? Caps(PlanName()) : "NONE PLOTTED",
-                   m_campaignOpen && m_campaign.plan.set ? kWarn : kSoft, big);
+            const Body* going = underway && system != nullptr ? system->Find(m_campaign.travel.target) : nullptr;
+            const bool plotted = m_campaignOpen && m_campaign.plan.set;
+            Fitted(canvas, kMargin, first + 2 * step + 10, going != nullptr ? Caps(going->name) : plotted ? Caps(PlanName()) : "NONE PLOTTED",
+                   going != nullptr ? kGood : plotted ? kWarn : kSoft, big);
             if (underway && !crossing)
             {
                 const int left = static_cast<int>(std::ceil(TravelTimeLeft()));

@@ -2932,6 +2932,25 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
     UpdateClimbFades(state, dt);
     if (m_seated != m_wasSeated && m_pose.Size() > 0)
     {
+        m_wasSeated = m_seated;
+        m_rising = !m_seated && state.alive && !state.swimming;
+        m_placeLimbs = !m_seated;
+        if (m_seated)
+        {
+            m_sitFromHips = m_pose.GlobalPosition(m_rig.pelvis);
+            m_sitFromTurn = glm::normalize(glm::quat_cast(glm::mat3(m_lastRoot)));
+            m_sitIn = 0.0f;
+        }
+    }
+    bool risen = false;
+    if (m_rising)
+    {
+        m_sitIn -= dt / kSitSeconds;
+        risen = m_sitIn <= 0.0f || !state.alive;
+        m_rising = !risen;
+    }
+    if (risen)
+    {
         const glm::mat4 from = glm::inverse(m_lastRoot);
         m_handoffPose.resize(static_cast<size_t>(m_pose.Size()));
         for (int i = 0; i < m_pose.Size(); ++i)
@@ -2939,20 +2958,21 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
             m_handoffPose[static_cast<size_t>(i)] = from * m_pose.Global(static_cast<BoneIndex>(i));
         }
         m_handoff = 1.0f;
+        m_placeLimbs = true;
+    }
+    if (m_seated || m_rising)
+    {
         if (m_seated)
         {
-            m_sitFromPosition = glm::vec3(m_lastRoot[3]);
-            m_sitFromTurn = glm::normalize(glm::quat_cast(glm::mat3(m_lastRoot)));
-            m_sitIn = 0.0f;
+            m_sitIn = std::min(m_sitIn + dt / kSitSeconds, 1.0f);
         }
-        m_wasSeated = m_seated;
-        m_placeLimbs = !m_seated;
-    }
-    if (m_seated)
-    {
-        m_sitIn = std::min(m_sitIn + dt / 0.45f, 1.0f);
+        else
+        {
+            // Up to where it stands, which may already be walking off
+            m_sitFromTurn = glm::angleAxis(-view.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+            m_sitFromHips = view.renderPosition + glm::vec3(0.0f, (m_rig.upperLegLength + m_rig.lowerLegLength) * 0.97f + m_rig.ankleHeight, 0.0f);
+        }
         UpdateSit(view);
-        HandOff(dt);
         PushToScene(scene);
         return;
     }
@@ -3202,9 +3222,23 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
 void PlayerBody::SetSeat(bool seated, const glm::vec3& hips, const glm::quat& turn, float floorBelow)
 {
     m_seated = seated;
+    // Kept while it gets up out of it
+    if (!seated)
+    {
+        return;
+    }
     m_seatHips = hips;
     m_seatTurn = turn;
     m_seatFloor = floorBelow;
+}
+
+void PlayerBody::SitPath(float in, float& across, float& down, float& lean)
+{
+    // Down onto it: back over the seat as the knees bend. Up from it: forward first, then up
+    in = std::clamp(in, 0.0f, 1.0f);
+    across = glm::smoothstep(0.1f, 0.9f, in);
+    down = glm::smoothstep(0.0f, 0.95f, in);
+    lean = std::sin(glm::pi<float>() * std::pow(in, 1.25f)) * 0.6f;
 }
 
 void PlayerBody::UpdateSit(const PlayerView& view)
@@ -3225,21 +3259,20 @@ void PlayerBody::UpdateSit(const PlayerView& view)
     m_pose.Local(m_rig.head).rotation = glm::angleAxis(turnHead * 0.55f, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(nod * 0.55f, glm::vec3(1.0f, 0.0f, 0.0f));
 
     // Placed in the seat's frame
-    const glm::quat turned = m_seatTurn;
-    m_rootPosition = m_seatHips;
-    glm::mat4 root = glm::translate(glm::mat4(1.0f), m_rootPosition) * glm::mat4_cast(turned);
+    float across = 1.0f;
+    float down = 1.0f;
+    float lean = 0.0f;
+    SitPath(m_sitIn, across, down, lean);
+    const glm::quat turned = glm::normalize(glm::slerp(m_sitFromTurn, m_seatTurn, glm::smoothstep(0.0f, 0.7f, m_sitIn)));
+    const glm::vec3 seatHips = glm::mix(m_sitFromHips, m_seatHips, glm::vec3(across, down, across));
+    // Bent forward from the hips on the way
+    const glm::quat bent = turned * glm::angleAxis(-lean, glm::vec3(1.0f, 0.0f, 0.0f));
+    m_rootPosition = seatHips;
+    m_pose.ComputeGlobals(m_skeleton, glm::translate(glm::mat4(1.0f), m_rootPosition) * glm::mat4_cast(bent));
+    m_rootPosition += seatHips - m_pose.GlobalPosition(m_rig.pelvis);
+    const glm::mat4 root = glm::translate(glm::mat4(1.0f), m_rootPosition) * glm::mat4_cast(bent);
     m_pose.ComputeGlobals(m_skeleton, root);
-    m_rootPosition += m_seatHips - m_pose.GlobalPosition(m_rig.pelvis);
-    root = glm::translate(glm::mat4(1.0f), m_rootPosition) * glm::mat4_cast(turned);
-    if (m_sitIn < 1.0f)
-    {
-        const float ease = m_sitIn * m_sitIn * (3.0f - 2.0f * m_sitIn);
-        root = glm::translate(glm::mat4(1.0f), glm::mix(m_sitFromPosition, m_rootPosition, ease)) * glm::mat4_cast(glm::slerp(m_sitFromTurn, turned, ease));
-    }
-    m_pose.ComputeGlobals(m_skeleton, root);
-    m_lastRoot = root;
-    // Its hands and feet set where they go as the body is carried in
-    const glm::vec3 seatHips = m_seatHips + (glm::vec3(root[3]) - m_rootPosition);
+    m_lastRoot = glm::translate(glm::mat4(1.0f), m_rootPosition) * glm::mat4_cast(turned);
 
     const glm::vec3 up = turned * glm::vec3(0.0f, 1.0f, 0.0f);
     const glm::vec3 front = turned * glm::vec3(0.0f, 0.0f, -1.0f);
@@ -3268,7 +3301,16 @@ void PlayerBody::UpdateSit(const PlayerView& view)
     {
         const float sideSign = side == kLeft ? -1.0f : 1.0f;
         const glm::vec3 hip = m_pose.GlobalPosition(m_rig.upperLeg[side]);
-        const glm::vec3 foot = hip + front * (m_rig.upperLegLength * 0.92f) + right * (sideSign * 0.04f) - up * std::max(m_seatFloor - m_rig.ankleHeight, 0.2f);
+        // Planted between where it stood and where it sits
+        const glm::vec3 seated = hip + front * (m_rig.upperLegLength * 0.92f) + right * (sideSign * 0.04f) - up * std::max(m_seatFloor - m_rig.ankleHeight, 0.2f);
+        glm::vec3 stood = m_sitFromHips + right * (sideSign * 0.11f);
+        stood.y = m_seatHips.y - m_seatFloor + m_rig.ankleHeight;
+        const float step = glm::smoothstep(side == kLeft ? 0.0f : 0.2f, side == kLeft ? 0.6f : 0.8f, m_sitIn);
+        glm::vec3 foot = m_sitIn >= 1.0f ? seated : glm::mix(stood, seated, step);
+        if (m_sitIn < 1.0f)
+        {
+            foot.y = std::max(foot.y, stood.y) + 0.05f * std::sin(glm::pi<float>() * step);
+        }
         const glm::vec3 kneePole = glm::normalize(front + up * 0.4f);
         const TwoBoneIKResult leg = SolveTwoBoneIK(hip, foot, kneePole, m_rig.upperLegLength, m_rig.lowerLegLength);
         const glm::vec3 kneeHinge = glm::cross(leg.jointPosition - hip, leg.endPosition - leg.jointPosition);
@@ -3579,7 +3621,7 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
             want[side] = 0.25f;
         }
         // Sitting, resting on the thighs
-        if (m_seated)
+        if (m_seated || m_rising)
         {
             want[side] = 0.4f;
         }

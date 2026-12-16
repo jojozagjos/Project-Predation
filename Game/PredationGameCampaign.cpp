@@ -1241,12 +1241,12 @@ void PredationGame::RegisterCampaignCommands()
                                 m_app->GetConsole().Print(text);
                                 PRED_LOG_INFO(Gameplay, "{}", text);
                             });
-    console.RegisterCommand("ship_paint", "As the host, paint part of the ship (0 hull, 1 trim, 2 accents) one of the yard's colours: ship_paint <part> <colour 0-23>",
+    console.RegisterCommand("ship_paint", "As the host, paint part of the ship (0 hull, 1 trim, 2 accents) or the shuttle (3 hull, 4 trim) one of the yard's colours: ship_paint <part> <colour 0-23>",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 3 || !IsAuthority() || !m_campaignOpen)
                                 {
-                                    m_app->GetConsole().PrintError("Usage, on the host: ship_paint <part 0-2> <colour 0-23>");
+                                    m_app->GetConsole().PrintError("Usage, on the host: ship_paint <part 0-4> <colour 0-23>");
                                     return;
                                 }
                                 const int part = std::clamp(std::atoi(args[1].c_str()), 0, ShipTerminal::kPainted - 1);

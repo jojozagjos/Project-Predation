@@ -262,53 +262,6 @@ std::string PredationGame::PayText(const CampaignState::Contract& contract) cons
     return credits.empty() ? thing : thing.empty() ? credits : credits + ", " + thing;
 }
 
-std::vector<std::string> PredationGame::OutpostsIn(uint64_t system)
-{
-    std::vector<std::string> keys;
-    if (const StarSystem* in = m_universe.System(system))
-    {
-        for (const Body& world : in->bodies)
-        {
-            for (int r = 0; r < static_cast<int>(world.regions.size()); ++r)
-            {
-                if (RegionIsPort(world, r))
-                {
-                    keys.push_back(CampaignState::RegionKey(system, world.index, r));
-                }
-            }
-        }
-    }
-    return keys;
-}
-
-int PredationGame::StandingIn(uint64_t system)
-{
-    int best = 0;
-    for (const std::string& outpost : OutpostsIn(system))
-    {
-        best = std::max(best, m_armouryRules.Standing(m_campaign, outpost));
-    }
-    return best;
-}
-
-void PredationGame::ReachFirst(const char* key, CampaignState::Debrief* debrief)
-{
-    if (!IsAuthority() || !Firsts::Reach(m_campaign, key))
-    {
-        return;
-    }
-    const Firsts::First* first = Firsts::Find(key);
-    CampaignState::LogEntry& entry = m_campaign.AddLog("record", key, first->name, first->says);
-    entry.time = m_campaign.clock;
-    if (debrief != nullptr)
-    {
-        debrief->firsts.emplace_back(key);
-        debrief->entries.push_back(entry.id);
-    }
-    PRED_LOG_INFO(Gameplay, "A milestone: {}", key);
-    CampaignChanged();
-}
-
 void PredationGame::OfferContract(uint64_t system, int body, int region, int set, const Contracts::Terms& terms, const std::string& after)
 {
     const LandingRegion* area = FindArea(system, body, region);
@@ -413,7 +366,7 @@ void PredationGame::UpdateContracts(float dt)
         const int risk = in != nullptr ? RegionRisk(*in, body, region) : 1;
         OfferContract(system, body, region, -1,
                       Contracts::Draw(m_contractRules, [this] { return ContractDice(); }, MissionTemplateOf(*area, SeaFloorWorld(system, body)), fromHome, risk,
-                                      Armoury::Wants(m_campaign, m_armouryRules), false, StandingIn(system)));
+                                      Armoury::Wants(m_campaign, m_armouryRules), false));
     }
     CampaignChanged();
 }
@@ -459,6 +412,7 @@ void PredationGame::RecordExpedition()
 
     const Objectives::Template* kind = m_objectiveLibrary.Find(debrief.kind);
     const std::string result = kind != nullptr ? (debrief.success ? kind->done : kind->failed) : (debrief.success ? "COMPLETE" : "NOT COMPLETED");
+    const bool job = ContractAt(system, body, region) != nullptr || debrief.success;
     const int crew = std::popcount(static_cast<unsigned>(debrief.crew));
     const int back = std::popcount(static_cast<unsigned>(debrief.aboard & debrief.crew));
     CampaignState::LogEntry& report = m_campaign.AddLog("expedition", key, area->designation,
@@ -539,11 +493,6 @@ void PredationGame::RecordExpedition()
             debrief.thing = contract->thing;
             debrief.paid = contract->reward + debrief.bonus;
             debrief.contract = contract->id;
-            // Every outpost of the system it was in thinks the better of them
-            for (const std::string& outpost : OutpostsIn(system))
-            {
-                ++m_campaign.standing[outpost];
-            }
             // A Gun Room aboard
             if (ShipLevel("armoury") > 0)
             {
@@ -560,27 +509,6 @@ void PredationGame::RecordExpedition()
             debrief.entries.push_back(paid.id);
             PRED_LOG_INFO(Gameplay, "Contract {} done: {} credits{}{}", contract->id, debrief.paid, kept ? ", its term kept" : "",
                           contract->thing.empty() ? std::string() : ", and " + contract->thing);
-            // What was done there for the first time (Firsts)
-            const StarSystem* in = m_universe.System(system);
-            const Body* on = in != nullptr ? in->Find(body) : nullptr;
-            const int risk = in != nullptr ? RegionRisk(*in, body, region) : 1;
-            const float fromHome = glm::distance(m_universe.SystemPosition(SystemId::Unpack(system)), m_universe.SystemPosition(m_universe.Home()));
-            if (on != nullptr && (on->weather == "storm" || on->weather == "blizzard" || on->weather == "sandstorm" || on->weather == "ash_storm"))
-            {
-                ReachFirst("storm", &debrief);
-            }
-            if (m_campaign.jobs >= 10)
-            {
-                ReachFirst("tencontracts", &debrief);
-            }
-            if (risk >= 4 && !m_downHurt && back == crew)
-            {
-                ReachFirst("unhurt", &debrief);
-            }
-            if (fromHome >= 30.0f)
-            {
-                ReachFirst("deep", &debrief);
-            }
         }
         // A lead now and then
         const bool lastSet = setsBefore < static_cast<int>(m_contractRules.set.size()) &&
@@ -606,7 +534,7 @@ void PredationGame::RecordExpedition()
                 const float fromHome = glm::distance(m_universe.SystemPosition(SystemId::Unpack(leadSystem)), m_universe.SystemPosition(m_universe.Home()));
                 OfferContract(leadSystem, leadBody, leadRegion, -1,
                               Contracts::Draw(m_contractRules, [this] { return ContractDice(); }, MissionTemplateOf(*there, SeaFloorWorld(leadSystem, leadBody)), fromHome,
-                                              in != nullptr ? RegionRisk(*in, leadBody, leadRegion) : 1, Armoury::Wants(m_campaign, m_armouryRules), true, StandingIn(leadSystem)),
+                                              in != nullptr ? RegionRisk(*in, leadBody, leadRegion) : 1, Armoury::Wants(m_campaign, m_armouryRules), true),
                               area->designation);
             }
         }
@@ -627,16 +555,13 @@ void PredationGame::RecordExpedition()
     else
     {
         StowSalvage(key);
-        if (SeaFloorWorld(system, body) && debrief.success)
-        {
-            ReachFirst("seafloor", &debrief);
-        }
-        if (m_giant != nullptr)
-        {
-            ReachFirst("giant", &debrief);
-        }
     }
     m_campaign.debrief = debrief;
+    if (job)
+    {
+        m_campaign.history.push_back({m_campaign.clock, area->designation, WorldName(system, body), kind != nullptr ? kind->name : std::string(), debrief.success, crew, back,
+                                      debrief.paid + debrief.extra + debrief.kit});
+    }
     // The terminal opens on it, for whoever looks next
     m_terminalView = {ShipTerminal::Page::Debrief, 0, 0};
     BroadcastTerminal();
@@ -717,13 +642,6 @@ ShipTerminal::Words PredationGame::TerminalWords()
         const Contracts::Rules::Bonus* bonus = m_contractRules.FindBonus(term);
         return bonus != nullptr ? bonus->says : term;
     };
-    words.outpostName = [this](const std::string& key)
-    {
-        uint64_t system = 0;
-        int body = -1;
-        int region = -1;
-        return CampaignState::SplitRegionKey(key, system, body, region) ? AreaName(system, body, region) : key;
-    };
     words.result = [this](const std::string& kind, bool success)
     {
         const Objectives::Template* found = m_objectiveLibrary.Find(kind);
@@ -800,12 +718,15 @@ void PredationGame::UpdateShipTerminal(float dt)
         m_terminalMine = mine;
         m_terminalDirty = true;
     }
+    const int open = m_shipTerminal.RowCount(m_campaign, ShipTerminal::Page::Contracts);
+    m_terminalDirty = m_terminalDirty || open != m_terminalOpen;
     const bool near = m_map == MapChoice::Ship && glm::distance(m_renderEye, m_ship.OpsTerminal().position) < 25.0f;
     if (!m_campaignOpen || !near || (!m_terminalDirty && (!mine || m_terminalRedrawIn > 0.0f)) || !ScreensTurn())
     {
         return;
     }
     m_terminalDirty = false;
+    m_terminalOpen = open;
     ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
     if (mine)
     {
@@ -815,7 +736,7 @@ void PredationGame::UpdateShipTerminal(float dt)
     }
     else
     {
-        m_shipTerminal.DrawIdle(canvas);
+        m_shipTerminal.DrawIdle(canvas, open > 0 ? std::to_string(open) + (open == 1 ? " CONTRACT" : " CONTRACTS") : "");
     }
     m_app->GetTextures().Update(m_terminalTexture, canvas.image);
 }

@@ -214,10 +214,12 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
             name += "/" + module;
         }
     }
+    const bool own = what == "shuttle:"; // In her own paint
+    const std::array<glm::vec3, 3> paints{Shown(own ? m_campaign.colors.shuttleHull : paint.primary), Shown(own ? m_campaign.colors.shuttleTrim : paint.secondary), Shown(paint.accent)};
     const auto found = m_screenPictures.find(name);
     if (found != m_screenPictures.end())
     {
-        found->second->SetPaints({Shown(paint.primary), Shown(paint.secondary), Shown(paint.accent)});
+        found->second->SetPaints(paints);
         return found->second.get();
     }
     auto model = std::make_unique<ScreenModel>();
@@ -365,7 +367,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
         model->Make([key](ScreenModel& into)
                     { RoomPicture(into, key == "hold" ? "cargo" : key == "fabricator" ? "workshop" : "medbay", -1000.0f, key == "fabricator" ? -5.3f : 1000.0f); });
     }
-    else if (key == "shuttle")
+    else if (key == "shuttle" || own)
     {
         if (const std::shared_ptr<const ModelAsset> shuttle = Vehicles::Load("shuttle"))
         {
@@ -375,7 +377,11 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
                 {
                     const bool lit = part.name.find("nozzle") != std::string::npos || part.name.find("engine_glow") != std::string::npos;
                     const float grey = std::clamp(0.6f + std::sqrt(std::max((part.color.r + part.color.g + part.color.b) / 3.0f, 0.0f)), 0.0f, 1.5f);
-                    model->Add(shuttle->BuildPartMesh(part), part.LocalMatrix(), lit ? kLit : kRest * grey, lit);
+                    model->Add(shuttle->BuildPartMesh(part), part.LocalMatrix(), lit ? kLit : kRest * grey, lit,
+                               !own                                                      ? 0
+                               : glm::distance(glm::vec3(part.color), Shuttle::kPaint) < 0.01f ? 1
+                               : glm::distance(glm::vec3(part.color), Shuttle::kTrim) < 0.01f  ? 2
+                                                                                               : 0);
                 }
             }
         }
@@ -384,7 +390,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     {
         model->Finish();
     }
-    model->SetPaints({Shown(paint.primary), Shown(paint.secondary), Shown(paint.accent)});
+    model->SetPaints(paints);
     return (m_screenPictures[name] = std::move(model)).get();
 }
 

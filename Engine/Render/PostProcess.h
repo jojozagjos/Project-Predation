@@ -66,6 +66,8 @@ public:
         // Lightning in the deck
         float cloudFlash = 0.0f;
         float cloudBoltYaw = 0.0f;
+        // How much of the deck is drawn near to, 0 none of it
+        float cloudAmount = 1.0f;
         // The world's radius
         float cloudWorldRadius = 0.0f;
         // The air burning round a craft going into a world's air

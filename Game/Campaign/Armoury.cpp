@@ -168,14 +168,6 @@ bool ArmouryRules::LoadFromFile(const std::filesystem::path& file, std::string* 
     }
     m_wipeFee = std::clamp(root.value("wipe_fee", 0.15f), 0.0f, 1.0f);
     m_wipeFeeKeeps = std::max(root.value("wipe_fee_keeps", int64_t{300}), int64_t{0});
-    m_standingJobs.clear();
-    m_standingOff.clear();
-    if (const auto standing = root.find("standing"); standing != root.end() && standing->is_object())
-    {
-        m_standingJobs = standing->value("jobs", std::vector<int>{});
-        m_standingOff = standing->value("off", std::vector<float>{});
-    }
-    m_standingOff.resize(m_standingJobs.size(), m_standingOff.empty() ? 0.0f : m_standingOff.back());
     return true;
 }
 
@@ -191,14 +183,14 @@ const ArmouryRules::Module* ArmouryRules::FindModule(const std::string& key) con
     return it != m_modules.end() ? &*it : nullptr;
 }
 
-std::vector<int> ArmouryRules::YardRange(const std::string& outpost, int standing) const
+std::vector<int> ArmouryRules::YardRange(const std::string& outpost) const
 {
     // Its own draws, apart from the shelf's
     Draws draws(outpost + "/yard");
     std::vector<int> range;
     for (size_t m = 0; m < m_modules.size(); ++m)
     {
-        if (draws.Unit() < 0.55f || m_modules[m].always || standing >= 2)
+        if (draws.Unit() < 0.55f || m_modules[m].always)
         {
             range.push_back(static_cast<int>(m));
         }
@@ -254,18 +246,18 @@ const ArmouryRules::Part* ArmouryRules::FindPart(const std::string& key) const
     return it != m_parts.end() ? &*it : nullptr;
 }
 
-std::vector<ArmouryRules::Offer> ArmouryRules::Shelf(const std::string& outpost, int standing) const
+std::vector<ArmouryRules::Offer> ArmouryRules::Shelf(const std::string& outpost) const
 {
     Draws draws(outpost);
     // The outpost dearer or cheaper on the whole, by up to a fifth
-    const float overall = (0.8f + 0.4f * draws.Unit()) * (standing > 0 && !m_standingOff.empty() ? 1.0f - m_standingOff[std::min(static_cast<size_t>(standing), m_standingOff.size()) - 1] : 1.0f);
+    const float overall = 0.8f + 0.4f * draws.Unit();
     std::vector<Offer> shelf;
     for (size_t g = 0; g < m_goods.size(); ++g)
     {
         const Good& good = m_goods[g];
         const bool stocked = draws.Unit() < 0.7f;
         const float each = 0.9f + 0.2f * draws.Unit();
-        if (good.always || stocked || standing >= 1)
+        if (good.always || stocked)
         {
             shelf.push_back({static_cast<int>(g), std::max(static_cast<int>(static_cast<float>(good.price) * overall * each + 0.5f), 1)});
         }
@@ -279,28 +271,6 @@ int64_t ArmouryRules::WipeFee(int64_t credits) const
     return std::clamp(share, int64_t{0}, std::max(credits - m_wipeFeeKeeps, int64_t{0}));
 }
 
-int ArmouryRules::Standing(const CampaignState& campaign, const std::string& outpost) const
-{
-    const auto done = campaign.standing.find(outpost);
-    const int jobs = done == campaign.standing.end() ? 0 : done->second;
-    return static_cast<int>(std::count_if(m_standingJobs.begin(), m_standingJobs.end(), [jobs](int step) { return jobs >= step; }));
-}
-
-int ArmouryRules::JobsToNext(const CampaignState& campaign, const std::string& outpost) const
-{
-    const auto done = campaign.standing.find(outpost);
-    const int jobs = done == campaign.standing.end() ? 0 : done->second;
-    const int at = Standing(campaign, outpost);
-    return at >= StandingMost() ? 0 : m_standingJobs[static_cast<size_t>(at)] - jobs;
-}
-
-int64_t ArmouryRules::Price(const CampaignState& campaign, const std::string& outpost, int64_t listed) const
-{
-    const int at = Standing(campaign, outpost);
-    const double off = at > 0 ? static_cast<double>(m_standingOff[static_cast<size_t>(at - 1)]) : 0.0;
-    return static_cast<int64_t>(std::llround(static_cast<double>(listed) * (1.0 - off) / 10.0)) * 10;
-}
-
 namespace Armoury
 {
 std::string AmmoKey(const std::string& weaponItem)
@@ -310,7 +280,7 @@ std::string AmmoKey(const std::string& weaponItem)
 
 bool Buy(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int good)
 {
-    for (const ArmouryRules::Offer& offer : rules.Shelf(outpost, rules.Standing(campaign, outpost)))
+    for (const ArmouryRules::Offer& offer : rules.Shelf(outpost))
     {
         if (offer.good != good)
         {
@@ -346,7 +316,7 @@ std::string CannotFit(const CampaignState& campaign, const ArmouryRules& rules, 
         return needed != nullptr && campaign.Modules(needed->key) == 0 ? "Needs a " + needed->name + " fitted" : std::string("This ship takes no more");
     }
     const ArmouryRules::Tier& next = def->tiers[static_cast<size_t>(tier)];
-    if (campaign.credits < rules.Price(campaign, outpost, next.cost))
+    if (campaign.credits < next.cost)
     {
         return "Not enough credits";
     }
@@ -373,7 +343,7 @@ bool Fit(CampaignState& campaign, const ArmouryRules& rules, const std::string& 
         return false;
     }
     const ArmouryRules::Tier& next = rules.FindUpgrade(upgrade)->tiers[static_cast<size_t>(campaign.Upgrade(upgrade))];
-    campaign.credits -= rules.Price(campaign, outpost, next.cost);
+    campaign.credits -= next.cost;
     for (const auto& [key, count] : next.cargo)
     {
         int& left = campaign.cargo[key];
@@ -435,12 +405,12 @@ std::string CannotBuyModule(const CampaignState& campaign, const ArmouryRules& r
     {
         return "All a ship can use";
     }
-    const std::vector<int> range = rules.YardRange(outpost, rules.Standing(campaign, outpost));
+    const std::vector<int> range = rules.YardRange(outpost);
     if (std::find(range.begin(), range.end(), static_cast<int>(def - rules.Modules().data())) == range.end())
     {
         return "Not sold at this yard";
     }
-    return campaign.credits < rules.Price(campaign, outpost, def->cost) ? "Not enough credits" : std::string();
+    return campaign.credits < def->cost ? "Not enough credits" : std::string();
 }
 
 bool BuySuitThing(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int thing)
@@ -450,7 +420,7 @@ bool BuySuitThing(CampaignState& campaign, const ArmouryRules& rules, const std:
         return false;
     }
     const ArmouryRules::SuitThing& def = rules.SuitThings()[static_cast<size_t>(thing)];
-    const int64_t price = rules.Price(campaign, outpost, def.cost);
+    const int64_t price = def.cost;
     if (campaign.credits < price || std::find(campaign.suitParts.begin(), campaign.suitParts.end(), def.key) != campaign.suitParts.end())
     {
         return false;
@@ -466,7 +436,7 @@ bool BuyModule(CampaignState& campaign, const ArmouryRules& rules, const std::st
     {
         return false;
     }
-    campaign.credits -= rules.Price(campaign, outpost, rules.FindModule(module)->cost);
+    campaign.credits -= rules.FindModule(module)->cost;
     ++campaign.ownedModules[module];
     return true;
 }

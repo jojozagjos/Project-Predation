@@ -3,7 +3,6 @@
 #include "Game/World/Foliage.h"
 
 #include "Engine/Core/Paths.h"
-#include "Engine/Render/TextureLibrary.h"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -88,6 +87,26 @@ TextureHandle Prints()
         return TextureHandle{};
     }
     return g_textures->LoadSurfaceMap((Paths::AssetsRoot() / "Textures" / "prints.png").string(), "prints");
+}
+
+TextureHandle OwnPrints(ImageData&& sheet)
+{
+    if (g_textures == nullptr || !sheet.IsValid())
+    {
+        return TextureHandle{};
+    }
+    static uint32_t made = 0;
+    const TextureHandle handle = g_textures->CreateDynamic(sheet.width, sheet.height, "site_prints_" + std::to_string(made++));
+    g_textures->Update(handle, std::move(sheet));
+    return handle;
+}
+
+void ReleasePrints(TextureHandle sheet)
+{
+    if (g_textures != nullptr)
+    {
+        g_textures->Release(sheet);
+    }
 }
 
 Material Ore(const std::string& ore, const glm::vec3& colour)

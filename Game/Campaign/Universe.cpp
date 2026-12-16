@@ -567,6 +567,14 @@ bool UniverseData::LoadFromFile(const std::filesystem::path& file, std::string* 
                 loaded.homeRadius = world->value("radius", loaded.homeRadius);
                 loaded.homeWeather = world->value("weather", loaded.homeWeather);
                 loaded.homeTerrain = world->value("terrain", loaded.homeTerrain);
+                for (const auto& entry : world->value("areas", nlohmann::json::array()))
+                {
+                    if (entry.is_object())
+                    {
+                        loaded.homeAreas.push_back({entry.value("kind", std::string()), entry.value("designation", std::string()), ReadVec2(entry, "at", glm::vec2(0.0f)),
+                                                    std::max(entry.value("seed", 1u), 1u)});
+                    }
+                }
             }
         }
         for (const auto& entry : root.value("stars", nlohmann::json::array()))
@@ -1314,6 +1322,21 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
             }
             system.hubRegion = static_cast<int>(world.regions.size());
             world.regions.push_back(hub);
+            // After everything else there, so no area's number is another than it was
+            for (const UniverseData::HomeArea& wanted : home ? data.homeAreas : std::vector<UniverseData::HomeArea>{})
+            {
+                if (data.RegionKind(wanted.kind) == nullptr)
+                {
+                    continue;
+                }
+                LandingRegion area;
+                area.kind = wanted.kind;
+                area.designation = wanted.designation;
+                area.seed = wanted.seed;
+                area.latLon = PlanetLand::Nearest(wanted.latLon, PlanetLand::LookSeed(world.seed), world.oceanAmount, false, -60.0f, 60.0f);
+                area.charted = true;
+                world.regions.push_back(area);
+            }
         }
     }
     return system;

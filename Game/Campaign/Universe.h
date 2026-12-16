@@ -204,6 +204,15 @@ public:
     float homeRadius = 1.0f;
     std::string homeWeather = "clear";
     std::string homeTerrain = "rolling";
+    // Areas put on it besides its own, for the first contracts
+    struct HomeArea
+    {
+        std::string kind;
+        std::string designation;
+        glm::vec2 latLon{0.0f};
+        uint32_t seed = 1;
+    };
+    std::vector<HomeArea> homeAreas;
     // Region designations
     std::map<std::string, std::vector<std::string>> regionAreas;
 };

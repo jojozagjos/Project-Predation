@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const picture = resolve(here, "../../../../Textures/prints.png");
-const W = 4096, H = 2304, PAD = 10;
+const W = 4096, H = 2368, PAD = 10;
 const cells = [];
 const add = (name, w, h, back, html, css = "") => cells.push({ name, w, h, back, html, css });
 
@@ -39,7 +39,7 @@ add("page_safety", ...A4, white, `<div class="band">BEFORE WORK</div><ol><li>Tel
 add("page_rota", ...A4, white, `<h1>SHIFT ROTA</h1>` + table([["MON", "A", "B", "C"], ["TUE", "A", "B", "C"], ["WED", "C", "A", "B"], ["THU", "C", "A", "B"], ["FRI", "B", "C", "A"], ["SAT", "B", "C", "A"], ["SUN", "off", "C", "A"]], ["", "06-14", "14-22", "22-06"]) +
     `<h2>MEALS</h2>${table([["Breakfast", "05:30"], ["Dinner", "13:30"], ["Supper", "21:30"]])}`, "page roomy");
 add("page_text", ...A4, white, `<h1>PUMP ROOM: RESTARTING AFTER A LOSS OF POWER</h1><p>1. Check that the suction valve is open and the delivery valve is shut.</p><p>2. Bleed the casing until water runs clear.</p><p>3. Switch the isolator on. Wait for the green lamp.</p><p>4. Press START and hold for three seconds.</p><p>5. Open the delivery valve slowly. The gauge should rise to 4 bar and stay there.</p><p>6. If the gauge falls back, stop the pump and start again from step 2.</p><p>7. Enter the time and the reading in the log.</p><h2>Do not leave the pump running against a shut valve for more than one minute.</h2>`, "page");
-add("page_plan", ...A4, white, `<h1>FIRE AND EVACUATION</h1><svg width="340" height="250" viewBox="0 0 340 250" fill="none" stroke="#222" stroke-width="3"><path d="M5 5H335V245H5Z M120 5V100 M5 100H80 M150 100H335 M230 100V5 M5 150H140 M140 150V245 M230 150V245 M230 150H335"/><path d="M60 125H310" stroke="#1d7a3c" stroke-width="5" stroke-dasharray="12 7"/><path d="M300 115l18 10-18 10z" fill="#1d7a3c" stroke="#1d7a3c"/><circle cx="60" cy="125" r="7" fill="#b3261e" stroke="none"/></svg><p><b style="color:#b3261e">&#9679;</b> You are here &nbsp; <b style="color:#1d7a3c">&#9644;</b> Way out</p><p>Leave by the nearest way out. Do not use the lift. Do not go back for anything. Meet at the landing pad.</p>`, "page");
+add("page_plan", 620, 438, white, `<h1>FIRE AND EVACUATION</h1><svg width="570" height="300" viewBox="0 0 570 300" fill="none" stroke="#222" stroke-width="3"><path d="M5 5H565V295H5Z M200 5V120 M5 120H140 M250 120H565 M390 120V5 M5 180H240 M240 180V295 M390 180V295 M390 180H565"/><path d="M100 150H530" stroke="#1d7a3c" stroke-width="5" stroke-dasharray="12 7"/><path d="M520 140l18 10-18 10z" fill="#1d7a3c" stroke="#1d7a3c"/><circle cx="100" cy="150" r="7" fill="#b3261e" stroke="none"/></svg><p><b style="color:#b3261e">&#9679;</b> You are here &nbsp; <b style="color:#1d7a3c">&#9644;</b> Way out &nbsp; Leave by the nearest way out. Meet at the landing pad.</p>`, "page");
 
 // Notes by hand, square
 const note = (name, back, t, size = 30) => add(name, 200, 200, back, `<div class="note" style="font-size:${size}px">${t}</div>`);
@@ -90,12 +90,29 @@ const ticks = (n, a0, a1, r0, r1, w, c = "#161616") => Array.from({ length: n },
 const ring = (list, a0, step, r, size) => list.map((t, i) => { const a = ((a0 + step * i) * Math.PI) / 180; return `<text x="${100 + Math.sin(a) * r}" y="${100 - Math.cos(a) * r + size * 0.35}" font-size="${size}" text-anchor="middle" font-family="Arial" font-weight="600" fill="#161616">${t}</text>`; }).join("");
 add("clock", 320, 320, "#efeee8", `<svg width="320" height="320" viewBox="0 0 200 200">${ticks(61, 0, 360, 90, 95, 1)}${ticks(13, 0, 360, 85, 95, 3.4)}${ring([12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 0, 30, 72, 19)}</svg>`);
 add("gauge", 200, 200, "#efeee8", `<svg width="200" height="200" viewBox="0 0 200 200">${ticks(31, -135, 135, 82, 92, 2)}${ticks(7, -135, 135, 74, 92, 5)}${ring([0, 2, 4, 6, 8, 10, 12], -135, 45, 56, 20)}<path d="M ${100 + Math.sin(1.57) * 87} ${100 - Math.cos(1.57) * 87} A 87 87 0 0 1 ${100 + Math.sin(2.356) * 87} ${100 - Math.cos(2.356) * 87}" fill="none" stroke="#b3261e" stroke-width="8"/><text x="100" y="168" font-size="20" text-anchor="middle" font-family="Arial" fill="#161616">bar</text></svg>`);
-// What a machine sells
-for (const [n, t, a, b] of [["can_a", "COLA", "#8e1f1a", "#f1e6d2"], ["can_b", "LEMON", "#d9b42c", "#1f4a2a"], ["can_c", "WATER", "#2c6a9c", "#eef3f5"], ["can_d", "ORANGE", "#c9601c", "#f6ead6"]])
-    add(n, 200, 170, a, `<div style="position:absolute;left:0;top:100px;width:200px;height:16px;background:${b}"></div><div style="font:800 ${t.length > 5 ? 38 : 44}px/100px Arial;color:${b};text-align:center">${t}</div><div style="font:600 18px/20px Arial;color:${b};text-align:center;padding-top:22px">330 ML</div>`);
-for (const [n, t, a, b] of [["pack_a", "CRISPS", "#b3281d", "#f3d77a"], ["pack_b", "NUTS", "#3b5b2c", "#efe3c0"], ["pack_c", "OAT BAR", "#b98434", "#33200f"], ["pack_d", "CHOC", "#3a2119", "#e7c9a0"]])
-    add(n, 130, 190, a, `<div style="background:${b};height:14px"></div><div style="font:800 ${t.length > 5 ? 27 : 36}px/90px Arial;color:${b};text-align:center;white-space:nowrap">${t}</div><div style="margin:0 auto;width:70px;height:44px;border-radius:35px;background:${b};opacity:.85"></div>`);
-add("vend_head", 700, 110, "#d8d2c0", `<div style="font:800 62px/108px Arial;color:#8e1f1a;text-align:center;letter-spacing:3px;white-space:nowrap">DRINKS &nbsp; SNACKS</div>`);
+// What a machine sells, a can's label all the way round it and a packet's front
+const drops = (n, w, h, c, r0, r1, o) => Array.from({ length: n }, () => `<circle cx="${(rand() * w).toFixed(0)}" cy="${(rand() * h).toFixed(0)}" r="${(r0 + rand() * (r1 - r0)).toFixed(1)}" fill="${c}" opacity="${o}"/>`).join("");
+const slice = (x, y, r, rind, flesh) => `<g transform="translate(${x} ${y})"><circle r="${r}" fill="${rind}"/><circle r="${r * 0.88}" fill="#fff6d8"/>${Array.from({ length: 8 }, (_, i) => { const p = (i * Math.PI) / 4 + 0.08, q = ((i + 1) * Math.PI) / 4 - 0.08, k = r * 0.8; return `<path d="M${Math.cos((p + q) / 2) * r * 0.08} ${Math.sin((p + q) / 2) * r * 0.08}L${Math.cos(p) * k} ${Math.sin(p) * k}A${k} ${k} 0 0 1 ${Math.cos(q) * k} ${Math.sin(q) * k}Z" fill="${flesh}"/>`; }).join("")}</g>`;
+const art = (name, w, h, back, inside) => add(name, w, h, back, `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Arial" text-anchor="middle">${inside}</svg>`);
+const word = (x, y, size, c, t, extra = "") => `<text x="${x}" y="${y}" font-size="${size}" font-weight="900" fill="${c}" ${extra}>${t}</text>`;
+const round = (t, size, c, edge) => [130, 390].map((x) => `<text x="${x}" y="118" font-size="${size}" font-weight="900" font-style="italic" fill="${c}" stroke="${edge}" stroke-width="8" paint-order="stroke" transform="rotate(-7 ${x} 118)">${t}</text>`).join("");
+const small = (c) => [130, 390].map((x) => `<text x="${x}" y="206" font-size="19" font-weight="700" fill="${c}">330 ML</text>`).join("") + `<path d="M0 8H520 M0 212H520" stroke="${c}" stroke-width="3" opacity=".6"/>`;
+art("can_a", 520, 220, "#a3171a", `<path d="M0 150C90 90 170 200 260 150S430 90 520 150V220H0Z" fill="#5e0b0f"/><path d="M0 140C90 80 170 190 260 140S430 80 520 140" fill="none" stroke="#f4ead8" stroke-width="9"/>${round("COLA", 76, "#fffaf0", "#5e0b0f")}${small("#f4ead8")}`);
+art("can_b", 520, 220, "#f1cf3a", `${slice(20, 170, 62, "#d9a514", "#f3c92c")}${slice(262, 178, 62, "#d9a514", "#f3c92c")}${slice(505, 170, 62, "#d9a514", "#f3c92c")}${round("LEMON", 60, "#1f5a30", "#fdf3bd")}${small("#1f5a30")}`);
+art("can_c", 520, 220, "#2f7fb8", `<rect width="520" height="220" fill="#8cc7e6"/><path d="M0 120C60 100 120 140 190 120S320 100 390 122 470 104 520 120V220H0Z" fill="#2f7fb8"/><path d="M0 156C60 136 120 176 190 156S320 136 390 158 470 140 520 156V220H0Z" fill="#1d5a8c"/>${drops(34, 520, 110, "#ffffff", 2, 6, 0.55)}${round("WATER", 60, "#ffffff", "#1d5a8c")}${small("#e6f3fa")}`);
+art("can_d", 520, 220, "#e87417", `<path d="M0 150H520V220H0Z" fill="#b9480c"/>${slice(0, 176, 56, "#c95608", "#f59a2a")}${slice(260, 176, 56, "#c95608", "#f59a2a")}${slice(520, 176, 56, "#c95608", "#f59a2a")}${round("ORANGE", 54, "#fff3dc", "#a53f08")}${small("#fff3dc")}`);
+const packet = (name, back, light, dark, title, size, picture, what) => art(name, 220, 330, back, `<path d="M0 0H220V330H0Z" fill="${back}"/><path d="M0 120C60 80 150 170 220 110V330H0Z" fill="${dark}"/>${picture}<rect y="0" width="220" height="20" fill="${light}" opacity=".85"/><rect y="310" width="220" height="20" fill="${light}" opacity=".85"/><g transform="rotate(-8 110 90)"><rect x="12" y="50" width="196" height="64" rx="10" fill="${light}"/>${word(110, 50 + 32 + size * 0.36, size, dark, title)}</g><text x="110" y="298" font-size="17" font-weight="700" fill="${light}">${what}</text>`);
+const crisp = (x, y, r, t) => `<g transform="translate(${x} ${y}) rotate(${t})"><ellipse rx="${r}" ry="${r * 0.72}" fill="#e9b23c" stroke="#b97a17" stroke-width="3"/><path d="M${-r * 0.6} 0Q0 ${-r * 0.4} ${r * 0.6} 0M${-r * 0.5} ${r * 0.25}Q0 ${-r * 0.1} ${r * 0.5} ${r * 0.25}" fill="none" stroke="#c98f22" stroke-width="3"/></g>`;
+packet("pack_a", "#d6302a", "#ffe9a8", "#8c120f", "CRISPS", 44, crisp(70, 215, 42, -20) + crisp(142, 190, 40, 25) + crisp(112, 248, 44, 5), "SALTED &nbsp;35 G");
+const nut = (x, y, t) => `<g transform="translate(${x} ${y}) rotate(${t})"><path d="M-30 0C-30 -20 -8 -18 0 -10 8 -18 30 -20 30 0 30 20 8 18 0 10 -8 18 -30 20 -30 0Z" fill="#d7a45c" stroke="#8a5a24" stroke-width="3"/><path d="M-18 -6v12M-9 -5v10M9 -5v10M18 -6v12" stroke="#b27d3b" stroke-width="3"/></g>`;
+packet("pack_b", "#3f7a35", "#f3ebc4", "#1e4219", "PEANUTS", 37, nut(66, 200, -25) + nut(150, 186, 30) + nut(80, 254, 12) + nut(150, 244, -15), "ROASTED &nbsp;50 G");
+packet("pack_c", "#e0a53b", "#fff4d6", "#6b3d14", "OAT BAR", 38, `<g transform="rotate(-14 110 220)"><rect x="38" y="188" width="144" height="60" rx="9" fill="#b8803a" stroke="#7a4c1b" stroke-width="4"/>${Array.from({ length: 26 }, () => `<ellipse cx="${48 + rand() * 124}" cy="${196 + rand() * 44}" rx="8" ry="4.5" fill="#e2b771" transform="rotate(${(rand() * 90).toFixed(0)} ${(48 + rand() * 124).toFixed(0)} 218)"/>`).join("")}</g>`, "HONEY &nbsp;45 G");
+packet("pack_d", "#5b2c8a", "#f2d27a", "#2b0f49", "CHOC", 52, `<g transform="rotate(-12 110 218)">${[0, 1, 2].map((i) => [0, 1].map((j) => `<rect x="${42 + i * 46}" y="${176 + j * 42}" width="44" height="40" rx="5" fill="#5a3018"/><rect x="${49 + i * 46}" y="${182 + j * 42}" width="30" height="27" rx="3" fill="#74421f"/>`).join("")).join("")}</g>`, "MILK &nbsp;50 G");
+art("scr_vend", 800, 150, "#8d1013", `<defs><linearGradient id="v" x2="0" y2="1"><stop offset="0" stop-color="#c4201f"/><stop offset="1" stop-color="#7a0d10"/></linearGradient></defs><rect width="800" height="150" fill="url(#v)"/><path d="M0 128C200 92 560 168 800 112V150H0Z" fill="#ffd9a0" opacity=".9"/>
+<g transform="translate(70 70) rotate(-10)"><rect x="-25" y="-46" width="50" height="92" rx="8" fill="#f6efe0"/><path d="M-25 6C-8 -8 8 20 25 6V30H-25Z" fill="#c4201f"/><rect x="-21" y="-52" width="42" height="8" rx="3" fill="#b9bcc0"/></g>
+<g transform="translate(730 70) rotate(9)"><path d="M-32 -50L-26 -44 -20 -50 -14 -44 -8 -50 -2 -44 4 -50 10 -44 16 -50 22 -44 28 -50 32 -46V46L26 50 20 44 14 50 8 44 2 50 -4 44 -10 50 -16 44 -22 50 -28 44 -32 48Z" fill="#f3c63f"/><ellipse rx="20" ry="14" cy="8" fill="#e9922c"/></g>
+${word(400, 92, 70, "#fff7e6", "DRINKS &amp; SNACKS", 'letter-spacing="1" stroke="#5c090b" stroke-width="10" paint-order="stroke" stroke-linejoin="round" textLength="540" lengthAdjust="spacingAndGlyphs"')}`);
+art("vend_price", 560, 26, "#14161a", Array.from({ length: 6 }, (_, i) => `<rect x="${i * 93.3 + 12}" y="3" width="69" height="20" rx="3" fill="#f2efe4"/><text x="${i * 93.3 + 46}" y="18.5" font-size="15" font-weight="700" fill="#151515">${["120", "120", "140", "90", "110", "110"][i]}</text>`).join(""));
 add("vend_keys", 190, 250, "#17191b", `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px;padding:12px;font:700 28px/46px Arial;color:#141414;text-align:center">${["A", "B", "C", "D", "E", "1", "2", "3", "4", "5", "6", "7"].map((k) => `<div style="background:#b9bcbd">${k}</div>`).join("")}</div>`);
 
 // A solar panel's cells, six by ten
@@ -154,5 +171,19 @@ const page = join(work, "prints.html");
 writeFileSync(page, html);
 execFileSync("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1", `--user-data-dir=${join(work, "profile")}`,
     `--window-size=${W},${H}`, `--screenshot=${picture}`, pathToFileURL(page).href], { stdio: "ignore" });
-writeFileSync(join(here, "prints.json"), JSON.stringify(at, null, 1) + "\n");
+
+// The letters the game writes a building's own pages with (Game/World/SitePrints.cpp), white on black, each in its cell
+const CELL = [80, 76], BASE = 52, INSET = 12, SIZE = 48, COLUMNS = 25;
+const faces = [["sans", "400 48px Arial"], ["bold", "700 48px Arial"], ["hand", '400 48px "Segoe Print"'], ["mono", "400 48px Consolas"]];
+const letters = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i));
+const typeHigh = Math.ceil((faces.length * letters.length) / COLUMNS) * CELL[1];
+const script = `const c=document.querySelector("canvas").getContext("2d");c.fillStyle="#000";c.fillRect(0,0,2000,${typeHigh});c.fillStyle="#fff";const out={};let n=0;
+for(const [name,font] of ${JSON.stringify(faces)}){c.font=font;out[name]=[];for(const l of ${JSON.stringify(letters)}){c.fillText(l,(n%${COLUMNS})*${CELL[0]}+${INSET},Math.floor(n/${COLUMNS})*${CELL[1]}+${BASE});out[name].push(+c.measureText(l).width.toFixed(2));n++}}
+document.querySelector("pre").textContent=JSON.stringify(out);`;
+const typePage = join(work, "type.html");
+writeFileSync(typePage, `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#000}canvas{display:block}pre{display:none}</style><canvas width="2000" height="${typeHigh}"></canvas><pre></pre><script>${script}</script>`);
+const edge = (...more) => execFileSync("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1", `--user-data-dir=${join(work, "profile")}`, ...more, pathToFileURL(typePage).href], { stdio: ["ignore", "pipe", "ignore"], encoding: "utf8", maxBuffer: 1 << 26 });
+edge(`--window-size=2000,${typeHigh}`, `--screenshot=${resolve(here, "../../../../Textures/print_type.png")}`);
+const wide = JSON.parse(edge("--dump-dom").match(/<pre>(.*?)<\/pre>/s)[1]);
+writeFileSync(resolve(here, "../../../../Textures/prints.json"), JSON.stringify({ prints: at, type: { cell: CELL, base: BASE, inset: INSET, size: SIZE, columns: COLUMNS, faces: faces.map(([name]) => ({ name, wide: wide[name] })) } }) + "\n");
 console.log(cells.length, "prints, used to", y + high, "of", H);

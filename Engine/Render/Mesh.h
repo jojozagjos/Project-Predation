@@ -57,6 +57,8 @@ struct Mesh
     size_t fingerprint = 0;
     // How many have asked for it and not given it back (Release)
     uint32_t owners = 0;
+    // By the renderer, once at least (SceneRenderer::FirstDraw)
+    mutable bool drawn = false;
 
     bool IsDynamic() const { return bgfx::isValid(dynamicVertexBuffer); }
     bool IsValid() const

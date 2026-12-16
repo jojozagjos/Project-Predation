@@ -115,7 +115,7 @@ std::vector<glm::vec3> PredationGame::NavTriangles() const
     {
         return all;
     }
-    const bool site = AtSite();
+    const bool site = NavOfSite();
     const SitePlan& plan = m_facility.Plan();
     constexpr float kSlack = 60.0f;
     std::vector<glm::vec3> kept;
@@ -142,7 +142,7 @@ std::vector<glm::vec3> PredationGame::NavTriangles() const
 std::vector<NavMesh::Link> PredationGame::NavLinks() const
 {
     std::vector<NavMesh::Link> links;
-    if (!m_facility.Built() || !AtSite())
+    if (!NavOfSite())
     {
         return links;
     }
@@ -3311,8 +3311,17 @@ void PredationGame::RegisterCreatureCommands()
 #endif
 }
 
+void PredationGame::RequestNavHere()
+{
+    if (m_navPlace != NavPlace())
+    {
+        RequestNavRebuild();
+    }
+}
+
 void PredationGame::RequestNavRebuild()
 {
+    m_navPlace = NavPlace();
     if (m_navRebuilding)
     {
         // One at a time, and another straight after

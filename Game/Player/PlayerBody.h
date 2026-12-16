@@ -253,6 +253,9 @@ public:
     void Update(Scene& scene, const PlayerState& state, const PlayerView& view,
                 const PlayerConfig& playerConfig, PhysicsWorld& physics, float dt);
     // Sitting in a seat (a shuttle's)
+    // How far the hips are from standing to sitting, over the floor and down, `in` of the way through it
+    static void SitPath(float in, float& across, float& down, float& lean);
+    static constexpr float kSitSeconds = 0.85f;
     void SetSeat(bool seated, const glm::vec3& hips, const glm::quat& turn, float floorBelow);
 
     void Collapse(const glm::vec3& impulse);
@@ -609,10 +612,11 @@ private:
     // Sitting (SetSeat)
     bool m_seated = false;
     bool m_wasSeated = false;
-    // Carried into the seat from where it stood
-    glm::vec3 m_sitFromPosition{0.0f};
+    // Let down into it from standing, and up out of it again
+    glm::vec3 m_sitFromHips{0.0f};
     glm::quat m_sitFromTurn{1.0f, 0.0f, 0.0f, 0.0f};
     float m_sitIn = 1.0f;
+    bool m_rising = false;
     glm::vec3 m_seatHips{0.0f};
     glm::quat m_seatTurn{1.0f, 0.0f, 0.0f, 0.0f};
     float m_seatFloor = 0.45f;

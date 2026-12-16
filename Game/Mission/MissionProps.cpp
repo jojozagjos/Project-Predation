@@ -580,6 +580,14 @@ void MissionProps::BuildTerminal(Scene& scene, MeshLibrary& meshes, TextureLibra
     {
         // In the terminal's own frame
         Control(interactions, m_terminal.body, InteractionKind::Terminal, 0, {0.0f, 0.0f, -size.z * 0.5f}, 2.2f);
+        // The slot its drive comes out of, and the lamp by it
+        const float face = -size.z * 0.5f;
+        Part(scene, "mission_terminal_slot_rim", meshes.Upload(Primitives::Box({0.196f, 0.074f, 0.006f}), "mission_terminal_slot_rim"), kLeverMaterial,
+             plan.terminal, turn, {0.0f, -MissionSpec::kSlotDrop, face - 0.002f}, false);
+        Part(scene, "mission_terminal_slot", meshes.Upload(Primitives::Box({0.168f, 0.056f, 0.002f}), "mission_terminal_slot"),
+             Material::Diffuse({0.004f, 0.004f, 0.004f}, 0.9f), plan.terminal, turn, {0.0f, -MissionSpec::kSlotDrop, face - 0.0052f}, false);
+        m_terminal.slotLamp = Part(scene, "mission_terminal_slot_lamp", meshes.Upload(Primitives::Box({0.012f, 0.012f, 0.005f}), "mission_terminal_slot_lamp"),
+                                   kGlassMaterial, plan.terminal, turn, {-0.12f, -MissionSpec::kSlotDrop, face - 0.003f}, false);
     }
 
     // Down a cave, on a stand of its own
@@ -1054,6 +1062,12 @@ void MissionProps::ShowTerminal(Scene& scene, InteractionSystem& interactions, T
     const bool live = state.stage != Stage::None && state.stage != Stage::Over;
     // The screen
     const bool lit = state.powered && state.supplied && state.stage != Stage::None;
+    // By the slot: amber and blinking as the drive is written, green once it is out
+    if (MeshRenderer* renderer = scene.GetMeshRenderer(m_terminal.slotLamp))
+    {
+        const bool writing = state.stage == Stage::Downloading && std::fmod(time, 0.5f) < 0.3f;
+        renderer->material.emissive = !lit ? glm::vec3(0.0f) : writing ? glm::vec3(2.6f, 1.2f, 0.15f) : state.stage == Stage::Carry ? Good() : glm::vec3(0.0f);
+    }
     if (MissionPlan::AtConsole(m_kind))
     {
         const bool workable = state.stage == Stage::Find || state.stage == Stage::Downloading;

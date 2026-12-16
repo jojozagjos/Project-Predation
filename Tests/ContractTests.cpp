@@ -2,7 +2,6 @@
 #include "Game/Campaign/Campaign.h"
 #include "Game/Campaign/Contracts.h"
 #include "Game/Campaign/Difficulty.h"
-#include "Game/Campaign/Firsts.h"
 #include "Game/Campaign/ShipTerminal.h"
 #include "Game/Campaign/Travel.h"
 #include "Game/Campaign/Universe.h"
@@ -392,7 +391,6 @@ TEST_CASE("What a contract pays is drawn: money by its class, and sometimes a te
     const auto flat = [] { return 0.99f; };
     const int64_t plain = Contracts::Draw(rules, flat, "survey", 5.0f, 2, {}).reward;
     CHECK(Contracts::Draw(rules, flat, "survey", 5.0f, 2, {}, true).reward > plain);
-    CHECK(Contracts::Draw(rules, flat, "survey", 5.0f, 2, {}, false, 3).reward > plain);
 }
 
 TEST_CASE("A contract's term and what it pays in kind are the crew's only when it is done; an offer runs out", "[contracts][campaign]")
@@ -409,14 +407,12 @@ TEST_CASE("A contract's term and what it pays in kind are the crew's only when i
     };
     offer(0);
     offer(1);
-    const int jobs = campaign.jobs;
     REQUIRE(Contracts::Complete(campaign, 5, 1, 0, false) != nullptr);
     CHECK(campaign.credits == 400);
     CHECK(campaign.Components("servo_pack") == 1);
     REQUIRE(Contracts::Complete(campaign, 5, 1, 1, true) != nullptr);
     CHECK(campaign.credits == 920);
     CHECK(campaign.ownedModules["lab"] == 1);
-    CHECK(campaign.jobs == jobs + 2);
     // Two more: one taken on, which stays
     offer(2);
     const uint32_t taken = campaign.contracts.back().id;
@@ -430,6 +426,7 @@ TEST_CASE("A contract's term and what it pays in kind are the crew's only when i
     CHECK(Contracts::Clear(campaign));
     CHECK(campaign.FindContract(left) == nullptr);
     CHECK(campaign.FindContract(taken) != nullptr);
+    campaign.history.push_back({12.0, "SURVEY SITE 28, VALLEY", "TYC-6168 III", "Survey", true, 2, 1, 250});
     CampaignState read;
     REQUIRE(CampaignState::FromJson(campaign.ToJson(), read));
     const CampaignState::Contract* same = read.FindContract(taken);
@@ -438,31 +435,17 @@ TEST_CASE("A contract's term and what it pays in kind are the crew's only when i
     CHECK(same->bonusPay == 120);
     CHECK(same->thing == "module:lab");
     CHECK(same->until == 1000.0);
-    CHECK(read.jobs == campaign.jobs);
+    REQUIRE(read.history.size() == 1);
+    CHECK(read.history.front().place == "SURVEY SITE 28, VALLEY");
+    CHECK(read.history.front().paid == 250);
+    CHECK(read.history.front().done);
     CHECK(read.extra.empty());
 }
 
-TEST_CASE("An outpost knows the crew by the contracts finished near it: better prices, all its shelf, every module", "[contracts][armoury]")
+TEST_CASE("Losing everybody costs a share, and never the last few hundred", "[contracts][armoury]")
 {
     ArmouryRules armoury;
     REQUIRE(armoury.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "armoury.json"));
-    const std::string outpost = "4:2:1";
-    CampaignState campaign;
-    CHECK(armoury.Standing(campaign, outpost) == 0);
-    CHECK(armoury.Price(campaign, outpost, 10000) == 10000);
-    int64_t last = 10000;
-    for (int standing = 1; standing <= armoury.StandingMost(); ++standing)
-    {
-        campaign.standing[outpost] += armoury.JobsToNext(campaign, outpost);
-        CHECK(armoury.Standing(campaign, outpost) == standing);
-        CHECK(armoury.Price(campaign, outpost, 10000) < last);
-        last = armoury.Price(campaign, outpost, 10000);
-    }
-    CHECK(armoury.JobsToNext(campaign, outpost) == 0);
-    CHECK(armoury.Price(campaign, "9:9:9", 10000) == 10000); // There and nowhere else
-    CHECK(armoury.Shelf(outpost, 1).size() == armoury.Goods().size());
-    CHECK(armoury.YardRange(outpost, 2).size() == armoury.Modules().size());
-    // Losing everybody costs a share, and never the last few hundred
     CHECK(armoury.WipeFee(10000) == 1500);
     CHECK(armoury.WipeFee(200) == 0);
 }
@@ -652,18 +635,20 @@ TEST_CASE("At the yard ships are bought and kept, and a module bought goes in an
     CHECK(loaded.modules == campaign.modules);
     CHECK(loaded.ownedModules == campaign.ownedModules);
 
-    // A paint on the part picked
+    // A paint on the part picked, from the yard's own and from the wheel
+    words.outpost = words.outpost.empty() ? "4:2:1" : words.outpost;
     workshop.Draw(canvas, campaign, {ShipTerminal::Page::Paint, 2, 0}, words);
-    const ShipTerminal::Press paint = workshop.Hit(50, 300);
-    CHECK(paint.kind == ShipTerminal::Press::Kind::Paint);
-    CHECK(paint.value / ShipTerminal::kPaintStride == 2);
-    // A milestone's paint is not there to pick until it has been reached
-    CHECK(workshop.Hit(50, 540).kind == ShipTerminal::Press::Kind::None);
-    CHECK_FALSE(Firsts::PaintOpen(campaign, Firsts::kAll.front().paint));
-    REQUIRE(Firsts::Reach(campaign, Firsts::kAll.front().key));
-    CHECK_FALSE(Firsts::Reach(campaign, Firsts::kAll.front().key));
-    workshop.Draw(canvas, campaign, {Page::Paint, 2, 0}, words);
-    CHECK(workshop.Hit(50, 540).value % ShipTerminal::kPaintStride == Firsts::kAll.front().paint);
+    const ShipTerminal::Press paint = workshop.Hit(40, 520);
+    REQUIRE(paint.kind == ShipTerminal::Press::Kind::Paint);
+    CHECK(ShipTerminal::PaintedPart(paint.value) == 2);
+    CHECK(glm::distance(ShipTerminal::PaintedColour(paint.value), ShipTerminal::kPaints.front()) < 0.01f);
+    workshop.Draw(canvas, campaign, {ShipTerminal::Page::Paint, 3, 0}, words);
+    const ShipTerminal::Press red = workshop.Hit(178, 260); // the top of the wheel
+    REQUIRE(red.kind == ShipTerminal::Press::Kind::Paint);
+    CHECK(ShipTerminal::PaintedPart(red.value) == 3);
+    const glm::vec3 colour = ShipTerminal::PaintedColour(red.value);
+    CHECK(colour.r > colour.g * 3.0f);
+    CHECK(colour.r > colour.b * 3.0f);
     // A yard sells the same range every visit, the always ones among it
     CHECK(armoury.YardRange("1:0:0") == armoury.YardRange("1:0:0"));
     for (const int m : {drive, static_cast<int>(armoury.FindModule("cargo") - armoury.Modules().data())})
@@ -774,7 +759,7 @@ TEST_CASE("A campaign is a long one: the last ship and everything else there is 
         }
         else if (dice() > 1.0f / 6.0f)
         {
-            const Contracts::Terms terms = Contracts::Draw(rules, dice, kinds[static_cast<size_t>(dice() * 7.99f)], along * 25.0f, risk, {}, false, static_cast<int>(along * 3.0f));
+            const Contracts::Terms terms = Contracts::Draw(rules, dice, kinds[static_cast<size_t>(dice() * 7.99f)], along * 25.0f, risk, {});
             earned += terms.reward + (dice() < 0.5f ? terms.bonusPay : 0) + 220 - 130;
         }
         ++missions;

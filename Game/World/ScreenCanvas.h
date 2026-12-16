@@ -211,30 +211,35 @@ struct ScreenCanvas
             }
         }
     }
-    // Four corners in order round, filled
+    // Four corners in order round, filled, as wide on each row as they reach
     void FillQuad(const glm::vec2& a, const glm::vec2& b, const glm::vec2& c, const glm::vec2& d, Rgb colour)
     {
-        const glm::vec2 lo = glm::min(glm::min(a, b), glm::min(c, d));
-        const glm::vec2 hi = glm::max(glm::max(a, b), glm::max(c, d));
         const std::array<glm::vec2, 4> corners{a, b, c, d};
-        const auto cross = [](const glm::vec2& u, const glm::vec2& v) { return u.x * v.y - u.y * v.x; };
-        for (int y = std::max(static_cast<int>(lo.y), 0); y <= std::min(static_cast<int>(hi.y), height - 1); ++y)
+        const float low = std::min({a.y, b.y, c.y, d.y});
+        const float high = std::max({a.y, b.y, c.y, d.y});
+        for (int y = std::max(static_cast<int>(std::floor(low)), 0); y <= std::min(static_cast<int>(std::ceil(high)), height - 1); ++y)
         {
-            for (int x = std::max(static_cast<int>(lo.x), 0); x <= std::min(static_cast<int>(hi.x), width - 1); ++x)
+            const float row = std::clamp(static_cast<float>(y) + 0.5f, low, high);
+            float from = 1.0e6f;
+            float to = -1.0e6f;
+            for (size_t i = 0; i < 4; ++i)
             {
-                const glm::vec2 p{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f};
-                bool positive = false;
-                bool negative = false;
-                for (size_t i = 0; i < 4; ++i)
+                const glm::vec2& p = corners[i];
+                const glm::vec2& q = corners[(i + 1) % 4];
+                if (row < std::min(p.y, q.y) || row > std::max(p.y, q.y))
                 {
-                    const float side = cross(corners[(i + 1) % 4] - corners[i], p - corners[i]);
-                    positive = positive || side > 0.0f;
-                    negative = negative || side < 0.0f;
+                    continue;
                 }
-                if (!(positive && negative))
-                {
-                    Put(x, y, colour);
-                }
+                const bool level = std::abs(q.y - p.y) < 1.0e-4f;
+                const float x = level ? p.x : p.x + (q.x - p.x) * (row - p.y) / (q.y - p.y);
+                from = std::min({from, x, level ? q.x : x});
+                to = std::max({to, x, level ? q.x : x});
+            }
+            const int left = std::clamp(static_cast<int>(std::lround(from)), 0, width);
+            const int right = std::clamp(static_cast<int>(std::lround(to)), 0, width);
+            if (left < right)
+            {
+                Row(y, left, right, colour);
             }
         }
     }
@@ -290,15 +295,76 @@ struct ScreenCanvas
         }
     }
     int TextWidth(const char* text, int scale = 2) const { return static_cast<int>(std::strlen(text)) * 6 * scale - scale; }
-    void PaintCase(Rgb colour)
+    // Laid over what is there, `alpha` of it
+    void Mix(int x, int y, Rgb colour, float alpha)
     {
-        Fill(0.0f, 0.0f, 4.0f, 4.0f, colour);
-        for (int y = 0; y < 4; ++y)
+        if (x < 0 || y < 0 || x >= width || y >= height || alpha <= 0.0f)
         {
-            for (int x = 0; x < 4; ++x)
+            return;
+        }
+        uint8_t* p = &image.pixels[static_cast<size_t>((y * width + x) * 4)];
+        const int share = static_cast<int>(std::min(alpha, 1.0f) * 256.0f);
+        p[0] = static_cast<uint8_t>(p[0] + ((colour.r - p[0]) * share >> 8));
+        p[1] = static_cast<uint8_t>(p[1] + ((colour.g - p[1]) * share >> 8));
+        p[2] = static_cast<uint8_t>(p[2] + ((colour.b - p[2]) * share >> 8));
+    }
+    // A smooth line, round at its ends
+    void Stroke(const glm::vec2& a, const glm::vec2& b, float wide, Rgb colour, float alpha = 1.0f)
+    {
+        const float half = wide * 0.5f;
+        const glm::vec2 lo = glm::min(a, b) - glm::vec2(half + 1.0f);
+        const glm::vec2 hi = glm::max(a, b) + glm::vec2(half + 1.0f);
+        const glm::vec2 along = b - a;
+        const float squared = std::max(along.x * along.x + along.y * along.y, 1.0e-6f);
+        const float length = std::sqrt(squared);
+        for (int y = std::max(static_cast<int>(lo.y), 0); y <= std::min(static_cast<int>(hi.y), height - 1); ++y)
+        {
+            // Only as much of the row as is near it
+            int from = std::max(static_cast<int>(lo.x), 0);
+            int to = std::min(static_cast<int>(hi.x), width - 1);
+            if (std::abs(along.y) > 0.01f)
             {
-                image.pixels[static_cast<size_t>((y * width + x) * 4 + 3)] = 0;
+                const float middle = a.x + along.x * (static_cast<float>(y) + 0.5f - a.y) / along.y;
+                const float reach = (half + 1.5f) * length / std::abs(along.y) + 1.0f;
+                from = std::max(from, static_cast<int>(std::max(middle - reach, -1.0e6f)));
+                to = std::min(to, static_cast<int>(std::min(middle + reach, 1.0e6f)) + 1);
             }
+            for (int x = from; x <= to; ++x)
+            {
+                const glm::vec2 p{static_cast<float>(x) + 0.5f - a.x, static_cast<float>(y) + 0.5f - a.y};
+                const float t = std::clamp((p.x * along.x + p.y * along.y) / squared, 0.0f, 1.0f);
+                const float dx = p.x - along.x * t;
+                const float dy = p.y - along.y * t;
+                Mix(x, y, colour, std::clamp(half + 0.5f - std::sqrt(dx * dx + dy * dy), 0.0f, 1.0f) * alpha);
+            }
+        }
+    }
+    // A smooth disc, and one fading out from its middle
+    void Disc(const glm::vec2& c, float radius, Rgb colour, float alpha = 1.0f, bool fading = false)
+    {
+        for (int y = std::max(static_cast<int>(c.y - radius - 1.0f), 0); y <= std::min(static_cast<int>(c.y + radius + 1.0f), height - 1); ++y)
+        {
+            for (int x = std::max(static_cast<int>(c.x - radius - 1.0f), 0); x <= std::min(static_cast<int>(c.x + radius + 1.0f), width - 1); ++x)
+            {
+                const float dx = static_cast<float>(x) + 0.5f - c.x;
+                const float dy = static_cast<float>(y) + 0.5f - c.y;
+                const float off = std::sqrt(dx * dx + dy * dy);
+                const float in = fading ? std::clamp(1.0f - off / radius, 0.0f, 1.0f) : std::clamp(radius + 0.5f - off, 0.0f, 1.0f);
+                Mix(x, y, colour, (fading ? in * in : in) * alpha);
+            }
+        }
+    }
+    // A smooth arc, its angles from straight up, clockwise
+    void Ring(const glm::vec2& c, float radius, float wide, Rgb colour, float alpha = 1.0f, float from = -3.1415927f, float to = 3.1415927f)
+    {
+        const int steps = std::max(static_cast<int>(radius * (to - from) / 5.0f), 6);
+        glm::vec2 last{c.x + std::sin(from) * radius, c.y - std::cos(from) * radius};
+        for (int i = 1; i <= steps; ++i)
+        {
+            const float a = from + (to - from) * static_cast<float>(i) / static_cast<float>(steps);
+            const glm::vec2 next{c.x + std::sin(a) * radius, c.y - std::cos(a) * radius};
+            Stroke(last, next, wide, colour, alpha);
+            last = next;
         }
     }
     // Scan lines, for the look of an old tube, and the picture falling off a little towards its edges

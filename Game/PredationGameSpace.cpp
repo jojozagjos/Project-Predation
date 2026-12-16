@@ -26,6 +26,13 @@ constexpr float kDiveGather = 4.0f;
 constexpr float kDiveSink = 0.08f;
 constexpr float kDiveUnderHorizon = 0.14f;
 constexpr float kTurnEase = 0.08f;
+// Leaving orbit, how long its nose takes to come up
+constexpr float kNoseUp = 7.0f;
+// How far it leans into a turn for how fast it turns, a slow turn not at all, and how quickly it rolls into it
+constexpr float kBank = 0.6f;
+constexpr float kBankFrom = 0.06f;
+constexpr float kBankMost = 0.08f;
+constexpr float kBankEase = 0.7f;
 // Coming into orbit, how long it takes to settle from the way it came in to the orbit's facing
 constexpr double kSettleSeconds = 7.0;
 // Smaller than this across, a body is a point of light in the sky
@@ -136,6 +143,9 @@ void PredationGame::SetSpaceSky(Environment& environment)
     // Under way its top is to the system's north
     glm::vec3 wantUp{0.0f, 1.0f, 0.0f};
     bool held = false;
+    // The way it is going and its top, for how it banks
+    glm::vec3 course{0.0f};
+    glm::vec3 courseUp{0.0f, 1.0f, 0.0f};
     const Body* at = travel.underway ? nullptr : system->Find(m_campaign.body);
     if (leaving != nullptr)
     {
@@ -158,6 +168,8 @@ void PredationGame::SetSpaceSky(Environment& environment)
         offset = out * Travel::OrbitRadius(*at);
         wantForward = along * std::cos(kOrbitPitch) - out * std::sin(kOrbitPitch);
         wantUp = out * std::cos(kOrbitPitch) + along * std::sin(kOrbitPitch);
+        course = along;
+        courseUp = out;
         held = true;
         // Just come into orbit
         if (m_spaceOrbitBody != at->index || m_spaceOrbitSince != travel.orbitSince)
@@ -178,30 +190,20 @@ void PredationGame::SetSpaceSky(Environment& environment)
     }
     else if (const Body* from = travel.underway ? system->Find(travel.from) : nullptr; from != nullptr && Travel::AlignDone(m_campaign, *system) < 1.0f)
     {
-        // Setting out
+        // Setting out: its nose comes up off the world onto the way it is going
         glm::vec3 out;
         glm::vec3 along;
         Travel::OrbitFrame(m_campaign, *system, from->index, travel.setOut, out, along);
         reference = from->index;
-        offset = Travel::AlignOffset(m_campaign, *system, clock);
+        offset = Travel::AlignOffset(m_campaign, *system, clock, &course);
+        const float since = static_cast<float>(clock - travel.setOut);
+        const float whole = Travel::AlignSeconds(m_campaign, *system);
+        const float up = glm::smoothstep(0.0f, std::min(kNoseUp, whole * 0.8f), since);
+        const float level = glm::smoothstep(0.0f, std::min(kNoseUp * 1.6f, whole), since);
         const glm::quat start = Facing(along * std::cos(kOrbitPitch) - out * std::sin(kOrbitPitch), out * std::cos(kOrbitPitch) + along * std::sin(kOrbitPitch));
-        const float s = Travel::AlignDone(m_campaign, *system);
-        const float eased = s * s * (3.0f - 2.0f * s);
-        // In orbit its right is the orbit's axis
-        const glm::vec3 right = start * glm::vec3(1.0f, 0.0f, 0.0f);
-        const glm::vec3 way = glm::length(travel.departWay) > 1.0e-6f ? glm::normalize(travel.departWay) : out;
-        const float swing = std::acos(std::clamp(glm::dot(out, way), -1.0f, 1.0f));
-        glm::vec3 swingAxis = glm::cross(out, way);
-        swingAxis = glm::length(swingAxis) > 1.0e-5f ? glm::normalize(swingAxis) : glm::normalize(glm::cross(out, along));
-        const float pitch = (kOrbitPitch + 1.5707963f) * eased + swing * eased * glm::dot(swingAxis, right);
-        glm::quat turned = glm::angleAxis(pitch, right) * start;
-        // Rolling level
-        const glm::vec3 nose = turned * glm::vec3(0.0f, 0.0f, -1.0f);
-        const float roll = (glm::dot(turned * glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f)) >= 0.0f ? 1.5707963f : -1.5707963f) *
-                           glm::smoothstep(0.3f, 1.0f, s);
-        turned = glm::angleAxis(roll, nose) * turned;
-        wantForward = nose;
-        wantUp = turned * glm::vec3(0.0f, 1.0f, 0.0f);
+        courseUp = glm::vec3(0.0f, 1.0f, 0.0f) + glm::normalize(offset) * (0.4f * (1.0f - level));
+        wantForward = Between(start * glm::vec3(0.0f, 0.0f, -1.0f), course, up);
+        wantUp = glm::normalize(Between(start * glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(courseUp), level));
         held = true;
     }
     else if (travel.underway)
@@ -229,8 +231,17 @@ void PredationGame::SetSpaceSky(Environment& environment)
         {
             m_spaceApproachTo = to->index;
             m_spaceApproachReach = static_cast<float>(glm::length(travel.position - system->PositionD(to->index, clock)));
-            // Nose on where it is going, all the way in
+            // Nose along its course, and on the place itself as it comes in
             wantForward = glm::vec3(system->PositionD(to->index, clock) - travel.position);
+            const double step = 0.5;
+            const int against = reference >= 0 ? reference : to->index;
+            const glm::vec3 moving = travel.velocity - glm::vec3((system->PositionD(against, clock + step) - system->PositionD(against, clock - step)) / (2.0 * step));
+            const float straight = glm::length(moving) > 1.0e-12f ? glm::dot(glm::normalize(moving), glm::normalize(wantForward)) : -1.0f;
+            if (straight > 0.2f)
+            {
+                const float far = m_spaceApproachReach / std::max(Travel::OrbitRadius(*to), 1.0e-9f);
+                wantForward = Between(glm::normalize(wantForward), glm::normalize(moving), glm::smoothstep(6.0f, 30.0f, far));
+            }
         }
         else
         {
@@ -281,19 +292,40 @@ void PredationGame::SetSpaceSky(Environment& environment)
             }
         }
     }
-    // Filmed going down into the world out of its orbit (ship_entry)
-    if (at != nullptr && reference == at->index && m_cine.Active() && m_cine.Playing().name == "ship_entry")
+    // Banked into its turns
+    if (glm::length(course) < 0.5f && m_spaceAttitudeSet)
     {
-        const float radiusAu = RadiusAu(*at);
-        const float s = glm::smoothstep(0.03f, 1.0f, m_cine.Time() / std::max(m_cine.Playing().duration, 0.1f));
-        const float fromHigh = std::max(glm::length(offset) - radiusAu, radiusAu * 1.0e-4f);
-        const float toHigh = radiusAu * (70000.0f / (std::max(at->radius, 0.02f) * 6.371e6f));
-        const float high = std::exp(glm::mix(std::log(fromHigh), std::log(std::min(toHigh, fromHigh)), s));
-        offset = glm::normalize(offset) * (radiusAu + high);
-        ship = glm::vec3(system->PositionD(reference, clock) + glm::dvec3(offset));
+        course = m_spaceAttitude * glm::vec3(0.0f, 0.0f, -1.0f);
     }
+    const int leg = at != nullptr ? 1 : held ? 2 : 3;
+    const float passed = static_cast<float>(clock - m_spaceBankAt);
+    if (leg != m_spaceLeg || passed < 0.0f || passed > 1.0f || glm::length(course) < 0.5f)
+    {
+        m_spaceLeg = leg;
+        m_spaceCourse = course;
+        if (passed < 0.0f || passed > 1.0f)
+        {
+            m_spaceBank = 0.0f;
+            m_spaceBankWanted = 0.0f;
+        }
+        m_spaceBankAt = clock;
+    }
+    else if (passed > 1.0e-4f)
+    {
+        course = glm::normalize(course);
+        const glm::vec3 side = glm::cross(course, glm::normalize(courseUp));
+        const float turning = glm::length(side) > 0.05f ? glm::dot(course - m_spaceCourse, glm::normalize(side)) / passed : 0.0f;
+        const float quick = std::max(std::abs(turning) - kBankFrom, 0.0f);
+        const float wanted = std::copysign(std::min(quick * kBank, kBankMost), turning);
+        const float ease = 1.0f - std::exp(-passed * kBankEase);
+        m_spaceBankWanted += (wanted - m_spaceBankWanted) * ease;
+        m_spaceBank += (m_spaceBankWanted - m_spaceBank) * ease;
+        m_spaceCourse = course;
+        m_spaceBankAt = clock;
+    }
+    const glm::quat banked = glm::length(course) > 0.5f && !CinematicFilmed() ? glm::normalize(glm::angleAxis(m_spaceBank, glm::normalize(course)) * m_spaceAttitude) : m_spaceAttitude;
     // From the system's directions to the world's
-    m_spaceToWorld = glm::mat3(starboard, overhead, -bow) * glm::transpose(glm::mat3_cast(m_spaceAttitude));
+    m_spaceToWorld = glm::mat3(starboard, overhead, -bow) * glm::transpose(glm::mat3_cast(banked));
     // Diving at the site out of the bay, riding the shuttle (ship_launch)
     if (const float dive = LaunchDive(); dive > 0.0f && at != nullptr && at->index == m_campaign.body && reference == at->index &&
                                          m_mySeat >= 0 && m_cameraMode == CameraMode::FirstPerson)
@@ -730,8 +762,91 @@ void PredationGame::SetFarClouds(const Body& body, float radius, const Environme
     const glm::vec3 sky = clouds.ambientSky * glm::mix(1.6f, 0.7f, clouds.cloudDark) + clouds.fogColor * 0.25f;
     const glm::vec3 lit = clouds.sunColor * clouds.sunIntensity * 0.34f + sky * 0.65f;
     m_planets.SetFarDeck(glm::vec4(clouds.deckBase + ground, clouds.deckTop + ground, clouds.deckCover, static_cast<float>(std::fmod(m_campaign.clock, 20000.0) * 3.0)),
-                         glm::vec4(environment.farOffset.x, environment.farOffset.y, clouds.deckDensity, m_map == MapChoice::Facility ? 1.0f : 0.0f), lit,
+                         glm::vec4(environment.farOffset.x, environment.farOffset.y, clouds.deckDensity, DeckNear()), lit,
                          std::min(800000.0f / radius, 0.25f), std::min(1900000.0f / radius, 0.6f));
+}
+
+float PredationGame::DeckNear() const
+{
+    if (m_map != MapChoice::Facility)
+    {
+        return 0.0f;
+    }
+    if (m_cine.Active() && m_mySeat >= 0 && m_cine.Playing().name == "surface_insertion")
+    {
+        return glm::smoothstep(0.0f, kHandOver, m_cine.Time());
+    }
+    if (m_cine.Active() && m_mySeat >= 0 && m_cine.Playing().name == "surface_extraction")
+    {
+        return 1.0f - glm::smoothstep(m_cine.Playing().duration - kHandOver, m_cine.Playing().duration - 0.1f, m_cine.Time());
+    }
+    return 1.0f;
+}
+
+void PredationGame::HandOverSky(Environment& now)
+{
+    const VehicleProp& craft = m_map == MapChoice::Facility ? m_facility.Shuttle() : m_ship.Shuttle();
+    const glm::quat craftTurn = craft.Built() ? craft.Shown().rotation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    if (m_skyMap != m_map)
+    {
+        m_skyMap = m_map;
+        m_skyFrom = m_skyLast;
+        if (m_skyFrom)
+        {
+            // The world lies another way round the craft there
+            m_skyFrom->sunDirection = craftTurn * glm::inverse(m_skyCraft) * m_skyFrom->sunDirection;
+        }
+    }
+    // The same from all round the cabin at the moment it changes
+    const auto even = [&](float amount)
+    {
+        const glm::vec3 all = (now.ambientSky + now.ambientGround) * 0.5f;
+        now.ambientSky = glm::mix(now.ambientSky, all, amount);
+        now.ambientGround = glm::mix(now.ambientGround, all, amount);
+    };
+    const bool flown = m_cine.Active() && m_mySeat >= 0 &&
+                       (m_map == MapChoice::Facility ? m_cine.Playing().name == "surface_insertion" : m_cine.Playing().name == "ship_docking");
+    if (flown && m_cine.Time() < kHandOver && m_skyFrom)
+    {
+        const Environment& from = *m_skyFrom;
+        const float k = glm::smoothstep(0.0f, kHandOver, m_cine.Time());
+        const auto ease = [k](auto& to, const auto& was) { to = glm::mix(was, to, k); };
+        ease(now.sunColor, from.sunColor);
+        // Two suns apart: one down to nothing, then the other up
+        if (glm::dot(now.sunDirection, from.sunDirection) > 0.9f)
+        {
+            now.sunDirection = glm::normalize(glm::mix(from.sunDirection, now.sunDirection, k));
+            ease(now.sunIntensity, from.sunIntensity);
+        }
+        else if (k < 0.5f)
+        {
+            now.sunDirection = from.sunDirection;
+            now.sunIntensity = from.sunIntensity * (1.0f - 2.0f * k);
+        }
+        else
+        {
+            now.sunIntensity *= 2.0f * k - 1.0f;
+        }
+        ease(now.ambientSky, from.ambientSky);
+        ease(now.ambientGround, from.ambientGround);
+        ease(now.fogColor, from.fogColor);
+        ease(now.fogStart, from.fogStart);
+        ease(now.fogEnd, from.fogEnd);
+        ease(now.fogHeight, from.fogHeight);
+        ease(now.farHaze, from.farHaze);
+        ease(now.stars, from.stars);
+        ease(now.skyHaze, from.skyHaze);
+        ease(now.skyAbove, from.skyAbove);
+        ease(now.skyAir, from.skyAir);
+        ease(now.skyAirColor, from.skyAirColor);
+        even(1.0f - k);
+    }
+    else if (m_cine.Active() && m_mySeat >= 0 && m_cine.Playing().name == (m_map == MapChoice::Facility ? "surface_extraction" : "ship_launch"))
+    {
+        even(glm::smoothstep(m_cine.Playing().duration - kHandOver, m_cine.Playing().duration - 0.1f, m_cine.Time()));
+    }
+    m_skyCraft = craftTurn;
+    m_skyLast = m_cine.Active() && m_mySeat >= 0 ? std::make_shared<Environment>(now) : nullptr;
 }
 
 void PredationGame::DrawSiteGlobe()

@@ -69,7 +69,7 @@ public:
             BuyModule, // value: a module bought (at an outpost)
             Install,
             Remove,    // value: a slot
-            Paint
+            Paint // value: a part and its colour (PaintPress)
         };
         Kind kind = Kind::None;
         int value = 0;
@@ -86,8 +86,6 @@ public:
         std::function<int(uint64_t, int, int)> risk;
         std::function<std::string(const std::string&, bool)> result;
         std::function<std::string(int)> player;
-        // An outpost by its area's key (CampaignState::standing)
-        std::function<std::string(const std::string&)> outpostName;
         // How many contracts may be taken on at once now
         int atOnce = 1;
         // The hold's
@@ -120,10 +118,12 @@ public:
     void SetArmoury(const ArmouryRules* rules) { m_armoury = rules; }
     static constexpr int kModuleStride = 32;
     // The paints a yard has (linear), and the parts of a ship they go on
-    static constexpr int kPaintStride = 64;
-    static const std::array<glm::vec3, 32> kPaints;
-    static constexpr int kSoldPaints = 24; // the yards'
-    static constexpr int kPainted = 3;
+    // A part and a colour as one press
+    static int PaintPress(int part, const glm::vec3& linear);
+    static int PaintedPart(int press) { return press >> 24; }
+    static glm::vec3 PaintedColour(int press);
+    static const std::array<glm::vec3, 24> kPaints;
+    static constexpr int kPainted = 5; // the ship's hull, trim and accents, the shuttle's hull and trim
     static glm::vec3& PaintOf(CampaignState::Colors& colors, int part);
     // What a level of an upgrade comes to for the crew, in a few words (ArmouryRules::Level)
     static std::string Does(const std::string& upgrade, int level);
@@ -152,7 +152,7 @@ public:
     // The page drawn
     void Draw(ScreenCanvas& canvas, const CampaignState& campaign, const View& view, const Words& words, int hoverX = -1, int hoverY = -1);
     // Its screen with nobody at it
-    void DrawIdle(ScreenCanvas& canvas);
+    void DrawIdle(ScreenCanvas& canvas, const std::string& under = "");
     // What a click at a point on the picture presses, from the buttons as last drawn
     Press Hit(int x, int y) const;
     // Whether what the page shows turning was still being made ready when it was last drawn
@@ -180,6 +180,14 @@ private:
         Press press;
     };
     std::vector<Button> m_buttons;
+    // The colour wheel and its brightness, where it was last drawn
+    struct Wheel
+    {
+        bool shown = false;
+        int part = 0;
+        glm::vec3 hsv{0.0f};
+    };
+    Wheel m_wheel;
     bool m_pictureComing = false;
     bool m_moving = false;
     // What is turning on it, and since when it has been

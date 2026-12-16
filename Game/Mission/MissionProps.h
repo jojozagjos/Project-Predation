@@ -189,6 +189,7 @@ private:
         Entity screen;
         std::array<Moving, MissionRules::kConsoleSystems> levers;
         std::array<Entity, MissionRules::kConsoleSystems> plates;
+        Entity slotLamp;
         std::string drawn; // what the screen last had drawn on it
         glm::vec3 at{0.0f};
         glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};

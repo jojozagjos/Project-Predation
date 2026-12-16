@@ -20,18 +20,24 @@ class MeshLibrary;
 namespace Vehicles
 {
 ModelAsset BayDoorsModel();
+// Its fx_ parts alike but for their colours joined into one part for each thing they move with
+void Join(ModelAsset& model);
 // A model held still where one of its clips has it at a moment
 ModelAsset Posed(const ModelAsset& model, const std::string& clip, float time);
-// The model by name, from its file, or made and written when there is no file yet
+// The model by name, from its file or made here
 std::shared_ptr<ModelAsset> Load(const std::string& name);
-bool RebuildPart(const std::string& name, const std::string& part);
 } // namespace Vehicles
 
 // The shuttle's one door, as its model and Vehicles::Load have it
 namespace Shuttle
 {
 inline constexpr const char* kDoorsClip = "doors";
-inline constexpr float kRampShut = 2.5f;
+inline constexpr float kRampShut = 4.2f;
+// Opening, its latches draw, it cracks and hisses, and then it comes down
+inline constexpr float kRampLatched = 3.6f;
+inline constexpr float kRampCracked = 2.9f;
+// How far down it is at a moment of the clip, 0 to 1
+float RampDown(float at);
 inline constexpr float kRampOpen = 104.364f;  // degrees it swings down from shut
 inline constexpr glm::vec3 kRampSlab{3.4f, 2.62f, 0.09f}; // the ramp, from its hinge up as it is shut
 // Its hull's paint and its trim, as it is modelled

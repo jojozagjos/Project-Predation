@@ -979,7 +979,7 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         const float front = kNose - kWallT;
         const float coreBay = kBayFront - kWallT - 0.08f;
         const float coreAft = kBayBack + kWallT + 0.08f;
-        HullBox(model, name("core"), {-outer + 0.05f, -kSlab + 0.05f, front + 0.05f}, {outer - 0.05f, kRoof - 0.05f, coreBay}, coreColour, 0.9f);
+        HullBox(model, name("core"), {-outer + 0.07f, -kSlab + 0.05f, front + 0.05f}, {outer - 0.07f, kRoof - 0.05f, coreBay}, coreColour, 0.9f);
         HullBox(model, name("core"), {-bayOuter + 0.05f, -kSlab + 0.05f, coreBay}, {bayOuter - 0.05f, kBayRoof - 0.05f, coreAft}, coreColour, 0.9f);
         HullBox(model, name("core"), {-outer + 0.05f, -kSlab + 0.05f, coreAft}, {outer - 0.05f, kRoof - 0.05f, kStern + kWallT - 0.05f}, coreColour, 0.9f);
         // The cockpit's side windows and the portholes lit from within
@@ -1144,6 +1144,64 @@ void ShipMap::FarVisible(Scene& scene, VehicleProp& prop)
 
 namespace
 {
+// A door's leaf: a frame round two raised panels on each face, a painted band between them. `across` is the axis it is wide along (0 or 2)
+void DoorLeaf(ModelAsset& model, const std::string& name, const glm::vec3& lo, const glm::vec3& hi, int across)
+{
+    const int thin = 2 - across;
+    const auto piece = [&](const char* part, float a0, float a1, float y0, float y1, float t0, float t1, const glm::vec3& colour, float roughness,
+                           const char* surface)
+    {
+        glm::vec3 from{0.0f, y0, 0.0f};
+        glm::vec3 to{0.0f, y1, 0.0f};
+        from[across] = a0;
+        to[across] = a1;
+        from[thin] = t0;
+        to[thin] = t1;
+        ModelPart& made = HullBox(model, part[0] == '\0' ? name : "fx_" + name + part, from, to, colour, roughness);
+        if (surface != nullptr)
+        {
+            made.surface = surface;
+            made.surfaceScale = 0.8f;
+            made.surfaceKeep = 0.0f;
+            made.surfaceOnThing = true;
+        }
+    };
+    const glm::vec3 body{0.4f, 0.42f, 0.44f};
+    const glm::vec3 raised{0.62f, 0.64f, 0.65f};
+    const glm::vec3 dark{0.07f, 0.075f, 0.08f};
+    const float a0 = lo[across];
+    const float a1 = hi[across];
+    const float t0 = lo[thin];
+    const float t1 = hi[thin];
+    piece("", a0, a1, lo.y, hi.y, t0 + 0.02f, t1 - 0.02f, body, 0.55f, "helmet_composite");
+    constexpr float kBandLow = 0.98f;
+    constexpr float kBandHigh = 1.16f;
+    for (const float side : {-1.0f, 1.0f})
+    {
+        const float face = side < 0.0f ? t0 : t1;
+        const auto skin = [&](const char* part, float b0, float b1, float y0, float y1, float deep, const glm::vec3& colour, float roughness,
+                              const char* surface)
+        {
+            const float from = side < 0.0f ? face + 0.02f - deep : face - 0.02f;
+            piece(part, b0, b1, y0, y1, from, from + deep, colour, roughness, surface);
+        };
+        // Seams under the panels' edges, then the panels
+        for (const glm::vec2& tall : {glm::vec2(lo.y + 0.12f, kBandLow - 0.07f), glm::vec2(kBandHigh + 0.07f, hi.y - 0.14f)})
+        {
+            skin("_seam", a0 + 0.1f, a1 - 0.1f, tall.x, tall.y, 0.004f, dark, 0.9f, nullptr);
+            skin("_panel", a0 + 0.115f, a1 - 0.115f, tall.x + 0.015f, tall.y - 0.015f, 0.02f, raised, 0.5f, "helmet_composite");
+        }
+        skin("_band", a0 + 0.004f, a1 - 0.004f, kBandLow, kBandHigh, 0.008f, {0.78f, 0.56f, 0.09f}, 0.6f, "helmet_composite");
+        skin("_trim", a0 + 0.004f, a1 - 0.004f, kBandLow - 0.02f, kBandLow, 0.01f, dark, 0.7f, nullptr);
+        skin("_trim", a0 + 0.004f, a1 - 0.004f, kBandHigh, kBandHigh + 0.02f, 0.01f, dark, 0.7f, nullptr);
+        skin("_kick", a0 + 0.02f, a1 - 0.02f, lo.y + 0.02f, lo.y + 0.1f, 0.006f, dark, 0.6f, "deck_plate");
+        // The rubber it shuts against
+        skin("_seal", a0, a0 + 0.02f, lo.y, hi.y, 0.012f, dark, 0.85f, nullptr);
+        skin("_seal", a1 - 0.02f, a1, lo.y, hi.y, 0.012f, dark, 0.85f, nullptr);
+    }
+    Vehicles::Join(model);
+}
+
 // The starter's hatch opening
 constexpr const char* kHatchClip = "open";
 constexpr float kHatchUnbolts = 0.22f;
@@ -1157,11 +1215,7 @@ ModelAsset ShipMap::HatchModel()
     model.name = "hatch";
     const float x0 = -kHalf - kWallT + 0.03f;
     const float x1 = -kHalf - 0.03f;
-    HullBox(model, "airlock_hatch", {x0, 0.0f, KestrelStation::kAirlockFrom}, {x1, kDoorTop, KestrelStation::kAirlockTo}, {0.24f, 0.25f, 0.26f}, 0.6f, 0.6f);
-    HullBox(model, "airlock_stripe", {x1, 1.0f, KestrelStation::kAirlockFrom + 0.1f}, {x1 + 0.01f, 1.12f, KestrelStation::kAirlockTo - 0.1f},
-            {0.8f, 0.6f, 0.12f}, 0.6f);
-    HullBox(model, "airlock_stripe_out", {x0 - 0.01f, 1.0f, KestrelStation::kAirlockFrom + 0.1f}, {x0, 1.12f, KestrelStation::kAirlockTo - 0.1f},
-            {0.8f, 0.6f, 0.12f}, 0.6f);
+    DoorLeaf(model, "airlock_hatch", {x0, 0.0f, KestrelStation::kAirlockFrom}, {x1, kDoorTop, KestrelStation::kAirlockTo}, 2);
     // Its bolts, two bars across it into the frame, drawn back before it moves
     AnimationClip open;
     open.name = kHatchClip;
@@ -1423,24 +1477,8 @@ ModelAsset ShipMap::PressureDoorModel(int which)
     float z1 = 0.0f;
     PressureDoorFaces(which, z0, z1);
     ModelAsset model;
-    model.name = "pressure_door";
-    const float in0 = z0 + 0.04f;
-    const float in1 = z1 - 0.04f;
-    HullBox(model, "pressure_door", {-kDoorHalf - 0.04f, 0.0f, in0}, {kDoorHalf, kDoorTop + 0.04f, in1}, {0.22f, 0.23f, 0.24f}, 0.55f, 0.6f);
-    HullBox(model, "pressure_door_edge", {kDoorHalf - 0.09f, 0.005f, in0 - 0.005f}, {kDoorHalf + 0.005f, kDoorTop + 0.045f, in1 + 0.005f},
-            {0.15f, 0.15f, 0.16f}, 0.5f, 0.7f);
-    // The hazard band
-    const int blocks = 7;
-    const float from = -kDoorHalf + 0.06f;
-    const float to = kDoorHalf - 0.12f;
-    for (int i = 0; i < blocks; ++i)
-    {
-        const float x0 = from + (to - from) * static_cast<float>(i) / blocks;
-        const float x1 = from + (to - from) * static_cast<float>(i + 1) / blocks;
-        const glm::vec3 paint = i % 2 == 0 ? glm::vec3(0.85f, 0.62f, 0.1f) : glm::vec3(0.04f, 0.04f, 0.04f);
-        HullBox(model, "pressure_door_band", {x0, 0.95f, in0 - 0.01f}, {x1, 1.2f, in0}, paint, 0.6f);
-        HullBox(model, "pressure_door_band", {x0, 0.95f, in1}, {x1, 1.2f, in1 + 0.01f}, paint, 0.6f);
-    }
+    model.name = "pressure_door_" + std::to_string(which);
+    DoorLeaf(model, "pressure_door", {-kDoorHalf - 0.04f, 0.0f, z0 + 0.035f}, {kDoorHalf, kDoorTop + 0.04f, z1 - 0.035f}, 0);
     return model;
 }
 
@@ -1850,6 +1888,12 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
     if (m_lights != nullptr)
     {
         size_t used[3] = {0, 0, 0};
+        for (const int index : m_briefingLamps)
+        {
+            m_lights->TurnDown(index, 1.0f);
+        }
+        m_briefingLamps.clear();
+        const glm::vec3 table = Fitting("briefing_screen_0").position - kOrigin;
         const std::vector<glm::vec4> plan = DeckPlan(0);
         for (const ModelSocket& socket : fittings->sockets)
         {
@@ -1896,6 +1940,10 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
             const float range = flood ? 14.0f : wall ? 6.0f : 7.5f;
             m_lights->Refit(scene, index, kOrigin + at, {0.0f, -1.0f, 0.0f}, range, 0);
             m_lights->Bound(index, kOrigin + low, kOrigin + high);
+            if (!flood && glm::all(glm::greaterThanEqual(table, low - glm::vec3(0.3f))) && glm::all(glm::lessThanEqual(table, high + glm::vec3(0.3f))))
+            {
+                m_briefingLamps.push_back(index);
+            }
             if (flood)
             {
                 m_bayFloods.push_back(index);
@@ -2567,6 +2615,14 @@ float ShipMap::SpawnYaw() const
     }
     const glm::vec3 faces = (Fitting("briefing_screen_0").position + Fitting("briefing_screen_1").position) * 0.5f - spots;
     return std::atan2(faces.x, -faces.z);
+}
+
+void ShipMap::DimBriefing(float share)
+{
+    for (const int index : m_briefingLamps)
+    {
+        m_lights->TurnDown(index, share);
+    }
 }
 
 CinePose ShipMap::LoadoutLocker() const

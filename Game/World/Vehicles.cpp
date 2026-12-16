@@ -51,6 +51,14 @@ struct Builder
 
 } // namespace
 
+float Shuttle::RampDown(float at)
+{
+    constexpr float kCrack = 0.035f;
+    const float crack = kCrack * (1.0f - glm::smoothstep(kRampCracked + 0.45f, kRampLatched, at));
+    const float down = glm::smoothstep(0.0f, 1.0f, 1.0f - std::clamp(at / kRampCracked, 0.0f, 1.0f));
+    return crack + (1.0f - kCrack) * down;
+}
+
 namespace Vehicles
 {
 void FitShuttle(ModelAsset& model)
@@ -75,7 +83,14 @@ void FitShuttle(ModelAsset& model)
     AnimationClip doors;
     doors.name = Shuttle::kDoorsClip;
     doors.duration = Shuttle::kRampShut;
-    doors.tracks.push_back({"fx_ramp_hinge", {key(0.0f, {}, open), key(Shuttle::kRampShut, {}, {})}});
+    AnimationTrack swing;
+    swing.part = "fx_ramp_hinge";
+    for (int i = 0; i <= 84; ++i)
+    {
+        const float at = Shuttle::kRampShut * static_cast<float>(i) / 84.0f;
+        swing.keys.push_back(key(at, {}, open * Shuttle::RampDown(at)));
+    }
+    doors.tracks.push_back(std::move(swing));
     model.clips.push_back(doors);
     // Flying: the ramp up (the cinematics)
     AnimationClip flying;
@@ -125,6 +140,63 @@ ModelAsset Posed(const ModelAsset& model, const std::string& clip, float time)
     return posed;
 }
 
+void Join(ModelAsset& model)
+{
+    const auto moves = [&](const ModelPart& part)
+    {
+        return std::any_of(model.parts.begin(), model.parts.end(), [&](const ModelPart& other) { return other.parent == part.name; }) ||
+               std::any_of(model.clips.begin(), model.clips.end(), [&](const AnimationClip& clip)
+                           { return std::any_of(clip.tracks.begin(), clip.tracks.end(), [&](const AnimationTrack& track) { return track.part == part.name; }); });
+    };
+    std::vector<ModelPart> kept;
+    std::vector<ModelPart> joined;
+    for (const ModelPart& part : model.parts)
+    {
+        if (part.name.rfind("fx_", 0) != 0 || !part.visible || !part.texture.empty() || part.glass > 0.0f || part.emissive > 0.0f || moves(part))
+        {
+            kept.push_back(part);
+            continue;
+        }
+        auto into = std::find_if(joined.begin(), joined.end(), [&](const ModelPart& j)
+                                 { return j.parent == part.parent && j.surface == part.surface && j.surfaceScale == part.surfaceScale && j.surfaceKeep == part.surfaceKeep &&
+                                          j.surfaceOnThing == part.surfaceOnThing && j.surfaceWear == part.surfaceWear && j.roughness == part.roughness &&
+                                          j.metallic == part.metallic; });
+        if (into == joined.end())
+        {
+            ModelPart whole = part;
+            whole.shape = PartShape::Mesh;
+            whole.mesh = {};
+            whole.position = glm::vec3(0.0f);
+            whole.rotation = glm::vec3(0.0f);
+            whole.size = glm::vec3(1.0f);
+            whole.color = glm::vec3(1.0f);
+            joined.push_back(std::move(whole));
+            into = joined.end() - 1;
+        }
+        const glm::mat4 local = part.LocalMatrix();
+        const glm::mat3 turn(local);
+        const auto base = static_cast<uint32_t>(into->mesh.vertices.size());
+        const MeshData piece = model.BuildPartMesh(part);
+        for (MeshVertex vertex : piece.vertices)
+        {
+            vertex.position = glm::vec3(local * glm::vec4(vertex.position, 1.0f));
+            vertex.normal = glm::normalize(turn * vertex.normal);
+            vertex.color = 0xFF000000u;
+            for (int c = 0; c < 3; ++c)
+            {
+                vertex.color |= static_cast<uint32_t>(std::clamp(part.color[c], 0.0f, 1.0f) * 255.0f + 0.5f) << (c * 8);
+            }
+            into->mesh.vertices.push_back(vertex);
+        }
+        for (const uint32_t index : piece.indices)
+        {
+            into->mesh.indices.push_back(base + index);
+        }
+    }
+    kept.insert(kept.end(), joined.begin(), joined.end());
+    model.parts = std::move(kept);
+}
+
 ModelAsset BayDoorsModel()
 {
     ModelAsset model;
@@ -133,7 +205,9 @@ ModelAsset BayDoorsModel()
     const float half = 4.5f;
     const float length = 7.0f;
     const float thickness = 0.3f;
-    const glm::vec3 steel{0.24f, 0.25f, 0.26f};
+    const glm::vec3 steel{0.42f, 0.44f, 0.46f};
+    const glm::vec3 dark{0.2f, 0.21f, 0.22f};
+    const glm::vec3 deck{0.3f, 0.31f, 0.33f};
     const glm::vec3 yellow{0.72f, 0.55f, 0.1f};
     const glm::vec3 black{0.06f, 0.06f, 0.06f};
     for (const float side : {-1.0f, 1.0f})
@@ -143,17 +217,44 @@ ModelAsset BayDoorsModel()
         b.Box(hinge, side * half - 0.005f, side * half + 0.005f, -thickness * 0.5f - 0.005f, -thickness * 0.5f + 0.005f, -0.005f, 0.005f, steel);
         const float outer = side * (half - 0.01f);
         const float inner = side * 0.01f;
-        ModelPart& leaf = b.Box("door_" + name, std::min(outer, inner), std::max(outer, inner), -thickness, 0.0f, -length, length, steel, 0.6f, 0.5f);
-        leaf.parent = hinge;
-        // Stripes across its inner edge, where the two meet
-        for (int stripe = 0; stripe < 10; ++stripe)
+        // From `near` the middle to `far` out, along z from z0 to z1
+        const auto piece = [&](const std::string& part, float near, float far, float y0, float y1, float z0, float z1, const glm::vec3& colour,
+                               const char* surface, float scale, float keep)
         {
-            const float z0 = -length + static_cast<float>(stripe) * 1.4f;
-            const float edge = side * 0.01f;
-            const float band = side * 0.6f;
-            ModelPart& mark = b.Box("fx_stripe_" + name + "_" + std::to_string(stripe), std::min(edge, band), std::max(edge, band), 0.0f, 0.004f,
-                                    z0, z0 + 1.4f, stripe % 2 == 0 ? yellow : black, 0.7f);
-            mark.parent = hinge;
+            ModelPart& made = b.Box(part, std::min(side * near, side * far), std::max(side * near, side * far), y0, y1, z0, z1, colour, 0.6f);
+            made.parent = hinge;
+            if (surface != nullptr)
+            {
+                made.surface = surface;
+                made.surfaceScale = scale;
+                made.surfaceKeep = keep;
+                made.surfaceOnThing = true;
+            }
+        };
+        piece("door_" + name, std::abs(inner), std::abs(outer), -thickness, -0.006f, -length, length, dark, "helmet_composite", 0.8f, 0.0f);
+        // Deck plates on top, five to a leaf with a seam round each, and the plating and ribs underneath
+        constexpr int kPlates = 5;
+        constexpr float kPlate = 2.0f * 7.0f / static_cast<float>(kPlates);
+        for (int plate = 0; plate < kPlates; ++plate)
+        {
+            const float z0 = -length + static_cast<float>(plate) * kPlate;
+            const std::string n = name + "_" + std::to_string(plate);
+            piece("fx_deck_" + n + "a", 0.42f, 2.42f, -0.006f, 0.0f, z0 + 0.015f, z0 + kPlate - 0.015f, deck, "deck_plate", 1.6f, 0.6f);
+            piece("fx_deck_" + n + "b", 2.45f, 4.47f, -0.006f, 0.0f, z0 + 0.015f, z0 + kPlate - 0.015f, deck, "deck_plate", 1.6f, 0.6f);
+            piece("fx_under_" + n + "a", 0.06f, 2.2f, -thickness - 0.02f, -thickness, z0 + 0.14f, z0 + kPlate - 0.14f, steel, "helmet_composite", 0.8f, 0.0f);
+            piece("fx_under_" + n + "b", 2.3f, 4.4f, -thickness - 0.02f, -thickness, z0 + 0.14f, z0 + kPlate - 0.14f, steel, "helmet_composite", 0.8f, 0.0f);
+            if (plate > 0)
+            {
+                piece("fx_rib_" + n, 0.1f, 3.4f, -thickness - 0.1f, -thickness, z0 - 0.06f, z0 + 0.06f, dark, "helmet_composite", 0.8f, 0.0f);
+            }
+        }
+        // The seal where the two meet, and the painted strip beside it
+        piece("fx_seal_" + name, 0.01f, 0.06f, -0.006f, 0.0f, -length, length, black, nullptr, 0.0f, 0.0f);
+        for (int stripe = 0; stripe < 35; ++stripe)
+        {
+            const float z0 = -length + static_cast<float>(stripe) * 0.4f;
+            piece("fx_stripe_" + name + "_" + std::to_string(stripe), 0.06f, 0.4f, -0.006f, 0.0f, z0, z0 + 0.4f, stripe % 2 == 0 ? yellow : black,
+                  "helmet_composite", 0.8f, 0.0f);
         }
     }
     const auto clip = [&](const std::string& name, float duration, float from, float to)
@@ -180,70 +281,27 @@ ModelAsset BayDoorsModel()
     clip("doors_opening", 3.5f, 0.0f, 100.0f);
     clip("doors_open", 0.1f, 100.0f, 100.0f);
     clip("doors_closing", 3.5f, 100.0f, 0.0f);
+    Join(model);
     return model;
 }
 
 std::shared_ptr<ModelAsset> Load(const std::string& name)
 {
-    auto model = std::make_shared<ModelAsset>();
-    const std::filesystem::path file = ModelPath(name);
-    if (!file.empty() && model->LoadFromFile(file))
-    {
-        if (name == "shuttle")
-        {
-            FitShuttle(*model);
-        }
-        return model;
-    }
     if (name == "hangar_doors")
     {
-        *model = BayDoorsModel();
+        return std::make_shared<ModelAsset>(BayDoorsModel());
     }
-    else
+    auto model = std::make_shared<ModelAsset>();
+    const std::filesystem::path file = ModelPath(name);
+    if (file.empty() || !model->LoadFromFile(file))
     {
         return nullptr;
     }
-    // Written the first time
-    if (!std::filesystem::exists(Paths::AssetsRoot() / "Models"))
+    if (name == "shuttle")
     {
-        return model;
-    }
-    const std::filesystem::path written = ModelPathFor(name, "Vehicles");
-    if (model->SaveToFile(written))
-    {
-        RescanModels();
-        PRED_LOG_INFO(Gameplay, "Wrote the {} to {}, to be edited in the model editor", name, written.string());
+        FitShuttle(*model);
     }
     return model;
-}
-
-bool RebuildPart(const std::string& name, const std::string& part)
-{
-    // The model as its file has it
-    const std::filesystem::path file = ModelPath(name);
-    ModelAsset model;
-    if (file.empty() || !model.LoadFromFile(file))
-    {
-        return false;
-    }
-    const ModelAsset made = name == "hangar_doors" ? BayDoorsModel() : ModelAsset{};
-    const auto from = std::find_if(made.parts.begin(), made.parts.end(), [&](const ModelPart& p) { return p.name == part; });
-    const auto to = std::find_if(model.parts.begin(), model.parts.end(), [&](const ModelPart& p) { return p.name == part; });
-    if (from == made.parts.end() || to == model.parts.end())
-    {
-        return false;
-    }
-    to->mesh = from->mesh;
-    to->shape = from->shape;
-    to->position = from->position;
-    to->size = from->size;
-    to->rotation = from->rotation;
-    if (!model.SaveToFile(file))
-    {
-        return false;
-    }
-    RescanModels();
-    return true;
 }
 
 } // namespace Vehicles

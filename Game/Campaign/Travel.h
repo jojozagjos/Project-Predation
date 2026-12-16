@@ -39,10 +39,13 @@ void MoveOver(CampaignState& campaign, const StarSystem& system, int body, const
 float SecondsToOver(const CampaignState& campaign);
 // Where over the globe it is now on that way
 glm::vec3 OverGlobe(const CampaignState& campaign, double clock);
+// Setting out: on round the orbit and out onto its course, how long that takes
+// Setting out: on round the orbit and out onto its course, how long that takes
 float AlignSeconds(const CampaignState& campaign, const StarSystem& system);
 // How far through that it is, 0 to 1
 float AlignDone(const CampaignState& campaign, const StarSystem& system);
-glm::vec3 AlignOffset(const CampaignState& campaign, const StarSystem& system, double clock);
+// Where it is from the middle of the world it is leaving, and the way it is going
+glm::vec3 AlignOffset(const CampaignState& campaign, const StarSystem& system, double clock, glm::vec3* heading = nullptr);
 // Near a body it pushes gently
 float Gentleness(Drive drive);
 // How fast it is going against what it is leaving or coming to (astronomical units a second)

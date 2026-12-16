@@ -1,6 +1,8 @@
 #include "Game/World/FacilityLayout.h"
 #include "Game/World/FacilityMap.h"
+#include "Game/World/PropKit.h"
 #include "Game/World/SitePlan.h"
+#include "Game/World/SitePrints.h"
 #include "Engine/Navigation/NavMesh.h"
 #include "Engine/Render/Primitives.h"
 
@@ -12,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <cmath>
 #include <map>
 #include <set>
@@ -1420,4 +1423,61 @@ TEST_CASE("Ducts on upper floors drop through the ceiling of a room under them n
         }
     }
     CHECK(drops > 5);
+}
+
+TEST_CASE("A building's own pages: every one it wants finds a place on its sheet, and a plan for every noticeboard", "[facility][prints]")
+{
+    using Kind = FacilityMap::Piece::Kind;
+    size_t plans = 0;
+    for (const uint16_t seed : {uint16_t{1}, uint16_t{7}, uint16_t{12}, uint16_t{30}})
+    {
+        INFO("seed " << seed);
+        FacilityLayout layout = FacilityLayout::Generate(seed);
+        layout.outside.label = "BLOCK B";
+        const FacilityMap::Blueprint blueprint = FacilityMap::Draw(layout);
+        SitePrints prints(layout);
+        std::vector<std::pair<const MeshData*, const FacilityMap::Dressing*>> parts;
+        for (const FacilityMap::Dressing& d : blueprint.furnishing)
+        {
+            if (d.form != FacilityMap::Dressing::Form::Model)
+            {
+                continue;
+            }
+            REQUIRE(PropKit::Has(d.text));
+            for (const PropKit::Part& part : PropKit::Find(d.text))
+            {
+                if (part.kind == Kind::Print || part.kind == Kind::Display)
+                {
+                    parts.emplace_back(&part.mesh, &d);
+                    prints.Want(part.mesh, d.shape, d.fitting);
+                }
+            }
+            if (d.text == "pin_plan")
+            {
+                ++plans;
+                REQUIRE(d.fitting >= 0);
+                CHECK(layout.fittings[static_cast<size_t>(d.fitting)].kind == FacilityLayout::Fitting::Noticeboard);
+            }
+        }
+        REQUIRE(parts.size() > 10);
+        prints.Settle();
+        REQUIRE(prints.Size().x > 0);
+        CHECK(prints.Size().y <= 8192);
+        for (const auto& [mesh, d] : parts)
+        {
+            MeshData kept;
+            MeshData own;
+            prints.Split(*mesh, d->shape, d->fitting, kept, own);
+            CHECK(kept.indices.size() + own.indices.size() == mesh->indices.size());
+            CHECK(std::all_of(own.vertices.begin(), own.vertices.end(), [](const MeshVertex& v) { return v.uv.x >= 0.0f && v.uv.y >= 0.0f && v.uv.x <= 1.0f && v.uv.y <= 1.0f; }));
+        }
+        const ImageData sheet = prints.Draw();
+        REQUIRE(sheet.IsValid());
+        // To be looked at
+        if (const char* folder = std::getenv("PREDATION_PRINTS"); folder != nullptr)
+        {
+            WritePng((std::filesystem::path(folder) / ("prints_" + std::to_string(seed) + ".png")).string(), sheet);
+        }
+    }
+    CHECK(plans > 0);
 }

@@ -59,6 +59,7 @@ public:
         Entity housing;
         glm::vec3 glow{0.0f}; // the fitting's own light when fully lit
         float level = 1.0f;   // how lit it is this moment, 0 to 1
+        float turned = 1.0f;  // see TurnDown
         // The room it lights and nothing outside it
         bool bounded = false;
         glm::vec3 boundsMin{0.0f};
@@ -85,6 +86,8 @@ public:
                 float outer, int circuit);
     // Only how bright a light is, changed
     void SetIntensity(int index, float intensity);
+    // Its light and its fitting turned down to a share of themselves
+    void TurnDown(int index, float share);
     // A lamp from Add moved to be another one of its kind
     void Refit(Scene& scene, int index, const glm::vec3& at, const glm::vec3& direction, float range, int circuit);
     void Park(Scene& scene, int index, int circuit);

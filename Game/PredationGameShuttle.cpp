@@ -22,6 +22,10 @@ constexpr glm::vec3 kRampSweepHigh{1.9f, 2.6f, 6.2f};
 constexpr glm::vec3 kRampHeard{0.0f, 1.5f, 3.6f};
 // How near a control's button has to be to press it, inside or out
 constexpr float kControlRange = 1.8f;
+// Where its end comes down
+constexpr glm::vec3 kRampFoot{0.0f, 0.03f, 6.2f};
+// How long air goes on blowing out round it
+constexpr float kHissSeconds = 1.9f;
 
 bool Inside(const glm::vec3& p, const glm::vec3& low, const glm::vec3& high)
 {
@@ -29,6 +33,116 @@ bool Inside(const glm::vec3& p, const glm::vec3& low, const glm::vec3& high)
 }
 
 } // namespace
+
+void PredationGame::RampSteam(std::vector<Sprite>& out) const
+{
+    for (int s = 0; s < 2; ++s)
+    {
+        const ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(s)];
+        const VehicleProp& prop = s == 0 ? m_ship.Shuttle() : m_facility.Shuttle();
+        if ((doors.hiss < 0.0f && doors.landed < 0.0f) || !prop.Built())
+        {
+            continue;
+        }
+        const Environment& sky = m_scene.GetEnvironment();
+        const glm::vec3 lit = s == 0 ? glm::vec3(0.2f, 0.215f, 0.23f)
+                                     : sky.ambientSky * 0.9f + sky.ambientGround * 0.3f + sky.sunColor * std::max(sky.sunIntensity, 0.0f) * 0.3f + glm::vec3(0.03f);
+        const CinePose& home = prop.Home();
+        constexpr int kPuffs = 210;
+        for (int p = 0; p < kPuffs && doors.hiss >= 0.0f; ++p)
+        {
+            // Each let go at its own moment, along the edge of the ramp: both sides and the top
+            const float n = static_cast<float>(p);
+            const float born = kHissSeconds * std::pow(n / kPuffs, 1.5f);
+            const float age = (doors.hiss - born) / (0.7f + 0.5f * std::fmod(n * 0.618f, 1.0f));
+            if (age <= 0.0f || age >= 1.0f)
+            {
+                continue;
+            }
+            const float round = std::fmod(n * 0.7548f, 1.0f);
+            const float lift = std::fmod(n * 0.5698f, 1.0f);
+            const int edge = p % 3;
+            const float side = edge == 0 ? -1.0f : 1.0f;
+            glm::vec3 at = edge == 2 ? glm::vec3(-1.7f + 3.4f * round, 3.25f, 3.75f) : glm::vec3(side * 1.75f, 0.75f + 2.5f * round, 3.75f);
+            const glm::vec3 way = edge == 2 ? glm::vec3(0.0f, 0.5f, 1.0f) : glm::vec3(side * 0.75f, 0.12f, 1.0f);
+            const float out1 = 1.0f - std::exp(-3.2f * age);
+            at += way * (out1 * (1.0f + 0.5f * lift)) + glm::vec3(0.0f, 0.25f * age * age, 0.0f);
+            Sprite sprite;
+            sprite.at = home.Apply(at);
+            sprite.size = 0.35f + 1.4f * out1;
+            sprite.alpha = 0.085f * glm::smoothstep(0.0f, 0.1f, age) * (1.0f - age) * (1.0f - age);
+            sprite.colour = lit;
+            out.push_back(sprite);
+        }
+        // Dust pushed out from under its end
+        constexpr int kDust = 60;
+        for (int p = 0; p < kDust && doors.landed >= 0.0f; ++p)
+        {
+            const float n = static_cast<float>(p);
+            const float age = doors.landed / (1.1f + 0.8f * std::fmod(n * 0.618f, 1.0f));
+            if (age >= 1.0f)
+            {
+                continue;
+            }
+            const float round = std::fmod(n * 0.7548f, 1.0f) * 2.0f - 1.0f;
+            const float out1 = 1.0f - std::exp(-3.0f * age);
+            const glm::vec3 way{round * 0.7f, 0.12f + 0.2f * std::fmod(n * 0.5698f, 1.0f), 1.0f};
+            Sprite sprite;
+            sprite.at = home.Apply(kRampFoot + glm::vec3(round * 1.7f, 0.05f, 0.0f) + way * (out1 * (0.5f + 0.9f * std::fmod(n * 0.3247f, 1.0f))));
+            sprite.size = 0.3f + 1.1f * out1;
+            sprite.alpha = 0.1f * (1.0f - age) * (1.0f - age);
+            sprite.colour = lit * glm::vec3(0.75f, 0.7f, 0.62f);
+            out.push_back(sprite);
+        }
+    }
+}
+
+void PredationGame::RampLights(std::vector<PunctualLight>& lights)
+{
+    for (int s = 0; s < 2; ++s)
+    {
+        const ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(s)];
+        const VehicleProp& prop = DoorShuttle(s);
+        if (!prop.Built() || prop.Hidden() || m_cine.Active() || (s == 0) != (m_map == MapChoice::Ship))
+        {
+            continue;
+        }
+        const CinePose& home = prop.Home();
+        // The cabin's light falling out over the ramp
+        if (const float down = Shuttle::RampDown(doors.at); down > 0.01f)
+        {
+            PunctualLight spill;
+            spill.position = home.Apply({0.0f, 2.9f, 1.2f});
+            spill.direction = home.rotation * glm::normalize(glm::vec3(0.0f, -0.42f, 1.0f));
+            spill.color = glm::vec3(1.0f, 0.93f, 0.82f);
+            spill.intensity = (s == 0 ? 10.0f : 38.0f) * std::min(down * 1.6f, 1.0f);
+            spill.range = 15.0f;
+            spill.innerAngle = 16.0f;
+            spill.outerAngle = 38.0f;
+            spill.sourceRadius = 0.4f;
+            spill.bounce = 0.0f;
+            lights.push_back(spill);
+        }
+        // Amber either side while it moves
+        if (doors.turning > 0.01f)
+        {
+            for (const float side : {-1.0f, 1.0f})
+            {
+                PunctualLight warn;
+                warn.position = home.Apply({side * 1.95f, 3.1f, 4.05f});
+                warn.color = glm::vec3(1.0f, 0.5f, 0.1f);
+                const float beat = std::sin(static_cast<float>(m_lightClock) * 7.0f + side * 1.5708f);
+                warn.intensity = 5.0f * doors.turning * std::max(beat, 0.0f);
+                warn.range = 7.0f;
+                warn.innerAngle = 180.0f;
+                warn.outerAngle = 180.0f;
+                warn.sourceRadius = 0.1f;
+                warn.bounce = 0.1f;
+                lights.push_back(warn);
+            }
+        }
+    }
+}
 
 void PredationGame::RegisterShuttleDoors(int shuttle)
 {
@@ -230,16 +344,40 @@ void PredationGame::UpdateShuttleDoors(float dt)
         doors.was = doors.at;
         doors.at = way == 0.0f ? doors.at : next;
 
-        // Heard as it starts to move, and shutting home
+        // Its latches, its seal let go, its motors, and it coming down on the ground or home
         const auto crossed = [&](float mark, bool up) { return up ? (doors.was <= mark && doors.at > mark) : (doors.was >= mark && doors.at < mark); };
-        if (crossed(0.0f, true) || crossed(Shuttle::kRampShut, false))
+        const glm::vec3 heard = home.Apply(kRampHeard);
+        if (crossed(Shuttle::kRampShut, false))
         {
-            PlayNamed("World/door", home.Apply(kRampHeard), 1.0f, 0.7f);
+            PlayNamed("World/breaker", heard, 0.7f, 0.8f);
+        }
+        if (crossed(Shuttle::kRampLatched, false))
+        {
+            PlayNamed("World/airlock_open", heard, 1.0f, 0.85f);
+            doors.hiss = 0.0f;
+        }
+        if (crossed(Shuttle::kRampCracked, false) || crossed(0.0f, true))
+        {
+            PlayNamed("World/ramp", heard, 1.0f, 0.85f);
+        }
+        if (doors.was > 0.0f && doors.at <= 0.0f)
+        {
+            const glm::vec3 foot = home.Apply(kRampFoot);
+            PlayNamed("World/door_slam", foot, 0.7f, 0.55f);
+            m_tremor = std::max(m_tremor, 0.45f * std::clamp(1.0f - glm::distance(m_player.State().position, foot) / 9.0f, 0.0f, 1.0f));
+            doors.landed = 0.0f;
+        }
+        if (doors.was < Shuttle::kRampLatched && doors.at >= Shuttle::kRampLatched)
+        {
+            PlayNamed("World/door_slam", heard, 0.55f, 0.75f);
         }
         if (doors.was < Shuttle::kRampShut && doors.at >= Shuttle::kRampShut)
         {
-            PlayNamed("World/door_slam", home.Apply(kRampHeard), 0.45f, 0.8f);
+            PlayNamed("World/breaker", heard, 0.6f, 1.0f);
         }
+        doors.hiss = doors.hiss >= 0.0f && doors.hiss < kHissSeconds + 2.0f ? doors.hiss + dt : -1.0f;
+        doors.landed = doors.landed >= 0.0f && doors.landed < 2.0f ? doors.landed + dt : -1.0f;
+        doors.turning = doors.at != target ? std::min(doors.turning + dt * 4.0f, 1.0f) : std::max(doors.turning - dt * 2.0f, 0.0f);
 
         // Solid as it stands
         prop.SetRest(m_scene, Shuttle::kDoorsClip, doors.at);

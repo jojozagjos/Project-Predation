@@ -8,9 +8,13 @@
 #include <glm/common.hpp>
 
 #include <algorithm>
+#include <bit>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <cstdio>
 #include <string>
+#include <vector>
 
 namespace pred
 {
@@ -218,6 +222,187 @@ void PredationGame::DrawCondition()
           strain > 0.8f ? kRed : strain > 0.6f ? kAmber : cold ? glm::vec3(0.6f, 0.78f, 1.0f) : glm::vec3(1.0f, 0.78f, 0.5f), strain > 0.8f, cold ? "COLD" : "HEAT");
     gauge(m_hudGauges[5], Icon::Dose, suit.dose > 0.1f, suit.dose, 5.0f, 20, suit.dose > 0.6f ? kRed : suit.dose > 0.35f ? kAmber : glm::vec3(0.85f, 0.92f, 0.5f),
           suit.dose > 0.6f, "DOSE");
+}
+
+void PredationGame::DrawReport()
+{
+    // What the mission came to: a line opens across the glass, the result is typed over it and the figures fill in under it
+    constexpr float kRowFrom = 1.5f;
+    constexpr float kRowEvery = 0.32f;
+    const float t = m_missionOverFor;
+    const float left = MissionSpec::kReportSeconds - t;
+    if (t < 0.0f || left <= 0.0f)
+    {
+        return;
+    }
+    const auto ease = [](float x)
+    {
+        x = std::clamp(x, 0.0f, 1.0f);
+        return 1.0f - (1.0f - x) * (1.0f - x) * (1.0f - x);
+    };
+    const CampaignState::Debrief& debrief = m_campaign.debrief;
+    const bool paidFor = m_campaignOpen && debrief.any;
+    const Objectives::Template* kind = m_objectives.source;
+    const bool done = m_mission.recovered;
+    const int everybody = 1 + static_cast<int>(RemotePlayers().size());
+    const int back = std::popcount(static_cast<unsigned>(m_mission.aboard));
+    struct Row
+    {
+        std::string name;
+        std::string value;
+        int64_t counts = 0; // a sum, counted up to
+        glm::vec3 colour = kInk;
+        bool total = false;
+    };
+    std::vector<Row> rows;
+    const auto figures = [](int64_t amount)
+    {
+        std::string text = std::to_string(std::abs(amount));
+        for (int at = static_cast<int>(text.size()) - 3; at > 0; at -= 3)
+        {
+            text.insert(static_cast<size_t>(at), ",");
+        }
+        return (amount < 0 ? "-" : "") + text;
+    };
+    rows.push_back({"CREW BACK ABOARD", std::to_string(back) + " OF " + std::to_string(everybody), 0, back < everybody ? kRed : kInk});
+    if (m_downFor > 1.0f)
+    {
+        const int seconds = static_cast<int>(m_downFor);
+        char time[16];
+        std::snprintf(time, sizeof(time), "%02d:%02d", seconds / 60, seconds % 60);
+        rows.push_back({"TIME ON SITE", time});
+    }
+    if (paidFor)
+    {
+        const int64_t total = debrief.paid + debrief.extra + debrief.kit - debrief.fee;
+        for (const auto& [name, amount] : {std::pair<const char*, int64_t>{"CONTRACT", debrief.paid - debrief.bonus}, {"BONUS", debrief.bonus}, {"RECORDS DRIVE", debrief.extra},
+                                           {"SURVEY MARKERS", debrief.kit}, {"CREW RECOVERY", -debrief.fee}})
+        {
+            if (amount != 0)
+            {
+                rows.push_back({name, "", amount, amount < 0 ? kRed : kInk});
+            }
+        }
+        if (total != 0)
+        {
+            rows.push_back({"CREDITS", "", total, total < 0 ? kRed : kAmber, true});
+        }
+    }
+
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float s = HudScale();
+    const glm::vec2 drift = VisorDrift();
+    const float fade = std::clamp(left / 0.7f, 0.0f, 1.0f);
+    const float half = 250.0f * s;
+    const glm::vec2 middle{viewport->Pos.x + viewport->Size.x * 0.5f + drift.x, viewport->Pos.y + viewport->Size.y * 0.27f + drift.y};
+    // Everything on it bends with the glass
+    const auto bend = [&](float x) { const float off = x / half; return off * off * 9.0f * s; };
+    const auto words = [&](const std::string& text, float x, float y, float size, const glm::vec3& colour, float alpha, float spread)
+    {
+        for (const char letter : text)
+        {
+            const char one[2] = {letter, '\0'};
+            const float wide = font->CalcTextSizeA(size, FLT_MAX, 0.0f, one).x;
+            const ImVec2 at{middle.x + x, middle.y + y + bend(x)};
+            draw->AddText(font, size, {at.x + 1.5f, at.y + 1.5f}, IM_COL32(0, 0, 0, static_cast<int>(170.0f * alpha)), one);
+            draw->AddText(font, size, at, Colour(colour, alpha), one);
+            x += wide + spread;
+        }
+        return x;
+    };
+    const auto across = [&](const std::string& text, float size, float spread)
+    {
+        float wide = -spread;
+        for (const char letter : text)
+        {
+            const char one[2] = {letter, '\0'};
+            wide += font->CalcTextSizeA(size, FLT_MAX, 0.0f, one).x + spread;
+        }
+        return wide;
+    };
+    const auto line = [&](float from, float to, float y, const glm::vec3& colour, float alpha, float thick)
+    {
+        constexpr int kSteps = 24;
+        ImVec2 points[kSteps + 1];
+        for (int i = 0; i <= kSteps; ++i)
+        {
+            const float x = from + (to - from) * static_cast<float>(i) / kSteps;
+            points[i] = {middle.x + x, middle.y + y + bend(x)};
+        }
+        draw->AddPolyline(points, kSteps + 1, Colour(colour, alpha), 0, thick);
+    };
+
+    const glm::vec3 tone = done ? glm::vec3(0.56f, 0.95f, 0.72f) : kRed;
+    const float open = ease(t / 0.55f) * half * ease(left / 0.5f);
+    // Its dark backing, so it reads over a bright room
+    const float down = (38.0f + 25.0f * static_cast<float>(rows.size())) * s * ease((t - kRowFrom + 0.3f) / 0.5f);
+    const ImU32 dark = IM_COL32(3, 7, 9, static_cast<int>(150.0f * fade));
+    const ImU32 none = IM_COL32(3, 7, 9, 0);
+    const float body = open * 0.94f;
+    const float edges = open * 1.2f;
+    const float top = middle.y - 54.0f * s;
+    draw->AddRectFilledMultiColor({middle.x - edges, top}, {middle.x - body, middle.y + down}, none, dark, dark, none);
+    draw->AddRectFilled({middle.x - body, top}, {middle.x + body, middle.y + down}, dark);
+    draw->AddRectFilledMultiColor({middle.x + body, top}, {middle.x + edges, middle.y + down}, dark, none, none, dark);
+    // Bright as it opens, then settling
+    const float flare = 1.0f + 1.5f * std::exp(-t * 3.0f);
+    line(-open, open, 0.0f, tone, fade * std::min(0.85f * flare, 1.0f), 2.0f * s);
+    for (const float end : {-open, open})
+    {
+        line(end - 2.0f * s, end + 2.0f * s, 0.0f, tone, fade, 6.0f * s);
+    }
+
+    std::string title = kind == nullptr ? std::string(done ? "MISSION COMPLETE" : "MISSION FAILED") : done ? kind->done : kind->failed;
+    std::transform(title.begin(), title.end(), title.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    const float typed = (t - 0.4f) * 30.0f;
+    if (typed > 0.0f)
+    {
+        const float size = 29.0f * s;
+        const float from = -across(title, size, 3.0f * s) * 0.5f;
+        const std::string shown = title.substr(0, static_cast<size_t>(std::min(typed, static_cast<float>(title.size()))));
+        const float end = words(shown, from, -42.0f * s, size, glm::mix(tone, glm::vec3(1.0f), 0.7f * std::exp(-std::max(t - 1.2f, 0.0f) * 2.5f)), fade, 3.0f * s);
+        if (shown.size() < title.size())
+        {
+            const ImVec2 at{middle.x + end, middle.y - 40.0f * s + bend(end)};
+            draw->AddRectFilled(at, {at.x + 12.0f * s, at.y + 25.0f * s}, Colour(tone, 0.9f * fade));
+        }
+    }
+    float y = 16.0f * s;
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        const Row& row = rows[i];
+        const float since = t - kRowFrom - kRowEvery * static_cast<float>(i);
+        if (since <= 0.0f)
+        {
+            break;
+        }
+        const float there = ease(since / 0.35f) * fade;
+        const float size = (row.total ? 20.0f : 15.0f) * s;
+        const float edge = half - 34.0f * s;
+        if (row.total)
+        {
+            line(-edge, -edge + 2.0f * edge * ease(since / 0.4f), y + 1.0f * s, kAmber, 0.5f * fade, 1.0f);
+            y += 10.0f * s;
+        }
+        // Slid into place from the left
+        const float slide = (1.0f - ease(since / 0.35f)) * 24.0f * s;
+        const float end = words(row.name, -edge - slide, y, size, row.total ? row.colour : kInk * 0.82f, there, 1.2f * s);
+        const std::string value = row.counts == 0 ? row.value : figures(static_cast<int64_t>(std::llround(static_cast<double>(row.counts) * ease((since - 0.1f) / 0.9f))));
+        const float start = edge - across(value, size, 1.2f * s);
+        words(value, start, y, size, row.colour, there, 1.2f * s);
+        line(end + 10.0f * s, end + 10.0f * s + std::max(start - end - 20.0f * s, 0.0f) * ease(since / 0.5f), y + size * 0.62f, kInk, 0.16f * fade, 1.0f);
+        y += (row.total ? 30.0f : 25.0f) * s;
+    }
+    // A tick as each comes up
+    const int lit = t < 0.05f ? 0 : 1 + std::clamp(static_cast<int>((t - kRowFrom) / kRowEvery) + (t > kRowFrom ? 1 : 0), 0, static_cast<int>(rows.size()));
+    if (lit > m_reportLit)
+    {
+        const bool last = lit == 1 + static_cast<int>(rows.size());
+        PlayNamed(last ? "UI/confirm" : "UI/hover", m_renderEye, last ? 0.4f : 0.3f, lit == 1 ? 0.7f : last ? 0.9f : 1.3f, false);
+    }
+    m_reportLit = lit;
 }
 
 void PredationGame::DrawBelt()

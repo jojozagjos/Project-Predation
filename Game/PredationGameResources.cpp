@@ -152,26 +152,15 @@ bool PredationGame::PerformDepositInteraction(int index, uint8_t player)
         return false;
     }
     --deposit.units;
-    // On the ground beside it, on the side of whoever broke it out
     glm::vec3 toward = PlayerPosition(player) - deposit.at;
     toward.y = 0.0f;
     toward = glm::length(toward) > 0.1f ? glm::normalize(toward) : glm::vec3(1.0f, 0.0f, 0.0f);
     glm::vec3 at = deposit.at + toward * 1.35f;
     at.y = m_facility.Terrain().Height(at.x, at.z) + 0.35f;
-    const int pickup = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, item, 1, at, toward * 0.6f + glm::vec3(0.0f, 0.8f, 0.0f));
+    HandTo(player, item, at);
     ShareSound("World/breaker", deposit.at, 0.6f);
     if (m_sessionMode == SessionMode::Host)
     {
-        if (pickup >= 0)
-        {
-            WorldEventMessage spawned;
-            spawned.kind = WorldEventKind::PickupSpawned;
-            spawned.index = static_cast<uint16_t>(pickup);
-            spawned.item = static_cast<uint16_t>(item);
-            spawned.other = 1;
-            spawned.position = at;
-            m_host.Broadcast(spawned);
-        }
         SendDeposit(index);
     }
     ShowDeposit(index);

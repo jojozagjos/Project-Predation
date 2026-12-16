@@ -34,10 +34,12 @@ struct SiteConditions
 {
     int temperature = -20; // degrees Celsius
     int wind = 8;          // metres a second
-    std::string visibility = "FAIR"; // POOR, LOW or FAIR
+    int seen = 2000;       // metres that can be seen, or 0 for as far as there is
     bool air = true;       // whether there is any
 };
 SiteConditions ConditionsFor(uint32_t seed, float fogEnd);
+// How far can be seen, in metres or kilometres
+std::string SeenText(const SiteConditions& conditions);
 
 class SiteNames
 {

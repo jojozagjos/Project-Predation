@@ -457,7 +457,7 @@ void PredationGame::DrawCheatTools()
     Buttons(console, ships);
     for (int part = 0; part < ShipTerminal::kPainted; ++part)
     {
-        static constexpr const char* kParts[ShipTerminal::kPainted] = {"Hull", "Trim", "Accents"};
+        static constexpr const char* kParts[ShipTerminal::kPainted] = {"Hull", "Trim", "Accents", "Shuttle hull", "Shuttle trim"};
         if (part > 0)
         {
             ImGui::SameLine();

@@ -141,13 +141,7 @@ bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
     }
     else if (control == MissionRules::kDrillPack)
     {
-        // Packed up: laid on the ground beside the outcrop
-        const glm::vec3 beside = foot + glm::vec3(0.9f, 0.3f, 0.4f);
-        const int pickup = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_drillItem, 1, beside, glm::vec3(0.0f), -1, -1);
-        if (m_sessionMode == SessionMode::Host && pickup >= 0)
-        {
-            m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(pickup), static_cast<uint16_t>(m_drillItem), 1, LoadToWire(-1), LoadToWire(-1), beside, glm::vec3(0.0f)));
-        }
+        HandTo(player, m_drillItem, foot + glm::vec3(0.9f, 0.3f, 0.4f));
         ShareSound("World/crate_close", foot + glm::vec3(0.0f, 0.8f, 0.0f), 0.7f);
         PRED_LOG_INFO(Gameplay, "Player {} packed the core drill up", player);
     }

@@ -201,6 +201,7 @@ CVar<float> cv_skyLightScale{"r.sky_light_scale", 1.0f, "Multiplies the light fr
 CVar<float> cv_sunIntensity{"r.sun_intensity", 2.2f, "Directional light intensity"};
 CVar<bool> cv_fullbright{"r.fullbright", false, "Every surface its own colour, unlit: for seeing a level rather than its lighting",
                          CVarFlags::Archive};
+CVar<bool> cv_occlusion{"r.occlusion", true, "Leave out what the walls and floors of a building hide from the eye"};
 CVar<bool> cv_clusteredLights{"r.clustered_lights", true,
                               "Light the view by clusters: each surface by the lamps that reach where it is. Off, each piece "
                               "of the level by the dozen lamps nearest it"};

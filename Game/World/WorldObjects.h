@@ -75,6 +75,11 @@ public:
         glm::quat netRotation{1.0f, 0.0f, 0.0f, 0.0f};
         bool netValid = false;
         bool alive = true;
+        // Sliding out of what it was in (SlideOut), then held there until it is taken
+        float slide = -1.0f;
+        glm::vec3 slideFrom{0.0f};
+        glm::vec3 slideTo{0.0f};
+        glm::quat slideTurn{1.0f, 0.0f, 0.0f, 0.0f};
     };
 
     // A place to refill magazines
@@ -183,6 +188,10 @@ public:
                     InteractionSystem& interactions, const ItemDatabase& items, ItemId item, int count,
                     const glm::vec3& position, const glm::vec3& velocity, int rounds = -1,
                     int reserve = -1, int atIndex = -1);
+
+    // A pickup sliding out of a machine
+    static constexpr float kSlideSeconds = 1.3f;
+    void SlideOut(int index, PhysicsWorld& physics, const glm::vec3& from, const glm::vec3& to, const glm::quat& turn, bool already);
 
     static int ChooseSlot(const std::vector<Pickup>& existing, int requested);
 

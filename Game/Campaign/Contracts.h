@@ -56,8 +56,6 @@ struct Rules
     // How often a mission done turns up a lead to somewhere else, and how much more the work there pays
     float leadChance = 0.5f;
     float leadPay = 1.2f;
-    // How much more work near an outpost pays at each standing there (ArmouryRules::Standing), from none
-    std::vector<float> standingPay{1.0f};
     // What a mission's optional goal pays, contract or none
     int64_t extraReward = 150;
     // What each of a survey's markers brought back aboard pays, contract or none
@@ -87,7 +85,7 @@ struct Terms
 };
 // `dice`: 0 to 1, each call another
 Terms Draw(const Rules& rules, const std::function<float()>& dice, const std::string& kind, float lightYearsFromHome, int risk,
-           const std::vector<std::string>& wants, bool lead = false, int standing = 0);
+           const std::vector<std::string>& wants, bool lead = false);
 
 // A contract offered for an area, numbered
 CampaignState::Contract& Offer(CampaignState& campaign, uint64_t system, int body, int region, const std::string& kind, int64_t reward,

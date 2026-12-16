@@ -854,7 +854,7 @@ void PredationGame::GoToMap(MapChoice map)
         {
             m_campaign.region = m_campaign.travel.region;
             m_campaign.Learn(m_campaign.system, m_campaign.body, CampaignState::kKnownVisited);
-            CampaignChanged();
+                CampaignChanged();
         }
         if (m_mission.stage == MissionState::Stage::Over && IsAuthority() && m_screen == Screen::Playing)
         {
@@ -917,7 +917,7 @@ void PredationGame::GoToMap(MapChoice map)
     }
     SpawnCreatures();
     RespawnLocalPlayer(m_spawnPoint);
-    RequestNavRebuild();
+    RequestNavHere();
     m_lookYaw = yaw;
     m_player.State().yaw = m_lookYaw;
     if (m_sessionMode == SessionMode::Host)
@@ -1702,8 +1702,8 @@ glm::vec3 PredationGame::ClearDropPoint(const glm::vec3& eye, const glm::vec3& w
     return eye + direction * std::max(hit.distance - kRoom, 0.05f);
 }
 
-void PredationGame::DropIntoWorld(ItemId item, int count, int rounds, int reserve,
-                                  const glm::vec3& origin, const glm::vec3& velocity)
+int PredationGame::DropIntoWorld(ItemId item, int count, int rounds, int reserve,
+                                 const glm::vec3& origin, const glm::vec3& velocity)
 {
     if (m_sessionMode == SessionMode::Client)
     {
@@ -1715,7 +1715,7 @@ void PredationGame::DropIntoWorld(ItemId item, int count, int rounds, int reserv
         message.position = origin;
         message.velocity = velocity;
         m_client.SendDrop(message);
-        return;
+        return -1;
     }
 
     const int index =
@@ -1729,6 +1729,31 @@ void PredationGame::DropIntoWorld(ItemId item, int count, int rounds, int reserv
         m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(item),
                                             static_cast<uint8_t>(count), LoadToWire(rounds),
                                             LoadToWire(reserve), origin, velocity));
+    }
+    return index;
+}
+
+void PredationGame::HandTo(uint8_t player, ItemId item, const glm::vec3& origin)
+{
+    const int index = DropIntoWorld(item, 1, -1, -1, origin, glm::vec3(0.0f));
+    if (index >= 0)
+    {
+        PerformInteraction(InteractionKind::Pickup, index, player);
+    }
+}
+
+void PredationGame::SettleDrive(int pickup, const glm::vec3& at)
+{
+    if (m_missionPlan.AtRack() || m_missionPlan.kind != MissionPlan::Kind::Download)
+    {
+        return;
+    }
+    const glm::vec3 out{-std::sin(m_missionPlan.terminalYaw), 0.0f, -std::cos(m_missionPlan.terminalYaw)};
+    const glm::vec3 inside = m_missionPlan.driveAt + out * (MissionSpec::kDriveIn - MissionSpec::kDriveOut);
+    const bool already = glm::distance(at, m_missionPlan.driveAt) < 0.02f;
+    if (already || glm::distance(at, inside) < 0.02f)
+    {
+        m_world.SlideOut(pickup, m_app->GetPhysics(), inside, m_missionPlan.driveAt, glm::angleAxis(m_missionPlan.terminalYaw, glm::vec3(0.0f, 1.0f, 0.0f)), already);
     }
 }
 
@@ -2931,7 +2956,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         const glm::vec3 focus = (m_body.GetPose().GlobalPosition(m_body.Rig().head) +
                                  m_body.GetPose().GlobalPosition(m_body.Rig().pelvis)) *
                                 0.5f +
-                                (m_player.View().renderPosition - m_bodyPosedAt);
+                                (m_mySeat >= 0 || m_standBlend < 1.0f ? glm::vec3(0.0f) : m_player.View().renderPosition - m_bodyPosedAt);
         const float orbitYaw = m_lookYaw + m_orbitYaw;
         const float orbitPitch = std::clamp(m_lookPitch + m_orbitPitch, glm::radians(-85.0f),
                                             glm::radians(85.0f));
@@ -3306,6 +3331,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             if (m_campaignOpen && !title)
             {
                 SetSpaceSky(environment);
+                HandOverSky(environment);
                 // Standing at an outpost
                 if (ShipLanded() || GroundCinematic())
                 {
@@ -3549,6 +3575,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // Lightning
             environment.lightning = m_lightningFlash;
             environment.bolt = m_lightningBolt;
+            if (atSite)
+            {
+                HandOverSky(environment);
+            }
         }
         else if (atSite)
         {
@@ -3798,6 +3828,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 glm::mat3 bodyToSite;
                 glm::vec3 centre;
                 float radius = 0.0f;
+                post.cloudAmount = overOutpost ? 1.0f : DeckNear();
                 post.cloudWorldRadius = SiteGlobe(bodyToSite, centre, radius) ? radius : 0.0f;
             }
         }
@@ -4409,6 +4440,11 @@ void PredationGame::OnRender()
         }
         app.GetSceneRenderer().SetHiddenRegions(std::move(hidden));
     }
+    if (cv_occlusion.Get() && m_facility.Built() && m_facility.Contains(m_renderEye))
+    {
+        PRED_PROFILE_SCOPE("Render: what walls hide");
+        m_facility.FillOccluders(app.GetSceneRenderer().Occluders(), app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(), m_renderEye);
+    }
     if (cv_clusteredLights.Get())
     {
         app.GetSceneRenderer().SetClusterCamera(app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix());
@@ -4516,6 +4552,7 @@ void PredationGame::OnRender()
         Vents::Plumes(m_outpostSmoke, glm::vec3(0.32f, 0.31f, 0.3f), 0.2f, seconds, wind, m_scene.GetEnvironment(), viewPosition, m_airSprites);
         Vents::Plumes(m_outpostSteam, glm::vec3(0.88f), 0.12f, seconds, wind, m_scene.GetEnvironment(), viewPosition, m_airSprites);
     }
+    RampSteam(m_airSprites);
     // None of it under water
     if (m_viewUnder > 0.5f || m_eyeSealed)
     {

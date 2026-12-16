@@ -13,25 +13,115 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
+#include <initializer_list>
+#include <string>
+#include <utility>
 
 namespace pred
 {
 namespace
 {
-constexpr int kScreenSize = 256;
+constexpr int kScreenWide = 384;
 constexpr float kScreenEvery = 1.0f / 15.0f;
 // How much of the plan round you the map shows, across
-constexpr float kMapAcrossMapped = 44.0f;
+constexpr float kMapAcrossMapped = 36.0f;
 constexpr float kMapAcrossUnmapped = 22.0f;
-constexpr float kMapAcrossShip = 40.0f;
+constexpr float kMapAcrossShip = 34.0f;
+constexpr float kMotionMetres = 25.0f;
+constexpr float kFanHalf = glm::radians(45.0f);
 
-constexpr Rgb kCase{16, 17, 18};
-constexpr Rgb kGlass{4, 12, 7};
-constexpr Rgb kGreen{110, 235, 150};
-constexpr Rgb kDim{40, 95, 60};
-constexpr Rgb kFaint{20, 48, 30};
-constexpr Rgb kAmber{235, 160, 70};
+// A device's glass, its ink and what stands out on it
+struct Face
+{
+    Rgb glass;
+    Rgb ink;
+    Rgb dim;
+    Rgb faint;
+    Rgb lit;
+};
+constexpr Face kPlanFace{{4, 10, 15}, {126, 205, 232}, {52, 98, 118}, {17, 37, 48}, {255, 182, 84}};
+constexpr Face kRadarFace{{3, 12, 7}, {112, 238, 152}, {42, 104, 64}, {14, 40, 24}, {255, 182, 84}};
+constexpr Face kFinderFace{{13, 9, 3}, {255, 190, 92}, {128, 88, 36}, {46, 32, 14}, {255, 236, 190}};
+constexpr Rgb kWhite{238, 246, 244};
+constexpr Rgb kCrew{236, 220, 120};
+
+// As tall as the screen on the thing is, for its width (ScreenMesh)
+int ScreenHigh(const ItemDefinition& item)
+{
+    return static_cast<int>(std::lround(static_cast<float>(kScreenWide) * (item.size.z * 0.42f) / (item.size.x * 0.43f) / 4.0f)) * 4;
+}
+
+int FitScale(const ScreenCanvas& canvas, const std::string& text, int scale, int room)
+{
+    while (scale > 1 && canvas.TextWidth(text.c_str(), scale) > room)
+    {
+        --scale;
+    }
+    return scale;
+}
+
+void Middled(ScreenCanvas& canvas, float x, int y, const std::string& text, Rgb colour, int scale)
+{
+    canvas.Text(static_cast<int>(x) - canvas.TextWidth(text.c_str(), scale) / 2, y, text.c_str(), colour, scale);
+}
+
+// Its name along the top
+void Header(ScreenCanvas& canvas, const Face& face, const std::string& name)
+{
+    canvas.Fill(0.0f, 0.0f, static_cast<float>(canvas.width), 42.0f, face.faint);
+    canvas.Fill(0.0f, 42.0f, static_cast<float>(canvas.width), 44.0f, face.dim);
+    const int scale = FitScale(canvas, name, 3, canvas.width - 32);
+    canvas.Text(16, 22 - (7 * scale) / 2, name.c_str(), face.ink, scale);
+}
+
+// The fan the trackers look out through, its rings marked in metres
+struct Fan
+{
+    glm::vec2 apex;
+    float reach = 0.0f;
+
+    explicit Fan(const ScreenCanvas& canvas)
+        : apex(static_cast<float>(canvas.width) * 0.5f, static_cast<float>(canvas.height) - 34.0f), reach((static_cast<float>(canvas.width) * 0.5f - 16.0f) / std::sin(kFanHalf))
+    {
+    }
+    glm::vec2 At(float bearing, float share) const { return apex + glm::vec2(std::sin(bearing), -std::cos(bearing)) * (reach * share); }
+    void Draw(ScreenCanvas& canvas, const Face& face, std::initializer_list<std::pair<float, const char*>> rings) const
+    {
+        // A little light in it, more the further out
+        for (int y = static_cast<int>(apex.y - reach); y < static_cast<int>(apex.y); ++y)
+        {
+            for (int x = 0; x < canvas.width; ++x)
+            {
+                const glm::vec2 off{static_cast<float>(x) + 0.5f - apex.x, apex.y - static_cast<float>(y) - 0.5f};
+                const float away = glm::length(off) / reach;
+                if (away < 1.0f && std::abs(off.x) < off.y)
+                {
+                    canvas.Mix(x, y, face.faint, 0.25f + 0.6f * away * away);
+                }
+            }
+        }
+        for (int ray = -2; ray <= 2; ++ray)
+        {
+            const bool edge = std::abs(ray) == 2;
+            const float bearing = kFanHalf * static_cast<float>(ray) * 0.5f;
+            canvas.Stroke(At(bearing, 0.06f), At(bearing, 1.0f), edge ? 2.5f : 1.0f, edge ? face.ink : face.dim, edge ? 1.0f : 0.6f);
+        }
+        for (const auto& [share, name] : rings)
+        {
+            const bool edge = share >= 1.0f;
+            canvas.Ring(apex, reach * share, edge ? 2.5f : 1.2f, edge ? face.ink : face.dim, 1.0f, -kFanHalf, kFanHalf);
+            const glm::vec2 at = At(kFanHalf, share);
+            canvas.Text(static_cast<int>(at.x) - canvas.TextWidth(name, 2) + (edge ? 10 : 6), static_cast<int>(at.y) + 12, name, face.dim, 2);
+        }
+    }
+};
+
+void Glow(ScreenCanvas& canvas, const glm::vec2& at, float radius, Rgb colour, float bright)
+{
+    canvas.Disc(at, radius * 3.2f, colour, 0.5f * bright, true);
+    canvas.Disc(at, radius, colour, 0.35f + 0.65f * bright);
+    canvas.Disc(at, radius * 0.45f, kWhite, bright);
+}
 
 } // namespace
 
@@ -39,56 +129,51 @@ void PredationGame::BuildDeviceFaces()
 {
     // What a device's screen shows lying on a bench or in the bag
     TextureLibrary& textures = m_app->GetTextures();
+    for (const char* key : {"site_map", "objective_tracker", "motion_tracker", "direction_finder"})
     {
-        ScreenCanvas canvas(kScreenSize, kScreenSize);
-        canvas.Clear(kGlass);
-        const std::array<glm::vec4, 5> rooms{glm::vec4(40, 60, 120, 130), glm::vec4(120, 60, 200, 110), glm::vec4(120, 110, 170, 190),
-                                             glm::vec4(170, 110, 220, 150), glm::vec4(40, 130, 120, 210)};
-        for (const glm::vec4& room : rooms)
+        const ItemDefinition* item = m_items.Get(m_items.IdOf(key));
+        if (item == nullptr || item->device.empty())
         {
-            canvas.Fill(room.x, room.y, room.z, room.w, {26, 64, 40});
-            canvas.Box(room.x, room.y, room.z, room.w, kGreen);
+            continue;
         }
-        const glm::vec2 you{128.0f, 150.0f};
-        canvas.Line(you.x, you.y - 9.0f, you.x - 5.0f, you.y + 5.0f, {235, 245, 235}, 2);
-        canvas.Line(you.x, you.y - 9.0f, you.x + 5.0f, you.y + 5.0f, {235, 245, 235}, 2);
-        canvas.Line(you.x - 5.0f, you.y + 5.0f, you.x + 5.0f, you.y + 5.0f, {235, 245, 235}, 2);
-        canvas.Text(12, 10, "MAP", kGreen);
-        canvas.Text(kScreenSize / 2 - 5, 24, "N", kGreen);
-        canvas.Lines();
-        canvas.PaintCase(kCase);
-        const TextureHandle face = textures.CreateDynamic(kScreenSize, kScreenSize, "device_face_map");
-        textures.Update(face, canvas.image);
-        SetDeviceFace("map", face);
-    }
-    {
-        ScreenCanvas canvas(kScreenSize, kScreenSize);
-        canvas.Clear(kGlass);
-        const float cx = kScreenSize * 0.5f;
-        const float cy = kScreenSize - 26.0f;
-        const float reach = kScreenSize - 60.0f;
-        const float half = glm::radians(45.0f);
-        canvas.Line(cx, cy, cx + std::sin(-half) * reach, cy - std::cos(-half) * reach, kGreen, 2);
-        canvas.Line(cx, cy, cx + std::sin(half) * reach, cy - std::cos(half) * reach, kGreen, 2);
-        canvas.Arc(cx, cy, reach, -half, half, kGreen);
-        for (const float ring : {0.33f, 0.66f})
+        const int high = ScreenHigh(*item);
+        const Face& face = item->device == "map" ? kPlanFace : item->device == "finder" ? kFinderFace : kRadarFace;
+        ScreenCanvas canvas(kScreenWide, high);
+        canvas.Clear(face.glass);
+        if (item->device == "map")
         {
-            canvas.Arc(cx, cy, reach * ring, -half, half, kDim);
+            constexpr std::array<glm::vec4, 6> kRooms{glm::vec4(48, 90, 180, 210), glm::vec4(180, 90, 336, 170), glm::vec4(180, 170, 230, 420), glm::vec4(230, 170, 336, 300),
+                                                      glm::vec4(48, 210, 180, 330), glm::vec4(230, 300, 336, 420)};
+            for (size_t i = 0; i < kRooms.size(); ++i)
+            {
+                const glm::vec4& room = kRooms[i];
+                canvas.Fill(room.x, room.y, room.z, room.w, i == 2 ? Rgb{10, 24, 32} : Rgb{18, 44, 57});
+                canvas.Stroke({room.x, room.y}, {room.z, room.y}, 3.0f, face.ink);
+                canvas.Stroke({room.z, room.y}, {room.z, room.w}, 3.0f, face.ink);
+                canvas.Stroke({room.z, room.w}, {room.x, room.w}, 3.0f, face.ink);
+                canvas.Stroke({room.x, room.w}, {room.x, room.y}, 3.0f, face.ink);
+            }
+            Header(canvas, face, "SITE MAP");
         }
-        canvas.Dot(cx + 22.0f, cy - reach * 0.6f, 6.0f, {170, 255, 200});
-        canvas.Text(12, 10, "OBJ", kGreen);
+        else if (item->device == "finder")
+        {
+            const glm::vec2 hub{static_cast<float>(kScreenWide) * 0.5f, 216.0f};
+            canvas.Ring(hub, 148.0f, 3.0f, face.ink);
+            canvas.Stroke(hub, hub + glm::vec2(52.0f, -118.0f), 5.0f, face.ink);
+            canvas.Disc(hub, 10.0f, face.ink);
+            Header(canvas, face, "DIRECTION FINDER");
+        }
+        else
+        {
+            const Fan fan(canvas);
+            fan.Draw(canvas, face, {{0.33f, ""}, {0.66f, ""}, {1.0f, ""}});
+            Glow(canvas, fan.At(0.2f, 0.6f), 9.0f, face.ink, 0.9f);
+            Header(canvas, face, item->device == "motion" ? "MOTION" : "OBJECTIVE");
+        }
         canvas.Lines();
-        canvas.PaintCase(kCase);
-        const TextureHandle face = textures.CreateDynamic(kScreenSize, kScreenSize, "device_face_tracker");
-        textures.Update(face, canvas.image);
-        SetDeviceFace("tracker", face);
-    }
-    {
-        ImageData face;
-        DrawFinderScreen(face, glm::vec3(0.0f), 0.0f, 0.0f);
-        const TextureHandle texture = textures.CreateDynamic(kScreenSize, kScreenSize, "device_face_finder");
-        textures.Update(texture, face);
-        SetDeviceFace("finder", texture);
+        const TextureHandle texture = textures.CreateDynamic(kScreenWide, high, "device_face_" + item->device);
+        textures.Update(texture, canvas.image);
+        SetDeviceFace(item->device, texture);
     }
 }
 
@@ -356,254 +441,383 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     return false;
 }
 
-void PredationGame::DrawMapScreen(ImageData& out, const glm::vec3& here, float yaw) const
+void PredationGame::DrawMapScreen(ImageData& out, int high, const glm::vec3& here, float yaw) const
 {
-    ScreenCanvas canvas(kScreenSize, kScreenSize);
-    canvas.Clear(kGlass);
-    const float middle = kScreenSize * 0.5f;
-    const auto header = [&](const char* text) { canvas.Text(12, 10, text, kGreen); };
+    const Face& face = kPlanFace;
+    ScreenCanvas canvas(kScreenWide, high);
+    canvas.Clear(face.glass);
+    const float middle = kScreenWide * 0.5f;
 
-    // The plan round you, north up
     const bool aboard = m_ship.Contains(here);
     const bool atSite = m_facility.Built() && m_facility.Contains(here) && m_missionPlan.Valid();
     if (!aboard && !atSite)
     {
-        header("MAP");
-        const char* text = "NO MAP DATA";
-        canvas.Text(static_cast<int>(middle) - canvas.TextWidth(text) / 2, static_cast<int>(middle) - 7, text, kDim);
+        Header(canvas, face, "SITE MAP");
+        Middled(canvas, middle, high / 2 - 10, "NO MAP DATA", face.dim, 3);
         canvas.Lines();
-        canvas.PaintCase(kCase);
         out = std::move(canvas.image);
         return;
     }
     const float across = aboard ? kMapAcrossShip : (m_missionPlan.mapGiven ? kMapAcrossMapped : kMapAcrossUnmapped);
-    const float scale = (kScreenSize - 24.0f) / across;
+    const float scale = static_cast<float>(kScreenWide) / across;
     // Turned with whoever holds it, the way they face up the screen
     const glm::vec2 ahead{std::sin(yaw), -std::cos(yaw)};
     const glm::vec2 side{std::cos(yaw), std::sin(yaw)};
-    const glm::vec2 centre{middle, middle + 24.0f};
+    const glm::vec2 centre{middle, static_cast<float>(high) * 0.52f};
     const auto at = [&](float x, float z)
     {
         const glm::vec2 offset{x - here.x, z - here.z};
         return centre + glm::vec2(glm::dot(offset, side), -glm::dot(offset, ahead)) * scale;
     };
-    const auto quad = [&](float x0, float z0, float x1, float z1, Rgb fill, bool outline)
+    const auto shown = [&](const glm::vec2& p, float room)
+    { return p.x > -room && p.y > 44.0f - room && p.x < static_cast<float>(kScreenWide) + room && p.y < static_cast<float>(high) + room; };
+    const auto quad = [&](float x0, float z0, float x1, float z1, Rgb fill)
     {
-        const glm::vec2 a = at(x0, z0);
-        const glm::vec2 b = at(x1, z0);
-        const glm::vec2 c = at(x1, z1);
-        const glm::vec2 d = at(x0, z1);
-        canvas.FillQuad(a, b, c, d, fill);
-        if (outline)
+        if (shown(at((x0 + x1) * 0.5f, (z0 + z1) * 0.5f), std::max(std::abs(x1 - x0), std::abs(z1 - z0)) * scale))
         {
-            canvas.Line(a.x, a.y, b.x, b.y, kDim);
-            canvas.Line(b.x, b.y, c.x, c.y, kDim);
-            canvas.Line(c.x, c.y, d.x, d.y, kDim);
-            canvas.Line(d.x, d.y, a.x, a.y, kDim);
+            canvas.FillQuad(at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1), fill);
         }
     };
-    char label[32];
+    const auto wall = [&](float x0, float z0, float x1, float z1, float wide, Rgb colour)
+    {
+        const glm::vec2 a = at(x0, z0);
+        const glm::vec2 b = at(x1, z1);
+        if (shown((a + b) * 0.5f, glm::distance(a, b)))
+        {
+            canvas.Stroke(a, b, wide, colour);
+        }
+    };
+    // Ground, marked every ten metres
+    if (!aboard)
+    {
+        const float reach = across * 1.1f;
+        for (float x = std::ceil((here.x - reach) / 10.0f) * 10.0f; x < here.x + reach; x += 10.0f)
+        {
+            for (float z = std::ceil((here.z - reach) / 10.0f) * 10.0f; z < here.z + reach; z += 10.0f)
+            {
+                const glm::vec2 p = at(x, z);
+                if (shown(p, 4.0f))
+                {
+                    canvas.Stroke(p - glm::vec2(4.0f, 0.0f), p + glm::vec2(4.0f, 0.0f), 1.5f, face.dim, 0.7f);
+                    canvas.Stroke(p - glm::vec2(0.0f, 4.0f), p + glm::vec2(0.0f, 4.0f), 1.5f, face.dim, 0.7f);
+                }
+            }
+        }
+    }
+    constexpr Rgb kRoom{16, 40, 52};
+    constexpr Rgb kHall{9, 22, 30};
+    constexpr Rgb kMine{34, 78, 98};
+    std::string title = "OUTSIDE";
     if (aboard)
     {
         // The one deck
+        title = "SHIP";
         for (const glm::vec4& room : ShipMap::DeckPlan(0))
         {
-            quad(ShipSpec::kOrigin.x + room.x, ShipSpec::kOrigin.z + room.y, ShipSpec::kOrigin.x + room.z, ShipSpec::kOrigin.z + room.w, kFaint, true);
+            const glm::vec4 r{ShipSpec::kOrigin.x + room.x, ShipSpec::kOrigin.z + room.y, ShipSpec::kOrigin.x + room.z, ShipSpec::kOrigin.z + room.w};
+            const bool mine = here.x > r.x && here.x < r.z && here.z > r.y && here.z < r.w;
+            quad(r.x, r.y, r.z, r.w, mine ? kMine : kRoom);
+            wall(r.x, r.y, r.z, r.y, 2.5f, face.ink);
+            wall(r.z, r.y, r.z, r.w, 2.5f, face.ink);
+            wall(r.z, r.w, r.x, r.w, 2.5f, face.ink);
+            wall(r.x, r.w, r.x, r.y, 2.5f, face.ink);
         }
-        std::snprintf(label, sizeof(label), "THE SHIP");
-        header(label);
     }
     else
     {
-        // Each building near
         const SitePlan& site = m_facility.Plan();
+        // The pad
+        const glm::vec3 pad = site.ShuttleBase();
+        if (const glm::vec2 p = at(pad.x, pad.z); shown(p, 8.0f * scale))
+        {
+            canvas.Ring(p, 7.0f * scale, 2.0f, face.dim);
+        }
         for (const FacilityLayout& building : site.buildings)
         {
             glm::vec2 lo;
             glm::vec2 hi;
             SitePlan::Footprint(building, 0.0f, lo, hi);
-            int floor = 0;
+            if (!shown(at((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f), glm::length(hi - lo) * 0.5f * scale))
+            {
+                continue;
+            }
+            int floor = building.ground;
+            int mine = -1;
+            const auto cellX = [&](int x) { return building.origin.x + static_cast<float>(x) * FacilityLayout::kCell; };
+            const auto cellZ = [&](int z) { return building.origin.z + static_cast<float>(z) * FacilityLayout::kCell; };
             if (here.x > lo.x && here.x < hi.x && here.z > lo.y && here.z < hi.y)
             {
                 floor = std::clamp(static_cast<int>(std::floor((here.y - building.origin.y + 0.5f) / FacilityLayout::kStorey)), 0, building.floors - 1);
+                const int x = static_cast<int>(std::floor((here.x - building.origin.x) / FacilityLayout::kCell));
+                const int z = static_cast<int>(std::floor((here.z - building.origin.z) / FacilityLayout::kCell));
+                mine = x >= 0 && z >= 0 && x < building.width && z < building.depth ? building.RoomAt(floor, x, z) : -1;
+                title = mine >= 0 ? FacilityMap::RoomNumber(building, mine) + " " + FacilityMap::RoomName(building.rooms[static_cast<size_t>(mine)])
+                                  : building.outside.label + "  FLOOR " + FacilityMap::FloorLabel(building, floor);
             }
+            const auto cellOf = [&](int x, int z)
+            { return x >= 0 && z >= 0 && x < building.width && z < building.depth ? building.At(floor, x, z) : FacilityLayout::Cell::Solid; };
+            const auto open = [&](int x, int z)
+            {
+                const FacilityLayout::Cell cell = cellOf(x, z);
+                return cell == FacilityLayout::Cell::Room || cell == FacilityLayout::Cell::Corridor || cell == FacilityLayout::Cell::Stair;
+            };
             for (int z = 0; z < building.depth; ++z)
             {
                 for (int x = 0; x < building.width; ++x)
                 {
-                    Rgb colour{};
-                    switch (building.At(floor, x, z))
+                    if (!open(x, z))
                     {
-                    case FacilityLayout::Cell::Room: colour = {26, 64, 40}; break;
-                    case FacilityLayout::Cell::Corridor: colour = {18, 44, 28}; break;
-                    case FacilityLayout::Cell::Stair: colour = {60, 70, 30}; break;
-                    case FacilityLayout::Cell::Solid:
-                    case FacilityLayout::Cell::Duct:
-                    case FacilityLayout::Cell::Outside:
-                    case FacilityLayout::Cell::Void: continue;
+                        continue;
                     }
-                    const float cx = building.origin.x + static_cast<float>(x) * FacilityLayout::kCell;
-                    const float cz = building.origin.z + static_cast<float>(z) * FacilityLayout::kCell;
-                    const float cx1 = cx + FacilityLayout::kCell;
-                    const float cz1 = cz + FacilityLayout::kCell;
-                    quad(cx, cz, cx1, cz1, colour, false);
-                    // A wall wherever the next cell along is not open
-                    const auto open = [&](int nx, int nz) { return nx >= 0 && nz >= 0 && nx < building.width && nz < building.depth && building.Open(floor, nx, nz); };
-                    const auto wall = [&](float x0, float z0, float x1, float z1)
+                    const FacilityLayout::Cell cell = cellOf(x, z);
+                    quad(cellX(x), cellZ(z), cellX(x + 1), cellZ(z + 1),
+                         mine >= 0 && building.RoomAt(floor, x, z) == mine ? kMine : cell == FacilityLayout::Cell::Room ? kRoom : kHall);
+                    if (cell != FacilityLayout::Cell::Stair)
                     {
-                        const glm::vec2 a = at(x0, z0);
-                        const glm::vec2 b = at(x1, z1);
-                        canvas.Line(a.x, a.y, b.x, b.y, kGreen);
-                    };
-                    if (!open(x - 1, z))
-                    {
-                        wall(cx, cz, cx, cz1);
+                        continue;
                     }
-                    if (!open(x + 1, z))
+                    // Its treads
+                    const bool alongX = cellOf(x + 1, z) == FacilityLayout::Cell::Stair || cellOf(x - 1, z) == FacilityLayout::Cell::Stair;
+                    for (int tread = 1; tread < 5; ++tread)
                     {
-                        wall(cx1, cz, cx1, cz1);
-                    }
-                    if (!open(x, z - 1))
-                    {
-                        wall(cx, cz, cx1, cz);
-                    }
-                    if (!open(x, z + 1))
-                    {
-                        wall(cx, cz1, cx1, cz1);
+                        const float t = static_cast<float>(tread) / 5.0f;
+                        if (alongX)
+                        {
+                            const float tx = glm::mix(cellX(x), cellX(x + 1), t);
+                            wall(tx, cellZ(z) + 0.4f, tx, cellZ(z + 1) - 0.4f, 1.5f, face.dim);
+                        }
+                        else
+                        {
+                            const float tz = glm::mix(cellZ(z), cellZ(z + 1), t);
+                            wall(cellX(x) + 0.4f, tz, cellX(x + 1) - 0.4f, tz, 1.5f, face.dim);
+                        }
                     }
                 }
             }
+            // A wall wherever the next cell along is not open, or is another room's
+            for (int z = 0; z < building.depth; ++z)
+            {
+                for (int x = 0; x < building.width; ++x)
+                {
+                    if (!open(x, z))
+                    {
+                        continue;
+                    }
+                    const int room = building.RoomAt(floor, x, z);
+                    const auto shut = [&](int nx, int nz) { return !open(nx, nz) || building.RoomAt(floor, nx, nz) != room; };
+                    if (!open(x - 1, z))
+                    {
+                        wall(cellX(x), cellZ(z), cellX(x), cellZ(z + 1), 3.0f, face.ink);
+                    }
+                    if (!open(x, z - 1))
+                    {
+                        wall(cellX(x), cellZ(z), cellX(x + 1), cellZ(z), 3.0f, face.ink);
+                    }
+                    if (shut(x + 1, z))
+                    {
+                        wall(cellX(x + 1), cellZ(z), cellX(x + 1), cellZ(z + 1), 3.0f, face.ink);
+                    }
+                    if (shut(x, z + 1))
+                    {
+                        wall(cellX(x), cellZ(z + 1), cellX(x + 1), cellZ(z + 1), 3.0f, face.ink);
+                    }
+                }
+            }
+            // The doorways through them, and the ways out
+            const auto doorway = [&](const glm::ivec2& cell, int way, Rgb colour)
+            {
+                const glm::vec2 mid = way == 0 ? glm::vec2(cellX(cell.x + 1), cellZ(cell.y) + FacilityLayout::kCell * 0.5f)
+                                               : glm::vec2(cellX(cell.x) + FacilityLayout::kCell * 0.5f, cellZ(cell.y + 1));
+                const glm::vec2 half = way == 0 ? glm::vec2(0.0f, 0.62f) : glm::vec2(0.62f, 0.0f);
+                wall(mid.x - half.x, mid.y - half.y, mid.x + half.x, mid.y + half.y, 5.0f, colour);
+            };
+            for (const FacilityLayout::Door& door : building.doors)
+            {
+                if (door.floor == floor)
+                {
+                    doorway(door.cell, door.side, door.locked ? face.lit : kRoom);
+                }
+            }
+            for (const FacilityLayout::Exit& exit : building.exits)
+            {
+                if (floor == building.ground)
+                {
+                    const glm::ivec2 cell = exit.side == 0 ? exit.cell - glm::ivec2(1, 0) : exit.side == 2 ? exit.cell - glm::ivec2(0, 1) : exit.cell;
+                    doorway(cell, exit.side < 2 ? 0 : 1, {120, 232, 150});
+                }
+            }
+            // Its rooms' numbers, as on their doors
+            for (size_t r = 0; r < building.rooms.size(); ++r)
+            {
+                const FacilityLayout::Room& room = building.rooms[r];
+                const glm::vec2 p = at((cellX(room.min.x) + cellX(room.max.x + 1)) * 0.5f, (cellZ(room.min.y) + cellZ(room.max.y + 1)) * 0.5f);
+                if (room.floor == floor && shown(p, 20.0f) && glm::distance(p, centre) > 24.0f)
+                {
+                    Middled(canvas, p.x, static_cast<int>(p.y) - 7, FacilityMap::RoomNumber(building, static_cast<int>(r)), static_cast<int>(r) == mine ? kWhite : face.dim, 2);
+                }
+            }
         }
-        // The way home
+        // The way home, along the edge while it is off the plan
         if (m_facility.Shuttle().Built())
         {
             const glm::vec3 parked = m_facility.Shuttle().Home().position;
-            const glm::vec2 p = at(parked.x, parked.z);
-            canvas.Fill(p.x - 3.0f, p.y - 3.0f, p.x + 3.0f, p.y + 3.0f, kAmber);
+            glm::vec2 p = at(parked.x, parked.z);
+            const glm::vec2 lo{22.0f, 66.0f};
+            const glm::vec2 hi{static_cast<float>(kScreenWide) - 22.0f, static_cast<float>(high) - 22.0f};
+            if (p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y)
+            {
+                const glm::vec2 to = p - centre;
+                const float shareX = to.x > 0.0f ? (hi.x - centre.x) / to.x : to.x < 0.0f ? (lo.x - centre.x) / to.x : 1.0e6f;
+                const float shareY = to.y > 0.0f ? (hi.y - centre.y) / to.y : to.y < 0.0f ? (lo.y - centre.y) / to.y : 1.0e6f;
+                p = centre + to * std::min(shareX, shareY);
+                const glm::vec2 d = glm::normalize(to);
+                const glm::vec2 n{-d.y, d.x};
+                canvas.FillQuad(p + d * 12.0f, p - d * 8.0f + n * 10.0f, p - d * 8.0f, p - d * 8.0f - n * 10.0f, face.lit);
+            }
+            else
+            {
+                canvas.FillQuad(p + glm::vec2(0.0f, -11.0f), p + glm::vec2(11.0f, 0.0f), p + glm::vec2(0.0f, 11.0f), p + glm::vec2(-11.0f, 0.0f), face.lit);
+                canvas.Ring(p, 16.0f, 2.0f, face.lit);
+            }
         }
-        const glm::vec3 pad = site.ShuttleBase();
-        const glm::vec2 p = at(pad.x, pad.z);
-        canvas.Arc(p.x, p.y, 7.0f * scale, 0.0f, glm::two_pi<float>(), kDim);
-        std::snprintf(label, sizeof(label), "MAP %s", m_missionPlan.mapGiven ? "" : "LOCAL");
-        header(label);
     }
-    // Everybody else, and you, pointing the way you face
+    // Everybody else
+    const auto crew = [&](const glm::vec3& where)
+    {
+        if (glm::distance(where, here) > 0.3f)
+        {
+            const glm::vec2 p = at(where.x, where.z);
+            canvas.Disc(p, 8.0f, face.glass);
+            canvas.Disc(p, 5.5f, kCrew);
+        }
+    };
     for (const RemotePlayerView& other : RemotePlayers())
     {
-        if (other.alive && glm::distance(other.position, here) > 0.3f)
+        if (other.alive)
         {
-            const glm::vec2 p = at(other.position.x, other.position.z);
-            canvas.Dot(p.x, p.y, 3.0f, {200, 200, 120});
+            crew(other.position);
         }
     }
-    if (m_player.State().alive && glm::distance(m_player.State().position, here) > 0.3f)
+    if (m_player.State().alive)
     {
-        const glm::vec2 p = at(m_player.State().position.x, m_player.State().position.z);
-        canvas.Dot(p.x, p.y, 3.0f, {200, 200, 120});
+        crew(m_player.State().position);
     }
-    // You, always pointing up the screen
-    const glm::vec2 you = centre;
-    const glm::vec2 up{0.0f, -1.0f};
-    const glm::vec2 right{1.0f, 0.0f};
-    const glm::vec2 tip = you + up * 9.0f;
-    const glm::vec2 left = you - up * 5.0f - right * 5.0f;
-    const glm::vec2 rightCorner = you - up * 5.0f + right * 5.0f;
-    canvas.Line(tip.x, tip.y, left.x, left.y, {235, 245, 235}, 2);
-    canvas.Line(tip.x, tip.y, rightCorner.x, rightCorner.y, {235, 245, 235}, 2);
-    canvas.Line(left.x, left.y, rightCorner.x, rightCorner.y, {235, 245, 235}, 2);
-    // North, round the edge where it is, and how far across
+    // You, and the way you look
+    constexpr int kLook = 74;
+    for (int y = static_cast<int>(centre.y) - kLook; y < static_cast<int>(centre.y); ++y)
     {
-        const glm::vec2 north{-std::sin(yaw), -std::cos(yaw)};
-        const glm::vec2 mark = glm::vec2(middle, middle) + north * (middle - 22.0f);
-        canvas.Text(static_cast<int>(mark.x) - 5, static_cast<int>(mark.y) - 7, "N", kGreen);
+        for (int x = static_cast<int>(centre.x) - kLook; x <= static_cast<int>(centre.x) + kLook; ++x)
+        {
+            const glm::vec2 off{static_cast<float>(x) + 0.5f - centre.x, centre.y - static_cast<float>(y) - 0.5f};
+            const float away = glm::length(off) / static_cast<float>(kLook);
+            if (away < 1.0f && std::abs(off.x) < off.y * 0.7f)
+            {
+                canvas.Mix(x, y, kWhite, 0.2f * (1.0f - away));
+            }
+        }
     }
-    std::snprintf(label, sizeof(label), "%dM", static_cast<int>(across));
-    canvas.Text(kScreenSize - 12 - canvas.TextWidth(label), kScreenSize - 24, label, kDim);
+    canvas.Disc(centre, 15.0f, face.glass, 0.7f);
+    const glm::vec2 tip = centre + glm::vec2(0.0f, -13.0f);
+    const glm::vec2 notch = centre + glm::vec2(0.0f, 5.0f);
+    canvas.FillQuad(tip, centre + glm::vec2(9.0f, 10.0f), notch, notch, kWhite);
+    canvas.FillQuad(tip, notch, notch, centre + glm::vec2(-9.0f, 10.0f), kWhite);
+    Header(canvas, face, title);
+    // North, at the top right, and ten metres along the foot
+    const glm::vec2 hub{static_cast<float>(kScreenWide) - 30.0f, 74.0f};
+    const glm::vec2 north{-std::sin(yaw), -std::cos(yaw)};
+    const glm::vec2 over{-north.y, north.x};
+    canvas.Disc(hub, 21.0f, face.glass, 0.85f);
+    canvas.Ring(hub, 20.0f, 1.5f, face.dim);
+    canvas.FillQuad(hub + north * 16.0f, hub + over * 6.0f, hub, hub - over * 6.0f, face.ink);
+    canvas.FillQuad(hub - north * 16.0f, hub + over * 6.0f, hub, hub - over * 6.0f, face.dim);
+    const float foot = static_cast<float>(high) - 18.0f;
+    const float ten = 16.0f + 10.0f * scale;
+    canvas.Stroke({16.0f, foot}, {ten, foot}, 2.0f, face.ink);
+    canvas.Stroke({16.0f, foot - 6.0f}, {16.0f, foot}, 2.0f, face.ink);
+    canvas.Stroke({ten, foot - 6.0f}, {ten, foot}, 2.0f, face.ink);
+    canvas.Text(22, static_cast<int>(foot) - 20, "10 M", face.ink, 2);
     canvas.Lines();
-    canvas.PaintCase(kCase);
     out = std::move(canvas.image);
 }
 
-void PredationGame::DrawTrackerScreen(ImageData& out, const glm::vec3& here, float yaw, float flash, bool wide) const
+void PredationGame::DrawTrackerScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash, bool wide) const
 {
-    // A fan, opening forward from the bottom, rings across it
-    ScreenCanvas canvas(kScreenSize, kScreenSize);
-    canvas.Clear(kGlass);
-    const float cx = kScreenSize * 0.5f;
-    const float cy = kScreenSize - 26.0f;
-    const float reach = kScreenSize - 60.0f;
-    const float half = glm::radians(45.0f);
-    canvas.Line(cx, cy, cx + std::sin(-half) * reach, cy - std::cos(-half) * reach, kGreen, 2);
-    canvas.Line(cx, cy, cx + std::sin(half) * reach, cy - std::cos(half) * reach, kGreen, 2);
-    canvas.Arc(cx, cy, reach, -half, half, kGreen);
-    canvas.Arc(cx, cy, reach - 1.0f, -half, half, kGreen);
-    for (const float ring : {0.33f, 0.66f})
+    const Face& face = kRadarFace;
+    ScreenCanvas canvas(kScreenWide, high);
+    canvas.Clear(face.glass);
+    const Fan fan(canvas);
+    const float middle = kScreenWide * 0.5f;
+    // Its rings crowd together further out
+    const auto shareOf = [](float metres) { return std::clamp(std::log(1.0f + metres) / std::log(151.0f), 0.1f, 1.0f); };
+    fan.Draw(canvas, face, {{shareOf(10.0f), "10"}, {shareOf(40.0f), "40"}, {1.0f, "150"}});
+    const auto bearingTo = [&](const glm::vec3& place, float& metres)
     {
-        canvas.Arc(cx, cy, reach * ring, -half, half, kDim);
-    }
-    canvas.Line(cx, cy, cx, cy - reach, kFaint);
-    canvas.Text(12, 10, "OBJ", kGreen);
-    glm::vec3 target;
-    char label[32];
+        const glm::vec2 to{place.x - here.x, place.z - here.z};
+        metres = glm::length(to);
+        return std::remainder(std::atan2(to.x, -to.y) - yaw, glm::two_pi<float>());
+    };
+    glm::vec3 target{0.0f};
     std::string where;
-    // The wide one
+    const bool found = ObjectiveTargetFrom(here, target, &where);
+    // The wide one shows the rest too
     if (wide)
     {
-        glm::vec3 next{0.0f};
-        const bool any = ObjectiveTargetFrom(here, next);
         for (const glm::vec3& place : ObjectivePlaces())
         {
-            const glm::vec2 to{place.x - here.x, place.z - here.z};
-            const float distance = glm::length(to);
-            if (any && glm::distance(place, next) < 1.0f)
+            float metres = 0.0f;
+            const float bearing = bearingTo(place, metres);
+            if (std::abs(bearing) <= kFanHalf && !(found && glm::distance(place, target) < 1.0f))
             {
-                continue;
-            }
-            const float relative = std::remainder(std::atan2(to.x, -to.y) - yaw, glm::two_pi<float>());
-            if (std::abs(relative) <= half)
-            {
-                const float fraction = std::clamp(std::log(1.0f + distance) / std::log(1.0f + 150.0f), 0.1f, 1.0f);
-                canvas.Dot(cx + std::sin(relative) * reach * fraction, cy - std::cos(relative) * reach * fraction, 4.5f, {110, 200, 140});
+                const glm::vec2 p = fan.At(bearing, shareOf(metres));
+                canvas.Ring(p, 8.0f, 2.5f, face.ink);
+                canvas.Disc(p, 3.0f, face.ink);
             }
         }
     }
-    if (ObjectiveTargetFrom(here, target, &where))
+    if (found)
     {
-        const glm::vec2 to{target.x - here.x, target.z - here.z};
-        const float distance = glm::length(to);
-        const float relative = std::remainder(std::atan2(to.x, -to.y) - yaw, glm::two_pi<float>());
-        const float fraction = std::clamp(std::log(1.0f + distance) / std::log(1.0f + 150.0f), 0.1f, 1.0f);
-        if (std::abs(relative) <= half)
+        float metres = 0.0f;
+        const float bearing = bearingTo(target, metres);
+        if (std::abs(bearing) <= kFanHalf)
         {
-            const float radius = 5.0f + 5.0f * flash;
-            canvas.Dot(cx + std::sin(relative) * reach * fraction, cy - std::cos(relative) * reach * fraction, radius,
-                       {static_cast<uint8_t>(150 + 90 * flash), 255, static_cast<uint8_t>(180 + 60 * flash)});
+            const glm::vec2 p = fan.At(bearing, shareOf(metres));
+            canvas.Stroke(fan.At(bearing, 0.06f), p, 2.0f, face.lit, 0.25f + 0.3f * flash);
+            canvas.Ring(p, 12.0f + 16.0f * (1.0f - flash), 2.0f, face.lit, flash);
+            Glow(canvas, p, 8.0f, face.lit, 0.55f + 0.45f * flash);
         }
         else
         {
-            // Off the fan
-            const float side = relative > 0.0f ? half : -half;
-            const float x = cx + std::sin(side) * reach * 0.7f;
-            const float y = cy - std::cos(side) * reach * 0.7f;
-            const float dir = relative > 0.0f ? 1.0f : -1.0f;
-            canvas.Line(x, y, x + dir * 14.0f, y, kAmber, 3);
-            canvas.Line(x + dir * 14.0f, y, x + dir * 7.0f, y - 7.0f, kAmber, 3);
-            canvas.Line(x + dir * 14.0f, y, x + dir * 7.0f, y + 7.0f, kAmber, 3);
+            // Off the fan: which way to turn
+            const float way = bearing > 0.0f ? 1.0f : -1.0f;
+            for (int mark = 0; mark < 3; ++mark)
+            {
+                const glm::vec2 tip{middle + way * (124.0f + 20.0f * static_cast<float>(mark)), fan.apex.y - 40.0f};
+                const float lit = std::clamp(0.3f + flash * (1.2f - 0.3f * static_cast<float>(mark)), 0.0f, 1.0f);
+                canvas.Stroke(tip - glm::vec2(way * 13.0f, 15.0f), tip, 5.0f, face.lit, lit);
+                canvas.Stroke(tip - glm::vec2(way * 13.0f, -15.0f), tip, 5.0f, face.lit, lit);
+            }
         }
-        // Pointed at a building
-        std::snprintf(label, sizeof(label), "%dM", static_cast<int>(distance));
-        if (!where.empty())
+        char number[16];
+        std::snprintf(number, sizeof(number), "%d", static_cast<int>(std::lround(metres)));
+        const int from = static_cast<int>(middle) - (canvas.TextWidth(number, 9) + 34) / 2;
+        canvas.Text(from, 62, number, face.ink, 9);
+        canvas.Text(from + canvas.TextWidth(number, 9) + 14, 97, "M", face.dim, 4);
+        // On another floor
+        const float rise = target.y - here.y;
+        if (std::abs(rise) > 2.4f)
         {
-            std::snprintf(label, sizeof(label), "%s %dM", where.c_str(), static_cast<int>(distance));
+            const float way = rise > 0.0f ? -1.0f : 1.0f;
+            const glm::vec2 tip{static_cast<float>(from) - 34.0f, 93.0f + way * 16.0f};
+            canvas.FillQuad(tip, tip + glm::vec2(17.0f, -way * 30.0f), tip + glm::vec2(0.0f, -way * 30.0f), tip + glm::vec2(-17.0f, -way * 30.0f), face.lit);
         }
     }
     else
     {
-        std::snprintf(label, sizeof(label), "%s", where.empty() ? "NO SIGNAL" : where.c_str());
+        const std::string text = where.empty() ? "NO SIGNAL" : where;
+        Middled(canvas, middle, 80, text, face.lit, FitScale(canvas, text, 4, kScreenWide - 32));
     }
-    canvas.Text(static_cast<int>(cx) - canvas.TextWidth(label) / 2, 10, label, kAmber);
+    Header(canvas, face, found && !where.empty() ? where : std::string("OBJECTIVE"));
     canvas.Lines();
-    canvas.PaintCase(kCase);
     out = std::move(canvas.image);
 }
 
@@ -639,121 +853,141 @@ float PredationGame::SignalStrength(const glm::vec3& here, float yaw, float& see
     return strength;
 }
 
-void PredationGame::DrawMotionScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const
+void PredationGame::DrawMotionScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const
 {
-    ScreenCanvas canvas(kScreenSize, kScreenSize);
-    canvas.Clear(kGlass);
-    const float cx = kScreenSize * 0.5f;
-    const float cy = kScreenSize - 26.0f;
-    const float reach = kScreenSize - 60.0f;
-    const float half = glm::radians(45.0f);
-    constexpr float kMetres = 25.0f;
-    canvas.Line(cx, cy, cx + std::sin(-half) * reach, cy - std::cos(-half) * reach, kGreen, 2);
-    canvas.Line(cx, cy, cx + std::sin(half) * reach, cy - std::cos(half) * reach, kGreen, 2);
-    canvas.Arc(cx, cy, reach, -half, half, kGreen);
-    for (const float ring : {0.33f, 0.66f})
+    const Face& face = kRadarFace;
+    ScreenCanvas canvas(kScreenWide, high);
+    canvas.Clear(face.glass);
+    const Fan fan(canvas);
+    fan.Draw(canvas, face, {{8.0f / kMotionMetres, "8"}, {16.0f / kMotionMetres, "16"}, {1.0f, "25"}});
+    // The pulse going out, a glow left behind it
+    const float pulse = 1.0f - flash;
+    for (int trail = 0; flash > 0.0f && trail < 7; ++trail)
     {
-        canvas.Arc(cx, cy, reach * ring, -half, half, kDim);
-    }
-    canvas.Text(12, 10, "MOTION", kGreen);
-    // The pulse going out
-    if (flash > 0.0f)
-    {
-        canvas.Arc(cx, cy, reach * std::clamp(1.0f - flash, 0.02f, 1.0f), -half, half, kGreen);
+        const float share = pulse - static_cast<float>(trail) * 0.022f;
+        if (share > 0.05f)
+        {
+            canvas.Ring(fan.apex, fan.reach * share, trail == 0 ? 3.5f : 5.0f, face.ink, trail == 0 ? 0.9f : 0.22f * (1.0f - static_cast<float>(trail) / 7.0f), -kFanHalf, kFanHalf);
+        }
     }
     int seen = 0;
+    float nearest = kMotionMetres;
     const auto blip = [&](const glm::vec3& at, float size)
     {
         const glm::vec2 to{at.x - here.x, at.z - here.z};
         const float distance = glm::length(to);
-        if (distance > kMetres || distance < 0.5f)
-        {
-            return;
-        }
         const float bearing = std::remainder(std::atan2(to.x, -to.y) - yaw, glm::two_pi<float>());
-        if (std::abs(bearing) > half)
+        if (distance > kMotionMetres || distance < 0.5f || std::abs(bearing) > kFanHalf)
         {
             return;
         }
-        const float r = distance / kMetres * reach;
-        const float x = cx + std::sin(bearing) * r;
-        const float y = cy - std::cos(bearing) * r;
-        const float lit = 0.25f + 0.75f * flash;
-        canvas.Dot(x, y, size * (0.7f + 0.3f * flash), lit > 0.6f ? kGreen : kDim);
+        // Lit as the pulse goes by it, then fading
+        const float share = distance / kMotionMetres;
+        const float since = pulse >= share ? pulse - share : 1.0f + pulse - share;
+        Glow(canvas, fan.At(bearing, share), size, face.lit, std::clamp(1.0f - since * 0.8f, 0.25f, 1.0f));
+        nearest = std::min(nearest, distance);
         ++seen;
     };
     for (const std::unique_ptr<Creature>& creature : m_creatures)
     {
         if (creature->Alive() && creature->Speed() > 0.4f)
         {
-            blip(creature->Position(), 7.0f);
+            blip(creature->Position(), 9.0f);
         }
     }
     if (m_giant != nullptr && !m_giant->Dead())
     {
-        blip(m_giant->Position(), 12.0f);
+        blip(m_giant->Position(), 17.0f);
     }
     for (const RemotePlayerView& remote : RemotePlayers())
     {
         if (remote.alive && glm::length(glm::vec2(remote.velocity.x, remote.velocity.z)) > 0.6f)
         {
-            blip(remote.position, 5.0f);
+            blip(remote.position, 7.0f);
         }
     }
-    char line[32];
-    std::snprintf(line, sizeof(line), seen > 0 ? "%d MOVING" : "STILL", seen);
-    canvas.Text(12, kScreenSize - 18, line, seen > 0 ? kGreen : kDim);
-    out = std::move(canvas.image);
-}
-
-void PredationGame::DrawFinderScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const
-{
-    ScreenCanvas canvas(kScreenSize, kScreenSize);
-    canvas.Clear(kGlass);
-    const float cx = kScreenSize * 0.5f;
-    const float cy = kScreenSize * 0.46f;
-    const float radius = kScreenSize * 0.34f;
-    canvas.Arc(cx, cy, radius, -glm::pi<float>(), glm::pi<float>(), kGreen);
-    canvas.Arc(cx, cy, radius - 1.0f, -glm::pi<float>(), glm::pi<float>(), kGreen);
-    for (int tick = 0; tick < 12; ++tick)
+    if (seen > 0)
     {
-        const float a = static_cast<float>(tick) * glm::two_pi<float>() / 12.0f;
-        const float inner = tick == 0 ? radius - 18.0f : radius - 9.0f;
-        canvas.Line(cx + std::sin(a) * inner, cy - std::cos(a) * inner, cx + std::sin(a) * radius, cy - std::cos(a) * radius, tick == 0 ? kGreen : kDim, tick == 0 ? 3 : 1);
-    }
-    canvas.Text(12, 10, "DF", kGreen);
-    float seems = 0.0f;
-    const float strength = SignalStrength(here, yaw, seems);
-    if (strength > 0.0f)
-    {
-        const float reach = radius - 14.0f;
-        const Rgb needle{static_cast<uint8_t>(200 + 50 * flash), static_cast<uint8_t>(150 + 60 * flash), 70};
-        canvas.Line(cx, cy, cx + std::sin(seems) * reach, cy - std::cos(seems) * reach, needle, 4);
-        canvas.Dot(cx, cy, 6.0f, needle);
+        char number[16];
+        std::snprintf(number, sizeof(number), "%d", static_cast<int>(std::lround(nearest)));
+        const int from = kScreenWide / 2 - (canvas.TextWidth(number, 9) + 34) / 2;
+        canvas.Text(from, 62, number, face.lit, 9);
+        canvas.Text(from + canvas.TextWidth(number, 9) + 14, 97, "M", face.dim, 4);
     }
     else
     {
-        const char* none = "NO SIGNAL";
-        canvas.Text(static_cast<int>(cx) - canvas.TextWidth(none) / 2, static_cast<int>(cy) - 6, none, kAmber);
+        Middled(canvas, kScreenWide * 0.5f, 78, "STILL", face.dim, 5);
     }
-    // Its strength
-    const int bars = static_cast<int>(std::round(strength * 10.0f));
-    for (int b = 0; b < 10; ++b)
-    {
-        const float x = 30.0f + static_cast<float>(b) * 20.0f;
-        const float h = 6.0f + static_cast<float>(b) * 2.2f;
-        const float base = kScreenSize - 22.0f;
-        if (b < bars)
-        {
-            canvas.Fill(x, base - h, x + 14.0f, base, b < 7 ? kGreen : kAmber);
-        }
-        else
-        {
-            canvas.Box(x, base - h, x + 14.0f, base, kFaint);
-        }
-    }
+    Header(canvas, face, seen > 1 ? std::to_string(seen) + " MOVING" : std::string("MOTION"));
     canvas.Lines();
-    canvas.PaintCase(kCase);
+    out = std::move(canvas.image);
+}
+
+void PredationGame::DrawFinderScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const
+{
+    const Face& face = kFinderFace;
+    ScreenCanvas canvas(kScreenWide, high);
+    canvas.Clear(face.glass);
+    const glm::vec2 hub{static_cast<float>(kScreenWide) * 0.5f, 216.0f};
+    constexpr float kRadius = 148.0f;
+    float seems = 0.0f;
+    const float strength = SignalStrength(here, yaw, seems);
+    // How far either way it could be
+    if (strength > 0.0f)
+    {
+        const float spread = glm::radians(glm::mix(60.0f, 4.0f, strength * strength));
+        for (int y = static_cast<int>(hub.y - kRadius); y <= static_cast<int>(hub.y + kRadius); ++y)
+        {
+            for (int x = static_cast<int>(hub.x - kRadius); x <= static_cast<int>(hub.x + kRadius); ++x)
+            {
+                const glm::vec2 off{static_cast<float>(x) + 0.5f - hub.x, static_cast<float>(y) + 0.5f - hub.y};
+                const float away = glm::length(off);
+                const float bearing = std::abs(std::remainder(std::atan2(off.x, -off.y) - seems, glm::two_pi<float>()));
+                if (away < kRadius - 4.0f && bearing < spread)
+                {
+                    canvas.Mix(x, y, face.ink, 0.22f * (away / kRadius) * (1.0f - bearing / spread));
+                }
+            }
+        }
+    }
+    canvas.Ring(hub, kRadius, 3.0f, face.ink);
+    canvas.Ring(hub, kRadius * 0.5f, 1.2f, face.dim);
+    for (int tick = 0; tick < 36; ++tick)
+    {
+        const bool large = tick % 9 == 0;
+        const float angle = glm::radians(static_cast<float>(tick) * 10.0f);
+        const glm::vec2 way{std::sin(angle), -std::cos(angle)};
+        canvas.Stroke(hub + way * (kRadius - (large ? 20.0f : tick % 3 == 0 ? 13.0f : 7.0f)), hub + way * (kRadius - 3.0f), large ? 4.0f : 1.5f, large ? face.ink : face.dim);
+    }
+    if (strength > 0.0f)
+    {
+        const glm::vec2 way{std::sin(seems), -std::cos(seems)};
+        const glm::vec2 over{-way.y, way.x};
+        const glm::vec2 tip = hub + way * (kRadius - 24.0f);
+        canvas.Stroke(hub - way * 34.0f, tip, 11.0f, face.ink, 0.18f + 0.22f * flash);
+        canvas.FillQuad(tip, hub + over * 7.0f, hub - way * 34.0f, hub - over * 7.0f, flash > 0.4f ? face.lit : face.ink);
+        canvas.Disc(hub, 11.0f, face.glass);
+        canvas.Ring(hub, 11.0f, 3.0f, face.ink);
+    }
+    else
+    {
+        canvas.Fill(hub.x - 90.0f, hub.y - 20.0f, hub.x + 90.0f, hub.y + 20.0f, face.glass);
+        Middled(canvas, hub.x, static_cast<int>(hub.y) - 10, "NO SIGNAL", face.dim, 3);
+    }
+    // Its strength, along the foot
+    const float foot = static_cast<float>(high) - 22.0f;
+    const float room = foot - (hub.y + kRadius) - 20.0f;
+    constexpr int kBars = 14;
+    const float each = (static_cast<float>(kScreenWide) - 48.0f) / static_cast<float>(kBars);
+    for (int b = 0; b < kBars; ++b)
+    {
+        const float x = 24.0f + static_cast<float>(b) * each;
+        const float tall = room * (0.25f + 0.75f * static_cast<float>(b + 1) / static_cast<float>(kBars));
+        const bool on = static_cast<float>(b) + 0.5f < strength * static_cast<float>(kBars);
+        canvas.Fill(x, foot - tall, x + each - 6.0f, foot, !on ? face.faint : b >= 10 ? face.lit : face.ink);
+    }
+    Header(canvas, face, "DIRECTION FINDER");
+    canvas.Lines();
     out = std::move(canvas.image);
 }
 
@@ -801,9 +1035,11 @@ void PredationGame::UpdateDevices(float dt)
     for (const Holder& holder : holders)
     {
         DeviceScreen& screen = m_deviceScreens[holder.id];
-        if (!screen.texture.IsValid() || screen.texture.index == 0)
+        const int high = ScreenHigh(*holder.item);
+        TextureHandle& glass = screen.textures[holder.item->device];
+        if (!glass.IsValid() || glass.index == 0)
         {
-            screen.texture = textures.CreateDynamic(kScreenSize, kScreenSize, "device_screen_" + std::to_string(holder.id));
+            glass = textures.CreateDynamic(kScreenWide, high, "device_screen_" + holder.item->device + "_" + std::to_string(holder.id));
         }
         const bool tracker = holder.item->device == "tracker";
         const bool finder = holder.item->device == "finder";
@@ -859,28 +1095,28 @@ void PredationGame::UpdateDevices(float dt)
             ImageData picture;
             if (tracker)
             {
-                DrawTrackerScreen(picture, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f),
+                DrawTrackerScreen(picture, high, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f),
                                   holder.item->key == "wide_tracker");
             }
             else if (finder)
             {
-                DrawFinderScreen(picture, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f));
+                DrawFinderScreen(picture, high, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f));
             }
             else if (motion)
             {
-                DrawMotionScreen(picture, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 1.1f, 0.0f, 1.0f));
+                DrawMotionScreen(picture, high, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 1.1f, 0.0f, 1.0f));
             }
             else
             {
-                DrawMapScreen(picture, holder.at, holder.yaw);
+                DrawMapScreen(picture, high, holder.at, holder.yaw);
             }
-            textures.Update(screen.texture, picture);
+            textures.Update(glass, picture);
         }
         // On the device in the hand
         if (MeshRenderer* renderer = holder.body->HeldItemRenderer(m_scene))
         {
             renderer->material.baseColor = glm::vec3(1.0f);
-            renderer->material.baseColorTexture = screen.texture;
+            renderer->material.baseColorTexture = glass;
             renderer->material.emissive = glm::vec3(2.4f);
             renderer->material.emissiveTextured = true;
         }

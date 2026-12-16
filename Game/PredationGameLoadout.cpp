@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
+#include <cmath>
 #include <string>
 
 namespace pred
@@ -96,11 +97,15 @@ void PredationGame::DrawLoadoutFront()
     for (const ItemId id : issued)
     {
         const ItemDefinition* item = m_items.Get(id);
+        if (m_campaignOpen && (counts.count(item->key) == 0 || counts[item->key] <= 0))
+        {
+            continue;
+        }
         const int column = row % 2;
         const int line = row / 2;
         const float x = 14.0f + static_cast<float>(column) * 247.0f;
         const float y = 62.0f + static_cast<float>(line) * 34.0f;
-        if (y + 30.0f > static_cast<float>(kHigh - 44))
+        if (y + 30.0f > static_cast<float>(kHigh - 6))
         {
             break;
         }
@@ -136,9 +141,6 @@ void PredationGame::DrawLoadoutFront()
         }
         ++row;
     }
-    const char* footer = "PRESS F TO CHOOSE YOUR KIT";
-    canvas.Fill(0.0f, static_cast<float>(kHigh - 40), static_cast<float>(kWide), static_cast<float>(kHigh), {30, 18, 6});
-    canvas.Text((kWide - canvas.TextWidth(footer, 3)) / 2, kHigh - 31, footer, kAmber, 3);
     canvas.Box(1.0f, 1.0f, static_cast<float>(kWide - 2), static_cast<float>(kHigh - 2), kFaint);
     canvas.Lines();
     m_app->GetTextures().Update(m_loadoutTexture, canvas.image);
@@ -221,6 +223,10 @@ void PredationGame::OpenLoadout()
                          { return std::find(order.begin(), order.end(), a.item) < std::find(order.begin(), order.end(), b.item); });
     }
     m_loadoutOpen = true;
+    m_loadoutScroll = 0.0f;
+    m_loadoutScrolled = 0.0f;
+    m_loadoutShown = -1;
+    m_loadoutGlow.clear();
     m_inventoryOpen = false;
     m_wantMouseCaptured = false;
     UpdateMouseCapture();
@@ -411,11 +417,9 @@ void PredationGame::DrawLoadoutPanel()
         return;
     }
 
-    // Made over to match the inventory
     const int slots = m_inventory.SlotCount();
     const int kept = Loadouts::KeptSlots(m_items, m_inventory);
     const int room = slots - kept;
-    const int used = Loadouts::SlotsFor(m_items, m_loadoutChoice);
     // In a campaign, the ship's armoury
     std::map<std::string, int> stock;
     if (m_campaignOpen)
@@ -423,30 +427,44 @@ void PredationGame::DrawLoadoutPanel()
         stock = Stock();
         Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
     }
-    const auto mostOf = [&](const ItemDefinition& item)
-    {
-        return m_campaignOpen ? std::max(stock[item.key], 0) : item.loadoutMax;
-    };
+    const auto mostOf = [&](const ItemDefinition& item) { return m_campaignOpen ? std::max(stock[item.key], 0) : item.loadoutMax; };
+    const auto usedNow = [&] { return Loadouts::SlotsFor(m_items, m_loadoutChoice); };
     const auto canAdd = [&](const LoadoutPick& pick, const ItemDefinition& item)
     {
         // More only while it fits
         const bool needsSlot = pick.count % std::max(item.maxStack, 1) == 0;
-        return pick.count < mostOf(item) && !(needsSlot && used >= room);
+        return pick.count < mostOf(item) && !(needsSlot && usedNow() >= room);
     };
+    // Only what there is to take
+    std::vector<int> cards;
+    for (int i = 0; i < static_cast<int>(m_loadoutChoice.size()); ++i)
+    {
+        const ItemDefinition* item = m_items.Get(m_loadoutChoice[static_cast<size_t>(i)].item);
+        if (item != nullptr && mostOf(*item) > 0)
+        {
+            cards.push_back(i);
+        }
+    }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    constexpr int kColumns = 3;
-    constexpr float kCardW = 168.0f;
-    constexpr float kCardH = 150.0f;
-    constexpr float kGap = 12.0f;
-    constexpr float kPad = 22.0f;
-    constexpr float kDetailWide = 320.0f;
-    const int cards = static_cast<int>(m_loadoutChoice.size());
-    const int rows = std::max((cards + kColumns - 1) / kColumns, 1);
+    const ImGuiIO& io = ImGui::GetIO();
+    const float dt = std::min(io.DeltaTime, 0.05f);
+    const float s = std::clamp(std::min(viewport->Size.y / 720.0f, viewport->Size.x / 1180.0f), 0.85f, 2.0f);
+    constexpr int kColumns = 4;
+    const float kCardW = 148.0f * s;
+    const float kCardH = 140.0f * s;
+    const float kGap = 10.0f * s;
+    const float kPad = 22.0f * s;
+    const float kBar = 16.0f * s; // the scroll bar's strip
+    const float kDetailWide = 330.0f * s;
+    const float kHead = 54.0f * s;
+    const float kFoot = 176.0f * s;
+    const int rows = std::max((static_cast<int>(cards.size()) + kColumns - 1) / kColumns, 1);
     const float gridWide = kColumns * kCardW + (kColumns - 1) * kGap;
-    const float gridHigh = static_cast<float>(rows) * kCardH + static_cast<float>(rows - 1) * kGap;
-    const float wide = kPad * 3.0f + gridWide + kDetailWide;
-    const float high = std::min(80.0f + gridHigh + 150.0f, viewport->Size.y - 40.0f);
+    const float contentHigh = static_cast<float>(rows) * (kCardH + kGap) - kGap;
+    const float gridHigh = std::min(std::clamp(contentHigh, 440.0f * s, 2.0f * kCardH + 2.0f * kGap + kCardH), viewport->Size.y - 40.0f * s - kHead - kFoot - 40.0f * s);
+    const float wide = kPad * 3.0f + gridWide + kBar + kDetailWide;
+    const float high = kHead + 20.0f * s + gridHigh + kFoot;
     const ImVec2 at{viewport->Pos.x + (viewport->Size.x - wide) * 0.5f, viewport->Pos.y + (viewport->Size.y - high) * 0.5f};
     const ImVec2 end{at.x + wide, at.y + high};
 
@@ -463,6 +481,7 @@ void PredationGame::DrawLoadoutPanel()
         ImGui::PopStyleVar(2);
         return;
     }
+    ImGui::SetWindowFontScale(s);
     ImDrawList* list = ImGui::GetWindowDrawList();
     const ImU32 kGold = IM_COL32(255, 176, 64, 255);
     const ImU32 kInk = IM_COL32(226, 230, 236, 255);
@@ -470,6 +489,18 @@ void PredationGame::DrawLoadoutPanel()
     const ImU32 kLine = IM_COL32(70, 78, 90, 200);
     ImFont* font = ImGui::GetFont();
     const float base = ImGui::GetFontSize();
+    const ImVec2 mouse = io.MousePos;
+    const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    const bool rightClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+    const auto inside = [&](ImVec2 min, ImVec2 max) { return mouse.x >= min.x && mouse.x < max.x && mouse.y >= min.y && mouse.y < max.y; };
+    const auto middled = [&](float x, float width, float y, float size, ImU32 colour, const std::string& text)
+    {
+        const float own = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str()).x;
+        const float fit = std::min(1.0f, (width - 8.0f * s) / std::max(own, 1.0f));
+        list->AddText(font, size * fit, {x + (width - own * fit) * 0.5f, y + size * (1.0f - fit) * 0.5f}, colour, text.c_str());
+    };
+    bool changed = false;
+    bool refused = false;
 
     // The panel: as the inventory's
     list->AddRectFilledMultiColor(at, end, IM_COL32(18, 22, 28, 244), IM_COL32(18, 22, 28, 244), IM_COL32(10, 12, 16, 250), IM_COL32(10, 12, 16, 250));
@@ -478,206 +509,266 @@ void PredationGame::DrawLoadoutPanel()
     {
         const float sx = corner.x == at.x ? 1.0f : -1.0f;
         const float sy = corner.y == at.y ? 1.0f : -1.0f;
-        list->AddLine(corner, {corner.x + sx * 22.0f, corner.y}, kGold, 2.0f);
-        list->AddLine(corner, {corner.x, corner.y + sy * 22.0f}, kGold, 2.0f);
+        list->AddLine(corner, {corner.x + sx * 22.0f * s, corner.y}, kGold, 2.0f);
+        list->AddLine(corner, {corner.x, corner.y + sy * 22.0f * s}, kGold, 2.0f);
     }
-    list->AddRectFilled({at.x + 1.0f, at.y + 1.0f}, {end.x - 1.0f, at.y + 54.0f}, IM_COL32(30, 22, 10, 200));
-    list->AddLine({at.x, at.y + 54.0f}, {end.x, at.y + 54.0f}, IM_COL32(255, 176, 64, 120), 1.0f);
-    list->AddText(font, base * 1.7f, {at.x + kPad, at.y + 14.0f}, kGold, "LOADOUT");
-    {
-        const char* from = m_campaignOpen ? "THE SHIP'S ARMOURY" : "THE LOCKER";
-        const ImVec2 size = font->CalcTextSizeA(base * 1.05f, FLT_MAX, 0.0f, from);
-        list->AddText(font, base * 1.05f, {end.x - kPad - size.x, at.y + 20.0f}, kMuted, from);
-    }
+    list->AddRectFilled({at.x + 1.0f * s, at.y + 1.0f * s}, {end.x - 1.0f * s, at.y + kHead}, IM_COL32(30, 22, 10, 200));
+    list->AddLine({at.x, at.y + kHead}, {end.x, at.y + kHead}, IM_COL32(255, 176, 64, 120), 1.0f);
+    list->AddText(font, base * 1.7f, {at.x + kPad, at.y + 14.0f * s}, kGold, "LOADOUT");
 
-    // The cards
-    const ImVec2 grid{at.x + kPad, at.y + 80.0f};
-    list->AddText({grid.x, grid.y - 20.0f}, kMuted, "CLICK to take one more    RIGHT CLICK one fewer");
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
-    const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    const bool rightClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
-    const auto inside = [&](ImVec2 min, ImVec2 max) { return mouse.x >= min.x && mouse.x < max.x && mouse.y >= min.y && mouse.y < max.y; };
-    int hovered = -1;
-    for (int c = 0; c < cards; ++c)
+    // The cards, scrolled when there are more than fit
+    const ImVec2 grid{at.x + kPad, at.y + kHead + 20.0f * s};
+    const ImVec2 gridEnd{grid.x + gridWide, grid.y + gridHigh};
+    const float most = std::max(contentHigh - gridHigh, 0.0f);
+    if (inside({grid.x, grid.y}, {gridEnd.x + kBar, gridEnd.y}) && io.MouseWheel != 0.0f)
     {
-        LoadoutPick& pick = m_loadoutChoice[static_cast<size_t>(c)];
-        const ItemDefinition* item = m_items.Get(pick.item);
-        if (item == nullptr)
-        {
-            continue;
-        }
-        const ImVec2 min{grid.x + static_cast<float>(c % kColumns) * (kCardW + kGap), grid.y + static_cast<float>(c / kColumns) * (kCardH + kGap)};
-        const ImVec2 max{min.x + kCardW, min.y + kCardH};
-        const bool over = inside(min, max);
-        hovered = over ? c : hovered;
-        const int most = mostOf(*item);
-        const bool taken = pick.count > 0;
-        const ItemKindLook kind = KindLookOf(pick.item);
-        // Its buttons, along its foot
-        const ImVec2 lessMin{min.x + 8.0f, max.y - 30.0f};
-        const ImVec2 lessMax{lessMin.x + 26.0f, lessMin.y + 22.0f};
-        const ImVec2 moreMin{max.x - 34.0f, max.y - 30.0f};
-        const ImVec2 moreMax{moreMin.x + 26.0f, moreMin.y + 22.0f};
-        const bool canLess = pick.count > 0;
-        const bool canMore = canAdd(pick, *item);
-        if (clicked && inside(lessMin, lessMax))
-        {
-            pick.count -= canLess ? 1 : 0;
-        }
-        else if ((clicked && over && canMore) || (rightClicked && over && canLess))
-        {
-            pick.count += clicked ? 1 : -1;
-        }
-        // The card: lit while taken, brighter under the pointer
-        list->AddRectFilled(min, max, taken ? IM_COL32(52, 40, 20, 235) : over ? IM_COL32(36, 42, 52, 235) : IM_COL32(24, 28, 35, 235), 3.0f);
-        list->AddRect(min, max, taken ? IM_COL32(255, 176, 64, 200) : over ? IM_COL32(120, 130, 146, 220) : kLine, 3.0f, 0, taken ? 2.0f : 1.0f);
-        list->AddRectFilled({min.x + 1.0f, max.y - 4.0f}, {max.x - 1.0f, max.y - 1.0f}, kind.colour);
-        // On a lit backing, as in the inventory
-        const ImVec2 iconMin{min.x + (kCardW - 72.0f) * 0.5f, min.y + 8.0f};
-        list->AddRectFilledMultiColor(iconMin, {iconMin.x + 72.0f, iconMin.y + 64.0f}, IM_COL32(120, 128, 140, 110), IM_COL32(120, 128, 140, 110),
-                                      IM_COL32(50, 56, 66, 110), IM_COL32(50, 56, 66, 110));
-        DrawItemIconAt(list, pick.item, glm::vec2(iconMin.x + 4.0f, iconMin.y), 64.0f, most > 0 ? 1.0f : 0.35f);
-        if (KitWanted(pick.item))
-        {
-            const char* tag = "FOR THIS MISSION";
-            const ImVec2 size = ImGui::CalcTextSize(tag);
-            list->AddRectFilled({max.x - size.x - 10.0f, min.y + 4.0f}, {max.x - 4.0f, min.y + 6.0f + size.y}, kGold, 2.0f);
-            list->AddText({max.x - size.x - 7.0f, min.y + 5.0f}, IM_COL32(20, 14, 4, 255), tag);
-        }
-        const std::string name = item->name;
-        list->AddText({min.x + (kCardW - ImGui::CalcTextSize(name.c_str()).x) * 0.5f, min.y + 80.0f}, taken ? kInk : IM_COL32(170, 176, 186, 255), name.c_str());
-        const std::string count = std::to_string(pick.count) + " / " + std::to_string(most);
-        const ImVec2 countSize = font->CalcTextSizeA(base * 1.25f, FLT_MAX, 0.0f, count.c_str());
-        list->AddText(font, base * 1.25f, {min.x + (kCardW - countSize.x) * 0.5f, max.y - 28.0f}, most == 0 ? IM_COL32(200, 90, 72, 255) : taken ? kGold : kMuted,
-                      count.c_str());
-        const auto button = [&](ImVec2 bmin, ImVec2 bmax, const char* label, bool enabled)
-        {
-            const bool on = enabled && inside(bmin, bmax);
-            list->AddRectFilled(bmin, bmax, !enabled ? IM_COL32(30, 34, 40, 200) : on ? IM_COL32(255, 176, 64, 230) : IM_COL32(48, 54, 64, 230), 3.0f);
-            const ImVec2 size = ImGui::CalcTextSize(label);
-            list->AddText({bmin.x + (bmax.x - bmin.x - size.x) * 0.5f, bmin.y + (bmax.y - bmin.y - size.y) * 0.5f},
-                          !enabled ? IM_COL32(80, 86, 96, 255) : on ? IM_COL32(20, 14, 4, 255) : kInk, label);
-        };
-        button(lessMin, lessMax, "-", canLess);
-        button(moreMin, moreMax, "+", canMore);
+        m_loadoutScroll -= io.MouseWheel * (kCardH + kGap) * 0.5f;
     }
-
-    // Beside them
-    const ImVec2 detail{grid.x + gridWide + kPad, grid.y};
-    const ImVec2 detailEnd{end.x - kPad, grid.y + gridHigh};
-    list->AddRectFilled(detail, detailEnd, IM_COL32(14, 17, 22, 220), 3.0f);
-    list->AddRect(detail, detailEnd, kLine, 3.0f);
-    const LoadoutPick* shown = hovered >= 0 ? &m_loadoutChoice[static_cast<size_t>(hovered)] : nullptr;
-    const ItemDefinition* item = shown != nullptr ? m_items.Get(shown->item) : nullptr;
-    if (item == nullptr)
+    if (most > 0.0f)
     {
-        float y = detail.y + 16.0f;
-        // What the armoury has of rounds, and what is kept
-        if (m_campaignOpen)
+        const ImVec2 track{gridEnd.x + 8.0f * s, grid.y};
+        const float thumb = gridHigh * gridHigh / contentHigh;
+        if (clicked && inside({track.x - 4.0f * s, track.y}, {track.x + 10.0f * s, gridEnd.y}))
         {
-            list->AddText({detail.x + 16.0f, y}, kMuted, "ROUNDS IN THE ARMOURY");
-            y += base + 6.0f;
-            for (const ItemId id : Loadouts::Issued(m_items))
-            {
-                const ItemDefinition* weaponItem = m_items.Get(id);
-                if (weaponItem != nullptr && m_weaponData.Get(m_weaponData.ForItem(weaponItem->key)) != nullptr)
-                {
-                    const std::string value = std::to_string(std::max(stock[Armoury::AmmoKey(weaponItem->key)], 0));
-                    list->AddText({detail.x + 16.0f, y}, kInk, weaponItem->name.c_str());
-                    list->AddText({detailEnd.x - 16.0f - ImGui::CalcTextSize(value.c_str()).x, y}, kInk, value.c_str());
-                    y += base + 6.0f;
-                }
-            }
+            m_loadoutScrolling = true;
         }
+        m_loadoutScrolling = m_loadoutScrolling && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        if (m_loadoutScrolling)
+        {
+            m_loadoutScroll = (mouse.y - track.y - thumb * 0.5f) / (gridHigh - thumb) * most;
+        }
+        m_loadoutScroll = std::clamp(m_loadoutScroll, 0.0f, most);
+        const float down = (gridHigh - thumb) * std::clamp(m_loadoutScrolled / most, 0.0f, 1.0f);
+        list->AddRectFilled(track, {track.x + 5.0f * s, gridEnd.y}, IM_COL32(30, 35, 42, 255), 2.5f);
+        list->AddRectFilled({track.x, track.y + down}, {track.x + 5.0f * s, track.y + down + thumb}, m_loadoutScrolling ? kGold : IM_COL32(150, 158, 170, 255), 2.5f);
     }
     else
     {
-        const ItemKindLook kind = KindLookOf(shown->item);
-        const float icon = 120.0f;
-        const ImVec2 iconMin{detail.x + (kDetailWide - icon) * 0.5f, detail.y + 12.0f};
-        list->AddRectFilledMultiColor(iconMin, {iconMin.x + icon, iconMin.y + icon}, IM_COL32(120, 128, 140, 120), IM_COL32(120, 128, 140, 120),
-                                      IM_COL32(50, 56, 66, 120), IM_COL32(50, 56, 66, 120));
-        DrawItemIconAt(list, shown->item, glm::vec2(iconMin.x, iconMin.y), icon, 1.0f);
-        float y = iconMin.y + icon + 10.0f;
-        list->AddText(font, base * 1.35f, {detail.x + 16.0f, y}, kInk, item->name.c_str());
-        y += base * 1.35f + 4.0f;
-        list->AddRectFilled({detail.x + 16.0f, y + 3.0f}, {detail.x + 22.0f, y + 13.0f}, kind.colour);
-        list->AddText({detail.x + 28.0f, y}, kind.colour, kind.name);
-        y += base + 10.0f;
-        const float wrap = kDetailWide - 34.0f;
+        m_loadoutScroll = 0.0f;
+    }
+    m_loadoutScrolled += (m_loadoutScroll - m_loadoutScrolled) * (1.0f - std::exp(-18.0f * dt));
+    m_loadoutGlow.resize(m_loadoutChoice.size());
+    if (std::find(cards.begin(), cards.end(), m_loadoutShown) == cards.end())
+    {
+        m_loadoutShown = cards.empty() ? -1 : cards.front();
+    }
+    list->PushClipRect({grid.x - 2.0f * s, grid.y - 2.0f * s}, {gridEnd.x + 2.0f * s, gridEnd.y + 2.0f * s}, true);
+    const bool overGrid = inside(grid, gridEnd);
+    for (int c = 0; c < static_cast<int>(cards.size()); ++c)
+    {
+        const int index = cards[static_cast<size_t>(c)];
+        LoadoutPick& pick = m_loadoutChoice[static_cast<size_t>(index)];
+        const ItemDefinition* item = m_items.Get(pick.item);
+        const ImVec2 min{grid.x + static_cast<float>(c % kColumns) * (kCardW + kGap), grid.y + static_cast<float>(c / kColumns) * (kCardH + kGap) - m_loadoutScrolled};
+        const ImVec2 max{min.x + kCardW, min.y + kCardH};
+        if (max.y < grid.y || min.y > gridEnd.y)
+        {
+            continue;
+        }
+        const bool over = overGrid && inside(min, max);
+        if (over && m_loadoutShown != index)
+        {
+            m_loadoutShown = index;
+            PlayNamed("UI/hover", m_renderEye, 0.25f, 1.0f, false);
+        }
+        const ItemKindLook kind = KindLookOf(pick.item);
+        const ImVec2 lessMin{min.x + 8.0f * s, max.y - 31.0f * s};
+        const ImVec2 lessMax{lessMin.x + 26.0f * s, lessMin.y + 22.0f * s};
+        const ImVec2 moreMin{max.x - 34.0f * s, max.y - 31.0f * s};
+        const ImVec2 moreMax{moreMin.x + 26.0f * s, moreMin.y + 22.0f * s};
+        const bool canLess = pick.count > 0;
+        const bool canMore = canAdd(pick, *item);
+        if (over && (rightClicked || (clicked && inside(lessMin, lessMax))))
+        {
+            pick.count -= canLess ? 1 : 0;
+            changed = changed || canLess;
+        }
+        else if (over && clicked)
+        {
+            pick.count += canMore ? 1 : 0;
+            changed = changed || canMore;
+            refused = refused || !canMore;
+            m_loadoutGlow[static_cast<size_t>(index)] = canMore ? 1.6f : m_loadoutGlow[static_cast<size_t>(index)];
+        }
+        const bool taken = pick.count > 0;
+        float& glow = m_loadoutGlow[static_cast<size_t>(index)];
+        glow += ((over ? 1.0f : 0.0f) - glow) * (1.0f - std::exp(-14.0f * dt));
+        const auto lit = [&](int a, int b) { return static_cast<int>(std::lround(glm::mix(static_cast<float>(a), static_cast<float>(b), std::clamp(glow, 0.0f, 1.6f)))); };
+        // The card: lit while some of it is taken
+        list->AddRectFilled(min, max, taken ? IM_COL32(lit(48, 62), lit(37, 48), lit(19, 24), 240) : IM_COL32(lit(23, 36), lit(27, 42), lit(34, 52), 240), 3.0f);
+        list->AddRectFilled({min.x + 1.0f * s, min.y + 1.0f * s}, {min.x + 4.0f * s, max.y - 1.0f * s}, kind.colour, 2.0f);
+        list->AddRect(min, max, taken ? IM_COL32(255, 176, 64, lit(170, 255)) : IM_COL32(lit(60, 130), lit(67, 140), lit(78, 156), 220), 3.0f, 0, taken ? 2.0f : 1.0f);
+        const float icon = (70.0f + 5.0f * glow) * s;
+        const ImVec2 plate{min.x + kCardW * 0.5f, min.y + 41.0f * s};
+        list->AddRectFilledMultiColor({plate.x - 37.0f * s, plate.y - 34.0f * s}, {plate.x + 37.0f * s, plate.y + 34.0f * s}, IM_COL32(124, 132, 144, 120), IM_COL32(124, 132, 144, 120),
+                                      IM_COL32(52, 58, 68, 120), IM_COL32(52, 58, 68, 120));
+        DrawItemIconAt(list, pick.item, glm::vec2(min.x + (kCardW - icon) * 0.5f, min.y + 41.0f * s - icon * 0.5f), icon, 1.0f);
+        if (KitWanted(pick.item))
+        {
+            list->AddTriangleFilled({max.x - 24.0f * s, min.y + 1.0f * s}, {max.x - 1.0f * s, min.y + 1.0f * s}, {max.x - 1.0f * s, min.y + 24.0f * s}, kGold);
+        }
+        middled(min.x, kCardW, min.y + 82.0f * s, base, taken || over ? kInk : IM_COL32(170, 176, 186, 255), item->name);
+        // How many are taken, large, of how many there are
+        {
+            const std::string count = std::to_string(pick.count);
+            const std::string of = " / " + std::to_string(mostOf(*item));
+            const float big = base * 1.35f;
+            const float countWide = font->CalcTextSizeA(big, FLT_MAX, 0.0f, count.c_str()).x;
+            const float ofWide = ImGui::CalcTextSize(of.c_str()).x;
+            const float x = min.x + (kCardW - countWide - ofWide) * 0.5f;
+            list->AddText(font, big, {x, max.y - 31.0f * s}, taken ? kGold : kMuted, count.c_str());
+            list->AddText({x + countWide, max.y - 31.0f * s + big - base - 1.0f * s}, kMuted, of.c_str());
+        }
+        const auto button = [&](ImVec2 bmin, ImVec2 bmax, bool plus, bool enabled)
+        {
+            const bool on = enabled && overGrid && inside(bmin, bmax);
+            list->AddRectFilled(bmin, bmax, !enabled ? IM_COL32(30, 34, 40, 200) : on ? IM_COL32(255, 176, 64, 230) : IM_COL32(48, 54, 64, 230), 3.0f);
+            const ImU32 ink = !enabled ? IM_COL32(80, 86, 96, 255) : on ? IM_COL32(20, 14, 4, 255) : kInk;
+            const ImVec2 mid{std::floor((bmin.x + bmax.x) * 0.5f), std::floor((bmin.y + bmax.y) * 0.5f)};
+            list->AddRectFilled({mid.x - 5.0f * s, mid.y - 1.0f * s}, {mid.x + 5.0f * s, mid.y + 1.0f * s}, ink);
+            if (plus)
+            {
+                list->AddRectFilled({mid.x - 1.0f * s, mid.y - 5.0f * s}, {mid.x + 1.0f * s, mid.y + 5.0f * s}, ink);
+            }
+        };
+        button(lessMin, lessMax, false, pick.count > 0);
+        button(moreMin, moreMax, true, canAdd(pick, *item));
+    }
+    list->PopClipRect();
+    if (cards.empty())
+    {
+        middled(grid.x, gridWide, grid.y + gridHigh * 0.45f, base * 1.2f, kMuted, "EMPTY");
+    }
+
+    // Beside them, the one last pointed at
+    const ImVec2 detail{gridEnd.x + kBar + kPad, grid.y};
+    const ImVec2 detailEnd{end.x - kPad, gridEnd.y};
+    list->AddRectFilled(detail, detailEnd, IM_COL32(14, 17, 22, 220), 3.0f);
+    list->AddRect(detail, detailEnd, kLine, 3.0f);
+    if (m_loadoutShown >= 0)
+    {
+        const LoadoutPick& shown = m_loadoutChoice[static_cast<size_t>(m_loadoutShown)];
+        const ItemDefinition* item = m_items.Get(shown.item);
+        const ItemKindLook kind = KindLookOf(shown.item);
+        const float kPicture = 150.0f * s;
+        const ImVec2 backEnd{detailEnd.x - 1.0f * s, detail.y + kPicture + 14.0f * s};
+        list->AddRectFilledMultiColor({detail.x + 1.0f * s, detail.y + 1.0f * s}, backEnd, IM_COL32(104, 112, 124, 200), IM_COL32(104, 112, 124, 200),
+                                      IM_COL32(40, 46, 55, 200), IM_COL32(40, 46, 55, 200));
+        DrawItemIconAt(list, shown.item, glm::vec2(detail.x + (kDetailWide - kPicture) * 0.5f, detail.y + 7.0f * s), kPicture, 1.0f);
+        list->AddRectFilled({detail.x + 1.0f * s, backEnd.y}, {detailEnd.x - 1.0f * s, backEnd.y + 2.0f * s}, kind.colour);
+        float y = backEnd.y + 14.0f * s;
+        const float nameFit = std::min(1.0f, (kDetailWide - 32.0f * s) / std::max(font->CalcTextSizeA(base * 1.45f, FLT_MAX, 0.0f, item->name.c_str()).x, 1.0f));
+        list->AddText(font, base * 1.45f * nameFit, {detail.x + 16.0f * s, y}, kInk, item->name.c_str());
+        y += base * 1.45f + 2.0f * s;
+        list->AddText({detail.x + 16.0f * s, y}, kind.colour, kind.name);
+        y += base + 10.0f * s;
+        const float wrap = kDetailWide - 34.0f * s;
         if (!item->blurb.empty())
         {
-            list->AddText(font, base, {detail.x + 16.0f, y}, IM_COL32(186, 192, 202, 255), item->blurb.c_str(), nullptr, wrap);
-            y += font->CalcTextSizeA(base, FLT_MAX, wrap, item->blurb.c_str()).y + 10.0f;
+            list->AddText(font, base, {detail.x + 16.0f * s, y}, IM_COL32(186, 192, 202, 255), item->blurb.c_str(), nullptr, wrap);
+            y += font->CalcTextSizeA(base, FLT_MAX, wrap, item->blurb.c_str()).y + 12.0f * s;
         }
         const auto row = [&](const char* name, const std::string& value, ImU32 colour)
         {
-            list->AddText({detail.x + 16.0f, y}, kMuted, name);
-            list->AddText({detailEnd.x - 16.0f - ImGui::CalcTextSize(value.c_str()).x, y}, colour, value.c_str());
-            list->AddLine({detail.x + 16.0f, y + base + 4.0f}, {detailEnd.x - 16.0f, y + base + 4.0f}, IM_COL32(60, 66, 76, 140));
-            y += base + 9.0f;
+            if (y + base + 4.0f * s > detailEnd.y)
+            {
+                return;
+            }
+            list->AddText({detail.x + 16.0f * s, y}, kMuted, name);
+            list->AddText({detailEnd.x - 16.0f * s - ImGui::CalcTextSize(value.c_str()).x, y}, colour, value.c_str());
+            list->AddLine({detail.x + 16.0f * s, y + base + 4.0f * s}, {detailEnd.x - 16.0f * s, y + base + 4.0f * s}, IM_COL32(60, 66, 76, 140));
+            y += base + 9.0f * s;
         };
-        if (m_campaignOpen)
+        if (KitWanted(shown.item))
         {
-            const int there = std::max(stock[item->key], 0);
-            row("IN THE ARMOURY", std::to_string(there), there > 0 ? kInk : IM_COL32(230, 100, 80, 255));
+            row("FOR THIS MISSION", "YES", kGold);
         }
-        else
-        {
-            row("MOST YOU MAY TAKE", std::to_string(item->loadoutMax), kInk);
-        }
+        row(m_campaignOpen ? "ABOARD" : "MOST YOU MAY TAKE", std::to_string(mostOf(*item)), kInk);
         if (const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(item->key)))
         {
-            row("COMES LOADED", std::to_string(weapon->magazineSize) + " + " + std::to_string(weapon->reserveOnPickup) + " spare", kInk);
+            row("LOADED", std::to_string(weapon->magazineSize) + " + " + std::to_string(weapon->reserveOnPickup), kInk);
             if (m_campaignOpen)
             {
-                row("ROUNDS IN THE ARMOURY", std::to_string(std::max(stock[Armoury::AmmoKey(item->key)], 0)), kInk);
+                const int rounds = std::max(stock[Armoury::AmmoKey(item->key)], 0);
+                row("ROUNDS ABOARD", std::to_string(rounds), rounds > 0 ? kInk : IM_COL32(230, 100, 80, 255));
             }
         }
         char weight[32];
-        std::snprintf(weight, sizeof(weight), "%.1f kg", item->mass);
+        std::snprintf(weight, sizeof(weight), "%.1f KG", item->mass);
         row("WEIGHT", weight, kInk);
         if (item->maxStack > 1)
         {
             row("TO A SLOT", std::to_string(item->maxStack), kInk);
         }
-        if (KitWanted(shown->item))
-        {
-            row("THE BRIEFING", "Asked for it", kGold);
-        }
     }
 
-    // Along the foot
-    const float beltY = grid.y + gridHigh + 28.0f;
-    list->AddText({grid.x, beltY - 18.0f}, kMuted, ("BELT   " + std::to_string(used + kept) + " / " + std::to_string(slots) + " SLOTS").c_str());
+    // The belt as it would be, along the foot
+    const float beltY = gridEnd.y + 40.0f * s;
+    const int used = usedNow();
     {
-        constexpr float kBox = 30.0f;
+        const float kBox = 58.0f * s;
+        list->AddText({grid.x, beltY - 22.0f * s}, kMuted, "BELT");
+        const std::string full = std::to_string(used + kept) + " / " + std::to_string(slots);
+        list->AddText({grid.x + ImGui::CalcTextSize("BELT").x + 12.0f * s, beltY - 22.0f * s}, used + kept >= slots ? kGold : kInk, full.c_str());
+        struct Held
+        {
+            ItemId item = kInvalidItem;
+            int count = 0;
+            int pick = -1; // among the choices
+        };
+        std::vector<Held> belt;
         for (int i = 0; i < slots; ++i)
         {
-            const ImVec2 min{grid.x + static_cast<float>(i) * (kBox + 6.0f), beltY};
-            const ImU32 colour = i < kept ? IM_COL32(110, 116, 126, 255) : i < kept + used ? kGold : IM_COL32(34, 38, 46, 255);
-            list->AddRectFilled(min, {min.x + kBox, min.y + kBox}, colour, 3.0f);
-            list->AddRect(min, {min.x + kBox, min.y + kBox}, kLine, 3.0f);
-        }
-        if (kept > 0)
-        {
-            std::string names;
-            for (int i = 0; i < slots; ++i)
+            const Inventory::Slot& slot = m_inventory.At(i);
+            const ItemDefinition* own = m_items.Get(slot.item);
+            if (!slot.IsEmpty() && own != nullptr && own->loadoutMax <= 0)
             {
-                const ItemDefinition* keptItem = m_items.Get(m_inventory.At(i).item);
-                if (!m_inventory.At(i).IsEmpty() && keptItem != nullptr && keptItem->loadoutMax <= 0)
-                {
-                    names += (names.empty() ? "" : ", ") + keptItem->name;
-                }
+                belt.push_back({slot.item, slot.count, -1});
             }
-            list->AddText({grid.x + static_cast<float>(slots) * (kBox + 6.0f) + 10.0f, beltY + 8.0f}, kMuted, ("Kept: " + names).c_str());
+        }
+        for (int i = 0; i < static_cast<int>(m_loadoutChoice.size()); ++i)
+        {
+            const LoadoutPick& pick = m_loadoutChoice[static_cast<size_t>(i)];
+            const ItemDefinition* own = m_items.Get(pick.item);
+            for (int left = pick.count; own != nullptr && left > 0; left -= std::max(own->maxStack, 1))
+            {
+                belt.push_back({pick.item, std::min(left, std::max(own->maxStack, 1)), i});
+            }
+        }
+        const float each = std::min(kBox + 8.0f * s, (end.x - kPad - grid.x) / static_cast<float>(std::max(slots, 1)));
+        const float box = each - 8.0f * s;
+        for (int i = 0; i < slots; ++i)
+        {
+            const ImVec2 min{grid.x + static_cast<float>(i) * each, beltY};
+            const ImVec2 max{min.x + box, min.y + box};
+            const Held held = i < static_cast<int>(belt.size()) ? belt[static_cast<size_t>(i)] : Held{};
+            const bool mine = held.pick >= 0;
+            const bool over = mine && inside(min, max);
+            list->AddRectFilled(min, max, mine ? (over ? IM_COL32(70, 54, 26, 240) : IM_COL32(48, 37, 19, 240)) : IM_COL32(20, 24, 30, 240), 3.0f);
+            list->AddRect(min, max, mine ? kGold : kLine, 3.0f, 0, mine ? 1.5f : 1.0f);
+            if (held.item == kInvalidItem)
+            {
+                continue;
+            }
+            DrawItemIconAt(list, held.item, glm::vec2(min.x + 3.0f * s, min.y + 3.0f * s), box - 6.0f * s, mine ? 1.0f : 0.55f);
+            if (held.count > 1)
+            {
+                const std::string count = std::to_string(held.count);
+                list->AddText({max.x - 5.0f * s - ImGui::CalcTextSize(count.c_str()).x, max.y - base - 3.0f * s}, kInk, count.c_str());
+            }
+            if (over && (clicked || rightClicked))
+            {
+                m_loadoutChoice[static_cast<size_t>(held.pick)].count -= held.count;
+                changed = true;
+            }
         }
     }
 
     // The buttons
     const auto bigButton = [&](ImVec2 min, float width, const char* label, bool primary) -> bool
     {
-        const ImVec2 max{min.x + width, min.y + 34.0f};
+        width *= s;
+        const ImVec2 max{min.x + width, min.y + 36.0f * s};
         const bool on = inside(min, max);
         list->AddRectFilled(min, max, primary ? (on ? IM_COL32(255, 196, 96, 255) : kGold) : (on ? IM_COL32(60, 68, 80, 240) : IM_COL32(40, 46, 56, 240)), 3.0f);
         if (!primary)
@@ -685,11 +776,42 @@ void PredationGame::DrawLoadoutPanel()
             list->AddRect(min, max, kLine, 3.0f);
         }
         const ImVec2 size = font->CalcTextSizeA(base * 1.1f, FLT_MAX, 0.0f, label);
-        list->AddText(font, base * 1.1f, {min.x + (width - size.x) * 0.5f, min.y + (34.0f - size.y) * 0.5f}, primary ? IM_COL32(20, 14, 4, 255) : kInk, label);
+        list->AddText(font, base * 1.1f, {min.x + (width - size.x) * 0.5f, min.y + (36.0f * s - size.y) * 0.5f}, primary ? IM_COL32(20, 14, 4, 255) : kInk, label);
         return on && clicked;
     };
-    const float buttonsY = end.y - 52.0f;
-    if (bigButton({end.x - kPad - 170.0f, buttonsY}, 170.0f, "TAKE KIT", true))
+    const float buttonsY = end.y - 54.0f * s;
+    const bool take = bigButton({end.x - kPad - 180.0f * s, buttonsY}, 180.0f, "TAKE KIT", true);
+    const bool cancel = bigButton({end.x - kPad - 180.0f * s - 12.0f * s - 120.0f * s, buttonsY}, 120.0f, "CANCEL", false);
+    const bool clear = bigButton({grid.x, buttonsY}, 120.0f, "CLEAR", false);
+    const bool anyWanted = std::any_of(cards.begin(), cards.end(), [&](int index) { return KitWanted(m_loadoutChoice[static_cast<size_t>(index)].item); });
+    const bool forMission = anyWanted && bigButton({grid.x + 132.0f * s, buttonsY}, 170.0f, "MISSION KIT", false);
+    if (clear || forMission)
+    {
+        for (LoadoutPick& pick : m_loadoutChoice)
+        {
+            pick.count = 0;
+        }
+        for (LoadoutPick& pick : m_loadoutChoice)
+        {
+            const ItemDefinition* wanted = m_items.Get(pick.item);
+            if (forMission && wanted != nullptr && KitWanted(pick.item) && canAdd(pick, *wanted))
+            {
+                pick.count = 1;
+            }
+        }
+        changed = true;
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    if (changed)
+    {
+        PlayNamed("UI/click", m_renderEye, 0.6f, 1.0f, false);
+    }
+    else if (refused || cancel)
+    {
+        PlayNamed("UI/back", m_renderEye, 0.5f, 1.0f, false);
+    }
+    if (take)
     {
         Loadout kit;
         for (const LoadoutPick& pick : m_loadoutChoice)
@@ -700,37 +822,11 @@ void PredationGame::DrawLoadoutPanel()
             }
         }
         DrawKit(kit);
-        CloseLoadout();
     }
-    if (bigButton({end.x - kPad - 170.0f - 12.0f - 110.0f, buttonsY}, 110.0f, "CANCEL", false))
+    if (take || cancel)
     {
         CloseLoadout();
     }
-    if (bigButton({grid.x, buttonsY}, 110.0f, "CLEAR", false))
-    {
-        for (LoadoutPick& pick : m_loadoutChoice)
-        {
-            pick.count = 0;
-        }
-    }
-    if (bigButton({grid.x + 122.0f, buttonsY}, 170.0f, "BRIEFING'S KIT", false))
-    {
-        for (LoadoutPick& pick : m_loadoutChoice)
-        {
-            pick.count = 0;
-        }
-        for (LoadoutPick& pick : m_loadoutChoice)
-        {
-            const ItemDefinition* wanted = m_items.Get(pick.item);
-            if (wanted != nullptr && KitWanted(pick.item) && mostOf(*wanted) > 0 && Loadouts::SlotsFor(m_items, m_loadoutChoice) < room)
-            {
-                pick.count = 1;
-            }
-        }
-    }
-    list->AddText({grid.x + 304.0f, buttonsY + 10.0f}, kMuted, "Esc closes");
-    ImGui::End();
-    ImGui::PopStyleVar(2);
 }
 
 void PredationGame::RegisterLoadoutCommands()

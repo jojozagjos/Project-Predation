@@ -360,9 +360,18 @@ void PredationGame::StandPointer(MissionProps::Device device, const glm::vec3& e
         stand->hover = hover;
         stand->dirty = true;
     }
-    if (clicked && hover.x >= 0)
+    const ShipTerminal::Press under = hover.x >= 0 ? stand->screen.Hit(hover.x, hover.y) : ShipTerminal::Press{};
+    // The wheel follows the pointer while it is held down
+    const bool dragged = under.kind == ShipTerminal::Press::Kind::Paint && m_app->GetInput().IsActionDown("fire") && under.value != stand->painted &&
+                         m_orderClock - stand->paintedAt > 0.1f;
+    if (clicked || dragged)
     {
-        PressStand(device, stand->screen.Hit(hover.x, hover.y));
+        if (under.kind == ShipTerminal::Press::Kind::Paint)
+        {
+            stand->painted = under.value;
+            stand->paintedAt = m_orderClock;
+        }
+        PressStand(device, under);
     }
     if (std::abs(wheel) > 0.01f)
     {
@@ -410,7 +419,7 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
         AskCampaign(CampaignAction::InstallModule, press.value / ShipTerminal::kModuleStride, press.value % ShipTerminal::kModuleStride);
         break;
     case Kind::Remove: AskCampaign(CampaignAction::RemoveModule, press.value); break;
-    case Kind::Paint: AskCampaign(CampaignAction::PaintShip, press.value / ShipTerminal::kPaintStride, press.value % ShipTerminal::kPaintStride); break;
+    case Kind::Paint: AskCampaign(CampaignAction::PaintShip, ShipTerminal::PaintedPart(press.value), press.value & 0xFFFFFF); return view;
     }
     PlayNamed("UI/confirm", m_renderEye, 0.45f, press.kind == Kind::Accept ? 1.0f : 1.25f, false);
     return view;

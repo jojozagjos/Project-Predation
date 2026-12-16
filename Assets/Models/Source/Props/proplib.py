@@ -24,8 +24,8 @@ KINDS = {
 }
 # Where each page, label and screen is on their sheet (prints/make.mjs)
 HERE = os.path.dirname(os.path.abspath(__file__))
-with open(os.path.join(HERE, "prints", "prints.json"), encoding="utf-8") as _f:
-    PRINTS = json.load(_f)
+with open(os.path.join(HERE, "..", "..", "..", "Textures", "prints.json"), encoding="utf-8") as _f:
+    PRINTS = json.load(_f)["prints"]
 
 def turn(pitch=0.0, yaw=0.0, roll=0.0):
     """About y, then x, then z, in degrees, right-handed about each."""

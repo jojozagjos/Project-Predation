@@ -51,7 +51,6 @@ set(PRED_GAME_SOURCES
     Campaign/Universe.cpp
     Campaign/PlanetLand.cpp
     Campaign/Difficulty.cpp
-    Campaign/Firsts.cpp
     Campaign/Resources.cpp
     Campaign/Campaign.h
     Campaign/Campaign.cpp
@@ -183,6 +182,7 @@ set(PRED_GAME_SOURCES
     World/SiteTerrain.cpp
     World/SiteMap.h
     World/SiteMap.cpp
+    World/SitePrints.cpp
     World/SiteScatter.cpp
     World/SiteStructures.cpp
     World/SitePads.cpp
@@ -210,6 +210,7 @@ set(PRED_GAME_SOURCES
     World/ShipLayout.h
     World/ShipMap.h
     World/ShipLayout.cpp
+    World/BriefingPicture.cpp
     World/ShipMap.cpp
     World/WayIn.h
     World/WayIn.cpp

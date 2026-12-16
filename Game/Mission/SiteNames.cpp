@@ -205,8 +205,21 @@ SiteConditions ConditionsFor(uint32_t seed, float fogEnd)
     SiteConditions conditions;
     conditions.temperature = -(18 + static_cast<int>(seed % 23u));
     conditions.wind = 4 + static_cast<int>((seed / 3u) % 19u);
-    conditions.visibility = fogEnd < 45.0f ? "POOR" : fogEnd < 70.0f ? "LOW" : "FAIR";
+    conditions.seen = std::max(static_cast<int>(std::round(fogEnd / 10.0f)) * 10, 10);
     return conditions;
+}
+
+std::string SeenText(const SiteConditions& conditions)
+{
+    if (conditions.seen <= 0)
+    {
+        return "UNLIMITED";
+    }
+    if (conditions.seen < 1000)
+    {
+        return std::to_string(conditions.seen) + " M";
+    }
+    return std::to_string((conditions.seen + 500) / 1000) + " KM";
 }
 
 const std::vector<std::string>& IntercomLines::Moments()

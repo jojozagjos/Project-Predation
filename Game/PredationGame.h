@@ -25,7 +25,6 @@
 #include "Game/Campaign/Campaign.h"
 #include "Game/Campaign/Contracts.h"
 #include "Game/Campaign/Difficulty.h"
-#include "Game/Campaign/Firsts.h"
 #include "Game/Campaign/Resources.h"
 #include "Game/Campaign/ScreenModel.h"
 #include "Game/Campaign/ShipTerminal.h"
@@ -343,6 +342,12 @@ private:
     std::vector<Call> m_callsHeard;
     // Rebuilding the walkable surface on a worker thread after the level has changed shape
     void RequestNavRebuild();
+    // The ways through where everybody is, unless they are made already
+    void RequestNavHere();
+    // Aboard the ship the site is mapped, to be ready when the shuttle gets there
+    bool NavOfSite() const { return m_facility.Built() && (AtSite() || m_map == MapChoice::Ship); }
+    int NavPlace() const { return NavOfSite() ? m_siteEpoch : -1 - static_cast<int>(m_map); }
+    int m_navPlace = -1000;
     void FinishNavRebuild();
     std::future<void> m_navRebuild;
     std::unique_ptr<NavMesh> m_navSpare;
@@ -485,8 +490,12 @@ private:
     glm::vec3 AimDirection() const;
     void DropSelected();
     // Puts one thing on the floor
-    void DropIntoWorld(ItemId item, int count, int rounds, int reserve, const glm::vec3& origin,
-                       const glm::vec3& velocity);
+    int DropIntoWorld(ItemId item, int count, int rounds, int reserve, const glm::vec3& origin,
+                      const glm::vec3& velocity);
+    // As the host, one thing straight into somebody's bag, or on the floor at `origin` with no room in it
+    void HandTo(uint8_t player, ItemId item, const glm::vec3& origin);
+    // The mission's drive in its terminal's slot, where a pickup was put there
+    void SettleDrive(int pickup, const glm::vec3& at);
     // Everything in the bag, scattered where the player fell
     void DropEverything();
     // Refills the spare rounds for the equipped weapon from a crate in the world
@@ -499,6 +508,7 @@ private:
     void LeaveHidingSpot();
     // Health and stamina, bottom left
     void DrawCondition();
+    void DrawReport();
     void DrawBelt();
     float BeltTop() const;
     void DrawRounds(const WeaponDefinition& weapon);
@@ -748,12 +758,12 @@ private:
     void UpdateSeen(float dt);
     float m_discoveryIn = 0.0f;
     // Each device's screen, painted for somebody standing at `here` facing `yaw`
-    void DrawMapScreen(ImageData& out, const glm::vec3& here, float yaw) const;
-    void DrawTrackerScreen(ImageData& out, const glm::vec3& here, float yaw, float flash, bool wide) const;
+    void DrawMapScreen(ImageData& out, int high, const glm::vec3& here, float yaw) const;
+    void DrawTrackerScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash, bool wide) const;
     // The direction finder
-    void DrawFinderScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const;
+    void DrawFinderScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     // The motion tracker's
-    void DrawMotionScreen(ImageData& out, const glm::vec3& here, float yaw, float flash) const;
+    void DrawMotionScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     float SignalStrength(const glm::vec3& here, float yaw, float& seems) const;
     void UpdateDevices(float dt);
     // The devices' screens as they look when nobody holds them
@@ -784,14 +794,16 @@ private:
 
     // Sitting down, in the shuttle and aboard the ship (PredationGameSeats.cpp)
     static constexpr int kSeats = 4;
-    static constexpr uint8_t kNoSeat = 0xFF;
-    // Every other seat aboard the ship
+    static constexpr uint16_t kNoSeat = 0xFFFF;
+    // Every other seat, aboard the ship or in a site's buildings
     static constexpr int kChairs = 2 * kSeats;
     // Which seat each player is in
-    std::array<uint8_t, kMaxPlayers> m_seats{kNoSeat, kNoSeat, kNoSeat, kNoSeat};
-    static_assert(kMaxPlayers == 4, "m_seats, and the four bytes it is sent in");
-    // Where each sat down from, their feet
-    std::array<glm::vec3, kMaxPlayers> m_satFrom{};
+    std::array<uint16_t, kMaxPlayers> m_seats{kNoSeat, kNoSeat, kNoSeat, kNoSeat};
+    static_assert(kMaxPlayers == 4, "m_seats, and the two numbers it is sent in");
+    // Where each gets up to from a chair
+    std::array<glm::vec3, kMaxPlayers> m_standTo{};
+    // Somewhere clear beside a chair, on the side `from` is if it can be
+    glm::vec3 BesideChair(const ShipMap::Chair& chair, const glm::vec3& from) const;
     // This player's seat
     int m_mySeat = -1;
     float m_seatLookYaw = 0.0f;
@@ -808,9 +820,12 @@ private:
     bool m_bayLaunching = false;
     float m_bayHissIn = 0.0f;
     Entity m_seatParts[2][kSeats];
-    // The ship's seats offered, and as of which of its fittings (ShipMap::ChairsMade)
+    // The seats there are where everybody is: the ship's or the site's
+    std::vector<ShipMap::Chair> m_chairs;
     std::vector<Entity> m_chairParts;
     int m_chairsMade = 0;
+    MapChoice m_chairsOf = MapChoice::TestMap;
+    const ShipMap::Chair* ChairAt(int seat) const;
     VehicleProp& SeatShuttle();
     // A seat's eye, how it is turned (facing the shuttle's front), and where to stand up from it
     bool SeatPose(int seat, glm::vec3& eye, glm::quat& turn, glm::vec3& stand);
@@ -820,6 +835,7 @@ private:
     void RegisterChairs();
     // The seat a player is in
     int SeatOf(uint8_t player) const { return player < kMaxPlayers && m_seats[player] != kNoSeat ? m_seats[player] : -1; }
+    // Nobody: kMaxPlayers
     uint8_t SitterIn(int seat) const;
     bool Seated(uint8_t player) const { return SeatOf(player) >= 0 && SeatOf(player) < kSeats; }
     bool PerformSeatInteraction(int payload, uint8_t player);
@@ -828,7 +844,7 @@ private:
     void SeatAboard(uint8_t aboard);
     void BroadcastSeats(int player = -1);
     void ApplySeatsEvent(const WorldEventMessage& event);
-    void ApplySeats(const std::array<uint8_t, kMaxPlayers>& seats);
+    void ApplySeats(const std::array<uint16_t, kMaxPlayers>& seats);
     void UpdateSeats(float dt);
     // Everybody alive seated in the shuttle, with the ship over a site and the briefing seen
     bool ReadyToLaunch() const;
@@ -843,12 +859,17 @@ private:
         bool shut = false;   // wanted: the ramp up
         float at = 0.0f;     // how far along Shuttle::kDoorsClip they stand
         float was = -1.0f;   // and last frame (what is heard starting)
+        float hiss = -1.0f;  // since it cracked open, seconds
+        float landed = -1.0f; // since it came down on the ground
+        float turning = 0.0f; // how long it has been moving
         Entity controls[Shuttle::kDoorControls];
     };
     std::array<ShuttleDoors, 2> m_shuttleDoors;
     std::array<Entity, 2> m_shuttleLockers{};
     VehicleProp& DoorShuttle(int shuttle) { return shuttle == 0 ? m_ship.Shuttle() : m_facility.Shuttle(); }
     void RegisterShuttleDoors(int shuttle);
+    void RampSteam(std::vector<Sprite>& out) const;
+    void RampLights(std::vector<PunctualLight>& lights);
     bool PerformShuttleDoorInteraction(int payload, uint8_t player);
     // The host: one wanted shut or open, and everybody told
     void SetShuttleDoors(int shuttle, bool shut, bool atOnce);
@@ -970,7 +991,7 @@ private:
     // Everything a cinematic can be measured from, where it is now
     CinematicBindings CinematicBindingsNow() const;
     // Plays one, from so many seconds in
-    void StartCinematic(const std::string& name, float from, bool film, bool own);
+    void StartCinematic(const std::string& name, float from, bool film);
     bool PlayCinematic(const std::string& name, float from = 0.0f, bool film = false);
     // One playing that has the picture (a developer's)
     bool CinematicFilmed() const { return m_cine.Active() && m_cineFilm; }
@@ -1147,10 +1168,6 @@ private:
     std::string PayText(const CampaignState::Contract& contract) const;
     std::string PayName(const std::string& thing) const;
     // The outposts in a system, by their areas' keys
-    std::vector<std::string> OutpostsIn(uint64_t system);
-    int StandingIn(uint64_t system);
-    // A milestone reached (Firsts)
-    void ReachFirst(const char* key, CampaignState::Debrief* debrief = nullptr);
     // `submerged`
     static std::string MissionTemplateOf(const LandingRegion& region, bool submerged = false);
     // The host, when the shuttle has gone from a site
@@ -1193,6 +1210,9 @@ private:
         glm::ivec2 hover{-1, -1};
         bool dirty = true;
         bool mine = false; // somebody here is at it
+        // The colour last sent from its wheel, and when
+        int painted = -1;
+        float paintedAt = 0.0f;
         float redrawIn = 0.0f;
     };
     void BuildStands();
@@ -1304,6 +1324,12 @@ private:
     bool m_spaceCrossing = false;
     bool m_spaceArrived = false;
     float m_spaceTurnSpeed = 0.0f;
+    // Leaning into its turns
+    float m_spaceBank = 0.0f;
+    float m_spaceBankWanted = 0.0f;
+    glm::vec3 m_spaceCourse{0.0f};
+    double m_spaceBankAt = -1.0e9;
+    int m_spaceLeg = 0;
     int m_spaceOrbitBody = -1;
     double m_spaceOrbitSince = -1.0;
     glm::quat m_spaceSettleFrom{1.0f, 0.0f, 0.0f, 0.0f};
@@ -1474,6 +1500,16 @@ private:
     bool GroundCinematic() const;
     // How far into its dive at the planet the shuttle is, out of the ship's bay
     float LaunchDive() const;
+    // Riding the shuttle between space and a site, what each draws its own way eased from one to the other: the light and the air, and the
+    // clouds from a picture on the world (0) to the deck near to (1)
+    static constexpr float kHandOver = 4.5f;
+    void HandOverSky(Environment& now);
+    float DeckNear() const;
+    MapChoice m_skyMap = MapChoice::TestMap;
+    int m_terminalOpen = -1; // how many contracts its screen last said it has
+    std::shared_ptr<Environment> m_skyLast;
+    std::shared_ptr<Environment> m_skyFrom;
+    glm::quat m_skyCraft{1.0f, 0.0f, 0.0f, 0.0f};
     // How long that dive takes, seconds
     float LaunchDiveSeconds() const;
     // Whether the shuttle is flying, a cinematic carrying it
@@ -2203,6 +2239,7 @@ private:
     float m_missionHumIn = 0.0f;
     // Once it is over
     float m_missionOverFor = 0.0f;
+    int m_reportLit = 0; // how much of the suit's report has come up (DrawReport)
     // Whether the shuttle has docked since
     bool m_missionDocked = false;
     // Somebody here has tried the terminal without power
@@ -2216,7 +2253,7 @@ private:
     // The held devices' screens, one for each player holding one
     struct DeviceScreen
     {
-        TextureHandle texture;
+        std::map<std::string, TextureHandle> textures; // one for each kind of device
         float beepIn = 0.0f;
         float beepAt = -10.0f;
         float drawnAt = -10.0f;
@@ -2246,6 +2283,11 @@ private:
     void DrawLoadoutFront();
     bool m_loadoutOpen = false;
     Loadout m_loadoutChoice;
+    int m_loadoutShown = -1; // the one last pointed at, among the choices
+    float m_loadoutScroll = 0.0f;
+    float m_loadoutScrolled = 0.0f; // as drawn, following it
+    bool m_loadoutScrolling = false; // the bar is held
+    std::vector<float> m_loadoutGlow;
     std::map<int, float> m_stowSince; // a pickup's index
     // Orders: how they stand, for which site, and (the host's) when the next come in
     OrderState m_order = OrderState::None;
@@ -2260,6 +2302,11 @@ private:
     SitePlan m_briefingPlan;
     uint16_t m_briefingFor = 0;
     Entity m_briefingScreens[2];
+    // What each of the two last drew, the slide before it and which slide it is on
+    std::array<ImageData, 2> m_briefingLast;
+    std::array<ImageData, 2> m_briefingBefore;
+    std::array<std::string, 2> m_briefingShown;
+    float m_briefingDim = 1.0f;
     TextureHandle m_briefingTextures[2];
     std::array<float, 3> m_briefingDrawnAt{-10.0f, -10.0f, -10.0f}; // the two briefing screens, and the helm's
     // Snow, at a site, round whoever is looking
@@ -2615,6 +2662,12 @@ private:
     float m_suitLockerBlend = 0.0f; // the camera's way to it, nought to one
     float m_suitLockerFov = 90.0f;
     float m_suitTurn = 0.0f;
+    bool m_suitTurning = false; // turning by itself to the part being chosen
+    int m_suitPart = -1;        // the one open in the list, the visor after the rest
+    float m_suitLookHigh = 1.12f;
+    float m_suitLookShown = 2.3f;
+    bool m_suitPointing = false;
+    SuitChoice m_suitPointed; // with what is pointed at on it
     enum class SuitHeld : uint8_t { Nothing, Suit, Wheel, Bright };
     SuitHeld m_suitHeld = SuitHeld::Nothing;
     int m_suitPaint = 0;

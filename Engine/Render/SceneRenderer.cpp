@@ -37,6 +37,11 @@ constexpr float kShadowDepthRange = 600.0f;
 // Too small to be worth a draw
 constexpr float kTinyCullRadius = 3.0f;
 constexpr float kTinyCullRatio = 0.004f;
+// Readied out of sight each frame (SceneRenderer::FirstDraw)
+constexpr int kReadiedMost = 32;
+// Bigger than this, a thing is tried by the box round it as well as the ball
+constexpr float kBoxedRadius = 0.6f;
+constexpr size_t kReadiedTriangles = 150000;
 // Too small to be worth drawing its depth first (SceneRenderer::DepthFirst), by the same measure
 constexpr float kDepthFirstRatio = 0.03f;
 
@@ -1027,6 +1032,22 @@ bool SceneRenderer::InView(const glm::vec3& centre, float radius) const
     return true;
 }
 
+bool SceneRenderer::FirstDraw(const Mesh& mesh, TextureHandle texture)
+{
+    bool first = !mesh.drawn;
+    mesh.drawn = true;
+    if (texture.IsValid())
+    {
+        if (m_textureDrawn.size() <= texture.index)
+        {
+            m_textureDrawn.resize(texture.index + 256u, false);
+        }
+        first = first || !m_textureDrawn[texture.index];
+        m_textureDrawn[texture.index] = true;
+    }
+    return first;
+}
+
 void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrary& meshes,
                          const glm::vec3& cameraPosition)
 {
@@ -1048,6 +1069,21 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
     }
 
     m_decals.clear();
+    m_occluded = 0;
+    int readied = 0;
+    size_t readiedTriangles = 0;
+    // Out of sight and never drawn: drawn at no size, so many a frame
+    const auto ready = [&](const MeshRenderer& renderer, const Mesh& mesh)
+    {
+        if (view != Renderer::kViewMain || readied >= kReadiedMost || readiedTriangles >= kReadiedTriangles || mesh.IsDynamic() ||
+            !FirstDraw(mesh, renderer.material.baseColorTexture))
+        {
+            return;
+        }
+        ++readied;
+        readiedTriangles += mesh.indexCount / 3;
+        SubmitMesh(view, mesh, renderer.material, glm::scale(glm::mat4(1.0f), glm::vec3(0.0f)), state);
+    };
     // Only what can be seen
     scene.ForEachMeshRenderer(
         [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
@@ -1060,6 +1096,7 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
             const glm::mat4 model = transform.Matrix();
             if (!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, model))
             {
+                ready(renderer, *mesh);
                 return;
             }
             glm::vec3 centre;
@@ -1067,22 +1104,34 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
             // Not a mesh whose vertices move (a skinned body)
             if (m_cullEnabled && !mesh->IsDynamic() && WorldSphere(*mesh, model, centre, radius) && !InView(centre, radius))
             {
+                ready(renderer, *mesh);
                 return;
             }
             // Nor what is too small at its distance to be seen
             if (m_cullEnabled && !mesh->IsDynamic() && radius > 0.0f && radius < kTinyCullRadius &&
                 radius < glm::distance(centre, cameraPosition) * kTinyCullRatio)
             {
+                ready(renderer, *mesh);
                 return;
             }
             if (m_cullEnabled && renderer.drawDistance > 0.0f && radius > 0.0f &&
                 glm::distance(centre, cameraPosition) - radius > renderer.drawDistance)
             {
+                ready(renderer, *mesh);
                 return;
             }
             if (m_regionEnabled && !renderer.farVisible && WorldSphere(*mesh, model, centre, radius) &&
                 glm::distance(centre, m_regionCentre) - radius > m_regionRadius)
             {
+                ready(renderer, *mesh);
+                return;
+            }
+            // Nor what is wholly behind walls and floors
+            if (m_occlusionSet && !mesh->IsDynamic() && radius > 0.0f &&
+                (m_occlusion.Hides(centre, radius) || (radius > kBoxedRadius && m_occlusion.Hides(mesh->bounds, model))))
+            {
+                ++m_occluded;
+                ready(renderer, *mesh);
                 return;
             }
             // Glass after the world, through it
@@ -1096,6 +1145,10 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
             {
                 m_decals.push_back({mesh, model});
                 return;
+            }
+            if (view == Renderer::kViewMain)
+            {
+                FirstDraw(*mesh, renderer.material.baseColorTexture);
             }
             const float away = radius > 0.0f ? std::max(glm::distance(centre, cameraPosition) - radius, 0.0f) : 0.0f;
             const bool first = view == Renderer::kViewMain && DepthFirst(renderer.material, radius > 0.0f && radius < away * kDepthFirstRatio);
@@ -1114,6 +1167,7 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
     m_cullEnabled = false;
     m_regionEnabled = false;
     m_clustered = false;
+    m_occlusionSet = false;
 }
 
 void SceneRenderer::DrawDecals(bgfx::ViewId view)

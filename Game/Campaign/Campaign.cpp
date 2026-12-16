@@ -3,6 +3,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <set>
 
 namespace pred
@@ -84,7 +85,7 @@ const std::set<std::string>& KnownKeys()
     static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "suitParts", "components",
                                              "upgrades", "colors",  "location",      "travel", "known",   "regionChanges",
                                              "log",     "nextLogId", "story",        "storyComplete", "cargo",     "stock",  "studied", "plan",
-                                             "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned", "suited", "standing", "jobs", "firsts"};
+                                             "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned", "suited", "standing", "jobs", "firsts", "history"};
     return kKeys;
 }
 
@@ -191,11 +192,6 @@ int CampaignState::Modules(const std::string& key) const
     return static_cast<int>(std::count(modules.begin(), modules.end(), key));
 }
 
-bool CampaignState::HasFirst(const std::string& key) const
-{
-    return std::find(firsts.begin(), firsts.end(), key) != firsts.end();
-}
-
 bool CampaignState::Owns(const std::string& kind) const
 {
     return kind == ship || kind == "promise" || ships.count(kind) != 0;
@@ -222,15 +218,17 @@ nlohmann::json CampaignState::ToJson() const
     out["ships"] = ships;
     out["ownedModules"] = ownedModules;
     out["suitParts"] = suitParts;
-    out["standing"] = standing;
-    out["jobs"] = jobs;
-    out["firsts"] = firsts;
+    out["history"] = nlohmann::json::array();
+    for (const Job& job : history)
+    {
+        out["history"].push_back({{"time", job.time}, {"place", job.place}, {"world", job.world}, {"work", job.work}, {"done", job.done}, {"crew", job.crew}, {"back", job.back}, {"paid", job.paid}});
+    }
     out["components"] = components;
     out["stock"] = stock;
     out["suited"] = suited;
     out["studied"] = studied;
     out["upgrades"] = upgrades;
-    out["colors"] = {{"primary", Vec3(colors.primary)}, {"secondary", Vec3(colors.secondary)}, {"accent", Vec3(colors.accent)}};
+    out["colors"] = {{"primary", Vec3(colors.primary)}, {"secondary", Vec3(colors.secondary)}, {"accent", Vec3(colors.accent)}, {"shuttleHull", Vec3(colors.shuttleHull)}, {"shuttleTrim", Vec3(colors.shuttleTrim)}};
     out["location"] = {{"system", system}, {"body", body}, {"region", region}, {"landed", landed}, {"doorOpen", doorOpen}};
     out["plan"] = {{"set", plan.set}, {"toSystem", plan.toSystem}, {"system", plan.system}, {"body", plan.body}, {"region", plan.region}};
     out["travel"] = {{"underway", travel.underway}, {"position", Vec3D(travel.position)}, {"velocity", Vec3(travel.velocity)},
@@ -279,7 +277,7 @@ nlohmann::json CampaignState::ToJson() const
     out["nextOfferAt"] = nextOfferAt;
     out["debrief"] = {{"any", debrief.any},       {"system", debrief.system}, {"body", debrief.body},       {"region", debrief.region},
                       {"kind", debrief.kind},     {"success", debrief.success}, {"crew", debrief.crew},   {"aboard", debrief.aboard},
-                      {"paid", debrief.paid},     {"extra", debrief.extra}, {"kit", debrief.kit}, {"kitBack", debrief.kitBack}, {"fee", debrief.fee}, {"part", debrief.part}, {"bonus", debrief.bonus}, {"term", debrief.term}, {"thing", debrief.thing}, {"firsts", debrief.firsts}, {"contract", debrief.contract}, {"entries", debrief.entries}, {"time", debrief.time}};
+                      {"paid", debrief.paid},     {"extra", debrief.extra}, {"kit", debrief.kit}, {"kitBack", debrief.kitBack}, {"fee", debrief.fee}, {"part", debrief.part}, {"bonus", debrief.bonus}, {"term", debrief.term}, {"thing", debrief.thing}, {"contract", debrief.contract}, {"entries", debrief.entries}, {"time", debrief.time}};
     return out;
 }
 
@@ -344,9 +342,14 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         {
             state.upgrades["shuttle"] = std::max(state.Upgrade("shuttle"), 1);
         }
-        state.standing = ReadMap<int>(json, "standing");
-        state.jobs = json.value("jobs", 0);
-        state.firsts = ReadStrings(json, "firsts");
+        for (const nlohmann::json& each : json.value("history", nlohmann::json::array()))
+        {
+            if (each.is_object())
+            {
+                state.history.push_back({each.value("time", 0.0), each.value("place", std::string()), each.value("world", std::string()), each.value("work", std::string()),
+                                         each.value("done", false), each.value("crew", 0), each.value("back", 0), each.value("paid", int64_t{0})});
+            }
+        }
         if (const auto others = json.find("ships"); others != json.end() && others->is_object())
         {
             for (const auto& [kind, fitted] : others->items())
@@ -394,6 +397,9 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
                 state.colors.primary = defaults.primary;
                 state.colors.secondary = defaults.secondary;
             }
+            // The ship's, where she had none of her own yet
+            state.colors.shuttleHull = ReadVec3(*colors, "shuttleHull", state.colors.primary);
+            state.colors.shuttleTrim = ReadVec3(*colors, "shuttleTrim", state.colors.secondary);
         }
         if (const auto plan = json.find("plan"); plan != json.end() && plan->is_object())
         {
@@ -551,7 +557,6 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
             d.bonus = report->value("bonus", int64_t{0});
             d.term = report->value("term", std::string());
             d.thing = report->value("thing", std::string());
-            d.firsts = ReadStrings(*report, "firsts");
             d.contract = report->value("contract", 0u);
             d.time = report->value("time", 0.0);
             if (const auto entries = report->find("entries"); entries != report->end() && entries->is_array())
@@ -580,6 +585,29 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
             *error = exception.what();
         }
         return false;
+    }
+    // Saved before jobs were kept: what its log says of them
+    if (!json.contains("history"))
+    {
+        for (const LogEntry& entry : state.log)
+        {
+            const size_t count = entry.text.rfind(". ");
+            Job job{entry.time, entry.title};
+            if (entry.kind != "expedition" || count == std::string::npos || std::sscanf(entry.text.c_str() + count, ". %d of %d back aboard", &job.back, &job.crew) != 2)
+            {
+                continue;
+            }
+            for (const LogEntry& other : state.log)
+            {
+                long long paid = 0;
+                if (other.kind == "contract" && other.subject == entry.subject && other.time == entry.time && std::sscanf(other.text.c_str(), "Done. Paid %lld", &paid) == 1)
+                {
+                    job.done = true;
+                    job.paid = paid;
+                }
+            }
+            state.history.push_back(job);
+        }
     }
     out = std::move(state);
     return true;

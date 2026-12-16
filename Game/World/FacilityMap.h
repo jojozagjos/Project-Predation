@@ -165,7 +165,8 @@ public:
         std::string text; // what a Text says
         float from = 0.0f;
         glm::vec3 tint{1.0f};  // a Patch's, at its middle
-        uint32_t shape = 0;    // and the seed of its edge
+        uint32_t shape = 0;    // and the seed of its edge, or which of the building's pages a Model carries
+        int fitting = -1;      // the fitting (FacilityLayout::fittings) a plan of the building hangs on
     };
 
     // A flight of stairs
@@ -238,6 +239,14 @@ public:
             glm::vec2 inward{0.0f};
         };
         std::vector<Vestibule> vestibules;
+        // Every place to sit down, the top of its seat, facing its -z
+        struct Seat
+        {
+            glm::vec3 at{0.0f};
+            glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+            float high = 0.45f; // over the floor
+        };
+        std::vector<Seat> seats;
         glm::vec3 spawn{0.0f};
         float spawnYaw = 0.0f;
     };
@@ -259,6 +268,10 @@ public:
     // Where something the plan put against a wall stands, at the foot of it
     static glm::vec3 PlacedAgainstWall(const FacilityLayout& layout, const FacilityLayout::Placed& thing, float depth);
     // Just outside one of a building's ways out, `distance` metres beyond its outer wall, at ground level
+    // What a floor, and a room, are called on the signs
+    static std::string FloorLabel(const FacilityLayout& layout, int floor);
+    static std::string RoomNumber(const FacilityLayout& layout, int room);
+    static std::string RoomName(const FacilityLayout::Room& room);
     static glm::vec3 ExitOutside(const FacilityLayout& layout, const FacilityLayout::Exit& exit, float distance);
     // What its outside is made of, as drawn
     static Material OutsideOf(const FacilityLayout::Outside& look, Piece::Kind kind);
@@ -280,6 +293,9 @@ public:
     const std::vector<Ladder>& Ladders() const { return m_ladders; }
     bool IsGlass(BodyHandle body) const { return std::find(m_panes.begin(), m_panes.end(), body) != m_panes.end(); }
     const std::vector<Blueprint::Vestibule>& Vestibules() const { return m_vestibules; }
+    const std::vector<Blueprint::Seat>& Seats() const { return m_seats; }
+    // Its big solid boxes, which nothing is seen through
+    const std::vector<AABB>& Occluders() const { return m_occluders; }
     // Its mirrors
     const std::vector<std::pair<glm::vec3, glm::vec3>>& Mirrors() const { return m_mirrors; }
     const std::vector<Lift>& Lifts() const { return m_lifts; }
@@ -293,6 +309,8 @@ private:
     glm::vec3 m_spawn{0.0f};
     std::vector<Ladder> m_ladders;
     std::vector<Blueprint::Vestibule> m_vestibules;
+    std::vector<Blueprint::Seat> m_seats;
+    std::vector<AABB> m_occluders;
     std::vector<std::pair<glm::vec3, glm::vec3>> m_mirrors;
     std::vector<Lift> m_lifts;
     struct Clock
@@ -313,6 +331,8 @@ private:
     MeshLibrary* m_meshLibrary = nullptr;
     std::vector<BodyHandle> m_bodies;
     std::vector<BodyHandle> m_panes; // those of them that are glass
+    // Its own pages, boards and screens (SitePrints)
+    TextureHandle m_prints;
     size_t m_firstLight = 0;
     bool m_hasLights = false;
 };

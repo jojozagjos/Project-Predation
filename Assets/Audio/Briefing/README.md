@@ -33,15 +33,14 @@ means recording it here too.
 | `Briefing/Words/cryosphere` | cryosphere |
 | `Briefing/Words/degrees` | degrees |
 | `Briefing/Words/facility` | facility |
-| `Briefing/Words/fair` | fair |
 | `Briefing/Words/kepler` | kepler |
-| `Briefing/Words/low` | low |
 | `Briefing/Words/metres` | metres |
 | `Briefing/Words/minus` | minus |
 | `Briefing/Words/north` | north |
 | `Briefing/Words/per` | per |
 | `Briefing/Words/polar` | polar |
-| `Briefing/Words/poor` | poor |
+| `Briefing/Words/kilometre` | kilometre |
+| `Briefing/Words/kilometres` | kilometres |
 | `Briefing/Words/research` | research |
 | `Briefing/Words/second` | second |
 | `Briefing/Words/site` | site |

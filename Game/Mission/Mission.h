@@ -15,6 +15,10 @@ namespace MissionSpec
 {
 // The terminal standing on its bench, the breaker panel on its wall
 inline constexpr glm::vec3 kTerminalSize{0.56f, 0.42f, 0.36f};
+// The slot its drive slides out of: how far under its middle, and how far out of its front the drive's own middle is, in and out
+inline constexpr float kSlotDrop = 0.153f;
+inline constexpr float kDriveIn = -0.062f;
+inline constexpr float kDriveOut = 0.03f;
 // A survey station's stand, down a cave (MissionPlan::cave)
 inline constexpr float kStandHeight = 0.9f;
 inline constexpr glm::vec3 kStandTop{1.1f, 0.05f, 0.7f};
@@ -24,6 +28,7 @@ inline constexpr float kBreakerHeight = 1.2f; // its middle, up the wall
 inline constexpr float kLaunchSeconds = 30.0f;
 // How long the result is shown before everybody is back aboard the ship
 inline constexpr float kResultSeconds = 8.0f;
+inline constexpr float kReportSeconds = 12.0f; // the suit's report of it, once back aboard
 // A survey (MissionPlan::Kind::Survey), set up by hand
 inline constexpr int kMaxMarkers = 6;
 inline constexpr int kMarkerLegs = 3;

@@ -14,6 +14,42 @@
 
 namespace pred
 {
+namespace
+{
+// Each smaller version of a picture just drawn, half the one before, so it stays readable from far off
+void SendSmaller(bgfx::TextureHandle texture, const uint8_t* pixels, int width, int height)
+{
+    const uint8_t* from = pixels;
+    std::vector<uint8_t> last;
+    for (uint8_t level = 1; width > 1 || height > 1; ++level)
+    {
+        const int wide = std::max(width / 2, 1);
+        const int high = std::max(height / 2, 1);
+        const size_t across = width > 1 ? 4 : 0;
+        const size_t down = height > 1 ? static_cast<size_t>(width) * 4 : 0;
+        std::vector<uint8_t> half(static_cast<size_t>(wide) * static_cast<size_t>(high) * 4);
+        uint8_t* to = half.data();
+        for (int y = 0; y < high; ++y)
+        {
+            const uint8_t* at = from + static_cast<size_t>(y) * 2 * static_cast<size_t>(width) * 4;
+            for (int x = 0; x < wide; ++x, at += 8, to += 4)
+            {
+                for (size_t c = 0; c < 4; ++c)
+                {
+                    to[c] = static_cast<uint8_t>((at[c] + at[c + across] + at[c + down] + at[c + down + across] + 2) >> 2);
+                }
+            }
+        }
+        bgfx::updateTexture2D(texture, 0, level, 0, 0, static_cast<uint16_t>(wide), static_cast<uint16_t>(high), bgfx::copy(half.data(), static_cast<uint32_t>(half.size())));
+        last = std::move(half);
+        from = last.data();
+        width = wide;
+        height = high;
+    }
+}
+
+} // namespace
+
 bool DecodeImage(const uint8_t* bytes, size_t count, ImageData& out)
 {
     if (bytes == nullptr || count == 0)
@@ -415,7 +451,7 @@ TextureHandle TextureLibrary::CreateDynamic(int width, int height, const std::st
     }
     // No pixels given
     const bgfx::TextureHandle texture =
-        bgfx::createTexture2D(static_cast<uint16_t>(width), static_cast<uint16_t>(height), false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_NONE);
+        bgfx::createTexture2D(static_cast<uint16_t>(width), static_cast<uint16_t>(height), true, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_NONE);
     if (!bgfx::isValid(texture))
     {
         return White();
@@ -450,6 +486,7 @@ void TextureLibrary::Update(TextureHandle handle, const ImageData& image)
     m_textures[handle.index].print = print;
     bgfx::updateTexture2D(m_textures[handle.index].texture, 0, 0, 0, 0, static_cast<uint16_t>(image.width), static_cast<uint16_t>(image.height),
                           bgfx::copy(image.pixels.data(), static_cast<uint32_t>(image.pixels.size())));
+    SendSmaller(m_textures[handle.index].texture, image.pixels.data(), image.width, image.height);
 }
 
 void TextureLibrary::Update(TextureHandle handle, ImageData&& image)
@@ -461,6 +498,7 @@ void TextureLibrary::Update(TextureHandle handle, ImageData&& image)
     m_textures[handle.index].print = 0;
     const auto width = static_cast<uint16_t>(image.width);
     const auto height = static_cast<uint16_t>(image.height);
+    SendSmaller(m_textures[handle.index].texture, image.pixels.data(), image.width, image.height);
     auto* pixels = new std::vector<uint8_t>(std::move(image.pixels));
     bgfx::updateTexture2D(m_textures[handle.index].texture, 0, 0, 0, 0, width, height,
                           bgfx::makeRef(pixels->data(), static_cast<uint32_t>(pixels->size()), [](void*, void* kept) { delete static_cast<std::vector<uint8_t>*>(kept); }, pixels));

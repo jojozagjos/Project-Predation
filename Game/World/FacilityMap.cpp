@@ -1,5 +1,6 @@
 #include "Game/World/FacilityMap.h"
 
+#include "Engine/Core/Loading.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Mesh.h"
 #include "Engine/Render/Primitives.h"
@@ -12,6 +13,7 @@
 #include "Game/World/Lettering.h"
 #include "Game/World/MapBuilder.h"
 #include "Game/World/PropKit.h"
+#include "Game/World/SitePrints.h"
 #include "Game/World/SiteScatter.h"
 #include "Game/World/Surfaces.h"
 
@@ -2219,13 +2221,6 @@ void LiftShaft(const FacilityLayout& layout, const FacilityLayout::Stairwell& we
     out.lifts.push_back(lift);
 }
 
-// What a floor is called on its signs
-std::string FloorLabel(const FacilityLayout& layout, int floor)
-{
-    const int over = floor - layout.ground;
-    return over < 0 ? "B" + std::to_string(-over) : over == 0 ? std::string("G") : std::to_string(over);
-}
-
 std::string Upper(std::string text)
 {
     for (char& c : text)
@@ -2261,13 +2256,6 @@ void Plate(Blueprint& out, Kind kind, const glm::vec3& at, const glm::vec3& faci
 
 void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& out)
 {
-    // Each room's number on its floor, in the order the plan has them
-    std::vector<int> numberOf(layout.rooms.size(), 0);
-    std::vector<int> onFloor(static_cast<size_t>(layout.floors), 0);
-    for (size_t r = 0; r < layout.rooms.size(); ++r)
-    {
-        numberOf[r] = ++onFloor[static_cast<size_t>(layout.rooms[r].floor)];
-    }
     for (const FacilityLayout::Door& door : layout.doors)
     {
         if (door.room < 0 || door.room >= static_cast<int>(layout.rooms.size()))
@@ -2291,9 +2279,8 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
         const float hole = found != openings.end() ? found->second.width * 0.5f : kDoorWidth * 0.5f;
 
         const FacilityLayout::Room& room = layout.rooms[static_cast<size_t>(door.room)];
-        char number[16];
-        std::snprintf(number, sizeof(number), "%s.%02d", FloorLabel(layout, room.floor).c_str(), numberOf[static_cast<size_t>(door.room)]);
-        const std::string what = room.clean ? std::string("CLEAN ROOM") : Upper(FacilityLayout::PurposeName(room.purpose));
+        const std::string number = FacilityMap::RoomNumber(layout, door.room);
+        const std::string what = FacilityMap::RoomName(room);
         constexpr float kNumber = 0.05f;
         constexpr float kName = 0.028f;
         constexpr float kNote = 0.022f;
@@ -2331,7 +2318,7 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
             const float along = ladder || f == well.floor ? 0.55f : kFoot + kFlight + 1.4f;
             const glm::vec2 spot = InWell(well, along, kHalfWall + 0.002f);
             const glm::vec3 at{spot.x, Base(f) + 1.75f, spot.y};
-            Words(out, Kind::Accent, FloorLabel(layout, f), 0.34f, at, facing);
+            Words(out, Kind::Accent, FacilityMap::FloorLabel(layout, f), 0.34f, at, facing);
             Words(out, Kind::Accent, ladder ? "LADDER" : "STAIRS", 0.06f, at - glm::vec3(0.0f, 0.3f, 0.0f), facing);
         }
     }
@@ -3047,6 +3034,29 @@ glm::vec3 FacilityMap::PlacedAgainstWall(const FacilityLayout& layout, const Fac
     return AgainstWall(layout, thing, depth);
 }
 
+std::string FacilityMap::FloorLabel(const FacilityLayout& layout, int floor)
+{
+    const int over = floor - layout.ground;
+    return over < 0 ? "B" + std::to_string(-over) : over == 0 ? std::string("G") : std::to_string(over);
+}
+
+std::string FacilityMap::RoomNumber(const FacilityLayout& layout, int room)
+{
+    // In the order the plan has them on their floor
+    const int floor = layout.rooms[static_cast<size_t>(room)].floor;
+    int number = 0;
+    for (int r = 0; r <= room; ++r)
+    {
+        number += layout.rooms[static_cast<size_t>(r)].floor == floor ? 1 : 0;
+    }
+    return FloorLabel(layout, floor) + (number < 10 ? ".0" : ".") + std::to_string(number);
+}
+
+std::string FacilityMap::RoomName(const FacilityLayout::Room& room)
+{
+    return room.clean ? std::string("CLEAN ROOM") : Upper(FacilityLayout::PurposeName(room.purpose));
+}
+
 glm::vec3 FacilityMap::ExitOutside(const FacilityLayout& layout, const FacilityLayout::Exit& exit, float distance)
 {
     const glm::vec2 out = exit.side == 0 ? glm::vec2(-1.0f, 0.0f) : exit.side == 1 ? glm::vec2(1.0f, 0.0f)
@@ -3336,9 +3346,32 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
                 drawn.push_back(&each);
             }
         }
-        for (const Dressing* each : drawn)
+        // Its own pages, boards and screens, in place of the models'
+        SitePrints prints(m_layout);
+        const auto printed = [](Kind kind) { return kind == Kind::Print || kind == Kind::Display; };
+        const auto pageOf = [&](size_t i) { return drawn[i]->shape != 0 ? drawn[i]->shape : Mix(m_layout.seed, static_cast<uint32_t>(i)); };
+        for (size_t i = 0; i < drawn.size(); ++i)
         {
-            const Dressing& dressing = *each;
+            if (drawn[i]->form == Dressing::Form::Model)
+            {
+                for (const PropKit::Part& part : PropKit::Find(drawn[i]->text))
+                {
+                    if (printed(part.kind))
+                    {
+                        prints.Want(part.mesh, pageOf(i), drawn[i]->fitting);
+                    }
+                }
+            }
+        }
+        prints.Settle();
+        if (prints.Size().x > 0)
+        {
+            m_prints = Surfaces::OwnPrints(prints.Draw());
+            LoadingPulse();
+        }
+        for (size_t which = 0; which < drawn.size(); ++which)
+        {
+            const Dressing& dressing = *drawn[which];
             Transform transform;
             transform.position = dressing.centre;
             transform.rotation = dressing.rotation;
@@ -3352,6 +3385,40 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
                 for (const PropKit::Part& part : PropKit::Find(dressing.text))
                 {
                     builder.SetShadows(part.kind != Kind::Glass);
+                    if (printed(part.kind) && m_prints.IsValid())
+                    {
+                        MeshData kept;
+                        MeshData own;
+                        prints.Split(part.mesh, pageOf(which), dressing.fitting, kept, own);
+                        if (!kept.indices.empty())
+                        {
+                            builder.AddMesh(NameOf(part.kind), transform, kept, materialOf(part.kind), false);
+                        }
+                        if (!own.indices.empty())
+                        {
+                            Material sheet = materialOf(part.kind);
+                            sheet.baseColorTexture = m_prints;
+                            builder.AddMesh(NameOf(part.kind), transform, own, sheet, false);
+                        }
+                        continue;
+                    }
+                    // What is painted, moulded or woven, in a colour of its own
+                    if (dressing.tint != glm::vec3(1.0f) && (part.kind == Kind::Plastic || part.kind == Kind::Porcelain || part.kind == Kind::Fabric))
+                    {
+                        MeshData coloured = part.mesh;
+                        for (MeshVertex& vertex : coloured.vertices)
+                        {
+                            uint32_t colour = 0xff000000u;
+                            for (int channel = 0; channel < 3; ++channel)
+                            {
+                                const float was = static_cast<float>((vertex.color >> (channel * 8)) & 0xffu);
+                                colour |= static_cast<uint32_t>(std::clamp(was * dressing.tint[channel], 0.0f, 255.0f)) << (channel * 8);
+                            }
+                            vertex.color = colour;
+                        }
+                        builder.AddMesh(NameOf(part.kind), transform, coloured, materialOf(part.kind), false);
+                        continue;
+                    }
                     builder.AddMesh(NameOf(part.kind), transform, part.mesh, materialOf(part.kind), false);
                 }
                 builder.SetDrawDistance(0.0f);
@@ -3514,6 +3581,20 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
     m_spawn = blueprint.spawn;
     m_ladders = blueprint.ladders;
     m_vestibules = blueprint.vestibules;
+    m_seats = blueprint.seats;
+    m_occluders.clear();
+    for (const Piece& piece : blueprint.pieces)
+    {
+        const bool solid = piece.kind == Piece::Kind::Floor || piece.kind == Piece::Kind::Ceiling || piece.kind == Piece::Kind::Wall ||
+                           piece.kind == Piece::Kind::Fill || piece.kind == Piece::Kind::Cladding || piece.kind == Piece::Kind::Roofing;
+        const float least = std::min({piece.size.x, piece.size.y, piece.size.z});
+        const float most = std::max({piece.size.x, piece.size.y, piece.size.z});
+        const float middle = piece.size.x + piece.size.y + piece.size.z - least - most;
+        if (solid && piece.yaw == 0.0f && middle > 0.9f && middle * most > 2.0f)
+        {
+            m_occluders.push_back({piece.centre - piece.size * 0.5f, piece.centre + piece.size * 0.5f});
+        }
+    }
     m_mirrors.clear();
     for (const std::vector<Dressing>* list : {&blueprint.dressing, &blueprint.furnishing})
     for (const Dressing& dressing : *list)
@@ -3577,6 +3658,11 @@ void FacilityMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights
     m_entities.clear();
     m_bodies.clear();
     m_panes.clear();
+    if (m_prints.IsValid())
+    {
+        Surfaces::ReleasePrints(m_prints);
+        m_prints = TextureHandle{};
+    }
     if (lights != nullptr && m_hasLights)
     {
         lights->RemoveFrom(scene, m_firstLight);

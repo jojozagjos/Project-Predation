@@ -16,7 +16,10 @@
     "_homeSeed": "The home system is made from this seed in every campaign (the same planets, Kestrel on the same world); every other system from the campaign's own seed.",
     "homeSeed": 736153239,
     "_homeWorld": "Kestrel's world, made like Earth whatever the home seed made it: its biome, how warm before its air (the breathable air adds about 15 C), its size (1 = Earth), weather and ground.",
-    "homeWorld": {"biome": "temperate", "temperature": 2, "radius": 1.0, "weather": "clear", "terrain": "rolling"}
+    "homeWorld": {"biome": "temperate", "temperature": 2, "radius": 1.0, "weather": "clear", "terrain": "rolling",
+                  "_areas": "Areas on it besides those its seed gives, at [latitude, longitude] or the nearest land to it, for the first contracts (contracts.json).",
+                  "areas": [{"kind": "signal", "designation": "SIGNAL SOURCE 06, LOWLANDS", "at": [12, 40], "seed": 4103},
+                            {"kind": "research_facility", "designation": "SURVEY STATION 02, COAST", "at": [-18, 95], "seed": 4202}]}
   },
   "stars": [
     {"id": "m_dwarf", "name": "Red dwarf", "weight": 5, "color": [1.0, 0.42, 0.2], "luminosity": [0.02, 0.08], "radius": 0.45, "planets": [3, 6]},

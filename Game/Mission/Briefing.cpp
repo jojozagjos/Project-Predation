@@ -196,11 +196,18 @@ Spoken Expand(const BriefingSegment& segment, const BriefingFacts& facts, const 
     }
     else if (segment.say == "visibility")
     {
-        std::string visibility = facts.conditions.visibility;
-        std::transform(visibility.begin(), visibility.end(), visibility.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        spoken.text = "visibility " + visibility;
-        spoken.clips.push_back(WordClip("visibility"));
-        spoken.clips.push_back(WordClip(visibility));
+        // In metres up to a kilometre, then in whole kilometres
+        const int metres = facts.conditions.seen;
+        if (metres > 0)
+        {
+            const bool near = metres < 1000;
+            const int number = near ? metres : (metres + 500) / 1000;
+            const std::string unit = near ? "metres" : number == 1 ? "kilometre" : "kilometres";
+            spoken.text = "visibility " + std::to_string(number) + " " + unit;
+            spoken.clips.push_back(WordClip("visibility"));
+            Append(spoken.clips, NumberClips(number));
+            spoken.clips.push_back(WordClip(unit));
+        }
     }
     else if (segment.say == "map")
     {
@@ -353,7 +360,8 @@ BriefingTimeline BuildBriefing(const BriefingScript& script, const BriefingFacts
             const Spoken spoken = Expand(segment, facts, script);
             if (!spoken.text.empty())
             {
-                caption += (caption.empty() ? "" : " ") + spoken.text;
+                const bool listed = !caption.empty() && std::isdigit(static_cast<unsigned char>(caption.back())) == 0 && caption.back() != ':' && caption.back() != '.';
+                caption += (caption.empty() ? "" : listed ? ", " : " ") + spoken.text;
             }
             for (const std::string& clip : spoken.clips)
             {

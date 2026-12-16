@@ -221,7 +221,7 @@ PredationGame::SiteStats PredationGame::SiteStatsNow()
     const SiteConditions weather = PlaceConditions(m_facility.Plan().sky.fogEnd);
     stats.temperature = "TEMPERATURE " + std::to_string(weather.temperature) + " C";
     stats.wind = weather.air ? "WIND " + std::to_string(weather.wind) + " M/S" : "NO ATMOSPHERE";
-    stats.visibility = "VISIBILITY " + weather.visibility;
+    stats.visibility = "VISIBILITY " + SeenText(weather);
     return stats;
 }
 
@@ -232,7 +232,7 @@ bool PredationGame::PlayCinematic(const std::string& name, float from, bool film
         m_app->GetConsole().PrintError("No cinematic called '" + name + "' (cine_list says which there are).");
         return false;
     }
-    StartCinematic(name, from, film, true);
+    StartCinematic(name, from, film);
     if (m_sessionMode == SessionMode::Host)
     {
         WorldEventMessage event;
@@ -246,7 +246,7 @@ bool PredationGame::PlayCinematic(const std::string& name, float from, bool film
     return true;
 }
 
-void PredationGame::StartCinematic(const std::string& name, float from, bool film, bool own)
+void PredationGame::StartCinematic(const std::string& name, float from, bool film)
 {
     // Started here or told of by the host, the same way
     const auto found = m_cinematics.find(name);
@@ -268,11 +268,6 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
     const bool standing = ShipLanded() || name == "ship_takeoff";
     m_ship.SetGear(standing, m_stageGear);
     m_ship.SetStair(standing, m_stageStair);
-    // Going down into a world out of orbit
-    if (name == "ship_entry" && own)
-    {
-        m_cineAfter = "ship_land";
-    }
     // A new launch chooses its own heading in (DiveApproach)
     if (name == "ship_launch")
     {
@@ -550,7 +545,7 @@ void PredationGame::UpdateCinematic(float dt)
                 m_cineAfter.clear();
                 if (HasCinematic(next))
                 {
-                    PlayCinematic(next, 0.0f, next == "ship_land" || next == "ship_takeoff" || next == "ship_entry");
+                    PlayCinematic(next, 0.0f, next == "ship_land" || next == "ship_takeoff");
                 }
             }
         }
@@ -799,9 +794,7 @@ void PredationGame::UpdatePlasma(float dt)
     const Body* world = system != nullptr ? system->Find(m_campaign.body) : nullptr;
     heat *= world != nullptr ? std::clamp((world->air - 0.015f) * 6.0f, 0.0f, 1.0f) : 1.0f;
     VehicleProp& shuttle = m_map == MapChoice::Facility ? m_facility.Shuttle() : m_ship.Shuttle();
-    // Or the ship itself, going down into the world out of its orbit
-    const bool shipEntry = m_cine.Active() && m_cine.Playing().name == "ship_entry" && m_map == MapChoice::Ship && m_ship.StageHull().Built();
-    const Transform* riser = heat > 0.001f && !shipEntry && shuttle.Built() ? m_scene.GetTransform(shuttle.Part("seat_riser")) : nullptr;
+    const Transform* riser = heat > 0.001f && shuttle.Built() ? m_scene.GetTransform(shuttle.Part("seat_riser")) : nullptr;
     m_plasmaClock += dt;
     m_plasmaFlying = glm::vec3(0.0f);
     if (riser != nullptr)
@@ -811,12 +804,6 @@ void PredationGame::UpdatePlasma(float dt)
         // The way it flies
         m_plasmaFlying = riser->rotation * glm::normalize(glm::vec3(0.0f, -0.35f, -1.0f));
         m_plasmaHeat = heat;
-    }
-    else if (shipEntry && heat > 0.001f)
-    {
-        const CinePose& pose = m_ship.StageHull().Shown();
-        m_plasmaHeat = heat;
-        m_plasmaGlowAt = pose.position + pose.rotation * glm::vec3(0.0f, -6.0f, -22.0f);
     }
     else
     {

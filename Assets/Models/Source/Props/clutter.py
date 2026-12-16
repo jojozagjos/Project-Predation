@@ -178,51 +178,45 @@ def water_cooler():
             (0, 1.0, -0.15), seg=24, tint=(0.35, 0.55, 0.75))
     return p
 
-def can(p, at, page, r=0.031, h=0.115):
-    p.cyl("Steel", (at[0], at[1] + h / 2, at[2]), r * 0.94, h, seg=12, bevel=0.004)
-    p.sheet("Print", 12, 1, lambda u, v: (at[0] + math.sin((0.5 - u) * 2 * math.pi) * r, at[1] + h * 0.94 - v * h * 0.88, at[2] - math.cos((0.5 - u) * 2 * math.pi) * r), page=page)
-
 def vending():
-    """A cabinet with its goods stood on shelves behind a pane."""
+    """A cabinet, its shelves behind a pane, and what is sold in it: six to a shelf, 90 mm apart."""
     p = Prop("vending", 213)
-    x0, x1, y0, y1 = -0.385, 0.165, 0.6, 1.62  # the opening
-    inside = (0.72, 0.73, 0.72)
+    x0, x1, y0, y1 = -0.385, 0.165, 0.6, 1.6  # the opening
+    inside = (0.78, 0.8, 0.82)
     front, depth = -0.78, 0.5
+    case = (0.2, 0.21, 0.23)
     # Round the goods, and what keeps them cold behind and below
-    p.box("Plastic", (-0.45, 0.04, front), (x0, 1.85, 0.0), 0.006, tint=RED)
-    p.box("Plastic", (x1, 0.04, front), (0.45, 1.85, 0.0), 0.006, tint=RED)
-    p.box("Plastic", (x0, y1, front), (x1, 1.85, 0.0), 0, tint=RED)
-    p.box("Plastic", (x0, 0.04, front), (x1, y0, 0.0), 0, tint=RED)
+    p.box("Plastic", (-0.45, 0.04, front), (x0, 1.63, 0.0), 0.008, 2, tint=case)
+    p.box("Plastic", (x1, 0.04, front), (0.45, 1.63, 0.0), 0.008, 2, tint=case)
+    p.box("Plastic", (-0.45, 1.6, front), (0.45, 1.85, 0.0), 0.008, 2, tint=case)
+    p.box("Plastic", (x0, 0.04, front), (x1, y0, 0.0), 0, tint=case)
     p.box("Plastic", (x0, y0, front + depth), (x1, y1, -0.002), 0, tint=inside)
     for lo, hi in (((x0, y0, front + 0.03), (x0 + 0.004, y1, front + depth)), ((x1 - 0.004, y0, front + 0.03), (x1, y1, front + depth)),
                    ((x0 + 0.004, y0, front + 0.03), (x1 - 0.004, y0 + 0.004, front + depth)), ((x0 + 0.004, y1 - 0.004, front + 0.03), (x1 - 0.004, y1, front + depth))):
         p.box("Plastic", lo, hi, 0, tint=inside)
+    # Lit from over its top shelf and up both sides
     p.box("Screen", (x0 + 0.03, y1 - 0.022, front + 0.05), (x1 - 0.03, y1 - 0.004, front + 0.08), 0.003, tint=(4.0, 2.6, 1.9))
+    for x in (x0 + 0.006, x1 - 0.012):
+        p.box("Screen", (x, y0 + 0.02, front + 0.045), (x + 0.006, y1 - 0.02, front + 0.056), 0.002, tint=(4.0, 2.6, 1.9))
     for x in (-0.38, 0.38):
         for z in (-0.7, -0.08):
             p.cyl("DarkPlastic", (x, 0.02, z), 0.028, 0.04, seg=10)
-    cans, packs = ("can_a", "can_b", "can_c", "can_d"), ("pack_a", "pack_b", "pack_c", "pack_d")
     for r in range(5):
         y = y0 + 0.03 + r * 0.196
         p.box("Steel", (x0 + 0.004, y - 0.006, front + 0.06), (x1 - 0.004, y, front + depth), 0)
-        p.box("DarkPlastic", (x0 + 0.004, y - 0.02, front + 0.05), (x1 - 0.004, y + 0.004, front + 0.06), 0)
+        p.box("DarkPlastic", (x0 + 0.004, y - 0.026, front + 0.046), (x1 - 0.004, y + 0.004, front + 0.06), 0.002)
+        p.card("vend_price", ((x0 + x1) / 2, y - 0.011, front + 0.0465), 0.538, 0.025, 0.001)
+        # Coils that push them out
         for k in range(6):
             x = x0 + 0.05 + k * 0.09
-            page = (cans if r < 2 else packs)[(k // 2 + r) % 4]
-            for back in range(p.rng.randrange(0, 4)):
-                z = front + 0.1 + (3 - 1 - back) * 0.1
-                if r < 2:
-                    can(p, (x, y, z), page)
-                else:
-                    p.card(page, (x, y + 0.063, z + 0.015), 0.074, 0.124, 0.03)
-        for k in range(7):
-            x = x0 + 0.006 + k * 0.0895
-            p.box("Steel", (x - 0.0012, y, front + 0.062), (x + 0.0012, y + 0.03, front + depth - 0.02), 0)
+            p.tube("Steel", [(x + 0.036 * math.cos(j * 0.9), y + 0.04 + 0.036 * math.sin(j * 0.9), front + 0.072 + j * 0.013) for j in range(30)], 0.0012, 3)
     # Its pane in a frame
     p.box("Glass", (x0, y0, front + 0.008), (x1, y1, front + 0.013), 0)
     for lo, hi in (((x0 - 0.02, y0 - 0.02), (x1 + 0.02, y0 + 0.012)), ((x0 - 0.02, y1 - 0.012), (x1 + 0.02, y1 + 0.02)), ((x0 - 0.02, y0 + 0.012), (x0 + 0.012, y1 - 0.012)), ((x1 - 0.012, y0 + 0.012), (x1 + 0.02, y1 - 0.012))):
-        p.box("DarkPlastic", (lo[0], lo[1], front - 0.012), (hi[0], hi[1], front + 0.016), 0.003)
-    p.card("vend_head", (0, 1.735, front + 0.0005), 0.78, 0.1226, 0.004)
+        p.box("DarkPlastic", (lo[0], lo[1], front - 0.012), (hi[0], hi[1], front + 0.016), 0.004)
+    # The sign over it, lit, in a steel frame
+    p.box("Steel", (-0.44, 1.645, front - 0.014), (0.44, 1.825, front + 0.004), 0.005, 2)
+    p.card("scr_vend", (0, 1.735, front - 0.0135), 0.855, 0.16, 0.002)
     # What is paid at, and where it drops
     p.box("DarkPlastic", (0.205, 0.86, front - 0.012), (0.415, 1.56, front + 0.005), 0.005)
     p.card("scr_ready", (0.31, 1.49, front - 0.0115), 0.16, 0.08)
@@ -231,10 +225,32 @@ def vending():
     p.box("DarkPlastic", (0.3, 1.095, front - 0.0192), (0.306, 1.145, front - 0.0175), 0)
     p.box("Steel", (0.245, 0.9, front - 0.016), (0.375, 1.0, front - 0.01), 0.003)
     p.box("DarkPlastic", (0.255, 0.91, front - 0.0175), (0.365, 0.985, front - 0.0155), 0)
-    p.box("DarkPlastic", (-0.345, 0.2, front - 0.01), (0.125, 0.44, front + 0.005), 0.006)
-    p.box("Steel", (-0.32, 0.225, front - 0.016), (0.1, 0.4, front - 0.009), 0.004, tint=DARK)
-    p.box("DarkPlastic", (-0.2, 0.385, front - 0.022), (-0.02, 0.4, front - 0.012), 0.003)
-    return p
+    p.box("Steel", (-0.36, 0.19, front - 0.008), (0.14, 0.45, front + 0.005), 0.006, 2)
+    p.box("DarkPlastic", (-0.335, 0.215, front - 0.013), (0.115, 0.425, front - 0.006), 0.005)
+    p.box("Glazing", (-0.32, 0.23, front - 0.0165), (0.1, 0.41, front - 0.0125), 0.003)
+    p.box("Steel", (-0.2, 0.385, front - 0.024), (-0.02, 0.398, front - 0.016), 0.003)
+    out = [p]
+    for k, letter in enumerate("abcd"):
+        c = Prop("vend_can_" + letter, 600 + k)
+        r, h = 0.032, 0.116
+        c.lathe("Steel", [(0.0, 0.006), (r * 0.72, 0.004), (r * 0.8, 0.0), (r * 0.98, 0.008), (r * 0.98, h - 0.012), (r * 0.8, h - 0.002), (r * 0.8, h), (r * 0.74, h), (r * 0.72, h - 0.004), (0.0, h - 0.004)], seg=16)
+        c.sheet("Print", 14, 1, lambda u, v: (math.sin((0.25 - u) * 2 * math.pi) * r, h * 0.885 - v * h * 0.8, -math.cos((0.25 - u) * 2 * math.pi) * r), page="can_" + letter)
+        out.append(c)
+    for k, letter in enumerate("abcd"):
+        # A packet, blown up, flat at its ends
+        c = Prop("vend_pack_" + letter, 610 + k)
+        deep = (0.02, 0.015, 0.011, 0.009)[k]
+
+        def skin(u, v, side):
+            end = min(v, 1 - v) / 0.075
+            full = min(1.0, max(0.0, end - 1.0) / 2.6) ** 0.55 * (1 - abs(2 * u - 1) ** 3.2)
+            wide = 0.076 * (1 - 0.06 * math.sin(v * math.pi))
+            fold = 0.0012 * math.sin(u * 19 + v * 9 + k) * full
+            return ((0.5 - u) * wide, 0.128 * (1 - v), side * (0.0006 + deep * full + fold))
+        c.sheet("Print", 8, 12, lambda u, v: skin(u, v, -1), page="pack_" + letter)
+        c.sheet("Print", 5, 8, lambda u, v: skin(1 - u, v, 1), page="pack_" + letter)
+        out.append(c)
+    return out
 
 def sofa():
     p = Prop("sofa", 214)
@@ -251,15 +267,36 @@ def sofa():
     return p
 
 def papers_floor():
+    """Let fall: some face down, their corners lifting, and a clipboard."""
     p = Prop("papers_floor", 215)
-    for k in range(8):
-        with p.at(((p.rng.random() - 0.5) * 0.9, 0.001 + k * 0.0006, (p.rng.random() - 0.5) * 0.8), yaw=p.rng.random() * 360):
-            def leaf(u, v, k=k):
-                lift = 0.02 * abs(noise.noise(Vector((u * 2, v * 2, k * 3.0)))) * (0.2 + (u - 0.5) ** 2 * 3)
-                return ((u - 0.5) * 0.21, 0.004 + lift, (0.5 - v) * 0.297)
-            p.sheet("Print", 4, 5, lambda u, v, leaf=leaf: leaf(1 - u, v), page=PAGES[k % len(PAGES)])
-    p.box("Plastic", (-0.3, 0.0, 0.1), (-0.05, 0.03, 0.42), 0.004, yaw=24, tint=BLUE)
-    return p
+    for k in range(11):
+        a, d = k * 2.4 + p.rng.random(), 0.1 + 0.5 * p.rng.random()
+        curl, corner, down = 0.012 + 0.03 * p.rng.random(), p.rng.randrange(4), k in (2, 6, 9)
+        with p.at((math.cos(a) * d * 1.15, 0.001 + k * 0.0007, math.sin(a) * d), yaw=p.rng.random() * 360):
+            def leaf(u, v, k=k, curl=curl, corner=corner):
+                cu, cv = (u if corner & 1 else 1 - u), (v if corner & 2 else 1 - v)
+                lift = curl * max(0.0, cu + cv - 1.25) ** 1.6 * 2.0 + 0.004 * abs(noise.noise(Vector((u * 2.2, v * 2.2, k * 3.0))))
+                return ((0.5 - u) * 0.21, 0.002 + lift, (0.5 - v) * 0.297)
+            if down:
+                p.sheet("Paper", 5, 6, leaf)
+            else:
+                p.sheet("Print", 5, 6, leaf, page=PAGES[k % len(PAGES)])
+    with p.at((-0.2, 0.009, 0.12), yaw=24):
+        p.box("Wood", (-0.118, 0.0, -0.165), (0.118, 0.005, 0.165), 0.004, 2, tint=(0.62, 0.42, 0.26))
+        p.card("page_check", (0, 0.005, -0.006), 0.205, 0.29, 0.0012, flat=True)
+        p.box("Steel", (-0.055, 0.005, 0.13), (0.055, 0.012, 0.158), 0.003)
+        p.cyl("Steel", (0, 0.014, 0.145), 0.005, 0.09, axis="x", seg=8)
+    out = [p]
+    # And one by itself, two ways
+    for k, name in enumerate(("paper_a", "paper_b")):
+        q = Prop(name, 216 + k)
+
+        def alone(u, v, k=k):
+            cu, cv = (u if k else 1 - u), (1 - v if k else v)
+            return ((0.5 - u) * 0.21, 0.0015 + (0.022 + 0.02 * k) * max(0.0, cu + cv - 1.2) ** 1.6 * 2.0 + 0.003 * abs(noise.noise(Vector((u * 2.2, v * 2.2, k * 5.0)))), (0.5 - v) * 0.297)
+        q.sheet("Print", 5, 6, alone, page=PAGES[k])
+        out.append(q)
+    return out
 
 def chair_fallen():
     p = Prop("chair_fallen", 216)
@@ -387,4 +424,4 @@ def supplies():
 
 def clutter():
     return clock() + [make() for make in (bin_, extinguisher, first_aid, trolley, mop_bucket, gas_bottles, cable_reel, ladder, cone, whiteboard, water_cooler,
-                                vending, sofa, papers_floor, chair_fallen, bench)] + blinds() + supplies()
+                                sofa, chair_fallen, bench)] + papers_floor() + vending() + blinds() + supplies()

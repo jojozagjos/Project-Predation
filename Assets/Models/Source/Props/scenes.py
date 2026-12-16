@@ -6,6 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import bmesh  # noqa: E402
 from mathutils import Vector, noise  # noqa: E402
 
 from parts import *  # noqa: E402,F403
@@ -241,11 +242,58 @@ def fallen():
     return made
 
 def bag(p, at, yaw, tint):
-    """A holdall, full, its straps fallen over it."""
+    """A holdall, full and slumped: zipped along its top, webbing round it to its handles, a pocket on its front, its shoulder strap over it."""
+    half, wide, high = 0.29, 0.15, 0.27
+
+    def skin(x, a):
+        """Its side at `a` round from its top, `x` along it."""
+        s, c = math.sin(a), math.cos(a)
+        r = (abs(s) ** 2.7 + abs(c) ** 2.7) ** (-1 / 2.7)
+        t = x / half
+        sag = 0.035 * (1 - t * t) * max(0.0, c) + 0.012 * abs(noise.noise(Vector((x * 7 + yaw, a * 1.6, 3.0))))
+        out = 1.0 - 0.05 * t * t + 0.028 * noise.noise(Vector((x * 9, a * 2.2, yaw * 0.07)))
+        return (x, max(0.002, high / 2 + c * r * high / 2 - sag), s * r * wide * out)
+    webbing = (0.5, 0.5, 0.52)
     with p.at(at, yaw=yaw):
-        p.cushion("Fabric", (0, 0.15, 0), (0.58, 0.3, 0.28), k=3.6, cuts=7, pinch=0.05, wrinkle=0.02, seed=yaw * 0.1 + 2, tint=tint)
-        p.tube("DarkPlastic", [(-0.2, 0.294, 0.0), (0.2, 0.296, 0.0)], 0.005, 6)
+        bm = bmesh.new()
+        around, rings = 30, []
+        for x, fill in [(-half - 0.018, 0.0), (-half - 0.016, 0.5), (-half - 0.006, 0.86)] + [(-half + 2 * half * i / 18, 1.0) for i in range(19)] + [(half + 0.006, 0.86), (half + 0.016, 0.5), (half + 0.018, 0.0)]:
+            ring = []
+            for k in range(around):
+                _, y, z = skin(max(-half, min(half, x)), 2 * math.pi * k / around)
+                ring.append(bm.verts.new((x, high / 2 + (y - high / 2) * fill, z * fill)))
+            rings.append(ring)
+        for a, b in zip(rings, rings[1:]):
+            for k in range(around):
+                bm.faces.new((a[k], a[(k + 1) % around], b[(k + 1) % around], b[k]))
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004)
+        p.add("Fabric", bm, tint, 60.0)
+        # Piped round its ends, zipped along its top
         for s in (-1, 1):
-            p.tube("DarkPlastic", [(-0.13, 0.1, s * 0.142), (-0.12, 0.26, s * 0.12), (-0.07, 0.33, s * 0.07), (0.07, 0.33, s * 0.05), (0.12, 0.26, s * 0.12), (0.13, 0.1, s * 0.142)], 0.011, 6, bend=0.05, flat=0.5)
+            p.tube("DarkPlastic", [skin(s * half, 2 * math.pi * k / 20) for k in range(20)], 0.005, 5, closed=True)
+        top = [skin(-half + 0.03 + (2 * half - 0.06) * k / 10, 0.0) for k in range(11)]
+        p.tube("DarkPlastic", [(x, y + 0.001, z) for x, y, z in top], 0.012, 6, flat=0.3)
+        p.tube("Steel", [(x, y + 0.004, z) for x, y, z in top], 0.0028, 4)
+        x, y, z = top[8]
+        p.box("Steel", (x - 0.012, y + 0.002, -0.007), (x + 0.012, y + 0.013, 0.007), 0.002)
+        p.box("DarkPlastic", (x + 0.01, y + 0.006, -0.005), (x + 0.045, y + 0.009, 0.005), 0.001)
+        # Webbing up either side, its ends the handles, one fallen each way
+        for s in (-1, 1):
+            up = [0.62, 0.52, 0.42, 0.32, 0.2, 0.12]
+            left = [skin(-0.12, s * math.pi * a) for a in up]
+            right = [skin(0.12, s * math.pi * a) for a in reversed(up)]
+            grow = lambda q: (q[0], q[1] + 0.002, q[2] + s * 0.004)
+            loop = [(-0.1, high + 0.03 - 0.012 * s, s * 0.075), (-0.05, high + 0.055 - 0.02 * s, s * 0.1), (0.05, high + 0.055 - 0.02 * s, s * 0.1), (0.1, high + 0.03 - 0.012 * s, s * 0.075)]
+            p.tube("Fabric", [grow(q) for q in left] + loop + [grow(q) for q in right], 0.014, 6, bend=0.03, flat=0.28, tint=webbing)
+            p.cushion("DarkPlastic", (0, high + 0.056 - 0.02 * s, s * 0.101), (0.1, 0.024, 0.034), k=4, cuts=2)
+        # A pocket on its front, and a tag on one end
+        p.cushion("Fabric", (0.0, 0.115, -wide * 0.98), (0.2, 0.13, 0.05), k=5, cuts=5, wrinkle=0.006, seed=yaw * 0.1 + 5, tint=tint)
+        p.tube("Steel", [(-0.08, 0.165, -wide - 0.016), (0.08, 0.165, -wide - 0.016)], 0.0025, 4)
+        p.box("Steel", (0.055, 0.158, -wide - 0.023), (0.075, 0.172, -wide - 0.015), 0.002)
+        for s in (-1, 1):
+            p.tube("Steel", [(s * (half + 0.012), 0.2 + 0.016 * math.cos(2 * math.pi * k / 10), 0.016 * math.sin(2 * math.pi * k / 10)) for k in range(10)], 0.003, 5, closed=True)
+        # The shoulder strap from end to end, down over its back on to the floor
+        p.tube("Fabric", [(-half - 0.014, 0.19, 0.0), (-half - 0.03, 0.1, 0.05), (-half - 0.02, 0.012, 0.13), (-0.2, 0.008, 0.21), (-0.02, 0.008, 0.25), (0.16, 0.008, 0.22), (half + 0.02, 0.012, 0.14),
+                          (half + 0.032, 0.1, 0.05), (half + 0.014, 0.19, 0.0)], 0.016, 6, bend=0.05, flat=0.22, tint=webbing)
 
 export([barricade, camp, lamp, hurt, spill, luggage, charred, fallen], "scenes")

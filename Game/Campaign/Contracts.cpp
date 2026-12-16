@@ -124,7 +124,6 @@ bool Rules::LoadFromFile(const std::filesystem::path& file, std::string* error)
     loaded.thingMoney = std::clamp(root.value("thing_money", loaded.thingMoney), 0.0f, 1.0f);
     loaded.moduleFrom = root.value("module_from", loaded.moduleFrom);
     loaded.leadPay = std::max(root.value("lead_pay", loaded.leadPay), 1.0f);
-    loaded.standingPay = root.value("standing_pay", loaded.standingPay);
     loaded.leadChance = std::clamp(root.value("lead_chance", loaded.leadChance), 0.0f, 1.0f);
     loaded.extraReward = std::max<int64_t>(root.value("extra_reward", loaded.extraReward), 0);
     loaded.markerReward = std::max<int64_t>(root.value("marker_reward", loaded.markerReward), 0);
@@ -170,7 +169,7 @@ int64_t Rules::Reward(const std::string& kind, float lightYearsFromHome, int ris
 }
 
 Terms Draw(const Rules& rules, const std::function<float()>& dice, const std::string& kind, float lightYearsFromHome, int risk,
-           const std::vector<std::string>& wants, bool lead, int standing)
+           const std::vector<std::string>& wants, bool lead)
 {
     // Every throw made whatever comes of the others
     const float thingThrow = dice();
@@ -184,10 +183,6 @@ Terms Draw(const Rules& rules, const std::function<float()>& dice, const std::st
     Terms terms;
     double pay = static_cast<double>(rules.Reward(kind, lightYearsFromHome, risk)) * (0.9 + 0.2 * static_cast<double>(give));
     pay *= lead ? static_cast<double>(rules.leadPay) : 1.0;
-    if (!rules.standingPay.empty())
-    {
-        pay *= static_cast<double>(rules.standingPay[static_cast<size_t>(std::clamp(standing, 0, static_cast<int>(rules.standingPay.size()) - 1))]);
-    }
     std::vector<std::string> may;
     for (const std::string& want : wants)
     {
@@ -308,7 +303,6 @@ CampaignState::Contract* Complete(CampaignState& campaign, uint64_t system, int 
     {
         ++campaign.ownedModules[contract->thing.substr(7)];
     }
-    ++campaign.jobs;
     if (contract->set >= 0)
     {
         campaign.setContractsDone = std::max(campaign.setContractsDone, contract->set + 1);

@@ -1152,3 +1152,25 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1093 | (Your note) Fog at test_site and on the test map | Back at test_site as the world has it. A thin haze on the test map. |
 | 1094 | (Your note) Things in the distance | On the test map they were a site's far landmarks, its windsock and its birds, and the parked ship. Each place is now left out whole when you are not at it, from outposts and sites as well. |
 | 1095 | A gap in an outpost's woods | Trees a kilometre off were left out where the test map stands. |
+| 1096 | (Your note) Loadout screen | Laid out again. The list scrolls, and shows only what you own. |
+| 1097 | (Your note) Suit screen | Each part and upgrade says what it does before you fit it, and fitting is one press. |
+| 1098 | (Your note) Shuttle ramp | It unlatches, cracks open, then swings down, with its own timing for each. |
+| 1099 | (Your note) Mission complete | Shown by the suit when you get back, one line at a time, as part of the visor. |
+| 1100 | (Your note) First three contracts | They are on the starting planet. |
+| 1101 | (Your note) Ship and shuttle flying | They point where they are going and lean into turns. The lean was far too much and is now 5 degrees at most, slow, and nothing on small turns. |
+| 1102 | (Your note) Sitting down and standing up | The body moves in and out of the seat and the camera stays with it. |
+| 1103 | (Your note) Starter ship doors and drop doors | Textured, with panels, seams and seals. |
+| 1104 | (Your note) Planet name in the arrival | Shown once, when the camera faces the planet. |
+| 1105 | (Your note) Briefing | Laid out again, with the planet and the site drawn on the table. Visibility is a distance, not good or fair. The light strip on the table is gone. |
+| 1106 | (Your note) Jump when entering the second planet | The ground and clouds are got ready before they can be seen. |
+| 1107 | (Your note) Taking things out | What you extract goes straight into your inventory. The data drive slides out of the machine, and nothing just appears. |
+| 1108 | (Your note) Boards, pages and screens | Every building writes its own: logs, checks, rotas, notes, stores, door lists and whiteboards, with its real room numbers. The evacuation plan is the real floor, with where you are and the way out. |
+| 1109 | (Your note) Bags and the saw | Made again. Bags come in several colours. |
+| 1110 | (Your note) Things on desks, tables and counters | Placed one by one and different in every room: screens, lamps, binders, mugs, trays, plates in the rack, tools on the board. |
+| 1111 | (Your note) Papers on the floor | Most have something to read on them, the rest are face down. Curled corners. |
+| 1112 | (Your note) Vending machines | A lit title, and proper cans and packets, some rows running out. |
+| 1113 | (Your note) Frame rate in the mess | Rooms behind walls were still being drawn. What is hidden behind a wall is now left out. |
+| 1114 | (Your note) Items with screens | The map, tracker, motion sensor, signal finder and circuit tester have new screens. |
+| 1115 | (Your note) Ship terminal | It shows how many contracts there are. The record is now a plain job history. Discounts and commendations are gone. |
+| 1116 | (Your note) Ship entry shot | Removed. |
+| 1117 | (Your note) Colours | A colour wheel for the ship, and for the shuttle. |

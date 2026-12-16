@@ -660,8 +660,8 @@ TEST_CASE("Setting out from orbit turns first, leaves gently, never passes throu
         const Body& from = *system.Find(home);
         const Body& to = *system.Find(destination);
         const float align = Travel::AlignSeconds(campaign, system);
-        CHECK(align >= 8.0f * Travel::Pace(campaign));
-        CHECK(align <= 22.0f * Travel::Pace(campaign));
+        CHECK(align >= 4.0f * Travel::Pace(campaign));
+        CHECK(align <= 45.0f * Travel::Pace(campaign));
         constexpr float kEarth = 4.26e-5f;
         bool arrived = false;
         float closestToAWorld = 1.0e9f;
@@ -685,8 +685,8 @@ TEST_CASE("Setting out from orbit turns first, leaves gently, never passes throu
             const float fromHome = static_cast<float>(glm::length(system.PositionD(home, campaign.clock) - campaign.travel.position));
             if (t < align)
             {
-                // Turning: still in orbit, a little higher, carried round with the world
-                CHECK(fromHome < Travel::OrbitRadius(from) * 1.3f);
+                // Curving out, near the world and carried along with it
+                CHECK(fromHome < Travel::OrbitRadius(from) * 6.0f);
             }
             else if (t < align + 12.0 && !arrived)
             {
@@ -694,7 +694,7 @@ TEST_CASE("Setting out from orbit turns first, leaves gently, never passes throu
                 steadilyAway = steadilyAway && fromHome >= lastFromHome * 0.999f;
                 if (t > align + 5.0 && t < align + 5.05)
                 {
-                    CHECK(fromHome < Travel::OrbitRadius(from) * 12.0f);
+                    CHECK(fromHome < Travel::OrbitRadius(from) * 14.0f);
                 }
             }
             lastFromHome = fromHome;

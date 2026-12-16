@@ -42,12 +42,24 @@ struct Maker
         Add(Form::Model, Kind::Furniture, at, scale, glm::angleAxis(turned, glm::vec3(0.0f, 1.0f, 0.0f)));
         out.furnishing.back().text = name;
     }
+    // The same in a colour of its own, or carrying one of the building's pages (SitePrints)
+    void Loose(const char* name, const glm::vec3& at, float turned, const glm::vec3& tint, uint32_t page = 0)
+    {
+        Model(name, at, turned);
+        out.furnishing.back().tint = tint;
+        out.furnishing.back().shape = page;
+    }
     // Something growing, as it grows outside (Form::Shrub, Tuft, Sprig)
     void Grows(Form form, const glm::vec3& at, const glm::vec3& size, const glm::vec3& green, uint32_t seed)
     {
         Add(form, Kind::Leaf, at, size);
         out.furnishing.back().tint = green;
         out.furnishing.back().shape = seed;
+    }
+    // Somewhere to sit, the top of it at `at`, facing -z or turned from it
+    void Seat(const glm::vec3& at, float turned = 0.0f)
+    {
+        out.seats.push_back({foot + turn * at, turn * glm::angleAxis(turned, glm::vec3(0.0f, 1.0f, 0.0f)), at.y});
     }
     void Solid(const glm::vec3& lo, const glm::vec3& hi)
     {
@@ -80,6 +92,12 @@ struct Draws
     }
     bool Chance(float p) { return Unit() < p; }
     int Of(int count) { return static_cast<int>(Unit() * static_cast<float>(count)); }
+    // Which of the building's pages something carries (SitePrints)
+    uint32_t Page()
+    {
+        Unit();
+        return (roll >> 7) | 0x80000000u;
+    }
 };
 
 using Purpose = FacilityLayout::Purpose;
@@ -91,6 +109,7 @@ struct Round
     Purpose purpose = Purpose::None;
     Condition condition = Condition::Kept;
     glm::vec2 side{0.0f};
+    int fitting = -1;   // which of the building's it is
     bool wall = true;   // stands against a wall
     bool inner = true;
     bool afloat = false; // in the water, whatever is loose washed away
@@ -146,6 +165,255 @@ void Stock(Maker& m, float x0, float x1, float y, float deep, Draws& draw)
     }
 }
 
+constexpr glm::vec3 kWhite{1.0f};
+constexpr glm::vec3 kMugs[] = {glm::vec3(1.0f), {0.95f, 0.88f, 0.7f}, {0.16f, 0.3f, 0.5f}, {0.6f, 0.1f, 0.07f}, {0.2f, 0.42f, 0.3f}, {0.1f, 0.1f, 0.11f}, {0.85f, 0.6f, 0.12f}};
+constexpr glm::vec3 kBinders[] = {{0.16f, 0.3f, 0.5f}, {0.4f, 0.41f, 0.43f}, {0.6f, 0.09f, 0.06f}, {0.2f, 0.42f, 0.3f}, {0.08f, 0.08f, 0.09f}, {0.9f, 0.62f, 0.1f}};
+constexpr glm::vec3 kPins[] = {{0.75f, 0.09f, 0.06f}, {0.16f, 0.3f, 0.6f}, {1.0f, 0.72f, 0.08f}, {0.2f, 0.5f, 0.3f}, glm::vec3(1.0f)};
+
+void Mug(Maker& m, const glm::vec3& at, Draws& draw, bool over = false) { m.Loose(over ? "set_mug_over" : "set_mug", at, draw.Unit() * glm::two_pi<float>(), kMugs[draw.Of(7)]); }
+void Plates(Maker& m, const glm::vec3& at, int count)
+{
+    for (int i = 0; i < count; ++i)
+    {
+        m.Model("set_plate", at + glm::vec3(0.0f, static_cast<float>(i) * 0.0075f, 0.0f));
+    }
+}
+
+// What is stood along a top from `x0` to `x1`, each about `z`, picked from `of`
+enum class Put : uint8_t
+{
+    Lamp,
+    Trays,
+    Binders,
+    Papers,
+    Paper,
+    Mug,
+    Laptop,
+    Microwave,
+    Kettle,
+    Jars,
+    Board,
+    Rack,
+    Plates,
+    Tray,
+    Motor,
+    Tin,
+    Toolbox,
+    Cans
+};
+void Along(Maker& m, float x0, float x1, float y, float z, std::vector<Put> of, float gaps, Draws& draw)
+{
+    const bool right = draw.Chance(0.5f); // Filled from either end
+    float at = right ? x1 : x0;
+    const auto room = [&] { return right ? at - x0 : x1 - at; };
+    while (!of.empty() && room() > 0.1f)
+    {
+        if (draw.Chance(gaps))
+        {
+            at += (right ? -1.0f : 1.0f) * (0.1f + draw.Unit() * 0.22f);
+            continue;
+        }
+        const auto pick = of.begin() + draw.Of(static_cast<int>(of.size()));
+        const Put what = *pick;
+        of.erase(pick);
+        const int count = what == Put::Binders ? 2 + draw.Of(4) : what == Put::Jars ? 1 + draw.Of(4) : 1;
+        float wide = 0.12f;
+        switch (what)
+        {
+        case Put::Lamp: wide = 0.2f; break;
+        case Put::Trays: wide = 0.28f; break;
+        case Put::Binders: wide = 0.079f * static_cast<float>(count) + 0.01f; break;
+        case Put::Papers: wide = 0.28f; break;
+        case Put::Paper: wide = 0.26f; break;
+        case Put::Mug: wide = 0.13f; break;
+        case Put::Laptop: wide = 0.4f; break;
+        case Put::Microwave: wide = 0.56f; break;
+        case Put::Kettle: wide = 0.26f; break;
+        case Put::Jars: wide = 0.115f * static_cast<float>(count); break;
+        case Put::Board: wide = 0.42f; break;
+        case Put::Rack: wide = 0.43f; break;
+        case Put::Plates: wide = 0.26f; break;
+        case Put::Tray: wide = 0.43f; break;
+        case Put::Motor: wide = 0.5f; break;
+        case Put::Tin: wide = 0.12f; break;
+        case Put::Toolbox: wide = 0.5f; break;
+        case Put::Cans: wide = 0.38f; break;
+        }
+        if (wide > room())
+        {
+            continue;
+        }
+        const float x = right ? at - wide * 0.5f : at + wide * 0.5f;
+        at += right ? -wide - 0.025f : wide + 0.025f;
+        const glm::vec3 spot{x, y, z};
+        const float crooked = (draw.Unit() - 0.5f) * 0.36f;
+        switch (what)
+        {
+        case Put::Lamp: m.Model("set_lamp", spot, crooked * 3.0f); break;
+        case Put::Trays: m.Loose("set_trays", spot, crooked * 0.3f, kWhite, draw.Page()); break;
+        case Put::Binders:
+            for (int k = 0; k < count; ++k)
+            {
+                m.Loose("set_binder", {x - wide * 0.5f + 0.045f + 0.079f * static_cast<float>(k), y, z}, 0.0f, kBinders[draw.Of(6)], draw.Page());
+            }
+            break;
+        case Put::Papers: m.Loose("set_papers", spot, crooked, kWhite, draw.Page()); break;
+        case Put::Paper: m.Loose("set_paper", spot, crooked * 1.4f, kWhite, draw.Page()); break;
+        case Put::Mug: Mug(m, spot, draw); break;
+        case Put::Laptop: m.Model("set_laptop", spot, crooked * 0.6f); break;
+        case Put::Microwave: m.Model("set_microwave", spot); break;
+        case Put::Kettle: m.Model("set_kettle", spot, crooked * 2.0f); break;
+        case Put::Jars:
+            for (int k = 0; k < count; ++k)
+            {
+                static constexpr glm::vec3 kFilled[] = {{0.6f, 0.4f, 0.2f}, {0.9f, 0.85f, 0.7f}, {0.35f, 0.2f, 0.12f}, {0.5f, 0.2f, 0.1f}, {0.35f, 0.4f, 0.2f}};
+                m.Loose("set_jar", {x - wide * 0.5f + 0.0575f + 0.115f * static_cast<float>(k), y, z + 0.03f * draw.Unit()}, 0.0f, kFilled[draw.Of(5)]);
+            }
+            break;
+        case Put::Board: m.Model("set_board", spot, crooked); break;
+        case Put::Rack:
+        {
+            m.Model("set_rack", spot, 0.0f);
+            for (int k = 0; k < 8; ++k)
+            {
+                if (draw.Chance(0.5f))
+                {
+                    m.Model("set_plate_up", spot + glm::vec3(-0.157f + static_cast<float>(k) * 0.045f, 0.0f, 0.0f));
+                }
+            }
+            break;
+        }
+        case Put::Plates: Plates(m, spot, 2 + draw.Of(9)); break;
+        case Put::Tray: m.Model("set_tray", spot, crooked * 0.5f); break;
+        case Put::Motor: m.Model("set_motor", spot - glm::vec3(0.08f, 0.0f, 0.0f), crooked); break;
+        case Put::Tin: m.Model("set_tin", spot, crooked * 6.0f); break;
+        case Put::Toolbox: m.Model("toolbox", spot, crooked * 0.4f); break;
+        case Put::Cans: m.Model("cans", spot, crooked); break;
+        }
+    }
+}
+
+// A desk's top: where its chair is, what is worked on there, and what has gathered round it
+void DeskTop(Maker& m, float chair, float front, float back, const Round& round, Draws& draw)
+{
+    constexpr float kTop = 0.748f;
+    const bool two = draw.Chance(0.3f);
+    const float screens = std::clamp(chair, -0.34f, 0.34f);
+    float left = screens - 0.31f;
+    float right = screens + 0.31f;
+    if (draw.Chance(0.1f))
+    {
+        m.Model("set_laptop", {chair, kTop, front + 0.3f}, (draw.Unit() - 0.5f) * 0.4f);
+        left = right = screens;
+    }
+    else if (two)
+    {
+        left = -0.58f;
+        right = 0.52f;
+        m.Loose("set_monitor", {-0.33f, kTop, back - 0.2f}, 0.16f, kWhite, draw.Page());
+        m.Loose("set_monitor", {0.26f, kTop, back - 0.2f}, -0.16f, kWhite, draw.Page());
+        m.Model("set_keys", {std::clamp(chair, -0.4f, 0.4f) - 0.02f, kTop, front + 0.2f});
+    }
+    else
+    {
+        m.Loose("set_monitor", {screens, kTop, back - 0.2f}, (draw.Unit() - 0.5f) * 0.2f, kWhite, draw.Page());
+        m.Model("set_keys", {chair - 0.02f, kTop, front + 0.2f});
+    }
+    const std::vector<Put> behind{Put::Lamp, Put::Trays, Put::Binders, Put::Binders, Put::Mug, Put::Papers};
+    Along(m, -0.72f, left, kTop, back - 0.2f, behind, 0.25f, draw);
+    Along(m, right, 0.72f, kTop, back - 0.2f, behind, 0.25f, draw);
+    const std::vector<Put> before{Put::Papers, Put::Paper, Put::Mug, Put::Paper};
+    Along(m, -0.72f, chair - 0.26f, kTop, front + 0.19f, before, 0.35f, draw);
+    Along(m, chair + 0.36f, 0.72f, kTop, front + 0.19f, before, 0.35f, draw);
+    if (round.condition == Condition::Hurried && draw.Chance(0.5f))
+    {
+        Mug(m, {chair + (draw.Unit() - 0.5f) * 0.3f, kTop, front + 0.36f}, draw, true);
+    }
+}
+
+// What is pinned to a noticeboard, the plan of the building among it
+void Pinned(Maker& m, const Round& round, Draws& draw)
+{
+    constexpr float kFace = 0.0085f;
+    const auto pin = [&](const char* name, float x, float y, float askew, uint32_t page)
+    {
+        m.Loose(name, {x, y, kFace}, 0.0f, kPins[draw.Of(5)], page);
+        FacilityMap::Dressing& last = m.out.furnishing.back();
+        last.rotation = last.rotation * glm::angleAxis((draw.Unit() - 0.5f) * askew, glm::vec3(0.0f, 0.0f, 1.0f));
+        last.fitting = round.fitting;
+    };
+    const bool left = draw.Chance(0.5f);
+    pin("pin_plan", left ? -0.435f : 0.435f, 1.755f, 0.02f, 1u);
+    // Three more along the top beside it, and five under
+    const uint32_t first = draw.roll >> 4;
+    uint32_t page = 0;
+    const int safety = draw.Of(8);
+    for (int slot = 0; slot < 8; ++slot)
+    {
+        const bool over = slot < 3;
+        const float x = over ? (left ? 1.0f : -1.0f) * (-0.07f + static_cast<float>(slot) * 0.255f) : -0.53f + static_cast<float>(slot - 3) * 0.265f;
+        const float y = (over ? 1.755f : 1.31f) + (draw.Unit() - 0.5f) * 0.05f;
+        if (slot == safety)
+        {
+            pin("pin_safety", x, y, 0.06f, 1u);
+        }
+        else if (draw.Chance(0.6f))
+        {
+            pin("pin_page", x, y, 0.12f, (first + ++page) | 0x10000u);
+        }
+        else if (draw.Chance(0.75f))
+        {
+            const float off = 0.03f * (draw.Unit() - 0.5f);
+            pin("pin_note", x + off, y + 0.065f, 0.3f, draw.Page());
+            if (draw.Chance(0.6f))
+            {
+                pin("pin_note", x - off, y - 0.065f, 0.3f, draw.Page());
+            }
+        }
+    }
+}
+
+// Hung on the board over a workbench
+void Tools(Maker& m, float back, Draws& draw)
+{
+    const float z = back - 0.012f;
+    const auto hang = [&](const char* name, float x, float y)
+    {
+        if (draw.Chance(0.8f))
+        {
+            m.Model(name, {x, y, z});
+        }
+    };
+    hang("hung_spanners", -0.64f, 1.85f);
+    hang("hung_drivers", -0.16f, 1.85f);
+    hang("hung_hammer", 0.16f, 1.84f);
+    hang("hung_saw", 0.5f, 1.5f);
+    hang("hung_cable", 0.74f, 1.86f);
+}
+
+// What a machine has left to sell, its back at `at`
+void Goods(Maker& m, const glm::vec3& at, Draws& draw)
+{
+    static constexpr const char* kCans[] = {"vend_can_a", "vend_can_b", "vend_can_c", "vend_can_d"};
+    static constexpr const char* kPacks[] = {"vend_pack_a", "vend_pack_b", "vend_pack_c", "vend_pack_d"};
+    const int from = draw.Of(4);
+    const int wet = 2 + draw.Of(2);
+    for (int shelf = 0; shelf < 5; ++shelf)
+    {
+        for (int column = 0; column < 6; ++column)
+        {
+            const bool can = shelf < wet;
+            const char* what = (can ? kCans : kPacks)[(column / 2 + shelf + from) % 4];
+            const int left = std::min(draw.Of(6), 3);
+            for (int k = 0; k < left; ++k)
+            {
+                m.Model(what, at + glm::vec3(-0.335f + static_cast<float>(column) * 0.09f, 0.6315f + static_cast<float>(shelf) * 0.196f, -0.665f + static_cast<float>(k) * 0.09f),
+                        (draw.Unit() - 0.5f) * (can ? 0.7f : 0.08f));
+            }
+        }
+    }
+}
+
 // A fitting drawn
 void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<glm::vec3, glm::vec3>* solid, bool* felt)
 {
@@ -155,38 +423,69 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
     const bool kept = round.condition == Condition::Kept;
     switch (kind)
     {
-    case Fitting::Reception: m.Model("reception"); break;
+    case Fitting::Reception:
+        m.Model("reception");
+        if (!round.afloat)
+        {
+            Along(m, -1.0f, 0.02f, 0.745f, -back + 0.56f, {Put::Papers, Put::Mug, Put::Paper, Put::Papers, Put::Binders}, 0.3f, draw);
+        }
+        m.Seat({0.35f, 0.52f, -back + 1.27f});
+        break;
     case Fitting::Seat:
         if (round.purpose == Purpose::DiveLocker)
         {
             m.Model("bench");
             *solid = {{-0.7f, 0.0f, -0.18f}, {0.7f, 0.46f, 0.18f}};
             *felt = true;
+            m.Seat({-0.35f, 0.46f, -0.04f});
+            m.Seat({0.35f, 0.46f, -0.04f});
         }
         else if (!round.afloat && std::min(-round.side.x, round.side.y) > 1.0f && draw.Chance(0.45f))
         {
             m.Model("sofa", {0.0f, 0.0f, back - 0.46f});
             *solid = {{-0.99f, 0.0f, back - 0.9f}, {0.99f, 0.82f, back - 0.02f}};
             *felt = true;
+            m.Seat({-0.4f, 0.44f, back - 0.62f});
+            m.Seat({0.4f, 0.44f, back - 0.62f});
         }
         else
         {
             m.Model("seat");
+            for (int k = 0; k < 3 && !round.afloat; ++k)
+            {
+                m.Seat({w * (static_cast<float>(k) - 1.0f) / 3.0f, 0.49f, -0.06f});
+            }
         }
         break;
     case Fitting::PlantPot:
         m.Model("plant_pot");
         m.Grows(Form::Shrub, {0.0f, 0.38f, 0.0f}, {0.85f, 1.0f, 0.85f}, {0.36f, 0.56f, 0.26f}, draw.roll);
         break;
-    case Fitting::Noticeboard: m.Model("noticeboard", {0.0f, 0.0f, 0.0f}); break;
+    case Fitting::Noticeboard:
+        m.Model("noticeboard", {0.0f, 0.0f, 0.0f});
+        Pinned(m, round, draw);
+        break;
     case Fitting::Desk:
     {
         static constexpr const char* kDesks[] = {"desk_a", "desk_b", "desk_c"};
-        m.Model(kDesks[draw.Of(3)]);
+        static constexpr float kChairs[] = {-0.1f, 0.14f, -0.2f};
+        const int which = draw.Of(3);
+        m.Model(kDesks[which]);
+        if (!round.afloat)
+        {
+            m.Seat({kChairs[which], 0.52f, -back + 0.31f}, glm::pi<float>());
+            DeskTop(m, kChairs[which], back - 0.75f, back, round, draw);
+        }
         break;
     }
     case Fitting::Cabinet: m.Model(round.purpose == Purpose::Office || round.purpose == Purpose::Control ? (draw.Chance(0.75f) ? "cabinet_a" : "cabinet_b") : "cabinet_b"); break;
-    case Fitting::Console: m.Model("console"); break;
+    case Fitting::Console:
+        m.Model("console");
+        if (!round.afloat)
+        {
+            m.Seat({0.0f, 0.52f, -back + 0.29f}, glm::pi<float>());
+        }
+        break;
     case Fitting::Wallscreen: m.Model("wallscreen"); break;
     case Fitting::LabBench: m.Model(draw.Chance(0.5f) ? "lab_bench_a" : "lab_bench_b"); break;
     case Fitting::FumeHood: m.Model("fume_hood"); break;
@@ -195,8 +494,76 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
         m.Model(draw.Chance(kept ? 0.72f : 0.2f) ? "bed_a" : draw.Chance(kept ? 0.2f : 0.75f) ? "bed_b" : "bed_c");
         break;
     case Fitting::Bunk: m.Model(draw.Chance(kept ? 0.8f : 0.3f) ? "bunk_a" : "bunk_b"); break;
-    case Fitting::Table: m.Model(draw.Chance(0.5f) ? "table_a" : "table_b"); break;
-    case Fitting::Counter: m.Model(draw.Chance(0.5f) ? "counter_a" : "counter_b"); break;
+    case Fitting::Table:
+        m.Model("table");
+        if (!round.afloat)
+        {
+            // Where somebody sat, what they had, and what stands down the middle
+            for (const float side : {-1.0f, 1.0f})
+            {
+                for (const float x : {-0.42f, 0.42f})
+                {
+                    const float turned = side < 0.0f ? 0.0f : glm::pi<float>();
+                    const float askew = turned + (draw.Unit() - 0.5f) * 0.3f;
+                    if (draw.Chance(0.32f))
+                    {
+                        m.Model("set_tray", {x, 0.755f, side * 0.21f}, askew);
+                        if (draw.Chance(0.7f))
+                        {
+                            Mug(m, glm::vec3(x, 0.761f, side * 0.21f) + glm::angleAxis(askew, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.13f, 0.0f, 0.07f), draw);
+                        }
+                    }
+                    else if (draw.Chance(0.3f))
+                    {
+                        Mug(m, {x + (draw.Unit() - 0.5f) * 0.3f, 0.755f, side * 0.2f}, draw, !kept && draw.Chance(0.4f));
+                    }
+                    else if (draw.Chance(0.14f))
+                    {
+                        m.Loose("set_paper", {x, 0.755f, side * 0.2f}, askew, kWhite, draw.Page());
+                    }
+                }
+            }
+            static constexpr glm::vec3 kSauces[] = {{0.6f, 0.09f, 0.06f}, {0.95f, 0.88f, 0.7f}, {0.9f, 0.6f, 0.08f}, {0.2f, 0.1f, 0.05f}};
+            for (int k = draw.Of(4); k > 0; --k)
+            {
+                m.Loose("set_bottle", {-0.02f + static_cast<float>(k) * 0.07f, 0.755f, (draw.Unit() - 0.5f) * 0.05f}, 0.0f, kSauces[(k + draw.Of(2)) % 4]);
+            }
+            if (draw.Chance(0.2f))
+            {
+                m.Model("set_cards", {-0.1f, 0.755f, 0.0f}, draw.Unit() * 3.0f);
+            }
+        }
+        for (const float side : {-1.0f, 1.0f})
+        {
+            for (const float x : {-0.42f, 0.42f})
+            {
+                if (!round.afloat)
+                {
+                    m.Seat({x, 0.465f, side * 0.85f}, side < 0.0f ? glm::pi<float>() : 0.0f);
+                }
+            }
+        }
+        break;
+    case Fitting::Counter:
+    {
+        const bool sink = draw.Chance(0.5f);
+        m.Model(sink ? "counter_a" : "counter_b");
+        if (round.afloat)
+        {
+            break;
+        }
+        constexpr float kTop = 0.905f;
+        if (sink)
+        {
+            m.Loose("set_bottle", {0.2f, kTop, 0.2f}, 0.0f, {0.2f, 0.42f, 0.3f});
+            Along(m, 0.26f, 1.06f, kTop, 0.04f, {Put::Rack, Put::Plates, Put::Jars, Put::Tray, Put::Mug, Put::Mug, Put::Board}, 0.15f, draw);
+        }
+        else
+        {
+            Along(m, -1.04f, 1.04f, kTop, 0.05f, {Put::Microwave, Put::Kettle, Put::Jars, Put::Jars, Put::Board, Put::Plates, Put::Mug, Put::Mug, Put::Rack, Put::Tray}, 0.18f, draw);
+        }
+        break;
+    }
     case Fitting::Cooker: m.Model("cooker"); break;
     case Fitting::Fridge: m.Model("fridge"); break;
     case Fitting::Basin: m.Model("basin"); break;
@@ -216,7 +583,14 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
         m.Model(kPallets[draw.Of(3)]);
         break;
     }
-    case Fitting::Workbench: m.Model("workbench"); break;
+    case Fitting::Workbench:
+        m.Model("workbench");
+        Tools(m, back, draw);
+        if (!round.afloat)
+        {
+            Along(m, -0.94f, 0.5f, 0.9f, -0.05f, {Put::Motor, Put::Tin, Put::Papers, Put::Toolbox, Put::Cans, Put::Paper, Put::Mug}, 0.3f, draw);
+        }
+        break;
     case Fitting::Drum:
     {
         static constexpr const char* kDrums[] = {"drum_a", "drum_b", "drum_c"};
@@ -375,9 +749,10 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
         }
         break;
     case Fitting::PlantPot:
-        if (draw.Chance(round.purpose == Purpose::Mess ? 0.7f : 0.4f))
+        if (draw.Chance(round.purpose == Purpose::Mess ? 0.7f : 0.4f) && stand("vending", 0.92f, 0.82f, 1.85f, 0.12f))
         {
-            stand("vending", 0.92f, 0.82f, 1.85f, 0.12f);
+            const FacilityMap::Dressing machine = m.out.furnishing.back();
+            Goods(m, glm::inverse(m.turn) * (machine.centre - m.foot), draw);
         }
         stand("water_cooler", 0.32f, 0.34f, 1.4f, 0.15f);
         break;
@@ -562,7 +937,8 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
         }
         maker.turn = glm::angleAxis(fitted.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
         maker.yaw = fitted.yaw;
-        const Round round = RoundOf(layout, fitted);
+        Round round = RoundOf(layout, fitted);
+        round.fitting = static_cast<int>(i);
         // In the water standing in a flooded building (FacilityLayout::flooded)
         const float draft = Draft(fitted.kind);
         if (layout.flooded >= fitted.floor && draft >= 0.0f)

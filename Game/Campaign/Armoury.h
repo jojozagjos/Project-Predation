@@ -80,7 +80,7 @@ public:
     const Module* FindModule(const std::string& key) const;
     const std::vector<SuitThing>& SuitThings() const { return m_suitThings; }
     // Which modules an outpost's yard sells (indices into Modules), from its key
-    std::vector<int> YardRange(const std::string& outpost, int standing = 0) const;
+    std::vector<int> YardRange(const std::string& outpost) const;
     // How many tiers of an upgrade's refits a ship's own hull takes
     int Hull(const std::string& ship, const std::string& upgrade) const;
     // The module an upgrade is nothing without, or null
@@ -91,16 +91,9 @@ public:
     const Part* FindPart(const std::string& key) const;
 
     // What an outpost sells and for how much, from its key (CampaignState::RegionKey)
-    std::vector<Offer> Shelf(const std::string& outpost, int standing = 0) const;
+    std::vector<Offer> Shelf(const std::string& outpost) const;
     // What losing the whole crew costs
     int64_t WipeFee(int64_t credits) const;
-    // What an outpost makes of the crew (0 to StandingMost), by the contracts they have finished near it
-    int Standing(const CampaignState& campaign, const std::string& outpost) const;
-    int StandingMost() const { return static_cast<int>(m_standingJobs.size()); }
-    // How many more there are to finish near it for the next step
-    int JobsToNext(const CampaignState& campaign, const std::string& outpost) const;
-    // What something listed at so much costs them there
-    int64_t Price(const CampaignState& campaign, const std::string& outpost, int64_t listed) const;
 
 private:
     std::map<std::string, int> m_starting;
@@ -112,8 +105,6 @@ private:
     std::map<std::string, std::map<std::string, int>> m_hulls; // by ship, by upgrade
     float m_wipeFee = 0.15f;
     int64_t m_wipeFeeKeeps = 300;
-    std::vector<int> m_standingJobs;
-    std::vector<float> m_standingOff;
 };
 
 namespace Armoury

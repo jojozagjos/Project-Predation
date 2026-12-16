@@ -380,6 +380,14 @@ void LevelLights::SetIntensity(int index, float intensity)
     }
 }
 
+void LevelLights::TurnDown(int index, float share)
+{
+    if (index >= 0 && static_cast<size_t>(index) < m_lights.size())
+    {
+        m_lights[static_cast<size_t>(index)].turned = share;
+    }
+}
+
 void LevelLights::Clear(Scene& scene)
 {
     for (const Light& light : m_lights)
@@ -512,7 +520,7 @@ void LevelLights::Update(Scene& scene, float time)
     {
         // On a battery, an emergency light does not care about the circuit
         const bool powered = light.kind == LightKind::Emergency || Powered(light.circuit);
-        light.level = powered ? MoodLevel(light.mood, light.seed, time) : 0.0f;
+        light.level = powered ? MoodLevel(light.mood, light.seed, time) * light.turned : 0.0f;
         // Something creeping near it
         if (light.level > 0.0f && m_disturbRadius > 0.0f)
         {

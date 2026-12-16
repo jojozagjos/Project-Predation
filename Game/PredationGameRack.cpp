@@ -33,7 +33,6 @@ bool PredationGame::PerformRackInteraction(int control, uint8_t player)
         return false;
     }
     const glm::vec3 bay = m_missionPlan.terminal;
-    const glm::vec3 out = glm::vec3(std::sin(m_missionPlan.terminalYaw) * -1.0f, 0.0f, -std::cos(m_missionPlan.terminalYaw));
     switch (control)
     {
     case MissionRules::kRackCover:
@@ -44,7 +43,7 @@ bool PredationGame::PerformRackInteraction(int control, uint8_t player)
         if (worked == MissionRules::Worked::Done)
         {
             // Pulled: the drive out on its sled, into the hand
-            DropIntoWorld(m_driveItem, 1, -1, -1, m_missionPlan.driveAt, out * 0.4f);
+            HandTo(player, m_driveItem, m_missionPlan.driveAt);
             ShareSound("World/pickup", bay, 0.8f);
             PRED_LOG_INFO(Gameplay, "Player {} pulled the drive from the rack", player);
         }
@@ -70,15 +69,15 @@ bool PredationGame::PerformRackInteraction(int control, uint8_t player)
         break;
     case MissionRules::kRackUnit:
         // Disconnected
-        DropIntoWorld(m_driveItem, 1, -1, -1, m_missionProps.UnitAt() + glm::vec3(0.0f, 0.1f, 0.0f), glm::vec3(0.0f));
+        HandTo(player, m_driveItem, m_missionProps.UnitAt() + glm::vec3(0.0f, 0.1f, 0.0f));
         ShareSound("World/crate_close", m_missionProps.UnitAt(), 0.7f);
         PRED_LOG_INFO(Gameplay, "Player {} disconnected the copy unit", player);
         break;
     case MissionRules::kDonorBoard:
     {
-        // Out of its hatch, and dropped in front of it
+        // Out of its hatch
         const glm::vec3 donorOut{-std::sin(m_missionPlan.donorYaw), 0.0f, -std::cos(m_missionPlan.donorYaw)};
-        DropIntoWorld(m_boardItem, 1, -1, -1, m_missionPlan.donor + donorOut * 0.25f, donorOut * 0.3f);
+        HandTo(player, m_boardItem, m_missionPlan.donor + donorOut * 0.25f);
         ShareSound("World/switch", m_missionPlan.donor, 0.6f);
         PRED_LOG_INFO(Gameplay, "Player {} took the board out of the other rack", player);
         break;

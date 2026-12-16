@@ -364,8 +364,8 @@ void main()
 		{
 			float clumps = PlanetFbmN(n * 14.0 + vec3_splat(u_planetMode.y * 5.1), 4);
 			float given = smoothstep(clumps - 0.2, clumps + 0.2, round * 1.4 - 0.2);
-			siteCloud = u_planetFar[5].w < 0.5 && given > 0.001 ? SiteCloud(v_worldPos) : vec2_splat(0.0);
-			siteCloud.x *= given;
+			siteCloud = u_planetFar[5].w < 0.999 && given > 0.001 ? SiteCloud(v_worldPos) : vec2_splat(0.0);
+			siteCloud.x *= given * (1.0 - u_planetFar[5].w);
 			surface.w = surface.w * (1.0 - given) + siteCloud.x;
 		}
 	}

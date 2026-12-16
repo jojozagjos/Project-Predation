@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Render/Material.h"
+#include "Engine/Render/TextureLibrary.h"
 
 #include <filesystem>
 #include <string>
@@ -16,6 +17,9 @@ namespace Surfaces
 TextureHandle FoliageAtlas();
 // Every page, label and screen the props carry (Assets/Models/Source/Props/prints)
 TextureHandle Prints();
+// A building's own sheet of them (SitePrints), and given back when it is taken away
+TextureHandle OwnPrints(ImageData&& sheet);
+void ReleasePrints(TextureHandle sheet);
 // What shows in a deposit: `ore` its key in the hold
 Material Ore(const std::string& ore, const glm::vec3& colour);
 

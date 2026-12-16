@@ -2,6 +2,7 @@
 
 #include "Engine/Render/LampShadows.h"
 #include "Engine/Render/Material.h"
+#include "Engine/Render/OcclusionBuffer.h"
 #include "Engine/Render/ShadowMap.h"
 #include "Engine/Render/TextureLibrary.h"
 
@@ -88,6 +89,13 @@ public:
 
     // What the next Draw can see, as a projection times a view
     void SetCullFrustum(const glm::mat4& viewProjection);
+    // What hides things from the next draw: filled in by the caller after its Begin
+    OcclusionBuffer& Occluders()
+    {
+        m_occlusionSet = true;
+        return m_occlusion;
+    }
+    size_t LastOccluded() const { return m_occluded; }
     // For the next draw only
     void SetDrawRegion(const glm::vec3& centre, float radius);
     // Places not drawn at all
@@ -159,6 +167,15 @@ private:
     // The world's depth on its own (Renderer::kViewDepth)
     bool DepthFirst(const Material& material, bool small) const;
     void SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, float distance);
+
+    OcclusionBuffer m_occlusion;
+    bool m_occlusionSet = false;
+    size_t m_occluded = 0;
+
+    // Meshes and textures drawn once already: the graphics card takes a thing in the first time it is drawn, so what is out of sight is
+    // drawn at no size a few at a time before it is seen
+    bool FirstDraw(const Mesh& mesh, TextureHandle texture);
+    std::vector<bool> m_textureDrawn;
 
     bgfx::ProgramHandle m_program = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_depthProgram = BGFX_INVALID_HANDLE;

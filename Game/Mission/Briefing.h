@@ -21,6 +21,8 @@ struct BriefingFacts
     std::string mission;
     std::string variant;
     std::vector<std::string> kit;
+    int hazard = 1;
+    std::string climate; // the world in a few words
 };
 
 struct BriefingSegment

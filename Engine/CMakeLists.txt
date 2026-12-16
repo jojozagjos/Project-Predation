@@ -83,6 +83,7 @@ set(PRED_ENGINE_SOURCES
     Render/MeshSimplify.cpp
     Core/ParallelFor.h
     Render/SceneRenderer.h
+    Render/OcclusionBuffer.cpp
     Render/SceneRenderer.cpp
     Render/PlanetLook.h
     Render/PlanetRenderer.h

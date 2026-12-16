@@ -90,6 +90,12 @@ struct Dresser
         Add(Form::Model, Kind::Furniture, at, scale, Yaw(yaw));
         out.furnishing.back().text = name;
     }
+    // What was last put down in a colour of its own
+    void Dye()
+    {
+        static constexpr glm::vec3 kDyes[] = {glm::vec3(1.0f), {0.75f, 0.55f, 0.28f}, {1.1f, 0.36f, 0.16f}, {0.42f, 0.36f, 0.22f}, {0.6f, 0.7f, 0.35f}};
+        out.furnishing.back().tint = kDyes[random.Int(0, 4)];
+    }
     void Solid(const glm::vec3& at, float yaw, const glm::vec3& lo, const glm::vec3& hi)
     {
         FacilityMap::Piece solid;
@@ -263,7 +269,17 @@ struct Dresser
                 p += glm::vec3(random.Range(-0.6f, 0.6f), random.Range(0.2f, std::min(depth, kClear) - 0.25f), random.Range(-0.6f, 0.6f));
                 lie = lie * glm::angleAxis(random.Range(-1.3f, 1.3f), glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(random.Range(-0.6f, 0.6f), glm::vec3(0.0f, 0.0f, 1.0f));
             }
-            Add(Form::Box, Kind::Paper, p, {0.21f, 0.002f, 0.297f}, lie);
+            // Most of them with something on them, the rest face down
+            if (random.Chance(0.75f))
+            {
+                Add(Form::Model, Kind::Furniture, p, glm::vec3(1.0f), lie);
+                out.furnishing.back().text = random.Chance(0.5f) ? "paper_a" : "paper_b";
+                out.furnishing.back().shape = random.Next() | 0x80000000u;
+            }
+            else
+            {
+                Add(Form::Box, Kind::Paper, p, {0.21f, 0.002f, 0.297f}, lie);
+            }
         }
     }
 
@@ -394,6 +410,7 @@ struct Dresser
             {
                 const glm::vec3 foot = at(*face, random.Range(-0.3f, 0.4f), 0.5f);
                 Model("scene_luggage", foot, yawOf(*face));
+                Dye();
                 Solid(foot, yawOf(*face), {-0.66f, 0.0f, -0.48f}, {0.6f, 0.36f, 0.26f});
             }
         }
@@ -451,6 +468,7 @@ struct Dresser
             {
                 // A bag, dropped
                 Model("scene_bag", OnFloor(cell), random.Range(0.0f, glm::two_pi<float>()));
+                Dye();
             }
             if (random.Chance(0.08f))
             {

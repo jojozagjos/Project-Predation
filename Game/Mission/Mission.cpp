@@ -682,7 +682,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
             }
         }
     }
-    plan.driveAt = plan.terminal + facing * (size.z * 0.5f + 0.14f) - glm::vec3(0.0f, size.y * 0.5f - 0.06f, 0.0f);
+    plan.driveAt = plan.terminal + facing * (size.z * 0.5f + MissionSpec::kDriveOut) - glm::vec3(0.0f, MissionSpec::kSlotDrop, 0.0f);
 
     glm::vec3 panel;
     float panelYaw = 0.0f;
@@ -721,7 +721,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
             plan.terminalYaw = std::atan2(cave.mouth.x - deepest->x, cave.mouth.z - deepest->z) + glm::pi<float>();
             const glm::vec3 faces = Facing(plan.terminalYaw);
             plan.terminal = glm::vec3(deepest->x, floor + MissionSpec::kStandHeight + size.y * 0.5f, deepest->z);
-            plan.driveAt = plan.terminal + faces * (size.z * 0.5f + 0.14f) - glm::vec3(0.0f, size.y * 0.5f - 0.06f, 0.0f);
+            plan.driveAt = plan.terminal + faces * (size.z * 0.5f + MissionSpec::kDriveOut) - glm::vec3(0.0f, MissionSpec::kSlotDrop, 0.0f);
             plan.circuits.clear();
             for (const FacilityLayout::Lamp& lamp : site.buildings[static_cast<size_t>(cave.building)].lamps)
             {

@@ -686,6 +686,20 @@ bool WorldObjects::ConsumePickup(int index, Scene& scene, PhysicsWorld& physics,
     return true;
 }
 
+void WorldObjects::SlideOut(int index, PhysicsWorld& physics, const glm::vec3& from, const glm::vec3& to, const glm::quat& turn, bool already)
+{
+    Pickup* pickup = GetPickup(index);
+    if (pickup == nullptr || !pickup->body.IsValid())
+    {
+        return;
+    }
+    pickup->slide = already ? 1.0f : 0.0f;
+    pickup->slideFrom = from;
+    pickup->slideTo = to;
+    pickup->slideTurn = turn;
+    physics.SetHeld(pickup->body, true);
+}
+
 void WorldObjects::SetNetworkState(int index, const glm::vec3& position, const glm::quat& rotation)
 {
     if (index < 0 || static_cast<size_t>(index) >= m_pickups.size())
@@ -709,7 +723,7 @@ void WorldObjects::FollowNetworkState(PhysicsWorld& physics, float dt)
     const float blend = 1.0f - std::exp(-18.0f * dt);
     for (Pickup& pickup : m_pickups)
     {
-        if (!pickup.alive || !pickup.netValid || !physics.IsValid(pickup.body))
+        if (!pickup.alive || !pickup.netValid || pickup.slide >= 0.0f || !physics.IsValid(pickup.body))
         {
             continue;
         }
@@ -826,9 +840,18 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
 
     for (Pickup& pickup : m_pickups)
     {
-        if (!pickup.alive || !pickup.body.IsValid() || !physics.IsActive(pickup.body))
+        if (!pickup.alive || !pickup.body.IsValid() || (!physics.IsActive(pickup.body) && pickup.slide < 0.0f))
         {
             continue;
+        }
+        if (pickup.slide >= 0.0f)
+        {
+            // A push, then the last of it slower
+            pickup.slide = std::min(pickup.slide + dt / kSlideSeconds, 1.0f);
+            Transform slid;
+            slid.position = glm::mix(pickup.slideFrom, pickup.slideTo, 1.0f - std::pow(1.0f - pickup.slide, 2.2f));
+            slid.rotation = pickup.slideTurn;
+            physics.SetTransform(pickup.body, slid);
         }
         const Transform body = physics.GetTransform(pickup.body);
         for (size_t part = 0; part < pickup.parts.size() && part < pickup.partRest.size(); ++part)

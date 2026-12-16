@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <set>
@@ -307,6 +308,16 @@ void PredationGame::RegisterMissionCommands()
                                     return;
                                 }
                                 m_app->GetConsole().PrintError("Nothing downloading to finish (or not the host).");
+                            });
+    console.RegisterCommand("mission_report", "Show the suit's report of the last mission again, as back aboard: mission_report [failed]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                m_mission.stage = Stage::Over;
+                                m_mission.recovered = args.size() < 2;
+                                m_mission.aboard = m_mission.recovered ? 1 : 0;
+                                m_missionDocked = true;
+                                m_missionOverFor = 0.0f;
+                                m_downFor = std::max(m_downFor, 872.0f);
                             });
     console.RegisterCommand("mission_closeup", "Bring the camera up to a mission device, as pressing it does: mission_closeup <board|console|transmitter|terminal|workshop|stores|shipyard|fabricator|laboratory|keypad|note|fusebox|cabinet>",
                             [this](const std::vector<std::string>& args)
@@ -1761,9 +1772,12 @@ void PredationGame::UpdateMission(float dt)
         }
         else
         {
-            // Out onto the bench in front of it, for whoever is to carry it
-            DropIntoWorld(m_driveItem, 1, -1, -1, m_missionPlan.driveAt, glm::vec3(0.0f));
-            PRED_LOG_INFO(Gameplay, "The download is done: the drive is on the bench");
+            // Out of its slot, for whoever is to carry it
+            const glm::vec3 out{-std::sin(m_missionPlan.terminalYaw), 0.0f, -std::cos(m_missionPlan.terminalYaw)};
+            const glm::vec3 inside = m_missionPlan.driveAt + out * (MissionSpec::kDriveIn - MissionSpec::kDriveOut);
+            SettleDrive(DropIntoWorld(m_driveItem, 1, -1, -1, inside, glm::vec3(0.0f)), inside);
+            ShareSound("World/crate_open", m_missionPlan.driveAt, 0.4f);
+            PRED_LOG_INFO(Gameplay, "The download is done: the drive is out of its slot");
         }
     }
     if (ticked.launched)
@@ -1830,7 +1844,7 @@ void PredationGame::DrawMissionHud()
     }
     const bool over = m_mission.stage == Stage::Over;
     // Over, the result stays up until a little after everybody is back aboard
-    if ((!over && !AtSite()) || (over && (!m_missionDocked || m_missionOverFor > MissionSpec::kResultSeconds + 5.0f)))
+    if ((!over && !AtSite()) || (over && (!m_missionDocked || m_missionOverFor > MissionSpec::kReportSeconds)))
     {
         return;
     }
@@ -1844,48 +1858,36 @@ void PredationGame::DrawMissionHud()
 
     if (over)
     {
-        const bool mine = (m_mission.aboard >> LocalPlayerId()) & 1u;
-        const int everybody = 1 + static_cast<int>(RemotePlayers().size());
-        ImGui::SetNextWindowPos({viewport->Pos.x + viewport->Size.x * 0.5f, viewport->Pos.y + viewport->Size.y * 0.3f}, ImGuiCond_Always,
-                                {0.5f, 0.5f});
-        if (ImGui::Begin("##MissionOver", nullptr, kHud))
-        {
-            ImGui::SetWindowFontScale(1.6f);
-            // Headed as the mission kind's template has it
-            const Objectives::Template* kind = m_objectives.source;
-            const std::string title = kind == nullptr ? std::string(m_mission.recovered ? "MISSION COMPLETE" : "MISSION FAILED") : m_mission.recovered ? kind->done : kind->failed;
-            ImGui::TextColored(m_mission.recovered ? ImVec4{0.5f, 0.85f, 0.6f, 1.0f} : warning, "%s", title.c_str());
-            ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(text, "%s", mine ? "You made it out." : m_mission.aboard == 0 ? "Nobody made it out." : "You were left behind.");
-            ImGui::TextDisabled("%d of %d aboard", std::popcount(static_cast<unsigned>(m_mission.aboard)), everybody);
-            if (m_mission.extra)
-            {
-                const ItemDefinition* found = m_items.Get(m_recordsItem);
-                ImGui::TextColored(text, "The %s came back too.", found != nullptr ? found->name.c_str() : "records drive");
-            }
-        }
-        ImGui::End();
+        DrawReport();
         return;
     }
 
     // Up close to a device
     m_deviceNoteFor = std::max(m_deviceNoteFor - ImGui::GetIO().DeltaTime, 0.0f);
-    if ((DeviceOpen() && !m_testerReading.empty()) || m_deviceNoteFor > 0.0f)
+    if (DeviceOpen() && !m_testerReading.empty())
+    {
+        // The circuit tester's own little screen
+        ImDrawList* draw = ImGui::GetForegroundDrawList();
+        ImFont* font = ImGui::GetFont();
+        const float s = std::clamp(viewport->Size.y / 900.0f, 0.85f, 2.2f);
+        const float size = 26.0f * s;
+        const ImVec2 room = font->CalcTextSizeA(size, FLT_MAX, 0.0f, m_testerReading.c_str());
+        const float wide = std::max(room.x + 48.0f * s, 240.0f * s);
+        const ImVec2 min{viewport->Pos.x + (viewport->Size.x - wide) * 0.5f, viewport->Pos.y + viewport->Size.y * 0.78f};
+        const ImVec2 max{min.x + wide, min.y + 78.0f * s};
+        draw->AddRectFilled({min.x - 10.0f * s, min.y - 10.0f * s}, {max.x + 10.0f * s, max.y + 10.0f * s}, IM_COL32(206, 166, 34, 255), 8.0f * s);
+        draw->AddRectFilled({min.x - 4.0f * s, min.y - 4.0f * s}, {max.x + 4.0f * s, max.y + 4.0f * s}, IM_COL32(22, 23, 24, 255), 4.0f * s);
+        draw->AddRectFilled(min, max, IM_COL32(16, 12, 4, 255), 2.0f * s);
+        draw->AddText(font, 13.0f * s, {min.x + 12.0f * s, min.y + 9.0f * s}, IM_COL32(150, 108, 46, 255), "CIRCUIT TESTER");
+        draw->AddLine({min.x + 12.0f * s, min.y + 28.0f * s}, {max.x - 12.0f * s, min.y + 28.0f * s}, IM_COL32(92, 66, 28, 255), 1.0f);
+        draw->AddText(font, size, {min.x + (wide - room.x) * 0.5f, min.y + 37.0f * s}, IM_COL32(255, 192, 84, 255), m_testerReading.c_str());
+    }
+    if (m_deviceNoteFor > 0.0f)
     {
         ImGui::SetNextWindowPos({viewport->Pos.x + viewport->Size.x * 0.5f, viewport->Pos.y + viewport->Size.y * 0.8f}, ImGuiCond_Always, {0.5f, 0.5f});
         if (ImGui::Begin("##DeviceReading", nullptr, kHud & ~ImGuiWindowFlags_NoBackground))
         {
-            if (!m_testerReading.empty())
-            {
-                ImGui::TextColored(heading, "CIRCUIT TESTER");
-                ImGui::SetWindowFontScale(1.4f);
-                ImGui::TextColored({1.0f, 0.78f, 0.3f, 1.0f}, "%s", m_testerReading.c_str());
-                ImGui::SetWindowFontScale(1.0f);
-            }
-            if (m_deviceNoteFor > 0.0f)
-            {
-                ImGui::TextColored(warning, "%s", m_deviceNote.c_str());
-            }
+            ImGui::TextColored(warning, "%s", m_deviceNote.c_str());
         }
         ImGui::End();
     }

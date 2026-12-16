@@ -169,7 +169,7 @@ bool PredationGame::TakeShip(uint8_t player, int row)
     }
     const ShipKind& kind = kShipKinds[static_cast<size_t>(row)];
     const bool theirs = m_campaign.Owns(kind.id);
-    const int64_t price = m_armouryRules.Price(m_campaign, OutpostHere(), kind.price);
+    const int64_t price = kind.price;
     if (kind.id == m_campaign.ship || (!theirs && m_campaign.credits < price))
     {
         return false;
@@ -180,10 +180,6 @@ bool PredationGame::TakeShip(uint8_t player, int row)
         CampaignState::LogEntry& entry = m_campaign.AddLog("refit", "", std::string("Bought the ") + kind.registered,
                                                            std::string(kind.maker) + ", for " + std::to_string(price) + " credits.");
         entry.time = m_campaign.clock;
-        if (std::all_of(std::begin(kShipKinds), std::end(kShipKinds), [&](const ShipKind& each) { return each.id == std::string(kind.id) || m_campaign.Owns(each.id); }))
-        {
-            ReachFirst("fleet");
-        }
     }
     Armoury::TakeShip(m_campaign, kind.id, kind.slots);
     PRED_LOG_INFO(Gameplay, "Player {} {} the {}, {} credits left", player, theirs ? "took out" : "bought", kind.id, m_campaign.credits);
@@ -237,12 +233,11 @@ bool PredationGame::RemoveModule(uint8_t player, int slot)
 
 bool PredationGame::PaintShip(uint8_t player, int part, int colour)
 {
-    if (!IsAuthority() || OutpostHere().empty() || part < 0 || part >= ShipTerminal::kPainted || colour < 0 || colour >= static_cast<int>(ShipTerminal::kPaints.size()) || !Firsts::PaintOpen(m_campaign, colour))
+    if (!IsAuthority() || OutpostHere().empty() || part < 0 || part >= ShipTerminal::kPainted)
     {
         return false;
     }
-    ShipTerminal::PaintOf(m_campaign.colors, part) = ShipTerminal::kPaints[static_cast<size_t>(colour)];
-    PRED_LOG_INFO(Gameplay, "Player {} painted the ship's part {} colour {}", player, part, colour);
+    ShipTerminal::PaintOf(m_campaign.colors, part) = ShipTerminal::PaintedColour(colour);
     CampaignChanged();
     return true;
 }

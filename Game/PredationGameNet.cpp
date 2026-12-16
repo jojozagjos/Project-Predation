@@ -476,6 +476,8 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             {
                 // The bag filled between asking and being answered
                 PRED_LOG_WARN(Gameplay, "Only had room for {} of {}", stored, pickup->count);
+                DropIntoWorld(pickup->item, pickup->count - std::max(stored, 0), pickup->rounds, pickup->reserve, m_player.State().position + glm::vec3(0.0f, 0.8f, 0.0f),
+                              glm::vec3(0.0f));
             }
         }
         if (!event.quiet)
@@ -498,6 +500,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             {
                 LieInCrate(static_cast<int>(event.index), slot);
             }
+        }
+        if (static_cast<ItemId>(event.item) == m_driveItem)
+        {
+            SettleDrive(static_cast<int>(event.index), event.position);
         }
         if (!event.quiet)
         {
@@ -679,7 +685,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         {
             if (SoundKey(entry.first) == event.item)
             {
-                StartCinematic(entry.first, event.amount, event.flag2, false);
+                StartCinematic(entry.first, event.amount, event.flag2);
                 break;
             }
         }

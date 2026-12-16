@@ -3,6 +3,7 @@
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Render/Material.h"
 #include "Engine/Scene/Scene.h"
+#include "Engine/Render/OcclusionBuffer.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/Landmark.h"
 #include "Game/World/Vents.h"
@@ -99,6 +100,11 @@ public:
     const std::vector<Ladder>& Ladders() const { return m_ladders; }
     // Their lifts, each with its building (Lifts runs them)
     const std::vector<FacilityMap::Lift>& Lifts() const { return m_lifts; }
+    // The walls and floors that hide the most from the eye
+    void FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye) const;
+    // Everywhere in its buildings to sit, and how many times they have been made
+    const std::vector<FacilityMap::Blueprint::Seat>& Seats() const { return m_seats; }
+    int SeatsMade() const { return m_seatsMade; }
     const std::vector<Entity>& SignEntities() const { return m_signs; }
     // What lives here (SiteFauna)
     const SiteFauna& Fauna() const { return m_fauna; }
@@ -195,6 +201,8 @@ private:
     std::vector<Vents::Vent> m_vents;
     std::vector<Ladder> m_ladders;
     std::vector<FacilityMap::Lift> m_lifts;
+    std::vector<FacilityMap::Blueprint::Seat> m_seats;
+    int m_seatsMade = 0;
     // The organism's signs in it, each its own entity (Signs), for the rhythm's glow
     std::vector<Entity> m_signs;
     bool m_groundOnly = false; // BuildFrom

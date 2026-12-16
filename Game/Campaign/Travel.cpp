@@ -18,9 +18,12 @@ namespace
 constexpr float kTau = 6.28318530718f;
 constexpr float kEarthRadiusAu = 4.26e-5f;
 // Setting out
-constexpr float kAlignLeast = 8.0f;
-constexpr float kAlignMore = 14.0f;
-constexpr float kClimb = 0.25f;
+constexpr float kDepartStep = 0.1f;   // seconds a step of the way out
+constexpr float kDepartMost = 90.0f;  // seconds
+constexpr float kDepartPace = 0.24f;  // orbit radii a second, at most
+constexpr float kDepartTurn = 0.2f;   // radians a second, at most
+constexpr float kDepartTurnEase = 0.07f;
+constexpr float kDepartUsual = 17.0f; // seconds, about
 // Within this many orbits' heights of the world it leaves it goes straight out the way it set out
 constexpr float kDepartReach = 25.0f;
 // Into orbit within this much of the orbit's height
@@ -158,7 +161,7 @@ float Seconds(float distance, Drive drive)
     // Out and back at full push, and the gentle going near each end
     const float gentle = std::sqrt(Gentleness(drive));
     return 2.0f * std::sqrt(std::max(distance, 0.0f) / Acceleration(drive)) + 11.0f / gentle +
-           drive.pace * (kAlignLeast + kAlignMore * 0.5f) / (1.0f + 0.2f * static_cast<float>(std::clamp(drive.tier, 0, kFastestTier)));
+           drive.pace * kDepartUsual / (1.0f + 0.2f * static_cast<float>(std::clamp(drive.tier, 0, kFastestTier)));
 }
 
 float Gentleness(Drive drive)
@@ -385,19 +388,128 @@ void OrbitFrame(const CampaignState& campaign, const StarSystem& system, int bod
     along = -first * std::sin(angle) + way * std::cos(angle);
 }
 
-float AlignSeconds(const CampaignState& campaign, const StarSystem& system)
+namespace
 {
-    const CampaignState::Travel& travel = campaign.travel;
-    if (travel.from < 0 || system.Find(travel.from) == nullptr)
+// The way out of orbit: on round it, curving onto the course and gathering way
+struct Departing
+{
+    glm::vec3 at{0.0f};      // from the world's middle, in orbit radii
+    glm::vec3 heading{0.0f};
+    float speed = 0.0f;      // orbit radii a second
+};
+
+struct Departure
+{
+    // What it was worked out from
+    uint64_t system = 0;
+    int from = -1;
+    double setOut = 0.0;
+    float quick = 0.0f;
+    glm::vec3 out{0.0f};
+    glm::vec3 along{0.0f};
+    glm::vec3 way{0.0f};
+    std::vector<Departing> steps;
+};
+
+// The way to steer from `at` to leave along `way`, keeping `clear` of the world's middle
+glm::vec3 DepartAim(const Departing& ship, const glm::vec3& way, float clear, bool& open)
+{
+    const float far = std::max(glm::length(ship.at), 1.0e-3f);
+    const glm::vec3 up = ship.at / far;
+    const float ahead = glm::dot(ship.at, way);
+    open = ahead >= 0.0f || std::sqrt(std::max(far * far - ahead * ahead, 0.0f)) >= clear;
+    if (open)
     {
-        return 0.0f;
+        return way;
     }
+    // Round the edge of it, on the side the course is
+    glm::vec3 side = way - up * glm::dot(way, up);
+    side = glm::length(side) > 0.05f ? glm::normalize(side) : Unit(ship.heading - up * glm::dot(ship.heading, up), way);
+    const float edge = std::asin(std::clamp(clear / far, 0.0f, 1.0f));
+    return -up * std::cos(edge) + side * std::sin(edge);
+}
+
+const Departure& DepartureOf(const CampaignState& campaign, const StarSystem& system)
+{
+    thread_local Departure kept;
+    const CampaignState::Travel& travel = campaign.travel;
+    const Body* from = system.Find(travel.from);
+    if (from == nullptr)
+    {
+        kept = Departure{};
+        return kept;
+    }
+    const int tier = std::clamp(campaign.Upgrade("travel"), 0, kFastestTier);
+    const float quick = (1.0f + 0.2f * static_cast<float>(tier)) / Pace(campaign);
     glm::vec3 out;
     glm::vec3 along;
     OrbitFrame(campaign, system, travel.from, travel.setOut, out, along);
-    const float angle = std::acos(std::clamp(glm::dot(out, Unit(travel.departWay, out)), -1.0f, 1.0f));
-    // A better drive turns it a little sooner
-    return Pace(campaign) * (kAlignLeast + kAlignMore * angle / 3.14159265f) / (1.0f + 0.2f * static_cast<float>(std::clamp(campaign.Upgrade("travel"), 0, kFastestTier)));
+    const glm::vec3 way = Unit(travel.departWay, out);
+    if (!kept.steps.empty() && kept.system == system.id.Packed() && kept.from == travel.from && kept.setOut == travel.setOut && kept.quick == quick &&
+        kept.out == out && kept.along == along && kept.way == way)
+    {
+        return kept;
+    }
+    kept = Departure{system.id.Packed(), travel.from, travel.setOut, quick, out, along, way, {}};
+    constexpr float kClear = 0.93f;
+    Departing ship{out, along, OrbitRate()};
+    float turning = 0.0f;
+    kept.steps.push_back(ship);
+    for (float t = 0.0f; t < kDepartMost; t += kDepartStep)
+    {
+        bool open = false;
+        const glm::vec3 aim = DepartAim(ship, way, kClear, open);
+        const float apart = std::acos(std::clamp(glm::dot(ship.heading, aim), -1.0f, 1.0f));
+        if (open && apart < 0.004f && glm::dot(ship.at, way) >= 0.0f)
+        {
+            break;
+        }
+        // Easing into the turn and out of it
+        const float most = std::min(kDepartTurn * quick, std::sqrt(2.0f * kDepartTurnEase * quick * quick * apart));
+        turning = std::min(turning + kDepartTurnEase * quick * quick * kDepartStep, most);
+        // The wrong way about, it turns outwards
+        glm::vec3 axis = glm::cross(ship.heading, aim);
+        if (apart > 2.6f)
+        {
+            axis += glm::cross(ship.heading, Unit(ship.at, out)) * 0.5f;
+        }
+        if (glm::length(axis) > 1.0e-7f)
+        {
+            ship.heading = glm::normalize(glm::angleAxis(std::min(turning * kDepartStep, apart), glm::normalize(axis)) * ship.heading);
+        }
+        const float push = 0.04f * quick * quick * glm::smoothstep(0.0f, 5.0f, t * quick);
+        ship.speed = std::min(ship.speed + push * kDepartStep, kDepartPace * quick);
+        ship.at += ship.heading * (ship.speed * kDepartStep);
+        // Never lower than it may pass
+        if (const float far = glm::length(ship.at); far < kClear && far > 1.0e-3f)
+        {
+            ship.at *= kClear / far;
+        }
+        kept.steps.push_back(ship);
+    }
+    kept.steps.back().heading = way;
+    return kept;
+}
+
+Departing DepartingAt(const Departure& departure, float seconds)
+{
+    const float step = std::clamp(seconds / kDepartStep, 0.0f, static_cast<float>(departure.steps.size() - 1));
+    const size_t i = std::min(static_cast<size_t>(step), departure.steps.size() - 1);
+    const size_t next = std::min(i + 1, departure.steps.size() - 1);
+    const float part = step - static_cast<float>(i);
+    Departing ship;
+    ship.at = glm::mix(departure.steps[i].at, departure.steps[next].at, part);
+    ship.heading = Unit(glm::mix(departure.steps[i].heading, departure.steps[next].heading, part), departure.way);
+    ship.speed = glm::mix(departure.steps[i].speed, departure.steps[next].speed, part);
+    return ship;
+}
+
+} // namespace
+
+float AlignSeconds(const CampaignState& campaign, const StarSystem& system)
+{
+    const Departure& departure = DepartureOf(campaign, system);
+    return departure.steps.empty() ? 0.0f : kDepartStep * static_cast<float>(departure.steps.size() - 1);
 }
 
 float AlignDone(const CampaignState& campaign, const StarSystem& system)
@@ -411,37 +523,26 @@ float AlignDone(const CampaignState& campaign, const StarSystem& system)
     return std::clamp(static_cast<float>(campaign.clock - travel.setOut) / seconds, 0.0f, 1.0f);
 }
 
-glm::vec3 AlignOffset(const CampaignState& campaign, const StarSystem& system, double clock)
+glm::vec3 AlignOffset(const CampaignState& campaign, const StarSystem& system, double clock, glm::vec3* heading)
 {
-    const CampaignState::Travel& travel = campaign.travel;
-    const Body* from = system.Find(travel.from);
-    if (from == nullptr)
+    const Body* from = system.Find(campaign.travel.from);
+    const Departure& departure = DepartureOf(campaign, system);
+    if (from == nullptr || departure.steps.empty())
     {
         return glm::vec3(0.0f);
     }
-    glm::vec3 out;
-    glm::vec3 along;
-    OrbitFrame(campaign, system, travel.from, travel.setOut, out, along);
-    const glm::vec3 way = Unit(travel.departWay, out);
-    const float seconds = std::max(AlignSeconds(campaign, system), 1.0e-3f);
-    const float s = std::clamp(static_cast<float>(clock - travel.setOut) / seconds, 0.0f, 1.0f);
-    const float eased = s * s * (3.0f - 2.0f * s);
-    const float angle = std::acos(std::clamp(glm::dot(out, way), -1.0f, 1.0f));
-    glm::vec3 axis = glm::cross(out, way);
-    // Dead behind
-    axis = glm::length(axis) > 1.0e-5f ? glm::normalize(axis) : Unit(glm::cross(out, along), glm::vec3(0.0f, 1.0f, 0.0f));
-    const glm::vec3 direction = glm::angleAxis(angle * eased, axis) * out;
-    return direction * (OrbitRadius(*from) * (1.0f + kClimb * eased));
+    const Departing ship = DepartingAt(departure, static_cast<float>(clock - campaign.travel.setOut));
+    if (heading != nullptr)
+    {
+        *heading = ship.heading;
+    }
+    return ship.at * OrbitRadius(*from);
 }
 
 float RelativeSpeed(const CampaignState& campaign, const StarSystem& system)
 {
     const CampaignState::Travel& travel = campaign.travel;
     if (!travel.underway || travel.interstellar)
-    {
-        return 0.0f;
-    }
-    if (AlignDone(campaign, system) < 1.0f)
     {
         return 0.0f;
     }
@@ -466,7 +567,9 @@ float RelativeSpeed(const CampaignState& campaign, const StarSystem& system)
 
 bool Burning(const CampaignState& campaign, const StarSystem& system)
 {
-    return campaign.travel.underway && !campaign.travel.interstellar && AlignDone(campaign, system) >= 1.0f;
+    // Lit as it starts to gather way
+    return campaign.travel.underway && !campaign.travel.interstellar &&
+           (campaign.clock - campaign.travel.setOut > 2.0 || AlignDone(campaign, system) >= 1.0f);
 }
 
 glm::vec3 ShipPosition(const CampaignState& campaign, const StarSystem& system)
@@ -532,8 +635,9 @@ bool Step(CampaignState& campaign, const StarSystem& system, float dt, Drive dri
         const glm::dvec3 centre = system.PositionD(from->index, campaign.clock);
         if (AlignDone(campaign, system) < 1.0f)
         {
-            travel.position = centre + glm::dvec3(AlignOffset(campaign, system, campaign.clock));
-            travel.velocity = BodyVelocity(system, from->index, campaign.clock);
+            const Departing ship = DepartingAt(DepartureOf(campaign, system), static_cast<float>(campaign.clock - travel.setOut));
+            travel.position = centre + glm::dvec3(ship.at * OrbitRadius(*from));
+            travel.velocity = BodyVelocity(system, from->index, campaign.clock) + ship.heading * (ship.speed * OrbitRadius(*from));
             return false;
         }
         const glm::dvec3 began = system.PositionD(from->index, campaign.clock - static_cast<double>(dt));

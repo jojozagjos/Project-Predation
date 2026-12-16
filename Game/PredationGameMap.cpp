@@ -382,14 +382,13 @@ void PredationGame::ChooseLandingRegion(int region)
         // Setting down
         if (!already && m_map == MapChoice::Ship && HasCinematic("ship_land"))
         {
-            const std::string first = HasCinematic("ship_entry") ? "ship_entry" : "ship_land";
             if (m_cine.Active())
             {
-                m_cineAfter = first;
+                m_cineAfter = "ship_land";
             }
             else
             {
-                PlayCinematic(first, 0.0f, true);
+                PlayCinematic("ship_land", 0.0f, true);
             }
         }
         if (!already)
@@ -513,13 +512,14 @@ SiteConditions PredationGame::PlaceConditions(float fogEnd)
     const float spread = static_cast<float>(m_facility.Seed() % 101u) / 100.0f;
     conditions.wind = weather != nullptr ? static_cast<int>(std::round(weather->wind.x + (weather->wind.y - weather->wind.x) * spread)) : 0;
     const float seeing = (weather != nullptr ? weather->visibility : 1.0f) * (air != nullptr ? air->visibility : 1.0f);
-    conditions.visibility = seeing < 0.45f ? "POOR" : seeing < 0.8f ? "LOW" : seeing < 1.15f ? "FAIR" : "GOOD";
+    // As far as its fog lets them see there (UpdateEnvironment)
+    conditions.seen = static_cast<int>(std::round(std::clamp(4500.0f * seeing, 800.0f, 6500.0f) / 100.0f)) * 100;
     // No air: nothing to blow, nothing in the way
     conditions.air = body->air > 0.015f;
     if (!conditions.air)
     {
         conditions.wind = 0;
-        conditions.visibility = "GOOD";
+        conditions.seen = 0;
     }
     return conditions;
 }
@@ -601,7 +601,6 @@ void PredationGame::UpdateTravel(float dt)
                                       "Arrived from across the stars. " + std::to_string(arrived->bodies.size()) + " bodies.");
                     PRED_LOG_INFO(Gameplay, "Arrived in {}", arrived->name);
                 }
-                ReachFirst("crossing");
                 CampaignChanged();
                 // At the system's edge there is nothing to be shown arriving at
                 const int onward = m_campaign.travel.onward;
@@ -673,9 +672,12 @@ void PredationGame::UpdateTravel(float dt)
             }
             else if (const Body* reached = !underway && m_travelSeenUnderway && !m_campaign.landed ? system->Find(m_campaign.body) : nullptr)
             {
-                // Come into orbit of a world
-                ShowPlaceCard({reached->name}, 0.6f);
-                Say("orbit", 1.6f);
+                // Come into orbit of a world, named in the film of it if there is one
+                if (!CinematicFilmed())
+                {
+                    ShowPlaceCard({reached->name}, 0.6f);
+                    Say("orbit", 1.6f);
+                }
             }
         }
         m_travelSeenUnderway = underway;
@@ -733,11 +735,11 @@ void PredationGame::UpdateTravel(float dt)
     look.sensors = std::min(m_campaign.Upgrade("sensors"), m_armouryRules.Hull(m_campaign.ship, "sensors"));
     look.modules = m_campaign.modules;
     m_ship.SetLook(m_scene, m_app->GetMeshes(), look);
-    // The shuttle goes with her, in the same paint
+    // The shuttle goes with her, in her own paint
     for (VehicleProp* shuttle : {&m_ship.Shuttle(), &m_facility.Shuttle()})
     {
-        shuttle->Repaint(m_scene, Shuttle::kPaint, look.primary);
-        shuttle->Repaint(m_scene, Shuttle::kTrim, look.secondary);
+        shuttle->Repaint(m_scene, Shuttle::kPaint, m_campaign.colors.shuttleHull);
+        shuttle->Repaint(m_scene, Shuttle::kTrim, m_campaign.colors.shuttleTrim);
         // Her locker, once it is fitted
         const bool fitted = m_campaign.Upgrade("shuttle") >= 1;
         shuttle->SetPartsHidden(m_scene, "supply_", !fitted);
@@ -1479,7 +1481,7 @@ bool PredationGame::DoorwayBlocked(bool (*inDoorway)(const glm::vec3&)) const
 bool PredationGame::ShipLanded() const
 {
     return m_campaignOpen && m_campaign.landed && !m_campaign.travel.underway && m_campaign.body >= 0 &&
-           !(m_cine.Active() && (m_cine.Playing().name == "ship_entry" || m_cine.Playing().name == "ship_arrive"));
+           !(m_cine.Active() && m_cine.Playing().name == "ship_arrive");
 }
 
 bool PredationGame::GroundCinematic() const
