@@ -847,6 +847,48 @@ void Paint(ModelPart& part, const ShipHullLook& look)
 
 } // namespace
 
+void ShipMap::MakeHullSolid(const ModelAsset& hull)
+{
+    if (m_physics == nullptr)
+    {
+        return;
+    }
+    if (m_hullBody.IsValid())
+    {
+        m_physics->DestroyBody(m_hullBody);
+        m_hullBody = {};
+    }
+    MeshData shell;
+    for (const ModelPart& part : hull.parts)
+    {
+        if (!part.visible || part.name.rfind("fx_", 0) == 0)
+        {
+            continue;
+        }
+        const glm::mat4 at = hull.PartMatrixAt(part, nullptr, 0.0f);
+        const MeshData piece = hull.BuildPartMesh(part);
+        const auto base = static_cast<uint32_t>(shell.vertices.size());
+        for (MeshVertex vertex : piece.vertices)
+        {
+            vertex.position = glm::vec3(at * glm::vec4(vertex.position, 1.0f));
+            shell.vertices.push_back(vertex);
+        }
+        for (const uint32_t index : piece.indices)
+        {
+            shell.indices.push_back(base + index);
+        }
+    }
+    if (shell.indices.empty())
+    {
+        return;
+    }
+    Transform where;
+    where.position = kOrigin;
+    m_hullBody = m_physics->CreateMeshBody(shell, where);
+    m_physics->SetOverlapGroup(m_hullBody, m_group);
+    m_physics->SetTag(m_hullBody, Surfaces::StepOfSet("", true));
+}
+
 ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
 {
     // The modelled outside (Assets/Models/Source/Ships/promise_hull.py)
@@ -1761,6 +1803,11 @@ void ShipMap::ClearKind(Scene& scene)
     m_meshes.clear();
     ClearFittings(scene);
     m_hull.Clear(scene, nullptr);
+    if (m_hullBody.IsValid())
+    {
+        m_physics->DestroyBody(m_hullBody);
+        m_hullBody = {};
+    }
     m_stageHull.Clear(scene, nullptr);
     m_hatch.Clear(scene, m_physics);
     m_hatchSolid = false;
@@ -1829,6 +1876,7 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
     // Its outside, drawn round the rooms and never solid
     const auto hull = std::make_shared<ModelAsset>(HullModel(m_look));
     m_hull.Build(scene, meshes, nullptr, hull, Pose(glm::vec3(0.0f)), 0, "ship_hull_");
+    MakeHullSolid(*hull);
     m_stageHull.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(HullModel(m_look, true)), {kStage, {1.0f, 0.0f, 0.0f, 0.0f}}, 0,
                       "ship_stage_");
     // A later kind's ramps, its way in
@@ -2033,6 +2081,7 @@ void ShipMap::SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& loo
     m_hull.Clear(scene, nullptr);
     m_stageHull.Clear(scene, nullptr);
     m_hull.Build(scene, meshes, nullptr, hull, home, 0, "ship_hull_");
+    MakeHullSolid(*hull);
     m_stageHull.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(HullModel(m_look, true)), stage, 0, "ship_stage_");
     // The stair's flaps, in the paint
     BuildRamps(scene, meshes);

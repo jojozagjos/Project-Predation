@@ -343,6 +343,9 @@ private:
     void BuildFittings(Scene& scene, MeshLibrary& meshes);
     void ClearFittings(Scene& scene);
     VehicleProp m_hull;
+    // Its outside solid as it is shaped
+    BodyHandle m_hullBody{};
+    void MakeHullSolid(const ModelAsset& hull);
     VehicleProp m_stageHull;
     // The gear and the stair round the rooms ([0]) and on the stage ([1])
     VehicleProp m_struts[2][ShipLayout::kMaxLegs];

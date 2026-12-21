@@ -25,7 +25,7 @@ void PredationGame::RegisterShipCommands()
 #if PRED_DEV_TOOLS
     // Somewhere aboard at once, for trying things
     m_app->GetConsole().RegisterCommand(
-        "ship_goto", "Go straight to somewhere aboard: ship_goto <shuttle|hangar|briefing|gear|loadout|cockpit|stairs [n]|room name>",
+        "ship_goto", "Go straight to somewhere aboard: ship_goto <shuttle|hangar|briefing|gear|loadout|cockpit|way|stairs [n]|room name>",
         [this](const std::vector<std::string>& args)
         {
             const std::string where = args.size() >= 2 ? args[1] : "briefing";
@@ -75,6 +75,13 @@ void PredationGame::RegisterShipCommands()
                 at = ShipMap::ToWorld(flight.foot - up * 1.2f + glm::vec3(0.0f, 0.1f, 0.0f));
                 yaw = std::atan2(-up.x, -up.z) + glm::pi<float>();
                 PRED_LOG_INFO(Gameplay, "ship_goto stairs {}: foot {:.2f} {:.2f} {:.2f}, yaw {:.0f}", n, flight.foot.x, flight.foot.y, flight.foot.z, glm::degrees(flight.yaw));
+            }
+            else if (layout != nullptr && where == "way" && !layout->ramps.empty())
+            {
+                // Inside, a step back from the top of its way in, facing out down it
+                const ShipLayout::Ramp& ramp = layout->ramps.front();
+                at = ShipMap::ToWorld(ramp.hinge - ramp.down * 1.0f + glm::vec3(0.0f, 0.1f, 0.0f));
+                yaw = std::atan2(ramp.down.x, -ramp.down.z);
             }
             else if (layout != nullptr && where != "shuttle" && where != "hangar" && where != "bay")
             {

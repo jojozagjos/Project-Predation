@@ -90,7 +90,7 @@ for sg in (-1.0, 1.0):
     hull.plating(BOW, 22.9, step=3.1)
     hull.plating(22.9, 24.3, step=1.4, pick=lambda f, z, r: hm["scorch"])
     if sg < 0:
-        hull.notch(RAMP, "-z", -11.8)
+        hull.notch(RAMP, "-z", -11.8, top=-0.2)
     else:
         for z0 in (-4.5, -0.5):
             hull.open((14.9, 1.2, z0), (15.8, 1.8, z0 + 2.0), 0.11)

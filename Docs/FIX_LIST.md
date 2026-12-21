@@ -1215,3 +1215,5 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1156 | (Your note) Suit locker shows only owned parts | Parts not yet bought are left off the locker's rows. |
 | 1157 | (Your note) Workshop pages in sections | Systems are listed under SHIP, ROOMS and CREW, suit parts under HELMET, TORSO, PACK, GLOVES, BOOTS and VISOR. A room's system shows only once its module is in a slot, there and on the ship page. |
 | 1158 | (Your note) Systems easier to read | A system's steps are one bar, workshop steps then module steps in green, with what this hull takes and how many of its modules are fitted, in place of the list of every step. |
+| 1159 | (Your note) Ship hitboxes | Every ship's outside is solid as its model is shaped, so nobody walks with their head through its belly, nose or sides. Only its rooms were solid before. |
+| 1160 | (Your note) Head through the Long Watch's belly | The opening round her gangway's hole is higher, so whoever walks down or up it clears it. Every ship's way in was walked out and back in. |
