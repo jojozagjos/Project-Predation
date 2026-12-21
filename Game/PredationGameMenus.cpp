@@ -1275,6 +1275,16 @@ void PredationGame::ReturnToTitle()
     m_subtitle.clear();
     m_subtitleLeft = 0.0f;
     CloseCampaign();
+    // Nothing of where the ship stood is left round the title's shot
+    m_ship.SetField(m_scene, m_app->GetMeshes(), false, FieldLook{});
+    if (m_outpostGround.Built())
+    {
+        m_outpostGround.Clear(m_scene, m_app->GetPhysics(), nullptr);
+    }
+    if (m_outpostInteriors.Planned())
+    {
+        ClearOutpostInteriors();
+    }
     StopSession();
     ClearCreatures();
     RemoveAllDrones();

@@ -63,7 +63,7 @@ struct Moment
     bool finished = false;
 };
 
-// The strip along its half of the screen's top (heading left, clock right), and how far along something is at its foot
+// The strip along the top half's top (heading and clock), and how far along something is under the bottom half
 void Frame(ScreenCanvas& canvas, bool left, const char* heading, const std::string& right, float progress);
 void Centred(ScreenCanvas& canvas, const std::string& text, int y, Rgb colour, int scale);
 void Draw(ScreenCanvas& canvas, bool left, const Moment& moment);

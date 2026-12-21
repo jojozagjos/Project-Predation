@@ -699,23 +699,22 @@ void DrawEnd(ScreenCanvas& canvas, bool left, const Moment& moment)
 
 void Frame(ScreenCanvas& canvas, bool left, const char* heading, const std::string& right, float progress)
 {
-    canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 38.0f, {10, 18, 26});
+    // The strip over the top half only; the bar under the bottom half only
     if (left)
     {
+        canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 38.0f, {10, 18, 26});
         canvas.Text(20, 9, heading, kAccent, 3);
+        canvas.Text(kWide - 20 - canvas.TextWidth(right.c_str(), 3), 9, right.c_str(), kSoft, 3);
+        canvas.Fill(0.0f, 38.0f, static_cast<float>(kWide), 39.0f, kFaintLine);
     }
     else
     {
-        canvas.Text(kWide - 20 - canvas.TextWidth(right.c_str(), 3), 9, right.c_str(), kSoft, 3);
+        canvas.Fill(20.0f, 0.0f, kWide - 20.0f, 1.0f, kFaintLine);
     }
-    canvas.Fill(0.0f, 38.0f, static_cast<float>(kWide), 39.0f, kFaintLine);
-    if (progress >= 0.0f)
+    if (progress >= 0.0f && !left)
     {
-        const float from = left ? 20.0f : 0.0f;
-        const float to = left ? static_cast<float>(kWide) : kWide - 20.0f;
-        const float done = std::clamp(progress * 2.0f - (left ? 0.0f : 1.0f), 0.0f, 1.0f);
-        canvas.Fill(from, kHigh - 14.0f, to, kHigh - 11.0f, kFaintLine);
-        canvas.Fill(from, kHigh - 14.0f, from + (to - from) * done, kHigh - 11.0f, kAccent);
+        canvas.Fill(20.0f, kHigh - 14.0f, kWide - 20.0f, kHigh - 11.0f, kFaintLine);
+        canvas.Fill(20.0f, kHigh - 14.0f, 20.0f + (kWide - 40.0f) * std::clamp(progress, 0.0f, 1.0f), kHigh - 11.0f, kAccent);
     }
 }
 

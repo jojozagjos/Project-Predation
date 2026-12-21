@@ -1621,6 +1621,7 @@ void PredationGame::RegisterNetCommands()
             m_app->GetConsole().Print("Joining " + address + ":" + std::to_string(port));
         });
 
+    console.RegisterCommand("title", "Leave the game for the title screen, as the pause menu's quit does", [this](const std::vector<std::string>&) { ReturnToTitle(); });
     console.RegisterCommand("net_leave", "Leave the session, or stop hosting",
                             [this](const std::vector<std::string>&)
                             {

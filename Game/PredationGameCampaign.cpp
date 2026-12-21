@@ -1139,6 +1139,14 @@ void PredationGame::RegisterCampaignCommands()
                                 }
                             });
     console.RegisterCommand("map_close", "Close the system map", [this](const std::vector<std::string>&) { CloseSystemMap(); });
+    console.RegisterCommand("map_body", "With the map open, look at one of the system's bodies close: map_body <body>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (m_mapOpen && args.size() >= 2)
+                                {
+                                    ApplyMapBody(std::atoi(args[1].c_str()), -1);
+                                }
+                            });
     console.RegisterCommand("course", "Set a course for a body of this system, as the map does: course <body> [region]",
                             [this](const std::vector<std::string>& args)
                             {

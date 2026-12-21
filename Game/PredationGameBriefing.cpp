@@ -39,6 +39,7 @@ using BriefingPicture::kSoft;
 using BriefingPicture::kText;
 using BriefingPicture::kWarn;
 using BriefingPicture::kWide;
+static_assert(ShipMap::kBriefingAspect == static_cast<float>(BriefingPicture::kHigh) / static_cast<float>(BriefingPicture::kWide));
 
 float RandomBetween(float lo, float hi)
 {
@@ -109,7 +110,7 @@ void PredationGame::BuildBriefingScreens()
     Transform whole;
     whole.position = (m_ship.BriefingScreen(0, width).position + m_ship.BriefingScreen(1, width).position) * 0.5f;
     whole.rotation = m_ship.BriefingScreen(0, width).rotation;
-    AddScreenHousing(m_scene, meshes, whole, {width * 2.0f, height}, ScreenHousingStyle{0.06f, 0.085f, 0.045f, true});
+    AddScreenHousing(m_scene, meshes, whole, {width, height * 2.0f}, ScreenHousingStyle{0.06f, 0.085f, 0.045f, true});
     m_briefingDrawnAt.fill(-10.0f);
 }
 

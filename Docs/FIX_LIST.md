@@ -1208,3 +1208,6 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1149 | (Your note) Briefing | One wide screen instead of two, sized to each ship. |
 | 1150 | (Your note) Windows in weather | Rain beads and runs on windows, and they frost over in the cold, at sites and on the shuttle. |
 | 1151 | (Your note) Refits vs modules | The workshop page is now SYSTEMS. Each system shows one ladder of steps: the ones bought at the workshop, then the module steps fitted at a shipyard (green). A module says which system it is a step of. |
+| 1152 | (Your note) Map in the title screen | Leaving a campaign left the ground where the ship stood round the title's shot. It is cleared now. |
+| 1153 | (Your note) Briefing screen in the way | One smaller screen on the wall beside the door, its two halves one over the other, so it hangs over nothing. |
+| 1154 | (Your note) Black bars in the Atlas | Whoever is still aboard while the ship takes off or sets down sees the ship's insides, not the outside hull drawn through them. |

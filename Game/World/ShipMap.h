@@ -264,7 +264,10 @@ public:
     CinePose OpsTerminal() const;
     static constexpr float kTerminalWide = 1.5f;
     static constexpr float kTerminalHigh = 0.89f;
+    // A half of the briefing screen (0 the top), and how wide it is
     CinePose BriefingScreen(int index, float& width) const;
+    // How high a half is for its width (BriefingPicture's kHigh over kWide)
+    static constexpr float kBriefingAspect = 364.0f / 1056.0f;
     // What WorldObjects puts aboard
     const WorldObjects::Placements& Placements() const { return m_placements; }
 

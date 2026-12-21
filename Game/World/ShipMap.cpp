@@ -2613,7 +2613,7 @@ float ShipMap::SpawnYaw() const
     {
         spots += Spawn(player) / 8.0f;
     }
-    const glm::vec3 faces = (Fitting("briefing_screen_0").position + Fitting("briefing_screen_1").position) * 0.5f - spots;
+    const glm::vec3 faces = Fitting("briefing_screen_0").position - spots;
     return std::atan2(faces.x, -faces.z);
 }
 
@@ -2764,14 +2764,10 @@ CinePose ShipMap::OpsTerminal() const
 
 CinePose ShipMap::BriefingScreen(int index, float& width) const
 {
-    // The two halves of one screen, as wide as the ship's two places for it allow
-    const CinePose first = Fitting("briefing_screen_0");
-    const CinePose second = Fitting("briefing_screen_1");
-    const float apart = glm::distance(first.position, second.position);
-    width = std::min(kScreenWidth + 0.2f, (apart + kScreenWidth) * 0.5f);
-    const glm::vec3 side = apart > 0.01f ? (second.position - first.position) / apart : first.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
-    CinePose pose = first;
-    pose.position = (first.position + second.position) * 0.5f + side * (index == 0 ? -0.5f : 0.5f) * width;
+    // One screen on the wall beside the door, its two halves one over the other
+    CinePose pose = Fitting("briefing_screen_0");
+    width = kScreenWidth * 0.75f;
+    pose.position += pose.rotation * glm::vec3(0.0f, (index == 0 ? 0.5f : -0.5f) * width * kBriefingAspect, 0.0f);
     return pose;
 }
 
@@ -2821,7 +2817,8 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye, bool title)
         }
     }
     // Or the stage where the ship stands, taking off or setting down
-    const bool stage = m_stageAtShip || glm::distance(eye, kStage) < glm::distance(eye, kOrigin);
+    // (whoever is still aboard sees the ship's own insides, not the outside's hull drawn through them)
+    const bool stage = m_stageAtShip ? !Aboard(eye) : glm::distance(eye, kStage) < glm::distance(eye, kOrigin);
     if (m_showSet && stage == m_showingStage && title == m_showingTitle)
     {
         return;
