@@ -2031,8 +2031,8 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
     if (layout == nullptr)
     {
         m_placements.lockers.push_back({ToWorld({kHalf - 0.47f, kDeck, 0.75f}), glm::radians(90.0f)});
-        m_placements.ammoCrates.push_back({ToWorld({1.28f, kDeck, -2.45f}), glm::radians(-90.0f)});
-        m_placements.ammoCrates.push_back({ToWorld({1.28f, kDeck, 0.35f}), glm::radians(-90.0f)});
+        m_placements.ammoCrates.push_back({ToWorld({1.28f, kDeck, -2.45f}), glm::radians(-90.0f), "sidearm", -1});
+        m_placements.ammoCrates.push_back({ToWorld({1.28f, kDeck, 0.35f}), glm::radians(-90.0f), "carbine", -1});
     }
     else
     {
@@ -2047,7 +2047,8 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
             }
             else if (socket.name.rfind("ammo_", 0) == 0)
             {
-                m_placements.ammoCrates.push_back({kOrigin + socket.position, yaw});
+                // The first the sidearm's, the next the carbine's, out of the armoury
+                m_placements.ammoCrates.push_back({kOrigin + socket.position, yaw, socket.name == "ammo_0" ? "sidearm" : "carbine", -1});
             }
         }
         for (Ladder ladder : layout->ladders)

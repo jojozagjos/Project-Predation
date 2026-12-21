@@ -44,6 +44,7 @@ const Rgb kText{216, 222, 224};
 const Rgb kDim{128, 140, 146};
 const Rgb kFaint{46, 56, 62};
 const Rgb kGreen{110, 222, 154};
+const Rgb kGreenDim{50, 110, 76};
 const Rgb kRed{240, 98, 78};
 
 // Everything on it is written in letters twice a letter's dots or bigger
@@ -640,26 +641,6 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         y += 4;
     };
-    // A mark for each step of something
-    const auto pips = [&](int x, int at, int had, int takes, int most)
-    {
-        for (int i = 0; i < most; ++i)
-        {
-            const int x0 = x + i * 22;
-            if (i < had)
-            {
-                fill(x0, at, x0 + 16, at + 13, i < takes ? kAmber : kAmberDim);
-            }
-            else if (i < takes)
-            {
-                box(x0, at, x0 + 16, at + 13, kDim);
-            }
-            else
-            {
-                fill(x0, at + 6, x0 + 16, at + 7, kFaint);
-            }
-        }
-    };
     // A system's whole ladder: its workshop steps, then the steps its modules add (green)
     const auto stepCount = [&](const ArmouryRules::Upgrade& upgrade)
     {
@@ -670,24 +651,23 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         return count;
     };
+    // As far as this ship can take a system: its workshop steps (amber), then its modules' (green)
     const auto ladder = [&](int x, int at, const ArmouryRules::Upgrade& upgrade)
     {
-        const int tiers = static_cast<int>(upgrade.tiers.size());
-        pips(x, at, campaign.Upgrade(upgrade.key), m_armoury->Ceiling(campaign, upgrade.key), tiers);
-        int i = tiers;
+        const int hull = std::min(m_armoury->Ceiling(campaign, upgrade.key), static_cast<int>(upgrade.tiers.size()));
+        const int had = campaign.Upgrade(upgrade.key);
+        for (int i = 0; i < hull; ++i)
+        {
+            const int x0 = x + i * 22;
+            i < had ? fill(x0, at, x0 + 16, at + 13, kAmber) : box(x0, at, x0 + 16, at + 13, kDim);
+        }
+        int i = hull;
         for (const ArmouryRules::Module& module : m_armoury->Modules())
         {
-            for (int k = 0; module.raises == upgrade.key && k < module.most; ++k, ++i)
+            for (int k = 0; module.raises == upgrade.key && !module.needed && k < module.most; ++k, ++i)
             {
                 const int x0 = x + i * 22 + 8;
-                if (k < campaign.Modules(module.key))
-                {
-                    fill(x0, at, x0 + 16, at + 13, kGreen);
-                }
-                else
-                {
-                    box(x0, at, x0 + 16, at + 13, kDim);
-                }
+                k < campaign.Modules(module.key) ? fill(x0, at, x0 + 16, at + 13, kGreen) : box(x0, at, x0 + 16, at + 13, kGreenDim);
             }
         }
     };
@@ -948,7 +928,13 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                 continue;
             }
             text(kSide + kIn, y, upgrade.name, kText);
-            ladder(kDetailX1 - kIn - stepCount(upgrade) * 22 - 2, y, upgrade);
+            int added = 0;
+            for (const ArmouryRules::Module& module : m_armoury->Modules())
+            {
+                added += module.raises == upgrade.key && !module.needed ? module.most : 0;
+            }
+            const int width = (std::min(m_armoury->Ceiling(campaign, upgrade.key), static_cast<int>(upgrade.tiers.size())) + added) * 22 - 6 + (added > 0 ? 8 : 0);
+            ladder(kDetailX1 - kIn - width, y, upgrade);
             y += 21;
         }
         y += 8;
@@ -1284,79 +1270,63 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         heading(upgrade.name);
         para(upgrade.blurb, kDim, 2);
         y += 6;
-        field("LEVEL", std::to_string(m_armoury->Level(campaign, upgrade.key)) + " OF " + std::to_string(stepCount(upgrade)), kAmber);
-        // Its steps as one bar: the workshop's, then its modules' (green)
-        y += 4;
-        const int hull = m_armoury->Ceiling(campaign, upgrade.key);
+        // As far as this ship can take it: the workshop's upgrades up to what its hull takes, then its modules'
+        const int hull = std::min(m_armoury->Ceiling(campaign, upgrade.key), most);
         std::vector<const ArmouryRules::Module*> raising;
         int moduleSteps = 0;
+        int moduleHad = 0;
         for (const ArmouryRules::Module& module : m_armoury->Modules())
         {
             if (module.raises == upgrade.key && !module.needed)
             {
                 raising.push_back(&module);
                 moduleSteps += module.most;
+                moduleHad += std::min(campaign.Modules(module.key), module.most);
             }
         }
+        const int reach = hull + moduleSteps;
+        const int had = std::min(tier, hull) + moduleHad;
+        field("LEVEL", std::to_string(had) + " OF " + std::to_string(reach) + (reach < stepCount(upgrade) ? " ON THIS SHIP" : ""), kAmber);
         {
             constexpr int kGap = 4;
-            constexpr int kSplit = 14;
-            const int steps = most + moduleSteps;
-            const int room = kX1 - kX - (moduleSteps > 0 ? kSplit : 0) - kGap * (steps - 1);
-            const int each = std::min(room / std::max(steps, 1), 56);
-            int x = kX;
-            for (int i = 0; i < most; ++i, x += each + kGap)
+            constexpr int kBetween = 14;
+            const int split = hull > 0 && moduleSteps > 0 ? kBetween : 0;
+            const int each = std::min((kX1 - kX - kGap * (reach - 1) - split) / std::max(reach, 1), 56);
+            for (int i = 0; i < reach; ++i)
             {
-                if (i < tier)
+                const int x = kX + i * (each + kGap) + (i >= hull ? split : 0);
+                const bool workshop = i < hull;
+                const bool done = workshop ? i < tier : i - hull < moduleHad;
+                const Rgb colour = workshop ? kAmber : kGreen;
+                if (done)
                 {
-                    fill(x, y, x + each, y + 16, kAmber);
-                }
-                else if (i < hull)
-                {
-                    box(x, y, x + each, y + 16, i == tier ? kAmber : kDim);
+                    fill(x, y, x + each, y + 16, colour);
                 }
                 else
                 {
-                    fill(x, y + 7, x + each, y + 9, kFaint);
+                    box(x, y, x + each, y + 16, workshop ? (i == tier ? kAmber : kDim) : kGreenDim);
                 }
             }
-            const int modulesAt = x + kSplit - kGap;
-            x = modulesAt;
-            for (const ArmouryRules::Module* module : raising)
-            {
-                for (int k = 0; k < module->most; ++k, x += each + kGap)
-                {
-                    if (k < campaign.Modules(module->key))
-                    {
-                        fill(x, y, x + each, y + 16, kGreen);
-                    }
-                    else
-                    {
-                        box(x, y, x + each, y + 16, kDim);
-                    }
-                }
-            }
-            y += 22;
-            text(kX, y, "WORKSHOP", kDim);
-            if (moduleSteps > 0)
-            {
-                text(modulesAt, y, "MODULES", kDim);
-            }
-            y += kLine + 6;
+            y += 28;
         }
-        if (hull < most)
+        // What each colour is, and where it is had
+        const auto kind = [&](Rgb colour, const std::string& what, const std::string& count, const std::string& where)
         {
-            text(kX, y, "THIS HULL TAKES " + std::to_string(hull) + " OF " + std::to_string(most) + " WORKSHOP STEPS", kDim);
+            fill(kX, y + 2, kX + 12, y + 14, colour);
+            text(kX + 22, y, Fit(what, kLetters - 12), kText);
+            right(kX1, y, count, kText);
             y += kLine;
-        }
+            text(kX + 22, y, where, kDim);
+            y += kLine + 4;
+        };
+        kind(kAmber, "WORKSHOP UPGRADES", std::to_string(std::min(tier, hull)) + " OF " + std::to_string(hull),
+             hull < most ? "HERE. A BIGGER SHIP TAKES " + std::to_string(most - hull) + " MORE" : "HERE, AT THE WORKSHOP");
         for (const ArmouryRules::Module* module : raising)
         {
-            const int fitted = std::min(campaign.Modules(module->key), module->most);
-            text(kX, y, Fit(Up(module->name) + " MODULES", kLetters - 12), kDim);
-            right(kX1, y, std::to_string(fitted) + " OF " + std::to_string(module->most) + " FITTED", fitted > 0 ? kGreen : kDim);
-            y += kLine;
+            kind(kGreen, Up(module->name) + " MODULES", std::to_string(std::min(campaign.Modules(module->key), module->most)) + " OF " + std::to_string(module->most),
+                 "BOUGHT AND FITTED AT A SHIPYARD");
         }
-        y += 4;
+        y += 2;
         if (tier >= most)
         {
             turning(shows, kX, y + 8, kX1, kBottom - 64);
@@ -1364,7 +1334,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             break;
         }
         const ArmouryRules::Tier& next = upgrade.tiers[static_cast<size_t>(tier)];
-        field("NEXT", next.says, kGreen);
+        field("NEXT UPGRADE", next.says, kGreen);
         y += 4;
         rule(kX, kX1, y);
         y += 14;

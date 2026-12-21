@@ -110,6 +110,14 @@ high-quality preview; made mono 48 kHz, cut, levelled, and the loops crossfaded 
 | **lennyboy, "Thunder.ogg"** (freesound.org/people/lennyboy/sounds/244053) | `thunder` |
 | **Dave Welsh, "Thunder Clap OWB KY 441x16.wav"** (freesound.org/people/Dave%20Welsh/sounds/194364) | `thunder` |
 
+## Models
+
+### The rifle -- `Assets/Models/Weapons/m700_rifle.json`, `Assets/Models/Textures/m700_rifle_1.png`
+
+| Source | Licence | Used for |
+|---|---|---|
+| **Stein Games, "Free Sniper Rifle M700 CC0"** (stein-indie.itch.io/m700), `Sniper_R700_Free_CC0.zip` | CC0 1.0 (stated on the page) | the CIRRA Rifle; its colour map only, the mesh brought in through Blender (`Source/Weapons/m700_rifle.glb`) |
+
 ## Code
 
 Dependencies are declared in `vcpkg.json` and their licences are the ones vcpkg records. All of them

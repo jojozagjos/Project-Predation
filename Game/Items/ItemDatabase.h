@@ -28,7 +28,8 @@ enum class ItemUseKind : uint8_t
     Recharge, // a fresh cell in the torch
     Unlock,   // open the locked door in front of you
     Flare,
-    Inspect   // turn it over in your hands and look at it
+    Inspect,  // turn it over in your hands and look at it
+    Air       // into the suit's air
 };
 const char* ItemUseKindName(ItemUseKind kind);
 ItemUseKind ItemUseKindFromString(const std::string& name);
@@ -66,6 +67,8 @@ struct ItemDefinition
     std::string name; // shown to the player
     int maxStack = 1;
     float mass = 1.0f;
+    // How heavy it is for its size against water: under one it floats, that far out of it; over one it sinks, the faster the more
+    float water = 2.0f;
 
     // Placeholder appearance until there are real meshes
     ItemShape shape = ItemShape::Box;

@@ -162,7 +162,23 @@ def loadout_room(box, face, suit, locker, ammo, pal):
     s.socket("suit_locker", (suit[0], 0.0, suit[1]), suit[2])
     s.socket("locker", (locker[0], 0.0, locker[1]), locker[2])
     for i, (ax, az, ayaw) in enumerate(ammo):
-        s.socket("ammo_%d" % i, (ax, 0.0, az), ayaw)
+        s.socket("ammo_%d" % i, (ax, ammo_stand(ax, az, ayaw, pal), az), ayaw)
+
+def ammo_stand(x, z, yaw, pal):
+    """A steel stand the ammunition case sits up on, off the floor: four legs, its top and a shelf low down. Returns its top's height."""
+    top, hx, hz = 0.82, 0.37, 0.27
+    parts = [
+        s.box("ammo_stand_top", (-hx, top - 0.04, -hz), (hx, top, hz), pal["frame"], bevel=0.006),
+        s.box("ammo_stand_shelf", (-hx + 0.03, 0.16, -hz + 0.03), (hx - 0.03, 0.19, hz - 0.03), pal["frame"], bevel=0.004),
+    ]
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            lx, lz = sx * (hx - 0.03), sz * (hz - 0.03)
+            parts.append(s.box("ammo_stand_leg", (lx - 0.025, 0.0, lz - 0.025), (lx + 0.025, top - 0.04, lz + 0.025), pal["dark"], bevel=0.004))
+    turn_all(parts, (x, 0.0, z), yaw)
+    ex, ez = (hz, hx) if abs(math.sin(math.radians(yaw))) > 0.5 else (hx, hz)
+    solid((x - ex, 0.0, z - ez), (x + ex, top, z + ez))
+    return top
 
 def control_stand(x, z, yaw, pal):
     """A steel stand bolted to the floor, the way in's control on its face (door_control.py): where there is no wall by it. Its place is
@@ -195,11 +211,6 @@ def meeting_table(x, z, pal, along="z", places=4, floor=0.0):
         cx = sx * (long - 0.5)
         parts.append(s.box("meet_pedestal", (cx - 0.07, 0.05, -0.2), (cx + 0.07, 0.65, 0.2), pal["casing"], bevel=0.015))
         parts.append(s.box("meet_foot", (cx - 0.12, 0.0, -0.36), (cx + 0.12, 0.05, 0.36), pal["dark"], bevel=0.012))
-    # What has been left on it
-    for sx, sz, t in ((-0.62 * long, 0.31, 8.0), (0.3 * long, -0.32, -11.0)):
-        parts.append(s.turned_box("slate", (sx, 0.767, sz), (0.2, 0.012, 0.27), t, pal["dark"], bevel=0.004))
-        parts.append(s.turned_box("slate_glass", (sx, 0.774, sz), (0.172, 0.003, 0.235), t, pal["casing"]))
-    parts.append(s.cyl("mug", (0.72 * long, 0.806, 0.34), 0.037, 0.09, "y", pal["bare"], segments=12))
     turn_all(parts, (x, floor, z), turn)
     hx, hz = (long, half) if along == "x" else (half, long)
     solid((x - hx, floor, z - hz), (x + hx, floor + 0.76, z + hz))

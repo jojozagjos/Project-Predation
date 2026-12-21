@@ -305,6 +305,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             interactable.name = open ? "" : StopNameOf(def, static_cast<int>(s));
             interactable.range = 1.8f;
             interactable.payload = Payload(m_lifts.size(), open ? kOpenButton : static_cast<int>(s));
+            interactable.faces = lift.turn * glm::vec3(0.0f, 0.0f, 1.0f);
             interactions.Register(interactable);
             lift.buttons.push_back(button);
         }
@@ -328,6 +329,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             interactable.name = "";
             interactable.range = 2.0f;
             interactable.payload = Payload(m_lifts.size(), static_cast<int>(s), true);
+            interactable.faces = lift.turn * glm::vec3(0.0f, 0.0f, -1.0f);
             interactions.Register(interactable);
             lift.calls.push_back(entity);
         }

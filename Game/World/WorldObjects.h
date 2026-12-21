@@ -89,7 +89,8 @@ public:
         std::vector<Entity> parts;
         std::vector<Entity> lidParts;
         glm::vec3 lidRest{0.0f}; // where the lid sits closed
-        int refillsLeft = -1;    // -1 is unlimited
+        std::string weapon;      // whose rounds (a weapon's item key)
+        int rounds = -1;         // left in it; -1 for the ship's, out of its armoury
         float lidAngle = 0.0f;
         float lidTarget = 0.0f;
         float yaw = 0.0f;
@@ -151,6 +152,9 @@ public:
     {
         glm::vec3 position{0.0f};
         float yaw = 0.0f; // which way it faces out
+        // An ammunition crate's: whose rounds, and how many (-1, the ship's armoury's); none given, a few found
+        std::string weapon;
+        int rounds = -1;
     };
     struct PlacedItem
     {
@@ -180,8 +184,8 @@ public:
     Pickup* GetPickup(int index);
     HidingSpot* GetHidingSpot(int index);
     AmmoCrate* GetAmmoCrate(int index);
-    // Takes one refill
-    bool DrawFromAmmoCrate(int index, InteractionSystem& interactions);
+    // Takes rounds out of it
+    bool DrawFromAmmoCrate(int index, int rounds, InteractionSystem& interactions);
 
     // Removes a pickup from the world, for when it goes into a bag
     bool ConsumePickup(int index, Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
@@ -215,7 +219,7 @@ private:
     int AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions,
                   const glm::vec3& position, float yaw);
     int AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
-                     float yaw);
+                     float yaw, const std::string& weapon = "sidearm", int rounds = -1);
     // Removes a pickup from the world, whether it was taken or fell out of the level
     void Despawn(Pickup& pickup, Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
 

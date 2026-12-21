@@ -937,3 +937,58 @@ TEST_CASE("A sound behind a wall is quieter and duller, and a room rings after a
         CHECK((wet > 0.0f ? tail > 0.0005f : tail < 1e-6f));
     }
 }
+
+TEST_CASE("A voice over the radio is heard however far off, thinner than it was said", "[audio][stream][voice]")
+{
+    AudioEngine mixer;
+    AudioEngine::Settings settings;
+    settings.sampleRate = kRate;
+    mixer.Init(settings);
+    mixer.Shutdown();
+    mixer.SetListener(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+
+    const StreamId stream = mixer.OpenStream(kRate);
+    AudioEngine::PlayDesc desc;
+    desc.stream = stream;
+    desc.position = {0.0f, 0.0f, -200.0f};
+    desc.nearDistance = 8.0f;
+    desc.farDistance = 28.0f;
+    desc.helmet = true;
+    const VoiceId voice = mixer.Play(desc);
+
+    // A low hum and a mid tone, two seconds of them
+    std::vector<float> said(static_cast<size_t>(kRate) * 2);
+    for (size_t i = 0; i < said.size(); ++i)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(kRate);
+        said[i] = 0.3f * std::sin(2.0f * 3.14159265f * 80.0f * t) + 0.3f * std::sin(2.0f * 3.14159265f * 1000.0f * t);
+    }
+    mixer.PushStream(stream, said.data(), said.size());
+
+    // Far past earshot, nothing
+    std::vector<float> out(static_cast<size_t>(kSettled) * 2, 0.0f);
+    mixer.Mix(out.data(), kSettled);
+    std::fill(out.begin(), out.end(), 0.0f);
+    mixer.Mix(out.data(), kSettled);
+    float loudest = 0.0f;
+    for (const float sample : out)
+    {
+        loudest = std::max(loudest, std::abs(sample));
+    }
+    CHECK(loudest < 1e-3f);
+
+    // Over the radio, heard, the same in both ears
+    mixer.SetVoiceRadio(voice, true);
+    mixer.Mix(out.data(), kSettled);
+    std::fill(out.begin(), out.end(), 0.0f);
+    mixer.Mix(out.data(), kSettled);
+    loudest = 0.0f;
+    float apart = 0.0f;
+    for (int i = 0; i < kSettled; ++i)
+    {
+        loudest = std::max(loudest, std::abs(out[static_cast<size_t>(i) * 2]));
+        apart = std::max(apart, std::abs(out[static_cast<size_t>(i) * 2] - out[static_cast<size_t>(i) * 2 + 1]));
+    }
+    CHECK(loudest > 0.05f);
+    CHECK(apart < 1e-5f);
+}

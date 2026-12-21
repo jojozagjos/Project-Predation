@@ -1437,6 +1437,7 @@ constexpr size_t kMaxVoiceBytes = 320;
 void WriteVoice(BitWriter& writer, const VoiceMessage& message)
 {
     writer.WriteBool(message.creature);
+    writer.WriteBool(message.radio);
     writer.WriteBits(message.speaker, message.creature ? 8 : 3);
     writer.WriteBits(message.sequence, 16);
     const auto length = static_cast<uint32_t>(std::min(message.frame.size(), kMaxVoiceBytes));
@@ -1450,6 +1451,7 @@ void WriteVoice(BitWriter& writer, const VoiceMessage& message)
 bool ReadVoice(BitReader& reader, VoiceMessage& out)
 {
     out.creature = reader.ReadBool();
+    out.radio = reader.ReadBool();
     out.speaker = static_cast<uint8_t>(reader.ReadBits(out.creature ? 8 : 3));
     out.sequence = static_cast<uint16_t>(reader.ReadBits(16));
     const uint32_t length = reader.ReadBits(9);

@@ -1218,3 +1218,23 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1159 | (Your note) Ship hitboxes | Every ship's outside is solid as its model is shaped, so nobody walks with their head through its belly, nose or sides. Only its rooms were solid before. |
 | 1160 | (Your note) Head through the Long Watch's belly | The opening round her gangway's hole is higher, so whoever walks down or up it clears it. Every ship's way in was walked out and back in. |
 | 1161 | (Your note) Getting in and out of lockers | You step into a locker turning round and its door shuts behind you; leaving, its door swings open and shoves you a little way out, never into a wall. |
+| 1162 | (Your note) Briefing tables cleared | The slates and the mug are gone from every ship's meeting table. |
+| 1163 | (Your note) Out of a locker only once it is open | Leaving a locker, you wait inside until its door has swung most of the way, then step out. |
+| 1164 | (Your note) The crane's ladder and walkway | The ladder at the end of a site's crane gantry is climbable, and the walkway up there is wider, solid and railed, open only where the ladder comes up. |
+| 1165 | (Your note) Lift buttons for everyone | Other players can press the floor buttons inside a lift. The call button outside can no longer be pressed through the wall from inside the car. |
+| 1166 | (Your note) Ammo box lids | The lids hinge at the back and open away from you. |
+| 1167 | (Your note) Ammunition remade | A crate holds rounds for one gun, a set number, and you take only what you are short of; some on sites are empty. The ship's crates draw on the rounds in the armoury, and refuse with a sound when there are none or the gun is wrong. Spare rounds carried out are fewer. |
+| 1168 | (Your note) Ammo crates off the floor | On every ship the ammo crates stand on a steel stand. |
+| 1169 | (Your note) The radio | A new item. Held in hand, you talk over it: anyone else carrying one hears you from any distance, thinned and crackling like a radio, with a click as it starts and stops. |
+| 1170 | (Your note) Voices through floors | Voices behind walls and floors are muffled and quieter, as through steel. |
+| 1171 | (Your note) The air canister | A new item: used, it refills your suit's air. |
+| 1172 | (Your note) Flare light | A flare casts shadows, so its light no longer comes through walls, and lights a wider area. |
+| 1173 | (Your note) Floating and sinking | Items dropped in water float or sink at their own rate: a flare floats, a canister sinks slowly, a gun drops fast. |
+| 1174 | (Your note) Systems page explained | Each system says how far it is, how far this ship lets it go, what its next step does, and where each kind of step is had, in plain lines beside its bar. |
+| 1175 | (Your note) Smeared screens | Screens in the world are drawn sharp when seen at a slant or from across a room. |
+| 1176 | (Your note) How items sit in the hand | Small items are held up in view, in the palm, in first and third person, and tools are turned to show their working end. Devices sit a little lower. |
+| 1177 | (Your note) Item use animations | Using a medkit, battery, air canister, keycard or flare moves the hand from where it now carries them. |
+| 1178 | (Your note) Radio to the helmet | Talking into the radio raises it to your helmet, and others see theirs go up while they talk. |
+| 1179 | (Your note) Two hands on the sidearm | The left hand wraps round the firing hand on the sidearm, instead of hanging open beside it. |
+| 1180 | (Your note) The CIRRA Rifle | A new gun, sold at some outposts with its rounds: bolt action, five rounds, slow, hard hitting, wild from the hip. A free CC0 model (see CREDITS). |
+| 1181 | (Your note) Textured models | A model brought in with a picture on it keeps where the picture goes. |

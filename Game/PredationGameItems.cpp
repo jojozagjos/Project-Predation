@@ -163,8 +163,12 @@ void PredationGame::UpdateItemUse(float dt)
         return;
     }
 
-    m_body.SetHeldItemMotion(m_flareBurn > 0.0f ? glm::vec3(-0.05f, 0.15f, 0.06f) : glm::vec3(0.0f),
-                             m_flareBurn > 0.0f ? glm::vec3(-20.0f, 0.0f, 0.0f) : glm::vec3(0.0f));
+    // The radio brought up to the helmet while it is talked into
+    const float raiseTo = TalkingOnRadio() && m_voiceSending ? 1.0f : 0.0f;
+    m_radioRaise += std::clamp(raiseTo - m_radioRaise, -dt / 0.25f, dt / 0.25f);
+    const float raised = glm::smoothstep(0.0f, 1.0f, m_radioRaise);
+    m_body.SetHeldItemMotion(m_flareBurn > 0.0f ? glm::vec3(-0.05f, 0.07f, 0.06f) : kRadioAtHelmet * raised,
+                             m_flareBurn > 0.0f ? glm::vec3(-20.0f, 0.0f, 0.0f) : kRadioAtHelmetTurn * raised);
     const bool pressed = m_app->GetInput().WasActionPressed("fire") && !m_paused && !m_inventoryOpen && !LockerOpen() &&
                          !ImGui::GetIO().WantCaptureMouse && !m_app->IsConsoleOpen() && !CinematicHoldsPlayers();
     if (pressed && alive && held != nullptr && held->use.kind != ItemUseKind::None && !m_weapon.HasWeapon() &&
@@ -211,6 +215,13 @@ void PredationGame::StartItemUse(const ItemDefinition& item)
         if (m_torchCharge > 0.97f)
         {
             m_app->GetConsole().Print("The torch cell is still full.");
+            return;
+        }
+        break;
+    case ItemUseKind::Air:
+        if (m_suits[LocalPlayerId()].air > 0.97f || !SuitWorn(LocalPlayerId()))
+        {
+            PlayUiTick("UI/back", 0.3f, 0.8f);
             return;
         }
         break;
@@ -282,6 +293,9 @@ void PredationGame::FinishItemUse()
         // This player's own torch
         m_torchCharge = std::min(m_torchCharge + std::max(item->use.amount, 0.0f), 1.0f);
         m_app->GetConsole().Print("A fresh cell in the torch.");
+        break;
+    case ItemUseKind::Air:
+        m_suits[LocalPlayerId()].air = std::min(m_suits[LocalPlayerId()].air + std::max(item->use.amount, 0.0f), 1.0f);
         break;
     case ItemUseKind::Flare:
         // Struck: it burns in the hand until it is thrown
@@ -448,6 +462,12 @@ void PredationGame::HandleItemUse(uint8_t player, const ItemUseMessage& use)
             m_flareHeldBy[player] = std::max(item->use.amount, 1.0f);
             event.amount = item->use.amount;
             break;
+        case ItemUseKind::Air:
+            if (!local)
+            {
+                m_suits[player].air = std::min(m_suits[player].air + std::max(item->use.amount, 0.0f), 1.0f);
+            }
+            break;
         default:
             break;
         }
@@ -605,8 +625,15 @@ void PredationGame::UpdateRemoteItemUse(RemoteAvatar& avatar, uint8_t id, float 
     if (found == m_remoteUses.end())
     {
         const bool lit = held != m_flareHeldBy.end();
-        avatar.body.SetHeldItemMotion(lit ? glm::vec3(-0.05f, 0.15f, 0.06f) : glm::vec3(0.0f),
-                                      lit ? glm::vec3(-20.0f, 0.0f, 0.0f) : glm::vec3(0.0f));
+        // Up at the helmet while their voice is coming over it
+        bool talking = false;
+        for (const std::unique_ptr<Speaker>& speaker : m_speakers)
+        {
+            talking = talking || (speaker->id == id && speaker->radioFor > 0.0f);
+        }
+        const bool radio = talking && static_cast<ItemId>(avatar.heldItem) == m_items.IdOf("radio");
+        avatar.body.SetHeldItemMotion(lit ? glm::vec3(-0.05f, 0.07f, 0.06f) : radio ? kRadioAtHelmet : glm::vec3(0.0f),
+                                      lit ? glm::vec3(-20.0f, 0.0f, 0.0f) : radio ? kRadioAtHelmetTurn : glm::vec3(0.0f));
         return;
     }
     RemoteUse& use = found->second;
@@ -758,17 +785,20 @@ void PredationGame::ClearFlares()
 
 void PredationGame::GatherItemLights(std::vector<PunctualLight>& lights) const
 {
-    const auto flareLight = [&](const glm::vec3& at, float strength)
+    // Wide, and stopped by walls: each casts its own shadow
+    const auto flareLight = [&](const glm::vec3& at, float strength, uint32_t key)
     {
         PunctualLight light;
         light.position = at;
         light.color = glm::vec3(1.0f, 0.32f, 0.16f);
         const float t = static_cast<float>(m_time) + at.x * 3.1f;
-        light.intensity = 3.2f * strength * (0.85f + 0.15f * std::sin(t * 31.0f) * std::sin(t * 17.0f + 2.0f));
-        light.range = 10.0f;
+        light.intensity = 3.0f * strength * (0.85f + 0.15f * std::sin(t * 31.0f) * std::sin(t * 17.0f + 2.0f));
+        light.range = 16.0f;
         light.innerAngle = 180.0f;
         light.outerAngle = 180.0f;
-        light.sourceRadius = 0.25f;
+        light.sourceRadius = 0.45f;
+        light.bounce = 0.12f;
+        light.shadowKey = 0xF1A00000u + key;
         lights.push_back(light);
     };
     for (const BurningFlare& flare : m_burningFlares)
@@ -777,12 +807,12 @@ void PredationGame::GatherItemLights(std::vector<PunctualLight>& lights) const
         {
             const Transform body = m_app->GetPhysics().GetTransform(flare.body);
             // Guttering in its last seconds
-            flareLight(body.position + glm::vec3(0.0f, 0.12f, 0.0f), std::clamp(flare.burn / 3.0f, 0.15f, 1.0f));
+            flareLight(body.position + glm::vec3(0.0f, 0.12f, 0.0f), std::clamp(flare.burn / 3.0f, 0.15f, 1.0f), 0x100u + flare.body.id);
         }
     }
     if (m_flareBurn > 0.0f)
     {
-        flareLight(m_body.HeldItemOrigin() + glm::vec3(0.0f, 0.1f, 0.0f), 1.0f);
+        flareLight(m_body.HeldItemOrigin() + glm::vec3(0.0f, 0.1f, 0.0f), 1.0f, LocalPlayerId());
     }
     for (const auto& [id, left] : m_flareHeldBy)
     {
@@ -790,8 +820,61 @@ void PredationGame::GatherItemLights(std::vector<PunctualLight>& lights) const
         {
             if (avatar->id == id && avatar->built)
             {
-                flareLight(avatar->body.HeldItemOrigin() + glm::vec3(0.0f, 0.1f, 0.0f), 1.0f);
+                flareLight(avatar->body.HeldItemOrigin() + glm::vec3(0.0f, 0.1f, 0.0f), 1.0f, id);
             }
+        }
+    }
+}
+
+void PredationGame::UpdateFloating(float dt)
+{
+    if (!m_swimWaterSet)
+    {
+        return;
+    }
+    PhysicsWorld& physics = m_app->GetPhysics();
+    constexpr float kGravity = 9.81f;
+    const auto bear = [&](BodyHandle body, float water, float tall)
+    {
+        if (!physics.IsValid(body) || physics.MotionOf(body) != BodyMotion::Dynamic)
+        {
+            return;
+        }
+        const glm::vec3 at = physics.GetTransform(body).position;
+        if (m_swimWater.depth(at) <= 0.0f)
+        {
+            return;
+        }
+        const float half = std::max(tall * 0.5f, 0.02f);
+        const float under = std::clamp((m_swimWater.SurfaceAt(at) - (at.y - half)) / (2.0f * half), 0.0f, 1.0f);
+        if (under <= 0.0f)
+        {
+            return;
+        }
+        // Borne up by the water it puts aside, held back by the water it moves through
+        const glm::vec3 velocity = physics.GetLinearVelocity(body);
+        const glm::vec3 drag = -velocity * (2.6f * under);
+        physics.AddImpulse(body, (glm::vec3(0.0f, kGravity * under / water, 0.0f) + drag) * (physics.MassOf(body) * dt));
+        physics.SetAngularVelocity(body, physics.GetAngularVelocity(body) * std::max(1.0f - 2.5f * under * dt, 0.0f));
+    };
+    if (IsAuthority())
+    {
+        for (const WorldObjects::Pickup& pickup : m_world.Pickups())
+        {
+            const ItemDefinition* item = pickup.alive && pickup.slide < 0.0f ? m_items.Get(pickup.item) : nullptr;
+            if (item != nullptr)
+            {
+                // Lying down, on its least side
+                const float tall = item->shape == ItemShape::Cylinder ? item->size.x * 2.0f : std::min({item->size.x, item->size.y, item->size.z});
+                bear(pickup.body, item->water, tall);
+            }
+        }
+    }
+    if (const ItemDefinition* flare = m_items.Find("flare"))
+    {
+        for (const BurningFlare& burning : m_burningFlares)
+        {
+            bear(burning.body, flare->water, flare->size.x * 2.0f);
         }
     }
 }
@@ -810,7 +893,7 @@ float PredationGame::FlareLightAt(const glm::vec3& point) const
         const glm::vec3 at = physics.GetTransform(flare.body).position + glm::vec3(0.0f, 0.15f, 0.0f);
         const glm::vec3 toward = point - at;
         const float distance = glm::length(toward);
-        if (distance > 9.0f)
+        if (distance > 14.0f)
         {
             continue;
         }
@@ -818,7 +901,7 @@ float PredationGame::FlareLightAt(const glm::vec3& point) const
         {
             continue;
         }
-        light = std::max(light, 0.95f * (1.0f - distance / 9.0f) + 0.2f);
+        light = std::max(light, 0.95f * (1.0f - distance / 14.0f) + 0.2f);
     }
     return std::min(light, 1.0f);
 }

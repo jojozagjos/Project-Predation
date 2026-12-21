@@ -134,6 +134,10 @@ glm::vec3 InteractionSystem::FocusPoint(const Scene& scene, const Interactable& 
 
 bool InteractionSystem::InSight(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& point, const Interactable& interactable) const
 {
+    if (!interactable.FacedFrom(point, eye))
+    {
+        return false;
+    }
     const glm::vec3 to = point - eye;
     const float distance = glm::length(to);
     const glm::vec3 along = to / std::max(distance, 1e-4f);

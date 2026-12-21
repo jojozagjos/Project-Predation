@@ -422,5 +422,36 @@ def salvage():
     c.prism("Paint", [(-0.03, 0.122), (0.03, 0.122), (0.0, 0.142)], "z", -0.1225, -0.12, 0.0005, tint=(1.0, 1.1, 0.5))
     return [a, b, c]
 
+def crew_gear():
+    # A hand radio: its body in rubber at the corners, a stub aerial, the speaker's slots on its face, the talk key on its side
+    p = Prop("item_radio", 70)
+    x, y0, y1, z = 0.031, -0.078, 0.062, 0.019
+    p.box("Plastic", (-x, y0, -z), (x, y1, z), 0.008, 3, tint=OLIVE)
+    for s in (-1, 1):
+        p.box("DarkPlastic", (s * x - (0.004 if s > 0 else -0.001), y0 + 0.004, -z + 0.003), (s * x + (0.004 if s < 0 else -0.001), y1 - 0.004, z - 0.003), 0.003, 2)
+    p.box("DarkPlastic", (-x + 0.004, y0 - 0.004, -z + 0.003), (x - 0.004, y0 + 0.01, z - 0.003), 0.004, 2)
+    for k in range(6):
+        yk = 0.004 + k * 0.007
+        p.box("DarkPlastic", (-0.02, yk, -z - 0.0012), (0.02, yk + 0.0035, -z + 0.001), 0.001)
+    p.box("Screen", (-0.019, -0.03, -z - 0.0008), (0.019, -0.012, -z + 0.001), 0)
+    for k in range(3):
+        p.cyl("DarkPlastic", (-0.014 + k * 0.014, -0.05, -z - 0.002), 0.0045, 0.004, "z", 12, bevel=0.001)
+    p.box("DarkPlastic", (-x - 0.006, 0.0, -0.009), (-x + 0.001, 0.036, 0.009), 0.003, 2)
+    p.cyl("DarkPlastic", (0.016, y1 + 0.007, 0), 0.0075, 0.014, "y", 14, bevel=0.002)
+    p.cyl("DarkPlastic", (-0.014, y1 + 0.004, 0), 0.0065, 0.01, "y", 12, bevel=0.0015)
+    p.lathe("DarkPlastic", [(0.0, y1), (0.0052, y1), (0.0046, y1 + 0.03), (0.0036, y1 + 0.085), (0.003, y1 + 0.09), (0.0, y1 + 0.091)], (-0.014, 0, 0), seg=12)
+    p.box("Steel", (-0.012, -0.03, z - 0.001), (0.012, 0.04, z + 0.004), 0.002)
+    p.box("Plastic", (0.026, y1 - 0.004, -0.006), (0.03, y1 + 0.001, 0.006), 0.001, tint=RED)
+
+    # A bottle of air for the suit: its valve and hose stub on top, a band round its middle
+    q = Prop("item_air_canister", 71)
+    q.lathe("Steel", [(0.0, -0.12), (0.036, -0.12), (0.041, -0.112), (0.041, 0.085), (0.034, 0.107), (0.016, 0.116), (0.0, 0.116)], seg=28, tint=(0.82, 0.83, 0.8))
+    q.cyl("Plastic", (0, -0.02, 0), 0.0418, 0.05, seg=28, tint=GREEN)
+    q.cyl("DarkSteel", (0, 0.128, 0), 0.012, 0.026, seg=16, bevel=0.002)
+    q.cyl("DarkPlastic", (0, 0.146, 0), 0.016, 0.01, seg=18, bevel=0.002)
+    q.cyl("Steel", (0.018, 0.13, 0), 0.0055, 0.022, "x", 12, bevel=0.001)
+    q.cyl("DarkPlastic", (0, -0.124, 0), 0.042, 0.01, seg=28, bevel=0.002)
+    return [p, q]
+
 if __name__ == "__main__":
-    export([containers, electronics, beacon, core_drill, survey_marker, kits, devices, samples, salvage], "items")
+    export([containers, electronics, beacon, core_drill, survey_marker, kits, devices, samples, salvage, crew_gear], "items")

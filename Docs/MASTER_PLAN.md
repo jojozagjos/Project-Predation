@@ -766,12 +766,42 @@ Suggested order when we reach it: 13 and 14 first (they make the rest safe), the
 
 ---
 
+## Phase 10B2 -- The land and the kinds of site (you, 2026-12-21: next, after the fourth list)
+
+- **Far detail**: past the site the land is flat and bare; real mountains and ranges on the skyline, ice fields and the like
+  further out, seen on the way down. Cheap to draw.
+- **The ground's look**: textures that follow the land (slope, height, wet, wind) instead of looking scattered.
+- **Fully underground facilities**.
+- **Every kind of site different**: laid out, generated and played differently, some with a challenge of their own -- not
+  reskins.
+- **The site's kind on the navigation map as an upgrade**: the company gives the basic navigation; the rest is bought.
+- **Outside props with a purpose**: placed where work happens (along a road, at a door, by a pad), not scattered.
+- **Worked caves lit**: a cave that has been worked has lamps strung through it. The facility's mineshaft becomes part of the
+  cave, not the building.
+- **New features** for the land: proposed to you first, built only once you pick them.
+
+---
+
+## Phase 10C -- The outpost rework (you, 2026-12-21: before Phase 11)
+
+- **Buildings generated their own way**, not the site generator's: building types (store, ship yard, workshop, quarters,
+  offices, hangars...), each laid out and furnished for what it is.
+- **Explored on foot**: you walk the outpost and find the store to buy supplies, the yard for ships and modules. Nothing is
+  bought from a menu at the landing pad (the three stands begun 2026-12-14 become these buildings).
+- **Changing ship is a cinematic**: the new ship brought round or seen in the yard, the crew going aboard.
+- **Optimised**: outposts are slow now; they are made cheap to draw and to build.
+
+---
+
 ## Phase 11 -- Space places: stations and derelicts
 
 Your direction (2026-10-12): stations are places you can **get things at** and **have missions at**, and some are
 abandoned.
 
-- **Working stations**, in orbit or deep in a system: dock (docking console plus cinematic) and walk aboard -- trade,
+**Ships dock (you, 2026-12-21):** the ships are reworked so they dock at a station: she comes alongside, connects to it, and the
+crew walk across. **No cinematic** for docking -- it is all in play.
+
+- **Working stations**, in orbit or deep in a system: dock (the ship connects; no cinematic) and walk aboard -- trade,
   refit and upgrades, a contracts board, crew services, the station's own people and owners (as outposts have them:
   CIRRA, independent, industrial). They work as orbital outposts.
 - **Abandoned and damaged stations**: the facility systems (power, doors, terminals, codes) in a station's shape --
@@ -779,8 +809,8 @@ abandoned.
   (power out, vented sections, overrun); salvage, logs and missions inside.
 - **Derelict ships** drifting in a system: smaller than a station, a ship's layout, the same conditions.
 - **Missions at them**: contracts to recover, repair, investigate or rescue at a station; leads that point to one.
-- **Getting there**: no zero-G, no EVA, no manual docking (your answer) -- stations keep gravity; docking is a console
-  and a cinematic.
+- **Getting there**: no zero-G, no EVA, no manual docking (your answer) -- stations keep gravity; docking is done from a
+  console and seen live, the ship connecting to the station, with no cinematic (you, 2026-12-21).
 - **Scan-and-fly-past points of interest**: debris fields, beacons, wrecks too small to board.
 
 ---

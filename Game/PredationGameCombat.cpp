@@ -1,6 +1,7 @@
 #include "Game/PredationGame.h"
 #include "Game/OverlayLayer.h"
 #include "Game/PredationGameShared.h"
+#include "Game/Campaign/Armoury.h"
 
 #include "Engine/Render/DepthConvention.h"
 #include "Game/Creature/CreatureTuning.h"
@@ -539,45 +540,75 @@ void PredationGame::ResolveShots()
     }
 }
 
-void PredationGame::TakeAmmunition(int crateIndex)
+int PredationGame::AmmunitionShort(int crateIndex) const
 {
-    if (EquippedWeapon() == nullptr)
+    const WeaponDefinition* weapon = EquippedWeapon();
+    const std::vector<WorldObjects::AmmoCrate>& crates = m_world.AmmoCrates();
+    if (weapon == nullptr || crateIndex < 0 || crateIndex >= static_cast<int>(crates.size()) || crates[static_cast<size_t>(crateIndex)].weapon != weapon->item)
     {
-        m_app->GetConsole().Print("Nothing to load");
-        return;
+        return 0;
     }
-    if (!CanTakeAmmunition())
-    {
-        m_app->GetConsole().Print("Already carrying full spare magazines");
-        return;
-    }
-    if (!m_world.DrawFromAmmoCrate(crateIndex, m_interactions))
-    {
-        m_app->GetConsole().Print("The crate is empty");
-        return;
-    }
-    GiveAmmunition(crateIndex);
+    return std::max(weapon->reserveOnPickup - m_weapon.reserve, 0);
 }
 
-// Whether this player could take anything from a crate at all
-bool PredationGame::CanTakeAmmunition() const
+int PredationGame::RoundsInCrate(int crateIndex, int asked)
 {
-    const WeaponDefinition* definition = EquippedWeapon();
-    return definition != nullptr && m_weapon.reserve < definition->reserveOnPickup;
+    const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex);
+    if (crate == nullptr || asked <= 0)
+    {
+        return 0;
+    }
+    if (crate->rounds >= 0)
+    {
+        return std::min(asked, crate->rounds);
+    }
+    return m_campaignOpen ? std::min(asked, std::max(Stock()[Armoury::AmmoKey(crate->weapon)], 0)) : asked;
 }
 
-// The rounds themselves, once whoever decides has decided
-void PredationGame::GiveAmmunition(int crateIndex)
+bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked)
+{
+    const int rounds = RoundsInCrate(crateIndex, asked);
+    if (rounds <= 0)
+    {
+        if (player == LocalPlayerId())
+        {
+            PlayUiTick("UI/back", 0.5f, 0.8f);
+        }
+        return false;
+    }
+    const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex);
+    if (crate->rounds < 0 && m_campaignOpen)
+    {
+        Stock()[Armoury::AmmoKey(crate->weapon)] -= rounds;
+        CampaignChanged();
+    }
+    m_world.DrawFromAmmoCrate(crateIndex, rounds, m_interactions);
+    if (player == LocalPlayerId())
+    {
+        GiveAmmunition(crateIndex, rounds);
+    }
+    if (m_sessionMode == SessionMode::Host)
+    {
+        WorldEventMessage event;
+        event.kind = WorldEventKind::AmmoTaken;
+        event.index = static_cast<uint16_t>(crateIndex);
+        event.player = player;
+        event.item = static_cast<uint16_t>(rounds);
+        m_host.Broadcast(event);
+    }
+    PRED_LOG_INFO(Gameplay, "Player {} took {} {} rounds from crate {}", player, rounds, crate->weapon, crateIndex);
+    return true;
+}
+
+// The rounds themselves, once the host has decided
+void PredationGame::GiveAmmunition(int crateIndex, int rounds)
 {
     const WeaponDefinition* definition = EquippedWeapon();
-    if (definition == nullptr || m_weapon.reserve >= definition->reserveOnPickup)
+    if (definition == nullptr)
     {
         return;
     }
-
-    // Fills the spare rounds
-    const int taken = definition->reserveOnPickup - m_weapon.reserve;
-    m_weapon.reserve = definition->reserveOnPickup;
+    m_weapon.reserve = std::min(m_weapon.reserve + rounds, definition->reserveOnPickup);
     if (const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex); crate != nullptr)
     {
         if (const Transform* where = m_scene.GetTransform(crate->entity); where != nullptr)
@@ -585,8 +616,6 @@ void PredationGame::GiveAmmunition(int crateIndex)
             PlaySound(m_sounds.pickup.Pick(), where->position, 0.55f, 0.85f);
         }
     }
-    m_app->GetConsole().Print("Took " + std::to_string(taken) + " rounds for the " + definition->name);
-    PRED_LOG_INFO(Gameplay, "Resupplied {} rounds from crate {}", taken, crateIndex);
 }
 
 void PredationGame::AnchorTracer(Tracer& tracer) const

@@ -154,6 +154,15 @@ void AudioEngine::SetVoiceOcclusion(VoiceId id, float occlusion)
     }
 }
 
+void AudioEngine::SetVoiceRadio(VoiceId id, bool radio)
+{
+    std::lock_guard lock(m_mutex);
+    if (Voice* voice = FindVoice(id))
+    {
+        voice->radio = radio;
+    }
+}
+
 void AudioEngine::SetRoom(const Room& room)
 {
     std::lock_guard lock(m_mutex);
@@ -617,6 +626,12 @@ void AudioEngine::MixLocked(float* out, int frames)
             voice.mixedLeft = left;
             voice.mixedRight = right;
         }
+        // A radio: a narrow band, clipped a little, a hiss under it, in the middle of the head
+        const float rate48 = static_cast<float>(m_settings.sampleRate);
+        const float radioEase = 1.0f - std::exp(-1.0f / (0.04f * rate48));
+        const float radioHighKeep = std::exp(-2.0f * 3.14159265f * 380.0f / rate48);
+        const float radioLowKeep = std::exp(-2.0f * 3.14159265f * 2900.0f / rate48);
+        const float radioGain = voice.stopping ? 0.0f : voice.gain * (m_muted ? 0.0f : m_masterGain * m_hush) * 0.62f;
 
         bool finished = false;
         const double length =
@@ -686,6 +701,20 @@ void AudioEngine::MixLocked(float* out, int frames)
             voice.mixedLeft += std::clamp(left - voice.mixedLeft, -kGainStep, kGainStep);
             voice.mixedRight += std::clamp(right - voice.mixedRight, -kGainStep, kGainStep);
 
+            voice.radioMixed += ((voice.radio ? 1.0f : 0.0f) - voice.radioMixed) * radioEase;
+            float radioValue = 0.0f;
+            if (voice.radioMixed > 1e-4f)
+            {
+                voice.radioHigh = value + (voice.radioHigh - value) * radioHighKeep;
+                const float band = value - voice.radioHigh;
+                voice.radioLow1 = band + (voice.radioLow1 - band) * radioLowKeep;
+                voice.radioLow2 = voice.radioLow1 + (voice.radioLow2 - voice.radioLow1) * radioLowKeep;
+                voice.radioNoise = voice.radioNoise * 1664525u + 1013904223u;
+                const float hiss = (static_cast<float>(voice.radioNoise >> 8) / 8388608.0f - 1.0f) * 0.006f;
+                radioValue = (std::tanh(voice.radioLow2 * 3.2f) * 0.42f + hiss * (voice.buffering ? 0.4f : 1.0f)) * radioGain * voice.radioMixed;
+            }
+            const float direct = 1.0f - voice.radioMixed;
+
             if (!voice.primed)
             {
                 voice.lowpass = value;
@@ -693,9 +722,9 @@ void AudioEngine::MixLocked(float* out, int frames)
             }
             voice.lowpass = value + (voice.lowpass - value) * smooth;
             value = voice.lowpass;
-            m_send[static_cast<size_t>(frame)] += value * send;
-            out[static_cast<size_t>(frame) * 2] += value * voice.mixedLeft;
-            out[static_cast<size_t>(frame) * 2 + 1] += value * voice.mixedRight;
+            m_send[static_cast<size_t>(frame)] += value * send * direct;
+            out[static_cast<size_t>(frame) * 2] += value * voice.mixedLeft * direct + radioValue;
+            out[static_cast<size_t>(frame) * 2 + 1] += value * voice.mixedRight * direct + radioValue;
             if (stream == nullptr || !voice.buffering)
             {
                 voice.cursor += rate;

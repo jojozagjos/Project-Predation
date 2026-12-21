@@ -449,9 +449,9 @@ TextureHandle TextureLibrary::CreateDynamic(int width, int height, const std::st
     {
         return White();
     }
-    // No pixels given
-    const bgfx::TextureHandle texture =
-        bgfx::createTexture2D(static_cast<uint16_t>(width), static_cast<uint16_t>(height), true, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_NONE);
+    // No pixels given. Sampled as every other surface is, so a screen's writing seen at a slant or from across a room stays sharp
+    const bgfx::TextureHandle texture = bgfx::createTexture2D(static_cast<uint16_t>(width), static_cast<uint16_t>(height), true, 1, bgfx::TextureFormat::RGBA8,
+                                                              BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC);
     if (!bgfx::isValid(texture))
     {
         return White();

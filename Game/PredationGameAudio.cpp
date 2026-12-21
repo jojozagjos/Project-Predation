@@ -334,6 +334,46 @@ float PredationGame::OcclusionAt(const glm::vec3& at) const
     return over ? 1.0f : 0.5f;
 }
 
+float PredationGame::VoiceOcclusionAt(const glm::vec3& mouth) const
+{
+    const PhysicsWorld& physics = m_app->GetPhysics();
+    const glm::vec3 source = mouth;
+    glm::vec3 from = m_renderEye;
+    const glm::vec3 along = source - from;
+    const float length = glm::length(along);
+    if (length < 0.5f)
+    {
+        return 0.0f;
+    }
+    const glm::vec3 way = along / length;
+    // Every slab and wall along the way, each heard through once
+    float occlusion = 0.0f;
+    float left = length;
+    for (int k = 0; k < 6 && left > 0.2f && occlusion < 2.0f; ++k)
+    {
+        const RayHit hit = physics.RayCastStatic(from, way, left);
+        if (!hit)
+        {
+            break;
+        }
+        const bool slab = std::abs(hit.normal.y) > 0.7f;
+        occlusion += hit.distance < 0.01f ? 0.0f : slab ? 1.35f : 0.75f;
+        const float past = std::min(hit.distance + 0.35f, left);
+        from += way * past;
+        left -= past;
+    }
+    if (m_facility.Built() && m_map == MapChoice::Facility)
+    {
+        const SiteTerrain& ground = m_facility.Terrain();
+        const auto under = [&](const glm::vec3& p) { return p.y < ground.Height(p.x, p.z) - 1.5f; };
+        if (under(source) != under(m_renderEye))
+        {
+            occlusion = std::max(occlusion, 1.9f);
+        }
+    }
+    return std::min(occlusion, 2.0f);
+}
+
 void PredationGame::UpdateSounds(float dt)
 {
     AudioEngine& audio = m_app->GetAudio();

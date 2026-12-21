@@ -129,6 +129,8 @@ public:
     // Drives a kinematic body towards a transform over one step
     void MoveKinematic(BodyHandle body, const Transform& target, float deltaSeconds);
     glm::vec3 GetLinearVelocity(BodyHandle body) const;
+    // Its mass in kilograms, nothing for one that does not move
+    float MassOf(BodyHandle body) const;
     void SetLinearVelocity(BodyHandle body, const glm::vec3& velocity);
     void SetAngularVelocity(BodyHandle body, const glm::vec3& velocity);
     glm::vec3 GetAngularVelocity(BodyHandle body) const;

@@ -109,6 +109,8 @@ public:
     void SetVoicePosition(VoiceId voice, const glm::vec3& position);
     void SetVoiceGain(VoiceId voice, float gain);
     void SetVoiceOcclusion(VoiceId voice, float occlusion);
+    // Heard over a hand radio: in the ear, thin, a little broken up
+    void SetVoiceRadio(VoiceId voice, bool radio);
     // The room the listener is in
     void SetRoom(const Room& room);
     // How far under water the listener's ears are, 0 to 1
@@ -170,6 +172,13 @@ private:
         float reverbSend = 1.0f;
         bool helmet = false;
         bool frozen = false;
+        // Over a radio, eased in and out, and its filters' memories
+        bool radio = false;
+        float radioMixed = 0.0f;
+        float radioHigh = 0.0f;
+        float radioLow1 = 0.0f;
+        float radioLow2 = 0.0f;
+        uint32_t radioNoise = 0x9E3779B9u;
     };
 
     // A Schroeder-Moorer reverb (the Freeverb arrangement)

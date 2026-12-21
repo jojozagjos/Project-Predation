@@ -182,6 +182,70 @@
       }
     ]
   },
+  "rifle_shot": {
+    "seconds": 2.2,
+    "variants": 4,
+    "vary": 0.035,
+    "room": 0.42,
+    "room_size": 0.7,
+    "seed": 7414,
+    "layers": [
+      {
+        "source": "noise",
+        "filter": "highpass",
+        "cutoff": 2600,
+        "cutoff_end": 1500,
+        "attack": 0.0002,
+        "decay": 0.008,
+        "length": 0.04,
+        "gain": 1
+      },
+      {
+        "source": "sine",
+        "hz": 105,
+        "hz_end": 38,
+        "curve": 0.5,
+        "attack": 0.0005,
+        "decay": 0.12,
+        "length": 0.45,
+        "drive": 0.35,
+        "gain": 1
+      },
+      {
+        "source": "noise",
+        "color": "pink",
+        "filter": "lowpass",
+        "cutoff": 5200,
+        "cutoff_end": 500,
+        "attack": 0.0003,
+        "decay": 0.07,
+        "length": 0.45,
+        "gain": 0.9
+      },
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 2600,
+        "q": 5,
+        "start": 0.015,
+        "decay": 0.025,
+        "length": 0.07,
+        "gain": 0.3
+      },
+      {
+        "source": "noise",
+        "color": "brown",
+        "filter": "lowpass",
+        "cutoff": 750,
+        "cutoff_end": 200,
+        "start": 0.03,
+        "attack": 0.015,
+        "decay": 0.825,
+        "length": 2.24,
+        "gain": 0.45
+      }
+    ]
+  },
   "dry_fire": {
     "seconds": 0.12,
     "variants": 3,

@@ -338,13 +338,14 @@ void NetHost::HandlePacket(const NetPacket& packet)
         // Whose voice it is, is the host's to say
         const glm::vec3 from =
             client->drone.active ? client->drone.position : client->controller.State().position;
-        ForwardVoice(client->playerId, false, message.sequence, message.frame, from);
+        ForwardVoice(client->playerId, false, message.radio, message.sequence, message.frame, from);
         // The host's own ears, if it is close enough to hear it
         VoiceHeard heard;
         heard.speaker = client->playerId;
         heard.sequence = message.sequence;
         heard.frame = std::move(message.frame);
-        heard.audible = m_voiceEverywhere || glm::distance(m_localPosition, from) <= kVoiceRange;
+        heard.radio = message.radio;
+        heard.audible = m_voiceEverywhere || message.radio || glm::distance(m_localPosition, from) <= kVoiceRange;
         m_voiceHeard.push_back(std::move(heard));
         return;
     }
@@ -703,7 +704,7 @@ std::vector<NetHost::VoiceHeard> NetHost::TakeVoice()
     return std::exchange(m_voiceHeard, {});
 }
 
-void NetHost::ForwardVoice(uint8_t speaker, bool creature, uint16_t sequence, const std::vector<uint8_t>& frame,
+void NetHost::ForwardVoice(uint8_t speaker, bool creature, bool radio, uint16_t sequence, const std::vector<uint8_t>& frame,
                            const glm::vec3& from)
 {
     if (frame.empty())
@@ -713,6 +714,7 @@ void NetHost::ForwardVoice(uint8_t speaker, bool creature, uint16_t sequence, co
     VoiceMessage message;
     message.speaker = speaker;
     message.creature = creature;
+    message.radio = radio;
     message.sequence = sequence;
     message.frame = frame;
 
@@ -729,7 +731,7 @@ void NetHost::ForwardVoice(uint8_t speaker, bool creature, uint16_t sequence, co
         }
         // Only to people who could actually hear it
         const glm::vec3 to = client->drone.active ? client->drone.position : client->controller.State().position;
-        if (!m_voiceEverywhere && glm::distance(to, from) > kVoiceRange)
+        if (!m_voiceEverywhere && !radio && glm::distance(to, from) > kVoiceRange)
         {
             continue;
         }
@@ -737,17 +739,17 @@ void NetHost::ForwardVoice(uint8_t speaker, bool creature, uint16_t sequence, co
     }
 }
 
-void NetHost::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from)
+void NetHost::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from, bool radio)
 {
     // Player zero is the host
-    ForwardVoice(0, false, sequence, frame, from);
+    ForwardVoice(0, false, radio, sequence, frame, from);
 }
 
 void NetHost::SendCreatureVoice(uint8_t creature, uint16_t sequence, const std::vector<uint8_t>& frame,
                                 const glm::vec3& from)
 {
     // To everybody in earshot of it
-    ForwardVoice(creature, true, sequence, frame, from);
+    ForwardVoice(creature, true, false, sequence, frame, from);
 }
 
 void NetHost::BroadcastPeerList()
@@ -1556,6 +1558,7 @@ void NetClient::HandlePacket(const NetPacket& packet)
         heard.sequence = message.sequence;
         heard.frame = std::move(message.frame);
         heard.creature = message.creature;
+        heard.radio = message.radio;
         m_voiceIn.push_back(std::move(heard));
         break;
     }
@@ -1592,7 +1595,7 @@ void NetClient::SendReady()
     SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
 }
 
-void NetClient::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame)
+void NetClient::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, bool radio)
 {
     if (m_transport == nullptr || !Connected() || frame.empty())
     {
@@ -1600,6 +1603,7 @@ void NetClient::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame)
     }
     VoiceMessage message;
     // The speaker is left at zero
+    message.radio = radio;
     message.sequence = sequence;
     message.frame = frame;
 

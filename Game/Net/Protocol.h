@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 67;
+inline constexpr uint16_t kProtocolVersion = 68;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -417,6 +417,8 @@ struct VoiceMessage
 {
     uint8_t speaker = 0;
     bool creature = false;
+    // Said into a hand radio: heard by everybody carrying one, however far
+    bool radio = false;
     uint16_t sequence = 0;
     std::vector<uint8_t> frame;
 };

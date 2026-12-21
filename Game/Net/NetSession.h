@@ -205,11 +205,12 @@ public:
         uint16_t sequence = 0;
         std::vector<uint8_t> frame;
         bool audible = true;
+        bool radio = false;
     };
     std::vector<VoiceHeard> TakeVoice();
 
     // The host talking
-    void SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from);
+    void SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from, bool radio = false);
     void SendCreatureVoice(uint8_t creature, uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from);
 
     void Broadcast(const WorldEventMessage& event);
@@ -280,7 +281,7 @@ private:
     glm::vec3 m_localPosition{0.0f};
     // One place that decides who hears a frame and sends it to them
     bool m_voiceEverywhere = false;
-    void ForwardVoice(uint8_t speaker, bool creature, uint16_t sequence, const std::vector<uint8_t>& frame,
+    void ForwardVoice(uint8_t speaker, bool creature, bool radio, uint16_t sequence, const std::vector<uint8_t>& frame,
                       const glm::vec3& from);
     struct HistoryEntry
     {
@@ -413,7 +414,7 @@ public:
     const TravelMessage& LatestTravel() const { return m_travel; }
     uint32_t TravelsReceived() const { return m_travelsReceived; }
     // My microphone, on its way to the host, which decides who is close enough to hear it
-    void SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame);
+    void SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, bool radio = false);
     // Voice from other people, waiting to be played
     struct VoiceHeard
     {
@@ -421,6 +422,7 @@ public:
         uint16_t sequence = 0;
         std::vector<uint8_t> frame;
         bool creature = false;
+        bool radio = false;
     };
     std::vector<VoiceHeard> TakeVoice();
     void SendShot(const ShotMessage& shot);

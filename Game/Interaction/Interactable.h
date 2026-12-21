@@ -3,6 +3,7 @@
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Scene/Entity.h"
 
+#include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 
 #include <cstdint>
@@ -74,6 +75,10 @@ struct Interactable
 
     // Its own parts, which the line from the eye to it may cross without its being out of reach
     std::vector<BodyHandle> own;
+
+    // Which way it faces, when it can only be used from in front (a button on a wall)
+    glm::vec3 faces{0.0f};
+    bool FacedFrom(const glm::vec3& point, const glm::vec3& eye) const { return glm::dot(eye - point, faces) >= 0.0f; }
 };
 
 } // namespace pred

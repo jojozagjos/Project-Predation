@@ -1778,6 +1778,14 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             }
             wanted = gripPoints[side] + wrapWrist;
         }
+        // On a pistol, the support hand round the front of the firing hand
+        const bool cupping = side == kLeft && !handAuthored[side] && !longGun;
+        const glm::vec3 cupWrist = weaponRight * -0.03f + barrel * 0.02f - weaponUp * 0.02f;
+        const glm::vec3 cupFingers = cupWrist + weaponRight * 0.08f + barrel * 0.02f - weaponUp * 0.02f;
+        if (cupping)
+        {
+            wanted = gripPoints[side] + cupWrist;
+        }
         if (side == kLeft && m_supportRejoin < 1.0f)
         {
             wanted = glm::mix(hand.position, wanted, glm::smoothstep(0.0f, 1.0f, m_supportRejoin));
@@ -1813,7 +1821,9 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side],
                          SegmentFrame(m_rig.lowerArm[side], ik.jointPosition, ik.endPosition, hinge));
         // The hand takes its roll from the weapon
-        glm::vec3 fingers = wrapping ? ik.endPosition + (wrapFingers - wrapWrist) : gripPoints[side];
+        glm::vec3 fingers = wrapping  ? ik.endPosition + (wrapFingers - wrapWrist)
+                            : cupping ? ik.endPosition + (cupFingers - cupWrist)
+                                      : gripPoints[side];
         if (side == kLeft && m_supportRejoin < 1.0f)
         {
             const glm::vec3 onward = ik.endPosition + (ik.endPosition - ik.jointPosition);
@@ -2001,7 +2011,7 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
 
     const float crowded = 1.0f - m_wallClearance;
     glm::vec3 target = view.eyePosition + forward * glm::mix(0.52f, 0.26f, crowded) +
-                       yawRight * 0.26f + up * -0.34f;
+                       yawRight * 0.24f + up * -0.25f;
     // Wherever the item has the hand held, and wherever a use has taken it
     target += yawRight * m_heldItemHand.x + up * m_heldItemHand.y + forward * m_heldItemHand.z;
     target += yawRight * m_heldItemMotionOffset.x + up * m_heldItemMotionOffset.y + forward * m_heldItemMotionOffset.z;

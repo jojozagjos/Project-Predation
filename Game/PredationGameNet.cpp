@@ -93,8 +93,15 @@ void PredationGame::ServeClientRequests()
             continue;
         }
         const auto kind = static_cast<InteractionKind>(request.kind);
+        // A crate's asking carries what the weapon is short of over its index
+        int index = request.index;
+        if (kind == InteractionKind::AmmoCrate)
+        {
+            m_ammoAsked = index >> kAmmoCrateBits;
+            index &= kAmmoCrateIndices - 1;
+        }
 
-        const Interactable* target = m_interactions.FindByPayload(kind, request.index);
+        const Interactable* target = m_interactions.FindByPayload(kind, index);
         if (target == nullptr || (!target->enabled && kind != InteractionKind::Seat))
         {
             continue;
@@ -107,13 +114,13 @@ void PredationGame::ServeClientRequests()
         const glm::vec3 focus = transform->position + target->focusOffset;
         const glm::vec3 from = PlayerPosition(request.player) + glm::vec3(0.0f, 1.2f, 0.0f);
         const bool ownSeat = kind == InteractionKind::Seat && SeatOf(request.player) == (request.index >= kChairs ? request.index : request.index % kSeats);
-        if (!ownSeat && glm::distance(focus, from) > target->range + 1.0f)
+        if (!ownSeat && (glm::distance(focus, from) > target->range + 1.0f || !target->FacedFrom(focus, from)))
         {
             PRED_LOG_DEBUG(Network, "Player {} asked for something out of reach: {:.1f} m from it at {:.1f} {:.1f} {:.1f} (its reach {:.1f})", request.player,
                            glm::distance(focus, from), from.x, from.y, from.z, target->range);
             continue;
         }
-        PerformInteraction(kind, request.index, request.player);
+        PerformInteraction(kind, index, request.player);
     }
 
     for (const NetHost::ShotRequest& request : m_host.TakeShotRequests())
@@ -533,10 +540,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::AmmoTaken:
-        m_world.DrawFromAmmoCrate(event.index, m_interactions);
+        m_world.DrawFromAmmoCrate(event.index, event.item, m_interactions);
         if (event.player == LocalPlayerId())
         {
-            GiveAmmunition(event.index);
+            GiveAmmunition(event.index, event.item);
         }
         break;
 

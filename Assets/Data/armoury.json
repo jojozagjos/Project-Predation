@@ -10,6 +10,8 @@
     "objective_tracker": 2,
     "multitool": 2,
     "circuit_tester": 2,
+    "radio": 4,
+    "air_canister": 4,
     "ammo:sidearm": 96,
     "ammo:carbine": 150
   },
@@ -17,8 +19,11 @@
     {"key": "medkit", "price": 60, "always": true},
     {"key": "battery", "price": 30, "pack": 2, "always": true},
     {"key": "flare", "price": 40, "pack": 2},
+    {"key": "air_canister", "price": 80, "always": true},
+    {"key": "radio", "price": 140},
     {"key": "ammo:sidearm", "name": "Sidearm Rounds", "price": 45, "pack": 24, "always": true},
     {"key": "ammo:carbine", "name": "Carbine Rounds", "price": 70, "pack": 60},
+    {"key": "ammo:rifle", "name": "Rifle Rounds", "price": 90, "pack": 10},
     {"key": "multitool", "price": 90},
     {"key": "circuit_tester", "price": 90},
     {"key": "site_map", "price": 160},
@@ -26,7 +31,8 @@
     {"key": "motion_tracker", "price": 700},
     {"key": "wide_tracker", "price": 950},
     {"key": "sidearm", "price": 320},
-    {"key": "carbine", "price": 750}
+    {"key": "carbine", "price": 750},
+    {"key": "rifle", "price": 1400}
   ],
   "parts": [
     {"key": "drive_coil", "name": "Drive Coil"},

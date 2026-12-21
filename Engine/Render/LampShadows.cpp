@@ -223,10 +223,13 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
         }
         Slot& chosen = m_slots[static_cast<size_t>(slot)];
         chosen.usedFrame = m_frame;
-        // A lamp that has moved or changed its reach is a different lamp
-        if (chosen.drawn && (glm::distance(chosen.position, light->position) > 0.01f || std::abs(chosen.range - light->range) > 0.01f))
+        // A lamp that has moved or changed its reach is drawn again where it is now, its old shadow kept until then
+        if (chosen.drawn && (glm::distance(chosen.position, light->position) > 0.04f || std::abs(chosen.range - light->range) > 0.01f))
         {
-            chosen.drawn = false;
+            chosen.position = light->position;
+            chosen.range = light->range;
+            chosen.faces = 0x3F;
+            chosen.dirty = true;
         }
         if (!chosen.drawn)
         {

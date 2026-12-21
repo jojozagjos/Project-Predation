@@ -114,6 +114,8 @@ const char* ItemUseKindName(ItemUseKind kind)
         return "flare";
     case ItemUseKind::Inspect:
         return "inspect";
+    case ItemUseKind::Air:
+        return "air";
     case ItemUseKind::None:
         break;
     }
@@ -123,7 +125,7 @@ const char* ItemUseKindName(ItemUseKind kind)
 ItemUseKind ItemUseKindFromString(const std::string& name)
 {
     for (const ItemUseKind kind : {ItemUseKind::Heal, ItemUseKind::Recharge, ItemUseKind::Unlock, ItemUseKind::Flare,
-                                   ItemUseKind::Inspect})
+                                   ItemUseKind::Inspect, ItemUseKind::Air})
     {
         if (name == ItemUseKindName(kind))
         {
@@ -197,7 +199,7 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         definition.key = entry["key"].get<std::string>();
         for (const std::string& key :
              UnknownKeys(entry, {"key", "name", "max_stack", "mass", "shape", "size", "color", "roughness", "metallic",
-                                 "emissive", "hold_offset", "hold_rotation", "hold_hand", "hold_support", "use", "bench_count", "device", "loadout", "blurb", "two_handed"}))
+                                 "emissive", "hold_offset", "hold_rotation", "hold_hand", "hold_support", "use", "bench_count", "device", "loadout", "blurb", "two_handed", "water"}))
         {
             m_warnings.push_back(definition.key + ": " + key);
             PRED_LOG_WARN(Gameplay, "items.json: '{}' has a key nothing reads, '{}' -- a typo?", definition.key, key);
@@ -215,6 +217,7 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         definition.name = entry.value("name", definition.key);
         definition.maxStack = std::max(1, entry.value("max_stack", 1));
         definition.mass = entry.value("mass", 1.0f);
+        definition.water = std::max(entry.value("water", 2.0f), 0.05f);
         definition.shape = ParseShape(entry.value("shape", std::string("box")));
         definition.roughness = entry.value("roughness", 0.7f);
         definition.metallic = entry.value("metallic", 0.0f);

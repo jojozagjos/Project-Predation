@@ -1176,6 +1176,7 @@ TEST_CASE("A voice frame survives the wire", "[net][protocol][voice]")
 {
     VoiceMessage sent;
     sent.speaker = 2;
+    sent.radio = true;
     sent.sequence = 40000;
     sent.frame.resize(82);
     for (size_t i = 0; i < sent.frame.size(); ++i)
@@ -1191,6 +1192,7 @@ TEST_CASE("A voice frame survives the wire", "[net][protocol][voice]")
     VoiceMessage back;
     REQUIRE(ReadVoice(reader, back));
     CHECK(back.speaker == sent.speaker);
+    CHECK(back.radio);
     CHECK(back.sequence == sent.sequence);
     REQUIRE(back.frame.size() == sent.frame.size());
     CHECK(back.frame == sent.frame);

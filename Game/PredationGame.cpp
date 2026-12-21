@@ -534,25 +534,7 @@ bool PredationGame::PerformInteraction(InteractionKind kind, int index, uint8_t 
     }
 
     case InteractionKind::AmmoCrate:
-    {
-        if (player == LocalPlayerId())
-        {
-            TakeAmmunition(index);
-        }
-        else if (!m_world.DrawFromAmmoCrate(index, m_interactions))
-        {
-            return false;
-        }
-        if (m_sessionMode == SessionMode::Host)
-        {
-            WorldEventMessage event;
-            event.kind = WorldEventKind::AmmoTaken;
-            event.index = static_cast<uint16_t>(index);
-            event.player = player;
-            m_host.Broadcast(event);
-        }
-        return true;
-    }
+        return ServeAmmunition(index, player, player == LocalPlayerId() ? AmmunitionShort(index) : m_ammoAsked);
 
     case InteractionKind::Terminal:
     case InteractionKind::Breaker:
@@ -1637,11 +1619,16 @@ void PredationGame::TryInteract()
                 return;
             }
         }
-        // The same for a crate
-        if (focus.kind == InteractionKind::AmmoCrate && !CanTakeAmmunition())
+        // A crate: nothing asked of one the weapon held cannot take from; what it is short of goes with the asking
+        if (focus.kind == InteractionKind::AmmoCrate)
         {
-            m_app->GetConsole().Print(EquippedWeapon() == nullptr ? "Nothing to load"
-                                                                  : "Already carrying full spare magazines");
+            const int asked = AmmunitionShort(focus.payload);
+            if (asked <= 0 || focus.payload >= kAmmoCrateIndices)
+            {
+                PlayUiTick("UI/back", 0.5f, 0.8f);
+                return;
+            }
+            m_client.SendInteract(static_cast<uint8_t>(focus.kind), static_cast<uint16_t>(focus.payload | (std::min(asked, 127) << kAmmoCrateBits)));
             return;
         }
         m_client.SendInteract(static_cast<uint8_t>(focus.kind), static_cast<uint16_t>(focus.payload));
@@ -1851,7 +1838,7 @@ void PredationGame::LeaveHidingSpot()
     m_world.SetDoorOpen(spot->doorIndex, true, m_interactions);
     m_interactions.SetVerb(spot->entity, "Hide");
     // The door swung open pushes whoever is in it out a little
-    m_lockerStep = {0.0f, true, -1, m_player.State().position, LockerOut(*spot), m_lookYaw, m_lookYaw};
+    m_lockerStep = {0.0f, true, spot->doorIndex, m_player.State().position, LockerOut(*spot), m_lookYaw, m_lookYaw};
 }
 
 glm::vec3 PredationGame::LockerOut(const WorldObjects::HidingSpot& spot) const
@@ -1885,7 +1872,16 @@ void PredationGame::UpdateLockerStep(float dt)
         step.t = -1.0f;
         return;
     }
-    step.t = std::min(step.t + dt / (step.leaving ? 0.5f : 0.75f), 1.0f);
+    // Out only once its door has swung most of the way open
+    if (const WorldObjects::Door* door = step.leaving ? m_world.GetDoor(step.door) : nullptr; door != nullptr && step.t <= 0.0f)
+    {
+        const float swing = door->openYaw - door->closedYaw;
+        if (std::abs(swing) > 1e-3f && (door->angle - door->closedYaw) / swing < 0.6f)
+        {
+            return;
+        }
+    }
+    step.t = std::min(step.t + dt / (step.leaving ? 0.45f : 0.75f), 1.0f);
     const float t = step.t;
     // In: a step and a turn, easy at both ends. Out: shoved, fast and then slowing
     const float k = step.leaving ? 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t) : t * t * (3.0f - 2.0f * t);
@@ -1918,6 +1914,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     const auto dt = static_cast<float>(fixedDt);
     m_world.Update(m_scene, m_app->GetPhysics(), m_interactions, dt);
     UpdateLockerStep(dt);
+    UpdateFloating(dt);
     // An airlock cycling (WorldObjects::SetDoorOpen)
     {
         const std::vector<WorldObjects::Door>& doors = m_world.Doors();

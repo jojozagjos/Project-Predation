@@ -499,11 +499,18 @@ private:
     // Everything in the bag, scattered where the player fell
     void DropEverything();
     // Refills the spare rounds for the equipped weapon from a crate in the world
-    void TakeAmmunition(int crateIndex);
+    // How many rounds this player's weapon could take out of a crate: none from another weapon's
+    int AmmunitionShort(int crateIndex) const;
+    // What a crate has to give of what is asked (a ship's, out of its armoury)
+    int RoundsInCrate(int crateIndex, int asked);
+    // The host's: rounds out of a crate for a player, and everybody told
+    bool ServeAmmunition(int crateIndex, uint8_t player, int asked);
+    // What a client last said it was short of, as it asked a crate
+    int m_ammoAsked = 0;
     // Whether there is any point asking for more
-    bool CanTakeAmmunition() const;
+
     // Puts the rounds in, once whoever decides has decided
-    void GiveAmmunition(int crateIndex);
+    void GiveAmmunition(int crateIndex, int rounds);
     void EnterHidingSpot(int index);
     void LeaveHidingSpot();
     // Health and stamina, bottom left
@@ -794,6 +801,9 @@ private:
 
     // Sitting down, in the shuttle and aboard the ship (PredationGameSeats.cpp)
     static constexpr int kSeats = 4;
+    // A crate asked for over the wire: its index under so many bits, what is short above
+    static constexpr int kAmmoCrateBits = 9;
+    static constexpr int kAmmoCrateIndices = 1 << kAmmoCrateBits;
     static constexpr uint16_t kNoSeat = 0xFFFF;
     // Every other seat, aboard the ship or in a site's buildings
     static constexpr int kChairs = 2 * kSeats;
@@ -1756,6 +1766,8 @@ private:
     void MenuSounds();
     // How much of the level is between the ears and a sound there, 0 to 1, for muffling it
     float OcclusionAt(const glm::vec3& at) const;
+    // How much of a voice from a mouth there gets through what is between: a floor most of it, a wall less
+    float VoiceOcclusionAt(const glm::vec3& mouth) const;
     VoiceId PlaySound(SoundId sound, const glm::vec3& at, float gain = 1.0f, float pitch = 1.0f,
                       bool positioned = true, bool helmet = false);
     // Reads Data/footsteps.json and the clips it names
@@ -1767,7 +1779,13 @@ private:
     void UpdateMicrophoneTest(float dt);
     void StopTalking();
     // Plays or updates a speaker's stream
-    float HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play = true);
+    float HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play = true, bool radio = false);
+    // Talking with the hand radio held up
+    bool TalkingOnRadio() const;
+    // How far up to the helmet the radio has been brought, and where that is from where it is carried
+    float m_radioRaise = 0.0f;
+    static constexpr glm::vec3 kRadioAtHelmet{-0.14f, 0.24f, -0.26f};
+    static constexpr glm::vec3 kRadioAtHelmetTurn{10.0f, -25.0f, 0.0f};
     // A voice is heard by the creatures only raised
     static float VoiceReach(float peak);
     // One clip from the given surface, and that surface's loudness folded into `gain`
@@ -1911,6 +1929,8 @@ private:
         VoiceId hiss = kInvalidVoice;
     };
     std::vector<BurningFlare> m_burningFlares;
+    // Things loose in water borne up as much as they are in it, and slowed by it
+    void UpdateFloating(float dt);
     MeshHandle m_flareMesh;
     void ThrowFlare(uint8_t player, const glm::vec3& from, const glm::vec3& velocity, float burn, bool announce);
     void UpdateFlares(float dt);
@@ -2629,6 +2649,9 @@ private:
         // Where their body was the last time we could find it
         glm::vec3 at{0.0f};
         bool located = false;
+        // Still coming over a radio for so long, and whether it is heard that way
+        float radioFor = 0.0f;
+        bool radioOn = false;
     };
     std::vector<std::unique_ptr<Speaker>> m_speakers;
     // Where to play a speaker from, remembering the last place we could put them

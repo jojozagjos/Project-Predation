@@ -500,7 +500,7 @@ void Bund(Drawer& d, const glm::vec3& size, const SiteStructures::Materials& m)
 }
 
 // A gantry crane over the containers, modelled 18 by 9 and 11 high
-void Gantry(Drawer& d, const glm::vec3& size)
+void Gantry(Drawer& d, const glm::vec3& size, House* house)
 {
     d.Model("gantry", glm::vec3(0.0f));
     const float hx = size.x * 0.5f;
@@ -519,6 +519,24 @@ void Gantry(Drawer& d, const glm::vec3& size)
         d.Solid({-hx - 0.7f, size.y, z - 0.28f}, {hx + 0.7f, size.y + 0.95f, z + 0.28f});
     }
     d.Solid({-hx - 1.25f, 1.0f, -1.3f}, {-hx - 0.31f, 2.35f, 1.3f});
+    // The walk down the side of a girder, its rails, open at the +x end for its ladder
+    constexpr float kWalk = 1.98f;
+    constexpr float kWide = 1.0f;
+    const float deck = size.y + 0.94f;
+    d.Solid({-hx - 0.6f, size.y + 0.9f, kWalk}, {hx + 0.85f, deck, kWalk + kWide});
+    d.Solid({-hx - 0.6f, deck, kWalk}, {hx + 0.57f, deck + 1.07f, kWalk + 0.06f});
+    d.Solid({-hx - 0.6f, deck, kWalk + kWide - 0.06f}, {hx + 0.57f, deck + 1.07f, kWalk + kWide});
+    d.Solid({-hx - 0.6f, deck, kWalk}, {-hx - 0.54f, deck + 1.07f, kWalk + kWide});
+    if (house != nullptr)
+    {
+        // Climbed facing -x, the walk behind its top
+        Ladder ladder;
+        ladder.out = d.turn * glm::vec3(1.0f, 0.0f, 0.0f);
+        ladder.foot = d.World({hx + 0.95f - Ladder::kRungOut, 0.0f, kWalk + kWide * 0.5f});
+        ladder.height = deck;
+        ladder.width = 0.46f;
+        house->ladders.push_back(ladder);
+    }
 }
 
 // Solar panels in rows along x, up towards -z
@@ -698,7 +716,7 @@ void Build(const SitePlan::Block& block, const glm::vec3& foot, MapBuilder& buil
     case Kind::PipeRack: PipeRack(d, block.size); break;
     case Kind::FlareStack: FlareStack(d, block.size, made); break;
     case Kind::Bund: Bund(d, block.size, made); break;
-    case Kind::Gantry: Gantry(d, block.size); break;
+    case Kind::Gantry: Gantry(d, block.size, house); break;
     case Kind::SolarArray: SolarArray(d, block.size); break;
     case Kind::Dish: Dish(d, block.size, made); break;
     case Kind::Fence: Fence(d, block.size); break;

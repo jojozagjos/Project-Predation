@@ -771,6 +771,21 @@ glm::vec3 PhysicsWorld::GetLinearVelocity(BodyHandle body) const
     return FromJolt(m_impl->Bodies().GetLinearVelocity(JPH::BodyID(body.id)));
 }
 
+float PhysicsWorld::MassOf(BodyHandle body) const
+{
+    if (!IsValid(body))
+    {
+        return 0.0f;
+    }
+    const JPH::BodyLockRead lock(m_impl->system->GetBodyLockInterface(), JPH::BodyID(body.id));
+    if (!lock.Succeeded() || !lock.GetBody().IsDynamic())
+    {
+        return 0.0f;
+    }
+    const float inverse = lock.GetBody().GetMotionProperties()->GetInverseMass();
+    return inverse > 0.0f ? 1.0f / inverse : 0.0f;
+}
+
 void PhysicsWorld::SetLinearVelocity(BodyHandle body, const glm::vec3& velocity)
 {
     if (IsValid(body))

@@ -2307,6 +2307,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             SiteStructures::House house;
             const uint32_t own = Mix(seed, 0x57AC7u + static_cast<uint32_t>(&block - m_plan.blocks.data()));
             SiteStructures::Build(block, transform.position - glm::vec3(0.0f, block.size.y * 0.5f, 0.0f), builder, structureMaterials, own, &house);
+            for (const Ladder& ladder : house.ladders)
+            {
+                m_ladders.push_back(ladder);
+                PRED_LOG_INFO(Gameplay, "Site structure's ladder site_ladder {}", m_ladders.size() - 1);
+            }
             if (block.kind == Kind::Headframe)
             {
                 m_sheds.emplace_back(house.low, house.high);

@@ -93,10 +93,12 @@ def gantry():
             p.box("Enamel", (k * 2.5 - 0.02, high + 0.06, z0), (k * 2.5 + 0.02, high + 0.89, z1), 0.0, tint=YELLOW)
     # A walk down the side of one, its rail
     walk = 1.98
-    p.box("DarkSteel", (-hx - 0.6, high + 0.9, walk), (hx + 0.6, high + 0.94, walk + 0.75), 0.004)
+    wide = 1.0
+    p.box("DarkSteel", (-hx - 0.6, high + 0.9, walk), (hx + 0.85, high + 0.94, walk + wide), 0.004)
     for k in range(-6, 7):
-        p.prism("DarkSteel", [(walk, high + 0.9), (walk + 0.7, high + 0.9), (walk, high + 0.45)], "x", k * 1.5 - 0.02, k * 1.5 + 0.02, 0.0)
-    rails(p, [(-hx - 0.57, walk + 0.04), (-hx - 0.57, walk + 0.72), (hx + 0.57, walk + 0.72), (hx + 0.57, walk + 0.04)], high + 0.94)
+        p.prism("DarkSteel", [(walk, high + 0.9), (walk + wide - 0.05, high + 0.9), (walk, high + 0.35)], "x", k * 1.5 - 0.02, k * 1.5 + 0.02, 0.0)
+    # Open at the +x end, where its ladder comes up (SiteStructures::Gantry)
+    rails(p, [(hx + 0.57, walk + 0.04), (-hx - 0.57, walk + 0.04), (-hx - 0.57, walk + wide - 0.03), (hx + 0.57, walk + wide - 0.03)], high + 0.94)
     # The trolley
     tx = -4.5
     for t in (-1, 1):
@@ -157,20 +159,22 @@ def gantry():
             p.cyl("DarkPlastic", (x, 0.85, -0.02), 0.025, 0.05, seg=12, bevel=0.01)
         for x in (-0.6, 0.6):
             p.box("DarkSteel", (x - 0.05, 2.15, -0.22), (x + 0.05, 2.355, 0.22), 0.006)
-    # A ladder up one leg, in its hoops
-    lx, lz = hx, hz + 0.72
+    # A ladder from the ground up to the end of the walk, in its hoops, climbed facing -x (SiteStructures::Gantry's)
+    lx, lz, top = hx + 0.95, walk + wide / 2, high + 0.94
     for s in (-1, 1):
-        p.tube("Steel", [(lx + s * 0.23, 1.5, lz), (lx + s * 0.23, high + 1.05, lz)], 0.022, 8)
-    for k in range(34):
-        p.cyl("Steel", (lx, 1.75 + k * 0.28, lz), 0.014, 0.45, "x", 8)
-    hoop = [(-0.23, 0.0), (-0.36, 0.3), (-0.2, 0.62), (0.2, 0.62), (0.36, 0.3), (0.23, 0.0)]
-    for k in range(9):
-        y = 3.4 + k * 0.95
+        p.tube("Steel", [(lx, 0.0, lz + s * 0.23), (lx, top + 1.05, lz + s * 0.23)], 0.022, 8)
+        p.box("DarkSteel", (lx - 0.06, 0.0, lz + s * 0.23 - 0.06), (lx + 0.06, 0.02, lz + s * 0.23 + 0.06), 0.004)
+        # Tied back to the sill, the brace and the beam, and onto the walk's end
+        for y, x in ((1.3, hx + 0.31), (9.55, hx + 0.09), (10.55, hx + 0.36), (top - 0.04, hx + 0.85)):
+            p.box("Steel", (x, y - 0.03, lz + s * 0.23 - 0.018), (lx, y + 0.03, lz + s * 0.23 + 0.018), 0.0)
+    for k in range(1, int(top / 0.3) + 1):
+        p.cyl("Steel", (lx, k * 0.3, lz), 0.014, 0.45, "z", 8)
+    hoop = [(0.0, -0.23), (0.3, -0.36), (0.62, -0.2), (0.62, 0.2), (0.3, 0.36), (0.0, 0.23)]
+    for k in range(int((top + 0.9 - 2.4) / 0.95) + 1):
+        y = 2.4 + k * 0.95
         p.tube("Steel", [(lx + a, y, lz + b) for a, b in hoop], 0.012, 6, bend=0.14)
-        for s in (-1, 1):
-            p.box("Steel", (lx + s * 0.23 - 0.018, y - 0.02, lz - 0.48), (lx + s * 0.23 + 0.018, y + 0.02, lz), 0.0)
-    for a in (-0.15, 0.0, 0.15):
-        p.tube("Steel", [(lx + a, 3.38, lz + 0.625), (lx + a, 11.02, lz + 0.625)], 0.008, 6)
+    for b in (-0.15, 0.0, 0.15):
+        p.tube("Steel", [(lx + 0.625, 2.38, lz + b), (lx + 0.625, top + 1.0, lz + b)], 0.008, 6)
     # Its generator on the sill
     with p.at((-hx - 0.3, 1.15, 0)):
         p.box("DarkSteel", (-0.95, 0.0, -1.3), (0.01, 0.12, 1.3), 0.01)

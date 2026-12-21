@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Render/Material.h"
+#include "Game/Player/PlayerTypes.h"
 #include "Game/World/LevelLights.h"
 #include "Game/World/SitePlan.h"
 #include "Game/World/WorldObjects.h"
@@ -40,6 +41,8 @@ struct House
     LightMood mood = LightMood::Steady;
     std::vector<WorldObjects::PlacedItem> items;
     std::vector<WorldObjects::PlacedThing> crates;
+    // Ladders on it to climb
+    std::vector<Ladder> ladders;
 };
 // How far behind its headframe it stands
 float HouseBack(const glm::vec3& size);

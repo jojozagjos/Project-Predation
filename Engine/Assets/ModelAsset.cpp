@@ -407,6 +407,7 @@ bool ModelAsset::LoadFromFile(const std::filesystem::path& file)
             {
                 const auto positions = field->find("positions");
                 const auto normals = field->find("normals");
+                const auto uvs = field->find("uvs");
                 const auto indices = field->find("indices");
                 if (positions != field->end() && indices != field->end())
                 {
@@ -419,6 +420,10 @@ bool ModelAsset::LoadFromFile(const std::filesystem::path& file)
                         {
                             vertex.normal = {(*normals)[i].get<float>(), (*normals)[i + 1].get<float>(),
                                              (*normals)[i + 2].get<float>()};
+                        }
+                        if (uvs != field->end() && (i / 3) * 2 + 1 < uvs->size())
+                        {
+                            vertex.uv = {(*uvs)[(i / 3) * 2].get<float>(), (*uvs)[(i / 3) * 2 + 1].get<float>()};
                         }
                         part.mesh.vertices.push_back(vertex);
                     }
@@ -557,8 +562,16 @@ bool ModelAsset::SaveToFile(const std::filesystem::path& file) const
             node["source"] = part.sourceFile;
             nlohmann::json positions = nlohmann::json::array();
             nlohmann::json normals = nlohmann::json::array();
+            nlohmann::json uvs = nlohmann::json::array();
+            // Only a textured part needs where on the picture each corner is
+            const bool textured = !part.texture.empty();
             for (const MeshVertex& vertex : part.mesh.vertices)
             {
+                if (textured)
+                {
+                    uvs.push_back(vertex.uv.x);
+                    uvs.push_back(vertex.uv.y);
+                }
                 positions.push_back(vertex.position.x);
                 positions.push_back(vertex.position.y);
                 positions.push_back(vertex.position.z);
@@ -567,6 +580,10 @@ bool ModelAsset::SaveToFile(const std::filesystem::path& file) const
                 normals.push_back(vertex.normal.z);
             }
             node["mesh"] = {{"positions", positions}, {"normals", normals}, {"indices", part.mesh.indices}};
+            if (textured)
+            {
+                node["mesh"]["uvs"] = std::move(uvs);
+            }
         }
         partArray.push_back(std::move(node));
     }
