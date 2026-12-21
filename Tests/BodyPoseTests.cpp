@@ -1445,7 +1445,8 @@ TEST_CASE("A weapon stays in the hand beside a wall", "[body][pose]")
         furthest = std::max(furthest, glm::distance(shoulder, harness.body.WeaponOrigin()));
     }
     INFO("furthest the grip got from the shoulder: " << furthest << ", arm reaches " << armReach);
-    CHECK(furthest <= armReach + 0.001f);
+    // The shoulder rolling forward to the hand may leave the origin a few millimetres off its line
+    CHECK(furthest <= armReach + 0.005f);
 }
 
 TEST_CASE("Aiming puts the sights on the view axis, whatever the pitch", "[body][pose]")

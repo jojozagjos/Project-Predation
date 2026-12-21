@@ -442,20 +442,7 @@ void PredationGame::RecordExpedition()
     }
 
     // The optional find brought back
-    const ArmouryRules::Part* part = m_missionPlan.extraPart >= 0 && m_missionPlan.extraPart < static_cast<int>(m_armouryRules.Parts().size())
-                                         ? &m_armouryRules.Parts()[static_cast<size_t>(m_missionPlan.extraPart)]
-                                         : nullptr;
-    if (m_mission.extra && part != nullptr)
-    {
-        ++m_campaign.components[part->key];
-        debrief.part = part->key;
-        CampaignState::LogEntry& found = m_campaign.AddLog("part", key, area->designation,
-                                                           part->name + " recovered. Put into the ship's stores.");
-        found.time = m_campaign.clock;
-        debrief.entries.push_back(found.id);
-        PRED_LOG_INFO(Gameplay, "A part came back: {}", part->key);
-    }
-    else if (m_mission.extra && m_contractRules.extraReward > 0)
+    if (m_mission.extra && m_contractRules.extraReward > 0)
     {
         debrief.extra = m_contractRules.extraReward;
         m_campaign.credits += debrief.extra;
@@ -685,7 +672,7 @@ ShipTerminal::Words PredationGame::TerminalWords()
     words.stockName = [this](const std::string& key) { return StockName(key); };
     words.stockBlurb = [this](const std::string& key)
     {
-        const ItemDefinition* item = m_items.Find(key);
+        const ItemDefinition* item = m_items.Find(key.rfind("part:", 0) == 0 ? key.substr(5) : key);
         return item != nullptr ? item->blurb : std::string();
     };
     words.picture = [this](const std::string& what) { return ScreenPicture(what); };
@@ -773,7 +760,7 @@ void PredationGame::TerminalPointer(const glm::vec3& eye, const glm::vec3& direc
     }
     if (std::abs(wheel) > 0.01f)
     {
-        PressTerminal({ShipTerminal::Press::Kind::Select, std::max(m_terminalView.selected + (wheel > 0.0f ? -1 : 1), 0)});
+        PressTerminal(m_shipTerminal.WheelPress(m_campaign, m_terminalView, hover.y, wheel > 0.0f));
     }
 }
 
@@ -903,6 +890,11 @@ void PredationGame::BroadcastStand(size_t stand)
     event.index = static_cast<uint8_t>(view.page);
     event.item = static_cast<uint16_t>(std::clamp(view.selected, 0, 4095));
     event.rounds = static_cast<uint16_t>(std::clamp(view.scroll, 0, 4095));
+    const std::string& search = m_stands[stand].screen.Search();
+    for (size_t i = 0; i < std::min(search.size(), ShipTerminal::kSearchLetters); ++i)
+    {
+        event.packed[i / 4] |= static_cast<uint32_t>(static_cast<uint8_t>(search[i])) << (i % 4 * 8);
+    }
     event.quiet = true;
     m_host.Broadcast(event);
 }
@@ -920,6 +912,15 @@ void PredationGame::ApplyTerminalEvent(const WorldEventMessage& event)
     const size_t stand = event.other - 1u;
     if (stand < m_stands.size() && !m_stands[stand].mine)
     {
+        std::string search;
+        for (size_t i = 0; i < ShipTerminal::kSearchLetters; ++i)
+        {
+            if (const char letter = static_cast<char>((event.packed[i / 4] >> (i % 4 * 8)) & 0xFFu); letter != 0)
+            {
+                search.push_back(letter);
+            }
+        }
+        m_stands[stand].screen.SetSearch(search, false);
         m_stands[stand].view = view;
         m_stands[stand].dirty = true;
     }

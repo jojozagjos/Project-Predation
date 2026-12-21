@@ -420,7 +420,9 @@ void PredationGame::DrawHud()
     }
 
     DrawScope();
-    const ImU32 reticleColor = IM_COL32(230, 230, 235, 150);
+    // Looking down the sights, the sights are the reticle
+    const float sighted = m_cameraMode == CameraMode::FirstPerson && EquippedWeapon() != nullptr ? glm::smoothstep(0.4f, 0.85f, m_weapon.aim) : 0.0f;
+    const ImU32 reticleColor = IM_COL32(230, 230, 235, static_cast<int>(150.0f * (1.0f - sighted)));
     float gap = 2.0f;
     if (const WeaponDefinition* weapon = EquippedWeapon())
     {
@@ -434,7 +436,7 @@ void PredationGame::DrawHud()
     }
     const float tick = 5.0f;
     // Dead, there is nothing in anybody's hands to aim
-    if (cv_crosshair.Get() && m_player.State().alive && !DeviceOpen() && ScopeView() <= 0.0f)
+    if (cv_crosshair.Get() && m_player.State().alive && !DeviceOpen() && ScopeView() <= 0.0f && sighted < 1.0f)
     {
         draw->AddLine({centre.x - gap - tick, centre.y}, {centre.x - gap, centre.y}, reticleColor, 1.5f);
         draw->AddLine({centre.x + gap, centre.y}, {centre.x + gap + tick, centre.y}, reticleColor, 1.5f);
@@ -1251,6 +1253,7 @@ void PredationGame::OnImGui()
     DrawCinematicDebug();
     DrawCinematicEditor();
 
+    TypeSearch();
     DrawSystemMap();
     if (m_paused)
     {

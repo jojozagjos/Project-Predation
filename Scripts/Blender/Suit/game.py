@@ -727,9 +727,10 @@ def rotate_about(p, axis, angle):
     return p * c + np.cross(k, p) * s_ + np.outer(p @ k, k) * (1 - c)
 
 
-def grip_positions(ob):
+def grip_positions(ob, owners=None):
     # The glove's points with its hand closed: each point to the digit it belongs to (the nearest), turned about each of that digit's
-    # joints it lies past -- smoothly across the joint -- as the joints before it carry the rest along.
+    # joints it lies past -- smoothly across the joint -- as the joints before it carry the rest along. owners, a list, is given which
+    # digit each point went to.
     s = ob["suit_side"]
     J = np.array(ob["suit_digits"], np.float64).reshape(-1, 4, 3)
     piv = np.array(SHOULDER[s], np.float64)
@@ -743,6 +744,8 @@ def grip_positions(ob):
             t = np.clip(((rest - a) @ ab) / (ab @ ab), 0, 1)
             dist[:, d] = np.minimum(dist[:, d], np.linalg.norm(rest - (a + np.outer(t, ab)), axis=1))
     owner = np.argmin(dist, axis=1)
+    if owners is not None:
+        owners.append(owner)
     out = rest.copy()
     for d, jj in enumerate(J):
         sel = owner == d
@@ -821,11 +824,16 @@ def piece_arrays(ob):
     C = np.zeros((count, 4), np.uint8)
     C[:, 0] = ROLES.index(role) if role in ROLES else 0
     C[:, 1] = int(ROUGH.get(role, 0.8) * 255)
-    # The grip (a hand's glove only): how far each corner moves, and its normal turns, with the hand closed; and which hand (1 left, 2
-    # right) closes it.
+    # The grip (a hand's glove only): how far each corner moves, and its normal turns, with the hand closed; which hand (1 left, 2
+    # right) closes it; and which of its digits each corner is on (1 the index finger, 2 the other three, 3 the thumb), so the game can
+    # close them apart.
     morph = np.zeros((count, 6), np.float32)
     if "suit_digits" in ob:
-        grip = grip_positions(ob)
+        owners = []
+        grip = grip_positions(ob, owners)
+        digits = len(ob["suit_digits"]) // 12
+        owner = owners[0][vidx]
+        C[:, 3] = np.where(owner == 0, 1, np.where(owner == digits - 1, 3, 2)).astype(np.uint8)
         morph[:, :3] = to_game(grip[vidx].astype(np.float32) - pos[vidx])
         morph[:, 3:] = to_game(grip_normals(ob, grip)[first] - ln[first])
         C[:, 2] = 1 if ob["suit_side"] < 0 else 2

@@ -293,11 +293,6 @@ void PlaceExtra(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     const glm::vec3 benchSize = FacilityLayout::FittingSize(fitted.kind);
     // Lying on the bench top, a little off its middle towards the room
     plan.extraBuilding = chosen.spot.building;
-    // Now and then a part for the ship instead of a records drive
-    if (extra.Chance(MissionSpec::kPartChance))
-    {
-        plan.extraPart = static_cast<int>(extra.Index(MissionSpec::kPartKinds));
-    }
     plan.extra = FacilityMap::PlacedAgainstWall(building, bench, benchSize.y) + glm::vec3(0.0f, benchSize.z + 0.06f, 0.0f) +
                  Facing(bench.yaw) * 0.1f;
 }

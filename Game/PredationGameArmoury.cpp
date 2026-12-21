@@ -123,7 +123,7 @@ bool PredationGame::BuyGood(uint8_t player, int good)
     }
     const ArmouryRules::Good& bought = m_armouryRules.Goods()[static_cast<size_t>(good)];
     PRED_LOG_INFO(Gameplay, "Player {} bought {} x{} for {} credits ({} in the armoury now)", player, bought.key, bought.pack, before - m_campaign.credits,
-                  m_campaign.stock[bought.key]);
+                  bought.key.rfind("part:", 0) == 0 ? m_campaign.Components(bought.key.substr(5)) : m_campaign.stock[bought.key]);
     CampaignChanged();
     return true;
 }

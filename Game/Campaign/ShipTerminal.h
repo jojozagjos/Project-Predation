@@ -70,7 +70,8 @@ public:
             Install,
             Remove,    // value: a slot
             Paint, // value: a part and its colour (PaintPress)
-            PaintDefault // every part back to the colours the ship came in
+            PaintDefault, // every part back to the colours the ship came in
+            Search        // the stores' search box
         };
         Kind kind = Kind::None;
         int value = 0;
@@ -145,6 +146,12 @@ public:
     void SetYard(std::vector<YardShip> ships) { m_yard = std::move(ships); }
     // Every kind of sample there is (ResourceDef's keys), for the Laboratory's page
     void SetSamples(std::vector<std::string> samples) { m_samples = std::move(samples); }
+    // The stores' search: only goods whose name or heading holds it are listed
+    void SetSearch(std::string text, bool typing);
+    const std::string& Search() const { return m_search; }
+    static constexpr size_t kSearchLetters = 16;
+    // What the stores call a good, for its search
+    void SetNames(std::function<std::string(const std::string&)> nameOf) { m_nameOf = std::move(nameOf); }
     const std::vector<YardShip>& Yard() const { return m_yard; }
     int Slots(const CampaignState& campaign) const;
     const YardShip* Flown(const CampaignState& campaign) const;
@@ -158,6 +165,8 @@ public:
     void DrawIdle(ScreenCanvas& canvas, const std::string& under = "");
     // What a click at a point on the picture presses, from the buttons as last drawn
     Press Hit(int x, int y) const;
+    // What a turn of the wheel presses: the next row, or over the tabs the next page
+    Press WheelPress(const CampaignState& campaign, const View& view, int hoverY, bool up) const;
     // Whether what the page shows turning was still being made ready when it was last drawn
     bool PictureComing() const { return m_pictureComing; }
     // Whether what it last drew moves
@@ -202,6 +211,9 @@ private:
     const ArmouryRules* m_armoury = nullptr;
     std::vector<YardShip> m_yard;
     std::vector<std::string> m_samples;
+    std::string m_search;
+    bool m_typing = false;
+    std::function<std::string(const std::string&)> m_nameOf;
     std::vector<Page> m_pages{Page::Contracts, Page::Leads, Page::Debrief, Page::Cargo, Page::Ship, Page::Fitting, Page::Record};
     std::string m_title = "SHIP TERMINAL";
 };

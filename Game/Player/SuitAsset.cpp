@@ -139,6 +139,7 @@ bool SuitAsset::Load(const std::string& path)
         part.roles.resize(vertexCount);
         part.roughness.resize(vertexCount);
         part.hand.resize(vertexCount);
+        part.digit.resize(vertexCount);
         if (part.bone < 0)
         {
             part.weights.resize(vertexCount);
@@ -154,6 +155,7 @@ bool SuitAsset::Load(const std::string& path)
             part.roles[v] = source.colour[0] < roles.size() ? source.colour[0] : 0;
             part.roughness[v] = source.colour[1];
             part.hand[v] = source.colour[2] <= 2 ? source.colour[2] : 0;
+            part.digit[v] = source.colour[3] <= 3 ? source.colour[3] : 0;
             if (part.bone < 0)
             {
                 SkinWeights& weights = part.weights[v];

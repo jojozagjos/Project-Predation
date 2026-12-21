@@ -549,6 +549,12 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.other & 0xFu, 4);
         writer.WriteBits(std::min<uint32_t>(message.item, 4095u), 12);
         writer.WriteBits(std::min<uint32_t>(message.rounds, 4095u), 12);
+        // The stores' search, when there is one
+        writer.WriteBool(message.packed[0] != 0);
+        for (size_t i = 0; message.packed[0] != 0 && i < 4; ++i)
+        {
+            writer.WriteBits(message.packed[i], 32);
+        }
         break;
 
     case WorldEventKind::Deposit:
@@ -811,6 +817,13 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.other = static_cast<uint8_t>(reader.ReadBits(4));
         out.item = static_cast<uint16_t>(reader.ReadBits(12));
         out.rounds = static_cast<uint16_t>(reader.ReadBits(12));
+        if (reader.ReadBool())
+        {
+            for (size_t i = 0; i < 4; ++i)
+            {
+                out.packed[i] = reader.ReadBits(32);
+            }
+        }
         break;
 
     case WorldEventKind::Deposit:

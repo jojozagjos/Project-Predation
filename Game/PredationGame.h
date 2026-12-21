@@ -1241,6 +1241,11 @@ private:
     bool StandView(MissionProps::Device device, glm::vec3& eye, glm::vec3& target) const;
     void StandPointer(MissionProps::Device device, const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel);
     void PressStand(MissionProps::Device device, const ShipTerminal::Press& press);
+    void ShareStand(size_t which);
+    // The keyboard, while somebody here types in the stores' search box
+    void TypeSearch();
+    bool m_searching = false;
+    std::array<char, ShipTerminal::kSearchLetters + 1> m_searchText{};
     bool DoTerminalAction(uint8_t player, CampaignAction action, int a, int b);
     void BroadcastTerminal(int player = -1);
     // What a stand shows, for everybody else to see over the shoulder of whoever is at it
@@ -1428,8 +1433,8 @@ private:
     void DrawSystemMap();
     void DestroySystemMapTarget();
     void UpdateTravel(float dt);
-    void AskCampaign(CampaignAction action, int a = 0, int b = 0);
-    bool DoCampaignAction(uint8_t player, CampaignAction action, int a, int b);
+    void AskCampaign(CampaignAction action, int a = 0, int b = 0, const std::string& text = {});
+    bool DoCampaignAction(uint8_t player, CampaignAction action, int a, int b, const std::string& text = {});
     // In orbit of a body at last
     void ArriveAtBody(bool arriving = false);
     void ChooseLandingRegion(int region);

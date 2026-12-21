@@ -54,11 +54,8 @@ inline constexpr int kCoreDepth = 6;
 inline constexpr int kDrillBinds = 3;
 inline constexpr float kDrillCoolSeconds = 1.5f;
 inline constexpr float kColdSeconds = 300.0f;
-// The kinds of part for the ship's upgrades that are found on sites
-inline constexpr int kPartKinds = 3;
 inline constexpr float kLaunchReach = 110.0f;
 inline constexpr float kSalvageChance = 0.45f;
-inline constexpr float kPartChance = 0.35f;
 // A signal's transmitter (MissionPlan::Kind::Signal)
 inline constexpr glm::vec3 kTransmitterSize{0.7f, 0.45f, 0.5f};
 inline constexpr float kAerialHeight = 2.2f;
@@ -174,8 +171,6 @@ struct MissionPlan
     int extraBuilding = -1;
     glm::vec3 extra{0.0f};
     bool HasExtra() const { return extraBuilding >= 0; }
-    // Now and then what lies there is not a records drive but a part the ship's upgrades need
-    int extraPart = -1;
 
     // The same mission from the same site and seed, on every machine
     static MissionPlan Generate(const SitePlan& site, uint32_t seed, float budget = -1.0f);

@@ -404,7 +404,7 @@ void PredationGame::ServeCampaignRequests()
 {
     for (const NetHost::CampaignAsk& ask : m_host.TakeCampaignRequests())
     {
-        DoCampaignAction(ask.player, static_cast<CampaignAction>(ask.request.action), ask.request.a, ask.request.b);
+        DoCampaignAction(ask.player, static_cast<CampaignAction>(ask.request.action), ask.request.a, ask.request.b, ask.request.text);
     }
 }
 

@@ -1462,7 +1462,9 @@ TEST_CASE("A deposit's state and the terminal's cargo page cross the wire", "[ne
     terminal.kind = WorldEventKind::Terminal;
     terminal.index = 4; // the fifth page
     terminal.item = 2;
+    terminal.packed[0] = 0x6F6D6D61u;
     const WorldEventMessage gotTerminal = roundTrip(terminal);
+    CHECK(gotTerminal.packed[0] == 0x6F6D6D61u);
     CHECK(gotTerminal.index == 4);
     CHECK(gotTerminal.item == 2);
 }

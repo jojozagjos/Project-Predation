@@ -39,6 +39,8 @@ struct SuitPartAsset
     std::vector<uint8_t> roughness;  // per vertex, 0 to 255
     // The hands' grip, a blend shape
     std::vector<uint8_t> hand;
+    // Which digit each corner is on: 0 none, 1 the index finger, 2 the other three, 3 the thumb
+    std::vector<uint8_t> digit;
     std::vector<glm::vec3> gripMove;
     std::vector<glm::vec3> gripTurn;
     std::vector<SkinWeights> weights;

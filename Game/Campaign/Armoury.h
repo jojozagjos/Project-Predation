@@ -25,6 +25,7 @@ public:
         int price = 0;   // credits for a pack
         int pack = 1;    // how many come in one
         bool always = false; // on every outpost's shelf
+        std::string group;   // the stores' heading it is under
     };
     struct Tier
     {

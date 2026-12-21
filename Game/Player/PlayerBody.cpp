@@ -137,11 +137,18 @@ CVar<float> cv_supportAcross{"hand.support_across", 1.0f, "Support hand on a lon
 CVar<float> cv_supportRoll{"hand.support_roll", -0.3f, "Support hand on a long gun: palm rolled to the right (+) or left (-)"};
 CVar<float> cv_supportClose{"hand.support_close", 1.0f, "How far the support hand closes"};
 CVar<float> cv_supportDown{"hand.support_down", 0.0f, "Support hand on a long gun: pressed this far below the underside"};
-CVar<float> cv_supportRight{"hand.support_right", 0.0f, "Support hand on a long gun: pressed this far right of the middle"};
+CVar<float> cv_supportRight{"hand.support_right", -0.025f, "Support hand on a long gun: pressed this far right of the middle"};
 // On a pistol
 CVar<float> cv_cupForward{"hand.cup_forward", 0.42f, "Support hand on a pistol: fingers forward"};
 CVar<float> cv_cupDown{"hand.cup_down", 0.88f, "Support hand on a pistol: fingers down"};
 CVar<float> cv_cupClose{"hand.cup_close", 0.85f, "How far the support hand closes on a pistol"};
+CVar<float> cv_fingerFitWide{"hand.finger_fit_wide", 0.03f, "How thick a thing the fingers close fully round, metres"};
+CVar<float> cv_fingerFitRate{"hand.finger_fit_rate", 2.0f, "How much less they close for each metre thicker"};
+CVar<float> cv_triggerIndex{"hand.trigger_index", 0.45f, "How far the trigger finger curls resting on the trigger"};
+CVar<float> cv_triggerPull{"hand.trigger_pull", 0.25f, "How much further it curls firing"};
+CVar<float> cv_triggerThumb{"hand.trigger_thumb", 0.9f, "How far the firing hand's thumb wraps"};
+CVar<float> cv_supportThumb{"hand.support_thumb", 0.35f, "How far the support hand's thumb closes along a handguard"};
+CVar<float> cv_cupThumb{"hand.cup_thumb", 0.5f, "How far the support hand's thumb closes on a pistol"};
 
 // A foot's frame at the ankle
 glm::mat4 FootFrame(const glm::vec3& at, const glm::vec3& toes, const glm::vec3& up)
@@ -837,7 +844,7 @@ std::string PlayerBody::DebugHands() const
             const glm::mat4& suit = m_suitFrames[static_cast<size_t>(m_rig.hand[side])];
             out += " suit x" + v(glm::vec3(suit[0])) + " y" + v(glm::vec3(suit[1]));
         }
-        out += " palm" + v(m_palmFace[static_cast<size_t>(side)]) + " grip " + std::to_string(m_grip[static_cast<size_t>(side)]);
+        out += " palm" + v(m_palmFace[static_cast<size_t>(side)]) + " grip " + std::to_string(m_grip[static_cast<size_t>(side)]) + " index " + std::to_string(m_gripIndex[static_cast<size_t>(side)]) + " thumb " + std::to_string(m_gripThumb[static_cast<size_t>(side)]) + " wide " + std::to_string(side == 0 ? m_weaponVisual.supportWide : m_weaponVisual.gripWide);
     }
     {
         out += " | pelvis" + v(m_pose.GlobalPosition(m_rig.pelvis)) + " contact-gun" + v(m_debugSupport[0]) + " wanted-shoulder" + v(m_debugSupport[1]) +
@@ -970,6 +977,12 @@ void PlayerBody::SetWeapon(Scene& scene, MeshLibrary& meshes, const WeaponDefini
     m_weaponId = definition->id;
     m_weaponVisual = BuildWeaponVisual(*definition, m_textures);
     BuildWeaponEntities(scene, meshes, *definition);
+}
+
+float PlayerBody::WeaponClipSeconds(const std::string& name) const
+{
+    const AnimationClip* clip = m_weaponVisual.asset != nullptr ? m_weaponVisual.asset->FindClip(name) : nullptr;
+    return clip != nullptr ? clip->duration : 0.0f;
 }
 
 // One entity per part, however the visual was arrived at
@@ -1193,7 +1206,7 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
     const float sightAhead =
         std::max(m_weaponVisual.sightPoint.z - m_weaponVisual.carryPoint.z, 0.0f);
     const float aimForwardWanted =
-        std::max(m_config.weaponAimForward, m_config.weaponReadyForward + sightAhead);
+        std::max(m_config.weaponAimForward + m_config.weaponShortAimForward * shortness, m_config.weaponReadyForward + sightAhead);
     // Held to the cheek, the eye is at the weapon's own eye point
     const float aimForwardDistance =
         m_weaponVisual.hasEye ? 0.0f : std::max(aimForwardWanted * forwardScale, m_config.weaponAimMinForward);
@@ -1332,7 +1345,8 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
 
     {
         const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[kRight]);
-        const float reach = (m_rig.upperArmLength + m_rig.lowerArmLength) * 0.94f;
+        // The shoulder rolls forward to reach as far as it has to
+        const float reach = (m_rig.upperArmLength + m_rig.lowerArmLength) * 0.94f + kShoulderReach;
         // The grip, not the origin
         const glm::vec3 gripOffset = m_weaponTransform.rotation * carriedGrip;
 
@@ -1926,8 +1940,8 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         {
             wanted = glm::mix(hand.position, wanted, glm::smoothstep(0.0f, 1.0f, m_supportRejoin));
         }
-        // Forward from the shoulder, as far as the hand on the handguard needs
-        if (framed && longGun && onGun > 0.0f)
+        // Forward from the shoulder, as far as the hand on the weapon needs
+        if (onGun > 0.0f)
         {
             const glm::vec3 out = wanted - shoulder;
             const float distance = glm::length(out);
@@ -3748,7 +3762,8 @@ void PlayerBody::SkinSuitPiece(const SuitPiece& piece, const glm::vec3& origin, 
 {
     const MeshData* source = &piece.coloured;
     const SuitPartAsset& part = *piece.asset;
-    if (!part.gripMove.empty() && (m_grip[0] > 0.001f || m_grip[1] > 0.001f))
+    if (!part.gripMove.empty() && (m_grip[0] > 0.001f || m_grip[1] > 0.001f || m_gripIndex[0] > 0.001f || m_gripIndex[1] > 0.001f ||
+                                   m_gripThumb[0] > 0.001f || m_gripThumb[1] > 0.001f))
     {
         m_suitGripped.vertices = piece.coloured.vertices;
         for (size_t v = 0; v < m_suitGripped.vertices.size(); ++v)
@@ -3757,7 +3772,9 @@ void PlayerBody::SkinSuitPiece(const SuitPiece& piece, const glm::vec3& origin, 
             {
                 continue;
             }
-            const float closed = m_grip[part.hand[v] - 1u];
+            const size_t hand = part.hand[v] - 1u;
+            const uint8_t digit = v < part.digit.size() ? part.digit[v] : 0;
+            const float closed = digit == 1 ? m_gripIndex[hand] : digit == 3 ? m_gripThumb[hand] : m_grip[hand];
             MeshVertex& vertex = m_suitGripped.vertices[v];
             vertex.position += part.gripMove[v] * closed;
             vertex.normal = glm::normalize(vertex.normal + part.gripTurn[v] * closed);
@@ -3782,6 +3799,33 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
     want[1] = climbing || m_hasWeapon || m_hasHeldItem ? 1.0f : 0.0f;
     const bool longGun = m_weaponVisual.supportGrip.z - m_weaponVisual.triggerGrip.z > 0.08f;
     want[0] = climbing ? 1.0f : m_hasWeapon ? (longGun ? cv_supportClose.Get() : cv_cupClose.Get()) * m_supportRejoin : HoldingWithBoth() ? 0.5f : 0.0f;
+    // The index finger and thumb go with the rest unless the weapon says otherwise
+    float wantIndex[2] = {want[0], want[1]};
+    float wantThumb[2] = {want[0], want[1]};
+    if (m_hasWeapon && !climbing)
+    {
+        // Wrapped round as far as the thing's own thickness lets them, never through it
+        const auto closeOn = [](float wide) { return std::clamp(1.0f - (wide - cv_fingerFitWide.Get()) * cv_fingerFitRate.Get(), 0.35f, 1.0f); };
+        want[1] = closeOn(m_weaponVisual.gripWide);
+        wantThumb[1] = cv_triggerThumb.Get();
+        // Along the trigger, and through it while firing
+        wantIndex[1] = cv_triggerIndex.Get() + cv_triggerPull.Get() * glm::clamp(m_weaponPose.kick * 1.6f, 0.0f, 1.0f);
+        if (longGun)
+        {
+            want[0] = closeOn(m_weaponVisual.supportWide) * m_supportRejoin;
+            wantIndex[0] = want[0];
+            wantThumb[0] = cv_supportThumb.Get() * m_supportRejoin;
+        }
+        else
+        {
+            wantIndex[0] = want[0];
+            wantThumb[0] = cv_cupThumb.Get() * m_supportRejoin;
+        }
+    }
+    else if (m_hasHeldItem && !climbing)
+    {
+        wantThumb[1] = 0.6f;
+    }
     for (int side = 0; side < 2; ++side)
     {
         // Swimming, an empty hand cupped a little, the fingers together
@@ -3803,9 +3847,22 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
         {
             want[side] = 0.4f;
         }
+        // Whatever overrides the hand as a whole closes the index finger and thumb with it
+        if (swimming || lying || m_flatness > 0.5f || m_seated || m_rising)
+        {
+            wantIndex[side] = want[side];
+            wantThumb[side] = want[side];
+        }
         // A hand closes in about a tenth of a second and opens a little slower
-        const float rate = want[side] > m_grip[static_cast<size_t>(side)] ? 12.0f : 7.0f;
-        m_grip[static_cast<size_t>(side)] += (want[side] - m_grip[static_cast<size_t>(side)]) * std::min(dt * rate, 1.0f);
+        const auto ease = [&](float& value, float target, float closeRate)
+        {
+            const float rate = target > value ? closeRate : 7.0f;
+            value += (target - value) * std::min(dt * rate, 1.0f);
+        };
+        ease(m_grip[static_cast<size_t>(side)], want[side], 12.0f);
+        ease(m_gripThumb[static_cast<size_t>(side)], wantThumb[side], 12.0f);
+        // A trigger finger is quick
+        ease(m_gripIndex[static_cast<size_t>(side)], wantIndex[side], 30.0f);
     }
 }
 

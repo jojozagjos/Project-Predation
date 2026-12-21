@@ -49,14 +49,19 @@ TEST_CASE("The armoury's data names real things: items, weapons' rounds, parts, 
     for (const ArmouryRules::Good& good : rules.Goods())
     {
         INFO(good.key);
-        CHECK(real(good.key));
+        CHECK((good.key.rfind("part:", 0) == 0 ? rules.FindPart(good.key.substr(5)) != nullptr : real(good.key)));
+        CHECK(good.group != "other");
     }
     for (const ArmouryRules::Part& part : rules.Parts())
     {
         INFO(part.key);
         CHECK(items.Find(part.key) != nullptr);
     }
-    CHECK(rules.Parts().size() == 3); // MissionSpec::kPartKinds
+    // Every part an upgrade can need is sold somewhere
+    for (const ArmouryRules::Part& part : rules.Parts())
+    {
+        CHECK(std::any_of(rules.Goods().begin(), rules.Goods().end(), [&](const ArmouryRules::Good& good) { return good.key == "part:" + part.key; }));
+    }
     for (const ArmouryRules::Upgrade& upgrade : rules.Upgrades())
     {
         for (const ArmouryRules::Tier& tier : upgrade.tiers)

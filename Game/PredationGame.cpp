@@ -1969,9 +1969,11 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     {
         Input& raw = m_app->GetInput();
         // Held, or pressed since the last tick
-        weaponInput.trigger = raw.IsActionDown("fire") || m_firePressLatch || m_debugTriggerTicks > 0;
+        // Not until the weapon is out
+        const bool drawn = m_weaponDraw >= 1.0f && m_weaponHolster >= 1.0f;
+        weaponInput.trigger = drawn && (raw.IsActionDown("fire") || m_firePressLatch || m_debugTriggerTicks > 0);
         // Only where the sights would mean anything
-        weaponInput.aim = (raw.IsActionDown("aim") || m_debugAim) && m_body.AimHasRoom();
+        weaponInput.aim = drawn && (raw.IsActionDown("aim") || m_debugAim) && m_body.AimHasRoom();
         // The press itself is noticed in OnUpdate, once per frame, and held here
         weaponInput.reload = m_reloadLatch > 0;
     }
@@ -3197,7 +3199,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // The kick is presentation
     m_weaponKick = std::max(m_weaponKick - deltaSeconds * 7.0f, 0.0f);
     // Drawing a weapon runs 0 to 1 over its own moment
-    m_weaponDraw = std::min(m_weaponDraw + deltaSeconds * 3.2f, 1.0f);
+    {
+        const float equipSeconds = m_body.WeaponClipSeconds("equip");
+        m_weaponDraw = std::min(m_weaponDraw + deltaSeconds / (equipSeconds > 0.05f ? equipSeconds : 0.31f), 1.0f);
+    }
     m_lastFrameSeconds = deltaSeconds;
     if (m_holdReportIn > 0 && --m_holdReportIn == 0)
     {

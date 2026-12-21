@@ -772,3 +772,51 @@ TEST_CASE("A campaign is a long one: the last ship and everything else there is 
     CHECK(allAt > 35.0f);
     CHECK(allAt < 80.0f);
 }
+
+TEST_CASE("The stores list goods under headings, and the search leaves only what matches", "[contract][terminal]")
+{
+    using Page = ShipTerminal::Page;
+    using Kind = ShipTerminal::Press::Kind;
+    ArmouryRules rules;
+    REQUIRE(rules.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "armoury.json"));
+    ShipTerminal stores;
+    stores.SetArmoury(&rules);
+    stores.SetPages({Page::Stores, Page::Suit}, "STORES");
+    const CampaignState campaign;
+
+    std::vector<std::string> headings;
+    const std::vector<int> all = stores.Entries(campaign, Page::Stores, &headings);
+    CHECK(headings.size() == 5);
+    CHECK(all.size() == rules.Goods().size() + headings.size());
+
+    // The wheel passes over every heading, down and back up
+    ShipTerminal::View view = stores.Clamped(campaign, {Page::Stores, 0, 0});
+    const int first = view.selected;
+    size_t seen = 1;
+    for (ShipTerminal::Press press = stores.WheelPress(campaign, view, 300, false); press.kind == Kind::Select; press = stores.WheelPress(campaign, view, 300, false))
+    {
+        view.selected = press.value;
+        CHECK(all[static_cast<size_t>(view.selected)] >= 0);
+        ++seen;
+    }
+    CHECK(seen == rules.Goods().size());
+    for (ShipTerminal::Press press = stores.WheelPress(campaign, view, 300, true); press.kind == Kind::Select; press = stores.WheelPress(campaign, view, 300, true))
+    {
+        view.selected = press.value;
+    }
+    CHECK(view.selected == first);
+    // Over the tabs it turns the page
+    const ShipTerminal::Press page = stores.WheelPress(campaign, view, 60, false);
+    CHECK(page.kind == Kind::Page);
+    CHECK(page.value == static_cast<int>(Page::Suit));
+
+    stores.SetSearch("rounds", false);
+    const std::vector<int> found = stores.Entries(campaign, Page::Stores, &headings);
+    CHECK(headings.size() == 1);
+    CHECK(found.size() == 4); // its heading and three kinds
+    stores.SetSearch("nothing like it", false);
+    CHECK(stores.RowCount(campaign, Page::Stores) == 0);
+    ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
+    stores.Draw(canvas, campaign, {Page::Stores, 0, 0}, TestWords());
+    CHECK(stores.Hit(500, 20).kind == Kind::Search);
+}

@@ -1256,3 +1256,13 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1197 | (Your note) Hip hold | Long guns are carried low on the right with the stock at the shoulder, not held out at arm's length. |
 | 1198 | Stocks missing from some guns | Parts with the same name shared one mesh, so the shotgun and rifle drew without their stocks. |
 | 1199 | Barrel up at a wall | With a wall straight ahead the hip carry stops rising at 40 degrees, so the weapon cannot swing up once it no longer touches the wall. |
+| 1200 | (Your note) Guns flat and untextured | The four guns have their own baked textures: steel, polymer and wood read apart, edges are worn, creases are shaded. |
+| 1201 | (Your note) Aiming while the gun was still coming up | A gun is drawn first; only then can it aim or fire. The draw takes as long as its clip. |
+| 1202 | (Your note) Sights not lined up | Carbine: front post in the middle of the rear ring. Shotgun: bead on the point of aim, stock out of the way. Pistol: held further out. The crosshair goes while aiming. |
+| 1203 | (Your note) Fingers clipping into guns | The trigger finger, the other fingers and the thumb close separately, as far as the gun's thickness lets them. The trigger finger pulls on each shot. |
+| 1204 | (Your note) Support hand not on the gun | The palm sits against the underside of the handguard or pump with the fingers round its side. Both shoulders come forward when the arms need the reach. |
+| 1205 | (Your note) Gun stats | Sidearm 15 rounds (30 spare). Carbine 700 rounds a minute. |
+| 1206 | (Your note) Item descriptions | Every description rewritten in plain catalogue wording. |
+| 1207 | (Your note) Ship parts as site objectives | The Drive Coil, Sensor Array and Servo Pack are no longer left on sites or listed as objectives. Outposts sell them in their stores. |
+| 1208 | (Your note) Stores categories and search | The stores list goods under Supplies, Ammunition, Tools, Weapons and Ship Parts. Click the search box and type to filter; the rest of the crew sees the same screen (protocol 70). |
+| 1209 | (Your note) Scrolling on terminals | The mouse wheel no longer sticks under a heading on the way up. Over the tabs it changes page. |

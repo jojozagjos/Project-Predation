@@ -294,7 +294,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     }
     else if (sort == "good")
     {
-        item(key, glm::mat4(1.0f));
+        item(key.rfind("part:", 0) == 0 ? key.substr(5) : key, glm::mat4(1.0f));
     }
     else if (sort == "ship")
     {

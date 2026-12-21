@@ -277,6 +277,38 @@ std::vector<int> ShipTerminal::Entries(const CampaignState& campaign, Page page,
             }
         }
     }
+    else if (m_armoury != nullptr && page == Page::Stores)
+    {
+        // Under their headings, in the order the headings first come
+        const std::vector<ArmouryRules::Good>& goods = m_armoury->Goods();
+        const std::string wanted = Up(m_search);
+        std::vector<std::string> groups;
+        for (const ArmouryRules::Good& good : goods)
+        {
+            if (std::find(groups.begin(), groups.end(), good.group) == groups.end())
+            {
+                groups.push_back(good.group);
+            }
+        }
+        for (const std::string& group : groups)
+        {
+            for (int i = 0; i < static_cast<int>(goods.size()); ++i)
+            {
+                const ArmouryRules::Good& good = goods[static_cast<size_t>(i)];
+                if (good.group != group)
+                {
+                    continue;
+                }
+                const std::string name = !good.name.empty() ? good.name : m_nameOf ? m_nameOf(good.key) : good.key;
+                if (!wanted.empty() && Up(name).find(wanted) == std::string::npos && Up(group).find(wanted) == std::string::npos)
+                {
+                    continue;
+                }
+                under(Up(group));
+                entries.push_back(i);
+            }
+        }
+    }
     else if (m_armoury != nullptr && page == Page::Suit)
     {
         const std::vector<ArmouryRules::SuitThing>& things = m_armoury->SuitThings();
@@ -301,7 +333,7 @@ int ShipTerminal::RowCount(const CampaignState& campaign, Page page) const
     case Page::Contracts: return static_cast<int>(ContractRows(campaign).size());
     case Page::Leads: return static_cast<int>(LeadRows(campaign).size());
     case Page::Cargo: return static_cast<int>(CargoRows(campaign).size());
-    case Page::Stores: return m_armoury != nullptr ? static_cast<int>(m_armoury->Goods().size()) : 0;
+    case Page::Stores:
     case Page::Refit:
     case Page::Suit: return static_cast<int>(Entries(campaign, page).size());
     case Page::Modules: return m_armoury != nullptr ? static_cast<int>(m_armoury->Modules().size()) : 0;
@@ -316,6 +348,20 @@ int ShipTerminal::RowCount(const CampaignState& campaign, Page page) const
     case Page::Count: break;
     }
     return 0;
+}
+
+void ShipTerminal::SetSearch(std::string text, bool typing)
+{
+    std::string kept;
+    for (const char c : text)
+    {
+        if (c >= 32 && c < 127 && kept.size() < kSearchLetters)
+        {
+            kept.push_back(c);
+        }
+    }
+    m_search = std::move(kept);
+    m_typing = typing;
 }
 
 const ShipTerminal::YardShip* ShipTerminal::Flown(const CampaignState& campaign) const
@@ -427,6 +473,12 @@ ShipTerminal::View ShipTerminal::Clamped(const CampaignState& campaign, View vie
         }
         return view;
     }
+    // A row at the top is shown with its heading
+    if (const std::vector<int> entries = Entries(campaign, view.page); view.scroll > 0 && view.scroll == view.selected &&
+                                                                       view.scroll <= static_cast<int>(entries.size()) && entries[static_cast<size_t>(view.scroll - 1)] < 0)
+    {
+        --view.scroll;
+    }
     // Never on a heading
     if (const std::vector<int> entries = Entries(campaign, view.page); !entries.empty() && entries[static_cast<size_t>(view.selected)] < 0)
     {
@@ -434,6 +486,28 @@ ShipTerminal::View ShipTerminal::Clamped(const CampaignState& campaign, View vie
     }
     view.scroll = std::clamp(view.scroll, 0, std::max(rows - kRows, 0));
     return view;
+}
+
+ShipTerminal::Press ShipTerminal::WheelPress(const CampaignState& campaign, const View& view, int hoverY, bool up) const
+{
+    const int step = up ? -1 : 1;
+    if (hoverY >= 0 && hoverY < kTop - 8)
+    {
+        const auto on = std::find(m_pages.begin(), m_pages.end(), view.page);
+        const int next = static_cast<int>(on - m_pages.begin()) + step;
+        return on != m_pages.end() && next >= 0 && next < static_cast<int>(m_pages.size())
+                   ? Press{Press::Kind::Page, static_cast<int>(m_pages[static_cast<size_t>(next)])}
+                   : Press{};
+    }
+    // Past the headings
+    const std::vector<int> entries = Entries(campaign, view.page);
+    const int rows = RowCount(campaign, view.page);
+    int row = view.selected + step;
+    while (row >= 0 && row < static_cast<int>(entries.size()) && entries[static_cast<size_t>(row)] < 0)
+    {
+        row += step;
+    }
+    return row >= 0 && row < rows ? Press{Press::Kind::Select, row} : Press{};
 }
 
 ShipTerminal::Press ShipTerminal::Hit(int x, int y) const
@@ -1198,18 +1272,43 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         };
         const auto name = [&](const ArmouryRules::Good& good)
         { return !good.name.empty() ? good.name : words.stockName ? words.stockName(good.key) : good.key; };
-        list(static_cast<int>(goods.size()),
+        // A part for the ship is kept in the ship's stores, the rest in the armoury
+        const auto have = [&](const ArmouryRules::Good& good)
+        { return good.key.rfind("part:", 0) == 0 ? campaign.Components(good.key.substr(5)) : CountOf(campaign.stock, good.key); };
+        // The search box, along the top
+        {
+            constexpr int kBoxX0 = 330;
+            constexpr int kBoxX1 = 690;
+            const bool hot = over(kBoxX0, 6, kBoxX1, 34);
+            fill(kBoxX0, 6, kBoxX1, 34, m_typing ? kPicked : hot ? kHot : kPanel);
+            box(kBoxX0, 6, kBoxX1, 34, m_typing ? kAmber : hot ? kDim : kFaint);
+            const bool blink = m_typing && std::fmod(words.seconds, 1.0) < 0.5;
+            const std::string typed = m_search.empty() && !m_typing ? std::string("SEARCH") : Up(m_search) + (blink ? "_" : "");
+            text(kBoxX0 + 12, 13, typed, m_search.empty() && !m_typing ? kDim : kText);
+            m_buttons.push_back({kBoxX0, 6, kBoxX1, 34, {Press::Kind::Search, 0}});
+            m_moving = m_moving || m_typing;
+        }
+        if (entries.empty())
+        {
+            panel(kListX0, kTop, kListX1, kBottom);
+            text(kListX0 + 20, kTop + 20, "NOTHING FOUND", kDim);
+            details();
+            break;
+        }
+        list(static_cast<int>(entries.size()),
              [&](int row, int x, int x1, int at)
              {
-                 const ArmouryRules::Good& good = goods[static_cast<size_t>(row)];
-                 const int held = CountOf(campaign.stock, good.key);
-                 const ArmouryRules::Offer* o = offer(row);
+                 const int index = entries[static_cast<size_t>(row)];
+                 const ArmouryRules::Good& good = goods[static_cast<size_t>(index)];
+                 const int held = have(good);
+                 const ArmouryRules::Offer* o = offer(index);
                  text(x, at, Fit(Up(name(good)), kRowLetters), o != nullptr ? kText : kDim);
                  text(x, at + 21, "HAVE " + std::to_string(held), held > 0 ? kDim : kRed);
                  right(x1, at + 21, o != nullptr ? Money(o->price) + " CR" : "SOLD OUT", o != nullptr ? kAmber : kFaint);
              });
         details();
-        const ArmouryRules::Good& good = goods[static_cast<size_t>(view.selected)];
+        const int chosen = entries[static_cast<size_t>(view.selected)];
+        const ArmouryRules::Good& good = goods[static_cast<size_t>(chosen)];
         heading(name(good));
         if (words.stockBlurb)
         {
@@ -1217,8 +1316,8 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         turning("good:" + good.key, kX, y + 8, kX1, y + 228);
         y += 246;
-        field("IN ARMOURY", std::to_string(CountOf(campaign.stock, good.key)));
-        const ArmouryRules::Offer* o = offer(view.selected);
+        field(good.key.rfind("part:", 0) == 0 ? "IN SHIP'S STORES" : "IN ARMOURY", std::to_string(have(good)));
+        const ArmouryRules::Offer* o = offer(chosen);
         if (o == nullptr)
         {
             note("SOLD OUT", kDim);
@@ -1227,7 +1326,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         field("PRICE", (good.pack > 1 ? std::to_string(good.pack) + " FOR " : std::string()) + Credits(o->price));
         if (campaign.credits >= o->price)
         {
-            action("BUY", {Press::Kind::Buy, view.selected});
+            action("BUY", {Press::Kind::Buy, chosen});
         }
         else
         {

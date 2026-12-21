@@ -90,6 +90,7 @@ bool ArmouryRules::LoadFromFile(const std::filesystem::path& file, std::string* 
         good.price = std::max(entry.value("price", 0), 1);
         good.pack = std::max(entry.value("pack", 1), 1);
         good.always = entry.value("always", false);
+        good.group = entry.value("group", std::string("other"));
         if (!good.key.empty())
         {
             m_goods.push_back(good);
@@ -293,7 +294,15 @@ bool Buy(CampaignState& campaign, const ArmouryRules& rules, const std::string& 
         }
         const ArmouryRules::Good& bought = rules.Goods()[static_cast<size_t>(good)];
         campaign.credits -= offer.price;
-        campaign.stock[bought.key] += bought.pack;
+        // A part for the ship goes to the ship's stores, not the armoury
+        if (bought.key.rfind("part:", 0) == 0)
+        {
+            campaign.components[bought.key.substr(5)] += bought.pack;
+        }
+        else
+        {
+            campaign.stock[bought.key] += bought.pack;
+        }
         return true;
     }
     return false;

@@ -47,7 +47,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "A part for the ship: a better drive is built round one. Brought back aboard, it is the ship's.",
+      "blurb": "Ship part. Needed to fit a better drive.",
       "color": [0.32, 0.42, 0.6],
       "emissive": 0.15,
       "hold_offset": [-0.08, 0, 0],
@@ -63,7 +63,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "A part for the ship: better sensors are built round one. Brought back aboard, it is the ship's.",
+      "blurb": "Ship part. Needed to fit better sensors.",
       "color": [0.25, 0.5, 0.4],
       "emissive": 0.15,
       "hold_offset": [-0.08, 0, 0],
@@ -79,7 +79,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "A part for the ship: the shuttle and the crew's webbing are improved with one. Brought back aboard, it is the ship's.",
+      "blurb": "Ship part. Needed to improve the shuttle and the crew webbing.",
       "color": [0.6, 0.5, 0.22],
       "emissive": 0.15,
       "hold_offset": [-0.08, 0, 0],
@@ -95,7 +95,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "Shows movement ahead, out to 25 metres. Its pulse can be heard.",
+      "blurb": "Shows movement ahead out to 25 metres. Gives an audible pulse.",
       "color": [0.18, 0.32, 0.2],
       "device": "motion",
       "emissive": 0.15,
@@ -113,7 +113,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "Held up, its needle swings towards a signal, wildly far off and steadier the nearer, and its bar says how strong.",
+      "blurb": "Hold it up. The needle points to the strongest signal and steadies as you get closer. The bar shows signal strength.",
       "color": [0.45, 0.38, 0.1],
       "device": "finder",
       "emissive": 0.15,
@@ -183,7 +183,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "Portable core drill. Set up on an outcrop. The rack holds the cores.",
+      "blurb": "Portable core drill. Set it up on an outcrop. Cores go in the rack.",
       "color": [0.78, 0.6, 0.1],
       "hold_hand": [-0.06, -0.15, 0.04],
       "hold_offset": [-0.2, 0, 0],
@@ -217,7 +217,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "A fresh CO2 scrubber cartridge, sealed, for a station's life support.",
+      "blurb": "Sealed CO2 scrubber cartridge for station life support.",
       "color": [0.72, 0.8, 0.86],
       "emissive": 0.0,
       "hold_offset": [-0.12, 0, 0],
@@ -233,7 +233,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "A controller board out of a server rack's drive, for a damaged one.",
+      "blurb": "Replacement controller board for a server rack drive.",
       "color": [0.12, 0.36, 0.16],
       "hold_offset": [-0.09, 0, 0],
       "hold_rotation": [0, 0, 0],
@@ -247,7 +247,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "Portable copy unit. Connects to a rack's port. Takes archives too big for a drive.",
+      "blurb": "Portable copy unit. Plugs into a server rack port. For archives too large for a drive.",
       "color": [0.24, 0.27, 0.2],
       "hold_hand": [-0.06, -0.15, 0.04],
       "hold_offset": [-0.2, 0, 0],
@@ -264,7 +264,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "Copy unit, archive loaded.",
+      "blurb": "Copy unit with an archive loaded.",
       "color": [0.62, 0.36, 0.1],
       "emissive": 0.08,
       "hold_hand": [-0.06, -0.15, 0.04],
@@ -282,7 +282,7 @@
     },
     {
       "bench_count": 0,
-      "blurb": "A survey marker, folded: planted at a survey point, its legs kicked out, levelled and switched on.",
+      "blurb": "Folding survey marker. Plant it at a survey point, set the legs, level it and switch it on.",
       "color": [0.85, 0.42, 0.06],
       "hold_hand": [0.08, -0.35, 0.06],
       "hold_offset": [-0.05, 0, -0.1],
@@ -297,7 +297,7 @@
     },
     {
       "bench_count": 2,
-      "blurb": "Restores 45 health. Use it on yourself or on another crew member.",
+      "blurb": "Restores 45 health. Use on yourself or another crew member.",
       "color": [0.78, 0.77, 0.74],
       "hold_offset": [-0.17, 0, 0], "hold_hand": [0.06, -0.07, 0.02],
       "hold_rotation": [0, -25, 0],
@@ -329,7 +329,7 @@
     },
     {
       "bench_count": 3,
-      "blurb": "Cell for the suit lamp.",
+      "blurb": "Spare cell for the suit lamp.",
       "color": [0.58, 0.52, 0.2],
       "hold_offset": [-0.07, 0, 0],
       "hold_rotation": [0, 0, 0],
@@ -361,7 +361,7 @@
     },
     {
       "bench_count": 1,
-      "blurb": "Bottle of air. Coupled to the suit's pack, it fills the reserve.",
+      "blurb": "Air bottle. Connect it to the suit pack to refill the reserve.",
       "color": [0.82, 0.83, 0.8],
       "hold_offset": [-0.06, 0, 0],
       "hold_rotation": [0, 0, 0],
@@ -393,7 +393,7 @@
     },
     {
       "bench_count": 1,
-      "blurb": "Hand radio. Held, what you say goes out to every crew radio. Carried, you hear them.",
+      "blurb": "Hand radio. Hold it to talk to the crew. Carry it to hear them.",
       "color": [0.3, 0.33, 0.22],
       "hold_offset": [-0.04, 0, 0],
       "hold_rotation": [0, 180, 0],
@@ -475,7 +475,7 @@
     },
     {
       "bench_count": 1,
-      "blurb": "Light pistol. Issued loaded, with spare magazines.",
+      "blurb": "Semi-automatic pistol. Fifteen-round magazine. Issued loaded, with a spare magazine.",
       "color": [0.15, 0.16, 0.18],
       "hold_offset": [0, 0, 0],
       "hold_rotation": [0, 0, 0],
@@ -491,7 +491,7 @@
     },
     {
       "bench_count": 1,
-      "blurb": "Heavier than the sidearm and hits harder. Issued loaded, with spare magazines.",
+      "blurb": "Automatic carbine. Thirty-round magazine. Hits harder than the sidearm.",
       "color": [0.17, 0.18, 0.2],
       "hold_offset": [0, 0, 0],
       "hold_rotation": [0, 0, 0],
@@ -507,7 +507,7 @@
     },
     {
       "bench_count": 1,
-      "blurb": "Bolt action. Five rounds. Slow and hard hitting, wild unless aimed.",
+      "blurb": "Bolt-action rifle with a 4x scope. Five rounds. Accurate when aimed, poor from the hip.",
       "color": [0.2, 0.16, 0.12],
       "hold_offset": [0, 0, 0],
       "hold_rotation": [0, 0, 0],
@@ -523,7 +523,7 @@
     },
     {
       "bench_count": 1,
-      "blurb": "Pump action. Five shells, loaded one at a time. Spreads wide past a few metres.",
+      "blurb": "Pump-action shotgun. Five shells, loaded one at a time. Best at close range.",
       "color": [0.16, 0.15, 0.14],
       "hold_offset": [0, 0, 0],
       "hold_rotation": [0, 0, 0],
@@ -539,7 +539,7 @@
     },
     {
       "bench_count": 1,
-      "blurb": "Shows the walls around you.",
+      "blurb": "Shows the layout around you.",
       "color": [0.18, 0.2, 0.22],
       "device": "map",
       "emissive": 0.2,

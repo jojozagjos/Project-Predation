@@ -11,6 +11,7 @@
 #include "Game/World/ScreenHousing.h"
 
 #include <glm/gtc/quaternion.hpp>
+#include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
@@ -135,6 +136,8 @@ void PredationGame::BuildStands()
         }
         stand.screen.SetArmoury(&m_armouryRules);
         stand.screen.SetYard(m_shipTerminal.Yard());
+        stand.screen.SetNames([this](const std::string& key) { return StockName(key); });
+        stand.screen.SetSearch({}, false);
         stand.screen.SetPages(kind.pages, kind.title);
         stand.view = {kind.pages.front(), 0, 0};
         stand.parts.clear();
@@ -400,7 +403,7 @@ void PredationGame::StandPointer(MissionProps::Device device, const glm::vec3& e
     }
     if (std::abs(wheel) > 0.01f)
     {
-        PressStand(device, {ShipTerminal::Press::Kind::Select, std::max(stand->view.selected + (wheel > 0.0f ? -1 : 1), 0)});
+        PressStand(device, stand->screen.WheelPress(m_campaign, stand->view, hover.y, wheel > 0.0f));
     }
 }
 
@@ -411,20 +414,74 @@ void PredationGame::PressStand(MissionProps::Device device, const ShipTerminal::
     {
         return;
     }
+    if (m_searching != (press.kind == ShipTerminal::Press::Kind::Search))
+    {
+        m_searching = !m_searching;
+        std::snprintf(m_searchText.data(), m_searchText.size(), "%s", stand->screen.Search().c_str());
+        stand->screen.SetSearch(stand->screen.Search(), m_searching);
+        stand->dirty = true;
+    }
+    if (press.kind == ShipTerminal::Press::Kind::Search)
+    {
+        return;
+    }
     const ShipTerminal::View was = stand->view;
     stand->view = stand->screen.Clamped(m_campaign, PressScreen(stand->view, press));
     stand->dirty = true;
     // For the rest of the crew to see it
-    if (!(stand->view == was) && m_sessionMode != SessionMode::Offline)
+    if (!(stand->view == was))
     {
-        const auto which = static_cast<size_t>(stand - m_stands.data());
-        if (m_sessionMode == SessionMode::Host)
+        ShareStand(static_cast<size_t>(stand - m_stands.data()));
+    }
+}
+
+void PredationGame::ShareStand(size_t which)
+{
+    if (m_sessionMode == SessionMode::Host)
+    {
+        BroadcastStand(which);
+    }
+    else if (m_sessionMode != SessionMode::Offline)
+    {
+        AskCampaign(CampaignAction::StandView, static_cast<int>(which), PackView(m_stands[which].view), m_stands[which].screen.Search());
+    }
+}
+
+void PredationGame::TypeSearch()
+{
+    if (!m_searching)
+    {
+        return;
+    }
+    Stand* stand = StandOf(m_device);
+    bool done = stand == nullptr || m_deviceLeaving || m_paused || m_app->IsConsoleOpen();
+    if (!done)
+    {
+        // The field itself is out of sight: what is typed shows on the stand's own screen
+        ImGui::SetNextWindowPos({-400.0f, -400.0f});
+        ImGui::SetNextWindowSize({200.0f, 60.0f});
+        ImGui::Begin("##stores_search", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
+        if (!ImGui::IsAnyItemActive())
         {
-            BroadcastStand(which);
+            ImGui::SetKeyboardFocusHere();
         }
-        else
+        done = ImGui::InputText("##text", m_searchText.data(), m_searchText.size(), ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+        ImGui::End();
+        if (stand->screen.Search() != m_searchText.data())
         {
-            AskCampaign(CampaignAction::StandView, static_cast<int>(which), PackView(stand->view));
+            stand->screen.SetSearch(m_searchText.data(), true);
+            stand->view = stand->screen.Clamped(m_campaign, {stand->view.page, 0, 0});
+            stand->dirty = true;
+            ShareStand(static_cast<size_t>(stand - m_stands.data()));
+        }
+    }
+    if (done)
+    {
+        m_searching = false;
+        for (Stand& each : m_stands)
+        {
+            each.screen.SetSearch(each.screen.Search(), false);
+            each.dirty = true;
         }
     }
 }
@@ -434,7 +491,8 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
     using Kind = ShipTerminal::Press::Kind;
     switch (press.kind)
     {
-    case Kind::None: return view;
+    case Kind::None:
+    case Kind::Search: return view;
     case Kind::Page: view = {static_cast<ShipTerminal::Page>(press.value), 0, 0}; break;
     case Kind::Select:
         view.selected = press.value;

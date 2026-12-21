@@ -73,9 +73,11 @@ public:
         float weaponReadyForward = 0.38f;
         float weaponAimForward = 0.42f;
         // How that carry changes for something short
-        float weaponShortForward = 0.04f;  // further out
-        float weaponShortRise = 0.045f;    // and higher
-        float weaponShortRight = -0.06f;
+        float weaponShortForward = 0.07f;  // further out
+        float weaponShortRise = 0.06f;     // and higher
+        float weaponShortRight = 0.0f;
+        // Sighted, a short one is held out on straighter arms
+        float weaponShortAimForward = 0.06f;
         float weaponReadyInward = 7.0f;
         // How far the torso blades towards the weapon while one is held
         float weaponCarryTurnDegrees = 7.0f;
@@ -353,6 +355,8 @@ public:
     float MuzzleTipDegrees() const { return glm::degrees(m_muzzleTip); }
     // Whether there is room in front of the player to put the sights up
     bool AimHasRoom() const { return !m_aimBlocked; }
+    // How long the held weapon's clip of that name runs, 0 when it has none
+    float WeaponClipSeconds(const std::string& name) const;
     // Whether a climb still has hold of the arms
     bool ArmsAreClimbing() const { return m_mantleFade > 0.001f || m_ladderFade > 0.001f; }
     // Which way the held weapon is turned
@@ -516,7 +520,10 @@ private:
     std::string m_suitNumber = "01";
     std::string m_suitPrinted;
     bool m_lampLit = false;
-    std::array<float, 2> m_grip{0.0f, 0.0f}; // left, right
+    // How far each hand's fingers, index finger and thumb are closed, left then right
+    std::array<float, 2> m_grip{0.0f, 0.0f};
+    std::array<float, 2> m_gripIndex{0.0f, 0.0f};
+    std::array<float, 2> m_gripThumb{0.0f, 0.0f};
     mutable MeshData m_suitGripped;
     MeshLibrary* m_meshes = nullptr;
 

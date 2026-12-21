@@ -129,7 +129,7 @@ bool PredationGame::RegionLandable(const Body& body, int region) const
 
 // What is asked of the campaign
 
-void PredationGame::AskCampaign(CampaignAction action, int a, int b)
+void PredationGame::AskCampaign(CampaignAction action, int a, int b, const std::string& text)
 {
     if (m_sessionMode == SessionMode::Client)
     {
@@ -137,13 +137,14 @@ void PredationGame::AskCampaign(CampaignAction action, int a, int b)
         request.action = static_cast<uint8_t>(action);
         request.a = a;
         request.b = b;
+        request.text = text;
         m_client.SendCampaignRequest(request);
         return;
     }
-    DoCampaignAction(LocalPlayerId(), action, a, b);
+    DoCampaignAction(LocalPlayerId(), action, a, b, text);
 }
 
-bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int a, int b)
+bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int a, int b, const std::string& text)
 {
     // The ship's terminal's
     switch (action)
@@ -155,6 +156,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
             const ShipTerminal::View view{static_cast<ShipTerminal::Page>(std::min(b & 0xF, static_cast<int>(ShipTerminal::Page::Count) - 1)), (b >> 4) & 0xFFF, (b >> 16) & 0xFFF};
             if (player != LocalPlayerId())
             {
+                m_stands[static_cast<size_t>(a)].screen.SetSearch(text, false);
                 m_stands[static_cast<size_t>(a)].view = view;
                 m_stands[static_cast<size_t>(a)].dirty = true;
             }

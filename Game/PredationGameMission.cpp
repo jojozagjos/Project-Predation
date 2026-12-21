@@ -566,10 +566,6 @@ void PredationGame::ResetMission()
     BuildLifts();
     m_driveItem = m_items.IdOf("data_drive");
     m_recordsItem = m_items.IdOf("records_drive");
-    if (m_missionPlan.extraPart >= 0 && m_missionPlan.extraPart < static_cast<int>(m_armouryRules.Parts().size()))
-    {
-        m_recordsItem = m_items.IdOf(m_armouryRules.Parts()[static_cast<size_t>(m_missionPlan.extraPart)].key);
-    }
     // An archive's "drive" is the copy unit it was copied onto
     if (m_missionPlan.data == MissionPlan::Data::Archive)
     {
@@ -1980,19 +1976,11 @@ void PredationGame::DrawMissionHud()
             const bool lying = RecordsLying();
             const ItemDefinition* found = m_items.Get(m_recordsItem);
             const std::string what = found != nullptr ? found->name : std::string("Records Drive");
-            const bool part = m_missionPlan.extraPart >= 0;
             ImGui::TextColored(text, "%s", (lying || mine ? "Bring the " + what + " aboard the shuttle" : "The " + what + ": aboard the shuttle, or carried").c_str());
             // "Another" building where the mission is in one of them
             const char* where = m_missionPlan.building >= 0 && !m_missionPlan.AtMarkers() ? "On a bench in another building." : "On a bench in one of the buildings.";
-            if (part)
-            {
-                ImGui::TextDisabled("%s For the ship's upgrades.", mine ? "You have it." : lying ? where : "");
-            }
-            else
-            {
-                ImGui::TextDisabled("%s Pays %lld credits.", mine ? "You have it." : lying ? where : "",
-                                    static_cast<long long>(m_contractRules.extraReward));
-            }
+            ImGui::TextDisabled("%s Pays %lld credits.", mine ? "You have it." : lying ? where : "",
+                                static_cast<long long>(m_contractRules.extraReward));
         }
         if (m_missionPlan.kind == MissionPlan::Kind::Samples && m_mission.cored != 0 && m_mission.stage == Stage::Find)
         {
