@@ -1207,3 +1207,4 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1148 | (Your note) Pipes | Facility pipes have the pipe metal surface. |
 | 1149 | (Your note) Briefing | One wide screen instead of two, sized to each ship. |
 | 1150 | (Your note) Windows in weather | Rain beads and runs on windows, and they frost over in the cold, at sites and on the shuttle. |
+| 1151 | (Your note) Refits vs modules | The workshop page is now SYSTEMS. Each system shows one ladder of steps: the ones bought at the workshop, then the module steps fitted at a shipyard (green). A module says which system it is a step of. |
