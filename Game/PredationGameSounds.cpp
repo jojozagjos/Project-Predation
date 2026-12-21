@@ -132,11 +132,26 @@ void PredationGame::PlayImpact(const Tracer& tracer)
 void PredationGame::PlayReloadCues(const WeaponDefinition* weapon, bool empty, float from, float to,
                                    const glm::vec3& at, bool positioned, float gain, int player)
 {
-    if (weapon == nullptr || to <= from)
+    if (weapon == nullptr)
     {
         return;
     }
-    for (const WeaponSoundCue& cue : weapon->ReloadSoundsFrom(empty))
+    PlayCues(weapon->ReloadSoundsFrom(empty), from, to, at, positioned, gain, player);
+}
+
+void PredationGame::PlayCues(const std::vector<WeaponSoundCue>& cues, float from, float to, const glm::vec3& at,
+                             bool positioned, float gain, int player)
+{
+    // Begun again, a round at a time
+    if (to < from)
+    {
+        from = 0.0f;
+    }
+    if (to <= from)
+    {
+        return;
+    }
+    for (const WeaponSoundCue& cue : cues)
     {
         if (cue.at > from && cue.at <= to)
         {
@@ -205,6 +220,16 @@ void PredationGame::UpdateWorldSounds(float dt)
         }
         m_soundReloading = reloading;
         m_soundReload = progress;
+
+        const WeaponDefinition* held = EquippedWeapon();
+        const float cycle = held != nullptr && m_weapon.fireCooldown > 0.0f && m_weapon.rounds > 0
+                                ? 1.0f - m_weapon.fireCooldown * held->roundsPerMinute / 60.0f
+                                : 1.0f;
+        if (held != nullptr && cycle > m_soundCycle)
+        {
+            PlayCues(held->cycleSounds, m_soundCycle, cycle, MuzzlePosition(), false, 0.7f, LocalPlayerId());
+        }
+        m_soundCycle = cycle;
     }
     // Off the ground on purpose
     if (m_soundGrounded && !local.grounded && local.velocity.y > 1.5f && local.alive)
@@ -283,6 +308,15 @@ void PredationGame::UpdateWorldSounds(float dt)
         }
         heard.reloading = remote.reloading;
         heard.reload = remote.reloadProgress;
+        if (const RemoteAvatar* avatar = AvatarFor(remote.id))
+        {
+            const WeaponDefinition* held = WeaponHeldBy(remote.id);
+            if (held != nullptr && avatar->weaponCycle > heard.cycle)
+            {
+                PlayCues(held->cycleSounds, heard.cycle, avatar->weaponCycle, chest, true, 0.75f, remote.id);
+            }
+            heard.cycle = avatar->weaponCycle;
+        }
         if (remote.heldItem != heard.held)
         {
             if (WeaponHeldBy(remote.id) != nullptr)

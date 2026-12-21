@@ -103,10 +103,17 @@ void Step(const WeaponDefinition& definition, const WeaponInput& input, WeaponSt
         if (state.reloadRemaining <= 0.0f)
         {
             state.reloadRemaining = 0.0f;
-            const int wanted = definition.magazineSize - state.rounds;
+            const int wanted = definition.loadSingly ? std::min(1, definition.magazineSize - state.rounds) : definition.magazineSize - state.rounds;
             const int taken = std::min(wanted, state.reserve);
             state.rounds += taken;
             state.reserve -= taken;
+            // The next round, unless full or wanted to shoot
+            if (definition.loadSingly && state.rounds < definition.magazineSize && state.reserve > 0 && !input.trigger)
+            {
+                state.reloadFromEmpty = false;
+                state.reloadTotal = std::max(definition.reloadSeconds, 0.01f);
+                state.reloadRemaining = state.reloadTotal;
+            }
         }
         mayFire = false;
     }
@@ -154,7 +161,17 @@ void Step(const WeaponDefinition& definition, const WeaponInput& input, WeaponSt
         event.direction = DeviateShot(aimDirection, CurrentSpread(definition, state), state.shotCount);
         event.damage = definition.damage;
         event.range = definition.range;
-        events.push_back(event);
+        // The pellets round where the shot went
+        const glm::vec3 centre = event.direction;
+        for (int pellet = 0; pellet < definition.pellets; ++pellet)
+        {
+            if (definition.pellets > 1)
+            {
+                event.direction = DeviateShot(centre, definition.pelletSpread, 0x9E37u + state.shotCount * 17u + static_cast<uint32_t>(pellet));
+            }
+            event.pellet = pellet > 0;
+            events.push_back(event);
+        }
 
         --state.rounds;
         ++state.shotCount;

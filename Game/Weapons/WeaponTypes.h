@@ -52,13 +52,22 @@ struct WeaponDefinition
     // What is heard during each reload, from "reload_sounds" and "reload_empty_sounds"
     std::vector<WeaponSoundCue> reloadSounds;
     std::vector<WeaponSoundCue> reloadEmptySounds;
+    // Over working the action between shots, 'at' a share of the time between them
+    std::vector<WeaponSoundCue> cycleSounds;
     const std::vector<WeaponSoundCue>& ReloadSoundsFrom(bool empty) const
     {
         return empty && !reloadEmptySounds.empty() ? reloadEmptySounds : reloadSounds;
     }
 
-    float damage = 24.0f;
+    float damage = 24.0f; // each pellet's, for a weapon that fires several
     float range = 60.0f;
+    // Magnification of a scope looked through when aimed in first person, 0 for open sights
+    float scopeZoom = 0.0f;
+    // Loaded a round at a time, each reload_seconds, until full or the trigger is pulled
+    bool loadSingly = false;
+    // Pellets a shot, and how far they spread round where it went
+    int pellets = 1;
+    float pelletSpread = 0.0f;
 
     // Cone half-angles in degrees
     float spreadHip = 3.0f;
@@ -143,6 +152,8 @@ struct FireEvent
     glm::vec3 direction{0.0f}; // already deviated by spread
     float damage = 0.0f;
     float range = 0.0f;
+    // One of a shot's other pellets: it makes no sound of its own
+    bool pellet = false;
 };
 
 } // namespace pred

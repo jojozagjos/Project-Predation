@@ -24,6 +24,7 @@
     {"key": "ammo:sidearm", "name": "Sidearm Rounds", "price": 45, "pack": 24, "always": true},
     {"key": "ammo:carbine", "name": "Carbine Rounds", "price": 70, "pack": 60},
     {"key": "ammo:rifle", "name": "Rifle Rounds", "price": 90, "pack": 10},
+    {"key": "ammo:shotgun", "name": "Shotgun Shells", "price": 60, "pack": 10},
     {"key": "multitool", "price": 90},
     {"key": "circuit_tester", "price": 90},
     {"key": "site_map", "price": 160},
@@ -32,6 +33,7 @@
     {"key": "wide_tracker", "price": 950},
     {"key": "sidearm", "price": 320},
     {"key": "carbine", "price": 750},
+    {"key": "shotgun", "price": 1100},
     {"key": "rifle", "price": 1400}
   ],
   "parts": [

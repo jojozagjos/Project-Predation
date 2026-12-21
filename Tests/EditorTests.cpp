@@ -239,13 +239,13 @@ TEST_CASE("The editor takes a model file dropped on the window", "[editor][impor
     {
         const std::filesystem::path source =
             std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Models" / "Source" / "Weapons" /
-            "m9_pistol.glb";
+            "beretta_92fs.glb";
         REQUIRE(std::filesystem::exists(source));
 
         ModelEditor editor;
         REQUIRE(editor.DropFile(source.string()));
         CHECK_FALSE(editor.Model().parts.empty());
-        CHECK(editor.Model().name == "m9_pistol");
+        CHECK(editor.Model().name == "beretta_92fs");
 
         // Already inside the assets tree
         CHECK(editor.LastImportSource().empty());

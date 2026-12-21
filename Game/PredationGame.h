@@ -1743,8 +1743,13 @@ private:
     // A sound from a player
     void PlayerSound(uint8_t player, const std::string& name, float gain);
     void QueueSound(float delay, const std::string& name, const glm::vec3& at, float gain, bool positioned = true);
+    // 0 to 1, how far into looking through a scope
+    float ScopeView() const;
+    void DrawScope();
     void PlayReloadCues(const WeaponDefinition* weapon, bool empty, float from, float to, const glm::vec3& at,
                         bool positioned, float gain, int player);
+    void PlayCues(const std::vector<WeaponSoundCue>& cues, float from, float to, const glm::vec3& at, bool positioned,
+                  float gain, int player);
     void UpdateWorldSounds(float dt);
     void UpdateCreatureSounds(float dt);
     void UpdateAmbience(float dt);
@@ -2049,6 +2054,7 @@ private:
         uint8_t heldItem = 0xFF;
         // Firing is an event
         float weaponKick = 0.0f;
+        float weaponCycle = 1.0f;
         // Whether their torch is lit, straight off the wire
         bool torchOn = false;
         // Raised the moment something arrives in their hands
@@ -2477,6 +2483,7 @@ private:
         bool known = false;
         bool reloading = false;
         float reload = 0.0f;
+        float cycle = 1.0f;
         uint8_t held = 0;
         bool torch = false;
         bool grounded = true;
@@ -2487,6 +2494,7 @@ private:
     WeaponId m_soundWeapon = kInvalidWeapon;
     bool m_soundReloading = false;
     float m_soundReload = 0.0f;
+    float m_soundCycle = 1.0f;
     bool m_soundGrounded = true;
     std::array<bool, kMaxPlayers> m_breathless{};  // by player: out of breath
     std::array<float, kMaxPlayers> m_breathNext{}; // and when the next breaths are heard

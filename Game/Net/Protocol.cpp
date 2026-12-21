@@ -504,6 +504,8 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         WritePosition(writer, message.direction); // the far end of the trace
         writer.WriteBool(message.flag);
         writer.WriteBool(message.flag2);
+        // One of a shot's other pellets
+        writer.WriteBool(message.amount > 0.5f);
         break;
 
     case WorldEventKind::PlayerDamaged:
@@ -762,6 +764,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.direction = ReadPosition(reader);
         out.flag = reader.ReadBool();
         out.flag2 = reader.ReadBool();
+        out.amount = reader.ReadBool() ? 1.0f : 0.0f;
         break;
 
     case WorldEventKind::PlayerDamaged:

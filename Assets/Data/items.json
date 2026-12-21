@@ -523,6 +523,22 @@
     },
     {
       "bench_count": 1,
+      "blurb": "Pump action. Five shells, loaded one at a time. Spreads wide past a few metres.",
+      "color": [0.16, 0.15, 0.14],
+      "hold_offset": [0, 0, 0],
+      "hold_rotation": [0, 0, 0],
+      "key": "shotgun",
+      "loadout": 1,
+      "mass": 3.6, "water": 3,
+      "max_stack": 1,
+      "metallic": 0.4,
+      "name": "CIRRA Shotgun",
+      "roughness": 0.5,
+      "shape": "box",
+      "size": [0.07, 0.18, 1.2]
+    },
+    {
+      "bench_count": 1,
       "blurb": "Shows the walls around you.",
       "color": [0.18, 0.2, 0.22],
       "device": "map",

@@ -91,7 +91,9 @@ public:
         float weaponCarryRise = 1.0f;
         float weaponCarryPitchKnee = 24.0f;
         float weaponCarryPitchMaxUp = 89.0f;
-        float weaponCarryPitchMaxUpNearWall = 55.0f;
+        float weaponCarryPitchMaxUpNearWall = 40.0f;
+        // How far ahead a wall counts as near
+        float weaponWallAheadRange = 1.0f;
         float weaponHoldPitchKnee = 20.0f;
         float weaponHoldPitchMaxUp = 30.0f;
         float weaponSwayAmount = 0.34f;
@@ -225,6 +227,8 @@ public:
         // Crouching folds the torso forward, and the head is pinned to the camera
         float crouchBodyForward = 0.12f;
         bool hideHead = true; // the camera lives inside it
+        // Looking through a scope, none of the body or the weapon is drawn to the camera
+        bool scoped = false;
         bool visible = true;
     };
 
@@ -292,6 +296,8 @@ public:
         bool reloadEmpty = false;
         // Run dry and not reloading
         bool emptyHold = false;
+        // How far through working the action after a shot, 1 when done
+        float cycle = 1.0f;
 
         std::string clip;
         float clipProgress = 0.0f;
@@ -369,6 +375,11 @@ public:
     // Each hand's frame as posed and as the suit draws it, and its palm, for the console
     std::string DebugHands() const;
     // The support hand's press point against the weapon, its wrist from the shoulder, where it pressed, and the reach
+    glm::vec3 m_debugHoldFromEye{0.0f};
+    glm::vec3 m_debugEye{0.0f};
+    glm::vec3 m_debugViewRight{1.0f, 0.0f, 0.0f};
+    glm::vec3 m_debugViewUp{0.0f, 1.0f, 0.0f};
+    glm::vec3 m_debugViewForward{0.0f, 0.0f, -1.0f};
     glm::vec3 m_debugSupport[4]{};
 
     // Which way the body is lying or facing
@@ -642,6 +653,8 @@ private:
     float m_wallClearance = 1.0f;
     // How far the muzzle is currently dropped to keep the barrel out of whatever is in front of it
     float m_muzzleTip = 0.0f;
+    // How close a wall is straight ahead, 0 to 1
+    float m_wallAhead = 0.0f;
     // Whether there is room in front to put the sights up, and how far down they have got
     bool m_aimBlocked = false;
     float m_aimRoom = 1.0f;

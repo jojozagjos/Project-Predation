@@ -46,6 +46,9 @@ struct WeaponVisual
     glm::vec3 muzzle{0.0f};         // where a round appears to leave
     // Where the sight line leaves the weapon
     glm::vec3 sightPoint{0.0f};
+    // Where the eye is when aiming, on the sights' line, for a weapon held to the cheek
+    glm::vec3 eyePoint{0.0f};
+    bool hasEye = false;
     glm::quat sightRotation{1.0f, 0.0f, 0.0f, 0.0f};
     // The furthest point back along the weapon, which in first person is the point nearest the camera
     glm::vec3 rearPoint{0.0f};

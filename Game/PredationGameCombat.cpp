@@ -13,6 +13,7 @@
 #include "Engine/Debug/DebugCategories.h"
 #include "Engine/Assets/GltfImport.h"
 #include "Engine/Debug/ImGuiLayer.h"
+#include <imgui.h>
 #include "Engine/Render/DebugDraw.h"
 #include "Engine/Render/Primitives.h"
 #include "Game/Weapons/WeaponAppearance.h"
@@ -438,6 +439,49 @@ glm::vec3 PredationGame::DrawnMuzzle() const
     return MuzzlePosition();
 }
 
+float PredationGame::ScopeView() const
+{
+    const WeaponDefinition* weapon = EquippedWeapon();
+    if (weapon == nullptr || weapon->scopeZoom <= 1.0f || m_cameraMode != CameraMode::FirstPerson ||
+        !m_player.State().alive || m_weapon.IsReloading() || DeviceOpen())
+    {
+        return 0.0f;
+    }
+    // Only once the eye is right up to it
+    return glm::clamp((m_weapon.aim - 0.8f) / 0.2f, 0.0f, 1.0f);
+}
+
+void PredationGame::DrawScope()
+{
+    const float scope = ScopeView();
+    if (scope <= 0.0f)
+    {
+        return;
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImDrawList* draw = ImGui::GetBackgroundDrawList(const_cast<ImGuiViewport*>(viewport));
+    const ImVec2 centre{viewport->Pos.x + viewport->Size.x * 0.5f, viewport->Pos.y + viewport->Size.y * 0.5f};
+    const float height = viewport->Size.y;
+    // The ring closes in as the eye comes up to it
+    const float radius = height * 0.46f * glm::mix(1.7f, 1.0f, scope);
+    const int alpha = static_cast<int>(255.0f * scope);
+    const float band = viewport->Size.x * 1.5f;
+    draw->AddCircle(centre, radius + band * 0.5f, IM_COL32(0, 0, 0, alpha), 128, band);
+    // The tube's dark edge
+    draw->AddCircle(centre, radius - 6.0f, IM_COL32(0, 0, 0, alpha * 120 / 255), 128, 14.0f);
+    draw->AddCircle(centre, radius - 16.0f, IM_COL32(0, 0, 0, alpha * 40 / 255), 128, 10.0f);
+
+    // Fine cross, heavy posts out to the edge
+    const ImU32 ink = IM_COL32(0, 0, 0, alpha);
+    const float post = radius * 0.5f;
+    draw->AddLine({centre.x - post, centre.y}, {centre.x + post, centre.y}, ink, 1.4f);
+    draw->AddLine({centre.x, centre.y - post}, {centre.x, centre.y + post}, ink, 1.4f);
+    draw->AddLine({centre.x - radius, centre.y}, {centre.x - post, centre.y}, ink, 5.0f);
+    draw->AddLine({centre.x + post, centre.y}, {centre.x + radius, centre.y}, ink, 5.0f);
+    draw->AddLine({centre.x, centre.y + post}, {centre.x, centre.y + radius}, ink, 5.0f);
+    draw->AddLine({centre.x, centre.y - radius}, {centre.x, centre.y - post}, ink, 5.0f);
+}
+
 void PredationGame::AgeTracers(float dt)
 {
     for (Tracer& tracer : m_tracers)
@@ -461,6 +505,10 @@ void PredationGame::ResolveShots()
         0.78f + 0.44f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX));
     for (size_t i = 0; i < m_shots.size(); ++i)
     {
+        if (m_shots[i].pellet)
+        {
+            continue;
+        }
         PlaySound(GunshotFor(EquippedWeapon()).Pick(), MuzzlePosition(), 0.85f, 1.0f, false);
         // The brass, a moment later, at your feet
         QueueSound(0.35f + 0.3f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX), "Weapons/casing",
@@ -525,6 +573,7 @@ void PredationGame::ResolveShots()
             event.direction = tracer.to;
             event.flag = tracer.hit;
             event.flag2 = tracer.surface;
+            event.amount = shot.pellet ? 1.0f : 0.0f;
             m_host.Broadcast(event);
         }
 

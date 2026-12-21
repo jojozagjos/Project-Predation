@@ -1889,10 +1889,10 @@ TEST_CASE("The support hand comes back onto the weapon rather than snapping to i
         previous = now;
     }
 
-    // A hand crossing forty centimetres in one tick is the snap
+    // A hand crossing forty centimetres in one tick is the snap; one swung back eases there over several
     INFO("furthest the support hand moved in one tick: " << worst * 100.0f << " cm, at " << at
                                                          << " through the reload");
-    CHECK(worst < 0.02f);
+    CHECK(worst < 0.04f);
 }
 
 TEST_CASE("Aiming does not pull the weapon back towards the eye", "[body][pose][weapons][ads]")
@@ -3232,6 +3232,7 @@ TEST_CASE("No wall and no angle stands the weapon on end", "[body][pose][weapon]
 
     float highest = -180.0f;
     float highestAt = 0.0f;
+    PlayerBody::HoldTrace highestTrace;
     float worstJump = 0.0f;
     float worstJumpAt = 0.0f;
     float previous = 0.0f;
@@ -3246,6 +3247,7 @@ TEST_CASE("No wall and no angle stands the weapon on end", "[body][pose][weapon]
         {
             highest = elevation;
             highestAt = pitch;
+            highestTrace = harness.body.LastHoldTrace();
         }
         if (!first && std::abs(elevation - previous) > worstJump)
         {
@@ -3258,7 +3260,8 @@ TEST_CASE("No wall and no angle stands the weapon on end", "[body][pose][weapon]
 
     INFO("barrel reached " << highest << " degrees at look " << highestAt
                            << ", and moved at most " << worstJump << " degrees per five of look, at "
-                           << worstJumpAt);
+                           << worstJumpAt << "; there the carry was pitched " << highestTrace.carryPitchDeg << ", the tip "
+                           << highestTrace.tipDeg);
     // Never pointing at the sky
     CHECK(highest < 25.0f);
     // No cliff

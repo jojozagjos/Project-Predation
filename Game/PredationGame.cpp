@@ -1369,7 +1369,12 @@ void PredationGame::SampleLook(float dt)
         return;
     }
     // Slower with the sights up, by as much as the player asked
-    const float sighted = glm::mix(1.0f, std::clamp(cv_aimSensitivity.Get(), 0.1f, 2.0f), m_weapon.aim);
+    float sighted = glm::mix(1.0f, std::clamp(cv_aimSensitivity.Get(), 0.1f, 2.0f), m_weapon.aim);
+    // Magnified, the view turns as much slower
+    if (const float scope = ScopeView(); scope > 0.0f)
+    {
+        sighted /= glm::mix(1.0f, EquippedWeapon()->scopeZoom, scope);
+    }
     const float sensitivity = glm::radians(cv_mouseSensitivity.Get()) * sighted;
     const float vertical = (cv_invertY.Get() ? delta.y : -delta.y) * sensitivity;
     const float limit = glm::radians(m_player.Config().maxPitchDegrees);
@@ -3181,6 +3186,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
         pose.kick = m_weaponKick;
         pose.draw = m_weaponDraw;
         pose.holster = m_weaponHolster;
+        // Working the action until the next round is ready
+        if (m_weapon.fireCooldown > 0.0f && m_weapon.rounds > 0)
+        {
+            pose.cycle = 1.0f - m_weapon.fireCooldown * weapon->roundsPerMinute / 60.0f;
+        }
         m_body.SetWeaponPose(pose);
     }
 
@@ -3197,6 +3207,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // The body follows the simulation every frame
     const bool cameraAway = (CinematicFilmed() && !(Seated(LocalPlayerId()) && m_cameraMode == CameraMode::FirstPerson)) || m_cineHandBack > m_cineHandBackTotal * 0.1f;
     m_body.Tuning().hideHead = m_cameraMode == CameraMode::FirstPerson && m_player.State().alive && !cameraAway;
+    m_body.Tuning().scoped = ScopeView() > 0.0f && !cameraAway;
 
     // Death hands the body over to the ragdoll, once
     if (!m_player.State().alive && !m_localCollapsed)
@@ -3288,7 +3299,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
                              : 16.0f / 9.0f;
     // A cinematic may want its own lens and to see much further
     const float horizontal = glm::radians(glm::mix(m_cineFov > 0.0f ? m_cineFov : cv_fov.Get(), m_suitLockerFov, glm::smoothstep(0.0f, 1.0f, m_suitLockerBlend)));
-    const float verticalFov = 2.0f * std::atan(std::tan(horizontal * 0.5f) / aspect);
+    float verticalFov = 2.0f * std::atan(std::tan(horizontal * 0.5f) / aspect);
+    if (const float scope = ScopeView(); scope > 0.0f && m_cineFov <= 0.0f)
+    {
+        verticalFov = 2.0f * std::atan(std::tan(verticalFov * 0.5f) / glm::mix(1.0f, EquippedWeapon()->scopeZoom, scope));
+    }
     // On the stage, where the ship is only ever filmed from metres off
     const bool onStage = glm::distance(m_renderEye, ShipSpec::kStage) < ShipSpec::kStageReach;
     const bool titleShot = m_screen == Screen::Title;

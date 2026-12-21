@@ -92,7 +92,8 @@ void CinematicPlayer::Play(const Cinematic& cinematic, const CinematicBindings& 
                 Material material = Material::Diffuse(part.color, part.roughness);
                 material.metallic = part.metallic;
                 material.emissive = part.color * part.emissive;
-                const MeshHandle mesh = meshes.Upload(instance.model->BuildPartMesh(part), "cine_" + actor.model + "_" + part.name);
+                // Parts may share a name, so each is stored under its place in the model too
+                const MeshHandle mesh = meshes.Upload(instance.model->BuildPartMesh(part), "cine_" + actor.model + "_" + std::to_string(instance.parts.size()) + "_" + part.name);
                 instance.parts.push_back(scene.CreateMeshEntity("cine_" + actor.name + "_" + part.name, Transform{}, mesh, material));
             }
         }

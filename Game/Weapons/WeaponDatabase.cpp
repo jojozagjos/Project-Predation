@@ -129,7 +129,7 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
                                 "damage", "range", "spread_hip", "spread_aim", "spread_per_shot", "spread_max",
                                 "spread_recover", "recoil_pitch", "recoil_yaw", "recoil_recover", "recoil_rise",
                                 "shake_amount", "shake_damping", "shake_stiffness", "aim_seconds", "aim_speed_scale", "size",
-                                "color", "muzzle_forward"}))
+                                "color", "muzzle_forward", "pellets", "pellet_spread", "load_singly", "cycle_sounds", "scope_zoom"}))
         {
             m_warnings.push_back(definition.key + ": " + key);
             PRED_LOG_WARN(Gameplay, "weapons.json: '{}' has a key nothing reads, '{}' -- a typo?", definition.key, key);
@@ -153,6 +153,11 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
         ReadField(node, "reload_seconds", definition.reloadSeconds);
         ReadField(node, "reload_empty_seconds", definition.reloadEmptySeconds);
         ReadField(node, "damage", definition.damage);
+        ReadField(node, "pellets", definition.pellets);
+        definition.pellets = std::clamp(definition.pellets, 1, 16);
+        ReadField(node, "pellet_spread", definition.pelletSpread);
+        ReadField(node, "load_singly", definition.loadSingly);
+        ReadField(node, "scope_zoom", definition.scopeZoom);
         ReadField(node, "range", definition.range);
         ReadField(node, "spread_hip", definition.spreadHip);
         ReadField(node, "spread_aim", definition.spreadAim);
@@ -189,6 +194,7 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
         };
         readCues("reload_sounds", definition.reloadSounds);
         readCues("reload_empty_sounds", definition.reloadEmptySounds);
+        readCues("cycle_sounds", definition.cycleSounds);
         if (definition.reloadSounds.empty())
         {
             definition.reloadSounds = {{0.18f, "Weapons/mag_out"}, {0.72f, "Weapons/mag_in"}};

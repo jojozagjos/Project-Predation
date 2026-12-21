@@ -244,6 +244,13 @@ void ApplyWeaponSockets(WeaponVisual& visual, const ModelAsset& model,
         visual.sightPoint = {0.0f, height * 0.76f, visual.triggerGrip.z + length * 0.20f};
         visual.sightRotation = visual.gripRotation;
     }
+    if (const ModelSocket* socket = model.FindSocket("eye"))
+    {
+        visual.eyePoint = socket->position;
+        visual.hasEye = true;
+        // Sighted down, the weapon is turned only as its eye point says
+        visual.sightRotation = socket->Rotation();
+    }
 
     {
         float back = 0.0f;

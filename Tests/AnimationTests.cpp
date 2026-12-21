@@ -577,7 +577,7 @@ TEST_CASE("The carbine's reload takes the magazine out in the hand and puts it b
 {
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
     ModelAsset model;
-    REQUIRE(model.LoadFromFile(ModelPath("m5_carbine")));
+    REQUIRE(model.LoadFromFile(ModelPath("m4a1_carbine")));
     const AnimationClip* reload = model.FindClip("reload");
     REQUIRE(reload != nullptr);
     const ModelPart* magazine = model.FindPart("magazine");
@@ -593,23 +593,27 @@ TEST_CASE("The carbine's reload takes the magazine out in the hand and puts it b
     CHECK(glm::distance(where(reload->duration), seated) < 1e-3f);
 }
 
-TEST_CASE("The carbine's magazine window leaves with the magazine", "[clip][reload][group]")
+TEST_CASE("Working the shotgun's pump, the hand on it goes with it", "[clip][cycle]")
 {
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
     ModelAsset model;
-    REQUIRE(model.LoadFromFile(ModelPath("m5_carbine")));
-    const AnimationClip* reload = model.FindClip("reload");
-    const ModelPart* magazine = model.FindPart("magazine");
-    const ModelPart* window = model.FindPart("Object_48_polycarbonate");
-    REQUIRE(reload != nullptr);
-    REQUIRE(magazine != nullptr);
-    REQUIRE(window != nullptr);
-    for (float time = 0.0f; time <= reload->duration; time += 0.1f)
+    REQUIRE(model.LoadFromFile(ModelPath("m870_shotgun")));
+    const AnimationClip* cycle = model.FindClip("cycle");
+    const ModelPart* pump = model.FindPart("pump");
+    REQUIRE(cycle != nullptr);
+    REQUIRE(pump != nullptr);
+    float furthest = 0.0f;
+    for (float time = 0.0f; time <= cycle->duration; time += 0.02f)
     {
-        // However the magazine is moved, the window keeps the same place on it
-        const glm::mat4 a = model.PartMatrixAt(*magazine, reload, time);
-        const glm::mat4 b = model.PartMatrixAt(*window, reload, time);
-        const glm::mat4 relative = glm::inverse(a) * b;
-        CHECK(glm::length(glm::vec3(relative[3])) < 1e-3f);
+        glm::vec3 hand{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+        REQUIRE(model.HandAt(cycle, 0, time, hand, turn));
+        const glm::vec3 moved = glm::vec3(model.PartMatrixAt(*pump, cycle, time)[3]) - glm::vec3(pump->LocalMatrix()[3]);
+        INFO("at " << time << " s the pump is " << moved.z << " and the hand " << hand.z);
+        CHECK(glm::distance(hand, moved) < 1e-3f);
+        furthest = std::min(furthest, moved.z);
     }
+    // Back far enough to throw a shell out, and home again
+    CHECK(furthest < -0.07f);
+    CHECK(glm::length(glm::vec3(model.PartMatrixAt(*pump, cycle, cycle->duration)[3]) - glm::vec3(pump->LocalMatrix()[3])) < 1e-3f);
 }

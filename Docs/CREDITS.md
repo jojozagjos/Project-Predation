@@ -112,11 +112,17 @@ high-quality preview; made mono 48 kHz, cut, levelled, and the loops crossfaded 
 
 ## Models
 
-### The rifle -- `Assets/Models/Weapons/m700_rifle.json`, `Assets/Models/Textures/m700_rifle_1.png`
+### The guns -- `Assets/Models/Weapons/`
 
-| Source | Licence | Used for |
-|---|---|---|
-| **Stein Games, "Free Sniper Rifle M700 CC0"** (stein-indie.itch.io/m700), `Sniper_R700_Free_CC0.zip` | CC0 1.0 (stated on the page) | the CIRRA Rifle; its colour map only, the mesh brought in through Blender (`Source/Weapons/m700_rifle.glb`) |
+All four by **DU1701** on Sketchfab (sketchfab.com/DU1701), **CC BY 4.0**. Split into moving parts, with hands and
+animations added for the game; the downloads are kept in `Assets/Models/Source/Weapons/`.
+
+| Model | Used for |
+|---|---|
+| **DU1701, "Beretta 92FS"** (sketchfab.com/3d-models/587075dd58aa41d583d70d942af1d100) | the CIRRA Sidearm, `beretta_92fs` |
+| **DU1701, "M4A1"** (sketchfab.com/3d-models/c0313e9f6c164de8903615c4297a2485) | the CIRRA Carbine, `m4a1_carbine` |
+| **DU1701, "Remington 700"** (sketchfab.com/3d-models/59ccb22c70de49fc83d1e123fba5fc4a) | the CIRRA Rifle, `r700_rifle` |
+| **DU1701, "Remington 870"** (sketchfab.com/3d-models/2c3a073862af417ea918da5bc817394e) | the CIRRA Shotgun, `m870_shotgun` |
 
 ## Code
 

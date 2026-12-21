@@ -123,8 +123,14 @@ void PredationGame::ServeClientRequests()
         PerformInteraction(kind, index, request.player);
     }
 
+    // A shot's other pellets come with its number again
+    int lastShooter = -1;
+    uint32_t lastShot = 0;
     for (const NetHost::ShotRequest& request : m_host.TakeShotRequests())
     {
+        const bool pellet = static_cast<int>(request.player) == lastShooter && request.shot.shotNumber == lastShot;
+        lastShooter = request.player;
+        lastShot = request.shot.shotNumber;
         // The client has already played the shot for itself
         const WeaponDefinition* definition = WeaponHeldBy(request.player);
         FireEvent shot;
@@ -146,6 +152,7 @@ void PredationGame::ServeClientRequests()
         event.direction = result ? result.position : shot.origin + shot.direction * shot.range;
         event.flag = result.hit;
         event.flag2 = result.surface;
+        event.amount = pellet ? 1.0f : 0.0f;
         m_host.Broadcast(event);
 
         Tracer tracer;
@@ -158,12 +165,17 @@ void PredationGame::ServeClientRequests()
         AnchorTracer(tracer);
         m_tracers.push_back(tracer);
         PlayImpact(tracer);
+        if (pellet)
+        {
+            continue;
+        }
         PlaySound(GunshotFor(definition).Pick(), event.position, 1.0f, 1.0f, true);
         QueueSound(0.4f, "Weapons/casing", PlayerPosition(request.player) + glm::vec3(0.0f, 0.05f, 0.0f), 0.4f);
 
         if (RemoteAvatar* avatar = AvatarFor(request.player))
         {
             avatar->weaponKick = 1.0f;
+            avatar->weaponCycle = 0.0f;
         }
     }
 
@@ -561,13 +573,18 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             AnchorTracer(tracer);
             m_tracers.push_back(tracer);
             PlayImpact(tracer);
-            PlaySound(GunshotFor(WeaponHeldBy(event.player)).Pick(), event.position, 1.0f, 1.0f, true);
-            QueueSound(0.4f, "Weapons/casing", PlayerPosition(event.player) + glm::vec3(0.0f, 0.05f, 0.0f), 0.4f);
+            // A shot's other pellets make no sound of their own
+            if (event.amount < 0.5f)
+            {
+                PlaySound(GunshotFor(WeaponHeldBy(event.player)).Pick(), event.position, 1.0f, 1.0f, true);
+                QueueSound(0.4f, "Weapons/casing", PlayerPosition(event.player) + glm::vec3(0.0f, 0.05f, 0.0f), 0.4f);
+            }
 
             // Their weapon kicks and flashes
             if (RemoteAvatar* avatar = AvatarFor(event.player))
             {
                 avatar->weaponKick = 1.0f;
+                avatar->weaponCycle = 0.0f;
             }
         }
         break;
@@ -1429,6 +1446,10 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
 
         UpdateRemoteItemUse(*avatar, remote.id, frameDeltaSeconds);
         avatar->weaponKick = std::max(avatar->weaponKick - frameDeltaSeconds * 7.0f, 0.0f);
+        if (const WeaponDefinition* held = WeaponHeldBy(remote.id))
+        {
+            avatar->weaponCycle = std::min(avatar->weaponCycle + frameDeltaSeconds * held->roundsPerMinute / 60.0f, 1.0f);
+        }
         avatar->weaponDraw = std::min(avatar->weaponDraw + frameDeltaSeconds * 3.2f, 1.0f);
 
         PlayerBody::WeaponPose weaponPose;
@@ -1438,6 +1459,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         weaponPose.reloadEmpty = remote.reloadEmpty;
         weaponPose.emptyHold = !remote.reloading && remote.reloadEmpty;
         weaponPose.kick = avatar->weaponKick;
+        weaponPose.cycle = avatar->weaponCycle;
         weaponPose.draw = avatar->weaponDraw;
         avatar->body.SetWeaponPose(weaponPose);
 
