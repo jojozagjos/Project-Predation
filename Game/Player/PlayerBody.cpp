@@ -1,6 +1,7 @@
 #include "Game/Player/PlayerBody.h"
 
 #include "Engine/Animation/IK.h"
+#include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Render/DebugDraw.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 namespace pred
@@ -116,6 +118,31 @@ glm::mat4 SegmentMatrix(const glm::vec3& a, const glm::vec3& b, const glm::vec3&
     return glm::translate(glm::mat4(1.0f), a) * glm::mat4_cast(AlignYWithRoll(b - a, front));
 }
 
+// A hand's frame at the wrist: along it to the knuckles, and the way its palm faces
+glm::mat4 HandFrame(const glm::vec3& wrist, const glm::vec3& along, const glm::vec3& palm, int side)
+{
+    const glm::vec3 y = glm::normalize(along + glm::vec3(1e-6f));
+    glm::vec3 x = palm * (side == 0 ? 1.0f : -1.0f);
+    x -= y * glm::dot(x, y);
+    x = glm::length(x) > 1e-4f ? glm::normalize(x) : glm::normalize(glm::cross(y, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-6f));
+    return glm::mat4(glm::vec4(x, 0.0f), glm::vec4(y, 0.0f), glm::vec4(glm::cross(x, y), 0.0f), glm::vec4(wrist, 1.0f));
+}
+
+// How far along the hand from the wrist the middle of the palm is, and how far the palm's face is from the bone
+CVar<float> cv_palmFromWrist{"hand.palm_from_wrist", 0.06f, "How far along the hand the palm's middle is from the wrist"};
+CVar<float> cv_palmUnderBone{"hand.palm_under_bone", 0.022f, "How far the palm's face is from the hand's bone"};
+// The support hand on a long gun: how far its fingers run forward and across, the palm's roll, how far it closes, and where it presses
+CVar<float> cv_supportForward{"hand.support_forward", 1.0f, "Support hand on a long gun: fingers forward"};
+CVar<float> cv_supportAcross{"hand.support_across", 0.4f, "Support hand on a long gun: fingers across"};
+CVar<float> cv_supportRoll{"hand.support_roll", 0.0f, "Support hand on a long gun: palm rolled to the right (+) or left (-)"};
+CVar<float> cv_supportClose{"hand.support_close", 1.0f, "How far the support hand closes"};
+CVar<float> cv_supportDown{"hand.support_down", 0.0f, "Support hand on a long gun: pressed this far below the underside"};
+CVar<float> cv_supportRight{"hand.support_right", 0.0f, "Support hand on a long gun: pressed this far right of the middle"};
+// On a pistol
+CVar<float> cv_cupForward{"hand.cup_forward", 0.42f, "Support hand on a pistol: fingers forward"};
+CVar<float> cv_cupDown{"hand.cup_down", 0.88f, "Support hand on a pistol: fingers down"};
+CVar<float> cv_cupClose{"hand.cup_close", 0.85f, "How far the support hand closes on a pistol"};
+
 // A foot's frame at the ankle
 glm::mat4 FootFrame(const glm::vec3& at, const glm::vec3& toes, const glm::vec3& up)
 {
@@ -135,6 +162,8 @@ glm::mat4 FootFrame(const glm::vec3& at, const glm::vec3& toes, const glm::vec3&
 }
 
 constexpr float kSupportReturnSeconds = 0.22f;
+// The wrist keeps turning a little after the hand is back
+constexpr float kSupportTurnSeconds = 0.5f;
 // Longer for the one that goes back to the floor
 constexpr float kCrawlReturnSeconds = 0.34f;
 
@@ -785,6 +814,35 @@ glm::mat4 PlayerBody::SegmentFrame(BoneIndex bone, const glm::vec3& a, const glm
         return glm::translate(glm::mat4(1.0f), a);
     }
     return SegmentMatrix(a, b, RollFront(bone, delta / length, hinge));
+}
+
+std::string PlayerBody::DebugHands() const
+{
+    std::string out;
+    const auto v = [](const glm::vec3& a)
+    {
+        char text[64];
+        std::snprintf(text, sizeof(text), "(%.2f %.2f %.2f)", a.x, a.y, a.z);
+        return std::string(text);
+    };
+    for (int side = 0; side < 2; ++side)
+    {
+        const glm::mat4 pose = m_pose.Global(m_rig.hand[side]);
+        out += side == kLeft ? "left: pose x" : " | right: pose x";
+        out += v(glm::vec3(pose[0])) + " y" + v(glm::vec3(pose[1])) + " at" + v(glm::vec3(pose[3]));
+        if (static_cast<size_t>(m_rig.hand[side]) < m_suitFrames.size())
+        {
+            const glm::mat4& suit = m_suitFrames[static_cast<size_t>(m_rig.hand[side])];
+            out += " suit x" + v(glm::vec3(suit[0])) + " y" + v(glm::vec3(suit[1]));
+        }
+        out += " palm" + v(m_palmFace[static_cast<size_t>(side)]) + " grip " + std::to_string(m_grip[static_cast<size_t>(side)]);
+    }
+    {
+        out += " | pelvis" + v(m_pose.GlobalPosition(m_rig.pelvis)) + " contact-gun" + v(m_debugSupport[0]) + " wanted-shoulder" + v(m_debugSupport[1]) +
+               " span/needed" + v(m_debugSupport[3]) + " under" + v(m_weaponVisual.supportUnder) + " sgrip" + v(m_weaponVisual.supportGrip) +
+               " tgrip" + v(m_weaponVisual.triggerGrip) + " muzzle" + v(m_weaponVisual.muzzle);
+    }
+    return out;
 }
 
 glm::vec3 PlayerBody::DebugSkullCentre() const
@@ -1641,6 +1699,7 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
     // A clip that moves a hand moves it from here, in the weapon's frame
     bool handAuthored[2] = {false, false};
     glm::quat handTurn[2] = {glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)};
+    glm::vec3 handShift[2] = {glm::vec3(0.0f), glm::vec3(0.0f)};
     if (clip != nullptr && m_weaponVisual.asset != nullptr)
     {
         for (int side = kLeft; side <= kRight; ++side)
@@ -1649,7 +1708,8 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             if (m_weaponVisual.asset->HandAt(clip, side == kLeft ? 0 : 1, clipTime, handOffset, handTurn[side]))
             {
                 handAuthored[side] = true;
-                gripPoints[side] += rotation * handOffset;
+                handShift[side] = rotation * handOffset;
+                gripPoints[side] += handShift[side];
             }
         }
     }
@@ -1671,6 +1731,7 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         {
             m_supportRejoin = std::min(m_supportRejoin + dt / kSupportReturnSeconds, 1.0f);
         }
+        m_rejoinTurn = std::min(m_rejoinTurn + dt / kSupportTurnSeconds, 1.0f);
     }
 
     if (supportHandFree && m_reloadRunning)
@@ -1738,11 +1799,19 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
                          SegmentFrame(m_rig.upperArm[kLeft], shoulder, ik.jointPosition, hinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[kLeft],
                          SegmentFrame(m_rig.lowerArm[kLeft], ik.jointPosition, ik.endPosition, hinge));
-        // Rolled with the weapon
-        m_pose.SetGlobal(m_skeleton, m_rig.hand[kLeft],
-                         SegmentFrame(m_rig.hand[kLeft], ik.endPosition,
-                                      ik.endPosition + (ik.endPosition - ik.jointPosition),
-                                      weaponRoll(ik.endPosition - ik.jointPosition)));
+        // On along the forearm, the palm turned to the magazine and to the belt as it goes
+        {
+            const glm::vec3 forearm = glm::normalize(ik.endPosition - ik.jointPosition + glm::vec3(1e-6f));
+            const glm::vec3 toMagazine = magazineWorld - ik.endPosition;
+            glm::vec3 palm = glm::mix(glm::length(toMagazine) > 1e-3f ? glm::normalize(toMagazine) : carryRight, carryRight, fetch);
+            palm -= forearm * glm::dot(palm, forearm);
+            palm = glm::length(palm) > 1e-3f ? glm::normalize(palm) : carryRight;
+            const glm::mat4 reloadFrame = HandFrame(ik.endPosition, forearm, palm, kLeft);
+            m_pose.SetGlobal(m_skeleton, m_rig.hand[kLeft], reloadFrame);
+            m_rejoinFrom = glm::inverse(rotation) * glm::normalize(glm::quat_cast(glm::mat3(reloadFrame)));
+            m_rejoinTurn = 0.0f;
+            m_palmFace[static_cast<size_t>(kLeft)] = palm;
+        }
     }
 
     for (int side = firstSide; side < 2; ++side)
@@ -1757,34 +1826,56 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         FootState& hand = m_hands[static_cast<size_t>(side)];
         // Placed, not smoothed
         glm::vec3 wanted = wristFor(gripPoints[side], shoulder);
-        // On a long gun, the support hand round the handguard
+        // The support hand by its own frame: where the palm presses, the way the hand runs and the way the palm faces
         const bool longGun = m_weaponVisual.supportGrip.z - m_weaponVisual.triggerGrip.z > 0.08f;
-        const bool wrapping = side == kLeft && !handAuthored[side] && longGun;
-        const glm::vec3 wrapWrist = weaponRight * -0.035f - barrel * 0.02f;
-        const glm::vec3 wrapFingers = wrapWrist + weaponRight * 0.09f + barrel * 0.05f + weaponUp * 0.02f;
-        if (wrapping)
+        const bool framed = side == kLeft;
+        glm::vec3 handAlong{0.0f, 1.0f, 0.0f};
+        glm::vec3 palm{1.0f, 0.0f, 0.0f};
+        if (framed)
         {
-            const glm::vec3 underHandguard{m_weaponVisual.muzzle.x, m_weaponVisual.muzzle.y - 0.045f, m_weaponVisual.supportGrip.z + 0.1f};
-            gripPoints[side] = m_weaponTransform.position + rotation * underHandguard;
-            // Back along it as far as the arm needs, as the socket is above
-            const glm::vec3 from = gripPoints[side] + wrapWrist - shoulder;
-            if (glm::dot(from, from) > armSpan * armSpan)
+            glm::vec3 contact;
+            if (longGun)
             {
-                const float along = glm::dot(from, barrel);
-                const float inside = along * along - (glm::dot(from, from) - armSpan * armSpan);
-                const float travel = glm::dot(gripPoints[side] - m_weaponTransform.position, barrel) - nearest;
-                const float back = inside >= 0.0f ? along - std::sqrt(inside) : travel;
-                gripPoints[side] -= barrel * glm::clamp(back, 0.0f, std::max(travel, 0.0f));
+                // Under the handguard, the fingers across it and up its far side, the thumb along the near side
+                contact = m_weaponTransform.position + rotation * m_weaponVisual.supportUnder - weaponUp * cv_supportDown.Get() + weaponRight * cv_supportRight.Get();
+                palm = glm::normalize(weaponUp + weaponRight * cv_supportRoll.Get());
+                handAlong = glm::normalize(barrel * cv_supportForward.Get() + weaponRight * cv_supportAcross.Get());
             }
-            wanted = gripPoints[side] + wrapWrist;
-        }
-        // On a pistol, the support hand round the front of the firing hand
-        const bool cupping = side == kLeft && !handAuthored[side] && !longGun;
-        const glm::vec3 cupWrist = weaponRight * -0.03f + barrel * 0.02f - weaponUp * 0.02f;
-        const glm::vec3 cupFingers = cupWrist + weaponRight * 0.08f + barrel * 0.02f - weaponUp * 0.02f;
-        if (cupping)
-        {
-            wanted = gripPoints[side] + cupWrist;
+            else
+            {
+                // Against the grip's open side, the fingers round the front of the firing hand
+                contact = m_weaponTransform.position + rotation * m_weaponVisual.triggerGrip - weaponRight * (m_weaponVisual.gripWide * 0.5f + 0.022f) +
+                          barrel * 0.012f - weaponUp * 0.012f;
+                palm = glm::normalize(weaponRight * 0.95f + weaponUp * 0.1f);
+                handAlong = glm::normalize(barrel * cv_cupForward.Get() - weaponUp * cv_cupDown.Get() + weaponRight * 0.1f);
+            }
+            if (handAuthored[side])
+            {
+                const glm::quat worldTurn = rotation * handTurn[side] * glm::inverse(rotation);
+                contact += handShift[side];
+                handAlong = glm::normalize(worldTurn * handAlong);
+                palm = glm::normalize(worldTurn * palm);
+            }
+            const auto wristAt = [&](const glm::vec3& at) { return at - handAlong * cv_palmFromWrist.Get() - palm * cv_palmUnderBone.Get(); };
+            // Back along the handguard as far as the arm needs
+            if (longGun && !handAuthored[side])
+            {
+                const glm::vec3 from = wristAt(contact) - shoulder;
+                if (glm::dot(from, from) > armSpan * armSpan)
+                {
+                    const float along = glm::dot(from, barrel);
+                    const float inside = along * along - (glm::dot(from, from) - armSpan * armSpan);
+                    const float travel = glm::dot(contact - m_weaponTransform.position, barrel) - nearest;
+                    const float back = inside >= 0.0f ? along - std::sqrt(inside) : travel;
+                    contact -= barrel * glm::clamp(back, 0.0f, std::max(travel, 0.0f));
+                }
+            }
+            gripPoints[side] = contact;
+            wanted = wristAt(contact);
+            m_debugSupport[0] = contact - m_weaponTransform.position;
+            m_debugSupport[2] = contact;
+            m_debugSupport[1] = wanted - shoulder;
+            m_debugSupport[3] = glm::vec3(armSpan, glm::length(wanted - shoulder), 0.0f);
         }
         if (side == kLeft && m_supportRejoin < 1.0f)
         {
@@ -1820,18 +1911,27 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
                          SegmentFrame(m_rig.upperArm[side], shoulder, ik.jointPosition, hinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side],
                          SegmentFrame(m_rig.lowerArm[side], ik.jointPosition, ik.endPosition, hinge));
-        // The hand takes its roll from the weapon
-        glm::vec3 fingers = wrapping  ? ik.endPosition + (wrapFingers - wrapWrist)
-                            : cupping ? ik.endPosition + (cupFingers - cupWrist)
-                                      : gripPoints[side];
-        if (side == kLeft && m_supportRejoin < 1.0f)
+        glm::mat4 handFrame;
+        if (framed)
         {
-            const glm::vec3 onward = ik.endPosition + (ik.endPosition - ik.jointPosition);
-            fingers = glm::mix(onward, fingers, glm::smoothstep(0.0f, 1.0f, m_supportRejoin));
+            handFrame = HandFrame(ik.endPosition, handAlong, palm, side);
+            // Turned back onto the weapon from how the reload left it
+            if (m_rejoinTurn < 1.0f)
+            {
+                const float back = glm::smoothstep(0.0f, 1.0f, m_rejoinTurn);
+                const glm::quat to = glm::normalize(glm::quat_cast(glm::mat3(handFrame)));
+                const glm::mat4 turned = glm::mat4_cast(glm::slerp(glm::normalize(rotation * m_rejoinFrom), to, back));
+                handFrame = glm::mat4(turned[0], turned[1], turned[2], handFrame[3]);
+            }
+            m_palmFace[static_cast<size_t>(side)] = glm::vec3(handFrame[0]);
         }
-        glm::mat4 handFrame =
-            SegmentFrame(m_rig.hand[side], ik.endPosition, fingers, weaponRoll(fingers - ik.endPosition));
-        if (handAuthored[side])
+        else
+        {
+            // The hand takes its roll from the weapon
+            const glm::vec3 fingers = gripPoints[side];
+            handFrame = SegmentFrame(m_rig.hand[side], ik.endPosition, fingers, weaponRoll(fingers - ik.endPosition));
+        }
+        if (handAuthored[side] && !framed)
         {
             // The clip's turn of the wrist
             const glm::quat worldTurn = rotation * handTurn[side] * glm::inverse(rotation);
@@ -1840,7 +1940,7 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         }
         m_pose.SetGlobal(m_skeleton, m_rig.hand[side], handFrame);
         // The palm on the weapon
-        if (!handAuthored[side])
+        if (!handAuthored[side] && !framed)
         {
             const float sure = side == kLeft ? glm::smoothstep(0.0f, 1.0f, m_supportRejoin) : 1.0f;
             m_palmFace[static_cast<size_t>(side)] =
@@ -3613,7 +3713,8 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
     const bool lying = m_ragdoll.Active();
     float want[2] = {0.0f, 0.0f};
     want[1] = climbing || m_hasWeapon || m_hasHeldItem ? 1.0f : 0.0f;
-    want[0] = climbing ? 1.0f : m_hasWeapon ? 0.85f * m_supportRejoin : HoldingWithBoth() ? 0.5f : 0.0f;
+    const bool longGun = m_weaponVisual.supportGrip.z - m_weaponVisual.triggerGrip.z > 0.08f;
+    want[0] = climbing ? 1.0f : m_hasWeapon ? (longGun ? cv_supportClose.Get() : cv_cupClose.Get()) * m_supportRejoin : HoldingWithBoth() ? 0.5f : 0.0f;
     for (int side = 0; side < 2; ++side)
     {
         // Swimming, an empty hand cupped a little, the fingers together
@@ -3859,6 +3960,7 @@ void PlayerBody::Revive()
     m_reloadRunning = false;
     m_reloadHandValid = false;
     m_supportRejoin = 1.0f;
+    m_rejoinTurn = 1.0f;
     m_crawlHandReturn = 1.0f;
     m_mantleFade = 0.0f;
     m_muzzleTip = 0.0f;
@@ -3893,6 +3995,20 @@ void PlayerBody::DebugDraw(class DebugDraw& draw) const
     {
         const FootState& foot = m_feet[static_cast<size_t>(side)];
         draw.Sphere(foot.position, 0.045f, foot.planted ? Color::kGreen : Color::kYellow, 10);
+    }
+    // The support hand: where it presses, and its frame
+    if (m_hasWeapon)
+    {
+        const glm::mat4 hand = m_pose.Global(m_rig.hand[kLeft]);
+        const glm::vec3 wrist = glm::vec3(hand[3]);
+        draw.Sphere(m_debugSupport[2], 0.012f, Color::kYellow, 8);
+        draw.Line(wrist, wrist + glm::vec3(hand[0]) * 0.08f, Color::kRed);
+        draw.Line(wrist, wrist + glm::vec3(hand[1]) * 0.08f, Color::kGreen);
+        const glm::quat rotation = m_weaponTransform.rotation;
+        for (const glm::vec3& socket : {m_weaponVisual.supportGrip, m_weaponVisual.triggerGrip, m_weaponVisual.muzzle})
+        {
+            draw.Sphere(m_weaponTransform.position + rotation * socket, 0.01f, Color::kMagenta, 6);
+        }
     }
 }
 

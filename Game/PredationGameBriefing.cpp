@@ -7,6 +7,7 @@
 #include "Engine/Core/Paths.h"
 #include "Engine/Debug/FrameStats.h"
 #include "Engine/Render/TextureLibrary.h"
+#include "Game/Campaign/Travel.h"
 #include "Game/World/BriefingPicture.h"
 #include "Game/World/ScreenCanvas.h"
 #include "Game/World/ScreenHousing.h"
@@ -402,6 +403,13 @@ void PredationGame::DrawBriefingScreens()
                                                                                           : std::string("ON THE GROUND"))
                          : "CHOOSE A DESTINATION AT THE TABLE",
                     224, kSoft, 3);
+        }
+        else if (!briefing && m_campaignOpen && !m_campaign.landed && !m_campaign.travel.underway && Travel::SecondsToOver(m_campaign) > 0.0f)
+        {
+            // Going round to be over the site, or over the field it sets down on
+            Frame(canvas, left, "IN ORBIT", clock, -1.0f);
+            centred(Upper(left ? place.planet : place.site), 132, kText, left ? 6 : 4);
+            centred((m_shipReady ? "OVER THE SITE IN " : "SETTING DOWN IN ") + seconds(Travel::SecondsToOver(m_campaign)), 224, kSoft, 4);
         }
         else if (!briefing && m_campaignOpen && m_shipReady)
         {

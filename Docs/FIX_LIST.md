@@ -1238,3 +1238,12 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1179 | (Your note) Two hands on the sidearm | The left hand wraps round the firing hand on the sidearm, instead of hanging open beside it. |
 | 1180 | (Your note) The CIRRA Rifle | A new gun, sold at some outposts with its rounds: bolt action, five rounds, slow, hard hitting, wild from the hip. A free CC0 model (see CREDITS). |
 | 1181 | (Your note) Textured models | A model brought in with a picture on it keeps where the picture goes. |
+| 1182 | (Your note) Workshop upgrades wording | The systems page no longer says "HERE. A BIGGER SHIP TAKES 2 MORE": it says where upgrades are fitted, and how many of the most this ship takes. |
+| 1183 | (Your note) DEFAULT on the paint page | The DEFAULT button moved to the empty space under the shuttle's parts, off the SHUTTLE heading. |
+| 1184 | (Your note) Support hand on long guns | The left hand cups under the handguard with its fingers curled up the far side, placed by its own frame, instead of standing open beside or through the barrel. The underside is found by cutting through the model's faces, so low-detail stocks count. |
+| 1185 | (Your note) Hands no longer flip after a reload | The support hand turns smoothly from how the reload left it back onto the weapon, over half a second. |
+| 1186 | (Your note) Default draw and put-away | A gun model without its own equip and unequip clips gets a plain one: brought up from low at the side. |
+| 1187 | (Your note) Ship spinning round a site | Picking a site close behind the ship made the steering circle it for ever, so the ship raced round and spun its nose, then snapped onto the site. It now arrives. |
+| 1188 | (Your note) READY before the ship was over the site | The ship's wall screens say how long until it is over the site, and only then that the shuttle is ready. |
+| 1189 | (Your note) Station landing moves over the port first | Picking a station's field, the ship goes round the orbit to be over it, then the landing is filmed. The table and screens count it down. |
+| 1190 | Camera and body thrown off on a slow frame | The landing dip's spring blew up whenever a frame took over an eighth of a second, sending the view and body away. It is now worked out exactly. |

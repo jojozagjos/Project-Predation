@@ -262,10 +262,118 @@ void ApplyWeaponSockets(WeaponVisual& visual, const ModelAsset& model,
         }
         visual.rearPoint = {0.0f, visual.triggerGrip.y, any ? back : visual.triggerGrip.z};
     }
+    // The weapon's shape across it at the support hand and at the grip
+    {
+        const auto section = [&](float z, float reachZ, float middleX, float aboveY, float& lowest, float& wide)
+        {
+            float lo = 1.0e9f;
+            float left = 1.0e9f;
+            float right = -1.0e9f;
+            const auto take = [&](const glm::vec3& p)
+            {
+                if (p.y > aboveY)
+                {
+                    return;
+                }
+                left = std::min(left, p.x);
+                right = std::max(right, p.x);
+                if (std::abs(p.x - middleX) < 0.045f)
+                {
+                    lo = std::min(lo, p.y);
+                }
+            };
+            for (const WeaponVisual::Part& part : visual.parts)
+            {
+                if (part.name == "magazine")
+                {
+                    continue;
+                }
+                const auto at = [&](uint32_t i) { return glm::vec3(part.rest * glm::vec4(part.mesh.vertices[i].position, 1.0f)); };
+                // Where its faces cross the slice, so long faces with no corners near count too
+                for (size_t t = 0; t + 2 < part.mesh.indices.size(); t += 3)
+                {
+                    const glm::vec3 c[3] = {at(part.mesh.indices[t]), at(part.mesh.indices[t + 1]), at(part.mesh.indices[t + 2])};
+                    for (int e = 0; e < 3; ++e)
+                    {
+                        const glm::vec3& a = c[e];
+                        const glm::vec3& b = c[(e + 1) % 3];
+                        if (std::abs(a.z - z) <= reachZ)
+                        {
+                            take(a);
+                        }
+                        for (const float cut : {z - reachZ, z, z + reachZ})
+                        {
+                            if ((a.z - cut) * (b.z - cut) < 0.0f)
+                            {
+                                take(glm::mix(a, b, (cut - a.z) / (b.z - a.z)));
+                            }
+                        }
+                    }
+                }
+            }
+            if (lo < 1.0e8f)
+            {
+                lowest = lo;
+            }
+            if (right > left)
+            {
+                wide = std::clamp(right - left, 0.015f, 0.09f);
+            }
+        };
+        float under = visual.supportGrip.y - 0.03f;
+        section(visual.supportGrip.z, 0.03f, visual.muzzle.x, visual.muzzle.y + 0.01f, under, visual.supportWide);
+        // A handguard is never deeper than a hand's grip round it
+        under = std::max(under, visual.supportGrip.y - 0.035f);
+        visual.supportUnder = {visual.muzzle.x, under, visual.supportGrip.z};
+        float gripLow = 0.0f;
+        section(visual.triggerGrip.z, 0.02f, visual.triggerGrip.x, visual.triggerGrip.y + 0.01f, gripLow, visual.gripWide);
+    }
 }
 
 namespace
 {
+// Brought up from low at the side and put away the same way, for a model made without its own
+void AddMissingHandling(ModelAsset& model)
+{
+    const ModelSocket* grip = model.FindSocket("grip");
+    const ModelSocket* support = model.FindSocket("support");
+    const bool longGun = grip != nullptr && support != nullptr && support->position.z - grip->position.z > 0.08f;
+    const auto clip = [](const char* name, float seconds, const AnimationKey& from, const AnimationKey& to)
+    {
+        AnimationClip made;
+        made.name = name;
+        made.duration = seconds;
+        AnimationTrack root;
+        root.part = "root";
+        AnimationKey first = from;
+        first.time = 0.0f;
+        AnimationKey last = to;
+        last.time = seconds;
+        root.keys = {first, last};
+        made.tracks.push_back(std::move(root));
+        return made;
+    };
+    AnimationKey low;
+    low.position = longGun ? glm::vec3(0.03f, -0.2f, -0.14f) : glm::vec3(0.02f, -0.16f, -0.08f);
+    low.rotation = longGun ? glm::vec3(-38.0f, 0.0f, 36.0f) : glm::vec3(-50.0f, 0.0f, 22.0f);
+    const AnimationKey held;
+    if (model.FindClip("equip") == nullptr)
+    {
+        AnimationClip equip = clip("equip", longGun ? 0.62f : 0.45f, low, held);
+        // Settling as it comes up
+        AnimationKey settle;
+        settle.time = equip.duration * 0.7f;
+        settle.position = {0.0f, 0.01f, 0.0f};
+        settle.rotation = {3.0f, 0.0f, -2.0f};
+        equip.tracks.front().keys.insert(equip.tracks.front().keys.begin() + 1, settle);
+        model.clips.push_back(std::move(equip));
+    }
+    if (model.FindClip("unequip") == nullptr)
+    {
+        model.clips.push_back(clip("unequip", longGun ? 0.45f : 0.35f, held, low));
+    }
+}
+
 // Loaded models are shared
 std::unordered_map<std::string, std::shared_ptr<const ModelAsset>>& ModelCache()
 {
@@ -302,6 +410,7 @@ std::shared_ptr<const ModelAsset> LoadWeaponModel(const std::string& name)
     {
         PRED_LOG_ERROR(Gameplay, "Model '{}' has no '{}' socket; the weapon will be held wrong", name, socket);
     }
+    AddMissingHandling(*loaded);
     return cache.emplace(name, std::move(loaded)).first->second;
 }
 

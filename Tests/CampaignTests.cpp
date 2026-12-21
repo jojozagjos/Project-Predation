@@ -894,6 +894,35 @@ TEST_CASE("Picking where to go down, the ship goes round its orbit to be over it
     }
 }
 
+TEST_CASE("A place close behind the ship is reached, not circled round and round", "[campaign][travel]")
+{
+    Universe universe;
+    universe.Reset(321, &ShippedData());
+    const StarSystem& system = *universe.System(universe.Home());
+    CampaignState start = CampaignState::Begin("Close", 321, universe);
+    const int body = start.body;
+    Travel::Lift(start);
+    glm::vec3 out;
+    glm::vec3 along;
+    Travel::OrbitFrame(start, system, body, start.clock, out, along);
+    const glm::vec3 here = system.Over(body, out, start.clock);
+    const glm::vec3 ahead = glm::normalize(system.Over(body, along, start.clock) - here * glm::dot(system.Over(body, along, start.clock), here));
+    const glm::vec3 side = glm::cross(here, ahead);
+    for (int i = 0; i < 400; ++i)
+    {
+        // Just behind and about, from a hair to a few degrees away
+        const float round = static_cast<float>(i) * 2.399963f;
+        const float away = 0.002f + 0.06f * static_cast<float>(i % 20) / 20.0f;
+        const glm::vec3 there = glm::normalize(here + (ahead * std::cos(round) + side * std::sin(round)) * away);
+        CampaignState campaign = start;
+        Travel::MoveOver(campaign, system, body, there, 0);
+        INFO("place " << i << " away " << away);
+        CHECK(Travel::SecondsToOver(campaign) < 40.0f);
+        campaign.clock += static_cast<double>(Travel::SecondsToOver(campaign)) + 1.0;
+        CHECK(glm::distance(Travel::OverGlobe(campaign, campaign.clock), there) < 1.0e-3f);
+    }
+}
+
 TEST_CASE("Past the fastest tier the drive is no quicker within a system", "[campaign][travel]")
 {
     CHECK(Travel::Acceleration(Travel::kFastestTier + 6) == Travel::Acceleration(Travel::kFastestTier));

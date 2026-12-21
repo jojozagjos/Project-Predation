@@ -428,6 +428,32 @@ TEST_CASE("Crawling reaches the hands forward and cycles them", "[body][pose]")
     REQUIRE(maxKneeOut - minKneeOut > 0.08f);
 }
 
+TEST_CASE("A hard landing's dip settles even when frames come slowly", "[player][view]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 1;
+    REQUIRE(physics.Init(settings));
+    physics.CreateBox({60.0f, 0.5f, 60.0f}, Transform{{0.0f, -0.5f, 0.0f}}, BodyMotion::Static);
+    physics.OptimizeBroadPhase();
+
+    PlayerController player;
+    PlayerConfig config;
+    // Dropped from high so it lands hard
+    REQUIRE(player.Init(physics, config, {0.0f, 3.0f, 0.0f}));
+    PlayerInput input;
+    for (int i = 0; i < 120; ++i)
+    {
+        player.Step(input, kTick);
+        physics.Step(kTick);
+        // A quarter of a second a frame
+        player.UpdateView(0.25f, 1.0f);
+        INFO("frame " << i << " eye " << player.View().eyePosition.y);
+        REQUIRE(std::abs(player.View().landingDip) <= config.landingDipMax + 1.0e-4f);
+    }
+    REQUIRE(std::abs(player.View().landingDip) < 0.01f);
+}
+
 TEST_CASE("Leaning rolls and shifts the view without moving the feet", "[player][lean]")
 {
     PhysicsWorld physics;

@@ -840,6 +840,8 @@ void PredationGame::RegisterCommands()
             ReportHold();
         });
 
+    console.RegisterCommand("hand_probe", "Print each hand's frame as posed and drawn",
+                            [this](const std::vector<std::string>&) { PRED_LOG_INFO(Animation, "hand_probe: {}", m_body.DebugHands()); });
     console.RegisterCommand("lab", "Go to the creature lab: everybody in the game",
                             [this](const std::vector<std::string>&) { GoToMap(MapChoice::Lab); });
     console.RegisterCommand("testmap", "Go to the testing area: everybody in the game",

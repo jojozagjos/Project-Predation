@@ -241,6 +241,7 @@ void PredationGame::CloseCampaign()
         m_campaignStore->Finish();
     }
     m_campaignOpen = false;
+    m_portToLand = -1;
     m_workClothes = false;
     m_campaignFolder.clear();
     m_campaign = CampaignState{};

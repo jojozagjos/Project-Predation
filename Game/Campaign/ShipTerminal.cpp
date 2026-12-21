@@ -1320,7 +1320,12 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             y += kLine + 4;
         };
         kind(kAmber, "WORKSHOP UPGRADES", std::to_string(std::min(tier, hull)) + " OF " + std::to_string(hull),
-             hull < most ? "HERE. A BIGGER SHIP TAKES " + std::to_string(most - hull) + " MORE" : "HERE, AT THE WORKSHOP");
+             words.outpost.empty() ? "FITTED AT AN OUTPOST WORKSHOP" : "FITTED HERE");
+        if (hull < most)
+        {
+            text(kX + 22, y - 4, "THIS SHIP TAKES " + std::to_string(hull) + " OF THE " + std::to_string(most), kDim);
+            y += kLine + 4;
+        }
         for (const ArmouryRules::Module* module : raising)
         {
             kind(kGreen, Up(module->name) + " MODULES", std::to_string(std::min(campaign.Modules(module->key), module->most)) + " OF " + std::to_string(module->most),
@@ -1683,7 +1688,8 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         m_wheel = {!words.outpost.empty(), view.selected, hsv};
         if (!words.outpost.empty())
         {
-            button(kListX1 - 118, kTop + 6, kListX1 - 8, kTop + 30, "DEFAULT", {Press::Kind::PaintDefault, 0}, false);
+            // In the free place under the shuttle's parts
+            button((kListX0 + kListX1) / 2 + 4, kTop + 106, kListX1 - 8, kTop + 138, "DEFAULT", {Press::Kind::PaintDefault, 0}, false);
         }
         details();
         const bool shuttle = view.selected >= 3;

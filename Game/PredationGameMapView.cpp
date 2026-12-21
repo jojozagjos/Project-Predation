@@ -3082,7 +3082,11 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
         }
         else if (chosen && port)
         {
-            Wrapped(kGoText, "%s", ShipLanded() ? "The ship is landed here." : "The ship lands here when it arrives.");
+            const float toOver = Travel::SecondsToOver(m_campaign);
+            const std::string moving = "The ship sets down here once it is over it: " + std::to_string(static_cast<int>(std::ceil(toOver))) + " s.";
+            Wrapped(kGoText, "%s", ShipLanded()                     ? "The ship is landed here."
+                                   : here && toOver > 0.0f          ? moving.c_str()
+                                                                    : "The ship lands here when it arrives.");
         }
         else if (chosen)
         {

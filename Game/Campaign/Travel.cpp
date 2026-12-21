@@ -252,7 +252,9 @@ Steered SteerAlong(const CampaignState::Travel& travel, float distance)
     {
         const float left = std::acos(std::clamp(glm::dot(steered.at, to), -1.0f, 1.0f));
         const float step = std::min(kSteerStep, distance - steered.gone);
-        if (left <= kSteerStep && glm::dot(steered.heading, to - steered.at) > 0.0f)
+        // Close enough to step onto, facing it or not: a site right behind would otherwise be circled for ever
+        const bool facing = glm::dot(steered.heading, to - steered.at) > 0.0f;
+        if (left <= kSteerStep && (facing || left <= kSteerStep * 0.75f))
         {
             // Nearly there
             const float last = std::min(left, distance - steered.gone);
@@ -261,7 +263,8 @@ Steered SteerAlong(const CampaignState::Travel& travel, float distance)
             {
                 const glm::vec3 onto = glm::normalize(way);
                 steered.at = glm::normalize(steered.at * std::cos(last) + onto * std::sin(last));
-                steered.heading = glm::normalize(onto - steered.at * glm::dot(onto, steered.at));
+                const glm::vec3 keep = facing ? onto : steered.heading;
+                steered.heading = glm::normalize(keep - steered.at * glm::dot(keep, steered.at));
             }
             steered.gone += last;
             steered.there = last >= left - 1.0e-6f;

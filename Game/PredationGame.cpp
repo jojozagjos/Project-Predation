@@ -2226,6 +2226,18 @@ void PredationGame::OnUpdate(double dt, double alpha)
     {
         ChangeFacility(m_siteToBuild);
     }
+    // Down onto a hub's field once the ship is over it
+    if (m_portToLand >= 0 && IsAuthority() && m_campaignOpen && m_map == MapChoice::Ship && !m_cine.Active() && Travel::SecondsToOver(m_campaign) <= 0.0f)
+    {
+        const StarSystem* system = CurrentSystem();
+        const Body* body = system != nullptr ? system->Find(m_campaign.body) : nullptr;
+        const int region = m_portToLand;
+        m_portToLand = -1;
+        if (body != nullptr && !m_campaign.landed && !m_campaign.travel.underway && m_campaign.travel.region == region && RegionIsPort(*body, region))
+        {
+            LandAtPort(*body, region);
+        }
+    }
     if (m_siteBuildIn > 0 && --m_siteBuildIn == 0 && m_siteToBuild != 0)
     {
         ChangeFacility(m_siteToBuild);

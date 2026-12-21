@@ -366,6 +366,10 @@ public:
                    : 0.0f;
     }
     glm::vec3 DebugSkullCentre() const;
+    // Each hand's frame as posed and as the suit draws it, and its palm, for the console
+    std::string DebugHands() const;
+    // The support hand's press point against the weapon, its wrist from the shoulder, where it pressed, and the reach
+    glm::vec3 m_debugSupport[4]{};
 
     // Which way the body is lying or facing
     float BodyYaw() const { return m_bodyYaw; }
@@ -566,6 +570,9 @@ private:
     float m_reloadPlay = 0.0f;
     // How far the support hand has got back onto the weapon since it let go of it, 0 to 1
     float m_supportRejoin = 1.0f;
+    // How the support hand was last turned in the reload, against the weapon, to come back from smoothly
+    glm::quat m_rejoinFrom{1.0f, 0.0f, 0.0f, 0.0f};
+    float m_rejoinTurn = 1.0f;
     // The same for the hand a crawl uses
     float m_crawlHandReturn = 1.0f;
     // Where that hand was when the reload let go of it

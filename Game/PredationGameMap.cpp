@@ -362,6 +362,38 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     return false;
 }
 
+void PredationGame::LandAtPort(const Body& body, int region)
+{
+    const bool already = m_campaign.landed;
+    m_portToLand = -1;
+    m_campaign.travel.region = region;
+    m_campaign.landed = true;
+    m_shipReady = false;
+    m_shipOrbiting = 0;
+    m_groundBody = body.index;
+    m_groundRegion = region;
+    // Setting down
+    if (!already && m_map == MapChoice::Ship && HasCinematic("ship_land"))
+    {
+        if (m_cine.Active())
+        {
+            m_cineAfter = "ship_land";
+        }
+        else
+        {
+            PlayCinematic("ship_land", 0.0f, true);
+        }
+    }
+    if (!already)
+    {
+        m_campaign.Learn(m_campaign.system, body.index, CampaignState::kKnownVisited);
+        m_campaign.AddLog("region", CampaignState::RegionKey(m_campaign.system, body.index, region),
+                          body.regions[static_cast<size_t>(region)].designation, "The ship set down on " + body.name + ".");
+        PRED_LOG_INFO(Gameplay, "Landed at {} on {}", body.regions[static_cast<size_t>(region)].designation, body.name);
+    }
+    CampaignChanged();
+}
+
 void PredationGame::ChooseLandingRegion(int region)
 {
     const StarSystem* system = CurrentSystem();
@@ -376,36 +408,29 @@ void PredationGame::ChooseLandingRegion(int region)
         // Nowhere chosen
         region = -1;
     }
-    // A hub's field
-    if (RegionIsPort(*body, region))
+    m_portToLand = -1;
+    // A hub's field: round the orbit to be over it first, then down
+    if (RegionIsPort(*body, region) && !m_campaign.landed && m_map == MapChoice::Ship)
     {
-        const bool already = m_campaign.landed;
         m_campaign.travel.region = region;
-        m_campaign.landed = true;
         m_shipReady = false;
         m_shipOrbiting = 0;
-        m_groundBody = body->index;
-        m_groundRegion = region;
-        // Setting down
-        if (!already && m_map == MapChoice::Ship && HasCinematic("ship_land"))
+        m_portToLand = region;
+        const glm::vec3 over = AreaOnGlobe(body->regions[static_cast<size_t>(region)]);
+        if (glm::length(m_campaign.travel.overAt) < 0.5f || glm::dot(glm::normalize(m_campaign.travel.overAt), glm::normalize(over)) < 0.9999f)
         {
-            if (m_cine.Active())
+            Travel::MoveOver(m_campaign, *system, body->index, over, ShipDrive());
+            if (m_cine.Active() && m_cine.Playing().name == "ship_arrive")
             {
-                m_cineAfter = "ship_land";
+                m_campaign.travel.overSince += std::max(m_cine.Playing().duration - m_cine.Time(), 0.0f);
             }
-            else
-            {
-                PlayCinematic("ship_land", 0.0f, true);
-            }
-        }
-        if (!already)
-        {
-            m_campaign.Learn(m_campaign.system, body->index, CampaignState::kKnownVisited);
-            m_campaign.AddLog("region", CampaignState::RegionKey(m_campaign.system, body->index, region),
-                              body->regions[static_cast<size_t>(region)].designation, "The ship set down on " + body->name + ".");
-            PRED_LOG_INFO(Gameplay, "Landed at {} on {}", body->regions[static_cast<size_t>(region)].designation, body->name);
         }
         CampaignChanged();
+        return;
+    }
+    if (RegionIsPort(*body, region))
+    {
+        LandAtPort(*body, region);
         return;
     }
     // Anywhere else the ship stays up, in orbit, and the shuttle goes down

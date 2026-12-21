@@ -38,6 +38,11 @@ struct WeaponVisual
     // How the weapon is turned in that hand
     glm::quat gripRotation{1.0f, 0.0f, 0.0f, 0.0f};
     glm::vec3 supportGrip{0.0f};    // where the support hand goes
+    // The underside of the weapon below that, where a palm holds it up, and how wide it is there
+    glm::vec3 supportUnder{0.0f};
+    float supportWide = 0.03f;
+    // The trigger hand's grip: how wide it is across
+    float gripWide = 0.03f;
     glm::vec3 muzzle{0.0f};         // where a round appears to leave
     // Where the sight line leaves the weapon
     glm::vec3 sightPoint{0.0f};

@@ -2533,6 +2533,9 @@ private:
     uint16_t m_shipOrbiting = 0;
     // The site picked on the map, built only once the shuttle is launched for it
     uint16_t m_siteToBuild = 0;
+    // A hub's field the ship is going round the orbit to be over, to set down on once there (-1 none)
+    int m_portToLand = -1;
+    void LandAtPort(const Body& body, int region);
     int m_siteBuildIn = 0;
     // Over the site chosen, the shuttle waiting to take everybody down
     bool m_shipReady = false;

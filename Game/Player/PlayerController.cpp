@@ -1065,11 +1065,16 @@ void PlayerController::UpdateView(float dt, float alpha)
         m_view.landingDipVelocity = 0.0f;
         m_pendingLandingImpact = 0.0f;
     }
-    const float omega = std::max(m_config.landingRecoverSpeed, 0.01f);
-    const float springAcceleration =
-        -omega * omega * m_view.landingDip - 2.0f * omega * m_view.landingDipVelocity;
-    m_view.landingDipVelocity += springAcceleration * dt;
-    m_view.landingDip += m_view.landingDipVelocity * dt;
+    // Springing back, worked out exactly so a long frame cannot throw it
+    {
+        const float omega = std::max(m_config.landingRecoverSpeed, 0.01f);
+        const float x = m_view.landingDip;
+        const float v = m_view.landingDipVelocity;
+        const float fade = std::exp(-omega * dt);
+        const float c = v + omega * x;
+        m_view.landingDip = (x + c * dt) * fade;
+        m_view.landingDipVelocity = (v - omega * c * dt) * fade;
+    }
 
     const float speed = m_state.HorizontalSpeed();
     if (m_state.grounded && speed > 0.15f && m_config.bobAmount > 0.0f)
