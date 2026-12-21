@@ -1217,3 +1217,4 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1158 | (Your note) Systems easier to read | A system's steps are one bar, workshop steps then module steps in green, with what this hull takes and how many of its modules are fitted, in place of the list of every step. |
 | 1159 | (Your note) Ship hitboxes | Every ship's outside is solid as its model is shaped, so nobody walks with their head through its belly, nose or sides. Only its rooms were solid before. |
 | 1160 | (Your note) Head through the Long Watch's belly | The opening round her gangway's hole is higher, so whoever walks down or up it clears it. Every ship's way in was walked out and back in. |
+| 1161 | (Your note) Getting in and out of lockers | You step into a locker turning round and its door shuts behind you; leaving, its door swings open and shoves you a little way out, never into a wall. |

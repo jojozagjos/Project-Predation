@@ -1919,6 +1919,20 @@ private:
     // How lit a point is by flares, burning or held, 0 to 1
     float FlareLightAt(const glm::vec3& point) const;
     int m_hidingSpot = -1;
+    // Stepping into a locker, or shoved out of it by its door
+    struct LockerStep
+    {
+        float t = -1.0f;
+        bool leaving = false;
+        int door = -1;
+        glm::vec3 from{0.0f};
+        glm::vec3 to{0.0f};
+        float fromYaw = 0.0f;
+        float toYaw = 0.0f;
+    };
+    LockerStep m_lockerStep;
+    void UpdateLockerStep(float dt);
+    glm::vec3 LockerOut(const WorldObjects::HidingSpot& spot) const;
     bool m_inventoryOpen = false;
     // What the hotbar last named over itself, and for how much longer
     int m_namedSlot = -2;

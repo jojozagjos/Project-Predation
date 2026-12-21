@@ -501,7 +501,7 @@ bool PredationGame::PerformInteraction(InteractionKind kind, int index, uint8_t 
             }
             else if (m_sessionMode == SessionMode::Host)
             {
-                m_host.PinPlayer(player, false, spot->exitPosition, spot->insideYaw);
+                m_host.PinPlayer(player, false, LockerOut(*spot), spot->insideYaw);
             }
         }
         else if (player == LocalPlayerId())
@@ -760,6 +760,7 @@ void PredationGame::ResetWorld()
     m_heldItem = kInvalidItem;
     m_body.ClearHeldItem(m_scene);
     m_hidingSpot = -1;
+    m_lockerStep.t = -1.0f;
     m_tracers.clear();
     ClearBulletHoles();
     m_remoteRespawnTimers.clear();
@@ -987,6 +988,7 @@ void PredationGame::ChangeFacility(uint16_t seed)
 void PredationGame::RebuildWorldObjects()
 {
     m_hidingSpot = -1;
+    m_lockerStep.t = -1.0f;
     m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions);
     m_world.Build(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, &m_weaponData);
     m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_ship.Placements());
@@ -1407,7 +1409,7 @@ void PredationGame::SampleLook(float dt)
     {
         m_lookPitch += (-downLimit - m_lookPitch) * (1.0f - std::exp(-4.0f * dt));
     }
-    if (const WorldObjects::HidingSpot* spot = m_hidingSpot >= 0 && m_cameraMode != CameraMode::Fly ? m_world.GetHidingSpot(m_hidingSpot) : nullptr)
+    if (const WorldObjects::HidingSpot* spot = m_hidingSpot >= 0 && m_lockerStep.t < 0.0f && m_cameraMode != CameraMode::Fly ? m_world.GetHidingSpot(m_hidingSpot) : nullptr)
     {
         const float across = std::remainder(m_lookYaw - spot->insideYaw, glm::two_pi<float>());
         m_lookYaw = spot->insideYaw + std::clamp(across, -glm::radians(kLockerLookYawDegrees), glm::radians(kLockerLookYawDegrees));
@@ -1796,12 +1798,10 @@ void PredationGame::EnterHidingSpot(int index)
     spot->occupied = true;
     spot->occupant = LocalPlayerId();
     m_hidingSpot = index;
-    // Attached, not teleported
-    m_player.Attach(spot->insidePosition, spot->insideYaw);
-    m_lookYaw = spot->insideYaw;
-    // Eyes to the slits
-    m_lookPitch = 0.0f;
-    m_world.SetDoorOpen(spot->doorIndex, false, m_interactions);
+    // Held, and stepped in turning round; the door shut behind (UpdateLockerStep)
+    const glm::vec3 feet = m_player.State().position;
+    m_player.Attach(feet, m_lookYaw);
+    m_lockerStep = {0.0f, false, spot->doorIndex, feet, spot->insidePosition, m_lookYaw, spot->insideYaw};
     m_interactions.SetVerb(spot->entity, "Leave");
     m_app->GetConsole().Print("Hidden. Press " + KeyFor(m_app->GetInput(), "interact") + " to leave.");
 }
@@ -1850,13 +1850,74 @@ void PredationGame::LeaveHidingSpot()
     spot->occupied = false;
     m_world.SetDoorOpen(spot->doorIndex, true, m_interactions);
     m_interactions.SetVerb(spot->entity, "Hide");
-    m_player.Detach(spot->exitPosition);
+    // The door swung open pushes whoever is in it out a little
+    m_lockerStep = {0.0f, true, -1, m_player.State().position, LockerOut(*spot), m_lookYaw, m_lookYaw};
+}
+
+glm::vec3 PredationGame::LockerOut(const WorldObjects::HidingSpot& spot) const
+{
+    glm::vec3 out = spot.exitPosition - spot.insidePosition;
+    out.y = 0.0f;
+    if (glm::length(out) < 0.01f)
+    {
+        return spot.exitPosition;
+    }
+    out = glm::normalize(out);
+    constexpr float kPush = 0.35f;
+    constexpr float kClear = 0.4f;
+    float push = kPush;
+    if (const RayHit hit = m_app->GetPhysics().RayCast(spot.exitPosition + glm::vec3(0.0f, 1.0f, 0.0f), out, kPush + kClear))
+    {
+        push = std::max(hit.distance - kClear, 0.0f);
+    }
+    return spot.exitPosition + out * push;
+}
+
+void PredationGame::UpdateLockerStep(float dt)
+{
+    LockerStep& step = m_lockerStep;
+    if (step.t < 0.0f)
+    {
+        return;
+    }
+    if (!m_player.State().alive)
+    {
+        step.t = -1.0f;
+        return;
+    }
+    step.t = std::min(step.t + dt / (step.leaving ? 0.5f : 0.75f), 1.0f);
+    const float t = step.t;
+    // In: a step and a turn, easy at both ends. Out: shoved, fast and then slowing
+    const float k = step.leaving ? 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t) : t * t * (3.0f - 2.0f * t);
+    const glm::vec3 at = glm::mix(step.from, step.to, k) - glm::vec3(0.0f, 0.05f * std::sin(glm::pi<float>() * t), 0.0f);
+    const float yaw = step.fromYaw + std::remainder(step.toYaw - step.fromYaw, glm::two_pi<float>()) * k;
+    m_player.Attach(at, yaw);
+    m_player.State().yaw = yaw;
+    m_lookYaw = yaw;
+    if (!step.leaving)
+    {
+        m_lookPitch *= 1.0f - k;
+    }
+    if (t < 1.0f)
+    {
+        return;
+    }
+    step.t = -1.0f;
+    if (step.leaving)
+    {
+        m_player.Detach(step.to);
+    }
+    else
+    {
+        m_world.SetDoorOpen(step.door, false, m_interactions);
+    }
 }
 
 void PredationGame::OnFixedUpdate(double fixedDt)
 {
     const auto dt = static_cast<float>(fixedDt);
     m_world.Update(m_scene, m_app->GetPhysics(), m_interactions, dt);
+    UpdateLockerStep(dt);
     // An airlock cycling (WorldObjects::SetDoorOpen)
     {
         const std::vector<WorldObjects::Door>& doors = m_world.Doors();
