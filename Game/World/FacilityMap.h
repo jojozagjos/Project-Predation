@@ -257,6 +257,20 @@ public:
     static constexpr float kStairWidth = FacilityLayout::kCell - 0.22f;
 
     static Blueprint Draw(const FacilityLayout& layout);
+
+    // A window's glass, out or in: in a wall running along x (at z = plane) or along z (at x = plane), a to b along it, low to high
+    struct WindowSpan
+    {
+        bool alongX = false;
+        float plane = 0.0f;
+        float a = 0.0f;
+        float b = 0.0f;
+        float low = 0.0f;
+        float high = 0.0f;
+    };
+    static std::vector<WindowSpan> WindowSpans(const FacilityLayout& layout);
+    // Whether a box (in the world, lo to hi) by a wall stands over any of them
+    static bool OverWindow(const std::vector<WindowSpan>& spans, const glm::vec3& lo, const glm::vec3& hi);
     static const Material& PartMaterial(Piece::Kind kind);
 
     // Where a point given in cells, on a floor, is in the world, at that floor's level
@@ -282,6 +296,8 @@ public:
     void Build(FacilityLayout layout, uint32_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
                LevelLights* lights, const std::string& prefix = {}, uint32_t structure = 0);
     void Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights);
+    // Its screens and whatever else glows on its things dark while none of its lamps' circuits are live
+    void ShowPower(Scene& scene, const LevelLights& lights);
 
     // What a bunker's earth over its roof is drawn in (Kind::Earth)
     void SetEarth(const Material& material) { m_earth = material; m_hasEarth = true; }
@@ -326,6 +342,16 @@ private:
     Material m_earth;
     bool m_hasEarth = false;
     std::vector<Entity> m_entities;
+    // What glows on its things, as made, and the circuits its lamps are on
+    struct Glowing
+    {
+        Entity entity;
+        Material lit;
+    };
+    std::vector<Glowing> m_glowing;
+    std::vector<int> m_circuits;
+    bool m_glowLit = true;
+    bool m_glowFound = false;
     // The meshes it uploaded, given back when it is taken away (MeshLibrary::Release)
     std::vector<MeshHandle> m_meshHandles;
     MeshLibrary* m_meshLibrary = nullptr;

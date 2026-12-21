@@ -156,11 +156,21 @@ float Acceleration(Drive drive)
     return 4.0e-4f * std::pow(2.5f, static_cast<float>(std::clamp(drive.tier, 0, kFastestTier))) / (drive.pace * drive.pace);
 }
 
+float Cruise(Drive drive)
+{
+    // The most it goes at, so a world twice as far is about twice the trip
+    return 80.0f * Acceleration(drive);
+}
+
 float Seconds(float distance, Drive drive)
 {
-    // Out and back at full push, and the gentle going near each end
+    // Up to speed and down from it at full push, at speed between, and the gentle going near each end
     const float gentle = std::sqrt(Gentleness(drive));
-    return 2.0f * std::sqrt(std::max(distance, 0.0f) / Acceleration(drive)) + 11.0f / gentle +
+    const float accel = Acceleration(drive);
+    const float top = Cruise(drive);
+    distance = std::max(distance, 0.0f);
+    const float pushed = distance <= top * top / accel ? 2.0f * std::sqrt(distance / accel) : top / accel + distance / top;
+    return pushed + 11.0f / gentle +
            drive.pace * kDepartUsual / (1.0f + 0.2f * static_cast<float>(std::clamp(drive.tier, 0, kFastestTier)));
 }
 
@@ -717,8 +727,9 @@ bool Step(CampaignState& campaign, const StarSystem& system, float dt, Drive dri
     const float push = std::min(most, std::max(gentle * std::max(distance, height), keepUp) * dt);
     const glm::vec3 relative = travel.velocity - moving;
     const float gentleFrom = accel / gentle;
-    const float closing = 0.9f * (remaining <= gentleFrom ? std::sqrt(gentle) * remaining
-                                                          : std::sqrt(gentle * gentleFrom * gentleFrom + 2.0f * accel * (remaining - gentleFrom)));
+    const float closing = std::min(0.9f * (remaining <= gentleFrom ? std::sqrt(gentle) * remaining
+                                                                   : std::sqrt(gentle * gentleFrom * gentleFrom + 2.0f * accel * (remaining - gentleFrom))),
+                                   Cruise(drive));
     const glm::vec3 wanted = to / toAim * closing;
     glm::vec3 change = wanted - relative;
     const float size = glm::length(change);

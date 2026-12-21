@@ -749,22 +749,41 @@ void PredationGame::DrawPlayerList()
             }
             ImGui::SameLine();
         }
-        const int ms = std::max(pingMs, 0);
+        if (pingMs == 0)
+        {
+            ImGui::TextColored({0.5f, 0.54f, 0.6f, 1.0f}, "-- ms");
+            return;
+        }
+        const int ms = pingMs;
         const ImVec4 colour = ms < 80    ? ImVec4(0.55f, 0.75f, 0.58f, 1.0f)
                               : ms < 180 ? ImVec4(0.82f, 0.76f, 0.50f, 1.0f)
                                          : ImVec4(0.85f, 0.50f, 0.45f, 1.0f);
         ImGui::TextColored(colour, "%d ms", ms);
     };
 
+    // The host on top, then this machine, then everybody else
     const bool hosting = m_sessionMode == SessionMode::Host;
-    row(PlayerName().c_str(), m_player.State().health, m_player.State().alive,
-        hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false, hosting);
-    for (const RemotePlayerView& other : others)
+    const auto mine = [&] { row(PlayerName().c_str(), m_player.State().health, m_player.State().alive, hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false, hosting); };
+    const auto theirs = [&](const RemotePlayerView& other)
     {
         const bool watched = m_spectating >= 0 && static_cast<int>(other.id) == m_spectating;
-        // The host, seen from a client
         const int ping = !hosting && other.id == 0 ? static_cast<int>(m_client.PingMs()) : static_cast<int>(other.pingMs);
         row(other.name.c_str(), other.health, other.alive, ping, false, watched, other.id == 0);
+    };
+    for (const RemotePlayerView& other : others)
+    {
+        if (other.id == 0)
+        {
+            theirs(other);
+        }
+    }
+    mine();
+    for (const RemotePlayerView& other : others)
+    {
+        if (other.id != 0)
+        {
+            theirs(other);
+        }
     }
 
     ImGui::End();

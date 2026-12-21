@@ -1726,7 +1726,7 @@ int PredationGame::DropIntoWorld(ItemId item, int count, int rounds, int reserve
     // Everyone else has to see it land, and it has to be there to pick up
     if (m_sessionMode == SessionMode::Host && index >= 0)
     {
-        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(item),
+        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), static_cast<uint16_t>(item),
                                             static_cast<uint8_t>(count), LoadToWire(rounds),
                                             LoadToWire(reserve), origin, velocity));
     }
@@ -3769,9 +3769,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
             {
                 m_wetLens = m_underwater > 0.5f ? 1.0f : std::max(m_wetLens - deltaSeconds / 5.0f, 0.0f);
                 float rain = 0.0f;
-                if (m_screen == Screen::Playing && m_facility.Built() && m_facility.Contains(m_renderEye))
+                if (const SiteMap* ground = m_screen == Screen::Playing ? GroundHere(m_renderEye) : nullptr)
                 {
-                    const SiteMap::Look& look = m_facility.GetLook();
+                    const SiteMap::Look& look = ground->GetLook();
                     rain = Weather::KindOf(look.weather) == Weather::Kind::Rain && !cabin ? std::clamp(look.weatherAmount, 0.0f, 1.0f) * std::clamp(m_eyeOutdoors, 0.0f, 1.0f) : 0.0f;
                 }
                 post.wetLens = m_viewUnder > 0.5f || CinematicFilmed() ? 0.0f : std::max(m_wetLens, rain * 0.2f);

@@ -176,13 +176,14 @@ bool PredationGame::ObjectiveTargetFrom(const glm::vec3& here, glm::vec3& at, st
         {
             *label = building.outside.label;
         }
+        // Inside it, the thing itself
         if (BuildingOf(here) == b)
         {
             if (label != nullptr)
             {
                 *label = "IN " + building.outside.label;
             }
-            return false;
+            return true;
         }
         // Its nearest way in
         float best = 1.0e9f;

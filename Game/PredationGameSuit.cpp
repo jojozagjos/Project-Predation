@@ -227,7 +227,29 @@ void PredationGame::ApplySuitsEvent(const WorldEventMessage& event)
 SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
 {
     SuitConditions out;
-    // Aboard the ship, at an outpost, anywhere else but a site
+    const auto weathered = [&](const SiteMap::Look& look)
+    {
+        const float storm = std::clamp(look.weatherAmount, 0.0f, 1.0f);
+        out.cold = glm::smoothstep(-15.0f, -90.0f, look.temperature) * 0.75f;
+        if (Weather::KindOf(look.weather) == Weather::Kind::Snow && look.temperature < 5.0f)
+        {
+            out.cold += glm::smoothstep(0.5f, 1.0f, storm) * 0.5f;
+        }
+        out.heat = glm::smoothstep(45.0f, 120.0f, look.temperature) * 0.75f;
+    };
+    // Out in the open at an outpost: its weather, but always its air
+    if (m_outpostGround.Built() && m_outpostGround.Contains(at) && !(m_facility.Built() && m_facility.Contains(at)))
+    {
+        out.sheltered = UnderOutpostRoof(at + glm::vec3(0.0f, 1.1f, 0.0f), 0.0f);
+        if (!out.sheltered)
+        {
+            weathered(m_outpostGround.GetLook());
+            out.cold = std::clamp(out.cold, 0.0f, 1.0f);
+            out.heat = std::clamp(out.heat, 0.0f, 1.0f);
+        }
+        return out;
+    }
+    // Aboard the ship, anywhere else but a site
     if (!m_facility.Built() || !m_facility.Contains(at))
     {
         out.sheltered = true;
@@ -242,16 +264,9 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
     out.sheltered = indoors && !underWater && !m_facility.InRuin(at) && !m_facility.InShed(chest);
     out.breathable = look.air == "breathable" && !underWater;
     out.toxic = look.air == "toxic" && !underWater;
-    const Weather::Kind falling = Weather::KindOf(look.weather);
-    const float storm = std::clamp(look.weatherAmount, 0.0f, 1.0f);
     if (!indoors)
     {
-        out.cold = glm::smoothstep(-15.0f, -90.0f, look.temperature) * 0.75f;
-        if (falling == Weather::Kind::Snow && look.temperature < 5.0f)
-        {
-            out.cold += glm::smoothstep(0.5f, 1.0f, storm) * 0.5f;
-        }
-        out.heat = glm::smoothstep(45.0f, 120.0f, look.temperature) * 0.75f;
+        weathered(look);
     }
     if (look.liquid == SiteMap::Look::Liquid::Lava && m_facility.Terrain().HasWater())
     {

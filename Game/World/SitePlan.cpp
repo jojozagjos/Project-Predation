@@ -1347,6 +1347,17 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         Random way(Mix(seed, 0x3A71u));
         const float pick = way.Unit();
         plan.wayIn = pick < 0.3f ? WayIn::LitEntrance : pick < 0.55f ? WayIn::Signposts : pick < 0.8f ? WayIn::Path : WayIn::Beacon;
+        // Well clear of a lamp's post, which stands back from under its head (SiteMap)
+        const auto offLamps = [&](const glm::vec2& at)
+        {
+            return std::none_of(plan.lamps.begin(), plan.lamps.end(),
+                                [&](const SitePlan::Lamp& lamp)
+                                {
+                                    const glm::vec2 back = -flat(lamp.direction);
+                                    const glm::vec2 foot = flat(lamp.position) + (glm::length(back) > 0.05f ? glm::normalize(back) * 0.9f : glm::vec2(0.0f));
+                                    return glm::distance(flat(lamp.position), at) < 1.6f || (lamp.kind == LampKind::Pole && glm::distance(foot, at) < 2.0f);
+                                });
+        };
         for (size_t b = 0; b < plan.buildings.size(); ++b)
         {
             FacilityLayout& building = plan.buildings[b];
@@ -1361,8 +1372,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                 for (const float side : {3.2f, -3.2f, 4.6f, -4.6f})
                 {
                     const glm::vec2 at = door + glm::vec2(-out.y, out.x) * side;
-                    const bool clear = std::none_of(plan.lamps.begin(), plan.lamps.end(), [&](const SitePlan::Lamp& lamp) { return glm::distance(flat(lamp.position), at) < 1.2f; });
-                    if (clear && !plan.InBuilding(at, 1.2f) && !plan.pad.Covers(at - flat(plan.landing), 1.5f))
+                    if (offLamps(at) && !plan.InBuilding(at, 1.2f) && !plan.pad.Covers(at - flat(plan.landing), 1.5f))
                     {
                         plan.signposts.push_back({glm::vec3(at.x, O.y, at.y), std::atan2(-out.x, -out.y), building.outside.label});
                         break;
@@ -1377,10 +1387,14 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             if (plan.wayIn == WayIn::Signposts)
             {
                 // One, beside the way just off the pad's edge, saying where it goes
-                const glm::vec2 at = from + dir * (padReach + 4.0f) + across * 2.8f;
-                if (length > padReach + 14.0f && !plan.InBuilding(at, 2.0f))
+                for (const glm::vec2 place : {glm::vec2(4.0f, 2.8f), glm::vec2(4.0f, -2.8f), glm::vec2(7.0f, 2.8f), glm::vec2(7.0f, -2.8f)})
                 {
-                    plan.signposts.push_back({glm::vec3(at.x, O.y, at.y), std::atan2(dir.x, dir.y), building.outside.label});
+                    const glm::vec2 at = from + dir * (padReach + place.x) + across * place.y;
+                    if (length > padReach + 14.0f && !plan.InBuilding(at, 2.0f) && offLamps(at))
+                    {
+                        plan.signposts.push_back({glm::vec3(at.x, O.y, at.y), std::atan2(dir.x, dir.y), building.outside.label});
+                        break;
+                    }
                 }
             }
             else if (plan.wayIn == WayIn::Path)
@@ -1417,7 +1431,17 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             {
                 const FacilityLayout::Exit& exit = building.exits.front();
                 const glm::vec2 out = Outward(exit.side);
-                const glm::vec2 at = flat(ExitPoint(building, exit, 3.5f)) + glm::vec2(-out.y, out.x) * 3.0f;
+                // To the side of the door the name board is not
+                glm::vec2 at = flat(ExitPoint(building, exit, 3.5f)) + glm::vec2(-out.y, out.x) * 3.0f;
+                for (const float side : {3.0f, -3.0f, 5.5f, -5.5f})
+                {
+                    at = flat(ExitPoint(building, exit, 3.5f)) + glm::vec2(-out.y, out.x) * side;
+                    if (std::none_of(plan.signposts.begin(), plan.signposts.end(), [&](const SitePlan::Signpost& sign) { return glm::distance(flat(sign.foot), at) < 2.5f; }) &&
+                        !plan.InBuilding(at, 1.0f))
+                    {
+                        break;
+                    }
+                }
                 SitePlan::Lamp lamp;
                 lamp.kind = LampKind::Mast;
                 lamp.position = glm::vec3(at.x, O.y + 8.0f, at.y);
@@ -1807,15 +1831,16 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                     return false;
                 }
             }
-            // Nor on a lamp's post
+            // Nor on a lamp's post or a name board
             for (const SitePlan::Lamp& lamp : plan.lamps)
             {
-                if (lamp.kind == LampKind::Pole && glm::distance(at, glm::vec2(lamp.position.x, lamp.position.z)) < radius + 1.0f)
+                if ((lamp.kind == LampKind::Pole || lamp.kind == LampKind::Mast) && glm::distance(at, glm::vec2(lamp.position.x, lamp.position.z)) < radius + 1.0f)
                 {
                     return false;
                 }
             }
-            return true;
+            return std::none_of(plan.signposts.begin(), plan.signposts.end(),
+                                [&](const SitePlan::Signpost& sign) { return glm::distance(at, glm::vec2(sign.foot.x, sign.foot.z)) < radius + 1.5f; });
         };
         const int staged = around.Int(1, 2);
         for (int i = 0; i <= staged; ++i)

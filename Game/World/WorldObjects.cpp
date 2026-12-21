@@ -183,7 +183,7 @@ int WorldObjects::AddDoor(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physi
             }
         }
         // A little over the size of its panel
-        const bool fits = model == "locker_door" || model == "door_shutter";
+        const bool fits = model == "locker_door" || model == "door_shutter" || model == "stall_door" || model == "shower_door";
         const float across = fits ? 1.0f : (panelSize.x + 0.02f) / 1.2f;
         const float up = fits ? 1.0f : (panelSize.y + 0.01f) / std::max(hi.y, 0.1f);
         const glm::mat4 fit = glm::scale(glm::translate(glm::mat4(1.0f), {0.0f, -panelSize.y * 0.5f, 0.0f}), {across, up, 1.0f});
@@ -362,9 +362,11 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
         else
         {
             using Style = PlacedDoor::Style;
-            const glm::vec3 size{door.width, door.height, door.rollUp ? 0.06f : door.slides ? 0.1f : door.style == Style::Heavy ? 0.13f : 0.09f};
+            const bool fitted = door.style == Style::Stall || door.style == Style::Shower;
+            const glm::vec3 size{door.width, door.height, door.rollUp ? 0.06f : door.slides ? 0.1f : door.style == Style::Heavy ? 0.13f : fitted ? 0.026f : 0.09f};
             const char* model = door.rollUp ? "door_shutter" : door.slides ? "door_pressure" : door.style == Style::Security ? "door_security" : door.style == Style::Heavy ? "door_heavy"
-                              : door.style == Style::Exit ? "door_exit" : door.style == Style::Airlock ? "door_airlock" : "door_room";
+                              : door.style == Style::Exit ? "door_exit" : door.style == Style::Airlock ? "door_airlock" : door.style == Style::Stall ? "stall_door"
+                              : door.style == Style::Shower ? "shower_door" : "door_room";
             // Named by its kind and its size
             const std::string name = std::string("facility_") + model + "_" + std::to_string(static_cast<int>(std::lround(size.x * 100.0f))) + "x" +
                                      std::to_string(static_cast<int>(std::lround(size.y * 100.0f)));

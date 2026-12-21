@@ -449,7 +449,7 @@ void PredationGame::DrawLoadoutPanel()
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImGuiIO& io = ImGui::GetIO();
     const float dt = std::min(io.DeltaTime, 0.05f);
-    const float s = std::clamp(std::min(viewport->Size.y / 720.0f, viewport->Size.x / 1180.0f), 0.85f, 2.0f);
+    const float s = std::clamp(std::min(viewport->Size.y / 940.0f, viewport->Size.x / 1560.0f), 0.8f, 1.5f);
     constexpr int kColumns = 4;
     const float kCardW = 148.0f * s;
     const float kCardH = 140.0f * s;
@@ -569,7 +569,7 @@ void PredationGame::DrawLoadoutPanel()
         if (over && m_loadoutShown != index)
         {
             m_loadoutShown = index;
-            PlayNamed("UI/hover", m_renderEye, 0.25f, 1.0f, false);
+            PlayUiTick("UI/hover", 0.25f, 1.0f);
         }
         const ItemKindLook kind = KindLookOf(pick.item);
         const ImVec2 lessMin{min.x + 8.0f * s, max.y - 31.0f * s};
@@ -698,7 +698,7 @@ void PredationGame::DrawLoadoutPanel()
         row("WEIGHT", weight, kInk);
         if (item->maxStack > 1)
         {
-            row("TO A SLOT", std::to_string(item->maxStack), kInk);
+            row("STACK SIZE", std::to_string(item->maxStack), kInk);
         }
     }
 

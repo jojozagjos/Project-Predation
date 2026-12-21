@@ -188,27 +188,10 @@ SuitFit SuitChoice::VisorFit(int visor)
     return kFits[Kept(visor, kVisors)];
 }
 
-SuitFit SuitChoice::PaintFit() const
-{
-    // Pale cloth throws the heat back and shows up
-    const auto pale = [](const std::array<Paint, kPaints>& paints)
-    {
-        const auto light = [](const Paint& paint) { return glm::dot(paint.Shown(), glm::vec3(0.3f, 0.59f, 0.11f)); };
-        return light(paints[Cloth]) * 0.65f + light(paints[Plates]) * 0.27f + light(paints[Trim]) * 0.08f;
-    };
-    static const float kIssued = pale(SuitChoice{}.paints);
-    const float off = pale(paints) - kIssued; // About a third either way
-    SuitFit fit;
-    fit[SuitFit::Seen] = 1.0f + off * 0.6f;
-    fit[SuitFit::SeenMoving] = fit[SuitFit::Seen];
-    fit[SuitFit::Heat] = 1.0f - off * 0.5f;
-    fit[SuitFit::Cold] = 1.0f + off * 0.35f;
-    return fit;
-}
-
 SuitFit SuitChoice::Fit() const
 {
-    SuitFit fit = PaintFit();
+    // Its paint and pattern are looks only
+    SuitFit fit;
     for (int part = 0; part < kParts; ++part)
     {
         fit *= PartFit(part, parts[static_cast<size_t>(part)]);

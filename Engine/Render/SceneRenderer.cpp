@@ -28,7 +28,7 @@ constexpr uint16_t kSunNearShadowSize = 2048;
 constexpr uint16_t kSunFarShadowSize = 2048;
 constexpr float kSunFarDistance = 360.0f;
 constexpr float kSunFarDepthRange = 1500.0f;
-constexpr float kSunFarSmallest = 1.5f;
+constexpr float kSunFarSmallest = 0.75f;
 constexpr float kSunNearDistance = 12.0f;
 // The torch's
 constexpr uint16_t kSpotShadowSize = 1024;
@@ -652,7 +652,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     if (LampShadowsEnabled())
     {
         PRED_PROFILE_SCOPE("Render: lamp shadows");
-        m_lampShadows.Update(environment.sceneLights, focus, m_clusterForward, Renderer::kViewLampShadowFirst, scene, meshes);
+        m_lampShadows.Update(environment.sceneLights, focus, Renderer::kViewLampShadowFirst, scene, meshes);
     }
 
     m_stats.shadowsByName.clear();

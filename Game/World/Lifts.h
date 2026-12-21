@@ -76,8 +76,9 @@ class Lifts
 public:
     // A button's payload (InteractionKind::Lift)
     static constexpr int kOpenButton = 15;
-    static int Payload(size_t lift, int stop) { return static_cast<int>(lift) * 16 + stop; }
-    static size_t LiftOf(int payload) { return static_cast<size_t>(payload / 16); }
+    // The car's buttons and the landings' call buttons are told apart, for the host to find the one pressed
+    static int Payload(size_t lift, int stop, bool call = false) { return static_cast<int>(lift) * 32 + (call ? 16 : 0) + stop; }
+    static size_t LiftOf(int payload) { return static_cast<size_t>(payload / 32); }
     static int StopOf(int payload) { return payload % 16; }
 
     void Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions);

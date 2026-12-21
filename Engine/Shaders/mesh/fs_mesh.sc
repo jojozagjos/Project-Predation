@@ -927,6 +927,36 @@ void main()
 		roughness = mix(roughness, 0.75, snow);
 		metallic = mix(metallic, 0.0, snow);
 	}
+	// Glass out in the weather (not the panes indoors): beads and runs of rain on it, frost in the cold
+	if (u_materialParams.w < -0.5 && (u_surfaceWeather.x > 0.001 || u_surfaceWeather.y > 0.001))
+	{
+		float outside = step(0.001, u_baseColor.w);
+		vec3 n = abs(normalize(v_normal));
+		vec2 pane = n.y > 0.7 ? v_worldPos.xz : (n.x > n.z ? v_worldPos.zy : v_worldPos.xy);
+		float rain = u_surfaceWeather.x * outside;
+		// Beads, more of them the wetter it is
+		vec2 cell = pane * 13.0;
+		vec2 id = floor(cell);
+		float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
+		vec2 off = (vec2(h, fract(h * 7.13)) - 0.5) * 0.5;
+		float size = 0.12 + 0.2 * fract(h * 3.71);
+		float bead = (1.0 - smoothstep(size * 0.6, size, length(fract(cell) - 0.5 - off))) * step(1.0 - rain * 0.85, fract(h * 13.1));
+		// Runs down it, each line its own pace
+		float lane = floor(pane.x * 9.0);
+		float hl = fract(sin(lane * 91.7) * 43758.5453);
+		float along = fract(hl * 5.0 - pane.y * 0.8 - u_groundParams.y * (0.15 + 0.35 * hl));
+		float across = abs(fract(pane.x * 9.0) - 0.5);
+		float run = (1.0 - smoothstep(0.05, 0.1, across)) * smoothstep(0.8, 0.98, along) * step(0.6, hl) * smoothstep(0.4, 0.8, rain);
+		float drop = max(bead, run);
+		glassAlpha = mix(glassAlpha, max(glassAlpha, 0.6), drop);
+		albedo = mix(albedo, vec3_splat(0.9), drop * 0.7);
+		roughness = mix(roughness, 0.05, drop);
+		// Frost, thickest where the pane's patches catch it
+		float frost = u_surfaceWeather.y * outside * smoothstep(0.25, 0.75, SurfaceClouds(pane * 3.0) + u_surfaceWeather.y * 0.35);
+		glassAlpha = mix(glassAlpha, 0.7, frost);
+		albedo = mix(albedo, vec3(0.86, 0.9, 0.94), frost);
+		roughness = mix(roughness, 0.7, frost);
+	}
 	if (u_organic.x > 0.5)
 	{
 		albedo = mix(albedo, vec3(0.42, 0.36, 0.33) * (0.35 + 0.65 * dot(albedo, vec3_splat(0.8))), v_organic.y);

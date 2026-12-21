@@ -1174,3 +1174,36 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1115 | (Your note) Ship terminal | It shows how many contracts there are. The record is now a plain job history. Discounts and commendations are gone. |
 | 1116 | (Your note) Ship entry shot | Removed. |
 | 1117 | (Your note) Colours | A colour wheel for the ship, and for the shuttle. |
+| 1118 | (Your note) Joining sounded like a nuke | A sound voice could be used after it was freed, and the shaking from tremors never died down. Both fixed. |
+| 1119 | (Your note) Camera always shaking | The shake from the shuttle door landing now fades out. |
+| 1120 | (Your note) Ticking in the audio | Footsteps no longer pile up into a tick when many play at once. |
+| 1121 | (Your note) Hover sound spam | Scrolling fast in terminals no longer plays the hover sound over and over. |
+| 1122 | (Your note) Loading Ready flicker | Loading goes to Ready once, not back and forth. |
+| 1123 | (Your note) Crashes in multiplayer | The sound engine crash is fixed (1118). Crashes on rejoining still need a two-player test. |
+| 1124 | (Your note) Dropped items unseen | Items another player drops can be seen and picked up. |
+| 1125 | (Your note) Lift buttons | Lift buttons work in multiplayer and can't be pressed through walls. |
+| 1126 | (Your note) Hitboxes | You can only use a thing where your mouse is on it, like the drill's lever. |
+| 1127 | (Your note) Stairs | No more z-fighting on the first ship's stairs. A light that kept coming and going on the stairs is steady. |
+| 1128 | (Your note) Navigation | The last person to use the table controls it. Bigger site text, better hover panel and type icons. Flight time depends on distance. |
+| 1129 | (Your note) Terminals seen by others | If someone is at a terminal, others see what they see. |
+| 1130 | (Your note) Player list | The host is at the top. |
+| 1131 | (Your note) Mission complete screen | The letters no longer wiggle. |
+| 1132 | (Your note) Loadout | Smaller screen. Shows stack size. Items screens are green. |
+| 1133 | (Your note) Suit screen | All items visible, default colours like the ship, and every buff and drawback shown in the shop. |
+| 1134 | (Your note) Suit colour | Paint and pattern are looks only. They no longer change warmth or how far you are seen. |
+| 1135 | (Your note) Suit camera | No longer goes into walls on any ship. |
+| 1136 | (Your note) Long Watch | Shorter nose. |
+| 1137 | (Your note) Shuttle | Leave-site control is clearer. Buttons sit higher, inside and out. No gap under the door. |
+| 1138 | (Your note) Objective tracker | Beacon mission points to the next part, then to the high point. Inside a building it points at the thing itself. |
+| 1139 | (Your note) Signs and poles | Poles and lamps keep clear of signs. |
+| 1140 | (Your note) Stalls and showers | Toilet stall doors and shower doors open and shut. |
+| 1141 | (Your note) Cold and rain at outposts | You can get cold and rained on at outposts. |
+| 1142 | (Your note) Refits and modules | Each page says what it adds, what it needs and what level it works at. |
+| 1143 | (Your note) Props on windows | Nothing stands, hangs or is fitted in front of a window. |
+| 1144 | (Your note) Repeats | Couches, cushions, beds and seats vary. Notes don't repeat in a building. Outposts have their own notes. |
+| 1145 | (Your note) Windsock | Crisp bands and a smoother sock. |
+| 1146 | (Your note) Open and shut | Breaker boxes, cabinets and lids can be opened and shut again after the job is done. |
+| 1147 | (Your note) Power off | Screens and lights on things go dark when a building has no power. |
+| 1148 | (Your note) Pipes | Facility pipes have the pipe metal surface. |
+| 1149 | (Your note) Briefing | One wide screen instead of two, sized to each ship. |
+| 1150 | (Your note) Windows in weather | Rain beads and runs on windows, and they frost over in the cold, at sites and on the shuttle. |

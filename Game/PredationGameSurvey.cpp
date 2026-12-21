@@ -65,7 +65,7 @@ void PredationGame::PutInCrate(ItemId item, size_t slot)
     LieInCrate(index, slot);
     if (m_sessionMode == SessionMode::Host)
     {
-        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), at, glm::vec3(0.0f)));
+        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), at, glm::vec3(0.0f)));
     }
     PRED_LOG_INFO(Gameplay, "In the shuttle's crate: {} at {:.1f} {:.1f} {:.1f}", m_items.Get(item)->key, at.x, at.y, at.z);
 }

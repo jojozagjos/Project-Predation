@@ -353,6 +353,7 @@ struct Facts
     std::string label;
     std::vector<int> rooms; // any with a number on its door
     bool lift = false;
+    bool outpost = false; // a working outpost's, not a job site's
     int water;
     int fuel;
 
@@ -363,6 +364,7 @@ struct Facts
             rooms.push_back(static_cast<int>(r));
         }
         lift = std::any_of(layout.stairwells.begin(), layout.stairwells.end(), [](const FacilityLayout::Stairwell& well) { return well.way == FacilityLayout::Stairwell::Way::Lift; });
+        outpost = !layout.outside.standalone;
         Draws draw{layout.seed ^ 0xFAC7u};
         water = draw.Between(41, 88);
         fuel = draw.Between(18, 76);
@@ -408,6 +410,16 @@ Strings Entries(const Facts& facts, Draws& draw)
     all.push_back("water " + std::to_string(facts.water) + "%");
     all.push_back("air filters changed");
     all.push_back("radio check, clear");
+    if (facts.outpost)
+    {
+        all.push_back("ship in, pad " + std::to_string(draw.Between(1, 4)));
+        all.push_back("ship out, pad " + std::to_string(draw.Between(1, 4)));
+        all.push_back("fuel bowser filled");
+        all.push_back("yard lights checked");
+        all.push_back("crew signed in, 3");
+        all.push_back("gate shut for the night");
+        all.push_back("windsock torn, wired up");
+    }
     const auto add = [&](std::initializer_list<Purpose> purposes, std::initializer_list<const char*> lines)
     {
         if (facts.Has(purposes))
@@ -732,10 +744,22 @@ void Extinguishers(Press& p, const Facts& facts, Draws& draw)
     }
 }
 
-void Note(Press& p, const Facts& facts, Draws& draw)
+void Note(Press& p, const Facts& facts, int which)
 {
-    std::vector<Strings> all{{"lamp out", facts.Any(draw)}, {"KEEP THIS", "DOOR SHUT"}, {"filters", "due friday"}, {"key is in", facts.Any(draw)}, {"meeting 14:00", facts.Where(draw, {Purpose::Mess, Purpose::Office, Purpose::Lobby})},
-                             {"who took", "my pen?"}, {"fuel " + std::to_string(facts.fuel) + "%", "ask again"}, {"bins out", "thursday"}, {"ring stores", "before 10"}, {"moved to", facts.Any(draw)}, {"DO NOT", "TURN OFF"}};
+    // The building's notes all drawn from one list, shuffled the same for each, so no two say the same
+    Draws building{facts.layout.seed ^ 0x5E7Eu};
+    std::vector<Strings> all;
+    if (facts.outpost)
+    {
+        all = {{"pad 2", "closed"}, {"fuel bowser", "06:00"}, {"sign the", "keys out"}, {"boots off", "past here"}, {"radio ch 4", "not ch 6"}, {"yard shut", "sundays"},
+               {"parts in", facts.Any(building)}, {"crew in", "at 18:00"}, {"DO NOT", "TURN OFF"}, {"ship due", "thursday"}, {"stores", "closed 12-1"}, {"spare keys", facts.Any(building)}};
+    }
+    else
+    {
+        all = {{"lamp out", facts.Any(building)}, {"KEEP THIS", "DOOR SHUT"}, {"filters", "due friday"}, {"key is in", facts.Any(building)},
+               {"meeting 14:00", facts.Where(building, {Purpose::Mess, Purpose::Office, Purpose::Lobby})}, {"who took", "my pen?"},
+               {"fuel " + std::to_string(facts.fuel) + "%", "ask again"}, {"bins out", "thursday"}, {"ring stores", "before 10"}, {"moved to", facts.Any(building)}, {"DO NOT", "TURN OFF"}};
+    }
     if (facts.Has({Purpose::Kitchen, Purpose::Mess}))
     {
         all.push_back({"wash your", "own mug"});
@@ -747,13 +771,14 @@ void Note(Press& p, const Facts& facts, Draws& draw)
     }
     if (facts.Has({Purpose::Washroom}))
     {
-        all.push_back({"shower cold", facts.Where(draw, {Purpose::Washroom})});
+        all.push_back({"shower cold", facts.Where(building, {Purpose::Washroom})});
     }
     if (facts.lift)
     {
         all.push_back({"lift slow", "use stairs"});
     }
-    const Strings& lines = draw.From(all);
+    building.Shuffle(all);
+    const Strings& lines = all[static_cast<size_t>(which) % all.size()];
     for (size_t i = 0; i < lines.size(); ++i)
     {
         const float size = std::min(25.0f, 128.0f / std::max(Press::Wide(Hand, 1.0f, lines[i]), 0.01f));
@@ -1537,7 +1562,7 @@ SitePrints::Cell SitePrints::Pick(const Source& source, uint32_t seed, int board
     switch (source.group)
     {
     case Group::Page: return {source.group, of(pages)};
-    case Group::Note: return {source.group, of(12)};
+    case Group::Note: return {source.group, of(10)};
     case Group::Screen: return {source.group, of(8)};
     case Group::Whiteboard: return {source.group, of(3)};
     case Group::Wallscreen: return {source.group, 0};
@@ -1651,7 +1676,7 @@ ImageData SitePrints::Draw() const
             default: Extinguishers(press, facts, draw); break;
             }
             break;
-        case Group::Note: Note(press, facts, draw); break;
+        case Group::Note: Note(press, facts, which); break;
         case Group::Screen: Screen(press, facts, which, draw); break;
         case Group::Whiteboard: Whiteboard(press, facts, which, draw); break;
         case Group::Wallscreen: Overview(press, facts, draw); break;

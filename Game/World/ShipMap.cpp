@@ -886,7 +886,7 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         // The boarding door's opening lined, the skin to the wall
         const float doorFrom = KestrelStation::kAirlockFrom - 0.02f;
         const float doorTo = KestrelStation::kAirlockTo + 0.02f;
-        HullBox(model, name("door_sill"), {skinX, kStairSlotTop, doorFrom}, {-outer, -0.02f, doorTo}, dark, 0.6f, 0.6f);
+        HullBox(model, name("door_sill"), {skinX - 0.012f, kStairSlotTop, doorFrom}, {-outer, -0.02f, doorTo}, dark, 0.6f, 0.6f);
         HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotTop, kStairSlotFrom + 0.005f}, {-kHalf + 0.1f, kStairSlotTop + 0.03f, doorFrom},
                 dark, 0.8f, 0.3f);
         HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotTop, doorTo}, {-kHalf + 0.1f, kStairSlotTop + 0.03f, kStairSlotTo - 0.005f},
@@ -899,8 +899,8 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
                 dark, 0.8f, 0.3f);
         HullBox(model, name("slot_back"), {-kHalf + 0.1f, kStairSlotLow - 0.04f, kStairSlotFrom - 0.04f}, {-kHalf + 0.14f, kStairSlotTop + 0.03f, kStairSlotTo + 0.04f},
                 {0.05f, 0.05f, 0.055f}, 0.9f, 0.0f);
-        HullBox(model, name("door_lining"), {skinX, -0.02f, doorFrom}, {-outer, kDoorTop + 0.1f, doorFrom + 0.06f}, dark, 0.6f, 0.6f);
-        HullBox(model, name("door_lining"), {skinX, -0.02f, doorTo - 0.06f}, {-outer, kDoorTop + 0.1f, doorTo}, dark, 0.6f, 0.6f);
+        HullBox(model, name("door_lining"), {skinX - 0.012f, -0.02f, doorFrom}, {-outer, kDoorTop + 0.1f, doorFrom + 0.06f}, dark, 0.6f, 0.6f);
+        HullBox(model, name("door_lining"), {skinX - 0.012f, -0.02f, doorTo - 0.06f}, {-outer, kDoorTop + 0.1f, doorTo}, dark, 0.6f, 0.6f);
         // Each piece a little inside the next
         HullBox(model, name("door_lining"), {skinX + 0.01f, kDoorTop, doorFrom + 0.06f}, {-outer - 0.01f, kDoorTop + 0.09f, doorTo - 0.06f}, dark, 0.6f, 0.6f);
         HullBox(model, name("door_frame"), {skinX - 0.06f, kStairSlotTop + 0.015f, doorFrom - 0.12f}, {skinX + 0.02f, kDoorTop + 0.22f, doorFrom}, accent, 0.6f);
@@ -2764,8 +2764,15 @@ CinePose ShipMap::OpsTerminal() const
 
 CinePose ShipMap::BriefingScreen(int index, float& width) const
 {
-    width = kScreenWidth;
-    return Fitting(index == 0 ? "briefing_screen_0" : "briefing_screen_1");
+    // The two halves of one screen, as wide as the ship's two places for it allow
+    const CinePose first = Fitting("briefing_screen_0");
+    const CinePose second = Fitting("briefing_screen_1");
+    const float apart = glm::distance(first.position, second.position);
+    width = std::min(kScreenWidth + 0.2f, (apart + kScreenWidth) * 0.5f);
+    const glm::vec3 side = apart > 0.01f ? (second.position - first.position) / apart : first.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+    CinePose pose = first;
+    pose.position = (first.position + second.position) * 0.5f + side * (index == 0 ? -0.5f : 0.5f) * width;
+    return pose;
 }
 
 void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye, bool title)

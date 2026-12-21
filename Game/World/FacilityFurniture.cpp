@@ -415,6 +415,13 @@ void Goods(Maker& m, const glm::vec3& at, Draws& draw)
 }
 
 // A fitting drawn
+// A bed's sheets and blankets, one of a few washed-out shades
+glm::vec3 Linen(Draws& draw)
+{
+    static constexpr std::array<glm::vec3, 4> kLinen{glm::vec3(1.0f), {0.85f, 0.9f, 1.0f}, {1.0f, 0.92f, 0.82f}, {0.88f, 0.95f, 0.86f}};
+    return kLinen[static_cast<size_t>(draw.Of(4))];
+}
+
 void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<glm::vec3, glm::vec3>* solid, bool* felt)
 {
     const glm::vec3 size = FacilityLayout::FittingSize(kind);
@@ -442,7 +449,18 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
         }
         else if (!round.afloat && std::min(-round.side.x, round.side.y) > 1.0f && draw.Chance(0.45f))
         {
-            m.Model("sofa", {0.0f, 0.0f, back - 0.46f});
+            // Its cloth and its pillows its own
+            static constexpr std::array<glm::vec3, 5> kCloth{glm::vec3(1.0f), {1.0f, 0.85f, 0.65f}, {0.9f, 1.0f, 0.75f}, {1.0f, 0.75f, 0.55f}, {0.62f, 0.62f, 0.62f}};
+            static constexpr std::array<glm::vec3, 5> kPillow{glm::vec3(1.0f, 0.75f, 0.4f), {0.55f, 0.7f, 0.85f}, {0.8f, 0.45f, 0.4f}, {0.75f, 0.8f, 0.6f}, glm::vec3(1.0f)};
+            m.Loose("sofa", {0.0f, 0.0f, back - 0.46f}, 0.0f, kCloth[static_cast<size_t>(draw.Of(5))]);
+            const int pillows = draw.Of(3);
+            const float first = draw.Chance(0.5f) ? -1.0f : 1.0f;
+            for (int k = 0; k < pillows; ++k)
+            {
+                const float side = k == 0 ? first : -first;
+                m.Loose("sofa_pillow", {side * (0.5f + 0.06f * draw.Unit()), 0.6f, back - 0.46f + 0.04f}, -side * (0.21f + 0.15f * draw.Unit()),
+                        kPillow[static_cast<size_t>(draw.Of(5))]);
+            }
             *solid = {{-0.99f, 0.0f, back - 0.9f}, {0.99f, 0.82f, back - 0.02f}};
             *felt = true;
             m.Seat({-0.4f, 0.44f, back - 0.62f});
@@ -450,7 +468,8 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
         }
         else
         {
-            m.Model("seat");
+            static constexpr std::array<glm::vec3, 4> kSeats{glm::vec3(1.0f), {1.0f, 0.8f, 0.6f}, {0.85f, 1.0f, 0.8f}, {0.7f, 0.7f, 0.72f}};
+            m.Loose("seat", glm::vec3(0.0f), 0.0f, kSeats[static_cast<size_t>(draw.Of(4))]);
             for (int k = 0; k < 3 && !round.afloat; ++k)
             {
                 m.Seat({w * (static_cast<float>(k) - 1.0f) / 3.0f, 0.49f, -0.06f});
@@ -491,9 +510,9 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
     case Fitting::FumeHood: m.Model("fume_hood"); break;
     case Fitting::Bed:
         // Made, slept in or stripped
-        m.Model(draw.Chance(kept ? 0.72f : 0.2f) ? "bed_a" : draw.Chance(kept ? 0.2f : 0.75f) ? "bed_b" : "bed_c");
+        m.Loose(draw.Chance(kept ? 0.72f : 0.2f) ? "bed_a" : draw.Chance(kept ? 0.2f : 0.75f) ? "bed_b" : "bed_c", glm::vec3(0.0f), 0.0f, Linen(draw));
         break;
-    case Fitting::Bunk: m.Model(draw.Chance(kept ? 0.8f : 0.3f) ? "bunk_a" : "bunk_b"); break;
+    case Fitting::Bunk: m.Loose(draw.Chance(kept ? 0.8f : 0.3f) ? "bunk_a" : "bunk_b", glm::vec3(0.0f), 0.0f, Linen(draw)); break;
     case Fitting::Table:
         m.Model("table");
         if (!round.afloat)
@@ -915,8 +934,9 @@ std::vector<std::pair<glm::vec3, glm::vec3>> Solids(Fitting kind)
     }
 }
 
-void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
+void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out, std::vector<WorldObjects::PlacedDoor>& doors)
 {
+    const std::vector<FacilityMap::WindowSpan> windows = FacilityMap::WindowSpans(layout);
     for (size_t i = 0; i < layout.fittings.size(); ++i)
     {
         const FacilityLayout::Fitted& fitted = layout.fittings[i];
@@ -937,6 +957,27 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
         }
         maker.turn = glm::angleAxis(fitted.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
         maker.yaw = fitted.yaw;
+        // Not stood or hung in front of a window: what hangs, about the height of one, the rest as tall as it is with what is on it or over it
+        if (fitted.wall)
+        {
+            const bool hangs = size.y <= 0.15f;
+            const bool over = fitted.kind == Fitting::Basin || fitted.kind == Fitting::Workbench;
+            const bool topped = fitted.kind == Fitting::Desk || fitted.kind == Fitting::LabBench || fitted.kind == Fitting::Console || fitted.kind == Fitting::Counter;
+            const glm::vec3 lo{-size.x * 0.5f, hangs ? 0.9f : 0.0f, -size.y * 0.5f};
+            const glm::vec3 hi{size.x * 0.5f, hangs ? 2.2f : over ? 2.0f : size.z + (topped ? 0.55f : 0.0f), size.y * 0.5f};
+            glm::vec3 low{1.0e9f};
+            glm::vec3 high{-1.0e9f};
+            for (int corner = 0; corner < 8; ++corner)
+            {
+                const glm::vec3 p = maker.foot + maker.turn * glm::vec3((corner & 1) != 0 ? hi.x : lo.x, (corner & 2) != 0 ? hi.y : lo.y, (corner & 4) != 0 ? hi.z : lo.z);
+                low = glm::min(low, p);
+                high = glm::max(high, p);
+            }
+            if (FacilityMap::OverWindow(windows, low, high))
+            {
+                continue;
+            }
+        }
         Round round = RoundOf(layout, fitted);
         round.fitting = static_cast<int>(i);
         // In the water standing in a flooded building (FacilityLayout::flooded)
@@ -1011,8 +1052,45 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out)
                 }
             }
         }
+        // A cubicle or a shower: its sides and what is in it, its door hung on its front
+        if (fitted.kind == Fitting::Toilet || fitted.kind == Fitting::Shower)
+        {
+            const bool stall = fitted.kind == Fitting::Toilet;
+            // Each within its own width, so cubicles side by side meet and do not overlap
+            const float back = size.y * 0.5f;
+            const float half = size.x * 0.5f;
+            constexpr float kSide = 0.025f;
+            const float rear = stall ? back : back - 0.04f;
+            for (const float s : {-1.0f, 1.0f})
+            {
+                maker.Solid({s > 0.0f ? half - kSide : -half, 0.0f, -back}, {s > 0.0f ? half : -half + kSide, size.z, rear});
+            }
+            if (stall)
+            {
+                maker.Solid({-0.2f, 0.0f, back - 0.68f}, {0.2f, 0.45f, back - 0.18f});
+                maker.Solid({-0.2f, 0.0f, back - 0.18f}, {0.2f, 0.85f, back});
+                for (const float x0 : {-half + kSide, 0.36f})
+                {
+                    maker.Solid({x0, 0.0f, -back}, {x0 + (half - kSide - 0.36f), size.z, -back + 0.03f});
+                }
+            }
+            else
+            {
+                maker.Solid({-half, 0.0f, back - 0.04f}, {half, size.z, back});
+                maker.Solid({-half + kSide, 0.0f, -back}, {half - kSide, 0.06f, back - 0.04f});
+            }
+            WorldObjects::PlacedDoor door;
+            door.hinge = maker.foot + maker.turn * (stall ? glm::vec3(-0.355f, 0.18f, -back + 0.013f) : glm::vec3(-0.47f, 0.12f, -back + 0.03f));
+            door.closedYaw = fitted.yaw;
+            // Out of it
+            door.openYaw = fitted.yaw + 1.75f;
+            door.width = stall ? 0.71f : 0.94f;
+            door.height = stall ? 1.77f : 1.9f;
+            door.style = stall ? WorldObjects::PlacedDoor::Style::Stall : WorldObjects::PlacedDoor::Style::Shower;
+            doors.push_back(door);
+        }
         // Felt as what it is made of (Solids), but what hangs on a wall, thin
-        if (hasOwn)
+        else if (hasOwn)
         {
             maker.Solid(own.first, own.second);
         }

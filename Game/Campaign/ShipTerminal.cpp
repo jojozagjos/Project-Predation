@@ -1183,6 +1183,22 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         para(upgrade.blurb, kDim, 2);
         y += 6;
         field("FITTED", std::to_string(tier) + " OF " + std::to_string(most));
+        // What the slots' modules have to do with it
+        int added = 0;
+        for (const ArmouryRules::Module& module : m_armoury->Modules())
+        {
+            added += module.raises == upgrade.key ? std::min(campaign.Modules(module.key), module.most) : 0;
+        }
+        if (added > 0)
+        {
+            field("MODULES ADD", "+" + std::to_string(added), kGreen);
+        }
+        if (const ArmouryRules::Module* needed = m_armoury->Needed(upgrade.key))
+        {
+            const bool fitted = campaign.Modules(needed->key) > 0;
+            field("NEEDS", needed->name + " MODULE IN A SLOT", fitted ? kText : kRed);
+        }
+        field("WORKING AT", "LEVEL " + std::to_string(m_armoury->Level(campaign, upgrade.key)));
         if (tier >= most)
         {
             turning(shows, kX, y + 8, kX1, kBottom - 64);
@@ -1242,14 +1258,26 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  const ArmouryRules::SuitThing& thing = things[static_cast<size_t>(row)];
                  const bool have = owned(thing.key);
                  text(x, at, Fit(Up(SuitChoice::ThingName(thing.key)), kRowLetters), kText);
+                 // What it does most, in short
+                 const std::vector<SuitEffect> effects = EffectsOf(SuitChoice::ThingFit(thing.key));
+                 if (!effects.empty())
+                 {
+                     text(x, at + 21, Fit(Up(effects.front().Text()), kRowLetters - 9), effects.front().Good() ? kGreen : kRed);
+                 }
                  right(x1, at + 21, have ? "OWNED" : Money(thing.cost) + " CR", have ? kDim : kAmber);
              });
         details();
         const ArmouryRules::SuitThing& thing = things[static_cast<size_t>(view.selected)];
         heading(SuitChoice::ThingName(thing.key));
-        for (const SuitEffect& effect : EffectsOf(SuitChoice::ThingFit(thing.key)))
+        const std::vector<SuitEffect> effects = EffectsOf(SuitChoice::ThingFit(thing.key));
+        for (const SuitEffect& effect : effects)
         {
-            text(kX, y, effect.Text(), effect.Good() ? kGreen : kRed);
+            text(kX, y, Up(effect.Text()), effect.Good() ? kGreen : kRed);
+            y += kLine;
+        }
+        if (effects.empty())
+        {
+            text(kX, y, "LOOKS ONLY", kDim);
             y += kLine;
         }
         const int64_t cost = thing.cost;
@@ -1299,6 +1327,30 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         const ArmouryRules::Module& module = modules[static_cast<size_t>(view.selected)];
         heading(module.name);
         para(module.blurb, kText, 3);
+        // What it does for the refits: a step past them, or the way to them at all
+        const auto upgradeName = [&](const std::string& key)
+        {
+            for (const ArmouryRules::Upgrade& upgrade : m_armoury->Upgrades())
+            {
+                if (upgrade.key == key)
+                {
+                    return upgrade.name;
+                }
+            }
+            return key;
+        };
+        if (!module.raises.empty())
+        {
+            field("ADDS", "ONE LEVEL OF " + upgradeName(module.raises) + " PAST ITS REFITS", kGreen);
+        }
+        for (const ArmouryRules::Upgrade& upgrade : m_armoury->Upgrades())
+        {
+            if (m_armoury->Needed(upgrade.key) == &module)
+            {
+                field("OPENS", upgrade.name + " REFITS", kGreen);
+            }
+        }
+        field("TAKES", "ONE SLOT");
         turning("module:" + module.key, kX, y + 10, kX1, y + 250);
         y += 268;
         field("OWNED", std::to_string(CountOf(campaign.ownedModules, module.key)) + " OF " + std::to_string(module.most));

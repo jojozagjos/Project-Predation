@@ -31,7 +31,7 @@ public:
     bgfx::TextureHandle Texture() const { return m_texture; }
 
     // Chooses which lamps have shadows, from the lights in the scene with a shadow key
-    void Update(const std::vector<PunctualLight>& lights, const glm::vec3& focus, const glm::vec3& forward, bgfx::ViewId firstView,
+    void Update(const std::vector<PunctualLight>& lights, const glm::vec3& focus, bgfx::ViewId firstView,
                 const Scene& scene, const MeshLibrary& meshes);
 
     // The slot a lamp's shadow is in, or -1 while it has none ready

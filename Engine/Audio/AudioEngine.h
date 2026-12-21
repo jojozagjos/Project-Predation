@@ -121,6 +121,8 @@ public:
     void SetMasterGain(float gain);
     // Silence without forgetting the volume
     void SetMuted(bool muted);
+    // Turned down for a while, 0 to 1, under the volume
+    void SetHush(float level);
     // The world held still
     void SetWorldHeld(bool held);
     float MasterGain() const;
@@ -218,6 +220,7 @@ private:
     glm::vec3 m_listenerForward{0.0f, 0.0f, -1.0f};
     glm::vec3 m_listenerRight{1.0f, 0.0f, 0.0f};
     float m_masterGain = 1.0f;
+    float m_hush = 1.0f;
     // The master limiter's gain, one when nothing is being held down
     float m_limiterGain = 1.0f;
     bool m_muted = false;

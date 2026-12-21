@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 66;
+inline constexpr uint16_t kProtocolVersion = 67;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -302,7 +302,7 @@ struct DropMessage
 inline constexpr uint16_t kDefaultLoad = 511;
 
 // Builds the event that tells everybody a pickup has appeared on the floor
-WorldEventMessage PickupSpawnedEvent(uint8_t index, uint16_t item, uint8_t count, uint16_t rounds,
+WorldEventMessage PickupSpawnedEvent(uint16_t index, uint16_t item, uint8_t count, uint16_t rounds,
                                      uint16_t reserve, const glm::vec3& position,
                                      const glm::vec3& velocity);
 

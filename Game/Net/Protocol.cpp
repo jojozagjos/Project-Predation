@@ -391,8 +391,8 @@ void WriteSnapshot(BitWriter& writer, const SnapshotMessage& message)
             writer.WriteQuantised(player.mantlePhase, 0.0f, 1.0f, 6);
             WritePosition(writer, player.mantleEdge);
         }
-        // Ten bits, so anything past a second reads as a second
-        writer.WriteBits(std::min<uint16_t>(player.pingMs, kMaxPingMs) / kPingStepMs, kPingBits);
+        // Rounded up, so only a round trip not measured yet reads as nothing
+        writer.WriteBits((std::min<uint16_t>(player.pingMs, kMaxPingMs) + kPingStepMs - 1) / kPingStepMs, kPingBits);
         writer.WriteBool(player.riding);
         writer.WriteBool(player.heldBy != kNotHeld);
         if (player.heldBy != kNotHeld)
@@ -543,7 +543,8 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         break;
 
     case WorldEventKind::Terminal:
-        writer.WriteBits(message.index & 0x7u, 3);
+        writer.WriteBits(message.index & 0xFu, 4);
+        writer.WriteBits(message.other & 0xFu, 4);
         writer.WriteBits(std::min<uint32_t>(message.item, 4095u), 12);
         writer.WriteBits(std::min<uint32_t>(message.rounds, 4095u), 12);
         break;
@@ -803,7 +804,8 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::Terminal:
-        out.index = static_cast<uint16_t>(reader.ReadBits(3));
+        out.index = static_cast<uint16_t>(reader.ReadBits(4));
+        out.other = static_cast<uint8_t>(reader.ReadBits(4));
         out.item = static_cast<uint16_t>(reader.ReadBits(12));
         out.rounds = static_cast<uint16_t>(reader.ReadBits(12));
         break;
@@ -1647,7 +1649,7 @@ bool ReadPeerList(BitReader& reader, PeerListMessage& out)
     return !reader.Overran();
 }
 
-WorldEventMessage PickupSpawnedEvent(uint8_t index, uint16_t item, uint8_t count, uint16_t rounds,
+WorldEventMessage PickupSpawnedEvent(uint16_t index, uint16_t item, uint8_t count, uint16_t rounds,
                                      uint16_t reserve, const glm::vec3& position,
                                      const glm::vec3& velocity)
 {

@@ -378,7 +378,7 @@ void MissionProps::SwingTo(Scene& scene, Moving& part, float target, float dt)
     }
 }
 
-void MissionProps::Control(InteractionSystem& interactions, Entity entity, InteractionKind kind, int payload, const glm::vec3& focus, float range,
+void MissionProps::Control(const Scene& scene, InteractionSystem& interactions, Entity entity, InteractionKind kind, int payload, const glm::vec3& focus, float range,
                            bool closeUp)
 {
     Interactable interactable;
@@ -389,6 +389,31 @@ void MissionProps::Control(InteractionSystem& interactions, Entity entity, Inter
     interactable.range = range;
     interactable.enabled = false;
     interactable.closeUp = closeUp;
+    // Pointed at anywhere on it, its riders too
+    AABB box;
+    const auto take = [&](Entity part)
+    {
+        const MeshRenderer* renderer = scene.GetMeshRenderer(part);
+        const Mesh* mesh = renderer != nullptr ? m_meshes->Get(renderer->mesh) : nullptr;
+        if (mesh != nullptr && mesh->bounds.IsValid())
+        {
+            box.min = glm::min(box.min, mesh->bounds.min);
+            box.max = glm::max(box.max, mesh->bounds.max);
+        }
+    };
+    take(entity);
+    for (const Rider& rider : m_riders)
+    {
+        if (rider.leader == entity)
+        {
+            take(rider.entity);
+        }
+    }
+    if (box.IsValid())
+    {
+        interactable.boxMin = box.min;
+        interactable.boxMax = box.max;
+    }
     interactions.Register(interactable);
     m_controls.push_back(entity);
 }
@@ -477,7 +502,6 @@ void MissionProps::Build(Scene& scene, MeshLibrary& meshes, TextureLibrary* text
         Interactable interactable;
         interactable.entity = m_console;
         interactable.kind = InteractionKind::Launch;
-        interactable.focusOffset = glm::vec3(0.0f, 0.475f, 0.0f);
         interactable.range = 2.2f;
         interactions.Register(interactable);
     }
@@ -498,7 +522,7 @@ void MissionProps::BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary*
     m_board.box = Model(scene, "mission_board", at, turn, glm::vec3(0.0f));
     m_board.at = at;
     m_board.turn = turn;
-    Control(interactions, m_board.box, InteractionKind::Device, static_cast<int>(Device::Board), {0.0f, 0.0f, front}, 2.2f);
+    Control(scene, interactions, m_board.box, InteractionKind::Device, static_cast<int>(Device::Board), {0.0f, 0.0f, front}, 2.2f);
     Collider(physics, size, at, turn);
 
     // The plate its switches are on, labelled
@@ -520,7 +544,7 @@ void MissionProps::BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary*
     m_board.mainBase = Model(scene, "mission_board_main", at, turn, {0.0f, kMainRow, back - mainBlock.z * 0.5f});
     m_board.main = Mover(scene, "mission_board_main_lever", at, turn, {0.0f, kMainRow, back - mainBlock.z},
                          {1.0f, 0.0f, 0.0f}, -2.69f, -0.45f, 6.0f);
-    Control(interactions, m_board.mainBase, InteractionKind::Breaker, MissionRules::kBoardMain, {0.0f, 0.0f, -0.05f}, 1.9f, true);
+    Control(scene, interactions, m_board.mainBase, InteractionKind::Breaker, MissionRules::kBoardMain, {0.0f, 0.0f, -0.05f}, 1.9f, true);
     m_board.mainLamp = Model(scene, "mission_board_lamp", kGlassMaterial, at, turn, {-0.2f, kMainRow + 0.03f, back - 0.006f}, false);
 
     // The breakers
@@ -533,13 +557,13 @@ void MissionProps::BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary*
         m_board.levers[s] = Mover(scene, "mission_board_breaker_lever", at, turn, {x, kBreakerRow, back - breaker.z},
                                   {1.0f, 0.0f, 0.0f}, -2.59f, -0.55f, 11.0f);
         m_board.leds[s] = Model(scene, "mission_board_led", kGlassMaterial, at, turn, {x, kBreakerRow + 0.09f, back - 0.004f}, false);
-        Control(interactions, m_board.breakers[s], InteractionKind::Breaker, MissionRules::kBoardBreaker + i, {0.0f, 0.0f, -0.03f}, 1.9f, true);
+        Control(scene, interactions, m_board.breakers[s], InteractionKind::Breaker, MissionRules::kBoardBreaker + i, {0.0f, 0.0f, -0.03f}, 1.9f, true);
     }
 
     // Its door, hung on the viewer's left and swung out toward them
     m_board.door = Mover(scene, "mission_board_door", at, turn, {size.x * 0.5f, 0.0f, front - 0.008f},
                          {0.0f, 1.0f, 0.0f}, 0.0f, -1.95f, 1.7f);
-    Control(interactions, m_board.door.entity, InteractionKind::Breaker, MissionRules::kBoardDoor, {-size.x * 0.75f, 0.0f, -0.02f}, 2.2f, true);
+    Control(scene, interactions, m_board.door.entity, InteractionKind::Breaker, MissionRules::kBoardDoor, {-size.x * 0.75f, 0.0f, -0.02f}, 2.2f, true);
     m_board.built = true;
 }
 
@@ -566,20 +590,20 @@ void MissionProps::BuildTerminal(Scene& scene, MeshLibrary& meshes, TextureLibra
     {
         // A station's console
         const float face = -size.z * 0.5f;
-        Control(interactions, m_terminal.body, InteractionKind::Device, static_cast<int>(Device::Console), {0.0f, 0.0f, face}, 2.2f);
+        Control(scene, interactions, m_terminal.body, InteractionKind::Device, static_cast<int>(Device::Console), {0.0f, 0.0f, face}, 2.2f);
         for (int k = 0; k < MissionRules::kConsoleSystems; ++k)
         {
             const size_t s = static_cast<size_t>(k);
             m_terminal.plates[s] = Model(scene, "mission_console_plate", plan.terminal, turn, {ConsoleX(k), kSwitchRow, face - 0.004f});
             m_terminal.levers[s] = Mover(scene, "mission_console_lever", plan.terminal, turn, {ConsoleX(k), kSwitchRow, face - 0.008f},
                                          {1.0f, 0.0f, 0.0f}, -2.64f, -0.5f, 11.0f);
-            Control(interactions, m_terminal.plates[s], InteractionKind::Terminal, k + 1, {0.0f, 0.0f, -0.02f}, 1.9f, true);
+            Control(scene, interactions, m_terminal.plates[s], InteractionKind::Terminal, k + 1, {0.0f, 0.0f, -0.02f}, 1.9f, true);
         }
     }
     else
     {
         // In the terminal's own frame
-        Control(interactions, m_terminal.body, InteractionKind::Terminal, 0, {0.0f, 0.0f, -size.z * 0.5f}, 2.2f);
+        Control(scene, interactions, m_terminal.body, InteractionKind::Terminal, 0, {0.0f, 0.0f, -size.z * 0.5f}, 2.2f);
         // The slot its drive comes out of, and the lamp by it
         const float face = -size.z * 0.5f;
         Part(scene, "mission_terminal_slot_rim", meshes.Upload(Primitives::Box({0.196f, 0.074f, 0.006f}), "mission_terminal_slot_rim"), kLeverMaterial,
@@ -609,7 +633,7 @@ void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     const glm::quat padTurn = turn * glm::angleAxis(kPadTilt, glm::vec3(1.0f, 0.0f, 0.0f));
     m_keypad.body = Model(scene, "mission_keypad", at, padTurn, glm::vec3(0.0f));
     Collider(physics, kPadSize, at, padTurn);
-    Control(interactions, m_keypad.body, InteractionKind::Device, static_cast<int>(Device::Keypad), {0.0f, kPadSize.y * 0.5f, 0.0f}, 2.2f);
+    Control(scene, interactions, m_keypad.body, InteractionKind::Device, static_cast<int>(Device::Keypad), {0.0f, kPadSize.y * 0.5f, 0.0f}, 2.2f);
 
     // Its keys, each pressed by hand
     MeshData labels;
@@ -618,7 +642,7 @@ void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
         const glm::vec3 key = KeyAt(k);
         const Material& material = k == MissionRules::kKeyClear ? kRedMaterial : k == MissionRules::kKeyEnter ? kEnterMaterial : kLeverMaterial;
         m_keypad.keys[static_cast<size_t>(k)] = Model(scene, "mission_keypad_key", material, at, padTurn, key, false);
-        Control(interactions, m_keypad.keys[static_cast<size_t>(k)], InteractionKind::Terminal, MissionRules::kKeyPayload + k, glm::vec3(0.0f), 1.9f, true);
+        Control(scene, interactions, m_keypad.keys[static_cast<size_t>(k)], InteractionKind::Terminal, MissionRules::kKeyPayload + k, glm::vec3(0.0f), 1.9f, true);
         const float height = k >= 10 ? 0.0065f : 0.012f;
         labels.Append(Lettering::Mesh(KeyLabel(k), height), glm::translate(glm::mat4(1.0f), key + glm::vec3(0.0f, 0.0072f, 0.0f)) * kLaidFlat);
     }
@@ -634,7 +658,7 @@ void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
         const glm::vec3 spot = plan.terminal + turn * glm::vec3(0.4f, -MissionSpec::kTerminalSize.y * 0.5f + 0.003f, -0.12f);
         m_hintNote = Part(scene, "mission_hint_note", meshes.Upload(TopQuad(0.17f, 0.1f), "mission_hint_note"), sticky, spot,
                           turn * glm::angleAxis(0.35f, glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(0.0f), false);
-        Control(interactions, m_hintNote, InteractionKind::Generic, 0, glm::vec3(0.0f), 2.2f);
+        Control(scene, interactions, m_hintNote, InteractionKind::Generic, 0, glm::vec3(0.0f), 2.2f);
         std::string room = "OFFICE";
         std::string floor = "";
         std::string building = "";
@@ -678,7 +702,7 @@ void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     Material paper = Material::Diffuse({0.95f, 0.85f, 0.3f}, 0.85f);
     paper.emissive = {0.22f, 0.19f, 0.06f};
     m_note.paper = Part(scene, "mission_note", meshes.Upload(TopQuad(0.297f, 0.21f), "mission_note"), paper, m_note.at, m_note.turn, glm::vec3(0.0f), false);
-    Control(interactions, m_note.paper, InteractionKind::Device, static_cast<int>(Device::Note), glm::vec3(0.0f), 2.6f);
+    Control(scene, interactions, m_note.paper, InteractionKind::Device, static_cast<int>(Device::Note), glm::vec3(0.0f), 2.6f);
     {
         const glm::quat lampTurn = ThingTurn(plan.clueYaw);
         const glm::vec3 base = plan.clue + lampTurn * glm::vec3(0.32f, 0.0f, 0.06f);
@@ -709,7 +733,7 @@ void MissionProps::BuildFuseBox(Scene& scene, MeshLibrary& meshes, PhysicsWorld&
     const float strip = stripTop + size.y * 0.5f;
     m_fuseBox.body = Model(scene, "mission_fusebox", at, turn, glm::vec3(0.0f));
     Collider(physics, size, at, turn);
-    Control(interactions, m_fuseBox.body, InteractionKind::Device, static_cast<int>(Device::FuseBox), {0.0f, 0.0f, -size.z * 0.5f}, 2.2f);
+    Control(scene, interactions, m_fuseBox.body, InteractionKind::Device, static_cast<int>(Device::FuseBox), {0.0f, 0.0f, -size.z * 0.5f}, 2.2f);
 
     // Inside: the rail, the fuse holders on it
     Model(scene, "mission_fusebox_rail", at, turn,
@@ -721,7 +745,7 @@ void MissionProps::BuildFuseBox(Scene& scene, MeshLibrary& meshes, PhysicsWorld&
         Model(scene, "mission_fusebox_holder", at, turn, {FuseX(f), kFuseRow, 0.012f});
         m_fuseBox.carriers[s] = Mover(scene, "mission_fusebox_carrier", at, turn, {FuseX(f), kFuseRow - 0.045f, -0.003f},
                                       {1.0f, 0.0f, 0.0f}, -1.15f, 0.0f, 7.0f);
-        Control(interactions, m_fuseBox.carriers[s].entity, InteractionKind::Terminal, MissionRules::kBoxPayload + MissionRules::kBoxFuse + f,
+        Control(scene, interactions, m_fuseBox.carriers[s].entity, InteractionKind::Terminal, MissionRules::kBoxPayload + MissionRules::kBoxFuse + f,
                 {0.0f, 0.0f, 0.0f}, 1.9f, true);
         char label[16];
         std::snprintf(label, sizeof(label), "F%d", f + 1);
@@ -737,7 +761,7 @@ void MissionProps::BuildFuseBox(Scene& scene, MeshLibrary& meshes, PhysicsWorld&
     Model(scene, "mission_fusebox_isolator_plate",
          at, turn, isolatorAt, false);
     m_fuseBox.isolator = Mover(scene, "mission_fusebox_isolator", at, turn, isolatorAt + glm::vec3(0.0f, 0.0f, -0.004f), {0.0f, 0.0f, 1.0f}, glm::half_pi<float>(), 0.0f, 6.0f);
-    Control(interactions, m_fuseBox.isolator.entity, InteractionKind::Terminal, MissionRules::kBoxPayload + MissionRules::kBoxIsolator, {0.0f, 0.0f, 0.0f}, 1.9f,
+    Control(scene, interactions, m_fuseBox.isolator.entity, InteractionKind::Terminal, MissionRules::kBoxPayload + MissionRules::kBoxIsolator, {0.0f, 0.0f, 0.0f}, 1.9f,
             true);
 
     // The cover, on its hinge at its left (the viewer's)
@@ -752,7 +776,7 @@ void MissionProps::BuildFuseBox(Scene& scene, MeshLibrary& meshes, PhysicsWorld&
         const glm::vec3 screw{(s % 2 == 0 ? 1.0f : -1.0f) * (kCoverSize.x * 0.5f - 0.02f), kCoverMiddle + (s < 2 ? 1.0f : -1.0f) * (kCoverSize.y * 0.5f - 0.02f),
                               kCoverFront - kCoverSize.z * 0.5f - 0.003f};
         m_fuseBox.screws[static_cast<size_t>(s)] = Model(scene, "mission_fusebox_screw", at, turn, screw, false);
-        Control(interactions, m_fuseBox.screws[static_cast<size_t>(s)], InteractionKind::Terminal, MissionRules::kBoxPayload + MissionRules::kBoxScrew + s,
+        Control(scene, interactions, m_fuseBox.screws[static_cast<size_t>(s)], InteractionKind::Terminal, MissionRules::kBoxPayload + MissionRules::kBoxScrew + s,
                 {0.0f, 0.0f, 0.0f}, 1.9f, true);
     }
 }
@@ -798,7 +822,7 @@ void MissionProps::BuildCabinet(Scene& scene, MeshLibrary& meshes, PhysicsWorld&
     const float panel = size.z * 0.5f - 0.06f; // The panel's face, inside
     const float solid = size.z * 0.5f - panel;
     Collider(physics, {size.x, size.y + plinth, solid}, at + turn * glm::vec3(0.0f, (size.y + plinth) * 0.5f, size.z * 0.5f - solid * 0.5f), turn);
-    Control(interactions, m_cabinet.body, InteractionKind::Device, static_cast<int>(Device::Cabinet), {0.0f, middle, -size.z * 0.5f}, 2.4f);
+    Control(scene, interactions, m_cabinet.body, InteractionKind::Device, static_cast<int>(Device::Cabinet), {0.0f, middle, -size.z * 0.5f}, 2.4f);
     Model(scene, "mission_cabinet_panel", at,
          turn, {0.0f, middle, panel + 0.005f});
 
@@ -816,11 +840,11 @@ void MissionProps::BuildCabinet(Scene& scene, MeshLibrary& meshes, PhysicsWorld&
     m_cabinet.standby = Mover(scene, "mission_cabinet_standby", at, turn, standbyAt + glm::vec3(0.0f, 0.0f, -0.005f),
                               {0.0f, 0.0f, 1.0f}, glm::half_pi<float>(), 0.0f, 6.0f);
     m_cabinet.changeover = Mover(scene, "mission_cabinet_changeover", at, turn, changeAt + glm::vec3(0.0f, 0.0f, -0.005f), {0.0f, 0.0f, 1.0f}, -0.9f, 0.9f, 4.0f);
-    Control(interactions, m_cabinet.main.entity, InteractionKind::Terminal, MissionRules::kCabinetPayload + MissionRules::kCabinetMain, glm::vec3(0.0f), 2.0f,
+    Control(scene, interactions, m_cabinet.main.entity, InteractionKind::Terminal, MissionRules::kCabinetPayload + MissionRules::kCabinetMain, glm::vec3(0.0f), 2.0f,
             true);
-    Control(interactions, m_cabinet.standby.entity, InteractionKind::Terminal, MissionRules::kCabinetPayload + MissionRules::kCabinetStandby, glm::vec3(0.0f),
+    Control(scene, interactions, m_cabinet.standby.entity, InteractionKind::Terminal, MissionRules::kCabinetPayload + MissionRules::kCabinetStandby, glm::vec3(0.0f),
             2.0f, true);
-    Control(interactions, m_cabinet.changeover.entity, InteractionKind::Terminal, MissionRules::kCabinetPayload + MissionRules::kCabinetChangeover,
+    Control(scene, interactions, m_cabinet.changeover.entity, InteractionKind::Terminal, MissionRules::kCabinetPayload + MissionRules::kCabinetChangeover,
             glm::vec3(0.0f), 2.0f, true);
     m_cabinet.mainLamp = Model(scene, "mission_cabinet_lamp", kGlassMaterial, at, turn, mainAt + glm::vec3(0.0f, 0.13f, -0.004f), false);
     m_cabinet.standbyLamp = Model(scene, "mission_cabinet_lamp", kGlassMaterial, at, turn, standbyAt + glm::vec3(0.0f, 0.13f, -0.004f), false);
@@ -846,7 +870,7 @@ void MissionProps::BuildCabinet(Scene& scene, MeshLibrary& meshes, PhysicsWorld&
     danger.Append(Lettering::Mesh("400 VOLTS", 0.03f), glm::translate(glm::mat4(1.0f), {-doorSize.x * 0.5f, 0.285f, -0.0145f}));
     m_cabinet.doorWords = Mover(scene, "mission_cabinet_door_words", meshes.Upload(danger, "mission_cabinet_door_words"), kLeverMaterial, at, turn, hinge,
                                 {0.0f, 1.0f, 0.0f}, 0.0f, -1.9f, 2.0f);
-    Control(interactions, m_cabinet.door.entity, InteractionKind::Terminal, MissionRules::kCabinetPayload + MissionRules::kCabinetDoor,
+    Control(scene, interactions, m_cabinet.door.entity, InteractionKind::Terminal, MissionRules::kCabinetPayload + MissionRules::kCabinetDoor,
             {-doorSize.x + 0.06f, 0.0f, -0.02f}, 2.0f, true);
 }
 
@@ -863,11 +887,12 @@ void MissionProps::ShowCabinet(Scene& scene, InteractionSystem& interactions, co
     SetGlow(scene, m_cabinet.mainLamp, glm::vec3(0.0f));
     SetGlow(scene, m_cabinet.standbyLamp, glm::vec3(0.75f, 0.5f, 0.08f));
     SetGlow(scene, m_cabinet.busLamp, state.fed ? Good() : glm::vec3(0.0f));
-    interactions.SetEnabled(m_cabinet.door.entity, workable && !state.cabinetOpen);
+    const bool openable = Openable(Device::Cabinet, state);
+    interactions.SetEnabled(m_cabinet.door.entity, openable);
     interactions.SetEnabled(m_cabinet.main.entity, workable && state.cabinetOpen);
     interactions.SetEnabled(m_cabinet.standby.entity, workable && state.cabinetOpen);
     interactions.SetEnabled(m_cabinet.changeover.entity, workable && state.cabinetOpen);
-    Offer(interactions, m_cabinet.body, workable, "Use", "feeder cabinet");
+    Offer(interactions, m_cabinet.body, workable || openable, "Use", "feeder cabinet");
 }
 
 void MissionProps::BuildTransmitter(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions,
@@ -883,7 +908,7 @@ void MissionProps::BuildTransmitter(Scene& scene, MeshLibrary& meshes, TextureLi
     m_transmitter.body = Model(scene, "mission_transmitter", at, turn, bodyMiddle);
     m_transmitter.at = at;
     m_transmitter.turn = turn;
-    Control(interactions, m_transmitter.body, InteractionKind::Device, static_cast<int>(Device::Transmitter), {0.0f, body.y * 0.5f, 0.0f}, 2.4f);
+    Control(scene, interactions, m_transmitter.body, InteractionKind::Device, static_cast<int>(Device::Transmitter), {0.0f, body.y * 0.5f, 0.0f}, 2.4f);
     Collider(physics, body, at + turn * bodyMiddle, turn);
 
     // Its panel, under the lid
@@ -907,14 +932,14 @@ void MissionProps::BuildTransmitter(Scene& scene, MeshLibrary& meshes, TextureLi
                                 {1.0f, 0.0f, 0.0f}, -0.5f, 0.5f, 9.0f);
     m_transmitter.senderLed = Model(scene, "mission_transmitter_led", kGlassMaterial, at, turn, {kSenderAt.x, kCaseTop + 0.004f, 0.065f}, false);
     m_transmitter.powerLed = Model(scene, "mission_transmitter_led", kGlassMaterial, at, turn, {kPowerAt.x, kCaseTop + 0.004f, 0.065f}, false);
-    Control(interactions, m_transmitter.senderBase, InteractionKind::Terminal, MissionRules::kCaseSender, {0.0f, 0.04f, 0.0f}, 1.9f, true);
-    Control(interactions, m_transmitter.powerBase, InteractionKind::Terminal, MissionRules::kCasePower, {0.0f, 0.04f, 0.0f}, 1.9f, true);
+    Control(scene, interactions, m_transmitter.senderBase, InteractionKind::Terminal, MissionRules::kCaseSender, {0.0f, 0.04f, 0.0f}, 1.9f, true);
+    Control(scene, interactions, m_transmitter.powerBase, InteractionKind::Terminal, MissionRules::kCasePower, {0.0f, 0.04f, 0.0f}, 1.9f, true);
 
     // Its lid, hung along the back and lifted over, its latches at the front
     const float lidHigh = box.y * 0.5f - kCaseTop;
     m_transmitter.lid = Mover(scene, "mission_transmitter_lid", at, turn, {0.0f, kCaseTop, box.z * 0.5f}, {1.0f, 0.0f, 0.0f},
                               0.0f, 1.9f, 1.4f);
-    Control(interactions, m_transmitter.lid.entity, InteractionKind::Terminal, MissionRules::kCaseLid, {0.0f, lidHigh, -box.z * 0.85f}, 2.4f, true);
+    Control(scene, interactions, m_transmitter.lid.entity, InteractionKind::Terminal, MissionRules::kCaseLid, {0.0f, lidHigh, -box.z * 0.85f}, 2.4f, true);
 
     const glm::vec3 mount{-box.x * 0.5f - 0.03f, 0.0f, box.z * 0.3f};
     Model(scene, "mission_transmitter_mount", at, turn, mount);
@@ -1051,8 +1076,9 @@ void MissionProps::ShowBoard(Scene& scene, InteractionSystem& interactions, cons
     SetGlow(scene, m_board.mainLamp,
             state.boardMain ? Good() : Bad() * (0.6f + 0.4f * std::sin(time * 4.0f)));
     interactions.SetEnabled(m_board.mainBase, workable && state.boardOpen);
-    interactions.SetEnabled(m_board.door.entity, workable && !state.boardOpen);
-    Offer(interactions, m_board.box, workable, "Use", "breaker board");
+    const bool openable = Openable(Device::Board, state);
+    interactions.SetEnabled(m_board.door.entity, openable);
+    Offer(interactions, m_board.box, workable || openable, "Use", "breaker board");
 }
 
 void MissionProps::ShowTerminal(Scene& scene, InteractionSystem& interactions, TextureLibrary* textures, const MissionState& state, float time,
@@ -1279,10 +1305,11 @@ void MissionProps::ShowTransmitter(Scene& scene, InteractionSystem& interactions
     SetGlow(scene, m_transmitter.senderLed, sending ? glm::vec3(0.9f, 0.55f, 0.08f) * (0.6f + 0.4f * std::sin(time * 23.0f)) : glm::vec3(0.0f));
     SetGlow(scene, m_transmitter.powerLed, powered ? Good() : glm::vec3(0.0f));
     const bool workable = state.stage == Stage::Find;
-    interactions.SetEnabled(m_transmitter.lid.entity, workable && !open);
+    const bool openable = Openable(Device::Transmitter, state);
+    interactions.SetEnabled(m_transmitter.lid.entity, openable);
     interactions.SetEnabled(m_transmitter.senderBase, workable && open);
     interactions.SetEnabled(m_transmitter.powerBase, workable && open);
-    Offer(interactions, m_transmitter.body, workable, "Use", "transmitter");
+    Offer(interactions, m_transmitter.body, workable || openable, "Use", "transmitter");
 }
 
 bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
@@ -1550,6 +1577,21 @@ bool MissionProps::Workable(Device device, const MissionState& state) const
     return false;
 }
 
+bool MissionProps::Openable(Device device, const MissionState& state) const
+{
+    if (state.stage == MissionState::Stage::None)
+    {
+        return false;
+    }
+    switch (device)
+    {
+    case Device::Board: return m_board.box.IsValid();
+    case Device::Transmitter: return m_transmitter.body.IsValid();
+    case Device::Cabinet: return m_cabinet.built;
+    default: return false;
+    }
+}
+
 glm::vec3 MissionProps::Good() const
 {
     return m_colourSafe ? glm::vec3(0.1f, 0.5f, 0.95f) : glm::vec3(0.1f, 0.85f, 0.25f);
@@ -1649,7 +1691,7 @@ void MissionProps::BuildMarkers(Scene& scene, MeshLibrary& meshes, InteractionSy
         one.turn = ThingTurn(static_cast<float>((h >> 8) & 0xFFFFu) / 65535.0f * glm::two_pi<float>());
         one.pin = Model(scene, "survey_pin", one.foot, one.turn, {0.0f, 0.26f, 0.0f});
         one.flag = Model(scene, "survey_flag", kFlagCloth, one.foot, one.turn, {0.1f, 0.5f, 0.0f});
-        Control(interactions, one.pin, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerStake,
+        Control(scene, interactions, one.pin, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerStake,
                 {0.0f, 0.1f, 0.0f}, 2.4f);
         // The marker, out of sight until it is planted
         one.stake = Model(scene, "survey_stake", one.foot, one.turn, glm::vec3(0.0f));
@@ -1667,14 +1709,14 @@ void MissionProps::BuildMarkers(Scene& scene, MeshLibrary& meshes, InteractionSy
             one.sleeves[l] = Model(scene, "survey_sleeve", one.foot, one.turn, glm::vec3(0.0f));
             one.clamps[l] = Model(scene, "survey_clamp", one.foot, one.turn, glm::vec3(0.0f));
             one.slides[l] = Model(scene, "survey_slide", one.foot, one.turn, glm::vec3(0.0f));
-            Control(interactions, one.sleeves[l], InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerLeg + leg,
+            Control(scene, interactions, one.sleeves[l], InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerLeg + leg,
                     glm::vec3(0.0f), 2.2f, false);
-            Control(interactions, one.clamps[l], InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerClamp + leg,
+            Control(scene, interactions, one.clamps[l], InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerClamp + leg,
                     glm::vec3(0.0f), 2.2f, false);
         }
-        Control(interactions, one.stake, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerStake,
+        Control(scene, interactions, one.stake, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerStake,
                 {0.0f, -0.15f, 0.0f}, 2.2f, false);
-        Control(interactions, one.switchBase, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerSwitch,
+        Control(scene, interactions, one.switchBase, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerSwitch,
                 glm::vec3(0.0f), 2.2f, false);
         for (const Entity part : {one.stake, one.collar, one.head, one.lamp, one.switchBase, one.lever, one.vial, one.ring, one.bubble})
         {
@@ -1938,28 +1980,28 @@ void MissionProps::BuildRack(Scene& scene, MeshLibrary& meshes, InteractionSyste
     const glm::vec3& at = m_rack.at;
     const glm::quat& turn = m_rack.turn;
     m_rack.housing = Model(scene, "rack_bay", at, turn, glm::vec3(0.0f));
-    Control(interactions, m_rack.housing, InteractionKind::Device, static_cast<int>(Device::Rack), {0.0f, 0.0f, -b.z * 0.5f}, 2.2f);
+    Control(scene, interactions, m_rack.housing, InteractionKind::Device, static_cast<int>(Device::Rack), {0.0f, 0.0f, -b.z * 0.5f}, 2.2f);
     m_rack.cover = Mover(scene, "rack_bay_cover", at, turn, {0.0f, -b.y * 0.5f + 0.005f, -b.z * 0.5f - 0.006f},
                          {1.0f, 0.0f, 0.0f}, 0.0f, -1.45f, 4.0f);
-    Control(interactions, m_rack.cover.entity, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackCover, {0.0f, b.y * 0.8f, 0.0f}, 1.9f,
+    Control(scene, interactions, m_rack.cover.entity, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackCover, {0.0f, b.y * 0.8f, 0.0f}, 1.9f,
             true);
     // The drive on its sled, its handle out at the front
     m_rack.sled = Model(scene, "rack_sled", at, turn, kSledAt);
-    Control(interactions, m_rack.sled, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackSled, {0.0f, 0.0f, -kSledSize.z * 0.5f}, 1.9f, true);
+    Control(scene, interactions, m_rack.sled, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackSled, {0.0f, 0.0f, -kSledSize.z * 0.5f}, 1.9f, true);
     m_rack.board = Model(scene, "rack_board", m_rack.damaged ? kBoardBurnt : kBoardGood, at,
                         turn, kSledAt + glm::vec3(0.0f, kSledSize.y * 0.5f + 0.004f, 0.0f), false);
-    Control(interactions, m_rack.board, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackSlot, glm::vec3(0.0f), 1.9f, true);
+    Control(scene, interactions, m_rack.board, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackSlot, glm::vec3(0.0f), 1.9f, true);
     m_rack.led = Model(scene, "rack_led", kGlassMaterial, at, turn,
                       {0.18f, 0.05f, -b.z * 0.5f + 0.01f}, false);
     // The port, its surround yellow
     m_rack.port = Model(scene, "rack_port", kYellowMaterial, at, turn, kPortAt, false);
-    Control(interactions, m_rack.port, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackPort, glm::vec3(0.0f), 1.9f, true);
+    Control(scene, interactions, m_rack.port, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackPort, glm::vec3(0.0f), 1.9f, true);
     if (m_rack.archive)
     {
         // The copy unit, out of sight until it is connected
         m_rack.unit = Model(scene, "rack_unit", at, turn,
                            kUnitLocal);
-        Control(interactions, m_rack.unit, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackUnit, {0.0f, kUnitSize.y * 0.5f, 0.0f}, 2.2f,
+        Control(scene, interactions, m_rack.unit, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kRackUnit, {0.0f, kUnitSize.y * 0.5f, 0.0f}, 2.2f,
                 true);
         m_rack.unitLed = Model(scene, "rack_unit_led", kGlassMaterial, at, turn,
                               kUnitLocal + glm::vec3(0.15f, kUnitSize.y * 0.5f + 0.006f, -0.1f), false);
@@ -1986,14 +2028,14 @@ void MissionProps::BuildRack(Scene& scene, MeshLibrary& meshes, InteractionSyste
         m_donor.at = plan.donor;
         m_donor.turn = ThingTurn(plan.donorYaw);
         m_donor.housing = Model(scene, "rack_bay", m_donor.at, m_donor.turn, glm::vec3(0.0f));
-        Control(interactions, m_donor.housing, InteractionKind::Device, static_cast<int>(Device::Donor), {0.0f, 0.0f, -b.z * 0.5f}, 2.2f);
+        Control(scene, interactions, m_donor.housing, InteractionKind::Device, static_cast<int>(Device::Donor), {0.0f, 0.0f, -b.z * 0.5f}, 2.2f);
         m_donor.hatch = Mover(scene, "rack_bay_cover", m_donor.at, m_donor.turn, {0.0f, -b.y * 0.5f + 0.005f, -b.z * 0.5f - 0.006f},
                               {1.0f, 0.0f, 0.0f}, 0.0f, -1.45f, 4.0f);
-        Control(interactions, m_donor.hatch.entity, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kDonorHatch, {0.0f, b.y * 0.8f, 0.0f}, 1.9f,
+        Control(scene, interactions, m_donor.hatch.entity, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kDonorHatch, {0.0f, b.y * 0.8f, 0.0f}, 1.9f,
                 true);
         m_donor.board = Model(scene, "rack_board", kBoardGood, m_donor.at, m_donor.turn,
                              {0.0f, -0.03f, -0.01f}, false);
-        Control(interactions, m_donor.board, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kDonorBoard, glm::vec3(0.0f), 1.9f, true);
+        Control(scene, interactions, m_donor.board, InteractionKind::Terminal, MissionRules::kRackPayload + MissionRules::kDonorBoard, glm::vec3(0.0f), 1.9f, true);
     }
 }
 
@@ -2094,17 +2136,17 @@ void MissionProps::BuildPlant(Scene& scene, MeshLibrary& meshes, TextureLibrary*
         // Its box, open at the front
         m_plant.tank = Model(scene, "plant_scrubber", at, turn, glm::vec3(0.0f));
         Collider(physics, b, at, turn);
-        Control(interactions, m_plant.tank, InteractionKind::Device, static_cast<int>(Device::Filler), {0.0f, 0.0f, front}, 2.2f);
+        Control(scene, interactions, m_plant.tank, InteractionKind::Device, static_cast<int>(Device::Filler), {0.0f, 0.0f, front}, 2.2f);
         // The slot: a collar at the cabinet's middle the cartridge stands in
         const glm::vec3 slot{0.06f, -0.02f, 0.0f};
         m_plant.mouth = Model(scene, "plant_scrubber_slot", at, turn,
                              slot + glm::vec3(0.0f, -0.13f, 0.0f));
-        Control(interactions, m_plant.mouth, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kFillerPour, {0.0f, 0.13f, -0.06f}, 1.9f, true);
+        Control(scene, interactions, m_plant.mouth, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kFillerPour, {0.0f, 0.13f, -0.06f}, 1.9f, true);
         m_plant.spent = Model(scene, "plant_scrubber_spent", Material::Diffuse({0.36f, 0.24f, 0.14f}, 0.7f), at, turn, slot, false);
         m_plant.fresh = Model(scene, "plant_scrubber_fresh", Material::Diffuse({0.72f, 0.8f, 0.86f}, 0.45f), at, turn, slot, false);
         // Its door, hung on the viewer's left and swung out toward them
         m_plant.cap = Mover(scene, "plant_scrubber_door", at, turn, {b.x * 0.5f, 0.0f, front - 0.007f}, {0.0f, 1.0f, 0.0f}, 0.0f, -1.95f, 2.0f);
-        Control(interactions, m_plant.cap.entity, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kFillerCap, {-b.x * 0.75f, 0.0f, -0.02f}, 2.2f, true);
+        Control(scene, interactions, m_plant.cap.entity, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kFillerCap, {-b.x * 0.75f, 0.0f, -0.02f}, 2.2f, true);
         m_plant.fuelLamp = Model(scene, "plant_fuel_lamp", kGlassMaterial, at, turn,
                                 {b.x * 0.5f + 0.04f, b.y * 0.3f, front + 0.02f}, false);
     }
@@ -2118,13 +2160,13 @@ void MissionProps::BuildPlant(Scene& scene, MeshLibrary& meshes, TextureLibrary*
         const glm::quat& turn = m_plant.fillerTurn;
         m_plant.tank = Model(scene, "plant_tank", at, turn, glm::vec3(0.0f));
         Collider(physics, b, at, turn);
-        Control(interactions, m_plant.tank, InteractionKind::Device, static_cast<int>(Device::Filler), {0.0f, 0.0f, -b.z * 0.5f}, 2.2f);
+        Control(scene, interactions, m_plant.tank, InteractionKind::Device, static_cast<int>(Device::Filler), {0.0f, 0.0f, -b.z * 0.5f}, 2.2f);
         const glm::vec3 neck{0.12f, b.y * 0.5f, -0.02f};
         m_plant.mouth = Model(scene, "plant_filler_neck", at, turn,
                              neck + glm::vec3(0.0f, 0.03f, 0.0f));
-        Control(interactions, m_plant.mouth, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kFillerPour, {0.0f, 0.04f, 0.0f}, 1.9f, true);
+        Control(scene, interactions, m_plant.mouth, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kFillerPour, {0.0f, 0.04f, 0.0f}, 1.9f, true);
         m_plant.cap = Mover(scene, "plant_filler_cap", at, turn, neck + glm::vec3(0.0f, 0.06f, 0.06f), {1.0f, 0.0f, 0.0f}, 0.0f, 1.9f, 4.0f);
-        Control(interactions, m_plant.cap.entity, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kFillerCap, {0.0f, 0.03f, -0.06f}, 1.9f, true);
+        Control(scene, interactions, m_plant.cap.entity, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kFillerCap, {0.0f, 0.03f, -0.06f}, 1.9f, true);
         m_plant.fuelLamp = Model(scene, "plant_fuel_lamp", kGlassMaterial, at, turn,
                                 {-0.15f, 0.06f, -b.z * 0.5f - 0.005f}, false);
     }
@@ -2137,13 +2179,13 @@ void MissionProps::BuildPlant(Scene& scene, MeshLibrary& meshes, TextureLibrary*
         const glm::quat& turn = m_plant.pumpTurn;
         m_plant.pumpBody = Model(scene, "plant_pump", at, turn, glm::vec3(0.0f));
         Collider(physics, b, at, turn);
-        Control(interactions, m_plant.pumpBody, InteractionKind::Device, static_cast<int>(Device::Pump), {0.0f, 0.0f, -b.z * 0.5f}, 2.2f);
+        Control(scene, interactions, m_plant.pumpBody, InteractionKind::Device, static_cast<int>(Device::Pump), {0.0f, 0.0f, -b.z * 0.5f}, 2.2f);
         Model(scene, "plant_gauge", at, turn,
              {0.0f, -0.08f, -b.z * 0.5f - 0.006f}, false);
         m_plant.needle = Mover(scene, "plant_needle", at, turn,
                                {0.0f, -0.1f, -b.z * 0.5f - 0.013f}, {0.0f, 0.0f, 1.0f}, 1.2f, -1.2f, 2.0f);
         m_plant.lever = Mover(scene, "plant_lever", at, turn, {0.0f, b.y * 0.5f - 0.03f, -b.z * 0.5f}, {1.0f, 0.0f, 0.0f}, -0.45f, 0.5f, 3.0f);
-        Control(interactions, m_plant.lever.entity, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kPumpLever, {0.0f, 0.0f, -0.38f}, 1.9f, true);
+        Control(scene, interactions, m_plant.lever.entity, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kPumpLever, {0.0f, 0.0f, -0.38f}, 1.9f, true);
     }
     // The valves
     {
@@ -2154,13 +2196,13 @@ void MissionProps::BuildPlant(Scene& scene, MeshLibrary& meshes, TextureLibrary*
         const glm::quat& turn = m_plant.valvesTurn;
         m_plant.manifold = Model(scene, "plant_manifold", at, turn,
                                 glm::vec3(0.0f));
-        Control(interactions, m_plant.manifold, InteractionKind::Device, static_cast<int>(Device::Valves), {0.0f, 0.0f, -0.05f}, 2.4f);
+        Control(scene, interactions, m_plant.manifold, InteractionKind::Device, static_cast<int>(Device::Valves), {0.0f, 0.0f, -0.05f}, 2.4f);
         for (int v = 0; v < MissionSpec::kPlantValves; ++v)
         {
             Model(scene, "plant_valve_stem", at, turn, {ValveX(v), -0.05f, -0.06f});
             Moving& wheel = m_plant.wheels[static_cast<size_t>(v)];
             wheel = Mover(scene, "plant_valve_wheel", at, turn, {ValveX(v), -0.05f, -0.105f}, {0.0f, 0.0f, 1.0f}, 0.0f, glm::half_pi<float>(), 3.0f);
-            Control(interactions, wheel.entity, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kValve + v, glm::vec3(0.0f), 1.9f, true);
+            Control(scene, interactions, wheel.entity, InteractionKind::Terminal, MissionRules::kPlantPayload + MissionRules::kValve + v, glm::vec3(0.0f), 1.9f, true);
         }
         if (!m_valvePlate.IsValid() && textures != nullptr)
         {
@@ -2254,7 +2296,7 @@ void MissionProps::BuildBeacon(Scene& scene, MeshLibrary& meshes, TextureLibrary
     m_beacon.pin = Model(scene, "survey_pin", at, turn, {0.0f, 0.26f, 0.0f});
     m_beacon.flag = Model(scene, "survey_flag", Material::Diffuse({0.95f, 0.35f, 0.05f}, 0.85f), at,
                          turn, {0.1f, 0.5f, 0.0f});
-    Control(interactions, m_beacon.pin, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconFit, {0.0f, 0.1f, 0.0f}, 2.6f);
+    Control(scene, interactions, m_beacon.pin, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconFit, {0.0f, 0.1f, 0.0f}, 2.6f);
     // The mast, and three guys from near its top down to the ground round it
     m_beacon.mast.push_back(Model(scene, "beacon_mast", at, turn,
                                  {0.0f, kMastHigh * 0.5f, 0.0f}));
@@ -2278,7 +2320,7 @@ void MissionProps::BuildBeacon(Scene& scene, MeshLibrary& meshes, TextureLibrary
                          turn, {0.35f, 0.17f, 0.15f});
     // Its control box on the mast, facing whoever stands at it
     m_beacon.box = Model(scene, "beacon_box", at, turn, {0.0f, kBoxHigh, -0.11f});
-    Control(interactions, m_beacon.box, InteractionKind::Device, static_cast<int>(Device::Beacon), {0.0f, 0.0f, -0.06f}, 2.4f);
+    Control(scene, interactions, m_beacon.box, InteractionKind::Device, static_cast<int>(Device::Beacon), {0.0f, 0.0f, -0.06f}, 2.4f);
     if (textures != nullptr)
     {
         if (!m_beaconPlate.IsValid())
@@ -2311,13 +2353,13 @@ void MissionProps::BuildBeacon(Scene& scene, MeshLibrary& meshes, TextureLibrary
     {
         transform->position = at + turn * glm::vec3(0.1f, kBoxHigh - 0.06f, -0.185f);
     }
-    Control(interactions, m_beacon.bearingKnob, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconBearing, glm::vec3(0.0f), 1.9f, true);
-    Control(interactions, m_beacon.tiltKnob, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconTilt, glm::vec3(0.0f), 1.9f, true);
+    Control(scene, interactions, m_beacon.bearingKnob, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconBearing, glm::vec3(0.0f), 1.9f, true);
+    Control(scene, interactions, m_beacon.tiltKnob, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconTilt, glm::vec3(0.0f), 1.9f, true);
     m_beacon.switchBase = Model(scene, "beacon_switch", at, turn,
                                {-0.1f, kBoxHigh - 0.08f, -0.176f}, false);
     m_beacon.lever = Mover(scene, "beacon_lever", at, turn,
                            {-0.1f, kBoxHigh - 0.08f, -0.182f}, {1.0f, 0.0f, 0.0f}, -0.55f, 0.55f, 9.0f);
-    Control(interactions, m_beacon.switchBase, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconSwitch, glm::vec3(0.0f), 1.9f, true);
+    Control(scene, interactions, m_beacon.switchBase, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconSwitch, glm::vec3(0.0f), 1.9f, true);
     m_beacon.lamp = Model(scene, "beacon_lamp", kGlassMaterial, at, turn,
                          {0.0f, kBoxHigh - 0.1f, -0.172f}, false);
 }
@@ -2398,7 +2440,7 @@ void MissionProps::BuildOutcrops(Scene& scene, MeshLibrary& meshes, PhysicsWorld
         // Rock pushed up out of the ground, its top split off level
         out.rock = Model(scene, kOutcrops[(h >> 4) % std::size(kOutcrops)], vein, at, turn, glm::vec3(0.0f));
         Collider(physics, {1.15f, 0.9f, 1.0f}, at + turn * glm::vec3(0.0f, 0.24f, 0.0f), turn);
-        Control(interactions, out.rock, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kSampleSet + static_cast<int>(m), {0.0f, 0.78f, 0.0f}, 2.6f);
+        Control(scene, interactions, out.rock, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kSampleSet + static_cast<int>(m), {0.0f, 0.78f, 0.0f}, 2.6f);
         out.pin = Model(scene, "survey_pin", at, turn, {0.8f, 0.26f, -0.6f});
         out.flag = Model(scene, "survey_flag", Material::Diffuse({0.2f, 0.55f, 0.95f}, 0.85f),
                         at, turn, {0.9f, 0.5f, -0.6f});
@@ -2455,11 +2497,11 @@ void MissionProps::BuildOutcrops(Scene& scene, MeshLibrary& meshes, PhysicsWorld
     {
         m_drill.tubes[static_cast<size_t>(t)] = model("drill_core", {-0.21f, 0.87f, -0.09f + 0.09f * static_cast<float>(t)}, false, level, Material::Diffuse({0.75f, 0.8f, 0.85f}, 0.3f));
     }
-    Control(interactions, m_drill.carriage, InteractionKind::Device, static_cast<int>(Device::Drill), {0.0f, 0.0f, -0.1f}, 2.4f);
-    Control(interactions, m_drill.switchBase, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillMotor, glm::vec3(0.0f), 1.9f, true);
-    Control(interactions, m_drill.feedLever, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillFeed, {0.0f, 0.0f, -0.38f}, 1.9f, true);
-    Control(interactions, m_drill.latch, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillCore, glm::vec3(0.0f), 1.9f, true);
-    Control(interactions, m_drill.handle, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillPack, {0.0f, 0.09f, 0.0f}, 2.4f);
+    Control(scene, interactions, m_drill.carriage, InteractionKind::Device, static_cast<int>(Device::Drill), {0.0f, 0.0f, -0.1f}, 2.4f);
+    Control(scene, interactions, m_drill.switchBase, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillMotor, glm::vec3(0.0f), 1.9f, true);
+    Control(scene, interactions, m_drill.feedLever, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillFeed, {0.0f, 0.0f, -0.38f}, 1.9f, true);
+    Control(scene, interactions, m_drill.latch, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillCore, glm::vec3(0.0f), 1.9f, true);
+    Control(scene, interactions, m_drill.handle, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillPack, {0.0f, 0.09f, 0.0f}, 2.4f);
 
     // The cold case, on the cabin's deck aft of the crate
     if (shuttle.Built())
@@ -2477,7 +2519,7 @@ void MissionProps::BuildOutcrops(Scene& scene, MeshLibrary& meshes, PhysicsWorld
                                                             kGlassMaterial, m_coldCase.at, home.rotation, {-size.x * 0.5f - 0.004f, 0.05f, -0.08f + 0.08f * static_cast<float>(l)}, false);
         }
         Collider(physics, size, m_coldCase.at, home.rotation);
-        Control(interactions, m_coldCase.body, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kColdCase, {-size.x * 0.5f, 0.0f, 0.0f}, 2.2f);
+        Control(scene, interactions, m_coldCase.body, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kColdCase, {-size.x * 0.5f, 0.0f, 0.0f}, 2.2f);
     }
 }
 

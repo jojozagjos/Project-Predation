@@ -104,8 +104,8 @@ uint32_t PaintVertex(const glm::vec3& c);
 
 MeshData SockShape(const glm::vec3& pivot, float angle, float strength, float seconds)
 {
-    constexpr int kRings = 12;
-    constexpr int kSides = 12;
+    constexpr int kRings = 20; // four to each band
+    constexpr int kSides = 16;
     constexpr float kLength = 2.3f;
     constexpr float kMouth = 0.3f;
     constexpr float kTail = 0.11f;
@@ -163,7 +163,8 @@ MeshData SockShape(const glm::vec3& pivot, float angle, float strength, float se
         }
     }
     // Its rings round the spine
-    const uint32_t outside = static_cast<uint32_t>(mesh.vertices.size());
+    std::vector<glm::vec3> ring(static_cast<size_t>((kRings + 1) * kSides));
+    std::vector<glm::vec3> normal(ring.size());
     for (int i = 0; i <= kRings; ++i)
     {
         const float t = static_cast<float>(i) / static_cast<float>(kRings);
@@ -173,32 +174,49 @@ MeshData SockShape(const glm::vec3& pivot, float angle, float strength, float se
         const float ripple = 1.0f + 0.06f * filled * std::sin(t * 11.0f - seconds * 10.0f);
         const float open = i == 0 ? 1.0f : glm::mix(0.35f, 1.0f, std::sqrt(filled));
         const float radius = glm::mix(kMouth, kTail, t) * ripple;
-        // Five bands, orange and white, the ring at its mouth dark metal
-        const int band = std::min(static_cast<int>(t * 5.0f), 4);
-        const uint32_t colour = i == 0 ? steel : PaintVertex(band % 2 == 0 ? glm::vec3(0.95f, 0.36f, 0.06f) : glm::vec3(0.93f));
         for (int s = 0; s < kSides; ++s)
         {
             const float a = glm::two_pi<float>() * static_cast<float>(s) / static_cast<float>(kSides);
             const glm::vec3 radial = u * (std::cos(a) * radius * open) + v * (std::sin(a) * radius);
-            add(spine[static_cast<size_t>(i)] + radial, glm::normalize(radial), colour);
+            ring[static_cast<size_t>(i * kSides + s)] = spine[static_cast<size_t>(i)] + radial;
+            normal[static_cast<size_t>(i * kSides + s)] = glm::normalize(radial);
         }
     }
-    const uint32_t inside = static_cast<uint32_t>(mesh.vertices.size());
-    for (uint32_t k = outside; k < inside; ++k)
+    // Five bands, orange and white, each its own run of rings so the colours meet in a clean line, a dark hem round the mouth
+    constexpr int kBand = kRings / 5;
+    for (int band = 0; band < 5; ++band)
     {
-        const MeshVertex v = mesh.vertices[k];
-        add(v.position, -v.normal, v.color);
-    }
-    for (int i = 0; i < kRings; ++i)
-    {
-        for (int s = 0; s < kSides; ++s)
+        const uint32_t colour = PaintVertex(band % 2 == 0 ? glm::vec3(0.95f, 0.36f, 0.06f) : glm::vec3(0.93f));
+        for (int face = 0; face < 2; ++face)
         {
-            const uint32_t a = static_cast<uint32_t>(i * kSides + s);
-            const uint32_t b = static_cast<uint32_t>(i * kSides + (s + 1) % kSides);
-            const uint32_t c = a + kSides;
-            const uint32_t d = b + kSides;
-            mesh.indices.insert(mesh.indices.end(), {outside + a, outside + c, outside + b, outside + b, outside + c, outside + d});
-            mesh.indices.insert(mesh.indices.end(), {inside + a, inside + b, inside + c, inside + b, inside + d, inside + c});
+            const float sign = face == 0 ? 1.0f : -1.0f;
+            const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+            for (int i = band * kBand; i <= (band + 1) * kBand; ++i)
+            {
+                for (int s = 0; s < kSides; ++s)
+                {
+                    const size_t at = static_cast<size_t>(i * kSides + s);
+                    add(ring[at], normal[at] * sign, colour);
+                }
+            }
+            for (int i = 0; i < kBand; ++i)
+            {
+                for (int s = 0; s < kSides; ++s)
+                {
+                    const uint32_t a = base + static_cast<uint32_t>(i * kSides + s);
+                    const uint32_t b = base + static_cast<uint32_t>(i * kSides + (s + 1) % kSides);
+                    const uint32_t c = a + kSides;
+                    const uint32_t d = b + kSides;
+                    if (face == 0)
+                    {
+                        mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
+                    }
+                    else
+                    {
+                        mesh.indices.insert(mesh.indices.end(), {a, b, c, b, d, c});
+                    }
+                }
+            }
         }
     }
     return mesh;
@@ -4089,6 +4107,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     physics.OptimizeBroadPhase();
     // The windsock by the pad
     m_windsock = Entity{};
+    m_windsockPivot = glm::vec3(0.0f);
     if (glm::length(m_plan.windsock) > 0.0f && !m_terrain.Submerged())
     {
         const float raise = lift({m_plan.windsock.x, m_plan.windsock.z}, 0.3f);
@@ -4353,6 +4372,14 @@ void SiteMap::ShowFarLand(Scene& scene, const glm::vec3& eye, bool there)
         {
             renderer->visible = over;
         }
+    }
+}
+
+void SiteMap::ShowPower(Scene& scene, const LevelLights& lights)
+{
+    for (const std::unique_ptr<FacilityMap>& building : m_buildings)
+    {
+        building->ShowPower(scene, lights);
     }
 }
 

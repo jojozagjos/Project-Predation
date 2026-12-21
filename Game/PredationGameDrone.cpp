@@ -262,7 +262,7 @@ void PredationGame::RegisterDroneCommands()
                                                           std::to_string(room.floor) + (room.dark ? ", dark" : "") + corners);
                                 PRED_LOG_INFO(Gameplay, "site_room: building {} room {} floor {}{}", b, r, room.floor, corners);
                             });
-    console.RegisterCommand("site_door", "Put the free camera before a door, the n-th of its kind, and open or shut it: site_door <swing|slide|roll|airlock> [n] [open|shut] [back]",
+    console.RegisterCommand("site_door", "Put the free camera before a door, the n-th of its kind, and open or shut it: site_door <swing|slide|roll|airlock|stall|shower> [n] [open|shut] [back]",
                             [this](const std::vector<std::string>& args)
                             {
                                 const std::string kind = args.size() >= 2 ? args[1] : "swing";
@@ -270,7 +270,8 @@ void PredationGame::RegisterDroneCommands()
                                 for (size_t i = 0; i < m_world.DoorCount(); ++i)
                                 {
                                     const WorldObjects::Door& door = m_world.Doors()[i];
-                                    const std::string is = door.slides ? "slide" : door.rollUp ? "roll" : door.partner >= 0 ? "airlock" : "swing";
+                                    const std::string is = door.slides ? "slide" : door.rollUp ? "roll" : door.partner >= 0 ? "airlock" : door.panelOffset.x < 0.5f && std::none_of(m_world.HidingSpots().begin(), m_world.HidingSpots().end(), [&](const WorldObjects::HidingSpot& spot) { return spot.doorIndex == static_cast<int>(i); })
+                                                             ? (door.panelOffset.x < 0.4f ? "stall" : "shower") : "swing";
                                     if (is != kind || door.panelOffset.y < 0.8f || left-- > 0)
                                     {
                                         continue;
@@ -696,9 +697,15 @@ void PredationGame::RegisterDroneCommands()
                                 const glm::vec3 pad = m_facility.Plan().landing;
                                 const glm::vec3 at = pivot + glm::normalize(glm::vec3(pad.x - pivot.x, 0.0f, pad.z - pivot.z) + glm::vec3(1.0e-4f, 0.0f, 0.0f)) * 8.0f;
                                 m_player.Teleport(glm::vec3(at.x, m_facility.Terrain().Height(at.x, at.z) + 0.1f, at.z));
-                                const glm::vec3 to = pivot - at;
-                                m_lookYaw = std::atan2(to.x, -to.z);
-                                m_lookPitch = 0.3f;
+                                // The free camera there too, where it is in use
+                                const glm::vec3 eye{at.x, m_facility.Terrain().Height(at.x, at.z) + 1.7f, at.z};
+                                const glm::vec3 way = glm::normalize(pivot - eye);
+                                if (m_cameraMode == CameraMode::Fly)
+                                {
+                                    m_camera.position = eye;
+                                }
+                                m_lookYaw = std::atan2(way.x, -way.z);
+                                m_lookPitch = std::asin(way.y);
                             });
     console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] [back] (adit 0 the mine's, 1 on another building's joined to it; back: from the cave); "
                             "site_cave [n] water: over the water in its lowest chamber, if it is flooded",

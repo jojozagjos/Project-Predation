@@ -1479,18 +1479,19 @@ bool StartDownload(MissionState& state)
 
 Worked WorkBoard(MissionState& state, const MissionPlan& plan, int control)
 {
-    if (!CanRestorePower(state))
-    {
-        return Worked::Nothing;
-    }
+    // Its door opened and shut whenever, done or not
     if (control == kBoardDoor)
     {
-        if (state.boardOpen)
+        if (state.stage == MissionState::Stage::None)
         {
             return Worked::Nothing;
         }
-        state.boardOpen = true;
+        state.boardOpen = !state.boardOpen;
         return Worked::Opened;
+    }
+    if (!CanRestorePower(state))
+    {
+        return Worked::Nothing;
     }
     const int breaker = control - kBoardBreaker;
     if (!state.boardOpen || control < kBoardMain || breaker >= MissionSpec::kBoardBreakers)
@@ -1534,19 +1535,15 @@ Worked WorkBoard(MissionState& state, const MissionPlan& plan, int control)
 
 Worked WorkCabinet(MissionState& state, const MissionPlan& plan, int control)
 {
+    if (control == kCabinetDoor && plan.feedCut && state.stage != MissionState::Stage::None)
+    {
+        state.cabinetOpen = !state.cabinetOpen;
+        return Worked::Opened;
+    }
     if (!plan.feedCut || state.fed || state.stage == MissionState::Stage::None || state.stage == MissionState::Stage::Over || control < 0 ||
-        control >= kCabinetControls)
+        control >= kCabinetControls || control == kCabinetDoor)
     {
         return Worked::Nothing;
-    }
-    if (control == kCabinetDoor)
-    {
-        if (state.cabinetOpen)
-        {
-            return Worked::Nothing;
-        }
-        state.cabinetOpen = true;
-        return Worked::Opened;
     }
     if (!state.cabinetOpen)
     {
@@ -1657,22 +1654,19 @@ Worked WorkConsole(MissionState& state, const MissionPlan& plan, int system)
 
 Worked WorkTransmitter(MissionState& state, const MissionPlan& plan, int control)
 {
-    if (!plan.AtTransmitter() || state.stage != MissionState::Stage::Find || plan.markers.empty())
+    // Its lid lifted and shut whenever, done or not
+    if (control == kCaseLid && plan.AtTransmitter() && !plan.markers.empty() && state.stage != MissionState::Stage::None)
+    {
+        state.device = static_cast<uint8_t>(state.device ^ MissionState::kLidOpen);
+        return Worked::Opened;
+    }
+    if (!plan.AtTransmitter() || state.stage != MissionState::Stage::Find || plan.markers.empty() || control == kCaseLid)
     {
         return Worked::Nothing;
     }
     // Brought back on the air
     if (plan.kind == MissionPlan::Kind::Revive)
     {
-        if (control == kCaseLid)
-        {
-            if ((state.device & MissionState::kLidOpen) != 0)
-            {
-                return Worked::Nothing;
-            }
-            state.device = static_cast<uint8_t>(state.device | MissionState::kLidOpen);
-            return Worked::Opened;
-        }
         if ((state.device & MissionState::kLidOpen) == 0)
         {
             return Worked::Nothing;
@@ -1695,15 +1689,6 @@ Worked WorkTransmitter(MissionState& state, const MissionPlan& plan, int control
         state.readings = 1;
         state.stage = MissionState::Stage::Carry;
         return Worked::Done;
-    }
-    if (control == kCaseLid)
-    {
-        if ((state.device & MissionState::kLidOpen) != 0)
-        {
-            return Worked::Nothing;
-        }
-        state.device = static_cast<uint8_t>(state.device | MissionState::kLidOpen);
-        return Worked::Opened;
     }
     if ((state.device & MissionState::kLidOpen) == 0)
     {

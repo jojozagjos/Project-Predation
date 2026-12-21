@@ -6,6 +6,7 @@
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -145,9 +146,9 @@ bool InteractionSystem::InSight(const PhysicsWorld& physics, const glm::vec3& ey
     {
         return false;
     }
-    // Something right at it
+    // Something right at it: set into it (the ray starts inside), not a wall's breadth in front of it
     const RayHit back = physics.RayCast(point, -along, distance);
-    return !back || back.distance < 0.03f || front.distance + back.distance > distance - 0.02f;
+    return !back || back.distance < 0.002f || front.distance + back.distance > distance - 0.02f;
 }
 
 const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scene,
@@ -165,6 +166,55 @@ const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scen
     const Interactable* best = nullptr;
     float bestDistance = 0.0f;
 
+    // Whatever is right under the pointer comes first
+    float bestHit = 1.0e9f;
+    for (const auto& [key, interactable] : m_interactables)
+    {
+        if (!interactable.enabled || interactable.closeUp != closeUp || interactable.boxMin.x > interactable.boxMax.x || !scene.IsAlive(interactable.entity))
+        {
+            continue;
+        }
+        const Transform* transform = scene.GetTransform(interactable.entity);
+        if (transform == nullptr)
+        {
+            continue;
+        }
+        const glm::quat back = glm::inverse(transform->rotation);
+        const glm::vec3 scale = glm::max(transform->scale, glm::vec3(1e-4f));
+        const glm::vec3 from = back * (eye - transform->position) / scale;
+        const glm::vec3 way = back * aim / scale;
+        // The pointer's line through its box, slab by slab, padded a little
+        float enter = 0.0f;
+        float leave = 1.0e9f;
+        for (int axis = 0; axis < 3 && enter <= leave; ++axis)
+        {
+            const float low = interactable.boxMin[axis] - 0.01f;
+            const float high = interactable.boxMax[axis] + 0.01f;
+            if (std::abs(way[axis]) < 1e-6f)
+            {
+                enter = from[axis] < low || from[axis] > high ? 1.0e9f : enter;
+                continue;
+            }
+            const float a = (low - from[axis]) / way[axis];
+            const float b = (high - from[axis]) / way[axis];
+            enter = std::max(enter, std::min(a, b));
+            leave = std::min(leave, std::max(a, b));
+        }
+        if (enter > leave || enter >= bestHit)
+        {
+            continue;
+        }
+        // Its frame is only turned and stretched, so how far along is in metres too
+        const float distance = enter;
+        if (distance > interactable.range || !InSight(physics, eye, FocusPoint(scene, interactable), interactable))
+        {
+            continue;
+        }
+        bestHit = enter;
+        best = &interactable;
+        bestDistance = distance;
+    }
+
     for (const auto& [key, interactable] : m_interactables)
     {
         if (!interactable.enabled || interactable.closeUp != closeUp || !scene.IsAlive(interactable.entity))
@@ -181,7 +231,7 @@ const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scen
         }
 
         const float dot = glm::dot(toPoint / distance, aim);
-        if (dot <= bestDot)
+        if (bestHit < 1.0e9f || dot <= bestDot)
         {
             continue;
         }

@@ -1825,6 +1825,8 @@ void PredationGame::UpdateCreatureVisuals(float dt)
     if (!(m_paused && m_sessionMode == SessionMode::Offline))
     {
         UpdateGiant(dt);
+        // Shaking dies away, whatever set it off
+        m_tremor = std::max(m_tremor - dt * 2.2f, 0.0f);
     }
     // A client's creatures have no mind here
     const bool shownOnly = !IsAuthority();
@@ -2983,7 +2985,7 @@ void PredationGame::RegisterCreatureCommands()
             }
             if (m_sessionMode == SessionMode::Client)
             {
-                m_client.SendInteract(static_cast<uint8_t>(InteractionKind::HidingSpot), static_cast<uint8_t>(index));
+                m_client.SendInteract(static_cast<uint8_t>(InteractionKind::HidingSpot), static_cast<uint16_t>(index));
                 return;
             }
             if (!PerformInteraction(InteractionKind::HidingSpot, index, LocalPlayerId()))

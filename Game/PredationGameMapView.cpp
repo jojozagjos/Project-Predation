@@ -221,49 +221,117 @@ void Diamond(ImDrawList* draw, const ImVec2& at, float r, ImU32 colour, bool fil
     }
 }
 
-// A landing area's mark by what the orbit scan makes of it (RegionKindDef::category)
+// A landing area's mark by what the orbit scan makes of it (RegionKindDef::category), on a dark plate so it reads over the globe
 void CategoryMark(ImDrawList* draw, const ImVec2& at, const std::string& category, float r, ImU32 colour)
 {
+    const float alpha = static_cast<float>((colour >> IM_COL32_A_SHIFT) & 0xFFu) / 255.0f;
+    draw->AddCircleFilled(at, r * 1.5f, Faded(IM_COL32(6, 9, 13, 215), alpha), 24);
+    draw->AddCircle(at, r * 1.5f, colour, 24, 1.3f);
+    const float line = std::max(r * 0.2f, 1.2f);
     if (category == "structure")
     {
-        draw->AddRectFilled({at.x - r * 0.45f, at.y - r * 0.45f}, {at.x + r * 0.45f, at.y + r * 0.45f}, colour);
-        draw->AddRect({at.x - r, at.y - r}, {at.x + r, at.y + r}, colour, 0.0f, 0, 1.5f);
+        // Two blocks of building, the taller with a mast
+        draw->AddRectFilled({at.x - r * 0.85f, at.y - r * 0.35f}, {at.x - r * 0.05f, at.y + r * 0.7f}, colour);
+        draw->AddRectFilled({at.x + r * 0.1f, at.y - r * 0.75f}, {at.x + r * 0.8f, at.y + r * 0.7f}, colour);
+        draw->AddLine({at.x + r * 0.45f, at.y - r * 0.75f}, {at.x + r * 0.45f, at.y - r * 1.05f}, colour, line);
     }
     else if (category == "wreck")
     {
-        draw->AddLine({at.x - r, at.y - r * 0.7f}, {at.x - r * 0.15f, at.y + r * 0.05f}, colour, 2.0f);
-        draw->AddLine({at.x + r * 0.15f, at.y + r * 0.25f}, {at.x + r, at.y + r * 0.9f}, colour, 2.0f);
-        draw->AddLine({at.x + r, at.y - r * 0.8f}, {at.x - r, at.y + r * 0.8f}, colour, 2.0f);
+        // A hull broken in two, a piece off it
+        const ImVec2 bow[4] = {{at.x - r * 0.95f, at.y + r * 0.1f}, {at.x - r * 0.15f, at.y - r * 0.55f}, {at.x - r * 0.05f, at.y - r * 0.1f}, {at.x - r * 0.75f, at.y + r * 0.5f}};
+        const ImVec2 stern[4] = {{at.x + r * 0.15f, at.y + r * 0.05f}, {at.x + r * 0.55f, at.y - r * 0.2f}, {at.x + r * 0.95f, at.y + r * 0.45f}, {at.x + r * 0.35f, at.y + r * 0.7f}};
+        draw->AddConvexPolyFilled(bow, 4, colour);
+        draw->AddConvexPolyFilled(stern, 4, colour);
+        draw->AddCircleFilled({at.x + r * 0.05f, at.y - r * 0.7f}, r * 0.14f, colour);
     }
     else if (category == "signal")
     {
-        draw->AddCircleFilled(at, r * 0.35f, colour);
+        // A mast sending
+        draw->AddLine({at.x, at.y - r * 0.2f}, {at.x, at.y + r * 0.8f}, colour, line);
+        draw->AddLine({at.x - r * 0.35f, at.y + r * 0.8f}, {at.x + r * 0.35f, at.y + r * 0.8f}, colour, line);
+        draw->AddCircleFilled({at.x, at.y - r * 0.3f}, r * 0.2f, colour);
         for (const float side : {-1.0f, 1.0f})
         {
-            for (const float reach : {0.7f, 1.15f})
+            const float middle = side > 0.0f ? 0.0f : 3.14159265f;
+            for (const float reach : {0.55f, 0.95f})
             {
-                const float middle = side > 0.0f ? 0.0f : 3.14159265f;
-                draw->PathArcTo(at, r * reach, middle - 0.75f, middle + 0.75f, 10);
-                draw->PathStroke(colour, 0, 1.4f);
+                draw->PathArcTo({at.x, at.y - r * 0.3f}, r * reach, middle - 0.6f, middle + 0.6f, 10);
+                draw->PathStroke(colour, 0, line);
             }
         }
     }
     else if (category == "survey")
     {
-        const ImVec2 points[3] = {{at.x, at.y - r * 1.05f}, {at.x + r, at.y + r * 0.75f}, {at.x - r, at.y + r * 0.75f}};
-        draw->AddPolyline(points, 3, colour, ImDrawFlags_Closed, 1.5f);
-        draw->AddCircleFilled({at.x, at.y + r * 0.1f}, r * 0.28f, colour);
+        // A marker flag in the ground
+        draw->AddLine({at.x - r * 0.45f, at.y - r * 0.85f}, {at.x - r * 0.45f, at.y + r * 0.85f}, colour, line);
+        const ImVec2 flag[3] = {{at.x - r * 0.45f, at.y - r * 0.85f}, {at.x + r * 0.8f, at.y - r * 0.45f}, {at.x - r * 0.45f, at.y - r * 0.05f}};
+        draw->AddConvexPolyFilled(flag, 3, colour);
+        draw->AddLine({at.x - r * 0.85f, at.y + r * 0.85f}, {at.x + r * 0.2f, at.y + r * 0.85f}, colour, line);
     }
     else if (category == "anomaly")
     {
-        draw->AddCircle(at, r, colour, 0, 1.2f);
-        draw->AddCircle(at, r * 0.55f, colour, 0, 1.2f);
+        draw->AddCircle(at, r * 0.85f, colour, 0, line);
+        draw->AddCircleFilled(at, r * 0.3f, colour);
     }
     else
     {
-        draw->AddCircleFilled(at, r * 0.5f, colour);
-        draw->AddCircle(at, r, colour, 0, 1.5f);
+        draw->AddCircleFilled(at, r * 0.45f, colour);
     }
+}
+
+// What is under the pointer, on a plate by it
+void HoverCard(const ImVec2& mouse, const std::string& title, const std::vector<std::pair<std::string, ImU32>>& lines, const std::string& category, ImU32 accent)
+{
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    const float big = ImGui::GetFontSize() * 1.15f;
+    const float body = ImGui::GetFontSize();
+    const float pad = 12.0f;
+    const float icon = category.empty() ? 0.0f : 30.0f;
+    float wide = TextSize(title.c_str(), big).x + icon;
+    for (const auto& [text, colour] : lines)
+    {
+        wide = std::max(wide, TextSize(text.c_str(), body).x);
+    }
+    const float high = pad * 2.0f + big + 6.0f + static_cast<float>(lines.size()) * (body + 3.0f);
+    const ImVec2 view = ImGui::GetMainViewport()->Size;
+    ImVec2 min{mouse.x + 22.0f, mouse.y + 18.0f};
+    if (min.x + wide + pad * 2.0f > view.x - 8.0f)
+    {
+        min.x = mouse.x - 22.0f - wide - pad * 2.0f;
+    }
+    if (min.y + high > view.y - 70.0f)
+    {
+        min.y = mouse.y - 18.0f - high;
+    }
+    const ImVec2 max{min.x + wide + pad * 2.0f, min.y + high};
+    draw->AddRectFilled(min, max, IM_COL32(8, 11, 15, 238), 3.0f);
+    draw->AddRect(min, max, IM_COL32(70, 78, 88, 255), 3.0f);
+    draw->AddRectFilled(min, {min.x + 3.0f, max.y}, accent, 3.0f, ImDrawFlags_RoundCornersLeft);
+    float y = min.y + pad;
+    if (!category.empty())
+    {
+        CategoryMark(draw, {min.x + pad + 10.0f, y + big * 0.5f}, category, 6.5f, accent);
+    }
+    draw->AddText(ImGui::GetFont(), big, {min.x + pad + icon, y}, kText, title.c_str());
+    y += big + 6.0f;
+    draw->AddLine({min.x + pad, y - 3.0f}, {max.x - pad, y - 3.0f}, IM_COL32(52, 58, 66, 255));
+    for (const auto& [text, colour] : lines)
+    {
+        draw->AddText(ImGui::GetFont(), body, {min.x + pad, y + 2.0f}, colour, text.c_str());
+        y += body + 3.0f;
+    }
+}
+
+// The time of day at a place, from where its sun is
+std::string LocalTime(const glm::vec3& sun, const LandingRegion& region)
+{
+    const float sunLon = std::atan2(sun.z, sun.x);
+    const float hourAngle = std::remainder(region.latLon.y * kDegrees - sunLon, kTau);
+    float hours = 12.0f - hourAngle / kTau * 24.0f;
+    hours = std::fmod(hours + 24.0f, 24.0f);
+    char text[16];
+    std::snprintf(text, sizeof(text), "%02d:%02d", static_cast<int>(hours), static_cast<int>(std::fmod(hours, 1.0f) * 60.0f));
+    return std::string(text);
 }
 
 void Brackets(ImDrawList* draw, const ImVec2& at, float r, ImU32 colour)
@@ -1360,16 +1428,23 @@ void PredationGame::DrawSystemMap()
         else if (globe != nullptr)
         {
             const glm::vec3 eye = glm::normalize(shot.Eye());
-            float best = 16.0f;
+            const float nameSize = ImGui::GetFontSize() * 1.05f;
+            float best = 18.0f;
             for (int i = 0; i < static_cast<int>(globe->regions.size()); ++i)
             {
                 const glm::vec3 at = AreaOnGlobe(globe->regions[static_cast<size_t>(i)]);
                 ImVec2 point;
-                if (!RegionKnown(*globe, i) || glm::dot(at, eye) < 0.12f || !toScreen(at, point))
+                if (!RegionKnown(*globe, i) || glm::dot(at, eye) < 0.05f || !toScreen(at * 1.01f, point))
                 {
                     continue;
                 }
-                const float apart = std::hypot(point.x - io.MousePos.x, point.y - io.MousePos.y);
+                float apart = std::hypot(point.x - io.MousePos.x, point.y - io.MousePos.y);
+                // Its name beside it as good as the mark
+                const float nameWide = TextSize(globe->regions[static_cast<size_t>(i)].designation.c_str(), nameSize).x;
+                if (io.MousePos.x > point.x && io.MousePos.x < point.x + 30.0f + nameWide && std::abs(io.MousePos.y - point.y) < nameSize * 1.2f)
+                {
+                    apart = std::min(apart, 10.0f);
+                }
                 if (apart < best)
                 {
                     best = apart;
@@ -1649,8 +1724,8 @@ void PredationGame::DrawSystemMap()
     // Over the picture
     ImFont* font = ImGui::GetFont();
     (void)font;
-    const float small = ImGui::GetFontSize() * 0.85f;
-    const float tiny = ImGui::GetFontSize() * 0.72f;
+    const float small = ImGui::GetFontSize() * 1.05f;
+    const float tiny = ImGui::GetFontSize() * 0.85f;
     if (m_mapLevel == MapLevel::Galaxy)
     {
         const glm::vec3 focus = m_mapView.FocusPoint();
@@ -1928,17 +2003,17 @@ void PredationGame::DrawSystemMap()
             {
                 // Marked by what the scan makes of it
                 const RegionKindDef* kind = m_universeData.RegionKind(region.kind);
-                CategoryMark(draw, point, kind != nullptr ? kind->category : std::string(), 7.0f, colour);
+                CategoryMark(draw, point, kind != nullptr ? kind->category : std::string(), 7.5f, colour);
             }
             if (picked || hover)
             {
-                Brackets(draw, point, 13.0f, Faded(picked ? kAmber : IM_COL32(255, 255, 255, 200), fade));
+                Brackets(draw, point, 16.0f, Faded(picked ? kAmber : IM_COL32(255, 255, 255, 200), fade));
             }
             // On a plate of its own where there is a contract taken on
             const CampaignState::Contract* contract = ContractAt(shown->id.Packed(), globe->index, i);
             const bool job = contract != nullptr && contract->status == CampaignState::Contract::Status::Accepted;
             const std::string work = contract == nullptr ? std::string() : (job ? "CONTRACT ACCEPTED   " : "CONTRACT   ") + PayText(*contract);
-            const float beside = job ? 26.0f : 14.0f;
+            const float beside = job ? 28.0f : 18.0f;
             if (job)
             {
                 const float wide = std::max(TextSize(region.designation.c_str(), small).x, TextSize(work.c_str(), tiny).x);
@@ -1980,38 +2055,70 @@ void PredationGame::DrawSystemMap()
             }
         }
     }
-    // What is under the pointer, in a line or two, by it
+    // What is under the pointer, on a card by it
     if (hovered && m_mapDragButton < 0)
     {
-        std::string tip;
+        const ImVec2 pointer = ImGui::GetIO().MousePos;
         if (m_mapLevel == MapLevel::Galaxy && m_mapHasHoverSystem)
         {
             const SystemGlance& glance = m_universe.Glance(SystemId::Unpack(m_mapHoverSystem));
             const float lightYears = glm::length(glance.position - Travel::GalaxyPosition(m_campaign, m_universe));
-            tip = glance.name + "\n" + Number(lightYears, 1) + " light years" +
-                  (m_mapHoverSystem == m_campaign.system ? "   the ship is here" : "   crossing " + About(Travel::InterstellarSeconds(lightYears, ShipDrive())));
+            std::vector<std::pair<std::string, ImU32>> lines{{Number(lightYears, 1) + " light years away", kText}};
+            lines.emplace_back(m_mapHoverSystem == m_campaign.system ? "The ship is here" : "Crossing " + About(Travel::InterstellarSeconds(lightYears, ShipDrive())),
+                               m_mapHoverSystem == m_campaign.system ? kShipColour : kDim);
+            HoverCard(pointer, glance.name, lines, "", kAmber);
         }
         else if (m_mapLevel == MapLevel::System && m_mapHovered >= 0)
         {
             const Body& body = shown->bodies[static_cast<size_t>(m_mapHovered)];
-            tip = body.name + "\n" + (body.kind == BodyKind::Moon ? "Moon" : body.gas ? "Gas giant" : "Planet");
-            if (ours && !(m_campaign.body == body.index && !m_campaign.travel.underway))
+            std::vector<std::pair<std::string, ImU32>> lines{{body.kind == BodyKind::Moon ? "Moon" : body.gas ? "Gas giant" : "Planet", kText}};
+            if (ours && m_campaign.body == body.index && !m_campaign.travel.underway)
+            {
+                lines.emplace_back("The ship is here", kShipColour);
+            }
+            else if (ours)
             {
                 const float distance = glm::length(shown->Position(body.index, m_campaign.clock) - Travel::ShipPosition(m_campaign, *shown));
-                tip += "   " + Number(distance, 2) + " AU, " + About(Travel::Seconds(distance * 1.15f, ShipDrive()));
+                lines.emplace_back(Number(distance, 2) + " AU away, " + About(Travel::Seconds(distance * 1.15f, ShipDrive())) + " flying", kDim);
             }
-            tip += "\nDouble-click to see its surface";
+            int areas = 0;
+            for (int i = 0; i < static_cast<int>(body.regions.size()); ++i)
+            {
+                areas += RegionKnown(body, i) ? 1 : 0;
+            }
+            if (body.Landable())
+            {
+                lines.emplace_back(areas == 1 ? "1 landing area" : std::to_string(areas) + " landing areas", kDim);
+            }
+            if (Job(shown->id.Packed(), body.index) != nullptr)
+            {
+                lines.emplace_back("Contract taken on here", kJob);
+            }
+            HoverCard(pointer, body.name, lines, "", kAmber);
         }
         else if (m_mapLevel == MapLevel::Body && globe != nullptr && m_mapHoverRegion >= 0)
         {
             const LandingRegion& region = globe->regions[static_cast<size_t>(m_mapHoverRegion)];
             const RegionKindDef* kind = m_universeData.RegionKind(region.kind);
-            tip = region.designation + "\n" + (kind != nullptr ? kind->name : region.kind) +
-                  (glm::dot(AreaOnGlobe(region), SunOverBody(*shown, *globe)) > 0.0f ? "   day" : "   night");
-        }
-        if (!tip.empty())
-        {
-            ImGui::SetTooltip("%s", tip.c_str());
+            const glm::vec3 sun = SunOverBody(*shown, *globe);
+            const bool day = glm::dot(AreaOnGlobe(region), sun) > 0.0f;
+            const bool port = RegionIsPort(*globe, m_mapHoverRegion);
+            std::vector<std::pair<std::string, ImU32>> lines{{kind != nullptr ? kind->name : region.kind, kText}};
+            lines.emplace_back((day ? "Day, " : "Night, ") + LocalTime(sun, region) + " there", day ? kText : kNight);
+            if (port)
+            {
+                lines.emplace_back("Outpost: the ship lands here", kHub);
+            }
+            if (const CampaignState::Contract* contract = ContractAt(shown->id.Packed(), globe->index, m_mapHoverRegion))
+            {
+                const bool taken = contract->status == CampaignState::Contract::Status::Accepted;
+                lines.emplace_back((taken ? "Contract taken on, " : "Contract, ") + PayText(*contract), taken ? kJob : kAmber);
+            }
+            else if (LeadAt(shown->id.Packed(), globe->index, m_mapHoverRegion) != nullptr)
+            {
+                lines.emplace_back("Finding", kAmber);
+            }
+            HoverCard(pointer, region.designation, lines, port ? std::string() : kind != nullptr ? kind->category : std::string(), port ? kHub : day ? kAmber : kNight);
         }
     }
     // The fade between scales
@@ -2162,7 +2269,7 @@ void PredationGame::DrawMapBars(const StarSystem* shown)
             for (const Key& key : keys)
             {
                 const ImVec2 at = ImGui::GetCursorScreenPos();
-                const ImVec2 middle{at.x + 9.0f, at.y + line * 0.5f};
+                const ImVec2 middle{at.x + 11.0f, at.y + line * 0.5f};
                 switch (key.mark)
                 {
                 case 0: Diamond(draw, middle, 4.5f, kHub, true); break;
@@ -2170,34 +2277,65 @@ void PredationGame::DrawMapBars(const StarSystem* shown)
                 case 2: Diamond(draw, middle, 6.0f, kGo, false); break;
                 case 3: draw->AddCircle(middle, 5.5f, IM_COL32(220, 226, 230, 150), 16, 1.0f); break;
                 case 5: draw->AddLine({middle.x - 7.0f, middle.y}, {middle.x + 7.0f, middle.y}, IM_COL32(236, 156, 64, 200), 1.5f); break;
-                case 7: CategoryMark(draw, middle, "structure", 5.0f, kText); break;
-                case 8: CategoryMark(draw, middle, "wreck", 5.0f, kText); break;
-                case 9: CategoryMark(draw, middle, "signal", 5.0f, kText); break;
-                case 10: CategoryMark(draw, middle, "survey", 5.0f, kText); break;
+                case 7: CategoryMark(draw, middle, "structure", 6.5f, kText); break;
+                case 8: CategoryMark(draw, middle, "wreck", 6.5f, kText); break;
+                case 9: CategoryMark(draw, middle, "signal", 6.5f, kText); break;
+                case 10: CategoryMark(draw, middle, "survey", 6.5f, kText); break;
                 default:
                     draw->AddLine({middle.x - 7.0f, middle.y}, {middle.x - 2.0f, middle.y}, IM_COL32(120, 170, 220, 160), 1.5f);
                     draw->AddLine({middle.x + 2.0f, middle.y}, {middle.x + 7.0f, middle.y}, IM_COL32(120, 170, 220, 160), 1.5f);
                     break;
                 }
-                ImGui::SetCursorScreenPos({at.x + 24.0f, at.y});
+                ImGui::SetCursorScreenPos({at.x + 28.0f, at.y});
                 ImGui::TextColored(kDimText, "%s", key.words);
+                ImGui::Dummy({0.0f, 2.0f});
             }
         }
         ImGui::End();
     }
 
-    // Along the bottom
-    const char* help = m_mapLevel == MapLevel::Body ? "Click  pick an area    Drag  turn the globe    Wheel  zoom    Backspace  back    Esc  close"
-                                                    : "Click  pick    Double-click  open    Drag  turn    Wheel  zoom    Backspace  back    Esc  close";
-    const float width = std::min(ImGui::CalcTextSize(help).x + 32.0f, size.x - 32.0f);
-    ImGui::SetNextWindowPos({origin.x + size.x * 0.5f, origin.y + size.y - 14.0f}, ImGuiCond_Always, {0.5f, 1.0f});
-    ImGui::SetNextWindowSize({width, 0.0f});
-    ImGui::SetNextWindowBgAlpha(0.7f);
-    if (ImGui::Begin("##maphelp", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs))
+    // Along the bottom, each key in its own box and the controls kept apart
     {
-        ImGui::TextColored(kDimText, "%s", help);
+        using Control = std::pair<const char*, const char*>;
+        static const std::vector<Control> kGlobe{{"Click", "pick an area"}, {"Drag", "turn the globe"}, {"Wheel", "zoom"}, {"Backspace", "back"}, {"Esc", "close"}};
+        static const std::vector<Control> kSpace{{"Click", "pick"}, {"Double-click", "open"}, {"Drag", "turn"}, {"Wheel", "zoom"}, {"Backspace", "back"}, {"Esc", "close"}};
+        const std::vector<Control>& controls = m_mapLevel == MapLevel::Body ? kGlobe : kSpace;
+        constexpr float kGap = 30.0f;
+        float width = 0.0f;
+        for (const auto& [key, does] : controls)
+        {
+            width += ImGui::CalcTextSize(key).x + 14.0f + 8.0f + ImGui::CalcTextSize(does).x + kGap;
+        }
+        width -= kGap;
+        const float high = ImGui::GetTextLineHeight() + 22.0f;
+        const ImVec2 min{origin.x + (size.x - width) * 0.5f - 16.0f, origin.y + size.y - 14.0f - high};
+        const ImVec2 max{min.x + width + 32.0f, min.y + high};
+        ImGui::SetNextWindowPos(min);
+        ImGui::SetNextWindowSize({max.x - min.x, max.y - min.y});
+        ImGui::Begin("##maphelp", nullptr, kPanel | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilled(min, max, IM_COL32(8, 11, 15, 200), 3.0f);
+        draw->AddRect(min, max, IM_COL32(56, 62, 70, 255), 3.0f);
+        float x = min.x + 16.0f;
+        const float y = min.y + 11.0f;
+        for (size_t i = 0; i < controls.size(); ++i)
+        {
+            const auto& [key, does] = controls[i];
+            const float keyWide = ImGui::CalcTextSize(key).x + 14.0f;
+            draw->AddRectFilled({x, y - 4.0f}, {x + keyWide, y + ImGui::GetTextLineHeight() + 4.0f}, IM_COL32(34, 39, 46, 255), 3.0f);
+            draw->AddRect({x, y - 4.0f}, {x + keyWide, y + ImGui::GetTextLineHeight() + 4.0f}, IM_COL32(110, 118, 128, 255), 3.0f);
+            draw->AddText({x + 7.0f, y}, kText, key);
+            x += keyWide + 8.0f;
+            draw->AddText({x, y}, kDim, does);
+            x += ImGui::CalcTextSize(does).x;
+            if (i + 1 < controls.size())
+            {
+                draw->AddLine({x + kGap * 0.5f, min.y + 8.0f}, {x + kGap * 0.5f, max.y - 8.0f}, IM_COL32(64, 70, 80, 255), 1.0f);
+            }
+            x += kGap;
+        }
+        ImGui::End();
     }
-    ImGui::End();
 }
 
 const CampaignState::Contract* PredationGame::Job(uint64_t system, int body) const
@@ -2790,17 +2928,7 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
     const bool heading = ours && m_campaign.travel.underway && m_campaign.travel.target == body->index;
     const glm::vec3 sun = SunOverBody(system, *body);
 
-    // The local time at a place
-    const auto localTime = [&](const LandingRegion& region)
-    {
-        const float sunLon = std::atan2(sun.z, sun.x);
-        const float hourAngle = std::remainder(region.latLon.y * kDegrees - sunLon, kTau);
-        float hours = 12.0f - hourAngle / kTau * 24.0f;
-        hours = std::fmod(hours + 24.0f, 24.0f);
-        char text[16];
-        std::snprintf(text, sizeof(text), "%02d:%02d", static_cast<int>(hours), static_cast<int>(std::fmod(hours, 1.0f) * 60.0f));
-        return std::string(text);
-    };
+    const auto localTime = [&](const LandingRegion& region) { return LocalTime(sun, region); };
 
     // Down the left
     ImGui::SetNextWindowPos({origin.x + 16.0f, origin.y + 74.0f});
@@ -2838,20 +2966,20 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
             {
                 const RegionKindDef* mark = m_universeData.RegionKind(region.kind);
                 const ImU32 colour = chosen ? kGo : day ? kText : kNight;
-                const ImVec2 middle{corner.x + 8.0f, corner.y + line * 0.5f};
+                const ImVec2 middle{corner.x + 10.0f, corner.y + line + 1.0f};
                 if (RegionIsPort(*body, i))
                 {
-                    Diamond(draw, middle, 5.0f, colour, true);
+                    Diamond(draw, middle, 6.0f, colour, true);
                 }
                 else
                 {
-                    CategoryMark(draw, middle, mark != nullptr ? mark->category : std::string(), 5.0f, colour);
+                    CategoryMark(draw, middle, mark != nullptr ? mark->category : std::string(), 6.5f, colour);
                 }
             }
-            draw->AddText({corner.x + 20.0f, corner.y}, i == m_mapRegion ? kAmber : kText, region.designation.c_str());
+            draw->AddText({corner.x + 26.0f, corner.y}, i == m_mapRegion ? kAmber : kText, region.designation.c_str());
             const RegionKindDef* kind = m_universeData.RegionKind(region.kind);
             const std::string under = (kind != nullptr ? kind->name : region.kind) + "   " + (day ? "day " : "night ") + localTime(region);
-            draw->AddText({corner.x + 20.0f, corner.y + line + 1.0f}, kDim, under.c_str());
+            draw->AddText({corner.x + 26.0f, corner.y + line + 1.0f}, kDim, under.c_str());
             // Work there, at the line's end
             const char* work = ContractAt(system.id.Packed(), body->index, i) != nullptr ? "CONTRACT" : LeadAt(system.id.Packed(), body->index, i) != nullptr ? "FINDING" : nullptr;
             if (work != nullptr)

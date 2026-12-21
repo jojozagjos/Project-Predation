@@ -283,7 +283,6 @@ void PredationGame::UpdateGiant(float dt)
             state.velocity += way * (4.0f + 7.0f * hard) + glm::vec3(0.0f, 2.5f + 3.0f * hard, 0.0f);
         }
     }
-    m_tremor = std::max(m_tremor - dt * 2.2f, 0.0f);
 }
 
 void PredationGame::UpdateGiantHold(float dt)

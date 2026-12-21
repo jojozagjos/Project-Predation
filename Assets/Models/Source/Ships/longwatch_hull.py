@@ -21,13 +21,14 @@ FACE = -13.4
 BAY = sec(5.65, -0.9, 6.5, 0.3, 2.5, 6.15, 5.5, 4.4, 7.1)
 TAIL = sec(5.65, -0.9, 6.2, 0.3, 2.3, 5.9, 3.0, 4.6, 4.2)
 STERN = 26.2
-SECTIONS = [(-19.6, sec(0.7, 0.0, 0.9, 0.15, 0.35, 0.85, 0.4, 0.6, 0.5)),
+PROW = -16.6
+SECTIONS = [(PROW, sec(0.7, 0.0, 0.9, 0.15, 0.35, 0.85, 0.4, 0.6, 0.5)),
             (FACE - 0.2, sec(3.5, -0.8, 4.3, -0.2, 0.5, 4.1, 0.6, 3.7, 0.74)),
             (FACE, sec(3.5, -0.82, 4.4, -0.2, 1.7, 4.1, 2.7, 3.3, 3.3)),
             (-6.4, sec(5.65, -0.9, 6.3, 0.2, 2.2, 5.9, 3.3, 4.0, 4.7)),
             (3.2, BAY), (20.0, BAY), (20.7, TAIL), (25.2, TAIL), (STERN, sec(4.2, -0.5, 5.2, 0.4, 2.1, 4.9, 2.9, 4.0, 3.7))]
 mid = hk.Hull("shell", SECTIONS, hm, seed=3381)
-mid.plating(-19.6, FACE - 0.2, faces=hk.ALL + (hk.BELLY,), step=2.1, split=1.9)
+mid.plating(PROW, FACE - 0.2, faces=hk.ALL + (hk.BELLY,), step=2.1, split=1.9)
 mid.plating(FACE, -6.4, step=2.4)
 mid.plating(-6.4, 3.2, step=2.4)
 mid.plating(3.2, 20.0, step=3.4)
@@ -51,11 +52,11 @@ glass = hm["glass_lit"]
 box("stage_fx_glass", (-2.8, 0.9, FACE + 0.04), (2.8, 2.2, FACE + 0.06), glass)
 hk.window_frame_z(-2.8, 2.8, 0.9, 2.2, FACE - 0.1, hm, mullions=(-0.95, 0.95), deep=0.15)
 # The prow's end
-box("prow_cap", (-0.62, 0.06, -19.72), (0.62, 0.46, -19.5), secondary, bevel=0.05)
-kit.slab("lamp_block", [(-0.4, 0.5, -17.2), (0.4, 0.5, -17.2), (0.4, 0.7, -14.8), (-0.4, 0.7, -14.8)],
-         [(-0.3, 0.86, -16.9), (0.3, 0.86, -16.9), (0.3, 0.92, -15.2), (-0.3, 0.92, -15.2)], secondary)
-cyl("headlight_rim", (0.0, 0.66, -17.05), 0.17, 0.18, "z", dark, segments=18)
-cyl("fx_headlight", (0.0, 0.66, -17.16), 0.125, 0.04, "z", hm["white"], segments=18)
+box("prow_cap", (-0.62, 0.06, PROW - 0.12), (0.62, 0.46, PROW + 0.1), secondary, bevel=0.05)
+kit.slab("lamp_block", [(-0.4, 0.5, -15.4), (0.4, 0.5, -15.4), (0.4, 0.7, -14.2), (-0.4, 0.7, -14.2)],
+         [(-0.3, 0.86, -15.25), (0.3, 0.86, -15.25), (0.3, 0.92, -14.4), (-0.3, 0.92, -14.4)], secondary)
+cyl("headlight_rim", (0.0, 0.66, -15.33), 0.17, 0.18, "z", dark, segments=18)
+cyl("fx_headlight", (0.0, 0.66, -15.44), 0.125, 0.04, "z", hm["white"], segments=18)
 for sg in (-1.0, 1.0):
     hk.radiator(hk.on_face(mid, hk.PORT_SHOULDER if sg < 0 else hk.STAR_SHOULDER, 4.4, 18.8, 0.12, 0.88), hm, ribs=20)
     # Her name high on the bay's sides, over the side hulls

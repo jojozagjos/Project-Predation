@@ -1152,7 +1152,9 @@ private:
         RemoveModule,
         PaintShip,
         // How this player has their suit made up
-        WearSuit
+        WearSuit,
+        // What an outpost stand or bench shows: a = which, b = its page, picked and scroll
+        StandView
     };
     // Contracts, leads, the debrief and the ship's terminal
     void LoadContractRules();
@@ -1210,9 +1212,13 @@ private:
         glm::ivec2 hover{-1, -1};
         bool dirty = true;
         bool mine = false; // somebody here is at it
+        bool used = false; // anybody is
         // The colour last sent from its wheel, and when
         int painted = -1;
         float paintedAt = 0.0f;
+        // And the one pointed at, shown at once while the crew's own catches up
+        int preview = -1;
+        float previewAt = -10.0f;
         float redrawIn = 0.0f;
     };
     void BuildStands();
@@ -1227,6 +1233,9 @@ private:
     void PressStand(MissionProps::Device device, const ShipTerminal::Press& press);
     bool DoTerminalAction(uint8_t player, CampaignAction action, int a, int b);
     void BroadcastTerminal(int player = -1);
+    // What a stand shows, for everybody else to see over the shoulder of whoever is at it
+    void BroadcastStand(size_t stand);
+    static int PackView(const ShipTerminal::View& view) { return static_cast<int>(view.page) | (std::clamp(view.selected, 0, 4095) << 4) | (std::clamp(view.scroll, 0, 4095) << 16); }
     void ApplyTerminalEvent(const WorldEventMessage& event);
     // The boarding door's controls, inside and out
     void BuildHatchControls();
@@ -1261,6 +1270,9 @@ private:
     // Who has the navigation map, the host deciding
     static constexpr uint8_t kNobody = 0xFF;
     uint8_t m_mapHolder = kNobody;
+    // On the host, everybody at the map, the latest to come to it last: it is theirs
+    std::vector<uint8_t> m_mapAt;
+    void LeaveMap(uint8_t player);
     void SendMapHolder(int player = -1);
     // What a player in the game is called, by number
     std::string NameOfPlayer(uint8_t player) const;
@@ -2211,6 +2223,7 @@ private:
     float WorldSeconds(float seconds) const { return m_worldHeld ? 0.0f : seconds; }
     bool m_deviceLeaving = false;
     float m_deviceDoneFor = 0.0f;
+    bool m_deviceForDoor = false; // come to only to open or shut it, its work done
     // Contracts' rules (Assets/Data/contracts.json) and the host's dice for them
     Contracts::Rules m_contractRules;
     uint64_t m_contractDice = 0x9E3779B97F4A7C15ull;
@@ -2221,6 +2234,7 @@ private:
     Entity m_terminalScreen;
     bool m_terminalDirty = true;
     bool m_terminalMine = false; // somebody here is at it
+    bool m_terminalUsed = false; // anybody is
     float m_terminalRedrawIn = 0.0f;
     glm::ivec2 m_terminalHover{-1, -1};
     std::map<std::string, std::unique_ptr<ScreenModel>> m_screenPictures;
@@ -2294,6 +2308,9 @@ private:
     uint16_t m_orderSite = 0;
     uint16_t m_orderHeard = 0;
     float m_orderClock = 0.0f;
+    // When a hover or scroll tick last sounded, so a fast sweep is not a rattle
+    float m_uiTickAt = -1.0f;
+    void PlayUiTick(const char* name, float gain, float pitch);
     float m_briefingAt = 0.0f;
     size_t m_briefingCue = 0;
     BriefingScript m_briefingScript;
@@ -2449,6 +2466,7 @@ private:
         bool alive = true;
         float breathAt = 0.0f;
         float clickAt = 0.0f;
+        float stepAt = 0.0f;
         float voiceAt = 0.0f;
         float hurtAt = -10.0f;
         Behavior doing = Behavior::Roam;

@@ -313,7 +313,15 @@ for sx in (-1, 1):
         for i in range(4):
             m = glow_green if (i + r) % 4 == 0 else glow_amber if (i * 3 + r) % 7 == 0 else cap
             turned("dash_switch", on_dash(0.04, -0.12 + r * 0.11, sx * (0.62 + i * 0.08)), (0.05, 0.02, 0.05), 0.0, m, pitch=DASH_TILT)
-boxpart("console", (0.0, 1.05, -5.9), (0.9, 0.4, 0.4), hidden=True)
+# Leaving the site: a guarded button on a pod at the near edge of the dash, its name on the pod's face
+launch_red = s.mat("shuttle_launch", (0.75, 0.08, 0.05), 0.35, 0.0, glow=(1.0, 0.12, 0.06), glow_strength=0.6)
+turned("launch_pod", on_dash(0.07, 0.17), (0.44, 0.06, 0.24), 0.0, casing, bevel=0.012, pitch=DASH_TILT)
+turned("launch_collar", on_dash(0.104, 0.17, -0.1), (0.17, 0.01, 0.17), 0.0, hazard_y, bevel=0.004, pitch=DASH_TILT)
+for k in range(4):
+    turned("launch_collar_band", on_dash(0.11, 0.17 - 0.06 + k * 0.04, -0.1), (0.17, 0.003, 0.012), 0.0, hazard_k, pitch=DASH_TILT)
+turned("launch_button", on_dash(0.13, 0.17, -0.1), (0.11, 0.04, 0.11), 0.0, launch_red, bevel=0.018, pitch=DASH_TILT)
+s.place(s.text("launch_words", "LAUNCH", (0.0, 0.0, 0.0), 180.0, 0.036, lettering, depth=0.004), on_dash(0.101, 0.188, 0.11), 0.0, pitch=DASH_TILT - 90.0)
+boxpart("console", on_dash(0.1, 0.17), (0.46, 0.14, 0.26), pitch=DASH_TILT, hidden=True)
 # The overhead panel behind the windscreen's top, flat on the ceiling
 CEILING_PITCH = -math.degrees(math.atan2(SECTIONS[3][1][6][1] - SECTIONS[2][1][6][1], SECTIONS[3][0] - SECTIONS[2][0]))
 OVER_Z = -5.04
@@ -403,11 +411,13 @@ def control(i, at, yaw):
     out = math.radians(yaw)
     boxpart("door_control_%d" % i, (at[0] - math.sin(out) * 0.035, at[1], at[2] + math.cos(out) * 0.035), (0.21, 0.36, 0.07), yaw=yaw, hidden=True)
 
-control(0, (-half_at(2.0, 1.45), 1.45, 2.0), -90.0)
-control(1, (-1.97, 1.45, STERN), 0.0)
+control(0, (-half_at(2.0, DECK + 1.38), DECK + 1.38, 2.0), -90.0)
+control(1, (-1.97, 1.8, STERN), 0.0)
 
 # The ramp: hinged at its foot behind the stern, modelled shut
 hz = HINGE[2]
+# The floor carried out to the shut ramp, no slot between
+box("ramp_sill", (-OPEN_HALF, DECK - 0.06, STERN - 0.1), (OPEN_HALF, DECK, hz + 0.012), deck)
 box("ramp_skin", (-RAMP_HALF, HINGE[1], hz + 0.012), (RAMP_HALF, RAMP_TOP, hz + RAMP_THICK), paint, bevel=0.015)
 box("ramp_tread", (-RAMP_HALF + 0.08, HINGE[1] + 0.06, hz), (RAMP_HALF - 0.08, RAMP_TOP - 0.06, hz + 0.013), deck)
 for k in range(8):

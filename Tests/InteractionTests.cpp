@@ -177,6 +177,45 @@ TEST_CASE("Interaction focus follows the aim, not proximity", "[interaction]")
     physics.Shutdown();
 }
 
+TEST_CASE("Up close, what is under the pointer wins over the nearest point", "[interaction]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 1;
+    REQUIRE(physics.Init(settings));
+
+    Scene scene;
+    InteractionSystem interactions;
+
+    // A long lever whose point is at its pivot, and a knob just beside where the pointer is
+    const Entity lever = MakeMarker(scene, {-0.3f, 1.5f, -1.0f});
+    const Entity knob = MakeMarker(scene, {0.12f, 1.5f, -1.0f});
+    Interactable a;
+    a.entity = lever;
+    a.name = "Lever";
+    a.closeUp = true;
+    a.boxMin = {0.0f, -0.03f, -0.03f};
+    a.boxMax = {0.4f, 0.03f, 0.03f};
+    interactions.Register(a);
+    Interactable b;
+    b.entity = knob;
+    b.name = "Knob";
+    b.closeUp = true;
+    interactions.Register(b);
+
+    const glm::vec3 eye{0.0f, 1.5f, 0.0f};
+    const InteractionSystem::Focus& focus = interactions.UpdateFocus(scene, physics, eye, {0.0f, 0.0f, -1.0f}, 20.0f, true);
+    REQUIRE(focus.valid);
+    REQUIRE(focus.entity == lever);
+
+    // Off its box, the nearest point again
+    const InteractionSystem::Focus& beside = interactions.UpdateFocus(scene, physics, eye, glm::normalize(glm::vec3(0.12f, 0.0f, -1.0f)), 20.0f, true);
+    REQUIRE(beside.valid);
+    REQUIRE(beside.entity == knob);
+
+    physics.Shutdown();
+}
+
 TEST_CASE("Interaction respects range, disabling and line of sight", "[interaction]")
 {
     PhysicsWorld physics;

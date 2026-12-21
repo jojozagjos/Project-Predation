@@ -39,9 +39,10 @@ struct Face
     Rgb faint;
     Rgb lit;
 };
-constexpr Face kPlanFace{{4, 10, 15}, {126, 205, 232}, {52, 98, 118}, {17, 37, 48}, {255, 182, 84}};
-constexpr Face kRadarFace{{3, 12, 7}, {112, 238, 152}, {42, 104, 64}, {14, 40, 24}, {255, 182, 84}};
-constexpr Face kFinderFace{{13, 9, 3}, {255, 190, 92}, {128, 88, 36}, {46, 32, 14}, {255, 236, 190}};
+// Every handheld screen the same green
+constexpr Face kPlanFace{{3, 12, 7}, {112, 238, 152}, {42, 104, 64}, {14, 40, 24}, {226, 255, 214}};
+constexpr Face kRadarFace = kPlanFace;
+constexpr Face kFinderFace = kPlanFace;
 constexpr Rgb kWhite{238, 246, 244};
 constexpr Rgb kCrew{236, 220, 120};
 
@@ -273,14 +274,27 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     {
         return false;
     }
-    // A beacon: the crate for its next part, unless that is carried
+    // A beacon: its next part where it lies, or the high point it goes up on once somebody has it
     if (m_missionPlan.kind == MissionPlan::Kind::Beacon && m_mission.stage == MissionState::Stage::Find && !m_missionPlan.markers.empty())
     {
         const int next = MissionRules::NextBeaconPart(m_mission);
         at = m_missionPlan.markers.front() + glm::vec3(0.0f, 1.0f, 0.0f);
-        if (next < MissionSpec::kBeaconParts && !CrewCarries(m_beaconItems[static_cast<size_t>(next)]) && !m_missionProps.CrateSlots().empty())
+        if (next < MissionSpec::kBeaconParts && !CrewCarries(m_beaconItems[static_cast<size_t>(next)]))
         {
-            at = m_missionProps.CrateSlots().front().at;
+            float best = 1.0e9f;
+            for (const WorldObjects::Pickup& pickup : m_world.Pickups())
+            {
+                const Transform* lies = pickup.alive && pickup.item == m_beaconItems[static_cast<size_t>(next)] ? m_scene.GetTransform(pickup.entity) : nullptr;
+                if (lies != nullptr && glm::distance(lies->position, here) < best)
+                {
+                    best = glm::distance(lies->position, here);
+                    at = lies->position;
+                }
+            }
+            if (best >= 1.0e9f && !m_missionProps.CrateSlots().empty())
+            {
+                at = m_missionProps.CrateSlots().front().at;
+            }
         }
         return true;
     }
@@ -504,9 +518,9 @@ void PredationGame::DrawMapScreen(ImageData& out, int high, const glm::vec3& her
             }
         }
     }
-    constexpr Rgb kRoom{16, 40, 52};
-    constexpr Rgb kHall{9, 22, 30};
-    constexpr Rgb kMine{34, 78, 98};
+    constexpr Rgb kRoom{14, 44, 26};
+    constexpr Rgb kHall{8, 24, 14};
+    constexpr Rgb kMine{30, 86, 50};
     std::string title = "OUTSIDE";
     if (aboard)
     {

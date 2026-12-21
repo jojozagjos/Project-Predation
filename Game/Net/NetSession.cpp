@@ -390,9 +390,9 @@ void NetHost::HandlePacket(const NetPacket& packet)
             constexpr uint16_t kMaxTicksBehind = 600; // ten seconds at sixty
             if (elapsed <= kMaxTicksBehind)
             {
-                const float sample =
-                    static_cast<float>(elapsed) * 1000.0f / std::max<float>(m_config.tickHz, 1.0f);
-                client->pingMs = client->pingSeen ? glm::mix(client->pingMs, sample, 0.15f) : sample;
+                const float sample = std::max(static_cast<float>(elapsed), 1.0f) * 1000.0f / std::max<float>(m_config.tickHz, 1.0f);
+                // Quick to come down, as the first ones carry the time spent loading
+                client->pingMs = client->pingSeen ? glm::mix(client->pingMs, sample, sample < client->pingMs ? 0.4f : 0.15f) : sample;
                 client->pingSeen = true;
             }
         }

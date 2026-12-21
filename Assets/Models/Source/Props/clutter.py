@@ -263,7 +263,12 @@ def sofa():
     for x in (-0.82, 0.82):
         for z in (-0.32, 0.36):
             p.cyl("Wood", (x, 0.05, z), 0.022, 0.1, seg=10, r2=0.03)
-    p.cushion("Bedding", (-0.5, 0.6, 0.04), (0.42, 0.14, 0.36), k=3.2, cuts=5, pinch=0.6, wrinkle=0.02, pitch=-62, yaw=12, tint=(1.0, 0.75, 0.4))
+    return p
+
+def sofa_pillow():
+    """Leant on a sofa's back, its colour the site's."""
+    p = Prop("sofa_pillow", 218)
+    p.cushion("Bedding", (0.0, 0.0, 0.0), (0.42, 0.14, 0.36), k=3.2, cuts=5, pinch=0.6, wrinkle=0.02, pitch=-62)
     return p
 
 def papers_floor():
@@ -424,4 +429,4 @@ def supplies():
 
 def clutter():
     return clock() + [make() for make in (bin_, extinguisher, first_aid, trolley, mop_bucket, gas_bottles, cable_reel, ladder, cone, whiteboard, water_cooler,
-                                sofa, chair_fallen, bench)] + papers_floor() + vending() + blinds() + supplies()
+                                sofa, sofa_pillow, chair_fallen, bench)] + papers_floor() + vending() + blinds() + supplies()

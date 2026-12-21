@@ -126,7 +126,10 @@ public:
             Security,
             Heavy,
             Exit,
-            Airlock
+            Airlock,
+            // A toilet cubicle's or a shower's, hung from the fitting
+            Stall,
+            Shower
         };
         glm::vec3 hinge{0.0f};
         float closedYaw = 0.0f;

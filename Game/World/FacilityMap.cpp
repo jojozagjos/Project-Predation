@@ -3116,6 +3116,44 @@ void IndoorWindows(const FacilityLayout& layout, Blueprint& out)
     }
 }
 
+std::vector<FacilityMap::WindowSpan> FacilityMap::WindowSpans(const FacilityLayout& layout)
+{
+    std::vector<WindowSpan> spans;
+    for (const FacilityOutside::Window& window : FacilityOutside::Windows(layout))
+    {
+        if (!window.open)
+        {
+            continue;
+        }
+        const bool alongX = window.side >= 2;
+        spans.push_back({alongX, alongX ? WorldZ(window.line) : WorldX(window.line), window.a, window.b, window.low, window.high});
+    }
+    using Window = FacilityLayout::Window;
+    for (const Window& window : layout.windows)
+    {
+        const bool alongX = window.side == 1;
+        const float middle = alongX ? WorldX(static_cast<float>(window.cell.x) + 0.5f) : WorldZ(static_cast<float>(window.cell.y) + 0.5f);
+        spans.push_back({alongX, alongX ? WorldZ(window.cell.y + 1) : WorldX(window.cell.x + 1), middle - Window::kWide * 0.5f, middle + Window::kWide * 0.5f,
+                         Base(window.floor) + Window::kLow, Base(window.floor) + Window::kHigh});
+    }
+    return spans;
+}
+
+bool FacilityMap::OverWindow(const std::vector<WindowSpan>& spans, const glm::vec3& lo, const glm::vec3& hi)
+{
+    constexpr float kNear = 0.35f;
+    return std::any_of(spans.begin(), spans.end(),
+                       [&](const WindowSpan& span)
+                       {
+                           const float alongLo = span.alongX ? lo.x : lo.z;
+                           const float alongHi = span.alongX ? hi.x : hi.z;
+                           const float acrossLo = span.alongX ? lo.z : lo.x;
+                           const float acrossHi = span.alongX ? hi.z : hi.x;
+                           return alongHi > span.a + 0.03f && alongLo < span.b - 0.03f && hi.y > span.low + 0.03f && lo.y < span.high - 0.03f &&
+                                  acrossHi > span.plane - kNear && acrossLo < span.plane + kNear;
+                       });
+}
+
 FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
 {
     const OriginScope scope(layout.origin);
@@ -3180,7 +3218,8 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
         }
     }
     Things(layout, out);
-    FacilityFurniture::Furnish(layout, out);
+    std::vector<WorldObjects::PlacedDoor> fittedDoors;
+    FacilityFurniture::Furnish(layout, out, fittedDoors);
     for (size_t r = 0; r < layout.rooms.size(); ++r)
     {
         Catwalk(layout, r, out);
@@ -3189,6 +3228,7 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     Doors(layout, out);
     Signage(layout, openings, out);
     FacilityServices::Fit(layout, out);
+    out.placements.doors.insert(out.placements.doors.end(), fittedDoors.begin(), fittedDoors.end());
     const size_t conditionFrom = out.dressing.size();
     FacilityCondition::Dress(layout, out);
     // Nothing of the litter and the wear over a moon pool's opening
@@ -3262,6 +3302,14 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
         out.furnishing.erase(std::remove_if(out.furnishing.begin(), out.furnishing.end(), [&](const Dressing& each) { return in(each.centre); }), out.furnishing.end());
         out.pieces.erase(std::remove_if(out.pieces.begin(), out.pieces.end(), [&](const Piece& piece) { return !piece.Structural() && in(piece.centre); }),
                          out.pieces.end());
+    }
+    // Nothing hung over a window's glass
+    {
+        const std::vector<WindowSpan> spans = WindowSpans(layout);
+        const auto covers = [&](const Dressing& each)
+        { return each.form == Dressing::Form::Model && each.text.rfind("blind", 0) != 0 && OverWindow(spans, each.centre - glm::vec3(0.05f), each.centre + glm::vec3(0.05f)); };
+        out.dressing.erase(std::remove_if(out.dressing.begin(), out.dressing.end(), covers), out.dressing.end());
+        out.furnishing.erase(std::remove_if(out.furnishing.begin(), out.furnishing.end(), covers), out.furnishing.end());
     }
     if (layout.entranceRoom >= 0)
     {
@@ -3403,7 +3451,8 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
                         continue;
                     }
                     // What is painted, moulded or woven, in a colour of its own
-                    if (dressing.tint != glm::vec3(1.0f) && (part.kind == Kind::Plastic || part.kind == Kind::Porcelain || part.kind == Kind::Fabric))
+                    if (dressing.tint != glm::vec3(1.0f) &&
+                        (part.kind == Kind::Plastic || part.kind == Kind::Porcelain || part.kind == Kind::Fabric || part.kind == Kind::Bedding))
                     {
                         MeshData coloured = part.mesh;
                         for (MeshVertex& vertex : coloured.vertices)
@@ -3576,6 +3625,17 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         }
         lights->SetBoundsMargin(0.05f);
     }
+    m_circuits.clear();
+    for (const Lamp& lamp : blueprint.lamps)
+    {
+        if (lamp.copyOf < 0 && lamp.spillOf < 0 && std::find(m_circuits.begin(), m_circuits.end(), lamp.circuit) == m_circuits.end())
+        {
+            m_circuits.push_back(lamp.circuit);
+        }
+    }
+    m_glowing.clear();
+    m_glowFound = false;
+    m_glowLit = true;
 
     m_placements = blueprint.placements;
     m_spawn = blueprint.spawn;
@@ -3637,6 +3697,42 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
     }
 }
 
+void FacilityMap::ShowPower(Scene& scene, const LevelLights& lights)
+{
+    // Found once it is all made, its batches drawn up
+    if (!m_glowFound)
+    {
+        m_glowFound = true;
+        for (const Entity entity : m_entities)
+        {
+            if (const MeshRenderer* renderer = scene.GetMeshRenderer(entity); renderer != nullptr && glm::length(renderer->material.emissive) > 0.001f)
+            {
+                m_glowing.push_back({entity, renderer->material});
+            }
+        }
+    }
+    const bool live = m_circuits.empty() || std::any_of(m_circuits.begin(), m_circuits.end(), [&](int circuit) { return lights.Powered(circuit); });
+    if (live == m_glowLit)
+    {
+        return;
+    }
+    m_glowLit = live;
+    for (const Glowing& each : m_glowing)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(each.entity))
+        {
+            renderer->material = each.lit;
+            if (!live)
+            {
+                // Dark glass
+                renderer->material.emissive = glm::vec3(0.0f);
+                renderer->material.baseColor *= 0.06f;
+                renderer->material.roughness = std::min(renderer->material.roughness, 0.2f);
+            }
+        }
+    }
+}
+
 void FacilityMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
 {
     for (const Entity entity : m_entities)
@@ -3656,6 +3752,9 @@ void FacilityMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights
         physics.DestroyBody(body);
     }
     m_entities.clear();
+    m_glowing.clear();
+    m_glowFound = false;
+    m_circuits.clear();
     m_bodies.clear();
     m_panes.clear();
     if (m_prints.IsValid())

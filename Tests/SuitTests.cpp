@@ -373,17 +373,13 @@ TEST_CASE("Every choice of suit has something for it and something against it", 
         INFO(SuitChoice::VisorName(visor));
         CHECK(fair(SuitChoice::VisorFit(visor)));
     }
-    // Pale cloth is cooler and seen further
+    // Paint is looks only
     SuitChoice pale;
     pale.paints[SuitChoice::Cloth] = {0, 0, 31};
     SuitChoice dark;
     dark.paints[SuitChoice::Cloth] = {0, 0, 0};
-    CHECK(pale.Fit()[SuitFit::Seen] > 1.05f);
-    CHECK(pale.Fit()[SuitFit::Heat] < 0.95f);
-    CHECK(dark.Fit()[SuitFit::Seen] < 0.95f);
-    CHECK(dark.Fit()[SuitFit::Cold] < 0.97f);
-    CHECK(fair(pale.Fit()));
-    CHECK(fair(dark.Fit()));
+    CHECK(EffectsOf(pale.Fit()).empty());
+    CHECK(EffectsOf(dark.Fit()).empty());
     // Said as the locker says it
     CHECK(EffectsOf(SuitChoice::PartFit(4, 1)).front().Text() == "Footstep noise -25%");
 }

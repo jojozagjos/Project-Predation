@@ -305,7 +305,8 @@ void PredationGame::DrawReport()
         {
             const char one[2] = {letter, '\0'};
             const float wide = font->CalcTextSizeA(size, FLT_MAX, 0.0f, one).x;
-            const ImVec2 at{middle.x + x, middle.y + y + bend(x)};
+            // On whole pixels, so the letters don't shiver as the glass drifts
+            const ImVec2 at{std::round(middle.x + x), std::round(middle.y + y + bend(x))};
             draw->AddText(font, size, {at.x + 1.5f, at.y + 1.5f}, IM_COL32(0, 0, 0, static_cast<int>(170.0f * alpha)), one);
             draw->AddText(font, size, at, Colour(colour, alpha), one);
             x += wide + spread;

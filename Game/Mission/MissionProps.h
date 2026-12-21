@@ -79,6 +79,8 @@ public:
     std::vector<std::pair<Entity, glm::vec3>> Controls(Device device, const Scene& scene, const InteractionSystem& interactions, bool workableOnly) const;
     // Whether there is anything to do at it now
     bool Workable(Device device, const MissionState& state) const;
+    // Whether it has a door or a lid to open and shut, done or not
+    bool Openable(Device device, const MissionState& state) const;
     // The control under the pointer, lit a little
     void Hover(Scene& scene, Entity entity);
     // Every control of a device glowing a little, `strength` 0 to 1
@@ -117,7 +119,7 @@ private:
     void Swing(Scene& scene, Moving& part, bool on, float dt);
     // The same to anywhere between (0 off, 1 on)
     void SwingTo(Scene& scene, Moving& part, float target, float dt);
-    void Control(InteractionSystem& interactions, Entity entity, InteractionKind kind, int payload, const glm::vec3& focus, float range,
+    void Control(const Scene& scene, InteractionSystem& interactions, Entity entity, InteractionKind kind, int payload, const glm::vec3& focus, float range,
                  bool closeUp = false);
     BodyHandle Collider(PhysicsWorld& physics, const glm::vec3& size, const glm::vec3& at, const glm::quat& turn);
 

@@ -1177,8 +1177,12 @@ TEST_CASE("A faulted breaker trips the main switch with a bang, and the power is
     // Nothing through its shut door
     CHECK(work(MissionRules::kBoardMain) == Worked::Nothing);
     CHECK(work(breaker + 1) == Worked::Nothing);
+    // Its door shut again and opened, as often as anybody likes
     CHECK(work(MissionRules::kBoardDoor) == Worked::Opened);
-    CHECK(work(MissionRules::kBoardDoor) == Worked::Nothing);
+    CHECK(work(MissionRules::kBoardDoor) == Worked::Opened);
+    CHECK_FALSE(state.boardOpen);
+    CHECK(work(MissionRules::kBoardDoor) == Worked::Opened);
+    CHECK(state.boardOpen);
     // The main on
     CHECK(work(MissionRules::kBoardMain) == Worked::Switched);
     CHECK(MissionRules::BreakerLive(state, 0));
@@ -1902,6 +1906,11 @@ TEST_CASE("A cut feed is switched over to the standby at its cabinet, the cut ma
     MissionRules::WorkBoard(state, plan, MissionRules::kBoardBreaker + 2);
     CHECK(MissionRules::WorkBoard(state, plan, MissionRules::kBoardMain) == Worked::Done);
     CHECK(state.powered);
+    // Its door and the cabinet's still shut once the power is back
+    CHECK(MissionRules::WorkBoard(state, plan, MissionRules::kBoardDoor) == Worked::Opened);
+    CHECK_FALSE(state.boardOpen);
+    CHECK(cabinet(MissionRules::kCabinetDoor) == Worked::Opened);
+    CHECK_FALSE(state.cabinetOpen);
 
     // Never cut: fed from the start, and its cabinet nothing to work
     plan.feedCut = false;

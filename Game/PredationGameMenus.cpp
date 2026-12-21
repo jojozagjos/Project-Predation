@@ -1643,7 +1643,7 @@ void PredationGame::DrawTitleMenu()
         if (hovered && m_titleHoveredEntry != entry.label)
         {
             m_titleHoveredEntry = entry.label;
-            PlayNamed("UI/hover", m_renderEye, 0.5f, 1.0f, false);
+            PlayUiTick("UI/hover", 0.5f, 1.0f);
         }
         anyHovered = anyHovered || hovered;
         float& shown = m_titleHover[entry.label];

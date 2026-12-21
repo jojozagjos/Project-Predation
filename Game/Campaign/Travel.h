@@ -24,6 +24,8 @@ float Pace(const CampaignState& campaign);
 
 // How hard the ship can push, in astronomical units a second, a second
 float Acceleration(Drive drive);
+// The most it goes at between worlds, in astronomical units a second
+float Cruise(Drive drive);
 // About how long a trip of `distance` astronomical units takes, from orbit to orbit
 float Seconds(float distance, Drive drive);
 

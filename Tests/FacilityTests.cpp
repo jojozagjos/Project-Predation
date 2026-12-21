@@ -1315,7 +1315,7 @@ TEST_CASE("A facility's corridor services are held up all along, and nothing dra
             {
                 holds.emplace_back(d.centre.x, d.centre.z);
             }
-            if (d.form == FacilityMap::Dressing::Form::Cylinder && d.kind == FacilityMap::Piece::Kind::Porcelain && above(d.centre.y, 2.8f))
+            if (d.form == FacilityMap::Dressing::Form::Cylinder && d.kind == FacilityMap::Piece::Kind::Duct && above(d.centre.y, 2.8f))
             {
                 const glm::vec3 axis = d.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
                 pipes.emplace_back(d.centre - axis * (d.size.y * 0.5f), d.centre + axis * (d.size.y * 0.5f));

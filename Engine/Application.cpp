@@ -623,6 +623,9 @@ void Application::ShowLoading(const std::string& what, float progress)
     {
         SetLoadingPulse(nullptr, nullptr);
         m_loadingShown = 1.0f;
+        // Into every buffer the window swaps between, so no older one shows through after
+        DrawLoading();
+        DrawLoading();
     }
     DrawLoading();
 }

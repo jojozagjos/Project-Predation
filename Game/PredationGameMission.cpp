@@ -708,6 +708,7 @@ void PredationGame::ShowMission()
             m_levelLights.SetPowered(circuit, powered);
         }
     }
+    m_facility.ShowPower(m_scene, m_levelLights);
 }
 
 void PredationGame::PutToolsInShuttle()
@@ -742,7 +743,7 @@ void PredationGame::PutToolsInShuttle()
         }
         if (m_sessionMode == SessionMode::Host && index >= 0)
         {
-            m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), where, glm::vec3(0.0f)));
+            m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), where, glm::vec3(0.0f)));
         }
     }
     PRED_LOG_INFO(Gameplay, "The shuttle's tools: on its shelf at {:.1f} {:.1f} {:.1f}", at->position.x, at->position.y, at->position.z);
@@ -759,7 +760,7 @@ void PredationGame::PutRecordsOnSite()
                                           glm::vec3(0.0f), -1, -1);
     if (m_sessionMode == SessionMode::Host && index >= 0)
     {
-        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(m_recordsItem), 1, LoadToWire(-1), LoadToWire(-1),
+        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), static_cast<uint16_t>(m_recordsItem), 1, LoadToWire(-1), LoadToWire(-1),
                                             m_missionPlan.extra, glm::vec3(0.0f)));
     }
     PRED_LOG_INFO(Gameplay, "A records drive: in building {} at {:.1f} {:.1f} {:.1f}", m_missionPlan.extraBuilding, m_missionPlan.extra.x,
@@ -1110,6 +1111,7 @@ void PredationGame::EnterDevice(MissionProps::Device device)
     m_deviceOpenFor = 0.0f;
     m_deviceLeaving = false;
     m_deviceDoneFor = 0.0f;
+    m_deviceForDoor = !m_missionProps.Workable(device, m_mission) && m_missionProps.Openable(device, m_mission);
     // The pointer, to work it with by hand
     m_wantMouseCaptured = false;
     UpdateMouseCapture();
@@ -1220,7 +1222,8 @@ void PredationGame::UpdateDevice(float dt)
     // Nothing left to do at it
     const bool terminal = m_device == MissionProps::Device::ShipTerminal;
     const bool stand = StandOf(m_device) != nullptr;
-    if (stand ? !StandUsable(m_device) : terminal ? !(m_campaignOpen && m_map == MapChoice::Ship) : !m_missionProps.Workable(m_device, m_mission))
+    const bool usable = m_missionProps.Workable(m_device, m_mission) || (m_deviceForDoor && m_missionProps.Openable(m_device, m_mission));
+    if (stand ? !StandUsable(m_device) : terminal ? !(m_campaignOpen && m_map == MapChoice::Ship) : !usable)
     {
         m_missionProps.Hover(m_scene, Entity{});
         m_deviceDoneFor += dt;
@@ -1877,10 +1880,10 @@ void PredationGame::DrawMissionHud()
         const ImVec2 max{min.x + wide, min.y + 78.0f * s};
         draw->AddRectFilled({min.x - 10.0f * s, min.y - 10.0f * s}, {max.x + 10.0f * s, max.y + 10.0f * s}, IM_COL32(206, 166, 34, 255), 8.0f * s);
         draw->AddRectFilled({min.x - 4.0f * s, min.y - 4.0f * s}, {max.x + 4.0f * s, max.y + 4.0f * s}, IM_COL32(22, 23, 24, 255), 4.0f * s);
-        draw->AddRectFilled(min, max, IM_COL32(16, 12, 4, 255), 2.0f * s);
-        draw->AddText(font, 13.0f * s, {min.x + 12.0f * s, min.y + 9.0f * s}, IM_COL32(150, 108, 46, 255), "CIRCUIT TESTER");
-        draw->AddLine({min.x + 12.0f * s, min.y + 28.0f * s}, {max.x - 12.0f * s, min.y + 28.0f * s}, IM_COL32(92, 66, 28, 255), 1.0f);
-        draw->AddText(font, size, {min.x + (wide - room.x) * 0.5f, min.y + 37.0f * s}, IM_COL32(255, 192, 84, 255), m_testerReading.c_str());
+        draw->AddRectFilled(min, max, IM_COL32(3, 12, 7, 255), 2.0f * s);
+        draw->AddText(font, 13.0f * s, {min.x + 12.0f * s, min.y + 9.0f * s}, IM_COL32(42, 104, 64, 255), "CIRCUIT TESTER");
+        draw->AddLine({min.x + 12.0f * s, min.y + 28.0f * s}, {max.x - 12.0f * s, min.y + 28.0f * s}, IM_COL32(24, 62, 38, 255), 1.0f);
+        draw->AddText(font, size, {min.x + (wide - room.x) * 0.5f, min.y + 37.0f * s}, IM_COL32(112, 238, 152, 255), m_testerReading.c_str());
     }
     if (m_deviceNoteFor > 0.0f)
     {

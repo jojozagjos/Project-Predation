@@ -149,6 +149,18 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     switch (action)
     {
     case CampaignAction::WearSuit: WearSuit(player, static_cast<uint32_t>(a) | (static_cast<uint64_t>(static_cast<uint32_t>(b)) << 32)); return true;
+    case CampaignAction::StandView:
+        if (a >= 0 && a < static_cast<int>(m_stands.size()))
+        {
+            const ShipTerminal::View view{static_cast<ShipTerminal::Page>(std::min(b & 0xF, static_cast<int>(ShipTerminal::Page::Count) - 1)), (b >> 4) & 0xFFF, (b >> 16) & 0xFFF};
+            if (player != LocalPlayerId())
+            {
+                m_stands[static_cast<size_t>(a)].view = view;
+                m_stands[static_cast<size_t>(a)].dirty = true;
+            }
+            BroadcastStand(static_cast<size_t>(a));
+        }
+        return true;
     case CampaignAction::TerminalView:
     case CampaignAction::AcceptContract:
     case CampaignAction::GiveUpContract:
@@ -283,21 +295,16 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     }
 
     case CampaignAction::HoldMap:
-        // The first to ask has it, until they give it up
-        if (a != 0 && m_mapHolder != kNobody && m_mapHolder != player)
-        {
-            SendMapHolder();
-            return false;
-        }
+        // The last to come to it has it; when they go, whoever came before them
         if (a != 0)
         {
+            std::erase(m_mapAt, player);
+            m_mapAt.push_back(player);
             m_mapHolder = player;
+            SendMapHolder();
+            return true;
         }
-        else if (m_mapHolder == player)
-        {
-            m_mapHolder = kNobody;
-        }
-        SendMapHolder();
+        LeaveMap(player);
         return true;
 
     case CampaignAction::Depart:

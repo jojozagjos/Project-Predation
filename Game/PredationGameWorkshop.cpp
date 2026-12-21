@@ -287,18 +287,20 @@ void PredationGame::UpdateStands(float dt)
         }
         stand.redrawIn -= dt;
         const bool mine = m_device == kind.device;
-        if (mine != stand.mine)
+        const bool used = mine || m_deviceHolder[static_cast<size_t>(kind.device)] != 0;
+        if (mine != stand.mine || used != stand.used)
         {
             stand.mine = mine;
+            stand.used = used;
             stand.dirty = true;
         }
-        if (!stand.shown || glm::distance(m_renderEye, stand.at.position) > 25.0f || (!stand.dirty && (!mine || stand.redrawIn > 0.0f)) || !ScreensTurn())
+        if (!stand.shown || glm::distance(m_renderEye, stand.at.position) > 25.0f || (!stand.dirty && (!used || stand.redrawIn > 0.0f)) || !ScreensTurn())
         {
             continue;
         }
         stand.dirty = false;
         ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
-        if (!mine)
+        if (!used)
         {
             stand.screen.DrawIdle(canvas);
             m_app->GetTextures().Update(stand.texture, canvas.image);
@@ -314,9 +316,19 @@ void PredationGame::UpdateStands(float dt)
         }
         stand.screen.SetSamples(std::move(samples));
         stand.view = stand.screen.Clamped(m_campaign, stand.view);
-        const bool pointing = !m_deviceLeaving;
+        const bool pointing = mine && !m_deviceLeaving;
         ShipTerminal::Words words = TerminalWords();
         words.canSell = [this] { return CanSellCargo(); };
+        // A colour just picked shown before the crew's own has it
+        if (stand.preview >= 0 && m_orderClock - stand.previewAt < 1.5f)
+        {
+            CampaignState shown = m_campaign;
+            ShipTerminal::PaintOf(shown.colors, ShipTerminal::PaintedPart(stand.preview)) = ShipTerminal::PaintedColour(stand.preview);
+            stand.screen.Draw(canvas, shown, stand.view, words, pointing ? stand.hover.x : -1, pointing ? stand.hover.y : -1);
+            stand.redrawIn = 0.1f;
+            m_app->GetTextures().Update(stand.texture, canvas.image);
+            continue;
+        }
         stand.screen.Draw(canvas, m_campaign, stand.view, words, pointing ? stand.hover.x : -1, pointing ? stand.hover.y : -1);
         // Often while somebody works at it, what it shows turning
         stand.redrawIn = stand.screen.PictureComing() ? 0.0f : stand.screen.Moving() ? 1.0f / 40.0f : 0.3f;
@@ -362,8 +374,14 @@ void PredationGame::StandPointer(MissionProps::Device device, const glm::vec3& e
     }
     const ShipTerminal::Press under = hover.x >= 0 ? stand->screen.Hit(hover.x, hover.y) : ShipTerminal::Press{};
     // The wheel follows the pointer while it is held down
-    const bool dragged = under.kind == ShipTerminal::Press::Kind::Paint && m_app->GetInput().IsActionDown("fire") && under.value != stand->painted &&
-                         m_orderClock - stand->paintedAt > 0.1f;
+    const bool held = under.kind == ShipTerminal::Press::Kind::Paint && m_app->GetInput().IsActionDown("fire");
+    if ((held || clicked) && under.kind == ShipTerminal::Press::Kind::Paint && under.value != stand->preview)
+    {
+        stand->preview = under.value;
+        stand->previewAt = m_orderClock;
+        stand->dirty = true;
+    }
+    const bool dragged = held && under.value != stand->painted && m_orderClock - stand->paintedAt > 0.08f;
     if (clicked || dragged)
     {
         if (under.kind == ShipTerminal::Press::Kind::Paint)
@@ -372,6 +390,13 @@ void PredationGame::StandPointer(MissionProps::Device device, const glm::vec3& e
             stand->paintedAt = m_orderClock;
         }
         PressStand(device, under);
+    }
+    // Let go between sends: the last colour pointed at goes too
+    else if (!held && stand->preview >= 0 && stand->preview != stand->painted && m_orderClock - stand->previewAt < 1.0f)
+    {
+        stand->painted = stand->preview;
+        stand->paintedAt = m_orderClock;
+        PressStand(device, {ShipTerminal::Press::Kind::Paint, stand->preview});
     }
     if (std::abs(wheel) > 0.01f)
     {
@@ -386,8 +411,22 @@ void PredationGame::PressStand(MissionProps::Device device, const ShipTerminal::
     {
         return;
     }
+    const ShipTerminal::View was = stand->view;
     stand->view = stand->screen.Clamped(m_campaign, PressScreen(stand->view, press));
     stand->dirty = true;
+    // For the rest of the crew to see it
+    if (!(stand->view == was) && m_sessionMode != SessionMode::Offline)
+    {
+        const auto which = static_cast<size_t>(stand - m_stands.data());
+        if (m_sessionMode == SessionMode::Host)
+        {
+            BroadcastStand(which);
+        }
+        else
+        {
+            AskCampaign(CampaignAction::StandView, static_cast<int>(which), PackView(stand->view));
+        }
+    }
 }
 
 ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const ShipTerminal::Press& press)
@@ -421,8 +460,24 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
     case Kind::Remove: AskCampaign(CampaignAction::RemoveModule, press.value); break;
     case Kind::Paint: AskCampaign(CampaignAction::PaintShip, ShipTerminal::PaintedPart(press.value), press.value & 0xFFFFFF); return view;
     }
+    if (press.kind == Kind::Select || press.kind == Kind::Module)
+    {
+        PlayUiTick("UI/click", 0.3f, 1.3f);
+        return view;
+    }
     PlayNamed("UI/confirm", m_renderEye, 0.45f, press.kind == Kind::Accept ? 1.0f : 1.25f, false);
     return view;
+}
+
+void PredationGame::PlayUiTick(const char* name, float gain, float pitch)
+{
+    const float now = static_cast<float>(m_time);
+    if (now - m_uiTickAt < 0.09f && now >= m_uiTickAt)
+    {
+        return;
+    }
+    m_uiTickAt = now;
+    PlayNamed(name, m_renderEye, gain, pitch, false);
 }
 
 } // namespace pred

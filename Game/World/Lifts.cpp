@@ -327,7 +327,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             interactable.verb = "Call lift";
             interactable.name = "";
             interactable.range = 2.0f;
-            interactable.payload = Payload(m_lifts.size(), static_cast<int>(s));
+            interactable.payload = Payload(m_lifts.size(), static_cast<int>(s), true);
             interactions.Register(interactable);
             lift.calls.push_back(entity);
         }

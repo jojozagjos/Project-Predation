@@ -300,7 +300,7 @@ void PredationGame::PutSalvageOnSite()
     const int index = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, item, 1, at, glm::vec3(0.0f), -1, -1);
     if (m_sessionMode == SessionMode::Host && index >= 0)
     {
-        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), at, glm::vec3(0.0f)));
+        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), at, glm::vec3(0.0f)));
     }
     PRED_LOG_INFO(Gameplay, "Salvage: a {} at {:.1f} {:.1f} {:.1f}", def->key, at.x, at.y, at.z);
 }

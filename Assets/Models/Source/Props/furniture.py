@@ -567,6 +567,7 @@ def basin():
     return [p]
 
 def toilet():
+    """A cubicle with its pan, and its door (the game hangs it, swinging out: x across from its hinge's edge, y up from its foot)."""
     p = Prop("toilet", 81)
     w, back = 1.0, 0.75
     panel = (0.8, 0.86, 0.88)
@@ -575,16 +576,19 @@ def toilet():
         for z in (-back + 0.1, back - 0.2):
             p.cyl("Steel", (s * (w / 2 - 0.001), 0.08, z), 0.013, 0.17, seg=10)
             p.cyl("Steel", (s * (w / 2 - 0.001), 0.006, z), 0.026, 0.012, seg=12)
-    # The front: posts, and a door with its bolt
+    # The front: posts, the door's hinges on the one, its keep on the other
     for x0 in (-w / 2, w / 2 - 0.14):
         p.box("Plastic", (x0, 0.16, -back), (x0 + 0.14, 2.0, -back + 0.026), 0.003, tint=panel)
     p.box("Steel", (-w / 2, 2.0, -back - 0.002), (w / 2, 2.035, -back + 0.028), 0.004)
-    with p.at((-w / 2 + 0.145, 0, -back + 0.013)):
-        p.box("Plastic", (0.0, 0.18, -0.012), (0.71, 1.95, 0.012), 0.003, tint=(0.35, 0.5, 0.58))
-        p.cyl("Steel", (0.64, 1.05, -0.018), 0.022, 0.014, axis="z", seg=16, bevel=0.003)
-        p.box("Plastic", (0.625, 1.047, -0.0265), (0.655, 1.053, -0.0245), 0, tint=GREEN)
-        for y in (0.4, 1.7):
-            p.cyl("Steel", (0.0, y, 0.0), 0.011, 0.09, seg=8)
+    for y in (0.4, 1.7):
+        p.cyl("Steel", (-w / 2 + 0.145, y, -back + 0.013), 0.011, 0.09, seg=8)
+    p.box("Steel", (w / 2 - 0.145, 1.02, -back - 0.004), (w / 2 - 0.13, 1.08, -back + 0.03), 0.002)
+    q = Prop("stall_door", 181)
+    q.box("Plastic", (-0.355, 0.0, -0.012), (0.355, 1.77, 0.012), 0.003, tint=(0.35, 0.5, 0.58))
+    for z, s in ((-0.012, -1), (0.012, 1)):
+        q.cyl("Steel", (0.285, 0.87, z + s * 0.006), 0.022, 0.014, axis="z", seg=16, bevel=0.003)
+    q.box("Plastic", (0.27, 0.867, -0.0265), (0.3, 0.873, -0.0245), 0, tint=GREEN)
+    q.box("Steel", (0.25, 0.84, 0.012), (0.35, 0.9, 0.022), 0.002)
     # The pan: an oval bowl flowing down to its foot
     cz = back - 0.43
     prof = [(0.11, 0.0, 0.2, 0.05), (0.108, 0.06, 0.19, 0.05), (0.1, 0.14, 0.17, 0.04), (0.125, 0.24, 0.2, 0.02), (0.17, 0.33, 0.235, 0.0), (0.185, 0.375, 0.25, 0.0), (0.185, 0.395, 0.25, 0.0),
@@ -613,9 +617,10 @@ def toilet():
     p.tube("Steel", [(w / 2 - 0.01, 0.72, 0.35), (w / 2 - 0.075, 0.72, 0.35), (w / 2 - 0.075, 0.72, 0.22)], 0.007, 8, bend=0.02)
     p.lathe("Paper", [(0.0, -0.05), (0.055, -0.05), (0.055, 0.05), (0.0, 0.05)], (w / 2 - 0.075, 0.72, 0.28), "z", 18)
     p.box("Paper", (w / 2 - 0.1305, 0.62, 0.232), (w / 2 - 0.129, 0.725, 0.328), 0)
-    return [p]
+    return [p, q]
 
 def shower():
+    """A shower with its door (the game hangs it, swinging out: x across from its hinge's edge, y up from its foot)."""
     p = Prop("shower", 82)
     w, back = 1.0, 0.5
     tile = (0.8, 0.87, 0.9)
@@ -646,16 +651,19 @@ def shower():
         p.tube("Steel", [(s * 0.06, 1.08, z), (s * 0.06, 1.08, back - 0.008)], 0.012, 10)
     bottle(p, (0.27, 1.212, back - 0.06), 0.028, 0.17, "Plastic", BLUE, cap=WHITE)
     bottle(p, (0.35, 1.212, back - 0.06), 0.026, 0.14, "Plastic", CREAM, cap=GREEN)
-    p.tube("Steel", [(-w / 2, 2.0, -back + 0.03), (w / 2, 2.0, -back + 0.03)], 0.011, 8)
-
-    def curtain(u, v):
-        x = -w / 2 + 0.03 + u * 0.36
-        return (x + 0.01 * math.sin(v * 5), 1.98 - v * 1.75, -back + 0.03 + 0.032 * math.sin(u * 2 * math.pi * 7) * (0.7 + 0.3 * v) + 0.008 * math.sin(v * 7 + u * 4))
-    p.sheet("Bedding", 70, 5, curtain, thick=0.003, tint=(0.85, 0.92, 0.95))
-    for k in range(8):
-        x = -w / 2 + 0.04 + k * 0.047
-        p.tube("Steel", [(x, 2.0 + 0.016 * math.sin(2 * math.pi * j / 8), -back + 0.03 + 0.016 * math.cos(2 * math.pi * j / 8)) for j in range(8)], 0.002, 4, closed=True)
-    return [p]
+    # Over its door
+    p.box("Steel", (-w / 2, 2.03, -back + 0.005), (w / 2, 2.06, -back + 0.055), 0.004)
+    for y in (0.45, 1.7):
+        p.cyl("Steel", (-w / 2 + 0.03, y, -back + 0.03), 0.011, 0.09, seg=8)
+    # The door: frosted, in a steel frame, a bar to pull it by
+    q = Prop("shower_door", 182)
+    dw, dh = 0.94, 1.9
+    q.box("Plastic", (-dw / 2 + 0.03, 0.03, -0.006), (dw / 2 - 0.03, dh - 0.03, 0.006), 0, tint=(0.78, 0.84, 0.86))
+    for lo, hi in (((-dw / 2, 0.0), (-dw / 2 + 0.035, dh)), ((dw / 2 - 0.035, 0.0), (dw / 2, dh)), ((-dw / 2, 0.0), (dw / 2, 0.035)), ((-dw / 2, dh - 0.035), (dw / 2, dh))):
+        q.box("Steel", (lo[0], lo[1], -0.012), (hi[0], hi[1], 0.012), 0.003)
+    for s in (-1, 1):
+        q.tube("Steel", [(dw / 2 - 0.09, 0.75, s * 0.012), (dw / 2 - 0.09, 0.75, s * 0.045), (dw / 2 - 0.09, 1.25, s * 0.045), (dw / 2 - 0.09, 1.25, s * 0.012)], 0.011, 10, bend=0.03)
+    return [p, q]
 
 def med_bed():
     p = Prop("med_bed", 90)

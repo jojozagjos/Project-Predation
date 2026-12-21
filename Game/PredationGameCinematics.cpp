@@ -443,7 +443,14 @@ void PredationGame::UpdateVehicleLamps()
 void PredationGame::UpdateCinematic(float dt)
 {
     m_cineFadeIn = std::max(m_cineFadeIn - dt / 1.2f, 0.0f);
+    // Joined and waiting on the host, the world loading in behind the title is not seen
+    if (m_screen == Screen::Title && m_sessionMode == SessionMode::Client && m_client.Connected())
+    {
+        m_joinVeil = std::min(m_joinVeil, -1.0f);
+    }
     m_joinVeil = m_joinVeil < 0.0f ? std::min(m_joinVeil + dt, 0.0f) : std::max(m_joinVeil - dt / 0.8f, 0.0f);
+    // Nor heard: everything already going there would start at once
+    m_app->GetAudio().SetHush(m_joinVeil < 0.0f ? 0.0f : 1.0f - std::min(m_joinVeil, 1.0f));
     // Nobody's body
     const auto inShuttle = [&](const glm::vec3& at)
     { return (m_facility.Shuttle().Built() && m_facility.Shuttle().Within(at, 0.3f)) || (m_ship.Shuttle().Built() && m_ship.Shuttle().Within(at, 0.3f)); };

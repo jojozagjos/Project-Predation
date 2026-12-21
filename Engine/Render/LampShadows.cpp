@@ -155,7 +155,7 @@ glm::vec4 LampShadows::Params() const
             1.0f / static_cast<float>(kTileSize)};
 }
 
-void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::vec3& focus, const glm::vec3& forward, bgfx::ViewId firstView,
+void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::vec3& focus, bgfx::ViewId firstView,
                          const Scene& scene, const MeshLibrary& meshes)
 {
     ++m_frame;
@@ -172,11 +172,12 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
             continue;
         }
         float away = glm::distance(light.position, focus) - light.range;
-        // Far enough out that a lamp across a big room keeps its shadow
+        // Far enough out that a lamp across a big room keeps its shadow. Which way you look does not matter, so lamps don't
+        // change as you turn, and one that has a shadow keeps it until another is clearly nearer
         if (away < 140.0f)
         {
-            const bool behind = glm::dot(light.position - focus, forward) < -light.range;
-            wanted.emplace_back(behind ? std::max(away, 0.0f) * 3.0f + 10.0f : away, &light);
+            const bool held = std::any_of(m_slots.begin(), m_slots.end(), [&](const Slot& s) { return s.key == light.shadowKey && s.usedFrame + 1 >= m_frame; });
+            wanted.emplace_back(held ? away - 4.0f : away, &light);
         }
     }
     std::sort(wanted.begin(), wanted.end(), [](const auto& a, const auto& b) { return a.first < b.first; });

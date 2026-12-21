@@ -210,7 +210,7 @@ struct Fitter
     static constexpr float kAside = 0.9f;
     static constexpr float kTrayHalf = 0.15f;
     static constexpr float kTray = 2.885f; // the tray's floor
-    static constexpr Layer kLayers[] = {{Kind::DarkPlastic, 0.07f, kTray + 0.047f, 0.18f}, {Kind::Porcelain, 0.1f, 2.8f, 0.25f}, {Kind::Paint, 0.06f, 2.69f, 0.2f}};
+    static constexpr Layer kLayers[] = {{Kind::DarkPlastic, 0.07f, kTray + 0.047f, 0.18f}, {Kind::Duct, 0.1f, 2.8f, 0.25f}, {Kind::Paint, 0.06f, 2.69f, 0.2f}};
 
     // A trapeze holding the stack up where it runs along `along`
     void Trapeze(const glm::vec3& at, const glm::vec3& along)
@@ -414,7 +414,7 @@ struct Fitter
             {
                 const glm::vec3 middle = alongX ? glm::vec3((lo.x + hi.x) * 0.5f, lo.y + up + kOver - 0.1f, lo.z + kHalfWall + offset)
                                                 : glm::vec3(lo.x + kHalfWall + offset, lo.y + up + kOver - 0.1f, (lo.z + hi.z) * 0.5f);
-                Rod(offset < 1.0f ? Kind::Paint : Kind::Steel, middle, 0.3f, length, alongX);
+                Rod(offset < 1.0f ? Kind::Paint : Kind::Duct, middle, 0.3f, length, alongX);
                 for (float t = -length * 0.5f + 1.0f; t < length * 0.5f; t += kCell)
                 {
                     const glm::vec3 hang = middle + (alongX ? glm::vec3(t, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, t));

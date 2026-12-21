@@ -81,7 +81,7 @@ void PredationGame::LoadBriefing()
 
 void PredationGame::BuildBriefingScreens()
 {
-    // Where the ship hangs them, either side of the ops room's door
+    // One screen in two halves, each its own picture
     MeshLibrary& meshes = m_app->GetMeshes();
     float width = 2.4f;
     m_ship.BriefingScreen(0, width);
@@ -101,12 +101,15 @@ void PredationGame::BuildBriefingScreens()
         material.emissiveTextured = true;
         MakeScreenGlass(material);
         m_briefingScreens[i] = m_scene.CreateMeshEntity("briefing_screen", at, quad, material);
-        AddScreenHousing(m_scene, meshes, at, {width, height}, ScreenHousingStyle{0.06f, 0.085f, 0.045f, true});
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_briefingScreens[i]))
         {
             renderer->castsShadow = false;
         }
     }
+    Transform whole;
+    whole.position = (m_ship.BriefingScreen(0, width).position + m_ship.BriefingScreen(1, width).position) * 0.5f;
+    whole.rotation = m_ship.BriefingScreen(0, width).rotation;
+    AddScreenHousing(m_scene, meshes, whole, {width * 2.0f, height}, ScreenHousingStyle{0.06f, 0.085f, 0.045f, true});
     m_briefingDrawnAt.fill(-10.0f);
 }
 
@@ -370,7 +373,7 @@ void PredationGame::DrawBriefingScreens()
         {
             // Between the stars
             const float done = Travel::CrossingDone(m_campaign);
-            Frame(canvas, "CROSSING", clock, done);
+            Frame(canvas, left, "CROSSING", clock, done);
             centred(left ? "CROSSING" : Upper(m_universe.Glance(SystemId::Unpack(m_campaign.travel.toSystem)).name), 132, kText, left ? 6 : 5);
             centred(left ? std::to_string(static_cast<int>(done * 100.0f)) + "% OF THE WAY"
                          : "ARRIVING IN " + seconds((1.0f - done) * m_campaign.travel.duration),
@@ -379,7 +382,7 @@ void PredationGame::DrawBriefingScreens()
         else if (!briefing && m_campaignOpen && m_campaign.travel.underway && system != nullptr)
         {
             const Body* target = system->Find(m_campaign.travel.target);
-            Frame(canvas, "UNDER WAY", clock, -1.0f);
+            Frame(canvas, left, "UNDER WAY", clock, -1.0f);
             centred(left ? "UNDER WAY" : Upper(target != nullptr ? target->name : std::string("COMING TO A STOP")), 132, kText, left ? 6 : 4);
             std::string below = left ? "NAVIGATION MAP AT THE TABLE" : "DESTINATION";
             if (!left && target != nullptr)
@@ -392,7 +395,7 @@ void PredationGame::DrawBriefingScreens()
         {
             const int region = m_campaign.travel.region;
             const char* landed = GroundCinematic() ? "SETTING DOWN" : "LANDED";
-            Frame(canvas, landed, clock, -1.0f);
+            Frame(canvas, left, landed, clock, -1.0f);
             centred(left ? Upper(at->name) : landed, 132, kText, left ? 4 : 6);
             centred(left ? (region >= 0 && region < static_cast<int>(at->regions.size()) ? Upper(at->regions[static_cast<size_t>(region)].designation)
                                                                                           : std::string("ON THE GROUND"))
@@ -401,45 +404,47 @@ void PredationGame::DrawBriefingScreens()
         }
         else if (!briefing && m_campaignOpen && m_shipReady)
         {
-            Frame(canvas, "IN ORBIT", clock, -1.0f);
+            Frame(canvas, left, "IN ORBIT", clock, -1.0f);
             centred(Upper(left ? place.planet : place.site), 132, kText, left ? 6 : 4);
             centred("SHUTTLE READY IN THE HANGAR", 224, kAccent, 3);
         }
         else if (!briefing && m_campaignOpen)
         {
-            Frame(canvas, "NAVIGATION", clock, -1.0f);
+            Frame(canvas, left, "NAVIGATION", clock, -1.0f);
             centred(left ? Upper(place.planet.empty() ? std::string("BETWEEN THE PLANETS") : place.planet) : "NO DESTINATION", 132, kText,
                     left ? 5 : 4);
             centred("CHOOSE ONE AT THE NAVIGATION TABLE", 224, kSoft, 3);
         }
         else if (!briefing && m_shipTravel > 0.0f)
         {
-            Frame(canvas, "UNDER WAY", clock, -1.0f);
+            Frame(canvas, left, "UNDER WAY", clock, -1.0f);
             centred(left ? "UNDER WAY" : site, 132, kText, left ? 6 : 4);
             centred("ARRIVING IN " + seconds(m_shipTravel), 224, kSoft, 4);
         }
         else if (!briefing && m_shipReady)
         {
-            Frame(canvas, "IN ORBIT", clock, -1.0f);
+            Frame(canvas, left, "IN ORBIT", clock, -1.0f);
             centred(left ? planet : site, 132, kText, left ? 6 : 4);
             centred("SHUTTLE READY IN THE HANGAR", 224, kAccent, 3);
         }
         else if (m_order == OrderState::Incoming)
         {
-            Frame(canvas, "BRIEFING", clock, -1.0f);
-            if (flash)
+            Frame(canvas, left, "BRIEFING", clock, -1.0f);
+            if (left && flash)
             {
-                centred("INCOMING TRANSMISSION", 116, kWarn, 6);
+                centred("INCOMING TRANSMISSION", 160, kWarn, 6);
             }
-            // What to press, on the screen that is pressed
-            constexpr float middle = kWide * 0.5f;
-            canvas.Fill(middle - 92.0f, 208.0f, middle + 92.0f, 266.0f, kAccent);
-            centred("PLAY", 223, Rgb{8, 12, 14}, 4);
+            else if (!left)
+            {
+                constexpr float middle = kWide * 0.5f;
+                canvas.Fill(middle - 92.0f, 166.0f, middle + 92.0f, 224.0f, kAccent);
+                centred("PLAY", 181, Rgb{8, 12, 14}, 4);
+            }
         }
         else if (m_order == OrderState::Briefing || m_order == OrderState::Ready)
         {
             const float progress = m_order == OrderState::Ready ? 1.0f : m_briefingAt / std::max(m_briefingTimeline.length, 0.1f);
-            Frame(canvas, "DEPLOYMENT BRIEFING", "T+" + seconds(m_briefingAt), progress);
+            Frame(canvas, left, "DEPLOYMENT BRIEFING", "T+" + seconds(m_briefingAt), progress);
             const BriefingTimeline::Part* part = m_order == OrderState::Briefing ? m_briefingTimeline.PartAt(m_briefingAt) : nullptr;
             BriefingPicture::Moment moment;
             moment.facts = &facts;
@@ -496,7 +501,7 @@ void PredationGame::DrawBriefingScreens()
         }
         else
         {
-            Frame(canvas, "BRIEFING", clock, -1.0f);
+            Frame(canvas, left, "BRIEFING", clock, -1.0f);
             centred("STANDING BY", 148, kSoft, 5);
             centred("NO ORDERS", 224, kSoft, 3);
         }

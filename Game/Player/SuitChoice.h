@@ -68,7 +68,6 @@ struct SuitChoice
     SuitFit Fit() const;
     static SuitFit PartFit(int part, int kind);
     static SuitFit VisorFit(int visor);
-    SuitFit PaintFit() const;
     // Which of each part, by the suit asset's name for it
     void AddTo(std::map<std::string, int>& tiers) const;
 

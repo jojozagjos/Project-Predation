@@ -25,7 +25,7 @@ void PredationGame::RegisterShipCommands()
 #if PRED_DEV_TOOLS
     // Somewhere aboard at once, for trying things
     m_app->GetConsole().RegisterCommand(
-        "ship_goto", "Go straight to somewhere aboard: ship_goto <shuttle|hangar|briefing|gear|loadout|cockpit>",
+        "ship_goto", "Go straight to somewhere aboard: ship_goto <shuttle|hangar|briefing|gear|loadout|cockpit|stairs [n]|room name>",
         [this](const std::vector<std::string>& args)
         {
             const std::string where = args.size() >= 2 ? args[1] : "briefing";
@@ -60,7 +60,23 @@ void PredationGame::RegisterShipCommands()
                 yaw = glm::pi<float>();
             }
             // A ship laid out by its model (ShipLayout)
-            if (const ShipLayout* layout = ShipMap::Layout(); layout != nullptr && where != "shuttle" && where != "hangar" && where != "bay")
+            const ShipLayout* layout = ShipMap::Layout();
+            if (layout != nullptr && where == "stairs")
+            {
+                const size_t n = args.size() >= 3 ? std::strtoul(args[2].c_str(), nullptr, 10) : 0;
+                if (n >= layout->flights.size())
+                {
+                    m_app->GetConsole().PrintError("Not that many flights of stairs aboard.");
+                    return;
+                }
+                // A step back from its foot, facing up it
+                const ShipLayout::Flight& flight = layout->flights[n];
+                const glm::vec3 up{std::sin(flight.yaw), 0.0f, std::cos(flight.yaw)};
+                at = ShipMap::ToWorld(flight.foot - up * 1.2f + glm::vec3(0.0f, 0.1f, 0.0f));
+                yaw = std::atan2(-up.x, -up.z) + glm::pi<float>();
+                PRED_LOG_INFO(Gameplay, "ship_goto stairs {}: foot {:.2f} {:.2f} {:.2f}, yaw {:.0f}", n, flight.foot.x, flight.foot.y, flight.foot.z, glm::degrees(flight.yaw));
+            }
+            else if (layout != nullptr && where != "shuttle" && where != "hangar" && where != "bay")
             {
                 const std::string room = where == "loadout" || where == "gear" ? "ready" : where;
                 const auto found = std::find_if(layout->rooms.begin(), layout->rooms.end(), [&](const ShipLayout::Room& r)

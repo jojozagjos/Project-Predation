@@ -8,7 +8,8 @@ namespace pred
 // A building's rooms furnished as what each is for (FacilityLayout::fittings)
 namespace FacilityFurniture
 {
-void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out);
+// `doors`: the cubicles' and the showers', to be hung once the building's own are
+void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out, std::vector<WorldObjects::PlacedDoor>& doors);
 
 } // namespace FacilityFurniture
 

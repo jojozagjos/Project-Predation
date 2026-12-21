@@ -139,6 +139,8 @@ public:
     glm::vec3 WithinRoam(const glm::vec3& at) const;
     // The windsock by the pad turned and filled by the wind
     void PoseWindsock(Scene& scene, MeshLibrary& meshes, float angle, float strength, float seconds);
+    // Each building's screens lit or dark by its power (FacilityMap::ShowPower)
+    void ShowPower(Scene& scene, const LevelLights& lights);
     glm::vec3 WindsockPivot() const { return m_windsockPivot; }
     // The land round the site to the horizon shown only on its own map (`there`)
     void ShowFarLand(Scene& scene, const glm::vec3& eye, bool there);

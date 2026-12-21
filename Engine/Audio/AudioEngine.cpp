@@ -464,6 +464,12 @@ void AudioEngine::SetMasterGain(float gain)
     m_masterGain = std::clamp(gain, 0.0f, 4.0f);
 }
 
+void AudioEngine::SetHush(float level)
+{
+    std::lock_guard lock(m_mutex);
+    m_hush = std::clamp(level, 0.0f, 1.0f);
+}
+
 void AudioEngine::SetWorldHeld(bool held)
 {
     std::lock_guard lock(m_mutex);
@@ -549,7 +555,7 @@ void AudioEngine::MixLocked(float* out, int frames)
                             static_cast<double>(m_settings.sampleRate) * voice.pitch;
 
         // Where this voice sits, as two channel gains
-        float left = voice.gain * (m_muted ? 0.0f : m_masterGain);
+        float left = voice.gain * (m_muted ? 0.0f : m_masterGain * m_hush);
         float right = left;
         if (voice.positioned)
         {
@@ -589,7 +595,7 @@ void AudioEngine::MixLocked(float* out, int frames)
         left *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
         right *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
         // What goes to the room
-        float send = voice.gain * (m_muted ? 0.0f : m_masterGain) * voice.reverbSend;
+        float send = voice.gain * (m_muted ? 0.0f : m_masterGain * m_hush) * voice.reverbSend;
         if (voice.positioned)
         {
             const float distance = glm::length(voice.position - m_listenerPosition);
@@ -620,7 +626,8 @@ void AudioEngine::MixLocked(float* out, int frames)
             float value = 0.0f;
             if (stream != nullptr)
             {
-                // The cursor counts samples since the stream opened
+                // The cursor counts samples since the stream opened. What was dropped while too much was waiting is skipped
+                voice.cursor = std::max(voice.cursor, static_cast<double>(stream->consumed));
                 const uint64_t arrived = stream->consumed + stream->pending.size();
                 const double position = voice.cursor - static_cast<double>(stream->consumed);
                 const double ahead = static_cast<double>(arrived) - voice.cursor;
@@ -646,7 +653,7 @@ void AudioEngine::MixLocked(float* out, int frames)
                 }
                 else
                 {
-                    const auto whole = static_cast<size_t>(position);
+                    const auto whole = std::min(static_cast<size_t>(position), stream->pending.size() - 1);
                     const float fraction = static_cast<float>(position - static_cast<double>(whole));
                     const float a = stream->pending[whole];
                     const float b = whole + 1 < stream->pending.size() ? stream->pending[whole + 1] : a;

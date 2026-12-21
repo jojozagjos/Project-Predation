@@ -375,8 +375,11 @@ void PredationGame::UpdateCreatureSounds(float dt)
         const float creep = 1.0f - 0.6f * creature.Crouch();
         const float pace = std::clamp(creature.Speed() / 4.5f, 0.35f, 1.0f);
         const float stepGain = std::clamp(0.2f + mass / 500.0f, 0.2f, 0.8f) * creep * pace * (sneaking ? 0.15f : 1.0f);
-        for (size_t i = 0; i < footfalls.size() && i < 2; ++i)
+        // Feet that land together are heard as one, and not faster than a stride
+        if (!footfalls.empty() && m_soundClock >= heard.stepAt)
         {
+            heard.stepAt = m_soundClock + std::clamp(0.34f - 0.05f * creature.Speed(), 0.12f, 0.3f);
+            const size_t i = 0;
             // Up a wall, across a ceiling or down a crawlspace
             const bool clinging = creature.Clinging() != Creature::Cling::Floor;
             const bool inCrawlspace = m_nav.Valid() && m_nav.InCrawlspace(creature.Position());

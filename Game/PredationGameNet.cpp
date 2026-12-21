@@ -178,7 +178,7 @@ void PredationGame::ServeClientRequests()
         {
             continue;
         }
-        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint8_t>(index), request.drop.item,
+        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), request.drop.item,
                                             request.drop.count, request.drop.rounds,
                                             request.drop.reserve, request.drop.position,
                                             request.drop.velocity));
@@ -265,12 +265,8 @@ void PredationGame::ForgetPlayer(uint8_t player)
     ReleaseGrip(player, "left the game");
     // Their seat in the shuttle, if they had one
     FreeSeatOf(player);
-    // The map, if they had it
-    if (m_mapHolder == player)
-    {
-        m_mapHolder = kNobody;
-        SendMapHolder();
-    }
+    // The map, if they were at it
+    LeaveMap(player);
     m_voiceMemory.Forget(player);
     m_grabImmunity.erase(player);
 
@@ -1177,9 +1173,21 @@ const std::vector<RemotePlayerView>& PredationGame::RemotePlayers() const
     return kNone;
 }
 
+void PredationGame::LeaveMap(uint8_t player)
+{
+    std::erase(m_mapAt, player);
+    const uint8_t next = m_mapAt.empty() ? kNobody : m_mapAt.back();
+    if (next != m_mapHolder)
+    {
+        m_mapHolder = next;
+        SendMapHolder();
+    }
+}
+
 void PredationGame::StopSession()
 {
     m_mapHolder = kNobody;
+    m_mapAt.clear();
     m_lobby.Close();
     m_joinTransport.reset();
     m_inLobby = false;

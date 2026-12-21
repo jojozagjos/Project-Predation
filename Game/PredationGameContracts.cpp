@@ -710,27 +710,29 @@ void PredationGame::UpdateShipTerminal(float dt)
             m_interactions.SetEnabled(m_terminalScreen, usable);
         }
     }
-    // Awake while somebody here is at it
+    // Awake while somebody is at it, showing everybody what they see
     m_terminalRedrawIn -= dt;
     const bool mine = m_device == MissionProps::Device::ShipTerminal;
-    if (mine != m_terminalMine)
+    const bool used = mine || m_deviceHolder[static_cast<size_t>(MissionProps::Device::ShipTerminal)] != 0;
+    if (mine != m_terminalMine || used != m_terminalUsed)
     {
         m_terminalMine = mine;
+        m_terminalUsed = used;
         m_terminalDirty = true;
     }
     const int open = m_shipTerminal.RowCount(m_campaign, ShipTerminal::Page::Contracts);
     m_terminalDirty = m_terminalDirty || open != m_terminalOpen;
     const bool near = m_map == MapChoice::Ship && glm::distance(m_renderEye, m_ship.OpsTerminal().position) < 25.0f;
-    if (!m_campaignOpen || !near || (!m_terminalDirty && (!mine || m_terminalRedrawIn > 0.0f)) || !ScreensTurn())
+    if (!m_campaignOpen || !near || (!m_terminalDirty && (!used || m_terminalRedrawIn > 0.0f)) || !ScreensTurn())
     {
         return;
     }
     m_terminalDirty = false;
     m_terminalOpen = open;
     ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
-    if (mine)
+    if (used)
     {
-        const bool pointing = !m_deviceLeaving;
+        const bool pointing = mine && !m_deviceLeaving;
         m_shipTerminal.Draw(canvas, m_campaign, m_terminalView, TerminalWords(), pointing ? m_terminalHover.x : -1, pointing ? m_terminalHover.y : -1);
         m_terminalRedrawIn = m_shipTerminal.PictureComing() ? 0.0f : m_shipTerminal.Moving() ? 1.0f / 40.0f : 0.3f;
     }
@@ -873,6 +875,7 @@ void PredationGame::BroadcastTerminal(int player)
     }
     WorldEventMessage event;
     event.kind = WorldEventKind::Terminal;
+    event.other = 0;
     event.index = static_cast<uint8_t>(m_terminalView.page);
     event.item = static_cast<uint16_t>(std::clamp(m_terminalView.selected, 0, 4095));
     event.rounds = static_cast<uint16_t>(std::clamp(m_terminalView.scroll, 0, 4095));
@@ -887,10 +890,39 @@ void PredationGame::BroadcastTerminal(int player)
     }
 }
 
+void PredationGame::BroadcastStand(size_t stand)
+{
+    if (m_sessionMode != SessionMode::Host || stand >= m_stands.size())
+    {
+        return;
+    }
+    const ShipTerminal::View& view = m_stands[stand].view;
+    WorldEventMessage event;
+    event.kind = WorldEventKind::Terminal;
+    event.other = static_cast<uint8_t>(stand + 1);
+    event.index = static_cast<uint8_t>(view.page);
+    event.item = static_cast<uint16_t>(std::clamp(view.selected, 0, 4095));
+    event.rounds = static_cast<uint16_t>(std::clamp(view.scroll, 0, 4095));
+    event.quiet = true;
+    m_host.Broadcast(event);
+}
+
 void PredationGame::ApplyTerminalEvent(const WorldEventMessage& event)
 {
-    m_terminalView = {static_cast<ShipTerminal::Page>(std::min<int>(event.index, static_cast<int>(ShipTerminal::Page::Count) - 1)), event.item, event.rounds};
-    m_terminalDirty = true;
+    const ShipTerminal::View view{static_cast<ShipTerminal::Page>(std::min<int>(event.index, static_cast<int>(ShipTerminal::Page::Count) - 1)), event.item, event.rounds};
+    if (event.other == 0)
+    {
+        m_terminalView = view;
+        m_terminalDirty = true;
+        return;
+    }
+    // A stand: not over this player's own work at it
+    const size_t stand = event.other - 1u;
+    if (stand < m_stands.size() && !m_stands[stand].mine)
+    {
+        m_stands[stand].view = view;
+        m_stands[stand].dirty = true;
+    }
 }
 
 // The shuttle's screen
