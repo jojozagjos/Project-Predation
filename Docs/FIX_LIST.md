@@ -1211,3 +1211,7 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1152 | (Your note) Map in the title screen | Leaving a campaign left the ground where the ship stood round the title's shot. It is cleared now. |
 | 1153 | (Your note) Briefing screen in the way | One smaller screen on the wall beside the door, its two halves one over the other, so it hangs over nothing. |
 | 1154 | (Your note) Black bars in the Atlas | Whoever is still aboard while the ship takes off or sets down sees the ship's insides, not the outside hull drawn through them. |
+| 1155 | (Your note) Default buttons | The suit locker and the shipyard's paint page each have a Default button putting the suit, or the ship and shuttle's colours, back as issued. |
+| 1156 | (Your note) Suit locker shows only owned parts | Parts not yet bought are left off the locker's rows. |
+| 1157 | (Your note) Workshop pages in sections | Systems are listed under SHIP, ROOMS and CREW, suit parts under HELMET, TORSO, PACK, GLOVES, BOOTS and VISOR. A room's system shows only once its module is in a slot, there and on the ship page. |
+| 1158 | (Your note) Systems easier to read | A system's steps are one bar, workshop steps then module steps in green, with what this hull takes and how many of its modules are fitted, in place of the list of every step. |

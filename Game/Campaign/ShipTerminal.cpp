@@ -246,6 +246,53 @@ std::vector<std::pair<std::string, int>> ShipTerminal::CargoRows(const CampaignS
     return rows;
 }
 
+std::vector<int> ShipTerminal::Entries(const CampaignState& campaign, Page page, std::vector<std::string>* headings) const
+{
+    std::vector<int> entries;
+    std::vector<std::string> names;
+    const auto under = [&](const std::string& name)
+    {
+        if (names.empty() || names.back() != name)
+        {
+            names.push_back(name);
+            entries.push_back(-static_cast<int>(names.size()));
+        }
+    };
+    if (m_armoury != nullptr && page == Page::Refit)
+    {
+        const std::vector<ArmouryRules::Upgrade>& upgrades = m_armoury->Upgrades();
+        for (const char* group : {"ship", "rooms", "crew"})
+        {
+            for (int i = 0; i < static_cast<int>(upgrades.size()); ++i)
+            {
+                const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(i)];
+                // A room's system only once its module is in a slot
+                const ArmouryRules::Module* needed = m_armoury->Needed(upgrade.key);
+                if (upgrade.group == group && (needed == nullptr || campaign.Modules(needed->key) > 0))
+                {
+                    under(Up(group));
+                    entries.push_back(i);
+                }
+            }
+        }
+    }
+    else if (m_armoury != nullptr && page == Page::Suit)
+    {
+        const std::vector<ArmouryRules::SuitThing>& things = m_armoury->SuitThings();
+        for (int i = 0; i < static_cast<int>(things.size()); ++i)
+        {
+            const std::string& key = things[static_cast<size_t>(i)].key;
+            under(Up(key.substr(0, key.find(':'))));
+            entries.push_back(i);
+        }
+    }
+    if (headings != nullptr)
+    {
+        *headings = std::move(names);
+    }
+    return entries;
+}
+
 int ShipTerminal::RowCount(const CampaignState& campaign, Page page) const
 {
     switch (page)
@@ -254,8 +301,8 @@ int ShipTerminal::RowCount(const CampaignState& campaign, Page page) const
     case Page::Leads: return static_cast<int>(LeadRows(campaign).size());
     case Page::Cargo: return static_cast<int>(CargoRows(campaign).size());
     case Page::Stores: return m_armoury != nullptr ? static_cast<int>(m_armoury->Goods().size()) : 0;
-    case Page::Refit: return m_armoury != nullptr ? static_cast<int>(m_armoury->Upgrades().size()) : 0;
-    case Page::Suit: return m_armoury != nullptr ? static_cast<int>(m_armoury->SuitThings().size()) : 0;
+    case Page::Refit:
+    case Page::Suit: return static_cast<int>(Entries(campaign, page).size());
     case Page::Modules: return m_armoury != nullptr ? static_cast<int>(m_armoury->Modules().size()) : 0;
     case Page::Yard: return static_cast<int>(m_yard.size());
     case Page::Fitting: return Slots(campaign);
@@ -379,6 +426,11 @@ ShipTerminal::View ShipTerminal::Clamped(const CampaignState& campaign, View vie
         }
         return view;
     }
+    // Never on a heading
+    if (const std::vector<int> entries = Entries(campaign, view.page); !entries.empty() && entries[static_cast<size_t>(view.selected)] < 0)
+    {
+        view.selected += view.selected + 1 < rows ? 1 : -1;
+    }
     view.scroll = std::clamp(view.scroll, 0, std::max(rows - kRows, 0));
     return view;
 }
@@ -501,6 +553,8 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     }
 
     // The list down the left
+    std::vector<std::string> headings;
+    const std::vector<int> entries = Entries(campaign, view.page, &headings);
     const auto list = [&](int count, const std::function<void(int row, int x, int x1, int y)>& draw)
     {
         panel(kListX0, kTop, kListX1, kBottom);
@@ -509,6 +563,14 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             const int row = view.scroll + i;
             const int y0 = kTop + 6 + i * kRowHigh;
             const int y1 = y0 + kRowHigh - 5;
+            if (!entries.empty() && entries[static_cast<size_t>(row)] < 0)
+            {
+                // A heading over the rows under it
+                const std::string& heading = headings[static_cast<size_t>(-1 - entries[static_cast<size_t>(row)])];
+                text(kListX0 + 14, y1 - 22, heading, kAmber);
+                rule(kListX0 + 22 + canvas.TextWidth(heading.c_str(), 2), kListX1 - 14, y1 - 14);
+                continue;
+            }
             const bool picked = row == view.selected;
             if (picked || over(kListX0 + 6, y0, kListX1 - 6, y1))
             {
@@ -881,6 +943,10 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         y += 26;
         for (const ArmouryRules::Upgrade& upgrade : m_armoury->Upgrades())
         {
+            if (const ArmouryRules::Module* needed = m_armoury->Needed(upgrade.key); needed != nullptr && campaign.Modules(needed->key) == 0)
+            {
+                continue;
+            }
             text(kSide + kIn, y, upgrade.name, kText);
             ladder(kDetailX1 - kIn - stepCount(upgrade) * 22 - 2, y, upgrade);
             y += 21;
@@ -1192,10 +1258,10 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             break;
         }
         const std::vector<ArmouryRules::Upgrade>& upgrades = m_armoury->Upgrades();
-        list(static_cast<int>(upgrades.size()),
+        list(static_cast<int>(entries.size()),
              [&](int row, int x, int x1, int at)
              {
-                 const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(row)];
+                 const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(entries[static_cast<size_t>(row)])];
                  const int tier = campaign.Upgrade(upgrade.key);
                  const int most = static_cast<int>(upgrade.tiers.size());
                  text(x, at, Fit(Up(upgrade.name), kRowLetters), kText);
@@ -1206,7 +1272,12 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  }
              });
         details();
-        const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(view.selected)];
+        if (entries.empty())
+        {
+            break;
+        }
+        const int item = std::max(entries[static_cast<size_t>(view.selected)], 0);
+        const ArmouryRules::Upgrade& upgrade = upgrades[static_cast<size_t>(item)];
         const int tier = campaign.Upgrade(upgrade.key);
         const int most = static_cast<int>(upgrade.tiers.size());
         const std::string shows = "upgrade:" + upgrade.key + ":" + std::to_string(std::min(tier + 1, most));
@@ -1214,30 +1285,76 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         para(upgrade.blurb, kDim, 2);
         y += 6;
         field("LEVEL", std::to_string(m_armoury->Level(campaign, upgrade.key)) + " OF " + std::to_string(stepCount(upgrade)), kAmber);
-        // Every step of it, and where each is had
-        if (const ArmouryRules::Module* needed = m_armoury->Needed(upgrade.key))
-        {
-            const bool fitted = campaign.Modules(needed->key) > 0;
-            text(kX, y, Fit("FIRST  " + Up(needed->name) + " MODULE", kLetters - 11), kText);
-            right(kX1, y, fitted ? "IN A SLOT" : "AT A SHIPYARD", fitted ? kGreen : kRed);
-            y += kLine;
-        }
+        // Its steps as one bar: the workshop's, then its modules' (green)
+        y += 4;
         const int hull = m_armoury->Ceiling(campaign, upgrade.key);
-        for (int i = 0; i < most; ++i)
-        {
-            text(kX, y, "STEP " + std::to_string(i + 1) + "  WORKSHOP", i < tier ? kText : kDim);
-            right(kX1, y, i < tier ? "DONE" : i == tier && i < hull ? "NEXT" : i >= hull ? "NOT ON THIS SHIP" : "", i < tier ? kGreen : i == tier && i < hull ? kAmber : kFaint);
-            y += kLine;
-        }
+        std::vector<const ArmouryRules::Module*> raising;
+        int moduleSteps = 0;
         for (const ArmouryRules::Module& module : m_armoury->Modules())
         {
-            for (int k = 0; module.raises == upgrade.key && !module.needed && k < module.most; ++k)
+            if (module.raises == upgrade.key && !module.needed)
             {
-                const bool fitted = k < campaign.Modules(module.key);
-                text(kX, y, Fit("STEP +  " + Up(module.name) + " MODULE", kLetters - 12), fitted ? kText : kDim);
-                right(kX1, y, fitted ? "IN A SLOT" : "AT A SHIPYARD", fitted ? kGreen : kDim);
-                y += kLine;
+                raising.push_back(&module);
+                moduleSteps += module.most;
             }
+        }
+        {
+            constexpr int kGap = 4;
+            constexpr int kSplit = 14;
+            const int steps = most + moduleSteps;
+            const int room = kX1 - kX - (moduleSteps > 0 ? kSplit : 0) - kGap * (steps - 1);
+            const int each = std::min(room / std::max(steps, 1), 56);
+            int x = kX;
+            for (int i = 0; i < most; ++i, x += each + kGap)
+            {
+                if (i < tier)
+                {
+                    fill(x, y, x + each, y + 16, kAmber);
+                }
+                else if (i < hull)
+                {
+                    box(x, y, x + each, y + 16, i == tier ? kAmber : kDim);
+                }
+                else
+                {
+                    fill(x, y + 7, x + each, y + 9, kFaint);
+                }
+            }
+            const int modulesAt = x + kSplit - kGap;
+            x = modulesAt;
+            for (const ArmouryRules::Module* module : raising)
+            {
+                for (int k = 0; k < module->most; ++k, x += each + kGap)
+                {
+                    if (k < campaign.Modules(module->key))
+                    {
+                        fill(x, y, x + each, y + 16, kGreen);
+                    }
+                    else
+                    {
+                        box(x, y, x + each, y + 16, kDim);
+                    }
+                }
+            }
+            y += 22;
+            text(kX, y, "WORKSHOP", kDim);
+            if (moduleSteps > 0)
+            {
+                text(modulesAt, y, "MODULES", kDim);
+            }
+            y += kLine + 6;
+        }
+        if (hull < most)
+        {
+            text(kX, y, "THIS HULL TAKES " + std::to_string(hull) + " OF " + std::to_string(most) + " WORKSHOP STEPS", kDim);
+            y += kLine;
+        }
+        for (const ArmouryRules::Module* module : raising)
+        {
+            const int fitted = std::min(campaign.Modules(module->key), module->most);
+            text(kX, y, Fit(Up(module->name) + " MODULES", kLetters - 12), kDim);
+            right(kX1, y, std::to_string(fitted) + " OF " + std::to_string(module->most) + " FITTED", fitted > 0 ? kGreen : kDim);
+            y += kLine;
         }
         y += 4;
         if (tier >= most)
@@ -1279,7 +1396,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         else if (!words.outpost.empty())
         {
-            action("FIT", {Press::Kind::Fit, view.selected});
+            action("FIT", {Press::Kind::Fit, item});
         }
         break;
     }
@@ -1293,10 +1410,10 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         const std::vector<ArmouryRules::SuitThing>& things = m_armoury->SuitThings();
         const auto owned = [&](const std::string& key) { return std::find(campaign.suitParts.begin(), campaign.suitParts.end(), key) != campaign.suitParts.end(); };
-        list(static_cast<int>(things.size()),
+        list(static_cast<int>(entries.size()),
              [&](int row, int x, int x1, int at)
              {
-                 const ArmouryRules::SuitThing& thing = things[static_cast<size_t>(row)];
+                 const ArmouryRules::SuitThing& thing = things[static_cast<size_t>(entries[static_cast<size_t>(row)])];
                  const bool have = owned(thing.key);
                  text(x, at, Fit(Up(SuitChoice::ThingName(thing.key)), kRowLetters), kText);
                  // What it does most, in short
@@ -1308,7 +1425,8 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  right(x1, at + 21, have ? "OWNED" : Money(thing.cost) + " CR", have ? kDim : kAmber);
              });
         details();
-        const ArmouryRules::SuitThing& thing = things[static_cast<size_t>(view.selected)];
+        const int item = std::max(entries.empty() ? 0 : entries[static_cast<size_t>(view.selected)], 0);
+        const ArmouryRules::SuitThing& thing = things[static_cast<size_t>(item)];
         heading(SuitChoice::ThingName(thing.key));
         const std::vector<SuitEffect> effects = EffectsOf(SuitChoice::ThingFit(thing.key));
         for (const SuitEffect& effect : effects)
@@ -1333,7 +1451,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         field("PRICE", Credits(cost));
         if (campaign.credits >= cost)
         {
-            action("BUY", {Press::Kind::BuySuit, view.selected});
+            action("BUY", {Press::Kind::BuySuit, item});
         }
         else
         {
@@ -1593,6 +1711,10 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             }
         }
         m_wheel = {!words.outpost.empty(), view.selected, hsv};
+        if (!words.outpost.empty())
+        {
+            button(kListX1 - 118, kTop + 6, kListX1 - 8, kTop + 30, "DEFAULT", {Press::Kind::PaintDefault, 0}, false);
+        }
         details();
         const bool shuttle = view.selected >= 3;
         turning(shuttle ? std::string("shuttle:") : "ship:" + campaign.ship, kDetailX0 + 10, kTop + 10, kDetailX1 - 10, kBottom - 40);

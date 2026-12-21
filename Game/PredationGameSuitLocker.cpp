@@ -412,6 +412,24 @@ void PredationGame::DrawSuitLockerPanel()
     const float fittedHigh = fitted.empty() ? 0.0f : 14.0f * s + (base * 2.0f + 10.0f * s) * static_cast<float>(fitted.size()) + base + 8.0f * s;
     const float leftHigh = 58.0f * s + kPartHigh * static_cast<float>(kVisorPart + 1) + wholeHigh + fittedHigh + 12.0f * s;
     panel(left, leftHigh, "SUIT");
+    // Back to the suit as it was issued, parts and colours
+    {
+        const ImVec2 max{left.x + wide - kPad, left.y + 38.0f * s};
+        const ImVec2 min{max.x - 96.0f * s, left.y + 11.0f * s};
+        const bool over = inside(min, max);
+        const bool already = m_suitDraft == SuitChoice{};
+        list->AddRectFilled(min, max, over && !already ? IM_COL32(48, 54, 64, 240) : IM_COL32(28, 33, 40, 240), 3.0f);
+        list->AddRect(min, max, over && !already ? kGold : kLine, 3.0f);
+        const ImVec2 label = ImGui::CalcTextSize("Default");
+        list->AddText({(min.x + max.x - label.x) * 0.5f, (min.y + max.y - label.y) * 0.5f}, already ? IM_COL32(90, 96, 106, 255) : kInk, "Default");
+        if (over && clicked && !already)
+        {
+            m_suitDraft = SuitChoice{};
+            m_suitTurning = true;
+            changed = true;
+            PlayNamed("Player/suit_up", m_renderEye, 0.35f, 1.25f, false);
+        }
+    }
     m_suitPointing = false;
     float y = left.y + 58.0f * s;
     const float nameWide = 74.0f * s;
@@ -420,13 +438,23 @@ void PredationGame::DrawSuitLockerPanel()
         int& kind = kindIn(m_suitDraft, part);
         const int kinds = part == kVisorPart ? SuitChoice::kVisors : SuitChoice::kKinds;
         list->AddText({left.x + kPad, y + (kChipHigh - base) * 0.5f}, part == m_suitPart ? kGold : kMuted, part == kVisorPart ? "Visor" : SuitChoice::PartName(part));
-        // Every kind there is, those not had yet dim
-        const float x0 = left.x + kPad + nameWide;
-        const float each = (left.x + wide - kPad - x0 - 5.0f * s * static_cast<float>(kinds - 1)) / static_cast<float>(kinds);
-        int shownKind = kind;
+        // Only the kinds the crew has
+        std::vector<int> mineKinds;
         for (int i = 0; i < kinds; ++i)
         {
-            const ImVec2 min{x0 + static_cast<float>(i) * (each + 5.0f * s), y};
+            if (has(part, i))
+            {
+                mineKinds.push_back(i);
+            }
+        }
+        const float x0 = left.x + kPad + nameWide;
+        const auto shown = static_cast<float>(std::max<size_t>(mineKinds.size(), 3));
+        const float each = (left.x + wide - kPad - x0 - 5.0f * s * (shown - 1.0f)) / shown;
+        int shownKind = kind;
+        for (size_t n = 0; n < mineKinds.size(); ++n)
+        {
+            const int i = mineKinds[n];
+            const ImVec2 min{x0 + static_cast<float>(n) * (each + 5.0f * s), y};
             const ImVec2 max{min.x + each, y + kChipHigh};
             const bool on = i == kind;
             const bool mine = has(part, i);

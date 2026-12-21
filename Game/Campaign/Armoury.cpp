@@ -111,6 +111,7 @@ bool ArmouryRules::LoadFromFile(const std::filesystem::path& file, std::string* 
         upgrade.key = entry.value("key", std::string());
         upgrade.name = entry.value("name", upgrade.key);
         upgrade.blurb = entry.value("blurb", std::string());
+        upgrade.group = entry.value("group", std::string("ship"));
         for (const nlohmann::json& t : entry.value("tiers", nlohmann::json::array()))
         {
             Tier tier;

@@ -69,7 +69,8 @@ public:
             BuyModule, // value: a module bought (at an outpost)
             Install,
             Remove,    // value: a slot
-            Paint // value: a part and its colour (PaintPress)
+            Paint, // value: a part and its colour (PaintPress)
+            PaintDefault // every part back to the colours the ship came in
         };
         Kind kind = Kind::None;
         int value = 0;
@@ -117,6 +118,8 @@ public:
     // The rules the stores and the refit pages show
     void SetArmoury(const ArmouryRules* rules) { m_armoury = rules; }
     static constexpr int kModuleStride = 32;
+    // A page's rows under their headings: an item's index, or -1 - n for heading n
+    std::vector<int> Entries(const CampaignState& campaign, Page page, std::vector<std::string>* headings = nullptr) const;
     // The paints a yard has (linear), and the parts of a ship they go on
     // A part and a colour as one press
     static int PaintPress(int part, const glm::vec3& linear);

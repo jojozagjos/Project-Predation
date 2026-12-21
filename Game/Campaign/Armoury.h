@@ -38,6 +38,7 @@ public:
         std::string key; // its category in CampaignState::upgrades
         std::string name;
         std::string blurb;
+        std::string group; // "ship", "rooms" or "crew"
         std::vector<Tier> tiers;
     };
     struct Part

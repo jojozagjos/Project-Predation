@@ -36,6 +36,7 @@
   "upgrades": [
     {
       "key": "travel",
+      "group": "ship",
       "name": "Drive",
       "blurb": "How far the ship crosses and how fast it flies.",
       "tiers": [
@@ -47,6 +48,7 @@
     },
     {
       "key": "sensors",
+      "group": "ship",
       "name": "Sensors",
       "blurb": "Range of the star charts.",
       "tiers": [
@@ -57,6 +59,7 @@
     },
     {
       "key": "hold",
+      "group": "ship",
       "name": "Hold",
       "blurb": "Sample storage.",
       "tiers": [
@@ -67,6 +70,7 @@
     },
     {
       "key": "shuttle",
+      "group": "ship",
       "name": "Shuttle",
       "blurb": "Takes the crew down to a site and back up.",
       "tiers": [
@@ -76,6 +80,7 @@
     },
     {
       "key": "fabricator",
+      "group": "rooms",
       "name": "Fabricator",
       "blurb": "The bench in the Workshop module. Turns samples in the hold into supplies.",
       "tiers": [
@@ -85,6 +90,7 @@
     },
     {
       "key": "medbay",
+      "group": "rooms",
       "name": "Medical bay",
       "blurb": "The beds in the Medbay module. They heal the crew each time it comes back to the ship.",
       "tiers": [
@@ -93,6 +99,7 @@
     },
     {
       "key": "webbing",
+      "group": "crew",
       "name": "Webbing",
       "blurb": "Belt slots for each crew member.",
       "tiers": [
@@ -102,6 +109,7 @@
     },
     {
       "key": "lamp",
+      "group": "crew",
       "name": "Suit lamp",
       "blurb": "The lamp on the suit, and how long its batteries last.",
       "tiers": [
@@ -112,6 +120,7 @@
     },
     {
       "key": "plating",
+      "group": "crew",
       "name": "Suit plating",
       "blurb": "Armour plates.",
       "tiers": [
@@ -122,6 +131,7 @@
     },
     {
       "key": "insulation",
+      "group": "crew",
       "name": "Suit insulation",
       "blurb": "Protection from cold, heat and radiation.",
       "tiers": [
@@ -132,6 +142,7 @@
     },
     {
       "key": "seals",
+      "group": "crew",
       "name": "Suit seals",
       "blurb": "Tear resistance and repair.",
       "tiers": [

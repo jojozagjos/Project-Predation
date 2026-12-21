@@ -459,6 +459,16 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
         break;
     case Kind::Remove: AskCampaign(CampaignAction::RemoveModule, press.value); break;
     case Kind::Paint: AskCampaign(CampaignAction::PaintShip, ShipTerminal::PaintedPart(press.value), press.value & 0xFFFFFF); return view;
+    case Kind::PaintDefault:
+    {
+        CampaignState::Colors first;
+        for (int part = 0; part < ShipTerminal::kPainted; ++part)
+        {
+            AskCampaign(CampaignAction::PaintShip, part, ShipTerminal::PaintPress(part, ShipTerminal::PaintOf(first, part)) & 0xFFFFFF);
+        }
+        PlayUiTick("UI/click", 0.3f, 1.3f);
+        return view;
+    }
     }
     if (press.kind == Kind::Select || press.kind == Kind::Module)
     {
