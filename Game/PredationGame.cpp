@@ -990,6 +990,8 @@ void PredationGame::RebuildWorldObjects()
 {
     m_hidingSpot = -1;
     m_lockerStep.t = -1.0f;
+    // Their doors go with everything else: made again with their buildings
+    ClearOutpostInteriors();
     m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions);
     m_world.Build(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, &m_weaponData);
     m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_ship.Placements());
@@ -1029,6 +1031,7 @@ void PredationGame::ApplyShipKind(const std::string& id)
     {
         return;
     }
+    const bool landed = m_map == MapChoice::Ship && ShipLanded();
     const bool aboard = ShipMap::Aboard(m_player.State().position);
     ClearShipControls();
     m_ship.SetKind(m_scene, m_app->GetMeshes(), kind->id);
@@ -1037,23 +1040,20 @@ void PredationGame::ApplyShipKind(const std::string& id)
     BuildLifts();
     m_spawnPoint = m_ship.Spawn(0);
     m_spawnYaw = m_ship.SpawnYaw();
-    if (aboard)
+    if (landed)
+    {
+        // By her way in, to walk aboard
+        float yaw = 0.0f;
+        m_player.Teleport(ShipArrival(LocalPlayerId(), yaw));
+        m_lookYaw = yaw;
+        m_lookPitch = 0.0f;
+        m_player.State().yaw = yaw;
+    }
+    else if (aboard)
     {
         m_player.Teleport(m_ship.Spawn(LocalPlayerId()));
         m_lookYaw = m_ship.SpawnYaw();
         m_player.State().yaw = m_lookYaw;
-    }
-    else if (m_map == MapChoice::Ship && ShipLanded())
-    {
-        // Bought at a yard, standing out on the pad
-        const glm::vec3 local = m_player.State().position - ShipSpec::kOrigin;
-        if (local.x > ShipSpec::kLargestShip.x && local.x < ShipSpec::kLargestShip.z && local.z > ShipSpec::kLargestShip.y && local.z < ShipSpec::kLargestShip.w)
-        {
-            float yaw = 0.0f;
-            m_player.Teleport(ShipArrival(LocalPlayerId(), yaw));
-            m_lookYaw = yaw;
-            m_player.State().yaw = yaw;
-        }
     }
     RequestNavRebuild();
     PRED_LOG_INFO(Gameplay, "The ship is now the {} ({})", kind->registered, kind->id);
@@ -4716,9 +4716,12 @@ void PredationGame::OnRender()
         }
         far({-150.0f, 0.0f, -200.0f}, {260.0f, 0.0f, 150.0f}, 600.0f);
         // Filmed taking off from an outpost or setting down on one
-        if (GroundCinematic())
+        if (GroundCinematic() && !m_wayInShown)
         {
-            hidden.emplace_back(ShipSpec::kOrigin + glm::vec3(-9.0f, -2.5f, -26.0f), ShipSpec::kOrigin + glm::vec3(9.0f, 11.0f, 36.0f));
+            glm::vec3 low;
+            glm::vec3 high;
+            ShipMap::RoomBounds(low, high);
+            hidden.emplace_back(low, high);
         }
         app.GetSceneRenderer().SetHiddenRegions(std::move(hidden));
     }

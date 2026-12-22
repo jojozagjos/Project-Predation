@@ -1,4 +1,5 @@
-// Writes the ship's filmed take-off and landing at a pad (ship_takeoff.json, ship_land.json) -- the flight itself worked out
+// Writes the ship's filmed take-off and landing at a pad (ship_takeoff.json, ship_land.json), and a
+// new ship brought round to it (ship_new.json) -- the flight itself worked out
 // here, a key every tenth of a second, because it is physics more than choreography: the lift jets spooling up, the weight
 // coming off the legs, the hull swaying as it lifts and settling as it lands, the main drive taking over.
 //
@@ -20,9 +21,6 @@ const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 const round = (v) => Math.round(v * 1000) / 1000;
 const key = (t, value, ease = "linear") => ({ t: round(t), value: round(value), ease });
 
-// The lift jets under the belly (promise_hull.py's LIFT_JETS), just under their nozzles.
-const JETS = [[-1.6, -13.6], [1.6, -13.6], [-2.0, 21.0], [2.0, 21.0]].map(([x, z]) => [x, -1.4, z]);
-
 // The hull swaying on its jets: a slow roll and pitch and a drift sideways, out of step with each other, `amount` of it.
 function sway(t, amount) {
     return {
@@ -40,23 +38,6 @@ function track(duration, pose) {
         keys.push({ t: round(t), position: p.position.map(round), rotation: p.rotation.map(round), ease: "linear" });
     }
     return [{ actor: "carrier", anchor: "stage", keys }];
-}
-
-// Grit blown off the pad from under each jet every 0.3 s from `from` to `to` (more the lower she is:
-// PredationGame::CineParticle), and the jets' exhaust every half second.
-function blast(from, to) {
-    const out = [];
-    for (let t = from; t <= to + 1e-6; t += 0.3) {
-        for (const jet of JETS) {
-            out.push({ t: round(t), effect: "dust", at: "carrier", offset: jet, duration: 0.25 });
-        }
-    }
-    for (let t = from; t <= to + 1e-6; t += 0.5) {
-        for (const jet of JETS) {
-            out.push({ t: round(t), effect: "lift_exhaust", at: "carrier", offset: jet, duration: 0.25 });
-        }
-    }
-    return out.sort((a, b) => a.t - b.t);
 }
 
 function camera(name, anchor, lookAt, lookOffset, keys, lag) {
@@ -108,7 +89,7 @@ function camera(name, anchor, lookAt, lookOffset, keys, lag) {
                                          key(DRIVE, 0.85), key(7.5, 0.45, "in_out"), key(9.5, 0.1, "out"), key(T, 0.1)] },
         { light: "ship_engines", intensity: [key(0, 0.05), key(4.6, 0.1), key(5.8, 1, "in"), key(T, 1)] },
     ];
-    cine.particles = blast(1.6, 6.5);
+    cine.particles = [];
     cine.sounds = [
         { t: 0.4, sound: "World/shuttle_launch", volume: 0.55, at: "carrier", music: false },
         { t: 2.6, sound: "World/shuttle_launch", volume: 0.9, at: "carrier", music: false },
@@ -171,7 +152,7 @@ function camera(name, anchor, lookAt, lookOffset, keys, lag) {
         { light: "ship_lift", intensity: [key(0, 0), key(5.0, 0), key(6.2, 0.5, "in_out"), key(ARRIVE, 0.9), key(11.5, 0.8),
                                          key(TOUCH, 1, "in"), key(TOUCH + 1.2, 0.1, "out"), key(T, 0)] },
     ];
-    cine.particles = blast(8.4, TOUCH + 0.8);
+    cine.particles = [];
     cine.sounds = [
         { t: 1.0, sound: "World/shuttle_launch", volume: 0.6, at: "carrier", music: false },
         { t: 6.0, sound: "World/shuttle_launch", volume: 0.85, at: "carrier", music: false },
@@ -182,4 +163,70 @@ function camera(name, anchor, lookAt, lookOffset, keys, lag) {
     cine.shake_speed = [key(0, 16)];
     cine.fade = [key(0, 1), key(0.8, 0, "out"), key(T - 0.8, 0), key(T - 0.1, 1, "in")];
     write("ship_land", cine);
+}
+
+// --- A new ship brought round from the yard --------------------------------------------------------------------------------
+// Slow and bow first over the pad on its jets, down onto its legs, the way in let down; the last shot walks up to it and hands
+// over to each player's own eyes there.
+{
+    const T = 17;
+    const ARRIVE = 7.5;
+    const SINK = 8.0;
+    const TOUCH = 12.0;
+    const HOVER = 16.0;
+    write("ship_new", {
+        name: "ship_new",
+        duration: T,
+        pauses_gameplay: true,
+        blend_out: 0.8,
+        loop: false,
+        actors: [{ name: "carrier", bind: "ship_stage" }],
+        cameras: [
+            camera("ahead", "stage", "carrier", [0, 0, 0], [[0, [-13, 0.4, -40], 34, "linear"], [6.6, [-12.6, 0.6, -37], 58]]),
+            camera("under", "stage", "carrier", [0, -1, -6], [[6.6, [-8, -2.0, -17], 62, "linear"], [10.4, [-8.8, -1.9, -18.2], 56]]),
+            camera("pad", "stage", "carrier", [0, 0.5, -2], [[10.4, [-13.5, 0.8, -36], 50, "linear"], [13.4, [-13, 1.0, -34], 48]]),
+            camera("boarding", "boarding", "", [0, 0, 0], [[13.4, [0.5, 2.0, 2.6], 60, "linear"], [T, [0, 1.65, 0], 60]]),
+        ],
+        shots: [
+            { t: 0, camera: "ahead", blend: 0, ease: "linear" },
+            { t: 6.6, camera: "under", blend: 0, ease: "linear" },
+            { t: 10.4, camera: "pad", blend: 0, ease: "linear" },
+            { t: 13.4, camera: "boarding", blend: 0, ease: "linear" },
+        ],
+        actor_tracks: track(T, (t) => {
+            let y;
+            let z = 0;
+            if (t < ARRIVE) {
+                const left = Math.pow(1 - t / ARRIVE, 2);
+                z = 230 * left;
+                y = HOVER + 26 * left;
+            } else if (t < TOUCH) {
+                y = 0.15 + (HOVER - 0.15) * (1 - smooth((t - SINK) / (TOUCH - SINK)));
+            } else {
+                const u = (t - TOUCH) / 0.8;
+                y = 0.15 * (1 - smooth(u * 2)) - 0.06 * Math.sin(Math.PI * clamp01(u));
+            }
+            const s = sway(t, 0.7 * clamp01((y - 0.1) / 6));
+            return { position: [s.drift, y, z], rotation: [s.pitch, 0, s.roll] };
+        }),
+        paths: [],
+        clips: [],
+        sounds: [
+            { t: 0.1, sound: "World/shuttle_launch", volume: 0.6, at: "carrier", music: false },
+            { t: 5.4, sound: "World/shuttle_launch", volume: 0.85, at: "carrier", music: false },
+        ],
+        markers: [{ t: 6.8, name: "gear", value: "down" }, { t: 13.4, name: "way_in", value: "" }],
+        texts: [],
+        lights: [
+            { light: "ship_engines", intensity: [key(0, 0.35), key(5, 0.25), key(ARRIVE, 0.05, "out"), key(T, 0.05)] },
+            { light: "ship_lift", intensity: [key(0, 0.7), key(ARRIVE, 0.9), key(11.4, 0.8), key(TOUCH, 1, "in"), key(TOUCH + 1.2, 0.1, "out"), key(T, 0)] },
+        ],
+        particles: [],
+        shake: [key(0, 0), key(5.5, 0.05, "in"), key(8.5, 0.18, "in"), key(TOUCH - 0.1, 0.28, "in"), key(TOUCH + 0.1, 0.45, "in"), key(TOUCH + 0.8, 0, "out")],
+        shake_speed: [key(0, 16)],
+        fade: [],
+        heat: [],
+        fog_scale: [],
+        ambient_scale: [],
+    });
 }

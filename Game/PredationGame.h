@@ -1642,6 +1642,8 @@ private:
     glm::vec3 m_fitAt{0.0f};
     float m_fitLeft = 0.0f;
     bool TakeShip(uint8_t player, int row);
+    // The campaign's new ship flown in to the pad, everybody watching
+    void BringShip();
     bool BuyModule(uint8_t player, int module);
     bool PaintShip(uint8_t player, int part, int colour);
     // How far on one of the ship's upgrades is, refits and modules together
@@ -2602,6 +2604,11 @@ private:
     bool m_cineDebug = false;
     bool m_cineHolds = false;
     bool m_cineFilm = false; // PlayCinematic
+    bool m_wayInShown = false; // ship_new: the ship itself seen, not the stage's
+    float m_cineLift = 0.0f;   // how hard its lift jets blow
+    float m_liftDustIn = 0.0f;
+    int m_liftDust = 0;
+    void BlowLiftDust(float dt);
     // A cinematic's sounds made at something of its own that moves (the shuttle's engines)
     struct CineVoice
     {
@@ -2731,6 +2738,10 @@ private:
     OutpostInteriors m_outpostInteriors;
     size_t m_interiorDoorsFrom = SIZE_MAX;
     FieldLook m_interiorsLook;
+    // Where this outpost's stands are (UpdateStands)
+    Outpost::StandPlaces m_standPlaces;
+    FieldLook m_standPlacesLook;
+    bool m_standPlacesKnown = false;
     int m_interiorWait = 0;
     uint32_t m_outpostGroundSeed = 0;
     std::vector<Outpost::Layout::Roof> m_outpostRoofs; // in the world (BuildOutpostGround)

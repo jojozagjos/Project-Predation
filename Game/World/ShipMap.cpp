@@ -2754,6 +2754,60 @@ glm::vec3 ShipMap::WayOut() const
     return glm::normalize(glm::vec3(faces.x, 0.0f, faces.z) + glm::vec3(1e-6f, 0.0f, 0.0f));
 }
 
+void ShipMap::RoomBounds(glm::vec3& low, glm::vec3& high)
+{
+    low = {-9.0f, -2.5f, -26.0f};
+    high = {9.0f, 11.0f, 36.0f};
+    if (const ShipLayout* layout = LayoutOf(*g_kind))
+    {
+        for (const ShipLayout::Room& room : layout->rooms)
+        {
+            low = glm::min(low, room.min - glm::vec3(0.6f, 0.0f, 0.6f));
+            high = glm::max(high, room.max + glm::vec3(0.6f));
+        }
+        low.y = -2.5f;
+    }
+    low += kOrigin;
+    high += kOrigin;
+}
+
+bool ShipMap::WayFoot(glm::vec3& foot) const
+{
+    const ShipLayout* layout = LayoutOf(*g_kind);
+    if (layout == nullptr || layout->ramps.empty() || m_ramps.empty())
+    {
+        return false;
+    }
+    const ShipLayout::Ramp& ramp = layout->ramps.front();
+    foot = kOrigin + ramp.hinge + ramp.down * m_ramps.front().way.reach;
+    foot.y = kOrigin.y + ramp.hinge.y + RampGround(ramp);
+    return true;
+}
+
+std::vector<glm::vec3> ShipMap::LiftJets(const Scene& scene) const
+{
+    std::vector<glm::vec3> out;
+    if (!m_stageHull.Built())
+    {
+        return out;
+    }
+    for (const ModelPart& part : m_stageHull.Model()->parts)
+    {
+        const Transform* stands = part.name.rfind("fx_lift_glow", 0) == 0 ? scene.GetTransform(m_stageHull.Part(part.name)) : nullptr;
+        if (stands == nullptr)
+        {
+            continue;
+        }
+        glm::vec3 middle{0.0f};
+        for (const MeshVertex& vertex : part.mesh.vertices)
+        {
+            middle += vertex.position / static_cast<float>(part.mesh.vertices.size());
+        }
+        out.push_back(stands->position + stands->rotation * middle);
+    }
+    return out;
+}
+
 CinePose ShipMap::Helm() const
 {
     return Fitting("helm");

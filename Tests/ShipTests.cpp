@@ -519,68 +519,73 @@ TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, w
     }
 }
 
-TEST_CASE("The stands at every outpost can be walked up to and stood at: nothing through them, nothing before them", "[ship][outpost]")
+TEST_CASE("The stores, the workshop and the ship yard are walked into: each its own hall, its stand clear to walk up to and work at", "[ship][outpost]")
 {
-    const auto check = [](const std::string& where, bool kestrel, std::initializer_list<const ModelAsset*> models, const std::vector<Outpost::Layout::Building>& buildings)
+    const auto check = [](const std::string& where, const Outpost::Layout& layout)
     {
-        for (const Outpost::Stand stand : {Outpost::Stand::Workshop, Outpost::Stand::Stores, Outpost::Stand::Shipyard})
+        static constexpr FacilityLayout::Purpose kHalls[] = {FacilityLayout::Purpose::Workshop, FacilityLayout::Purpose::Shop, FacilityLayout::Purpose::Assembly};
+        for (size_t which = 0; which < layout.stands.size(); ++which)
         {
-            INFO(where << ", stand " << static_cast<int>(stand));
-            const Outpost::StandPlace place = Outpost::PlaceOf(stand, kestrel);
+            INFO(where << ", stand " << which);
+            const Outpost::StandPlace& place = layout.stands[which];
+            const auto in = std::find_if(layout.buildings.begin(), layout.buildings.end(), [&](const Outpost::Layout::Building& building)
+                                         { return place.foot.x > building.box.x && place.foot.x < building.box.z && place.foot.z > building.box.y && place.foot.z < building.box.w; });
+            REQUIRE(in != layout.buildings.end());
+            const FacilityLayout& plan = in->layout;
+            const glm::ivec2 cell(glm::floor(glm::vec2(place.foot.x - plan.origin.x, place.foot.z - plan.origin.z) / FacilityLayout::kCell));
+            const int room = plan.RoomAt(0, cell.x, cell.y);
+            REQUIRE(room >= 0);
+            CHECK(room == plan.entranceRoom);
+            CHECK(plan.rooms[static_cast<size_t>(room)].purpose == kHalls[which]);
+            CHECK(plan.rooms[static_cast<size_t>(room)].tall);
+            CHECK(std::abs(place.foot.y - plan.origin.y) < 0.02f);
+            // Facing whoever comes in, nothing between
             const float yaw = glm::radians(place.yaw);
             const glm::vec3 out{std::sin(yaw), 0.0f, std::cos(yaw)};
             const glm::vec3 along{out.z, 0.0f, -out.x};
+            const glm::vec3 door = FacilityMap::ExitOutside(plan, plan.exits.front(), 0.0f);
+            const float across = std::abs(glm::dot(door - place.foot, along));
+            CHECK(across < 0.1f);
+            const float ahead = glm::dot(door - place.foot, out);
+            CHECK(ahead > 6.0f);
             glm::vec3 low{1.0e9f};
             glm::vec3 high{-1.0e9f};
             for (const float side : {-0.55f, 0.55f})
             {
-                for (const float ahead : {-0.2f, 2.0f})
+                for (const float way : {-0.25f, ahead - 0.8f})
                 {
-                    const glm::vec3 at = place.foot + along * side + out * ahead;
+                    const glm::vec3 at = place.foot + along * side + out * way;
                     low = glm::min(low, at);
                     high = glm::max(high, at);
                 }
             }
             low.y += 0.2f;
-            high.y += 2.1f;
-            bool ground = false;
-            for (const ModelAsset* model : models)
+            high.y += 2.0f;
+            for (const FacilityMap::Piece& piece : FacilityMap::Draw(plan).pieces)
             {
-                for (const ModelPart& part : model->parts)
-                {
-                    const AABB bounds = part.shape == PartShape::Mesh ? part.mesh.ComputeBounds() : AABB{part.size * -0.5f, part.size * 0.5f};
-                    const glm::mat4 matrix = part.LocalMatrix();
-                    glm::vec3 lo{1.0e9f};
-                    glm::vec3 hi{-1.0e9f};
-                    for (int c = 0; c < 8; ++c)
-                    {
-                        const glm::vec3 corner{matrix * glm::vec4((c & 1) != 0 ? bounds.max.x : bounds.min.x, (c & 2) != 0 ? bounds.max.y : bounds.min.y,
-                                                                  (c & 4) != 0 ? bounds.max.z : bounds.min.z, 1.0f)};
-                        lo = glm::min(lo, corner);
-                        hi = glm::max(hi, corner);
-                    }
-                    const bool over = lo.x <= place.foot.x + 0.1f && hi.x >= place.foot.x - 0.1f && lo.z <= place.foot.z + 0.1f && hi.z >= place.foot.z - 0.1f;
-                    ground = ground || (over && std::abs(hi.y - place.foot.y) < 0.06f);
-                    if (lo.x < high.x && hi.x > low.x && lo.y < high.y && hi.y > low.y && lo.z < high.z && hi.z > low.z)
-                    {
-                        FAIL_CHECK(part.name << " is in the way: " << lo.x << " " << lo.y << " " << lo.z << " to " << hi.x << " " << hi.y << " " << hi.z);
-                    }
-                }
+                const float s = std::abs(std::sin(piece.yaw));
+                const float c = std::abs(std::cos(piece.yaw));
+                const glm::vec3 half = glm::vec3(piece.size.x * c + piece.size.z * s, piece.size.y, piece.size.x * s + piece.size.z * c) * 0.5f;
+                const glm::vec3 lo = piece.centre - half;
+                const glm::vec3 hi = piece.centre + half;
+                INFO("kind " << static_cast<int>(piece.kind) << " from " << lo.x << " " << lo.y << " " << lo.z << " to " << hi.x << " " << hi.y << " " << hi.z);
+                CHECK_FALSE((lo.x < high.x && hi.x > low.x && lo.y < high.y && hi.y > low.y && lo.z < high.z && hi.z > low.z));
             }
-            for (const Outpost::Layout::Building& building : buildings)
-            {
-                CHECK_FALSE((building.box.x < high.x && building.box.z > low.x && building.box.y < high.z && building.box.w > low.z));
-            }
-            CHECK(ground);
         }
     };
-    const ModelAsset solid = KestrelStation::Solid();
-    const ModelAsset dressing = KestrelStation::Dressing();
-    check("Kestrel", true, {&solid, &dressing}, {});
+    check("Kestrel", Outpost::Kestrel());
     for (int i = 0; i < 40; ++i)
     {
-        const Outpost::Layout layout = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f));
-        check("outpost " + std::to_string(i), false, {&layout.solid, &layout.dressing}, layout.buildings);
+        check("outpost " + std::to_string(i), Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f)));
+    }
+    // One nobody keeps has them out by the doors
+    OutpostStyle abandoned;
+    abandoned.abandoned = true;
+    const Outpost::Layout shut = Outpost::Generate(OutpostSeed(3), glm::vec3(0.4f), glm::vec3(0.3f), abandoned);
+    CHECK(shut.buildings.empty());
+    for (const Outpost::StandPlace& place : shut.stands)
+    {
+        CHECK(glm::length(place.foot) > 20.0f);
     }
 }
 
@@ -699,9 +704,9 @@ TEST_CASE("The cinematics of setting down and taking off see the ship, at Kestre
         glm::vec3 eye;
         glm::vec3 ship;
     };
-    const Sight sights[] = {{{-19.0f, 1.6f, -18.0f}, {0.0f, 1.0f, 0.0f}}, {{-18.5f, 1.8f, -14.0f}, {0.0f, 1.0f, 0.0f}},
-                            {{-42.0f, 2.2f, -78.0f}, {0.0f, 4.0f, 0.0f}}, {{-44.0f, 2.0f, -74.0f}, {0.0f, 4.0f, 0.0f}},
-                            {{18.0f, 10.0f, 42.0f}, {0.0f, 4.0f, -6.0f}}, {{16.0f, 16.0f, 30.0f}, {0.0f, 8.0f, -6.0f}}};
+    const Sight sights[] = {{{-13.0f, 0.4f, -40.0f}, {0.0f, 16.0f, 0.0f}}, {{-12.6f, 0.6f, -37.0f}, {0.0f, 16.0f, 0.0f}},
+                            {{-13.5f, 0.8f, -36.0f}, {0.0f, 1.0f, 0.0f}}, {{-13.0f, 1.0f, -31.0f}, {0.0f, 1.0f, 0.0f}},
+                            {{9.0f, 0.4f, 22.0f}, {0.0f, 16.0f, 0.0f}}, {{12.0f, 19.0f, 60.0f}, {0.0f, 16.0f, -6.0f}}};
     const auto check = [&](const ModelAsset& solid, const ModelAsset& dressing, const std::string& where)
     {
         for (const Sight& sight : sights)
@@ -757,9 +762,11 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
             CHECK(std::abs(plan.origin.x + static_cast<float>(plan.width) * FacilityLayout::kCell + kReach - building.box.z) < 0.01f);
             CHECK(std::abs(plan.origin.z + static_cast<float>(plan.depth) * FacilityLayout::kCell + kReach - building.box.w) < 0.01f);
             CHECK(std::abs(plan.GroundLevel() + static_cast<float>(plan.floors) * FacilityLayout::kStorey - building.roof) < 0.01f);
-            CHECK(plan.floors <= (std::min(plan.width, plan.depth) >= 10 ? 5 : std::min(plan.width, plan.depth) >= 9 ? 4 : 3));
-            // One way in, every room reached from it, nothing locked, nothing to take
-            REQUIRE(plan.exits.size() == 1);
+            CHECK(plan.floors <= 4);
+            // One way in and maybe a roller door, every room reached from it, nothing locked, nothing to take
+            REQUIRE(!plan.exits.empty());
+            CHECK(plan.exits.size() <= 2);
+            CHECK_FALSE(plan.exits.front().bay);
             CHECK_FALSE(plan.outside.standalone);
             CHECK(plan.things.empty());
             const std::vector<bool> reach = plan.Reachable(false);

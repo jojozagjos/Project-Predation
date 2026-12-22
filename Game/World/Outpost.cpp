@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <string>
 
 namespace pred
@@ -72,6 +73,11 @@ constexpr float kBackRoad = 13.0f;
 constexpr float kFrontage = 4.0f; // the far pavement, up to the buildings' fronts
 constexpr float kRowDeepest = 30.0f;
 constexpr float kAlley = 7.0f;
+// The stores', the workshop's and the ship yard's ground
+constexpr float kTradeLong = 28.0f;
+constexpr float kTradeDeep = 28.0f;
+constexpr float kYardLong = 34.0f;
+constexpr float kYardDeep = 31.0f;
 // The cross streets at the streets' ends, beyond them
 constexpr float kCrossRoad = 9.0f;
 constexpr float kCrossPavement = 3.0f;
@@ -105,6 +111,8 @@ const Scheme kSchemes[] = {
     {{0.58f, 0.57f, 0.53f}, {0.22f, 0.23f, 0.24f}, {0.70f, 0.20f, 0.14f}}, // off-white, red warning
 };
 const glm::vec3 kBoxes[] = {kRust, {0.18f, 0.32f, 0.36f}, {0.79f, 0.38f, 0.10f}, {0.32f, 0.33f, 0.30f}, {0.55f, 0.18f, 0.12f}, {0.30f, 0.36f, 0.24f}};
+
+using House = FacilityLayout::House;
 
 // What stands on a piece of ground
 enum class Use : uint8_t
@@ -163,6 +171,8 @@ struct Placed
     std::string label;
     float door = -1.0f; // the operations block's door, along its front
     bool street = false; // fronting a street's pavement
+    House house = House::Offices;
+    int stand = -1; // what is traded at in it (Stand)
 };
 
 // A street along z, the field's side of it east
@@ -174,6 +184,74 @@ struct Street
     float facade = 0.0f;
     std::vector<float> doors;
 };
+
+// A building to be gone into planned on a lot, and its size made to fit
+bool GoInto(const Lot& lot, House house, int stand, int storeys, const glm::vec3& colour, const glm::vec3& accent, uint32_t seed, float& L, float& D, float& H, float& door,
+            Layout& out)
+{
+    constexpr float kCell = FacilityLayout::kCell;
+    constexpr float kReach = FacilitySpec::kShellThickness + FacilitySpec::kCladding - FacilitySpec::kHalfWall;
+    const int along = static_cast<int>(std::floor((L - 2.0f * kReach) / kCell));
+    const int deep = static_cast<int>(std::floor((D - 2.0f * kReach) / kCell));
+    if (along < 7 || deep < 7)
+    {
+        return false;
+    }
+    const float length = static_cast<float>(along) * kCell + 2.0f * kReach;
+    const float depth = static_cast<float>(deep) * kCell + 2.0f * kReach;
+    const glm::vec3 a = lot.At(0.0f, kS, 0.0f);
+    const glm::vec3 b = lot.At(length, kS, depth);
+    const glm::vec3 low = glm::min(a, b);
+    FacilityLayout::Options options;
+    options.house = house;
+    options.least = 7;
+    options.width = lot.facing < 2 ? deep : along;
+    options.depth = lot.facing < 2 ? along : deep;
+    options.minFloors = storeys;
+    options.maxFloors = storeys;
+    options.exits = 1;
+    // Its front out of FacilityLayout's side facing the same way
+    options.exitSide = lot.facing == 0 ? 1 : lot.facing == 1 ? 0 : lot.facing == 2 ? 3 : 2;
+    options.exitAlong = std::clamp(static_cast<int>(std::floor((door - kReach) / kCell)), 2, along - 3);
+    // Its floor a few millimetres over the yard poured under it
+    options.origin = {low.x + kReach, kS + 0.008f, low.z + kReach};
+    FacilityLayout layout = FacilityLayout::Generate(seed, options);
+    if (layout.exits.empty() || layout.exits.front().side != options.exitSide)
+    {
+        return false;
+    }
+    for (FacilityLayout::Door& each : layout.doors)
+    {
+        each.locked = false;
+    }
+    layout.things.clear();
+    layout.outside.cladding = colour;
+    layout.outside.accent = accent;
+    layout.outside.roofing = true;
+    layout.outside.standalone = false;
+    const FacilityLayout::Exit& exit = layout.exits.front();
+    door = kReach + (static_cast<float>(options.exitSide < 2 ? exit.cell.y : exit.cell.x) + 0.5f) * kCell;
+    L = length;
+    D = depth;
+    H = static_cast<float>(storeys) * FacilityLayout::kStorey;
+    if (stand >= 0 && layout.service.there)
+    {
+        const FacilityLayout::Service& service = layout.service;
+        out.stands[static_cast<size_t>(stand)] = {layout.origin + glm::vec3(service.at.x, 0.0f, service.at.y) * kCell,
+                                                  std::atan2(static_cast<float>(service.front.x), static_cast<float>(service.front.y)) * kDegrees};
+    }
+    out.buildings.push_back({std::move(layout), {low.x, low.z, glm::max(a, b).x, glm::max(a, b).z}, kS, kS + H});
+    return true;
+}
+
+bool Halled(House house) { return house == House::Store || house == House::Yard || house == House::Workshop || house == House::Works; }
+
+// What a block is inside, by what it is called
+House HouseOf(const std::string& label)
+{
+    const auto has = [&](const char* word) { return label.find(word) != std::string::npos; };
+    return has("QUARTERS") || has("CREW") || has("HABITAT") ? House::Quarters : has("STORAGE") || has("WORKSHOP") || has("MAINTENANCE") || has("POWER") ? House::Works : House::Offices;
+}
 
 bool Overlaps(const glm::vec4& a, const glm::vec4& b)
 {
@@ -286,6 +364,7 @@ private:
         const float deepest = m_size >= 1 ? kRowDeepest : 34.0f;
         Placed main{Lot{{first.facade, mainFrom}, 0, mainLength, std::min(std::round(m_random.Range(22.0f, 32.0f)), deepest)}, Use::Operations,
                     m_style.operations, before, true};
+        main.house = House::Operations;
         m_lots.push_back(main);
         // Along each street, both ways from it on the first, with alleys between
         for (size_t i = 0; i < m_streets.size(); ++i)
@@ -295,14 +374,20 @@ private:
             const auto deep = [&]() { return last ? std::round(m_random.Range(18.0f, 36.0f)) : std::min(std::round(m_random.Range(16.0f, 30.0f)), deepest); };
             if (i == 0)
             {
-                float cursor = mainFrom - m_random.Range(5.0f, 10.0f);
+                // The stores one side of it, the workshop the other
+                const bool north = m_random.Chance(0.5f);
+                float cursor = mainFrom - m_random.Range(5.0f, 8.0f) - kTradeLong;
+                Trade({{street.facade, cursor}, 0, kTradeLong, kTradeDeep}, north ? Stand::Stores : Stand::Workshop, true);
+                cursor -= m_random.Range(5.0f, 10.0f);
                 while (cursor - (m_streetNorth + 4.0f) >= 14.0f)
                 {
                     const float length = std::min(std::round(m_random.Range(18.0f, 40.0f)), cursor - (m_streetNorth + 4.0f));
                     AlongStreet({{street.facade, cursor - length}, 0, length, deep()});
                     cursor -= length + m_random.Range(5.0f, 10.0f);
                 }
-                cursor = mainFrom + mainLength + m_random.Range(5.0f, 10.0f);
+                cursor = mainFrom + mainLength + m_random.Range(5.0f, 8.0f);
+                Trade({{street.facade, cursor}, 0, kTradeLong, kTradeDeep}, north ? Stand::Workshop : Stand::Stores, true);
+                cursor += kTradeLong + m_random.Range(5.0f, 10.0f);
                 while ((m_streetSouth - 4.0f) - cursor >= 14.0f)
                 {
                     const float length = std::min(std::round(m_random.Range(18.0f, 40.0f)), (m_streetSouth - 4.0f) - cursor);
@@ -340,12 +425,7 @@ private:
             at += length + m_random.Range(6.0f, 12.0f);
         }
         // Ahead, off to starboard, and behind
-        {
-            const float roll = m_random.Unit();
-            const Use use = roll < 0.35f ? Use::Containers : roll < 0.55f ? Use::Tanks : roll < 0.7f ? Use::Block : roll < 0.85f ? Use::Shed : Use::Open;
-            const float length = std::round(m_random.Range(30.0f, 60.0f));
-            Add({{kAheadFrom, kField.y}, 2, length, std::round(m_random.Range(24.0f, 40.0f))}, use);
-        }
+        Trade({{kAheadFrom, kField.y}, 2, kYardLong, kYardDeep}, Stand::Shipyard, false);
         {
             const float roll = m_random.Unit();
             const Use use = roll < 0.25f ? Use::Block : roll < 0.45f ? Use::Habitat : roll < 0.6f ? Use::Tanks : roll < 0.8f ? (m_comms ? Use::Containers : Use::Comms)
@@ -354,6 +434,17 @@ private:
             Add({{kBehindFrom, kField.w + 6.0f}, 3, kBehindTo - kBehindFrom, std::round(m_random.Range(24.0f, 38.0f))}, use);
         }
         m_sternWall = m_style.standard || m_random.Chance(0.5f);
+    }
+
+    void Trade(const Lot& lot, Stand stand, bool street)
+    {
+        static constexpr const char* kNames[] = {"WORKSHOP", "STORES", "SHIPYARD"};
+        static constexpr House kHouses[] = {House::Workshop, House::Store, House::Yard};
+        const size_t which = static_cast<size_t>(stand);
+        Placed placed{lot, Use::Block, kNames[which], lot.length * 0.5f, street, kHouses[which], static_cast<int>(which)};
+        // Beside its door, where it cannot be gone into
+        m_out.stands[which] = {lot.At(placed.door + 3.5f, kS + (street ? kKerb : 0.0f), -1.2f), lot.Yaw()};
+        m_lots.push_back(placed);
     }
 
     void AlongStreet(const Lot& lot)
@@ -398,6 +489,7 @@ private:
         }
         m_comms = m_comms || use == Use::Comms;
         Placed placed{lot, use, Label(use), -1.0f, street};
+        placed.house = HouseOf(placed.label);
         m_lots.push_back(placed);
     }
 
@@ -1606,13 +1698,13 @@ private:
         m_out.signs.push_back({"sign_" + std::to_string(m_out.signs.size()), {label}, lot.At(u, y, v), lot.Yaw(), width, height, Sign::Style::Lit});
     }
     // Lit windows along the front, rows of them from `y0` up to below `top`
-    void Windows(const Lot& lot, float u0, float u1, float y0, float top, float wide, float apart, float skipFrom, float skipTo, float skipBelow)
+    void Windows(const Lot& lot, float u0, float u1, float y0, float top, float wide, float apart, float skipFrom, float skipTo, float skipBelow, float bay = -100.0f)
     {
         for (float y = y0; y + 1.3f <= top; y += 3.6f)
         {
             for (float u = u0; u + wide <= u1 + 0.01f; u += apart)
             {
-                if (y < skipBelow && u + wide > skipFrom && u < skipTo)
+                if (y < skipBelow && ((u + wide > skipFrom && u < skipTo) || (u + wide > bay - 1.7f && u < bay + 1.7f)))
                 {
                     continue;
                 }
@@ -1621,57 +1713,28 @@ private:
         }
     }
 
-    bool Enterable(const Lot& lot, int storeys, const glm::vec3& colour, float& L, float& D, float& H, float& door)
+    bool Enterable(const Placed& placed, int storeys, const glm::vec3& colour, float& L, float& D, float& H, float& door)
     {
-        constexpr float kCell = FacilityLayout::kCell;
-        constexpr float kReach = FacilitySpec::kShellThickness + FacilitySpec::kCladding - FacilitySpec::kHalfWall;
-        const int along = static_cast<int>(std::floor((L - 2.0f * kReach) / kCell));
-        const int deep = static_cast<int>(std::floor((D - 2.0f * kReach) / kCell));
-        if (along < 7 || deep < 7 || m_style.abandoned)
+        if (m_style.abandoned)
         {
             return false;
         }
-        const int least = std::min(along, deep);
-        storeys = std::min(storeys, least >= 10 ? 5 : least >= 9 ? 4 : 3);
-        const float length = static_cast<float>(along) * kCell + 2.0f * kReach;
-        const float depth = static_cast<float>(deep) * kCell + 2.0f * kReach;
-        const glm::vec3 a = lot.At(0.0f, kS, 0.0f);
-        const glm::vec3 b = lot.At(length, kS, depth);
-        const glm::vec3 low = glm::min(a, b);
-        FacilityLayout::Options options;
-        options.least = 7;
-        options.width = lot.facing < 2 ? deep : along;
-        options.depth = lot.facing < 2 ? along : deep;
-        options.minFloors = storeys;
-        options.maxFloors = storeys;
-        options.exits = 1;
-        // Its front out of FacilityLayout's side facing the same way
-        options.exitSide = lot.facing == 0 ? 1 : lot.facing == 1 ? 0 : lot.facing == 2 ? 3 : 2;
-        options.exitAlong = std::clamp(static_cast<int>(std::floor((door - kReach) / kCell)), 2, along - 3);
-        // Its floor a few millimetres over the yard poured under it
-        options.origin = {low.x + kReach, kS + 0.008f, low.z + kReach};
         const uint32_t seed = static_cast<uint32_t>(m_seed * 2654435761u) ^ (0xB111u + static_cast<uint32_t>(m_out.buildings.size()) * 0x9E37u);
-        FacilityLayout layout = FacilityLayout::Generate(seed, options);
-        if (layout.exits.empty() || layout.exits.front().side != options.exitSide)
+        return GoInto(placed.lot, placed.house, placed.stand, storeys, colour, m_scheme.trim, seed, L, D, H, door, m_out);
+    }
+
+    // How far along a building's front its roller door is
+    static float BayOf(const FacilityLayout& layout, const Lot& lot)
+    {
+        for (const FacilityLayout::Exit& exit : layout.exits)
         {
-            return false;
+            if (exit.bay)
+            {
+                const glm::vec3 at = layout.origin + glm::vec3(static_cast<float>(exit.cell.x) + 0.5f, 0.0f, static_cast<float>(exit.cell.y) + 0.5f) * FacilityLayout::kCell;
+                return lot.facing < 2 ? at.z - lot.origin.y : at.x - lot.origin.x;
+            }
         }
-        for (FacilityLayout::Door& each : layout.doors)
-        {
-            each.locked = false;
-        }
-        layout.things.clear();
-        layout.outside.cladding = colour;
-        layout.outside.accent = m_scheme.trim;
-        layout.outside.roofing = true;
-        layout.outside.standalone = false;
-        const FacilityLayout::Exit& exit = layout.exits.front();
-        door = kReach + (static_cast<float>(options.exitSide < 2 ? exit.cell.y : exit.cell.x) + 0.5f) * kCell;
-        L = length;
-        D = depth;
-        H = static_cast<float>(storeys) * FacilityLayout::kStorey;
-        m_out.buildings.push_back({std::move(layout), {low.x, low.z, glm::max(a, b).x, glm::max(a, b).z}, kS, kS + H});
-        return true;
+        return -100.0f;
     }
 
     void Fill(const Placed& placed)
@@ -1698,7 +1761,7 @@ private:
         float D = lot.depth;
         float H = std::round(m_random.Range(14.0f, 22.0f));
         float door = placed.door;
-        const bool inside = Enterable(lot, std::clamp(static_cast<int>(std::round(H / FacilityLayout::kStorey)), 3, 5), m_scheme.panel * 0.9f, L, D, H, door);
+        const bool inside = Enterable(placed, std::clamp(static_cast<int>(std::round(H / FacilityLayout::kStorey)), 3, 4), m_scheme.panel * 0.9f, L, D, H, door);
         const float onRoof = inside ? 0.005f : -0.05f;
         StreetDoor(lot, door);
         if (!inside)
@@ -1768,13 +1831,13 @@ private:
         const float s = kS;
         float L = lot.length;
         float D = lot.depth;
-        // Two to five floors
-        const int storeys = m_random.Int(2, 5);
+        const bool hall = Halled(placed.house);
+        const int storeys = hall ? 2 : m_random.Int(2, 4);
         float H = 3.6f * static_cast<float>(storeys) + 0.6f;
         const glm::vec3 colour = m_scheme.panel * m_random.Range(0.72f, 0.95f);
-        float door = std::round(m_random.Range(3.0f, L - 3.0f));
+        float door = placed.door > 0.0f ? placed.door : std::round(m_random.Range(3.0f, L - 3.0f));
         // To be gone into, where it is big enough (Enterable)
-        const bool inside = Enterable(lot, storeys, colour, L, D, H, door);
+        const bool inside = Enterable(placed, storeys, colour, L, D, H, door);
         const float onRoof = inside ? 0.005f : -0.05f; // What stands on its roof
         if (!inside)
         {
@@ -1790,9 +1853,9 @@ private:
         Box(m_solid, lot, "door_canopy", {door - 2.0f, s + 3.1f, -1.4f}, {door + 2.0f, s + 3.3f, 0.05f}, kSteel, 0.6f, 0.5f);
         DoorLamp(lot, door, s + 3.0f, -0.6f);
         LitSign(lot, placed.label, door, s + 4.2f, -0.12f);
-        Windows(lot, 1.0f, L - 1.0f, s + 1.1f, s + H - 0.8f, 2.4f, 3.6f, door - 4.0f, door + 4.0f, s + 6.0f);
+        Windows(lot, 1.0f, L - 1.0f, s + 1.1f, s + H - 0.8f, 2.4f, 3.6f, door - 4.0f, door + 4.0f, s + 6.0f, inside ? BayOf(m_out.buildings.back().layout, lot) : -100.0f);
         // Something left out beside the door, now and then
-        if (m_random.Chance(0.55f))
+        if (placed.stand < 0 && m_random.Chance(0.55f))
         {
             const float u = door + (door > L * 0.5f ? -m_random.Range(3.4f, 5.0f) : m_random.Range(3.4f, 5.0f));
             if (u > 1.2f && u < L - 1.2f)
@@ -1805,7 +1868,7 @@ private:
             }
         }
         // Something added on top, now and then
-        if (H < 12.0f && L > 14.0f && D > 12.0f && m_random.Chance(0.5f))
+        if (!hall && H < 12.0f && L > 14.0f && D > 12.0f && m_random.Chance(0.5f))
         {
             const float u = m_random.Range(1.5f, L * 0.4f);
             const float v = m_random.Range(1.5f, D * 0.3f);
@@ -2017,6 +2080,9 @@ private:
         {
             const float u = L / static_cast<float>(count) * (static_cast<float>(i) + 0.5f);
             m_solid.Cylinder("tank", lot.At(u, s + 0.4f + high * 0.5f, D * 0.5f + 0.6f), diameter, high, glm::vec3(0.0f), shell, 0.5f, 0.2f);
+            const glm::vec3 foot = lot.At(u, s + 0.4f, D * 0.5f + 0.6f);
+            const glm::vec3 front = foot - lot.At(u, s + 0.4f, D * 0.5f + 1.6f);
+            TankFittings(m_dress, foot, diameter, high, {front.x, front.z}, shell, kSteel);
         }
         m_dress.Cylinder("pipe", lot.At(L * 0.5f, s + 2.6f, 1.2f), 0.5f, L - 1.0f, lot.AlongFront(), kSteel * 1.1f, 0.4f, 0.8f);
         m_dress.Cylinder("pipe", lot.At(L * 0.5f, s + 3.2f, 1.2f), 0.35f, L - 1.0f, lot.AlongFront(), kRust, 0.6f, 0.5f);
@@ -2201,7 +2267,8 @@ private:
     bool m_comms = false;
     int m_size = 0;
     std::vector<Placed> m_lots;
-    std::vector<std::string> m_labels;
+    // None other called what is traded at
+    std::vector<std::string> m_labels{"STORES", "WORKSHOP", "SHIPYARD", "SHIPWORKS"};
     std::vector<Street> m_streets;
     // The landing pads (x0, z0, x1, z1), the ship's first
     std::vector<glm::vec4> m_pads;
@@ -2218,27 +2285,45 @@ private:
 
 Layout Generate(uint32_t seed, const glm::vec3& ground, const glm::vec3& rock, const OutpostStyle& style)
 {
-    Layout layout;
+    // The last one kept: its ground, its models, its signs and its buildings each ask for it
+    struct Kept
     {
-        Planner planner(seed, layout, ground, rock, style);
+        uint32_t seed = 0;
+        glm::vec3 ground{0.0f};
+        glm::vec3 rock{0.0f};
+        OutpostStyle style;
+        Layout layout;
+        bool there = false;
+    };
+    static std::mutex lock;
+    static Kept kept;
+    const std::scoped_lock hold(lock);
+    if (!kept.there || kept.seed != seed || kept.ground != ground || kept.rock != rock || !(kept.style == style))
+    {
+        kept = Kept{seed, ground, rock, style, {}, true};
+        Planner planner(seed, kept.layout, ground, rock, style);
         planner.Run();
     }
-    return layout;
+    return kept.layout;
 }
 
-StandPlace PlaceOf(Stand stand, bool kestrel)
+Layout Kestrel()
 {
-    switch (stand)
+    Layout layout;
+    for (const KestrelStation::Hall& hall : KestrelStation::Halls())
     {
-    case Stand::Workshop: break;
-    // Against the operations block, clear of its canopy
-    case Stand::Stores:
-        return kestrel ? StandPlace{{-60.55f, kS + kKerb, 10.0f}, 90.0f}
-                       : StandPlace{{kField.x - kPavement - kRoad - kFrontage + 0.45f, kS + kKerb, kCross + 5.4f}, 90.0f};
-    // Kestrel's against Shipworks' side, under its sign
-    case Stand::Shipyard: return {{kestrel ? 35.3f : kPad.z + 2.0f, kS, kestrel ? -5.0f : 4.0f}, -90.0f};
+        const Lot lot{hall.origin, hall.facing, hall.length, hall.depth};
+        float L = hall.length;
+        float D = hall.depth;
+        float H = 0.0f;
+        float door = hall.length * 0.5f;
+        static constexpr House kHouses[] = {House::Workshop, House::Store, House::Yard};
+        if (GoInto(lot, kHouses[hall.stand], hall.stand, 2, hall.colour, kSteelDark, 0x4B35u + static_cast<uint32_t>(hall.stand), L, D, H, door, layout))
+        {
+            layout.roofs.push_back({layout.buildings.back().box, layout.buildings.back().roof});
+        }
     }
-    return {{-18.4f, kS, KestrelStation::kCrossFrom - 0.55f}, 0.0f};
+    return layout;
 }
 
 } // namespace Outpost

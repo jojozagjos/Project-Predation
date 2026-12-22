@@ -719,6 +719,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBool(message.flag);
         writer.WriteBool(message.flag2);
         writer.WriteQuantised(message.amount, 0.0f, 600.0f, 16);
+        writer.WriteBits(message.index & 0xFu, 4);
         break;
 
     case WorldEventKind::ShipState:
@@ -998,6 +999,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.flag = reader.ReadBool();
         out.flag2 = reader.ReadBool();
         out.amount = reader.ReadQuantised(0.0f, 600.0f, 16);
+        out.index = static_cast<uint16_t>(reader.ReadBits(4));
         break;
 
     case WorldEventKind::ShipState:

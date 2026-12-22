@@ -95,6 +95,8 @@ public:
     // Every light from `first` on, taken away
     void RemoveFrom(Scene& scene, size_t first);
     // Keeps a light to the room it is in
+    // So many times as strong as its kind is
+    void Brighten(int light, float times) { m_lights[static_cast<size_t>(light)].intensity *= times; }
     void Bound(int index, const glm::vec3& min, const glm::vec3& max);
     // How much bigger than asked every box is made (see Bound)
     void SetBoundsMargin(float margin) { m_boundsMargin = margin; }

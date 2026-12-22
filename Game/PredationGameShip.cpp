@@ -144,6 +144,10 @@ void PredationGame::RegisterShipCommands()
                                             }
                                             Armoury::TakeShip(m_campaign, args[1], FindShipKind(args[1])->slots);
                                             CampaignChanged();
+                                            if (m_map == MapChoice::Ship && ShipLanded())
+                                            {
+                                                BringShip();
+                                            }
                                         });
     m_app->GetConsole().SetCompleter("ship_kind",
                                      [](size_t argument)
@@ -318,8 +322,12 @@ glm::vec3 PredationGame::ShipArrival(uint8_t player, float& yaw) const
         const glm::vec3 out = m_ship.WayOut();
         const glm::vec3 across{-out.z, 0.0f, out.x};
         const float row = static_cast<float>(player / 4);
-        const float place = static_cast<float>(player % 4) - 1.5f;
-        glm::vec3 at = control.position + out * (3.0f + row * 1.1f) + across * (place * 1.1f);
+        // The first in the middle, the rest either side of them
+        constexpr float kPlaces[] = {0.0f, 1.0f, -1.0f, 2.0f};
+        const float place = kPlaces[player % 4];
+        glm::vec3 foot = control.position + out * 1.4f;
+        m_ship.WayFoot(foot);
+        glm::vec3 at = foot + out * (3.2f + row * 1.1f) + across * (place * 1.1f);
         at.y = ShipMap::ToWorld({0.0f, KestrelStation::kSlabTop + 0.1f, 0.0f}).y;
         yaw = std::atan2(-out.x, out.z);
         return at;

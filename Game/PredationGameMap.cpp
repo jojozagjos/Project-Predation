@@ -849,6 +849,7 @@ void PredationGame::BuildOutpostGround(const FieldLook& field)
     Outpost::Layout layout;
     if (field.kestrel)
     {
+        layout = Outpost::Kestrel();
         KestrelStation::Footprint(layout.slab, layout.levelled, layout.roads);
     }
     else
@@ -1284,7 +1285,7 @@ void PredationGame::UpdateShipGround()
             m_outpostGround.Clear(m_scene, m_app->GetPhysics(), nullptr);
         }
         // Its buildings to go into (OutpostInteriors)
-        const bool interiors = landed && !GroundCinematic() && !field.kestrel && m_outpostGround.Built();
+        const bool interiors = landed && (!GroundCinematic() || m_cine.Playing().name == "ship_new") && m_outpostGround.Built();
         if (m_outpostInteriors.Planned() && (!interiors || !(m_interiorsLook == field)))
         {
             ClearOutpostInteriors();
@@ -1293,7 +1294,7 @@ void PredationGame::UpdateShipGround()
         {
             m_interiorsLook = field;
             m_outpostInteriors.Set(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), &m_levelLights,
-                                   Outpost::Generate(field.seed, field.ground, field.rock, field.style).buildings, ShipSpec::kOrigin, m_ship.FieldGroup());
+                                   (field.kestrel ? Outpost::Kestrel() : Outpost::Generate(field.seed, field.ground, field.rock, field.style)).buildings, ShipSpec::kOrigin, m_ship.FieldGroup());
             m_interiorWait = 30;
         }
         else if (interiors && !m_outpostInteriors.Done() && --m_interiorWait <= 0)
@@ -1310,10 +1311,11 @@ void PredationGame::UpdateShipGround()
             m_interiorWait = 20;
         }
         // The stage ship's gear and stair as the cutscene has them
-        m_ship.SetStageAtShip(GroundCinematic());
+        m_ship.SetStageAtShip(GroundCinematic() && !m_wayInShown);
         m_ship.SetGear(landed, GroundCinematic() && m_stageGear);
         m_ship.SetStair(landed, GroundCinematic() && m_stageStair);
-        m_ship.SetHatchOpen(landed && m_campaign.doorOpen);
+        // A new ship's way in opens once she is down
+        m_ship.SetHatchOpen(landed && m_campaign.doorOpen && (m_wayInShown || !GroundCinematic() || m_cine.Playing().name != "ship_new"));
         UpdateHubSigns(landed, field, name);
     }
 }
@@ -1532,7 +1534,7 @@ bool PredationGame::GroundCinematic() const
         return false;
     }
     const std::string& name = m_cine.Playing().name;
-    return name == "ship_takeoff" || name == "ship_land";
+    return name == "ship_takeoff" || name == "ship_land" || name == "ship_new";
 }
 
 bool PredationGame::ShuttleFlying() const

@@ -1,5 +1,6 @@
 #include "Engine/Audio/AudioEngine.h"
 
+#include "Engine/Core/Denormals.h"
 #include "Engine/Core/Loading.h"
 #include "Engine/Core/Log.h"
 
@@ -26,6 +27,8 @@ void SDLCALL FeedStream(void* userdata, SDL_AudioStream* stream, int additional,
         return;
     }
 
+    // What fades out to nothing
+    FlushDenormals();
     // Asked for bytes, thought about in frames
     constexpr int kBytesPerFrame = static_cast<int>(sizeof(float)) * 2;
     int framesWanted = additional / kBytesPerFrame;

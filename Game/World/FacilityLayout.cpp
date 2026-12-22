@@ -508,6 +508,395 @@ struct Planner
         return false;
     }
 
+    // An outpost's building, laid out from its front: u along it, v back from it
+    struct Front
+    {
+        int side = 2;
+        int width = 0;
+        int depth = 0;
+        int Along() const { return side < 2 ? depth : width; }
+        int Deep() const { return side < 2 ? width : depth; }
+        glm::ivec2 At(int u, int v) const
+        {
+            return side == 0 ? glm::ivec2(v, u) : side == 1 ? glm::ivec2(width - 1 - v, u) : side == 2 ? glm::ivec2(u, v) : glm::ivec2(u, depth - 1 - v);
+        }
+        glm::ivec2 In() const { return At(0, 1) - At(0, 0); }
+        glm::ivec2 Right() const { return At(1, 0) - At(0, 0); }
+    };
+
+    int HouseRoom(const Front& front, int f, int u0, int v0, int u1, int v1, FacilityLayout::Purpose purpose)
+    {
+        const glm::ivec2 a = front.At(u0, v0);
+        const glm::ivec2 b = front.At(u1, v1);
+        MakeRoom(f, glm::min(a, b), glm::max(a, b), false);
+        plan.rooms.back().purpose = purpose;
+        plan.rooms.back().dark = false;
+        return static_cast<int>(plan.rooms.size()) - 1;
+    }
+
+    // A flight from floor `f` up along row `v`, its ends open to the corridor beside it
+    void HouseStair(const Front& front, int f, int u, int v)
+    {
+        FacilityLayout::Stairwell well;
+        well.floor = f;
+        well.alongX = front.side >= 2;
+        well.rising = true;
+        const glm::ivec2 a = front.At(u + 1, v);
+        const glm::ivec2 b = front.At(u + 3, v);
+        well.min = glm::min(a, b);
+        well.max = glm::max(a, b);
+        const int index = static_cast<int>(plan.stairwells.size());
+        for (int ff = f; ff <= f + 1; ++ff)
+        {
+            for (int k = 0; k < 5; ++k)
+            {
+                const glm::ivec2 c = front.At(u + k, v);
+                const bool end = k == 0 || k == 4;
+                CellAt(ff, c.x, c.y) = end ? FacilityLayout::Cell::Corridor : FacilityLayout::Cell::Stair;
+                OwnerAt(ff, c.x, c.y) = end ? -1 : kWellBase + index;
+            }
+        }
+        plan.stairwells.push_back(well);
+    }
+
+    // Rooms side by side from `u0` to `u1`, each about `wide`, for what is next in `uses`
+    void HouseRow(const Front& front, int f, int u0, int u1, int v0, int v1, int wide, const std::vector<FacilityLayout::Purpose>& uses, size_t& next)
+    {
+        const int cells = u1 - u0 + 1;
+        if (cells <= 0 || v1 < v0)
+        {
+            return;
+        }
+        const int parts = std::max(1, (cells + wide / 2) / wide);
+        int at = u0;
+        for (int k = 0; k < parts; ++k)
+        {
+            const int to = u0 + cells * (k + 1) / parts - 1;
+            HouseRoom(front, f, at, v0, to, v1, uses[next % uses.size()]);
+            ++next;
+            at = to + 1;
+        }
+    }
+
+    // A hall two storeys high at the front, a passage and rooms on two floors behind it
+    void LayHall(const Front& front, FacilityLayout::House house, int door)
+    {
+        using P = FacilityLayout::Purpose;
+        using H = FacilityLayout::House;
+        const int along = front.Along();
+        const int deep = front.Deep();
+        const int back = deep >= 9 ? 4 : 3;
+        const int hall = deep - back;
+        const int main = HouseRoom(front, 0, 0, 0, along - 1, hall - 1, house == H::Store ? P::Shop : house == H::Yard ? P::Assembly : P::Workshop);
+        plan.rooms[static_cast<size_t>(main)].tall = true;
+        plan.entranceRoom = main;
+        for (int v = 0; v < hall; ++v)
+        {
+            for (int u = 0; u < along; ++u)
+            {
+                const glm::ivec2 c = front.At(u, v);
+                CellAt(1, c.x, c.y) = FacilityLayout::Cell::Void;
+                OwnerAt(1, c.x, c.y) = main;
+            }
+        }
+        for (int f = 0; f < 2; ++f)
+        {
+            for (int u = 0; u < along; ++u)
+            {
+                const glm::ivec2 c = front.At(u, hall);
+                CellAt(f, c.x, c.y) = FacilityLayout::Cell::Corridor;
+            }
+        }
+        // The stairs at the end further from the door
+        const bool right = door * 2 < along;
+        const int stair = right ? along - 5 : 0;
+        HouseStair(front, 0, stair, hall + 1);
+        const std::vector<P> ground = house == H::Store   ? std::vector<P>{P::Store, P::Store, P::Office}
+                                      : house == H::Yard  ? std::vector<P>{P::Workshop, P::Store, P::Office}
+                                                          : std::vector<P>{P::Plant, P::Store, P::Office};
+        const std::vector<P> upper = house == H::Store ? std::vector<P>{P::Office, P::Mess, P::Quarters}
+                                     : house == H::Yard ? std::vector<P>{P::Control, P::Office, P::Mess}
+                                                        : std::vector<P>{P::Office, P::Mess, P::Store};
+        for (int f = 0; f < 2; ++f)
+        {
+            size_t next = 0;
+            HouseRoom(front, f, stair, hall + 2, stair + 4, deep - 1, f == 0 ? P::Store : P::Washroom);
+            HouseRow(front, f, right ? 0 : 5, right ? along - 6 : along - 1, hall + 1, deep - 1, 4, f == 0 ? ground : upper, next);
+        }
+    }
+
+    // A corridor down the middle of every floor, rooms along both its sides
+    void LaySpine(const Front& front, FacilityLayout::House house, int door)
+    {
+        using P = FacilityLayout::Purpose;
+        using H = FacilityLayout::House;
+        const int along = front.Along();
+        const int deep = front.Deep();
+        const int middle = deep / 2;
+        const bool sleeps = house == H::Quarters;
+        const int wide = sleeps ? 3 : 4;
+        for (int f = 0; f < plan.floors; ++f)
+        {
+            for (int u = 0; u < along; ++u)
+            {
+                const glm::ivec2 c = front.At(u, middle);
+                CellAt(f, c.x, c.y) = FacilityLayout::Cell::Corridor;
+            }
+        }
+        // No flight over another
+        struct Spot
+        {
+            bool front = false;
+            bool right = false;
+        };
+        static constexpr Spot kSpots[] = {{false, false}, {true, true}, {false, true}, {true, false}};
+        for (int f = 0; f + 1 < plan.floors; ++f)
+        {
+            const Spot spot = kSpots[static_cast<size_t>(f) % std::size(kSpots)];
+            HouseStair(front, f, spot.right ? along - 5 : 0, spot.front ? middle - 1 : middle + 1);
+        }
+        for (int f = 0; f < plan.floors; ++f)
+        {
+            std::vector<P> uses;
+            if (f == 0)
+            {
+                uses = sleeps ? std::vector<P>{P::Mess, P::Kitchen, P::Medbay, P::Store}
+                       : house == H::Operations ? std::vector<P>{P::Mess, P::Kitchen, P::Medbay, P::Store}
+                                                : std::vector<P>{P::Mess, P::Office, P::Store};
+            }
+            else if (sleeps)
+            {
+                uses = {P::Quarters};
+            }
+            else if (house == H::Operations)
+            {
+                uses = f == plan.floors - 1 ? std::vector<P>{P::Control, P::Office, P::Servers, P::Office} : std::vector<P>{P::Office, P::Office, P::Office, P::Store};
+            }
+            else
+            {
+                uses = {P::Office, P::Office, P::Office, P::Store};
+            }
+            size_t next = 0;
+            bool washed = false;
+            for (const bool ahead : {true, false})
+            {
+                const int v0 = ahead ? 0 : middle + 1;
+                const int v1 = ahead ? middle - 1 : deep - 1;
+                int from = 0;
+                int to = along - 1;
+                for (int k = std::max(f - 1, 0); k <= f && k + 1 < plan.floors; ++k)
+                {
+                    const Spot spot = kSpots[static_cast<size_t>(k) % std::size(kSpots)];
+                    if (spot.front != ahead)
+                    {
+                        continue;
+                    }
+                    // What is left past the flight
+                    const int u = spot.right ? along - 5 : 0;
+                    (spot.right ? to : from) = spot.right ? along - 6 : 5;
+                    if (ahead ? v1 - 1 >= v0 : v0 + 1 <= v1)
+                    {
+                        HouseRoom(front, f, u, ahead ? v0 : v0 + 1, u + 4, ahead ? v1 - 1 : v1, washed ? P::Store : P::Washroom);
+                        washed = true;
+                    }
+                }
+                if (f == 0 && ahead)
+                {
+                    int left = std::max(door - 2, 0);
+                    int right = std::min(door + 2, along - 1);
+                    left = left < 2 ? 0 : left;
+                    right = along - 1 - right < 2 ? along - 1 : right;
+                    plan.entranceRoom = HouseRoom(front, f, left, v0, right, v1, P::Lobby);
+                    HouseRow(front, f, 0, left - 1, v0, v1, wide, uses, next);
+                    HouseRow(front, f, right + 1, along - 1, v0, v1, wide, uses, next);
+                    continue;
+                }
+                HouseRow(front, f, from, to, v0, v1, wide, uses, next);
+            }
+        }
+    }
+
+    void Stand(FacilityLayout::Fitting kind, glm::ivec2 cell, glm::ivec2 faces, glm::vec2 off = glm::vec2(0.0f))
+    {
+        FacilityLayout::Fitted fitted;
+        fitted.kind = kind;
+        fitted.floor = 0;
+        fitted.at = glm::vec2(cell) + glm::vec2(0.5f) + off;
+        fitted.yaw = std::atan2(-static_cast<float>(faces.x), -static_cast<float>(faces.y));
+        fitted.wall = false;
+        plan.fittings.push_back(fitted);
+        furnished.insert({0, cell.x, cell.y});
+    }
+
+    // A hall's own things: what is sold in aisles, or what is worked on
+    void FitHall(const Front& front, FacilityLayout::House house, int door)
+    {
+        using F = FacilityLayout::Fitting;
+        using H = FacilityLayout::House;
+        const int along = front.Along();
+        const FacilityLayout::Room& hall = plan.rooms[static_cast<size_t>(plan.entranceRoom)];
+        const glm::ivec2 size = hall.max - hall.min + glm::ivec2(1);
+        const int deep = front.side < 2 ? size.x : size.y;
+        const glm::ivec2 in = front.In();
+        const glm::ivec2 right = front.Right();
+        const auto clear = [&](int u, int v)
+        {
+            if (u < 0 || u >= along || v < 0 || v >= deep)
+            {
+                return false;
+            }
+            const glm::ivec2 c = front.At(u, v);
+            return furnished.count({0, c.x, c.y}) == 0 && !ByADoor(0, c, 0);
+        };
+        // Its counter across from the door, whoever comes in facing it
+        const int counter = std::max(3, deep - 2);
+        if (house != H::Works)
+        {
+            const glm::ivec2 c = front.At(door, counter);
+            plan.service = {true, glm::vec2(c) + glm::vec2(0.5f), -in};
+            furnished.insert({0, c.x, c.y});
+            for (const int u : {door - 1, door + 1})
+            {
+                if (clear(u, counter))
+                {
+                    Stand(house == H::Store ? F::Reception : F::Workbench, front.At(u, counter), -in, glm::vec2(right) * (u < door ? 0.12f : -0.12f));
+                }
+            }
+        }
+        // The way in, and to the passage behind
+        for (int v = 0; v < deep; ++v)
+        {
+            for (int u = door - 1; u <= door + 1; ++u)
+            {
+                const glm::ivec2 c = front.At(std::clamp(u, 0, along - 1), v);
+                furnished.insert({0, c.x, c.y});
+            }
+        }
+        for (int u = 0; u < along; ++u)
+        {
+            const glm::ivec2 c = front.At(u, deep - 1);
+            furnished.insert({0, c.x, c.y});
+        }
+        // Along its side walls, whatever stands in it
+        for (const int u : {0, along - 1})
+        {
+            for (int v = 0; v < deep - 1; ++v)
+            {
+                if (!clear(u, v))
+                {
+                    continue;
+                }
+                const float roll = random.Unit();
+                Stand(house == H::Store ? F::Shelving : roll < 0.6f ? F::Racking : roll < 0.8f ? F::Workbench : F::Drum, front.At(u, v), u == 0 ? right : -right, glm::vec2(right) * (u == 0 ? -0.3f : 0.3f));
+                plan.fittings.back().wall = true;
+            }
+        }
+        if (house == H::Store)
+        {
+            // Aisles back from the front, shelves back to back
+            const float off = (FacilityLayout::FittingSize(F::Shelving).y * 0.5f + 0.02f) / FacilityLayout::kCell;
+            for (const int way : {-1, 1})
+            {
+                for (int u = door + way * 2; u > 0 && u < along - 1; u += way * 2)
+                {
+                    for (int v = 1; v < deep - 1; ++v)
+                    {
+                        if (!clear(u, v))
+                        {
+                            continue;
+                        }
+                        Stand(F::Shelving, front.At(u, v), right, glm::vec2(right) * off);
+                        Stand(F::Shelving, front.At(u, v), -right, glm::vec2(right) * -off);
+                    }
+                }
+            }
+            return;
+        }
+        // Racks of stock along one side, what is being worked on out in the middle
+        for (const int way : {-1, 1})
+        {
+            const int reach = way < 0 ? door : along - 1 - door;
+            for (int k = 3; k < reach; k += 3)
+            {
+                const int u = door + way * k;
+                for (int v = 1; v < deep - 1; v += 2)
+                {
+                    if (clear(u, v))
+                    {
+                        const float roll = random.Unit();
+                        Stand(house == H::Yard ? (roll < 0.45f ? F::Racking : roll < 0.75f ? F::Pallet : F::Generator) : (roll < 0.3f ? F::Generator : roll < 0.6f ? F::Workbench : F::Pallet),
+                              front.At(u, v), way < 0 ? right : -right);
+                    }
+                }
+            }
+        }
+    }
+
+    // A roller door in a hall's front, clear of its door
+    void HallBay(const Front& front, int door)
+    {
+        const int along = front.Along();
+        const int apart = along < 11 ? 3 : 4;
+        const int bay = door >= along - 1 - door ? door - apart : door + apart;
+        if (bay < 1 || bay > along - 2)
+        {
+            return;
+        }
+        FacilityLayout::Exit exit;
+        exit.cell = front.At(bay, 0);
+        exit.side = front.side;
+        exit.room = plan.entranceRoom;
+        exit.bay = true;
+        plan.exits.push_back(exit);
+        for (int v = 0; v < 2; ++v)
+        {
+            const glm::ivec2 c = front.At(bay, v);
+            furnished.insert({0, c.x, c.y});
+        }
+    }
+
+    static bool Halled(FacilityLayout::House house)
+    {
+        using H = FacilityLayout::House;
+        return house == H::Store || house == H::Yard || house == H::Workshop || house == H::Works;
+    }
+
+    void LayHouse(const FacilityLayout::Options& options)
+    {
+        const Front front{options.exitSide, plan.width, plan.depth};
+        const int door = options.exitAlong;
+        Halled(options.house) ? LayHall(front, options.house, door) : LaySpine(front, options.house, door);
+        for (int f = 0; f < plan.floors; ++f)
+        {
+            for (const Node& node : Nodes(f))
+            {
+                if (node.well >= 0)
+                {
+                    AddDoor(f, node.inside, node.outside, -1, false);
+                }
+            }
+        }
+        DoorRooms();
+        AddExits(1, options.exitSide, door);
+    }
+
+    void FinishHouse(const FacilityLayout::Options& options)
+    {
+        const Front front{options.exitSide, plan.width, plan.depth};
+        Light(true);
+        HangDoors();
+        if (Halled(options.house))
+        {
+            if (options.house != FacilityLayout::House::Store)
+            {
+                HallBay(front, options.exitAlong);
+            }
+            FitHall(front, options.house, options.exitAlong);
+        }
+        GlazeRooms();
+        FitOut();
+    }
+
     // How far from a corridor anywhere on a floor may be, in cells
     int Reach(int f) const { return f < plan.ground ? 6 : 4; }
 
@@ -898,7 +1287,7 @@ struct Planner
         return false;
     }
 
-    void MakeRoom(int f, glm::ivec2 min, glm::ivec2 max)
+    void MakeRoom(int f, glm::ivec2 min, glm::ivec2 max, bool rise = true)
     {
         FacilityLayout::Room room;
         room.floor = f;
@@ -924,7 +1313,7 @@ struct Planner
         const float rises = room.kind == FacilityLayout::RoomKind::Hall ? 0.6f : room.kind == FacilityLayout::RoomKind::Plant ? 0.3f
                             : room.kind == FacilityLayout::RoomKind::Lab                                                    ? 0.12f
                                                                                                                             : 0.0f;
-        bool open = rises > 0.0f && f + 1 < plan.floors && random.Chance(rises);
+        bool open = rise && rises > 0.0f && f + 1 < plan.floors && random.Chance(rises);
         for (int z = min.y; open && z <= max.y; ++z)
         {
             for (int x = min.x; open && x <= max.x; ++x)
@@ -2315,10 +2704,14 @@ struct Planner
         }
     }
 
-    void Light()
+    void Light(bool kept = false)
     {
         const auto mood = [&](bool dark)
         {
+            if (kept)
+            {
+                return FacilityLayout::LampMood::Steady;
+            }
             if (dark)
             {
                 return random.Chance(0.3f) ? FacilityLayout::LampMood::Emergency : FacilityLayout::LampMood::Dead;
@@ -2999,6 +3392,15 @@ struct Planner
                 wall(F::LabBench, 2);
                 wall(F::Basin, 1);
                 break;
+            // FitHall
+            case P::Shop:
+                wall(F::Shelving, edge / 3);
+                break;
+            case P::Assembly:
+                wall(F::Workbench, 3);
+                wall(F::Shelving, 3);
+                wall(F::Drum, 3);
+                break;
             case P::None: break;
             }
             // Nothing went in
@@ -3526,6 +3928,8 @@ const char* FacilityLayout::PurposeName(Purpose purpose)
     case Purpose::Decompression: return "decompression";
     case Purpose::PumpRoom: return "pump room";
     case Purpose::WetLab: return "wet lab";
+    case Purpose::Shop: return "store";
+    case Purpose::Assembly: return "yard";
     }
     return "room";
 }
@@ -3708,15 +4112,23 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
         plan.depth = std::max(options.depth, std::max(options.least, 7));
         plan.cells.assign(static_cast<size_t>(plan.floors * plan.width * plan.depth), Cell::Solid);
         plan.roomOf.assign(plan.cells.size(), -1);
-        planner.Shape(options.massing, options.ruined, options.sunken);
-        planner.PlaceLift();
-        planner.PlaceStairwells();
-        planner.LayCorridors();
-        planner.WidenCorridors();
-        planner.FillRooms();
-        planner.Furnish();
-        planner.DoorRooms();
-        if (options.exits > 0)
+        const bool house = options.house != House::None;
+        if (house)
+        {
+            planner.LayHouse(options);
+        }
+        else
+        {
+            planner.Shape(options.massing, options.ruined, options.sunken);
+            planner.PlaceLift();
+            planner.PlaceStairwells();
+            planner.LayCorridors();
+            planner.WidenCorridors();
+            planner.FillRooms();
+            planner.Furnish();
+            planner.DoorRooms();
+        }
+        if (options.exits > 0 && !house)
         {
             planner.AddExits(options.exits, options.exitSide, options.exitAlong);
         }
@@ -3772,6 +4184,11 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
         {
             best = std::move(plan);
             continue;
+        }
+        if (house)
+        {
+            planner.FinishHouse(options);
+            return plan;
         }
         planner.LockSome();
         planner.ChooseLair();

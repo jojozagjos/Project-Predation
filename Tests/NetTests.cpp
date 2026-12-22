@@ -1517,6 +1517,7 @@ TEST_CASE("A cinematic the host films is filmed for everybody: whether it is, se
         sent.flag = true;
         sent.flag2 = film;
         sent.amount = 3.0f;
+        sent.index = 4;
         BitWriter writer;
         WriteWorldEvent(writer, sent);
         const std::vector<uint8_t>& bytes = writer.Finish();
@@ -1526,6 +1527,7 @@ TEST_CASE("A cinematic the host films is filmed for everybody: whether it is, se
         REQUIRE(ReadWorldEvent(reader, received));
         CHECK(received.flag2 == film);
         CHECK(received.item == 0x1234);
+        CHECK(received.index == 4);
         CHECK(std::abs(received.amount - 3.0f) < 0.05f);
     }
 }

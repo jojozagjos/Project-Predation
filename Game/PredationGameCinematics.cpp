@@ -121,6 +121,14 @@ CinematicBindings PredationGame::CinematicBindingsNow() const
     // Where this player fell (or stands), turned only the way they faced
     bindings.anchors["fallen"] = {m_player.State().position, TurnFromDegrees({0.0f, glm::degrees(m_lookYaw), 0.0f})};
 
+    // At the foot of the ship's way in, facing it
+    if (ShipLanded())
+    {
+        float yaw = 0.0f;
+        const glm::vec3 foot = ShipArrival(0, yaw);
+        bindings.anchors["boarding"] = {foot, TurnFromDegrees({0.0f, glm::degrees(yaw), 0.0f})};
+    }
+
     if (!m_facility.Built())
     {
         return bindings;
@@ -241,6 +249,7 @@ bool PredationGame::PlayCinematic(const std::string& name, float from, bool film
         event.flag = true;
         event.flag2 = film;
         event.amount = from;
+        event.index = static_cast<uint16_t>(FindShipKind(m_campaign.ship) != nullptr ? FindShipKind(m_campaign.ship) - kShipKinds : 0);
         m_host.Broadcast(event);
     }
     return true;
@@ -258,6 +267,7 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
     ParkVehicles();
     // Filmed, nothing is left open over it
     m_cineFilm = film;
+    m_wayInShown = false;
     if (film)
     {
         CloseOverlays();
@@ -287,7 +297,7 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
         m_shuttleDoors[1].shut = true;
     }
     // Taking off and setting down are filmed where the ship stands
-    m_ship.SetStageAtShip(name == "ship_takeoff" || name == "ship_land");
+    m_ship.SetStageAtShip(name == "ship_takeoff" || name == "ship_land" || name == "ship_new");
     m_ship.SnapStage();
     m_cine.Play(found->second, CinematicBindingsNow(), m_scene, m_app->GetMeshes(), *this, from);
     m_cineHandBack = 0.0f;
@@ -343,6 +353,7 @@ void PredationGame::CloseOverlays()
 
 void PredationGame::ParkVehicles()
 {
+    m_cineLift = 0.0f;
     if (m_facility.Shuttle().Built())
     {
         m_facility.Shuttle().GoHome(m_scene);
@@ -515,6 +526,7 @@ void PredationGame::UpdateCinematic(float dt)
             return;
         }
     }
+    BlowLiftDust(dt);
     UpdateVehicleLamps();
     {
         AudioEngine& audio = m_app->GetAudio();
@@ -773,6 +785,10 @@ void PredationGame::CineMarker(const pred::Marker& marker)
         // Its boarding stair, in or out
         m_stageStair = marker.value == "down";
     }
+    else if (marker.name == "way_in")
+    {
+        m_wayInShown = true;
+    }
     else if (marker.name == "arrive")
     {
         // The burn is over
@@ -815,6 +831,45 @@ void PredationGame::UpdatePlasma(float dt)
     else
     {
         m_plasmaHeat = 0.0f;
+    }
+}
+
+void PredationGame::BlowLiftDust(float dt)
+{
+    // Dust driven out along the ground from under each jet, more the lower she is
+    constexpr float kEvery = 0.05f;
+    constexpr float kReach = 22.0f;
+    if (!GroundCinematic() || m_cineLift < 0.3f)
+    {
+        return;
+    }
+    m_liftDustIn = std::min(m_liftDustIn + dt, 0.25f);
+    if (m_liftDustIn < kEvery)
+    {
+        return;
+    }
+    const std::vector<glm::vec3> jets = m_ship.LiftJets(m_scene);
+    // The pad's, and not a ray down to it: the ship's own rooms stand on it all the while
+    const float ground = ShipMap::ToWorld({0.0f, KestrelStation::kSlabTop, 0.0f}).y;
+    ParticleLook haze = Particles::PadGrit({0.33f, 0.32f, 0.3f});
+    for (; m_liftDustIn >= kEvery; m_liftDustIn -= kEvery)
+    {
+        for (const glm::vec3& jet : jets)
+        {
+            const float near = 1.0f - std::clamp((jet.y - ground) / kReach, 0.0f, 1.0f);
+            if (near <= 0.0f)
+            {
+                continue;
+            }
+            const float angle = 2.399963f * static_cast<float>(m_liftDust++);
+            const glm::vec3 out{std::cos(angle), 0.05f, std::sin(angle)};
+            haze.alpha = 0.42f * near * std::min(m_cineLift * 1.4f, 1.0f);
+            haze.speed = 6.0f + 9.0f * near;
+            haze.size = 0.9f;
+            haze.endSize = 4.2f;
+            haze.firstFrame = 0.35f; // Past its lumps
+            m_particles.Emit(glm::vec3(jet.x, ground + 0.3f, jet.z) + glm::vec3(out.x, 0.0f, out.z) * 0.6f, glm::normalize(out), 1, haze, ground + 0.01f);
+        }
     }
 }
 
@@ -874,6 +929,7 @@ void PredationGame::CineLight(const std::string& light, float intensity)
     else if (light == "ship_lift")
     {
         m_ship.SetLift(m_scene, intensity);
+        m_cineLift = intensity;
     }
 }
 

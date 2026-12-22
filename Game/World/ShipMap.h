@@ -169,6 +169,10 @@ public:
     bool WayInMoving() const;
     // Out from the ship's way in, level
     glm::vec3 WayOut() const;
+    // The middle of the foot of a later kind's way in, on the ground; false on the first ship
+    bool WayFoot(glm::vec3& foot) const;
+    // Where each lift jet of the ship shown on the stage blows from, in the world
+    std::vector<glm::vec3> LiftJets(const Scene& scene) const;
     // The lamps kept ready for its rooms' ceilings (and its lifts' cars)
     static constexpr size_t kCeilingLamps = 320;
 
@@ -229,6 +233,8 @@ public:
 
     // Whether a point is near enough the ship that the sky round it is space
     bool Contains(const glm::vec3& point) const;
+    // Round everything in the ship's rooms, in the world
+    static void RoomBounds(glm::vec3& low, glm::vec3& high);
     bool InHangar(const glm::vec3& point) const;
     // Whether a point is inside the ship's rooms, and whether it is in the boarding door's way
     static bool Aboard(const glm::vec3& point);

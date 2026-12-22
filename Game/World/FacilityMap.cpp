@@ -1869,6 +1869,12 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
         placed.position = FacilityMap::ToWorld(lamp.floor, lamp.at) + glm::vec3(0.0f, kClear - 0.04f, 0.0f);
         placed.circuit = lamp.circuit;
         placed.range = kCeilingLampRange;
+        if (!layout.outside.standalone)
+        {
+            // An outpost's, where people are at work
+            placed.range = 9.0f;
+            placed.strength = 2.4f;
+        }
         switch (lamp.mood)
         {
         case FacilityLayout::LampMood::Steady:
@@ -1947,6 +1953,12 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
         if (tall)
         {
             placed.position.y += kStorey;
+            // At an outpost, high-bay lamps
+            if (!layout.outside.standalone && placed.kind == LightKind::Ceiling)
+            {
+                placed.range = 14.0f;
+                placed.strength = 5.0f;
+            }
         }
         placed.boundsMax = FacilityMap::ToWorld(tall ? lamp.floor + 1 : lamp.floor, glm::vec2(high + glm::ivec2(1))) + glm::vec3(0.0f, kClear + 0.02f, 0.0f);
         const int own = static_cast<int>(out.lamps.size());
@@ -3403,6 +3415,10 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             }
             made[i] = lights->Add(scene, meshes, lamp.kind, lamp.mood, lamp.position, down, lamp.circuit,
                                   Mix(static_cast<uint32_t>(seed), static_cast<uint32_t>(i)) | 1u, lamp.range);
+            if (lamp.strength != 1.0f)
+            {
+                lights->Brighten(made[i], lamp.strength);
+            }
             lights->Bound(made[i], lamp.boundsMin, lamp.boundsMax);
         }
         lights->SetBoundsMargin(0.05f);

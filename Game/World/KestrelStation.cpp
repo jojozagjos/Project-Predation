@@ -180,6 +180,12 @@ std::vector<Lamp> PadMastLamps()
     return lamps;
 }
 
+// Its halls' corners along the street, and Shipworks' (as laid out)
+constexpr float kStoresFrom = 30.0f;
+constexpr float kShopFrom = 62.0f;
+constexpr float kYardFrom = -38.5f;
+constexpr float kHallLong = 27.64f;
+
 // The station widened about the bay
 constexpr float kWidenFrom = 15.0f;
 constexpr float kWiden = 12.0f;
@@ -220,6 +226,14 @@ void Widen(ModelAsset& model)
 std::vector<Lamp> LampsAsLaidOut();
 
 } // namespace
+
+std::vector<Hall> Halls()
+{
+    const float street = WidenX(kFacade);
+    return {{{street, kShopFrom}, 0, 28.0f, 28.0f, kPanel * 0.74f, 0},
+            {{street, kStoresFrom}, 0, 28.0f, 28.0f, kPanel * 0.8f, 1},
+            {{WidenX(kWorksWall), kYardFrom}, 1, 28.0f, 28.0f, kPanel * 0.85f, 2}};
+}
 
 void Supply(PartBuilder& b)
 {
@@ -311,7 +325,16 @@ ModelAsset Solid()
 
     Supply(b);
 
-    b.Box("shipworks", {kWorksWall, s, kBayOpen}, {78.0f, s + 20.0f, kBackWall + 1.0f}, kPanel * 0.85f, 0.75f, 0.2f);
+    // Shipworks, round the ship yard in its corner
+    {
+        const float yardBack = kWorksWall + kHallLong + 0.06f;
+        const float yardTo = kYardFrom + kHallLong + 0.06f;
+        const float over = s + kHallHigh + 0.2f;
+        b.Box("shipworks", {kWorksWall, s, yardTo}, {78.0f, s + 20.0f, kBackWall + 1.0f}, kPanel * 0.85f, 0.75f, 0.2f);
+        b.Box("shipworks", {yardBack, s, kBayOpen}, {78.0f, s + 20.0f, yardTo}, kPanel * 0.85f, 0.75f, 0.2f);
+        b.Box("shipworks", {kWorksWall, over, kBayOpen}, {yardBack, s + 20.0f, yardTo}, kPanel * 0.85f, 0.75f, 0.2f);
+        b.Box("shipworks", {kWorksWall, s, kBayOpen}, {yardBack, over, kYardFrom - 0.06f}, kPanel * 0.85f, 0.75f, 0.2f);
+    }
 
     for (float z = kStreetNorth; z < kStreetSouth - 0.01f; z += 25.0f)
     {
@@ -371,8 +394,12 @@ ModelAsset Solid()
     {
         b.Box("annex_leg", {kFacade + 1.4f, s, z - 0.2f}, {kFacade + 1.8f, s + 7.4f, z + 0.2f}, kSteelDark, 0.5f, 0.7f);
     }
-    // Crew Services, to the south
-    Block(b, {-82.0f, s, 30.0f}, {kFacade, s + 10.0f, 58.0f}, kPanel * 0.8f);
+    // The stores and the workshop, to the south (Halls)
+    for (const float z : {kStoresFrom, kShopFrom})
+    {
+        const float top = s + kHallHigh + 0.125f;
+        b.Parapet("building_parapet", {kFacade - kHallLong - 0.15f, top - 0.1f, z - 0.15f}, {kFacade + 0.15f, top + 0.6f, z + kHallLong + 0.15f}, 0.35f, kPanel * 0.65f);
+    }
     // The Navigation Relay closing the street's far end
     Block(b, {-62.0f, s, kStreetSouth}, {-27.0f, s + 8.0f, kStreetSouth + 16.0f}, kConcreteOld);
     for (const glm::vec2 leg : {glm::vec2{-72.0f, 96.0f}, glm::vec2{-66.0f, 96.0f}, glm::vec2{-72.0f, 102.0f}, glm::vec2{-66.0f, 102.0f}})
@@ -450,6 +477,11 @@ ModelAsset Dressing()
 
     PadDressing(b);
 
+    for (int i = 0; i < 3; ++i)
+    {
+        TankFittings(b, {96.0f + 14.0f * static_cast<float>(i), s, 40.0f}, 10.0f, 12.0f, {0.0f, -1.0f}, kPanel, kSteel);
+    }
+
     b.Box("coping", {kPortWall - 1.15f, s + kWallHigh - 0.05f, kBayOpen - 0.15f}, {kPortWall + 0.15f, s + kWallHigh + 0.3f, kBackWall + 1.15f}, kConcrete,
           0.85f);
     b.Box("coping", {kPortWall + 0.15f, s + kWallHigh - 0.05f, kBackWall - 0.15f}, {kWorksWall, s + kWallHigh + 0.3f, kBackWall + 1.15f}, kConcrete, 0.85f);
@@ -498,19 +530,19 @@ ModelAsset Dressing()
     }
 
     b.Box("shipworks_roof", {kWorksWall - 0.3f, s + 19.95f, kBayOpen - 0.3f}, {78.3f, s + 20.8f, kBackWall + 1.3f}, kSteelDark, 0.6f, 0.4f);
-    b.Box("shipworks_door", {32.0f, s, kBayOpen - 0.3f}, {71.0f, s + 17.0f, kBayOpen + 0.05f}, kSteel, 0.6f, 0.5f);
-    for (float x = 33.0f; x < 70.0f; x += 4.0f)
+    b.Box("shipworks_door", {53.0f, s, kBayOpen - 0.3f}, {76.0f, s + 17.0f, kBayOpen + 0.05f}, kSteel, 0.6f, 0.5f);
+    for (float x = 54.0f; x < 75.0f; x += 4.0f)
     {
         b.Box("shipworks_stripe", {x, s + 0.2f, kBayOpen - 0.38f}, {x + 1.6f, s + 1.6f, kBayOpen - 0.3f}, kHazard, 0.6f);
     }
-    b.Box("shipworks_door", {kWorksWall - 0.3f, s, -24.0f}, {kWorksWall + 0.05f, s + 15.0f, 14.0f}, kSteel * 0.9f, 0.6f, 0.5f);
-    for (float z = -23.0f; z < 13.0f; z += 4.0f)
+    b.Box("shipworks_door", {kWorksWall - 0.3f, s, -8.0f}, {kWorksWall + 0.05f, s + 15.0f, 30.0f}, kSteel * 0.9f, 0.6f, 0.5f);
+    for (float z = -7.0f; z < 29.0f; z += 4.0f)
     {
         b.Box("shipworks_stripe", {kWorksWall - 0.38f, s + 0.2f, z}, {kWorksWall - 0.3f, s + 1.6f, z + 1.6f}, kHazard, 0.6f);
     }
     for (float z = -38.0f; z < kBackWall - 1.0f; z += 6.0f)
     {
-        if (z > -26.0f && z < 15.0f)
+        if (z > -12.0f && z < 31.0f)
         {
             continue;
         }
@@ -588,12 +620,16 @@ ModelAsset Dressing()
     WindowsX(b, kFacade, -67.0f, -39.0f, s + 3.0f, s + 4.2f, 2.4f, 3.2f, 0.85f, -56.0f, -51.0f);
     b.Box("fx_door", {kFacade - 0.05f, s, -55.0f}, {kFacade + 0.08f, s + 2.6f, -52.0f}, kWindow * 0.6f, 0.3f, 0.0f, 0.8f);
     WindowsX(b, kFacade + 2.0f, -61.0f, -51.0f, s + 8.6f, s + 10.2f, 2.0f, 2.6f, 0.9f);
-    for (const float y : {3.0f, 6.4f})
+    for (const float from : {kStoresFrom, kShopFrom})
     {
-        WindowsX(b, kFacade, 31.0f, 57.0f, s + y, s + y + 1.4f, 2.6f, 4.0f, 0.8f, 39.0f, 45.0f);
+        const float door = from + kHallDoor;
+        for (const float y : {1.1f, 4.8f})
+        {
+            WindowsX(b, kFacade, from + 1.0f, from + kHallLong - 1.0f, s + y, s + y + 1.3f, 2.4f, 3.6f, 0.8f, from == kShopFrom && y < 3.0f ? from + 3.0f : door - 4.5f, door + 4.5f);
+        }
+        b.Box("hall_canopy", {kFacade + 0.02f, s + 3.1f, door - 2.0f}, {kFacade + 1.4f, s + 3.3f, door + 2.0f}, kSteel, 0.6f, 0.5f);
     }
-    b.Box("fx_door", {kFacade - 0.05f, s, 40.5f}, {kFacade + 0.08f, s + 2.8f, 43.5f}, kWindow * 0.6f, 0.3f, 0.0f, 0.8f);
-    b.Box("crew_canopy", {kFacade - 0.05f, s + 3.1f, 40.0f}, {kFacade + 1.4f, s + 3.3f, 44.0f}, kSteel, 0.6f, 0.5f);
+    b.Box("hall_canopy", {kWorksWall - 1.4f, s + 3.1f, kYardFrom + kHallDoor - 2.0f}, {kWorksWall - 0.02f, s + 3.3f, kYardFrom + kHallDoor + 2.0f}, kSteel, 0.6f, 0.5f);
     for (float x = -56.0f; x < -30.0f; x += 4.0f)
     {
         if (x > -48.0f && x < -42.0f)
@@ -687,7 +723,7 @@ std::vector<Lamp> LampsAsLaidOut()
         lamps.push_back({{x, s + 6.6f, (kGateFrom + kGateTo) * 0.5f}, {0.0f, -1.0f, 0.0f}, kSodium, 30.0f, 16.0f, 70.0f, 120.0f});
     }
     // Over Shipworks' hangar door
-    for (const float z : {-18.0f, 8.0f})
+    for (const float z : {-2.0f, 24.0f})
     {
         const glm::vec3 at{kWorksWall - 0.8f, s + 15.6f, z};
         lamps.push_back({at, glm::normalize(glm::vec3(-1.0f, -1.4f, 0.0f)), kFlood, 60.0f, 30.0f, 45.0f, 85.0f});
@@ -699,7 +735,11 @@ std::vector<Lamp> LampsAsLaidOut()
     }
     // Operations Hall's canopy
     lamps.push_back({{kPavementWest - 1.4f, s + 5.4f, -2.0f}, {0.0f, -1.0f, 0.0f}, kSodium, 26.0f, 13.0f, 90.0f, 150.0f});
-    lamps.push_back({{kFacade + 0.6f, s + 3.0f, 42.0f}, glm::normalize(glm::vec3(1.0f, -1.2f, 0.0f)), kSodium, 14.0f, 10.0f, 80.0f, 140.0f});
+    for (const float from : {kStoresFrom, kShopFrom})
+    {
+        lamps.push_back({{kFacade + 0.6f, s + 3.0f, from + kHallDoor}, glm::normalize(glm::vec3(1.0f, -1.2f, 0.0f)), kSodium, 14.0f, 10.0f, 80.0f, 140.0f});
+    }
+    lamps.push_back({{kWorksWall - 0.6f, s + 3.0f, kYardFrom + kHallDoor}, glm::normalize(glm::vec3(-1.0f, -1.2f, 0.0f)), kSodium, 14.0f, 10.0f, 80.0f, 140.0f});
     lamps.push_back({{kFacade + 0.6f, s + 3.2f, -53.5f}, glm::normalize(glm::vec3(1.0f, -1.2f, 0.0f)), kSodium, 14.0f, 10.0f, 80.0f, 140.0f});
     lamps.push_back({{-45.5f, s + 3.4f, kStreetSouth - 0.6f}, glm::normalize(glm::vec3(0.0f, -1.2f, -1.0f)), kSodium, 14.0f, 10.0f, 80.0f, 140.0f});
     // Over Salvage Intake's docks
@@ -729,13 +769,15 @@ std::vector<Sign> Signs(bool named)
         signs.push_back({"station_name", {"KESTREL STATION"}, {kFacade + 0.12f, s + 11.6f, -2.0f}, 90.0f, 13.0f, 1.6f, Sign::Style::Painted});
     }
     signs.push_back({"ops_hall", {"OPERATIONS HALL"}, {kPavementWest - 0.42f, s + 5.25f, -2.0f}, 90.0f, 6.0f, 0.7f, Sign::Style::Lit});
-    signs.push_back({"crew", {"CREW SERVICES"}, {kFacade + 0.12f, s + 4.3f, 42.0f}, 90.0f, 6.0f, 0.8f, Sign::Style::Lit});
+    signs.push_back({"stores", {"STORES"}, {kFacade + 0.12f, s + 4.2f, kStoresFrom + kHallDoor}, 90.0f, 5.0f, 0.8f, Sign::Style::Lit});
+    signs.push_back({"workshop", {"WORKSHOP"}, {kFacade + 0.12f, s + 4.2f, kShopFrom + kHallDoor}, 90.0f, 6.0f, 0.8f, Sign::Style::Lit});
+    signs.push_back({"shipyard", {"SHIPYARD"}, {kWorksWall - 0.12f, s + 4.2f, kYardFrom + kHallDoor}, -90.0f, 6.0f, 0.8f, Sign::Style::Lit});
     signs.push_back({"annex", {"RESEARCH ANNEX"}, {kFacade + 0.12f, s + 5.4f, -53.5f}, 90.0f, 6.5f, 0.8f, Sign::Style::Lit});
     signs.push_back({"relay", {"NAVIGATION RELAY"}, {-45.5f, s + 5.6f, kStreetSouth - 0.1f}, 180.0f, 9.0f, 1.0f, Sign::Style::Lit});
     signs.push_back({"salvage", {"SALVAGE INTAKE"}, {60.0f, s + 9.0f, -79.85f}, 0.0f, 14.0f, 1.4f, Sign::Style::Lit});
     signs.push_back({"shipworks", {"SHIPWORKS"}, {51.5f, s + 18.4f, kBayOpen - 0.35f}, 180.0f, 16.0f, 2.2f, Sign::Style::Painted});
-    signs.push_back({"logo_shipworks", {}, {kWorksWall - 0.35f, s + 17.3f, -5.0f}, -90.0f, 8.0f, 2.0f, Sign::Style::Logo});
-    signs.push_back({"shipworks_side", {"SHIPWORKS"}, {kWorksWall - 0.35f, s + 15.9f, -5.0f}, -90.0f, 9.0f, 1.1f, Sign::Style::Lit});
+    signs.push_back({"logo_shipworks", {}, {kWorksWall - 0.35f, s + 17.3f, 11.0f}, -90.0f, 8.0f, 2.0f, Sign::Style::Logo});
+    signs.push_back({"shipworks_side", {"SHIPWORKS"}, {kWorksWall - 0.35f, s + 15.9f, 11.0f}, -90.0f, 9.0f, 1.1f, Sign::Style::Lit});
     // Hangar Row
     signs.push_back({"row_inside", {"HANGAR ROW", "BAY 02"}, {kPortWall + 0.05f, s + 3.6f, 8.0f}, 90.0f, 4.4f, 1.8f, Sign::Style::Painted});
     signs.push_back({"row_street", {"HANGAR ROW", "BAY 02"}, {kPortWall - 1.05f, s + 4.2f, 8.0f}, -90.0f, 5.2f, 2.1f, Sign::Style::Painted});

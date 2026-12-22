@@ -184,7 +184,39 @@ bool PredationGame::TakeShip(uint8_t player, int row)
     Armoury::TakeShip(m_campaign, kind.id, kind.slots);
     PRED_LOG_INFO(Gameplay, "Player {} {} the {}, {} credits left", player, theirs ? "took out" : "bought", kind.id, m_campaign.credits);
     CampaignChanged();
+    BringShip();
     return true;
+}
+
+void PredationGame::BringShip()
+{
+    // Everybody out by the pad to see her brought round
+    m_campaign.doorOpen = true;
+    SendCampaign(-1);
+    for (uint8_t id = 0; id < static_cast<uint8_t>(kMaxPlayers); ++id)
+    {
+        FreeSeatOf(id);
+    }
+    ApplyShipKind(m_campaign.ship);
+    PlayCinematic("ship_new", 0.0f, true);
+    if (m_sessionMode != SessionMode::Host)
+    {
+        return;
+    }
+    for (const RemotePlayerView& remote : m_host.Remotes())
+    {
+        if (!remote.alive)
+        {
+            continue;
+        }
+        float yaw = 0.0f;
+        WorldEventMessage event;
+        event.kind = WorldEventKind::PlayerRespawned;
+        event.player = remote.id;
+        event.position = ShipArrival(remote.id, yaw);
+        m_host.RespawnPlayer(remote.id, event.position);
+        m_host.Broadcast(event);
+    }
 }
 
 bool PredationGame::BuyModule(uint8_t player, int module)

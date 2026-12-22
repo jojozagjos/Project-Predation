@@ -62,7 +62,10 @@ struct FacilityLayout
         DiveLocker,    // where everybody comes in, by the moon pool
         Decompression,
         PumpRoom,      // what keeps the sea out
-        WetLab
+        WetLab,
+        // At an outpost (Options::house)
+        Shop,          // shelves in aisles, a counter
+        Assembly       // where ships' parts are worked on
     };
     enum class Program : uint8_t
     {
@@ -261,9 +264,24 @@ struct FacilityLayout
         Buried // mostly under the ground
     };
 
+    // An outpost's building, laid out for what it is
+    enum class House : uint8_t
+    {
+        None,
+        Store,
+        Yard,
+        Workshop,
+        Works,      // a workshop nobody trades at
+        Quarters,
+        Offices,
+        Operations
+    };
+
     // How big a building to plan, and how it meets the outside
     struct Options
     {
+        // One of an outpost's, its front on `exitSide`, its door at `exitAlong`
+        House house = House::None;
         int width = 24;
         int depth = 24;
         int minFloors = 2;
@@ -328,6 +346,14 @@ struct FacilityLayout
     std::vector<Exit> caves;
     int entranceRoom = -1;   // where everybody comes in
     int lairRoom = -1;       // dark and out of the way
+    // Where an outpost's store, yard or workshop is traded at, in cells, and which way that faces
+    struct Service
+    {
+        bool there = false;
+        glm::vec2 at{0.0f};
+        glm::ivec2 front{0, 1};
+    };
+    Service service;
     // On the sea's floor (Options::moonPool)
     glm::ivec2 moonPool{-1};
     bool HasMoonPool() const { return moonPool.x >= 0; }

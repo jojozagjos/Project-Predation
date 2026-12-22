@@ -740,6 +740,12 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         {
             if (SoundKey(entry.first) == event.item)
             {
+                if (entry.first == "ship_new" && event.index < std::size(kShipKinds))
+                {
+                    // Which ship, should the campaign not have been read yet
+                    m_campaign.ship = kShipKinds[event.index].id;
+                    ApplyShipKind(m_campaign.ship);
+                }
                 StartCinematic(entry.first, event.amount, event.flag2);
                 break;
             }

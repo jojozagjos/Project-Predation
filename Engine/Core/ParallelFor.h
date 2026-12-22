@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Engine/Core/Denormals.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <thread>
@@ -27,7 +29,12 @@ void ParallelFor(size_t count, Work&& work, size_t grain = 256)
         const size_t end = std::min(count, begin + each);
         if (begin < end)
         {
-            threads.emplace_back([&work, begin, end] { work(begin, end); });
+            threads.emplace_back(
+                [&work, begin, end]
+                {
+                    FlushDenormals();
+                    work(begin, end);
+                });
         }
     }
     work(size_t{0}, std::min(count, each));

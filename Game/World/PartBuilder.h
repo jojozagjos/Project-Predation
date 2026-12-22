@@ -3,10 +3,13 @@
 #include "Engine/Assets/ModelAsset.h"
 
 #include <glm/common.hpp>
+#include <glm/trigonometric.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -49,8 +52,6 @@ struct PartBuilder
         static constexpr Made kMade[] = {
             {"slab", "concrete_slab", 6.0f, 0.3f},         {"pad", "concrete_slab", 6.0f, 0.3f},
             {"pavement", "pavement", 3.0f, 0.3f},          {"road", "asphalt", 6.0f, 0.3f},
-            {"tank", "painted_metal", 3.0f, 0.2f},         {"crane_leg", "painted_metal", 2.0f, 0.2f},
-            {"shipworks_crane", "painted_metal", 2.0f, 0.2f}, {"shipworks_crane_mast", "painted_metal", 2.0f, 0.2f},
             {"trestle_leg", "pipe_steel", 1.0f, 0.3f},     {"trestle_beam", "pipe_steel", 1.0f, 0.3f},
             {"pipe", "pipe_steel", 1.0f, 0.3f},            {"street_pipe", "pipe_steel", 1.0f, 0.3f},
             {"conduit", "pipe_steel", 1.0f, 0.3f},         {"street_post", "pipe_steel", 1.0f, 0.3f},
@@ -102,6 +103,30 @@ struct PartBuilder
         Box(stem, {hi.x - thick, lo.y, lo.z + thick}, {hi.x, hi.y, hi.z - thick}, colour, 0.85f);
     }
 };
+
+// What an upright storage tank has on it: a band at each weld, a rim round its top and a ladder up its side (`out`, level and unit length)
+inline void TankFittings(PartBuilder& b, const glm::vec3& foot, float diameter, float high, const glm::vec2& out, const glm::vec3& shell, const glm::vec3& steel)
+{
+    const int courses = std::max(2, static_cast<int>(std::round(high / 2.4f)));
+    for (int i = 1; i < courses; ++i)
+    {
+        const float y = high * static_cast<float>(i) / static_cast<float>(courses);
+        b.Cylinder("tank_band", foot + glm::vec3(0.0f, y, 0.0f), diameter + 0.05f, 0.07f, glm::vec3(0.0f), shell * 0.8f, 0.55f, 0.2f);
+    }
+    b.Cylinder("tank_rim", foot + glm::vec3(0.0f, high + 0.03f, 0.0f), diameter + 0.2f, 0.18f, glm::vec3(0.0f), shell * 0.7f, 0.5f, 0.3f);
+    const float yaw = glm::degrees(std::atan2(out.x, out.y));
+    const glm::vec3 away{out.x, 0.0f, out.y};
+    const glm::vec3 across{out.y, 0.0f, -out.x};
+    const glm::vec3 at = foot + away * (diameter * 0.5f + 0.28f);
+    for (const float side : {-1.0f, 1.0f})
+    {
+        b.Turned("tank_ladder", at + across * (side * 0.24f) + glm::vec3(0.0f, high * 0.5f + 0.45f, 0.0f), {0.05f, high + 0.7f, 0.05f}, yaw, steel, 0.0f, 0.5f, 0.7f);
+    }
+    for (float y = 0.4f; y < high + 0.6f; y += 0.3f)
+    {
+        b.Turned("tank_rung", at + glm::vec3(0.0f, y, 0.0f), {0.43f, 0.03f, 0.03f}, yaw, steel, 0.0f, 0.5f, 0.7f);
+    }
+}
 
 // A rectangle on the ground (x0, z0, x1, z1), less the holes in it
 inline std::vector<glm::vec4> SubtractRects(const glm::vec4& rect, const std::vector<glm::vec4>& holes)

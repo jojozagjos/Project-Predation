@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 75;
+inline constexpr uint16_t kProtocolVersion = 76;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -87,7 +87,7 @@ enum class WorldEventKind : uint8_t
     EverybodyDown,   // everybody is down for good
     // How the mission stands (MissionState)
     Mission,
-    // A cinematic started (`flag`) from `amount` seconds in, by the key of its name (`item`)
+    // A cinematic started (`flag`) from `amount` seconds in, by the key of its name (`item`), the ship then of kind `index`
     Cinematic,
     // Where everybody is and how the ship stands
     ShipState,

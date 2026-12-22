@@ -178,6 +178,7 @@ public:
         LightMood mood = LightMood::Steady;
         int circuit = 0;
         float range = 0.0f;
+        float strength = 1.0f;
         // The room it is in, or the straight run of corridor
         glm::vec3 boundsMin{0.0f};
         glm::vec3 boundsMax{0.0f};

@@ -268,6 +268,18 @@ void PredationGame::UpdateStands(float dt)
     const std::string fitted = std::string(ShipMap::Kind().id) + ":" + [&] { std::string all; for (const std::string& module : look.modules) { all += module + "/"; } return all; }();
     const bool refitted = fitted != m_standsFor;
     m_standsFor = fitted;
+    if (landed && (!m_standPlacesKnown || !(m_standPlacesLook == m_ship.Field())))
+    {
+        const FieldLook& field = m_ship.Field();
+        m_standPlaces = field.kestrel ? Outpost::Kestrel().stands : Outpost::Generate(field.seed, field.ground, field.rock, field.style).stands;
+        m_standPlacesLook = field;
+        m_standPlacesKnown = true;
+        for (const Outpost::StandPlace& place : m_standPlaces)
+        {
+            const glm::vec3 at = ShipMap::ToWorld(place.foot);
+            PRED_LOG_DEBUG(Gameplay, "An outpost's stand at {:.1f} {:.1f} {:.1f}, facing {:.0f}", at.x, at.y, at.z, place.yaw);
+        }
+    }
     for (size_t i = 0; i < m_stands.size(); ++i)
     {
         const Kind& kind = Kinds()[i];
@@ -275,7 +287,7 @@ void PredationGame::UpdateStands(float dt)
         if (kind.module == nullptr)
         {
             CinePose at;
-            const Outpost::StandPlace place = Outpost::PlaceOf(kind.stand, m_ship.Field().kestrel);
+            const Outpost::StandPlace place = m_standPlaces[static_cast<size_t>(kind.stand)];
             at.position = ShipMap::ToWorld(place.foot + glm::vec3(0.0f, kStandEye, 0.0f));
             at.rotation = glm::angleAxis(glm::radians(place.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             PlaceStand(stand, landed, landed ? at : stand.at);

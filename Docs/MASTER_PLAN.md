@@ -782,7 +782,7 @@ Suggested order when we reach it: 13 and 14 first (they make the rest safe), the
 
 ---
 
-## Phase 10C -- The outpost rework (you, 2026-12-21: before Phase 11)
+## Phase 10C -- The outpost rework (you, 2026-12-21: before Phase 11) -- DONE 2026-12-22 (FIX 1296-1305)
 
 - **Buildings generated their own way**, not the site generator's: building types (store, ship yard, workshop, quarters,
   offices, hangars...), each laid out and furnished for what it is.

@@ -8,6 +8,7 @@
 
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -17,6 +18,20 @@ namespace pred
 namespace Outpost
 {
 inline constexpr size_t kMaxLamps = 160;
+
+// Where the stands the crew does business at are
+enum class Stand
+{
+    Workshop,
+    Stores,
+    Shipyard
+};
+struct StandPlace
+{
+    glm::vec3 foot{0.0f};
+    float yaw = 0.0f;
+};
+using StandPlaces = std::array<StandPlace, 3>;
 
 struct Layout
 {
@@ -51,23 +66,13 @@ struct Layout
         float roof = 0.0f;
     };
     std::vector<Building> buildings;
+    // By Stand, in the ship's frame
+    StandPlaces stands;
 };
-
-// Where the stands the crew does business at are, at any outpost, Kestrel Station too
-enum class Stand
-{
-    Workshop,
-    Stores,
-    Shipyard
-};
-struct StandPlace
-{
-    glm::vec3 foot{0.0f};
-    float yaw = 0.0f;
-};
-StandPlace PlaceOf(Stand stand, bool kestrel);
 
 Layout Generate(uint32_t seed, const glm::vec3& ground, const glm::vec3& rock, const OutpostStyle& style = OutpostStyle{});
+// Kestrel Station's own buildings to go into, and its stands: nothing else of its layout
+Layout Kestrel();
 
 } // namespace Outpost
 
