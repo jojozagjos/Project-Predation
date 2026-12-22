@@ -209,7 +209,10 @@ void main()
 	{
 		slope = mix(slope, WaterSlope(here2, t, u_waterHorizon.w, u_waterSky.w, waveArea) + v_wave.xy, mixed);
 	}
-	slope += RippleSlope(v_worldPos.xz, waveArea);
+	if (u_waterKind.x < 2.5)
+	{
+		slope += RippleSlope(v_worldPos.xz, waveArea);
+	}
 	vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
 	// The sky in it, more of it the more glancing the look
@@ -474,6 +477,45 @@ void main()
 		              mix(0.5, WaterNoise(q * 0.37 + vec2_splat(9.0)), WaterKeep(0.37, pixel)) * 0.2;
 		drift += (mix(0.5, WaterNoise(q * 1.9 + vec2_splat(6.0)), WaterKeep(1.9, pixel)) - 0.5) * 0.12;
 		float snow = smoothstep(0.58, 0.66, drift);
+		// Where it is thin: swept bare, black and clear, and cracking out from the middle as it is loaded (ThinIce)
+		float weak = 0.0;
+		float broken = 0.0;
+		float shatter = 0.0;
+		for (int i = 0; i < 16; ++i)
+		{
+			if (float(i) < u_waterFogParams.w)
+			{
+				vec4 place = u_waterRipples[i];
+				vec2 from = p - place.xy;
+				float d = length(from);
+				if (d < place.z * 3.0)
+				{
+					float ragged = (WaterNoise(p * 0.7 + vec2_splat(3.3)) - 0.5) * 1.6;
+					weak = max(weak, 1.0 - smoothstep(place.z * 0.8, place.z * 1.3, d + ragged));
+					float gone = place.w;
+					if (gone > 0.01)
+					{
+						float spread = place.z * (0.3 + 1.2 * gone);
+						// Straight runs, turning sharply every so often
+						float rays = 7.0 + floor(gone * 6.0);
+						float round = (atan2(from.y, from.x) / 6.2831853 + 0.5) * rays;
+						float run = d / 0.55;
+						float which = floor(round);
+						float bend = mix(WaterHash(vec2(floor(run), which + place.x)), WaterHash(vec2(floor(run) + 1.0, which + place.x)), fract(run)) - 0.5;
+						float own = WaterHash(vec2(which, place.x));
+						float ray = abs(fract(round) - 0.5 - (own - 0.5) * 0.5 - bend * 0.28) * 6.2831853 * d / rays;
+						vec2 bent = from + (vec2(WaterNoise(p * 3.1), WaterNoise(p * 3.1 + vec2_splat(5.0))) - vec2_splat(0.5)) * 0.08;
+						float thick = max(0.007 + 0.012 * gone, pixel * 1.2);
+						float lines = (1.0 - smoothstep(thick * 0.4, thick, ray)) * (1.0 - smoothstep(spread * (0.35 + 0.5 * own), spread * (0.5 + 0.6 * own), d));
+						float rings = WaterPlates((bent + place.xy) * 0.8);
+						float ringLines = (1.0 - smoothstep(thick * 0.5, thick * 1.3, rings)) * (1.0 - smoothstep(spread * 0.3, spread * 0.75, d)) * smoothstep(0.15, 0.5, gone);
+						broken = max(broken, max(lines, ringLines) * WaterKeep(1.5, pixel));
+						shatter = max(shatter, (1.0 - smoothstep(0.0, spread * 0.7, d)) * gone);
+					}
+				}
+			}
+		}
+		snow *= 1.0 - weak * 0.95;
 		// Frosted where it is thin, at the shore
 		float thin = 1.0 - smoothstep(0.15, 1.6, depth);
 		float frost = max(snow, thin * 0.75);
@@ -481,6 +523,7 @@ void main()
 		vec3 clearIce = mix(vec3(0.16, 0.24, 0.28), vec3(0.035, 0.07, 0.1), smoothstep(0.5, 8.0, depth));
 		float milk = WaterNoise(q * 0.21 + vec2_splat(2.0)) * mix(0.5, WaterNoise(q * 0.8), WaterKeep(0.8, pixel));
 		clearIce = mix(clearIce, vec3(0.42, 0.5, 0.56), smoothstep(0.2, 0.55, milk) * 0.35);
+		clearIce = mix(clearIce, vec3(0.018, 0.035, 0.05), weak * 0.75);
 		// Bubbles caught in it
 		float bubbles = 0.0;
 		float keepBubbles = WaterKeep(5.0, pixel);
@@ -505,6 +548,8 @@ void main()
 		float cracks = max(crackA, crackB * 0.7) * (1.0 - snow * 0.8);
 		vec3 ice = mix(clearIce, vec3(0.8, 0.85, 0.9), frost);
 		ice = mix(ice, vec3(0.75, 0.82, 0.88), cracks * 0.75);
+		ice = mix(ice, vec3(0.3, 0.38, 0.43), shatter * 0.35);
+		ice = mix(ice, vec3(0.86, 0.92, 0.97), broken * 0.9);
 		ice = mix(ice, vec3(0.85, 0.9, 0.95), bubbles * 0.35);
 		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0) + onTop + torchHere * 0.5;
 		// Its sheen: the clear glossy, never quite a mirror, the frost and the snow matt
@@ -519,6 +564,14 @@ void main()
 		colour += u_waterSunColor.rgb * u_waterSun.w * (pow(toSun, 300.0) * 5.0 * gloss + pow(toSun, 12.0) * 0.08 * (0.3 + 0.7 * gloss));
 		colour += ice * vec3(0.75, 0.8, 1.0) * flash * 0.8 + torchGlint * 0.5 * mix(0.3, 1.0, gloss);
 		alpha = smoothstep(0.0, 0.04, depth) * 0.97;
+		// From under it: what day comes through, the least under snow
+		if (u_waterKind.y > 0.5)
+		{
+			vec3 day = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0) * 0.5;
+			float lets = mix(0.16, 0.04, snow) + 0.12 * weak + 0.05 * milk;
+			colour = day * vec3(0.35, 0.72, 0.85) * lets + vec3(0.5, 0.75, 0.85) * day * max(cracks * 0.12, broken * 0.4) + vec3(0.4, 0.55, 0.6) * torchHere * 0.35;
+			alpha = 1.0;
+		}
 	}
 
 	// Falling or white water
@@ -559,7 +612,7 @@ void main()
 
 	// From under it
 	bool crestOver = u_waterKind.x < 0.5 && !flowing && v_flow.x < 0.01 && v_worldPos.y > u_waterEye.y + 0.02 && v_worldPos.y < u_waterEye.y + 3.0;
-	if (u_waterKind.y > 0.5 || crestOver)
+	if ((u_waterKind.y > 0.5 && u_waterKind.x < 2.5) || crestOver)
 	{
 		float waver = 0.85 + 0.3 * WaterNoise(v_worldPos.xz * 0.8 + slope * 3.0 + vec2(t * 0.4, -t * 0.3));
 		// Under a roof, no day over it to come down through it

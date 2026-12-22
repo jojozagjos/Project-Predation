@@ -284,6 +284,12 @@ TEST_CASE("The suit is no chore: its air lasts, its tears seal, and only what be
     CHECK(run(cold, blizzard, 100.0f).perSecond == 0.0f);
     CHECK(run(cold, blizzard, 240.0f).perSecond > 0.0f);
     CHECK(std::string(Suit::Step(cold, blizzard, 0.1f).cause) == "cold");
+    // In the water under ice it is a matter of half a minute
+    SuitConditions soaked = blizzard;
+    soaked.soaked = true;
+    SuitState wet;
+    CHECK(run(wet, soaked, 20.0f).perSecond == 0.0f);
+    CHECK(run(wet, soaked, 20.0f).perSecond > 0.0f);
     SuitConditions shelter;
     shelter.sheltered = true;
     run(cold, shelter, 60.0f);

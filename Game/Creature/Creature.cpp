@@ -1053,6 +1053,25 @@ uint16_t Creature::WindowsNow() const
     return static_cast<uint16_t>(NavMesh::kWindowWideOpen | (after ? NavMesh::kWindowWide : 0) | (small ? NavMesh::kWindowOpen : 0) | (small && after ? NavMesh::kWindow : 0));
 }
 
+void Creature::Plunge(const glm::vec3& bank)
+{
+    if (m_jumping || m_cling != Cling::Floor || !Alive())
+    {
+        return;
+    }
+    m_jumping = true;
+    m_plunging = true;
+    m_jumpClimbs = false;
+    m_jumpWindow = false;
+    m_windowAhead = false;
+    m_jumpFrom = m_position;
+    m_jumpTo = bank;
+    m_jumpTime = 0.0f;
+    m_jumpDuration = 2.8f;
+    m_route.clear();
+    m_routeJumps.clear();
+}
+
 bool Creature::TakeWindowLeap(glm::vec3& at, glm::vec3& way)
 {
     if (!m_jumping || !m_windowAhead || m_jumpTime < m_jumpDuration * 0.24f)
@@ -1583,6 +1602,13 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
             // Over the sill, or over the ledge
             const float arc = m_jumpWindow ? 1.15f + std::abs(m_jumpTo.y - m_jumpFrom.y) * 0.5f : 0.35f + rise * 0.35f;
             m_position = glm::mix(m_jumpFrom, m_jumpTo, t) + glm::vec3(0.0f, arc * 4.0f * t * (1.0f - t), 0.0f);
+            if (m_plunging)
+            {
+                // Straight in, then struggling out at the edge
+                const float way = glm::smoothstep(0.25f, 0.95f, t);
+                const float deep = m_caps.eye.y * 0.9f + 0.3f;
+                m_position = glm::mix(m_jumpFrom, m_jumpTo, way) - glm::vec3(0.0f, deep * glm::smoothstep(0.0f, 0.12f, t) * (1.0f - glm::smoothstep(0.55f, 1.0f, t)), 0.0f);
+            }
             if (glm::length(along) > 0.05f)
             {
                 const float target = std::atan2(along.x, -along.z);
@@ -1593,6 +1619,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         if (t >= 1.0f)
         {
             m_jumping = false;
+            m_plunging = false;
             m_position = m_jumpTo;
             m_routeAge = 1.0e9f; // a fresh route from the new floor
         }
@@ -2171,7 +2198,7 @@ void Creature::UpdateVisual(float dt)
             {
                 float surface = 0.0f;
                 const float deep = m_water(m_position + glm::vec3(0.0f, 0.1f, 0.0f), surface);
-                lift = std::max(deep - m_caps.eye.y * 0.75f, 0.0f);
+                lift = deep > 0.0f ? std::max(std::min(deep, surface - m_position.y) - m_caps.eye.y * 0.75f, 0.0f) : 0.0f;
             }
             m_floatLift += (lift - m_floatLift) * std::min(dt * 2.0f, 1.0f);
         }

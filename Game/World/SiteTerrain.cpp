@@ -1369,6 +1369,11 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             }
         }
     });
+    m_lake = glm::vec3(0.0f);
+    if (m_water == Water::Lakes)
+    {
+        PlanLake(plan, levelRects, (static_cast<uint64_t>(m_seed) << 16) ^ 0x1A4Eull);
+    }
     m_farLines = FarLines();
     // How each corner lies against the ground a few steps and a stone's throw round it
     m_lie.assign(m_heights.size(), 0.0f);
@@ -1448,6 +1453,167 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         m_openings[c] = {lo, hi};
         m_holes.emplace_back(lo, hi);
     }
+}
+
+void SiteTerrain::PlanLake(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, uint64_t seed)
+{
+    Random random(seed);
+    // How far a place is from anything the water must keep off
+    const auto clear = [&](const glm::vec2& p)
+    {
+        float nearest = FromRoad(p.x, p.y);
+        for (const auto& [low, high] : built)
+        {
+            nearest = std::min(nearest, FromRect(p, low, high));
+        }
+        for (const auto& [a, b] : m_trails)
+        {
+            nearest = std::min(nearest, FromSegment(p, a, b) - 2.0f);
+        }
+        for (const SitePlan::Block& block : plan.blocks)
+        {
+            if (block.kind != SitePlan::BlockKind::Rock)
+            {
+                nearest = std::min(nearest, glm::distance(p, glm::vec2(block.centre.x, block.centre.z)) - std::max(block.size.x, block.size.z) * 0.5f);
+            }
+        }
+        for (const SitePlan::Tunnel& tunnel : plan.tunnels)
+        {
+            for (const glm::ivec2& cell : tunnel.cells)
+            {
+                nearest = std::min(nearest, glm::distance(p, m_origin + (glm::vec2(cell) + 0.5f) * FacilityLayout::kCell) - 4.0f);
+            }
+        }
+        for (const SitePlan::Cave& cave : plan.caves)
+        {
+            for (const SitePlan::Cave::Passage& passage : cave.passages)
+            {
+                if (std::max(passage.a.y, passage.b.y) + passage.radius > m_base - 16.0f)
+                {
+                    nearest = std::min(nearest, FromSegment(p, {passage.a.x, passage.a.z}, {passage.b.x, passage.b.z}) - passage.radius - 2.0f);
+                }
+            }
+            for (const glm::vec4& chamber : cave.chambers)
+            {
+                if (chamber.y + chamber.w > m_base - 16.0f)
+                {
+                    nearest = std::min(nearest, glm::distance(p, glm::vec2(chamber.x, chamber.z)) - chamber.w - 2.0f);
+                }
+            }
+        }
+        return nearest;
+    };
+    // Its level: under the ways about the site, and with little of the land round it under water
+    std::vector<float> heights;
+    for (float z = -kRoam; z < m_size + kRoam; z += 8.0f)
+    {
+        for (float x = -kRoam; x < m_size + kRoam; x += 8.0f)
+        {
+            const glm::vec2 p = m_origin + glm::vec2(x, z);
+            if (PastRoam(p.x, p.y) < 0.0f && Wildness(p.x, p.y) > 0.5f)
+            {
+                heights.push_back(Height(p.x, p.y));
+            }
+        }
+    }
+    if (heights.size() < 50)
+    {
+        return;
+    }
+    const size_t low = heights.size() / 14;
+    std::nth_element(heights.begin(), heights.begin() + static_cast<std::ptrdiff_t>(low), heights.end());
+    float level = std::min(heights[low], m_base - 1.2f);
+    const auto under = [&](const glm::vec2& a, const glm::vec2& b)
+    {
+        const int steps = std::max(static_cast<int>(glm::distance(a, b) / 4.0f), 1);
+        for (int k = 0; k <= steps; ++k)
+        {
+            const glm::vec2 p = glm::mix(a, b, static_cast<float>(k) / static_cast<float>(steps));
+            level = PastRoam(p.x, p.y) < 0.0f ? std::min(level, Height(p.x, p.y) - 0.4f) : level;
+        }
+    };
+    for (const auto& [a, b] : m_trails)
+    {
+        under(a, b);
+    }
+    for (const SitePlan::Road& road : m_roads)
+    {
+        for (size_t k = 0; k + 1 < road.line.size(); ++k)
+        {
+            under(road.line[k], road.line[k + 1]);
+        }
+    }
+    if (level < m_base - 5.5f)
+    {
+        return;
+    }
+    constexpr float kShore = 0.27f;
+    const float bank = (m_base - level) / kShore + 5.0f;
+    // The roomiest of a good many places, on ground near its level
+    glm::vec2 heart{0.0f};
+    float best = 0.0f;
+    float room = 0.0f;
+    for (int attempt = 0; attempt < 420; ++attempt)
+    {
+        const glm::vec2 p = m_origin + glm::vec2(random.Range(-30.0f, m_size + 30.0f), random.Range(-30.0f, m_size + 30.0f));
+        if (PastRoam(p.x, p.y) > -12.0f)
+        {
+            continue;
+        }
+        const float here = std::min(clear(p) - bank, 40.0f);
+        const float score = here - 2.5f * std::max(Height(p.x, p.y) - level - 2.0f, 0.0f);
+        if (here > 11.0f && score > best)
+        {
+            best = score;
+            room = here;
+            heart = p;
+        }
+    }
+    if (best <= 0.0f)
+    {
+        return;
+    }
+    // Two or three rounds of water run together
+    std::vector<glm::vec3> rounds{{heart.x, heart.y, room * 0.92f}};
+    const float turn = random.Range(0.0f, 6.2831853f);
+    for (int k = 0; k < 2; ++k)
+    {
+        const float a = turn + static_cast<float>(k) * random.Range(1.7f, 3.6f);
+        const glm::vec2 p = heart + glm::vec2(std::cos(a), std::sin(a)) * (room * random.Range(0.75f, 1.05f));
+        const float space = std::min(clear(p) - bank, room * 0.8f);
+        if (space > 6.0f && PastRoam(p.x, p.y) < 25.0f)
+        {
+            rounds.push_back({p.x, p.y, space * 0.92f});
+        }
+    }
+    const float deepest = std::clamp(room * 0.17f, 3.0f, 6.5f);
+    m_waterLevel = level;
+    m_lake = {heart.x, heart.y, room};
+    ForRows(m_cells, [&](int j)
+    {
+        for (int i = 0; i <= m_cells; ++i)
+        {
+            const glm::vec2 p = m_min + glm::vec2(static_cast<float>(i), static_cast<float>(j)) * kCell;
+            float out = 1.0e9f;
+            for (const glm::vec3& round : rounds)
+            {
+                const float d = glm::distance(p, glm::vec2(round)) - round.z;
+                const float h = std::clamp(0.5f + 0.5f * (out - d) / 9.0f, 0.0f, 1.0f);
+                out = glm::mix(out, d, h) - 9.0f * h * (1.0f - h) * (out < 1.0e8f ? 1.0f : 0.0f);
+            }
+            if (out > 60.0f)
+            {
+                continue;
+            }
+            out += 4.0f * Fbm(p.x, p.y, 26.0f, 3, m_seed + 77u);
+            const float bed = out > 0.0f ? level + out * kShore
+                                         : level - deepest * (1.0f - std::exp(out * 0.36f / deepest)) + 0.3f * Fbm(p.x, p.y, 9.0f, 2, m_seed + 78u) * Smooth(0.0f, 6.0f, -out);
+            float& height = m_heights[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)];
+            // The lower of the two, eased where they meet
+            const float h = std::clamp(0.5f + 0.5f * (height - bed) / 0.7f, 0.0f, 1.0f);
+            height = glm::mix(height, bed, h) - 0.7f * h * (1.0f - h);
+        }
+    });
 }
 
 void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)

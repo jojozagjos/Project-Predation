@@ -12,6 +12,7 @@ struct SuitConditions
     bool breathable = true; // the air outside can be breathed
     bool toxic = false;     // the air outside is poisonous
     bool sheltered = false; // indoors, in the shuttle or the ship
+    bool soaked = false;    // in water under ice
     float cold = 0.0f;      // 0 to 1, how hard the cold pulls
     float heat = 0.0f;      // 0 to 1, how hard the heat pushes
     float radiation = 0.0f;

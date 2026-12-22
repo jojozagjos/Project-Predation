@@ -164,7 +164,7 @@ void PredationGame::ApplyPlayerDamage(uint8_t player, float amount, uint8_t kill
     }
 
     const std::string_view why = cause != nullptr ? cause : "";
-    if (!Suit::IsExposure(cause) && why != "lava" && why != "acid" && why != "fire" && why != "console")
+    if (!Suit::IsExposure(cause) && why != "lava" && why != "acid" && why != "fire" && why != "steam" && why != "console")
     {
         const SuitRatings ratings = SuitRatingsOf(player);
         amount *= ratings.hits;
@@ -177,7 +177,7 @@ void PredationGame::ApplyPlayerDamage(uint8_t player, float amount, uint8_t kill
             amount = health - 1.0f;
         }
     }
-    else if (why == "lava" || why == "acid" || why == "fire")
+    else if (why == "lava" || why == "acid" || why == "fire" || why == "steam")
     {
         amount *= SuitRatingsOf(player).burns;
     }

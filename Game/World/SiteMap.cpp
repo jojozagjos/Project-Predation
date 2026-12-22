@@ -2320,27 +2320,50 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             {
                 // Only as far out as anybody can go, a margin past it
                 MeshData walked;
+                m_iceSheet = water;
+                MeshData sound;
+                if (!groundOnly)
+                {
+                    std::vector<MeshData> cutOut;
+                    const std::vector<ThinIce> thin = ThinIce::Plan(m_plan, m_terrain, seed);
+                    ThinIce::Cut(water, thin, sound, cutOut);
+                    for (size_t k = 0; k < thin.size(); ++k)
+                    {
+                        if (cutOut[k].indices.empty())
+                        {
+                            continue;
+                        }
+                        IcePlace place;
+                        place.ice = thin[k];
+                        place.body = physics.CreateMeshBody(cutOut[k], Transform{});
+                        physics.SetTag(place.body, Surfaces::StepOfSet("ice_cliff", false));
+                        m_bodies.push_back(place.body);
+                        m_ice.push_back(std::move(place));
+                    }
+                    PRED_LOG_INFO(Gameplay, "Site ice: thin in {} places", m_ice.size());
+                }
+                const MeshData& sheet = groundOnly ? water : sound;
                 const glm::vec2 middle = glm::vec2(m_plan.origin.x, m_plan.origin.z) + glm::vec2(m_plan.size * 0.5f);
                 const float reach = m_terrain.Extent() * 0.5f + 100.0f;
                 const auto within = [&](uint32_t index)
                 {
-                    const glm::vec3& at = water.vertices[index].position;
+                    const glm::vec3& at = sheet.vertices[index].position;
                     return std::abs(at.x - middle.x) < reach && std::abs(at.z - middle.y) < reach;
                 };
-                std::vector<uint32_t> remap(water.vertices.size(), UINT32_MAX);
-                for (size_t t = 0; t + 2 < water.indices.size(); t += 3)
+                std::vector<uint32_t> remap(sheet.vertices.size(), UINT32_MAX);
+                for (size_t t = 0; t + 2 < sheet.indices.size(); t += 3)
                 {
-                    if (!within(water.indices[t]) || !within(water.indices[t + 1]) || !within(water.indices[t + 2]))
+                    if (!within(sheet.indices[t]) || !within(sheet.indices[t + 1]) || !within(sheet.indices[t + 2]))
                     {
                         continue;
                     }
                     for (size_t k = 0; k < 3; ++k)
                     {
-                        const uint32_t index = water.indices[t + k];
+                        const uint32_t index = sheet.indices[t + k];
                         if (remap[index] == UINT32_MAX)
                         {
                             remap[index] = static_cast<uint32_t>(walked.vertices.size());
-                            walked.vertices.push_back(water.vertices[index]);
+                            walked.vertices.push_back(sheet.vertices[index]);
                         }
                         walked.indices.push_back(remap[index]);
                     }
@@ -3396,9 +3419,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         PRED_LOG_INFO(Gameplay, "Site vents: {}{}", m_vents.size(), m_vents.empty() ? std::string() : fmt::format(", the first at {:.0f} {:.0f} {:.0f}", m_vents[0].at.x, m_vents[0].at.y, m_vents[0].at.z));
         builder.SetShadows(false);
+        Material mound = rockMaterial;
+        mound.weathering = 0.0f; // no snow lies on it
         for (const Vents::Vent& vent : m_vents)
         {
-            builder.AddMesh("site_vent", Transform{}, Vents::Mound(vent, m_look.biome, seed), rockMaterial, false);
+            builder.AddMesh("site_vent", Transform{}, Vents::Mound(vent, m_look.biome, seed), mound, false);
         }
         mark("glass");
         builder.SetShadows(false);
@@ -4481,6 +4506,9 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
     m_lockouts.clear();
     m_airlocks.clear();
     m_seaPosts.clear();
+    m_ice.clear();
+    m_iceSheet = MeshData{};
+    m_iceHoles = MeshHandle{};
     m_mirrors.clear();
     m_tubeInsides.clear();
     m_sheds.clear();
@@ -5194,7 +5222,129 @@ float SiteMap::WaterAt(const glm::vec3& at, float& surface, bool* standing) cons
         return -1.0f;
     }
     surface = m_terrain.WaterSurface(at.x, at.z);
-    return m_terrain.WaterDepth(at.x, at.z);
+    const float depth = m_terrain.WaterDepth(at.x, at.z);
+    // Frozen over it is ground, but in a hole through it and under it
+    if (m_look.liquid == Look::Liquid::Ice && depth > 0.0f)
+    {
+        const bool under = at.y < surface - ThinIce::kThick * 0.5f && at.y > surface - depth - 0.6f;
+        const glm::vec2 p{at.x, at.z};
+        if (!under && std::none_of(m_ice.begin(), m_ice.end(), [&](const IcePlace& place) { return place.ice.Open() && place.ice.Inside(p, -0.1f); }))
+        {
+            return -1.0f;
+        }
+    }
+    return depth;
+}
+
+void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settled)
+{
+    if (index < 0 || index >= static_cast<int>(m_ice.size()) || !m_ice[static_cast<size_t>(index)].body.IsValid())
+    {
+        return;
+    }
+    IcePlace& place = m_ice[static_cast<size_t>(index)];
+    place.ice.strain = 1.0f;
+    place.shown = 1.0f;
+    place.since = settled ? 60.0f : 0.0f;
+    std::erase(m_bodies, place.body);
+    physics.DestroyBody(place.body);
+    place.body = BodyHandle{};
+    // The sheet drawn with its holes, and the water in them
+    std::vector<ThinIce> open;
+    for (const IcePlace& each : m_ice)
+    {
+        if (each.ice.Open())
+        {
+            open.push_back(each.ice);
+        }
+    }
+    MeshData left;
+    std::vector<MeshData> pieces;
+    ThinIce::Cut(m_iceSheet, open, left, pieces);
+    MeshData holes;
+    for (const MeshData& piece : pieces)
+    {
+        const auto first = static_cast<uint32_t>(holes.vertices.size());
+        holes.vertices.insert(holes.vertices.end(), piece.vertices.begin(), piece.vertices.end());
+        for (const uint32_t i : piece.indices)
+        {
+            holes.indices.push_back(first + i);
+        }
+    }
+    const auto swap = [this](MeshHandle& mesh, const MeshData& data)
+    {
+        const MeshHandle made = m_meshLibrary->Replace(mesh, data);
+        std::replace(m_meshHandles.begin(), m_meshHandles.end(), mesh, made);
+        mesh = made;
+    };
+    swap(m_waterMesh, left);
+    if (m_iceHoles.IsValid())
+    {
+        swap(m_iceHoles, holes);
+    }
+    else
+    {
+        m_iceHoles = m_meshLibrary->Upload(holes, m_tag + "_ice_holes");
+        m_meshHandles.push_back(m_iceHoles);
+    }
+    Material broken = Material::Diffuse(glm::vec3(1.0f), 0.14f);
+    broken.weathering = 0.0f; // No snow lying on it
+    int pieceCount = 0;
+    const auto stand = [&](const MeshData& data, const Transform& at)
+    {
+        const MeshHandle mesh = m_meshLibrary->Upload(data, m_tag + "_broken_ice_" + std::to_string(index) + "_" + std::to_string(++pieceCount));
+        m_meshHandles.push_back(mesh);
+        const Entity entity = scene.CreateMeshEntity("site_broken_ice", at, mesh, broken);
+        m_entities.push_back(entity);
+        return entity;
+    };
+    const float level = m_terrain.WaterLevel();
+    stand(place.ice.Rim(level), Transform{});
+    for (ThinIce::Slab& slab : place.ice.Slabs(level))
+    {
+        if (settled && slab.sinks)
+        {
+            continue;
+        }
+        Transform at;
+        at.position = slab.at;
+        place.slabs.push_back(stand(slab.mesh, at));
+        slab.mesh = MeshData{};
+        place.afloat.push_back(std::move(slab));
+    }
+    UpdateIce(scene, 0.0f);
+}
+
+void SiteMap::UpdateIce(Scene& scene, float dt)
+{
+    for (IcePlace& place : m_ice)
+    {
+        if (place.slabs.empty())
+        {
+            continue;
+        }
+        place.since += dt;
+        const float t = place.since;
+        for (size_t k = 0; k < place.slabs.size(); ++k)
+        {
+            Transform* at = scene.GetTransform(place.slabs[k]);
+            if (at == nullptr)
+            {
+                continue;
+            }
+            const ThinIce::Slab& slab = place.afloat[k];
+            const float own = static_cast<float>(k) * 1.7f;
+            // Dropped, thrown about and settling, then only the water's own slow lift
+            const float loose = std::exp(-t * 0.7f);
+            const float swing = std::sin(t * 3.1f + own) * loose * 0.5f + std::sin(t * 0.9f + own) * 0.012f;
+            const float bob = -0.35f * loose * std::abs(std::cos(t * 2.6f + own * 0.3f)) * std::min(t * 5.0f, 1.0f) + 0.012f * std::sin(t * 1.1f + own);
+            const float over = slab.sinks ? 1.0f + t * 0.8f : 1.0f;
+            const float settledLean = glm::smoothstep(0.0f, 0.5f, t);
+            at->position = slab.at + glm::vec3(0.0f, bob - (slab.sinks ? 0.32f * t * std::min(t, 3.0f) : 0.0f), 0.0f);
+            at->rotation = glm::angleAxis((slab.lean.x * over + swing) * settledLean, glm::vec3(1.0f, 0.0f, 0.0f)) *
+                           glm::angleAxis((slab.lean.y * over - swing * 0.7f) * settledLean, glm::vec3(0.0f, 0.0f, 1.0f));
+        }
+    }
 }
 
 float SiteMap::Flood(float x, float z, float& surface, const float* y) const

@@ -677,6 +677,12 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         WriteVelocity(writer, message.direction);
         break;
 
+    case WorldEventKind::IceCracked:
+        writer.WriteBits(message.index, 6);
+        writer.WriteBool(message.quiet);
+        writer.WriteQuantised(message.amount, 0.0f, 1.0f, 6);
+        break;
+
     case WorldEventKind::DroneHit:
         writer.WriteBits(message.player, 3);
         WriteVelocity(writer, message.direction);
@@ -951,6 +957,12 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.quiet = reader.ReadBool();
         out.position = ReadPosition(reader);
         out.direction = ReadVelocity(reader);
+        break;
+
+    case WorldEventKind::IceCracked:
+        out.index = static_cast<uint16_t>(reader.ReadBits(6));
+        out.quiet = reader.ReadBool();
+        out.amount = reader.ReadQuantised(0.0f, 1.0f, 6);
         break;
 
     case WorldEventKind::DroneHit:

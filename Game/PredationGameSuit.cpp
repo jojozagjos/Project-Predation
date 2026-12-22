@@ -261,12 +261,25 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
     const bool underWater = m_facility.WaterAt(chest, surface) > 0.0f && chest.y < surface;
     const bool indoors = m_facility.Indoors(chest) || m_facility.Sealed(chest) || m_facility.Shuttle().Aboard(at);
     // A half-fallen building has no air of its own
-    out.sheltered = indoors && !underWater && !m_facility.InRuin(at) && !m_facility.InShed(chest) && !ByBrokenWindow(chest);
+    // In the water under the ice, to the neck or not
+    float level = 0.0f;
+    const glm::vec3 shin = at + glm::vec3(0.0f, 0.15f, 0.0f);
+    out.soaked = look.liquid == SiteMap::Look::Liquid::Ice && m_facility.WaterAt(shin, level) > 0.0f && shin.y < level;
+    out.sheltered = indoors && !underWater && !out.soaked && !m_facility.InRuin(at) && !m_facility.InShed(chest) && !ByBrokenWindow(chest);
     out.breathable = look.air == "breathable" && !underWater;
     out.toxic = look.air == "toxic" && !underWater;
     if (!indoors)
     {
         weathered(look);
+    }
+    if (!indoors && !underWater)
+    {
+        out.cold *= 1.0f - VentWarmth(at);
+    }
+    if (out.soaked)
+    {
+        out.cold = 1.0f;
+        out.heat = 0.0f;
     }
     if (look.liquid == SiteMap::Look::Liquid::Lava && m_facility.Terrain().HasWater())
     {

@@ -51,6 +51,8 @@ constexpr float kRefill = 0.05f;
 // How fast the warmth goes where the conditions push it
 constexpr float kWarmthRate = 1.0f / 140.0f;
 constexpr float kBareChill = 10.0f;
+// Water under ice, against air as cold
+constexpr float kSoakedChill = 4.0f;
 // The dose: a full storm gives the lot in about two minutes outside, a tenth of that sheltered
 constexpr float kDoseRate = 1.0f / 120.0f;
 constexpr float kDoseFade = 1.0f / 400.0f;
@@ -125,7 +127,7 @@ SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const S
     const float pushed = out.sheltered ? 0.0f : std::clamp(out.heat - out.cold, -1.0f, 1.0f);
     const bool away = std::abs(pushed) > std::abs(suit.warmth);
     const float rate = kWarmthRate * (out.sheltered ? 6.0f : away ? !ratings.worn ? kBareChill : pushed < 0.0f ? ratings.cold : ratings.heat : 2.0f);
-    suit.warmth = Towards(suit.warmth, pushed, rate, seconds);
+    suit.warmth = Towards(suit.warmth, pushed, rate * (out.soaked ? kSoakedChill : 1.0f), seconds);
     if (std::abs(suit.warmth) > 0.8f)
     {
         worst((std::abs(suit.warmth) - 0.8f) * 25.0f, suit.warmth < 0.0f ? "cold" : "heat");

@@ -279,6 +279,27 @@ TEST_CASE("A window broken is told whole: which, where, and whether it was only 
     CHECK(glm::distance(back.direction, event.direction) < 0.3f);
 }
 
+TEST_CASE("How far the ice has cracked is told whole", "[net][ice]")
+{
+    WorldEventMessage event;
+    event.kind = WorldEventKind::IceCracked;
+    event.index = 13;
+    event.amount = 1.0f;
+    BitWriter writer;
+    WriteMessageHeader(writer, MessageType::WorldEvent);
+    WriteWorldEvent(writer, event);
+    const std::vector<uint8_t>& bytes = writer.Finish();
+    BitReader reader(bytes.data(), bytes.size());
+    MessageType type = MessageType::Count;
+    REQUIRE(ReadMessageHeader(reader, type));
+    WorldEventMessage back;
+    REQUIRE(ReadWorldEvent(reader, back));
+    CHECK(back.kind == WorldEventKind::IceCracked);
+    CHECK(back.index == 13);
+    CHECK_FALSE(back.quiet);
+    CHECK(back.amount == 1.0f);
+}
+
 TEST_CASE("Every item but the mission's drive is on both equipment benches", "[items][world]")
 {
     PhysicsWorld physics;

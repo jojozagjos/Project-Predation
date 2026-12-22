@@ -16,6 +16,7 @@
 #include "Game/World/SiteFauna.h"
 #include "Game/World/SiteTerrain.h"
 #include "Game/World/Surfaces.h"
+#include "Game/World/Vents.h"
 #include "Game/World/Weather.h"
 
 #include <catch2/catch_approx.hpp>
@@ -1867,6 +1868,122 @@ TEST_CASE("A building on the sea's floor that has lost its air: the sea up throu
     CHECK(site.WaterAt(glm::vec3(pool.x + 1.6f, building.origin.y - 1.2f, pool.z), surface, &standing) > 0.0f);
     CHECK_FALSE(standing);
     CHECK(surface == Catch::Approx(site.Terrain().WaterLevel()));
+}
+
+TEST_CASE("Geysers boil, blow and are still again, by the clock alone", "[site][vents]")
+{
+    Vents::Vent geyser{{10.0f, 0.0f, 10.0f}, 1.0f, 60.0f, 20.0f};
+    CHECK(Vents::Blowing(geyser, 20.5).boil > 0.0f);
+    CHECK(Vents::Blowing(geyser, 20.5).jet == 0.0f);
+    CHECK(Vents::Blowing(geyser, 27.0).jet > 0.6f);
+    CHECK(Vents::Blowing(geyser, 87.0).jet == Catch::Approx(Vents::Blowing(geyser, 27.0).jet).margin(0.001));
+    CHECK(Vents::Blowing(geyser, 87.0).round == Vents::Blowing(geyser, 27.0).round + 1);
+    CHECK(Vents::Blowing(geyser, 40.0).jet == 0.0f);
+    CHECK(Vents::Blowing(geyser, 40.0).boil == 0.0f);
+    geyser.every = 0.0f;
+    CHECK(Vents::Blowing(geyser, 27.0).jet == 0.0f);
+
+    std::vector<Sprite> sprites;
+    geyser.every = 60.0f;
+    Vents::Jets({geyser}, 27.0, glm::vec3(0.0f), Environment{}, glm::vec3(0.0f, 2.0f, 0.0f), sprites);
+    CHECK(sprites.size() > 60);
+    for (const Sprite& sprite : sprites)
+    {
+        CHECK(std::isfinite(sprite.at.y));
+        CHECK(sprite.at.y < Vents::JetHeight(geyser) + 7.0f);
+    }
+    sprites.clear();
+    Vents::Jets({geyser}, 55.0, glm::vec3(0.0f), Environment{}, glm::vec3(0.0f, 2.0f, 0.0f), sprites);
+    CHECK(sprites.empty());
+}
+
+TEST_CASE("A frozen lake is ground, thin in places, and water only where the ice has gone", "[site][ice]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 2;
+    REQUIRE(physics.Init(settings));
+    int thin = 0;
+    for (const uint16_t seed : {uint16_t{3}, uint16_t{6}, uint16_t{10}})
+    {
+        INFO("seed " << seed);
+        Scene scene;
+        MeshLibrary meshes;
+        meshes.SetHeadless(true);
+        SiteMap site;
+        SiteMap::Look look;
+        look.biome = "frozen";
+        look.liquid = SiteMap::Look::Liquid::Ice;
+        look.water = SiteTerrain::Water::Lakes;
+        look.temperature = -20.0f;
+        site.SetLook(look);
+        site.Build(seed, scene, meshes, physics, nullptr);
+        const float level = site.Terrain().WaterLevel();
+        const auto floor = [&](const glm::vec2& p)
+        {
+            const RayHit hit = physics.RayCastStatic({p.x, level + 1.0f, p.y}, {0.0f, -1.0f, 0.0f}, 1.3f);
+            return hit && std::abs(hit.position.y - level) < 0.05f;
+        };
+        for (int k = 0; k < static_cast<int>(site.Ice().size()); ++k)
+        {
+            ++thin;
+            const ThinIce ice = site.Ice()[static_cast<size_t>(k)].ice;
+            INFO("place " << k << " at " << ice.at.x << " " << ice.at.y);
+            CHECK(ice.Inside(ice.at));
+            CHECK_FALSE(site.Plan().InBuilding(ice.at, ice.reach));
+            const glm::vec3 on{ice.at.x, level, ice.at.y};
+            float surface = 0.0f;
+            // Whole, it carries, right up to where it meets the sound ice and past it
+            CHECK(site.WaterAt(on, surface) <= 0.0f);
+            for (const glm::vec2& corner : ice.edge)
+            {
+                for (const float out : {0.0f, 0.5f, 0.96f, 1.04f, 1.2f})
+                {
+                    CHECK(floor(ice.at + (corner - ice.at) * out));
+                }
+            }
+            site.OpenIce(scene, physics, k, false);
+            CHECK_FALSE(floor(ice.at));
+            CHECK(site.WaterAt(on, surface) > 1.5f);
+            CHECK(surface == level);
+            for (const glm::vec2& corner : ice.edge)
+            {
+                CHECK_FALSE(floor(ice.at + (corner - ice.at) * 0.94f));
+                CHECK(floor(ice.at + (corner - ice.at) * 1.06f));
+                const glm::vec2 bank = ice.at + (corner - ice.at) * 1.1f;
+                CHECK(site.WaterAt({bank.x, level, bank.y}, surface) <= 0.0f);
+                // But under the sheet it is all water
+                CHECK(site.WaterAt({bank.x, level - 0.8f, bank.y}, surface) > 0.0f);
+            }
+            for (int step = 0; step < 30; ++step)
+            {
+                site.UpdateIce(scene, 0.1f);
+            }
+        }
+        site.Clear(scene, physics, nullptr);
+    }
+    CHECK(thin > 0);
+}
+
+TEST_CASE("Thin ice gives way under somebody standing there, holds for one who crawls, and never heals", "[ice]")
+{
+    ThinIce ice;
+    const auto lasts = [&](float load)
+    {
+        ice.strain = 0.0f;
+        float t = 0.0f;
+        while (!ice.Bear(load, 0.05f) && t < 100.0f)
+        {
+            t += 0.05f;
+        }
+        return t;
+    };
+    CHECK(lasts(1.0f) > 3.0f);
+    CHECK(lasts(1.0f) < 7.0f);
+    CHECK(lasts(0.2f) > 15.0f);
+    ice.strain = 0.4f;
+    CHECK_FALSE(ice.Bear(0.0f, 10.0f));
+    CHECK(ice.strain == 0.4f);
 }
 
 TEST_CASE("Water standing in a flooded building never lies in one plane with a step's top", "[site][flood]")

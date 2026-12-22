@@ -918,7 +918,8 @@ void PredationGame::UpdateWater()
     // A site's water when it is water, its surface where the site has it
     const auto siteWater = [this]
     {
-        return m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water && (m_facility.Terrain().HasWater() || m_facility.Terrain().HasStreams());
+        const SiteMap::Look::Liquid liquid = m_facility.GetLook().liquid;
+        return (liquid == SiteMap::Look::Liquid::Water || (liquid == SiteMap::Look::Liquid::Ice && m_facility.IceOpen())) && (m_facility.Terrain().HasWater() || m_facility.Terrain().HasStreams());
     };
     const bool swimmable = m_facility.Built() && m_map == MapChoice::Facility && (siteWater() || m_facility.Flooded());
     if (swimmable != m_swimWaterSet)
@@ -959,6 +960,12 @@ void PredationGame::UpdateWater()
     if (swimmable)
     {
         m_swimWater.level = m_facility.Terrain().WaterLevel();
+        if (m_facility.GetLook().liquid == SiteMap::Look::Liquid::Ice)
+        {
+            m_seaWaves = Waves{};
+            m_waveClock = 0.0f;
+            return;
+        }
         // The waves its wind raises
         const SiteMap::Look& look = m_facility.GetLook();
         const Weather::Kind kind = Weather::KindOf(look.weather);

@@ -118,6 +118,13 @@ std::vector<glm::vec3> PredationGame::NavTriangles() const
     const bool site = NavOfSite();
     const SitePlan& plan = m_facility.Plan();
     constexpr float kSlack = 60.0f;
+    // Nothing walks on the bed of a frozen lake
+    const bool frozen = site && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Ice && (m_facility.Terrain().HasWater() || m_facility.Terrain().HasStreams());
+    const auto underIce = [&](const glm::vec3& at)
+    {
+        float surface = 0.0f;
+        return m_facility.WaterAt(at, surface) > 0.3f && at.y < surface - 0.3f;
+    };
     std::vector<glm::vec3> kept;
     kept.reserve(all.size());
     for (size_t i = 0; i + 2 < all.size(); i += 3)
@@ -131,7 +138,8 @@ std::vector<glm::vec3> PredationGame::NavTriangles() const
         };
         // Nor, anywhere, a triangle hundreds of metres across
         const float longest = std::max({glm::distance(all[i], all[i + 1]), glm::distance(all[i + 1], all[i + 2]), glm::distance(all[i + 2], all[i])});
-        if (longest < 300.0f && m_facility.Contains(middle) == site && (!site || (m_facility.InReach(middle) && near(all[i]) && near(all[i + 1]) && near(all[i + 2]))))
+        if (longest < 300.0f && m_facility.Contains(middle) == site && (!site || (m_facility.InReach(middle) && near(all[i]) && near(all[i + 1]) && near(all[i + 2]))) &&
+            !(frozen && underIce(middle)))
         {
             kept.insert(kept.end(), {all[i], all[i + 1], all[i + 2]});
         }
@@ -1867,6 +1875,8 @@ void PredationGame::UpdateCreatureVisuals(float dt)
     {
         UpdateGiant(dt);
         UpdateWindows(dt);
+        UpdateIce(dt);
+        UpdateGeysers(dt);
         // Shaking dies away, whatever set it off
         m_tremor = std::max(m_tremor - dt * 2.2f, 0.0f);
     }

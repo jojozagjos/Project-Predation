@@ -366,6 +366,16 @@ void PredationGame::UpdateGiant(float dt)
         // Felt within one and a half times its size
         m_tremor = std::max(m_tremor, std::clamp(1.0f - away / (m_giant->Size() * 1.5f), 0.0f, 1.0f));
         MakeNoise(NoiseKind::Impact, foot, 60.0f, -1);
+        // Nothing that size is held up by thin ice
+        std::vector<SiteMap::IcePlace>& ice = m_facility.Ice();
+        for (size_t k = 0; IsAuthority() && k < ice.size(); ++k)
+        {
+            if (!ice[k].ice.Open() && glm::distance(ice[k].ice.at, glm::vec2(foot.x, foot.z)) < ice[k].ice.reach + 1.0f)
+            {
+                ice[k].ice.strain = 1.0f;
+                ShareIce(static_cast<int>(k), -1, false);
+            }
+        }
     }
     // Its blow coming down
     for (const glm::vec3& slam : m_giant->TakeSlams())

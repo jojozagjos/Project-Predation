@@ -55,6 +55,8 @@ public:
 
     // Its water: whether it has a sea or a lake, the level of that (world y)
     bool HasWater() const { return m_water != Water::None; }
+    // The lake's middle and about how far it reaches, nothing where there is no room for one
+    glm::vec3 Lake() const { return m_lake; }
     float WaterLevel() const { return m_waterLevel; }
     float WaterDepth(float x, float z) const;
     // A stream or a river across the site's land, if it has one
@@ -196,6 +198,8 @@ private:
     // What the ways out of the site that are not canyons do to the land along them (Arm::kind)
     float Passages(float x, float z, float* openness = nullptr) const;
     void PlanStream(const SitePlan& plan, uint64_t seed);
+    // A lake on the site's own ground, in the roomiest place clear of what is built there and the ways between
+    void PlanLake(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, uint64_t seed);
 
     struct Crater
     {
@@ -234,6 +238,7 @@ private:
     float m_macroHere = 0.0f; // Macro at the site's middle
     Water m_water = Water::None;
     float m_waterLevel = -1.0e9f;
+    glm::vec3 m_lake{0.0f};
     glm::vec2 m_coastWay{1.0f, 0.0f}; // which way the sea is, at a coast
     std::array<glm::vec2, 3> m_edgeWaves{}; // how Edge goes round the site
     std::vector<Arm> m_arms;

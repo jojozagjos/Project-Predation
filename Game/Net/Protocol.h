@@ -117,6 +117,8 @@ enum class WorldEventKind : uint8_t
     Suits,
     // A window (`index`) broken at `position`, its glass gone the way of `direction`
     WindowBroken,
+    // Thin ice (`index`) cracked so far (`amount`, 1 once it has gone)
+    IceCracked,
     Count
 };
 

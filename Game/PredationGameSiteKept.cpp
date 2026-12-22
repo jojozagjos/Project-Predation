@@ -64,6 +64,12 @@ void PredationGame::KeepSite()
         }
     }
     kept["windows"] = std::move(windows);
+    nlohmann::json ice = nlohmann::json::array();
+    for (const SiteMap::IcePlace& thin : m_facility.Ice())
+    {
+        ice.push_back(thin.ice.strain);
+    }
+    kept["ice"] = std::move(ice);
     if (!m_siteKey.empty())
     {
         nlohmann::json& area = m_campaign.regionChanges[m_siteKey];
@@ -84,7 +90,21 @@ void PredationGame::RestoreWindows()
         return;
     }
     const nlohmann::json kept = KeptOfSite();
-    if (!kept.is_object() || !kept.contains("windows") || !kept["windows"].is_array())
+    if (!kept.is_object())
+    {
+        return;
+    }
+    if (const auto ice = kept.find("ice"); ice != kept.end() && ice->is_array())
+    {
+        std::vector<SiteMap::IcePlace>& places = m_facility.Ice();
+        for (size_t k = 0; k < places.size() && k < ice->size(); ++k)
+        {
+            const float strain = (*ice)[k].is_number() ? (*ice)[k].get<float>() : 0.0f;
+            places[k].ice.strain = std::clamp(strain, 0.0f, 1.0f);
+            ShowIce(static_cast<int>(k), places[k].ice.strain, true);
+        }
+    }
+    if (!kept.contains("windows") || !kept["windows"].is_array())
     {
         return;
     }

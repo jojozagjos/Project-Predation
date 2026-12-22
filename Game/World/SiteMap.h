@@ -13,6 +13,7 @@
 #include "Game/World/SiteFauna.h"
 #include "Game/World/SitePlan.h"
 #include "Game/World/SiteTerrain.h"
+#include "Game/World/ThinIce.h"
 #include "Game/World/WorldObjects.h"
 #include "Game/World/Wildlife.h"
 
@@ -73,6 +74,16 @@ public:
         // How warm it is there, degrees
         float temperature = 15.0f;
         std::string air = "breathable";
+    };
+    // A place where its ice is thin
+    struct IcePlace
+    {
+        ThinIce ice;
+        float shown = 0.0f; // its cracks as they are seen
+        BodyHandle body;
+        std::vector<Entity> slabs;
+        std::vector<ThinIce::Slab> afloat;
+        float since = 0.0f; // seconds since it went
     };
     void SetLook(const Look& look) { m_look = look; }
     // How much of its weather is coming down just now (Look::weatherAmount)
@@ -215,6 +226,9 @@ private:
     MeshHandle m_windsockMesh;
     float m_windsockTurn = 0.0f;
     MeshHandle m_waterMesh;
+    std::vector<IcePlace> m_ice;
+    MeshData m_iceSheet;
+    MeshHandle m_iceHoles;
     MeshHandle m_indoorWater;
     // Each building's flood, as SiteMap made it (FacilityLayout::flooded, floodDepth)
     std::vector<std::pair<int, float>> m_floods;
@@ -264,6 +278,15 @@ public:
     bool UnderDeck(const glm::vec3& at, float margin = 0.0f) const;
     // What stands up through the sea
     const std::vector<glm::vec3>& SeaPosts() const { return m_seaPosts; }
+    // Where the ice on it is thin
+    std::vector<IcePlace>& Ice() { return m_ice; }
+    const std::vector<IcePlace>& Ice() const { return m_ice; }
+    bool IceOpen() const { return m_iceHoles.IsValid(); }
+    // The water in the holes through it
+    MeshHandle IceHoles() const { return m_built ? m_iceHoles : MeshHandle{}; }
+    // One given way, its slabs still moving unless `settled`
+    void OpenIce(Scene& scene, PhysicsWorld& physics, int place, bool settled);
+    void UpdateIce(Scene& scene, float dt);
     // Every mirror in its buildings (FacilityMap::Mirrors)
     const std::vector<std::pair<glm::vec3, glm::vec3>>& Mirrors() const { return m_mirrors; }
     void SetLockoutLevel(size_t index, float level)

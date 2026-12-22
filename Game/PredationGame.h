@@ -2541,6 +2541,19 @@ private:
     void UpdateWindows(float dt);
     void AddWindowLinks(std::vector<NavMesh::Link>& links) const;
     float m_windowsNavIn = 0.0f;
+    // Thin ice (PredationGameIce.cpp)
+    void UpdateIce(float dt);
+    // The host: as far gone as it is now, for everybody
+    void ShareIce(int place, int player, bool quiet);
+    void ShowIce(int place, float strain, bool quiet);
+    void SendIceTo(int player);
+    std::vector<glm::vec4> IceNear() const;
+    std::map<int, bool> m_iceFeet;
+    // Geysers (PredationGameGeysers.cpp)
+    void UpdateGeysers(float dt);
+    float VentWarmth(const glm::vec3& at) const;
+    std::vector<int> m_geyserRounds;
+    float m_geyserTick = 0.0f;
     // Cinematics
     std::map<std::string, Cinematic> m_cinematics;
     CinematicPlayer m_cine;

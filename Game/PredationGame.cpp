@@ -971,6 +971,7 @@ void PredationGame::ChangeFacility(uint16_t seed)
     if (m_sessionMode == SessionMode::Host)
     {
         SendWindowsTo(-1);
+        SendIceTo(-1);
     }
     ResetMission();
     ClearBulletHoles();
@@ -3857,6 +3858,17 @@ void PredationGame::OnUpdate(double dt, double alpha)
                                                              : std::max(m_swimWater.SurfaceAt(m_renderEye) - m_renderEye.y, 0.0f);
         const float reach = SiteLightReach();
         const float down = openSea ? std::exp(-below / (reach * 1.3f)) : 1.0f;
+        // Under a frozen lake, what the ice lets down, and more of it by a hole through it
+        float iced = 1.0f;
+        if (!flood && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Ice)
+        {
+            float nearest = 1.0e9f;
+            for (const SiteMap::IcePlace& place : m_facility.Ice())
+            {
+                nearest = place.ice.Open() ? std::min(nearest, glm::distance(place.ice.at, glm::vec2(m_renderEye.x, m_renderEye.z)) - place.ice.reach) : nearest;
+            }
+            iced = glm::mix(0.5f, 0.14f, glm::smoothstep(-1.0f, 12.0f, nearest));
+        }
         const glm::vec3 lit = flood ? environment.ambientSky * 0.6f + glm::vec3(0.02f)
                                     : (environment.ambientSky + environment.sunColor * environment.sunIntensity * std::max(environment.sunDirection.y * -1.0f, 0.1f) * 0.4f) * down;
         // Its own deep colour and some of the sky's, as it looks from above
@@ -3873,6 +3885,13 @@ void PredationGame::OnUpdate(double dt, double alpha)
         environment.sunIntensity *= glm::mix(1.0f, openSea ? 0.6f : 0.3f * std::exp(-below / std::max(clarity * 2.0f, 0.5f)), sea);
         environment.ambientSky = flood ? environment.ambientSky : glm::mix(environment.ambientSky, (environment.ambientSky * 0.6f + murk * 0.8f) * (openSea ? down : 1.0f), sea);
         environment.ambientGround *= openSea ? glm::mix(1.0f, down, sea) : 1.0f;
+        if (iced < 1.0f)
+        {
+            environment.fogColor = glm::mix(environment.fogColor, murk * glm::vec3(0.7f, 0.9f, 1.0f) * iced, sea);
+            environment.sunIntensity *= glm::mix(1.0f, iced * 0.6f, sea);
+            environment.ambientSky *= glm::mix(1.0f, iced, sea);
+            environment.ambientGround *= glm::mix(1.0f, iced, sea);
+        }
         // A storm's lightning seen from down there
         environment.lightning *= glm::mix(1.0f, openSea ? down * 0.5f : 0.2f, sea);
     }
@@ -4702,7 +4721,7 @@ void PredationGame::OnRender()
             WaterRenderer::Look waterLook;
             SiteWaterLook(waterLook.tint, waterLook.clarity);
             waterLook.below = m_viewUnder > 0.5f;
-            waterLook.ripples = RipplesNear(viewPosition);
+            waterLook.ripples = look.liquid == SiteMap::Look::Liquid::Ice ? IceNear() : RipplesNear(viewPosition);
             waterLook.rain = Weather::KindOf(look.weather) == Weather::Kind::Rain ? std::clamp(look.weatherAmount, 0.0f, 1.0f) : 0.0f;
             // Or lava, acid or ice in its place
             switch (look.liquid)
@@ -4725,6 +4744,13 @@ void PredationGame::OnRender()
             waterLook.skyBrightness = cv_skyBrightness.Get();
             waterLook.linear = app.GetPostProcess().Active();
             m_water.Draw(Renderer::kViewTranslucent, Depth::Test(), *water, m_scene.GetEnvironment(), viewPosition, waterLook);
+            if (const Mesh* holes = m_facility.IceHoles().IsValid() ? app.GetMeshes().Get(m_facility.IceHoles()) : nullptr)
+            {
+                waterLook.kind = 0;
+                waterLook.ripples = RipplesNear(viewPosition);
+                waterLook.wind *= 0.4f;
+                m_water.Draw(Renderer::kViewTranslucent, Depth::Test(), *holes, m_scene.GetEnvironment(), viewPosition, waterLook);
+            }
         }
     }
     // The water standing in its flooded buildings
@@ -4776,6 +4802,8 @@ void PredationGame::OnRender()
         Vents::Plumes(m_facility.GetVents(), m_facility.GetLook().biome, std::fmod(m_campaign.clock, 86400.0),
                       glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y),
                       m_scene.GetEnvironment(), viewPosition, m_airSprites);
+        Vents::Jets(m_facility.GetVents(), m_campaign.clock, glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y),
+                    m_scene.GetEnvironment(), viewPosition, m_airSprites);
     }
     // An outpost's
     if (m_outpostGround.Built())

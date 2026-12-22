@@ -24,6 +24,8 @@ set(PRED_GAME_SOURCES
     PredationGameSurvey.cpp
     PredationGameRack.cpp
     PredationGameWindows.cpp
+    PredationGameIce.cpp
+    PredationGameGeysers.cpp
     PredationGameImpacts.cpp
     PredationGameSiteKept.cpp
     PredationGamePlant.cpp
@@ -219,6 +221,7 @@ set(PRED_GAME_SOURCES
     World/ShipLayout.cpp
     World/BriefingPicture.cpp
     World/CaveWorks.cpp
+    World/ThinIce.cpp
     World/SiteRoad.cpp
     World/ShipMap.cpp
     World/WayIn.h

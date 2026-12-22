@@ -85,6 +85,8 @@ field.
 | `door_bash`, `door_slam` | A creature throwing itself at a locked door, and the door giving way |
 | `glass_break` | A window broken by a round or by something coming through it |
 | `glass_hit` | A round on reinforced glass, which holds |
+| `ice_crack`, `ice_break` | Thin ice cracking under a load, and giving way |
+| `geyser` | A geyser: 4 s coming to the boil, 9 s blowing |
 | `locker` | Somebody gets into or out of a locker |
 | `pickup`, `drop` | An item taken, or put down |
 | `crate_open`, `ammo_take`, `crate_close` | An ammunition crate opened and drawn from, and its lid falling shut |

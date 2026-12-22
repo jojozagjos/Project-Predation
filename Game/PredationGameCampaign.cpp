@@ -812,6 +812,7 @@ void PredationGame::RegisterCampaignCommands()
                 }
             };
             count(static_cast<int>(plan.caves.size()), "cave", "caves", "site_cave");
+            count(static_cast<int>(m_facility.Ice().size()), "place with thin ice", "places with thin ice", "site_ice");
             {
                 int joined = 0;
                 for (const SitePlan::Cave& cave : plan.caves)

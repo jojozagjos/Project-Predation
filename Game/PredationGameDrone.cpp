@@ -670,6 +670,51 @@ void PredationGame::RegisterDroneCommands()
                                 m_lookYaw = std::atan2(way.x, -way.z);
                                 m_lookPitch = std::asin(way.y);
                             });
+    console.RegisterCommand("site_ice", "Stand on the sound ice beside one of the site's thin places, facing it: site_ice [n]; site_ice [n] <0 to 1>: cracked that far, 1 gone",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                std::vector<SiteMap::IcePlace>& places = m_facility.Ice();
+                                if (places.empty())
+                                {
+                                    m_app->GetConsole().PrintError("No thin ice here.");
+                                    return;
+                                }
+                                const size_t k = args.size() > 1 ? static_cast<size_t>(std::max(std::atoi(args[1].c_str()), 0)) % places.size() : 0;
+                                if (args.size() > 2 && IsAuthority())
+                                {
+                                    places[k].ice.strain = std::clamp(static_cast<float>(std::atof(args[2].c_str())), 0.0f, 1.0f);
+                                    ShareIce(static_cast<int>(k), -1, false);
+                                    return;
+                                }
+                                const ThinIce& ice = places[k].ice;
+                                const glm::vec2 bank = ice.Bank(ice.at + glm::vec2(0.0f, 1.0f), 2.0f);
+                                m_player.Teleport({bank.x, m_facility.Terrain().WaterLevel() + 0.05f, bank.y});
+                                m_lookYaw = std::atan2(ice.at.x - bank.x, -(ice.at.y - bank.y));
+                                m_lookPitch = -0.35f;
+                                PRED_LOG_INFO(Gameplay, "site_ice: place {} of {} at {:.1f} {:.1f}, {:.1f} across, holds {:.2f}", k, places.size(), ice.at.x, ice.at.y, ice.reach * 2.0f, ice.holds);
+                            });
+    console.RegisterCommand("site_vent", "Stand by one of the site's vents or geysers: site_vent [n]; site_vent <n> <metres>: so far off; a geyser is put on to where it is about to go up",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const std::vector<Vents::Vent>& vents = m_facility.GetVents();
+                                if (vents.empty())
+                                {
+                                    m_app->GetConsole().PrintError("No vents here.");
+                                    return;
+                                }
+                                const size_t k = args.size() > 1 ? static_cast<size_t>(std::max(std::atoi(args[1].c_str()), 0)) % vents.size() : 0;
+                                const Vents::Vent& vent = vents[k];
+                                const float off = args.size() > 2 ? static_cast<float>(std::atof(args[2].c_str())) : 7.0f;
+                                const glm::vec2 at{vent.at.x, vent.at.z + off};
+                                m_player.Teleport({at.x, m_facility.Terrain().GroundHeight(at.x, at.y) + 0.1f, at.y});
+                                m_lookYaw = 0.0f;
+                                m_lookPitch = 0.1f;
+                                if (vent.every > 0.0f && IsAuthority())
+                                {
+                                    m_campaign.clock += vent.every - Vents::Blowing(vent, m_campaign.clock).age - 1.0;
+                                }
+                                PRED_LOG_INFO(Gameplay, "site_vent: {} of {} at {:.1f} {:.1f}, strength {:.2f}, goes up every {:.0f} s", k, vents.size(), vent.at.x, vent.at.z, vent.strength, vent.every);
+                            });
     console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] [back] (adit 0 the mine's, 1 on another building's joined to it; back: from the cave); "
                             "site_cave [n] water: over the water in its lowest chamber, if it is flooded; site_cave [n] dug <0 to 1>: so far along its track",
                             [this](const std::vector<std::string>& args)

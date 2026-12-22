@@ -81,6 +81,8 @@ public:
     void SetHealth(float health) { m_health = std::clamp(health, 0.0f, m_maxHealth); }
     // Once as it comes to a window it is going through: where, and which way
     bool TakeWindowLeap(glm::vec3& at, glm::vec3& way);
+    // Gone through the ice: down into the water and out again on to `bank`
+    void Plunge(const glm::vec3& bank);
     float Speed() const { return m_speed; }
     // How much harder it is than its body alone makes it
     void SetToughness(float toughness) { m_toughness = toughness; }
@@ -286,6 +288,8 @@ private:
     // Or a window, not yet come to
     bool m_jumpWindow = false;
     bool m_windowAhead = false;
+    // Or through the ice, down and out again
+    bool m_plunging = false;
     // Whether it can go through one, and would break one to
     bool FitsWindows() const;
     uint16_t WindowsNow() const;
