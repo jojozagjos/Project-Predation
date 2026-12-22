@@ -1150,3 +1150,15 @@ the signs reworked (tracks, remains and drag marks, claw gouges, a shed skin: FI
 swarms and many-legged runners (FIX 685), creatures riding lifts (FIX 683); feet on stairs and slopes, weight shift and gaits
 were in already. With it this round's giant and leviathan fixes (FIX 669-681). **Next: Phase 6, missions made longer and hands-on**
 -- the list of 2026-11-16 above: surveys set up by hand first, then data got out by hand, then the chains.
+
+**2026-12-22 -- the stopping point before your solo and multiplayer tests (FIX 1307-1321).** What is left, in order:
+1. Whatever your tests turn up.
+2. Sites in one giant cavern, beside the buried two-bunker kind (Phase 10B2).
+3. The models made better: the crew without and with the suit, all five ships and the shuttle.
+4. Phase 11, space places: stations and derelicts, docking in play, black holes and other sights, worlds with more than one sun.
+5. Phase 11B, wrecks: those stations and ships come down on a world, with salvage.
+6. Facility generation still open (Phase 10B): spaces through several floors, rooms by recipe, scenes of what happened, damage that
+   changes the way round, more silhouettes, condition seen from outside, far rooms not drawn.
+7. Outposts as industrial malls, when you say; people at outposts and more kinds of place (Phase 13).
+8. Sound and voices (Phase 14), interface, settings and credits (Phase 15).
+9. The story, the tutorial and the ending (Phase 17), last, every point gone through with you.
