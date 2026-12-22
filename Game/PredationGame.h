@@ -411,6 +411,20 @@ private:
     void SyncDynamicProps();
     void SpawnProp(bool sphere, float impulse);
     void ClearProps();
+    // Magazines thrown out of weapons, lying where they fell
+    struct FallenMagazine
+    {
+        std::vector<Entity> pieces;
+        BodyHandle body;
+        glm::vec3 centre{0.0f};
+        float age = 0.0f;
+        float speed = 0.0f;
+        bool landed = false;
+    };
+    std::vector<FallenMagazine> m_fallenMagazines;
+    void TakeThrownMagazines(PlayerBody& body);
+    void UpdateFallenMagazines(float dt);
+    void ClearFallenMagazines();
 
     void SampleLook(float dt);
     PlayerInput BuildPlayerInput();
@@ -2027,6 +2041,9 @@ private:
     float m_weaponKick = 0.0f;
     // Runs 0 to 1 as a weapon is brought up
     float m_weaponDraw = 1.0f;
+    // A clip held still, to look at it
+    std::string m_heldClip;
+    float m_heldClipAt = 0.0f;
     // How far a weapon in the hands has been put away
     float m_weaponHolster = 1.0f;
     // The last frame's length, for presentation timers that live outside the fixed tick

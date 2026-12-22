@@ -14,7 +14,7 @@
 
 using namespace pred;
 
-// The crew suit as exported from Blender (Scripts/Blender/Suit/game.py)
+// The crew suit as exported from Blender (Scripts/Blender/Suit/game.py, its gloves by gloves.py)
 namespace
 {
 SuitAsset LoadSuit()
@@ -29,8 +29,8 @@ SuitAsset LoadSuit()
 bool Worn(const SuitAsset& suit, const SuitPartAsset& part, const std::map<std::string, int>& kinds, bool suited = true)
 {
     // The helmet with either
-    const bool helmet = part.bone >= 0 && suit.bones[static_cast<size_t>(part.bone)] == "head" && part.atlas != 3;
-    if ((part.atlas == 3) == suited && !helmet)
+    const bool helmet = part.bone >= 0 && suit.bones[static_cast<size_t>(part.bone)] == "head" && !part.WorkClothes();
+    if (part.WorkClothes() == suited && !helmet)
     {
         return false;
     }
@@ -55,7 +55,8 @@ bool Worn(const SuitAsset& suit, const SuitPartAsset& part, const std::map<std::
 TEST_CASE("The crew suit reads, every part whole", "[assets][suit]")
 {
     const SuitAsset suit = LoadSuit();
-    REQUIRE(suit.bones.size() == 19);
+    // The body's, and three to every finger and thumb
+    REQUIRE(suit.bones.size() == 19 + 30);
     REQUIRE(std::find(suit.bones.begin(), suit.bones.end(), "head") != suit.bones.end());
     REQUIRE(!suit.roles.empty());
     REQUIRE(!suit.parts.empty());
@@ -168,35 +169,65 @@ TEST_CASE("A suit's look colours each corner by what it is made of", "[assets][s
     CHECK(found);
 }
 
-TEST_CASE("The crew suit's gloves close: both hands have a grip", "[assets][suit]")
+TEST_CASE("The crew suit's gloves close: every finger bends at its joints into the palm", "[assets][suit]")
 {
     const SuitAsset suit = LoadSuit();
-    bool left = false;
-    bool right = false;
-    float furthest = 0.0f;
-    for (const SuitPartAsset& part : suit.parts)
+    REQUIRE(suit.joints.size() == 30);
+    // Where each joint's bone goes with the hand closed so far, the hand itself still
+    const auto bent = [&](float closed)
     {
-        if (part.gripMove.empty())
+        std::vector<glm::mat4> moved(suit.bones.size(), glm::mat4(1.0f));
+        for (const SuitJoint& joint : suit.joints)
         {
-            continue;
+            REQUIRE(joint.parent < joint.bone);
+            moved[static_cast<size_t>(joint.bone)] = moved[static_cast<size_t>(joint.parent)] * joint.Turned(closed);
         }
-        REQUIRE(part.gripMove.size() == part.mesh.vertices.size());
-        REQUIRE(part.gripTurn.size() == part.mesh.vertices.size());
-        for (size_t v = 0; v < part.hand.size(); ++v)
+        return moved;
+    };
+    const std::vector<glm::mat4> open = bent(0.0f);
+    const std::vector<glm::mat4> fist = bent(1.0f);
+    for (const char* name : {"Hand_left", "Hand_right", "HandWork_left", "HandWork_right"})
+    {
+        INFO(name);
+        const auto part = std::find_if(suit.parts.begin(), suit.parts.end(), [&](const SuitPartAsset& p) { return p.name == name; });
+        REQUIRE(part != suit.parts.end());
+        const auto at = [&](size_t v, const std::vector<glm::mat4>& moved)
         {
-            left = left || part.hand[v] == 1;
-            right = right || part.hand[v] == 2;
-            if (part.hand[v] != 0)
+            glm::vec3 sum{0.0f};
+            for (size_t k = 0; k < 4; ++k)
             {
-                furthest = std::max(furthest, glm::length(part.gripMove[v]));
+                sum += glm::vec3(moved[part->weights[v].bone[k]] * glm::vec4(part->mesh.vertices[v].position, 1.0f)) * part->weights[v].weight[k];
             }
+            return sum;
+        };
+        const std::string side = std::string(name).find("left") != std::string::npos ? "left" : "right";
+        for (int digit = 0; digit < 5; ++digit)
+        {
+            INFO("digit " << digit);
+            const std::string tip = "digit_" + std::to_string(digit) + "_2_" + side;
+            const std::string knuckle = "digit_" + std::to_string(digit) + "_0_" + side;
+            const auto joint = std::find_if(suit.joints.begin(), suit.joints.end(), [&](const SuitJoint& j) { return suit.bones[static_cast<size_t>(j.bone)] == knuckle; });
+            REQUIRE(joint != suit.joints.end());
+            float travel = 0.0f;
+            float reachOpen = 0.0f;
+            float reachShut = 0.0f;
+            for (size_t v = 0; v < part->mesh.vertices.size(); ++v)
+            {
+                if (part->weights[v].weight[0] < 0.95f || suit.bones[part->weights[v].bone[0]] != tip)
+                {
+                    continue;
+                }
+                const glm::vec3 from = at(v, open);
+                const glm::vec3 to = at(v, fist);
+                travel = std::max(travel, glm::distance(from, to));
+                reachOpen = std::max(reachOpen, glm::distance(from, joint->at));
+                reachShut = std::max(reachShut, glm::distance(to, joint->at));
+            }
+            CHECK(travel > 0.04f);
+            CHECK(travel < 0.16f);
+            CHECK(reachShut < reachOpen);
         }
     }
-    CHECK(left);
-    CHECK(right);
-    // A fingertip travels several centimetres as the hand closes
-    CHECK(furthest > 0.03f);
-    CHECK(furthest < 0.15f);
 }
 
 TEST_CASE("The suit is no chore: its air lasts, its tears seal, and only what beats it does harm", "[player][suit]")

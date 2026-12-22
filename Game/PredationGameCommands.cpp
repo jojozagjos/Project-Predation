@@ -842,6 +842,12 @@ void PredationGame::RegisterCommands()
 
     console.RegisterCommand("hand_probe", "Print each hand's frame as posed and drawn",
                             [this](const std::vector<std::string>&) { PRED_LOG_INFO(Animation, "hand_probe: {}", m_body.DebugHands()); });
+    console.RegisterCommand("hold_clip", "Hold the weapon's clip part of the way through, or let it go: hold_clip [name] [0-1]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                m_heldClip = args.size() >= 2 ? args[1] : "";
+                                m_heldClipAt = args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.0f;
+                            });
     console.RegisterCommand("lab", "Go to the creature lab: everybody in the game",
                             [this](const std::vector<std::string>&) { GoToMap(MapChoice::Lab); });
     console.RegisterCommand("testmap", "Go to the testing area: everybody in the game",

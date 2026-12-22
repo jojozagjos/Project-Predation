@@ -24,8 +24,10 @@ struct SuitPartAsset
     };
 
     std::string name;
-    // 0: the gear's atlas (suit_gear_*), 1
+    // Which of the suit's maps it is drawn with: gear, cloth, extra, clothes, gloves, work gloves
     int atlas = 0;
+    // Worn aboard, with the suit off
+    bool WorkClothes() const { return atlas == 3 || atlas == 5; }
     Finish finish = Finish::Plain;
     int bone = -1;
     std::string upgrade;
@@ -37,18 +39,34 @@ struct SuitPartAsset
     MeshData mesh;
     std::vector<uint8_t> roles;      // per vertex
     std::vector<uint8_t> roughness;  // per vertex, 0 to 255
-    // The hands' grip, a blend shape
-    std::vector<uint8_t> hand;
-    // Which digit each corner is on: 0 none, 1 the index finger, 2 the other three, 3 the thumb
-    std::vector<uint8_t> digit;
-    std::vector<glm::vec3> gripMove;
-    std::vector<glm::vec3> gripTurn;
     std::vector<SkinWeights> weights;
+};
+
+// A joint of a finger, bent from how it was modelled
+struct SuitJoint
+{
+    int bone = -1;
+    int parent = -1;
+    int hand = 0;  // 0 left, 1 right
+    int digit = 0; // 0 the thumb, 1 the index finger, to 4
+    int link = 0;  // 0 the knuckle, to 2
+    glm::vec3 at{0.0f};
+    glm::vec3 axis{1.0f, 0.0f, 0.0f};
+    glm::vec3 fanAxis{0.0f, 0.0f, 1.0f};
+    // Degrees, hanging open and closed right up, and how far the finger is fanned out
+    float open = 0.0f;
+    float closed = 0.0f;
+    float fan = 0.0f;
+
+    // How it moves its bone, `close` of the way closed
+    glm::mat4 Turned(float close) const;
 };
 
 struct SuitAsset
 {
     std::vector<std::string> bones;
+    // Each after its parent
+    std::vector<SuitJoint> joints;
     std::vector<std::string> roles;
     float armDegrees = 45.0f; // the A-pose
     float legDegrees = 5.0f;  // and each leg

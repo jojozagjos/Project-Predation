@@ -114,6 +114,11 @@ void Step(const WeaponDefinition& definition, const WeaponInput& input, WeaponSt
                 state.reloadTotal = std::max(definition.reloadSeconds, 0.01f);
                 state.reloadRemaining = state.reloadTotal;
             }
+            else if (definition.loadSingly)
+            {
+                // Rolled back the right way up before it fires
+                state.fireCooldown = std::max(state.fireCooldown, 0.2f);
+            }
         }
         mayFire = false;
     }

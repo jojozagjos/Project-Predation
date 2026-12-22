@@ -175,6 +175,9 @@ WeaponVisual FromModel(const ModelAsset& model, const WeaponDefinition& definiti
             }
         }
         built.rest = part.LocalMatrix();
+        built.moves = part.parent.empty() ? part.name : part.parent;
+        built.spare = part.name.size() > 4 && part.name.ends_with("_new");
+        built.rounds = part.name.ends_with("_rounds");
         if (part.name == "magazine")
         {
             visual.magazinePart = static_cast<int>(visual.parts.size());

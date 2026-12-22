@@ -34,7 +34,7 @@ private:
 class FixedStepAccumulator
 {
 public:
-    explicit FixedStepAccumulator(double stepSeconds = 1.0 / 60.0, int maxStepsPerFrame = 5)
+    explicit FixedStepAccumulator(double stepSeconds = 1.0 / 60.0, int maxStepsPerFrame = 15)
         : m_step(stepSeconds), m_maxSteps(maxStepsPerFrame)
     {
     }

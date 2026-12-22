@@ -26,6 +26,29 @@ namespace
 constexpr int kLeft = 0;
 constexpr int kRight = 1;
 
+// How long rolling a weapon over to load it takes
+constexpr float kFeedLeanSeconds = 0.2f;
+
+// When in a clip a part comes into sight
+float ShownFrom(const AnimationClip& clip, const char* part)
+{
+    for (const AnimationTrack& track : clip.tracks)
+    {
+        if (track.part != part)
+        {
+            continue;
+        }
+        for (const AnimationKey& key : track.keys)
+        {
+            if (key.visible > 0.5f)
+            {
+                return key.time;
+            }
+        }
+    }
+    return clip.duration;
+}
+
 // A point on a closed loop through `keys`, at `t` of the cycle
 struct LoopKey
 {
@@ -135,20 +158,33 @@ CVar<float> cv_palmUnderBone{"hand.palm_under_bone", 0.022f, "How far the palm's
 CVar<float> cv_supportForward{"hand.support_forward", 0.5f, "Support hand on a long gun: fingers forward"};
 CVar<float> cv_supportAcross{"hand.support_across", 1.0f, "Support hand on a long gun: fingers across"};
 CVar<float> cv_supportRoll{"hand.support_roll", -0.3f, "Support hand on a long gun: palm rolled to the right (+) or left (-)"};
-CVar<float> cv_supportClose{"hand.support_close", 1.0f, "How far the support hand closes"};
 CVar<float> cv_supportDown{"hand.support_down", 0.0f, "Support hand on a long gun: pressed this far below the underside"};
 CVar<float> cv_supportRight{"hand.support_right", -0.025f, "Support hand on a long gun: pressed this far right of the middle"};
 // On a pistol
-CVar<float> cv_cupForward{"hand.cup_forward", 0.42f, "Support hand on a pistol: fingers forward"};
-CVar<float> cv_cupDown{"hand.cup_down", 0.88f, "Support hand on a pistol: fingers down"};
+CVar<float> cv_cupForward{"hand.cup_forward", 0.9f, "Support hand on a pistol: fingers forward"};
+CVar<float> cv_cupDown{"hand.cup_down", 0.35f, "Support hand on a pistol: fingers down"};
+CVar<float> cv_cupAcross{"hand.cup_across", 0.6f, "Support hand on a pistol: fingers in across the front"};
+CVar<float> cv_cupOut{"hand.cup_out", 0.014f, "Support hand on a pistol: this far off the grip's side, over the firing hand's fingers"};
+CVar<float> cv_cupAhead{"hand.cup_ahead", 0.012f, "Support hand on a pistol: this far ahead of the grip's middle"};
+CVar<float> cv_cupLow{"hand.cup_low", 0.018f, "Support hand on a pistol: this far below the firing hand"};
+// The firing hand, on every weapon
+CVar<float> cv_gripIn{"hand.grip_in", 0.1f, "Firing hand: fingers turned in round the grip"};
+CVar<float> cv_gripDown{"hand.grip_down", 0.25f, "Firing hand: fingers down"};
+CVar<float> cv_gripOut{"hand.grip_out", -0.007f, "Firing hand: this far off the grip's side"};
+CVar<float> cv_gripBack{"hand.grip_back", 0.014f, "Firing hand: this far behind the grip's middle"};
+CVar<float> cv_gripLow{"hand.grip_low", -0.012f, "Firing hand: this far below the grip's point"};
 CVar<float> cv_cupClose{"hand.cup_close", 0.85f, "How far the support hand closes on a pistol"};
-CVar<float> cv_fingerFitWide{"hand.finger_fit_wide", 0.03f, "How thick a thing the fingers close fully round, metres"};
-CVar<float> cv_fingerFitRate{"hand.finger_fit_rate", 2.0f, "How much less they close for each metre thicker"};
-CVar<float> cv_triggerIndex{"hand.trigger_index", 0.45f, "How far the trigger finger curls resting on the trigger"};
-CVar<float> cv_triggerPull{"hand.trigger_pull", 0.25f, "How much further it curls firing"};
-CVar<float> cv_triggerThumb{"hand.trigger_thumb", 0.9f, "How far the firing hand's thumb wraps"};
+CVar<float> cv_fingerFitWide{"hand.finger_fit_wide", 0.0f, "How thick a thing the fingers close fully round, metres"};
+CVar<float> cv_fingerFitRate{"hand.finger_fit_rate", 9.0f, "How much less they close for each metre thicker"};
+CVar<float> cv_triggerIndex{"hand.trigger_index", 0.3f, "How far the trigger finger curls resting on the trigger"};
+CVar<float> cv_triggerPull{"hand.trigger_pull", 0.12f, "How much further it curls firing"};
+CVar<float> cv_triggerThumb{"hand.trigger_thumb", 0.3f, "How far the firing hand's thumb wraps"};
 CVar<float> cv_supportThumb{"hand.support_thumb", 0.35f, "How far the support hand's thumb closes along a handguard"};
-CVar<float> cv_cupThumb{"hand.cup_thumb", 0.5f, "How far the support hand's thumb closes on a pistol"};
+CVar<float> cv_awayClose{"hand.away_close", 0.62f, "How far the firing hand closes on a bolt or a round, off the grip"};
+CVar<float> cv_pinchClose{"hand.pinch_close", 0.5f, "How far the support hand closes on a round or a magazine"};
+CVar<float> cv_pinchThumb{"hand.pinch_thumb", 0.6f, "And its thumb"};
+CVar<float> cv_awayThumb{"hand.away_thumb", 0.6f, "And its thumb"};
+CVar<float> cv_cupThumb{"hand.cup_thumb", 0.2f, "How far the support hand's thumb closes on a pistol"};
 
 // A foot's frame at the ankle
 glm::mat4 FootFrame(const glm::vec3& at, const glm::vec3& toes, const glm::vec3& up)
@@ -173,6 +209,8 @@ constexpr float kSupportReturnSeconds = 0.22f;
 constexpr float kSupportTurnSeconds = 0.5f;
 // How far the support shoulder comes forward so the hand can stay where it holds the weapon
 constexpr float kShoulderReach = 0.12f;
+// And the other, which has the handguard to hold whichever way the weapon points
+constexpr float kSupportReach = 0.24f;
 // Longer for the one that goes back to the floor
 constexpr float kCrawlReturnSeconds = 0.34f;
 
@@ -1550,6 +1588,11 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
     const AnimationClip* clip = nullptr;
     const AnimationClip* emptyHold = nullptr;
     float clipTime = 0.0f;
+    // Rolled over to load once, however many rounds go in
+    UpdateRack();
+    const bool feeding = m_weaponPose.singly && m_reloadRunning && !m_weaponPose.reloadEmpty;
+    m_feedLean = feeding ? std::min(m_feedLean + dt / kFeedLeanSeconds, 1.0f) : std::max(m_feedLean - dt / kFeedLeanSeconds, 0.0f);
+    float clipWeight = 1.0f;
     float clipProgress = 0.0f;
     if (m_weaponVisual.asset != nullptr)
     {
@@ -1564,9 +1607,17 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             clip = m_weaponPose.reloadEmpty ? m_weaponVisual.asset->FindClip("reload_empty") : nullptr;
             if (clip == nullptr)
             {
-                clip = m_weaponVisual.asset->FindClip("reload");
+                clip = m_fromPouch ? m_weaponVisual.asset->FindClip("reload_pouch") : nullptr;
+                clip = clip != nullptr ? clip : m_weaponVisual.asset->FindClip("reload");
             }
             clipProgress = glm::clamp(m_reloadPlay, 0.0f, 1.0f);
+            clipWeight = feeding ? glm::smoothstep(0.0f, 1.0f, m_feedLean) : 1.0f;
+        }
+        else if (m_feedLean > 0.0f && m_weaponPose.holster >= 1.0f)
+        {
+            clip = m_weaponVisual.asset->FindClip("reload");
+            clipProgress = 1.0f;
+            clipWeight = glm::smoothstep(0.0f, 1.0f, m_feedLean);
         }
         else if (m_weaponPose.holster < 1.0f)
         {
@@ -1617,6 +1668,14 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         }
     }
 
+    // Towards the round the hand is after in the rack, wherever along it that is
+    glm::vec3 reach{0.0f};
+    if (clip != nullptr && glm::length(m_rackReach) > 1e-4f && m_reloadRunning)
+    {
+        const float grab = ShownFrom(*clip, "shell");
+        reach = m_rackReach * (glm::smoothstep(0.0f, grab, clipTime) * (1.0f - glm::smoothstep(grab + 0.05f, grab + 0.18f, clipTime)));
+    }
+
     // A track named "root" moves the whole weapon
     if (clip != nullptr)
     {
@@ -1627,15 +1686,34 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             ModelPart origin;
             origin.name = "root";
             const glm::mat4 local = m_weaponVisual.asset->PartMatrixAt(origin, clip, clipTime, nullptr);
-            const glm::vec3 shift = glm::vec3(local[3]);
+            const glm::vec3 shift = glm::vec3(local[3]) * clipWeight;
             m_weaponTransform.position +=
                 carryRight * shift.x + carryUp * shift.y + carryForward * shift.z;
-            rotation = rotation * glm::quat_cast(glm::mat3(local));
+            rotation = rotation * glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat_cast(glm::mat3(local)), clipWeight);
         }
     }
 
     const glm::mat4 weaponMatrix =
         glm::translate(glm::mat4(1.0f), m_weaponTransform.position) * glm::mat4_cast(rotation);
+    // The block of chambers steps on as the bolt goes home
+    glm::vec3 blockShift{0.0f};
+    if (const ModelSocket* step = m_weaponVisual.asset != nullptr ? m_weaponVisual.asset->FindSocket("step") : nullptr)
+    {
+        const float wanted = static_cast<float>(std::max(m_weaponPose.rounds, 1)) - 0.5f * static_cast<float>(m_weaponPose.magazine + 1);
+        const bool working = m_weaponPose.cycle < 0.42f && !m_reloadRunning;
+        if (!working && m_weaponPose.kick <= 0.001f)
+        {
+            const float most = m_weaponPose.cycle < 1.0f ? dt * 12.0f : 100.0f;
+            m_blockStep += std::clamp(wanted - m_blockStep, -most, most);
+        }
+        blockShift = step->position * m_blockStep;
+    }
+    m_shownClip = clip != nullptr && m_reloadRunning && m_weaponPose.clip.empty() ? clip->name : std::string();
+    m_shownClipAt = clipTime;
+    m_weaponMatrix = weaponMatrix;
+    m_blockShift = blockShift;
+    // How far the pump has gone, which the hand on it goes with
+    glm::vec3 pumpShift{0.0f};
     for (size_t i = 0; i < m_weaponVisual.parts.size() && i < m_weaponPartTransforms.size(); ++i)
     {
         const WeaponVisual::Part& part = m_weaponVisual.parts[i];
@@ -1668,6 +1746,30 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             }
         }
 
+        if (part.name == "block")
+        {
+            local = glm::translate(glm::mat4(1.0f), blockShift) * local;
+        }
+        else if (part.spare && (clip == nullptr || std::none_of(clip->tracks.begin(), clip->tracks.end(), [&](const AnimationTrack& track) { return track.part == part.moves; })))
+        {
+            visible = 0.0f;
+        }
+        else if (part.rounds && m_weaponPose.rounds <= 0)
+        {
+            visible = 0.0f;
+        }
+        if (part.name == "pump")
+        {
+            pumpShift = glm::vec3(local[3]) - glm::vec3(part.rest[3]);
+        }
+        if (part.name == "shell")
+        {
+            local = glm::translate(glm::mat4(1.0f), reach) * local;
+        }
+        else if (part.name.rfind("rack_", 0) == 0 && std::atoi(part.name.c_str() + 5) > m_rack)
+        {
+            visible = 0.0f;
+        }
         const glm::mat4 world = weaponMatrix * local;
         Transform& transform = m_weaponPartTransforms[i];
         transform.position = glm::vec3(world[3]);
@@ -1731,25 +1833,6 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         m_weaponTransform.position + rotation * m_weaponVisual.triggerGrip  // right, the trigger hand
     };
 
-    // A long weapon puts the handguard further out than the arm can reach
-    constexpr float kHandsApart = 0.11f;
-    const float nearest = glm::dot(m_weaponVisual.triggerGrip, glm::vec3(0.0f, 0.0f, 1.0f)) + kHandsApart;
-    {
-        const glm::vec3 leftShoulder = m_pose.GlobalPosition(m_rig.shoulder[kLeft]);
-        const float span = armSpan + kWristBack + kShoulderReach;
-        const glm::vec3 fromShoulder = gripPoints[kLeft] - leftShoulder;
-        if (glm::dot(fromShoulder, fromShoulder) > span * span)
-        {
-            const float along = glm::dot(fromShoulder, barrel);
-            const float inside =
-                along * along - (glm::dot(fromShoulder, fromShoulder) - span * span);
-            // How far back down the barrel the socket has to come
-            const float travel = glm::dot(gripPoints[kLeft] - m_weaponTransform.position, barrel) - nearest;
-            const float wanted = inside >= 0.0f ? along - std::sqrt(inside) : travel;
-            gripPoints[kLeft] -= barrel * glm::clamp(wanted, 0.0f, std::max(travel, 0.0f));
-        }
-    }
-
     // A clip that moves a hand moves it from here, in the weapon's frame
     bool handAuthored[2] = {false, false};
     glm::quat handTurn[2] = {glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)};
@@ -1762,6 +1845,8 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             if (m_weaponVisual.asset->HandAt(clip, side == kLeft ? 0 : 1, clipTime, handOffset, handTurn[side]))
             {
                 handAuthored[side] = true;
+                handOffset = handOffset * clipWeight + (side == kLeft ? reach : glm::vec3(0.0f));
+                handTurn[side] = glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), handTurn[side], clipWeight);
                 handShift[side] = rotation * handOffset;
                 gripPoints[side] += handShift[side];
             }
@@ -1883,15 +1968,24 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         glm::vec3 wanted = wristFor(gripPoints[side], shoulder);
         // The support hand by its own frame: where the palm presses, the way the hand runs and the way the palm faces
         const bool longGun = m_weaponVisual.supportGrip.z - m_weaponVisual.triggerGrip.z > 0.08f;
-        const bool framed = side == kLeft;
+        const bool framed = side == kLeft || m_weaponVisual.gripWide > 0.0f;
         glm::vec3 handAlong{0.0f, 1.0f, 0.0f};
         glm::vec3 palm{1.0f, 0.0f, 0.0f};
         // On the handguard still, however a clip has it, until the clip takes it away
-        const float onGun = handAuthored[side] ? 1.0f - glm::smoothstep(0.0f, 0.05f, glm::length(handShift[side])) : 1.0f;
+        const float onGun = handAuthored[side] ? 1.0f - glm::smoothstep(0.0f, 0.05f, glm::length(handShift[side] - (side == kLeft ? rotation * pumpShift : glm::vec3(0.0f)))) : 1.0f;
+        m_handAway[static_cast<size_t>(side)] = 1.0f - onGun;
         if (framed)
         {
             glm::vec3 contact;
-            if (longGun)
+            if (side == kRight)
+            {
+                // Round the grip from its right, the web of the thumb behind it
+                contact = m_weaponTransform.position + rotation * glm::vec3(-m_weaponVisual.gripWide * 0.5f - cv_gripOut.Get(), m_weaponVisual.triggerGrip.y - cv_gripLow.Get(),
+                                                                            m_weaponVisual.triggerGrip.z - cv_gripBack.Get());
+                handAlong = glm::normalize(barrel - weaponUp * cv_gripDown.Get() - weaponRight * cv_gripIn.Get());
+                palm = glm::normalize(-weaponRight - barrel * cv_gripIn.Get());
+            }
+            else if (longGun)
             {
                 // Under the handguard, the fingers across it and up its far side, the thumb along the near side
                 contact = m_weaponTransform.position + rotation * m_weaponVisual.supportUnder - weaponUp * cv_supportDown.Get() + weaponRight * cv_supportRight.Get();
@@ -1901,10 +1995,10 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             else
             {
                 // Against the grip's open side, the fingers round the front of the firing hand
-                contact = m_weaponTransform.position + rotation * m_weaponVisual.triggerGrip - weaponRight * (m_weaponVisual.gripWide * 0.5f + 0.022f) +
-                          barrel * 0.012f - weaponUp * 0.012f;
-                palm = glm::normalize(weaponRight * 0.95f + weaponUp * 0.1f);
-                handAlong = glm::normalize(barrel * cv_cupForward.Get() - weaponUp * cv_cupDown.Get() + weaponRight * 0.1f);
+                contact = m_weaponTransform.position + rotation * glm::vec3(m_weaponVisual.gripWide * 0.5f + cv_cupOut.Get(), m_weaponVisual.triggerGrip.y - cv_cupLow.Get(),
+                                                                            m_weaponVisual.triggerGrip.z + cv_cupAhead.Get());
+                handAlong = glm::normalize(barrel * cv_cupForward.Get() - weaponUp * cv_cupDown.Get() + weaponRight * cv_cupAcross.Get());
+                palm = glm::normalize(weaponRight * cv_cupForward.Get() - barrel * cv_cupAcross.Get());
             }
             if (handAuthored[side])
             {
@@ -1914,38 +2008,25 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
                 palm = glm::normalize(worldTurn * palm);
             }
             const auto wristAt = [&](const glm::vec3& at) { return at - handAlong * cv_palmFromWrist.Get() - palm * cv_palmUnderBone.Get(); };
-            // Back along the handguard as far as the arm needs
-            if (longGun && onGun > 0.0f)
-            {
-                // The shoulder comes forward first; only past that does the hand give way
-                const float reach = armSpan + kShoulderReach * onGun;
-                const glm::vec3 from = wristAt(contact) - shoulder;
-                if (glm::dot(from, from) > reach * reach)
-                {
-                    const float along = glm::dot(from, barrel);
-                    const float inside = along * along - (glm::dot(from, from) - reach * reach);
-                    const float travel = glm::dot(contact - m_weaponTransform.position, barrel) - nearest;
-                    const float back = inside >= 0.0f ? along - std::sqrt(inside) : travel;
-                    contact -= barrel * (glm::clamp(back, 0.0f, std::max(travel, 0.0f)) * onGun);
-                }
-            }
             gripPoints[side] = contact;
             wanted = wristAt(contact);
-            m_debugSupport[0] = glm::inverse(rotation) * (contact - m_weaponTransform.position);
-            m_debugSupport[2] = contact;
-            m_debugSupport[1] = wanted - shoulder;
-            m_debugSupport[3] = glm::vec3(armSpan, glm::length(wanted - shoulder), 0.0f);
+            if (side == kLeft)
+            {
+                m_debugSupport[0] = glm::inverse(rotation) * (contact - m_weaponTransform.position);
+                m_debugSupport[2] = contact;
+                m_debugSupport[1] = wanted - shoulder;
+                m_debugSupport[3] = glm::vec3(armSpan, glm::length(wanted - shoulder), 0.0f);
+            }
         }
         if (side == kLeft && m_supportRejoin < 1.0f)
         {
             wanted = glm::mix(hand.position, wanted, glm::smoothstep(0.0f, 1.0f, m_supportRejoin));
         }
         // Forward from the shoulder, as far as the hand on the weapon needs
-        if (onGun > 0.0f)
         {
             const glm::vec3 out = wanted - shoulder;
             const float distance = glm::length(out);
-            const float shift = std::min(std::clamp(distance - armSpan, 0.0f, kShoulderReach) * onGun, std::max(distance - 1e-3f, 0.0f));
+            const float shift = std::min(std::clamp(distance - armSpan, 0.0f, side == kLeft ? kSupportReach : kShoulderReach), std::max(distance - 1e-3f, 0.0f));
             if (shift > 0.0f)
             {
                 shoulder += out * (shift / distance);
@@ -1971,10 +2052,11 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         }
         hand.planted = true;
 
-        // Elbows drop and swing outwards, away from the ribs
-        const glm::vec3 elbowPole =
-            glm::normalize(-carryUp * 1.0f + carryRight * (sideSign * (0.85f - 0.45f * aim)) -
-                           carryForward * 0.35f);
+        // Elbows drop and swing outwards, away from the ribs, and back past them looking down
+        const float down = glm::smoothstep(0.15f, 0.9f, -view.pitch) * (1.0f - m_flatness);
+        const glm::vec3 behind = glm::vec3(-std::sin(view.yaw), -0.35f, std::cos(view.yaw)) + carryRight * (sideSign * 0.25f);
+        const glm::vec3 elbowPole = glm::normalize(glm::mix(
+            glm::normalize(-carryUp + carryRight * (sideSign * (0.85f - 0.45f * aim)) - carryForward * 0.35f), glm::normalize(behind), down));
         const TwoBoneIKResult ik = SolveTwoBoneIK(shoulder, hand.position, elbowPole,
                                                   m_rig.upperArmLength, m_rig.lowerArmLength);
 
@@ -1989,14 +2071,14 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         {
             handFrame = HandFrame(ik.endPosition, handAlong, palm, side);
             // Turned back onto the weapon from how the reload left it
-            if (m_rejoinTurn < 1.0f)
+            if (side == kLeft && m_rejoinTurn < 1.0f)
             {
                 const float back = glm::smoothstep(0.0f, 1.0f, m_rejoinTurn);
                 const glm::quat to = glm::normalize(glm::quat_cast(glm::mat3(handFrame)));
                 const glm::mat4 turned = glm::mat4_cast(glm::slerp(glm::normalize(rotation * m_rejoinFrom), to, back));
                 handFrame = glm::mat4(turned[0], turned[1], turned[2], handFrame[3]);
             }
-            m_palmFace[static_cast<size_t>(side)] = glm::vec3(handFrame[0]);
+            m_palmFace[static_cast<size_t>(side)] = glm::vec3(handFrame[0]) * (side == kLeft ? 1.0f : -1.0f);
         }
         else
         {
@@ -2026,6 +2108,55 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
     }
 
     return true;
+}
+
+void PlayerBody::UpdateRack()
+{
+    int slots = 0;
+    glm::vec3 last{0.0f};
+    for (const WeaponVisual::Part& part : m_weaponVisual.parts)
+    {
+        if (part.name.rfind("rack_", 0) == 0)
+        {
+            const int slot = std::atoi(part.name.c_str() + 5);
+            if (slot > slots)
+            {
+                slots = slot;
+                last = glm::vec3(part.rest[3]);
+            }
+        }
+    }
+    // Filled from what is carried while it is out of the hands
+    if (m_rack < 0 || m_weaponPose.draw < 0.02f)
+    {
+        m_rack = std::min(slots, std::max(m_weaponPose.reserve, 0));
+    }
+    if (slots == 0 || !m_reloadRunning)
+    {
+        m_feedLast = 1.0f;
+        return;
+    }
+    // Another round begun
+    if (m_reloadPlay < m_feedLast)
+    {
+        m_rackTaken = false;
+        m_fromPouch = m_rack <= 0;
+        m_rackReach = glm::vec3(0.0f);
+        for (const WeaponVisual::Part& part : m_weaponVisual.parts)
+        {
+            if (part.name == "rack_" + std::to_string(m_rack))
+            {
+                m_rackReach = glm::vec3(part.rest[3]) - last;
+            }
+        }
+    }
+    m_feedLast = m_reloadPlay;
+    const AnimationClip* clip = m_weaponVisual.asset != nullptr ? m_weaponVisual.asset->FindClip(m_weaponPose.reloadEmpty ? "reload_empty" : "reload") : nullptr;
+    if (clip != nullptr && !m_rackTaken && !m_fromPouch && m_reloadPlay * clip->duration >= ShownFrom(*clip, "shell"))
+    {
+        m_rackTaken = true;
+        --m_rack;
+    }
 }
 
 void PlayerBody::UpdateClimbFades(const PlayerState& state, float dt)
@@ -2981,6 +3112,73 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
     }
 }
 
+void PlayerBody::ThrowMagazine(Scene& scene)
+{
+    const AnimationClip* clip = m_shownClip.empty() || m_weaponVisual.asset == nullptr ? nullptr : m_weaponVisual.asset->FindClip(m_shownClip);
+    if (clip == nullptr)
+    {
+        m_magazineThrown = false;
+        return;
+    }
+    for (const char* name : {"magazine", "block"})
+    {
+        const auto track = std::find_if(clip->tracks.begin(), clip->tracks.end(), [&](const AnimationTrack& candidate) { return candidate.part == name; });
+        const ModelPart* moved = m_weaponVisual.asset->FindPart(name);
+        if (track == clip->tracks.end() || moved == nullptr)
+        {
+            continue;
+        }
+        // Let go of where the clip stops showing it
+        const auto gone = std::find_if(track->keys.begin(), track->keys.end(), [](const AnimationKey& key) { return key.visible < 0.5f; });
+        if (gone == track->keys.end() || m_shownClipAt < gone->time)
+        {
+            m_magazineThrown = false;
+            continue;
+        }
+        if (m_magazineThrown)
+        {
+            continue;
+        }
+        m_magazineThrown = true;
+        constexpr float kApart = 0.02f;
+        const glm::mat4 before = m_weaponVisual.asset->PartMatrixAt(*moved, clip, gone->time - 0.001f - kApart);
+        const glm::mat4 last = m_weaponVisual.asset->PartMatrixAt(*moved, clip, gone->time - 0.001f);
+        const glm::mat3 weaponTurn(m_weaponMatrix);
+        const glm::vec3 shift = std::string_view(name) == "block" ? m_blockShift : glm::vec3(0.0f);
+        ThrownMagazine thrown;
+        thrown.position = glm::vec3(m_weaponMatrix * glm::vec4(glm::vec3(last[3]) + shift, 1.0f));
+        thrown.rotation = glm::normalize(glm::quat_cast(weaponTurn * glm::mat3(last)));
+        thrown.velocity = m_carriedVelocity + weaponTurn * (glm::vec3(last[3]) - glm::vec3(before[3])) / kApart;
+        glm::quat turned = glm::quat_cast(glm::mat3(last) * glm::transpose(glm::mat3(before)));
+        turned = turned.w < 0.0f ? -turned : turned;
+        const float angle = glm::angle(turned);
+        thrown.spin = angle > 1.0e-4f ? weaponTurn * glm::axis(turned) * (angle / kApart) : glm::vec3(0.0f);
+        glm::vec3 low{1.0e9f};
+        glm::vec3 high{-1.0e9f};
+        for (size_t i = 0; i < m_weaponVisual.parts.size() && i < m_weaponParts.size(); ++i)
+        {
+            const WeaponVisual::Part& part = m_weaponVisual.parts[i];
+            const MeshRenderer* renderer = scene.GetMeshRenderer(m_weaponParts[i]);
+            if (part.moves != name || renderer == nullptr || part.rounds && m_weaponPose.rounds <= 0)
+            {
+                continue;
+            }
+            thrown.pieces.push_back({renderer->mesh, renderer->material});
+            for (const MeshVertex& vertex : part.mesh.vertices)
+            {
+                low = glm::min(low, vertex.position);
+                high = glm::max(high, vertex.position);
+            }
+        }
+        if (!thrown.pieces.empty())
+        {
+            thrown.centre = (low + high) * 0.5f;
+            thrown.half = (high - low) * 0.5f;
+            m_thrown.push_back(std::move(thrown));
+        }
+    }
+}
+
 void PlayerBody::PushToScene(Scene& scene)
 {
     for (const Entity part : m_heldItemParts)
@@ -3008,6 +3206,7 @@ void PlayerBody::PushToScene(Scene& scene)
             renderer->hiddenFromCamera = m_config.scoped;
         }
     }
+    ThrowMagazine(scene);
     if (m_muzzleFlashEntity.IsValid())
     {
         if (Transform* transform = scene.GetTransform(m_muzzleFlashEntity))
@@ -3073,6 +3272,7 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
     {
         return;
     }
+    m_carriedVelocity = state.velocity;
     UpdateGrip(dt, state.swimming);
     // A dead body is not posed, it falls
     if (m_ragdoll.Active())
@@ -3716,8 +3916,7 @@ void PlayerBody::PrintSuit(Scene& scene)
 bool PlayerBody::SuitPieceShown(const SuitPiece& piece) const
 {
     // The work clothes and the bare head only without the suit
-    constexpr int kClothes = 3;
-    if (piece.asset != nullptr && (piece.asset->atlas == kClothes) == m_suited)
+    if (piece.asset != nullptr && piece.asset->WorkClothes() == m_suited)
     {
         return false;
     }
@@ -3760,28 +3959,7 @@ glm::mat4 PlayerBody::SuitHead() const
 
 void PlayerBody::SkinSuitPiece(const SuitPiece& piece, const glm::vec3& origin, std::vector<MeshVertex>& out, AABB& bounds) const
 {
-    const MeshData* source = &piece.coloured;
-    const SuitPartAsset& part = *piece.asset;
-    if (!part.gripMove.empty() && (m_grip[0] > 0.001f || m_grip[1] > 0.001f || m_gripIndex[0] > 0.001f || m_gripIndex[1] > 0.001f ||
-                                   m_gripThumb[0] > 0.001f || m_gripThumb[1] > 0.001f))
-    {
-        m_suitGripped.vertices = piece.coloured.vertices;
-        for (size_t v = 0; v < m_suitGripped.vertices.size(); ++v)
-        {
-            if (part.hand[v] == 0)
-            {
-                continue;
-            }
-            const size_t hand = part.hand[v] - 1u;
-            const uint8_t digit = v < part.digit.size() ? part.digit[v] : 0;
-            const float closed = digit == 1 ? m_gripIndex[hand] : digit == 3 ? m_gripThumb[hand] : m_grip[hand];
-            MeshVertex& vertex = m_suitGripped.vertices[v];
-            vertex.position += part.gripMove[v] * closed;
-            vertex.normal = glm::normalize(vertex.normal + part.gripTurn[v] * closed);
-        }
-        source = &m_suitGripped;
-    }
-    SkinMesh(*source, part.weights, m_suitSkinning, out, bounds);
+    SkinMesh(piece.coloured, piece.asset->weights, m_suitSkinning, out, bounds);
     for (MeshVertex& vertex : out)
     {
         vertex.position -= origin;
@@ -3795,10 +3973,12 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
     // What each hand closes on
     const bool climbing = ArmsAreClimbing();
     const bool lying = m_ragdoll.Active();
+    constexpr float kRungClose = 0.75f;
+    constexpr float kItemClose = 0.6f;
     float want[2] = {0.0f, 0.0f};
-    want[1] = climbing || m_hasWeapon || m_hasHeldItem ? 1.0f : 0.0f;
+    want[1] = climbing || m_hasWeapon ? kRungClose : m_hasHeldItem ? kItemClose : 0.0f;
     const bool longGun = m_weaponVisual.supportGrip.z - m_weaponVisual.triggerGrip.z > 0.08f;
-    want[0] = climbing ? 1.0f : m_hasWeapon ? (longGun ? cv_supportClose.Get() : cv_cupClose.Get()) * m_supportRejoin : HoldingWithBoth() ? 0.5f : 0.0f;
+    want[0] = climbing ? kRungClose : m_hasWeapon ? cv_cupClose.Get() * m_supportRejoin : HoldingWithBoth() ? 0.4f : 0.0f;
     // The index finger and thumb go with the rest unless the weapon says otherwise
     float wantIndex[2] = {want[0], want[1]};
     float wantThumb[2] = {want[0], want[1]};
@@ -3810,16 +3990,21 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
         wantThumb[1] = cv_triggerThumb.Get();
         // Along the trigger, and through it while firing
         wantIndex[1] = cv_triggerIndex.Get() + cv_triggerPull.Get() * glm::clamp(m_weaponPose.kick * 1.6f, 0.0f, 1.0f);
+        // Off the grip it takes hold of the bolt or a round, every finger alike
+        want[1] = glm::mix(want[1], cv_awayClose.Get(), m_handAway[1]);
+        wantIndex[1] = glm::mix(wantIndex[1], cv_awayClose.Get(), m_handAway[1]);
+        wantThumb[1] = glm::mix(wantThumb[1], cv_awayThumb.Get(), m_handAway[1]);
         if (longGun)
         {
-            want[0] = closeOn(m_weaponVisual.supportWide) * m_supportRejoin;
+            want[0] = glm::mix(closeOn(m_weaponVisual.supportWide) * m_supportRejoin, cv_pinchClose.Get(), m_handAway[0]);
             wantIndex[0] = want[0];
-            wantThumb[0] = cv_supportThumb.Get() * m_supportRejoin;
+            wantThumb[0] = glm::mix(cv_supportThumb.Get() * m_supportRejoin, cv_pinchThumb.Get(), m_handAway[0]);
         }
         else
         {
+            want[0] = glm::mix(want[0], cv_pinchClose.Get(), m_handAway[0]);
             wantIndex[0] = want[0];
-            wantThumb[0] = cv_cupThumb.Get() * m_supportRejoin;
+            wantThumb[0] = glm::mix(cv_cupThumb.Get() * m_supportRejoin, cv_pinchThumb.Get(), m_handAway[0]);
         }
     }
     else if (m_hasHeldItem && !climbing)
@@ -3829,23 +4014,23 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
     for (int side = 0; side < 2; ++side)
     {
         // Swimming, an empty hand cupped a little, the fingers together
-        if (swimming && want[side] < 0.3f)
+        if (swimming && want[side] < 0.12f)
         {
-            want[side] = 0.3f;
+            want[side] = 0.12f;
         }
         if (lying)
         {
-            want[side] = 0.45f;
+            want[side] = 0.3f;
         }
         // Flat on a forearm crawling, the fingers relaxed and together
-        if (m_flatness > 0.5f && want[side] < 0.25f)
+        if (m_flatness > 0.5f && want[side] < 0.15f)
         {
-            want[side] = 0.25f;
+            want[side] = 0.15f;
         }
         // Sitting, resting on the thighs
         if (m_seated || m_rising)
         {
-            want[side] = 0.4f;
+            want[side] = 0.2f;
         }
         // Whatever overrides the hand as a whole closes the index finger and thumb with it
         if (swimming || lying || m_flatness > 0.5f || m_seated || m_rising)
@@ -4035,6 +4220,13 @@ void PlayerBody::PushSuit(Scene& scene)
         {
             m_suitSkinning[i] = m_suitFrames[static_cast<size_t>(bone)] * m_suitInverseBind[static_cast<size_t>(bone)];
         }
+    }
+    // The fingers, each joint on the one before it
+    for (const SuitJoint& joint : suit->joints)
+    {
+        const size_t hand = static_cast<size_t>(joint.hand);
+        const float closed = joint.digit == 0 ? m_gripThumb[hand] : joint.digit == 1 ? m_gripIndex[hand] : m_grip[hand];
+        m_suitSkinning[static_cast<size_t>(joint.bone)] = m_suitSkinning[static_cast<size_t>(joint.parent)] * joint.Turned(closed);
     }
     for (const SuitPiece& piece : m_suit)
     {

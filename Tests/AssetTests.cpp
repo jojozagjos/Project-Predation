@@ -14,23 +14,22 @@ using namespace pred;
 
 namespace
 {
-std::filesystem::path SourceModel(const char* name)
+std::filesystem::path SmallModel(const char* name)
 {
-    // Source art lives beside the models it produced, in the same folders
-    return std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Models" / "Source" / "Weapons" / name;
+    return std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Models" / "Ships" / name;
 }
 
 } // namespace
 
-TEST_CASE("A downloaded weapon imports as separable parts", "[assets][gltf]")
+TEST_CASE("A model file imports as separable parts", "[assets][gltf]")
 {
-    const std::filesystem::path file = SourceModel("m4a1_carbine.glb");
+    const std::filesystem::path file = SmallModel("suit_locker.glb");
     INFO("reading " << file.string());
     REQUIRE(std::filesystem::exists(file));
     REQUIRE(IsGltfFile(file));
 
     GltfImportOptions options;
-    options.targetSize = 0.72f; // a short carbine, near enough
+    options.targetSize = 0.72f;
     std::string error;
     ModelAsset model;
     REQUIRE(LoadGlbModel(file, options, model, &error));
@@ -60,9 +59,9 @@ TEST_CASE("A downloaded weapon imports as separable parts", "[assets][gltf]")
 TEST_CASE("An imported model is scaled to something a person can hold", "[assets][gltf]")
 {
     // Downloads arrive in wildly different units
-    for (const char* name : {"m4a1_carbine.glb", "beretta_92fs.glb"})
+    for (const char* name : {"suit_locker.glb", "door_control.glb"})
     {
-        const std::filesystem::path file = SourceModel(name);
+        const std::filesystem::path file = SmallModel(name);
         REQUIRE(std::filesystem::exists(file));
 
         GltfImportOptions options;
@@ -94,7 +93,7 @@ TEST_CASE("An imported model is scaled to something a person can hold", "[assets
 
 TEST_CASE("The importer turns a model when asked", "[assets][gltf]")
 {
-    const std::filesystem::path file = SourceModel("beretta_92fs.glb");
+    const std::filesystem::path file = SmallModel("door_control.glb");
     REQUIRE(std::filesystem::exists(file));
 
     GltfImportOptions upright;
@@ -143,7 +142,7 @@ TEST_CASE("A file that is not a glb is refused rather than half read", "[assets]
 TEST_CASE("An imported model survives a trip through the model file", "[assets][gltf]")
 {
     // The importer is only half of it
-    const std::filesystem::path file = SourceModel("beretta_92fs.glb");
+    const std::filesystem::path file = SmallModel("door_control.glb");
     REQUIRE(std::filesystem::exists(file));
 
     GltfImportOptions options;
@@ -182,7 +181,7 @@ TEST_CASE("An imported model survives a trip through the model file", "[assets][
 TEST_CASE("The shipped weapon models are the size of the weapons they belong to", "[assets][weapons]")
 {
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
-    REQUIRE_FALSE(ModelPath("m4a1_carbine").empty());
+    REQUIRE_FALSE(ModelPath("riveter_carbine").empty());
 
     WeaponDatabase weapons;
     REQUIRE(weapons.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" /
@@ -259,7 +258,7 @@ TEST_CASE("The shipped weapons are not facing backwards", "[assets][weapons]")
     // A rifle carries its magazine and its grip behind the middle
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
 
-    for (const char* name : {"m4a1_carbine", "beretta_92fs", "r700_rifle", "m870_shotgun"})
+    for (const char* name : {"riveter_carbine", "punch_sidearm", "plumb_rifle", "breaker_shotgun"})
     {
         ModelAsset model;
         REQUIRE(model.LoadFromFile(ModelPath(name)));
@@ -367,7 +366,7 @@ TEST_CASE("The sockets a weapon cannot do without are named when they are absent
     CHECK(missing.size() == 4);
 
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
-    for (const char* name : {"m4a1_carbine", "beretta_92fs", "r700_rifle", "m870_shotgun"})
+    for (const char* name : {"riveter_carbine", "punch_sidearm", "plumb_rifle", "breaker_shotgun"})
     {
         ModelAsset shipped;
         REQUIRE(shipped.LoadFromFile(ModelPath(name)));
@@ -389,7 +388,7 @@ TEST_CASE("A model is found by name wherever its folder is", "[assets][models]")
     // The folders under Models are for people
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
 
-    const std::filesystem::path carbine = ModelPath("m4a1_carbine");
+    const std::filesystem::path carbine = ModelPath("riveter_carbine");
     REQUIRE_FALSE(carbine.empty());
     CHECK(std::filesystem::exists(carbine));
     // It is not at the top of the folder any more
@@ -397,8 +396,8 @@ TEST_CASE("A model is found by name wherever its folder is", "[assets][models]")
 
     // The list of what exists finds it there
     const std::vector<std::string> all = ListModels();
-    CHECK(std::find(all.begin(), all.end(), "m4a1_carbine") != all.end());
-    CHECK(std::find(all.begin(), all.end(), "beretta_92fs") != all.end());
+    CHECK(std::find(all.begin(), all.end(), "riveter_carbine") != all.end());
+    CHECK(std::find(all.begin(), all.end(), "punch_sidearm") != all.end());
 
     CHECK(ModelPath("no_model_is_called_this").empty());
 }

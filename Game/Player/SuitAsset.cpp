@@ -7,6 +7,8 @@
 #include "Game/World/ScreenCanvas.h"
 
 #include <glm/common.hpp>
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <array>
@@ -82,9 +84,17 @@ struct FileVertex
 #pragma pack(pop)
 static_assert(sizeof(FileVertex) == 44, "suit.psuit's vertex is 44 bytes");
 
-constexpr uint32_t kVersion = 4;
+constexpr uint32_t kVersion = 5;
 
 } // namespace
+
+glm::mat4 SuitJoint::Turned(float close) const
+{
+    constexpr float kFanOpen = 0.55f;
+    const glm::quat turn = glm::angleAxis(glm::radians(fan * glm::mix(kFanOpen, 1.0f, close)), fanAxis) *
+                           glm::angleAxis(glm::radians(glm::mix(open, closed, close)), axis);
+    return glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turn) * glm::translate(glm::mat4(1.0f), -at);
+}
 
 bool SuitAsset::Load(const std::string& path)
 {
@@ -114,6 +124,30 @@ bool SuitAsset::Load(const std::string& path)
     {
         role = in.Text();
     }
+    joints.resize(in.Get<uint32_t>());
+    for (SuitJoint& joint : joints)
+    {
+        for (int* to : {&joint.bone, &joint.parent, &joint.hand, &joint.digit, &joint.link})
+        {
+            *to = in.Get<int32_t>();
+        }
+        for (glm::vec3* to : {&joint.at, &joint.axis, &joint.fanAxis})
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                (*to)[k] = in.Get<float>();
+            }
+        }
+        joint.open = in.Get<float>();
+        joint.closed = in.Get<float>();
+        joint.fan = in.Get<float>();
+        const int count = static_cast<int>(bones.size());
+        if (!in.ok || joint.bone < 0 || joint.bone >= count || joint.parent < 0 || joint.parent >= joint.bone || joint.hand < 0 || joint.hand > 1)
+        {
+            PRED_LOG_ERROR(Asset, "Suit: {} has a finger joint that joins nothing", path);
+            return false;
+        }
+    }
     parts.resize(in.Get<uint32_t>());
     for (SuitPartAsset& part : parts)
     {
@@ -138,8 +172,6 @@ bool SuitAsset::Load(const std::string& path)
         part.mesh.vertices.resize(vertexCount);
         part.roles.resize(vertexCount);
         part.roughness.resize(vertexCount);
-        part.hand.resize(vertexCount);
-        part.digit.resize(vertexCount);
         if (part.bone < 0)
         {
             part.weights.resize(vertexCount);
@@ -154,8 +186,6 @@ bool SuitAsset::Load(const std::string& path)
             vertex.uv = {source.uv[0], source.uv[1]};
             part.roles[v] = source.colour[0] < roles.size() ? source.colour[0] : 0;
             part.roughness[v] = source.colour[1];
-            part.hand[v] = source.colour[2] <= 2 ? source.colour[2] : 0;
-            part.digit[v] = source.colour[3] <= 3 ? source.colour[3] : 0;
             if (part.bone < 0)
             {
                 SkinWeights& weights = part.weights[v];
@@ -175,28 +205,6 @@ bool SuitAsset::Load(const std::string& path)
                 PRED_LOG_ERROR(Asset, "Suit: {}'s part '{}' points past its own corners", path, part.name);
                 return false;
             }
-        }
-        if (in.Get<uint8_t>() != 0)
-        {
-            const uint8_t* gripBytes = in.Bytes(static_cast<size_t>(vertexCount) * 6 * sizeof(float));
-            if (gripBytes == nullptr)
-            {
-                PRED_LOG_ERROR(Asset, "Suit: {} ends part way through its part '{}''s grip", path, part.name);
-                return false;
-            }
-            part.gripMove.resize(vertexCount);
-            part.gripTurn.resize(vertexCount);
-            for (uint32_t v = 0; v < vertexCount; ++v)
-            {
-                float six[6];
-                std::memcpy(six, gripBytes + static_cast<size_t>(v) * sizeof(six), sizeof(six));
-                part.gripMove[v] = {six[0], six[1], six[2]};
-                part.gripTurn[v] = {six[3], six[4], six[5]};
-            }
-        }
-        else
-        {
-            std::fill(part.hand.begin(), part.hand.end(), static_cast<uint8_t>(0));
         }
     }
     size_t triangles = 0;
@@ -550,8 +558,8 @@ Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLi
         return material;
     }
     const std::filesystem::path folder = Paths::AssetsRoot() / "Textures" / "suit";
-    static constexpr const char* kAtlases[] = {"suit_gear", "suit_cloth", "suit_extra", "suit_clothes"};
-    const std::string atlas = kAtlases[std::clamp(part.atlas, 0, 3)];
+    static constexpr const char* kAtlases[] = {"suit_gear", "suit_cloth", "suit_extra", "suit_clothes", "suit_gloves", "work_gloves"};
+    const std::string atlas = kAtlases[std::clamp(part.atlas, 0, 5)];
     material.baseColorTexture = part.atlas == 1 ? ClothColour(look, textures)
                                                 : textures.LoadSurfaceMap((folder / (atlas + "_d.png")).string(), atlas + "_d");
     material.normalTexture = textures.LoadSurfaceMap((folder / (atlas + "_n.png")).string(), atlas + "_n");

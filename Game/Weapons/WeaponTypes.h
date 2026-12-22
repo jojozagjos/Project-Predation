@@ -79,7 +79,6 @@ struct WeaponDefinition
     // Recoil kicks the view
     float recoilPitch = 1.4f;
     float recoilYaw = 0.35f;
-    float recoilRecover = 9.0f;
     // How fast the view chases the kick, as a rate
     float recoilRise = 26.0f;
     // The shove, in degrees, and how quickly it settles

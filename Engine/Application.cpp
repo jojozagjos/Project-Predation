@@ -263,8 +263,17 @@ int Application::Run(Game& game, int argc, char** argv)
             PRED_PROFILE_SCOPE("FixedUpdate");
             m_fixedStep.SetStep(1.0 / static_cast<double>(std::max(1, cv_fixedHz.Get())));
             m_fixedStepsLastFrame = m_fixedStep.Accumulate(m_simulationHeld ? 0.0 : dt);
+            // Kept up with the clock through slow frames, unless the steps themselves are what is slow
+            constexpr int kAlways = 5;
+            constexpr double kSpent = 0.06;
+            const double began = m_clock.ElapsedSeconds();
             for (int i = 0; i < m_fixedStepsLastFrame; ++i)
             {
+                if (i >= kAlways && m_clock.ElapsedSeconds() - began > kSpent)
+                {
+                    m_fixedStepsLastFrame = i;
+                    break;
+                }
                 game.OnFixedUpdate(m_fixedStep.Step());
                 if (cv_physicsEnabled.Get())
                 {

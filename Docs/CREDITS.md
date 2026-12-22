@@ -114,15 +114,7 @@ high-quality preview; made mono 48 kHz, cut, levelled, and the loops crossfaded 
 
 ### The guns -- `Assets/Models/Weapons/`
 
-All four by **DU1701** on Sketchfab (sketchfab.com/DU1701), **CC BY 4.0**. Split into moving parts, with hands and
-animations added for the game; the downloads are kept in `Assets/Models/Source/Weapons/`.
-
-| Model | Used for |
-|---|---|
-| **DU1701, "Beretta 92FS"** (sketchfab.com/3d-models/587075dd58aa41d583d70d942af1d100) | the CIRRA Sidearm, `beretta_92fs` |
-| **DU1701, "M4A1"** (sketchfab.com/3d-models/c0313e9f6c164de8903615c4297a2485) | the CIRRA Carbine, `m4a1_carbine` |
-| **DU1701, "Remington 700"** (sketchfab.com/3d-models/59ccb22c70de49fc83d1e123fba5fc4a) | the CIRRA Rifle, `r700_rifle` |
-| **DU1701, "Remington 870"** (sketchfab.com/3d-models/2c3a073862af417ea918da5bc817394e) | the CIRRA Shotgun, `m870_shotgun` |
+Made for the game: each is built by its own script in `Assets/Models/Source/Weapons/`.
 
 ## Code
 

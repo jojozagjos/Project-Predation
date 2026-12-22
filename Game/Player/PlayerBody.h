@@ -16,6 +16,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pred
@@ -300,12 +301,36 @@ public:
         bool emptyHold = false;
         // How far through working the action after a shot, 1 when done
         float cycle = 1.0f;
+        // Loaded a round at a time, and how many are carried to load
+        bool singly = false;
+        int reserve = 99;
+        // In it now, and when full
+        int rounds = 1;
+        int magazine = 1;
 
         std::string clip;
         float clipProgress = 0.0f;
     };
 
     // Puts a weapon in the character's hands, built from its data entry
+    // A magazine thrown clear of the weapon, for the world to take on
+    struct ThrownMagazine
+    {
+        struct Piece
+        {
+            MeshHandle mesh;
+            Material material;
+        };
+        std::vector<Piece> pieces;
+        glm::vec3 centre{0.0f}; // of the box round it, in its own frame
+        glm::vec3 half{0.0f};
+        glm::vec3 position{0.0f};
+        glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec3 velocity{0.0f};
+        glm::vec3 spin{0.0f};
+    };
+    std::vector<ThrownMagazine> TakeThrown() { return std::exchange(m_thrown, {}); }
+
     void SetWeapon(Scene& scene, MeshLibrary& meshes, const WeaponDefinition* definition);
     // Puts a model in the hands directly, without going through the weapon database or the disk
     void SetWeaponFromModel(Scene& scene, MeshLibrary& meshes, const WeaponDefinition& definition,
@@ -524,10 +549,13 @@ private:
     std::array<float, 2> m_grip{0.0f, 0.0f};
     std::array<float, 2> m_gripIndex{0.0f, 0.0f};
     std::array<float, 2> m_gripThumb{0.0f, 0.0f};
-    mutable MeshData m_suitGripped;
+    // How far each hand is off the weapon, a clip having it elsewhere
+    std::array<float, 2> m_handAway{};
     MeshLibrary* m_meshes = nullptr;
 
     std::vector<Entity> m_weaponParts;
+    std::vector<ThrownMagazine> m_thrown;
+    void ThrowMagazine(Scene& scene);
     std::vector<Transform> m_weaponPartTransforms;
     Entity m_weaponEntity;  // the first part, and what HasWeapon asks about
     Entity m_muzzleFlashEntity;
@@ -599,6 +627,24 @@ private:
     glm::vec3 m_reloadHandLocal{0.0f};
     bool m_reloadHandValid = false;
     bool m_reloadRunning = false;
+    // Loading singly: how far the weapon is rolled over for it, 0 to 1, over all the rounds of it
+    float m_feedLean = 0.0f;
+    // Rounds left in the rack on its side (-1 not counted yet), and the one being taken now
+    int m_rack = -1;
+    bool m_rackTaken = false;
+    bool m_fromPouch = false;
+    float m_feedLast = 1.0f;
+    glm::vec3 m_rackReach{0.0f};
+    // A block of chambers stepping through the weapon: how many steps from its middle
+    float m_blockStep = 0.0f;
+    void UpdateRack();
+    // The clip being shown, and where the weapon is for it
+    std::string m_shownClip;
+    float m_shownClipAt = 0.0f;
+    glm::mat4 m_weaponMatrix{1.0f};
+    glm::vec3 m_blockShift{0.0f};
+    glm::vec3 m_carriedVelocity{0.0f};
+    bool m_magazineThrown = false;
     float m_flatness = 0.0f;            // 0 upright, 1 fully prone
     // How far through the crouch, 0 standing to 1 fully down
     float m_crouchness = 0.0f;

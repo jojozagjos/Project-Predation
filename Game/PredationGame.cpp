@@ -745,6 +745,7 @@ void PredationGame::ResetWorld()
     m_lockerStep.t = -1.0f;
     m_tracers.clear();
     ClearBulletHoles();
+    ClearFallenMagazines();
     m_remoteRespawnTimers.clear();
     m_respawnTimer = 0.0f;
     ClearCorpses();
@@ -958,6 +959,7 @@ void PredationGame::ChangeFacility(uint16_t seed)
     }
     ResetMission();
     ClearBulletHoles();
+    ClearFallenMagazines();
     ClearFlares();
     ClearCorpses();
     ++m_siteEpoch;
@@ -1217,6 +1219,7 @@ void PredationGame::OnShutdown()
     }
     m_itemIcons.Shutdown();
     ClearProps();
+    ClearFallenMagazines();
     // Here, while the scene still exists
     ClearCreatures();
     m_body.Destroy(m_scene);
@@ -3185,6 +3188,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
         pose.emptyHold = !m_weapon.IsReloading() && m_weapon.rounds <= 0 && EquippedWeapon() != nullptr;
         // Runs 0 at the start of the reload to 1 at the end
         pose.reload = pose.reloading ? ReloadProgress() : -1.0f;
+        pose.singly = weapon->loadSingly;
+        pose.reserve = m_weapon.reserve;
+        pose.rounds = m_weapon.rounds;
+        pose.magazine = weapon->magazineSize;
         pose.kick = m_weaponKick;
         pose.draw = m_weaponDraw;
         pose.holster = m_weaponHolster;
@@ -3192,6 +3199,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
         if (m_weapon.fireCooldown > 0.0f && m_weapon.rounds > 0)
         {
             pose.cycle = 1.0f - m_weapon.fireCooldown * weapon->roundsPerMinute / 60.0f;
+        }
+        if (!m_heldClip.empty())
+        {
+            pose.clip = m_heldClip;
+            pose.clipProgress = m_heldClipAt;
         }
         m_body.SetWeaponPose(pose);
     }
@@ -4306,6 +4318,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
     UpdateSounds(deltaSeconds);
     laps.Mark("Update: net, sound");
     SyncDynamicProps();
+    TakeThrownMagazines(m_body);
+    UpdateFallenMagazines(deltaSeconds);
     UpdateCreatureVisuals(deltaSeconds);
     UpdateFlares(deltaSeconds);
     laps.Mark("Update: creatures, props");
@@ -4374,6 +4388,92 @@ void PredationGame::ClearProps()
         m_scene.Destroy(prop.entity);
     }
     m_props.clear();
+}
+
+void PredationGame::TakeThrownMagazines(PlayerBody& body)
+{
+    constexpr size_t kMost = 14;
+    PhysicsWorld& physics = m_app->GetPhysics();
+    for (const PlayerBody::ThrownMagazine& thrown : body.TakeThrown())
+    {
+        Transform at;
+        at.position = thrown.position + thrown.rotation * thrown.centre;
+        at.rotation = thrown.rotation;
+        FallenMagazine fallen;
+        fallen.body = physics.CreateBox(glm::max(thrown.half, glm::vec3(0.008f)), at, BodyMotion::Dynamic, 1800.0f, PhysicsLayer::Debris);
+        if (!fallen.body.IsValid())
+        {
+            continue;
+        }
+        fallen.centre = thrown.centre;
+        physics.SetLinearVelocity(fallen.body, thrown.velocity);
+        physics.SetAngularVelocity(fallen.body, thrown.spin);
+        for (const PlayerBody::ThrownMagazine::Piece& piece : thrown.pieces)
+        {
+            Transform placed;
+            placed.position = thrown.position;
+            placed.rotation = thrown.rotation;
+            fallen.pieces.push_back(m_scene.CreateMeshEntity("magazine", placed, piece.mesh, piece.material));
+        }
+        if (m_fallenMagazines.size() >= kMost)
+        {
+            m_fallenMagazines.front().age = 1.0e6f;
+        }
+        m_fallenMagazines.push_back(std::move(fallen));
+    }
+}
+
+void PredationGame::UpdateFallenMagazines(float dt)
+{
+    constexpr float kLie = 120.0f;
+    PhysicsWorld& physics = m_app->GetPhysics();
+    for (FallenMagazine& fallen : m_fallenMagazines)
+    {
+        fallen.age += dt;
+        if (!physics.IsValid(fallen.body))
+        {
+            continue;
+        }
+        const Transform at = physics.GetTransform(fallen.body);
+        for (const Entity piece : fallen.pieces)
+        {
+            if (Transform* transform = m_scene.GetTransform(piece))
+            {
+                transform->position = at.position - at.rotation * fallen.centre;
+                transform->rotation = at.rotation;
+            }
+        }
+        // Its first knock on the floor
+        const float speed = glm::length(physics.GetLinearVelocity(fallen.body));
+        if (!fallen.landed && fallen.speed > 1.2f && speed < fallen.speed * 0.8f)
+        {
+            fallen.landed = true;
+            PlayNamed("Weapons/mag_out", at.position, 0.5f, 0.78f, true);
+        }
+        fallen.speed = speed;
+    }
+    std::erase_if(m_fallenMagazines, [&](const FallenMagazine& fallen)
+                  {
+                      if (fallen.age < kLie)
+                      {
+                          return false;
+                      }
+                      physics.DestroyBody(fallen.body);
+                      for (const Entity piece : fallen.pieces)
+                      {
+                          m_scene.Destroy(piece);
+                      }
+                      return true;
+                  });
+}
+
+void PredationGame::ClearFallenMagazines()
+{
+    for (FallenMagazine& fallen : m_fallenMagazines)
+    {
+        fallen.age = 1.0e6f;
+    }
+    UpdateFallenMagazines(0.0f);
 }
 
 void PredationGame::SyncDynamicProps()

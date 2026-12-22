@@ -2045,7 +2045,7 @@ bool ModelEditor::DropFile(const std::string& path)
         return false;
     }
     // A dropped file with nothing open yet names the model, because that is nearly always what
-    // somebody meant: they dragged m4a1_carbine.glb in to make m4a1_carbine.
+    // somebody meant: they dragged riveter_carbine.glb in to make riveter_carbine.
     if (m_model.parts.empty() && m_saveName == "new_model")
     {
         m_saveName = file.stem().string();

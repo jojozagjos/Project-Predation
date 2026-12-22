@@ -127,7 +127,7 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
              UnknownKeys(node, {"key", "name", "item", "model", "fire_mode", "burst_count", "rounds_per_minute", "magazine",
                                 "reserve", "reload_seconds", "reload_empty_seconds", "reload_sounds", "reload_empty_sounds",
                                 "damage", "range", "spread_hip", "spread_aim", "spread_per_shot", "spread_max",
-                                "spread_recover", "recoil_pitch", "recoil_yaw", "recoil_recover", "recoil_rise",
+                                "spread_recover", "recoil_pitch", "recoil_yaw", "recoil_rise",
                                 "shake_amount", "shake_damping", "shake_stiffness", "aim_seconds", "aim_speed_scale", "size",
                                 "color", "muzzle_forward", "pellets", "pellet_spread", "load_singly", "cycle_sounds", "scope_zoom"}))
         {
@@ -166,7 +166,6 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
         ReadField(node, "spread_recover", definition.spreadRecover);
         ReadField(node, "recoil_pitch", definition.recoilPitch);
         ReadField(node, "recoil_yaw", definition.recoilYaw);
-        ReadField(node, "recoil_recover", definition.recoilRecover);
         ReadField(node, "recoil_rise", definition.recoilRise);
         ReadField(node, "shake_amount", definition.shakeAmount);
         ReadField(node, "shake_stiffness", definition.shakeStiffness);

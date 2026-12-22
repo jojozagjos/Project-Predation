@@ -1446,7 +1446,8 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
 
         UpdateRemoteItemUse(*avatar, remote.id, frameDeltaSeconds);
         avatar->weaponKick = std::max(avatar->weaponKick - frameDeltaSeconds * 7.0f, 0.0f);
-        if (const WeaponDefinition* held = WeaponHeldBy(remote.id))
+        const WeaponDefinition* held = WeaponHeldBy(remote.id);
+        if (held != nullptr)
         {
             avatar->weaponCycle = std::min(avatar->weaponCycle + frameDeltaSeconds * held->roundsPerMinute / 60.0f, 1.0f);
         }
@@ -1457,6 +1458,9 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         weaponPose.reloading = remote.reloading;
         weaponPose.reload = remote.reloadProgress;
         weaponPose.reloadEmpty = remote.reloadEmpty;
+        weaponPose.singly = held != nullptr && held->loadSingly;
+        weaponPose.magazine = held != nullptr ? held->magazineSize : 1;
+        weaponPose.rounds = weaponPose.magazine;
         weaponPose.emptyHold = !remote.reloading && remote.reloadEmpty;
         weaponPose.kick = avatar->weaponKick;
         weaponPose.cycle = avatar->weaponCycle;
@@ -1487,6 +1491,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         avatar->body.SetLampLit(m_scene, avatar->torchOn && remote.alive);
         avatar->body.Update(m_scene, avatar->state, avatar->view, config, m_app->GetPhysics(),
                             frameDeltaSeconds);
+        TakeThrownMagazines(avatar->body);
     }
 }
 

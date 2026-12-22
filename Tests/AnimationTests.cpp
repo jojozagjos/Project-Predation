@@ -577,7 +577,7 @@ TEST_CASE("The carbine's reload takes the magazine out in the hand and puts it b
 {
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
     ModelAsset model;
-    REQUIRE(model.LoadFromFile(ModelPath("m4a1_carbine")));
+    REQUIRE(model.LoadFromFile(ModelPath("riveter_carbine")));
     const AnimationClip* reload = model.FindClip("reload");
     REQUIRE(reload != nullptr);
     const ModelPart* magazine = model.FindPart("magazine");
@@ -597,7 +597,7 @@ TEST_CASE("Working the shotgun's pump, the hand on it goes with it", "[clip][cyc
 {
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
     ModelAsset model;
-    REQUIRE(model.LoadFromFile(ModelPath("m870_shotgun")));
+    REQUIRE(model.LoadFromFile(ModelPath("breaker_shotgun")));
     const AnimationClip* cycle = model.FindClip("cycle");
     const ModelPart* pump = model.FindPart("pump");
     REQUIRE(cycle != nullptr);

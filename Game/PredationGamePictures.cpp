@@ -52,7 +52,7 @@ void SuitPicture(ScreenModel& into, const std::string& key, int tier)
     }
     const auto worn = [&](const SuitPartAsset& part)
     {
-        if (part.atlas == 3)
+        if (part.WorkClothes())
         {
             return false; // The work clothes
         }
@@ -98,7 +98,7 @@ void BeltPicture(ScreenModel& into)
     }
     for (const SuitPartAsset& part : suit->parts)
     {
-        if (part.atlas == 3 || !(part.upgrade.empty() || part.tierMin == 0))
+        if (part.WorkClothes() || !(part.upgrade.empty() || part.tierMin == 0))
         {
             continue;
         }

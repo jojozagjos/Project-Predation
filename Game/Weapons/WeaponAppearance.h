@@ -25,6 +25,12 @@ struct WeaponVisual
         MeshData mesh;
         Material material;
         glm::mat4 rest{1.0f};
+        // The part it goes with (itself, unless it has a parent)
+        std::string moves;
+        // The second magazine, only seen in a clip that moves it
+        bool spare = false;
+        // The rounds in a magazine, gone once it is empty
+        bool rounds = false;
     };
 
     std::vector<Part> parts;
