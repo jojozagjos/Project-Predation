@@ -1,5 +1,6 @@
 #include "Game/World/SitePlan.h"
 
+#include "Game/World/SiteRoad.h"
 #include "Game/World/SiteStructures.h"
 
 #include "Game/World/FacilityMap.h"
@@ -406,7 +407,7 @@ SitePlan::Cave PlanCave(const SitePlan& plan, int index, const FacilityLayout::E
         }
         return false;
     };
-    const auto addPassage = [&](glm::vec3 from, float at, float heading, int count, float spread, float fall)
+    const auto addPassage = [&](glm::vec3 from, float at, float heading, int count, float spread, float fall, bool dug)
     {
         for (int k = 0; k < count; ++k)
         {
@@ -417,7 +418,8 @@ SitePlan::Cave PlanCave(const SitePlan& plan, int index, const FacilityLayout::E
                 const float turn = heading + random.Range(-spread, spread) * (1.0f + static_cast<float>(attempt) * 0.45f);
                 const float length = random.Range(8.0f, 16.0f);
                 const float next = std::clamp(at + random.Range(-fall, 0.8f), floor - 22.0f, floor);
-                const float radius = room(std::max(at, next), random.Range(2.0f, 3.4f));
+                const float natural = random.Range(2.0f, 3.4f);
+                const float radius = room(std::max(at, next), dug ? glm::mix(1.95f, 2.4f, (natural - 2.0f) / 1.4f) : natural);
                 const glm::vec3 a{from.x, at + radius * 0.55f, from.z};
                 const glm::vec3 b{from.x + std::sin(turn) * length, next + radius * 0.55f, from.z + std::cos(turn) * length};
                 if (!clear(b, radius) || !clear((a + b) * 0.5f, radius))
@@ -447,15 +449,18 @@ SitePlan::Cave PlanCave(const SitePlan& plan, int index, const FacilityLayout::E
     const float heading = std::atan2(cave.out.x, cave.out.z);
     const size_t trunk = cave.passages.size();
     const bool mine = plan.type == SitePlan::FacilityType::Mining;
-    addPassage(glm::vec3(start.x, floor, start.z), floor, heading, mine ? random.Int(24, 34) : random.Int(14, 22), 0.6f, 2.2f);
+    addPassage(glm::vec3(start.x, floor, start.z), floor, heading, mine ? random.Int(24, 34) : random.Int(14, 22), 0.6f, 2.2f, mine);
     const size_t made = cave.passages.size();
+    // A mine's dug all the way; another's a little way in, or not at all
+    const uint32_t digging = Mix(seed, 0xD16u);
+    cave.worked = static_cast<int>(mine ? made : digging % 100u < 45u ? std::min(made, static_cast<size_t>(4u + (digging >> 8) % 4u)) : 0u);
     // Long branches off it
     for (int branch = mine ? random.Int(6, 9) : random.Int(3, 6); branch > 0 && made > trunk + 2; --branch)
     {
         const SitePlan::Cave::Passage& from = cave.passages[static_cast<size_t>(random.Int(static_cast<int>(trunk) + 1, static_cast<int>(made) - 1))];
         const float off = std::atan2(from.b.x - from.a.x, from.b.z - from.a.z) + (random.Chance(0.5f) ? 1.0f : -1.0f) * random.Range(0.9f, 1.6f);
         const float level = from.b.y - from.radius * 0.55f;
-        addPassage(glm::vec3(from.b.x, level, from.b.z), level, off, random.Int(3, 7), 0.6f, 1.6f);
+        addPassage(glm::vec3(from.b.x, level, from.b.z), level, off, random.Int(3, 7), 0.6f, 1.6f, false);
     }
     // A cavern or two, where the way on has gone deep enough
     std::vector<size_t> deepest;
@@ -988,9 +993,6 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         building.outside = OutsideOf(plan.type, seed, static_cast<int>(index));
         Neglect(building, seed, static_cast<int>(index));
         building.outside.label = std::string("BLOCK ") + static_cast<char>('A' + static_cast<int>(index % 26));
-        // A mine's bunker
-        const bool buried = std::count(building.heights.begin(), building.heights.end(), building.ground) > 0;
-        building.workings = index == 0 && plan.type == FacilityType::Mining && building.ground >= 2 && buried ? 0 : -1;
         for (FacilityLayout::Lamp& lamp : building.lamps)
         {
             lamp.circuit += 100 * static_cast<int>(index + 1);
@@ -1067,11 +1069,11 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                 options.minFloors = 1;
                 options.maxFloors = 1;
                 options.basements = 2 + static_cast<int>(bunker % 2u);
-                // A mine's broken into a cave, most often
-                options.cave = caving < (plan.type == FacilityType::Mining ? 85u : 30u);
+                // A mine always goes on into the rock
+                options.cave = plan.type == FacilityType::Mining || caving < 30u;
             }
             // A main building with basements, now and then
-            else if (options.basements > 0 && caving < (plan.type == FacilityType::Mining ? 60u : 12u))
+            else if (options.basements > 0 && (plan.type == FacilityType::Mining || caving < 12u))
             {
                 options.cave = true;
             }
@@ -1218,7 +1220,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         }
     }
 
-    // Caves broken into from a mine's workings (FacilityLayout::caves)
+    // Caves come into from under a building (FacilityLayout::caves)
     for (size_t b = 0; b < plan.buildings.size(); ++b)
     {
         for (const FacilityLayout::Exit& mouth : plan.buildings[b].caves)
@@ -1451,6 +1453,40 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         }
     }
 
+    // The valleys out into the land from the open ground
+    {
+        Random valleys((static_cast<uint64_t>(seed) << 9) ^ 0x7A11E75ull);
+        const glm::vec2 middle{plan.origin.x + plan.size * 0.5f, plan.origin.z + plan.size * 0.5f};
+        const int valleyCount = valleys.Unit() < 0.5f ? 3 : 2;
+        const float first = valleys.Range(0.0f, 6.2831853f);
+        for (int i = 0; i < valleyCount; ++i)
+        {
+            const float angle = first + static_cast<float>(i) * 6.2831853f / static_cast<float>(valleyCount) + valleys.Range(-0.35f, 0.35f);
+            const glm::vec2 way{std::cos(angle), std::sin(angle)};
+            const glm::vec2 across{-way.y, way.x};
+            const float length = valleys.Range(80.0f, 130.0f);
+            const float bend = valleys.Range(-22.0f, 22.0f);
+            Valley valley;
+            valley.halfWidth = valleys.Range(14.0f, 22.0f);
+            valley.bowl = valleys.Range(22.0f, 30.0f);
+            // From the side of the open ground out, past the band round it and on
+            const float side = plan.size * 0.5f / std::max(std::abs(way.x), std::abs(way.y));
+            const glm::vec2 from = middle + way * side;
+            valley.line.push_back(from);
+            for (int k = 1; k <= 3; ++k)
+            {
+                const float t = static_cast<float>(k) / 3.0f;
+                valley.line.push_back(from + way * (SiteSpec::kRoam + length * t) + across * (bend * std::sin(t * 3.14159265f * 0.9f + 0.4f)));
+            }
+            valley.end = valley.line.back() + way * (valley.bowl * 0.4f);
+            plan.valleys.push_back(valley);
+        }
+    }
+    if (!submerged)
+    {
+        plan.roads = SiteRoad::Plan(plan, seed);
+    }
+
     std::vector<std::pair<glm::vec2, float>> cover; // centre and radius, in the world
     // Nothing at the foot of the shuttle's ramp
     cover.push_back({flat(plan.rampFoot.position), 6.0f});
@@ -1508,19 +1544,103 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         return false;
     };
     const int containers = kind == SiteKind::Facility || kind == SiteKind::Station ? random.Int(6, 10) : kind == SiteKind::Wreck ? random.Int(3, 6) : random.Int(1, 3);
-    for (int i = 0; i < containers; ++i)
+    const glm::vec3 box{6.06f, 2.59f, 2.44f};
+    // So many side by side, their long way `way`, now and then one on another
+    const auto rowOf = [&](const glm::vec2& middle, const glm::vec2& way, int count)
     {
-        glm::vec2 at;
-        if (!somewhere(3.4f, at))
+        const glm::vec2 side{-way.y, way.x};
+        for (int k = 0; k < count; ++k)
         {
-            continue;
+            const glm::vec2 at = middle + side * ((static_cast<float>(k) - static_cast<float>(count - 1) * 0.5f) * 2.85f) + way * random.Range(-0.25f, 0.25f);
+            const float yaw = std::atan2(-way.y, way.x) + random.Range(-0.02f, 0.02f);
+            plan.blocks.push_back({Kind::Container, glm::vec3(at.x, O.y + box.y * 0.5f - 0.02f, at.y), box, yaw});
+            if (random.Chance(0.3f))
+            {
+                plan.blocks.push_back({Kind::Container, glm::vec3(at.x, O.y + box.y * 1.5f - 0.02f, at.y), box, yaw + random.Range(-0.03f, 0.03f)});
+            }
         }
-        const float yaw = (random.Chance(0.5f) ? 0.0f : glm::half_pi<float>()) + random.Range(-0.08f, 0.08f);
-        const glm::vec3 size{6.06f, 2.59f, 2.44f};
-        plan.blocks.push_back({Kind::Container, glm::vec3(at.x, O.y + size.y * 0.5f - 0.02f, at.y), size, yaw});
-        if (random.Chance(0.3f))
+    };
+    int waiting = containers;
+    if (kind == SiteKind::Wreck)
+    {
+        // Thrown about
+        for (; waiting > 0; --waiting)
         {
-            plan.blocks.push_back({Kind::Container, glm::vec3(at.x, O.y + size.y * 1.5f - 0.02f, at.y), size, yaw + random.Range(-0.1f, 0.1f)});
+            glm::vec2 at;
+            if (somewhere(3.4f, at))
+            {
+                const float angle = random.Range(0.0f, 6.2831853f);
+                rowOf(at, {std::cos(angle), std::sin(angle)}, 1);
+            }
+        }
+    }
+    else if (!plan.roads.empty())
+    {
+        // Set down beside the road, the most of them near its end
+        const std::vector<glm::vec2>& line = plan.roads.front().line;
+        for (int attempt = 0; attempt < 90 && waiting > 0; ++attempt)
+        {
+            float back = 10.0f + random.Unit() * random.Unit() * 130.0f;
+            size_t k = line.size() - 1;
+            while (k > 1 && back > glm::distance(line[k], line[k - 1]))
+            {
+                back -= glm::distance(line[k], line[k - 1]);
+                --k;
+            }
+            const glm::vec2 way = glm::normalize(line[k] - line[k - 1]);
+            const glm::vec2 on = line[k] - way * back;
+            const int beside = std::min(waiting, random.Int(1, 3));
+            const float deep = static_cast<float>(beside) * 2.85f * 0.5f;
+            const float reach = std::max(3.2f, deep + 0.6f);
+            const glm::vec2 at = on + glm::vec2(-way.y, way.x) * (random.Chance(0.5f) ? 1.0f : -1.0f) * (plan.roads.front().width * 0.5f + 1.3f + deep);
+            bool fits = clear(at, reach);
+            for (const float end : {-3.2f, 0.0f, 3.2f})
+            {
+                fits = fits && SiteRoad::From(plan.roads, at + way * end) > deep + 0.8f;
+            }
+            if (fits)
+            {
+                cover.push_back({at, reach});
+                rowOf(at, way, beside);
+                waiting -= beside;
+            }
+        }
+    }
+    else if (!plan.buildings.empty())
+    {
+        // Against a wall
+        for (int attempt = 0; attempt < 60 && waiting > 0; ++attempt)
+        {
+            const FacilityLayout& building = plan.buildings[static_cast<size_t>(random.Int(0, static_cast<int>(plan.buildings.size()) - 1))];
+            glm::vec2 min;
+            glm::vec2 max;
+            Footprint(building, 0.0f, min, max);
+            const int side = random.Int(0, 3);
+            const glm::vec2 out = Outward(side);
+            const glm::vec2 along{std::abs(out.y), std::abs(out.x)};
+            const int beside = std::min(waiting, random.Int(1, 2));
+            const float deep = static_cast<float>(beside) * 2.85f * 0.5f;
+            const glm::vec2 corner = glm::mix(min, max, random.Range(0.1f, 0.9f)) * along + (glm::max(out, glm::vec2(0.0f)) * max + glm::max(-out, glm::vec2(0.0f)) * min);
+            const float reach = std::max(3.2f, deep + 0.6f);
+            const glm::vec2 at = corner + out * (reach + 3.4f);
+            if (clear(at, reach))
+            {
+                cover.push_back({at, reach});
+                rowOf(at, along, beside);
+                waiting -= beside;
+            }
+        }
+    }
+    // Nothing else on the road
+    for (const Road& road : plan.roads)
+    {
+        for (size_t k = 0; k + 1 < road.line.size(); ++k)
+        {
+            const float length = glm::distance(road.line[k], road.line[k + 1]);
+            for (float d = 0.0f; d < length; d += 3.0f)
+            {
+                cover.push_back({glm::mix(road.line[k], road.line[k + 1], d / length), road.width * 0.5f});
+            }
         }
     }
     const int rocks = kind == SiteKind::Survey ? random.Int(34, 48) : random.Int(18, 28);
@@ -2010,7 +2130,6 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                 put(Kind::Gantry, at, {18.0f, 11.0f, 9.0f}, yaw, 12.0f);
                 const glm::vec2 x{std::cos(yaw), -std::sin(yaw)};
                 const glm::vec2 z{std::sin(yaw), std::cos(yaw)};
-                const glm::vec3 box{6.06f, 2.59f, 2.44f};
                 for (const float along : {-4.5f, 2.5f})
                 {
                     for (const float across : {-1.6f, 1.6f})
@@ -2062,35 +2181,6 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         {
             put(Kind::WeatherStation, at, {1.0f, 6.0f, 1.0f}, built.Range(0.0f, 6.28f), 1.5f);
             plan.blocks.push_back({Kind::Fence, glm::vec3(at.x, O.y + 0.6f, at.y), {5.0f, 1.2f, 5.0f}, facing(-towards)});
-        }
-    }
-    // The valleys out into the land from the open ground
-    {
-        Random valleys((static_cast<uint64_t>(seed) << 9) ^ 0x7A11E75ull);
-        const glm::vec2 middle{plan.origin.x + plan.size * 0.5f, plan.origin.z + plan.size * 0.5f};
-        const int valleyCount = valleys.Unit() < 0.5f ? 3 : 2;
-        const float first = valleys.Range(0.0f, 6.2831853f);
-        for (int i = 0; i < valleyCount; ++i)
-        {
-            const float angle = first + static_cast<float>(i) * 6.2831853f / static_cast<float>(valleyCount) + valleys.Range(-0.35f, 0.35f);
-            const glm::vec2 way{std::cos(angle), std::sin(angle)};
-            const glm::vec2 across{-way.y, way.x};
-            const float length = valleys.Range(80.0f, 130.0f);
-            const float bend = valleys.Range(-22.0f, 22.0f);
-            Valley valley;
-            valley.halfWidth = valleys.Range(14.0f, 22.0f);
-            valley.bowl = valleys.Range(22.0f, 30.0f);
-            // From the side of the open ground out, past the band round it and on
-            const float side = plan.size * 0.5f / std::max(std::abs(way.x), std::abs(way.y));
-            const glm::vec2 from = middle + way * side;
-            valley.line.push_back(from);
-            for (int k = 1; k <= 3; ++k)
-            {
-                const float t = static_cast<float>(k) / 3.0f;
-                valley.line.push_back(from + way * (SiteSpec::kRoam + length * t) + across * (bend * std::sin(t * 3.14159265f * 0.9f + 0.4f)));
-            }
-            valley.end = valley.line.back() + way * (valley.bowl * 0.4f);
-            plan.valleys.push_back(valley);
         }
     }
     if (submerged)

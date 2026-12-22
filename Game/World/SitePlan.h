@@ -154,7 +154,7 @@ struct SitePlan
         std::vector<glm::ivec2> cells;
     };
     std::vector<Tunnel> tunnels;
-    // A cave, broken into from a mine's workings (FacilityLayout::workings)
+    // A cave, come into from under a building (FacilityLayout::caves)
     struct Cave
     {
         int building = -1;
@@ -203,6 +203,8 @@ struct SitePlan
         float FloorUnder(const glm::vec3& at) const;
         // Each of its adits, the first and every other building's, as one
         Adit First() const { return {building, mouth, out, adit}; }
+        // How many of its passages, from the first on, were dug: propped, railed and lit (CaveWorks)
+        int worked = 0;
         // Its way up to the open, where it has one
         std::vector<int> opening;
     };
@@ -265,11 +267,13 @@ struct SitePlan
         std::vector<ModelPart> dressing;
     };
     std::vector<Outlying> outlying;
-    // Roads out across the land (an outpost's road in)
+    // Roads out across the land (an outpost's road in, a site's: SiteRoad)
     struct Road
     {
         std::vector<glm::vec2> line;
         float width = 8.0f;
+        float made = 0.9f; // how much of the ground is laid gravel
+        float worn = 0.0f; // how plain the ruts in it are
     };
     std::vector<Road> roads;
     // No cliffs or ravines round where anybody may go, only the soft limit

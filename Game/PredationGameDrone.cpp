@@ -5,6 +5,7 @@
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Debug/FrameStats.h"
+#include "Game/World/CaveWorks.h"
 #include "Game/World/FacilityOutside.h"
 
 #include <bgfx/bgfx.h>
@@ -138,44 +139,6 @@ void PredationGame::RegisterDroneCommands()
                                 m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
                                 m_lookYaw = std::atan2(climb.x, -climb.y);
                                 m_lookPitch = glm::radians(15.0f);
-                            });
-    console.RegisterCommand("site_workings", "Stand in a mine's workings, at a corner or a bend of its track if it has one, looking along it: "
-                            "site_workings [nth]",
-                            [this](const std::vector<std::string>& args)
-                            {
-                                // For looking at its rails and rock
-                                const int wanted = args.size() >= 2 ? std::atoi(args[1].c_str()) : 0;
-                                int seen = 0;
-                                for (const FacilityLayout& building : m_facility.Plan().buildings)
-                                {
-                                    const int f = building.workings;
-                                    if (f < 0)
-                                    {
-                                        continue;
-                                    }
-                                    const auto corridor = [&](int x, int z)
-                                    { return x >= 0 && z >= 0 && x < building.width && z < building.depth && building.At(f, x, z) == FacilityLayout::Cell::Corridor; };
-                                    for (int z = 0; z < building.depth; ++z)
-                                    {
-                                        for (int x = 0; x < building.width; ++x)
-                                        {
-                                            const bool corner = corridor(x, z) && corridor(x + 1, z) && corridor(x, z + 1) && !corridor(x + 1, z + 1) &&
-                                                                !corridor(x - 1, z) && !corridor(x, z - 1);
-                                            if (!corner || seen++ != wanted)
-                                            {
-                                                continue;
-                                            }
-                                            // Back down the +z arm, looking at the corner (towards -z)
-                                            const glm::vec3 at = FacilityMap::ToWorld(building, f, glm::vec2(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 3.2f));
-                                            m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
-                                            m_lookYaw = 0.0f;
-                                            m_lookPitch = glm::radians(-28.0f);
-                                            m_app->GetConsole().Print("A corner of the workings at " + std::to_string(at.x) + " " + std::to_string(at.z));
-                                            return;
-                                        }
-                                    }
-                                }
-                                m_app->GetConsole().PrintError("No corner of a mine's workings here (" + std::to_string(seen) + " found).");
                             });
     console.RegisterCommand("site_ladder", "Stand in front of one of the site's ladders, facing it: site_ladder <ladder> [top]",
                             [this](const std::vector<std::string>& args)
@@ -708,7 +671,7 @@ void PredationGame::RegisterDroneCommands()
                                 m_lookPitch = std::asin(way.y);
                             });
     console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] [back] (adit 0 the mine's, 1 on another building's joined to it; back: from the cave); "
-                            "site_cave [n] water: over the water in its lowest chamber, if it is flooded",
+                            "site_cave [n] water: over the water in its lowest chamber, if it is flooded; site_cave [n] dug <0 to 1>: so far along its track",
                             [this](const std::vector<std::string>& args)
                             {
                                 const SitePlan& plan = m_facility.Plan();
@@ -735,6 +698,22 @@ void PredationGame::RegisterDroneCommands()
                                     m_player.Teleport(at);
                                     m_lookPitch = -0.2f;
                                     PRED_LOG_INFO(Gameplay, "site_cave: cave {} over its water at {:.1f} {:.1f} {:.1f} (a chamber {:.1f} across)", c, at.x, at.y, at.z, lowest->w);
+                                    return;
+                                }
+                                if (args.size() >= 3 && args[2] == "dug")
+                                {
+                                    const std::vector<glm::vec3> line = CaveWorks::Of(cave).line;
+                                    if (line.size() < 4)
+                                    {
+                                        m_app->GetConsole().PrintError("Nobody has dug in that cave.");
+                                        return;
+                                    }
+                                    const float share = args.size() >= 4 ? std::clamp(std::strtof(args[3].c_str(), nullptr), 0.0f, 1.0f) : 0.0f;
+                                    const size_t i = static_cast<size_t>(share * static_cast<float>(line.size() - 3));
+                                    const glm::vec3 on = line[i + 2] - line[i];
+                                    m_player.Teleport(line[i] + glm::vec3(0.0f, 0.15f, 0.0f));
+                                    m_lookYaw = std::atan2(on.x, -on.z);
+                                    m_lookPitch = std::atan2(on.y, std::hypot(on.x, on.z));
                                     return;
                                 }
                                 const size_t a = args.size() >= 3 ? std::strtoul(args[2].c_str(), nullptr, 10) : 0;

@@ -108,11 +108,7 @@ public:
             Frost,
             Rubble,
             Own,
-            // A mine's workings (FacilityLayout::workings)
-            Rock,
             RockFloor,
-            // Its walls' and roof's boxes, felt only
-            RockShell,
             Earth,
             // A prop's pages and labels (Surfaces::Prints), its lit screens, and what is seen through
             Print,
@@ -128,8 +124,8 @@ public:
         bool Structural() const
         {
             return kind == Kind::Floor || kind == Kind::Ceiling || kind == Kind::Wall || kind == Kind::Duct || kind == Kind::Fill ||
-                   kind == Kind::Cladding || kind == Kind::Sill || kind == Kind::Roofing || kind == Kind::Foundation || kind == Kind::Rock ||
-                   kind == Kind::RockFloor || kind == Kind::RockShell || kind == Kind::Earth;
+                   kind == Kind::Cladding || kind == Kind::Sill || kind == Kind::Roofing || kind == Kind::Foundation ||
+                   kind == Kind::RockFloor || kind == Kind::Earth;
         }
     };
 

@@ -2135,7 +2135,7 @@ struct Planner
             case P::Workshop: chance = 0.35f; break;
             default: break;
             }
-            if (!draw.Chance(chance) || static_cast<int>(r) == plan.lairRoom || room.floor == plan.workings)
+            if (!draw.Chance(chance) || static_cast<int>(r) == plan.lairRoom)
             {
                 continue;
             }

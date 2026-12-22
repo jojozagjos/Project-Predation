@@ -1,4 +1,7 @@
 #include "Game/World/SiteMap.h"
+
+#include "Game/World/CaveWorks.h"
+#include "Game/World/SiteRoad.h"
 #include "Game/World/Spoor.h"
 
 #include "Game/Mission/Mission.h"
@@ -7,6 +10,7 @@
 #include "Game/World/PropKit.h"
 
 #include "Engine/Core/Loading.h"
+#include "Engine/Core/ParallelFor.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Mesh.h"
 #include "Engine/Render/Sdf.h"
@@ -31,6 +35,7 @@
 #include <cmath>
 #include <future>
 #include <map>
+#include <tuple>
 #include <unordered_map>
 #include <set>
 #include <string>
@@ -961,8 +966,19 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
         high = glm::max(high, glm::vec3(opening.second.x + 2.0f, top + 2.0f, opening.second.y + 2.0f));
     }
     const DistanceGrid grid = SampleDistance(low, high, kCellSize, field);
+    LoadingPulse();
     MeshData surface = SurfaceNets(grid);
-    for (MeshVertex& vertex : surface.vertices)
+    const auto everyVertex = [&surface](const auto& each)
+    {
+        ParallelFor(surface.vertices.size(), [&](size_t from, size_t to)
+                    {
+                        for (size_t v = from; v < to; ++v)
+                        {
+                            each(surface.vertices[v]);
+                        }
+                    }, 512);
+    };
+    everyVertex([&](MeshVertex& vertex)
     {
         const auto gradient = [&](const glm::vec3& at)
         {
@@ -976,7 +992,8 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
         p -= gradient(p) * field(p);
         vertex.position = p;
         vertex.normal = gradient(p);
-    }
+    });
+    LoadingPulse();
     // Rock, not a smooth tube in one colour
     {
         const bool flooded = cave.water > cave.bottom;
@@ -994,7 +1011,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
             }
             return false;
         };
-        for (MeshVertex& vertex : surface.vertices)
+        everyVertex([&](MeshVertex& vertex)
         {
             glm::vec3 p = vertex.position;
             const glm::vec3 n = vertex.normal; // Out of the rock, into the cave
@@ -1035,7 +1052,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
                 rough = glm::mix(1.0f, 0.45f, wet);
             }
             vertex.color = (PaintVertex(colour) & 0x00FFFFFFu) | (static_cast<uint32_t>(rough * 255.0f + 0.5f) << 24);
-        }
+        });
         std::vector<glm::vec3> normals(surface.vertices.size(), glm::vec3(0.0f));
         for (size_t t = 0; t + 2 < surface.indices.size(); t += 3)
         {
@@ -1139,7 +1156,34 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
         std::vector<uint32_t> kept;
         surface = SimplifyMesh(surface, kMostTriangles, 0.05f, kept);
     }
-    builder.AddMesh("site_cave", Transform{}, surface, rock, true);
+    // In blocks, each lit by the lamps near it
+    {
+        constexpr float kBlock = 12.0f;
+        std::map<std::tuple<int, int, int>, MeshData> blocks;
+        std::map<std::tuple<int, int, int>, std::unordered_map<uint32_t, uint32_t>> remap;
+        for (size_t t = 0; t + 2 < surface.indices.size(); t += 3)
+        {
+            const glm::vec3 middle = (surface.vertices[surface.indices[t]].position + surface.vertices[surface.indices[t + 1]].position +
+                                      surface.vertices[surface.indices[t + 2]].position) / (3.0f * kBlock);
+            const std::tuple<int, int, int> key{static_cast<int>(std::floor(middle.x)), static_cast<int>(std::floor(middle.y)), static_cast<int>(std::floor(middle.z))};
+            MeshData& block = blocks[key];
+            std::unordered_map<uint32_t, uint32_t>& to = remap[key];
+            for (size_t k = 0; k < 3; ++k)
+            {
+                const uint32_t from = surface.indices[t + k];
+                const auto [found, fresh] = to.emplace(from, static_cast<uint32_t>(block.vertices.size()));
+                if (fresh)
+                {
+                    block.vertices.push_back(surface.vertices[from]);
+                }
+                block.indices.push_back(found->second);
+            }
+        }
+        for (const auto& [key, block] : blocks)
+        {
+            builder.AddMesh("site_cave", Transform{}, block, rock, true);
+        }
+    }
     if (opens)
     {
         PRED_LOG_INFO(Gameplay, "Site cave: its mouth in the open at {:.0f} {:.0f} (the ground left out from {:.0f} {:.0f} to {:.0f} {:.0f})",
@@ -1149,6 +1193,35 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
     const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
     PRED_LOG_INFO(Gameplay, "Site cave: from {:.0f} {:.0f} {:.0f}, {} passages, {} chambers, {} triangles, in {} ms", cave.mouth.x, cave.mouth.y, cave.mouth.z,
                   cave.passages.size(), cave.chambers.size(), surface.indices.size() / 3, took);
+}
+
+// What stands in the dug part of a cave (CaveWorks)
+void BuildCaveWorks(const SitePlan::Cave& cave, const CaveWorks& works, MapBuilder& builder)
+{
+    const char* model = cave.LiningOf(cave.First()) == SitePlan::Cave::Lining::Steel ? "adit_steel_set" : "adit_timber_set";
+    for (const CaveWorks::Set& set : works.sets)
+    {
+        Transform where;
+        where.position = set.at;
+        where.rotation = glm::angleAxis(std::atan2(set.way.x, set.way.z), glm::vec3(0.0f, 1.0f, 0.0f));
+        where.scale = glm::vec3(set.wide, set.high, 1.0f);
+        for (const PropKit::Part& part : PropKit::Find(model))
+        {
+            builder.AddMesh(model, where, part.mesh, FacilityMap::PartMaterial(part.kind), true);
+        }
+    }
+    for (const CaveWorks::Stretch& stretch : works.stretches)
+    {
+        builder.AddMesh("cave_rails", Transform{}, stretch.rails, FacilityMap::PartMaterial(FacilityMap::Piece::Kind::Steel), false);
+        if (!stretch.sleepers.indices.empty())
+        {
+            builder.AddMesh("cave_sleepers", Transform{}, stretch.sleepers, FacilityMap::PartMaterial(FacilityMap::Piece::Kind::Wood), false);
+        }
+        if (!stretch.cable.indices.empty())
+        {
+            builder.AddMesh("cave_cable", Transform{}, stretch.cable, FacilityMap::PartMaterial(FacilityMap::Piece::Kind::DarkSteel), false);
+        }
+    }
 }
 
 // How high a passage under the ground is inside, floor to roof (BuildTunnel)
@@ -1871,7 +1944,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
         }
     }
-    // The caves broken into from a mine's workings (SitePlan::Cave)
+    // The caves (SitePlan::Cave)
     MeshData caveMouthGround;
     if (!m_plan.caves.empty())
     {
@@ -1883,6 +1956,24 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             BuildCave(cave, m_terrain, c < m_terrain.CaveOpenings().size() ? m_terrain.CaveOpenings()[c] : std::pair<glm::vec2, glm::vec2>{}, builder, caveRock,
                       caveMouthGround);
             CaveCaches(cave, m_placements);
+            const CaveWorks works = CaveWorks::Of(cave);
+            BuildCaveWorks(cave, works, builder);
+            if (lights == nullptr)
+            {
+                continue;
+            }
+            for (size_t i = 0; i < works.lamps.size(); ++i)
+            {
+                const CaveWorks::Lamp& lamp = works.lamps[i];
+                // The further in, the fewer still going
+                const uint32_t roll = Mix(cave.seed, 0x1A3Eu + static_cast<uint32_t>(i));
+                const uint32_t out = 8u + static_cast<uint32_t>(lamp.along * 30.0f);
+                const LightMood mood = lamp.drowned || roll % 100u < out ? LightMood::Dead
+                                     : roll % 100u < out + 10u           ? LightMood::Flicker
+                                     : roll % 100u < out + 16u           ? LightMood::Failing
+                                                                         : LightMood::Steady;
+                lights->Add(scene, meshes, LightKind::Wall, mood, lamp.at, glm::vec3(0.0f, -1.0f, 0.0f), 100 * (cave.building + 1), roll | 1u, 8.5f);
+            }
         }
     }
     const glm::vec3 cliffColour = m_look.rock * 0.88f;
@@ -4192,16 +4283,41 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     }
     mark("lamps");
 
+    // Whether anything stands on the ground at a place
+    const auto covered = [this, &physics](float x, float z)
+    {
+        const float ground = m_terrain.Height(x, z);
+        const RayHit hit = physics.RayCastStatic(glm::vec3(x, ground + 30.0f, z), glm::vec3(0.0f, -1.0f, 0.0f), 30.5f);
+        return hit && hit.position.y > ground + 0.12f;
+    };
+    // The wheel ruts of its roads
+    if (!groundOnly && !m_plan.roads.empty())
+    {
+        const MeshData ruts = SiteRoad::Ruts(m_plan, m_terrain, seed, [this](float x, float z) { return GroundTint(x, z); }, covered);
+        if (!ruts.indices.empty())
+        {
+            const MeshHandle mesh = meshes.Upload(ruts, m_tag + "_ruts");
+            m_meshHandles.push_back(mesh);
+            Material marked = Material::Diffuse(glm::vec3(1.0f), 0.9f);
+            marked.weathering = 0.0f;
+            marked.decal = true;
+            const Entity entity = scene.CreateMeshEntity("site_ruts", Transform{}, mesh, marked);
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+            {
+                renderer->castsShadow = false;
+                renderer->blocksSky = false;
+                renderer->ignoresHiddenRegions = true; // Spread over the site
+            }
+            m_entities.push_back(entity);
+            m_farParts.push_back(entity);
+        }
+        PRED_LOG_INFO(Gameplay, "Site roads: {}, {} vertices of ruts", m_plan.roads.size(), ruts.vertices.size());
+    }
+    mark("roads");
+
     // The marks what lives here has left (Spoor)
     if (!groundOnly && m_fauna.Any())
     {
-        // Not under or across anything standing on the ground
-        const auto covered = [this, &physics](float x, float z)
-        {
-            const float ground = m_terrain.Height(x, z);
-            const RayHit hit = physics.RayCastStatic(glm::vec3(x, ground + 30.0f, z), glm::vec3(0.0f, -1.0f, 0.0f), 30.5f);
-            return hit && hit.position.y > ground + 0.12f;
-        };
         const Spoor::Marks marks = Spoor::Make(seed, m_plan, m_terrain, m_fauna, [this](float x, float z) { return GroundTint(x, z); }, covered);
         for (const bool stains : {true, false})
         {

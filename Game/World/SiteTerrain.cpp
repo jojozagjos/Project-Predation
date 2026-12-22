@@ -2700,7 +2700,7 @@ MeshData SiteTerrain::WaterMesh() const
     return mesh;
 }
 
-float SiteTerrain::FromRoad(float x, float z) const
+float SiteTerrain::FromRoad(float x, float z, float* made) const
 {
     const glm::vec2 at{x, z};
     float nearest = 1.0e9f;
@@ -2711,7 +2711,14 @@ float SiteTerrain::FromRoad(float x, float z) const
             const glm::vec2 a = road.line[k];
             const glm::vec2 ab = road.line[k + 1] - a;
             const float t = std::clamp(glm::dot(at - a, ab) / std::max(glm::dot(ab, ab), 1.0e-4f), 0.0f, 1.0f);
-            nearest = std::min(nearest, glm::distance(at, a + ab * t) - road.width * 0.5f);
+            if (const float away = glm::distance(at, a + ab * t) - road.width * 0.5f; away < nearest)
+            {
+                nearest = away;
+                if (made != nullptr)
+                {
+                    *made = road.made;
+                }
+            }
         }
     }
     return std::max(nearest, 0.0f);
@@ -2724,7 +2731,9 @@ float SiteTerrain::Road(float x, float z) const
         return 0.0f;
     }
     // Gravel to its edges, ragged there, the verge a little worn
-    return 1.0f - Smooth(0.0f, 1.2f, FromRoad(x, z) + 0.6f * (Noise(x / 2.5f, z / 2.5f, m_seed + 93u) - 0.5f));
+    float made = 0.0f;
+    const float from = FromRoad(x, z, &made);
+    return (1.0f - Smooth(0.0f, 1.2f, from + 0.6f * (Noise(x / 2.5f, z / 2.5f, m_seed + 93u) - 0.5f))) * made;
 }
 
 float SiteTerrain::Worn(float x, float z) const
@@ -2773,7 +2782,7 @@ glm::vec3 SiteTerrain::Colour(float x, float z, const glm::vec3& normal, const g
         soil = glm::mix(soil, soil * 1.12f + glm::vec3(0.02f, 0.015f, 0.0f), dry * 0.6f);
         // The trails worn bare by people going to and fro
         soil = glm::mix(soil, glm::mix(ground * 0.72f, rock * 0.85f, 0.3f) * glm::vec3(1.04f, 0.97f, 0.88f), Worn(x, z) * 0.95f);
-        soil = glm::mix(soil, glm::mix(ground * 0.8f, rock * 0.9f, 0.45f) + glm::vec3(0.03f), Road(x, z) * 0.9f);
+        soil = glm::mix(soil, glm::mix(ground * 0.8f, rock * 0.9f, 0.45f) + glm::vec3(0.03f), Road(x, z));
     }
     return glm::min(glm::mix(soil, rock, Rockiness(normal)) / Paint(ground, rock), glm::vec3(1.0f));
 }

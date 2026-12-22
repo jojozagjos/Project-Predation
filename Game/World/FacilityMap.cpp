@@ -149,7 +149,6 @@ const Material kCladdingMaterial = Material::Diffuse({0.24f, 0.25f, 0.25f}, 0.85
 const Material kSillMaterial = Material::Metal({0.3f, 0.3f, 0.31f}, 0.5f);
 // Under the ground, the outside wall's face
 const Material kFoundationMaterial = Material::Diffuse({0.4f, 0.4f, 0.38f}, 0.9f);
-const Material kRockMaterial = Material::Diffuse({0.36f, 0.33f, 0.3f}, 0.95f);
 const Material kRockFloorMaterial = Material::Diffuse({0.3f, 0.28f, 0.26f}, 0.95f);
 const Material kEarthMaterial = Material::Diffuse({0.3f, 0.36f, 0.22f}, 1.0f);
 // What a room's furnishing is made of (FacilityFurniture)
@@ -2078,7 +2077,7 @@ const Material& MaterialOf(Kind kind)
         {Kind::Enamel, &kEnamelMaterial, "helmet_composite", 0.8f, 0.0f},
         {Kind::Cladding, &kCladdingMaterial, "building_cladding", 4.0f, 0.2f}, {Kind::Sill, &kSillMaterial, "facility_stairs", 1.0f, 0.4f},
         {Kind::Foundation, &kFoundationMaterial, "concrete_slab", 3.0f, 0.3f},
-        {Kind::Rock, &kRockMaterial, "rock_cliff", 4.0f, 0.55f},        {Kind::RockFloor, &kRockFloorMaterial, "rock_ground", 3.0f, 0.55f},
+        {Kind::RockFloor, &kRockFloorMaterial, "rock_ground", 3.0f, 0.55f},
         {Kind::Earth, &kEarthMaterial, "grass_dirt", 3.0f, 0.5f},
         {Kind::Wood, &kWoodMaterial, "tabletop", 1.2f, 0.45f},          {Kind::Cardboard, &kCardboardMaterial, "facility_ceiling", 0.6f, 0.0f},
         {Kind::Fabric, &kFabricMaterial, "fabric_cushion", 0.8f, 0.3f},  {Kind::Bedding, &kBeddingMaterial, "fabric_cushion", 0.8f, 0.15f},
@@ -2218,12 +2217,8 @@ const char* NameOf(Kind kind)
         return "facility_roofing";
     case Kind::Foundation:
         return "facility_foundation";
-    case Kind::Rock:
-        return "facility_rock";
     case Kind::RockFloor:
         return "facility_rock_floor";
-    case Kind::RockShell:
-        return "facility_rock";
     case Kind::Earth:
         return "facility_earth";
     }
@@ -2720,337 +2715,6 @@ void MoonPool(const FacilityLayout& layout, Blueprint& out)
     out.ladders.push_back(ladder);
 }
 
-// A rock face made of a box
-MeshData RockFaces(const FacilityMap::Piece& piece, uint32_t seed, bool roof)
-{
-    MeshData mesh;
-    const glm::quat turn = glm::angleAxis(piece.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-    const glm::vec3 half = piece.size * 0.5f;
-    constexpr float kStep = 0.34f;
-    constexpr float kOut = 0.2f; // the most it stands out from the box's face
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        for (const float sign : {-1.0f, 1.0f})
-        {
-            const int u = (axis + 1) % 3;
-            const int v = (axis + 2) % 3;
-            const int nu = std::max(1, static_cast<int>(std::ceil(piece.size[u] / kStep)));
-            const int nv = std::max(1, static_cast<int>(std::ceil(piece.size[v] / kStep)));
-            glm::vec3 normal{0.0f};
-            normal[axis] = sign;
-            const glm::vec3 out = turn * normal;
-            const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
-            std::vector<glm::vec3> points(static_cast<size_t>((nu + 1) * (nv + 1)));
-            for (int j = 0; j <= nv; ++j)
-            {
-                for (int i = 0; i <= nu; ++i)
-                {
-                    glm::vec3 local{0.0f};
-                    local[axis] = sign * half[axis];
-                    local[u] = -half[u] + piece.size[u] * static_cast<float>(i) / static_cast<float>(nu);
-                    local[v] = -half[v] + piece.size[v] * static_cast<float>(j) / static_cast<float>(nv);
-                    const glm::vec3 world = piece.centre + turn * local;
-                    // Out from the face by the noise there, eased to nothing at its edges
-                    const float edge = std::min({local[u] + half[u], half[u] - local[u], local[v] + half[v], half[v] - local[v]});
-                    const float lump = Sdf::Fbm(world * 0.75f, seed, 3);
-                    const bool inward = axis != 1 || (roof && sign < 0.0f);
-                    const float push = inward ? (glm::clamp(lump * 1.25f - 0.15f, 0.0f, 1.0f) * kOut - 0.02f) * glm::smoothstep(0.0f, 0.35f, edge) : 0.0f;
-                    points[static_cast<size_t>(j * (nu + 1) + i)] = world + out * push;
-                }
-            }
-            for (int j = 0; j <= nv; ++j)
-            {
-                for (int i = 0; i <= nu; ++i)
-                {
-                    const auto at = [&](int a, int b) { return points[static_cast<size_t>(std::clamp(b, 0, nv) * (nu + 1) + std::clamp(a, 0, nu))]; };
-                    const glm::vec3 du = at(i + 1, j) - at(i - 1, j);
-                    const glm::vec3 dv = at(i, j + 1) - at(i, j - 1);
-                    glm::vec3 n = glm::cross(du, dv);
-                    n = glm::length(n) > 1.0e-8f ? glm::normalize(n) : out;
-                    if (glm::dot(n, out) < 0.0f)
-                    {
-                        n = -n;
-                    }
-                    MeshVertex vertex;
-                    vertex.position = at(i, j);
-                    vertex.normal = n;
-                    const glm::vec3 world = at(i, j);
-                    vertex.uv = glm::vec2(axis == 0 ? world.z : world.x, axis == 1 ? world.z : world.y) * 0.5f;
-                    mesh.vertices.push_back(vertex);
-                }
-            }
-            for (int j = 0; j < nv; ++j)
-            {
-                for (int i = 0; i < nu; ++i)
-                {
-                    const uint32_t a = first + static_cast<uint32_t>(j * (nu + 1) + i);
-                    const uint32_t b = a + 1;
-                    const uint32_t c = a + static_cast<uint32_t>(nu + 1);
-                    const uint32_t d = c + 1;
-                    // Wound to face out of the box
-                    if (glm::dot(glm::cross(points[b - first] - points[a - first], points[c - first] - points[a - first]), out) > 0.0f)
-                    {
-                        mesh.indices.insert(mesh.indices.end(), {a, b, c, b, d, c});
-                    }
-                    else
-                    {
-                        mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
-                    }
-                }
-            }
-        }
-    }
-    return mesh;
-}
-
-// A mine's workings (FacilityLayout::workings)
-void Workings(const FacilityLayout& layout, Blueprint& out)
-{
-    const int f = layout.workings;
-    if (f < 0 || f >= layout.floors)
-    {
-        return;
-    }
-    const float base = Base(f);
-    const float over = Base(f + 1);
-    // The building's own pieces on that floor, in the rock's
-    for (FacilityMap::Piece& piece : out.pieces)
-    {
-        const float low = piece.centre.y - piece.size.y * 0.5f;
-        const float high = piece.centre.y + piece.size.y * 0.5f;
-        const bool wall = piece.kind == Kind::Wall && low >= base - kSlab - 0.01f && high <= over + 0.01f;
-        const bool roof = piece.kind == Kind::Ceiling && std::abs(high - (over - kFinish)) < 0.01f;
-        if (wall || roof)
-        {
-            Blueprint::Shape face;
-            face.kind = Kind::Rock;
-            face.mesh = RockFaces(piece, layout.seed ^ 0x40C4u, roof);
-            face.solid = false;
-            out.shapes.push_back(std::move(face));
-            piece.kind = Kind::RockShell; // Felt, not drawn
-        }
-        else if (piece.kind == Kind::Floor && std::abs(high - base) < 0.01f)
-        {
-            piece.kind = Kind::RockFloor;
-        }
-    }
-    const auto draw = [&](Kind kind, glm::vec3 p, glm::vec3 q)
-    {
-        FacilityMap::Dressing box;
-        box.kind = kind;
-        box.centre = (p + q) * 0.5f;
-        box.size = glm::abs(q - p);
-        out.furnishing.push_back(box);
-    };
-    // A box laid along a way on the ground (a rail, a sleeper)
-    const auto lay = [&](Kind kind, const glm::vec3& centre, const glm::vec3& way, float length, float width, float low, float high)
-    {
-        FacilityMap::Dressing box;
-        box.kind = kind;
-        box.centre = centre + glm::vec3(0.0f, (low + high) * 0.5f, 0.0f);
-        box.size = {width, high - low, length};
-        box.rotation = glm::angleAxis(std::atan2(way.x, way.z), glm::vec3(0.0f, 1.0f, 0.0f));
-        out.furnishing.push_back(box);
-    };
-    // Along each straight run of corridor, a cell at a time
-    const auto corridor = [&](int x, int z) { return x >= 0 && z >= 0 && x < layout.width && z < layout.depth && layout.At(f, x, z) == Cell::Corridor; };
-    for (int z = 0; z < layout.depth; ++z)
-    {
-        for (int x = 0; x < layout.width; ++x)
-        {
-            if (!corridor(x, z))
-            {
-                continue;
-            }
-            const bool alongX = corridor(x - 1, z) && corridor(x + 1, z) && !corridor(x, z - 1) && !corridor(x, z + 1);
-            const bool alongZ = corridor(x, z - 1) && corridor(x, z + 1) && !corridor(x - 1, z) && !corridor(x + 1, z);
-            if (!alongX && !alongZ)
-            {
-                continue;
-            }
-            const glm::vec3 middle = FacilityMap::ToWorld(f, glm::vec2(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f));
-            const glm::vec3 along = alongX ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
-            const glm::vec3 across{along.z, 0.0f, along.x};
-            const float side = kCell * 0.5f - kHalfWall - 0.13f; // a post's middle, out from the corridor's
-            const float cap = kClear - 0.62f; // Under what runs along the ceiling
-            for (const float s : {-1.0f, 1.0f})
-            {
-                // Not across a doorway out of the corridor on that side
-                const glm::ivec2 beside = glm::ivec2(x, z) + (alongX ? glm::ivec2(0, s > 0.0f ? 1 : -1) : glm::ivec2(s > 0.0f ? 1 : -1, 0));
-                const bool doorway = std::any_of(layout.doors.begin(), layout.doors.end(), [&](const FacilityLayout::Door& door)
-                {
-                    const glm::ivec2 other = door.cell + (door.side == 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
-                    return door.floor == f && ((door.cell == glm::ivec2(x, z) && other == beside) || (door.cell == beside && other == glm::ivec2(x, z)));
-                });
-                if (doorway)
-                {
-                    continue;
-                }
-                const glm::vec3 post = middle + across * (s * side);
-                draw(Kind::Wood, post - across * 0.1f - along * 0.1f, post + across * 0.1f + along * 0.1f + glm::vec3(0.0f, cap, 0.0f));
-            }
-            draw(Kind::Wood, middle - across * (side + 0.1f) - along * 0.12f + glm::vec3(0.0f, cap, 0.0f),
-                 middle + across * (side + 0.1f) + along * 0.12f + glm::vec3(0.0f, cap + 0.24f, 0.0f));
-        }
-    }
-    static const glm::ivec2 kWays[4] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
-    constexpr float kGauge = 0.45f; // each rail out from the middle
-    const auto track = [&](const std::vector<glm::vec3>& points)
-    {
-        float since = 0.0f;
-        for (size_t p = 0; p + 1 < points.size(); ++p)
-        {
-            const glm::vec3 a = points[p];
-            const glm::vec3 b = points[p + 1];
-            const glm::vec3 run = b - a;
-            const float length = glm::length(run);
-            if (length < 1.0e-4f)
-            {
-                continue;
-            }
-            const glm::vec3 way = run / length;
-            const glm::vec3 across{way.z, 0.0f, -way.x};
-            for (const float s : {-1.0f, 1.0f})
-            {
-                lay(Kind::Steel, (a + b) * 0.5f + across * (s * kGauge), way, length, 0.06f, 0.07f, 0.15f);
-            }
-            for (float t = 0.6f - since; t < length; t += 0.6f)
-            {
-                lay(Kind::Wood, a + way * t, way, 0.16f, 1.4f, 0.002f, 0.07f);
-            }
-            since = std::fmod(since + length, 0.6f);
-        }
-    };
-    // Where the track goes on from one point to the next
-    const auto node = [&](const glm::vec3& middle, const std::vector<int>& goes)
-    {
-        {
-            const auto edge = [&](int w) { return middle + glm::vec3(static_cast<float>(kWays[w].x), 0.0f, static_cast<float>(kWays[w].y)) * (kCell * 0.5f); };
-            if (goes.size() == 1)
-            {
-                // The end of the line
-                track({edge(goes[0]), middle});
-                const glm::vec3 way{static_cast<float>(kWays[goes[0]].x), 0.0f, static_cast<float>(kWays[goes[0]].y)};
-                lay(Kind::Wood, middle - way * 0.15f, way, 0.3f, 1.2f, 0.0f, 0.42f);
-                return;
-            }
-            for (size_t i = 0; i < goes.size(); ++i)
-            {
-                for (size_t k = i + 1; k < goes.size(); ++k)
-                {
-                    const int a = goes[i];
-                    const int b = goes[k];
-                    if ((a + 2) % 4 == b)
-                    {
-                        track({edge(a), edge(b)});
-                        continue;
-                    }
-                    // Round the corner between them
-                    if (goes.size() == 4)
-                    {
-                        continue;
-                    }
-                    const glm::vec3 da{static_cast<float>(kWays[a].x), 0.0f, static_cast<float>(kWays[a].y)};
-                    const glm::vec3 db{static_cast<float>(kWays[b].x), 0.0f, static_cast<float>(kWays[b].y)};
-                    const glm::vec3 corner = middle + (da + db) * (kCell * 0.5f);
-                    PRED_LOG_DEBUG(Gameplay, "Workings: the track round a corner at {:.1f} {:.1f} {:.1f}, from {} {} to {} {}", middle.x, middle.y, middle.z,
-                                   kWays[a].x, kWays[a].y, kWays[b].x, kWays[b].y);
-                    std::vector<glm::vec3> arc;
-                    constexpr int kSteps = 12;
-                    for (int s = 0; s <= kSteps; ++s)
-                    {
-                        const float t = static_cast<float>(s) / static_cast<float>(kSteps) * glm::half_pi<float>();
-                        // From the middle of edge a round to the middle of edge b (out along -da)
-                        arc.push_back(corner - db * (kCell * 0.5f) * std::cos(t) - da * (kCell * 0.5f) * std::sin(t));
-                    }
-                    track(arc);
-                }
-            }
-        }
-    };
-    // A drive one cell wide
-    for (int z = 0; z < layout.depth; ++z)
-    {
-        for (int x = 0; x < layout.width; ++x)
-        {
-            if (!corridor(x, z))
-            {
-                continue;
-            }
-            std::vector<int> goes;
-            for (int w = 0; w < 4; ++w)
-            {
-                const glm::ivec2 to{x + kWays[w].x, z + kWays[w].y};
-                const glm::ivec2 side{kWays[w].y, kWays[w].x};
-                const bool wide = (corridor(x + side.x, z + side.y) && corridor(to.x + side.x, to.y + side.y)) ||
-                                  (corridor(x - side.x, z - side.y) && corridor(to.x - side.x, to.y - side.y));
-                if (corridor(to.x, to.y) && !wide)
-                {
-                    goes.push_back(w);
-                }
-            }
-            if (!goes.empty())
-            {
-                node(FacilityMap::ToWorld(f, glm::vec2(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f)), goes);
-            }
-        }
-    }
-    // A gallery two cells wide
-    const auto block3 = [&](int x0, int z0)
-    {
-        for (int dz = 0; dz < 3; ++dz)
-        {
-            for (int dx = 0; dx < 3; ++dx)
-            {
-                if (!corridor(x0 + dx, z0 + dz))
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
-    };
-    const auto point = [&](int i, int j)
-    {
-        if (!corridor(i - 1, j - 1) || !corridor(i, j - 1) || !corridor(i - 1, j) || !corridor(i, j))
-        {
-            return false;
-        }
-        for (int bz = j - 2; bz <= j - 1; ++bz)
-        {
-            for (int bx = i - 2; bx <= i - 1; ++bx)
-            {
-                if (block3(bx, bz))
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
-    };
-    for (int j = 1; j < layout.depth; ++j)
-    {
-        for (int i = 1; i < layout.width; ++i)
-        {
-            if (!point(i, j))
-            {
-                continue;
-            }
-            std::vector<int> goes;
-            for (int w = 0; w < 4; ++w)
-            {
-                if (point(i + kWays[w].x, j + kWays[w].y))
-                {
-                    goes.push_back(w);
-                }
-            }
-            if (!goes.empty())
-            {
-                node(FacilityMap::ToWorld(f, glm::vec2(static_cast<float>(i), static_cast<float>(j))), goes);
-            }
-        }
-    }
-}
 } // namespace
 
 void FacilityMap::SetClocks(Scene& scene, float hour) const
@@ -3316,7 +2980,6 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
         out.dressing.erase(std::remove_if(out.dressing.begin() + static_cast<std::ptrdiff_t>(conditionFrom), out.dressing.end(), inLock), out.dressing.end());
     }
     Lamps(layout, out);
-    Workings(layout, out);
     if (layout.ruin.Has())
     {
         std::vector<std::pair<glm::vec3, glm::vec3>> gone;
@@ -3410,11 +3073,6 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         {
             const BodyHandle body = physics.CreateBox(piece.size * 0.5f, transform, BodyMotion::Static);
             m_bodies.push_back(body);
-            continue;
-        }
-        if (piece.kind == Kind::RockShell)
-        {
-            builder.AddSolid(transform, piece.size);
             continue;
         }
         builder.AddBox(NameOf(piece.kind), transform, piece.size,

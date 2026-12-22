@@ -229,7 +229,7 @@ private:
     // The roads, each a run of straight stretches and how wide (Road)
     std::vector<SitePlan::Road> m_roads;
     // How far a place is from the middle of the nearest road
-    float FromRoad(float x, float z) const;
+    float FromRoad(float x, float z, float* made = nullptr) const;
     float m_duneAngle = 0.0f;
     float m_macroHere = 0.0f; // Macro at the site's middle
     Water m_water = Water::None;

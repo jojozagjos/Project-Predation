@@ -218,6 +218,8 @@ set(PRED_GAME_SOURCES
     World/ShipMap.h
     World/ShipLayout.cpp
     World/BriefingPicture.cpp
+    World/CaveWorks.cpp
+    World/SiteRoad.cpp
     World/ShipMap.cpp
     World/WayIn.h
     World/WayIn.cpp

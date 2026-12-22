@@ -7,7 +7,9 @@
 #include "Game/World/FacilityOutside.h"
 #include "Game/World/Landmark.h"
 #include "Game/World/SiteMap.h"
+#include "Game/World/CaveWorks.h"
 #include "Game/World/SitePlan.h"
+#include "Game/World/SiteRoad.h"
 #include "Game/World/SiteScatter.h"
 #include "Game/World/SiteStructures.h"
 #include "Game/World/Signs.h"
@@ -1449,7 +1451,7 @@ TEST_CASE("Now and then two of a site's buildings are joined under the ground, b
     CHECK(joined < sites / 3);
 }
 
-TEST_CASE("A building is broken into a cave (a mine's out of its workings): an adit into passages and chambers, open, under nothing built, indoors", "[site]")
+TEST_CASE("A building is broken into a cave (a mine's always): an adit into passages and chambers, open, under nothing built, indoors", "[site]")
 {
     int caves = 0;
     int flooded = 0;
@@ -1461,11 +1463,22 @@ TEST_CASE("A building is broken into a cave (a mine's out of its workings): an a
         {
             INFO("seed " << seed);
             ++caves;
-            // Out of a mine's workings, through its doorway there
             REQUIRE(cave.building >= 0);
             const FacilityLayout& building = plan.buildings[static_cast<size_t>(cave.building)];
-            // A mine's out of its workings
-            CHECK((plan.type != SitePlan::FacilityType::Mining || building.workings == 0));
+            // A mine's dug, and lit all along
+            const CaveWorks works = CaveWorks::Of(cave);
+            CHECK((plan.type != SitePlan::FacilityType::Mining || cave.worked > 4));
+            CHECK((cave.worked > 0) == !works.lamps.empty());
+            for (const CaveWorks::Set& set : works.sets)
+            {
+                CHECK(cave.Distance(set.at + glm::vec3(0.0f, 1.2f, 0.0f)) < 0.0f);
+                CHECK(set.wide > 0.8f);
+                CHECK(set.high > 0.85f);
+            }
+            for (const CaveWorks::Lamp& lamp : works.lamps)
+            {
+                CHECK(cave.Distance(lamp.at) < 0.0f);
+            }
             CHECK_FALSE(building.caves.empty());
             CHECK(cave.passages.size() >= 4);
             for (const SitePlan::Cave::Passage& passage : cave.passages)
@@ -2081,4 +2094,36 @@ TEST_CASE("Near home, no giant and gentler, smaller things; out in the far reach
     }
     CHECK(homeGiants == 0);
     CHECK(farBig > homeBig);
+}
+
+TEST_CASE("A site's road goes round all that is built there, and what was set down stands beside it", "[site]")
+{
+    int roads = 0;
+    for (uint16_t base = 1; base <= 40; ++base)
+    {
+        for (const SitePlan::SiteKind kind : {SitePlan::SiteKind::Facility, SitePlan::SiteKind::Station, SitePlan::SiteKind::Survey})
+        {
+            const uint16_t seed = SitePlan::SeedFor(base, kind);
+            const SitePlan plan = SitePlan::Generate(seed);
+            INFO("seed " << seed);
+            for (const SitePlan::Road& road : plan.roads)
+            {
+                ++roads;
+                REQUIRE(road.line.size() >= 2);
+                for (const glm::vec2& at : road.line)
+                {
+                    CHECK_FALSE(plan.InBuilding(at, 1.5f));
+                    CHECK_FALSE(plan.pad.Covers(plan.OnPad(at), 0.5f));
+                }
+            }
+            for (const SitePlan::Block& block : plan.blocks)
+            {
+                if (block.kind == SitePlan::BlockKind::Container && !plan.roads.empty())
+                {
+                    CHECK(SiteRoad::From(plan.roads, {block.centre.x, block.centre.z}) > 1.2f);
+                }
+            }
+        }
+    }
+    CHECK(roads > 60);
 }

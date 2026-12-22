@@ -299,8 +299,6 @@ struct FacilityLayout
     int ground = 0;
     // Its workshops', stores' and warehouses' doors heavy ones, as well as its machinery's
     bool heavyDoors = false;
-    // A mine's: the floor
-    int workings = -1;
     float GroundLevel() const { return origin.y + static_cast<float>(ground) * kStorey; }
     int width = 24; // cells along x
     int depth = 24; // cells along z
