@@ -1297,7 +1297,7 @@ void PredationGame::UpdateShipGround()
                                    (field.kestrel ? Outpost::Kestrel() : Outpost::Generate(field.seed, field.ground, field.rock, field.style)).buildings, ShipSpec::kOrigin, m_ship.FieldGroup());
             m_interiorWait = 30;
         }
-        else if (interiors && !m_outpostInteriors.Done() && --m_interiorWait <= 0)
+        else if (interiors && !m_outpostInteriors.Done() && --m_interiorWait <= 0 && m_outpostInteriors.Ready())
         {
             WorldObjects::Placements doors;
             if (m_outpostInteriors.BuildNext(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), &m_levelLights, doors))

@@ -3057,13 +3057,76 @@ void FacilityMap::Build(uint16_t seed, Scene& scene, MeshLibrary& meshes, Physic
     Build(FacilityLayout::Generate(seed), seed, scene, meshes, physics, lights);
 }
 
+namespace
+{
+// Its own pages, boards and screens, in place of the models'
+bool Printed(Kind kind)
+{
+    return kind == Kind::Print || kind == Kind::Display;
+}
+
+} // namespace
+
+struct FacilityMap::Prepared
+{
+    explicit Prepared(const FacilityLayout& layout) : blueprint(FacilityMap::Draw(layout)), prints(layout)
+    {
+        for (const std::vector<Dressing>* list : {&blueprint.dressing, &blueprint.furnishing})
+        {
+            for (const Dressing& each : *list)
+            {
+                drawn.push_back(&each);
+                pages.push_back(each.shape != 0 ? each.shape : Mix(layout.seed, static_cast<uint32_t>(pages.size())));
+            }
+        }
+        for (size_t i = 0; i < drawn.size(); ++i)
+        {
+            if (drawn[i]->form == Dressing::Form::Model)
+            {
+                for (const PropKit::Part& part : PropKit::Find(drawn[i]->text))
+                {
+                    if (Printed(part.kind))
+                    {
+                        prints.Want(part.mesh, pages[i], drawn[i]->fitting);
+                    }
+                }
+            }
+        }
+        prints.Settle();
+        if (prints.Size().x > 0)
+        {
+            sheet = prints.Draw();
+        }
+    }
+    Prepared(const Prepared&) = delete;
+    Prepared& operator=(const Prepared&) = delete;
+
+    const Blueprint blueprint;
+    std::vector<const Dressing*> drawn;
+    std::vector<uint32_t> pages; // which page each of them gets
+    SitePrints prints;
+    ImageData sheet;
+};
+
+std::shared_ptr<FacilityMap::Prepared> FacilityMap::Prepare(const FacilityLayout& layout)
+{
+    return std::make_shared<Prepared>(layout);
+}
+
 void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
                         LevelLights* lights, const std::string& prefix, uint32_t structure)
+{
+    const std::shared_ptr<Prepared> prepared = Prepare(layout);
+    Build(std::move(layout), seed, scene, meshes, physics, lights, prefix, structure, prepared);
+}
+
+void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
+                        LevelLights* lights, const std::string& prefix, uint32_t structure, std::shared_ptr<Prepared> prepared)
 {
     Clear(scene, physics, lights);
     m_seed = static_cast<uint16_t>(seed);
     m_layout = std::move(layout);
-    const Blueprint blueprint = Draw(m_layout);
+    const Blueprint& blueprint = prepared->blueprint;
 
     MapBuilder builder(scene, meshes, &physics, prefix);
     m_meshLibrary = &meshes;
@@ -3161,35 +3224,11 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         {
             dressed[kind] = OutsideMaterial(kind, m_layout.outside);
         }
-        std::vector<const Dressing*> drawn;
-        for (const std::vector<Dressing>* list : {&blueprint.dressing, &blueprint.furnishing})
+        const std::vector<const Dressing*>& drawn = prepared->drawn;
+        const SitePrints& prints = prepared->prints;
+        if (prepared->sheet.IsValid())
         {
-            for (const Dressing& each : *list)
-            {
-                drawn.push_back(&each);
-            }
-        }
-        // Its own pages, boards and screens, in place of the models'
-        SitePrints prints(m_layout);
-        const auto printed = [](Kind kind) { return kind == Kind::Print || kind == Kind::Display; };
-        const auto pageOf = [&](size_t i) { return drawn[i]->shape != 0 ? drawn[i]->shape : Mix(m_layout.seed, static_cast<uint32_t>(i)); };
-        for (size_t i = 0; i < drawn.size(); ++i)
-        {
-            if (drawn[i]->form == Dressing::Form::Model)
-            {
-                for (const PropKit::Part& part : PropKit::Find(drawn[i]->text))
-                {
-                    if (printed(part.kind))
-                    {
-                        prints.Want(part.mesh, pageOf(i), drawn[i]->fitting);
-                    }
-                }
-            }
-        }
-        prints.Settle();
-        if (prints.Size().x > 0)
-        {
-            m_prints = Surfaces::OwnPrints(prints.Draw());
+            m_prints = Surfaces::OwnPrints(std::move(prepared->sheet));
             LoadingPulse();
         }
         for (size_t which = 0; which < drawn.size(); ++which)
@@ -3208,11 +3247,11 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
                 for (const PropKit::Part& part : PropKit::Find(dressing.text))
                 {
                     builder.SetShadows(part.kind != Kind::Glass);
-                    if (printed(part.kind) && m_prints.IsValid())
+                    if (Printed(part.kind) && m_prints.IsValid())
                     {
                         MeshData kept;
                         MeshData own;
-                        prints.Split(part.mesh, pageOf(which), dressing.fitting, kept, own);
+                        prints.Split(part.mesh, prepared->pages[which], dressing.fitting, kept, own);
                         if (!kept.indices.empty())
                         {
                             builder.AddMesh(NameOf(part.kind), transform, kept, materialOf(part.kind), false);

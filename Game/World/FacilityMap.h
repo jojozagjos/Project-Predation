@@ -13,6 +13,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -291,6 +292,11 @@ public:
     // Or with a building already planned
     void Build(FacilityLayout layout, uint32_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
                LevelLights* lights, const std::string& prefix = {}, uint32_t structure = 0);
+    // What of a building can be worked out off the main thread, for Build after it
+    struct Prepared;
+    static std::shared_ptr<Prepared> Prepare(const FacilityLayout& layout);
+    void Build(FacilityLayout layout, uint32_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights,
+               const std::string& prefix, uint32_t structure, std::shared_ptr<Prepared> prepared);
     void Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights);
     // Its screens and whatever else glows on its things dark while none of its lamps' circuits are live
     void ShowPower(Scene& scene, const LevelLights& lights);

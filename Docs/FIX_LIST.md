@@ -1362,3 +1362,4 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1303 | You arrive in front of the ship's way in | With the bigger ships you arrived beside the ramp, looking under the hull. Now you stand in front of it, looking up it. |
 | 1304 | (Your note) Storage tanks and cranes at outposts | They had a scratched, mottled blue paint on them. It is gone, and tanks have weld bands, a rim and a ladder. |
 | 1305 | Outposts are lit inside | Offices, quarters and halls that people work in were as dark as an abandoned site. |
+| 1306 | Stutter on arriving at an outpost | The game stopped for about a fifth of a second for each building as an outpost came in, ten or more times in a row. A plant's leaves were drawn again from nothing for every building with a plant in it. That is done once now, the papers and screens of each building are drawn in the background, and each building costs about 35 ms. Sites with plants load faster too. |

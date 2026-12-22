@@ -1,10 +1,12 @@
 #include "Game/World/OutpostInteriors.h"
 
+#include "Engine/Core/Denormals.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <chrono>
 #include <string>
 
 namespace pred
@@ -69,6 +71,26 @@ void OutpostInteriors::Set(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phys
         PRED_LOG_INFO(Gameplay, "Outpost building at {:.0f} {:.0f} to {:.0f} {:.0f}, {} storeys, its way in at {:.1f} {:.1f} {:.1f} facing {}", entry.plan.box.x, entry.plan.box.y, entry.plan.box.z,
                       entry.plan.box.w, entry.plan.layout.floors, door.x, door.y, door.z, entry.plan.layout.exits.empty() ? -1 : entry.plan.layout.exits.front().side);
     }
+    PrepareNext();
+}
+
+void OutpostInteriors::PrepareNext()
+{
+    if (Done())
+    {
+        return;
+    }
+    m_prepared = std::async(std::launch::async,
+                            [layout = m_entries[m_next].plan.layout]
+                            {
+                                FlushDenormals();
+                                return FacilityMap::Prepare(layout);
+                            });
+}
+
+bool OutpostInteriors::Ready() const
+{
+    return m_prepared.valid() && m_prepared.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
 
 bool OutpostInteriors::BuildNext(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights, WorldObjects::Placements& doors)
@@ -81,7 +103,9 @@ bool OutpostInteriors::BuildNext(Scene& scene, MeshLibrary& meshes, PhysicsWorld
     Entry& entry = m_entries[index];
     RemoveStandIn(scene, physics, entry);
     entry.map = std::make_unique<FacilityMap>();
-    entry.map->Build(entry.plan.layout, entry.plan.layout.seed, scene, meshes, physics, lights, "outpost_b" + std::to_string(index) + "_", m_structure);
+    entry.map->Build(entry.plan.layout, entry.plan.layout.seed, scene, meshes, physics, lights, "outpost_b" + std::to_string(index) + "_", m_structure,
+                     m_prepared.valid() ? m_prepared.get() : FacilityMap::Prepare(entry.plan.layout));
+    PrepareNext();
     // Only its doors
     doors = WorldObjects::Placements{};
     doors.doors = entry.map->Placements().doors;
@@ -103,6 +127,10 @@ void OutpostInteriors::RemoveStandIn(Scene& scene, PhysicsWorld& physics, Entry&
 
 void OutpostInteriors::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
 {
+    if (m_prepared.valid())
+    {
+        m_prepared.get();
+    }
     // The last built first
     for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it)
     {

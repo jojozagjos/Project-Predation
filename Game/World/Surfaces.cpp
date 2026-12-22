@@ -77,7 +77,9 @@ TextureHandle FoliageAtlas()
     {
         return TextureHandle{};
     }
-    return g_textures->UploadCutout(Foliage::Atlas(), "foliage_atlas");
+    // Slow to draw, so only once
+    const TextureHandle made = g_textures->Find("foliage_atlas");
+    return made.IsValid() ? made : g_textures->UploadCutout(Foliage::Atlas(), "foliage_atlas");
 }
 
 TextureHandle Prints()

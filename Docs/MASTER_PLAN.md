@@ -791,6 +791,12 @@ Suggested order when we reach it: 13 and 14 first (they make the rest safe), the
 - **Changing ship is a cinematic**: the new ship brought round or seen in the yard, the crew going aboard.
 - **Optimised**: outposts are slow now; they are made cheap to draw and to build.
 
+### Later: outposts as industrial malls (you, 2026-12-22: "but do them later")
+
+- An outpost becomes an **industrial-looking mall**: a tall atrium several floors high under a glazed roof, open walkways
+  down its sides with the shops along them, bridges across, and a big glazed front with a canopy and a sign.
+- **Many overall shapes**, not only rectangles, with lots of variation from one outpost to the next.
+
 ---
 
 ## Phase 11 -- Space places: stations and derelicts
