@@ -12,6 +12,8 @@ class WeaponDatabase;
 // What an item looks like, derived from its data entry
 MeshData ItemMesh(const ItemDefinition& definition, const WeaponDatabase* weapons = nullptr);
 Material ItemMaterial(const ItemDefinition& definition);
+// How wide and high a device's screen is
+glm::vec2 ScreenSize(const ItemDefinition& definition);
 // A device's screen as it looks when nobody is holding it
 void SetDeviceFace(const std::string& device, TextureHandle face);
 

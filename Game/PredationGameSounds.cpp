@@ -105,30 +105,6 @@ void PredationGame::QueueSound(float delay, const std::string& name, const glm::
     m_queuedSounds.push_back({m_soundClock + delay, name, at, gain, positioned});
 }
 
-void PredationGame::PlayImpact(const Tracer& tracer)
-{
-    if (tracer.hit)
-    {
-        const glm::vec3 off = glm::length(tracer.normal) > 0.5f ? glm::normalize(tracer.normal) : -glm::normalize(tracer.to - tracer.origin);
-        if (tracer.surface)
-        {
-            Burst(tracer.to + off * 0.02f, off, 9, Particles::Sparks());
-            Burst(tracer.to + off * 0.02f, off, 4, Particles::Chips({0.32f, 0.33f, 0.34f}));
-        }
-        else
-        {
-            Burst(tracer.to, off, 6, Particles::Chips({0.22f, 0.06f, 0.05f}));
-        }
-    }
-    if (!tracer.hit)
-    {
-        return;
-    }
-    // Where it landed
-    PlayNamed(tracer.surface ? "Weapons/impact_hard" : "Weapons/impact_flesh", tracer.to, tracer.surface ? 0.65f : 0.9f,
-              0.92f + 0.16f * Random01());
-}
-
 void PredationGame::PlayReloadCues(const WeaponDefinition* weapon, bool empty, float from, float to,
                                    const glm::vec3& at, bool positioned, float gain, int player)
 {
@@ -432,6 +408,12 @@ void PredationGame::UpdateCreatureSounds(float dt)
             case RigAction::Bite: PlayNamed("Creature/bite", head, 0.9f * kCreatureLoud, pitch); break;
             case RigAction::Lunge: PlayNamed("Creature/lunge", head, 1.0f * kCreatureLoud, pitch); break;
             case RigAction::Grab: PlayNamed("Creature/grab", head, 0.9f * kCreatureLoud, pitch); break;
+            case RigAction::Rear: PlayNamed("Creature/roar", head, 1.0f * kCreatureLoud, pitch); break;
+            case RigAction::Paw: PlayNamed("Creature/climb", creature.Position(), 0.6f * kCreatureLoud, pitch * 0.85f); break;
+            case RigAction::Scratch: PlayNamed("Creature/climb", head, 0.25f * kCreatureLoud, pitch * 1.25f); break;
+            case RigAction::Shake: PlayNamed("Creature/shake", head, 0.5f * kCreatureLoud, pitch); break;
+            case RigAction::Stretch: PlayNamed("Creature/yawn", head, 0.45f * kCreatureLoud, pitch); break;
+            case RigAction::Stagger: PlayNamed("Creature/stumble", creature.Position(), 0.5f * kCreatureLoud, pitch); break;
             case RigAction::Roar:
                 // Calling the others
                 PlayNamed(creature.Doing() == Behavior::Warn ? "Creature/warning" : "Creature/call", head, 1.0f * kCreatureLoud, pitch);
@@ -440,13 +422,22 @@ void PredationGame::UpdateCreatureSounds(float dt)
             }
         }
         heard.action = action;
+        // Tearing at what it eats
+        if (action == RigAction::Feed && creature.CurrentAction().side > 0 && creature.Alive() && m_soundClock >= heard.eatAt)
+        {
+            PlayNamed("Creature/eat", head, 0.45f * kCreatureLoud, pitch * (0.92f + 0.12f * Random01()));
+            heard.eatAt = m_soundClock + 2.6f + 1.8f * Random01();
+        }
 
         // Hurt, and dying
         const float health = creature.Health() / std::max(creature.MaxHealth(), 1.0f);
         if (creature.Alive() && health < heard.health - 0.004f && m_soundClock - heard.hurtAt > 0.6f)
         {
-            PlayNamed("Creature/hurt", head, 0.9f * kCreatureLoud, pitch * (0.94f + 0.12f * Random01()));
-            heard.hurtAt = m_soundClock;
+            // Badly hurt and going for them, it screams
+            const bool raging = health < 0.45f && m_soundClock - heard.rageAt > 25.0f && (creature.Doing() == Behavior::Hunt || creature.Doing() == Behavior::Attack);
+            PlayNamed(raging ? "Creature/rage" : "Creature/hurt", head, 0.9f * kCreatureLoud, pitch * (0.94f + 0.12f * Random01()));
+            heard.hurtAt = m_soundClock + (raging ? 2.0f : 0.0f);
+            heard.rageAt = raging ? m_soundClock : heard.rageAt;
         }
         heard.health = health;
         if (heard.alive && !creature.Alive())
@@ -487,6 +478,17 @@ void PredationGame::UpdateCreatureSounds(float dt)
             heard.breathAt = m_soundClock + (2.6f + 2.2f * Random01()) * breathPace;
         }
 
+        // Its nose at the air or the ground, looking about for somebody
+        const bool nosing = doing == Behavior::Roam || doing == Behavior::Investigate || doing == Behavior::Search;
+        if (nosing && creature.Speed() < 1.6f && creature.CurrentAction().kind == RigAction::None && !silent && m_soundClock >= heard.sniffAt)
+        {
+            if (heard.sniffAt > 0.0f)
+            {
+                PlayNamed("Creature/sniff", head, 0.22f * kCreatureLoud, pitch * (0.95f + 0.1f * Random01()));
+            }
+            heard.sniffAt = m_soundClock + 7.0f + 9.0f * Random01();
+        }
+
         // What it has in mind, now and then
         if (m_soundClock >= heard.voiceAt)
         {
@@ -498,13 +500,13 @@ void PredationGame::UpdateCreatureSounds(float dt)
             case Behavior::Hunt:
             case Behavior::Attack:
             case Behavior::Drag:
-                voice = "Creature/growl";
+                voice = Random01() < 0.5f ? "Creature/snarl" : "Creature/growl";
                 break;
             case Behavior::Investigate:
             case Behavior::Observe:
             case Behavior::Roam:
                 // Low, and only now and then
-                voice = "Creature/chitter";
+                voice = Random01() < 0.45f ? "Creature/mutter" : "Creature/chitter";
                 gain = 0.3f;
                 break;
             case Behavior::Warn:
@@ -837,7 +839,7 @@ void PredationGame::UpdateAmbience(float dt)
             {
                 continue;
             }
-            m_particles.Emit(m_scene, m_app->GetMeshes(), at, glm::vec3(0.0f, -1.0f, 0.0f), 5 + static_cast<int>(Random01() * 8.0f), Particles::Sparks(), floor);
+            m_particles.Emit(at, glm::vec3(0.0f, -1.0f, 0.0f), 5 + static_cast<int>(Random01() * 8.0f), Particles::Sparks(), floor);
             PlayNamed("World/spark", at, 0.35f, 0.9f + 0.2f * Random01(), true);
         }
     }
@@ -870,16 +872,18 @@ void PredationGame::UpdateAmbience(float dt)
                 const glm::vec3 from = ceiling.position - glm::vec3(0.0f, 0.03f, 0.0f);
                 ParticleLook drop;
                 drop.colour = drop.endColour = {0.55f, 0.62f, 0.7f};
-                drop.glow = 0.15f;
-                drop.size = drop.endSize = 0.012f;
+                drop.look = Sprite::Look::Drop;
+                drop.clear = 1.0f;
+                drop.size = drop.endSize = 0.008f;
+                drop.vary = 0.0f;
                 drop.life = 3.0f;
                 drop.speed = 0.05f;
                 drop.spread = 0.0f;
                 drop.drag = 0.0f;
                 drop.bounce = 0.0f;
-                drop.streak = true;
+                drop.smear = 0.02f;
                 drop.vanishOnLanding = true;
-                m_particles.Emit(m_scene, m_app->GetMeshes(), from, glm::vec3(0.0f, -1.0f, 0.0f), 1, drop, landing);
+                m_particles.Emit(from, glm::vec3(0.0f, -1.0f, 0.0f), 1, drop, landing);
                 const float fall = std::max(from.y - landing, 0.1f);
                 QueueSound(std::sqrt(2.0f * fall / 9.8f), "Ambience/drip", {spot.x, landing, spot.z}, 0.3f, true);
                 if (intoWater)

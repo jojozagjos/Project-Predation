@@ -193,8 +193,11 @@ void Plumes(const std::vector<Vent>& vents, const glm::vec3& own, float thick, d
             Sprite sprite;
             sprite.at = vent.at + glm::vec3(0.0f, 0.6f + rise, 0.0f) + wind * (age * kLife * 0.12f) +
                         glm::vec3(std::cos(side), 0.0f, std::sin(side)) * (0.3f + age * 3.5f);
-            sprite.size = (1.2f + age * 9.0f) * vent.strength;
-            sprite.alpha = thick * breath * glm::smoothstep(0.0f, 0.08f, age) * (1.0f - glm::smoothstep(0.45f, 1.0f, age));
+            sprite.look = Sprite::Look::Puff;
+            sprite.frame = 0.08f + 0.9f * age;
+            sprite.turn = side + age * (offset - 0.5f) * 2.0f;
+            sprite.size = (1.6f + age * 13.0f) * vent.strength;
+            sprite.alpha = 1.5f * thick * breath * glm::smoothstep(0.0f, 0.08f, age) * (1.0f - glm::smoothstep(0.45f, 1.0f, age));
             sprite.colour = glm::mix(own * lit * 0.75f, light.fogColor, fog);
             out.push_back(sprite);
         }

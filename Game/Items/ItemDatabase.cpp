@@ -131,10 +131,8 @@ const char* ItemUseKindName(ItemUseKind kind)
         return "unlock";
     case ItemUseKind::Flare:
         return "flare";
-    case ItemUseKind::Inspect:
-        return "inspect";
-    case ItemUseKind::Air:
-        return "air";
+    case ItemUseKind::Tune:
+        return "tune";
     case ItemUseKind::None:
         break;
     }
@@ -144,7 +142,7 @@ const char* ItemUseKindName(ItemUseKind kind)
 ItemUseKind ItemUseKindFromString(const std::string& name)
 {
     for (const ItemUseKind kind : {ItemUseKind::Heal, ItemUseKind::Recharge, ItemUseKind::Unlock, ItemUseKind::Flare,
-                                   ItemUseKind::Inspect, ItemUseKind::Air})
+                                   ItemUseKind::Tune})
     {
         if (name == ItemUseKindName(kind))
         {
@@ -453,7 +451,7 @@ ItemHold ItemDefinition::Hold() const
     {
         hold.grip = *holdGrip;
     }
-    else if (!twoHanded && (!device.empty() || std::min({size.x, size.y, size.z}) < 0.03f))
+    else if (!twoHanded && ((!device.empty() && device != "radio") || std::min({size.x, size.y, size.z}) < 0.03f))
     {
         hold.grip = HoldGrip::Edge;
     }
@@ -468,6 +466,38 @@ const ItemDefinition* ItemDatabase::Find(const std::string& key) const
 {
     const auto it = m_byKey.find(key);
     return it == m_byKey.end() ? nullptr : Get(it->second);
+}
+
+std::string ItemDatabase::CalledBy(ItemId id) const
+{
+    const ItemDefinition* item = Get(id);
+    if (item == nullptr)
+    {
+        return {};
+    }
+    std::string name;
+    for (const char c : item->name.rfind("CIRRA ", 0) == 0 ? item->name.substr(6) : item->name)
+    {
+        name += std::isalnum(static_cast<unsigned char>(c)) ? static_cast<char>(std::tolower(static_cast<unsigned char>(c))) : '_';
+    }
+    // Its key where that is the shorter thing to type
+    return item->key.rfind("res_", 0) == 0 || name.size() <= item->key.size() ? name : item->key;
+}
+
+ItemId ItemDatabase::Called(const std::string& name) const
+{
+    if (const ItemId id = IdOf(name); id != kInvalidItem)
+    {
+        return id;
+    }
+    for (const auto& [key, id] : m_byKey)
+    {
+        if (CalledBy(id) == name)
+        {
+            return id;
+        }
+    }
+    return kInvalidItem;
 }
 
 ItemId ItemDatabase::IdOf(const std::string& key) const

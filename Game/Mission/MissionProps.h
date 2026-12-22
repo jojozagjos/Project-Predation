@@ -87,6 +87,12 @@ public:
     void ShowControls(Scene& scene, Device device, float strength);
     // Colour-blind safe lamps (the setting, ui.colour_safe)
     void SetColourSafe(bool safe) { m_colourSafe = safe; }
+    // What whoever plays here carries: the core drill, a core
+    void SetCarried(bool drill, bool core)
+    {
+        m_carriesDrill = drill;
+        m_carriesCore = core;
+    }
 
 private:
     // A part that turns about a pivot
@@ -383,7 +389,7 @@ private:
         Entity latch;
         Entity lamp;
         Entity handle;
-        std::array<Entity, MissionSpec::kSampleSites> tubes{};
+        Entity core; // drilled, stood in its clip to be taken
         float shownDrop = 0.0f;
         float feedSwing = 0.0f;
         float switchShown = 0.0f;
@@ -428,6 +434,8 @@ private:
     float m_lastTime = -1.0f;
     Entity m_hovered; // Lit under the pointer
     bool m_colourSafe = false;
+    bool m_carriesDrill = false;
+    bool m_carriesCore = false;
     glm::vec3 Good() const;
     glm::vec3 Bad() const;
 };

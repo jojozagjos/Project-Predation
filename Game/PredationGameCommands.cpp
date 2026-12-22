@@ -141,6 +141,90 @@ void PredationGame::RegisterCommands()
                                 }
                                 m_app->GetConsole().PrintError("No such model in the yard (it is built on going to the test map: testmap).");
                             });
+    console.SetCompleter("yard",
+                         [](size_t argument)
+                         {
+                             std::vector<std::string> names;
+                             for (const ModelYard::Place& place : ModelYard::Places())
+                             {
+                                 if (argument == 1)
+                                 {
+                                     names.push_back(place.name);
+                                 }
+                             }
+                             return names;
+                         });
+    console.RegisterCommand("mirrors", "Where the site's mirrors are and the way each faces",
+                            [this](const std::vector<std::string>&)
+                            {
+                                for (const auto& [centre, out] : m_facility.Mirrors())
+                                {
+                                    PRED_LOG_INFO(Gameplay, "mirror {:.2f} {:.2f} {:.2f} facing {:.2f} {:.2f}", centre.x, centre.y, centre.z, out.x, out.z);
+                                }
+                            });
+    console.RegisterCommand("windows", "Where the site's biggest windows are: windows [how many]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                std::vector<FacilityMap::Glass> panes;
+                                for (int i = 0; const FacilityMap::Glass* pane = m_facility.Window(i); ++i)
+                                {
+                                    panes.push_back(*pane);
+                                }
+                                std::sort(panes.begin(), panes.end(), [](const FacilityMap::Glass& a, const FacilityMap::Glass& b) { return a.size.y * std::max(a.size.x, a.size.z) > b.size.y * std::max(b.size.x, b.size.z); });
+                                panes.resize(std::min<size_t>(panes.size(), args.size() > 1 ? static_cast<size_t>(std::max(std::atoi(args[1].c_str()), 1)) : 10));
+                                for (const FacilityMap::Glass& pane : panes)
+                                {
+                                    PRED_LOG_INFO(Gameplay, "window {:.2f} {:.2f} {:.2f} size {:.2f} {:.2f} through {:.0f} {:.0f}{}{}", pane.centre.x, pane.centre.y, pane.centre.z,
+                                                  std::max(pane.size.x, pane.size.z), pane.size.y, pane.Through().x, pane.Through().z, pane.indoor ? " indoor" : "", pane.tough ? " tough" : "");
+                                }
+                            });
+    console.RegisterCommand("creature_fidget", "Have the nearest creature move a certain way for a moment: creature_fidget <stagger|rear|shake|scratch|paw|stretch>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                Creature* nearest = nullptr;
+                                for (const std::unique_ptr<Creature>& creature : m_creatures)
+                                {
+                                    if (nearest == nullptr || glm::distance(creature->Position(), m_player.State().position) < glm::distance(nearest->Position(), m_player.State().position))
+                                    {
+                                        nearest = creature.get();
+                                    }
+                                }
+                                for (int kind = static_cast<int>(RigAction::Stagger); nearest != nullptr && args.size() > 1 && kind <= static_cast<int>(RigAction::Stretch); ++kind)
+                                {
+                                    if (args[1] == RigActionName(static_cast<RigAction>(kind)))
+                                    {
+                                        nearest->Show(static_cast<RigAction>(kind));
+                                    }
+                                }
+                            });
+    console.RegisterCommand("creature_view", "Put the free camera by the nearest creature: creature_view <face|side|quarter|body|back>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const Creature* nearest = nullptr;
+                                for (const std::unique_ptr<Creature>& creature : m_creatures)
+                                {
+                                    if (nearest == nullptr || glm::distance(creature->Position(), m_player.State().position) < glm::distance(nearest->Position(), m_player.State().position))
+                                    {
+                                        nearest = creature.get();
+                                    }
+                                }
+                                if (nearest == nullptr)
+                                {
+                                    return;
+                                }
+                                const std::string from = args.size() > 1 ? args[1] : "face";
+                                const CreatureAnatomy& anatomy = nearest->Anatomy();
+                                const bool whole = from == "body" || from == "back";
+                                const float turn = glm::radians(from == "side" ? 90.0f : from == "quarter" ? 38.0f : from == "body" ? 50.0f : from == "back" ? 140.0f : 0.0f);
+                                const float far = whole ? std::max(anatomy.OverallLength(), anatomy.TopHeight()) * 1.05f : std::max(anatomy.headLength, anatomy.headWidth) * 1.35f;
+                                const glm::vec3 middle = whole ? nearest->Position() + glm::vec3(0.0f, anatomy.TopHeight() * 0.5f, 0.0f) : nearest->Eye();
+                                const glm::vec3 way = glm::normalize(glm::angleAxis(turn, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(nearest->Forward().x, 0.0f, nearest->Forward().z) + glm::vec3(0.0f, whole ? 0.22f : 0.08f, 0.0f));
+                                m_camera.position = middle + way * far;
+                                m_cameraMode = CameraMode::Fly;
+                                m_editor.Camera().position = m_camera.position;
+                                m_lookYaw = std::atan2(-way.x, way.z);
+                                m_lookPitch = std::asin(std::clamp(-way.y, -1.0f, 1.0f));
+                            });
     console.RegisterCommand("goto", "Put the player's feet at a place, looking a way: goto <x> <y|g> <z> [yaw degrees] [pitch degrees] (g: on the site's ground there)",
                             [this](const std::vector<std::string>& args)
                             {
@@ -578,7 +662,7 @@ void PredationGame::RegisterCommands()
         "hold", "Take an item from the inventory into the hand: hold <key>",
         [this](const std::vector<std::string>& args)
         {
-            const ItemId id = args.size() >= 2 ? m_items.IdOf(args[1]) : kInvalidItem;
+            const ItemId id = args.size() >= 2 ? m_items.Called(args[1]) : kInvalidItem;
             for (int slot = 0; slot < m_inventory.SlotCount(); ++slot)
             {
                 if (!m_inventory.At(slot).IsEmpty() && m_inventory.At(slot).item == id)
@@ -670,6 +754,10 @@ void PredationGame::RegisterCommands()
                 return;
             }
             const WeaponDefinition* weapon = m_weaponData.Find(args[1]);
+            if (const ItemDefinition* item = m_items.Get(m_items.Called(args[1])); weapon == nullptr && item != nullptr)
+            {
+                weapon = m_weaponData.Find(item->key);
+            }
             if (weapon == nullptr)
             {
                 m_app->GetConsole().PrintError("no such weapon: " + args[1]);
@@ -693,6 +781,32 @@ void PredationGame::RegisterCommands()
             m_app->GetConsole().Print("Equipped " + weapon->name);
         },
         "give_weapon <key>");
+    console.SetCompleter("give_weapon",
+                         [this](size_t argument)
+                         {
+                             std::vector<std::string> names;
+                             for (const ItemDefinition& item : m_items.All())
+                             {
+                                 if (argument == 1 && m_weaponData.Find(item.key) != nullptr)
+                                 {
+                                     names.push_back(m_items.CalledBy(item.id));
+                                 }
+                             }
+                             return names;
+                         });
+    console.SetCompleter("hold",
+                         [this](size_t argument)
+                         {
+                             std::vector<std::string> names;
+                             for (int slot = 0; argument == 1 && slot < m_inventory.SlotCount(); ++slot)
+                             {
+                                 if (!m_inventory.At(slot).IsEmpty())
+                                 {
+                                     names.push_back(m_items.CalledBy(m_inventory.At(slot).item));
+                                 }
+                             }
+                             return names;
+                         });
 
     console.RegisterCommand(
         "weapon_rounds", "Set how many rounds are in the magazine, for trying the empty states: weapon_rounds <n> [reserve]",
@@ -705,6 +819,7 @@ void PredationGame::RegisterCommands()
             if (args.size() >= 3)
             {
                 m_weapon.reserve = std::max(std::atoi(args[2].c_str()), 0);
+                m_weapon.side = std::min(m_weapon.side, m_weapon.reserve);
             }
             m_app->GetConsole().Print("rounds " + std::to_string(m_weapon.rounds) + ", reserve " + std::to_string(m_weapon.reserve));
         },
@@ -1125,7 +1240,7 @@ void PredationGame::RegisterCommands()
     console.RegisterCommand("inventory", "Open or close the inventory panel",
                             [this](const std::vector<std::string>&)
                             {
-                                m_inventoryOpen = !m_inventoryOpen;
+                                m_inventoryOpen = !m_inventoryOpen && !DeviceOpen();
                                 UpdateMouseCapture();
                             });
 

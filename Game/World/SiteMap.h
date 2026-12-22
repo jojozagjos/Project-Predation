@@ -252,7 +252,13 @@ public:
         }
     }
     // Whether this is a window's pane, which light goes through
-    bool IsGlass(BodyHandle body) const;
+    bool IsGlass(BodyHandle body) const { return WindowOf(body) >= 0; }
+    // Its buildings' windows, counted through all of them
+    int WindowCount() const;
+    const FacilityMap::Glass* Window(int window) const;
+    // Which window a body is the glass of, -1 for none
+    int WindowOf(BodyHandle body) const;
+    bool BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push);
     // Under the deck of the landing platform over the sea
     bool UnderDeck(const glm::vec3& at, float margin = 0.0f) const;
     // What stands up through the sea

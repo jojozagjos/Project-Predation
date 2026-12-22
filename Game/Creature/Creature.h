@@ -72,9 +72,15 @@ public:
     glm::vec3 Forward() const;
     glm::vec3 Eye() const;
     BodyHandle Body() const { return m_body; }
+    // Moved a certain way for a moment, to look at it
+    void Show(RigAction action);
     float Health() const { return m_health; }
     float MaxHealth() const { return m_maxHealth; }
     bool Alive() const { return m_health > 0.0f; }
+    // As it was left, for one met again
+    void SetHealth(float health) { m_health = std::clamp(health, 0.0f, m_maxHealth); }
+    // Once as it comes to a window it is going through: where, and which way
+    bool TakeWindowLeap(glm::vec3& at, glm::vec3& way);
     float Speed() const { return m_speed; }
     // How much harder it is than its body alone makes it
     void SetToughness(float toughness) { m_toughness = toughness; }
@@ -223,6 +229,21 @@ private:
     float m_health = 160.0f;
     float m_maxHealth = 160.0f;
     float m_windup = 0.0f;
+    // How much of its health went in the last second or so, and how lame its legs have been shot
+    float m_burst = 0.0f;
+    float m_lame = 0.0f;
+    float m_staggerUntil = -1.0f;
+    int m_staggerSide = 1;
+    // Something its body does of its own accord, standing about
+    RigAction m_fidget = RigAction::None;
+    float m_fidgetFrom = 0.0f;
+    float m_fidgetUntil = -1.0f;
+    float m_nextFidget = 6.0f;
+    uint32_t m_fidgets = 0;
+    bool m_rears = false;
+    bool m_shown = false;
+    RigAction Fidget(const CreatureIntent& intent, float time);
+    float m_nextStagger = 0.0f;
     bool m_down = false;
     // Lying there and pulling itself along, in jerks, towards here
     bool m_crawling = false;
@@ -262,10 +283,17 @@ private:
     float m_jumpDuration = 0.5f;
     // When it is a ladder it is going up or down (NavMesh::kLadder)
     bool m_jumpClimbs = false;
+    // Or a window, not yet come to
+    bool m_jumpWindow = false;
+    bool m_windowAhead = false;
+    // Whether it can go through one, and would break one to
+    bool FitsWindows() const;
+    uint16_t WindowsNow() const;
     LiftRide m_lift;
     float m_noLiftUntil = -1.0f; // Given up on one
     // How long its calls and its blows against a door go on being shown
     float m_roarUntil = -1.0f;
+    float m_roarFor = 1.3f;
     float m_bashStarted = -1.0f;
     // The jumps its body can make, as the navigation mesh names them, and crawlspaces when it fits them
     uint16_t m_jumps = 0;
@@ -279,6 +307,23 @@ private:
     // Where it is on the wall, sideways from the foot it started at, in metres
     float m_wallAlong = 0.0f;
     glm::vec3 m_wallHeading{0.0f, 1.0f, 0.0f};
+    // Going round a corner, from a floor onto a wall and the like
+    struct Corner
+    {
+        bool active = false;
+        glm::vec3 from{0.0f};
+        glm::vec3 by{0.0f};
+        glm::vec3 to{0.0f};
+        glm::vec3 upFrom{0.0f, 1.0f, 0.0f};
+        glm::vec3 upTo{0.0f, 1.0f, 0.0f};
+        Cling onto = Cling::Floor;
+        float t = 0.0f;
+        float seconds = 0.5f;
+    } m_corner;
+    float WallLowest() const;
+    float WallHighest() const;
+    void TurnCorner(const glm::vec3& from, const glm::vec3& by, const glm::vec3& to, const glm::vec3& upFrom, const glm::vec3& upTo, Cling onto);
+    void StepCorner(float dt);
     // Up at the top where there is no ceiling to go over onto
     bool m_wallBack = false;
     // Not up another wall before this
@@ -340,6 +385,29 @@ private:
     CreatureRagdoll m_ragdoll;
     Entity m_skinEntity;
     Entity m_glintEntity;
+    // Its eyes, each turning in its socket under its lids (LookAbout)
+    struct EyeBall
+    {
+        glm::vec3 middle{0.0f}; // in its head at rest
+        glm::vec3 facing{0.0f, 0.0f, -1.0f};
+        glm::vec3 across{1.0f, 0.0f, 0.0f};
+        glm::vec3 gaze{0.0f, 0.0f, -1.0f};
+        float size = 0.02f;
+    };
+    std::vector<EyeBall> m_eyes;
+    Entity m_lidEntity;
+    MeshHandle m_lidMesh;
+    MeshData m_eyeShape;
+    MeshData m_lidShape;
+    float m_pupil = 0.13f;
+    float m_pupilDrawn = -1.0f;
+    float m_blink = 0.0f;
+    float m_blinkAt = 2.0f;
+    float m_glanceAt = 0.0f;
+    glm::vec3 m_glance{0.0f, 0.0f, -1.0f};
+    uint32_t m_eyeRandom = 1;
+    void MakeEyes(MeshLibrary& meshes, const std::string& prefix);
+    void LookAbout(const glm::mat4& head, bool dead, float dt);
     MeshHandle m_skinMesh;
     MeshHandle m_glintMesh;
     glm::vec3 m_glow{0.0f};

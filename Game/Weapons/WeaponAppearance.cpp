@@ -173,11 +173,20 @@ WeaponVisual FromModel(const ModelAsset& model, const WeaponDefinition& definiti
             {
                 built.material.baseColorTexture = textures->LoadFromFile(resolved->string(), part.texture);
             }
+            // Its relief and its shine, where it has them
+            const std::string surface = part.texture.substr(0, part.texture.rfind('.')) + "_surface.png";
+            if (const auto resolved = Paths::Resolve(surface); resolved && std::filesystem::exists(*resolved))
+            {
+                built.material.normalTexture = textures->LoadFromFile(resolved->string(), surface);
+                built.material.normalByUV = true;
+                built.material.normalPacked = true;
+            }
         }
         built.rest = part.LocalMatrix();
         built.moves = part.parent.empty() ? part.name : part.parent;
         built.spare = part.name.size() > 4 && part.name.ends_with("_new");
         built.rounds = part.name.ends_with("_rounds");
+        built.rack = part.name.starts_with("rack_") ? std::atoi(part.name.c_str() + 5) : 0;
         if (part.name == "magazine")
         {
             visual.magazinePart = static_cast<int>(visual.parts.size());

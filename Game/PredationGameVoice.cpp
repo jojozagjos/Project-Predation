@@ -121,7 +121,7 @@ void PredationGame::UpdateVoice(float dt)
                 // From the drone's speaker, when that is all that is left of them
                 glm::vec3 mouth = m_player.State().position;
                 DroneOf(LocalPlayerId(), mouth);
-                m_host.SendVoice(m_voiceSequence, packet, mouth, TalkingOnRadio());
+                m_host.SendVoice(m_voiceSequence, packet, mouth, TalkingOnRadio() ? static_cast<uint8_t>(m_radioChannel) : uint8_t{0});
                 // Proximity chat is proximity for everything with ears
                 if (const float reach = VoiceReach(m_microphone.LastLevel()); reach > 0.0f)
                 {
@@ -131,7 +131,7 @@ void PredationGame::UpdateVoice(float dt)
             }
             else
             {
-                m_client.SendVoice(m_voiceSequence, packet, TalkingOnRadio());
+                m_client.SendVoice(m_voiceSequence, packet, TalkingOnRadio() ? static_cast<uint8_t>(m_radioChannel) : uint8_t{0});
             }
         }
         m_voiceLevel = m_microphone.LastLevel();
@@ -159,10 +159,11 @@ void PredationGame::UpdateVoice(float dt)
     {
         for (NetClient::VoiceHeard& heard : m_client.TakeVoice())
         {
-            HearVoice(heard.creature ? static_cast<uint8_t>(kCreatureSpeaker + heard.speaker) : heard.speaker, heard.frame, true, heard.radio && !heard.creature);
+            HearVoice(heard.creature ? static_cast<uint8_t>(kCreatureSpeaker + heard.speaker) : heard.speaker, heard.frame, true, heard.creature ? uint8_t{0} : heard.radio);
         }
     }
 
+    m_radioHeard = std::max(m_radioHeard - dt, 0.0f);
     AudioEngine& audio = m_app->GetAudio();
     const bool listening = Carries(LocalPlayerId(), m_items.IdOf("radio"));
     for (size_t i = 0; i < m_speakers.size();)
@@ -244,7 +245,7 @@ bool PredationGame::TalkingOnRadio() const
     return radio != kInvalidItem && m_hidingSpot < 0 && m_inventory.Selected().item == radio;
 }
 
-float PredationGame::HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play, bool radio)
+float PredationGame::HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play, uint8_t radio)
 {
     AudioEngine& audio = m_app->GetAudio();
 
@@ -287,7 +288,12 @@ float PredationGame::HearVoice(uint8_t speaker, const std::vector<uint8_t>& fram
     }
 
     found->silentFor = 0.0f;
-    found->radioFor = radio ? 0.35f : found->radioFor;
+    if (radio == m_radioChannel)
+    {
+        found->radioFor = 0.35f;
+        m_radioFrom = speaker;
+        m_radioHeard = 0.35f;
+    }
     std::vector<float> samples;
     float peak = 0.0f;
     if (found->codec.Decode(frame.data(), frame.size(), samples) && !samples.empty())

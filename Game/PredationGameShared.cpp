@@ -215,6 +215,16 @@ uint16_t LoadToWire(int value)
     return value < 0 ? kDefaultLoad : static_cast<uint16_t>(std::min(value, kDefaultLoad - 1));
 }
 
+int SideFromWire(uint8_t value)
+{
+    return value >= 15 ? -1 : static_cast<int>(value);
+}
+
+uint8_t SideToWire(int value)
+{
+    return value < 0 ? uint8_t{15} : static_cast<uint8_t>(std::min(value, 14));
+}
+
 const Material kPropMaterial = Material::Diffuse({0.70f, 0.55f, 0.25f}, 0.55f);
 std::filesystem::path PlayerConfigPath()
 {

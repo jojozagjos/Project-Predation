@@ -259,6 +259,12 @@ bool PredationGame::OnInit(Application& app)
     LoadUniverseData();
     m_planets.Init(app.GetShaders());
     m_sprites.Init(app.GetShaders());
+    {
+        TextureLibrary& textures = app.GetTextures();
+        const auto sheet = [&](const std::string& name)
+        { return textures.Get(textures.LoadSurfaceMap((Paths::AssetsRoot() / "Textures" / "effects" / (name + ".png")).string(), "effects/" + name)); };
+        m_sprites.SetSheets({sheet("flame"), sheet("fireball"), sheet("puff"), sheet("spray")});
+    }
     m_water.Init(app.GetShaders());
     // What is blended over the picture, drawn in the order it is given
     bgfx::setViewMode(Renderer::kViewTranslucent, bgfx::ViewMode::Sequential);
@@ -408,7 +414,7 @@ bool PredationGame::PerformInteraction(InteractionKind kind, int index, uint8_t 
         if (mine)
         {
             stored = m_inventory.Add(m_items, pickup->item, pickup->count, pickup->rounds,
-                                     pickup->reserve);
+                                     pickup->reserve, pickup->side);
             if (stored <= 0)
             {
                 m_app->GetConsole().Print(NoRoomFor(pickup->item));
@@ -937,6 +943,9 @@ void PredationGame::ChangeFacility(uint16_t seed)
     }
     m_siteToBuild = 0;
     m_siteBuildIn = 0;
+    KeepSite();
+    m_faunaPlaced = false;
+    m_siteKey = m_campaignOpen && m_campaign.travel.region >= 0 ? CampaignState::RegionKey(m_campaign.system, m_campaign.body, m_campaign.travel.region) : std::string();
     m_facility.SetLook(SiteLookHere());
     m_climateAmount = m_facility.GetLook().weatherAmount;
     m_lastWadable = glm::vec3(0.0f);
@@ -957,6 +966,11 @@ void PredationGame::ChangeFacility(uint16_t seed)
         event.item = seed;
         event.amount = ComplicationBudget();
         m_host.Broadcast(event);
+    }
+    RestoreWindows();
+    if (m_sessionMode == SessionMode::Host)
+    {
+        SendWindowsTo(-1);
     }
     ResetMission();
     ClearBulletHoles();
@@ -1664,6 +1678,7 @@ void PredationGame::DropSelected()
     const bool inHand = m_inventory.SelectedSlot() == m_ammoSlot && m_weapon.HasWeapon();
     const int rounds = inHand ? m_weapon.rounds : slot.rounds;
     const int reserve = inHand ? m_weapon.reserve : slot.reserve;
+    const int side = inHand ? m_weapon.side : slot.side;
 
     const int removed = m_inventory.RemoveFromSlot(m_inventory.SelectedSlot(), 1);
     if (removed <= 0)
@@ -1680,7 +1695,7 @@ void PredationGame::DropSelected()
     const glm::vec3 origin = ClearDropPoint(view.eyePosition, view.eyePosition + view.Forward() * 0.6f);
     const glm::vec3 throwVelocity = view.Forward() * 2.5f;
 
-    DropIntoWorld(slot.item, removed, rounds, reserve, origin, throwVelocity);
+    DropIntoWorld(slot.item, removed, rounds, reserve, origin, throwVelocity, side);
 }
 
 glm::vec3 PredationGame::ClearDropPoint(const glm::vec3& eye, const glm::vec3& wanted) const
@@ -1702,7 +1717,7 @@ glm::vec3 PredationGame::ClearDropPoint(const glm::vec3& eye, const glm::vec3& w
 }
 
 int PredationGame::DropIntoWorld(ItemId item, int count, int rounds, int reserve,
-                                 const glm::vec3& origin, const glm::vec3& velocity)
+                                 const glm::vec3& origin, const glm::vec3& velocity, int side)
 {
     if (m_sessionMode == SessionMode::Client)
     {
@@ -1711,6 +1726,7 @@ int PredationGame::DropIntoWorld(ItemId item, int count, int rounds, int reserve
         message.count = static_cast<uint8_t>(count);
         message.rounds = LoadToWire(rounds);
         message.reserve = LoadToWire(reserve);
+        message.side = SideToWire(side);
         message.position = origin;
         message.velocity = velocity;
         m_client.SendDrop(message);
@@ -1719,7 +1735,7 @@ int PredationGame::DropIntoWorld(ItemId item, int count, int rounds, int reserve
 
     const int index =
         m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
-                            item, count, origin, velocity, rounds, reserve);
+                            item, count, origin, velocity, rounds, reserve, -1, side);
     MakeNoise(NoiseKind::Item, origin, NoiseReach::kItem, -1);
 
     // Everyone else has to see it land, and it has to be there to pick up
@@ -1727,7 +1743,7 @@ int PredationGame::DropIntoWorld(ItemId item, int count, int rounds, int reserve
     {
         m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), static_cast<uint16_t>(item),
                                             static_cast<uint8_t>(count), LoadToWire(rounds),
-                                            LoadToWire(reserve), origin, velocity));
+                                            LoadToWire(reserve), origin, velocity, SideToWire(side)));
     }
     return index;
 }
@@ -1771,11 +1787,12 @@ void PredationGame::DropEverything()
         const bool inHand = i == m_ammoSlot && m_weapon.HasWeapon();
         const int rounds = inHand ? m_weapon.rounds : slot.rounds;
         const int reserve = inHand ? m_weapon.reserve : slot.reserve;
+        const int side = inHand ? m_weapon.side : slot.side;
 
         const float angle = glm::two_pi<float>() * static_cast<float>(i) /
                             static_cast<float>(std::max(m_inventory.SlotCount(), 1));
         const glm::vec3 scatter{std::cos(angle) * 1.2f, 1.4f, std::sin(angle) * 1.2f};
-        DropIntoWorld(slot.item, slot.count, rounds, reserve, at, scatter);
+        DropIntoWorld(slot.item, slot.count, rounds, reserve, at, scatter, side);
     }
 
     m_inventory.Clear();
@@ -2498,11 +2515,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
         {
             PressInteract();
         }
-        if (input.WasActionPressed("drop"))
+        if (input.WasActionPressed("drop") && !DeviceOpen())
         {
             DropSelected();
         }
-        if (input.WasActionPressed("inventory"))
+        if (input.WasActionPressed("inventory") && !DeviceOpen())
         {
             m_loadoutOpen = false;
             m_suitLockerOpen = false;
@@ -2663,7 +2680,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
         UpdateStowing(deltaSeconds);
     }
     laps.Mark(nullptr);
-    m_particles.Update(m_scene, deltaSeconds);
+    UpdateParticles(WorldSeconds(deltaSeconds));
+    laps.Mark("Update: particles");
     m_splashes.Update(WorldSeconds(deltaSeconds));
     // Swimming at the surface, a splash with each stroke
     {
@@ -2822,6 +2840,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 ground = below.position.y;
             }
         }
+        laps.Mark("Update: effects");
         // Not while the shuttle is still out in space diving at the world
         const bool diving = m_cine.Active() && m_cine.Playing().name == "ship_launch";
         m_facility.ShowFarLand(m_scene, m_renderEye, m_map == MapChoice::Facility && !diving);
@@ -2854,6 +2873,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             }
         }
         m_shotsHeard.clear();
+        laps.Mark("Update: grass, wildlife");
         // The plants sway with it
         m_windClock += WorldSeconds(deltaSeconds);
         const float plantWind = falling ? static_cast<float>(PlaceConditions(here.Plan().sky.fogEnd).wind) * Weather::GustAt(m_windClock) : 0.0f;
@@ -2977,6 +2997,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                                                                                   : 0.0f)
                                                   : 0.0f);
         }
+        laps.Mark("Update: wet, wind");
         // Lit and fogged as last frame's world was (the light changes slowly)
         const Environment& environment = m_scene.GetEnvironment();
         Weather::Light light;
@@ -3015,6 +3036,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                              return atSite ? m_facility.Indoors(at, margin) || m_facility.Shuttle().Within(at, 0.4f + margin) || m_facility.UnderDeck(at, margin)
                                            : UnderOutpostRoof(at, margin);
                          });
+        laps.Mark("Update: weather");
     }
 
     glm::mat4 view;
@@ -3196,7 +3218,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // Runs 0 at the start of the reload to 1 at the end
         pose.reload = pose.reloading ? ReloadProgress() : -1.0f;
         pose.singly = weapon->loadSingly;
-        pose.reserve = m_weapon.reserve;
+        pose.side = m_weapon.side;
         pose.rounds = m_weapon.rounds;
         pose.magazine = weapon->magazineSize;
         pose.kick = m_weaponKick;
@@ -3231,7 +3253,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // The body follows the simulation every frame
     const bool cameraAway = (CinematicFilmed() && !(Seated(LocalPlayerId()) && m_cameraMode == CameraMode::FirstPerson)) || m_cineHandBack > m_cineHandBackTotal * 0.1f;
     m_body.Tuning().hideHead = m_cameraMode == CameraMode::FirstPerson && m_player.State().alive && !cameraAway;
-    m_body.Tuning().scoped = ScopeView() > 0.0f && !cameraAway;
+    // Nor any of it in the way of what it is working on
+    m_body.Tuning().scoped = (ScopeView() > 0.0f || (DeviceOpen() && m_deviceBlend > 0.0f)) && !cameraAway;
 
     // Death hands the body over to the ragdoll, once
     if (!m_player.State().alive && !m_localCollapsed)
@@ -4202,6 +4225,16 @@ void PredationGame::OnUpdate(double dt, double alpha)
             }
         }
 
+        // A giant's searchlight, before all others for the shadows it throws
+        if (PunctualLight lamp; GiantLamp(lamp))
+        {
+            consider(lamp);
+            if (!candidates.empty() && candidates.back().light.range == lamp.range && glm::distance(lamp.position, eyePosition) < 260.0f)
+            {
+                candidates.back().score = 1.0e6f;
+            }
+        }
+
         // Everybody else's drone lamps
         for (const auto& [owner, proxy] : m_remoteDrones)
         {
@@ -4753,6 +4786,9 @@ void PredationGame::OnRender()
     }
     RampSteam(m_airSprites);
     FireSprites(m_airSprites);
+    ShotSprites(m_airSprites);
+    m_particles.Sprites(m_airSprites, [this](const glm::vec3& at) { return AirLight(at); }, viewPosition);
+    GiantBeam(m_airSprites, viewPosition);
     // None of it under water
     if (m_viewUnder > 0.5f || m_eyeSealed)
     {

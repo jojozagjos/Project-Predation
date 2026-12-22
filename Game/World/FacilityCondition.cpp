@@ -442,9 +442,9 @@ struct Dresser
         }
         for (const auto& cell : clear)
         {
-            if (random.Chance(0.6f))
+            if (random.Chance(0.07f))
             {
-                Papers(OnFloor(cell), random.Int(1, 3), 0.5f);
+                Papers(OnFloor(cell), random.Int(1, 2), 0.5f);
             }
             // The ceiling's skin come away over a spot, and what fell under it
             if (random.Chance(0.1f))
@@ -460,9 +460,9 @@ struct Dresser
     {
         for (const auto& cell : clear)
         {
-            if (random.Chance(0.7f))
+            if (random.Chance(0.16f))
             {
-                Papers(OnFloor(cell), random.Int(2, 6), 0.6f);
+                Papers(OnFloor(cell), random.Int(1, 4), 0.6f);
             }
             if (random.Chance(0.15f))
             {

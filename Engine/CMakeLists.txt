@@ -17,6 +17,8 @@ set(PRED_ENGINE_SOURCES
     Core/BuildInfo.h
     Core/Log.h
     Core/Log.cpp
+    Core/CrashLog.h
+    Core/CrashLog.cpp
     Core/CVar.h
     Core/CVar.cpp
     Core/Config.h
@@ -177,7 +179,7 @@ target_link_libraries(PredationEngine
 target_link_libraries(PredationEngine PRIVATE RecastNavigation::Recast RecastNavigation::Detour meshoptimizer::meshoptimizer)
 
 if(WIN32)
-    target_link_libraries(PredationEngine PUBLIC psapi ws2_32 iphlpapi winhttp)
+    target_link_libraries(PredationEngine PUBLIC psapi ws2_32 iphlpapi winhttp dbghelp)
 else()
     # Sockets are in libc here, so there is no equivalent of ws2_32 to name. Threads and the dynamic
     # loader are: bgfx opens its graphics driver at run time rather than linking against one, which

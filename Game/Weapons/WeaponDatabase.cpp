@@ -129,7 +129,7 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
                                 "damage", "range", "spread_hip", "spread_aim", "spread_per_shot", "spread_max",
                                 "spread_recover", "recoil_pitch", "recoil_yaw", "recoil_rise",
                                 "shake_amount", "shake_damping", "shake_stiffness", "aim_seconds", "aim_speed_scale", "size",
-                                "color", "muzzle_forward", "pellets", "pellet_spread", "load_singly", "cycle_sounds", "scope_zoom", "flame"}))
+                                "color", "muzzle_forward", "pellets", "pellet_spread", "load_singly", "side_rounds", "cycle_sounds", "scope_zoom", "flame"}))
         {
             m_warnings.push_back(definition.key + ": " + key);
             PRED_LOG_WARN(Gameplay, "weapons.json: '{}' has a key nothing reads, '{}' -- a typo?", definition.key, key);
@@ -150,6 +150,7 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
         ReadField(node, "rounds_per_minute", definition.roundsPerMinute);
         ReadField(node, "magazine", definition.magazineSize);
         ReadField(node, "reserve", definition.reserveOnPickup);
+        ReadField(node, "side_rounds", definition.sideRounds);
         ReadField(node, "reload_seconds", definition.reloadSeconds);
         ReadField(node, "reload_empty_seconds", definition.reloadEmptySeconds);
         ReadField(node, "damage", definition.damage);

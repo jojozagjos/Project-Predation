@@ -302,7 +302,7 @@ int WorldObjects::AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phy
 }
 
 int WorldObjects::AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
-                               float yaw, const std::string& weapon, int rounds)
+                               float yaw, int loads)
 {
     constexpr glm::vec3 crateSize{0.72f, 0.44f, 0.46f};
     constexpr float lidThickness = 0.05f;
@@ -314,8 +314,7 @@ int WorldObjects::AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     crate.lidRest = position + glm::vec3(0.0f, bodyHeight + lidThickness * 0.5f, 0.0f);
     crate.lidParts = DrawModel(scene, meshes, "ammo_crate_lid", MakeTransform(crate.lidRest, yaw), glm::translate(glm::mat4(1.0f), {0.0f, -lidThickness * 0.5f, 0.0f}), "ammo_crate_lid");
     crate.yaw = yaw;
-    crate.weapon = weapon;
-    crate.rounds = rounds;
+    crate.loads = loads;
     crate.body = physics.CreateBox({crateSize.x * 0.5f, crateSize.y * 0.5f, crateSize.z * 0.5f},
                       MakeTransform(position + glm::vec3(0.0f, crateSize.y * 0.5f, 0.0f), yaw), BodyMotion::Static);
 
@@ -326,8 +325,8 @@ int WorldObjects::AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     interactable.entity = crate.entity;
     interactable.kind = InteractionKind::AmmoCrate;
     interactable.verb = "Take";
-    interactable.name = (weapon.empty() ? std::string("") : std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(weapon[0])))) + weapon.substr(1)) + " rounds";
-    interactable.enabled = rounds != 0;
+    interactable.name = "Ammunition";
+    interactable.enabled = loads != 0;
     interactable.payload = index;
     interactable.range = 2.2f;
     interactable.focusOffset = {0.0f, crateSize.y * 0.4f, 0.0f};
@@ -446,19 +445,17 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     }
     for (const PlacedThing& crate : placements.ammoCrates)
     {
-        if (!crate.weapon.empty())
+        if (crate.armoury)
         {
-            AddAmmoCrate(scene, meshes, physics, interactions, crate.position, crate.yaw, crate.weapon, crate.rounds);
+            AddAmmoCrate(scene, meshes, physics, interactions, crate.position, crate.yaw);
             continue;
         }
-        // Left behind: a few of one kind, the same on every machine
+        // Left behind: a magazine or three, the same on every machine
         uint32_t roll = static_cast<uint32_t>(std::lround(crate.position.x * 7.0f)) * 73856093u ^ static_cast<uint32_t>(std::lround(crate.position.z * 7.0f)) * 19349663u ^
                         static_cast<uint32_t>(std::lround(crate.position.y * 7.0f)) * 83492791u;
         roll = (roll ^ (roll >> 15)) * 2246822519u;
         roll ^= roll >> 13;
-        const bool rifle = roll % 100u < 35u;
-        const int rounds = rifle ? 10 + static_cast<int>((roll >> 8) % 21u) : 6 + static_cast<int>((roll >> 8) % 15u);
-        AddAmmoCrate(scene, meshes, physics, interactions, crate.position, crate.yaw, rifle ? "carbine" : "sidearm", roll % 9u == 0u ? 0 : rounds);
+        AddAmmoCrate(scene, meshes, physics, interactions, crate.position, crate.yaw, roll % 9u == 0u ? 0 : 1 + static_cast<int>((roll >> 8) % 3u));
     }
     for (const PlacedItem& item : placements.items)
     {
@@ -520,10 +517,9 @@ void WorldObjects::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physic
         const glm::vec3 cratePositions[] = {{kEquipmentBayX - 1.5f, 0.0f, kBayZ + 0.3f},
                                             {kEquipmentBayX + 1.5f, 0.0f, kBayZ + 0.3f}, LabSpec::kAmmo};
 
-        int which = 0;
         for (const glm::vec3& position : cratePositions)
         {
-            AddAmmoCrate(scene, meshes, physics, interactions, position, 0.0f, which++ % 2 == 0 ? "sidearm" : "carbine");
+            AddAmmoCrate(scene, meshes, physics, interactions, position, 0.0f);
         }
     }
 
@@ -576,7 +572,7 @@ int WorldObjects::ChooseSlot(const std::vector<Pickup>& existing, int requested)
 int WorldObjects::SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
                               InteractionSystem& interactions, const ItemDatabase& items, ItemId item,
                               int count, const glm::vec3& position, const glm::vec3& velocity,
-                              int rounds, int reserve, int atIndex)
+                              int rounds, int reserve, int atIndex, int side)
 {
     const ItemDefinition* definition = items.Get(item);
     if (definition == nullptr || count <= 0)
@@ -589,6 +585,7 @@ int WorldObjects::SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
     pickup.count = count;
     pickup.rounds = rounds;
     pickup.reserve = reserve;
+    pickup.side = side;
 
     Transform transform;
     transform.position = position;
@@ -622,8 +619,12 @@ int WorldObjects::SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
         const WeaponVisual visual = BuildWeaponVisual(*weapon, m_textures);
         for (size_t part = 0; part < visual.parts.size(); ++part)
         {
-            const MeshHandle partMesh = meshes.Upload(
-                visual.parts[part].mesh, "pickup_" + definition->key + "_" + visual.parts[part].name);
+            if (visual.parts[part].spare || (side >= 0 && visual.parts[part].rack > side))
+            {
+                continue;
+            }
+            // Parts may share a name
+            const MeshHandle partMesh = meshes.Upload(visual.parts[part].mesh, "pickup_" + definition->key + "_" + std::to_string(part));
             pickup.parts.push_back(scene.CreateMeshEntity("pickup_" + definition->key, transform,
                                                           partMesh, visual.parts[part].material));
             pickup.partRest.push_back(visual.parts[part].rest);
@@ -981,22 +982,22 @@ WorldObjects::AmmoCrate* WorldObjects::GetAmmoCrate(int index)
     return &m_ammoCrates[static_cast<size_t>(index)];
 }
 
-bool WorldObjects::DrawFromAmmoCrate(int index, int rounds, InteractionSystem& interactions)
+bool WorldObjects::DrawFromAmmoCrate(int index, int loads, InteractionSystem& interactions)
 {
     AmmoCrate* crate = GetAmmoCrate(index);
-    if (crate == nullptr || crate->rounds == 0)
+    if (crate == nullptr || crate->loads == 0)
     {
         return false;
     }
-    if (crate->rounds > 0)
+    if (crate->loads > 0)
     {
-        crate->rounds = std::max(crate->rounds - rounds, 0);
+        crate->loads = std::max(crate->loads - loads, 0);
     }
 
     // The lid tips open and falls shut again on its own
     crate->lidTarget = glm::radians(62.0f);
 
-    if (Interactable* interactable = interactions.Find(crate->entity); interactable != nullptr && crate->rounds == 0)
+    if (Interactable* interactable = interactions.Find(crate->entity); interactable != nullptr && crate->loads == 0)
     {
         interactable->enabled = false;
     }

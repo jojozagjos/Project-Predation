@@ -174,6 +174,8 @@ inline constexpr float kTracerSeconds = 0.75f;
 int LoadFromWire(uint16_t value);
 
 uint16_t LoadToWire(int value);
+int SideFromWire(uint8_t value);
+uint8_t SideToWire(int value);
 
 inline constexpr float kPropRadius = 0.3f;
 inline constexpr float kPropSize = 0.5f;

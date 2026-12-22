@@ -1282,3 +1282,40 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1223 | Items no longer glow all over | A held item's faint light was put on every part of it, so items looked flat. Only what lights up does now. A burning flare burns at its tip, in the hand and thrown, and is thrown without its cap. |
 | 1224 | The access card | With no locked door in front of you the card is looked at and turned over, not swiped in the air, and it beeps once at a door. |
 | 1225 | The next of an item comes up into view | After a kit, battery or canister is used up, the next one is raised into the hand. It used to just appear. |
+| 1226 | (Your note) Realistic fire, blood, glass and dust | Flames, smoke, blood mist, droplets, sparks and dust are drawn from soft detailed pictures, not squares. Fire gives off light. |
+| 1227 | (Your note) Windows break | Rounds, creatures and giants break windows. Pieces fall, jagged bits with cut edges stay in the frame, and broken glass lies on the sill, floor and furniture, with its own sounds. Big creatures only fit through big windows. |
+| 1228 | (Your note) Reinforced windows | Where there is no air outside, windows are small, thick, held in a bolted steel clamp, and do not break. |
+| 1229 | (Your note) A site stays as you left it | Going back finds the same creature with the same wounds and the same broken windows. |
+| 1230 | (Your note) Creature skins | Creatures have real skin textures (hide, scales, shell, beads, sinew) and less shine. The strands from the mouth, the flat disks on the back and the shells round the eyes are gone. |
+| 1231 | (Your note) Creatures' floating parts | Teeth, spines, mandibles and claws are rooted in the body. A test poses every kind and checks that nothing hangs loose. |
+| 1232 | (Your note) Creatures' eyes follow you | Eyes and small parts turn to whoever they are watching, on creatures and giants. |
+| 1233 | (Your note) Creatures react to guns | They flinch, stagger, dodge out of a line of fire, take cover and circle. A creature that cannot reach you no longer stands there to be shot. |
+| 1234 | (Your note) Creatures flee properly | One that hits you and breaks off runs, not walks. |
+| 1235 | (Your note) Walls and floors | A creature going from floor to wall turns smoothly over the corner and no longer sinks into it. |
+| 1236 | (Your note) More creature movement and sound | New ways of moving (shaking, scratching, rearing, stretching) and new growls, snarls, roars, sniffing, eating and stumbling. |
+| 1237 | (Your note) The leviathan's head | The skull could lag behind its own neck in a turn, so it looked like another body. The whole spine is now one chain with a set length and a limit to how sharply it bends. It leads its target and hits more often. |
+| 1238 | (Your note) Giants' tentacles | Textured hide, a paler inner side with suckers, hooks and a flattened club. Some giants carry searchlights. |
+| 1239 | (Your note) The AI brain window | One creature at a time: what it is doing and why, six bars, a small map and its last choices. Everything else is under Details. |
+| 1240 | (Your note) Radio | Three channels, a working screen, and the knob turns. |
+| 1241 | (Your note) Trackers | The wide tracker and the objective tracker are different models. Trackers have no use animation. |
+| 1242 | (Your note) Screens fully in view | The site map, every tracker and the circuit tester are held whole on the screen, with the thumb on the frame. |
+| 1243 | (Your note) Wrists | The cuffs of all three kinds of glove are remade: they run smoothly from the sleeve down onto the hand. |
+| 1244 | (Your note) Items sway | What is in the hand lags behind the view a little, heavier things more. |
+| 1245 | (Your note) Medical kit and flare | Both are done again. The kit opens and its parts no longer pass through each other. The flare is struck on its cap. |
+| 1246 | (Your note) Dropped guns | A dropped gun is the whole gun. The shotgun keeps its side shells as they were, and shotgun ammunition fills them again. |
+| 1247 | (Your note) Reloads end smoothly | The hands ease from the end of a reload to where they hold the gun. A reload that is broken off stops at once. |
+| 1248 | (Your note) Riveter and pistol sights | The riveter has a new thin ring and hood round its post. The pistol's sights sit in the middle of the screen. |
+| 1249 | (Your note) Gun surfaces | Guns have baked textures: grain on the metal, wear on the edges only. |
+| 1250 | (Your note) Ammunition boxes | One box holds every kind and fills what you carry. They are in the test map. |
+| 1251 | (Your note) Air canister removed | The item is gone from the store, lockers and saves. |
+| 1252 | (Your note) Console names complete | give, hold, give_weapon and yard complete names with Tab, and odd names are plain ones now. |
+| 1253 | (Your note) Shuttle interior | Remade, and the black strip by the shelf is gone. |
+| 1254 | (Your note) Lines on doors and stepped shadows | Light leaked round door edges and windows, and the shadow in the cockpit fell in steps. Both came from how far off a surface its shadow was measured. |
+| 1255 | (Your note) Mirrors | What stands at a slant to a mirror is drawn in it. |
+| 1256 | (Your note) The drill mission | Every step is worked by hand and the objective names the next one. The core is taken out, carried and put in the case. |
+| 1257 | (Your note) Close-up on a device | The body is not shown without a head, and the inventory stays shut. |
+| 1258 | (Your note) Basements under the ground | A basement's walls and ceiling no longer come up through the earth. |
+| 1259 | (Your note) Roofs | The door on the roof is gone. New vents, tanks and cooling units, the solar panels are used again, and all are in the test map. |
+| 1260 | (Your note) Papers and missions read like people wrote them | Shift logs are one person's notes about one problem, with their own way of writing. Missions and item texts are plain. |
+| 1261 | (Your note) Material heaps | A heap takes the colour of the rock it lies on. |
+| 1262 | A crash leaves a log | If the game stops working, what it was doing is written down. |

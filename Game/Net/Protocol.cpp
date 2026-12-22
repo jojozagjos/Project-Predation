@@ -314,6 +314,7 @@ void WriteInput(BitWriter& writer, const InputMessage& message)
     }
     // Always, for one bit
     writer.WriteBool(message.reloadEmpty);
+    writer.WriteBits(std::min<uint32_t>(message.side, 7), 3);
     writer.WriteBool(message.torchOn);
     WriteDroneState(writer, message.drone);
     writer.WriteBits(message.ackTick & 0xFFFu, kAckTickBits);
@@ -344,6 +345,7 @@ bool ReadInput(BitReader& reader, InputMessage& out)
     out.reloading = reader.ReadBool();
     out.reloadProgress = out.reloading ? reader.ReadQuantised(0.0f, 1.0f, 6) : 0.0f;
     out.reloadEmpty = reader.ReadBool();
+    out.side = static_cast<uint8_t>(reader.ReadBits(3));
     out.torchOn = reader.ReadBool();
     out.drone = ReadDroneState(reader);
     out.ackTick = static_cast<uint16_t>(reader.ReadBits(kAckTickBits));
@@ -378,6 +380,7 @@ void WriteSnapshot(BitWriter& writer, const SnapshotMessage& message)
             writer.WriteQuantised(player.reloadProgress, 0.0f, 1.0f, 6);
         }
         writer.WriteBool(player.reloadEmpty); // from empty, or empty now
+        writer.WriteBits(std::min<uint32_t>(player.side, 7), 3);
         writer.WriteBool(player.torchOn);
         writer.WriteBool(player.swimming);
         writer.WriteBool(player.climbing);
@@ -433,6 +436,7 @@ bool ReadSnapshot(BitReader& reader, SnapshotMessage& out)
         player.reloading = reader.ReadBool();
         player.reloadProgress = player.reloading ? reader.ReadQuantised(0.0f, 1.0f, 6) : 0.0f;
         player.reloadEmpty = reader.ReadBool();
+        player.side = static_cast<uint8_t>(reader.ReadBits(3));
         player.torchOn = reader.ReadBool();
         player.swimming = reader.ReadBool();
         player.climbing = reader.ReadBool();
@@ -483,6 +487,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.other, 6);
         writer.WriteBits(std::min<uint32_t>(message.rounds, kDefaultLoad), 9);
         writer.WriteBits(std::min<uint32_t>(message.reserve, kDefaultLoad), 9);
+        writer.WriteBits(std::min<uint32_t>(message.side, 15), 4);
         WritePosition(writer, message.position);
         WriteVelocity(writer, message.direction);
         break;
@@ -496,6 +501,8 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
     case WorldEventKind::AmmoTaken:
         writer.WriteBits(message.index, 16);
         writer.WriteBits(message.player, 3);
+        writer.WriteBits(std::min<uint32_t>(message.item, 511), 9);
+        writer.WriteBits(static_cast<uint32_t>(std::clamp(message.amount + 0.5f, 0.0f, 63.0f)), 6);
         break;
 
     case WorldEventKind::ShotFired:
@@ -663,6 +670,13 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(std::min<uint32_t>(static_cast<uint32_t>(std::max(message.amount, 0.0f) + 0.5f), 63), 6);
         break;
 
+    case WorldEventKind::WindowBroken:
+        writer.WriteBits(message.index, 12);
+        writer.WriteBool(message.quiet);
+        WritePosition(writer, message.position);
+        WriteVelocity(writer, message.direction);
+        break;
+
     case WorldEventKind::DroneHit:
         writer.WriteBits(message.player, 3);
         WriteVelocity(writer, message.direction);
@@ -749,6 +763,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.other = static_cast<uint8_t>(reader.ReadBits(6));
         out.rounds = static_cast<uint16_t>(reader.ReadBits(9));
         out.reserve = static_cast<uint16_t>(reader.ReadBits(9));
+        out.side = static_cast<uint8_t>(reader.ReadBits(4));
         out.position = ReadPosition(reader);
         out.direction = ReadVelocity(reader);
         break;
@@ -762,6 +777,8 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
     case WorldEventKind::AmmoTaken:
         out.index = static_cast<uint16_t>(reader.ReadBits(16));
         out.player = static_cast<uint8_t>(reader.ReadBits(3));
+        out.item = static_cast<uint16_t>(reader.ReadBits(9));
+        out.amount = static_cast<float>(reader.ReadBits(6));
         break;
 
     case WorldEventKind::ShotFired:
@@ -927,6 +944,13 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
 
     case WorldEventKind::EverybodyDown:
         out.amount = static_cast<float>(reader.ReadBits(6));
+        break;
+
+    case WorldEventKind::WindowBroken:
+        out.index = static_cast<uint16_t>(reader.ReadBits(12));
+        out.quiet = reader.ReadBool();
+        out.position = ReadPosition(reader);
+        out.direction = ReadVelocity(reader);
         break;
 
     case WorldEventKind::DroneHit:
@@ -1402,6 +1426,7 @@ void WriteDrop(BitWriter& writer, const DropMessage& message)
     writer.WriteBits(message.count, 6);
     writer.WriteBits(std::min<uint32_t>(message.rounds, kDefaultLoad), 9);
     writer.WriteBits(std::min<uint32_t>(message.reserve, kDefaultLoad), 9);
+    writer.WriteBits(std::min<uint32_t>(message.side, 15), 4);
     WritePosition(writer, message.position);
     WriteVelocity(writer, message.velocity);
 }
@@ -1412,6 +1437,7 @@ bool ReadDrop(BitReader& reader, DropMessage& out)
     out.count = static_cast<uint8_t>(reader.ReadBits(6));
     out.rounds = static_cast<uint16_t>(reader.ReadBits(9));
     out.reserve = static_cast<uint16_t>(reader.ReadBits(9));
+    out.side = static_cast<uint8_t>(reader.ReadBits(4));
     out.position = ReadPosition(reader);
     out.velocity = ReadVelocity(reader);
     return !reader.Overran() && out.count > 0;
@@ -1453,7 +1479,7 @@ constexpr size_t kMaxVoiceBytes = 320;
 void WriteVoice(BitWriter& writer, const VoiceMessage& message)
 {
     writer.WriteBool(message.creature);
-    writer.WriteBool(message.radio);
+    writer.WriteBits(message.radio, 4);
     writer.WriteBits(message.speaker, message.creature ? 8 : 3);
     writer.WriteBits(message.sequence, 16);
     const auto length = static_cast<uint32_t>(std::min(message.frame.size(), kMaxVoiceBytes));
@@ -1467,11 +1493,11 @@ void WriteVoice(BitWriter& writer, const VoiceMessage& message)
 bool ReadVoice(BitReader& reader, VoiceMessage& out)
 {
     out.creature = reader.ReadBool();
-    out.radio = reader.ReadBool();
+    out.radio = static_cast<uint8_t>(reader.ReadBits(4));
     out.speaker = static_cast<uint8_t>(reader.ReadBits(out.creature ? 8 : 3));
     out.sequence = static_cast<uint16_t>(reader.ReadBits(16));
     const uint32_t length = reader.ReadBits(9);
-    if ((!out.creature && out.speaker >= kMaxPlayers) || length > kMaxVoiceBytes)
+    if ((!out.creature && out.speaker >= kMaxPlayers) || out.radio > kRadioChannels || length > kMaxVoiceBytes)
     {
         return false;
     }
@@ -1669,10 +1695,11 @@ bool ReadPeerList(BitReader& reader, PeerListMessage& out)
 
 WorldEventMessage PickupSpawnedEvent(uint16_t index, uint16_t item, uint8_t count, uint16_t rounds,
                                      uint16_t reserve, const glm::vec3& position,
-                                     const glm::vec3& velocity)
+                                     const glm::vec3& velocity, uint8_t side)
 {
     WorldEventMessage event;
     event.kind = WorldEventKind::PickupSpawned;
+    event.side = side;
     event.index = index;
     event.item = item;
     // `other` carries the stack count for this event

@@ -1,5 +1,7 @@
 #include "Game/World/FacilityMap.h"
 
+#include "Game/Creature/CreatureTraits.h"
+
 #include "Engine/Core/Loading.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Mesh.h"
@@ -46,6 +48,8 @@ constexpr float kStorey = FacilityLayout::kStorey;
 constexpr float kClear = FacilityLayout::kClearHeight;
 constexpr float kSlab = FacilityLayout::kSlab;
 constexpr float kDuct = FacilityLayout::kDuctHeight;
+// How far under the ground the roof of a buried part lies
+constexpr float kEarthDeep = 0.35f;
 // Half a wall's thickness
 constexpr float kHalfWall = FacilitySpec::kHalfWall;
 // The building's outside wall
@@ -566,6 +570,11 @@ void Walls(const FacilityLayout& layout, int f, const Openings& openings, Bluepr
     // Round a hall two storeys high, the same
     const auto stair = [&](int x, int z)
     {
+        // Roofed over with earth, no higher than the roof's underside
+        if (f + 1 == layout.ground && layout.Height(x, z) <= layout.ground)
+        {
+            return false;
+        }
         const Cell cell = layout.At(f, x, z);
         if (cell == Cell::Stair || cell == Cell::Void)
         {
@@ -860,7 +869,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
         const bool buried = wall.high <= layout.ground;
         // Inside another's shell
         const bool own = layout.outside.standalone;
-        const float top = Base(wall.high) + (buried ? (alongX ? -0.12f : -0.13f) : own ? kParapet : (alongX ? 0.02f : 0.015f)); // Along z a little under
+        const float top = Base(wall.high) + (buried ? (alongX ? -0.42f : -0.43f) : own ? kParapet : (alongX ? 0.02f : 0.015f)); // Along z a little under
         // A cap along z a centimetre under one along x
         const float capTop = top + kCapHeight - (alongX ? 0.0f : 0.01f);
         // Where the building broke away (FacilityLayout::Ruin)
@@ -1113,6 +1122,14 @@ constexpr float kVentHalf = 0.45f;
 
 void Slab(Blueprint& out, float top, glm::vec2 a, glm::vec2 b, Kind finish = Kind::Floor)
 {
+    if (finish == Kind::Earth)
+    {
+        // Well under the ground drawn over it, however that dips
+        top -= kEarthDeep;
+        Box(out, finish, {a.x, top - kFinish, a.y}, {b.x, top, b.y});
+        Box(out, Kind::Ceiling, {a.x, top + kEarthDeep - kSlab, a.y}, {b.x, top - kFinish, b.y});
+        return;
+    }
     Box(out, finish, {a.x, top - kFinish, a.y}, {b.x, top, b.y});
     Box(out, Kind::Ceiling, {a.x, top - kSlab, a.y}, {b.x, top - kFinish, b.y});
 }
@@ -1213,6 +1230,47 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
             Slab(out, top, {mx + kPoolHalf, z0}, {x1, z1});
             Slab(out, top, {mx - kPoolHalf, z0}, {mx + kPoolHalf, mz - kPoolHalf});
             Slab(out, top, {mx - kPoolHalf, mz + kPoolHalf}, {mx + kPoolHalf, z1});
+        }
+        // Under the walls round what stands, the ground's floor carried on over the buried parts' lowered roofs
+        for (int z = 0; f == layout.ground && z < d; ++z)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                const auto at = [&](int cx, int cz) { return cx < 0 || cz < 0 || cx >= w || cz >= d ? 0 : kind[static_cast<size_t>(cz * w + cx)]; };
+                if (at(x, z) != 4)
+                {
+                    continue;
+                }
+                constexpr float kWide = 0.107f; // Just past the walls' ends
+                const auto stands = [&](int cx, int cz) { return layout.Height(cx, cz) > f; };
+                const glm::vec2 a{WorldX(x), WorldZ(z)};
+                const glm::vec2 b{WorldX(x + 1), WorldZ(z + 1)};
+                const bool north = stands(x, z - 1);
+                const bool south = stands(x, z + 1);
+                const auto strip = [&](glm::vec2 lo, glm::vec2 hi)
+                {
+                    Box(out, Kind::Earth, {lo.x, top - kFinish, lo.y}, {hi.x, top, hi.y});
+                    Box(out, Kind::Ceiling, {lo.x, top - kEarthDeep, lo.y}, {hi.x, top - kFinish, hi.y});
+                };
+                if (north)
+                {
+                    strip(a, {b.x, a.y + kWide});
+                }
+                if (south)
+                {
+                    strip({a.x, b.y - kWide}, b);
+                }
+                const float z0 = a.y + (north ? kWide : 0.0f);
+                const float z1 = b.y - (south ? kWide : 0.0f);
+                if (stands(x - 1, z))
+                {
+                    strip({a.x, z0}, {a.x + kWide, z1});
+                }
+                if (stands(x + 1, z))
+                {
+                    strip({b.x - kWide, z0}, {b.x, z1});
+                }
+            }
         }
         // As few rectangles as a row-by-row sweep finds, floors, roofs
         for (const int want : {1, 2, 3, 4})
@@ -3372,6 +3430,53 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         builder.SetStructure(shape.solid ? structure : 0);
         builder.AddMesh(NameOf(shape.kind), Transform{}, shape.mesh, shape.kind == Kind::Cladding ? cladding : MaterialOf(shape.kind), shape.solid);
     }
+    // A window's glass
+    static const Material kWindowGlass = []
+    {
+        Material glass = Material::Metal({0.06f, 0.075f, 0.09f}, 0.08f);
+        glass.glass = 0.28f;
+        glass.weathering = 0.2f;
+        return glass;
+    }();
+    const bool underSea = m_layout.HasMoonPool();
+    for (const bool indoor : {false, true})
+    {
+        for (const Piece& pane : indoor ? blueprint.indoorPanes : blueprint.panes)
+        {
+            Glass glass;
+            glass.centre = pane.centre;
+            glass.size = pane.size;
+            glass.sheetAt = pane.centre;
+            glass.indoor = indoor;
+            glass.tough = (underSea || m_layout.outside.sealed) && !indoor;
+            Transform transform;
+            transform.position = pane.centre;
+            glass.body = physics.CreateBox(pane.size * 0.5f, transform, BodyMotion::Static);
+            physics.SetOverlapGroup(glass.body, structure);
+            m_bodies.push_back(glass.body);
+            m_glass.push_back(std::move(glass));
+        }
+    }
+    // The sheet out on the building's face belongs to the opening behind it
+    const auto takeSheet = [this](const Dressing& dressing)
+    {
+        const glm::vec3 facing = dressing.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        for (Glass& glass : m_glass)
+        {
+            const glm::vec3 off = dressing.centre - glass.centre;
+            const glm::vec3 through = glass.Through();
+            if (glass.indoor || std::abs(glm::dot(facing, through)) < 0.9f || std::abs(glm::dot(off, through)) > 0.6f ||
+                glm::length(off - through * glm::dot(off, through)) > 0.2f)
+            {
+                continue;
+            }
+            glass.sheetAt = dressing.centre;
+            glass.sheet = {dressing.size.x, dressing.size.y};
+            glass.turn = dressing.rotation;
+            return true;
+        }
+        return false;
+    };
     // Its outside's dressing
     {
         // In big cells
@@ -3429,7 +3534,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             {
                 transform.scale = s;
                 builder.BeginBatching(10.0f);
-                builder.SetDrawDistance(40.0f);
+                builder.SetDrawDistance(dressing.seen);
                 for (const PropKit::Part& part : PropKit::Find(dressing.text))
                 {
                     builder.SetShadows(part.kind != Kind::Glass);
@@ -3498,8 +3603,6 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             case Dressing::Form::Box: mesh = Primitives::Box(s); break;
             case Dressing::Form::Cylinder: mesh = Primitives::Cylinder(s.x * 0.5f, s.y, s.x > 1.0f ? 32 : 14); break;
             case Dressing::Form::Cone: mesh = Primitives::Frustum(s.x * 0.5f, s.z * 0.5f, s.y, 14); break;
-            case Dressing::Form::Dome: mesh = FacilityOutside::Dome(s.x, s.y); break;
-            case Dressing::Form::Dish: mesh = FacilityOutside::Dish(s.x, s.y); break;
             case Dressing::Form::Ball: mesh = Primitives::Ellipsoid(s * 0.5f, 14, 9); break;
             case Dressing::Form::Text: mesh = Lettering::Mesh(dressing.text, s.y); break;
             case Dressing::Form::Bend: mesh = FacilityOutside::PipeBend(s.x, s.y); break;
@@ -3532,20 +3635,16 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
                 decal.decal = true;
                 return decal;
             }();
-            // A window's glass
-            static const Material kWindowGlass = []
-            {
-                Material glass = Material::Metal({0.06f, 0.075f, 0.09f}, 0.08f);
-                glass.glass = 0.28f;
-                glass.weathering = 0.2f;
-                return glass;
-            }();
             const bool pane = dressing.form == Dressing::Form::Pane && dressing.kind == Kind::Glazing;
+            if (pane && takeSheet(dressing))
+            {
+                continue;
+            }
             builder.AddMesh(NameOf(dressing.kind), transform, mesh, mark ? kMark : pane ? kWindowGlass : materialOf(dressing.kind), false);
         }
         builder.SetShadows(true);
     }
-    // The panes in the windows open through the walls
+    // The windows' glass
     static const Material kSeaGlass = []
     {
         Material glass = Material::Diffuse({0.003f, 0.01f, 0.012f}, 0.1f);
@@ -3553,7 +3652,6 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         glass.weathering = 0.0f;
         return glass;
     }();
-    // Those inside
     static const Material kIndoorGlass = []
     {
         Material glass = Material::Metal({0.2f, 0.22f, 0.23f}, 0.07f);
@@ -3561,30 +3659,56 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         glass.weathering = 0.0f;
         return glass;
     }();
-    for (const Piece& pane : blueprint.indoorPanes)
+    // Reinforced: thick laminate, green at an angle
+    static const Material kLaminate = []
     {
-        Transform transform;
-        transform.position = pane.centre;
-        const BodyHandle body = physics.CreateBox(pane.size * 0.5f, transform, BodyMotion::Static);
-        physics.SetOverlapGroup(body, structure);
-        m_bodies.push_back(body);
-        m_panes.push_back(body);
-        builder.SetShadows(false);
-        builder.AddMesh("facility_indoor_glass", transform, Primitives::Box(pane.size), kIndoorGlass, false);
-        builder.SetShadows(true);
-    }
-    const bool underSea = layout.HasMoonPool();
-    for (const Piece& pane : blueprint.panes)
+        Material glass = Material::Metal({0.05f, 0.105f, 0.085f}, 0.05f);
+        glass.glass = 0.36f;
+        glass.weathering = 0.1f;
+        return glass;
+    }();
+    // And held in a steel clamp, bolted all round
     {
-        Transform transform;
-        transform.position = pane.centre;
-        const BodyHandle body = physics.CreateBox(pane.size * 0.5f, transform, BodyMotion::Static);
-        physics.SetOverlapGroup(body, structure);
-        m_bodies.push_back(body);
-        m_panes.push_back(body);
-        if (underSea)
+        MeshData clamps;
+        for (const Glass& glass : m_glass)
         {
-            builder.AddMesh("facility_sea_glass", transform, Primitives::Box(pane.size), kSeaGlass, false);
+            if (glass.tough)
+            {
+                AddClamp(clamps, glass);
+            }
+        }
+        if (!clamps.indices.empty())
+        {
+            Material steel = Material::Metal({0.23f, 0.24f, 0.25f}, 0.42f);
+            Transform at;
+            at.position = m_glass.front().centre;
+            const MeshHandle made = meshes.Upload(clamps, prefix + "facility_window_clamps");
+            m_entities.push_back(scene.CreateMeshEntity("facility_window_clamps", at, made, steel));
+            m_meshHandles.push_back(made);
+        }
+    }
+    if (!m_glass.empty())
+    {
+        m_glassAt = m_glass.front().centre;
+        for (const bool indoor : {false, true})
+        {
+            const MeshData sheets = SheetsMesh(indoor, false);
+            if (sheets.indices.empty())
+            {
+                continue;
+            }
+            Sheets& made = m_sheets[indoor ? 1 : 0];
+            const std::string name = indoor ? "facility_indoor_glass" : underSea ? "facility_sea_glass" : "facility_window_glass";
+            Transform at;
+            at.position = m_glassAt;
+            made.mesh = meshes.Upload(sheets, prefix + name);
+            made.entity = scene.CreateMeshEntity(name, at, made.mesh, indoor ? kIndoorGlass : underSea ? kSeaGlass : m_layout.outside.sealed ? kLaminate : kWindowGlass);
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(made.entity))
+            {
+                renderer->castsShadow = false;
+            }
+            m_entities.push_back(made.entity);
+            m_meshHandles.push_back(made.mesh);
         }
     }
     builder.SetStructure(structure);
@@ -3733,6 +3857,267 @@ void FacilityMap::ShowPower(Scene& scene, const LevelLights& lights)
     }
 }
 
+int FacilityMap::WindowOf(BodyHandle body) const
+{
+    for (size_t i = 0; i < m_glass.size(); ++i)
+    {
+        if (!m_glass[i].broken && m_glass[i].body == body)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void FacilityMap::AddClamp(MeshData& mesh, const Glass& glass) const
+{
+    const glm::vec3 through = glass.Through();
+    const glm::vec3 across{through.z, 0.0f, through.x};
+    const glm::vec2 full = glass.sheet.x > 0.0f ? glass.sheet : glm::vec2(std::max(glass.size.x, glass.size.z), glass.size.y);
+    const glm::vec3 middle = glass.sheetAt - m_glass.front().centre;
+    constexpr float kBar = 0.075f;
+    constexpr float kDeep = 0.055f;
+    const auto bar = [&](float x, float y, float wide, float high)
+    {
+        const glm::vec3 size = across * wide + glm::vec3(0.0f, high, 0.0f) + through * kDeep;
+        mesh.Append(Primitives::Box(glm::abs(size)), glm::translate(glm::mat4(1.0f), middle + across * x + glm::vec3(0.0f, y, 0.0f)));
+    };
+    const glm::vec2 half = full * 0.5f;
+    bar(0.0f, half.y - kBar * 0.5f, full.x, kBar);
+    bar(0.0f, -half.y + kBar * 0.5f, full.x, kBar);
+    bar(half.x - kBar * 0.5f, 0.0f, kBar, full.y - kBar * 2.0f);
+    bar(-half.x + kBar * 0.5f, 0.0f, kBar, full.y - kBar * 2.0f);
+    // A wide one in two or three lights
+    const int lights = std::clamp(static_cast<int>(std::ceil(full.x / 1.15f)), 1, 4);
+    for (int k = 1; k < lights; ++k)
+    {
+        bar(-half.x + full.x * static_cast<float>(k) / static_cast<float>(lights), 0.0f, 0.06f, full.y - kBar * 2.0f);
+    }
+    const MeshData bolt = Primitives::Cylinder(0.013f, 0.016f, 6);
+    const auto bolts = [&](const glm::vec2& from, const glm::vec2& to)
+    {
+        const int count = std::max(static_cast<int>(glm::distance(from, to) / 0.2f + 0.5f), 1);
+        for (int k = 0; k < count; ++k)
+        {
+            const glm::vec2 p = glm::mix(from, to, (static_cast<float>(k) + 0.5f) / static_cast<float>(count));
+            for (const float side : {-1.0f, 1.0f})
+            {
+                const glm::vec3 at = middle + across * p.x + glm::vec3(0.0f, p.y, 0.0f) + through * (side * (kDeep * 0.5f + 0.006f));
+                mesh.Append(bolt, glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), through * side)));
+            }
+        }
+    };
+    const glm::vec2 in = half - glm::vec2(kBar * 0.5f);
+    bolts({-in.x, in.y}, {in.x, in.y});
+    bolts({-in.x, -in.y}, {in.x, -in.y});
+    bolts({in.x, -in.y}, {in.x, in.y});
+    bolts({-in.x, -in.y}, {-in.x, in.y});
+}
+
+MeshData FacilityMap::SheetsMesh(bool indoor, bool edges) const
+{
+    MeshData mesh;
+    const auto corner = [&](const glm::vec3& at, const glm::vec3& normal)
+    {
+        MeshVertex vertex;
+        vertex.position = at - m_glassAt;
+        vertex.normal = normal;
+        mesh.vertices.push_back(vertex);
+    };
+    const auto triangle = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+    {
+        const glm::vec3 across = glm::cross(b - a, c - a);
+        const glm::vec3 normal = glm::length(across) > 1.0e-8f ? glm::normalize(across) : glm::vec3(0.0f, 1.0f, 0.0f);
+        // Seen from both sides
+        for (const float side : {1.0f, -1.0f})
+        {
+            const auto first = static_cast<uint32_t>(mesh.vertices.size());
+            corner(a, normal * side);
+            corner(side > 0.0f ? b : c, normal * side);
+            corner(side > 0.0f ? c : b, normal * side);
+            mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2});
+        }
+    };
+    // Where it broke, the cut edge of the sheet, which catches the light
+    const auto edge = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& flat, float thick)
+    {
+        const glm::vec3 way = b - a;
+        if (glm::length(way) < 1.0e-4f)
+        {
+            return;
+        }
+        const glm::vec3 beside = glm::normalize(glm::cross(way, flat)) * 0.0011f;
+        const glm::vec3 deep = flat * (thick * 0.5f);
+        const glm::vec3 round[4] = {beside + deep, deep - beside, -beside - deep, beside - deep};
+        for (int k = 0; k < 4; ++k)
+        {
+            const glm::vec3& p = round[k];
+            const glm::vec3& q = round[(k + 1) % 4];
+            const glm::vec3 normal = glm::normalize(p + q);
+            const auto first = static_cast<uint32_t>(mesh.vertices.size());
+            corner(a + p, normal);
+            corner(b + p, normal);
+            corner(b + q, normal);
+            corner(a + q, normal);
+            const bool outward = glm::dot(glm::cross(way, q - p), normal) > 0.0f;
+            for (const uint32_t index : outward ? std::array<uint32_t, 6>{0, 1, 2, 0, 2, 3} : std::array<uint32_t, 6>{0, 2, 1, 0, 3, 2})
+            {
+                mesh.indices.push_back(first + index);
+            }
+        }
+    };
+    const auto append = [&](const MeshData& piece, const Transform& at)
+    {
+        const auto first = static_cast<uint32_t>(mesh.vertices.size());
+        for (MeshVertex vertex : piece.vertices)
+        {
+            vertex.position = at.position + at.rotation * vertex.position - m_glassAt;
+            vertex.normal = at.rotation * vertex.normal;
+            mesh.vertices.push_back(vertex);
+        }
+        for (const uint32_t index : piece.indices)
+        {
+            mesh.indices.push_back(first + index);
+        }
+    };
+    for (size_t i = 0; i < m_glass.size(); ++i)
+    {
+        const Glass& glass = m_glass[i];
+        if (glass.indoor != indoor || (edges && !glass.broken))
+        {
+            continue;
+        }
+        const glm::vec3 across = std::abs(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), glass.Through()).x) > 0.5f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
+        const float wide = glass.size.x < glass.size.z ? glass.size.z : glass.size.x;
+        if (!glass.broken)
+        {
+            Transform at;
+            at.position = glass.sheetAt;
+            at.rotation = glass.turn;
+            append(glass.sheet.x > 0.0f ? FacilityOutside::Pane(glass.sheet.x, glass.sheet.y) : Primitives::Box(glass.size), at);
+            continue;
+        }
+        // Teeth of it left round the frame
+        SeededRandom random(m_layout.seed * 131u + static_cast<uint32_t>(i) * 977u + 5u);
+        const glm::vec2 half{(glass.sheet.x > 0.0f ? glass.sheet.x : wide) * 0.5f, (glass.sheet.x > 0.0f ? glass.sheet.y : glass.size.y) * 0.5f};
+        const auto at = [&](const glm::vec2& p) { return glass.sheetAt + across * p.x + glm::vec3(0.0f, p.y, 0.0f); };
+        const glm::vec2 corners[4] = {{-half.x, -half.y}, {half.x, -half.y}, {half.x, half.y}, {-half.x, half.y}};
+        for (int k = 0; k < 4; ++k)
+        {
+            const glm::vec2 from = corners[k];
+            const glm::vec2 way = corners[(k + 1) % 4] - from;
+            const float length = glm::length(way);
+            const glm::vec2 along = way / length;
+            const glm::vec2 inward{-along.y, along.x};
+            float t = 0.0f;
+            while (t < length - 0.02f)
+            {
+                const float wideTooth = std::min(random.Range(0.06f, 0.26f), length - t);
+                // Longest standing in the foot of it, and some knocked clean out
+                if (random.Unit() < 0.86f)
+                {
+                    const float deep = random.Range(0.02f, k == 0 ? 0.24f : 0.15f) * std::min(1.0f, half.y * 2.0f);
+                    const float lean = random.Range(0.1f, 0.9f);
+                    const glm::vec3 tip = at(from + along * (t + wideTooth * lean) + inward * deep);
+                    if (edges)
+                    {
+                        edge(at(from + along * t), tip, glass.Through(), 0.006f);
+                        edge(tip, at(from + along * (t + wideTooth)), glass.Through(), 0.006f);
+                    }
+                    else
+                    {
+                        triangle(at(from + along * t), at(from + along * (t + wideTooth)), tip);
+                    }
+                }
+                t += wideTooth;
+            }
+        }
+        // And the rest of it on the ground
+        for (const glm::vec3& bit : glass.bits)
+        {
+            const float turn = random.Range(0.0f, glm::two_pi<float>());
+            const float size = 0.018f + 0.1f * std::pow(random.Unit(), 2.5f);
+            glm::vec3 points[3];
+            for (int p = 0; p < 3; ++p)
+            {
+                const float angle = turn + static_cast<float>(p) * 2.1f + random.Range(-0.5f, 0.5f);
+                points[p] = bit + glm::vec3(std::cos(angle) * size, 0.004f + 0.004f * random.Unit(), std::sin(angle) * size);
+            }
+            if (edges)
+            {
+                for (int p = 0; p < 3; ++p)
+                {
+                    edge(points[p], points[(p + 1) % 3], {0.0f, 1.0f, 0.0f}, 0.004f);
+                }
+            }
+            else
+            {
+                triangle(points[0], points[2], points[1]);
+            }
+        }
+    }
+    return mesh;
+}
+
+bool FacilityMap::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push)
+{
+    if (window < 0 || window >= static_cast<int>(m_glass.size()) || m_glass[static_cast<size_t>(window)].broken || m_glass[static_cast<size_t>(window)].tough)
+    {
+        return false;
+    }
+    Glass& glass = m_glass[static_cast<size_t>(window)];
+    glass.broken = true;
+    std::erase(m_bodies, glass.body);
+    physics.DestroyBody(glass.body);
+    glass.body = BodyHandle{};
+    const glm::vec3 through = glass.Through() * (glm::dot(push, glass.Through()) < 0.0f ? -1.0f : 1.0f);
+    const glm::vec3 across{through.z, 0.0f, through.x};
+    const float wide = std::max(glass.size.x, glass.size.z);
+    SeededRandom random(m_layout.seed * 71u + static_cast<uint32_t>(window) * 613u + 3u);
+    const int count = 20 + static_cast<int>(wide * glass.size.y * 24.0f);
+    for (int i = 0; i < count; ++i)
+    {
+        // Most of them on the far side of it
+        const float out = random.Unit() < 0.75f ? 0.25f + 1.5f * random.Unit() * random.Unit() : -0.25f - 0.6f * random.Unit();
+        const glm::vec3 from = glass.centre + through * out + across * (random.Range(-0.6f, 0.6f) * wide);
+        const glm::vec3 above{from.x, glass.centre.y - glass.size.y * 0.5f + 0.1f, from.z};
+        if (const RayHit floor = physics.RayCastStatic(above, {0.0f, -1.0f, 0.0f}, 4.5f); floor && floor.normal.y > 0.8f)
+        {
+            glass.bits.push_back(floor.position);
+        }
+    }
+    Sheets& sheets = m_sheets[glass.indoor ? 1 : 0];
+    if (MeshRenderer* renderer = m_meshLibrary != nullptr && sheets.entity.IsValid() ? scene.GetMeshRenderer(sheets.entity) : nullptr)
+    {
+        const MeshHandle made = m_meshLibrary->Replace(sheets.mesh, SheetsMesh(glass.indoor, false));
+        std::replace(m_meshHandles.begin(), m_meshHandles.end(), sheets.mesh, made);
+        sheets.mesh = made;
+        renderer->mesh = made;
+        const MeshData cut = SheetsMesh(glass.indoor, true);
+        if (cut.indices.empty())
+        {
+            return true;
+        }
+        if (MeshRenderer* cutRenderer = sheets.cutEntity.IsValid() ? scene.GetMeshRenderer(sheets.cutEntity) : nullptr)
+        {
+            const MeshHandle again = m_meshLibrary->Replace(sheets.cutMesh, cut);
+            std::replace(m_meshHandles.begin(), m_meshHandles.end(), sheets.cutMesh, again);
+            sheets.cutMesh = again;
+            cutRenderer->mesh = again;
+        }
+        else
+        {
+            Transform at;
+            at.position = m_glassAt;
+            sheets.cutMesh = m_meshLibrary->Upload(cut, glass.indoor ? "facility_indoor_cut_glass" : "facility_cut_glass");
+            sheets.cutEntity = scene.CreateMeshEntity("facility_cut_glass", at, sheets.cutMesh, Material::Diffuse({0.5f, 0.64f, 0.58f}, 0.18f));
+            m_entities.push_back(sheets.cutEntity);
+            m_meshHandles.push_back(sheets.cutMesh);
+        }
+    }
+    return true;
+}
+
 void FacilityMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
 {
     for (const Entity entity : m_entities)
@@ -3756,7 +4141,9 @@ void FacilityMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights
     m_glowFound = false;
     m_circuits.clear();
     m_bodies.clear();
-    m_panes.clear();
+    m_glass.clear();
+    m_sheets[0] = Sheets{};
+    m_sheets[1] = Sheets{};
     if (m_prints.IsValid())
     {
         Surfaces::ReleasePrints(m_prints);

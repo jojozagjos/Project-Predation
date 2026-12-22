@@ -834,7 +834,6 @@ void PredationGame::CineParticle(const ParticleEvent& particle, const glm::vec3&
         const float near = 1.0f - std::clamp((at.y - ground.position.y) / kReach, 0.0f, 1.0f);
         const int each = static_cast<int>(std::round(2.0f * near * static_cast<float>(bursts)));
         ParticleLook grit = Particles::PadGrit({0.33f, 0.32f, 0.3f});
-        grit.filmed = true;
         for (int k = 0; k < 8 && each > 0; ++k)
         {
             const float angle = glm::two_pi<float>() * (static_cast<float>(k) + 0.5f) / 8.0f;
@@ -846,14 +845,12 @@ void PredationGame::CineParticle(const ParticleEvent& particle, const glm::vec3&
     if (exhaust)
     {
         ParticleLook look = Particles::Exhaust();
-        look.filmed = true;
-        Burst(at, {0.0f, -1.0f, 0.0f}, 24 * bursts, look);
+        Burst(at, {0.0f, -1.0f, 0.0f}, 8 * bursts, look);
     }
     else
     {
         ParticleLook look = Particles::SnowSpray();
-        look.filmed = true;
-        Burst(at, {0.0f, 1.0f, 0.0f}, 40 * bursts, look);
+        Burst(at, {0.0f, 1.0f, 0.0f}, 14 * bursts, look);
     }
 }
 
@@ -864,7 +861,7 @@ void PredationGame::Burst(const glm::vec3& at, const glm::vec3& direction, int c
     {
         floor = ground.position.y + 0.005f;
     }
-    m_particles.Emit(m_scene, m_app->GetMeshes(), at, direction, count, look, floor);
+    m_particles.Emit(at, direction, count, look, floor);
 }
 
 void PredationGame::CineLight(const std::string& light, float intensity)

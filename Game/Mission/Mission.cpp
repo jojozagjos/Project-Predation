@@ -1239,7 +1239,7 @@ Worked WorkBeacon(MissionState& state, const MissionPlan& plan, int control, boo
     return worked;
 }
 
-Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bool carrying)
+Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bool carrying, int cores)
 {
     if (plan.kind != MissionPlan::Kind::Samples || state.stage != MissionState::Stage::Find)
     {
@@ -1262,15 +1262,17 @@ Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bo
         state.bound = false;
         return Worked::Opened;
     }
-    // Its cores into the cold case aboard
+    // Cores into the cold case aboard
     if (control == kColdCase)
     {
-        if (!carrying || LooseCores(state) == 0u)
+        if (cores <= 0 || LooseCores(state) == 0u)
         {
             return Worked::Nothing;
         }
-        state.cased = static_cast<uint8_t>(state.cased | state.cored);
-        state.cold = MissionSpec::kColdSeconds;
+        for (; cores > 0 && LooseCores(state) != 0u; --cores)
+        {
+            state.cased = static_cast<uint8_t>(state.cased | (1u << std::countr_zero(LooseCores(state))));
+        }
         if ((state.cased & all) == all)
         {
             state.stage = MissionState::Stage::Carry;
@@ -1310,7 +1312,7 @@ Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bo
         ++state.heat;
         return Worked::Switched;
     case kDrillCore:
-        if (state.motor || state.depth < MissionSpec::kCoreDepth)
+        if (!CoreUp(state))
         {
             return Worked::Nothing;
         }
@@ -1318,8 +1320,8 @@ Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bo
         state.depth = 0;
         return Worked::Opened;
     case kDrillPack:
-        // Its motor off first
-        if (state.motor)
+        // Its motor off first, and no core left in it
+        if (state.motor || CoreUp(state))
         {
             return Worked::Nothing;
         }
@@ -1351,10 +1353,9 @@ uint8_t LooseCores(const MissionState& state)
     return static_cast<uint8_t>(state.cored & ~state.cased);
 }
 
-void SpoilSamples(MissionState& state)
+bool CoreUp(const MissionState& state)
 {
-    state.cored = state.cased;
-    state.cold = MissionSpec::kColdSeconds;
+    return state.drillAt != 0 && !state.motor && state.depth >= MissionSpec::kCoreDepth;
 }
 
 bool PlantReady(const MissionState& state, const MissionPlan& plan)

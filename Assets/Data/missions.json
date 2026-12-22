@@ -5,14 +5,26 @@
       "id": "download_data",
       "name": "Recover the data",
       "brief": [
-        "LOCATE THE TERMINAL",
+        "FIND THE TERMINAL",
         "DOWNLOAD THE DATA",
-        "BRING THE DRIVE BACK TO THE SHUTTLE"
+        "BRING THE DRIVE TO THE SHUTTLE"
       ],
       "brief_variants": {
-        "rack": ["FIND THE SERVER RACK", "OPEN ITS DRIVE BAY AND PULL THE DRIVE", "BRING THE DRIVE BACK TO THE SHUTTLE"],
-        "damaged": ["FIND THE SERVER RACK", "FIT ITS DAMAGED DRIVE WITH A BOARD FROM ANOTHER RACK", "PULL THE DRIVE", "BRING IT BACK TO THE SHUTTLE"],
-        "archive": ["TAKE THE COPY UNIT FROM THE SHUTTLE", "CONNECT IT TO THE SERVER RACK AND COPY THE ARCHIVE", "BRING THE UNIT BACK TO THE SHUTTLE"]
+        "rack": [
+          "FIND THE SERVER RACK",
+          "PULL THE DRIVE OUT OF IT",
+          "BRING THE DRIVE TO THE SHUTTLE"
+        ],
+        "damaged": [
+          "FIND THE SERVER RACK",
+          "FIX ITS DRIVE WITH A BOARD FROM ANOTHER RACK",
+          "BRING THE DRIVE TO THE SHUTTLE"
+        ],
+        "archive": [
+          "TAKE THE COPY UNIT FROM THE SHUTTLE",
+          "PLUG IT INTO THE SERVER RACK AND COPY THE DATA",
+          "BRING THE COPY UNIT BACK TO THE SHUTTLE"
+        ]
       },
       "done": "DATA RECOVERED",
       "failed": "DATA NOT RECOVERED",
@@ -23,16 +35,16 @@
           "only_when_power_out": true,
           "not_at_pulled_rack": true,
           "learnt_at_terminal": true,
-          "text": "Restore the power at the building's breaker board.",
-          "hint": "The terminal is dead until then."
+          "text": "Turn the power on at the breaker board.",
+          "hint": "The terminal has no power."
         },
         {
           "id": "route",
           "kind": "route",
           "only_when_feed_cut": true,
           "not_at_pulled_rack": true,
-          "text": "The building has no incoming supply: switch it to the standby feed at its feeder cabinet.",
-          "hint": "The cabinet stands outside, by one of its doors.",
+          "text": "Switch the building to standby power.",
+          "hint": "It is a grey cabinet outside, next to one of the doors.",
           "learnt_at_terminal": true
         },
         {
@@ -43,8 +55,8 @@
           ],
           "only_when_faulted": true,
           "learnt_at_terminal": true,
-          "text": "The terminal has no supply: repair its supply box.",
-          "hint": "The box is on the wall over the bench. Its cover screws need a multitool; a circuit tester shows which fuse has gone."
+          "text": "Replace the dead fuse in the terminal's supply box.",
+          "hint": "The supply box is on the wall above it. Unscrew the cover with a multitool. The circuit tester tells you which fuse is dead."
         },
         {
           "id": "code",
@@ -54,8 +66,8 @@
             "repair"
           ],
           "only_when_secured": true,
-          "text": "The terminal is secured: find its access code and enter it.",
-          "hint": "Somebody here will have written it down. Search the other rooms."
+          "text": "Find the code for the terminal.",
+          "hint": "Look for a note with the code on it in the other rooms."
         },
         {
           "id": "download",
@@ -66,24 +78,24 @@
             "code",
             "repair"
           ],
-          "text": "Download the data from the terminal.",
-          "hint_no_map": "No map data for this site: search the buildings.",
-          "working": "Downloading the data",
-          "paused": "Paused: the terminal has no power."
+          "text": "Download the data at the terminal.",
+          "hint_no_map": "We have no map of this site. Check each building.",
+          "working": "Downloading",
+          "paused": "Stopped. The terminal has no power."
         },
         {
           "id": "pull",
           "kind": "download",
           "only_when_pull": true,
-          "text": "The data is in a server rack: open its drive bay and pull the drive.",
-          "hint": "The bay is on the face of one of the racks in a server room."
+          "text": "Pull the drive out of the server rack.",
+          "hint": "Look for a server room. The drive is behind a small door on the front of one rack."
         },
         {
           "id": "board",
           "kind": "board",
           "only_when_damaged": true,
-          "text": "The rack's drive is damaged: fit it with a controller board from another rack.",
-          "hint": "Draw the drive's sled out to its board. Another rack's service hatch has a board; a multitool takes it out."
+          "text": "Replace the broken board on the server rack's drive.",
+          "hint": "Take a good board out of another rack with a multitool. Slide the drive out and swap the boards."
         },
         {
           "id": "pull_repaired",
@@ -92,14 +104,14 @@
           "after": [
             "board"
           ],
-          "text": "Pull the repaired drive."
+          "text": "Pull the drive out of the server rack."
         },
         {
           "id": "unit",
           "kind": "unit",
           "only_when_archive": true,
-          "text": "The archive is too big for a drive: bring the copy unit from the shuttle and connect it to the rack.",
-          "hint": "The unit is on the bench in the shuttle's cabin. Open the rack's drive bay; the port is beside the drive."
+          "text": "Plug the copy unit into the server rack.",
+          "hint": "The copy unit is in the shuttle. The socket is next to the drive, behind the small door on the rack."
         },
         {
           "id": "copy",
@@ -110,9 +122,9 @@
             "power",
             "route"
           ],
-          "text": "Copy the archive onto the unit.",
-          "working": "Copying the archive",
-          "paused": "Paused: the rack has no power."
+          "text": "Wait for the copy to finish.",
+          "working": "Copying",
+          "paused": "Stopped. The rack has no power."
         },
         {
           "id": "carry_unit",
@@ -121,8 +133,7 @@
           "after": [
             "copy"
           ],
-          "text": "Disconnect the copy unit and take it back to the shuttle.",
-          "hint": "It is heavy. Anything that heard it copying may be close."
+          "text": "Unplug the copy unit and carry it to the shuttle."
         },
         {
           "id": "carry",
@@ -133,8 +144,7 @@
             "pull",
             "pull_repaired"
           ],
-          "text": "Take the drive to the shuttle.",
-          "hint": "It is waiting on the pad."
+          "text": "Bring the drive to the shuttle."
         }
       ]
     },
@@ -142,12 +152,18 @@
       "id": "restore",
       "name": "Restore the station",
       "brief": [
-        "RESTORE THE STATION'S POWER",
-        "RESTART LIFE SUPPORT AT THE CONTROL CONSOLE",
+        "TURN THE STATION'S POWER ON",
+        "RESTART LIFE SUPPORT AT THE CONSOLE",
         "RETURN TO THE SHUTTLE"
       ],
       "brief_variants": {
-        "chain": ["RESTORE THE STATION'S POWER", "CHANGE THE SCRUBBER'S CARTRIDGE", "PRIME THE COOLANT PUMP AND SET THE AIR VALVES", "RESTART LIFE SUPPORT AT THE CONSOLE", "RETURN TO THE SHUTTLE"]
+        "chain": [
+          "TURN THE STATION'S POWER ON",
+          "CHANGE THE AIR SCRUBBER CARTRIDGE",
+          "PRIME THE PUMP AND SET THE VALVES",
+          "RESTART LIFE SUPPORT AT THE CONSOLE",
+          "RETURN TO THE SHUTTLE"
+        ]
       },
       "done": "STATION RESTORED",
       "failed": "STATION NOT RESTORED",
@@ -156,15 +172,14 @@
           "id": "power",
           "kind": "restore_power",
           "only_when_power_out": true,
-          "text": "Restore the power at the station's breaker board.",
-          "hint": "Nothing in the station runs until then."
+          "text": "Turn the power on at the breaker board."
         },
         {
           "id": "route",
           "kind": "route",
           "only_when_feed_cut": true,
-          "text": "The building has no incoming supply: switch it to the standby feed at its feeder cabinet.",
-          "hint": "The cabinet stands outside, by one of its doors."
+          "text": "Switch the building to standby power.",
+          "hint": "It is a grey cabinet outside, next to one of the doors."
         },
         {
           "id": "repair",
@@ -174,29 +189,28 @@
           ],
           "only_when_faulted": true,
           "learnt_at_terminal": true,
-          "text": "The console has no supply: repair its supply box.",
-          "hint": "The box is on the wall over the bench. Its cover screws need a multitool; a circuit tester shows which fuse has gone."
+          "text": "Replace the dead fuse in the console's supply box.",
+          "hint": "The supply box is on the wall above it. Unscrew the cover with a multitool. The circuit tester tells you which fuse is dead."
         },
         {
           "id": "fuel",
           "kind": "fuel",
           "only_when_chain": true,
-          "text": "The CO2 scrubber's cartridge is spent: change it for a fresh one.",
-          "hint": "Fresh cartridges are kept on a bench in another building where there is one; the scrubber is a cabinet on a wall over a bench. Open it and pull the spent one first."
+          "text": "Change the air scrubber's cartridge.",
+          "hint": "Pull the old cartridge out of the scrubber cabinet first. Spares are on a bench in another building."
         },
         {
           "id": "prime",
           "kind": "prime",
           "only_when_chain": true,
-          "text": "Prime the coolant pump by hand.",
-          "hint": "Work its lever until its gauge reads full."
+          "text": "Prime the coolant pump.",
+          "hint": "Pump the lever until the gauge is full."
         },
         {
           "id": "valves",
           "kind": "valves",
           "only_when_chain": true,
-          "text": "Set the air valves to the line-up on their plate.",
-          "hint": "Each handwheel opens or shuts. Turned while life support starts, it trips."
+          "text": "Set the air valves to match the plate next to them."
         },
         {
           "id": "restart",
@@ -208,10 +222,10 @@
             "prime",
             "valves"
           ],
-          "text": "Restart life support at the control console.",
-          "hint_no_map": "No map data for this site: search the buildings.",
+          "text": "Restart life support at the console.",
+          "hint_no_map": "We have no map of this site. Check each building.",
           "working": "Restarting life support",
-          "paused": "Paused: the console has no power."
+          "paused": "Stopped. The console has no power."
         },
         {
           "id": "return",
@@ -219,8 +233,7 @@
           "after": [
             "restart"
           ],
-          "text": "Return to the shuttle.",
-          "hint": "It is waiting on the pad."
+          "text": "Return to the shuttle."
         }
       ]
     },
@@ -228,10 +241,10 @@
       "id": "survey",
       "name": "Survey the site",
       "brief": [
-        "SET UP A MARKER AT EACH SURVEY POINT",
-        "READINGS NEED THREE WORKING AT ONCE",
-        "BRING THE READINGS BACK TO THE SHUTTLE",
-        "THE MARKERS ARE IN THE CRATE IN THE SHUTTLE"
+        "TAKE THE SURVEY MARKERS FROM THE SHUTTLE",
+        "SET ONE UP AT EACH SURVEY POINT",
+        "KEEP THREE RUNNING UNTIL THE READINGS ARE DONE",
+        "RETURN TO THE SHUTTLE"
       ],
       "done": "SURVEY COMPLETE",
       "failed": "SURVEY NOT COMPLETED",
@@ -240,15 +253,14 @@
           "id": "setup",
           "kind": "setup",
           "text": "Set up a marker at each survey point.",
-          "hint": "The markers are in the crate in the shuttle. Plant one at a point's flag, kick its legs out, level it and switch it on."
+          "hint": "The markers are in the crate in the shuttle. The points have flags. Open the legs, level it, switch it on."
         },
         {
           "id": "readings",
           "kind": "readings",
-          "text": "Take the readings.",
-          "hint": "A reading needs three markers working at once.",
+          "text": "Keep three markers running.",
           "working": "Taking readings",
-          "paused": "Paused: fewer than three markers working."
+          "paused": "Stopped. Three markers have to be running."
         },
         {
           "id": "carry",
@@ -256,8 +268,7 @@
           "after": [
             "readings"
           ],
-          "text": "Take the readings back to the shuttle.",
-          "hint": "It is waiting on the pad."
+          "text": "Return to the shuttle."
         }
       ]
     },
@@ -265,8 +276,8 @@
       "id": "signal",
       "name": "Trace the signal",
       "brief": [
-        "TRACK THE SIGNAL DOWN WITH THE DIRECTION FINDER",
-        "SHUT THE TRANSMITTER DOWN",
+        "FOLLOW THE SIGNAL WITH THE DIRECTION FINDER",
+        "SWITCH THE TRANSMITTER OFF",
         "RETURN TO THE SHUTTLE"
       ],
       "done": "SIGNAL SHUT DOWN",
@@ -275,9 +286,9 @@
         {
           "id": "shut_down",
           "kind": "readings",
-          "text": "Track the signal down to its transmitter and shut it down.",
-          "hint": "The direction finder on the shuttle's bench swings towards it, steadier the nearer. The tracker knows it once it is found.",
-          "working": "Shutting the transmitter down"
+          "text": "Find the transmitter and switch it off.",
+          "hint": "The direction finder is in the crate in the shuttle. Hold it up and follow the needle.",
+          "working": "Switching it off"
         },
         {
           "id": "return",
@@ -285,8 +296,7 @@
           "after": [
             "shut_down"
           ],
-          "text": "Return to the shuttle.",
-          "hint": "It is waiting on the pad."
+          "text": "Return to the shuttle."
         }
       ]
     },
@@ -294,12 +304,17 @@
       "id": "activate",
       "name": "Start the plant",
       "brief": [
-        "RESTORE THE FACILITY'S POWER IF IT IS OUT",
-        "START ITS PLANT AT THE CONTROL CONSOLE",
+        "TURN THE POWER ON IF IT IS OUT",
+        "START THE PLANT AT THE CONSOLE",
         "RETURN TO THE SHUTTLE"
       ],
       "brief_variants": {
-        "chain": ["FUEL THE GENERATOR FROM THE STORES", "PRIME THE PUMP AND SET THE VALVES", "START THE PLANT AT THE CONTROL CONSOLE", "RETURN TO THE SHUTTLE"]
+        "chain": [
+          "FUEL THE GENERATOR",
+          "PRIME THE PUMP AND SET THE VALVES",
+          "START THE PLANT AT THE CONSOLE",
+          "RETURN TO THE SHUTTLE"
+        ]
       },
       "done": "PLANT RUNNING",
       "failed": "PLANT NOT RUNNING",
@@ -309,15 +324,15 @@
           "kind": "restore_power",
           "only_when_power_out": true,
           "learnt_at_terminal": true,
-          "text": "Restore the power at the building's breaker board.",
-          "hint": "The console is dead until then."
+          "text": "Turn the power on at the breaker board.",
+          "hint": "The console has no power."
         },
         {
           "id": "route",
           "kind": "route",
           "only_when_feed_cut": true,
-          "text": "The building has no incoming supply: switch it to the standby feed at its feeder cabinet.",
-          "hint": "The cabinet stands outside, by one of its doors.",
+          "text": "Switch the building to standby power.",
+          "hint": "It is a grey cabinet outside, next to one of the doors.",
           "learnt_at_terminal": true
         },
         {
@@ -328,29 +343,28 @@
           ],
           "only_when_faulted": true,
           "learnt_at_terminal": true,
-          "text": "The console has no supply: repair its supply box.",
-          "hint": "The box is on the wall over the bench. Its cover screws need a multitool; a circuit tester shows which fuse has gone."
+          "text": "Replace the dead fuse in the console's supply box.",
+          "hint": "The supply box is on the wall above it. Unscrew the cover with a multitool. The circuit tester tells you which fuse is dead."
         },
         {
           "id": "fuel",
           "kind": "fuel",
           "only_when_chain": true,
-          "text": "The plant's generator is dry: bring a fuel can and fill its tank.",
-          "hint": "The can is kept on a bench in another building where there is one; the generator's filler is on a wall over a bench. Open its cap first."
+          "text": "Fill the generator with fuel.",
+          "hint": "The fuel can is on a bench in another building. Take the generator's cap off first."
         },
         {
           "id": "prime",
           "kind": "prime",
           "only_when_chain": true,
-          "text": "Prime the plant's pump by hand.",
-          "hint": "Work its lever until its gauge reads full."
+          "text": "Prime the pump.",
+          "hint": "Pump the lever until the gauge is full."
         },
         {
           "id": "valves",
           "kind": "valves",
           "only_when_chain": true,
-          "text": "Set the plant's valves to the line-up on their plate.",
-          "hint": "Each handwheel opens or shuts. Turned while the plant starts, it trips."
+          "text": "Set the valves to match the plate next to them."
         },
         {
           "id": "start",
@@ -362,10 +376,10 @@
             "prime",
             "valves"
           ],
-          "text": "Start the plant at the control console, a system at a time.",
-          "hint_no_map": "No map data for this site: search the buildings.",
-          "working": "Bringing the plant up",
-          "paused": "Paused: the console has no power."
+          "text": "Start the plant at the console.",
+          "hint_no_map": "We have no map of this site. Check each building.",
+          "working": "Starting the plant",
+          "paused": "Stopped. The console has no power."
         },
         {
           "id": "return",
@@ -373,8 +387,7 @@
           "after": [
             "start"
           ],
-          "text": "Return to the shuttle.",
-          "hint": "It is waiting on the pad."
+          "text": "Return to the shuttle."
         }
       ]
     },
@@ -382,8 +395,8 @@
       "id": "revive",
       "name": "Bring the signal back",
       "brief": [
-        "FIND THE TRANSMITTER WHOSE SIGNAL IS FAILING",
-        "BRING IT BACK TO FULL STRENGTH",
+        "FIND THE FAILING TRANSMITTER",
+        "GET IT BACK TO FULL STRENGTH",
         "RETURN TO THE SHUTTLE"
       ],
       "done": "SIGNAL BACK ON THE AIR",
@@ -392,9 +405,9 @@
         {
           "id": "bring_back",
           "kind": "readings",
-          "text": "Find the failing transmitter and bring it back to full strength.",
-          "hint": "Its signal is faint and comes and goes: the direction finder catches it when it does, and up close you can hear it.",
-          "working": "Bringing the transmitter back"
+          "text": "Find the transmitter and get it back to full strength.",
+          "hint": "Hold the direction finder up. The signal comes and goes.",
+          "working": "Repairing the transmitter"
         },
         {
           "id": "return",
@@ -402,8 +415,7 @@
           "after": [
             "bring_back"
           ],
-          "text": "Return to the shuttle.",
-          "hint": "It is waiting on the pad."
+          "text": "Return to the shuttle."
         }
       ]
     },
@@ -412,8 +424,8 @@
       "name": "Look round the site",
       "brief": [
         "NO CONTRACT HERE",
-        "LOOK ROUND AND GATHER WHAT YOU CAN",
-        "RETURN TO THE SHUTTLE WHEN YOU ARE DONE"
+        "TAKE WHAT YOU CAN USE",
+        "RETURN TO THE SHUTTLE"
       ],
       "done": "SITE EXPLORED",
       "failed": "NOBODY MADE IT BACK",
@@ -421,8 +433,7 @@
         {
           "id": "return",
           "kind": "carry",
-          "text": "Look round, gather what you can, and return to the shuttle when you are done.",
-          "hint": "It waits on the pad: leave whenever you like."
+          "text": "Take what you can use, then return to the shuttle."
         }
       ]
     },
@@ -430,9 +441,9 @@
       "id": "beacon",
       "name": "Set up the beacon",
       "brief": [
-        "CARRY THE BEACON'S PARTS UP TO THE HIGH GROUND",
-        "PUT IT TOGETHER: MAST, DISH, POWER CELL",
-        "AIM IT AS ITS PLATE SAYS AND SWITCH IT ON",
+        "TAKE THE BEACON PARTS FROM THE SHUTTLE",
+        "BUILD IT ON THE HIGH GROUND",
+        "AIM IT AND SWITCH IT ON",
         "RETURN TO THE SHUTTLE"
       ],
       "done": "BEACON SET UP",
@@ -441,8 +452,8 @@
         {
           "id": "parts",
           "kind": "parts",
-          "text": "Carry the beacon's parts up to the site's high ground and put it together: mast, dish, then power cell.",
-          "hint": "The parts are in the crate in the shuttle. Each one takes both hands."
+          "text": "Build the beacon on the high ground: mast, dish, power cell.",
+          "hint": "The parts are in the crate in the shuttle. You can carry one at a time."
         },
         {
           "id": "aim",
@@ -450,8 +461,8 @@
           "after": [
             "parts"
           ],
-          "text": "Aim the dish as the beacon's plate says, and switch it on.",
-          "hint": "Its knobs turn the dish round and up, a step at a time."
+          "text": "Aim the dish and switch it on.",
+          "hint": "The numbers to set are on the beacon's plate."
         },
         {
           "id": "return",
@@ -459,8 +470,7 @@
           "after": [
             "aim"
           ],
-          "text": "Return to the shuttle.",
-          "hint": "It is waiting on the pad."
+          "text": "Return to the shuttle."
         }
       ]
     },
@@ -469,8 +479,8 @@
       "name": "Bring back samples",
       "brief": [
         "TAKE THE CORE DRILL FROM THE SHUTTLE",
-        "DRILL A CORE AT EACH OF THE THREE OUTCROPS",
-        "PUT THE CORES IN THE COLD CASE BEFORE THEY WARM"
+        "DRILL A CORE AT EACH BLUE FLAG",
+        "PUT THE CORES IN THE COLD CASE IN THE SHUTTLE"
       ],
       "done": "SAMPLES RECOVERED",
       "failed": "SAMPLES NOT RECOVERED",
@@ -478,8 +488,8 @@
         {
           "id": "cores",
           "kind": "cores",
-          "text": "Drill a core at each of the three outcrops and put them in the cold case in the shuttle.",
-          "hint": "The core drill is on the bench in the shuttle. Feed it down a step at a time and let the bit cool between: fed hot, it binds. Cores in its rack keep cold only five minutes."
+          "text": "Drill three rock cores and put them in the cold case in the shuttle.",
+          "hint": "The drill jams if you pull the lever too fast. Let it cool between pulls."
         },
         {
           "id": "carry",
@@ -487,8 +497,7 @@
           "after": [
             "cores"
           ],
-          "text": "Back aboard the shuttle and launch.",
-          "hint": "The cores in the cold case keep."
+          "text": "Launch the shuttle."
         }
       ]
     }

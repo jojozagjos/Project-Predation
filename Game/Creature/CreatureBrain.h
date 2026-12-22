@@ -35,6 +35,9 @@ struct SensedPlayer
     float light = 1.0f;
     // Which way they are looking
     glm::vec3 forward{0.0f, 0.0f, -1.0f};
+    // Half of what their screen takes in, across and up, in radians
+    float halfAcross = 0.87f;
+    float halfUp = 0.6f;
     // Carrying a light
     bool torchOn = false;
     // Which hiding place they are in, -1 when none
@@ -43,6 +46,9 @@ struct SensedPlayer
     float open = 0.0f;
     // What they wear (SuitFit)
     float seen = 1.0f;
+    // A gun up at their eye, and one that cannot fire just now
+    bool gunUp = false;
+    bool gunBusy = false;
 };
 
 // Somewhere a player can hide
@@ -146,10 +152,15 @@ struct CreatureSenses
     uint16_t tall = 0;
     // The doors in the level, shut or open
     std::vector<DoorSense> doors;
+    // Every way its body can go (NavMesh's flags), 0 before it knows
+    uint16_t ways = 0;
     // Whether the last route it was sent along gets all the way there
     bool routeReached = true;
     // How far above its own feet it can strike, rearing up
     float verticalReach = 1.5f;
+    // Where people are about, roughly, when it has been a long way from any of them
+    bool drawn = false;
+    glm::vec3 drawnTo{0.0f};
 };
 
 struct CreatureIntent
@@ -359,6 +370,9 @@ public:
         // How far they are from the nearest other living player, in metres
         float isolation = 99.0f;
         float stalked = 0.0f;
+        // Since when there has been no way for it to get at them, or -1
+        float noWaySince = -1.0f;
+        float wayLookedAt = -1.0e9f;
         // Seconds it has spent just watching them
         float observed = 0.0f;
         struct Step
@@ -390,6 +404,20 @@ public:
         SightCheck sight;
     };
     const std::vector<Track>& Tracks() const { return m_tracks; }
+
+    // Whose screens it is on now, with nothing between
+    struct OnScreen
+    {
+        int id = -1;
+        float off = 0.0f; // 0 in the middle of it, 1 at its edge
+        float distance = 0.0f;
+    };
+    const std::vector<OnScreen>& Screens() const { return m_screens; }
+    // Seconds it has been on somebody's, or off everybody's
+    float SeenFor(float now) const { return m_screens.empty() ? 0.0f : now - m_screensSince; }
+    float UnseenFor(float now) const { return m_screens.empty() ? now - m_screensSince : 0.0f; }
+    // Holding still at the edge of one
+    bool HoldingStill() const { return m_holdingStill; }
 
     // Something worth going to look at
     struct Stimulus
@@ -514,6 +542,17 @@ public:
 
 private:
     void Perceive(const CreatureSenses& senses, float dt);
+    void FindScreens(const CreatureSenses& senses);
+    // Within what their screen takes in, whatever stands between
+    bool Faced(const SensedPlayer& player, const glm::vec3& body, OnScreen& screen) const;
+    const OnScreen* ScreenOf(int id) const;
+    // Somewhere within reach of where people are, out of their sight
+    bool PickNearPeople(const CreatureSenses& senses, glm::vec3& out);
+    std::vector<OnScreen> m_screens;
+    float m_screensSince = 0.0f;
+    bool m_holdingStill = false;
+    float m_heldStill = 0.0f;
+    float m_feltEyesAt = -100.0f;
     // Who it means harm, from its temperament and what each person has done
     void UpdateHostility(const CreatureSenses& senses, float dt);
     void Decide(const CreatureSenses& senses);
@@ -533,6 +572,8 @@ public:
     bool Angered(float now) const { return now < m_angeredUntil; }
 private:
     bool PickFleePoint(const CreatureSenses& senses, glm::vec3& out);
+    // Whether it can get to where it can strike them
+    bool HasWayTo(const CreatureSenses& senses, const glm::vec3& at, bool feet) const;
     // Somewhere with a ceiling it can climb onto, out of sight
     bool PickCeilingSpot(const CreatureSenses& senses, glm::vec3& out);
     // Closes whatever it was going to look into near `where`, now that it knows who was there
@@ -879,6 +920,10 @@ private:
     float m_firstRunningHit = -1.0e9f;
     // What it has learnt
     int m_timesShot = 0;
+    // The share of its health shot off it lately, and when it last broke off for it
+    float m_underFire = 0.0f;
+    float m_brokeOffAt = -100.0f;
+    float m_tookCoverAt = -1.0e9f;
     float m_lastShotAt = -100.0f;
     bool m_wary = false;
     // Searching the same place again, it searches it closer

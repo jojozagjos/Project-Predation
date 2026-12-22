@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 71;
+inline constexpr uint16_t kProtocolVersion = 74;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -115,6 +115,8 @@ enum class WorldEventKind : uint8_t
     ShuttleDoors,
     // How everybody has their suit made up
     Suits,
+    // A window (`index`) broken at `position`, its glass gone the way of `direction`
+    WindowBroken,
     Count
 };
 
@@ -129,6 +131,7 @@ struct WorldEventMessage
     // What a spawned pickup is carrying, for a weapon
     uint16_t rounds = 511;
     uint16_t reserve = 511;
+    uint8_t side = 15; // on its own side
     bool flag = false;    // open, or hit
     // For a shot
     bool flag2 = false;
@@ -295,6 +298,7 @@ struct DropMessage
     // What state the thing is in, for things that have any
     uint16_t rounds = 511;
     uint16_t reserve = 511;
+    uint8_t side = 15;
     glm::vec3 position{0.0f};
     glm::vec3 velocity{0.0f};
 };
@@ -304,7 +308,7 @@ inline constexpr uint16_t kDefaultLoad = 511;
 // Builds the event that tells everybody a pickup has appeared on the floor
 WorldEventMessage PickupSpawnedEvent(uint16_t index, uint16_t item, uint8_t count, uint16_t rounds,
                                      uint16_t reserve, const glm::vec3& position,
-                                     const glm::vec3& velocity);
+                                     const glm::vec3& velocity, uint8_t side = 15);
 
 inline constexpr uint8_t kMaxDynamicBodies = 32;
 
@@ -413,12 +417,14 @@ enum class JoinRejection : uint8_t
 };
 
 // One frame of somebody talking
+inline constexpr int kRadioChannels = 3;
+
 struct VoiceMessage
 {
     uint8_t speaker = 0;
     bool creature = false;
-    // Said into a hand radio: heard by everybody carrying one, however far
-    bool radio = false;
+    // The hand radio's channel it was said on, heard by everybody carrying one set to it, however far; 0 if said aloud
+    uint8_t radio = 0;
     uint16_t sequence = 0;
     std::vector<uint8_t> frame;
 };
@@ -472,6 +478,7 @@ struct InputMessage
     bool reloading = false;
     float reloadProgress = 0.0f;
     bool reloadEmpty = false;
+    uint8_t side = 0; // rounds on the gun's side
     // Whether their torch is lit, which the host cannot work out for itself
     bool torchOn = false;
     // Dead, the drone they are driving
@@ -502,6 +509,7 @@ struct PlayerSnapshot
     bool reloading = false;
     float reloadProgress = 0.0f;
     bool reloadEmpty = false;
+    uint8_t side = 0;
     bool torchOn = false;
 
     // Climbing

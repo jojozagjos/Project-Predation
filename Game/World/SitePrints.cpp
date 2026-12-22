@@ -395,65 +395,68 @@ struct Facts
     }
 };
 
-// What somebody on a shift writes down
-Strings Entries(const Facts& facts, Draws& draw)
+// What somebody on a shift writes down: what went wrong and what they did about it, in order, and a few odd things between
+struct Shift
 {
-    Strings all;
-    const std::string lamp = facts.Any(draw);
-    all.push_back("lamp out, " + lamp);
-    all.push_back("lamp changed, " + facts.Any(draw));
-    all.push_back("door sticking, " + facts.Any(draw));
-    all.push_back("door oiled, " + facts.Any(draw));
-    all.push_back("cold in " + facts.Any(draw));
-    all.push_back("walked round, all shut");
-    all.push_back("swept " + facts.Any(draw));
-    all.push_back("water " + std::to_string(facts.water) + "%");
-    all.push_back("air filters changed");
-    all.push_back("radio check, clear");
+    std::vector<Strings> troubles;
+    Strings odd;
+};
+
+Shift ShiftOf(const Facts& facts, Draws& draw)
+{
+    Shift shift;
+    const std::string some = facts.Any(draw);
+    const std::string other = facts.Any(draw);
+    shift.troubles = {{"light flickering in " + some, "changed the tube, still doing it", "its the fitting. left it off"},
+                      {some + " door wont shut", "planed the bottom, shuts now"},
+                      {"water down to " + std::to_string(facts.water) + "% in one day", "found it. tap left on in " + other},
+                      {"cant find the key for " + some, "it was in the door"},
+                      {"freezing in " + some, "vent was stuck open"}};
+    shift.odd = {"round done, all ok", "round done", "radio check ok", "swept " + other + ", needed it", "knee bad, only did this floor", "who has the big torch", "nothing", "changed 2 air filters", "quiet"};
     if (facts.outpost)
     {
-        all.push_back("ship in, pad " + std::to_string(draw.Between(1, 4)));
-        all.push_back("ship out, pad " + std::to_string(draw.Between(1, 4)));
-        all.push_back("fuel bowser filled");
-        all.push_back("yard lights checked");
-        all.push_back("crew signed in, 3");
-        all.push_back("gate shut for the night");
-        all.push_back("windsock torn, wired up");
+        shift.troubles.push_back({"ship in early on pad " + std::to_string(draw.Between(1, 4)), "pad clear"});
+        shift.troubles.push_back({"fuel bowser has a flat", "tyre pumped up, wont last"});
+        shift.odd.insert(shift.odd.end(), {"windsock ripped again", "2 yard lights out", "gate locked"});
     }
-    const auto add = [&](std::initializer_list<Purpose> purposes, std::initializer_list<const char*> lines)
+    const auto trouble = [&](std::initializer_list<Purpose> purposes, std::initializer_list<const char*> lines)
     {
         if (facts.Has(purposes))
         {
             const std::string where = facts.Where(draw, purposes);
+            Strings each;
             for (std::string line : lines)
             {
                 if (const size_t at = line.find('@'); at != std::string::npos)
                 {
                     line.replace(at, 1, where);
                 }
-                all.push_back(line);
+                each.push_back(line);
             }
+            shift.troubles.push_back(each);
         }
     };
-    add({Purpose::Plant}, {"generator oil topped up", "fuel running down, @", "generator noisy again", "belt slipping, @"});
-    add({Purpose::PumpRoom}, {"bilge pump run, 5 min", "pump 2 noisy, oiled", "damp on the wall, @"});
-    add({Purpose::Washroom}, {"tap dripping, @", "no hot water, @", "drain cleared, @"});
-    add({Purpose::Kitchen}, {"fridge 4 C", "fridge door left open", "bread in"});
-    add({Purpose::Mess}, {"machine took my money", "chairs short, @"});
-    add({Purpose::Store, Purpose::Warehouse}, {"stores counted, 2 short", "delivery put in @", "shelf bent, @"});
-    add({Purpose::Servers}, {"rack 3 restarted", "fan changed, @", "hot in @"});
-    add({Purpose::Lab, Purpose::WetLab}, {"samples put away, @", "bench wiped down, @", "hood fan weak, @"});
-    add({Purpose::Medbay}, {"first aid box filled", "beds changed, @"});
-    add({Purpose::Workshop}, {"vice broken, @", "drill bits short"});
-    add({Purpose::Control}, {"screen 2 out, @", "clock put right"});
-    add({Purpose::Quarters}, {"heating on, @", "bunk broken, @"});
+    trouble({Purpose::Plant}, {"generator cut out, 40 sec", "fuel filter filthy, changed it"});
+    trouble({Purpose::PumpRoom}, {"pump 2 making that noise again", "greased it", "noise is back"});
+    trouble({Purpose::Washroom}, {"no hot water", "heater had tripped. reset it", "tripped again. left it off"});
+    trouble({Purpose::Kitchen}, {"fridge was open all night", "threw out the milk and the chicken"});
+    trouble({Purpose::Store, Purpose::Warehouse}, {"delivery, nobody here to sign", "signed it myself. 2 boxes short"});
+    trouble({Purpose::Servers}, {"rack 3 at 41 C", "rag stuck in the fan. 29 now"});
+    trouble({Purpose::Lab, Purpose::WetLab}, {"funny smell in @", "someone left a jar open"});
+    trouble({Purpose::Workshop}, {"vice in @ is broken", "used a clamp"});
+    trouble({Purpose::Control}, {"screen 2 dead in @", "it was unplugged"});
+    trouble({Purpose::Quarters}, {"bunk in @ collapsed", "put it on blocks for tonight"});
+    if (facts.Has({Purpose::Mess}))
+    {
+        shift.odd.emplace_back("drinks machine ate my money");
+    }
     if (facts.lift)
     {
-        all.push_back("lift stopped, reset");
-        all.push_back("lift tested, fine");
+        shift.troubles.push_back({"lift stuck at the bottom", "reset it", "stuck again, use the stairs"});
     }
-    draw.Shuffle(all);
-    return all;
+    draw.Shuffle(shift.troubles);
+    draw.Shuffle(shift.odd);
+    return shift;
 }
 
 constexpr float kMargin = 24.0f;
@@ -466,17 +469,47 @@ void ShiftLog(Press& p, const Facts& facts, Draws& draw)
     constexpr float kRow = 28.0f;
     const std::vector<float> columns{66.0f, kPageWide - 66.0f};
     p.Table(kMargin, 80.0f, columns, kRow, 14, {"TIME", "ENTRY"});
-    Strings lines = Entries(facts, draw);
-    const int count = std::min(draw.Between(6, 11), static_cast<int>(lines.size()));
-    int at = draw.Of(3) * 480 + 360;
-    const bool over = draw.Chance(0.6f);
-    for (int i = 0; i <= count + (over ? 1 : 0); ++i)
+    const Shift shift = ShiftOf(facts, draw);
+    // The troubles one inside another, as they came
+    Strings lines;
+    const int troubles = std::min(draw.Between(1, 3), static_cast<int>(shift.troubles.size()));
+    std::vector<size_t> told(static_cast<size_t>(troubles), 0);
+    size_t odd = 0;
+    for (int left = troubles; left > 0;)
     {
-        const float y = 80.0f + kRow * static_cast<float>(i + 1) + 20.0f;
-        const std::string line = i == 0 ? (draw.Chance(0.5f) ? "took over, all quiet" : "took over") : i > count ? "handed over" : lines[static_cast<size_t>(i - 1)];
-        p.Write(Hand, kMargin + 8.0f, y, 14.5f, Clock(at), kInk);
-        p.Write(Hand, kMargin + 74.0f, y, 14.5f, line, kInk, 0.004f * static_cast<float>(draw.Between(-2, 3)));
-        at += draw.Between(2, 9) * 5 + 20;
+        const int which = draw.Of(troubles);
+        const Strings& trouble = shift.troubles[static_cast<size_t>(which)];
+        size_t& next = told[static_cast<size_t>(which)];
+        if (next >= trouble.size())
+        {
+            continue;
+        }
+        if (odd < shift.odd.size() && draw.Chance(0.35f))
+        {
+            lines.push_back(shift.odd[odd++]);
+        }
+        lines.push_back(trouble[next++]);
+        left -= next == trouble.size() ? 1 : 0;
+    }
+    // Each has their own way of writing the time and starting off
+    const int writer = draw.Of(3);
+    lines.insert(lines.begin(), writer == 0 ? "on" : writer == 1 ? "started" : "on. nobody here to hand over");
+    if (draw.Chance(0.6f))
+    {
+        lines.emplace_back(writer == 0 ? "off" : writer == 1 ? "finished. keys on the hook" : "off, 10 min late");
+    }
+    const auto written = [&](int minutes)
+    {
+        const std::string clock = Clock(minutes % 1440);
+        return writer == 0 ? clock : writer == 1 ? clock.substr(0, 2) + clock.substr(3) : (clock[0] == '0' ? clock.substr(1, 1) : clock.substr(0, 2)) + "." + clock.substr(3);
+    };
+    int at = draw.Of(3) * 480 + 358 + draw.Of(9);
+    for (int i = 0; i < std::min(static_cast<int>(lines.size()), 14); ++i)
+    {
+        const float y = 80.0f + kRow * static_cast<float>(i + 1) + 20.0f + 0.7f * static_cast<float>(draw.Between(-2, 2));
+        p.Write(Hand, kMargin + 6.0f + static_cast<float>(draw.Of(5)), y, 14.5f, written(at), kInk);
+        p.Write(Hand, kMargin + 72.0f + static_cast<float>(draw.Of(7)), y, 14.5f, lines[static_cast<size_t>(i)], kInk, 0.004f * static_cast<float>(draw.Between(-3, 4)));
+        at += draw.Chance(0.3f) ? draw.Between(3, 18) : draw.Between(26, 95);
     }
 }
 
@@ -523,26 +556,26 @@ void DailyChecks(Press& p, const Facts& facts, Draws& draw)
 
 Strings Goods(const Facts& facts)
 {
-    Strings goods{"Filter, air, 300 mm", "Seal kit, pump", "Lamp, tube", "Hose, 10 m", "Gloves, pair, large", "Oil, 5 l", "Cell, 1.5 V", "Ladder, step", "Tape, roll", "Fuse, 16 A", "Rope, 20 m", "Bulb, torch"};
+    Strings goods{"air filters 300mm", "pump seals", "light tubes", "hose, 10m or longer", "gloves, large", "oil 5L", "torch batteries", "step ladder", "tape", "16A fuses", "rope", "torch bulbs", "bin bags"};
     if (facts.Has({Purpose::Lab, Purpose::WetLab}))
     {
-        goods.insert(goods.end(), {"Sample jar, 50 ml", "Slides, box", "Gloves, thin, box"});
+        goods.insert(goods.end(), {"sample jars, small", "box of slides", "thin gloves"});
     }
     if (facts.Has({Purpose::Kitchen, Purpose::Mess}))
     {
-        goods.insert(goods.end(), {"Tea, box", "Rice, 10 kg", "Soap, 5 l"});
+        goods.insert(goods.end(), {"tea", "rice, big bag", "washing up liquid"});
     }
     if (facts.Has({Purpose::Servers, Purpose::Control}))
     {
-        goods.insert(goods.end(), {"Cable, 5 m", "Fan, 120 mm"});
+        goods.insert(goods.end(), {"network cable 5m", "120mm fan"});
     }
     if (facts.Has({Purpose::Medbay}))
     {
-        goods.insert(goods.end(), {"Dressing, large", "Plaster, box"});
+        goods.insert(goods.end(), {"plasters", "big dressings"});
     }
     if (facts.Has({Purpose::Workshop}))
     {
-        goods.insert(goods.end(), {"Drill bit, 6 mm", "Screws, box"});
+        goods.insert(goods.end(), {"6mm drill bits", "wood screws"});
     }
     return goods;
 }
@@ -550,7 +583,7 @@ Strings Goods(const Facts& facts)
 void StoresRequest(Press& p, const Facts& facts, Draws& draw)
 {
     p.Write(Bold, kMargin, 46.0f, 23.0f, "STORES REQUEST", kBlack);
-    p.Write(Sans, kMargin, 66.0f, 13.0f, "Form 12. One item to a line.", kFaint);
+    p.Write(Sans, kMargin, 66.0f, 13.0f, "Form 12", kFaint);
     constexpr float kRow = 28.0f;
     const float foot = p.Table(kMargin, 80.0f, {60.0f, kPageWide - 60.0f}, kRow, 10, {"QTY", "ITEM"});
     Strings goods = Goods(facts);
@@ -636,7 +669,7 @@ void Procedure(Press& p, const Facts& facts, Draws& draw)
     if (facts.Has({Purpose::Lab, Purpose::WetLab}))
     {
         jobs.push_back({"LAB, " + facts.Where(draw, {Purpose::Lab, Purpose::WetLab}) + ": IF SOMETHING IS SPILT",
-                        {"Tell everybody in the room and leave it.", "Shut the door behind you.", "Put on gloves and a mask before going back.", "Cover the spill with sand from the bin. Work inwards.", "Bag the sand and everything you wore."},
+                        {"Leave the room and shut the door.", "Put on gloves and a mask.", "Cover the spill with sand from the bin.", "Bag the sand and the gloves."},
                         "Do not wash anything down the sink."});
     }
     if (facts.Has({Purpose::Servers}))
@@ -654,7 +687,7 @@ void Procedure(Press& p, const Facts& facts, Draws& draw)
     if (facts.lift)
     {
         jobs.push_back({"LIFT: SOMEBODY STUCK",
-                        {"Talk to them. Tell them help is here.", "Switch the lift off at the landing.", "Wind the car level with the floor by hand.", "Open the landing door with the key and help them out."},
+                        {"Switch the lift off at the landing.", "Wind the car level with the floor by hand.", "Open the landing door with the key."},
                         "Nobody climbs out between floors."});
     }
     const Job& job = draw.From(jobs);
@@ -694,7 +727,7 @@ void Rota(Press& p, const Facts& facts, Draws& draw)
                 p.Write(Hand, kMargin + 252.0f, y + 1.0f, 16.0f, std::string(1, static_cast<char>('A' + draw.Of(3))), kInk);
             }
         }
-        p.Lines(Sans, kMargin, 390.0f, 15.0f, kPageWide, 21.0f, "Mops and buckets go back where they came from, rinsed.", kBlack);
+        p.Lines(Sans, kMargin, 390.0f, 15.0f, kPageWide, 21.0f, "Rinse the mops.", kBlack);
         return;
     }
     p.Write(Bold, kMargin, 46.0f, 23.0f, "SHIFT ROTA", kBlack);
@@ -757,13 +790,13 @@ void Note(Press& p, const Facts& facts, int which)
     else
     {
         all = {{"lamp out", facts.Any(building)}, {"KEEP THIS", "DOOR SHUT"}, {"filters", "due friday"}, {"key is in", facts.Any(building)},
-               {"meeting 14:00", facts.Where(building, {Purpose::Mess, Purpose::Office, Purpose::Lobby})}, {"who took", "my pen?"},
+               {"meeting 14:00", facts.Where(building, {Purpose::Mess, Purpose::Office, Purpose::Lobby})}, {"use the", "other door"},
                {"fuel " + std::to_string(facts.fuel) + "%", "ask again"}, {"bins out", "thursday"}, {"ring stores", "before 10"}, {"moved to", facts.Any(building)}, {"DO NOT", "TURN OFF"}};
     }
     if (facts.Has({Purpose::Kitchen, Purpose::Mess}))
     {
-        all.push_back({"wash your", "own mug"});
-        all.push_back({"milk is", "for tea"});
+        all.push_back({"kettle", "broken"});
+        all.push_back({"bin day", "tuesday"});
     }
     if (facts.Has({Purpose::Plant, Purpose::PumpRoom}))
     {

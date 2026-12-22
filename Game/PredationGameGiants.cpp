@@ -33,7 +33,7 @@ GiantWorld PredationGame::GiantWorldHere()
             return true;
         }
         const glm::vec3 way = along / length;
-        if (physics.RayCastStatic(from, way, length - 0.6f))
+        if (RayCastPastGlass(from, way, length - 0.6f, true))
         {
             return false;
         }
@@ -57,6 +57,35 @@ GiantWorld PredationGame::GiantWorldHere()
             start += way * past;
             left -= past;
         }
+        return true;
+    };
+    // The nearest window somebody could be got at through
+    world.window = [this](const glm::vec3& chest, glm::vec3& at, glm::vec3& out)
+    {
+        const FacilityMap::Glass* best = nullptr;
+        float nearest = 6.5f;
+        for (int window = 0; window < m_facility.WindowCount(); ++window)
+        {
+            const FacilityMap::Glass* glass = m_facility.Window(window);
+            const float off = glm::distance(glass->centre, chest);
+            if (glass->indoor || glass->tough || off >= nearest)
+            {
+                continue;
+            }
+            const glm::vec3 way = (chest - glass->centre) / std::max(off, 1.0e-3f);
+            if (off > 0.6f && RayCastPastGlass(glass->centre, way, off - 0.3f, true))
+            {
+                continue;
+            }
+            nearest = off;
+            best = glass;
+        }
+        if (best == nullptr)
+        {
+            return false;
+        }
+        at = best->centre;
+        out = best->Through() * (glm::dot(chest - best->centre, best->Through()) > 0.0f ? -1.0f : 1.0f);
         return true;
     };
     // How high what is built stands at a place, over the ground there
@@ -144,6 +173,78 @@ bool PredationGame::SpawnGiant(GiantKind kind, uint32_t seed, const glm::vec3& a
     }
     m_giant = std::make_unique<Giant>(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), kind, seed, at, yaw);
     return true;
+}
+
+bool PredationGame::GiantLamp(PunctualLight& lamp) const
+{
+    if (!m_giant || !m_giant->HasSearchlight())
+    {
+        return false;
+    }
+    const Giant::Beam beam = m_giant->Searchlight();
+    if (beam.strength < 0.02f)
+    {
+        return false;
+    }
+    lamp.position = beam.from + beam.way * 1.5f;
+    lamp.direction = beam.way;
+    lamp.color = glm::vec3(0.86f, 0.94f, 1.0f);
+    // As bright on the ground whatever its height
+    const float down = std::max(m_giant->Size() * 1.5f, 20.0f);
+    lamp.intensity = 2.2f * down * down * beam.strength;
+    lamp.range = Giant::kBeamReach;
+    lamp.innerAngle = Giant::kBeamAngle * 0.75f;
+    lamp.outerAngle = Giant::kBeamAngle * 1.15f;
+    lamp.sourceRadius = 0.5f;
+    return true;
+}
+
+void PredationGame::GiantBeam(std::vector<Sprite>& out, const glm::vec3& eye) const
+{
+    PunctualLight lamp;
+    if (!GiantLamp(lamp))
+    {
+        return;
+    }
+    const Giant::Beam beam = m_giant->Searchlight();
+    const RayHit ground = m_app->GetPhysics().RayCastStatic(beam.from + beam.way * 4.0f, beam.way, Giant::kBeamReach);
+    const float reach = ground ? ground.distance + 4.0f : Giant::kBeamReach;
+    // Hardly there in daylight, thick in the dark
+    const Environment& air = m_scene.GetEnvironment();
+    const float day = glm::dot(air.ambientSky * 1.4f + air.sunColor * air.sunIntensity * 0.5f, glm::vec3(0.33f));
+    const float strength = beam.strength * glm::mix(1.0f, 0.12f, glm::smoothstep(0.03f, 0.7f, day));
+    const float spread = std::tan(glm::radians(Giant::kBeamAngle));
+    // Straight down it, it is a glare and not a shaft
+    const glm::vec3 toEye = eye - beam.from;
+    for (float along = 1.0f; along < reach;)
+    {
+        const float across = 1.1f + along * spread * 2.0f;
+        Sprite puff;
+        puff.at = beam.from + beam.way * along;
+        puff.size = across;
+        puff.colour = lamp.color * glm::mix(2.6f, 0.9f, along / Giant::kBeamReach);
+        puff.alpha = 0.075f * strength * (1.0f - 0.6f * along / Giant::kBeamReach) * glm::smoothstep(across * 0.3f, across * 1.4f, glm::distance(puff.at, eye));
+        if (puff.alpha > 0.001f)
+        {
+            out.push_back(puff);
+        }
+        along += across * 0.3f;
+    }
+    // The lamp itself, blinding from in its beam
+    const float away = glm::length(toEye);
+    const float into = away > 1.0f ? glm::smoothstep(std::cos(glm::radians(26.0f)), 1.0f, glm::dot(toEye / away, beam.way)) : 0.0f;
+    if (!m_app->GetPhysics().RayCastStatic(beam.from + toEye * (3.0f / std::max(away, 3.0f)), toEye / std::max(away, 1.0f), std::max(away - 4.0f, 0.1f)))
+    {
+        for (const float size : {m_giant->Size() * 0.05f, m_giant->Size() * 0.16f, m_giant->Size() * 0.4f * into + 0.1f})
+        {
+            Sprite glare;
+            glare.at = beam.from + toEye * (2.5f / std::max(away, 2.5f));
+            glare.size = size;
+            glare.colour = lamp.color * 6.0f;
+            glare.alpha = std::clamp((0.2f + 0.6f * into) * beam.strength, 0.0f, 0.85f);
+            out.push_back(glare);
+        }
+    }
 }
 
 void PredationGame::ClearGiant()

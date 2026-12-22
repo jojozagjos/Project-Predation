@@ -80,6 +80,7 @@ void ApplySnapshot(RemotePlayerView& view, const PlayerSnapshot& snapshot)
     view.reloading = snapshot.reloading;
     view.reloadProgress = snapshot.reloadProgress;
     view.reloadEmpty = snapshot.reloadEmpty;
+    view.side = snapshot.side;
     view.mantling = snapshot.mantling;
     view.climbing = snapshot.climbing;
     view.ladder = snapshot.ladder;
@@ -130,6 +131,7 @@ struct NetHost::Client
     bool reloading = false;
     float reloadProgress = 0.0f;
     bool reloadEmpty = false;
+    uint8_t side = 0;
     bool torchOn = false;
     DroneState drone;
     uint8_t heldBy = kNotHeld;
@@ -345,7 +347,7 @@ void NetHost::HandlePacket(const NetPacket& packet)
         heard.sequence = message.sequence;
         heard.frame = std::move(message.frame);
         heard.radio = message.radio;
-        heard.audible = m_voiceEverywhere || message.radio || glm::distance(m_localPosition, from) <= kVoiceRange;
+        heard.audible = m_voiceEverywhere || message.radio != 0 || glm::distance(m_localPosition, from) <= kVoiceRange;
         m_voiceHeard.push_back(std::move(heard));
         return;
     }
@@ -382,7 +384,7 @@ void NetHost::HandlePacket(const NetPacket& packet)
         SetPlayerTorch(client->playerId, message.torchOn);
         SetPlayerDrone(client->playerId, message.drone);
         SetPlayerHeld(client->playerId, message.heldItem, message.aim, message.reloading,
-                      message.reloadProgress, message.reloadEmpty);
+                      message.reloadProgress, message.reloadEmpty, message.side);
 
         // Their round trip, from the tick they echoed back
         {
@@ -704,7 +706,7 @@ std::vector<NetHost::VoiceHeard> NetHost::TakeVoice()
     return std::exchange(m_voiceHeard, {});
 }
 
-void NetHost::ForwardVoice(uint8_t speaker, bool creature, bool radio, uint16_t sequence, const std::vector<uint8_t>& frame,
+void NetHost::ForwardVoice(uint8_t speaker, bool creature, uint8_t radio, uint16_t sequence, const std::vector<uint8_t>& frame,
                            const glm::vec3& from)
 {
     if (frame.empty())
@@ -731,7 +733,7 @@ void NetHost::ForwardVoice(uint8_t speaker, bool creature, bool radio, uint16_t 
         }
         // Only to people who could actually hear it
         const glm::vec3 to = client->drone.active ? client->drone.position : client->controller.State().position;
-        if (!m_voiceEverywhere && !radio && glm::distance(to, from) > kVoiceRange)
+        if (!m_voiceEverywhere && radio == 0 && glm::distance(to, from) > kVoiceRange)
         {
             continue;
         }
@@ -739,7 +741,7 @@ void NetHost::ForwardVoice(uint8_t speaker, bool creature, bool radio, uint16_t 
     }
 }
 
-void NetHost::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from, bool radio)
+void NetHost::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from, uint8_t radio)
 {
     // Player zero is the host
     ForwardVoice(0, false, radio, sequence, frame, from);
@@ -749,7 +751,7 @@ void NetHost::SendCreatureVoice(uint8_t creature, uint16_t sequence, const std::
                                 const glm::vec3& from)
 {
     // To everybody in earshot of it
-    ForwardVoice(creature, true, false, sequence, frame, from);
+    ForwardVoice(creature, true, 0, sequence, frame, from);
 }
 
 void NetHost::BroadcastPeerList()
@@ -946,7 +948,7 @@ void NetHost::SendWorldState(const WorldStateMessage& state)
 }
 
 void NetHost::SetPlayerHeld(uint8_t playerId, uint8_t heldItem, float aim, bool reloading,
-                            float progress, bool reloadEmpty)
+                            float progress, bool reloadEmpty, uint8_t side)
 {
     if (playerId == 0)
     {
@@ -955,6 +957,7 @@ void NetHost::SetPlayerHeld(uint8_t playerId, uint8_t heldItem, float aim, bool 
         m_localReloading = reloading;
         m_localReloadProgress = progress;
         m_localReloadEmpty = reloadEmpty;
+        m_localSide = side;
         return;
     }
     for (auto& client : m_clients)
@@ -966,6 +969,7 @@ void NetHost::SetPlayerHeld(uint8_t playerId, uint8_t heldItem, float aim, bool 
             client->reloading = reloading;
             client->reloadProgress = progress;
             client->reloadEmpty = reloadEmpty;
+            client->side = side;
             return;
         }
     }
@@ -1248,6 +1252,7 @@ void NetHost::BuildViews(const PlayerState& localState)
         view.reloading = client->reloading;
         view.reloadProgress = client->reloadProgress;
         view.reloadEmpty = client->reloadEmpty;
+        view.side = client->side;
         view.pingMs = static_cast<uint16_t>(std::lround(client->pingMs));
         m_views.push_back(std::move(view));
     }
@@ -1263,6 +1268,7 @@ void NetHost::SendSnapshots(uint32_t tick, const PlayerState& localState)
     snapshot.players[0].reloading = m_localReloading;
     snapshot.players[0].reloadProgress = m_localReloadProgress;
     snapshot.players[0].reloadEmpty = m_localReloadEmpty;
+    snapshot.players[0].side = m_localSide;
     snapshot.players[0].torchOn = m_localTorch;
     snapshot.players[0].drone = m_localDrone;
     snapshot.players[0].heldBy = m_localHeldBy;
@@ -1278,6 +1284,7 @@ void NetHost::SendSnapshots(uint32_t tick, const PlayerState& localState)
             entry.reloading = client->reloading;
             entry.reloadProgress = client->reloadProgress;
             entry.reloadEmpty = client->reloadEmpty;
+            entry.side = client->side;
             entry.torchOn = client->torchOn;
             entry.drone = client->drone;
             entry.heldBy = client->heldBy;
@@ -1595,7 +1602,7 @@ void NetClient::SendReady()
     SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
 }
 
-void NetClient::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, bool radio)
+void NetClient::SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, uint8_t radio)
 {
     if (m_transport == nullptr || !Connected() || frame.empty())
     {
@@ -1777,8 +1784,9 @@ void NetClient::SetDrone(const DroneState& drone)
     m_drone = drone;
 }
 
-void NetClient::SetHeld(uint8_t heldItem, float aim, bool reloading, float progress, bool reloadEmpty)
+void NetClient::SetHeld(uint8_t heldItem, float aim, bool reloading, float progress, bool reloadEmpty, uint8_t side)
 {
+    m_heldSide = side;
     m_heldItem = heldItem;
     m_heldAim = aim;
     m_heldReloading = reloading;
@@ -1808,6 +1816,7 @@ void NetClient::SendInput()
     message.reloading = m_heldReloading;
     message.reloadProgress = m_heldReloadProgress;
     message.reloadEmpty = m_heldReloadEmpty;
+    message.side = m_heldSide;
     message.torchOn = m_torchOn;
     message.drone = m_drone;
     message.ackTick = static_cast<uint16_t>(m_lastSnapshotTick & 0xFFFFu);

@@ -30,8 +30,8 @@ enum class ItemUseKind : uint8_t
     Recharge, // a fresh cell in the torch
     Unlock,   // open the locked door in front of you
     Flare,
-    Inspect,  // turn it over in your hands and look at it
-    Air       // into the suit's air
+    // A radio's channel turned on by one
+    Tune,  // turn it over in your hands and look at it
 };
 const char* ItemUseKindName(ItemUseKind kind);
 ItemUseKind ItemUseKindFromString(const std::string& name);
@@ -135,6 +135,9 @@ public:
     const ItemDefinition* Get(ItemId id) const;
     const ItemDefinition* Find(const std::string& key) const;
     ItemId IdOf(const std::string& key) const;
+    // What the console calls it, and what is called that (its key too)
+    std::string CalledBy(ItemId id) const;
+    ItemId Called(const std::string& name) const;
 
     const std::vector<ItemDefinition>& All() const { return m_items; }
     const std::vector<std::string>& Warnings() const { return m_warnings; }

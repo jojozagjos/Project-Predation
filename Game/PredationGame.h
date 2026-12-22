@@ -202,10 +202,15 @@ private:
     void UpdateGiantHold(float dt);
     bool InSiteShuttle(const glm::vec3& at) const; // In the shuttle's cabin on its pad
     void DrawGiantMind(); // The creature brain window's
+    // A map of what is round it, drawn in the same window
+    void DrawMindMap(const glm::vec3& at, const glm::vec3& ahead, const Creature* creature, float span);
     void ReleaseGiantHold(const char* why);
     GiantWorld GiantWorldHere();
     bool SpawnGiant(GiantKind kind, uint32_t seed, const glm::vec3& at, float yaw);
     void ClearGiant();
+    // Its searchlight, as a lamp and as the shaft of it in the air
+    bool GiantLamp(PunctualLight& lamp) const;
+    void GiantBeam(std::vector<Sprite>& out, const glm::vec3& eye) const;
     void UpdateGiant(float dt);
     void ShareGiant(const std::string& name, const glm::vec3& at, float gain, float pitch);
     void PlayGiant(const std::string& name, const glm::vec3& at, float gain, float pitch);
@@ -215,6 +220,15 @@ private:
     void PlaceSiteFauna();
     bool m_faunaPending = false;
     int m_faunaNext = 0; // which of them is placed next, one a tick
+    // A site as it was left (PredationGameSiteKept.cpp), in the campaign or, with none, till the game is closed
+    nlohmann::json KeptOfSite() const;
+    void KeepSite();
+    void RestoreWindows();
+    // One of what was here before a tick, true when all are
+    bool PlaceKeptFauna(const nlohmann::json& kept);
+    bool m_faunaPlaced = false;
+    std::string m_siteKey; // its area in the campaign's changes, empty outside one
+    std::map<uint16_t, nlohmann::json> m_sitesKept;
     Temperament m_faunaTemperament = Temperament::Count;
     std::vector<std::future<void>> m_skinsAhead;
     // Somewhere far from `awayFrom`, or, when `exactly` is given, on the walkable surface nearest it
@@ -506,7 +520,7 @@ private:
     void DropSelected();
     // Puts one thing on the floor
     int DropIntoWorld(ItemId item, int count, int rounds, int reserve, const glm::vec3& origin,
-                      const glm::vec3& velocity);
+                      const glm::vec3& velocity, int side = -1);
     // As the host, one thing straight into somebody's bag, or on the floor at `origin` with no room in it
     void HandTo(uint8_t player, ItemId item, const glm::vec3& origin);
     // The mission's drive in its terminal's slot, where a pickup was put there
@@ -517,7 +531,7 @@ private:
     // How many rounds this player's weapon could take out of a crate: none from another weapon's
     int AmmunitionShort(int crateIndex) const;
     // What a crate has to give of what is asked (a ship's, out of its armoury)
-    int RoundsInCrate(int crateIndex, int asked);
+    int RoundsInCrate(int crateIndex, const WeaponDefinition& weapon, int asked);
     // The host's: rounds out of a crate for a player, and everybody told
     bool ServeAmmunition(int crateIndex, uint8_t player, int asked);
     // What a client last said it was short of, as it asked a crate
@@ -549,7 +563,21 @@ private:
     void DrawPlayerList();
     void DrawInventoryPanel();
     // Every step of the mission known so far, beside the belt in the Tab screen
-    void DrawMissionNotes(float right, float top, float high);
+    // What there is to do, line by line: the screen and the inventory both show this
+    struct ObjectiveNote
+    {
+        enum class Look : uint8_t { Heading, Done, Now, Later, Small, Warning };
+        Look look = Look::Now;
+        std::string text;
+    };
+    // `all`: every step known, not only the one in hand
+    std::vector<ObjectiveNote> ObjectiveNotes(bool all);
+    std::vector<ObjectiveNote> ShipNotes();
+    void MissionNotes(std::vector<ObjectiveNote>& notes, bool all) const;
+    void CoreNotes(std::vector<ObjectiveNote>& notes) const;
+    bool MissionNotesShown() const;
+    void DrawObjectiveNotes(const std::vector<ObjectiveNote>& notes) const;
+    void DrawObjectivePanel(const std::vector<ObjectiveNote>& notes, float left, float top, float wide, float high);
     // Dragging one slot of the bag onto another, with a weapon in the hands keeping its magazine
     void MoveInventorySlot(int from, int to);
     // Draws the item as it actually looks, from the offscreen atlas
@@ -781,7 +809,9 @@ private:
     float m_discoveryIn = 0.0f;
     // Each device's screen, painted for somebody standing at `here` facing `yaw`
     void DrawMapScreen(ImageData& out, int high, const glm::vec3& here, float yaw) const;
-    void DrawTrackerScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash, bool wide) const;
+    void DrawTrackerScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
+    // Every place there is, all the way round, and a list of them
+    void DrawWideScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     // The direction finder
     void DrawFinderScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     // The motion tracker's
@@ -1055,7 +1085,6 @@ private:
     glm::vec3 ShipArrival(uint8_t player, float& yaw) const;
     void UpdateShip();
     void RegisterShipCommands();
-    void DrawShipHud();
     void RecoverFallen();
     // Where a player stands when they arrive at the site
     glm::vec3 MissionArrival(uint8_t player) const;
@@ -1804,7 +1833,13 @@ private:
     void UpdateMicrophoneTest(float dt);
     void StopTalking();
     // Plays or updates a speaker's stream
-    float HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play = true, bool radio = false);
+    float HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play = true, uint8_t radio = 0);
+    // The channel this player's radio is on, the one it is turned to next, and who was last heard over it
+    int m_radioChannel = 1;
+    int m_radioStep = 1;
+    uint8_t m_radioFrom = 0xFF;
+    float m_radioHeard = 0.0f;
+    void DrawRadioScreen(ImageData& out, int high, const glm::vec3& here) const;
     // Talking with the hand radio held up
     bool TalkingOnRadio() const;
     // How far up to the helmet the radio has been brought, and where that is from where it is carried
@@ -1873,6 +1908,25 @@ private:
     std::vector<Tracer> m_tracers;
     // Heard where a round landed
     void PlayImpact(const Tracer& tracer);
+    // Out of something shot, `way` the round was going
+    void Bleed(const glm::vec3& at, const glm::vec3& way, const glm::vec3& off);
+    // Blood left on a surface, the oldest going when there is too much
+    struct BloodStain
+    {
+        Entity entity;
+        MeshHandle mesh;
+    };
+    void Stain(const glm::vec3& at, const glm::vec3& normal, const glm::vec3& way, float size, bool drop);
+    void ClearStains();
+    std::vector<BloodStain> m_stains;
+    std::vector<MeshData> m_stainShapes;
+    size_t m_nextStain = 0;
+    void UpdateParticles(float dt);
+    void MuzzleSmoke(const glm::vec3& at, const glm::vec3& way);
+    // Flashes and rounds in flight
+    void ShotSprites(std::vector<Sprite>& out) const;
+    // The light there is on something in the air
+    glm::vec3 AirLight(const glm::vec3& at) const;
 
     // Bullet holes, as a ring of entities that are moved
     static constexpr size_t kMaxBulletHoles = 96;
@@ -1960,6 +2014,10 @@ private:
     void ThrowFlare(uint8_t player, const glm::vec3& from, const glm::vec3& velocity, float burn, bool announce);
     void UpdateFlares(float dt);
     void ClearFlares();
+    // Whether the flare in this player's hand is alight, from the moment it is struck
+    bool FlareLit() const;
+    // Each burning flare's end, and how strongly it burns
+    void FlareEnds(const std::function<void(const Transform&, float)>& each) const;
     void GatherItemLights(std::vector<PunctualLight>& lights) const;
     // How lit a point is by flares, burning or held, 0 to 1
     float FlareLightAt(const glm::vec3& point) const;
@@ -2295,6 +2353,7 @@ private:
     void UpdateSamples(float dt);
     std::array<ItemId, 3> m_beaconItems{kInvalidItem, kInvalidItem, kInvalidItem};
     ItemId m_drillItem = kInvalidItem;
+    ItemId m_coreItem = kInvalidItem;
     float m_drillCoolIn = 0.0f;
     ItemId m_boardItem = kInvalidItem;
     ItemId m_copyItem = kInvalidItem;
@@ -2459,6 +2518,21 @@ private:
     Particles m_particles;
     // A burst at `at`, the ground under it found for them to land on
     void Burst(const glm::vec3& at, const glm::vec3& direction, int count, const ParticleLook& look);
+
+    // The windows (PredationGameWindows.cpp)
+    RayHit RayCastPastGlass(const glm::vec3& from, const glm::vec3& way, float reach, bool level, BodyHandle ignore = {}) const;
+    // A round, on through any window it breaks
+    ShotResult ShotThroughGlass(FireEvent shot, int shooter);
+    // The host: broken for everybody, and heard
+    void BreakWindow(int window, const glm::vec3& at, const glm::vec3& push, int by);
+    bool ShowWindowBroken(int window, const glm::vec3& at, const glm::vec3& push, bool quiet);
+    void SendWindowsTo(int player);
+    int WindowNear(const glm::vec3& at, float reach, bool whole) const;
+    // Close enough to one that the air is the world's outside
+    bool ByBrokenWindow(const glm::vec3& at) const;
+    void UpdateWindows(float dt);
+    void AddWindowLinks(std::vector<NavMesh::Link>& links) const;
+    float m_windowsNavIn = 0.0f;
     // Cinematics
     std::map<std::string, Cinematic> m_cinematics;
     CinematicPlayer m_cine;
@@ -2578,6 +2652,9 @@ private:
         float stepAt = 0.0f;
         float voiceAt = 0.0f;
         float hurtAt = -10.0f;
+        float eatAt = 0.0f;
+        float sniffAt = 0.0f;
+        float rageAt = -60.0f;
         Behavior doing = Behavior::Roam;
     };
     std::map<uint8_t, HeardCreature> m_heardCreatures;

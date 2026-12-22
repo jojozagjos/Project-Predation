@@ -855,11 +855,7 @@ def drill():
     o.cyl("DarkSteel", (0, 0, 0), 0.022, 0.03, "x", 18, bevel=0.004)
     o.cyl("Steel", (0, 0, -0.17), 0.0095, 0.33, "z", 12)
     o.lathe("DarkPlastic", [(0.0, -0.43), (0.014, -0.428), (0.0175, -0.415), (0.0155, -0.39), (0.017, -0.365), (0.015, -0.34), (0.0165, -0.326), (0.0, -0.32)], axis="z", seg=16)
-    q = Prop("drill_core", 152)
-    q.cyl("Own", (0, 0, 0), 0.0235, 0.19, seg=18)
-    for s in (-1, 1):
-        q.cyl("Plastic", (0, s * 0.1, 0), 0.026, 0.022, seg=18, bevel=0.004, tint=BLUE)
-    return [a, b, c, e, f, g, i, j, lens("drill_lamp", 0.013), k_, m, n, o, q]
+    return [a, b, c, e, f, g, i, j, lens("drill_lamp", 0.013), k_, m, n, o]
 
 def cold_case():
     w, h, d = 0.4, 0.26, 0.5

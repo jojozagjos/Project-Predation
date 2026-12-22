@@ -18,7 +18,8 @@ box, cyl, socket, turned, boxpart = s.box, s.cyl, s.socket, s.turned_box, s.boxp
 # Materials
 paint = s.mat("shuttle_paint", (0.26, 0.27, 0.285), 0.6, 0.4, surface="painted_metal", surface_scale=1.4, surface_on_thing=1, surface_wear=0.65)
 trim = s.mat("shuttle_trim", (0.07, 0.075, 0.08), 0.55, 0.55, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
-lining = s.mat("shuttle_lining", (0.47, 0.48, 0.48), 0.6, 0.3, surface="ship_panel", surface_scale=8.0, surface_on_thing=1, surface_keep=0.2)
+lining = s.mat("shuttle_lining", (0.42, 0.43, 0.43), 0.62, 0.15, surface="helmet_composite", surface_scale=1.2, surface_on_thing=1, surface_keep=0.0)
+panel = s.mat("shuttle_panel", (0.56, 0.57, 0.55), 0.55, 0.1, surface="helmet_composite", surface_scale=1.2, surface_on_thing=1, surface_keep=0.0)
 deck = s.mat("shuttle_deck", (0.44, 0.45, 0.43), 0.6, 0.4, surface="deck_plate", surface_scale=1.6, surface_on_thing=1, surface_keep=0.6)
 casing = s.mat("shuttle_casing", (0.2, 0.21, 0.22), 0.55, 0.5, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
 cap = s.mat("shuttle_cap", (0.07, 0.075, 0.08), 0.5, 0.0)
@@ -215,7 +216,7 @@ for sx in (-1, 1):
 box("stern_head", (-OPEN_HALF - 0.12, OPEN_TOP, STERN - 0.08), (OPEN_HALF + 0.12, OPEN_TOP + 0.12, STERN + 0.015), trim, bevel=0.01)
 box("stern_sill", (-OPEN_HALF - 0.12, 0.5, STERN - 0.08), (OPEN_HALF + 0.12, DECK - 0.002, STERN + 0.02), trim, bevel=0.01)
 for x in (-1.2, 0.0, 1.2):
-    cyl("ramp_hinge_barrel", (x, HINGE[1], HINGE[2] + 0.005), 0.055, 0.5, "x", trim, segments=12)
+    cyl("ramp_hinge_barrel", (x, DECK - 0.075, HINGE[2] + 0.005), 0.055, 0.5, "x", trim, segments=12)
 
 # The prow: one headlight in its middle, a sensor blister under it, a bumper strip along its foot
 cyl("headlight_rim", (0.0, 1.1, -6.81), 0.14, 0.06, "z", trim, segments=16)
@@ -253,8 +254,9 @@ ENGINE_HALF = 0.48
 for sx, side in ((-1, "left"), (1, "right")):
     x = sx * 3.05
     y = 1.95
-    s.loft("pylon", [(-1.2, [(sx * 2.25, y - 0.14), (sx * 2.6, y - 0.12), (sx * 2.6, y + 0.12), (sx * 2.25, y + 0.16)]),
-                     (0.9, [(sx * 2.25, y - 0.14), (sx * 2.6, y - 0.12), (sx * 2.6, y + 0.12), (sx * 2.25, y + 0.16)])], trim,
+    # Its root inside the hull's skin, not through it
+    s.loft("pylon", [(-1.2, [(sx * 2.3, y - 0.14), (sx * 2.6, y - 0.12), (sx * 2.6, y + 0.12), (sx * 2.3, y + 0.16)]),
+                     (0.9, [(sx * 2.3, y - 0.14), (sx * 2.6, y - 0.12), (sx * 2.6, y + 0.12), (sx * 2.3, y + 0.16)])], trim,
            closed=True, cap_start=True, cap_end=True)
     s.thruster("engine_" + side, (x, y, 1.55), ENGINE_HALF, 3.2, paint, trim, nozzle, trim, "fx_engine_glow_" + side, engine_glow, segments=20)
     box("fx_nav_" + side, (x + sx * ENGINE_HALF, y - 0.06, -0.5), (x + sx * (ENGINE_HALF + 0.03), y + 0.06, -0.3), red if sx < 0 else green)
@@ -277,16 +279,50 @@ fl = lambda z, w: [(-w, DECK - 0.04), (w, DECK - 0.04), (w, DECK), (-w, DECK)]  
 s.loft("deck", [(-6.15, fl(-6.15, 1.4)), (-5.4, fl(-5.4, 1.88)), (-4.5, fl(-4.5, 2.12)), (2.6, fl(2.6, 2.12)), (STERN - 0.08, fl(STERN, 1.98))], deck,
        closed=True, cap_start=True, cap_end=True)
 # Ribs inside the hull, from the floor up and over (behind the cockpit)
-for z in (-2.6, 1.75):
+RIBS = (-2.6, 0.2, 1.75)
+for z in RIBS:
     pts = inset(at_z(z), SKIN)
     upper = [p for p in pts if p[1] > DECK]
     rib_in = [(x - 0.07 * (1 if x > 0 else -1), y - (0.07 if y > 2.0 else 0.0)) for x, y in upper]
     prof = upper + list(reversed(rib_in))
-    rib = s.loft("rib", [(z - 0.05, prof), (z + 0.05, prof)], trim, closed=True, cap_start=True, cap_end=True)
+    rib = s.loft("rib", [(z - 0.05, prof), (z + 0.05, prof)], casing, closed=True, cap_start=True, cap_end=True)
 # The ceiling
 for z0, z1 in ((-1.5, -0.4), (1.8, 2.4)):
     box("fx_cabin_light", (-0.35, 3.33, z0), (0.35, 3.37, z1), lamp_white)
     box("light_housing", (-0.42, 3.36, z0 - 0.07), (0.42, 3.39, z1 + 0.07), trim)
+
+def wall_strip(name, z0, z1, y0, y1, proud, material, sides=(-1, 1)):
+    """A panel laid on the inside of a wall, following it."""
+    zs = [z0] + [z for z, _ in SECTIONS if z0 < z < z1] + [z1]
+    for sx in sides:
+        rows = [(z, [(sx * (side_half(z) - SKIN + 0.01), y0), (sx * (side_half(z) - SKIN - proud), y0), (sx * (side_half(z) - SKIN - proud), y1), (sx * (side_half(z) - SKIN + 0.01), y1)]) for z in zs]
+        s.loft(name, rows, material, closed=True, cap_start=True, cap_end=True, bevel=0.004)
+
+# The walls between the ribs: a kick panel, and panels over it with a seam between them
+for a, b in ((-2.54, 0.14), (0.26, 1.69), (1.81, STERN - 0.12)):
+    wall_strip("wall_kick", a, b, 0.86, 1.2, 0.03, casing)
+    if a > 1.7:
+        continue
+    count = round((b - a) / 0.9)
+    for k in range(count):
+        long = (b - a) / count
+        wall_strip("wall_panel", a + k * long + 0.01, a + (k + 1) * long - 0.01, 1.23, 2.28, 0.018, panel)
+# The roof between the ribs in long panels, a seam down each side of the lamp
+for a, b in ((-2.54, 0.14), (0.26, 1.69)):
+    for x0, x1 in ((-0.8, -0.36), (0.36, 0.8)):
+        box("roof_panel", (x0, 3.375, a + 0.02), (x1, 3.43, b - 0.02), panel, bevel=0.006)
+# Rails to hold on to: along both walls aft, and overhead the length of the hold
+for sx in (-1, 1):
+    x = side_half(1.0) - SKIN - 0.085
+    cyl("wall_rail", (sx * x, 1.62, 0.97), 0.017, 1.3, "z", bare, segments=12)
+    for z in (0.38, 0.97, 1.56):
+        box("wall_rail_foot", (min(sx * (x - 0.012), sx * (x + 0.08)), 1.6, z - 0.02), (max(sx * (x - 0.012), sx * (x + 0.08)), 1.64, z + 0.02), casing, bevel=0.004)
+    cyl("roof_rail", (sx * 0.86, 3.22, 0.2), 0.018, 5.3, "z", bare, segments=12)
+    for z in (-2.35, -1.05, 0.55, 1.5, 2.75):
+        box("roof_rail_foot", (sx * 0.86 - 0.022, 3.2, z - 0.022), (sx * 0.86 + 0.022, 3.41, z + 0.022), casing, bevel=0.004)
+    # Cables run in a tray along the roof's edge, a strip of light down it
+    box("cable_tray", (min(sx * 1.16, sx * 1.44), 3.33, -2.54), (max(sx * 1.16, sx * 1.44), 3.42, STERN - 0.12), casing, bevel=0.006)
+    box("fx_cabin_light", (min(sx * 1.2, sx * 1.24), 3.322, -2.4), (max(sx * 1.2, sx * 1.24), 3.332, 2.9), lamp_white)
 
 # The cockpit
 DASH_TILT = 38.0
@@ -347,13 +383,13 @@ boxpart("seat_riser", (0.0, 0.875, -3.3), (2.4, 0.35, 0.8), hidden=True)
 for name, x, y, z in SEATS:
     boxpart(name, (x, y, z), (0.5, 0.45, 0.5), hidden=True)
     floor = y - 0.225
-    box("seat_pedestal", (x - 0.12, floor, z - 0.12), (x + 0.12, y + 0.05, z + 0.12), trim)
+    box("seat_pedestal", (x - 0.12, floor, z - 0.12), (x + 0.12, y + 0.05, z + 0.12), casing)
     box("seat_cushion", (x - 0.25, y + 0.05, z - 0.25), (x + 0.25, y + 0.2, z + 0.25), seat_fabric, bevel=0.03)
     turned("seat_back", (x, y + 0.6, z + 0.3), (0.5, 0.85, 0.12), 0.0, seat_fabric, bevel=0.03, pitch=8.0)
     turned("seat_head", (x, y + 1.13, z + 0.38), (0.3, 0.22, 0.12), 0.0, seat_fabric, bevel=0.03, pitch=8.0)
-    turned("seat_frame", (x, y + 0.6, z + 0.37), (0.54, 0.9, 0.03), 0.0, trim, pitch=8.0)
+    turned("seat_frame", (x, y + 0.6, z + 0.37), (0.54, 0.9, 0.03), 0.0, casing, pitch=8.0)
     for sx in (-1, 1):
-        box("seat_arm", (x + sx * 0.25, y + 0.2, z - 0.15), (x + sx * 0.29, y + 0.3, z + 0.28), trim)
+        box("seat_arm", (x + sx * 0.25, y + 0.2, z - 0.15), (x + sx * 0.29, y + 0.3, z + 0.28), casing)
         turned("seat_strap", (x + sx * 0.13, y + 0.62, z + 0.235), (0.05, 0.75, 0.012), 0.0, strap, pitch=8.0)
 # What is walked into in the cockpit
 boxpart("solid_console", (0.0, 0.97, -5.93), (2.7, 0.55, 0.4))
@@ -367,9 +403,9 @@ boxpart("solid_riser", (0.0, 0.875, -3.3), (2.9, 0.35, 0.8))
 
 # The cabin and hold
 SHELF_X = -half_at(-0.8, 1.6) + 0.17
-box("tool_board", (SHELF_X - 0.16, 1.6, -1.25), (SHELF_X - 0.13, 2.3, -0.35), trim)
-box("tool_shelf", (SHELF_X - 0.14, 1.63, -1.22), (SHELF_X + 0.15, 1.67, -0.38), trim)
-box("tool_lip", (SHELF_X + 0.12, 1.65, -1.21), (SHELF_X + 0.17, 1.72, -0.39), trim)
+box("tool_board", (SHELF_X - 0.16, 1.6, -1.25), (SHELF_X - 0.13, 1.9, -0.35), casing, bevel=0.004)
+box("tool_shelf", (SHELF_X - 0.14, 1.63, -1.22), (SHELF_X + 0.15, 1.67, -0.38), casing)
+box("tool_lip", (SHELF_X + 0.12, 1.65, -1.21), (SHELF_X + 0.17, 1.72, -0.39), bare)
 box("tool_place", (SHELF_X - 0.05, 1.665, -1.16), (SHELF_X + 0.03, 1.676, -0.94), tool_place)
 box("tool_place", (SHELF_X - 0.07, 1.665, -0.82), (SHELF_X + 0.05, 1.676, -0.62), tool_place)
 boxpart("tool_shelf", (SHELF_X + 0.005, 1.65, -0.8), (0.29, 0.04, 0.84), hidden=True)
@@ -377,7 +413,7 @@ boxpart("solid_tool_shelf", (SHELF_X + 0.01, 1.65, -0.8), (0.3, 0.05, 0.86))
 # To starboard, the refit's locker (ArmouryRules' "shuttle")
 LX = half_at(-0.8, 1.2) - 0.02
 LZ0, LZ1 = -1.35, -0.25
-box("supply_back", (LX - 0.04, 1.0, LZ0), (LX, 2.2, LZ1), trim)
+box("supply_back", (LX - 0.04, 1.0, LZ0), (LX, 2.2, LZ1), casing)
 for z in (LZ0, LZ1 - 0.035):
     box("supply_side", (LX - 0.36, 1.0, z), (LX - 0.02, 2.2, z + 0.035), casing, bevel=0.006)
 for y in (1.0, 1.37, 1.74, 2.165):

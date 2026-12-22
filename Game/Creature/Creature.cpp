@@ -117,9 +117,9 @@ float ScaleFor(BoneKind kind)
     {
     case BoneKind::Head:
     case BoneKind::Jaw:
-        return 2.2f;
+        return 1.8f;
     case BoneKind::Neck:
-        return 1.5f;
+        return 1.4f;
     case BoneKind::Chest:
     case BoneKind::Spine:
     case BoneKind::Pelvis:
@@ -205,10 +205,17 @@ void Creature::Destroy()
         m_scene.Destroy(m_glintEntity);
         m_glintEntity = Entity{};
     }
+    if (m_lidEntity.IsValid())
+    {
+        m_scene.Destroy(m_lidEntity);
+        m_lidEntity = Entity{};
+    }
     if (m_meshes != nullptr)
     {
         m_meshes->Release(m_skinMesh);
         m_meshes->Release(m_glintMesh);
+        m_meshes->Release(m_lidMesh);
+        m_lidMesh = MeshHandle{};
         m_skinMesh = MeshHandle{};
         m_glintMesh = MeshHandle{};
     }
@@ -402,6 +409,8 @@ bool Creature::DescendNearestWall()
     m_wallHeading = glm::vec3(0.0f, -1.0f, 0.0f);
     m_route.clear();
     m_routeJumps.clear();
+    const glm::vec3 wall = foot - normal * (m_wallDepth - 0.03f);
+    TurnCorner(m_position, wall + glm::vec3(0.0f, m_ceilingHeight - 0.1f, 0.0f), wall + glm::vec3(0.0f, WallHighest(), 0.0f), {0.0f, -1.0f, 0.0f}, normal, Cling::Wall);
     return true;
 }
 
@@ -427,6 +436,7 @@ void Creature::StartDrop(const glm::vec3& onto)
             landing = floor;
         }
     }
+    m_corner.active = false;
     m_dropFrom = m_position;
     m_dropTo = landing;
     m_climbT = 0.0f;
@@ -441,9 +451,71 @@ void Creature::StartDrop(const glm::vec3& onto)
     }
 }
 
+float Creature::WallLowest() const
+{
+    // Its back end clear of the floor, on a wall
+    return std::min(m_caps.bodyHalfExtents.z + m_caps.bodyCentre.z + 0.15f, m_wallTop * 0.5f);
+}
+
+float Creature::WallHighest() const
+{
+    return std::max(m_wallTop - (m_caps.bodyHalfExtents.z - m_caps.bodyCentre.z) - 0.15f, WallLowest());
+}
+
+void Creature::TurnCorner(const glm::vec3& from, const glm::vec3& by, const glm::vec3& to, const glm::vec3& upFrom, const glm::vec3& upTo, Cling onto)
+{
+    m_corner.active = true;
+    m_corner.from = from;
+    m_corner.by = by;
+    m_corner.to = to;
+    m_corner.upFrom = upFrom;
+    m_corner.upTo = upTo;
+    m_corner.onto = onto;
+    m_corner.t = 0.0f;
+    const float length = (glm::distance(from, by) + glm::distance(by, to) + glm::distance(from, to)) * 0.5f;
+    m_corner.seconds = std::clamp(length / 1.9f, 0.35f, 1.1f);
+}
+
+void Creature::StepCorner(float dt)
+{
+    m_corner.t = std::min(m_corner.t + dt / m_corner.seconds, 1.0f);
+    const float t = m_corner.t;
+    const glm::vec3 before = m_position;
+    m_position = m_corner.from * ((1.0f - t) * (1.0f - t)) + m_corner.by * (2.0f * t * (1.0f - t)) + m_corner.to * (t * t);
+    m_speed = dt > 0.0f ? glm::distance(before, m_position) / dt : 0.0f;
+    // The way it heads turns with it round the corner
+    const glm::vec3 along = (m_corner.by - m_corner.from) * (1.0f - t) + (m_corner.to - m_corner.by) * t;
+    if (glm::length(along) > 1.0e-3f)
+    {
+        m_wallHeading = glm::normalize(along);
+    }
+    const float turned = glm::smoothstep(0.0f, 1.0f, t);
+    m_surfaceUp = glm::normalize(m_corner.upFrom * std::cos(turned * glm::half_pi<float>()) + m_corner.upTo * std::sin(turned * glm::half_pi<float>()));
+    if (t < 1.0f)
+    {
+        return;
+    }
+    m_corner.active = false;
+    m_surfaceUp = m_corner.upTo;
+    m_cling = m_corner.onto;
+    if (m_corner.onto != Cling::Wall)
+    {
+        const glm::vec3 out = m_corner.to - m_corner.by;
+        m_yaw = std::atan2(out.x, -out.z);
+        m_yawRate = 0.0f;
+        m_routeAge = 1.0e9f;
+        m_anchor = m_corner.onto == Cling::Floor ? m_corner.to : glm::vec3(m_corner.to.x, m_anchor.y, m_corner.to.z);
+    }
+}
+
 void Creature::MoveClinging(const CreatureIntent& intent, float dt)
 {
     constexpr float kClimbSpeed = 2.6f;
+    if (m_corner.active && m_cling == Cling::Wall)
+    {
+        StepCorner(dt);
+        return;
+    }
     switch (m_cling)
     {
     case Cling::Wall:
@@ -456,7 +528,8 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
         }
         // Across the wall as well as up it
         const glm::vec3 across = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), m_wallNormal));
-        const float highest = std::max(m_wallTop - 0.25f, 0.3f);
+        const float highest = WallHighest();
+        const float lowest = WallLowest();
         // Too long on one wall is stuck on it
         if (m_time - m_wallSince > 12.0f && m_noClimbUntil < m_time)
         {
@@ -468,8 +541,8 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
         {
             wantAlong = std::clamp(glm::dot(intent.destination - m_wallFoot, across), -5.0f, 5.0f);
         }
-        const float wantHeight = down ? 0.0f : highest;
-        const glm::vec2 now{m_wallAlong, m_climbT * highest};
+        const float wantHeight = down ? lowest : highest;
+        const glm::vec2 now{m_wallAlong, glm::mix(lowest, highest, m_climbT)};
         if (std::abs(wantAlong - now.x) > 0.05f)
         {
             const float sign = wantAlong > now.x ? 1.0f : -1.0f;
@@ -499,7 +572,7 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
                 m_noClimbUntil = m_time + 10.0f;
             }
         }
-        const glm::vec2 goal{wantAlong, down ? 0.0f : wantHeight};
+        const glm::vec2 goal{wantAlong, wantHeight};
         const glm::vec2 gap = goal - now;
         const float length = glm::length(gap);
         const float stride = kClimbSpeed * (down ? 0.8f : 1.0f) * dt;
@@ -510,7 +583,7 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
             m_wallHeading = glm::normalize(across * went.x + glm::vec3(0.0f, went.y, 0.0f));
         }
         m_wallAlong = next.x;
-        m_climbT = std::clamp(next.y / highest, 0.0f, 1.0f);
+        m_climbT = std::clamp((next.y - lowest) / std::max(highest - lowest, 0.01f), 0.0f, 1.0f);
         const glm::vec3 wall = m_wallFoot - m_wallNormal * (m_wallDepth - 0.03f);
         m_position = wall + across * m_wallAlong + glm::vec3(0.0f, next.y, 0.0f);
         glm::vec3 below = m_wallFoot + across * m_wallAlong;
@@ -520,19 +593,20 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
         }
         m_anchor = below;
         m_speed = glm::length(went) / std::max(dt, 1e-4f);
-        if (down && next.y <= 0.01f)
+        if (down && next.y <= lowest + 0.01f)
         {
-            // Down: off the wall and onto its feet
-            m_cling = Cling::Floor;
-            m_position = m_anchor;
-            m_surfaceUp = glm::vec3(0.0f, 1.0f, 0.0f);
-            m_yaw = std::atan2(m_wallNormal.x, -m_wallNormal.z);
-            m_yawRate = 0.0f;
-            m_routeAge = 1.0e9f;
+            // Down: off the wall and out onto its feet
             m_wallBack = false;
+            const glm::vec3 base = wall + across * m_wallAlong;
+            glm::vec3 out = m_anchor;
+            glm::vec3 floor;
+            if (m_nav != nullptr && m_nav->NearestPoint(base + m_wallNormal * (m_caps.bodyHalfExtents.z + m_caps.bodyCentre.z + 0.2f), 0.3f, floor) && std::abs(floor.y - m_anchor.y) < 0.15f)
+            {
+                out = floor;
+            }
+            TurnCorner(m_position, base, out, m_wallNormal, {0.0f, 1.0f, 0.0f}, Cling::Floor);
             break;
         }
-        (void)wantHeight;
         const bool alongDone = std::abs(next.x - wantAlong) < 0.05f || std::abs(went.x) < 1e-4f;
         if (!down && next.y >= highest - 0.01f && alongDone)
         {
@@ -546,12 +620,16 @@ void Creature::MoveClinging(const CreatureIntent& intent, float dt)
                 break;
             }
             m_wallBack = false;
-            m_cling = Cling::Ceiling;
             m_ceilingHeight = roof;
-            m_position = m_anchor + glm::vec3(0.0f, m_ceilingHeight, 0.0f);
-            m_surfaceUp = glm::vec3(0.0f, -1.0f, 0.0f);
-            m_yaw = std::atan2(m_wallNormal.x, -m_wallNormal.z);
-            m_speed = 0.0f;
+            glm::vec3 out = m_anchor;
+            glm::vec3 floor;
+            if (m_nav != nullptr && m_nav->NearestPoint(m_anchor + m_wallNormal * (m_caps.bodyHalfExtents.z + m_caps.bodyCentre.z), 0.3f, floor) && std::abs(floor.y - m_anchor.y) < 0.15f &&
+                std::abs(CeilingAbove(floor) - roof) < 0.1f)
+            {
+                out = floor;
+            }
+            const glm::vec3 top = wall + across * m_wallAlong + glm::vec3(0.0f, roof, 0.0f);
+            TurnCorner(m_position, top, out + glm::vec3(0.0f, roof, 0.0f), m_wallNormal, {0.0f, -1.0f, 0.0f}, Cling::Ceiling);
         }
         break;
     }
@@ -686,9 +764,9 @@ void Creature::BuildVisual(MeshLibrary& meshes)
     const CreatureSkin& skin = *m_skin;
 
     const std::string prefix = "creature_" + std::to_string(m_anatomy.seed) + "_" + std::to_string(reinterpret_cast<uintptr_t>(this));
-    m_skinMesh = meshes.CreateDynamic(skin.mesh, prefix + "_skin");
-    Material flesh = Material::Diffuse(glm::vec3(1.0f), m_anatomy.roughness);
-    flesh.weathering = 0.0f; // Material::weathering
+    m_skinMesh = meshes.CreateSkinned(skin.mesh, prefix + "_skin");
+    // Its folds and scales sized to it
+    const Material flesh = SkinMaterial(m_anatomy, std::clamp((m_anatomy.length + m_anatomy.depth * 2.0f) * 0.24f, 0.2f, 1.4f));
     m_skinEntity = m_scene.CreateMeshEntity(prefix + "_skin", Transform{}, m_skinMesh, flesh);
     if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_skinEntity))
     {
@@ -697,41 +775,7 @@ void Creature::BuildVisual(MeshLibrary& meshes)
         renderer->blocksSky = false;
     }
 
-    // The pinpricks deep in its sockets, which go out when it goes down
-    if (!skin.glints.empty())
-    {
-        // Each the glow of its eye
-        MeshData glints;
-        for (size_t e = 0; e < skin.glints.size(); ++e)
-        {
-            const glm::vec3 facing = e < skin.glintFacing.size() ? skin.glintFacing[e] : glm::vec3(0.0f, 0.0f, -1.0f);
-            const float ball = e < skin.glintSizes.size() ? skin.glintSizes[e] : skin.glintRadius;
-            const float size = ball * 0.93f;
-            glm::vec3 right = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), facing);
-            right = glm::length(right) > 1e-4f ? glm::normalize(right) : glm::vec3(1.0f, 0.0f, 0.0f);
-            const glm::vec3 up = glm::normalize(glm::cross(facing, right));
-            MeshData eye = Primitives::Sphere(1.0f, 64, 24);
-            for (MeshVertex& vertex : eye.vertices)
-            {
-                const glm::vec3 p = vertex.position;
-                const auto level = static_cast<uint32_t>(EyeGlowLevel(p.x, p.y) * 255.0f + 0.5f);
-                vertex.color = level | (level << 8) | (level << 16) | (255u << 24);
-            }
-            const glm::vec3 middle = skin.glints[e] - facing * (ball * 0.42f);
-            const glm::mat4 place = glm::translate(glm::mat4(1.0f), middle) * glm::mat4(glm::mat3(right * size, up * size, facing * (size * 0.55f)));
-            glints.Append(eye, place);
-        }
-        m_glintMesh = meshes.Upload(glints, prefix + "_glints");
-        Material glint = Material::Diffuse(glm::vec3(0.0f), 0.2f);
-        glint.emissiveByColour = true;
-        glint.emissive = m_anatomy.eyeGlow * 0.85f;
-        m_glow = m_anatomy.eyeGlow * 0.85f;
-        m_glintEntity = m_scene.CreateMeshEntity(prefix + "_glints", Transform{}, m_glintMesh, glint);
-        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_glintEntity))
-        {
-            renderer->castsShadow = false;
-        }
-    }
+    MakeEyes(meshes, prefix);
 
     m_rig.Init(m_anatomy, skin, m_position, m_yaw);
 
@@ -754,6 +798,196 @@ void Creature::BuildVisual(MeshLibrary& meshes)
         {
             m_hitboxes.push_back(hitbox);
         }
+    }
+}
+
+namespace
+{
+constexpr int kEyeAround = 32;
+constexpr int kEyeRings = 12;
+constexpr int kLidAcross = 12;
+constexpr int kLidDeep = 5;
+} // namespace
+
+void Creature::MakeEyes(MeshLibrary& meshes, const std::string& prefix)
+{
+    const CreatureSkin& skin = *m_skin;
+    m_eyes.clear();
+    m_eyeShape = MeshData{};
+    m_lidShape = MeshData{};
+    if (skin.glints.empty())
+    {
+        return;
+    }
+    m_eyeRandom = m_anatomy.seed * 2654435761u + 77u;
+    const uint32_t lidColour = SkinColour(glm::mix(m_anatomy.skin, m_anatomy.underside, 0.3f) * 0.62f, 0.75f);
+    for (size_t e = 0; e < skin.glints.size(); ++e)
+    {
+        EyeBall eye;
+        eye.facing = skin.glintFacing[e];
+        eye.size = skin.glintSizes[e];
+        eye.middle = skin.glints[e] - eye.facing * (eye.size * 0.93f);
+        eye.across = glm::normalize(skin.glintAcross[e] - eye.facing * glm::dot(skin.glintAcross[e], eye.facing));
+        eye.gaze = eye.facing;
+        m_eyes.push_back(eye);
+        const auto grid = [](MeshData& mesh, int rows, int columns, uint32_t colour, bool turned)
+        {
+            const auto first = static_cast<uint32_t>(mesh.vertices.size());
+            MeshVertex vertex;
+            vertex.color = colour;
+            mesh.vertices.insert(mesh.vertices.end(), static_cast<size_t>((rows + 1) * (columns + 1)), vertex);
+            for (int j = 0; j < rows; ++j)
+            {
+                for (int i = 0; i < columns; ++i)
+                {
+                    const uint32_t a = first + static_cast<uint32_t>(j * (columns + 1) + i);
+                    const uint32_t b = a + static_cast<uint32_t>(columns + 1);
+                    if (turned)
+                    {
+                        mesh.indices.insert(mesh.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
+                    }
+                    else
+                    {
+                        mesh.indices.insert(mesh.indices.end(), {a, a + 1, b, a + 1, b + 1, b});
+                    }
+                }
+            }
+        };
+        grid(m_eyeShape, kEyeRings, kEyeAround, 0xFF000000u, true);
+        grid(m_lidShape, kLidDeep, kLidAcross, lidColour, false);
+        grid(m_lidShape, kLidDeep, kLidAcross, lidColour, true);
+    }
+    // Dark and wet, with only a low light in it
+    Material glint = Material::Diffuse(glm::vec3(0.012f) + m_anatomy.eyeGlow * 0.05f, 0.12f);
+    glint.emissiveByColour = true;
+    glint.emissive = m_anatomy.eyeGlow * 0.4f;
+    m_glow = m_anatomy.eyeGlow * 0.4f;
+    LookAbout(glm::mat4(1.0f), false, 0.0f);
+    m_glintMesh = meshes.CreateDynamic(m_eyeShape, prefix + "_glints");
+    m_glintEntity = m_scene.CreateMeshEntity(prefix + "_glints", Transform{}, m_glintMesh, glint);
+    Material lid = Material::Diffuse(glm::vec3(1.0f), std::clamp(m_anatomy.roughness, 0.4f, 0.9f));
+    lid.weathering = 0.0f;
+    m_lidMesh = meshes.CreateDynamic(m_lidShape, prefix + "_lids");
+    m_lidEntity = m_scene.CreateMeshEntity(prefix + "_lids", Transform{}, m_lidMesh, lid);
+    for (const Entity entity : {m_glintEntity, m_lidEntity})
+    {
+        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
+        {
+            renderer->castsShadow = false;
+        }
+    }
+}
+
+void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
+{
+    if (m_eyes.empty())
+    {
+        return;
+    }
+    const auto random = [this]
+    {
+        m_eyeRandom = m_eyeRandom * 1664525u + 1013904223u;
+        return static_cast<float>(m_eyeRandom >> 8) / static_cast<float>(1u << 24);
+    };
+    const Behavior doing = Doing();
+    const bool asleep = m_brain.Asleep();
+    const bool fixed = m_look && (m_windup > 0.0f || doing == Behavior::Stalk || doing == Behavior::Hunt || doing == Behavior::Attack || doing == Behavior::Observe);
+    if (!dead)
+    {
+        if (m_shownTime >= m_glanceAt)
+        {
+            // A flick of the eyes: small ones on what it watches, wide ones about it when it watches nothing
+            const float wide = fixed ? 0.05f : m_look ? 0.14f : 0.75f;
+            m_glance = glm::normalize(glm::vec3((random() - 0.5f) * 2.0f * wide, (random() - 0.5f) * wide, -1.0f));
+            m_glanceAt = m_shownTime + (m_look ? 0.25f + 1.1f * random() : 0.4f + 2.4f * random());
+        }
+        if (m_shownTime >= m_blinkAt)
+        {
+            m_blink = 1.0f;
+            // Hardly ever, with somebody in front of it; now and then twice
+            m_blinkAt = m_shownTime + (random() < 0.15f ? 0.35f : (fixed ? 6.0f : 2.5f) + 5.0f * random());
+        }
+    }
+    m_blink = std::max(m_blink - dt / 0.26f, 0.0f);
+    // Shut quickly and opened slower
+    const float shut = dead ? 0.35f : asleep ? 1.0f : m_blink > 0.65f ? (1.0f - m_blink) / 0.35f : m_blink / 0.65f;
+    const float squint = dead || asleep ? 0.0f : m_windup > 0.0f || doing == Behavior::Attack ? 0.22f : 0.0f;
+    const float closed = std::clamp(shut + squint * (1.0f - shut), 0.0f, 1.0f);
+    // Wide on what it is after, or in fright
+    const float wantedPupil = dead ? 0.3f : doing == Behavior::Attack || doing == Behavior::Hunt ? 0.24f : doing == Behavior::Retreat ? 0.28f : doing == Behavior::Stalk ? 0.08f : 0.13f;
+    m_pupil += (wantedPupil - m_pupil) * std::min(dt * 3.0f, 1.0f);
+    const bool repaint = std::abs(m_pupil - m_pupilDrawn) > 0.008f;
+    const glm::vec3 target = glm::vec3(glm::inverse(head) * glm::vec4(m_lookAt, 1.0f));
+    const float follow = 1.0f - std::exp(-22.0f * dt);
+    AABB eyeBounds;
+    AABB lidBounds;
+    size_t at = 0;
+    size_t lidAt = 0;
+    for (EyeBall& eye : m_eyes)
+    {
+        if (!dead)
+        {
+            const glm::quat glance = glm::rotation(glm::vec3(0.0f, 0.0f, -1.0f), m_glance);
+            const glm::vec3 to = target - eye.middle;
+            const glm::vec3 wanted = glance * (m_look && glm::length(to) > 1.0e-3f ? glm::normalize(to) : eye.facing);
+            eye.gaze = glm::normalize(glm::mix(eye.gaze, TurnedEye(eye.facing, glm::normalize(wanted), 0.62f), follow));
+        }
+        const glm::vec3 g = eye.gaze;
+        const glm::vec3 right = glm::normalize(glm::cross(std::abs(g.y) < 0.95f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f), g));
+        const glm::vec3 up = glm::cross(g, right);
+        for (int j = 0; j <= kEyeRings; ++j)
+        {
+            // From the middle of its front back round the side
+            const float v = static_cast<float>(j) / kEyeRings * 1.75f;
+            for (int i = 0; i <= kEyeAround; ++i)
+            {
+                const float u = static_cast<float>(i) / kEyeAround * glm::two_pi<float>();
+                const glm::vec2 disc{std::cos(u) * std::sin(v), std::sin(u) * std::sin(v)};
+                MeshVertex& vertex = m_eyeShape.vertices[at++];
+                vertex.normal = right * disc.x + up * disc.y + g * std::cos(v);
+                vertex.position = eye.middle + vertex.normal * eye.size;
+                if (repaint)
+                {
+                    const auto level = static_cast<uint32_t>((v < 1.5f ? EyeGlowLevel(disc.x * 1.12f, disc.y * 1.12f, m_pupil) : 0.0f) * 255.0f + 0.5f);
+                    vertex.color = level | (level << 8) | (level << 16) | (255u << 24);
+                }
+                eyeBounds.min = glm::min(eyeBounds.min, vertex.position);
+                eyeBounds.max = glm::max(eyeBounds.max, vertex.position);
+            }
+        }
+        // Its lids: each a slice of a shell hinged at the corners, drawn over it, and following its gaze a little
+        const glm::vec3 above = glm::cross(eye.across, eye.facing).y >= 0.0f ? glm::cross(eye.across, eye.facing) : -glm::cross(eye.across, eye.facing);
+        const float lift = std::asin(std::clamp(glm::dot(g, above), -1.0f, 1.0f));
+        for (const float side : {1.0f, -1.0f})
+        {
+            const float open = side > 0.0f ? 0.62f + lift * 0.7f : -0.58f + lift * 0.4f;
+            const float edge = glm::mix(open, -0.12f + lift * 0.3f, closed);
+            for (int j = 0; j <= kLidDeep; ++j)
+            {
+                const float back = static_cast<float>(j) / kLidDeep;
+                const float a = glm::mix(edge, side * 1.9f, back);
+                // Rolled in at its edge
+                const float r = eye.size * (j == 0 ? 1.01f : 1.09f);
+                for (int i = 0; i <= kLidAcross; ++i)
+                {
+                    const float b = static_cast<float>(i) / kLidAcross * glm::pi<float>();
+                    MeshVertex& vertex = m_lidShape.vertices[lidAt++];
+                    vertex.normal = eye.across * std::cos(b) + (eye.facing * std::cos(a) + above * std::sin(a)) * std::sin(b);
+                    vertex.position = eye.middle + vertex.normal * r;
+                    lidBounds.min = glm::min(lidBounds.min, vertex.position);
+                    lidBounds.max = glm::max(lidBounds.max, vertex.position);
+                }
+            }
+        }
+    }
+    if (repaint)
+    {
+        m_pupilDrawn = m_pupil;
+    }
+    if (m_meshes != nullptr && m_glintMesh.IsValid())
+    {
+        m_meshes->UpdateDynamic(m_glintMesh, m_eyeShape.vertices, eyeBounds);
+        m_meshes->UpdateDynamic(m_lidMesh, m_lidShape.vertices, lidBounds);
     }
 }
 
@@ -801,6 +1035,37 @@ glm::mat4 Creature::BoneWorld(int bone) const
     return m_rig.Root() * m_pose[static_cast<size_t>(bone)];
 }
 
+bool Creature::FitsWindows() const
+{
+    return m_caps.FitsThrough(1.25f, 1.05f);
+}
+
+uint16_t Creature::WindowsNow() const
+{
+    if (!FitsWindows())
+    {
+        return 0;
+    }
+    // Only after somebody does it go through the glass
+    const Behavior doing = m_brain.Current();
+    const bool after = doing == Behavior::Hunt || doing == Behavior::Attack;
+    const bool small = m_caps.FitsThrough(0.7f, 0.7f);
+    return static_cast<uint16_t>(NavMesh::kWindowWideOpen | (after ? NavMesh::kWindowWide : 0) | (small ? NavMesh::kWindowOpen : 0) | (small && after ? NavMesh::kWindow : 0));
+}
+
+bool Creature::TakeWindowLeap(glm::vec3& at, glm::vec3& way)
+{
+    if (!m_jumping || !m_windowAhead || m_jumpTime < m_jumpDuration * 0.24f)
+    {
+        return false;
+    }
+    m_windowAhead = false;
+    const glm::vec3 along{m_jumpTo.x - m_jumpFrom.x, 0.0f, m_jumpTo.z - m_jumpFrom.z};
+    way = glm::length(along) > 1.0e-3f ? glm::normalize(along) : Forward();
+    at = (m_jumpFrom + m_jumpTo) * 0.5f + glm::vec3(0.0f, 1.6f, 0.0f);
+    return true;
+}
+
 void Creature::TakeDamage(float amount, int byPlayer, const glm::vec3& from, float time, BodyHandle hit)
 {
     if (!Alive())
@@ -824,10 +1089,28 @@ void Creature::TakeDamage(float amount, int byPlayer, const glm::vec3& from, flo
     m_health = std::max(m_health - amount, 0.0f);
     m_brain.OnDamaged(amount, byPlayer, from, time, m_maxHealth);
 
+    // A hurt leg slows it, and enough at once knocks it off its stride
+    const float share = amount / std::max(m_maxHealth, 1.0f);
+    const BoneKind struck = bone >= 0 ? m_skin->bones[static_cast<size_t>(bone)].kind : BoneKind::Chest;
+    if (struck == BoneKind::Upper || struck == BoneKind::Lower || struck == BoneKind::End)
+    {
+        m_lame = std::min(m_lame + share * 1.6f, 0.35f);
+    }
+    m_burst += share;
+    const bool staggers = m_burst > 0.11f && time >= m_nextStagger;
+    if (staggers)
+    {
+        m_burst = 0.0f;
+        m_staggerUntil = time + 0.55f;
+        const glm::vec3 across{std::cos(m_yaw), 0.0f, std::sin(m_yaw)};
+        m_staggerSide = glm::dot(m_position - from, across) >= 0.0f ? 1 : -1;
+        m_nextStagger = time + 3.5f;
+    }
+
     const glm::vec3 at = bone >= 0 ? glm::vec3(BoneWorld(bone)[3]) : m_position + glm::vec3(0.0f, m_bodyCentre.y, 0.0f);
     glm::vec3 direction = at - from;
     direction = glm::length(direction) > 1e-3f ? glm::normalize(direction) : Forward();
-    m_rig.Flinch(bone, direction, std::clamp(amount / std::max(m_maxHealth * 0.05f, 1.0f), 0.05f, 0.6f));
+    m_rig.Flinch(bone, direction, staggers ? 1.0f : std::clamp(amount / std::max(m_maxHealth * 0.05f, 1.0f), 0.08f, 0.6f));
     m_lastHitBone = bone >= 0 ? bone : (m_skin ? m_skin->chest : -1);
     m_lastHitPush = direction * (12.0f + 30.0f * std::clamp(amount / std::max(m_maxHealth * 0.1f, 1.0f), 0.0f, 1.0f));
 
@@ -942,6 +1225,7 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     senses.crawl = m_caps.fitsVents ? NavMesh::kCrawl : 0;
     senses.tall = m_caps.outdoors ? NavMesh::kTall : 0;
     senses.routeReached = m_routeReached;
+    senses.ways = m_jumps == 0 ? uint16_t{0} : static_cast<uint16_t>(m_jumps | WindowsNow());
     senses.selfId = m_netId;
     senses.verticalReach = m_caps.verticalReach;
     // Where it lives, if it lives here
@@ -1004,6 +1288,11 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     if (intent.roar || intent.display)
     {
         m_roarUntil = time + 1.3f;
+        // At somebody, one on all fours goes up on its hind legs, where there is the room for it
+        m_rears = intent.display && m_anatomy.plan != BodyPlan::Biped && m_anatomy.plan != BodyPlan::Crawler && m_anatomy.legs.size() >= 2 &&
+                  m_cling == Cling::Floor && !SolidRay(Eye(), glm::vec3(0.0f, 1.0f, 0.0f), m_anatomy.length * 0.9f);
+        m_roarFor = m_rears ? 2.1f : 1.3f;
+        m_roarUntil = time + m_roarFor;
     }
     if (intent.bashing && m_bashStarted < 0.0f)
     {
@@ -1064,10 +1353,17 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
         action.phase = std::fmod((time - m_bashStarted) / 0.9f, 1.0f);
         action.target = m_position + Forward();
     }
+    else if (time < m_staggerUntil)
+    {
+        action.kind = RigAction::Stagger;
+        action.phase = 1.0f - (m_staggerUntil - time) / 0.55f;
+        action.side = m_staggerSide;
+        action.target = m_position + Forward();
+    }
     else if (time < m_roarUntil)
     {
-        action.kind = RigAction::Roar;
-        action.phase = 1.0f - (m_roarUntil - time) / 1.3f;
+        action.kind = m_rears ? RigAction::Rear : RigAction::Roar;
+        action.phase = 1.0f - (m_roarUntil - time) / m_roarFor;
         action.target = m_position + Forward();
     }
     else if (intent.sleep >= 0.0f)
@@ -1075,6 +1371,13 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
         // Asleep: shown on every machine
         action.kind = RigAction::Sleep;
         action.phase = std::min(intent.sleep, 1.0f);
+        action.target = m_position + Forward();
+    }
+    else if (const RigAction fidget = Fidget(intent, time); fidget != RigAction::None)
+    {
+        action.kind = fidget;
+        action.phase = std::clamp((time - m_fidgetFrom) / std::max(m_fidgetUntil - m_fidgetFrom, 0.1f), 0.0f, 1.0f);
+        action.side = (m_fidgets & 1u) != 0u ? 1 : -1;
         action.target = m_position + Forward();
     }
     m_action = action;
@@ -1085,6 +1388,50 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
         m_anchor = m_position;
     }
     SyncBody(dt);
+}
+
+void Creature::Show(RigAction action)
+{
+    m_shown = true;
+    m_fidget = action;
+    m_fidgetFrom = m_time;
+    m_fidgetUntil = m_time + (action == RigAction::Stagger ? 0.55f : 2.4f);
+}
+
+RigAction Creature::Fidget(const CreatureIntent& intent, float time)
+{
+    if (m_shown)
+    {
+        m_shown = time < m_fidgetUntil;
+        return m_shown ? m_fidget : RigAction::None;
+    }
+    const Behavior doing = m_brain.Current();
+    const bool standing = !intent.move && m_speed < 0.2f && !m_down && m_cling == Cling::Floor && !m_jumping && intent.crouch < 0.3f && m_standWanted == false;
+    const bool calm = doing == Behavior::Roam && !intent.look;
+    const bool warning = doing == Behavior::Warn;
+    if (!standing || (!calm && !warning) || (time < m_fidgetUntil && warning != (m_fidget == RigAction::Paw)))
+    {
+        m_fidgetUntil = -1.0f;
+        return RigAction::None;
+    }
+    if (time < m_fidgetUntil)
+    {
+        return m_fidget;
+    }
+    // Got up from sleeping, it stretches
+    const bool woke = calm && m_action.kind == RigAction::Sleep;
+    if (!woke && time < m_nextFidget)
+    {
+        return RigAction::None;
+    }
+    ++m_fidgets;
+    uint32_t h = (m_anatomy.seed + m_fidgets * 7919u) * 2654435761u;
+    h ^= h >> 15;
+    m_fidget = warning ? RigAction::Paw : woke ? RigAction::Stretch : h % 5u < 2u ? RigAction::Scratch : h % 5u < 4u ? RigAction::Shake : RigAction::Stretch;
+    m_fidgetFrom = time;
+    m_fidgetUntil = time + (m_fidget == RigAction::Paw ? 2.1f : m_fidget == RigAction::Shake ? 1.2f : m_fidget == RigAction::Scratch ? 2.4f : 2.9f);
+    m_nextFidget = m_fidgetUntil + (warning ? 1.5f : 9.0f) + static_cast<float>((h >> 8) % 100u) * (warning ? 0.03f : 0.2f);
+    return m_fidget;
 }
 
 void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& others, const std::vector<DoorSense>& doors, float dt)
@@ -1159,12 +1506,22 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         }
         if (m_haveWall)
         {
-            if (Horizontal(m_position, m_wallFoot) > 0.4f)
+            const float front = m_caps.bodyHalfExtents.z - m_caps.bodyCentre.z;
+            const glm::vec3 toWall = m_wallFoot - m_wallNormal * m_wallDepth - m_position;
+            const bool facing = glm::dot(Forward(), glm::normalize(glm::vec3(toWall.x, 0.0f, toWall.z) + glm::vec3(1.0e-5f))) > 0.8f;
+            const float away = Horizontal(m_position, m_wallFoot);
+            if (away > 0.4f && away > front + 0.2f)
             {
                 intent.move = true;
                 intent.destination = m_wallFoot;
                 intent.speed = std::max(intent.speed, m_caps.walkSpeed * 1.3f);
                 intent.face = false;
+            }
+            else if (!facing)
+            {
+                intent.move = false;
+                intent.face = true;
+                intent.facePoint = m_wallFoot - m_wallNormal * (m_wallDepth + 2.0f);
             }
             else
             {
@@ -1176,6 +1533,10 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
                 m_wallHeading = glm::vec3(0.0f, 1.0f, 0.0f);
                 m_anchor = m_wallFoot;
                 m_haveWall = false;
+                {
+                    const glm::vec3 base = m_wallFoot - m_wallNormal * (m_wallDepth - 0.03f);
+                    TurnCorner(m_position, base, base + glm::vec3(0.0f, WallLowest(), 0.0f), {0.0f, 1.0f, 0.0f}, m_wallNormal, Cling::Wall);
+                }
                 m_route.clear();
                 m_routeJumps.clear();
                 // Facing the wall, to go up it
@@ -1219,7 +1580,8 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         else
         {
             const float rise = std::max(m_jumpTo.y - m_jumpFrom.y, 0.0f);
-            const float arc = 0.35f + rise * 0.35f;
+            // Over the sill, or over the ledge
+            const float arc = m_jumpWindow ? 1.15f + std::abs(m_jumpTo.y - m_jumpFrom.y) * 0.5f : 0.35f + rise * 0.35f;
             m_position = glm::mix(m_jumpFrom, m_jumpTo, t) + glm::vec3(0.0f, arc * 4.0f * t * (1.0f - t), 0.0f);
             if (glm::length(along) > 0.05f)
             {
@@ -1252,7 +1614,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
     {
         if (m_route.empty() || m_routeAge > 0.6f || Horizontal(m_routeGoal, intent.destination) > 0.8f)
         {
-            m_nav->FindPath(m_position, intent.destination, m_route, &m_routeReached, &m_routeJumps, m_jumps);
+            m_nav->FindPath(m_position, intent.destination, m_route, &m_routeReached, &m_routeJumps, static_cast<uint16_t>(m_jumps | WindowsNow()));
             m_routeAge = 0.0f;
             m_routeGoal = intent.destination;
         }
@@ -1279,6 +1641,8 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
                 m_jumpTo = m_route[1];
                 m_jumpTime = 0.0f;
                 m_jumpClimbs = m_routeJumps.front() == 2;
+                m_jumpWindow = m_routeJumps.front() == 4;
+                m_windowAhead = m_jumpWindow;
                 const float gap = glm::distance(m_jumpFrom, m_jumpTo);
                 // A ladder at a climber's pace, a metre and a half a second
                 m_jumpDuration = m_jumpClimbs ? 0.5f + std::abs(m_jumpTo.y - m_jumpFrom.y) / 1.5f
@@ -1361,6 +1725,8 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         heading = AroundDoors(heading, doors);
     }
 
+    m_burst *= std::exp(-dt * 0.9f);
+    wanted *= (1.0f - m_lame) * (m_time < m_staggerUntil ? 0.12f : 1.0f);
     // Getting up to speed and stopping take a moment, both ways
     const float rate = wanted > m_speed ? 10.0f : 14.0f;
     m_speed += std::clamp(wanted - m_speed, -rate * dt, rate * dt);
@@ -1783,7 +2149,7 @@ void Creature::UpdateVisual(float dt)
             const glm::quat turn = agree < -0.999f ? glm::angleAxis(glm::pi<float>(), Forward())
                                                    : glm::rotation(current, m_surfaceUp);
             // Over a good half second for a right angle
-            const float rate = m_cling == Cling::Dropping ? 6.0f : 3.2f;
+            const float rate = m_corner.active ? 16.0f : m_cling == Cling::Dropping ? 6.0f : 3.2f;
             m_surface = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), turn, std::min(rate * dt, 1.0f)) * m_surface);
         }
         // A jump in where it is between one drawn frame and the next
@@ -1914,11 +2280,15 @@ void Creature::UpdateVisual(float dt)
     {
         // Carried by the head, and out as it goes down
         const glm::mat4 head = placed * skinning[static_cast<size_t>(skin.head)];
-        if (Transform* transform = m_scene.GetTransform(m_glintEntity))
+        for (const Entity entity : {m_glintEntity, m_lidEntity})
         {
-            transform->position = glm::vec3(head[3]);
-            transform->rotation = glm::quat_cast(glm::mat3(Unscaled(head)));
+            if (Transform* transform = m_scene.GetTransform(entity))
+            {
+                transform->position = glm::vec3(head[3]);
+                transform->rotation = glm::quat_cast(glm::mat3(Unscaled(head)));
+            }
         }
+        LookAbout(head, lying, dt);
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_glintEntity))
         {
             renderer->material.emissive = lying ? glm::vec3(0.0f) : m_glow * (1.0f - m_getUp);

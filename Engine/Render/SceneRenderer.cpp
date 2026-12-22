@@ -495,7 +495,8 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
         const TextureHandle normal = material.normalTexture.IsValid() ? material.normalTexture : m_textures->FlatNormal();
         bgfx::setTexture(10, m_sNormalMap, m_textures->Get(normal));
         const glm::vec4 surface{material.surfaceScale > 0.0f ? 1.0f / material.surfaceScale : 0.0f, std::clamp(material.surfaceKeep, 0.0f, 1.0f),
-                                material.surfaceNatural ? 1.0f : 0.0f, material.surfaceOnThing ? 1.0f : 0.0f};
+                                material.surfaceNatural ? 1.0f : 0.0f,
+                                material.surfaceOnRest && bgfx::isValid(mesh.restBuffer) ? 2.0f : material.surfaceOnThing ? 1.0f : 0.0f};
         bgfx::setUniform(m_uSurfaceParams, glm::value_ptr(surface));
         // The steep set, the same way
         const bool steep = material.surfaceScale > 0.0f && material.steepScale > 0.0f && material.steepColorTexture.IsValid();
@@ -511,7 +512,7 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
         const glm::vec4 blendParams{material.blendTint, blended ? 1.0f / material.blendScale : 0.0f};
         // z: the normal map by the mesh's own coordinates
         const glm::vec4 blendShape{std::clamp(material.blendShare, 0.0f, 1.0f), std::max(material.blendShore, 0.0f),
-                                   material.normalByUV && material.surfaceScale <= 0.0f && material.normalTexture.IsValid() ? 1.0f : 0.0f, 0.0f};
+                                   material.normalByUV && material.surfaceScale <= 0.0f && material.normalTexture.IsValid() ? (material.normalPacked ? 2.0f : 1.0f) : 0.0f, 0.0f};
         bgfx::setUniform(m_uBlendParams, glm::value_ptr(blendParams));
         bgfx::setUniform(m_uBlendShape, glm::value_ptr(blendShape));
         // Worn paint, the same way
@@ -542,6 +543,10 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
     if (mesh.IsDynamic())
     {
         bgfx::setVertexBuffer(0, mesh.dynamicVertexBuffer);
+        if (bgfx::isValid(mesh.restBuffer))
+        {
+            bgfx::setVertexBuffer(1, mesh.restBuffer);
+        }
     }
     else
     {
@@ -822,6 +827,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
         }
         return reach <= 0.0f || (glm::distance(centre, cameraPosition) - radius < reach && radius < reach * 4.0f);
     };
+    std::vector<GlassDraw> clear;
     scene.ForEachReflected(
         [&](Entity, const Transform& transform, const MeshRenderer& renderer)
         {
@@ -840,8 +846,22 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
             {
                 return;
             }
+            // Marks are left out, and what is seen through comes after the rest
+            if (renderer.material.decal)
+            {
+                return;
+            }
+            if (renderer.material.glass > 0.0f)
+            {
+                clear.push_back({mesh, transform.Matrix(), renderer.material});
+                return;
+            }
             SubmitMesh(worldView, *mesh, renderer.material, transform.Matrix(), state);
         });
+    for (const GlassDraw& glass : clear)
+    {
+        SubmitMesh(worldView, *glass.mesh, glass.material, glass.model, BGFX_STATE_WRITE_RGB | Depth::Test() | BGFX_STATE_BLEND_ALPHA);
+    }
 
     // Whatever this pass drew is not part of the frame's count
     m_lightsNearSet = false;

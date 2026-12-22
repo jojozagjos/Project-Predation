@@ -82,6 +82,7 @@ const char* CommandLine::Usage()
            "  +<cvar> <value>       Same as --set\n"
            "  --exec \"<command>\"    Run a console command at startup (repeatable).\n"
            "                        \"wait <frames>\" holds the ones after it that long\n"
+           "  --hidden              No window and no sound, for pictures taken with --exec\n"
            "  --help                Show this text\n";
 }
 
@@ -96,6 +97,10 @@ CommandLine CommandLine::Parse(int argc, char** argv)
         if (arg == "--help" || arg == "-h" || arg == "/?")
         {
             result.showHelp = true;
+        }
+        else if (arg == "--hidden")
+        {
+            result.hidden = true;
         }
         else if (arg == "--assets")
         {
@@ -205,7 +210,10 @@ int Application::Run(Game& game, int argc, char** argv)
     PRED_LOG_INFO(Engine, "Project Predation {} ({}) starting (shipping build)", BuildInfo::Label(), BuildInfo::Commit());
 #endif
     PRED_LOG_INFO(Engine, "Paths: {}", Paths::Describe());
-    SystemInfo::PreferThisProcess();
+    if (!m_commandLine.hidden)
+    {
+        SystemInfo::PreferThisProcess();
+    }
     PRED_LOG_INFO(Engine, "CPU: {} ({} threads), RAM {:.1f} GB", SystemInfo::CpuName(), SystemInfo::HardwareThreads(),
                   static_cast<double>(SystemInfo::TotalPhysicalMemoryBytes()) / (1024.0 * 1024.0 * 1024.0));
 
@@ -442,6 +450,7 @@ bool Application::InitSubsystems(const CommandLine& commandLine)
     windowDesc.width = std::max(320, cv_width.Get());
     windowDesc.height = std::max(240, cv_height.Get());
     windowDesc.fullscreen = cv_fullscreen.Get();
+    windowDesc.hidden = m_commandLine.hidden;
     if (!m_window.Create(windowDesc))
     {
         return false;
@@ -501,8 +510,9 @@ bool Application::InitSubsystems(const CommandLine& commandLine)
         AudioEngine::Settings audioSettings;
         audioSettings.sampleRate = std::clamp(cv_audioRate.Get(), 8000, 192000);
         m_audio.Init(audioSettings);
-        m_audio.SetMasterGain(cv_audioVolume.Get());
-        cv_audioVolume.OnChange([this](CVarBase&) { m_audio.SetMasterGain(cv_audioVolume.Get()); });
+        const auto volume = [this] { m_audio.SetMasterGain(m_commandLine.hidden ? 0.0f : cv_audioVolume.Get()); };
+        volume();
+        cv_audioVolume.OnChange([volume](CVarBase&) { volume(); });
     }
 
     if (!m_imgui.Init(m_window, m_renderer, m_shaders))

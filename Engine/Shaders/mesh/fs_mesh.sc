@@ -172,6 +172,10 @@ uniform vec4 u_fullbright;
 
 float skyReaching(vec3 P, vec3 N, float slack)
 {
+	// A wall or the underside of a slope, judged from a little out in front of it: not by its own skin
+	float under = 1.0 - smoothstep(-0.2, 0.4, N.y);
+	P += N * (0.35 * under);
+	slack *= 1.0 - 0.7 * under;
 	float here = lightReachesWide(s_skyShadow, u_skyShadowMtx, u_skyShadowAxis, u_skyShadowParams,
 	                              P, N, slack);
 
@@ -245,8 +249,20 @@ float caustics(vec2 xz, float t, float pixel)
 	return net * fade + 0.12 * (1.0 - fade);
 }
 
+// Where to look from, stood off the surface by what the map's grain can hide of it
+vec3 standOff(vec3 P, vec3 N, float NoL, float texelWorld)
+{
+	return P + N * min(texelWorld * 3.5 * sqrt(max(1.0 - NoL * NoL, 0.0)), 0.35);
+}
+
 float sunReaching(vec3 P, vec3 N, float NoL)
 {
+	// Light running along a surface gives it nothing
+	float grazing = smoothstep(0.0, 0.07, NoL);
+	if (grazing <= 0.0)
+	{
+		return 0.0;
+	}
 	// Three maps of the same sun
 	vec4 nearProjected = mul(u_sunNearShadowMtx, vec4(P, 1.0));
 	vec2 nearUv = nearProjected.xy / nearProjected.w;
@@ -256,11 +272,11 @@ float sunReaching(vec3 P, vec3 N, float NoL)
 	float near = 1.0;
 	if (nearWeight > 0.0)
 	{
-		near = lightReachesSharp(s_sunNearShadow, u_sunNearShadowMtx, u_sunNearShadowAxis, u_sunNearShadowParams, P,
+		near = lightReachesSharp(s_sunNearShadow, u_sunNearShadowMtx, u_sunNearShadowAxis, u_sunNearShadowParams, standOff(P, N, NoL, u_shadowTexelWorld.w),
 		                         N, shadowSlack(u_sunNearShadowParams.y, NoL, 6.0, u_shadowTexelWorld.w, 2.0));
 		if (nearWeight >= 1.0)
 		{
-			return near;
+			return near * grazing;
 		}
 	}
 	// The main map, as far as it reaches, and past it the site's
@@ -271,22 +287,23 @@ float sunReaching(vec3 P, vec3 N, float NoL)
 	float far = 1.0;
 	if (mainWeight > 0.0)
 	{
-		far = lightReachesSharp(s_sunShadow, u_sunShadowMtx, u_sunShadowAxis, u_sunShadowParams, P, N,
+		far = lightReachesSharp(s_sunShadow, u_sunShadowMtx, u_sunShadowAxis, u_sunShadowParams, standOff(P, N, NoL, u_shadowTexelWorld.x), N,
 		                        shadowSlack(u_sunShadowParams.y, NoL, 6.0, u_shadowTexelWorld.x, 2.0));
 	}
 	if (mainWeight < 1.0)
 	{
-		float site = lightReachesSharp(s_sunFarShadow, u_sunFarShadowMtx, u_sunFarShadowAxis, u_sunFarShadowParams, P, N,
+		float site = lightReachesSharp(s_sunFarShadow, u_sunFarShadowMtx, u_sunFarShadowAxis, u_sunFarShadowParams, standOff(P, N, NoL, u_sunFarShadowTexel.x), N,
 		                               shadowSlack(u_sunFarShadowParams.y, NoL, 6.0, u_sunFarShadowTexel.x, 2.0));
 		far = mix(site, far, mainWeight);
 	}
-	return mix(far, near, nearWeight);
+	return mix(far, near, nearWeight) * grazing;
 }
 
 // How much of a lamp reaches a surface, from the lamp's own shadow
 float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N)
 {
-	vec3 v = P + N * 0.04 - lamp;
+	vec3 v = P - lamp;
+	v += N * (0.01 + 0.012 * max(max(abs(v.x), abs(v.y)), abs(v.z)));
 	vec3 a = abs(v);
 	float face;
 	vec3 f;
@@ -322,7 +339,7 @@ float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N)
 	float texel = u_lampShadowParams.w;
 	bool bottomUp = u_lampShadowParams.z > 0.5;
 
-	float bias = 0.03 + major * 0.03;
+	float bias = 0.012 + major * 0.01;
 	// Sixteen readings, the four-by-four texels round the point
 	float size = 1.0 / texel;
 	vec2 local = vec2(ndc.x * 0.5 + 0.5, bottomUp ? ndc.y * 0.5 + 0.5 : 0.5 - ndc.y * 0.5);
@@ -760,12 +777,36 @@ void main()
 	}
 	if (u_surfaceParams.x > 0.0 && onThing)
 	{
-		N = normalize(mul(u_model[0], vec4(N, 0.0)).xyz);
+		if (u_surfaceParams.w > 1.5)
+		{
+			// Back from the body at rest to the body as it is
+			vec3 restN = normalize(v_localNormal);
+			restN = vec3(restN.x, restN.z, -restN.y);
+			vec3 bumped = vec3(N.x, N.z, -N.y);
+			vec3 nowN = normalize(v_normal);
+			vec3 axis = cross(restN, nowN);
+			float turn = max(dot(restN, nowN), -0.99);
+			vec3 turned = bumped * turn + cross(axis, bumped) + axis * (dot(axis, bumped) / (1.0 + turn));
+			N = normalize(mix(nowN, turned, v_organic.y));
+			surfaceAlbedo = mix(vec3_splat(1.0) / max(u_baseColor.rgb, vec3_splat(0.05)), surfaceAlbedo, v_organic.y);
+			surfaceRough = mix(0.75, surfaceRough, v_organic.y);
+		}
+		else
+		{
+			N = normalize(mul(u_model[0], vec4(N, 0.0)).xyz);
+		}
 	}
 	// Or a model's own baked normal map, by its texture coordinates (Material::normalByUV)
+	vec2 packedShine = vec2(-1.0, 0.0);
 	if (u_surfaceParams.x <= 0.0 && u_blendShape.z > 0.5)
 	{
-		vec3 mapN = texture2D(s_normalMap, v_texcoord0).xyz * 2.0 - 1.0;
+		vec4 mapped = texture2D(s_normalMap, v_texcoord0);
+		vec3 mapN = mapped.xyz * 2.0 - 1.0;
+		if (u_blendShape.z > 1.5)
+		{
+			mapN.z = sqrt(max(1.0 - dot(mapN.xy, mapN.xy), 0.04));
+			packedShine = mapped.zw;
+		}
 		mapN.y = -mapN.y;
 		vec3 dp1 = dFdx(v_worldPos);
 		vec3 dp2 = dFdy(v_worldPos);
@@ -840,6 +881,11 @@ void main()
 	float metallic = clamp(u_materialParams.x, 0.0, 1.0);
 	// Clamp roughness away from zero
 	float roughness = clamp(u_materialParams.y * (u_materialParams.w > 1.5 ? 1.0 : v_color0.a) * surfaceRough, 0.045, 1.0);
+	if (packedShine.x >= 0.0)
+	{
+		metallic = clamp(packedShine.x, 0.0, 1.0);
+		roughness = clamp(packedShine.y, 0.045, 1.0);
+	}
 	// Paint worn through
 	metallic = mix(metallic, 0.7, bare);
 	roughness = mix(roughness, clamp(roughness * 0.75, 0.2, 0.6), bare);
@@ -976,8 +1022,11 @@ void main()
 	vec3 specular = D * Vis * F;
 	vec3 diffuse = diffuseColor / PI;
 	vec3 radiance = u_lightColor.rgb * u_lightColor.w;
-	// Whatever the roof, the wall or the crate in the way is keeping off this surface
-	float sunReaches = (NoL > 0.0 && u_lightColor.w > 0.0) || u_grade.w > 0.5 ? sunReaching(v_worldPos, N, NoL) : 0.0;
+	// Whatever the roof, the wall or the crate in the way is keeping off this surface, by its own face and not the bumps on it
+	vec3 faceN = cutout ? N : normalize(v_normal);
+	faceN = dot(faceN, N) < 0.0 ? -faceN : faceN;
+	float faceNoL = dot(faceN, L);
+	float sunReaches = (NoL > 0.0 && u_lightColor.w > 0.0) || u_grade.w > 0.5 ? sunReaching(v_worldPos, faceN, faceNoL) : 0.0;
 	// The cloud deck overhead, its shadows going over the land with it
 	if (sunReaches > 0.001 && NoL > 0.0)
 	{
@@ -997,10 +1046,10 @@ void main()
 			float radius = min(under * 0.12, 3.0);
 			vec3 lifted = v_worldPos + N * min(radius * 0.15, 0.3);
 			float spread = sunReaches;
-			spread += sunReaching(lifted + side * radius, N, NoL);
-			spread += sunReaching(lifted - side * radius, N, NoL);
-			spread += sunReaching(lifted + other * radius, N, NoL);
-			spread += sunReaching(lifted - other * radius, N, NoL);
+			spread += sunReaching(lifted + side * radius, faceN, faceNoL);
+			spread += sunReaching(lifted - side * radius, faceN, faceNoL);
+			spread += sunReaching(lifted + other * radius, faceN, faceNoL);
+			spread += sunReaching(lifted - other * radius, faceN, faceNoL);
 			spread *= 0.2;
 			spread = mix(spread, max(spread, 0.65), smoothstep(2.0, 12.0, under));
 			sunReaches = mix(sunReaches, spread, open * smoothstep(0.5, 2.0, under));
@@ -1111,6 +1160,8 @@ void main()
 	float indoorAir = (1.0 - u_fogParams.z) * (1.0 - smoothstep(0.0, 0.35, skyReaches)) * (1.0 - u_mist.z);
 	vec3 fogTint = mix(u_fogColor.rgb, u_fogColor.rgb * 0.06, indoorAir);
 	color = mix(color, fogTint, fogAmount * fogWhere);
+	// Glass gone into the haze shows only the haze already behind it
+	glassAlpha *= u_materialParams.w < -0.5 ? 1.0 - fogAmount * fogWhere : 1.0;
 	// Seen from a dry room on the sea's floor
 	float seaBeyond = 0.0;
 	if (u_groundParams.z > 2.5 && u_shelter.w > -1.0e8 && u_cameraPosition.y < u_shelter.w && u_mist.z < 0.5 && skyReaches > 0.25)
@@ -1118,6 +1169,7 @@ void main()
 		float soak = max(u_groundParams.w * 0.3, 1.5);
 		float murk = 1.0 - exp(-max(distanceToCamera - 0.8, 0.0) / soak);
 		color = mix(color, u_fogColor.rgb, murk);
+		glassAlpha *= u_materialParams.w < -0.5 ? 1.0 - murk : 1.0;
 		seaBeyond = 1.0;
 	}
 	// High over a site, its land coming round to the colour of the world past it on its way out to its rim

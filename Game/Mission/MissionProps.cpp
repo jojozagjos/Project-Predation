@@ -2493,14 +2493,12 @@ void MissionProps::BuildOutcrops(Scene& scene, MeshLibrary& meshes, PhysicsWorld
     m_drill.latch = model("drill_latch", {0.0f, kTop - 0.16f, -0.055f}, true);
     m_drill.feedLever = model("drill_feed",
                              {0.13f, kTop, 0.0f}, true);
-    for (int t = 0; t < MissionSpec::kSampleSites; ++t)
-    {
-        m_drill.tubes[static_cast<size_t>(t)] = model("drill_core", {-0.21f, 0.87f, -0.09f + 0.09f * static_cast<float>(t)}, false, level, Material::Diffuse({0.75f, 0.8f, 0.85f}, 0.3f));
-    }
+    m_drill.core = model("item_rock_core", {-0.21f, 0.91f, 0.0f}, false);
     Control(scene, interactions, m_drill.carriage, InteractionKind::Device, static_cast<int>(Device::Drill), {0.0f, 0.0f, -0.1f}, 2.4f);
     Control(scene, interactions, m_drill.switchBase, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillMotor, glm::vec3(0.0f), 1.9f, true);
     Control(scene, interactions, m_drill.feedLever, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillFeed, {0.0f, 0.0f, -0.38f}, 1.9f, true);
     Control(scene, interactions, m_drill.latch, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillCore, glm::vec3(0.0f), 1.9f, true);
+    Control(scene, interactions, m_drill.core, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillCore, glm::vec3(0.0f), 2.4f);
     Control(scene, interactions, m_drill.handle, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kDrillPack, {0.0f, 0.09f, 0.0f}, 2.4f);
 
     // The cold case, on the cabin's deck aft of the crate
@@ -2534,7 +2532,7 @@ void MissionProps::ShowOutcrops(Scene& scene, InteractionSystem& interactions, c
         SetVisible(scene, out.hole, cored && rigAt != static_cast<int>(m));
         SetVisible(scene, out.flag, !cored);
         SetVisible(scene, out.pin, !cored);
-        Offer(interactions, out.rock, find && !cored && state.drillAt == 0, "Set up drill", "");
+        Offer(interactions, out.rock, find && !cored && state.drillAt == 0 && m_carriesDrill, "Set up drill", "");
     }
     // The cold case's lamps
     for (size_t l = 0; l < m_coldCase.lamps.size(); ++l)
@@ -2543,7 +2541,7 @@ void MissionProps::ShowOutcrops(Scene& scene, InteractionSystem& interactions, c
     }
     if (m_coldCase.body.IsValid())
     {
-        Offer(interactions, m_coldCase.body, find && MissionRules::LooseCores(state) != 0u, "Put cores in", "cold case");
+        Offer(interactions, m_coldCase.body, find && m_carriesCore, "Put core in", "cold case");
     }
     if (!m_drill.built)
     {
@@ -2569,17 +2567,10 @@ void MissionProps::ShowOutcrops(Scene& scene, InteractionSystem& interactions, c
     const float shake = state.motor ? 0.0025f * std::sin(time * 83.0f) : 0.0f;
     const glm::vec3 at = shown ? m_outcropAt[static_cast<size_t>(rigAt)] : glm::vec3(0.0f);
     const glm::quat turn = shown ? m_outcropTurn[static_cast<size_t>(rigAt)] : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    const uint8_t loose = MissionRules::LooseCores(state);
+    const bool coreUp = shown && find && MissionRules::CoreUp(state);
     for (const DrillPart& piece : m_drill.parts)
     {
-        bool visible = shown;
-        for (size_t t = 0; t < m_drill.tubes.size(); ++t)
-        {
-            if (piece.entity == m_drill.tubes[t])
-            {
-                visible = shown && ((loose >> t) & 1u) != 0u;
-            }
-        }
+        const bool visible = shown && (piece.entity != m_drill.core || coreUp);
         SetVisible(scene, piece.entity, visible);
         if (!shown)
         {
@@ -2623,11 +2614,13 @@ void MissionProps::ShowOutcrops(Scene& scene, InteractionSystem& interactions, c
     }
     SetGlow(scene, m_drill.lamp, glow);
     const bool working = find && shown;
-    Offer(interactions, m_drill.carriage, working, "Use", "core drill");
-    Offer(interactions, m_drill.handle, working && !state.motor, "Pack up drill", "");
+    const bool taken = working && ((state.cored >> rigAt) & 1u) != 0u;
+    Offer(interactions, m_drill.carriage, working && !coreUp && !taken, "Use", "core drill");
+    Offer(interactions, m_drill.core, coreUp, "Take", "rock core");
+    Offer(interactions, m_drill.handle, working && !state.motor && !coreUp, "Pack up drill", "");
     interactions.SetEnabled(m_drill.switchBase, working && !state.bound);
     interactions.SetEnabled(m_drill.feedLever, working && state.motor && state.depth < MissionSpec::kCoreDepth);
-    interactions.SetEnabled(m_drill.latch, working && !state.motor && state.depth >= MissionSpec::kCoreDepth);
+    interactions.SetEnabled(m_drill.latch, coreUp);
 }
 
 } // namespace pred

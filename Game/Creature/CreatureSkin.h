@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Core/Math.h"
+#include "Engine/Render/Material.h"
 #include "Engine/Render/Mesh.h"
 #include "Game/Creature/CreatureAnatomy.h"
 
@@ -59,6 +60,8 @@ struct CreatureSkin
     // Which way each looks out (at rest), and how big its eye is across
     std::vector<glm::vec3> glintFacing;
     std::vector<float> glintSizes;
+    // The line its lids shut along
+    std::vector<glm::vec3> glintAcross;
     float glintRadius = 0.004f;
     // How far open the jaw was sculpted, in radians
     float restGape = 0.07f;
@@ -109,5 +112,7 @@ void SkinVertices(const CreatureSkin& skin, const std::vector<glm::mat4>& skinni
 float SkinMarkingAt(const CreatureAnatomy& anatomy, const glm::vec3& p, const glm::vec3& n, float unit);
 // A colour and how wet it is, as a vertex carries them
 uint32_t SkinColour(const glm::vec3& colour, float wet);
+// What its skin is made of, laid on it: `metres` across one repeat of it
+Material SkinMaterial(const CreatureAnatomy& anatomy, float metres);
 
 } // namespace pred

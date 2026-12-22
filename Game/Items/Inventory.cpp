@@ -63,7 +63,7 @@ bool Inventory::CanAdd(const ItemDatabase& database, ItemId item, int count) con
     return false;
 }
 
-int Inventory::Add(const ItemDatabase& database, ItemId item, int count, int rounds, int reserve)
+int Inventory::Add(const ItemDatabase& database, ItemId item, int count, int rounds, int reserve, int side)
 {
     const ItemDefinition* definition = database.Get(item);
     if (definition == nullptr || count <= 0 || (definition->twoHanded && TwoHandedSlot(database) != kNoSlot))
@@ -106,6 +106,7 @@ int Inventory::Add(const ItemDatabase& database, ItemId item, int count, int rou
             // The state travels with the item onto the slot it opens for itself
             slot.rounds = rounds;
             slot.reserve = reserve;
+            slot.side = side;
             remaining -= moved;
         }
     }
@@ -172,13 +173,14 @@ void Inventory::Clear()
     }
 }
 
-void Inventory::SetSlotAmmo(int index, int rounds, int reserve)
+void Inventory::SetSlotAmmo(int index, int rounds, int reserve, int side)
 {
     if (index >= 0 && index < SlotCount())
     {
         Slot& slot = m_slots[static_cast<size_t>(index)];
         slot.rounds = rounds;
         slot.reserve = reserve;
+        slot.side = side;
     }
 }
 

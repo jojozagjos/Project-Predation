@@ -350,6 +350,26 @@ MeshHandle MeshLibrary::CreateDynamic(const MeshData& data, std::string name)
     return MeshHandle{index};
 }
 
+MeshHandle MeshLibrary::CreateSkinned(const MeshData& data, std::string name)
+{
+    const MeshHandle handle = CreateDynamic(data, std::move(name));
+    if (!handle.IsValid() || m_headless)
+    {
+        return handle;
+    }
+    bgfx::VertexLayout layout;
+    layout.begin().add(bgfx::Attrib::TexCoord1, 3, bgfx::AttribType::Float).add(bgfx::Attrib::TexCoord2, 3, bgfx::AttribType::Float).end();
+    std::vector<glm::vec3> rest;
+    rest.reserve(data.vertices.size() * 2);
+    for (const MeshVertex& vertex : data.vertices)
+    {
+        rest.push_back(vertex.position);
+        rest.push_back(vertex.normal);
+    }
+    m_meshes[handle.index].restBuffer = bgfx::createVertexBuffer(bgfx::copy(rest.data(), static_cast<uint32_t>(rest.size() * sizeof(glm::vec3))), layout);
+    return handle;
+}
+
 bool MeshLibrary::UpdateDynamic(MeshHandle handle, const std::vector<MeshVertex>& vertices, const AABB& bounds)
 {
     if (!handle.IsValid() || handle.index >= m_meshes.size())
@@ -415,6 +435,10 @@ void MeshLibrary::Free(uint16_t index)
     {
         bgfx::destroy(mesh.indexBuffer);
     }
+    if (bgfx::isValid(mesh.restBuffer))
+    {
+        bgfx::destroy(mesh.restBuffer);
+    }
     if (const auto found = m_byName.find(mesh.name); found != m_byName.end() && found->second == index)
     {
         m_byName.erase(found);
@@ -450,6 +474,11 @@ void MeshLibrary::Shutdown()
         {
             bgfx::destroy(mesh.indexBuffer);
             mesh.indexBuffer = BGFX_INVALID_HANDLE;
+        }
+        if (bgfx::isValid(mesh.restBuffer))
+        {
+            bgfx::destroy(mesh.restBuffer);
+            mesh.restBuffer = BGFX_INVALID_HANDLE;
         }
     }
     m_meshes.clear();

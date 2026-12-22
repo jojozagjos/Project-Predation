@@ -372,6 +372,49 @@ TEST_CASE("A strider's strands move smoothly, reaching, striking and hanging: no
     }
 }
 
+TEST_CASE("Some striders carry a light, and somebody still in the dark is found far sooner in it", "[giant][searchlight]")
+{
+    int with = 0;
+    for (uint32_t seed = 1; seed <= 24; ++seed)
+    {
+        GiantLab lab(false);
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
+        with += giant.HasSearchlight() ? 1 : 0;
+    }
+    CHECK(with > 4);
+    CHECK(with < 20);
+
+    // Standing still in the dark, a long way ahead of it
+    const auto foundAfter = [](bool light, bool& lit)
+    {
+        GiantLab lab(false);
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, 11u, {0.0f, 0.0f, 0.0f}, 0.0f);
+        giant.SetSearches(light);
+        GiantSensed person;
+        person.id = 0;
+        person.feet = {0.0f, 0.0f, -110.0f};
+        person.light = 0.02f;
+        float time = 0.0f;
+        const float dt = 1.0f / 30.0f;
+        while (time < 60.0f && giant.Target() < 0)
+        {
+            giant.Think(lab.world, {person}, time, dt);
+            giant.Animate(lab.world, time, dt);
+            lit = lit || giant.InBeam(person.feet + glm::vec3(0.0f, 1.0f, 0.0f));
+            time += dt;
+        }
+        return time;
+    };
+    bool litWith = false;
+    bool litWithout = false;
+    const float with11 = foundAfter(true, litWith);
+    const float without11 = foundAfter(false, litWithout);
+    INFO("found after " << with11 << " s with it, " << without11 << " s without");
+    CHECK(litWith);
+    CHECK_FALSE(litWithout);
+    CHECK(with11 < without11);
+}
+
 TEST_CASE("A strider waiting where somebody went in never stamps at the building, and never reaches in through a shut door", "[giant]")
 {
     GiantLab lab(false);

@@ -17,7 +17,7 @@
     },
     {
       "key": "res_helium3", "name": "Helium-3 Regolith", "use": "The drive", "value": 60, "color": [0.85, 0.74, 0.46],
-      "biomes": {"barren": 4, "rocky": 1, "frozen": 3, "stormworld": 1, "crystalline": 1}
+      "biomes": {"barren": 5}
     },
     {
       "key": "res_biomass", "name": "Biomass Sample", "use": "Suit linings and the Medbay", "value": 34, "color": [0.35, 0.6, 0.18],

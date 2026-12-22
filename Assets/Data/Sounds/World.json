@@ -125,6 +125,22 @@
       }
     ]
   },
+  "glass_break": {
+    "seconds": 1.9,
+    "variants": 4,
+    "vary": 0.09,
+    "room": 0.35,
+    "room_size": 0.55,
+    "seed": 5821,
+    "layers": [
+      { "source": "noise", "filter": "highpass", "cutoff": 2600, "decay": 0.05, "length": 0.25, "gain": 1 },
+      { "source": "noise", "filter": "bandpass", "cutoff": 5200, "cutoff_end": 3600, "q": 1.2, "start": 0.01, "decay": 0.2, "length": 0.8, "gain": 0.6 },
+      { "source": "sine", "hz": 170, "hz_end": 90, "decay": 0.05, "length": 0.18, "gain": 0.5 },
+      { "source": "fm", "hz": 2900, "fm_ratio": 1.71, "fm_index": 2.2, "fm_index_end": 0.2, "decay": 0.11, "length": 0.35, "gain": 0.3, "repeats": 5, "interval": 0.05, "interval_jitter": 0.7, "repeat_gain": 0.85, "repeat_pitch": 1.09 },
+      { "source": "fm", "hz": 4300, "fm_ratio": 2.37, "fm_index": 1.4, "fm_index_end": 0.1, "start": 0.28, "decay": 0.07, "length": 0.22, "gain": 0.22, "repeats": 13, "interval": 0.085, "interval_jitter": 0.8, "repeat_gain": 0.87, "repeat_pitch": 1.03 },
+      { "source": "click", "filter": "bandpass", "cutoff": 6200, "q": 6, "start": 0.35, "decay": 0.02, "length": 0.05, "gain": 0.35, "repeats": 11, "interval": 0.1, "interval_jitter": 0.8, "repeat_gain": 0.86 }
+    ]
+  },
   "door_bash": {
     "seconds": 1.4,
     "variants": 4,

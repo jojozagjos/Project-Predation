@@ -49,6 +49,8 @@ struct Mesh
     // Instead of the one above, for a mesh whose vertices are rewritten every frame
     bgfx::DynamicVertexBufferHandle dynamicVertexBuffer = BGFX_INVALID_HANDLE;
     bgfx::IndexBufferHandle indexBuffer = BGFX_INVALID_HANDLE;
+    // Where each vertex is at rest, for a skin laid on it (CreateSkinned)
+    bgfx::VertexBufferHandle restBuffer = BGFX_INVALID_HANDLE;
     uint32_t indexCount = 0;
     uint32_t vertexCount = 0;
     AABB bounds;
@@ -92,6 +94,8 @@ public:
     MeshHandle Replace(MeshHandle handle, const MeshData& data);
     // A mesh whose vertices change every frame
     MeshHandle CreateDynamic(const MeshData& data, std::string name);
+    // The same, keeping the shape it is given as its rest
+    MeshHandle CreateSkinned(const MeshData& data, std::string name);
     bool UpdateDynamic(MeshHandle handle, const std::vector<MeshVertex>& vertices, const AABB& bounds);
     // Gives a mesh back
     void Release(MeshHandle handle);

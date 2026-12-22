@@ -83,6 +83,8 @@ field.
 |---|---|
 | `door`, `door_locked` | A door swings; a locked one is tried |
 | `door_bash`, `door_slam` | A creature throwing itself at a locked door, and the door giving way |
+| `glass_break` | A window broken by a round or by something coming through it |
+| `glass_hit` | A round on reinforced glass, which holds |
 | `locker` | Somebody gets into or out of a locker |
 | `pickup`, `drop` | An item taken, or put down |
 | `crate_open`, `ammo_take`, `crate_close` | An ammunition crate opened and drawn from, and its lid falling shut |

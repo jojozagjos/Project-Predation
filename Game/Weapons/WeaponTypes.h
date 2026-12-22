@@ -42,6 +42,7 @@ struct WeaponDefinition
     float roundsPerMinute = 320.0f;
     int magazineSize = 12;
     int reserveOnPickup = 36;
+    int sideRounds = 0; // of those, how many it holds on its own side
     float reloadSeconds = 1.9f;
     // Reloading a magazine that ran dry
     float reloadEmptySeconds = 0.0f;
@@ -114,6 +115,7 @@ struct WeaponState
     WeaponId weapon = kInvalidWeapon;
     int rounds = 0;  // in the magazine
     int reserve = 0; // spare rounds carried
+    int side = 0;    // of those, how many are on the gun's side
 
     float fireCooldown = 0.0f;
     float reloadRemaining = 0.0f; // > 0 while reloading

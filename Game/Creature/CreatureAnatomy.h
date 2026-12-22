@@ -206,8 +206,6 @@ struct CreatureAnatomy
     int horns = 0;
     float hornLength = 0.0f;
     float crest = 0.0f;
-    int tendrils = 0;
-    float tendrilLength = 0.0f;
     // More of its outline, each its own (CreatureSkin)
     TailEnd tailEnd = TailEnd::Plain;
     int tusks = 0;
@@ -305,6 +303,9 @@ struct CreatureCapabilities
 
     // The box rounds hit, in the creature's own frame (forward -Z), from the ground to its back
     glm::vec3 bodyHalfExtents{0.3f, 0.5f, 0.85f};
+    // Its limbs drawn in to go through an opening
+    glm::vec2 tucked{0.6f, 0.8f};
+    bool FitsThrough(float wide, float tall) const;
     glm::vec3 bodyCentre{0.0f, 0.62f, -0.1f};
     // Where it sees from, at rest
     glm::vec3 eye{0.0f, 1.0f, -1.08f};

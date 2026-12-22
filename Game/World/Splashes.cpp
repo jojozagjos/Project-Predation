@@ -84,15 +84,20 @@ void Splashes::Sprites(std::vector<Sprite>& out, const glm::vec3& light, const g
         if (drop.foam)
         {
             // Spreading as it fades
-            sprite.size = drop.size * (1.0f + 1.2f * t);
-            sprite.alpha = 0.55f * (1.0f - t) * (1.0f - t);
+            sprite.look = Sprite::Look::Puff;
+            sprite.frame = 0.1f + 0.6f * t;
+            sprite.turn = drop.at.x * 9.0f + drop.at.z * 5.0f;
+            sprite.size = drop.size * (1.8f + 2.2f * t);
+            sprite.alpha = 0.6f * (1.0f - t) * (1.0f - t);
         }
         else
         {
             // Streaked along its flight, as quick things are seen
             const float speed = glm::length(drop.velocity);
+            sprite.look = Sprite::Look::Drop;
+            sprite.clear = 1.0f;
             sprite.size = drop.size;
-            sprite.alpha = 0.8f * (1.0f - t * t);
+            sprite.alpha = 1.0f - t * t;
             if (speed > 0.5f)
             {
                 sprite.length = std::min(speed * 0.03f, 0.25f);

@@ -1,6 +1,7 @@
 #include "Game/World/SiteMap.h"
 #include "Game/World/Spoor.h"
 
+#include "Game/Mission/Mission.h"
 #include "Game/World/FacilityOutside.h"
 #include "Game/World/Lettering.h"
 #include "Game/World/PropKit.h"
@@ -1740,6 +1741,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         // Its ways out through airlocks, where there is no air outside to breathe
         made.outside.airlocks = (m_look.airless || m_look.biome == "toxic" || m_terrain.Submerged()) && !made.ruin.Has() &&
                                 (made.condition != FacilityLayout::Condition::Burnt || m_terrain.Submerged());
+        made.outside.sealed = m_look.airless || m_look.biome == "toxic" || m_terrain.Submerged();
+        m_plan.buildings[b].outside.sealed = made.outside.sealed;
         made.outside.canopies = made.outside.canopies && !made.outside.airlocks;
         m_plan.buildings[b].outside.airlocks = made.outside.airlocks; // Kept with the plan
         m_plan.buildings[b].outside.canopies = made.outside.canopies;
@@ -2482,65 +2485,58 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         case Kind::Tank:
         {
-            // A storage tank as one is built
+            // A storage tank: its model (tank_ in structures.py) on a slab
+            builder.SetStructure(ground);
             const float r = block.size.x * 0.5f;
             const float high = block.size.y;
             const glm::vec3 foot = transform.position - glm::vec3(0.0f, high * 0.5f, 0.0f);
             const glm::quat turn = glm::angleAxis(block.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-            const auto part = [&](const glm::vec3& local, const MeshData& mesh, const Material& material, bool solid = false)
+            const auto placed = [&](const glm::vec3& local, float yaw = 0.0f)
             {
                 Transform where;
                 where.position = foot + turn * local;
-                where.rotation = turn;
-                builder.AddMesh(NameOf(block.kind), where, mesh, material, solid);
+                where.rotation = turn * glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+                return where;
             };
-            part({0.0f, 0.05f, 0.0f}, Primitives::Cylinder(r + 0.3f, 0.3f, 24), padMaterial, true);
-            const float shell = high - 0.2f - r * 0.24f;
-            part({0.0f, 0.2f + shell * 0.5f, 0.0f}, Primitives::Cylinder(r, shell, 28), tankMaterial, true);
-            for (float y = 0.2f + 1.5f; y < 0.2f + shell - 0.3f; y += 1.5f)
+            const bool big = high > 4.0f;
+            const std::string model = high > 6.0f ? "tank_c" : big ? "tank_b" : "tank_a";
+            builder.AddMesh(NameOf(block.kind), placed({0.0f, -0.15f, 0.0f}), Primitives::Cylinder(r + 0.45f, 0.7f, 32), padMaterial, true);
+            for (const PropKit::Part& part : PropKit::Find(model))
             {
-                part({0.0f, y, 0.0f}, Primitives::Cylinder(r + 0.012f, 0.035f, 28), tankMaterial);
+                builder.AddMesh(NameOf(block.kind), placed({}), part.mesh, FacilityMap::PartMaterial(part.kind), false);
             }
-            const float roofFoot = 0.2f + shell;
-            part({0.0f, roofFoot + 0.06f, 0.0f}, Primitives::Cylinder(r + 0.04f, 0.12f, 28), tankMaterial);
-            part({0.0f, roofFoot + r * 0.12f, 0.0f}, Primitives::Frustum(r, r * 0.12f, r * 0.24f, 28), tankMaterial, true);
-            part({0.0f, roofFoot + r * 0.24f + 0.2f, 0.0f}, Primitives::Cylinder(0.12f, 0.4f, 12), tankMaterial);
-            part({0.0f, roofFoot + r * 0.24f + 0.43f, 0.0f}, Primitives::Frustum(0.22f, 0.02f, 0.12f, 12), tankMaterial);
-            // The ladder
-            const float out = r + 0.22f;
-            const float ladderTop = roofFoot + 0.9f;
-            for (const float s : {-0.22f, 0.22f})
+            const float shell = high - 0.2f - r * 0.24f;
+            const float eave = 0.2f + shell;
+            builder.AddSolid(placed({0.0f, 0.2f + shell * 0.5f, 0.0f}), Primitives::Cylinder(r, shell, 28));
+            builder.AddSolid(placed({0.0f, eave + r * 0.12f, 0.0f}), Primitives::Frustum(r, r * 0.12f, r * 0.24f, 28));
+            // The outlet's valve, and the pipe that fills it
+            builder.AddSolid(placed(glm::angleAxis(glm::radians(34.0f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, 0.6f, r + 0.52f), glm::radians(34.0f)),
+                             {0.3f, 0.85f, 1.04f});
+            builder.AddSolid(placed(glm::angleAxis(glm::radians(118.0f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, eave * 0.5f, r + 0.13f), glm::radians(118.0f)),
+                             {0.14f, eave, 0.24f});
+            if (big)
             {
-                part({s, ladderTop * 0.5f, out}, Primitives::Box({0.05f, ladderTop, 0.05f}), supportMaterial);
-                // Stood off the shell on brackets
-                for (float y = 1.0f; y < ladderTop - 0.5f; y += 2.0f)
+                // The guard rail, open where the ladder comes up
+                const float gap = std::asin(std::min(0.9f, 0.42f / r));
+                constexpr int kSides = 14;
+                const float step = (glm::two_pi<float>() - 2.0f * gap) / static_cast<float>(kSides);
+                for (int k = 0; k < kSides; ++k)
                 {
-                    part({s, y, (r + out) * 0.5f}, Primitives::Box({0.04f, 0.04f, out - r + 0.04f}), supportMaterial);
+                    const float a = gap + (static_cast<float>(k) + 0.5f) * step;
+                    builder.AddSolid(placed(glm::vec3(std::sin(a) * (r - 0.03f), eave + 0.53f, std::cos(a) * (r - 0.03f)), a),
+                                     {2.0f * r * std::sin(step * 0.5f), 1.06f, 0.05f});
                 }
             }
-            for (float y = 0.2f + Ladder::kRungSpacing; y < ladderTop - 0.1f; y += Ladder::kRungSpacing)
-            {
-                part({0.0f, y, out}, Primitives::Box({0.44f, 0.03f, 0.03f}), supportMaterial);
-            }
             // Climbed
+            const float out = r + 0.22f;
             Ladder climb;
             climb.out = turn * glm::vec3(0.0f, 0.0f, 1.0f);
             climb.foot = foot + turn * glm::vec3(0.0f, 0.2f, out - Ladder::kRungOut);
-            climb.height = roofFoot + 0.3f - 0.2f;
+            climb.height = eave + 0.3f - 0.2f;
             climb.width = 0.44f;
             m_ladders.push_back(climb);
             PRED_LOG_INFO(Gameplay, "Site tank at {:.0f} {:.0f}, its ladder site_ladder {}", foot.x, foot.z, m_ladders.size() - 1);
-            // The outlet at its foot
-            const glm::quat sideways = glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
-            const float pipeOut = 0.9f;
-            Transform pipe;
-            pipe.rotation = turn * sideways;
-            pipe.position = foot + turn * glm::vec3(r * 0.55f, 0.55f, r * 0.83f + pipeOut * 0.5f);
-            builder.AddMesh(NameOf(block.kind), pipe, Primitives::Cylinder(0.11f, pipeOut, 12), pipeMaterial, false);
-            pipe.position = foot + turn * glm::vec3(r * 0.55f, 0.55f, r * 0.83f + pipeOut * 0.6f);
-            builder.AddMesh(NameOf(block.kind), pipe, Primitives::Cylinder(0.17f, 0.06f, 12), pipeMaterial, false);
-            part({r * 0.55f, 0.85f, r * 0.83f + pipeOut * 0.6f}, Primitives::Cylinder(0.025f, 0.45f, 8), supportMaterial);
-            part({r * 0.55f, 1.08f, r * 0.83f + pipeOut * 0.6f}, Primitives::Cylinder(0.16f, 0.03f, 12), supportMaterial);
+            builder.SetStructure(0);
             break;
         }
         case Kind::Mast:
@@ -2736,6 +2732,15 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         for (const Landmark::Placed& landmark : m_landmarks)
         {
             clearings.emplace_back(landmark.at.x, landmark.at.z, landmark.radius);
+        }
+        // Room to work where the job outside is
+        if (const MissionPlan::Kind job = MissionPlan::KindFor(seed, m_plan.submerged);
+            job == MissionPlan::Kind::Samples || job == MissionPlan::Kind::Survey || job == MissionPlan::Kind::Beacon)
+        {
+            for (const glm::vec3& at : MissionPlan::Generate(m_plan, seed).markers)
+            {
+                clearings.emplace_back(at.x, at.z, 3.5f);
+            }
         }
         for (const Signs::Formation& formation : Signs::Make(seed, m_signStrength, m_plan, m_terrain, m_fauna))
         {
@@ -4450,9 +4455,64 @@ bool SiteMap::UnderDeck(const glm::vec3& at, float margin) const
     return std::abs(glm::dot(off, m_deckAlong)) < kHalf + margin && std::abs(glm::dot(off, side)) < kHalf + margin;
 }
 
-bool SiteMap::IsGlass(BodyHandle body) const
+int SiteMap::WindowCount() const
 {
-    return std::any_of(m_buildings.begin(), m_buildings.end(), [&](const std::unique_ptr<FacilityMap>& building) { return building && building->IsGlass(body); });
+    int count = 0;
+    for (const std::unique_ptr<FacilityMap>& building : m_buildings)
+    {
+        count += building ? static_cast<int>(building->Windows().size()) : 0;
+    }
+    return count;
+}
+
+const FacilityMap::Glass* SiteMap::Window(int window) const
+{
+    for (const std::unique_ptr<FacilityMap>& building : m_buildings)
+    {
+        const int here = building ? static_cast<int>(building->Windows().size()) : 0;
+        if (window >= 0 && window < here)
+        {
+            return &building->Windows()[static_cast<size_t>(window)];
+        }
+        window -= here;
+    }
+    return nullptr;
+}
+
+int SiteMap::WindowOf(BodyHandle body) const
+{
+    if (!body.IsValid())
+    {
+        return -1;
+    }
+    int before = 0;
+    for (const std::unique_ptr<FacilityMap>& building : m_buildings)
+    {
+        if (!building)
+        {
+            continue;
+        }
+        if (const int found = building->WindowOf(body); found >= 0)
+        {
+            return before + found;
+        }
+        before += static_cast<int>(building->Windows().size());
+    }
+    return -1;
+}
+
+bool SiteMap::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push)
+{
+    for (const std::unique_ptr<FacilityMap>& building : m_buildings)
+    {
+        const int here = building ? static_cast<int>(building->Windows().size()) : 0;
+        if (window >= 0 && window < here)
+        {
+            return building->BreakWindow(scene, physics, window, push);
+        }
+        window -= here;
+    }
+    return false;
 }
 
 bool SiteMap::InShed(const glm::vec3& at, float margin) const

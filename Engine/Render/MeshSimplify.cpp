@@ -64,4 +64,58 @@ MeshData SimplifyMesh(const MeshData& mesh, size_t targetTriangles, float maxErr
     return out;
 }
 
+MeshData LargestPiece(const MeshData& mesh)
+{
+    const size_t count = mesh.vertices.size();
+    std::vector<uint32_t> parent(count);
+    for (size_t v = 0; v < count; ++v)
+    {
+        parent[v] = static_cast<uint32_t>(v);
+    }
+    const auto find = [&](uint32_t v)
+    {
+        while (parent[v] != v)
+        {
+            parent[v] = parent[parent[v]];
+            v = parent[v];
+        }
+        return v;
+    };
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+    {
+        parent[find(mesh.indices[i + 1])] = find(mesh.indices[i]);
+        parent[find(mesh.indices[i + 2])] = find(mesh.indices[i]);
+    }
+    std::vector<uint32_t> held(count, 0);
+    uint32_t largest = 0;
+    for (size_t v = 0; v < count; ++v)
+    {
+        const uint32_t root = find(static_cast<uint32_t>(v));
+        ++held[root];
+        largest = held[root] > held[largest] ? root : largest;
+    }
+    if (count == 0 || held[largest] == count)
+    {
+        return mesh;
+    }
+    MeshData out;
+    std::vector<uint32_t> moved(count, 0);
+    for (size_t v = 0; v < count; ++v)
+    {
+        if (find(static_cast<uint32_t>(v)) == largest)
+        {
+            moved[v] = static_cast<uint32_t>(out.vertices.size());
+            out.vertices.push_back(mesh.vertices[v]);
+        }
+    }
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+    {
+        if (find(mesh.indices[i]) == largest)
+        {
+            out.indices.insert(out.indices.end(), {moved[mesh.indices[i]], moved[mesh.indices[i + 1]], moved[mesh.indices[i + 2]]});
+        }
+    }
+    return out;
+}
+
 } // namespace pred

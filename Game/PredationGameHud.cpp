@@ -67,20 +67,7 @@ void PredationGame::DrawDebugOverlays()
         {
             continue;
         }
-        const glm::vec3 direction = travel / distance;
-        const float head = tracer.age * kTracerSpeed;
-
-        if (head < distance)
-        {
-            const float tail = std::max(head - kTracerLength, 0.0f);
-            // Dimmer the further it has gone
-            const float bright = 1.0f - 0.40f * (head / distance);
-            const auto level = [bright](float channel)
-            { return static_cast<uint8_t>(std::clamp(channel * bright, 0.0f, 255.0f)); };
-            draw.Line(tracer.from + direction * tail, tracer.from + direction * head,
-                      Color::RGBA(level(255.0f), level(226.0f), level(150.0f)));
-        }
-        else if (tracer.hit && tracer.surface && !tracer.marked)
+        if (tracer.age * kTracerSpeed >= distance && tracer.hit && tracer.surface && !tracer.marked)
         {
             // Arrived
             const_cast<Tracer&>(tracer).marked = true;
@@ -621,7 +608,20 @@ void PredationGame::DrawHud()
 
     DrawDroneHud();
     DrawMissionHud();
-    DrawShipHud();
+    // What there is to do now, top left, under the microphone meter; the inventory has the whole of it
+    if (!m_inventoryOpen)
+    {
+        if (const std::vector<ObjectiveNote> notes = ObjectiveNotes(false); !notes.empty())
+        {
+            ImGui::SetNextWindowPos({viewport->Pos.x + 16.0f, viewport->Pos.y + 44.0f}, ImGuiCond_Always);
+            if (ImGui::Begin("##ObjectiveNow", nullptr, kHudFlags))
+            {
+                ImGui::TextColored({0.62f, 0.66f, 0.7f, 1.0f}, "OBJECTIVE");
+                DrawObjectiveNotes(notes);
+            }
+            ImGui::End();
+        }
+    }
     DrawCampaignNotice();
     DrawSubtitle();
     DrawPlayerList();
@@ -818,7 +818,7 @@ void PredationGame::MoveInventorySlot(int from, int to)
 {
     if (m_ammoSlot != Inventory::kNoSlot && m_weapon.HasWeapon())
     {
-        m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve);
+        m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve, m_weapon.side);
     }
     if (!m_inventory.Move(m_items, from, to))
     {
@@ -882,52 +882,88 @@ PredationGame::ItemKindLook PredationGame::KindLookOf(ItemId id) const
     return {"MISSION KIT", IM_COL32(255, 176, 64, 255)};
 }
 
-void PredationGame::DrawMissionNotes(float right, float top, float high)
+std::vector<PredationGame::ObjectiveNote> PredationGame::ObjectiveNotes(bool all)
 {
-    // Every step known of the mission, in order
-    if (!AtSite() || !m_missionPlan.Valid() || m_objectives.steps.empty())
+    std::vector<ObjectiveNote> notes;
+    if (m_screen != Screen::Playing)
     {
-        return;
+        return notes;
     }
-    constexpr float kWide = 330.0f;
-    ImGui::SetNextWindowPos({right - kWide, top}, ImGuiCond_Always);
-    ImGui::SetNextWindowSize({kWide, high}, ImGuiCond_Always);
-    ImGui::SetNextWindowBgAlpha(0.94f);
-    if (ImGui::Begin("##MissionNotes", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings))
+    if (MissionNotesShown())
     {
-        ImGui::TextColored({1.0f, 0.69f, 0.25f, 1.0f}, "MISSION");
-        ImGui::Separator();
-        const std::vector<int> open = m_objectives.Open();
-        ImGui::PushTextWrapPos(0.0f);
-        for (size_t i = 0; i < m_objectives.steps.size(); ++i)
+        MissionNotes(notes, all);
+        return notes;
+    }
+    return ShipNotes();
+}
+
+void PredationGame::DrawObjectiveNotes(const std::vector<ObjectiveNote>& notes) const
+{
+    using Look = ObjectiveNote::Look;
+    const ImVec4 ink{0.86f, 0.88f, 0.9f, 1.0f};
+    const ImVec4 heading{0.62f, 0.66f, 0.7f, 1.0f};
+    const ImVec4 dim{0.5f, 0.53f, 0.57f, 1.0f};
+    const float box = std::floor(ImGui::GetFontSize() * 0.62f);
+    const float indent = box + 9.0f;
+    for (const ObjectiveNote& note : notes)
+    {
+        if (note.look == Look::Heading)
         {
-            const Objectives::Step& step = m_objectives.steps[i];
-            if (!step.known || step.def == nullptr)
-            {
-                continue;
-            }
-            const bool isOpen = std::find(open.begin(), open.end(), static_cast<int>(i)) != open.end();
-            if (step.done)
-            {
-                ImGui::TextColored({0.42f, 0.7f, 0.5f, 1.0f}, "+ %s", Objectives::TextOf(step).c_str());
-            }
-            else if (isOpen)
-            {
-                ImGui::TextColored({0.94f, 0.95f, 0.97f, 1.0f}, "> %s", Objectives::TextOf(step).c_str());
-                if (const std::string hint = Objectives::HintOf(step, m_missionPlan); !hint.empty())
-                {
-                    ImGui::Indent(14.0f);
-                    ImGui::TextDisabled("%s", hint.c_str());
-                    ImGui::Unindent(14.0f);
-                }
-            }
-            else
-            {
-                ImGui::TextDisabled("  %s", Objectives::TextOf(step).c_str());
-            }
             ImGui::Spacing();
+            ImGui::TextColored(heading, "%s", note.text.c_str());
+            continue;
         }
+        const bool step = note.look == Look::Done || note.look == Look::Now || note.look == Look::Later;
+        if (step)
+        {
+            // A box by each step: full once it is done
+            ImDrawList* list = ImGui::GetWindowDrawList();
+            ImVec2 at = ImGui::GetCursorScreenPos();
+            at = {std::floor(at.x), std::floor(at.y + (ImGui::GetFontSize() - box) * 0.5f)};
+            const ImVec2 end{at.x + box, at.y + box};
+            const ImU32 colour = note.look == Look::Later ? IM_COL32(110, 116, 126, 255) : note.look == Look::Done ? IM_COL32(120, 128, 138, 255) : IM_COL32(255, 176, 64, 255);
+            list->AddRect(at, end, colour, 0.0f, 0, 1.0f);
+            if (note.look == Look::Done)
+            {
+                list->AddRectFilled({at.x + 2.0f, at.y + 2.0f}, {end.x - 2.0f, end.y - 2.0f}, colour);
+            }
+        }
+        ImGui::Indent(indent);
+        ImGui::TextColored(note.look == Look::Now       ? ink
+                           : note.look == Look::Warning ? ImVec4{0.92f, 0.52f, 0.36f, 1.0f}
+                           : note.look == Look::Small   ? heading
+                                                        : dim,
+                           "%s", note.text.c_str());
+        ImGui::Unindent(indent);
+    }
+}
+
+void PredationGame::DrawObjectivePanel(const std::vector<ObjectiveNote>& notes, float left, float top, float wide, float high)
+{
+    // Beside the inventory, made the same way
+    ImGui::SetNextWindowPos({left, top}, ImGuiCond_Always);
+    ImGui::SetNextWindowSize({wide, high}, ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    const bool shown = ImGui::Begin("##Objective", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground);
+    ImGui::PopStyleVar(2);
+    if (shown)
+    {
+        ImDrawList* list = ImGui::GetWindowDrawList();
+        const ImVec2 end{left + wide, top + high};
+        list->AddRectFilledMultiColor({left, top}, end, IM_COL32(18, 22, 28, 244), IM_COL32(18, 22, 28, 244), IM_COL32(10, 12, 16, 250), IM_COL32(10, 12, 16, 250));
+        list->AddRect({left, top}, end, IM_COL32(70, 78, 90, 200), 0.0f, 0, 1.0f);
+        list->AddRectFilled({left + 1.0f, top + 1.0f}, {end.x - 1.0f, top + 54.0f}, IM_COL32(30, 22, 10, 200));
+        list->AddLine({left, top + 54.0f}, {end.x, top + 54.0f}, IM_COL32(255, 176, 64, 120), 1.0f);
+        list->AddText(ImGui::GetFont(), ImGui::GetFontSize() * 1.7f, {left + 18.0f, top + 14.0f}, IM_COL32(255, 176, 64, 255), "OBJECTIVE");
+        ImGui::SetCursorPos({18.0f, 68.0f});
+        ImGui::BeginChild("##Steps", {wide - 36.0f, high - 84.0f}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8.0f, 7.0f});
+        ImGui::PushTextWrapPos(0.0f);
+        DrawObjectiveNotes(notes);
         ImGui::PopTextWrapPos();
+        ImGui::PopStyleVar();
+        ImGui::EndChild();
     }
     ImGui::End();
 }
@@ -948,10 +984,17 @@ void PredationGame::DrawInventoryPanel()
     const float gridHigh = static_cast<float>(rows) * (kSlot + 28.0f) + static_cast<float>(rows - 1) * kGap;
     const float wide = kPad * 3.0f + gridWide + kDetailWide;
     const float high = std::max(gridHigh + 150.0f, 470.0f);
-    const ImVec2 at{viewport->Pos.x + (viewport->Size.x - wide) * 0.5f, viewport->Pos.y + (viewport->Size.y - high) * 0.5f};
-
-    // The mission's whole list of steps beside it, to its left
-    DrawMissionNotes(at.x - 12.0f, at.y, high);
+    // What there is to do beside it, to its left, the two of them in the middle of the screen
+    const std::vector<ObjectiveNote> notes = ObjectiveNotes(true);
+    constexpr float kBetween = 12.0f;
+    const float room = viewport->Size.x - wide - kBetween - 24.0f;
+    const float beside = notes.empty() || room < 200.0f ? 0.0f : std::min(330.0f, room);
+    const float all = wide + (beside > 0.0f ? beside + kBetween : 0.0f);
+    const ImVec2 at{viewport->Pos.x + (viewport->Size.x + all) * 0.5f - wide, viewport->Pos.y + (viewport->Size.y - high) * 0.5f};
+    if (beside > 0.0f)
+    {
+        DrawObjectivePanel(notes, at.x - kBetween - beside, at.y, beside, high);
+    }
     ImGui::SetNextWindowPos(at, ImGuiCond_Always);
     ImGui::SetNextWindowSize({wide, high}, ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});

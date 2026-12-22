@@ -49,7 +49,8 @@ constexpr Rgb kCrew{236, 220, 120};
 // As tall as the screen on the thing is, for its width (ScreenMesh)
 int ScreenHigh(const ItemDefinition& item)
 {
-    return static_cast<int>(std::lround(static_cast<float>(kScreenWide) * (item.size.z * 0.42f) / (item.size.x * 0.43f) / 4.0f)) * 4;
+    const glm::vec2 size = ScreenSize(item);
+    return static_cast<int>(std::lround(static_cast<float>(kScreenWide) * size.y / size.x / 4.0f)) * 4;
 }
 
 int FitScale(const ScreenCanvas& canvas, const std::string& text, int scale, int room)
@@ -130,7 +131,7 @@ void PredationGame::BuildDeviceFaces()
 {
     // What a device's screen shows lying on a bench or in the bag
     TextureLibrary& textures = m_app->GetTextures();
-    for (const char* key : {"site_map", "objective_tracker", "motion_tracker", "direction_finder"})
+    for (const char* key : {"site_map", "objective_tracker", "motion_tracker", "direction_finder", "wide_tracker", "radio"})
     {
         const ItemDefinition* item = m_items.Get(m_items.IdOf(key));
         if (item == nullptr || item->device.empty())
@@ -155,6 +156,19 @@ void PredationGame::BuildDeviceFaces()
                 canvas.Stroke({room.x, room.w}, {room.x, room.y}, 3.0f, face.ink);
             }
             Header(canvas, face, "SITE MAP");
+        }
+        else if (item->device == "radio")
+        {
+            canvas.Text(20, high / 2 - 35, "CH 1", face.dim, 10);
+        }
+        else if (item->device == "wide")
+        {
+            const float round = (static_cast<float>(high) - 44.0f) * 0.5f - 10.0f;
+            const glm::vec2 hub{round + 14.0f, 44.0f + round + 10.0f};
+            canvas.Ring(hub, round, 2.5f, face.ink);
+            canvas.Ring(hub, round * 0.55f, 1.2f, face.dim);
+            canvas.Disc(hub, 5.0f, face.ink);
+            Header(canvas, face, "OBJECTIVES");
         }
         else if (item->device == "finder")
         {
@@ -330,12 +344,11 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
                 at = m_missionPlan.markers[m] + glm::vec3(0.0f, 0.5f, 0.0f);
             }
         }
-        if (best >= 1.0e9f && MissionRules::LooseCores(m_mission) != 0u)
+        if (best >= 1.0e9f)
         {
             at = m_missionProps.ColdCaseAt();
-            return true;
         }
-        return best < 1.0e9f;
+        return true;
     }
     // A plant's chain
     if (m_missionPlan.chain && m_mission.stage == MissionState::Stage::Find && !MissionRules::PlantReady(m_mission, m_missionPlan) &&
@@ -754,7 +767,7 @@ void PredationGame::DrawMapScreen(ImageData& out, int high, const glm::vec3& her
     out = std::move(canvas.image);
 }
 
-void PredationGame::DrawTrackerScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash, bool wide) const
+void PredationGame::DrawTrackerScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const
 {
     const Face& face = kRadarFace;
     ScreenCanvas canvas(kScreenWide, high);
@@ -773,21 +786,6 @@ void PredationGame::DrawTrackerScreen(ImageData& out, int high, const glm::vec3&
     glm::vec3 target{0.0f};
     std::string where;
     const bool found = ObjectiveTargetFrom(here, target, &where);
-    // The wide one shows the rest too
-    if (wide)
-    {
-        for (const glm::vec3& place : ObjectivePlaces())
-        {
-            float metres = 0.0f;
-            const float bearing = bearingTo(place, metres);
-            if (std::abs(bearing) <= kFanHalf && !(found && glm::distance(place, target) < 1.0f))
-            {
-                const glm::vec2 p = fan.At(bearing, shareOf(metres));
-                canvas.Ring(p, 8.0f, 2.5f, face.ink);
-                canvas.Disc(p, 3.0f, face.ink);
-            }
-        }
-    }
     if (found)
     {
         float metres = 0.0f;
@@ -831,6 +829,133 @@ void PredationGame::DrawTrackerScreen(ImageData& out, int high, const glm::vec3&
         Middled(canvas, middle, 80, text, face.lit, FitScale(canvas, text, 4, kScreenWide - 32));
     }
     Header(canvas, face, found && !where.empty() ? where : std::string("OBJECTIVE"));
+    canvas.Lines();
+    out = std::move(canvas.image);
+}
+
+void PredationGame::DrawWideScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const
+{
+    const Face& face = kRadarFace;
+    ScreenCanvas canvas(kScreenWide, high);
+    canvas.Clear(face.glass);
+    struct Place
+    {
+        glm::vec3 at;
+        float metres;
+        float bearing;
+        bool now;
+    };
+    std::vector<Place> places;
+    const auto add = [&](const glm::vec3& at, bool now)
+    {
+        if (std::any_of(places.begin(), places.end(), [&](const Place& other) { return glm::distance(other.at, at) < 1.0f; }))
+        {
+            return;
+        }
+        const glm::vec2 to{at.x - here.x, at.z - here.z};
+        // Out of its range
+        if (!now && glm::length(to) > 2000.0f)
+        {
+            return;
+        }
+        places.push_back({at, glm::length(to), std::remainder(std::atan2(to.x, -to.y) - yaw, glm::two_pi<float>()), now});
+    };
+    glm::vec3 target{0.0f};
+    if (ObjectiveTargetFrom(here, target))
+    {
+        add(target, true);
+    }
+    for (const glm::vec3& place : ObjectivePlaces())
+    {
+        add(place, false);
+    }
+    std::sort(places.begin(), places.end(), [](const Place& a, const Place& b) { return a.metres < b.metres; });
+
+    // All the way round, the way you face at the top
+    const float round = (static_cast<float>(high) - 44.0f) * 0.5f - 10.0f;
+    const glm::vec2 hub{round + 14.0f, 44.0f + round + 10.0f};
+    const auto shareOf = [](float metres) { return std::clamp(std::log(1.0f + metres / 6.0f) / std::log(1.0f + 200.0f / 6.0f), 0.0f, 1.0f); };
+    canvas.Disc(hub, round, face.faint);
+    for (const float metres : {10.0f, 50.0f})
+    {
+        canvas.Ring(hub, round * shareOf(metres), 1.2f, face.dim);
+    }
+    canvas.Ring(hub, round, 2.5f, face.ink);
+    canvas.Stroke(hub - glm::vec2(0.0f, round), hub - glm::vec2(0.0f, round - 12.0f), 4.0f, face.ink);
+    canvas.FillQuad(hub + glm::vec2(0.0f, -10.0f), hub + glm::vec2(7.0f, 8.0f), hub + glm::vec2(0.0f, 4.0f), hub + glm::vec2(-7.0f, 8.0f), face.ink);
+    const float left = hub.x + round + 22.0f;
+    canvas.Fill(left - 11.0f, 52.0f, left - 9.0f, static_cast<float>(high) - 8.0f, face.dim);
+    const int rows = (high - 52) / 34;
+    for (size_t p = 0; p < places.size(); ++p)
+    {
+        const Place& place = places[p];
+        const Rgb ink = place.now ? face.lit : face.ink;
+        const char letter[2] = {static_cast<char>('A' + static_cast<int>(std::min<size_t>(p, 25))), 0};
+        const glm::vec2 at = hub + glm::vec2(std::sin(place.bearing), -std::cos(place.bearing)) * (round - 13.0f) * shareOf(place.metres);
+        if (place.now)
+        {
+            canvas.Ring(at, 13.0f + 9.0f * (1.0f - flash), 2.0f, face.lit, flash);
+        }
+        canvas.Disc(at, 11.0f, ink);
+        canvas.Text(static_cast<int>(at.x) - canvas.TextWidth(letter, 2) / 2 + 1, static_cast<int>(at.y) - 7, letter, face.glass, 2);
+        if (static_cast<int>(p) >= rows)
+        {
+            continue;
+        }
+        const int y = 56 + static_cast<int>(p) * 34;
+        canvas.Text(static_cast<int>(left), y, letter, ink, 3);
+        char number[16];
+        std::snprintf(number, sizeof(number), "%dM", static_cast<int>(std::lround(place.metres)));
+        canvas.Text(static_cast<int>(left) + 30, y, number, ink, 3);
+        // On another floor
+        if (const float rise = place.at.y - here.y; std::abs(rise) > 2.4f)
+        {
+            const float way = rise > 0.0f ? -1.0f : 1.0f;
+            const glm::vec2 tip{static_cast<float>(kScreenWide) - 18.0f, static_cast<float>(y) + 10.0f + way * 9.0f};
+            canvas.FillQuad(tip, tip + glm::vec2(9.0f, -way * 17.0f), tip + glm::vec2(0.0f, -way * 17.0f), tip + glm::vec2(-9.0f, -way * 17.0f), ink);
+        }
+    }
+    if (places.empty())
+    {
+        canvas.Text(static_cast<int>(left), 60, "NONE", face.dim, 3);
+    }
+    Header(canvas, face, "OBJECTIVES");
+    canvas.Lines();
+    out = std::move(canvas.image);
+}
+
+void PredationGame::DrawRadioScreen(ImageData& out, int high, const glm::vec3& here) const
+{
+    const Face& face = kPlanFace;
+    ScreenCanvas canvas(kScreenWide, high);
+    canvas.Clear(face.glass);
+    canvas.Text(18, 24, "CH", face.dim, 6);
+    char number[8];
+    std::snprintf(number, sizeof(number), "%d", m_radioChannel);
+    canvas.Text(112, 18, number, face.ink, 15);
+    const bool sending = TalkingOnRadio() && m_voiceSending;
+    const bool hearing = !sending && m_radioHeard > 0.0f;
+    // How strongly it comes in
+    float strength = 0.0f;
+    if (glm::vec3 from{0.0f}; hearing && PlayerPositionIfKnown(m_radioFrom, from))
+    {
+        strength = std::clamp(1.15f - glm::distance(from, here) / 500.0f, 0.2f, 1.0f);
+    }
+    for (int bar = 0; bar < 5; ++bar)
+    {
+        const float x = 236.0f + 26.0f * static_cast<float>(bar);
+        const bool on = sending || static_cast<float>(bar) < strength * 5.0f;
+        canvas.Fill(x, 118.0f - 18.0f * static_cast<float>(bar + 1), x + 18.0f, 118.0f, on ? face.lit : face.faint);
+    }
+    canvas.Fill(0.0f, static_cast<float>(high) - 100.0f, static_cast<float>(kScreenWide), static_cast<float>(high) - 97.0f, face.dim);
+    // Who is on it, or that it waits
+    const std::string text = sending ? "SENDING" : hearing ? NameOfPlayer(m_radioFrom) : "STANDBY";
+    if (sending)
+    {
+        canvas.Fill(0.0f, static_cast<float>(high) - 97.0f, static_cast<float>(kScreenWide), static_cast<float>(high), face.ink);
+    }
+    const int scale = FitScale(canvas, text, 7, kScreenWide - 36);
+    Middled(canvas, kScreenWide * 0.5f, high - 48 - (7 * scale) / 2, text, sending ? face.glass : hearing ? face.lit : face.dim, scale);
     canvas.Lines();
     out = std::move(canvas.image);
 }
@@ -1055,7 +1180,8 @@ void PredationGame::UpdateDevices(float dt)
         {
             glass = textures.CreateDynamic(kScreenWide, high, "device_screen_" + holder.item->device + "_" + std::to_string(holder.id));
         }
-        const bool tracker = holder.item->device == "tracker";
+        const bool wide = holder.item->device == "wide";
+        const bool tracker = holder.item->device == "tracker" || wide;
         const bool finder = holder.item->device == "finder";
         const bool motion = holder.item->device == "motion";
         // The motion tracker's pulse, a little over once a second
@@ -1107,10 +1233,17 @@ void PredationGame::UpdateDevices(float dt)
             screen.drawnAt = m_deviceClock;
             screen.device = holder.item->device;
             ImageData picture;
-            if (tracker)
+            if (wide)
             {
-                DrawTrackerScreen(picture, high, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f),
-                                  holder.item->key == "wide_tracker");
+                DrawWideScreen(picture, high, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.4f, 0.0f, 1.0f));
+            }
+            else if (tracker)
+            {
+                DrawTrackerScreen(picture, high, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f));
+            }
+            else if (holder.item->device == "radio")
+            {
+                DrawRadioScreen(picture, high, holder.at);
             }
             else if (finder)
             {

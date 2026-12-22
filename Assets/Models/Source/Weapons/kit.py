@@ -1,6 +1,6 @@
 # What the guns are built with. In the game's own frame: z down the barrel, y up, the right-hand side at -x. Metres.
 # blender -b --factory-startup -P <gun>.py -- preview <out.png> [part,part..]   or   -- build <model.json> <texture.png> <texture's name> <size>   or   -- clips <model.json>
-import bpy, bmesh, json, math, os, sys
+import bpy, bmesh, json, math, os, struct, sys, zlib
 import numpy as np
 from mathutils import Euler, Matrix, Vector
 
@@ -18,6 +18,22 @@ FINISH = {
     'print':  ((0.520, 0.520, 0.500), 0.00, 0.60, (0.52, 0.52, 0.50)),
     'smoke':  ((0.060, 0.050, 0.038), 0.00, 0.22, (0.14, 0.12, 0.10)),   # tinted plastic
     'dot':    ((0.900, 0.900, 0.860), 0.00, 0.40, (0.90, 0.90, 0.86)),
+}
+
+# How far its edges wear, how metallic and how rough it is where they have, and its grain: what kind, how fine (a metre), how deep (metres)
+SURFACE = {
+    'steel':  (0.75, 0.90, 0.34, 'cast', 900, 0.000035),
+    'enamel': (0.80, 0.90, 0.36, 'cast', 520, 0.000022),
+    'dark':   (0.65, 0.90, 0.32, 'turned', 1100, 0.000022),
+    'bare':   (0.30, 0.95, 0.24, 'turned', 1300, 0.000018),
+    'rubber': (0.20, 0.00, 0.62, 'stipple', 620, 0.000170),
+    'resin':  (0.55, 0.00, 0.42, 'weave', 700, 0.000040),
+    'orange': (0.80, 0.85, 0.38, 'cast', 520, 0.000022),
+    'brass':  (0.30, 0.95, 0.24, 'turned', 1300, 0.000012),
+    'hull':   (0.35, 0.00, 0.42, 'ribs', 560, 0.000060),
+    'print':  (0.00, 0.00, 0.60, None, 1, 0),
+    'smoke':  (0.20, 0.00, 0.20, None, 1, 0),
+    'dot':    (0.00, 0.00, 0.40, None, 1, 0),
 }
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -344,7 +360,7 @@ def emission_material(name):
     nt.nodes.active = tex
     bevel = nt.nodes.new('ShaderNodeBevel')
     bevel.samples = 8
-    bevel.inputs['Radius'].default_value = 0.0011
+    bevel.inputs['Radius'].default_value = 0.0018
     geo = nt.nodes.new('ShaderNodeNewGeometry')
     dot = nt.nodes.new('ShaderNodeVectorMath')
     dot.operation = 'DOT_PRODUCT'
@@ -357,10 +373,83 @@ def emission_material(name):
     mul = nt.nodes.new('ShaderNodeMath')
     mul.name = 'edge'
     mul.operation = 'MULTIPLY'
-    mul.inputs[1].default_value = 12.0
+    mul.inputs[1].default_value = 16.0
     mul.use_clamp = True
     nt.links.new(sub.outputs[0], mul.inputs[0])
+
+    def noise(scale, detail, stretch=(1, 1, 1)):
+        at = nt.nodes.new('ShaderNodeTexCoord')
+        m = nt.nodes.new('ShaderNodeMapping')
+        m.inputs['Scale'].default_value = stretch
+        n = nt.nodes.new('ShaderNodeTexNoise')
+        n.inputs['Scale'].default_value = scale
+        n.inputs['Detail'].default_value = detail
+        nt.links.new(at.outputs['Object'], m.inputs[0])
+        nt.links.new(m.outputs[0], n.inputs['Vector'])
+        return n.outputs[0], m.outputs[0]
+
+    # Where the wear breaks up, and where hands and oil have been
+    both = nt.nodes.new('ShaderNodeCombineColor')
+    both.name = 'uneven'
+    nt.links.new(noise(230, 4)[0], both.inputs[0])
+    nt.links.new(noise(34, 3)[0], both.inputs[1])
+    # Its relief: rounded edges, and the grain of what it is made of
+    lit = nt.nodes.new('ShaderNodeBsdfDiffuse')
+    lit.name = 'lit'
+    round_ = nt.nodes.new('ShaderNodeBevel')
+    round_.samples = 8
+    round_.inputs['Radius'].default_value = 0.0005
+    _, _, _, kind, fine, deep = SURFACE[name]
+    if kind is None:
+        nt.links.new(round_.outputs[0], lit.inputs['Normal'])
+        return mat
+    if kind == 'turned':
+        height = noise(1, 2, (90, 90, fine))[0]
+    elif kind == 'stipple':
+        _, at = noise(1, 0)
+        cells = nt.nodes.new('ShaderNodeTexVoronoi')
+        cells.feature = 'SMOOTH_F1'
+        cells.inputs['Scale'].default_value = fine
+        nt.links.new(at, cells.inputs['Vector'])
+        height = cells.outputs['Distance']
+    elif kind in ('weave', 'ribs'):
+        _, at = noise(1, 0)
+        split = nt.nodes.new('ShaderNodeSeparateXYZ')
+        nt.links.new(at, split.inputs[0])
+        waves = []
+        for axis in ((1, 2) if kind == 'weave' else (0,)):
+            by = nt.nodes.new('ShaderNodeMath')
+            by.operation = 'MULTIPLY'
+            by.inputs[1].default_value = fine * math.tau
+            nt.links.new(split.outputs[axis], by.inputs[0])
+            s = nt.nodes.new('ShaderNodeMath')
+            s.operation = 'SINE'
+            nt.links.new(by.outputs[0], s.inputs[0])
+            waves.append(s.outputs[0])
+        height = waves[0]
+        if len(waves) > 1:
+            m = nt.nodes.new('ShaderNodeMath')
+            m.operation = 'MULTIPLY'
+            nt.links.new(waves[0], m.inputs[0])
+            nt.links.new(waves[1], m.inputs[1])
+            height = m.outputs[0]
+    else:
+        height = noise(fine, 2)[0]
+    bump = nt.nodes.new('ShaderNodeBump')
+    bump.inputs['Distance'].default_value = deep * (1 if kind == 'stipple' else 2)
+    nt.links.new(height, bump.inputs['Height'])
+    nt.links.new(round_.outputs[0], bump.inputs['Normal'])
+    nt.links.new(bump.outputs[0], lit.inputs['Normal'])
     return mat
+
+
+def write_png(path, rgba):
+    # All four kept exactly as they are; the first row at the bottom
+    rows = (np.clip(rgba, 0, 1) * 255 + 0.5).astype(np.uint8)[::-1]
+    raw = b''.join(b'\0' + r.tobytes() for r in rows)
+    chunk = lambda kind, data: struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', rgba.shape[1], rgba.shape[0], 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 7)) + chunk(b'IEND', b''))
 
 
 def preview(path, only=None, views=None, wide=1500, high=560, samples=24):
@@ -424,7 +513,8 @@ def build(out_json, out_png, texture, size, name, sockets, clips, rest=None):
     scene.world = world
     world.light_settings.distance = 0.035
     images = {}
-    for k in ('col', 'worn', 'edge', 'ao'):
+    kinds = ('col', 'worn', 'shine', 'wears', 'edge', 'uneven', 'ao', 'normal')
+    for k in kinds:
         images[k] = bpy.data.images.new(k, size, size, float_buffer=True, alpha=True)
         images[k].colorspace_settings.name = 'Non-Color'
     # One mesh of it all, so it bakes in one go; what moves away from the rest is laid well apart, to be shaded on its own
@@ -437,7 +527,6 @@ def build(out_json, out_png, texture, size, name, sockets, clips, rest=None):
         me.corner_normals.foreach_get('vector', n)
         me.attributes.new('onrm', 'FLOAT_VECTOR', 'CORNER').data.foreach_set('vector', n)
         me.attributes.new('part', 'INT', 'FACE').data.foreach_set('value', [names.index(part)] * len(me.polygons))
-        me.attributes.new('shine', 'INT', 'FACE').data.foreach_set('value', [used.index(finish)] * len(me.polygons))
         me.materials.clear()
         me.materials.append(mats[finish])
         if WITH.get(part, part) in LOOSE:
@@ -454,8 +543,8 @@ def build(out_json, out_png, texture, size, name, sockets, clips, rest=None):
     bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.pack_islands(rotate=True, margin=0.002)
     bpy.ops.object.mode_set(mode='OBJECT')
-    for kind in ('col', 'worn', 'edge', 'ao'):
-        scene.cycles.samples = 32 if kind == 'ao' else 8 if kind == 'edge' else 1
+    for kind in kinds:
+        scene.cycles.samples = 32 if kind == 'ao' else 8 if kind in ('edge', 'normal') else 1
         for finish, mat in mats.items():
             nt = mat.node_tree
             nt.nodes['target'].image = images[kind]
@@ -464,14 +553,26 @@ def build(out_json, out_png, texture, size, name, sockets, clips, rest=None):
                 nt.links.remove(l)
             if kind in ('col', 'worn'):
                 colour.default_value = (*FINISH[finish][0 if kind == 'col' else 3], 1)
-            elif kind == 'edge':
-                nt.links.new(nt.nodes['edge'].outputs[0], colour)
-        bpy.ops.object.bake(type='AO' if kind == 'ao' else 'EMIT', margin=6, use_clear=True)
+            elif kind == 'shine':
+                colour.default_value = (FINISH[finish][1], FINISH[finish][2], 0, 1)
+            elif kind == 'wears':
+                colour.default_value = (*SURFACE[finish][:3], 1)
+            elif kind in ('edge', 'uneven'):
+                nt.links.new(nt.nodes[kind].outputs[0], colour)
+            nt.links.new(nt.nodes['lit' if kind == 'normal' else 'Emission'].outputs[0], nt.nodes['Material Output'].inputs[0])
+        bpy.ops.object.bake(type={'ao': 'AO', 'normal': 'NORMAL'}.get(kind, 'EMIT'), margin=6, use_clear=True)
     px = lambda im: np.array(im.pixels[:], dtype=np.float32).reshape(size, size, 4)
     col, worn = px(images['col'])[..., :3], px(images['worn'])[..., :3]
     ao, edge = px(images['ao'])[..., 0:1], px(images['edge'])[..., 0:1]
-    e = np.clip(edge, 0, 1) * (0.3 + 0.7 * ao) * 0.5
-    albedo = np.clip(col * (0.35 + 0.65 * ao) * (1 - e) + worn * e, 0, 1)
+    shine, wears, uneven, normal = (px(images[k])[..., :3] for k in ('shine', 'wears', 'uneven', 'normal'))
+    ease = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
+    # Worn through on the edges that stand proud, unevenly; dirt and oil down in the corners
+    e = ease(0.30, 0.72, np.clip(edge, 0, 1) * (0.1 + 1.5 * uneven[..., 0:1])) * ease(0.45, 0.85, ao) * wears[..., 0:1]
+    dirt = np.clip(1 - ao, 0, 1) ** 1.4
+    albedo = np.clip(col * (0.35 + 0.65 * ao) * (0.94 + 0.12 * uneven[..., 1:2]) * (1 - e) + worn * e, 0, 1)
+    metal = shine[..., 0:1] * (1 - 0.5 * dirt) * (1 - e) + np.maximum(wears[..., 1:2], shine[..., 0:1]) * e
+    rough = (shine[..., 1:2] + 0.16 * dirt + 0.30 * (uneven[..., 1:2] - 0.5)) * (1 - e) + wears[..., 2:3] * e
+    write_png(os.path.splitext(out_png)[0] + '_surface.png', np.concatenate([normal[..., :2], metal, np.clip(rough, 0.08, 0.95)], axis=2))
     srgb = np.where(albedo <= 0.0031308, albedo * 12.92, 1.055 * np.power(np.maximum(albedo, 1e-6), 1 / 2.4) - 0.055)
     done = bpy.data.images.new('out', size, size, alpha=False)
     done.pixels = np.concatenate([srgb, np.ones((size, size, 1), np.float32)], axis=2).ravel().tolist()
@@ -481,14 +582,13 @@ def build(out_json, out_png, texture, size, name, sockets, clips, rest=None):
     # Pieces of a part that shine alike go out as one
     me = whole.data
     on, uvl = me.attributes['onrm'].data, me.uv_layers.active.data
-    part_of, shine = me.attributes['part'].data, me.attributes['shine'].data
+    part_of = me.attributes['part'].data
     groups = {}
     me.calc_loop_triangles()
     for tri in me.loop_triangles:
         if tri.area < 1e-11:
             continue
-        look = FINISH[used[shine[tri.polygon_index].value]]
-        groups.setdefault((names[part_of[tri.polygon_index].value], look[1], look[2]), []).append(tri)
+        groups.setdefault((names[part_of[tri.polygon_index].value], 1.0, 1.0), []).append(tri)
     count = len(me.loop_triangles)
     parts = []
     for (part, metal, rough), tris in sorted(groups.items(), key=lambda g: g[0]):

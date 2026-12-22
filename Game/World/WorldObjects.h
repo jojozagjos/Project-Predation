@@ -70,6 +70,7 @@ public:
         // What it is carrying, for a weapon somebody dropped
         int rounds = -1;
         int reserve = -1;
+        int side = -1;
         // Where the host last said this is, on a machine that is not the host
         glm::vec3 netPosition{0.0f};
         glm::quat netRotation{1.0f, 0.0f, 0.0f, 0.0f};
@@ -89,8 +90,7 @@ public:
         std::vector<Entity> parts;
         std::vector<Entity> lidParts;
         glm::vec3 lidRest{0.0f}; // where the lid sits closed
-        std::string weapon;      // whose rounds (a weapon's item key)
-        int rounds = -1;         // left in it; -1 for the ship's, out of its armoury
+        int loads = -1;          // magazines' worth left in it, for whatever gun; -1 for the ship's, out of its armoury
         float lidAngle = 0.0f;
         float lidTarget = 0.0f;
         float yaw = 0.0f;
@@ -152,9 +152,8 @@ public:
     {
         glm::vec3 position{0.0f};
         float yaw = 0.0f; // which way it faces out
-        // An ammunition crate's: whose rounds, and how many (-1, the ship's armoury's); none given, a few found
-        std::string weapon;
-        int rounds = -1;
+        // An ammunition crate that is the ship's armoury's, and not a few magazines found
+        bool armoury = false;
     };
     struct PlacedItem
     {
@@ -185,7 +184,7 @@ public:
     HidingSpot* GetHidingSpot(int index);
     AmmoCrate* GetAmmoCrate(int index);
     // Takes rounds out of it
-    bool DrawFromAmmoCrate(int index, int rounds, InteractionSystem& interactions);
+    bool DrawFromAmmoCrate(int index, int loads, InteractionSystem& interactions);
 
     // Removes a pickup from the world, for when it goes into a bag
     bool ConsumePickup(int index, Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
@@ -194,7 +193,7 @@ public:
     int SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
                     InteractionSystem& interactions, const ItemDatabase& items, ItemId item, int count,
                     const glm::vec3& position, const glm::vec3& velocity, int rounds = -1,
-                    int reserve = -1, int atIndex = -1);
+                    int reserve = -1, int atIndex = -1, int side = -1);
 
     // A pickup sliding out of a machine
     static constexpr float kSlideSeconds = 1.3f;
@@ -219,7 +218,7 @@ private:
     int AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions,
                   const glm::vec3& position, float yaw);
     int AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
-                     float yaw, const std::string& weapon = "sidearm", int rounds = -1);
+                     float yaw, int loads = -1);
     // Removes a pickup from the world, whether it was taken or fell out of the level
     void Despawn(Pickup& pickup, Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
 

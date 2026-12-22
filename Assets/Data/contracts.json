@@ -33,14 +33,14 @@
   "extra_reward": 150,
   "marker_reward": 30,
   "wanted": {
-    "download_data": "Recover the data held at the facility and bring the drive back.",
-    "restore": "Restore the station's power and restart its life support.",
-    "survey": "Take readings at the markers set out across the area.",
+    "download_data": "Get the data off the server and bring the drive back.",
+    "restore": "Get the station's power and life support running.",
+    "survey": "Set up markers at the survey points and take readings.",
     "signal": "Find the transmitter and shut it down.",
-    "activate": "Get the facility's plant running again at its control console.",
-    "revive": "Find the transmitter whose signal is failing and bring it back to full strength.",
-    "beacon": "Set up a beacon on the area's high ground and aim it.",
-    "samples": "Bring back cores from three outcrops, kept cold."
+    "activate": "Get the plant running.",
+    "revive": "Find the weak transmitter and fix it.",
+    "beacon": "Put up a beacon on the high ground and aim it.",
+    "samples": "Drill three rock cores and bring them back cold."
   },
   "leads": {
     "download_data": "Coordinates in the recovered data: {place}, {body}.",

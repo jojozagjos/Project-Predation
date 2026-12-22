@@ -1,0 +1,411 @@
+// What a round does where it lands, and what leaves the barrel with it
+
+#include "Game/PredationGame.h"
+
+#include "Game/PredationGameShared.h"
+#include "Game/Weapons/BulletHole.h"
+#include "Game/World/Surfaces.h"
+
+#include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtx/quaternion.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+
+namespace pred
+{
+namespace
+{
+// Blood on a surface: what it lets through of the light, nothing at its edge
+uint32_t Stained(float amount)
+{
+    const auto channel = [&](float thick) { return static_cast<uint32_t>(std::lround(255.0f * glm::mix(1.0f, thick, amount))); };
+    return channel(0.3f) | (channel(0.035f) << 8) | (channel(0.03f) << 16) | (255u << 24);
+}
+
+// One blot about `middle`, as wide each way as `edge` says
+template <typename Edge>
+void Blot(MeshData& mesh, const glm::vec3& middle, int sides, Edge edge)
+{
+    const auto put = [&](const glm::vec3& at, float amount)
+    {
+        MeshVertex vertex;
+        vertex.position = at;
+        vertex.normal = {0.0f, 1.0f, 0.0f};
+        vertex.color = Stained(amount);
+        mesh.vertices.push_back(vertex);
+    };
+    const auto first = static_cast<uint32_t>(mesh.vertices.size());
+    put(middle, 0.92f);
+    for (int s = 0; s < sides; ++s)
+    {
+        const float angle = glm::two_pi<float>() * static_cast<float>(s) / static_cast<float>(sides);
+        const glm::vec3 way{std::cos(angle), 0.0f, std::sin(angle)};
+        const float far = edge(angle, s);
+        put(middle + way * (far * 0.86f), 1.0f);
+        put(middle + way * far, 0.0f);
+    }
+    for (int s = 0; s < sides; ++s)
+    {
+        const uint32_t a = first + 1u + static_cast<uint32_t>(s) * 2u;
+        const uint32_t b = first + 1u + static_cast<uint32_t>((s + 1) % sides) * 2u;
+        mesh.indices.insert(mesh.indices.end(), {first, b, a, a, b, a + 1u, a + 1u, b, b + 1u});
+    }
+}
+
+// A splash of it a metre across, flung toward +Z, and what fell round it
+MeshData SplashShape(uint32_t seed)
+{
+    uint32_t state = seed * 2654435761u + 77u;
+    const auto random = [&state]
+    {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<float>(state >> 8) / static_cast<float>(1u << 24);
+    };
+    MeshData mesh;
+    const float phase = random() * 6.0f;
+    Blot(mesh, glm::vec3(0.0f), 34,
+         [&](float angle, int)
+         {
+             const float onward = 0.5f + 0.5f * std::sin(angle);
+             const float finger = std::pow(random(), 3.0f) * (0.08f + 0.26f * onward);
+             return 0.09f + 0.035f * std::sin(angle * 3.0f + phase) + 0.02f * std::sin(angle * 7.0f + phase * 2.0f) + finger;
+         });
+    for (int i = 0; i < 13; ++i)
+    {
+        const float angle = glm::half_pi<float>() + (random() + random() - 1.0f) * 1.7f;
+        const float far = 0.2f + 0.3f * random();
+        const float size = 0.006f + 0.026f * random() * random();
+        // Drawn out along the way it was going
+        Blot(mesh, glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * far, 7,
+             [&](float way, int) { return size * (1.0f + 1.1f * std::pow(std::abs(std::cos(way - angle)), 3.0f)); });
+    }
+    return mesh;
+}
+
+MeshData DropShape()
+{
+    MeshData mesh;
+    Blot(mesh, glm::vec3(0.0f), 11, [](float angle, int side) { return 0.5f * (0.85f + 0.15f * std::sin(angle * 2.0f) + (side % 4 == 1 ? 0.22f : 0.0f)); });
+    return mesh;
+}
+
+struct Struck
+{
+    const char* step;
+    glm::vec3 colour;
+    int sparks;
+    int chips;
+    float dust;
+};
+constexpr Struck kStruck[] = {
+    {"concrete", {0.42f, 0.41f, 0.39f}, 2, 11, 0.55f}, {"stone", {0.36f, 0.34f, 0.31f}, 4, 11, 0.45f}, {"metal", {0.2f, 0.2f, 0.21f}, 16, 1, 0.2f},
+    {"gravel", {0.31f, 0.28f, 0.25f}, 1, 14, 0.6f},    {"wood", {0.4f, 0.28f, 0.16f}, 0, 13, 0.25f},   {"snow", {0.85f, 0.88f, 0.92f}, 0, 6, 0.8f},
+    {"sand", {0.56f, 0.46f, 0.31f}, 0, 7, 0.85f},      {"grass", {0.13f, 0.1f, 0.06f}, 0, 15, 0.45f},  {"dirt", {0.19f, 0.13f, 0.08f}, 0, 15, 0.6f},
+    {"ice", {0.7f, 0.78f, 0.82f}, 0, 14, 0.35f},
+};
+
+constexpr size_t kMostStains = 90;
+constexpr uint32_t kSplashes = 6;
+} // namespace
+
+glm::vec3 PredationGame::AirLight(const glm::vec3& at) const
+{
+    const Environment& air = m_scene.GetEnvironment();
+    const bool under = m_facility.Built() ? m_facility.Indoors(at) : m_eyeOutdoors < 0.5f;
+    glm::vec3 light = (air.ambientSky * 0.6f + air.ambientGround * 0.4f) * (under ? 0.45f : 1.0f);
+    if (!under)
+    {
+        light += air.sunColor * std::max(air.sunIntensity, 0.0f) * 0.3f;
+    }
+    for (const PunctualLight& lamp : air.lights)
+    {
+        if (lamp.intensity <= 0.0f)
+        {
+            continue;
+        }
+        const glm::vec3 to = at - lamp.position;
+        const float away = glm::length(to);
+        if (away >= lamp.range)
+        {
+            continue;
+        }
+        float cone = 1.0f;
+        if (lamp.outerAngle < 179.0f)
+        {
+            const float outer = std::cos(glm::radians(lamp.outerAngle));
+            const float inner = std::cos(glm::radians(lamp.innerAngle));
+            cone = glm::smoothstep(outer, std::max(inner, outer + 0.001f), glm::dot(to / std::max(away, 0.01f), glm::normalize(lamp.direction)));
+        }
+        const float end = 1.0f - away / lamp.range;
+        light += lamp.color * (lamp.intensity * 0.3f * cone * end * end / (std::max(lamp.sourceRadius, 0.4f) + away * away));
+    }
+    return glm::min(light, glm::vec3(6.0f));
+}
+
+void PredationGame::PlayImpact(const Tracer& tracer)
+{
+    if (!tracer.hit)
+    {
+        return;
+    }
+    const glm::vec3 way = glm::normalize(tracer.to - tracer.origin + glm::vec3(1.0e-5f));
+    const glm::vec3 off = glm::length(tracer.normal) > 0.5f ? glm::normalize(tracer.normal) : -way;
+    const PhysicsWorld& physics = m_app->GetPhysics();
+    PlayNamed(tracer.surface ? "Weapons/impact_hard" : "Weapons/impact_flesh", tracer.to, tracer.surface ? 0.65f : 0.9f, 0.92f + 0.16f * Random01());
+    if (!tracer.surface)
+    {
+        Bleed(tracer.to, way, off);
+        return;
+    }
+    // Nothing for a surface of no particular kind
+    const char* named = physics.IsValid(tracer.body) ? Surfaces::StepName(physics.Tag(tracer.body)) : nullptr;
+    const std::string step = named != nullptr ? named : "concrete";
+    const Struck* struck = std::find_if(std::begin(kStruck), std::end(kStruck), [&](const Struck& each) { return step == each.step; });
+    struck = struck == std::end(kStruck) ? kStruck : struck;
+    const glm::vec3 at = tracer.to + off * 0.015f;
+    // Back the way it glanced
+    const glm::vec3 back = glm::normalize(off * 1.2f + (way - off * (2.0f * glm::dot(way, off))) * 0.5f);
+    Burst(at, back, struck->sparks, Particles::Sparks());
+    ParticleLook chips = Particles::Chips(struck->colour);
+    if (step == "wood")
+    {
+        // Splinters
+        chips.smear = 0.004f;
+        chips.look = Sprite::Look::Chip;
+    }
+    Burst(at, back, struck->chips, chips);
+    ParticleLook dust = Particles::Dust(struck->colour * 1.1f, struck->dust);
+    Burst(at, off, 2, dust);
+    dust.speed *= 3.0f;
+    dust.endSize *= 0.6f;
+    dust.life *= 0.6f;
+    Burst(at, off, 2, dust);
+}
+
+void PredationGame::Bleed(const glm::vec3& at, const glm::vec3& way, const glm::vec3& off)
+{
+    const glm::vec3 up{0.0f, 1.0f, 0.0f};
+    // Back out of the hole it made, and more of it out of the far side
+    const glm::vec3 back = glm::normalize(off - way * 0.4f + up * 0.25f);
+    m_particles.Lay(at, back, 0.34f + 0.2f * Random01(), Particles::Blood());
+    m_particles.Lay(at + way * 0.1f, glm::normalize(way + up * 0.12f), 0.7f + 0.4f * Random01(), Particles::Blood());
+    Burst(at + off * 0.03f, back, 3, Particles::BloodMist());
+    Burst(at, back, 14, Particles::BloodDrops());
+    Burst(at + way * 0.15f, glm::normalize(way + up * 0.3f), 22, Particles::BloodDrops());
+    // On the wall behind it and the ground under it
+    const PhysicsWorld& physics = m_app->GetPhysics();
+    if (const RayHit wall = physics.RayCastStatic(at + way * 0.2f, glm::normalize(way + up * -0.08f), 2.6f))
+    {
+        Stain(wall.position, wall.normal, way, (0.65f + 0.6f * Random01()) * (1.0f - 0.2f * wall.distance), false);
+    }
+    if (const RayHit ground = physics.RayCastStatic(at + way * (0.2f + 0.5f * Random01()), {0.0f, -1.0f, 0.0f}, 3.0f); ground && Random01() < 0.8f)
+    {
+        Stain(ground.position, ground.normal, way, 0.4f + 0.45f * Random01(), false);
+    }
+}
+
+void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const glm::vec3& way, float size, bool drop)
+{
+    MeshLibrary& meshes = m_app->GetMeshes();
+    if (m_stainShapes.empty())
+    {
+        for (uint32_t s = 0; s < kSplashes; ++s)
+        {
+            m_stainShapes.push_back(SplashShape(s + 1u));
+        }
+        m_stainShapes.push_back(DropShape());
+    }
+    const MeshData& shape = drop ? m_stainShapes.back() : m_stainShapes[static_cast<size_t>(Random01() * 0.999f * static_cast<float>(kSplashes))];
+    // Its far end the way it was going
+    const glm::vec3 out = glm::normalize(normal);
+    const glm::quat face = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), out);
+    const glm::vec3 local = glm::inverse(face) * way;
+    const float spin = drop ? Random01() * glm::two_pi<float>() : std::atan2(local.x, local.z);
+    const BulletHolePlacement placed = ConformBulletHole(shape, m_app->GetPhysics(), at, out, spin, size);
+    if (m_stains.size() < kMostStains)
+    {
+        Material blood;
+        blood.decal = true;
+        const std::string name = "blood_" + std::to_string(m_stains.size());
+        const MeshHandle mesh = meshes.Upload(placed.mesh, name);
+        const Entity entity = m_scene.CreateMeshEntity("blood", Transform{}, mesh, blood);
+        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
+        {
+            renderer->castsShadow = false;
+            renderer->blocksSky = false;
+        }
+        m_stains.push_back({entity, mesh});
+        m_nextStain = m_stains.size() - 1;
+    }
+    else
+    {
+        m_nextStain = (m_nextStain + 1) % m_stains.size();
+        m_stains[m_nextStain].mesh = meshes.Replace(m_stains[m_nextStain].mesh, placed.mesh);
+    }
+    const BloodStain& stain = m_stains[m_nextStain];
+    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(stain.entity))
+    {
+        renderer->mesh = stain.mesh;
+        renderer->visible = true;
+    }
+    if (Transform* transform = m_scene.GetTransform(stain.entity))
+    {
+        transform->position = placed.position;
+        transform->rotation = placed.rotation;
+    }
+}
+
+void PredationGame::ClearStains()
+{
+    for (const BloodStain& stain : m_stains)
+    {
+        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(stain.entity))
+        {
+            renderer->visible = false;
+        }
+    }
+}
+
+void PredationGame::UpdateParticles(float dt)
+{
+    m_particles.Update(dt,
+                       [this](const glm::vec3& at)
+                       {
+                           const RayHit ground = m_app->GetPhysics().RayCastStatic(at + glm::vec3(0.0f, 0.05f, 0.0f), {0.0f, -1.0f, 0.0f}, 40.0f);
+                           return ground ? ground.position.y + 0.005f : -1.0e9f;
+                       });
+    for (const glm::vec3& at : m_particles.TakeStains())
+    {
+        if (const RayHit ground = m_app->GetPhysics().RayCastStatic(at + glm::vec3(0.0f, 0.1f, 0.0f), {0.0f, -1.0f, 0.0f}, 0.4f); ground && Random01() < 0.4f)
+        {
+            Stain(ground.position, ground.normal, {0.0f, 0.0f, 1.0f}, 0.018f + 0.04f * Random01(), true);
+        }
+    }
+}
+
+void PredationGame::MuzzleSmoke(const glm::vec3& at, const glm::vec3& way)
+{
+    Burst(at + way * 0.06f, way, 2, Particles::GunSmoke());
+}
+
+void PredationGame::ShotSprites(std::vector<Sprite>& out) const
+{
+    // A flare's fire: a hard white heart, red tongues off it leaning up, and its glare
+    const float clock = static_cast<float>(m_time);
+    FlareEnds([&](const Transform& end, float strength)
+    {
+        const glm::vec3 along = end.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+        for (int i = 0; i < 4; ++i)
+        {
+            const float own = static_cast<float>(i) * 2.4f;
+            const float flicker = 0.75f + 0.25f * std::sin(clock * (23.0f + 5.0f * static_cast<float>(i)) + own);
+            const glm::vec3 lean{std::sin(clock * 7.0f + own) * 0.28f, 0.0f, std::cos(clock * 6.1f + own * 1.7f) * 0.28f};
+            Sprite tongue;
+            tongue.look = Sprite::Look::Flame;
+            tongue.along = glm::normalize(along * 0.8f + glm::vec3(0.0f, 0.6f, 0.0f) + lean);
+            tongue.length = (0.1f + 0.05f * static_cast<float>(i % 2)) * flicker * (0.4f + 0.6f * strength);
+            tongue.size = tongue.length * 0.6f;
+            tongue.at = end.position + tongue.along * (tongue.length * 0.42f);
+            tongue.frame = glm::fract(clock * 1.7f + static_cast<float>(i) * 0.27f);
+            tongue.colour = {2.4f, 0.75f, 0.55f};
+            tongue.alpha = 0.9f;
+            out.push_back(tongue);
+        }
+        Sprite heart;
+        heart.at = end.position + along * 0.01f;
+        heart.size = 0.035f;
+        heart.glow = 1.0f;
+        heart.colour = glm::vec3(1.0f, 0.72f, 0.52f) * 2.6f * strength;
+        heart.alpha = 0.9f;
+        out.push_back(heart);
+        Sprite glare = heart;
+        glare.size = 0.3f;
+        glare.colour = glm::vec3(1.0f, 0.24f, 0.12f) * 0.8f * strength;
+        glare.alpha = 0.1f + 0.02f * std::sin(clock * 31.0f);
+        out.push_back(glare);
+    });
+
+    // The gas alight at the barrel's end, for a frame or two
+    const auto flash = [&](const PlayerBody& body)
+    {
+        const float strength = body.HasWeapon() ? body.MuzzleFlashStrength() : 0.0f;
+        if (strength <= 0.004f)
+        {
+            return;
+        }
+        const glm::vec3 at = body.MuzzlePoint();
+        const glm::quat hold = body.WeaponRotation();
+        const glm::vec3 along = hold * glm::vec3(0.0f, 0.0f, 1.0f);
+        const float roll = body.MuzzleFlashRoll();
+        const float seen = std::min(strength * 2.2f, 1.0f);
+        Sprite ball;
+        ball.look = Sprite::Look::Fireball;
+        ball.at = at + along * 0.05f;
+        ball.size = 0.2f + 0.08f * std::sin(roll * 5.0f);
+        ball.frame = 0.06f + 0.16f * (1.0f - seen);
+        ball.turn = roll;
+        ball.colour = {1.5f, 1.35f, 1.2f};
+        ball.alpha = seen;
+        out.push_back(ball);
+        for (int i = 0; i < 4; ++i)
+        {
+            // One long tongue ahead, the rest out of its sides
+            const float round = roll + glm::two_pi<float>() * static_cast<float>(i) / 3.0f;
+            const glm::vec3 side = hold * glm::vec3(std::cos(round), std::sin(round), 0.0f);
+            const float vary = 0.75f + 0.5f * glm::fract(roll * (3.7f + static_cast<float>(i)));
+            Sprite tongue;
+            tongue.look = Sprite::Look::Flame;
+            tongue.along = i == 0 ? along : glm::normalize(along * 0.75f + side);
+            tongue.length = (i == 0 ? 0.42f : 0.2f) * vary * (0.6f + 0.4f * seen);
+            tongue.size = tongue.length * (i == 0 ? 0.55f : 0.7f);
+            tongue.at = at + tongue.along * (tongue.length * 0.4f);
+            tongue.frame = glm::fract(roll * (1.3f + static_cast<float>(i)));
+            tongue.colour = {1.3f, 1.15f, 1.0f};
+            tongue.alpha = seen;
+            out.push_back(tongue);
+        }
+        Sprite glow;
+        glow.at = at + along * 0.04f;
+        glow.size = 0.6f;
+        glow.glow = 1.0f;
+        glow.colour = glm::vec3(1.0f, 0.5f, 0.18f) * 1.1f;
+        glow.alpha = 0.12f * seen;
+        out.push_back(glow);
+    };
+    if (m_player.State().alive && !m_body.Tuning().scoped)
+    {
+        flash(m_body);
+    }
+    for (const std::unique_ptr<RemoteAvatar>& avatar : m_avatars)
+    {
+        if (avatar != nullptr && avatar->built && avatar->state.alive)
+        {
+            flash(avatar->body);
+        }
+    }
+    // The rounds on their way
+    for (const Tracer& tracer : m_tracers)
+    {
+        const glm::vec3 travel = tracer.to - tracer.from;
+        const float distance = glm::length(travel);
+        const float head = tracer.age * kTracerSpeed;
+        if (distance < 1.0e-3f || head >= distance)
+        {
+            continue;
+        }
+        const float tail = std::max(head - kTracerLength, 0.0f);
+        Sprite streak;
+        streak.look = Sprite::Look::Spark;
+        streak.along = travel / distance;
+        streak.length = head - tail;
+        streak.at = tracer.from + streak.along * ((head + tail) * 0.5f);
+        streak.size = 0.014f;
+        streak.colour = glm::vec3(1.0f, 0.72f, 0.36f) * 7.0f;
+        out.push_back(streak);
+    }
+}
+
+} // namespace pred

@@ -302,9 +302,9 @@ public:
         bool emptyHold = false;
         // How far through working the action after a shot, 1 when done
         float cycle = 1.0f;
-        // Loaded a round at a time, and how many are carried to load
+        // Loaded a round at a time, and how many are on its side to load from
         bool singly = false;
-        int reserve = 99;
+        int side = 0;
         // In it now, and when full
         int rounds = 1;
         int magazine = 1;
@@ -359,6 +359,7 @@ public:
     void SetHeldItemForSimulation(bool held) { m_hasHeldItem = held; }
     // Where the carried item is drawn
     glm::vec3 HeldItemOrigin() const { return m_heldItemTransform.position; }
+    const Transform& HeldItemPlace() const { return m_heldItemTransform; }
     bool HasWeapon() const { return m_hasWeapon; }
     // Where a round would appear to leave the model, for the muzzle flash
     glm::vec3 MuzzlePoint() const;
@@ -508,7 +509,14 @@ private:
         BoneIndex bone = kInvalidBone; // rigid: the bone it rides
         bool hiddenInFirstPerson = false;
         MeshData coloured;             // skinned: as modelled, in this body's look
+        std::vector<SkinWeights> weights; // its own, where a forearm's twist is shared out along it
+        int twists = -1;               // rigid on a forearm by the wrist: the side it turns with
     };
+    // The forearms turned with the hands, more the nearer the wrist
+    void ShareTwist(SuitPiece& piece, const SuitAsset& suit);
+    std::array<float, 2> m_forearmTwist{};
+    // The lag, breath and stride of what is carried, as turns right and up
+    glm::vec2 CarrySway(const PlayerView& view, float aim, float dt);
     void BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& suit);
     void DestroySuit(Scene& scene);
     void PushSuit(Scene& scene);
@@ -550,13 +558,12 @@ private:
     void ThrowMagazine(Scene& scene);
     std::vector<Transform> m_weaponPartTransforms;
     Entity m_weaponEntity;  // the first part, and what HasWeapon asks about
-    Entity m_muzzleFlashEntity;
     Transform m_weaponTransform;
     // Where the carry tuning put the hold this frame, in world space
     glm::vec3 m_weaponHold{0.0f};
     // Where the shoulders sit in the chest when nothing is being held
     std::array<glm::vec3, 2> m_shoulderRest{glm::vec3(0.0f), glm::vec3(0.0f)};
-    Transform m_muzzleFlashTransform;
+    float m_muzzleFlash = 0.0f;
  public:
     // Set when a shot is fired
     void SetMuzzleFlashShape(float roll, float spread)
@@ -565,7 +572,8 @@ private:
         m_muzzleFlashSpread = spread;
     }
     // How bright the flash is this frame, 0 to 1, for the light that goes with it
-    float MuzzleFlashStrength() const { return m_muzzleFlashTransform.scale.z; }
+    float MuzzleFlashStrength() const { return m_muzzleFlash; }
+    float MuzzleFlashRoll() const { return m_muzzleFlashRoll; }
  private:
     // Rolled and stretched differently every shot
     float m_muzzleFlashRoll = 0.0f;
@@ -606,6 +614,22 @@ private:
     TextureLibrary* m_textures = nullptr;
     // How far through the reload movement, kept separately from the reload itself
     float m_reloadPlay = 0.0f;
+    // Where the clip playing has the weapon and the hands, and where the one before left them
+    struct ClipPose
+    {
+        glm::vec3 shift{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+        std::array<glm::vec3, 2> hand{};
+        std::array<glm::quat, 2> handTurn{glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)};
+        std::array<bool, 2> handMoved{};
+    };
+    ClipPose m_seamShown;
+    ClipPose m_seamFrom;
+    const void* m_seamAsset = nullptr;
+    const void* m_seamClip = nullptr;
+    float m_seamAt = 0.0f;
+    float m_seam = 1.0f;
+    float m_seamSeconds = 0.2f;
     // How far the support hand has got back onto the weapon since it let go of it, 0 to 1
     float m_supportRejoin = 1.0f;
     // How the support hand was last turned in the reload, against the weapon, to come back from smoothly

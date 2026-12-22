@@ -357,7 +357,7 @@ void PredationGame::SyncEquippedWeapon()
 
     if (m_ammoSlot != Inventory::kNoSlot && m_weapon.HasWeapon())
     {
-        m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve);
+        m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve, m_weapon.side);
     }
     m_ammoSlot = slotNow;
 
@@ -377,6 +377,7 @@ void PredationGame::SyncEquippedWeapon()
         {
             m_weapon.rounds = slot.rounds;
             m_weapon.reserve = slot.reserve;
+            m_weapon.side = std::min(slot.side < 0 ? definition->sideRounds : slot.side, std::max(slot.reserve, 0));
         }
         PRED_LOG_INFO(Gameplay, "Equipped {} ({} rounds, {} spare)", definition->name, m_weapon.rounds,
                       m_weapon.reserve);
@@ -512,6 +513,7 @@ void PredationGame::ResolveShots()
             continue;
         }
         PlaySound(GunshotFor(held).Pick(), MuzzlePosition(), 0.85f, 1.0f, false);
+        MuzzleSmoke(DrawnMuzzle(), m_shots[i].direction);
         // The brass, a moment later, at your feet
         QueueSound(0.35f + 0.3f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX), "Weapons/casing",
                    m_player.State().position + glm::vec3(0.35f, 0.05f, 0.0f), 0.35f);
@@ -530,7 +532,7 @@ void PredationGame::ResolveShots()
             message.renderTick = m_client.RenderTick();
             m_client.SendShot(message);
 
-            ShotResult predicted = ResolveShot(physics, shot);
+            ShotResult predicted = flame ? ResolveShot(physics, shot) : ShotThroughGlass(shot, LocalPlayerId());
             if (flame)
             {
                 FlamePuff(LocalPlayerId(), *held, DrawnMuzzle(), shot.origin, predicted ? predicted.position : shot.origin + shot.direction * shot.range,
@@ -556,7 +558,7 @@ void PredationGame::ResolveShots()
             continue;
         }
 
-        ShotResult result = ResolveShot(physics, shot);
+        ShotResult result = flame ? ResolveShot(physics, shot) : ShotThroughGlass(shot, LocalPlayerId());
         ResolvePlayerHits(shot, LocalPlayerId(), result, PosesNow());
         const bool struckCreature = !flame && OnShotResolved(result, shot.origin, LocalPlayerId());
 
@@ -609,30 +611,32 @@ int PredationGame::AmmunitionShort(int crateIndex) const
 {
     const WeaponDefinition* weapon = EquippedWeapon();
     const std::vector<WorldObjects::AmmoCrate>& crates = m_world.AmmoCrates();
-    if (weapon == nullptr || crateIndex < 0 || crateIndex >= static_cast<int>(crates.size()) || crates[static_cast<size_t>(crateIndex)].weapon != weapon->item)
+    if (weapon == nullptr || crateIndex < 0 || crateIndex >= static_cast<int>(crates.size()))
     {
         return 0;
     }
     return std::max(weapon->reserveOnPickup - m_weapon.reserve, 0);
 }
 
-int PredationGame::RoundsInCrate(int crateIndex, int asked)
+int PredationGame::RoundsInCrate(int crateIndex, const WeaponDefinition& weapon, int asked)
 {
     const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex);
     if (crate == nullptr || asked <= 0)
     {
         return 0;
     }
-    if (crate->rounds >= 0)
+    if (crate->loads >= 0)
     {
-        return std::min(asked, crate->rounds);
+        return std::min(asked, crate->loads * weapon.magazineSize);
     }
-    return m_campaignOpen ? std::min(asked, std::max(Stock()[Armoury::AmmoKey(crate->weapon)], 0)) : asked;
+    return m_campaignOpen ? std::min(asked, std::max(Stock()[Armoury::AmmoKey(weapon.item)], 0)) : asked;
 }
 
 bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked)
 {
-    const int rounds = RoundsInCrate(crateIndex, asked);
+    // Whatever they are holding is what it is opened for
+    const WeaponDefinition* weapon = player == LocalPlayerId() ? EquippedWeapon() : WeaponHeldBy(player);
+    const int rounds = weapon != nullptr ? RoundsInCrate(crateIndex, *weapon, asked) : 0;
     if (rounds <= 0)
     {
         if (player == LocalPlayerId())
@@ -642,12 +646,13 @@ bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked)
         return false;
     }
     const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex);
-    if (crate->rounds < 0 && m_campaignOpen)
+    if (crate->loads < 0 && m_campaignOpen)
     {
-        Stock()[Armoury::AmmoKey(crate->weapon)] -= rounds;
+        Stock()[Armoury::AmmoKey(weapon->item)] -= rounds;
         CampaignChanged();
     }
-    m_world.DrawFromAmmoCrate(crateIndex, rounds, m_interactions);
+    const int loads = (rounds + weapon->magazineSize - 1) / std::max(weapon->magazineSize, 1);
+    m_world.DrawFromAmmoCrate(crateIndex, loads, m_interactions);
     if (player == LocalPlayerId())
     {
         GiveAmmunition(crateIndex, rounds);
@@ -659,9 +664,10 @@ bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked)
         event.index = static_cast<uint16_t>(crateIndex);
         event.player = player;
         event.item = static_cast<uint16_t>(rounds);
+        event.amount = static_cast<float>(loads);
         m_host.Broadcast(event);
     }
-    PRED_LOG_INFO(Gameplay, "Player {} took {} {} rounds from crate {}", player, rounds, crate->weapon, crateIndex);
+    PRED_LOG_INFO(Gameplay, "Player {} took {} {} rounds from crate {}", player, rounds, weapon->item, crateIndex);
     return true;
 }
 
@@ -674,6 +680,8 @@ void PredationGame::GiveAmmunition(int crateIndex, int rounds)
         return;
     }
     m_weapon.reserve = std::min(m_weapon.reserve + rounds, definition->reserveOnPickup);
+    // Its side filled first
+    m_weapon.side = std::min(definition->sideRounds, m_weapon.reserve);
     if (const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex); crate != nullptr)
     {
         if (const Transform* where = m_scene.GetTransform(crate->entity); where != nullptr)
@@ -777,6 +785,7 @@ void PredationGame::FollowBulletHoles()
 // Every hole gone, for a new game
 void PredationGame::ClearBulletHoles()
 {
+    ClearStains();
     for (const Entity hole : m_bulletHoles)
     {
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(hole))

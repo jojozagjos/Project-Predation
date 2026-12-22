@@ -179,6 +179,14 @@ public:
         }
     }
 
+    void AddSolid(const Transform& transform, const MeshData& data)
+    {
+        if (m_physics != nullptr)
+        {
+            Keep(m_physics->CreateMeshBody(data, transform));
+        }
+    }
+
     // As AddMesh, collided as a shape already made, or not at all when there is none
     void AddMesh(const std::string& name, const Transform& transform, const MeshData& data, const Material& material,
                  const PhysicsWorld::PreparedMesh& shape)

@@ -2331,7 +2331,7 @@ TEST_CASE("A beacon is put together in order -- mast, dish, cell -- aimed as its
     CHECK(state.stage == MissionState::Stage::Carry);
 }
 
-TEST_CASE("Samples: the core drill set up on each outcrop, fed down with pauses to cool, each core into the cold case aboard", "[mission]")
+TEST_CASE("Samples: the core drill set up on each outcrop, fed down with pauses to cool, each core taken out and carried to the cold case", "[mission]")
 {
     using MissionRules::Worked;
     using namespace MissionRules;
@@ -2342,7 +2342,6 @@ TEST_CASE("Samples: the core drill set up on each outcrop, fed down with pauses 
         plan.markers.emplace_back(static_cast<float>(k) * 30.0f, 0.0f, 0.0f);
     }
     MissionState state = MissionRules::Start(plan);
-    bool spoiled = false;
     CHECK(WorkSamples(state, plan, kSampleSet, false) == Worked::Nothing); // No drill carried
     CHECK(WorkSamples(state, plan, kDrillMotor, false) == Worked::Nothing); // Not set up
     for (int site = 0; site < MissionSpec::kSampleSites; ++site)
@@ -2374,32 +2373,24 @@ TEST_CASE("Samples: the core drill set up on each outcrop, fed down with pauses 
         CHECK(WorkSamples(state, plan, kDrillFeed, false) == Worked::Nothing); // As deep as it goes
         CHECK(WorkSamples(state, plan, kDrillCore, false) == Worked::Nothing); // Its motor running
         CHECK(WorkSamples(state, plan, kDrillMotor, false) == Worked::Switched);
+        CHECK(CoreUp(state));
+        CHECK(WorkSamples(state, plan, kDrillPack, false) == Worked::Nothing); // A core left in it
         CHECK(WorkSamples(state, plan, kDrillCore, false) == Worked::Opened);
+        CHECK_FALSE(CoreUp(state));
         CHECK(((state.cored >> site) & 1u) != 0u);
         CHECK(WorkSamples(state, plan, kDrillPack, false) == Worked::Switched);
         CHECK(state.drillAt == 0);
         CHECK(WorkSamples(state, plan, kSampleSet + site, true) == Worked::Nothing);
-        if (site == 0 && !spoiled)
-        {
-            spoiled = true;
-            // Warmed through before it went in the case
-            SpoilSamples(state);
-            CHECK(state.cored == 0);
-            --site;
-            continue;
-        }
         if (site == 1)
         {
-            CHECK(WorkSamples(state, plan, kColdCase, false) == Worked::Nothing); // The drill not carried
-            CHECK(WorkSamples(state, plan, kColdCase, true) == Worked::Switched);
-            CHECK(LooseCores(state) == 0);
-            SpoilSamples(state); // Those in the case keep
-            CHECK(state.cored == state.cased);
-            CHECK(state.cased != 0);
+            CHECK(WorkSamples(state, plan, kColdCase, true, 0) == Worked::Nothing); // No core carried
+            CHECK(WorkSamples(state, plan, kColdCase, false, 1) == Worked::Switched);
+            CHECK(std::popcount(static_cast<unsigned>(LooseCores(state))) == 1);
         }
     }
     CHECK(state.stage == MissionState::Stage::Find);
-    CHECK(WorkSamples(state, plan, kColdCase, true) == Worked::Done);
+    CHECK(WorkSamples(state, plan, kColdCase, false, 2) == Worked::Done);
+    CHECK(LooseCores(state) == 0);
     CHECK(state.stage == MissionState::Stage::Carry);
 }
 

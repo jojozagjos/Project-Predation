@@ -154,11 +154,11 @@ def feed(t):
 
 CLIPS = [
     clip('reload', 1.50, root=[key(0)] + change(0.20) + [key(1.32), key(1.50)], hand_left=feed(0.20) + [key(1.28), key(1.50)], magazine=drop(0.20, 1.50), magazine_new=fresh(0.20, 1.50)),
-    clip('reload_empty', 1.95,
-         root=[key(0)] + change(0.20) + [key(1.24, (-0.015, 0.040, -0.030), (-10, 8, -12)), key(1.36, (-0.015, 0.040, -0.052), (-12, 8, -12)), key(1.44, (-0.015, 0.034, -0.014), (-3, 8, -10)), key(1.74), key(1.95)],
-         hand_left=feed(0.20) + [key(1.14, *over), key(1.24, *held), key(1.28, *held), key(1.37, *racked), key(1.46, *away), key(1.74), key(1.95)],
-         slide=[key(0, BACK), key(1.28, BACK), key(1.37, (0, 0, -0.038)), key(1.38, (0, 0, -0.038), ease='linear'), key(1.42), key(1.95)],
-         magazine=drop(0.20, 1.95), magazine_new=fresh(0.20, 1.95)),
+    clip('reload_empty', 2.10,
+         root=[key(0)] + change(0.20) + [key(1.34, (-0.015, 0.040, -0.030), (-10, 8, -12)), key(1.46, (-0.015, 0.040, -0.052), (-12, 8, -12)), key(1.54, (-0.015, 0.034, -0.014), (-3, 8, -10)), key(1.86), key(2.10)],
+         hand_left=feed(0.20) + [key(1.25, *over), key(1.34, *held), key(1.38, *held), key(1.47, *racked), key(1.56, *away), key(1.86), key(2.10)],
+         slide=[key(0, BACK), key(1.38, BACK), key(1.47, (0, 0, -0.038)), key(1.48, (0, 0, -0.038), ease='linear'), key(1.52), key(2.10)],
+         magazine=drop(0.20, 2.10), magazine_new=fresh(0.20, 2.10)),
     clip('fire', 0.14, slide=[key(0), key(0.03, BACK, ease='linear'), key(0.05, BACK), key(0.10), key(0.14)], trigger=[key(0), key(0.02, (0, 0, -0.004)), key(0.10, (0, 0, -0.003)), key(0.14)],
          hammer=[key(0), key(0.02, (0, 0, 0), (-32, 0, 0)), key(0.10, (0, 0, 0), (-32, 0, 0)), key(0.14)]),
     clip('empty', 0.10, slide=[key(0, BACK), key(0.10, BACK)]),

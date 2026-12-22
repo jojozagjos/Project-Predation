@@ -26,8 +26,20 @@ std::string ModelOf(const ItemDefinition& definition)
 MeshData ScreenMesh(const ItemDefinition& definition)
 {
     MeshData mesh;
-    const float w = definition.size.x * 0.43f;
-    const float d = definition.size.z * 0.42f;
+    const float w = ScreenSize(definition).x * 0.5f;
+    const float d = ScreenSize(definition).y * 0.5f;
+    if (definition.device == "radio")
+    {
+        // On the face of it, its left where whoever holds it sees it
+        const glm::vec3 middle{0.0f, -0.0145f, -0.0212f};
+        const glm::vec3 out{0.0f, 0.0f, -1.0f};
+        mesh.vertices.push_back(MeshVertex{middle + glm::vec3(w, d, 0.0f), out, {0.02f, 0.02f}});
+        mesh.vertices.push_back(MeshVertex{middle + glm::vec3(-w, d, 0.0f), out, {0.98f, 0.02f}});
+        mesh.vertices.push_back(MeshVertex{middle + glm::vec3(-w, -d, 0.0f), out, {0.98f, 0.98f}});
+        mesh.vertices.push_back(MeshVertex{middle + glm::vec3(w, -d, 0.0f), out, {0.02f, 0.98f}});
+        mesh.indices = {0, 2, 1, 0, 3, 2};
+        return mesh;
+    }
     const float y = definition.size.y * 0.5f + 0.002f;
     const glm::vec3 up{0.0f, 1.0f, 0.0f};
     mesh.vertices.push_back(MeshVertex{{-w, y, -d}, up, {0.02f, 0.02f}});
@@ -45,6 +57,11 @@ uint32_t Scaled(uint32_t colour, const glm::vec3& by)
 }
 
 } // namespace
+
+glm::vec2 ScreenSize(const ItemDefinition& definition)
+{
+    return definition.device == "radio" ? glm::vec2(0.046f, 0.031f) : glm::vec2(definition.size.x * 0.86f, definition.size.z * 0.84f);
+}
 
 MeshData ItemMesh(const ItemDefinition& definition, const WeaponDatabase* weapons)
 {
@@ -96,6 +113,10 @@ std::vector<ItemPart> ItemParts(const ItemDefinition& definition, const WeaponDa
             parts.reserve(visual.parts.size());
             for (WeaponVisual::Part& part : visual.parts)
             {
+                if (part.spare)
+                {
+                    continue;
+                }
                 parts.push_back({std::move(part.mesh), part.material, part.rest, {}, {}, false});
             }
             if (!parts.empty())

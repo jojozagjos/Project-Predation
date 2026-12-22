@@ -256,17 +256,18 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     }
     const std::vector<std::string> doors{"door_", "locker", "ammo_crate"};
     const std::vector<std::string> caves{"adit_"};
-    const std::vector<std::string> outside{"pad_", "sea_", "site_"};
+    const std::vector<std::string> outside{"pad_", "sea_", "site_", "tank_"};
     const std::vector<std::string> scenes{"scene_"};
     const std::vector<std::string> rocks{"deposit_", "outcrop_"};
     const std::vector<std::string> mission{"mission_", "beacon_", "cold_case", "drill_", "plant_", "rack_bay", "rack_board", "rack_led", "rack_port", "rack_sled", "rack_unit", "survey_"};
     // Shown as they are put together, below
+    const std::vector<std::string> roofs{"roof_"};
     const std::vector<std::string> structures{"gantry", "pipe_rack_", "solar_", "fence_", "headframe_"};
     yard.Section("furniture");
     for (const std::string& name : names)
     {
         bool elsewhere = name == "clock_hour" || name == "clock_minute" || name.rfind("item_", 0) == 0 || (name.rfind("plant_", 0) == 0 && name != "plant_pot");
-        for (const auto* group : {&doors, &caves, &outside, &scenes, &rocks, &mission, &structures})
+        for (const auto* group : {&doors, &caves, &outside, &scenes, &rocks, &mission, &structures, &roofs})
         {
             elsewhere = elsewhere || (name != "plant_pot" && std::any_of(group->begin(), group->end(), [&](const std::string& start) { return name.rfind(start, 0) == 0; }));
         }
@@ -277,6 +278,7 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     }
     family("doors and lockers", doors);
     family("mission", mission);
+    family("on the roofs", roofs);
     family("what was left", scenes);
     family("pad", outside);
     family("cave ways", caves);
@@ -405,6 +407,15 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     for (const ShipKind& kind : kShipKinds)
     {
         yard.Show(kind.id, HullParts(kind));
+    }
+
+    yard.Section("aboard");
+    for (const char* name : {"suit_locker", "door_control", "hangar_doors"})
+    {
+        if (const std::shared_ptr<ModelAsset> model = Vehicles::Load(name))
+        {
+            yard.Show(name, Cargo::Drawn(*model));
+        }
     }
 
     const float end = yard.End() - 4.0f;

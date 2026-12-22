@@ -248,7 +248,7 @@ void PredationGame::DrawKit(const Loadout& wanted)
     // Whatever is in the hands is put down first
     if (m_ammoSlot != Inventory::kNoSlot && m_weapon.HasWeapon())
     {
-        m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve);
+        m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve, m_weapon.side);
     }
     m_inventory.SelectSlot(Inventory::kNoSlot);
     m_weapon = WeaponState{};

@@ -26,6 +26,8 @@ struct Material
     TextureHandle normalTexture;
     // Or, with no surface set laid on (surfaceScale 0), a normal map by the mesh's own coordinates
     bool normalByUV = false;
+    // And that map holding more: red and green the normal, blue how metallic, alpha how rough
+    bool normalPacked = false;
     float surfaceScale = 0.0f;
     // How much of the set's own colour shows
     float surfaceKeep = 1.0f;
@@ -33,6 +35,8 @@ struct Material
     bool surfaceNatural = false;
     // Laid on the thing itself
     bool surfaceOnThing = false;
+    // Or on a skinned thing as it is at rest (MeshLibrary::CreateSkinned), by each vertex's uv.x of it
+    bool surfaceOnRest = false;
     // Worn paint
     float surfaceWear = 0.0f;
     glm::vec3 bareMetal{0.62f, 0.63f, 0.64f};

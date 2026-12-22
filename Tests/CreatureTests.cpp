@@ -2305,6 +2305,79 @@ TEST_CASE("Hunting together: with another of its kind at them, a stalker goes ro
     CHECK(behind);
 }
 
+TEST_CASE("A long way from everybody, a hunter works its way back to within reach of them", "[creature][roam]")
+{
+    const uint32_t seed = SeedWhere([](const CreatureTraits& t) { return t.aggression > 0.5f; });
+    REQUIRE(seed != 0);
+    CreatureHarness harness(seed);
+    glm::vec3 at;
+    glm::vec3 people;
+    REQUIRE(OpenView(harness, 14.0f, at, people));
+    // As far from there as the map lets it start
+    glm::vec3 start = harness.creature->Position();
+    uint32_t draw = 5;
+    for (int i = 0; i < 200; ++i)
+    {
+        glm::vec3 point;
+        if (harness.nav.RandomPointNear({0.0f, 0.0f, 0.0f}, 60.0f, draw, point) && Horizontal(point, people) > Horizontal(start, people))
+        {
+            start = point;
+        }
+    }
+    REQUIRE(Horizontal(start, people) > 34.0f);
+    harness.creature->SetShownState(start, 0.0f, 0.0f, 0.0f, true);
+    constexpr float dt = 1.0f / 60.0f;
+    float nearest = 1.0e9f;
+    for (float t = 0.0f; t < 45.0f && nearest > 32.0f; t += dt)
+    {
+        harness.time += dt;
+        CreatureSenses senses = harness.Senses({});
+        senses.drawn = true;
+        senses.drawnTo = people;
+        harness.creature->Update(senses, harness.time, dt);
+        nearest = std::min(nearest, Horizontal(harness.creature->Position(), people));
+    }
+    INFO("from " << Horizontal(start, people) << " m; its mind:" << MindOf(*harness.creature));
+    CHECK(nearest <= 32.0f);
+}
+
+TEST_CASE("In the dark at the edge of somebody's view, a stalker holds dead still, and not for ever", "[creature][stalk]")
+{
+    const uint32_t seed = SeedWhere([](const CreatureTraits& t) { return t.stealth > 0.85f && t.aggression > 0.5f && t.fear < 0.6f; });
+    REQUIRE(seed != 0);
+    CreatureHarness harness(seed);
+    glm::vec3 at;
+    glm::vec3 player;
+    REQUIRE(OpenView(harness, 14.0f, at, player));
+    constexpr float dt = 1.0f / 60.0f;
+    float held = 0.0f;
+    float longest = 0.0f;
+    float moved = 0.0f;
+    for (float t = 0.0f; t < 25.0f; t += dt)
+    {
+        harness.time += dt;
+        const glm::vec3 before = harness.creature->Position();
+        // Looking a little to one side of it, whatever it does
+        SensedPlayer person = Watching(1, player, before);
+        person.forward = glm::angleAxis(glm::radians(32.0f), glm::vec3(0.0f, 1.0f, 0.0f)) * person.forward;
+        CreatureSenses senses = harness.Senses({person});
+        senses.lightAt = [](const glm::vec3&) { return 0.05f; };
+        harness.creature->Update(senses, harness.time, dt);
+        const bool holding = harness.creature->Brain().HoldingStill() && harness.creature->Brain().Current() == Behavior::Stalk;
+        held = holding ? held + dt : 0.0f;
+        longest = std::max(longest, held);
+        // Once it has had time to stop
+        if (held > 0.6f)
+        {
+            moved += Horizontal(before, harness.creature->Position());
+        }
+    }
+    INFO("held for " << longest << " s, moved " << moved << " m; its mind:" << MindOf(*harness.creature));
+    CHECK(longest > 1.0f);
+    CHECK(longest < 6.0f);
+    CHECK(moved < 0.3f);
+}
+
 TEST_CASE("In a storm, a creature goes in under a roof and keeps in", "[creature][weather]")
 {
     CreatureHarness harness(7);
@@ -2359,7 +2432,8 @@ TEST_CASE("Shot at in the open, a big hunter goes for the shooter without changi
                 nextShot = harness.time + 1.5f;
             }
             const Behavior now = harness.creature->Brain().Current();
-            changes += now != last ? 1 : 0;
+            // From the first shot at it
+            changes += now != last && nextShot > 3.1f ? 1 : 0;
             last = now;
             if (now == Behavior::Attack)
             {
@@ -2369,7 +2443,7 @@ TEST_CASE("Shot at in the open, a big hunter goes for the shooter without changi
         INFO("seed " << seed << ", " << changes << " changes of mind" << MindOf(*harness.creature));
         CHECK(firstAttack > 0.0f);
         CHECK(firstAttack < 14.0f);
-        CHECK(changes <= 3);
+        CHECK(changes <= 2);
     }
     CHECK(tried == 6);
 }

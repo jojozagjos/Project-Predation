@@ -172,17 +172,30 @@ def in_hand(t, hand, spot, turn=(0, 0, 0), visible=1):
     return key(t, *HOLD.holding(hand, spot, turn), visible, 'left')
 
 
+def later(t):
+    # The hand's turns over to the rack and back given their time
+    was, now = (0, 0.20, 0.25, 0.33, 0.46, 0.53, 0.60, 0.70), (0, 0.27, 0.31, 0.40, 0.54, 0.61, 0.68, 0.80)
+    for a, b, c, d in zip(was, was[1:], now, now[1:]):
+        if t <= b:
+            return c + (d - c) * (t - a) / (b - a)
+    return now[-1]
+
+
+def slowed(keys):
+    return [{**k, 'time': later(k['time'])} for k in keys]
+
+
 rolled = [key(0, (0.02, 0.045, -0.05), (-6, 10, 62)), key(0.14, (0.02, 0.045, -0.05), (-6, 10, 60)), key(0.30, (0.02, 0.040, -0.05), (-4, 10, 66)), key(0.52, (0.02, 0.043, -0.05), (-6, 10, 62)),
           key(0.60, (0.02, 0.052, -0.045), (-8, 10, 60)), key(0.70, (0.02, 0.045, -0.05), (-6, 10, 62))]
 lift = [key(0), key(0.50), key(0.58, (0, 0.008, 0), (0, 0, 0)), key(0.70)]
 
 
 def feed(name, first, first_at, first_turn):
-    return clip(name, 0.70, root=rolled, lift=lift,
-                hand_left=[key(0, *clear), key(0.20, *first), key(0.25, *first), key(0.33, *(pull if name == 'reload' else first)), key(0.46, *under), key(0.53, *inside), key(0.60, *home), key(0.70, *clear)],
-                shell=[in_hand(0, first, first_at, first_turn, 0), in_hand(0.20, first, first_at, first_turn), in_hand(0.25, first, first_at, first_turn),
+    return clip(name, 0.80, root=slowed(rolled), lift=slowed(lift),
+                hand_left=slowed([key(0, *clear), key(0.25, *first), key(0.27, *first), key(0.34, *(pull if name == 'reload' else first)), key(0.46, *under), key(0.53, *inside), key(0.60, *home), key(0.70, *clear)]),
+                shell=slowed([in_hand(0, first, first_at, first_turn, 0), in_hand(0.20, first, first_at, first_turn), in_hand(0.25, first, first_at, first_turn),
                        in_hand(0.33, pull, (SHELL_X + 0.030, SHELL_Y - 0.020, RACK[-1] - 0.01), (-70, 0, 0)) if name == 'reload' else in_hand(0.33, first, first_at, first_turn),
-                       in_hand(0.46, under, (0.004, -0.004, -0.122)), in_hand(0.53, inside, (0, 0.034, -0.110)), in_hand(0.58, home, (0, TUBE, -0.050)), in_hand(0.581, home, (0, TUBE, -0.050), (0, 0, 0), 0)])
+                       in_hand(0.46, under, (0.004, -0.004, -0.122)), in_hand(0.53, inside, (0, 0.034, -0.110)), in_hand(0.58, home, (0, TUBE, -0.050)), in_hand(0.581, home, (0, TUBE, -0.050), (0, 0, 0), 0)]))
 
 
 # Run dry: the action open, one shell straight over the top into the port, the pump slammed shut

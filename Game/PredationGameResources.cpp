@@ -72,7 +72,7 @@ void PredationGame::BuildDeposits()
         Deposit& deposit = m_deposits[i];
         deposit.at.y = m_facility.Terrain().Height(deposit.at.x, deposit.at.z);
         const ResourceDef* def = m_resourceRules.Find(deposit.key);
-        const Material vein = Surfaces::Ore(deposit.key, def != nullptr ? def->color : glm::vec3(0.6f));
+        const Material vein = Surfaces::Ore(deposit.key, glm::mix(def != nullptr ? def->color : glm::vec3(0.6f), look.rock, deposit.key == "res_helium3" ? 0.6f : 0.2f));
         DepositProp prop;
         Transform placed;
         placed.position = deposit.at;

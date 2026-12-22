@@ -83,8 +83,7 @@ WorldEventMessage MissionEvent(const MissionState& state)
     event.reserve |= static_cast<uint16_t>(state.extra ? 1u << 8 : 0u);
     // (A plant's chain.)
     event.packed[1] = (state.beacon & 0xFu) | (static_cast<uint32_t>(state.bearing & 0x1Fu) << 4) | (static_cast<uint32_t>(state.tilt & 0x7u) << 9) |
-                      (static_cast<uint32_t>(state.cored & 0x7u) << 12) | (static_cast<uint32_t>(state.cased & 0x7u) << 15) |
-                      (static_cast<uint32_t>(std::clamp(state.cold * 0.5f, 0.0f, 255.0f)) << 21);
+                      (static_cast<uint32_t>(state.cored & 0x7u) << 12) | (static_cast<uint32_t>(state.cased & 0x7u) << 15);
     event.packed[0] = (state.plant & 0xFu) | (static_cast<uint32_t>(std::min<uint8_t>(state.primed, 15)) << 4) | (static_cast<uint32_t>(state.valves & 0xFu) << 8);
     event.packed[2] = (state.seen & 0xFFFu) | (static_cast<uint32_t>(state.drillAt & 0x3u) << 12) | (static_cast<uint32_t>(state.depth & 0x7u) << 14) |
                       (static_cast<uint32_t>(state.heat & 0x3u) << 17) | (state.motor ? 1u << 19 : 0u) | (state.bound ? 1u << 20 : 0u);
@@ -114,7 +113,6 @@ MissionState MissionFrom(const WorldEventMessage& event)
     state.heat = static_cast<uint8_t>((event.packed[2] >> 17) & 0x3u);
     state.motor = ((event.packed[2] >> 19) & 1u) != 0u;
     state.bound = ((event.packed[2] >> 20) & 1u) != 0u;
-    state.cold = static_cast<float>((event.packed[1] >> 21) & 0xFFu) * 2.0f;
     state.primed = static_cast<uint8_t>((event.packed[0] >> 4) & 0xFu);
     state.valves = static_cast<uint8_t>((event.packed[0] >> 8) & 0xFu);
     state.seen = static_cast<uint16_t>(event.packed[2] & 0xFFFu);
@@ -356,7 +354,7 @@ void PredationGame::RegisterMissionCommands()
     console.RegisterCommand("give", "Put something in this player's own hands, by its key (solo or the host): give <item key> [count]",
                             [this](const std::vector<std::string>& args)
                             {
-                                const ItemId item = args.size() >= 2 ? m_items.IdOf(args[1]) : kInvalidItem;
+                                const ItemId item = args.size() >= 2 ? m_items.Called(args[1]) : kInvalidItem;
                                 if (item == kInvalidItem || !IsAuthority())
                                 {
                                     m_app->GetConsole().PrintError("usage: give <item key> [count] (solo or the host)");
@@ -365,6 +363,20 @@ void PredationGame::RegisterMissionCommands()
                                 const int count = args.size() >= 3 ? std::max(std::atoi(args[2].c_str()), 1) : 1;
                                 m_app->GetConsole().Print("Given " + std::to_string(m_inventory.Add(m_items, item, count)) + " " + args[1]);
                             });
+    console.SetCompleter("give",
+                         [this](size_t argument)
+                         {
+                             std::vector<std::string> names;
+                             for (const ItemDefinition& item : m_items.All())
+                             {
+                                 if (argument == 1)
+                                 {
+                                     names.push_back(m_items.CalledBy(item.id));
+                                 }
+                             }
+                             std::sort(names.begin(), names.end());
+                             return names;
+                         });
     console.RegisterCommand("finder_read", "What a direction finder held here reads: how strong the signal is and which way it seems (degrees, 0 ahead, 90 right)",
                             [this](const std::vector<std::string>&)
                             {
@@ -576,6 +588,7 @@ void PredationGame::ResetMission()
     m_fuelItem = m_items.IdOf(m_missionPlan.kind == MissionPlan::Kind::Restore ? "scrubber_cartridge" : "fuel_can");
     m_beaconItems = {m_items.IdOf("beacon_mast"), m_items.IdOf("beacon_dish"), m_items.IdOf("beacon_cell")};
     m_drillItem = m_items.IdOf("core_drill");
+    m_coreItem = m_items.IdOf("rock_core");
     m_drillCoolIn = MissionSpec::kDrillCoolSeconds;
     m_markerItem = m_items.IdOf("survey_marker");
     m_surveySent = m_mission;
@@ -693,6 +706,7 @@ glm::vec3 PredationGame::MissionArrival(uint8_t player) const
 void PredationGame::ShowMission()
 {
     m_missionProps.SetColourSafe(cv_colourSafe.Get());
+    m_missionProps.SetCarried(Carries(LocalPlayerId(), m_drillItem), Carries(LocalPlayerId(), m_coreItem));
     m_missionProps.Show(m_scene, m_interactions, &m_app->GetTextures(), m_mission, static_cast<float>(m_lightClock));
     // The building's lamps, each circuit through its breaker on the board
     for (size_t c = 0; c < m_missionPlan.circuits.size(); ++c)
@@ -975,7 +989,7 @@ void PredationGame::OnMissionOver()
     StowSamples(m_mission.aboard);
     // The drive (and the records drive) is the Company's now
     for (const ItemId handedIn : {m_driveItem, m_recordsItem, m_markerItem, m_boardItem, m_copyItem, m_fuelItem, m_items.IdOf("direction_finder"), m_beaconItems[0],
-                                  m_beaconItems[1], m_beaconItems[2], m_drillItem})
+                                  m_beaconItems[1], m_beaconItems[2], m_drillItem, m_coreItem})
     {
         if (handedIn == kInvalidItem)
         {
@@ -1108,6 +1122,7 @@ void PredationGame::EnterDevice(MissionProps::Device device)
     m_deviceLeaving = false;
     m_deviceDoneFor = 0.0f;
     m_deviceForDoor = !m_missionProps.Workable(device, m_mission) && m_missionProps.Openable(device, m_mission);
+    m_inventoryOpen = false;
     // The pointer, to work it with by hand
     m_wantMouseCaptured = false;
     UpdateMouseCapture();
@@ -1805,7 +1820,7 @@ void PredationGame::UpdateMission(float dt)
 
     m_missionSendIn -= dt;
     UpdateSamples(dt);
-    const bool counting = m_mission.stage == Stage::Downloading || m_mission.Launching() || (m_missionPlan.kind == MissionPlan::Kind::Samples && MissionRules::LooseCores(m_mission) != 0u) ||
+    const bool counting = m_mission.stage == Stage::Downloading || m_mission.Launching() ||
                           (m_missionPlan.kind == MissionPlan::Kind::Survey && m_mission.attended);
     if (changed || (counting && m_missionSendIn <= 0.0f))
     {
@@ -1851,8 +1866,6 @@ void PredationGame::DrawMissionHud()
                                       ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs |
                                       ImGuiWindowFlags_NoBackground;
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const ImVec4 heading{0.62f, 0.66f, 0.7f, 1.0f};
-    const ImVec4 text{0.86f, 0.88f, 0.9f, 1.0f};
     const ImVec4 warning{0.92f, 0.52f, 0.36f, 1.0f};
 
     if (over)
@@ -1860,6 +1873,7 @@ void PredationGame::DrawMissionHud()
         DrawReport();
         return;
     }
+    Objectives::Update(m_objectives, m_mission, m_missionFoundNoPower);
 
     // Up close to a device
     m_deviceNoteFor = std::max(m_deviceNoteFor - ImGui::GetIO().DeltaTime, 0.0f);
@@ -1890,122 +1904,170 @@ void PredationGame::DrawMissionHud()
         }
         ImGui::End();
     }
+}
 
-    // The objective, top left, under the microphone meter when there is one
-    if (ShuttleFlying())
+bool PredationGame::MissionNotesShown() const
+{
+    return m_mission.stage != Stage::None && m_mission.stage != Stage::Over && AtSite() && !ShuttleFlying();
+}
+
+void PredationGame::CoreNotes(std::vector<ObjectiveNote>& notes) const
+{
+    // What to do next with the core drill
+    using Look = ObjectiveNote::Look;
+    const int cored = std::popcount(static_cast<unsigned>(m_mission.cored));
+    const int cased = std::popcount(static_cast<unsigned>(m_mission.cased));
+    const int carried = m_coreItem != kInvalidItem ? m_inventory.CountOf(m_coreItem) : 0;
+    const bool more = cored < MissionSpec::kSampleSites;
+    std::string now;
+    if (MissionRules::CoreUp(m_mission))
     {
-        Objectives::Update(m_objectives, m_mission, m_missionFoundNoPower);
-        return;
+        now = "Take the core out of the drill.";
     }
-    ImGui::SetNextWindowPos({viewport->Pos.x + 16.0f, viewport->Pos.y + 44.0f}, ImGuiCond_Always);
-    if (ImGui::Begin("##Mission", nullptr, kHud))
+    else if (m_mission.drillAt != 0 && ((m_mission.cored >> (m_mission.drillAt - 1)) & 1u) != 0u)
     {
-        ImGui::TextColored(heading, "OBJECTIVE");
-        // What there is to do now, as the mission's steps have it (Objectives)
-        Objectives::Update(m_objectives, m_mission, m_missionFoundNoPower);
-        const std::vector<int> open = m_objectives.Open();
-        bool first = true;
-        for (const int index : open)
+        now = "Pack up the drill.";
+    }
+    else if (m_mission.drillAt != 0)
+    {
+        now = m_mission.bound                                 ? "The drill has jammed. Wait for it to cool."
+              : !m_mission.motor                              ? "Switch the drill on."
+              : m_mission.depth >= MissionSpec::kCoreDepth    ? "Switch the drill off."
+                                                              : "Pull the lever to drill down.";
+    }
+    else if (more && !CrewCarries(m_drillItem))
+    {
+        now = cored == 0 ? "Get the core drill from the crate in the shuttle." : "Pick the core drill back up.";
+    }
+    else if (more)
+    {
+        now = "Set the drill up on the rock at a blue flag.";
+    }
+    else
+    {
+        now = carried > 0 ? "Put the cores in the cold case in the shuttle." : "Get all the cores into the cold case in the shuttle.";
+    }
+    notes.push_back({Look::Now, now});
+    notes.push_back({Look::Small, std::to_string(cored) + " of " + std::to_string(MissionSpec::kSampleSites) + " cores drilled, " + std::to_string(cased) + " in the cold case."});
+}
+
+void PredationGame::MissionNotes(std::vector<ObjectiveNote>& notes, bool all) const
+{
+    using Look = ObjectiveNote::Look;
+    const auto add = [&notes](Look look, std::string text) { notes.push_back({look, std::move(text)}); };
+    const std::vector<int> open = m_objectives.Open();
+    const auto inHand = [&](const Objectives::Step& step)
+    {
+        // One worked at something while somebody stays there
+        const bool readings = step.def->kind == Objectives::Kind::Readings;
+        const bool worked = readings || step.def->kind == Objectives::Kind::Download;
+        const int markers = static_cast<int>(m_missionPlan.markers.size());
+        const std::string count = readings && markers > 1 ? "  (" + std::to_string(std::popcount(static_cast<unsigned>(m_mission.readings))) + " of " +
+                                                                std::to_string(markers) + " taken)"
+                                                          : std::string();
+        const std::string percent = ": " + std::to_string(static_cast<int>(m_mission.progress * 100.0f)) + "%";
+        // A survey's readings
+        if (readings && m_missionPlan.kind == MissionPlan::Kind::Survey && m_mission.stage == Stage::Find)
         {
-            if (!first)
+            std::string label = m_mission.attended ? step.def->working : Objectives::TextOf(step);
+            if (!label.empty() && label.back() == '.')
             {
-                ImGui::TextDisabled("+ %d more (Tab)", static_cast<int>(open.size()) - 1);
-                break;
+                label.pop_back();
             }
-            first = false;
-            const Objectives::Step& step = m_objectives.steps[static_cast<size_t>(index)];
-            // One worked at something while somebody stays there
-            const bool readings = step.def->kind == Objectives::Kind::Readings;
-            const bool worked = readings || step.def->kind == Objectives::Kind::Download;
-            const int all = static_cast<int>(m_missionPlan.markers.size());
-            const std::string count =
-                readings && all > 1 ? "  (" + std::to_string(std::popcount(static_cast<unsigned>(m_mission.readings))) + " of " + std::to_string(all) + " taken)"
-                                    : std::string();
-            // A survey's readings
-            if (readings && m_missionPlan.kind == MissionPlan::Kind::Survey && m_mission.stage == Stage::Find)
+            add(Look::Now, label + percent + count);
+            add(Look::Small, std::to_string(MissionRules::MarkersWorking(m_mission)) + " of " + std::to_string(markers) + " markers working.");
+            if (!m_mission.attended && !step.def->paused.empty())
             {
-                const int working = MissionRules::MarkersWorking(m_mission);
-                std::string label = m_mission.attended ? step.def->working : Objectives::TextOf(step);
-                if (!label.empty() && label.back() == '.')
-                {
-                    label.pop_back();
-                }
-                ImGui::TextColored(text, "%s: %d%%%s", label.c_str(), static_cast<int>(m_mission.progress * 100.0f), count.c_str());
-                ImGui::TextDisabled("%d of %d markers working.", working, all);
-                if (!m_mission.attended && !step.def->paused.empty())
-                {
-                    ImGui::TextColored(warning, "%s", step.def->paused.c_str());
-                }
+                add(Look::Warning, step.def->paused);
+            }
+            return;
+        }
+        if (worked && m_mission.stage == Stage::Downloading)
+        {
+            add(Look::Now, (step.def->working.empty() ? step.def->text : step.def->working) + percent + count);
+            // Going on by itself
+            if (!(m_mission.powered && m_mission.supplied && m_mission.fed) && !step.def->paused.empty())
+            {
+                add(Look::Warning, step.def->paused);
+            }
+            return;
+        }
+        if (step.def->kind == Objectives::Kind::Cores)
+        {
+            CoreNotes(notes);
+            return;
+        }
+        add(Look::Now, Objectives::TextOf(step) + count);
+        // A secured terminal's code
+        if (step.def->kind == Objectives::Kind::Code && m_mission.found)
+        {
+            add(Look::Small, m_hintRead && !m_missionProps.HintText().empty()
+                                 ? "The note says: \"" + m_missionProps.HintText() + "\""
+                                 : std::string("There is a note about the code by the terminal."));
+        }
+        if (step.def->kind == Objectives::Kind::Carry && m_driveItem != kInvalidItem && m_inventory.CountOf(m_driveItem) > 0)
+        {
+            add(Look::Small, "You have the drive.");
+        }
+    };
+    if (all)
+    {
+        for (size_t i = 0; i < m_objectives.steps.size(); ++i)
+        {
+            const Objectives::Step& step = m_objectives.steps[i];
+            if (!step.known || step.def == nullptr)
+            {
                 continue;
             }
-            if (worked && m_mission.stage == Stage::Downloading)
+            if (step.done)
             {
-                const std::string& working = step.def->working.empty() ? step.def->text : step.def->working;
-                ImGui::TextColored(text, "%s: %d%%%s", working.c_str(), static_cast<int>(m_mission.progress * 100.0f), count.c_str());
-                // Going on by itself
-                if (!(m_mission.powered && m_mission.supplied && m_mission.fed) && !step.def->paused.empty())
-                {
-                    ImGui::TextColored(warning, "%s", step.def->paused.c_str());
-                }
-                continue;
+                add(Look::Done, Objectives::TextOf(step));
             }
-            ImGui::TextColored(text, "%s%s", Objectives::TextOf(step).c_str(), count.c_str());
-            // A secured terminal's code
-            if (step.def->kind == Objectives::Kind::Code && m_mission.found)
+            else if (std::find(open.begin(), open.end(), static_cast<int>(i)) != open.end())
             {
-                if (m_hintRead && !m_missionProps.HintText().empty())
+                inHand(step);
+                if (const std::string hint = Objectives::HintOf(step, m_missionPlan); !hint.empty())
                 {
-                    ImGui::TextDisabled("The note by the terminal: \"%s\"", m_missionProps.HintText().c_str());
-                }
-                else
-                {
-                    ImGui::TextDisabled("There is a note stuck on the bench by the terminal: where they left the code.");
+                    add(Look::Small, hint);
                 }
             }
-            if (step.def->kind == Objectives::Kind::Carry && m_driveItem != kInvalidItem && m_inventory.CountOf(m_driveItem) > 0)
+            else
             {
-                ImGui::TextDisabled("You have the drive.");
+                add(Look::Later, Objectives::TextOf(step));
             }
-        }
-        // The optional goal (MissionPlan::extra)
-        if (m_missionPlan.HasExtra() && ((m_mission.seen & MissionState::kSeenExtra) != 0u || (m_recordsItem != kInvalidItem && m_inventory.CountOf(m_recordsItem) > 0)))
-        {
-            ImGui::Spacing();
-            ImGui::TextColored(heading, "OPTIONAL");
-            const bool mine = m_recordsItem != kInvalidItem && m_inventory.CountOf(m_recordsItem) > 0;
-            const bool lying = RecordsLying();
-            const ItemDefinition* found = m_items.Get(m_recordsItem);
-            const std::string what = found != nullptr ? found->name : std::string("Records Drive");
-            ImGui::TextColored(text, "%s", (lying || mine ? "Bring the " + what + " aboard the shuttle" : "The " + what + ": aboard the shuttle, or carried").c_str());
-            // "Another" building where the mission is in one of them
-            const char* where = m_missionPlan.building >= 0 && !m_missionPlan.AtMarkers() ? "On a bench in another building." : "On a bench in one of the buildings.";
-            ImGui::TextDisabled("%s Pays %lld credits.", mine ? "You have it." : lying ? where : "",
-                                static_cast<long long>(m_contractRules.extraReward));
-        }
-        if (m_missionPlan.kind == MissionPlan::Kind::Samples && m_mission.cored != 0 && m_mission.stage == Stage::Find)
-        {
-            const int loose = std::popcount(static_cast<unsigned>(MissionRules::LooseCores(m_mission)));
-            ImGui::TextColored(text, "Cold case: %d of %d cores", std::popcount(static_cast<unsigned>(m_mission.cased)), MissionSpec::kSampleSites);
-            if (loose > 0)
-            {
-                const int left = static_cast<int>(std::ceil(m_mission.cold));
-                ImGui::TextColored(left < 60 ? warning : text, "In the drill's rack: %d, cold for %d:%02d more", loose, left / 60, left % 60);
-            }
-        }
-        // A survey's markers
-        if (m_missionPlan.kind == MissionPlan::Kind::Survey && m_markerItem != kInvalidItem && m_mission.stage != Stage::Find)
-        {
-            ImGui::Spacing();
-            ImGui::TextColored(heading, "OPTIONAL");
-            ImGui::TextColored(text, "Bring the markers back aboard (%lld credits each)", static_cast<long long>(m_contractRules.markerReward));
-        }
-        if (m_mission.Launching())
-        {
-            ImGui::TextColored(warning, "The shuttle leaves in %d. Anybody not aboard is left behind.",
-                               static_cast<int>(std::ceil(m_mission.launchIn)));
         }
     }
-    ImGui::End();
+    else if (!open.empty())
+    {
+        inHand(m_objectives.steps[static_cast<size_t>(open.front())]);
+        if (open.size() > 1)
+        {
+            add(Look::Small, "+ " + std::to_string(open.size() - 1) + " more (" + KeyFor(m_app->GetInput(), "inventory") + ")");
+        }
+    }
+    // The optional goal (MissionPlan::extra)
+    const bool mine = m_recordsItem != kInvalidItem && m_inventory.CountOf(m_recordsItem) > 0;
+    if (m_missionPlan.HasExtra() && ((m_mission.seen & MissionState::kSeenExtra) != 0u || mine))
+    {
+        const bool lying = RecordsLying();
+        const ItemDefinition* found = m_items.Get(m_recordsItem);
+        const std::string what = found != nullptr ? found->name : std::string("Records Drive");
+        add(Look::Heading, "OPTIONAL");
+        add(Look::Now, lying || mine ? "Bring the " + what + " aboard the shuttle" : "The " + what + ": aboard the shuttle, or carried");
+        // "Another" building where the mission is in one of them
+        const std::string where = m_missionPlan.building >= 0 && !m_missionPlan.AtMarkers() ? "On a bench in another building. " : "On a bench in one of the buildings. ";
+        add(Look::Small, (mine ? "You have it. " : lying ? where : std::string()) + "Pays " + std::to_string(m_contractRules.extraReward) + " credits.");
+    }
+    // A survey's markers
+    if (m_missionPlan.kind == MissionPlan::Kind::Survey && m_markerItem != kInvalidItem && m_mission.stage != Stage::Find)
+    {
+        add(Look::Heading, "OPTIONAL");
+        add(Look::Now, "Bring the markers back aboard (" + std::to_string(m_contractRules.markerReward) + " credits each)");
+    }
+    if (m_mission.Launching())
+    {
+        add(Look::Warning, "The shuttle leaves in " + std::to_string(static_cast<int>(std::ceil(m_mission.launchIn))) + ". Anybody not aboard is left behind.");
+    }
 }
 
 // Arriving, the intercom, and deploying

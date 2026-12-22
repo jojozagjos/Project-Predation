@@ -53,7 +53,6 @@ inline constexpr int kSampleSites = 3;
 inline constexpr int kCoreDepth = 6;
 inline constexpr int kDrillBinds = 3;
 inline constexpr float kDrillCoolSeconds = 1.5f;
-inline constexpr float kColdSeconds = 300.0f;
 inline constexpr float kLaunchReach = 110.0f;
 inline constexpr float kSalvageChance = 0.45f;
 // A signal's transmitter (MissionPlan::Kind::Signal)
@@ -264,7 +263,6 @@ struct MissionState
     uint8_t heat = 0;
     bool motor = false;
     bool bound = false;
-    float cold = MissionSpec::kColdSeconds;
     // The breaker board of the terminal's building
     bool boardOpen = false;
     bool boardMain = true;
@@ -405,12 +403,13 @@ inline constexpr int kDrillPack = kDrillMotor + 3;
 inline constexpr int kColdCase = kDrillMotor + 4;
 inline constexpr int kSampleControls = kDrillMotor + 5;
 inline constexpr int kSamplePayload = 210;
-Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bool carrying);
+// `cores`: how many whoever works it carries
+Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bool carrying, int cores = 0);
 bool CoolDrill(MissionState& state);
 // The cores taken and not yet in the cold case (a bit a site)
 uint8_t LooseCores(const MissionState& state);
-// Those warmed through
-void SpoilSamples(MissionState& state);
+// A core drilled and up in the drill, to be taken
+bool CoreUp(const MissionState& state);
 // Planted at its point
 Worked PlantMarker(MissionState& state, const MissionPlan& plan, int marker, uint8_t ground);
 // One of its controls worked

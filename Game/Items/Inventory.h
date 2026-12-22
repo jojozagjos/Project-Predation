@@ -18,6 +18,7 @@ public:
         // What state this particular one is in, for things that have any
         int rounds = -1;
         int reserve = -1;
+        int side = -1; // rounds held on the gun itself
 
         bool IsEmpty() const { return item == kInvalidItem || count <= 0; }
     };
@@ -31,9 +32,9 @@ public:
 
     // Returns how many were actually stored, filling existing stacks before opening a new slot
     int Add(const ItemDatabase& database, ItemId item, int count = 1, int rounds = -1,
-            int reserve = -1);
+            int reserve = -1, int side = -1);
     // Writes the state of what is in a slot back into it
-    void SetSlotAmmo(int index, int rounds, int reserve);
+    void SetSlotAmmo(int index, int rounds, int reserve, int side = -1);
     bool CanAdd(const ItemDatabase& database, ItemId item, int count = 1) const;
 
     // Removes up to `count` from a slot

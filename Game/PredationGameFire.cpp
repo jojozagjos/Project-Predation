@@ -305,7 +305,7 @@ void PredationGame::GatherFireLights(std::vector<PunctualLight>& lights) const
     };
     for (const auto& [player, burner] : m_burners)
     {
-        fire(glm::mix(burner.from, burner.to, 0.45f), 5.0f, 20.0f, 0);
+        fire(glm::mix(burner.from, burner.to, 0.45f), 9.0f, 22.0f, 0);
     }
     // Fires close together light as one
     std::vector<const Flames::Patch*> lit;
@@ -315,7 +315,7 @@ void PredationGame::GatherFireLights(std::vector<PunctualLight>& lights) const
         if (!shared && lit.size() < 4)
         {
             lit.push_back(&patch);
-            fire(patch.at + patch.normal * 0.45f, 2.4f * std::min(patch.left, 1.0f), kLit, 0xF1FE0000u + (patch.seed & 0xFFFFu));
+            fire(patch.at + patch.normal * 0.45f, 7.0f * std::min(patch.left, 1.0f), kLit, 0xF1FE0000u + (patch.seed & 0xFFFFu));
         }
     }
     for (const auto& [key, alight] : m_alight)
@@ -324,7 +324,7 @@ void PredationGame::GatherFireLights(std::vector<PunctualLight>& lights) const
         {
             if (creature->NetId() == key)
             {
-                fire(creature->Eye(), 1.6f, 9.0f, 0);
+                fire(creature->Eye(), 5.0f, 11.0f, 0);
             }
         }
     }

@@ -69,8 +69,11 @@ void PredationGame::RampSteam(std::vector<Sprite>& out) const
             at += way * (out1 * (1.0f + 0.5f * lift)) + glm::vec3(0.0f, 0.25f * age * age, 0.0f);
             Sprite sprite;
             sprite.at = home.Apply(at);
-            sprite.size = 0.35f + 1.4f * out1;
-            sprite.alpha = 0.085f * glm::smoothstep(0.0f, 0.1f, age) * (1.0f - age) * (1.0f - age);
+            sprite.look = Sprite::Look::Puff;
+            sprite.frame = 0.1f + 0.85f * age;
+            sprite.turn = n * 2.4f;
+            sprite.size = 0.45f + 1.9f * out1;
+            sprite.alpha = 0.15f * glm::smoothstep(0.0f, 0.1f, age) * (1.0f - age) * (1.0f - age);
             sprite.colour = lit;
             out.push_back(sprite);
         }
@@ -89,8 +92,11 @@ void PredationGame::RampSteam(std::vector<Sprite>& out) const
             const glm::vec3 way{round * 0.7f, 0.12f + 0.2f * std::fmod(n * 0.5698f, 1.0f), 1.0f};
             Sprite sprite;
             sprite.at = home.Apply(kRampFoot + glm::vec3(round * 1.7f, 0.05f, 0.0f) + way * (out1 * (0.5f + 0.9f * std::fmod(n * 0.3247f, 1.0f))));
-            sprite.size = 0.3f + 1.1f * out1;
-            sprite.alpha = 0.1f * (1.0f - age) * (1.0f - age);
+            sprite.look = Sprite::Look::Puff;
+            sprite.frame = 0.05f + 0.9f * age;
+            sprite.turn = n * 2.4f;
+            sprite.size = 0.4f + 1.6f * out1;
+            sprite.alpha = 0.22f * (1.0f - age) * (1.0f - age);
             sprite.colour = lit * glm::vec3(0.75f, 0.7f, 0.62f);
             out.push_back(sprite);
         }

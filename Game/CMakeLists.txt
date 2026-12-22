@@ -23,6 +23,9 @@ set(PRED_GAME_SOURCES
     PredationGameLifts.cpp
     PredationGameSurvey.cpp
     PredationGameRack.cpp
+    PredationGameWindows.cpp
+    PredationGameImpacts.cpp
+    PredationGameSiteKept.cpp
     PredationGamePlant.cpp
     PredationGameKinds.cpp
     PredationGameArmoury.cpp

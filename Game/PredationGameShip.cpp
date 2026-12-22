@@ -559,109 +559,101 @@ bool PredationGame::LaunchFromShip(uint8_t player)
     return true;
 }
 
-void PredationGame::DrawShipHud()
+std::vector<PredationGame::ObjectiveNote> PredationGame::ShipNotes()
 {
+    using Look = ObjectiveNote::Look;
+    std::vector<ObjectiveNote> notes;
     if (m_screen != Screen::Playing || !m_ship.Contains(m_player.State().position) || !m_player.State().alive)
     {
-        return;
+        return notes;
     }
     // The last deployment's result has the screen for a while first
     if (m_mission.stage == MissionState::Stage::Over && (!m_missionDocked || m_missionOverFor <= MissionSpec::kReportSeconds))
     {
-        return;
+        return notes;
     }
     if (m_seatLaunchIn >= 0.0f || ShuttleFlying())
     {
-        return;
+        return notes;
     }
-    constexpr ImGuiWindowFlags kHud = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-                                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs |
-                                      ImGuiWindowFlags_NoBackground;
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos({viewport->Pos.x + 16.0f, viewport->Pos.y + 44.0f}, ImGuiCond_Always);
-    if (ImGui::Begin("##Ship", nullptr, kHud))
+    const auto say = [&notes](std::string text, Look look = Look::Now) { notes.push_back({look, std::move(text)}); };
+    const StarSystem* system = CurrentSystem();
+    const Body* target = system != nullptr ? system->Find(m_campaign.travel.target) : nullptr;
+    if (system != nullptr && m_campaign.travel.interstellar)
     {
-        const ImVec4 heading{0.62f, 0.66f, 0.7f, 1.0f};
-        const ImVec4 text{0.86f, 0.88f, 0.9f, 1.0f};
-        ImGui::TextColored(heading, "OBJECTIVE");
-        const StarSystem* system = CurrentSystem();
-        const Body* heading_ = system != nullptr ? system->Find(m_campaign.travel.target) : nullptr;
-        if (system != nullptr && m_campaign.travel.interstellar)
-        {
-            const std::string to = m_universe.Glance(SystemId::Unpack(m_campaign.travel.toSystem)).name;
-            ImGui::TextColored(text, "%s", ("Crossing to " + to + ".").c_str());
-        }
-        else if (system != nullptr && m_campaign.travel.underway)
-        {
-            ImGui::TextColored(text, "%s", heading_ != nullptr ? ("Under way to " + heading_->name + ".").c_str() : "Coming to a stop.");
-        }
-        else if (m_shipTravel > 0.0f)
-        {
-            ImGui::TextColored(text, "Under way to the site.");
-        }
-        else if (m_shipReady && Travel::SecondsToOver(m_campaign) > 0.0f)
-        {
-            const Body* over = system != nullptr ? system->Find(m_campaign.body) : nullptr;
-            const int region = m_campaign.travel.region;
-            const std::string place = over != nullptr && region >= 0 && region < static_cast<int>(over->regions.size())
-                                          ? over->regions[static_cast<size_t>(region)].designation
-                                          : std::string("the site");
-            ImGui::TextColored(text, "%s", ("Moving over " + place + ".").c_str());
-        }
-        else if (m_shipReady)
-        {
-            // Who is sitting yet
-            int seated = 0;
-            int everybody = 0;
-            for (uint8_t player = 0; player < kMaxPlayers; ++player)
-            {
-                seated += Seated(player) ? 1 : 0;
-            }
-            everybody = m_player.State().alive ? 1 : 0;
-            for (const RemotePlayerView& remote : RemotePlayers())
-            {
-                everybody += remote.alive ? 1 : 0;
-            }
-            if (m_order == OrderState::Briefing || m_order == OrderState::Incoming)
-            {
-                ImGui::TextColored(text, "%s", m_order == OrderState::Briefing ? "Briefing in progress." : "Orders received.");
-            }
-            ImGui::TextColored(text, "%s", m_bayLaunching ? "Depressurising the bay."
-                                           : m_seatLaunchIn >= 0.0f || (seated >= everybody && everybody > 0) ? "Launching."
-                                                                                                              : "Board the shuttle.");
-            ImGui::TextDisabled("%d of %d seated", seated, everybody);
-        }
-        else if (m_order == OrderState::Incoming && !m_campaignOpen)
-        {
-            ImGui::TextColored(text, "Orders received.");
-        }
-        else if (m_order == OrderState::Briefing && !m_campaignOpen)
-        {
-            ImGui::TextColored(text, "Briefing in progress.");
-        }
-        else if (m_order == OrderState::Ready && !m_campaignOpen)
-        {
-            ImGui::TextColored(text, "Deploy.");
-        }
-        else if (system != nullptr && m_campaign.body >= 0 && !m_campaign.landed && m_campaign.travel.region < 0 && !m_campaign.plan.set)
-        {
-            const Body* over = system->Find(m_campaign.body);
-            ImGui::TextColored(text, "%s", ("In orbit of " + (over != nullptr ? over->name : std::string("the planet")) + ".").c_str());
-        }
-        else if (system != nullptr && m_campaign.plan.set)
-        {
-            ImGui::TextColored(text, "%s", ("Course plotted for " + PlanName() + ".").c_str());
-        }
-        else if (system != nullptr)
-        {
-            ImGui::TextColored(text, "%s", Contracts::Taken(m_campaign) > 0 ? "Plot a course." : "Accept a contract.");
-        }
-        else
-        {
-            ImGui::TextColored(text, "Waiting for orders.");
-        }
+        const std::string to = m_universe.Glance(SystemId::Unpack(m_campaign.travel.toSystem)).name;
+        say("Crossing to " + to + ".");
     }
-    ImGui::End();
+    else if (system != nullptr && m_campaign.travel.underway)
+    {
+        say(target != nullptr ? "Under way to " + target->name + "." : "Coming to a stop.");
+    }
+    else if (m_shipTravel > 0.0f)
+    {
+        say("Under way to the site.");
+    }
+    else if (m_shipReady && Travel::SecondsToOver(m_campaign) > 0.0f)
+    {
+        const Body* over = system != nullptr ? system->Find(m_campaign.body) : nullptr;
+        const int region = m_campaign.travel.region;
+        const std::string place = over != nullptr && region >= 0 && region < static_cast<int>(over->regions.size())
+                                      ? over->regions[static_cast<size_t>(region)].designation
+                                      : std::string("the site");
+        say("Moving over " + place + ".");
+    }
+    else if (m_shipReady)
+    {
+        // Who is sitting yet
+        int seated = 0;
+        int everybody = 0;
+        for (uint8_t player = 0; player < kMaxPlayers; ++player)
+        {
+            seated += Seated(player) ? 1 : 0;
+        }
+        everybody = m_player.State().alive ? 1 : 0;
+        for (const RemotePlayerView& remote : RemotePlayers())
+        {
+            everybody += remote.alive ? 1 : 0;
+        }
+        if (m_order == OrderState::Briefing || m_order == OrderState::Incoming)
+        {
+            say(m_order == OrderState::Briefing ? "Briefing in progress." : "Orders received.");
+        }
+        say(m_bayLaunching                                                      ? "Depressurising the bay."
+            : m_seatLaunchIn >= 0.0f || (seated >= everybody && everybody > 0) ? "Launching."
+                                                                               : "Board the shuttle.");
+        say(std::to_string(seated) + " of " + std::to_string(everybody) + " seated", Look::Small);
+    }
+    else if (m_order == OrderState::Incoming && !m_campaignOpen)
+    {
+        say("Orders received.");
+    }
+    else if (m_order == OrderState::Briefing && !m_campaignOpen)
+    {
+        say("Briefing in progress.");
+    }
+    else if (m_order == OrderState::Ready && !m_campaignOpen)
+    {
+        say("Deploy.");
+    }
+    else if (system != nullptr && m_campaign.body >= 0 && !m_campaign.landed && m_campaign.travel.region < 0 && !m_campaign.plan.set)
+    {
+        const Body* over = system->Find(m_campaign.body);
+        say("In orbit of " + (over != nullptr ? over->name : std::string("the planet")) + ".");
+    }
+    else if (system != nullptr && m_campaign.plan.set)
+    {
+        say("Course plotted for " + PlanName() + ".");
+    }
+    else if (system != nullptr)
+    {
+        say(Contracts::Taken(m_campaign) > 0 ? "Plot a course." : "Accept a contract.");
+    }
+    else
+    {
+        say("Waiting for orders.");
+    }
+    return notes;
 }
 
 } // namespace pred

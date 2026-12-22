@@ -1,5 +1,7 @@
 #include "Game/Creature/CreatureSkin.h"
 
+#include "Game/World/Surfaces.h"
+
 #include "Engine/Animation/IK.h"
 #include "Engine/Core/ParallelFor.h"
 #include "Engine/Render/MeshSimplify.h"
@@ -11,6 +13,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <glm/vector_relational.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -69,8 +72,6 @@ class Sculpture
 {
 public:
     std::vector<Shape> shapes;
-    uint32_t seed = 0;
-    float lumps = 0.0f; // how lumpy the skin is, in metres
 
     void Finish(float cell)
     {
@@ -91,7 +92,8 @@ public:
                 slo = shape.centre - glm::vec3(r);
                 shi = shape.centre + glm::vec3(r);
             }
-            const float margin = shape.blend + cell * 3.0f + lumps;
+            // Known at least as far off as the coarse sampling looks (SampleDistance)
+            const float margin = shape.blend + cell * 8.0f;
             shape.lo = slo - glm::vec3(margin);
             shape.hi = shi + glm::vec3(margin);
             lo = glm::min(lo, shape.lo);
@@ -99,7 +101,8 @@ public:
         }
         m_lo = lo;
         m_hi = hi;
-        m_bin = cell * 8.0f;
+        m_bin = cell * 4.0f;
+        m_far = cell * 8.0f;
         const glm::vec3 extent = hi - lo;
         m_nx = std::max(1, static_cast<int>(std::ceil(extent.x / m_bin)));
         m_ny = std::max(1, static_cast<int>(std::ceil(extent.y / m_bin)));
@@ -135,14 +138,36 @@ public:
         return &m_bins[BinIndex(bin.x, bin.y, bin.z)];
     }
 
+    // Of the parts on one bone alone
+    float DistanceOf(int bone, const glm::vec3& p) const
+    {
+        float d = 1.0e6f;
+        for (const Shape& shape : shapes)
+        {
+            if (!shape.cut && shape.bone == bone)
+            {
+                const float here = shape.Distance(p);
+                d = d > 1.0e5f ? here : SmoothUnion(d, here, shape.blend);
+            }
+        }
+        for (const Shape& shape : shapes)
+        {
+            if (shape.cut && d < 1.0e5f)
+            {
+                d = SmoothCut(d, shape.Distance(p), shape.blend);
+            }
+        }
+        return d;
+    }
+
     float Distance(const glm::vec3& p) const
     {
         const std::vector<uint16_t>* near = Near(p);
         if (near == nullptr || near->empty())
         {
-            return 0.25f;
+            return m_far;
         }
-        float d = 0.25f;
+        float d = m_far;
         bool any = false;
         for (const uint16_t index : *near)
         {
@@ -163,11 +188,6 @@ public:
             {
                 d = SmoothCut(d, shape.Distance(p), shape.blend);
             }
-        }
-        // Skin is not smooth
-        if (lumps > 0.0f && std::abs(d) < lumps * 6.0f)
-        {
-            d += (Fbm(p * 22.0f, seed, 3) - 0.5f) * lumps;
         }
         return d;
     }
@@ -200,6 +220,7 @@ private:
     glm::vec3 m_lo{0.0f};
     glm::vec3 m_hi{0.0f};
     float m_bin = 0.1f;
+    float m_far = 0.1f; // what is said of anywhere further off than that
     int m_nx = 1;
     int m_ny = 1;
     int m_nz = 1;
@@ -254,7 +275,6 @@ MeshData CurvedTooth(const glm::vec3& root, const glm::vec3& tip, const glm::vec
             MeshVertex vertex;
             vertex.position = centre + out * here;
             vertex.normal = glm::normalize(x * std::cos(angle) / std::max(flat, 0.2f) + y * std::sin(angle) + forward * 0.25f);
-            vertex.uv = {static_cast<float>(k) / static_cast<float>(kSides), t};
             mesh.vertices.push_back(vertex);
         }
     }
@@ -443,6 +463,10 @@ struct Attached
     MeshData mesh;
     int bone = 0;
     Zone zone = Zone::Skin;
+    // Where it grows from: one place for all of it, or one for each vertex. It moves as the skin there does
+    std::vector<glm::vec3> roots;
+    // More than nothing: it moves as all the skin this close about its root does, whichever bones that is on
+    float about = 0.0f;
 };
 
 } // namespace
@@ -521,6 +545,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     const float scale = std::clamp(std::cbrt(a.length * a.width * a.depth / (0.72f * 0.44f * 0.26f)), 0.25f, 3.5f);
     // Fine enough for a face
     skin.cell = std::clamp(a.OverallLength() * 0.0066f, 0.0075f, 0.015f * std::max(1.0f, a.OverallLength() / 4.0f));
+    // Its face finer than the rest of it
+    const float fine = std::clamp(std::min(a.headWidth, a.headLength) * 0.018f, skin.cell * 0.38f, skin.cell);
 
     // The skeleton
     const auto addBone = [&](BoneKind kind, int parent, const glm::vec3& from, const glm::vec3& to, const glm::vec3& boneUp,
@@ -617,7 +643,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     };
     // Narrower than it is deep, a muzzle and not a bill
     const auto upperRod = [&](float t) { return JawRod{hw * (0.045f + 0.085f * t), hd * (0.1f + 0.1f * t)}; };
-    const auto lowerRod = [&](float t) { return JawRod{hw * (0.065f * t), hd * (0.05f + 0.06f * t)}; };
+    const auto lowerRod = [&](float t) { return JawRod{hw * (0.065f * t), hd * (0.062f + 0.075f * t)}; };
     const auto alongFace = [&](float t) { return faceTipZ + (mouthCornerZ - faceTipZ) * t; };
     const float lowerGum = gumLine - jawGap;
 
@@ -666,7 +692,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                        : crawler ? glm::vec4(1.15f, 0.56f, 0.38f, 0.3f) * t
                                  : glm::vec4(1.2f, 0.66f, 0.46f, 0.38f) * t;
         // Never thinner than the skin can be drawn at
-        shape.radius = glm::max(shape.radius, glm::vec4(skin.cell * 1.05f));
+        shape.radius = glm::max(shape.radius, glm::vec4(skin.cell * 1.35f));
         limbShapes.push_back(shape);
 
         glm::vec3 bend = glm::cross(shape.knee - shape.hip, shape.ankle - shape.knee);
@@ -684,8 +710,6 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
 
     // The sculpture
     Sculpture sculpture;
-    sculpture.seed = a.seed;
-    sculpture.lumps = skin.cell * 0.35f;
     const auto cone = [&](const glm::vec3& from, const glm::vec3& to, float r0, float r1, int bone, float blend,
                           Zone zone = Zone::Skin)
     {
@@ -728,9 +752,11 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     else
     {
         const float rear = 1.0f - a.taper;
-        keys = {{0.0f, 0.35f * rear, 0.35f, 0.35f}, {0.08f, 0.8f * rear, 0.78f, 0.78f},
-                {0.3f, 0.92f * rear + 0.08f, 0.88f, 0.9f}, {0.7f, 1.0f, 0.98f, 1.0f},
-                {0.93f, 0.95f, 0.92f, 0.9f}, {1.0f, 0.5f, 0.48f, 0.45f}};
+        // Deep in the chest and drawn up at the belly, the leaner the more
+        const float tuck = a.belly > 0.0f ? 0.0f : a.build == BodyBuild::Heavy ? 0.35f : 1.0f;
+        keys = {{0.0f, 0.35f * rear, 0.35f, 0.35f}, {0.08f, 0.8f * rear, 0.78f, 0.74f},
+                {0.3f, (0.92f - 0.16f * tuck) * rear + 0.08f, 0.88f, 0.9f - 0.28f * tuck}, {0.5f, 0.94f - 0.06f * tuck, 0.93f, 0.95f - 0.12f * tuck},
+                {0.72f, 1.0f, 0.98f, 1.0f + 0.08f * tuck}, {0.93f, 0.93f, 0.92f, 0.9f}, {1.0f, 0.5f, 0.48f, 0.45f}};
     }
     const float torsoBlend = 0.05f * scale;
     const int torsoCount = std::max(9, static_cast<int>(a.length / (0.07f * scale)));
@@ -760,7 +786,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     };
 
     // The spine showing down the back, a knob for every vertebra
-    const float ribs = a.ribs;
+    const float ribs = std::max(a.ribs, a.build == BodyBuild::Heavy ? 0.1f : 0.35f);
     const float vertebra = skin.cell * (1.2f + 1.3f * ribs) * std::sqrt(scale);
     const int vertebrae = std::max(8, static_cast<int>(glm::length(shoulderEnd - rumpEnd) / (vertebra * 2.4f)));
     for (int i = 0; i < vertebrae; ++i)
@@ -773,7 +799,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     const int ribCount = crawler ? 7 : 4 + static_cast<int>(ribs * 5.0f);
     const float ribFrom = crawler ? 0.5f : 0.4f;
     const float ribTo = crawler ? 0.88f : 0.88f;
-    const float ribRadius = skin.cell * (0.8f + 0.9f * ribs) * std::sqrt(scale);
+    const float ribRadius = skin.cell * (1.0f + 1.1f * ribs) * std::sqrt(scale);
     if (ribs > 0.15f)
     {
         for (int r = 0; r < ribCount; ++r)
@@ -808,6 +834,15 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         const glm::vec3 hipBone = onTorso(0.14f, side * 1.1f, 0.95f);
         blob(hipBone, glm::vec3(0.03f, 0.05f, 0.06f) * scale * (0.6f + 0.4f * bony), noTurn, skin.pelvis, 0.03f * scale);
     }
+    // The muscle over its chest and down its flanks
+    if (!crawler)
+    {
+        for (const float side : {-1.0f, 1.0f})
+        {
+            blob(onTorso(0.84f, side * 2.35f, 0.9f), glm::vec3(halfWidth * 0.42f, halfDepth * 0.3f, a.length * 0.11f), noTurn, skin.chest, 0.03f * scale);
+            cone(onTorso(0.36f, side * 1.0f, 0.9f), onTorso(0.78f, side * 1.45f, 0.93f), halfDepth * 0.1f, halfDepth * 0.2f, midSpine, 0.03f * scale);
+        }
+    }
     if (crawler)
     {
         // A collarbone from the top of the breastbone out to each shoulder
@@ -820,30 +855,61 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             }
         }
     }
-    // Armour plates along the back
-    for (int p = 0; p < a.plates; ++p)
+    // Plates of bone grown in the skin of the back, rows of them, each keeled and laid over the next
+    const int plateRows = a.plates > 0 ? a.plates * 2 + 2 : 0;
+    for (int p = 0; p < plateRows; ++p)
     {
-        const float t = 0.2f + 0.65f * (static_cast<float>(p) + 0.5f) / static_cast<float>(a.plates);
-        const glm::vec3 ahead = glm::normalize(spineAt(std::min(t + 0.02f, 1.0f)) - spineAt(std::max(t - 0.02f, 0.0f)));
-        blob(onTorso(t, 0.0f, 0.98f), {a.width * 0.36f, 0.03f, a.length / static_cast<float>(a.plates) * 0.5f},
-             TurnBetween(glm::vec3(0.0f, 0.0f, -1.0f), ahead), spineBoneAt(t), skin.cell * 1.2f, Zone::Plate);
+        const float t = 0.12f + 0.8f * (static_cast<float>(p) + 0.5f) / static_cast<float>(plateRows);
+        const float long_ = a.length / static_cast<float>(plateRows) * 0.52f;
+        for (int k = -1; k <= 1; ++k)
+        {
+            const float round = static_cast<float>(k) * 0.62f;
+            const float across = halfWidth * (k == 0 ? 0.3f : 0.24f);
+            const glm::vec3 at = onTorso(t + (k == 0 ? 0.0f : 0.02f), round, 0.97f);
+            const glm::vec3 out = glm::normalize(at - onTorso(t, round, 0.6f));
+            const glm::quat turn = glm::angleAxis(glm::radians(-7.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+            blob(at, {across, std::max(halfDepth * 0.09f, skin.cell * 1.3f), long_}, TurnBetween(glm::vec3(0.0f, 1.0f, 0.0f), out) * turn, spineBoneAt(t),
+                 skin.cell * 1.3f, Zone::Plate);
+            const glm::vec3 lift = out * std::max(halfDepth * 0.07f, skin.cell);
+            cone(at + lift + glm::vec3(0.0f, 0.0f, -long_ * 0.6f), at + lift * 1.7f + glm::vec3(0.0f, 0.0f, long_ * 0.7f), skin.cell * 1.0f, skin.cell * 1.4f, spineBoneAt(t),
+                 skin.cell * 1.6f, Zone::Plate);
+        }
+    }
+    // Flesh drawn up round the foot of each spine
+    const auto spineLong = [&](int k) { return a.spineLength * (0.7f + 0.6f * Detail(a.seed, 100u + static_cast<uint32_t>(k))); };
+    const auto spineWhere = [&](int k) { return 0.12f + 0.8f * (static_cast<float>(k) + 0.5f) / static_cast<float>(std::max(a.spines, 1)); };
+    for (int k = 0; k < a.spines; ++k)
+    {
+        const float wide = std::max(spineLong(k) * 0.2f, skin.cell * 1.6f);
+        blob(onTorso(spineWhere(k), 0.0f, 0.98f), {wide, wide * 0.8f, wide * 1.4f}, noTurn, spineBoneAt(spineWhere(k)), wide);
     }
 
     cone(pose.neckBase, neckMid, neckRoot, (neckRoot + neckTop) * 0.5f, neckLow, 0.05f * scale);
     cone(neckMid, headBack, (neckRoot + neckTop) * 0.5f, neckTop, neckHigh, 0.03f * scale);
-    if (crawler)
+    // Its tendons, from behind the jaw down to the breastbone, its windpipe between them, and the nape
     {
+        const float cord = std::max(neckTop * 0.17f, skin.cell * 1.1f);
         for (const float side : {-1.0f, 1.0f})
         {
-            const glm::vec3 behindJaw = pose.head + glm::vec3(side * hw * 0.25f, -hd * 0.28f, hl * 0.18f);
-            const glm::vec3 collar = pose.neckBase + glm::vec3(side * neckRoot * 0.35f, -neckRoot * 0.55f, -neckRoot * 0.45f);
-            cone(behindJaw, collar, skin.cell * 1.05f, skin.cell * 1.25f, neckHigh, skin.cell * 1.5f);
+            const glm::vec3 behindJaw = headBack + glm::vec3(side * neckTop * 0.85f, -neckTop * 0.2f, -neckTop * 0.3f);
+            const glm::vec3 halfway = neckMid + glm::vec3(side * neckTop * 0.8f, -neckTop * 0.62f, 0.0f);
+            const glm::vec3 collar = pose.neckBase + glm::vec3(side * neckRoot * 0.4f, -neckRoot * 0.92f, 0.0f);
+            cone(behindJaw, halfway, cord, cord * 1.1f, neckHigh, cord * 1.2f);
+            cone(halfway, collar, cord * 1.1f, cord * 1.4f, neckLow, cord * 1.2f);
+            cone(headBack + glm::vec3(side * neckTop * 0.4f, neckTop * 0.75f, 0.0f), pose.neckBase + glm::vec3(side * neckRoot * 0.5f, neckRoot * 0.75f, neckRoot * 0.4f), cord,
+                 cord * 1.8f, neckLow, cord * 1.6f);
         }
+        const glm::vec3 throatTop = headBack + glm::vec3(0.0f, -neckTop * 0.82f, -neckTop * 0.2f);
+        const glm::vec3 throatMid = neckMid + glm::vec3(0.0f, -(neckRoot + neckTop) * 0.46f, 0.0f);
+        cone(throatTop, throatMid, neckTop * 0.24f, neckTop * 0.26f, neckHigh, cord);
+        cone(throatMid, pose.neckBase + glm::vec3(0.0f, -neckRoot * 0.85f, 0.0f), neckTop * 0.26f, neckTop * 0.3f, neckLow, cord);
     }
 
     const float domed = std::clamp(a.cranium, 0.85f, 1.05f);
-    const glm::vec3 craniumRadii{hw * 0.4f * domed, hd * 0.45f * domed, hl * 0.46f * domed};
-    const glm::vec3 craniumCentre = pose.head + glm::vec3(0.0f, hd * 0.16f, hl * 0.12f + hl * 0.1f * (domed - 1.0f));
+    // Long and low, but for a person's skull
+    const bool person = a.headShape == HeadShape::Skull;
+    const glm::vec3 craniumRadii{hw * (person ? 0.4f : 0.36f) * domed, hd * (person ? 0.45f : 0.35f) * domed, hl * 0.46f * domed};
+    const glm::vec3 craniumCentre = pose.head + glm::vec3(0.0f, hd * (person ? 0.16f : 0.12f), hl * 0.12f + hl * 0.1f * (domed - 1.0f));
     // Joined with a small blend
     const float skullBlend = 0.014f * std::sqrt(scale);
     blob(craniumCentre, craniumRadii, noTurn, skin.head, skullBlend, Zone::Skin);
@@ -867,14 +933,14 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
              hw * 0.17f, upperRod(0.0f).radius * 0.8f, skin.head, skullBlend * 1.2f, Zone::Skin);
     }
     const auto cut = [&](const glm::vec3& centre, const glm::vec3& radii)
-    { blob(centre, radii, noTurn, skin.head, skin.cell * 1.2f, Zone::Skin, true); };
+    { blob(centre, radii, noTurn, skin.head, fine * 1.2f, Zone::Skin, true); };
     // Cheekbones
     for (const float side : {-1.0f, 1.0f})
     {
         const JawRod mid = upperRod(0.7f);
         cone(pose.head + glm::vec3(side * (mid.out + mid.radius * 0.9f), gumLine + mid.radius * 2.1f, alongFace(0.62f)),
              pose.head + glm::vec3(side * hw * 0.34f, gumLine + hd * 0.2f, hinge.z - pose.head.z - hl * 0.04f), hw * 0.045f, hw * 0.06f,
-             skin.head, skin.cell * 1.2f, Zone::Skin);
+             skin.head, fine * 1.2f, Zone::Skin);
         // The cheek sunk in under it, in front of the hinge
         cut(pose.head + glm::vec3(side * hw * 0.37f, gumLine + hd * 0.1f, (mouthCornerZ + hinge.z - pose.head.z) * 0.5f),
             {hw * 0.08f, hd * 0.08f, hl * 0.11f});
@@ -882,7 +948,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     // A low crest down the middle of the skull from the brow back
     cone(craniumCentre + glm::vec3(0.0f, craniumRadii.y * 0.9f, -craniumRadii.z * 0.35f),
          craniumCentre + glm::vec3(0.0f, craniumRadii.y * 0.72f, craniumRadii.z * 0.85f), hw * 0.035f, hw * 0.05f, skin.head,
-         skin.cell * 1.5f, Zone::Skin);
+         fine * 1.5f, Zone::Skin);
     if (!petalled)
     {
         // The lower jaw
@@ -894,21 +960,21 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                  onJaw(pose.head + glm::vec3(side * tip.out, lowerGum - tip.radius, faceTipZ + hl * 0.04f + tip.radius)), rear.radius,
                  tip.radius, skin.jaw, skullBlend, Zone::Skin);
             blob(onJaw(hinge + glm::vec3(side * (rear.out + rear.radius * 0.6f), -hd * 0.08f, -hl * 0.06f)),
-                 {hw * 0.05f, hd * 0.07f, hl * 0.08f}, noTurn, skin.jaw, skin.cell * 2.0f);
+                 {hw * 0.05f, hd * 0.07f, hl * 0.08f}, noTurn, skin.jaw, fine * 2.0f);
         }
         // The inside of the mouth
         blob(pose.head + glm::vec3(0.0f, gumLine, alongFace(0.58f)),
-             {upperRod(0.5f).out * 0.9f, hd * 0.05f, (mouthCornerZ - faceTipZ) * 0.38f}, noTurn, skin.head, skin.cell * 0.8f, Zone::Gums, true);
+             {upperRod(0.5f).out * 0.9f, hd * 0.05f, (mouthCornerZ - faceTipZ) * 0.38f}, noTurn, skin.head, fine * 0.8f, Zone::Gums, true);
         blob(onJaw(pose.head + glm::vec3(0.0f, lowerGum, alongFace(0.6f) + hl * 0.03f)),
-             {std::max(lowerRod(0.5f).out, skin.cell * 1.2f), hd * 0.03f, (mouthCornerZ - faceTipZ) * 0.35f}, noTurn, skin.jaw, skin.cell * 0.8f,
+             {std::max(lowerRod(0.5f).out, fine * 1.2f), hd * 0.03f, (mouthCornerZ - faceTipZ) * 0.35f}, noTurn, skin.jaw, fine * 0.8f,
              Zone::Gums, true);
         // The line of the mouth along each side, from the corner forward
         for (const float side : {-1.0f, 1.0f})
         {
             const JawRod mid = upperRod(0.55f);
             blob(pose.head + glm::vec3(side * (mid.out + mid.radius * 0.8f), (gumLine + lowerGum) * 0.5f, alongFace(0.55f)),
-                 {mid.radius * 0.7f, std::max(hd * 0.012f, skin.cell * 0.45f), (mouthCornerZ - faceTipZ) * 0.5f}, noTurn, skin.head,
-                 skin.cell * 0.5f, Zone::Hollow, true);
+                 {mid.radius * 0.7f, std::max(hd * 0.012f, fine * 0.45f), (mouthCornerZ - faceTipZ) * 0.5f}, noTurn, skin.head,
+                 fine * 0.5f, Zone::Hollow, true);
         }
         // Gums: a ridge of wet flesh along the edge of each jaw
         for (const float side : {-1.0f, 1.0f})
@@ -924,10 +990,10 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                 return onJaw(pose.head + glm::vec3(side * (rod.out + rod.radius * 0.3f), lowerGum - rod.radius * 0.1f, alongFace(t) + hl * 0.03f));
             };
             // Stopping short of the tip
-            cone(upperEdge(0.95f), upperEdge(0.22f), std::max(upperRod(0.95f).radius * 0.22f, skin.cell * 0.8f),
-                 std::max(upperRod(0.22f).radius * 0.22f, skin.cell * 0.7f), skin.head, skin.cell * 0.6f, Zone::Gums);
-            cone(lowerEdge(0.95f), lowerEdge(0.25f), std::max(lowerRod(0.95f).radius * 0.25f, skin.cell * 0.8f),
-                 std::max(lowerRod(0.25f).radius * 0.25f, skin.cell * 0.7f), skin.jaw, skin.cell * 0.6f, Zone::Gums);
+            cone(upperEdge(0.95f), upperEdge(0.22f), std::max(upperRod(0.95f).radius * 0.22f, fine * 0.8f),
+                 std::max(upperRod(0.22f).radius * 0.22f, fine * 0.7f), skin.head, fine * 0.6f, Zone::Gums);
+            cone(lowerEdge(0.95f), lowerEdge(0.25f), std::max(lowerRod(0.95f).radius * 0.25f, fine * 0.8f),
+                 std::max(lowerRod(0.25f).radius * 0.25f, fine * 0.7f), skin.jaw, fine * 0.6f, Zone::Gums);
         }
     }
     else
@@ -953,50 +1019,142 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             blob(glm::mix(petalBack, petalFront, 0.68f) + way * (petalRoot * 0.42f), {petalRoot * 0.34f, petalRoot * 0.22f, snoutLength * 0.3f}, turn, bone,
                  skullBlend * 0.8f);
             const glm::vec3 hookUp{0.0f, (i == 0 ? 1.0f : -1.0f) * petalRoot * 0.07f, 0.0f};
-            cone(glm::mix(petalBack, petalFront, 0.84f) + way * (petalRoot * 0.3f), petalFront - way * (petalRoot * 0.14f) + hookUp, petalRoot * 0.16f,
-                 petalRoot * 0.03f, bone, skin.cell * 1.2f);
+            cone(glm::mix(petalBack, petalFront, 0.84f) + way * (petalRoot * 0.3f), petalFront + way * (petalRoot * 0.09f) + hookUp, petalRoot * 0.16f,
+                 petalRoot * 0.03f, bone, fine * 1.2f);
             // A ridge down its back
             cone(glm::mix(petalBack, petalFront, 0.12f) + way * (petalRoot * 0.92f), glm::mix(petalBack, petalFront, 0.85f) + way * (petalRoot * 0.5f),
-                 petalRoot * 0.09f, petalRoot * 0.03f, bone, skin.cell * 1.2f, Zone::Plate);
+                 petalRoot * 0.09f, petalRoot * 0.03f, bone, fine * 1.2f, Zone::Plate);
         }
         for (int i = 0; i < petalCount; ++i)
         {
             const glm::vec3 sum = petalWay(i) + petalWay((i + 1) % petalCount);
             // Two facing each other
             const glm::vec3 between = glm::length(sum) > 0.1f ? glm::normalize(sum) : glm::normalize(glm::cross(snoutAxis, petalWay(i)));
-            blob(glm::mix(petalBack, petalFront, 0.58f) + between * (petalRoot * 0.6f), {std::max(skin.cell * 0.55f, hw * 0.01f), petalRoot * 0.75f, snoutLength * 0.5f},
-                 petalTurn(between), skin.head, skin.cell * 0.4f, Zone::Hollow, true);
+            blob(glm::mix(petalBack, petalFront, 0.62f) + between * (petalRoot * 0.24f), {std::max(fine * 0.55f, hw * 0.01f), petalRoot * 0.42f, snoutLength * 0.46f},
+                 petalTurn(between), skin.head, fine * 0.4f, Zone::Hollow, true);
         }
         // The hollow inside, its throat
         blob(glm::mix(petalBack, petalFront, 0.45f), {petalRoot * 0.26f, petalRoot * 0.26f, snoutLength * 0.46f}, petalTurn(petalWay(0)), skin.head,
-             skin.cell * 0.8f, Zone::Gums, true);
+             fine * 0.8f, Zone::Gums, true);
     }
 
-    // The point on the cranium in the direction of `wanted`
+    if (a.headShape == HeadShape::Hammer)
+    {
+        for (const float side : {-1.0f, 1.0f})
+        {
+            blob(pose.head + glm::vec3(side * hw * 0.34f, hd * 0.05f, -hl * 0.15f), {hw * 0.18f, hd * 0.26f, hl * 0.2f}, noTurn, skin.head,
+                 fine * 2.0f);
+        }
+    }
+
+    // Where the outside of the head is, out through `wanted` from the middle of it
     struct Seat
     {
         glm::vec3 at;
         glm::vec3 normal;
     };
-    const auto onSkull = [&](const glm::vec3& wanted)
+    const auto onHead = [&](const glm::vec3& wanted)
     {
-        const glm::vec3 from = wanted - craniumCentre;
-        const float s = std::max(glm::length(from / craniumRadii), 1e-4f);
-        const glm::vec3 surface = craniumCentre + from / s;
-        return Seat{surface, glm::normalize((surface - craniumCentre) / (craniumRadii * craniumRadii))};
+        glm::vec3 from = craniumCentre;
+        if (a.headShape == HeadShape::Hammer)
+        {
+            from = pose.head + glm::vec3((wanted.x > pose.head.x ? 1.0f : -1.0f) * hw * 0.3f, hd * 0.05f, -hl * 0.05f);
+        }
+        const glm::vec3 way = glm::normalize(wanted - from + glm::vec3(1e-6f));
+        float far = std::max({hw, hd, hl});
+        for (int i = 0; i < 48; ++i)
+        {
+            const float d = sculpture.DistanceOf(skin.head, from + way * far);
+            if (d < fine * 0.05f)
+            {
+                break;
+            }
+            far -= d * 0.6f;
+        }
+        const glm::vec3 at = from + way * std::max(far, fine);
+        const float h = hw * 0.05f;
+        const auto along = [&](const glm::vec3& step) { return sculpture.DistanceOf(skin.head, at + step) - sculpture.DistanceOf(skin.head, at - step); };
+        const glm::vec3 slope{along({h, 0.0f, 0.0f}), along({0.0f, h, 0.0f}), along({0.0f, 0.0f, h})};
+        return Seat{at, glm::length(slope) > 1e-7f ? glm::normalize(slope) : way};
     };
-    const float socket = hw * 0.14f;
-    // A brow over each eye, low and close to the skull
-    if (!pose.eyes.empty())
+    struct Eyeball
+    {
+        glm::vec3 at;
+        float radius = 0.0f;
+    };
+    std::vector<Eyeball> eyeballs;
+    struct Socket
+    {
+        Seat seat;
+        glm::vec3 above;
+        glm::vec3 outward;
+        float radius;
+        float row;
+        float side;
+    };
+    std::vector<Socket> sockets;
+    const float eyeWide = std::min(hw, hl * 0.75f) * 0.07f * std::clamp(a.eyeSize / std::max(hw * 0.12f, 1e-3f), 0.8f, 1.25f);
+    for (size_t e = 0; e < pose.eyes.size(); ++e)
+    {
+        Socket one;
+        one.row = static_cast<float>(e / 2);
+        one.side = pose.eyes[e].x > pose.head.x ? 1.0f : -1.0f;
+        one.seat = onHead(pose.eyes[e]);
+        one.radius = std::max(eyeWide * (one.row < 0.5f ? 1.0f : 0.62f), fine * 2.2f);
+        one.above = glm::vec3(0.0f, 1.0f, 0.0f) - one.seat.normal * one.seat.normal.y;
+        one.above = glm::length(one.above) > 1e-3f ? glm::normalize(one.above) : glm::vec3(0.0f, 0.0f, 1.0f);
+        one.outward = glm::cross(one.above, one.seat.normal);
+        one.outward *= glm::dot(one.outward, glm::vec3(one.side, 0.0f, 0.3f)) > 0.0f ? 1.0f : -1.0f;
+        sockets.push_back(one);
+    }
+    // The bone round its eyes: a ridge from the root of the nose out over each, low at the middle, and the cheek under it
+    for (const Socket& eye : sockets)
+    {
+        const float r = eye.radius;
+        const glm::vec3 ball = eye.seat.at - eye.seat.normal * (r * 0.5f);
+        blob(ball, glm::vec3(r * 1.62f, r * 1.5f, r * 1.5f), noTurn, skin.head, r * 0.9f);
+        if (eye.row > 0.5f)
+        {
+            continue;
+        }
+        const float thick = r * (0.55f + 0.4f * a.brow);
+        const glm::vec3 over = eye.seat.at + eye.above * (r * 1.15f) + eye.seat.normal * (r * 0.25f);
+        const glm::vec3 inner = eye.seat.at - eye.outward * (r * 1.7f) + eye.above * (r * 0.45f) + eye.seat.normal * (r * 0.1f);
+        const glm::vec3 outer = eye.seat.at + eye.outward * (r * 1.9f) + eye.above * (r * 1.15f) - eye.seat.normal * (r * 0.5f);
+        cone(inner, over, thick * 0.8f, thick, skin.head, r * 0.5f);
+        cone(over, outer, thick, thick * 0.7f, skin.head, r * 0.5f);
+        cone(eye.seat.at - eye.outward * (r * 1.3f) - eye.above * (r * 1.3f), eye.seat.at + eye.outward * (r * 1.6f) - eye.above * (r * 1.0f) - eye.seat.normal * (r * 0.4f),
+             r * 0.4f, r * 0.5f, skin.head, r * 0.5f);
+        // The temple sunk in behind it
+        const Seat temple = onHead(eye.seat.at + glm::vec3(eye.side * hw * 0.06f, hd * 0.02f, hl * 0.2f));
+        blob(temple.at + temple.normal * (hw * 0.035f), {hw * 0.07f, hd * 0.13f, hl * 0.12f}, noTurn, skin.head, hw * 0.05f, Zone::Skin, true);
+    }
+    // Skin rucked up along the snout, as in a snarl
+    if (!petalled)
     {
         for (const float side : {-1.0f, 1.0f})
         {
-            const Seat over = onSkull(pose.eyes.size() >= 2 ? pose.eyes[side > 0.0f ? 1 : 0]
-                                                            : pose.head + glm::vec3(side * hw * 0.21f, hd * 0.1f, -hl * 0.3f));
-            blob(over.at + glm::vec3(0.0f, socket * 0.8f, 0.0f) - over.normal * (socket * 0.3f),
-                 {hw * 0.14f, hd * (0.025f + 0.03f * a.brow), hl * 0.07f},
-                 glm::angleAxis(side * glm::radians(10.0f), glm::vec3(0.0f, 0.0f, 1.0f)), skin.head, skin.cell * 1.5f, Zone::Skin);
+            for (int k = 0; k < 3; ++k)
+            {
+                const float t = 0.3f + 0.17f * static_cast<float>(k);
+                const Seat low = onHead(pose.head + glm::vec3(side * (upperRod(t).out + upperRod(t).radius), gumLine + upperRod(t).radius * 1.3f, alongFace(t)));
+                const Seat high = onHead(pose.head + glm::vec3(side * hw * 0.05f, gumLine + hd * 0.34f, alongFace(t) + hl * 0.1f));
+                const Seat middle = onHead((low.at + high.at) * 0.5f + glm::vec3(side * hw * 0.03f, 0.0f, 0.0f));
+                const float fold = std::max(hw * 0.016f, fine * 0.9f);
+                cone(low.at, middle.at, fold * 0.7f, fold, skin.head, fold * 1.2f);
+                cone(middle.at, high.at, fold, fold * 0.7f, skin.head, fold * 1.2f);
+            }
         }
+    }
+    // The muscle that shuts its jaw
+    for (const float side : {-1.0f, 1.0f})
+    {
+        if (petalled)
+        {
+            break;
+        }
+        blob(pose.head + glm::vec3(side * hw * 0.25f, gumLine + hd * 0.16f, hinge.z - pose.head.z - hl * 0.02f), {hw * 0.09f, hd * 0.17f, hl * 0.13f},
+             glm::angleAxis(glm::radians(-24.0f), glm::vec3(1.0f, 0.0f, 0.0f)), skin.head, hw * 0.05f);
     }
     // An eyeless, pitted face
     if (a.headShape == HeadShape::Pitted)
@@ -1011,49 +1169,35 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                     const glm::vec3 wanted = pose.head + glm::vec3(side * hw * (0.16f + 0.07f * static_cast<float>(row)),
                                                                    hd * (0.12f - 0.1f * static_cast<float>(row)),
                                                                    -hl * (0.12f + 0.3f * along * snout));
-                    const Seat seat = onSkull(wanted);
+                    const Seat seat = onHead(wanted);
                     const float size = hw * (0.035f - 0.006f * static_cast<float>(row)) * (1.0f - 0.25f * along);
-                    blob(seat.at - seat.normal * (size * 0.2f), glm::vec3(std::max(size, skin.cell * 0.9f)), noTurn, skin.head,
-                         skin.cell * 0.6f, Zone::Hollow, true);
+                    blob(seat.at - seat.normal * (size * 0.2f), glm::vec3(std::max(size, fine * 0.9f)), noTurn, skin.head,
+                         fine * 0.6f, Zone::Hollow, true);
                 }
             }
         }
     }
-    // The eyes' sockets, and in each its eye
-    struct Eyeball
+    // The slits between its lids, and in each its eye, sunk back behind them
+    for (const Socket& eye : sockets)
     {
-        glm::vec3 at;
-        float radius = 0.0f;
-    };
-    std::vector<Eyeball> eyeballs;
-    for (size_t e = 0; e < pose.eyes.size(); ++e)
-    {
-        const float row = static_cast<float>(e / 2);
-        const float size = socket * (1.0f - 0.22f * row);
-        const float side = pose.eyes[e].x > pose.head.x ? 1.0f : -1.0f;
-        const Seat seat = onSkull(pose.eyes[e]);
-        const glm::quat facing = TurnBetween(glm::vec3(0.0f, 0.0f, -1.0f), seat.normal) *
-                                 glm::angleAxis(side * glm::radians(18.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-        blob(seat.at - seat.normal * (size * 0.22f), {size * 1.1f, size * 0.8f, size}, facing, skin.head, skin.cell * 0.8f,
-             Zone::Hollow, true);
-        const float ball = size * 0.62f;
-        const glm::vec3 middle = seat.at - seat.normal * (size * 0.7f);
-        eyeballs.push_back({middle, ball});
-        skin.glints.push_back(middle + seat.normal * (ball * 0.93f));
-        skin.glintFacing.push_back(seat.normal);
-        skin.glintSizes.push_back(ball);
+        const float r = eye.radius;
+        const glm::vec3 n = eye.seat.normal;
+        const glm::vec3 ball = eye.seat.at - n * (r * 0.5f);
+        // Its outer corner the higher
+        const float slant = glm::radians(eye.row < 0.5f ? 20.0f : 8.0f);
+        const glm::vec3 across = eye.outward * std::cos(slant) + eye.above * std::sin(slant);
+        const glm::vec3 up_ = glm::normalize(glm::cross(n, across));
+        blob(ball + n * (r * 1.05f), {r * 1.02f, r * (eye.row < 0.5f ? 0.58f : 0.7f), r * 1.3f}, glm::quat_cast(glm::mat3(across, up_, glm::cross(across, up_))), skin.head,
+             fine * 0.9f, Zone::Hollow, true);
+        eyeballs.push_back({ball, r});
+        // Looking more ahead than its skull does
+        const glm::vec3 looks = glm::normalize(n + glm::vec3(0.0f, 0.0f, -0.45f));
+        skin.glints.push_back(ball + looks * (r * 0.93f));
+        skin.glintFacing.push_back(looks);
+        skin.glintSizes.push_back(r);
+        skin.glintAcross.push_back(across);
     }
-    skin.glintRadius = socket * 0.2f;
-    if (pose.eyes.empty() && a.headShape != HeadShape::Pitted)
-    {
-        // No eyes at all
-        for (const float side : {-1.0f, 1.0f})
-        {
-            const Seat seat = onSkull(pose.head + glm::vec3(side * hw * 0.21f, hd * 0.1f, -hl * 0.3f));
-            blob(seat.at + seat.normal * (socket * 0.3f), glm::vec3(socket * 0.9f), noTurn, skin.head, skin.cell * 1.5f,
-                 Zone::Skin, true);
-        }
-    }
+    skin.glintRadius = eyeWide * 0.32f;
     // Two slits for nostrils on top of the tip of the face
     {
         const JawRod tip = upperRod(0.1f);
@@ -1061,7 +1205,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         {
             blob(pose.head + glm::vec3(side * hw * 0.04f, gumLine + tip.radius * 1.9f, alongFace(0.1f)),
                  {hw * 0.02f, hd * 0.03f, hl * 0.05f}, glm::angleAxis(side * glm::radians(-15.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
-                 skin.head, skin.cell * 0.6f, Zone::Hollow, true);
+                 skin.head, fine * 0.6f, Zone::Hollow, true);
         }
     }
 
@@ -1082,7 +1226,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         outside = glm::length(outside) > 1e-4f ? glm::normalize(outside) : glm::normalize(glm::cross(limb.bend, upperAlong));
         const glm::vec3 jointAxis = limb.bend;
 
-        // The bones
+        // From the backbone out to its joint, and the bones
+        cone(glm::vec3(0.0f, glm::mix(shape.hip.y, spineAt(0.5f).y, 0.5f), shape.hip.z), shape.hip, shape.radius.x * 1.1f, shape.radius.x, skin.bones[static_cast<size_t>(limb.upper)].parent, 0.05f * scale);
         cone(shape.hip, shape.knee, shape.radius.x * 0.8f, shape.radius.y, limb.upper, 0.04f * scale);
         cone(shape.knee, shape.ankle, shape.radius.y, shape.radius.z, limb.lower, skin.cell * 1.5f);
         cone(shape.ankle, shape.toe, shape.radius.z, shape.radius.w, limb.end, skin.cell * 1.5f);
@@ -1173,7 +1318,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             {
                 const float along = 0.12f + 0.8f * Detail(a.seed, 902u + static_cast<uint32_t>(g) * 4u);
                 const float round = (Detail(a.seed, 905u + static_cast<uint32_t>(g) * 4u) - 0.5f) * glm::pi<float>() * 1.6f;
-                blob(onTorso(along, round, 0.97f), glm::vec3(size, size * 0.8f, size), noTurn, spineBoneAt(along), size * 0.6f);
+                blob(onTorso(along, round, 0.95f), glm::vec3(size), noTurn, spineBoneAt(along), size * 1.3f);
             }
             else
             {
@@ -1181,26 +1326,17 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                                     limbShapes.size();
                 const LimbShape& shape = limbShapes[limb];
                 const glm::vec3 at = glm::mix(shape.hip, shape.knee, 0.2f + 0.5f * Detail(a.seed, 907u + static_cast<uint32_t>(g) * 4u));
-                blob(at + glm::vec3(0.0f, shape.radius.x * 0.7f, 0.0f), glm::vec3(size * 0.8f), noTurn, skin.limbs[limb].upper, size * 0.5f);
+                blob(at + glm::vec3(0.0f, shape.radius.x * 0.7f, 0.0f), glm::vec3(size * 0.8f), noTurn, skin.limbs[limb].upper, size * 1.1f);
             }
         }
     }
-    if (a.headShape == HeadShape::Hammer)
-    {
-        for (const float side : {-1.0f, 1.0f})
-        {
-            blob(pose.head + glm::vec3(side * hw * 0.34f, hd * 0.05f, -hl * 0.15f), {hw * 0.18f, hd * 0.26f, hl * 0.2f}, noTurn, skin.head,
-                 skin.cell * 2.0f);
-        }
-    }
-
     // The tail
     for (size_t i = 0; i < skin.tail.size(); ++i)
     {
         const float u0 = static_cast<float>(i) / static_cast<float>(skin.tail.size());
         const float u1 = static_cast<float>(i + 1) / static_cast<float>(skin.tail.size());
-        cone(tailPoints[i], tailPoints[i + 1], std::max(a.tailThickness * (1.0f - 0.85f * u0), skin.cell * 1.05f),
-             std::max(a.tailThickness * (1.0f - 0.85f * u1), skin.cell * 1.05f), skin.tail[i],
+        cone(tailPoints[i], tailPoints[i + 1], std::max(a.tailThickness * (1.0f - 0.85f * u0), skin.cell * 1.5f),
+             std::max(a.tailThickness * (1.0f - 0.85f * u1), skin.cell * 1.5f), skin.tail[i],
              i == 0 ? 0.05f * scale : skin.cell * 1.5f);
     }
     // A bony club at the end of the tail
@@ -1219,38 +1355,31 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
              torsoBlend * 3.0f);
     }
 
+    // Flesh round the foot of each horn
+    const auto hornRoot = [&](int pair, float side)
+    { return pose.head + glm::vec3(side * hw * (0.2f + 0.08f * static_cast<float>(pair)), hd * (0.34f - 0.06f * static_cast<float>(pair)), hl * (0.08f + 0.2f * static_cast<float>(pair))); };
+    std::vector<glm::vec3> hornRoots;
+    for (int pair = 0; pair < a.horns / 2; ++pair)
+    {
+        for (const float side : {-1.0f, 1.0f})
+        {
+            const Seat seat = onHead(hornRoot(pair, side));
+            hornRoots.push_back(seat.at);
+        }
+    }
+    for (const glm::vec3& at : hornRoots)
+    {
+        const float wide = std::min(hw, hl * 0.8f) * 0.1f;
+        blob(at, {wide, wide * 0.6f, wide}, noTurn, skin.head, wide);
+    }
+
     sculpture.Finish(skin.cell);
 
-    const float relief = skin.cell * 0.55f;
-    const uint32_t reliefSeed = a.seed * 13u + 5u;
-    const auto reliefAt = [&](const glm::vec3& p) -> float
-    {
-        switch (a.family)
-        {
-        case ColourFamily::Jungle:
-        case ColourFamily::Moss:
-        case ColourFamily::Iridescent:
-        case ColourFamily::Amber:
-        case ColourFamily::Toxic:
-            // Scales: a bump to every cell, its edges sunk
-            return relief * (0.55f - std::min(NearestPoint(p / (skin.cell * 2.6f), reliefSeed), 0.9f)) * 1.4f;
-        case ColourFamily::Ember:
-        case ColourFamily::Obsidian:
-        {
-            // Cracked: plates with sunk seams between them
-            const float seam = NearestPoint(p / (skin.cell * 4.5f), reliefSeed);
-            return relief * glm::smoothstep(0.4f, 0.55f, seam) * 1.1f;
-        }
-        case ColourFamily::Abyss:
-        case ColourFamily::Flesh:
-        case ColourFamily::Violet:
-            return relief * 0.4f * (Octaves(p / (skin.cell * 5.0f), reliefSeed, 2) - 0.5f);
-        default:
-            // A hide's fine wrinkles
-            return relief * (Octaves(glm::vec3(p.x, p.y * 2.5f, p.z) / (skin.cell * 3.0f), reliefSeed, 3) - 0.5f) * 1.6f;
-        }
-    };
-    const auto surfaceAt = [&](const glm::vec3& p) { return sculpture.Distance(p) + reliefAt(p); };
+    // The fine detail of the skin is its texture's
+    const glm::vec3 faceLo = pose.head + glm::vec3(-hw * 0.62f, -hd * 0.85f, -std::max(faceLength * 1.06f, hl * 0.5f));
+    const glm::vec3 faceHi = pose.head + glm::vec3(hw * 0.62f, hd * 0.62f, hl * 0.42f);
+    const auto onFace = [&](const glm::vec3& p) { return glm::all(glm::greaterThan(p, faceLo)) && glm::all(glm::lessThan(p, faceHi)); };
+    const auto surfaceAt = [&](const glm::vec3& p) { return sculpture.Distance(p); };
     const auto surfaceNormal = [&](const glm::vec3& p, float h)
     {
         const glm::vec3 g{surfaceAt(p + glm::vec3(h, 0.0f, 0.0f)) - surfaceAt(p - glm::vec3(h, 0.0f, 0.0f)),
@@ -1259,9 +1388,26 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         const float length = glm::length(g);
         return length > 1e-8f ? g / length : glm::vec3(0.0f, 1.0f, 0.0f);
     };
-    const DistanceGrid grid =
-        SampleDistance(sculpture.Lo(), sculpture.Hi(), skin.cell, [&](const glm::vec3& p) { return surfaceAt(p); });
-    MeshData surface = SurfaceNets(grid);
+    // Sampled closer together over its face, on a grid stretched there
+    const float shrink = fine / skin.cell;
+    const glm::vec3 wide = (faceHi - faceLo) / shrink;
+    const auto unstretched = [&](const glm::vec3& u)
+    {
+        glm::vec3 p;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const float in = u[axis] - faceLo[axis];
+            p[axis] = in <= 0.0f ? u[axis] : in < wide[axis] ? faceLo[axis] + in * shrink : faceHi[axis] + in - wide[axis];
+        }
+        return p;
+    };
+    const DistanceGrid grid = SampleDistance(sculpture.Lo(), glm::max(sculpture.Hi(), faceHi) + wide - (faceHi - faceLo), skin.cell,
+                                             [&](const glm::vec3& u) { return surfaceAt(unstretched(u)); });
+    MeshData surface = LargestPiece(SurfaceNets(grid));
+    for (MeshVertex& vertex : surface.vertices)
+    {
+        vertex.position = unstretched(vertex.position);
+    }
 
     // The colours it is painted in, before shading
     const glm::vec3 skinColour = a.skin;
@@ -1271,7 +1417,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     palette[static_cast<size_t>(Zone::Bone)] = boneColour;
     palette[static_cast<size_t>(Zone::Hollow)] = glm::vec3(0.01f, 0.008f, 0.008f);
     palette[static_cast<size_t>(Zone::Gums)] = glm::vec3(0.16f, 0.025f, 0.03f);
-    palette[static_cast<size_t>(Zone::Teeth)] = glm::vec3(0.66f, 0.6f, 0.46f);
+    palette[static_cast<size_t>(Zone::Teeth)] = glm::vec3(0.5f, 0.42f, 0.28f);
     palette[static_cast<size_t>(Zone::Claw)] = glm::mix(glm::vec3(0.07f, 0.06f, 0.055f), a.markings, 0.35f);
     palette[static_cast<size_t>(Zone::Plate)] = glm::mix(a.skin, a.markings, 0.45f) * 0.75f;
     palette[static_cast<size_t>(Zone::Membrane)] = a.accent;
@@ -1287,7 +1433,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
 
     const size_t boneCount = skin.bones.size();
     const float weightSpread = std::max(0.018f * scale, skin.cell * 1.3f);
-    const float colourSpread = skin.cell * 0.9f;
+    const float colourSpread = fine * 1.2f;
 
     skin.weights.resize(surface.vertices.size());
     ParallelFor(surface.vertices.size(), [&](size_t first, size_t last) {
@@ -1297,9 +1443,10 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         MeshVertex& vertex = surface.vertices[v];
         // Onto the surface itself, from where the grid put it
         glm::vec3 p = vertex.position;
-        glm::vec3 normal = surfaceNormal(p, skin.cell * 0.5f);
+        const float near_ = onFace(p) ? fine : skin.cell;
+        glm::vec3 normal = surfaceNormal(p, near_ * 0.5f);
         p -= normal * surfaceAt(p);
-        normal = surfaceNormal(p, skin.cell * 0.35f);
+        normal = surfaceNormal(p, near_ * 0.4f);
         vertex.position = p;
         vertex.normal = normal;
 
@@ -1317,7 +1464,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                 if (shape.cut)
                 {
                     // On the wall of something carved out, it is painted as what was carved
-                    const float onWall = 1.0f - std::abs(d) / (skin.cell * 1.6f);
+                    const float onWall = 1.0f - std::abs(d) / (fine * 1.6f);
                     if (onWall > 0.0f)
                     {
                         zoneWeight[static_cast<size_t>(shape.zone)] += onWall * 4.0f;
@@ -1334,6 +1481,25 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             zoneWeight[static_cast<size_t>(zone)] += std::exp(-(d - nearest) / colourSpread);
         }
 
+        // With one mandible or the other, never both: they part
+        int petal = -1;
+        for (const int b : skin.petals)
+        {
+            float& d = boneDistance[static_cast<size_t>(b)];
+            if (petal >= 0 && d < boneDistance[static_cast<size_t>(petal)])
+            {
+                boneDistance[static_cast<size_t>(petal)] = std::numeric_limits<float>::max();
+                petal = b;
+            }
+            else if (petal >= 0)
+            {
+                d = std::numeric_limits<float>::max();
+            }
+            else
+            {
+                petal = b;
+            }
+        }
         // The four nearest bones, weighted by how near
         std::array<std::pair<float, int>, 4> best{};
         best.fill({std::numeric_limits<float>::max(), 0});
@@ -1403,25 +1569,49 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                 colour = glm::mix(colour, painted, skinShare);
             }
         }
+        // Its hands, feet and the end of its tail darker, and raw round the eyes and the mouth
+        {
+            float ends = 0.0f;
+            for (size_t k = 0; k < 4; ++k)
+            {
+                const BoneKind kind = skin.bones[weights.bone[k]].kind;
+                ends += weights.weight[k] * (kind == BoneKind::End ? 1.0f : kind == BoneKind::Lower ? 0.55f : kind == BoneKind::Tail ? 0.45f : 0.0f);
+            }
+            colour *= 1.0f - 0.42f * ends;
+            float raw = 0.0f;
+            for (const Eyeball& eye : eyeballs)
+            {
+                raw = std::max(raw, 0.7f * (1.0f - glm::smoothstep(eye.radius * 1.2f, eye.radius * 2.6f, glm::distance(p, eye.at))));
+            }
+            if (!petalled && onFace(p))
+            {
+                const float t = std::clamp((p.z - pose.head.z - faceTipZ) / std::max(mouthCornerZ - faceTipZ, 1e-3f), 0.0f, 1.0f);
+                const float off = std::abs(p.y - (pose.head.y + (gumLine + lowerGum) * 0.5f));
+                raw = std::max(raw, 0.55f * (1.0f - glm::smoothstep(hd * 0.04f, hd * 0.14f, off)) * (1.0f - glm::smoothstep(0.9f, 1.0f, t)));
+            }
+            colour = glm::mix(colour, colour * glm::vec3(0.5f, 0.3f, 0.3f) + glm::vec3(0.03f, 0.004f, 0.004f), raw);
+        }
         // Darker in the creases
         float occlusion = 0.0f;
         float weight = 1.0f;
-        for (const float step : {skin.cell * 1.5f, skin.cell * 3.5f, skin.cell * 7.0f})
+        for (const float step : {near_ * 1.5f, near_ * 3.5f, near_ * 7.0f})
         {
             occlusion += weight * std::max(0.0f, step - sculpture.Distance(p + normal * step)) / step;
             weight *= 0.5f;
         }
         colour *= std::clamp(1.0f - occlusion * 0.75f, 0.3f, 1.0f);
         vertex.color = PackColour(colour, wet);
-        vertex.uv = {0.0f, 0.0f};
+        // How much of it is skin (Material::surfaceOnRest)
+        const float covered = zoneTotal > 0.0f ? (zoneWeight[static_cast<size_t>(Zone::Skin)] + 0.7f * zoneWeight[static_cast<size_t>(Zone::Plate)]) / zoneTotal : 1.0f;
+        vertex.uv = {std::clamp(covered, 0.0f, 1.0f), 0.0f};
     }
     }, 128);
 
     // Far fewer triangles for nearly the same shape
     {
-        const size_t target = static_cast<size_t>(std::clamp(13000.0f * scale, 10000.0f, 22000.0f));
+        const size_t target = static_cast<size_t>(std::clamp(15000.0f * scale, 13000.0f, 19000.0f));
         std::vector<uint32_t> kept;
-        MeshData simple = SimplifyMesh(surface, target, 0.004f, kept);
+        MeshData simple = SimplifyMesh(surface, target, 0.0022f, kept);
         std::vector<SkinWeights> weights(kept.size());
         for (size_t v = 0; v < kept.size(); ++v)
         {
@@ -1487,7 +1677,31 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
 
     // Things fixed to the bones
     std::vector<Attached> attached;
-    const auto attach = [&](MeshData mesh, int bone, Zone zone) { attached.push_back({std::move(mesh), bone, zone}); };
+    const auto attach = [&](MeshData mesh, int bone, Zone zone, std::vector<glm::vec3> roots = {})
+    { attached.push_back({std::move(mesh), bone, zone, std::move(roots)}); };
+    // How far to move something so its root is `depth` into the flesh (of one bone, or of any)
+    const auto sunk = [&](const glm::vec3& root, float depth, int bone)
+    {
+        const auto at = [&](const glm::vec3& p) { return bone >= 0 ? sculpture.DistanceOf(bone, p) : sculpture.Distance(p); };
+        glm::vec3 p = root;
+        for (int i = 0; i < 24; ++i)
+        {
+            const float d = at(p) + depth;
+            if (d <= 0.0f)
+            {
+                break;
+            }
+            const float h = std::max(depth * 0.5f, fine * 0.4f);
+            const glm::vec3 slope{at(p + glm::vec3(h, 0.0f, 0.0f)) - at(p - glm::vec3(h, 0.0f, 0.0f)), at(p + glm::vec3(0.0f, h, 0.0f)) - at(p - glm::vec3(0.0f, h, 0.0f)),
+                                  at(p + glm::vec3(0.0f, 0.0f, h)) - at(p - glm::vec3(0.0f, 0.0f, h))};
+            if (glm::length(slope) < 1e-7f)
+            {
+                break;
+            }
+            p -= glm::normalize(slope) * std::min(d, depth + fine * 6.0f) * 0.8f;
+        }
+        return p - root;
+    };
 
     for (const Eyeball& eye : eyeballs)
     {
@@ -1502,6 +1716,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         const int perSide = std::clamp(a.teeth / 2 + 2, 4, 9);
         MeshData upper;
         MeshData lower;
+        std::vector<glm::vec3> upperRoots;
+        std::vector<glm::vec3> lowerRoots;
         for (const float side : {-1.0f, 1.0f})
         {
             for (int k = 0; k < perSide; ++k)
@@ -1515,7 +1731,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                 const JawRod lowerJaw = lowerRod(std::clamp((z - hl * 0.03f - faceTipZ) / (mouthCornerZ - faceTipZ), 0.0f, 1.0f));
 
                 // Upper: rooted in the gum on the underside of the rod
-                const float radius = std::max(hw * (0.018f + 0.02f * fang) * (1.0f - 0.3f * t), 0.0025f);
+                const float radius = std::max(std::min(hw, hl * 0.8f) * (0.026f + 0.026f * fang) * (1.0f - 0.3f * t) * (0.8f + 0.4f * Detail(a.seed, 340u + id)), 0.003f);
                 const float x = upperJaw.out + upperJaw.radius * 0.72f;
                 const float rootY = gumLine + upperJaw.radius * (1.0f - std::sqrt(1.0f - 0.72f * 0.72f));
                 // The lower jaw beside it, shut
@@ -1535,7 +1751,9 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                 {
                     const glm::vec3 root = pose.head + glm::vec3(side * x, rootY + radius, z);
                     const glm::vec3 tip = pose.head + glm::vec3(side * (x - radius * 0.3f), rootY - length, z + length * 0.12f);
-                    upper.Append(CurvedTooth(root, tip, glm::normalize(glm::vec3(-side * 0.6f, 0.0f, 0.5f)), radius, 0.7f), identity);
+                    const glm::vec3 in = sunk(root, radius * 0.9f, skin.head);
+                    upper.Append(CurvedTooth(root + in, tip + in, glm::normalize(glm::vec3(-side * 0.6f, 0.0f, 0.5f)), radius, 0.7f), identity);
+                    upperRoots.resize(upper.vertices.size(), root + in);
                 }
 
                 // Lower: between the upper ones, inside them, up into the palate
@@ -1543,7 +1761,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                 {
                     continue;
                 }
-                const float lowerRadius = std::max(radius * 0.8f, 0.0022f);
+                const float lowerRadius = std::max(radius * 0.8f, 0.0028f);
                 const float lx = lowerJaw.out + lowerJaw.radius * 0.35f;
                 const float palate = hd * 0.05f * 0.8f;
                 float lowerLength = hd * a.toothLength * (0.035f + 0.025f * Detail(a.seed, 50u + id));
@@ -1553,14 +1771,16 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                     const float lz = alongFace(t + 0.42f / static_cast<float>(perSide)) + hl * 0.03f;
                     const glm::vec3 root = onJaw(pose.head + glm::vec3(side * lx, lowerGum - lowerRadius * 1.2f, lz));
                     const glm::vec3 tip = onJaw(pose.head + glm::vec3(side * lx, lowerGum + lowerLength, lz - lowerLength * 0.1f));
-                    lower.Append(CurvedTooth(root, tip, glm::normalize(glm::vec3(-side * 0.5f, 0.0f, 0.5f)), lowerRadius, 0.7f), identity);
+                    const glm::vec3 in = sunk(root, lowerRadius * 0.9f, skin.jaw);
+                    lower.Append(CurvedTooth(root + in, tip + in, glm::normalize(glm::vec3(-side * 0.5f, 0.0f, 0.5f)), lowerRadius, 0.7f), identity);
+                    lowerRoots.resize(lower.vertices.size(), root + in);
                 }
             }
         }
-        attach(std::move(upper), skin.head, Zone::Teeth);
+        attach(std::move(upper), skin.head, Zone::Teeth, std::move(upperRoots));
         if (!lower.vertices.empty())
         {
-            attach(std::move(lower), skin.jaw, Zone::Teeth);
+            attach(std::move(lower), skin.jaw, Zone::Teeth, std::move(lowerRoots));
         }
     }
     else
@@ -1570,6 +1790,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         for (int i = 0; i < petalCount; ++i)
         {
             MeshData row;
+            std::vector<glm::vec3> rowRoots;
             const glm::vec3 way = petalWay(i);
             const glm::vec3 across = glm::normalize(glm::cross(way, snoutAxis));
             for (int k = 0; k < perPetal * 2; ++k)
@@ -1580,18 +1801,30 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                 const float t = 0.14f + 0.72f * (static_cast<float>(k / 2) + 0.5f * static_cast<float>(k % 2) + 0.3f * Detail(a.seed, 700u + id)) /
                                             static_cast<float>(perPetal);
                 const glm::vec3 axisAt = glm::mix(petalBack, petalFront, t);
-                const float hollow = petalRoot * glm::mix(0.26f, 0.08f, std::clamp(t / 0.92f, 0.0f, 1.0f));
-                const glm::vec3 root = axisAt + way * (hollow + petalRoot * 0.07f) + across * side * (1.0f - 0.5f * t);
                 const glm::vec3 tip = axisAt + way * (petalRoot * 0.02f) + across * side * 0.3f + snoutAxis * (petalRoot * 0.05f);
-                const float radius = std::max(hw * 0.02f * (1.0f - 0.45f * t) * (0.8f + 0.4f * Detail(a.seed, 760u + id)), 0.0025f);
+                const float radius = std::max(hw * 0.034f * (1.0f - 0.45f * t) * (0.8f + 0.4f * Detail(a.seed, 760u + id)), 0.003f);
+                // Rooted well into the mandible, wherever its flesh starts there
+                glm::vec3 root = tip;
+                bool set = false;
+                for (float out = 0.04f; out < 1.0f && !set; out += 0.02f)
+                {
+                    root = axisAt + way * (petalRoot * out) + across * side * (0.7f - 0.4f * t);
+                    set = surfaceAt(root) < -std::max(radius * 1.8f, fine * 1.4f);
+                }
+                if (!set)
+                {
+                    continue;
+                }
                 if (glm::distance(root, tip) > radius * 2.0f)
                 {
                     row.Append(CurvedTooth(root, tip, snoutAxis, radius, 0.6f), identity);
+                    rowRoots.resize(row.vertices.size(), root);
                 }
             }
             if (!row.vertices.empty())
             {
-                attach(std::move(row), skin.petals[static_cast<size_t>(i)], Zone::Teeth);
+                attach(std::move(row), skin.petals[static_cast<size_t>(i)], Zone::Teeth, std::move(rowRoots));
+                attached.back().about = petalRoot * 0.1f;
             }
         }
     }
@@ -1607,7 +1840,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         const int digits = std::max(a.fingers - (pair.arm ? 0 : 1), 2);
         const float groundBelow = shape.toe.y;
         // Long enough on a foot to read as toes
-        const float fingerLength = pair.arm ? pair.foot * 0.75f : (crawler ? pair.foot * 0.4f : pair.foot * 0.32f);
+        const float fingerLength = pair.arm ? pair.foot * 0.75f : (crawler ? pair.foot * 0.5f : pair.foot * 0.5f);
         const float clawLength = pair.foot * (pair.arm ? 0.35f : 0.3f) * a.clawLength;
         const float fingerRadius = std::max(shape.radius.w * (pair.arm ? 0.42f : 0.5f), 0.005f);
         for (int f = 0; f < digits; ++f)
@@ -1639,9 +1872,9 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         }
         if (!fingers.vertices.empty())
         {
-            attach(std::move(fingers), bone, Zone::Skin);
+            attach(std::move(fingers), bone, Zone::Skin, {shape.toe});
         }
-        attach(std::move(claws), bone, Zone::Claw);
+        attach(std::move(claws), bone, Zone::Claw, {shape.toe});
     }
 
     // Spurs along the spine, and the frills that catch sound
@@ -1649,14 +1882,15 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     {
         for (int s = 0; s < a.spines; ++s)
         {
-            const float t = 0.12f + 0.8f * (static_cast<float>(s) + 0.5f) / static_cast<float>(a.spines);
-            const glm::vec3 base = onTorso(t, 0.0f, 0.95f);
-            const float length = a.spineLength * (0.7f + 0.6f * Detail(a.seed, 100u + static_cast<uint32_t>(s)));
-            const glm::vec3 tip = base + glm::normalize(glm::vec3(0.0f, 1.0f, 0.5f)) * length;
-            MeshData spur = Primitives::Frustum(length * 0.18f, 0.0f, glm::distance(base, tip), 8);
+            const float t = spineWhere(s);
+            const float length = spineLong(s);
+            const float radius = std::max(length * 0.13f, skin.cell);
+            const glm::vec3 from = onTorso(t, 0.0f, 0.95f);
+            const glm::vec3 base = from + sunk(from, radius * 1.2f, -1);
+            const glm::vec3 tip = base + glm::normalize(glm::vec3(0.12f * (Detail(a.seed, 140u + static_cast<uint32_t>(s)) - 0.5f), 1.0f, 0.75f)) * (length + radius);
             MeshData placed;
-            placed.Append(spur, Between(base, tip));
-            attach(std::move(placed), spineBoneAt(t), Zone::Plate);
+            placed.Append(CurvedTooth(base, tip, glm::normalize(glm::vec3(0.0f, 0.6f, -1.0f)), radius, 0.35f), identity);
+            attach(std::move(placed), spineBoneAt(t), Zone::Plate, {base});
         }
     }
 
@@ -1669,7 +1903,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             const float k = static_cast<float>(pair);
             for (const float side : {-1.0f, 1.0f})
             {
-                const glm::vec3 rootAt = pose.head + glm::vec3(side * hw * (0.26f + 0.12f * k), hd * (0.4f - 0.05f * k), hl * (0.05f + 0.22f * k));
+                const glm::vec3 seat = hornRoots[static_cast<size_t>(pair * 2 + (side > 0.0f ? 1 : 0))];
+                const glm::vec3 rootAt = seat + sunk(seat, hw * 0.03f, skin.head);
                 const float length = a.hornLength * hl * (1.5f - 0.5f * k);
                 const glm::vec3 tip = rootAt + glm::normalize(glm::vec3(side * 0.35f, 0.5f - 0.1f * k, 1.0f)) * length;
                 horns.Append(CurvedTooth(rootAt, tip, glm::normalize(glm::vec3(side * 0.2f, -0.5f, 0.3f)), hw * (0.07f - 0.015f * k), 0.25f), identity);
@@ -1685,6 +1920,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         for (int piece = 0; piece < 3; ++piece)
         {
             MeshData sail;
+            std::vector<glm::vec3> feet;
             const float from = 0.06f + 0.86f * static_cast<float>(piece) / 3.0f;
             const float to = 0.06f + 0.86f * static_cast<float>(piece + 1) / 3.0f;
             for (int i = 0; i < kStrips / 3; ++i)
@@ -1693,14 +1929,15 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                 const float t1 = glm::mix(from, to, static_cast<float>(i + 1) / (kStrips / 3));
                 const auto rise = [&](float t) { return height * std::pow(std::sin(3.14159f * std::clamp((t - 0.06f) / 0.86f, 0.0f, 1.0f)), 0.6f) *
                                                          (0.82f + 0.18f * std::sin(t * 40.0f)); };
-                const glm::vec3 b0 = onTorso(t0, 0.0f, 0.9f);
-                const glm::vec3 b1 = onTorso(t1, 0.0f, 0.9f);
+                const glm::vec3 b0 = onTorso(t0, 0.0f, 0.86f);
+                const glm::vec3 b1 = onTorso(t1, 0.0f, 0.86f);
                 const glm::vec3 c0 = b0 + glm::vec3(0.0f, rise(t0), height * 0.15f);
                 const glm::vec3 c1 = b1 + glm::vec3(0.0f, rise(t1), height * 0.15f);
                 // Both faces
                 for (const float face : {-1.0f, 1.0f})
                 {
                     const uint32_t first = static_cast<uint32_t>(sail.vertices.size());
+                    feet.insert(feet.end(), {b0, b1, b1, b0});
                     for (const glm::vec3& corner : {b0, b1, c1, c0})
                     {
                         MeshVertex vertex;
@@ -1715,23 +1952,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                     }
                 }
             }
-            attach(std::move(sail), spineBoneAt((from + to) * 0.5f), Zone::Membrane);
+            attach(std::move(sail), spineBoneAt((from + to) * 0.5f), Zone::Membrane, std::move(feet));
         }
-    }
-    // Tendrils hanging from under the jaw, curling forward at their ends
-    if (a.tendrils > 0)
-    {
-        MeshData tendrils;
-        for (int k = 0; k < a.tendrils; ++k)
-        {
-            const float u = (static_cast<float>(k) + 0.5f) / static_cast<float>(a.tendrils);
-            const float side = (u - 0.5f) * 2.0f;
-            const glm::vec3 rootAt = pose.jaw + glm::vec3(side * hw * 0.3f, -hd * 0.22f, -hl * (0.05f + 0.25f * (1.0f - std::abs(side))));
-            const float length = a.tendrilLength * hl * (0.7f + 0.6f * Detail(a.seed, 700u + static_cast<uint32_t>(k)));
-            const glm::vec3 tip = rootAt + glm::vec3(side * length * 0.15f, -length, -length * 0.2f);
-            tendrils.Append(CurvedTooth(rootAt, tip, glm::normalize(glm::vec3(0.0f, 0.3f, -1.0f)), hw * 0.035f, 0.0f), identity);
-        }
-        attach(std::move(tendrils), skin.jaw, Zone::Membrane);
     }
     // Tusks up out of the lower jaw near its front, curving up and back
     if (a.tusks > 0)
@@ -1742,7 +1964,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             // Out of the side of the lower jaw, sunk into it
             const float along = faceTipZ * 0.4f;
             const float t = std::clamp((along - faceTipZ) / std::max(mouthCornerZ - faceTipZ, 1.0e-3f), 0.0f, 1.0f);
-            const glm::vec3 rootAt = onJaw(pose.head + glm::vec3(side * lowerRod(t).out * 0.9f, lowerGum - lowerRod(t).radius * 0.4f, along));
+            const glm::vec3 seat = onJaw(pose.head + glm::vec3(side * lowerRod(t).out * 0.9f, lowerGum - lowerRod(t).radius * 0.4f, along));
+            const glm::vec3 rootAt = seat + sunk(seat, lowerRod(t).radius * 0.4f, petalled ? -1 : skin.jaw);
             const float length = a.tuskLength * hl * 0.7f;
             const glm::vec3 tip = rootAt + glm::normalize(glm::vec3(side * 0.75f, 0.5f, -0.25f)) * length;
             tusks.Append(CurvedTooth(rootAt, tip, glm::normalize(glm::vec3(-side * 0.3f, 0.2f, 1.0f)), std::max(hw * 0.05f, lowerRod(t).radius * 0.6f), 0.85f), identity);
@@ -1776,10 +1999,11 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                 rootAt = onTorso(t, fan, 0.92f);
                 bone = skin.chest;
             }
+            rootAt += sunk(rootAt, std::max(length * 0.05f, 0.004f), -1);
             const glm::vec3 tip = rootAt + glm::normalize(glm::vec3(std::sin(fan) * 0.6f, 0.75f, 1.0f)) * length;
             MeshData quill;
             quill.Append(CurvedTooth(rootAt, tip, glm::vec3(0.0f, -1.0f, 0.0f), std::max(length * 0.05f, 0.004f), 1.0f), identity);
-            attach(std::move(quill), bone, Zone::Plate);
+            attach(std::move(quill), bone, Zone::Plate, {rootAt});
         }
     }
     // Spurs out of the backs of the front legs' elbows or knees
@@ -1798,7 +2022,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             const glm::vec3 tip = shape.knee + glm::normalize(glm::vec3(side * 0.35f, 0.15f, 1.0f)) * length;
             MeshData spur;
             spur.Append(CurvedTooth(shape.knee, tip, glm::vec3(0.0f, 1.0f, 0.0f), pair.thickness * 0.35f, 0.7f), identity);
-            attach(std::move(spur), skin.limbs[i].upper, Zone::Claw);
+            attach(std::move(spur), skin.limbs[i].upper, Zone::Claw, {shape.knee});
         }
     }
     // A thin sheet of skin both ways round, from three corners
@@ -1830,13 +2054,18 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             const float middle = 0.2f + 0.65f * (static_cast<float>(k) + 0.5f) / static_cast<float>(a.fins);
             const float half = 0.3f / static_cast<float>(a.fins);
             const float tall = height * (0.75f + 0.5f * Detail(a.seed, 1400u + static_cast<uint32_t>(k)));
-            const glm::vec3 front = onTorso(middle + half, 0.0f, 0.9f);
-            const glm::vec3 rear = onTorso(middle - half, 0.0f, 0.9f);
+            const glm::vec3 front = onTorso(middle + half, 0.0f, 0.84f);
+            const glm::vec3 rear = onTorso(middle - half, 0.0f, 0.84f);
             const glm::vec3 peak = glm::mix(front, rear, 0.75f) + glm::vec3(0.0f, tall, tall * 0.35f);
             MeshData fin;
             webbing(rear, front, peak, fin);
             fin.Append(CurvedTooth(front, peak, glm::vec3(0.0f, 0.0f, 1.0f), std::max(tall * 0.03f, 0.004f), 1.0f), identity);
-            attach(std::move(fin), spineBoneAt(middle), Zone::Membrane);
+            std::vector<glm::vec3> feet(fin.vertices.size(), front);
+            for (size_t v = 0; v < 6; ++v)
+            {
+                feet[v] = v % 3 == 0 ? rear : v % 3 == 1 ? front : glm::mix(front, rear, 0.75f);
+            }
+            attach(std::move(fin), spineBoneAt(middle), Zone::Membrane, std::move(feet));
         }
     }
     // The tail's end
@@ -1882,9 +2111,12 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             {
                 const float side = (k % 2 == 0) ? -1.0f : 1.0f;
                 const float upTail = club ? 0.4f : (k < 2 ? 0.0f : 1.6f);
-                const glm::vec3 rootAt = end - way * thick * upTail + across * side * thick * (club ? 1.2f : 0.5f) + upWay * thick * (club ? 0.3f : 0.4f);
+                // As thick as the tail is there
+                const float here = std::max(thick * (0.15f + 0.85f * std::min(thick * upTail / std::max(a.tailLength, 0.1f), 1.0f)), skin.cell * 1.5f);
+                const glm::vec3 seat = end - way * (thick * upTail + here * 0.5f) + (across * side * (club ? thick * 1.2f : here * 0.3f)) + upWay * (club ? thick * 0.3f : here * 0.3f);
+                const glm::vec3 rootAt = seat + sunk(seat, thick * 0.12f, bone);
                 const glm::vec3 tip = rootAt + glm::normalize(across * side + upWay * (club ? 0.4f : 0.9f) + way * 0.35f) * length;
-                piece.Append(CurvedTooth(rootAt, tip, way, thick * (club ? 0.35f : 0.45f), 1.0f), identity);
+                piece.Append(CurvedTooth(rootAt, tip, way, club ? thick * 0.35f : here * 0.75f, 1.0f), identity);
             }
             break;
         }
@@ -1897,15 +2129,119 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         }
     }
 
+    // The skin's own weights where something grows from it
+    const size_t fleshCount = skin.mesh.vertices.size();
+    const auto weightsAt = [&](const glm::vec3& root, int bone, bool torso, float about)
+    {
+        // Not the mandible across from it, whose skin it touches shut
+        const auto across = [&](const SkinWeights& w)
+        {
+            for (size_t k = 0; k < 4; ++k)
+            {
+                if (w.weight[k] > 0.05f && w.bone[k] != bone && std::find(skin.petals.begin(), skin.petals.end(), static_cast<int>(w.bone[k])) != skin.petals.end())
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        float nearest = std::numeric_limits<float>::max();
+        SkinWeights found;
+        found.bone = {static_cast<uint8_t>(bone), 0, 0, 0};
+        found.weight = {1.0f, 0.0f, 0.0f, 0.0f};
+        for (size_t v = 0; v < fleshCount; ++v)
+        {
+            const float d = glm::distance(skin.mesh.vertices[v].position, root);
+            if (d >= nearest)
+            {
+                continue;
+            }
+            const SkinWeights& w = skin.weights[v];
+            if (about > 0.0f && across(w))
+            {
+                continue;
+            }
+            float own = torso || about > 0.0f ? 1.0f : 0.0f;
+            for (size_t k = 0; k < 4; ++k)
+            {
+                own += w.bone[k] == static_cast<uint8_t>(bone) ? w.weight[k] : 0.0f;
+            }
+            if (own >= 0.5f)
+            {
+                nearest = d;
+                found = w;
+            }
+        }
+        if (torso || nearest > 1.0e6f)
+        {
+            return found;
+        }
+        // Of all its own skin close round there, not one point of it
+        std::array<float, 256> share{};
+        for (size_t v = 0; v < fleshCount; ++v)
+        {
+            const float d = glm::distance(skin.mesh.vertices[v].position, root);
+            if (d > nearest * 1.5f + fine * 2.0f + about)
+            {
+                continue;
+            }
+            const SkinWeights& w = skin.weights[v];
+            if (about > 0.0f && across(w))
+            {
+                continue;
+            }
+            float own = about > 0.0f ? 1.0f : 0.0f;
+            for (size_t k = 0; k < 4; ++k)
+            {
+                own += w.bone[k] == static_cast<uint8_t>(bone) ? w.weight[k] : 0.0f;
+            }
+            for (size_t k = 0; k < 4 && own >= 0.5f; ++k)
+            {
+                share[w.bone[k]] += w.weight[k] / (d + fine);
+            }
+        }
+        float total = 0.0f;
+        for (size_t k = 0; k < 4; ++k)
+        {
+            const size_t most = static_cast<size_t>(std::max_element(share.begin(), share.end()) - share.begin());
+            found.bone[k] = static_cast<uint8_t>(most);
+            found.weight[k] = share[most];
+            total += share[most];
+            share[most] = 0.0f;
+        }
+        for (float& w : found.weight)
+        {
+            w /= std::max(total, 1e-6f);
+        }
+        return found;
+    };
     for (Attached& piece : attached)
     {
         const size_t first = skin.mesh.vertices.size();
+        std::vector<std::pair<glm::vec3, SkinWeights>> rooted;
+        const BoneKind held = skin.bones[static_cast<size_t>(piece.bone)].kind;
+        const bool torso = held == BoneKind::Pelvis || held == BoneKind::Spine || held == BoneKind::Chest || held == BoneKind::Neck;
+        for (const glm::vec3& root : piece.roots)
+        {
+            if (std::none_of(rooted.begin(), rooted.end(), [&](const auto& known) { return known.first == root; }))
+            {
+                rooted.emplace_back(root, weightsAt(root, piece.bone, torso, piece.about));
+            }
+        }
         const glm::vec3 base = palette[static_cast<size_t>(piece.zone)];
         const float wet = wetness[static_cast<size_t>(piece.zone)];
+        size_t each = 0;
         for (MeshVertex& vertex : piece.mesh.vertices)
         {
             const glm::vec3 colour = piece.zone == Zone::Skin ? glm::mix(a.underside, skinColour, glm::smoothstep(-0.4f, 0.5f, vertex.normal.y)) : base;
-            vertex.color = PackColour(colour, wet);
+            float stain = 1.0f;
+            if (piece.zone == Zone::Teeth && each < piece.roots.size())
+            {
+                stain = glm::mix(0.4f, 1.0f, glm::smoothstep(0.0f, hd * 0.13f, glm::distance(vertex.position, piece.roots[each])));
+            }
+            ++each;
+            vertex.color = PackColour(colour * glm::vec3(stain, stain * stain, stain * stain), wet);
+            vertex.uv = {piece.zone == Zone::Skin ? 1.0f : 0.0f, 0.0f};
         }
         skin.mesh.Append(piece.mesh, identity);
         for (size_t v = first; v < skin.mesh.vertices.size(); ++v)
@@ -1913,6 +2249,11 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             SkinWeights weights;
             weights.bone = {static_cast<uint8_t>(piece.bone), 0, 0, 0};
             weights.weight = {1.0f, 0.0f, 0.0f, 0.0f};
+            if (!rooted.empty())
+            {
+                const glm::vec3& root = piece.roots[piece.roots.size() == 1 ? 0 : std::min(v - first, piece.roots.size() - 1)];
+                weights = std::find_if(rooted.begin(), rooted.end(), [&](const auto& known) { return known.first == root; })->second;
+            }
             skin.weights.push_back(weights);
         }
     }
@@ -1962,6 +2303,48 @@ void SkinMesh(const MeshData& mesh, const std::vector<SkinWeights>& skinWeights,
 float SkinMarkingAt(const CreatureAnatomy& anatomy, const glm::vec3& p, const glm::vec3& n, float unit)
 {
     return Marking(anatomy, p, n, unit);
+}
+
+Material SkinMaterial(const CreatureAnatomy& anatomy, float metres)
+{
+    const char* set = "skin_hide";
+    switch (anatomy.family)
+    {
+    case ColourFamily::Ember:
+    case ColourFamily::BoneRust:
+    case ColourFamily::Amber:
+    case ColourFamily::Obsidian:
+        set = "skin_shell";
+        break;
+    case ColourFamily::Violet:
+    case ColourFamily::Sand:
+    case ColourFamily::Iridescent:
+    case ColourFamily::Jungle:
+        set = "skin_scales";
+        break;
+    case ColourFamily::Abyss:
+    case ColourFamily::Moss:
+    case ColourFamily::Toxic:
+        set = "skin_beads";
+        break;
+    case ColourFamily::Blood:
+    case ColourFamily::Flesh:
+        set = "skin_sinew";
+        break;
+    default:
+        break;
+    }
+    // Now and then its own kind of skin, whatever its colours
+    constexpr std::array<const char*, 4> kAny{"skin_hide", "skin_scales", "skin_beads", "skin_shell"};
+    const uint32_t draw = (anatomy.seed * 2654435761u) >> 16;
+    if (draw % 4u == 0u)
+    {
+        set = kAny[(draw >> 4) % kAny.size()];
+    }
+    Material material = Material::Diffuse(glm::vec3(1.0f), std::clamp(0.55f + anatomy.roughness * 0.7f, 0.78f, 1.0f));
+    material.weathering = 0.0f;
+    material.surfaceOnRest = true;
+    return Surfaces::Apply(material, set, metres);
 }
 
 uint32_t SkinColour(const glm::vec3& colour, float wet)

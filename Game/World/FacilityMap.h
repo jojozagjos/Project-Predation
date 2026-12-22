@@ -141,8 +141,6 @@ public:
             Box,      // size: as a piece's
             Cylinder, // upright: size.x across, size.y tall
             Cone,     // upright, narrowing
-            Dome,     // half a sphere on its flat side
-            Dish,     // a shallow bowl opening along its +y
             Ball,     // round: size across, tall and deep
             Text,
             Bend,
@@ -166,6 +164,7 @@ public:
         float from = 0.0f;
         glm::vec3 tint{1.0f};  // a Patch's, at its middle
         uint32_t shape = 0;    // and the seed of its edge, or which of the building's pages a Model carries
+        float seen = 40.0f;    // how far off a Model is still drawn
         int fitting = -1;      // the fitting (FacilityLayout::fittings) a plan of the building hangs on
     };
 
@@ -307,7 +306,28 @@ public:
     const WorldObjects::Placements& Placements() const { return m_placements; }
     glm::vec3 Spawn() const { return m_spawn; }
     const std::vector<Ladder>& Ladders() const { return m_ladders; }
-    bool IsGlass(BodyHandle body) const { return std::find(m_panes.begin(), m_panes.end(), body) != m_panes.end(); }
+    // A window's glass, and whether it is still in it
+    struct Glass
+    {
+        BodyHandle body;
+        glm::vec3 centre{0.0f};
+        glm::vec3 size{1.0f}; // thin the way through it
+        // The sheet drawn, where it is not the solid one
+        glm::vec3 sheetAt{0.0f};
+        glm::vec2 sheet{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+        bool indoor = false;
+        bool tough = false; // holds back the sea
+        bool broken = false;
+        // The bits lying about once it is broken
+        std::vector<glm::vec3> bits;
+        glm::vec3 Through() const { return size.x < size.z ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f); }
+    };
+    const std::vector<Glass>& Windows() const { return m_glass; }
+    int WindowOf(BodyHandle body) const;
+    bool IsGlass(BodyHandle body) const { return WindowOf(body) >= 0; }
+    // The glass knocked out of a window, most of it the way of `push`
+    bool BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push);
     const std::vector<Blueprint::Vestibule>& Vestibules() const { return m_vestibules; }
     const std::vector<Blueprint::Seat>& Seats() const { return m_seats; }
     // Its big solid boxes, which nothing is seen through
@@ -356,7 +376,21 @@ private:
     std::vector<MeshHandle> m_meshHandles;
     MeshLibrary* m_meshLibrary = nullptr;
     std::vector<BodyHandle> m_bodies;
-    std::vector<BodyHandle> m_panes; // those of them that are glass
+    std::vector<Glass> m_glass;
+    // The sheets drawn, those outside and those inside, about `m_glassAt`
+    struct Sheets
+    {
+        MeshHandle mesh;
+        Entity entity;
+        // The cut edges of what is broken
+        MeshHandle cutMesh;
+        Entity cutEntity;
+    };
+    Sheets m_sheets[2];
+    glm::vec3 m_glassAt{0.0f};
+    MeshData SheetsMesh(bool indoor, bool edges) const;
+    // The bolted steel round a reinforced one, about the first window's centre
+    void AddClamp(MeshData& mesh, const Glass& glass) const;
     // Its own pages, boards and screens (SitePrints)
     TextureHandle m_prints;
     size_t m_firstLight = 0;

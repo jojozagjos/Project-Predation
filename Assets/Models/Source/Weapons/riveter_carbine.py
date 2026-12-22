@@ -78,16 +78,16 @@ add(lathe([(0.3600, 0.0060), (0.3601, 0.0)], (0, BORE, 0), 'z', 20), 'barrel', '
 # --- sights
 rear = prof([(-0.176, 0.0900), (-0.136, 0.0900), (-0.140, 0.1040), (-0.172, 0.1040)], -0.0090, 0.0090)
 add(rear, 'receiver', 'dark', 0.0010, 2)
-ring = lathe([(-0.0030, 0.0112), (0.0030, 0.0112)], (0, SIGHT, -0.156), 'z', 32)
-join(ring, box((-0.0050, 0.1020, -0.1590), (0.0050, 0.1120, -0.1530)))
-cut(ring, lathe([(-0.01, 0.0078), (0.01, 0.0078)], (0, SIGHT, -0.156), 'z', 32))
+ring = lathe([(-0.0030, 0.0150), (0.0030, 0.0150)], (0, SIGHT, -0.156), 'z', 40)
+join(ring, box((-0.0050, 0.1020, -0.1590), (0.0050, 0.1060, -0.1530)))
+cut(ring, lathe([(-0.01, 0.0126), (0.01, 0.0126)], (0, SIGHT, -0.156), 'z', 40))
 add(ring, 'receiver', 'dark', 0.0008, 2)
 add(prof([(0.262, 0.0860), (0.290, 0.0860), (0.286, 0.0980), (0.268, 0.0980)], -0.0085, 0.0085), 'handguard', 'dark', 0.0010, 2)
-add(prof([(0.2740, 0.095), (0.2830, 0.095), (0.2805, SIGHT), (0.2765, SIGHT)], -0.0010, 0.0010), 'handguard', 'dark', 0.0002, 1)
-hood = lathe([(-0.0050, 0.0105), (0.0050, 0.0105)], (0, SIGHT - 0.0005, 0.2785), 'z', 32)
-cut(hood, lathe([(-0.02, 0.0088), (0.02, 0.0088)], (0, SIGHT - 0.0005, 0.2785), 'z', 32), box((-0.0040, SIGHT + 0.0050, 0.26), (0.0040, SIGHT + 0.03, 0.30)))
+add(prof([(0.2740, 0.095), (0.2830, 0.095), (0.2800, SIGHT), (0.2770, SIGHT)], -0.0011, 0.0011), 'handguard', 'dark', 0.0002, 1)
+hood = lathe([(-0.0050, 0.0185), (0.0050, 0.0185)], (0, SIGHT - 0.0005, 0.2785), 'z', 40)
+cut(hood, lathe([(-0.02, 0.0171), (0.02, 0.0171)], (0, SIGHT - 0.0005, 0.2785), 'z', 40), box((-0.0110, SIGHT + 0.0050, 0.26), (0.0110, SIGHT + 0.03, 0.30)))
 add(hood, 'handguard', 'dark', 0.0004, 1)
-add(box((-0.0009, SIGHT - 0.0036, 0.2760), (0.0009, SIGHT - 0.0006, 0.2766)), 'handguard', 'dot', 0, 1)
+add(box((-0.0011, SIGHT - 0.0030, 0.2758), (0.0011, SIGHT - 0.0002, 0.2768)), 'handguard', 'dot', 0, 1)
 
 # --- stock: two bent rods and a plate
 for s in (-1, 1):
@@ -191,7 +191,7 @@ def flick(t, long):
 
 def fresh(t, long):
     return [spare(0, pouch, 0.09, -0.260, -0.200, (0, 0, 0), 0), spare(t + 0.20, pouch, 0.09, -0.260, -0.200), spare(t + 0.52, carry, 0.040, -0.150, -0.020), spare(t + 0.72, lined, 0, -0.078, -0.012), spare(t + 0.78, lined, 0, -0.078, -0.012),
-            spare(t + 0.90, pushed, 0, -0.006, -0.001), key(t + 0.901, (0, -0.006, -0.001)), key(t + 1.13, (0, -0.006, -0.001)), key(t + 1.15), key(long)]
+            spare(t + 0.90, pushed, 0, -0.006, -0.001), key(t + 0.901, (0, -0.006, -0.001)), key(t + 1.23, (0, -0.006, -0.001)), key(t + 1.25), key(long)]
 
 
 CANT = ((0.010, 0.040, -0.030), (-10, 6, 26))
@@ -200,13 +200,13 @@ THROW = ((0.030, 0.046, -0.030), (-12, 10, 44))
 
 
 def change(t):
-    return [key(t - 0.18, *WIND), key(t - 0.02, *WIND), key(t + 0.12, *THROW), key(t + 0.36, *CANT), key(t + 0.80, *CANT), key(t + 0.90, (0.010, 0.050, -0.030), (-12, 6, 24)), key(t + 1.02, *CANT), key(t + 1.12, *CANT),
-            key(t + 1.17, (0.008, 0.066, -0.026), (-14, 6, 20)), key(t + 1.30, *CANT)]
+    return [key(t - 0.18, *WIND), key(t - 0.02, *WIND), key(t + 0.12, *THROW), key(t + 0.36, *CANT), key(t + 0.80, *CANT), key(t + 0.90, (0.010, 0.050, -0.030), (-12, 6, 24)), key(t + 1.02, *CANT), key(t + 1.21, *CANT),
+            key(t + 1.26, (0.008, 0.066, -0.026), (-14, 6, 20)), key(t + 1.38, *CANT)]
 
 
 CLIPS = [
     clip('reload', 2.20, root=[key(0)] + change(0.26) + [key(1.95), key(2.20)],
-         hand_left=[key(0), key(0.12), key(0.42, *pouch), key(0.50, *pouch), key(0.78, *carry), key(0.98, *lined), key(1.04, *lined), key(1.16, *pushed), key(1.20, *pushed), key(1.32, *under), key(1.40, *slap), key(1.46, *slap), key(1.58, *under), key(1.90), key(2.20)],
+         hand_left=[key(0), key(0.12), key(0.42, *pouch), key(0.50, *pouch), key(0.78, *carry), key(0.98, *lined), key(1.04, *lined), key(1.16, *pushed), key(1.20, *pushed), key(1.42, *under), key(1.49, *slap), key(1.54, *slap), key(1.64, *under), key(1.90), key(2.20)],
          magazine=flick(0.26, 2.20), magazine_new=fresh(0.26, 2.20)),
     clip('reload_empty', 3.00,
          root=[key(0), key(0.22, (0.010, 0.030, -0.030), (-6, 6, 16)), key(0.44, (0.010, 0.030, -0.046), (-9, 6, 16)), key(0.54, (0.010, 0.030, -0.040), (-7, 6, 14))] + change(0.86) + [key(2.38, (0.006, 0.030, -0.030), (-6, 6, 14)),
@@ -214,7 +214,7 @@ CLIPS = [
          charger=[key(0), key(0.26), key(0.42, (0, 0, LOCKED[2])), key(0.48, LOCKED), key(2.43, LOCKED), key(2.45, (0, 0, LOCKED[2]), ease='linear'), key(2.49), key(3.00)],
          bolt=[key(0, (0, 0, -0.045)), key(0.26, (0, 0, -0.045)), key(0.42, (0, 0, -0.062)), key(2.45, (0, 0, -0.062), ease='linear'), key(2.49), key(3.00)],
          hand_left=[key(0), key(0.20, *hook), key(0.26, *hook), key(0.42, *hooked), key(0.48, *notched), key(0.54, *notched), key(1.02, *pouch), key(1.10, *pouch), key(1.38, *carry), key(1.58, *lined), key(1.64, *lined), key(1.76, *pushed), key(1.80, *pushed),
-                    key(1.92, *under), key(2.00, *slap), key(2.05, *slap), key(2.32, *above), key(2.36, *above), key(2.43, *struck), key(2.50, *past), key(2.60, *past), key(2.84), key(3.00)],
+                    key(1.98, *under), key(2.04, *slap), key(2.08, *slap), key(2.35, *above), key(2.37, *above), key(2.43, *struck), key(2.50, *past), key(2.60, *past), key(2.84), key(3.00)],
          magazine=flick(0.86, 3.00), magazine_new=fresh(0.86, 3.00)),
     clip('fire', 0.085, bolt=[key(0), key(0.025, (0, 0, -0.045), ease='linear'), key(0.075), key(0.085)], trigger=[key(0, (0, 0, -0.004)), key(0.085, (0, 0, -0.004))]),
     clip('empty', 0.10, bolt=[key(0, (0, 0, -0.045)), key(0.10, (0, 0, -0.045))]),

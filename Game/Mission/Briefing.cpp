@@ -239,18 +239,18 @@ BriefingScript BriefingScript::Default()
     };
     script.mapGiven = phrase("Briefing/Phrases/map_given", "A map of the site is on file.");
     script.mapMissing = phrase("Briefing/Phrases/map_missing", "There is no map of the site on file.");
-    script.objectives["download_data_rack"] = phrase("Briefing/Phrases/objective_download_data_rack", "Objective: the data is in a server rack. Open its drive bay, pull the drive, and bring it back to the shuttle.");
-    script.objectives["download_data_damaged"] = phrase("Briefing/Phrases/objective_download_data_damaged", "Objective: the data is in a server rack, its drive damaged. Fit it with a controller board from another rack, pull it, and bring it back to the shuttle.");
-    script.objectives["download_data_archive"] = phrase("Briefing/Phrases/objective_download_data_archive", "Objective: the data is an archive too big for a drive. Take the copy unit from the shuttle to its rack, copy it, and bring the unit back.");
-    script.objectives["activate_chain"] = phrase("Briefing/Phrases/objective_activate_chain", "Objective: get the facility's plant running. Fuel its generator, prime its pump, set its valves, start it at the control console, and return to the shuttle.");
-    script.objectives["survey"] = phrase("Briefing/Phrases/objective_survey", "Objective: set up a survey marker at each survey point, from the crate in the shuttle; take the readings, and bring them back to the shuttle.");
-    script.objectives["beacon"] = phrase("Briefing/Phrases/objective_beacon", "Objective: carry the beacon's parts from the shuttle up to the site's high ground, put it together, aim it, and return to the shuttle.");
-    script.objectives["samples"] = phrase("Briefing/Phrases/objective_samples", "Objective: take the core drill from the shuttle, drill a core at each of three outcrops, and put them in the shuttle's cold case before they warm.");
-    script.objectives["restore_chain"] = phrase("Briefing/Phrases/objective_restore_chain", "Objective: get the station's life support running. Restore its power, change its scrubber's cartridge, prime its coolant pump, set its air valves, restart it at the control console, and return to the shuttle.");
-    script.objectives["restore"] = phrase("Briefing/Phrases/objective_restore", "Objective: restore the station's power, restart its life support at the control console, and return to the shuttle.");
-    script.objectives["signal"] = phrase("Briefing/Phrases/objective_signal", "Objective: track the signal down with the direction finder from the shuttle, shut the transmitter down, and return to the shuttle.");
-    script.objectives["activate"] = phrase("Briefing/Phrases/objective_activate", "Objective: get the facility's plant running at its control console, restoring its power if it is out, and return to the shuttle.");
-    script.objectives["revive"] = phrase("Briefing/Phrases/objective_revive", "Objective: find the transmitter whose signal is failing, bring it back to full strength, and return to the shuttle.");
+    script.objectives["download_data_rack"] = phrase("Briefing/Phrases/objective_download_data_rack", "Objective: find the server rack, pull its drive, and bring it to the shuttle.");
+    script.objectives["download_data_damaged"] = phrase("Briefing/Phrases/objective_download_data_damaged", "Objective: find the server rack. Its drive has a broken board. Fit one from another rack, then bring the drive to the shuttle.");
+    script.objectives["download_data_archive"] = phrase("Briefing/Phrases/objective_download_data_archive", "Objective: take the copy unit to the server rack, copy the data, and bring the unit back.");
+    script.objectives["activate_chain"] = phrase("Briefing/Phrases/objective_activate_chain", "Objective: start the plant. It needs fuel, the pump primed and the valves set first.");
+    script.objectives["survey"] = phrase("Briefing/Phrases/objective_survey", "Objective: set up a marker at each survey point and keep them running until the readings are done.");
+    script.objectives["beacon"] = phrase("Briefing/Phrases/objective_beacon", "Objective: build the beacon on the high ground, aim it, and switch it on.");
+    script.objectives["samples"] = phrase("Briefing/Phrases/objective_samples", "Objective: drill a rock core at each of the three blue flags and put them in the cold case in the shuttle.");
+    script.objectives["restore_chain"] = phrase("Briefing/Phrases/objective_restore_chain", "Objective: get life support running. It needs power, a new scrubber cartridge, the pump primed and the valves set first.");
+    script.objectives["restore"] = phrase("Briefing/Phrases/objective_restore", "Objective: turn the station's power on and restart life support at the console.");
+    script.objectives["signal"] = phrase("Briefing/Phrases/objective_signal", "Objective: find the transmitter with the direction finder and switch it off.");
+    script.objectives["activate"] = phrase("Briefing/Phrases/objective_activate", "Objective: start the plant at the console. Turn the power on first if it is out.");
+    script.objectives["revive"] = phrase("Briefing/Phrases/objective_revive", "Objective: find the failing transmitter and get it back to full strength.");
     return script;
 }
 

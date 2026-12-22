@@ -32,7 +32,6 @@ std::vector<Window> Windows(const FacilityLayout& layout);
 inline constexpr float kWindowFrame = 0.08f;
 
 // The round forms' meshes (FacilityMap::Dressing::Form)
-MeshData Dome(float radius, float height, int segments = 32);
 MeshData Dish(float radius, float depth, int segments = 24);
 // A pipe's bend
 MeshData PipeBend(float radius, float thick, float turn = 1.0f);

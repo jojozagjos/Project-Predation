@@ -26,7 +26,13 @@ enum class RigAction : uint8_t
     Roar,   // head up, jaw wide
     Bash,
     Feed,
-    Sleep   // lain down asleep
+    Sleep,   // lain down asleep
+    Stagger, // knocked off its stride
+    Rear,    // up on its hind legs at somebody, forelimbs beating
+    Shake,   // shaking itself from end to end
+    Scratch, // a forelimb at its own face
+    Paw,     // raking the ground before it goes
+    Stretch  // its front down, its mouth wide
 };
 
 const char* RigActionName(RigAction action);

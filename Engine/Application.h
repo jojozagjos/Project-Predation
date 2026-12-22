@@ -58,6 +58,7 @@ struct CommandLine
     // Console commands run once, immediately after the game initializes
     std::vector<std::string> execCommands;
     bool showHelp = false;
+    bool hidden = false;
     bool noWindowFocus = false;
 
     static CommandLine Parse(int argc, char** argv);

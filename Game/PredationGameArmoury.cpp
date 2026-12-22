@@ -352,7 +352,7 @@ CampaignState PredationGame::CampaignToSave()
     Inventory mine = m_inventory;
     if (m_ammoSlot != Inventory::kNoSlot && m_weapon.HasWeapon())
     {
-        mine.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve);
+        mine.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve, m_weapon.side);
     }
     if (m_player.State().alive)
     {

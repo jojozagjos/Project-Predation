@@ -15,6 +15,8 @@ struct WindowDesc
     int height = 900;
     bool resizable = true;
     bool fullscreen = false;
+    // Never shown, for pictures taken from a script
+    bool hidden = false;
 };
 
 class Window

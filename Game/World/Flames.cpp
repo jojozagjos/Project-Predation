@@ -13,26 +13,12 @@ namespace
 constexpr size_t kMostGouts = 700;
 constexpr float kStreamSpeed = 24.0f;
 constexpr float kStreamDrag = 2.4f;
-constexpr int kPerPuff = 9;
-constexpr int kTongues = 18;
-
-// Colour over a flame's life: white-yellow, orange, dark red, soot
-glm::vec3 Heat(float t)
-{
-    const glm::vec3 hot{5.2f, 2.3f, 0.5f};
-    const glm::vec3 warm{3.4f, 0.88f, 0.1f};
-    const glm::vec3 low{1.1f, 0.18f, 0.03f};
-    const glm::vec3 soot{0.03f, 0.028f, 0.026f};
-    if (t < 0.35f)
-    {
-        return glm::mix(hot, warm, t / 0.35f);
-    }
-    if (t < 0.75f)
-    {
-        return glm::mix(warm, low, (t - 0.35f) / 0.4f);
-    }
-    return glm::mix(low, soot, (t - 0.75f) / 0.25f);
-}
+constexpr int kPerPuff = 7;
+constexpr int kTongues = 7;
+constexpr int kSmokes = 5;
+constexpr float kFlameLoop = 1.9f; // seconds round the flame's sheet
+// How much of its sheet's width a flame fills, and how far up it its foot is
+constexpr float kFlameFoot = 0.1f;
 
 } // namespace
 
@@ -167,20 +153,37 @@ void Flames::Sprites(std::vector<Sprite>& out) const
         const float t = gout.age / gout.life;
         Sprite sprite;
         sprite.at = gout.at;
-        sprite.colour = Heat(gout.stream ? t : 0.12f + 0.5f * t);
-        sprite.size = gout.stream ? 0.05f + gout.size * std::pow(t, 0.8f) : gout.size * (1.0f - 0.5f * t);
-        sprite.alpha = (gout.stream ? 0.75f : 0.8f) * (1.0f - t) * glm::smoothstep(0.0f, 0.06f, t);
-        if (gout.landed)
+        sprite.clear = 1.0f;
+        if (gout.stream)
         {
-            sprite.at += gout.normal * (sprite.size * 0.4f);
+            // Out as a jet of fuel, rolling up into a gout of flame and then its smoke
+            sprite.look = Sprite::Look::Fireball;
+            sprite.frame = 0.02f + 0.8f * t;
+            sprite.size = 0.1f + gout.size * 1.9f * std::pow(t, 0.75f);
+            sprite.turn = gout.seed + t * (gout.seed > 20.0f ? 0.8f : -0.8f);
+            sprite.colour = glm::vec3(0.45f);
+            sprite.alpha = 0.8f * (1.0f - glm::smoothstep(0.75f, 1.0f, t));
+            if (const float speed = glm::length(gout.velocity); t < 0.3f && speed > 1.0f)
+            {
+                sprite.along = gout.velocity / speed;
+                sprite.length = sprite.size * glm::mix(3.2f, 1.0f, t / 0.3f);
+            }
+            if (gout.landed)
+            {
+                sprite.at += gout.normal * (sprite.size * 0.3f);
+            }
         }
-        if (!gout.stream)
+        else
         {
-            sprite.along = {0.0f, 1.0f, 0.0f};
-            sprite.length = sprite.size * 2.0f;
+            sprite.look = Sprite::Look::Flame;
+            sprite.frame = gout.seed * 0.618f + gout.age / kFlameLoop;
+            sprite.along = glm::normalize(glm::vec3(gout.velocity.x * 0.25f, 1.0f, gout.velocity.z * 0.25f));
+            sprite.size = gout.size * 2.6f * (1.0f - 0.35f * t);
+            sprite.length = sprite.size * 1.25f;
+            sprite.at += sprite.along * (sprite.length * (0.5f - kFlameFoot));
+            sprite.colour = glm::vec3(0.5f);
+            sprite.alpha = 0.85f * glm::smoothstep(0.0f, 0.2f, t) * (1.0f - glm::smoothstep(0.55f, 1.0f, t));
         }
-        sprite.torn = std::min(t * 3.0f, 1.0f);
-        sprite.seed = gout.seed + gout.age * 0.35f;
         out.push_back(sprite);
     }
     for (const Patch& patch : m_patches)
@@ -191,24 +194,42 @@ void Flames::Sprites(std::vector<Sprite>& out) const
         for (int i = 0; i < kTongues; ++i)
         {
             const float n = static_cast<float>(i) + static_cast<float>(patch.seed % 97u) * 0.37f;
-            const float cycle = 0.55f + 0.4f * std::fmod(n * 0.618f, 1.0f);
+            const float cycle = 1.5f + 1.1f * std::fmod(n * 0.618f, 1.0f);
             const float turn = m_clock / cycle + std::fmod(n * 0.7548f, 1.0f);
             const float t = turn - std::floor(turn);
             // A new place each time round
             const float again = n + std::floor(turn) * 1.7f;
             const float round = std::fmod(again * 0.618034f, 1.0f) * 6.2831853f;
-            const float far = kPatchRadius * std::sqrt(std::fmod(again * 0.754878f, 1.0f));
+            // The tallest in its middle
+            const float far = kPatchRadius * 0.85f * (static_cast<float>(i) + 0.3f) / kTongues;
             Sprite sprite;
-            sprite.at = patch.at + (side * std::cos(round) + other * std::sin(round)) * far + patch.normal * 0.05f +
-                        glm::vec3(std::sin(m_clock * 5.0f + n) * 0.05f * t, (0.75f - 0.55f * far) * t * strength, std::cos(m_clock * 4.0f + n) * 0.05f * t);
-            sprite.size = (0.5f - 0.26f * t) * (0.5f + 0.5f * strength);
-            sprite.length = sprite.size * 1.8f;
-            sprite.at += patch.normal * (sprite.size * 0.35f) + glm::vec3(0.0f, patch.normal.y * sprite.length * 0.2f, 0.0f);
-            sprite.torn = 1.0f;
-            sprite.seed = again * 0.31f + t * 0.5f;
-            sprite.along = {0.0f, 1.0f, 0.0f};
-            sprite.colour = Heat(0.15f + 0.6f * t);
-            sprite.alpha = 0.7f * strength * (1.0f - t) * glm::smoothstep(0.0f, 0.12f, t);
+            sprite.look = Sprite::Look::Flame;
+            sprite.frame = again * 0.37f + m_clock / kFlameLoop * (0.9f + 0.3f * std::fmod(n * 0.5698f, 1.0f));
+            sprite.size = (1.25f - 0.75f * far / kPatchRadius) * (0.45f + 0.55f * strength);
+            sprite.length = sprite.size * (1.05f + 0.35f * std::fmod(again * 0.3247f, 1.0f));
+            // Up, whatever it burns on, leaning a little in what air there is
+            sprite.along = glm::normalize(glm::vec3(0.09f * std::sin(m_clock * 1.1f + n), 1.0f, 0.09f * std::cos(m_clock * 0.9f + n)) + patch.normal * 0.12f);
+            sprite.at = patch.at + (side * std::cos(round) + other * std::sin(round)) * far + patch.normal * 0.06f + sprite.along * (sprite.length * (0.5f - kFlameFoot));
+            sprite.colour = glm::vec3(0.3f);
+            sprite.clear = 0.6f;
+            sprite.alpha = 0.8f * strength * glm::smoothstep(0.0f, 0.18f, t) * (1.0f - glm::smoothstep(0.75f, 1.0f, t));
+            out.push_back(sprite);
+        }
+        // The smoke off it, dark, going up and spreading
+        for (int i = 0; i < kSmokes; ++i)
+        {
+            const float n = static_cast<float>(i) + static_cast<float>(patch.seed % 89u) * 0.53f;
+            const float turn = m_clock / 2.8f + static_cast<float>(i) / kSmokes;
+            const float t = turn - std::floor(turn);
+            const float again = n + std::floor(turn) * 1.7f;
+            Sprite sprite;
+            sprite.look = Sprite::Look::Puff;
+            sprite.frame = 0.1f + 0.85f * t;
+            sprite.turn = again * 2.4f + t * 0.5f;
+            sprite.size = 0.7f + 1.9f * t;
+            sprite.at = patch.at + patch.normal * 0.2f + glm::vec3(0.25f * std::sin(again * 3.1f + t), 0.75f + 2.1f * t, 0.25f * std::cos(again * 2.3f + t));
+            sprite.colour = glm::mix(glm::vec3(0.1f, 0.05f, 0.025f), glm::vec3(0.028f), glm::smoothstep(0.0f, 0.35f, t));
+            sprite.alpha = 0.34f * strength * glm::smoothstep(0.0f, 0.25f, t) * (1.0f - t);
             out.push_back(sprite);
         }
     }

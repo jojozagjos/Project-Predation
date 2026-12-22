@@ -37,6 +37,8 @@ struct GiantWorld
     std::function<float(const glm::vec3&, float&)> water;
     std::function<bool(const glm::vec3&)> roofed;                   // under a roof
     std::function<bool(const glm::vec3&, const glm::vec3&)> clear;  // whether nothing solid is between two points
+    // The nearest window to somebody's chest, and the way out through it
+    std::function<bool(const glm::vec3&, glm::vec3&, glm::vec3&)> window;
     std::function<float(float, float)> builtUp;                     // how high what is built at (x, z) stands
     std::function<float(float, float)> roof;
     glm::vec2 middle{0.0f};                                          // the site's middle
@@ -119,6 +121,8 @@ public:
     void TakeDamage(float amount, int byPlayer, float time, BodyHandle hit = BodyHandle{});
     float Health() const { return m_health; }
     float MaxHealth() const { return m_maxHealth; }
+    // As it was left, for one met again
+    void SetHealth(float health) { m_health = std::clamp(health, 1.0f, m_maxHealth); }
     bool Dead() const { return m_mode == Mode::Dead; }
     // Whom it holds (-1 nobody), and where they are held
     int Holding() const { return m_holding; }
@@ -141,6 +145,8 @@ public:
     // Where a strider's blow came down since last asked
     std::vector<glm::vec3> TakeSlams();
     bool TakeCall();
+    // A window its strand has gone in through, and which way
+    bool TakeWindowSmash(glm::vec3& at, glm::vec3& way);
     // A leviathan's rush beginning
     bool TakeRush() { return std::exchange(m_rushHeard, false); }
 
@@ -162,6 +168,20 @@ public:
     // The way its head points
     glm::vec3 HeadForward() const;
     bool HasStrands() const { return !m_strands.empty(); }
+    size_t StrandCount() const { return m_strands.size(); }
+    // The beam some striders sweep the ground with, held on whoever they find
+    bool HasSearchlight() const { return m_searches; }
+    struct Beam
+    {
+        glm::vec3 from{0.0f};
+        glm::vec3 way{0.0f, -1.0f, 0.0f};
+        float strength = 0.0f; // 0 out to 1
+    };
+    Beam Searchlight() const;
+    bool InBeam(const glm::vec3& at) const;
+    static constexpr float kBeamAngle = 6.5f; // half across it, degrees
+    static constexpr float kBeamReach = 190.0f;
+    void SetSearches(bool searches);
     // Where a strider's feet are (none for a leviathan)
     const std::vector<glm::vec3>& Spine() const { return m_spineAt; }
     // A strider's strands' links, as drawn this frame
@@ -188,6 +208,9 @@ public:
     float Size() const { return m_size; }
     const std::string& Goal() const { return m_goal; }
     std::string Describe() const;
+    // Its skin at rest, and as last posed
+    const MeshData& RestSkin() const { return m_rest; }
+    const std::vector<MeshVertex>& PosedSkin() const { return m_skinned; }
     // Who it has its mind on (-1 nobody)
     int Target() const { return m_target; }
     const std::vector<std::pair<int, float>>& Awareness() const { return m_aware; }
@@ -330,6 +353,15 @@ private:
     MeshHandle m_strandMesh;
     Entity m_strandEntity;
     MeshData m_strandShape;
+    // Each vertex of the strands: which frame down its strand it goes with, and where in that
+    struct StrandVertex
+    {
+        uint32_t frame = 0;
+        glm::vec3 at{0.0f}; // along it, and across it two ways
+        glm::vec3 normal{0.0f};
+    };
+    std::vector<StrandVertex> m_strandRest;
+    std::vector<uint32_t> m_strandFirst; // each strand's first vertex, and one past the last
     // The strand doing the work
     int m_holder = -1;
     // The shape the working strand is drawn to, eased there
@@ -369,13 +401,22 @@ private:
     int m_jawBone = -1;
     glm::vec3 m_lingerSpot{0.0f};
     // A leviathan's spine
-    std::vector<glm::vec3> m_spineBack;
+    glm::vec3 m_skullBack{0.0f}; // back along its skull, a swimmer's
     std::vector<glm::vec3> m_spineEased;
     // Reaching in at the way somebody went in, with a strand (Linger)
     bool m_reachingIn = false;
     glm::vec3 m_reachDoor{0.0f};
     glm::vec3 m_reachInside{0.0f}; // where it took them, inside
     float m_pullOutUntil = -1.0f;
+    // The door of it is a window
+    bool m_atWindow = false;
+    bool m_windowSmashed = false;
+    bool m_searches = false;
+    glm::vec3 m_beamAt{0.0f};
+    bool m_beamSet = false;
+    float m_beamOn = 0.0f;
+    glm::vec3 m_windowAt{0.0f};
+    glm::vec3 m_windowOut{0.0f, 0.0f, 1.0f};
     static constexpr float kThrowWindup = 1.1f;
     float m_freezeDecidedUntil = -1.0f;
     int m_freezeLooks = 0;
@@ -389,9 +430,27 @@ private:
     std::vector<SkinWeights> m_glowWeights;
     MeshData m_eyeRest;
     std::vector<SkinWeights> m_eyeWeights;
+    // Its eyes, each a run of the mesh turned about its own middle
+    struct Bead
+    {
+        glm::vec3 centre{0.0f};
+        glm::vec3 facing{0.0f, 0.0f, -1.0f};
+        size_t first = 0;
+        size_t count = 0;
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+    };
+    std::vector<Bead> m_beads;
+    std::vector<MeshVertex> m_eyeStill;
+    glm::vec3 m_gaze{0.0f};
+    float m_gazeHeld = 0.0f;
+    void TurnEyes(float time, float dt);
+    void MakeBeads(const std::vector<glm::vec4>& beads, float sideways);
+    void MakeStrands(MeshLibrary& meshes);
     std::vector<glm::mat4> m_restInverse;
     std::vector<glm::mat4> m_skinning;
     int m_spineBones = 12;
+    float m_headLength = 4.0f;
+    float m_breach = 0.0f; // how far its front may come up out of the water
     std::vector<float> m_radius;          // the spine's thickness at each bone
     std::deque<glm::vec3> m_trail;        // where its front has been, newest first
     // Dead, its spine a chain let go (AnimateSwimmer)

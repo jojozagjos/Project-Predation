@@ -370,6 +370,8 @@ struct FacilityLayout
         bool canopies = false;   // a canopy over every way out
         // Every way out through an airlock (FacilityMap)
         bool airlocks = false;
+        // No air outside to breathe: its windows are made to hold it in
+        bool sealed = false;
         // What it is called, on a sign by its main way out (SitePlan::Signpost)
         std::string label;
         bool roofing = false;    // the roof covered

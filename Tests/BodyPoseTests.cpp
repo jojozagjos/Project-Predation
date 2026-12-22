@@ -2207,6 +2207,113 @@ TEST_CASE("The support hand does not spin as it comes back from a reload",
     CHECK(worst < 6.0f);
 }
 
+TEST_CASE("Each of our own guns: no hand snaps anywhere in a reload, or as it ends", "[body][pose][weapons][reload][snap]")
+{
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    ForgetWeaponModels();
+    WeaponDatabase weapons;
+    REQUIRE(weapons.LoadFromFile(Paths::AssetsRoot() / "Data" / "weapons.json"));
+    for (const char* key : {"sidearm", "carbine", "rifle", "shotgun", "flamethrower"})
+    {
+        const WeaponDefinition* listed = weapons.Get(weapons.IdOf(key));
+        REQUIRE(listed != nullptr);
+        // As long as the game takes over it
+        WeaponDefinition timed = *listed;
+        ApplyClipTimings(timed, *LoadWeaponModel(listed->model));
+        const WeaponDefinition* weapon = &timed;
+        // To its end, and broken off half way
+        for (const auto& [empty, share] : {std::pair{false, 1.0f}, std::pair{true, 1.0f}, std::pair{false, 0.5f}, std::pair{true, 0.62f}})
+        {
+            BodyHarness harness;
+            harness.body.SetWeaponForSimulation(weapon);
+            harness.Settle(150);
+            PlayerBody::WeaponPose pose;
+            pose.singly = weapon->loadSingly;
+            pose.magazine = weapon->magazineSize;
+            pose.rounds = 1;
+            const float seconds = empty && weapon->reloadEmptySeconds > 0.0f ? weapon->reloadEmptySeconds : weapon->reloadSeconds;
+            glm::vec3 before[2];
+            glm::quat turned[2];
+            float worst[2] = {0.0f, 0.0f};
+            float worstAt[2] = {0.0f, 0.0f};
+            float spun[2] = {0.0f, 0.0f};
+            float spunAt[2] = {0.0f, 0.0f};
+            for (float t = 0.0f; t < seconds + 0.9f; t += kTick)
+            {
+                pose.reloading = t < seconds * share;
+                pose.reloadEmpty = empty;
+                pose.reload = pose.reloading ? t / seconds : -1.0f;
+                harness.body.SetWeaponPose(pose);
+                harness.Tick();
+                for (int side = 0; side < 2; ++side)
+                {
+                    const glm::vec3 now = harness.Bone(harness.Rig().hand[side]);
+                    const glm::quat turn = BoneRotation(harness.body, harness.Rig().hand[side]);
+                    if (t > 0.0f)
+                    {
+                        if (const float step = glm::distance(now, before[side]); step > worst[side])
+                        {
+                            worst[side] = step;
+                            worstAt[side] = t;
+                        }
+                        if (const float step = DegreesBetween(turned[side], turn); step > spun[side])
+                        {
+                            spun[side] = step;
+                            spunAt[side] = t;
+                        }
+                    }
+                    before[side] = now;
+                    turned[side] = turn;
+                }
+            }
+            INFO(key << (empty ? " from empty" : "") << ", " << share << " of " << seconds << " s: left " << worst[0] * 100.0f << " cm at " << worstAt[0] << " s, turned " << spun[0] << " at "
+                     << spunAt[0] << "; right " << worst[1] * 100.0f << " cm at " << worstAt[1] << ", turned " << spun[1] << " at " << spunAt[1]);
+            CHECK(worst[0] < 0.1f);
+            CHECK(worst[1] < 0.1f);
+            CHECK(spun[0] < 20.0f);
+            CHECK(spun[1] < 20.0f);
+        }
+    }
+}
+
+TEST_CASE("Each of our own guns: sighted, its sights are on the middle of the screen, whichever way it is looked", "[body][pose][weapons][ads]")
+{
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    ForgetWeaponModels();
+    WeaponDatabase weapons;
+    REQUIRE(weapons.LoadFromFile(Paths::AssetsRoot() / "Data" / "weapons.json"));
+    for (const char* key : {"sidearm", "carbine", "rifle", "shotgun", "flamethrower"})
+    {
+        const WeaponDefinition* weapon = weapons.Get(weapons.IdOf(key));
+        REQUIRE(weapon != nullptr);
+        for (const float pitch : {-60.0f, -25.0f, 0.0f, 25.0f, 60.0f})
+        {
+            for (const PlayerStance stance : {PlayerStance::Standing, PlayerStance::Crouching})
+            {
+                BodyHarness harness;
+                harness.body.SetWeaponForSimulation(weapon);
+                harness.SetStance(stance);
+                harness.input.pitch = glm::radians(pitch);
+                PlayerBody::WeaponPose pose;
+                pose.aim = 1.0f;
+                harness.body.SetWeaponPose(pose);
+                harness.Settle(200);
+                const WeaponVisual& visual = harness.body.Weapon();
+                const glm::vec3 eye = harness.View().eyePosition;
+                const glm::vec3 forward = harness.View().Forward();
+                const glm::vec3 sight = harness.body.WeaponOrigin() + harness.body.WeaponRotation() * visual.sightPoint;
+                const glm::vec3 to = sight - eye;
+                const float off = glm::degrees(std::acos(glm::clamp(glm::dot(glm::normalize(to), forward), -1.0f, 1.0f)));
+                const float barrel = glm::degrees(std::acos(glm::clamp(glm::dot(harness.body.WeaponRotation() * glm::inverse(visual.sightRotation) * glm::vec3(0.0f, 0.0f, 1.0f), forward), -1.0f, 1.0f)));
+                INFO(key << ", looking " << pitch << (stance == PlayerStance::Crouching ? " crouched" : "") << ": sights " << off << " degrees off the middle, " << glm::length(to)
+                         << " m out; barrel " << barrel << " degrees off");
+                CHECK(off < 0.6f);
+                CHECK(barrel < 0.6f);
+            }
+        }
+    }
+}
+
 TEST_CASE("A prone reload puts the arm back on the floor rather than through it",
           "[body][pose][weapons][reload]")
 {

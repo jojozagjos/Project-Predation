@@ -644,5 +644,197 @@ def lift_landing():
     p.lathe("DarkSteel", [(0.034, -0.004), (0.043, -0.004), (0.043, 0.004), (0.034, 0.004), (0.034, -0.004)], (x, 1.18, face - 0.014), "z", 28)
     return p
 
-export([gantry, lambda: [rack_bent(), rack_bay(), rack_end("pipe_rack_end_a", -1), rack_end("pipe_rack_end_b", 1)], solar_bay, lambda: fence("low", 1.2, False), lambda: fence("mid", 2.2, True), lambda: fence("tall", 3.0, True),
+# A storage tank on its slab, whose top is at 0.2: its ladder at +z, everything else round from it
+
+def bolted(p, centre, axis, r, high, n, tint=PLAIN):
+    """A ring of bolt heads on a flange's face."""
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        u, w = r * math.cos(a), r * math.sin(a)
+        at = {"z": (centre[0] + u, centre[1] + w, centre[2]), "y": (centre[0] + u, centre[1], centre[2] + w), "x": (centre[0], centre[1] + u, centre[2] + w)}[axis]
+        p.cyl("Steel", at, 0.013, high, axis, 6, tint=tint)
+
+def handwheel(p, centre, axis, r):
+    """A valve's wheel, five spokes in it."""
+    ring = []
+    for k in range(20):
+        a = 2 * math.pi * k / 20
+        u, w = r * math.cos(a), r * math.sin(a)
+        ring.append({"y": (centre[0] + u, centre[1], centre[2] + w), "z": (centre[0] + u, centre[1] + w, centre[2])}[axis])
+    p.tube("Enamel", ring, 0.011, 6, closed=True, tint=RED)
+    for k in range(0, 20, 4):
+        p.tube("Enamel", [centre, ring[k]], 0.008, 5, tint=RED)
+    p.cyl("Steel", centre, 0.022, 0.05, axis, 10)
+
+def tank(name, across, high):
+    p = Prop(name, 313)
+    r, foot = across / 2, 0.2
+    shell = high - 0.2 - r * 0.24
+    eave = foot + shell
+    peak = r * 0.24
+    seg = 48
+    big = high > 4.0
+    skin = (0.92, 0.92, 0.86)
+    # The shell in courses, each lapped a little inside the one under it
+    n = max(2, round(shell / 1.45))
+    course = shell / n
+    profile = []
+    for k in range(n):
+        inset = 0.007 * (k % 2)
+        profile += [(r - inset, foot + course * k + 0.004), (r - inset, foot + course * (k + 1) - 0.004)]
+    p.lathe("Enamel", [(0.0, foot)] + profile + [(0.0, eave)], seg=seg, tint=skin, sharp=30.0)
+    for k in range(1, n):
+        y = foot + course * k
+        p.lathe("Enamel", [(r - 0.012, y - 0.012), (r + 0.004, y - 0.007), (r + 0.004, y + 0.007), (r - 0.012, y + 0.012)], seg=seg, tint=skin)
+    # Upright welds, staggered course to course
+    plates = max(4, round(2 * math.pi * r / 3.0))
+    for k in range(n):
+        for j in range(plates):
+            with p.at((0, 0, 0), yaw=360.0 * (j + 0.5 * (k % 2) + 0.27) / plates):
+                p.box("Enamel", (-0.008, foot + course * k + 0.01, r - 0.02), (0.008, foot + course * (k + 1) - 0.01, r + 0.003), 0.0, tint=skin)
+    # The bottom plate's edge, held down by chairs
+    p.lathe("DarkSteel", [(r - 0.02, foot), (r + 0.07, foot), (r + 0.07, foot + 0.014), (r - 0.02, foot + 0.014)], seg=seg)
+    chairs = 10 if big else 6
+    for k in range(chairs):
+        with p.at((0, 0, 0), yaw=360.0 * (k + 0.5) / chairs):
+            for s in (-1, 1):
+                p.prism("Enamel", [(r - 0.02, foot + 0.014), (r + 0.13, foot + 0.014), (r + 0.13, foot + 0.05), (r - 0.02, foot + 0.24)], "x", s * 0.06 - 0.007, s * 0.06 + 0.007, 0.0, tint=skin)
+            p.box("Enamel", (-0.085, foot + 0.24, r - 0.02), (0.085, foot + 0.256, r + 0.14), 0.002, tint=skin)
+            p.cyl("Steel", (0, foot + 0.17, r + 0.08), 0.013, 0.33, seg=8)
+            p.cyl("Steel", (0, foot + 0.268, r + 0.08), 0.024, 0.024, seg=6)
+    # The kerb round its top, and a stiffener under it
+    p.lathe("Enamel", [(r - 0.02, eave - 0.07), (r + 0.012, eave - 0.07), (r + 0.012, eave - 0.008), (r + 0.075, eave - 0.008), (r + 0.075, eave + 0.006), (r - 0.02, eave + 0.006)], seg=seg, tint=skin, sharp=30.0)
+    # The roof in plates
+    p.lathe("Enamel", [(r + 0.03, eave), (r + 0.03, eave + 0.012), (0.0, eave + peak + 0.012)], seg=seg, tint=skin)
+    ribs = 16 if big else 10
+    slope = math.degrees(math.atan2(peak, r))
+    for k in range(ribs):
+        with p.at((0, eave + 0.012, 0), yaw=360.0 * (k + 0.5) / ribs):
+            with p.at((0, peak, 0), pitch=slope):
+                p.box("Enamel", (-0.012, -0.004, 0.2), (0.012, 0.006, math.hypot(r, peak)), 0.0, tint=skin)
+    # The vent at the peak under its hood
+    y = eave + peak
+    p.lathe("Enamel", [(0.24, y - 0.05), (0.24, y + 0.03), (0.125, y + 0.03), (0.125, y + 0.34), (0.0, y + 0.34)], seg=24, tint=skin, sharp=30.0)
+    bolted(p, (0, y + 0.036, 0), "y", 0.185, 0.014, 8)
+    for k in range(4):
+        a = math.pi * (k + 0.5) / 2
+        p.box("Steel", (math.cos(a) * 0.12 - 0.012, y + 0.3, math.sin(a) * 0.12 - 0.012), (math.cos(a) * 0.12 + 0.012, y + 0.42, math.sin(a) * 0.12 + 0.012), 0.0)
+    p.lathe("Enamel", [(0.255, y + 0.33), (0.262, y + 0.33), (0.262, y + 0.4), (0.03, y + 0.5), (0.0, y + 0.5)], seg=24, tint=skin, sharp=30.0)
+    p.lathe("Enamel", [(0.0, y + 0.485), (0.03, y + 0.485), (0.252, y + 0.392), (0.255, y + 0.33)], seg=24, tint=skin, sharp=30.0)
+    # The roof hatch, a step in from the ladder
+    with p.at((0, eave + peak + 0.012, 0), yaw=24.0 if big else 0.0):
+        with p.at((0, 0, 0), pitch=slope):
+            hz = r * 0.62 if big else r * 0.66
+            p.lathe("Enamel", [(0.27, -0.02), (0.27, 0.13), (0.31, 0.13), (0.31, 0.145), (0.0, 0.145)], (0, 0, hz), seg=24, tint=skin, sharp=30.0)
+            p.lathe("Enamel", [(0.315, 0.148), (0.322, 0.156), (0.322, 0.172), (0.31, 0.18), (0.0, 0.192)], (0, 0, hz), seg=24, tint=GREY, sharp=30.0)
+            for s in (-1, 1):
+                p.box("Steel", (s * 0.07 - 0.02, 0.1, hz - 0.37), (s * 0.07 + 0.02, 0.196, hz - 0.29), 0.003)
+            p.tube("Steel", [(-0.11, 0.166, hz - 0.35), (0.11, 0.166, hz - 0.35)], 0.011, 8)
+            p.handle("Steel", (-0.09, 0.183, hz + 0.21), (0.09, 0.183, hz + 0.21), (0, 0.055, 0.0), 0.008)
+    # The ladder on its brackets, and the hoops round it
+    out = r + 0.22
+    top = eave + 0.95
+    for s in (-1, 1):
+        p.box("Steel", (s * 0.22 - 0.006, foot, out - 0.032), (s * 0.22 + 0.006, eave + 0.02, out + 0.032), 0.002)
+        # Over the edge the stiles spread and come back down on the roof
+        p.tube("Enamel", [(s * 0.22, eave - 0.02, out), (s * 0.22, eave + 0.1, out), (s * 0.31, eave + 0.32, out), (s * 0.31, top + 0.1, out), (s * 0.31, top + 0.1, r - 0.42), (s * 0.31, eave + 0.1, r - 0.42)],
+               0.02, 8, 0.12, tint=YELLOW)
+        p.box("Steel", (s * 0.22 - 0.05, foot, out - 0.05), (s * 0.22 + 0.05, foot + 0.012, out + 0.05), 0.002)
+        y = 0.95
+        while y < eave - 0.2:
+            p.box("Steel", (s * 0.22 - 0.005, y - 0.025, r - 0.02), (s * 0.22 + 0.005, y + 0.025, out), 0.0)
+            p.box("Enamel", (s * 0.22 - 0.06, y - 0.06, r - 0.02), (s * 0.22 + 0.06, y + 0.06, r + 0.012), 0.002, tint=skin)
+            y += 1.5
+    y = foot + 0.3
+    while y < eave + 0.02:
+        p.cyl("Steel", (0, y, out), 0.013, 0.45, "x", 8)
+        y += 0.3
+    if big:
+        def hoop(y):
+            return [(-0.22, y, out + 0.01), (-0.37, y, out + 0.16), (-0.39, y, out + 0.42), (-0.24, y, out + 0.68), (0.0, y, out + 0.76), (0.24, y, out + 0.68), (0.39, y, out + 0.42), (0.37, y, out + 0.16), (0.22, y, out + 0.01)]
+        low, last = foot + 2.35, eave + 0.95
+        rings = max(2, round((last - low) / 0.9)) + 1
+        for k in range(rings):
+            p.tube("Enamel", hoop(low + (last - low) * k / (rings - 1)), 0.014, 6, 0.1, tint=YELLOW)
+        for q in hoop(0.0)[1:-1]:
+            p.box("Enamel", (q[0] - 0.014, low, q[2] - 0.014), (q[0] + 0.014, last, q[2] + 0.014), 0.0, tint=YELLOW)
+        # A guard rail round the roof but where the ladder comes up, a kick plate at its foot
+        away = math.degrees(math.asin(min(0.9, 0.42 / r)))
+        rr = r - 0.03
+        arc = [math.radians(away + (360.0 - 2 * away) * k / 40) for k in range(41)]
+        for up, size in ((1.05, 0.021), (0.55, 0.016)):
+            p.tube("Enamel", [(rr * math.sin(a), eave + up, rr * math.cos(a)) for a in arc], size, 8, tint=YELLOW)
+        for a, b in zip(arc, arc[1:]):
+            m = (a + b) / 2
+            with p.at((0, 0, 0), yaw=math.degrees(m)):
+                w = rr * math.sin((b - a) / 2) + 0.004
+                p.box("Enamel", (-w, eave + 0.02, rr - 0.004), (w, eave + 0.13, rr + 0.004), 0.0, tint=YELLOW)
+        posts = max(8, round(2 * math.pi * r / 1.5))
+        for k in range(posts + 1):
+            a = math.radians(away + (360.0 - 2 * away) * k / posts)
+            p.cyl("Enamel", (rr * math.sin(a), eave + 0.535, rr * math.cos(a)), 0.02, 1.05, seg=8, tint=YELLOW)
+            p.cyl("Steel", (rr * math.sin(a), eave + 0.02, rr * math.cos(a)), 0.05, 0.02, seg=10)
+    # The manway at its foot, its cover on a davit
+    with p.at((0, 0, 0), yaw=-42.0):
+        y = foot + 0.75 if big else foot + 0.62
+        w = 0.3
+        p.cyl("Enamel", (0, y, r + 0.02), w + 0.14, 0.05, "z", 28, tint=skin)
+        p.cyl("Enamel", (0, y, r + 0.09), w, 0.2, "z", 28, tint=skin)
+        p.cyl("Enamel", (0, y, r + 0.18), w + 0.075, 0.028, "z", 28, 0.003, tint=skin)
+        p.cyl("Enamel", (0, y, r + 0.212), w + 0.075, 0.028, "z", 28, 0.003, tint=GREY)
+        bolted(p, (0, y, r + 0.232), "z", w + 0.04, 0.02, 16)
+        p.handle("Steel", (-0.08, y - 0.12, r + 0.226), (0.08, y - 0.12, r + 0.226), (0, 0, 0.055), 0.009)
+        p.tube("Steel", [(w + 0.12, y - 0.1, r + 0.02), (w + 0.12, y - 0.1, r + 0.16), (w + 0.12, y + w + 0.2, r + 0.16), (0.0, y + w + 0.2, r + 0.24), (0.0, y + w - 0.02, r + 0.25)], 0.017, 8, 0.06)
+    # The outlet: a flanged stub, a gate valve, and the line down into the ground
+    with p.at((0, 0, 0), yaw=34.0):
+        y, q = 0.62, 0.105
+        p.cyl("Enamel", (0, y, r + 0.02), q + 0.1, 0.04, "z", 24, tint=skin)
+        p.cyl("Steel", (0, y, r + 0.12), q, 0.24, "z", 20)
+        for z in (0.25, 0.28, 0.62, 0.65):
+            p.cyl("Steel", (0, y, r + z), q + 0.065, 0.026, "z", 24, 0.003)
+        bolted(p, (0, y, r + 0.232), "z", q + 0.036, 0.016, 8)
+        bolted(p, (0, y, r + 0.668), "z", q + 0.036, 0.016, 8)
+        p.lathe("Enamel", [(q, -0.16), (q + 0.02, -0.1), (q + 0.05, -0.05), (q + 0.05, 0.05), (q + 0.02, 0.1), (q, 0.16)], (0, y, r + 0.45), "z", 20, tint=BLUE)
+        p.box("Enamel", (-0.1, y, r + 0.39), (0.1, y + 0.24, r + 0.51), 0.02, 2, tint=BLUE)
+        p.box("Enamel", (-0.13, y + 0.24, r + 0.36), (0.13, y + 0.265, r + 0.54), 0.004, tint=BLUE)
+        p.box("Enamel", (-0.13, y + 0.268, r + 0.36), (0.13, y + 0.293, r + 0.54), 0.004, tint=BLUE)
+        p.cyl("Enamel", (0, y + 0.37, r + 0.45), 0.05, 0.16, seg=14, r2=0.035, tint=BLUE)
+        p.cyl("Steel", (0, y + 0.52, r + 0.45), 0.014, 0.2, seg=8)
+        handwheel(p, (0, y + 0.57, r + 0.45), "y", 0.15)
+        p.tube("Steel", [(0, y, r + 0.66), (0, y, r + 0.95), (0, -0.25, r + 0.95)], q, 18, 0.24)
+        p.cyl("Steel", (0, 0.03, r + 0.95), q + 0.05, 0.05, seg=20)
+    # What fills it, up its side and over the edge
+    with p.at((0, 0, 0), yaw=118.0):
+        z = r + 0.19
+        p.tube("Steel", [(0, -0.25, z), (0, eave + 0.32, z), (0, eave + 0.32, r - 0.38), (0, eave - 0.05, r - 0.38)], 0.06, 14, 0.2)
+        p.cyl("Steel", (0, 0.03, z), 0.1, 0.05, seg=16)
+        y = 1.1
+        while y < eave - 0.3:
+            for s in (-1, 1):
+                p.box("Steel", (s * 0.075 - 0.005, y - 0.025, r - 0.02), (s * 0.075 + 0.005, y + 0.025, z + 0.02), 0.0)
+            p.lathe("Steel", [(0.061, -0.022), (0.069, -0.022), (0.069, 0.022), (0.061, 0.022), (0.061, -0.022)], (0, y, z), seg=14)
+            y += 1.6
+        p.cyl("Steel", (0, foot + 1.0, z), 0.1, 0.022, seg=18, bevel=0.003)
+        p.cyl("Steel", (0, foot + 1.025, z), 0.1, 0.022, seg=18, bevel=0.003)
+    # The level board: a float's wire over its wheels to a pointer on a scale
+    with p.at((0, 0, 0), yaw=-14.0 if big else -22.0):
+        a, b, z = foot + 0.9, eave - 0.25, r + 0.075
+        p.box("Enamel", (-0.09, a, z - 0.012), (0.09, b, z), 0.003, tint=PALE)
+        for k in range(int((b - a - 0.1) / 0.1)):
+            long = k % 5 == 0
+            y = a + 0.08 + k * 0.1
+            p.box("DarkPlastic", (-0.08, y - (0.007 if long else 0.004), z - 0.002), (0.0 if long else -0.04, y + (0.007 if long else 0.004), z + 0.0015), 0.0)
+        for y in (a + 0.12, (a + b) / 2, b - 0.12):
+            for s in (-1, 1):
+                p.box("Steel", (s * 0.06 - 0.02, y - 0.02, r - 0.02), (s * 0.06 + 0.02, y + 0.02, z - 0.01), 0.0)
+        mark = a + (b - a) * 0.38
+        p.prism("Enamel", [(0.012, mark), (0.085, mark - 0.045), (0.085, mark + 0.045)], "z", z + 0.006, z + 0.016, 0.0, tint=RED)
+        p.tube("Steel", [(0.055, mark, z + 0.01), (0.055, eave + 0.1, z + 0.01)], 0.004, 5)
+        p.box("Steel", (0.03, b, z - 0.03), (0.08, eave + 0.08, z - 0.018), 0.0)
+        p.cyl("Steel", (0.055, eave + 0.1, z - 0.02), 0.035, 0.025, "x", 14)
+        p.tube("Steel", [(0.055, eave + 0.132, z - 0.02), (0.055, eave + 0.132, r - 0.3)], 0.004, 5)
+        p.box("Steel", (0.02, eave + 0.02, r - 0.33), (0.09, eave + 0.16, r - 0.27), 0.004)
+    return p
+
+export([gantry, lambda: [tank("tank_a", 2.6, 3.2), tank("tank_b", 3.6, 5.0), tank("tank_c", 5.6, 7.0)], lambda: [rack_bent(), rack_bay(), rack_end("pipe_rack_end_a", -1), rack_end("pipe_rack_end_b", 1)], solar_bay, lambda: fence("low", 1.2, False), lambda: fence("mid", 2.2, True), lambda: fence("tall", 3.0, True),
         house, lambda: [lift_car(), lift_leaf(), lift_landing()]], "structures")

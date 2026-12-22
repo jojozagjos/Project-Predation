@@ -45,6 +45,12 @@ public:
     static constexpr uint16_t kTall = 0x80;
     // A lift between two of its stops
     static constexpr uint16_t kLift = 0x200;
+    // Through a window, whole or already broken
+    static constexpr uint16_t kWindow = 0x400;
+    static constexpr uint16_t kWindowOpen = 0x800;
+    // And a big one
+    static constexpr uint16_t kWindowWide = 0x1000;
+    static constexpr uint16_t kWindowWideOpen = 0x2000;
 
     // A way between two floors given to the mesh
     struct Link

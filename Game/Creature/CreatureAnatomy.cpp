@@ -563,8 +563,6 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         a.horns = horns < 0.2f ? 2 : horns < 0.32f ? 4 : 0;
         a.hornLength = a.horns > 0 ? paint.Range(0.35f, 1.0f) : 0.0f;
         a.crest = !crawler && a.plan != BodyPlan::Biped && paint.Unit() < 0.25f ? paint.Range(0.18f, 0.45f) : 0.0f;
-        a.tendrils = paint.Unit() < 0.08f ? RangeInt(paint, 3, 6) : 0;
-        a.tendrilLength = a.tendrils > 0 ? paint.Range(0.5f, 1.2f) : 0.0f;
     }
 
     // The build's own marks
@@ -659,9 +657,9 @@ CreatureAnatomy::RestPose CreatureAnatomy::Rest() const
         {
             // A hammer head carries its eyes out at the ends of it
             const float spread = headShape == HeadShape::Hammer ? 0.43f : 0.21f;
-            pose.eyes.push_back(pose.head + glm::vec3(side * headWidth * (spread + 0.05f * row),
-                                                      headDepth * (0.1f + 0.13f * row),
-                                                      -headLength * (0.3f - 0.1f * row)));
+            pose.eyes.push_back(pose.head + glm::vec3(side * headWidth * (spread + 0.07f * row),
+                                                      headDepth * (0.1f + 0.14f * row),
+                                                      -headLength * (0.3f - 0.17f * row)));
         }
     }
 
@@ -707,11 +705,11 @@ std::string CreatureAnatomy::Describe() const
 {
     char line[480];
     std::snprintf(line, sizeof(line),
-                  "%s %s, %s, %.1f m long overall, %.2f m tall, %d eyes, %s%s%s%s; %s, %s%s%s%s",
+                  "%s %s, %s, %.1f m long overall, %.2f m tall, %d eyes, %s%s%s%s; %s, %s%s%s",
                   BodyBuildName(build), plan == BodyPlan::Hexapod && legs.size() > 3 ? "many-legged" : BodyPlanName(plan), HeadShapeName(headShape), OverallLength(), TopHeight(), eyes,
                   tailLength > 0.05f ? "a tail" : "no tail", plates > 0 ? ", plated" : "",
                   spines > 0 ? ", spined" : "", growths > 0.0f ? ", covered in growths" : "", ColourFamilyName(family), SkinPatternName(pattern),
-                  horns > 0 ? ", horned" : "", crest > 0.0f ? ", a sail" : "", tendrils > 0 ? ", tendrils" : "");
+                  horns > 0 ? ", horned" : "", crest > 0.0f ? ", a sail" : "");
     std::string text = line;
     if (tailEnd != TailEnd::Plain)
     {
@@ -739,7 +737,7 @@ CreatureCapabilities CreatureCapabilities::From(const CreatureAnatomy& a)
     const float limbs = a.plan == BodyPlan::Crawler ? 2.4f : 1.25f;
     c.mass = body * limbs * 950.0f + static_cast<float>(a.plates) * 8.0f;
     // A lot of it
-    c.health = std::clamp(250.0f + c.mass * 7.5f, 300.0f, 5000.0f);
+    c.health = std::clamp(300.0f + c.mass * 10.5f, 380.0f, 5000.0f);
     c.armour = std::min(static_cast<float>(a.plates) * 0.05f, 0.3f);
 
     // Speed from its legs, and a little less for the weight they carry
@@ -801,10 +799,16 @@ CreatureCapabilities CreatureCapabilities::From(const CreatureAnatomy& a)
     const float back = pose.rump.z;
     c.bodyHalfExtents = {std::max(a.width, 0.3f) * 0.5f + 0.05f, height * 0.5f, (front + back) * 0.5f};
     c.bodyCentre = {0.0f, height * 0.5f, (back - front) * 0.5f};
+    c.tucked = {a.width + legLength * 0.25f, std::max(a.depth * 1.25f + legLength * 0.2f, height * 0.55f)};
 
     c.eye = pose.eyes.empty() ? pose.head + glm::vec3(0.0f, a.headDepth * 0.2f, -a.headLength * 0.3f)
                               : pose.eyes.front() * glm::vec3(0.0f, 1.0f, 1.0f);
     return c;
+}
+
+bool CreatureCapabilities::FitsThrough(float wide, float tall) const
+{
+    return !outdoors && size != SizeClass::Large && jump >= 1.1f && tucked.x < wide - 0.1f && tucked.y < tall - 0.1f && bodyHalfExtents.z < 1.5f;
 }
 
 std::string CreatureCapabilities::Describe() const

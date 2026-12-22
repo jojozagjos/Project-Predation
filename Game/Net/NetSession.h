@@ -51,6 +51,7 @@ struct RemotePlayerView
     bool reloading = false;
     float reloadProgress = 0.0f;
     bool reloadEmpty = false;
+    uint8_t side = 0;
     bool torchOn = false;
 
     DroneState drone;
@@ -205,12 +206,12 @@ public:
         uint16_t sequence = 0;
         std::vector<uint8_t> frame;
         bool audible = true;
-        bool radio = false;
+        uint8_t radio = 0;
     };
     std::vector<VoiceHeard> TakeVoice();
 
     // The host talking
-    void SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from, bool radio = false);
+    void SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from, uint8_t radio = 0);
     void SendCreatureVoice(uint8_t creature, uint16_t sequence, const std::vector<uint8_t>& frame, const glm::vec3& from);
 
     void Broadcast(const WorldEventMessage& event);
@@ -224,7 +225,7 @@ public:
 
     // What a client is holding and doing with it
     void SetPlayerHeld(uint8_t playerId, uint8_t heldItem, float aim, bool reloading, float progress,
-                       bool reloadEmpty = false);
+                       bool reloadEmpty = false, uint8_t side = 0);
     // Whether their torch is lit
     void SetPlayerTorch(uint8_t playerId, bool on);
     // A dead player's drone, as their machine says
@@ -281,7 +282,7 @@ private:
     glm::vec3 m_localPosition{0.0f};
     // One place that decides who hears a frame and sends it to them
     bool m_voiceEverywhere = false;
-    void ForwardVoice(uint8_t speaker, bool creature, bool radio, uint16_t sequence, const std::vector<uint8_t>& frame,
+    void ForwardVoice(uint8_t speaker, bool creature, uint8_t radio, uint16_t sequence, const std::vector<uint8_t>& frame,
                       const glm::vec3& from);
     struct HistoryEntry
     {
@@ -312,6 +313,7 @@ private:
     bool m_localReloading = false;
     float m_localReloadProgress = 0.0f;
     bool m_localReloadEmpty = false;
+    uint8_t m_localSide = 0;
     bool m_localTorch = false;
     DroneState m_localDrone;
     uint8_t m_localHeldBy = kNotHeld;
@@ -353,7 +355,7 @@ public:
     JoinRejection Rejection() const { return m_rejection; }
 
     // Once per fixed tick
-    void SetHeld(uint8_t heldItem, float aim, bool reloading, float progress, bool reloadEmpty = false);
+    void SetHeld(uint8_t heldItem, float aim, bool reloading, float progress, bool reloadEmpty = false, uint8_t side = 0);
     // Whether this machine.s torch is lit
     void SetTorch(bool on);
     // The drone this player is driving, dead, sent with every input
@@ -414,7 +416,7 @@ public:
     const TravelMessage& LatestTravel() const { return m_travel; }
     uint32_t TravelsReceived() const { return m_travelsReceived; }
     // My microphone, on its way to the host, which decides who is close enough to hear it
-    void SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, bool radio = false);
+    void SendVoice(uint16_t sequence, const std::vector<uint8_t>& frame, uint8_t radio = 0);
     // Voice from other people, waiting to be played
     struct VoiceHeard
     {
@@ -422,7 +424,7 @@ public:
         uint16_t sequence = 0;
         std::vector<uint8_t> frame;
         bool creature = false;
-        bool radio = false;
+        uint8_t radio = 0;
     };
     std::vector<VoiceHeard> TakeVoice();
     void SendShot(const ShotMessage& shot);
@@ -494,6 +496,7 @@ private:
     bool m_heldReloading = false;
     float m_heldReloadProgress = 0.0f;
     bool m_heldReloadEmpty = false;
+    uint8_t m_heldSide = 0;
     bool m_torchOn = false;
     DroneState m_drone;
     uint32_t m_renderTick = 0;

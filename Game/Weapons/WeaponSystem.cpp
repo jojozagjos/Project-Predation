@@ -38,6 +38,7 @@ void Equip(const WeaponDefinition& definition, WeaponState& state)
     state.weapon = definition.id;
     state.rounds = definition.magazineSize;
     state.reserve = definition.reserveOnPickup;
+    state.side = std::min(definition.sideRounds, state.reserve);
     state.fireCooldown = 0.0f;
     state.reloadRemaining = 0.0f;
     state.burstRemaining = 0;
@@ -107,6 +108,7 @@ void Step(const WeaponDefinition& definition, const WeaponInput& input, WeaponSt
             const int taken = std::min(wanted, state.reserve);
             state.rounds += taken;
             state.reserve -= taken;
+            state.side = std::min(std::max(state.side - taken, 0), state.reserve);
             // The next round, unless full or wanted to shoot
             if (definition.loadSingly && state.rounds < definition.magazineSize && state.reserve > 0 && !input.trigger)
             {

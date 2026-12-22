@@ -22,7 +22,11 @@ bool Window::Create(const WindowDesc& desc)
     {
         flags |= SDL_WINDOW_RESIZABLE;
     }
-    if (desc.fullscreen)
+    if (desc.hidden)
+    {
+        flags |= SDL_WINDOW_HIDDEN;
+    }
+    else if (desc.fullscreen)
     {
         flags |= SDL_WINDOW_FULLSCREEN;
     }

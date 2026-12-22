@@ -97,6 +97,18 @@ const char* RigActionName(RigAction action)
         return "feed";
     case RigAction::Sleep:
         return "sleep";
+    case RigAction::Stagger:
+        return "stagger";
+    case RigAction::Rear:
+        return "rear";
+    case RigAction::Shake:
+        return "shake";
+    case RigAction::Scratch:
+        return "scratch";
+    case RigAction::Paw:
+        return "paw";
+    case RigAction::Stretch:
+        return "stretch";
     }
     return "?";
 }
@@ -500,6 +512,11 @@ void CreatureRig::Update(const RigInput& input)
     float rise = 0.1f * input.windup * draw * 0.4f;
     const float phase = std::clamp(input.actionPhase, 0.0f, 1.0f);
     const float swing = std::sin(glm::pi<float>() * phase);
+    // Into a pose, held, and out of it
+    const float held = Smooth(phase / 0.25f) * (1.0f - Smooth((phase - 0.75f) / 0.25f));
+    const float shaking = input.action == RigAction::Shake ? std::sin(phase * glm::two_pi<float>() * 5.5f) * swing : 0.0f;
+    float actionRoll = shaking * 0.17f;
+    float rearing = 0.0f;
     switch (input.action)
     {
     case RigAction::Lunge:
@@ -517,6 +534,31 @@ void CreatureRig::Update(const RigInput& input)
         break;
     case RigAction::Swipe:
         pitchTarget += 0.08f * swing;
+        break;
+    case RigAction::Stagger:
+    {
+        // Thrown over to one side, its legs giving, and caught
+        const float blow = Smooth(phase / 0.22f) * (1.0f - Smooth((phase - 0.3f) / 0.7f));
+        actionRoll += static_cast<float>(input.actionSide) * 0.34f * blow;
+        rise -= 0.2f * a.hipHeight * blow;
+        pitchTarget -= 0.14f * blow;
+        break;
+    }
+    case RigAction::Rear:
+        rearing = 0.72f * held + 0.05f * std::sin(t * 7.0f) * held;
+        break;
+    case RigAction::Paw:
+        rise -= 0.07f * a.hipHeight * held;
+        pitchTarget -= 0.12f * held;
+        break;
+    case RigAction::Scratch:
+        rise -= 0.05f * a.hipHeight * held;
+        actionRoll -= static_cast<float>(input.actionSide) * 0.08f * held;
+        break;
+    case RigAction::Stretch:
+        rise -= 0.1f * a.hipHeight * held;
+        pitchTarget -= 0.42f * held;
+        forward -= 0.12f * a.length * held;
         break;
     default:
         break;
@@ -546,13 +588,13 @@ void CreatureRig::Update(const RigInput& input)
     m_pitch += (std::clamp(pitchTarget, -0.6f, 0.6f) - m_pitch) * Ease(7.0f, dt);
     // Standing, its weight shifting from side to side a little
     const float weightShift = 0.03f * std::sin(t * 0.55f + static_cast<float>(a.seed % 31u)) * (1.0f - pace) * (1.0f - still) * (1.0f - sleep);
-    const float roll = m_standingSide * 0.05f * pace + 0.2f * sleepSide * sleep + weightShift;
+    const float roll = m_standingSide * 0.05f * pace + 0.2f * sleepSide * sleep + weightShift + actionRoll;
     const glm::vec3 jitter = glm::vec3(std::sin(t * 67.0f), 0.5f * std::sin(t * 53.0f), std::sin(t * 71.0f)) * (0.014f * a.hipHeight * shudder);
 
     const glm::vec3 pivot{0.0f, a.hipHeight * 0.6f, 0.0f};
     // Up on its back legs
     const float restSlope = std::atan2(m_rest.shoulders.y - m_rest.rump.y, std::max(m_rest.rump.z - m_rest.shoulders.z, 0.1f));
-    const float uprightAngle = Smooth(m_upright) * std::max(a.uprightLean - restSlope, 0.0f);
+    const float uprightAngle = std::max(Smooth(m_upright) * std::max(a.uprightLean - restSlope, 0.0f), rearing);
     glm::mat4 standUp(1.0f);
     if (uprightAngle > 1e-4f)
     {
@@ -563,7 +605,7 @@ void CreatureRig::Update(const RigInput& input)
         }
         const glm::vec3 hips{0.0f, a.HipY(hindmost), -a.length * 0.5f + a.length * hindmost};
         standUp = RotateAbout(hips, glm::angleAxis(uprightAngle, glm::vec3(1.0f, 0.0f, 0.0f)));
-        rise += 0.08f * a.hipHeight * Smooth(m_upright);
+        rise += 0.08f * a.hipHeight * std::max(Smooth(m_upright), held * (rearing > 0.0f ? 1.0f : 0.0f));
     }
     const glm::mat4 body = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, m_lift + bob - crouchDrop - lieDrop + rise, -forward) + jitter) * standUp *
                            RotateAbout(pivot, glm::angleAxis(m_pitch, glm::vec3(1.0f, 0.0f, 0.0f)) *
@@ -685,6 +727,28 @@ void CreatureRig::Update(const RigInput& input)
     {
         m_headPitch = glm::mix(m_headPitch, 0.7f, swing);
     }
+    else if (input.action == RigAction::Stagger)
+    {
+        m_headPitch = glm::mix(m_headPitch, -0.55f, swing);
+        m_headYaw = glm::mix(m_headYaw, static_cast<float>(input.actionSide) * 0.6f, swing);
+    }
+    else if (input.action == RigAction::Shake)
+    {
+        m_headYaw = glm::mix(m_headYaw, std::sin(phase * glm::two_pi<float>() * 5.5f - 0.7f) * 0.45f, swing);
+    }
+    else if (input.action == RigAction::Scratch)
+    {
+        m_headPitch = glm::mix(m_headPitch, -0.45f, held);
+        m_headYaw = glm::mix(m_headYaw, static_cast<float>(input.actionSide) * 0.35f, held);
+    }
+    else if (input.action == RigAction::Paw)
+    {
+        m_headPitch = glm::mix(m_headPitch, -0.4f, held);
+    }
+    else if (input.action == RigAction::Stretch)
+    {
+        m_headPitch = glm::mix(m_headPitch, 0.55f, held);
+    }
     else if (input.action == RigAction::Feed)
     {
         // Head bent down into what it is eating and tearing at it
@@ -802,6 +866,15 @@ void CreatureRig::Update(const RigInput& input)
     case RigAction::Lunge:
     case RigAction::Roar:
         gape += 45.0f * swing;
+        break;
+    case RigAction::Rear:
+        gape += 38.0f * held;
+        break;
+    case RigAction::Stretch:
+        gape += 34.0f * Smooth((phase - 0.2f) / 0.25f) * (1.0f - Smooth((phase - 0.7f) / 0.2f));
+        break;
+    case RigAction::Stagger:
+        gape += 26.0f * swing;
         break;
     case RigAction::Swipe:
     case RigAction::Grab:
@@ -954,6 +1027,38 @@ void CreatureRig::Update(const RigInput& input)
             case RigAction::Bash:
                 reachTo = glm::mix(foot, shoulder + glm::vec3(side * 0.1f, -span * 0.2f, -span * 0.75f), swing);
                 reach = swing > 0.1f ? 1.0f : 0.0f;
+                break;
+            case RigAction::Rear:
+            {
+                // Beating at the air by turns
+                const float beat = std::sin(t * 8.5f + (side > 0 ? 0.0f : glm::pi<float>()));
+                reachTo = glm::mix(foot, shoulder + glm::vec3(side * span * 0.14f, span * (-0.28f + 0.22f * beat), -span * (0.55f + 0.12f * beat)), held);
+                reach = held > 0.02f ? 1.0f : 0.0f;
+                break;
+            }
+            case RigAction::Scratch:
+                if (side == input.actionSide)
+                {
+                    const float rub = std::sin(phase * glm::two_pi<float>() * 7.0f);
+                    const glm::vec3 cheek = glm::mix(neck[2], neck[3], 0.45f + 0.2f * rub) + glm::vec3(side * a.headLength * 0.22f, -0.05f * a.headLength * rub, 0.0f);
+                    reachTo = glm::mix(foot, cheek, held);
+                    reach = held > 0.02f ? 1.0f : 0.0f;
+                }
+                break;
+            case RigAction::Paw:
+                if (side == input.actionSide)
+                {
+                    // Lifted, put out ahead, and dragged back, three times
+                    const float u = glm::fract(phase * 3.0f);
+                    const float out = u < 0.4f ? Smooth(u / 0.4f) : 1.0f - Smooth((u - 0.45f) / 0.55f);
+                    const float lifted = u < 0.4f ? std::sin(glm::pi<float>() * u / 0.4f) : 0.0f;
+                    reachTo = foot + glm::vec3(0.0f, span * 0.16f * lifted, -span * (0.34f * out - 0.12f)) * Smooth(std::min(phase, 1.0f - phase) * 8.0f);
+                    reach = 1.0f;
+                }
+                break;
+            case RigAction::Stretch:
+                reachTo = foot + glm::vec3(0.0f, 0.0f, -span * 0.38f * held);
+                reach = held > 0.02f ? 1.0f : 0.0f;
                 break;
             case RigAction::Feed:
             {

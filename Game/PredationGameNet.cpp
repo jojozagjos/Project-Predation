@@ -140,10 +140,10 @@ void PredationGame::ServeClientRequests()
         shot.damage = definition != nullptr ? definition->damage : 20.0f;
         shot.sequence = request.shot.shotNumber;
 
-        ShotResult result = ResolveShot(m_app->GetPhysics(), shot);
+        const bool flame = definition != nullptr && definition->flame;
+        ShotResult result = flame ? ResolveShot(m_app->GetPhysics(), shot) : ShotThroughGlass(shot, request.player);
         // Rewound to the moment this client says it was looking at
         ResolvePlayerHits(shot, request.player, result, m_host.PosesAt(request.shot.renderTick));
-        const bool flame = definition != nullptr && definition->flame;
         if (flame)
         {
             result.surface = result.surface && CreatureForBody(result.body) == nullptr;
@@ -205,7 +205,7 @@ void PredationGame::ServeClientRequests()
             m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
             static_cast<ItemId>(request.drop.item), request.drop.count, request.drop.position,
             request.drop.velocity, LoadFromWire(request.drop.rounds),
-            LoadFromWire(request.drop.reserve));
+            LoadFromWire(request.drop.reserve), -1, SideFromWire(request.drop.side));
         if (index < 0)
         {
             continue;
@@ -213,7 +213,7 @@ void PredationGame::ServeClientRequests()
         m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), request.drop.item,
                                             request.drop.count, request.drop.rounds,
                                             request.drop.reserve, request.drop.position,
-                                            request.drop.velocity));
+                                            request.drop.velocity, request.drop.side));
     }
 
     for (const NetHost::ItemUseRequest& request : m_host.TakeItemUses())
@@ -364,6 +364,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
     SendShipState(player);
     SendMapHolder(player);
     SendLiftsTo(player);
+    SendWindowsTo(player);
 
     // Somebody who has just walked in has to be told what has already happened
     for (size_t i = 0; i < m_world.Doors().size(); ++i)
@@ -410,6 +411,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
         event.other = static_cast<uint8_t>(pickup.count);
         event.rounds = LoadToWire(pickup.rounds);
         event.reserve = LoadToWire(pickup.reserve);
+        event.side = SideToWire(pickup.side);
         event.position = m_app->GetPhysics().IsValid(pickup.body)
                              ? m_app->GetPhysics().GetTransform(pickup.body).position
                              : pickup.netPosition;
@@ -499,13 +501,13 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         if (pickup != nullptr && pickup->alive && event.player == LocalPlayerId())
         {
             const int stored = m_inventory.Add(m_items, pickup->item, pickup->count, pickup->rounds,
-                                               pickup->reserve);
+                                               pickup->reserve, pickup->side);
             if (stored < pickup->count)
             {
                 // The bag filled between asking and being answered
                 PRED_LOG_WARN(Gameplay, "Only had room for {} of {}", stored, pickup->count);
                 DropIntoWorld(pickup->item, pickup->count - std::max(stored, 0), pickup->rounds, pickup->reserve, m_player.State().position + glm::vec3(0.0f, 0.8f, 0.0f),
-                              glm::vec3(0.0f));
+                              glm::vec3(0.0f), pickup->side);
             }
         }
         if (!event.quiet)
@@ -521,7 +523,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
                             static_cast<ItemId>(event.item), static_cast<int>(event.other),
                             event.position, event.direction, LoadFromWire(event.rounds),
-                            LoadFromWire(event.reserve), static_cast<int>(event.index));
+                            LoadFromWire(event.reserve), static_cast<int>(event.index), SideFromWire(event.side));
         for (size_t slot = 0; slot < m_missionProps.CrateSlots().size(); ++slot)
         {
             if (glm::distance(m_missionProps.CrateSlots()[slot].at, event.position) < 0.02f)
@@ -565,7 +567,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::AmmoTaken:
-        m_world.DrawFromAmmoCrate(event.index, event.item, m_interactions);
+        m_world.DrawFromAmmoCrate(event.index, static_cast<int>(std::lround(event.amount)), m_interactions);
         if (event.player == LocalPlayerId())
         {
             GiveAmmunition(event.index, event.item);
@@ -595,6 +597,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             if (event.amount < 0.5f)
             {
                 PlaySound(GunshotFor(WeaponHeldBy(event.player)).Pick(), event.position, 1.0f, 1.0f, true);
+                MuzzleSmoke(tracer.from, glm::normalize(tracer.to - tracer.from + glm::vec3(1.0e-5f)));
                 QueueSound(0.4f, "Weapons/casing", PlayerPosition(event.player) + glm::vec3(0.0f, 0.05f, 0.0f), 0.4f);
             }
 
@@ -675,6 +678,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
 
     case WorldEventKind::ShuttleDoors:
         ApplyShuttleDoorsEvent(event);
+        break;
+
+    case WorldEventKind::WindowBroken:
+        ShowWindowBroken(event.index, event.position, event.direction, event.quiet);
         break;
 
     case WorldEventKind::Suits:
@@ -1270,7 +1277,7 @@ bool PredationGame::StepSession(const PlayerInput& input, float dt)
 
     if (m_sessionMode == SessionMode::Host)
     {
-        m_host.SetPlayerHeld(0, heldId, m_weapon.aim, m_weapon.IsReloading(), reloadPlay, emptyNow);
+        m_host.SetPlayerHeld(0, heldId, m_weapon.aim, m_weapon.IsReloading(), reloadPlay, emptyNow, static_cast<uint8_t>(std::clamp(m_weapon.side, 0, 7)));
         m_host.SetPlayerTorch(0, m_torchOn);
 
         // The host is a player too
@@ -1283,7 +1290,7 @@ bool PredationGame::StepSession(const PlayerInput& input, float dt)
 
     if (m_sessionMode == SessionMode::Client)
     {
-        m_client.SetHeld(heldId, m_weapon.aim, m_weapon.IsReloading(), reloadPlay, emptyNow);
+        m_client.SetHeld(heldId, m_weapon.aim, m_weapon.IsReloading(), reloadPlay, emptyNow, static_cast<uint8_t>(std::clamp(m_weapon.side, 0, 7)));
         m_client.SetTorch(m_torchOn);
 
         m_client.Tick(input, m_player, dt);
@@ -1476,6 +1483,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         weaponPose.reloading = remote.reloading;
         weaponPose.reload = remote.reloadProgress;
         weaponPose.reloadEmpty = remote.reloadEmpty;
+        weaponPose.side = remote.side;
         weaponPose.singly = held != nullptr && held->loadSingly;
         weaponPose.magazine = held != nullptr ? held->magazineSize : 1;
         weaponPose.rounds = weaponPose.magazine;

@@ -241,6 +241,8 @@ void PredationGame::CloseCampaign()
         m_campaignStore->Finish();
     }
     m_campaignOpen = false;
+    m_siteKey.clear();
+    m_faunaPlaced = false;
     m_portToLand = -1;
     m_workClothes = false;
     m_campaignFolder.clear();
@@ -263,6 +265,7 @@ void PredationGame::SaveCampaign(bool autosave, const char* why)
     {
         return;
     }
+    KeepSite();
     m_campaignStore->Save(m_campaignFolder, CampaignToSave(), autosave);
     m_campaignNotice = autosave ? "Autosaved" : "Saved";
     m_campaignNoticeFor = 2.5f;

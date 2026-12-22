@@ -29,6 +29,8 @@ struct WeaponVisual
         std::string moves;
         // The second magazine, only seen in a clip that moves it
         bool spare = false;
+        // Which of the rounds on its side this is, from 1
+        int rack = 0;
         // The rounds in a magazine, gone once it is empty
         bool rounds = false;
     };

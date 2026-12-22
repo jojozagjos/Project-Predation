@@ -1,4 +1,4 @@
-$input a_position, a_normal, a_texcoord0, a_color0
+$input a_position, a_normal, a_texcoord0, a_color0, a_texcoord1, a_texcoord2
 $output v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_localNormal
 
 #include <bgfx_shader.sh>
@@ -8,6 +8,7 @@ uniform vec4 u_organicBeat; // see Material::organicBeat
 uniform vec4 u_materialParams; // w = 1 cut out (Material::cutout)
 uniform vec4 u_wind;           // xy = the wind, metres a second along x and z
 uniform vec4 u_surfaceWeather;
+uniform vec4 u_surfaceParams;  // w = 2 laid on a body as it is at rest (Material::surfaceOnRest)
 
 // A swell with no edge to it
 float organicBump(float t, float at, float width)
@@ -76,6 +77,13 @@ void main()
 	v_worldPos = worldPosition.xyz;
 	v_localPos = position;
 	v_localNormal = a_normal;
+	if (u_surfaceParams.w > 1.5)
+	{
+		// Turned so that what points down in the picture points to its tail
+		v_localPos = vec3(a_texcoord1.x, -a_texcoord1.z, a_texcoord1.y);
+		v_localNormal = vec3(a_texcoord2.x, -a_texcoord2.z, a_texcoord2.y);
+		v_organic = vec2(1.0, a_texcoord0.x);
+	}
 	v_normal = mul(u_model[0], vec4(a_normal, 0.0)).xyz;
 	v_texcoord0 = a_texcoord0;
 	v_color0 = colour;

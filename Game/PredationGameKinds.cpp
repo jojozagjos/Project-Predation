@@ -93,8 +93,12 @@ bool PredationGame::PerformBeaconInteraction(int control, uint8_t player)
 bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
 {
     const bool carrying = Carries(player, m_drillItem);
+    const int cores = m_coreItem == kInvalidItem         ? 0
+                      : player == LocalPlayerId()        ? m_inventory.CountOf(m_coreItem)
+                      : m_sessionMode == SessionMode::Host ? m_host.CarriedCount(player, static_cast<uint16_t>(m_coreItem))
+                                                         : 0;
     const MissionState before = m_mission;
-    const MissionRules::Worked worked = MissionRules::WorkSamples(m_mission, m_missionPlan, control, carrying);
+    const MissionRules::Worked worked = MissionRules::WorkSamples(m_mission, m_missionPlan, control, carrying, cores);
     if (worked == MissionRules::Worked::Nothing)
     {
         return false;
@@ -135,7 +139,7 @@ bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
     else if (control == MissionRules::kDrillCore)
     {
         ShareSound("World/crate_open", head, 0.6f);
-        ShareSound("World/pickup", head, 0.6f);
+        HandTo(player, m_coreItem, foot + glm::vec3(0.0f, 1.0f, 0.0f));
         PRED_LOG_INFO(Gameplay, "Player {} took a core from outcrop {} ({} taken, {} in the cold case)", player, site, std::popcount(static_cast<unsigned>(m_mission.cored)),
                       std::popcount(static_cast<unsigned>(m_mission.cased)));
     }
@@ -148,12 +152,16 @@ bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
     else if (control == MissionRules::kColdCase)
     {
         const glm::vec3 at = m_missionProps.ColdCaseAt();
+        for (int spent = std::popcount(static_cast<unsigned>(m_mission.cased)) - std::popcount(static_cast<unsigned>(before.cased)); spent > 0; --spent)
+        {
+            SpendItem(player, m_coreItem);
+        }
         ShareSound("World/crate_close", at, 0.7f);
         if (worked == MissionRules::Worked::Done)
         {
             ShareSound("World/terminal_done", at, 0.9f);
         }
-        PRED_LOG_INFO(Gameplay, "Player {} put the drill's cores in the cold case ({} of {})", player, std::popcount(static_cast<unsigned>(m_mission.cased)),
+        PRED_LOG_INFO(Gameplay, "Player {} put cores in the cold case ({} of {})", player, std::popcount(static_cast<unsigned>(m_mission.cased)),
                       m_missionPlan.markers.size());
     }
     BroadcastMission();
@@ -181,35 +189,6 @@ void PredationGame::UpdateSamples(float dt)
             }
             BroadcastMission();
         }
-    }
-    if (MissionRules::LooseCores(m_mission) == 0u)
-    {
-        m_mission.cold = MissionSpec::kColdSeconds;
-        return;
-    }
-    uint8_t aboard = 0;
-    if (m_player.State().alive && m_facility.Shuttle().Aboard(m_player.State().position))
-    {
-        aboard = static_cast<uint8_t>(aboard | (1u << LocalPlayerId()));
-    }
-    for (const RemotePlayerView& remote : RemotePlayers())
-    {
-        if (remote.alive && m_facility.Shuttle().Aboard(remote.position))
-        {
-            aboard = static_cast<uint8_t>(aboard | (1u << remote.id));
-        }
-    }
-    if (m_mission.drillAt == 0 && AboardShuttle(m_drillItem, aboard))
-    {
-        return;
-    }
-    m_mission.cold = std::max(m_mission.cold - dt, 0.0f);
-    if (m_mission.cold <= 0.0f)
-    {
-        MissionRules::SpoilSamples(m_mission);
-        ShareSound("World/terminal_dead", m_facility.Shuttle().Home().position, 0.6f);
-        PRED_LOG_INFO(Gameplay, "The cores in the drill's rack warmed through: spoiled");
-        BroadcastMission();
     }
 }
 

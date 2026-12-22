@@ -344,7 +344,7 @@ def devices():
     out = []
     for name, seed, w, h, d, tint, grip in (
             ("item_motion_tracker", 40, 0.13, 0.05, 0.17, OLIVE, True), ("item_direction_finder", 41, 0.12, 0.05, 0.16, AMBER, True),
-            ("item_objective_tracker", 42, 0.12, 0.05, 0.16, (0.34, 0.36, 0.32), True), ("item_wide_tracker", 43, 0.12, 0.05, 0.16, AMBER, True),
+            ("item_objective_tracker", 42, 0.12, 0.05, 0.16, (0.34, 0.36, 0.32), True), ("item_wide_tracker", 43, 0.2, 0.05, 0.13, AMBER, True),
             ("item_site_map", 44, 0.14, 0.02, 0.2, (0.28, 0.31, 0.34), False)):
         p = Prop(name, seed)
         x, y, z = w / 2, h / 2, d / 2
@@ -359,6 +359,8 @@ def devices():
             with p.part(f"key{k}", (0, 0, 0)):
                 p.box("Plastic", (-0.022 + k * 0.016, y + 0.0035, z - 0.0095), (-0.01 + k * 0.016, y + 0.0055, z - 0.003), 0.001, tint=RED if k == 2 else GREY)
         if grip:
+            # The same grip on every one of them
+            w, d = (0.12, 0.16) if "wide" in name else (w, d)
             with p.at((0, -y, d * 0.12), pitch=-18):
                 p.box("DarkPlastic", (-0.017, -w * 0.78, -d * 0.16), (0.017, 0.004, d * 0.16), 0.011, 3)
                 for k in range(5):
@@ -367,6 +369,21 @@ def devices():
         if "motion" in name:
             p.cyl("DarkPlastic", (0, -0.004, -z - 0.004), 0.02, 0.012, "z", 22, bevel=0.003)
             p.cyl("Glazing", (0, -0.004, -z - 0.009), 0.015, 0.004, "z", 20)
+        if "objective" in name:
+            # A flat loop of aerial out past its far edge
+            for s in (-1, 1):
+                p.box("DarkPlastic", (s * 0.04 - 0.008, -0.006, -z - 0.008), (s * 0.04 + 0.008, 0.01, -z + 0.006), 0.003, 2)
+            p.tube("DarkPlastic", [(-0.04, 0.002, -z), (-0.04, 0.002, -z - 0.05), (0.04, 0.002, -z - 0.05), (0.04, 0.002, -z)], 0.0045, 10, bend=0.018)
+        if "wide" in name:
+            # Two flat aerials hinged out from its sides
+            for s in (-1, 1):
+                for t in (-0.03, 0.022):
+                    p.cyl("DarkSteel", (s * (x + 0.004), 0.004, t), 0.0045, 0.018, "z", 10, bevel=0.001)
+                with p.at((s * (x + 0.006), 0.004, -0.004), roll=s * -16):
+                    p.box("DarkPlastic", (min(0, s * 0.062), -0.0035, -0.05), (max(0, s * 0.062), 0.0035, 0.042), 0.003, 2)
+                    for k in range(4):
+                        p.box("Plastic", (min(s * 0.012, s * 0.054), 0.003, -0.04 + k * 0.022), (max(s * 0.012, s * 0.054), 0.0052, -0.03 + k * 0.022), 0.001, tint=GREY)
+            p.box("Plastic", (-x + 0.012, y - 0.001, -z + 0.001), (-x + 0.03, y + 0.0062, -z + 0.009), 0.002, 2, tint=RED)
         if "finder" in name:
             p.cyl("DarkSteel", (w * 0.32, 0.015, -z - 0.008), 0.007, 0.02, "z", 14, bevel=0.002)
             p.cyl("DarkPlastic", (w * 0.32, 0.015, -z - 0.11), 0.0032, 0.2, "z", 8)
@@ -507,11 +524,12 @@ def crew_gear():
         p.box("DarkPlastic", (s * x - (0.004 if s > 0 else -0.001), y0 + 0.004, -z + 0.003), (s * x + (0.004 if s < 0 else -0.001), y1 - 0.004, z - 0.003), 0.003, 2)
     p.box("DarkPlastic", (-x + 0.004, y0 - 0.004, -z + 0.003), (x - 0.004, y0 + 0.01, z - 0.003), 0.004, 2)
     for k in range(6):
-        yk = 0.004 + k * 0.007
+        yk = 0.012 + k * 0.0065
         p.box("DarkPlastic", (-0.02, yk, -z - 0.0012), (0.02, yk + 0.0035, -z + 0.001), 0.001)
-    p.box("Screen", (-0.019, -0.03, -z - 0.0008), (0.019, -0.012, -z + 0.001), 0)
+    # Its screen's surround, the screen itself laid in it (ItemAppearance)
+    p.box("DarkPlastic", (-0.0262, -0.0335, -z - 0.0016), (0.0262, 0.0045, -z + 0.001), 0.0015, 2)
     for k in range(3):
-        p.cyl("DarkPlastic", (-0.014 + k * 0.014, -0.05, -z - 0.002), 0.0045, 0.004, "z", 12, bevel=0.001)
+        p.cyl("DarkPlastic", (-0.014 + k * 0.014, -0.046, -z - 0.002), 0.0045, 0.004, "z", 12, bevel=0.001)
     with p.part("key", (0, 0, 0)):
         p.box("DarkPlastic", (-x - 0.006, 0.0, -0.009), (-x + 0.001, 0.036, 0.009), 0.003, 2)
     with p.part("knob", (0.016, y1 + 0.007, 0)):
@@ -522,16 +540,19 @@ def crew_gear():
     p.box("Steel", (-0.012, -0.03, z - 0.001), (0.012, 0.04, z + 0.004), 0.002)
     p.box("Plastic", (0.026, y1 - 0.004, -0.006), (0.03, y1 + 0.001, 0.006), 0.001, tint=RED)
 
-    # A bottle of air for the suit: its valve and hose stub on top, a band round its middle
-    q = Prop("item_air_canister", 71)
-    q.lathe("Steel", [(0.0, -0.12), (0.036, -0.12), (0.041, -0.112), (0.041, 0.085), (0.034, 0.107), (0.016, 0.116), (0.0, 0.116)], seg=28, tint=(0.82, 0.83, 0.8))
-    q.cyl("Plastic", (0, -0.02, 0), 0.0418, 0.05, seg=28, tint=GREEN)
-    q.cyl("DarkSteel", (0, 0.128, 0), 0.012, 0.026, seg=16, bevel=0.002)
-    with q.part("valve", (0, 0.146, 0)):
-        q.lathe("DarkPlastic", [(0.0, 0.14), (0.017, 0.14), (0.019, 0.143), (0.019, 0.15), (0.016, 0.153), (0.0, 0.153)], seg=24, ripple=lambda a_, y: 1 + 0.06 * math.cos(a_ * 6))
-        q.box("Plastic", (-0.0015, 0.1525, -0.015), (0.0015, 0.1545, -0.002), 0, tint=RED)
-    q.cyl("Steel", (0.018, 0.13, 0), 0.0055, 0.022, "x", 12, bevel=0.001)
-    q.cyl("DarkPlastic", (0, -0.124, 0), 0.042, 0.01, seg=28, bevel=0.002)
+    # A rock core in its open tube, a cap on each end
+    q = Prop("item_rock_core", 71)
+    q.lathe("Rubble", [(0.0, -0.125), (0.022, -0.125), (0.0235, -0.12), (0.0235, -0.045), (0.0215, -0.042), (0.0235, -0.038), (0.0235, 0.052), (0.021, 0.056), (0.0235, 0.06), (0.0235, 0.12), (0.022, 0.125), (0.0, 0.125)], seg=24, ripple=lambda a_, y: 1.0 + 0.025 * math.sin(a_ * 3 + y * 60))
+    for k in range(3):
+        with q.at(yaw=120 * k):
+            q.box("Steel", (0.0245, -0.13, -0.007), (0.028, 0.13, 0.007), 0.001)
+    for y in (-0.05, 0.05):
+        q.lathe("Steel", [(0.0275, y - 0.006), (0.0295, y - 0.006), (0.0295, y + 0.006), (0.0275, y + 0.006), (0.0275, y - 0.006)], seg=28)
+    for s in (-1, 1):
+        q.cyl("Plastic", (0, s * 0.135, 0), 0.032, 0.03, seg=28, bevel=0.004, tint=(0.25, 0.5, 0.95))
+        for k in range(10):
+            with q.at((0, s * 0.135, 0), yaw=36 * k):
+                q.box("Plastic", (0.031, -0.01, -0.002), (0.0335, 0.01, 0.002), 0, tint=(0.25, 0.5, 0.95))
     return [p, q]
 
 if __name__ == "__main__":
