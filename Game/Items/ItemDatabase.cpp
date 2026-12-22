@@ -82,9 +82,24 @@ std::vector<ItemMotionKey> ReadMotion(const nlohmann::json& keys)
         read.t = std::clamp(key[0].get<float>(), 0.0f, 1.0f);
         read.offset = {key[1].get<float>(), key[2].get<float>(), key[3].get<float>()};
         read.turn = {key[4].get<float>(), key[5].get<float>(), key[6].get<float>()};
+        read.shown = key.size() > 7 ? key[7].get<float>() : 1.0f;
         motion.push_back(read);
     }
     std::sort(motion.begin(), motion.end(), [](const ItemMotionKey& a, const ItemMotionKey& b) { return a.t < b.t; });
+    return motion;
+}
+
+// The left hand's: when, how far it has come, and the point on the item
+std::vector<ItemMotionKey> ReadLeft(const nlohmann::json& keys)
+{
+    std::vector<ItemMotionKey> motion;
+    for (const nlohmann::json& key : keys)
+    {
+        if (key.is_array() && key.size() == 5)
+        {
+            motion.push_back({key[0].get<float>(), {key[2].get<float>(), key[3].get<float>(), key[4].get<float>()}, glm::vec3(0.0f), key[1].get<float>()});
+        }
+    }
     return motion;
 }
 
@@ -94,6 +109,10 @@ nlohmann::json WriteMotion(const std::vector<ItemMotionKey>& motion)
     for (const ItemMotionKey& key : motion)
     {
         keys.push_back({key.t, key.offset.x, key.offset.y, key.offset.z, key.turn.x, key.turn.y, key.turn.z});
+        if (key.shown < 1.0f)
+        {
+            keys.back().push_back(key.shown);
+        }
     }
     return keys;
 }
@@ -159,10 +178,35 @@ ItemMotionKey SampleMotion(const std::vector<ItemMotionKey>& keys, float t)
             out.t = t;
             out.offset = a.offset + (b.offset - a.offset) * u;
             out.turn = a.turn + (b.turn - a.turn) * u;
+            out.shown = a.shown + (b.shown - a.shown) * u;
             return out;
         }
     }
     return keys.back();
+}
+
+ItemPose PoseOf(const ItemUse& use, bool second, float t)
+{
+    ItemPose pose;
+    const ItemMotionKey whole = SampleMotion(second ? use.secondMotion : use.motion, t);
+    pose.offset = whole.offset;
+    pose.turn = whole.turn;
+    pose.shown = whole.shown > 0.5f;
+    // A flare thrown is still without its cap; anything else's second half leaves its pieces alone
+    const float pieceAt = !second ? t : use.kind == ItemUseKind::Flare ? 1.0f : 0.0f;
+    for (const ItemUse::Piece& piece : use.pieces)
+    {
+        const ItemMotionKey key = SampleMotion(piece.motion, pieceAt);
+        pose.pieces.push_back({piece.name, key.offset, key.turn, key.shown > 0.5f});
+    }
+    if (!second && !use.left.empty())
+    {
+        const ItemMotionKey hand = SampleMotion(use.left, t);
+        pose.left = hand.shown;
+        pose.leftAt = hand.offset;
+        pose.leftGrip = use.leftGrip;
+    }
+    return pose;
 }
 
 bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
@@ -199,7 +243,7 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         definition.key = entry["key"].get<std::string>();
         for (const std::string& key :
              UnknownKeys(entry, {"key", "name", "max_stack", "mass", "shape", "size", "color", "roughness", "metallic",
-                                 "emissive", "hold_offset", "hold_rotation", "hold_hand", "hold_support", "use", "bench_count", "device", "loadout", "blurb", "two_handed", "water"}))
+                                 "emissive", "hold_offset", "hold_rotation", "hold_hand", "hold_support", "hold_at", "hold_grip", "use", "bench_count", "device", "loadout", "blurb", "two_handed", "water"}))
         {
             m_warnings.push_back(definition.key + ": " + key);
             PRED_LOG_WARN(Gameplay, "items.json: '{}' has a key nothing reads, '{}' -- a typo?", definition.key, key);
@@ -208,7 +252,7 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         {
             for (const std::string& key :
                  UnknownKeys(*use, {"kind", "seconds", "amount", "consumed", "start_sound", "done_sound", "motion",
-                                    "second_seconds", "second_motion", "second_sound"}))
+                                    "second_seconds", "second_motion", "second_sound", "pieces", "left", "left_grip", "sounds"}))
             {
                 m_warnings.push_back(definition.key + ".use: " + key);
                 PRED_LOG_WARN(Gameplay, "items.json: '{}' use has a key nothing reads, '{}' -- a typo?", definition.key, key);
@@ -246,6 +290,14 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         {
             definition.holdSupport = ReadVec3(entry["hold_support"], glm::vec3(0.0f));
         }
+        if (entry.contains("hold_at"))
+        {
+            definition.holdAt = ReadVec3(entry["hold_at"], glm::vec3(0.0f));
+        }
+        if (const std::string grip = entry.value("hold_grip", std::string()); !grip.empty())
+        {
+            definition.holdGrip = grip == "fist" ? HoldGrip::Fist : grip == "edge" ? HoldGrip::Edge : HoldGrip::Side;
+        }
         definition.benchCount = std::max(0, entry.value("bench_count", 1));
         definition.device = entry.value("device", std::string());
         definition.loadoutMax = std::max(0, entry.value("loadout", 0));
@@ -264,6 +316,18 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
             out.secondSound = use->value("second_sound", std::string());
             out.motion = ReadMotion(use->value("motion", nlohmann::json::array()));
             out.secondMotion = ReadMotion(use->value("second_motion", nlohmann::json::array()));
+            const nlohmann::json pieces = use->value("pieces", nlohmann::json::object());
+            for (const auto& [name, keys] : pieces.items())
+            {
+                out.pieces.push_back({name, ReadMotion(keys)});
+            }
+            out.left = ReadLeft(use->value("left", nlohmann::json::array()));
+            const std::string grip = use->value("left_grip", std::string());
+            out.leftGrip = grip == "fist" ? WorkGrip::Fist : grip == "point" ? WorkGrip::Point : WorkGrip::Pinch;
+            for (const nlohmann::json& cue : use->value("sounds", nlohmann::json::array()))
+            {
+                out.cues.push_back({cue.value("at", 0.0f), cue.value("sound", std::string())});
+            }
             if (out.kind == ItemUseKind::None && use->contains("kind"))
             {
                 PRED_LOG_WARN(Gameplay, "Item '{}' has a use of a kind nothing knows: '{}'", definition.key,
@@ -376,6 +440,28 @@ bool ItemDatabase::SaveHoldPlacements(const std::filesystem::path& file) const
     out << JsonText(json);
     PRED_LOG_INFO(Gameplay, "Wrote hold placements to {}", file.string());
     return true;
+}
+
+ItemHold ItemDefinition::Hold() const
+{
+    ItemHold hold{holdOffset, holdRotation, holdHand, size, holdAt, holdSupport, HoldGrip::Side};
+    if (twoHanded && !hold.support)
+    {
+        hold.support = holdAt;
+    }
+    if (holdGrip)
+    {
+        hold.grip = *holdGrip;
+    }
+    else if (!twoHanded && (!device.empty() || std::min({size.x, size.y, size.z}) < 0.03f))
+    {
+        hold.grip = HoldGrip::Edge;
+    }
+    else if (!twoHanded && shape == ItemShape::Cylinder)
+    {
+        hold.grip = HoldGrip::Fist;
+    }
+    return hold;
 }
 
 const ItemDefinition* ItemDatabase::Find(const std::string& key) const

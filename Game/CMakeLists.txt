@@ -109,6 +109,7 @@ set(PRED_GAME_SOURCES
     Interaction/InteractionSystem.cpp
 
     Items/ItemDatabase.h
+    Items/ItemHold.h
     Items/ItemDatabase.cpp
     Items/ItemAppearance.h
     Items/ItemAppearance.cpp

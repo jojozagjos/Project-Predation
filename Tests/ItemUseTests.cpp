@@ -4,8 +4,10 @@
 #include "Engine/Render/Mesh.h"
 #include "Engine/Scene/Scene.h"
 #include "Game/Interaction/InteractionSystem.h"
+#include "Game/Items/ItemAppearance.h"
 #include "Game/Items/ItemDatabase.h"
 #include "Game/Net/Protocol.h"
+#include "Game/Weapons/WeaponDatabase.h"
 #include "Game/World/LabMap.h"
 #include "Game/World/TestMap.h"
 #include "Game/World/WorldObjects.h"
@@ -15,6 +17,8 @@
 
 #include <glm/geometric.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -62,6 +66,90 @@ TEST_CASE("Every item that is not a weapon has a use, and the use says what it d
     REQUIRE_FALSE(flare.secondMotion.empty());
     CHECK(glm::distance(flare.motion.back().offset, flare.secondMotion.front().offset) < 0.001f);
     CHECK(flare.amount >= 30.0f);
+}
+
+TEST_CASE("Every item worked by hand has the pieces its use moves", "[items][use][models]")
+{
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(ItemsFile()));
+    WeaponDatabase weapons;
+    REQUIRE(weapons.LoadFromFile(ItemsFile().parent_path() / "weapons.json"));
+    int moving = 0;
+    for (const ItemDefinition& item : items.All())
+    {
+        if (item.key.empty() || weapons.ForItem(item.key) != kInvalidWeapon)
+        {
+            continue;
+        }
+        INFO(item.key);
+        REQUIRE(item.use.kind != ItemUseKind::None);
+        CHECK(item.use.motion.size() >= 3);
+        const std::vector<ItemPart> parts = ItemParts(item, nullptr, nullptr);
+        for (const ItemUse::Piece& piece : item.use.pieces)
+        {
+            INFO(piece.name);
+            CHECK(std::any_of(parts.begin(), parts.end(), [&](const ItemPart& part) { return part.moves == piece.name; }));
+            // At rest to begin with
+            REQUIRE(piece.motion.size() >= 2);
+            CHECK(glm::length(piece.motion.front().offset) + glm::length(piece.motion.front().turn) < 1e-4f);
+            // And at the end, unless it was used up: whole turns are rest too
+            const ItemMotionKey& last = piece.motion.back();
+            for (int k = 0; k < 3; ++k)
+            {
+                CHECK(std::abs(std::remainder(last.turn[k], 180.0f)) < 1e-3f);
+            }
+            CHECK(glm::length(last.offset) < 1e-4f);
+            ++moving;
+        }
+        // The left hand comes from nowhere and goes back there, and never off to somewhere past an arm's reach of it
+        if (!item.use.left.empty())
+        {
+            CHECK(item.use.left.front().shown == 0.0f);
+            CHECK(item.use.left.back().shown == 0.0f);
+            for (const ItemMotionKey& key : item.use.left)
+            {
+                CHECK(glm::length(key.offset) < 0.45f);
+            }
+        }
+    }
+    CHECK(moving >= 30);
+}
+
+TEST_CASE("A piece of an item turns about its own hinge", "[items][use][models]")
+{
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(ItemsFile()));
+    const std::vector<ItemPart> parts = ItemParts(*items.Find("medkit"), nullptr, nullptr);
+    const auto lid = std::find_if(parts.begin(), parts.end(), [](const ItemPart& part) { return part.moves == "lid"; });
+    REQUIRE(lid != parts.end());
+    // Along its back edge
+    CHECK(lid->pivot.z > 0.07f);
+    CHECK(std::abs(lid->pivot.y) < 0.01f);
+}
+
+TEST_CASE("A use as it is partway", "[items][use]")
+{
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(ItemsFile()));
+    const ItemUse& kit = items.Find("medkit")->use;
+    const auto lidAt = [&](float t)
+    {
+        const ItemPose pose = PoseOf(kit, false, t);
+        const auto lid = std::find_if(pose.pieces.begin(), pose.pieces.end(), [](const ItemPose::Piece& piece) { return piece.name == "lid"; });
+        REQUIRE(lid != pose.pieces.end());
+        return lid->turn.x;
+    };
+    CHECK(lidAt(0.0f) == Catch::Approx(0.0f));
+    CHECK(lidAt(0.5f) > 90.0f);
+    CHECK(PoseOf(kit, false, 0.5f).left > 0.9f);
+    CHECK(PoseOf(kit, false, 0.5f).shown);
+    // Used up, it is gone from the hand
+    CHECK_FALSE(PoseOf(kit, false, 1.0f).shown);
+    // A flare being thrown has lost its cap already
+    const ItemPose thrown = PoseOf(items.Find("flare")->use, true, 0.3f);
+    REQUIRE(thrown.pieces.size() == 1);
+    CHECK_FALSE(thrown.pieces.front().shown);
+    CHECK(thrown.left == 0.0f);
 }
 
 TEST_CASE("A use's motion is eased between its keys", "[items][use]")

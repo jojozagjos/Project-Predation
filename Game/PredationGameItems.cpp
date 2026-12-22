@@ -22,6 +22,17 @@ CVar<float> cv_torchMinutes{"game.torch_minutes", 8.0f, "How many minutes a full
 constexpr float kHealReach = 2.2f;
 constexpr float kDoorReach = 2.6f;
 constexpr size_t kMostFlares = 12;
+const glm::vec3 kFlareGlow{2.4f, 0.32f, 0.12f};
+
+// The radio on its way up to the helmet, its key held in once it is there
+ItemPose RadioRaised(float raised)
+{
+    ItemPose pose;
+    pose.offset = glm::vec3(-0.14f, 0.24f, -0.26f) * raised;
+    pose.turn = glm::vec3(10.0f, -25.0f, 0.0f) * raised;
+    pose.pieces.push_back({"key", glm::vec3(raised > 0.7f ? 0.003f : 0.0f, 0.0f, 0.0f), glm::vec3(0.0f), true});
+    return pose;
+}
 
 float Unit()
 {
@@ -113,7 +124,7 @@ void PredationGame::UpdateItemUse(float dt)
     // A device's glow is its screen's, which UpdateDevices sets
     if (held == nullptr || held->device.empty())
     {
-        m_body.SetHeldItemGlow(m_scene, m_flareBurn > 0.0f ? glm::vec3(2.4f, 0.32f, 0.12f) * (0.8f + 0.2f * Unit())
+        m_body.SetHeldItemGlow(m_scene, m_flareBurn > 0.0f ? kFlareGlow * (0.8f + 0.2f * Unit())
                                                           : (held != nullptr ? held->color * held->emissive : glm::vec3(0.0f)));
     }
 
@@ -126,12 +137,22 @@ void PredationGame::UpdateItemUse(float dt)
             StopItemUse();
             return;
         }
+        const float before = m_itemUse.time / std::max(m_itemUse.seconds, 0.05f);
         m_itemUse.time += dt;
         const float t = m_itemUse.time / std::max(m_itemUse.seconds, 0.05f);
-        const ItemMotionKey pose = SampleMotion(m_itemUse.second ? item->use.secondMotion : item->use.motion, t);
-        m_body.SetHeldItemMotion(pose.offset, pose.turn);
+        m_body.SetHeldItemPose(PoseOf(item->use, m_itemUse.second, t));
+        if (!m_itemUse.second)
+        {
+            for (const ItemUse::Cue& cue : item->use.cues)
+            {
+                if (cue.at > before && cue.at <= t)
+                {
+                    PlayNamed(cue.sound, m_body.HeldItemOrigin(), 0.6f);
+                }
+            }
+        }
         // A flare leaves the hand partway through the throw
-        if (m_itemUse.second && !m_itemUse.released && t >= 0.6f)
+        if (item->use.kind == ItemUseKind::Flare && m_itemUse.second && !m_itemUse.released && t >= 0.6f)
         {
             m_itemUse.released = true;
             const PlayerView& view = m_player.View();
@@ -167,8 +188,18 @@ void PredationGame::UpdateItemUse(float dt)
     const float raiseTo = TalkingOnRadio() && m_voiceSending ? 1.0f : 0.0f;
     m_radioRaise += std::clamp(raiseTo - m_radioRaise, -dt / 0.25f, dt / 0.25f);
     const float raised = glm::smoothstep(0.0f, 1.0f, m_radioRaise);
-    m_body.SetHeldItemMotion(m_flareBurn > 0.0f ? glm::vec3(-0.05f, 0.07f, 0.06f) : kRadioAtHelmet * raised,
-                             m_flareBurn > 0.0f ? glm::vec3(-20.0f, 0.0f, 0.0f) : kRadioAtHelmetTurn * raised);
+    if (held != nullptr && m_holdUse >= 0.0f)
+    {
+        m_body.SetHeldItemPose(PoseOf(held->use, false, m_holdUse));
+    }
+    else
+    {
+        // The next of what was just used up, brought up into view
+        m_itemRaise = std::max(m_itemRaise - dt / 0.35f, 0.0f);
+        ItemPose pose = m_flareBurn > 0.0f && held != nullptr ? PoseOf(held->use, false, 1.0f) : RadioRaised(raised);
+        pose.offset.y -= 0.35f * glm::smoothstep(0.0f, 1.0f, m_itemRaise);
+        m_body.SetHeldItemPose(std::move(pose));
+    }
     const bool pressed = m_app->GetInput().WasActionPressed("fire") && !m_paused && !m_inventoryOpen && !LockerOpen() &&
                          !ImGui::GetIO().WantCaptureMouse && !m_app->IsConsoleOpen() && !CinematicHoldsPlayers();
     if (pressed && alive && held != nullptr && held->use.kind != ItemUseKind::None && !m_weapon.HasWeapon() &&
@@ -239,8 +270,8 @@ void PredationGame::StartItemUse(const ItemDefinition& item)
         // Nothing locked in front of you
         if (use.door == 0xFF)
         {
-            m_app->GetConsole().Print("There is no locked door here to use it on.");
-            return;
+            use.second = true;
+            use.seconds = item.use.secondSeconds;
         }
         break;
     }
@@ -270,16 +301,17 @@ void PredationGame::FinishItemUse()
     const ItemDefinition* item = m_items.Get(m_itemUse.item);
     const ItemUseState use = m_itemUse;
     m_itemUse = ItemUseState{};
-    m_body.SetHeldItemMotion(glm::vec3(0.0f), glm::vec3(0.0f));
+    m_body.SetHeldItemPose({});
     if (item == nullptr)
     {
         return;
     }
+    m_itemRaise = item->use.consumed ? 1.0f : 0.0f;
     if (use.second)
     {
         // Thrown: it left the hand already, and the flare in the bag with it
         const Inventory::Slot& slot = m_inventory.Selected();
-        if (!slot.IsEmpty() && slot.item == item->id)
+        if (item->use.kind == ItemUseKind::Flare && !slot.IsEmpty() && slot.item == item->id)
         {
             m_inventory.RemoveFromSlot(m_inventory.SelectedSlot(), 1);
         }
@@ -302,12 +334,6 @@ void PredationGame::FinishItemUse()
         m_flareBurn = std::max(item->use.amount, 1.0f);
         m_flareSlot = m_inventory.SelectedSlot();
         usedUp = false;
-        break;
-    case ItemUseKind::Unlock:
-        if (use.door == 0xFF)
-        {
-            m_app->GetConsole().Print("Nothing here to open with it.");
-        }
         break;
     default:
         break;
@@ -346,7 +372,7 @@ void PredationGame::StopItemUse()
         TellItemUse(ItemUseMessage::Stop, *item);
     }
     m_itemUse = ItemUseState{};
-    m_body.SetHeldItemMotion(glm::vec3(0.0f), glm::vec3(0.0f));
+    m_body.SetHeldItemPose({});
 }
 
 void PredationGame::TellItemUse(uint8_t phase, const ItemDefinition& item, float amount)
@@ -357,6 +383,7 @@ void PredationGame::TellItemUse(uint8_t phase, const ItemDefinition& item, float
         ItemUseMessage message;
         message.phase = phase;
         message.item = static_cast<uint16_t>(item.id);
+        message.door = m_itemUse.door;
         m_client.SendItemUse(message);
     }
     else if (m_sessionMode == SessionMode::Host)
@@ -366,7 +393,7 @@ void PredationGame::TellItemUse(uint8_t phase, const ItemDefinition& item, float
         event.player = LocalPlayerId();
         event.item = static_cast<uint16_t>(item.id);
         event.index = phase;
-        event.other = m_flareBurn > 0.0f ? 1 : 0;
+        event.other = m_itemUse.second ? 1 : 0;
         event.amount = amount;
         m_host.Broadcast(event);
     }
@@ -410,15 +437,16 @@ void PredationGame::HandleItemUse(uint8_t player, const ItemUseMessage& use)
             // Their hand, as this machine draws them
             if (use.phase == ItemUseMessage::Start)
             {
-                const bool throwing = m_flareHeldBy.count(player) != 0 && item->use.kind == ItemUseKind::Flare;
-                m_remoteUses[player] = {item->id, throwing, 0.0f, throwing ? item->use.secondSeconds : item->use.seconds};
-                PlayerSound(player, throwing ? item->use.secondSound : item->use.startSound, 0.7f);
+                // A flare already burning is thrown, a card with no door before it only looked at
+                const bool second = item->use.kind == ItemUseKind::Flare ? m_flareHeldBy.count(player) != 0 : item->use.kind == ItemUseKind::Unlock && use.door == 0xFF;
+                m_remoteUses[player] = {item->id, second, 0.0f, second ? item->use.secondSeconds : item->use.seconds};
+                PlayerSound(player, second ? item->use.secondSound : item->use.startSound, 0.7f);
+                event.other = second ? 1 : 0;
             }
             else
             {
                 m_remoteUses.erase(player);
             }
-            event.other = m_flareHeldBy.count(player) != 0 ? 1 : 0;
         }
         break;
 
@@ -571,11 +599,11 @@ void PredationGame::OnItemUsedEvent(const WorldEventMessage& event)
     {
     case ItemUseMessage::Start:
     {
-        const bool throwing = event.other == 1 && item->use.kind == ItemUseKind::Flare;
-        m_remoteUses[event.player] = {item->id, throwing, 0.0f, throwing ? item->use.secondSeconds : item->use.seconds};
+        const bool second = event.other == 1 && !item->use.secondMotion.empty();
+        m_remoteUses[event.player] = {item->id, second, 0.0f, second ? item->use.secondSeconds : item->use.seconds};
         if (!event.quiet)
         {
-            PlayerSound(event.player, throwing ? item->use.secondSound : item->use.startSound, 0.7f);
+            PlayerSound(event.player, second ? item->use.secondSound : item->use.startSound, 0.7f);
         }
         break;
     }
@@ -618,7 +646,7 @@ void PredationGame::UpdateRemoteItemUse(RemoteAvatar& avatar, uint8_t id, float 
     // Not a device's
     if (const ItemDefinition* item = m_items.Get(static_cast<ItemId>(avatar.heldItem)); item == nullptr || item->device.empty())
     {
-        avatar.body.SetHeldItemGlow(m_scene, held != m_flareHeldBy.end() ? glm::vec3(2.4f, 0.32f, 0.12f) : glm::vec3(0.0f));
+        avatar.body.SetHeldItemGlow(m_scene, held != m_flareHeldBy.end() ? kFlareGlow : item != nullptr ? item->color * item->emissive : glm::vec3(0.0f));
     }
 
     const auto found = m_remoteUses.find(id);
@@ -632,22 +660,29 @@ void PredationGame::UpdateRemoteItemUse(RemoteAvatar& avatar, uint8_t id, float 
             talking = talking || (speaker->id == id && speaker->radioFor > 0.0f);
         }
         const bool radio = talking && static_cast<ItemId>(avatar.heldItem) == m_items.IdOf("radio");
-        avatar.body.SetHeldItemMotion(lit ? glm::vec3(-0.05f, 0.07f, 0.06f) : radio ? kRadioAtHelmet : glm::vec3(0.0f),
-                                      lit ? glm::vec3(-20.0f, 0.0f, 0.0f) : radio ? kRadioAtHelmetTurn : glm::vec3(0.0f));
+        const ItemDefinition* carried = m_items.Get(static_cast<ItemId>(avatar.heldItem));
+        avatar.body.SetHeldItemPose(lit && carried != nullptr ? PoseOf(carried->use, false, 1.0f) : RadioRaised(radio ? 1.0f : 0.0f));
         return;
     }
     RemoteUse& use = found->second;
+    const float before = use.time / std::max(use.seconds, 0.05f);
     use.time += dt;
     const ItemDefinition* item = m_items.Get(use.item);
     const float t = use.time / std::max(use.seconds, 0.05f);
     if (item == nullptr || t > 1.3f)
     {
         m_remoteUses.erase(found);
-        avatar.body.SetHeldItemMotion(glm::vec3(0.0f), glm::vec3(0.0f));
+        avatar.body.SetHeldItemPose({});
         return;
     }
-    const ItemMotionKey pose = SampleMotion(use.second ? item->use.secondMotion : item->use.motion, t);
-    avatar.body.SetHeldItemMotion(pose.offset, pose.turn);
+    avatar.body.SetHeldItemPose(PoseOf(item->use, use.second, t));
+    for (const ItemUse::Cue& cue : item->use.cues)
+    {
+        if (!use.second && cue.at > before && cue.at <= t)
+        {
+            PlayerSound(id, cue.sound, 0.6f);
+        }
+    }
 }
 
 // Flares
@@ -667,21 +702,33 @@ void PredationGame::ThrowFlare(uint8_t player, const glm::vec3& from, const glm:
         {
             oldest = m_burningFlares.begin();
         }
-        m_scene.Destroy(oldest->entity);
+        for (const Entity part : oldest->parts)
+        {
+            m_scene.Destroy(part);
+        }
         m_app->GetPhysics().DestroyBody(oldest->body);
         m_app->GetAudio().Stop(oldest->hiss);
         m_burningFlares.erase(oldest);
     }
-    if (!m_flareMesh.IsValid())
+    // Its cap was pulled off to strike it
+    std::vector<ItemPart> parts = ItemParts(*item, nullptr, nullptr);
+    std::erase_if(parts, [](const ItemPart& part) { return part.moves == "cap"; });
+    for (size_t i = m_flareMeshes.size(); i < parts.size(); ++i)
     {
-        m_flareMesh = m_app->GetMeshes().Upload(ItemMesh(*item), "flare_burning");
+        m_flareMeshes.push_back(m_app->GetMeshes().Upload(parts[i].mesh, "flare_" + std::to_string(i)));
     }
     BurningFlare flare;
     Transform where;
     where.position = from;
-    Material material = ItemMaterial(*item);
-    material.emissive = glm::vec3(2.4f, 0.32f, 0.12f);
-    flare.entity = m_scene.CreateMeshEntity("flare", where, m_flareMesh, material);
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+        if (parts[i].glows)
+        {
+            parts[i].material.emissive = kFlareGlow;
+        }
+        flare.parts.push_back(m_scene.CreateMeshEntity("flare", where, m_flareMeshes[i], parts[i].material));
+        flare.tip = parts[i].glows ? flare.parts.back() : flare.tip;
+    }
     PhysicsWorld& physics = m_app->GetPhysics();
     flare.body = physics.CreateBox(item->size * 0.5f, where, BodyMotion::Dynamic, 500.0f, PhysicsLayer::Debris);
     physics.SetLinearVelocity(flare.body, velocity);
@@ -722,10 +769,13 @@ void PredationGame::UpdateFlares(float dt)
     {
         BurningFlare& flare = m_burningFlares[i];
         const Transform body = physics.GetTransform(flare.body);
-        if (Transform* transform = m_scene.GetTransform(flare.entity))
+        for (const Entity part : flare.parts)
         {
-            transform->position = body.position;
-            transform->rotation = body.rotation;
+            if (Transform* transform = m_scene.GetTransform(part))
+            {
+                transform->position = body.position;
+                transform->rotation = body.rotation;
+            }
         }
         if (flare.burn > 0.0f)
         {
@@ -740,13 +790,14 @@ void PredationGame::UpdateFlares(float dt)
             // Spitting sparks as it burns
             if (static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX) < dt * 30.0f)
             {
-                Burst(body.position + glm::vec3(0.0f, 0.03f, 0.0f), {0.0f, 1.0f, 0.0f}, 2, Particles::FlareSparks());
+                const glm::vec3 out = body.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+                Burst(body.position + out * 0.095f, out, 2, Particles::FlareSparks());
             }
             if (flare.burn <= 0.0f)
             {
                 audio.Stop(flare.hiss);
                 flare.hiss = kInvalidVoice;
-                if (MeshRenderer* renderer = m_scene.GetMeshRenderer(flare.entity))
+                if (MeshRenderer* renderer = m_scene.GetMeshRenderer(flare.tip))
                 {
                     renderer->material.emissive = glm::vec3(0.0f);
                 }
@@ -759,7 +810,10 @@ void PredationGame::UpdateFlares(float dt)
         // Burnt out and cold for a while, it goes
         if (flare.spent > 25.0f)
         {
-            m_scene.Destroy(flare.entity);
+            for (const Entity part : flare.parts)
+            {
+                m_scene.Destroy(part);
+            }
             physics.DestroyBody(flare.body);
             m_burningFlares.erase(m_burningFlares.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
@@ -772,7 +826,10 @@ void PredationGame::ClearFlares()
 {
     for (BurningFlare& flare : m_burningFlares)
     {
-        m_scene.Destroy(flare.entity);
+        for (const Entity part : flare.parts)
+        {
+            m_scene.Destroy(part);
+        }
         m_app->GetPhysics().DestroyBody(flare.body);
         m_app->GetAudio().Stop(flare.hiss);
     }

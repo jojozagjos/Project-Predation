@@ -603,6 +603,11 @@ void PredationGame::RegisterCommands()
             StartItemUse(*held);
         });
     console.RegisterCommand(
+        "hold_use", "Hold the use of what is in the hand still at a moment of it, 0 to 1, for looking at: hold_use [at|off]",
+        [this](const std::vector<std::string>& args)
+        { m_holdUse = args.size() >= 2 && args[1] != "off" ? std::clamp(std::strtof(args[1].c_str(), nullptr), 0.0f, 1.0f) : -1.0f; },
+        "hold_use [at|off]");
+    console.RegisterCommand(
         "item_state", "What the hands and the torch are doing: item_state",
         [this](const std::vector<std::string>&)
         {

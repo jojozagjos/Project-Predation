@@ -38,6 +38,7 @@ class Prop:
         self.name = name
         self.made = {}
         self.stack = [Matrix.Identity(4)]
+        self.moving = None
         self.rng = random.Random(seed * 7919 + len(name) * 131)
 
     def at(self, where=(0, 0, 0), pitch=0.0, yaw=0.0, roll=0.0):
@@ -51,6 +52,19 @@ class Prop:
                 prop.stack.pop()
 
         return Frame()
+
+    def part(self, name, pivot=(0, 0, 0)):
+        """What is added inside moves by itself in the game, about `pivot`."""
+        prop = self
+
+        class Moving:
+            def __enter__(self):
+                prop.moving = (name, tuple(pivot))
+
+            def __exit__(self, *_):
+                prop.moving = None
+
+        return Moving()
 
     def add(self, kind, bm, tint=WHITE, sharp=38.0):
         """A bmesh in the game's frame, made of `kind`."""
@@ -68,7 +82,7 @@ class Prop:
             obj.data.flip_normals()
         obj.data.shade_smooth()
         obj.data.set_sharp_from_angle(angle=math.radians(sharp))
-        self.made.setdefault((kind, tuple(round(c, 4) for c in tint)), []).append(obj)
+        self.made.setdefault((kind, tuple(round(c, 4) for c in tint), self.moving), []).append(obj)
 
     # Shapes
     def box(self, kind, lo, hi, bevel=0.004, seg=1, tint=WHITE, pitch=0.0, yaw=0.0, roll=0.0):
@@ -285,7 +299,7 @@ class Prop:
         """Joined: one object for each thing it is made of."""
         joined = []
         counts = {}
-        for (kind, tint), objs in self.made.items():
+        for (kind, tint, moving), objs in self.made.items():
             for o in bpy.context.scene.objects:
                 o.select_set(False)
             for o in objs:
@@ -300,7 +314,11 @@ class Prop:
             bpy.ops.object.modifier_apply(modifier=mod.name)
             n = counts.get(kind, 0)
             counts[kind] = n + 1
-            obj.name = f"{self.name}-{kind}" + (f"-{n}" if n else "")
+            obj.name = f"{self.name}-{kind}" + (f"-{n}" if n or moving else "") + (f"@{moving[0]}" if moving else "")
+            if moving:
+                pivot = G2B @ Vector(moving[1])
+                obj.data.transform(Matrix.Translation(-pivot))
+                obj.location = pivot
             obj.data.materials.clear()
             obj.data.materials.append(material(kind, tint))
             joined.append(obj)
@@ -361,7 +379,7 @@ def export(models, title):
     for i, (_, objs) in enumerate(made):
         low = min((v.co.z for o in objs for v in o.data.vertices), default=0.0) if only else 0.0
         for o in objs:
-            o.location = (-(i % columns) * spacing, -(i // columns) * spacing * 1.15, -low)  # Their fronts are towards Blender's +y
+            o.location += Vector((-(i % columns) * spacing, -(i // columns) * spacing * 1.15, -low))  # Their fronts are towards Blender's +y
     if not only:
         bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True)
     if picture:

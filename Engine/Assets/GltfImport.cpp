@@ -675,6 +675,7 @@ bool LoadGlbModel(const std::filesystem::path& file, const GltfImportOptions& op
             {
                 continue;
             }
+            part.origin = glm::vec3((correction * world)[3]);
             part.name = PartName(document, node, i, material);
             if (options.asAuthored && primitives->size() == 1 && !node.value("name", std::string()).empty())
             {
@@ -809,6 +810,7 @@ bool LoadGlbModel(const std::filesystem::path& file, const GltfImportOptions& op
         {
             vertex.position = (vertex.position - centre) * scale;
         }
+        part.origin = (part.origin - centre) * scale;
     }
 
     // A first guess at where the hands and the muzzle go

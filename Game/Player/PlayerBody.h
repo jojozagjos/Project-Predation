@@ -3,6 +3,7 @@
 #include "Engine/Animation/Skeleton.h"
 #include "Engine/Scene/Scene.h"
 #include "Game/Items/ItemAppearance.h"
+#include "Game/Items/ItemHold.h"
 #include "Game/Player/PlayerTypes.h"
 #include "Game/Player/Ragdoll.h"
 #include "Game/Player/SuitAsset.h"
@@ -346,21 +347,10 @@ public:
     // Something that is not a weapon, carried in one hand
     void SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::string& name, const std::vector<ItemPart>& parts);
     void ClearHeldItem(Scene& scene);
-    // Where in the hand a carried item sits
-    void SetHeldItemPlacement(const glm::vec3& offset, const glm::vec3& rotationDegrees, const glm::vec3& hand = glm::vec3(0.0f),
-                              const std::optional<glm::vec3>& support = std::nullopt)
-    {
-        m_heldItemOffset = offset;
-        m_heldItemRotation = rotationDegrees;
-        m_heldItemHand = hand;
-        m_heldItemSupport = support;
-    }
+    // Where a carried item is, and how it is held
+    void SetHeldItemHold(const ItemHold& hold) { m_itemHold = hold; }
     // Where a use has the item right now, on top of where it is carried
-    void SetHeldItemMotion(const glm::vec3& offset, const glm::vec3& turnDegrees)
-    {
-        m_heldItemMotionOffset = offset;
-        m_heldItemMotionTurn = turnDegrees;
-    }
+    void SetHeldItemPose(ItemPose pose) { m_itemPose = std::move(pose); }
     // How brightly the carried item glows
     void SetHeldItemGlow(Scene& scene, const glm::vec3& emissive);
     // What the carried item is drawn with, for a device to paint its screen on
@@ -717,13 +707,17 @@ private:
     bool m_placeLimbs = true;
     Ragdoll m_ragdoll;
     std::vector<Entity> m_heldItemParts;
+    // What each moves as, about where, and whether it is what lights up
+    struct HeldPiece
+    {
+        std::string moves;
+        glm::vec3 pivot{0.0f};
+        bool glows = false;
+    };
+    std::vector<HeldPiece> m_heldItemPieces;
     // How the thing in the hand sits there, from its own definition
-    glm::vec3 m_heldItemOffset{0.0f};
-    std::optional<glm::vec3> m_heldItemSupport;
-    glm::vec3 m_heldItemRotation{0.0f};
-    glm::vec3 m_heldItemHand{0.0f};
-    glm::vec3 m_heldItemMotionOffset{0.0f};
-    glm::vec3 m_heldItemMotionTurn{0.0f};
+    ItemHold m_itemHold;
+    ItemPose m_itemPose;
     bool m_hasHeldItem = false;
     Transform m_heldItemTransform;
     float m_gaitWeight = 0.0f;

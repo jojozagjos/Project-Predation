@@ -1452,7 +1452,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             {
                 avatar->body.SetHeldItem(m_scene, m_app->GetMeshes(), item->key,
                                          ItemParts(*item, nullptr, nullptr));
-                avatar->body.SetHeldItemPlacement(item->holdOffset, item->holdRotation, item->holdHand, item->Support());
+                avatar->body.SetHeldItemHold(item->Hold());
             }
             else
             {

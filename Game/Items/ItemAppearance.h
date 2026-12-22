@@ -21,6 +21,11 @@ struct ItemPart
     MeshData mesh;
     Material material;
     glm::mat4 transform{1.0f};
+    // What it moves as while the item is used, about where
+    std::string moves;
+    glm::vec3 pivot{0.0f};
+    // It is what lights up on the item
+    bool glows = false;
 };
 std::vector<ItemPart> ItemParts(const ItemDefinition& definition, const WeaponDatabase* weapons,
                                 TextureLibrary* textures);

@@ -15,6 +15,9 @@ struct Part
 {
     FacilityMap::Piece::Kind kind = FacilityMap::Piece::Kind::Steel;
     MeshData mesh;
+    // What it moves as, about where; empty for what never moves
+    std::string moves;
+    glm::vec3 pivot{0.0f};
 };
 
 // The parts of the model called `name`

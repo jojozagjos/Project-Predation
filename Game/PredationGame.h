@@ -1809,8 +1809,6 @@ private:
     bool TalkingOnRadio() const;
     // How far up to the helmet the radio has been brought, and where that is from where it is carried
     float m_radioRaise = 0.0f;
-    static constexpr glm::vec3 kRadioAtHelmet{-0.14f, 0.24f, -0.26f};
-    static constexpr glm::vec3 kRadioAtHelmetTurn{10.0f, -25.0f, 0.0f};
     // A voice is heard by the creatures only raised
     static float VoiceReach(float peak);
     // One clip from the given surface, and that surface's loudness folded into `gain`
@@ -1946,7 +1944,9 @@ private:
     // Flares burning where they were thrown, on every machine
     struct BurningFlare
     {
-        Entity entity;
+        // Its case, and the tip that burns
+        std::vector<Entity> parts;
+        Entity tip;
         BodyHandle body;
         float burn = 0.0f;
         float spent = 0.0f;
@@ -1956,7 +1956,7 @@ private:
     std::vector<BurningFlare> m_burningFlares;
     // Things loose in water borne up as much as they are in it, and slowed by it
     void UpdateFloating(float dt);
-    MeshHandle m_flareMesh;
+    std::vector<MeshHandle> m_flareMeshes;
     void ThrowFlare(uint8_t player, const glm::vec3& from, const glm::vec3& velocity, float burn, bool announce);
     void UpdateFlares(float dt);
     void ClearFlares();
@@ -2320,6 +2320,9 @@ private:
     std::array<glm::vec3, kMaxPlayers> m_seatPinnedAt{};              // what was in the hand going up to one
     float m_deviceBlend = 0.0f;
     float m_deviceOpenFor = 0.0f;
+    // A use held still at this moment of it, for looking at; under nought for not
+    float m_holdUse = -1.0f;
+    float m_itemRaise = 0.0f;
     std::map<uint16_t, float> m_hurtCryAt; // when each creature may cry out again, hurt
     bool m_worldHeld = false;
     // How many more samples the ship's hold takes

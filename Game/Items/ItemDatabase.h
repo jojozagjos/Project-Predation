@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Game/Items/ItemHold.h"
+
 #include <glm/vec3.hpp>
 
 #include <cstdint>
@@ -40,6 +42,8 @@ struct ItemMotionKey
     float t = 0.0f;
     glm::vec3 offset{0.0f};
     glm::vec3 turn{0.0f};
+    // Under a half it is out of sight; for the left hand, how far it has come
+    float shown = 1.0f;
 };
 // Where a motion has got to at `t`, eased from one key to the next
 ItemMotionKey SampleMotion(const std::vector<ItemMotionKey>& keys, float t);
@@ -57,7 +61,26 @@ struct ItemUse
     float secondSeconds = 0.5f;
     std::vector<ItemMotionKey> secondMotion;
     std::string secondSound;
+    // Its moving pieces, each by its name in the model
+    struct Piece
+    {
+        std::string name;
+        std::vector<ItemMotionKey> motion;
+    };
+    std::vector<Piece> pieces;
+    // The left hand: the point on the item it is at, and how far it has come to it
+    std::vector<ItemMotionKey> left;
+    WorkGrip leftGrip = WorkGrip::Pinch;
+    // What is heard partway, by when
+    struct Cue
+    {
+        float at = 0.0f;
+        std::string sound;
+    };
+    std::vector<Cue> cues;
 };
+// The item as it is at `t` of its use, or of the second half of it
+ItemPose PoseOf(const ItemUse& use, bool second, float t);
 
 // What an item is, independent of any particular copy of it in the world or in a bag
 struct ItemDefinition
@@ -84,10 +107,10 @@ struct ItemDefinition
     glm::vec3 holdHand{0.0f};
     // Where the other palm closes on it, in the item's frame, for what takes both hands
     std::optional<glm::vec3> holdSupport;
-    std::optional<glm::vec3> Support() const
-    {
-        return holdSupport || !twoHanded ? holdSupport : std::optional(glm::vec3(holdOffset.x, -holdOffset.y, holdOffset.z));
-    }
+    // Where the right hand takes hold along it, and how; worked out from its shape when the data does not say
+    glm::vec3 holdAt{0.0f};
+    std::optional<HoldGrip> holdGrip;
+    ItemHold Hold() const;
     ItemUse use;
     // How many are laid out on each equipment bench
     int benchCount = 1;

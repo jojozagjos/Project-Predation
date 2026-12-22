@@ -82,13 +82,19 @@ const Models& All()
                 Part out;
                 out.kind = found->second;
                 out.mesh.Append(part.mesh, part.LocalMatrix());
+                // "medkit-Steel-1@lid": part of its lid, hinged at its own origin
+                if (const size_t at = part.name.find('@'); at != std::string::npos)
+                {
+                    out.moves = part.name.substr(at + 1);
+                    out.pivot = glm::vec3(part.LocalMatrix() * glm::vec4(part.origin, 1.0f));
+                }
                 const uint32_t tint = Tint(part.color);
                 for (MeshVertex& vertex : out.mesh.vertices)
                 {
                     vertex.color = tint;
                 }
                 std::vector<Part>& parts = made[part.name.substr(0, dash)];
-                const auto same = std::find_if(parts.begin(), parts.end(), [&](const Part& each) { return each.kind == out.kind; });
+                const auto same = std::find_if(parts.begin(), parts.end(), [&](const Part& each) { return each.kind == out.kind && each.moves == out.moves; });
                 if (same != parts.end())
                 {
                     same->mesh.Append(out.mesh, glm::mat4(1.0f));

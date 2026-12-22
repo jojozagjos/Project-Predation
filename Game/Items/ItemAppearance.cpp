@@ -96,7 +96,7 @@ std::vector<ItemPart> ItemParts(const ItemDefinition& definition, const WeaponDa
             parts.reserve(visual.parts.size());
             for (WeaponVisual::Part& part : visual.parts)
             {
-                parts.push_back({std::move(part.mesh), part.material, part.rest});
+                parts.push_back({std::move(part.mesh), part.material, part.rest, {}, {}, false});
             }
             if (!parts.empty())
             {
@@ -108,17 +108,17 @@ std::vector<ItemPart> ItemParts(const ItemDefinition& definition, const WeaponDa
     {
         if (!definition.device.empty())
         {
-            parts.push_back({ScreenMesh(definition), ItemMaterial(definition), glm::mat4(1.0f)});
+            parts.push_back({ScreenMesh(definition), ItemMaterial(definition), glm::mat4(1.0f), {}, {}, true});
         }
         for (const PropKit::Part& part : PropKit::Find(ModelOf(definition)))
         {
             Material material = part.kind == FacilityMap::Piece::Kind::Own ? ItemMaterial(definition) : FacilityMap::PartMaterial(part.kind);
             material.surfaceOnThing = true;
-            parts.push_back({part.mesh, material, glm::mat4(1.0f)});
+            parts.push_back({part.mesh, material, glm::mat4(1.0f), part.moves, part.pivot, part.kind == FacilityMap::Piece::Kind::Own});
         }
         return parts;
     }
-    parts.push_back({ItemMesh(definition, nullptr), ItemMaterial(definition), glm::mat4(1.0f)});
+    parts.push_back({ItemMesh(definition, nullptr), ItemMaterial(definition), glm::mat4(1.0f), {}, {}, true});
     return parts;
 }
 

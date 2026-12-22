@@ -46,6 +46,8 @@ struct ModelPart
     // Only for PartShape::Mesh
     MeshData mesh;
     std::string sourceFile;
+    // Where its own origin stood in the file, on the model
+    glm::vec3 origin{0.0f};
 
     // The base colour image, named relative to the assets root
     std::string texture;

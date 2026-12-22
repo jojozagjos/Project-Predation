@@ -184,7 +184,31 @@ CVar<float> cv_awayClose{"hand.away_close", 0.62f, "How far the firing hand clos
 CVar<float> cv_pinchClose{"hand.pinch_close", 0.5f, "How far the support hand closes on a round or a magazine"};
 CVar<float> cv_pinchThumb{"hand.pinch_thumb", 0.6f, "And its thumb"};
 CVar<float> cv_awayThumb{"hand.away_thumb", 0.6f, "And its thumb"};
+// Things that are not weapons
+CVar<float> cv_edgeIn{"hand.edge_in", 0.03f, "Holding a flat thing by its edge: how far in from the edge the palm is"};
+CVar<float> cv_edgeGap{"hand.edge_gap", 0.006f, "Holding a flat thing by its edge: how far behind it the palm is"};
+CVar<float> cv_edgeUp{"hand.edge_up", 0.75f, "Holding a flat thing by its edge: fingers up it"};
+CVar<float> cv_edgeAcross{"hand.edge_across", 0.65f, "Holding a flat thing by its edge: fingers across its back"};
+CVar<float> cv_edgeClose{"hand.edge_close", 0.05f, "Holding a flat thing by its edge: how far the fingers close"};
+CVar<float> cv_edgeThumb{"hand.edge_thumb", 0.5f, "Holding a flat thing by its edge: how far the thumb closes over the front"};
+// The left hand working a held thing
+CVar<float> cv_fistRound{"hand.fist_round", 0.02f, "The left hand closed on a held thing: its palm this far from the point"};
+CVar<float> cv_pinchReach{"hand.pinch_reach", 0.075f, "The left hand's finger and thumb on a held thing: the point this far past its palm"};
+CVar<float> cv_pinchUnder{"hand.pinch_under", 0.03f, "And this far under it"};
+CVar<float> cv_pointReach{"hand.point_reach", 0.14f, "The left hand's one finger on a held thing: the point this far past its palm"};
+CVar<float> cv_pointUnder{"hand.point_under", 0.056f, "And this far under it"};
+CVar<float> cv_workClose{"hand.work_close", 0.42f, "And how far its fingers close"};
+CVar<float> cv_sideIn{"hand.side_in", 0.15f, "Holding a box by its side: fingers in round the front"};
+CVar<float> cv_sideUp{"hand.side_up", 0.1f, "Holding a box by its side: fingers up"};
+CVar<float> cv_sideUnder{"hand.side_under", 0.35f, "Holding a box by its side: palm turned up under it"};
+CVar<float> cv_sideClose{"hand.side_close", 0.3f, "Holding a box by its side: how far the fingers close"};
 CVar<float> cv_cupThumb{"hand.cup_thumb", 0.2f, "How far the support hand's thumb closes on a pistol"};
+
+// How far a flat thing is small enough to close the fingers round its other edge
+float NarrowEdge(const glm::vec3& size)
+{
+    return 1.0f - glm::smoothstep(0.1f, 0.12f, size.x);
+}
 
 // A foot's frame at the ankle
 glm::mat4 FootFrame(const glm::vec3& at, const glm::vec3& toes, const glm::vec3& up)
@@ -2266,6 +2290,7 @@ void PlayerBody::SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::strin
             renderer->blocksSky = false;
         }
         m_heldItemParts.push_back(entity);
+        m_heldItemPieces.push_back({parts[i].moves, parts[i].pivot, parts[i].glows});
     }
     m_hasHeldItem = true;
 }
@@ -2277,9 +2302,9 @@ MeshRenderer* PlayerBody::HeldItemRenderer(Scene& scene)
 
 void PlayerBody::SetHeldItemGlow(Scene& scene, const glm::vec3& emissive)
 {
-    for (const Entity part : m_heldItemParts)
+    for (size_t i = 0; i < m_heldItemParts.size(); ++i)
     {
-        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        if (MeshRenderer* renderer = m_heldItemPieces[i].glows ? scene.GetMeshRenderer(m_heldItemParts[i]) : nullptr)
         {
             renderer->material.emissive = emissive;
         }
@@ -2293,31 +2318,14 @@ void PlayerBody::ClearHeldItem(Scene& scene)
         scene.Destroy(part);
     }
     m_heldItemParts.clear();
+    m_heldItemPieces.clear();
     m_hasHeldItem = false;
 }
 
 // Both hands on what is carried
 bool PlayerBody::HoldingWithBoth() const
 {
-    return m_hasHeldItem && m_heldItemSupport.has_value() && m_flatness < 0.5f;
-}
-
-// A hand's roll taken from the view
-static glm::vec3 HandRoll(const glm::vec3& along, const glm::vec3& forward, const glm::vec3& up, const glm::vec3& right)
-{
-    if (glm::dot(along, along) <= 1e-8f)
-    {
-        return right;
-    }
-    const glm::vec3 unit = glm::normalize(along);
-    const float cosine = glm::dot(forward, unit);
-    glm::quat swing = glm::angleAxis(glm::pi<float>(), up);
-    if (cosine >= -0.99999f)
-    {
-        const glm::vec3 axis = glm::cross(forward, unit);
-        swing = glm::normalize(glm::quat(1.0f + cosine, axis.x, axis.y, axis.z));
-    }
-    return glm::cross(unit, swing * up);
+    return m_hasHeldItem && m_itemHold.support.has_value() && m_flatness < 0.5f;
 }
 
 void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view,
@@ -2332,8 +2340,8 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
     glm::vec3 target = view.eyePosition + forward * glm::mix(0.52f, 0.26f, crowded) +
                        yawRight * 0.24f + up * -0.25f;
     // Wherever the item has the hand held, and wherever a use has taken it
-    target += yawRight * m_heldItemHand.x + up * m_heldItemHand.y + forward * m_heldItemHand.z;
-    target += yawRight * m_heldItemMotionOffset.x + up * m_heldItemMotionOffset.y + forward * m_heldItemMotionOffset.z;
+    target += yawRight * m_itemHold.hand.x + up * m_itemHold.hand.y + forward * m_itemHold.hand.z;
+    target += yawRight * m_itemPose.offset.x + up * m_itemPose.offset.y + forward * m_itemPose.offset.z;
 
     // Out of the wall in front and off the floor below
     if (m_mantleFade <= 0.001f)
@@ -2344,67 +2352,152 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
     const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[kRight]);
 
     const glm::quat rotation = glm::quat_cast(glm::mat3(glm::vec3(yawRight), up, -forward));
-    const glm::quat itemTurn = glm::quat(glm::radians(m_heldItemRotation));
-    m_heldItemTransform.rotation = rotation * glm::quat(glm::radians(m_heldItemMotionTurn)) * itemTurn;
+    const glm::quat itemTurn = glm::quat(glm::radians(m_itemHold.rotation));
+    m_heldItemTransform.rotation = rotation * glm::quat(glm::radians(m_itemPose.turn)) * itemTurn;
 
-    // The wrist a hand's length short of the palm, back towards the shoulder
-    constexpr float kWristBack = 0.075f;
-    const glm::vec3 out = target - shoulder;
-    const float outLength = glm::length(out);
-    const glm::vec3 wristWanted = outLength > 1e-4f ? target - out * (kWristBack / outLength) : target;
-    glm::vec3 wrist = wristWanted;
-    const float reach = (m_rig.upperArmLength + m_rig.lowerArmLength) * 0.94f;
-    const glm::vec3 toWrist = wrist - shoulder;
-    const float wristDistance = glm::length(toWrist);
-    if (wristDistance > reach && wristDistance > 1e-4f)
+    m_heldItemTransform.position = target + m_heldItemTransform.rotation * m_itemHold.offset;
+
+    // Where a palm presses on it, the way that hand runs and the way its palm faces
+    struct Grasp
     {
-        wrist = shoulder + toWrist * (reach / wristDistance);
-    }
+        glm::vec3 contact;
+        glm::vec3 along;
+        glm::vec3 palm;
+        glm::vec3 Wrist() const { return contact - along * cv_palmFromWrist.Get() - palm * cv_palmUnderBone.Get(); }
+    };
+    const glm::vec3 half = glm::max(m_itemHold.size * 0.5f, glm::vec3(0.004f));
+    const glm::mat3 axes = glm::mat3_cast(m_heldItemTransform.rotation);
+    const auto grasp = [&](int side, const glm::vec3& at)
+    {
+        const glm::vec3 middle = m_heldItemTransform.position + axes * at;
+        const float sideSign = side == kLeft ? -1.0f : 1.0f;
+        // Its surface from the middle, that way
+        const auto outTo = [&](const glm::vec3& way)
+        {
+            const glm::vec3 local = glm::abs(glm::transpose(axes) * way);
+            return std::min({half.x / std::max(local.x, 1e-3f), half.y / std::max(local.y, 1e-3f), half.z / std::max(local.z, 1e-3f)});
+        };
+        const auto flatOn = [](const glm::vec3& way, const glm::vec3& normal, const glm::vec3& otherwise)
+        {
+            const glm::vec3 flat = way - normal * glm::dot(way, normal);
+            return glm::length(flat) > 1e-3f ? glm::normalize(flat) : otherwise;
+        };
+        Grasp held;
+        if (m_itemHold.grip == HoldGrip::Fist)
+        {
+            // Round it from the outside, the knuckles ahead
+            const int longest = half.x > half.y && half.x > half.z ? 0 : half.y >= half.z ? 1 : 2;
+            glm::vec3 axis = axes[longest];
+            axis *= glm::dot(axis, up + forward * 0.5f) < 0.0f ? -1.0f : 1.0f;
+            // A pole lying across is held from under it
+            const bool across = std::abs(glm::dot(axis, yawRight)) > 0.7f;
+            const glm::vec3 outward = flatOn(across ? -up : yawRight * sideSign, axis, up);
+            const glm::vec3 ahead = flatOn(forward, axis, up);
+            if (across)
+            {
+                axis = yawRight * -sideSign;
+            }
+            held.contact = middle + outward * (outTo(outward) + cv_gripOut.Get()) - ahead * cv_gripBack.Get();
+            held.along = glm::normalize(ahead - axis * cv_gripDown.Get() - outward * cv_gripIn.Get());
+            held.palm = glm::normalize(-outward - ahead * cv_gripIn.Get());
+        }
+        else if (m_itemHold.grip == HoldGrip::Edge)
+        {
+            // Behind it, the fingers up across its back
+            const int thinnest = half.x < half.y && half.x < half.z ? 0 : half.y <= half.z ? 1 : 2;
+            glm::vec3 face = axes[thinnest];
+            face *= glm::dot(face, up - forward) < 0.0f ? -1.0f : 1.0f;
+            const glm::vec3 outward = flatOn(yawRight * sideSign, face, up);
+            const glm::vec3 higher = flatOn(up + forward, face, forward);
+            held.contact = middle + outward * (outTo(outward) - cv_edgeIn.Get()) - face * (half[thinnest] + cv_edgeGap.Get());
+            const float narrow = NarrowEdge(m_itemHold.size);
+            held.along = glm::normalize(higher * glm::mix(cv_edgeUp.Get(), 0.3f, narrow) - outward * glm::mix(cv_edgeAcross.Get(), 0.95f, narrow));
+            held.palm = face;
+        }
+        else
+        {
+            // Against its side and a little under it, or right under what is too low to have a side
+            const glm::vec3 outward = flatOn(yawRight * sideSign, up, yawRight * sideSign);
+            const float tall = outTo(up);
+            const float low = 1.0f - glm::smoothstep(0.03f, 0.075f, tall);
+            held.contact = middle + outward * (outTo(outward) - 0.035f * low) - up * (tall * low);
+            held.along = glm::normalize(forward - outward * (cv_sideIn.Get() + 0.4f * low) + up * cv_sideUp.Get());
+            held.palm = glm::normalize(-outward * (1.0f - 0.75f * low) + up * (cv_sideUnder.Get() + low));
+        }
+        return held;
+    };
 
-    // Placed, not smoothed
-    FootState& hand = m_hands[static_cast<size_t>(kRight)];
-    hand.position = wrist;
+    // No further out than the arm goes, and the thing with it
+    const float reach = (m_rig.upperArmLength + m_rig.lowerArmLength) * 0.94f;
+    glm::vec3 wrist = grasp(kRight, m_itemHold.at).Wrist();
+    if (const glm::vec3 toWrist = wrist - shoulder; glm::length(toWrist) > reach)
+    {
+        m_heldItemTransform.position += toWrist * (reach / glm::length(toWrist) - 1.0f);
+    }
     (void)dt;
 
-    const glm::vec3 elbowPole = glm::normalize(-up * 1.0f + yawRight * 0.8f - forward * 0.3f);
-    const TwoBoneIKResult ik = SolveTwoBoneIK(shoulder, hand.position, elbowPole,
-                                              m_rig.upperArmLength, m_rig.lowerArmLength);
-    const glm::vec3 hinge = glm::cross(ik.jointPosition - shoulder, ik.endPosition - ik.jointPosition);
-
-    // Where the arm could not get
-    const glm::vec3 palm = target + (ik.endPosition - wristWanted);
-    m_heldItemTransform.position = palm + m_heldItemTransform.rotation * m_heldItemOffset;
-
-    // The left arm before the right
-    if (HoldingWithBoth())
+    const auto place = [&](int side, const glm::vec3& from, const Grasp& held)
     {
-        const glm::vec3 from = m_pose.GlobalPosition(m_rig.shoulder[kLeft]);
-        const glm::vec3 grip = m_heldItemTransform.position + m_heldItemTransform.rotation * *m_heldItemSupport;
-        const glm::vec3 toGrip = grip - from;
-        const float away = std::max(glm::length(toGrip), 1e-4f);
-        const glm::vec3 end = from + toGrip * (std::min(std::max(away - kWristBack, 0.0f), reach) / away);
-        const TwoBoneIKResult arm = SolveTwoBoneIK(from, end, glm::normalize(-up - yawRight * 0.8f - forward * 0.3f), m_rig.upperArmLength,
-                                                   m_rig.lowerArmLength);
+        const float sideSign = side == kLeft ? -1.0f : 1.0f;
+        glm::vec3 end = held.Wrist();
+        const glm::vec3 toWrist = end - from;
+        const float away = glm::length(toWrist);
+        if (away > reach)
+        {
+            end = from + toWrist * (reach / away);
+        }
+        const glm::vec3 pole = glm::normalize(-up + yawRight * (sideSign * 0.8f) - forward * 0.3f);
+        const TwoBoneIKResult arm = SolveTwoBoneIK(from, end, pole, m_rig.upperArmLength, m_rig.lowerArmLength);
         const glm::vec3 bend = glm::cross(arm.jointPosition - from, arm.endPosition - arm.jointPosition);
-        m_hands[static_cast<size_t>(kLeft)].position = end;
-        m_pose.SetGlobal(m_skeleton, m_rig.upperArm[kLeft], SegmentFrame(m_rig.upperArm[kLeft], from, arm.jointPosition, bend));
-        m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[kLeft], SegmentFrame(m_rig.lowerArm[kLeft], arm.jointPosition, arm.endPosition, bend));
-        m_pose.SetGlobal(m_skeleton, m_rig.hand[kLeft],
-                         SegmentFrame(m_rig.hand[kLeft], arm.endPosition, grip, HandRoll(grip - arm.endPosition, forward, up, yawRight)));
-        const glm::vec3 inward = m_heldItemTransform.position - grip;
-        m_palmFace[kLeft] = glm::normalize((glm::dot(inward, inward) > 1e-6f ? glm::normalize(inward) : yawRight) + up * 0.3f);
+        m_hands[static_cast<size_t>(side)].position = end;
+        m_pose.SetGlobal(m_skeleton, m_rig.upperArm[side], SegmentFrame(m_rig.upperArm[side], from, arm.jointPosition, bend));
+        m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side], SegmentFrame(m_rig.lowerArm[side], arm.jointPosition, arm.endPosition, bend));
+        const glm::mat4 frame = HandFrame(arm.endPosition, held.along, held.palm, side);
+        m_pose.SetGlobal(m_skeleton, m_rig.hand[side], frame);
+        m_palmFace[static_cast<size_t>(side)] = glm::vec3(frame[0]) * (side == kLeft ? 1.0f : -1.0f);
+    };
+    // The left arm before the right: on the thing with the other, or come over to work it
+    const float coming = m_flatness < 0.5f ? glm::smoothstep(0.0f, 1.0f, m_itemPose.left) : 0.0f;
+    if (HoldingWithBoth() || coming > 0.001f)
+    {
+        const glm::mat4 now = m_pose.Global(m_rig.hand[kLeft]);
+        Grasp held{glm::vec3(now[3]), glm::normalize(glm::vec3(now[1])), glm::normalize(glm::vec3(now[0]))};
+        held.contact += held.along * cv_palmFromWrist.Get() + held.palm * cv_palmUnderBone.Get();
+        if (HoldingWithBoth())
+        {
+            held = grasp(kLeft, *m_itemHold.support);
+        }
+        if (coming > 0.001f)
+        {
+            const glm::vec3 point = m_heldItemTransform.position + axes * m_itemPose.leftAt;
+            Grasp work;
+            if (m_itemPose.leftGrip == WorkGrip::Point)
+            {
+                // One finger out, the hand low and to the left, clear of what is being looked at
+                work.along = glm::normalize(yawRight * 0.85f + forward * 0.45f + up * 0.25f);
+                work.palm = glm::normalize(glm::cross(work.along, glm::normalize(glm::cross(forward * 0.6f - up * 0.8f, work.along))));
+                work.contact = point - work.along * cv_pointReach.Get() - work.palm * cv_pointUnder.Get();
+            }
+            else if (m_itemPose.leftGrip == WorkGrip::Fist)
+            {
+                work.along = glm::normalize(forward * 0.8f + yawRight * 0.5f + up * 0.1f);
+                work.palm = glm::normalize(yawRight * 0.8f - forward * 0.5f - up * 0.1f);
+                work.contact = point - work.palm * cv_fistRound.Get();
+            }
+            else
+            {
+                // Between the finger and the thumb, the hand from the left and above
+                work.along = glm::normalize(yawRight * 0.6f + forward * 0.6f - up * 0.35f);
+                work.palm = glm::normalize(glm::cross(work.along, glm::normalize(glm::cross(-up + yawRight * 0.35f, work.along))));
+                work.contact = point - work.along * cv_pinchReach.Get() - work.palm * cv_pinchUnder.Get();
+            }
+            held.contact = glm::mix(held.contact, work.contact, coming);
+            held.along = glm::normalize(glm::mix(held.along, work.along, coming) + glm::vec3(1e-5f));
+            held.palm = glm::normalize(glm::mix(held.palm, work.palm, coming) + glm::vec3(1e-5f));
+        }
+        place(kLeft, m_pose.GlobalPosition(m_rig.shoulder[kLeft]), held);
     }
-    m_pose.SetGlobal(m_skeleton, m_rig.upperArm[kRight],
-                     SegmentFrame(m_rig.upperArm[kRight], shoulder, ik.jointPosition, hinge));
-    m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[kRight],
-                     SegmentFrame(m_rig.lowerArm[kRight], ik.jointPosition, ik.endPosition, hinge));
-
-    const glm::vec3 roll = HandRoll(palm - ik.endPosition, forward, up, yawRight);
-    m_pose.SetGlobal(m_skeleton, m_rig.hand[kRight], SegmentFrame(m_rig.hand[kRight], ik.endPosition, palm, roll));
-    // Its palm turned to the thing
-    const glm::vec3 toItem = m_heldItemTransform.position - palm;
-    const glm::vec3 side = glm::dot(toItem, toItem) > 1e-6f ? glm::normalize(toItem) : -yawRight;
-    m_palmFace[kRight] = glm::normalize(side + up * 0.3f);
+    place(kRight, shoulder, grasp(kRight, m_itemHold.at));
 }
 
 void PlayerBody::UpdateMantleArms(const PlayerState& state, float weight)
@@ -3192,15 +3285,28 @@ void PlayerBody::ThrowMagazine(Scene& scene)
 
 void PlayerBody::PushToScene(Scene& scene)
 {
-    for (const Entity part : m_heldItemParts)
+    for (size_t i = 0; i < m_heldItemParts.size(); ++i)
     {
-        if (Transform* transform = scene.GetTransform(part))
+        const auto& [moves, pivot, glows] = m_heldItemPieces[i];
+        Transform at = m_heldItemTransform;
+        bool shown = m_itemPose.shown;
+        for (const ItemPose::Piece& piece : m_itemPose.pieces)
         {
-            *transform = m_heldItemTransform;
+            if (!moves.empty() && piece.name == moves)
+            {
+                const glm::quat turn = glm::quat(glm::radians(piece.turn));
+                at.position += m_heldItemTransform.rotation * (pivot + piece.offset - turn * pivot);
+                at.rotation = m_heldItemTransform.rotation * turn;
+                shown = shown && piece.shown;
+            }
         }
-        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        if (Transform* transform = scene.GetTransform(m_heldItemParts[i]))
         {
-            renderer->visible = m_config.visible && m_shown && !m_ragdoll.Active();
+            *transform = at;
+        }
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(m_heldItemParts[i]))
+        {
+            renderer->visible = shown && m_config.visible && m_shown && !m_ragdoll.Active();
         }
     }
 
@@ -3985,18 +4091,17 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
     const bool climbing = ArmsAreClimbing();
     const bool lying = m_ragdoll.Active();
     constexpr float kRungClose = 0.75f;
-    constexpr float kItemClose = 0.6f;
     float want[2] = {0.0f, 0.0f};
-    want[1] = climbing || m_hasWeapon ? kRungClose : m_hasHeldItem ? kItemClose : 0.0f;
+    want[1] = climbing || m_hasWeapon ? kRungClose : 0.0f;
     const bool longGun = m_weaponVisual.supportGrip.z - m_weaponVisual.triggerGrip.z > 0.08f;
-    want[0] = climbing ? kRungClose : m_hasWeapon ? cv_cupClose.Get() * m_supportRejoin : HoldingWithBoth() ? 0.4f : 0.0f;
+    want[0] = climbing ? kRungClose : m_hasWeapon ? cv_cupClose.Get() * m_supportRejoin : 0.0f;
     // The index finger and thumb go with the rest unless the weapon says otherwise
     float wantIndex[2] = {want[0], want[1]};
     float wantThumb[2] = {want[0], want[1]};
+    // Wrapped round as far as the thing's own thickness lets them, never through it
+    const auto closeOn = [](float wide) { return std::clamp(1.0f - (wide - cv_fingerFitWide.Get()) * cv_fingerFitRate.Get(), 0.35f, 1.0f); };
     if (m_hasWeapon && !climbing)
     {
-        // Wrapped round as far as the thing's own thickness lets them, never through it
-        const auto closeOn = [](float wide) { return std::clamp(1.0f - (wide - cv_fingerFitWide.Get()) * cv_fingerFitRate.Get(), 0.35f, 1.0f); };
         want[1] = closeOn(m_weaponVisual.gripWide);
         wantThumb[1] = cv_triggerThumb.Get();
         // Along the trigger, and through it while firing
@@ -4020,7 +4125,25 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
     }
     else if (m_hasHeldItem && !climbing)
     {
-        wantThumb[1] = 0.6f;
+        const glm::vec3& size = m_itemHold.size;
+        const float middling = size.x + size.y + size.z - std::max({size.x, size.y, size.z}) - std::min({size.x, size.y, size.z});
+        const bool edge = m_itemHold.grip == HoldGrip::Edge;
+        const float fingers = m_itemHold.grip == HoldGrip::Fist ? closeOn(middling) : edge ? glm::mix(cv_edgeClose.Get(), std::min(0.45f, std::min({size.x, size.y, size.z}) * 10.0f), NarrowEdge(size)) : cv_sideClose.Get();
+        const float thumb = edge ? cv_edgeThumb.Get() : fingers;
+        for (int side = HoldingWithBoth() ? kLeft : kRight; side <= kRight; ++side)
+        {
+            want[side] = wantIndex[side] = fingers;
+            wantThumb[side] = thumb;
+        }
+        if (m_itemPose.left > 0.4f)
+        {
+            want[kLeft] = wantIndex[kLeft] = m_itemPose.leftGrip == WorkGrip::Fist ? 0.65f : m_itemPose.leftGrip == WorkGrip::Point ? 0.85f : cv_workClose.Get();
+            wantThumb[kLeft] = m_itemPose.leftGrip == WorkGrip::Fist ? 0.6f : m_itemPose.leftGrip == WorkGrip::Point ? 0.7f : cv_pinchThumb.Get();
+            if (m_itemPose.leftGrip == WorkGrip::Point)
+            {
+                wantIndex[kLeft] = 0.08f;
+            }
+        }
     }
     for (int side = 0; side < 2; ++side)
     {
