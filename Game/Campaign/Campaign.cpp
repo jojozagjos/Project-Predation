@@ -503,6 +503,11 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
             }
             state.studied.erase(gone);
         }
+        if (const auto held = state.stock.find("air_canister"); held != state.stock.end())
+        {
+            state.credits += static_cast<int64_t>(80) * std::max(held->second, 0);
+            state.stock.erase(held);
+        }
         if (const auto list = json.find("contracts"); list != json.end() && list->is_array())
         {
             for (const auto& item : *list)

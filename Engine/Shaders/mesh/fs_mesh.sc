@@ -173,7 +173,8 @@ uniform vec4 u_fullbright;
 float skyReaching(vec3 P, vec3 N, float slack)
 {
 	// A wall or the underside of a slope, judged from a little out in front of it: not by its own skin
-	float under = 1.0 - smoothstep(-0.2, 0.4, N.y);
+	// Never a body or what it holds, whose feet that would put in the ground
+	float under = u_surfaceParams.w > 1.5 || u_blendShape.z > 0.5 ? 0.0 : 1.0 - smoothstep(-0.2, 0.4, N.y);
 	P += N * (0.35 * under);
 	slack *= 1.0 - 0.7 * under;
 	float here = lightReachesWide(s_skyShadow, u_skyShadowMtx, u_skyShadowAxis, u_skyShadowParams,
@@ -1223,7 +1224,7 @@ void main()
 		}
 		vec3 tint = mix(vec3_splat(1.0), vec3(0.55, 0.85, 1.0), medium);
 		color += u_lights[1].rgb * tint * u_lights[1].w * lit * (max(reach - 0.5, 0.0) / 16.0) * u_fogParams.w * 0.0035 * (1.0 + 1.2 * u_mist.z) *
-		         (1.0 - fogAmount * 0.5) * (1.0 - 0.75 * seaBeyond);
+		         (1.0 - max(fogAmount, medium) * 0.5) * (1.0 - 0.75 * seaBeyond);
 	}
 	// Fullbright
 	if (u_fullbright.x > 0.5)

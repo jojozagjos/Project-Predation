@@ -259,6 +259,7 @@ TEST_CASE("An older save keeps what was paid for: the trackers, the lamp, the sh
     old["upgrades"] = {{"tracker", 1}, {"motion", 1}, {"locker", 1}, {"lamp_head", 2}, {"lamp_cell", 1}, {"plating", 2}};
     old["cargo"] = {{"res_ice", 10}, {"res_sulfur", 2}, {"res_iron", 4}};
     old["studied"] = {{"res_ice", 1}, {"res_iron", 1}};
+    old["stock"] = {{"air_canister", 3}, {"medkit", 2}};
     CampaignState state;
     REQUIRE(CampaignState::FromJson(old, state));
     CHECK(state.stock["wide_tracker"] == 2);
@@ -270,7 +271,9 @@ TEST_CASE("An older save keeps what was paid for: the trackers, the lamp, the sh
         INFO(gone);
         CHECK(state.upgrades.count(gone) == 0);
     }
-    CHECK(state.credits == 1000 + 10 * 12 + 2 * 22);
+    CHECK(state.credits == 1000 + 10 * 12 + 2 * 22 + 3 * 80);
+    CHECK(state.stock.count("air_canister") == 0);
+    CHECK(state.stock["medkit"] == 2);
     CHECK(state.cargo == std::map<std::string, int>{{"res_iron", 4}});
     CHECK(state.studied.count("res_ice") == 0);
     CHECK(state.studied.count("res_iron") == 1);

@@ -961,6 +961,12 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                  tip.radius, skin.jaw, skullBlend, Zone::Skin);
             blob(onJaw(hinge + glm::vec3(side * (rear.out + rear.radius * 0.6f), -hd * 0.08f, -hl * 0.06f)),
                  {hw * 0.05f, hd * 0.07f, hl * 0.08f}, noTurn, skin.jaw, fine * 2.0f);
+            // Its corner, up to the joint beside the skull
+            cone(onJaw(pose.head + glm::vec3(side * (rear.out + rear.radius * 0.35f), lowerGum - rear.radius * 0.95f, hinge.z - pose.head.z - hl * 0.01f)),
+                 hinge + glm::vec3(side * hw * 0.22f, hd * 0.1f, hl * 0.06f), rear.radius * 0.95f, hd * 0.11f, skin.jaw, skullBlend, Zone::Skin);
+            // The cheek hung over it
+            cone(hinge + glm::vec3(side * hw * 0.25f, hd * 0.2f, -hl * 0.03f), hinge + glm::vec3(side * hw * 0.17f, -hd * 0.1f, hl * 0.06f), hd * 0.12f,
+                 hd * 0.1f, skin.head, skullBlend * 1.2f, Zone::Skin);
         }
         // The inside of the mouth
         blob(pose.head + glm::vec3(0.0f, gumLine, alongFace(0.58f)),
@@ -982,12 +988,12 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             const auto upperEdge = [&](float t)
             {
                 const JawRod rod = upperRod(t);
-                return pose.head + glm::vec3(side * (rod.out + rod.radius * 0.6f), gumLine + rod.radius * 0.25f, alongFace(t));
+                return pose.head + glm::vec3(side * (rod.out + rod.radius * 0.22f), gumLine + rod.radius * 0.13f, alongFace(t));
             };
             const auto lowerEdge = [&](float t)
             {
                 const JawRod rod = lowerRod(t);
-                return onJaw(pose.head + glm::vec3(side * (rod.out + rod.radius * 0.3f), lowerGum - rod.radius * 0.1f, alongFace(t) + hl * 0.03f));
+                return onJaw(pose.head + glm::vec3(side * (rod.out + rod.radius * 0.2f), lowerGum - rod.radius * 0.1f, alongFace(t) + hl * 0.03f));
             };
             // Stopping short of the tip
             cone(upperEdge(0.95f), upperEdge(0.22f), std::max(upperRod(0.95f).radius * 0.22f, fine * 0.8f),

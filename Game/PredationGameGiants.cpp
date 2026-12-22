@@ -223,7 +223,7 @@ void PredationGame::GiantBeam(std::vector<Sprite>& out, const glm::vec3& eye) co
         puff.at = beam.from + beam.way * along;
         puff.size = across;
         puff.colour = lamp.color * glm::mix(2.6f, 0.9f, along / Giant::kBeamReach);
-        puff.alpha = 0.075f * strength * (1.0f - 0.6f * along / Giant::kBeamReach) * glm::smoothstep(across * 0.3f, across * 1.4f, glm::distance(puff.at, eye));
+        puff.alpha = 0.05f * strength * (1.0f - 0.6f * along / Giant::kBeamReach) * glm::smoothstep(across * 0.3f, across * 1.4f, glm::distance(puff.at, eye));
         if (puff.alpha > 0.001f)
         {
             out.push_back(puff);
@@ -235,13 +235,13 @@ void PredationGame::GiantBeam(std::vector<Sprite>& out, const glm::vec3& eye) co
     const float into = away > 1.0f ? glm::smoothstep(std::cos(glm::radians(26.0f)), 1.0f, glm::dot(toEye / away, beam.way)) : 0.0f;
     if (!m_app->GetPhysics().RayCastStatic(beam.from + toEye * (3.0f / std::max(away, 3.0f)), toEye / std::max(away, 1.0f), std::max(away - 4.0f, 0.1f)))
     {
-        for (const float size : {m_giant->Size() * 0.05f, m_giant->Size() * 0.16f, m_giant->Size() * 0.4f * into + 0.1f})
+        for (const float size : {m_giant->Size() * 0.03f, m_giant->Size() * 0.06f, m_giant->Size() * 0.4f * into + 0.1f})
         {
             Sprite glare;
             glare.at = beam.from + toEye * (2.5f / std::max(away, 2.5f));
             glare.size = size;
             glare.colour = lamp.color * 6.0f;
-            glare.alpha = std::clamp((0.2f + 0.6f * into) * beam.strength, 0.0f, 0.85f);
+            glare.alpha = std::clamp((0.2f + 0.6f * into) * beam.strength * glm::mix(1.0f, 0.3f, glm::smoothstep(0.03f, 0.7f, day)), 0.0f, 0.85f);
             out.push_back(glare);
         }
     }
@@ -338,6 +338,7 @@ void PredationGame::UpdateGiant(float dt)
             ShareGiant("Creature/call", m_giant->Head(), 1.0f, m_giant->Kind() == GiantKind::Swimmer ? 0.3f : 0.38f);
         }
     }
+    m_giant->SetSwayClock(m_campaignOpen ? static_cast<float>(std::fmod(m_campaign.clock, 36000.0)) : m_creatureClock);
     m_giant->Animate(world, m_creatureClock, dt);
     // A leviathan's body is solid to whoever is in the water with it
     if (m_giant->Kind() == GiantKind::Swimmer && m_player.State().alive && m_giantHeld != LocalPlayerId())

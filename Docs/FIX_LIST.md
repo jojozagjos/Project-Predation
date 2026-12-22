@@ -1319,3 +1319,11 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1260 | (Your note) Papers and missions read like people wrote them | Shift logs are one person's notes about one problem, with their own way of writing. Missions and item texts are plain. |
 | 1261 | (Your note) Material heaps | A heap takes the colour of the rock it lies on. |
 | 1262 | A crash leaves a log | If the game stops working, what it was doing is written down. |
+| 1263 | (Your note) The giants' legs were pipes with balls for knees | A haunch into the shoulder, muscle and tendons down the thigh, a hinged knee with a kneecap, a calf, an ankle and three claws to stand on. The leg turns with the way it bends. Darker along the top and paler under, as the body is. |
+| 1264 | (Your note) Giants' bodies looked like smooth sacks | Heavy shoulders where the legs hang, a backbone standing up through the skin, ribs down the sides. The lights along the flanks are small, uneven and sunk in the skin instead of two big bulbs. |
+| 1265 | (Your note) A giant's searchlight was a white disc in daylight | The lamp's glare is smaller and dims by day, and the beam at night is thinner, so what is behind it shows. |
+| 1266 | (Your note) A giant's tentacles hung differently for each player | They sway by the campaign's shared clock. A tentacle also comes down on the ground slower and slower instead of stopping dead, and gathers into each new shape over half a second. |
+| 1267 | (Your note) A brown bar lay along some creatures' upper jaws, and the lower jaw hung loose | The gums are tucked inside the lip. The lower jaw runs up to a joint beside the skull, with a cheek over it. |
+| 1268 | (Your note) Windows under water looked like black dots in the torch's light | The beam's glow in the water was dimmed by how far off the thing behind it was, and a room behind a window is further than the wall round it. It is the same all across now. |
+| 1269 | Jagged black patches on creatures' ankles and bellies | How much sky reaches them was judged a little out in front, which for a foot was under the ground. Bodies, suits and guns are judged at the skin. |
+| 1270 | Air Canisters in an older save were lost | They are paid back at 80 each when the save is loaded. |

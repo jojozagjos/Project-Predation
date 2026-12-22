@@ -623,7 +623,7 @@ void main()
 			lit += cone * cone * window * absorbed * 2.0 * u / max(d * d, 9.0);
 		}
 		vec3 tint = mix(vec3_splat(1.0), vec3(0.55, 0.85, 1.0), medium);
-		colour += u_waterTorchLight.rgb * tint * lit * (max(reach - 0.5, 0.0) / 16.0) * u_waterLift.z * 0.0035 * (1.0 + 1.2 * medium) * (1.0 - fogAmount * 0.5);
+		colour += u_waterTorchLight.rgb * tint * lit * (max(reach - 0.5, 0.0) / 16.0) * u_waterLift.z * 0.0035 * (1.0 + 1.2 * medium) * (1.0 - max(fogAmount, medium) * 0.5);
 	}
 
 	if (u_waterSunColor.w < 0.5)

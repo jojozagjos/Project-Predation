@@ -183,6 +183,8 @@ public:
     static constexpr float kBeamReach = 190.0f;
     void SetSearches(bool searches);
     // Where a strider's feet are (none for a leviathan)
+    // The clock its strands sway by, the same on every machine
+    void SetSwayClock(float clock) { m_swayClock = clock; }
     const std::vector<glm::vec3>& Spine() const { return m_spineAt; }
     // A strider's strands' links, as drawn this frame
     std::vector<glm::vec3> StrandPoints() const
@@ -350,6 +352,7 @@ private:
     };
     std::vector<Leg> m_legs;
     std::vector<Strand> m_strands;
+    float m_swayClock = -1.0f;
     MeshHandle m_strandMesh;
     Entity m_strandEntity;
     MeshData m_strandShape;
@@ -368,6 +371,7 @@ private:
     glm::vec3 m_shapeEnd{0.0f};
     glm::vec3 m_shapeBend{0.0f};
     int m_shapeFor = -1;
+    float m_shapeIn = 0.0f;
     float m_bodyHeight = 20.0f;
     glm::vec3 m_bodyRadii{4.0f};
     glm::vec3 m_neck{0.0f}; // where its head hangs from, on its hull
