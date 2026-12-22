@@ -683,6 +683,207 @@ float SiteTerrain::Macro(float x, float z) const
     return 0.0f;
 }
 
+float SiteTerrain::RangeRise(float x, float z) const
+{
+    if (m_water == Water::Seabed)
+    {
+        return 0.0f;
+    }
+    const uint32_t s = m_seed + 701u;
+    const glm::vec2 local = glm::vec2(x, z) - (m_origin + glm::vec2(m_size * 0.5f));
+    const float d = glm::length(local);
+    if (d < kRangeFrom || d > kRangeTo)
+    {
+        return 0.0f;
+    }
+    const glm::vec2 way = local / d;
+    // How high the land goes there, how much of the way round, and how cut up it is
+    float tall = 900.0f;
+    float share = 0.45f;
+    enum class Kind : uint8_t
+    {
+        Peaks,
+        Tables,
+        Cones,
+        Worn
+    };
+    Kind kind = Kind::Peaks;
+    switch (m_shape)
+    {
+    case Shape::Mountainous: tall = 1900.0f; share = 0.95f; break;
+    case Shape::Glacial: tall = 1700.0f; share = 0.9f; break;
+    case Shape::IceSheet: tall = 1000.0f; share = 0.4f; break;
+    case Shape::Rolling: tall = 850.0f; share = 0.5f; break;
+    case Shape::Highlands: tall = 1000.0f; share = 0.55f; break;
+    case Shape::Karst: tall = 800.0f; share = 0.55f; break;
+    case Shape::Crystals: tall = 1100.0f; share = 0.6f; break;
+    case Shape::Canyons:
+    case Shape::Mesas: tall = 520.0f; share = 0.75f; kind = Kind::Tables; break;
+    case Shape::Pillars: tall = 420.0f; share = 0.7f; kind = Kind::Tables; break;
+    case Shape::LavaPlain: tall = 1300.0f; share = 1.0f; kind = Kind::Cones; break;
+    case Shape::Cratered: tall = 620.0f; share = 0.8f; kind = Kind::Worn; break;
+    case Shape::Flat: break;
+    }
+    // Round the skyline: high here, a gap there
+    const float round = Fbm(way.x * 1000.0f, way.y * 1000.0f, 850.0f, 3, s);
+    float here = Smooth(0.42f - share, 0.8f - share, round);
+    if (m_water == Water::Coast)
+    {
+        here *= Smooth(-0.05f, 0.45f, -glm::dot(way, m_coastWay));
+    }
+    else if (m_water == Water::Island)
+    {
+        // Another island now and then
+        here = Smooth(0.18f, 0.4f, round);
+        tall *= 0.45f;
+    }
+    const float start = kRangeFrom + 300.0f + 1500.0f * Noise(way.x * 2.2f + 9.0f, way.y * 2.2f + 9.0f, s + 3u);
+    const float foot = Smooth(start, start + 3400.0f, d) * (1.0f - Smooth(kRangeTo - 1500.0f, kRangeTo, d));
+    if (here * foot <= 0.0f && kind != Kind::Cones)
+    {
+        return 0.0f;
+    }
+    // Bent about, so no line of it runs straight
+    const glm::vec2 p{x + 520.0f * Fbm(x, z, 2300.0f, 2, s + 5u), z + 520.0f * Fbm(x, z, 2300.0f, 2, s + 6u)};
+    switch (kind)
+    {
+    case Kind::Peaks:
+    {
+        // Ridges on ridges, the small ones only high on the great ones
+        float sum = 0.0f;
+        float weight = 1.0f;
+        float size = 0.55f;
+        float scale = 3000.0f;
+        for (uint32_t octave = 0; octave < 6; ++octave)
+        {
+            float n = 1.0f - std::abs(Noise(p.x / scale, p.y / scale, s + 11u + octave) * 2.0f - 1.0f);
+            n *= n;
+            sum += n * weight * size;
+            weight = std::clamp(n * 1.6f, 0.0f, 1.0f);
+            size *= 0.5f;
+            scale *= 0.47f;
+        }
+        return tall * here * foot * std::pow(sum, 1.25f);
+    }
+    case Kind::Tables:
+    {
+        // Flat-topped in two or three steps, with loose slopes under each cliff
+        const float v = 0.5f + 0.5f * Fbm(p.x, p.y, 1700.0f, 4, s + 11u);
+        const float k = std::max(v * 6.5f - 2.4f, 0.0f);
+        const float step = std::floor(k);
+        const float in = k - step;
+        const float h = step + 0.3f * Smooth(0.0f, 0.5f, in) + 0.7f * Smooth(0.5f, 0.62f, in);
+        return tall * 0.36f * here * foot * h;
+    }
+    case Kind::Cones:
+    {
+        float h = 0.0f;
+        for (int i = 0; i < 5; ++i)
+        {
+            const float at = 6.2831853f * (static_cast<float>(i) + 0.8f * Hash(i, 3, s)) / 5.0f;
+            const float out = 5600.0f + 3000.0f * Hash(i, 5, s);
+            const float wide = 700.0f + 900.0f * Hash(i, 7, s);
+            const glm::vec2 off = local - glm::vec2(std::cos(at), std::sin(at)) * out;
+            const float r = glm::length(off) * (1.0f + 0.12f * Fbm(x, z, 500.0f, 3, s + 21u));
+            // Gullied down its sides, its top blown out
+            const float gully = Fbm(std::atan2(off.y, off.x) * 700.0f, static_cast<float>(i) * 977.0f, 90.0f, 2, s + 23u);
+            const float cone = std::exp(-r / wide) * (1.0f + 0.08f * gully);
+            const float crater = 0.32f * std::exp(-(r * r) / (wide * wide * 0.045f));
+            h = std::max(h, (cone - crater) * wide / 1600.0f - 0.04f);
+        }
+        return std::max(tall * h * 1.35f, 0.0f);
+    }
+    case Kind::Worn:
+    {
+        const float v = 0.5f + 0.5f * Fbm(p.x, p.y, 2400.0f, 5, s + 11u);
+        return tall * here * foot * 1.5f * v * v;
+    }
+    }
+    return 0.0f;
+}
+
+MeshData SiteTerrain::RangeMesh(const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown, float snowLine) const
+{
+    MeshData mesh;
+    if (m_heights.empty() || m_water == Water::Seabed)
+    {
+        return mesh;
+    }
+    // Rings about the site, closest together where the land is highest
+    constexpr int kRound = 960;
+    constexpr int kOut = 56;
+    const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
+    struct Corner
+    {
+        glm::vec3 at{0.0f};
+        float rise = 0.0f;
+    };
+    std::vector<Corner> corners(static_cast<size_t>(kRound) * (kOut + 1));
+    const auto corner = [&](int i, int j) -> Corner& { return corners[static_cast<size_t>(j) * kRound + static_cast<size_t>((i + kRound) % kRound)]; };
+    ForRows(kOut, [&](int j)
+            {
+                const float out = kRangeFrom + (kRangeTo - kRangeFrom) * static_cast<float>(j) / kOut;
+                for (int i = 0; i < kRound; ++i)
+                {
+                    const float angle = 6.2831853f * static_cast<float>(i) / kRound;
+                    const glm::vec2 at = middle + glm::vec2(std::cos(angle), std::sin(angle)) * out;
+                    Corner& one = corner(i, j);
+                    one.rise = RangeRise(at.x, at.y);
+                    // Its foot well under the land it stands on, which is drawn in far bigger pieces
+                    one.at = {at.x, DrawnFar(at.x, at.y, true) + one.rise - 25.0f * (1.0f - Smooth(20.0f, 120.0f, one.rise)), at.y};
+                }
+            });
+    const glm::vec3 paint = RangePaint(ground, rock);
+    const glm::vec3 snow{0.86f, 0.88f, 0.92f};
+    std::vector<uint32_t> placed(corners.size(), 0xFFFFFFFFu);
+    const auto place = [&](int i, int j) -> uint32_t
+    {
+        const size_t index = static_cast<size_t>(j) * kRound + static_cast<size_t>((i + kRound) % kRound);
+        if (placed[index] != 0xFFFFFFFFu)
+        {
+            return placed[index];
+        }
+        const Corner& one = corners[index];
+        const glm::vec3 across = corner(i + 1, j).at - corner(i - 1, j).at;
+        const glm::vec3 outward = corner(i, std::min(j + 1, kOut)).at - corner(i, std::max(j - 1, 0)).at;
+        MeshVertex vertex;
+        vertex.position = one.at;
+        vertex.normal = glm::normalize(glm::cross(across, outward));
+        if (vertex.normal.y < 0.0f)
+        {
+            vertex.normal = -vertex.normal;
+        }
+        vertex.uv = {0.4f, kLeanKnown};
+        const float steep = 1.0f - Smooth(0.72f, 0.9f, vertex.normal.y);
+        const glm::vec3 soil = grown != nullptr ? glm::mix(*grown, ground, Smooth(180.0f, 520.0f, one.rise)) : ground;
+        glm::vec3 colour = glm::mix(soil, rock, std::max(steep, Smooth(350.0f, 900.0f, one.rise) * 0.7f));
+        const float line = snowLine + 160.0f * Fbm(one.at.x, one.at.z, 700.0f, 3, m_seed + 777u);
+        const float lies = Smooth(line - 60.0f, line + 120.0f, one.rise) * Smooth(0.5f, 0.72f, vertex.normal.y);
+        colour = glm::clamp(glm::mix(colour, snow, lies) / paint, glm::vec3(0.0f), glm::vec3(1.0f));
+        const auto channel = [](float v) { return static_cast<uint32_t>(v * 255.0f + 0.5f); };
+        vertex.color = channel(colour.r) | (channel(colour.g) << 8) | (channel(colour.b) << 16) | (255u << 24);
+        placed[index] = static_cast<uint32_t>(mesh.vertices.size());
+        mesh.vertices.push_back(vertex);
+        return placed[index];
+    };
+    for (int j = 0; j < kOut; ++j)
+    {
+        for (int i = 0; i < kRound; ++i)
+        {
+            if (std::max({corner(i, j).rise, corner(i + 1, j).rise, corner(i, j + 1).rise, corner(i + 1, j + 1).rise}) < 12.0f)
+            {
+                continue;
+            }
+            const uint32_t a = place(i, j);
+            const uint32_t b = place(i + 1, j);
+            const uint32_t c = place(i, j + 1);
+            const uint32_t d = place(i + 1, j + 1);
+            mesh.indices.insert(mesh.indices.end(), {a, b, c, b, d, c});
+        }
+    }
+    return mesh;
+}
+
 void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water water, bool stream)
 {
     m_shape = shape;
@@ -1169,6 +1370,29 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         }
     });
     m_farLines = FarLines();
+    // How each corner lies against the ground a few steps and a stone's throw round it
+    m_lie.assign(m_heights.size(), 0.0f);
+    ForRows(m_cells, [&](int j)
+            {
+                for (int i = 0; i <= m_cells; ++i)
+                {
+                    const float here = At(i, j);
+                    const auto over = [&](int reach)
+                    {
+                        float sum = 0.0f;
+                        const int slant = std::max(reach * 7 / 10, 1);
+                        for (const glm::ivec2 way : {glm::ivec2(reach, 0), glm::ivec2(-reach, 0), glm::ivec2(0, reach), glm::ivec2(0, -reach), glm::ivec2(slant, slant),
+                                                     glm::ivec2(-slant, slant), glm::ivec2(slant, -slant), glm::ivec2(-slant, -slant)})
+                        {
+                            sum += At(std::clamp(i + way.x, 0, m_cells), std::clamp(j + way.y, 0, m_cells));
+                        }
+                        return here - sum * 0.125f;
+                    };
+                    const float slope = Smooth(0.985f, 0.88f, VertexNormal(i, j).y);
+                    m_lie[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)] =
+                        std::clamp(over(4) * 0.9f + over(13) * 0.3f + slope * 0.45f, -1.0f, 1.0f);
+                }
+            });
     // The stream across it, where it has one (as decided above)
     m_streams.clear();
     if (stream)
@@ -1706,6 +1930,25 @@ float SiteTerrain::Wildness(float x, float z) const
     return m_roads.empty() ? wild : std::min(wild, Smooth(1.0f, 5.0f, FromRoad(x, z)));
 }
 
+float SiteTerrain::Lie(float x, float z) const
+{
+    if (m_lie.empty() || !OnField(x, z))
+    {
+        // By the shape of the great landforms past the field
+        constexpr float e = 90.0f;
+        const float here = Macro(x, z);
+        const float round = (Macro(x + e, z) + Macro(x - e, z) + Macro(x, z + e) + Macro(x, z - e)) * 0.25f;
+        return std::clamp((here - round) * 0.12f, -1.0f, 1.0f);
+    }
+    const float u = std::clamp((x - m_min.x) / kCell, 0.0f, static_cast<float>(m_cells) - 1.0e-3f);
+    const float v = std::clamp((z - m_min.y) / kCell, 0.0f, static_cast<float>(m_cells) - 1.0e-3f);
+    const int i = static_cast<int>(u);
+    const int j = static_cast<int>(v);
+    const auto at = [&](int a, int b) { return m_lie[static_cast<size_t>(b) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(a)]; };
+    return glm::mix(glm::mix(at(i, j), at(i + 1, j), u - static_cast<float>(i)), glm::mix(at(i, j + 1), at(i + 1, j + 1), u - static_cast<float>(i)),
+                    v - static_cast<float>(j));
+}
+
 bool SiteTerrain::NearOpening(float x, float z, float pad) const
 {
     for (const auto& [lo, hi] : m_openings)
@@ -1789,7 +2032,7 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
             MeshVertex vertex;
             vertex.position = {x, At(i, j), z};
             vertex.normal = VertexNormal(i, j);
-            vertex.uv = {x, z};
+            vertex.uv = {SecondLean(x, z), kLeanKnown};
             vertex.color = pack(Colour(x, z, vertex.normal, ground, rock, grown), m_bed[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)]);
             mesh.vertices.push_back(vertex);
         }
@@ -1804,7 +2047,7 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
         MeshVertex vertex;
         vertex.position = {x, blend(At(i, j), At(i + 1, j), At(i, j + 1), At(i + 1, j + 1)), z};
         vertex.normal = glm::normalize(blend(VertexNormal(i, j), VertexNormal(i + 1, j), VertexNormal(i, j + 1), VertexNormal(i + 1, j + 1)));
-        vertex.uv = {x, z};
+        vertex.uv = {SecondLean(x, z), kLeanKnown};
         vertex.color = pack(Colour(x, z, vertex.normal, ground, rock, grown), blend(bedAt(i, j), bedAt(i + 1, j), bedAt(i, j + 1), bedAt(i + 1, j + 1)));
         return vertex;
     };
@@ -2121,7 +2364,7 @@ MeshData SiteTerrain::FarMesh(const glm::vec3& ground, const glm::vec3& rock, co
             MeshVertex vertex;
             vertex.position = {x, FarHeight(x, z), z};
             vertex.normal = glm::normalize(glm::vec3(-(Natural(x + e, z) - Natural(x - e, z)), 2.0f * e, -(Natural(x, z + e) - Natural(x, z - e))));
-            vertex.uv = {x, z};
+            vertex.uv = {SecondLean(x, z), kLeanKnown};
             vertex.color = pack(Colour(x, z, vertex.normal, ground, rock, grown), 0.0f);
             mesh.vertices.push_back(vertex);
         }

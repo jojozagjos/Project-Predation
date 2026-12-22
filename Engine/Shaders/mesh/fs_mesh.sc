@@ -623,7 +623,9 @@ void main()
 						float field = SurfacePatches(xz * 0.017 + vec2(41.3, 13.7)) * 0.5 + SurfacePatches(xz * 0.053 + vec2(5.1, 23.9)) * 0.25 +
 						              SurfacePatches(xz * 0.19 + vec2(2.3, 8.8)) * 0.13 + SurfacePatches(xz * 0.7 + vec2(7.7, 1.1)) * 0.08 +
 						              SurfacePatches(xz * 2.3 + vec2(4.4, 9.2)) * 0.04;
-						lay = field - (0.5 + (0.5 - u_blendShape.x) * 0.45);
+						// Where the lie of the land puts it, on the crests or in the hollows (SiteTerrain::SecondLean)
+						float lean = abs(v_texcoord0.y + 8191.0) < 0.5 ? v_texcoord0.x : 0.0;
+						lay = (field - 0.5) * 0.75 + lean * 0.22 - (0.5 - u_blendShape.x) * 0.45;
 					}
 					if (u_blendShape.y > 0.0 && u_shelter.w > -1.0e8)
 					{
@@ -1148,6 +1150,8 @@ void main()
 		fogDistance *= clamp(thick, 0.0, 1.0);
 	}
 	float fogAmount = clamp((fogDistance - u_fogParams.x) / max(u_fogParams.y - u_fogParams.x, 1e-4), 0.0, 1.0);
+	// High ground far off stands clear of the haze lying over the low, on a clear day
+	fogAmount = min(fogAmount, 1.0 - 0.5 * smoothstep(20.0, 650.0, v_worldPos.y - u_cameraPosition.y) * smoothstep(600.0, 1800.0, u_fogParams.y) * smoothstep(1500.0, 3500.0, distanceToCamera));
 	float fogIndoors = max(mix(0.05, 1.0, smoothstep(0.0, 0.35, skyReaches)), smoothstep(15.0, 40.0, distanceToCamera));
 	float fogOutdoors = max(mix(0.35, 1.0, smoothstep(0.0, 0.35, skyReaches)), smoothstep(8.0, 30.0, distanceToCamera));
 	float fogWhere = mix(mix(fogIndoors, fogOutdoors, u_fogParams.z), 1.0, u_mist.z);

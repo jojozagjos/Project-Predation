@@ -94,6 +94,11 @@ public:
     glm::vec3 GroundNormal(float x, float z) const;
     // Whether a place is on the height field
     bool OnField(float x, float z) const;
+    // How a place lies, -1 a hollow to 1 a crest or a bare slope
+    float Lie(float x, float z) const;
+    // Which of those the second ground keeps to
+    void SetSecondLow(bool low) { m_secondLow = low; }
+    float SecondLean(float x, float z) const { return m_secondLow ? -Lie(x, z) : Lie(x, z); }
     // How far a place is from being levelled ground
     float Wildness(float x, float z) const;
 
@@ -122,6 +127,12 @@ public:
     // The land round the site out to the horizon, drawn only
     MeshData FarMesh(const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown = nullptr) const;
     static constexpr float kFar = 12000.0f;
+    // The high ground on the skyline, drawn only; snow on it above `snowLine` metres
+    MeshData RangeMesh(const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown, float snowLine) const;
+    static constexpr float kRangeFrom = 3600.0f;
+    static constexpr float kRangeTo = 11200.0f;
+    // What RangeMesh's colours are painted over
+    static glm::vec3 RangePaint(const glm::vec3& ground, const glm::vec3& rock) { return glm::max(Paint(ground, rock), glm::vec3(0.86f, 0.88f, 0.92f)); }
     // How far anybody may go
     float PastRoam(float x, float z) const;
     // What a way out of the site is, as the land has it
@@ -161,6 +172,8 @@ public:
     static constexpr float kMargin = 260.0f;
     // How far in from the field's edge it is eased into the land round it as that is drawn
     static constexpr float kEdgeEase = 60.0f;
+    // What a ground mesh's v says when its u is its SecondLean
+    static constexpr float kLeanKnown = -8191.0f;
 
 private:
     float At(int i, int j) const { return m_heights[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)]; }
@@ -176,6 +189,8 @@ private:
     float DrawnFar(float x, float z, bool lowered = false) const;
     // The world's landforms at their own size, for the land round the site
     float Macro(float x, float z) const;
+    // How far the high ground on the skyline stands over that
+    float RangeRise(float x, float z) const;
     // Where the land stops anybody going further, past the site's own ground
     float Edge(float x, float z) const;
     // What the ways out of the site that are not canyons do to the land along them (Arm::kind)
@@ -198,6 +213,8 @@ private:
     int m_cells = 0;
     std::vector<float> m_heights;
     std::vector<float> m_wild;
+    std::vector<float> m_lie;
+    bool m_secondLow = false;
     // How much of each corner of it is a stream's bed (0 to 1)
     std::vector<float> m_bed;
     std::vector<float> m_farLines; // FarLines, kept for GroundHeight

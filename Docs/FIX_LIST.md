@@ -1330,3 +1330,6 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1271 | (Your note) Replay a part of the briefing | The parts are along the foot of the briefing screen: start, planet, site, conditions, map, objective. Point at one and press the interact key to play from there, during the briefing or after it. Everybody aboard sees the same. |
 | 1272 | (Your note) Mission crate and items floating at the pad | What lies in the shuttle now flies with it, landing and leaving. It used to stay at the pad in the air. |
 | 1273 | (Your note) The LAUNCH button still covered the flight screen | The screen is higher on the dash and the button is on its own low plate under it, clear of the picture. |
+| 1274 | (Your note) Mountains on the skyline | Every kind of land has its own high ground 4 to 11 km off: sharp ranges, volcano cones, flat-topped tables, worn crater hills, islands off an island. Snow lies on them by how cold the world is. One mesh, so it costs next to nothing. |
+| 1275 | (Your note) Ground that follows the land | The second kind of ground lies where it would: bare rock on the crests and slopes, loose sand, mud and leaves in the hollows. It was only random patches. Footsteps and grass go by it too. |
+| 1276 | Quicker loading on wooded worlds | The far trees are made on another thread, about a second less on a jungle world. |

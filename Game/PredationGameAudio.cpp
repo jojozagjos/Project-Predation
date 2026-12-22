@@ -228,7 +228,7 @@ int PredationGame::SurfaceIndexAt(const glm::vec3& position) const
             // Or where its second ground lies across it (Surfaces::BlendAt)
             else if (onGround && !look.blend.empty() &&
                      Surfaces::BlendAt(position.x, position.z, under.position.y, look.blendShare, ground.HasWater() ? ground.WaterLevel() : -1.0e9f,
-                                       ground.HasWater() ? look.blendShore : 0.0f))
+                                       ground.HasWater() ? look.blendShore : 0.0f, ground.SecondLean(position.x, position.z)))
             {
                 name = Surfaces::StepName(Surfaces::StepOfSet(look.blend, false));
             }

@@ -46,8 +46,10 @@ uint32_t StepOfSet(const std::string& name, bool metal);
 const char* StepName(uint32_t tag);
 // Whether the ground at (x, z) on a site is one of the outcrops of its rock showing through it
 bool OutcropAt(float x, float z, float normalUp);
-// Whether it is the second ground set laid across the first there
-bool BlendAt(float x, float z, float y, float share, float waterLevel, float shore);
+// Whether it is the second ground set laid across the first there; `lean` is SiteTerrain::SecondLean
+bool BlendAt(float x, float z, float y, float share, float waterLevel, float shore, float lean = 0.0f);
+// Whether a set is loose stuff that gathers in the hollows, not what shows bare on the crests
+bool GathersLow(const std::string& name);
 
 } // namespace Surfaces
 

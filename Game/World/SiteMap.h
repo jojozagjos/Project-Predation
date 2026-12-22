@@ -188,6 +188,7 @@ private:
     std::vector<MeshHandle> m_meshHandles;
     MeshLibrary* m_meshLibrary = nullptr;
     Entity m_farLand;
+    Entity m_farRange;
     SiteFauna m_fauna;
     Wildlife m_wildlife;
     float m_signStrength = 0.0f;

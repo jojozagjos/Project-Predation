@@ -358,12 +358,12 @@ bool OutcropAt(float x, float z, float normalUp)
 
 namespace
 {
-float BlendLay(float x, float z, float share)
+float BlendLay(float x, float z, float share, float lean)
 {
     const float patch = Patches(x * 0.017f + 41.3f, z * 0.017f + 13.7f) * 0.5f + Patches(x * 0.053f + 5.1f, z * 0.053f + 23.9f) * 0.25f +
                         Patches(x * 0.19f + 2.3f, z * 0.19f + 8.8f) * 0.13f + Patches(x * 0.7f + 7.7f, z * 0.7f + 1.1f) * 0.08f +
                         Patches(x * 2.3f + 4.4f, z * 2.3f + 9.2f) * 0.04f;
-    return patch - (0.5f + (0.5f - std::clamp(share, 0.0f, 1.0f)) * 0.45f);
+    return (patch - 0.5f) * 0.75f + lean * 0.22f - (0.5f - std::clamp(share, 0.0f, 1.0f)) * 0.45f;
 }
 
 float ShoreLay(float x, float z, float y, float waterLevel, float shore)
@@ -374,9 +374,14 @@ float ShoreLay(float x, float z, float y, float waterLevel, float shore)
 
 } // namespace
 
-bool BlendAt(float x, float z, float y, float share, float waterLevel, float shore)
+bool GathersLow(const std::string& name)
 {
-    const float lay = share > 0.0f ? BlendLay(x, z, share) : -1.0f;
+    return name == "regolith" || name == "sand" || name == "jungle_floor" || name == "storm_flats";
+}
+
+bool BlendAt(float x, float z, float y, float share, float waterLevel, float shore, float lean)
+{
+    const float lay = share > 0.0f ? BlendLay(x, z, share, lean) : -1.0f;
     return std::max(lay, shore > 0.0f ? ShoreLay(x, z, y, waterLevel, shore) : -1.0f) > 0.0f;
 }
 

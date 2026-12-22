@@ -31,6 +31,7 @@
 #include <cmath>
 #include <future>
 #include <map>
+#include <unordered_map>
 #include <set>
 #include <string>
 
@@ -1892,6 +1893,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         terrainMaterial = Surfaces::ApplyBlend(terrainMaterial, m_look.blend, 3.0f, m_look.blendColour, m_look.blendShare,
                                                m_terrain.HasWater() ? m_look.blendShore : 0.0f);
     }
+    m_terrain.SetSecondLow(Surfaces::GathersLow(m_look.blend));
     m_groundMaterial = terrainMaterial;
     m_cliffColour = cliffColour;
     // Made side by side, a row of pieces a thread
@@ -1946,7 +1948,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                                            glm::vec3(0.0f), glm::vec3(1.0f));
             const auto channel = [](float v) { return static_cast<uint32_t>(v * 255.0f + 0.5f); };
             vertex.color = channel(c.r) | (channel(c.g) << 8) | (channel(c.b) << 16) | (255u << 24);
-            vertex.uv = {vertex.position.x, vertex.position.z};
+            vertex.uv = {m_terrain.SecondLean(vertex.position.x, vertex.position.z), SiteTerrain::kLeanKnown};
         }
         builder.AddMesh("site_ground_mouth", Transform{}, caveMouthGround, terrainMaterial, true);
     }
@@ -2018,6 +2020,30 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
             m_entities.push_back(entity);
             m_farLand = entity;
+        }
+    }
+    // The high ground on its skyline
+    m_farRange = Entity{};
+    {
+        // Snow from its foot up where it freezes, higher the warmer it is
+        const bool snows = !m_look.airless && m_look.temperature < 24.0f && m_look.liquid != Look::Liquid::Lava && m_look.liquid != Look::Liquid::Acid;
+        const float snowLine = snows ? std::max(m_look.temperature, 0.0f) * 45.0f + 40.0f : 1.0e6f;
+        const MeshData range = m_terrain.RangeMesh(m_look.ground, cliffColour, grassy ? &grownOver : nullptr, snowLine);
+        if (!range.indices.empty())
+        {
+            Material high = terrainMaterial;
+            high.baseColor = SiteTerrain::RangePaint(m_look.ground, cliffColour);
+            const MeshHandle mesh = meshes.Upload(range, m_tag + "_far_range");
+            m_meshHandles.push_back(mesh);
+            m_farRange = scene.CreateMeshEntity("site_far_range", Transform{}, mesh, high);
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(m_farRange))
+            {
+                renderer->castsShadow = false;
+                renderer->blocksSky = false;
+                renderer->farVisible = true;
+                renderer->ignoresHiddenRegions = true; // ShowFarLand hides it
+            }
+            m_entities.push_back(m_farRange);
         }
     }
     mark("far land");
@@ -2746,6 +2772,35 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         {
             clearings.emplace_back(formation.at.x, formation.at.z, formation.size * 1.1f);
         }
+        const bool lush = m_look.biome == "jungle";
+        const glm::vec3 growth = glm::mix(m_look.ground, lush ? glm::vec3(0.12f, 0.3f, 0.08f) : glm::vec3(0.2f, 0.34f, 0.12f), 0.65f);
+        // The trees of the land round it, past the height field, made meanwhile, in blocks of ground three hundred metres across
+        using FarBlocks = std::map<std::pair<int, int>, MeshData>;
+        std::future<FarBlocks> farTrees = std::async(std::launch::async, [&, growth]
+                                                     {
+                                                         constexpr float kBlock = 300.0f;
+                                                         const MeshData far = SiteScatter::FarTrees(seed, m_look.biome, m_plan, m_terrain, growth * 0.5f, clearings);
+                                                         FarBlocks blocks;
+                                                         std::map<std::pair<int, int>, std::unordered_map<uint32_t, uint32_t>> remap;
+                                                         for (size_t t = 0; t + 2 < far.indices.size(); t += 3)
+                                                         {
+                                                             const glm::vec3& first = far.vertices[far.indices[t]].position;
+                                                             const std::pair<int, int> key{static_cast<int>(std::floor(first.x / kBlock)), static_cast<int>(std::floor(first.z / kBlock))};
+                                                             MeshData& block = blocks[key];
+                                                             std::unordered_map<uint32_t, uint32_t>& to = remap[key];
+                                                             for (size_t k = 0; k < 3; ++k)
+                                                             {
+                                                                 const uint32_t from = far.indices[t + k];
+                                                                 const auto [found, fresh] = to.emplace(from, static_cast<uint32_t>(block.vertices.size()));
+                                                                 if (fresh)
+                                                                 {
+                                                                     block.vertices.push_back(far.vertices[from]);
+                                                                 }
+                                                                 block.indices.push_back(found->second);
+                                                             }
+                                                         }
+                                                         return blocks;
+                                                     });
         std::vector<SiteScatter::Item> scattered = SiteScatter::Plan(seed, m_look.biome, m_plan, m_terrain, clearings);
         // On airless ground, a third as much lying about, and no spires
         if (m_look.airless)
@@ -2760,8 +2815,6 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
             scattered.resize(kept);
         }
-        const bool lush = m_look.biome == "jungle";
-        const glm::vec3 growth = glm::mix(m_look.ground, lush ? glm::vec3(0.12f, 0.3f, 0.08f) : glm::vec3(0.2f, 0.34f, 0.12f), 0.65f);
         mark("plan scatter");
         const bool mossy = m_look.biome == "jungle" || m_look.biome == "temperate" || m_look.biome == "oceanic";
         Material plain = Material::Diffuse(glm::vec3(1.0f), 0.85f);
@@ -3121,53 +3174,6 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
             PRED_LOG_INFO(Gameplay, "Site sea ice ({:.0f} degrees): {} floes, {} bergs", m_look.temperature, floes, bergs);
         }
-        // The trees of the land round it, past the height field
-        {
-            const MeshData far = SiteScatter::FarTrees(seed, m_look.biome, m_plan, m_terrain, growth * 0.5f, clearings);
-            if (!far.indices.empty())
-            {
-                // In blocks of ground three hundred metres across
-                constexpr float kBlock = 300.0f;
-                m_farTrees.clear();
-                std::map<std::pair<int, int>, MeshData> blocks;
-                std::map<std::pair<int, int>, std::map<uint32_t, uint32_t>> remap;
-                for (size_t t = 0; t + 2 < far.indices.size(); t += 3)
-                {
-                    const glm::vec3& first = far.vertices[far.indices[t]].position;
-                    const std::pair<int, int> key{static_cast<int>(std::floor(first.x / kBlock)), static_cast<int>(std::floor(first.z / kBlock))};
-                    MeshData& block = blocks[key];
-                    std::map<uint32_t, uint32_t>& to = remap[key];
-                    for (size_t k = 0; k < 3; ++k)
-                    {
-                        const uint32_t from = far.indices[t + k];
-                        auto found = to.find(from);
-                        if (found == to.end())
-                        {
-                            found = to.emplace(from, static_cast<uint32_t>(block.vertices.size())).first;
-                            block.vertices.push_back(far.vertices[from]);
-                        }
-                        block.indices.push_back(found->second);
-                    }
-                }
-                for (const auto& [key, block] : blocks)
-                {
-                    const MeshHandle mesh = meshes.Upload(block, m_tag + "_far_trees_" + std::to_string(key.first) + "_" + std::to_string(key.second));
-                    m_meshHandles.push_back(mesh);
-                    const Entity entity = scene.CreateMeshEntity("site_far_trees", Transform{}, mesh, Material::Diffuse(glm::vec3(1.0f), 0.85f));
-                    if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
-                    {
-                        renderer->castsShadow = false;
-                        renderer->blocksSky = false;
-                        renderer->farVisible = true;
-                        renderer->ignoresHiddenRegions = true; // ShowFarLand hides it
-                    }
-                    m_entities.push_back(entity);
-                    m_farTrees.push_back(entity);
-                }
-                PRED_LOG_INFO(Gameplay, "Site trees: {} near, {} far vertices in {} blocks", std::count_if(scattered.begin(), scattered.end(), [](const SiteScatter::Item& item) { return item.kind == SiteScatter::Kind::Tree; }), far.vertices.size(), blocks.size());
-            }
-        }
-        mark("far trees");
         // Its rocks there, the same way (SiteScatter::FarScatter)
         {
             const MeshData far = SiteScatter::FarScatter(seed, m_look.biome, m_plan, m_terrain, m_look.rock, clearings, m_look.airless);
@@ -3707,6 +3713,28 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         builder.SetShadows(true);
         mark("drifts");
+        // The far trees, made by now
+        while (farTrees.wait_for(std::chrono::milliseconds(300)) != std::future_status::ready)
+        {
+            LoadingPulse();
+        }
+        m_farTrees.clear();
+        for (const auto& [key, block] : farTrees.get())
+        {
+            const MeshHandle mesh = meshes.Upload(block, m_tag + "_far_trees_" + std::to_string(key.first) + "_" + std::to_string(key.second));
+            m_meshHandles.push_back(mesh);
+            const Entity entity = scene.CreateMeshEntity("site_far_trees", Transform{}, mesh, Material::Diffuse(glm::vec3(1.0f), 0.85f));
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+            {
+                renderer->castsShadow = false;
+                renderer->blocksSky = false;
+                renderer->farVisible = true;
+                renderer->ignoresHiddenRegions = true; // ShowFarLand hides it
+            }
+            m_entities.push_back(entity);
+            m_farTrees.push_back(entity);
+        }
+        mark("far trees");
         // The grass all over where the world grows it (UpdateCover)
         m_coverDensity = m_look.biome == "jungle" ? 6.5f : m_look.biome == "temperate" ? 5.2f : m_look.biome == "oceanic" ? 3.8f : 0.0f;
         m_tufts.clear();
@@ -4373,7 +4401,7 @@ bool SiteMap::InReach(const glm::vec3& at) const
 void SiteMap::ShowFarLand(Scene& scene, const glm::vec3& eye, bool there)
 {
     const bool over = m_built && there && Overhead(eye);
-    std::vector<Entity> far{m_farLand, m_farScatter};
+    std::vector<Entity> far{m_farLand, m_farRange, m_farScatter};
     far.insert(far.end(), m_farTrees.begin(), m_farTrees.end());
     far.insert(far.end(), m_farParts.begin(), m_farParts.end());
     for (const Entity each : far)
@@ -4779,7 +4807,7 @@ MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float ma
                 }
                 if (!m_look.blend.empty() && Surfaces::StepName(Surfaces::StepOfSet(m_look.blend, false)) != std::string_view("grass") &&
                     Surfaces::BlendAt(x, z, m_terrain.Height(x, z), m_look.blendShare, m_terrain.WaterLevel(),
-                                      m_terrain.HasWater() ? m_look.blendShore : 0.0f))
+                                      m_terrain.HasWater() ? m_look.blendShore : 0.0f, m_terrain.SecondLean(x, z)))
                 {
                     continue;
                 }

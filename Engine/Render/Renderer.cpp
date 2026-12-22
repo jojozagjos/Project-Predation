@@ -435,6 +435,11 @@ void Renderer::EndFrame()
         bgfx::requestScreenShot(BGFX_INVALID_HANDLE, impl.pendingScreenshot.c_str());
         impl.pendingScreenshot.clear();
     }
+    // Long enough without a picture and a second graphics chip goes to sleep, and is slow to wake
+    if (const std::chrono::duration<double> gap = std::chrono::steady_clock::now() - impl.shownAt; gap.count() > 1.0 && impl.frameNumber > 0)
+    {
+        PRED_LOG_INFO(Render, "{:.1f} s without a picture", gap.count());
+    }
     impl.frameNumber = bgfx::frame();
     impl.drawing = false;
     impl.shownAt = std::chrono::steady_clock::now();
