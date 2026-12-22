@@ -26,6 +26,7 @@ set(PRED_GAME_SOURCES
     PredationGameWindows.cpp
     PredationGameIce.cpp
     PredationGameGeysers.cpp
+    PredationGameGas.cpp
     PredationGameImpacts.cpp
     PredationGameSiteKept.cpp
     PredationGamePlant.cpp
@@ -209,11 +210,14 @@ set(PRED_GAME_SOURCES
     World/Surfaces.h
     World/Surfaces.cpp
     World/Weather.cpp
+    World/StormWall.h
+    World/StormWall.cpp
     World/Footprints.h
     World/Footprints.cpp
     World/Particles.cpp
     World/Flames.h
     World/Flames.cpp
+    World/GasLeaks.cpp
     World/Splashes.h
     World/Splashes.cpp
     World/ShipLayout.h

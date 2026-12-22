@@ -88,6 +88,68 @@ float Weather::SpellAt(uint32_t seed, double clock)
     return glm::smoothstep(0.28f, 0.62f, spell) * (0.55f + 0.75f * hard);
 }
 
+namespace
+{
+constexpr double kFrontEvery = 1500.0;
+
+float Roll(uint32_t a, uint32_t b)
+{
+    uint32_t h = a * 0x8DA6B343u ^ b * 0xD8163841u;
+    h ^= h >> 13;
+    h *= 0x5BD1E995u;
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    return static_cast<float>(h & 0xFFFFFFu) / static_cast<float>(0x1000000u);
+}
+
+// One stretch of time's front: when it gets here and how long it blows, or nothing
+bool FrontOf(uint32_t seed, int64_t slot, double& here, float& blows)
+{
+    const uint32_t key = seed * 31u + static_cast<uint32_t>(slot);
+    here = (static_cast<double>(slot) + 0.1 + 0.65 * Roll(key, 2u)) * kFrontEvery;
+    blows = 130.0f + 130.0f * Roll(key, 3u);
+    return Roll(key, 1u) < 0.6f;
+}
+} // namespace
+
+Weather::Front Weather::FrontAt(uint32_t seed, double clock)
+{
+    Front front;
+    const auto now = static_cast<int64_t>(std::floor(clock / kFrontEvery));
+    for (int64_t slot = now - 1; slot <= now + 1; ++slot)
+    {
+        double here = 0.0;
+        float blows = 0.0f;
+        if (!FrontOf(seed, slot, here, blows) || clock > here + blows)
+        {
+            continue;
+        }
+        const float due = static_cast<float>(here - clock);
+        if (due < front.due)
+        {
+            front.due = due;
+            // A little of it ahead of the wall, then all of it at once, then slowly gone
+            front.strength = due > 0.0f ? 0.5f * glm::smoothstep(16.0f, 0.0f, due)
+                                        : glm::mix(0.5f, 1.0f, glm::smoothstep(0.0f, 4.0f, -due)) * (1.0f - glm::smoothstep(blows - 45.0f, blows, -due));
+        }
+    }
+    return front;
+}
+
+double Weather::NextFront(uint32_t seed, double clock)
+{
+    for (auto slot = static_cast<int64_t>(std::floor(clock / kFrontEvery));; ++slot)
+    {
+        double here = 0.0;
+        float blows = 0.0f;
+        if (FrontOf(seed, slot, here, blows) && here > clock)
+        {
+            return here;
+        }
+    }
+}
+
 void Weather::Make(Kind kind, const glm::vec3& eye)
 {
     m_pieces.clear();

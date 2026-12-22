@@ -86,7 +86,7 @@ struct Planner
     }
 
     // The building's shape (Options::massing)
-    void Shape(FacilityLayout::Massing massing, bool ruined)
+    void Shape(FacilityLayout::Massing massing, bool ruined, bool sunken)
     {
         using Massing = FacilityLayout::Massing;
         constexpr int kArm = 6;
@@ -239,8 +239,8 @@ struct Planner
                 if (shaped)
                 {
                     std::fill(h.begin(), h.end(), plan.ground);
-                    const int bw = random.Int(8, std::max(8, std::min(11, length - 4)));
-                    const int bd = random.Int(6, std::max(6, std::min(8, deep - 4)));
+                    const int bw = sunken ? random.Int(7, 8) : random.Int(8, std::max(8, std::min(11, length - 4)));
+                    const int bd = sunken ? 6 : random.Int(6, std::max(6, std::min(8, deep - 4)));
                     const int u0 = random.Int(2, std::max(2, length - bw - 2));
                     for (int u = u0; u < u0 + bw && u < length; ++u)
                     {
@@ -263,7 +263,7 @@ struct Planner
                 const int s = random.Int(0, 3);
                 fromSide(s, 0, s < 2 ? d : w, 0, random.Int(kArm, std::max(kArm, (s < 2 ? w : d) / 2)), random.Int(lowest, top - 1));
             }
-            if (shaped && Fits(h, massing == Massing::Buried))
+            if (shaped && Fits(h, massing == Massing::Buried, sunken ? 36 : 48))
             {
                 plan.heights = std::move(h);
                 break;
@@ -314,7 +314,7 @@ struct Planner
                     left += here > 0 ? 1 : 0;
                 }
             }
-            if (cut >= 6 && left >= cut * 2 && Fits(h, false))
+            if (cut >= 6 && left >= cut * 2 && Fits(h, false, 48))
             {
                 plan.heights = std::move(h);
                 plan.ruin = std::move(ruin);
@@ -336,7 +336,7 @@ struct Planner
         }
     }
 
-    bool Fits(const std::vector<int>& h, bool buried) const
+    bool Fits(const std::vector<int>& h, bool buried, int fewest) const
     {
         const int w = plan.width;
         const int d = plan.depth;
@@ -391,7 +391,7 @@ struct Planner
                     }
                 }
             }
-            if (reached != count || count < 48)
+            if (reached != count || count < fewest)
             {
                 return false;
             }
@@ -3708,7 +3708,7 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
         plan.depth = std::max(options.depth, std::max(options.least, 7));
         plan.cells.assign(static_cast<size_t>(plan.floors * plan.width * plan.depth), Cell::Solid);
         plan.roomOf.assign(plan.cells.size(), -1);
-        planner.Shape(options.massing, options.ruined);
+        planner.Shape(options.massing, options.ruined, options.sunken);
         planner.PlaceLift();
         planner.PlaceStairwells();
         planner.LayCorridors();

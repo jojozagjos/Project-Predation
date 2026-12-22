@@ -693,7 +693,63 @@ void PredationGame::RegisterDroneCommands()
                                 m_lookPitch = -0.35f;
                                 PRED_LOG_INFO(Gameplay, "site_ice: place {} of {} at {:.1f} {:.1f}, {:.1f} across, holds {:.2f}", k, places.size(), ice.at.x, ice.at.y, ice.reach * 2.0f, ice.holds);
                             });
-    console.RegisterCommand("site_vent", "Stand by one of the site's vents or geysers: site_vent [n]; site_vent <n> <metres>: so far off; a geyser is put on to where it is about to go up",
+    console.RegisterCommand("site_ravine", "Stand at a way over the site's ravine: site_ravine [n]; site_ravine <n> down: in it, looking along; site_ravine <n> by: at its edge, seeing the way over",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const SiteTerrain::Ravine& ravine = m_facility.Terrain().GetRavine();
+                                if (ravine.spans.empty())
+                                {
+                                    m_app->GetConsole().PrintError("No ravine here.");
+                                    return;
+                                }
+                                const SiteTerrain::Span& span = ravine.spans[(args.size() > 1 ? static_cast<size_t>(std::max(std::atoi(args[1].c_str()), 0)) : 0) % ravine.spans.size()];
+                                const glm::vec2 over = glm::normalize(span.b - span.a);
+                                const glm::vec2 along{-over.y, over.x};
+                                const std::string how = args.size() > 2 ? args[2] : "";
+                                const glm::vec2 middle = (span.a + span.b) * 0.5f;
+                                const glm::vec2 at = how == "down" ? middle - along * 16.0f : how == "by" ? span.a - along * 14.0f : span.a - over * 2.0f;
+                                const glm::vec2 to = (how.empty() ? span.b : middle) - at;
+                                m_player.Teleport({at.x, m_facility.Terrain().Height(at.x, at.y) + 0.3f, at.y});
+                                m_lookYaw = std::atan2(to.x, -to.y);
+                                m_lookPitch = how == "down" ? 0.25f : how == "by" ? -0.3f : -0.25f;
+                            });
+    console.RegisterCommand("site_ore", "Stand so far from an outcrop of ore, facing it: site_ore [n] [metres]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (m_deposits.empty())
+                                {
+                                    m_app->GetConsole().PrintError("No ore here.");
+                                    return;
+                                }
+                                const size_t k = args.size() > 1 ? static_cast<size_t>(std::max(std::atoi(args[1].c_str()), 0)) % m_deposits.size() : 0;
+                                const float off = args.size() > 2 ? static_cast<float>(std::atof(args[2].c_str())) : 6.0f;
+                                const glm::vec3& at = m_deposits[k].at;
+                                m_player.Teleport({at.x, m_facility.Terrain().GroundHeight(at.x, at.z + off) + 0.1f, at.z + off});
+                                m_lookYaw = 0.0f;
+                                m_lookPitch = -0.1f;
+                                PRED_LOG_INFO(Gameplay, "Ore {}: {}, {} left", k, m_deposits[k].key, m_deposits[k].units);
+                            });
+    console.RegisterCommand("site_gas", "Stand in a room with gas leaking: site_gas [n]; site_gas <n> light: and it is lit",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (m_gas.empty())
+                                {
+                                    m_app->GetConsole().PrintError("No gas leaking here.");
+                                    return;
+                                }
+                                const size_t k = args.size() > 1 ? static_cast<size_t>(std::max(std::atoi(args[1].c_str()), 0)) % m_gas.size() : 0;
+                                if (args.size() > 2)
+                                {
+                                    LightGas(static_cast<int>(k), -1);
+                                    return;
+                                }
+                                const GasLeak& leak = m_gas[k].leak;
+                                const glm::vec3 middle = leak.Middle();
+                                m_player.Teleport({middle.x, leak.min.y + 0.05f, middle.z});
+                                m_lookYaw = std::atan2(leak.at.x - middle.x, -(leak.at.z - middle.z));
+                                m_lookPitch = -0.15f;
+                            });
+    console.RegisterCommand("site_geyser", "Stand by one of the site's vents or geysers: site_geyser [n]; site_geyser <n> <metres>: so far off; a geyser is put on to where it is about to go up",
                             [this](const std::vector<std::string>& args)
                             {
                                 const std::vector<Vents::Vent>& vents = m_facility.GetVents();
@@ -716,7 +772,7 @@ void PredationGame::RegisterDroneCommands()
                                 PRED_LOG_INFO(Gameplay, "site_vent: {} of {} at {:.1f} {:.1f}, strength {:.2f}, goes up every {:.0f} s", k, vents.size(), vent.at.x, vent.at.z, vent.strength, vent.every);
                             });
     console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] [back] (adit 0 the mine's, 1 on another building's joined to it; back: from the cave); "
-                            "site_cave [n] water: over the water in its lowest chamber, if it is flooded; site_cave [n] dug <0 to 1>: so far along its track",
+                            "site_cave [n] water: over the water in its lowest chamber, if it is flooded; site_cave [n] dug <0 to 1>: so far along its track; site_cave [n] sink: beside where its roof has fallen in",
                             [this](const std::vector<std::string>& args)
                             {
                                 const SitePlan& plan = m_facility.Plan();
@@ -743,6 +799,19 @@ void PredationGame::RegisterDroneCommands()
                                     m_player.Teleport(at);
                                     m_lookPitch = -0.2f;
                                     PRED_LOG_INFO(Gameplay, "site_cave: cave {} over its water at {:.1f} {:.1f} {:.1f} (a chamber {:.1f} across)", c, at.x, at.y, at.z, lowest->w);
+                                    return;
+                                }
+                                if (args.size() >= 3 && args[2] == "sink")
+                                {
+                                    if (cave.sink.w <= 0.0f)
+                                    {
+                                        m_app->GetConsole().PrintError("That cave's roof is whole.");
+                                        return;
+                                    }
+                                    const glm::vec2 at{cave.sink.x, cave.sink.z + cave.sink.w + 5.0f};
+                                    m_player.Teleport({at.x, m_facility.Terrain().Height(at.x, at.y) + 0.3f, at.y});
+                                    m_lookYaw = 0.0f;
+                                    m_lookPitch = -0.7f;
                                     return;
                                 }
                                 if (args.size() >= 3 && args[2] == "dug")

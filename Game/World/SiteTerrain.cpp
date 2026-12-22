@@ -1374,6 +1374,11 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
     {
         PlanLake(plan, levelRects, (static_cast<uint64_t>(m_seed) << 16) ^ 0x1A4Eull);
     }
+    m_ravine = {};
+    if (m_water == Water::None && !stream && !m_openEdge)
+    {
+        PlanRavine(plan, levelRects, (static_cast<uint64_t>(m_seed) << 18) ^ 0x4A71ull);
+    }
     m_farLines = FarLines();
     // How each corner lies against the ground a few steps and a stone's throw round it
     m_lie.assign(m_heights.size(), 0.0f);
@@ -1455,54 +1460,304 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
     }
 }
 
+float SiteTerrain::Clearance(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, const glm::vec2& p, bool trails) const
+{
+    float nearest = FromRoad(p.x, p.y);
+    for (const auto& [low, high] : built)
+    {
+        nearest = std::min(nearest, FromRect(p, low, high));
+    }
+    for (size_t k = 0; trails && k < m_trails.size(); ++k)
+    {
+        nearest = std::min(nearest, FromSegment(p, m_trails[k].first, m_trails[k].second) - 2.0f);
+    }
+    for (const SitePlan::Block& block : plan.blocks)
+    {
+        if (block.kind != SitePlan::BlockKind::Rock)
+        {
+            nearest = std::min(nearest, glm::distance(p, glm::vec2(block.centre.x, block.centre.z)) - std::max(block.size.x, block.size.z) * 0.5f);
+        }
+    }
+    for (const SitePlan::Tunnel& tunnel : plan.tunnels)
+    {
+        for (const glm::ivec2& cell : tunnel.cells)
+        {
+            nearest = std::min(nearest, glm::distance(p, m_origin + (glm::vec2(cell) + 0.5f) * FacilityLayout::kCell) - 4.0f);
+        }
+    }
+    for (const SitePlan::Cave& cave : plan.caves)
+    {
+        for (const SitePlan::Cave::Passage& passage : cave.passages)
+        {
+            if (std::max(passage.a.y, passage.b.y) + passage.radius > m_base - 16.0f)
+            {
+                nearest = std::min(nearest, FromSegment(p, {passage.a.x, passage.a.z}, {passage.b.x, passage.b.z}) - passage.radius - 2.0f);
+            }
+        }
+        for (const glm::vec4& chamber : cave.chambers)
+        {
+            if (chamber.y + chamber.w > m_base - 16.0f)
+            {
+                nearest = std::min(nearest, glm::distance(p, glm::vec2(chamber.x, chamber.z)) - chamber.w - 2.0f);
+            }
+        }
+    }
+    return nearest;
+}
+
+void SiteTerrain::PlanRavine(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, uint64_t seed)
+{
+    Random random(seed);
+    const float likely = m_shape == Shape::Canyons || m_shape == Shape::Mesas || m_shape == Shape::LavaPlain ? 0.7f
+                         : m_shape == Shape::Glacial || m_shape == Shape::IceSheet || m_shape == Shape::Karst ? 0.6f
+                         : m_shape == Shape::Flat || m_shape == Shape::Rolling                                ? 0.25f
+                                                                                                              : 0.45f;
+    if (random.Unit() > likely)
+    {
+        return;
+    }
+    const glm::vec2 landing{plan.landing.x, plan.landing.z};
+    const float half = random.Range(2.6f, 4.6f);
+    const float deep = random.Range(8.0f, 12.5f);
+    constexpr float kStep = 5.0f;
+    const auto open = [&](const glm::vec2& p)
+    {
+        return OnField(p.x, p.y) && PastRoam(p.x, p.y) < 15.0f && Wildness(p.x, p.y) > 0.9f && glm::distance(p, landing) > 32.0f + half && Clearance(plan, built, p, false) > half + 5.0f;
+    };
+    const auto boulder = [&](const glm::vec2& p)
+    {
+        return std::any_of(plan.blocks.begin(), plan.blocks.end(), [&](const SitePlan::Block& block)
+                           { return block.kind == SitePlan::BlockKind::Rock && glm::distance(p, glm::vec2(block.centre.x, block.centre.z)) < half + 4.0f + std::max(block.size.x, block.size.z) * 0.5f; });
+    };
+    // The longest way across open ground, best where people walk
+    Ravine best;
+    float most = 0.0f;
+    std::vector<std::pair<glm::vec2, glm::vec2>> crossed; // where a trail goes over it, and which way it runs there
+    for (int attempt = 0; attempt < 160; ++attempt)
+    {
+        std::vector<glm::vec2> line{m_origin + glm::vec2(random.Range(-20.0f, m_size + 20.0f), random.Range(-20.0f, m_size + 20.0f))};
+        if (!open(line.front()))
+        {
+            continue;
+        }
+        const float wanted = random.Range(75.0f, 140.0f);
+        for (int end = 0; end < 2; ++end)
+        {
+            float heading = end == 0 ? random.Range(0.0f, 6.2831853f) : 0.0f;
+            if (end == 1)
+            {
+                if (line.size() < 2)
+                {
+                    break;
+                }
+                std::reverse(line.begin(), line.end());
+                const glm::vec2 on = line.back() - line[line.size() - 2];
+                heading = std::atan2(on.y, on.x);
+            }
+            const float upTo = end == 0 ? wanted * 0.5f : wanted;
+            while (static_cast<float>(line.size()) * kStep < upTo)
+            {
+                glm::vec2 next{0.0f};
+                bool found = false;
+                for (int turn = 0; turn < 6 && !found; ++turn)
+                {
+                    const float way = heading + random.Range(-0.3f, 0.3f) * (1.0f + 0.4f * static_cast<float>(turn));
+                    next = line.back() + glm::vec2(std::cos(way), std::sin(way)) * kStep;
+                    // Not up or down a cliff
+                    found = open(next) && !boulder(next) && std::abs(Height(next.x, next.y) - Height(line.back().x, line.back().y)) < kStep * 0.5f;
+                    heading = found ? way : heading;
+                }
+                if (!found)
+                {
+                    break;
+                }
+                line.push_back(next);
+            }
+        }
+        const float length = static_cast<float>(line.size() - 1) * kStep;
+        if (length < 60.0f)
+        {
+            continue;
+        }
+        std::vector<std::pair<glm::vec2, glm::vec2>> over;
+        bool fair = true;
+        for (const auto& [from, to] : m_trails)
+        {
+            for (size_t k = 0; k + 1 < line.size(); ++k)
+            {
+                const glm::vec2 r = line[k + 1] - line[k];
+                const glm::vec2 s = to - from;
+                const float turned = r.x * s.y - r.y * s.x;
+                if (std::abs(turned) < 1.0e-4f)
+                {
+                    continue;
+                }
+                const glm::vec2 q = from - line[k];
+                const float u = (q.x * s.y - q.y * s.x) / turned;
+                const float v = (q.x * r.y - q.y * r.x) / turned;
+                if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)
+                {
+                    continue;
+                }
+                const glm::vec2 where = line[k] + r * u;
+                const bool apart = std::none_of(over.begin(), over.end(), [&](const auto& other) { return glm::distance(other.first, where) < 9.0f; });
+                if (apart)
+                {
+                    over.emplace_back(where, glm::normalize(r));
+                }
+            }
+        }
+        fair = over.size() <= 3;
+        const float score = length + (over.empty() ? 0.0f : 45.0f) - 0.12f * glm::distance(line[line.size() / 2], m_origin + glm::vec2(m_size * 0.5f));
+        if (fair && score > most)
+        {
+            most = score;
+            best.line = line;
+            crossed = over;
+        }
+    }
+    if (best.line.empty())
+    {
+        return;
+    }
+    const float length = static_cast<float>(best.line.size() - 1) * kStep;
+    for (size_t k = 0; k < best.line.size(); ++k)
+    {
+        // Rising and closing at both ends, so it can be walked out of
+        const float along = static_cast<float>(k) * kStep;
+        const float in = std::min(along, length - along);
+        best.half.push_back(half * (0.4f + 0.6f * Smooth(0.0f, 24.0f, in)));
+        best.depth.push_back(deep * Smooth(-2.0f, 34.0f, in));
+    }
+    if (crossed.size() < 2)
+    {
+        const size_t k = best.line.size() / 2 + static_cast<size_t>(random.Range(0.0f, 4.0f)) - 2;
+        const glm::vec2 where = best.line[k];
+        if (std::none_of(crossed.begin(), crossed.end(), [&](const auto& other) { return glm::distance(other.first, where) < 18.0f; }))
+        {
+            crossed.emplace_back(where, glm::normalize(best.line[k + 1] - best.line[k]));
+        }
+    }
+    m_ravine = best;
+    ForRows(m_cells, [&](int j)
+    {
+        for (int i = 0; i <= m_cells; ++i)
+        {
+            const glm::vec2 p = m_min + glm::vec2(static_cast<float>(i), static_cast<float>(j)) * kCell;
+            float wide = 0.0f;
+            float down = 0.0f;
+            const float out = FromRavine(p, wide, down);
+            if (out > 14.0f)
+            {
+                continue;
+            }
+            const float edge = out - wide * (1.0f + 0.5f * Fbm(p.x, p.y, 13.0f, 3, m_seed + 91u));
+            const float wall = 1.0f - Smooth(-0.6f, 2.0f, edge);
+            const float worn = 0.5f * std::exp(-std::max(edge, 0.0f) / 2.5f) * std::min(down / 6.0f, 1.0f);
+            m_heights[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)] -=
+                wall * (down + 0.9f * Fbm(p.x, p.y, 8.0f, 2, m_seed + 92u) * std::min(down / 6.0f, 1.0f)) + worn * (1.0f - wall);
+        }
+    });
+    // Rock left standing over it, where the trails cross
+    for (const auto& [where, way] : crossed)
+    {
+        float wide = 0.0f;
+        float down = 0.0f;
+        FromRavine(where, wide, down);
+        const glm::vec2 across{-way.y, way.x};
+        const float reach = wide * 1.35f + 4.2f;
+        m_ravine.spans.push_back({where - across * reach, where + across * reach, random.Range(1.3f, 1.9f)});
+    }
+}
+
+float SiteTerrain::FromRavine(const glm::vec2& p, float& wide, float& down) const
+{
+    float nearest = 1.0e9f;
+    for (size_t k = 0; k + 1 < m_ravine.line.size(); ++k)
+    {
+        const glm::vec2 a = m_ravine.line[k];
+        const glm::vec2 run = m_ravine.line[k + 1] - a;
+        const float t = std::clamp(glm::dot(p - a, run) / std::max(glm::dot(run, run), 1.0e-4f), 0.0f, 1.0f);
+        const float out = glm::distance(p, a + run * t);
+        if (out < nearest)
+        {
+            nearest = out;
+            wide = glm::mix(m_ravine.half[k], m_ravine.half[k + 1], t);
+            down = glm::mix(m_ravine.depth[k], m_ravine.depth[k + 1], t);
+        }
+    }
+    return nearest;
+}
+
+MeshData SiteTerrain::SpanMesh(size_t index) const
+{
+    const Span& span = m_ravine.spans[index];
+    const auto power = [](float v, float to) { return (v < 0.0f ? -1.0f : 1.0f) * std::pow(std::abs(v), to); };
+    MeshData mesh;
+    const glm::vec2 run = span.b - span.a;
+    const float length = glm::length(run);
+    const glm::vec2 along = run / std::max(length, 1.0e-3f);
+    const glm::vec2 across{-along.y, along.x};
+    const float from = Height(span.a.x, span.a.y);
+    const float to = Height(span.b.x, span.b.y);
+    const uint32_t s = m_seed + 300u + static_cast<uint32_t>(index) * 7u;
+    constexpr uint32_t kRound = 18;
+    const auto steps = static_cast<uint32_t>(std::max(length / 0.6f, 12.0f));
+    for (uint32_t k = 0; k <= steps; ++k)
+    {
+        const float t = static_cast<float>(k) / static_cast<float>(steps);
+        const float end = std::abs(t * 2.0f - 1.0f); // 0 in the middle, 1 where it joins the ground
+        const glm::vec2 middle = span.a + run * t + across * (0.5f * Fbm(t * length, 3.0f, 7.0f, 2, s));
+        const float top = glm::mix(from, to, t) + 0.16f - 0.5f * std::pow(end, 6.0f);
+        const float thick = 0.95f + 2.6f * end * end;
+        const float wide = span.half * (1.0f + 0.6f * end * end + 0.3f * Fbm(t * length, 11.0f, 4.0f, 2, s + 1u));
+        for (uint32_t r = 0; r < kRound; ++r)
+        {
+            const float a = 6.2831853f * static_cast<float>(r) / static_cast<float>(kRound);
+            const float side = power(std::cos(a), 0.6f);
+            const float up = power(std::sin(a), 0.5f);
+            const float rough = Fbm(middle.x + side * 3.0f, middle.y + up * 3.0f + top, 1.7f, 3, s + 2u);
+            const float out = wide * side * (1.0f + 0.25f * rough);
+            MeshVertex vertex;
+            const glm::vec2 at = middle + across * out;
+            vertex.position = {at.x, top - thick * (0.5f - 0.5f * up) - (up < 0.0f ? 0.5f * rough : 0.0f) + (up > 0.9f ? 0.12f * rough : 0.0f), at.y};
+            const float shade = std::clamp(0.82f + 0.35f * rough + (up > 0.8f ? 0.1f : -0.08f), 0.0f, 1.0f);
+            const auto byte = static_cast<uint32_t>(shade * 255.0f + 0.5f);
+            vertex.color = byte | (byte << 8) | (byte << 16) | (255u << 24);
+            mesh.vertices.push_back(vertex);
+        }
+    }
+    for (uint32_t k = 0; k < steps; ++k)
+    {
+        for (uint32_t r = 0; r < kRound; ++r)
+        {
+            const uint32_t n = (r + 1) % kRound;
+            const uint32_t a = k * kRound;
+            const uint32_t b = a + kRound;
+            mesh.indices.insert(mesh.indices.end(), {a + r, a + n, b + r, a + n, b + n, b + r});
+        }
+    }
+    std::vector<glm::vec3> normals(mesh.vertices.size(), glm::vec3(0.0f));
+    for (size_t k = 0; k + 2 < mesh.indices.size(); k += 3)
+    {
+        const glm::vec3 p = mesh.vertices[mesh.indices[k]].position;
+        const glm::vec3 face = glm::cross(mesh.vertices[mesh.indices[k + 1]].position - p, mesh.vertices[mesh.indices[k + 2]].position - p);
+        for (size_t c = 0; c < 3; ++c)
+        {
+            normals[mesh.indices[k + c]] += face;
+        }
+    }
+    for (size_t v = 0; v < normals.size(); ++v)
+    {
+        mesh.vertices[v].normal = glm::length(normals[v]) > 1.0e-8f ? glm::normalize(normals[v]) : glm::vec3(0.0f, 1.0f, 0.0f);
+    }
+    return mesh;
+}
+
 void SiteTerrain::PlanLake(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, uint64_t seed)
 {
     Random random(seed);
-    // How far a place is from anything the water must keep off
-    const auto clear = [&](const glm::vec2& p)
-    {
-        float nearest = FromRoad(p.x, p.y);
-        for (const auto& [low, high] : built)
-        {
-            nearest = std::min(nearest, FromRect(p, low, high));
-        }
-        for (const auto& [a, b] : m_trails)
-        {
-            nearest = std::min(nearest, FromSegment(p, a, b) - 2.0f);
-        }
-        for (const SitePlan::Block& block : plan.blocks)
-        {
-            if (block.kind != SitePlan::BlockKind::Rock)
-            {
-                nearest = std::min(nearest, glm::distance(p, glm::vec2(block.centre.x, block.centre.z)) - std::max(block.size.x, block.size.z) * 0.5f);
-            }
-        }
-        for (const SitePlan::Tunnel& tunnel : plan.tunnels)
-        {
-            for (const glm::ivec2& cell : tunnel.cells)
-            {
-                nearest = std::min(nearest, glm::distance(p, m_origin + (glm::vec2(cell) + 0.5f) * FacilityLayout::kCell) - 4.0f);
-            }
-        }
-        for (const SitePlan::Cave& cave : plan.caves)
-        {
-            for (const SitePlan::Cave::Passage& passage : cave.passages)
-            {
-                if (std::max(passage.a.y, passage.b.y) + passage.radius > m_base - 16.0f)
-                {
-                    nearest = std::min(nearest, FromSegment(p, {passage.a.x, passage.a.z}, {passage.b.x, passage.b.z}) - passage.radius - 2.0f);
-                }
-            }
-            for (const glm::vec4& chamber : cave.chambers)
-            {
-                if (chamber.y + chamber.w > m_base - 16.0f)
-                {
-                    nearest = std::min(nearest, glm::distance(p, glm::vec2(chamber.x, chamber.z)) - chamber.w - 2.0f);
-                }
-            }
-        }
-        return nearest;
-    };
+    const auto clear = [&](const glm::vec2& p) { return Clearance(plan, built, p, true); };
     // Its level: under the ways about the site, and with little of the land round it under water
     std::vector<float> heights;
     for (float z = -kRoam; z < m_size + kRoam; z += 8.0f)

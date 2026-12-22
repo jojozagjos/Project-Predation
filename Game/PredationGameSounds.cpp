@@ -722,8 +722,10 @@ void PredationGame::UpdateAmbience(float dt)
     const float rain = kind == Weather::Kind::Rain ? amount : 0.0f;
     const float heavy = glm::smoothstep(0.55f, 0.9f, rain);
     const float gale = (atSite || atOutpost) && kind != Weather::Kind::Dust && kind != Weather::Kind::Snow ? glm::smoothstep(7.0f, 18.0f, windSpeed) : 0.0f;
-    const float sand = kind == Weather::Kind::Dust ? amount : 0.0f;
-    const float blizzard = kind == Weather::Kind::Snow ? glm::smoothstep(0.45f, 0.9f, amount) : 0.0f;
+    // Heard before it is here
+    const float coming = atSite || atOutpost ? 0.55f * glm::smoothstep(60.0f, 2.0f, SiteFront(atOutpost ? m_outpostGround : m_facility, m_campaign.clock).due) : 0.0f;
+    const float sand = kind == Weather::Kind::Dust ? std::max(amount, coming) : 0.0f;
+    const float blizzard = kind == Weather::Kind::Snow ? std::max(glm::smoothstep(0.45f, 0.9f, amount), coming) : 0.0f;
     const float cabin = atSite && m_facility.Shuttle().Aboard(m_renderEye) ? 1.0f : 0.0f;
     // Riding in either shuttle, the ears are in its air
     const bool riding = cabin > 0.5f || (m_map == MapChoice::Ship && m_ship.Built() && m_ship.Shuttle().Aboard(m_renderEye));

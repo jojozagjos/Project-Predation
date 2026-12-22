@@ -2815,10 +2815,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
             {
                 if (each->Built())
                 {
-                    each->SetWeatherAmount(std::clamp(m_climateAmount * Weather::SpellAt(each->Seed(), m_campaign.clock) * FirstDaysClear(m_campaign.clock), 0.0f, 1.0f));
+                    each->SetWeatherAmount(SiteWeatherAt(*each, m_campaign.clock));
                 }
             }
         }
+        UpdateStormWall();
         // The ground the eye is over
         const Environment& sky = m_scene.GetEnvironment();
         const float cloudBase = (sky.deckCover > 0.0f ? sky.deckBase : 1500.0f) + 150.0f;
@@ -2911,7 +2912,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 m_surfaceSnow = snowFor(0.0f);
                 for (double back = 3600.0; back > 0.0; back -= 20.0)
                 {
-                    const float then = m_weatherHeld ? look.weatherAmount : m_climateAmount * Weather::SpellAt(seed, m_campaign.clock - back) * FirstDaysClear(m_campaign.clock - back);
+                    const float then = m_weatherHeld ? look.weatherAmount : SiteWeatherAt(here, m_campaign.clock - back);
                     towards(m_surfaceWet, wetFor(then), kWetting, kDrying, 20.0f);
                     towards(m_surfaceSnow, snowFor(then), kSnowing, kMelting, 20.0f);
                 }
@@ -4305,7 +4306,36 @@ void PredationGame::OnUpdate(double dt, double alpha)
         }
         GatherItemLights(environment.sceneLights);
         GatherFireLights(environment.sceneLights);
+        GatherGasLights(environment.sceneLights);
         GatherShuttleLights(environment.sceneLights, deltaSeconds);
+        // The day coming down a hole into a cave
+        for (const SitePlan::Cave& cave : m_facility.Built() ? m_facility.Plan().caves : std::vector<SitePlan::Cave>{})
+        {
+            if (cave.sink.w > 0.0f && glm::distance(glm::vec3(cave.sink), m_renderEye) < 90.0f)
+            {
+                PunctualLight day;
+                day.position = glm::vec3(cave.sink) + glm::vec3(0.0f, 3.2f, 0.0f);
+                day.color = environment.ambientSky + environment.sunColor * (environment.sunIntensity * 0.12f * std::max(-environment.sunDirection.y, 0.0f));
+                day.intensity = 9.0f * cave.sink.w;
+                day.range = 20.0f;
+                day.innerAngle = 180.0f;
+                day.outerAngle = 180.0f;
+                day.sourceRadius = cave.sink.w * 0.7f;
+                day.bounce = 0.25f;
+                environment.sceneLights.push_back(day);
+                // And what comes off the heap into the cave round it
+                day.intensity = 3.2f * cave.sink.w;
+                day.range = 14.0f;
+                day.sourceRadius = 1.5f;
+                for (int k = 0; k < 3; ++k)
+                {
+                    const float angle = static_cast<float>(k) * 2.0943951f;
+                    const glm::vec2 out = glm::vec2(cave.sink.x, cave.sink.z) + glm::vec2(std::cos(angle), std::sin(angle)) * (cave.sink.w + 1.4f);
+                    day.position = {out.x, cave.HeapAt(out.x, out.y) + 1.6f, out.y};
+                    environment.sceneLights.push_back(day);
+                }
+            }
+        }
         // Only the lamps whose light reaches anywhere near the eye
         {
             constexpr float kReach = 250.0f;
@@ -4797,6 +4827,10 @@ void PredationGame::OnRender()
         const glm::vec3 light = lit.ambientSky * 1.4f + lit.ambientGround * 0.4f + lit.sunColor * lit.sunIntensity * 0.55f;
         m_splashes.Sprites(m_airSprites, light, lit.fogColor, lit.fogStart, lit.fogEnd, viewPosition);
     }
+    {
+        const Environment& lit = m_scene.GetEnvironment();
+        m_stormWall.Sprites(m_airSprites, lit.ambientSky * 1.1f + lit.sunColor * lit.sunIntensity * 0.4f, lit.fogColor, lit.fogStart, lit.fogEnd, viewPosition);
+    }
     if (m_facility.Built())
     {
         Vents::Plumes(m_facility.GetVents(), m_facility.GetLook().biome, std::fmod(m_campaign.clock, 86400.0),
@@ -4815,6 +4849,7 @@ void PredationGame::OnRender()
     }
     RampSteam(m_airSprites);
     FireSprites(m_airSprites);
+    GasSprites(m_airSprites);
     ShotSprites(m_airSprites);
     m_particles.Sprites(m_airSprites, [this](const glm::vec3& at) { return AirLight(at); }, viewPosition);
     GiantBeam(m_airSprites, viewPosition);
@@ -4847,6 +4882,42 @@ void PredationGame::OnRender()
     }
     m_sprites.Draw(Renderer::kViewTranslucent, Depth::Test(), viewPosition, m_airSprites);
     DrawDebugOverlays();
+}
+
+void PredationGame::UpdateStormWall()
+{
+    for (const SiteMap* each : {&m_facility, &m_outpostGround})
+    {
+        if (m_screen != Screen::Playing || !each->Built() || !each->Contains(m_renderEye))
+        {
+            continue;
+        }
+        const SiteMap::Look& look = each->GetLook();
+        const Environment& lit = m_scene.GetEnvironment();
+        const bool dust = Weather::KindOf(look.weather) == Weather::Kind::Dust;
+        const float angle = SiteMap::WindAngle(each->Seed());
+        m_stormWall.Update(m_scene, m_app->GetMeshes(), SiteFront(*each, m_campaign.clock), dust, each->Plan().landing, {std::cos(angle), std::sin(angle)}, m_campaign.clock,
+                           dust ? glm::clamp(look.ground * glm::vec3(1.0f, 0.9f, 0.76f), glm::vec3(0.0f), glm::vec3(1.0f)) : glm::vec3(0.78f, 0.81f, 0.85f),
+                           lit.ambientSky * 1.1f + lit.sunColor * lit.sunIntensity * 0.4f, m_renderEye);
+        return;
+    }
+    m_stormWall.Clear(m_scene, m_app->GetMeshes());
+}
+
+Weather::Front PredationGame::SiteFront(const SiteMap& site, double clock) const
+{
+    const SiteMap::Look& look = site.GetLook();
+    if (m_weatherHeld || m_climateAmount < 0.15f || !Weather::HasFronts(Weather::KindOf(look.weather)) || look.airless || site.Terrain().Submerged() || FirstDaysClear(clock) < 0.5f)
+    {
+        return {};
+    }
+    return Weather::FrontAt(site.Seed(), clock);
+}
+
+float PredationGame::SiteWeatherAt(const SiteMap& site, double clock) const
+{
+    const float spell = m_climateAmount * Weather::SpellAt(site.Seed(), clock) * FirstDaysClear(clock);
+    return std::clamp(std::max(spell, SiteFront(site, clock).strength), 0.0f, 1.0f);
 }
 
 void PredationGame::AddRipple(const glm::vec3& at, float strength, float after)

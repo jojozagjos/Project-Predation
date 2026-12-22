@@ -29,6 +29,16 @@ public:
     static float GustAt(float seconds);
     // How much of a world's weather is coming down at a site just now
     static float SpellAt(uint32_t seed, double clock);
+    // A storm coming in on the wind as a wall: a dust storm, a snow squall
+    struct Front
+    {
+        float due = 1.0e9f;    // seconds until it is here, less than nothing once it is
+        float strength = 0.0f; // how much of it is here, 0 to 1
+    };
+    static Front FrontAt(uint32_t seed, double clock);
+    // When the next one after this gets here
+    static double NextFront(uint32_t seed, double clock);
+    static bool HasFronts(Kind kind) { return kind == Kind::Dust || kind == Kind::Snow; }
     // The light it is seen in
     struct Light
     {

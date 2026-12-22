@@ -70,6 +70,22 @@ public:
         std::vector<glm::vec2> upstream;
         std::vector<glm::vec2> downstream;
     };
+    // A deep crack across the site's land, and the rock left standing over it to cross by
+    struct Span
+    {
+        glm::vec2 a{0.0f};
+        glm::vec2 b{0.0f};
+        float half = 1.5f;
+    };
+    struct Ravine
+    {
+        std::vector<glm::vec2> line;
+        std::vector<float> half;
+        std::vector<float> depth;
+        std::vector<Span> spans;
+    };
+    const Ravine& GetRavine() const { return m_ravine; }
+    MeshData SpanMesh(size_t span) const;
     bool HasStreams() const { return !m_streams.empty(); }
     const std::vector<Stream>& Streams() const { return m_streams; }
     // The water's surface at a place (world y)
@@ -201,6 +217,12 @@ private:
     // A lake on the site's own ground, in the roomiest place clear of what is built there and the ways between
     void PlanLake(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, uint64_t seed);
 
+    void PlanRavine(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, uint64_t seed);
+    // How far a place is from the middle of it, and how wide and deep it is there
+    float FromRavine(const glm::vec2& p, float& wide, float& down) const;
+    // How far a place is from all that is built, dug or levelled, and the ways between if `trails`
+    float Clearance(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, const glm::vec2& p, bool trails) const;
+
     struct Crater
     {
         glm::vec2 at;
@@ -224,6 +246,7 @@ private:
     std::vector<float> m_farLines; // FarLines, kept for GroundHeight
     std::vector<Crater> m_craters;
     std::vector<Stream> m_streams;
+    Ravine m_ravine;
     // Where the ground is left out, under buildings with basements
     std::vector<std::pair<glm::vec2, glm::vec2>> m_holes;
     // Over a cave's mouth in the open (SitePlan::Cave::opening)

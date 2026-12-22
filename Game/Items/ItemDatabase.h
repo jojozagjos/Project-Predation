@@ -119,6 +119,8 @@ struct ItemDefinition
     std::string blurb;
     // What it shows while it is held, for the things that are screens
     std::string device;
+    // Another item's model it has the body of
+    std::string body;
     // Big enough to take both hands to carry
     bool twoHanded = false;
 };

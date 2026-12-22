@@ -1943,7 +1943,7 @@ std::string PredationGame::RegionRead(const LandingRegion& region) const
     const std::string key = "{type}";
     if (const size_t at = read.find(key); at != std::string::npos)
     {
-        read.replace(at, key.size(), SitePlan::TypeName(SitePlan::TypeOf(seed, SitePlan::KindOf(seed))));
+        read.replace(at, key.size(), std::string(SitePlan::TypeName(SitePlan::TypeOf(seed, SitePlan::KindOf(seed)))) + (SitePlan::Underground(seed) ? ", underground" : ""));
     }
     return read;
 }

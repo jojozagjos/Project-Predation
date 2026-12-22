@@ -366,6 +366,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
     SendLiftsTo(player);
     SendWindowsTo(player);
     SendIceTo(player);
+    SendGasTo(player);
 
     // Somebody who has just walked in has to be told what has already happened
     for (size_t i = 0; i < m_world.Doors().size(); ++i)
@@ -687,6 +688,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
 
     case WorldEventKind::IceCracked:
         ShowIce(event.index, event.amount, event.quiet);
+        break;
+
+    case WorldEventKind::GasLit:
+        HearGas(event.index, event.amount, event.quiet);
         break;
 
     case WorldEventKind::Suits:

@@ -19,7 +19,7 @@ namespace
 // An item's model
 std::string ModelOf(const ItemDefinition& definition)
 {
-    return "item_" + definition.key;
+    return "item_" + (definition.body.empty() ? definition.key : definition.body);
 }
 
 // A device's screen

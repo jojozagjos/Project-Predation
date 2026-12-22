@@ -116,6 +116,29 @@
     },
     {
       "bench_count": 0,
+      "blurb": "Reads ore in the ground up to 90 metres off. Stronger the straighter you point it.",
+      "color": [
+        0.42,
+        0.2,
+        0.06
+      ],
+      "body": "motion_tracker",
+      "device": "ore",
+      "emissive": 0.15,
+      "hold_hand": [-0.1, 0.14, -0.02],
+      "hold_offset": [-0.1, 0, 0.02],
+      "hold_rotation": [55, 0, 0],
+      "key": "ore_tracker",
+      "loadout": 1,
+      "mass": 0.9, "water": 1.3,
+      "max_stack": 1,
+      "name": "Ore Tracker",
+      "roughness": 0.5,
+      "shape": "box",
+      "size": [0.13, 0.05, 0.17]
+    },
+    {
+      "bench_count": 0,
       "blurb": "The needle points at the strongest signal.",
       "color": [0.45, 0.38, 0.1],
       "device": "finder",

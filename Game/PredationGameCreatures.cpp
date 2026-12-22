@@ -728,10 +728,12 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
     {
         m_shotsHeard.push_back(origin);
     }
+    GasSpark(origin, shooter);
     if (!result)
     {
         return false;
     }
+    GasSpark(result.position + result.normal * 0.1f, shooter);
     // A dead teammate's drone
     if (const int owner = DroneOwnerOf(result.body); owner >= 0)
     {
@@ -1877,6 +1879,7 @@ void PredationGame::UpdateCreatureVisuals(float dt)
         UpdateWindows(dt);
         UpdateIce(dt);
         UpdateGeysers(dt);
+        UpdateGas(dt);
         // Shaking dies away, whatever set it off
         m_tremor = std::max(m_tremor - dt * 2.2f, 0.0f);
     }

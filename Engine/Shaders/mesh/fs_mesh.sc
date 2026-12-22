@@ -545,7 +545,15 @@ void main()
 		{
 			N = normalize(v_localNormal);
 		}
-		vec3 blend = pow(abs(N), vec3_splat(4.0));
+		vec3 facing = abs(N);
+		if (u_surfaceParams.z > 0.5)
+		{
+			// Ground that stands otherwise than its smoothed normal says: laid on as it stands, not drawn out along it
+			vec3 face = abs(normalize(cross(dFdx(v_worldPos), dFdy(v_worldPos))));
+			vec3 off = facing - face;
+			facing = mix(facing, face, smoothstep(0.08, 0.28, max(off.x, max(off.y, off.z))));
+		}
+		vec3 blend = pow(facing, vec3_splat(4.0));
 		blend /= max(blend.x + blend.y + blend.z, 1e-4);
 		// Only the sides that show
 		blend *= step(vec3_splat(0.03), blend);

@@ -1091,7 +1091,8 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
             }
             const glm::vec3 a = surface.vertices[surface.indices[t]].position;
             const glm::vec3 up = glm::cross(surface.vertices[surface.indices[t + 1]].position - a, surface.vertices[surface.indices[t + 2]].position - a);
-            if (std::abs(overGround) < 0.3f && glm::length(up) > 1.0e-8f && std::abs(glm::normalize(up).y) > 0.6f)
+            const bool fallen = cave.sink.w > 0.0f && std::abs(c.y - cave.HeapAt(c.x, c.z)) < 0.45f;
+            if ((std::abs(overGround) < 0.3f || fallen) && glm::length(up) > 1.0e-8f && std::abs(glm::normalize(up).y) > 0.6f)
             {
                 const uint32_t first = static_cast<uint32_t>(mouthGround.vertices.size());
                 for (int k = 0; k < 3; ++k)
@@ -1748,6 +1749,12 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     // A cave joined to a building is one with it, water and all
     for (SitePlan::Cave& cave : m_plan.caves)
     {
+        if (cave.sink.w > 0.0f)
+        {
+            cave.sink.y = m_terrain.Height(cave.sink.x, cave.sink.z) - SitePlan::Cave::kSinkDrop;
+            PRED_LOG_INFO(Gameplay, "Site sinkhole: {:.1f} {:.1f}, {:.1f} wide, down {:.1f} m to a cave", cave.sink.x, cave.sink.z, cave.sink.w * 2.0f,
+                          cave.sink.y + SitePlan::Cave::kSinkDrop - (cave.chambers.back().y - cave.chambers.back().w * 0.45f));
+        }
         std::vector<std::pair<int, float>> ways{{cave.building, cave.mouth.y}};
         for (const SitePlan::Cave::Adit& join : cave.joins)
         {
@@ -3357,6 +3364,20 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         builder.FlushBatches();
         m_farParts.insert(m_farParts.end(), m_entities.begin() + static_cast<std::ptrdiff_t>(beforeLandmarks), m_entities.end());
         mark("landmarks");
+        // The rock left over its ravine
+        if (const SiteTerrain::Ravine& ravine = m_terrain.GetRavine(); !ravine.line.empty())
+        {
+            const Material rock = m_look.biome == "frozen" ? Surfaces::Apply(Material::Diffuse({0.7f, 0.8f, 0.9f}, 0.35f), "ice_cliff", 3.0f, 0.4f, true) : rockMaterial;
+            builder.SetBlocksSky(false); // Open to it on both sides
+            for (size_t k = 0; k < ravine.spans.size(); ++k)
+            {
+                builder.AddMesh("ravine_span_" + std::to_string(k), Transform{}, m_terrain.SpanMesh(k), rock, true);
+            }
+            builder.SetBlocksSky(true);
+            const glm::vec2 middle = ravine.line[ravine.line.size() / 2];
+            PRED_LOG_INFO(Gameplay, "Site ravine: {:.0f} m long, {:.0f} deep, by {:.0f} {:.0f}, {} ways over", static_cast<float>(ravine.line.size() - 1) * 5.0f,
+                          *std::max_element(ravine.depth.begin(), ravine.depth.end()), middle.x, middle.y, ravine.spans.size());
+        }
         // Its vents, where the world is still alive under it
         m_vents = Vents::Plan(seed, m_look.biome, m_plan, m_terrain);
         m_signs.clear();
@@ -4084,18 +4105,23 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
             // Its floor, and what is felt
             Transform part;
-            part.position = p + along * (length * 0.5f) + glm::vec3(0.0f, -0.1f, 0.0f);
             part.rotation = glm::angleAxis(std::atan2(along.x, along.z), glm::vec3(0.0f, 1.0f, 0.0f));
-            builder.AddBox("site_tube_floor", part, {kHalf * 2.0f, 0.2f, length}, grating);
+            // Up to a building's outside, not on into it
+            constexpr float kInto = FacilitySpec::kShellThickness + FacilitySpec::kCladding - FacilitySpec::kHalfWall - 0.04f;
+            const float solidFrom = endsAtP ? 0.0f : kInto;
+            const float solidLong = std::max(length - solidFrom - (endsAtQ ? 0.0f : kInto), 0.1f);
+            const float solidMid = solidFrom + solidLong * 0.5f;
+            part.position = p + along * solidMid + glm::vec3(0.0f, -0.1f, 0.0f);
+            builder.AddBox("site_tube_floor", part, {kHalf * 2.0f, 0.2f, solidLong}, grating);
             for (const float side : {-1.0f, 1.0f})
             {
                 Transform wall = part;
-                wall.position = p + along * (length * 0.5f) + across * (side * (kHalf + kShell * 0.5f)) + glm::vec3(0.0f, kTop * 0.5f, 0.0f);
-                builder.AddSolid(wall, {kShell, kTop, length});
+                wall.position = p + along * solidMid + across * (side * (kHalf + kShell * 0.5f)) + glm::vec3(0.0f, kTop * 0.5f, 0.0f);
+                builder.AddSolid(wall, {kShell, kTop, solidLong});
             }
             Transform roof = part;
-            roof.position = p + along * (length * 0.5f) + glm::vec3(0.0f, kTop + kShell * 0.5f, 0.0f);
-            builder.AddSolid(roof, {kHalf * 2.0f + kShell * 2.0f, kShell, length});
+            roof.position = p + along * solidMid + glm::vec3(0.0f, kTop + kShell * 0.5f, 0.0f);
+            builder.AddSolid(roof, {kHalf * 2.0f + kShell * 2.0f, kShell, solidLong});
             // Its inside, dry (Sealed, WaterAt)
             {
                 const glm::vec3 lo = glm::min(p, q) - glm::vec3(kHalf, 0.05f, kHalf);
@@ -4183,6 +4209,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         for (size_t t = 0; t < m_plan.tubes.size(); ++t)
         {
             const SitePlan::Tube& tube = m_plan.tubes[t];
+            builder.SetStructure(physics.NewOverlapGroup());
             const std::vector<glm::vec3>& points = tube.points;
             const float floorAt = points.front().y;
             const auto flatAt = [&](const glm::vec3& p) { return glm::vec3(p.x, floorAt, p.z); };
@@ -4230,6 +4257,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 }
             }
         }
+        builder.SetStructure(0);
     }
     // The signs: one by each building's main door with its name on it
     {

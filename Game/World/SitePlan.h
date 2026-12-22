@@ -58,6 +58,8 @@ struct SitePlan
     };
     static FacilityType TypeOf(uint32_t seed, SiteKind kind);
     static const char* TypeName(FacilityType type);
+    // Whether all of it is under the ground, only its ways in showing
+    static bool Underground(uint32_t seed);
 
     enum class BlockKind : uint8_t
     {
@@ -207,6 +209,11 @@ struct SitePlan
         int worked = 0;
         // Its way up to the open, where it has one
         std::vector<int> opening;
+        // Where its roof has fallen in, open to the sky: the middle of the hole, the top of what fell, and how wide (0: nowhere)
+        glm::vec4 sink{0.0f};
+        // The heap under it, at a place (world y)
+        float HeapAt(float x, float z) const;
+        static constexpr float kSinkDrop = 4.3f; // down from the ground on to the heap
     };
     std::vector<Cave> caves;
     std::vector<Block> blocks;

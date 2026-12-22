@@ -573,6 +573,7 @@ void PredationGame::ResetMission()
     m_missionProps.Build(m_scene, m_app->GetMeshes(), &m_app->GetTextures(), m_app->GetPhysics(), m_interactions, m_facility.Plan(), m_missionPlan, m_facility.Shuttle());
     // What can be taken out of the ground there (Resources)
     BuildDeposits();
+    BuildGas();
     RegisterSeats(1);
     RegisterShuttleDoors(1);
     BuildLifts();

@@ -56,14 +56,15 @@ function room(dry, amount) {
   }
   return out;
 }
-function save(name, k, samples, peak) {
+// `loop`: played round and round, its end not faded
+function save(name, k, samples, peak, loop = false) {
   let most = 0;
   for (const s of samples) most = Math.max(most, Math.abs(s));
   const tail = Math.floor(0.05 * RATE), n = samples.length;
   const body = Buffer.alloc(n * 2);
   for (let i = 0; i < n; ++i) {
     // Pressed a little, as anything this loud is
-    const s = Math.tanh(samples[i] / most * 1.8) / Math.tanh(1.8) * peak * Math.min((n - i) / tail, 1);
+    const s = Math.tanh(samples[i] / most * 1.8) / Math.tanh(1.8) * peak * (loop ? 1 : Math.min((n - i) / tail, 1));
     body.writeInt16LE(Math.round(s * 32767), i * 2);
   }
   const head = Buffer.alloc(44);

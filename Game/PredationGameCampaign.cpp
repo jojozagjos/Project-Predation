@@ -922,6 +922,38 @@ void PredationGame::RegisterCampaignCommands()
                                 }
                                 HoldSiteWeather(args[1], args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.7f);
                             });
+    console.RegisterCommand("site_storm", "A storm on its way to the site you are at, as a wall: site_storm [seconds until it is here] [dust|snow]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (ForwardToHost(args))
+                                {
+                                    return;
+                                }
+                                const float in = args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 90.0f;
+                                HoldSiteWeather(args.size() >= 3 ? args[2] : "dust", 0.3f);
+                                m_weatherHeld = false;
+                                m_climateAmount = 0.3f;
+                                // The next to come in good daylight
+                                const StarSystem* system = CurrentSystem();
+                                const Body* body = system != nullptr && m_campaignOpen ? system->Find(m_campaign.body) : nullptr;
+                                const int region = m_campaign.travel.region;
+                                const bool onWorld = body != nullptr && region >= 0 && region < static_cast<int>(body->regions.size());
+                                double here = std::max(m_campaign.clock, 1900.0) + in;
+                                for (int k = 0; k < 4000; ++k)
+                                {
+                                    here = Weather::NextFront(m_facility.Seed(), here + 1.0);
+                                    m_campaign.clock = here - in;
+                                    if (!onWorld || glm::dot(AreaOnGlobe(body->regions[static_cast<size_t>(region)]), SunOverBody(*system, *body)) > 0.45f)
+                                    {
+                                        break;
+                                    }
+                                }
+                                // Facing where it comes from
+                                const float blows = SiteMap::WindAngle(m_facility.Seed());
+                                m_lookYaw = std::atan2(-std::cos(blows), std::sin(blows));
+                                m_lookPitch = 0.05f;
+                                PRED_LOG_INFO(Gameplay, "site_storm: here in {:.0f} s, from {:.0f} degrees", in, glm::degrees(m_lookYaw));
+                            });
     console.RegisterCommand("footprint_trail", "Lay a few steps' prints on the ground ahead, as if walked there: footprint_trail [steps]",
                             [this](const std::vector<std::string>& args)
                             {

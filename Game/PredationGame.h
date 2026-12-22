@@ -43,6 +43,8 @@
 #include "Game/Mission/Briefing.h"
 #include "Game/World/Particles.h"
 #include "Game/World/Flames.h"
+#include "Game/World/GasLeaks.h"
+#include "Game/World/StormWall.h"
 #include "Game/World/Weather.h"
 #include "Game/World/Footprints.h"
 #include "Game/World/Splashes.h"
@@ -813,6 +815,16 @@ private:
     // Every place there is, all the way round, and a list of them
     void DrawWideScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     // The direction finder
+    // The ore tracker's: how strongly each kind of ore reads from here, pointed that way
+    struct OreReading
+    {
+        std::string key;
+        std::string name;
+        float strength = 0.0f; // 0 to 1
+        float metres = 0.0f;
+    };
+    std::vector<OreReading> OreReadings(const glm::vec3& here, float yaw) const;
+    void DrawOreScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     void DrawFinderScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     // The motion tracker's
     void DrawMotionScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
@@ -1719,6 +1731,9 @@ private:
     uint32_t m_surfaceWeatherSite = 0;
     // The site's weather as its world has it (SiteLookHere)
     float m_climateAmount = 0.0f;
+    // How much of a site's weather is coming down at a time, and the storm coming to it if there is one
+    float SiteWeatherAt(const SiteMap& site, double clock) const;
+    Weather::Front SiteFront(const SiteMap& site, double clock) const;
     float m_stormNow = 0.0f; // how hard the weather is falling out there now
     bool m_weatherHeld = false;
     // The shuttle out in it
@@ -2502,6 +2517,8 @@ private:
     std::array<float, 3> m_briefingDrawnAt{-10.0f, -10.0f, -10.0f}; // the two briefing screens, and the helm's
     // Snow, at a site, round whoever is looking
     Weather m_weather;
+    StormWall m_stormWall;
+    void UpdateStormWall();
     // The prints left walking over soft ground at a site
     Footprints m_footprints;
     // Water thrown up by feet and strokes (Splashes), drawn with the weather
@@ -2549,6 +2566,26 @@ private:
     void SendIceTo(int player);
     std::vector<glm::vec4> IceNear() const;
     std::map<int, bool> m_iceFeet;
+    // Gas leaking at a refinery (PredationGameGas.cpp)
+    struct Gas
+    {
+        GasLeak leak;
+        float burst = 1.0e6f; // seconds since it went up
+        float burstThick = 0.0f;
+        VoiceId hiss = kInvalidVoice;
+    };
+    std::vector<Gas> m_gas;
+    void BuildGas();
+    void ClearGas();
+    void UpdateGas(float dt);
+    // Something hot enough to light it, at `at`
+    void GasSpark(const glm::vec3& at, int by);
+    void LightGas(int index, int by);
+    void ShowGasLit(int index, float thick);
+    void SendGasTo(int player);
+    void HearGas(int index, float thick, bool quiet);
+    void GasSprites(std::vector<Sprite>& out) const;
+    void GatherGasLights(std::vector<PunctualLight>& lights) const;
     // Geysers (PredationGameGeysers.cpp)
     void UpdateGeysers(float dt);
     float VentWarmth(const glm::vec3& at) const;

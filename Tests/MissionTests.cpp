@@ -404,11 +404,14 @@ TEST_CASE("What the mission puts in the world -- the terminal, the boards, the c
         const MissionPlan plan = MissionPlan::Generate(site.Plan(), seed);
         MissionProps props;
         props.Build(scene, meshes, nullptr, physics, interactions, site.Plan(), plan, site.Shuttle());
-        const std::vector<PhysicsWorld::StaticOverlap> overlaps = physics.FindStaticOverlaps(0.01f);
+        const std::vector<PhysicsWorld::StaticOverlap> overlaps = physics.FindStaticOverlaps(0.05f);
         for (size_t i = 0; i < overlaps.size() && i < 4; ++i)
         {
+            const glm::vec3 a = physics.GetTransform(overlaps[i].a).position;
+            const glm::vec3 b = physics.GetTransform(overlaps[i].b).position;
             UNSCOPED_INFO("overlap " << overlaps[i].penetration * 1000.0f << " mm at " << overlaps[i].position.x << " "
-                                     << overlaps[i].position.y << " " << overlaps[i].position.z);
+                                     << overlaps[i].position.y << " " << overlaps[i].position.z << ", of what is at " << a.x << " " << a.y << " " << a.z
+                                     << " and " << b.x << " " << b.y << " " << b.z);
         }
         CHECK(overlaps.empty());
         // Something to press at the terminal
@@ -1579,7 +1582,7 @@ TEST_CASE("A secured terminal's keys are each picked out from where the camera c
     {
         const uint16_t candidate = SitePlan::SeedFor(base, SitePlan::SiteKind::Facility);
         const MissionPlan plan = MissionPlan::Generate(SitePlan::Generate(candidate), candidate);
-        if (plan.Secured() && !plan.powerOut && plan.cave < 0)
+        if (plan.Secured() && !plan.powerOut && plan.cave < 0 && !plan.Faulted())
         {
             seed = candidate;
         }

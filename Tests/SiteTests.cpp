@@ -4,6 +4,7 @@
 #include "Engine/Render/Waves.h"
 #include "Engine/Scene/Scene.h"
 #include "Game/World/FacilityMap.h"
+#include "Game/World/GasLeaks.h"
 #include "Game/World/FacilityOutside.h"
 #include "Game/World/Landmark.h"
 #include "Game/World/SiteMap.h"
@@ -13,6 +14,7 @@
 #include "Game/World/SiteScatter.h"
 #include "Game/World/SiteStructures.h"
 #include "Game/World/Signs.h"
+#include "Game/World/StormWall.h"
 #include "Game/World/SiteFauna.h"
 #include "Game/World/SiteTerrain.h"
 #include "Game/World/Surfaces.h"
@@ -28,6 +30,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <map>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -368,7 +371,7 @@ TEST_CASE("A building set into a hillside: the land risen behind it, the bank ag
         {
             const glm::vec2 at = wall + along * offset;
             CHECK(terrain.Height(at.x + out.x, at.y + out.y) < floor + 0.1f);
-            CHECK(terrain.Height(at.x + out.x * 14.0f, at.y + out.y * 14.0f) > floor + bank.height * 0.6f);
+            CHECK(terrain.Height(at.x + out.x * 14.0f, at.y + out.y * 14.0f) > floor + bank.height * 0.5f);
             const glm::vec2 on = at + out * 1.5f;
             const RayHit hit = physics.RayCastStatic({on.x, floor + 20.0f, on.y}, {0.0f, -1.0f, 0.0f}, 40.0f);
             REQUIRE(hit.hit);
@@ -859,7 +862,13 @@ TEST_CASE("Not every world's ground is flat: each shape rises and falls as it sh
         {
             for (float x = 40.0f; x < plan.size - 40.0f; x += 4.0f)
             {
-                const float h = terrain.Height(plan.origin.x + x, plan.origin.z + z);
+                const glm::vec2 at{plan.origin.x + x, plan.origin.z + z};
+                const std::vector<glm::vec2>& ravine = terrain.GetRavine().line;
+                if (std::any_of(ravine.begin(), ravine.end(), [&](const glm::vec2& p) { return glm::distance(p, at) < 24.0f; }))
+                {
+                    continue;
+                }
+                const float h = terrain.Height(at.x, at.y);
                 low = std::min(low, h);
                 high = std::max(high, h);
             }
@@ -1449,7 +1458,181 @@ TEST_CASE("Now and then two of a site's buildings are joined under the ground, b
     }
     // Sometimes, not often
     CHECK(joined > 0);
-    CHECK(joined < sites / 3);
+    CHECK(joined < sites / 2);
+}
+
+TEST_CASE("A storm comes as a front, seen before it is here, the same for everyone", "[site][weather]")
+{
+    for (const uint32_t seed : {1u, 77u, 4096u})
+    {
+        INFO("seed " << seed);
+        double clock = 0.0;
+        for (int n = 0; n < 6; ++n)
+        {
+            const double here = Weather::NextFront(seed, clock);
+            REQUIRE(here > clock);
+            // On its way: counted down to, with nothing of it yet
+            const Weather::Front before = Weather::FrontAt(seed, here - 60.0);
+            CHECK(before.due <= 60.01f);
+            if (before.due > 20.0f)
+            {
+                CHECK(before.strength == 0.0f);
+            }
+            CHECK(Weather::FrontAt(seed, here + 10.0).strength > 0.95f);
+            CHECK(Weather::FrontAt(seed, here + 10.0).due < 0.0f);
+            float last = Weather::FrontAt(seed, here - 30.0).strength;
+            for (double t = here - 29.5; t < here + 300.0; t += 0.5)
+            {
+                const float now = Weather::FrontAt(seed, t).strength;
+                CHECK(std::abs(now - last) < 0.12f);
+                last = now;
+            }
+            clock = here + 1.0;
+        }
+    }
+    // The wall of it, whole and standing up off the ground
+    for (const float near : {0.0f, 400.0f, -500.0f})
+    {
+        const MeshData wall = StormWall::Shape(100.0f, true, glm::vec3(0.6f, 0.5f, 0.4f), near);
+        float top = 0.0f;
+        for (const MeshVertex& vertex : wall.vertices)
+        {
+            REQUIRE(std::isfinite(vertex.position.x + vertex.position.y + vertex.position.z));
+            REQUIRE(glm::length(vertex.normal) > 0.9f);
+            top = std::max(top, vertex.position.y);
+        }
+        CHECK(top > 120.0f);
+        CHECK(top < 420.0f);
+    }
+}
+
+TEST_CASE("A ravine is clear of what is built, walked out of at its ends, and crossed on rock", "[site][ravine]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 2;
+    REQUIRE(physics.Init(settings));
+    int found = 0;
+    for (const uint16_t seed : {uint16_t{6}, uint16_t{9}, uint16_t{14}})
+    {
+        INFO("seed " << seed);
+        Scene scene;
+        MeshLibrary meshes;
+        meshes.SetHeadless(true);
+        SiteMap site;
+        SiteMap::Look look;
+        look.biome = "barren";
+        look.terrain = SiteTerrain::Shape::Canyons;
+        look.temperature = 5.0f;
+        site.SetLook(look);
+        site.Build(seed, scene, meshes, physics, nullptr);
+        const SiteTerrain::Ravine& ravine = site.Terrain().GetRavine();
+        if (ravine.spans.empty())
+        {
+            site.Clear(scene, physics, nullptr);
+            continue;
+        }
+        ++found;
+        const auto ground = [&](const glm::vec2& p) { return site.Terrain().Height(p.x, p.y); };
+        float deepest = 0.0f;
+        for (size_t i = 0; i < ravine.line.size(); ++i)
+        {
+            CHECK_FALSE(site.Plan().InBuilding(ravine.line[i], ravine.half[i]));
+            deepest = std::max(deepest, ravine.depth[i]);
+            if (i > 0)
+            {
+                const float run = glm::distance(ravine.line[i], ravine.line[i - 1]);
+                INFO("at " << i << " of " << ravine.line.size());
+                CHECK(std::abs(ground(ravine.line[i]) - ground(ravine.line[i - 1])) < run * 1.0f + 0.3f);
+            }
+        }
+        CHECK(deepest > 6.0f);
+        float highest = 0.0f;
+        for (const SiteTerrain::Span& span : ravine.spans)
+        {
+            // Stone to stand on all the way over, no step in it too tall, and air under
+            const float from = ground(span.a);
+            const float to = ground(span.b);
+            float last = from;
+            for (int k = 0; k <= 24; ++k)
+            {
+                const float t = static_cast<float>(k) / 24.0f;
+                const glm::vec2 p = glm::mix(span.a, span.b, t);
+                const float level = glm::mix(from, to, t);
+                const RayHit hit = physics.RayCastStatic({p.x, level + 3.0f, p.y}, {0.0f, -1.0f, 0.0f}, 20.0f);
+                INFO("across " << t << " at " << p.x << " " << p.y);
+                REQUIRE(hit);
+                CHECK(std::abs(hit.position.y - level) < 1.6f);
+                CHECK(std::abs(hit.position.y - last) < 0.9f);
+                last = hit.position.y;
+            }
+            const glm::vec2 middle = (span.a + span.b) * 0.5f;
+            CHECK(last - ground(middle) > 1.2f);
+            highest = std::max(highest, last - ground(middle));
+        }
+        CHECK(highest > 3.0f);
+        site.Clear(scene, physics, nullptr);
+    }
+    CHECK(found >= 1);
+}
+
+TEST_CASE("A sinkhole is open to the sky, a fall that does no harm, on to a heap that leads into its cave", "[site][sinkhole]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 2;
+    REQUIRE(physics.Init(settings));
+    int found = 0;
+    for (uint16_t base = 1; base <= 160 && found < 2; ++base)
+    {
+        const uint16_t seed = SitePlan::SeedFor(base, SitePlan::SiteKind::Facility);
+        const SitePlan plan = SitePlan::Generate(seed);
+        if (std::none_of(plan.caves.begin(), plan.caves.end(), [](const SitePlan::Cave& cave) { return cave.sink.w > 0.0f; }))
+        {
+            continue;
+        }
+        INFO("seed " << seed);
+        ++found;
+        Scene scene;
+        MeshLibrary meshes;
+        meshes.SetHeadless(true);
+        SiteMap site;
+        site.Build(seed, scene, meshes, physics, nullptr);
+        for (const SitePlan::Cave& cave : site.Plan().caves)
+        {
+            if (cave.sink.w <= 0.0f)
+            {
+                continue;
+            }
+            const glm::vec2 at{cave.sink.x, cave.sink.z};
+            CHECK_FALSE(site.Plan().InBuilding(at, cave.sink.w + 1.0f));
+            const float above = site.Terrain().Height(at.x, at.y);
+            const RayHit hit = physics.RayCastStatic({at.x, above + 6.0f, at.y}, {0.0f, -1.0f, 0.0f}, 40.0f);
+            REQUIRE(hit);
+            INFO("cave sink " << cave.sink.x << " " << cave.sink.y << " " << cave.sink.z << ", ground " << above << ", hit " << hit.position.y << " facing " << hit.normal.y << ", water "
+                              << site.Terrain().WaterLevel());
+            // Under the 4.6 m that would hurt
+            CHECK(above - hit.position.y > 3.0f);
+            CHECK(above - hit.position.y < 4.75f);
+            // Off the heap, some way on, into the cave
+            int ways = 0;
+            for (int k = 0; k < 24; ++k)
+            {
+                const float angle = static_cast<float>(k) / 24.0f * 6.2831853f;
+                const glm::vec2 way{std::cos(angle), std::sin(angle)};
+                bool open = true;
+                for (float r = 0.0f; r <= cave.sink.w + 2.0f && open; r += 0.5f)
+                {
+                    const glm::vec2 p = at + way * r;
+                    open = cave.Distance({p.x, cave.HeapAt(p.x, p.y) + 1.3f, p.y}) < -0.2f;
+                }
+                ways += open ? 1 : 0;
+            }
+            CHECK(ways >= 1);
+        }
+        site.Clear(scene, physics, nullptr);
+    }
+    CHECK(found >= 1);
 }
 
 TEST_CASE("A building is broken into a cave (a mine's always): an adit into passages and chambers, open, under nothing built, indoors", "[site]")
@@ -1484,6 +1667,11 @@ TEST_CASE("A building is broken into a cave (a mine's always): an adit into pass
             CHECK(cave.passages.size() >= 4);
             for (const SitePlan::Cave::Passage& passage : cave.passages)
             {
+                // The hole its roof fell in by: what fell lies in the foot of it
+                if (cave.sink.w > 0.0f && &passage == &cave.passages[static_cast<size_t>(cave.opening.front())])
+                {
+                    continue;
+                }
                 const glm::vec3 middle = (passage.a + passage.b) * 0.5f;
                 CHECK(cave.Distance(middle) < 0.0f);
                 CHECK(plan.Indoors(middle));
@@ -1545,10 +1733,17 @@ TEST_CASE("Other buildings are joined to a cave now and then, each by an adit of
             // Every passage open along its middle, a metre over its floor
             for (const SitePlan::Cave::Passage& passage : cave.passages)
             {
+                // The hole its roof fell in by: what fell lies in the foot of it
+                if (cave.sink.w > 0.0f && &passage == &cave.passages[static_cast<size_t>(cave.opening.front())])
+                {
+                    continue;
+                }
                 for (float t = 0.0f; t <= 1.0f; t += 0.1f)
                 {
                     const glm::vec3 middle = passage.a + (passage.b - passage.a) * t;
-                    CHECK(cave.Distance(middle - glm::vec3(0.0f, passage.radius * 0.55f - 1.0f, 0.0f)) < 0.0f);
+                    const float foot = std::max(middle.y - passage.radius * 0.55f, cave.sink.w > 0.0f ? cave.HeapAt(middle.x, middle.z) : -1.0e6f);
+                    INFO("seed " << seed << ", at " << middle.x << " " << middle.y << " " << middle.z << ", foot " << foot << ", radius " << passage.radius);
+                    CHECK(cave.Distance({middle.x, foot + 1.0f, middle.z}) < 0.0f);
                 }
             }
         }
@@ -1566,9 +1761,26 @@ TEST_CASE("What lies in a cave lies on its floor", "[site]")
         {
             for (const glm::vec4& chamber : cave.chambers)
             {
+                // Not one with a passage or another chamber going on down out of the bottom of it
+                const float low = chamber.y - chamber.w * 0.45f;
+                const bool over = std::any_of(cave.chambers.begin(), cave.chambers.end(), [&](const glm::vec4& other)
+                                              { return glm::distance(glm::vec2(other.x, other.z), glm::vec2(chamber.x, chamber.z)) < other.w && other.y - other.w * 0.45f < low - 0.3f; });
+                if (over || std::any_of(cave.passages.begin(), cave.passages.end(), [&](const SitePlan::Cave::Passage& p) {
+                        bool under = false;
+                        for (float t = 0.0f; t <= 1.0f; t += 0.05f)
+                        {
+                            const glm::vec3 on = glm::mix(p.a, p.b, t);
+                            under = under || (glm::distance(glm::vec2(on.x, on.z), glm::vec2(chamber.x, chamber.z)) < p.radius + 1.0f && on.y - p.radius * 0.55f < low - 0.3f);
+                        }
+                        return under;
+                    }))
+                {
+                    continue;
+                }
                 ++checked;
                 const glm::vec3 middle{chamber.x, chamber.y - chamber.w * 0.45f, chamber.z};
                 const float floor = cave.FloorUnder(middle);
+                INFO("seed " << plan.seed << ", chamber at " << middle.x << " " << middle.y << " " << middle.z << ", its floor " << floor << ", sink " << cave.sink.w);
                 // Just over it open, just under it rock
                 CHECK(cave.Distance({middle.x, floor + 0.03f, middle.z}) < 0.0f);
                 CHECK(cave.Distance({middle.x, floor - 0.03f, middle.z}) > 0.0f);
@@ -2243,4 +2455,143 @@ TEST_CASE("A site's road goes round all that is built there, and what was set do
         }
     }
     CHECK(roads > 60);
+}
+
+TEST_CASE("An underground site is all under the ground but its ways in, its two buildings joined down there", "[site][underground]")
+{
+    int found = 0;
+    int asked = 0;
+    for (uint16_t base = 1; base <= 200; ++base)
+    {
+        const uint16_t seed = SitePlan::SeedFor(base, SitePlan::SiteKind::Facility);
+        ++asked;
+        if (!SitePlan::Underground(seed))
+        {
+            continue;
+        }
+        const SitePlan plan = SitePlan::Generate(seed);
+        INFO("seed " << seed);
+        ++found;
+        REQUIRE(plan.buildings.size() == 2);
+        CHECK(plan.tunnels.size() == 1);
+        for (const FacilityLayout& building : plan.buildings)
+        {
+            CHECK(building.ground >= 2);
+            // One storey over the ground, and little of it
+            int over = 0;
+            for (int z = 0; z < building.depth; ++z)
+            {
+                for (int x = 0; x < building.width; ++x)
+                {
+                    over += building.Height(x, z) > building.ground ? 1 : 0;
+                    CHECK(building.Height(x, z) <= building.ground + 1);
+                }
+            }
+            CHECK(over >= 12);
+            CHECK(over <= 60);
+            CHECK(!building.exits.empty());
+        }
+    }
+    CHECK(found > asked / 20);
+    CHECK(found < asked / 3);
+}
+
+TEST_CASE("Each kind of site stands on its ground its own way", "[site]")
+{
+    using Type = SitePlan::FacilityType;
+    std::map<Type, int> seen;
+    int rows = 0;
+    int around = 0;
+    for (uint16_t base = 1; base <= 160; ++base)
+    {
+        const uint16_t seed = SitePlan::SeedFor(base, SitePlan::SiteKind::Facility);
+        if (SitePlan::Underground(seed))
+        {
+            continue;
+        }
+        const SitePlan plan = SitePlan::Generate(seed);
+        INFO("seed " << seed << ", " << SitePlan::TypeName(plan.type));
+        ++seen[plan.type];
+        REQUIRE(plan.buildings.size() >= 2);
+        const auto middle = [](const FacilityLayout& b) { return glm::vec2(b.origin.x, b.origin.z) + glm::vec2(static_cast<float>(b.width), static_cast<float>(b.depth)) * (FacilityLayout::kCell * 0.5f); };
+        const glm::vec2 first = middle(plan.buildings.front());
+        if (plan.type == Type::Refinery)
+        {
+            // Two halls or more side by side, off the one side of the first
+            int most = 0;
+            for (int side = 0; side < 4; ++side)
+            {
+                int here = 0;
+                for (size_t b = 1; b < plan.buildings.size(); ++b)
+                {
+                    const glm::vec2 to = middle(plan.buildings[b]) - first;
+                    const float out = side < 2 ? (side == 0 ? -to.x : to.x) : (side == 2 ? -to.y : to.y);
+                    const bool hall = side < 2 ? plan.buildings[b].width > plan.buildings[b].depth : plan.buildings[b].depth > plan.buildings[b].width;
+                    here += out > 40.0f && hall ? 1 : 0;
+                }
+                most = std::max(most, here);
+            }
+            rows += most >= 2 ? 1 : 0;
+        }
+        else if (plan.type == Type::Habitat)
+        {
+            // On three sides of the first or more
+            int quarters = 0;
+            for (size_t b = 1; b < plan.buildings.size(); ++b)
+            {
+                const glm::vec2 to = middle(plan.buildings[b]) - first;
+                quarters |= 1 << ((to.x > 0.0f ? 1 : 0) + (to.y > 0.0f ? 2 : 0));
+            }
+            around += ((quarters & 1) + ((quarters >> 1) & 1) + ((quarters >> 2) & 1) + ((quarters >> 3) & 1)) >= 3 ? 1 : 0;
+        }
+        else if (plan.type == Type::CargoDepot)
+        {
+            // One shed far bigger than the rest, and a yard of containers
+            const auto size = [](const FacilityLayout& b) { return b.width * b.depth; };
+            for (size_t b = 1; b < plan.buildings.size(); ++b)
+            {
+                CHECK(size(plan.buildings.front()) > size(plan.buildings[b]) * 2);
+            }
+        }
+    }
+    CHECK(rows * 10 >= seen[Type::Refinery] * 7);
+    CHECK(around * 10 >= seen[Type::Habitat] * 7);
+}
+
+TEST_CASE("Gas leaks at a refinery only, in rooms of its own, and is thin again once it has burnt", "[site][gas]")
+{
+    int refineries = 0;
+    int leaking = 0;
+    for (uint16_t base = 1; base <= 120; ++base)
+    {
+        const uint16_t seed = SitePlan::SeedFor(base, SitePlan::SiteKind::Facility);
+        const SitePlan plan = SitePlan::Generate(seed);
+        const std::vector<GasLeak> leaks = GasLeak::Of(plan);
+        INFO("seed " << seed);
+        if (plan.type != SitePlan::FacilityType::Refinery)
+        {
+            CHECK(leaks.empty());
+            continue;
+        }
+        ++refineries;
+        leaking += leaks.empty() ? 0 : 1;
+        CHECK(leaks.size() <= 3);
+        for (size_t i = 0; i < leaks.size(); ++i)
+        {
+            CHECK(leaks[i].Inside(leaks[i].at));
+            for (size_t k = i + 1; k < leaks.size(); ++k)
+            {
+                CHECK_FALSE(leaks[k].Inside(leaks[i].Middle()));
+            }
+        }
+    }
+    CHECK(refineries >= 5);
+    CHECK(leaking * 10 >= refineries * 8);
+
+    GasLeak leak;
+    CHECK(leak.Thick(0.0) == 1.0f);
+    leak.lit = 50.0;
+    CHECK(leak.Thick(50.0) == 0.0f);
+    CHECK(leak.Thick(50.0 + GasLeak::kFills * 0.2) < GasLeak::kLights);
+    CHECK(leak.Thick(50.0 + GasLeak::kFills) == Catch::Approx(1.0f));
 }

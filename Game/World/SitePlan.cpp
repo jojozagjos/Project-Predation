@@ -207,6 +207,54 @@ FacilityLayout::Program ProgramOf(SitePlan::FacilityType type)
     return G::Generic;
 }
 
+// How a kind of place stands on its ground
+struct Grounds
+{
+    enum class Way : uint8_t
+    {
+        Loose, // here and there
+        Close, // near the first
+        Row,   // long halls side by side, off one side of the first
+        Round  // all round the first
+    };
+    Way way = Way::Loose;
+    int count = 1;
+    glm::ivec2 first{14, 18}; // cells across, from and to
+    glm::ivec2 rest{12, 20};
+    glm::ivec2 firstFloors{1, 2};
+    int restFloors = 2;
+    float gap = 20.0f; // metres between them
+};
+
+Grounds GroundsOf(SitePlan::FacilityType type, SitePlan::SiteKind kind, bool underground, float roll)
+{
+    using Type = SitePlan::FacilityType;
+    using Site = SitePlan::SiteKind;
+    using Way = Grounds::Way;
+    const auto some = [&](int fewest, int most) { return fewest + std::min(static_cast<int>(roll * static_cast<float>(most - fewest + 1)), most - fewest); };
+    if (underground)
+    {
+        return {Way::Close, 2, {24, 28}, {18, 22}, {1, 1}, 1, 24.0f};
+    }
+    if (kind == Site::Station)
+    {
+        return {Way::Loose, 2, {18, 22}, {12, 20}, {2, 3}, 2, 20.0f};
+    }
+    if (kind != Site::Facility)
+    {
+        return {Way::Loose, kind == Site::Signal ? 2 : 1, {14, 18}, {12, 20}, {1, 2}, 2, 20.0f};
+    }
+    switch (type)
+    {
+    case Type::ResearchLab: return {Way::Close, some(3, 4), {24, 28}, {14, 18}, {2, 4}, 3, 14.0f};
+    case Type::Mining: return {Way::Close, some(3, 4), {22, 26}, {12, 15}, {3, 4}, 1, 18.0f};
+    case Type::Refinery: return {Way::Row, some(4, 5), {22, 26}, {12, 24}, {3, 4}, 2, 15.0f};
+    case Type::CargoDepot: return {Way::Loose, some(2, 3), {29, 34}, {12, 15}, {2, 2}, 1, 24.0f};
+    case Type::Habitat: return {Way::Round, some(5, 6), {20, 24}, {12, 14}, {2, 3}, 2, 16.0f};
+    default: return {Way::Loose, some(3, 5), {24, 30}, {12, 20}, {3, 4}, 3, 20.0f};
+    }
+}
+
 // Towards the outside, from a way out of a building
 glm::vec2 Outward(int side)
 {
@@ -375,6 +423,104 @@ void CaveBounds(SitePlan::Cave& cave)
     for (const SitePlan::Cave::Adit& each : cave.joins)
     {
         adit(each);
+    }
+}
+
+// A cave's roof fallen in somewhere, open to the sky, clear of all that is built and the ways between
+void FallIn(SitePlan::Cave& cave, const SitePlan& plan)
+{
+    Random random(Mix(cave.seed, 0x51B4u));
+    if (!random.Chance(0.6f))
+    {
+        return;
+    }
+    const float surface = plan.origin.y;
+    const auto clear = [&](const glm::vec2& at, float reach)
+    {
+        for (const FacilityLayout& building : plan.buildings)
+        {
+            glm::vec2 min;
+            glm::vec2 max;
+            SitePlan::Footprint(building, reach + 5.0f, min, max);
+            if (at.x > min.x && at.x < max.x && at.y > min.y && at.y < max.y)
+            {
+                return false;
+            }
+            if (!building.exits.empty())
+            {
+                const glm::vec3 door = FacilityMap::ExitOutside(building, building.exits.front(), 2.0f);
+                const glm::vec2 a{plan.landing.x, plan.landing.z};
+                const glm::vec2 run = glm::vec2(door.x, door.z) - a;
+                const float t = std::clamp(glm::dot(at - a, run) / std::max(glm::dot(run, run), 1.0e-3f), 0.0f, 1.0f);
+                if (glm::distance(at, a + run * t) < reach + 4.0f)
+                {
+                    return false;
+                }
+            }
+        }
+        for (const SitePlan::Block& block : plan.blocks)
+        {
+            if (glm::distance(at, glm::vec2(block.centre.x, block.centre.z)) < reach + 3.0f + std::max(block.size.x, block.size.z) * 0.5f)
+            {
+                return false;
+            }
+        }
+        for (const std::vector<glm::vec2>& path : plan.paths)
+        {
+            for (const glm::vec2& p : path)
+            {
+                if (glm::distance(at, p) < reach + 5.0f)
+                {
+                    return false;
+                }
+            }
+        }
+        for (const SitePlan::Lamp& lamp : plan.lamps)
+        {
+            if (glm::distance(at, glm::vec2(lamp.position.x, lamp.position.z)) < reach + 3.0f)
+            {
+                return false;
+            }
+        }
+        for (const SitePlan::Tunnel& tunnel : plan.tunnels)
+        {
+            for (const glm::ivec2& cell : tunnel.cells)
+            {
+                if (glm::distance(at, glm::vec2(plan.origin.x, plan.origin.z) + (glm::vec2(cell) + 0.5f) * FacilityLayout::kCell) < reach + 6.0f)
+                {
+                    return false;
+                }
+            }
+        }
+        return SiteRoad::From(plan.roads, at) > reach + 6.0f && glm::distance(at, glm::vec2(plan.landing.x, plan.landing.z)) > 30.0f;
+    };
+    // Past its first few passages, deep enough that nobody climbs back, not so deep it kills
+    const size_t passages = cave.passages.size();
+    for (int attempt = 0; attempt < 24; ++attempt)
+    {
+        const size_t p = static_cast<size_t>(random.Int(std::min(4, static_cast<int>(passages) - 1), static_cast<int>(passages) - 1));
+        const SitePlan::Cave::Passage& from = cave.passages[p];
+        const float level = from.b.y - from.radius * 0.55f;
+        const float deep = surface - level;
+        const float wide = random.Range(2.6f, 3.7f);
+        // Its chamber with rock enough over it
+        const float reach = std::min(wide + 5.0f, deep - 3.4f);
+        if (std::find(cave.opening.begin(), cave.opening.end(), static_cast<int>(p)) != cave.opening.end() || static_cast<int>(p) < cave.worked || deep < 7.5f || deep > 11.5f ||
+            level < cave.water + 0.3f || !clear({from.b.x, from.b.z}, wide) || !CaveClear(plan, glm::vec3(from.b.x, level, from.b.z), reach))
+        {
+            continue;
+        }
+        // Not where its other way up comes out: one hole in the ground to a cave
+        cave.opening.clear();
+        cave.sink = {from.b.x, surface - SitePlan::Cave::kSinkDrop, from.b.z, wide};
+        const glm::vec3 foot{from.b.x, level + wide * 0.55f, from.b.z};
+        cave.chambers.push_back({from.b.x, level + reach * 0.45f, from.b.z, reach});
+        cave.opening.push_back(static_cast<int>(passages));
+        cave.passages.push_back({foot, glm::vec3(from.b.x, surface + 7.0f, from.b.z), wide});
+        const glm::vec3 lowest = cave.min;
+        CaveBounds(cave);
+        cave.min = glm::min(cave.min, lowest);
+        return;
     }
 }
 
@@ -723,6 +869,18 @@ SitePlan::Cave::Lining SitePlan::Cave::LiningOf(const Adit& drift) const
     return static_cast<Lining>(Mix(seed, 0xAD17u + static_cast<uint32_t>(drift.building)) % 4u);
 }
 
+float SitePlan::Cave::HeapAt(float x, float z) const
+{
+    if (sink.w <= 0.0f)
+    {
+        return -1.0e9f;
+    }
+    const float away = glm::length(glm::vec2(x - sink.x, z - sink.z));
+    // Steeper away under the roof, leaving the ways on open
+    const float steep = std::max(away - sink.w - 0.5f, 0.0f);
+    return sink.y - 0.8f * std::max(away - sink.w * 0.7f, 0.0f) - 0.45f * steep + 1.1f * (Sdf::Fbm(glm::vec3(x, 0.0f, z) * 0.55f, seed + 41u, 3) - 0.5f) * glm::smoothstep(0.0f, 2.0f, away);
+}
+
 float SitePlan::Cave::Distance(const glm::vec3& at) const
 {
     // Each adit a straight drive, flat-floored and square, as dug
@@ -787,7 +945,8 @@ float SitePlan::Cave::Distance(const glm::vec3& at) const
     }
     const float floorAt = weights > 1.0e-30f ? levels / weights : at.y - 100.0f;
     const float rough = (Sdf::Fbm(at * 0.3f, seed, 3) - 0.5f) * 1.1f * (1.0f - 0.85f * dug);
-    return std::max(shapes, floorAt - at.y) + rough * glm::smoothstep(0.15f, 0.9f, at.y - floorAt);
+    const float open = std::max(shapes, floorAt - at.y) + rough * glm::smoothstep(0.15f, 0.9f, at.y - floorAt);
+    return sink.w > 0.0f ? std::max(open, (HeapAt(at.x, at.z) - at.y) * 0.82f) : open;
 }
 
 float SitePlan::Cave::FloorUnder(const glm::vec3& at) const
@@ -933,6 +1092,17 @@ SitePlan::FacilityType SitePlan::TypeOf(uint32_t seed, SiteKind kind)
     return Type::None;
 }
 
+bool SitePlan::Underground(uint32_t seed)
+{
+    if (KindOf(seed) != SiteKind::Facility)
+    {
+        return false;
+    }
+    const FacilityType type = TypeOf(seed, SiteKind::Facility);
+    const uint32_t chance = type == FacilityType::Mining || type == FacilityType::ResearchLab ? 22u : type == FacilityType::Habitat ? 14u : type == FacilityType::CargoDepot ? 10u : 0u;
+    return Mix(seed, 0xDEE9u) % 100u < chance;
+}
+
 const char* SitePlan::TypeName(FacilityType type)
 {
     switch (type)
@@ -977,13 +1147,12 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
     plan.landingYaw = std::atan2(toCentre.x, -toCentre.y);
 
     // The buildings
-    const float roll = random.Unit();
-    const int count = kind == SiteKind::Facility ? (roll < 0.4f ? 3 : roll < 0.8f ? 4 : 5)
-                      : kind == SiteKind::Station || kind == SiteKind::Signal ? 2
-                                                                      : 1;
-    // The first building's size and floors, by the kind of place
-    const glm::ivec2 mainCells = kind == SiteKind::Facility ? glm::ivec2(24, 30) : kind == SiteKind::Station ? glm::ivec2(18, 22) : glm::ivec2(14, 18);
-    const glm::ivec2 mainFloors = kind == SiteKind::Facility ? glm::ivec2(3, 4) : kind == SiteKind::Station ? glm::ivec2(2, 3) : glm::ivec2(1, 2);
+    const bool underground = !submerged && Underground(seed);
+    const Grounds grounds = GroundsOf(plan.type, kind, underground, random.Unit());
+    const int count = grounds.count;
+    // The side of the first its row of halls is off, or where round it they start
+    const int rowSide = random.Int(0, 3);
+    const float roundFrom = random.Range(0.0f, 6.2831853f);
     std::vector<std::pair<glm::vec2, glm::vec2>> taken; // footprints, local
     // How each was asked for and its seed
     std::vector<std::pair<FacilityLayout::Options, uint32_t>> planned;
@@ -1006,21 +1175,75 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         for (int attempt = 0; attempt < 400 && !placed; ++attempt)
         {
             const int shrink = attempt / 100; // smaller if nothing fits
-            cells = b == 0 ? glm::ivec2(random.Int(mainCells.x, mainCells.y) - shrink * 2, random.Int(mainCells.x, mainCells.y) - shrink * 2)
-                           : glm::ivec2(random.Int(12, 20) - shrink * 2, random.Int(12, 20) - shrink * 2);
+            const glm::ivec2 across = b == 0 ? grounds.first : grounds.rest;
+            cells = glm::max(glm::ivec2(random.Int(across.x, across.y), random.Int(across.x, across.y)) - glm::ivec2(shrink * 2), glm::ivec2(10));
+            // Their own way first, anywhere there is room after
+            const bool own = b > 0 && attempt < 200 && !taken.empty();
+            if (own && grounds.way == Grounds::Way::Row)
+            {
+                // Long halls, their ends to the first
+                const int length = random.Int(20, 24) - shrink * 3;
+                cells = rowSide < 2 ? glm::ivec2(length, 12) : glm::ivec2(12, length);
+            }
             const glm::vec2 extent = glm::vec2(cells) * kCell;
-            corner = {std::round(random.Range(32.0f, S - 32.0f - extent.x) / kCell) * kCell,
-                      std::round(random.Range(32.0f, S - 32.0f - extent.y) / kCell) * kCell};
-            if (DistanceTo(landingLocal, corner, corner + extent) < 46.0f)
+            glm::vec2 want{random.Range(32.0f, S - 32.0f - extent.x), random.Range(32.0f, S - 32.0f - extent.y)};
+            if (own)
+            {
+                const auto& [low, high] = taken.front();
+                const glm::vec2 middle = (low + high) * 0.5f;
+                const glm::vec2 half = (high - low) * 0.5f + extent * 0.5f + glm::vec2(grounds.gap + 2.0f);
+                if (grounds.way == Grounds::Way::Close)
+                {
+                    // Against one of its sides, somewhere along it
+                    const int side = random.Int(0, 3);
+                    const float along = random.Range(-0.8f, 0.8f);
+                    const float out = random.Range(0.0f, 9.0f);
+                    want = middle + (side < 2 ? glm::vec2((side == 0 ? -1.0f : 1.0f) * (half.x + out), along * half.y) : glm::vec2(along * half.x, (side == 2 ? -1.0f : 1.0f) * (half.y + out)));
+                }
+                else if (grounds.way == Grounds::Way::Row)
+                {
+                    const int side = (rowSide + attempt / 20) % 4;
+                    const float pitch = 12.0f * kCell + grounds.gap + 2.0f;
+                    const float along = (static_cast<float>(b - 1) - static_cast<float>(count - 2) * 0.5f) * pitch + random.Range(-1.0f, 1.0f) * static_cast<float>(attempt % 20) * 1.5f;
+                    cells = side < 2 ? glm::ivec2(std::max(cells.x, cells.y), 12) : glm::ivec2(12, std::max(cells.x, cells.y));
+                    const glm::vec2 size = glm::vec2(cells) * kCell;
+                    const glm::vec2 clear = (high - low) * 0.5f + size * 0.5f + glm::vec2(grounds.gap + 2.0f);
+                    want = middle + (side < 2 ? glm::vec2((side == 0 ? -1.0f : 1.0f) * clear.x, along) : glm::vec2(along, (side == 2 ? -1.0f : 1.0f) * clear.y));
+                }
+                else if (grounds.way == Grounds::Way::Round)
+                {
+                    const float angle = roundFrom + 6.2831853f * static_cast<float>(b - 1) / static_cast<float>(count - 1) + random.Range(-1.0f, 1.0f) * 0.02f * static_cast<float>(attempt % 100);
+                    const glm::vec2 way{std::cos(angle), std::sin(angle)};
+                    // Out along it till clear of the first
+                    const float reach = std::min(half.x / std::max(std::abs(way.x), 1.0e-3f), half.y / std::max(std::abs(way.y), 1.0e-3f));
+                    want = middle + way * (reach + 0.08f * static_cast<float>(attempt));
+                }
+                if (grounds.way != Grounds::Way::Loose)
+                {
+                    want -= glm::vec2(cells) * kCell * 0.5f;
+                }
+            }
+            else if (b == 0 && grounds.way == Grounds::Way::Round && attempt < 200)
+            {
+                // Room all round it
+                want = glm::vec2(S * 0.5f) - extent * 0.5f + glm::vec2(random.Range(-46.0f, 46.0f), random.Range(-46.0f, 46.0f));
+            }
+            corner = glm::round(want / kCell) * kCell;
+            if (corner.x < 32.0f || corner.y < 32.0f || corner.x > S - 32.0f - static_cast<float>(cells.x) * kCell || corner.y > S - 32.0f - static_cast<float>(cells.y) * kCell)
+            {
+                continue;
+            }
+            if (DistanceTo(landingLocal, corner, corner + glm::vec2(cells) * kCell) < 46.0f)
             {
                 continue;
             }
             placed = true;
             for (const auto& [min, max] : taken)
             {
-                const glm::vec2 gapMin = min - glm::vec2(20.0f);
-                const glm::vec2 gapMax = max + glm::vec2(20.0f);
-                if (corner.x < gapMax.x && corner.x + extent.x > gapMin.x && corner.y < gapMax.y && corner.y + extent.y > gapMin.y)
+                const glm::vec2 gapMin = min - glm::vec2(grounds.gap);
+                const glm::vec2 gapMax = max + glm::vec2(grounds.gap);
+                const glm::vec2 end = corner + glm::vec2(cells) * kCell;
+                if (corner.x < gapMax.x && end.x > gapMin.x && corner.y < gapMax.y && end.y > gapMin.y)
                 {
                     placed = false;
                     break;
@@ -1039,8 +1262,8 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         FacilityLayout::Options options;
         options.width = cells.x;
         options.depth = cells.y;
-        options.minFloors = b == 0 ? mainFloors.x : 1;
-        options.maxFloors = b == 0 ? mainFloors.y : (kind == SiteKind::Facility ? 3 : 2);
+        options.minFloors = b == 0 ? grounds.firstFloors.x : 1;
+        options.maxFloors = b == 0 ? grounds.firstFloors.y : grounds.restFloors;
         options.exits = b == 0 ? 3 : random.Int(1, 2);
         options.exitSide = std::abs(toLanding.x) > std::abs(toLanding.y) ? (toLanding.x < 0.0f ? 0 : 1) : (toLanding.y < 0.0f ? 2 : 3);
         options.origin = world(corner.x, corner.y);
@@ -1051,7 +1274,15 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             const uint32_t deep = Mix(seed, 0xBA5E0u + static_cast<uint32_t>(b)) % 100u;
             options.basements = b == 0 ? (deep < 15u ? 2 : deep < 60u ? 1 : 0) : (deep < 30u ? 1 : 0);
         }
-        if (b == 0)
+        if (underground)
+        {
+            options.massing = FacilityLayout::Massing::Buried;
+            options.sunken = true;
+            options.exits = b == 0 ? 2 : 1;
+            options.basements = b == 0 ? 3 : 2;
+            options.cave = b == 0 && (plan.type == FacilityType::Mining || Mix(seed, 0xCA7Eu) % 100u < 30u);
+        }
+        else if (b == 0)
         {
             const uint32_t bunker = Mix(seed, 0xB0B0u) % 100u;
             const uint32_t chance = plan.type == FacilityType::Mining         ? 35u
@@ -1110,7 +1341,8 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
     }
 
     // Now and then the main building joined to a neighbour under the ground
-    if (!submerged && kind != SiteKind::Wreck && plan.buildings.size() >= 2 && Mix(seed, 0x7E44E1u) % 100u < 22u)
+    if (!submerged && kind != SiteKind::Wreck && plan.buildings.size() >= 2 &&
+        (underground || Mix(seed, 0x7E44E1u) % 100u < (plan.type == FacilityType::ResearchLab ? 45u : 18u)))
     {
         const auto middle = [](const FacilityLayout& building)
         { return glm::vec2(building.origin.x, building.origin.z) + glm::vec2(static_cast<float>(building.width), static_cast<float>(building.depth)) * (kCell * 0.5f); };
@@ -2123,7 +2355,32 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         }
         case FacilityType::CargoDepot:
         {
-            // A gantry crane over a yard of containers
+            // Its yard: rows of containers stacked up, lanes between them and a way or two through each row
+            if (beside(main, 24.0f, 62.0f, 20.0f, at, towards))
+            {
+                cover.push_back({at, 20.0f});
+                const float yaw = facing(towards);
+                const glm::vec2 x{std::cos(yaw), -std::sin(yaw)};
+                const glm::vec2 z{std::sin(yaw), std::cos(yaw)};
+                for (int row = -2; row <= 2; ++row)
+                {
+                    const int through = built.Int(-2, 2);
+                    for (int col = -2; col <= 2; ++col)
+                    {
+                        if (col == through || built.Chance(0.14f))
+                        {
+                            continue;
+                        }
+                        const glm::vec2 c = at + x * (static_cast<float>(col) * 6.4f + built.Range(-0.12f, 0.12f)) + z * (static_cast<float>(row) * 5.9f + built.Range(-0.1f, 0.1f));
+                        const int stack = built.Chance(0.3f) ? 1 : built.Int(2, 3);
+                        for (int level = 0; level < stack; ++level)
+                        {
+                            plan.blocks.push_back({Kind::Container, glm::vec3(c.x, O.y + box.y * (0.5f + static_cast<float>(level)) - 0.02f, c.y), box, yaw + built.Range(-0.015f, 0.015f)});
+                        }
+                    }
+                }
+            }
+            // A gantry crane over some more
             if (beside(main, 10.0f, 24.0f, 12.0f, at, towards))
             {
                 const float yaw = built.Chance(0.5f) ? facing(towards) : facing(towards) + glm::half_pi<float>();
@@ -2186,6 +2443,13 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
     if (submerged)
     {
         Submerge(plan);
+    }
+    else
+    {
+        for (Cave& cave : plan.caves)
+        {
+            FallIn(cave, plan);
+        }
     }
     return plan;
 }

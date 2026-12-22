@@ -678,6 +678,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         break;
 
     case WorldEventKind::IceCracked:
+    case WorldEventKind::GasLit:
         writer.WriteBits(message.index, 6);
         writer.WriteBool(message.quiet);
         writer.WriteQuantised(message.amount, 0.0f, 1.0f, 6);
@@ -960,6 +961,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::IceCracked:
+    case WorldEventKind::GasLit:
         out.index = static_cast<uint16_t>(reader.ReadBits(6));
         out.quiet = reader.ReadBool();
         out.amount = reader.ReadQuantised(0.0f, 1.0f, 6);

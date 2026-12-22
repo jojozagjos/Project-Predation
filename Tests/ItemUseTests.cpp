@@ -14,6 +14,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <glm/geometric.hpp>
 
@@ -279,10 +280,11 @@ TEST_CASE("A window broken is told whole: which, where, and whether it was only 
     CHECK(glm::distance(back.direction, event.direction) < 0.3f);
 }
 
-TEST_CASE("How far the ice has cracked is told whole", "[net][ice]")
+TEST_CASE("How far the ice has cracked is told whole, and how thick the gas was that went up", "[net][ice]")
 {
+    const WorldEventKind kind = GENERATE(WorldEventKind::IceCracked, WorldEventKind::GasLit);
     WorldEventMessage event;
-    event.kind = WorldEventKind::IceCracked;
+    event.kind = kind;
     event.index = 13;
     event.amount = 1.0f;
     BitWriter writer;
@@ -294,7 +296,7 @@ TEST_CASE("How far the ice has cracked is told whole", "[net][ice]")
     REQUIRE(ReadMessageHeader(reader, type));
     WorldEventMessage back;
     REQUIRE(ReadWorldEvent(reader, back));
-    CHECK(back.kind == WorldEventKind::IceCracked);
+    CHECK(back.kind == kind);
     CHECK(back.index == 13);
     CHECK_FALSE(back.quiet);
     CHECK(back.amount == 1.0f);

@@ -288,6 +288,8 @@ struct FacilityLayout
         bool moonPool = false;
         // Half fallen in
         bool ruined = false;
+        // Buried, all of it but a small house over the stairs down
+        bool sunken = false;
         glm::vec3 origin{64.0f, 0.0f, -30.0f};
     };
 

@@ -241,7 +241,7 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         definition.key = entry["key"].get<std::string>();
         for (const std::string& key :
              UnknownKeys(entry, {"key", "name", "max_stack", "mass", "shape", "size", "color", "roughness", "metallic",
-                                 "emissive", "hold_offset", "hold_rotation", "hold_hand", "hold_support", "hold_at", "hold_grip", "use", "bench_count", "device", "loadout", "blurb", "two_handed", "water"}))
+                                 "emissive", "hold_offset", "hold_rotation", "hold_hand", "hold_support", "hold_at", "hold_grip", "use", "bench_count", "device", "body", "loadout", "blurb", "two_handed", "water"}))
         {
             m_warnings.push_back(definition.key + ": " + key);
             PRED_LOG_WARN(Gameplay, "items.json: '{}' has a key nothing reads, '{}' -- a typo?", definition.key, key);
@@ -298,6 +298,7 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         }
         definition.benchCount = std::max(0, entry.value("bench_count", 1));
         definition.device = entry.value("device", std::string());
+        definition.body = entry.value("body", std::string());
         definition.loadoutMax = std::max(0, entry.value("loadout", 0));
         definition.blurb = entry.value("blurb", std::string());
         definition.twoHanded = entry.value("two_handed", false);

@@ -131,7 +131,7 @@ void PredationGame::BuildDeviceFaces()
 {
     // What a device's screen shows lying on a bench or in the bag
     TextureLibrary& textures = m_app->GetTextures();
-    for (const char* key : {"site_map", "objective_tracker", "motion_tracker", "direction_finder", "wide_tracker", "radio"})
+    for (const char* key : {"site_map", "objective_tracker", "motion_tracker", "direction_finder", "wide_tracker", "ore_tracker", "radio"})
     {
         const ItemDefinition* item = m_items.Get(m_items.IdOf(key));
         if (item == nullptr || item->device.empty())
@@ -169,6 +169,16 @@ void PredationGame::BuildDeviceFaces()
             canvas.Ring(hub, round * 0.55f, 1.2f, face.dim);
             canvas.Disc(hub, 5.0f, face.ink);
             Header(canvas, face, "OBJECTIVES");
+        }
+        else if (item->device == "ore")
+        {
+            for (int row = 0; row < 4; ++row)
+            {
+                const float y = 70.0f + 78.0f * static_cast<float>(row);
+                canvas.Fill(18.0f, y + 34.0f, static_cast<float>(kScreenWide) - 18.0f, y + 54.0f, face.faint);
+                canvas.Fill(18.0f, y + 34.0f, 18.0f + 60.0f * static_cast<float>(4 - row), y + 54.0f, face.ink);
+            }
+            Header(canvas, face, "ORE");
         }
         else if (item->device == "finder")
         {
@@ -924,6 +934,88 @@ void PredationGame::DrawWideScreen(ImageData& out, int high, const glm::vec3& he
     out = std::move(canvas.image);
 }
 
+std::vector<PredationGame::OreReading> PredationGame::OreReadings(const glm::vec3& here, float yaw) const
+{
+    constexpr float kReach = 90.0f;
+    std::vector<OreReading> readings;
+    for (const ResourceDef& def : m_resourceRules.All())
+    {
+        // What is dug, not what grows or what is left indoors
+        if (def.key.rfind("res_", 0) != 0 || def.key == "res_biomass")
+        {
+            continue;
+        }
+        OreReading reading;
+        reading.key = def.key;
+        reading.name = def.name.substr(0, def.name.find(' '));
+        std::transform(reading.name.begin(), reading.name.end(), reading.name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        for (const Deposit& deposit : m_deposits)
+        {
+            const float metres = glm::distance(deposit.at, here);
+            if (deposit.key != def.key || deposit.units <= 0 || metres > kReach)
+            {
+                continue;
+            }
+            // Strongest straight ahead, a trace of it from behind
+            const float bearing = std::remainder(std::atan2(deposit.at.x - here.x, -(deposit.at.z - here.z)) - yaw, glm::two_pi<float>());
+            const float ahead = metres < 2.5f ? 1.0f : glm::mix(0.12f, 1.0f, std::pow(std::max(std::cos(bearing), 0.0f), 3.0f));
+            const float strength = std::pow(1.0f - metres / kReach, 1.4f) * ahead;
+            if (strength > reading.strength)
+            {
+                reading.strength = strength;
+                reading.metres = metres;
+            }
+        }
+        readings.push_back(std::move(reading));
+    }
+    return readings;
+}
+
+void PredationGame::DrawOreScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const
+{
+    const Face& face = kRadarFace;
+    ScreenCanvas canvas(kScreenWide, high);
+    canvas.Clear(face.glass);
+    const std::vector<OreReading> readings = OreReadings(here, yaw);
+    float most = 0.0f;
+    for (const OreReading& reading : readings)
+    {
+        most = std::max(most, reading.strength);
+    }
+    const float each = (static_cast<float>(high) - 56.0f) / static_cast<float>(std::max<size_t>(readings.size(), 1));
+    const float wide = static_cast<float>(kScreenWide) - 36.0f;
+    for (size_t r = 0; r < readings.size(); ++r)
+    {
+        const OreReading& reading = readings[r];
+        const float y = 56.0f + each * static_cast<float>(r);
+        const bool strongest = reading.strength > 0.02f && reading.strength >= most;
+        const Rgb ink = strongest ? face.lit : reading.strength > 0.02f ? face.ink : face.dim;
+        canvas.Text(18, static_cast<int>(y), reading.name.c_str(), ink, 4);
+        // How far, once it is plain
+        if (reading.strength > 0.25f)
+        {
+            char number[16];
+            std::snprintf(number, sizeof(number), "%dM", static_cast<int>(std::lround(reading.metres)));
+            canvas.Text(kScreenWide - 18 - canvas.TextWidth(number, 4), static_cast<int>(y), number, ink, 4);
+        }
+        const float top = y + 36.0f;
+        const float foot = y + each - 16.0f;
+        // A bar in cells, its needle jumping a little as it counts
+        constexpr int kCells = 20;
+        const float shown = reading.strength > 0.02f ? reading.strength + 0.03f * std::sin(m_deviceClock * 11.0f + static_cast<float>(r) * 2.0f) : 0.0f;
+        for (int cell = 0; cell < kCells; ++cell)
+        {
+            const float x = 18.0f + wide * static_cast<float>(cell) / kCells;
+            const bool on = (static_cast<float>(cell) + 0.5f) / kCells < shown;
+            canvas.Fill(x, top, x + wide / kCells - 3.0f, foot, on ? ink : face.faint);
+        }
+    }
+    canvas.Disc({static_cast<float>(kScreenWide) - 26.0f, 21.0f}, 8.0f, face.lit, flash);
+    Header(canvas, face, "ORE");
+    canvas.Lines();
+    out = std::move(canvas.image);
+}
+
 void PredationGame::DrawRadioScreen(ImageData& out, int high, const glm::vec3& here) const
 {
     const Face& face = kPlanFace;
@@ -1214,6 +1306,24 @@ void PredationGame::UpdateDevices(float dt)
                 PlayNamed("Items/tracker_beep", holder.at, mine ? 0.4f : 0.25f, 0.7f + 0.6f * strength, !mine);
             }
         }
+        // The ore tracker's count, quicker the stronger it reads
+        const bool ore = holder.item->device == "ore";
+        if (ore && !CinematicHoldsPlayers() && !m_cine.Active())
+        {
+            float most = 0.0f;
+            for (const OreReading& reading : OreReadings(holder.at, holder.yaw))
+            {
+                most = std::max(most, reading.strength);
+            }
+            screen.beepIn -= dt;
+            if (most > 0.02f && screen.beepIn <= 0.0f)
+            {
+                screen.beepIn = glm::mix(1.5f, 0.09f, std::sqrt(most));
+                screen.beepAt = m_deviceClock;
+                const bool mine = holder.id == LocalPlayerId();
+                PlayNamed("Items/tracker_beep", holder.at, mine ? 0.3f : 0.2f, 1.9f, !mine);
+            }
+        }
         glm::vec3 target;
         // Quiet while a cinematic has everybody
         if (tracker && !CinematicHoldsPlayers() && !m_cine.Active() && ObjectiveTargetFrom(holder.at, target))
@@ -1240,6 +1350,10 @@ void PredationGame::UpdateDevices(float dt)
             else if (tracker)
             {
                 DrawTrackerScreen(picture, high, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.25f, 0.0f, 1.0f));
+            }
+            else if (ore)
+            {
+                DrawOreScreen(picture, high, holder.at, holder.yaw, std::clamp(1.0f - (m_deviceClock - screen.beepAt) / 0.15f, 0.0f, 1.0f));
             }
             else if (holder.item->device == "radio")
             {
