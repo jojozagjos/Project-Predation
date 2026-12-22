@@ -177,18 +177,30 @@ void PredationGame::IssueOrder(uint16_t site)
     PRED_LOG_INFO(Gameplay, "Orders in: site {}", site);
 }
 
-void PredationGame::StartBriefing()
+void PredationGame::StartBriefing(int part)
 {
-    if (m_order != OrderState::Incoming && m_order != OrderState::Ready)
+    if (m_order != OrderState::Incoming && m_order != OrderState::Ready && m_order != OrderState::Briefing)
     {
         return;
     }
     PrepareBriefing(m_orderSite);
     m_order = OrderState::Briefing;
-    m_briefingAt = 0.0f;
-    m_briefingCue = 0;
     m_briefingShown = {};
-    PRED_LOG_INFO(Gameplay, "Briefing for site {}: {:.0f} s", m_orderSite, m_briefingTimeline.length);
+    const auto& parts = m_briefingTimeline.parts;
+    JumpBriefing(part > 0 && part < static_cast<int>(parts.size()) ? parts[static_cast<size_t>(part)].from : 0.0f);
+    PRED_LOG_INFO(Gameplay, "Briefing for site {}: {:.0f} s, from {:.0f} s", m_orderSite, m_briefingTimeline.length, m_briefingAt);
+}
+
+void PredationGame::JumpBriefing(float to)
+{
+    m_app->GetAudio().Stop(m_briefingVoice);
+    m_briefingVoice = kInvalidVoice;
+    m_briefingAt = to;
+    m_briefingCue = 0;
+    while (m_briefingCue < m_briefingTimeline.cues.size() && m_briefingTimeline.cues[m_briefingCue].at < to - 0.05f)
+    {
+        ++m_briefingCue;
+    }
 }
 
 void PredationGame::UpdateCampaignBriefing()
@@ -252,7 +264,7 @@ void PredationGame::UpdateOrders(float dt)
             // Late by more than a moment
             if (heard && !sound.ids.empty() && m_briefingAt - m_briefingTimeline.cues[m_briefingCue].at < 0.3f)
             {
-                PlaySound(sound.ids.front(), screensAt, 1.0f, 1.0f, true);
+                m_briefingVoice = PlaySound(sound.ids.front(), screensAt, 1.0f, 1.0f, true);
             }
             ++m_briefingCue;
         }
@@ -277,6 +289,29 @@ void PredationGame::UpdateOrders(float dt)
         {
             play->enabled = aboard && !m_cine.Active() && (m_order == OrderState::Incoming || m_order == OrderState::Ready);
             play->verb = m_order == OrderState::Ready ? "Play briefing again" : "Play briefing";
+        }
+    }
+    // Its parts, but for its last
+    const int parts = std::clamp(static_cast<int>(m_briefingTimeline.parts.size()) - 1, 0, kBriefingParts);
+    const bool pick = aboard && !m_cine.Active() && m_briefingFor == m_orderSite && (m_order == OrderState::Briefing || m_order == OrderState::Ready);
+    for (int i = 0; i < kBriefingParts; ++i)
+    {
+        Interactable* part = m_interactions.Find(m_briefingParts[static_cast<size_t>(i)]);
+        if (part == nullptr)
+        {
+            continue;
+        }
+        part->enabled = pick && i < parts;
+        if (part->enabled)
+        {
+            const glm::vec4 box = BriefingPicture::PartBox(i, parts);
+            const float metres = screenWidth / static_cast<float>(kWide);
+            part->boxMin = {(box.x - kWide * 0.5f) * metres, (kHigh * 0.5f - box.w) * metres, -0.05f};
+            part->boxMax = {(box.z - kWide * 0.5f) * metres, (kHigh * 0.5f - box.y) * metres, 0.02f};
+            part->focusOffset = (part->boxMin + part->boxMax) * 0.5f;
+            std::string name = BriefingPicture::PartName(m_briefingTimeline.parts[static_cast<size_t>(i)].show);
+            std::transform(name.begin() + 1, name.end(), name.begin() + 1, [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            part->name = std::move(name);
         }
     }
     // The console
@@ -513,6 +548,21 @@ void PredationGame::DrawBriefingScreens()
             Frame(canvas, left, "BRIEFING", clock, -1.0f);
             centred("STANDING BY", 148, kSoft, 5);
             centred("NO ORDERS", 224, kSoft, 3);
+        }
+        // Its parts to pick from, once it has played or while one is pointed at
+        const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
+        const int pointed = focus.valid && focus.kind == InteractionKind::Deploy && focus.payload >= kBriefingPartPayload ? focus.payload - kBriefingPartPayload : -1;
+        if (!left && m_briefingFor == m_orderSite && m_briefingTimeline.parts.size() > 1 && (m_order == OrderState::Ready || (m_order == OrderState::Briefing && pointed >= 0)))
+        {
+            std::vector<std::string> shows;
+            int playing = -1;
+            for (size_t i = 0; i + 1 < m_briefingTimeline.parts.size() && i < static_cast<size_t>(kBriefingParts); ++i)
+            {
+                const BriefingTimeline::Part& part = m_briefingTimeline.parts[i];
+                playing = m_order == OrderState::Briefing && m_briefingAt >= part.from && m_briefingAt < part.to ? static_cast<int>(i) : playing;
+                shows.push_back(part.show);
+            }
+            BriefingPicture::Parts(canvas, shows, playing, pointed);
         }
         canvas.Lines();
         m_app->GetTextures().Update(m_briefingTextures[screen], canvas.image);

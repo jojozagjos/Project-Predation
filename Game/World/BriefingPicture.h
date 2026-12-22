@@ -5,6 +5,7 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <string>
 #include <vector>
@@ -67,6 +68,10 @@ struct Moment
 void Frame(ScreenCanvas& canvas, bool left, const char* heading, const std::string& right, float progress);
 void Centred(ScreenCanvas& canvas, const std::string& text, int y, Rgb colour, int scale);
 void Draw(ScreenCanvas& canvas, bool left, const Moment& moment);
+// Its parts along the foot of the bottom half, each to play it from: where one is (left, top, right, bottom)
+glm::vec4 PartBox(int part, int count);
+const char* PartName(const std::string& show);
+void Parts(ScreenCanvas& canvas, const std::vector<std::string>& shows, int playing, int pointed);
 // A slide coming in over the last one, `done` of the way across
 void Wipe(ScreenCanvas& canvas, const ImageData& before, float done);
 constexpr float kWipeSeconds = 0.45f;

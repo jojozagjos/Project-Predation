@@ -79,6 +79,8 @@ public:
     bool Aboard(const glm::vec3& point) const;
     // Whether a point is within it at all, where it is now
     bool Within(const glm::vec3& point, float margin) const;
+    // The same of it standing at home, wherever it is shown
+    bool WithinHome(const glm::vec3& point, float margin) const;
     const std::vector<BodyHandle>& Bodies() const { return m_bodies; }
     // The drawn piece of one of its parts, to press (a console) or to light (a screen)
     Entity Part(const std::string& name) const;

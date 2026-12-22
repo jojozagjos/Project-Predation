@@ -1588,6 +1588,16 @@ bool PredationGame::PerformMissionInteraction(InteractionKind kind, int index, u
 
     case InteractionKind::Deploy:
         (void)player;
+        if (index >= kBriefingPartPayload)
+        {
+            if (m_order != OrderState::Briefing && m_order != OrderState::Ready)
+            {
+                return false;
+            }
+            StartBriefing(index - kBriefingPartPayload);
+            SendShipState();
+            return true;
+        }
         if (index > 0)
         {
             if (m_order != OrderState::Incoming && m_order != OrderState::Ready)
@@ -2158,6 +2168,26 @@ void PredationGame::BuildDeployConsole()
         play.range = 2.8f;
         play.enabled = false;
         m_interactions.Register(play);
+    }
+    for (int i = 0; i < kBriefingParts; ++i)
+    {
+        float width = 0.0f;
+        const CinePose screen = m_ship.BriefingScreen(1, width);
+        m_briefingParts[i] = m_scene.Create("briefing_part_" + std::to_string(i));
+        if (Transform* place = m_scene.GetTransform(m_briefingParts[i]))
+        {
+            place->position = screen.Apply({0.0f, 0.0f, 0.05f});
+            place->rotation = screen.rotation;
+        }
+        Interactable part;
+        part.entity = m_briefingParts[i];
+        part.kind = InteractionKind::Deploy;
+        part.payload = kBriefingPartPayload + i;
+        part.verb = "Play from";
+        part.exact = true;
+        part.range = 3.2f;
+        part.enabled = false;
+        m_interactions.Register(part);
     }
 }
 

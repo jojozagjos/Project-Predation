@@ -342,8 +342,8 @@ def on_dash(over, along, across=0.0):
     return (dash_mid[0] + across, dash_mid[1] + over * math.cos(t) - along * math.sin(t), dash_mid[2] + over * math.sin(t) + along * math.cos(t))
 
 # The site's screen sits in a bezel in the middle
-turned("dash_bezel", on_dash(0.036, 0.02), (1.02, 0.012, 0.52), 0.0, hazard_k, pitch=DASH_TILT)
-turned("fx_console_screen", on_dash(0.036, -0.27), (DASH_WIDE - 0.2, 0.008, 0.03), 0.0, screen_glow, pitch=DASH_TILT)
+turned("dash_bezel", on_dash(0.036, -0.08), (1.02, 0.012, 0.46), 0.0, hazard_k, pitch=DASH_TILT)
+turned("fx_console_screen", on_dash(0.036, -0.33), (DASH_WIDE - 0.2, 0.008, 0.02), 0.0, screen_glow, pitch=DASH_TILT)
 for sx in (-1, 1):
     for r in range(3):
         for i in range(4):
@@ -351,13 +351,13 @@ for sx in (-1, 1):
             turned("dash_switch", on_dash(0.04, -0.12 + r * 0.11, sx * (0.62 + i * 0.08)), (0.05, 0.02, 0.05), 0.0, m, pitch=DASH_TILT)
 # Leaving the site: a guarded button on a pod at the near edge of the dash, its name on the pod's face
 launch_red = s.mat("shuttle_launch", (0.75, 0.08, 0.05), 0.35, 0.0, glow=(1.0, 0.12, 0.06), glow_strength=0.6)
-turned("launch_pod", on_dash(0.07, 0.17), (0.44, 0.06, 0.24), 0.0, casing, bevel=0.012, pitch=DASH_TILT)
-turned("launch_collar", on_dash(0.104, 0.17, -0.1), (0.17, 0.01, 0.17), 0.0, hazard_y, bevel=0.004, pitch=DASH_TILT)
+turned("launch_pod", on_dash(0.045, 0.263), (0.4, 0.04, 0.15), 0.0, casing, bevel=0.012, pitch=DASH_TILT)
+turned("launch_collar", on_dash(0.068, 0.263, -0.1), (0.13, 0.008, 0.13), 0.0, hazard_y, bevel=0.004, pitch=DASH_TILT)
 for k in range(4):
-    turned("launch_collar_band", on_dash(0.11, 0.17 - 0.06 + k * 0.04, -0.1), (0.17, 0.003, 0.012), 0.0, hazard_k, pitch=DASH_TILT)
-turned("launch_button", on_dash(0.13, 0.17, -0.1), (0.11, 0.04, 0.11), 0.0, launch_red, bevel=0.018, pitch=DASH_TILT)
-s.place(s.text("launch_words", "LAUNCH", (0.0, 0.0, 0.0), 180.0, 0.036, lettering, depth=0.004), on_dash(0.101, 0.188, 0.11), 0.0, pitch=DASH_TILT - 90.0)
-boxpart("console", on_dash(0.1, 0.17), (0.46, 0.14, 0.26), pitch=DASH_TILT, hidden=True)
+    turned("launch_collar_band", on_dash(0.073, 0.263 - 0.045 + k * 0.03, -0.1), (0.13, 0.003, 0.009), 0.0, hazard_k, pitch=DASH_TILT)
+turned("launch_button", on_dash(0.086, 0.263, -0.1), (0.085, 0.032, 0.085), 0.0, launch_red, bevel=0.014, pitch=DASH_TILT)
+s.place(s.text("launch_words", "LAUNCH", (0.0, 0.0, 0.0), 180.0, 0.036, lettering, depth=0.004), on_dash(0.066, 0.277, 0.08), 0.0, pitch=DASH_TILT - 90.0)
+boxpart("console", on_dash(0.07, 0.263), (0.42, 0.1, 0.17), pitch=DASH_TILT, hidden=True)
 # The overhead panel behind the windscreen's top, flat on the ceiling
 CEILING_PITCH = -math.degrees(math.atan2(SECTIONS[3][1][6][1] - SECTIONS[2][1][6][1], SECTIONS[3][0] - SECTIONS[2][0]))
 OVER_Z = -5.04

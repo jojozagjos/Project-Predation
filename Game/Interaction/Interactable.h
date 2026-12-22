@@ -72,6 +72,8 @@ struct Interactable
     // What of it can be pointed at, in its own frame; none when min is past max
     glm::vec3 boxMin{1.0f};
     glm::vec3 boxMax{0.0f};
+    // Only by pointing right at that box, not from somewhere near it
+    bool exact = false;
 
     // Its own parts, which the line from the eye to it may cross without its being out of reach
     std::vector<BodyHandle> own;

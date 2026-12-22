@@ -63,6 +63,8 @@ public:
         glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
     };
     const std::vector<CrateSlot>& CrateSlots() const { return m_crateSlots; }
+    // The crate itself, drawn where the shuttle is
+    void CarryCrate(Scene& scene, const CinePose& shuttle, bool hidden) const;
     glm::vec3 ColdCaseAt() const { return m_coldCase.at; }
     // Where the copy unit stands connected to a rack (its middle)
     glm::vec3 UnitAt() const;
@@ -404,6 +406,7 @@ private:
     } m_coldCase;
     // Its crate, on the shuttle's right-hand bench at the back
     std::vector<CrateSlot> m_crateSlots;
+    std::vector<std::pair<Entity, CinePose>> m_crateParts; // and where each is in the shuttle
 
     // A signal's transmitter
     struct Transmitter

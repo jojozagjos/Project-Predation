@@ -840,6 +840,8 @@ private:
     SiteStats SiteStatsNow();
     // The screen on the front of each shuttle's console
     void UpdateShuttleScreens(float dt);
+    void CarryInShuttles();
+    std::array<bool, 2> m_shuttleAway{};
     TextureHandle m_shuttleScreenTexture;
     Entity m_shuttleScreens[2];
     float m_shuttleScreenIn = 0.0f;
@@ -1017,7 +1019,8 @@ private:
     void BuildBriefingScreens();
     void ClearOrders();
     void IssueOrder(uint16_t site); // 0: a site of its own choosing
-    void StartBriefing();
+    void StartBriefing(int part = 0);
+    void JumpBriefing(float to);
     void PrepareBriefing(uint16_t site);
     void UpdateOrders(float dt);
     void DrawBriefingScreens();
@@ -2456,6 +2459,11 @@ private:
     // The deployment console in the briefing room
     Entity m_deployConsole;
     std::array<Entity, 2> m_briefingPlay;
+    // Its parts along the foot of the screen, each played from
+    static constexpr int kBriefingParts = 8;
+    static constexpr int kBriefingPartPayload = 10;
+    std::array<Entity, kBriefingParts> m_briefingParts;
+    VoiceId m_briefingVoice = kInvalidVoice;
     // The loadout locker's screen, and the kit being chosen on it while it is open
     Entity m_loadoutScreen;
     TextureHandle m_loadoutTexture;

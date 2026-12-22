@@ -612,7 +612,7 @@ void DrawMap(ScreenCanvas& canvas, bool left, const Moment& moment)
     Fact(canvas, 60, 60, 936, "SITE MAP", "ON FILE", moment.since - 0.2f, kText, 5);
     Fact(canvas, 60, 160, 440, "BUILDINGS", std::to_string(moment.plan->buildings.size()), moment.since - 0.9f, kText, 4);
     Fact(canvas, 556, 160, 440, "FLOORS ABOVE GROUND", std::to_string(above), moment.since - 1.5f, kText, 4);
-    Fact(canvas, 60, 250, 440, "FLOORS BELOW GROUND", std::to_string(below), moment.since - 2.1f, kText, 4);
+    Fact(canvas, 60, 232, 440, "FLOORS BELOW GROUND", std::to_string(below), moment.since - 2.1f, kText, 4);
 }
 
 void DrawObjective(ScreenCanvas& canvas, bool left, const Moment& moment)
@@ -681,7 +681,7 @@ void DrawEnd(ScreenCanvas& canvas, bool left, const Moment& moment)
         Title(canvas, "DEPLOY WHEN READY", moment.finished ? "SHUTTLE IN THE HANGAR" : moment.planet, kAccent, moment.since);
         return;
     }
-    Fact(canvas, 60, 60, 936, "SITE", moment.site, moment.since - 0.2f, kText, 4);
+    Fact(canvas, 60, 40, 936, "SITE", moment.site, moment.since - 0.2f, kText, 4);
     if (moment.pay > 0)
     {
         std::string pay = std::to_string(static_cast<int>(std::round(static_cast<float>(moment.pay) * Ease((moment.since - 0.7f) / 0.9f))));
@@ -689,10 +689,10 @@ void DrawEnd(ScreenCanvas& canvas, bool left, const Moment& moment)
         {
             pay.insert(static_cast<size_t>(at), ",");
         }
-        Fact(canvas, 60, 150, 936, "PAYMENT", pay + " CREDITS", moment.since - 0.7f, kAccent, 6);
+        Fact(canvas, 60, 122, 936, "PAYMENT", pay + " CREDITS", moment.since - 0.7f, kAccent, 6);
     }
-    Fact(canvas, 60, 256, 440, "HAZARD CLASS", std::to_string(moment.hazard), moment.since - 1.4f, moment.hazard >= 4 ? kWarn : kText);
-    Fact(canvas, 556, 256, 440, "LOCAL TIME", moment.hour, moment.since - 1.8f);
+    Fact(canvas, 60, 226, 440, "HAZARD CLASS", std::to_string(moment.hazard), moment.since - 1.4f, moment.hazard >= 4 ? kWarn : kText);
+    Fact(canvas, 556, 226, 440, "LOCAL TIME", moment.hour, moment.since - 1.8f);
 }
 
 } // namespace
@@ -753,6 +753,32 @@ void Draw(ScreenCanvas& canvas, bool left, const Moment& moment)
     else
     {
         DrawEnd(canvas, left, moment);
+    }
+}
+
+glm::vec4 PartBox(int part, int count)
+{
+    constexpr float kGap = 8.0f;
+    const float wide = (static_cast<float>(kWide) - 40.0f + kGap) / static_cast<float>(std::max(count, 1));
+    const float x = 20.0f + wide * static_cast<float>(part);
+    return {x, kHigh - 58.0f, x + wide - kGap, kHigh - 20.0f};
+}
+
+const char* PartName(const std::string& show)
+{
+    return show == "header" ? "START" : show == "planet" ? "PLANET" : show == "site" ? "SITE" : show == "conditions" ? "CONDITIONS" : show == "map" ? "MAP" : show == "objective" ? "OBJECTIVE" : "END";
+}
+
+void Parts(ScreenCanvas& canvas, const std::vector<std::string>& shows, int playing, int pointed)
+{
+    canvas.Fill(0.0f, kHigh - 66.0f, static_cast<float>(kWide), kHigh - 15.0f, kBack);
+    for (int i = 0; i < static_cast<int>(shows.size()); ++i)
+    {
+        const glm::vec4 box = PartBox(i, static_cast<int>(shows.size()));
+        const bool lit = i == pointed;
+        canvas.Fill(box.x, box.y, box.z, box.w, lit ? kAccent : i == playing ? Shade(kAccent, 0.35f) : Rgb{16, 28, 38});
+        const char* name = PartName(shows[static_cast<size_t>(i)]);
+        canvas.Text(static_cast<int>((box.x + box.z) * 0.5f) - canvas.TextWidth(name, 2) / 2, static_cast<int>(box.y) + 12, name, lit ? Rgb{8, 12, 14} : kText, 2);
     }
 }
 

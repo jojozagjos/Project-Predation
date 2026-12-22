@@ -221,7 +221,7 @@ const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scen
 
     for (const auto& [key, interactable] : m_interactables)
     {
-        if (!interactable.enabled || interactable.closeUp != closeUp || !scene.IsAlive(interactable.entity))
+        if (!interactable.enabled || interactable.exact || interactable.closeUp != closeUp || !scene.IsAlive(interactable.entity))
         {
             continue;
         }

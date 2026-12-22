@@ -928,6 +928,60 @@ void PredationGame::ApplyTerminalEvent(const WorldEventMessage& event)
 
 // The shuttle's screen
 
+void PredationGame::CarryInShuttles()
+{
+    // What lies in a shuttle stays where it stands; only drawn where it is flying
+    for (int i = 0; i < 2; ++i)
+    {
+        const VehicleProp& shuttle = i == 0 ? m_ship.Shuttle() : m_facility.Shuttle();
+        const CinePose& home = shuttle.Home();
+        const CinePose& now = shuttle.Shown();
+        const bool away = shuttle.Built() && (shuttle.Hidden() || glm::distance(home.position, now.position) > 1.0e-3f || std::abs(glm::dot(home.rotation, now.rotation)) < 0.999999f);
+        bool& was = m_shuttleAway[static_cast<size_t>(i)];
+        if (!away && !was)
+        {
+            continue;
+        }
+        was = away;
+        if (!shuttle.Built())
+        {
+            continue;
+        }
+        const glm::mat4 moved = glm::translate(glm::mat4(1.0f), now.position) * glm::mat4_cast(now.rotation * glm::inverse(home.rotation)) *
+                                glm::translate(glm::mat4(1.0f), -home.position);
+        for (const WorldObjects::Pickup& pickup : m_world.Pickups())
+        {
+            if (!pickup.alive || !pickup.body.IsValid())
+            {
+                continue;
+            }
+            const Transform body = m_app->GetPhysics().GetTransform(pickup.body);
+            if (!shuttle.WithinHome(body.position, 0.0f))
+            {
+                continue;
+            }
+            const glm::mat4 lying = moved * glm::translate(glm::mat4(1.0f), body.position) * glm::mat4_cast(body.rotation);
+            for (size_t part = 0; part < pickup.parts.size() && part < pickup.partRest.size(); ++part)
+            {
+                const glm::mat4 world = lying * pickup.partRest[part];
+                if (Transform* transform = m_scene.GetTransform(pickup.parts[part]))
+                {
+                    transform->position = glm::vec3(world[3]);
+                    transform->rotation = glm::quat_cast(glm::mat3(world));
+                }
+                if (MeshRenderer* renderer = m_scene.GetMeshRenderer(pickup.parts[part]))
+                {
+                    renderer->visible = !shuttle.Hidden();
+                }
+            }
+        }
+        if (i == 1)
+        {
+            m_missionProps.CarryCrate(m_scene, now, shuttle.Hidden());
+        }
+    }
+}
+
 void PredationGame::UpdateShuttleScreens(float dt)
 {
     constexpr int kWide = 512;
@@ -972,7 +1026,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
         {
             placed->rotation = at->rotation * glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
             // Further off its top the higher up
-            placed->position = at->position + at->rotation * glm::vec3(0.0f, 0.044f + std::min(std::abs(at->position.y) * 4.0e-7f, 0.02f), 0.02f);
+            placed->position = at->position + at->rotation * glm::vec3(0.0f, 0.044f + std::min(std::abs(at->position.y) * 4.0e-7f, 0.02f), -0.08f);
         }
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(screen))
         {

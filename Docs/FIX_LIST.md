@@ -1327,3 +1327,6 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1268 | (Your note) Windows under water looked like black dots in the torch's light | The beam's glow in the water was dimmed by how far off the thing behind it was, and a room behind a window is further than the wall round it. It is the same all across now. |
 | 1269 | Jagged black patches on creatures' ankles and bellies | How much sky reaches them was judged a little out in front, which for a foot was under the ground. Bodies, suits and guns are judged at the skin. |
 | 1270 | Air Canisters in an older save were lost | They are paid back at 80 each when the save is loaded. |
+| 1271 | (Your note) Replay a part of the briefing | The parts are along the foot of the briefing screen: start, planet, site, conditions, map, objective. Point at one and press the interact key to play from there, during the briefing or after it. Everybody aboard sees the same. |
+| 1272 | (Your note) Mission crate and items floating at the pad | What lies in the shuttle now flies with it, landing and leaving. It used to stay at the pad in the air. |
+| 1273 | (Your note) The LAUNCH button still covered the flight screen | The screen is higher on the dash and the button is on its own low plate under it, clear of the picture. |

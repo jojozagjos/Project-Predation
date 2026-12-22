@@ -111,7 +111,7 @@ void PredationGame::ServeClientRequests()
         {
             continue;
         }
-        const glm::vec3 focus = transform->position + target->focusOffset;
+        const glm::vec3 focus = transform->position + transform->rotation * target->focusOffset;
         const glm::vec3 from = PlayerPosition(request.player) + glm::vec3(0.0f, 1.2f, 0.0f);
         const bool ownSeat = kind == InteractionKind::Seat && SeatOf(request.player) == (request.index >= kChairs ? request.index : request.index % kSeats);
         if (!ownSeat && (glm::distance(focus, from) > target->range + 1.0f || !target->FacedFrom(focus, from)))
@@ -834,13 +834,13 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             PrepareBriefing(m_orderSite);
             if (m_order == OrderState::Briefing && was != OrderState::Briefing)
             {
-                m_briefingAt = event.direction.y;
-                m_briefingCue = 0;
-                while (m_briefingCue < m_briefingTimeline.cues.size() && m_briefingTimeline.cues[m_briefingCue].at < m_briefingAt - 0.3f)
-                {
-                    ++m_briefingCue;
-                }
+                JumpBriefing(event.direction.y);
             }
+        }
+        // Another part of it picked
+        else if (m_order == OrderState::Briefing && std::abs(event.direction.y - m_briefingAt) > 1.0f)
+        {
+            JumpBriefing(event.direction.y);
         }
         break;
 

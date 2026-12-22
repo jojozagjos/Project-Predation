@@ -989,6 +989,7 @@ void MissionProps::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem&
     m_drill = DrillRig{};
     m_coldCase = ColdCase{};
     m_crateSlots.clear();
+    m_crateParts.clear();
     if (m_console.IsValid())
     {
         interactions.Unregister(m_console);
@@ -1755,6 +1756,7 @@ void MissionProps::BuildCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
         return;
     }
     const CinePose& home = shuttle.Home();
+    const size_t first = m_parts.size();
     constexpr float kDeck = 0.7f;
     constexpr float kWall = 0.025f;
     constexpr float kFoam = 0.012f;
@@ -1797,12 +1799,36 @@ void MissionProps::BuildCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
         return;
     }
     Model(scene, "survey_crate", home.Apply(middle), home.rotation, glm::vec3(0.0f));
+    for (size_t i = first; i < m_parts.size(); ++i)
+    {
+        if (const Transform* at = scene.GetTransform(m_parts[i]))
+        {
+            const glm::quat back = glm::inverse(home.rotation);
+            m_crateParts.emplace_back(m_parts[i], CinePose{back * (at->position - home.position), back * at->rotation});
+        }
+    }
     const auto solid = [&](const glm::vec3& across, const glm::vec3& at) { Collider(physics, across, home.Apply(middle + at), home.rotation); };
     solid({size.x, kWall, size.z}, {0.0f, -size.y * 0.5f + kWall * 0.5f, 0.0f});
     for (const float side : {-1.0f, 1.0f})
     {
         solid({kWall, size.y, size.z}, {side * (size.x - kWall) * 0.5f, 0.0f, 0.0f});
         solid({size.x, size.y, kWall}, {0.0f, 0.0f, side * (size.z - kWall) * 0.5f});
+    }
+}
+
+void MissionProps::CarryCrate(Scene& scene, const CinePose& shuttle, bool hidden) const
+{
+    for (const auto& [entity, local] : m_crateParts)
+    {
+        if (Transform* transform = scene.GetTransform(entity))
+        {
+            transform->position = shuttle.Apply(local.position);
+            transform->rotation = shuttle.rotation * local.rotation;
+        }
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+        {
+            renderer->visible = !hidden;
+        }
     }
 }
 

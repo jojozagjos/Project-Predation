@@ -2661,6 +2661,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         UpdateShuttleDoors(deltaSeconds);
         // What rides in the shuttles with them
         UpdateShuttleScreens(deltaSeconds);
+        CarryInShuttles();
         // The heat round them going into the air
         UpdatePlasma(deltaSeconds);
         // The rain on the shuttle's windscreen

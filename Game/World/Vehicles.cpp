@@ -735,6 +735,16 @@ void VehicleProp::SetWeathering(Scene& scene, float weathering)
     }
 }
 
+bool VehicleProp::WithinHome(const glm::vec3& point, float margin) const
+{
+    if (m_model == nullptr)
+    {
+        return false;
+    }
+    const glm::vec3 local = glm::inverse(m_home.rotation) * (point - m_home.position);
+    return glm::all(glm::greaterThan(local, m_lo - glm::vec3(margin))) && glm::all(glm::lessThan(local, m_hi + glm::vec3(margin)));
+}
+
 bool VehicleProp::Within(const glm::vec3& point, float margin) const
 {
     if (m_model == nullptr)
