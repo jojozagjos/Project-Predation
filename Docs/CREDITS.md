@@ -103,19 +103,12 @@ the same sounds, pitched down.
 | **moodyfingers, "Monster (Snarling)"** (freesound.org/people/moodyfingers/sounds/715404) | `snarl` |
 | **DylanTheFish, "Body fall.wav"** (freesound.org/people/DylanTheFish/sounds/417994) | `stumble` |
 | **leonelmail, "Body falls into debris"** (freesound.org/people/leonelmail/sounds/461697) | `stumble` |
-| **SpaceJoe, "Sniffing Dog 1.wav"** (freesound.org/people/SpaceJoe/sounds/483039) | `sniff` |
-| **esperri, "Dog Sniffing.wav"** (freesound.org/people/esperri/sounds/118965) | `sniff` |
-| **21100375, "Dog Sniffing.wav"** (freesound.org/people/21100375/sounds/593133) | `sniff` |
 | **Sclolex, "ZombieEatingFlesh.wav"** (freesound.org/people/Sclolex/sounds/236331) | `eat` |
 | **Breviceps, "Zombies eating"** (freesound.org/people/Breviceps/sounds/448089) | `eat` |
 | **ProductionNow, "Eating Juicy Meat.wav"** (freesound.org/people/ProductionNow/sounds/234237) | `eat` |
-| **Marvin_Chiriguaya, "Monster scream"** (freesound.org/people/Marvin_Chiriguaya/sounds/705784) | `rage` |
-| **giddster, "Monster scream 4"** (freesound.org/people/giddster/sounds/416053) | `rage` |
-| **Unaxete, "Forest Monster Scream1"** (freesound.org/people/Unaxete/sounds/259281) | `rage` |
 | **TheBuilder15, "Beast Roar"** (freesound.org/people/TheBuilder15/sounds/418394) | `roar` |
 | **rsmck, "Roaring Beast"** (freesound.org/people/rsmck/sounds/687315) | `roar` |
 | **aarontheonly, "Roar6.wav"** (freesound.org/people/aarontheonly/sounds/614012) | `roar` |
-| **marlonnnnnn, "Abomination Monster Vocalizations"** (freesound.org/people/marlonnnnnn/sounds/830859) | `mutter` |
 
 ### Weather -- `Assets/Audio/Weather/`
 

@@ -1288,6 +1288,7 @@ void PredationGame::ReturnToTitle()
     StopSession();
     ClearCreatures();
     RemoveAllDrones();
+    ClearWindowAir();
     m_app->GetAudio().StopAll();
     // Back to the first choice
     m_titlePage = TitlePage::Root;

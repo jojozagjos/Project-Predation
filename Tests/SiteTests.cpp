@@ -14,7 +14,7 @@
 #include "Game/World/SiteScatter.h"
 #include "Game/World/SiteStructures.h"
 #include "Game/World/Signs.h"
-#include "Game/World/StormWall.h"
+#include "Game/World/WeatherField.h"
 #include "Game/World/SiteFauna.h"
 #include "Game/World/SiteTerrain.h"
 #include "Game/World/Surfaces.h"
@@ -1474,12 +1474,9 @@ TEST_CASE("A storm comes as a front, seen before it is here, the same for everyo
             // On its way: counted down to, with nothing of it yet
             const Weather::Front before = Weather::FrontAt(seed, here - 60.0);
             CHECK(before.due <= 60.01f);
-            if (before.due > 20.0f)
-            {
-                CHECK(before.strength == 0.0f);
-            }
             CHECK(Weather::FrontAt(seed, here + 10.0).strength > 0.95f);
             CHECK(Weather::FrontAt(seed, here + 10.0).due < 0.0f);
+            CHECK(before.strength == 0.0f);
             float last = Weather::FrontAt(seed, here - 30.0).strength;
             for (double t = here - 29.5; t < here + 300.0; t += 0.5)
             {
@@ -1490,19 +1487,100 @@ TEST_CASE("A storm comes as a front, seen before it is here, the same for everyo
             clock = here + 1.0;
         }
     }
-    // The wall of it, whole and standing up off the ground
-    for (const float near : {0.0f, 400.0f, -500.0f})
+}
+
+TEST_CASE("Weather crosses the land on the wind, seen before it is here", "[site][weather]")
+{
+    const glm::vec3 middle{40.0f, 3.0f, -20.0f};
+    const glm::vec2 way = glm::normalize(glm::vec2(0.6f, -0.8f));
+    const auto ahead = [&](float metres) { return middle + glm::vec3(way.x, 0.0f, way.y) * metres; };
+    const auto showers = [](double clock) { return Weather::ShowerAt(77u, clock); };
+    WeatherField field;
+    CHECK(field.At(middle) == 0.0f);
+    int coming = 0;
+    for (double clock = 0.0; clock < 4.0 * 3600.0; clock += 7.3)
     {
-        const MeshData wall = StormWall::Shape(100.0f, true, glm::vec3(0.6f, 0.5f, 0.4f), near);
-        float top = 0.0f;
-        for (const MeshVertex& vertex : wall.vertices)
+        INFO("at " << clock);
+        field.Lay(middle, way, clock, showers);
+        for (const float metres : {-2400.0f, -300.0f, 0.0f, 260.0f})
         {
-            REQUIRE(std::isfinite(vertex.position.x + vertex.position.y + vertex.position.z));
-            REQUIRE(glm::length(vertex.normal) > 0.9f);
-            top = std::max(top, vertex.position.y);
+            // Over a point now what is over the middle sooner or later, to within a cell of it
+            const double then = WeatherField::ClockAt(ahead(metres), middle, way, clock);
+            CHECK(std::abs(then - (clock - metres / WeatherField::kSpeed)) < 0.01);
+            float least = 10.0f;
+            float most = 0.0f;
+            for (double t = then - 5.0; t <= then + 5.0; t += 0.5)
+            {
+                least = std::min(least, showers(t));
+                most = std::max(most, showers(t));
+            }
+            const float here = field.At(ahead(metres));
+            CHECK(here >= least - 0.02f);
+            CHECK(here <= most + 0.02f);
         }
-        CHECK(top > 120.0f);
-        CHECK(top < 420.0f);
+        const float now = field.At(middle);
+        if (now < 0.01f && field.At(ahead(-1600.0f)) > 0.3f)
+        {
+            ++coming;
+            CHECK(field.Coming(middle, 150.0f) > 0.0f);
+            CHECK(field.Uneven(now));
+            CHECK(field.Drawn(Weather::Kind::Dust, now).on);
+            CHECK(field.Through(middle, ahead(-3000.0f), Weather::Kind::Dust, now) < 0.2f);
+            CHECK(field.Through(middle, middle + glm::vec3(0.0f, 5.0f, 0.0f), Weather::Kind::Dust, now) > 0.9f);
+        }
+    }
+    CHECK(coming > 5);
+    // The same all over, with nothing of it standing apart
+    field.Lay(middle, way, 100.0, [](double) { return 0.6f; });
+    CHECK_FALSE(field.Uneven(0.6f));
+    CHECK_FALSE(field.Drawn(Weather::Kind::Snow, 0.6f).on);
+}
+
+TEST_CASE("What falls stays where it is in the world as the eye moves through it", "[site][weather]")
+{
+    for (const Weather::Kind kind : {Weather::Kind::Snow, Weather::Kind::Dust, Weather::Kind::Rain, Weather::Kind::Ash})
+    {
+        INFO("kind " << static_cast<int>(kind));
+        const auto open = [](const glm::vec3&, float) { return false; };
+        // A slope
+        const auto land = [](const glm::vec3& at, float& surface)
+        {
+            surface = at.x * 0.1f;
+            return true;
+        };
+        Weather still;
+        Weather walking;
+        still.SetGround(land);
+        walking.SetGround(land);
+        glm::vec3 eye{0.0f, 1.7f, 0.0f};
+        for (int i = 0; i < 90; ++i)
+        {
+            still.Update(glm::vec3(0.0f, 1.7f, 0.0f), 0.0f, 1.0f / 60.0f, kind, 1.0f, glm::vec3(0.5f), glm::vec3(1.0f, 0.0f, 0.0f), {}, 1.0f, open);
+            walking.Update(eye, eye.x * 0.1f, 1.0f / 60.0f, kind, 1.0f, glm::vec3(0.5f), glm::vec3(1.0f, 0.0f, 0.0f), {}, 1.0f, open);
+            eye.x += 0.01f;
+            eye.y = eye.x * 0.1f + 1.7f;
+        }
+        const std::vector<Sprite>& a = still.Sprites();
+        const std::vector<Sprite>& b = walking.Sprites();
+        REQUIRE(a.size() > 200);
+        // Most of what one sees the other sees, in the same place
+        int same = 0;
+        for (size_t i = 0; i < a.size(); i += 7)
+        {
+            for (const Sprite& other : b)
+            {
+                if (glm::distance(a[i].at, other.at) < 0.02f)
+                {
+                    ++same;
+                    break;
+                }
+            }
+        }
+        CHECK(same > static_cast<int>(a.size() / 7) * 6 / 10);
+        for (const Sprite& sprite : a)
+        {
+            REQUIRE(std::isfinite(sprite.at.x + sprite.at.y + sprite.at.z + sprite.alpha));
+        }
     }
 }
 
@@ -1548,6 +1626,27 @@ TEST_CASE("A ravine is clear of what is built, walked out of at its ends, and cr
         }
         CHECK(deepest > 6.0f);
         float highest = 0.0f;
+        for (size_t k = 0; k < ravine.spans.size(); ++k)
+        {
+            // Faced outwards: from its own middle line, every face looks away
+            const MeshData rock = site.Terrain().SpanMesh(k);
+            constexpr size_t kRound = 18;
+            size_t inward = 0;
+            for (size_t i = 0; i + 2 < rock.indices.size(); i += 3)
+            {
+                const glm::vec3 a = rock.vertices[rock.indices[i]].position;
+                const glm::vec3 b = rock.vertices[rock.indices[i + 1]].position;
+                const glm::vec3 c = rock.vertices[rock.indices[i + 2]].position;
+                const size_t ring = rock.indices[i] / kRound * kRound;
+                glm::vec3 middle{0.0f};
+                for (size_t r = 0; r < kRound; ++r)
+                {
+                    middle += rock.vertices[ring + r].position / static_cast<float>(kRound);
+                }
+                inward += glm::dot(glm::cross(b - a, c - a), a - middle) < 0.0f ? 1 : 0;
+            }
+            CHECK(inward * 3 < rock.indices.size() / 20);
+        }
         for (const SiteTerrain::Span& span : ravine.spans)
         {
             // Stone to stand on all the way over, no step in it too tall, and air under

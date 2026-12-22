@@ -27,9 +27,11 @@ public:
     static Kind KindOf(const std::string& particles);
     // How hard the wind is blowing just now, as a share of its usual (about 0.4 to 1.6)
     static float GustAt(float seconds);
-    // How much of a world's weather is coming down at a site just now
+    // Something that comes and goes over quarters of an hour, smoothly
     static float SpellAt(uint32_t seed, double clock);
-    // A storm coming in on the wind as a wall: a dust storm, a snow squall
+    // How much of a world's weather is coming down at a site just now: showers of it, each with an edge
+    static float ShowerAt(uint32_t seed, double clock);
+    // The worst of it, coming in on the wind
     struct Front
     {
         float due = 1.0e9f;    // seconds until it is here, less than nothing once it is
@@ -38,7 +40,6 @@ public:
     static Front FrontAt(uint32_t seed, double clock);
     // When the next one after this gets here
     static double NextFront(uint32_t seed, double clock);
-    static bool HasFronts(Kind kind) { return kind == Kind::Dust || kind == Kind::Snow; }
     // The light it is seen in
     struct Light
     {
@@ -81,10 +82,29 @@ private:
         float size = 0.03f;
         float height = 0.2f; // blown along the ground
         float alpha = 1.0f;
+        float reach = 1.0f;  // of the box it keeps to
         bool low = false;    // blown along the ground
+        float ground = kNoGround; // under it, blown along it
         bool glow = false;   // an ember
     };
+    static constexpr float kNoGround = -1.0e9f;
     void Make(Kind kind, const glm::vec3& eye);
+    // Dust or snow lifted off the ground and torn along it
+    struct Wisp
+    {
+        glm::vec3 at{0.0f};
+        float ground = kNoGround;
+        float age = 0.0f;
+        float life = 0.0f;
+        float size = 1.0f;
+        float turn = 0.0f;
+        float turns = 0.0f;
+        float frame = 0.3f;
+    };
+    std::vector<Wisp> m_wisps;
+    void Wisps(const glm::vec3& eye, const glm::vec3& blowing, float amount, float dt, const glm::vec3& colour, const std::function<bool(const glm::vec3&, float)>& indoors,
+               const std::function<glm::vec3(const glm::vec3&, const glm::vec3&)>& fogged);
+    size_t m_groundTurn = 0; // whose ground is looked for next
     // A raindrop landing
     struct Splash
     {

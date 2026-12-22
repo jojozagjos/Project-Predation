@@ -47,7 +47,7 @@ bool Has(const std::string& biome);
 std::vector<Vent> Plan(uint32_t seed, const std::string& biome, const SitePlan& plan, const SiteTerrain& terrain);
 
 // The mound of one, in the world (no transform), painted for the world's rock material
-MeshData Mound(const Vent& vent, const std::string& biome, uint32_t seed);
+MeshData Mound(const Vent& vent, const std::string& biome, uint32_t seed, const SiteTerrain& terrain);
 
 // The water a geyser throws up, and its steam
 void Jets(const std::vector<Vent>& vents, double clock, const glm::vec3& wind, const Environment& light, const glm::vec3& eye, std::vector<Sprite>& out);

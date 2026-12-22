@@ -617,7 +617,7 @@ void PredationGame::RegisterDroneCommands()
                                 PRED_LOG_INFO(Gameplay, "site_exit: building {} exit {} at {:.1f} {:.1f} {:.1f}, facing yaw {:.0f}", b, e, at.x, at.y, at.z,
                                               yaw);
                             });
-    console.RegisterCommand("site_window", "Stand in the room behind one of the site's windows, looking out of it: site_window [n]",
+    console.RegisterCommand("site_window", "Stand in the room behind one of the site's windows, looking out of it: site_window [n] [break]",
                             [this](const std::vector<std::string>& args)
                             {
                                 const size_t wanted = args.size() >= 2 ? std::strtoul(args[1].c_str(), nullptr, 10) : 0;
@@ -641,6 +641,11 @@ void PredationGame::RegisterDroneCommands()
                                         m_player.Teleport(at);
                                         m_lookYaw = std::atan2(out.x, -out.z);
                                         m_lookPitch = 0.0f;
+                                        if (args.size() >= 3 && args[2] == "break" && IsAuthority())
+                                        {
+                                            const glm::vec3 pane = wall + glm::vec3(0.0f, floorY + 1.4f, 0.0f);
+                                            BreakWindow(WindowNear(pane, 2.0f, true, true), pane, -out * 5.0f, -1);
+                                        }
                                         PRED_LOG_INFO(Gameplay, "site_window {}: at {:.1f} {:.1f} {:.1f}, looking out of the {} wall", wanted, at.x, at.y, at.z, window.side);
                                         return;
                                     }

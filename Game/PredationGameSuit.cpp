@@ -265,7 +265,7 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
     float level = 0.0f;
     const glm::vec3 shin = at + glm::vec3(0.0f, 0.15f, 0.0f);
     out.soaked = look.liquid == SiteMap::Look::Liquid::Ice && m_facility.WaterAt(shin, level) > 0.0f && shin.y < level;
-    out.sheltered = indoors && !underWater && !out.soaked && !m_facility.InRuin(at) && !m_facility.InShed(chest) && !ByBrokenWindow(chest);
+    out.sheltered = indoors && !underWater && !out.soaked && !m_facility.InRuin(at) && !m_facility.InShed(chest) && OpenToOutside(chest) < 0.05f;
     out.breathable = look.air == "breathable" && !underWater;
     out.toxic = look.air == "toxic" && !underWater;
     if (!indoors)

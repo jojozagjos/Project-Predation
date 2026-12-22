@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace pred
 {
@@ -19,26 +20,30 @@ constexpr float kBigAbove = 11.0f;
 struct KindLook
 {
     int pieces;
-    int low;
+    int far;    // of them, in a wider box round it
+    int low;    // of them, along the ground
+    int wisps;
     float fallFrom, fallTo;
     float sizeFrom, sizeTo;
     float alpha;
     float blow;
+    float gale; // metres a second the weather itself brings
     float swirl;
     bool streak;
     float streakTime;
     float glow;
     glm::vec3 color;
     float air;
-    float reach = 1.0f; // of the box
+    float reach; // of the box
 };
+constexpr float kFarBox = 2.3f;
 
 const KindLook& LookOf(Weather::Kind kind)
 {
-    static const KindLook kSnow{3800, 260, 0.8f, 1.7f, 0.016f, 0.034f, 1.0f, 1.0f, 0.3f, false, 0.0f, 0.0f, {0.92f, 0.94f, 0.97f}, 0.06f, 0.5f};
-    static const KindLook kRain{1500, 0, 8.0f, 11.0f, 0.018f, 0.026f, 0.5f, 1.6f, 0.0f, true, 0.07f, 0.0f, {0.72f, 0.76f, 0.82f}, 0.012f, 0.55f};
-    static const KindLook kDust{1100, 650, -0.15f, 0.35f, 0.02f, 0.04f, 0.6f, 2.6f, 0.8f, true, 0.022f, 0.0f, {0.6f, 0.5f, 0.38f}, 0.06f, 0.55f};
-    static const KindLook kAsh{760, 140, 0.3f, 0.8f, 0.04f, 0.09f, 0.85f, 0.8f, 0.6f, false, 0.0f, 0.08f, {0.16f, 0.16f, 0.17f}, 0.04f, 0.7f};
+    static const KindLook kSnow{4600, 1700, 300, 26, 0.8f, 1.7f, 0.012f, 0.03f, 1.0f, 1.0f, 4.5f, 0.3f, false, 0.0f, 0.0f, {0.92f, 0.94f, 0.97f}, 0.06f, 0.55f};
+    static const KindLook kRain{2200, 900, 0, 0, 8.0f, 11.0f, 0.012f, 0.02f, 0.45f, 1.6f, 3.0f, 0.0f, true, 0.06f, 0.0f, {0.72f, 0.76f, 0.82f}, 0.012f, 0.55f};
+    static const KindLook kDust{2600, 900, 900, 46, -0.15f, 0.35f, 0.003f, 0.008f, 0.6f, 2.0f, 9.0f, 0.8f, true, 0.02f, 0.0f, {0.6f, 0.5f, 0.38f}, 0.06f, 0.55f};
+    static const KindLook kAsh{1100, 420, 140, 0, 0.3f, 0.8f, 0.015f, 0.05f, 0.85f, 0.8f, 2.0f, 0.6f, false, 0.0f, 0.06f, {0.16f, 0.16f, 0.17f}, 0.04f, 0.6f};
     switch (kind)
     {
     case Weather::Kind::Rain:
@@ -64,28 +69,42 @@ float Weather::GustAt(float seconds)
     return 0.7f + 0.6f * std::sin(seconds * 0.31f) * std::sin(seconds * 0.77f + 1.3f) + 0.35f * std::max(std::sin(seconds * 0.13f), 0.0f);
 }
 
+namespace
+{
+// Smooth noise along time
+float Noise(uint32_t seed, double t, uint32_t salt)
+{
+    const double step = std::floor(t);
+    const auto value = [&](double at)
+    {
+        uint32_t h = static_cast<uint32_t>(static_cast<int64_t>(at)) * 2654435761u ^ (seed + salt) * 2246822519u;
+        h ^= h >> 15;
+        h *= 2246822519u;
+        h ^= h >> 13;
+        return static_cast<float>(h >> 8) / static_cast<float>(1u << 24);
+    };
+    const float f = static_cast<float>(t - step);
+    const float eased = f * f * (3.0f - 2.0f * f);
+    return value(step) + (value(step + 1.0) - value(step)) * eased;
+}
+
+// The spells, about a quarter of an hour apart, and how hard within them
+glm::vec2 Spell(uint32_t seed, double clock)
+{
+    return {Noise(seed, clock / 900.0, 0x51u) * 0.75f + Noise(seed, clock / 300.0, 0x3au) * 0.25f, 0.55f + 0.75f * Noise(seed, clock / 240.0, 0x9cu)};
+}
+} // namespace
+
 float Weather::SpellAt(uint32_t seed, double clock)
 {
-    // Smooth noise along time
-    const auto noise = [seed](double t, uint32_t salt)
-    {
-        const double step = std::floor(t);
-        const auto value = [&](double at)
-        {
-            uint32_t h = static_cast<uint32_t>(static_cast<int64_t>(at)) * 2654435761u ^ (seed + salt) * 2246822519u;
-            h ^= h >> 15;
-            h *= 2246822519u;
-            h ^= h >> 13;
-            return static_cast<float>(h >> 8) / static_cast<float>(1u << 24);
-        };
-        const float f = static_cast<float>(t - step);
-        const float eased = f * f * (3.0f - 2.0f * f);
-        return value(step) + (value(step + 1.0) - value(step)) * eased;
-    };
-    // The spells, about a quarter of an hour apart
-    const float spell = noise(clock / 900.0, 0x51u) * 0.75f + noise(clock / 300.0, 0x3au) * 0.25f;
-    const float hard = noise(clock / 240.0, 0x9cu);
-    return glm::smoothstep(0.28f, 0.62f, spell) * (0.55f + 0.75f * hard);
+    const glm::vec2 spell = Spell(seed, clock);
+    return glm::smoothstep(0.28f, 0.62f, spell.x) * spell.y;
+}
+
+float Weather::ShowerAt(uint32_t seed, double clock)
+{
+    const glm::vec2 spell = Spell(seed, clock);
+    return glm::smoothstep(0.4f, 0.41f, spell.x) * (0.4f + 0.6f * glm::smoothstep(0.41f, 0.6f, spell.x)) * spell.y;
 }
 
 namespace
@@ -129,9 +148,8 @@ Weather::Front Weather::FrontAt(uint32_t seed, double clock)
         if (due < front.due)
         {
             front.due = due;
-            // A little of it ahead of the wall, then all of it at once, then slowly gone
-            front.strength = due > 0.0f ? 0.5f * glm::smoothstep(16.0f, 0.0f, due)
-                                        : glm::mix(0.5f, 1.0f, glm::smoothstep(0.0f, 4.0f, -due)) * (1.0f - glm::smoothstep(blows - 45.0f, blows, -due));
+            // All of it at once, then slowly gone
+            front.strength = glm::smoothstep(0.0f, 8.0f, -due) * (1.0f - glm::smoothstep(blows - 45.0f, blows, -due));
         }
     }
     return front;
@@ -153,6 +171,7 @@ double Weather::NextFront(uint32_t seed, double clock)
 void Weather::Make(Kind kind, const glm::vec3& eye)
 {
     m_pieces.clear();
+    m_wisps.clear();
     m_kind = kind;
     if (kind == Kind::None)
     {
@@ -171,8 +190,9 @@ void Weather::Make(Kind kind, const glm::vec3& eye)
     {
         Piece piece;
         piece.low = i < look.low;
+        piece.reach = !piece.low && i % look.pieces >= look.pieces - look.far ? kFarBox : 1.0f;
         piece.glow = i >= look.pieces - glows;
-        piece.at = eye + glm::vec3((random() - 0.5f) * box.x, above - random() * box.y, (random() - 0.5f) * box.z);
+        piece.at = eye + glm::vec3((random() - 0.5f) * box.x, above - random() * box.y, (random() - 0.5f) * box.z) * piece.reach;
         piece.fall = piece.low ? 0.0f : look.fallFrom + random() * (look.fallTo - look.fallFrom);
         piece.sway = random() * 6.2831853f;
         piece.size = look.sizeFrom + random() * (look.sizeTo - look.sizeFrom);
@@ -180,16 +200,19 @@ void Weather::Make(Kind kind, const glm::vec3& eye)
         if (piece.low)
         {
             // Along the ground
-            piece.size = kind == Kind::Dust ? 0.06f + random() * 0.08f : piece.size * 0.7f;
-            piece.alpha *= kind == Kind::Dust ? 0.55f : 1.0f;
+            piece.size *= 0.7f;
         }
         if (piece.glow)
         {
-            piece.size = 0.025f;
+            piece.size = 0.012f;
         }
         // Mostly just over it
-        piece.height = 0.05f + random() * random() * (kind == Kind::Dust ? 4.0f : 0.7f);
+        piece.height = 0.02f + random() * random() * random() * (kind == Kind::Dust ? 1.4f : 0.7f);
         m_pieces.push_back(piece);
+    }
+    for (size_t i = m_pieces.size(); i > 1; --i)
+    {
+        std::swap(m_pieces[i - 1], m_pieces[std::min(static_cast<size_t>(random() * static_cast<float>(i)), i - 1)]);
     }
 }
 
@@ -217,13 +240,16 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
     {
         blown = (glm::length(blown) > 1.0e-4f ? glm::normalize(blown) : glm::vec3(0.8f, 0.0f, 0.6f)) * 1.2f;
     }
-    const glm::vec3 blowing = blown * gust * look.blow;
     const float amount = std::clamp(intensity, 0.0f, 1.0f);
+    const glm::vec3 blows = glm::length(blown) > 1.0e-4f ? glm::normalize(blown) : glm::vec3(1.0f, 0.0f, 0.0f);
+    const glm::vec3 blowing = (blown * look.blow + blows * (look.gale * amount)) * gust;
     const int falling = static_cast<int>(m_pieces.size());
     const float drawn = std::clamp(detail, 0.1f, 1.0f);
-    const int shown = static_cast<int>(static_cast<float>(falling) * (0.35f + 0.65f * amount) * drawn);
+    const int shown = static_cast<int>(static_cast<float>(falling) * std::min(0.15f + 1.1f * amount, 1.0f) * drawn);
     // Its own colour
     const glm::vec3 own = kind == Kind::Dust ? tint * glm::vec3(0.9f, 0.82f, 0.7f) : look.color;
+    // The ground looked for under a few of them a frame, those that have none first
+    int looks = 48;
     // The air thick with it only in a heavy fall, thicker in the gusts
     m_air.thickness = look.air * glm::smoothstep(0.4f, 1.0f, amount) * glm::mix(0.75f, 1.25f, std::clamp(gust - 0.4f, 0.0f, 1.2f) / 1.2f);
     m_air.colour = glm::mix(light.fogColour, own * light.light, 0.4f);
@@ -259,8 +285,7 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
         if (piece.low)
         {
             // Low over the ground, streaming with the wind, lifting and settling
-            piece.at += blowing * 3.2f * dt;
-            piece.at.y = ground + piece.height + 0.12f * std::sin(m_clock * 2.3f + piece.sway);
+            piece.at += blowing * (kind == Kind::Dust ? 1.0f : 1.3f) * dt;
             local = piece.at - eye;
         }
         else
@@ -270,25 +295,52 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
             piece.at += glm::vec3(blowing.x + swayX, -piece.fall, blowing.z + swayZ) * dt;
             local = piece.at - eye;
             // Below, it starts again at the top
-            if (local.y < above - box.y)
+            const float tall = box.y * piece.reach;
+            const float top = above * piece.reach;
+            if (local.y < top - tall)
             {
-                local.y += box.y;
+                local.y += tall;
             }
-            else if (local.y > above)
+            else if (local.y > top)
             {
-                local.y -= box.y;
+                local.y -= tall;
             }
         }
         // Round again at the other side of the box when it leaves it
-        local.x = std::fmod(local.x + box.x * 1.5f, box.x) - box.x * 0.5f;
-        local.z = std::fmod(local.z + box.z * 1.5f, box.z) - box.z * 0.5f;
-        piece.at.x = eye.x + local.x;
-        piece.at.z = eye.z + local.z;
+        const glm::vec2 wide{box.x * piece.reach, box.z * piece.reach};
+        if (std::abs(local.x) > wide.x * 0.5f || std::abs(local.z) > wide.y * 0.5f)
+        {
+            local.x = std::fmod(local.x + wide.x * 100.5f, wide.x) - wide.x * 0.5f;
+            local.z = std::fmod(local.z + wide.y * 100.5f, wide.y) - wide.y * 0.5f;
+            piece.at.x = eye.x + local.x;
+            piece.at.z = eye.z + local.z;
+            piece.ground = kNoGround;
+        }
         if (!piece.low)
         {
             piece.at.y = eye.y + local.y;
         }
-        if (index++ >= shown || indoors(piece.at, 0.3f))
+        const bool out = index++ >= shown;
+        if (piece.low)
+        {
+            const bool turn = static_cast<size_t>(index) % 90u == m_groundTurn % 90u;
+            if (!out && looks > 0 && (piece.ground == kNoGround || turn) && m_groundUnder)
+            {
+                --looks;
+                glm::vec3 from = piece.at;
+                from.y = ground + 1.0f;
+                if (!m_groundUnder(from, piece.ground))
+                {
+                    piece.ground = kNoGround;
+                }
+            }
+            if (piece.ground == kNoGround)
+            {
+                continue;
+            }
+            piece.at.y = piece.ground + piece.height * (1.0f + 0.5f * std::sin(m_clock * 2.3f + piece.sway));
+        }
+        if (out || indoors(piece.at, 0.3f))
         {
             continue;
         }
@@ -297,12 +349,27 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
         sprite.size = piece.size;
         // Faded close to the eye
         const float fromEye = glm::length(piece.at - eye);
-        sprite.alpha = piece.alpha * (kind == Kind::Snow ? glm::smoothstep(0.35f, 0.9f, fromEye) : glm::smoothstep(0.5f, 2.0f, fromEye));
+        sprite.alpha = piece.alpha * (kind == Kind::Snow ? glm::smoothstep(0.35f, 0.9f, fromEye) : glm::smoothstep(0.3f, 1.4f, fromEye));
+        // And at the edge of where they are kept, so none is seen to start or stop
+        const float rim = std::max(std::abs(piece.at.x - eye.x) / wide.x, std::abs(piece.at.z - eye.z) / wide.y) * 2.0f;
+        sprite.alpha *= 1.0f - glm::smoothstep(0.72f, 0.98f, rim);
+        if (sprite.alpha < 0.01f)
+        {
+            continue;
+        }
         if (look.streak)
         {
             // Smeared along the way it is going over the moment the eye sees it
-            const glm::vec3 velocity = piece.low ? blowing * 3.2f : glm::vec3(blowing.x, -piece.fall, blowing.z);
-            sprite.length = std::min(glm::length(velocity) * look.streakTime * (piece.low ? 1.8f : 1.0f), fromEye * 0.12f);
+            const glm::vec3 velocity = piece.low ? blowing : glm::vec3(blowing.x, -piece.fall, blowing.z);
+            sprite.length = std::min(glm::length(velocity) * look.streakTime, fromEye * 0.12f);
+            // Never finer than a pixel, only fainter
+            const float least = fromEye * 0.0014f;
+            if (sprite.size < least)
+            {
+                sprite.alpha *= std::max(sprite.size / least, 0.35f);
+                sprite.size = least;
+            }
+            sprite.length = std::max(sprite.length, sprite.size);
             sprite.along = glm::normalize(velocity);
             if (indoors(piece.at, sprite.length * 0.5f))
             {
@@ -323,14 +390,14 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
                 // Turning over as it comes down, it catches the light and loses it
                 const float turning = 0.72f + 0.28f * std::sin(m_clock * (2.0f + piece.fall * 2.5f) + piece.sway * 3.0f);
                 lit = glm::max(lit * 1.5f, light.fogColour * 2.1f) * turning + own * glm::min(lampOnto(piece.at), glm::vec3(1.6f)) * (0.5f + turning);
-                const float least = fromEye * 0.0032f;
+                const float least = fromEye * 0.0026f;
                 if (sprite.size < least)
                 {
                     sprite.alpha *= std::max(sprite.size / least, 0.6f);
                     sprite.size = least;
                 }
                 // Blown hard, smeared a little the way it is going
-                const glm::vec3 velocity = piece.low ? blowing * 3.2f : glm::vec3(blowing.x, -piece.fall, blowing.z);
+                const glm::vec3 velocity = piece.low ? blowing * 1.3f : glm::vec3(blowing.x, -piece.fall, blowing.z);
                 const float speed = glm::length(velocity);
                 if (speed > 4.0f)
                 {
@@ -340,17 +407,106 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
             }
             else if (look.streak)
             {
+                // Each grain its own
+                lit *= 0.65f + 0.1f * std::fmod(piece.sway * 7.3f, 3.0f);
                 lit += own * glm::min(lampOnto(piece.at) * 0.35f, glm::vec3(0.5f));
             }
             sprite.colour = fogged(lit, piece.at);
         }
         m_sprites.push_back(sprite);
     }
+    ++m_groundTurn;
+    if (look.wisps > 0)
+    {
+        Wisps(eye, blowing, amount, dt, own * light.light, indoors, fogged);
+    }
     // Rain landing
     if (kind == Kind::Rain)
     {
         Splashes(eye, amount, drawn, dt, own * light.light, indoors, fogged);
     }
+}
+
+void Weather::Wisps(const glm::vec3& eye, const glm::vec3& blowing, float amount, float dt, const glm::vec3& colour,
+                    const std::function<bool(const glm::vec3&, float)>& indoors, const std::function<glm::vec3(const glm::vec3&, const glm::vec3&)>& fogged)
+{
+    const auto unit = [this]
+    {
+        m_seed = m_seed * 1664525u + 1013904223u;
+        return static_cast<float>((m_seed >> 8) & 0xFFFFu) / 65535.0f;
+    };
+    const float hard = glm::smoothstep(0.25f, 0.85f, amount);
+    const auto wanted = static_cast<size_t>(std::round(static_cast<float>(LookOf(m_kind).wisps) * hard));
+    if (m_wisps.size() < wanted)
+    {
+        m_wisps.resize(wanted);
+    }
+    const float speed = std::max(glm::length(blowing), 0.1f);
+    size_t kept = 0;
+    for (size_t i = 0; i < m_wisps.size(); ++i)
+    {
+        Wisp wisp = m_wisps[i];
+        wisp.age += dt;
+        if (wisp.age >= wisp.life)
+        {
+            if (kept >= wanted)
+            {
+                continue;
+            }
+            // A new one, upwind enough that most of its way is past the eye
+            const float a = unit() * 6.2831853f;
+            const float out = 4.0f + 26.0f * std::sqrt(unit());
+            const bool first = wisp.life <= 0.0f;
+            wisp = Wisp{};
+            wisp.life = 1.6f + 2.2f * unit();
+            wisp.age = first ? wisp.life * unit() : 0.0f;
+            wisp.at = eye + glm::vec3(std::cos(a) * out, 0.0f, std::sin(a) * out) - blowing / speed * std::min(speed * wisp.life * 0.4f, 14.0f);
+            wisp.size = 1.4f + 2.6f * unit();
+            wisp.turn = unit() * 6.2831853f;
+            wisp.turns = (unit() - 0.5f) * 0.9f;
+            wisp.frame = 0.3f + 0.25f * unit();
+            glm::vec3 from = wisp.at;
+            if (!m_groundUnder || !m_groundUnder(from, wisp.ground))
+            {
+                wisp.ground = kNoGround;
+            }
+        }
+        // Slower than the wind over it, dragged on the ground
+        wisp.at += blowing * (0.75f * dt);
+        if ((i + m_groundTurn) % 12u == 0u && m_groundUnder)
+        {
+            glm::vec3 from = wisp.at;
+            float under = 0.0f;
+            from.y = wisp.ground == kNoGround ? eye.y : wisp.ground + 0.5f;
+            wisp.ground = m_groundUnder(from, under) ? under : kNoGround;
+        }
+        m_wisps[kept++] = wisp;
+        if (wisp.ground == kNoGround)
+        {
+            continue;
+        }
+        const float t = wisp.age / wisp.life;
+        // Down onto the ground it has come over, not in one step
+        const float want = wisp.ground + wisp.size * (0.16f + 0.25f * t);
+        Wisp& moved = m_wisps[kept - 1];
+        moved.at.y = wisp.age <= dt * 1.5f || std::abs(want - wisp.at.y) > 3.0f ? want : glm::mix(wisp.at.y, want, std::min(dt * 5.0f, 1.0f));
+        const float away = glm::distance(moved.at, eye);
+        Sprite sprite;
+        sprite.at = moved.at;
+        sprite.size = wisp.size * (0.7f + 0.9f * t);
+        sprite.look = Sprite::Look::Puff;
+        sprite.frame = std::min(wisp.frame + 0.45f * t, 1.0f);
+        sprite.turn = wisp.turn + wisp.turns * wisp.age;
+        sprite.alpha = 0.34f * hard * std::sin(std::min(t, 1.0f) * 3.14159265f) * glm::smoothstep(sprite.size * 0.5f, sprite.size * 1.6f, away) *
+                       (1.0f - glm::smoothstep(24.0f, 34.0f, away));
+        if (sprite.alpha < 0.01f || indoors(sprite.at, sprite.size * 0.5f))
+        {
+            continue;
+        }
+        sprite.colour = fogged(colour * 0.8f, sprite.at);
+        m_sprites.push_back(sprite);
+    }
+    m_wisps.resize(kept);
 }
 
 void Weather::Splashes(const glm::vec3& eye, float amount, float detail, float dt, const glm::vec3& colour,

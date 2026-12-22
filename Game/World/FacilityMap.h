@@ -320,7 +320,8 @@ public:
         glm::vec2 sheet{0.0f};
         glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
         bool indoor = false;
-        bool tough = false; // holds back the sea
+        bool tough = false; // reinforced: only something huge breaks it
+        bool sea = false;   // and nothing does, with the sea behind it
         bool broken = false;
         // The bits lying about once it is broken
         std::vector<glm::vec3> bits;

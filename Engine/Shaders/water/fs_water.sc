@@ -5,6 +5,9 @@ $input v_worldPos, v_texcoord0, v_wave, v_flow
 
 // The water's surface (WaterRenderer), blended over the picture already drawn
 
+// Weather between it and the eye (fs_post_storm): xy = one pixel, z = 1 there is some
+SAMPLER2D(s_waterStorm, 0);
+uniform vec4 u_waterStorm;
 uniform vec4 u_waterEye;       // xyz = the eye, w = seconds (the waves' clock)
 uniform vec4 u_waterSky;
 uniform vec4 u_waterHorizon;
@@ -46,6 +49,19 @@ float WaterNoise(vec2 p)
 	float c = WaterHash(i + vec2(0.0, 1.0));
 	float d = WaterHash(i + vec2(1.0, 1.0));
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// Torn and uneven, each octave turned so no grid shows
+float WaterTorn(vec2 p)
+{
+	p += (vec2(WaterNoise(p * 0.8 + vec2(3.7, 1.2)), WaterNoise(p.yx * 0.8 + vec2(9.1, 5.4))) - vec2_splat(0.5)) * 1.3;
+	float n = WaterNoise(p) * 0.45;
+	p = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 2.13;
+	n += WaterNoise(p) * 0.28;
+	p = vec2(p.x * 0.45 - p.y * 0.89, p.x * 0.89 + p.y * 0.45) * 2.31;
+	n += WaterNoise(p) * 0.17;
+	p = vec2(p.x * 0.8 + p.y * 0.6, p.y * 0.8 - p.x * 0.6) * 2.07;
+	return n + WaterNoise(p) * 0.1;
 }
 
 float WaterPlates(vec2 p)
@@ -135,6 +151,28 @@ vec2 WaterSlope(vec2 p, float t, float wind, float rain, float pixel)
 		slope += (d > 1.0e-4 ? fromDrop / d : vec2_splat(0.0)) * ring * 0.6 * rain * step(h, 0.3 + 0.7 * rain) * keepRain;
 	}
 	return slope;
+}
+
+// Cracks out from the middle of a loaded place in the ice, as many every time, each growing from `from` to `to` of the strain
+float IceRays(vec2 at, vec4 place, float rays, float salt, float from, float to, float reach, float gone, float pixel)
+{
+	float d = length(at);
+	float round = (atan2(at.y, at.x) / 6.2831853 + 0.5) * rays;
+	float which = floor(round);
+	float own = WaterHash(vec2(which + salt, place.x));
+	float other = WaterHash(vec2(which + salt + 40.0, place.y));
+	// Straight runs, turning sharply every so often
+	float run = d / 0.5;
+	float bend = mix(WaterHash(vec2(floor(run), which + place.x + salt)), WaterHash(vec2(floor(run) + 1.0, which + place.x + salt)), fract(run)) - 0.5;
+	float off = abs(fract(round) - 0.5 - (own - 0.5) * 0.4 - bend * 0.3) * 6.2831853 * d / rays;
+	float born = mix(from, to, own);
+	float grown = clamp((gone - born) / 0.22, 0.0, 1.0);
+	float tip = place.z * reach * (0.45 + 0.55 * other) * grown;
+	float start = place.z * from * 0.7 * other;
+	// Widest where it began, a hair at its tip
+	float wide = max((0.004 + 0.013 * gone) * (1.0 - 0.8 * clamp(d / max(tip, 0.01), 0.0, 1.0)), pixel * 0.9);
+	return (1.0 - smoothstep(wide * 0.4, wide, off)) * step(d, tip) * step(start, d) * step(0.001, grown) *
+	       (0.55 + 0.45 * WaterNoise(at * 5.0 + place.xy));
 }
 
 // Rings going out from where something moved in the water (u_waterRipples)
@@ -481,6 +519,8 @@ void main()
 		float weak = 0.0;
 		float broken = 0.0;
 		float shatter = 0.0;
+		float crushed = 0.0;
+		float slopped = 0.0;
 		for (int i = 0; i < 16; ++i)
 		{
 			if (float(i) < u_waterFogParams.w)
@@ -495,22 +535,26 @@ void main()
 					float gone = place.w;
 					if (gone > 0.01)
 					{
-						float spread = place.z * (0.3 + 1.2 * gone);
-						// Straight runs, turning sharply every so often
-						float rays = 7.0 + floor(gone * 6.0);
-						float round = (atan2(from.y, from.x) / 6.2831853 + 0.5) * rays;
-						float run = d / 0.55;
-						float which = floor(round);
-						float bend = mix(WaterHash(vec2(floor(run), which + place.x)), WaterHash(vec2(floor(run) + 1.0, which + place.x)), fract(run)) - 0.5;
-						float own = WaterHash(vec2(which, place.x));
-						float ray = abs(fract(round) - 0.5 - (own - 0.5) * 0.5 - bend * 0.28) * 6.2831853 * d / rays;
-						vec2 bent = from + (vec2(WaterNoise(p * 3.1), WaterNoise(p * 3.1 + vec2_splat(5.0))) - vec2_splat(0.5)) * 0.08;
-						float thick = max(0.007 + 0.012 * gone, pixel * 1.2);
-						float lines = (1.0 - smoothstep(thick * 0.4, thick, ray)) * (1.0 - smoothstep(spread * (0.35 + 0.5 * own), spread * (0.5 + 0.6 * own), d));
-						float rings = WaterPlates((bent + place.xy) * 0.8);
-						float ringLines = (1.0 - smoothstep(thick * 0.5, thick * 1.3, rings)) * (1.0 - smoothstep(spread * 0.3, spread * 0.75, d)) * smoothstep(0.15, 0.5, gone);
-						broken = max(broken, max(lines, ringLines) * WaterKeep(1.5, pixel));
-						shatter = max(shatter, (1.0 - smoothstep(0.0, spread * 0.7, d)) * gone);
+						// The same cracks from the first to the last, each starting in its turn and running on out along its own line
+						vec2 bent = from + (vec2(WaterNoise(p * 3.1), WaterNoise(p * 3.1 + vec2_splat(5.0))) - vec2_splat(0.5)) * 0.1;
+						float split = IceRays(bent, place, 9.0, 0.0, 0.0, 0.62, 1.7, gone, pixel);
+						split = max(split, IceRays(bent, place, 17.0, 3.7, 0.38, 0.82, 1.35, gone, pixel) * 0.8);
+						split = max(split, IceRays(bent, place, 31.0, 8.1, 0.66, 0.92, 1.1, gone, pixel) * 0.6);
+						// Then across between them, plate by plate from the middle out
+						float rings = WaterPlates((bent + place.xy) * 0.85);
+						float reached = smoothstep(0.0, 0.12, gone * 1.25 - 0.3 - d / max(place.z, 0.1) * 0.75 - WaterNoise(p * 0.9 + place.xy) * 0.35);
+						float fine = max(0.012, pixel * 1.1);
+						split = max(split, (1.0 - smoothstep(fine * 0.4, fine, rings)) * reached * (1.0 - smoothstep(place.z * 1.0, place.z * 1.3, d)) * 0.75);
+						broken = max(broken, split * WaterKeep(1.5, pixel));
+						shatter = max(shatter, reached * (1.0 - smoothstep(place.z * 0.6, place.z * 1.1, d)) * smoothstep(0.35, 0.75, WaterTorn(p * 2.6)));
+						// Crushed white along what is left standing, water thrown over it
+						if (gone > 0.99)
+						{
+							float torn = WaterTorn(p * 3.3 + vec2_splat(1.1));
+							float by = 1.0 - smoothstep(place.z * 0.7, place.z * 1.08, d);
+							crushed = max(crushed, by * smoothstep(0.4, 0.8, torn) * WaterKeep(2.0, pixel));
+							slopped = max(slopped, 1.0 - smoothstep(place.z * 1.0, place.z * 1.7, d + (WaterTorn(p * 0.7) - 0.5) * 1.6));
+						}
 					}
 				}
 			}
@@ -541,21 +585,29 @@ void main()
 		           (vec2(WaterNoise(q * 1.7 + vec2_splat(4.1)), WaterNoise(q * 1.7 + vec2_splat(0.6))) - vec2_splat(0.5)) * 0.5 * WaterKeep(1.7, pixel);
 		float plateA = WaterPlates((q + jag) * 0.07);
 		float plateB = WaterPlates((q + jag) * 0.29 + vec2_splat(5.0));
-		float wideA = max(0.006, pixel * 0.07 * 1.2);
-		float wideB = max(0.01, pixel * 0.29 * 1.2);
+		float wideA = max(0.0028, pixel * 0.07 * 1.2);
+		float wideB = max(0.0045, pixel * 0.29 * 1.2);
 		float crackA = (1.0 - smoothstep(0.0, wideA, plateA)) * (1.0 - smoothstep(0.012, 0.05, wideA));
 		float crackB = (1.0 - smoothstep(0.0, wideB, plateB)) * (1.0 - smoothstep(0.02, 0.07, wideB)) * smoothstep(0.45, 0.65, WaterNoise(q * 0.05 + vec2_splat(7.0)));
-		float cracks = max(crackA, crackB * 0.7) * (1.0 - snow * 0.8);
+		// Never one even line: opening and closing along it, and the break running down into the ice to one side
+		float along = WaterNoise(q * 0.9 + vec2_splat(6.6)) * 0.6 + mix(0.5, WaterNoise(q * 4.3), WaterKeep(4.3, pixel)) * 0.4;
+		float cracks = max(crackA * smoothstep(0.2, 0.62, along), crackB * 0.6 * smoothstep(0.32, 0.68, along)) * (1.0 - snow * 0.8);
+		float planes = max((1.0 - smoothstep(0.0, 0.055, plateA)) * smoothstep(0.42, 0.75, WaterNoise(q * 0.6 + vec2_splat(12.0))),
+		                   (1.0 - smoothstep(0.0, 0.07, plateB)) * smoothstep(0.55, 0.8, WaterNoise(q * 1.1 + vec2_splat(3.0))) * smoothstep(0.45, 0.65, WaterNoise(q * 0.05 + vec2_splat(7.0)))) *
+		               mix(0.5, WaterNoise(q * 6.0 + vec2_splat(2.0)), WaterKeep(6.0, pixel)) * (1.0 - snow);
 		vec3 ice = mix(clearIce, vec3(0.8, 0.85, 0.9), frost);
+		ice = mix(ice, vec3(0.55, 0.66, 0.72), planes * 0.45);
 		ice = mix(ice, vec3(0.75, 0.82, 0.88), cracks * 0.75);
-		ice = mix(ice, vec3(0.3, 0.38, 0.43), shatter * 0.35);
+		ice = mix(ice, vec3(0.3, 0.38, 0.43), shatter * 0.24);
 		ice = mix(ice, vec3(0.86, 0.92, 0.97), broken * 0.9);
 		ice = mix(ice, vec3(0.85, 0.9, 0.95), bubbles * 0.35);
+		ice *= 1.0 - 0.45 * slopped;
+		ice = mix(ice, vec3(0.8, 0.86, 0.9), crushed * 0.22);
 		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0) + onTop + torchHere * 0.5;
 		// Its sheen: the clear glossy, never quite a mirror, the frost and the snow matt
 		float keepTilt = WaterKeep(0.6, pixel);
 		vec3 level = normalize(vec3((WaterNoise(q * 0.6) - 0.5) * 0.04 * keepTilt, 1.0, (WaterNoise(q * 0.6 + vec2_splat(3.0)) - 0.5) * 0.04 * keepTilt));
-		float gloss = 1.0 - frost;
+		float gloss = max(1.0 - frost, slopped * 0.9) * (1.0 - crushed * 0.8);
 		float sheen = 0.02 + 0.98 * pow(1.0 - max(dot(level, V), 0.0), 5.0);
 		vec3 Rf = reflect(-V, level);
 		vec3 skyIn = mix(u_waterHorizon.rgb, u_waterSky.rgb, pow(clamp(Rf.y, 0.0, 1.0), 0.45));
@@ -687,5 +739,10 @@ void main()
 	}
 	colour = mix(colour, mix(u_waterHaze.yzw, u_waterFog.rgb, fogAmount), rimFade);
 	colour = mix(colour, u_waterFarHaze.rgb, FarHaze(far, u_waterEye.y, v_worldPos.y) * u_waterFarHaze.w * u_waterRim.z);
+	if (u_waterStorm.z > 0.5)
+	{
+		vec4 storm = texture2DLod(s_waterStorm, gl_FragCoord.xy * u_waterStorm.xy, 0.0);
+		colour = colour * storm.a + storm.rgb;
+	}
 	gl_FragColor = vec4(colour, clamp(alpha, 0.0, 1.0));
 }

@@ -252,9 +252,8 @@ void ApplyWeaponSockets(WeaponVisual& visual, const ModelAsset& model,
     if (const ModelSocket* socket = model.FindSocket("sight"))
     {
         visual.sightPoint = socket->position;
-        // Falls back to the grip's turn
-        visual.sightRotation =
-            socket->rotation == glm::vec3(0.0f) ? visual.gripRotation : socket->Rotation();
+        // Never the carry's turn: sighted, the barrel points where the eye does
+        visual.sightRotation = socket->Rotation();
     }
     else
     {

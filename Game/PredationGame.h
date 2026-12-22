@@ -44,7 +44,7 @@
 #include "Game/World/Particles.h"
 #include "Game/World/Flames.h"
 #include "Game/World/GasLeaks.h"
-#include "Game/World/StormWall.h"
+#include "Game/World/WeatherField.h"
 #include "Game/World/Weather.h"
 #include "Game/World/Footprints.h"
 #include "Game/World/Splashes.h"
@@ -1735,6 +1735,8 @@ private:
     float m_climateAmount = 0.0f;
     // How much of a site's weather is coming down at a time, and the storm coming to it if there is one
     float SiteWeatherAt(const SiteMap& site, double clock) const;
+    // Lit by the light there is
+    glm::vec3 WeatherColour(const SiteMap::Look& look) const;
     Weather::Front SiteFront(const SiteMap& site, double clock) const;
     float m_stormNow = 0.0f; // how hard the weather is falling out there now
     bool m_weatherHeld = false;
@@ -2519,8 +2521,9 @@ private:
     std::array<float, 3> m_briefingDrawnAt{-10.0f, -10.0f, -10.0f}; // the two briefing screens, and the helm's
     // Snow, at a site, round whoever is looking
     Weather m_weather;
-    StormWall m_stormWall;
-    void UpdateStormWall();
+    // The weather over the land round the place the eye is at, and as thick as it is there
+    WeatherField m_weatherField;
+    bgfx::TextureHandle DrawWeatherField();
     // The prints left walking over soft ground at a site
     Footprints m_footprints;
     // Water thrown up by feet and strokes (Splashes), drawn with the weather
@@ -2554,9 +2557,27 @@ private:
     void BreakWindow(int window, const glm::vec3& at, const glm::vec3& push, int by);
     bool ShowWindowBroken(int window, const glm::vec3& at, const glm::vec3& push, bool quiet);
     void SendWindowsTo(int player);
-    int WindowNear(const glm::vec3& at, float reach, bool whole) const;
-    // Close enough to one that the air is the world's outside
-    bool ByBrokenWindow(const glm::vec3& at) const;
+    // `strong`: for something that breaks a reinforced one too
+    int WindowNear(const glm::vec3& at, float reach, bool whole, bool strong = false) const;
+    // How far the outside comes in to somewhere under a roof through its broken windows, 0 to 1 at one
+    float OpenToOutside(const glm::vec3& at) const;
+    // The way in through a window from outside
+    glm::vec3 WindowInward(const FacilityMap::Glass& glass) const;
+    // What comes in by broken windows, and on a world with no air what goes out
+    void UpdateWindowAir(float dt, const glm::vec3& wind, Weather::Kind kind, float amount, const glm::vec3& ground);
+    void ClearWindowAir();
+    struct AirRush
+    {
+        glm::vec3 at{0.0f};
+        glm::vec3 in{0.0f};
+        float floor = 0.0f;
+        float age = 0.0f;
+        float due = 0.0f;
+        VoiceId sound = kInvalidVoice;
+    };
+    std::vector<AirRush> m_airRushes;
+    float m_blownDue = 0.0f;
+    float m_openAir = 0.0f; // OpenToOutside where the ears are
     void UpdateWindows(float dt);
     void AddWindowLinks(std::vector<NavMesh::Link>& links) const;
     float m_windowsNavIn = 0.0f;
@@ -2718,8 +2739,6 @@ private:
         float voiceAt = 0.0f;
         float hurtAt = -10.0f;
         float eatAt = 0.0f;
-        float sniffAt = 0.0f;
-        float rageAt = -60.0f;
         Behavior doing = Behavior::Roam;
     };
     std::map<uint8_t, HeardCreature> m_heardCreatures;

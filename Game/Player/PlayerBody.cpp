@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <utility>
 
 namespace pred
 {
@@ -173,17 +174,22 @@ CVar<float> cv_supportDown{"hand.support_down", 0.0f, "Support hand on a long gu
 CVar<float> cv_supportRight{"hand.support_right", -0.025f, "Support hand on a long gun: pressed this far right of the middle"};
 // On a pistol
 CVar<float> cv_cupForward{"hand.cup_forward", 0.9f, "Support hand on a pistol: fingers forward"};
-CVar<float> cv_cupDown{"hand.cup_down", 0.35f, "Support hand on a pistol: fingers down"};
-CVar<float> cv_cupAcross{"hand.cup_across", 0.6f, "Support hand on a pistol: fingers in across the front"};
-CVar<float> cv_cupOut{"hand.cup_out", 0.014f, "Support hand on a pistol: this far off the grip's side, over the firing hand's fingers"};
-CVar<float> cv_cupAhead{"hand.cup_ahead", 0.012f, "Support hand on a pistol: this far ahead of the grip's middle"};
-CVar<float> cv_cupLow{"hand.cup_low", 0.018f, "Support hand on a pistol: this far below the firing hand"};
+CVar<float> cv_cupDown{"hand.cup_down", -0.3f, "Support hand on a pistol: fingers down"};
+CVar<float> cv_cupAcross{"hand.cup_across", 0.7f, "Support hand on a pistol: fingers in across the front"};
+CVar<float> cv_cupOut{"hand.cup_out", 0.002f, "Support hand on a pistol: this far off the grip's side, over the firing hand's fingers"};
+CVar<float> cv_cupAhead{"hand.cup_ahead", 0.024f, "Support hand on a pistol: this far ahead of the grip's middle"};
+CVar<float> cv_cupLow{"hand.cup_low", 0.02f, "Support hand on a pistol: this far below the firing hand"};
 // The firing hand, on every weapon
 CVar<float> cv_gripIn{"hand.grip_in", 0.1f, "Firing hand: fingers turned in round the grip"};
 CVar<float> cv_gripDown{"hand.grip_down", 0.25f, "Firing hand: fingers down"};
 CVar<float> cv_gripOut{"hand.grip_out", -0.007f, "Firing hand: this far off the grip's side"};
 CVar<float> cv_gripBack{"hand.grip_back", 0.014f, "Firing hand: this far behind the grip's middle"};
 CVar<float> cv_gripLow{"hand.grip_low", -0.012f, "Firing hand: this far below the grip's point"};
+// On a pistol, from behind it: the web of the thumb high under the slide
+CVar<float> cv_pistolIn{"hand.pistol_in", -0.35f, "Firing hand on a pistol: fingers turned in round the grip, or out from it (-)"};
+CVar<float> cv_pistolDown{"hand.pistol_down", 0.35f, "Firing hand on a pistol: fingers down"};
+CVar<float> cv_pistolBack{"hand.pistol_back", 0.03f, "Firing hand on a pistol: this far behind the grip's middle"};
+CVar<float> cv_pistolLow{"hand.pistol_low", -0.002f, "Firing hand on a pistol: this far below the grip's point"};
 CVar<float> cv_cupClose{"hand.cup_close", 0.85f, "How far the support hand closes on a pistol"};
 CVar<float> cv_fingerFitWide{"hand.finger_fit_wide", 0.0f, "How thick a thing the fingers close fully round, metres"};
 CVar<float> cv_fingerFitRate{"hand.finger_fit_rate", 9.0f, "How much less they close for each metre thicker"};
@@ -1127,7 +1133,7 @@ glm::vec3 PlayerBody::ClearOfWorld(PhysicsWorld& physics, const glm::vec3& eye, 
     return wanted;
 }
 
-glm::vec2 PlayerBody::CarrySway(const PlayerView& view, float aim, float dt)
+glm::vec2 PlayerBody::CarrySway(const PlayerView& view, float aim, float dt, float steps)
 {
     if (dt > 1e-5f)
     {
@@ -1143,7 +1149,7 @@ glm::vec2 PlayerBody::CarrySway(const PlayerView& view, float aim, float dt)
     const glm::vec2 idle{std::sin(m_swayClock * 0.9f) * breathe, std::sin(m_swayClock * 1.7f + 1.1f) * breathe * 0.6f};
     // Walking swings it with the stride, on the same phase the legs use
     const float walkPhase = m_stridePhase * glm::two_pi<float>();
-    const float walk = m_gaitWeight * (1.0f - aim * 0.92f) * m_config.weaponWalkAmount;
+    const float walk = m_gaitWeight * (1.0f - aim * 0.92f) * m_config.weaponWalkAmount * steps;
     const glm::vec2 stride{std::sin(walkPhase) * walk, -std::abs(std::cos(walkPhase)) * walk * 0.8f};
     m_weaponSway = glm::vec2(SmoothTowards(m_weaponSway.x, lagTarget.x, m_config.weaponSwayRecover, dt),
                              SmoothTowards(m_weaponSway.y, lagTarget.y, m_config.weaponSwayRecover, dt));
@@ -2031,10 +2037,14 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             if (side == kRight)
             {
                 // Round the grip from its right, the web of the thumb behind it
-                contact = m_weaponTransform.position + rotation * glm::vec3(-m_weaponVisual.gripWide * 0.5f - cv_gripOut.Get(), m_weaponVisual.triggerGrip.y - cv_gripLow.Get(),
-                                                                            m_weaponVisual.triggerGrip.z - cv_gripBack.Get());
-                handAlong = glm::normalize(barrel - weaponUp * cv_gripDown.Get() - weaponRight * cv_gripIn.Get());
-                palm = glm::normalize(-weaponRight - barrel * cv_gripIn.Get());
+                const float in = longGun ? cv_gripIn.Get() : cv_pistolIn.Get();
+                const float back = longGun ? cv_gripBack.Get() : cv_pistolBack.Get();
+                const float low = longGun ? cv_gripLow.Get() : cv_pistolLow.Get();
+                const float down = longGun ? cv_gripDown.Get() : cv_pistolDown.Get();
+                contact = m_weaponTransform.position + rotation * glm::vec3(-m_weaponVisual.gripWide * 0.5f - cv_gripOut.Get(), m_weaponVisual.triggerGrip.y - low,
+                                                                            m_weaponVisual.triggerGrip.z - back);
+                handAlong = glm::normalize(barrel - weaponUp * down - weaponRight * in);
+                palm = glm::normalize(-weaponRight - barrel * in);
             }
             else if (longGun)
             {
@@ -2313,6 +2323,7 @@ void PlayerBody::SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::strin
         m_heldItemPieces.push_back({parts[i].moves, parts[i].pivot, parts[i].glows});
     }
     m_hasHeldItem = true;
+    m_itemFresh = true;
 }
 
 MeshRenderer* PlayerBody::HeldItemRenderer(Scene& scene)
@@ -2363,7 +2374,9 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
     target += yawRight * m_itemHold.hand.x + up * m_itemHold.hand.y + forward * m_itemHold.hand.z;
     target += yawRight * m_itemPose.offset.x + up * m_itemPose.offset.y + forward * m_itemPose.offset.z;
     // Lagging the view, heavier things more
-    const glm::vec2 sway = CarrySway(view, 0.0f, dt) * 1.25f;
+    // What is read off is held steady, whatever the legs are doing
+    const bool read = m_itemHold.grip == HoldGrip::Edge;
+    const glm::vec2 sway = CarrySway(view, read ? 0.75f : 0.0f, dt, read ? 0.35f : 0.5f) * 1.25f;
     target += yawRight * (sway.x * 0.35f) + up * (sway.y * 0.35f);
 
     // Out of the wall in front and off the floor below
@@ -4236,6 +4249,8 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
             }
         }
     }
+    // It comes up already held
+    const bool fresh = std::exchange(m_itemFresh, false) && m_hasHeldItem && !climbing;
     for (int side = 0; side < 2; ++side)
     {
         // Swimming, an empty hand cupped a little, the fingers together
@@ -4267,7 +4282,7 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
         const auto ease = [&](float& value, float target, float closeRate)
         {
             const float rate = target > value ? closeRate : 7.0f;
-            value += (target - value) * std::min(dt * rate, 1.0f);
+            value += (target - value) * (fresh ? 1.0f : std::min(dt * rate, 1.0f));
         };
         ease(m_grip[static_cast<size_t>(side)], want[side], 12.0f);
         ease(m_gripThumb[static_cast<size_t>(side)], wantThumb[side], 12.0f);

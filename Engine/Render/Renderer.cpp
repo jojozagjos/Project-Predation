@@ -272,7 +272,12 @@ bool Renderer::Init(const RendererDesc& desc)
             {
                 order.push_back(kViewDepth);
             }
-            if (v != kViewDepth && (v < kViewLampShadowFirst || v >= kViewLampShadowFirst + kViewLampShadowCount))
+            if (v == kViewTranslucent)
+            {
+                order.push_back(kViewStorm);
+                order.push_back(kViewStorm + 1);
+            }
+            if (v != kViewDepth && v != kViewStorm && v != kViewStorm + 1 && (v < kViewLampShadowFirst || v >= kViewLampShadowFirst + kViewLampShadowCount))
             {
                 order.push_back(static_cast<bgfx::ViewId>(v));
             }

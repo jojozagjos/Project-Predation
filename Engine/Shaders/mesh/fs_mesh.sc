@@ -304,7 +304,7 @@ float sunReaching(vec3 P, vec3 N, float NoL)
 float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N)
 {
 	vec3 v = P - lamp;
-	v += N * (0.01 + 0.012 * max(max(abs(v.x), abs(v.y)), abs(v.z)));
+	v += N * (0.01 + (slot < u_lampShadowParams.x - 0.5 ? 0.012 : 0.024) * max(max(abs(v.x), abs(v.y)), abs(v.z)));
 	vec3 a = abs(v);
 	float face;
 	vec3 f;
@@ -332,15 +332,17 @@ float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N)
 	float major = max(dot(v, f), 1e-4);
 	vec2 ndc = vec2(dot(v, s), dot(v, u)) / major;
 
-	float tile = slot * 6.0 + face;
-	float across = u_lampShadowParams.y;
-	float ty = floor(tile / across);
+	// Fine tiles in the left half of the atlas, coarse ones in the right (LampShadows)
+	bool fine = slot < u_lampShadowParams.x - 0.5;
+	float tile = (fine ? slot : slot - u_lampShadowParams.x) * 6.0 + face;
+	float across = fine ? 16.0 : 32.0;
+	float ty = floor((tile + 0.5) / across);
 	float tx = tile - ty * across;
-	float norm = u_lampShadowParams.x;
-	float texel = u_lampShadowParams.w;
-	bool bottomUp = u_lampShadowParams.z > 0.5;
+	float norm = 1.0 / across;
+	float texel = fine ? 1.0 / 256.0 : 1.0 / 128.0;
+	bool bottomUp = u_lampShadowParams.y > 0.5;
 
-	float bias = 0.012 + major * 0.01;
+	float bias = 0.012 + major * (fine ? 0.01 : 0.02);
 	// Sixteen readings, the four-by-four texels round the point
 	float size = 1.0 / texel;
 	vec2 local = vec2(ndc.x * 0.5 + 0.5, bottomUp ? ndc.y * 0.5 + 0.5 : 0.5 - ndc.y * 0.5);
@@ -353,7 +355,7 @@ float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N)
 	{
 		vec2 pair = vec2(k == 1 || k == 3 ? 1.0 : 0.0, k > 1 ? 1.0 : 0.0);
 		vec2 corner = clamp(base + pair * 2.0, vec2_splat(1.0), vec2_splat(size - 1.0)) * texel;
-		vec2 uv = vec2((tx + corner.x) * norm, bottomUp ? 1.0 - (ty + 1.0 - corner.y) * norm : (ty + corner.y) * norm);
+		vec2 uv = vec2((tx + corner.x) * norm * 0.5 + (fine ? 0.0 : 0.5), bottomUp ? 1.0 - (ty + 1.0 - corner.y) * norm : (ty + corner.y) * norm);
 		vec2 wx = pair.x < 0.5 ? vec2(1.0 - frac.x, 1.0) : vec2(1.0, frac.x);
 		vec2 wy = pair.y < 0.5 ? vec2(1.0 - frac.y, 1.0) : vec2(1.0, frac.y);
 		lit += dot(step(textureGather(s_lampShadow, uv, 0), vec4_splat(ahead)), vec4(wx.x * wy.y, wx.y * wy.y, wx.y * wy.x, wx.x * wy.x));
@@ -612,11 +614,14 @@ void main()
 				nOther.xy = mul(mat2(0.326, -0.946, 0.946, 0.326), nOther.xy);
 				nY = normalize(nY * w0 + nWide * w1 + nOther * w2);
 				vec3 average = pow(texture2DLod(s_baseColor, vec2_splat(0.5), 12.0).rgb, vec3_splat(2.2));
-				vec3 marks0 = groundAlbedo - pow(texture2DLod(s_baseColor, uvY, 7.0).rgb, vec3_splat(2.2));
+				// Taken against the ground blurred: never less than it is already, this far off
+				float across = max(max(length(dxY), length(dyY)), 1e-7);
+				float blurred = log2(across * float(textureSize(s_baseColor, 0).x));
+				vec3 marks0 = groundAlbedo - pow(texture2DLod(s_baseColor, uvY, max(7.0, blurred)).rgb, vec3_splat(2.2));
 				vec4 wideSample = texture2DGrad(s_baseColor, wide, dxW, dyW);
 				vec4 otherSample = texture2DGrad(s_baseColor, other, dxO, dyO);
-				vec3 marks1 = pow(wideSample.rgb, vec3_splat(2.2)) - pow(texture2DLod(s_baseColor, wide, 7.0).rgb, vec3_splat(2.2));
-				vec3 marks2 = pow(otherSample.rgb, vec3_splat(2.2)) - pow(texture2DLod(s_baseColor, other, 7.0).rgb, vec3_splat(2.2));
+				vec3 marks1 = pow(wideSample.rgb, vec3_splat(2.2)) - pow(texture2DLod(s_baseColor, wide, max(7.0, blurred - 1.29)).rgb, vec3_splat(2.2));
+				vec3 marks2 = pow(otherSample.rgb, vec3_splat(2.2)) - pow(texture2DLod(s_baseColor, other, max(7.0, blurred - 0.58)).rgb, vec3_splat(2.2));
 				vec3 blended = marks0 * w0 + marks1 * w1 + marks2 * w2;
 				groundAlbedo = max(average + blended / sqrt(w0 * w0 + w1 * w1 + w2 * w2), vec3_splat(0.0));
 				groundRough = groundRough * w0 + wideSample.a * w1 + otherSample.a * w2;
@@ -653,8 +658,9 @@ void main()
 						vec4 b0 = texture2DGrad(s_blendColor, bY, bdx, bdy);
 						vec4 b1 = texture2DGrad(s_blendColor, bO, odx, ody);
 						vec3 bAverage = pow(texture2DLod(s_blendColor, vec2_splat(0.5), 12.0).rgb, vec3_splat(2.2));
-						vec3 bMarks0 = pow(b0.rgb, vec3_splat(2.2)) - pow(texture2DLod(s_blendColor, bY, 7.0).rgb, vec3_splat(2.2));
-						vec3 bMarks1 = pow(b1.rgb, vec3_splat(2.2)) - pow(texture2DLod(s_blendColor, bO, 7.0).rgb, vec3_splat(2.2));
+						float bBlurred = log2(across * ratio * float(textureSize(s_blendColor, 0).x));
+						vec3 bMarks0 = pow(b0.rgb, vec3_splat(2.2)) - pow(texture2DLod(s_blendColor, bY, max(7.0, bBlurred)).rgb, vec3_splat(2.2));
+						vec3 bMarks1 = pow(b1.rgb, vec3_splat(2.2)) - pow(texture2DLod(s_blendColor, bO, max(7.0, bBlurred - 1.22)).rgb, vec3_splat(2.2));
 						vec3 bAlbedo = max(bAverage + (bMarks0 * (1.0 - inWide) + bMarks1 * inWide) / sqrt((1.0 - inWide) * (1.0 - inWide) + inWide * inWide),
 						                   vec3_splat(0.0));
 						// Its own colour (u_blendParams.xyz, over its average)

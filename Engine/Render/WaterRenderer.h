@@ -49,6 +49,9 @@ public:
         float lift = 0.0f;
         // What stands up through it
         std::vector<glm::vec3> posts;
+        // Weather between it and the eye (PostProcess::DrawStorm), with one pixel of the picture
+        bgfx::TextureHandle storm = BGFX_INVALID_HANDLE;
+        glm::vec2 pixel{0.0f};
     };
 
     // Into `view`, tested against the world's depth in `depthTest`'s convention and writing none
@@ -78,6 +81,8 @@ private:
     bgfx::UniformHandle m_uRipples = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uPosts = BGFX_INVALID_HANDLE;
     static constexpr int kMostPosts = 8;
+    bgfx::UniformHandle m_sStorm = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uStorm = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uLamps = BGFX_INVALID_HANDLE;
     // x = 1 drawing its depth alone, 0 its colour
     bgfx::UniformHandle m_uPass = BGFX_INVALID_HANDLE;

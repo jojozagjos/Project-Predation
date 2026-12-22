@@ -922,7 +922,7 @@ void PredationGame::RegisterCampaignCommands()
                                 }
                                 HoldSiteWeather(args[1], args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.7f);
                             });
-    console.RegisterCommand("site_storm", "A storm on its way to the site you are at, as a wall: site_storm [seconds until it is here] [dust|snow]",
+    console.RegisterCommand("site_storm", "A storm on its way to the site you are at: site_storm [seconds until it is here] [dust|snow|rain|ash]",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (ForwardToHost(args))

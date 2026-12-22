@@ -101,6 +101,9 @@ public:
     // Places not drawn at all
     void SetHiddenRegions(std::vector<std::pair<glm::vec3, glm::vec3>> regions) { m_hiddenRegions = std::move(regions); }
     bool InHiddenRegion(const Mesh& mesh, const glm::mat4& model) const;
+    // Nothing drawn but what stands within `radius` of here; 0 for everything
+    bool OutOfReach(const Mesh& mesh, const glm::mat4& model) const;
+    void SetOnlyNear(const glm::vec3& centre, float radius) { m_onlyNear = glm::vec4(centre, radius); }
     // The camera the next Draw is seen from, which lights it with clustered lamps
     void SetClusterCamera(const glm::mat4& view, const glm::mat4& projection);
     // Everything its own colour, unlit
@@ -327,6 +330,7 @@ private:
     bool m_byName = false;
     bool m_regionEnabled = false;
     std::vector<std::pair<glm::vec3, glm::vec3>> m_hiddenRegions;
+    glm::vec4 m_onlyNear{0.0f};
     glm::vec3 m_regionCentre{0.0f};
     float m_regionRadius = 0.0f;
     bool InView(const glm::vec3& centre, float radius) const;

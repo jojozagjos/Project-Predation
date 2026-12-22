@@ -72,6 +72,7 @@ public:
         Strike,   // a reach or a rush
         Linger,   // they went where it cannot follow
         Hold,     // it has somebody
+        Feel,     // a strand in through a door or a window, feeling round the room for them
         Dead,
         Count
     };
@@ -342,14 +343,49 @@ private:
     {
         glm::vec3 root{0.0f};
         std::vector<glm::vec3> points;
-        std::vector<glm::vec3> last;
+        std::vector<glm::vec3> speed; // of each link
         float length = 1.0f; // of each link
-        float stiffness = 0.5f;
+        float stretch = 1.0f; // drawn out this far past that
         float thick = 0.3f;
         float phase = 0.0f; // its own sway, out of step with the others
         int skin = -1;
-        std::vector<glm::vec3> drawn; // where its links were drawn last frame
     };
+    // How a strand lies between its root and where it is going (LayStrand)
+    struct StrandLay
+    {
+        float clock = 0.0f;  // its bends run down it with this
+        float waves = 1.1f;  // how many
+        float sway = 1.35f;  // the most it turns off the straight way there, radians
+        float ripple = 0.1f; // bends there are whether or not there is slack to take up
+        float bend = 0.5f;   // the most from one link to the next
+        float curl = 0.4f;   // the same past where it was going
+        float kept = 0.0f;   // links at its end kept back, to wind round something
+        glm::vec3 side{1.0f, 0.0f, 0.0f};
+    };
+    static constexpr int kStrandFine = 6; // frames drawn to a link
+    static constexpr float kStrikeWindup = 1.9f;
+    static constexpr float kStrikeAll = 3.6f;
+    static constexpr float kFeelFor = 15.0f;
+    void MoveStrands(const GiantWorld& world, float time, float dt, const glm::vec3& body, const glm::quat& bodyTurn, const glm::vec3& origin);
+    // From its root, setting off `outward`, by way of each of `through` to the last of them
+    void LayStrand(const Strand& strand, const glm::vec3& outward, const std::vector<glm::vec3>& through, const StrandLay& lay, std::vector<glm::vec3>& out) const;
+    float StrandReach(size_t strand) const;
+    glm::vec3 StrandTip() const;
+    // The way a feeling strand has gone inside, kept taut
+    void FollowFeeler(const GiantWorld& world);
+    // Its next move in there (Feel); false once it has given up and come out
+    bool FeelAbout(const GiantWorld& world, const GiantSensed* target, float time, float dt);
+    const GiantSensed* Touched(const GiantWorld& world, const std::vector<GiantSensed>& people, const glm::vec3& tip, float reach) const;
+    void TakeHold(const GiantSensed& who, float time);
+    std::vector<glm::vec3> m_feelTrail;
+    glm::vec3 m_feelOut{0.0f, 0.0f, 1.0f};
+    glm::vec3 m_feelTo{0.0f};
+    float m_feelNext = 0.0f;
+    float m_feelSpeed = 0.0f;
+    bool m_feelQuick = false;
+    uint32_t m_feelRolls = 1;
+    float m_strandClock = -1.0f;
+    float m_strandPace = 1.0f;
     std::vector<Leg> m_legs;
     std::vector<Strand> m_strands;
     float m_swayClock = -1.0f;
@@ -367,11 +403,6 @@ private:
     std::vector<uint32_t> m_strandFirst; // each strand's first vertex, and one past the last
     // The strand doing the work
     int m_holder = -1;
-    // The shape the working strand is drawn to, eased there
-    glm::vec3 m_shapeEnd{0.0f};
-    glm::vec3 m_shapeBend{0.0f};
-    int m_shapeFor = -1;
-    float m_shapeIn = 0.0f;
     float m_bodyHeight = 20.0f;
     glm::vec3 m_bodyRadii{4.0f};
     glm::vec3 m_neck{0.0f}; // where its head hangs from, on its hull

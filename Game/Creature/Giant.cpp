@@ -81,7 +81,6 @@ glm::vec3 BeadFacing(const glm::vec4& bead, float sideways)
 
 constexpr int kStrandRing = 16;
 // Frames of its curve to each link
-constexpr int kStrandFine = 6;
 
 MeshData EyeBeads(const std::vector<glm::vec4>& beads, float sideways)
 {
@@ -200,6 +199,7 @@ const char* Giant::ModeName(Mode mode)
     case Mode::Strike: return "strike";
     case Mode::Linger: return "linger";
     case Mode::Hold: return "hold";
+    case Mode::Feel: return "feel";
     case Mode::Dead: return "dead";
     case Mode::Count: break;
     }
@@ -1010,14 +1010,14 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             const int links = 10 + static_cast<int>(random.Unit() * 8.0f);
             const float total = h * random.Range(0.85f, 1.05f);
             strand.length = total / static_cast<float>(links);
-            strand.stiffness = random.Range(0.1f, 0.6f);
+            (void)random.Range(0.1f, 0.6f); // keeps each seed's giant the same
             strand.phase = random.Range(0.0f, kTau);
             const glm::vec3 start = m_position + glm::vec3(0.0f, h, 0.0f) + Yawed(m_yaw) * strand.root;
             for (int i = 0; i <= links; ++i)
             {
                 strand.points.push_back(start - glm::vec3(0.0f, strand.length * static_cast<float>(i), 0.0f));
             }
-            strand.last = strand.points;
+            strand.speed.assign(strand.points.size(), glm::vec3(0.0f));
             m_strands.push_back(std::move(strand));
         }
     }
@@ -1258,7 +1258,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
     if (reaching >= 0)
     {
         Leg& leg = m_legs[static_cast<size_t>(reaching)];
-        const float windup = 1.9f / 2.8f;
+        const float windup = kStrikeWindup / kStrikeAll;
         const glm::vec3 ground = glm::vec3(m_strikeAt.x, world.ground ? world.ground(m_strikeAt.x, m_strikeAt.z) : m_strikeAt.y, m_strikeAt.z);
         // Raised, held
         if (m_strike < windup)
@@ -1497,341 +1497,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
     TurnEyes(time, dt);
     draw(m_eyeMesh, m_eyeEntity, m_eyeRest, m_eyeWeights, m_eyeSkinned);
 
-    // Its strands, hanging and swaying
-    if (!m_strands.empty())
-    {
-        const bool working = m_mode == Mode::Hunt || m_mode == Mode::Strike || m_mode == Mode::Hold;
-        if (!working)
-        {
-            m_holder = -1;
-            m_shapeFor = -1;
-        }
-        else if (m_holder < 0 || m_holder >= static_cast<int>(m_strands.size()))
-        {
-            const glm::vec3 target = m_mode == Mode::Strike ? m_strikeAt : m_mode == Mode::Hold ? m_holdPoint : m_lookAt;
-            float nearest = 1.0e9f;
-            for (size_t s = 0; s < m_strands.size(); ++s)
-            {
-                const float d = glm::distance(m_strands[s].points.front(), target);
-                if (d < nearest)
-                {
-                    nearest = d;
-                    m_holder = static_cast<int>(s);
-                }
-            }
-        }
-        const float swayed = m_swayClock >= 0.0f ? m_swayClock : time;
-        const size_t holder = m_holder < 0 ? m_strands.size() : static_cast<size_t>(m_holder);
-        for (size_t s = 0; s < m_strands.size(); ++s)
-        {
-            Strand& strand = m_strands[s];
-            strand.points[0] = body + bodyTurn * strand.root;
-            glm::vec3 outward{0.0f, -1.0f, 0.0f};
-            if (!m_skinned.empty())
-            {
-                if (strand.skin < 0 || strand.skin >= static_cast<int>(m_skinned.size()))
-                {
-                    float nearest = 1.0e9f;
-                    for (size_t v = 0; v < m_skinned.size(); ++v)
-                    {
-                        const glm::vec3 off = m_skinned[v].position + origin - strand.points[0];
-                        const float d = glm::dot(off, off);
-                        if (d < nearest && m_skinned[v].normal.y < 0.2f)
-                        {
-                            nearest = d;
-                            strand.skin = static_cast<int>(v);
-                        }
-                    }
-                }
-                if (strand.skin >= 0)
-                {
-                    const MeshVertex& at = m_skinned[static_cast<size_t>(strand.skin)];
-                    const float n = glm::length(at.normal);
-                    outward = n > 1e-3f ? glm::normalize(glm::mix(at.normal / n, glm::vec3(0.0f, -1.0f, 0.0f), 0.4f)) : outward;
-                    strand.points[0] = at.position + origin - outward * (strand.thick * 0.9f);
-                }
-            }
-            const float keep = 0.97f - 0.08f * strand.stiffness;
-            for (size_t i = 1; i < strand.points.size(); ++i)
-            {
-                const glm::vec3 now = strand.points[i];
-                glm::vec3 moved = (now - strand.last[i]) * keep;
-                const float most = strand.length * 0.3f;
-                if (glm::length(moved) > most)
-                {
-                    moved *= most / glm::length(moved);
-                }
-                const glm::vec3 rest = strand.points[0] - glm::vec3(0.0f, strand.length * static_cast<float>(i), 0.0f);
-                // Alive: never quite still
-                const float u = static_cast<float>(i) / static_cast<float>(strand.points.size());
-                const glm::vec3 sway = dead ? glm::vec3(0.0f)
-                                            : bodyTurn * glm::vec3(std::sin(swayed * 0.9f + strand.phase + u * 3.0f), 0.3f * std::sin(swayed * 1.3f + strand.phase * 2.0f + u * 5.0f),
-                                                                   std::cos(swayed * 0.7f + strand.phase + u * 2.0f)) *
-                                                  (strand.length * 0.6f * u * dt);
-                const float alive = dead ? 1.0f - glm::smoothstep(1.0f, 5.0f, m_deadSince >= 0.0f ? time - m_deadSince : 0.0f) : 1.0f;
-                strand.points[i] += moved + glm::vec3(0.0f, -9.8f, 0.0f) * dt * dt + (rest - now) * (strand.stiffness * 0.01f * alive) + sway;
-                if (dead && world.ground)
-                {
-                    strand.points[i].y = std::max(strand.points[i].y, world.ground(strand.points[i].x, strand.points[i].z) + strand.thick * 0.6f);
-                }
-                strand.last[i] = now;
-            }
-            glm::vec3& tip = strand.points.back();
-            if (m_mode == Mode::Hold && s == holder)
-            {
-                // Round their middle
-                tip += (m_holdPoint + glm::vec3(0.0f, 0.8f, 0.0f) - tip) * std::min(dt * 4.0f, 1.0f);
-            }
-            else if (m_mode == Mode::Strike && s == holder)
-            {
-                // Reaching down for them, then whipping round them
-                tip += (m_strikeAt + glm::vec3(0.0f, 1.0f, 0.0f) - tip) * std::min(dt * (m_strike < 0.6f ? 2.0f : 8.0f), 1.0f);
-            }
-            else if (m_mode == Mode::Hunt)
-            {
-                tip += (m_lookAt - tip) * std::min(dt * 0.25f, 1.0f);
-            }
-            // Its first link out of the skin, the way the skin faces
-            if (strand.points.size() > 1)
-            {
-                const glm::vec3 out = strand.points[0] + outward * strand.length;
-                strand.points[1] = glm::mix(strand.points[1], out, 0.7f);
-            }
-            for (int pass = 0; pass < 4; ++pass)
-            {
-                for (size_t i = 1; i < strand.points.size(); ++i)
-                {
-                    const glm::vec3 apart = strand.points[i] - strand.points[i - 1];
-                    const float length = glm::length(apart);
-                    if (length > 1e-4f)
-                    {
-                        strand.points[i] = strand.points[i - 1] + apart * (strand.length / length);
-                    }
-                }
-            }
-            // The one that does the work, seen doing it
-            if (s == holder && (m_mode == Mode::Hunt || m_mode == Mode::Strike || (m_mode == Mode::Hold && m_holding >= 0)))
-            {
-                const glm::vec3 root = strand.points[0];
-                const size_t links = strand.points.size();
-                glm::vec3 end{0.0f};
-                float weight = 0.0f;
-                float arch = 0.25f;
-                if (m_mode == Mode::Hunt)
-                {
-                    // Out towards them, most of the way, and moving about there, slowly
-                    const glm::vec3 toward = m_lookAt - root;
-                    end = root + toward * 0.6f + glm::vec3(std::sin(swayed * 0.7f + strand.phase), 0.5f * std::sin(swayed * 1.1f), std::cos(swayed * 0.6f)) * (m_bodyHeight * 0.06f);
-                    weight = 0.65f;
-                    arch = 0.15f;
-                }
-                else if (m_mode == Mode::Strike)
-                {
-                    // Drawn back and up as it winds up, then down onto them
-                    const float windup = 1.9f / 2.8f;
-                    const glm::vec3 at = m_strikeAt + glm::vec3(0.0f, 1.0f, 0.0f);
-                    end = m_strike < windup ? glm::mix(root + (at - root) * 0.4f + glm::vec3(0.0f, m_bodyHeight * 0.15f, 0.0f), at, std::pow(m_strike / windup, 3.0f)) : at;
-                    weight = glm::smoothstep(0.0f, 0.25f, m_strike);
-                    arch = m_strike < windup ? 0.35f : 0.1f;
-                }
-                else
-                {
-                    end = m_holdPoint + glm::vec3(0.0f, 0.8f, 0.0f);
-                    weight = 1.0f;
-                    arch = 0.2f;
-                }
-                const glm::vec3 span = end - root;
-                glm::vec3 bend = root + span * 0.5f + glm::vec3(0.0f, glm::length(span) * arch, 0.0f) +
-                                 glm::normalize(glm::cross(span, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-4f)) * (glm::length(span) * 0.12f);
-                // Reaching in through a doorway, and drawing what it took out through it
-                if (m_reachingIn && (m_mode == Mode::Strike || (m_mode == Mode::Hold && time < m_pullOutUntil + 0.6f)))
-                {
-                    bend = 2.0f * (m_reachDoor + glm::vec3(0.0f, 1.3f, 0.0f)) - 0.5f * (root + end);
-                }
-                // Eased to (above)
-                if (m_shapeFor != static_cast<int>(s))
-                {
-                    m_shapeFor = static_cast<int>(s);
-                    m_shapeIn = 0.0f;
-                    m_shapeEnd = strand.points.back();
-                    m_shapeBend = strand.points[strand.points.size() / 2];
-                }
-                m_shapeIn = std::min(m_shapeIn + dt / 0.5f, 1.0f);
-                weight *= glm::smoothstep(0.0f, 1.0f, m_shapeIn);
-                // A strike's whip gathering over its first moments
-                const float follow = std::min(dt * (m_mode == Mode::Strike ? 2.0f + 8.0f * glm::smoothstep(0.0f, 0.12f, m_strike) : 4.0f), 1.0f);
-                m_shapeEnd += (end - m_shapeEnd) * follow;
-                m_shapeBend += (bend - m_shapeBend) * follow;
-                end = m_shapeEnd;
-                bend = m_shapeBend;
-                // Holding: its last few links a coil round them
-                const size_t coil = m_mode == Mode::Hold ? std::min<size_t>(5, links - 2) : 0;
-                for (size_t i = 1; i < links; ++i)
-                {
-                    glm::vec3 shaped;
-                    if (coil > 0 && i + coil >= links)
-                    {
-                        const float k = static_cast<float>(i + coil - links) / static_cast<float>(coil);
-                        const float a = k * kTau * 1.25f + time * 0.6f;
-                        shaped = m_holdPoint + glm::vec3(std::cos(a) * 0.5f, 0.55f + k * 0.6f, std::sin(a) * 0.5f);
-                    }
-                    else
-                    {
-                        const float t = static_cast<float>(i) / static_cast<float>(links - 1 - coil);
-                        shaped = (1.0f - t) * (1.0f - t) * root + 2.0f * (1.0f - t) * t * bend + t * t * end;
-                    }
-                    strand.points[i] = glm::mix(strand.points[i], shaped, std::min(weight * std::min(dt * 9.0f, 1.0f) * 1.6f + (weight >= 1.0f ? 0.3f : 0.0f), 1.0f));
-                    strand.last[i] = glm::mix(strand.last[i], strand.points[i], weight);
-                }
-            }
-            // Holding somebody
-            if (m_mode == Mode::Hold && m_holding >= 0)
-            {
-                const glm::vec3 eyes = m_holdPoint + glm::vec3(0.0f, 1.55f, 0.0f);
-                const size_t last = strand.points.size() - 1;
-                for (size_t i = 1; i < strand.points.size(); ++i)
-                {
-                    if (s == holder && i + 6 > last)
-                    {
-                        continue;
-                    }
-                    const float clear = s == holder ? 1.1f : 2.4f;
-                    const glm::vec3 off = strand.points[i] - eyes;
-                    const float d = glm::length(off);
-                    if (d < clear)
-                    {
-                        strand.points[i] = eyes + (d > 1e-3f ? off / d : glm::vec3(0.0f, -1.0f, 0.0f)) * clear;
-                        strand.last[i] = strand.points[i];
-                    }
-                }
-            }
-            // Lying on the ground where they reach it, never into it
-            if (world.ground)
-            {
-                for (size_t i = 1; i < strand.points.size(); ++i)
-                {
-                    glm::vec3& p = strand.points[i];
-                    const float down = static_cast<float>(i) / static_cast<float>(strand.points.size());
-                    const float floor = world.ground(p.x, p.z) + strand.thick * (1.0f - 0.75f * down) + 0.08f;
-                    // Coming down on it slower and slower
-                    const float falling = strand.last[i].y - p.y;
-                    if (falling > 0.0f && p.y < floor + 1.5f)
-                    {
-                        p.y += falling * 0.3f * (1.0f - std::max(p.y - floor, 0.0f) / 1.5f);
-                    }
-                    if (p.y < floor)
-                    {
-                        p.y = floor;
-                        strand.last[i].y = std::max(strand.last[i].y, floor); // And no bounce off it
-                    }
-                    // Nor into a building
-                    if (world.roof)
-                    {
-                        const float roof = world.roof(p.x, p.z) + strand.thick + 0.08f;
-                        if (roof > -1.0e8f && p.y < roof)
-                        {
-                            p.y = roof;
-                            strand.last[i].y = std::max(strand.last[i].y, roof);
-                        }
-                    }
-                }
-            }
-            // Not bunched up together
-            for (size_t other = 0; other < m_strands.size(); ++other)
-            {
-                if (other == s)
-                {
-                    continue;
-                }
-                const Strand& them = m_strands[other];
-                const float apartAtLeast = (strand.thick + them.thick) * 2.5f;
-                for (size_t i = 2; i < strand.points.size() && i < them.points.size(); ++i)
-                {
-                    const glm::vec3 d = strand.points[i] - them.points[i];
-                    const float length = glm::length(d);
-                    if (length < apartAtLeast && length > 1e-4f)
-                    {
-                        // Moved, not thrown
-                        const glm::vec3 push = d / length * ((apartAtLeast - length) * 0.5f);
-                        strand.points[i] += push;
-                        strand.last[i] += push;
-                    }
-                }
-            }
-            for (size_t i = 1; i + 1 < strand.points.size(); ++i)
-            {
-                const glm::vec3 smoothed = glm::mix(strand.points[i], (strand.points[i - 1] + strand.points[i + 1]) * 0.5f, 0.2f);
-                strand.last[i] += smoothed - strand.points[i];
-                strand.points[i] = smoothed;
-            }
-            // No link moved further in a frame than a strand can move
-            if (strand.drawn.size() == strand.points.size() && dt > 0.0f)
-            {
-                const glm::vec3 rootMoved = strand.points[0] - strand.drawn[0];
-                const float most = (m_mode == Mode::Strike ? 26.0f : 18.0f) * dt;
-                // Eased there, over and above its root's going
-                const float ease = 1.0f - std::exp(-dt * (m_mode == Mode::Strike ? 16.0f : 12.0f));
-                for (size_t i = 1; i < strand.points.size(); ++i)
-                {
-                    glm::vec3 own = (strand.points[i] - strand.drawn[i] - rootMoved) * ease;
-                    const float length = glm::length(own);
-                    if (length > most)
-                    {
-                        own *= most / length;
-                    }
-                    const glm::vec3 kept = strand.drawn[i] + rootMoved + own;
-                    strand.last[i] += kept - strand.points[i];
-                    strand.points[i] = kept;
-                }
-            }
-            strand.drawn = strand.points;
-            // A curve through its links, each frame turned on from the last (carried along it)
-            const int last = static_cast<int>(strand.points.size()) - 1;
-            const auto link = [&](int k) { return strand.points[static_cast<size_t>(std::clamp(k, 0, last))]; };
-            std::array<glm::mat4, 64 * kStrandFine + 1> frames;
-            glm::vec3 side{0.0f};
-            const int many = std::min(last, 64) * kStrandFine;
-            for (int k = 0; k <= many; ++k)
-            {
-                const int from = std::min(k / kStrandFine, last - 1);
-                const float u = static_cast<float>(k - from * kStrandFine) / kStrandFine;
-                const glm::vec3 p0 = link(from - 1), p1 = link(from), p2 = link(from + 1), p3 = link(from + 2);
-                const glm::vec3 at = 0.5f * (2.0f * p1 + (p2 - p0) * u + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * u * u + (3.0f * p1 - p0 - 3.0f * p2 + p3) * u * u * u);
-                const glm::vec3 way = 0.5f * ((p2 - p0) + 2.0f * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * u + 3.0f * (3.0f * p1 - p0 - 3.0f * p2 + p3) * u * u);
-                const glm::vec3 along = glm::normalize(way + glm::vec3(0.0f, -1e-4f, 0.0f));
-                if (k == 0)
-                {
-                    side = glm::cross(along, bodyTurn * glm::vec3(0.0f, 0.0f, 1.0f));
-                    if (glm::length(side) < 1e-3f)
-                    {
-                        side = glm::cross(along, bodyTurn * glm::vec3(1.0f, 0.0f, 0.0f));
-                    }
-                }
-                side -= along * glm::dot(side, along);
-                side = glm::length(side) > 1e-4f ? glm::normalize(side) : glm::normalize(glm::cross(along, glm::vec3(0.0f, 0.0f, 1.0f)) + glm::vec3(1e-3f, 0.0f, 0.0f));
-                frames[static_cast<size_t>(k)] = glm::mat4(glm::vec4(along, 0.0f), glm::vec4(side, 0.0f), glm::vec4(glm::cross(along, side), 0.0f), glm::vec4(at - origin, 1.0f));
-            }
-            for (uint32_t k = m_strandFirst[s]; k < m_strandFirst[s + 1]; ++k)
-            {
-                const StrandVertex& rest = m_strandRest[k];
-                const glm::mat4& frame = frames[rest.frame];
-                MeshVertex& v = m_strandShape.vertices[k];
-                v.position = glm::vec3(frame * glm::vec4(rest.at, 1.0f));
-                v.normal = glm::mat3(frame) * rest.normal;
-            }
-        }
-        AABB bounds;
-        for (const MeshVertex& v : m_strandShape.vertices)
-        {
-            bounds.min = glm::min(bounds.min, v.position);
-            bounds.max = glm::max(bounds.max, v.position);
-        }
-        m_meshes.UpdateDynamic(m_strandMesh, m_strandShape.vertices, bounds);
-        if (Transform* transform = m_scene.GetTransform(m_strandEntity))
-        {
-            transform->position = origin;
-        }
-    }
+    MoveStrands(world, time, dt, body, bodyTurn, origin);
 
     // What rounds find
     for (const BoneBox& box : m_boxes)
@@ -3088,7 +2754,7 @@ void Giant::Steer(const GiantWorld& world, const glm::vec3& goal, float speed, f
 
 void Giant::Enter(Mode mode, float time, const char* goal)
 {
-    if (mode != Mode::Strike && mode != Mode::Hold)
+    if (mode != Mode::Feel && mode != Mode::Hold)
     {
         m_reachingIn = false;
     }
@@ -3096,7 +2762,7 @@ void Giant::Enter(Mode mode, float time, const char* goal)
     {
         PRED_LOG_DEBUG(AI, "Giant: {} -> {} ({})", ModeName(m_mode), ModeName(mode), goal);
         // Waiting about a place
-        if (mode == Mode::Linger && m_mode != Mode::Strike)
+        if (mode == Mode::Linger && m_mode != Mode::Strike && m_mode != Mode::Feel)
         {
             m_waitSince = time;
             m_lingerSpot = m_targetAt; // Where it waits worked out afresh
@@ -3198,7 +2864,7 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
     if (m_kind == GiantKind::Walker && m_mode != Mode::Dead && m_mode != Mode::Hold && m_mode != Mode::Strike)
     {
         const glm::vec3 near = target != nullptr ? target->feet : m_targetAt;
-        const bool known = target != nullptr || m_mode == Mode::Linger;
+        const bool known = target != nullptr || m_mode == Mode::Linger || m_mode == Mode::Feel;
         if (known && Flat(m_position, near) < m_bodyHeight * 1.6f && m_mode != Mode::Roam)
         {
             m_peekWanted = 1.0f;
@@ -3237,7 +2903,7 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
     const bool seenNow = target != nullptr && time - m_lastSeen < 0.5f;
     const bool givenUp = m_kind == GiantKind::Swimmer && target != nullptr && time < m_giveUpUntil && Flat(target->feet, m_giveUpAt) < 14.0f;
     // Not out of a strike at them
-    if (m_mode != Mode::Hold && m_mode != Mode::Strike && target != nullptr && target->roofed)
+    if (m_mode != Mode::Hold && m_mode != Mode::Strike && m_mode != Mode::Feel && target != nullptr && target->roofed)
     {
         Enter(Mode::Linger, time, "waiting about where they went in");
     }
@@ -3540,9 +3206,9 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
     }
     case Mode::Strike:
     {
-        const float windup = m_kind == GiantKind::Walker ? 1.9f : 1.2f;
+        const float windup = m_kind == GiantKind::Walker ? kStrikeWindup : 1.2f;
         // The leviathan's rush the longer
-        const float duration = windup + (m_kind == GiantKind::Walker ? 0.9f : 2.2f);
+        const float duration = m_kind == GiantKind::Walker ? kStrikeAll : windup + 2.2f;
         m_strike = std::clamp((time - m_modeSince) / duration, 0.0f, 1.0f);
         // Still gaining on them, a leviathan does not give its rush up
         if (m_kind == GiantKind::Swimmer && m_strike >= 1.0f && target != nullptr && !m_struck && m_rushNearest < 60.0f && time - m_passedAt < 0.4f && time - m_modeSince < duration + 3.0f)
@@ -3592,12 +3258,16 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
         {
             m_velocity *= std::max(1.0f - dt * 3.0f, 0.0f);
             m_position += m_velocity * dt;
-        }
-        // In through the glass just before it closes on them
-        if (m_atWindow && m_reachingIn && m_strike >= windup / duration * 0.88f && m_strike < 1.0f && !m_struck)
-        {
-            m_atWindow = false;
-            m_windowSmashed = true;
+            // Following them until it is on its way down, and then wherever they were going: turn aside and it misses
+            const float left = windup - (time - m_modeSince);
+            if (target != nullptr && !target->roofed && left > 0.5f)
+            {
+                const glm::vec3 wanted = target->feet + target->velocity * 0.5f;
+                if (Flat(wanted, m_position) < reachOver * 1.25f)
+                {
+                    m_strikeAt += (wanted - m_strikeAt) * std::min(dt * 6.0f, 1.0f);
+                }
+            }
         }
         // A leviathan's jaws can close from halfway into its wind-up
         const float landsAt = (m_kind == GiantKind::Walker ? windup : windup * 0.5f) / duration;
@@ -3606,22 +3276,19 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
             m_struck = true;
             const glm::vec3 reachedTo = m_kind == GiantKind::Walker ? m_strikeAt : m_holdWanted;
             // A leviathan's reach as wide as its jaws
-            const float radius = m_kind == GiantKind::Walker ? 3.2f : std::max(5.0f, (m_radius.empty() ? 2.0f : m_radius.front()) * 1.2f + 2.0f);
+            const float radius = m_kind == GiantKind::Walker ? (m_strands.empty() ? 3.2f : 1.7f) : std::max(5.0f, (m_radius.empty() ? 2.0f : m_radius.front()) * 1.2f + 2.0f);
             const GiantSensed* caught = nullptr;
             float nearest = radius;
             for (const GiantSensed& who : people)
             {
-                // Under a roof only as it reaches in through a doorway
-                const bool inReach = m_reachingIn && Flat(who.feet, m_reachDoor) < 8.0f;
-                if (!who.alive || (who.roofed && !inReach))
+                if (!who.alive || who.roofed)
                 {
                     continue;
                 }
                 const float off = m_kind == GiantKind::Walker ? Flat(who.feet, reachedTo) : glm::distance(who.feet + glm::vec3(0.0f, 0.9f, 0.0f), reachedTo);
                 // Nothing solid between
                 const glm::vec3 chest = who.feet + glm::vec3(0.0f, 1.0f, 0.0f);
-                const glm::vec3 from = who.roofed ? m_reachDoor + glm::vec3(0.0f, 1.2f, 0.0f)
-                                       : m_kind == GiantKind::Walker ? chest + glm::vec3(0.0f, 6.0f, 0.0f) : m_head;
+                const glm::vec3 from = m_kind == GiantKind::Walker ? chest + glm::vec3(0.0f, 6.0f, 0.0f) : m_head;
                 if (off < nearest && (!world.clear || world.clear(from, chest)))
                 {
                     nearest = off;
@@ -3634,28 +3301,16 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
             }
             if (caught != nullptr)
             {
-                Blow blow;
-                blow.player = caught->id;
-                blow.at = reachedTo;
                 // Taken up -- the strider's into its hand or its jaws, to be looked at
-                const bool takes = m_kind == GiantKind::Walker && !m_strands.empty();
-                if (takes)
+                if (m_kind == GiantKind::Walker && !m_strands.empty())
                 {
-                    blow.grab = true;
-                    blow.damage = m_kind == GiantKind::Swimmer ? 20.0f : 0.0f;
-                    m_holding = caught->id;
-                    m_holdSince = time;
-                    m_hurtHolding = 0.0f;
-                    m_holdPoint = caught->feet + glm::vec3(0.0f, 1.0f, 0.0f);
-                    m_pullOutUntil = caught->roofed ? time + 1.6f : -1.0f;
-                    m_reachInside = caught->feet;
-                    m_nextBiteAt = time + 1.2f;
-                    m_eats = false;
-                    m_lowering = false;
-                    Enter(Mode::Hold, time, m_kind == GiantKind::Walker ? "has it; lifting it up to look at" : "has it in its jaws; taking it down");
+                    TakeHold(*caught, time);
                 }
                 else
                 {
+                    Blow blow;
+                    blow.player = caught->id;
+                    blow.at = reachedTo;
                     blow.damage = std::clamp(55.0f + 70.0f * m_annoyed + 25.0f * (1.0f - nearest / radius), 30.0f, 140.0f);
                     // A strider's foot stamped down on them
                     if (m_kind == GiantKind::Walker && m_footfalls.size() < 16)
@@ -3664,14 +3319,23 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
                     }
                     const glm::vec3 away = caught->feet - reachedTo;
                     blow.push = (glm::length(away) > 0.1f ? glm::normalize(away) : Yawed(m_yaw) * glm::vec3(0.0f, 0.0f, -1.0f)) * 9.0f + glm::vec3(0.0f, 3.0f, 0.0f);
+                    m_blows.push_back(blow);
                 }
-                m_blows.push_back(blow);
+            }
+        }
+        // Missed them, and then found them, feeling about
+        else if (m_struck && m_kind == GiantKind::Walker && !m_strands.empty() && m_strike < 1.0f)
+        {
+            const GiantSensed* found = Touched(world, people, StrandTip(), 0.95f);
+            if (found != nullptr && !found->roofed)
+            {
+                TakeHold(*found, time);
             }
         }
         if (m_strike >= 1.0f && m_mode == Mode::Strike)
         {
             // A leviathan's rush that never came near them
-            if (m_kind == GiantKind::Swimmer && target != nullptr && !target->roofed && !m_reachingIn)
+            if (m_kind == GiantKind::Swimmer && target != nullptr && !target->roofed)
             {
                 const float nearEnough = std::max(9.0f, (m_radius.empty() ? 2.0f : m_radius.front()) * 2.0f);
                 m_rushFails = m_rushNearest > nearEnough ? m_rushFails + 1 : 0;
@@ -3861,12 +3525,33 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
             // Waiting on them where they went in, it does not only wait
             if (!m_strands.empty() && time >= m_nextStrikeAt && time - m_modeSince > 4.0f && target != nullptr && target->roofed)
             {
-                const glm::vec3 toward = glm::normalize(glm::vec3(m_position.x - m_targetAt.x, 0.0f, m_position.z - m_targetAt.z) + glm::vec3(1e-4f, 0.0f, 0.0f));
                 const glm::vec3 door = m_targetAt + glm::vec3(0.0f, 1.2f, 0.0f);
-                const glm::vec3 chest = target->feet + glm::vec3(0.0f, 1.0f, 0.0f);
-                m_reachingIn = !m_strands.empty() && Flat(target->feet, m_targetAt) < 7.0f && std::abs(target->feet.y - m_targetAt.y) < 2.5f &&
-                               (!world.clear || world.clear(door, chest));
+                m_reachingIn = false;
                 m_reachDoor = m_targetAt;
+                // By whichever doorway stands open there, the one nearest the way they went
+                if (Flat(target->feet, m_targetAt) < 16.0f && std::abs(target->feet.y - m_targetAt.y) < 2.5f && world.roofed)
+                {
+                    const glm::vec3 went = glm::normalize(glm::vec3(target->feet.x - m_targetAt.x, 0.0f, target->feet.z - m_targetAt.z) + glm::vec3(1e-4f, 0.0f, 0.0f));
+                    float best = -2.0f;
+                    for (int k = 0; k < 16; ++k)
+                    {
+                        const glm::vec3 way = Yawed(glm::two_pi<float>() * static_cast<float>(k) / 16.0f) * went;
+                        for (float off = 0.0f; off < 6.0f && glm::dot(way, went) > best; off += 0.5f)
+                        {
+                            const glm::vec3 in = door + way * (off + 1.5f);
+                            if (world.roofed(door + way * off) && world.roofed(in))
+                            {
+                                if (!world.clear || world.clear(door, in))
+                                {
+                                    best = glm::dot(way, went);
+                                    m_reachingIn = true;
+                                    m_reachDoor = m_targetAt + way * off;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
                 if (byWindow)
                 {
                     m_reachingIn = true;
@@ -3875,11 +3560,18 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
                     m_windowOut = paneOut;
                     m_reachDoor = pane - glm::vec3(0.0f, 1.25f, 0.0f);
                 }
-                m_strikeAt = m_reachingIn ? target->feet : m_targetAt + toward * 3.5f;
-                m_strike = 0.0f;
-                m_struck = false;
-                Enter(Mode::Strike, time, byWindow ? "reaching in through a window" : m_reachingIn ? "reaching in after it with a strand" : "feeling at where it went in with a strand");
-                m_nextStrikeAt = time + 9.0f;
+                m_nextStrikeAt = time + 6.0f;
+                if (m_reachingIn)
+                {
+                    m_strikeAt = m_reachDoor + glm::vec3(0.0f, 1.25f, 0.0f);
+                    m_strike = 0.0f;
+                    m_holder = -1;
+                    m_feelTrail.clear();
+                    m_feelRolls = m_seed * 40503u + static_cast<uint32_t>(time * 13.0f);
+                    m_feelNext = 0.0f;
+                    m_feelSpeed = 0.0f;
+                    Enter(Mode::Feel, time, byWindow ? "reaching in through a window, feeling about for it" : "reaching in after it, feeling about for it");
+                }
             }
         }
         const bool back = target != nullptr && !target->roofed && (m_kind == GiantKind::Walker || target->inWater) && seenNow && !givenUp;
@@ -3902,6 +3594,24 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
             }
             Enter(Mode::Roam, time, "lost interest");
             m_haveRoam = false;
+        }
+        break;
+    }
+    case Mode::Feel:
+    {
+        m_velocity *= std::max(1.0f - dt * 2.0f, 0.0f);
+        m_position += m_velocity * dt;
+        m_lookAt = m_reachDoor + glm::vec3(0.0f, 1.0f, 0.0f);
+        const bool still = FeelAbout(world, target, time, dt);
+        const GiantSensed* found = time - m_modeSince > 1.6f ? Touched(world, people, m_strikeAt, 0.85f) : nullptr;
+        if (found != nullptr)
+        {
+            TakeHold(*found, time);
+        }
+        else if (!still)
+        {
+            m_nextStrikeAt = time + 7.0f;
+            Enter(Mode::Linger, time, "found nothing in there; waiting about where they went in");
         }
         break;
     }
@@ -3976,6 +3686,25 @@ glm::vec3 Giant::OutOfBody(const glm::vec3& point, float pad) const
         }
     }
     return out;
+}
+
+void Giant::TakeHold(const GiantSensed& who, float time)
+{
+    Blow blow;
+    blow.player = who.id;
+    blow.at = who.feet + glm::vec3(0.0f, 1.0f, 0.0f);
+    blow.grab = true;
+    m_blows.push_back(blow);
+    m_holding = who.id;
+    m_holdSince = time;
+    m_hurtHolding = 0.0f;
+    m_holdPoint = who.feet + glm::vec3(0.0f, 1.0f, 0.0f);
+    m_pullOutUntil = who.roofed ? time + 1.6f : -1.0f;
+    m_reachInside = who.feet;
+    m_nextBiteAt = time + 1.2f;
+    m_eats = false;
+    m_lowering = false;
+    Enter(Mode::Hold, time, "has it; lifting it up to look at");
 }
 
 void Giant::Drop(float time, const char* why)
@@ -4181,7 +3910,7 @@ void Giant::Animate(const GiantWorld& world, float time, float dt)
     // A strider's blow coming down
     if (m_kind == GiantKind::Walker)
     {
-        if (m_mode == Mode::Strike && !m_reachingIn && m_strike >= 1.9f / 2.8f && !m_slammed)
+        if (m_mode == Mode::Strike && m_strike >= kStrikeWindup / kStrikeAll && !m_slammed)
         {
             m_slammed = true;
             if (m_slamsDown.size() < 4)

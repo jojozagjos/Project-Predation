@@ -68,7 +68,7 @@ GiantWorld PredationGame::GiantWorldHere()
         {
             const FacilityMap::Glass* glass = m_facility.Window(window);
             const float off = glm::distance(glass->centre, chest);
-            if (glass->indoor || glass->tough || off >= nearest)
+            if (glass->indoor || glass->sea || off >= nearest)
             {
                 continue;
             }

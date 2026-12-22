@@ -6,7 +6,9 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <array>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 namespace pred
@@ -16,11 +18,14 @@ class MeshLibrary;
 class LampShadows
 {
 public:
-    // Six square tiles per lamp, this many texels a side, in an atlas this many tiles across
-    static constexpr uint16_t kTileSize = 256;
-    static constexpr uint16_t kTilesAcross = 16;
-    static constexpr uint16_t kAtlasSize = kTileSize * kTilesAcross;
-    static constexpr int kSlots = (kTilesAcross * kTilesAcross) / 6;
+    // Six square tiles per lamp. The nearest lamps have fine ones in the left half of the atlas (fs_mesh knows the layout),
+    // and every lamp a coarse one in the right, so that none loses its shadow for being far off
+    static constexpr uint16_t kHalf = 4096;
+    static constexpr uint16_t kFineTile = 256;
+    static constexpr uint16_t kCoarseTile = 128;
+    static constexpr int kFineSlots = (kHalf / kFineTile) * (kHalf / kFineTile) / 6;
+    static constexpr int kCoarseSlots = (kHalf / kCoarseTile) * (kHalf / kCoarseTile) / 6;
+    static constexpr int kSlots = kFineSlots + kCoarseSlots;
     // How many lamps are drawn in a frame at most, and so how many views that takes
     static constexpr int kLampsPerFrame = 8;
     static constexpr int kViewsNeeded = kLampsPerFrame * 6;
@@ -34,13 +39,13 @@ public:
     void Update(const std::vector<PunctualLight>& lights, const glm::vec3& focus, bgfx::ViewId firstView,
                 const Scene& scene, const MeshLibrary& meshes);
 
-    // The slot a lamp's shadow is in, or -1 while it has none ready
+    // The slot a lamp's shadow is in, the fine one where it has it, or -1 while it has none ready
     int SlotFor(uint32_t key) const;
     // Draw again every lamp that could see anything within `radius` of `at`
     void Invalidate(const glm::vec3& at, float radius);
     void InvalidateAll();
 
-    // x = one tile's width in texture coordinates, y = tiles across
+    // x = how many slots are fine ones, y = whether textures start at the bottom
     glm::vec4 Params() const;
 
 private:
@@ -57,10 +62,13 @@ private:
         bool dirty = false;
         uint32_t faces = 0x3F; // which of its six want it, a bit each
     };
+    // A slot for this lamp among the fine or the coarse ones, or -1 with none to spare
+    int Take(const PunctualLight& light, bool fine);
     // Draws the faces it wants drawn, into as many views from `firstView`
     int Draw(int slot, bgfx::ViewId firstView, const Scene& scene, const MeshLibrary& meshes);
 
     std::vector<Slot> m_slots;
+    std::unordered_map<uint32_t, std::array<int, 2>> m_slotsOf; // by key: its fine slot and its coarse one, -1 for none
     bgfx::FrameBufferHandle m_frameBuffer = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle m_texture = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_program = BGFX_INVALID_HANDLE;

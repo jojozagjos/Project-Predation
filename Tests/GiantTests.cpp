@@ -372,6 +372,130 @@ TEST_CASE("A strider's strands move smoothly, reaching, striking and hanging: no
     }
 }
 
+TEST_CASE("A strider's strand follows somebody until it comes down, and misses somebody who turns aside at the last", "[giant][strands]")
+{
+    int took = 0;
+    int missed = 0;
+    int tried = 0;
+    for (const bool dodging : {false, true})
+    {
+        for (const uint32_t seed : {7u, 8u, 14u})
+        {
+            GiantLab lab(false);
+            Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
+            if (!giant.HasStrands())
+            {
+                continue;
+            }
+            GiantSensed person;
+            person.id = 0;
+            person.feet = {0.0f, 0.0f, -18.0f};
+            person.light = 1.0f;
+            giant.TakeDamage(1.0f, person.id, 0.0f);
+            const float dt = 1.0f / 30.0f;
+            float struckAt = -1.0f;
+            bool grabbed = false;
+            float time = 0.0f;
+            for (; time < 40.0f && !(struckAt >= 0.0f && time > struckAt + 2.3f); time += dt)
+            {
+                if (giant.CurrentMode() == Giant::Mode::Strike && struckAt < 0.0f)
+                {
+                    struckAt = time;
+                }
+                // Running one way, then hard the other as it comes down
+                const bool turned = struckAt >= 0.0f && time > struckAt + 1.45f;
+                person.velocity = struckAt < 0.0f ? glm::vec3(0.0f) : glm::vec3(turned && dodging ? -5.5f : 3.0f, 0.0f, 0.0f);
+                person.feet += person.velocity * dt;
+                giant.Think(lab.world, {person}, time, dt);
+                giant.Animate(lab.world, time, dt);
+                for (const Giant::Blow& blow : giant.TakeBlows())
+                {
+                    grabbed = grabbed || blow.grab;
+                }
+            }
+            INFO("seed " << seed << (dodging ? " dodging" : " running on") << ": " << giant.Goal());
+            CHECK(struckAt >= 0.0f);
+            tried += dodging ? 0 : 1;
+            took += !dodging && grabbed ? 1 : 0;
+            missed += dodging && !grabbed ? 1 : 0;
+        }
+    }
+    INFO("of " << tried << ": took " << took << " who ran on, missed " << missed << " who turned");
+    CHECK(tried > 0);
+    CHECK(took == tried);
+    CHECK(missed == tried);
+}
+
+TEST_CASE("A strider's strand goes in at an open door, feels round the room, and finds somebody running about in it", "[giant][strands]")
+{
+    int felt = 0;
+    int found = 0;
+    for (const uint32_t seed : {7u, 8u, 14u})
+    {
+        GiantLab lab(false);
+        const auto within = [](const glm::vec3& at) { return at.x > -6.0f && at.x < 6.0f && at.z > -30.0f && at.z < -20.0f; };
+        lab.world.roofed = within;
+        lab.world.builtUp = [](float x, float z) { return x > -8.0f && x < 8.0f && z > -32.0f && z < -18.0f ? 4.0f : 0.0f; };
+        lab.world.roof = [](float x, float z) { return x > -6.0f && x < 6.0f && z > -30.0f && z < -20.0f ? 4.0f : -1.0e9f; };
+        // A door a metre and a half wide in its south wall
+        lab.world.clear = [](const glm::vec3& from, const glm::vec3& to)
+        {
+            if ((from.z > -20.0f) == (to.z > -20.0f))
+            {
+                return true;
+            }
+            const float t = (-20.0f - from.z) / (to.z - from.z);
+            const glm::vec3 at = glm::mix(from, to, t);
+            return std::abs(at.x) < 0.8f && at.y < 2.4f;
+        };
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 4.0f}, 0.0f);
+        if (!giant.HasStrands())
+        {
+            continue;
+        }
+        GiantSensed person;
+        person.id = 0;
+        person.feet = {0.0f, 0.0f, -15.0f};
+        giant.TakeDamage(1.0f, person.id, 0.0f);
+        const float dt = 1.0f / 30.0f;
+        bool reached = false;
+        float furthest = 0.0f;
+        for (float time = 0.0f; time < 90.0f; time += dt)
+        {
+            if (time > 1.0f)
+            {
+                // Up and down the back of the room
+                person.roofed = true;
+                person.feet = {4.0f * std::sin(time * 1.1f), 0.0f, -24.0f};
+                person.velocity = {4.4f * std::cos(time * 1.1f), 0.0f, 0.0f};
+            }
+            giant.Think(lab.world, {person}, time, dt);
+            giant.Animate(lab.world, time, dt);
+            if (giant.CurrentMode() == Giant::Mode::Feel)
+            {
+                reached = true;
+                for (const glm::vec3& point : giant.StrandPoints())
+                {
+                    if (within(point) && point.y < 3.0f)
+                    {
+                        furthest = std::max(furthest, -20.0f - point.z);
+                    }
+                }
+            }
+            for (const Giant::Blow& blow : giant.TakeBlows())
+            {
+                found += blow.grab ? 1 : 0;
+            }
+        }
+        INFO("seed " << seed << ": " << giant.Goal() << ", " << furthest << " m in");
+        CHECK(reached);
+        CHECK(furthest > 1.0f);
+        ++felt;
+    }
+    CHECK(felt > 0);
+    CHECK(found > 0);
+}
+
 TEST_CASE("Some striders carry a light, and somebody still in the dark is found far sooner in it", "[giant][searchlight]")
 {
     int with = 0;

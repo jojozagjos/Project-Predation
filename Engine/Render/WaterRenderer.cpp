@@ -39,12 +39,14 @@ bool WaterRenderer::Init(ShaderLibrary& shaders)
     m_uPosts = bgfx::createUniform("u_waterPosts", bgfx::UniformType::Vec4, kMostPosts);
     m_uLamps = bgfx::createUniform("u_waterLamps", bgfx::UniformType::Vec4, kMostLamps * 2);
     m_uPass = bgfx::createUniform("u_waterPass", bgfx::UniformType::Vec4);
+    m_sStorm = bgfx::createUniform("s_waterStorm", bgfx::UniformType::Sampler);
+    m_uStorm = bgfx::createUniform("u_waterStorm", bgfx::UniformType::Vec4);
     return bgfx::isValid(m_program);
 }
 
 void WaterRenderer::Shutdown()
 {
-    for (bgfx::UniformHandle* handle : {&m_uEye, &m_uSky, &m_uHorizon, &m_uSun, &m_uSunColor, &m_uAmbient, &m_uFog, &m_uFogParams, &m_uRim, &m_uHaze, &m_uFarHaze, &m_uTint, &m_uTorchAt, &m_uTorchAim, &m_uTorchLight, &m_uKind, &m_uLift, &m_uWaves, &m_uWaveParams, &m_uRipples, &m_uPosts, &m_uLamps, &m_uPass})
+    for (bgfx::UniformHandle* handle : {&m_uEye, &m_uSky, &m_uHorizon, &m_uSun, &m_uSunColor, &m_uAmbient, &m_uFog, &m_uFogParams, &m_uRim, &m_uHaze, &m_uFarHaze, &m_uTint, &m_uTorchAt, &m_uTorchAim, &m_uTorchLight, &m_uKind, &m_uLift, &m_uWaves, &m_uWaveParams, &m_uRipples, &m_uPosts, &m_uLamps, &m_uPass, &m_sStorm, &m_uStorm})
     {
         if (bgfx::isValid(*handle))
         {
@@ -185,6 +187,13 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
         bgfx::setUniform(m_uTorchAt, at);
         bgfx::setUniform(m_uTorchAim, aim);
         bgfx::setUniform(m_uTorchLight, light);
+    }
+    const bool stormy = bgfx::isValid(look.storm);
+    const float storm[4] = {look.pixel.x, look.pixel.y, stormy ? 1.0f : 0.0f, 0.0f};
+    bgfx::setUniform(m_uStorm, storm);
+    if (stormy)
+    {
+        bgfx::setTexture(0, m_sStorm, look.storm);
     }
     // The open water's waves, seen from over them
     const bool nearestOnly = waves > 0 && !look.below;

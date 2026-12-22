@@ -217,7 +217,7 @@ std::vector<glm::vec4> PredationGame::IceNear() const
     {
         if (near.size() < static_cast<size_t>(WaterRenderer::kMostRipples))
         {
-            near.push_back({place.ice.at.x, place.ice.at.y, place.ice.reach, place.shown});
+            near.push_back({place.ice.at.x, place.ice.at.y, place.ice.reach, place.drawn});
         }
     }
     return near;

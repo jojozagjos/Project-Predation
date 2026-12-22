@@ -1823,6 +1823,15 @@ void PredationGame::RegisterNetCommands()
                            std::to_string(m_mission.survey[static_cast<size_t>(m)].read);
                 }
             }
+            {
+                int broken = 0;
+                for (int w = 0; const FacilityMap::Glass* glass = m_facility.Window(w); ++w)
+                {
+                    broken += glass->broken ? 1 : 0;
+                }
+                all += "; windows broken " + std::to_string(broken) +
+                       " air rushing " + std::to_string(m_airRushes.size());
+            }
             // The giant, as drawn here
             if (m_giant)
             {

@@ -516,7 +516,7 @@ private:
     void ShareTwist(SuitPiece& piece, const SuitAsset& suit);
     std::array<float, 2> m_forearmTwist{};
     // The lag, breath and stride of what is carried, as turns right and up
-    glm::vec2 CarrySway(const PlayerView& view, float aim, float dt);
+    glm::vec2 CarrySway(const PlayerView& view, float aim, float dt, float steps = 1.0f);
     void BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& suit);
     void DestroySuit(Scene& scene);
     void PushSuit(Scene& scene);
@@ -741,6 +741,7 @@ private:
     std::vector<HeldPiece> m_heldItemPieces;
     // How the thing in the hand sits there, from its own definition
     ItemHold m_itemHold;
+    bool m_itemFresh = false; // just taken in hand
     ItemPose m_itemPose;
     bool m_hasHeldItem = false;
     Transform m_heldItemTransform;

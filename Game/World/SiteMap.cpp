@@ -1,5 +1,6 @@
 #include "Game/World/SiteMap.h"
 
+#include "Game/Creature/CreatureSkin.h"
 #include "Game/World/CaveWorks.h"
 #include "Game/World/SiteRoad.h"
 #include "Game/World/Spoor.h"
@@ -3385,23 +3386,23 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         {
             const CreatureAnatomy kind = CreatureAnatomy::FromSeed(m_fauna.SeedOf(0));
             const float clear = glm::smoothstep(0.15f, 0.9f, m_signStrength);
-            Material stone = rockMaterial;
-            stone.baseColor = rockMaterial.baseColor / std::max((m_look.rock.r + m_look.rock.g + m_look.rock.b) / 3.0f, 0.05f) * 0.9f;
-            stone.roughness = glm::mix(rockMaterial.roughness, 0.28f, clear);
-            // Alive under the rock
+            // In the skin of what lives there, alive
+            Material stone = SkinMaterial(kind, 1.1f);
+            stone.surfaceOnRest = false;
             stone.organic = {1.0f, 1.0e6f, -1.0e6f, 0.0f};
             for (const Signs::Formation& formation : Signs::Make(seed, m_signStrength, m_plan, m_terrain, m_fauna))
             {
                 MeshData data = Signs::Rock(formation, m_signStrength, m_terrain, m_plan);
                 for (MeshVertex& vertex : data.vertices)
                 {
-                    const glm::vec3 p = vertex.position * 0.55f;
-                    const float blotch = 0.5f + 0.5f * std::sin(p.x * 1.7f + std::sin(p.z * 1.3f + p.y * 2.1f) * 2.3f) * std::sin(p.z * 1.9f + std::sin(p.x * 1.1f) * 1.7f);
+                    const float marked = SkinMarkingAt(kind, vertex.position - formation.at, vertex.normal, 0.14f * kind.patternScale * std::max(formation.size * 0.35f, 1.0f));
                     const float out = std::clamp(glm::distance(glm::vec2(vertex.position.x, vertex.position.z), glm::vec2(formation.at.x, formation.at.z)) /
                                                      std::max(formation.size, 0.5f), 0.0f, 1.0f);
-                    glm::vec3 colour = glm::mix(kind.skin, kind.markings, glm::smoothstep(0.55f, 0.7f, blotch) * kind.patternContrast);
-                    colour = glm::mix(colour, kind.accent, glm::smoothstep(0.6f, 1.0f, out) * 0.45f);
-                    colour = glm::mix(colour * 0.55f + m_look.rock * 0.45f, colour, clear);
+                    glm::vec3 colour = glm::mix(glm::mix(kind.underside, kind.skin, glm::smoothstep(-0.4f, 0.5f, vertex.normal.y)), kind.markings, marked);
+                    // Darker out at the ends of it and down at its foot, as theirs is
+                    colour *= 1.0f - 0.4f * glm::smoothstep(0.55f, 1.0f, out);
+                    colour *= glm::mix(0.6f, 1.0f, glm::smoothstep(0.0f, 0.25f, vertex.position.y - m_terrain.GroundHeight(vertex.position.x, vertex.position.z)));
+                    colour = glm::mix(colour * 0.8f + m_look.rock * 0.2f, colour, clear);
                     const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
                     vertex.color = channel(colour.r) | (channel(colour.g) << 8) | (channel(colour.b) << 16) | (channel(glm::mix(1.0f, 0.6f, clear)) << 24);
                 }
@@ -3440,11 +3441,12 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         PRED_LOG_INFO(Gameplay, "Site vents: {}{}", m_vents.size(), m_vents.empty() ? std::string() : fmt::format(", the first at {:.0f} {:.0f} {:.0f}", m_vents[0].at.x, m_vents[0].at.y, m_vents[0].at.z));
         builder.SetShadows(false);
-        Material mound = rockMaterial;
+        // On ice it is ice, built up out of the same snow it stands in
+        Material mound = m_look.biome == "frozen" ? Surfaces::Apply(Material::Diffuse(m_look.ground, 0.7f), m_look.surface, 3.0f, 0.35f, true) : rockMaterial;
         mound.weathering = 0.0f; // no snow lies on it
         for (const Vents::Vent& vent : m_vents)
         {
-            builder.AddMesh("site_vent", Transform{}, Vents::Mound(vent, m_look.biome, seed), mound, false);
+            builder.AddMesh("site_vent", Transform{}, Vents::Mound(vent, m_look.biome, seed, m_terrain), mound, false);
         }
         mark("glass");
         builder.SetShadows(false);
@@ -5289,11 +5291,19 @@ void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settl
     MeshData left;
     std::vector<MeshData> pieces;
     ThinIce::Cut(m_iceSheet, open, left, pieces);
+    for (const ThinIce& each : open)
+    {
+        each.Fringe(left);
+    }
     MeshData holes;
     for (const MeshData& piece : pieces)
     {
         const auto first = static_cast<uint32_t>(holes.vertices.size());
         holes.vertices.insert(holes.vertices.end(), piece.vertices.begin(), piece.vertices.end());
+        for (size_t v = first; v < holes.vertices.size(); ++v)
+        {
+            holes.vertices[v].position.y -= ThinIce::kFreeboard;
+        }
         for (const uint32_t i : piece.indices)
         {
             holes.indices.push_back(first + i);
@@ -5315,7 +5325,7 @@ void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settl
         m_iceHoles = m_meshLibrary->Upload(holes, m_tag + "_ice_holes");
         m_meshHandles.push_back(m_iceHoles);
     }
-    Material broken = Material::Diffuse(glm::vec3(1.0f), 0.14f);
+    Material broken = Material::Diffuse(glm::vec3(1.0f), 0.3f);
     broken.weathering = 0.0f; // No snow lying on it
     int pieceCount = 0;
     const auto stand = [&](const MeshData& data, const Transform& at)
@@ -5347,6 +5357,8 @@ void SiteMap::UpdateIce(Scene& scene, float dt)
 {
     for (IcePlace& place : m_ice)
     {
+        // Fast, but seen to run
+        place.drawn = place.ice.Open() || place.shown < place.drawn ? place.shown : std::min(place.drawn + dt * 0.9f, place.shown);
         if (place.slabs.empty())
         {
             continue;

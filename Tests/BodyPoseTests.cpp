@@ -2304,7 +2304,7 @@ TEST_CASE("Each of our own guns: sighted, its sights are on the middle of the sc
                 const glm::vec3 sight = harness.body.WeaponOrigin() + harness.body.WeaponRotation() * visual.sightPoint;
                 const glm::vec3 to = sight - eye;
                 const float off = glm::degrees(std::acos(glm::clamp(glm::dot(glm::normalize(to), forward), -1.0f, 1.0f)));
-                const float barrel = glm::degrees(std::acos(glm::clamp(glm::dot(harness.body.WeaponRotation() * glm::inverse(visual.sightRotation) * glm::vec3(0.0f, 0.0f, 1.0f), forward), -1.0f, 1.0f)));
+                const float barrel = glm::degrees(std::acos(glm::clamp(glm::dot(harness.body.WeaponRotation() * glm::vec3(0.0f, 0.0f, 1.0f), forward), -1.0f, 1.0f)));
                 INFO(key << ", looking " << pitch << (stance == PlayerStance::Crouching ? " crouched" : "") << ": sights " << off << " degrees off the middle, " << glm::length(to)
                          << " m out; barrel " << barrel << " degrees off");
                 CHECK(off < 0.6f);

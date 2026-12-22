@@ -3182,6 +3182,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             glass.sheetAt = pane.centre;
             glass.indoor = indoor;
             glass.tough = (underSea || m_layout.outside.sealed) && !indoor;
+            glass.sea = underSea && !indoor;
             Transform transform;
             transform.position = pane.centre;
             glass.body = physics.CreateBox(pane.size * 0.5f, transform, BodyMotion::Static);
@@ -3774,7 +3775,7 @@ MeshData FacilityMap::SheetsMesh(bool indoor, bool edges) const
 
 bool FacilityMap::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push)
 {
-    if (window < 0 || window >= static_cast<int>(m_glass.size()) || m_glass[static_cast<size_t>(window)].broken || m_glass[static_cast<size_t>(window)].tough)
+    if (window < 0 || window >= static_cast<int>(m_glass.size()) || m_glass[static_cast<size_t>(window)].broken || m_glass[static_cast<size_t>(window)].sea)
     {
         return false;
     }

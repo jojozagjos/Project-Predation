@@ -41,6 +41,8 @@ public:
     static constexpr bgfx::ViewId kViewMain = 7;
     // The world's depth on its own, just before it
     static constexpr bgfx::ViewId kViewDepth = 118;
+    // Weather in the distance, before what is see-through (two)
+    static constexpr bgfx::ViewId kViewStorm = 116;
     static constexpr bgfx::ViewId kViewSky = 8;
     static constexpr bgfx::ViewId kViewSkyBodies = 9;
     static constexpr bgfx::ViewId kViewDebug = 10;

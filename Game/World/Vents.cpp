@@ -131,35 +131,51 @@ std::vector<Vent> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
     return vents;
 }
 
-MeshData Mound(const Vent& vent, const std::string& biome, uint32_t seed)
+MeshData Mound(const Vent& vent, const std::string& biome, uint32_t seed, const SiteTerrain& terrain)
 {
     // A low cone of rock round a mouth, its rim broken
     MeshData mesh;
     const bool toxic = biome == "toxic";
+    const bool frozen = biome == "frozen";
     // A geyser's: what its water leaves behind, spread low and wide, stained at the mouth
     const bool geyser = vent.every > 0.0f;
-    const glm::vec3 crust = toxic ? glm::vec3(0.95f, 0.8f, 0.18f) : geyser ? glm::vec3(0.9f, 0.68f, 0.42f) : glm::vec3(0.85f, 0.83f, 0.78f);
-    const glm::vec3 rock = geyser ? glm::vec3(0.8f, 0.77f, 0.71f) : glm::vec3(0.55f, 0.53f, 0.5f);
+    const glm::vec3 crust = toxic ? glm::vec3(0.95f, 0.8f, 0.18f) : frozen ? glm::vec3(0.62f, 0.76f, 0.82f) : geyser ? glm::vec3(0.9f, 0.68f, 0.42f) : glm::vec3(0.85f, 0.83f, 0.78f);
+    const glm::vec3 rock = frozen ? glm::vec3(1.0f) : geyser ? glm::vec3(0.8f, 0.77f, 0.71f) : glm::vec3(0.55f, 0.53f, 0.5f);
     const float wide = (geyser ? 2.6f : 1.6f) + 1.2f * vent.strength;
     const float high = (geyser ? 0.3f : 0.5f) + (geyser ? 0.35f : 0.6f) * vent.strength;
-    constexpr int kSides = 14;
-    constexpr int kRings = 6;
+    constexpr int kSides = 30;
+    constexpr int kRings = 11;
     const uint32_t key = seed ^ static_cast<uint32_t>(vent.at.x * 13.0f) ^ (static_cast<uint32_t>(vent.at.z * 7.0f) << 8);
-    for (int r = 0; r <= kRings; ++r)
+    const float turnA = Hash(key, 1u) * kTau;
+    const float turnB = Hash(key, 2u) * kTau;
+    const auto at = [&](int r, int s)
     {
         const float t = static_cast<float>(r) / kRings; // 0 at the foot, 1 at the mouth
-        // Up the cone from its foot, then down into the mouth
-        const float radius = wide * (1.0f - 0.82f * t);
-        const float y = r == kRings ? high * 0.55f : high * std::sin(t * 1.5708f);
+        const float a = kTau * static_cast<float>(s) / kSides;
+        // Lobes where it has run down, terraced as it built up
+        const float lobes = 1.0f + (0.16f * std::sin(a * 3.0f + turnA) + 0.1f * std::sin(a * 7.0f + turnB)) * (1.0f - t);
+        const float radius = wide * (1.0f - 0.82f * t) * lobes;
+        const float up = r == kRings ? 0.55f : std::pow(std::sin(t * 1.5708f), 1.5f) + 0.05f * std::sin(t * 22.0f + a * 2.0f + turnB) * t;
+        const float rough = 0.05f * (Hash(key + static_cast<uint32_t>(r), static_cast<uint32_t>(s % kSides)) - 0.5f) * glm::smoothstep(0.1f, 0.5f, t);
+        const glm::vec2 p = glm::vec2(vent.at.x, vent.at.z) + glm::vec2(std::cos(a), std::sin(a)) * radius;
+        // Its foot under the ground it lies on, all the way round
+        const float ground = glm::mix(terrain.GroundHeight(p.x, p.y), vent.at.y, t);
+        return glm::vec3(p.x, ground - 0.14f * (1.0f - glm::smoothstep(0.0f, 0.25f, t)) + high * (up + rough), p.y);
+    };
+    for (int r = 0; r <= kRings; ++r)
+    {
+        const float t = static_cast<float>(r) / kRings;
         for (int s = 0; s < kSides; ++s)
         {
-            const float a = kTau * static_cast<float>(s) / kSides;
-            const float lump = 0.85f + 0.3f * Hash(key + static_cast<uint32_t>(r), static_cast<uint32_t>(s));
             MeshVertex vertex;
-            vertex.position = vent.at + glm::vec3(std::cos(a) * radius * lump, y * lump - 0.15f, std::sin(a) * radius * lump);
-            const float crusted = glm::smoothstep(0.35f, 0.95f, t) + (Hash(key ^ 0x51u, static_cast<uint32_t>(r * kSides + s)) > 0.75f ? 0.5f : 0.0f);
+            vertex.position = at(r, s);
+            const float streak = 0.5f + 0.5f * std::sin(kTau * static_cast<float>(s) / kSides * 9.0f + turnA + t * 3.0f);
+            const float crusted = glm::smoothstep(0.35f, 0.95f, t + 0.25f * streak * t);
             vertex.color = Paint(glm::mix(rock, crust, std::min(crusted, 1.0f)));
-            vertex.normal = glm::normalize(glm::vec3(std::cos(a) * high, wide * 0.6f, std::sin(a) * high));
+            const glm::vec3 round = at(r, s + 1) - at(r, s == 0 ? kSides - 1 : s - 1);
+            const glm::vec3 in = at(std::min(r + 1, kRings), s) - at(std::max(r - 1, 0), s);
+            const glm::vec3 normal = glm::cross(in, round);
+            vertex.normal = glm::normalize(normal.y < 0.0f ? -normal : normal);
             mesh.vertices.push_back(vertex);
         }
     }

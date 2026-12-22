@@ -70,7 +70,9 @@ void Add(MeshData& mesh, const Piece& piece)
 
 // The clear dark of its top, and its broken sides, white with the cracks in them
 constexpr uint32_t kClear = 0xFF211A0Eu;
-constexpr uint32_t kBroken = 0xFFBDA880u;
+constexpr uint32_t kBroken = 0xFFA08B62u;
+constexpr uint32_t kCrushed = 0xFFC2B29Cu;
+constexpr uint32_t kSnowed = 0xFFB8AA98u;
 
 void Face(MeshData& mesh, std::initializer_list<glm::vec3> corners, const glm::vec3& towards, uint32_t colour)
 {
@@ -95,6 +97,33 @@ void Face(MeshData& mesh, std::initializer_list<glm::vec3> corners, const glm::v
     for (uint32_t k = 1; k + 1 < static_cast<uint32_t>(at.size()); ++k)
     {
         mesh.indices.insert(mesh.indices.end(), {first, first + k, first + k + 1});
+    }
+}
+
+// A broken bit of it, about `size` across, lying any way
+void Chunk(MeshData& mesh, const glm::vec3& at, float size, SeededRandom& random)
+{
+    const int sides = 4 + static_cast<int>(random.Unit() * 2.99f);
+    const float turn = random.Range(0.0f, glm::two_pi<float>());
+    const float thick = size * random.Range(0.35f, 0.9f);
+    const glm::vec2 lean{random.Range(-0.35f, 0.35f), random.Range(-0.35f, 0.35f)};
+    std::vector<glm::vec3> over;
+    std::vector<glm::vec3> under;
+    for (int k = 0; k < sides; ++k)
+    {
+        const float a = turn + glm::two_pi<float>() * (static_cast<float>(k) + random.Range(-0.3f, 0.3f)) / static_cast<float>(sides);
+        const glm::vec2 p = glm::vec2(std::cos(a), std::sin(a)) * size * random.Range(0.35f, 0.6f);
+        const float up = glm::dot(p, lean);
+        over.push_back(at + glm::vec3(p.x, up + thick * 0.4f, p.y));
+        under.push_back(at + glm::vec3(p.x * 0.8f, up - thick * 0.6f, p.y * 0.8f));
+    }
+    const uint32_t colour = random.Unit() < 0.45f ? kSnowed : kCrushed;
+    const glm::vec3 top = at + glm::vec3(0.0f, thick * 0.46f, 0.0f);
+    for (size_t k = 0; k < over.size(); ++k)
+    {
+        const size_t n = (k + 1) % over.size();
+        Face(mesh, {top, over[k], over[n]}, {0.0f, 1.0f, 0.0f}, colour);
+        Face(mesh, {over[k], over[n], under[n], under[k]}, over[k] + over[n] - at * 2.0f, kBroken);
     }
 }
 }
@@ -259,41 +288,134 @@ void ThinIce::Cut(const MeshData& sheet, const std::vector<ThinIce>& places, Mes
     }
 }
 
-MeshData ThinIce::Rim(float level) const
+std::vector<ThinIce::Tooth> ThinIce::Teeth() const
 {
-    MeshData mesh;
+    std::vector<Tooth> teeth;
     SeededRandom random(static_cast<uint64_t>(std::abs(at.x * 91.0f) + std::abs(at.y * 57.0f)) + 11u);
-    // Broken unevenly, with teeth of it left standing out over the water
-    std::vector<glm::vec3> edges;
-    std::vector<glm::vec3> top;
-    std::vector<glm::vec3> under;
-    std::vector<glm::vec3> back;
+    // Long shallow bites, and shards of it between
+    const float turnA = random.Range(0.0f, glm::two_pi<float>());
+    const float turnB = random.Range(0.0f, glm::two_pi<float>());
+    float shard = 0.0f;
     for (size_t k = 0; k < edge.size(); ++k)
     {
         const glm::vec2 a = edge[k];
         const glm::vec2 b = edge[(k + 1) % edge.size()];
-        const int steps = std::max(static_cast<int>(glm::distance(a, b) / 0.22f), 1);
+        const int steps = std::max(static_cast<int>(glm::distance(a, b) / 0.13f), 1);
         for (int s = 0; s < steps; ++s)
         {
-            const glm::vec2 p = glm::mix(a, b, static_cast<float>(s) / static_cast<float>(steps));
-            const glm::vec2 inward = glm::normalize(at - p);
-            const float thick = glm::mix(kThin, kThick, random.Range(0.25f, 0.8f));
-            const float tooth = random.Unit();
-            const glm::vec2 lip = p + inward * (0.03f + 0.38f * tooth * tooth * tooth + random.Range(0.0f, 0.07f));
-            const glm::vec2 foot = lip + inward * random.Range(-0.1f, 0.05f);
-            edges.push_back({p.x, level + 0.012f, p.y});
-            top.push_back({lip.x, level + 0.012f, lip.y});
-            under.push_back({foot.x, level - thick, foot.y});
-            back.push_back({p.x - inward.x * 0.25f, level - kThin, p.y - inward.y * 0.25f});
+            Tooth tooth;
+            tooth.edge = glm::mix(a, b, static_cast<float>(s) / static_cast<float>(steps));
+            const glm::vec2 inward = glm::normalize(at - tooth.edge);
+            const float angle = std::atan2(-inward.y, -inward.x);
+            const float bite = 0.5f + 0.3f * std::sin(angle * 5.0f + turnA) + 0.2f * std::sin(angle * 11.0f + turnB);
+            // A shard drops away sharply on one side
+            shard = shard <= 0.0f || random.Unit() < 0.2f ? random.Range(0.3f, 1.0f) : shard - random.Range(0.12f, 0.4f);
+            const float out = 0.05f + 0.3f * bite * bite + 0.16f * std::max(shard, 0.0f) + random.Range(0.0f, 0.04f);
+            tooth.lip = tooth.edge + inward * std::min(out, 0.12f * reach + 0.12f);
+            tooth.thick = glm::mix(kThin, kThick, random.Range(0.3f, 0.75f));
+            teeth.push_back(tooth);
         }
+    }
+    return teeth;
+}
+
+void ThinIce::Fringe(MeshData& sheet) const
+{
+    if (sheet.indices.size() < 3)
+    {
+        return;
+    }
+    // As the sheet nearest it is
+    const auto near = [&](const glm::vec2& p)
+    {
+        size_t best = 0;
+        float nearest = 1.0e9f;
+        for (size_t v = 0; v < sheet.vertices.size(); ++v)
+        {
+            const glm::vec2 off = glm::vec2(sheet.vertices[v].position.x, sheet.vertices[v].position.z) - p;
+            const float d = glm::dot(off, off);
+            if (d < nearest)
+            {
+                nearest = d;
+                best = v;
+            }
+        }
+        return sheet.vertices[best];
+    };
+    const glm::vec3 one = sheet.vertices[sheet.indices[0]].position;
+    const glm::vec3 up = glm::cross(sheet.vertices[sheet.indices[1]].position - one, sheet.vertices[sheet.indices[2]].position - one);
+    std::vector<MeshVertex> corners;
+    for (const glm::vec2& corner : edge)
+    {
+        corners.push_back(near(corner));
+    }
+    const std::vector<Tooth> teeth = Teeth();
+    const auto first = static_cast<uint32_t>(sheet.vertices.size());
+    for (const Tooth& tooth : teeth)
+    {
+        const auto closest = std::min_element(corners.begin(), corners.end(), [&](const MeshVertex& p, const MeshVertex& q)
+                                              { return glm::distance(glm::vec2(p.position.x, p.position.z), tooth.edge) < glm::distance(glm::vec2(q.position.x, q.position.z), tooth.edge); });
+        MeshVertex v = *closest;
+        v.position.x = tooth.edge.x;
+        v.position.z = tooth.edge.y;
+        sheet.vertices.push_back(v);
+        v.position.x = tooth.lip.x;
+        v.position.z = tooth.lip.y;
+        sheet.vertices.push_back(v);
+    }
+    const auto count = static_cast<uint32_t>(teeth.size());
+    for (uint32_t k = 0; k < count; ++k)
+    {
+        const uint32_t a = first + k * 2;
+        const uint32_t b = first + ((k + 1) % count) * 2;
+        const glm::vec3 p = sheet.vertices[a].position;
+        const bool same = glm::cross(sheet.vertices[b].position - p, sheet.vertices[b + 1].position - p).y * up.y > 0.0f;
+        for (const std::initializer_list<uint32_t>& t : {std::initializer_list<uint32_t>{a, b, b + 1}, std::initializer_list<uint32_t>{a, b + 1, a + 1}})
+        {
+            const uint32_t* v = t.begin();
+            sheet.indices.insert(sheet.indices.end(), {v[0], same ? v[1] : v[2], same ? v[2] : v[1]});
+        }
+    }
+}
+
+MeshData ThinIce::Rim(float level) const
+{
+    MeshData mesh;
+    SeededRandom random(static_cast<uint64_t>(std::abs(at.x * 23.0f) + std::abs(at.y * 71.0f)) + 3u);
+    const std::vector<Tooth> teeth = Teeth();
+    // Its face: crushed white along the top, blue under that, broken in and out
+    std::vector<glm::vec3> top;
+    std::vector<glm::vec3> waist;
+    std::vector<glm::vec3> under;
+    std::vector<glm::vec3> back;
+    for (const Tooth& tooth : teeth)
+    {
+        const glm::vec2 inward = glm::normalize(at - tooth.edge);
+        const glm::vec2 mid = tooth.lip + inward * random.Range(-0.05f, 0.03f);
+        const glm::vec2 foot = tooth.lip + inward * random.Range(-0.12f, 0.02f);
+        const glm::vec2 far = tooth.edge - inward * 0.3f;
+        top.push_back({tooth.lip.x, level, tooth.lip.y});
+        waist.push_back({mid.x, level - tooth.thick * random.Range(0.25f, 0.45f), mid.y});
+        under.push_back({foot.x, level - tooth.thick, foot.y});
+        back.push_back({far.x, level - kThin, far.y});
     }
     for (size_t k = 0; k < top.size(); ++k)
     {
         const size_t n = (k + 1) % top.size();
         const glm::vec3 inward = glm::normalize(glm::vec3(at.x, level, at.y) - top[k]);
-        Face(mesh, {edges[k], edges[n], top[n], top[k]}, {0.0f, 1.0f, 0.0f}, kClear);
-        Face(mesh, {top[k], top[n], under[n], under[k]}, inward, kBroken);
+        Face(mesh, {top[k], top[n], waist[n], waist[k]}, inward, kCrushed);
+        Face(mesh, {waist[k], waist[n], under[n], under[k]}, inward, kBroken);
         Face(mesh, {under[k], under[n], back[n], back[k]}, {0.0f, -1.0f, 0.0f}, kBroken);
+    }
+    // What was thrown up on to the ice round it
+    const int thrown = static_cast<int>(reach * 9.0f);
+    for (int k = 0; k < thrown; ++k)
+    {
+        const Tooth& tooth = teeth[static_cast<size_t>(random.Unit() * 0.999f * static_cast<float>(teeth.size()))];
+        const float r = random.Unit();
+        const glm::vec2 p = tooth.edge + glm::normalize(tooth.edge - at) * (0.02f + 1.3f * r * r);
+        const float size = random.Range(0.02f, 0.1f) * (1.2f - 0.7f * r);
+        Chunk(mesh, {p.x, level + size * 0.18f, p.y}, size, random);
     }
     return mesh;
 }
@@ -302,61 +424,148 @@ std::vector<ThinIce::Slab> ThinIce::Slabs(float level) const
 {
     std::vector<Slab> slabs;
     SeededRandom random(static_cast<uint64_t>(std::abs(at.x * 37.0f) + std::abs(at.y * 113.0f)) + 5u);
+    const float water = level - kFreeboard;
     const glm::vec2 heart = at + glm::vec2(random.Range(-0.2f, 0.2f), random.Range(-0.2f, 0.2f)) * reach;
-    const auto slab = [&](const std::vector<glm::vec2>& corners, bool inner)
+    // Broken smallest where the weight came on it
+    std::vector<glm::vec2> seeds;
+    const int wanted = static_cast<int>(6.0f + reach * reach * 1.1f);
+    for (int attempt = 0; attempt < 400 && static_cast<int>(seeds.size()) < wanted; ++attempt)
     {
+        const float a = random.Range(0.0f, glm::two_pi<float>());
+        const glm::vec2 p = heart + glm::vec2(std::cos(a), std::sin(a)) * reach * random.Unit();
+        const float apart = 0.35f + 0.3f * glm::distance(p, heart);
+        if (Inside(p, 0.3f) && std::none_of(seeds.begin(), seeds.end(), [&](const glm::vec2& q) { return glm::distance(p, q) < apart; }))
+        {
+            seeds.push_back(p);
+        }
+    }
+    for (size_t i = 0; i < seeds.size(); ++i)
+    {
+        // All of the hole nearer to it than to any other
+        std::vector<glm::vec2> cell;
+        for (const glm::vec2& corner : edge)
+        {
+            cell.push_back(glm::mix(at, corner, 0.86f));
+        }
+        for (size_t j = 0; j < seeds.size() && cell.size() >= 3; ++j)
+        {
+            if (j == i)
+            {
+                continue;
+            }
+            const glm::vec2 middle = (seeds[i] + seeds[j]) * 0.5f;
+            const glm::vec2 way = glm::normalize(seeds[j] - seeds[i]);
+            std::vector<glm::vec2> kept;
+            for (size_t k = 0; k < cell.size(); ++k)
+            {
+                const glm::vec2 p = cell[k];
+                const glm::vec2 q = cell[(k + 1) % cell.size()];
+                const float dp = glm::dot(p - middle, way) + 0.02f;
+                const float dq = glm::dot(q - middle, way) + 0.02f;
+                if (dp <= 0.0f)
+                {
+                    kept.push_back(p);
+                }
+                if ((dp <= 0.0f) != (dq <= 0.0f))
+                {
+                    kept.push_back(glm::mix(p, q, dp / (dp - dq)));
+                }
+            }
+            cell.swap(kept);
+        }
+        if (cell.size() < 3)
+        {
+            continue;
+        }
         // Its sides broken, not cut
         std::vector<glm::vec2> outline;
-        for (size_t k = 0; k < corners.size(); ++k)
+        glm::vec2 middle{0.0f};
+        for (size_t k = 0; k < cell.size(); ++k)
         {
-            const glm::vec2 a = corners[k];
-            const glm::vec2 b = corners[(k + 1) % corners.size()];
+            const glm::vec2 a = cell[k];
+            const glm::vec2 b = cell[(k + 1) % cell.size()];
             const float length = glm::distance(a, b);
-            const int steps = std::clamp(static_cast<int>(length / 0.35f), 1, 6);
-            const glm::vec2 side = length > 1.0e-3f ? glm::vec2(-(b.y - a.y), b.x - a.x) / length : glm::vec2(0.0f);
+            const int steps = std::clamp(static_cast<int>(length / 0.14f), 1, 14);
             for (int s = 0; s < steps; ++s)
             {
-                outline.push_back(glm::mix(a, b, static_cast<float>(s) / static_cast<float>(steps)) + side * (s > 0 ? random.Range(0.0f, 0.13f) : 0.0f));
+                outline.push_back(glm::mix(a, b, static_cast<float>(s) / static_cast<float>(steps)));
+                middle += outline.back();
             }
         }
-        glm::vec2 middle{0.0f};
+        middle /= static_cast<float>(outline.size());
+        float across = 0.0f;
         for (const glm::vec2& p : outline)
         {
-            middle += p / static_cast<float>(outline.size());
+            across = std::max(across, glm::distance(p, middle));
+        }
+        if (across < 0.16f)
+        {
+            continue;
         }
         Slab made;
-        made.sinks = random.Unit() < (inner ? 0.75f : 0.3f);
-        made.lean = {random.Range(-0.2f, 0.2f), random.Range(-0.2f, 0.2f)};
-        const float thick = random.Range(0.8f, 1.5f) * kThin;
-        // A tenth of it over the water, with a gap round it
-        const float top = thick * 0.12f;
-        made.at = {middle.x, level + 0.01f, middle.y};
+        const float out = glm::distance(middle, at) / reach;
+        made.sinks = random.Unit() < (out < 0.4f ? 0.6f : 0.25f);
+        // The small ones ride up on one another
+        const float tip = 0.05f + 0.16f / (0.5f + across);
+        made.lean = {random.Range(-tip, tip), random.Range(-tip, tip)};
+        const float thick = random.Range(1.0f, 1.7f) * kThin;
+        const float top = thick * random.Range(0.18f, 0.32f);
+        made.at = {middle.x, water, middle.y};
         std::vector<glm::vec3> over;
+        std::vector<glm::vec3> inner;
+        std::vector<glm::vec3> waist;
         std::vector<glm::vec3> under;
         for (const glm::vec2& p : outline)
         {
-            const glm::vec2 q = (p - middle) * random.Range(0.86f, 0.92f);
-            over.push_back({q.x, top, q.y});
-            under.push_back({q.x * 0.94f, top - thick, q.y * 0.94f});
+            const glm::vec2 way = p - middle;
+            const float length = std::max(glm::length(way), 1.0e-3f);
+            const glm::vec2 dir = way / length;
+            const glm::vec2 q = dir * std::max(length * 0.97f - random.Range(0.0f, 0.09f), length * 0.6f);
+            const float bevel = random.Range(0.02f, 0.11f);
+            over.push_back({q.x, top - random.Range(0.0f, 0.012f), q.y});
+            const glm::vec2 in = q - dir * std::min(bevel, length * 0.35f);
+            inner.push_back({in.x, top, in.y});
+            const glm::vec2 wide = q + dir * random.Range(-0.02f, 0.035f);
+            waist.push_back({wide.x, top - thick * random.Range(0.3f, 0.5f), wide.y});
+            const glm::vec2 low = q - dir * random.Range(0.0f, 0.08f);
+            under.push_back({low.x, top - thick, low.y});
         }
+        const bool snowy = random.Unit() < 0.2f;
+        const uint32_t face = snowy ? kSnowed : kClear;
         for (size_t k = 0; k < over.size(); ++k)
         {
             const size_t n = (k + 1) % over.size();
-            Face(made.mesh, {glm::vec3(0.0f, top, 0.0f), over[k], over[n]}, {0.0f, 1.0f, 0.0f}, kClear);
+            Face(made.mesh, {glm::vec3(0.0f, top + 0.004f, 0.0f), inner[k], inner[n]}, {0.0f, 1.0f, 0.0f}, face);
+            Face(made.mesh, {inner[k], inner[n], over[n], over[k]}, {0.0f, 1.0f, 0.0f}, kCrushed);
+            Face(made.mesh, {over[k], over[n], waist[n], waist[k]}, over[k] + over[n], kCrushed);
+            Face(made.mesh, {waist[k], waist[n], under[n], under[k]}, over[k] + over[n], kBroken);
             Face(made.mesh, {glm::vec3(0.0f, top - thick, 0.0f), under[k], under[n]}, {0.0f, -1.0f, 0.0f}, kBroken);
-            Face(made.mesh, {over[k], over[n], under[n], under[k]}, over[k] + over[n], kBroken);
         }
         slabs.push_back(std::move(made));
-    };
-    for (size_t k = 0; k < edge.size(); ++k)
+    }
+    // And the small stuff between, afloat in rafts
+    const int rafts = 4 + static_cast<int>(reach);
+    for (int r = 0; r < rafts; ++r)
     {
-        const glm::vec2 a = edge[k];
-        const glm::vec2 b = edge[(k + 1) % edge.size()];
-        const float in = random.Range(0.45f, 0.62f);
-        const glm::vec2 ia = glm::mix(heart, a, 0.53f);
-        const glm::vec2 ib = glm::mix(heart, b, 0.53f);
-        slab({a, b, glm::mix(ib, b, in * 0.2f), glm::mix(ia, a, in * 0.2f)}, false);
-        slab({ia, ib, heart}, true);
+        const float a = random.Range(0.0f, glm::two_pi<float>());
+        const glm::vec2 middle = heart + glm::vec2(std::cos(a), std::sin(a)) * reach * std::sqrt(random.Unit()) * 0.8f;
+        Slab raft;
+        raft.at = {middle.x, water, middle.y};
+        for (int k = 0; k < 26; ++k)
+        {
+            const float b = random.Range(0.0f, glm::two_pi<float>());
+            const glm::vec2 p = middle + glm::vec2(std::cos(b), std::sin(b)) * 1.1f * std::sqrt(random.Unit());
+            if (!Inside(p, 0.3f))
+            {
+                continue;
+            }
+            const float roll = random.Unit();
+            Chunk(raft.mesh, {p.x - middle.x, 0.0f, p.y - middle.y}, 0.025f + 0.11f * roll * roll, random);
+        }
+        if (!raft.mesh.indices.empty())
+        {
+            slabs.push_back(std::move(raft));
+        }
     }
     return slabs;
 }

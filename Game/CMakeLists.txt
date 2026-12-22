@@ -156,6 +156,7 @@ set(PRED_GAME_SOURCES
     Creature/CreatureRagdoll.cpp
     Creature/Giant.h
     Creature/Giant.cpp
+    Creature/GiantStrands.cpp
     Creature/GiantRagdoll.cpp
     Creature/Creature.h
     Creature/Creature.cpp
@@ -210,8 +211,8 @@ set(PRED_GAME_SOURCES
     World/Surfaces.h
     World/Surfaces.cpp
     World/Weather.cpp
-    World/StormWall.h
-    World/StormWall.cpp
+    World/WeatherField.h
+    World/WeatherField.cpp
     World/Footprints.h
     World/Footprints.cpp
     World/Particles.cpp

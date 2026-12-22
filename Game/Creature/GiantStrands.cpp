@@ -1,0 +1,646 @@
+#include "Game/Creature/Giant.h"
+
+#include "Engine/Render/Mesh.h"
+#include "Engine/Scene/Scene.h"
+
+#include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtx/quaternion.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+// A strider's strands: arms with a mind of their own, moved along their whole length
+
+namespace pred
+{
+namespace
+{
+constexpr float kTau = glm::two_pi<float>();
+constexpr float kMostStretch = 1.8f; // how far one draws out past its resting length
+constexpr size_t kCoil = 5;          // the links wound round what it holds
+
+glm::quat Yawed(float yaw)
+{
+    return glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+}
+
+glm::vec3 Unit(const glm::vec3& v, const glm::vec3& otherwise)
+{
+    const float length = glm::length(v);
+    return length > 1.0e-4f ? v / length : otherwise;
+}
+
+float FlatAway(const glm::vec3& a, const glm::vec3& b)
+{
+    return glm::length(glm::vec2(a.x - b.x, a.z - b.z));
+}
+
+// `from` turned towards `to` by at most `most` radians
+glm::vec3 Towards(const glm::vec3& from, const glm::vec3& to, float most)
+{
+    const float angle = std::acos(std::clamp(glm::dot(from, to), -1.0f, 1.0f));
+    if (angle <= most)
+    {
+        return to;
+    }
+    const glm::vec3 axis = Unit(glm::cross(from, to), glm::abs(from.y) < 0.9f ? glm::normalize(glm::cross(from, glm::vec3(0.0f, 1.0f, 0.0f))) : glm::vec3(1.0f, 0.0f, 0.0f));
+    return glm::normalize(glm::angleAxis(most, axis) * from);
+}
+} // namespace
+
+float Giant::StrandReach(size_t strand) const
+{
+    return strand < m_strands.size() ? m_strands[strand].length * static_cast<float>(m_strands[strand].points.size() - 1) : 0.0f;
+}
+
+void Giant::LayStrand(const Strand& strand, const glm::vec3& outward, const std::vector<glm::vec3>& through, const StrandLay& lay, std::vector<glm::vec3>& out) const
+{
+    const size_t links = strand.points.size() - 1;
+    const float step = strand.length * strand.stretch;
+    out.resize(links + 1);
+    out[0] = strand.points[0];
+    glm::vec3 at = out[0];
+    glm::vec3 way = outward;
+    size_t next = 0;
+    size_t arrived = links;
+    float left = glm::distance(at, through.front());
+    for (size_t k = 0; k + 1 < through.size(); ++k)
+    {
+        left += glm::distance(through[k], through[k + 1]);
+    }
+    const glm::vec3 across = Unit(lay.side, glm::vec3(1.0f, 0.0f, 0.0f));
+    for (size_t i = 1; i <= links; ++i)
+    {
+        const float u = static_cast<float>(i) / static_cast<float>(links);
+        while (next + 1 < through.size() && glm::distance(at, through[next]) < step * 0.8f)
+        {
+            left -= glm::distance(through[next], through[next + 1]);
+            ++next;
+        }
+        const glm::vec3 to = through[next] - at;
+        const float near = glm::length(to);
+        const bool last = next + 1 >= through.size();
+        if (arrived < links || (last && near < step * 0.6f))
+        {
+            // Past where it is going, curled over
+            arrived = std::min(arrived, i - 1);
+            way = glm::normalize(glm::angleAxis(lay.curl, across) * way);
+        }
+        else
+        {
+            const float spare = static_cast<float>(links + 1 - i) * step - lay.kept * step;
+            float beyond = near;
+            for (size_t k = next; k + 1 < through.size(); ++k)
+            {
+                beyond += glm::distance(through[k], through[k + 1]);
+            }
+            // Its slack taken up in bends that run down it: this far off the straight way there, it uses up just what it has
+            const float off = std::min(std::acos(std::clamp(beyond / std::max(spare, 1.0e-3f), 0.0f, 1.0f)) * 1.25f, lay.sway) + lay.ripple * u;
+            const float wave = kTau * lay.waves * u - lay.clock + strand.phase;
+            const glm::vec3 straight = Unit(to, way);
+            const glm::vec3 one = Unit(glm::cross(straight, across), glm::vec3(0.0f, 0.0f, 1.0f));
+            const glm::vec3 two = glm::cross(straight, one);
+            const glm::vec3 bent = glm::angleAxis(off * std::sin(wave), one) * (glm::angleAxis(off * 0.45f * std::cos(wave * 0.7f + 1.3f), two) * straight);
+            way = Towards(way, glm::normalize(bent), lay.bend);
+        }
+        at += way * step;
+        out[i] = at;
+    }
+    // On the spot, whatever the bends left over
+    const size_t end = std::min(arrived, links - std::min(static_cast<size_t>(lay.kept), links - 1));
+    const glm::vec3 miss = through.back() - out[end];
+    const float most = step * 2.5f;
+    const glm::vec3 moved = glm::length(miss) > most ? miss * (most / glm::length(miss)) : miss;
+    for (size_t i = 1; i <= links; ++i)
+    {
+        out[i] += moved * glm::smoothstep(0.0f, 1.0f, std::min(static_cast<float>(i) / static_cast<float>(std::max<size_t>(end, 1)), 1.0f));
+    }
+}
+
+void Giant::FollowFeeler(const GiantWorld& world)
+{
+    const glm::vec3 door = m_reachDoor + glm::vec3(0.0f, 1.25f, 0.0f);
+    if (m_feelTrail.empty())
+    {
+        // Straight out from the way in, on the side it stands
+        const glm::vec3 stood = Unit(glm::vec3(m_position.x - door.x, 0.0f, m_position.z - door.z), glm::vec3(0.0f, 0.0f, 1.0f));
+        m_feelOut = stood;
+        float best = -2.0f;
+        for (int k = 0; k < 8 && world.roofed; ++k)
+        {
+            const float a = kTau * static_cast<float>(k) / 8.0f;
+            const glm::vec3 way{std::cos(a), 0.0f, std::sin(a)};
+            if (!world.roofed(door + way * 1.6f) && glm::dot(way, stood) > best)
+            {
+                best = glm::dot(way, stood);
+                m_feelOut = way;
+            }
+        }
+        m_feelTrail.push_back(door);
+    }
+    if (glm::distance(m_feelTrail.back(), m_strikeAt) > 0.4f)
+    {
+        m_feelTrail.push_back(m_strikeAt);
+    }
+    // Drawn taut round the corners it has gone round
+    for (size_t k = 1; k + 1 < m_feelTrail.size();)
+    {
+        const bool open = glm::distance(m_feelTrail[k - 1], m_feelTrail[k + 1]) < 0.9f || (world.clear && world.clear(m_feelTrail[k - 1], m_feelTrail[k + 1]));
+        if (open)
+        {
+            m_feelTrail.erase(m_feelTrail.begin() + static_cast<std::ptrdiff_t>(k));
+        }
+        else
+        {
+            ++k;
+        }
+    }
+    if (m_feelTrail.size() > 24)
+    {
+        m_feelTrail.erase(m_feelTrail.begin() + 1);
+    }
+}
+
+void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm::vec3& body, const glm::quat& bodyTurn, const glm::vec3& origin)
+{
+    if (m_strands.empty())
+    {
+        return;
+    }
+    const bool dead = m_mode == Mode::Dead;
+    const bool working = m_mode == Mode::Hunt || m_mode == Mode::Strike || m_mode == Mode::Hold || m_mode == Mode::Linger || m_mode == Mode::Feel;
+    const bool drawingOut = m_mode == Mode::Hold && m_reachingIn && time < m_pullOutUntil + 0.6f;
+    const bool inside = m_mode == Mode::Feel || drawingOut;
+    if (inside)
+    {
+        FollowFeeler(world);
+    }
+    else
+    {
+        m_feelTrail.clear();
+    }
+    if (!working)
+    {
+        m_holder = -1;
+    }
+    else if (m_holder < 0 || m_holder >= static_cast<int>(m_strands.size()))
+    {
+        const glm::vec3 target = m_mode == Mode::Strike ? m_strikeAt : m_mode == Mode::Hold ? m_holdPoint : m_mode == Mode::Feel ? m_reachDoor : m_lookAt;
+        float nearest = 1.0e9f;
+        for (size_t s = 0; s < m_strands.size(); ++s)
+        {
+            const float d = glm::distance(m_strands[s].points.front(), target);
+            if (d < nearest)
+            {
+                nearest = d;
+                m_holder = static_cast<int>(s);
+            }
+        }
+    }
+    const float urgent = m_mode == Mode::Strike ? 1.9f : m_mode == Mode::Hunt || m_mode == Mode::Feel ? 1.5f : m_mode == Mode::Hold ? 1.3f : 1.0f;
+    m_strandPace += ((m_frozen ? 0.06f : urgent) - m_strandPace) * std::min(dt * 1.5f, 1.0f);
+    m_strandClock = m_strandClock < 0.0f ? std::fmod(std::max(m_swayClock >= 0.0f ? m_swayClock : time, 0.0f), 600.0f) : m_strandClock + dt * m_strandPace;
+    const float clock = m_strandClock;
+    const size_t many = m_strands.size();
+    const size_t holder = m_holder < 0 ? many : static_cast<size_t>(m_holder);
+    const glm::vec3 going{m_velocity.x, 0.0f, m_velocity.z};
+    std::vector<glm::vec3> laid;
+    std::vector<glm::vec3> through;
+    for (size_t s = 0; s < many; ++s)
+    {
+        Strand& strand = m_strands[s];
+        const size_t links = strand.points.size() - 1;
+        const float reach = strand.length * static_cast<float>(links);
+        const std::vector<glm::vec3> before = strand.points;
+        strand.points[0] = body + bodyTurn * strand.root;
+        glm::vec3 outward{0.0f, -1.0f, 0.0f};
+        if (!m_skinned.empty())
+        {
+            if (strand.skin < 0 || strand.skin >= static_cast<int>(m_skinned.size()))
+            {
+                float nearest = 1.0e9f;
+                for (size_t v = 0; v < m_skinned.size(); ++v)
+                {
+                    const glm::vec3 off = m_skinned[v].position + origin - strand.points[0];
+                    const float d = glm::dot(off, off);
+                    if (d < nearest && m_skinned[v].normal.y < 0.2f)
+                    {
+                        nearest = d;
+                        strand.skin = static_cast<int>(v);
+                    }
+                }
+            }
+            if (strand.skin >= 0)
+            {
+                const MeshVertex& at = m_skinned[static_cast<size_t>(strand.skin)];
+                const float n = glm::length(at.normal);
+                outward = n > 1e-3f ? glm::normalize(glm::mix(at.normal / n, glm::vec3(0.0f, -1.0f, 0.0f), 0.4f)) : outward;
+                strand.points[0] = at.position + origin - outward * (strand.thick * 0.9f);
+            }
+        }
+        const glm::vec3 root = strand.points[0];
+        const auto floorAt = [&](const glm::vec3& p) { return world.ground ? world.ground(p.x, p.z) : m_position.y; };
+        const auto keepOut = [&](glm::vec3& p, size_t i)
+        {
+            const float thin = strand.thick * (1.0f - 0.75f * static_cast<float>(i) / static_cast<float>(links + 1)) + 0.08f;
+            p.y = world.ground ? std::max(p.y, floorAt(p) + thin) : p.y;
+            if (world.roof && !(inside && s == holder))
+            {
+                const float roof = world.roof(p.x, p.z);
+                p.y = roof > -1.0e8f ? std::max(p.y, roof + thin) : p.y;
+            }
+        };
+        if (dead)
+        {
+            // Limp, twitching out its last
+            const float alive = 1.0f - glm::smoothstep(1.0f, 5.0f, m_deadSince >= 0.0f ? time - m_deadSince : 0.0f);
+            for (size_t i = 1; i <= links; ++i)
+            {
+                const float u = static_cast<float>(i) / static_cast<float>(links);
+                glm::vec3& speed = strand.speed[i];
+                speed = speed * std::exp(-1.1f * dt) + glm::vec3(0.0f, -9.8f, 0.0f) * dt +
+                        glm::vec3(std::sin(time * 7.0f + strand.phase + u * 9.0f), 0.0f, std::cos(time * 6.0f + strand.phase * 2.0f + u * 7.0f)) * (9.0f * alive * u * dt);
+                strand.points[i] = before[i] + speed * dt;
+            }
+            strand.stretch += (1.0f - strand.stretch) * std::min(dt * 2.0f, 1.0f);
+        }
+        else
+        {
+            // What each is about
+            StrandLay lay;
+            lay.clock = clock * 1.15f;
+            lay.side = bodyTurn * glm::vec3(std::cos(strand.phase + clock * 0.13f), 0.0f, std::sin(strand.phase + clock * 0.13f));
+            const float azimuth = std::atan2(strand.root.x, -strand.root.z);
+            const glm::vec3 aside = Yawed(m_yaw) * glm::vec3(std::sin(azimuth), 0.0f, -std::cos(azimuth));
+            const glm::vec3 drift{std::sin(clock * 0.31f + strand.phase), 0.35f * std::sin(clock * 0.43f + strand.phase * 2.0f), std::cos(clock * 0.27f + strand.phase * 1.7f)};
+            // Hanging, trailing what it does, one after another put down to feel along the ground
+            glm::vec3 goal = root + aside * (reach * 0.14f) + drift * (reach * 0.2f) - glm::vec3(0.0f, reach * 0.74f, 0.0f) - going * 0.8f;
+            {
+                const float turn = clock / (9.0f + strand.phase) + strand.phase;
+                const float t = turn - std::floor(turn);
+                const float down = glm::smoothstep(0.0f, 0.15f, t) * (1.0f - glm::smoothstep(0.42f, 0.56f, t));
+                const float sweep = azimuth + 0.9f * std::sin(clock * 0.5f + strand.phase * 3.0f);
+                glm::vec3 spot = m_position + Yawed(m_yaw) * glm::vec3(std::sin(sweep), 0.0f, -std::cos(sweep)) * (m_bodyHeight * (0.3f + 0.12f * std::sin(clock * 0.37f + strand.phase)));
+                spot.y = floorAt(spot) + 0.35f + 0.3f * std::sin(clock * 1.9f + strand.phase);
+                goal = glm::mix(goal, spot, down);
+            }
+            lay.curl = 0.42f + 0.22f * std::sin(clock * 0.6f + strand.phase);
+            // Its place about the one doing the work
+            const size_t rank = holder < many ? (s + many - holder) % many : many;
+            const float sideOf = rank % 2 == 0 ? 1.0f : -1.0f;
+            float follow = 5.0f;
+            through.clear();
+            const glm::vec3 toLook = Unit(glm::vec3(m_lookAt.x - root.x, 0.0f, m_lookAt.z - root.z), aside);
+            const glm::vec3 beside{-toLook.z, 0.0f, toLook.x};
+            const auto hover = [&]
+            {
+                if (rank == 0)
+                {
+                    // Over them, following wherever they go, sniffing at them
+                    return m_lookAt + glm::vec3(std::sin(clock * 0.8f) * 1.3f, 2.3f + 0.7f * std::sin(clock * 1.1f), std::cos(clock * 0.66f) * 1.3f);
+                }
+                if (rank <= 2)
+                {
+                    // Round either side of them
+                    const float a = sideOf * (1.5f + 0.4f * std::sin(clock * 0.4f + strand.phase));
+                    return m_lookAt + glm::angleAxis(a, glm::vec3(0.0f, 1.0f, 0.0f)) * -toLook * (4.2f + std::sin(clock * 0.7f + strand.phase)) +
+                           glm::vec3(0.0f, 1.8f + 1.2f * std::sin(clock * 0.9f + strand.phase), 0.0f);
+                }
+                // The rest held up and out, cocked
+                return root + beside * (sideOf * reach * 0.42f) + toLook * (reach * 0.2f) + drift * (reach * 0.1f) - glm::vec3(0.0f, reach * 0.12f, 0.0f);
+            };
+            if (m_mode == Mode::Approach || (m_mode == Mode::Notice && !m_frozen))
+            {
+                goal += toLook * (reach * 0.3f) + glm::vec3(0.0f, reach * 0.12f, 0.0f);
+            }
+            else if (m_mode == Mode::Hunt)
+            {
+                goal = hover();
+                follow = 6.0f;
+            }
+            else if (m_mode == Mode::Strike)
+            {
+                goal = hover();
+                follow = 7.0f;
+                if (s == holder)
+                {
+                    const float wound = kStrikeWindup / kStrikeAll;
+                    const glm::vec3 at = m_strikeAt + glm::vec3(0.0f, 0.9f, 0.0f);
+                    if (m_strike < wound)
+                    {
+                        // Drawn back and up, cocked, then down at them
+                        const float t = m_strike / wound;
+                        const glm::vec3 cocked = root + (at - root) * 0.42f - toLook * (reach * 0.1f) + glm::vec3(0.0f, m_bodyHeight * 0.12f, 0.0f) + beside * (reach * 0.12f);
+                        goal = glm::mix(goal, cocked, glm::smoothstep(0.0f, 0.4f, t));
+                        goal = glm::mix(goal, at, glm::smoothstep(0.74f, 0.97f, t));
+                        follow = glm::mix(7.0f, 17.0f, glm::smoothstep(0.7f, 0.85f, t));
+                        lay.sway = glm::mix(1.35f, 0.7f, glm::smoothstep(0.7f, 1.0f, t));
+                    }
+                    else
+                    {
+                        // Missed: feeling about for them where it came down
+                        const float t = (m_strike - wound) * kStrikeAll;
+                        const float a = t * 3.6f + strand.phase;
+                        const float wide = 1.9f * glm::smoothstep(0.1f, 0.7f, t);
+                        goal = m_strikeAt + glm::vec3(std::cos(a) * wide, 0.0f, std::sin(a) * wide);
+                        goal.y = floorAt(goal) + 0.45f;
+                        follow = 13.0f;
+                        lay.curl = 0.25f;
+                    }
+                }
+            }
+            else if (m_mode == Mode::Linger && rank <= 2)
+            {
+                // Along the wall where they went in, over it and back
+                const glm::vec3 wall = m_lookAt - glm::vec3(0.0f, 2.0f, 0.0f);
+                const float along = std::sin(clock * 0.33f + strand.phase) * 4.5f;
+                goal = wall - toLook * (0.6f + 0.4f * std::sin(clock * 0.8f + strand.phase)) + beside * along;
+                goal.y = floorAt(goal) + 1.5f + 1.2f * std::sin(clock * 0.51f + strand.phase * 1.3f);
+                follow = 4.5f;
+                lay.curl = 0.3f;
+            }
+            else if (m_mode == Mode::Hold && s == holder)
+            {
+                goal = m_holdPoint + glm::vec3(0.0f, 0.7f, 0.0f);
+                lay.kept = static_cast<float>(std::min(kCoil, links - 2));
+                follow = 15.0f;
+            }
+            else if (m_mode == Mode::Hold || m_mode == Mode::Feel)
+            {
+                goal = hover();
+                goal = rank <= 2 && m_mode == Mode::Hold ? goal + toLook * -2.0f : goal;
+            }
+            if (s == holder && inside && !m_feelTrail.empty())
+            {
+                // In by the way it went, and round every corner since
+                through.push_back(m_feelTrail.front() + m_feelOut * 1.5f + glm::vec3(0.0f, 0.25f, 0.0f));
+                through.insert(through.end(), m_feelTrail.begin(), m_feelTrail.end());
+                lay.ripple = 0.16f;
+                follow = std::max(follow, 9.0f);
+                goal = m_mode == Mode::Hold ? goal : m_strikeAt;
+            }
+            through.push_back(goal);
+            // As far as it can draw out and no further
+            float needed = glm::distance(root, through.front());
+            for (size_t k = 0; k + 1 < through.size(); ++k)
+            {
+                needed += glm::distance(through[k], through[k + 1]);
+            }
+            needed += lay.kept * strand.length;
+            const float wanted = std::clamp(needed * 1.05f / reach, 1.0f, kMostStretch);
+            strand.stretch += (wanted - strand.stretch) * std::min(dt * (s == holder ? 5.0f : 2.0f), 1.0f);
+            if (through.size() == 1 && needed > reach * kMostStretch * 0.97f)
+            {
+                through.back() = root + Unit(goal - root, outward) * (reach * kMostStretch * 0.97f);
+            }
+            LayStrand(strand, outward, through, lay, laid);
+            if (m_mode == Mode::Hold && s == holder)
+            {
+                // Wound round them
+                const size_t coil = std::min(kCoil, links - 2);
+                for (size_t i = links + 1 - coil; i <= links; ++i)
+                {
+                    const float k = static_cast<float>(i + coil - links) / static_cast<float>(coil);
+                    const float a = k * kTau * 1.25f + clock * 0.35f;
+                    laid[i] = m_holdPoint + glm::vec3(std::cos(a) * 0.48f, 0.35f + k * 0.65f, std::sin(a) * 0.48f);
+                }
+            }
+            // Followed as muscle follows, the root first and the tip after it
+            const float quick = m_mode == Mode::Strike && s == holder ? 30.0f : m_mode == Mode::Hold && s == holder ? 24.0f : 15.0f;
+            const size_t held = m_mode == Mode::Hold && s == holder ? links - std::min(kCoil, links - 2) : links;
+            for (size_t i = 1; i <= links; ++i)
+            {
+                const float u = static_cast<float>(i) / static_cast<float>(links);
+                keepOut(laid[i], i);
+                const float rate = i > held ? follow : follow * glm::mix(1.35f, 0.8f, u);
+                glm::vec3 pull = (laid[i] - before[i]) * (rate * rate) - strand.speed[i] * (2.0f * rate);
+                const float hardest = (m_mode == Mode::Strike || m_mode == Mode::Hold) && s == holder ? 700.0f : 150.0f;
+                const float pulled = glm::length(pull);
+                pull = pulled > hardest ? pull * (hardest / pulled) : pull;
+                strand.speed[i] += pull * dt;
+                const float fast = glm::length(strand.speed[i]);
+                strand.speed[i] = fast > quick ? strand.speed[i] * (quick / fast) : strand.speed[i];
+                strand.points[i] = before[i] + strand.speed[i] * dt;
+            }
+        }
+        // Holding somebody, out of their face
+        if (m_mode == Mode::Hold && m_holding >= 0)
+        {
+            const glm::vec3 eyes = m_holdPoint + glm::vec3(0.0f, 1.55f, 0.0f);
+            for (size_t i = 1; i <= links; ++i)
+            {
+                const float clear = s == holder ? 1.1f : 2.4f;
+                const glm::vec3 off = strand.points[i] - eyes;
+                const float d = glm::length(off);
+                if (d < clear && !(s == holder && i + kCoil + 1 > links))
+                {
+                    strand.points[i] = eyes + Unit(off, glm::vec3(0.0f, -1.0f, 0.0f)) * clear;
+                }
+            }
+        }
+        // Not bunched up together
+        for (size_t other = 0; other < many && s != holder; ++other)
+        {
+            const Strand& them = m_strands[other];
+            const float apartAtLeast = (strand.thick + them.thick) * 2.5f;
+            for (size_t i = 2; other != s && i < strand.points.size() && i < them.points.size(); ++i)
+            {
+                const glm::vec3 d = strand.points[i] - them.points[i];
+                const float length = glm::length(d);
+                if (length < apartAtLeast && length > 1e-4f)
+                {
+                    strand.points[i] += d / length * ((apartAtLeast - length) * std::min(dt * 3.0f, 0.5f));
+                }
+            }
+        }
+        // As long as it is, link by link
+        const float step = strand.length * strand.stretch;
+        const float firm = dead ? 1.0f : 0.5f;
+        for (int pass = 0; pass < (dead ? 4 : 2); ++pass)
+        {
+            for (size_t i = 1; i <= links; ++i)
+            {
+                const glm::vec3 apart = strand.points[i] - strand.points[i - 1];
+                const float length = glm::length(apart);
+                if (length > 1e-4f)
+                {
+                    strand.points[i] = strand.points[i - 1] + apart * (glm::mix(length, step, firm) / length);
+                }
+            }
+        }
+        for (size_t i = 1; i <= links; ++i)
+        {
+            keepOut(strand.points[i], i);
+        }
+        if (dt > 1.0e-5f && dead)
+        {
+            for (size_t i = 1; i <= links; ++i)
+            {
+                strand.speed[i] = (strand.points[i] - before[i]) / dt;
+                // Not slid along the ground for ever
+                const bool lying = strand.points[i].y < floorAt(strand.points[i]) + strand.thick + 0.12f;
+                strand.speed[i] = lying ? glm::vec3(strand.speed[i].x * 0.8f, std::min(strand.speed[i].y, 0.0f), strand.speed[i].z * 0.8f) : strand.speed[i];
+            }
+        }
+        // A curve through its links, each frame turned on from the last (carried along it)
+        const int last = static_cast<int>(links);
+        const auto link = [&](int k) { return strand.points[static_cast<size_t>(std::clamp(k, 0, last))]; };
+        std::array<glm::mat4, 64 * kStrandFine + 1> frames;
+        glm::vec3 side{0.0f};
+        // Drawn out, it is thinner
+        const float slim = 1.0f / std::sqrt(strand.stretch);
+        const int fine = std::min(last, 64) * kStrandFine;
+        for (int k = 0; k <= fine; ++k)
+        {
+            const int from = std::min(k / kStrandFine, last - 1);
+            const float u = static_cast<float>(k - from * kStrandFine) / kStrandFine;
+            const glm::vec3 p0 = link(from - 1), p1 = link(from), p2 = link(from + 1), p3 = link(from + 2);
+            const glm::vec3 at = 0.5f * (2.0f * p1 + (p2 - p0) * u + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * u * u + (3.0f * p1 - p0 - 3.0f * p2 + p3) * u * u * u);
+            const glm::vec3 going2 = 0.5f * ((p2 - p0) + 2.0f * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * u + 3.0f * (3.0f * p1 - p0 - 3.0f * p2 + p3) * u * u);
+            const glm::vec3 along = glm::normalize(going2 + glm::vec3(0.0f, -1e-4f, 0.0f));
+            if (k == 0)
+            {
+                side = glm::cross(along, bodyTurn * glm::vec3(0.0f, 0.0f, 1.0f));
+                if (glm::length(side) < 1e-3f)
+                {
+                    side = glm::cross(along, bodyTurn * glm::vec3(1.0f, 0.0f, 0.0f));
+                }
+            }
+            side -= along * glm::dot(side, along);
+            side = glm::length(side) > 1e-4f ? glm::normalize(side) : glm::normalize(glm::cross(along, glm::vec3(0.0f, 0.0f, 1.0f)) + glm::vec3(1e-3f, 0.0f, 0.0f));
+            frames[static_cast<size_t>(k)] = glm::mat4(glm::vec4(along * strand.stretch, 0.0f), glm::vec4(side * slim, 0.0f), glm::vec4(glm::cross(along, side) * slim, 0.0f), glm::vec4(at - origin, 1.0f));
+        }
+        for (uint32_t k = m_strandFirst[s]; k < m_strandFirst[s + 1]; ++k)
+        {
+            const StrandVertex& rest = m_strandRest[k];
+            const glm::mat4& frame = frames[rest.frame];
+            MeshVertex& v = m_strandShape.vertices[k];
+            v.position = glm::vec3(frame * glm::vec4(rest.at, 1.0f));
+            v.normal = glm::normalize(glm::mat3(frame) * rest.normal);
+        }
+    }
+    AABB bounds;
+    for (const MeshVertex& v : m_strandShape.vertices)
+    {
+        bounds.min = glm::min(bounds.min, v.position);
+        bounds.max = glm::max(bounds.max, v.position);
+    }
+    m_meshes.UpdateDynamic(m_strandMesh, m_strandShape.vertices, bounds);
+    if (Transform* transform = m_scene.GetTransform(m_strandEntity))
+    {
+        transform->position = origin;
+    }
+}
+
+bool Giant::FeelAbout(const GiantWorld& world, const GiantSensed* target, float time, float dt)
+{
+    const float since = time - m_modeSince;
+    const size_t which = m_holder >= 0 ? static_cast<size_t>(m_holder) : 0;
+    const glm::vec3 door = m_reachDoor + glm::vec3(0.0f, 1.25f, 0.0f);
+    if (since < 1.5f)
+    {
+        // To the way in first
+        m_strikeAt = door;
+        return true;
+    }
+    if (m_atWindow)
+    {
+        m_atWindow = false;
+        m_windowSmashed = true;
+    }
+    if (since > kFeelFor)
+    {
+        // Drawn back out the way it came
+        const glm::vec3 back = m_feelTrail.size() > 2 ? m_feelTrail[m_feelTrail.size() - 2] : door;
+        const glm::vec3 to = back - m_strikeAt;
+        m_strikeAt += Unit(to, glm::vec3(0.0f)) * std::min(dt * 5.0f, glm::length(to));
+        return since < kFeelFor + 3.0f && glm::distance(m_strikeAt, door) > 0.5f;
+    }
+    // How much of it there is to put inside
+    float used = glm::distance(m_strands[which].points.front(), door);
+    for (size_t k = 0; k + 1 < m_feelTrail.size(); ++k)
+    {
+        used += glm::distance(m_feelTrail[k], m_feelTrail[k + 1]);
+    }
+    const float left = StrandReach(which) * kMostStretch * 0.92f - used;
+    const auto open = [&](const glm::vec3& at) { return (!world.roofed || world.roofed(at)) && (!world.clear || world.clear(m_strikeAt, at)); };
+    // Somebody moving about in there is heard
+    if (target != nullptr && target->alive)
+    {
+        const float quick = glm::length(target->velocity);
+        const glm::vec3 chest = target->feet + glm::vec3(0.0f, target->height * 0.55f, 0.0f);
+        const float away = glm::distance(chest, m_strikeAt);
+        if (quick > 1.8f && away < 4.0f + 2.0f * quick && away < left && (!world.clear || world.clear(m_strikeAt, chest)))
+        {
+            m_feelTo = chest;
+            m_feelNext = time + 0.5f;
+            m_feelQuick = true;
+        }
+    }
+    if (time >= m_feelNext || glm::distance(m_strikeAt, m_feelTo) < 0.25f)
+    {
+        const auto roll = [this]
+        {
+            m_feelRolls = m_feelRolls * 1664525u + 1013904223u;
+            return static_cast<float>(m_feelRolls >> 8) / static_cast<float>(1u << 24);
+        };
+        m_feelQuick = false;
+        m_feelTo = m_strikeAt;
+        for (int k = 0; k < 10; ++k)
+        {
+            // Along the floor, over what stands on it, up the walls
+            const float a = roll() * kTau;
+            const float high = k % 3 == 0 ? 0.25f : 0.3f + 1.6f * roll();
+            glm::vec3 at = m_strikeAt + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (1.1f + 2.6f * roll());
+            // Towards where they were, more often than not, but not at them
+            if (target != nullptr && k < 5 && roll() < 0.6f)
+            {
+                const glm::vec3 to = Unit(glm::vec3(target->feet.x - m_strikeAt.x, 0.0f, target->feet.z - m_strikeAt.z), glm::vec3(1.0f, 0.0f, 0.0f));
+                at = m_strikeAt + glm::angleAxis((roll() - 0.5f) * 1.9f, glm::vec3(0.0f, 1.0f, 0.0f)) * to * (1.1f + 1.8f * roll());
+            }
+            at.y = m_reachDoor.y + high;
+            if (glm::distance(at, m_strikeAt) < left && open(at))
+            {
+                m_feelTo = at;
+                break;
+            }
+        }
+        if (glm::distance(m_feelTo, m_strikeAt) < 0.1f && m_feelTrail.size() > 2)
+        {
+            m_feelTo = m_feelTrail[m_feelTrail.size() - 2];
+        }
+        m_feelNext = time + 0.7f + 1.1f * roll();
+    }
+    const glm::vec3 to = m_feelTo - m_strikeAt;
+    const float pace = m_feelQuick ? 5.2f : 2.3f;
+    m_feelSpeed += (pace * std::min(glm::length(to) / 0.6f, 1.0f) - m_feelSpeed) * std::min(dt * 5.0f, 1.0f);
+    m_strikeAt += Unit(to, glm::vec3(0.0f)) * std::min(m_feelSpeed * dt, glm::length(to));
+    return true;
+}
+
+glm::vec3 Giant::StrandTip() const
+{
+    return m_holder >= 0 && m_holder < static_cast<int>(m_strands.size()) ? m_strands[static_cast<size_t>(m_holder)].points.back() : glm::vec3(0.0f, -1.0e6f, 0.0f);
+}
+
+const GiantSensed* Giant::Touched(const GiantWorld& world, const std::vector<GiantSensed>& people, const glm::vec3& tip, float reach) const
+{
+    const GiantSensed* found = nullptr;
+    float nearest = reach;
+    for (const GiantSensed& who : people)
+    {
+        const float up = std::clamp(tip.y, who.feet.y + 0.15f, who.feet.y + std::max(who.height, 0.3f));
+        const glm::vec3 on{who.feet.x, up, who.feet.z};
+        const float off = glm::distance(tip, on);
+        if (who.alive && off < nearest && (FlatAway(tip, on) < 0.4f || !world.clear || world.clear(tip, on)))
+        {
+            nearest = off;
+            found = &who;
+        }
+    }
+    return found;
+}
+
+} // namespace pred

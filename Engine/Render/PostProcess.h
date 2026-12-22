@@ -4,6 +4,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <array>
 
@@ -98,6 +99,28 @@ public:
         int outHeight = 0;
     };
 
+    // Weather lying over the land in the distance, as a thing with a front and a height (fs_post_storm)
+    struct Storm
+    {
+        bool on = false;
+        std::array<glm::vec4, 16> amounts{};
+        glm::vec4 way{1.0f, 0.0f, 0.0f, 80.0f};
+        glm::vec4 middle{0.0f};
+        glm::vec4 body{300.0f, 0.9f, 150.0f, 0.0f};
+        glm::vec4 thick{0.0f};
+        float rolled = 0.0f;  // how far its billows have turned over, metres
+        float creases = 1.0f; // how dark
+        float from = 25.0f;   // how far out from the eye it is drawn
+        glm::vec3 eye{0.0f};
+        glm::vec3 light{0.5f};
+        glm::vec3 toSun{0.0f, 1.0f, 0.0f};
+        float sun = 0.0f;
+        glm::vec3 haze{0.5f};
+        float hazeEnd = 5000.0f;
+    };
+    // Over the solid world drawn so far, under what is drawn see-through after it. What it hides, to lay over that: rgb = its light, a = what comes through
+    bgfx::TextureHandle DrawStorm(const Storm& storm);
+
     bool Init(ShaderLibrary& shaders);
     void Shutdown();
 
@@ -171,6 +194,18 @@ private:
     bgfx::UniformHandle m_uVisor = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uVisorTint = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uVisorMove = BGFX_INVALID_HANDLE;
+    // Weather in the distance
+    bgfx::ProgramHandle m_stormProgram = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle m_stormUpProgram = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle m_stormOnProgram = BGFX_INVALID_HANDLE;
+    std::array<bgfx::UniformHandle, 9> m_uStorm{};
+    bgfx::FrameBufferHandle m_storm = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle m_stormColor = BGFX_INVALID_HANDLE;
+    bgfx::FrameBufferHandle m_stormUp = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle m_stormUpColor = BGFX_INVALID_HANDLE;
+    bool m_stormDrawn = false;
+    bgfx::UniformHandle m_sStorm = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uStormOn = BGFX_INVALID_HANDLE;
     bgfx::VertexBufferHandle m_triangle = BGFX_INVALID_HANDLE;
     bgfx::VertexLayout m_layout;
 

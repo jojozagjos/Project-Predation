@@ -79,6 +79,18 @@ bool SceneRenderer::InHiddenRegion(const Mesh& mesh, const glm::mat4& model) con
                        { return glm::all(glm::greaterThanEqual(centre, box.first)) && glm::all(glm::lessThanEqual(centre, box.second)); });
 }
 
+bool SceneRenderer::OutOfReach(const Mesh& mesh, const glm::mat4& model) const
+{
+    if (m_onlyNear.w <= 0.0f)
+    {
+        return false;
+    }
+    glm::vec3 centre = glm::vec3(model[3]);
+    float radius = 0.0f;
+    WorldSphere(mesh, model, centre, radius);
+    return glm::distance(centre, glm::vec3(m_onlyNear)) > m_onlyNear.w;
+}
+
 bool SceneRenderer::Init(ShaderLibrary& shaders)
 {
     m_program = shaders.LoadProgram("vs_mesh", "fs_mesh");
@@ -674,7 +686,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
                 return;
             }
             const glm::mat4 model = transform.Matrix();
-            if (!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, model))
+            if ((!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, model)) || OutOfReach(*mesh, model))
             {
                 return;
             }
@@ -842,7 +854,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
             {
                 return;
             }
-            if (!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, transform.Matrix()))
+            if ((!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, transform.Matrix())) || OutOfReach(*mesh, transform.Matrix()))
             {
                 return;
             }
@@ -1114,7 +1126,7 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
                 return;
             }
             const glm::mat4 model = transform.Matrix();
-            if (!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, model))
+            if ((!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, model)) || OutOfReach(*mesh, model))
             {
                 ready(renderer, *mesh);
                 return;

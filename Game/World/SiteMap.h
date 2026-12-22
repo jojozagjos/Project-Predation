@@ -81,6 +81,7 @@ public:
         ThinIce ice;
         float shown = 0.0f; // its cracks as they are seen
         BodyHandle body;
+        float drawn = 0.0f; // how much of its cracking shows, running after `shown`
         std::vector<Entity> slabs;
         std::vector<ThinIce::Slab> afloat;
         float since = 0.0f; // seconds since it went

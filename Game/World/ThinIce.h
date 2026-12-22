@@ -19,6 +19,8 @@ struct ThinIce
     // How thick the sound ice is, and the thin
     static constexpr float kThick = 0.32f;
     static constexpr float kThin = 0.11f;
+    // How far the top of it stands over the water
+    static constexpr float kFreeboard = 0.05f;
 
     glm::vec2 at{0.0f};
     float reach = 3.0f;           // to its furthest corner
@@ -38,7 +40,16 @@ struct ThinIce
     // The ice sheet cut round them: what is left, and the piece out of each
     static void Cut(const MeshData& sheet, const std::vector<ThinIce>& places, MeshData& left, std::vector<MeshData>& pieces);
 
-    // The broken edge of the sound ice round the hole, down through its thickness
+    // The broken edge of the sound ice, standing out over the hole
+    struct Tooth
+    {
+        glm::vec2 edge{0.0f};
+        glm::vec2 lip{0.0f};
+        float thick = kThin;
+    };
+    std::vector<Tooth> Teeth() const;
+    // Those as part of the sheet, and their faces down through its thickness
+    void Fringe(MeshData& sheet) const;
     MeshData Rim(float level) const;
     // A slab of it afloat in the hole, round its own middle
     struct Slab

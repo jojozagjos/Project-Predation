@@ -433,11 +433,8 @@ void PredationGame::UpdateCreatureSounds(float dt)
         const float health = creature.Health() / std::max(creature.MaxHealth(), 1.0f);
         if (creature.Alive() && health < heard.health - 0.004f && m_soundClock - heard.hurtAt > 0.6f)
         {
-            // Badly hurt and going for them, it screams
-            const bool raging = health < 0.45f && m_soundClock - heard.rageAt > 25.0f && (creature.Doing() == Behavior::Hunt || creature.Doing() == Behavior::Attack);
-            PlayNamed(raging ? "Creature/rage" : "Creature/hurt", head, 0.9f * kCreatureLoud, pitch * (0.94f + 0.12f * Random01()));
-            heard.hurtAt = m_soundClock + (raging ? 2.0f : 0.0f);
-            heard.rageAt = raging ? m_soundClock : heard.rageAt;
+            PlayNamed("Creature/hurt", head, 0.9f * kCreatureLoud, pitch * (0.94f + 0.12f * Random01()));
+            heard.hurtAt = m_soundClock;
         }
         heard.health = health;
         if (heard.alive && !creature.Alive())
@@ -478,17 +475,6 @@ void PredationGame::UpdateCreatureSounds(float dt)
             heard.breathAt = m_soundClock + (2.6f + 2.2f * Random01()) * breathPace;
         }
 
-        // Its nose at the air or the ground, looking about for somebody
-        const bool nosing = doing == Behavior::Roam || doing == Behavior::Investigate || doing == Behavior::Search;
-        if (nosing && creature.Speed() < 1.6f && creature.CurrentAction().kind == RigAction::None && !silent && m_soundClock >= heard.sniffAt)
-        {
-            if (heard.sniffAt > 0.0f)
-            {
-                PlayNamed("Creature/sniff", head, 0.22f * kCreatureLoud, pitch * (0.95f + 0.1f * Random01()));
-            }
-            heard.sniffAt = m_soundClock + 7.0f + 9.0f * Random01();
-        }
-
         // What it has in mind, now and then
         if (m_soundClock >= heard.voiceAt)
         {
@@ -506,7 +492,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
             case Behavior::Observe:
             case Behavior::Roam:
                 // Low, and only now and then
-                voice = Random01() < 0.45f ? "Creature/mutter" : "Creature/chitter";
+                voice = Random01() < 0.45f ? "" : "Creature/chitter";
                 gain = 0.3f;
                 break;
             case Behavior::Warn:
@@ -687,6 +673,8 @@ void PredationGame::UpdateAmbience(float dt)
             sum += wall ? wall.distance : 30.0f;
         }
         const float across = sum / 8.0f;
+        // With a window of it broken, half outdoors
+        m_openAir = m_zoneIndoor > 0.5f && m_facility.Built() && m_facility.Contains(ear) ? OpenToOutside(ear) : 0.0f;
         AudioEngine::Room room;
         if (m_zoneTight > 0.5f)
         {
@@ -695,7 +683,7 @@ void PredationGame::UpdateAmbience(float dt)
         else if (m_zoneIndoor > 0.5f)
         {
             const float size = std::clamp((across - 2.0f) / 16.0f + (roof ? std::min(roof.distance, 10.0f) / 40.0f : 0.0f), 0.0f, 1.0f);
-            room = {size, 0.45f - 0.2f * size, 0.14f + 0.22f * size};
+            room = {size, glm::mix(0.45f - 0.2f * size, 0.8f, 0.6f * m_openAir), (0.14f + 0.22f * size) * (1.0f - 0.6f * m_openAir)};
         }
         else
         {
@@ -723,13 +711,15 @@ void PredationGame::UpdateAmbience(float dt)
     const float heavy = glm::smoothstep(0.55f, 0.9f, rain);
     const float gale = (atSite || atOutpost) && kind != Weather::Kind::Dust && kind != Weather::Kind::Snow ? glm::smoothstep(7.0f, 18.0f, windSpeed) : 0.0f;
     // Heard before it is here
-    const float coming = atSite || atOutpost ? 0.55f * glm::smoothstep(60.0f, 2.0f, SiteFront(atOutpost ? m_outpostGround : m_facility, m_campaign.clock).due) : 0.0f;
+    const float coming = atSite || atOutpost ? 0.55f * std::min(m_weatherField.Coming(m_renderEye, 60.0f), 1.0f) : 0.0f;
     const float sand = kind == Weather::Kind::Dust ? std::max(amount, coming) : 0.0f;
     const float blizzard = kind == Weather::Kind::Snow ? std::max(glm::smoothstep(0.45f, 0.9f, amount), coming) : 0.0f;
     const float cabin = atSite && m_facility.Shuttle().Aboard(m_renderEye) ? 1.0f : 0.0f;
     // Riding in either shuttle, the ears are in its air
     const bool riding = cabin > 0.5f || (m_map == MapChoice::Ship && m_ship.Built() && m_ship.Shuttle().Aboard(m_renderEye));
     const float under = std::max(m_zoneIndoor, cabin);
+    // What shuts the weather out, less what a broken window lets in
+    const float shut = under * (1.0f - 0.8f * m_openAir * (1.0f - cabin));
     float roofOver = 1.0f;
     if (atSite && cabin < 0.5f && m_zoneIndoor > 0.5f)
     {
@@ -746,10 +736,10 @@ void PredationGame::UpdateAmbience(float dt)
             }
         }
     }
-    const float outside = (1.0f - under) + (0.05f + 0.07f * roofOver) * under;
+    const float outside = (1.0f - shut) + (0.05f + 0.07f * roofOver) * shut;
     const bool airless = m_map == MapChoice::Facility && m_facility.Built() && !PlaceConditions(m_facility.Plan().sky.fogEnd).air;
     const float air = (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed)) || (airless && under < 0.5f) ? 0.0f : 1.0f;
-    const bool brokenOpen = airless && m_facility.InRuin(m_renderEye);
+    const bool brokenOpen = airless && (m_facility.InRuin(m_renderEye) || (m_openAir > 0.05f && m_airRushes.empty()));
     m_earInVacuum = air < 0.5f && (m_zoneIndoor < 0.5f || brokenOpen) && !riding;
     audio.SetVacuum(m_earInVacuum && inGame > 0.5f ? 1.0f : 0.0f);
     // Under water, the open air above is hardly there
@@ -760,7 +750,7 @@ void PredationGame::UpdateAmbience(float dt)
     const float targets[kAmbienceLoops] = {
         m_zoneIndoor * (1.0f - m_zoneTight) * (1.0f - cabin),                 // the room (not the shuttle's cabin)
         m_zoneIndoor * (1.0f - m_zoneTight) * 0.8f * (1.0f - cabin) + 0.1f * (1.0f - under) * air * surfaced, // air in the ducts, faint outside
-        ((1.0f - under) + 0.04f * under) * windiness * air * (airless ? 0.0f : 1.0f) * surfaced, // wind, a breath of it indoors
+        ((1.0f - shut) + 0.04f * shut) * windiness * air * (airless ? 0.0f : 1.0f) * surfaced, // wind, a breath of it indoors
         m_zoneTight,                                                          // inside the vent itself
         rain * (1.0f - heavy) * outside * dulled,
         rain * heavy * outside * dulled,                                      // heavy rain
@@ -774,7 +764,7 @@ void PredationGame::UpdateAmbience(float dt)
         m_underwater,                                                         // under water
     };
     // Muffled under a roof or a hull
-    const float muffled = std::clamp(under * 0.92f + m_zoneTight * 0.05f, 0.0f, 0.97f);
+    const float muffled = std::clamp(shut * 0.92f + m_zoneTight * 0.05f, 0.0f, 0.97f);
     const float occlusion[kAmbienceLoops] = {0.0f, 0.0f, muffled, 0.0f, muffled, muffled, 0.15f, 0.1f, muffled, muffled, muffled, muffled, 0.0f, 0.0f};
     const float ease = 1.0f - std::exp(-1.6f * dt);
     for (int i = 0; i < kAmbienceLoops; ++i)

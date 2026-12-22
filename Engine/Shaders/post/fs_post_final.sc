@@ -22,6 +22,9 @@ uniform vec4 u_postVisor;     // through a helmet's visor
 uniform vec4 u_postVisorTint;
 uniform vec4 u_postVisorMove;
 uniform mat4 u_aoInvProj; // the picture's projection, back
+// Weather in the distance (fs_post_storm), a = what is seen through it
+SAMPLER2D(s_storm, 6);
+uniform vec4 u_stormOn;
 uniform mat4 u_airView;
 uniform vec4 u_aoFog;
 uniform vec4 u_waterline;       // at the surface of water
@@ -331,7 +334,7 @@ void main()
 			float fogged = clamp((enter - u_aoFog.x) / max(u_aoFog.y - u_aoFog.x, 1.0), 0.0, 1.0) * (u_aoFog.y >= 1.0 ? 1.0 : 0.0);
 			color = mix(color, cloudless, fogged);
 		}
-		color = mix(cloudless, color, curve * u_cloudRing.x);
+		color = mix(cloudless, color, curve * u_cloudRing.x * (u_stormOn.x > 0.5 ? texture2DLod(s_storm, uv, 0.0).a : 1.0));
 	}
 
 	// The air burning round a craft going in, seen out of its windows

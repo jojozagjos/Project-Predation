@@ -1734,7 +1734,7 @@ MeshData SiteTerrain::SpanMesh(size_t index) const
             const uint32_t n = (r + 1) % kRound;
             const uint32_t a = k * kRound;
             const uint32_t b = a + kRound;
-            mesh.indices.insert(mesh.indices.end(), {a + r, a + n, b + r, a + n, b + n, b + r});
+            mesh.indices.insert(mesh.indices.end(), {a + r, b + r, a + n, a + n, b + r, b + n});
         }
     }
     std::vector<glm::vec3> normals(mesh.vertices.size(), glm::vec3(0.0f));

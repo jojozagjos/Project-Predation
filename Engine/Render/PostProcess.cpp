@@ -114,6 +114,18 @@ bool PostProcess::Init(ShaderLibrary& shaders)
     m_sDepth = bgfx::createUniform("s_depth", bgfx::UniformType::Sampler);
     m_sAirNoise = bgfx::createUniform("s_airNoise", bgfx::UniformType::Sampler);
     m_airNoise = MakeAirNoise();
+    m_stormProgram = shaders.LoadProgram("vs_post", "fs_post_storm");
+    m_stormUpProgram = shaders.LoadProgram("vs_post", "fs_post_stormup");
+    m_stormOnProgram = shaders.LoadProgram("vs_post", "fs_post_stormon");
+    {
+        constexpr std::array<const char*, 9> kNames{"u_stormAmounts", "u_stormWay", "u_stormMiddle", "u_stormAt", "u_stormBody", "u_stormThick", "u_stormLight", "u_stormSun", "u_stormHaze"};
+        for (size_t i = 0; i < kNames.size(); ++i)
+        {
+            m_uStorm[i] = bgfx::createUniform(kNames[i], bgfx::UniformType::Vec4, i == 0 ? 16 : 1);
+        }
+    }
+    m_sStorm = bgfx::createUniform("s_storm", bgfx::UniformType::Sampler);
+    m_uStormOn = bgfx::createUniform("u_stormOn", bgfx::UniformType::Vec4);
     m_uAir = bgfx::createUniform("u_air", bgfx::UniformType::Vec4);
     m_uWaterline = bgfx::createUniform("u_waterline", bgfx::UniformType::Vec4);
     m_uWaterlineColour = bgfx::createUniform("u_waterlineColour", bgfx::UniformType::Vec4);
@@ -165,6 +177,15 @@ void PostProcess::DestroyTargets()
         *handle = BGFX_INVALID_HANDLE;
     }
     m_aoColor = m_aoBlurColor = BGFX_INVALID_HANDLE;
+    for (bgfx::FrameBufferHandle* handle : {&m_storm, &m_stormUp})
+    {
+        if (bgfx::isValid(*handle))
+        {
+            bgfx::destroy(*handle);
+        }
+        *handle = BGFX_INVALID_HANDLE;
+    }
+    m_stormColor = m_stormUpColor = BGFX_INVALID_HANDLE;
     for (size_t i = 0; i < m_bloom.size(); ++i)
     {
         if (bgfx::isValid(m_bloom[i]))
@@ -223,7 +244,16 @@ void PostProcess::Shutdown()
         bgfx::destroy(m_airNoise);
     }
     m_airNoise = BGFX_INVALID_HANDLE;
-    for (bgfx::UniformHandle* handle : {&m_uFire, &m_sAirNoise})
+    for (bgfx::UniformHandle& handle : m_uStorm)
+    {
+        if (bgfx::isValid(handle))
+        {
+            bgfx::destroy(handle);
+        }
+        handle = BGFX_INVALID_HANDLE;
+    }
+    m_stormProgram = m_stormUpProgram = m_stormOnProgram = BGFX_INVALID_HANDLE;
+    for (bgfx::UniformHandle* handle : {&m_uFire, &m_sAirNoise, &m_sStorm, &m_uStormOn})
     {
         if (bgfx::isValid(*handle))
         {
@@ -283,6 +313,11 @@ bgfx::FrameBufferHandle PostProcess::Prepare(int width, int height, int msaa)
         m_ao = bgfx::createFrameBuffer(1, &m_aoColor, true);
         m_aoBlurColor = bgfx::createTexture2D(w, h, false, 1, format, BGFX_TEXTURE_RT | sampling);
         m_aoBlur = bgfx::createFrameBuffer(1, &m_aoBlurColor, true);
+        m_stormColor = bgfx::createTexture2D(static_cast<uint16_t>((width + 1) / 2), static_cast<uint16_t>((height + 1) / 2), false, 1, bgfx::TextureFormat::RGBA16F,
+                                             BGFX_TEXTURE_RT | sampling | BGFX_SAMPLER_POINT);
+        m_storm = bgfx::createFrameBuffer(1, &m_stormColor, true);
+        m_stormUpColor = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_RT | sampling);
+        m_stormUp = bgfx::createFrameBuffer(1, &m_stormUpColor, true);
     }
     int levelWidth = width;
     int levelHeight = height;
@@ -314,8 +349,67 @@ void PostProcess::FullScreen(bgfx::ViewId view, bgfx::ProgramHandle program, uin
     bgfx::submit(view, program);
 }
 
+bgfx::TextureHandle PostProcess::DrawStorm(const Storm& storm)
+{
+    if (!storm.on || !Active() || !bgfx::isValid(m_sceneDepth) || !bgfx::isValid(m_storm) || !bgfx::isValid(m_stormUp) || !bgfx::isValid(m_stormProgram) ||
+        !bgfx::isValid(m_stormUpProgram) || !bgfx::isValid(m_stormOnProgram))
+    {
+        return BGFX_INVALID_HANDLE;
+    }
+    m_stormDrawn = true;
+    const Settings& s = m_settings;
+    const float flip[4] = {bgfx::getCaps()->originBottomLeft ? 1.0f : 0.0f, 0.0f, 0.0f, storm.rolled};
+    const float texel[4] = {1.0f / static_cast<float>(m_width), 1.0f / static_cast<float>(m_height), static_cast<float>(m_width), static_cast<float>(m_height)};
+    const float depth[4] = {0.0f, 0.0f, Depth::Clear(), bgfx::getCaps()->homogeneousDepth ? 1.0f : 0.0f};
+    const glm::mat4 unturn = glm::transpose(glm::mat4(glm::mat3(s.view)));
+    const glm::mat4 inverse = glm::inverse(s.projection);
+    const uint64_t write = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A;
+    const auto frame = [&]
+    {
+        bgfx::setUniform(m_uFlip, flip);
+        bgfx::setUniform(m_uTexel, texel);
+        bgfx::setUniform(m_uAoParams, depth);
+        bgfx::setUniform(m_uAirView, glm::value_ptr(unturn));
+        bgfx::setUniform(m_uAoInvProj, glm::value_ptr(inverse));
+        bgfx::setTexture(4, m_sDepth, m_sceneDepth);
+    };
+    const glm::vec4 values[] = {storm.way,
+                                storm.middle,
+                                glm::vec4(storm.eye, storm.from),
+                                storm.body,
+                                storm.thick,
+                                glm::vec4(storm.light, storm.creases),
+                                glm::vec4(glm::normalize(storm.toSun + glm::vec3(0.0f, 1.0e-4f, 0.0f)), storm.sun),
+                                glm::vec4(storm.haze, std::max(storm.hazeEnd, 10.0f))};
+    bgfx::setViewFrameBuffer(Renderer::kViewStorm, m_storm);
+    bgfx::setViewRect(Renderer::kViewStorm, 0, 0, static_cast<uint16_t>((m_width + 1) / 2), static_cast<uint16_t>((m_height + 1) / 2));
+    bgfx::setViewClear(Renderer::kViewStorm, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
+    frame();
+    bgfx::setUniform(m_uStorm[0], storm.amounts.data(), 16);
+    for (size_t i = 0; i < std::size(values); ++i)
+    {
+        bgfx::setUniform(m_uStorm[i + 1], glm::value_ptr(values[i]));
+    }
+    bgfx::setTexture(5, m_sAirNoise, m_airNoise);
+    FullScreen(Renderer::kViewStorm, m_stormProgram, write);
+
+    bgfx::setViewFrameBuffer(Renderer::kViewStorm + 1, m_stormUp);
+    bgfx::setViewRect(Renderer::kViewStorm + 1, 0, 0, static_cast<uint16_t>(m_width), static_cast<uint16_t>(m_height));
+    bgfx::setViewClear(Renderer::kViewStorm + 1, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
+    frame();
+    bgfx::setTexture(0, m_sScene, m_stormColor);
+    FullScreen(Renderer::kViewStorm + 1, m_stormUpProgram, write);
+
+    bgfx::setUniform(m_uFlip, flip);
+    bgfx::setTexture(0, m_sScene, m_stormUpColor);
+    FullScreen(Renderer::kViewTranslucent, m_stormOnProgram, BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_SRC_ALPHA));
+    return m_stormUpColor;
+}
+
 void PostProcess::Apply(float seconds, bool originBottomLeft)
 {
+    const bool stormy = m_stormDrawn;
+    m_stormDrawn = false;
     if (!Active())
     {
         return;
@@ -559,6 +653,13 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
     }
     bgfx::setTexture(1, m_sBloom, m_bloomColor[0]);
     bgfx::setTexture(5, m_sAirNoise, m_airNoise);
+    // What of the clouds the weather in front of them hides
+    const float stormOn[4] = {stormy ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+    bgfx::setUniform(m_uStormOn, stormOn);
+    if (stormy)
+    {
+        bgfx::setTexture(6, m_sStorm, m_stormUpColor);
+    }
     const float adapt[4] = {std::max(s.adaptReference, 1.0e-4f), eye ? s.adapt : 0.0f, s.adaptDarker, s.adaptBrighter};
     bgfx::setUniform(m_uAdapt, adapt);
     if (eye)
