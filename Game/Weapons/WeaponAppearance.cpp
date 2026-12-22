@@ -231,6 +231,11 @@ void ApplyWeaponSockets(WeaponVisual& visual, const ModelAsset& model,
     {
         visual.muzzle = {0.0f, height * 0.32f, length * 0.8f};
     }
+    if (const ModelSocket* socket = model.FindSocket("pilot"))
+    {
+        visual.pilot = socket->position;
+        visual.hasPilot = true;
+    }
     if (const ModelSocket* socket = model.FindSocket("magazine"))
     {
         visual.magazineSeated = socket->position;

@@ -1089,6 +1089,17 @@ glm::vec3 PlayerBody::MuzzlePoint() const
     return m_weaponTransform.position + m_weaponTransform.rotation * m_weaponVisual.muzzle;
 }
 
+bool PlayerBody::PilotPoint(glm::vec3& out, glm::vec3& along) const
+{
+    if (!HasWeapon() || !m_weaponVisual.hasPilot || !m_shown)
+    {
+        return false;
+    }
+    out = glm::vec3(m_weaponMatrix * glm::vec4(m_weaponVisual.pilot, 1.0f));
+    along = glm::normalize(glm::vec3(m_weaponMatrix[2]));
+    return true;
+}
+
 // Two failures with one cause
 glm::vec3 PlayerBody::ClearOfWorld(PhysicsWorld& physics, const glm::vec3& eye, glm::vec3 wanted,
                                    float clearance) const

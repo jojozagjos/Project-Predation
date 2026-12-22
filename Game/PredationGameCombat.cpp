@@ -164,7 +164,7 @@ void PredationGame::ApplyPlayerDamage(uint8_t player, float amount, uint8_t kill
     }
 
     const std::string_view why = cause != nullptr ? cause : "";
-    if (!Suit::IsExposure(cause) && why != "lava" && why != "acid" && why != "console")
+    if (!Suit::IsExposure(cause) && why != "lava" && why != "acid" && why != "fire" && why != "console")
     {
         const SuitRatings ratings = SuitRatingsOf(player);
         amount *= ratings.hits;
@@ -177,7 +177,7 @@ void PredationGame::ApplyPlayerDamage(uint8_t player, float amount, uint8_t kill
             amount = health - 1.0f;
         }
     }
-    else if (why == "lava" || why == "acid")
+    else if (why == "lava" || why == "acid" || why == "fire")
     {
         amount *= SuitRatingsOf(player).burns;
     }
@@ -498,18 +498,20 @@ void PredationGame::ResolveShots()
         return;
     }
     PhysicsWorld& physics = m_app->GetPhysics();
-    m_weaponKick = 1.0f;
+    const WeaponDefinition* held = EquippedWeapon();
+    const bool flame = held != nullptr && held->flame;
+    m_weaponKick = flame ? 0.0f : 1.0f;
     // A different flash every shot
     m_body.SetMuzzleFlashShape(
         glm::two_pi<float>() * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX),
         0.78f + 0.44f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX));
     for (size_t i = 0; i < m_shots.size(); ++i)
     {
-        if (m_shots[i].pellet)
+        if (m_shots[i].pellet || flame)
         {
             continue;
         }
-        PlaySound(GunshotFor(EquippedWeapon()).Pick(), MuzzlePosition(), 0.85f, 1.0f, false);
+        PlaySound(GunshotFor(held).Pick(), MuzzlePosition(), 0.85f, 1.0f, false);
         // The brass, a moment later, at your feet
         QueueSound(0.35f + 0.3f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX), "Weapons/casing",
                    m_player.State().position + glm::vec3(0.35f, 0.05f, 0.0f), 0.35f);
@@ -529,6 +531,12 @@ void PredationGame::ResolveShots()
             m_client.SendShot(message);
 
             ShotResult predicted = ResolveShot(physics, shot);
+            if (flame)
+            {
+                FlamePuff(LocalPlayerId(), *held, DrawnMuzzle(), shot.origin, predicted ? predicted.position : shot.origin + shot.direction * shot.range,
+                          predicted.surface && CreatureForBody(predicted.body) == nullptr, predicted.normal, predicted.body);
+                continue;
+            }
             if (CreatureForBody(predicted.body) != nullptr)
             {
                 predicted.surface = false;
@@ -550,7 +558,7 @@ void PredationGame::ResolveShots()
 
         ShotResult result = ResolveShot(physics, shot);
         ResolvePlayerHits(shot, LocalPlayerId(), result, PosesNow());
-        const bool struckCreature = OnShotResolved(result, shot.origin, LocalPlayerId());
+        const bool struckCreature = !flame && OnShotResolved(result, shot.origin, LocalPlayerId());
 
         Tracer tracer;
         tracer.from = DrawnMuzzle();
@@ -560,9 +568,17 @@ void PredationGame::ResolveShots()
         tracer.surface = result.surface;
         tracer.body = result.body;
         tracer.normal = result.normal;
-        AnchorTracer(tracer);
-        m_tracers.push_back(tracer);
-        PlayImpact(tracer);
+        if (flame)
+        {
+            tracer.surface = result.surface && CreatureForBody(result.body) == nullptr;
+            FlamePuff(LocalPlayerId(), *held, tracer.from, shot.origin, tracer.to, tracer.surface, result.normal, result.body);
+        }
+        else
+        {
+            AnchorTracer(tracer);
+            m_tracers.push_back(tracer);
+            PlayImpact(tracer);
+        }
 
         if (m_sessionMode == SessionMode::Host)
         {
@@ -577,7 +593,7 @@ void PredationGame::ResolveShots()
             m_host.Broadcast(event);
         }
 
-        if (!result)
+        if (!result || flame)
         {
             continue;
         }

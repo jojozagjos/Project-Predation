@@ -18,6 +18,9 @@ struct Sprite
     float size = 0.05f;     // across, metres
     float length = 0.0f;    // along `along`, metres, for a streak
     glm::vec3 along{0.0f, -1.0f, 0.0f};
+    // Torn into tongues, 0 to 1 (a flame), and which tearing
+    float torn = 0.0f;
+    float seed = 0.0f;
 };
 
 // Sprites drawn over the picture already there, blended, farthest first

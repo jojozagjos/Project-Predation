@@ -372,6 +372,8 @@ public:
     bool HasWeapon() const { return m_hasWeapon; }
     // Where a round would appear to leave the model, for the muzzle flash
     glm::vec3 MuzzlePoint() const;
+    // Where a burner's pilot flame is, if that is what is held and shown
+    bool PilotPoint(glm::vec3& out, glm::vec3& along) const;
     // Where the weapon is held
     glm::vec3 WeaponOrigin() const { return m_weaponTransform.position; }
     // The point on the weapon the carry tuning actually places

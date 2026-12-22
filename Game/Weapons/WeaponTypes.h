@@ -65,6 +65,8 @@ struct WeaponDefinition
     float scopeZoom = 0.0f;
     // Loaded a round at a time, each reload_seconds, until full or the trigger is pulled
     bool loadSingly = false;
+    // Throws burning fuel: each round a tenth of a second of it
+    bool flame = false;
     // Pellets a shot, and how far they spread round where it went
     int pellets = 1;
     float pelletSpread = 0.0f;

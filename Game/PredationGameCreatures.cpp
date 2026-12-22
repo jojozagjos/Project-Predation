@@ -738,38 +738,42 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
     }
     if (IsAuthority())
     {
-        const bool wasAlive = creature->Alive();
-        creature->TakeDamage(result.damage, shooter, origin, m_creatureClock, result.body);
-        // Shot while going about somebody some way
-        if (wasAlive)
-        {
-            LearnFrom(*creature, !creature->Alive() ? -2.0f : -std::min(result.damage / std::max(creature->MaxHealth(), 1.0f) * 6.0f, 1.0f),
-                      !creature->Alive() ? "killed" : "shot");
-            for (const std::unique_ptr<Creature>& other : m_creatures)
-            {
-                const float apart = glm::distance(other->Eye(), creature->Eye());
-                if (other.get() == creature || !other->Alive() || apart > 25.0f || apart < 1e-3f)
-                {
-                    continue;
-                }
-                const RayHit wall = m_app->GetPhysics().RayCastStatic(other->Eye(), (creature->Eye() - other->Eye()) / apart, apart);
-                if (!wall)
-                {
-                    other->Brain().OnKinHurt(shooter, result.damage, m_creatureClock, other->MaxHealth());
-                }
-            }
-            // It cries out
-            float& cried = m_hurtCryAt[creature->NetId()];
-            if (creature->Alive() && m_creatureClock >= cried)
-            {
-                cried = m_creatureClock + 6.0f;
-                m_calls.push_back({creature->Position(), creature->NetId()});
-                PlaySound(m_sounds.death.Pick(), creature->Eye(), 0.7f, 0.7f);
-            }
-        }
+        CreatureHurt(*creature, result.damage, shooter, origin, result.body, "shot");
     }
     result.surface = false;
     return true;
+}
+
+void PredationGame::CreatureHurt(Creature& creature, float amount, int by, const glm::vec3& from, BodyHandle hit, const char* how)
+{
+    const bool wasAlive = creature.Alive();
+    creature.TakeDamage(amount, by, from, m_creatureClock, hit);
+    if (!wasAlive)
+    {
+        return;
+    }
+    LearnFrom(creature, !creature.Alive() ? -2.0f : -std::min(amount / std::max(creature.MaxHealth(), 1.0f) * 6.0f, 1.0f), !creature.Alive() ? "killed" : how);
+    for (const std::unique_ptr<Creature>& other : m_creatures)
+    {
+        const float apart = glm::distance(other->Eye(), creature.Eye());
+        if (other.get() == &creature || !other->Alive() || apart > 25.0f || apart < 1e-3f)
+        {
+            continue;
+        }
+        const RayHit wall = m_app->GetPhysics().RayCastStatic(other->Eye(), (creature.Eye() - other->Eye()) / apart, apart);
+        if (!wall)
+        {
+            other->Brain().OnKinHurt(by, amount, m_creatureClock, other->MaxHealth());
+        }
+    }
+    // It cries out
+    float& cried = m_hurtCryAt[creature.NetId()];
+    if (creature.Alive() && m_creatureClock >= cried)
+    {
+        cried = m_creatureClock + 6.0f;
+        m_calls.push_back({creature.Position(), creature.NetId()});
+        PlaySound(m_sounds.death.Pick(), creature.Eye(), 0.7f, 0.7f);
+    }
 }
 
 float PredationGame::NearestAvatarAlong(const glm::vec3& from, const glm::vec3& way, float within) const
@@ -830,7 +834,7 @@ float PredationGame::LightAt(const glm::vec3& feet, bool torchOn) const
             light = std::min(strength, 1.0f);
         }
     }
-    light = std::max(light, FlareLightAt(chest));
+    light = std::max({light, FlareLightAt(chest), FireLightAt(chest)});
     return torchOn ? std::max(light, 0.95f) : light;
 }
 

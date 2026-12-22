@@ -25,6 +25,7 @@
     {"key": "ammo:carbine", "group": "ammunition", "name": "Carbine Rounds", "price": 70, "pack": 60},
     {"key": "ammo:rifle", "group": "ammunition", "name": "Rifle Rounds", "price": 90, "pack": 10},
     {"key": "ammo:shotgun", "group": "ammunition", "name": "Shotgun Shells", "price": 60, "pack": 10},
+    {"key": "ammo:flamethrower", "group": "ammunition", "name": "Burner Fuel", "price": 110, "pack": 80},
     {"key": "multitool", "group": "tools", "price": 90},
     {"key": "circuit_tester", "group": "tools", "price": 90},
     {"key": "site_map", "group": "tools", "price": 160},
@@ -35,6 +36,7 @@
     {"key": "carbine", "group": "weapons", "price": 750},
     {"key": "shotgun", "group": "weapons", "price": 1100},
     {"key": "rifle", "group": "weapons", "price": 1400},
+    {"key": "flamethrower", "group": "weapons", "price": 1900},
     {"key": "part:drive_coil", "group": "ship parts", "name": "Drive Coil", "price": 1400},
     {"key": "part:sensor_array", "group": "ship parts", "name": "Sensor Array", "price": 1100},
     {"key": "part:servo_pack", "group": "ship parts", "name": "Servo Pack", "price": 900}

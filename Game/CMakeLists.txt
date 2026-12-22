@@ -15,6 +15,7 @@ set(PRED_GAME_SOURCES
     PredationGameCreatures.cpp
     PredationGameGiants.cpp
     PredationGameItems.cpp
+    PredationGameFire.cpp
     PredationGameSounds.cpp
     PredationGameDrone.cpp
     PredationGameMission.cpp
@@ -205,6 +206,8 @@ set(PRED_GAME_SOURCES
     World/Footprints.h
     World/Footprints.cpp
     World/Particles.cpp
+    World/Flames.h
+    World/Flames.cpp
     World/Splashes.h
     World/Splashes.cpp
     World/ShipLayout.h

@@ -1680,7 +1680,10 @@ TEST_CASE("Both hands reach the grips on a carbine and a pistol", "[body][pose][
         const glm::vec3 onLine = origin + barrel * along;
         INFO(key << ": support hand sits " << glm::distance(support, onLine) * 100.0f
                  << " cm off the barrel line, " << along * 100.0f << " cm along it");
-        CHECK(glm::distance(support, onLine) < 0.10f);
+        // On a long gun the palm is under the handguard, so the wrist is a palm's length from there
+        const bool longGun = visual.supportGrip.z - visual.triggerGrip.z > 0.08f;
+        const glm::vec3 held = longGun ? origin + hold * visual.supportUnder : onLine;
+        CHECK(glm::distance(support, held) < 0.10f);
 
         const float triggerAlong = glm::dot(trigger - origin, barrel);
         INFO(key << ": support wrist at " << along * 100.0f << " cm along the barrel, trigger wrist at "
@@ -2865,7 +2868,7 @@ TEST_CASE("The weapon stays put on screen as the view pitches", "[body][pose][we
     CHECK(worst < 0.22f);
 }
 
-TEST_CASE("Looking near straight up lowers the weapon rather than raising the hands",
+TEST_CASE("Looking near straight up keeps the firing hand low and the other where it holds the weapon",
           "[body][pose][weapon]")
 {
     BodyHarness harness;
@@ -2882,25 +2885,21 @@ TEST_CASE("Looking near straight up lowers the weapon rather than raising the ha
     {
         harness.input.pitch = glm::radians(lookDegrees);
         harness.Settle(90);
-        const float eye = harness.View().eyePosition.y;
-        return std::max(harness.Bone(harness.Rig().hand[0]).y,
-                        harness.Bone(harness.Rig().hand[1]).y) -
-               eye;
+        return harness.Bone(harness.Rig().hand[1]).y - harness.View().eyePosition.y;
     };
+    const auto supportOnWeapon = [&]
+    { return glm::inverse(harness.body.WeaponRotation()) * (harness.Bone(harness.Rig().hand[0]) - harness.body.WeaponOrigin()); };
 
     // Level, and at the top of the range
     const float atLevel = heightAboveEye(0.0f);
+    const glm::vec3 heldLevel = supportOnWeapon();
     const float atSteep = heightAboveEye(85.0f);
-    // Which hand, because the fix is different for each
-    const float eyeNow = harness.View().eyePosition.y;
-    INFO("hands sat " << atLevel * 100.0f << " cm above the eye level, and " << atSteep * 100.0f
-                      << " cm looking up 85 degrees (trigger hand "
-                      << (harness.Bone(harness.Rig().hand[0]).y - eyeNow) * 100.0f
-                      << ", support hand "
-                      << (harness.Bone(harness.Rig().hand[1]).y - eyeNow) * 100.0f << ")");
+    const float slid = glm::distance(supportOnWeapon(), heldLevel);
+    INFO("the firing hand sat " << atLevel * 100.0f << " cm above the eye level, and " << atSteep * 100.0f
+                                << " cm looking up 85 degrees; the other slid " << slid * 100.0f << " cm on the weapon");
     CHECK(atLevel < 0.0f);
-    // Below the top of the head
-    CHECK(atSteep < 0.12f);
+    CHECK(atSteep < 0.0f);
+    CHECK(slid < 0.02f);
 
     harness.input.pitch = glm::radians(85.0f);
     harness.Settle(90);

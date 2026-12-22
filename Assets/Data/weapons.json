@@ -125,6 +125,37 @@
       "size": [ 0.07, 0.18, 1.2 ],
       "color": [ 0.16, 0.15, 0.14 ],
       "muzzle_forward": 0.49
+    },
+    {
+      "key": "flamethrower",
+      "name": "CIRRA Kiln",
+      "item": "flamethrower",
+      "model": "kiln_burner",
+      "flame": true,
+      "fire_mode": "auto",
+      "rounds_per_minute": 600,
+      "magazine": 80,
+      "reserve": 80,
+      "reload_seconds": 2.7,
+      "reload_empty_seconds": 3.5,
+      "reload_sounds": [{"at": 0.18, "sound": "Weapons/mag_out"}, {"at": 0.71, "sound": "Weapons/mag_in"}],
+      "reload_empty_sounds": [{"at": 0.14, "sound": "Weapons/mag_out"}, {"at": 0.55, "sound": "Weapons/mag_in"}, {"at": 0.72, "sound": "Items/flare_strike"}],
+      "damage": 7,
+      "range": 10,
+      "spread_hip": 2.0,
+      "spread_aim": 1.2,
+      "spread_per_shot": 0.0,
+      "spread_max": 2.0,
+      "spread_recover": 3.0,
+      "recoil_pitch": 0.0,
+      "recoil_yaw": 0.0,
+      "recoil_rise": 20.0,
+      "shake_amount": 0.25,
+      "aim_seconds": 0.34,
+      "aim_speed_scale": 0.5,
+      "size": [ 0.09, 0.26, 0.87 ],
+      "color": [ 0.15, 0.16, 0.15 ],
+      "muzzle_forward": 0.45
     }
   ]
 }

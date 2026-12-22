@@ -14,7 +14,7 @@ namespace
 struct Corner
 {
     float x, y, z;
-    float u, v;
+    float u, v, torn, seed;
     float r, g, b, a;
 };
 
@@ -25,7 +25,7 @@ bool SpriteRenderer::Init(ShaderLibrary& shaders)
     m_program = shaders.LoadProgram("vs_sprite", "fs_sprite");
     m_layout.begin()
         .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord0, 4, bgfx::AttribType::Float)
         .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Float)
         .end();
     return bgfx::isValid(m_program);
@@ -93,7 +93,7 @@ void SpriteRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const glm::vec3
         const float uv[4][2] = {{0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}};
         for (int c = 0; c < 4; ++c)
         {
-            corner[i * 4 + c] = {points[c].x, points[c].y, points[c].z, uv[c][0], uv[c][1], sprite.colour.r, sprite.colour.g, sprite.colour.b, sprite.alpha};
+            corner[i * 4 + c] = {points[c].x, points[c].y, points[c].z, uv[c][0], uv[c][1], sprite.torn, sprite.seed, sprite.colour.r, sprite.colour.g, sprite.colour.b, sprite.alpha};
         }
         const auto base = static_cast<uint16_t>(i * 4);
         const uint16_t quad[6] = {base, static_cast<uint16_t>(base + 1), static_cast<uint16_t>(base + 2),

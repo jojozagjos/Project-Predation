@@ -269,7 +269,19 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
         tier = at == std::string::npos ? 1 : std::max(std::atoi(key.c_str() + at + 1), 1);
         key = key.substr(0, at);
     }
-    if (sort == "good" && key.rfind("ammo:", 0) == 0)
+    if (sort == "good" && key == "ammo:flamethrower")
+    {
+        // The burner's canister, stood up
+        const glm::vec3 enamel{0.15f, 0.158f, 0.15f};
+        const auto drum = [&](float radius, float high, float at, const glm::vec3& colour)
+        { model->Add(Primitives::Cylinder(radius, high, 28), glm::translate(glm::mat4(1.0f), {0.0f, at, 0.0f}), Shown(colour)); };
+        drum(0.034f, 0.012f, 0.006f, {0.021f, 0.021f, 0.022f});
+        drum(0.0405f, 0.13f, 0.077f, enamel);
+        drum(0.0415f, 0.016f, 0.116f, {0.56f, 0.15f, 0.016f});
+        drum(0.034f, 0.012f, 0.148f, enamel);
+        drum(0.022f, 0.02f, 0.164f, {0.42f, 0.42f, 0.43f});
+    }
+    else if (sort == "good" && key.rfind("ammo:", 0) == 0)
     {
         // A box of rounds, open, its rounds standing in it
         const bool rifle = key == "ammo:carbine";

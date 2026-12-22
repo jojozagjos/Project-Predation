@@ -258,7 +258,7 @@ TEST_CASE("The shipped weapons are not facing backwards", "[assets][weapons]")
     // A rifle carries its magazine and its grip behind the middle
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
 
-    for (const char* name : {"riveter_carbine", "punch_sidearm", "plumb_rifle", "breaker_shotgun"})
+    for (const char* name : {"riveter_carbine", "punch_sidearm", "plumb_rifle", "breaker_shotgun", "kiln_burner"})
     {
         ModelAsset model;
         REQUIRE(model.LoadFromFile(ModelPath(name)));
@@ -366,7 +366,7 @@ TEST_CASE("The sockets a weapon cannot do without are named when they are absent
     CHECK(missing.size() == 4);
 
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
-    for (const char* name : {"riveter_carbine", "punch_sidearm", "plumb_rifle", "breaker_shotgun"})
+    for (const char* name : {"riveter_carbine", "punch_sidearm", "plumb_rifle", "breaker_shotgun", "kiln_burner"})
     {
         ModelAsset shipped;
         REQUIRE(shipped.LoadFromFile(ModelPath(name)));

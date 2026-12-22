@@ -42,6 +42,7 @@
 #include "Game/Player/PlayerController.h"
 #include "Game/Mission/Briefing.h"
 #include "Game/World/Particles.h"
+#include "Game/World/Flames.h"
 #include "Game/World/Weather.h"
 #include "Game/World/Footprints.h"
 #include "Game/World/Splashes.h"
@@ -1962,6 +1963,47 @@ private:
     void GatherItemLights(std::vector<PunctualLight>& lights) const;
     // How lit a point is by flares, burning or held, 0 to 1
     float FlareLightAt(const glm::vec3& point) const;
+
+    // Burners and what they set alight (PredationGameFire.cpp), run alike on every machine; the host alone hurts anybody
+    struct Burner
+    {
+        float left = 0.0f; // seconds since its last puff, counting down
+        glm::vec3 from{0.0f};
+        glm::vec3 to{0.0f};
+        float noiseIn = 0.0f;
+        VoiceId roar = kInvalidVoice;
+        VoiceId hiss = kInvalidVoice;
+    };
+    struct Alight
+    {
+        float left = 0.0f;
+        int by = -1;
+        glm::vec3 from{0.0f};
+        float owed = 0.0f; // harm not yet done
+        float tick = 0.0f;
+        float licks = 0.0f;
+        // Where on the giant
+        glm::vec3 at{0.0f};
+        BodyHandle body;
+    };
+    static constexpr uint16_t kGiantAlight = 0xFFFF;
+    Flames m_flames;
+    std::map<uint8_t, Burner> m_burners;
+    std::map<uint16_t, Alight> m_alight; // creatures, by their net id
+    std::map<uint8_t, float> m_fireBurns;
+    VoiceId m_fireVoice = kInvalidVoice;
+    void FlamePuff(uint8_t player, const WeaponDefinition& weapon, const glm::vec3& from, const glm::vec3& origin, const glm::vec3& to, bool surface,
+                   const glm::vec3& normal, BodyHandle body);
+    void BurnThings(float dt);
+    void UpdateFire(float dt);
+    void FireSprites(std::vector<Sprite>& out) const;
+    void GatherFireLights(std::vector<PunctualLight>& lights) const;
+    float FireLightAt(const glm::vec3& point) const;
+    void ClearFire();
+    // Under the water there is to swim in
+    bool Drowned(const glm::vec3& at) const;
+    // A creature hurt by somebody: what it, and those of its kind watching, make of it
+    void CreatureHurt(Creature& creature, float amount, int by, const glm::vec3& from, BodyHandle hit, const char* how);
     int m_hidingSpot = -1;
     // Stepping into a locker, or shoved out of it by its door
     struct LockerStep

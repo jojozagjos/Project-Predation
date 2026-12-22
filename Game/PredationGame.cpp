@@ -735,6 +735,7 @@ void PredationGame::ResetWorld()
     RebuildWorldObjects();
     ResetMission();
     ClearFlares();
+    ClearFire();
     m_torchCharge = 1.0f;
 
     m_inventory.Clear();
@@ -961,6 +962,7 @@ void PredationGame::ChangeFacility(uint16_t seed)
     ClearBulletHoles();
     ClearFallenMagazines();
     ClearFlares();
+    ClearFire();
     ClearCorpses();
     ++m_siteEpoch;
     RequestNavRebuild();
@@ -1975,6 +1977,11 @@ void PredationGame::OnFixedUpdate(double fixedDt)
         // Not until the weapon is out
         const bool drawn = m_weaponDraw >= 1.0f && m_weaponHolster >= 1.0f;
         weaponInput.trigger = drawn && (raw.IsActionDown("fire") || m_firePressLatch || m_debugTriggerTicks > 0);
+        // A burner will not burn under water
+        if (const WeaponDefinition* burner = EquippedWeapon(); burner != nullptr && burner->flame && Drowned(DrawnMuzzle()))
+        {
+            weaponInput.trigger = false;
+        }
         // Only where the sights would mean anything
         weaponInput.aim = drawn && (raw.IsActionDown("aim") || m_debugAim) && m_body.AimHasRoom();
         // The press itself is noticed in OnUpdate, once per frame, and held here
@@ -4244,6 +4251,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             lamp.intensity *= std::max(cv_lampScale.Get(), 0.0f);
         }
         GatherItemLights(environment.sceneLights);
+        GatherFireLights(environment.sceneLights);
         GatherShuttleLights(environment.sceneLights, deltaSeconds);
         // Only the lamps whose light reaches anywhere near the eye
         {
@@ -4322,6 +4330,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     UpdateFallenMagazines(deltaSeconds);
     UpdateCreatureVisuals(deltaSeconds);
     UpdateFlares(deltaSeconds);
+    UpdateFire(deltaSeconds);
     laps.Mark("Update: creatures, props");
     app.GetSceneRenderer().SetWireframe(cv_wireframe.Get());
 
@@ -4743,6 +4752,7 @@ void PredationGame::OnRender()
         Vents::Plumes(m_outpostSteam, glm::vec3(0.88f), 0.12f, seconds, wind, m_scene.GetEnvironment(), viewPosition, m_airSprites);
     }
     RampSteam(m_airSprites);
+    FireSprites(m_airSprites);
     // None of it under water
     if (m_viewUnder > 0.5f || m_eyeSealed)
     {

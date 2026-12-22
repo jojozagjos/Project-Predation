@@ -143,7 +143,15 @@ void PredationGame::ServeClientRequests()
         ShotResult result = ResolveShot(m_app->GetPhysics(), shot);
         // Rewound to the moment this client says it was looking at
         ResolvePlayerHits(shot, request.player, result, m_host.PosesAt(request.shot.renderTick));
-        OnShotResolved(result, shot.origin, request.player);
+        const bool flame = definition != nullptr && definition->flame;
+        if (flame)
+        {
+            result.surface = result.surface && CreatureForBody(result.body) == nullptr;
+        }
+        else
+        {
+            OnShotResolved(result, shot.origin, request.player);
+        }
 
         WorldEventMessage event;
         event.kind = WorldEventKind::ShotFired;
@@ -154,6 +162,11 @@ void PredationGame::ServeClientRequests()
         event.flag2 = result.surface;
         event.amount = pellet ? 1.0f : 0.0f;
         m_host.Broadcast(event);
+        if (flame)
+        {
+            FlamePuff(request.player, *definition, event.position, shot.origin, event.direction, result.surface, result.normal, result.body);
+            continue;
+        }
 
         Tracer tracer;
         tracer.from = event.position;
@@ -570,6 +583,11 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             tracer.hit = event.flag;
             tracer.surface = event.flag2;
             tracer.normal = SurfaceNormalAt(m_app->GetPhysics(), tracer.origin, tracer.to, &tracer.body);
+            if (const WeaponDefinition* theirs = WeaponHeldBy(event.player); theirs != nullptr && theirs->flame)
+            {
+                FlamePuff(event.player, *theirs, tracer.from, tracer.origin, tracer.to, tracer.surface, tracer.normal, tracer.body);
+                break;
+            }
             AnchorTracer(tracer);
             m_tracers.push_back(tracer);
             PlayImpact(tracer);

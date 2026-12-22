@@ -11,6 +11,7 @@ add_executable(PredationTests
     ShadowTests.cpp
     InteractionTests.cpp
     WeaponTests.cpp
+    FlamesTests.cpp
     AudioTests.cpp
     SoundDesignTests.cpp
     LightTests.cpp

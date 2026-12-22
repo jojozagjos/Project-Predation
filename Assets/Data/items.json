@@ -539,6 +539,22 @@
     },
     {
       "bench_count": 1,
+      "blurb": "Flamethrower. Ten metre range, eight seconds to a canister. What it hits stays alight. No use under water.",
+      "color": [0.15, 0.16, 0.15],
+      "hold_offset": [0, 0, 0],
+      "hold_rotation": [0, 0, 0],
+      "key": "flamethrower",
+      "loadout": 1,
+      "mass": 6.2, "water": 3,
+      "max_stack": 1,
+      "metallic": 0.3,
+      "name": "CIRRA Kiln",
+      "roughness": 0.5,
+      "shape": "box",
+      "size": [0.09, 0.26, 0.87]
+    },
+    {
+      "bench_count": 1,
       "blurb": "Shows the layout around you.",
       "color": [0.18, 0.2, 0.22],
       "device": "map",

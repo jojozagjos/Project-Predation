@@ -50,6 +50,9 @@ struct WeaponVisual
     // The trigger hand's grip: how wide it is across
     float gripWide = 0.03f;
     glm::vec3 muzzle{0.0f};         // where a round appears to leave
+    // Where a burner's pilot flame is
+    glm::vec3 pilot{0.0f};
+    bool hasPilot = false;
     // Where the sight line leaves the weapon
     glm::vec3 sightPoint{0.0f};
     // Where the eye is when aiming, on the sights' line, for a weapon held to the cheek
