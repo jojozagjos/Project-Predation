@@ -190,16 +190,16 @@ void main()
 		vec3 over = cross(across, sunDir);
 		vec2 p = vec2(dot(ray, across), dot(ray, over));
 		vec2 q = vec2(p.x + p.y, p.x - p.y) * 0.7071;
-		// Its rays, each its own length
+		// Fine rays in it
 		vec2 spoke = p / max(length(p), 1.0e-6);
-		float beams = pow(SkyFbm(vec3(spoke * 9.0, 2.0)), 3.0) * 4.0 + 0.35 * SkyFbm(vec3(spoke * 34.0, 5.0));
-		glare += (exp(-outside / (discR * 2.4 + 0.012)) * 0.35 + exp(-outside / 0.13) * 0.05) * beams * step(0.0, dot(ray, sunDir));
+		float beams = smoothstep(0.3, 0.75, SkyFbm(vec3(spoke * 26.0, 5.0))) * (0.55 + 0.9 * SkyNoise(vec3(spoke * 7.0, 2.0)));
+		glare += (exp(-outside / (discR * 1.8 + 0.01)) * 0.3 + exp(-outside / 0.09) * 0.035) * beams * step(0.0, dot(ray, sunDir));
 		float thin = 1.0 / max(pixelAngle * 1.5, 0.0003);
 		float spikes = (exp(-abs(q.y) * thin) * exp(-abs(q.x) * 18.0) + exp(-abs(q.x) * thin) * exp(-abs(q.y) * 18.0)) *
 					   step(0.0, dot(ray, sunDir));
 		// A star is far too bright to look at
 		vec3 discColour = mix(face, vec3(1.0, 0.99, 0.97) * (0.5 + 0.5 * mu), 0.35); // White at its heart, its colour clear
-		color += (discColour * disc * 80.0 + mix(hot, u_skySunColor.rgb, 0.4) * (glare + spikes * 0.1)) * u_skySunColor.w * inSpace;
+		color += (discColour * disc * 80.0 + mix(hot, u_skySunColor.rgb, 0.4) * (glare + spikes * 0.05)) * u_skySunColor.w * inSpace;
 	}
 
 	// A second sun, where the system has a companion star (u_skySun2)

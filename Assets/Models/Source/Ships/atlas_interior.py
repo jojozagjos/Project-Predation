@@ -134,8 +134,8 @@ for n, r in enumerate(slots):
 
 for r in lit + slots:
     kit.lamps(r)
-for r in (hall, lit_upper):
-    kit.lamps(r, holes=[(STAIR[0], STAIR[1], STAIR[3], STAIR[2])])
+kit.lamps(hall, holes=[(STAIR[0], STAIR[1], STAIR[3], STAIR[2])])
+kit.lamps(lit_upper)
 
 glb, blend = s.args()[0], s.args()[1]
 tris = s.finish(glb, blend, bay=True)

@@ -271,6 +271,7 @@ target_link_libraries(PredationGameLib PUBLIC Predation::Engine Predation::Tools
 set_target_properties(PredationGameLib PROPERTIES FOLDER "Game")
 
 add_executable(ProjectPredation Main.cpp)
+add_dependencies(ProjectPredation PredationEngineShaders)
 pred_set_warnings(ProjectPredation)
 target_link_libraries(ProjectPredation PRIVATE Predation::GameLib)
 

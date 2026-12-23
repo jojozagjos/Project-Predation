@@ -207,7 +207,6 @@ pred_compile_shaders(
     SHADER_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/Shaders
     OUTPUT_DIR ${PRED_GENERATED_ASSETS_DIR}
 )
-add_dependencies(PredationEngine PredationEngineShaders)
 
 # The build's number and commit, stamped in at every build (cmake/PredBuildInfo.cmake): made once now so the file exists,
 # then again before every build of the engine, rewritten only when it changes.

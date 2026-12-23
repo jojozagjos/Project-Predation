@@ -222,18 +222,18 @@ void main()
 		float past = max(r - 0.2, 0.0);
 		// Long streamers, each its own length, and the fine rays in them
 		float streamer = PlanetFbmN(round * vec3(2.2, 2.2, 1.0) + vec3(0.0, 0.0, past * 0.8), 3);
-		float ray = PlanetNoise(vec3(round.xy * 13.0, u_planetMode.z * 0.015 + past));
-		float reach = mix(4.5, 15.0, 1.0 - smoothstep(0.35, 0.7, streamer));
-		float corona = exp(-past * reach) * (0.6 + 0.4 * ray) * 0.42;
+		float ray = PlanetNoise(vec3(round.xy * 26.0, u_planetMode.z * 0.015 + past));
+		float reach = mix(5.5, 8.5, 1.0 - smoothstep(0.3, 0.75, streamer));
+		float corona = exp(-past * reach) * (0.86 + 0.14 * ray) * 0.4;
 		// The bright skin of it
 		float skin = exp(-past * 60.0) * 0.9;
 		// Fire standing off its edge here and there
 		float arch = smoothstep(0.55, 0.75, PlanetFbmN(vec3(round.xy * 6.0, u_planetMode.z * 0.02 + 5.0), 3));
-		float height = 0.012 + 0.05 * arch * PlanetNoise(vec3(round.xy * 22.0, u_planetMode.z * 0.05));
-		float fire = arch * smoothstep(height, height * 0.35, past) * (0.5 + 0.7 * PlanetNoise(vec3(round.xy * 40.0, past * 90.0 - u_planetMode.z * 0.15)));
+		float height = 0.006 + 0.022 * arch * PlanetNoise(vec3(round.xy * 16.0, u_planetMode.z * 0.05));
+		float fire = arch * smoothstep(height, 0.0, past);
 		float inside = smoothstep(0.196, 0.202, r);
 		vec3 pale = mix(u_planetLightColor.rgb, vec3_splat(1.0), 0.3);
-		vec3 colour = pale * (corona + skin) * mix(0.35, 1.0, inside) + u_planetLightColor.rgb * vec3(1.0, 0.5, 0.25) * fire * inside * 1.3;
+		vec3 colour = pale * (corona + skin) * mix(0.35, 1.0, inside) + u_planetLightColor.rgb * vec3(1.0, 0.36, 0.16) * fire * inside * 0.7;
 		colour *= smoothstep(1.0, 0.55, r);
 		gl_FragColor = vec4(Develop(colour), 1.0);
 		return;
@@ -282,19 +282,36 @@ void main()
 		float small = mix(0.5, PlanetNoise(at * 170.0 - drift), 1.0 - smoothstep(0.2, 0.6, foot * 170.0));
 		float lanes = PlanetFbmN(at * 11.0 + drift, 4);
 		float active_ = PlanetFbmN(n * 3.2 + vec3_splat(u_planetMode.y), 4);
-		// Its spots: dark, in a paler ring combed inwards
-		float ring = smoothstep(0.64, 0.68, active_ + (small - 0.5) * 0.03);
-		float dark = smoothstep(0.69, 0.72, active_);
+		// Its spots: small ones in groups where it is stirred up, either side of its middle, each in a paler ring
+		float belt = smoothstep(0.04, 0.14, abs(n.y)) * smoothstep(0.62, 0.42, abs(n.y)) * smoothstep(0.46, 0.56, active_);
+		float ring = 0.0;
+		float dark = 0.0;
+		if (belt > 0.0)
+		{
+			vec3 q = (n + stir * 0.012) * 15.0;
+			vec3 near = floor(q - vec3_splat(0.5));
+			for (int s = 0; s < 8; ++s)
+			{
+				vec3 c = near + vec3(float(s / 4), float((s / 2) - (s / 4) * 2), float(s - (s / 2) * 2));
+				float big = PlanetHash(c + vec3_splat(u_planetMode.y));
+				vec3 middle = c + vec3_splat(0.3) + 0.4 * vec3(PlanetHash(c + vec3(1.3, 4.1, 2.9)), PlanetHash(c + vec3(7.1, 0.4, 3.3)), PlanetHash(c + vec3(2.2, 3.7, 5.3)));
+				float away = length(q - middle) / (0.08 + 0.4 * big * big * big);
+				ring = max(ring, 1.0 - smoothstep(0.7, 1.05, away + (small - 0.5) * 0.25));
+				dark = max(dark, 1.0 - smoothstep(0.38, 0.55, away));
+			}
+			ring *= belt;
+			dark *= belt;
+		}
 		vec3 hot = mix(u_planetLightColor.rgb, vec3_splat(1.0), 0.6);
 		vec3 warm = u_planetLightColor.rgb * vec3(1.0, 0.72, 0.42);
 		vec3 deep = u_planetLightColor.rgb * vec3(0.85, 0.36, 0.13);
-		float heat = clamp(0.28 + 0.4 * lanes + 0.28 * cells + 0.16 * small, 0.0, 1.0);
+		float heat = clamp(0.62 + 0.36 * (lanes - 0.5) + 0.34 * (cells - 0.5) + 0.2 * (small - 0.5), 0.0, 1.0);
 		vec3 surface = heat < 0.5 ? mix(deep, warm, heat * 2.0) : mix(warm, hot, heat * 2.0 - 1.0);
 		// The bright net round where it is stirred up, plainest near its edge
-		surface += hot * smoothstep(0.52, 0.64, active_) * (1.0 - ring) * (0.25 + 0.5 * (1.0 - mu)) * (0.4 + small);
-		surface *= 1.0 - ring * 0.45 - dark * 0.45;
+		surface += hot * smoothstep(0.52, 0.64, active_) * (1.0 - ring) * (0.06 + 0.3 * (1.0 - mu)) * (0.4 + small);
+		surface *= vec3_splat(1.0) - ring * vec3(0.25, 0.34, 0.42) - dark * vec3(0.4, 0.42, 0.42);
 		surface = mix(surface * vec3(1.0, 0.68, 0.42), surface, pow(mu, 0.55)) * (0.42 + 0.58 * pow(mu, 0.6));
-		gl_FragColor = vec4(Develop(surface * 2.3), 1.0);
+		gl_FragColor = vec4(Develop(surface * 1.5), 1.0);
 		return;
 	}
 

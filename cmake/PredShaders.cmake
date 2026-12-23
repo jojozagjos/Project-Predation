@@ -90,23 +90,24 @@ function(pred_compile_shaders)
             # Optimised: without -O, shaderc has Direct3D's compiler leave every shader as written, half as slow again to run.
             set(_optimise "")
             if(_platform STREQUAL "windows")
-                set(_optimise -O 3)
+                set(_optimise 3)
             endif()
             add_custom_command(
                 OUTPUT "${_out}"
                 COMMAND ${CMAKE_COMMAND} -E make_directory "${_out_dir}"
-                COMMAND "${PRED_SHADERC}"
-                    -f "${_src}"
-                    -o "${_out}"
-                    --type ${_type}
-                    --platform ${_platform}
-                    --profile ${_profile}
-                    ${_optimise}
-                    -i "${PRED_BGFX_SHADER_INCLUDE_DIR}"
-                    -i "${_dir}"
-                    -i "${ARG_SHADER_ROOT}"
-                    --varyingdef "${_varying}"
-                DEPENDS "${_src}" "${_varying}" "${PRED_BGFX_SHADER_INCLUDE_DIR}/bgfx_shader.sh" ${_includes}
+                COMMAND ${CMAKE_COMMAND}
+                    "-DSHADERC=${PRED_SHADERC}"
+                    "-DSRC=${_src}"
+                    "-DOUT=${_out}"
+                    -DTYPE=${_type}
+                    -DPLATFORM=${_platform}
+                    -DPROFILE=${_profile}
+                    "-DOPTIMISE=${_optimise}"
+                    "-DVARYING=${_varying}"
+                    "-DINCLUDES=${PRED_BGFX_SHADER_INCLUDE_DIR}|${_dir}|${ARG_SHADER_ROOT}"
+                    "-DCACHE=${CMAKE_SOURCE_DIR}/build/shader_cache/${_profile_dir}"
+                    -P "${CMAKE_SOURCE_DIR}/cmake/PredCompileShader.cmake"
+                DEPENDS "${CMAKE_SOURCE_DIR}/cmake/PredCompileShader.cmake" "${_src}" "${_varying}" "${PRED_BGFX_SHADER_INCLUDE_DIR}/bgfx_shader.sh" ${_includes}
                 COMMENT "shaderc [${_profile_dir}] ${_name}"
                 VERBATIM)
             list(APPEND _outputs "${_out}")

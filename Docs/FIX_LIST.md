@@ -1455,3 +1455,8 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1396 | (Your note) Suit cloth | A weave to it, and cleaner shading. |
 | 1397 | (Your note) Cave power | Cables run to whatever is powered. |
 | 1398 | (Your note) Clean up | Code no longer used taken out. |
+| 1399 | (Your note) Packaging stuck on the build number | Compiled shaders are kept and used again, and the code builds beside them. |
+| 1400 | (Your note) Suns | Round spots in groups, a softer corona, finer rays. |
+| 1401 | (Your note) Helmet band | Lies on the shell and ends where it should. |
+| 1402 | (Your note) Atlas hall | Lamps over the whole upper floor. |
+| 1403 | (Your note) File size | Ground textures 100 MB smaller. |
