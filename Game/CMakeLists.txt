@@ -189,6 +189,7 @@ set(PRED_GAME_SOURCES
     World/FacilityFurniture.h
     World/FacilityFurniture.cpp
     World/FacilityOutside.h
+    World/FacilityMall.cpp
     World/FacilityOutside.cpp
     World/FacilityRuin.h
     World/FacilityRuin.cpp

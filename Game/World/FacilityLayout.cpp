@@ -3138,6 +3138,7 @@ struct Planner
             const int blind = room.purpose == P::Office || room.purpose == P::Medbay || room.purpose == P::Control ? (draw.Chance(0.6f) ? 1 : 0) : 0;
             for (FacilityLayout::Window& window : best)
             {
+                window.front = !plan.concourse.empty() && room.floor == 0 && blind == 0;
                 window.blind = blind == 0 || draw.Chance(0.25f) ? 0 : draw.Chance(0.7f) ? 1 : 2;
                 plan.windows.push_back(window);
             }
@@ -3355,8 +3356,8 @@ struct Planner
                 for (int x = 0; x < plan.width; ++x)
                 {
                     const bool open = plan.OpenAbove(f, x, z);
-                    const bool high = f + 1 == plan.floors && plan.Concourse(x, z) && plan.At(f, x, z) == FacilityLayout::Cell::Void && x % 3 == 0 && z % 3 == 0;
-                    if (high || (!open && plan.At(f, x, z) == FacilityLayout::Cell::Corridor && (x * 7 + z * 3) % 5 == 0))
+                    const bool high = f + 1 == plan.floors && plan.Concourse(x, z) && plan.At(f, x, z) == FacilityLayout::Cell::Void && x % 4 == 1 && z % 4 == 1;
+                    if (high || (!open && plan.At(f, x, z) == FacilityLayout::Cell::Corridor && (plan.Concourse(x, z) ? (x + z * 2) % 5 == 0 : (x * 7 + z * 3) % 5 == 0)))
                     {
                         FacilityLayout::Lamp lamp;
                         lamp.floor = f;

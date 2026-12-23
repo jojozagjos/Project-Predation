@@ -447,7 +447,7 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
             m.Seat({-0.35f, 0.46f, -0.04f});
             m.Seat({0.35f, 0.46f, -0.04f});
         }
-        else if (!round.afloat && std::min(-round.side.x, round.side.y) > 1.0f && draw.Chance(0.45f))
+        else if (!round.afloat && round.purpose != Purpose::None && std::min(-round.side.x, round.side.y) > 1.0f && draw.Chance(0.45f))
         {
             // Its cloth and its pillows its own
             static constexpr std::array<glm::vec3, 5> kCloth{glm::vec3(1.0f), {1.0f, 0.85f, 0.65f}, {0.9f, 1.0f, 0.75f}, {1.0f, 0.75f, 0.55f}, {0.62f, 0.62f, 0.62f}};

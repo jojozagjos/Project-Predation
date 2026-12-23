@@ -114,7 +114,8 @@ public:
             // A prop's pages and labels (Surfaces::Prints), its lit screens, and what is seen through
             Print,
             Display,
-            Glass
+            Glass,
+            LitLetters
         };
         Kind kind = Kind::Wall;
         glm::vec3 centre{0.0f};

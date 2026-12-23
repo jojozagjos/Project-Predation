@@ -124,7 +124,7 @@ public:
     static constexpr int kClusterMostLights = 512;
     static constexpr int kClusterIndexRow = 256;
     static constexpr int kClusterIndexRows = 256;
-    static constexpr int kClusterMostPerCell = 48;
+    static constexpr int kClusterMostPerCell = 96;
 
     // Where the world's own views are drawn from (Renderer::DrawnFrom)
     void SetEye(const glm::vec3& eye) { m_eye = eye; }

@@ -535,7 +535,8 @@ TEST_CASE("The stores, the workshop and the ship yard are walked into: each its 
             const glm::ivec2 cell(glm::floor(glm::vec2(place.foot.x - plan.origin.x, place.foot.z - plan.origin.z) / FacilityLayout::kCell));
             const int room = plan.RoomAt(0, cell.x, cell.y);
             REQUIRE(room >= 0);
-            CHECK(room == plan.entranceRoom);
+            const bool mall = !plan.concourse.empty();
+            CHECK(room == (mall ? plan.stalls[which].room : plan.entranceRoom));
             CHECK(plan.rooms[static_cast<size_t>(room)].purpose == kHalls[which]);
             CHECK(plan.rooms[static_cast<size_t>(room)].tall);
             CHECK(std::abs(place.foot.y - plan.origin.y) < 0.02f);
@@ -543,7 +544,15 @@ TEST_CASE("The stores, the workshop and the ship yard are walked into: each its 
             const float yaw = glm::radians(place.yaw);
             const glm::vec3 out{std::sin(yaw), 0.0f, std::cos(yaw)};
             const glm::vec3 along{out.z, 0.0f, -out.x};
-            const glm::vec3 door = FacilityMap::ExitOutside(plan, plan.exits.front(), 0.0f);
+            glm::vec3 door = FacilityMap::ExitOutside(plan, plan.exits.front(), 0.0f);
+            if (mall)
+            {
+                // Its own door, off the concourse
+                const auto own = std::find_if(plan.doors.begin(), plan.doors.end(), [&](const FacilityLayout::Door& each) { return each.floor == 0 && each.room == room; });
+                REQUIRE(own != plan.doors.end());
+                const glm::vec2 half = own->side == 0 ? glm::vec2(1.0f, 0.5f) : glm::vec2(0.5f, 1.0f);
+                door = plan.origin + glm::vec3(static_cast<float>(own->cell.x) + half.x, 0.0f, static_cast<float>(own->cell.y) + half.y) * FacilityLayout::kCell;
+            }
             const float across = std::abs(glm::dot(door - place.foot, along));
             CHECK(across < 0.1f);
             const float ahead = glm::dot(door - place.foot, out);
@@ -763,18 +772,21 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
             CHECK(std::abs(plan.origin.z + static_cast<float>(plan.depth) * FacilityLayout::kCell + kReach - building.box.w) < 0.01f);
             CHECK(std::abs(plan.GroundLevel() + static_cast<float>(plan.floors) * FacilityLayout::kStorey - building.roof) < 0.01f);
             CHECK(plan.floors <= 4);
-            // One way in and maybe a roller door, every room reached from it, nothing locked, nothing to take
+            // Every room reached from its way in, nothing locked, nothing to take; only the mall has more ways out than a roller door
+            const bool mall = !plan.concourse.empty();
             REQUIRE(!plan.exits.empty());
-            CHECK(plan.exits.size() <= 2);
+            CHECK(plan.exits.size() <= (mall ? 8u : 2u));
             CHECK_FALSE(plan.exits.front().bay);
-            CHECK_FALSE(plan.outside.standalone);
+            CHECK(plan.outside.standalone == mall);
             CHECK(plan.things.empty());
             const std::vector<bool> reach = plan.Reachable(false);
             for (const FacilityLayout::Room& room : plan.rooms)
             {
                 CHECK(reach[plan.Index(room.floor, room.min.x, room.min.y)]);
             }
-            // Drawn inside its box
+            // Drawn inside its box, but for the way in of a mall and what is on its roof
+            const float past = mall ? 4.3f : 0.03f;
+            const float over = mall ? 12.0f : 0.04f;
             const FacilityMap::Blueprint blueprint = FacilityMap::Draw(plan);
             for (const FacilityMap::Piece& piece : blueprint.pieces)
             {
@@ -783,11 +795,11 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
                 const glm::vec3 lo = piece.centre - half;
                 const glm::vec3 hi = piece.centre + half;
                 INFO("kind " << static_cast<int>(piece.kind) << " from " << lo.x << " " << lo.y << " " << lo.z << " to " << hi.x << " " << hi.y << " " << hi.z);
-                CHECK(lo.x > building.box.x - 0.03f);
-                CHECK(hi.x < building.box.z + 0.03f);
-                CHECK(lo.z > building.box.y - 0.03f);
-                CHECK(hi.z < building.box.w + 0.03f);
-                CHECK(hi.y < building.roof + 0.04f);
+                CHECK(lo.x > building.box.x - past);
+                CHECK(hi.x < building.box.z + past);
+                CHECK(lo.z > building.box.y - past);
+                CHECK(hi.z < building.box.w + past);
+                CHECK(hi.y < building.roof + over);
             }
             for (const ModelPart& part : layout.solid.parts)
             {
@@ -810,10 +822,10 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
                     CHECK_FALSE((overlap && std::abs(hi.y - p1.y) < 0.003f)); // Both facing up
                 }
             }
-            // Its door under the outpost's lamp over it
+            // Each door under the outpost's lamp over it
             const glm::vec3 door = FacilityMap::ExitOutside(plan, plan.exits.front(), 0.5f);
             CHECK(std::any_of(layout.lamps.begin(), layout.lamps.end(),
-                              [&](const KestrelStation::Lamp& lamp) { return glm::distance(glm::vec2(lamp.at.x, lamp.at.z), glm::vec2(door.x, door.z)) < 2.5f; }));
+                              [&](const KestrelStation::Lamp& lamp) { return glm::distance(glm::vec2(lamp.at.x, lamp.at.z), glm::vec2(door.x, door.z)) < (mall ? 6.0f : 2.5f); }));
         }
     }
     CHECK(enterable >= 8);
@@ -873,7 +885,7 @@ TEST_CASE("An outpost looks as its owner has it: CIRRA's marked and walled, one 
         CHECK(has(marked, "bay_logo"));
         CHECK_FALSE(has(plain, "logo_ops"));
         CHECK(std::any_of(marked.solid.parts.begin(), marked.solid.parts.end(), [](const ModelPart& part) { return part.name.rfind("fence", 0) == 0; }));
-        CHECK(std::any_of(marked.signs.begin(), marked.signs.end(), [](const KestrelStation::Sign& sign) { return !sign.lines.empty() && sign.lines[0] == "OPERATIONS HALL"; }));
+        CHECK(has(marked, "outpost_name"));
         // Nobody there
         CHECK(dark.lamps.size() * 3 < plain.lamps.size());
         CHECK(std::all_of(dark.signs.begin(), dark.signs.end(), [](const KestrelStation::Sign& sign) { return sign.dark; }));

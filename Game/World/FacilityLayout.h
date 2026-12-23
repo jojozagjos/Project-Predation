@@ -165,6 +165,10 @@ struct FacilityLayout
         int side = 0;
         int room = -1;
         int blind = 0; // hung in it on the room's side
+        bool front = false; // a shop's, nearly from floor to ceiling
+        float Low() const { return front ? 0.3f : kLow; }
+        float High() const { return front ? 2.38f : kHigh; }
+        float Wide() const { return front ? 2.66f : kWide; }
     };
 
     struct Stairwell

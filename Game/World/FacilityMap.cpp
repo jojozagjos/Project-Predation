@@ -8,6 +8,7 @@
 #include "Engine/Render/Primitives.h"
 #include "Engine/Render/Sdf.h"
 #include "Game/World/FacilityFurniture.h"
+#include "Game/World/FacilityMall.h"
 #include "Game/World/FacilityOutside.h"
 #include "Game/World/FacilityRuin.h"
 #include "Game/World/FacilityCondition.h"
@@ -238,7 +239,7 @@ int Space(const FacilityLayout& layout, int f, int x, int z)
     case Cell::Outside:
         return kOutside; // past its walls, or over a lower roof
     case Cell::Void:
-        return layout.roomOf[layout.Index(f, x, z)];
+        return layout.Concourse(x, z) ? -2 : layout.roomOf[layout.Index(f, x, z)];
     case Cell::Solid:
         break;
     }
@@ -505,7 +506,7 @@ Openings FindOpenings(const FacilityLayout& layout)
     for (const FacilityLayout::Window& window : layout.windows)
     {
         openings[{window.floor, window.cell.x, window.cell.y, window.side}] =
-            Opening{FacilityLayout::Window::kWide, FacilityLayout::Window::kHigh, FacilityLayout::Window::kLow};
+            Opening{window.Wide(), window.High(), window.Low()};
     }
     for (size_t r = 0; r < layout.rooms.size(); ++r)
     {
@@ -1214,7 +1215,7 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
                 const int h = layout.Height(x, z);
                 // None over a hall two storeys high, Cell::Void
                 kind[static_cast<size_t>(z * w + x)] = h > f ? (layout.At(f, x, z) == Cell::Duct ? 3 : layout.At(f, x, z) == Cell::Void ? 0 : 1)
-                                                       : h == f && h > 0 ? (f == layout.ground ? (layout.At(f, x, z) == Cell::Outside ? 4 : 1) : 2) : 0;
+                                                       : h == f && h > 0 ? (layout.Skylit(x, z) ? 0 : f == layout.ground ? (layout.At(f, x, z) == Cell::Outside ? 4 : 1) : 2) : 0;
             }
         }
         for (const FacilityLayout::Stairwell& well : layout.stairwells)
@@ -1937,7 +1938,9 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
         placed.position = FacilityMap::ToWorld(lamp.floor, lamp.at) + glm::vec3(0.0f, kClear - 0.04f, 0.0f);
         placed.circuit = lamp.circuit;
         placed.range = kCeilingLampRange;
-        if (!layout.outside.standalone)
+        const bool outpost = !layout.outside.standalone || !layout.concourse.empty();
+        const bool hung = lamp.floor + 1 == layout.floors && layout.Skylit(static_cast<int>(std::floor(lamp.at.x)), static_cast<int>(std::floor(lamp.at.y)));
+        if (outpost)
         {
             // An outpost's, where people are at work
             placed.range = 9.0f;
@@ -2022,16 +2025,59 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
         {
             placed.position.y += kStorey;
             // At an outpost, high-bay lamps
-            if (!layout.outside.standalone && placed.kind == LightKind::Ceiling)
+            if (outpost && placed.kind == LightKind::Ceiling)
             {
                 placed.range = 14.0f;
                 placed.strength = 5.0f;
             }
         }
         placed.boundsMax = FacilityMap::ToWorld(tall ? lamp.floor + 1 : lamp.floor, glm::vec2(high + glm::ivec2(1))) + glm::vec3(0.0f, kClear + 0.02f, 0.0f);
+        const bool inHall = room < 0 && !inWell && layout.Concourse(cell.x, cell.y);
+        if (inHall)
+        {
+            // In a concourse: as much of it round the lamp as is square
+            low = high = cell;
+            const auto clear = [&](glm::ivec2 a, glm::ivec2 b)
+            {
+                for (int z = a.y; z <= b.y; ++z)
+                {
+                    for (int x = a.x; x <= b.x; ++x)
+                    {
+                        if (!layout.Concourse(x, z))
+                        {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            };
+            bool grew = true;
+            while (grew && high.x - low.x < 16 && high.y - low.y < 16)
+            {
+                grew = false;
+                for (const glm::ivec2 step : {glm::ivec2(1, 0), glm::ivec2(0, 1)})
+                {
+                    if (clear(low - step, high))
+                    {
+                        low -= step;
+                        grew = true;
+                    }
+                    if (clear(low, high + step))
+                    {
+                        high += step;
+                        grew = true;
+                    }
+                }
+            }
+            // One hung under the glass lights all its floors
+            placed.range = hung ? 18.0f : 10.0f;
+            placed.strength = hung ? 11.0f : 4.2f;
+            placed.boundsMin = FacilityMap::ToWorld(hung ? 0 : lamp.floor, glm::vec2(low)) - glm::vec3(0.0f, 0.02f, 0.0f);
+            placed.boundsMax = FacilityMap::ToWorld(hung ? layout.floors : lamp.floor, glm::vec2(high + glm::ivec2(1))) + glm::vec3(0.0f, hung ? 3.2f : kClear + 0.02f, 0.0f);
+        }
         const int own = static_cast<int>(out.lamps.size());
         out.lamps.push_back(placed);
-        if (room >= 0 || inWell)
+        if (room >= 0 || inWell || inHall)
         {
             continue;
         }
@@ -2225,6 +2271,11 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
     case Kind::Glass:
         made = Material::Metal({0.14f, 0.16f, 0.17f}, 0.08f);
         made.glass = 0.12f;
+        made.weathering = 0.0f;
+        return made;
+    case Kind::LitLetters:
+        made = Material::Diffuse({0.9f, 0.88f, 0.8f}, 0.4f);
+        made.emissive = {1.5f, 1.42f, 1.2f};
         made.weathering = 0.0f;
         return made;
     case Kind::Mirror:
@@ -2886,20 +2937,20 @@ void IndoorWindows(const FacilityLayout& layout, Blueprint& out)
             bar.size = alongX ? glm::vec3(a1 - a0, y1 - y0, deep) : glm::vec3(deep, y1 - y0, a1 - a0);
             out.furnishing.push_back(bar);
         };
-        constexpr float kHalf = Window::kWide * 0.5f;
+        const float kHalf = window.Wide() * 0.5f;
         constexpr float kLap = 0.025f;
         constexpr float kBar = 0.05f;
         constexpr float kDeep = 2.0f * kHalfWall + 0.03f;
-        box(Kind::DarkSteel, -kHalf - kLap, -kHalf + kBar, Window::kLow + kBar, Window::kHigh - kBar, kDeep);
-        box(Kind::DarkSteel, kHalf - kBar, kHalf + kLap, Window::kLow + kBar, Window::kHigh - kBar, kDeep);
-        box(Kind::DarkSteel, -kHalf - kLap, kHalf + kLap, Window::kHigh - kBar, Window::kHigh + kLap, kDeep);
-        box(Kind::DarkSteel, -kHalf - kLap - 0.02f, kHalf + kLap + 0.02f, Window::kLow - kLap, Window::kLow + kBar, kDeep + 0.06f);
-        box(Kind::DarkSteel, -0.025f, 0.025f, Window::kLow + kBar, Window::kHigh - kBar, 0.06f);
+        box(Kind::DarkSteel, -kHalf - kLap, -kHalf + kBar, window.Low() + kBar, window.High() - kBar, kDeep);
+        box(Kind::DarkSteel, kHalf - kBar, kHalf + kLap, window.Low() + kBar, window.High() - kBar, kDeep);
+        box(Kind::DarkSteel, -kHalf - kLap, kHalf + kLap, window.High() - kBar, window.High() + kLap, kDeep);
+        box(Kind::DarkSteel, -kHalf - kLap - 0.02f, kHalf + kLap + 0.02f, window.Low() - kLap, window.Low() + kBar, kDeep + 0.06f);
+        box(Kind::DarkSteel, -0.025f, 0.025f, window.Low() + kBar, window.High() - kBar, 0.06f);
         FacilityMap::Piece pane;
         pane.kind = Kind::Glazing;
-        pane.centre = middle + glm::vec3(0.0f, (Window::kLow + Window::kHigh) * 0.5f, 0.0f);
-        const float high = Window::kHigh - Window::kLow - 2.0f * kBar;
-        const float wide = Window::kWide - 2.0f * kBar;
+        pane.centre = middle + glm::vec3(0.0f, (window.Low() + window.High()) * 0.5f, 0.0f);
+        const float high = window.High() - window.Low() - 2.0f * kBar;
+        const float wide = window.Wide() - 2.0f * kBar;
         pane.size = alongX ? glm::vec3(wide, high, 0.012f) : glm::vec3(0.012f, high, wide);
         out.indoorPanes.push_back(pane);
         if (window.blind > 0)
@@ -2911,7 +2962,7 @@ void IndoorWindows(const FacilityLayout& layout, Blueprint& out)
             blind.form = FacilityMap::Dressing::Form::Model;
             blind.kind = Kind::Furniture;
             blind.text = window.blind == 1 ? "blind_a" : "blind_b";
-            blind.centre = middle + glm::vec3(0.0f, Window::kHigh + 0.06f, 0.0f) + facing * (kHalfWall + 0.015f);
+            blind.centre = middle + glm::vec3(0.0f, window.High() + 0.06f, 0.0f) + facing * (kHalfWall + 0.015f);
             blind.rotation = glm::angleAxis(std::atan2(-facing.x, -facing.z), glm::vec3(0.0f, 1.0f, 0.0f));
             out.furnishing.push_back(blind);
         }
@@ -2935,8 +2986,8 @@ std::vector<FacilityMap::WindowSpan> FacilityMap::WindowSpans(const FacilityLayo
     {
         const bool alongX = window.side == 1;
         const float middle = alongX ? WorldX(static_cast<float>(window.cell.x) + 0.5f) : WorldZ(static_cast<float>(window.cell.y) + 0.5f);
-        spans.push_back({alongX, alongX ? WorldZ(window.cell.y + 1) : WorldX(window.cell.x + 1), middle - Window::kWide * 0.5f, middle + Window::kWide * 0.5f,
-                         Base(window.floor) + Window::kLow, Base(window.floor) + Window::kHigh});
+        spans.push_back({alongX, alongX ? WorldZ(window.cell.y + 1) : WorldX(window.cell.x + 1), middle - window.Wide() * 0.5f, middle + window.Wide() * 0.5f,
+                         Base(window.floor) + window.Low(), Base(window.floor) + window.High()});
     }
     return spans;
 }
@@ -2973,6 +3024,7 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     FacilityRuin::Draw(layout, out);
     const size_t ruinTo = out.dressing.size();
     FacilityOutside::Dress(layout, out);
+    FacilityMall::Draw(layout, out);
     for (const FacilityLayout::Stairwell& well : layout.stairwells)
     {
         if (well.way == FacilityLayout::Stairwell::Way::Ladder)
@@ -3222,16 +3274,6 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         builder.AddBox(NameOf(piece.kind), transform, piece.size,
                        piece.kind == Kind::Cladding ? cladding : piece.kind == Kind::Earth && m_hasEarth ? m_earth : MaterialOf(piece.kind));
     }
-    // What is shaped (Blueprint::Shape)
-    for (const Blueprint::Shape& shape : blueprint.shapes)
-    {
-        if (shape.mesh.indices.empty())
-        {
-            continue;
-        }
-        builder.SetStructure(shape.solid ? structure : 0);
-        builder.AddMesh(NameOf(shape.kind), Transform{}, shape.mesh, shape.kind == Kind::Cladding ? cladding : MaterialOf(shape.kind), shape.solid);
-    }
     // A window's glass
     static const Material kWindowGlass = []
     {
@@ -3240,6 +3282,21 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         glass.weathering = 0.2f;
         return glass;
     }();
+    // What is shaped (Blueprint::Shape)
+    for (const Blueprint::Shape& shape : blueprint.shapes)
+    {
+        if (shape.mesh.indices.empty())
+        {
+            continue;
+        }
+        const bool glass = shape.kind == Kind::Glass;
+        builder.SetStructure(shape.solid ? structure : 0);
+        builder.SetShadows(!glass);
+        builder.AddMesh(NameOf(shape.kind), Transform{}, shape.mesh,
+                        glass ? kWindowGlass : shape.kind == Kind::Cladding ? cladding : shape.kind == Kind::Trim ? OutsideMaterial(Kind::Trim, m_layout.outside) : MaterialOf(shape.kind),
+                        shape.solid);
+        builder.SetShadows(true);
+    }
     const bool underSea = m_layout.HasMoonPool();
     for (const bool indoor : {false, true})
     {

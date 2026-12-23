@@ -791,7 +791,7 @@ Suggested order when we reach it: 13 and 14 first (they make the rest safe), the
 - **Changing ship is a cinematic**: the new ship brought round or seen in the yard, the crew going aboard.
 - **Optimised**: outposts are slow now; they are made cheap to draw and to build.
 
-### Later: outposts as industrial malls (you, 2026-12-22: "but do them later")
+### Outposts as industrial malls (you, 2026-12-22) -- DONE 2026-12-23 (FIX 1497-1504)
 
 - An outpost becomes an **industrial-looking mall**: a tall atrium several floors high under a glazed roof, open walkways
   down its sides with the shops along them, bridges across, and a big glazed front with a canopy and a sign.
@@ -1159,6 +1159,6 @@ were in already. With it this round's giant and leviathan fixes (FIX 669-681). *
 5. Phase 11B, wrecks: those stations and ships come down on a world, with salvage.
 6. Facility generation still open (Phase 10B): spaces through several floors, rooms by recipe, scenes of what happened, damage that
    changes the way round, more silhouettes, condition seen from outside, far rooms not drawn.
-7. Outposts as industrial malls, when you say; people at outposts and more kinds of place (Phase 13).
+7. People at outposts and more kinds of place (Phase 13).
 8. Sound and voices (Phase 14), interface, settings and credits (Phase 15).
 9. The story, the tutorial and the ending (Phase 17), last, every point gone through with you.

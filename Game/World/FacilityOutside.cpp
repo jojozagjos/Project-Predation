@@ -231,7 +231,7 @@ struct Builder
         for (int k = face.first + 1; k < face.last; ++k)
         {
             const float at = face.cellsFrom + static_cast<float>(k) * kCell;
-            if (k % look.ribEvery == 0 && std::none_of(exits.begin(), exits.end(), [&](float mid) { return std::abs(at - mid) < kCanopyWidth * 0.5f + 0.3f; }))
+            if (k % look.ribEvery == 0 && !(HallBehind(face, k - 1) && HallBehind(face, k)) && std::none_of(exits.begin(), exits.end(), [&](float mid) { return std::abs(at - mid) < kCanopyWidth * 0.5f + 0.3f; }))
             {
                 ribs.push_back(k);
             }
@@ -352,19 +352,28 @@ struct Builder
                     window.tall = tall;
                     // Only an opening through the wall, where there is a room
                     const FacilityLayout::Cell behind = CellAt(face, f, bay);
-                    window.open = behind == FacilityLayout::Cell::Room || behind == FacilityLayout::Cell::Corridor || behind == FacilityLayout::Cell::Stair;
+                    window.open = HallBehind(face, bay) || behind == FacilityLayout::Cell::Room || behind == FacilityLayout::Cell::Corridor || behind == FacilityLayout::Cell::Stair;
                     if (!window.open)
                     {
                         return;
                     }
                     windows.push_back(window);
                 };
+                // Glass from floor to floor where a concourse comes to the wall
+                for (int i = face.first; i < face.last; ++i)
+                {
+                    const float from = face.cellsFrom + static_cast<float>(i) * kCell;
+                    if (HallBehind(face, i) && !(f == layout.ground && std::any_of(exits.begin(), exits.end(), [&](float at) { return std::abs(at - from - kCell * 0.5f) < 0.1f; })))
+                    {
+                        add(i, from + 0.1f, from + kCell - 0.1f, base + 0.16f, base + kStorey - 0.5f, true);
+                    }
+                }
                 if (style == Windows::Strip)
                 {
                     // A band of glass along the floor, a pane to a bay, a bar between each
                     for (int i = face.first; i < face.last; ++i)
                     {
-                        if (Windowed(face, f, i, exits))
+                        if (Windowed(face, f, i, exits) && !HallBehind(face, i))
                         {
                             const float from = face.cellsFrom + static_cast<float>(i) * kCell;
                             add(i, from + 0.22f, from + kCell - 0.22f, base + 1.0f, base + 2.35f, false);
@@ -379,6 +388,10 @@ struct Builder
                         continue;
                     }
                     const int bay = static_cast<int>(std::floor((mid - face.cellsFrom) / kCell));
+                    if (HallBehind(face, bay))
+                    {
+                        continue;
+                    }
                     if (style == Windows::Punched)
                     {
                         // Its sill where it always is, a smaller one shorter from the top down
@@ -399,6 +412,13 @@ struct Builder
     {
         const int across = face.side == 0 || face.side == 2 ? face.line : face.line - 1;
         return face.alongX ? layout.At(floor, bay, across) : layout.At(floor, across, bay);
+    }
+
+    // Whether a concourse comes to a face at a bay of it
+    bool HallBehind(const Face& face, int bay) const
+    {
+        const int across = face.side == 0 || face.side == 2 ? face.line : face.line - 1;
+        return face.alongX ? layout.Concourse(bay, across) : layout.Concourse(across, bay);
     }
 
     // Whether the cell behind a bay of a face is a stairwell's
@@ -665,7 +685,7 @@ struct Builder
             OnFace(face, Kind::Accent, mid + half, mid + half + kJamb, ground - 0.05f, head + kJamb, -kInto, kJambProud);
             OnFace(face, Kind::Accent, mid - half, mid + half, head, head + kJamb, -kInto, kJambProud);
             Lining(face, mid - half, mid + half, ground + 0.012f, head, Kind::Accent, false);
-            if (!layout.outside.canopies || exit.bay || exit.tubed || exit.covered)
+            if (!layout.outside.canopies || exit.bay || exit.tubed || exit.covered || (exit.side == layout.exits.front().side && layout.Concourse(exit.cell.x, exit.cell.y)))
             {
                 continue;
             }
@@ -716,12 +736,12 @@ struct Builder
             for (int x = 0; x < w; ++x)
             {
                 const int h = layout.Height(x, z);
-                bool middle = h > layout.ground; // Not on a buried part's earth
+                bool middle = h > layout.ground && !layout.Skylit(x, z); // Not on a buried part's earth
                 for (int dz = -1; dz <= 1 && middle; ++dz)
                 {
                     for (int dx = -1; dx <= 1 && middle; ++dx)
                     {
-                        middle = layout.Height(x + dx, z + dz) == h;
+                        middle = layout.Height(x + dx, z + dz) == h && !layout.Skylit(x + dx, z + dz);
                     }
                 }
                 free[static_cast<size_t>(z * w + x)] = middle;

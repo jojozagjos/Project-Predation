@@ -1,6 +1,7 @@
 #include "Game/World/Outpost.h"
 
 #include "Game/World/Cargo.h"
+#include "Game/World/FacilityMall.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/PartBuilder.h"
 #include "Game/World/ShipMap.h"
@@ -73,6 +74,8 @@ constexpr float kBackRoad = 13.0f;
 constexpr float kFrontage = 4.0f; // the far pavement, up to the buildings' fronts
 constexpr float kRowDeepest = 30.0f;
 constexpr float kAlley = 7.0f;
+// The way round the mall
+constexpr float kServiceWay = 9.0f;
 // The stores', the workshop's and the ship yard's ground
 constexpr float kTradeLong = 28.0f;
 constexpr float kTradeDeep = 28.0f;
@@ -117,6 +120,7 @@ using House = FacilityLayout::House;
 // What stands on a piece of ground
 enum class Use : uint8_t
 {
+    Mall,       // the one big building with everything traded in it
     Operations,
     Block,      // a block of offices, stores or quarters
     Shed,
@@ -186,13 +190,14 @@ struct Street
 };
 
 // A building to be gone into planned on a lot, and its size made to fit
-bool GoInto(const Lot& lot, House house, int stand, int storeys, const glm::vec3& colour, const glm::vec3& accent, uint32_t seed, float& L, float& D, float& H, float& door,
-            Layout& out)
+bool GoInto(const Lot& lot, House house, int stand, int storeys, const glm::vec3& colour, const glm::vec3& accent, const glm::vec3& stripe, uint32_t seed, float& L, float& D, float& H,
+            float& door, Layout& out)
 {
     constexpr float kCell = FacilityLayout::kCell;
     constexpr float kReach = FacilitySpec::kShellThickness + FacilitySpec::kCladding - FacilitySpec::kHalfWall;
     const int along = static_cast<int>(std::floor((L - 2.0f * kReach) / kCell));
     const int deep = static_cast<int>(std::floor((D - 2.0f * kReach) / kCell));
+    const bool mall = house == House::Mall;
     if (along < 7 || deep < 7)
     {
         return false;
@@ -228,7 +233,35 @@ bool GoInto(const Lot& lot, House house, int stand, int storeys, const glm::vec3
     layout.outside.cladding = colour;
     layout.outside.accent = accent;
     layout.outside.roofing = true;
-    layout.outside.standalone = false;
+    layout.outside.standalone = mall;
+    if (mall)
+    {
+        FacilityLayout::Outside& look = layout.outside;
+        look.trim = accent;
+        look.accent = stripe;
+        look.windows = seed % 3u == 0u ? FacilityLayout::Outside::Windows::Tall : FacilityLayout::Outside::Windows::Strip;
+        look.windowEvery = 1 + static_cast<int>(seed / 3u % 2u);
+        look.bands = true;
+        look.stripe = seed / 7u % 3u != 0u;
+        look.ribEvery = seed % 3u == 0u ? 2 : 0;
+        look.canopies = true;
+        look.units = 7;
+        look.vents = 9;
+        look.stacks = 2;
+        look.antenna = true;
+        look.dishes = 1 + static_cast<int>(seed / 5u % 3u);
+        look.solar = seed / 11u % 2u == 0u;
+        for (size_t i = 0; i < layout.stalls.size(); ++i)
+        {
+            const FacilityLayout::Service& service = layout.stalls[i];
+            if (!service.there)
+            {
+                return false;
+            }
+            out.stands[i] = {layout.origin + glm::vec3(service.at.x, 0.0f, service.at.y) * kCell,
+                             std::atan2(static_cast<float>(service.front.x), static_cast<float>(service.front.y)) * kDegrees};
+        }
+    }
     const FacilityLayout::Exit& exit = layout.exits.front();
     door = kReach + (static_cast<float>(options.exitSide < 2 ? exit.cell.y : exit.cell.x) + 0.5f) * kCell;
     L = length;
@@ -297,7 +330,9 @@ public:
         }
         m_field = {kField.x, kField.y, m_pads.back().z + kApron, kField.w};
         float east = kField.x;
-        for (int i = 0; i <= m_size; ++i)
+        // Behind the mall is only its yard
+        const int rows = m_style.abandoned ? m_size : 0;
+        for (int i = 0; i <= rows; ++i)
         {
             Street street;
             street.pavementEast = east;
@@ -306,6 +341,10 @@ public:
             street.facade = street.roadWest - kFrontage;
             m_streets.push_back(street);
             east = street.facade - kRowDeepest - kAlley;
+        }
+        if (!m_style.abandoned)
+        {
+            SizeMall();
         }
         PlanLots();
         PlanRoad();
@@ -354,7 +393,60 @@ private:
     // The west-most road's west edge
     float WestRoad() const { return m_streets.back().roadWest; }
 
+    // How big the mall is and where along the street, and the street long enough for it
+    void SizeMall()
+    {
+        constexpr float kCell = FacilityLayout::kCell;
+        constexpr float kReach = FacilitySpec::kShellThickness + FacilitySpec::kCladding - FacilitySpec::kHalfWall;
+        const int along = m_random.Int(30, 34) + 4 * m_size;
+        const int deep = m_random.Int(23, 26) + 2 * m_size;
+        const int door = std::clamp(static_cast<int>(std::round(static_cast<float>(along) * m_random.Range(0.3f, 0.7f))), 9, along - 10);
+        const float length = static_cast<float>(along) * kCell + 2.0f * kReach + 0.01f;
+        const float depth = static_cast<float>(deep) * kCell + 2.0f * kReach + 0.01f;
+        const float before = kReach + (static_cast<float>(door) + 0.5f) * kCell;
+        m_mall = Lot{{m_streets.front().facade, kCross - before}, 0, length, depth};
+        m_mallDoor = before;
+        m_streetNorth = std::min(-130.0f, std::floor(m_mall.origin.y - m_random.Range(36.0f, 90.0f)));
+        m_streetSouth = std::max(110.0f, std::ceil(m_mall.origin.y + length + m_random.Range(36.0f, 90.0f)));
+        // The way round it for what is brought to it
+        const glm::vec4 rect = m_mall.Rect();
+        m_lanes.push_back({rect.x - kServiceWay, rect.y - kServiceWay, rect.x, rect.w + kServiceWay});
+        m_lanes.push_back({rect.x, rect.y - kServiceWay, rect.z, rect.y});
+        m_lanes.push_back({rect.x, rect.w, rect.z, rect.w + kServiceWay});
+    }
+
     void PlanLots()
+    {
+        if (m_style.abandoned)
+        {
+            PlanTown();
+        }
+        else
+        {
+            // The mall across the first street from the stair, and a few more buildings either side of it
+            const Street& first = m_streets.front();
+            Placed mall{m_mall, Use::Mall, m_style.operations, m_mallDoor, true};
+            mall.house = House::Mall;
+            m_lots.push_back(mall);
+            const auto deep = [&]() { return std::round(m_random.Range(16.0f, 32.0f)); };
+            for (float cursor = m_mall.origin.y - kServiceWay - 1.0f; cursor - (m_streetNorth + 4.0f) >= 14.0f;)
+            {
+                const float length = std::min(std::round(m_random.Range(18.0f, 40.0f)), cursor - (m_streetNorth + 4.0f));
+                AlongStreet({{first.facade, cursor - length}, 0, length, deep()});
+                cursor -= length + m_random.Range(5.0f, 10.0f);
+            }
+            for (float cursor = m_mall.origin.y + m_mall.length + kServiceWay + 1.0f; (m_streetSouth - 4.0f) - cursor >= 14.0f;)
+            {
+                const float length = std::min(std::round(m_random.Range(18.0f, 40.0f)), (m_streetSouth - 4.0f) - cursor);
+                AlongStreet({{first.facade, cursor}, 0, length, deep()});
+                cursor += length + m_random.Range(5.0f, 10.0f);
+            }
+        }
+        PlanField();
+    }
+
+    // The buildings of one nobody keeps any more
+    void PlanTown()
     {
         // The operations block across the first street from the stair
         const Street& first = m_streets.front();
@@ -403,7 +495,12 @@ private:
                 at += length + m_random.Range(5.0f, 10.0f);
             }
         }
-        // The cross streets'
+    }
+
+    // Round the field, and the cross streets
+    void PlanField()
+    {
+        const Street& first = m_streets.front();
         for (const bool north : {true, false})
         {
             const float front = north ? m_streetNorth - kCrossRoad - kCrossPavement : m_streetSouth + kCrossRoad + kCrossPavement;
@@ -425,7 +522,14 @@ private:
             at += length + m_random.Range(6.0f, 12.0f);
         }
         // Ahead, off to starboard, and behind
-        Trade({{kAheadFrom, kField.y}, 2, kYardLong, kYardDeep}, Stand::Shipyard, false);
+        if (m_style.abandoned)
+        {
+            Trade({{kAheadFrom, kField.y}, 2, kYardLong, kYardDeep}, Stand::Shipyard, false);
+        }
+        else
+        {
+            Add({{kAheadFrom, kField.y}, 2, kYardLong, kYardDeep}, m_random.Chance(0.6f) ? Use::Hangar : Use::Containers);
+        }
         {
             const float roll = m_random.Unit();
             const Use use = roll < 0.25f ? Use::Block : roll < 0.45f ? Use::Habitat : roll < 0.6f ? Use::Tanks : roll < 0.8f ? (m_comms ? Use::Containers : Use::Comms)
@@ -835,7 +939,8 @@ private:
                 for (const float side : {1.0f, -1.0f})
                 {
                     const float at = side > 0.0f ? z : z + 15.0f;
-                    if (at > m_streetSouth - 4.0f || byDoor(at))
+                    const bool byPorch = crossing && side < 0.0f && !m_style.abandoned && std::abs(at - kCross) < 11.0f;
+                    if (at > m_streetSouth - 4.0f || byDoor(at) || byPorch)
                     {
                         continue;
                     }
@@ -1563,7 +1668,16 @@ private:
                     continue;
                 }
                 stains.emplace_back(at.x, glm::length(glm::vec2(size.x, size.z)) * 0.5f, at.z);
-                m_dress.Turned("oil_stain", at, size, m_random.Range(5.0f, 175.0f), oil, 0.0f, 0.25f, 0.1f);
+                // A pool and what ran out from it
+                m_dress.Cylinder("oil_stain", at, size.x * 0.55f, size.y, glm::vec3(0.0f), oil, 0.25f, 0.1f);
+                const float way = m_random.Range(0.0f, 6.2831853f);
+                for (int k = 1; k <= 3; ++k)
+                {
+                    const float turn = way + m_random.Range(-0.9f, 0.9f) + (k == 3 ? 3.0f : 0.0f);
+                    const float out = size.x * (0.2f + 0.09f * static_cast<float>(k));
+                    m_dress.Cylinder("oil_stain", at + glm::vec3(std::cos(turn) * out, 0.0015f * static_cast<float>(k), std::sin(turn) * out), size.x * (0.4f - 0.09f * static_cast<float>(k)), size.y,
+                                     glm::vec3(0.0f), oil, 0.25f, 0.1f);
+                }
             }
         }
         // Pipes carried across the gaps between neighbouring buildings
@@ -1720,7 +1834,7 @@ private:
             return false;
         }
         const uint32_t seed = static_cast<uint32_t>(m_seed * 2654435761u) ^ (0xB111u + static_cast<uint32_t>(m_out.buildings.size()) * 0x9E37u);
-        return GoInto(placed.lot, placed.house, placed.stand, storeys, colour, m_scheme.trim, seed, L, D, H, door, m_out);
+        return GoInto(placed.lot, placed.house, placed.stand, storeys, colour, m_scheme.trim, m_scheme.warning * 0.9f, seed, L, D, H, door, m_out);
     }
 
     // How far along a building's front its roller door is
@@ -1741,6 +1855,7 @@ private:
     {
         switch (placed.use)
         {
+        case Use::Mall: Mall(placed); break;
         case Use::Operations: Operations(placed); break;
         case Use::Block: Block(placed); break;
         case Use::Shed: Shed(placed); break;
@@ -1750,6 +1865,183 @@ private:
         case Use::Comms: Comms(placed); break;
         case Use::Open: Open(placed); break;
         case Use::Hangar: Hangar(placed); break;
+        }
+    }
+
+    // Everything in one building (FacilityLayout::House::Mall)
+    void Mall(const Placed& placed)
+    {
+        const Lot& lot = placed.lot;
+        float door = placed.door;
+        bool made = false;
+        // Until everything traded has found room in it
+        for (uint32_t tries = 0; tries < 24 && !made; ++tries)
+        {
+            float L = lot.length;
+            float D = lot.depth;
+            float H = 0.0f;
+            door = placed.door;
+            made = GoInto(lot, House::Mall, -1, 3, m_scheme.panel, m_scheme.trim, m_scheme.warning * 0.9f, m_seed * 2654435761u ^ (0x3A11u + tries * 0x9E37u), L, D, H, door, m_out);
+        }
+        if (!made)
+        {
+            return;
+        }
+        const FacilityLayout& plan = m_out.buildings.back().layout;
+        constexpr float kCell = FacilityLayout::kCell;
+        constexpr float kStorey = FacilityLayout::kStorey;
+        StreetDoor(lot, door);
+        const glm::vec3 corner = plan.origin;
+        for (const FacilityMall::Part& part : FacilityMall::Parts(plan))
+        {
+            m_out.roofs.push_back({{corner.x + static_cast<float>(part.cells.x) * kCell, corner.z + static_cast<float>(part.cells.y) * kCell,
+                                    corner.x + static_cast<float>(part.cells.z) * kCell, corner.z + static_cast<float>(part.cells.w) * kCell},
+                                   kS + static_cast<float>(part.storeys) * kStorey});
+        }
+        const FacilityMall::Board board = FacilityMall::NameBoard(plan);
+        if (board.there)
+        {
+            const float yaw = std::atan2(board.facing.x, board.facing.z) * kDegrees;
+            const glm::vec3 face = board.at + board.facing * 0.02f;
+            const glm::vec3 along{board.facing.z, 0.0f, -board.facing.x};
+            const float mark = m_style.mark ? 4.2f : 0.0f;
+            const float name = board.size.x - mark - 0.6f;
+            m_out.signs.push_back({"outpost_name", {}, face + along * (mark * 0.5f), yaw, name, std::min(1.35f, name * 0.12f), Sign::Style::Painted});
+            if (m_style.mark)
+            {
+                m_out.signs.push_back({"logo_ops", {}, face - along * ((board.size.x - mark) * 0.5f - 0.1f), yaw, mark, 0.9f, Sign::Style::Logo});
+            }
+            // Lit from under what is over the way in
+            for (const float a : {-0.3f, 0.3f})
+            {
+                const glm::vec3 at = board.at + along * (a * board.size.x) + board.facing * 2.2f;
+                m_out.lamps.push_back({{at.x, kS + 2.9f, at.z}, {0.0f, -1.0f, 0.0f}, kSodium, 14.0f, 9.0f, 100.0f, 155.0f});
+            }
+        }
+        // Over its other ways out, and high on its walls
+        for (const FacilityLayout::Exit& exit : plan.exits)
+        {
+            if (plan.Concourse(exit.cell.x, exit.cell.y) && exit.side == plan.exits.front().side)
+            {
+                continue;
+            }
+            const glm::vec3 out = exit.side == 0 ? glm::vec3(-1.0f, 0.0f, 0.0f) : exit.side == 1 ? glm::vec3(1.0f, 0.0f, 0.0f) : exit.side == 2 ? glm::vec3(0.0f, 0.0f, -1.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
+            const glm::vec3 at = corner + glm::vec3(static_cast<float>(exit.cell.x) + 0.5f, 0.0f, static_cast<float>(exit.cell.y) + 0.5f) * kCell + out * (kCell * 0.5f + 0.75f);
+            m_out.lamps.push_back({{at.x, kS + (exit.bay ? 4.4f : 3.5f), at.z}, glm::normalize(out + glm::vec3(0.0f, -1.4f, 0.0f)), kSodium, 16.0f, 11.0f, 80.0f, 140.0f});
+        }
+        MallYard(plan, lot);
+    }
+
+    // What stands about in the ground the mall leaves of its lot
+    void MallYard(const FacilityLayout& plan, const Lot& lot)
+    {
+        constexpr float kCell = FacilityLayout::kCell;
+        const int w = plan.width;
+        const int d = plan.depth;
+        std::vector<uint8_t> taken(static_cast<size_t>(w * d), 0);
+        const auto take = [&](int x0, int z0, int x1, int z1)
+        {
+            for (int z = std::max(z0, 0); z <= std::min(z1, d - 1); ++z)
+            {
+                for (int x = std::max(x0, 0); x <= std::min(x1, w - 1); ++x)
+                {
+                    taken[static_cast<size_t>(z * w + x)] = 1;
+                }
+            }
+        };
+        for (int z = 0; z < d; ++z)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                if (plan.Height(x, z) > 0)
+                {
+                    take(x - 1, z - 1, x + 1, z + 1);
+                }
+            }
+        }
+        // Clear from every way out to the edge of it
+        for (const FacilityLayout::Exit& exit : plan.exits)
+        {
+            const glm::ivec2 out = exit.side == 0 ? glm::ivec2(-1, 0) : exit.side == 1 ? glm::ivec2(1, 0) : exit.side == 2 ? glm::ivec2(0, -1) : glm::ivec2(0, 1);
+            for (glm::ivec2 at = exit.cell + out; at.x >= 0 && at.y >= 0 && at.x < w && at.y < d && plan.Height(at.x, at.y) == 0; at += out)
+            {
+                take(at.x - 1, at.y - 1, at.x + 1, at.y + 1);
+            }
+        }
+        const auto spot = [&](int cw, int cd, glm::ivec2& at)
+        {
+            for (int tries = 0; tries < 40; ++tries)
+            {
+                const glm::ivec2 c{m_random.Int(0, std::max(0, w - cw)), m_random.Int(0, std::max(0, d - cd))};
+                bool clear = c.x + cw <= w && c.y + cd <= d;
+                for (int z = c.y; clear && z < c.y + cd; ++z)
+                {
+                    for (int x = c.x; clear && x < c.x + cw; ++x)
+                    {
+                        clear = taken[static_cast<size_t>(z * w + x)] == 0;
+                    }
+                }
+                if (clear)
+                {
+                    take(c.x, c.y, c.x + cw - 1, c.y + cd - 1);
+                    at = c;
+                    return true;
+                }
+            }
+            return false;
+        };
+        const float s = kS;
+        const auto middle = [&](const glm::ivec2& at, int cw, int cd)
+        { return glm::vec3(plan.origin.x + (static_cast<float>(at.x) + static_cast<float>(cw) * 0.5f) * kCell, s, plan.origin.z + (static_cast<float>(at.y) + static_cast<float>(cd) * 0.5f) * kCell); };
+        glm::ivec2 at;
+        for (int i = 0; i < m_random.Int(2, 4); ++i)
+        {
+            const bool alongX = m_random.Chance(0.5f);
+            if (spot(alongX ? 4 : 2, alongX ? 2 : 4, at))
+            {
+                Park(m_random.Chance(0.6f) ? Vehicle::Truck : Vehicle::Crawler, middle(at, alongX ? 4 : 2, alongX ? 2 : 4), alongX ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f), VehicleColour());
+            }
+        }
+        for (int i = 0; i < m_random.Int(3, 7); ++i)
+        {
+            const bool alongX = m_random.Chance(0.5f);
+            if (spot(alongX ? 3 : 1, alongX ? 1 : 3, at))
+            {
+                const glm::vec3 c = middle(at, alongX ? 3 : 1, alongX ? 1 : 3);
+                const glm::vec3 half = alongX ? glm::vec3(3.03f, 0.0f, 1.22f) : glm::vec3(1.22f, 0.0f, 3.03f);
+                Container(c - half, c + half + glm::vec3(0.0f, 2.59f, 0.0f), kBoxes[m_random.Int(0, 5)]);
+            }
+        }
+        if (spot(2, 1, at))
+        {
+            Park(Vehicle::Loader, middle(at, 2, 1), {1.0f, 0.0f, 0.0f}, m_scheme.warning);
+        }
+        for (int i = 0; i < m_random.Int(8, 16); ++i)
+        {
+            if (!spot(1, 1, at))
+            {
+                break;
+            }
+            const glm::vec3 c = middle(at, 1, 1);
+            const float roll = m_random.Unit();
+            if (roll < 0.45f)
+            {
+                Pallets(c, m_random.Int(1, 3));
+            }
+            else if (roll < 0.75f)
+            {
+                Barrels(c - glm::vec3(0.5f, 0.0f, 0.0f), m_random.Int(2, 5));
+            }
+            else
+            {
+                Bin(c);
+            }
+        }
+        // Along the way round it, lamps
+        const glm::vec4 rect = lot.Rect();
+        for (float z = rect.y + 8.0f; z < rect.w; z += 32.0f)
+        {
+            StreetLamp({rect.x - kServiceWay + 0.8f, s, z}, {2.0f, 0.0f, 0.0f});
         }
     }
 
@@ -2270,6 +2562,9 @@ private:
     // None other called what is traded at
     std::vector<std::string> m_labels{"STORES", "WORKSHOP", "SHIPYARD", "SHIPWORKS"};
     std::vector<Street> m_streets;
+    // Where the mall stands, and how far along its front its way in is
+    Lot m_mall;
+    float m_mallDoor = 0.0f;
     // The landing pads (x0, z0, x1, z1), the ship's first
     std::vector<glm::vec4> m_pads;
     glm::vec4 m_field = kField;
@@ -2318,7 +2613,7 @@ Layout Kestrel()
         float H = 0.0f;
         float door = hall.length * 0.5f;
         static constexpr House kHouses[] = {House::Workshop, House::Store, House::Yard};
-        if (GoInto(lot, kHouses[hall.stand], hall.stand, 2, hall.colour, kSteelDark, 0x4B35u + static_cast<uint32_t>(hall.stand), L, D, H, door, layout))
+        if (GoInto(lot, kHouses[hall.stand], hall.stand, 2, hall.colour, kSteelDark, kSteelDark, 0x4B35u + static_cast<uint32_t>(hall.stand), L, D, H, door, layout))
         {
             layout.roofs.push_back({layout.buildings.back().box, layout.buildings.back().roof});
         }

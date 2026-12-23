@@ -174,7 +174,7 @@ SAMPLER2D(s_lightIndex, 9);
 // x = 1: every surface its own colour, lit by nothing and fogged by nothing
 uniform vec4 u_fullbright;
 #define LIGHT_INDEX_ROW 256
-#define MOST_CLUSTER_LIGHTS 48
+#define MOST_CLUSTER_LIGHTS 96
 
 // bgfx gives HLSL a struct for a sampler and GLSL the built-in type
 

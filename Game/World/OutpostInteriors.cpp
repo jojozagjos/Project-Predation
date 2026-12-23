@@ -3,7 +3,9 @@
 #include "Engine/Core/Denormals.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
+#include "Game/World/FacilityMall.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <chrono>
@@ -40,7 +42,16 @@ void OutpostInteriors::Set(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phys
         const glm::vec3 size{box.z - box.x, entry.plan.roof - entry.plan.floor, box.w - box.y};
         Transform transform;
         transform.position = {(box.x + box.z) * 0.5f, (entry.plan.floor + entry.plan.roof) * 0.5f, (box.y + box.w) * 0.5f};
-        const MeshHandle mesh = meshes.Upload(Primitives::Box(size), "outpost_standin_" + std::to_string(i));
+        MeshData shape;
+        for (const FacilityMall::Part& part : FacilityMall::Parts(layout))
+        {
+            constexpr float kPast = FacilitySpec::kShellThickness + FacilitySpec::kCladding - FacilitySpec::kHalfWall;
+            const glm::vec3 lo{layout.origin.x + static_cast<float>(part.cells.x) * FacilityLayout::kCell - kPast, entry.plan.floor, layout.origin.z + static_cast<float>(part.cells.y) * FacilityLayout::kCell - kPast};
+            const glm::vec3 hi{layout.origin.x + static_cast<float>(part.cells.z) * FacilityLayout::kCell + kPast, entry.plan.floor + static_cast<float>(part.storeys) * FacilityLayout::kStorey,
+                               layout.origin.z + static_cast<float>(part.cells.w) * FacilityLayout::kCell + kPast};
+            shape.Append(Primitives::Box(hi - lo), glm::translate(glm::mat4(1.0f), (lo + hi) * 0.5f - transform.position));
+        }
+        const MeshHandle mesh = meshes.Upload(shape, "outpost_standin_" + std::to_string(i));
         m_meshHandles.push_back(mesh);
         entry.standIn = scene.CreateMeshEntity("outpost_standin", transform, mesh, FacilityMap::OutsideOf(layout.outside, FacilityMap::Piece::Kind::Cladding));
         if (MeshRenderer* renderer = scene.GetMeshRenderer(entry.standIn))

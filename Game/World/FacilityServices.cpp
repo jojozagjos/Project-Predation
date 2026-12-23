@@ -56,7 +56,7 @@ struct Fitter
 
     bool Corridor(int f, glm::ivec2 c) const
     {
-        return c.x >= 0 && c.y >= 0 && c.x < layout.width && c.y < layout.depth && layout.At(f, c.x, c.y) == Cell::Corridor;
+        return c.x >= 0 && c.y >= 0 && c.x < layout.width && c.y < layout.depth && layout.At(f, c.x, c.y) == Cell::Corridor && !layout.Concourse(c.x, c.y);
     }
 
     // The four ways out of a cell, as the bits of a cell's links

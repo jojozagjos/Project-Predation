@@ -1,5 +1,6 @@
 #include "Game/World/FacilityCondition.h"
 #include "Game/World/FacilityLayout.h"
+#include "Game/World/FacilityMall.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/PropKit.h"
 #include "Game/World/SitePlan.h"
@@ -1606,4 +1607,66 @@ TEST_CASE("A building's own pages: every one it wants finds a place on its sheet
         }
     }
     CHECK(plans > 0);
+}
+
+TEST_CASE("An outpost's mall has its three shops off a concourse, every room reached, and no two shaped alike", "[facility][outpost]")
+{
+    using Cell = FacilityLayout::Cell;
+    std::set<std::vector<int>> shapes;
+    std::set<FacilityMall::Vault> vaults;
+    constexpr uint32_t kSeeds = 24;
+    for (uint32_t seed = 1; seed <= kSeeds; ++seed)
+    {
+        INFO("seed " << seed);
+        FacilityLayout::Options options;
+        options.house = FacilityLayout::House::Mall;
+        options.width = 26 + static_cast<int>(seed % 3) * 2;
+        options.depth = 38 + static_cast<int>(seed % 4) * 2;
+        options.minFloors = options.maxFloors = 3;
+        options.exits = 1;
+        options.exitSide = 1;
+        options.exitAlong = 14 + static_cast<int>(seed * 5 % 12);
+        const FacilityLayout plan = FacilityLayout::Generate(seed, options);
+        const std::vector<bool> reach = plan.Reachable(false);
+        for (const FacilityLayout::Room& room : plan.rooms)
+        {
+            CHECK(reach[plan.Index(room.floor, room.min.x, room.min.y)]);
+        }
+        for (const FacilityLayout::Service& stall : plan.stalls)
+        {
+            CHECK(stall.there);
+        }
+        CHECK(plan.stairwells.size() >= 2);
+        CHECK(plan.exits.size() >= 2);
+        std::vector<int> shape;
+        int empty = 0;
+        for (int x = 0; x < plan.width; ++x)
+        {
+            for (int z = 0; z < plan.depth; ++z)
+            {
+                shape.push_back(plan.Height(x, z));
+                empty += plan.Height(x, z) == 0 ? 1 : 0;
+                // Nobody on a gallery with nothing under it, nor glass over a room
+                if (plan.Skylit(x, z))
+                {
+                    CHECK(plan.Concourse(x, z));
+                    CHECK(plan.At(0, x, z) != Cell::Solid);
+                }
+            }
+        }
+        shapes.insert(shape);
+        // Not a plain rectangle
+        CHECK(empty > plan.width * plan.depth / 20);
+        vaults.insert(FacilityMall::VaultOf(plan));
+        CHECK(FacilityMall::NameBoard(plan).there);
+        // Its parts cover it once
+        int covered = 0;
+        for (const FacilityMall::Part& part : FacilityMall::Parts(plan))
+        {
+            covered += (part.cells.z - part.cells.x) * (part.cells.w - part.cells.y);
+        }
+        CHECK(covered == plan.width * plan.depth - empty);
+    }
+    CHECK(shapes.size() == kSeeds);
+    CHECK(vaults.size() == 3);
 }
