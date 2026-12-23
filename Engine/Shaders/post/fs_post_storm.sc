@@ -46,7 +46,9 @@ vec2 Within(vec3 p, out vec3 own)
 	// Its front never a straight line, and trailing off at its sides
 	float bent = (AirNoise(vec3(b / 410.0, 2.5, own.x / 4096.0)) - 0.5) * (70.0 + 420.0 * off) + b * b * 0.00005;
 	float high = max(h, 0.0) / u_stormBody.x;
-	float amount = AmountAlong(a + bent + u_stormBody.z * high * high);
+	// Rain's cloud goes ahead of it, everything else's top hangs back
+	float lean = u_stormBody.w > 0.5 ? -u_stormBody.z * smoothstep(0.26, 0.4, high) : u_stormBody.z * high * high;
+	float amount = AmountAlong(a + bent + lean);
 	if (amount <= 0.001)
 	{
 		return vec2_splat(0.0);
@@ -63,7 +65,16 @@ float Density(vec3 own, float body, float fine)
 		// Shafts of it, slanted by the wind, thicker and thinner
 		vec3 q = vec3((own.x + own.y * 0.35) / 128.0, own.y / 2048.0, own.z / 128.0);
 		float shafts = AirNoise(q) * 0.6 + AirNoise(q * 4.0 + vec3(3.0, 0.0, 5.0)) * 0.4;
-		return body * (0.25 + 1.5 * smoothstep(0.3, 0.75, shafts));
+		float falling = body * (0.25 + 1.5 * smoothstep(0.3, 0.75, shafts));
+		// The dark cloud it falls out of (u_stormLight.w: how much of that is not yet overhead)
+		float base = u_stormBody.x * (0.3 + 0.1 * AirNoise(vec3(own.x / 380.0, 1.5, own.z / 380.0)));
+		if (u_stormLight.w <= 0.0 || own.y < base)
+		{
+			return falling;
+		}
+		vec3 r = vec3(own.x, own.y * 1.6 - u_postFlip.w, own.z);
+		float n = Billow(r / 512.0) * 0.55 + Billow(r / 205.0 + vec3(4.0, 9.0, 2.0)) * 0.3 + (fine > 0.0 ? Billow(r / 85.0 + vec3(1.0, 5.0, 8.0)) * 0.15 : 0.075);
+		return max(falling, clamp((body - 0.72 * (1.0 - n)) * 3.0, 0.0, 1.0) * smoothstep(0.0, 45.0, own.y - base) * 6.0 * u_stormLight.w);
 	}
 	vec3 rolled = vec3(own.x, own.y - u_postFlip.w, own.z);
 	float n = Billow(rolled / 256.0) * 0.46 + Billow(rolled / 128.0 + vec3(4.0, 9.0, 2.0)) * 0.3;
@@ -74,7 +85,7 @@ float Density(vec3 own, float body, float fine)
 void main()
 {
 	vec2 uv = v_texcoord0;
-	vec4 seen = StormSeen((floor(uv * u_postTexel.zw) + vec2_splat(0.5)) * u_postTexel.xy);
+	vec4 seen = StormSmall(floor(uv * max(floor((u_postTexel.zw + vec2_splat(1.0)) * 0.5), vec2_splat(1.0))));
 	vec3 way = seen.xyz;
 	vec3 eye = u_stormAt.xyz;
 	float t = u_stormAt.w;
@@ -105,7 +116,7 @@ void main()
 		vec2 within = Within(eye + way * t, own);
 		float fine = 1.0 - smoothstep(500.0, 1400.0, t);
 		float d = within.x > 0.0 ? Density(own, within.x, fine) : 0.0;
-		if (d > 0.0 && before <= 0.0 && u_stormBody.w < 0.5)
+		if (d > 0.0 && before <= 0.0 && (u_stormBody.w < 0.5 || d > 1.8))
 		{
 			// Back to where it begins, so its face is one surface whatever the step was
 			float out_ = max(t - step, u_stormAt.w);
@@ -143,6 +154,14 @@ void main()
 				float relief = clamp(0.5 + (d - beyond) * 0.8, 0.0, 1.0);
 				float foot = 0.72 + 0.28 * smoothstep(0.0, 0.5, own.y / u_stormBody.x);
 				shade = foot * (1.0 - u_stormLight.w * 0.55 * (1.0 - relief) + u_stormSun.w * 0.5 * relief * relief);
+				if (u_stormBody.w > 0.5)
+				{
+					// Dark under its cloud, darker in it, its top still in the light
+					float up = own.y / u_stormBody.x;
+					float cloud = smoothstep(0.3, 0.42, up);
+					relief = clamp(0.5 + (d - beyond) * 0.14, 0.0, 1.0);
+					shade = mix(1.0, mix(0.4, 0.26 + 0.28 * relief + (0.25 + 0.3 * u_stormSun.w) * smoothstep(0.5, 0.95, up), cloud), u_stormLight.w);
+				}
 			}
 			vec3 colour = mix(u_stormLight.rgb * shade, u_stormHaze.rgb, smoothstep(u_stormHaze.w * 0.15, u_stormHaze.w, t) * 0.85);
 			light += colour * through * (1.0 - gone);

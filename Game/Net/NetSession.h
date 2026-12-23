@@ -100,6 +100,7 @@ public:
     // Where the game wants somebody who joins now, by their number
     void SetSpawnFor(std::function<glm::vec3(uint8_t)> spawnFor) { m_spawnFor = std::move(spawnFor); }
     void SetWater(const WaterQuery* water);
+    void SetRestful(const RestQuery* restful);
     // The ladders there are to climb, the same
     void SetLadders(const std::vector<Ladder>* ladders);
 
@@ -302,6 +303,7 @@ private:
     PhysicsWorld* m_physics = nullptr;
     PlayerConfig m_playerConfig;
     const WaterQuery* m_water = nullptr;
+    const RestQuery* m_restful = nullptr;
     const std::vector<Ladder>* m_ladders = nullptr;
     glm::vec3 m_spawn{0.0f};
     std::function<glm::vec3(uint8_t)> m_spawnFor;

@@ -117,6 +117,19 @@ const sets = {
     const h = 0.06 + seam * (0.4 + 0.34 * lift) + 0.03 * grown * seam + 0.1 * worn - 0.1 * pits * seam;
     return [h, 0.2 + seam * (0.24 + 0.12 * lift + 0.03 * grown + 0.12 * (c.id - 0.5)) + 0.4 * (worn - 0.5) - 0.1 * pits, 0.86 - 0.4 * seam + 0.16 * pits + 0.24 * (worn - 0.5)];
   },
+  // A person's skin: pores between fine crossed lines, slack creases here and there, veins under it
+  skin_person(u, v) {
+    const wu = u + (clouds(u, v, 3, 103, 4) - 0.5) * 0.12, wv = v + (clouds(u, v, 3, 104, 4) - 0.5) * 0.12;
+    const net = cells(wu, wv, 58, 46, 105, 1), pore = cells(u, v, 72, 72, 106, 1), fold = cells(wu, wv, 5, 17, 107, 1);
+    const lines = smooth(0, 0.5, (net.d2 - net.d1) / (net.d1 + net.d2));
+    const pores = (1 - smooth(0.04, 0.2, pore.d1)) * smooth(0.3, 0.7, pore.id);
+    const slack = smooth(0.5, 0.68, clouds(u, v, 4, 108, 3));
+    const crease = (1 - smooth(0, 0.22, (fold.d2 - fold.d1) / (fold.d1 + fold.d2))) * slack;
+    const vein = (1 - smooth(0.0, 0.02, Math.abs(clouds(u, v, 4, 109, 4) - 0.5))) * smooth(0.48, 0.62, clouds(u, v, 3, 110, 2));
+    const blotch = clouds(u, v, 5, 111, 4);
+    const h = 0.42 + 0.07 * lines - 0.07 * pores - 0.22 * crease + 0.09 * vein + 0.12 * blotch;
+    return [h, 0.5 + 0.05 * lines - 0.05 * pores - 0.13 * crease - 0.09 * vein + 0.32 * (blotch - 0.5), 0.62 + 0.1 * pores + 0.1 * crease + 0.24 * (blotch - 0.5)];
+  },
   // Bare flesh: short bellies of muscle pulled past each other, a pale web of sinew in between, fine veins
   skin_sinew(u, v) {
     const wu = u + (clouds(u, v, 3, 81, 4) - 0.5) * 0.3, wv = v + (clouds(u, v, 4, 82, 4) - 0.5) * 0.2;

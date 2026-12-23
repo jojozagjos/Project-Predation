@@ -197,7 +197,7 @@ void PredationGame::RegisterCommands()
                                     }
                                 }
                             });
-    console.RegisterCommand("creature_view", "Put the free camera by the nearest creature: creature_view <face|mouth|side|quarter|body|back>",
+    console.RegisterCommand("creature_view", "Put the free camera by the nearest creature: creature_view <face|mouth|side|quarter|body|back|whole>",
                             [this](const std::vector<std::string>& args)
                             {
                                 const Creature* nearest = nullptr;
@@ -214,10 +214,10 @@ void PredationGame::RegisterCommands()
                                 }
                                 const std::string from = args.size() > 1 ? args[1] : "face";
                                 const CreatureAnatomy& anatomy = nearest->Anatomy();
-                                const bool whole = from == "body" || from == "back";
-                                const float turn = glm::radians(from == "side" ? 90.0f : from == "quarter" ? 38.0f : from == "mouth" ? 16.0f : from == "body" ? 50.0f : from == "back" ? 140.0f : 0.0f);
-                                const float far = whole ? std::max(anatomy.OverallLength(), anatomy.TopHeight()) * 1.05f : std::max(anatomy.headLength, anatomy.headWidth) * (from == "mouth" ? 1.05f : 1.35f);
-                                const glm::vec3 middle = whole ? nearest->Position() + glm::vec3(0.0f, anatomy.TopHeight() * 0.5f, 0.0f) : nearest->Eye();
+                                const bool whole = from == "body" || from == "back" || from == "whole";
+                                const float turn = glm::radians(from == "side" ? 90.0f : from == "quarter" ? 38.0f : from == "mouth" ? 16.0f : from == "body" ? 50.0f : from == "back" ? 140.0f : from == "whole" ? 62.0f : 0.0f);
+                                const float far = whole ? std::max(anatomy.OverallLength() * (from == "whole" ? 0.8f : 1.0f), anatomy.TopHeight()) * (from == "whole" ? 1.7f : 1.05f) : std::max(anatomy.headLength, anatomy.headWidth) * (from == "mouth" ? 1.05f : 1.35f);
+                                const glm::vec3 middle = whole ? nearest->Position() + glm::vec3(0.0f, anatomy.TopHeight() * 0.5f, 0.0f) : nearest->HeadAt();
                                 const glm::vec3 way = glm::normalize(glm::angleAxis(turn, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(nearest->Forward().x, 0.0f, nearest->Forward().z) + glm::vec3(0.0f, whole ? 0.22f : from == "mouth" ? -0.12f : 0.08f, 0.0f));
                                 m_camera.position = middle + way * far;
                                 m_cameraMode = CameraMode::Fly;

@@ -8,6 +8,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include <string>
 #include <vector>
 
 namespace pred
@@ -44,11 +45,18 @@ public:
     bgfx::TextureHandle Texture() const { return m_texture; }
     // Returns nullptr for an item with no icon
     const Icon* Find(ItemId item) const;
+    // One of them on its own, turned this far round, into a square picture; "ammo:<weapon>" is what it is loaded with
+    bool Turning(const std::string& key, bgfx::ViewId view, float turn, SceneRenderer& sceneRenderer, const MeshLibrary& meshes);
+    bgfx::TextureHandle TurningTexture() const { return m_turnTexture; }
+    static constexpr uint16_t kTurnSize = 320;
 
 private:
     struct Entry
     {
         ItemId item = kInvalidItem;
+        std::string key;
+        float across = 1.0f;
+        float tall = 1.0f;
         // What is drawn, part by part
         struct Part
         {
@@ -65,6 +73,9 @@ private:
     };
 
     std::vector<Entry> m_entries;
+    std::vector<Entry> m_loads; // what each weapon is loaded with
+    bgfx::FrameBufferHandle m_turnBuffer = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle m_turnTexture = BGFX_INVALID_HANDLE;
     bgfx::FrameBufferHandle m_framebuffer = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle m_texture = BGFX_INVALID_HANDLE;
     int m_cellPixels = 128;

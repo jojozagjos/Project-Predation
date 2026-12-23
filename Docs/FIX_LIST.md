@@ -1460,3 +1460,17 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1401 | (Your note) Helmet band | Lies on the shell and ends where it should. |
 | 1402 | (Your note) Atlas hall | Lamps over the whole upper floor. |
 | 1403 | (Your note) File size | Ground textures 100 MB smaller. |
+| 1404 | (Your note) Creature models | New heads, bodies and mesher: muscles, sunk eyes, gums, jaws. More body types. The round mouth is gone. |
+| 1405 | (Your note) Human bodies | Some two-legged ones are built as a person: upright, long hanging arms, bare skin. |
+| 1406 | (Your note) Eyes | Quick darts, a third lid, uneven blinks, pupils that never hold still and snap when they see you, lids that fill the socket. |
+| 1407 | (Your note) Doors | Tall ones stoop under a doorway or a low ceiling and stand up again after. Too big for a door goes by how low they can stoop. |
+| 1408 | Tall ones' sight | Their eyes could be above the ceiling, so they missed somebody at their feet. |
+| 1409 | (Your note) Starting planet | No creatures on it. |
+| 1410 | (Your note) Giants' feet and tentacles | Feet turn in turns, tentacles go round buildings, one to three lights that answer a torch. |
+| 1411 | (Your note) Shaking far out | Everything is drawn from the eye outward. Static on voices steadied. |
+| 1412 | (Your note) Terminals | Scroll bars to drag, the wheel moves the view, buying more than one, one word for what you own, credits one colour, right pictures. |
+| 1413 | (Your note) Clients | Stand selections, test map models, tiredness at outposts and breaking free all work for clients. |
+| 1414 | (Your note) HUD | Key list bottom left, a dot unless armed, one style of tracker, torch gauge stays until full, no health on the player list. |
+| 1415 | (Your note) Storms | Rain comes as a dark bank of cloud. Trees keep no sky outline. |
+| 1416 | (Your note) Shuttle | Straps meet the seat, door rim no longer flickers. |
+| 1417 | (Your note) Small ones | Using things while seated, feet off tables, the last piece of a pane, arms after a crawl, radio held lower, ground closer up. |

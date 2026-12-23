@@ -321,6 +321,33 @@ void PaneBreak::LetGo()
     }
 }
 
+bool PaneBreak::Shot(const glm::vec3& from, const glm::vec3& to)
+{
+    const glm::vec3 through = glm::normalize(m_sheet.through);
+    const float a = glm::dot(from - m_sheet.centre, through);
+    const float b = glm::dot(to - m_sheet.centre, through);
+    if (a * b > 0.0f || std::abs(a - b) < 1.0e-4f)
+    {
+        return false;
+    }
+    const glm::vec3 at = glm::mix(from, to, a / (a - b));
+    const glm::vec3 way = glm::normalize(to - from);
+    bool struck = false;
+    for (Piece& piece : m_pieces)
+    {
+        // Knocked by one beside it as well
+        if (!piece.stays || glm::distance(piece.at, at) > piece.reach + 0.06f)
+        {
+            continue;
+        }
+        piece.stays = false;
+        piece.falls = m_age;
+        piece.velocity = way * 1.8f + glm::vec3(0.0f, 0.3f, 0.0f);
+        struck = true;
+    }
+    return struck;
+}
+
 void PaneBreak::Pose()
 {
     const auto pose = [&](const MeshData& rest, MeshHandle mesh, bool edges)

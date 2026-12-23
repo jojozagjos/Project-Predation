@@ -49,6 +49,7 @@ public:
         Page page = Page::Contracts;
         int selected = 0;
         int scroll = 0;
+        int count = 1; // how many are bought at once
         bool operator==(const View&) const = default;
     };
     struct Press
@@ -73,7 +74,9 @@ public:
             Remove,    // value: a slot
             Paint, // value: a part and its colour (PaintPress)
             PaintDefault, // every part back to the colours the ship came in
-            Search        // the stores' search box
+            Search,       // the stores' search box
+            Scroll,       // value: the first row shown
+            Amount        // value: how many are bought at once
         };
         Kind kind = Kind::None;
         int value = 0;
@@ -168,8 +171,11 @@ public:
     void DrawIdle(ScreenCanvas& canvas, const std::string& under = "");
     // What a click at a point on the picture presses, from the buttons as last drawn
     Press Hit(int x, int y) const;
-    // What a turn of the wheel presses: the next row, or over the tabs the next page
+    // What a turn of the wheel presses: the list moved along, or over the tabs the next page
     Press WheelPress(const CampaignState& campaign, const View& view, int hoverY, bool up) const;
+    // The list's scroll bar taken hold of at a point, and dragged to a height
+    bool GrabBar(int x, int y);
+    Press DragBar(int y) const;
     // Whether what the page shows turning was still being made ready when it was last drawn
     bool PictureComing() const { return m_pictureComing; }
     // Whether what it last drew moves
@@ -182,6 +188,7 @@ public:
     int RowCount(const CampaignState& campaign, Page page) const;
     // How many rows show at once
     static constexpr int kRows = 9;
+    static constexpr int kMostAtOnce = 20;
     // A view kept inside its page's rows
     View Clamped(const CampaignState& campaign, View view) const;
 
@@ -195,6 +202,19 @@ private:
         Press press;
     };
     std::vector<Button> m_buttons;
+    // The scroll bar as last drawn, and where on it it is held
+    struct Bar
+    {
+        int x0 = 0;
+        int x1 = 0;
+        int y0 = 0;
+        int y1 = 0;
+        int rows = 0; // 0 for none
+        int at = 0;   // its thumb's top
+        int thumb = 0;
+    };
+    Bar m_bar;
+    int m_held = 0;
     // The colour wheel and its brightness, where it was last drawn
     struct Wheel
     {

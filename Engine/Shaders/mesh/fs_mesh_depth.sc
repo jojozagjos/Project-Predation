@@ -1,4 +1,4 @@
-$input v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_localNormal
+$input v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_localNormal, v_fromEye
 
 #include <bgfx_shader.sh>
 

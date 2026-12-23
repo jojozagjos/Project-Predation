@@ -24,4 +24,22 @@ vec4 StormSeen(vec2 uv)
 	return vec4(normalize(mul(u_airView, vec4(normalize(middle.xyz / middle.w), 0.0)).xyz), far);
 }
 
+// The same for one of the half-size picture's pixels: the nearest of the four it stands for, and the furthest for its
+// neighbours, so that both sides of an edge as fine as a leaf's are in it
+vec4 StormSmall(vec2 cell)
+{
+	bool nearest = mod(cell.x + cell.y, 2.0) < 0.5;
+	vec4 best = vec4(0.0, 1.0, 0.0, nearest ? 1.0e7 : -1.0);
+	for (int i = 0; i < 4; ++i)
+	{
+		vec2 o = vec2(i == 1 || i == 3 ? 1.0 : 0.0, i > 1 ? 1.0 : 0.0);
+		vec4 seen = StormSeen((min(cell * 2.0 + o, u_postTexel.zw - vec2_splat(1.0)) + vec2_splat(0.5)) * u_postTexel.xy);
+		if (nearest ? seen.w < best.w : seen.w > best.w)
+		{
+			best = seen;
+		}
+	}
+	return best;
+}
+
 #endif

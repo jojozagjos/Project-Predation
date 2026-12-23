@@ -87,7 +87,11 @@ public:
     // Where the sky, the world and the debug lines are drawn
     void SetSceneTarget(bgfx::FrameBufferHandle target);
     void SetClearColor(uint32_t rgba);
-    void SetCamera(const glm::mat4& view, const glm::mat4& projection);
+    // The world is drawn as seen from `eye`: far from the world's origin nothing shakes
+    void SetCamera(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye);
+    const glm::vec3& Eye() const;
+    // What a view's vertices are drawn from: the eye in the world's own views, nothing in the rest
+    glm::vec3 DrawnFrom(bgfx::ViewId view) const;
     // What was last set, for passes that need the camera again after it was handed over
     const glm::mat4& ViewMatrix() const;
     const glm::mat4& ProjectionMatrix() const;

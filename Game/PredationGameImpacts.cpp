@@ -147,6 +147,7 @@ glm::vec3 PredationGame::AirLight(const glm::vec3& at) const
 
 void PredationGame::PlayImpact(const Tracer& tracer)
 {
+    ShootStandingGlass(tracer.origin, tracer.to);
     if (!tracer.hit)
     {
         return;

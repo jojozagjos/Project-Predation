@@ -627,6 +627,12 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     m_state.landedThisTick = false;
     m_debug.jumpConsumedBuffer = false;
     m_debug.jumpUsedCoyote = false;
+    if (m_restful != nullptr && (*m_restful)(m_state.position))
+    {
+        m_state.stamina = 1.0f;
+        m_state.staminaRecoveryDelay = 0.0f;
+        m_state.winded = false;
+    }
 
     // The dead do not walk, climb or stand up
     PlayerInput living = input;

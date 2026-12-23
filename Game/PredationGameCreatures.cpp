@@ -2340,7 +2340,8 @@ void PredationGame::DrawGiantMind()
     if (giant.HasSearchlight())
     {
         const bool caught = giant.InBeam(me + glm::vec3(0.0f, 1.0f, 0.0f));
-        ImGui::TextColored(caught ? kDanger : kQuiet, caught ? "You are in its light" : "Its light is not on you");
+        ImGui::TextColored(caught ? kDanger : kQuiet, "%s (%d %s)", caught ? "You are in its light" : "Its light is not on you", static_cast<int>(giant.LampCount()),
+                           giant.LampCount() == 1 ? "light" : "lights");
     }
     if (m_creatures.empty())
     {
@@ -3492,12 +3493,17 @@ void PredationGame::RegisterCreatureCommands()
                          });
     console.SetCompleter("giant_do", [](size_t argument)
                          { return argument == 1 ? std::vector<std::string>{"roam", "notice", "approach", "hunt", "strike", "linger", "surface"} : std::vector<std::string>{}; });
-    console.RegisterCommand("giant_lamp", "Hold a strider's searchlight on or off: giant_lamp <on|off|auto> (it is given one if it has none)",
+    console.RegisterCommand("giant_lamp", "Hold a strider's searchlights on or off: giant_lamp <on|off|auto> (it is given one if it has none), or have it flash them: giant_lamp <1 to 6>",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (!m_giant || args.size() < 2)
                                 {
-                                    m_app->GetConsole().PrintError("Usage: giant_lamp <on|off|auto> (and a strider: spawn_creature giant)");
+                                    m_app->GetConsole().PrintError("Usage: giant_lamp <on|off|auto|1 to 6> (and a strider: spawn_creature giant)");
+                                    return;
+                                }
+                                if (const int flashes = std::atoi(args[1].c_str()); flashes > 0)
+                                {
+                                    m_giant->Signal(std::min(flashes, 6), m_creatureClock);
                                     return;
                                 }
                                 if (args[1] == "on")

@@ -139,8 +139,9 @@ PostProcess::Storm WeatherField::Drawn(Weather::Kind kind, float here) const
         storm.creases = 0.9f;
         break;
     default:
-        storm.body = {1100.0f, 0.0f, 260.0f, 1.0f};
-        storm.creases = 0.0f;
+        storm.body = {1100.0f, 0.0f, 340.0f, 1.0f};
+        // Its dark cloud, until that is what is overhead
+        storm.creases = std::clamp((*std::max_element(m_amounts.begin(), m_amounts.end()) - here) * 2.5f, 0.0f, 1.0f);
         break;
     }
     return storm;

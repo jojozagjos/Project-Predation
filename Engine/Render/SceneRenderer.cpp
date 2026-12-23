@@ -169,6 +169,7 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uLampShadowParams = bgfx::createUniform("u_lampShadowParams", bgfx::UniformType::Vec4);
     m_uOrganic = bgfx::createUniform("u_organic", bgfx::UniformType::Vec4);
     m_uOrganicBeat = bgfx::createUniform("u_organicBeat", bgfx::UniformType::Vec4);
+    m_uViewOrigin = bgfx::createUniform("u_viewOrigin", bgfx::UniformType::Vec4);
 
     // The clustered lamps' three textures
     const uint64_t exact = BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP;
@@ -225,7 +226,7 @@ void SceneRenderer::Shutdown()
         }
     }
     m_lampShadows.Shutdown();
-    for (bgfx::UniformHandle* handle : {&m_sLampShadow, &m_uLampShadowParams, &m_uOrganic, &m_uOrganicBeat})
+    for (bgfx::UniformHandle* handle : {&m_sLampShadow, &m_uLampShadowParams, &m_uOrganic, &m_uOrganicBeat, &m_uViewOrigin})
     {
         if (bgfx::isValid(*handle))
         {
@@ -444,6 +445,16 @@ bool SceneRenderer::DepthFirst(const Material& material, bool small) const
     return !small && !m_wireframe && bgfx::isValid(m_depthProgram) && bgfx::isValid(m_depthCutProgram) && material.organic.x <= 0.5f && material.glass <= 0.0f;
 }
 
+void SceneRenderer::PlaceFrom(bgfx::ViewId view, const glm::mat4& model)
+{
+    const bool world = view == Renderer::kViewDepth || view == Renderer::kViewMain || view == Renderer::kViewTranslucent;
+    const glm::vec4 from(world ? m_eye : glm::vec3(0.0f), 0.0f);
+    glm::mat4 placed = model;
+    placed[3] -= from;
+    bgfx::setTransform(glm::value_ptr(placed));
+    bgfx::setUniform(m_uViewOrigin, glm::value_ptr(from));
+}
+
 void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, float distance)
 {
     const float none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -460,7 +471,7 @@ void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material,
         bgfx::setUniform(m_uCameraPosition, glm::value_ptr(m_cameraNow));
     }
     bgfx::setUniform(m_uOrganicBeat, nearer);
-    bgfx::setTransform(glm::value_ptr(model));
+    PlaceFrom(Renderer::kViewDepth, model);
     if (mesh.IsDynamic())
     {
         bgfx::setVertexBuffer(0, mesh.dynamicVertexBuffer);
@@ -551,7 +562,7 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
     {
         UploadLightsFor(mesh, model);
     }
-    bgfx::setTransform(glm::value_ptr(model));
+    PlaceFrom(view, model);
     if (mesh.IsDynamic())
     {
         bgfx::setVertexBuffer(0, mesh.dynamicVertexBuffer);
@@ -1212,7 +1223,7 @@ void SceneRenderer::DrawDecals(bgfx::ViewId view)
     const uint64_t state = BGFX_STATE_WRITE_RGB | Depth::Test() | BGFX_STATE_CULL_CW | BGFX_STATE_MSAA | BGFX_STATE_BLEND_MULTIPLY;
     for (const auto& [mesh, model] : m_decals)
     {
-        bgfx::setTransform(glm::value_ptr(model));
+        PlaceFrom(view, model);
         bgfx::setVertexBuffer(0, mesh->vertexBuffer);
         bgfx::setIndexBuffer(mesh->indexBuffer);
         bgfx::setState(state);

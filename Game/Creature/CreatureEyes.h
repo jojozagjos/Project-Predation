@@ -10,15 +10,25 @@
 namespace pred
 {
 // How brightly a point on the front of a creature's eye glows (0 to 1), its lamp's colour times this
-inline float EyeGlowLevel(float across, float high, float pupilWidth = 0.13f)
+// `swell` stirs the fibres of its iris, and `film` is how far a third lid has drawn across it
+inline float EyeGlowLevel(float across, float high, float pupilWidth = 0.13f, float swell = 0.0f, float film = 0.0f)
 {
     const float r = std::min(std::sqrt(across * across + high * high), 1.0f);
     const float angle = std::atan2(high, across);
-    const float fibres = 0.2f * std::sin(angle * 17.0f + r * 9.0f) * std::sin(angle * 7.0f - 3.0f) + 0.08f * std::sin(angle * 29.0f);
+    // Drawn in and bunched as the pupil widens
+    const float drawn = r * 9.0f + pupilWidth * 14.0f;
+    const float fibres = 0.2f * std::sin(angle * 17.0f + drawn + 0.5f * std::sin(swell)) * std::sin(angle * 7.0f - 3.0f + 0.35f * std::sin(swell * 0.7f + r * 4.0f)) + 0.08f * std::sin(angle * 29.0f);
     const float ring = 0.5f * std::exp(-((r - 0.27f) / 0.12f) * ((r - 0.27f) / 0.12f));
     float level = (0.42f + fibres * glm::smoothstep(0.15f, 0.4f, r) + ring) * (1.0f - 0.85f * glm::smoothstep(0.68f, 1.0f, r));
     const float pupil = std::exp(-(across * across) / (pupilWidth * pupilWidth)) * glm::smoothstep(0.98f, 0.5f, std::abs(high));
     level *= 1.0f - 0.95f * pupil;
+    if (film > 0.0f)
+    {
+        // Milky, its edge a little brighter
+        const float edge = glm::mix(-1.15f, 1.15f, film) + 0.18f * high * high;
+        const float over = glm::smoothstep(0.06f, -0.06f, across - edge);
+        level = glm::mix(level, 0.12f + level * 0.22f, over) + 0.12f * std::exp(-(across - edge) * (across - edge) * 160.0f);
+    }
     return std::clamp(level, 0.0f, 1.0f);
 }
 

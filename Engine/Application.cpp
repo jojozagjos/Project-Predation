@@ -314,9 +314,10 @@ int Application::Run(Game& game, int argc, char** argv)
             m_sceneRenderer.SetLinearOutput(bgfx::isValid(sceneTarget));
             m_skyRenderer.SetLinearOutput(bgfx::isValid(sceneTarget));
             m_renderer.BeginFrame();
+            m_sceneRenderer.SetEye(m_renderer.Eye());
             game.OnRender();
             debugLines = m_debugDraw.PendingLineCount();
-            m_debugDraw.Flush(Renderer::kViewDebug);
+            m_debugDraw.Flush(Renderer::kViewDebug, m_renderer.Eye());
             m_postProcess.Apply(static_cast<float>(m_clock.ElapsedSeconds()), m_renderer.OriginBottomLeft());
         }
 

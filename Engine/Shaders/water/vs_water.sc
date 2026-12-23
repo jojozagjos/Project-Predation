@@ -7,6 +7,7 @@ uniform vec4 u_waterEye;   // w = the waves' clock, seconds
 uniform vec4 u_waterKind;
 uniform vec4 u_waves[10];
 uniform vec4 u_waveParams;
+uniform vec4 u_viewOrigin; // where the view is drawn from
 uniform vec4 u_waterLift;  // x = how far the mesh is raised as it is drawn
 
 // The water's surface (WaterRenderer)
@@ -51,5 +52,5 @@ void main()
 	v_flow = a_normal;
 	// The surface's lean from them for the light, how near a crest this is, 0 to 1
 	v_wave = vec4(slope, total > 1.0e-4 ? crest / total * 0.5 + 0.5 : 0.5, total);
-	gl_Position = mul(u_viewProj, vec4(v_worldPos, 1.0));
+	gl_Position = mul(u_viewProj, vec4((rest - u_viewOrigin.xyz) + moved, 1.0));
 }

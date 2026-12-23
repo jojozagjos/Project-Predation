@@ -1,5 +1,7 @@
 #include "Engine/Render/SpriteRenderer.h"
 
+#include "Engine/Render/Renderer.h"
+
 #include "Engine/Render/ShaderLibrary.h"
 
 #include <glm/geometric.hpp>
@@ -62,6 +64,7 @@ void SpriteRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const glm::vec3
     {
         return;
     }
+    const glm::vec3 from = view == Renderer::kViewTranslucent ? eye : glm::vec3(0.0f);
     // Farthest first
     std::sort(sprites.begin(), sprites.end(), [&](const Sprite& a, const Sprite& b)
               { return glm::dot(a.at - eye, a.at - eye) > glm::dot(b.at - eye, b.at - eye); });
@@ -118,7 +121,8 @@ void SpriteRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const glm::vec3
             across = right * c + over * s;
             up = over * c - right * s;
         }
-        const glm::vec3 points[4] = {sprite.at - across - up, sprite.at + across - up, sprite.at + across + up, sprite.at - across + up};
+        const glm::vec3 at = sprite.at - from;
+        const glm::vec3 points[4] = {at - across - up, at + across - up, at + across + up, at - across + up};
         const float uv[4][2] = {{0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}};
         for (int c = 0; c < 4; ++c)
         {

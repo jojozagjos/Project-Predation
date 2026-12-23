@@ -1,5 +1,5 @@
 $input a_position, a_normal, a_texcoord0, a_color0, a_texcoord1, a_texcoord2
-$output v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_localNormal
+$output v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_localNormal, v_fromEye
 
 #include <bgfx_shader.sh>
 
@@ -7,6 +7,7 @@ uniform vec4 u_organic;     // see Material::organic
 uniform vec4 u_organicBeat; // see Material::organicBeat
 uniform vec4 u_materialParams; // w = 1 cut out (Material::cutout)
 uniform vec4 u_wind;           // xy = the wind, metres a second along x and z
+uniform vec4 u_viewOrigin;     // where the view is drawn from; u_model is from there
 uniform vec4 u_surfaceWeather;
 uniform vec4 u_surfaceParams;  // w = 2 laid on a body as it is at rest (Material::surfaceOnRest)
 
@@ -48,7 +49,10 @@ void main()
 		position.y += height * (1.0 - grown * (1.0 - rotted)) * hanging;
 		v_organic = vec2(grown * (1.0 - rotted), dead);
 	}
-	vec4 worldPosition = mul(u_model[0], vec4(position, 1.0));
+	vec4 from = mul(u_model[0], vec4(position, 1.0));
+	vec4 worldPosition = vec4(from.xyz + u_viewOrigin.xyz, 1.0);
+	vec3 still = worldPosition.xyz;
+	vec3 eyeFrom = mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	vec4 colour = a_color0;
 	if (u_organic.x > 0.5)
 	{
@@ -58,8 +62,7 @@ void main()
 	// Ground cover (Material::cover, materialParams.w 2)
 	if (u_materialParams.w > 1.5)
 	{
-		vec3 eye = mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-		float far = length(worldPosition.xz - eye.xz);
+		float far = length(from.xz - eyeFrom.xz);
 		// Each tuft comes in over a short way as the eye nears where its share is reached
 		float comesIn = 30.0 / sqrt(max(a_color0.r, 1.0e-4));
 		float grown = clamp((comesIn - far) / (0.06 * comesIn), 0.0, 1.0) * (1.0 - smoothstep(105.0, 120.0, far));
@@ -98,7 +101,9 @@ void main()
 	v_texcoord0 = a_texcoord0;
 	v_color0 = colour;
 
-	vec3 toEye = mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz - worldPosition.xyz;
-	vec3 drawnAt = worldPosition.xyz + toEye * (u_organicBeat.w / max(length(toEye), 1.0e-3));
+	vec3 at = from.xyz + (worldPosition.xyz - still);
+	vec3 toEye = eyeFrom - at;
+	v_fromEye = at;
+	vec3 drawnAt = at + toEye * (u_organicBeat.w / max(length(toEye), 1.0e-3));
 	gl_Position = mul(u_viewProj, vec4(drawnAt, 1.0));
 }

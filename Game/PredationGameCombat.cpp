@@ -660,7 +660,7 @@ int PredationGame::RoundsInCrate(int crateIndex, const WeaponDefinition& weapon,
     {
         return std::min(asked, crate->loads * weapon.magazineSize);
     }
-    return m_campaignOpen ? std::min(asked, std::max(Stock()[Armoury::AmmoKey(weapon.item)], 0)) : asked;
+    return FromStock(crate->loads) ? std::min(asked, std::max(Stock()[Armoury::AmmoKey(weapon.item)], 0)) : asked;
 }
 
 bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked, ItemId gun)
@@ -676,7 +676,7 @@ bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked, I
         return false;
     }
     const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex);
-    if (crate->loads < 0 && m_campaignOpen)
+    if (FromStock(crate->loads))
     {
         Stock()[Armoury::AmmoKey(weapon->item)] -= rounds;
         CampaignChanged();

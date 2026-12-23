@@ -45,6 +45,8 @@ public:
     // What still stands in the frame let go
     bool Standing() const;
     void LetGo();
+    // What stands where a round goes through knocked out of the frame; false for nothing there
+    bool Shot(const glm::vec3& from, const glm::vec3& to);
 
     int PieceCount() const { return static_cast<int>(m_pieces.size()); }
 

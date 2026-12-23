@@ -180,7 +180,7 @@
     {"key": "medbay", "name": "Medbay", "cost": 3800, "most": 1, "raises": "medbay", "needed": true, "blurb": "Treats the crew between landings."},
     {"key": "workshop", "name": "Workshop", "cost": 3200, "most": 1, "raises": "fabricator", "needed": true, "blurb": "Fabricator bench. Makes batteries and flares from samples."},
     {"key": "lab", "name": "Laboratory", "cost": 3000, "most": 1, "raises": "lab", "needed": true, "blurb": "Sample analysis bench. Marks studied deposits on site maps."},
-    {"key": "armoury", "name": "Gun Room", "cost": 3400, "most": 1, "raises": "armoury", "needed": true, "blurb": "Restocks the armoury after each completed contract."},
+    {"key": "armoury", "name": "Gun Room", "cost": 3400, "most": 1, "raises": "armoury", "needed": true, "blurb": "Restocks the armory after each completed contract."},
     {"key": "quarters", "name": "Crew Quarters", "cost": 2600, "most": 1, "raises": "quarters", "needed": true, "blurb": "Rested crew. Stamina lasts 25% longer on site."}
   ],
   "_suit": "Parts and visors for the crew's suits (SuitChoice): bought once for everybody, worn from the suit locker. What each does is SuitChoice's.",

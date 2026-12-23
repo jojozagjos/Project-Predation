@@ -247,6 +247,7 @@ void PredationGame::RegisterDroneCommands()
                                     m_cameraMode = CameraMode::Fly;
                                     m_lookYaw = std::atan2(way.x, -way.z);
                                     m_lookPitch = std::asin(way.y);
+                                    PRED_LOG_INFO(Gameplay, "site_door: {} at {:.2f} {:.2f} {:.2f}, seen from {:.2f} {:.2f}", i, middle.x, middle.y, middle.z, m_camera.position.x, m_camera.position.z);
                                     if (args.size() >= 4)
                                     {
                                         m_world.GetDoor(static_cast<int>(i))->locked = false;

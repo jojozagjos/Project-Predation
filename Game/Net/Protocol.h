@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 78;
+inline constexpr uint16_t kProtocolVersion = 79;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -403,6 +403,8 @@ struct GiantSnapshot
     glm::vec3 reachInside{0.0f};
     float thrown = -1.0f;
     float pullOut = 0.0f;
+    uint8_t signal = 0;
+    float signalFor = 0.0f;
 };
 
 struct CreatureStateMessage

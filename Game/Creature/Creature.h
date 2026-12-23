@@ -71,6 +71,10 @@ public:
     float Yaw() const { return m_yaw; }
     glm::vec3 Forward() const;
     glm::vec3 Eye() const;
+    // The highest its hips, its shoulders and its head come, as it is drawn
+    const std::array<glm::vec3, 3>& Tops() const { return m_rig.Tops(); }
+    // Between its eyes, as it is drawn
+    glm::vec3 HeadAt() const { return m_headAt; }
     BodyHandle Body() const { return m_body; }
     // Moved a certain way for a moment, to look at it
     void Show(RigAction action);
@@ -179,6 +183,20 @@ private:
     std::function<bool(BodyHandle)> m_isDoor;
     float m_floatLift = 0.0f;
     float m_upright = 0.0f;
+    glm::vec3 m_headAt{0.0f};
+    // Stooping under a doorway or a low ceiling
+    void Duck(float dt);
+    float m_eyeRoof = 100.0f; // as high as its eyes come under what is over it
+    float m_tooTall = 0.0f;   // how far it still has to come down
+    float m_duck = 0.0f;
+    float m_duckWanted = 0.0f;
+    float m_duckCheck = 0.0f;
+    struct Overhead
+    {
+        glm::vec3 at{0.0f};
+        float height = 0.0f;
+    };
+    std::vector<Overhead> m_overhead;
     bool m_standWanted = false;
     float m_toughness = 1.0f;
     float m_standIdleAt = 0.0f;
@@ -406,6 +424,10 @@ private:
     float m_pupilDrawn = -1.0f;
     float m_blink = 0.0f;
     float m_blinkAt = 2.0f;
+    float m_film = 0.0f;   // the clear third lid, across and back
+    float m_filmAt = 3.0f;
+    float m_startle = 0.0f; // it has just seen somebody
+    bool m_lookedLast = false;
     float m_glanceAt = 0.0f;
     glm::vec3 m_glance{0.0f, 0.0f, -1.0f};
     uint32_t m_eyeRandom = 1;

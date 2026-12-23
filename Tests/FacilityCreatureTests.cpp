@@ -305,6 +305,82 @@ struct DoorSim
 
 } // namespace
 
+TEST_CASE("One taller than a doorway stoops to get through it, and stands up again after", "[creature][facility][door][duck]")
+{
+    Built built(1);
+    const FacilityLayout& layout = built.map.Layout();
+    int through = 0;
+    int tall = 0;
+    for (const uint32_t creatureSeed : {42u, 19u, 24u, 30u, 60u})
+    {
+        const CreatureTraits traits = Hunter(creatureSeed);
+        INFO("creature " << creatureSeed);
+        glm::vec3 from;
+        REQUIRE(built.nav.NearestPoint(built.map.Spawn(), 1.5f, from));
+        DoorSim doors(built.map.Placements());
+        Creature creature(built.scene, built.meshes, built.physics, &built.nav, traits, from);
+        CHECK_FALSE(creature.Capabilities().outdoors);
+        glm::vec3 to = from;
+        for (const FacilityLayout::Room& room : layout.rooms)
+        {
+            glm::vec3 there;
+            if (built.nav.NearestPoint(FacilityMap::ToWorld(room.floor, glm::vec2(room.min + room.max + glm::ivec2(1)) * 0.5f), 1.5f, there) && std::abs(there.y - from.y) < 1.0f &&
+                glm::distance(from, there) > 8.0f && glm::distance(from, there) < 30.0f)
+            {
+                to = there;
+                break;
+            }
+        }
+        Noise noise;
+        noise.kind = NoiseKind::Gunshot;
+        noise.position = to;
+        noise.reach = 70.0f;
+        constexpr float dt = 1.0f / 60.0f;
+        float time = 0.0f;
+        float worst = 0.0f;
+        float lowest = 10.0f;
+        float highest = 0.0f;
+        int under = 0;
+        int deep = 0;
+        for (int tick = 0; tick < 60 * 25; ++tick)
+        {
+            time += dt;
+            CreatureSenses senses;
+            senses.doors = doors.Senses();
+            if (tick == 1)
+            {
+                senses.noises = {noise};
+            }
+            creature.Update(senses, time, dt);
+            creature.UpdateVisual(dt);
+            doors.Apply(creature.Brain().Intent(), dt);
+            float top = 0.0f;
+            for (const glm::vec3& part : creature.Tops())
+            {
+                top = std::max(top, part.y - creature.Position().y);
+                const glm::vec3 low{part.x, creature.Position().y + 1.0f, part.z};
+                const RayHit over = built.physics.RayCastStatic(low, glm::vec3(0.0f, 1.0f, 0.0f), 3.0f);
+                if (over && over.distance > 0.3f && over.position.y - creature.Position().y < 2.4f)
+                {
+                    ++under;
+                    worst = std::max(worst, part.y - over.position.y);
+                    deep += part.y - over.position.y > 0.08f ? 1 : 0;
+                }
+            }
+            lowest = std::min(lowest, tick > 60 ? top : lowest);
+            highest = std::max(highest, top);
+        }
+        INFO("under " << under << " deep " << deep << " worst " << worst << " lowest " << lowest << " highest " << highest);
+        through += under > 0 ? 1 : 0;
+        CHECK(deep * 12 <= under);
+        CHECK(worst < 0.3f);
+        CHECK(lowest < 2.25f);
+        tall += highest > 2.25f ? 1 : 0;
+    }
+    CHECK(through >= 3);
+    CHECK(tall >= 3);
+}
+
 TEST_CASE("A creature gets through a facility's shut doors to a noise in another room", "[creature][facility][door]")
 {
     for (const uint16_t seed : {uint16_t{1}, uint16_t{7}})

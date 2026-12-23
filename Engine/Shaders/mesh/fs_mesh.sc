@@ -1,4 +1,4 @@
-$input v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_localNormal
+$input v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_localNormal, v_fromEye
 
 #include <bgfx_shader.sh>
 #include "planet/far_land.sh"
@@ -523,9 +523,11 @@ vec3 waterPath(vec3 from, vec3 P)
 	return exp(-k * vec3(1.5, 0.8, 0.55));
 }
 
+uniform vec4 u_viewOrigin; // where the view is drawn from
+
 vec3 clusteredLights(vec3 P, vec3 N, vec3 V, float NoV, float roughness, vec3 f0, vec3 diffuse, vec3 diffuseColor)
 {
-	vec4 clip = mul(u_viewProj, vec4(P, 1.0));
+	vec4 clip = mul(u_viewProj, vec4(P - u_viewOrigin.xyz, 1.0));
 	vec2 ndc = clip.xy / max(clip.w, 1e-4);
 	float across = clamp(floor((ndc.x * 0.5 + 0.5) * u_clusterParams.x), 0.0, u_clusterParams.x - 1.0);
 	float up = clamp(floor((ndc.y * 0.5 + 0.5) * u_clusterParams.y), 0.0, u_clusterParams.y - 1.0);
@@ -601,7 +603,7 @@ void main()
 		if (u_surfaceParams.z > 0.5)
 		{
 			// Ground that stands otherwise than its smoothed normal says: laid on as it stands, not drawn out along it
-			vec3 face = abs(normalize(cross(dFdx(v_worldPos), dFdy(v_worldPos))));
+			vec3 face = abs(normalize(cross(dFdx(v_fromEye), dFdy(v_fromEye)) + N * 1e-12));
 			vec3 off = facing - face;
 			facing = mix(facing, face, smoothstep(0.08, 0.28, max(off.x, max(off.y, off.z))));
 		}
@@ -615,13 +617,16 @@ void main()
 		vec2 uvX = vec2(at.z, -at.y);
 		vec2 uvY = vec2(at.x, -at.z);
 		vec2 uvZ = vec2(at.x, -at.y);
-		// How each changes across the pixel, worked out here
-		vec2 dxX = dFdx(uvX);
-		vec2 dyX = dFdy(uvX);
-		vec2 dxY = dFdx(uvY);
-		vec2 dyY = dFdy(uvY);
-		vec2 dxZ = dFdx(uvZ);
-		vec2 dyZ = dFdy(uvZ);
+		// How each changes across the pixel, from the eye, where the steps between positions are finest
+		vec3 fine = (onThing ? v_localPos : v_fromEye) * u_surfaceParams.x;
+		vec3 dx = dFdx(fine);
+		vec3 dy = dFdy(fine);
+		vec2 dxX = vec2(dx.z, -dx.y);
+		vec2 dyX = vec2(dy.z, -dy.y);
+		vec2 dxY = vec2(dx.x, -dx.z);
+		vec2 dyY = vec2(dy.x, -dy.z);
+		vec2 dxZ = vec2(dx.x, -dx.y);
+		vec2 dyZ = vec2(dy.x, -dy.y);
 		vec3 s = sign(N);
 		vec3 albedoSum = vec3_splat(0.0);
 		float roughSum = 0.0;
@@ -896,8 +901,8 @@ void main()
 			woven = 1.0;
 		}
 		mapN.y = -mapN.y;
-		vec3 dp1 = dFdx(v_worldPos);
-		vec3 dp2 = dFdy(v_worldPos);
+		vec3 dp1 = dFdx(v_fromEye);
+		vec3 dp2 = dFdy(v_fromEye);
 		vec2 duv1 = dFdx(v_texcoord0);
 		vec2 duv2 = dFdy(v_texcoord0);
 		vec3 dp2perp = cross(dp2, N);

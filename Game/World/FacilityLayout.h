@@ -274,7 +274,8 @@ struct FacilityLayout
         Works,      // a workshop nobody trades at
         Quarters,
         Offices,
-        Operations
+        Operations,
+        Mall        // everything an outpost has, along a concourse
     };
 
     // How big a building to plan, and how it meets the outside
@@ -352,8 +353,18 @@ struct FacilityLayout
         bool there = false;
         glm::vec2 at{0.0f};
         glm::ivec2 front{0, 1};
+        int room = -1;
     };
     Service service;
+    // The three in a mall: workshop, stores, shipyard
+    std::array<Service, 3> stalls;
+    // The cells of its concourse, on every floor, or nothing
+    std::vector<uint8_t> concourse;
+    bool Concourse(int x, int z) const;
+    // Open up through the floor over it
+    bool OpenAbove(int floor, int x, int z) const;
+    // Under the concourse's glass
+    bool Skylit(int x, int z) const;
     // On the sea's floor (Options::moonPool)
     glm::ivec2 moonPool{-1};
     bool HasMoonPool() const { return moonPool.x >= 0; }

@@ -2201,6 +2201,7 @@ TEST_CASE("Somebody walking straight up to one gets a reaction before they are o
         std::string doing;
         constexpr float dt = 1.0f / 60.0f;
         float sinceStep = 0.0f;
+        float clearFor = 1.0f;
         for (float t = 0.0f; t < 12.0f; t += dt)
         {
             harness.time += dt;
@@ -2245,7 +2246,12 @@ TEST_CASE("Somebody walking straight up to one gets a reaction before they are o
                 reactedAt = after;
             }
             doing = BehaviorName(now);
-            closestUnanswered = reacted ? closestUnanswered : std::min(closestUnanswered, after);
+            // Nothing stops this player walking through a wall, so only with none between them
+            const glm::vec3 chest = feet + glm::vec3(0.0f, 1.0f, 0.0f);
+            const glm::vec3 toEye = creature.Eye() - chest;
+            const bool walled = glm::length(toEye) > 0.05f && harness.physics.RayCastStatic(chest, glm::normalize(toEye), glm::length(toEye));
+            clearFor = walled ? 0.0f : clearFor + dt;
+            closestUnanswered = reacted || clearFor < 0.45f ? closestUnanswered : std::min(closestUnanswered, after);
         }
         if (closestUnanswered < sighted)
         {

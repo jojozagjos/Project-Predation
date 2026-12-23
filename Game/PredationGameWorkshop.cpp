@@ -387,6 +387,14 @@ void PredationGame::StandPointer(MissionProps::Device device, const glm::vec3& e
         stand->hover = hover;
         stand->dirty = true;
     }
+    if (DragScreenBar(stand->screen, hover, clicked))
+    {
+        if (hover.y >= 0)
+        {
+            PressStand(device, stand->screen.DragBar(hover.y));
+        }
+        return;
+    }
     const ShipTerminal::Press under = hover.x >= 0 ? stand->screen.Hit(hover.x, hover.y) : ShipTerminal::Press{};
     // The wheel follows the pointer while it is held down
     const bool held = under.kind == ShipTerminal::Press::Kind::Paint && m_app->GetInput().IsActionDown("fire");
@@ -419,6 +427,19 @@ void PredationGame::StandPointer(MissionProps::Device device, const glm::vec3& e
     }
 }
 
+bool PredationGame::DragScreenBar(ShipTerminal& screen, const glm::ivec2& hover, bool clicked)
+{
+    if (!m_app->GetInput().IsActionDown("fire"))
+    {
+        m_barHeld = false;
+    }
+    if (clicked && hover.x >= 0 && screen.GrabBar(hover.x, hover.y))
+    {
+        m_barHeld = true;
+    }
+    return m_barHeld;
+}
+
 void PredationGame::PressStand(MissionProps::Device device, const ShipTerminal::Press& press)
 {
     Stand* stand = StandOf(device);
@@ -437,6 +458,7 @@ void PredationGame::PressStand(MissionProps::Device device, const ShipTerminal::
     {
         return;
     }
+    stand->pressedAt = m_orderClock;
     const ShipTerminal::View was = stand->view;
     stand->view = stand->screen.Clamped(m_campaign, PressScreen(stand->view, press));
     stand->dirty = true;
@@ -506,7 +528,10 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
     case Kind::None:
     case Kind::Search: return view;
     case Kind::Page: view = {static_cast<ShipTerminal::Page>(press.value), 0, 0}; break;
+    case Kind::Scroll: view.scroll = press.value; return view;
+    case Kind::Amount: view.count = press.value; break;
     case Kind::Select:
+        view.count = 1;
         view.selected = press.value;
         if (view.page != ShipTerminal::Page::Fitting) // Its scroll is the module picked
         {
@@ -516,7 +541,7 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
     case Kind::Accept: AskCampaign(CampaignAction::AcceptContract, press.value); break;
     case Kind::GiveUp: AskCampaign(CampaignAction::GiveUpContract, press.value); break;
     case Kind::Sell: AskCampaign(CampaignAction::SellCargo, 0); break;
-    case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value); break;
+    case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value, view.count); break;
     case Kind::Fit: AskCampaign(CampaignAction::FitUpgrade, press.value); break;
     case Kind::BuySuit: AskCampaign(CampaignAction::BuySuit, press.value); break;
     case Kind::Study: AskCampaign(CampaignAction::StudySample, press.value); break;
@@ -540,7 +565,7 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
         return view;
     }
     }
-    if (press.kind == Kind::Select || press.kind == Kind::Module)
+    if (press.kind == Kind::Select || press.kind == Kind::Module || press.kind == Kind::Amount)
     {
         PlayUiTick("UI/click", 0.3f, 1.3f);
         return view;

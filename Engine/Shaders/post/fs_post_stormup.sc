@@ -17,15 +17,35 @@ void main()
 	vec2 f = at - corner;
 	vec4 sum = vec4_splat(0.0);
 	float weights = 0.0;
+	float closest = 1.0e8;
 	for (int i = 0; i < 4; ++i)
 	{
 		vec2 o = vec2(i == 1 || i == 3 ? 1.0 : 0.0, i > 1 ? 1.0 : 0.0);
-		vec2 tap = clamp((corner + o + vec2_splat(0.5)) / small, vec2_splat(0.0), vec2_splat(1.0));
-		float there = StormSeen((floor(tap * u_postTexel.zw) + vec2_splat(0.5)) * u_postTexel.xy).w;
+		vec2 cell = clamp(corner + o, vec2_splat(0.0), small - vec2_splat(1.0));
+		float there = StormSmall(cell).w;
 		float near = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y) + 0.02;
-		float weight = near / (0.02 + abs(there - here) / max(min(here, there), 1.0));
-		sum += texture2DLod(s_scene, tap, 0.0) * weight;
+		float apart = abs(there - here) / max(min(here, there), 1.0);
+		float weight = near / (0.02 + apart);
+		sum += texture2DLod(s_scene, (cell + vec2_splat(0.5)) / small, 0.0) * weight;
 		weights += weight;
+		closest = min(closest, apart);
+	}
+	// None of them as far off as this is: the likest a little further round
+	if (closest > 0.3)
+	{
+		for (int i = 0; i < 12; ++i)
+		{
+			float turn = float(i) * 2.3999632;
+			vec2 cell = clamp(floor(at + vec2_splat(0.5) + vec2(cos(turn), sin(turn)) * (1.6 + 0.35 * float(i))), vec2_splat(0.0), small - vec2_splat(1.0));
+			float there = StormSmall(cell).w;
+			float apart = abs(there - here) / max(min(here, there), 1.0);
+			if (apart < closest)
+			{
+				closest = apart;
+				sum = texture2DLod(s_scene, (cell + vec2_splat(0.5)) / small, 0.0);
+				weights = 1.0;
+			}
+		}
 	}
 	gl_FragColor = sum / max(weights, 1.0e-6);
 }

@@ -693,6 +693,7 @@ private:
     bool m_crawlArmsOn = false;
     // The live posture, smoothed towards the target stance so transitions animate
     Config::StancePose m_pose_blend;
+    bool m_offFloor = false; // on its way up from lying down, or down to it
     float m_stridePhase = 0.0f;
     // Signed distance crawled along the body
     float m_crawlDistance = 0.0f;

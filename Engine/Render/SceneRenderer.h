@@ -126,6 +126,8 @@ public:
     static constexpr int kClusterIndexRows = 256;
     static constexpr int kClusterMostPerCell = 48;
 
+    // Where the world's own views are drawn from (Renderer::DrawnFrom)
+    void SetEye(const glm::vec3& eye) { m_eye = eye; }
     void Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrary& meshes, const glm::vec3& cameraPosition);
     // The marks laid on what Draw drew (Material::decal), which it leaves
     void DrawDecals(bgfx::ViewId view);
@@ -270,6 +272,10 @@ private:
     bgfx::UniformHandle m_uLampShadowParams = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uOrganic = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uOrganicBeat = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uViewOrigin = BGFX_INVALID_HANDLE;
+    glm::vec3 m_eye{0.0f};
+    // A thing's place, for a view drawn from the eye
+    void PlaceFrom(bgfx::ViewId view, const glm::mat4& model);
     int LampSlot(uint32_t key) const { return LampShadowsEnabled() ? m_lampShadows.SlotFor(key) : -1; }
 
     // The planar reflection target, and whether this frame has one in it

@@ -236,6 +236,15 @@ void NetHost::SetWater(const WaterQuery* water)
     }
 }
 
+void NetHost::SetRestful(const RestQuery* restful)
+{
+    m_restful = restful;
+    for (auto& client : m_clients)
+    {
+        client->controller.SetRestful(restful);
+    }
+}
+
 void NetHost::SetLadders(const std::vector<Ladder>* ladders)
 {
     m_ladders = ladders;
@@ -293,6 +302,7 @@ void NetHost::HandleJoin(PeerId peer, BitReader& reader)
         return;
     }
     client->controller.SetWater(m_water);
+    client->controller.SetRestful(m_restful);
     client->controller.SetLadders(m_ladders);
     client->welcomed = true;
 

@@ -116,7 +116,7 @@ WINDSCREEN = [((-1.32, 1.47, -6.6), (-0.42, 2.9, -5.32)), ((-0.36, 1.47, -6.6), 
 SIDE_WINDOWS = [((sx * 1.9, 1.75, -5.05), (sx * 2.6, 2.45, -4.62)) for sx in (-1, 1)] + [((sx * 1.9, 1.75, -4.38), (sx * 2.6, 2.45, -3.95)) for sx in (-1, 1)] + \
                [((sx * 1.9, 2.35, -2.05), (sx * 2.6, 2.72, -1.45)) for sx in (-1, 1)]
 cutters = WINDSCREEN + [(tuple(min(a, b) for a, b in zip(lo, hi)), tuple(max(a, b) for a, b in zip(lo, hi))) for lo, hi in SIDE_WINDOWS] + [
-    ((-OPEN_HALF, DECK, STERN - 0.4), (OPEN_HALF, OPEN_TOP, STERN + 0.3)),
+    ((-OPEN_HALF, DECK - 0.008, STERN - 0.4), (OPEN_HALF, OPEN_TOP, STERN + 0.3)),
 ]
 for i, (lo, hi) in enumerate(cutters):
     c = s.box("cutter_%d" % i, lo, hi, None)
@@ -216,8 +216,8 @@ for sx in (-1, 1):
 
 # The stern round the opening
 for sx in (-1, 1):
-    box("stern_jamb", (sx * OPEN_HALF, DECK, STERN - 0.08), (sx * (OPEN_HALF + 0.12), OPEN_TOP + 0.02, STERN + 0.015), trim, bevel=0.01)
-box("stern_head", (-OPEN_HALF - 0.12, OPEN_TOP, STERN - 0.08), (OPEN_HALF + 0.12, OPEN_TOP + 0.12, STERN + 0.015), trim, bevel=0.01)
+    box("stern_jamb", (sx * (OPEN_HALF - 0.008), DECK, STERN - 0.08), (sx * (OPEN_HALF + 0.12), OPEN_TOP + 0.02, STERN + 0.015), trim, bevel=0.01)
+box("stern_head", (-OPEN_HALF - 0.125, OPEN_TOP - 0.008, STERN - 0.085), (OPEN_HALF + 0.125, OPEN_TOP + 0.12, STERN + 0.018), trim, bevel=0.01)
 box("stern_sill", (-OPEN_HALF - 0.12, 0.5, STERN - 0.08), (OPEN_HALF + 0.12, DECK - 0.002, STERN + 0.02), trim, bevel=0.01)
 for x in (-1.2, 0.0, 1.2):
     cyl("ramp_hinge_barrel", (x, DECK - 0.075, HINGE[2] + 0.005), 0.055, 0.5, "x", trim, segments=12)
@@ -382,7 +382,7 @@ for sx in (-1, 1):
 SEATS = (("seat_left", -0.6, 0.925, -4.6), ("seat_right", 0.6, 0.925, -4.6), ("seat_rear_left", -0.6, 1.275, -3.15),
          ("seat_rear_right", 0.6, 1.275, -3.15))
 box("riser", (-1.45, DECK, -3.7), (1.45, 1.05, -2.9), deck, bevel=0.01)
-box("riser_edge", (-1.45, 1.03, -3.72), (1.45, 1.06, -3.68), hazard_y)
+box("riser_edge", (-1.446, 1.03, -3.72), (1.446, 1.06, -3.68), hazard_y)
 boxpart("seat_riser", (0.0, 0.875, -3.3), (2.4, 0.35, 0.8), hidden=True)
 for name, x, y, z in SEATS:
     boxpart(name, (x, y, z), (0.5, 0.45, 0.5), hidden=True)
@@ -421,7 +421,12 @@ for name, x, y, z in SEATS:
         box("seat_rest", (x + sx * 0.285 - 0.028, y + 0.298, z - 0.17), (x + sx * 0.285 + 0.028, y + 0.325, z + 0.2), seat_side, bevel=0.01, segments=2)
         # The harness, hung over the back's top: a strap each side, its adjuster, its tongue at the end
         pad("seat_strap", on_back(sx * 0.1, 0.45, 0.079), (0.045, 0.74, 0.004), strap, 0.0)
-        pad("seat_strap", on_back(sx * 0.1, 0.823, 0.02), (0.045, 0.004, 0.122), strap, 0.0)
+        # Over the shell's top and down behind it, into its reel
+        turned("seat_strap", on_back(sx * 0.1, 0.842, 0.025), (0.045, 0.122, 0.004), 0.0, strap, bevel=0.0, segments=3, pitch=8.0 + 63.0)
+        pad("seat_strap", on_back(sx * 0.1, 0.868, -0.047), (0.045, 0.004, 0.046), strap, 0.0)
+        pad("seat_strap", on_back(sx * 0.1, 0.8, -0.0685), (0.045, 0.14, 0.004), strap, 0.0)
+        pad("seat_reel", on_back(sx * 0.1, 0.71, -0.09), (0.09, 0.1, 0.055), casing, 0.01)
+        pad("seat_guide", on_back(sx * 0.1, 0.862, -0.047), (0.066, 0.012, 0.03), bare, 0.003)
         pad("seat_adjuster", on_back(sx * 0.1, 0.33, 0.083), (0.06, 0.035, 0.01), bare, 0.003)
         pad("seat_tongue", on_back(sx * 0.1, 0.06, 0.083), (0.04, 0.05, 0.006), bare, 0.002)
         # The lap belt, laid across the cushion

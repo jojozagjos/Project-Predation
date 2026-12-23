@@ -216,7 +216,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     }
     const bool own = what == "shuttle:"; // In her own paint
     const std::array<glm::vec3, 3> paints{Shown(own ? m_campaign.colors.shuttleHull : paint.primary), Shown(own ? m_campaign.colors.shuttleTrim : paint.secondary), Shown(paint.accent)};
-    if (name.rfind("planet:", 0) == 0)
+    if (name.rfind("planet:", 0) == 0 || name.rfind("good:", 0) == 0)
     {
         if (m_shotWanted != name || m_shotWantedFor <= 0)
         {
@@ -232,45 +232,9 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
         return found->second.get();
     }
     auto model = std::make_unique<ScreenModel>();
-    const auto item = [&](const std::string& key, const glm::mat4& place)
+    if (what.rfind("planet:", 0) == 0 || what.rfind("good:", 0) == 0)
     {
-        if (const ItemDefinition* definition = m_items.Find(key))
-        {
-            for (const ItemPart& part : ItemParts(*definition, &m_weaponData, nullptr))
-            {
-                if (definition->device.empty())
-                {
-                    model->Add(part.mesh, place * part.transform, Shown(part.material.baseColor));
-                    continue;
-                }
-                // A device: its case in its own colour and its screen lit
-                MeshData mesh = part.mesh;
-                for (MeshVertex& vertex : mesh.vertices)
-                {
-                    vertex.color = 0xFFFFFFFFu;
-                }
-                MeshData screen = mesh;
-                mesh.indices.clear();
-                screen.indices.clear();
-                for (size_t i = 0; i + 2 < part.mesh.indices.size(); i += 3)
-                {
-                    float across = 0.0f;
-                    for (size_t k = 0; k < 3; ++k)
-                    {
-                        const glm::vec2& uv = part.mesh.vertices[part.mesh.indices[i + k]].uv;
-                        across = std::max({across, uv.x, uv.y});
-                    }
-                    std::vector<uint32_t>& to = across > 0.05f ? screen.indices : mesh.indices;
-                    to.insert(to.end(), {part.mesh.indices[i], part.mesh.indices[i + 1], part.mesh.indices[i + 2]});
-                }
-                model->Add(mesh, place * part.transform, Shown(definition->color * 1.3f));
-                model->Add(screen, place * part.transform, {0.14f, 0.62f, 0.3f});
-            }
-        }
-    };
-    if (what.rfind("planet:", 0) == 0)
-    {
-        // The world as the map shows it (RenderPlanetShot)
+        // Drawn by the card (RenderPlanetShot)
         model->Elsewhere();
         ScreenModel* made = model.get();
         m_screenPictures[name] = std::move(model);
@@ -286,46 +250,7 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
         tier = at == std::string::npos ? 1 : std::max(std::atoi(key.c_str() + at + 1), 1);
         key = key.substr(0, at);
     }
-    if (sort == "good" && key == "ammo:flamethrower")
-    {
-        // The burner's canister, stood up
-        const glm::vec3 enamel{0.15f, 0.158f, 0.15f};
-        const auto drum = [&](float radius, float high, float at, const glm::vec3& colour)
-        { model->Add(Primitives::Cylinder(radius, high, 28), glm::translate(glm::mat4(1.0f), {0.0f, at, 0.0f}), Shown(colour)); };
-        drum(0.034f, 0.012f, 0.006f, {0.021f, 0.021f, 0.022f});
-        drum(0.0405f, 0.13f, 0.077f, enamel);
-        drum(0.0415f, 0.016f, 0.116f, {0.56f, 0.15f, 0.016f});
-        drum(0.034f, 0.012f, 0.148f, enamel);
-        drum(0.022f, 0.02f, 0.164f, {0.42f, 0.42f, 0.43f});
-    }
-    else if (sort == "good" && key.rfind("ammo:", 0) == 0)
-    {
-        // A box of rounds, open, its rounds standing in it
-        const bool rifle = key == "ammo:carbine";
-        const glm::vec3 tin{0.13f, 0.15f, 0.08f};
-        const glm::vec3 brass{0.75f, 0.5f, 0.18f};
-        const float high = rifle ? 0.07f : 0.04f;
-        model->Add(Primitives::Box({0.3f, 0.02f, 0.16f}), glm::mat4(1.0f), Shown(tin));
-        for (const float side : {-1.0f, 1.0f})
-        {
-            model->Add(Primitives::Box({0.3f, high + 0.02f, 0.008f}), glm::translate(glm::mat4(1.0f), {0.0f, high * 0.5f + 0.01f, side * 0.076f}), Shown(tin));
-            model->Add(Primitives::Box({0.008f, high + 0.02f, 0.144f}), glm::translate(glm::mat4(1.0f), {side * 0.146f, high * 0.5f + 0.01f, 0.0f}), Shown(tin));
-        }
-        for (int i = 0; i < 10; ++i)
-        {
-            for (int j = 0; j < 5; ++j)
-            {
-                const glm::vec3 at{-0.126f + static_cast<float>(i) * 0.028f, 0.01f + high * 0.5f, -0.056f + static_cast<float>(j) * 0.028f};
-                model->Add(Primitives::Cylinder(0.0105f, high, 10), glm::translate(glm::mat4(1.0f), at), Shown(brass));
-                model->Add(Primitives::Cylinder(0.006f, high * 0.4f, 8), glm::translate(glm::mat4(1.0f), at + glm::vec3(0.0f, high * 0.68f, 0.0f)), Shown({0.5f, 0.25f, 0.12f}));
-            }
-        }
-    }
-    else if (sort == "good")
-    {
-        item(key.rfind("part:", 0) == 0 ? key.substr(5) : key, glm::mat4(1.0f));
-    }
-    else if (sort == "ship")
+    if (sort == "ship")
     {
         if (const ShipKind* kind = FindShipKind(key))
         {

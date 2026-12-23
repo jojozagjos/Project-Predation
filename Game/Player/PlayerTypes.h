@@ -34,6 +34,9 @@ struct Ladder
     static constexpr float kRungOut = 0.15f;
 };
 
+// Whether nobody tires at a place
+using RestQuery = std::function<bool(const glm::vec3&)>;
+
 // Water to swim in, where a place has any
 struct WaterQuery
 {

@@ -789,6 +789,14 @@ void PredationGame::TerminalPointer(const glm::vec3& eye, const glm::vec3& direc
         m_terminalHover = hover;
         m_terminalDirty = true;
     }
+    if (DragScreenBar(m_shipTerminal, hover, clicked))
+    {
+        if (hover.y >= 0)
+        {
+            PressTerminal(m_shipTerminal.DragBar(hover.y));
+        }
+        return;
+    }
     if (clicked && hover.x >= 0)
     {
         PressTerminal(m_shipTerminal.Hit(hover.x, hover.y));
@@ -854,7 +862,7 @@ bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int 
 
     case CampaignAction::BuyGood:
         m_terminalDirty = true;
-        return BuyGood(player, a);
+        return BuyGood(player, a, b);
 
     case CampaignAction::FitUpgrade:
         m_terminalDirty = true;
@@ -924,7 +932,7 @@ void PredationGame::BroadcastStand(size_t stand)
     event.other = static_cast<uint8_t>(stand + 1);
     event.index = static_cast<uint8_t>(view.page);
     event.item = static_cast<uint16_t>(std::clamp(view.selected, 0, 4095));
-    event.rounds = static_cast<uint16_t>(std::clamp(view.scroll, 0, 4095));
+    event.rounds = static_cast<uint16_t>(std::clamp(view.scroll, 0, 1023) | (std::clamp(view.count, 1, 63) << 10));
     const std::string& search = m_stands[stand].screen.Search();
     for (size_t i = 0; i < std::min(search.size(), ShipTerminal::kSearchLetters); ++i)
     {
@@ -936,16 +944,17 @@ void PredationGame::BroadcastStand(size_t stand)
 
 void PredationGame::ApplyTerminalEvent(const WorldEventMessage& event)
 {
-    const ShipTerminal::View view{static_cast<ShipTerminal::Page>(std::min<int>(event.index, static_cast<int>(ShipTerminal::Page::Count) - 1)), event.item, event.rounds};
+    const ShipTerminal::View view{static_cast<ShipTerminal::Page>(std::min<int>(event.index, static_cast<int>(ShipTerminal::Page::Count) - 1)), event.item, event.other == 0 ? event.rounds : event.rounds & 1023,
+                                  event.other == 0 ? 1 : event.rounds >> 10};
     if (event.other == 0)
     {
         m_terminalView = view;
         m_terminalDirty = true;
         return;
     }
-    // A stand: not over this player's own work at it
+    // A stand: not over what this player has only just pressed on it
     const size_t stand = event.other - 1u;
-    if (stand < m_stands.size() && !m_stands[stand].mine)
+    if (stand < m_stands.size() && (!m_stands[stand].mine || m_orderClock - m_stands[stand].pressedAt > 0.6f))
     {
         std::string search;
         for (size_t i = 0; i < ShipTerminal::kSearchLetters; ++i)

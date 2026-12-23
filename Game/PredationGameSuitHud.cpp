@@ -212,8 +212,8 @@ void PredationGame::DrawCondition()
     gauge(m_hudGauges[0], Icon::Health, true, health, 9.0f, 10, level(health, 0.5f, 0.25f, kInk), health <= 0.25f, nullptr);
     gauge(m_hudGauges[1], Icon::Stamina, state.stamina < 0.999f, state.stamina, 5.0f, 20,
           state.winded ? kAmber : glm::vec3(0.55f, 0.8f, 0.95f), state.winded, nullptr);
-    // The torch's cell, while it is on and whenever it is getting low
-    gauge(m_hudGauges[2], Icon::Lamp, m_torchOn || m_torchCharge < 0.5f, m_torchCharge, 5.0f, 20, level(m_torchCharge, 0.3f, 0.12f, {0.98f, 0.92f, 0.68f}),
+    // The torch's cell, while it is on or not full
+    gauge(m_hudGauges[2], Icon::Lamp, m_torchOn || m_torchCharge < 0.995f, m_torchCharge, 5.0f, 20, level(m_torchCharge, 0.3f, 0.12f, {0.98f, 0.92f, 0.68f}),
           m_torchCharge < 0.12f, nullptr);
     // The suit's
     gauge(m_hudGauges[3], Icon::Air, suit.air < 0.999f || leaking, suit.air, 5.0f, 20, level(suit.air, 0.4f, 0.2f, {0.6f, 0.9f, 0.96f}), leaking || suit.air < 0.2f,
@@ -224,6 +224,7 @@ void PredationGame::DrawCondition()
           strain > 0.8f ? kRed : strain > 0.6f ? kAmber : cold ? glm::vec3(0.6f, 0.78f, 1.0f) : glm::vec3(1.0f, 0.78f, 0.5f), strain > 0.8f, cold ? "COLD" : "HEAT");
     gauge(m_hudGauges[5], Icon::Dose, suit.dose > 0.1f, suit.dose, 5.0f, 20, suit.dose > 0.6f ? kRed : suit.dose > 0.35f ? kAmber : glm::vec3(0.85f, 0.92f, 0.5f),
           suit.dose > 0.6f, "DOSE");
+    m_gaugesUp = up;
 }
 
 void PredationGame::DrawReport()
@@ -468,7 +469,6 @@ float PredationGame::BeltTop() const
 
 void PredationGame::DrawKeys()
 {
-    m_keysDown = 0.0f;
     if (!cv_showKeys.Get() || m_screen != Screen::Playing || !m_player.State().alive || m_paused || m_settingsOpen || m_inventoryOpen || m_loadoutOpen || m_mapOpen ||
         LockerOpen() || DeviceOpen() || CinematicFilmed() || m_supportDrone.Active() || ScopeView() > 0.0f)
     {
@@ -524,7 +524,8 @@ void PredationGame::DrawKeys()
     const PlayerState& state = m_player.State();
     if (m_mySeat >= 0)
     {
-        add({{"interact", "Get up"}});
+        add({{"jump", "Get up"}});
+        add({{"interact", "Interact"}});
     }
     else
     {
@@ -596,15 +597,17 @@ void PredationGame::DrawKeys()
     const Drifting drifting(draw, VisorDrift());
     const float size = 10.0f * s;
     const float tall = 13.0f * s;
-    float y = viewport->Pos.y + 8.0f * s;
     const auto width = [&](const std::string& words) { return font->CalcTextSizeA(size, FLT_MAX, 0.0f, words.c_str()).x; };
-    // Two columns: what is done up to the gap, its keys from it
+    // Two columns, the keys and then what they do, over the gauges
     float widest = 0.0f;
+    float high = 0.0f;
     for (const Said& said : lines)
     {
         widest = std::max(widest, width(said.keys));
+        high += tall + (said.apart ? 6.0f * s : 0.0f);
     }
-    const float keysAt = std::floor(viewport->Pos.x + viewport->Size.x - 10.0f * s - widest);
+    const float keysAt = std::floor(viewport->Pos.x + 46.0f * s);
+    float y = viewport->Pos.y + viewport->Size.y - 74.0f * s - m_gaugesUp - high;
     const auto text = [&](float x, const std::string& words, float strength)
     {
         draw->AddText(font, size, {x + 1.0f, y + 1.0f}, IM_COL32(0, 0, 0, 170), words.c_str());
@@ -613,11 +616,10 @@ void PredationGame::DrawKeys()
     for (const Said& said : lines)
     {
         y = std::floor(y + (said.apart ? 6.0f * s : 0.0f));
-        text(std::floor(keysAt - 9.0f * s - width(said.does)), said.does, 0.5f);
         text(keysAt, said.keys, 0.92f);
+        text(std::floor(keysAt + 9.0f * s + widest), said.does, 0.5f);
         y += tall;
     }
-    m_keysDown = y - viewport->Pos.y;
 }
 
 void PredationGame::DrawRounds(const WeaponDefinition& weapon)

@@ -70,10 +70,6 @@ struct CreatureSkin
     int chest = -1;
     int head = -1;
     int jaw = -1;
-    // A face that splits open in petals (HeadShape::Petals)
-    std::vector<int> petals;
-    glm::vec3 petalAxisBack{0.0f};
-    glm::vec3 petalAxisFront{0.0f};
     std::vector<int> spine; // pelvis to chest, in order
     std::vector<int> neck;  // shoulders to skull, in order
     std::vector<int> tail;  // root to tip

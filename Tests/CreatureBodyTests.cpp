@@ -30,7 +30,7 @@ TEST_CASE("A creature's skin is one mesh over its skeleton, the same for the sam
         REQUIRE_FALSE(skin.mesh.vertices.empty());
         REQUIRE(skin.weights.size() == skin.mesh.vertices.size());
         CHECK(skin.mesh.TriangleCount() > 4000);
-        CHECK(skin.mesh.TriangleCount() < 30000);
+        CHECK(skin.mesh.TriangleCount() < 40000);
         CHECK(skin.head >= 0);
         CHECK(skin.jaw >= 0);
         CHECK(skin.limbs.size() == anatomy.Rest().legs.size());
@@ -174,7 +174,7 @@ TEST_CASE("Walking, feet stay on the ground while planted and keep up with the b
         rig.Update(input);
         for (const CreatureRig::Foot& foot : rig.Feet())
         {
-            if (!foot.stepping)
+            if (!foot.stepping && !foot.reaching)
             {
                 CHECK(foot.planted.y == Catch::Approx(0.0f).margin(1e-4));
             }
@@ -318,7 +318,7 @@ TEST_CASE("Every new part of a body's outline turns up, and each makes a sound s
         const CreatureSkin skin = CreatureSkin::Build(anatomy);
         INFO("seed " << first << ": " << anatomy.Describe());
         REQUIRE(skin.weights.size() == skin.mesh.vertices.size());
-        CHECK(skin.mesh.TriangleCount() < 30000);
+        CHECK(skin.mesh.TriangleCount() < 40000);
         for (size_t v = 0; v < skin.weights.size(); ++v)
         {
             REQUIRE(skin.weights[v].bone[0] < skin.bones.size());

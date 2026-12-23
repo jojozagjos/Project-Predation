@@ -46,6 +46,7 @@ const Rgb kFaint{46, 56, 62};
 const Rgb kGreen{110, 222, 154};
 const Rgb kGreenDim{50, 110, 76};
 const Rgb kRed{240, 98, 78};
+const Rgb kCredits = kGreen; // every amount of credits
 
 // Everything on it is written in letters twice a letter's dots or bigger
 constexpr int kListX0 = 16;
@@ -473,12 +474,7 @@ ShipTerminal::View ShipTerminal::Clamped(const CampaignState& campaign, View vie
         }
         return view;
     }
-    // A row at the top is shown with its heading
-    if (const std::vector<int> entries = Entries(campaign, view.page); view.scroll > 0 && view.scroll == view.selected &&
-                                                                       view.scroll <= static_cast<int>(entries.size()) && entries[static_cast<size_t>(view.scroll - 1)] < 0)
-    {
-        --view.scroll;
-    }
+    view.count = std::clamp(view.count, 1, kMostAtOnce);
     // Never on a heading
     if (const std::vector<int> entries = Entries(campaign, view.page); !entries.empty() && entries[static_cast<size_t>(view.selected)] < 0)
     {
@@ -499,15 +495,36 @@ ShipTerminal::Press ShipTerminal::WheelPress(const CampaignState& campaign, cons
                    ? Press{Press::Kind::Page, static_cast<int>(m_pages[static_cast<size_t>(next)])}
                    : Press{};
     }
-    // Past the headings
-    const std::vector<int> entries = Entries(campaign, view.page);
     const int rows = RowCount(campaign, view.page);
-    int row = view.selected + step;
-    while (row >= 0 && row < static_cast<int>(entries.size()) && entries[static_cast<size_t>(row)] < 0)
+    if (view.page == Page::Fitting)
     {
-        row += step;
+        const int row = view.selected + step;
+        return row >= 0 && row < rows ? Press{Press::Kind::Select, row} : Press{};
     }
-    return row >= 0 && row < rows ? Press{Press::Kind::Select, row} : Press{};
+    const int to = std::clamp(view.scroll + step * 2, 0, std::max(rows - kRows, 0));
+    return to != view.scroll ? Press{Press::Kind::Scroll, to} : Press{};
+}
+
+bool ShipTerminal::GrabBar(int x, int y)
+{
+    if (m_bar.rows <= kRows || x < m_bar.x0 || x > m_bar.x1 || y < m_bar.y0 || y > m_bar.y1)
+    {
+        return false;
+    }
+    m_held = y >= m_bar.at && y <= m_bar.at + m_bar.thumb ? y - m_bar.at : m_bar.thumb / 2;
+    return true;
+}
+
+ShipTerminal::Press ShipTerminal::DragBar(int y) const
+{
+    const int most = m_bar.rows - kRows;
+    const int run = m_bar.y1 - m_bar.y0 - m_bar.thumb;
+    if (most <= 0 || run <= 0)
+    {
+        return {};
+    }
+    const float along = static_cast<float>(y - m_held - m_bar.y0) / static_cast<float>(run);
+    return {Press::Kind::Scroll, std::clamp(static_cast<int>(std::lround(along * static_cast<float>(most))), 0, most)};
 }
 
 ShipTerminal::Press ShipTerminal::Hit(int x, int y) const
@@ -602,11 +619,14 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     };
 
     m_wheel.shown = false;
+    m_bar.rows = 0;
     canvas.Clear(kBack);
     // Along the top
     fill(0, 0, kWide, 40, kHeader);
     text(16, 13, m_title, kAmber);
-    right(kWide - 16, 13, Credits(campaign.credits), kText);
+    right(kWide - 16, 13, Credits(campaign.credits), kCredits);
+    // A price, in red where it is more than there is
+    const auto costs = [&](int64_t price) { return campaign.credits >= price ? kCredits : kRed; };
     // The pages it has, as tabs
     static const std::array<const char*, static_cast<size_t>(Page::Count)> kPageNames{"CONTRACTS", "FINDINGS", "REPORT", "CARGO", "SHIP",    "SLOTS",
                                                                                       "RECORD",    "STORES",   "SYSTEMS", "SUITS", "SHIPS", "MODULES", "PAINT",
@@ -627,12 +647,28 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         m_buttons.push_back({x0, 50, x1, 84, {Press::Kind::Page, static_cast<int>(page)}});
     }
 
+    // Down the right edge of a list longer than there is room for
+    const auto bar = [&](int edge, int count)
+    {
+        if (count <= kRows)
+        {
+            return;
+        }
+        m_bar = {edge - 14, edge, kTop + 6, kBottom - 6, count, 0, 0};
+        const int track = m_bar.y1 - m_bar.y0;
+        m_bar.thumb = std::max(track * kRows / count, 28);
+        m_bar.at = m_bar.y0 + (track - m_bar.thumb) * view.scroll / (count - kRows);
+        const bool hot = over(m_bar.x0, m_bar.y0, m_bar.x1, m_bar.y1);
+        fill(edge - 11, m_bar.y0, edge - 4, m_bar.y1, kFaint);
+        fill(edge - 11, m_bar.at, edge - 4, m_bar.at + m_bar.thumb, hot ? kAmber : kDim);
+    };
     // The list down the left
     std::vector<std::string> headings;
     const std::vector<int> entries = Entries(campaign, view.page, &headings);
     const auto list = [&](int count, const std::function<void(int row, int x, int x1, int y)>& draw)
     {
         panel(kListX0, kTop, kListX1, kBottom);
+        const int edge = kListX1 - (count > kRows ? 16 : 6);
         for (int i = 0; i < kRows && view.scroll + i < count; ++i)
         {
             const int row = view.scroll + i;
@@ -643,30 +679,24 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                 // A heading over the rows under it
                 const std::string& heading = headings[static_cast<size_t>(-1 - entries[static_cast<size_t>(row)])];
                 text(kListX0 + 14, y1 - 22, heading, kAmber);
-                rule(kListX0 + 22 + canvas.TextWidth(heading.c_str(), 2), kListX1 - 14, y1 - 14);
+                rule(kListX0 + 22 + canvas.TextWidth(heading.c_str(), 2), edge - 8, y1 - 14);
                 continue;
             }
             const bool picked = row == view.selected;
-            if (picked || over(kListX0 + 6, y0, kListX1 - 6, y1))
+            if (picked || over(kListX0 + 6, y0, edge, y1))
             {
-                fill(kListX0 + 6, y0, kListX1 - 6, y1, picked ? kPicked : kHot);
+                fill(kListX0 + 6, y0, edge, y1, picked ? kPicked : kHot);
             }
             if (picked)
             {
                 fill(kListX0 + 6, y0, kListX0 + 10, y1, kAmber);
             }
-            draw(row, kListX0 + 20, kListX1 - 16, y0 + 8);
-            m_buttons.push_back({kListX0 + 6, y0, kListX1 - 6, y1, {Press::Kind::Select, row}});
+            draw(row, kListX0 + 20, edge - 8, y0 + 8);
+            m_buttons.push_back({kListX0 + 6, y0, edge, y1, {Press::Kind::Select, row}});
         }
-        if (count > kRows)
-        {
-            const int track = kBottom - kTop - 12;
-            const int at = kTop + 6 + track * view.scroll / count;
-            fill(kListX1 - 4, kTop + 6, kListX1 - 1, kBottom - 6, kFaint);
-            fill(kListX1 - 4, at, kListX1 - 1, at + track * kRows / count, kDim);
-        }
+        bar(kListX1, count);
     };
-    constexpr int kRowLetters = (kListX1 - 16 - kListX0 - 20) / kLetter;
+    constexpr int kRowLetters = (kListX1 - 24 - kListX0 - 20) / kLetter;
     // The details down the right, a line after another from the top
     constexpr int kX = kDetailX0 + kIn;
     constexpr int kX1 = kDetailX1 - kIn;
@@ -846,7 +876,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             }
             if (!c.bonus.empty())
             {
-                text(kX + 14, at, "BONUS " + Money(c.bonusPay), kAmber);
+                text(kX + 14, at, "BONUS " + Money(c.bonusPay), kCredits);
                 at += 22;
                 const int room = ((thing ? kX1 - 180 : kX1 - 14) - kX - 14) / kLetter;
                 for (const std::string& line : Wrap(Up(words.term ? words.term(c.bonus) : c.bonus), room))
@@ -919,7 +949,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  const auto& [key, count] = rows[static_cast<size_t>(row)];
                  text(x, at, Fit(Up(name(key)), kRowLetters), kText);
                  text(x, at + 21, std::to_string(count), kDim);
-                 right(x1, at + 21, Money(value(key) * count) + " CR", kDim);
+                 right(x1, at + 21, Money(value(key) * count) + " CR", kCredits);
              });
         details();
         int64_t total = 0;
@@ -942,7 +972,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         turning("good:" + key, kX, y + 4, kX1, y + 164);
         y += 184;
         field("IN HOLD", std::to_string(count));
-        field("SELLS FOR", Money(value(key)) + " CR EACH");
+        field("SELLS FOR", Money(value(key)) + " CR EACH", kCredits);
         if (const std::string use = words.resourceUse ? words.resourceUse(key) : std::string(); !use.empty())
         {
             field("USED FOR", use);
@@ -1245,9 +1275,9 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             const int y0 = kTop + 4 + (i - view.scroll) * kRowHigh;
             if (i == view.selected)
             {
-                fill(kListX0 + 2, y0, kDetailX1 - 8, y0 + kRowHigh - 4, kPicked);
+                fill(kListX0 + 2, y0, kDetailX1 - 16, y0 + kRowHigh - 4, kPicked);
             }
-            fill(kListX0 + 2, y0, kListX0 + 6, y0 + kRowHigh - 4, job.done ? kGreen : kRed);
+            fill(kListX0 + 2, y0, kListX0 + 6, y0 + kRowHigh - 4, job.done ? kAmber : kRed);
             text(kListX0 + 20, y0 + 8, Fit(Up(job.place), (kWork - kListX0 - 30) / kLetter), kText);
             text(kListX0 + 20, y0 + 29, Fit(Up(job.world), (kWork - kListX0 - 30) / kLetter), kDim);
             text(kWork, y0 + 8, Fit(Up(job.work), (kCrew - kWork - 10) / kLetter), kText);
@@ -1256,15 +1286,9 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
             text(kCrew, y0 + 8, lost > 0 ? std::to_string(lost) + " LOST" : "ALL BACK", lost > 0 ? kRed : kDim);
             right(kDetailX1 - 24, y0 + 8, job.paid > 0 ? Money(job.paid) : "NOT PAID", job.paid > 0 ? kGreen : kDim);
             right(kDetailX1 - 24, y0 + 29, job.done ? "DONE" : "NOT DONE", job.done ? kDim : kRed);
-            m_buttons.push_back({kListX0 + 2, y0, kDetailX1 - 8, y0 + kRowHigh - 4, {Press::Kind::Select, i}});
+            m_buttons.push_back({kListX0 + 2, y0, kDetailX1 - 16, y0 + kRowHigh - 4, {Press::Kind::Select, i}});
         }
-        if (count > kRows)
-        {
-            const int track = kBottom - kTop - 12;
-            const int at = kTop + 6 + track * view.scroll / count;
-            fill(kDetailX1 - 5, kTop + 6, kDetailX1 - 2, kBottom - 6, kFaint);
-            fill(kDetailX1 - 5, at, kDetailX1 - 2, at + track * kRows / count, kDim);
-        }
+        bar(kDetailX1, count);
         break;
     }
 
@@ -1316,8 +1340,8 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  const int held = have(good);
                  const ArmouryRules::Offer* o = offer(index);
                  text(x, at, Fit(Up(name(good)), kRowLetters), o != nullptr ? kText : kDim);
-                 text(x, at + 21, "HAVE " + std::to_string(held), held > 0 ? kDim : kRed);
-                 right(x1, at + 21, o != nullptr ? Money(o->price) + " CR" : "SOLD OUT", o != nullptr ? kAmber : kFaint);
+                 text(x, at + 21, "IN ARMORY " + std::to_string(held), kDim);
+                 right(x1, at + 21, o != nullptr ? Money(o->price) + " CR" : "SOLD OUT", o != nullptr ? costs(o->price) : kFaint);
              });
         details();
         const int chosen = entries[static_cast<size_t>(view.selected)];
@@ -1329,21 +1353,38 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         turning("good:" + good.key, kX, y + 8, kX1, y + 228);
         y += 246;
-        field(good.key.rfind("part:", 0) == 0 ? "IN SHIP'S STORES" : "IN ARMOURY", std::to_string(have(good)));
+        field("IN ARMORY", std::to_string(have(good)));
         const ArmouryRules::Offer* o = offer(chosen);
         if (o == nullptr)
         {
             note("SOLD OUT", kDim);
             break;
         }
-        field("PRICE", (good.pack > 1 ? std::to_string(good.pack) + " FOR " : std::string()) + Credits(o->price));
-        if (campaign.credits >= o->price)
-        {
-            action("BUY", {Press::Kind::Buy, chosen});
-        }
-        else
+        field("PRICE", (good.pack > 1 ? std::to_string(good.pack) + " FOR " : std::string()) + Credits(o->price), costs(o->price));
+        if (campaign.credits < o->price)
         {
             note("NOT ENOUGH CREDITS", kRed);
+            break;
+        }
+        // How many, and what they come to
+        {
+            const int most = static_cast<int>(std::clamp<int64_t>(campaign.credits / std::max<int64_t>(o->price, 1), 1, kMostAtOnce));
+            const int count = std::min(view.count, most);
+            constexpr int kSide = 40;
+            constexpr int kMiddle = 60;
+            const int y0 = kBottom - 52;
+            const int y1 = kBottom - 12;
+            const int x2 = kX + kSide + kMiddle;
+            if (count > 1)
+            {
+                button(kX, y0, kX + kSide, y1, "-", {Press::Kind::Amount, count - 1}, false);
+            }
+            centred(kX + kSide, x2, kBottom - 39, std::to_string(count * good.pack), kText);
+            if (count < most)
+            {
+                button(x2, y0, x2 + kSide, y1, "+", {Press::Kind::Amount, count + 1}, false);
+            }
+            button(x2 + kSide + 14, y0, kX1, y1, "BUY FOR " + Credits(o->price * count), {Press::Kind::Buy, chosen}, true);
         }
         break;
     }
@@ -1366,7 +1407,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  ladder(x, at + 22, upgrade);
                  if (tier < most)
                  {
-                     right(x1, at + 21, Money(upgrade.tiers[static_cast<size_t>(tier)].cost) + " CR", kAmber);
+                     right(x1, at + 21, Money(upgrade.tiers[static_cast<size_t>(tier)].cost) + " CR", costs(upgrade.tiers[static_cast<size_t>(tier)].cost));
                  }
              });
         details();
@@ -1460,21 +1501,21 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         constexpr int kBeside = 25;
         text(kX, y, "COST", kDim);
         y += 24;
-        text(kX, y, Credits(cost), campaign.credits >= cost ? kText : kRed);
+        text(kX, y, Credits(cost), costs(cost));
         y += 26;
         for (const auto& [key, count] : next.cargo)
         {
             // How many it takes, and how many are in the hold
             const int have = CountOf(campaign.cargo, key);
             para(std::to_string(count) + " " + (words.resourceName ? words.resourceName(key) : key), have >= count ? kText : kRed, 2, kBeside);
-            para("HAVE " + std::to_string(have), kDim, 1, kBeside);
+            para("IN HOLD " + std::to_string(have), kDim, 1, kBeside);
             y += 4;
         }
         if (!next.part.empty())
         {
             const int have = campaign.Components(next.part);
             para("1 " + thingName("part:" + next.part), have > 0 ? kText : kRed, 2, kBeside);
-            para("HAVE " + std::to_string(have), kDim, 1, kBeside);
+            para("IN ARMORY " + std::to_string(have), kDim, 1, kBeside);
         }
         turning(shows, kX + kBeside * kLetter + 8, top, kX1, kBottom - 64);
         if (const std::string why = Armoury::CannotFit(campaign, *m_armoury, upgrade.key, words.outpost); !why.empty())
@@ -1509,7 +1550,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  {
                      text(x, at + 21, Fit(Up(effects.front().Text()), kRowLetters - 9), effects.front().Good() ? kGreen : kRed);
                  }
-                 right(x1, at + 21, have ? "OWNED" : Money(thing.cost) + " CR", have ? kDim : kAmber);
+                 right(x1, at + 21, have ? "OWNED" : Money(thing.cost) + " CR", have ? kDim : costs(thing.cost));
              });
         details();
         const int item = std::max(entries.empty() ? 0 : entries[static_cast<size_t>(view.selected)], 0);
@@ -1532,10 +1573,10 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         y = kBottom - 82;
         if (owned(thing.key))
         {
-            note("OWNED", kGreen);
+            note("OWNED", kDim);
             break;
         }
-        field("PRICE", Credits(cost));
+        field("PRICE", Credits(cost), costs(cost));
         if (campaign.credits >= cost)
         {
             action("BUY", {Press::Kind::BuySuit, item});
@@ -1565,9 +1606,9 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  text(x, at, Fit(Up(module.name), kRowLetters), sold(row) || owned > 0 ? kText : kDim);
                  if (owned > 0)
                  {
-                     text(x, at + 21, "OWNED " + std::to_string(owned), kGreen);
+                     text(x, at + 21, "OWNED " + std::to_string(owned), kDim);
                  }
-                 right(x1, at + 21, owned >= module.most ? "" : sold(row) ? Money(module.cost) + " CR" : "NOT STOCKED", sold(row) ? kAmber : kFaint);
+                 right(x1, at + 21, owned >= module.most ? "" : sold(row) ? Money(module.cost) + " CR" : "NOT STOCKED", sold(row) ? costs(module.cost) : kFaint);
              });
         details();
         const ArmouryRules::Module& module = modules[static_cast<size_t>(view.selected)];
@@ -1603,7 +1644,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         field("SHIP SLOTS", std::to_string(Slots(campaign)));
         if (CountOf(campaign.ownedModules, module.key) >= module.most)
         {
-            note("OWNED", kGreen);
+            note("OWNED", kDim);
         }
         else if (!sold(view.selected))
         {
@@ -1634,7 +1675,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  const bool flown = ship.id == campaign.ship;
                  const bool theirs = campaign.Owns(ship.id);
                  text(x, at, Fit(Up(ship.name), kRowLetters), flown ? kAmber : kText);
-                 right(x1, at + 21, flown ? "CURRENT SHIP" : theirs ? "OWNED" : Money(ship.price) + " CR", theirs || flown ? kGreen : kAmber);
+                 right(x1, at + 21, flown ? "CURRENT SHIP" : theirs ? "OWNED" : Money(ship.price) + " CR", theirs || flown ? kDim : costs(ship.price));
              });
         details();
         const YardShip& ship = m_yard[static_cast<size_t>(view.selected)];
@@ -1699,7 +1740,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         para(ship.trait, kText, 2);
         if (ship.id == campaign.ship)
         {
-            note("CURRENT SHIP", kGreen);
+            note("CURRENT SHIP", kDim);
         }
         else if (words.outpost.empty())
         {
@@ -1840,7 +1881,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         field("MAKES", std::to_string(recipe.count));
         field("USES", std::to_string(recipe.uses) + " " + (words.resourceName ? words.resourceName(recipe.resource) : recipe.resource), have >= recipe.uses ? kText : kRed);
         field("IN HOLD", std::to_string(have));
-        field("IN ARMOURY", std::to_string(CountOf(campaign.stock, recipe.stock)));
+        field("IN ARMORY", std::to_string(CountOf(campaign.stock, recipe.stock)));
         if (recipe.tier > tier)
         {
             note("NEEDS FABRICATOR REFIT " + std::to_string(recipe.tier - 1), kDim);
@@ -1927,7 +1968,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         const auto entry = [&](const std::string& what, int64_t amount)
         {
             text(x, at, Fit(Up(what), 34), kText);
-            right(kAmounts, at, Money(amount), amount < 0 ? kRed : kText);
+            right(kAmounts, at, Money(amount), amount < 0 ? kRed : kCredits);
             total += amount;
             at += 24;
         };

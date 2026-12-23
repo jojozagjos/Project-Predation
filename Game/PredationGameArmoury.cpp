@@ -108,7 +108,7 @@ std::string PredationGame::StockName(const std::string& key) const
     return item != nullptr ? item->name : key;
 }
 
-bool PredationGame::BuyGood(uint8_t player, int good)
+bool PredationGame::BuyGood(uint8_t player, int good, int count)
 {
     const std::string outpost = OutpostHere();
     if (!IsAuthority() || outpost.empty() || good < 0 || good >= static_cast<int>(m_armouryRules.Goods().size()))
@@ -117,12 +117,17 @@ bool PredationGame::BuyGood(uint8_t player, int good)
     }
     Stock();
     const int64_t before = m_campaign.credits;
-    if (!Armoury::Buy(m_campaign, m_armouryRules, outpost, good))
+    int got = 0;
+    while (got < std::clamp(count, 1, ShipTerminal::kMostAtOnce) && Armoury::Buy(m_campaign, m_armouryRules, outpost, good))
+    {
+        ++got;
+    }
+    if (got == 0)
     {
         return false;
     }
     const ArmouryRules::Good& bought = m_armouryRules.Goods()[static_cast<size_t>(good)];
-    PRED_LOG_INFO(Gameplay, "Player {} bought {} x{} for {} credits ({} in the armoury now)", player, bought.key, bought.pack, before - m_campaign.credits,
+    PRED_LOG_INFO(Gameplay, "Player {} bought {} x{} for {} credits ({} in the armoury now)", player, bought.key, bought.pack * got, before - m_campaign.credits,
                   bought.key.rfind("part:", 0) == 0 ? m_campaign.Components(bought.key.substr(5)) : m_campaign.stock[bought.key]);
     CampaignChanged();
     return true;

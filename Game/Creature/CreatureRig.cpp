@@ -272,6 +272,12 @@ void CreatureRig::PlaceFeet(const RigInput& input, float legScale)
             foot.stepping = false;
             continue;
         }
+        if (leg.pair->held)
+        {
+            foot.reaching = true;
+            foot.stepping = false;
+            continue;
+        }
         if (m_upright > 0.3f && (leg.pair->arm || (leg.pair->along < 0.2f && m_anatomy->plan != BodyPlan::Biped)))
         {
             // Up on its back legs
@@ -357,11 +363,15 @@ void CreatureRig::Update(const RigInput& input)
     const glm::mat4 rootInverse = glm::inverse(m_root);
 
     float legScale = 0.0f;
+    float walkedOn = 0.0f;
+    bool hasHands = false;
     for (const LegPair& pair : a.legs)
     {
-        legScale += pair.upper + pair.lower;
+        legScale += pair.held ? 0.0f : pair.upper + pair.lower;
+        walkedOn += pair.held ? 0.0f : 1.0f;
+        hasHands = hasHands || pair.held;
     }
-    legScale /= static_cast<float>(std::max<size_t>(a.legs.size(), 1));
+    legScale /= std::max(walkedOn, 1.0f);
     m_upright = std::clamp(input.upright, 0.0f, 1.0f) * (a.uprightLean > 0.0f ? 1.0f : 0.0f);
     // Asleep: lain down over a second and a half, up again in a moment
     const bool lying = input.action == RigAction::Sleep && input.actionPhase >= 1.0f;
@@ -503,7 +513,9 @@ void CreatureRig::Update(const RigInput& input)
         }
         m_standingSide += (std::clamp(side, -1.0f, 1.0f) - m_standingSide) * Ease(9.0f, dt);
     }
-    const float crouchDrop = a.hipHeight * (0.35f * input.crouch + 0.32f * input.squeeze);
+    // Its back leaned down first, then its knees
+    const float duck = std::clamp(input.duck, 0.0f, 1.0f);
+    const float crouchDrop = a.hipHeight * std::max(0.35f * input.crouch + 0.32f * input.squeeze, 0.42f * duck * duck);
     // Lain down: its belly on the ground, over a little onto one side
     const float sleepBreath = std::sin(input.time * 0.95f + static_cast<float>(a.seed % 13u));
     const float lieDrop = std::max(a.hipHeight - a.depth * 0.6f - crouchDrop, 0.0f) * sleep - 0.012f * a.hipHeight * sleepBreath * sleep;
@@ -594,9 +606,9 @@ void CreatureRig::Update(const RigInput& input)
     const glm::vec3 pivot{0.0f, a.hipHeight * 0.6f, 0.0f};
     // Up on its back legs
     const float restSlope = std::atan2(m_rest.shoulders.y - m_rest.rump.y, std::max(m_rest.rump.z - m_rest.shoulders.z, 0.1f));
-    const float uprightAngle = std::max(Smooth(m_upright) * std::max(a.uprightLean - restSlope, 0.0f), rearing);
+    const float uprightAngle = glm::mix(std::max(Smooth(m_upright) * std::max(a.uprightLean - restSlope, 0.0f), rearing), std::min(-restSlope * 0.85f, 0.0f), Smooth(std::min(duck * 1.3f, 1.0f)));
     glm::mat4 standUp(1.0f);
-    if (uprightAngle > 1e-4f)
+    if (std::abs(uprightAngle) > 1e-4f)
     {
         float hindmost = 0.0f;
         for (const LegPair& pair : a.legs)
@@ -605,7 +617,7 @@ void CreatureRig::Update(const RigInput& input)
         }
         const glm::vec3 hips{0.0f, a.HipY(hindmost), -a.length * 0.5f + a.length * hindmost};
         standUp = RotateAbout(hips, glm::angleAxis(uprightAngle, glm::vec3(1.0f, 0.0f, 0.0f)));
-        rise += 0.08f * a.hipHeight * std::max(Smooth(m_upright), held * (rearing > 0.0f ? 1.0f : 0.0f));
+        rise += 0.08f * a.hipHeight * std::max(Smooth(m_upright), held * (rearing > 0.0f ? 1.0f : 0.0f)) * (1.0f - duck);
     }
     const glm::mat4 body = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, m_lift + bob - crouchDrop - lieDrop + rise, -forward) + jitter) * standUp *
                            RotateAbout(pivot, glm::angleAxis(m_pitch, glm::vec3(1.0f, 0.0f, 0.0f)) *
@@ -771,7 +783,7 @@ void CreatureRig::Update(const RigInput& input)
     const std::array<float, 3> share{0.3f, 0.3f, 0.4f};
     for (size_t k = 0; k < 3; ++k)
     {
-        const glm::quat turn = glm::angleAxis(-m_headYaw * share[k], up) * glm::angleAxis(m_headPitch * share[k], glm::vec3(1.0f, 0.0f, 0.0f)) *
+        const glm::quat turn = glm::angleAxis(-m_headYaw * share[k], up) * glm::angleAxis(m_headPitch * share[k] + duck * (k == 0 ? -0.8f : k == 2 ? 0.7f : 0.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
                                (k == 2 ? glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), flinch, 0.7f) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
         const glm::mat4 about = RotateAbout(neck[k], turn);
         for (size_t j = k + 1; j < neck.size(); ++j)
@@ -841,6 +853,13 @@ void CreatureRig::Update(const RigInput& input)
             chin += pullBack;
         }
     }
+    {
+        const float spines = a.spines > 0 ? a.spineLength * 0.5f : 0.0f;
+        const glm::vec3 over(0.0f, a.depth * 0.5f + spines, 0.0f);
+        const glm::vec3 brow = glm::mix(neck[2], neck[3], 0.4f) + headUp * (a.headDepth * 0.55f + (a.horns > 0 ? a.hornLength * a.headLength * 0.5f : 0.0f));
+        m_tops = {Apply(m_root, joints[0] + over), Apply(m_root, joints[3] + over), Apply(m_root, brow)};
+        m_tops[2].y = std::max(m_tops[2].y, Apply(m_root, neck[3]).y + a.headDepth * 0.2f);
+    }
     m_bones[static_cast<size_t>(skin.neck[0])] = BoneFrame(neck[0], neck[1], headUp);
     m_bones[static_cast<size_t>(skin.neck[1])] = BoneFrame(neck[1], neck[2], headUp);
     // Its head tipped over to one side, watching (Life, above)
@@ -887,29 +906,9 @@ void CreatureRig::Update(const RigInput& input)
     gape *= std::clamp(0.3f / std::max(jawLength, 0.05f), 0.35f, 1.0f);
     gape = std::max(gape, 0.0f);
     const glm::vec3 headSide = glm::normalize(glm::vec3(m_bones[static_cast<size_t>(skin.head)][0]));
-    const float jawDrop = skin.petals.empty() ? glm::radians(gape) - skin.restGape : 0.0f;
+    const float jawDrop = glm::radians(gape) - skin.restGape;
     chin = Apply(RotateAbout(hinge, glm::angleAxis(-jawDrop, headSide)), chin);
     m_bones[static_cast<size_t>(skin.jaw)] = BoneFrame(hinge, chin, headUp);
-    // A face that splits open in petals
-    if (!skin.petals.empty())
-    {
-        const glm::mat4 headRigid = m_bones[static_cast<size_t>(skin.head)] * skin.bones[static_cast<size_t>(skin.head)].restInverse;
-        const glm::vec3 axisBack = Apply(headRigid, skin.petalAxisBack);
-        const glm::vec3 axis = glm::normalize(Apply(headRigid, skin.petalAxisFront) - axisBack + glm::vec3(1e-6f));
-        // No further than square to the snout
-        const float open = std::clamp(glm::radians(gape) * 1.5f - 0.06f, 0.0f, 1.45f);
-        for (const int petal : skin.petals)
-        {
-            const SkinBone& bone = skin.bones[static_cast<size_t>(petal)];
-            const glm::vec3 root = Apply(headRigid, bone.head);
-            const glm::vec3 point = Apply(headRigid, bone.tail);
-            const glm::vec3 off = root - (axisBack + axis * glm::dot(root - axisBack, axis));
-            const glm::vec3 out = glm::length(off) > 1e-5f ? glm::normalize(off) : headUp;
-            const glm::vec3 about = glm::normalize(glm::cross(axis, out) + glm::vec3(1e-6f));
-            m_bones[static_cast<size_t>(petal)] = BoneFrame(root, root + glm::angleAxis(open, about) * (point - root), out);
-        }
-    }
-
     // The tail: points in the world swinging after the body on springs
     if (!skin.tail.empty())
     {
@@ -971,7 +970,7 @@ void CreatureRig::Update(const RigInput& input)
         glm::vec3 toeForward{std::sin(footYaw[i] - input.yaw), 0.0f, -std::cos(footYaw[i] - input.yaw)};
 
         // An action takes a front limb off the floor
-        const bool forelimb = pair.arm || (pair.along < 0.2f && a.plan != BodyPlan::Biped);
+        const bool forelimb = pair.arm || (pair.along < 0.2f && a.plan != BodyPlan::Biped && !hasHands);
         const glm::vec3 target = Apply(rootInverse, input.action == RigAction::Feed ? m_feedAt : input.actionTarget);
         float reach = 0.0f;
         glm::vec3 reachTo = foot;
@@ -1119,8 +1118,26 @@ void CreatureRig::Update(const RigInput& input)
                 state.reaching = true;
             }
         }
+        // Folded before it, working a little as it breathes and swinging with its stride
+        if (pair.held && reach <= 0.0f && input.airborne <= 0.0f)
+        {
+            const float span = pair.upper + pair.lower;
+            const float beat = std::sin(input.time * 1.7f + leg.side * 0.9f) * 0.02f + std::sin(m_stride * glm::pi<float>() / stepLength + (leg.side > 0.0f ? 0.0f : glm::pi<float>())) * 0.05f * pace;
+            const float fidget = std::max(std::sin(input.time * 0.61f + leg.side * 1.3f) - 0.82f, 0.0f) * 0.55f * (1.0f - still);
+            foot = hip + CreatureAnatomy::HeldAt(pair, leg.side) + glm::vec3(0.0f, span * (beat + fidget * 0.5f), -span * (beat * 0.6f + fidget));
+            if (a.person)
+            {
+                // Hanging at its sides, swung by its stride, and drawn up the lower it goes
+                const float sway = std::sin(m_stride * glm::pi<float>() / stepLength + (leg.side > 0.0f ? 0.0f : glm::pi<float>())) * 0.16f * span * pace;
+                glm::vec3 hang = hip + glm::vec3(leg.side * 0.07f * span, -span * 0.93f, -0.05f * span + sway - 0.22f * span * fidget);
+                hang.y = std::max(hang.y, pair.foot + 0.05f);
+                foot = glm::mix(foot, hang, Smooth(std::clamp((m_upright - 0.45f) / 0.4f, 0.0f, 1.0f)));
+                toeForward = glm::normalize(glm::vec3(0.0f, -1.6f * m_upright, -0.5f));
+            }
+            reach = 1.0f;
+        }
         // Up on its back legs and its hands not busy
-        if (forelimb && m_upright > 0.0f && reach <= 0.0f && input.airborne <= 0.0f)
+        if (forelimb && !pair.held && m_upright > 0.0f && reach <= 0.0f && input.airborne <= 0.0f)
         {
             const float side = leg.side;
             const float span = pair.upper + pair.lower;

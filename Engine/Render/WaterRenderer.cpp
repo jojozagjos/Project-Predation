@@ -1,5 +1,7 @@
 #include "Engine/Render/WaterRenderer.h"
 
+#include "Engine/Render/Renderer.h"
+
 #include "Engine/Render/ShaderLibrary.h"
 #include "Engine/Scene/Scene.h"
 
@@ -39,6 +41,7 @@ bool WaterRenderer::Init(ShaderLibrary& shaders)
     m_uPosts = bgfx::createUniform("u_waterPosts", bgfx::UniformType::Vec4, kMostPosts);
     m_uLamps = bgfx::createUniform("u_waterLamps", bgfx::UniformType::Vec4, kMostLamps * 2);
     m_uPass = bgfx::createUniform("u_waterPass", bgfx::UniformType::Vec4);
+    m_uViewOrigin = bgfx::createUniform("u_viewOrigin", bgfx::UniformType::Vec4);
     m_sStorm = bgfx::createUniform("s_waterStorm", bgfx::UniformType::Sampler);
     m_uStorm = bgfx::createUniform("u_waterStorm", bgfx::UniformType::Vec4);
     return bgfx::isValid(m_program);
@@ -46,7 +49,7 @@ bool WaterRenderer::Init(ShaderLibrary& shaders)
 
 void WaterRenderer::Shutdown()
 {
-    for (bgfx::UniformHandle* handle : {&m_uEye, &m_uSky, &m_uHorizon, &m_uSun, &m_uSunColor, &m_uAmbient, &m_uFog, &m_uFogParams, &m_uRim, &m_uHaze, &m_uFarHaze, &m_uTint, &m_uTorchAt, &m_uTorchAim, &m_uTorchLight, &m_uKind, &m_uLift, &m_uWaves, &m_uWaveParams, &m_uRipples, &m_uPosts, &m_uLamps, &m_uPass, &m_sStorm, &m_uStorm})
+    for (bgfx::UniformHandle* handle : {&m_uEye, &m_uSky, &m_uHorizon, &m_uSun, &m_uSunColor, &m_uAmbient, &m_uFog, &m_uFogParams, &m_uRim, &m_uHaze, &m_uFarHaze, &m_uTint, &m_uTorchAt, &m_uTorchAim, &m_uTorchLight, &m_uKind, &m_uLift, &m_uWaves, &m_uWaveParams, &m_uRipples, &m_uPosts, &m_uLamps, &m_uPass, &m_uViewOrigin, &m_sStorm, &m_uStorm})
     {
         if (bgfx::isValid(*handle))
         {
@@ -65,6 +68,8 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     {
         return;
     }
+    const glm::vec4 from(view == Renderer::kViewTranslucent ? eye : glm::vec3(0.0f), 0.0f);
+    bgfx::setUniform(m_uViewOrigin, glm::value_ptr(from));
     const float haze = std::clamp(environment.skyHaze, 0.0f, 1.0f);
     const glm::vec3 open{environment.ambientSky.r * 1.9f, environment.ambientSky.g * 1.9f, environment.ambientSky.b * 2.1f};
     const glm::vec3 hazed = environment.fogColor * 2.6f + glm::vec3(0.06f, 0.07f, 0.08f);

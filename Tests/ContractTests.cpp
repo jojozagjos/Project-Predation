@@ -789,22 +789,30 @@ TEST_CASE("The stores list goods under headings, and the search leaves only what
     CHECK(headings.size() == 5);
     CHECK(all.size() == rules.Goods().size() + headings.size());
 
-    // The wheel passes over every heading, down and back up
+    // The wheel moves the list to its end and back, what is picked left alone
     ShipTerminal::View view = stores.Clamped(campaign, {Page::Stores, 0, 0});
     const int first = view.selected;
-    size_t seen = 1;
-    for (ShipTerminal::Press press = stores.WheelPress(campaign, view, 300, false); press.kind == Kind::Select; press = stores.WheelPress(campaign, view, 300, false))
+    CHECK(all[static_cast<size_t>(first)] >= 0);
+    const int last = static_cast<int>(all.size()) - ShipTerminal::kRows;
+    for (const bool up : {false, true})
     {
-        view.selected = press.value;
-        CHECK(all[static_cast<size_t>(view.selected)] >= 0);
-        ++seen;
-    }
-    CHECK(seen == rules.Goods().size());
-    for (ShipTerminal::Press press = stores.WheelPress(campaign, view, 300, true); press.kind == Kind::Select; press = stores.WheelPress(campaign, view, 300, true))
-    {
-        view.selected = press.value;
+        for (ShipTerminal::Press press = stores.WheelPress(campaign, view, 300, up); press.kind == Kind::Scroll; press = stores.WheelPress(campaign, view, 300, up))
+        {
+            view.scroll = press.value;
+            CHECK(stores.Clamped(campaign, view) == view);
+        }
+        CHECK(view.scroll == (up ? 0 : last));
     }
     CHECK(view.selected == first);
+    // And so does its bar
+    {
+        ScreenCanvas canvas(ShipTerminal::kWide, ShipTerminal::kHigh);
+        stores.Draw(canvas, campaign, view, TestWords());
+        CHECK_FALSE(stores.GrabBar(200, 300));
+        REQUIRE(stores.GrabBar(400, 110));
+        CHECK(stores.DragBar(590).value == last);
+        CHECK(stores.DragBar(0).value == 0);
+    }
     // Over the tabs it turns the page
     const ShipTerminal::Press page = stores.WheelPress(campaign, view, 60, false);
     CHECK(page.kind == Kind::Page);

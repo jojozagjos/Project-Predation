@@ -41,8 +41,10 @@ struct GiantWorld
     std::function<bool(const glm::vec3&, glm::vec3&, glm::vec3&)> window;
     std::function<float(float, float)> builtUp;                     // how high what is built at (x, z) stands
     std::function<float(float, float)> roof;
-    // A point out of whatever building it is in, by the nearest way: up over it, or out through the nearest side
-    std::function<glm::vec3(const glm::vec3&, float)> outOf;
+    // A point out of whatever building it is in, by the nearest of the ways that are open from the last point
+    std::function<glm::vec3(const glm::vec3&, float, const glm::vec3&)> outOf;
+    // What a line from one point to another has to go by to clear the buildings between them
+    std::function<void(const glm::vec3&, const glm::vec3&, float, std::vector<glm::vec3>&)> over;
     // Where something that thick gets to going from one point towards another, slid along whatever solid it meets
     std::function<glm::vec3(const glm::vec3&, const glm::vec3&, float)> slide;
     glm::vec2 middle{0.0f};                                          // the site's middle
@@ -61,6 +63,7 @@ struct GiantSensed
     bool roofed = false; // under a roof (or in the shuttle)
     bool inWater = false;
     glm::vec3 look{0.0f, 0.0f, -1.0f}; // which way they are looking
+    bool torch = false;
 };
 
 class Giant
@@ -117,6 +120,8 @@ public:
         glm::vec3 reachInside{0.0f};
         float thrown = -1.0f; // seconds since its throw began
         float pullOut = 0.0f; // seconds left drawing them out
+        int signal = 0;       // what it is saying with its lights, and for how long now
+        float signalFor = 0.0f;
     };
     ShownExtras Extras(float time) const;
     void SetShownExtras(const ShownExtras& extras, float time);
@@ -185,7 +190,10 @@ public:
         glm::vec3 colour{0.86f, 0.94f, 1.0f};
         float strength = 0.0f; // 0 out to 1
     };
-    Beam Searchlight() const;
+    size_t LampCount() const { return m_lamps.size(); }
+    Beam Searchlight(size_t lamp = 0) const;
+    // Has it say something with its lights, for testing (giant_lamp)
+    void Signal(int signal, float time) { m_signal = signal, m_signalSince = time; }
     bool InBeam(const glm::vec3& at) const;
     static constexpr float kBeamAngle = 6.5f; // half across it, degrees
     static constexpr float kBeamReach = 190.0f;
@@ -193,7 +201,7 @@ public:
     // Its light held on (1) or off (0) for testing, or its own to work (-1)
     void HoldLamp(int held) { m_lampHeld = held; }
     // Where its light is, on the end of its own limb
-    const glm::vec3& LampAt() const { return m_lampAt; }
+    glm::vec3 LampAt() const { return m_lamps.empty() ? m_head : m_lamps.front().at; }
     // Where a strider's feet are (none for a leviathan)
     // The clock its strands sway by, the same on every machine
     void SetSwayClock(float clock) { m_swayClock = clock; }
@@ -259,7 +267,7 @@ private:
     void BuildSwimmer(MeshLibrary& meshes);
     void MakeVisual(MeshLibrary& meshes, const MeshData& skin, const MeshData* glow, const MeshData* eyes, bool eyesGlow, bool dynamicEyes);
     void AnimateWalker(const GiantWorld& world, float time, float dt);
-    glm::vec3 FootFor(const GiantWorld& world, size_t leg, const glm::vec3& ahead) const;
+    glm::vec3 FootFor(const GiantWorld& world, size_t leg, const glm::vec3& ahead, float round) const;
     void AnimateSwimmer(const GiantWorld& world, float time, float dt);
 
     // Towards `goal`
@@ -370,16 +378,18 @@ private:
         std::vector<glm::vec3> points;
         std::vector<glm::vec3> speed; // of each link
         std::vector<glm::vec3> shown; // as drawn, any start or stop in them eased out
+        std::vector<glm::vec3> line;  // the curve drawn through them
         float length = 1.0f; // of each link
         float stretch = 1.0f; // drawn out this far past that
         float thick = 0.3f;
         float phase = 0.0f; // its own sway, out of step with the others
         int skin = -1;
-        bool lamp = false; // the limb its searchlight is on, always the last
+        bool lamp = false; // a limb with a searchlight on it, always after the rest
+        size_t which = 0;  // of those
     };
     // The strands it feels and takes hold with
-    size_t Arms() const { return m_strands.size() - (!m_strands.empty() && m_strands.back().lamp ? 1u : 0u); }
-    void GrowLamp();
+    size_t Arms() const { return m_strands.size() - (!m_strands.empty() && m_strands.back().lamp ? m_strands.back().which + 1u : 0u); }
+    void GrowLamps();
     bool LampWanted(float clock) const;
     // How a strand lies between its root and where it is going (LayStrand)
     struct StrandLay
@@ -430,7 +440,6 @@ private:
     MeshHandle m_strandMesh;
     Entity m_strandEntity;
     MeshHandle m_lampMesh;
-    Entity m_lampEntity;
     MeshData m_strandShape;
     // Each vertex of the strands: which frame down its strand it goes with, and where in that
     struct StrandVertex
@@ -450,6 +459,13 @@ private:
     glm::vec3 m_neck{0.0f}; // where its head hangs from, on its hull
     float m_bodyY = 0.0f;   // how high its hull rides, eased
     float m_lag = 0.0f;
+    // Its turning: the rate it is steered at, the rate it is seen at, and how far its feet are left round from its hips
+    float m_turnRate = 0.0f;
+    float m_turning = 0.0f;
+    float m_yawWas = 0.0f;
+    bool m_yawSet = false;
+    float m_twistLeast = 0.0f;
+    float m_twistMost = 0.0f;
     float m_waitForFeet = 1.0f;
     float m_reachCap = -1.0e9f;
     float m_dip = 0.0f;
@@ -503,15 +519,44 @@ private:
     bool m_atWindow = false;
     bool m_windowSmashed = false;
     bool m_searches = false;
-    glm::vec3 m_beamAt{0.0f};
-    bool m_beamSet = false;
-    float m_beamOn = 0.0f;
+    // Its searchlights, one to three
+    struct Lamp
+    {
+        Entity entity;
+        glm::vec3 at{0.0f};
+        glm::vec3 way{0.0f, -0.5f, -0.86f};
+        glm::vec3 aim{0.0f};
+        bool aimed = false;
+        float on = 0.0f;
+        float flicker = 1.0f;
+    };
+    std::vector<Lamp> m_lamps;
+    static constexpr size_t kLampsMost = 3;
+    size_t LampsOf() const;
+    void MoveLamps(const GiantWorld& world, float time, float dt);
+    // What it says with them: 1 to 5 flashes, or kCall
+    static constexpr int kCall = 6;
+    int m_signal = 0;
+    float m_signalSince = -100.0f;
+    // Answering somebody's torch. True while it stands and does nothing else
+    bool Talk(const GiantWorld& world, const std::vector<GiantSensed>& people, float time, float dt);
+    struct Flashes
+    {
+        int id = 0;
+        bool lit = false;
+        int count = 0;
+        float last = -100.0f;
+    };
+    std::vector<Flashes> m_flashes;
+    int m_talkTo = -1;
+    float m_talkUntil = -1.0f;
+    int m_talked = 0;   // answers so far
+    int m_askedFor = 0; // how many it wants back
+    float m_calmUntil = -1.0f;
+    float m_nextCall = -1.0f;
     glm::vec3 m_beamColour{0.86f, 0.94f, 1.0f};
-    float m_beamFlicker = 1.0f;
     int m_lampHeld = -1;
-    glm::vec3 m_lampAt{0.0f};
-    glm::vec3 m_lampRoot{0.0f};
-    glm::vec3 m_lampWay{0.0f, -0.5f, -0.86f};
+    std::array<glm::vec3, kLampsMost> m_lampRoot{};
     glm::vec3 m_windowAt{0.0f};
     glm::vec3 m_windowOut{0.0f, 0.0f, 1.0f};
     static constexpr float kThrowWindup = 1.1f;

@@ -367,6 +367,11 @@ void PredationGame::DrawHud()
                 held = true;
                 struggle = grip->second.struggle;
             }
+            else if (m_giantHeld == static_cast<int>(LocalPlayerId()))
+            {
+                held = true;
+                struggle = m_giantStruggle;
+            }
         }
         else if (m_sessionMode == SessionMode::Client)
         {
@@ -425,10 +430,17 @@ void PredationGame::DrawHud()
     // Dead, there is nothing in anybody's hands to aim
     if (cv_crosshair.Get() && m_player.State().alive && !DeviceOpen() && ScopeView() <= 0.0f && sighted < 1.0f)
     {
-        draw->AddLine({centre.x - gap - tick, centre.y}, {centre.x - gap, centre.y}, reticleColor, 1.5f);
-        draw->AddLine({centre.x + gap, centre.y}, {centre.x + gap + tick, centre.y}, reticleColor, 1.5f);
-        draw->AddLine({centre.x, centre.y - gap - tick}, {centre.x, centre.y - gap}, reticleColor, 1.5f);
-        draw->AddLine({centre.x, centre.y + gap}, {centre.x, centre.y + gap + tick}, reticleColor, 1.5f);
+        if (m_weapon.HasWeapon())
+        {
+            draw->AddLine({centre.x - gap - tick, centre.y}, {centre.x - gap, centre.y}, reticleColor, 1.5f);
+            draw->AddLine({centre.x + gap, centre.y}, {centre.x + gap + tick, centre.y}, reticleColor, 1.5f);
+            draw->AddLine({centre.x, centre.y - gap - tick}, {centre.x, centre.y - gap}, reticleColor, 1.5f);
+            draw->AddLine({centre.x, centre.y + gap}, {centre.x, centre.y + gap + tick}, reticleColor, 1.5f);
+        }
+        else
+        {
+            draw->AddCircleFilled(centre, 1.8f, reticleColor, 12);
+        }
     }
     if (cv_showFps.Get())
     {
@@ -698,7 +710,7 @@ void PredationGame::DrawPlayerList()
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     // Under the frame counter when there is one
-    const float below = std::max(cv_showFps.Get() ? 34.0f : 16.0f, m_keysDown + 8.0f);
+    const float below = cv_showFps.Get() ? 34.0f : 16.0f;
     ImGui::SetNextWindowPos({viewport->Pos.x + viewport->Size.x - 16.0f, viewport->Pos.y + below},
                             ImGuiCond_Always, {1.0f, 0.0f});
     constexpr ImGuiWindowFlags kFlags =
@@ -717,8 +729,8 @@ void PredationGame::DrawPlayerList()
     }
 
     const Drifting drifting(ImGui::GetWindowDrawList(), VisorDrift());
-    // One plate per player: name, whether they are talking, how good their line is, and their health along the foot
-    const auto row = [](const std::string& name, float health, bool alive, int pingMs, bool self, bool spectated, bool talking)
+    // One plate per player: name, whether they are talking and how good their line is
+    const auto row = [](const std::string& name, bool alive, int pingMs, bool self, bool spectated, bool talking)
     {
         constexpr float kWide = 214.0f;
         constexpr float kTall = 27.0f;
@@ -731,7 +743,7 @@ void PredationGame::DrawPlayerList()
         list->AddRectFilledMultiColor(at, end, IM_COL32(10, 12, 16, 60), IM_COL32(10, 12, 16, 170), IM_COL32(10, 12, 16, 170), IM_COL32(10, 12, 16, 60));
         list->AddRectFilled(at, {at.x + 2.0f, end.y}, spectated ? IM_COL32(236, 214, 140, 230) : self ? IM_COL32(255, 176, 64, 230) : IM_COL32(130, 140, 154, 150));
 
-        const float text = at.y + (kTall - 3.0f - size) * 0.5f;
+        const float text = at.y + (kTall - size) * 0.5f;
         const ImU32 ink = !alive ? IM_COL32(170, 112, 106, 255) : self ? IM_COL32(236, 238, 242, 255) : IM_COL32(200, 206, 216, 255);
         const float right = end.x - 9.0f;
         list->PushClipRect(at, {right - 86.0f, end.y}, true);
@@ -764,7 +776,7 @@ void PredationGame::DrawPlayerList()
         }
         if (talking)
         {
-            const float middle = at.y + (kTall - 3.0f) * 0.5f;
+            const float middle = at.y + kTall * 0.5f;
             for (int wave = 0; wave < 3; ++wave)
             {
                 const float tall = 2.0f + 4.5f * std::abs(std::sin(static_cast<float>(ImGui::GetTime()) * 9.0f + 1.3f * static_cast<float>(wave)));
@@ -773,10 +785,6 @@ void PredationGame::DrawPlayerList()
             }
         }
 
-        const float left = alive ? glm::clamp(health / 100.0f, 0.0f, 1.0f) : 0.0f;
-        const ImU32 fill = left > 0.6f ? IM_COL32(120, 190, 130, 220) : left > 0.3f ? IM_COL32(210, 185, 110, 220) : IM_COL32(205, 100, 90, 230);
-        list->AddRectFilled({at.x + 2.0f, end.y - 2.0f}, end, IM_COL32(60, 64, 72, 150));
-        list->AddRectFilled({at.x + 2.0f, end.y - 2.0f}, {at.x + 2.0f + (kWide - 2.0f) * left, end.y}, fill);
         if (!alive)
         {
             list->AddLine({at.x + 11.0f, text + size * 0.55f}, {std::min(at.x + 11.0f + font->CalcTextSizeA(size, 1.0e6f, 0.0f, name.c_str()).x, right - 86.0f), text + size * 0.55f}, ink, 1.0f);
@@ -785,11 +793,11 @@ void PredationGame::DrawPlayerList()
 
     // The host on top, then this machine, then everybody else
     const bool hosting = m_sessionMode == SessionMode::Host;
-    const auto mine = [&] { row(PlayerName(), m_player.State().health, m_player.State().alive, hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false, m_voiceSending); };
+    const auto mine = [&] { row(PlayerName(), m_player.State().alive, hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false, m_voiceSending); };
     const auto theirs = [&](const RemotePlayerView& other)
     {
         const bool talking = std::any_of(m_speakers.begin(), m_speakers.end(), [&](const std::unique_ptr<Speaker>& speaker) { return speaker->id == other.id && speaker->silentFor < 0.25f; });
-        row(other.name, other.health, other.alive, other.id == 0 ? -1 : static_cast<int>(other.pingMs), false, m_spectating >= 0 && static_cast<int>(other.id) == m_spectating, talking);
+        row(other.name, other.alive, other.id == 0 ? -1 : static_cast<int>(other.pingMs), false, m_spectating >= 0 && static_cast<int>(other.id) == m_spectating, talking);
     };
     for (const RemotePlayerView& other : others)
     {
@@ -1217,7 +1225,7 @@ void PredationGame::DrawInventoryPanel()
             row("MAGAZINE", std::to_string(rounds) + " / " + std::to_string(weapon->magazineSize), rounds > 0 ? kInk : IM_COL32(240, 92, 72, 255));
             row("SPARE ROUNDS", std::to_string(reserve), kInk);
         }
-        row("FROM", item->loadoutMax > 0 ? "The ship's armoury" : "Found", kInk);
+        row("FROM", item->loadoutMax > 0 ? "The ship's armory" : "Found", kInk);
         if (item->twoHanded)
         {
             row("CARRIED", "In both hands", kAmber);

@@ -8,6 +8,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <array>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -49,6 +50,7 @@ struct RigInput
     float squeeze = 0.0f;
     float windup = 0.0f;      // 0 to 1: gathering itself to strike
     float upright = 0.0f;
+    float duck = 0.0f;        // 0 to 1: how far it stoops to get under something
     RigAction action = RigAction::None;
     float actionPhase = 0.0f;   // 0 to 1 through the action
     int actionSide = 1;         // which arm, for a swipe
@@ -76,6 +78,8 @@ public:
     // Something hit it
     void Flinch(int bone, const glm::vec3& direction, float strength);
 
+    // The highest its hips, its shoulders and its head come, in the world
+    const std::array<glm::vec3, 3>& Tops() const { return m_tops; }
     // Each bone's frame now, in the creature's own frame
     const std::vector<glm::mat4>& Bones() const { return m_bones; }
     // From the creature's own frame to the world
@@ -117,6 +121,7 @@ private:
     const CreatureSkin* m_skin = nullptr;
     CreatureAnatomy::RestPose m_rest;
     std::vector<glm::mat4> m_bones;
+    std::array<glm::vec3, 3> m_tops{};
     std::vector<glm::mat4> m_skinning;
     glm::mat4 m_root{1.0f};
     std::vector<Foot> m_feet;

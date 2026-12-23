@@ -196,7 +196,7 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     case CampaignAction::StandView:
         if (a >= 0 && a < static_cast<int>(m_stands.size()))
         {
-            const ShipTerminal::View view{static_cast<ShipTerminal::Page>(std::min(b & 0xF, static_cast<int>(ShipTerminal::Page::Count) - 1)), (b >> 4) & 0xFFF, (b >> 16) & 0xFFF};
+            const ShipTerminal::View view = UnpackView(b);
             if (player != LocalPlayerId())
             {
                 m_stands[static_cast<size_t>(a)].screen.SetSearch(text, false);
@@ -1808,6 +1808,13 @@ SiteMap::Look PredationGame::SiteLookHere()
     look.fauna.work = m_campaignOpen && m_campaign.travel.region >= 0 &&
                       (ContractAt(m_campaign.system, m_campaign.body, m_campaign.travel.region) != nullptr ||
                        LeadAt(m_campaign.system, m_campaign.body, m_campaign.travel.region) != nullptr);
+    // Nothing lives on the settled world everyone starts from
+    if (system != nullptr && StartingWorld(*system, m_campaign.body))
+    {
+        look.fauna.work = false;
+        look.fauna.presence = look.fauna.presence < 0 ? 0 : look.fauna.presence;
+        look.fauna.giant = look.fauna.giant < 0 ? 0 : look.fauna.giant;
+    }
     look.flood = m_siteFloodPreview;
     look.floodLevel = m_siteFloodLevelPreview;
     const std::string biomeId = !m_siteBiomePreview.empty() ? m_siteBiomePreview : body != nullptr ? body->biome : std::string();
@@ -1970,8 +1977,17 @@ std::string PredationGame::RegionRead(const LandingRegion& region) const
     return read;
 }
 
+bool PredationGame::StartingWorld(const StarSystem& system, int body) const
+{
+    return system.id == m_universe.Home() && body == system.hub;
+}
+
 float PredationGame::RegionSigns(const StarSystem& system, int body, int region) const
 {
+    if (StartingWorld(system, body))
+    {
+        return 0.0f;
+    }
     // By the place, so the same for everyone and every visit
     uint64_t h = system.id.Packed() * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(body + 1) * 0xBF58476D1CE4E5B9ull ^
                  static_cast<uint64_t>(region + 7) * 0x94D049BB133111EBull;

@@ -249,7 +249,11 @@ Giant::Giant(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, GiantKind
 Giant::~Giant()
 {
     m_ragdoll.Stop(m_physics);
-    for (Entity* entity : {&m_skinEntity, &m_glowEntity, &m_eyeEntity, &m_strandEntity, &m_lampEntity})
+    for (Lamp& lamp : m_lamps)
+    {
+        m_scene.Destroy(lamp.entity);
+    }
+    for (Entity* entity : {&m_skinEntity, &m_glowEntity, &m_eyeEntity, &m_strandEntity})
     {
         if (entity->IsValid())
         {
@@ -335,10 +339,16 @@ void Giant::TurnEyes(float time, float dt)
 // Its strands: a hide like its own drawn over sinew and a line of knuckles, down to a flat hooked club
 void Giant::MakeStrands(MeshLibrary& meshes)
 {
-    if (m_lampEntity.IsValid())
+    for (Lamp& lamp : m_lamps)
     {
-        m_scene.Destroy(m_lampEntity);
-        m_lampEntity = Entity{};
+        if (lamp.entity.IsValid())
+        {
+            m_scene.Destroy(lamp.entity);
+            lamp.entity = Entity{};
+        }
+    }
+    if (m_lampMesh.IsValid())
+    {
         meshes.Release(m_lampMesh);
         m_lampMesh = MeshHandle{};
     }
@@ -351,11 +361,14 @@ void Giant::MakeStrands(MeshLibrary& meshes)
         m_lampMesh = meshes.Upload(sac, name);
         Material look = Material::Diffuse({0.42f, 0.44f, 0.42f}, 0.06f);
         look.weathering = 0.0f;
-        m_lampEntity = m_scene.CreateMeshEntity(name, Transform{}, m_lampMesh, look);
-        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_lampEntity))
+        for (size_t k = 0; k < m_lamps.size(); ++k)
         {
-            renderer->castsShadow = false;
-            renderer->farVisible = true;
+            m_lamps[k].entity = m_scene.CreateMeshEntity(name + std::to_string(k), Transform{}, m_lampMesh, look);
+            if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_lamps[k].entity))
+            {
+                renderer->castsShadow = false;
+                renderer->farVisible = true;
+            }
         }
     }
     if (m_strandEntity.IsValid())
@@ -1282,10 +1295,16 @@ void Giant::BuildWalker(MeshLibrary& meshes)
         }
     }
     // Where its light's limb grows from, the middle of its chest
-    m_lampRoot = OnSkin(hullField, {0.0f, -radii.y * 0.2f, -radii.z * 0.6f}, glm::vec3(0.0f, -1.0f, 0.0f), radii.y * 3.0f) + glm::vec3(0.0f, h * 0.008f, 0.0f);
+    for (size_t k = 0; k < kLampsMost; ++k)
+    {
+        // Any after the first to either side of it
+        const float aside = k == 0 ? 0.0f : k == 1 ? -0.42f : 0.42f;
+        const glm::vec3 inside{radii.x * aside, -radii.y * 0.2f, -radii.z * (k == 0 ? 0.6f : 0.3f)};
+        m_lampRoot[k] = OnSkin(hullField, inside, glm::vec3(0.0f, -1.0f, 0.0f), radii.y * 3.0f) + glm::vec3(0.0f, h * 0.008f, 0.0f);
+    }
     if (m_searches)
     {
-        GrowLamp();
+        GrowLamps();
     }
     MakeVisual(meshes, m_rest, m_glowRest.indices.empty() ? nullptr : &m_glowRest, &m_eyeRest, true, true);
     MakeStrands(meshes);
@@ -1312,24 +1331,35 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     m_bodyY = m_position.y + h;
 }
 
-void Giant::GrowLamp()
+size_t Giant::LampsOf() const
 {
-    Strand strand;
-    strand.lamp = true;
-    strand.thick = m_bodyHeight * 0.0145f;
-    strand.root = m_lampRoot;
-    constexpr int kLinks = 17;
-    strand.length = m_bodyHeight * 0.44f / kLinks;
-    strand.phase = static_cast<float>(m_seed % 63u) * 0.1f;
-    const glm::vec3 start = m_position + glm::vec3(0.0f, m_bodyHeight, 0.0f) + Yawed(m_yaw) * strand.root;
-    const glm::vec3 hung = Yawed(m_yaw) * glm::normalize(glm::vec3(0.0f, -0.8f, -0.6f));
-    for (int i = 0; i <= kLinks; ++i)
+    const uint32_t roll = ((m_seed * 2654435761u) >> 20) % 100u;
+    return roll < 45u ? 1u : roll < 80u ? 2u : kLampsMost;
+}
+
+void Giant::GrowLamps()
+{
+    m_lamps.assign(LampsOf(), Lamp{});
+    for (size_t k = 0; k < m_lamps.size(); ++k)
     {
-        strand.points.push_back(start + hung * (strand.length * static_cast<float>(i)));
+        Strand strand;
+        strand.lamp = true;
+        strand.which = k;
+        strand.thick = m_bodyHeight * (k == 0 ? 0.0145f : 0.0125f);
+        strand.root = m_lampRoot[k];
+        constexpr int kLinks = 17;
+        strand.length = m_bodyHeight * (k == 0 ? 0.44f : k == 1 ? 0.52f : 0.36f) / kLinks;
+        strand.phase = static_cast<float>(m_seed % 63u) * 0.1f + 2.1f * static_cast<float>(k);
+        const glm::vec3 start = m_position + glm::vec3(0.0f, m_bodyHeight, 0.0f) + Yawed(m_yaw) * strand.root;
+        const glm::vec3 hung = Yawed(m_yaw) * glm::normalize(glm::vec3(0.0f, -0.8f, -0.6f));
+        for (int i = 0; i <= kLinks; ++i)
+        {
+            strand.points.push_back(start + hung * (strand.length * static_cast<float>(i)));
+        }
+        strand.speed.assign(strand.points.size(), glm::vec3(0.0f));
+        m_lamps[k].at = strand.points.back();
+        m_strands.push_back(std::move(strand));
     }
-    strand.speed.assign(strand.points.size(), glm::vec3(0.0f));
-    m_lampAt = strand.points.back();
-    m_strands.push_back(std::move(strand));
 }
 
 glm::vec3 Giant::ToeWay(int toe)
@@ -1338,17 +1368,18 @@ glm::vec3 Giant::ToeWay(int toe)
     return {std::cos(a), 0.0f, std::sin(a)};
 }
 
-glm::vec3 Giant::FootFor(const GiantWorld& world, size_t index, const glm::vec3& ahead) const
+glm::vec3 Giant::FootFor(const GiantWorld& world, size_t index, const glm::vec3& ahead, float round) const
 {
-    // Where it would put this foot
+    // Where it would put this foot, turned so much further round
     const Leg& leg = m_legs[index];
+    const glm::quat facing = Yawed(m_yaw + round);
     const glm::vec3 out = glm::normalize(glm::vec3(leg.hip.x, 0.0f, leg.hip.z) + glm::vec3(1e-4f));
     const float spread = m_bodyHeight * 0.62f;
     // The best of a few places about there
     if (world.ground)
     {
         const float reach = (leg.upper + leg.lower) * 0.94f;
-        const glm::vec3 hip = glm::vec3(m_position.x, m_bodyY, m_position.z) + Yawed(m_yaw) * leg.hip + ahead;
+        const glm::vec3 hip = glm::vec3(m_position.x, m_bodyY, m_position.z) + facing * leg.hip + ahead;
         float best = -1.0e9f;
         glm::vec3 found{0.0f};
         for (int roofs = 0; roofs < 2 && best < -1.0e8f; ++roofs)
@@ -1357,7 +1388,7 @@ glm::vec3 Giant::FootFor(const GiantWorld& world, size_t index, const glm::vec3&
             for (const float far : {1.0f, 0.86f, 1.14f})
             {
                 const glm::vec3 way = glm::angleAxis(turn, glm::vec3(0.0f, 1.0f, 0.0f)) * out;
-                glm::vec3 at = m_position + Yawed(m_yaw) * (way * (spread * far)) + ahead;
+                glm::vec3 at = m_position + facing * (way * (spread * far)) + ahead;
                 float footY = world.ground(at.x, at.z);
                 const float built = world.builtUp ? world.builtUp(at.x, at.z) : 0.0f;
                 if (built > 0.0f)
@@ -1429,7 +1460,7 @@ glm::vec3 Giant::FootFor(const GiantWorld& world, size_t index, const glm::vec3&
             return found;
         }
     }
-    glm::vec3 foot = m_position + Yawed(m_yaw) * (out * spread) + ahead;
+    glm::vec3 foot = m_position + facing * (out * spread) + ahead;
     for (int tries = 0; tries < 6; ++tries)
     {
         foot.y = world.ground ? world.ground(foot.x, foot.z) : m_position.y;
@@ -1437,7 +1468,7 @@ glm::vec3 Giant::FootFor(const GiantWorld& world, size_t index, const glm::vec3&
         {
             break;
         }
-        foot += Yawed(m_yaw) * (out * 4.0f);
+        foot += facing * (out * 4.0f);
     }
     return foot;
 }
@@ -1451,6 +1482,12 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
     // Quicker steps the faster it goes
     const float stepTime = std::clamp(stride / std::max(speed, 0.5f) * 0.55f, 0.55f, 1.3f) * std::sqrt(m_bodyHeight / 25.0f);
     const glm::vec3 pace{m_velocity.x, 0.0f, m_velocity.z};
+    // How fast it is turning, and its feet put down for where that will have it
+    m_turning += (std::clamp(m_yawSet ? Wrap(m_yaw - m_yawWas) / std::max(dt, 1e-3f) : 0.0f, -1.0f, 1.0f) - m_turning) * std::min(dt * 3.0f, 1.0f);
+    m_yawWas = m_yaw;
+    m_yawSet = true;
+    const auto round = [&](float seconds) { return std::clamp(m_turning * seconds, -0.6f, 0.6f); };
+    m_twistLeast = m_twistMost = 0.0f;
     // The leg it reaches down with, striking
     int reaching = -1;
     if (m_mode == Mode::Strike && !HasStrands())
@@ -1493,7 +1530,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
             // It comes down where it is wanted by then, not where that was as it was lifted
             if (s < 0.7f)
             {
-                const glm::vec3 now = FootFor(world, k, pace * ((1.0f - s) * leg.duration) + going * half);
+                const glm::vec3 now = FootFor(world, k, pace * ((1.0f - s) * leg.duration) + going * half, round((1.0f - s) * leg.duration + stands * 0.5f));
                 if (Flat(now, leg.to) < stride * 0.9f && std::abs(now.y - leg.to.y) < m_bodyHeight * 0.08f)
                 {
                     const float turnTo = std::min(dt * 4.0f, 1.0f);
@@ -1526,7 +1563,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
         leg.down += dt;
         // Its toes flat again as its weight comes on them, giving a little
         leg.curl += (0.16f * std::exp(-leg.down * 5.0f) * std::sin(std::min(leg.down * 9.0f, glm::pi<float>())) - leg.curl) * std::min(dt * 11.0f, 1.0f);
-        const glm::vec3 rests = FootFor(world, k, glm::vec3(0.0f));
+        const glm::vec3 rests = FootFor(world, k, glm::vec3(0.0f), 0.0f);
         const glm::vec3 off{rests.x - leg.foot.x, 0.0f, rests.z - leg.foot.z};
         const float behind = glm::length(off);
         const float fallen = glm::dot(off, going);
@@ -1546,7 +1583,10 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
             const glm::vec3 footWay{leg.foot.x - m_position.x, 0.0f, leg.foot.z - m_position.z};
             if (glm::length(hipWay) > 1e-3f && glm::length(footWay) > 1e-3f)
             {
-                twisted = glm::dot(glm::normalize(hipWay), glm::normalize(footWay)) < std::cos(glm::radians(40.0f));
+                const float twist = std::atan2(hipWay.z * footWay.x - hipWay.x * footWay.z, glm::dot(hipWay, footWay));
+                m_twistLeast = std::min(m_twistLeast, twist);
+                m_twistMost = std::max(m_twistMost, twist);
+                twisted = std::abs(twist) > glm::radians(26.0f);
             }
         }
         const bool overdue = behind > half + stride * 0.75f || (twisted && behind > stride * 0.3f);
@@ -1555,7 +1595,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
         if (((due && stepping < atOnce && !neighbourUp) || overdue) && canLift)
         {
             leg.from = leg.foot;
-            leg.to = FootFor(world, k, pace * stepTime + going * half);
+            leg.to = FootFor(world, k, pace * stepTime + going * half, round(stepTime + stands * 0.5f));
             leg.step = 0.0f;
             // Lifted clear over anything built that the foot swings across
             leg.arc = 0.0f;
@@ -3022,7 +3062,17 @@ void Giant::Steer(const GiantWorld& world, const glm::vec3& goal, float speed, f
     const float faceBearing = sidelong ? std::atan2(-(faceTo->x - m_position.x), -(faceTo->z - m_position.z)) : bearing;
     // Never tighter than a body as thick as a leviathan's bends
     const float tightest = m_kind == GiantKind::Swimmer && !m_radius.empty() ? std::min(turnRate, std::max(glm::length(m_velocity), speed * 0.4f) / (m_radius.front() * 4.0f)) : turnRate;
-    const float turn = std::clamp(Wrap(faceBearing - m_yaw), -tightest * dt, tightest * dt);
+    float turn = std::clamp(Wrap(faceBearing - m_yaw), -tightest * dt, tightest * dt);
+    if (m_kind == GiantKind::Walker)
+    {
+        // Into a turn and out of it slowly, and never round past its own feet
+        const float twist = turn > 0.0f ? -m_twistLeast : m_twistMost;
+        const float room = std::clamp((glm::radians(48.0f) - twist) / glm::radians(24.0f), 0.0f, 1.0f);
+        const float left = std::abs(Wrap(faceBearing - m_yaw));
+        const float wantedRate = std::copysign(std::min(turnRate, left * 0.9f) * room, turn);
+        m_turnRate += (wantedRate - m_turnRate) * std::min(dt * (room < 0.5f ? 6.0f : 1.8f), 1.0f);
+        turn = m_turnRate * dt;
+    }
     m_yaw = Wrap(m_yaw + turn);
     const float facing = std::cos(Wrap(bearing - m_yaw));
     float pace = sidelong ? speed * 0.75f : speed * glm::mix(m_kind == GiantKind::Swimmer ? 0.8f : 0.35f, 1.0f, std::max(facing, 0.0f));
@@ -3185,6 +3235,10 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
         {
             found->second = std::max(found->second - dt * 0.05f, 0.0f);
         }
+    }
+    if (Talk(world, people, time, dt))
+    {
+        return;
     }
     const GiantSensed* target = nullptr;
     const GiantSensed* held = nullptr;
@@ -4177,22 +4231,225 @@ bool Giant::Owns(BodyHandle body) const
     return std::any_of(m_boxes.begin(), m_boxes.end(), [&](const BoneBox& box) { return box.body == body || (box.solid.IsValid() && box.solid == body); });
 }
 
-Giant::Beam Giant::Searchlight() const
+Giant::Beam Giant::Searchlight(size_t lamp) const
 {
     Beam beam;
-    beam.from = m_lampAt;
-    beam.way = m_lampWay;
-    beam.colour = m_beamColour;
-    beam.strength = m_searches ? m_beamOn * m_beamFlicker : 0.0f;
+    if (lamp < m_lamps.size())
+    {
+        beam.from = m_lamps[lamp].at;
+        beam.way = m_lamps[lamp].way;
+        beam.colour = m_beamColour;
+        beam.strength = m_lamps[lamp].on * m_lamps[lamp].flicker;
+    }
     return beam;
 }
 
 bool Giant::InBeam(const glm::vec3& at) const
 {
-    const Beam beam = Searchlight();
-    const glm::vec3 to = at - beam.from;
-    const float away = glm::length(to);
-    return beam.strength > 0.5f && away > 1.0f && away < kBeamReach && glm::dot(to / away, beam.way) > std::cos(glm::radians(kBeamAngle));
+    for (size_t k = 0; k < m_lamps.size(); ++k)
+    {
+        const Beam beam = Searchlight(k);
+        const glm::vec3 to = at - beam.from;
+        const float away = glm::length(to);
+        if (beam.strength > 0.5f && away > 1.0f && away < kBeamReach && glm::dot(to / away, beam.way) > std::cos(glm::radians(kBeamAngle)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+namespace
+{
+// How lit its lights are, so long into saying something (1 to 5 flashes, or 6 its call). Below nought once it has been said
+float SignalLit(int signal, float t)
+{
+    constexpr float kDark = 0.9f; // out first
+    constexpr float kLit = 0.34f;
+    constexpr float kOut = 0.3f;
+    if (signal <= 0 || t < 0.0f)
+    {
+        return -1.0f;
+    }
+    t -= kDark;
+    if (t < 0.0f)
+    {
+        return 0.0f;
+    }
+    if (signal >= 6)
+    {
+        return t < 1.1f || (t > 1.5f && t < 1.85f) || (t > 2.25f && t < 3.35f) ? 1.0f : t < 4.2f ? 0.0f : -1.0f;
+    }
+    if (t > static_cast<float>(signal) * (kLit + kOut) + 0.7f)
+    {
+        return -1.0f;
+    }
+    return t < static_cast<float>(signal) * (kLit + kOut) && std::fmod(t, kLit + kOut) < kLit ? 1.0f : 0.0f;
+}
+} // namespace
+
+void Giant::MoveLamps(const GiantWorld& world, float time, float dt)
+{
+    const bool found = m_mode == Mode::Approach || m_mode == Mode::Hunt || m_mode == Mode::Strike;
+    const float clock = m_swayClock >= 0.0f ? m_swayClock : time;
+    const float said = SignalLit(m_signal, time - m_signalSince);
+    const bool saying = said >= 0.0f && m_mode != Mode::Dead;
+    // Cold going about, warming as it notices something, red on them, green when it is saying something
+    const glm::vec3 colour = saying ? glm::vec3(0.5f, 1.0f, 0.78f)
+                             : m_mode == Mode::Notice || m_mode == Mode::Approach || m_mode == Mode::Linger ? glm::vec3(1.0f, 0.74f, 0.36f)
+                             : m_mode == Mode::Hunt || m_mode == Mode::Strike || m_mode == Mode::Hold || m_mode == Mode::Feel ? glm::vec3(1.0f, 0.27f, 0.13f)
+                                                                                                                            : glm::vec3(0.86f, 0.94f, 1.0f);
+    m_beamColour += (colour - m_beamColour) * std::min(dt * (saying ? 9.0f : 1.6f), 1.0f);
+    for (size_t k = 0; k < m_lamps.size(); ++k)
+    {
+        Lamp& lamp = m_lamps[k];
+        const float n = static_cast<float>(k);
+        glm::vec3 at = m_lookAt;
+        if (k > 0 && !saying)
+        {
+            const float side = k == 1 ? 1.0f : -1.0f;
+            if (m_mode == Mode::Roam || m_mode == Mode::Notice)
+            {
+                // Its own ground to go over
+                const glm::vec3 off = Yawed(side * (0.95f + 0.55f * std::sin(clock * 0.23f + n * 2.0f))) * (m_lookAt - m_position);
+                at = m_position + off * (0.85f + 0.4f * std::sin(clock * (0.13f + 0.05f * n) + n));
+            }
+            else
+            {
+                // Round them, closing in as it does
+                const float wide = m_mode == Mode::Hunt || m_mode == Mode::Strike || m_mode == Mode::Hold ? 2.6f : 8.0f;
+                const float a = side * clock * 0.7f + n * 2.4f;
+                at += glm::vec3(std::cos(a), 0.0f, std::sin(a)) * wide;
+            }
+            at.y = world.ground ? std::max(world.ground(at.x, at.z), m_lookAt.y - 6.0f) : at.y;
+        }
+        lamp.aim = lamp.aimed ? lamp.aim + (at - lamp.aim) * std::min(dt * (found || saying ? 3.5f : 1.6f), 1.0f) : at;
+        lamp.aimed = true;
+        const float wanted = saying ? said : LampWanted(clock + n * 7.0f) ? 1.0f : 0.0f;
+        lamp.on += (wanted - lamp.on) * std::min(dt * (saying ? 26.0f : wanted > lamp.on ? 2.5f : 7.0f), 1.0f);
+        // Catching as it is lit
+        const bool catching = !saying && wanted > 0.5f && lamp.on < 0.9f;
+        lamp.flicker = catching && std::sin(clock * 47.0f + n) + std::sin(clock * 71.0f) < 0.4f ? 0.2f : 1.0f;
+    }
+}
+
+bool Giant::Talk(const GiantWorld& world, const std::vector<GiantSensed>& people, float time, float dt)
+{
+    const bool busy = m_mode == Mode::Hunt || m_mode == Mode::Strike || m_mode == Mode::Hold || m_mode == Mode::Feel || m_mode == Mode::Dead;
+    const bool hurt = m_lastHurt > 0.0f && time - m_lastHurt < 60.0f;
+    if (m_lamps.empty() || busy || hurt)
+    {
+        m_talkTo = -1;
+        m_calmUntil = -1.0f;
+        m_flashes.clear();
+        return false;
+    }
+    if (m_talkTo >= 0 && time > m_talkUntil)
+    {
+        m_talkTo = -1;
+        m_talked = 0;
+        m_askedFor = 0;
+    }
+    const GiantSensed* with = nullptr;
+    const GiantSensed* nearest = nullptr;
+    for (const GiantSensed& who : people)
+    {
+        auto seen = std::find_if(m_flashes.begin(), m_flashes.end(), [&](const Flashes& f) { return f.id == who.id; });
+        if (seen == m_flashes.end())
+        {
+            m_flashes.push_back({who.id, who.torch, 0, -100.0f});
+            seen = m_flashes.end() - 1;
+        }
+        if (who.torch && !seen->lit)
+        {
+            seen->count = time - seen->last > 2.5f ? 1 : seen->count + 1;
+            seen->last = time;
+        }
+        seen->lit = who.torch;
+        if (who.alive && !who.roofed && (nearest == nullptr || Flat(m_position, who.feet) < Flat(m_position, nearest->feet)))
+        {
+            nearest = &who;
+        }
+        // So many flashes, and then no more
+        if (seen->count >= 2 && time - seen->last > 1.4f)
+        {
+            const int count = std::exchange(seen->count, 0);
+            const bool ours = m_talkTo < 0 || m_talkTo == who.id;
+            if (ours && who.alive && !who.roofed && glm::distance(m_head, who.feet) < 180.0f && Sees(world, who))
+            {
+                m_talkTo = who.id;
+                m_talkUntil = time + 11.0f;
+                if (m_talked == 0)
+                {
+                    // The same back
+                    m_signal = std::min(count, 5);
+                }
+                else if (m_askedFor == 0)
+                {
+                    // One more than that, and it waits to have it back
+                    m_askedFor = count >= 5 ? 2 : count + 1;
+                    m_signal = m_askedFor;
+                }
+                else if (count == m_askedFor)
+                {
+                    // Satisfied: it calls, and goes on its way
+                    m_signal = kCall;
+                    m_calmUntil = time + 90.0f;
+                    m_talkUntil = time + 5.0f;
+                    m_askedFor = 0;
+                }
+                else
+                {
+                    // Not what it was after
+                    m_talkTo = -1;
+                    m_talked = 0;
+                    m_askedFor = 0;
+                    m_target = who.id;
+                    m_targetAt = who.feet;
+                    m_lastSeen = time;
+                    m_calmUntil = -1.0f;
+                    continue;
+                }
+                ++m_talked;
+                m_signalSince = time;
+            }
+        }
+        with = who.id == m_talkTo && who.alive && !who.roofed ? &who : with;
+    }
+    if (time < m_calmUntil)
+    {
+        for (auto& [id, aware] : m_aware)
+        {
+            aware = std::min(aware, 0.3f);
+        }
+        m_target = -1;
+        if (m_mode != Mode::Roam && with == nullptr)
+        {
+            Enter(Mode::Roam, time, "going on its way");
+        }
+    }
+    if (with != nullptr)
+    {
+        Enter(Mode::Notice, time, m_askedFor > 0 ? "waiting for its flashes to be given back" : "answering a torch with its lights");
+        m_modeSince = time;
+        m_velocity *= std::max(1.0f - dt * 3.0f, 0.0f);
+        m_lookAt = with->feet + glm::vec3(0.0f, with->height * 0.7f, 0.0f);
+        m_shownAt = m_position;
+        m_shownYaw = m_yaw;
+        return true;
+    }
+    // Now and then it calls, to whatever may be there
+    if (m_nextCall < 0.0f)
+    {
+        m_nextCall = time + 25.0f + static_cast<float>(m_seed % 40u);
+    }
+    if (m_mode == Mode::Roam && m_target < 0 && time > m_nextCall && nearest != nullptr && Flat(m_position, nearest->feet) < 260.0f)
+    {
+        m_nextCall = time + 80.0f + static_cast<float>(m_seed % 50u);
+        m_signal = kCall;
+        m_signalSince = time;
+    }
+    return false;
 }
 
 void Giant::SetSearches(bool searches)
@@ -4205,13 +4462,17 @@ void Giant::SetSearches(bool searches)
     m_searches = searches;
     if (searches)
     {
-        GrowLamp();
+        GrowLamps();
+        MakeStrands(m_meshes);
+        return;
     }
-    else
+    while (!m_strands.empty() && m_strands.back().lamp)
     {
         m_strands.pop_back();
     }
+    // Their entities go with them
     MakeStrands(m_meshes);
+    m_lamps.clear();
 }
 
 bool Giant::LampWanted(float clock) const
@@ -4278,12 +4539,21 @@ Giant::ShownExtras Giant::Extras(float time) const
     extras.reachInside = m_reachInside;
     extras.thrown = m_throwSince >= 0.0f ? time - m_throwSince : -1.0f;
     extras.pullOut = std::max(m_pullOutUntil - time, 0.0f);
+    const float said = time - m_signalSince;
+    extras.signal = said >= 0.0f && SignalLit(m_signal, said) >= 0.0f ? m_signal : 0;
+    extras.signalFor = extras.signal > 0 ? said : 0.0f;
     return extras;
 }
 
 void Giant::SetShownExtras(const ShownExtras& extras, float time)
 {
     m_peekWanted = extras.peek;
+    // Its own clock kept for it, unless that is well out
+    if (const float since = time - extras.signalFor; extras.signal != m_signal || std::abs(since - m_signalSince) > 0.45f)
+    {
+        m_signalSince = since;
+    }
+    m_signal = extras.signal;
     m_frozen = extras.frozen;
     m_reachingIn = extras.reachingIn;
     m_eats = extras.eats;
@@ -4362,21 +4632,7 @@ void Giant::Animate(const GiantWorld& world, float time, float dt)
     if (m_kind == GiantKind::Walker)
     {
         AnimateWalker(world, time, dt);
-        // Its light, swung after what it looks at
-        const bool found = m_mode == Mode::Approach || m_mode == Mode::Hunt || m_mode == Mode::Strike;
-        m_beamAt = m_beamSet ? m_beamAt + (m_lookAt - m_beamAt) * std::min(dt * (found ? 3.5f : 1.6f), 1.0f) : m_lookAt;
-        m_beamSet = true;
-        const float clock = m_swayClock >= 0.0f ? m_swayClock : time;
-        const float wanted = LampWanted(clock) ? 1.0f : 0.0f;
-        m_beamOn += (wanted - m_beamOn) * std::min(dt * (wanted > m_beamOn ? 2.5f : 7.0f), 1.0f);
-        // Cold going about, warming as it notices something, red on them
-        const glm::vec3 colour = m_mode == Mode::Notice || m_mode == Mode::Approach || m_mode == Mode::Linger ? glm::vec3(1.0f, 0.74f, 0.36f)
-                                 : m_mode == Mode::Hunt || m_mode == Mode::Strike || m_mode == Mode::Hold || m_mode == Mode::Feel ? glm::vec3(1.0f, 0.27f, 0.13f)
-                                                                                                                                : glm::vec3(0.86f, 0.94f, 1.0f);
-        m_beamColour += (colour - m_beamColour) * std::min(dt * 1.6f, 1.0f);
-        // Catching as it is lit
-        const bool catching = wanted > 0.5f && m_beamOn < 0.9f;
-        m_beamFlicker = catching && std::sin(clock * 47.0f) + std::sin(clock * 71.0f) < 0.4f ? 0.2f : 1.0f;
+        MoveLamps(world, time, dt);
     }
     else
     {

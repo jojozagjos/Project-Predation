@@ -514,11 +514,12 @@ struct Planner
         int side = 2;
         int width = 0;
         int depth = 0;
+        glm::ivec2 low{0};
         int Along() const { return side < 2 ? depth : width; }
         int Deep() const { return side < 2 ? width : depth; }
         glm::ivec2 At(int u, int v) const
         {
-            return side == 0 ? glm::ivec2(v, u) : side == 1 ? glm::ivec2(width - 1 - v, u) : side == 2 ? glm::ivec2(u, v) : glm::ivec2(u, depth - 1 - v);
+            return low + (side == 0 ? glm::ivec2(v, u) : side == 1 ? glm::ivec2(width - 1 - v, u) : side == 2 ? glm::ivec2(u, v) : glm::ivec2(u, depth - 1 - v));
         }
         glm::ivec2 In() const { return At(0, 1) - At(0, 0); }
         glm::ivec2 Right() const { return At(1, 0) - At(0, 0); }
@@ -729,12 +730,13 @@ struct Planner
     }
 
     // A hall's own things: what is sold in aisles, or what is worked on
-    void FitHall(const Front& front, FacilityLayout::House house, int door)
+    FacilityLayout::Service FitHall(const Front& front, FacilityLayout::House house, int door, int room)
     {
+        FacilityLayout::Service service;
         using F = FacilityLayout::Fitting;
         using H = FacilityLayout::House;
         const int along = front.Along();
-        const FacilityLayout::Room& hall = plan.rooms[static_cast<size_t>(plan.entranceRoom)];
+        const FacilityLayout::Room& hall = plan.rooms[static_cast<size_t>(room)];
         const glm::ivec2 size = hall.max - hall.min + glm::ivec2(1);
         const int deep = front.side < 2 ? size.x : size.y;
         const glm::ivec2 in = front.In();
@@ -753,7 +755,7 @@ struct Planner
         if (house != H::Works)
         {
             const glm::ivec2 c = front.At(door, counter);
-            plan.service = {true, glm::vec2(c) + glm::vec2(0.5f), -in};
+            service = {true, glm::vec2(c) + glm::vec2(0.5f), -in, room};
             furnished.insert({0, c.x, c.y});
             for (const int u : {door - 1, door + 1})
             {
@@ -810,7 +812,7 @@ struct Planner
                     }
                 }
             }
-            return;
+            return service;
         }
         // Racks of stock along one side, what is being worked on out in the middle
         for (const int way : {-1, 1})
@@ -830,6 +832,7 @@ struct Planner
                 }
             }
         }
+        return service;
     }
 
     // A roller door in a hall's front, clear of its door
@@ -861,11 +864,557 @@ struct Planner
         return house == H::Store || house == H::Yard || house == H::Workshop || house == H::Works;
     }
 
+    // One big building with everything an outpost has in it: a concourse of one shape or another, open up to its glazed roof, galleries round
+    // it on every floor over the first, and units along all its sides
+    struct Concourse
+    {
+        int along = 0;
+        int deep = 0;
+        std::vector<uint8_t> hall;
+        std::vector<uint8_t> used;
+        bool In(int u, int v) const { return u >= 0 && v >= 0 && u < along && v < deep; }
+        bool Hall(int u, int v) const { return In(u, v) && hall[static_cast<size_t>(v * along + u)] != 0; }
+        bool Free(int u, int v) const { return In(u, v) && used[static_cast<size_t>(v * along + u)] == 0; }
+        void Use(int u, int v) { used[static_cast<size_t>(v * along + u)] = 1; }
+        void Mark(int u0, int v0, int u1, int v1)
+        {
+            for (int v = std::max(v0, 0); v <= std::min(v1, deep - 1); ++v)
+            {
+                for (int u = std::max(u0, 0); u <= std::min(u1, along - 1); ++u)
+                {
+                    hall[static_cast<size_t>(v * along + u)] = 1;
+                    used[static_cast<size_t>(v * along + u)] = 1;
+                }
+            }
+        }
+        // Clear of the concourse's edges all round, its open ends no edge
+        bool Middle(int u, int v) const
+        {
+            for (int b = -1; b <= 1; ++b)
+            {
+                for (int a = -1; a <= 1; ++a)
+                {
+                    if (In(u + a, v + b) && !Hall(u + a, v + b))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return Hall(u, v);
+        }
+    };
+    // Cells along the concourse's edge with nothing on them yet
+    struct Edge
+    {
+        glm::ivec2 from{0};
+        glm::ivec2 step{1, 0};
+        glm::ivec2 out{0, 1};
+        int length = 0;
+        glm::ivec2 At(int a, int back) const { return from + step * a + out * back; }
+    };
+
+    std::vector<Edge> EdgesOf(const Concourse& c)
+    {
+        std::vector<Edge> edges;
+        for (const glm::ivec2 out : {glm::ivec2(1, 0), glm::ivec2(-1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1)})
+        {
+            const glm::ivec2 step = out.x != 0 ? glm::ivec2(0, 1) : glm::ivec2(1, 0);
+            const int lines = out.x != 0 ? c.along : c.deep;
+            const int reach = out.x != 0 ? c.deep : c.along;
+            for (int line = 0; line < lines; ++line)
+            {
+                Edge edge{{0, 0}, step, out, 0};
+                for (int k = 0; k <= reach; ++k)
+                {
+                    const glm::ivec2 at = out.x != 0 ? glm::ivec2(line, k) : glm::ivec2(k, line);
+                    if (k < reach && c.Free(at.x, at.y) && c.Hall(at.x - out.x, at.y - out.y))
+                    {
+                        edge.from = edge.length == 0 ? at : edge.from;
+                        ++edge.length;
+                        continue;
+                    }
+                    if (edge.length > 0)
+                    {
+                        edges.push_back(edge);
+                    }
+                    edge.length = 0;
+                }
+            }
+        }
+        // In no set order, the longest first
+        for (size_t i = edges.size(); i > 1; --i)
+        {
+            std::swap(edges[i - 1], edges[static_cast<size_t>(random.Int(0, static_cast<int>(i) - 1))]);
+        }
+        std::stable_sort(edges.begin(), edges.end(), [](const Edge& a, const Edge& b) { return a.length > b.length; });
+        return edges;
+    }
+
+    // How far back from the edge a unit may go
+    static int Room(const Concourse& c, const Edge& edge, int a0, int a1, int most)
+    {
+        for (int back = 0; back < most; ++back)
+        {
+            for (int a = a0; a <= a1; ++a)
+            {
+                const glm::ivec2 at = edge.At(a, back);
+                if (!c.Free(at.x, at.y))
+                {
+                    return back;
+                }
+            }
+        }
+        return most;
+    }
+
+    void DrawConcourse(Concourse& c, int door, int wide)
+    {
+        constexpr int kUnit = 6;
+        const int A = c.along;
+        const int D = c.deep;
+        const int m = std::clamp(door - wide / 2, kUnit, A - kUnit - wide);
+        const int end = D - 1 - kUnit;
+        const bool right = m + wide / 2 < A / 2 ? random.Chance(0.8f) : random.Chance(0.2f);
+        const int far = right ? A - 1 - kUnit : kUnit;
+        const auto across = [&](int v, int u0, int u1) { c.Mark(std::min(u0, u1), v, std::max(u0, u1), v + wide - 1); };
+        const auto back = [&](int u, int v0, int v1) { c.Mark(u, v0, u + wide - 1, v1); };
+        switch (random.Int(0, 8))
+        {
+        case 0: // straight through, out of the back too
+            back(m, 0, random.Chance(0.5f) ? D - 1 : end);
+            break;
+        case 1: // a T
+            back(m, 0, end);
+            across(end - wide + 1, random.Chance(0.35f) ? 0 : kUnit, random.Chance(0.35f) ? A - 1 : A - 1 - kUnit);
+            break;
+        case 2: // a cross
+            back(m, 0, random.Chance(0.4f) ? D - 1 : end);
+            across(std::clamp(D / 2 - wide / 2 + random.Int(-2, 2), kUnit, end - wide), random.Chance(0.35f) ? 0 : kUnit, random.Chance(0.35f) ? A - 1 : A - 1 - kUnit);
+            break;
+        case 3: // a corner turned
+            back(m, 0, end);
+            across(end - wide + 1, m, right ? (random.Chance(0.4f) ? A - 1 : far) : (random.Chance(0.4f) ? 0 : far));
+            break;
+        case 4: // turned twice
+        {
+            const int v = std::clamp(D * 2 / 5 - wide / 2, kUnit, std::max(kUnit, end - wide - 5));
+            const int u = right ? A - kUnit - wide : kUnit;
+            back(m, 0, v + wide - 1);
+            across(v, m, right ? u + wide - 1 : u);
+            back(u, v, random.Chance(0.5f) ? D - 1 : end);
+            break;
+        }
+        case 5: // round a block of units
+            back(m, 0, kUnit + wide - 1);
+            across(kUnit, kUnit, A - 1 - kUnit);
+            across(end - wide + 1, kUnit, A - 1 - kUnit);
+            back(kUnit, kUnit, end);
+            back(A - kUnit - wide, kUnit, end);
+            break;
+        case 6: // a square with ways out of it
+        {
+            const int side = random.Int(9, 11);
+            const int u = std::clamp(m + wide / 2 - side / 2, kUnit, A - kUnit - side);
+            back(m, 0, random.Chance(0.5f) ? D - 1 : end);
+            c.Mark(u, kUnit, u + side - 1, kUnit + side - 1);
+            across(kUnit + side / 2 - wide / 2, u, right ? A - 1 : 0);
+            break;
+        }
+        case 7: // along the front, an arm back from either end
+            back(m, 0, kUnit + wide - 1);
+            across(kUnit, kUnit, A - 1 - kUnit);
+            back(kUnit, kUnit, end);
+            back(A - kUnit - wide, kUnit, random.Chance(0.5f) ? D - 1 : end);
+            break;
+        default: // two halls side by side, a way between
+        {
+            const int u = right ? A - kUnit - wide : kUnit;
+            const int v = random.Int(kUnit, std::max(kUnit, end - wide - 3));
+            back(m, 0, end);
+            back(u, 0, end);
+            across(v, std::min(m, u), std::max(m, u) + wide - 1);
+            break;
+        }
+        }
+    }
+
+    // `kind` traded at in the unit `a0` to `a1` along an edge, `back` deep
+    void MallStall(const Front& front, Concourse& c, const Edge& edge, int a0, int a1, int back, FacilityLayout::House house)
+    {
+        using P = FacilityLayout::Purpose;
+        using H = FacilityLayout::House;
+        const glm::ivec2 p = edge.At(a0, 0);
+        const glm::ivec2 q = edge.At(a1, back - 1);
+        const int index = HouseRoom(front, 0, p.x, p.y, q.x, q.y, house == H::Store ? P::Shop : house == H::Yard ? P::Assembly : P::Workshop);
+        FacilityLayout::Room& room = plan.rooms[static_cast<size_t>(index)];
+        room.tall = true;
+        const glm::ivec2 low = room.min;
+        const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
+        for (int z = room.min.y; z <= room.max.y; ++z)
+        {
+            for (int x = room.min.x; x <= room.max.x; ++x)
+            {
+                CellAt(1, x, z) = FacilityLayout::Cell::Void;
+                OwnerAt(1, x, z) = index;
+                plan.heights[static_cast<size_t>(z * plan.width + x)] = 2;
+            }
+        }
+        for (int b = 0; b < back; ++b)
+        {
+            for (int a = a0; a <= a1; ++a)
+            {
+                c.Use(edge.At(a, b).x, edge.At(a, b).y);
+            }
+        }
+        // Its own front, the concourse's side of it
+        const glm::ivec2 out = front.At(edge.out.x, edge.out.y) - front.At(0, 0);
+        Front own{out.x > 0 ? 0 : out.x < 0 ? 1 : out.y > 0 ? 2 : 3, size.x, size.y, low};
+        const int door = own.Along() / 2;
+        const glm::ivec2 in = own.At(door, 0);
+        AddDoor(0, in, in - out, index, false);
+        m_stalls.push_back({index, own, door, house});
+        if (house == H::Store)
+        {
+            return;
+        }
+        // A roller door, in whichever of its other walls has nothing at all past it
+        for (const int side : {own.side ^ 1, own.side < 2 ? 2 : 0, own.side < 2 ? 3 : 1})
+        {
+            const Front wall{side, size.x, size.y, low};
+            const glm::ivec2 inward = wall.In();
+            const int middle = side == (own.side ^ 1) ? wall.Along() / 2 : wall.Along() - 1 - wall.Along() / 3;
+            bool clear = true;
+            std::vector<glm::ivec2> way;
+            for (int u = middle - 1; clear && u <= middle + 1; ++u)
+            {
+                for (glm::ivec2 at = wall.At(u, 0) - inward; clear && InBounds(at.x, at.y); at -= inward)
+                {
+                    const glm::ivec2 mine = front.side < 2 ? glm::ivec2(at.y, front.side == 0 ? at.x : plan.width - 1 - at.x)
+                                                           : glm::ivec2(at.x, front.side == 2 ? at.y : plan.depth - 1 - at.y);
+                    clear = c.Free(mine.x, mine.y);
+                    way.push_back(mine);
+                }
+            }
+            if (!clear)
+            {
+                continue;
+            }
+            for (const glm::ivec2 at : way)
+            {
+                c.Use(at.x, at.y);
+            }
+            FacilityLayout::Exit exit;
+            exit.cell = wall.At(middle, 0);
+            exit.side = side;
+            exit.room = index;
+            exit.bay = true;
+            m_bays.push_back(exit);
+            for (int v = 0; v < 2; ++v)
+            {
+                const glm::ivec2 at = wall.At(middle, v);
+                furnished.insert({0, at.x, at.y});
+            }
+            break;
+        }
+    }
+
+    // A flight from floor `f` up along an edge of the concourse at `a`, a room behind it
+    bool MallStair(const Front& front, Concourse& c, const Edge& edge, int a, int f)
+    {
+        using P = FacilityLayout::Purpose;
+        const int back = Room(c, edge, a, a + 4, 4);
+        if (back < 3)
+        {
+            return false;
+        }
+        const glm::ivec2 foot = front.At(edge.At(a + 1, 0).x, edge.At(a + 1, 0).y);
+        const glm::ivec2 head = front.At(edge.At(a + 3, 0).x, edge.At(a + 3, 0).y);
+        FacilityLayout::Stairwell well;
+        well.floor = f;
+        well.alongX = foot.y == head.y;
+        well.rising = well.alongX ? head.x > foot.x : head.y > foot.y;
+        well.min = glm::min(foot, head);
+        well.max = glm::max(foot, head);
+        const int index = static_cast<int>(plan.stairwells.size());
+        for (int g = 0; g < plan.floors; ++g)
+        {
+            const bool here = g == f || g == f + 1;
+            for (int k = 0; here && k < 5; ++k)
+            {
+                const glm::ivec2 at = front.At(edge.At(a + k, 0).x, edge.At(a + k, 0).y);
+                const bool end = k == 0 || k == 4;
+                CellAt(g, at.x, at.y) = end ? FacilityLayout::Cell::Corridor : FacilityLayout::Cell::Stair;
+                OwnerAt(g, at.x, at.y) = end ? -1 : kWellBase + index;
+            }
+            const glm::ivec2 p = edge.At(a, here ? 1 : 0);
+            const glm::ivec2 q = edge.At(a + 4, back - 1);
+            HouseRoom(front, g, p.x, p.y, q.x, q.y, g == f ? P::Washroom : P::Store);
+        }
+        for (int b = 0; b < back; ++b)
+        {
+            for (int k = 0; k < 5; ++k)
+            {
+                const glm::ivec2 at = edge.At(a + k, b);
+                c.Use(at.x, at.y);
+                const glm::ivec2 cell = front.At(at.x, at.y);
+                plan.heights[static_cast<size_t>(cell.y * plan.width + cell.x)] = plan.floors;
+            }
+        }
+        plan.stairwells.push_back(well);
+        return true;
+    }
+
+    void LayMall(const FacilityLayout::Options& options)
+    {
+        using P = FacilityLayout::Purpose;
+        using H = FacilityLayout::House;
+        const Front front{options.exitSide, plan.width, plan.depth};
+        Concourse c;
+        c.along = front.Along();
+        c.deep = front.Deep();
+        c.hall.assign(static_cast<size_t>(c.along * c.deep), 0);
+        c.used = c.hall;
+        plan.heights.assign(static_cast<size_t>(plan.width * plan.depth), 0);
+        plan.concourse.assign(plan.heights.size(), 0);
+        const int wide = c.along >= 34 ? random.Int(5, 6) : 5;
+        const int door = options.exitAlong >= 0 ? options.exitAlong : c.along / 2;
+        DrawConcourse(c, door, wide);
+        const int phase = random.Int(0, 7);
+        for (int v = 0; v < c.deep; ++v)
+        {
+            for (int u = 0; u < c.along; ++u)
+            {
+                if (!c.Hall(u, v))
+                {
+                    continue;
+                }
+                const glm::ivec2 at = front.At(u, v);
+                plan.heights[static_cast<size_t>(at.y * plan.width + at.x)] = plan.floors;
+                plan.concourse[static_cast<size_t>(at.y * plan.width + at.x)] = 1;
+                CellAt(0, at.x, at.y) = FacilityLayout::Cell::Corridor;
+                // Bridges across, now and then, where it is only a hall
+                const auto run = [&](int du, int dv)
+                {
+                    int n = 1;
+                    for (const int way : {-1, 1})
+                    {
+                        for (int k = 1; k < 12 && c.Middle(u + du * k * way, v + dv * k * way); ++k)
+                        {
+                            ++n;
+                        }
+                    }
+                    return n;
+                };
+                const bool middle = c.Middle(u, v);
+                const bool back = middle && run(1, 0) <= wide - 2 && run(0, 1) > wide;
+                const bool across = middle && run(0, 1) <= wide - 2 && run(1, 0) > wide;
+                for (int f = 1; f < plan.floors; ++f)
+                {
+                    const int key = (back ? v : u) + phase + (f - 1) * 4;
+                    const int from = back ? v : u;
+                    const bool bridge = (back || across) && key % 8 == 0 && from > 2 && from < (back ? c.deep : c.along) - 3;
+                    CellAt(f, at.x, at.y) = middle && !bridge ? FacilityLayout::Cell::Void : FacilityLayout::Cell::Corridor;
+                }
+            }
+        }
+        // Where things are bought first: they need the most room
+        std::vector<H> stalls{H::Yard, H::Store, H::Workshop};
+        for (const H house : stalls)
+        {
+            bool placed = false;
+            const std::vector<Edge> edges = EdgesOf(c);
+            for (int least = 7; !placed && least >= 5; --least)
+            {
+                for (const Edge& edge : edges)
+                {
+                    const int across = std::min(edge.length, random.Int(8, house == H::Yard ? 10 : 9));
+                    if (across < 7)
+                    {
+                        continue;
+                    }
+                    const int a0 = random.Chance(0.5f) ? 0 : edge.length - across;
+                    const int back = Room(c, edge, a0, a0 + across - 1, house == H::Yard ? 8 : 7);
+                    if (back < least)
+                    {
+                        continue;
+                    }
+                    MallStall(front, c, edge, a0, a0 + across - 1, back, house);
+                    placed = true;
+                    break;
+                }
+            }
+            if (!placed)
+            {
+                return;
+            }
+        }
+        // Stairs, two ways up to every floor where there is room for them
+        for (int f = 0; f + 1 < plan.floors; ++f)
+        {
+            int made = 0;
+            for (const Edge& edge : EdgesOf(c))
+            {
+                if (edge.length >= 5 && made < 2)
+                {
+                    made += MallStair(front, c, edge, random.Chance(0.5f) ? 0 : edge.length - 5, f) ? 1 : 0;
+                }
+            }
+        }
+        // Everything else, side by side along what is left
+        std::vector<P> ground{P::Lobby, P::Mess, P::Kitchen, P::Medbay, P::Store, P::Office, P::Plant, P::Washroom, P::Workshop};
+        std::vector<P> upper{P::Control, P::Office, P::Quarters, P::Servers, P::Washroom, P::Quarters, P::Mess, P::Office, P::Lab};
+        size_t nextGround = 0;
+        size_t nextUpper = 0;
+        std::vector<Edge> edges = EdgesOf(c);
+        // The reception by the way in
+        std::stable_sort(edges.begin(), edges.end(), [&](const Edge& a, const Edge& b)
+                         {
+                             const auto near = [&](const Edge& e) { return std::min(std::abs(e.At(0, 0).x - door) + e.At(0, 0).y, std::abs(e.At(e.length - 1, 0).x - door) + e.At(e.length - 1, 0).y); };
+                             return near(a) < near(b);
+                         });
+        for (const Edge& edge : edges)
+        {
+            const int most = random.Int(4, 6);
+            int a = 0;
+            while (a < edge.length)
+            {
+                int across = std::min(random.Int(4, 6), edge.length - a);
+                across = edge.length - a - across < 3 ? edge.length - a : across;
+                if (across > 7)
+                {
+                    across = (edge.length - a) / 2;
+                }
+                const int back = Room(c, edge, a, a + across - 1, std::max(2, most + random.Int(-1, 0)));
+                if (across < 2 || back < 2)
+                {
+                    a += std::max(across, 1);
+                    continue;
+                }
+                const glm::ivec2 p = edge.At(a, 0);
+                const glm::ivec2 q = edge.At(a + across - 1, back - 1);
+                const int high = random.Chance(0.7f) ? plan.floors : random.Int(1, plan.floors);
+                for (int f = 0; f < high; ++f)
+                {
+                    const P purpose = f == 0 ? (nextGround < ground.size() ? ground[nextGround] : random.Chance(0.5f) ? P::Store : P::Office)
+                                             : (nextUpper < upper.size() ? upper[nextUpper] : random.Chance(0.5f) ? P::Quarters : P::Office);
+                    ++(f == 0 ? nextGround : nextUpper);
+                    const int index = HouseRoom(front, f, p.x, p.y, q.x, q.y, purpose);
+                    if (purpose == P::Lobby && plan.entranceRoom < 0)
+                    {
+                        plan.entranceRoom = index;
+                    }
+                }
+                for (int b = 0; b < back; ++b)
+                {
+                    for (int k = 0; k < across; ++k)
+                    {
+                        const glm::ivec2 at = edge.At(a + k, b);
+                        c.Use(at.x, at.y);
+                        const glm::ivec2 cell = front.At(at.x, at.y);
+                        plan.heights[static_cast<size_t>(cell.y * plan.width + cell.x)] = high;
+                    }
+                }
+                a += across;
+            }
+        }
+        for (int f = 0; f < plan.floors; ++f)
+        {
+            for (int z = 0; z < plan.depth; ++z)
+            {
+                for (int x = 0; x < plan.width; ++x)
+                {
+                    if (f >= plan.heights[static_cast<size_t>(z * plan.width + x)])
+                    {
+                        CellAt(f, x, z) = FacilityLayout::Cell::Outside;
+                    }
+                }
+            }
+        }
+        // The ways out: a pair of doors at the front, and one at every other end left open
+        for (int side = 0; side < 4; ++side)
+        {
+            const Front wall{side, plan.width, plan.depth};
+            std::vector<int> open;
+            for (int u = 0; u < wall.Along(); ++u)
+            {
+                const glm::ivec2 at = wall.At(u, 0);
+                const bool here = plan.concourse[static_cast<size_t>(at.y * plan.width + at.x)] != 0;
+                if (here)
+                {
+                    open.push_back(u);
+                }
+                if (open.empty() || (here && u + 1 < wall.Along()))
+                {
+                    continue;
+                }
+                const int middle = open[open.size() / 2];
+                const bool main = side == front.side && std::find(open.begin(), open.end(), door) != open.end();
+                const std::vector<int> places = main ? std::vector<int>{middle - 1, middle + 1} : std::vector<int>{middle};
+                for (const int place : places)
+                {
+                    const FacilityLayout::Exit exit{wall.At(place, 0), side, -1};
+                    main ? static_cast<void>(plan.exits.insert(plan.exits.begin(), exit)) : plan.exits.push_back(exit);
+                }
+                open.clear();
+            }
+        }
+        plan.exits.insert(plan.exits.end(), m_bays.begin(), m_bays.end());
+    }
+
+    void FitMall()
+    {
+        using H = FacilityLayout::House;
+        for (const Stalled& stall : m_stalls)
+        {
+            FacilityLayout::Service service = FitHall(stall.front, stall.house, stall.door, stall.room);
+            service.room = stall.room;
+            plan.stalls[stall.house == H::Workshop ? 0u : stall.house == H::Store ? 1u : 2u] = service;
+        }
+        // Somewhere to sit down the middle of it, and things growing
+        for (int z = 0; z < plan.depth; ++z)
+        {
+            for (int x = 0; x < plan.width; ++x)
+            {
+                if (!plan.OpenAbove(0, x, z) || ByADoor(0, {x, z}, 1) || furnished.count({0, x, z}) != 0 || (x * 5 + z * 3) % 7 != 0)
+                {
+                    continue;
+                }
+                const bool alongX = plan.OpenAbove(0, x + 1, z) && plan.OpenAbove(0, x - 1, z);
+                const float roll = random.Unit();
+                furnished.insert({0, x, z});
+                const FacilityLayout::Fitting kind = roll < 0.6f ? FacilityLayout::Fitting::Seat : roll < 0.85f ? FacilityLayout::Fitting::PlantPot : FacilityLayout::Fitting::Table;
+                const float yaw = alongX ? 0.0f : glm::half_pi<float>();
+                const float off = kind == FacilityLayout::Fitting::Seat ? (FacilityLayout::FittingSize(kind).y * 0.5f + 0.02f) / FacilityLayout::kCell : 0.0f;
+                for (int k = 0; k < (kind == FacilityLayout::Fitting::Seat ? 2 : 1); ++k)
+                {
+                    FacilityLayout::Fitted fitted;
+                    fitted.kind = kind;
+                    fitted.floor = 0;
+                    fitted.yaw = yaw + static_cast<float>(k) * glm::pi<float>();
+                    fitted.at = glm::vec2(x, z) + glm::vec2(0.5f) - glm::vec2(std::sin(fitted.yaw), std::cos(fitted.yaw)) * off;
+                    fitted.wall = false;
+                    plan.fittings.push_back(fitted);
+                }
+            }
+        }
+    }
+
+    struct Stalled
+    {
+        int room = -1;
+        Front front;
+        int door = 0;
+        FacilityLayout::House house = FacilityLayout::House::Store;
+    };
+    std::vector<Stalled> m_stalls;
+    std::vector<FacilityLayout::Exit> m_bays;
+
     void LayHouse(const FacilityLayout::Options& options)
     {
         const Front front{options.exitSide, plan.width, plan.depth};
         const int door = options.exitAlong;
-        Halled(options.house) ? LayHall(front, options.house, door) : LaySpine(front, options.house, door);
+        const bool mall = options.house == FacilityLayout::House::Mall;
+        mall ? LayMall(options) : Halled(options.house) ? LayHall(front, options.house, door) : LaySpine(front, options.house, door);
         for (int f = 0; f < plan.floors; ++f)
         {
             for (const Node& node : Nodes(f))
@@ -877,7 +1426,10 @@ struct Planner
             }
         }
         DoorRooms();
-        AddExits(1, options.exitSide, door);
+        if (!mall)
+        {
+            AddExits(1, options.exitSide, door);
+        }
     }
 
     void FinishHouse(const FacilityLayout::Options& options)
@@ -885,13 +1437,17 @@ struct Planner
         const Front front{options.exitSide, plan.width, plan.depth};
         Light(true);
         HangDoors();
+        if (options.house == FacilityLayout::House::Mall)
+        {
+            FitMall();
+        }
         if (Halled(options.house))
         {
             if (options.house != FacilityLayout::House::Store)
             {
                 HallBay(front, options.exitAlong);
             }
-            FitHall(front, options.house, options.exitAlong);
+            plan.service = FitHall(front, options.house, options.exitAlong, plan.entranceRoom);
         }
         GlazeRooms();
         FitOut();
@@ -1381,7 +1937,7 @@ struct Planner
                     first = s;
                 }
             }
-            if (first < 0)
+            if (first < 0 || std::any_of(m_stalls.begin(), m_stalls.end(), [&](const Stalled& stall) { return stall.room == static_cast<int>(r); }))
             {
                 continue;
             }
@@ -2524,6 +3080,12 @@ struct Planner
             case P::Workshop: chance = 0.35f; break;
             default: break;
             }
+            // Glass along everything on a concourse there is something to look at in
+            if (!plan.concourse.empty() && (room.purpose == P::Shop || room.purpose == P::Workshop || room.purpose == P::Assembly || room.purpose == P::Mess ||
+                                            room.purpose == P::Lobby || room.purpose == P::Medbay || room.purpose == P::Office))
+            {
+                chance = 1.0f;
+            }
             if (!draw.Chance(chance) || static_cast<int>(r) == plan.lairRoom)
             {
                 continue;
@@ -2775,7 +3337,9 @@ struct Planner
             {
                 for (int x = 0; x < plan.width; ++x)
                 {
-                    if (plan.At(f, x, z) == FacilityLayout::Cell::Corridor && (x * 7 + z * 3) % 5 == 0)
+                    const bool open = plan.OpenAbove(f, x, z);
+                    const bool high = f + 1 == plan.floors && plan.Concourse(x, z) && plan.At(f, x, z) == FacilityLayout::Cell::Void && x % 3 == 0 && z % 3 == 0;
+                    if (high || (!open && plan.At(f, x, z) == FacilityLayout::Cell::Corridor && (x * 7 + z * 3) % 5 == 0))
                     {
                         FacilityLayout::Lamp lamp;
                         lamp.floor = f;
@@ -3831,6 +4395,21 @@ bool FacilityLayout::Open(int floor, int x, int z) const
 {
     const Cell cell = At(floor, x, z);
     return cell == Cell::Room || cell == Cell::Corridor || cell == Cell::Stair;
+}
+
+bool FacilityLayout::Concourse(int x, int z) const
+{
+    return !concourse.empty() && x >= 0 && z >= 0 && x < width && z < depth && concourse[static_cast<size_t>(z * width + x)] != 0;
+}
+
+bool FacilityLayout::OpenAbove(int floor, int x, int z) const
+{
+    return Concourse(x, z) && floor + 1 < floors && At(floor + 1, x, z) == Cell::Void;
+}
+
+bool FacilityLayout::Skylit(int x, int z) const
+{
+    return Concourse(x, z) && At(floors - 1, x, z) == Cell::Void;
 }
 
 std::vector<bool> FacilityLayout::Reachable(bool throughLocked) const

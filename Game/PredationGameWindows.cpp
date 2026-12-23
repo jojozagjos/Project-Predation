@@ -203,6 +203,17 @@ bool PredationGame::ShowWindowBroken(int window, const glm::vec3& at, const glm:
     return true;
 }
 
+void PredationGame::ShootStandingGlass(const glm::vec3& from, const glm::vec3& to)
+{
+    for (BreakingPane& breaking : m_breakingPanes)
+    {
+        if (breaking.pane != nullptr && breaking.pane->Shot(from, to))
+        {
+            breaking.still = false;
+        }
+    }
+}
+
 void PredationGame::UpdateBreakingPanes(float dt)
 {
     std::vector<PaneBreak::Landing> landed;

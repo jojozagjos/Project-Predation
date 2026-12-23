@@ -89,7 +89,7 @@ void PredationGame::DrawLoadoutFront()
     canvas.Clear({8, 10, 12});
     canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 52.0f, {44, 26, 8});
     canvas.Text(18, 12, "LOADOUT", kAmber, 4);
-    const char* heading = m_campaignOpen ? "ARMOURY STOCK" : "KIT ISSUE";
+    const char* heading = m_campaignOpen ? "ARMORY STOCK" : "KIT ISSUE";
     canvas.Text(kWide - canvas.TextWidth(heading, 2) - 18, 20, heading, kSoft, 2);
     canvas.Line(0.0f, 52.0f, static_cast<float>(kWide), 52.0f, kAmberDim, 2);
     const std::map<std::string, int> starting = m_armouryRules.Starting();

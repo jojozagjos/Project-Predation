@@ -123,7 +123,7 @@ void DebugDraw::Sphere(const glm::vec3& center, float radius, uint32_t color, in
     }
 }
 
-void DebugDraw::Flush(bgfx::ViewId view)
+void DebugDraw::Flush(bgfx::ViewId view, const glm::vec3& eye)
 {
     if (m_vertices.empty() || !bgfx::isValid(m_program))
     {
@@ -150,6 +150,12 @@ void DebugDraw::Flush(bgfx::ViewId view)
 
     bgfx::TransientVertexBuffer tvb;
     bgfx::allocTransientVertexBuffer(&tvb, count, m_layout);
+    for (Vertex& vertex : m_vertices)
+    {
+        vertex.x -= eye.x;
+        vertex.y -= eye.y;
+        vertex.z -= eye.z;
+    }
     std::memcpy(tvb.data, m_vertices.data(), static_cast<size_t>(count) * sizeof(Vertex));
 
     bgfx::setVertexBuffer(0, &tvb, 0, count);

@@ -18,6 +18,7 @@ namespace
 {
 // How fast a voice's channel gains are allowed to change, per frame of output
 constexpr float kGainStep = 1.0f / 384.0f;
+constexpr float kStreamLeadMost = 0.22f;
 
 void SDLCALL FeedStream(void* userdata, SDL_AudioStream* stream, int additional, int /*total*/)
 {
@@ -639,6 +640,13 @@ void AudioEngine::MixLocked(float* out, int frames)
         bool finished = false;
         const double length =
             stream != nullptr ? 0.0 : static_cast<double>(sound->samples.size());
+        // What waits eased to its lead: the far microphone's clock is not this one's
+        double streamRate = rate;
+        if (stream != nullptr && !voice.buffering && stream->open)
+        {
+            const double waiting = (static_cast<double>(stream->consumed + stream->pending.size()) - voice.cursor) / static_cast<double>(stream->sampleRate);
+            streamRate *= waiting > stream->lead * 2.0 ? 1.01 : waiting < stream->lead * 0.3 ? 0.99 : 1.0;
+        }
         for (int frame = 0; frame < frames; ++frame)
         {
             float value = 0.0f;
@@ -657,10 +665,12 @@ void AudioEngine::MixLocked(float* out, int frames)
                         finished = true;
                         break;
                     }
+                    stream->lead = voice.buffering ? stream->lead : std::min(stream->lead * 1.4f, kStreamLeadMost);
                     voice.buffering = true;
+                    voice.resumed = 0.0f;
                 }
                 else if (voice.buffering &&
-                         (ahead >= kStreamLeadSeconds * static_cast<double>(stream->sampleRate) || !stream->open))
+                         (ahead >= stream->lead * static_cast<double>(stream->sampleRate) || !stream->open))
                 {
                     voice.buffering = false;
                 }
@@ -675,7 +685,8 @@ void AudioEngine::MixLocked(float* out, int frames)
                     const float fraction = static_cast<float>(position - static_cast<double>(whole));
                     const float a = stream->pending[whole];
                     const float b = whole + 1 < stream->pending.size() ? stream->pending[whole + 1] : a;
-                    value = a + (b - a) * fraction;
+                    voice.resumed = std::min(voice.resumed + 1.0f / 240.0f, 1.0f);
+                    value = (a + (b - a) * fraction) * voice.resumed;
                     voice.held = value;
                 }
             }
@@ -730,7 +741,7 @@ void AudioEngine::MixLocked(float* out, int frames)
             out[static_cast<size_t>(frame) * 2 + 1] += value * voice.mixedRight * direct + radioValue;
             if (stream == nullptr || !voice.buffering)
             {
-                voice.cursor += rate;
+                voice.cursor += streamRate;
             }
         }
 

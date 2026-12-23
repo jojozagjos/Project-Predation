@@ -143,6 +143,8 @@ private:
         std::vector<float> pending;
         uint64_t consumed = 0;
         bool open = true;
+        // How much is kept waiting before it plays, more each time it has run dry
+        float lead = kStreamLeadSeconds;
     };
 
     struct Voice
@@ -169,6 +171,7 @@ private:
         // A stream's
         bool buffering = true;
         float held = 0.0f;
+        float resumed = 0.0f; // faded in again after running dry, 0 to 1
         float reverbSend = 1.0f;
         bool helmet = false;
         bool frozen = false;

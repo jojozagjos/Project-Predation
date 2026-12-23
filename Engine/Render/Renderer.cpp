@@ -170,6 +170,8 @@ struct Renderer::Impl
     uint32_t clearColor = 0x1a1a20ff;
     uint32_t debugFlags = BGFX_DEBUG_NONE;
     glm::mat4 view{1.0f};
+    glm::mat4 turned{1.0f}; // the same, from the eye
+    glm::vec3 eye{0.0f};
     glm::mat4 projection{1.0f};
     std::string pendingScreenshot;
     uint32_t frameNumber = 0;
@@ -356,10 +358,25 @@ void Renderer::SetClearColor(uint32_t rgba)
     m_impl->clearColor = rgba;
 }
 
-void Renderer::SetCamera(const glm::mat4& view, const glm::mat4& projection)
+void Renderer::SetCamera(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye)
 {
     m_impl->view = view;
     m_impl->projection = projection;
+    m_impl->eye = eye;
+    m_impl->turned = view;
+    const glm::vec3 off = glm::vec3(view * glm::vec4(eye, 1.0f));
+    // Only rounding, this small
+    m_impl->turned[3] = glm::vec4(glm::length(off) < 0.01f ? glm::vec3(0.0f) : off, 1.0f);
+}
+
+const glm::vec3& Renderer::Eye() const
+{
+    return m_impl->eye;
+}
+
+glm::vec3 Renderer::DrawnFrom(bgfx::ViewId view) const
+{
+    return view == kViewDepth || view == kViewMain || view == kViewTranslucent ? m_impl->eye : glm::vec3(0.0f);
 }
 
 const glm::mat4& Renderer::ViewMatrix() const
@@ -421,11 +438,11 @@ void Renderer::BeginFrame()
     // The world's depth clears the colour and the depth and is drawn first
     bgfx::setViewRect(kViewDepth, 0, 0, w, h);
     bgfx::setViewClear(kViewDepth, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, impl.clearColor, Depth::Clear(), 0);
-    bgfx::setViewTransform(kViewDepth, glm::value_ptr(impl.view), glm::value_ptr(impl.projection));
+    bgfx::setViewTransform(kViewDepth, glm::value_ptr(impl.turned), glm::value_ptr(impl.projection));
     bgfx::touch(kViewDepth);
     bgfx::setViewRect(kViewMain, 0, 0, w, h);
     bgfx::setViewClear(kViewMain, BGFX_CLEAR_NONE, impl.clearColor, Depth::Clear(), 0);
-    bgfx::setViewTransform(kViewMain, glm::value_ptr(impl.view), glm::value_ptr(impl.projection));
+    bgfx::setViewTransform(kViewMain, glm::value_ptr(impl.turned), glm::value_ptr(impl.projection));
     bgfx::touch(kViewMain);
     bgfx::setViewRect(kViewSky, 0, 0, w, h);
     bgfx::setViewClear(kViewSky, BGFX_CLEAR_NONE, impl.clearColor, Depth::Clear(), 0);
@@ -433,7 +450,7 @@ void Renderer::BeginFrame()
     bgfx::setViewClear(kViewSkyBodies, BGFX_CLEAR_NONE, impl.clearColor, Depth::Clear(), 0);
 
     bgfx::setViewRect(kViewDebug, 0, 0, w, h);
-    bgfx::setViewTransform(kViewDebug, glm::value_ptr(impl.view), glm::value_ptr(impl.projection));
+    bgfx::setViewTransform(kViewDebug, glm::value_ptr(impl.turned), glm::value_ptr(impl.projection));
 }
 
 void Renderer::EndFrame()

@@ -233,7 +233,12 @@ glm::vec3 Creature::Forward() const
 
 glm::vec3 Creature::Eye() const
 {
-    return m_position + Orientation() * m_caps.eye;
+    glm::vec3 eye = m_caps.eye;
+    if (m_cling == Cling::Floor)
+    {
+        eye.y = std::min(eye.y, m_eyeRoof);
+    }
+    return m_position + Orientation() * eye;
 }
 
 RayHit Creature::SolidRay(const glm::vec3& from, const glm::vec3& direction, float reach) const
@@ -897,9 +902,10 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
         if (m_shownTime >= m_glanceAt)
         {
             // A flick of the eyes: small ones on what it watches, wide ones about it when it watches nothing
-            const float wide = fixed ? 0.05f : m_look ? 0.14f : 0.75f;
+            const float wide = fixed ? 0.06f : m_look ? 0.2f : 0.8f;
             m_glance = glm::normalize(glm::vec3((random() - 0.5f) * 2.0f * wide, (random() - 0.5f) * wide, -1.0f));
-            m_glanceAt = m_shownTime + (m_look ? 0.25f + 1.1f * random() : 0.4f + 2.4f * random());
+            // Sometimes several quick ones together
+            m_glanceAt = m_shownTime + (random() < 0.35f ? 0.09f + 0.12f * random() : m_look ? 0.25f + 1.1f * random() : 0.4f + 1.9f * random());
         }
         if (m_shownTime >= m_blinkAt)
         {
@@ -907,27 +913,53 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
             // Hardly ever, with somebody in front of it; now and then twice
             m_blinkAt = m_shownTime + (random() < 0.15f ? 0.35f : (fixed ? 6.0f : 2.5f) + 5.0f * random());
         }
+        if (m_shownTime >= m_filmAt && !asleep)
+        {
+            m_film = 1.0f;
+            m_filmAt = m_shownTime + 2.0f + 6.0f * random();
+        }
+        if (m_look && !m_lookedLast)
+        {
+            m_startle = 1.0f;
+        }
+        m_lookedLast = m_look;
     }
+    m_startle = std::max(m_startle - dt / 0.9f, 0.0f);
+    m_film = dead ? 0.0f : std::max(m_film - dt / 0.42f, 0.0f);
+    const float film = std::sin(m_film * glm::pi<float>());
     m_blink = std::max(m_blink - dt / 0.26f, 0.0f);
     // Shut quickly and opened slower
-    const float shut = dead ? 0.35f : asleep ? 1.0f : m_blink > 0.65f ? (1.0f - m_blink) / 0.35f : m_blink / 0.65f;
-    const float squint = dead || asleep ? 0.0f : m_windup > 0.0f || doing == Behavior::Attack ? 0.22f : 0.0f;
-    const float closed = std::clamp(shut + squint * (1.0f - shut), 0.0f, 1.0f);
+    const auto shutAt = [&](float blink) { return dead ? 0.35f : asleep ? 1.0f : blink > 0.65f ? (1.0f - blink) / 0.35f : blink / 0.65f; };
+    // Narrowed on what it is about to go for, stretched wide as it sees somebody or runs from them
+    const float narrowed = m_windup > 0.0f || doing == Behavior::Attack ? 0.26f : doing == Behavior::Stalk ? 0.2f : doing == Behavior::Observe ? 0.1f : doing == Behavior::Retreat ? -0.14f : 0.0f;
+    const float squint = dead || asleep ? 0.0f : glm::mix(narrowed + 0.03f * std::sin(m_shownTime * 0.9f), -0.26f, m_startle);
     // Wide on what it is after, or in fright
-    const float wantedPupil = dead ? 0.3f : doing == Behavior::Attack || doing == Behavior::Hunt ? 0.24f : doing == Behavior::Retreat ? 0.28f : doing == Behavior::Stalk ? 0.08f : 0.13f;
-    m_pupil += (wantedPupil - m_pupil) * std::min(dt * 3.0f, 1.0f);
-    const bool repaint = std::abs(m_pupil - m_pupilDrawn) > 0.008f;
+    const float seen = m_startle > 0.7f ? 0.03f : m_startle > 0.0f ? 0.27f : -1.0f;
+    const float wantedPupil = !dead && seen > 0.0f ? seen : dead ? 0.3f : doing == Behavior::Attack || doing == Behavior::Hunt ? 0.24f : doing == Behavior::Retreat ? 0.28f : doing == Behavior::Stalk ? 0.08f : 0.13f;
+    // Never quite still
+    const float living = dead || asleep ? 0.0f : 0.012f * std::sin(m_shownTime * 1.7f) + 0.008f * std::sin(m_shownTime * 4.3f + 1.0f);
+    m_pupil += (std::max(wantedPupil + living, 0.02f) - m_pupil) * std::min(dt * (m_startle > 0.0f ? 14.0f : 4.0f), 1.0f);
+    const bool repaint = std::abs(m_pupil - m_pupilDrawn) > 0.004f || m_film > 0.0f;
     const glm::vec3 target = glm::vec3(glm::inverse(head) * glm::vec4(m_lookAt, 1.0f));
-    const float follow = 1.0f - std::exp(-22.0f * dt);
+    // The quick jump of an eye, not a swing
+    const float follow = 1.0f - std::exp(-48.0f * dt);
     AABB eyeBounds;
     AABB lidBounds;
     size_t at = 0;
     size_t lidAt = 0;
-    for (EyeBall& eye : m_eyes)
+    for (size_t e = 0; e < m_eyes.size(); ++e)
     {
+        EyeBall& eye = m_eyes[e];
+        // One a touch behind the other
+        const float shut = shutAt(std::clamp(m_blink > 0.0f ? m_blink + 0.09f * static_cast<float>(e % 3) : 0.0f, 0.0f, 1.0f));
+        const float closed = std::clamp(shut + squint * (1.0f - shut), -0.3f, 1.0f);
         if (!dead)
         {
-            const glm::quat glance = glm::rotation(glm::vec3(0.0f, 0.0f, -1.0f), m_glance);
+            // Those past the first two look about on their own while nobody is there
+            const float own = !m_look && e >= 2 ? 0.45f : 0.012f;
+            const float turn = m_shownTime * (e >= 2 ? 1.1f : 9.0f) + static_cast<float>(e) * 2.4f;
+            const glm::vec3 wander(own * std::sin(turn), own * 0.6f * std::sin(turn * 1.37f + 1.0f), 0.0f);
+            const glm::quat glance = glm::rotation(glm::vec3(0.0f, 0.0f, -1.0f), glm::normalize(m_glance + wander));
             const glm::vec3 to = target - eye.middle;
             const glm::vec3 wanted = glance * (m_look && glm::length(to) > 1.0e-3f ? glm::normalize(to) : eye.facing);
             eye.gaze = glm::normalize(glm::mix(eye.gaze, TurnedEye(eye.facing, glm::normalize(wanted), 0.62f), follow));
@@ -948,7 +980,7 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
                 vertex.position = eye.middle + vertex.normal * eye.size;
                 if (repaint)
                 {
-                    const auto level = static_cast<uint32_t>((v < 1.5f ? EyeGlowLevel(disc.x * 1.12f, disc.y * 1.12f, m_pupil) : 0.0f) * 255.0f + 0.5f);
+                    const auto level = static_cast<uint32_t>((v < 1.5f ? EyeGlowLevel(disc.x * 1.12f, disc.y * 1.12f, m_pupil, m_shownTime * 1.3f, film) : 0.0f) * 255.0f + 0.5f);
                     vertex.color = level | (level << 8) | (level << 16) | (255u << 24);
                 }
                 eyeBounds.min = glm::min(eyeBounds.min, vertex.position);
@@ -967,7 +999,8 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
                 const float back = static_cast<float>(j) / kLidDeep;
                 const float a = glm::mix(edge, side * 1.9f, back);
                 // Rolled in at its edge
-                const float r = eye.size * (j == 0 ? 1.01f : 1.09f);
+                // and spreading out behind it to the edge of the socket
+                const float r = eye.size * (j == 0 ? 1.01f : 1.07f + 0.42f * back * back);
                 for (int i = 0; i <= kLidAcross; ++i)
                 {
                     const float b = static_cast<float>(i) / kLidAcross * glm::pi<float>();
@@ -1218,6 +1251,11 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     if (!Alive())
     {
         return;
+    }
+    if (m_caps.eye.y > 1.7f)
+    {
+        const RayHit over = m_physics.RayCastStatic(m_position + glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), m_caps.eye.y);
+        m_eyeRoof = over && over.distance > 0.3f ? 1.0f + over.distance - 0.3f : 100.0f;
     }
     senses.time = time;
     senses.position = m_cling == Cling::Floor ? m_position : m_anchor;
@@ -1798,7 +1836,9 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         // Slower while it is still turning to face the way it is going
         const float aligned = std::clamp(glm::dot(Forward(), heading), intent.face ? 0.65f : 0.3f, 1.0f);
         // On its belly it goes no faster than a crawl
-        const float crawling = m_squeeze > 0.5f ? std::min(m_speed, m_caps.walkSpeed * 1.2f) : m_speed;
+        float crawling = m_squeeze > 0.5f ? std::min(m_speed, m_caps.walkSpeed * 1.2f) : m_speed;
+        // Checked at a doorway it has yet to get down under
+        crawling *= 1.0f - 0.75f * std::clamp((m_tooTall - 0.1f) / 0.4f, 0.0f, 1.0f);
         // It goes a little the way it faces as well as the way it wants
         glm::vec3 going = heading;
         if (glm::dot(Forward(), heading) > 0.2f)
@@ -2087,6 +2127,71 @@ void Creature::GetUp()
     SyncBody(0.0f);
 }
 
+void Creature::Duck(float dt)
+{
+    const bool can = m_cling == Cling::Floor && m_airborne <= 0.0f && m_floatLift < 0.2f && !m_caps.outdoors && !m_brain.Asleep();
+    if (!can || dt <= 0.0f)
+    {
+        m_overhead.clear();
+        m_tooTall = 0.0f;
+        m_duck = std::max(m_duck - 2.0f * dt, 0.0f);
+        return;
+    }
+    const std::array<glm::vec3, 3>& tops = m_rig.Tops();
+    const glm::vec3 flat{m_velocity.x, 0.0f, m_velocity.z};
+    const float speed = glm::length(flat);
+    const glm::vec3 going = speed > 0.3f ? flat / speed : Forward();
+    // What it is coming to in the next half second
+    const float ahead = std::clamp(0.4f + speed * 0.55f, 0.55f, 3.0f);
+    m_duckCheck -= dt;
+    if (m_duckCheck <= 0.0f)
+    {
+        m_duckCheck = 0.05f;
+        m_overhead.clear();
+        const float tallest = m_anatomy.length + m_anatomy.hipHeight + m_anatomy.neckLength + m_anatomy.headDepth + m_anatomy.depth;
+        constexpr float kFrom = 1.0f;
+        if (tallest > 1.8f)
+        {
+            // Not through a wall to the far side of it
+            const glm::vec3 waist = m_position + glm::vec3(0.0f, kFrom, 0.0f);
+            const float front = std::max(glm::dot(tops[2] - m_position, going), 0.2f);
+            const RayHit wall = m_physics.RayCastStatic(waist, going, front + ahead);
+            const float most = wall ? wall.distance - 0.05f : front + ahead;
+            const float back = -m_anatomy.length * 0.8f;
+            for (float along = back; along < most; along += 0.14f)
+            {
+                const glm::vec3 from = waist + going * along;
+                const RayHit over = m_physics.RayCastStatic(from, glm::vec3(0.0f, 1.0f, 0.0f), tallest);
+                if (over && over.distance > 0.3f)
+                {
+                    m_overhead.push_back({from, over.position.y});
+                }
+            }
+        }
+    }
+    // Each part of it under what is over it and what it is about to come to
+    constexpr float kClear = 0.07f;
+    float over = -10.0f;
+    for (size_t k = 0; k < tops.size(); ++k)
+    {
+        const float its = glm::dot(tops[k] - m_position, going);
+        const float reach = k == 0 ? 0.3f : k == 1 ? ahead * 0.7f : ahead;
+        for (const Overhead& low : m_overhead)
+        {
+            const float where = glm::dot(low.at - m_position, going);
+            if (where > its - 0.3f && where < its + reach)
+            {
+                over = std::max(over, tops[k].y + kClear - low.height);
+            }
+        }
+    }
+    m_tooTall = std::max(over, 0.0f);
+    // Down as fast as it is coming to it, up again only as there is room
+    const float rate = over > 0.0f ? std::min(over * (8.0f + 4.0f * speed), 6.5f) : -std::min((-over - 0.04f) * 3.0f, 1.8f) * (over < -0.04f ? 1.0f : 0.0f);
+    m_duckWanted = std::clamp(m_duckWanted + rate * dt, 0.0f, 1.0f);
+    m_duck += (m_duckWanted - m_duck) * (1.0f - std::exp(-16.0f * dt));
+}
+
 void Creature::UpdateVisual(float dt)
 {
     if (!m_skin)
@@ -2242,9 +2347,13 @@ void Creature::UpdateVisual(float dt)
             const float flatSpeed = glm::length(glm::vec2(m_velocity.x, m_velocity.z));
             const bool stands = m_anatomy.uprightLean > 0.0f && m_standWanted && m_cling == Cling::Floor && m_airborne <= 0.0f && m_squeeze < 0.1f && m_crouch < 0.3f &&
                                 m_windup < 0.3f && !busyLow && flatSpeed < m_caps.walkSpeed * 1.5f && m_floatLift < 0.1f;
-            m_upright += ((stands ? 1.0f : 0.0f) - m_upright) * std::min((stands ? 1.6f : 5.0f) * dt, 1.0f);
+            // A person's body bent forward as it runs or creeps, never down flat but to feed
+            const float low = m_anatomy.person && !busyLow ? glm::mix(0.72f, 0.45f, std::clamp(m_crouch, 0.0f, 1.0f)) * (1.0f - m_squeeze) : 0.0f;
+            m_upright += ((stands || (m_anatomy.person && flatSpeed < 0.3f && m_crouch < 0.2f && !busyLow && m_squeeze < 0.1f) ? 1.0f : low) - m_upright) * std::min((stands ? 1.6f : 5.0f) * dt, 1.0f);
         }
         input.upright = m_upright;
+        Duck(dt);
+        input.duck = m_duck;
         input.action = m_action.kind;
         input.actionPhase = m_action.phase;
         input.actionSide = m_action.side;
@@ -2315,10 +2424,16 @@ void Creature::UpdateVisual(float dt)
                 transform->rotation = glm::quat_cast(glm::mat3(Unscaled(head)));
             }
         }
+        glm::vec3 between{0.0f};
+        for (const glm::vec3& eye : skin.glints)
+        {
+            between += eye / static_cast<float>(skin.glints.size());
+        }
+        m_headAt = glm::vec3(head * glm::vec4(between, 1.0f));
         LookAbout(head, lying, dt);
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_glintEntity))
         {
-            renderer->material.emissive = lying ? glm::vec3(0.0f) : m_glow * (1.0f - m_getUp);
+            renderer->material.emissive = lying ? glm::vec3(0.0f) : m_glow * ((1.0f - m_getUp) * (1.0f + 0.07f * std::sin(m_shownTime * 2.1f) + 0.7f * m_startle));
         }
     }
     PlaceHitboxes(m_pose, m_ragdoll.Active());

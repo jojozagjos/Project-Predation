@@ -67,6 +67,8 @@ public:
     void SetLadders(const std::vector<Ladder>* ladders) { m_ladders = ladders; }
     // The water there is to swim in
     void SetWater(const WaterQuery* water) { m_water = water; }
+    // Where nobody tires; kept by the caller
+    void SetRestful(const RestQuery* restful) { m_restful = restful; }
     void Respawn(const glm::vec3& footPosition);
     void ApplyDamage(float amount, const char* cause);
     // Health back, up to full, for somebody alive
@@ -134,6 +136,7 @@ private:
     bool m_resurface = false;
     const std::vector<Ladder>* m_ladders = nullptr;
     const WaterQuery* m_water = nullptr;
+    const RestQuery* m_restful = nullptr;
     glm::vec3 m_attachPosition{0.0f};
 
     // Position at the start of the current tick, for render interpolation

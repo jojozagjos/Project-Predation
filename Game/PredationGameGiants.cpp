@@ -72,7 +72,8 @@ GiantWorld PredationGame::GiantWorldHere()
             }
             const glm::vec3 way = left / length;
             const RayHit hit = physics.RayCastStatic(at, way, length + thick);
-            if (!hit || glm::dot(hit.normal, way) >= 0.0f)
+            // In something already, it is let out of it
+            if (!hit || glm::dot(hit.normal, way) >= 0.0f || hit.distance < 1.0e-3f)
             {
                 return at + left;
             }
@@ -174,7 +175,7 @@ GiantWorld PredationGame::GiantWorldHere()
     };
     // Not a half-fallen one's
     world.roof = [&site](float x, float z) { return site.Plan().RoofOver({x, z}, 0.0f, false); };
-    world.outOf = [&site](const glm::vec3& at, float pad)
+    world.outOf = [&site](const glm::vec3& at, float pad, const glm::vec3& from)
     {
         glm::vec3 p = at;
         if (site.Plan().RoofOver({p.x, p.z}, pad, false) + pad <= p.y)
@@ -198,21 +199,88 @@ GiantWorld PredationGame::GiantWorldHere()
             const float east = high.x - p.x;
             const float north = p.z - low.y;
             const float south = high.y - p.z;
-            const float least = std::min({up, west, east, north, south});
-            if (least == up)
+            // On the side it came from, or up over the edge
+            constexpr float kNear = 0.03f;
+            constexpr float kShallow = 1.2f;
+            const bool over = from.y >= p.y + up - kNear;
+            const bool ofWest = from.x <= low.x + kNear;
+            const bool ofEast = from.x >= high.x - kNear;
+            const bool ofNorth = from.z <= low.y + kNear;
+            const bool ofSouth = from.z >= high.y - kNear;
+            const bool within = !over && !ofWest && !ofEast && !ofNorth && !ofSouth;
+            constexpr float kShut = 1.0e9f;
+            const float ways[5] = {within || over || up < kShallow ? up : kShut, within || ofWest ? west : kShut, within || ofEast ? east : kShut,
+                                   within || ofNorth ? north : kShut, within || ofSouth ? south : kShut};
+            switch (std::min_element(std::begin(ways), std::end(ways)) - std::begin(ways))
             {
+            case 0:
                 p.y += up;
-            }
-            else if (least == west || least == east)
-            {
-                p.x = least == west ? low.x : high.x;
-            }
-            else
-            {
-                p.z = least == north ? low.y : high.y;
+                break;
+            case 1:
+                p.x = low.x;
+                break;
+            case 2:
+                p.x = high.x;
+                break;
+            case 3:
+                p.z = low.y;
+                break;
+            default:
+                p.z = high.y;
+                break;
             }
         }
         return p;
+    };
+    world.over = [&site](const glm::vec3& from, const glm::vec3& to, float pad, std::vector<glm::vec3>& by)
+    {
+        std::vector<std::pair<float, glm::vec3>> found;
+        const glm::vec3 way = to - from;
+        for (const FacilityLayout& building : site.Plan().buildings)
+        {
+            glm::vec2 low;
+            glm::vec2 high;
+            if (building.ruin.max.x >= building.ruin.min.x || !SitePlan::StandingFootprint(building, pad, low, high))
+            {
+                continue;
+            }
+            low += 0.05f;
+            high -= 0.05f;
+            float in = 0.0f;
+            float out = 1.0f;
+            const float starts[2] = {from.x, from.z};
+            const float ways[2] = {way.x, way.z};
+            for (int axis = 0; axis < 2; ++axis)
+            {
+                if (std::abs(ways[axis]) < 1.0e-4f)
+                {
+                    out = starts[axis] > low[axis] && starts[axis] < high[axis] ? out : -1.0f;
+                    continue;
+                }
+                const float a = (low[axis] - starts[axis]) / ways[axis];
+                const float b = (high[axis] - starts[axis]) / ways[axis];
+                in = std::max(in, std::min(a, b));
+                out = std::min(out, std::max(a, b));
+            }
+            if (in >= out)
+            {
+                continue;
+            }
+            const float top = building.origin.y + static_cast<float>(building.floors) * FacilityLayout::kStorey + pad + 0.15f;
+            for (const float t : {in, out})
+            {
+                const glm::vec3 p = from + way * t;
+                if (t > 0.0f && t < 1.0f && p.y < top)
+                {
+                    found.push_back({t, {p.x, top, p.z}});
+                }
+            }
+        }
+        std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (const auto& [t, p] : found)
+        {
+            by.push_back(p);
+        }
     };
     const SitePlan& plan = site.Plan();
     world.middle = glm::vec2(plan.origin.x, plan.origin.z) + glm::vec2(plan.size * 0.5f);
@@ -244,13 +312,13 @@ bool PredationGame::SpawnGiant(GiantKind kind, uint32_t seed, const glm::vec3& a
     return true;
 }
 
-bool PredationGame::GiantLamp(PunctualLight& lamp) const
+bool PredationGame::GiantLamp(size_t which, PunctualLight& lamp) const
 {
-    if (!m_giant || !m_giant->HasSearchlight())
+    if (!m_giant || which >= m_giant->LampCount())
     {
         return false;
     }
-    const Giant::Beam beam = m_giant->Searchlight();
+    const Giant::Beam beam = m_giant->Searchlight(which);
     if (beam.strength < 0.02f)
     {
         return false;
@@ -266,7 +334,7 @@ bool PredationGame::GiantLamp(PunctualLight& lamp) const
     lamp.outerAngle = Giant::kBeamAngle * 1.15f;
     lamp.sourceRadius = 0.5f;
     lamp.bounce = 0.0f;
-    lamp.shadowKey = 0x70C60001u;
+    lamp.shadowKey = 0x70C60001u + static_cast<uint32_t>(which);
     // Past its own hood
     lamp.shadowsAllFrom = m_giant->Size() * 0.06f + 1.0f;
     return true;
@@ -274,56 +342,59 @@ bool PredationGame::GiantLamp(PunctualLight& lamp) const
 
 void PredationGame::GiantBeam(std::vector<Sprite>& out, const glm::vec3& eye) const
 {
-    PunctualLight lamp;
-    if (!GiantLamp(lamp))
+    for (size_t which = 0; m_giant && which < m_giant->LampCount(); ++which)
     {
-        return;
-    }
-    const Giant::Beam beam = m_giant->Searchlight();
-    const RayHit ground = m_app->GetPhysics().RayCastStatic(beam.from + beam.way * 4.0f, beam.way, Giant::kBeamReach);
-    const float reach = ground ? ground.distance + 4.0f : Giant::kBeamReach;
-    // Hardly there in daylight, thick in the dark
-    const Environment& air = m_scene.GetEnvironment();
-    const float day = glm::dot(air.ambientSky * 1.4f + air.sunColor * air.sunIntensity * 0.5f, glm::vec3(0.33f));
-    const float strength = beam.strength * glm::mix(1.0f, 0.12f, glm::smoothstep(0.03f, 0.7f, day));
-    const float spread = std::tan(glm::radians(Giant::kBeamAngle));
-    // Straight down it, it is a glare and not a shaft
-    const glm::vec3 toEye = eye - beam.from;
-    for (float along = 1.0f; along < reach;)
-    {
-        const float across = m_giant->Size() * 0.035f + along * spread * 2.0f;
-        Sprite puff;
-        puff.at = beam.from + beam.way * along;
-        puff.size = across;
-        puff.colour = lamp.color * glm::mix(1.5f, 0.9f, along / Giant::kBeamReach);
-        // Thin where it starts, and gone before it is into what it falls on
-        const float start = glm::mix(0.25f, 1.0f, glm::smoothstep(2.0f, 26.0f, along));
-        const float end = 1.0f - glm::smoothstep(reach - across * 1.2f, reach, along);
-        puff.alpha = 0.05f * strength * start * end * (1.0f - 0.6f * along / Giant::kBeamReach) * glm::smoothstep(across * 0.3f, across * 1.4f, glm::distance(puff.at, eye));
-        if (puff.alpha > 0.001f)
+        PunctualLight lamp;
+        if (!GiantLamp(which, lamp))
         {
-            out.push_back(puff);
+            continue;
         }
-        along += across * 0.3f;
-    }
-    // The lamp itself, blinding from in its beam
-    const float away = glm::length(toEye);
-    const float into = away > 1.0f ? glm::smoothstep(std::cos(glm::radians(26.0f)), 1.0f, glm::dot(toEye / away, beam.way)) : 0.0f;
-    if (!m_app->GetPhysics().RayCastStatic(beam.from + toEye * (3.0f / std::max(away, 3.0f)), toEye / std::max(away, 1.0f), std::max(away - 4.0f, 0.1f)))
-    {
-        // A small hot heart, and round it haloes each wider and much fainter than the last
-        const float dimmed = beam.strength * glm::mix(1.0f, 0.3f, glm::smoothstep(0.03f, 0.7f, day));
-        const float heart = m_giant->Size() * 0.035f;
-        for (int k = 0; k < 6; ++k)
+        const Giant::Beam beam = m_giant->Searchlight(which);
+        const RayHit ground = m_app->GetPhysics().RayCastStatic(beam.from + beam.way * 4.0f, beam.way, Giant::kBeamReach);
+        const float reach = ground ? ground.distance + 4.0f : Giant::kBeamReach;
+        // Hardly there in daylight, thick in the dark
+        const Environment& air = m_scene.GetEnvironment();
+        const float day = glm::dot(air.ambientSky * 1.4f + air.sunColor * air.sunIntensity * 0.5f, glm::vec3(0.33f));
+        const float strength = beam.strength * glm::mix(1.0f, 0.12f, glm::smoothstep(0.03f, 0.7f, day));
+        const float spread = std::tan(glm::radians(Giant::kBeamAngle));
+        // Straight down it, it is a glare and not a shaft
+        const glm::vec3 toEye = eye - beam.from;
+        for (float along = 1.0f; along < reach;)
         {
-            const float wider = std::pow(1.75f, static_cast<float>(k));
-            Sprite glare;
-            glare.at = beam.from + toEye * (std::min(m_giant->Size() * 0.045f, away * 0.5f) / std::max(away, 0.4f));
-            glare.size = heart * wider;
-            glare.glow = 1.0f;
-            glare.colour = glm::mix(lamp.color, glm::vec3(1.0f), k == 0 ? 0.6f : 0.0f);
-            glare.alpha = dimmed * glm::mix(k < 2 ? 0.35f : 0.0f, 1.6f, into) / std::pow(wider, 1.5f);
-            out.push_back(glare);
+            const float across = m_giant->Size() * 0.035f + along * spread * 2.0f;
+            Sprite puff;
+            puff.at = beam.from + beam.way * along;
+            puff.size = across;
+            puff.colour = lamp.color * glm::mix(1.5f, 0.9f, along / Giant::kBeamReach);
+            // Thin where it starts, and gone before it is into what it falls on
+            const float start = glm::mix(0.25f, 1.0f, glm::smoothstep(2.0f, 26.0f, along));
+            const float end = 1.0f - glm::smoothstep(reach - across * 1.2f, reach, along);
+            puff.alpha = 0.05f * strength * start * end * (1.0f - 0.6f * along / Giant::kBeamReach) * glm::smoothstep(across * 0.3f, across * 1.4f, glm::distance(puff.at, eye));
+            if (puff.alpha > 0.001f)
+            {
+                out.push_back(puff);
+            }
+            along += across * 0.3f;
+        }
+        // The lamp itself, blinding from in its beam
+        const float away = glm::length(toEye);
+        const float into = away > 1.0f ? glm::smoothstep(std::cos(glm::radians(26.0f)), 1.0f, glm::dot(toEye / away, beam.way)) : 0.0f;
+        if (!m_app->GetPhysics().RayCastStatic(beam.from + toEye * (3.0f / std::max(away, 3.0f)), toEye / std::max(away, 1.0f), std::max(away - 4.0f, 0.1f)))
+        {
+            // A small hot heart, and round it haloes each wider and much fainter than the last
+            const float dimmed = beam.strength * glm::mix(1.0f, 0.3f, glm::smoothstep(0.03f, 0.7f, day));
+            const float heart = m_giant->Size() * 0.035f;
+            for (int k = 0; k < 6; ++k)
+            {
+                const float wider = std::pow(1.75f, static_cast<float>(k));
+                Sprite glare;
+                glare.at = beam.from + toEye * (std::min(m_giant->Size() * 0.045f, away * 0.5f) / std::max(away, 0.4f));
+                glare.size = heart * wider;
+                glare.glow = 1.0f;
+                glare.colour = glm::mix(lamp.color, glm::vec3(1.0f), k == 0 ? 0.6f : 0.0f);
+                glare.alpha = dimmed * glm::mix(k < 2 ? 0.35f : 0.0f, 1.6f, into) / std::pow(wider, 1.5f);
+                out.push_back(glare);
+            }
         }
     }
 }
@@ -354,7 +425,8 @@ void PredationGame::UpdateGiant(float dt)
             who.velocity = velocity;
             who.height = BodyHeight(stance);
             who.alive = alive;
-            who.light = LightAt(feet, torch);
+            who.torch = torch;
+            who.light = LightAt(feet, torch || (id == LocalPlayerId() && m_flareBurn > 0.0f));
             const glm::vec3 chest = feet + glm::vec3(0.0f, 1.0f, 0.0f);
             who.roofed = m_facility.Indoors(chest) || m_facility.Sealed(chest) || InSiteShuttle(chest);
             float surface = 0.0f;
@@ -362,7 +434,7 @@ void PredationGame::UpdateGiant(float dt)
             people.push_back(who);
         };
         const PlayerState& local = m_player.State();
-        sense(LocalPlayerId(), local.position, local.velocity, local.stance, local.alive && m_hidingSpot < 0, m_torchOn || m_flareBurn > 0.0f, m_lookYaw, m_lookPitch);
+        sense(LocalPlayerId(), local.position, local.velocity, local.stance, local.alive && m_hidingSpot < 0, m_torchOn, m_lookYaw, m_lookPitch);
         if (m_sessionMode == SessionMode::Host)
         {
             for (const RemotePlayerView& remote : m_host.Remotes())
@@ -502,6 +574,10 @@ void PredationGame::UpdateGiantHold(float dt)
         presses = m_host.TakeJumpPresses(static_cast<uint8_t>(m_giantHeld));
     }
     m_giantStruggle = std::max(m_giantStruggle + 0.06f * static_cast<float>(presses) - 0.04f * dt, 0.0f);
+    if (m_sessionMode == SessionMode::Host && m_giantHeld != LocalPlayerId())
+    {
+        m_host.SetStruggle(static_cast<uint8_t>(m_giantHeld), std::min(m_giantStruggle, 1.0f));
+    }
     if (m_giantStruggle >= 1.0f)
     {
         m_giant->Drop(m_creatureClock, "they struggled free");
@@ -580,6 +656,8 @@ void PredationGame::FillGiantState(GiantSnapshot& out) const
     out.reachInside = extras.reachInside;
     out.thrown = extras.thrown;
     out.pullOut = extras.pullOut;
+    out.signal = static_cast<uint8_t>(extras.signal);
+    out.signalFor = extras.signalFor;
 }
 
 void PredationGame::ApplyGiantState(const GiantSnapshot& state)
@@ -610,6 +688,8 @@ void PredationGame::ApplyGiantState(const GiantSnapshot& state)
     extras.reachInside = state.reachInside;
     extras.thrown = state.thrown;
     extras.pullOut = state.pullOut;
+    extras.signal = state.signal;
+    extras.signalFor = state.signalFor;
     m_giant->SetShownExtras(extras, m_creatureClock);
 }
 

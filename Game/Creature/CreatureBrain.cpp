@@ -1101,7 +1101,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         track.inView = visibility > 0.001f;
         if (visibility > 0.001f)
         {
-            track.exposure = std::min(track.exposure + visibility * Tuning().exposureGain * dt, 1.0f);
+            track.exposure = std::min(track.exposure + visibility * Tuning().exposureGain * (check.distance < closeSense ? 2.0f : 1.0f) * dt, 1.0f);
             if (track.exposure < 1.0f && senses.time >= m_alertIgnoreUntil && hasEyes)
             {
                 // Not made out yet, but something is there

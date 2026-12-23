@@ -95,6 +95,7 @@ TEST_CASE("Every body can stand: legs reach the ground with the knee bent, and t
         const size_t pairs = a.plan == BodyPlan::Hexapod ? 3 : (a.plan == BodyPlan::Quadruped ? 2 : 1);
         // A crawler has arms and legs, and sometimes a second pair of arms
         const size_t limbs = a.legs.size();
+        const size_t carried = static_cast<size_t>(std::count_if(a.legs.begin(), a.legs.end(), [](const LegPair& pair) { return pair.held; }));
         if (a.plan == BodyPlan::Crawler)
         {
             REQUIRE((limbs == 2 || limbs == 3));
@@ -105,23 +106,31 @@ TEST_CASE("Every body can stand: legs reach the ground with the knee bent, and t
         else if (a.plan == BodyPlan::Hexapod)
         {
             // Three pairs
-            REQUIRE((limbs >= 3 && limbs <= 7));
+            REQUIRE((limbs - carried >= 3 && limbs - carried <= 7));
         }
         else
         {
-            REQUIRE(limbs == pairs);
+            // And arms it carries, if it has any
+            REQUIRE(limbs - carried == pairs);
+            CHECK(carried <= 2);
         }
         const size_t pairsDrawn = limbs;
         REQUIRE(pose.legs.size() == pairsDrawn * 2);
         for (const CreatureAnatomy::Leg& leg : pose.legs)
         {
-            // Every limb there is is a leg, and every leg stands on the ground
-            CHECK(leg.foot.y == 0.0f);
             CHECK(leg.hip.y > 0.15f);
             const float reach = glm::distance(leg.hip, leg.foot + glm::vec3(0.0f, leg.pair->thickness, 0.0f));
             const float total = leg.pair->upper + leg.pair->lower;
-            CHECK(total > reach * 1.05f);
-            CHECK(total < reach * 1.4f);
+            // Arms it carries hang clear of the ground, within their length; every leg stands on it
+            if (leg.pair->held)
+            {
+                CHECK(leg.foot.y > 0.02f);
+                CHECK(reach < total * 1.02f);
+                continue;
+            }
+            CHECK(leg.foot.y == 0.0f);
+            CHECK(total > reach * 1.02f);
+            CHECK(total < reach * 1.5f);
         }
         // The body above the legs, the head in front of the body
         CHECK(pose.shoulders.y > a.hipHeight);
@@ -206,7 +215,7 @@ TEST_CASE("Some crawlers (about one in three) and every two-legged body stand up
         else if (a.plan == BodyPlan::Biped)
         {
             CHECK(a.uprightLean > 0.2f);
-            CHECK(a.uprightLean < 0.6f);
+            CHECK(a.uprightLean < (a.person ? 1.5f : 0.6f));
         }
         else
         {

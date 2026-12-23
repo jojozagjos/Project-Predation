@@ -202,6 +202,10 @@ private:
     int m_giantHeld = -1;
     float m_giantStruggle = 0.0f;
     bool m_giantJumpWasDown = false;
+    RestQuery m_restful; // Where nobody tires
+    void BuildModelYard();
+    // Whether a crate gives out of the ship's stock
+    bool FromStock(int loads) const { return loads < 0 && m_campaignOpen && m_map != MapChoice::TestMap && m_map != MapChoice::Lab; }
     float m_giantMoanAt = 20.0f;
     static constexpr uint8_t kGiantHolder = 0xFE; // Held, by the giant
     void UpdateGiantHold(float dt);
@@ -214,7 +218,7 @@ private:
     bool SpawnGiant(GiantKind kind, uint32_t seed, const glm::vec3& at, float yaw);
     void ClearGiant();
     // Its searchlight, as a lamp and as the shaft of it in the air
-    bool GiantLamp(PunctualLight& lamp) const;
+    bool GiantLamp(size_t which, PunctualLight& lamp) const;
     void GiantBeam(std::vector<Sprite>& out, const glm::vec3& eye) const;
     void UpdateGiant(float dt);
     void ShareGiant(const std::string& name, const glm::vec3& at, float gain, float pitch);
@@ -559,10 +563,10 @@ private:
     void DrawBelt();
     float BeltTop() const;
     void DrawRounds(const WeaponDefinition& weapon);
-    // The keys for what can be done now, up the right side, as they are bound
+    // The keys for what can be done now, over the gauges, as they are bound
     void DrawKeys();
     // How far down the screen they come
-    float m_keysDown = 0.0f;
+    float m_gaugesUp = 0.0f;
     glm::vec2 VisorDrift() const;
     struct HudGauge
     {
@@ -758,6 +762,7 @@ private:
     void UpdateWipe(float dt);
     // The interact key, whatever it means at the moment
     void PressInteract();
+    void GetUp();
     void RemoveAllDrones();
     DroneState LocalDroneState() const;
     // Whose drone a body is, or -1
@@ -1273,6 +1278,7 @@ private:
         // And the one pointed at, shown at once while the crew's own catches up
         int preview = -1;
         float previewAt = -10.0f;
+        float pressedAt = -10.0f;
         float redrawIn = 0.0f;
     };
     void BuildStands();
@@ -1288,13 +1294,20 @@ private:
     void ShareStand(size_t which);
     // The keyboard, while somebody here types in the stores' search box
     void TypeSearch();
+    // Whether a screen's scroll bar is held
+    bool DragScreenBar(ShipTerminal& screen, const glm::ivec2& hover, bool clicked);
+    bool m_barHeld = false;
     bool m_searching = false;
     std::array<char, ShipTerminal::kSearchLetters + 1> m_searchText{};
     bool DoTerminalAction(uint8_t player, CampaignAction action, int a, int b);
     void BroadcastTerminal(int player = -1);
     // What a stand shows, for everybody else to see over the shoulder of whoever is at it
     void BroadcastStand(size_t stand);
-    static int PackView(const ShipTerminal::View& view) { return static_cast<int>(view.page) | (std::clamp(view.selected, 0, 4095) << 4) | (std::clamp(view.scroll, 0, 4095) << 16); }
+    static int PackView(const ShipTerminal::View& view) { return static_cast<int>(view.page) | (std::clamp(view.selected, 0, 1023) << 4) | (std::clamp(view.scroll, 0, 1023) << 14) | (std::clamp(view.count, 1, 63) << 24); }
+    static ShipTerminal::View UnpackView(int packed)
+    {
+        return {static_cast<ShipTerminal::Page>(std::min(packed & 0xF, static_cast<int>(ShipTerminal::Page::Count) - 1)), (packed >> 4) & 1023, (packed >> 14) & 1023, (packed >> 24) & 63};
+    }
     void ApplyTerminalEvent(const WorldEventMessage& event);
     // The boarding door's controls, inside and out
     void BuildHatchControls();
@@ -1554,6 +1567,7 @@ private:
     // The orbit scan's one-line read of a region
     std::string RegionRead(const LandingRegion& region) const;
     // How plain the signs of the organism are at a region (0 to 1)
+    bool StartingWorld(const StarSystem& system, int body) const;
     float RegionSigns(const StarSystem& system, int body, int region) const;
     float ComplicationBudget();
     // How hard going down there looks from the ship (Difficulty)
@@ -1616,7 +1630,7 @@ private:
     std::map<std::string, int>& Stock();
     std::string OutpostHere() const;
     std::string StockName(const std::string& key) const;
-    bool BuyGood(uint8_t player, int good);
+    bool BuyGood(uint8_t player, int good, int count);
     bool FitUpgrade(uint8_t player, int upgrade);
     bool BuySuit(uint8_t player, int thing);
     // A module going into a slot, seen and heard from outside the ship
@@ -1866,7 +1880,7 @@ private:
     void UpdateMicrophoneTest(float dt);
     void StopTalking();
     // Plays or updates a speaker's stream
-    float HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play = true, uint8_t radio = 0);
+    float HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play = true, uint8_t radio = 0, int sequence = -1);
     // The channel this player's radio is on, the one it is turned to next, and who was last heard over it
     int m_radioChannel = 1;
     int m_radioStep = 1;
@@ -2605,6 +2619,7 @@ private:
     };
     std::vector<BreakingPane> m_breakingPanes;
     void UpdateBreakingPanes(float dt);
+    void ShootStandingGlass(const glm::vec3& from, const glm::vec3& to);
     float m_blownDue = 0.0f;
     float m_openAir = 0.0f; // OpenToOutside where the ears are
     void UpdateWindows(float dt);
@@ -2921,8 +2936,7 @@ private:
         StreamId stream = kInvalidStream;
         VoiceId voice = kInvalidVoice;
         VoiceCodec codec;
-        uint16_t lastSequence = 0;
-        bool started = false;
+        int sequence = -1; // The last frame of it heard
         float silentFor = 0.0f;
         // How much their voice is being brought up by, eased
         float level = 4.0f;

@@ -155,6 +155,9 @@ bool PredationGame::OnInit(Application& app)
     // The water to swim in, for this body and the host's of everybody else's
     m_player.SetWater(&m_swimWater);
     m_host.SetWater(&m_swimWater);
+    m_restful = [this](const glm::vec3& at) { return m_ship.Contains(at); };
+    m_player.SetRestful(&m_restful);
+    m_host.SetRestful(&m_restful);
     m_player.SetLadders(&m_ladders);
     m_host.SetLadders(&m_ladders);
 
@@ -815,6 +818,14 @@ float PredationGame::SiteClouds(const Body& body, const SiteMap& ground, Environ
     return gathered;
 }
 
+void PredationGame::BuildModelYard()
+{
+    if (ModelYard::Places().empty())
+    {
+        ModelYard::Build(m_scene, m_app->GetMeshes(), &m_app->GetPhysics(), &m_app->GetTextures(), m_items, m_weaponData, m_resourceRules);
+    }
+}
+
 void PredationGame::GoToMap(MapChoice map)
 {
     FinishSite();
@@ -823,10 +834,7 @@ void PredationGame::GoToMap(MapChoice map)
     switch (map)
     {
     case MapChoice::TestMap:
-        if (ModelYard::Places().empty())
-        {
-            ModelYard::Build(m_scene, m_app->GetMeshes(), &m_app->GetPhysics(), &m_app->GetTextures(), m_items, m_weaponData, m_resourceRules);
-        }
+        BuildModelYard();
         m_spawnPoint = glm::vec3(0.0f, 0.5f, TestMapSpec::kSpawnZ);
         yaw = glm::pi<float>(); // south, across it
         arrived = "In the testing area. The creature lab is through the gate to the north, every model in the game to the east.";
@@ -1374,10 +1382,11 @@ void PredationGame::UpdateGrabbedView(float dt)
         m_heldFor = 0.0f;
     }
     m_wasHeld = held;
+    const bool gripped = held || HeldLocally(); // A giant's hold has no face to be turned to
     m_grabFlash = std::max(m_grabFlash - dt * 1.6f, 0.0f);
     m_struggleKick = std::max(m_struggleKick - dt * 5.0f, 0.0f);
     const bool jump = m_app->GetInput().IsActionDown("jump") && !m_paused && !m_app->IsConsoleOpen();
-    if (held && jump && !m_struggleJumpWasDown)
+    if (gripped && jump && !m_struggleJumpWasDown)
     {
         m_struggleKick = 1.0f;
         m_struggleSide = -m_struggleSide;
@@ -1881,22 +1890,14 @@ void PredationGame::EnterHidingSpot(int index)
 void PredationGame::PressInteract()
 {
     // Sitting, it is getting up
-    if (m_mySeat >= 0 && m_interactions.CurrentFocus().valid)
+    if (m_mySeat >= 0 && m_interactions.CurrentFocus().valid && !DeviceOpen())
     {
         TryInteract();
         return;
     }
-    if (m_mySeat >= 0)
+    if (m_mySeat >= 0 && !DeviceOpen())
     {
-        const int payload = m_mySeat >= kChairs ? m_mySeat : (m_map == MapChoice::Facility ? kSeats : 0) + m_mySeat;
-        if (m_sessionMode == SessionMode::Client)
-        {
-            m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Seat), static_cast<uint16_t>(payload));
-        }
-        else
-        {
-            PerformSeatInteraction(payload, LocalPlayerId());
-        }
+        GetUp();
         return;
     }
     // Up close to a device, it is stepping back from it
@@ -1913,6 +1914,22 @@ void PredationGame::PressInteract()
     else if (!m_supportDrone.Active())
     {
         m_spectateNext = true;
+    }
+}
+
+void PredationGame::GetUp()
+{
+    if (m_mySeat >= 0)
+    {
+        const int payload = m_mySeat >= kChairs ? m_mySeat : (m_map == MapChoice::Facility ? kSeats : 0) + m_mySeat;
+        if (m_sessionMode == SessionMode::Client)
+        {
+            m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Seat), static_cast<uint16_t>(payload));
+        }
+        else
+        {
+            PerformSeatInteraction(payload, LocalPlayerId());
+        }
     }
 }
 
@@ -2641,9 +2658,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
         }
 #endif
         // Sitting: jumping up out of the seat is getting up
-        if (m_mySeat >= 0 && input.WasActionPressed("jump") && !m_paused)
+        if (m_mySeat >= 0 && input.WasActionPressed("jump") && !m_paused && !DeviceOpen())
         {
-            PressInteract();
+            GetUp();
         }
         const bool lampKey = input.WasActionPressed("flashlight") && SuitWorn(LocalPlayerId());
         if (lampKey && !m_torchOn && m_torchCharge <= 0.0f && !LampGlows())
@@ -3230,7 +3247,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
         }
         else
         {
-        {
             // The weapon's shove, on the camera and on nothing else
             PlayerView shaken = m_player.View();
             const float shake = std::clamp(cv_cameraShake.Get(), 0.0f, 1.0f);
@@ -3257,22 +3273,21 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const float bob = std::clamp(cv_headBob.Get(), 0.0f, 1.0f);
             shaken.eyePosition.y -= shaken.bobOffset * (1.0f - bob) + shaken.landingDip * (1.0f - shake);
             view = shaken.ViewMatrix();
-        }
-            viewPosition = m_player.View().eyePosition;
+            viewPosition = shaken.eyePosition;
         }
         break;
     }
     }
 
     CinematicCamera(view, viewPosition, deltaSeconds, cv_fov.Get());
-    // Up close to a mission device
-    DeviceCamera(view, viewPosition);
-    SuitLockerCamera(view, viewPosition);
     // Sitting in the shuttle
     if (SeatedCamera(view, viewPosition))
     {
         m_cineFov = 0.0f;
     }
+    // Up close to a mission device
+    DeviceCamera(view, viewPosition);
+    SuitLockerCamera(view, viewPosition);
 
     // Where the picture is actually taken from this frame
     m_renderEye = viewPosition;
@@ -3439,7 +3454,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     const bool comingIn = m_cine.Active() && m_cine.Playing().name == "surface_insertion" && m_map == MapChoice::Facility;
     const float farPlane = titleShot ? 3000.0f : m_cineFar > 0.0f ? m_cineFar : comingIn ? 80000.0f : 16000.0f;
     const glm::mat4 projection = Depth::Perspective(verticalFov, aspect, nearPlane, farPlane);
-    renderer.SetCamera(view, projection);
+    renderer.SetCamera(view, projection, viewPosition);
     m_renderVerticalFov = verticalFov;
     m_renderAspect = aspect;
     m_viewProjection = projection * view;
@@ -4335,10 +4350,13 @@ void PredationGame::OnUpdate(double dt, double alpha)
             }
         }
 
-        // A giant's searchlight, everything in its beam throwing a shadow
-        if (PunctualLight lamp; GiantLamp(lamp))
+        // A giant's searchlights, everything in their beams throwing a shadow
+        for (size_t which = 0; m_giant && which < m_giant->LampCount(); ++which)
         {
-            othersTorches.push_back(lamp);
+            if (PunctualLight lamp; GiantLamp(which, lamp))
+            {
+                othersTorches.push_back(lamp);
+            }
         }
 
         // Everybody else's drone lamps
@@ -4478,17 +4496,18 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_mapReleaseIn = 1.0f;
         AskCampaign(CampaignAction::HoldMap, 0);
     }
-    if (m_hidingSpot >= 0 || !m_player.State().alive || DeviceOpen() || (m_mySeat >= 0 && (m_mySeat >= kSeats || m_cine.Active())))
+    if (m_hidingSpot >= 0 || !m_player.State().alive || DeviceOpen() || (m_mySeat >= 0 && (m_mySeat >= kChairs ? CinematicFilmed() : m_cine.Active())))
     {
         m_interactions.ClearFocus();
     }
     else if (m_mySeat >= 0)
     {
-        // From a seat, only the shuttle's own controls
-        m_missionProps.Reach(m_interactions, m_map == MapChoice::Facility, 5.0f);
+        // From a seat, whatever is in reach but what is got into
+        const bool shuttle = m_mySeat < kSeats;
+        m_missionProps.Reach(m_interactions, shuttle && m_map == MapChoice::Facility, shuttle ? 5.0f : 2.2f);
         m_interactions.UpdateFocus(m_scene, app.GetPhysics(), m_renderEye, m_renderForward);
         const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
-        if (focus.valid && focus.kind != InteractionKind::Launch && focus.kind != InteractionKind::ShuttleDoor)
+        if (focus.valid && (focus.kind == InteractionKind::HidingSpot || focus.kind == InteractionKind::Seat || focus.kind == InteractionKind::Lift))
         {
             m_interactions.ClearFocus();
         }
@@ -5068,7 +5087,8 @@ bgfx::TextureHandle PredationGame::DrawWeatherField()
     storm.toSun = -lit.sunDirection;
     storm.sun = std::clamp(lit.sunIntensity * 0.7f, 0.0f, 1.0f) * glm::smoothstep(0.0f, 0.15f, -lit.sunDirection.y);
     storm.haze = lit.fogColor;
-    storm.hazeEnd = lit.fogEnd;
+    // Dark against the sky from as far off as it is seen
+    storm.hazeEnd = lit.fogEnd * (Weather::KindOf(look.weather) == Weather::Kind::Rain ? 3.0f : 1.0f);
     storm.from = glm::mix(45.0f, 20.0f, std::clamp(m_eyeOutdoors, 0.0f, 1.0f));
     return m_app->GetPostProcess().DrawStorm(storm);
 }

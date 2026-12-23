@@ -5,9 +5,12 @@ $output v_color0, v_worldPos
 
 #include <bgfx_shader.sh>
 
+uniform vec4 u_viewOrigin; // where the view is drawn from
+
 void main()
 {
-	v_worldPos = mul(u_model[0], vec4(a_position, 1.0)).xyz;
-	gl_Position = mul(u_modelViewProj, vec4(a_position, 1.0));
+	vec4 at = mul(u_model[0], vec4(a_position, 1.0));
+	v_worldPos = at.xyz + u_viewOrigin.xyz;
+	gl_Position = mul(u_viewProj, at);
 	v_color0 = a_color0;
 }

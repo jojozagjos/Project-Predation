@@ -85,6 +85,7 @@ private:
     bgfx::UniformHandle m_uStorm = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uLamps = BGFX_INVALID_HANDLE;
     // x = 1 drawing its depth alone, 0 its colour
+    bgfx::UniformHandle m_uViewOrigin = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uPass = BGFX_INVALID_HANDLE;
 };
 

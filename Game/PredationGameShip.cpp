@@ -532,11 +532,9 @@ void PredationGame::UpdateShip()
     {
         return;
     }
-    // Aboard, nobody tires and no torch runs down
+    // Aboard, no torch runs down
     if (m_ship.Contains(m_player.State().position))
     {
-        m_player.State().stamina = 1.0f;
-        m_player.State().winded = false;
         m_torchCharge = 1.0f;
     }
     if (Interactable* console = m_interactions.Find(m_deployConsole))

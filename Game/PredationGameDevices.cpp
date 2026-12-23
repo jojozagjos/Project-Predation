@@ -934,53 +934,52 @@ void PredationGame::DrawWideScreen(ImageData& out, int high, const glm::vec3& he
     }
     std::sort(places.begin(), places.end(), [](const Place& a, const Place& b) { return a.metres < b.metres; });
 
-    // All the way round, the way you face at the top
-    const float round = (static_cast<float>(high) - 44.0f) * 0.5f - 10.0f;
-    const glm::vec2 hub{round + 14.0f, 44.0f + round + 10.0f};
-    const auto shareOf = [](float metres) { return std::clamp(std::log(1.0f + metres / 6.0f) / std::log(1.0f + 200.0f / 6.0f), 0.0f, 1.0f); };
-    canvas.Disc(hub, round, face.faint);
-    for (const float metres : {10.0f, 50.0f})
-    {
-        canvas.Ring(hub, round * shareOf(metres), 1.2f, face.dim);
-    }
-    canvas.Ring(hub, round, 2.5f, face.ink);
-    canvas.Stroke(hub - glm::vec2(0.0f, round), hub - glm::vec2(0.0f, round - 12.0f), 4.0f, face.ink);
-    canvas.FillQuad(hub + glm::vec2(0.0f, -10.0f), hub + glm::vec2(7.0f, 8.0f), hub + glm::vec2(0.0f, 4.0f), hub + glm::vec2(-7.0f, 8.0f), face.ink);
-    const float left = hub.x + round + 22.0f;
-    canvas.Fill(left - 11.0f, 52.0f, left - 9.0f, static_cast<float>(high) - 8.0f, face.dim);
-    const int rows = (high - 52) / 34;
+    // Its rings crowd together further out
+    const Fan fan(canvas);
+    const auto shareOf = [](float metres) { return std::clamp(std::log(1.0f + metres) / std::log(401.0f), 0.1f, 1.0f); };
+    fan.Draw(canvas, face, {{shareOf(10.0f), "10"}, {shareOf(60.0f), "60"}, {1.0f, "400"}});
+    const float middle = kScreenWide * 0.5f;
+    // The nearest of them told across the top, four to the screen
+    constexpr size_t kTold = 4;
+    const size_t told = std::min(places.size(), kTold);
+    const float each = static_cast<float>(kScreenWide - 24) / static_cast<float>(std::max<size_t>(told, 1));
+    int behind[2] = {0, 0};
     for (size_t p = 0; p < places.size(); ++p)
     {
         const Place& place = places[p];
         const Rgb ink = place.now ? face.lit : face.ink;
         const char letter[2] = {static_cast<char>('A' + static_cast<int>(std::min<size_t>(p, 25))), 0};
-        const glm::vec2 at = hub + glm::vec2(std::sin(place.bearing), -std::cos(place.bearing)) * (round - 13.0f) * shareOf(place.metres);
+        const bool ahead = std::abs(place.bearing) <= kFanHalf;
+        const float side = place.bearing > 0.0f ? 1.0f : -1.0f;
+        // Off the fan: in the corner on the side to turn to
+        const glm::vec2 at = ahead ? fan.At(place.bearing, shareOf(place.metres))
+                                   : glm::vec2(middle + side * (middle - 20.0f - 26.0f * static_cast<float>(behind[side > 0.0f ? 1 : 0]++)), fan.apex.y - 18.0f);
         if (place.now)
         {
             canvas.Ring(at, 13.0f + 9.0f * (1.0f - flash), 2.0f, face.lit, flash);
         }
         canvas.Disc(at, 11.0f, ink);
         canvas.Text(static_cast<int>(at.x) - canvas.TextWidth(letter, 2) / 2 + 1, static_cast<int>(at.y) - 7, letter, face.glass, 2);
-        if (static_cast<int>(p) >= rows)
+        if (p >= told)
         {
             continue;
         }
-        const int y = 56 + static_cast<int>(p) * 34;
-        canvas.Text(static_cast<int>(left), y, letter, ink, 3);
-        char number[16];
-        std::snprintf(number, sizeof(number), "%dM", static_cast<int>(std::lround(place.metres)));
-        canvas.Text(static_cast<int>(left) + 30, y, number, ink, 3);
+        char number[24];
+        std::snprintf(number, sizeof(number), "%s %d", letter, static_cast<int>(std::lround(place.metres)));
+        const float centre = 12.0f + each * (static_cast<float>(p) + 0.5f);
+        const int from = static_cast<int>(centre) - canvas.TextWidth(number, 4) / 2;
+        canvas.Text(from, 56, number, ink, 4);
         // On another floor
         if (const float rise = place.at.y - here.y; std::abs(rise) > 2.4f)
         {
             const float way = rise > 0.0f ? -1.0f : 1.0f;
-            const glm::vec2 tip{static_cast<float>(kScreenWide) - 18.0f, static_cast<float>(y) + 10.0f + way * 9.0f};
+            const glm::vec2 tip{static_cast<float>(from) - 14.0f, 69.0f + way * 9.0f};
             canvas.FillQuad(tip, tip + glm::vec2(9.0f, -way * 17.0f), tip + glm::vec2(0.0f, -way * 17.0f), tip + glm::vec2(-9.0f, -way * 17.0f), ink);
         }
     }
     if (places.empty())
     {
-        canvas.Text(static_cast<int>(left), 60, "NONE", face.dim, 3);
+        Middled(canvas, middle, 80, "NO SIGNAL", face.lit, 4);
     }
     Header(canvas, face, "OBJECTIVES");
     canvas.Lines();

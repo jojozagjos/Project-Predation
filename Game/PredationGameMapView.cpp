@@ -476,7 +476,7 @@ void PredationGame::RenderPlanetShot()
             found->second->SetShot(kPhotoSize, m_shotPixels);
         }
     }
-    if (m_shotWanted.empty() || m_shotWantedFor <= 0 || m_mapOpen || !m_planets.IsValid())
+    if (m_shotWanted.empty() || m_shotWantedFor <= 0 || m_mapOpen)
     {
         return;
     }
@@ -486,12 +486,35 @@ void PredationGame::RenderPlanetShot()
     {
         return;
     }
+    const auto take = [this](bgfx::TextureHandle picture)
+    {
+        if (!bgfx::isValid(m_shotRead))
+        {
+            m_shotRead = bgfx::createTexture2D(kPhotoSize, kPhotoSize, false, 1, bgfx::TextureFormat::BGRA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
+            m_shotPixels.resize(static_cast<size_t>(kPhotoSize) * kPhotoSize * 4);
+        }
+        bgfx::blit(Renderer::kViewMapPhoto + 1, m_shotRead, 0, 0, picture);
+        bgfx::readTexture(m_shotRead, m_shotPixels.data());
+        m_shotFor = m_shotWanted;
+        m_shotReadIn = 3;
+    };
+    if (m_shotWanted.rfind("good:", 0) == 0)
+    {
+        // Something of the stores
+        static_assert(ItemIcons::kTurnSize == kPhotoSize);
+        const std::string key = m_shotWanted.substr(m_shotWanted.rfind("part:") != std::string::npos ? m_shotWanted.rfind("part:") + 5 : 5);
+        if (m_itemIcons.Turning(key, Renderer::kViewMapPhoto, static_cast<float>(m_campaign.clock - m_shotFrom) * 0.7f + 0.6f, m_app->GetSceneRenderer(), m_app->GetMeshes()))
+        {
+            take(m_itemIcons.TurningTexture());
+        }
+        return;
+    }
     unsigned long long in = 0;
     int which = -1;
     int region = -1;
     const bool read = std::sscanf(m_shotWanted.c_str(), "planet:%llu:%d:%d", &in, &which, &region) == 3;
     const StarSystem* system = read ? m_universe.System(SystemId::Unpack(in)) : nullptr;
-    if (system == nullptr || which < 0 || which >= static_cast<int>(system->bodies.size()))
+    if (system == nullptr || !m_planets.IsValid() || which < 0 || which >= static_cast<int>(system->bodies.size()))
     {
         return;
     }
@@ -509,15 +532,7 @@ void PredationGame::RenderPlanetShot()
         return;
     }
     m_photoReady = false;
-    if (!bgfx::isValid(m_shotRead))
-    {
-        m_shotRead = bgfx::createTexture2D(kPhotoSize, kPhotoSize, false, 1, bgfx::TextureFormat::BGRA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
-        m_shotPixels.resize(static_cast<size_t>(kPhotoSize) * kPhotoSize * 4);
-    }
-    bgfx::blit(Renderer::kViewMapPhoto + 1, m_shotRead, 0, 0, m_photoTexture);
-    bgfx::readTexture(m_shotRead, m_shotPixels.data());
-    m_shotFor = m_shotWanted;
-    m_shotReadIn = 3;
+    take(m_photoTexture);
 }
 
 void PredationGame::RenderMapPhoto(const StarSystem& system, const Body& body, float turn)
@@ -2472,7 +2487,7 @@ void PredationGame::DrawMapJobs()
         return;
     }
     const ImVec2 origin = ImGui::GetMainViewport()->Pos;
-    ImGui::SetNextWindowPos({origin.x + 338.0f, origin.y + 74.0f});
+    ImGui::SetNextWindowPos({origin.x + 16.0f + (m_mapLevel == MapLevel::Body ? 372.0f : 310.0f) + 12.0f, origin.y + 74.0f});
     ImGui::SetNextWindowSizeConstraints({270.0f, 0.0f}, {270.0f, 400.0f});
     if (ImGui::Begin("##mapjobs", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize))
     {

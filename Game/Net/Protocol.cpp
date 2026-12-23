@@ -409,7 +409,7 @@ void WriteSnapshot(BitWriter& writer, const SnapshotMessage& message)
         writer.WriteBool(player.heldBy != kNotHeld);
         if (player.heldBy != kNotHeld)
         {
-            writer.WriteBits(player.heldBy, 4);
+            writer.WriteBits(player.heldBy, 8);
             writer.WriteQuantised(player.struggle, 0.0f, 1.0f, 6);
         }
         WriteDroneState(writer, player.drone);
@@ -458,7 +458,7 @@ bool ReadSnapshot(BitReader& reader, SnapshotMessage& out)
         player.heldBy = kNotHeld;
         if (reader.ReadBool())
         {
-            player.heldBy = static_cast<uint8_t>(reader.ReadBits(4));
+            player.heldBy = static_cast<uint8_t>(reader.ReadBits(8));
             player.struggle = reader.ReadQuantised(0.0f, 1.0f, 6);
         }
         player.drone = ReadDroneState(reader);
@@ -564,7 +564,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.index & 0xFu, 4);
         writer.WriteBits(message.other & 0xFu, 4);
         writer.WriteBits(std::min<uint32_t>(message.item, 4095u), 12);
-        writer.WriteBits(std::min<uint32_t>(message.rounds, 4095u), 12);
+        writer.WriteBits(message.rounds, 16);
         // The stores' search, when there is one
         writer.WriteBool(message.packed[0] != 0);
         for (size_t i = 0; message.packed[0] != 0 && i < 4; ++i)
@@ -858,7 +858,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.index = static_cast<uint16_t>(reader.ReadBits(4));
         out.other = static_cast<uint8_t>(reader.ReadBits(4));
         out.item = static_cast<uint16_t>(reader.ReadBits(12));
-        out.rounds = static_cast<uint16_t>(reader.ReadBits(12));
+        out.rounds = static_cast<uint16_t>(reader.ReadBits(16));
         if (reader.ReadBool())
         {
             for (size_t i = 0; i < 4; ++i)
@@ -1630,6 +1630,8 @@ void WriteCreatureState(BitWriter& writer, const CreatureStateMessage& message)
         }
         writer.WriteQuantised(std::clamp(giant.thrown + 1.0f, 0.0f, 15.0f), 0.0f, 15.0f, 8);
         writer.WriteQuantised(std::clamp(giant.pullOut, 0.0f, 4.0f), 0.0f, 4.0f, 6);
+        writer.WriteBits(giant.signal, 3);
+        writer.WriteQuantised(std::clamp(giant.signalFor, 0.0f, 8.0f), 0.0f, 8.0f, 8);
     }
 }
 
@@ -1700,6 +1702,8 @@ bool ReadCreatureState(BitReader& reader, CreatureStateMessage& out)
         giant.thrown = reader.ReadQuantised(0.0f, 15.0f, 8) - 1.0f;
         giant.thrown = giant.thrown < -0.5f ? -1.0f : std::max(giant.thrown, 0.0f);
         giant.pullOut = reader.ReadQuantised(0.0f, 4.0f, 6);
+        giant.signal = static_cast<uint8_t>(reader.ReadBits(3));
+        giant.signalFor = reader.ReadQuantised(0.0f, 8.0f, 8);
     }
     return !reader.Overran();
 }

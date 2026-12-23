@@ -114,6 +114,14 @@ const char* BodyBuildName(BodyBuild build)
         return "hunched";
     case BodyBuild::Long:
         return "long-bodied";
+    case BodyBuild::Hulking:
+        return "hulking";
+    case BodyBuild::Waisted:
+        return "wasp-waisted";
+    case BodyBuild::Shelled:
+        return "shelled";
+    case BodyBuild::Sprawling:
+        return "sprawling";
     case BodyBuild::Count:
         break;
     }
@@ -127,15 +135,13 @@ const char* HeadShapeName(HeadShape shape)
     case HeadShape::Ordinary:
         return "ordinary head";
     case HeadShape::Skull:
-        return "skull";
+        return "gaunt head";
     case HeadShape::Snout:
         return "long snout";
     case HeadShape::Pitted:
         return "pitted head";
-    case HeadShape::Hammer:
-        return "hammer head";
-    case HeadShape::Petals:
-        return "mandibled head";
+    case HeadShape::Beak:
+        return "beaked head";
     case HeadShape::Maw:
         return "all mouth";
     case HeadShape::Count:
@@ -238,29 +244,41 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         const float b = look.Unit();
         if (crawler)
         {
-            a.build = b < 0.35f ? BodyBuild::Ordinary : b < 0.6f ? BodyBuild::Gaunt : b < 0.75f ? BodyBuild::Heavy
-                    : b < 0.88f ? BodyBuild::Stilted : BodyBuild::Hunched;
+            a.build = b < 0.25f ? BodyBuild::Ordinary : b < 0.45f ? BodyBuild::Gaunt : b < 0.56f ? BodyBuild::Heavy
+                    : b < 0.7f ? BodyBuild::Stilted : b < 0.8f ? BodyBuild::Hunched : BodyBuild::Hulking;
         }
         else
         {
-            a.build = b < 0.2f ? BodyBuild::Ordinary : b < 0.34f ? BodyBuild::Gaunt : b < 0.48f ? BodyBuild::Heavy
-                    : b < 0.62f ? BodyBuild::Stilted : b < 0.76f ? BodyBuild::Low : b < 0.88f ? BodyBuild::Hunched
-                    : BodyBuild::Long;
+            a.build = b < 0.12f ? BodyBuild::Ordinary : b < 0.22f ? BodyBuild::Gaunt : b < 0.31f ? BodyBuild::Heavy
+                    : b < 0.41f ? BodyBuild::Stilted : b < 0.49f ? BodyBuild::Low : b < 0.57f ? BodyBuild::Hunched
+                    : b < 0.65f ? BodyBuild::Long : b < 0.75f ? BodyBuild::Hulking : b < 0.85f ? BodyBuild::Waisted
+                    : b < 0.93f ? BodyBuild::Shelled : BodyBuild::Sprawling;
             // Something that stands on two legs is not built low or long
             if (a.plan == BodyPlan::Biped && (a.build == BodyBuild::Low || a.build == BodyBuild::Long))
             {
                 a.build = a.build == BodyBuild::Low ? BodyBuild::Heavy : BodyBuild::Stilted;
             }
+            if (a.build == BodyBuild::Sprawling && a.plan == BodyPlan::Biped)
+            {
+                a.build = BodyBuild::Hunched;
+            }
         }
         const float h = look.Unit();
         if (crawler)
         {
-            a.headShape = h < 0.2f ? HeadShape::Skull : h < 0.55f ? HeadShape::Petals : h < 0.8f ? HeadShape::Maw : HeadShape::Pitted;
+            a.headShape = h < 0.4f ? HeadShape::Skull : h < 0.75f ? HeadShape::Maw : h < 0.88f ? HeadShape::Pitted : HeadShape::Ordinary;
         }
         else
         {
-            a.headShape = h < 0.24f ? HeadShape::Ordinary : h < 0.38f ? HeadShape::Pitted : h < 0.52f ? HeadShape::Hammer
-                        : h < 0.68f ? HeadShape::Maw : h < 0.9f ? HeadShape::Petals : HeadShape::Skull;
+            a.headShape = h < 0.28f ? HeadShape::Ordinary : h < 0.4f ? HeadShape::Snout : h < 0.52f ? HeadShape::Pitted : h < 0.65f ? HeadShape::Beak
+                        : h < 0.8f ? HeadShape::Maw : HeadShape::Skull;
+            // Some of those on two legs are built as a person is
+            SeededRandom built(AnatomyStream(seed & ~CreatureSeed::kVariantBits) ^ 0x9E6C63D0876A9A47ull);
+            a.person = a.plan == BodyPlan::Biped && built.Unit() < 0.4f;
+            if (a.person && (a.build == BodyBuild::Shelled || a.build == BodyBuild::Hunched))
+            {
+                a.build = BodyBuild::Gaunt;
+            }
         }
         const float p = look.Unit();
         a.pattern = p < 0.5f ? SkinPattern::Mottled : p < 0.75f ? SkinPattern::Spotted : SkinPattern::Striped;
@@ -302,6 +320,26 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         bodyScale = {1.7f, 0.85f, 0.8f};
         legHeight = 0.7f;
         break;
+    case BodyBuild::Hulking:
+        bodyScale = {1.0f, 1.28f, 1.22f};
+        legThickness = 1.3f;
+        extraHunch = 0.24f;
+        break;
+    case BodyBuild::Waisted:
+        bodyScale = {1.2f, 0.9f, 0.95f};
+        legThickness = 0.8f;
+        legHeight = 1.15f;
+        break;
+    case BodyBuild::Shelled:
+        bodyScale = {1.05f, 1.35f, 1.15f};
+        legThickness = 1.2f;
+        legHeight = 0.75f;
+        break;
+    case BodyBuild::Sprawling:
+        bodyScale = {1.3f, 1.1f, 0.78f};
+        legThickness = 1.15f;
+        legHeight = 0.55f;
+        break;
     default:
         break;
     }
@@ -334,6 +372,10 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
     default:
         break;
     }
+    if (a.person && CreatureSeed::Size(seed) != CreatureSize::Big)
+    {
+        s = std::min(s, 1.15f);
+    }
 
     switch (a.plan)
     {
@@ -365,13 +407,22 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         a.depth = random.Range(0.4f, 0.6f) * s;
         a.hipHeight = random.Range(0.8f, 1.2f) * s;
         a.hunch = random.Range(0.0f, 0.1f) * s;
+        if (a.person)
+        {
+            // Leaning well forward at its lowest
+            a.length = random.Range(0.36f, 0.48f) * s;
+            a.width = random.Range(0.36f, 0.46f) * s;
+            a.depth = random.Range(0.21f, 0.28f) * s;
+            a.hipHeight = random.Range(0.85f, 1.15f) * s;
+            a.hunch = a.length;
+        }
         break;
     }
     a.length *= bodyScale.x;
     a.width *= bodyScale.y;
     a.depth *= bodyScale.z;
     a.hipHeight = std::max(a.hipHeight * legHeight, 0.26f);
-    a.hunch += extraHunch * s;
+    a.hunch = a.person ? a.length * 1.35f : a.hunch + extraHunch * s;
     a.segments = RangeInt(random, 3, 6);
     a.taper = random.Range(0.0f, 0.4f);
 
@@ -394,10 +445,26 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         leg.footSpread = a.plan == BodyPlan::Hexapod ? a.width * 0.5f + random.Range(0.4f, 0.75f) * s
                                                      : leg.hipSpread + random.Range(0.0f, 0.08f) * s;
         leg.thickness = (a.plan == BodyPlan::Hexapod   ? random.Range(0.035f, 0.06f)
-                         : a.plan == BodyPlan::Biped   ? random.Range(0.08f, 0.12f)
+                         : a.plan == BodyPlan::Biped   ? random.Range(0.095f, 0.135f)
                                                        : random.Range(0.05f, 0.09f)) * s;
         leg.foot = random.Range(0.1f, 0.2f) * s;
         float bend = random.Range(1.12f, 1.3f);
+        if (a.plan == BodyPlan::Biped)
+        {
+            // Sprung, on long feet
+            bend = 1.32f + 0.9f * (bend - 1.12f);
+            leg.foot = 0.17f * s + 0.6f * leg.foot;
+            leg.footSpread += 0.05f * s;
+            if (a.person)
+            {
+                bend = random.Range(1.03f, 1.1f);
+                leg.along = 1.0f;
+                leg.hipSpread = a.width * 0.32f;
+                leg.footSpread = leg.hipSpread + 0.03f * s;
+                leg.thickness = random.Range(0.062f, 0.08f) * s;
+                leg.foot = random.Range(0.15f, 0.2f) * s;
+            }
+        }
         if (crawler)
         {
             // Arms at the very front, from the ends of the shoulders
@@ -417,6 +484,16 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
             }
         }
         leg.thickness *= legThickness * (manyLegged ? 0.8f : 1.0f);
+        if (a.build == BodyBuild::Hulking && !crawler && pairs > 1)
+        {
+            // Walking on great forelimbs
+            leg.thickness *= p == 0 ? 1.3f : 0.85f;
+            leg.footForward -= p == 0 ? 0.12f * s : 0.0f;
+        }
+        if (a.build == BodyBuild::Sprawling && a.plan == BodyPlan::Quadruped)
+        {
+            leg.footSpread = leg.hipSpread + (0.26f + 0.5f * (leg.footSpread - leg.hipSpread) / s) * s;
+        }
         const float drop = a.HipY(leg.along) - leg.thickness;
         const float out = leg.footSpread - leg.hipSpread;
         const float reach = std::sqrt(drop * drop + out * out + leg.footForward * leg.footForward);
@@ -424,8 +501,48 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         leg.upper = total * random.Range(0.42f, 0.55f);
         leg.lower = total - leg.upper;
         // Hind legs of a four-legged one, and both of a two-legged one
-        leg.backwardKnee = a.plan == BodyPlan::Biped || (a.plan == BodyPlan::Quadruped && p == pairs - 1);
+        leg.backwardKnee = (a.plan == BodyPlan::Biped && !a.person) || (a.plan == BodyPlan::Quadruped && p == pairs - 1);
         a.legs.push_back(leg);
+    }
+
+    // Arms it carries folded before it: small ones, long clawed ones, or a pair of scythes
+    {
+        SeededRandom arms(AnatomyStream(seed) ^ 0x8F14E45FCEEA167Aull);
+        const float luck = arms.Unit();
+        const float kind = arms.Unit();
+        const float share = a.plan == BodyPlan::Biped ? 0.7f : a.plan == BodyPlan::Hexapod ? (manyLegged ? 0.2f : 0.45f) : a.plan == BodyPlan::Quadruped ? 0.12f : 0.0f;
+        if (a.person)
+        {
+            // Hanging to its knees, and further
+            LegPair arm;
+            arm.arm = true;
+            arm.held = true;
+            const float reach = (1.6f * a.length + 0.3f * a.hipHeight) * arms.Range(0.85f, 1.3f);
+            arm.along = 0.0f;
+            arm.hipSpread = a.width * 0.48f;
+            arm.footSpread = arm.hipSpread + 0.04f * s;
+            arm.upper = reach * 0.49f;
+            arm.lower = reach * 0.51f;
+            arm.foot = arms.Range(0.13f, 0.21f) * s;
+            arm.thickness = arms.Range(0.044f, 0.058f) * s * (a.build == BodyBuild::Hulking || a.build == BodyBuild::Heavy ? 1.35f : 1.0f);
+            a.legs.push_back(arm);
+        }
+        else if (luck < share)
+        {
+            LegPair arm;
+            arm.arm = true;
+            arm.held = true;
+            arm.blade = kind > (a.plan == BodyPlan::Biped ? 0.72f : 0.5f);
+            const float size = (arm.blade ? arms.Range(0.3f, 0.42f) : kind < 0.4f ? arms.Range(0.17f, 0.24f) : arms.Range(0.3f, 0.44f)) * s;
+            arm.along = 0.02f;
+            arm.hipSpread = a.width * 0.42f;
+            arm.footSpread = arm.hipSpread + 0.04f * s;
+            arm.upper = size;
+            arm.lower = size * arms.Range(0.95f, 1.15f);
+            arm.foot = size * (arm.blade ? 1.05f : 0.34f);
+            arm.thickness = size * (kind < 0.4f ? 0.17f : 0.14f) * (a.build == BodyBuild::Gaunt ? 0.8f : 1.0f);
+            a.legs.push_back(arm);
+        }
     }
 
     a.neckLength = (a.plan == BodyPlan::Hexapod   ? random.Range(0.05f, 0.15f)
@@ -516,17 +633,12 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         a.eyes = 2;
         a.eyeSize *= 0.7f;
         break;
-    case HeadShape::Hammer:
-        a.headWidth *= 1.9f;
-        a.headLength *= 0.8f;
-        a.snout = std::min(a.snout, 1.0f);
-        break;
-    case HeadShape::Petals:
-        a.snout = std::clamp(a.snout, 1.05f, 1.35f);
-        a.teeth = std::max(a.teeth, 10);
+    case HeadShape::Beak:
+        a.tusks = 0;
         break;
     case HeadShape::Maw:
-        a.headDepth *= 1.3f;
+        a.headWidth *= 1.2f;
+        a.headDepth *= 1.15f;
         a.jawLength *= 1.35f;
         a.gape = std::max(a.gape, 0.8f);
         a.toothLength *= 1.35f;
@@ -535,6 +647,27 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
     default:
         break;
     }
+    // A head in keeping with what carries it
+    if (a.person)
+    {
+        a.headLength = std::clamp(a.headLength, 0.24f * s, 0.33f * s);
+        a.headWidth = random.Range(0.16f, 0.2f) * s;
+        a.neckThickness = a.headWidth * random.Range(0.55f, 0.7f);
+        a.neckLength = random.Range(0.12f, 0.22f) * s;
+        a.frills = 0.0f;
+        a.fingers = std::max(a.fingers, 4);
+        a.plates = 0;
+        a.growths *= 0.4f;
+        a.tailLength = 0.0f;
+        a.spineLength *= 0.5f;
+    }
+    else if (!crawler)
+    {
+        a.headLength = std::clamp(a.headLength, 0.3f * a.length, 0.52f * a.length);
+        a.headWidth = std::clamp(a.headWidth, 0.5f * a.width, 0.92f * a.width);
+    }
+    a.headWidth = std::clamp(a.headWidth, 0.5f * a.headLength, 0.95f * a.headLength);
+    a.headDepth = std::clamp(a.headDepth, 0.45f * a.headLength, 0.85f * a.headLength);
     // Its colours and its outline (CreatureSkin)
     {
         SeededRandom paint(AnatomyStream(seed) ^ 0x2545F4914F6CDD1Dull);
@@ -559,6 +692,20 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
             a.photophores = RangeInt(paint, 6, 18);
         }
         // Its outline
+        if (a.person)
+        {
+            // Skin, more than a hide: pale, sallow, bruised, raw, dead or dark
+            constexpr std::array<glm::vec3, 7> kSkinTones{glm::vec3{0.6f, 0.47f, 0.4f}, glm::vec3{0.55f, 0.46f, 0.29f}, glm::vec3{0.36f, 0.27f, 0.35f}, glm::vec3{0.47f, 0.17f, 0.14f},
+                                                          glm::vec3{0.4f, 0.46f, 0.41f}, glm::vec3{0.13f, 0.085f, 0.07f}, glm::vec3{0.68f, 0.62f, 0.56f}};
+            const glm::vec3 tone = kSkinTones[static_cast<size_t>(RangeInt(paint, 0, static_cast<int>(kSkinTones.size()) - 1))];
+            const float light = std::max({tone.x, tone.y, tone.z});
+            a.skin = glm::mix(vary(tone, 0.08f), a.skin, 0.28f);
+            a.underside = glm::mix(vary(tone * 1.08f, 0.06f), a.underside, 0.22f);
+            a.markings = glm::mix(tone * glm::vec3(0.55f, 0.36f, 0.4f), a.markings, 0.25f + 0.2f * (1.0f - light));
+            a.pattern = paint.Unit() < 0.5f ? SkinPattern::Veined : SkinPattern::Mottled;
+            a.patternContrast *= 0.6f;
+            a.roughness = paint.Range(0.5f, 0.72f);
+        }
         const float horns = paint.Unit();
         a.horns = horns < 0.2f ? 2 : horns < 0.32f ? 4 : 0;
         a.hornLength = a.horns > 0 ? paint.Range(0.35f, 1.0f) : 0.0f;
@@ -589,7 +736,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         }
         else if (a.plan == BodyPlan::Biped)
         {
-            a.uprightLean = 0.25f + 0.25f * how;
+            a.uprightLean = a.person ? 1.24f + 0.2f * how : 0.25f + 0.25f * how;
         }
     }
     // More to its outline
@@ -610,13 +757,13 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         {
             (void)more.Range(0.8f, 2.2f);
         }
-        if (a.crest <= 0.0f && more.Unit() < 0.16f)
+        if (a.crest <= 0.0f && more.Unit() < 0.16f && !a.person)
         {
             a.quills = RangeInt(more, 10, 18);
             a.quillLength = more.Range(0.25f, 0.6f);
         }
         a.spurs = more.Unit() < 0.2f;
-        if (a.crest <= 0.0f && a.quills == 0 && !crawler && more.Unit() < 0.14f)
+        if (a.crest <= 0.0f && a.quills == 0 && !crawler && !a.person && more.Unit() < 0.14f)
         {
             a.fins = RangeInt(more, 2, 4);
             a.finHeight = more.Range(0.25f, 0.55f);
@@ -644,7 +791,8 @@ CreatureAnatomy::RestPose CreatureAnatomy::Rest() const
 
     // Neck forward and a little down
     pose.neckBase = pose.shoulders + glm::vec3(0.0f, depth * 0.1f, -0.05f);
-    const glm::vec3 neckDirection = glm::normalize(plan == BodyPlan::Biped     ? glm::vec3(0.0f, 0.35f, -1.0f)
+    const glm::vec3 neckDirection = glm::normalize(person                      ? glm::vec3(0.0f, 0.85f, -0.7f)
+                                                   : plan == BodyPlan::Biped     ? glm::vec3(0.0f, 0.35f, -1.0f)
                                                    : plan == BodyPlan::Crawler ? glm::vec3(0.0f, 0.08f, -1.0f)
                                                                                : glm::vec3(0.0f, -0.15f, -1.0f));
     pose.head = pose.neckBase + neckDirection * neckLength + glm::vec3(0.0f, 0.0f, -headLength * 0.5f);
@@ -655,9 +803,7 @@ CreatureAnatomy::RestPose CreatureAnatomy::Rest() const
         const float row = static_cast<float>(k);
         for (const float side : {-1.0f, 1.0f})
         {
-            // A hammer head carries its eyes out at the ends of it
-            const float spread = headShape == HeadShape::Hammer ? 0.43f : 0.21f;
-            pose.eyes.push_back(pose.head + glm::vec3(side * headWidth * (spread + 0.07f * row),
+            pose.eyes.push_back(pose.head + glm::vec3(side * headWidth * (0.21f + 0.07f * row),
                                                       headDepth * (0.1f + 0.14f * row),
                                                       -headLength * (0.3f - 0.17f * row)));
         }
@@ -672,6 +818,10 @@ CreatureAnatomy::RestPose CreatureAnatomy::Rest() const
             Leg leg;
             leg.hip = {side * pair.hipSpread, y, z};
             leg.foot = {side * pair.footSpread, 0.0f, z + pair.footForward};
+            if (pair.held)
+            {
+                leg.foot = leg.hip + HeldAt(pair, side) - glm::vec3(0.0f, pair.thickness, 0.0f);
+            }
             leg.pair = &pair;
             leg.side = side;
             pose.legs.push_back(leg);
@@ -682,6 +832,12 @@ CreatureAnatomy::RestPose CreatureAnatomy::Rest() const
     pose.tailDirection = glm::normalize(plan == BodyPlan::Biped ? glm::vec3(0.0f, 0.05f, 1.0f)
                                                                 : glm::vec3(0.0f, -0.25f, 1.0f));
     return pose;
+}
+
+glm::vec3 CreatureAnatomy::HeldAt(const LegPair& pair, float side)
+{
+    const float span = pair.upper + pair.lower;
+    return pair.blade ? glm::vec3(side * span * 0.06f, -span * 0.04f, -span * 0.42f) : glm::vec3(side * span * 0.02f, -span * 0.3f, -span * 0.46f);
 }
 
 float CreatureAnatomy::HipY(float along) const
@@ -706,7 +862,7 @@ std::string CreatureAnatomy::Describe() const
     char line[480];
     std::snprintf(line, sizeof(line),
                   "%s %s, %s, %.1f m long overall, %.2f m tall, %d eyes, %s%s%s%s; %s, %s%s%s",
-                  BodyBuildName(build), plan == BodyPlan::Hexapod && legs.size() > 3 ? "many-legged" : BodyPlanName(plan), HeadShapeName(headShape), OverallLength(), TopHeight(), eyes,
+                  BodyBuildName(build), person ? "upright person" : plan == BodyPlan::Hexapod && legs.size() > 3 ? "many-legged" : BodyPlanName(plan), HeadShapeName(headShape), OverallLength(), TopHeight(), eyes,
                   tailLength > 0.05f ? "a tail" : "no tail", plates > 0 ? ", plated" : "",
                   spines > 0 ? ", spined" : "", growths > 0.0f ? ", covered in growths" : "", ColourFamilyName(family), SkinPatternName(pattern),
                   horns > 0 ? ", horned" : "", crest > 0.0f ? ", a sail" : "");
@@ -714,6 +870,10 @@ std::string CreatureAnatomy::Describe() const
     if (tailEnd != TailEnd::Plain)
     {
         text += std::string(", its tail ending in ") + (tailEnd == TailEnd::Club ? "a club" : tailEnd == TailEnd::Fan ? "a fan" : "spikes");
+    }
+    for (const LegPair& pair : legs)
+    {
+        text += !pair.held ? "" : pair.blade ? ", scythes for arms" : pair.upper > hipHeight * 0.3f ? ", long arms" : ", small arms";
     }
     text += tusks > 0 ? ", tusks" : "";
     text += quills > 0 ? ", a mane of quills" : "";
@@ -742,13 +902,18 @@ CreatureCapabilities CreatureCapabilities::From(const CreatureAnatomy& a)
 
     // Speed from its legs, and a little less for the weight they carry
     float legLength = 0.0f;
+    float walkedOn = 0.0f;
     for (const LegPair& leg : a.legs)
     {
-        legLength += leg.upper + leg.lower;
+        if (!leg.held)
+        {
+            legLength += leg.upper + leg.lower;
+            walkedOn += 1.0f;
+        }
     }
-    legLength /= static_cast<float>(std::max<size_t>(a.legs.size(), 1));
+    legLength /= std::max(walkedOn, 1.0f);
     // A many-legged one a runner
-    const float planPace = a.plan == BodyPlan::Biped ? 1.08f : (a.plan == BodyPlan::Hexapod ? (a.legs.size() > 3 ? 1.2f : 0.95f) : 1.0f);
+    const float planPace = a.plan == BodyPlan::Biped ? 1.08f : (a.plan == BodyPlan::Hexapod ? (walkedOn > 3.5f ? 1.2f : 0.95f) : 1.0f);
     c.runSpeed = std::clamp((3.0f + 2.8f * legLength) * planPace * (1.05f - c.mass / 2500.0f), 3.6f, 6.8f);
     c.walkSpeed = c.runSpeed * 0.32f;
 
@@ -788,8 +953,9 @@ CreatureCapabilities CreatureCapabilities::From(const CreatureAnatomy& a)
         const float share = a.plan == BodyPlan::Quadruped ? 0.6f : a.plan == BodyPlan::Hexapod ? 0.5f : a.plan == BodyPlan::Biped ? 0.35f : 0.25f;
         c.swims = luck < share;
     }
-    // Too big for a door
-    c.outdoors = CreatureSeed::Size(a.seed) == CreatureSize::Big || height > 2.7f || a.width > 1.15f;
+    c.stooped = std::min(height, a.hipHeight * 0.6f + a.depth * 0.65f + 0.15f * a.hunch + a.headDepth * 0.5f);
+    // Too big for a door, bent down as low as it goes
+    c.outdoors = CreatureSeed::Size(a.seed) == CreatureSize::Big || c.stooped > 1.95f || a.width > 1.15f;
     // Anything that climbs gets up nearly three metres
     c.jump = c.climbs ? 2.7f : std::clamp(0.5f + legLength * 0.95f, 0.8f, 1.95f);
     c.verticalReach = std::clamp(height * 0.75f + 0.45f + (a.plan == BodyPlan::Crawler ? 0.35f : 0.0f), 1.2f, 2.8f);

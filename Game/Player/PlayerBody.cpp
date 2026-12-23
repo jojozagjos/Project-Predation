@@ -668,6 +668,20 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
     m_pose_blend.footSpread = SmoothTowards(m_pose_blend.footSpread, target.footSpread, blend, dt);
     m_pose_blend.armForwardDeg = SmoothTowards(m_pose_blend.armForwardDeg, target.armForwardDeg, blend, dt);
 
+    // No more upright than leaves the hips over the floor
+    m_offFloor = (m_offFloor || state.stance == PlayerStance::Prone) && !state.swimming && !state.climbing && !state.mantling &&
+                 (state.stance == PlayerStance::Prone || view.eyeHeight < playerConfig.crouchEyeHeight - 0.02f);
+    if (m_offFloor)
+    {
+        const float up = std::clamp((view.eyeHeight - playerConfig.proneEyeHeight) / std::max(playerConfig.crouchEyeHeight - playerConfig.proneEyeHeight, 0.1f), 0.0f, 1.0f);
+        const float hips = glm::mix(0.16f, 0.45f, up);
+        const float over = glm::degrees(std::acos(std::clamp((view.eyeHeight - hips) / (m_rig.height * 0.445f), 0.0f, 1.0f)));
+        m_pose_blend.pelvisPitchDeg = std::max(m_pose_blend.pelvisPitchDeg, std::min(over, m_config.prone.pelvisPitchDeg));
+        const float lying = m_pose_blend.pelvisPitchDeg / 90.0f;
+        m_pose_blend.footBackRatio = std::max(m_pose_blend.footBackRatio, m_config.prone.footBackRatio * glm::smoothstep(0.15f, 1.0f, lying));
+        m_pose_blend.spineLeanDeg = std::min(m_pose_blend.spineLeanDeg, m_config.crouch.spineLeanDeg * (1.0f - lying));
+    }
+
     const float pelvisPitch = glm::radians(m_pose_blend.pelvisPitchDeg);
     const float spineLean = glm::radians(m_pose_blend.spineLeanDeg);
     m_flatness = std::clamp(m_pose_blend.pelvisPitchDeg / 90.0f, 0.0f, 1.0f);
@@ -2854,6 +2868,7 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         }
 
         FootState& hand = m_hands[static_cast<size_t>(side)];
+        const std::array<glm::mat4, 3> upright{m_pose.Global(m_rig.upperArm[side]), m_pose.Global(m_rig.lowerArm[side]), m_pose.Global(m_rig.hand[side])};
         const glm::vec3 restHand = m_pose.GlobalPosition(m_rig.hand[side]);
         glm::vec3 blended = glm::mix(restHand, target, m_flatness);
 
@@ -2884,6 +2899,13 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         hand.planted = lift < 0.01f;
 
         glm::vec3 elbowPole = elbow - (shoulder + hand.position) * 0.5f;
+        // Up off the floor, the elbow over to where it hangs
+        const float crawling = glm::smoothstep(0.02f, 0.55f, m_flatness);
+        const glm::vec3 hungPole = glm::vec3(upright[1][3]) - (shoulder + restHand) * 0.5f;
+        if (crawling < 1.0f && glm::length(hungPole) > 1e-3f && glm::length(elbowPole) > 1e-3f)
+        {
+            elbowPole = glm::normalize(glm::mix(glm::normalize(hungPole), glm::normalize(elbowPole), crawling) + glm::vec3(1e-4f)) * 0.2f;
+        }
         TwoBoneIKResult ik = SolveTwoBoneIK(shoulder, hand.position, elbowPole,
                                             m_rig.upperArmLength, m_rig.lowerArmLength);
         const float under = std::clamp((floor + 0.08f - ik.jointPosition.y) / 0.06f, 0.0f, 1.0f);
@@ -2900,17 +2922,30 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
 
         const glm::vec3 hinge =
             glm::cross(ik.jointPosition - shoulder, ik.endPosition - ik.jointPosition);
-        m_pose.SetGlobal(m_skeleton, m_rig.upperArm[side],
-                         SegmentFrame(m_rig.upperArm[side], shoulder, ik.jointPosition, hinge));
-        m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side],
-                         SegmentFrame(m_rig.lowerArm[side], ik.jointPosition, ik.endPosition, hinge));
+        // Turned about its own length as it hangs, and as it lies
+        const auto turned = [&](const glm::mat4& hung, const glm::vec3& was, const glm::vec3& now, const glm::mat4& laid)
+        {
+            if (crawling >= 1.0f || glm::length(was) < 1e-4f || glm::length(now) < 1e-4f)
+            {
+                return laid;
+            }
+            const glm::quat hanging = glm::rotation(glm::normalize(was), glm::normalize(now)) * glm::normalize(glm::quat_cast(glm::mat3(hung)));
+            return glm::translate(glm::mat4(1.0f), glm::vec3(laid[3])) *
+                   glm::mat4_cast(glm::slerp(hanging, glm::normalize(glm::quat_cast(glm::mat3(laid))), crawling));
+        };
         const glm::vec3 forearm = ik.endPosition - ik.jointPosition;
+        const glm::vec3 hungForearm = glm::vec3(upright[2][3] - upright[1][3]);
+        m_pose.SetGlobal(m_skeleton, m_rig.upperArm[side],
+                         turned(upright[0], glm::vec3(upright[1][3] - upright[0][3]), ik.jointPosition - shoulder,
+                                SegmentFrame(m_rig.upperArm[side], shoulder, ik.jointPosition, hinge)));
+        m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side],
+                         turned(upright[1], hungForearm, forearm, SegmentFrame(m_rig.lowerArm[side], ik.jointPosition, ik.endPosition, hinge)));
         glm::vec3 along = forearm - glm::vec3(0.0f, forearm.y, 0.0f);
         along = glm::length(along) > 1e-4f ? glm::normalize(along) : facing;
         along = glm::normalize(along + glm::vec3(0.0f, fingers, 0.0f));
         const glm::vec3 palmFront = glm::normalize(glm::cross(along, glm::vec3(0.0f, side == kLeft ? -1.0f : 1.0f, 0.0f)));
         // Only as the body comes down onto the floor
-        const glm::mat4 carried = m_pose.Global(m_rig.hand[side]);
+        const glm::mat4 carried = turned(upright[2], hungForearm, forearm, m_pose.Global(m_rig.hand[side]));
         const glm::mat4 flat = SegmentFrame(m_rig.hand[side], ik.endPosition, ik.endPosition + along, glm::cross(along, palmFront));
         const float down = glm::smoothstep(0.35f, 0.9f, m_flatness);
         const glm::quat turn = glm::slerp(glm::normalize(glm::quat_cast(glm::mat3(carried))), glm::normalize(glm::quat_cast(glm::mat3(flat))), down);
@@ -3132,10 +3167,20 @@ void PlayerBody::UpdateLegs(const PlayerState& state, const PlayerView& view,
                 traceStart.y = over.position.y - 0.02f;
             }
         }
-        const RayHit hit = m_onStand ? RayHit{} : physics.RayCast(traceStart, glm::vec3(0.0f, -1.0f, 0.0f), 2.0f);
+        RayHit hit = m_onStand ? RayHit{} : physics.RayCast(traceStart, glm::vec3(0.0f, -1.0f, 0.0f), 2.0f);
+        const float base = view.renderPosition.y;
+        // Too high to have stepped onto: a table's top. The floor under it
+        if (hit && hit.position.y > base + m_config.maxFootRise + 0.04f)
+        {
+            traceStart.y = base + m_config.maxFootRise;
+            hit = physics.RayCast(traceStart, glm::vec3(0.0f, -1.0f, 0.0f), 2.0f);
+            if (hit && hit.distance < 0.01f)
+            {
+                hit = RayHit{};
+            }
+        }
         // Clamped to what the character could actually have stepped onto
         const glm::vec3 groundNormal = hit ? hit.normal : glm::vec3(0.0f, 1.0f, 0.0f);
-        const float base = view.renderPosition.y;
         // How far above the body's own base a foot is allowed to be placed
         float rise = m_config.maxFootRise;
         if (m_flatness > 0.001f)

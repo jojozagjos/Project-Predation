@@ -47,7 +47,8 @@ public:
               uint32_t majorColor = Color::kGrey, int majorEvery = 5);
     void Sphere(const glm::vec3& center, float radius, uint32_t color, int segments = 16);
 
-    void Flush(bgfx::ViewId view);
+    // Drawn from `eye` (Renderer::DrawnFrom)
+    void Flush(bgfx::ViewId view, const glm::vec3& eye);
     size_t PendingLineCount() const { return m_vertices.size() / 2; }
 
 private:

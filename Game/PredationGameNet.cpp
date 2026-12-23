@@ -884,6 +884,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             FinishSite();
         }
         m_map = static_cast<MapChoice>(event.index);
+        if (m_map == MapChoice::TestMap)
+        {
+            BuildModelYard();
+        }
         m_shipOrbiting = event.item;
         m_shipReady = event.flag;
         m_shipTravel = event.flag2 ? std::max(event.amount, 0.01f) : 0.0f;

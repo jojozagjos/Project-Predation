@@ -146,7 +146,7 @@ void PredationGame::UpdateVoice(float dt)
             // Kept, for the match only, for the creatures that say things back
             m_voiceMemory.Heard(heard.speaker, heard.frame, static_cast<float>(m_time));
             // Talking beside something with ears is heard by it
-            const float peak = HearVoice(heard.speaker, heard.frame, heard.audible, heard.radio);
+            const float peak = HearVoice(heard.speaker, heard.frame, heard.audible, heard.radio, heard.sequence);
             glm::vec3 where{0.0f};
             const float reach = VoiceReach(peak);
             if (reach > 0.0f && PlayerPositionIfKnown(heard.speaker, where))
@@ -160,7 +160,7 @@ void PredationGame::UpdateVoice(float dt)
     {
         for (NetClient::VoiceHeard& heard : m_client.TakeVoice())
         {
-            HearVoice(heard.creature ? static_cast<uint8_t>(kCreatureSpeaker + heard.speaker) : heard.speaker, heard.frame, true, heard.creature ? uint8_t{0} : heard.radio);
+            HearVoice(heard.creature ? static_cast<uint8_t>(kCreatureSpeaker + heard.speaker) : heard.speaker, heard.frame, true, heard.creature ? uint8_t{0} : heard.radio, heard.sequence);
         }
     }
 
@@ -246,7 +246,7 @@ bool PredationGame::TalkingOnRadio() const
     return radio != kInvalidItem && m_hidingSpot < 0 && m_inventory.Selected().item == radio;
 }
 
-float PredationGame::HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play, uint8_t radio)
+float PredationGame::HearVoice(uint8_t speaker, const std::vector<uint8_t>& frame, bool play, uint8_t radio, int sequence)
 {
     AudioEngine& audio = m_app->GetAudio();
 
@@ -297,6 +297,25 @@ float PredationGame::HearVoice(uint8_t speaker, const std::vector<uint8_t>& fram
     }
     std::vector<float> samples;
     float peak = 0.0f;
+    if (sequence >= 0)
+    {
+        // A frame or two lost on the way made up from what came before
+        const int gap = found->sequence >= 0 ? static_cast<int>(static_cast<uint16_t>(sequence - found->sequence)) : 1;
+        for (int lost = 1; lost < gap && gap <= 4; ++lost)
+        {
+            if (found->codec.Decode(nullptr, 0, samples) && play && !samples.empty())
+            {
+                LevelVoice(samples, found->level);
+                audio.PushStream(found->stream, samples.data(), samples.size());
+            }
+        }
+        // Too late to be of use
+        if (gap == 0 || gap > 32768)
+        {
+            return 0.0f;
+        }
+        found->sequence = sequence;
+    }
     if (found->codec.Decode(frame.data(), frame.size(), samples) && !samples.empty())
     {
         for (const float sample : samples)

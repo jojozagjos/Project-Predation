@@ -30,6 +30,10 @@ enum class BodyBuild : uint8_t
     Low,
     Hunched,
     Long,
+    Hulking,   // all shoulder, small behind
+    Waisted,   // two bodies and a stalk between, as an ant is
+    Shelled,   // under a carapace
+    Sprawling, // low, its elbows out to the sides
     Count
 };
 
@@ -37,12 +41,11 @@ enum class BodyBuild : uint8_t
 enum class HeadShape : uint8_t
 {
     Ordinary,
-    Skull,  // a person's skull, flat-faced
+    Skull,  // gaunt, long behind, its teeth bare
     Snout,  // a long narrow muzzle full of teeth
     Pitted,
-    Hammer, // wide, with the eyes out at the ends
+    Beak,   // hooked horn over both jaws
     Maw,    // mostly mouth
-    Petals,
     Count
 };
 
@@ -144,6 +147,9 @@ struct LegPair
     float footForward = 0.0f;
     // Arms rather than legs
     bool arm = false;
+    // Carried folded in front and never walked on, and ending in a scythe rather than a hand
+    bool held = false;
+    bool blade = false;
 };
 
 struct CreatureAnatomy
@@ -230,6 +236,8 @@ struct CreatureAnatomy
 
     BodyBuild build = BodyBuild::Ordinary;
     HeadShape headShape = HeadShape::Ordinary;
+    // Built as a person is, upright on two legs with long arms
+    bool person = false;
     SkinPattern pattern = SkinPattern::Mottled;
     // Growths on the skin
     float growths = 0.0f;
@@ -260,6 +268,9 @@ struct CreatureAnatomy
         glm::vec3 tailDirection{0.0f, 0.0f, 1.0f};
     };
     RestPose Rest() const;
+
+    // Where a hand it carries (LegPair::held) sits, from its shoulder
+    static glm::vec3 HeldAt(const LegPair& pair, float side);
 
     // How high a hip is, at a place `along` the body (0 shoulders, 1 rump)
     float HipY(float along) const;
@@ -297,6 +308,7 @@ struct CreatureCapabilities
     bool climbs = false;          // likewise, for walls and ceilings
     bool swims = false;           // into deep water, floating at its surface
     bool outdoors = false;        // too big for a door
+    float stooped = 1.0f;         // how tall it is bent down as far as it goes
     // How high it can get up onto something, jumping or climbing
     float jump = 1.0f;
     float verticalReach = 1.5f;
