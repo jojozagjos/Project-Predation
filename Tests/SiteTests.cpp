@@ -2654,6 +2654,67 @@ TEST_CASE("On a cold world, buildings joined by an insulated tube above the grou
     }
 }
 
+TEST_CASE("Where it rains, buildings joined by a covered way: paved, roofed, open at its sides, and clear from door to door", "[site]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 2;
+    REQUIRE(physics.Init(settings));
+    Scene scene;
+    MeshLibrary meshes;
+    meshes.SetHeadless(true);
+    SiteMap site;
+    SiteMap::Look look;
+    look.biome = "temperate";
+    look.weather = "rain";
+    site.SetLook(look);
+    int ways = 0;
+    int turns = 0;
+    for (uint16_t seed = 1; seed <= 24 && (ways < 2 || turns < 1); ++seed)
+    {
+        site.Build(seed, scene, meshes, physics, nullptr);
+        const SitePlan& plan = site.Plan();
+        for (const SitePlan::Tube& way : plan.tubes)
+        {
+            REQUIRE(way.open);
+            ++ways;
+            turns += way.points.size() > 2 ? 1 : 0;
+            CHECK(plan.buildings[static_cast<size_t>(way.buildingA)].exits[static_cast<size_t>(way.exitA)].covered);
+            CHECK_FALSE(plan.buildings[static_cast<size_t>(way.buildingA)].exits[static_cast<size_t>(way.exitA)].tubed);
+            for (size_t w = 0; w + 1 < way.points.size(); ++w)
+            {
+                const glm::vec3 a = way.points[w];
+                const glm::vec3 b = way.points[w + 1];
+                const glm::vec3 along = glm::normalize(b - a);
+                const glm::vec3 across{-along.z, 0.0f, along.x};
+                const float length = glm::distance(a, b);
+                for (float d = 0.5f; d < length - 0.5f; d += 0.5f)
+                {
+                    const glm::vec3 p = a + along * d;
+                    INFO("seed " << seed << ", " << d << " of " << length << " m along run " << w << " at " << p.x << " " << p.z);
+                    const RayHit down = physics.RayCastStatic(p + glm::vec3(0.0f, 1.5f, 0.0f), {0.0f, -1.0f, 0.0f}, 3.0f);
+                    REQUIRE(down.hit);
+                    CHECK(down.position.y == Catch::Approx(a.y + 0.04f).margin(0.03f));
+                    const RayHit up = physics.RayCastStatic(p + glm::vec3(0.0f, 0.3f, 0.0f), {0.0f, 1.0f, 0.0f}, 4.0f);
+                    REQUIRE(up.hit);
+                    CHECK(up.position.y > a.y + 2.7f);
+                    CHECK(up.position.y < a.y + 3.3f);
+                }
+                // Shoulders wide, from end to end
+                for (const float s : {-0.8f, 0.0f, 0.8f})
+                {
+                    const glm::vec3 from = a + along * 0.45f + across * s + glm::vec3(0.0f, 1.1f, 0.0f);
+                    INFO("seed " << seed << ", " << s << " to the side of run " << w << " from " << from.x << " " << from.z);
+                    CHECK_FALSE(physics.RayCastStatic(from, along, length - 0.9f).hit);
+                }
+            }
+        }
+        site.Clear(scene, physics, nullptr);
+    }
+    CHECK(ways >= 2);
+    CHECK(turns >= 1);
+}
+
 TEST_CASE("Near home, no giant and gentler, smaller things; out in the far reaches, bigger and tougher ones", "[site][fauna]")
 {
     int homeGiants = 0;

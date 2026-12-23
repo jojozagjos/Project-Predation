@@ -94,6 +94,116 @@ bool InPort(int k)
 {
     return (k >= kPortLow && k < kPortHigh) || (k >= kFarPortLow && k < kFarPortHigh);
 }
+
+void Open(const Into& into, const SitePlan::Tube& way, uint32_t seed)
+{
+    const Material paving = Surfaces::ApplyWorn(Material::Diffuse({0.42f, 0.42f, 0.41f}, 0.85f), "concrete_slab", 3.0f, 0.3f);
+    Material steel = Material::Diffuse({0.19f, 0.205f, 0.215f}, 0.5f);
+    steel.metallic = 0.4f;
+    const Material sheet = Surfaces::ApplyWorn(Material::Diffuse({0.4f, 0.42f, 0.43f}, 0.55f), "shed_roof", 2.0f, 0.3f);
+    Material lens = Material::Diffuse({0.85f, 0.85f, 0.8f}, 0.4f);
+    lens.weathering = 0.0f;
+
+    MapBuilder& builder = into.builder;
+    constexpr float kPost = kOpenHalf - 0.02f;
+    constexpr float kEave = kOpenHalf + 0.28f;
+    constexpr float kThick = 0.09f;  // the posts
+    constexpr float kBeam = 0.15f;
+    constexpr float kSheet = 0.035f;
+    constexpr float kEvery = 3.4f;
+    const float floor = way.points.front().y;
+    const auto box = [&](const char* name, const glm::vec3& at, float yaw, const glm::vec3& size, const Material& material, bool solid)
+    {
+        Transform where;
+        where.position = at;
+        where.rotation = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+        if (solid)
+        {
+            builder.AddBox(name, where, size, material);
+        }
+        else
+        {
+            builder.AddMesh(name, where, Primitives::Box(size), material, false);
+        }
+    };
+    int lamps = 0;
+    const size_t runs = way.points.size() - 1;
+    for (size_t w = 0; w < runs; ++w)
+    {
+        const glm::vec3 a = way.points[w];
+        const glm::vec3 b = way.points[w + 1];
+        const glm::vec3 along = glm::normalize(glm::vec3(b.x - a.x, 0.0f, b.z - a.z));
+        const glm::vec3 side{-along.z, 0.0f, along.x};
+        const float yaw = std::atan2(along.x, along.z);
+        const float length = glm::distance(glm::vec2(a.x, a.z), glm::vec2(b.x, b.z));
+        const auto at = [&](float s, float across, float up) { return glm::vec3(a.x, floor + up, a.z) + along * s + side * across; };
+        // Up to the wall at an end, up to the corner's own piece at a turn
+        const float first = w == 0 ? kInto : kOpenHalf;
+        const float last = length - (w + 1 == runs ? kInto : kOpenHalf);
+        box("site_way_path", at((first + last) * 0.5f, 0.0f, -0.09f), yaw, {kOpenHalf * 2.0f, 0.26f, last - first}, paving, true);
+        const float roofFrom = w == 0 ? kInto : kEave - 0.06f;
+        const float roofTo = length - (w + 1 == runs ? kInto : kEave - 0.06f);
+        box("site_way_roof", at((roofFrom + roofTo) * 0.5f, 0.0f, kOpenUnder + kBeam + 0.06f + kSheet * 0.5f), yaw, {kEave * 2.0f, kSheet, roofTo - roofFrom}, sheet, true);
+        const float postFrom = w == 0 ? kInto + 0.35f : kPost;
+        const float postTo = length - (w + 1 == runs ? kInto + 0.35f : kPost);
+        for (const float s : {-1.0f, 1.0f})
+        {
+            // Beams along its posts, and a gutter along one edge
+            box("site_way_beam", at((postFrom + postTo) * 0.5f, s * kPost, kOpenUnder + kBeam * 0.5f), yaw, {kThick - 0.01f, kBeam, postTo - postFrom + kThick}, steel, false);
+        }
+        box("site_way_gutter", at((roofFrom + roofTo) * 0.5f, kEave + 0.045f, kOpenUnder + kBeam + 0.03f), yaw, {0.09f, 0.1f, roofTo - roofFrom}, steel, false);
+        const int bays = std::max(1, static_cast<int>(std::round((postTo - postFrom) / kEvery)));
+        for (int i = 0; i <= bays; ++i)
+        {
+            const float s = postFrom + (postTo - postFrom) * static_cast<float>(i) / static_cast<float>(bays);
+            // The corner's posts stand with the run before it
+            const bool shared = w > 0 && i == 0;
+            for (const float across : {-kPost, kPost})
+            {
+                if (!shared)
+                {
+                    box("site_way_post", at(s, across, kOpenUnder * 0.5f), yaw, {kThick, kOpenUnder, kThick}, steel, true);
+                    box("site_way_foot", at(s, across, 0.05f), yaw, {0.2f, 0.024f, 0.2f}, steel, false);
+                }
+            }
+            box("site_way_rafter", at(s, 0.0f, kOpenUnder + kBeam + 0.02f), yaw, {kEave * 2.0f - 0.06f, 0.075f, 0.07f}, steel, false);
+            if (i < bays && i % 2 == 0)
+            {
+                const float mid = s + (postTo - postFrom) / static_cast<float>(bays) * 0.5f;
+                box("site_way_lamp_rail", at(mid, 0.0f, kOpenUnder + kBeam + 0.02f), yaw, {kPost * 2.0f, 0.05f, 0.09f}, steel, false);
+                const glm::vec3 lamp = at(mid, 0.0f, kOpenUnder + 0.1f);
+                box("site_way_lamp", lamp, yaw, {0.16f, 0.07f, 0.9f}, lens, false);
+                if (into.lights != nullptr)
+                {
+                    into.lights->Add(into.scene, into.meshes, LightKind::Area, LightMood::Steady, lamp - glm::vec3(0.0f, 0.12f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 0,
+                                     (seed * 2654435761u ^ (0xC0BE0000u + static_cast<uint32_t>(lamps++))) | 1u, 7.0f);
+                }
+            }
+        }
+        // Its end's gutter runs down the last post
+        if (w == 0)
+        {
+            box("site_way_pipe", at(postFrom, kEave + 0.045f, (kOpenUnder + kBeam) * 0.5f), yaw, {0.07f, kOpenUnder + kBeam, 0.07f}, steel, false);
+        }
+        if (w + 1 < runs)
+        {
+            const glm::vec3 corner{b.x, floor, b.z};
+            box("site_way_path", corner + glm::vec3(0.0f, -0.09f, 0.0f), yaw, {kOpenHalf * 2.0f, 0.26f, kOpenHalf * 2.0f}, paving, true);
+            box("site_way_roof", corner + glm::vec3(0.0f, kOpenUnder + kBeam + 0.06f + kSheet * 1.5f + 0.002f, 0.0f), yaw, {kEave * 2.0f + 0.2f, kSheet, kEave * 2.0f + 0.2f}, sheet, true);
+            // The two posts on the far side of the turn
+            for (const float across : {-kPost, kPost})
+            {
+                box("site_way_post", at(length + kPost, across, kOpenUnder * 0.5f), yaw, {kThick, kOpenUnder, kThick}, steel, true);
+                box("site_way_foot", at(length + kPost, across, 0.05f), yaw, {0.2f, 0.024f, 0.2f}, steel, false);
+            }
+            for (const float s : {-1.0f, 1.0f})
+            {
+                box("site_way_beam", at(length + s * kPost, 0.0f, kOpenUnder + kBeam * 0.5f), yaw, {kPost * 2.0f - kThick, kBeam - 0.01f, kThick - 0.02f}, steel, false);
+                box("site_way_beam", at(length, s * kPost, kOpenUnder + kBeam * 0.5f), yaw, {kThick - 0.02f, kBeam - 0.01f, kPost * 2.0f - kThick}, steel, false);
+            }
+        }
+    }
+}
 } // namespace
 
 void Build(const Into& into, const std::vector<SitePlan::Tube>& tubes, uint32_t seed, const std::function<float(float, float)>& ground,
@@ -134,6 +244,11 @@ void Build(const Into& into, const std::vector<SitePlan::Tube>& tubes, uint32_t 
             continue;
         }
         builder.SetStructure(into.physics.NewOverlapGroup());
+        if (tubes[t].open)
+        {
+            Open(into, tubes[t], seed + static_cast<uint32_t>(t));
+            continue;
+        }
         std::vector<glm::vec3> line = tubes[t].points;
         for (glm::vec3& p : line)
         {

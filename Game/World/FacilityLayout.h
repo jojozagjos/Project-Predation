@@ -247,6 +247,7 @@ struct FacilityLayout
         bool bay = false;
         // Joined by a covered way to another building's (SitePlan::Tube)
         bool tubed = false;
+        bool covered = false; // by one open at the sides
         bool roomy = false;
     };
 

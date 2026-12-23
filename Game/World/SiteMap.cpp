@@ -1521,7 +1521,9 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     const bool stream = !groundOnly && wet && !m_look.airless && (m_look.water == SiteTerrain::Water::Lakes || m_look.biome == "temperate" || m_look.biome == "jungle" ||
                                                     m_look.biome == "oceanic" || m_look.biome == "frozen");
     m_plan.tubes.clear();
-    if (!groundOnly && (submerged || (!m_look.airless && (m_look.biome == "frozen" || m_look.weather == "snow"))))
+    const bool closedWays = submerged || (!m_look.airless && (m_look.biome == "frozen" || m_look.weather == "snow"));
+    const bool openWays = !closedWays && !m_look.airless && m_look.biome != "toxic" && Mix(seed, 0xC07E4u) % 100u < 65u;
+    if (!groundOnly && (closedWays || openWays))
     {
         const auto outOf = [](int side) { return side == 0 ? glm::vec2(-1.0f, 0.0f) : side == 1 ? glm::vec2(1.0f, 0.0f) : side == 2 ? glm::vec2(0.0f, -1.0f) : glm::vec2(0.0f, 1.0f); };
         const glm::vec2 pad{m_plan.landing.x, m_plan.landing.z};
@@ -1539,21 +1541,76 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 {
                     // A boulder or a piece of wreckage in its way cleared off it
                     const bool loose = block.kind == SitePlan::BlockKind::Rock || block.kind == SitePlan::BlockKind::Debris;
-                    if (!loose && glm::distance(p, glm::vec2(block.centre.x, block.centre.z)) < std::max(block.size.x, block.size.z) * 0.5f + 1.8f)
+                    const glm::vec2 off = p - glm::vec2(block.centre.x, block.centre.z);
+                    const glm::vec2 own{std::cos(block.yaw) * off.x - std::sin(block.yaw) * off.y, std::sin(block.yaw) * off.x + std::cos(block.yaw) * off.y};
+                    if (!loose && glm::length(glm::max(glm::abs(own) - glm::vec2(block.size.x, block.size.z) * 0.5f, glm::vec2(0.0f))) < 1.9f)
                     {
                         return false;
+                    }
+                }
+                for (const SitePlan::Tube& made : m_plan.tubes)
+                {
+                    for (size_t w = 0; openWays && w + 1 < made.points.size(); ++w)
+                    {
+                        const glm::vec2 from{made.points[w].x, made.points[w].z};
+                        const glm::vec2 run = glm::vec2(made.points[w + 1].x, made.points[w + 1].z) - from;
+                        const float t = glm::clamp(glm::dot(p - from, run) / std::max(glm::dot(run, run), 1.0e-4f), 0.0f, 1.0f);
+                        if (glm::distance(p, from + run * t) < 4.0f)
+                        {
+                            return false;
+                        }
+                    }
+                }
+                // Nothing on wheels gets past the posts of an open one
+                for (size_t r = 0; openWays && r < m_plan.roads.size(); ++r)
+                {
+                    const SitePlan::Road& road = m_plan.roads[r];
+                    for (size_t k = 0; k + 1 < road.line.size(); ++k)
+                    {
+                        const glm::vec2 run = road.line[k + 1] - road.line[k];
+                        const float t = glm::clamp(glm::dot(p - road.line[k], run) / std::max(glm::dot(run, run), 1.0e-4f), 0.0f, 1.0f);
+                        if (glm::distance(p, road.line[k] + run * t) < road.width * 0.5f + 1.6f)
+                        {
+                            return false;
+                        }
                     }
                 }
             }
             return true;
         };
+        // One after another, or for the open ones any two, nearest first, no two ways crossing
+        std::vector<std::pair<size_t, size_t>> pairs;
         for (size_t b = 0; b + 1 < m_plan.buildings.size(); ++b)
         {
+            for (size_t c = b + 1; c < (openWays ? m_plan.buildings.size() : b + 2); ++c)
+            {
+                pairs.emplace_back(b, c);
+            }
+        }
+        if (openWays)
+        {
+            const auto apart = [&](const std::pair<size_t, size_t>& pair)
+            {
+                const auto middle = [&](size_t which)
+                {
+                    const FacilityLayout& building = m_plan.buildings[which];
+                    return glm::vec2(building.origin.x, building.origin.z) + glm::vec2(static_cast<float>(building.width), static_cast<float>(building.depth)) * (FacilityLayout::kCell * 0.5f);
+                };
+                return glm::distance(middle(pair.first), middle(pair.second));
+            };
+            std::stable_sort(pairs.begin(), pairs.end(), [&](const auto& x, const auto& y) { return apart(x) < apart(y); });
+        }
+        for (const auto& [b, other] : pairs)
+        {
             const FacilityLayout& one = m_plan.buildings[b];
-            const FacilityLayout& two = m_plan.buildings[b + 1];
-            float best = 220.0f; // Long ones too
+            const FacilityLayout& two = m_plan.buildings[other];
+            float best = openWays ? 75.0f : 220.0f; // Long ones too
             SitePlan::Tube chosen;
             if (submerged && (one.exits.size() < 2 || two.exits.size() < 2 || std::abs(one.GroundLevel() - two.GroundLevel()) > 0.3f))
+            {
+                continue;
+            }
+            if (openWays && std::abs(one.GroundLevel() - two.GroundLevel()) > 0.05f)
             {
                 continue;
             }
@@ -1562,7 +1619,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 for (size_t k = 0; k < two.exits.size(); ++k)
                 {
                     // A bay's door is wider than a tube
-                    if (one.exits[i].bay || two.exits[k].bay)
+                    if (one.exits[i].bay || two.exits[k].bay || one.exits[i].covered || two.exits[k].covered)
                     {
                         continue;
                     }
@@ -1586,9 +1643,9 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                         // Where along the doors' way the run across lies
                         const float sign = glm::dot(outA, axis);
                         const float turn = facing < 0.0f ? (aAlong + cAlong) * 0.5f : (sign > 0.0f ? std::max(aAlong, cAlong) + 4.0f : std::min(aAlong, cAlong) - 4.0f);
-                        const glm::vec2 other{axis.y, axis.x};
-                        const glm::vec2 p = axis * turn + other * glm::dot(a, other);
-                        const glm::vec2 q = axis * turn + other * glm::dot(c, other);
+                        const glm::vec2 crosswise{axis.y, axis.x};
+                        const glm::vec2 p = axis * turn + crosswise * glm::dot(a, crosswise);
+                        const glm::vec2 q = axis * turn + crosswise * glm::dot(c, crosswise);
                         // Lined up, straight from the one to the other
                         if (glm::distance(p, q) > 0.05f)
                         {
@@ -1597,40 +1654,66 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                         }
                     }
                     way.push_back(c);
-                    // Out of the one and into the other far enough to turn
-                    const float outOfA = glm::dot(way[1] - a, outA);
-                    const float intoB = glm::dot(way[way.size() - 2] - c, outB);
-                    float length = 0.0f;
-                    bool fits = outOfA >= 3.0f && intoB >= 3.0f;
-                    for (size_t w = 0; w + 1 < way.size() && fits; ++w)
+                    std::vector<std::vector<glm::vec2>> ways{way};
+                    // An open one also some way out from each door before it turns
+                    for (const float d : {4.5f, 9.0f, 15.0f})
                     {
-                        const float leg = glm::distance(way[w], way[w + 1]);
-                        length += leg;
-                        fits = (leg >= SiteTubes::kBend * 2.0f + 0.4f || way.size() == 2) && clear(way[w], way[w + 1], w == 0 ? 2.0f : 0.0f, w + 2 == way.size() ? 2.0f : 0.0f);
+                        for (const float e : {4.5f, 9.0f, 15.0f})
+                        {
+                            const glm::vec2 p = a + outA * d;
+                            const glm::vec2 q = c + outB * e;
+                            if (openWays && std::min(std::abs(p.x - q.x), std::abs(p.y - q.y)) > 0.05f)
+                            {
+                                ways.push_back({a, p, glm::vec2(p.x, q.y), q, c});
+                                ways.push_back({a, p, glm::vec2(q.x, p.y), q, c});
+                            }
+                        }
                     }
-                    if (!fits || length >= best)
+                    for (const std::vector<glm::vec2>& tried : ways)
                     {
-                        continue;
+                        // Out of the one and into the other far enough to turn
+                        const float outOfA = glm::dot(tried[1] - a, outA);
+                        const float intoB = glm::dot(tried[tried.size() - 2] - c, outB);
+                        float length = 0.0f;
+                        for (size_t w = 0; w + 1 < tried.size(); ++w)
+                        {
+                            length += glm::distance(tried[w], tried[w + 1]);
+                        }
+                        bool fits = outOfA >= 3.0f && intoB >= 3.0f && length < best;
+                        for (size_t w = 0; w + 1 < tried.size() && fits; ++w)
+                        {
+                            // Never back on itself
+                            const bool turns = w == 0 || std::abs(glm::dot(tried[w] - tried[w - 1], tried[w + 1] - tried[w])) < 0.05f;
+                            fits = turns && (glm::distance(tried[w], tried[w + 1]) >= SiteTubes::kBend * 2.0f + 0.4f || tried.size() == 2) &&
+                                   clear(tried[w], tried[w + 1], w == 0 ? 2.0f : 0.0f, w + 2 == tried.size() ? 2.0f : 0.0f);
+                        }
+                        if (!fits)
+                        {
+                            continue;
+                        }
+                        best = length;
+                        chosen.points.clear();
+                        for (const glm::vec2& p : tried)
+                        {
+                            chosen.points.emplace_back(p.x, a3.y, p.y);
+                        }
+                        chosen.buildingA = static_cast<int>(b);
+                        chosen.exitA = static_cast<int>(i);
+                        chosen.buildingB = static_cast<int>(other);
+                        chosen.exitB = static_cast<int>(k);
                     }
-                    best = length;
-                    chosen.points.clear();
-                    for (const glm::vec2& p : way)
-                    {
-                        chosen.points.emplace_back(p.x, a3.y, p.y);
-                    }
-                    chosen.buildingA = static_cast<int>(b);
-                    chosen.exitA = static_cast<int>(i);
-                    chosen.buildingB = static_cast<int>(b + 1);
-                    chosen.exitB = static_cast<int>(k);
                 }
             }
             if (chosen.buildingA < 0)
             {
                 continue;
             }
+            chosen.open = openWays;
             m_plan.tubes.push_back(chosen);
-            m_plan.buildings[b].exits[static_cast<size_t>(chosen.exitA)].tubed = true;
-            m_plan.buildings[b + 1].exits[static_cast<size_t>(chosen.exitB)].tubed = true;
+            for (FacilityLayout::Exit* exit : {&m_plan.buildings[b].exits[static_cast<size_t>(chosen.exitA)], &m_plan.buildings[other].exits[static_cast<size_t>(chosen.exitB)]})
+            {
+                (openWays ? exit->covered : exit->tubed) = true;
+            }
             // What lay loose on its way cleared off it
             const auto onWay = [&](glm::vec2 at, float reach)
             {
@@ -1671,7 +1754,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                     m_plan.levelled.emplace_back(lo.x, lo.y, hi.x, hi.y);
                 }
             }
-            PRED_LOG_INFO(Gameplay, "Site tube: building {} way out {} to building {} way out {}, {:.0f} m in {} runs, from {:.1f} {:.1f}", b, chosen.exitA, b + 1,
+            PRED_LOG_INFO(Gameplay, "Site {}: building {} way out {} to building {} way out {}, {:.0f} m in {} runs, from {:.1f} {:.1f}", openWays ? "covered way" : "tube", b, chosen.exitA, other,
                           chosen.exitB, best, chosen.points.size() - 1, chosen.points.front().x, chosen.points.front().z);
         }
     }
@@ -3917,6 +4000,9 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         m_coverMaterial.cover = true;
         m_coverMaterial.baseColor = grassColour * 2.4f;
         m_coverDetail = -1.0f; // Every square of it made anew
+        m_bloomMaterial = leaves;
+        m_bloomMaterial.baseColor = glm::vec3(1.0f);
+        m_bloomMaterial.baseColorTexture = Surfaces::Card("flowers");
         PRED_LOG_INFO(Gameplay, "Site scatter: {} things on the ground ({})", scattered.size(), m_look.biome);
     }
 
@@ -3976,9 +4062,14 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         {
             for (const glm::vec3& end : {tube.points.front(), tube.points.back()})
             {
-                // Up over the tube built onto that door
+                // Up over the tube built onto that door, or in under a covered way's roof
                 if (glm::distance(glm::vec2(lamp.position.x, lamp.position.z), glm::vec2(end.x, end.z)) < 2.2f)
                 {
+                    if (tube.open)
+                    {
+                        lamp.position.y = tube.points.front().y + 2.6f;
+                        continue;
+                    }
                     lamp.position.y = std::max(lamp.position.y, tube.points.front().y + SiteTubes::kTop + 0.75f);
                 }
             }
@@ -4080,7 +4171,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                         lamp.range);
         }
     }
-    // The tubes between buildings on a cold world (SitePlan::Tube)
+    // The covered ways between its buildings (SitePlan::Tube)
     builder.SetShadows(true);
     SiteTubes::Build({scene, meshes, physics, builder, lights}, m_plan.tubes, seed, [this](float x, float z) { return m_terrain.Height(x, z); }, m_tubeInsides);
     // The signs: one by each building's main door with its name on it
@@ -4260,7 +4351,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     // Where its covered ways or dry tubes run, for finding them
     for (const SitePlan::Tube& tube : m_plan.tubes)
     {
-        PRED_LOG_INFO(Gameplay, "Site {}: a tube from building {} to {}, by {:.1f} {:.1f} {:.1f}", seed, tube.buildingA, tube.buildingB, tube.points[1].x,
+        PRED_LOG_INFO(Gameplay, "Site {}: a {} from building {} to {}, by {:.1f} {:.1f} {:.1f}", seed, tube.open ? "covered way" : "tube", tube.buildingA, tube.buildingB, tube.points[1].x,
                       tube.points[1].y, tube.points[1].z);
     }
     PRED_LOG_INFO(Gameplay, "Site {} made, in ms:{}", seed, timings);
@@ -4604,16 +4695,22 @@ bool SiteMap::Overhead(const glm::vec3& at) const
 
 void SiteMap::DropCoverTile(Scene& scene, CoverTile& tile)
 {
-    if (tile.entity.IsValid())
+    for (Entity* entity : {&tile.entity, &tile.blooms})
     {
-        scene.Destroy(tile.entity);
-        tile.entity = Entity{};
+        if (entity->IsValid())
+        {
+            scene.Destroy(*entity);
+            *entity = Entity{};
+        }
     }
-    if (tile.mesh.IsValid() && m_meshLibrary != nullptr)
+    for (MeshHandle* mesh : {&tile.mesh, &tile.bloomMesh})
     {
-        m_meshLibrary->Release(tile.mesh);
+        if (mesh->IsValid() && m_meshLibrary != nullptr)
+        {
+            m_meshLibrary->Release(*mesh);
+        }
+        *mesh = MeshHandle{};
     }
-    tile.mesh = MeshHandle{};
 }
 
 void SiteMap::UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& eye, float detail)
@@ -4658,6 +4755,27 @@ void SiteMap::UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& ey
         if (tile == nullptr)
         {
             continue; // Gone out of reach while it was made
+        }
+        if (piece.blooms.vertices.empty())
+        {
+            if (tile->blooms.IsValid())
+            {
+                scene.Destroy(std::exchange(tile->blooms, Entity{}));
+            }
+        }
+        else
+        {
+            tile->bloomMesh = tile->bloomMesh.IsValid() ? meshes.Replace(tile->bloomMesh, piece.blooms)
+                                                        : meshes.Upload(piece.blooms, m_tag + "_flowers_" + std::to_string(piece.key.x) + "_" + std::to_string(piece.key.y));
+            if (!tile->blooms.IsValid() && tile->bloomMesh.IsValid())
+            {
+                tile->blooms = scene.CreateMeshEntity("site_flowers", Transform{}, tile->bloomMesh, m_bloomMaterial);
+                if (MeshRenderer* renderer = scene.GetMeshRenderer(tile->blooms))
+                {
+                    renderer->castsShadow = false;
+                    renderer->blocksSky = false;
+                }
+            }
         }
         // None at all on it (bare ground, water, buildings)
         if (piece.mesh.vertices.empty())
@@ -4753,7 +4871,7 @@ void SiteMap::UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& ey
         std::vector<CoverPiece> made;
         for (const Job& job : jobs)
         {
-            made.push_back({job.key, CoverTileAround(job.key, here, job.margin, detail)});
+            made.push_back({job.key, CoverTileAround(job.key, here, job.margin, detail), BloomsAround(job.key, here, job.margin, detail)});
         }
         return made;
     });
@@ -4849,6 +4967,76 @@ MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float ma
                 for (const uint32_t index : tuft.indices)
                 {
                     mesh.indices.push_back(base + index);
+                }
+            }
+        }
+    }
+    return mesh;
+}
+
+MeshData SiteMap::BloomsAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const
+{
+    constexpr float kReach = 46.0f;
+    constexpr float kPatch = 1.0f;
+    MeshData mesh;
+    const glm::vec2 low = glm::vec2(key) * kCoverTile;
+    if (glm::distance(eye, glm::clamp(eye, low, low + kCoverTile)) - margin > kReach)
+    {
+        return mesh;
+    }
+    const auto unit = [this](int x, int z, uint32_t n)
+    { return static_cast<float>(Mix(Mix(m_seed ^ n, static_cast<uint32_t>(x) * 0x8DA6B343u), static_cast<uint32_t>(z) * 0xD8163841u) & 0xFFFFFFu) / static_cast<float>(0x1000000u); };
+    // Drifts of each kind, some metres across
+    const auto drift = [&](const glm::vec2& at, uint32_t n)
+    {
+        const glm::vec2 p = at / 9.0f;
+        const glm::vec2 cell = glm::floor(p);
+        const glm::vec2 f = glm::smoothstep(glm::vec2(0.0f), glm::vec2(1.0f), p - cell);
+        const int x = static_cast<int>(cell.x);
+        const int z = static_cast<int>(cell.y);
+        return glm::mix(glm::mix(unit(x, z, n), unit(x + 1, z, n), f.x), glm::mix(unit(x, z + 1, n), unit(x + 1, z + 1, n), f.x), f.y);
+    };
+    const int first = static_cast<int>(Mix(m_seed, 0xF10AE5u) % 4u);
+    const int kinds[2] = {first, (first + 1 + static_cast<int>(Mix(m_seed, 0xF10AE6u) % 3u)) % 4};
+    const int across = static_cast<int>(kCoverTile / kPatch);
+    for (int pz = key.y * across; pz < (key.y + 1) * across; ++pz)
+    {
+        for (int px = key.x * across; px < (key.x + 1) * across; ++px)
+        {
+            for (uint32_t k = 0; k < 2; ++k)
+            {
+                const glm::vec2 at{(static_cast<float>(px) + unit(px, pz, 0x11u + k)) * kPatch, (static_cast<float>(pz) + unit(px, pz, 0x21u + k)) * kPatch};
+                const float here = glm::smoothstep(0.6f, 0.85f, drift(at, 0x31u + k)) * 0.42f + 0.01f;
+                if (unit(px, pz, 0x41u + k) > here * detail || glm::distance(at, eye) - margin > kReach)
+                {
+                    continue;
+                }
+                const float y = m_terrain.Height(at.x, at.y);
+                if (!m_terrain.OnField(at.x, at.y) || m_terrain.WaterDepth(at.x, at.y) > -0.15f || m_terrain.BedAt(at.x, at.y) > 0.3f || m_terrain.NearOpening(at.x, at.y, 2.0f) ||
+                    m_terrain.Wildness(at.x, at.y) < 0.45f || m_terrain.Worn(at.x, at.y) > 0.3f || m_terrain.Normal(at.x, at.y).y < 0.88f ||
+                    m_plan.Indoors(glm::vec3(at.x, y + 0.3f, at.y), 0.4f))
+                {
+                    continue;
+                }
+                const float size = 0.34f + 0.2f * unit(px, pz, 0x51u + k);
+                const float turn = unit(px, pz, 0x61u + k) * glm::two_pi<float>();
+                const auto shade = static_cast<uint32_t>(200.0f + 55.0f * unit(px, pz, 0x71u + k));
+                const uint32_t colour = shade | (shade << 8) | (shade << 16) | 0xFF000000u;
+                const glm::vec2 corner{static_cast<float>(kinds[k] % 2) * 0.5f, static_cast<float>(kinds[k] / 2) * 0.5f};
+                for (int card = 0; card < 2; ++card)
+                {
+                    const float a = turn + static_cast<float>(card) * glm::half_pi<float>();
+                    const glm::vec3 side = glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (size * 0.5f);
+                    const glm::vec3 foot{at.x, y - 0.03f, at.y};
+                    const glm::vec3 up{0.0f, size, 0.0f};
+                    const auto base = static_cast<uint32_t>(mesh.vertices.size());
+                    const glm::vec3 normal = glm::normalize(glm::vec3(-std::sin(a) * 0.35f, 1.0f, std::cos(a) * 0.35f));
+                    constexpr float kIn = 0.004f;
+                    mesh.vertices.push_back(MeshVertex{foot - side, normal, corner + glm::vec2(kIn, 0.5f - kIn), colour});
+                    mesh.vertices.push_back(MeshVertex{foot + side, normal, corner + glm::vec2(0.5f - kIn, 0.5f - kIn), colour});
+                    mesh.vertices.push_back(MeshVertex{foot + side + up, normal, corner + glm::vec2(0.5f - kIn, kIn), colour});
+                    mesh.vertices.push_back(MeshVertex{foot - side + up, normal, corner + glm::vec2(kIn, kIn), colour});
+                    mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
                 }
             }
         }

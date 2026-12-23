@@ -8,6 +8,7 @@
 #include <glm/mat3x3.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <set>
 #include <tuple>
@@ -478,6 +479,47 @@ struct Dresser
         }
     }
 
+    // What its mirrors have been through
+    void Mirrors()
+    {
+        const size_t count = out.furnishing.size();
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (out.furnishing[i].kind != Kind::Mirror || out.furnishing[i].form != Form::Box)
+            {
+                continue;
+            }
+            const glm::vec3 centre = out.furnishing[i].centre;
+            const glm::vec3 size = out.furnishing[i].size;
+            const bool acrossX = size.x >= size.z;
+            glm::vec3 n = glm::normalize(out.furnishing[i].rotation * (acrossX ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
+            // Out into the cell it hangs in
+            for (const auto& [f, cell] : open)
+            {
+                const glm::vec3 middle = Middle(f, cell.x, cell.y);
+                if (std::abs(middle.x - centre.x) < kCell * 0.5f && std::abs(middle.z - centre.z) < kCell * 0.5f && centre.y > middle.y && centre.y < middle.y + kClear)
+                {
+                    n = glm::dot(middle - centre, n) < 0.0f ? -n : n;
+                    break;
+                }
+            }
+            const glm::vec3 at = centre + n * (std::min(size.x, size.z) * 0.5f + 0.001f);
+            const float wide = std::max(size.x, size.z);
+            const float high = size.y;
+            const bool burnt = layout.condition == Condition::Burnt;
+            if (layout.condition != Condition::Hurried)
+            {
+                // Its silver gone from the foot up, or smoked from the top down
+                Stain(Kind::Mirror, at, Facing(n), wide, high, burnt ? glm::vec3(0.07f) : glm::vec3(0.4f, 0.36f, 0.28f), 0.8f, burnt ? 1.0f : -1.0f);
+                Stain(Kind::Mirror, at, Facing(n), wide, high, burnt ? glm::vec3(0.35f) : glm::vec3(0.62f, 0.6f, 0.54f), 0.9f);
+            }
+            if (random.Chance(burnt ? 0.6f : layout.condition == Condition::Hurried ? 0.15f : 0.4f))
+            {
+                Stain(Kind::Mirror, at, Facing(n), wide, high, glm::vec3(0.3f), 0.0f, kCracked);
+            }
+        }
+    }
+
     void Burnt()
     {
         // Soot: up the walls from where it burnt, thickest under the ceiling
@@ -753,6 +795,86 @@ MeshData StainMesh(float wide, float high, const glm::vec3& tint, float fade, ui
     return mesh;
 }
 
+MeshData CrackMesh(float wide, float high, uint32_t shape)
+{
+    Random random(shape);
+    const glm::vec2 half{wide * 0.5f, high * 0.5f};
+    const glm::vec2 struck{random.Range(-0.6f, 0.6f) * half.x, random.Range(-0.5f, 0.6f) * half.y};
+    MeshData mesh;
+    const auto corner = [&](const glm::vec2& p, float dark)
+    { mesh.vertices.push_back(MeshVertex{{p.x, p.y, 0.0f}, {0.0f, 0.0f, -1.0f}, p, Paint(glm::vec3(dark))}); };
+    // Seen from -z, whichever way round it is given
+    const auto face = [&](std::array<glm::vec2, 3> p, float dark)
+    {
+        if ((p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x) > 0.0f)
+        {
+            std::swap(p[1], p[2]);
+        }
+        const auto first = static_cast<uint32_t>(mesh.vertices.size());
+        for (const glm::vec2& at : p)
+        {
+            corner(glm::clamp(at, -half, half), dark);
+        }
+        mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2});
+    };
+    const auto line = [&](const glm::vec2& a, const glm::vec2& b, float thickA, float thickB)
+    {
+        const glm::vec2 way = b - a;
+        const float length = glm::length(way);
+        if (length < 1.0e-4f)
+        {
+            return;
+        }
+        const glm::vec2 side = glm::vec2(-way.y, way.x) / length;
+        face({a - side * thickA, a + side * thickA, b + side * thickB}, 0.3f);
+        face({a - side * thickA, b + side * thickB, b - side * thickB}, 0.3f);
+    };
+    constexpr int kRings = 4;
+    const int spokes = random.Int(9, 13);
+    std::vector<std::array<glm::vec2, kRings + 2>> points(static_cast<size_t>(spokes));
+    for (int i = 0; i < spokes; ++i)
+    {
+        const float turn = (static_cast<float>(i) + random.Range(-0.32f, 0.32f)) / static_cast<float>(spokes) * glm::two_pi<float>();
+        const glm::vec2 way{std::cos(turn), std::sin(turn)};
+        const glm::vec2 room{way.x > 0.0f ? (half.x - struck.x) / std::max(way.x, 1.0e-4f) : (half.x + struck.x) / std::max(-way.x, 1.0e-4f),
+                             way.y > 0.0f ? (half.y - struck.y) / std::max(way.y, 1.0e-4f) : (half.y + struck.y) / std::max(-way.y, 1.0e-4f)};
+        const float reach = std::min(room.x, room.y);
+        auto& spoke = points[static_cast<size_t>(i)];
+        spoke[0] = struck;
+        for (int k = 1; k <= kRings + 1; ++k)
+        {
+            const float t = std::pow(static_cast<float>(k) / static_cast<float>(kRings + 1), 1.5f);
+            const float wander = k == kRings + 1 ? 0.0f : random.Range(-0.05f, 0.05f) * reach;
+            spoke[static_cast<size_t>(k)] = struck + way * (reach * t) + glm::vec2(-way.y, way.x) * wander;
+        }
+        const int runs = random.Chance(0.7f) ? kRings + 1 : random.Int(2, kRings);
+        for (int k = 0; k < runs; ++k)
+        {
+            line(spoke[static_cast<size_t>(k)], spoke[static_cast<size_t>(k) + 1], glm::mix(0.0016f, 0.0006f, static_cast<float>(k) / static_cast<float>(kRings + 1)),
+                 glm::mix(0.0016f, 0.0006f, static_cast<float>(k + 1) / static_cast<float>(kRings + 1)));
+        }
+    }
+    for (int i = 0; i < spokes; ++i)
+    {
+        const auto& a = points[static_cast<size_t>(i)];
+        const auto& b = points[static_cast<size_t>((i + 1) % spokes)];
+        for (int k = 1; k <= kRings - 1; ++k)
+        {
+            if (random.Chance(k == 1 ? 0.9f : 0.4f))
+            {
+                line(a[static_cast<size_t>(k)], b[static_cast<size_t>(k)], 0.0009f, 0.0009f);
+            }
+        }
+        // Gone, down to the board behind it
+        if (random.Chance(0.3f))
+        {
+            const size_t out = static_cast<size_t>(random.Int(1, 2));
+            face({struck, a[out], b[out]}, 0.06f);
+        }
+    }
+    return mesh;
+}
+
 // Ice built up in the corner of a floor and a wall
 MeshData DriftMesh(float wide, float high, uint32_t shape)
 {
@@ -832,6 +954,10 @@ void Dress(const FacilityLayout& layout, FacilityMap::Blueprint& out)
     case Condition::Hurried: dresser.Hurried(); break;
     case Condition::Burnt: dresser.Burnt(); break;
     case Condition::Kept: break;
+    }
+    if (layout.condition != Condition::Kept)
+    {
+        dresser.Mirrors();
     }
     if (layout.frozen)
     {

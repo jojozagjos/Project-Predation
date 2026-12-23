@@ -1,3 +1,4 @@
+#include "Game/World/FacilityCondition.h"
 #include "Game/World/FacilityLayout.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/PropKit.h"
@@ -13,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <cmath>
@@ -322,6 +324,83 @@ TEST_CASE("Through an airlock's inner door there is room to walk into the buildi
         }
     }
     CHECK(checked > 60);
+}
+
+TEST_CASE("An airlock built inside stands against its room's wall, not out in the middle of it", "[facility][door]")
+{
+    int inside = 0;
+    int against = 0;
+    for (uint32_t seed = 1; seed <= 80; ++seed)
+    {
+        FacilityLayout::Options options;
+        options.exits = 3;
+        const FacilityLayout layout = FacilityLayout::Generate(seed, options);
+        for (const FacilityLayout::Exit& exit : layout.exits)
+        {
+            if (!exit.roomy)
+            {
+                continue;
+            }
+            ++inside;
+            const glm::ivec2 along = exit.side < 2 ? glm::ivec2(0, 1) : glm::ivec2(1, 0);
+            const int room = layout.RoomAt(layout.ground, exit.cell.x, exit.cell.y);
+            const auto same = [&](glm::ivec2 c) { return layout.RoomAt(layout.ground, c.x, c.y) == room; };
+            against += !same(exit.cell + along * 2) || !same(exit.cell - along * 2) ? 1 : 0;
+        }
+    }
+    INFO(against << " of " << inside);
+    CHECK(inside > 40);
+    // Only where a doorway or a machine has both ends of the wall
+    CHECK(against * 100 > inside * 85);
+}
+
+TEST_CASE("A building's mirrors and its outside show what became of it", "[facility]")
+{
+    using Condition = FacilityLayout::Condition;
+    const auto marks = [](Condition condition)
+    {
+        std::array<int, 3> count{}; // on mirrors, of them cracks, on the outside
+        for (uint32_t seed = 1; seed <= 12; ++seed)
+        {
+            FacilityLayout layout = FacilityLayout::Generate(seed, {});
+            layout.condition = condition;
+            layout.outside.standalone = true;
+            layout.outside.windows = FacilityLayout::Outside::Windows::Punched;
+            const FacilityMap::Blueprint blueprint = FacilityMap::Draw(layout);
+            for (const FacilityMap::Dressing& d : blueprint.furnishing)
+            {
+                if (d.form == FacilityMap::Dressing::Form::Patch && d.kind == FacilityMap::Piece::Kind::Mirror)
+                {
+                    ++count[0];
+                    if (d.from == FacilityCondition::kCracked)
+                    {
+                        ++count[1];
+                        const MeshData cracks = FacilityCondition::CrackMesh(d.size.x, d.size.y, d.shape);
+                        CHECK_FALSE(cracks.indices.empty());
+                        for (const MeshVertex& v : cracks.vertices)
+                        {
+                            CHECK(std::abs(v.position.x) <= d.size.x * 0.5f + 1.0e-4f);
+                            CHECK(std::abs(v.position.y) <= d.size.y * 0.5f + 1.0e-4f);
+                        }
+                    }
+                }
+            }
+            for (const FacilityMap::Dressing& d : blueprint.dressing)
+            {
+                count[2] += d.form == FacilityMap::Dressing::Form::Patch && d.kind == FacilityMap::Piece::Kind::Cladding ? 1 : 0;
+            }
+        }
+        return count;
+    };
+    const std::array<int, 3> kept = marks(Condition::Kept);
+    CHECK(kept == std::array<int, 3>{});
+    for (const Condition condition : {Condition::Abandoned, Condition::Burnt})
+    {
+        const std::array<int, 3> worn = marks(condition);
+        CHECK(worn[0] > 0);
+        CHECK(worn[1] > 0);
+        CHECK(worn[2] > 20);
+    }
 }
 
 TEST_CASE("Nothing is left lying in an airlock, no slot is left beside one, and a clean room's door does not say airlock", "[facility][door]")

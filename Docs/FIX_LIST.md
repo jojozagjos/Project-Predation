@@ -1543,3 +1543,11 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1484 | (Your note) Drones come out of the shuttle | Four docks on the shuttle's sides. The hatch drops, a cradle slides out, the drone unfolds, drops and wakes, watched from outside before the view goes into its camera. It takes about 10 seconds in all, up from 3. Everybody sees the hatches open. |
 | 1485 | (Your note) Drone controls | Sprint makes it drive, climb and swim faster. The key list at the bottom of its picture is gone. |
 | 1486 | Third person follows the drone | The outside camera stayed on the body while a drone was driven. |
+| 1487 | (Your note) Airlocks inside stand against a wall | An airlock built inside a building picked any roomy doorway, so it could stand out in the middle of a room. It now takes the doorway with the most walls beside it, and its own walls go out to the room's. `site_door airlock` finds them again. |
+| 1488 | (Your plan, Phase 3) Mirrors show what became of a building | Cracked with pieces missing, dirty, or black with smoke, by whether the building was left, abandoned or burnt. |
+| 1489 | (Your plan, Phase 3) The outside of a building shows it too | Soot above the windows of a burnt one, rain marks under the sills of an abandoned one. |
+| 1490 | (Your plan, Phase 2) Flowers | In drifts among the grass near you, two kinds to a world, with their own picture. |
+| 1491 | (Your plan, Phase 1) Low quality drops the 3D clouds | The clouds were the one heavy part of the picture the quality setting left alone. |
+| 1492 | (Your plan, Phase 3) Covered walkways between buildings | A paved path under a corrugated roof on steel posts, lit, from one building's door to another's, on about two in three worlds with air where nothing else stands in the way. Cold worlds and the sea's floor keep their closed tubes. |
+| 1493 | (Your note) What a creature can do goes by its size | Under 30 kg it cannot break a locked door, under 45 kg it cannot drag a body off, and a six-legged one over 260 kg no longer hangs from ceilings. A small one hitting a door sounds small. |
+| 1494 | A creature gives up on a door for good | One that had given up on a door stopped seeing it and pushed on at it. It now counts the door as a wall and goes somewhere else, whatever it was doing. |

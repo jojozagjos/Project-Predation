@@ -109,14 +109,15 @@ struct QualityPreset
     float reflectionDistance;
     int msaa;
     float ambientOcclusion;
+    bool clouds; // whether they are drawn in three dimensions (r.clouds)
 };
 
 // What each word means, in the settings it sets
 constexpr QualityPreset kPresets[] = {
-    {"Low", 40.0f, 0.45f, 0.5f, false, 10.0f, 0, 0.0f},
-    {"Medium", 52.0f, 0.7f, 0.75f, true, 18.0f, 0, 0.7f},
-    {"High", 64.0f, 1.0f, 1.0f, true, 30.0f, 0, 0.7f},
-    {"Ultra", 96.0f, 1.3f, 1.0f, true, 50.0f, 0, 0.7f},
+    {"Low", 40.0f, 0.45f, 0.5f, false, 10.0f, 0, 0.0f, false},
+    {"Medium", 52.0f, 0.7f, 0.75f, true, 18.0f, 0, 0.7f, true},
+    {"High", 64.0f, 1.0f, 1.0f, true, 30.0f, 0, 0.7f, true},
+    {"Ultra", 96.0f, 1.3f, 1.0f, true, 50.0f, 0, 0.7f, true},
 };
 
 int GetSettingInt(const char* name, int fallback)
@@ -738,6 +739,7 @@ void PredationGame::DrawSettings()
         const float reflectionDistance = GetSettingFloat("r.reflection_distance", 30.0f);
         const int msaa = GetSettingInt("r.msaa", 0);
         const float ambientOcclusion = GetSettingFloat("r.ao", 0.7f);
+        const bool clouds = GetSettingBool("r.clouds", true);
 
         // The preset the settings amount to right now, or Custom
         const char* presetName = "Custom";
@@ -745,7 +747,8 @@ void PredationGame::DrawSettings()
         {
             if (std::abs(preset.shadowDistance - shadowDistance) < 0.5f && std::abs(preset.grass - grass) < 0.01f &&
                 std::abs(preset.weather - weather) < 0.01f && preset.reflections == reflections &&
-                std::abs(preset.reflectionDistance - reflectionDistance) < 0.5f && preset.msaa == msaa && std::abs(preset.ambientOcclusion - ambientOcclusion) < 0.01f)
+                std::abs(preset.reflectionDistance - reflectionDistance) < 0.5f && preset.msaa == msaa && std::abs(preset.ambientOcclusion - ambientOcclusion) < 0.01f &&
+                preset.clouds == clouds)
             {
                 presetName = preset.name;
             }
@@ -767,6 +770,7 @@ void PredationGame::DrawSettings()
                         SetSetting("r.reflection_distance", std::to_string(preset.reflectionDistance));
                         SetSetting("r.msaa", std::to_string(preset.msaa));
                         SetSetting("r.ao", std::to_string(preset.ambientOcclusion));
+                        SetSetting("r.clouds", preset.clouds ? "1" : "0");
                     }
                 }
                 ImGui::EndCombo();

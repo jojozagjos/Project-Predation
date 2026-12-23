@@ -2359,6 +2359,23 @@ struct Planner
                     spacious.push_back(c);
                 }
             }
+            // Built against the room's walls, on both sides where there is a room as narrow as that
+            const auto against = [&](glm::ivec2 c)
+            {
+                int walls = 0;
+                for (const int s : {-1, 1})
+                {
+                    const glm::ivec2 p = c + along * (s * 2);
+                    walls += !InBounds(p.x, p.y) || CellAt(floor, p.x, p.y) != FacilityLayout::Cell::Room || OwnerAt(floor, p.x, p.y) != OwnerAt(floor, c.x, c.y) ? 1 : 0;
+                }
+                return walls;
+            };
+            int most = 0;
+            for (const glm::ivec2 c : spacious)
+            {
+                most = std::max(most, against(c));
+            }
+            spacious.erase(std::remove_if(spacious.begin(), spacious.end(), [&](glm::ivec2 c) { return against(c) < most; }), spacious.end());
             if (!spacious.empty())
             {
                 const glm::ivec2 edge = spacious[static_cast<size_t>(random.Int(0, static_cast<int>(spacious.size()) - 1))];

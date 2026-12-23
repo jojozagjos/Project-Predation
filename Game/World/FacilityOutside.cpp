@@ -419,6 +419,49 @@ struct Builder
         }
     }
 
+    // What has become of the building, on its walls: smoke out of its windows, or years of rain
+    void Wear(Random& random)
+    {
+        const bool burnt = layout.condition == FacilityLayout::Condition::Burnt;
+        if ((!burnt && layout.condition != FacilityLayout::Condition::Abandoned) || layout.outside.subsea || layout.outside.sealed)
+        {
+            return;
+        }
+        const auto stain = [&](const Face& face, float a, float b, float low, float high, const glm::vec3& tint, float fade, float from)
+        {
+            a = std::max(a, face.from + 0.05f);
+            b = std::min(b, face.to - 0.05f);
+            if (b - a < 0.2f || high - low < 0.15f)
+            {
+                return;
+            }
+            const float proud = face.skin + face.outward * 0.012f;
+            const glm::vec3 n = face.alongX ? glm::vec3(0.0f, 0.0f, face.outward) : glm::vec3(face.outward, 0.0f, 0.0f);
+            Add(Form::Patch, Kind::Cladding, face.alongX ? glm::vec3((a + b) * 0.5f, (low + high) * 0.5f, proud) : glm::vec3(proud, (low + high) * 0.5f, (a + b) * 0.5f),
+                {b - a, high - low, fade}, glm::angleAxis(std::atan2(-n.x, -n.z), glm::vec3(0.0f, 1.0f, 0.0f)));
+            FacilityMap::Dressing& patch = out.dressing.back();
+            patch.tint = tint;
+            patch.shape = static_cast<uint32_t>(random.Next());
+            patch.from = from;
+        };
+        for (const FacilityOutside::Window& window : Plan())
+        {
+            const Face face = FaceOf(window.side, window.line, window.bay, window.bay + 1, window.floor, window.floor + 1);
+            const float over = Base(window.floor) + kStorey - 0.34f;
+            if (burnt && random.Unit() < 0.5f)
+            {
+                const float high = std::min(window.high + random.Range(0.5f, 1.7f), over);
+                stain(face, window.a - random.Range(0.1f, 0.9f), window.b + random.Range(0.1f, 0.9f), window.high + 0.02f, high, glm::vec3(random.Range(0.05f, 0.2f)), 0.6f, -1.0f);
+                stain(face, window.a - random.Range(-0.2f, 0.5f), window.b + random.Range(-0.2f, 0.5f), window.high + 0.02f, window.high + (high - window.high) * random.Range(0.4f, 0.9f),
+                      glm::vec3(0.2f), 0.6f, -1.0f);
+            }
+            else if (!burnt && random.Unit() < 0.7f)
+            {
+                stain(face, window.a - 0.08f, window.b + 0.08f, std::max(window.low - random.Range(0.45f, 0.95f), Base(window.floor) + 0.06f), window.low - 0.05f, {0.55f, 0.52f, 0.45f}, 0.8f, 1.0f);
+            }
+        }
+    }
+
     // What runs along a face
     void Lines(const Face& face)
     {
@@ -622,7 +665,7 @@ struct Builder
             OnFace(face, Kind::Accent, mid + half, mid + half + kJamb, ground - 0.05f, head + kJamb, -kInto, kJambProud);
             OnFace(face, Kind::Accent, mid - half, mid + half, head, head + kJamb, -kInto, kJambProud);
             Lining(face, mid - half, mid + half, ground + 0.012f, head, Kind::Accent, false);
-            if (!layout.outside.canopies || exit.bay || exit.tubed)
+            if (!layout.outside.canopies || exit.bay || exit.tubed || exit.covered)
             {
                 continue;
             }
@@ -909,6 +952,8 @@ void Dress(const FacilityLayout& layout, FacilityMap::Blueprint& out)
     builder.Entrances();
     Random random((static_cast<uint64_t>(layout.seed) << 20) ^ 0x0D7051DEull);
     builder.Roof(random);
+    Random worn((static_cast<uint64_t>(layout.seed) << 20) ^ 0x3EA7E2ull);
+    builder.Wear(worn);
     if (layout.outside.subsea)
     {
         builder.Subsea(random);

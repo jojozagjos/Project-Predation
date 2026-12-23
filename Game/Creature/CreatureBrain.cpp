@@ -860,6 +860,13 @@ void CreatureBrain::OnStuck(float time)
             m_flankStage = 3;
             Log(time, "no way round to the shooting; goes in carefully");
         }
+        else
+        {
+            Block(m_intent.destination, time);
+            m_interest.resolved = true;
+            Switch(Behavior::Roam, -1, "no way in to the shooting", time);
+            m_haveRoamPoint = false;
+        }
         break;
     default:
         // Hunting, fleeing, going home
@@ -4781,7 +4788,8 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         // Where to eat it
         if (!m_carryingBody && !m_bodyPlaced && Horizontal(senses.position, m_meal) < 2.5f)
         {
-            if (!m_bodyShareDecided)
+            const bool canDrag = m_traits.mass >= CreatureTraits::kDragsFrom;
+            if (!m_bodyShareDecided && canDrag)
             {
                 m_bodyShareDecided = true;
                 const CreatureSenses::Kin* friendNear = nullptr;
@@ -4802,7 +4810,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                     Log(now, "takes the body to another of its kind");
                 }
             }
-            if (!m_carryingBody && unsafe)
+            if (!m_carryingBody && unsafe && canDrag)
             {
                 if (PickHidingSpot(senses, threatAt, m_bodyTo))
                 {
@@ -5361,9 +5369,19 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     // A shut door across its way
     DoorSense door;
     // Too big for a door, it leaves doors alone
-    const bool doorAhead = m_intent.move && senses.tall == 0 && DoorInTheWay(senses, door) &&
-                           !(door.index == m_doorGivenUp && now < m_doorGivenUpUntil);
-    if (doorAhead && (!door.locked || door.airlock) && door.index == m_doorPulled && m_doorPulls >= 3 && now - m_doorPullsSince < 15.0f)
+    const bool doorAhead = m_intent.move && senses.tall == 0 && DoorInTheWay(senses, door);
+    if (doorAhead && door.index == m_doorGivenUp && now < m_doorGivenUpUntil)
+    {
+        // One it has given up on is as good as a wall
+        if (now >= m_doorWallAt)
+        {
+            OnStuck(now);
+            m_doorWallAt = now + 1.0f;
+        }
+        m_intent.move = false;
+        m_door = -1;
+    }
+    else if (doorAhead && (!door.locked || door.airlock) && door.index == m_doorPulled && m_doorPulls >= 3 && now - m_doorPullsSince < 15.0f)
     {
         // Pulled at three times and still shut
         m_doorGivenUpTimes = door.index == m_doorGivenUp && now < m_doorGivenUpUntil + 120.0f ? m_doorGivenUpTimes + 1 : 0;
@@ -5372,7 +5390,15 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         m_doorGivenUpUntil = now + 30.0f * static_cast<float>(1 << std::min(m_doorGivenUpTimes * 2, 4));
         m_doorPulled = -1;
         m_doorPulls = 0;
-        m_haveRoamPoint = false;
+        OnStuck(now);
+        m_intent.move = false;
+    }
+    else if (doorAhead && door.locked && !door.airlock && m_traits.mass < CreatureTraits::kBreaksFrom)
+    {
+        Log(now, "a locked door, and too small to break it");
+        m_doorGivenUp = door.index;
+        m_doorGivenUpUntil = now + 120.0f;
+        OnStuck(now);
         m_intent.move = false;
     }
     else if (doorAhead && door.airlock && door.cycling)

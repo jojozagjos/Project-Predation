@@ -4229,7 +4229,7 @@ void PredationGame::BashDoor(int door, const Creature& creature)
         }
     }
     // Heard by everybody, as it is heard through the building
-    ShareSound("World/door_bash", found->hinge + glm::vec3(0.0f, 1.0f, 0.0f), 1.0f);
+    ShareSound("World/door_bash", found->hinge + glm::vec3(0.0f, 1.0f, 0.0f), std::clamp(0.45f + creature.Capabilities().mass / 250.0f, 0.5f, 1.0f));
     MakeNoise(NoiseKind::Door, found->hinge, NoiseReach::kDoor * 1.8f, kNoKiller);
     // Heavier things break it sooner
     const int needed = std::clamp(static_cast<int>(18.0f - creature.Capabilities().mass / 30.0f), 8, 18);

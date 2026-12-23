@@ -84,7 +84,7 @@ frame made again round a convenient core, as a spaceship -- the Lantern first; (
 Everything you raised in the last message about looks. Order inside the phase is the order I will do them.
 
 **Done (2026-10-14).** Everything above is in, with these notes:
-- 1.4: pebbles, leaf litter (needles under conifers) and moss on rocks; no flowers yet (they need a picture of their own).
+- 1.4: pebbles, leaf litter (needles under conifers) and moss on rocks; flowers in drifts.
 - 1.6: ambient occlusion (r.ao, not with multisampling); the near shadow cascade and the occlusion's small radius do the
   work of contact shadows -- say if anything still looks to float in sunlight.
 - 1.8: drifts against the walls on snow and sand worlds, sparks from failing lamps, drops falling from damp ceilings. The

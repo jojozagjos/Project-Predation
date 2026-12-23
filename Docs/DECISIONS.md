@@ -1986,6 +1986,9 @@ Four changes to how Assets/Data works, all so the files can be edited by hand wi
 
 ## ADR-095: The dead drive a CIRRA support drone
 
+- **Since changed:** it comes out of one of four docks on the shuttle (`drone_dock_0..3`), about ten seconds from death to
+  driving, and has five forms: stowed, on wheels, on climbing feet, swimming and leaping. The rest below still holds.
+
 - **Dying puts you in a drone, a few seconds later** (`game.drone_seconds`, 4 s), set down at the
   insertion point -- side by side when several are down. It is a knee-high tracked machine with a camera
   on a mast (`Game/Player/SupportDrone`): a real body in the physics world, not a free camera. It sees

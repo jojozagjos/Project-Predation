@@ -1017,7 +1017,7 @@ CreatureCapabilities CreatureCapabilities::From(const CreatureAnatomy& a)
         c.size = SizeClass::Medium;
     }
     c.fitsVents = c.size == SizeClass::Small || (c.size == SizeClass::Medium && height < 1.35f);
-    c.climbs = a.plan == BodyPlan::Hexapod || c.mass < 100.0f;
+    c.climbs = c.mass < (a.plan == BodyPlan::Hexapod ? 260.0f : 100.0f);
     // Some take to water, some will not go into it
     {
         const uint32_t h = (a.seed & ~CreatureSeed::kVariantBits) * 2246822519u + 0x27D4EB2Fu;

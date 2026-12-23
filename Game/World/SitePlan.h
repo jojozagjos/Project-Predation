@@ -255,7 +255,7 @@ struct SitePlan
     std::vector<glm::vec4> keepLow;
     // Ground levelled at the plan's height, the land blending into it round about
     std::vector<glm::vec4> levelled;
-    // A covered way between two buildings on a cold world
+    // A covered way between two buildings: a closed tube on a cold world or the sea's floor, else a roof on posts
     struct Tube
     {
         std::vector<glm::vec3> points;
@@ -263,6 +263,7 @@ struct SitePlan
         int exitA = -1;
         int buildingB = -1;
         int exitB = -1;
+        bool open = false;
     };
     std::vector<Tube> tubes;
     // What stands out on the land round an outpost, each where the ground is there (SiteMap)

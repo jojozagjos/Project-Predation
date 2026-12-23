@@ -42,6 +42,8 @@ const cards = {
     if (u < 0.75) return tail((u - 0.5) * 4, v * 2 - 1);
     return fin((u - 0.75) * 4, v * 2 - 1);
   } },
+  // Four kinds of flower, foot at the bottom of each quarter
+  flowers: { size: 1024, at: (u, v) => flowers(u, v) },
   // Four across: a leaf of kelp, two tufts of sea grass, a frond of red weed; foot at the bottom
   sea_weed: { size: 1024, wide: 1024, high: 512, at(u, v) {
     const k = Math.min(Math.floor(u * 4), 3);
@@ -202,6 +204,125 @@ function frond(x, y) {
   return best === null || y > 0.99 || x < 0.01 || x > 0.99 ? [0.6, 0] : [0.86 - 0.4 * best * best + 0.2 * (clouds(x * 20, y * 20, 63) - 0.5), 1];
 }
 
+// Flowers, one kind to a quarter, each a list of shapes from the front to the back
+const kinds = (() => {
+  const plants = [];
+  const make = (seed, build) => {
+    const shapes = [];
+    let n = 0;
+    const r = (a, b) => a + (b - a) * hash(++n, seed, 77);
+    const add = (box, at) => shapes.push({ box, at });
+    const stem = (x0, y0, x1, y1, bow, wide, green) => {
+      const mx = (x0 + x1) / 2 + bow, my = (y0 + y1) / 2;
+      const p = (t) => [(1 - t) * (1 - t) * x0 + 2 * t * (1 - t) * mx + t * t * x1, (1 - t) * (1 - t) * y0 + 2 * t * (1 - t) * my + t * t * y1];
+      const low = Math.min(x0, x1, mx) - wide, high = Math.max(x0, x1, mx) + wide;
+      add([low, Math.min(y0, y1), high, Math.max(y0, y1)], (x, y) => {
+        const t = clamp((y - y0) / (y1 - y0), 0, 1), d = (x - p(t)[0]) / (wide * (1.15 - 0.4 * t));
+        if (Math.abs(d) > 1) return null;
+        const l = 0.75 + 0.3 * Math.sqrt(1 - d * d) - 0.15 * d;
+        return green.map((c) => c * l);
+      });
+    };
+    // Along a line from its foot, as wide as `wide` at its middle
+    const blade = (x0, y0, a, long, wide, colour, tip, veins, round) => {
+      const sx = Math.sin(a), cy = Math.cos(a), far = long + wide;
+      add([x0 - far, y0 - far, x0 + far, y0 + far], (x, y) => {
+        const u = ((x - x0) * sx + (y - y0) * cy) / long, v = ((x - x0) * cy - (y - y0) * sx) / wide;
+        if (u < 0 || u > 1) return null;
+        const half = round ? Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(u * 2 - 1.12) / 1.12, 2.4))) : Math.pow(Math.sin(Math.PI * Math.pow(u, 0.7)), 0.8);
+        const d = v / Math.max(half, 1e-3);
+        if (Math.abs(d) > 1) return null;
+        const vein = 1 - 0.13 * (0.5 + 0.5 * Math.cos(d * veins)) - 0.16 * Math.abs(d) + 0.1 * Math.exp(-d * d * 60);
+        return colour.map((c, i) => mix(c, tip[i], u) * vein);
+      });
+    };
+    const disc = (x0, y0, rx, ry, colour, grain) => add([x0 - rx, y0 - ry, x0 + rx, y0 + ry], (x, y) => {
+      const u = (x - x0) / rx, v = (y - y0) / ry, d = u * u + v * v;
+      if (d > 1) return null;
+      const l = 0.7 + 0.35 * Math.sqrt(1 - d) + 0.18 * v + grain * (noise(u * 7, v * 7, seed + 5) - 0.5);
+      return colour.map((c) => c * l);
+    });
+    build({ r, stem, blade, disc });
+    plants.push(shapes);
+  };
+  const green = [0.16, 0.3, 0.09], leaf = [0.13, 0.27, 0.07], leafTip = [0.24, 0.4, 0.12];
+  // Rayed heads on long stems
+  make(1, ({ r, stem, blade, disc }) => {
+    const heads = [];
+    for (let i = 0; i < 6; ++i) heads.push([0.14 + 0.144 * i + r(-0.03, 0.03), r(0.5, 0.88)]);
+    for (const [x, y] of heads) {
+      const size = r(0.075, 0.1), flat = r(0.42, 0.8), lean = r(-0.3, 0.3);
+      disc(x, y + size * 0.05, size * 0.3, size * 0.27 * (0.6 + flat * 0.5), [0.85, 0.52, 0.06], 0.5);
+      const n = 15;
+      for (let k = 0; k < n; ++k) {
+        const a = (k + r(-0.2, 0.2)) / n * Math.PI * 2 + lean;
+        const long = size * Math.hypot(Math.sin(a), Math.cos(a) * flat);
+        blade(x, y, Math.atan2(Math.sin(a), Math.cos(a) * flat), long, size * 0.17, [0.72, 0.72, 0.66], [0.93, 0.93, 0.9], 9, true);
+      }
+    }
+    for (const [x, y] of heads) stem(0.5 + (x - 0.5) * 0.35, 0, x, y, r(-0.04, 0.04), 0.0065, green);
+    for (let i = 0; i < 16; ++i) blade(0.5 + r(-0.17, 0.17), 0, r(-1.15, 1.15), r(0.16, 0.32), r(0.016, 0.028), leaf, leafTip, 5, false);
+  });
+  // Bells up a spike
+  make(2, ({ r, stem, blade }) => {
+    const spikes = [[0.24, 0.8], [0.52, 0.97], [0.77, 0.72], [0.4, 0.62]];
+    for (const [x, top] of spikes) {
+      const foot = 0.5 + (x - 0.5) * 0.5, from = top * 0.4;
+      for (let k = 0; k < 44; ++k) {
+        const t = 1 - k / 43, y = mix(from, top - 0.015, t), full = 1 - 0.8 * Math.pow(t, 1.4);
+        const side = k % 3 - 1, at = mix(foot, x, y / top) + side * 0.017 * full;
+        blade(at, y, side * r(1.5, 2.1) + (side === 0 ? r(2.6, 3.6) : 0), 0.052 * full + 0.01, 0.017 * full + 0.004, [0.25, 0.13, 0.42], mix(0, 1, t) > 0.86 ? [0.3, 0.38, 0.2] : [0.5, 0.33, 0.72], 6, true);
+      }
+      stem(foot, 0, x, top, 0, 0.0075, green);
+    }
+    for (let i = 0; i < 18; ++i) blade(0.5 + r(-0.2, 0.2), r(0, 0.16), r(-1.25, 1.25), r(0.14, 0.27), r(0.018, 0.032), leaf, leafTip, 7, false);
+  });
+  // Flat heads of little flowers on forking stems
+  make(3, ({ r, stem, blade, disc }) => {
+    for (const [x, y] of [[0.3, 0.78], [0.62, 0.92], [0.8, 0.63]]) {
+      const wide = r(0.12, 0.155), foot = 0.5 + (x - 0.5) * 0.4, fork = y - 0.15;
+      for (let k = 0; k < 95; ++k) {
+        const a = r(-1, 1), b = r(0, 1);
+        disc(x + a * wide, y + (1 - a * a) * 0.028 * b + r(-0.012, 0.012), r(0.008, 0.013), r(0.006, 0.01), mix(0, 1, b) > 0.3 ? [0.86, 0.82, 0.62] : [0.62, 0.6, 0.4], 0.4);
+      }
+      for (let k = 0; k < 7; ++k) stem(x, fork, x + (k / 6 * 2 - 1) * wide * 0.86, y, (k / 6 * 2 - 1) * 0.02, 0.0035, green);
+      stem(foot, 0, x, fork + 0.005, r(-0.03, 0.03), 0.0075, green);
+    }
+    for (let i = 0; i < 11; ++i) {
+      const x = 0.5 + r(-0.16, 0.16), a = r(-1.1, 1.1), long = r(0.2, 0.34);
+      for (let k = 0; k < 9; ++k) for (const side of [-1, 1]) {
+        const t = 0.15 + 0.85 * k / 8;
+        blade(x + Math.sin(a) * long * t, Math.cos(a) * long * t, a + side * 0.85, 0.055 * (1.1 - t), 0.006, leaf, leafTip, 3, false);
+      }
+    }
+  });
+  // Cups, and those not open yet
+  make(4, ({ r, stem, blade, disc }) => {
+    const cups = [[0.2, 0.7], [0.43, 0.9], [0.68, 0.76], [0.85, 0.55]];
+    for (const [x, y] of cups) {
+      const size = r(0.085, 0.105);
+      for (const [a, long, wide, shade] of [[0.1, 0.92, 0.62, 1], [-0.75, 1, 0.5, 0.82], [0.8, 1, 0.5, 0.88], [-0.3, 1.12, 0.55, 0.58], [0.4, 1.12, 0.55, 0.62]])
+        blade(x, y - size * 0.45, a + r(-0.08, 0.08), size * long, size * wide, [0.3 * shade, 0.04 * shade, 0.03 * shade], [0.85 * shade, 0.2 * shade, 0.08 * shade], 17, true);
+    }
+    for (const [x, y] of [[0.32, 0.56], [0.57, 0.6]]) disc(x, y, 0.019, 0.032, [0.24, 0.36, 0.14], 0.2);
+    for (const [x, y] of cups) stem(0.5 + (x - 0.5) * 0.4, 0, x, y - 0.03, r(-0.05, 0.05), 0.006, green);
+    for (const [x, y] of [[0.32, 0.56], [0.57, 0.6]]) stem(0.5 + (x - 0.5) * 0.4, 0, x, y - 0.02, r(-0.05, 0.05), 0.005, green);
+    for (let i = 0; i < 18; ++i) blade(0.5 + r(-0.18, 0.18), 0, r(-1.2, 1.2), r(0.15, 0.3), r(0.014, 0.026), leaf, leafTip, 5, false);
+  });
+  return plants;
+})();
+function flowers(x, y) {
+  const shapes = kinds[(x >= 0.5 ? 1 : 0) + (y >= 0.5 ? 2 : 0)];
+  const u = (x * 2) % 1, v = 1 - ((y * 2) % 1);
+  if (u < 0.01 || u > 0.99 || v > 0.99) return [0.2, 0.3, 0.1, 0];
+  for (const { box, at } of shapes) {
+    if (u < box[0] || u > box[2] || v < box[1] || v > box[3]) continue;
+    const c = at(u, v);
+    if (c) return [...c, 1];
+  }
+  return [0.2, 0.3, 0.1, 0];
+}
+
 function png(file, w, h, bytes) {
   const table = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; ++k) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
   const crc = (b) => { let c = -1; for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
@@ -224,14 +345,18 @@ for (const [name, card] of Object.entries(cards)) {
   const out = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; ++y) for (let x = 0; x < w; ++x) {
     // Four looks at each point, for smooth edges
-    let l = 0, a = 0;
+    const sum = [0, 0, 0];
+    let a = 0;
     for (const [p, q] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
-      const [light, there] = card.at((x + p) / w, (y + q) / h);
-      l += light * (there + 0.001); a += there + 0.001;
+      // A shade and whether anything is there, or a colour and that
+      const seen = card.at((x + p) / w, (y + q) / h);
+      const there = seen[seen.length - 1];
+      for (let i = 0; i < 3; ++i) sum[i] += seen[seen.length === 4 ? i : 0] * (there + 0.001);
+      a += there + 0.001;
     }
     const k = (y * w + x) * 4;
-    const grey = Math.round(255 * Math.pow(clamp(l / a, 0, 1), 1 / 2.2));
-    out[k] = out[k + 1] = out[k + 2] = grey; out[k + 3] = Math.round(clamp(a / 4, 0, 1) * 255);
+    for (let i = 0; i < 3; ++i) out[k + i] = Math.round(255 * Math.pow(clamp(sum[i] / a, 0, 1), 1 / 2.2));
+    out[k + 3] = Math.round(clamp(a / 4, 0, 1) * 255);
   }
   png(path.join(__dirname, '..', '..', 'Assets', 'Textures', name + '.png'), w, h, out);
   console.log(name);

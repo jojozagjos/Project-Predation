@@ -907,6 +907,7 @@ private:
     int m_doorPulls = 0;
     float m_doorPullsSince = 0.0f;
     int m_doorGivenUp = -1;
+    float m_doorWallAt = 0.0f; // when it next finds that one in its way again
     float m_doorGivenUpUntil = 0.0f;
     float m_nextBash = 0.0f;
     // Whether a door stands between it and the next corner of its route

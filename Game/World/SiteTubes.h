@@ -36,7 +36,10 @@ struct Into
     LevelLights* lights;
 };
 
-// What is inside each is added to `insides`. Stood on legs down to `ground`, where that is given
+// The open ones: a corrugated roof on steel posts over a paved way
+constexpr float kOpenHalf = 1.3f;  // of the paving
+constexpr float kOpenUnder = 2.85f; // under its roof
+// What is inside each closed one is added to `insides`. Stood on legs down to `ground`, where that is given
 void Build(const Into& into, const std::vector<SitePlan::Tube>& tubes, uint32_t seed, const std::function<float(float, float)>& ground,
            std::vector<std::pair<glm::vec3, glm::vec3>>& insides);
 } // namespace SiteTubes

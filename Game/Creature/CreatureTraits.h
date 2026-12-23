@@ -72,6 +72,8 @@ struct CreatureTraits
         return (temperament == Temperament::Predator || temperament == Temperament::Territorial) && carrying > 0.5f && mass >= kCarriesFrom;
     }
     static constexpr float kCarriesFrom = 140.0f; // kilograms of it
+    static constexpr float kDragsFrom = 45.0f;    // a body along the ground
+    static constexpr float kBreaksFrom = 30.0f;   // a locked door
     static constexpr float kSpeaksFrom = 25.0f;   // a chest big enough for somebody's voice
     // Whether it says back what it has heard people say, to draw them to it
     bool Mimics() const

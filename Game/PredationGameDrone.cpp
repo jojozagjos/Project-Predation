@@ -237,7 +237,7 @@ void PredationGame::RegisterDroneCommands()
                                 for (size_t i = 0; i < m_world.DoorCount(); ++i)
                                 {
                                     const WorldObjects::Door& door = m_world.Doors()[i];
-                                    const std::string is = door.slides ? "slide" : door.rollUp ? "roll" : door.partner >= 0 ? "airlock" : door.panelOffset.x < 0.5f && std::none_of(m_world.HidingSpots().begin(), m_world.HidingSpots().end(), [&](const WorldObjects::HidingSpot& spot) { return spot.doorIndex == static_cast<int>(i); })
+                                    const std::string is = door.partner >= 0 ? "airlock" : door.slides ? "slide" : door.rollUp ? "roll" : door.panelOffset.x < 0.5f && std::none_of(m_world.HidingSpots().begin(), m_world.HidingSpots().end(), [&](const WorldObjects::HidingSpot& spot) { return spot.doorIndex == static_cast<int>(i); })
                                                              ? (door.panelOffset.x < 0.4f ? "stall" : "shower") : "swing";
                                     if (is != kind || door.panelOffset.y < 0.8f || left-- > 0)
                                     {

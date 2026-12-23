@@ -356,6 +356,9 @@ private:
         glm::ivec2 key{0};
         Entity entity;
         MeshHandle mesh;
+        // The flowers in it
+        Entity blooms;
+        MeshHandle bloomMesh;
         glm::vec2 madeAt{-1.0e9f};
         float margin = 0.0f;
     };
@@ -363,15 +366,19 @@ private:
     {
         glm::ivec2 key{0};
         MeshData mesh;
+        MeshData blooms;
     };
     float m_coverDensity = 0.0f;
     std::vector<MeshData> m_tufts;
     Material m_coverMaterial;
+    Material m_bloomMaterial;
     std::vector<CoverTile> m_coverTiles;
     // The next few squares, being made on another thread
     std::future<std::vector<CoverPiece>> m_coverBuild;
     std::vector<CoverPiece> m_coverReady;
     MeshData CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const;
+    // Flowers in drifts through the grass, two kinds to a world, round the eye
+    MeshData BloomsAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const;
     void DropCoverTile(Scene& scene, CoverTile& tile);
     float m_coverDetail = -1.0f;
     Material m_groundMaterial;

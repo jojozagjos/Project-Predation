@@ -3385,7 +3385,8 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             case Dressing::Form::Ball: mesh = Primitives::Ellipsoid(s * 0.5f, 14, 9); break;
             case Dressing::Form::Text: mesh = Lettering::Mesh(dressing.text, s.y); break;
             case Dressing::Form::Bend: mesh = FacilityOutside::PipeBend(s.x, s.y); break;
-            case Dressing::Form::Patch: mesh = dressing.kind == Kind::Frost ? FacilityCondition::DriftMesh(s.x, s.y, dressing.shape) : FacilityCondition::StainMesh(s.x, s.y, dressing.tint, s.z, dressing.shape, dressing.from); break;
+            case Dressing::Form::Patch: mesh = dressing.kind == Kind::Frost ? FacilityCondition::DriftMesh(s.x, s.y, dressing.shape)
+                                                   : dressing.from == FacilityCondition::kCracked ? FacilityCondition::CrackMesh(s.x, s.y, dressing.shape) : FacilityCondition::StainMesh(s.x, s.y, dressing.tint, s.z, dressing.shape, dressing.from); break;
             case Dressing::Form::Pane: mesh = FacilityOutside::Pane(s.x, s.y); break;
             case Dressing::Form::Shrub:
             case Dressing::Form::Tuft:

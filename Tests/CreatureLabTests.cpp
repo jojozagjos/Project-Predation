@@ -202,6 +202,62 @@ TEST_CASE("A creature opens a shut door in its way, and breaks down a locked one
     }
 }
 
+TEST_CASE("What a creature can do goes by its size: a small one breaks no doors, a heavy one hangs from no ceiling", "[creature][lab][door]")
+{
+    Lab lab;
+    DoorSense door;
+    door.index = 3;
+    const float doorX = LabSpec::kCorridorDoorX;
+    const float doorZ = LabSpec::kCorridorSouth + 0.15f;
+    door.a = {doorX - 0.55f, 0.0f, doorZ};
+    door.b = {doorX + 0.55f, 0.0f, doorZ};
+    door.shut = true;
+    door.locked = true;
+    const glm::vec3 outside = lab.At(LabSpec::kCorridorDoorX - LabSpec::kX, LabSpec::kCorridorSouth - LabSpec::kZ + 2.5f);
+    int small = 0;
+    for (uint32_t base = 1; base < 60 && small < 3; ++base)
+    {
+        const uint32_t seed = CreatureSeed::Chosen(base * 2654435761u, ColourFamily::Count, CreatureSize::Tiny, BodyPlan::Count);
+        if (CreatureCapabilities::From(CreatureAnatomy::FromSeed(seed)).mass >= CreatureTraits::kBreaksFrom)
+        {
+            continue;
+        }
+        ++small;
+        Creature creature(lab.scene, lab.meshes, lab.physics, &lab.nav, Hunter(seed), outside);
+        Noise noise;
+        noise.kind = NoiseKind::Gunshot;
+        noise.position = {doorX, 0.0f, LabSpec::kCorridorSouth - 6.0f};
+        noise.reach = 70.0f;
+        constexpr float dt = 1.0f / 60.0f;
+        float time = 0.0f;
+        int blows = 0;
+        for (int tick = 0; tick < 60 * 12; ++tick)
+        {
+            time += dt;
+            CreatureSenses senses;
+            senses.doors = {door};
+            if (tick % 120 == 1)
+            {
+                senses.noises = {noise};
+            }
+            creature.Update(senses, time, dt);
+            blows += creature.Brain().Intent().bashDoor >= 0 ? 1 : 0;
+        }
+        INFO("seed " << seed << ", its mind:" << MindOf(creature));
+        CHECK(blows == 0);
+        CHECK(creature.Position().z > doorZ - 0.2f);
+    }
+    CHECK(small == 3);
+    for (uint32_t base = 1; base < 400; ++base)
+    {
+        const CreatureCapabilities caps = CreatureCapabilities::From(CreatureAnatomy::FromSeed(CreatureSeed::Chosen(base * 2654435761u, ColourFamily::Count, CreatureSize::Big, BodyPlan::Count)));
+        if (caps.mass > 260.0f)
+        {
+            CHECK_FALSE(caps.climbs);
+        }
+    }
+}
+
 TEST_CASE("Holding somebody, a creature takes them off away from the others and mauls them there, never letting go", "[creature][lab][grab]")
 {
     Lab lab;

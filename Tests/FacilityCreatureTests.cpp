@@ -409,6 +409,11 @@ TEST_CASE("A creature gets through a facility's shut doors to a noise in another
                 INFO("seed " << seed << " room " << r << " creature " << creatureSeed);
                 DoorSim doors(built.map.Placements());
                 Creature creature(built.scene, built.meshes, built.physics, &built.nav, Hunter(creatureSeed), from);
+                // Too small to break a locked one
+                for (DoorSim::State& door : doors.doors)
+                {
+                    door.placed.locked = door.placed.locked && creature.Capabilities().mass >= CreatureTraits::kBreaksFrom;
+                }
                 Noise noise;
                 noise.kind = NoiseKind::Gunshot;
                 noise.position = to;
