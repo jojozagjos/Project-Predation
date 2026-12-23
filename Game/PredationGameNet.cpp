@@ -308,6 +308,7 @@ void PredationGame::ForgetPlayer(uint8_t player)
     // The map, if they were at it
     LeaveMap(player);
     m_voiceMemory.Forget(player);
+    std::erase(m_overheard, static_cast<int>(player));
     m_grabImmunity.erase(player);
 
     for (size_t i = 0; i < m_world.HidingSpots().size(); ++i)
@@ -354,6 +355,7 @@ bool PredationGame::OfTheSite(const WorldEventMessage& event) const
     case WorldEventKind::IceCracked:
     case WorldEventKind::IceShot:
     case WorldEventKind::GasLit:
+    case WorldEventKind::PowerCut:
         return true;
     default:
         return false;
@@ -402,6 +404,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
     SendWindowsTo(player);
     SendIceTo(player);
     SendGasTo(player);
+    SendPowerTo(player);
 
     // Somebody who has just walked in has to be told what has already happened
     for (size_t i = 0; i < m_world.Doors().size(); ++i)
@@ -737,6 +740,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         HearGas(event.index, event.amount, event.quiet);
         break;
 
+    case WorldEventKind::PowerCut:
+        ShowPowerCut(event.index, event.flag, event.quiet);
+        break;
+
     case WorldEventKind::Suits:
         ApplySuitsEvent(event);
         break;
@@ -825,14 +832,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         // The host's creature bit the body there
         if (Corpse* corpse = CorpseNear(event.position, 2.5f); corpse != nullptr)
         {
-            if (event.flag)
-            {
-                TearPart(*corpse, event.index, event.position);
-            }
-            else if (corpse->marks.size() < 18)
-            {
-                MarkBite(*corpse, event.index, event.position);
-            }
+            MarkBite(*corpse, event.position);
             corpse->meat = event.amount;
         }
         break;

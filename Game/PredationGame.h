@@ -174,6 +174,49 @@ private:
     uint16_t m_mimicSequence = 0;
     void StartMimicry(const Creature& creature, int player);
     void UpdateMimicry(float dt);
+    // The buildings' power, and what creatures carry off (PredationGamePower.cpp)
+    struct PowerSwitch
+    {
+        int building = -1;
+        std::vector<int> circuits;
+        glm::vec3 at{0.0f};
+        float yaw = 0.0f;
+        bool board = false; // a mission's breaker board does for it
+        bool off = false;
+        int box = -1;
+    };
+    static constexpr int kSwitchPayload = 1000;
+    std::vector<PowerSwitch> m_switches;
+    float m_nextPowerCut = 0.0f;
+    std::map<uint8_t, int> m_taken; // by creature, the pickup in its mouth
+    void BuildPower();
+    void ClearPower();
+    void UpdatePower(float dt);
+    bool PowerCut(int building) const;
+    bool CanCutPower(const PowerSwitch& one) const;
+    bool CutPower(int building, int by);
+    bool RestorePower(int index, int player);
+    void PowerIsBack(int building);
+    void ShowPowerCut(int building, bool off, bool quiet);
+    void SendPowerCut(int building, bool off, int to = -1);
+    void SendPowerTo(int player);
+    void SensePower(CreatureSenses& senses, const std::vector<SensedPlayer>& players) const;
+    void SenseThings(CreatureSenses& senses, const Creature& creature) const;
+    void HandleThings(const Creature& creature, const CreatureIntent& intent);
+    void CarryTaken();
+    // Something of a player's voice on a site, for whatever is there to hear it
+    void OverhearVoice(int player, const std::vector<uint8_t>& frame, const glm::vec3& mouth, float peak);
+    struct Spoken
+    {
+        glm::vec3 at{0.0f};
+        float when = -100.0f;
+    };
+    std::map<int, Spoken> m_spoken;
+    float m_nextMimicry = 0.0f;
+    std::vector<int> m_overheard; // whose voices any creature has listened to
+    void PrintLearned() const;
+    void LearnHabits(const std::vector<SensedPlayer>& players, float dt);
+    std::map<int, bool> m_wasHidden;
     // The wire: the number the next creature the host makes will go by, the count its messages carry
     uint8_t m_nextCreatureId = 0;
     uint16_t m_creatureSequence = 0;
@@ -259,38 +302,53 @@ private:
         glm::vec3 at{0.0f};
         std::vector<Entity> parts;
         int id = 0;
-        float meat = 1.0f;           // what is left of it all, 0 to 1
-        std::vector<float> flesh;    // and of each piece
+        float meat = 1.0f; // what is left of it, 0 to 1
         int carriedBy = -1;
         float carryYaw = 0.0f;
         // Each piece as it was left
         std::vector<glm::vec3> offsets;
         std::vector<glm::quat> turns;
-        std::vector<Material> looks;
-        std::vector<glm::vec3> sizes;
-        // Bite marks, each where it was left on the body
+        // What each is made of, and whether teeth go into it
+        std::vector<PlayerBody::CorpsePart> made;
+        // The flesh showing in each bite, held in the frame of the piece it is in
         std::vector<Entity> marks;
-        std::vector<glm::vec3> markOffsets;
-        std::vector<glm::quat> markTurns;
-        std::vector<size_t> markPart; // which piece each is on
-        float sinceMark = 0.0f;
-        // Pieces torn off
-        std::vector<bool> gone;
-        int torn = 0;
+        std::vector<MeshHandle> markMeshes;
+        std::vector<size_t> markPart;
+        std::vector<glm::vec3> markAt; // and where, by the piece
+        float sinceBite = 0.0f;
+        // What has run out of it onto the ground, wherever it has lain
+        struct Pool
+        {
+            Entity entity;
+            MeshHandle mesh;
+            glm::vec3 at{0.0f};
+            int bites = 0;
+            float size = 0.0f;
+            float shown = 0.0f;
+        };
+        std::vector<Pool> pools;
     };
+    void Pool(Corpse& corpse, const glm::vec3& at);
+    MeshData m_poolShape;
     std::vector<Corpse> m_corpses;
     int m_nextCorpseId = 1;
     // Each site made counts one on (ChangeFacility)
     int m_siteEpoch = 0;
     std::map<uint8_t, int> m_fellInSite;
-    // Bite wounds, a few ragged variations of a torn crater, made on first use
-    std::vector<MeshHandle> m_biteMeshes;
-    // A bite mark on a body, on the face of `part` that looks most upward, towards `near`
-    void MarkBite(Corpse& corpse, size_t part, const glm::vec3& near);
-    // A piece of it torn away where the mouth was, the stump left a wound
-    void TearPart(Corpse& corpse, size_t part, const glm::vec3& near);
-    // On the host
-    void SendBite(const Corpse& corpse, size_t part, const glm::vec3& at, bool torn);
+    static constexpr size_t kMostBites = 18;
+    // A mouthful out of a body, from the cloth nearest `near`
+    void MarkBite(Corpse& corpse, const glm::vec3& near);
+    void SendBite(const Corpse& corpse, const glm::vec3& at);
+    void DestroyCorpse(Corpse& corpse);
+    // What hangs from a feeding one's jaws as it lifts its head to swallow
+    struct Morsel
+    {
+        Entity entity;
+        float held = 0.0f;
+    };
+    std::map<int, Morsel> m_morsels;
+    MeshHandle m_morselMesh;
+    void UpdateMorsels(float dt);
     void LeaveCorpse(const PlayerBody& body, uint8_t player);
     void ClearCorpses();
     // Carried bodies following the jaws they are in, and bodies eaten where creatures are eating them
@@ -1876,6 +1934,8 @@ private:
 
     // Proximity voice
     void UpdateVoice(float dt);
+    // On your own, with something about that can hear the microphone
+    bool ListenedToAlone() const;
     // The loopback test
     void UpdateMicrophoneTest(float dt);
     void StopTalking();
@@ -2952,6 +3012,7 @@ private:
     glm::vec3 SpeakerPosition(Speaker& speaker) const;
     // Speakers from this number up are creatures saying back what they heard
     static constexpr uint8_t kCreatureSpeaker = 32;
+    static constexpr float kTalkReach = 9.0f; // metres, talking quietly
 
     float m_lastStridePhase = 0.0f;
     int m_spectating = -1;

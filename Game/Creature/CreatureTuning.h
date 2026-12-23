@@ -36,7 +36,7 @@ struct CreatureTuning
     float ambushPatience = 15.0f;
     float ambushPatienceRange = 35.0f;
     // Seconds between one attempt at luring somebody with a voice and the next
-    float lureEvery = 50.0f;
+    float lureEvery = 200.0f;
 
     // The director
     struct Director

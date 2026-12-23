@@ -49,6 +49,9 @@ AttackTiming TimingOf(AttackKind kind)
 // A decision already being carried out needs this much of a lead to be abandoned
 
 constexpr size_t kTimelineLength = 64;
+// How much further than its reach a leap takes it, and the fastest one
+constexpr float kLeapPast = 3.2f;
+constexpr float kLeapSpeed = 14.0f;
 constexpr float kHeardMemorySeconds = 12.0f;
 
 // Across the floor, whatever the difference in height of a block or a crouch
@@ -147,6 +150,10 @@ const char* BehaviorName(Behavior behavior)
         return "Lure";
     case Behavior::Feed:
         return "Feed";
+    case Behavior::Darken:
+        return "Darken";
+    case Behavior::Bait:
+        return "Bait";
     }
     return "?";
 }
@@ -869,7 +876,8 @@ void CreatureBrain::Force(Behavior behavior, int target, float time, float secon
     // Straight into it where it needs nothing first
     const bool plain = behavior == Behavior::Roam || behavior == Behavior::Hunt || behavior == Behavior::Attack || behavior == Behavior::Retreat ||
                        behavior == Behavior::Stalk || behavior == Behavior::Search || behavior == Behavior::Observe || behavior == Behavior::Avoid ||
-                       behavior == Behavior::Warn || behavior == Behavior::PlayDead || behavior == Behavior::Investigate;
+                       behavior == Behavior::Warn || behavior == Behavior::PlayDead || behavior == Behavior::Investigate ||
+                       behavior == Behavior::Darken || behavior == Behavior::Bait;
     if (plain)
     {
         Switch(behavior, target, "made to (creature_do)", time);
@@ -1292,14 +1300,9 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         heardAs.position = where;
         const float strength = std::clamp(std::sqrt(1.0f - distance / reach), 0.05f, 1.0f);
         m_heard.push_back({heardAs, strength, senses.time});
-        if (noise.kind == NoiseKind::Voice && noise.player >= 0 &&
-            std::find(m_voicesHeard.begin(), m_voicesHeard.end(), noise.player) == m_voicesHeard.end())
+        if (noise.kind == NoiseKind::Voice && noise.player >= 0)
         {
-            m_voicesHeard.push_back(noise.player);
-            if (m_traits.Mimics())
-            {
-                Log(senses.time, "listens to somebody talking");
-            }
+            ListenTo(noise.player, senses.time);
         }
         if (noise.player >= 0)
         {
@@ -1680,7 +1683,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
     {
         const SensedPlayer* player = FindPlayer(senses, track.id);
         const bool searchingThem = m_behavior == Behavior::Search && m_target == track.id;
-        const bool ambushingThem = m_behavior == Behavior::Ambush && m_target == track.id;
+        const bool ambushingThem = (m_behavior == Behavior::Ambush || (m_behavior == Behavior::Bait && senses.carrying >= 0)) && m_target == track.id;
         if (player == nullptr || !player->alive || (track.confidence <= 0.05f && !searchingThem && !ambushingThem))
         {
             continue;
@@ -1796,7 +1799,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
             if (m_ambush.valid && m_ambush.target == track.id)
             {
                 const float waited = waitingForThem && m_ambushArrived ? now - m_ambushSince : 0.0f;
-                add(Behavior::Ambush, track.id, std::string(m_ambush.kind == AmbushKind::Crawlspace ? "Wait at the crawlspace for "
+                add(Behavior::Ambush, track.id, std::string(m_ambush.kind == AmbushKind::Bait ? "Wait by what it left for " : m_ambush.kind == AmbushKind::Crawlspace ? "Wait at the crawlspace for "
                                                                                                     : "Wait by the door for ") +
                                                     track.name,
                     {{"sure where", std::max(track.confidence, beyond ? 0.9f : 0.0f)},
@@ -1811,6 +1814,44 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
             }
         }
 
+        // Their lights put out, or something of theirs left for them to find
+        if (chases && !beyond && m_traits.stealth > 0.4f && m_traits.mass > 20.0f)
+        {
+            const bool darkening = m_behavior == Behavior::Darken;
+            const bool baiting = m_behavior == Behavior::Bait;
+            if (m_nextTrickAt < 0.0f)
+            {
+                m_nextTrickAt = now + m_random.Range(15.0f, 40.0f);
+            }
+            else if (now >= m_nextTrickAt && !darkening && !baiting)
+            {
+                m_nextTrickAt = now + m_random.Range(50.0f, 90.0f);
+                const float roll = m_random.Unit();
+                m_trick = roll < 0.3f ? Trick::Dark : roll < 0.55f && m_traits.curiosity > 0.3f && m_traits.mass > 30.0f ? Trick::Bait : Trick::None;
+            }
+            const float unseen = track.visible ? (distance > 14.0f ? 0.6f : 0.2f) : 1.0f;
+            if ((m_trick == Trick::Dark || darkening) &&
+                std::any_of(senses.switches.begin(), senses.switches.end(), [&](const CreatureSenses::Switch& one) { return (one.on && one.people) || (darkening && one.building == m_darkBuilding); }))
+            {
+                add(Behavior::Darken, track.id, "Put the lights out on " + track.name,
+                    {{"has it in mind", 1.3f},
+                     {"cunning", 0.55f + 0.45f * m_traits.stealth},
+                     {"not in front of them", unseen},
+                     {"not afraid", 0.4f + 0.6f * calm},
+                     {"on its way to", darkening ? 1.4f : 1.0f}});
+            }
+            if ((m_trick == Trick::Bait || baiting) && (senses.carrying >= 0 || !senses.things.empty()) && (track.confidence > 0.15f || baiting))
+            {
+                add(Behavior::Bait, track.id, "Leave something for " + track.name,
+                    {{"has it in mind", 1.3f},
+                     {"cunning", 0.55f + 0.45f * m_traits.stealth},
+                     {"not in front of them", unseen},
+                     {"patient", 0.5f + 0.5f * m_traits.patience},
+                     {"not afraid", 0.3f + 0.7f * calm},
+                     {"has hold of it", senses.carrying >= 0 ? 1.7f : baiting ? 1.4f : 1.0f}});
+            }
+        }
+
         // Drawing them to it with a voice they know
         const bool luring = m_behavior == Behavior::Lure && m_target == track.id;
         if (chases && m_traits.Mimics() && !beyond && track.lastSeen >= 0.0f &&
@@ -1822,7 +1863,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                 add(Behavior::Lure, track.id, "Lure " + track.name,
                     {{"sure where", std::max(track.confidence, 0.4f)},
                      {"cunning", 0.4f + 0.6f * m_traits.stealth},
-                     {"a voice they know", voice != track.id ? 1.0f : 0.6f},
+                     {"a voice they know", voice != track.id ? 1.0f : 0.85f},
                      {"patient", 0.5f + 0.5f * m_traits.patience},
                      {"not afraid", 0.3f + 0.7f * calm},
                      {"still at it", luring ? std::clamp(1.0f - static_cast<float>(m_lureSpoken) / 5.0f, 0.2f, 1.0f) : 1.0f},
@@ -1903,7 +1944,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
             }
         }
         const bool inReach = gap < m_traits.strikeReach + 0.4f && clearToThem && atTheMouth;
-        const bool pounce = gap > 2.6f && gap < 7.0f && std::abs(rise) < 0.8f && now >= m_lungeReadyAt && !beyond && clearToThem;
+        const bool pounce = gap > 2.6f && gap < m_traits.strikeReach + kLeapPast && std::abs(rise) < 0.8f && now >= m_lungeReadyAt && !beyond && clearToThem;
         if (track.hostile && track.visible && canRise && (inReach || (pounce && chases)))
         {
             add(Behavior::Attack, track.id, "Attack " + track.name,
@@ -2046,6 +2087,12 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
             {
                 option.considerations.push_back({"what the brood has learnt", lean});
                 option.score *= lean;
+            }
+            const float suits = senses.learned->Suits(option.behavior);
+            if (std::abs(suits - 1.0f) > 0.01f)
+            {
+                option.considerations.push_back({"how these people go about", suits});
+                option.score *= suits;
             }
         }
     }
@@ -2281,6 +2328,21 @@ void CreatureBrain::Switch(Behavior behavior, int target, const std::string& rea
     {
         // A trick used is not used again for a while
         m_lastLureAt = m_lureSpoken > 0 ? time : time - Tuning().lureEvery + 8.0f;
+    }
+    if (behavior == Behavior::Darken && previous != Behavior::Darken)
+    {
+        m_darkBuilding = -1;
+        m_atSwitchSince = -1.0f;
+        m_putOut = false;
+    }
+    if (behavior == Behavior::Bait && previous != Behavior::Bait)
+    {
+        m_fetching = -1;
+        m_haveLeaveSpot = false;
+    }
+    if ((previous == Behavior::Darken || previous == Behavior::Bait) && behavior != previous)
+    {
+        m_trick = Trick::None;
     }
     if (behavior == Behavior::PlayDead)
     {
@@ -2762,7 +2824,7 @@ void CreatureBrain::PlanSearch(const CreatureSenses& senses, const Track& track)
 
     // Lockers first, the likeliest first
     std::vector<std::pair<float, int>> places;
-    const float habit = HidingHabit();
+    const float habit = std::max(HidingHabit(), senses.learned != nullptr ? senses.learned->Crew().hides * 0.8f : 0.0f);
     for (size_t i = 0; i < senses.hidingPlaces.size(); ++i)
     {
         const PlaceMemory& memory = m_places[i];
@@ -3144,6 +3206,10 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     m_intent.drop = false;
     m_intent.mimic = -1;
     m_intent.echo.clear();
+    m_intent.putOut = -1;
+    m_intent.take = -1;
+    m_intent.putDown = false;
+    m_intent.leap = false;
     m_intent.eat = -1;
     m_intent.carry = -1;
     m_intent.eatLifted = false;
@@ -3175,6 +3241,19 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     {
     case Behavior::Roam:
     {
+        // Trying over to itself what it has heard said
+        if (m_traits.Mimics())
+        {
+            if (m_nextMutterAt < 0.0f)
+            {
+                m_nextMutterAt = now + m_random.Range(120.0f, 300.0f);
+            }
+            else if (now >= m_nextMutterAt)
+            {
+                m_nextMutterAt = now + m_random.Range(240.0f, 540.0f);
+                m_intent.mimic = AnyVoice(senses);
+            }
+        }
         if (!m_haveRoamPoint && now >= m_pauseUntil && senses.nav != nullptr)
         {
             // More often than not, towards somewhere it has found people before
@@ -3801,10 +3880,12 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_intent.windup = t < timing.lands ? t / timing.lands : 0.0f;
             if (m_attack == AttackKind::Lunge && t > 0.3f && t < 0.62f && gap > 0.9f)
             {
-                // The leap itself
+                // The leap itself, to be there when the blow lands
+                const float left = std::max((timing.lands - t) * timing.duration * pace, 0.05f);
                 m_intent.move = true;
+                m_intent.leap = true;
                 m_intent.destination = player->feet;
-                m_intent.speed = m_traits.runSpeed * 2.4f;
+                m_intent.speed = std::clamp((gap - 0.9f) / left, m_traits.runSpeed, kLeapSpeed);
             }
             if (!m_attackLanded && t >= timing.lands)
             {
@@ -3830,7 +3911,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 // Barely a pause between blows for something that means it
                 m_attackCooldownUntil = now + (m_attack == AttackKind::Lunge ? 0.5f : 0.12f + 0.35f * (1.0f - m_traits.aggression));
                 m_attack = AttackKind::None;
-                if (m_strikeThenFlee || (m_traits.Has(Quirk::HitAndRun) && m_attackLanded && now >= m_nextHitAndRunAt && m_random.Unit() < 0.7f))
+                if (m_strikeThenFlee || (m_traits.Has(Quirk::HitAndRun) && m_attackLanded && gap < m_traits.strikeReach + 0.8f && now >= m_nextHitAndRunAt && m_random.Unit() < 0.7f))
                 {
                     m_strikeThenFlee = false;
                     const int victim = m_target;
@@ -3866,7 +3947,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
             const glm::vec3 toward = player->feet - senses.position;
             const bool facing = glm::dot(glm::normalize(glm::vec3(toward.x, 0.0f, toward.z)), senses.forward) > 0.8f;
-            if (gap > 2.6f && gap < 7.0f && now >= m_lungeReadyAt && std::abs(rise) < 0.8f && facing && !OutOfItsReach(senses, *player) &&
+            if (gap > 2.6f && gap < m_traits.strikeReach + kLeapPast && now >= m_lungeReadyAt && std::abs(rise) < 0.8f && facing && !OutOfItsReach(senses, *player) &&
                 (!senses.clearLine || senses.clearLine(eye, player->feet + glm::vec3(0.0f, 1.0f, 0.0f))))
             {
                 StartAttack(AttackKind::Lunge, player->feet, now);
@@ -4436,6 +4517,14 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
 
     case Behavior::PlayDead:
         UpdatePlayingDead(senses);
+        break;
+
+    case Behavior::Darken:
+        ActDarken(senses);
+        break;
+
+    case Behavior::Bait:
+        ActBait(senses);
         break;
 
     case Behavior::Feed:

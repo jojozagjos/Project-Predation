@@ -245,6 +245,27 @@ void PredationGame::RegisterMissionCommands()
                                 m_lookYaw = std::atan2(-out.x, out.z);
                                 m_lookPitch = std::atan2(height - 1.6f, 1.1f);
                             });
+    console.RegisterCommand("site_power", "Stand at a building's power switch, and as the host put its power out: site_power [n] [out]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const size_t n = args.size() >= 2 ? static_cast<size_t>(std::max(std::atoi(args[1].c_str()), 0)) : 0;
+                                if (n >= m_switches.size())
+                                {
+                                    m_app->GetConsole().PrintError("There are " + std::to_string(m_switches.size()) + " switches here.");
+                                    return;
+                                }
+                                const PowerSwitch& one = m_switches[n];
+                                if (args.size() >= 3 && IsAuthority())
+                                {
+                                    m_nextPowerCut = 0.0f;
+                                    CutPower(one.building, -1);
+                                }
+                                const glm::vec3 out{-std::sin(one.yaw), 0.0f, -std::cos(one.yaw)};
+                                m_player.Teleport(one.at + out * 1.1f - glm::vec3(0.0f, MissionSpec::kBreakerHeight - 0.1f, 0.0f));
+                                m_lookYaw = std::atan2(-out.x, out.z);
+                                m_lookPitch = std::atan2(MissionSpec::kBreakerHeight - 1.6f, 1.1f);
+                                m_app->GetConsole().Print("Building " + std::to_string(one.building) + (one.board ? ", a breaker board" : ", a switch") + (one.off ? ", out" : ", on"));
+                            });
     console.RegisterCommand("briefing", "As the host, have orders come in now and stand at the console: briefing [site seed | play]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -574,6 +595,7 @@ void PredationGame::ResetMission()
     // What can be taken out of the ground there (Resources)
     BuildDeposits();
     BuildGas();
+    BuildPower();
     RegisterSeats(1);
     RegisterShuttleDoors(1);
     BuildLifts();
@@ -712,7 +734,7 @@ void PredationGame::ShowMission()
     // The building's lamps, each circuit through its breaker on the board
     for (size_t c = 0; c < m_missionPlan.circuits.size(); ++c)
     {
-        const bool powered = m_mission.stage == Stage::None || MissionRules::BreakerLive(m_mission, MissionRules::BreakerOf(m_missionPlan, c));
+        const bool powered = m_mission.stage == Stage::None || (MissionRules::BreakerLive(m_mission, MissionRules::BreakerOf(m_missionPlan, c)) && !PowerCut(m_missionPlan.building));
         const int circuit = m_missionPlan.circuits[c];
         if (m_levelLights.Powered(circuit) != powered)
         {
@@ -1548,6 +1570,10 @@ bool PredationGame::PerformMissionInteraction(InteractionKind kind, int index, u
 
     case InteractionKind::Breaker:
     {
+        if (index >= kSwitchPayload)
+        {
+            return RestorePower(index - kSwitchPayload, player);
+        }
         // The board of the building whose power is out
         glm::vec3 panel;
         float yaw = 0.0f;
@@ -1641,6 +1667,7 @@ void PredationGame::UpdateMission(float dt)
 {
     UpdateArrivalAndIntercom(dt);
     ShowMission();
+    UpdatePower(dt);
     m_downFor += AtSite() && !m_cine.Active() ? dt : 0.0f;
     // A signal's transmitter, while it sends
     if (m_missionPlan.AtTransmitter() && m_mission.stage != Stage::Over && !m_missionPlan.markers.empty() && AtSite())

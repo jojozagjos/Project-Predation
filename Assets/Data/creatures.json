@@ -17,7 +17,7 @@
   "stalk_patience_range": 28.0,
   "ambush_patience": 15.0,
   "ambush_patience_range": 35.0,
-  "lure_every": 50.0,
+  "lure_every": 200.0,
   "director": {
     "_comment": "Pacing. Pressure builds while creatures are close to or busy with the players and drains when nothing is near; at full pressure the ones near are asked to give the players room. After a quiet spell, an idle creature is put on a player's scent: the way they came, from a minute or more ago to scent_fresh seconds ago.",
     "quiet_seconds": 60.0,

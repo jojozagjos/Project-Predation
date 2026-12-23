@@ -1474,3 +1474,14 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1415 | (Your note) Storms | Rain comes as a dark bank of cloud. Trees keep no sky outline. |
 | 1416 | (Your note) Shuttle | Straps meet the seat, door rim no longer flickers. |
 | 1417 | (Your note) Small ones | Using things while seated, feet off tables, the last piece of a pane, arms after a crawl, radio held lower, ground closer up. |
+| 1418 | (Your note) Giants' light remade | The light opens and closes as a wet, fleshy bud: flaps part in stages, slime strings between them as they do, and it shuts again when the light goes out. |
+| 1419 | (Your note) Voice copying never heard | The microphone only ran in multiplayer, so nothing was ever heard when playing alone, and in multiplayer only near-shouting was. It is now listened to when creatures are about (kept in memory only, never saved or sent), with a setting to turn it off. Jaws move with the words and the eyes turn to people. Talking is rare and some never talk; giants and leviathans never do. |
+| 1420 | (Your note) See what they have learned | `ai_learned` lists what the creatures have worked out about you: which tricks work, and whether you hide, use your light or run. They use it. |
+| 1421 | Leaps fell short | A creature leaping from seven metres covered under three. It now arrives as its blow lands. |
+| 1422 | (Your note) Breaker boxes are the only power | Every building has one breaker box that feeds it. A creature can trip it; the player switches it back on at the same box. Lights, lifts and the mission's own board follow it, and it is the same for everybody in multiplayer. |
+| 1423 | (Your note) Power wakes them | One asleep in a building wakes when its power is switched back on. |
+| 1424 | (Your note) Things left as bait | A cunning one takes something of yours it finds, leaves it in a hall where you will come by it and waits out of sight. It must have heard your voice or footsteps to know where. |
+| 1425 | Crash on quitting | The microphone was shut after the sound system it belonged to. |
+| 1426 | (Your note) Eaten bodies | Bites were flat rosettes stuck to a box round each piece, some in the air. A bite now tears a ragged hole in the suit with the flesh, and bone where it is deep, sunk into the body behind it; the cloth round it soaks and a pool spreads underneath. The jaws open, shut and pull, and a strip hangs from them as it chews. Shown to everybody. |
+| 1427 | Blood splashes | Star-shaped splashes are now blots with round-ended runs. |
+| 1428 | Blood and marks hidden on the test map | The coloured zones were sheets a centimetre above the floor and covered whatever lay on it. They are part of the floor now. |

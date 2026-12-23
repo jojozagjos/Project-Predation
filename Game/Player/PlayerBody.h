@@ -268,8 +268,16 @@ public:
 
     void Collapse(const glm::vec3& impulse);
     void Revive();
+    struct CorpsePart
+    {
+        Entity entity;
+        MeshHandle own;                 // a mesh nobody else draws, to be given back
+        MeshData shape;                 // and what is in it
+        bool soft = false;              // teeth go into it
+        const MeshData* hard = nullptr; // they do not go into this
+    };
     // A still copy of every drawn piece exactly where it is now
-    std::vector<Entity> LeaveCorpse(Scene& scene, glm::vec3& middle) const;
+    std::vector<CorpsePart> LeaveCorpse(Scene& scene, glm::vec3& middle) const;
     bool IsCollapsed() const { return m_ragdoll.Active(); }
     const Ragdoll& GetRagdoll() const { return m_ragdoll; }
 

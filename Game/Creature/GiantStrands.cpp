@@ -666,7 +666,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             const glm::vec3 p0 = link(from - 1), p1 = link(from), p2 = link(from + 1), p3 = link(from + 2);
             return 0.5f * (2.0f * p1 + (p2 - p0) * u + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * u * u + (3.0f * p1 - p0 - 3.0f * p2 + p3) * u * u * u);
         };
-        std::array<glm::mat4, 64 * kStrandFine + 2> frames;
+        std::array<glm::mat4, 64 * kStrandFine + 1 + kLampFrames> frames;
         glm::vec3 side{0.0f};
         // Drawn out, it is thinner
         const float slim = 1.0f / std::sqrt(strand.stretch);
@@ -828,11 +828,60 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             const float size = m_bodyHeight * kLampSize;
             const glm::vec3 middle = tip + lamp.way * (size * 1.45f);
             frames[static_cast<size_t>(fine + 1)] = glm::mat4(glm::vec4(lamp.way, 0.0f), glm::vec4(glm::cross(above, lamp.way), 0.0f), glm::vec4(above, 0.0f), glm::vec4(middle - origin, 1.0f));
-            lamp.at = middle + lamp.way * (size * 1.1f);
+            lamp.at = middle + lamp.way * (size * 1.35f);
+            const glm::mat4 head = frames[static_cast<size_t>(fine + 1)];
+            // The organ swells out between its flaps, beating
+            float shown = 0.0f;
+            for (const float lid : lamp.lid)
+            {
+                shown += std::clamp(lid, 0.0f, 1.0f) / static_cast<float>(kLids);
+            }
+            const float beat = dead ? 0.0f : std::pow(0.5f + 0.5f * std::sin(clock * 3.4f + static_cast<float>(strand.which)), 6.0f);
+            const float swell = glm::mix(0.86f, 1.12f, shown) * (1.0f + 0.05f * beat);
+            const glm::vec3 organ = glm::vec3(glm::mix(0.05f, 0.5f, shown), 0.0f, 0.0f) * size;
+            frames[static_cast<size_t>(fine + 2)] = head * glm::translate(glm::mat4(1.0f), organ) * glm::scale(glm::mat4(1.0f), glm::vec3(swell));
+            const auto placed = [&](glm::mat4 ring)
+            {
+                ring[3] = glm::vec4(glm::vec3(ring[3]) * size, 1.0f);
+                return head * ring;
+            };
+            for (size_t i = 0; i < kLids; ++i)
+            {
+                for (int k = 0; k < kLidRings; ++k)
+                {
+                    frames[static_cast<size_t>(fine + 3) + i * kLidRings + static_cast<size_t>(k)] = placed(LidRing(i, k, lamp.lid[i]));
+                }
+            }
+            // Slime from flap to flap: drawn out thin, hanging, and gone once it is drawn too far
+            for (size_t i = 0; i < kThreads; ++i)
+            {
+                const size_t one = i % kLids;
+                const size_t other = (i + (i < kLids ? 1u : 2u)) % kLids;
+                const int up = 3 + static_cast<int>(i * 3u % 5u);
+                const auto on = [&](size_t lid, int ring) { return glm::vec3(LidRing(lid, ring, lamp.lid[lid]) * glm::vec4(0.0f, 0.0f, -0.1f, 1.0f)) * size; };
+                const glm::vec3 a = on(one, up);
+                const glm::vec3 b = on(other, std::max(up - 1, 2));
+                const float far = glm::distance(a, b) / size;
+                const float most = 1.05f + 0.17f * static_cast<float>(i * 5u % 6u);
+                lamp.snapped[i] = lamp.snapped[i] ? far > 0.5f : far > most;
+                const float parted = glm::smoothstep(0.06f, 0.3f, std::min(lamp.lid[one], lamp.lid[other]));
+                const float thin = lamp.snapped[i] ? 0.0f : parted * std::clamp(0.55f / std::max(far, 0.2f), 0.25f, 1.3f);
+                const glm::vec3 falls = glm::transpose(glm::mat3(head)) * glm::vec3(0.0f, -1.0f, 0.0f);
+                const glm::vec3 way = Unit(b - a, glm::vec3(1.0f, 0.0f, 0.0f));
+                const glm::vec3 across = Unit(glm::cross(way, falls + glm::vec3(0.01f, 0.02f, 0.0f)), glm::vec3(0.0f, 1.0f, 0.0f));
+                for (int k = 0; k < kThreadRings; ++k)
+                {
+                    const float t = static_cast<float>(k) / static_cast<float>(kThreadRings - 1);
+                    const glm::vec3 at = glm::mix(a, b, t) + falls * (size * 0.55f * t * (1.0f - t) * std::max(1.3f - far, 0.15f));
+                    frames[static_cast<size_t>(fine + 3) + kLids * kLidRings + i * kThreadRings + static_cast<size_t>(k)] =
+                        head * glm::mat4(glm::vec4(way, 0.0f), glm::vec4(across * thin, 0.0f), glm::vec4(glm::cross(way, across) * thin, 0.0f), glm::vec4(at, 1.0f));
+                }
+            }
             if (Transform* sac = lamp.entity.IsValid() ? m_scene.GetTransform(lamp.entity) : nullptr)
             {
-                sac->position = middle + lamp.way * (size * 0.12f);
+                sac->position = middle + lamp.way * organ.x;
                 sac->rotation = glm::rotation(glm::vec3(0.0f, 0.0f, 1.0f), lamp.way);
+                sac->scale = glm::vec3(swell);
             }
             if (MeshRenderer* renderer = lamp.entity.IsValid() ? m_scene.GetMeshRenderer(lamp.entity) : nullptr)
             {

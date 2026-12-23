@@ -159,6 +159,9 @@ CVar<float> cv_voiceVolume{"audio.voice_volume", 1.0f, "How loud other people's 
 CVar<bool> cv_voiceOpenMic{"audio.voice_open_mic", false,
                            "Transmit when you speak instead of while a key is held",
                            CVarFlags::Archive};
+CVar<bool> cv_voiceAlone{"audio.voice_alone", true,
+                         "On your own, creatures hear your microphone. Kept in memory for the session, never saved or sent",
+                         CVarFlags::Archive};
 CVar<float> cv_voiceThreshold{"audio.voice_threshold", 0.04f,
                               "How loud you have to be before open mic transmits",
                               CVarFlags::Archive};

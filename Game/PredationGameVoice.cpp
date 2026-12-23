@@ -63,17 +63,25 @@ void PredationGame::StopTalking()
     m_microphone.Stop();
 }
 
+bool PredationGame::ListenedToAlone() const
+{
+    return m_sessionMode == SessionMode::Offline && cv_voiceEnabled.Get() && cv_voiceAlone.Get() && cv_aiMimic.Get() && m_screen == Screen::Playing && !m_creatures.empty() &&
+           m_player.State().alive;
+}
+
 void PredationGame::UpdateVoice(float dt)
 {
     // Talking
     const bool inSession = m_sessionMode != SessionMode::Offline;
     glm::vec3 droneAt{0.0f};
     const bool aloud = m_screen != Screen::Playing || m_player.State().alive || DroneOf(LocalPlayerId(), droneAt);
-    const bool allowed = inSession && cv_voiceEnabled.Get() && !m_micTest && aloud;
+    const bool alone = ListenedToAlone();
+    const bool openMic = cv_voiceOpenMic.Get() || alone;
+    const bool allowed = (inSession || alone) && cv_voiceEnabled.Get() && !m_micTest && aloud;
     // Through any menu, but not while something is being typed
     const bool typing = m_app->IsConsoleOpen() || ImGui::GetIO().WantTextInput;
     const bool held = !typing && m_app->GetInput().IsActionDownRaw("voice");
-    const bool wants = allowed && (cv_voiceOpenMic.Get() || held);
+    const bool wants = allowed && (openMic || held);
 
     if (wants && !m_talking)
     {
@@ -105,7 +113,7 @@ void PredationGame::UpdateVoice(float dt)
         for (int guard = 0; guard < 8 && m_microphone.ReadFrame(frame); ++guard)
         {
             // Open mic decides per frame whether this is speech or the room
-            if (cv_voiceOpenMic.Get() &&
+            if (openMic &&
                 !m_microphone.ShouldTransmit(m_microphone.LastLevel(), cv_voiceThreshold.Get(), dt))
             {
                 continue;
@@ -123,12 +131,11 @@ void PredationGame::UpdateVoice(float dt)
                 glm::vec3 mouth = m_player.State().position;
                 DroneOf(LocalPlayerId(), mouth);
                 m_host.SendVoice(m_voiceSequence, packet, mouth, TalkingOnRadio() ? static_cast<uint8_t>(m_radioChannel) : uint8_t{0});
-                // Proximity chat is proximity for everything with ears
-                if (const float reach = VoiceReach(m_microphone.LastLevel()); reach > 0.0f)
-                {
-                    MakeNoise(NoiseKind::Voice, mouth, reach, LocalPlayerId());
-                }
-                m_voiceMemory.Heard(LocalPlayerId(), packet, static_cast<float>(m_time));
+                OverhearVoice(LocalPlayerId(), packet, mouth, m_microphone.LastLevel());
+            }
+            else if (m_sessionMode == SessionMode::Offline)
+            {
+                OverhearVoice(LocalPlayerId(), packet, m_player.State().position, m_microphone.LastLevel());
             }
             else
             {
@@ -143,15 +150,11 @@ void PredationGame::UpdateVoice(float dt)
     {
         for (NetHost::VoiceHeard& heard : m_host.TakeVoice())
         {
-            // Kept, for the match only, for the creatures that say things back
-            m_voiceMemory.Heard(heard.speaker, heard.frame, static_cast<float>(m_time));
             // Talking beside something with ears is heard by it
             const float peak = HearVoice(heard.speaker, heard.frame, heard.audible, heard.radio, heard.sequence);
-            glm::vec3 where{0.0f};
-            const float reach = VoiceReach(peak);
-            if (reach > 0.0f && PlayerPositionIfKnown(heard.speaker, where))
+            if (glm::vec3 where{0.0f}; PlayerPositionIfKnown(heard.speaker, where))
             {
-                MakeNoise(NoiseKind::Voice, where, reach, heard.speaker);
+                OverhearVoice(heard.speaker, heard.frame, where, peak);
             }
         }
         UpdateMimicry(dt);
@@ -162,6 +165,11 @@ void PredationGame::UpdateVoice(float dt)
         {
             HearVoice(heard.creature ? static_cast<uint8_t>(kCreatureSpeaker + heard.speaker) : heard.speaker, heard.frame, true, heard.creature ? uint8_t{0} : heard.radio, heard.sequence);
         }
+    }
+
+    else
+    {
+        UpdateMimicry(dt);
     }
 
     m_radioHeard = std::max(m_radioHeard - dt, 0.0f);
@@ -235,9 +243,9 @@ glm::vec3 PredationGame::SpeakerPosition(Speaker& speaker) const
 
 float PredationGame::VoiceReach(float peak)
 {
-    // Speech peaks at a tenth to a third
+    // Speech peaks at a tenth to a third: heard in the same room, and only raised voices from further
     const float loud = glm::smoothstep(0.38f, 0.75f, peak);
-    return loud > 0.0f ? NoiseReach::kVoice * (0.6f + 0.9f * loud) : 0.0f;
+    return loud > 0.0f ? NoiseReach::kVoice * (0.6f + 0.9f * loud) : peak > 0.05f ? kTalkReach : 0.0f;
 }
 
 bool PredationGame::TalkingOnRadio() const
@@ -321,6 +329,27 @@ float PredationGame::HearVoice(uint8_t speaker, const std::vector<uint8_t>& fram
         for (const float sample : samples)
         {
             peak = std::max(peak, std::abs(sample));
+        }
+        if (speaker >= kCreatureSpeaker)
+        {
+            // Its mouth to the words, its eyes on whoever is nearest
+            for (const std::unique_ptr<Creature>& creature : m_creatures)
+            {
+                if (creature->NetId() != speaker - kCreatureSpeaker)
+                {
+                    continue;
+                }
+                glm::vec3 to = m_player.State().position;
+                for (uint8_t player = 0; player < kCreatureSpeaker; ++player)
+                {
+                    glm::vec3 at{0.0f};
+                    if (PlayerPositionIfKnown(player, at) && glm::distance(at, creature->Position()) < glm::distance(to, creature->Position()))
+                    {
+                        to = at;
+                    }
+                }
+                creature->Speak(glm::smoothstep(0.02f, 0.3f, peak), to + glm::vec3(0.0f, 1.55f, 0.0f));
+            }
         }
         if (play)
         {

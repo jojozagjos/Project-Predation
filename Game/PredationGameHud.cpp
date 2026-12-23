@@ -313,7 +313,7 @@ void PredationGame::DrawHud()
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
 
     // The microphone, top left, whenever voice could be sending
-    if (cv_micMeter.Get() && m_screen == Screen::Playing && m_sessionMode != SessionMode::Offline)
+    if (cv_micMeter.Get() && m_screen == Screen::Playing && (m_sessionMode != SessionMode::Offline || ListenedToAlone()))
     {
         const bool open = m_microphone.Running();
         const float level = std::clamp(m_voiceLevel, 0.0f, 1.0f);
@@ -332,7 +332,8 @@ void PredationGame::DrawHud()
             draw->AddRectFilled(origin, {origin.x + kWidth * level, origin.y + kHeight}, colour, 2.0f);
         }
 
-        if (cv_voiceOpenMic.Get())
+        const bool openMic = cv_voiceOpenMic.Get() || ListenedToAlone();
+        if (openMic)
         {
             const float mark = origin.x + kWidth * std::clamp(cv_voiceThreshold.Get(), 0.0f, 1.0f);
             draw->AddLine({mark, origin.y - 2.0f}, {mark, origin.y + kHeight + 2.0f},
@@ -341,7 +342,7 @@ void PredationGame::DrawHud()
 
         const std::string talkKey = "hold " + KeyFor(m_app->GetInput(), "voice") + " to talk";
         const std::string what = !cv_voiceEnabled.Get() ? std::string("voice off")
-                                 : !open ? (cv_voiceOpenMic.Get() ? std::string("mic not working") : talkKey)
+                                 : !open ? (openMic ? std::string("mic not working") : talkKey)
                                  : m_voiceSending ? std::string("talking")
                                                   : std::string("listening");
         draw->AddText({origin.x, origin.y + kHeight + 3.0f}, IM_COL32(200, 205, 215, 200),

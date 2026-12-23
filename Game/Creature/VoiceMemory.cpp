@@ -41,6 +41,14 @@ void VoiceMemory::Forget(uint8_t player)
     m_voices.erase(player);
 }
 
+void VoiceMemory::Finish(uint8_t player)
+{
+    if (const auto found = m_voices.find(player); found != m_voices.end())
+    {
+        Close(found->second);
+    }
+}
+
 void VoiceMemory::Clear()
 {
     m_voices.clear();

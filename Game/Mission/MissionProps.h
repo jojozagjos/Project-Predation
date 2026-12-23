@@ -26,6 +26,9 @@ public:
                const SitePlan& site, const MissionPlan& plan, const VehicleProp& shuttle);
     void Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
     void Show(Scene& scene, InteractionSystem& interactions, TextureLibrary* textures, const MissionState& state, float time);
+    // The breaker box of a building no mission works at: opened and tripped while its power is out, and then switched back on (`payload` when used)
+    int AddBox(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& at, float yaw, int payload);
+    void ShowBox(Scene& scene, InteractionSystem& interactions, int box, bool out, float time, float dt);
     // Every frame
     void Reach(InteractionSystem& interactions, bool aboard, float reach = 2.2f);
 
@@ -185,7 +188,10 @@ private:
         glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
         Entity mainBase;
         Entity mainLamp;
+        bool opened = false;
     } m_board;
+    std::vector<Board> m_boxes;
+    void DressBoard(Board& board, Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, const glm::vec3& at, float yaw);
 
     // The terminal
     struct Terminal

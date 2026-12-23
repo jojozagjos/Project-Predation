@@ -1793,7 +1793,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
     m_burst *= std::exp(-dt * 0.9f);
     wanted *= (1.0f - m_lame) * (m_time < m_staggerUntil ? 0.12f : 1.0f);
     // Getting up to speed and stopping take a moment, both ways
-    const float rate = wanted > m_speed ? 10.0f : 14.0f;
+    const float rate = intent.leap || m_speed > m_caps.runSpeed * 1.5f ? 140.0f : wanted > m_speed ? 10.0f : 14.0f;
     m_speed += std::clamp(wanted - m_speed, -rate * dt, rate * dt);
 
     // Turning: towards whatever it is looking at, or else the way it is going
@@ -2127,6 +2127,13 @@ void Creature::GetUp()
     SyncBody(0.0f);
 }
 
+void Creature::Speak(float loud, const glm::vec3& to)
+{
+    m_speakTo = std::clamp(loud, 0.0f, 1.0f);
+    m_spokenFor = 0.8f;
+    m_spokenTo = to;
+}
+
 void Creature::Duck(float dt)
 {
     const bool can = m_cling == Cling::Floor && m_airborne <= 0.0f && m_floatLift < 0.2f && !m_caps.outdoors && !m_brain.Asleep();
@@ -2353,6 +2360,15 @@ void Creature::UpdateVisual(float dt)
         }
         input.upright = m_upright;
         Duck(dt);
+        m_speaking += (m_speakTo - m_speaking) * std::min(dt * (m_speakTo > m_speaking ? 38.0f : 20.0f), 1.0f);
+        m_speakTo *= std::exp(-14.0f * dt);
+        m_spokenFor = std::max(m_spokenFor - dt, 0.0f);
+        if (m_spokenFor > 0.0f && Alive())
+        {
+            m_look = true;
+            m_lookAt = m_spokenTo;
+        }
+        input.speak = Alive() ? (m_bears ? 0.7f : m_speaking) : 0.0f;
         input.duck = m_duck;
         input.action = m_action.kind;
         input.actionPhase = m_action.phase;
@@ -2430,6 +2446,7 @@ void Creature::UpdateVisual(float dt)
             between += eye / static_cast<float>(skin.glints.size());
         }
         m_headAt = glm::vec3(head * glm::vec4(between, 1.0f));
+        m_mouthAt = glm::vec3(head * glm::vec4(0.0f, between.y - m_anatomy.headDepth * 0.55f, between.z - m_anatomy.headLength * 0.45f, 1.0f));
         LookAbout(head, lying, dt);
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_glintEntity))
         {

@@ -75,6 +75,12 @@ public:
     const std::array<glm::vec3, 3>& Tops() const { return m_rig.Tops(); }
     // Between its eyes, as it is drawn
     glm::vec3 HeadAt() const { return m_headAt; }
+    // What it carries sits here, held in its jaws
+    glm::vec3 MouthAt() const { return m_mouthAt; }
+    void Bear(bool something) { m_bears = something; }
+    // It is saying something this loud (0 to 1) just now, to somebody there
+    void Speak(float loud, const glm::vec3& to);
+    float Speaking() const { return m_speaking; }
     BodyHandle Body() const { return m_body; }
     // Moved a certain way for a moment, to look at it
     void Show(RigAction action);
@@ -183,7 +189,13 @@ private:
     std::function<bool(BodyHandle)> m_isDoor;
     float m_floatLift = 0.0f;
     float m_upright = 0.0f;
+    float m_speaking = 0.0f;
+    float m_speakTo = 0.0f; // the level of the last of it
+    float m_spokenFor = 0.0f;
+    glm::vec3 m_spokenTo{0.0f};
     glm::vec3 m_headAt{0.0f};
+    glm::vec3 m_mouthAt{0.0f};
+    bool m_bears = false;
     // Stooping under a doorway or a low ceiling
     void Duck(float dt);
     float m_eyeRoof = 100.0f; // as high as its eyes come under what is over it

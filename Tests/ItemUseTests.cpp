@@ -417,3 +417,26 @@ TEST_CASE("A pane of glass cracks into pieces that fill it exactly, and all of t
         CHECK(static_cast<int>(landed.size()) == pane.PieceCount());
     }
 }
+
+TEST_CASE("Which building's power went out, or came back, is told whole", "[net][power]")
+{
+    const bool out = GENERATE(true, false);
+    WorldEventMessage event;
+    event.kind = WorldEventKind::PowerCut;
+    event.index = 11;
+    event.flag = out;
+    event.quiet = !out;
+    BitWriter writer;
+    WriteMessageHeader(writer, MessageType::WorldEvent);
+    WriteWorldEvent(writer, event);
+    const std::vector<uint8_t>& bytes = writer.Finish();
+    BitReader reader(bytes.data(), bytes.size());
+    MessageType type = MessageType::Count;
+    REQUIRE(ReadMessageHeader(reader, type));
+    WorldEventMessage back;
+    REQUIRE(ReadWorldEvent(reader, back));
+    CHECK(back.kind == WorldEventKind::PowerCut);
+    CHECK(back.index == 11);
+    CHECK(back.flag == out);
+    CHECK(back.quiet == !out);
+}

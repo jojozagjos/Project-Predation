@@ -125,6 +125,26 @@ struct CreatureSenses
     bool onCeiling = false;
     // Whose voices there is something of to say back
     std::vector<int> voices;
+    // A building's power: where its switch is stood at, whether it could be put out now, and whether anybody is in there
+    struct Switch
+    {
+        int building = -1;
+        glm::vec3 at{0.0f};
+        glm::vec3 panel{0.0f};
+        bool on = false;
+        bool people = false;
+    };
+    std::vector<Switch> switches;
+    // What lies about that it could carry off, and what it has of that
+    struct Thing
+    {
+        int index = -1;
+        glm::vec3 at{0.0f};
+    };
+    std::vector<Thing> things;
+    int carrying = -1;
+    // Those any of them has listened to
+    std::vector<int> overheard;
     // Every hiding place in the level
     std::vector<HidingPlace> hidingPlaces;
     // Where the other creatures are, standing or fallen
@@ -210,6 +230,12 @@ struct CreatureIntent
     // Set on the tick it says something back in somebody's voice
     int mimic = -1;
     std::string echo;
+    // Set on the tick it puts a building's power out, picks something up, and puts it down again
+    int putOut = -1;
+    int take = -1;
+    bool putDown = false;
+    // Leaping: up to speed at once
+    bool leap = false;
     // Eating a body this tick, which one, head down at `attackAt`
     int eat = -1;
     int carry = -1;
@@ -246,7 +272,11 @@ enum class Behavior : uint8_t
     // Hidden near somebody, saying something back in the voice of somebody they know
     Lure,
     // At a body: feeding on it, head down and not watching as it should
-    Feed
+    Feed,
+    // At the switch of the building they are in, to put its lights out
+    Darken,
+    // Fetching something of theirs, leaving it in a hall for them to find, and lying in wait by it
+    Bait
 };
 
 const char* BehaviorName(Behavior behavior);
@@ -287,6 +317,7 @@ public:
     // For testing (creature_do)
     void Force(Behavior behavior, int target, float time, float seconds = 25.0f);
     bool Asleep() const { return m_asleep; }
+    void WakeUp(float now, const char* why);
     float Hunger() const { return m_hunger; }
     float Fatigue() const { return m_fatigue; }
     void SetNeeds(float hunger, float fatigue)
@@ -503,8 +534,10 @@ public:
     enum class AmbushKind : uint8_t
     {
         Door,      // beside a doorway, on the far side from them
-        Crawlspace
+        Crawlspace,
+        Bait // by something left for them
     };
+    static std::string AmbushPlace(AmbushKind kind);
     struct AmbushPlan
     {
         bool valid = false;
@@ -672,7 +705,6 @@ private:
     float m_sleepSince = 0.0f;
     glm::vec3 m_sleepAt{0.0f};
     bool m_sleepPlaced = false;
-    void WakeUp(float now, const char* why);
 
     // Behaviour-specific working state
     glm::vec3 m_roamPoint{0.0f};
@@ -946,9 +978,32 @@ private:
     int m_lureVoice = -1;
     int m_lureSpoken = 0;
     float m_nextMimicAt = 0.0f;
+    float m_nextMutterAt = -1.0f;
+    // A trick it has in mind, thought of now and then
+    enum class Trick : uint8_t
+    {
+        None,
+        Dark,
+        Bait
+    };
+    Trick m_trick = Trick::None;
+    float m_nextTrickAt = -1.0f;
+    int m_darkBuilding = -1;
+    float m_atSwitchSince = -1.0f;
+    bool m_putOut = false;
+    int m_fetching = -1;
+    bool m_haveLeaveSpot = false;
+    glm::vec3 m_leaveSpot{0.0f};
+    void ActDarken(const CreatureSenses& senses);
+    void ActBait(const CreatureSenses& senses);
+    bool PickLeaveSpot(const CreatureSenses& senses, const glm::vec3& them, glm::vec3& out);
+    bool PickWaitSpot(const CreatureSenses& senses, const glm::vec3& by, glm::vec3& out);
     float m_lastLureAt = -1.0e9f;
 public:
     const std::vector<int>& VoicesHeard() const { return m_voicesHeard; }
+    void ListenTo(int player, float now);
+    // Somebody it can say something of, or -1
+    int AnyVoice(const CreatureSenses& senses);
     int LureVoice() const { return m_lureVoice; }
 private:
 

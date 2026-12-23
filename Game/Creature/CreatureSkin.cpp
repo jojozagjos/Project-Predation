@@ -1843,7 +1843,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     std::array<float, static_cast<size_t>(Zone::Count)> wetness{};
     wetness.fill(1.0f);
     wetness[static_cast<size_t>(Zone::Gums)] = 0.38f;
-    wetness[static_cast<size_t>(Zone::Tongue)] = 0.32f;
+    wetness[static_cast<size_t>(Zone::Tongue)] = 0.55f;
     wetness[static_cast<size_t>(Zone::Teeth)] = 0.6f;
     wetness[static_cast<size_t>(Zone::Claw)] = 0.45f;
     wetness[static_cast<size_t>(Zone::Hollow)] = 0.7f;

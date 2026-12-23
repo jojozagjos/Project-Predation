@@ -11,6 +11,7 @@
 #include <glm/gtx/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 
@@ -66,12 +67,37 @@ MeshData SplashShape(uint32_t seed)
     };
     MeshData mesh;
     const float phase = random() * 6.0f;
-    Blot(mesh, glm::vec3(0.0f), 34,
+    // Runs out of it, narrow and round at their ends, longer the way it was going
+    struct Run
+    {
+        float angle;
+        float far;
+        float half;
+    };
+    std::array<Run, 9> runs{};
+    for (Run& run : runs)
+    {
+        run.angle = random() * glm::two_pi<float>();
+        const float onward = 0.5f + 0.5f * std::sin(run.angle);
+        run.far = 0.15f + random() * (0.03f + 0.15f * onward);
+        run.half = 0.008f + 0.013f * random();
+    }
+    Blot(mesh, glm::vec3(0.0f), 132,
          [&](float angle, int)
          {
-             const float onward = 0.5f + 0.5f * std::sin(angle);
-             const float finger = std::pow(random(), 3.0f) * (0.08f + 0.26f * onward);
-             return 0.09f + 0.035f * std::sin(angle * 3.0f + phase) + 0.02f * std::sin(angle * 7.0f + phase * 2.0f) + finger;
+             float out = 0.1f + 0.02f * std::sin(angle * 3.0f + phase) + 0.01f * std::sin(angle * 7.0f + phase * 2.0f) + 0.005f * std::sin(angle * 17.0f + phase);
+             for (const Run& run : runs)
+             {
+                 const float off = std::remainder(angle - run.angle, glm::two_pi<float>());
+                 const float across = std::abs(std::sin(off)) * run.far / run.half;
+                 if (std::abs(off) < 1.2f && across < 1.0f)
+                 {
+                     out = std::max(out, run.far - run.half * (1.0f - std::sqrt(1.0f - across * across)));
+                 }
+                 // Flaring into the body of it
+                 out += 0.02f * std::exp(-off * off * 60.0f);
+             }
+             return out;
          });
     for (int i = 0; i < 13; ++i)
     {
@@ -79,7 +105,7 @@ MeshData SplashShape(uint32_t seed)
         const float far = 0.2f + 0.3f * random();
         const float size = 0.006f + 0.026f * random() * random();
         // Drawn out along the way it was going
-        Blot(mesh, glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * far, 7,
+        Blot(mesh, glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * far, 13,
              [&](float way, int) { return size * (1.0f + 1.1f * std::pow(std::abs(std::cos(way - angle)), 3.0f)); });
     }
     return mesh;
@@ -88,7 +114,41 @@ MeshData SplashShape(uint32_t seed)
 MeshData DropShape()
 {
     MeshData mesh;
-    Blot(mesh, glm::vec3(0.0f), 11, [](float angle, int side) { return 0.5f * (0.85f + 0.15f * std::sin(angle * 2.0f) + (side % 4 == 1 ? 0.22f : 0.0f)); });
+    Blot(mesh, glm::vec3(0.0f), 20, [](float angle, int) { return 0.5f * (0.9f + 0.12f * std::sin(angle * 2.0f) + 0.05f * std::sin(angle * 5.0f + 1.0f)); });
+    return mesh;
+}
+
+// What runs out and lies, a metre across
+MeshData PoolShape()
+{
+    MeshData mesh;
+    const auto edge = [](float angle)
+    { return 0.36f + 0.07f * std::sin(angle * 2.0f + 0.7f) + 0.045f * std::sin(angle * 3.0f + 2.0f) + 0.022f * std::sin(angle * 7.0f + 1.0f) + 0.012f * std::sin(angle * 13.0f); };
+    constexpr int kSides = 128;
+    constexpr int kRings = 7;
+    for (int r = 0; r <= kRings; ++r)
+    {
+        // The last two close together, its edge
+        const float out = r < kRings ? 0.96f * static_cast<float>(r) / (kRings - 1) : 1.0f;
+        for (int s = 0; s < kSides; ++s)
+        {
+            const float angle = glm::two_pi<float>() * static_cast<float>(s) / kSides;
+            MeshVertex vertex;
+            vertex.position = glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * (edge(angle) * out);
+            vertex.normal = {0.0f, 1.0f, 0.0f};
+            vertex.color = Stained(r < kRings ? 1.0f : 0.0f);
+            mesh.vertices.push_back(vertex);
+        }
+    }
+    for (uint32_t r = 0; r < kRings; ++r)
+    {
+        for (uint32_t s = 0; s < kSides; ++s)
+        {
+            const uint32_t a = r * kSides + s;
+            const uint32_t b = r * kSides + (s + 1) % kSides;
+            mesh.indices.insert(mesh.indices.end(), {a, b, a + kSides, a + kSides, b, b + kSides});
+        }
+    }
     return mesh;
 }
 
@@ -256,6 +316,57 @@ void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const gl
     {
         transform->position = placed.position;
         transform->rotation = placed.rotation;
+    }
+}
+
+void PredationGame::Pool(Corpse& corpse, const glm::vec3& at)
+{
+    const RayHit ground = m_app->GetPhysics().RayCastStatic(at + glm::vec3(0.0f, 0.3f, 0.0f), {0.0f, -1.0f, 0.0f}, 2.5f);
+    if (!ground)
+    {
+        return;
+    }
+    if (m_poolShape.vertices.empty())
+    {
+        m_poolShape = PoolShape();
+    }
+    if (corpse.pools.empty() || glm::distance(corpse.pools.back().at, ground.position) > 1.2f)
+    {
+        corpse.pools.push_back({});
+        corpse.pools.back().at = ground.position;
+    }
+    Corpse::Pool& pool = corpse.pools.back();
+    ++pool.bites;
+    pool.size = 0.7f + 1.3f * (1.0f - std::exp(-static_cast<float>(pool.bites) / 6.0f));
+    const BulletHolePlacement placed =
+        ConformBulletHole(m_poolShape, m_app->GetPhysics(), pool.at, glm::normalize(ground.normal), static_cast<float>(corpse.id) * 2.1f, pool.size);
+    MeshLibrary& meshes = m_app->GetMeshes();
+    Transform where;
+    where.position = placed.position;
+    where.rotation = placed.rotation;
+    const float spread = pool.shown / pool.size;
+    where.scale = {spread, 1.0f, spread};
+    if (!pool.mesh.IsValid())
+    {
+        static int s_pools = 0;
+        pool.mesh = meshes.Upload(placed.mesh, "corpse_pool_" + std::to_string(s_pools++));
+        Material blood;
+        blood.decal = true;
+        pool.entity = m_scene.CreateMeshEntity("corpse_pool", where, pool.mesh, blood);
+    }
+    else
+    {
+        pool.mesh = meshes.Replace(pool.mesh, placed.mesh);
+        if (Transform* transform = m_scene.GetTransform(pool.entity))
+        {
+            *transform = where;
+        }
+    }
+    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(pool.entity))
+    {
+        renderer->mesh = pool.mesh;
+        renderer->castsShadow = false;
+        renderer->blocksSky = false;
     }
 }
 

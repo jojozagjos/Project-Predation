@@ -511,18 +511,16 @@ void MissionProps::Build(Scene& scene, MeshLibrary& meshes, TextureLibrary* text
     }
 }
 
-void MissionProps::BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions,
-                              const glm::vec3& at, float yaw)
+void MissionProps::DressBoard(Board& board, Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, const glm::vec3& at, float yaw)
 {
     const glm::vec3 size = MissionSpec::kBreakerSize;
     const glm::quat turn = ThingTurn(yaw);
     const float front = -size.z * 0.5f;
     const float back = size.z * 0.5f - 0.01f; // the face of its back plate, inside
     // Its box, open at the front
-    m_board.box = Model(scene, "mission_board", at, turn, glm::vec3(0.0f));
-    m_board.at = at;
-    m_board.turn = turn;
-    Control(scene, interactions, m_board.box, InteractionKind::Device, static_cast<int>(Device::Board), {0.0f, 0.0f, front}, 2.2f);
+    board.box = Model(scene, "mission_board", at, turn, glm::vec3(0.0f));
+    board.at = at;
+    board.turn = turn;
     Collider(physics, size, at, turn);
 
     // The plate its switches are on, labelled
@@ -541,11 +539,10 @@ void MissionProps::BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary*
 
     // The main switch
     const glm::vec3 mainBlock{0.12f, 0.15f, 0.04f};
-    m_board.mainBase = Model(scene, "mission_board_main", at, turn, {0.0f, kMainRow, back - mainBlock.z * 0.5f});
-    m_board.main = Mover(scene, "mission_board_main_lever", at, turn, {0.0f, kMainRow, back - mainBlock.z},
+    board.mainBase = Model(scene, "mission_board_main", at, turn, {0.0f, kMainRow, back - mainBlock.z * 0.5f});
+    board.main = Mover(scene, "mission_board_main_lever", at, turn, {0.0f, kMainRow, back - mainBlock.z},
                          {1.0f, 0.0f, 0.0f}, -2.69f, -0.45f, 6.0f);
-    Control(scene, interactions, m_board.mainBase, InteractionKind::Breaker, MissionRules::kBoardMain, {0.0f, 0.0f, -0.05f}, 1.9f, true);
-    m_board.mainLamp = Model(scene, "mission_board_lamp", kGlassMaterial, at, turn, {-0.2f, kMainRow + 0.03f, back - 0.006f}, false);
+    board.mainLamp = Model(scene, "mission_board_lamp", kGlassMaterial, at, turn, {-0.2f, kMainRow + 0.03f, back - 0.006f}, false);
 
     // The breakers
     const glm::vec3 breaker{0.06f, 0.13f, 0.045f};
@@ -553,18 +550,58 @@ void MissionProps::BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary*
     {
         const size_t s = static_cast<size_t>(i);
         const float x = BreakerX(i);
-        m_board.breakers[s] = Model(scene, "mission_board_breaker", at, turn, {x, kBreakerRow, back - breaker.z * 0.5f});
-        m_board.levers[s] = Mover(scene, "mission_board_breaker_lever", at, turn, {x, kBreakerRow, back - breaker.z},
+        board.breakers[s] = Model(scene, "mission_board_breaker", at, turn, {x, kBreakerRow, back - breaker.z * 0.5f});
+        board.levers[s] = Mover(scene, "mission_board_breaker_lever", at, turn, {x, kBreakerRow, back - breaker.z},
                                   {1.0f, 0.0f, 0.0f}, -2.59f, -0.55f, 11.0f);
-        m_board.leds[s] = Model(scene, "mission_board_led", kGlassMaterial, at, turn, {x, kBreakerRow + 0.09f, back - 0.004f}, false);
-        Control(scene, interactions, m_board.breakers[s], InteractionKind::Breaker, MissionRules::kBoardBreaker + i, {0.0f, 0.0f, -0.03f}, 1.9f, true);
+        board.leds[s] = Model(scene, "mission_board_led", kGlassMaterial, at, turn, {x, kBreakerRow + 0.09f, back - 0.004f}, false);
     }
 
     // Its door, hung on the viewer's left and swung out toward them
-    m_board.door = Mover(scene, "mission_board_door", at, turn, {size.x * 0.5f, 0.0f, front - 0.008f},
+    board.door = Mover(scene, "mission_board_door", at, turn, {size.x * 0.5f, 0.0f, front - 0.008f},
                          {0.0f, 1.0f, 0.0f}, 0.0f, -1.95f, 1.7f);
+    board.built = true;
+}
+
+void MissionProps::BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions,
+                              const glm::vec3& at, float yaw)
+{
+    DressBoard(m_board, scene, meshes, textures, physics, at, yaw);
+    const glm::vec3 size = MissionSpec::kBreakerSize;
+    Control(scene, interactions, m_board.box, InteractionKind::Device, static_cast<int>(Device::Board), {0.0f, 0.0f, -size.z * 0.5f}, 2.2f);
+    Control(scene, interactions, m_board.mainBase, InteractionKind::Breaker, MissionRules::kBoardMain, {0.0f, 0.0f, -0.05f}, 1.9f, true);
+    for (int i = 0; i < MissionSpec::kBoardBreakers; ++i)
+    {
+        Control(scene, interactions, m_board.breakers[static_cast<size_t>(i)], InteractionKind::Breaker, MissionRules::kBoardBreaker + i, {0.0f, 0.0f, -0.03f}, 1.9f, true);
+    }
     Control(scene, interactions, m_board.door.entity, InteractionKind::Breaker, MissionRules::kBoardDoor, {-size.x * 0.75f, 0.0f, -0.02f}, 2.2f, true);
-    m_board.built = true;
+}
+
+int MissionProps::AddBox(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& at, float yaw,
+                         int payload)
+{
+    Board& board = m_boxes.emplace_back();
+    DressBoard(board, scene, meshes, textures, physics, at, yaw);
+    Control(scene, interactions, board.box, InteractionKind::Breaker, payload, {0.0f, 0.0f, -MissionSpec::kBreakerSize.z * 0.5f}, 2.2f);
+    return static_cast<int>(m_boxes.size()) - 1;
+}
+
+void MissionProps::ShowBox(Scene& scene, InteractionSystem& interactions, int box, bool out, float time, float dt)
+{
+    if (box < 0 || box >= static_cast<int>(m_boxes.size()))
+    {
+        return;
+    }
+    Board& board = m_boxes[static_cast<size_t>(box)];
+    board.opened = board.opened || out;
+    Swing(scene, board.door, board.opened, dt * 2.0f);
+    Swing(scene, board.main, !out, dt);
+    for (size_t i = 0; i < board.levers.size(); ++i)
+    {
+        Swing(scene, board.levers[i], true, dt);
+        SetGlow(scene, board.leds[i], out ? glm::vec3(0.0f) : Good());
+    }
+    SetGlow(scene, board.mainLamp, out ? Bad() * (0.6f + 0.4f * std::sin(time * 4.0f)) : Good());
+    Offer(interactions, board.box, out, "Switch on", "breaker box");
 }
 
 void MissionProps::BuildTerminal(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions,
@@ -968,6 +1005,7 @@ void MissionProps::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem&
     }
     m_colliders.clear();
     m_board = Board{};
+    m_boxes.clear();
     m_terminal = Terminal{};
     m_transmitter = Transmitter{};
     m_keypad = Keypad{};

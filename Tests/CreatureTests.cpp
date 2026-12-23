@@ -2453,3 +2453,137 @@ TEST_CASE("Shot at in the open, a big hunter goes for the shooter without changi
     }
     CHECK(tried == 6);
 }
+
+TEST_CASE("A leap at somebody gets there by the time its blow lands", "[creature][attack]")
+{
+    int leaps = 0;
+    int landed = 0;
+    for (const uint32_t seed : {2u, 5u, 8u, 11u, 23u, 31u, 42u, 57u})
+    {
+        CreatureHarness harness(seed);
+        const float reach = harness.creature->Capabilities().strikeReach;
+        glm::vec3 at;
+        glm::vec3 player;
+        REQUIRE(OpenView(harness, std::max(reach + 2.0f, 4.0f), at, player));
+        harness.creature->Brain().Force(Behavior::Attack, 1, harness.time, 6.0f);
+        harness.Run(3.0f, {Somebody(1, player)}, {},
+                    [&](const Creature& creature)
+                    {
+                        const CreatureIntent& intent = creature.Brain().Intent();
+                        if (intent.strikeTarget == 1 && intent.strikeKind == AttackKind::Lunge)
+                        {
+                            ++leaps;
+                            const glm::vec3 apart = creature.Position() - player;
+                            landed += glm::length(glm::vec2(apart.x, apart.z)) < reach + 0.8f ? 1 : 0;
+                        }
+                    });
+    }
+    INFO(landed << " of " << leaps << " leaps landed");
+    CHECK(leaps >= 4);
+    CHECK(landed == leaps);
+}
+
+TEST_CASE("One that has it in mind goes to the switch and puts the lights out, once", "[creature][power]")
+{
+    CreatureHarness harness(5);
+    glm::vec3 at;
+    glm::vec3 there;
+    REQUIRE(OpenView(harness, 6.0f, at, there));
+    CreatureSenses::Switch power;
+    power.building = 3;
+    power.at = there;
+    power.panel = there + glm::vec3(0.0f, 1.3f, -0.75f);
+    power.on = true;
+    power.people = true;
+    harness.creature->Brain().Force(Behavior::Darken, -1, harness.time, 30.0f);
+    int times = 0;
+    float from = 1.0e9f;
+    constexpr float dt = 1.0f / 60.0f;
+    for (int tick = 0; tick < 60 * 20; ++tick)
+    {
+        harness.time += dt;
+        CreatureSenses senses = harness.Senses({});
+        senses.switches = {power};
+        harness.creature->Update(senses, harness.time, dt);
+        if (harness.creature->Brain().Intent().putOut == 3)
+        {
+            ++times;
+            power.on = false;
+            from = glm::distance(harness.creature->Position(), there);
+        }
+    }
+    INFO(MindOf(*harness.creature));
+    CHECK(times == 1);
+    CHECK(from < 1.6f);
+    CHECK(harness.creature->Brain().Current() != Behavior::Darken);
+}
+
+TEST_CASE("One leaves something of theirs where they will come by it, and waits out of sight of it", "[creature][bait]")
+{
+    CreatureHarness harness(5);
+    glm::vec3 at;
+    glm::vec3 lies;
+    REQUIRE(OpenView(harness, 5.0f, at, lies));
+    SensedPlayer player = Somebody(1, lies);
+    // Known to be about, out of its sight
+    glm::vec3 them{0.0f};
+    bool hidden = false;
+    uint32_t pick = 3;
+    for (int i = 0; i < 400 && !hidden; ++i)
+    {
+        hidden = harness.nav.RandomPointNear(lies, 16.0f, pick, them) && glm::distance(them, lies) > 8.0f && glm::distance(them, lies) < 18.0f && them.y < 0.5f &&
+                 !harness.Clear(them + glm::vec3(0.0f, 1.6f, 0.0f), lies + glm::vec3(0.0f, 0.5f, 0.0f)) &&
+                 !harness.Clear(them + glm::vec3(0.0f, 1.6f, 0.0f), lies + glm::vec3(0.0f, 1.4f, 0.0f));
+    }
+    REQUIRE(hidden);
+    player.feet = them;
+    player.hidden = true;
+    CreatureSenses::Thing thing{4, lies};
+    // Heard about there first, so that it knows where they are
+    Noise steps;
+    steps.kind = NoiseKind::Footstep;
+    steps.reach = 45.0f;
+    steps.player = 1;
+    steps.position = them;
+    harness.Run(0.6f, {player}, {steps});
+    harness.creature->SetShownState(at, 0.0f, 0.0f, 0.0f, true);
+    harness.creature->Brain().Force(Behavior::Bait, 1, harness.time, 40.0f);
+    int carrying = -1;
+    bool taken = false;
+    bool left = false;
+    bool waited = false;
+    constexpr float dt = 1.0f / 60.0f;
+    for (int tick = 0; tick < 60 * 60 && !waited; ++tick)
+    {
+        harness.time += dt;
+        CreatureSenses senses = harness.Senses({player}, tick % 60 == 0 && !left ? std::vector<Noise>{steps} : std::vector<Noise>{});
+        senses.carrying = carrying;
+        if (carrying < 0)
+        {
+            senses.things = {thing};
+        }
+        harness.creature->Update(senses, harness.time, dt);
+        const CreatureIntent& intent = harness.creature->Brain().Intent();
+        if (intent.take == 4)
+        {
+            CHECK(glm::distance(harness.creature->Position(), thing.at) < 3.0f);
+            carrying = 4;
+            taken = true;
+        }
+        if (intent.putDown && carrying >= 0)
+        {
+            carrying = -1;
+            left = true;
+            thing.at = harness.creature->Position();
+        }
+        waited = left && harness.creature->Brain().Current() == Behavior::Ambush;
+    }
+    INFO(MindOf(*harness.creature));
+    INFO("they are at " << them.x << " " << them.y << " " << them.z << ", it lay at " << lies.x << " " << lies.y << " " << lies.z);
+    CHECK(taken);
+    CHECK(left);
+    CHECK(waited);
+    const float away = glm::distance(thing.at, them);
+    CHECK(away > 5.0f);
+    CHECK(away < 19.0f);
+}

@@ -31,6 +31,8 @@ public:
     // Everything of theirs, gone
     void Forget(uint8_t player);
     void Clear();
+    // What they are in the middle of saying taken as said
+    void Finish(uint8_t player);
 
     // Whether there is anything of theirs to say
     bool Has(uint8_t player) const;

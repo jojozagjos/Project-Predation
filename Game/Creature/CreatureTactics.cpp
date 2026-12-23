@@ -391,6 +391,224 @@ bool CreatureBrain::PickHidingSpot(const CreatureSenses& senses, const glm::vec3
     return found && best > 0.1f;
 }
 
+std::string CreatureBrain::AmbushPlace(AmbushKind kind)
+{
+    return kind == AmbushKind::Bait ? "by what it left" : kind == AmbushKind::Crawlspace ? "at the crawlspace" : "by the door";
+}
+
+void CreatureBrain::ActDarken(const CreatureSenses& senses)
+{
+    const float now = senses.time;
+    const CreatureSenses::Switch* goal = nullptr;
+    for (const CreatureSenses::Switch& one : senses.switches)
+    {
+        const bool better = goal == nullptr || (one.people && !goal->people) || (one.people == goal->people && Horizontal(one.at, senses.position) < Horizontal(goal->at, senses.position));
+        if (one.building == m_darkBuilding)
+        {
+            goal = &one;
+            break;
+        }
+        if (one.on && m_darkBuilding < 0 && better)
+        {
+            goal = &one;
+        }
+    }
+    if (goal == nullptr || (!goal->on && !m_putOut) || now - m_behaviorStarted > 45.0f)
+    {
+        Switch(m_target >= 0 ? Behavior::Stalk : Behavior::Roam, m_target, "no lights to put out", now);
+        return;
+    }
+    m_darkBuilding = goal->building;
+    if (m_atSwitchSince < 0.0f && (Horizontal(senses.position, goal->at) > 0.9f || std::abs(senses.position.y - goal->at.y) > 1.5f))
+    {
+        m_goal = "going to put the lights out";
+        m_intent.move = true;
+        m_intent.destination = goal->at;
+        m_intent.speed = m_traits.walkSpeed * 1.5f;
+        m_intent.crouch = 0.25f;
+        return;
+    }
+    if (m_atSwitchSince < 0.0f)
+    {
+        m_atSwitchSince = now;
+    }
+    // A moment looking at it, then down on it
+    m_goal = "at the switch";
+    m_intent.face = true;
+    m_intent.facePoint = goal->panel;
+    m_intent.look = true;
+    m_intent.lookAt = goal->panel;
+    const float along = (now - m_atSwitchSince - 0.7f) / 0.8f;
+    if (along > 0.0f)
+    {
+        m_intent.attack = AttackKind::Swipe;
+        m_intent.attackPhase = std::min(along, 1.0f);
+        m_intent.attackAt = goal->panel;
+    }
+    if (along >= 0.55f && !m_putOut)
+    {
+        m_putOut = true;
+        m_intent.putOut = goal->building;
+        Log(now, "puts the lights out");
+    }
+    if (along >= 1.0f)
+    {
+        Switch(m_target >= 0 ? Behavior::Stalk : Behavior::Roam, m_target, "the lights are out", now);
+    }
+}
+
+bool CreatureBrain::PickLeaveSpot(const CreatureSenses& senses, const glm::vec3& them, glm::vec3& out)
+{
+    float best = 0.0f;
+    uint32_t seed = static_cast<uint32_t>(m_random.Next());
+    for (int i = 0; i < 60 && best < 0.7f && senses.nav != nullptr; ++i)
+    {
+        glm::vec3 at;
+        if (!senses.nav->RandomPointNear(them, 18.0f, seed, at, senses.tall) || std::abs(at.y - them.y) > 2.0f)
+        {
+            continue;
+        }
+        const float away = Horizontal(at, them);
+        if (away < 6.0f || away > 18.0f)
+        {
+            continue;
+        }
+        // Out in the open where it will be seen, but not seen being put there
+        float score = (SeenFrom(senses, at) ? 0.05f : 1.0f) * (1.15f - 0.8f * ShelterOf(senses, at));
+        if (senses.lightAt)
+        {
+            score *= 0.5f + 0.5f * std::clamp(senses.lightAt(at + glm::vec3(0.0f, 0.5f, 0.0f)), 0.0f, 1.0f);
+        }
+        if (Passes(senses.position, at, them) < 4.0f && Horizontal(senses.position, them) > 4.0f)
+        {
+            score *= 0.2f;
+        }
+        glm::vec3 wait;
+        if (score > best && PickWaitSpot(senses, at, wait))
+        {
+            best = score;
+            out = at;
+        }
+    }
+    return best > 0.1f;
+}
+
+bool CreatureBrain::PickWaitSpot(const CreatureSenses& senses, const glm::vec3& by, glm::vec3& out)
+{
+    float best = 0.0f;
+    uint32_t seed = static_cast<uint32_t>(m_random.Next());
+    for (int i = 0; i < 14 && senses.nav != nullptr; ++i)
+    {
+        glm::vec3 at;
+        if (!senses.nav->RandomPointNear(by, 8.0f, seed, at, senses.tall) || Horizontal(at, by) < 2.5f || Horizontal(at, by) > 8.0f || std::abs(at.y - by.y) > 1.0f)
+        {
+            continue;
+        }
+        // Round a corner from it, in the dark
+        float score = (0.25f + 0.75f * ShelterOf(senses, at)) * (TightCover(senses, at, by) ? 1.0f : 0.3f);
+        if (senses.lightAt)
+        {
+            score *= 1.1f - 0.6f * std::clamp(senses.lightAt(at + glm::vec3(0.0f, 0.5f, 0.0f)), 0.0f, 1.0f);
+        }
+        if (score > best)
+        {
+            best = score;
+            out = at;
+        }
+    }
+    return best > 0.12f;
+}
+
+void CreatureBrain::ActBait(const CreatureSenses& senses)
+{
+    const float now = senses.time;
+    Track* track = FindTrack(m_target);
+    const auto giveUp = [&](const char* why)
+    {
+        m_intent.putDown = senses.carrying >= 0;
+        Switch(m_target >= 0 ? Behavior::Stalk : Behavior::Roam, m_target, why, now);
+    };
+    if (track == nullptr || now - m_behaviorStarted > 75.0f)
+    {
+        giveUp("nobody to leave it for");
+        return;
+    }
+    if (senses.carrying < 0)
+    {
+        const CreatureSenses::Thing* thing = nullptr;
+        for (const CreatureSenses::Thing& one : senses.things)
+        {
+            if (one.index == m_fetching)
+            {
+                thing = &one;
+                break;
+            }
+            if (m_fetching < 0 && HasWayTo(senses, one.at, true) && !SeenFrom(senses, one.at) &&
+                (thing == nullptr || Horizontal(one.at, senses.position) < Horizontal(thing->at, senses.position)))
+            {
+                thing = &one;
+            }
+        }
+        if (thing == nullptr)
+        {
+            giveUp("nothing to leave for them");
+            return;
+        }
+        m_fetching = thing->index;
+        m_goal = "fetching something to leave for " + track->name;
+        if (Horizontal(senses.position, thing->at) > 1.3f)
+        {
+            m_intent.move = true;
+            m_intent.destination = thing->at;
+            m_intent.speed = m_traits.walkSpeed * 1.4f;
+            return;
+        }
+        m_intent.look = true;
+        m_intent.lookAt = thing->at;
+        m_intent.crouch = 0.8f;
+        m_intent.take = thing->index;
+        return;
+    }
+    const glm::vec3 them = track->lastKnown;
+    if (!m_haveLeaveSpot)
+    {
+        m_haveLeaveSpot = PickLeaveSpot(senses, them, m_leaveSpot);
+        if (!m_haveLeaveSpot)
+        {
+            giveUp("nowhere to leave it");
+            return;
+        }
+        Log(now, Format("has something in its mouth, to leave %.0f m from ", Horizontal(m_leaveSpot, them)) + track->name);
+    }
+    if (Horizontal(senses.position, m_leaveSpot) > 0.8f)
+    {
+        m_goal = "carrying something to where " + track->name + " will find it";
+        m_intent.move = true;
+        m_intent.destination = m_leaveSpot;
+        m_intent.speed = m_traits.walkSpeed * 1.3f;
+        m_intent.crouch = 0.3f;
+        return;
+    }
+    m_intent.crouch = 1.0f;
+    m_intent.putDown = true;
+    AmbushPlan plan;
+    plan.kind = AmbushKind::Bait;
+    plan.watch = m_leaveSpot;
+    plan.target = track->id;
+    plan.quality = 1.0f;
+    plan.plannedAt = now;
+    plan.valid = PickWaitSpot(senses, m_leaveSpot, plan.point);
+    if (!plan.valid)
+    {
+        giveUp("nowhere to wait by it");
+        return;
+    }
+    Switch(Behavior::Ambush, track->id, "leaves it there and waits", now);
+    m_ambush = plan;
+    m_ambushArrived = false;
+    m_committedUntil = now + 6.0f;
+}
+
 void CreatureBrain::ActAmbush(const CreatureSenses& senses, float dt)
 {
     (void)dt;
@@ -408,8 +626,7 @@ void CreatureBrain::ActAmbush(const CreatureSenses& senses, float dt)
         {
             m_ambushArrived = true;
             m_ambushSince = now;
-            Log(now, m_ambush.kind == AmbushKind::Crawlspace ? "waits at the mouth of the crawlspace for " + who
-                                                              : "lies in wait by the door for " + who);
+            Log(now, "lies in wait " + AmbushPlace(m_ambush.kind) + " for " + who);
         }
         else
         {
@@ -458,7 +675,7 @@ void CreatureBrain::ActAmbush(const CreatureSenses& senses, float dt)
         }
     }
     // Waiting: low, still, facing the way they will come
-    m_goal = (m_ambush.kind == AmbushKind::Crawlspace ? "waiting at the crawlspace for " : "waiting by the door for ") + who;
+    m_goal = "waiting " + AmbushPlace(m_ambush.kind) + " for " + who;
     m_intent.crouch = 1.0f;
     m_intent.face = true;
     m_intent.facePoint = m_ambush.watch;
@@ -501,12 +718,40 @@ void CreatureBrain::ActAmbush(const CreatureSenses& senses, float dt)
     }
 }
 
+void CreatureBrain::ListenTo(int player, float now)
+{
+    if (std::find(m_voicesHeard.begin(), m_voicesHeard.end(), player) != m_voicesHeard.end())
+    {
+        return;
+    }
+    m_voicesHeard.push_back(player);
+    if (m_traits.Mimics())
+    {
+        Log(now, "listens to somebody talking");
+    }
+}
+
+int CreatureBrain::AnyVoice(const CreatureSenses& senses)
+{
+    std::vector<int> known;
+    for (const int player : senses.voices)
+    {
+        if (std::find(m_voicesHeard.begin(), m_voicesHeard.end(), player) != m_voicesHeard.end() ||
+            std::find(senses.overheard.begin(), senses.overheard.end(), player) != senses.overheard.end())
+        {
+            known.push_back(player);
+        }
+    }
+    return known.empty() ? -1 : known[m_random.Next() % known.size()];
+}
+
 int CreatureBrain::VoiceFor(const CreatureSenses& senses, int target) const
 {
     const auto usable = [&](int player)
     {
-        return std::find(m_voicesHeard.begin(), m_voicesHeard.end(), player) != m_voicesHeard.end() &&
-               std::find(senses.voices.begin(), senses.voices.end(), player) != senses.voices.end();
+        const bool heard = std::find(m_voicesHeard.begin(), m_voicesHeard.end(), player) != m_voicesHeard.end() ||
+                           std::find(senses.overheard.begin(), senses.overheard.end(), player) != senses.overheard.end();
+        return heard && std::find(senses.voices.begin(), senses.voices.end(), player) != senses.voices.end();
     };
     const SensedPlayer* them = FindPlayer(senses, target);
     // A friend of theirs, best of all one who is not beside them
@@ -632,15 +877,15 @@ void CreatureBrain::ActLure(const CreatureSenses& senses, float dt)
         const float ceiling = senses.ceilingAt(senses.position);
         m_intent.climb = ceiling > 2.2f && ceiling < 4.8f;
     }
-    if (now >= m_nextMimicAt && m_lureSpoken < 4)
+    if (now >= m_nextMimicAt && m_lureSpoken < 2)
     {
         m_intent.mimic = m_lureVoice;
         ++m_lureSpoken;
-        m_nextMimicAt = now + m_random.Range(6.0f, 13.0f);
+        m_nextMimicAt = now + m_random.Range(11.0f, 22.0f);
         Log(now, "speaks in " + (m_lureVoice == m_target ? track->name + "'s own voice" : std::string("a friend's voice")));
     }
-    // Four times, and a while to see whether anybody comes
-    if (m_lureSpoken >= 4 && now >= m_nextMimicAt + 6.0f)
+    // Twice, and a while to see whether anybody comes
+    if (m_lureSpoken >= 2 && now >= m_nextMimicAt + 6.0f)
     {
         Switch(Behavior::Stalk, m_target, "nobody came", now);
     }

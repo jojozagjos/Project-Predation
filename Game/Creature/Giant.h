@@ -519,7 +519,14 @@ private:
     bool m_atWindow = false;
     bool m_windowSmashed = false;
     bool m_searches = false;
-    // Its searchlights, one to three
+    // Its searchlights, one to three: an organ behind flaps of its flesh, slime strung between them
+    static constexpr size_t kLids = 5;
+    static constexpr int kLidRings = 9;
+    static constexpr size_t kThreads = 6;
+    static constexpr int kThreadRings = 7;
+    // The frames past the end of its limb: the head of it, the organ, its flaps, the threads
+    static constexpr int kLampFrames = 2 + static_cast<int>(kLids) * kLidRings + static_cast<int>(kThreads) * kThreadRings;
+    static glm::mat4 LidRing(size_t lid, int ring, float open);
     struct Lamp
     {
         Entity entity;
@@ -529,6 +536,11 @@ private:
         bool aimed = false;
         float on = 0.0f;
         float flicker = 1.0f;
+        // How far its flesh is drawn back from it: what is wanted, and each flap of it after that
+        float open = 0.0f;
+        std::array<float, kLids> lid{};
+        std::array<float, kLids> lidSpeed{};
+        std::array<bool, kThreads> snapped{};
     };
     std::vector<Lamp> m_lamps;
     static constexpr size_t kLampsMost = 3;

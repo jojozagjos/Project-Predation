@@ -11,8 +11,7 @@ namespace pred
 {
 bool PredationGame::LiftPowered(size_t lift) const
 {
-    // Only the mission's building is ever without power (its breaker out)
-    return !(m_missionPlan.Valid() && !m_mission.powered && m_lifts.Def(lift).building == m_missionPlan.building);
+    return !PowerCut(m_lifts.Def(lift).building) && !(m_missionPlan.Valid() && !m_mission.powered && m_lifts.Def(lift).building == m_missionPlan.building);
 }
 
 void PredationGame::BuildLifts()

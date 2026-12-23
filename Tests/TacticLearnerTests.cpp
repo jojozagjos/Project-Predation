@@ -75,3 +75,26 @@ TEST_CASE("Every creature has habits of its own, as many and as likely as creatu
     }
     SetTuning(original);
 }
+
+TEST_CASE("The creatures learn what people do, and it is kept", "[creature][learn]")
+{
+    TacticLearner learned;
+    for (int i = 0; i < 40; ++i)
+    {
+        learned.SawShoot(25.0f);
+        learned.SawMoving(true, true, 10.0f);
+    }
+    learned.SawHide();
+    learned.SawHide();
+    CHECK(learned.Crew().range > 20.0f);
+    CHECK(learned.Crew().hides > 0.35f);
+    CHECK(learned.Suits(Behavior::Hunt) < 0.85f);
+    CHECK(learned.Suits(Behavior::Flank) > 1.15f);
+    CHECK(learned.Suits(Behavior::Ambush) > 1.2f);
+    TacticLearner again;
+    again.FromJson(learned.ToJson());
+    CHECK(std::abs(again.Crew().range - learned.Crew().range) < 0.01f);
+    CHECK(again.Crew().shots == 40);
+    again.Reset();
+    CHECK(again.Suits(Behavior::Hunt) == 1.0f);
+}

@@ -964,9 +964,18 @@ void PredationGame::DrawSettings()
             }
             ImGui::PopID();
 
+            ImGui::PushID("alone");
+            SettingsRow("Creatures hear you when alone", "audio.voice_alone");
+            bool alone = cv_voiceAlone.Get();
+            if (ImGui::Checkbox("##v", &alone))
+            {
+                SetSetting("audio.voice_alone", alone ? "true" : "false");
+            }
+            ImGui::PopID();
+
             ImGui::PushID("threshold");
             SettingsRow("Open mic sensitivity", "audio.voice_threshold");
-            ImGui::BeginDisabled(!openMic);
+            ImGui::BeginDisabled(!openMic && !alone);
             float threshold = cv_voiceThreshold.Get();
             if (ImGui::SliderFloat("##v", &threshold, 0.005f, 0.30f, "%.3f"))
             {
@@ -1292,6 +1301,8 @@ void PredationGame::ReturnToTitle()
     }
     StopSession();
     ClearCreatures();
+    m_voiceMemory.Clear();
+    m_overheard.clear();
     RemoveAllDrones();
     ClearWindowAir();
     m_app->GetAudio().StopAll();

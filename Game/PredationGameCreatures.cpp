@@ -3,6 +3,8 @@
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
 
+#include "Game/World/Wound.h"
+
 #include "Engine/Render/Primitives.h"
 #include "Engine/Render/Sdf.h"
 
@@ -10,6 +12,7 @@
 #include "Engine/Core/CVar.h"
 #include "Engine/Animation/IK.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Core/Paths.h"
 #include "Engine/Debug/DebugCategories.h"
 #include "Engine/Render/DebugDraw.h"
 
@@ -25,9 +28,13 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 
 namespace pred
 {
+CVar<bool> cv_aiMimic{"ai.mimic", true, "Creatures that can may say back what they have heard players say"};
+
 namespace
 {
 // None, for now
@@ -54,7 +61,6 @@ CVar<float> cv_aiReportStill{"ai.report_still", 10.0f,
                              "Log a creature that has stood in one place this many seconds, with what it was doing (0: never)"};
 CVar<bool> cv_aiDirector{"ai.director", true,
                           "Pace the creatures: nudge them towards the players' area when it is quiet, ease them off after a lot of pressure"};
-CVar<bool> cv_aiMimic{"ai.mimic", true, "Creatures that can may say back what they have heard players say"};
 // A strike's reach as the game checks it when the blow lands
 constexpr float kStrikeGrace = 0.3f;
 
@@ -209,7 +215,8 @@ void PredationGame::ClearCreatures()
     m_noises.clear();
     m_lastVoiceNoise.clear();
     m_mimicry.clear();
-    m_voiceMemory.Clear();
+    m_spoken.clear();
+    m_nextMimicry = 0.0f;
     if (m_campaignOpen)
     {
         m_learned.FromJson(m_campaign.learned);
@@ -221,6 +228,37 @@ void PredationGame::ClearCreatures()
 }
 
 // Saying back what it heard
+
+void PredationGame::OverhearVoice(int player, const std::vector<uint8_t>& frame, const glm::vec3& mouth, float peak)
+{
+    if (!IsAuthority() || m_creatures.empty() || m_screen != Screen::Playing)
+    {
+        return;
+    }
+    m_voiceMemory.Heard(static_cast<uint8_t>(player), frame, static_cast<float>(m_time));
+    const float reach = VoiceReach(peak);
+    if (reach <= 0.0f)
+    {
+        return;
+    }
+    MakeNoise(NoiseKind::Voice, mouth, reach, player);
+    Spoken& spoken = m_spoken[player];
+    if (m_creatureClock - spoken.when < 0.3f && m_creatureClock >= spoken.when)
+    {
+        return;
+    }
+    spoken = {mouth, m_creatureClock};
+    // Listened to from further off than it draws them
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
+    {
+        if (creature->Alive() && glm::distance(creature->Position(), mouth) < std::max(reach, 24.0f) &&
+            std::find(m_overheard.begin(), m_overheard.end(), player) == m_overheard.end())
+        {
+            m_overheard.push_back(player);
+            PRED_LOG_INFO(AI, "Creature {} has heard player {} talking", creature->NetId(), player);
+        }
+    }
+}
 
 void PredationGame::StartMimicry(const Creature& creature, int player)
 {
@@ -779,6 +817,10 @@ void PredationGame::CreatureHurt(Creature& creature, float amount, int by, const
     {
         return;
     }
+    if (by >= 0)
+    {
+        m_learned.SawShoot(glm::distance(from, creature.Position()));
+    }
     LearnFrom(creature, !creature.Alive() ? -2.0f : -std::min(amount / std::max(creature.MaxHealth(), 1.0f) * 6.0f, 1.0f), !creature.Alive() ? "killed" : how);
     for (const std::unique_ptr<Creature>& other : m_creatures)
     {
@@ -950,6 +992,8 @@ void PredationGame::UpdateCreatures(float dt)
         }
     }
 
+    LearnHabits(players, dt);
+
     // The lockers
     std::vector<HidingPlace> places;
     for (const WorldObjects::HidingSpot& spot : m_world.HidingSpots())
@@ -1066,6 +1110,7 @@ void PredationGame::UpdateCreatures(float dt)
                     senses.voices.push_back(player.id);
                 }
             }
+            senses.overheard = m_overheard;
         }
         senses.shelterAt = [&physics](const glm::vec3& at) { return ShelterAt(physics, at); };
         senses.storm = m_stormNow;
@@ -1091,6 +1136,8 @@ void PredationGame::UpdateCreatures(float dt)
         };
         senses.hidingPlaces = places;
         senses.learned = &m_learned;
+        SensePower(senses, players);
+        SenseThings(senses, *creature);
         for (const Corpse& corpse : m_corpses)
         {
             BodySense body;
@@ -1189,12 +1236,15 @@ void PredationGame::UpdateCreatures(float dt)
                 PerformInteraction(InteractionKind::Door, intent.closeDoor, kNoKiller);
             }
         }
+        HandleThings(*creature, intent);
         if (intent.grabTarget >= 0)
         {
             TryGrab(*creature, intent.grabTarget, players);
         }
-        if (intent.mimic >= 0 && cv_aiMimic.Get())
+        // Seldom, whichever of them it is
+        if (intent.mimic >= 0 && cv_aiMimic.Get() && m_creatureClock >= m_nextMimicry)
         {
+            m_nextMimicry = m_creatureClock + 10.0f;
             StartMimicry(*creature, intent.mimic);
         }
         HandleCorpseIntents(*creature, intent, dt);
@@ -1287,6 +1337,65 @@ void PredationGame::UpdateCreatures(float dt)
     m_callsHeard = std::move(m_calls);
     m_calls.clear();
     UpdateGrips(dt);
+}
+
+void PredationGame::PrintLearned() const
+{
+    Console& console = m_app->GetConsole();
+    console.Print("What works on you, from -1 (never) to 1 (always):");
+    for (int t = 0; t < TacticLearner::Count; ++t)
+    {
+        const auto tactic = static_cast<TacticLearner::Tactic>(t);
+        console.Print(fmt::format("  {:<14} {:+.2f}, tried {} times, picked {:.0f}% as often as it would be", TacticLearner::Name(tactic), m_learned.Value(tactic), m_learned.Tries(tactic),
+                                  m_learned.Weight(tactic) * 100.0f));
+    }
+    const TacticLearner::Habits& crew = m_learned.Crew();
+    console.Print("What you do:");
+    console.Print(fmt::format("  hide in lockers {:.0f}%, light on {:.0f}%, run {:.0f}% of the time you move", crew.hides * 100.0f, crew.lit * 100.0f, crew.runs * 100.0f));
+    console.Print(crew.shots > 0 ? fmt::format("  shoot from about {:.0f} m ({} hits)", crew.range, crew.shots) : std::string("  have not shot one yet"));
+    console.Print("Voices they can use:");
+    bool any = false;
+    for (int player = 0; player < static_cast<int>(kCreatureSpeaker); ++player)
+    {
+        if (const size_t count = m_voiceMemory.Count(static_cast<uint8_t>(player)); count > 0)
+        {
+            const bool heard = std::find(m_overheard.begin(), m_overheard.end(), player) != m_overheard.end();
+            console.Print(fmt::format("  player {}: {} things said{}", player, count, heard ? "" : ", none of them near enough to be heard"));
+            any = true;
+        }
+    }
+    if (!any)
+    {
+        console.Print("  none yet");
+    }
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
+    {
+        const TacticLearner::Tactic now = TacticLearner::Of(creature->Brain().RecentTactic(m_creatureClock));
+        console.Print(fmt::format("  creature {}: {}{}", creature->NetId(), creature->Brain().Traits().Mimics() ? "can speak" : "cannot speak",
+                                  now == TacticLearner::Count ? std::string() : std::string(", lately trying to ") + TacticLearner::Name(now)));
+    }
+}
+
+void PredationGame::LearnHabits(const std::vector<SensedPlayer>& players, float dt)
+{
+    for (const SensedPlayer& player : players)
+    {
+        const bool was = std::exchange(m_wasHidden[player.id], player.hidden);
+        const bool noticed = player.alive && std::any_of(m_creatures.begin(), m_creatures.end(), [&](const std::unique_ptr<Creature>& creature)
+                                                         { return creature->Alive() && glm::distance(creature->Position(), player.feet) < 30.0f; });
+        if (!noticed)
+        {
+            continue;
+        }
+        if (player.hidden && !was)
+        {
+            m_learned.SawHide();
+        }
+        if (const float speed = glm::length(glm::vec2(player.velocity.x, player.velocity.z)); speed > 0.8f)
+        {
+            m_learned.SawMoving(player.torchOn, speed > 4.0f, dt);
+        }
+    }
 }
 
 void PredationGame::LearnFrom(const Creature& creature, float reward, const char* what)
@@ -1461,84 +1570,39 @@ PredationGame::Corpse* PredationGame::CorpseNear(const glm::vec3& at, float with
 
 namespace
 {
-uint32_t WoundColour(const glm::vec3& colour, float wet)
-{
-    const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-    return channel(colour.r) | (channel(colour.g) << 8) | (channel(colour.b) << 16) | (channel(wet) << 24);
-}
-
-// A bite wound, in its own frame
-MeshData BiteWound(uint32_t variant)
+// A strip of flesh, hanging from its top end
+MeshData Strip()
 {
     MeshData mesh;
-    constexpr int kAround = 18;
-    // Rings from the middle out
-    struct Ring
+    constexpr int kAround = 7;
+    constexpr int kAlong = 9;
+    for (int j = 0; j <= kAlong; ++j)
     {
-        float out;
-        float height;
-        glm::vec3 colour;
-        float wet;
-    };
-    const Ring rings[] = {{0.0f, -0.02f, {0.03f, 0.004f, 0.004f}, 0.25f},
-                          {0.35f, 0.0f, {0.07f, 0.008f, 0.008f}, 0.3f},
-                          {0.62f, 0.06f, {0.28f, 0.03f, 0.03f}, 0.35f},
-                          {0.8f, 0.12f, {0.42f, 0.07f, 0.06f}, 0.45f},
-                          {1.0f, 0.0f, {0.3f, 0.06f, 0.05f}, 0.6f}};
-    const auto ragged = [&](int k, int r)
-    {
-        const float x = static_cast<float>(k * 131 + r * 57 + static_cast<int>(variant) * 311);
-        return 0.78f + 0.44f * (0.5f + 0.5f * std::sin(x * 12.9898f) * std::cos(x * 4.1414f));
-    };
-    for (size_t r = 0; r < std::size(rings); ++r)
-    {
+        const float v = static_cast<float>(j) / kAlong;
+        const float thick = (0.018f + 0.012f * std::sin(v * 7.0f + 1.0f)) * (1.0f - 0.75f * v * v * v);
+        const glm::vec3 middle{0.016f * std::sin(v * 5.0f), 0.02f - 0.17f * v, 0.014f * std::sin(v * 3.4f + 1.3f)};
         for (int k = 0; k < kAround; ++k)
         {
             const float angle = static_cast<float>(k) / kAround * glm::two_pi<float>();
-            const float out = rings[r].out * (r == 0 ? 1.0f : ragged(k, static_cast<int>(r)));
+            const float ragged = 0.7f + 0.6f * Sdf::Hash(j, k, 3, 71u);
+            const glm::vec3 out{std::cos(angle), 0.0f, std::sin(angle) * 0.5f};
             MeshVertex vertex;
-            vertex.position = {std::cos(angle) * out, rings[r].height * (r >= 2 ? ragged(k, 9) : 1.0f), std::sin(angle) * out * 0.8f};
-            vertex.normal = {0.0f, 1.0f, 0.0f};
-            vertex.color = WoundColour(rings[r].colour, rings[r].wet);
+            vertex.position = middle + out * (thick * ragged);
+            vertex.normal = glm::normalize(out + glm::vec3(0.0f, v > 0.9f ? -0.6f : 0.05f, 0.0f));
+            const float pale = k % 3 == 0 ? 0.6f : 0.0f;
+            vertex.color = SkinColour(glm::mix(glm::vec3(0.22f, 0.012f, 0.012f), glm::vec3(0.45f, 0.09f, 0.06f), pale), 0.3f);
             mesh.vertices.push_back(vertex);
         }
     }
-    for (size_t r = 0; r + 1 < std::size(rings); ++r)
+    for (int j = 0; j < kAlong; ++j)
     {
         for (int k = 0; k < kAround; ++k)
         {
-            const uint32_t a = static_cast<uint32_t>(r * kAround + k);
-            const uint32_t b = static_cast<uint32_t>(r * kAround + (k + 1) % kAround);
-            const uint32_t c = static_cast<uint32_t>((r + 1) * kAround + k);
-            const uint32_t d = static_cast<uint32_t>((r + 1) * kAround + (k + 1) % kAround);
-            mesh.indices.insert(mesh.indices.end(), {a, d, c, a, b, d});
-        }
-    }
-    // Tooth punctures
-    for (int t = 0; t < 10; ++t)
-    {
-        const bool upper = t < 5;
-        const float spread = (static_cast<float>(t % 5) - 2.0f) * 0.32f;
-        const float angle = (upper ? -glm::half_pi<float>() : glm::half_pi<float>()) + spread;
-        const float out = 1.18f + 0.08f * std::sin(static_cast<float>(t * 7 + static_cast<int>(variant) * 3));
-        const glm::vec3 at{std::cos(angle) * out, 0.012f, std::sin(angle) * out * 0.8f};
-        const float size = 0.07f + 0.03f * (t % 3 == 0 ? 1.0f : 0.0f);
-        const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
-        MeshVertex middle;
-        middle.position = at;
-        middle.color = WoundColour({0.04f, 0.005f, 0.005f}, 0.3f);
-        mesh.vertices.push_back(middle);
-        for (int k = 0; k < 6; ++k)
-        {
-            const float around = static_cast<float>(k) / 6.0f * glm::two_pi<float>();
-            MeshVertex edge;
-            edge.position = at + glm::vec3(std::cos(around) * size, -0.004f, std::sin(around) * size);
-            edge.color = WoundColour({0.3f, 0.05f, 0.05f}, 0.5f);
-            mesh.vertices.push_back(edge);
-        }
-        for (uint32_t k = 0; k < 6; ++k)
-        {
-            mesh.indices.insert(mesh.indices.end(), {first, first + 1 + (k + 1) % 6, first + 1 + k});
+            const uint32_t a = static_cast<uint32_t>(j * kAround + k);
+            const uint32_t b = static_cast<uint32_t>(j * kAround + (k + 1) % kAround);
+            const uint32_t c = a + kAround;
+            const uint32_t d = b + kAround;
+            mesh.indices.insert(mesh.indices.end(), {a, b, c, b, d, c});
         }
     }
     return mesh;
@@ -1546,79 +1610,109 @@ MeshData BiteWound(uint32_t variant)
 
 } // namespace
 
-void PredationGame::MarkBite(Corpse& corpse, size_t part, const glm::vec3& near)
+void PredationGame::MarkBite(Corpse& corpse, const glm::vec3& near)
 {
-    const Transform* where = part < corpse.parts.size() && !corpse.gone[part] ? m_scene.GetTransform(corpse.parts[part]) : nullptr;
-    const MeshRenderer* renderer = part < corpse.parts.size() ? m_scene.GetMeshRenderer(corpse.parts[part]) : nullptr;
-    const Mesh* mesh = renderer != nullptr ? m_app->GetMeshes().Get(renderer->mesh) : nullptr;
-    if (where == nullptr || mesh == nullptr || !mesh->bounds.IsValid())
+    if (corpse.marks.size() >= kMostBites)
     {
         return;
     }
-    if (m_biteMeshes.empty())
+    // Where on the cloth, and not under a plate or a tank
+    const auto local = [&](size_t part, const glm::vec3& at)
     {
-        for (uint32_t variant = 0; variant < 4; ++variant)
+        const Transform* where = m_scene.GetTransform(corpse.parts[part]);
+        return where != nullptr ? glm::inverse(where->rotation) * (at - where->position) : glm::vec3(1.0e6f);
+    };
+    size_t bitten = corpse.parts.size();
+    glm::vec3 spot = near;
+    glm::vec3 out{0.0f, 1.0f, 0.0f};
+    float best = 1.0e9f;
+    for (int attempt = 0; attempt < 9; ++attempt)
+    {
+        const float turn = static_cast<float>(attempt) * 2.4f;
+        const glm::vec3 aim = near + glm::vec3(std::cos(turn), 0.0f, std::sin(turn)) * (0.055f * static_cast<float>(attempt));
+        for (size_t i = 0; i < corpse.made.size(); ++i)
         {
-            m_biteMeshes.push_back(m_app->GetMeshes().Upload(BiteWound(variant), "corpse_bite_" + std::to_string(variant)));
+            if (!corpse.made[i].soft)
+            {
+                continue;
+            }
+            const Transform* where = m_scene.GetTransform(corpse.parts[i]);
+            const NearestCorner found = FindCorner(corpse.made[i].shape, local(i, aim), glm::inverse(where->rotation) * glm::vec3(0.0f, 1.0f, 0.0f), -0.1f);
+            if (found.away > 0.4f)
+            {
+                continue;
+            }
+            const glm::vec3 at = where->position + where->rotation * found.at;
+            const glm::vec3 normal = where->rotation * found.normal;
+            float covered = 0.0f;
+            for (size_t k = 0; k < corpse.made.size(); ++k)
+            {
+                if (corpse.made[k].hard != nullptr)
+                {
+                    const float gap = FindCorner(*corpse.made[k].hard, local(k, at + normal * 0.04f), {0.0f, 1.0f, 0.0f}, -2.0f).away;
+                    covered = std::max(covered, 1.0f - gap / 0.07f);
+                }
+            }
+            // Nor where there is a hole already
+            float eaten = 0.0f;
+            for (size_t k = 0; k < corpse.marks.size(); ++k)
+            {
+                const Transform* piece = m_scene.GetTransform(corpse.parts[corpse.markPart[k]]);
+                eaten = std::max(eaten, 1.0f - glm::distance(piece->position + piece->rotation * corpse.markAt[k], at) / 0.15f);
+            }
+            const float cost = glm::distance(at, near) + covered * 0.5f + eaten * 0.35f;
+            if (cost < best)
+            {
+                best = cost;
+                bitten = i;
+                spot = at;
+                out = normal;
+            }
         }
     }
-    // The face of the piece that looks most upward, as it lies
-    const glm::vec3 centre = (mesh->bounds.min + mesh->bounds.max) * 0.5f;
-    const glm::vec3 half = (mesh->bounds.max - mesh->bounds.min) * 0.5f * where->scale;
-    const glm::vec3 axes[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
-    int best = 1;
-    float bestUp = -2.0f;
-    float sign = 1.0f;
-    for (int k = 0; k < 3; ++k)
+    if (bitten >= corpse.parts.size())
     {
-        const float up = (where->rotation * axes[k]).y;
-        if (std::abs(up) > bestUp)
-        {
-            bestUp = std::abs(up);
-            best = k;
-            sign = up >= 0.0f ? 1.0f : -1.0f;
-        }
+        return;
     }
-    const glm::vec3 normal = where->rotation * (axes[best] * sign);
-    // On that face, towards where it bit
-    float narrowest = 1.0e9f;
-    for (int k = 0; k < 3; ++k)
+    const uint32_t seed = static_cast<uint32_t>(corpse.marks.size()) * 97u + static_cast<uint32_t>(corpse.id) * 13u + 1u;
+    Bite bite;
+    bite.at = local(bitten, spot);
+    bite.radius = 0.06f + 0.045f * Sdf::Hash(static_cast<int>(seed), 1, 2, 5u);
+    bite.deepest = bite.radius * 0.85f;
+    bite.seed = seed;
+    PlayerBody::CorpsePart& piece = corpse.made[bitten];
+    const MeshData flesh = TakeBite(piece.shape, bite);
+    if (flesh.indices.empty())
     {
-        if (k != best)
-        {
-            narrowest = std::min(narrowest, half[k]);
-        }
+        return;
     }
-    const float radius = std::min(0.06f, narrowest * 0.36f);
-    glm::vec3 local = centre * where->scale + axes[best] * (sign * half[best]);
-    const glm::vec3 toward = glm::inverse(where->rotation) * (near - where->position);
-    for (int k = 0; k < 3; ++k)
+    MeshLibrary& meshes = m_app->GetMeshes();
+    piece.own = meshes.Replace(piece.own, piece.shape);
+    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(corpse.parts[bitten]))
     {
-        if (k != best)
-        {
-            const float room = std::max(half[k] - radius * 1.3f, 0.0f);
-            const float jitter = std::sin(static_cast<float>(corpse.marks.size()) * 2.3f + static_cast<float>(k)) * 0.35f;
-            local[k] = std::clamp(toward[k] - centre[k] * where->scale[k] + jitter * half[k], -room, room) + centre[k] * where->scale[k];
-        }
+        renderer->mesh = piece.own;
     }
-    Transform mark;
-    mark.position = where->position + where->rotation * local;
-    mark.rotation = RotationBetween(glm::vec3(0.0f, 1.0f, 0.0f), normal) *
-                    glm::angleAxis(static_cast<float>(corpse.marks.size()) * 1.7f, glm::vec3(0.0f, 1.0f, 0.0f));
-    const float size = 0.8f + 0.4f * std::abs(std::sin(static_cast<float>(corpse.marks.size()) * 3.1f));
-    // Lying just on the surface, a bite across
-    mark.position += normal * 0.003f;
-    mark.scale = glm::vec3(radius) * std::min(size, 1.0f);
-    const MeshHandle wound = m_biteMeshes[corpse.marks.size() % m_biteMeshes.size()];
-    const Entity entity = m_scene.CreateMeshEntity("corpse_bite", mark, wound, Material::Diffuse({1.0f, 1.0f, 1.0f}, 0.6f));
-    if (MeshRenderer* shown = m_scene.GetMeshRenderer(entity))
+    static int s_bites = 0;
+    const MeshHandle wound = meshes.Upload(flesh, "corpse_bite_" + std::to_string(s_bites++));
+    Material raw = Material::Diffuse(glm::vec3(1.0f), 1.0f);
+    raw.weathering = 0.0f;
+    const Transform frame = *m_scene.GetTransform(corpse.parts[bitten]);
+    corpse.marks.push_back(m_scene.CreateMeshEntity("corpse_bite", frame, wound, raw));
+    corpse.markMeshes.push_back(wound);
+    corpse.markPart.push_back(bitten);
+    corpse.markAt.push_back(bite.at);
+    Pool(corpse, spot);
+
+    // Out of it, and under it
+    Burst(spot + out * 0.02f, glm::normalize(out + glm::vec3(0.0f, 0.5f, 0.0f)), 9, Particles::BloodDrops());
+    Burst(spot + out * 0.03f, out, 1, Particles::BloodMist());
+    const float angle = Random01() * glm::two_pi<float>();
+    const glm::vec3 way{std::cos(angle), 0.0f, std::sin(angle)};
+    if (const RayHit ground = m_app->GetPhysics().RayCastStatic(spot + way * (0.5f + 0.5f * Random01()) + glm::vec3(0.0f, 0.3f, 0.0f), {0.0f, -1.0f, 0.0f}, 2.5f);
+        ground && Random01() < 0.4f)
     {
-        shown->castsShadow = false;
+        Stain(ground.position, ground.normal, way, 0.45f + 0.55f * Random01(), false);
     }
-    corpse.marks.push_back(entity);
-    corpse.markOffsets.push_back(mark.position - corpse.at);
-    corpse.markTurns.push_back(mark.rotation);
-    corpse.markPart.push_back(part);
 }
 
 void PredationGame::PlaceCorpse(Corpse& corpse, const glm::vec3& to, float turn)
@@ -1637,8 +1731,7 @@ void PredationGame::PlaceCorpse(Corpse& corpse, const glm::vec3& to, float turn)
     {
         if (Transform* where = m_scene.GetTransform(corpse.marks[i]))
         {
-            where->position = to + spin * corpse.markOffsets[i];
-            where->rotation = spin * corpse.markTurns[i];
+            *where = *m_scene.GetTransform(corpse.parts[corpse.markPart[i]]);
         }
     }
 }
@@ -1686,14 +1779,6 @@ void PredationGame::HandleCorpseIntents(Creature& creature, const CreatureIntent
                     corpse.turns[i] = where->rotation;
                 }
             }
-            for (size_t i = 0; i < corpse.marks.size(); ++i)
-            {
-                if (const Transform* where = m_scene.GetTransform(corpse.marks[i]))
-                {
-                    corpse.markOffsets[i] = where->position - down;
-                    corpse.markTurns[i] = where->rotation;
-                }
-            }
             if (m_sessionMode == SessionMode::Host)
             {
                 WorldEventMessage event;
@@ -1706,7 +1791,7 @@ void PredationGame::HandleCorpseIntents(Creature& creature, const CreatureIntent
     }
 }
 
-void PredationGame::SendBite(const Corpse& corpse, size_t part, const glm::vec3& at, bool torn)
+void PredationGame::SendBite(const Corpse& corpse, const glm::vec3& at)
 {
     if (m_sessionMode != SessionMode::Host)
     {
@@ -1714,52 +1799,62 @@ void PredationGame::SendBite(const Corpse& corpse, size_t part, const glm::vec3&
     }
     WorldEventMessage event;
     event.kind = WorldEventKind::CorpseBitten;
-    event.index = static_cast<uint8_t>(std::min<size_t>(part, 255));
-    event.flag = torn;
     event.amount = std::clamp(corpse.meat, 0.0f, 1.0f);
     event.position = at;
     m_host.Broadcast(event);
 }
 
-void PredationGame::TearPart(Corpse& corpse, size_t part, const glm::vec3& near)
+void PredationGame::UpdateMorsels(float dt)
 {
-    if (part >= corpse.parts.size() || part >= corpse.gone.size() || corpse.gone[part])
+    for (auto& [id, morsel] : m_morsels)
     {
-        return;
-    }
-    corpse.gone[part] = true;
-    ++corpse.torn;
-    const Transform* lost = m_scene.GetTransform(corpse.parts[part]);
-    const glm::vec3 where = lost != nullptr ? lost->position : near;
-    size_t stump = corpse.parts.size();
-    float closest = 1.0e9f;
-    for (size_t k = 0; k < corpse.parts.size(); ++k)
-    {
-        const Transform* other = m_scene.GetTransform(corpse.parts[k]);
-        if (k != part && !corpse.gone[k] && other != nullptr && glm::distance(other->position, where) < closest)
+        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(morsel.entity))
         {
-            closest = glm::distance(other->position, where);
-            stump = k;
+            renderer->visible = false;
         }
     }
-    if (Transform* piece = m_scene.GetTransform(corpse.parts[part]))
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
     {
-        piece->scale = glm::vec3(0.0f);
-    }
-    // Whatever wounds were on it went with it
-    for (size_t m = 0; m < corpse.marks.size() && m < corpse.markPart.size(); ++m)
-    {
-        if (corpse.markPart[m] == part)
+        const Creature::Action& action = creature->CurrentAction();
+        const auto found = m_morsels.find(creature->NetId());
+        if (action.kind != RigAction::Feed || action.side >= 0 || !creature->Alive())
         {
-            if (Transform* mark = m_scene.GetTransform(corpse.marks[m]))
+            if (found != m_morsels.end())
             {
-                mark->scale = glm::vec3(0.0f);
+                found->second.held = 0.0f;
             }
+            continue;
         }
-    }
-    if (stump < corpse.parts.size())
-    {
-        MarkBite(corpse, stump, where);
+        if (found == m_morsels.end())
+        {
+            if (!m_morselMesh.IsValid())
+            {
+                m_morselMesh = m_app->GetMeshes().Upload(Strip(), "corpse_strip");
+            }
+            Material raw = Material::Diffuse(glm::vec3(1.0f), 1.0f);
+            raw.weathering = 0.0f;
+            m_morsels[creature->NetId()].entity = m_scene.CreateMeshEntity("corpse_strip", Transform{}, m_morselMesh, raw);
+        }
+        Morsel& morsel = m_morsels[creature->NetId()];
+        morsel.held += dt;
+        // Worked in, a little shorter with each chew
+        const float left = 1.0f - std::clamp(morsel.held / 1.5f, 0.0f, 1.0f);
+        Transform* where = m_scene.GetTransform(morsel.entity);
+        MeshRenderer* renderer = m_scene.GetMeshRenderer(morsel.entity);
+        if (where == nullptr || renderer == nullptr || left < 0.08f)
+        {
+            continue;
+        }
+        renderer->visible = true;
+        where->position = creature->MouthAt();
+        where->rotation = glm::angleAxis(-creature->Yaw(), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                          glm::angleAxis(0.35f * std::sin(morsel.held * 11.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+        const float size = std::clamp(creature->Anatomy().headLength / 0.4f, 0.4f, 2.2f);
+        where->scale = glm::vec3(size, size * left, size);
+        if (Random01() < dt * 9.0f)
+        {
+            Burst(creature->MouthAt() - glm::vec3(0.0f, 0.1f * size * left, 0.0f), {0.0f, -1.0f, 0.0f}, 1, Particles::BloodDrops());
+        }
     }
 }
 
@@ -1777,64 +1872,31 @@ void PredationGame::UpdateCorpses(float dt)
             continue;
         }
         Corpse* corpse = CorpseNear(action.target, 2.0f);
-        if (corpse == nullptr || corpse->flesh.empty())
+        if (corpse == nullptr)
         {
             continue;
         }
-        size_t bitten = corpse->flesh.size();
-        float nearest = 1.0e9f;
-        for (size_t i = 0; i < corpse->parts.size() && i < corpse->flesh.size(); ++i)
+        corpse->meat = std::max(corpse->meat - dt / 30.0f, 0.0f);
+        corpse->sinceBite += dt;
+        if (corpse->sinceBite > 1.7f && corpse->marks.size() < kMostBites)
         {
-            const Transform* where = m_scene.GetTransform(corpse->parts[i]);
-            if (where == nullptr || corpse->flesh[i] <= 0.0f)
-            {
-                continue;
-            }
-            const float gap = glm::distance(where->position, action.target);
-            if (gap < nearest)
-            {
-                nearest = gap;
-                bitten = i;
-            }
+            corpse->sinceBite = 0.0f;
+            MarkBite(*corpse, action.target);
+            SendBite(*corpse, action.target);
         }
-        if (bitten < corpse->flesh.size())
-        {
-            const float taken = std::min(dt * static_cast<float>(corpse->flesh.size()) / 30.0f, corpse->flesh[bitten]);
-            corpse->flesh[bitten] -= taken;
-            // A mark for every mouthful or so, where it bit
-            corpse->sinceMark += taken;
-            if (corpse->sinceMark > 0.5f && corpse->marks.size() < 18)
-            {
-                corpse->sinceMark = 0.0f;
-                MarkBite(*corpse, bitten, action.target);
-                SendBite(*corpse, bitten, action.target, false);
-            }
-            // Chewed through at the far end of a limb
-            if (corpse->flesh[bitten] <= 0.0f && !corpse->gone[bitten] && corpse->torn < 3)
-            {
-                const float reach = glm::length(glm::vec2(corpse->offsets[bitten].x, corpse->offsets[bitten].z));
-                size_t further = 0;
-                for (const glm::vec3& offset : corpse->offsets)
-                {
-                    further += glm::length(glm::vec2(offset.x, offset.z)) > reach ? 1 : 0;
-                }
-                if (static_cast<float>(further) < static_cast<float>(corpse->offsets.size()) * 0.35f)
-                {
-                    TearPart(*corpse, bitten, action.target);
-                    SendBite(*corpse, bitten, action.target, true);
-                }
-            }
-        }
-        float left = 0.0f;
-        for (const float f : corpse->flesh)
-        {
-            left += f;
-        }
-        corpse->meat = left / static_cast<float>(corpse->flesh.size());
     }
 
     for (Corpse& corpse : m_corpses)
     {
+        for (Corpse::Pool& pool : corpse.pools)
+        {
+            pool.shown += (pool.size - pool.shown) * std::min(dt * 0.5f, 1.0f);
+            if (Transform* where = m_scene.GetTransform(pool.entity))
+            {
+                const float spread = pool.shown / std::max(pool.size, 0.01f);
+                where->scale = {spread, 1.0f, spread};
+            }
+        }
         // In somebody's jaws
         if (corpse.carriedBy >= 0)
         {
@@ -1856,24 +1918,13 @@ void PredationGame::UpdateCorpses(float dt)
                 PlaceCorpse(corpse, glm::vec3(ahead.x, carrier->Position().y + 0.05f, ahead.z), carrier->Yaw() - corpse.carryYaw);
             }
         }
-        // A piece that has been bitten at a good deal is darker and wetter for it
-        for (size_t i = 0; i < corpse.parts.size() && i < corpse.flesh.size(); ++i)
-        {
-            if (MeshRenderer* renderer = m_scene.GetMeshRenderer(corpse.parts[i]))
-            {
-                Material look = corpse.looks[i];
-                const float raw = std::min((1.0f - corpse.flesh[i]) * 0.4f, 0.3f);
-                look.baseColor = glm::mix(look.baseColor, glm::vec3(0.22f, 0.03f, 0.03f), raw);
-                look.roughness = glm::mix(look.roughness, 0.35f, raw);
-                renderer->material = look;
-            }
-        }
     }
 }
 
 void PredationGame::UpdateCreatureVisuals(float dt)
 {
     UpdateCorpses(dt);
+    UpdateMorsels(dt);
     if (!(m_paused && m_sessionMode == SessionMode::Offline))
     {
         UpdateGiant(dt);
@@ -1984,7 +2035,7 @@ void PredationGame::ApplyCreatureState(const CreatureStateMessage& state)
         creature->SetShownAction(action, shown.airborne, shown.look, shown.lookAt);
         creature->SetShownCling(static_cast<Creature::Cling>(std::min<uint8_t>(shown.cling, 3)), shown.wallYaw);
         creature->SetShownStand(shown.stand);
-        creature->SetShownBehavior(shown.behavior <= static_cast<uint8_t>(Behavior::Feed) ? static_cast<Behavior>(shown.behavior)
+        creature->SetShownBehavior(shown.behavior <= static_cast<uint8_t>(Behavior::Bait) ? static_cast<Behavior>(shown.behavior)
                                                                                          : Behavior::Roam);
     }
 }
@@ -2588,7 +2639,7 @@ void PredationGame::DrawBrainInspector()
             }
         };
         row("Fight ", {{"Hunt", "hunt"}, {"Attack", "attack"}, {"Flank", "flank"}, {"Ambush", "ambush"}, {"Warn", "warn"}});
-        row("Sneak ", {{"Stalk", "stalk"}, {"Watch", "observe"}, {"Lure", "lure"}, {"Search", "search"}, {"Look into", "investigate"}});
+        row("Sneak ", {{"Stalk", "stalk"}, {"Watch", "observe"}, {"Lure", "lure"}, {"Search", "search"}, {"Look into", "investigate"}, {"Lights out", "darken"}, {"Leave bait", "bait"}});
         row("Calm  ", {{"Roam", "roam"}, {"Feed", "feed"}, {"Sleep", "sleep"}, {"Back off", "avoid"}, {"Flee", "retreat"}, {"Play dead", "playdead"}});
         ImGui::SetNextItemWidth(160.0f);
         ImGui::SliderInt("for", &m_makeSeconds, 5, 120, "%d s");
@@ -3327,6 +3378,28 @@ void PredationGame::RegisterCreatureCommands()
                                 m_grips[CommandPlayer()] = Grip{nearest->NetId(), 0.0f, false};
                                 nearest->Brain().OnGrabbed(CommandPlayer(), m_creatureClock);
                             });
+    console.RegisterCommand("corpse_bite", "Mouthfuls out of the last body left lying: corpse_bite [how many]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (m_corpses.empty())
+                                {
+                                    m_app->GetConsole().PrintError("Nobody is lying dead");
+                                    return;
+                                }
+                                Corpse& corpse = m_corpses.back();
+                                const int count = args.size() > 1 ? std::atoi(args[1].c_str()) : 1;
+                                const auto began = std::chrono::steady_clock::now();
+                                for (int k = 0; k < count; ++k)
+                                {
+                                    const float angle = Random01() * glm::two_pi<float>();
+                                    const glm::vec3 at = corpse.at + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * (0.45f * Random01());
+                                    MarkBite(corpse, at);
+                                    SendBite(corpse, at);
+                                }
+                                m_app->GetConsole().Print(fmt::format("{} bites in it now, {:.1f} ms each", corpse.marks.size(),
+                                                                      std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count() /
+                                                                          static_cast<float>(std::max(count, 1))));
+                            });
     console.RegisterCommand("creature_clear", "Remove every creature",
                             [this](const std::vector<std::string>& args)
                             {
@@ -3402,10 +3475,70 @@ void PredationGame::RegisterCreatureCommands()
             }
         },
         "giant_mind");
+    console.RegisterCommand("ai_learned", "Everything the creatures have learnt about you: what works, what you do, whose voices they have",
+                            [this](const std::vector<std::string>&) { PrintLearned(); });
+    console.RegisterCommand("ai_hear", "Have the creatures hear a recording as if you had said it: ai_hear <sound under Assets/Audio, such as Creature/call/call_1>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                SoundData said;
+                                std::string error;
+                                std::vector<char> bytes;
+                                if (args.size() > 1)
+                                {
+                                    std::ifstream in(Paths::AssetsRoot() / ("Audio/" + args[1] + ".wav"), std::ios::binary);
+                                    bytes.assign(std::istreambuf_iterator<char>(in), {});
+                                }
+                                if (bytes.empty() || !LoadWav(bytes.data(), bytes.size(), said, error) || said.samples.empty())
+                                {
+                                    m_app->GetConsole().PrintError("Usage: ai_hear <sound under Assets/Audio> (a wav, without the .wav)");
+                                    return;
+                                }
+                                if (!m_voiceCodec.Ready() && !m_voiceCodec.Init(VoiceCodec::Settings{}))
+                                {
+                                    return;
+                                }
+                                std::vector<float> frame(m_voiceCodec.FrameSamples());
+                                std::vector<uint8_t> packet;
+                                const float step = static_cast<float>(said.sampleRate) / 48000.0f;
+                                const size_t frames = static_cast<size_t>(static_cast<float>(said.samples.size()) / step) / frame.size();
+                                const glm::vec3 mouth = m_player.State().position;
+                                for (size_t f = 0; f < std::max<size_t>(frames, VoiceMemory::kShortest + 5); ++f)
+                                {
+                                    for (size_t i = 0; i < frame.size(); ++i)
+                                    {
+                                        frame[i] = said.samples[static_cast<size_t>(static_cast<float>(f * frame.size() + i) * step) % said.samples.size()] * 0.9f;
+                                    }
+                                    if (m_voiceCodec.Encode(frame.data(), frame.size(), packet))
+                                    {
+                                        OverhearVoice(LocalPlayerId(), packet, mouth, 0.5f);
+                                    }
+                                }
+                                m_voiceMemory.Finish(LocalPlayerId());
+                                PrintLearned();
+                            });
+    console.RegisterCommand("ai_say", "Have the creature nearest you say something back that it has heard: ai_say",
+                            [this](const std::vector<std::string>&)
+                            {
+                                const Creature* nearest = nullptr;
+                                for (const std::unique_ptr<Creature>& creature : m_creatures)
+                                {
+                                    if (creature->Alive() && (nearest == nullptr || glm::distance(creature->Position(), m_player.State().position) < glm::distance(nearest->Position(), m_player.State().position)))
+                                    {
+                                        nearest = creature.get();
+                                    }
+                                }
+                                if (nearest == nullptr || !m_voiceMemory.Has(LocalPlayerId()))
+                                {
+                                    m_app->GetConsole().PrintError(nearest == nullptr ? "No creature about." : "They have heard nothing of yours yet. Talk near one, or ai_hear.");
+                                    return;
+                                }
+                                m_voiceMemory.Finish(LocalPlayerId());
+                                StartMimicry(*nearest, LocalPlayerId());
+                            });
     console.RegisterCommand(
         "creature_do",
         "Make the creature nearest you (or number n) do something now, at you: creature_do <hunt|attack|stalk|ambush|flank|lure|retreat|search|"
-        "observe|avoid|warn|playdead|investigate|feed|roam|sleep> [n] [seconds]",
+        "observe|avoid|warn|playdead|investigate|feed|darken|bait|roam|sleep> [n] [seconds]",
         [this](const std::vector<std::string>& args)
         {
             if (m_creatures.empty() || args.size() < 2)
@@ -3442,7 +3575,7 @@ void PredationGame::RegisterCreatureCommands()
                 m_app->GetConsole().Print("Creature " + std::to_string(which) + " lies down to sleep.");
                 return;
             }
-            for (int b = 0; b <= static_cast<int>(Behavior::Feed); ++b)
+            for (int b = 0; b <= static_cast<int>(Behavior::Bait); ++b)
             {
                 std::string name = BehaviorName(static_cast<Behavior>(b));
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

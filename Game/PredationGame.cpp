@@ -1229,30 +1229,19 @@ void PredationGame::LeaveCorpse(const PlayerBody& body, uint8_t player)
     constexpr size_t kMostCorpses = 6;
     if (m_corpses.size() >= kMostCorpses)
     {
-        for (const Entity entity : m_corpses.front().parts)
-        {
-            m_scene.Destroy(entity);
-        }
-        for (const Entity mark : m_corpses.front().marks)
-        {
-            m_scene.Destroy(mark);
-        }
+        DestroyCorpse(m_corpses.front());
         m_corpses.erase(m_corpses.begin());
     }
     Corpse corpse;
     corpse.player = player;
-    corpse.parts = body.LeaveCorpse(m_scene, corpse.at);
+    corpse.made = body.LeaveCorpse(m_scene, corpse.at);
     corpse.id = m_nextCorpseId++;
-    for (const Entity part : corpse.parts)
+    for (const PlayerBody::CorpsePart& part : corpse.made)
     {
-        const Transform* where = m_scene.GetTransform(part);
-        const MeshRenderer* renderer = m_scene.GetMeshRenderer(part);
+        const Transform* where = m_scene.GetTransform(part.entity);
+        corpse.parts.push_back(part.entity);
         corpse.offsets.push_back(where != nullptr ? where->position - corpse.at : glm::vec3(0.0f));
         corpse.turns.push_back(where != nullptr ? where->rotation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
-        corpse.sizes.push_back(where != nullptr ? where->scale : glm::vec3(1.0f));
-        corpse.looks.push_back(renderer != nullptr ? renderer->material : Material{});
-        corpse.flesh.push_back(1.0f);
-        corpse.gone.push_back(false);
     }
     if (!corpse.parts.empty())
     {
@@ -1261,20 +1250,40 @@ void PredationGame::LeaveCorpse(const PlayerBody& body, uint8_t player)
     }
 }
 
-void PredationGame::ClearCorpses()
+void PredationGame::DestroyCorpse(Corpse& corpse)
 {
-    for (const Corpse& corpse : m_corpses)
+    for (const PlayerBody::CorpsePart& part : corpse.made)
     {
-        for (const Entity entity : corpse.parts)
+        m_scene.Destroy(part.entity);
+        if (part.own.IsValid())
         {
-            m_scene.Destroy(entity);
-        }
-        for (const Entity mark : corpse.marks)
-        {
-            m_scene.Destroy(mark);
+            m_app->GetMeshes().Release(part.own);
         }
     }
+    for (size_t i = 0; i < corpse.marks.size(); ++i)
+    {
+        m_scene.Destroy(corpse.marks[i]);
+        m_app->GetMeshes().Release(corpse.markMeshes[i]);
+    }
+    for (const Corpse::Pool& pool : corpse.pools)
+    {
+        m_scene.Destroy(pool.entity);
+        m_app->GetMeshes().Release(pool.mesh);
+    }
+}
+
+void PredationGame::ClearCorpses()
+{
+    for (Corpse& corpse : m_corpses)
+    {
+        DestroyCorpse(corpse);
+    }
     m_corpses.clear();
+    for (const auto& [id, morsel] : m_morsels)
+    {
+        m_scene.Destroy(morsel.entity);
+    }
+    m_morsels.clear();
 }
 
 void PredationGame::OnShutdown()
@@ -1303,6 +1312,7 @@ void PredationGame::OnShutdown()
     // Here, while the scene still exists
     ClearWindowAir();
     ClearCreatures();
+    m_microphone.Stop(); // While there is still a sound system to give it back to
     m_body.Destroy(m_scene);
     m_lockerSuit.Destroy(m_scene);
     m_player.Shutdown();

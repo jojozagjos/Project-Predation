@@ -3939,9 +3939,9 @@ void PlayerBody::Collapse(const glm::vec3& impulse)
     m_ragdoll.Start(m_skeleton, m_pose, impulse);
 }
 
-std::vector<Entity> PlayerBody::LeaveCorpse(Scene& scene, glm::vec3& middle) const
+std::vector<PlayerBody::CorpsePart> PlayerBody::LeaveCorpse(Scene& scene, glm::vec3& middle) const
 {
-    std::vector<Entity> left;
+    std::vector<CorpsePart> left;
     glm::vec3 sum{0.0f};
     for (const Part& part : m_parts)
     {
@@ -3954,30 +3954,42 @@ std::vector<Entity> PlayerBody::LeaveCorpse(Scene& scene, glm::vec3& middle) con
         const Transform copy = *where;
         const MeshHandle mesh = renderer->mesh;
         const Material material = renderer->material;
-        const Entity piece = scene.CreateMeshEntity("corpse", copy, mesh, material);
-        left.push_back(piece);
+        CorpsePart piece;
+        piece.entity = scene.CreateMeshEntity("corpse", copy, mesh, material);
+        left.push_back(std::move(piece));
         sum += copy.position;
     }
     // The suit's pieces
     static int s_corpses = 0;
-    for (const SuitPiece& piece : m_suit)
+    for (const SuitPiece& worn : m_suit)
     {
-        const Transform* where = scene.GetTransform(piece.entity);
-        const MeshRenderer* renderer = scene.GetMeshRenderer(piece.entity);
+        const Transform* where = scene.GetTransform(worn.entity);
+        const MeshRenderer* renderer = scene.GetMeshRenderer(worn.entity);
         if (where == nullptr || renderer == nullptr || !renderer->visible)
         {
             continue;
         }
+        const Transform copy = *where;
+        const Material material = renderer->material;
         MeshHandle mesh = renderer->mesh;
-        if (piece.bone == kInvalidBone && m_meshes != nullptr && !m_suitSkinning.empty())
+        CorpsePart piece;
+        if (worn.bone == kInvalidBone && m_meshes != nullptr && !m_suitSkinning.empty())
         {
-            MeshData frozen = piece.coloured;
+            piece.shape = worn.coloured;
             AABB bounds;
-            SkinSuitPiece(piece, where->position, frozen.vertices, bounds);
-            mesh = m_meshes->Upload(frozen, "corpse_suit_" + std::to_string(s_corpses++));
+            SkinSuitPiece(worn, copy.position, piece.shape.vertices, bounds);
+            mesh = m_meshes->Upload(piece.shape, "corpse_suit_" + std::to_string(s_corpses++));
+            piece.own = mesh;
+            // The cloth, or the clothes under it
+            piece.soft = worn.asset != nullptr && worn.asset->print.empty() && (worn.asset->atlas == 1 || worn.asset->atlas == 3);
         }
-        left.push_back(scene.CreateMeshEntity("corpse", *where, mesh, renderer->material));
-        sum += where->position;
+        else if (worn.asset != nullptr && worn.asset->print.empty())
+        {
+            piece.hard = &worn.asset->mesh;
+        }
+        piece.entity = scene.CreateMeshEntity("corpse", copy, mesh, material);
+        left.push_back(std::move(piece));
+        sum += copy.position;
     }
     middle = left.empty() ? glm::vec3(0.0f) : sum / static_cast<float>(left.size());
     return left;

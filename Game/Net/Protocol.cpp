@@ -591,6 +591,12 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.item, 16);
         break;
 
+    case WorldEventKind::PowerCut:
+        writer.WriteBits(message.index & 0x3Fu, 6);
+        writer.WriteBool(message.flag);
+        writer.WriteBool(message.quiet);
+        break;
+
     case WorldEventKind::DeviceHeld:
         writer.WriteBits(message.index & 0x1Fu, 5);
         writer.WriteBits(message.player & 0xFu, 4);
@@ -884,6 +890,12 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
     case WorldEventKind::ItemSpent:
         out.player = static_cast<uint8_t>(reader.ReadBits(3));
         out.item = static_cast<uint16_t>(reader.ReadBits(16));
+        break;
+
+    case WorldEventKind::PowerCut:
+        out.index = static_cast<uint16_t>(reader.ReadBits(6));
+        out.flag = reader.ReadBool();
+        out.quiet = reader.ReadBool();
         break;
 
     case WorldEventKind::DeviceHeld:

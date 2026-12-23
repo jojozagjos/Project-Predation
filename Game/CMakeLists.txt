@@ -27,6 +27,7 @@ set(PRED_GAME_SOURCES
     PredationGameIce.cpp
     PredationGameGeysers.cpp
     PredationGameGas.cpp
+    PredationGamePower.cpp
     PredationGameImpacts.cpp
     PredationGameSiteKept.cpp
     PredationGamePlant.cpp
@@ -219,6 +220,7 @@ set(PRED_GAME_SOURCES
     World/Footprints.h
     World/Footprints.cpp
     World/PaneBreak.cpp
+    World/Wound.cpp
     World/Particles.cpp
     World/Flames.h
     World/Flames.cpp

@@ -81,6 +81,8 @@ glm::vec3 BeadFacing(const glm::vec4& bead, float sideways)
 }
 
 constexpr int kStrandRing = 24;
+// The organ its light comes from, against the size of the light
+constexpr float kOrgan = 0.6f;
 // Frames of its curve to each link
 
 MeshData EyeBeads(const std::vector<glm::vec4>& beads, float sideways)
@@ -337,6 +339,33 @@ void Giant::TurnEyes(float time, float dt)
 }
 
 // Its strands: a hide like its own drawn over sinew and a line of knuckles, down to a flat hooked club
+glm::mat4 Giant::LidRing(size_t lid, int ring, float open)
+{
+    // Rooted round the split. Shut, it bends in over the front to meet the others; open, it is peeled back
+    constexpr std::array<float, kLids> kLong{1.36f, 1.22f, 1.42f, 1.18f, 1.3f};
+    const float v = kTau * (static_cast<float>(lid) + 0.12f * std::sin(static_cast<float>(lid) * 2.3f)) / static_cast<float>(kLids) + 0.4f;
+    const float bow = std::max(open, 0.0f);
+    const float first = glm::mix(0.12f, 1.25f, bow);
+    const float curl = glm::mix(-2.05f, 1.1f, bow);
+    const float step = kLong[lid] / static_cast<float>(kLidRings - 1);
+    float angle = first;
+    float along = 0.4f;
+    float out = 0.84f;
+    for (int k = 0; k < ring; ++k)
+    {
+        const float t = (static_cast<float>(k) + 0.5f) / static_cast<float>(kLidRings - 1);
+        // Curling from its tip first as it opens
+        angle = first + curl * std::pow(t, glm::mix(0.9f, 1.5f, bow));
+        along += std::cos(angle) * step;
+        out += std::sin(angle) * step;
+    }
+    const float here = first + curl * std::pow(static_cast<float>(ring) / static_cast<float>(kLidRings - 1), glm::mix(0.9f, 1.5f, bow));
+    const glm::vec3 outward{0.0f, std::cos(v), std::sin(v)};
+    const glm::vec3 on = glm::vec3(std::cos(here), 0.0f, 0.0f) + outward * std::sin(here);
+    const glm::vec3 up = outward * std::cos(here) - glm::vec3(std::sin(here), 0.0f, 0.0f);
+    return glm::mat4(glm::vec4(on, 0.0f), glm::vec4(glm::cross(up, on), 0.0f), glm::vec4(up, 0.0f), glm::vec4(glm::vec3(along, 0.0f, 0.0f) + outward * out, 1.0f));
+}
+
 void Giant::MakeStrands(MeshLibrary& meshes)
 {
     for (Lamp& lamp : m_lamps)
@@ -354,12 +383,12 @@ void Giant::MakeStrands(MeshLibrary& meshes)
     }
     if (m_searches)
     {
-        // What glows, down in the throat of it
+        // What glows, behind its flaps
         const float size = m_bodyHeight * kLampSize;
         const std::string name = "giant_" + std::to_string(m_seed) + "_" + std::to_string(reinterpret_cast<uintptr_t>(this)) + "_lamp";
-        const MeshData sac = Primitives::Sphere(size * 0.52f, 20, 28);
+        const MeshData sac = Primitives::Sphere(size * kOrgan, 24, 32);
         m_lampMesh = meshes.Upload(sac, name);
-        Material look = Material::Diffuse({0.42f, 0.44f, 0.42f}, 0.06f);
+        Material look = Material::Diffuse({0.5f, 0.45f, 0.36f}, 0.12f);
         look.weathering = 0.0f;
         for (size_t k = 0; k < m_lamps.size(); ++k)
         {
@@ -468,65 +497,208 @@ void Giant::MakeStrands(MeshLibrary& meshes)
         }
         if (strand.lamp)
         {
-            // Its light: the end of it swollen, hooded over, open in front on a throat with the glow deep in it
+            // Its light: the end of it swollen into a sac, split open at the front into flaps over the organ that glows
             const float size = m_bodyHeight * kLampSize;
-            constexpr int kRound = 36;
+            const int head = frames + 1;
+            const int organ = frames + 2;
+            const int lids = frames + 3;
+            const int threads = lids + static_cast<int>(kLids) * kLidRings;
+            const auto rolled = [&](uint32_t n) { return static_cast<float>(((n + grain) * 2654435761u >> 9) % 4096u) / 4096.0f; };
+            // Rings of vertices joined up, one after another
+            const auto rings = [&](uint32_t from, uint32_t many, uint32_t round)
+            {
+                for (uint32_t k = 0; k + 1 < many; ++k)
+                {
+                    for (uint32_t j = 0; j < round; ++j)
+                    {
+                        const uint32_t p = from + k * round + j;
+                        const uint32_t q = from + k * round + (j + 1) % round;
+                        shape.indices.insert(shape.indices.end(), {p, q, p + round, q, q + round, p + round});
+                    }
+                }
+            };
+            const glm::vec3 raw{0.3f, 0.045f, 0.05f};
+            const glm::vec3 deep{0.09f, 0.012f, 0.018f};
+            const glm::vec3 pale = glm::mix(m_look.underside, glm::vec3(0.55f, 0.4f, 0.32f), 0.6f);
+
+            constexpr int kRound = 48;
             struct Ring
             {
                 float along;
                 float wide;
                 float inside;
             };
-            constexpr Ring kKeys[] = {{-1.98f, 0.02f, 0.0f}, {-1.85f, 0.3f, 0.0f}, {-1.55f, 0.47f, 0.0f}, {-1.1f, 0.66f, 0.0f}, {-0.55f, 0.92f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.5f, 0.9f, 0.0f},
-                                      {0.82f, 0.86f, 0.0f}, {0.98f, 0.84f, 0.1f}, {1.0f, 0.74f, 0.5f}, {0.82f, 0.65f, 0.85f}, {0.4f, 0.6f, 1.0f}, {-0.1f, 0.5f, 1.0f}, {-0.3f, 0.02f, 1.0f}};
+            constexpr Ring kKeys[] = {{-1.98f, 0.02f, 0.0f}, {-1.85f, 0.3f, 0.0f}, {-1.55f, 0.47f, 0.0f}, {-1.15f, 0.7f, 0.0f}, {-0.6f, 1.02f, 0.0f}, {-0.1f, 1.1f, 0.0f}, {0.25f, 0.98f, 0.0f},
+                                      {0.42f, 0.86f, 0.3f}, {0.4f, 0.74f, 0.8f}, {0.15f, 0.7f, 1.0f}, {-0.2f, 0.62f, 1.0f}, {-0.45f, 0.4f, 1.0f}, {-0.5f, 0.02f, 1.0f}};
             constexpr int kKeyCount = static_cast<int>(std::size(kKeys));
-            constexpr int kRings = (kKeyCount - 1) * 4;
+            constexpr int kRings = (kKeyCount - 1) * 5;
             const auto key = [&](int k) { return kKeys[std::clamp(k, 0, kKeyCount - 1)]; };
             const auto smooth = [](float a, float b, float c, float d, float u) { return 0.5f * (2.0f * b + (c - a) * u + (2.0f * a - 5.0f * b + 4.0f * c - d) * u * u + (3.0f * b - a - 3.0f * c + d) * u * u * u); };
-            const auto skinAt = [&](int k, int j, float& inside)
+            // Boils over it, each with how far along, which way round, how big
+            std::array<glm::vec3, 11> boils;
+            for (uint32_t n = 0; n < boils.size(); ++n)
             {
-                const int from = std::min(k / 4, kKeyCount - 2);
-                const float u = static_cast<float>(k - from * 4) / 4.0f;
+                boils[n] = {-1.2f + 1.35f * rolled(n * 3u), kTau * rolled(n * 3u + 1u), 0.13f + 0.17f * rolled(n * 3u + 2u)};
+            }
+            const auto skinAt = [&](int k, int j, float& inside, float& boil)
+            {
+                const int from = std::min(k / 5, kKeyCount - 2);
+                const float u = static_cast<float>(k - from * 5) / 5.0f;
                 const Ring a = key(from - 1), b = key(from), c = key(from + 1), d = key(from + 2);
                 float along = smooth(a.along, b.along, c.along, d.along, u);
                 float wideness = std::max(smooth(a.wide, b.wide, c.wide, d.wide, u), 0.01f);
                 inside = std::clamp(glm::mix(b.inside, c.inside, u), 0.0f, 1.0f);
                 const float v = kTau * static_cast<float>(j) / kRound;
-                const float over = std::sin(v);
-                // Folds running to the lip, heavier over the top, where it hangs out as a hood
-                const float lip = glm::smoothstep(-0.4f, 0.95f, along);
-                const float folds = 0.045f * std::cos(9.0f * v) * lip + 0.13f * (Sdf::Fbm(glm::vec3(std::cos(v), over, along) * 1.7f, grain, 3) - 0.5f);
-                wideness *= 1.0f + folds * (1.0f - 0.6f * inside) + 0.1f * glm::smoothstep(0.2f, 1.0f, over) * lip * (1.0f - inside);
-                along += lip * (0.5f * glm::smoothstep(-0.2f, 1.0f, over) - 0.12f * glm::smoothstep(0.2f, 1.0f, -over));
-                return glm::vec3(along, std::cos(v) * wideness, over * wideness * 0.94f) * size;
+                const float full = glm::smoothstep(-1.9f, -1.0f, along);
+                boil = 0.0f;
+                for (const glm::vec3& one : boils)
+                {
+                    const glm::vec2 off{along - one.x, Wrap(v - one.y) * std::max(wideness, 0.3f)};
+                    boil = std::max(boil, std::sqrt(std::max(1.0f - glm::dot(off, off) / (one.z * one.z), 0.0f)) * one.z);
+                }
+                boil *= 1.0f - inside;
+                // Sagging under its own weight, wrinkled where it is drawn in to the split
+                const float lip = glm::smoothstep(-0.2f, 0.4f, along);
+                const float folds = 0.05f * std::cos(13.0f * v + 3.0f * std::sin(2.0f * v)) * lip + 0.26f * full * (Sdf::Fbm(glm::vec3(std::cos(v), std::sin(v), along) * 1.5f, grain, 3) - 0.5f);
+                const float sag = 0.14f * full * (1.0f - lip) * glm::smoothstep(0.0f, 1.0f, -std::sin(v));
+                // Drawn up in rings down the inside
+                const float gullet = 0.045f * std::cos(along * 26.0f) * glm::smoothstep(0.6f, 1.0f, inside);
+                wideness *= 1.0f + (folds + sag) * (1.0f - 0.8f * inside) + gullet;
+                wideness += boil * 0.62f;
+                return glm::vec3(along, std::cos(v) * wideness, std::sin(v) * wideness) * size;
             };
-            const uint32_t from = static_cast<uint32_t>(shape.vertices.size());
+            const uint32_t sacFrom = static_cast<uint32_t>(shape.vertices.size());
             for (int k = 0; k <= kRings; ++k)
             {
                 for (int j = 0; j < kRound; ++j)
                 {
                     float inside = 0.0f;
+                    float boil = 0.0f;
                     float unused = 0.0f;
-                    const glm::vec3 at = skinAt(k, j, inside);
-                    const glm::vec3 round = skinAt(k, (j + 1) % kRound, unused) - skinAt(k, (j + kRound - 1) % kRound, unused);
-                    const glm::vec3 along = skinAt(std::min(k + 1, kRings), j, unused) - skinAt(std::max(k - 1, 0), j, unused);
+                    const glm::vec3 at = skinAt(k, j, inside, boil);
+                    const glm::vec3 round = skinAt(k, (j + 1) % kRound, unused, unused) - skinAt(k, (j + kRound - 1) % kRound, unused, unused);
+                    const glm::vec3 along = skinAt(std::min(k + 1, kRings), j, unused, unused) - skinAt(std::max(k - 1, 0), j, unused, unused);
                     glm::vec3 normal = glm::cross(round, along);
                     normal = glm::length(normal) > 1.0e-9f ? glm::normalize(normal) : glm::vec3(k < kRings / 2 ? -1.0f : 1.0f, 0.0f, 0.0f);
                     const float under = glm::smoothstep(0.1f, 0.8f, -normal.z);
                     const float mark = SkinMarkingAt(m_look, {at.y, -total - at.x, at.z}, {normal.y, -normal.x, normal.z}, strand.thick * 5.0f) * (1.0f - under);
-                    const glm::vec3 hide = glm::mix(glm::mix(m_look.skin, m_look.markings, mark), m_look.underside, under * 0.7f);
-                    const glm::vec3 throat = glm::mix(m_look.underside, glm::vec3(0.16f, 0.035f, 0.03f), 0.8f);
-                    put(frames + 1, at, normal, glm::mix(hide, throat, glm::smoothstep(0.1f, 0.7f, inside)), glm::mix(0.8f, 0.35f, inside), 1.0f);
+                    glm::vec3 colour = glm::mix(glm::mix(m_look.skin, m_look.markings, mark), m_look.underside, under * 0.7f);
+                    // Stretched thin towards the split, sore round it; the boils ripe at their heads
+                    const float thin = glm::smoothstep(-0.7f, 0.4f, at.x / size);
+                    colour = glm::mix(colour, glm::mix(pale, raw, 0.55f), thin * 0.6f);
+                    const float ripe = std::clamp(boil * 5.0f, 0.0f, 1.0f);
+                    colour = glm::mix(colour, raw * 1.1f, ripe * (1.0f - ripe) * 2.4f);
+                    colour = glm::mix(colour, glm::vec3(0.58f, 0.47f, 0.26f), ripe * ripe * 0.75f);
+                    colour = glm::mix(colour, glm::mix(raw, deep, glm::smoothstep(0.5f, 1.0f, inside)), glm::smoothstep(0.1f, 0.6f, inside));
+                    put(head, at, normal, colour, glm::mix(0.75f - 0.4f * ripe, 0.18f, std::max(inside, thin * 0.6f)), 1.0f);
                 }
             }
-            for (uint32_t k = 0; k < static_cast<uint32_t>(kRings); ++k)
+            rings(sacFrom, kRings + 1, kRound);
+
+            // Its flaps: hide without, raw flesh within, thick at the edge and torn there
+            constexpr int kLidRound = 28;
+            for (uint32_t n = 0; n < kLids; ++n)
             {
-                for (uint32_t j = 0; j < static_cast<uint32_t>(kRound); ++j)
+                const uint32_t from = static_cast<uint32_t>(shape.vertices.size());
+                for (int k = 0; k < kLidRings; ++k)
                 {
-                    const uint32_t p = from + k * kRound + j;
-                    const uint32_t q = from + k * kRound + (j + 1) % kRound;
-                    shape.indices.insert(shape.indices.end(), {p, q, p + kRound, q, q + kRound, p + kRound});
+                    const float t = static_cast<float>(k) / static_cast<float>(kLidRings - 1);
+                    const float r = std::max(glm::length(glm::vec2(LidRing(n, k, 0.0f)[3].y, LidRing(n, k, 0.0f)[3].z)), 0.02f);
+                    const float share = std::tan(glm::pi<float>() / static_cast<float>(kLids)) * r * 1.28f + 0.07f * (1.0f - t);
+                    // Wide enough low down to stay joined as they fold back, drawn to a point at the end
+                    const float spread = (share + 0.24f * std::exp(-std::pow((t - 0.22f) / 0.2f, 2.0f))) * (1.0f - 0.78f * glm::smoothstep(0.62f, 1.0f, t));
+                    const float thickness = glm::mix(0.12f, 0.055f, t);
+                    const auto across = [&](int j)
+                    {
+                        const float w = kTau * static_cast<float>(j) / kLidRound;
+                        const float c = std::cos(w);
+                        const float torn = 1.0f + 0.5f * (Sdf::Fbm(glm::vec3(t * 6.0f, c > 0.0f ? 3.0f : -3.0f, static_cast<float>(n)), grain, 3) - 0.5f) * std::abs(c);
+                        const float y = spread * c * torn;
+                        const float bow = y * y / (2.0f * std::max(r, 0.32f));
+                        const float rim = 1.0f + 0.7f * glm::smoothstep(0.6f, 0.95f, std::abs(c));
+                        const float lumps = 0.05f * (Sdf::Fbm(glm::vec3(y * 5.0f, t * 7.0f, static_cast<float>(n) + 9.0f), grain, 3) - 0.5f);
+                        // Each laid over the next, as they close
+                        return glm::vec2(y, std::sin(w) * thickness * rim - bow + 0.1f * c * (1.0f - 0.4f * t) + lumps);
+                    };
+                    for (int j = 0; j < kLidRound; ++j)
+                    {
+                        const glm::vec2 at = across(j);
+                        const glm::vec2 on = across((j + 1) % kLidRound) - across((j + kLidRound - 1) % kLidRound);
+                        glm::vec2 out{on.y, -on.x};
+                        out = glm::length(out) > 1.0e-7f ? glm::normalize(out) : glm::vec2(0.0f, 1.0f);
+                        const float w = kTau * static_cast<float>(j) / kLidRound;
+                        const float within = glm::smoothstep(0.25f, -0.35f, std::sin(w));
+                        const float edge = glm::smoothstep(0.7f, 1.0f, std::abs(std::cos(w)));
+                        const float veins = glm::smoothstep(0.08f, 0.0f, std::abs(Sdf::Fbm(glm::vec3(at.x * 4.0f, t * 5.0f, static_cast<float>(n) * 5.0f), grain + 3u, 3) - 0.5f));
+                        const glm::vec3 without = glm::mix(glm::mix(pale, raw, 0.45f), m_look.skin, 0.45f * (1.0f - t));
+                        glm::vec3 colour = glm::mix(glm::mix(without, deep, veins * 0.45f), glm::mix(raw, deep, 0.35f + 0.5f * veins), within);
+                        colour = glm::mix(colour, pale, edge * 0.35f);
+                        put(lids + static_cast<int>(n) * kLidRings + k, glm::vec3(0.0f, at.x, at.y) * size, glm::vec3(0.0f, out.x, out.y), colour, glm::mix(0.5f, 0.24f, within) + 0.2f * edge, 1.0f);
+                    }
                 }
+                rings(from, kLidRings, kLidRound);
+                // Shut off at its tip
+                const uint32_t tip = static_cast<uint32_t>(shape.vertices.size());
+                put(lids + static_cast<int>(n) * kLidRings + kLidRings - 1, glm::vec3(0.05f, 0.0f, 0.0f) * size, glm::vec3(1.0f, 0.0f, 0.0f), raw, 0.2f, 1.0f);
+                const uint32_t rim = from + (kLidRings - 1) * kLidRound;
+                for (uint32_t j = 0; j < kLidRound; ++j)
+                {
+                    shape.indices.insert(shape.indices.end(), {rim + j, rim + (j + 1) % kLidRound, tip});
+                }
+            }
+
+            // Veins over the organ, forking, dark against its light
+            const auto vein = [&](auto&& self, glm::vec3 on, glm::vec3 way, float thickAt, int left, uint32_t roll) -> void
+            {
+                constexpr int kAlong = 9;
+                constexpr int kVeinRound = 6;
+                const uint32_t from = static_cast<uint32_t>(shape.vertices.size());
+                for (int k = 0; k <= kAlong; ++k)
+                {
+                    way = glm::normalize(way - on * glm::dot(way, on));
+                    const glm::vec3 beside = glm::cross(on, way);
+                    const float r = thickAt * (1.0f - 0.55f * static_cast<float>(k) / kAlong);
+                    for (int j = 0; j < kVeinRound; ++j)
+                    {
+                        const float w = kTau * static_cast<float>(j) / kVeinRound;
+                        const glm::vec3 round = beside * std::cos(w) + on * std::sin(w);
+                        put(organ, (on * kOrgan + round * r) * size, round, glm::vec3(0.14f, 0.012f, 0.02f), 0.2f, 0.0f);
+                    }
+                    way = glm::normalize(way + beside * (rolled(roll + static_cast<uint32_t>(k) * 7u) - 0.5f) * 0.9f);
+                    on = glm::normalize(on + way * 0.085f);
+                }
+                rings(from, kAlong + 1, kVeinRound);
+                if (left > 0)
+                {
+                    const glm::vec3 beside = glm::cross(on, way);
+                    self(self, on, glm::normalize(way + beside * 0.7f), thickAt * 0.5f, left - 1, roll * 3u + 1u);
+                    self(self, on, glm::normalize(way - beside * 0.6f), thickAt * 0.5f, left - 1, roll * 3u + 2u);
+                }
+            };
+            for (uint32_t n = 0; n < 7; ++n)
+            {
+                const float v = kTau * (static_cast<float>(n) + 0.7f * rolled(n + 60u)) / 7.0f;
+                const glm::vec3 out{0.0f, std::cos(v), std::sin(v)};
+                vein(vein, glm::normalize(out - glm::vec3(0.35f, 0.0f, 0.0f)), glm::vec3(1.0f, 0.0f, 0.0f), 0.034f + 0.014f * rolled(n + 80u), 2, 100u + n * 41u);
+            }
+
+            // Slime strung from one flap to another, thinnest half way
+            constexpr int kThreadRound = 6;
+            for (int n = 0; n < static_cast<int>(kThreads); ++n)
+            {
+                const uint32_t from = static_cast<uint32_t>(shape.vertices.size());
+                for (int k = 0; k < kThreadRings; ++k)
+                {
+                    const float t = static_cast<float>(k) / static_cast<float>(kThreadRings - 1);
+                    const float r = (0.022f + 0.02f * rolled(static_cast<uint32_t>(n) + 90u)) * (0.4f + 2.4f * std::pow(std::abs(2.0f * t - 1.0f), 3.0f)) * size;
+                    for (int j = 0; j < kThreadRound; ++j)
+                    {
+                        const float w = kTau * static_cast<float>(j) / kThreadRound;
+                        const glm::vec3 round{0.0f, std::cos(w), std::sin(w)};
+                        put(threads + n * kThreadRings + k, round * r, round, glm::vec3(0.5f, 0.46f, 0.36f), 0.08f, 0.0f);
+                    }
+                }
+                rings(from, kThreadRings, kThreadRound);
             }
             m_strandFirst.push_back(static_cast<uint32_t>(shape.vertices.size()));
             continue;
@@ -4326,9 +4498,30 @@ void Giant::MoveLamps(const GiantWorld& world, float time, float dt)
         lamp.aim = lamp.aimed ? lamp.aim + (at - lamp.aim) * std::min(dt * (found || saying ? 3.5f : 1.6f), 1.0f) : at;
         lamp.aimed = true;
         const float wanted = saying ? said : LampWanted(clock + n * 7.0f) ? 1.0f : 0.0f;
-        lamp.on += (wanted - lamp.on) * std::min(dt * (saying ? 26.0f : wanted > lamp.on ? 2.5f : 7.0f), 1.0f);
+        // Peeled open flap by flap and shut again, quick as blinking when it is saying something
+        const float rate = dt * (saying ? 12.0f : wanted > 0.5f ? 0.9f : 1.7f);
+        lamp.open = std::clamp(lamp.open + std::clamp(wanted - lamp.open, -rate, rate), 0.0f, 1.0f);
+        float least = 1.0f;
+        for (size_t i = 0; i < kLids; ++i)
+        {
+            const float order = static_cast<float>((i * 2u + m_seed) % kLids) / static_cast<float>(kLids);
+            const float shut = m_mode == Mode::Dead ? 0.35f + 0.3f * order : 0.0f;
+            // Never quite still
+            const float twitch = std::pow(std::max(std::sin(clock * (1.3f + 0.31f * order) + 5.0f * order + n), 0.0f), 24.0f);
+            const float to = std::max(glm::smoothstep(0.42f * order, 0.42f * order + 0.58f, lamp.open), shut) + (m_mode == Mode::Dead ? 0.0f : 0.09f * twitch + 0.018f * std::sin(clock * 5.0f + 9.0f * order));
+            const float stiff = saying ? 900.0f : 150.0f;
+            const float damp = saying ? 42.0f : 13.0f;
+            for (int pass = 0; pass < 4; ++pass)
+            {
+                lamp.lidSpeed[i] += ((to - lamp.lid[i]) * stiff - lamp.lidSpeed[i] * damp) * std::min(dt, 0.05f) * 0.25f;
+                lamp.lid[i] = std::clamp(lamp.lid[i] + lamp.lidSpeed[i] * std::min(dt, 0.05f) * 0.25f, -0.05f, 1.25f);
+            }
+            least = std::min(least, lamp.lid[i]);
+        }
+        const float lit = m_mode == Mode::Dead ? 0.0f : glm::smoothstep(saying ? 0.1f : 0.25f, 0.8f, least);
+        lamp.on += (lit - lamp.on) * std::min(dt * (saying ? 40.0f : 9.0f), 1.0f);
         // Catching as it is lit
-        const bool catching = !saying && wanted > 0.5f && lamp.on < 0.9f;
+        const bool catching = !saying && wanted > 0.5f && lamp.on > 0.02f && lamp.on < 0.9f;
         lamp.flicker = catching && std::sin(clock * 47.0f + n) + std::sin(clock * 71.0f) < 0.4f ? 0.2f : 1.0f;
     }
 }

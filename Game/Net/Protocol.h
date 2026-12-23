@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 79;
+inline constexpr uint16_t kProtocolVersion = 80;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -123,6 +123,8 @@ enum class WorldEventKind : uint8_t
     IceShot,
     // The gas in a room (`index`) gone up, that thick (`amount`); `quiet`, only how thick it is
     GasLit,
+    // The power in a building (`index`) put out (`flag`) or back on
+    PowerCut,
     Count
 };
 

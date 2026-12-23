@@ -9,13 +9,17 @@
 #include "Engine/Scene/Scene.h"
 
 #include <glm/gtc/constants.hpp>
+#include <glm/vector_relational.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace pred
 {
@@ -45,6 +49,66 @@ Transform AtPositionYaw(float x, float y, float z, float yawDegrees)
     return transform;
 }
 
+// A part of the floor in a colour of its own
+struct Zone
+{
+    glm::vec2 low;
+    glm::vec2 high;
+    glm::vec3 tint;
+};
+
+// The floor, cut along the edges of its zones
+MeshData Ground(const std::vector<Zone>& zones)
+{
+    constexpr float half = kGroundSize * 0.5f;
+    std::array<std::vector<float>, 2> cuts;
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        std::vector<float>& along = cuts[static_cast<size_t>(axis)];
+        for (int k = 0; k <= 45; ++k)
+        {
+            along.push_back(-half + kGroundSize * static_cast<float>(k) / 45.0f);
+        }
+        for (const Zone& zone : zones)
+        {
+            along.push_back(std::clamp(zone.low[axis], -half, half));
+            along.push_back(std::clamp(zone.high[axis], -half, half));
+        }
+        std::sort(along.begin(), along.end());
+        along.erase(std::unique(along.begin(), along.end(), [](float a, float b) { return b - a < 1.0e-3f; }), along.end());
+    }
+    MeshData mesh;
+    for (size_t z = 0; z + 1 < cuts[1].size(); ++z)
+    {
+        for (size_t x = 0; x + 1 < cuts[0].size(); ++x)
+        {
+            const glm::vec2 low{cuts[0][x], cuts[1][z]};
+            const glm::vec2 high{cuts[0][x + 1], cuts[1][z + 1]};
+            const glm::vec2 middle = (low + high) * 0.5f;
+            glm::vec3 tint = kFloorMaterial.baseColor;
+            for (const Zone& zone : zones)
+            {
+                if (glm::all(glm::greaterThan(middle, zone.low)) && glm::all(glm::lessThan(middle, zone.high)))
+                {
+                    tint = zone.tint;
+                }
+            }
+            const auto channel = [](float v) { return static_cast<uint32_t>(std::lround(v * 255.0f)); };
+            const auto first = static_cast<uint32_t>(mesh.vertices.size());
+            for (const glm::vec2& at : {low, glm::vec2(high.x, low.y), glm::vec2(low.x, high.y), high})
+            {
+                MeshVertex vertex;
+                vertex.position = {at.x, 0.0f, at.y};
+                vertex.uv = at + half;
+                vertex.color = channel(tint.r) | (channel(tint.g) << 8) | (channel(tint.b) << 16) | (255u << 24);
+                mesh.vertices.push_back(vertex);
+            }
+            mesh.indices.insert(mesh.indices.end(), {first, first + 2, first + 1, first + 1, first + 2, first + 3});
+        }
+    }
+    return mesh;
+}
+
 } // namespace
 
 void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
@@ -53,9 +117,6 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
     builder.BeginBatching();
 
     // Ground
-    const MeshHandle groundMesh =
-        meshes.Upload(Primitives::Plane({kGroundSize, kGroundSize}, 45), "ground");
-    scene.CreateMeshEntity("ground", AtPosition(0.0f, 0.0f, 0.0f), groundMesh, kFloorMaterial);
     {
         constexpr float half = kGroundSize * 0.5f;
         constexpr float apronHalf = kApronSize * 0.5f;
@@ -74,23 +135,15 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
                            AtPosition(0.0f, -slabHalfThickness, 0.0f), BodyMotion::Static);
     }
 
-    int zoneIndex = 0;
-    auto zone = [&](const char* name, float centreX, float centreZ, float sizeX, float sizeZ,
-                    const glm::vec3& tint)
-    {
-        const MeshHandle pad =
-            meshes.Upload(Primitives::Plane({sizeX, sizeZ}, 1), std::string("zone_pad_") + name);
-        // Each pad sits a couple of millimetres above the last
-        const float height = 0.012f + 0.002f * static_cast<float>(zoneIndex++);
-        builder.AddDecoration("zone_pad", AtPosition(centreX, height, centreZ), pad,
-                              Material::Diffuse(tint, 0.95f));
-    };
+    std::vector<Zone> zones;
+    const auto zone = [&zones](float centreX, float centreZ, float sizeX, float sizeZ, const glm::vec3& tint)
+    { zones.push_back({{centreX - sizeX * 0.5f, centreZ - sizeZ * 0.5f}, {centreX + sizeX * 0.5f, centreZ + sizeZ * 0.5f}, tint}); };
 
     // Origin: the spawn plaza
-    zone("spawn", 0.0f, 15.6f, 8.0f, 8.0f, {0.30f, 0.32f, 0.36f});
+    zone(0.0f, 15.6f, 8.0f, 8.0f, {0.30f, 0.32f, 0.36f});
 
     // +X: staircases
-    zone("stairs", 13.0f, -1.0f, 16.0f, 12.0f, {0.34f, 0.31f, 0.25f});
+    zone(13.0f, -1.0f, 16.0f, 12.0f, {0.34f, 0.31f, 0.25f});
     float stairX = 8.0f;
     for (const float rise : kStepRises)
     {
@@ -108,7 +161,7 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
     }
 
     // -X: ramps at increasing angles
-    zone("ramps", -15.5f, -1.0f, 21.0f, 12.0f, {0.24f, 0.30f, 0.34f});
+    zone(-15.5f, -1.0f, 21.0f, 12.0f, {0.24f, 0.30f, 0.34f});
     float rampX = -8.0f;
     for (const float angleDegrees : kRampAngles)
     {
@@ -122,7 +175,7 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
     }
 
     // +Z: ledges at mantle-relevant heights, in one rising row
-    zone("ledges", 0.0f, 10.0f, 19.0f, 3.0f, {0.34f, 0.26f, 0.26f});
+    zone(0.0f, 10.0f, 19.0f, 3.0f, {0.34f, 0.26f, 0.26f});
     float ledgeX = -7.5f;
     for (const float height : kLedgeHeights)
     {
@@ -132,7 +185,7 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
     }
 
     // Between the ledges and the stairs
-    zone("surfaces", 0.0f, kSurfaceRowZ, 10.4f, kSurfacePadDepth + 0.6f, {0.28f, 0.28f, 0.30f});
+    zone(0.0f, kSurfaceRowZ, 10.4f, kSurfacePadDepth + 0.6f, {0.28f, 0.28f, 0.30f});
     {
         const Material padMaterials[] = {
             Material::Diffuse({0.46f, 0.46f, 0.45f}, 0.94f), // concrete: flat grey
@@ -220,7 +273,7 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
     constexpr float sideWidth = 2.4f;
     constexpr float segmentLength = 7.5f;
 
-    zone("corridor", 0.0f, corridorZ, 42.0f, 4.0f, {0.26f, 0.27f, 0.31f});
+    zone(0.0f, corridorZ, 42.0f, 4.0f, {0.26f, 0.27f, 0.31f});
 
     const glm::vec3 sideWallSize{sideWidth, wallHeight, wallThickness};
     const MeshHandle sideWallMesh = meshes.Upload(Primitives::Box(sideWallSize), "corridor_wall");
@@ -245,14 +298,14 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
     }
 
     // Equipment bay
-    zone("equipment", kEquipmentBayX, kBayZ, kBayHalfWidth * 2.0f + 1.4f, 5.6f, {0.24f, 0.32f, 0.26f});
+    zone(kEquipmentBayX, kBayZ, kBayHalfWidth * 2.0f + 1.4f, 5.6f, {0.24f, 0.32f, 0.26f});
     builder.AddBox("equipment_bench", AtPosition(kEquipmentBayX, kBenchTop * 0.5f, kBayZ + 1.3f),
                    {kBayHalfWidth * 2.0f, kBenchTop, 0.75f}, kStairMaterial);
     builder.AddBox("equipment_backboard", AtPosition(kEquipmentBayX, 1.35f, kBayZ + 1.95f),
                    {kBayHalfWidth * 2.0f + 0.6f, 2.7f, 0.2f}, kWallMaterial);
 
     // Interaction bay
-    zone("interaction", kInteractionBayX, kBayZ, kBayHalfWidth * 2.0f + 1.4f, 5.6f, {0.30f, 0.26f, 0.34f});
+    zone(kInteractionBayX, kBayZ, kBayHalfWidth * 2.0f + 1.4f, 5.6f, {0.30f, 0.26f, 0.34f});
     builder.AddBox("locker_backboard", AtPosition(kInteractionBayX, 1.35f, kBayZ + 1.95f),
                    {kBayHalfWidth * 2.0f + 0.6f, 2.7f, 0.2f}, kWallMaterial);
 
@@ -286,6 +339,8 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
 
     builder.AddBox("angled_block", AtPositionYaw(0.0f, 0.5f, 20.5f, 35.0f), {2.0f, 1.0f, 4.0f},
                    kLedgeMaterial);
+
+    scene.CreateMeshEntity("ground", Transform{}, meshes.Upload(Ground(zones), "ground"), Material::Diffuse(glm::vec3(1.0f), kFloorMaterial.roughness));
 
     if (physics != nullptr)
     {

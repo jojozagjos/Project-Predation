@@ -876,7 +876,9 @@ void CreatureRig::Update(const RigInput& input)
     float gape = 1.5f + 9.0f * a.gape * a.gape + (a.headShape == HeadShape::Maw ? 10.0f : 0.0f) + 30.0f * input.windup +
                  std::sin(input.time * 1.9f + static_cast<float>(a.seed % 97u)) * 1.5f * (1.0f - still) +
                  // Panting, its mouth open and working with its breath
-                 m_exertion * (10.0f + 5.0f * std::sin(t * (1.1f + 0.7f * pace + 2.2f * m_exertion))) + sniff * 3.0f * std::sin(t * 12.0f);
+                 m_exertion * (10.0f + 5.0f * std::sin(t * (1.1f + 0.7f * pace + 2.2f * m_exertion))) + sniff * 3.0f * std::sin(t * 12.0f) +
+                 // Working its jaw round words it was not made for
+                 input.speak * (24.0f + 5.0f * std::sin(t * 31.0f));
     switch (input.action)
     {
     case RigAction::Bite:
@@ -888,6 +890,11 @@ void CreatureRig::Update(const RigInput& input)
         break;
     case RigAction::Rear:
         gape += 38.0f * held;
+        break;
+    case RigAction::Feed:
+        // Wide, shut on it, and dragged back with a mouthful; and the head up, chewing it down
+        gape += input.actionSide > 0 ? 34.0f * Smooth((phase - 0.62f) / 0.2f) * (1.0f - Smooth((phase - 0.88f) / 0.1f)) + 6.0f
+                                     : 5.0f + 11.0f * std::abs(std::sin(t * 7.5f));
         break;
     case RigAction::Stretch:
         gape += 34.0f * Smooth((phase - 0.2f) / 0.25f) * (1.0f - Smooth((phase - 0.7f) / 0.2f));

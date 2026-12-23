@@ -70,11 +70,12 @@ struct CreatureTraits
         return (temperament == Temperament::Predator || temperament == Temperament::Territorial) && carrying > 0.5f && mass >= kCarriesFrom;
     }
     static constexpr float kCarriesFrom = 140.0f; // kilograms of it
+    static constexpr float kSpeaksFrom = 25.0f;   // a chest big enough for somebody's voice
     // Whether it says back what it has heard people say, to draw them to it
     bool Mimics() const
     {
-        return (temperament == Temperament::Predator || temperament == Temperament::Curious) && stealth > 0.5f &&
-               curiosity > 0.45f;
+        return (temperament == Temperament::Predator || temperament == Temperament::Curious) && mass > kSpeaksFrom &&
+               stealth > 0.5f && curiosity > 0.45f;
     }
 
     // Seconds it will stalk one person before patience runs out

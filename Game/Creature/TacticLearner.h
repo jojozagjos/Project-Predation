@@ -36,6 +36,23 @@ public:
     float Value(Tactic tactic) const { return m_value[tactic]; }
     int Tries(Tactic tactic) const { return m_tries[tactic]; }
 
+    // What these people are in the habit of, each 0 to 1 but the range
+    struct Habits
+    {
+        float hides = 0.0f; // gets into a locker when something is about
+        float lit = 0.5f;   // walks with a light on
+        float runs = 0.3f;  // runs rather than walks
+        float range = 9.0f; // metres, how far off they shoot from
+        int shots = 0;
+    };
+    const Habits& Crew() const { return m_habits; }
+    // Somebody moving about, so many seconds of it, with something near enough to notice
+    void SawMoving(bool lit, bool running, float seconds);
+    void SawHide();
+    void SawShoot(float metres);
+    // How much what they do makes a behaviour the better or the worse idea
+    float Suits(Behavior behavior) const;
+
     void Reset();
     // Kept with the campaign
     nlohmann::json ToJson() const;
@@ -45,6 +62,7 @@ public:
 private:
     std::array<float, Count> m_value{};
     std::array<int, Count> m_tries{};
+    Habits m_habits;
 };
 
 } // namespace pred

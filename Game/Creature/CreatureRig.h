@@ -50,6 +50,7 @@ struct RigInput
     float squeeze = 0.0f;
     float windup = 0.0f;      // 0 to 1: gathering itself to strike
     float upright = 0.0f;
+    float speak = 0.0f;       // 0 to 1: how loud what it is saying is, this moment
     float duck = 0.0f;        // 0 to 1: how far it stoops to get under something
     RigAction action = RigAction::None;
     float actionPhase = 0.0f;   // 0 to 1 through the action
