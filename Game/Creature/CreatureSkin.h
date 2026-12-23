@@ -109,6 +109,6 @@ float SkinMarkingAt(const CreatureAnatomy& anatomy, const glm::vec3& p, const gl
 // A colour and how wet it is, as a vertex carries them
 uint32_t SkinColour(const glm::vec3& colour, float wet);
 // What its skin is made of, laid on it: `metres` across one repeat of it
-Material SkinMaterial(const CreatureAnatomy& anatomy, float metres);
+Material SkinMaterial(const CreatureAnatomy& anatomy, float metres, const char* hide = nullptr);
 
 } // namespace pred

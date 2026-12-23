@@ -128,6 +128,23 @@ const char* BodyBuildName(BodyBuild build)
     return "?";
 }
 
+const char* DeformityName(Deformity deformity)
+{
+    switch (deformity)
+    {
+    case Deformity::OpenRibs:
+        return "its ribs open";
+    case Deformity::ManyArms:
+        return "rows of arms";
+    case Deformity::Swollen:
+        return "swollen";
+    case Deformity::LongNeck:
+        return "long-necked";
+    default:
+        return "whole";
+    }
+}
+
 const char* HeadShapeName(HeadShape shape)
 {
     switch (shape)
@@ -773,6 +790,62 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
             a.belly = more.Range(0.4f, 1.0f);
         }
     }
+    // What is wrong with some of them
+    {
+        SeededRandom wrong(AnatomyStream(seed) ^ 0xB5297A4D3F84D5B5ull);
+        const float luck = wrong.Unit();
+        const float kind = wrong.Unit();
+        const bool shelled = a.build == BodyBuild::Shelled;
+        if (luck < 0.42f)
+        {
+            a.deformity = kind < 0.3f && !shelled ? Deformity::OpenRibs : kind < 0.58f && !manyLegged ? Deformity::ManyArms : kind < 0.76f && !shelled ? Deformity::Swollen : Deformity::LongNeck;
+        }
+        switch (a.deformity)
+        {
+        case Deformity::OpenRibs:
+            a.plates = 0;
+            a.fins = 0;
+            a.belly = 0.0f;
+            a.ribs = 1.0f;
+            break;
+        case Deformity::ManyArms:
+        {
+            const int rows = RangeInt(wrong, 2, a.person || crawler ? 3 : 4);
+            const float size = wrong.Range(0.16f, 0.27f) * s;
+            for (int k = 0; k < rows; ++k)
+            {
+                LegPair arm;
+                arm.arm = true;
+                arm.held = true;
+                const float down = static_cast<float>(k + 1) / static_cast<float>(rows + 1);
+                arm.along = a.person ? 0.12f + 0.62f * down : 0.06f + 0.8f * down;
+                arm.hipSpread = a.width * (a.person ? 0.4f : 0.34f);
+                arm.footSpread = arm.hipSpread + 0.03f * s;
+                const float length = std::min(size * wrong.Range(0.8f, 1.2f), a.hipHeight * 0.6f);
+                arm.upper = length;
+                arm.lower = length * wrong.Range(0.95f, 1.2f);
+                arm.foot = length * 0.4f;
+                arm.thickness = std::max(length * 0.13f, 0.018f * s);
+                a.legs.push_back(arm);
+            }
+            break;
+        }
+        case Deformity::Swollen:
+            a.belly = 1.0f;
+            a.plates = 0;
+            a.ribs = std::min(a.ribs, 0.3f);
+            a.pattern = SkinPattern::Veined;
+            a.growths = 0.0f;
+            break;
+        case Deformity::LongNeck:
+            a.neckLength = (a.person ? wrong.Range(0.36f, 0.52f) : crawler ? wrong.Range(0.42f, 0.66f) : a.plan == BodyPlan::Biped ? wrong.Range(0.6f, 0.9f) : wrong.Range(0.65f, 1.0f)) * s;
+            a.neckThickness *= 0.78f;
+            a.crest = 0.0f;
+            break;
+        default:
+            break;
+        }
+    }
     return a;
 }
 CreatureAnatomy::RestPose CreatureAnatomy::Rest() const
@@ -791,7 +864,8 @@ CreatureAnatomy::RestPose CreatureAnatomy::Rest() const
 
     // Neck forward and a little down
     pose.neckBase = pose.shoulders + glm::vec3(0.0f, depth * 0.1f, -0.05f);
-    const glm::vec3 neckDirection = glm::normalize(person                      ? glm::vec3(0.0f, 0.85f, -0.7f)
+    const glm::vec3 neckDirection = glm::normalize(deformity == Deformity::LongNeck && !person ? glm::vec3(0.0f, 0.62f, -1.0f)
+                                                   : person                    ? glm::vec3(0.0f, 0.85f, -0.7f)
                                                    : plan == BodyPlan::Biped     ? glm::vec3(0.0f, 0.35f, -1.0f)
                                                    : plan == BodyPlan::Crawler ? glm::vec3(0.0f, 0.08f, -1.0f)
                                                                                : glm::vec3(0.0f, -0.15f, -1.0f));
@@ -862,7 +936,7 @@ std::string CreatureAnatomy::Describe() const
     char line[480];
     std::snprintf(line, sizeof(line),
                   "%s %s, %s, %.1f m long overall, %.2f m tall, %d eyes, %s%s%s%s; %s, %s%s%s",
-                  BodyBuildName(build), person ? "upright person" : plan == BodyPlan::Hexapod && legs.size() > 3 ? "many-legged" : BodyPlanName(plan), HeadShapeName(headShape), OverallLength(), TopHeight(), eyes,
+                  BodyBuildName(build), person ? "upright person" : plan == BodyPlan::Hexapod && std::count_if(legs.begin(), legs.end(), [](const LegPair& pair) { return !pair.held; }) > 3 ? "many-legged" : BodyPlanName(plan), HeadShapeName(headShape), OverallLength(), TopHeight(), eyes,
                   tailLength > 0.05f ? "a tail" : "no tail", plates > 0 ? ", plated" : "",
                   spines > 0 ? ", spined" : "", growths > 0.0f ? ", covered in growths" : "", ColourFamilyName(family), SkinPatternName(pattern),
                   horns > 0 ? ", horned" : "", crest > 0.0f ? ", a sail" : "");
@@ -873,8 +947,13 @@ std::string CreatureAnatomy::Describe() const
     }
     for (const LegPair& pair : legs)
     {
+        if (deformity == Deformity::ManyArms && pair.held && pair.along > 0.05f)
+        {
+            continue;
+        }
         text += !pair.held ? "" : pair.blade ? ", scythes for arms" : pair.upper > hipHeight * 0.3f ? ", long arms" : ", small arms";
     }
+    text += deformity == Deformity::None ? "" : std::string(", ") + DeformityName(deformity);
     text += tusks > 0 ? ", tusks" : "";
     text += quills > 0 ? ", a mane of quills" : "";
     text += spurs ? ", spurred" : "";

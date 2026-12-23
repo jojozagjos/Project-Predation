@@ -1,4 +1,5 @@
 #include "Game/Creature/Giant.h"
+#include "Game/Creature/GiantShape.h"
 #include "Game/Creature/CreatureEyes.h"
 
 #include "Engine/Core/Log.h"
@@ -216,10 +217,10 @@ const char* Giant::FormName(Form form)
     case Form::Serpent: return "sea serpent";
     case Form::Eel: return "eel";
     case Form::Armoured: return "armoured serpent";
-    case Form::Frilled: return "frilled serpent";
     case Form::Barbed: return "barbed serpent";
     case Form::Paddled: return "paddled sea reptile";
     case Form::Dragon: return "sea dragon";
+    case Form::Starved: return "starved serpent";
     case Form::Count: break;
     }
     return "?";
@@ -285,7 +286,7 @@ std::string Giant::Describe() const
     char line[512];
     if (m_kind == GiantKind::Walker)
     {
-        std::snprintf(line, sizeof(line), "a strider %.0f m tall on %d legs%s; %s, %s%s (%.0f of %.0f health)", m_bodyHeight, static_cast<int>(m_legs.size()),
+        std::snprintf(line, sizeof(line), "a strider, %s, %.0f m tall on %d legs%s; %s, %s%s (%.0f of %.0f health)", m_build, m_bodyHeight, static_cast<int>(m_legs.size()),
                       Arms() == 0 ? "" : (", " + std::to_string(Arms()) + (Arms() == 1 ? " strand hanging" : " strands hanging")).c_str(), ColourFamilyName(m_look.family),
                       SkinPatternName(m_look.pattern), m_glowMesh.IsValid() ? ", glowing" : "", m_health, m_maxHealth);
     }
@@ -799,7 +800,7 @@ void Giant::MakeStrands(MeshLibrary& meshes)
     }
     const std::string name = "giant_" + std::to_string(m_seed) + "_" + std::to_string(reinterpret_cast<uintptr_t>(this)) + "_strands";
     m_strandMesh = meshes.CreateSkinned(shape, name);
-    m_strandEntity = m_scene.CreateMeshEntity(name, Transform{}, m_strandMesh, SkinMaterial(m_look, 1.1f));
+    m_strandEntity = m_scene.CreateMeshEntity(name, Transform{}, m_strandMesh, SkinMaterial(m_look, 1.1f, m_hide));
     m_strandShape = std::move(shape);
     if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_strandEntity))
     {
@@ -814,7 +815,7 @@ void Giant::MakeVisual(MeshLibrary& meshes, const MeshData& skin, const MeshData
     m_eyesGlow = eyesGlow;
     const std::string prefix = "giant_" + std::to_string(m_seed) + "_" + std::to_string(reinterpret_cast<uintptr_t>(this));
     m_skinMesh = meshes.CreateSkinned(skin, prefix + "_skin");
-    const Material flesh = SkinMaterial(m_look, m_kind == GiantKind::Walker ? 1.6f + m_size * 0.035f : 1.8f + m_size * 0.02f);
+    const Material flesh = SkinMaterial(m_look, m_kind == GiantKind::Walker ? 1.6f + m_size * 0.035f : 1.8f + m_size * 0.02f, m_hide);
     m_skinEntity = m_scene.CreateMeshEntity(prefix + "_skin", Transform{}, m_skinMesh, flesh);
     if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_skinEntity))
     {
@@ -940,11 +941,12 @@ void AddPart(MeshData& whole, std::vector<SkinWeights>& weights, const MeshData&
 // Where a thigh lies on the hull as it stands
 glm::mat4 Giant::RestThigh(const Leg& leg, float height) const
 {
-    const glm::vec3 out = glm::normalize(glm::vec3(leg.hip.x, 0.0f, leg.hip.z) + glm::vec3(1e-4f, 0.0f, 0.0f));
+    const glm::vec3 off{leg.stance.x - leg.hip.x, 0.0f, leg.stance.z - leg.hip.z};
+    const glm::vec3 out = glm::normalize(off + glm::vec3(1e-4f, 0.0f, 0.0f));
     const float ankle = m_legThick * kAnkle;
     const float a = leg.upper;
     const float b = leg.lower - ankle;
-    const glm::vec3 toFoot = out * std::max(m_legSpread - glm::length(glm::vec2(leg.hip.x, leg.hip.z)), 0.0f) - glm::vec3(0.0f, height + leg.hip.y - ankle, 0.0f);
+    const glm::vec3 toFoot = off - glm::vec3(0.0f, height + leg.hip.y - ankle, 0.0f);
     const float d = std::min(glm::length(toFoot), (a + b) * 0.98f);
     const glm::vec3 along = glm::normalize(toFoot);
     const float x = (a * a - b * b + d * d) / (2.0f * d);
@@ -952,6 +954,30 @@ glm::mat4 Giant::RestThigh(const Leg& leg, float height) const
     bend = glm::normalize(bend - along * glm::dot(bend, along));
     const glm::vec3 knee = along * x + bend * std::sqrt(std::max(a * a - x * x, 0.0f));
     return glm::translate(glm::mat4(1.0f), leg.hip) * glm::mat4_cast(LegFrame(knee, bend));
+}
+
+void Giant::PickHide(bool bare)
+{
+    const uint32_t roll = (m_seed * 2246822519u) ^ (m_seed >> 7u);
+    if (bare && (roll >> 9u) % 100u < 45u)
+    {
+        // Hairless and sallow, bruised, no colour of its own
+        constexpr std::array<glm::vec3, 4> kSkins{glm::vec3(0.6f, 0.47f, 0.36f), glm::vec3(0.56f, 0.4f, 0.33f), glm::vec3(0.66f, 0.55f, 0.45f), glm::vec3(0.47f, 0.4f, 0.3f)};
+        constexpr std::array<glm::vec3, 3> kBruises{glm::vec3(0.3f, 0.15f, 0.2f), glm::vec3(0.34f, 0.13f, 0.12f), glm::vec3(0.25f, 0.2f, 0.13f)};
+        m_hide = "skin_person";
+        m_look.skin = kSkins[(roll >> 3u) % kSkins.size()];
+        m_look.underside = glm::mix(m_look.skin, glm::vec3(0.72f, 0.6f, 0.52f), 0.5f);
+        m_look.markings = kBruises[(roll >> 5u) % kBruises.size()];
+        m_look.pattern = (roll >> 7u) % 2u == 0u ? SkinPattern::Mottled : SkinPattern::Veined;
+        m_look.photophores = 0;
+        return;
+    }
+    constexpr std::array<const char*, 5> kSets{"skin_hide", "skin_scales", "skin_beads", "skin_shell", "skin_sinew"};
+    m_hide = kSets[(roll >> 11u) % kSets.size()];
+    // Never bright all over at that size
+    const auto dull = [](const glm::vec3& c) { return glm::mix(glm::vec3(glm::dot(c, glm::vec3(0.3f, 0.6f, 0.1f))), c, 0.78f) * 0.82f; };
+    m_look.skin = dull(m_look.skin);
+    m_look.underside = dull(m_look.underside);
 }
 
 void Giant::BuildWalker(MeshLibrary& meshes)
@@ -964,7 +990,14 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     m_speed = 2.4f + h * 0.045f;
     m_maxHealth = 1500.0f + 90.0f * h;
     m_health = m_maxHealth;
-    const glm::vec3 radii{h * random.Range(0.08f, 0.17f), h * random.Range(0.05f, 0.11f), h * random.Range(0.13f, 0.3f)};
+    const GiantTrunk trunk(m_seed, h);
+    using Trunk = GiantTrunk::Kind;
+    const Trunk build = trunk.What();
+    m_build = GiantTrunk::Name(build);
+    PickHide(build != Trunk::Hull && build != Trunk::Long);
+    m_upright = build == Trunk::Column;
+    const glm::vec3 radii = trunk.Radii();
+    const float slight = std::min({radii.x, radii.y, radii.z}); // how thick it is where it is thinnest
     m_bodyRadii = radii;
     const float hump = random.Range(0.0f, 1.0f);
     const float sag = random.Range(0.2f, 1.0f);
@@ -973,36 +1006,111 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     const float spineLength = radii.y * random.Range(0.4f, 1.3f);
     const bool plated = random.Unit() < 0.4f;
     const uint32_t grain = m_seed * 31u + 7u;
-    const float cell = std::max(h * 0.011f, 0.18f);
+    const float cell = trunk.Cell();
     // The head's size, known before the hull
     const float hl = h * random.Range(0.07f, 0.12f);
     std::function<float(const glm::vec3&)> hullField;
 
     // Its legs first
     const float pick = random.Unit();
-    const int legCount = pick < 0.28f ? 3 : pick < 0.55f ? 4 : pick < 0.72f ? 5 : pick < 0.88f ? 6 : pick < 0.95f ? 7 : 8;
-    const float spread = h * random.Range(0.5f, 0.78f);
-    const float thick = h * random.Range(0.016f, 0.034f);
+    const float heavy = random.Unit();
+    const float thick = h * (build == Trunk::Torso  ? glm::mix(0.013f, 0.019f, heavy)
+                             : build == Trunk::Husk   ? glm::mix(0.014f, 0.021f, heavy)
+                             : build == Trunk::Sacs   ? glm::mix(0.02f, 0.033f, heavy)
+                             : build == Trunk::Column ? glm::mix(0.014f, 0.024f, heavy)
+                             : build == Trunk::Long   ? glm::mix(0.01f, 0.015f, heavy)
+                                                      : glm::mix(0.016f, 0.034f, heavy));
     m_legThick = thick;
-    m_legSpread = spread;
-    const float legTurn = random.Range(-0.3f, 0.3f);
+    // How far past straight its legs are, its knees standing up over its back at the most
+    const float bow = random.Range(1.22f, build == Trunk::Long || build == Trunk::Torso ? 1.62f : 1.4f);
+    const float share = random.Range(0.43f, 0.55f);
     const bool spurred = random.Unit() < 0.5f;
     const bool knobbed = random.Unit() < 0.5f;
-    for (int k = 0; k < legCount; ++k)
+    const auto stand = [&](const glm::vec3& hip, const glm::vec3& stance)
     {
         Leg leg;
-        // Round it, but the front quarter left for its head
-        const float angle = glm::pi<float>() * 0.3f + legTurn + (kTau - glm::pi<float>() * 0.6f) * (static_cast<float>(k) + 0.5f) / static_cast<float>(legCount) +
-                            random.Range(-0.08f, 0.08f);
-        const glm::vec3 out{std::sin(angle), 0.0f, -std::cos(angle)};
-        leg.hip = out * glm::vec3(radii.x * 0.78f, 0.0f, radii.z * 0.72f) + glm::vec3(0.0f, -radii.y * 0.1f, 0.0f);
-        const float reach = std::sqrt(h * h + spread * spread);
-        leg.upper = reach * random.Range(0.55f, 0.7f);
-        leg.lower = reach * 1.25f - leg.upper;
-        leg.foot = m_position + Yawed(m_yaw) * (out * spread);
+        leg.hip = hip;
+        leg.stance = stance;
+        const float reach = glm::length(glm::vec3(stance.x - hip.x, h + hip.y, stance.z - hip.z));
+        leg.upper = reach * bow * share;
+        leg.lower = reach * bow - leg.upper;
+        leg.foot = m_position + Yawed(m_yaw) * stance;
         leg.foot.y = m_position.y;
         leg.from = leg.to = leg.foot;
         m_legs.push_back(leg);
+    };
+    // Round it, but the front quarter left for its head
+    const auto ring = [&](int count, const glm::vec3& at, float spread, float uneven)
+    {
+        const float turned = random.Range(-0.3f, 0.3f);
+        for (int k = 0; k < count; ++k)
+        {
+            const float angle = glm::pi<float>() * 0.3f + turned + (kTau - glm::pi<float>() * 0.6f) * (static_cast<float>(k) + 0.5f) / static_cast<float>(count) +
+                                random.Range(-uneven, uneven);
+            const glm::vec3 hip = glm::vec3(std::sin(angle) * at.x, at.y, -std::cos(angle) * at.z);
+            stand(hip, glm::normalize(glm::vec3(hip.x, 0.0f, hip.z)) * spread);
+        }
+    };
+    // Down both sides of it, in pairs: one side from the front, then the other from the back
+    const auto pairs = [&](const std::vector<float>& along, const glm::vec3& at, float spread, float open)
+    {
+        for (const float side : {1.0f, -1.0f})
+        {
+            for (size_t k = 0; k < along.size(); ++k)
+            {
+                const float z = side > 0.0f ? along[k] : along[along.size() - 1 - k];
+                stand({side * at.x, at.y, z * radii.z}, {side * spread, 0.0f, z * radii.z + z * open});
+            }
+        }
+    };
+    switch (build)
+    {
+    case Trunk::Torso:
+        pairs(pick < 0.6f ? std::vector<float>{-0.5f, 0.64f} : std::vector<float>{-0.66f, -0.3f, 0.64f}, {radii.x * 0.78f, radii.y * 0.42f, 0.0f}, h * random.Range(0.38f, 0.52f), h * 0.3f);
+        break;
+    case Trunk::Husk:
+        pairs(pick < 0.55f ? std::vector<float>{-0.6f, 0.78f} : std::vector<float>{-0.68f, 0.1f, 0.82f}, {radii.x * 0.62f, radii.y * 0.72f, 0.0f}, h * random.Range(0.4f, 0.55f), h * 0.32f);
+        break;
+    case Trunk::Sacs:
+        ring(4 + static_cast<int>(pick * 4.99f), {radii.x * 0.72f, radii.y * 0.12f, radii.z * 0.66f}, h * 0.6f, 0.2f);
+        break;
+    case Trunk::Column:
+        ring(3 + static_cast<int>(pick * 2.99f), {radii.x * 0.72f, -radii.y * 0.62f, radii.z * 0.72f}, h * random.Range(0.42f, 0.6f), 0.08f);
+        break;
+    case Trunk::Long:
+    {
+        const int count = 4 + static_cast<int>(pick * 2.99f);
+        std::vector<float> along;
+        for (int k = 0; k < count; ++k)
+        {
+            along.push_back(glm::mix(-0.76f, 0.8f, static_cast<float>(k) / static_cast<float>(count - 1)));
+        }
+        pairs(along, {radii.x * 0.8f, radii.y * 0.1f, 0.0f}, h * random.Range(0.36f, 0.5f), h * 0.22f);
+        break;
+    }
+    default:
+        ring(pick < 0.28f ? 3 : pick < 0.55f ? 4 : pick < 0.72f ? 5 : pick < 0.88f ? 6 : pick < 0.95f ? 7 : 8, {radii.x * 0.78f, -radii.y * 0.1f, radii.z * 0.72f}, h * 0.62f, 0.08f);
+        break;
+    }
+    // Fewer triangles to each, the more it has
+    const auto budget = [&](size_t most) { return static_cast<size_t>(static_cast<float>(most) * std::min(1.0f, 5.0f / static_cast<float>(m_legs.size()))); };
+
+    // Where its head hangs, and its neck out to there
+    const glm::vec3 neckRoot = trunk.NeckRoot();
+    const float neckLong = hl * random.Range(0.7f, 2.3f);
+    const float neckRise = random.Range(-0.55f, 0.4f);
+    switch (build)
+    {
+    case Trunk::Torso:
+    case Trunk::Husk:
+        m_neck = {0.0f, neckRoot.y + neckRise * neckLong, -(radii.z + neckLong)};
+        break;
+    case Trunk::Column:
+        m_neck = {0.0f, neckRoot.y + hl * (0.6f + neckRise), -(radii.z + hl * 0.5f + neckLong * 0.25f)};
+        break;
+    default:
+        m_neck = {0.0f, -radii.y * 0.3f, -(radii.z + hl * 0.35f)};
+        break;
     }
 
     for (Leg& leg : m_legs)
@@ -1012,10 +1120,28 @@ void Giant::BuildWalker(MeshLibrary& meshes)
 
     MeshData whole;
     m_weights.clear();
+    const auto other = [&](const glm::vec3& p)
+    {
+        float d = trunk.Distance(p);
+        const float root = std::max(hl * 0.4f, slight * 0.36f);
+        const glm::vec3 bend = glm::mix(neckRoot, m_neck, 0.5f) + glm::vec3(0.0f, neckLong * 0.16f, 0.0f);
+        d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, neckRoot, bend, root, hl * 0.33f), slight * 0.2f);
+        d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, bend, m_neck, hl * 0.33f, hl * 0.31f), hl * 0.1f);
+        for (const Leg& leg : m_legs)
+        {
+            const glm::vec3 outward = glm::normalize(glm::vec3(leg.stance.x - leg.hip.x, 0.0f, leg.stance.z - leg.hip.z) + glm::vec3(1e-4f));
+            d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, glm::mix(trunk.Core(leg.hip.z), leg.hip, 0.4f), leg.hip + outward * thick * 0.5f + glm::vec3(0.0f, thick * 0.3f, 0.0f), thick * 2.1f, thick * 1.9f), thick * 1.3f);
+        }
+        return d + (Sdf::Fbm(p / (slight * 0.55f), grain, 3) - 0.5f) * slight * (build == Trunk::Husk ? 0.05f : 0.1f);
+    };
     // The hull: long or round, a hump or none, a sagging belly
     {
         const auto field = [&](const glm::vec3& p)
         {
+            if (build != Trunk::Hull)
+            {
+                return other(p);
+            }
             float d = Sdf::Ellipsoid(p, radii);
             if (segments > 0)
             {
@@ -1068,13 +1194,35 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             }
             return d + (Sdf::Fbm(p / (radii.y * 0.6f), grain, 3) - 0.5f) * radii.y * 0.18f;
         };
-        const glm::vec3 reach = radii * 1.5f + glm::vec3(spineLength + thick * 3.0f + cell * 3.0f + hl);
-        AddPart(whole, m_weights, Sculpt(-reach, reach, cell * 1.2f, field, m_look, h * 0.05f, 14000), 0);
+        glm::vec3 high = radii * 1.5f + glm::vec3(spineLength + thick * 3.0f + cell * 3.0f + hl);
+        glm::vec3 low = -high;
+        if (build != Trunk::Hull)
+        {
+            high = radii * 1.25f + glm::vec3(thick * 4.0f + cell * 3.0f);
+            low = -high;
+            low.y -= build == Trunk::Sacs ? radii.y * 1.2f : 0.0f;
+            high.z += build == Trunk::Long ? radii.z * 0.35f : 0.0f;
+            low = glm::min(low, m_neck - glm::vec3(hl * 0.6f));
+            high = glm::max(high, m_neck + glm::vec3(hl * 0.6f));
+        }
+        AddPart(whole, m_weights,
+                Sculpt(low, high, cell * 1.2f, field, m_look, h * 0.05f, build == Trunk::Husk ? 22000 : 14000, {0.0f, 1.0f, 0.0f},
+                       [&](const glm::vec3& p, glm::vec3& colour, float& covered)
+                       {
+                           const float raw = trunk.Raw(p);
+                           if (raw > 0.0f)
+                           {
+                               const float n = Sdf::Fbm(p / (slight * 0.3f), grain + 9u, 3);
+                               colour = glm::mix(colour, glm::mix(glm::vec3(0.36f, 0.07f, 0.075f), glm::vec3(0.13f, 0.025f, 0.05f), glm::smoothstep(0.35f, 0.65f, n)), raw);
+                               covered = 1.0f - raw;
+                           }
+                       }),
+                0);
         hullField = field;
         // Its lights along its flanks, on the few whose family has them
         m_glowRest = MeshData{};
         m_glowWeights.clear();
-        if (glm::length(m_look.glow) > 0.01f && m_look.photophores > 0)
+        if (glm::length(m_look.glow) > 0.01f && m_look.photophores > 0 && build != Trunk::Husk)
         {
             std::vector<glm::vec4> beads;
             const int rows = 1 + static_cast<int>(random.Unit() * 3.0f);
@@ -1083,7 +1231,10 @@ void Giant::BuildWalker(MeshLibrary& meshes)
                 for (int k = 0; k < rows * 11; ++k)
                 {
                     const float t = (static_cast<float>(k) + 0.5f) / static_cast<float>(rows * 11) * 1.6f - 0.8f;
-                    const glm::vec3 inside{0.0f, radii.y * (-0.1f + 0.25f * static_cast<float>(k % rows)), t * radii.z};
+                    const float along = m_upright ? radii.y * t : radii.z * t;
+                    const glm::vec3 inside = build == Trunk::Hull ? glm::vec3(0.0f, radii.y * (-0.1f + 0.25f * static_cast<float>(k % rows)), along)
+                                             : m_upright          ? trunk.Within({0.0f, along * 0.75f, radii.z * 0.2f * static_cast<float>(k % rows)})
+                                                                  : trunk.Core(along) + glm::vec3(0.0f, slight * 0.12f * static_cast<float>(k % rows), 0.0f);
                     const glm::vec3 at = OnSkin(field, inside, glm::vec3(static_cast<float>(side), 0.0f, 0.0f), radii.x * 2.0f);
                     // Sunk in the skin, no two alike
                     const float size = h * random.Range(0.0022f, 0.0044f);
@@ -1095,34 +1246,52 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             one.weight[0] = 1.0f;
             m_glowWeights.assign(m_glowRest.vertices.size(), one);
         }
+    // Withered arms, folded against it
+    if (build == Trunk::Torso || build == Trunk::Column || build == Trunk::Husk)
+    {
+        const float roll = random.Unit();
+        const int sets = roll < (build == Trunk::Husk ? 0.6f : 0.25f) ? 0 : roll < 0.8f ? 1 : 2;
+        const float armLong = h * random.Range(0.15f, 0.27f);
+        const float armThick = h * random.Range(0.0075f, 0.0115f);
+        for (int k = 0; k < sets * 2; ++k)
+        {
+            const float side = k % 2 == 0 ? 1.0f : -1.0f;
+            const float down = static_cast<float>(k / 2);
+            const glm::vec3 inside = trunk.Within(m_upright ? glm::vec3(side * radii.x * 0.3f, radii.y * (0.62f - 0.3f * down), -radii.z * 0.1f)
+                                                            : glm::vec3(side * radii.x * 0.35f, radii.y * 0.1f, -radii.z * (0.78f - 0.34f * down)));
+            const glm::vec3 shoulder = OnSkin(field, inside, glm::vec3(side, -0.25f, -0.35f), radii.x * 2.0f);
+            const GiantArm arm(shoulder, glm::mix(shoulder, inside, 0.5f), side, armLong * (1.0f - 0.25f * down), armThick * (1.0f - 0.15f * down), m_seed + 13u * static_cast<uint32_t>(k));
+            const auto shape = [&](const glm::vec3& p) { return arm.Distance(p) + (Sdf::Fbm(p / (armThick * 1.1f), grain + 31u + static_cast<uint32_t>(k), 2) - 0.5f) * armThick * 0.22f; };
+            AddPart(whole, m_weights, Sculpt(arm.low, arm.high, std::max(armThick * 0.22f, 0.035f), shape, m_look, h * 0.03f, 6500), ArmBone(m_arms.size()));
+            m_arms.push_back({shoulder, side, random.Range(0.0f, kTau)});
+        }
     }
-    // Hung out in front of the hull on its neck
-    m_neck = glm::vec3(0.0f, -radii.y * 0.3f, -(radii.z + hl * 0.35f));
+    }
 
     // The head: a skull
     {
-        enum class HeadKind { Long, Maw, Blunt, Crested, Mandibles };
+        enum class HeadKind { Long, Maw, Blunt, Crested, Bare };
         uint32_t headPick = m_seed * 0x9E3779B1u;
         headPick ^= headPick >> 16;
         const HeadKind kind = static_cast<HeadKind>((headPick * 0x85EBCA6Bu >> 24) % 5u);
         const float drawnSnout = random.Range(0.8f, 1.3f);
-        const float snout = kind == HeadKind::Mandibles ? 0.7f + (drawnSnout - 0.8f) * 0.5f
+        const float snout = kind == HeadKind::Bare      ? 0.85f + (drawnSnout - 0.8f) * 0.5f
                           : kind == HeadKind::Blunt     ? 0.45f + (drawnSnout - 0.8f) * 0.4f
                           : kind == HeadKind::Crested   ? 1.3f + (drawnSnout - 0.8f) * 0.8f
                                                         : drawnSnout; // the muzzle's length, against the head's
         const float dome = random.Range(0.9f, 1.2f) * (kind == HeadKind::Blunt ? 1.1f : 1.0f); // how high the braincase
         const float brow = random.Range(0.8f, 1.25f) * (kind == HeadKind::Blunt ? 1.5f : 1.0f);                                      // how heavy the brows
         const bool ridged = random.Unit() < 0.5f;
-        const bool horned = random.Unit() < 0.5f && kind != HeadKind::Mandibles && kind != HeadKind::Crested;
-        const bool fourEyes = random.Unit() < 0.3f;
+        const bool horned = random.Unit() < 0.5f && kind != HeadKind::Bare && kind != HeadKind::Crested;
+        const bool fourEyes = random.Unit() < 0.3f || kind == HeadKind::Bare;
         // How wide it is against the usual, and how deep its muzzle
-        const float widen = kind == HeadKind::Blunt ? 1.1f : kind == HeadKind::Crested ? 0.82f : kind == HeadKind::Maw ? 1.1f : 1.0f;
+        const float widen = kind == HeadKind::Blunt ? 1.1f : kind == HeadKind::Crested ? 0.82f : kind == HeadKind::Bare ? 0.86f : kind == HeadKind::Maw ? 1.1f : 1.0f;
         const float deep = kind == HeadKind::Blunt ? 1.1f : kind == HeadKind::Crested ? 0.85f : kind == HeadKind::Maw ? 1.35f : 1.0f;
         const float muzzleEnd = hl * (0.55f + 0.95f * snout);
         const glm::vec3 socket{hl * 0.2f * widen, hl * 0.13f, -hl * 0.62f};
         // A maw's mouth low and long, the jaw under it deep
         const float mouthY = kind == HeadKind::Maw ? -hl * 0.18f : -hl * 0.13f;
-        const float toothScale = kind == HeadKind::Maw ? 1.7f : 1.0f;
+        const float toothScale = kind == HeadKind::Maw ? 1.7f : kind == HeadKind::Bare ? 1.9f : 1.0f;
         // Teeth down both sides of the mouth, over its lip
         const auto teeth = [&](const glm::vec3& p)
         {
@@ -1201,14 +1370,12 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(wMirror - glm::vec3(hl * 0.29f, -hl * 0.04f, -hl * 0.45f), glm::vec3(hl * 0.1f, hl * 0.1f, hl * 0.24f)) * 0.8f,
                                  hl * 0.08f);
             d *= std::min(widen, 1.0f);
-            // Mandibles: a curved jaw either side of the muzzle's end
-            if (kind == HeadKind::Mandibles)
+            // Nothing on it but skin: fallen in at the temples and along the muzzle, the cheekbones standing out
+            if (kind == HeadKind::Bare)
             {
-                const glm::vec3 root{hl * 0.22f, mouthY - hl * 0.04f, -(muzzleEnd - hl * 0.25f)};
-                const glm::vec3 bend{hl * 0.3f, mouthY - hl * 0.07f, -(muzzleEnd + hl * 0.12f)};
-                const glm::vec3 point{hl * 0.06f, mouthY - hl * 0.08f, -(muzzleEnd + hl * 0.38f)};
-                d = Sdf::SmoothUnion(d, Sdf::RoundCone(mirror, root, bend, hl * 0.07f, hl * 0.05f), hl * 0.05f);
-                d = Sdf::SmoothUnion(d, Sdf::RoundCone(mirror, bend, point, hl * 0.05f, hl * 0.012f), hl * 0.03f);
+                d = Sdf::SmoothCut(d, Sdf::Ellipsoid(mirror - glm::vec3(hl * 0.3f, hl * 0.06f, -(hl * 0.62f + muzzleEnd) * 0.5f), glm::vec3(hl * 0.12f, hl * 0.09f, (muzzleEnd - hl * 0.5f) * 0.42f)) * 0.8f,
+                                   hl * 0.06f);
+                d = Sdf::SmoothCut(d, Sdf::Ellipsoid(mirror - glm::vec3(hl * 0.42f, hl * 0.16f, -hl * 0.22f), glm::vec3(hl * 0.13f, hl * 0.15f, hl * 0.17f)) * 0.8f, hl * 0.07f);
             }
             // A maw's jaw
             if (kind == HeadKind::Maw)
@@ -1219,8 +1386,8 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             // A crested one's crest
             if (kind == HeadKind::Crested)
             {
-                const glm::vec3 thin{p.x * 4.0f, p.y, p.z};
-                d = Sdf::SmoothUnion(d, 0.25f * Sdf::RoundCone(thin, glm::vec3(0.0f, hl * 0.3f * dome, -hl * 0.55f), glm::vec3(0.0f, hl * 0.95f, hl * 0.95f), hl * 0.16f, hl * 0.05f),
+                const glm::vec3 thin{p.x * 2.2f, p.y, p.z};
+                d = Sdf::SmoothUnion(d, 0.45f * Sdf::RoundCone(thin, glm::vec3(0.0f, hl * 0.3f * dome, -hl * 0.5f), glm::vec3(0.0f, hl * 0.72f, hl * 0.8f), hl * 0.2f, hl * 0.12f),
                                      hl * 0.08f);
             }
             // A blunt one's heavy jaw
@@ -1263,7 +1430,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             d = std::min(d, teeth(p));
             return d + (Sdf::Fbm(p / (hl * 0.22f), grain + 5u, 2) - 0.5f) * hl * 0.04f;
         };
-        const glm::vec3 reach{hl * 0.9f * std::max(widen, 1.0f), hl * 1.2f, std::max(muzzleEnd + (kind == HeadKind::Mandibles ? hl * 0.5f : hl * 0.3f), hl * 1.3f)};
+        const glm::vec3 reach{hl * 0.9f * std::max(widen, 1.0f), hl * 1.2f, std::max(muzzleEnd + hl * 0.3f, hl * 1.3f)};
         // The skull on the head's bone
         AddPart(whole, m_weights, Sculpt(-reach, reach, std::max(hl * 0.03f, 0.05f), [&](const glm::vec3& p) { return std::max(field(p), -jawRegion(p)); }, m_look,
                                          hl * 0.3f, 11000, {0.0f, 1.0f, 0.0f}, paintMouth),
@@ -1404,7 +1571,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
                 const float body = hullField(glm::vec3(bind * glm::vec4(p, 1.0f))) + thick * (0.05f + 0.9f * glm::smoothstep(3.6f, 6.0f, from / thick));
                 return Sdf::SmoothUnion(d, std::max(body, from - thick * 6.4f), thick * 1.5f);
             };
-            MeshData part = Sculpt(-reach, glm::vec3(reach.x, upper + thick * 2.2f, reach.z), legCell, rooted, m_look, h * 0.04f, 7500, {1.0f, 0.0f, 0.0f});
+            MeshData part = Sculpt(-reach, glm::vec3(reach.x, upper + thick * 2.2f, reach.z), legCell, rooted, m_look, h * 0.04f, budget(7500), {1.0f, 0.0f, 0.0f});
             const size_t first = m_weights.size();
             AddPart(whole, m_weights, part, 2 + 2 * static_cast<int>(k));
             for (size_t v = 0; v < part.vertices.size(); ++v)
@@ -1424,20 +1591,20 @@ void Giant::BuildWalker(MeshLibrary& meshes)
                 whole.vertices[first + v].color = SkinColour(glm::mix(hide(at, normal, normal.x, h * 0.04f), hide(on, turned, turned.y, h * 0.05f), body), 0.9f);
             }
         }
-        AddPart(whole, m_weights, Sculpt(glm::vec3(-thick * 2.4f), glm::vec3(thick * 3.0f, lower + thick * 1.0f, thick * 2.4f), legCell, shin, m_look, h * 0.04f, 4500, {1.0f, 0.0f, 0.0f}),
+        AddPart(whole, m_weights, Sculpt(glm::vec3(-thick * 2.4f), glm::vec3(thick * 3.0f, lower + thick * 1.0f, thick * 2.4f), legCell, shin, m_look, h * 0.04f, budget(4500), {1.0f, 0.0f, 0.0f}),
                 3 + 2 * static_cast<int>(k));
-        AddPart(whole, m_weights, Sculpt(glm::vec3(-thick * 2.4f, -thick * 1.2f, -thick * 2.4f), glm::vec3(thick * 3.0f, thick * 1.4f, thick * 2.4f), std::max(thick * 0.14f, 0.06f), foot, m_look, h * 0.04f, 1900,
+        AddPart(whole, m_weights, Sculpt(glm::vec3(-thick * 2.4f, -thick * 1.2f, -thick * 2.4f), glm::vec3(thick * 3.0f, thick * 1.4f, thick * 2.4f), std::max(thick * 0.14f, 0.06f), foot, m_look, h * 0.04f, budget(1900),
                                          {0.0f, -1.0f, 0.0f}),
                 FootBone(k));
         for (int toe = 0; toe < kToes; ++toe)
         {
             AddPart(whole, m_weights, Sculpt(glm::vec3(-thick * 1.7f, -thick * 0.8f, -thick * 1.7f), glm::vec3(thick * 1.7f, thick * 1.3f, thick * 1.7f), std::max(thick * 0.12f, 0.05f),
-                                             [&](const glm::vec3& p) { return toeOf(toe, p); }, m_look, h * 0.04f, 700, {0.0f, -1.0f, 0.0f}),
+                                             [&](const glm::vec3& p) { return toeOf(toe, p); }, m_look, h * 0.04f, budget(700), {0.0f, -1.0f, 0.0f}),
                     ToeBone(k, toe));
         }
     }
     m_rest = whole;
-    m_skinning.assign(3 + (4 + kToes) * m_legs.size(), glm::mat4(1.0f)); // Hull, head, legs, jaw, feet, toes, and the hull again as each thigh has it
+    m_skinning.assign(3 + (4 + kToes) * m_legs.size() + m_arms.size(), glm::mat4(1.0f)); // Hull, head, legs, jaw, feet, toes, the hull again as each thigh has it, and arms
 
     // The strands hanging from its belly
     if (random.Unit() < 0.6f)
@@ -1449,9 +1616,10 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             Strand strand;
             const float a = random.Range(0.0f, kTau);
             // Grown out of its underside
-            const glm::vec3 inside{std::sin(a) * radii.x * 0.4f, -radii.y * 0.2f, std::cos(a) * radii.z * 0.5f};
+            const glm::vec3 wish{std::sin(a) * radii.x * 0.4f, -radii.y * (m_upright ? 0.66f : 0.2f), std::cos(a) * radii.z * 0.5f};
+            const glm::vec3 inside = build == Trunk::Hull ? wish : trunk.Within(wish);
             strand.thick = h * random.Range(0.008f, 0.016f);
-            strand.root = OnSkin(hullField, inside, glm::vec3(0.0f, -1.0f, 0.0f), radii.y * 3.0f) + glm::vec3(0.0f, strand.thick * 0.6f, 0.0f);
+            strand.root = OnSkin(hullField, inside, glm::vec3(0.0f, -1.0f, 0.0f), slight * 4.0f) + glm::vec3(0.0f, strand.thick * 0.6f, 0.0f);
             const int links = 10 + static_cast<int>(random.Unit() * 8.0f);
             const float total = h * random.Range(0.85f, 1.05f);
             strand.length = total / static_cast<float>(links);
@@ -1471,8 +1639,16 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     {
         // Any after the first to either side of it
         const float aside = k == 0 ? 0.0f : k == 1 ? -0.42f : 0.42f;
-        const glm::vec3 inside{radii.x * aside, -radii.y * 0.2f, -radii.z * (k == 0 ? 0.6f : 0.3f)};
-        m_lampRoot[k] = OnSkin(hullField, inside, glm::vec3(0.0f, -1.0f, 0.0f), radii.y * 3.0f) + glm::vec3(0.0f, h * 0.008f, 0.0f);
+        glm::vec3 inside{radii.x * aside, -radii.y * 0.2f, -radii.z * (k == 0 ? 0.6f : 0.3f)};
+        if (build == Trunk::Husk)
+        {
+            inside = glm::mix(neckRoot, m_neck, 0.12f) + glm::vec3(radii.x * aside * 0.4f, 0.0f, 0.0f);
+        }
+        else if (build != Trunk::Hull)
+        {
+            inside = trunk.Within(m_upright ? glm::vec3(radii.x * aside, radii.y * 0.4f, 0.0f) : inside);
+        }
+        m_lampRoot[k] = OnSkin(hullField, inside, glm::vec3(0.0f, -1.0f, m_upright ? -2.5f : 0.0f), slight * 4.0f) + glm::vec3(0.0f, h * 0.008f, 0.0f);
     }
     if (m_searches)
     {
@@ -1494,7 +1670,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             m_boxes.push_back(b);
         }
     };
-    box(0, radii.z * 0.7f, radii.y, false);
+    box(0, (m_upright ? radii.y : radii.z) * 0.7f, m_upright ? radii.x : radii.y, false);
     box(1, h * 0.05f, h * 0.045f, true);
     for (size_t k = 0; k < m_legs.size(); ++k)
     {
@@ -1545,8 +1721,8 @@ glm::vec3 Giant::FootFor(const GiantWorld& world, size_t index, const glm::vec3&
     // Where it would put this foot, turned so much further round
     const Leg& leg = m_legs[index];
     const glm::quat facing = Yawed(m_yaw + round);
-    const glm::vec3 out = glm::normalize(glm::vec3(leg.hip.x, 0.0f, leg.hip.z) + glm::vec3(1e-4f));
-    const float spread = m_bodyHeight * 0.62f;
+    const float spread = glm::length(leg.stance);
+    const glm::vec3 out = leg.stance / std::max(spread, 1e-3f);
     // The best of a few places about there
     if (world.ground)
     {
@@ -1751,7 +1927,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
         // Not let fall more than a little over a stride behind before it is taken
         bool twisted = false;
         {
-            const glm::vec3 hipWay = Yawed(m_yaw) * glm::vec3(leg.hip.x, 0.0f, leg.hip.z);
+            const glm::vec3 hipWay = Yawed(m_yaw) * leg.stance;
             const glm::vec3 footWay{leg.foot.x - m_position.x, 0.0f, leg.foot.z - m_position.z};
             if (glm::length(hipWay) > 1e-3f && glm::length(footWay) > 1e-3f)
             {
@@ -1818,7 +1994,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
         feetY += leg.step < 0.0f ? leg.foot.y : leg.to.y;
         if (leg.step >= 0.0f)
         {
-            const glm::vec3 out = glm::normalize(glm::vec3(leg.hip.x, 0.0f, leg.hip.z) + glm::vec3(1e-4f));
+            const glm::vec3 out = glm::normalize(leg.stance + glm::vec3(1e-4f));
             leanWanted += glm::vec2(out.z, -out.x) * 0.04f;
         }
     }
@@ -1904,7 +2080,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
         const float b = (leg.lower - ankle) * drawn;
         const float x = (a * a - b * b + d * d) / (2.0f * std::max(d, 1e-3f));
         const float rise = std::sqrt(std::max(a * a - x * x, 0.0f));
-        const glm::vec3 out = glm::normalize(glm::vec3(hip.x - body.x, 0.0f, hip.z - body.z) + glm::vec3(1e-4f));
+        const glm::vec3 out = glm::normalize(turn * glm::vec3(leg.stance.x - leg.hip.x, 0.0f, leg.stance.z - leg.hip.z) + glm::vec3(1e-4f));
         glm::vec3 bend = glm::vec3(0.0f, 1.0f, 0.0f) + out * 0.5f;
         bend = glm::normalize(bend - along * glm::dot(bend, along));
         glm::vec3 front = bend;
@@ -2022,6 +2198,20 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
         m_holdPoint = m_strikeAt;
     }
 
+    // Its arms: hanging folded, drifting, a finger's twitch now and then, and out before it as it hunts
+    m_armsOut += ((low ? 1.0f : 0.0f) - m_armsOut) * std::min(dt * 0.8f, 1.0f);
+    for (size_t k = 0; k < m_arms.size(); ++k)
+    {
+        const Arm& arm = m_arms[k];
+        const float still = dead || m_frozen ? 0.0f : 1.0f;
+        const float twitch = std::pow(std::max(std::sin(time * 0.43f + arm.phase * 3.0f), 0.0f), 60.0f) * std::sin(time * 17.0f);
+        const float swing = still * (0.07f * std::sin(time * 0.6f + arm.phase) + 0.09f * twitch) + 0.5f * m_armsOut;
+        const float wide = still * 0.05f * std::sin(time * 0.43f + arm.phase * 1.7f) + 0.22f * m_armsOut;
+        m_skinning[static_cast<size_t>(ArmBone(k))] = m_skinning[0] * glm::translate(glm::mat4(1.0f), arm.shoulder) *
+                                                       glm::rotate(glm::mat4(1.0f), arm.side * wide, glm::vec3(0.0f, 0.0f, 1.0f)) *
+                                                       glm::rotate(glm::mat4(1.0f), swing, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -arm.shoulder);
+    }
+
     // Dead: a ragdoll, its pieces where the physics has them
     if (dead)
     {
@@ -2072,7 +2262,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
         if (box.bone == 0)
         {
             transform.position = glm::vec3(bone[3]);
-            transform.rotation = glm::quat_cast(glm::mat3(Unscaled(bone))) * glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+            transform.rotation = glm::quat_cast(glm::mat3(Unscaled(bone))) * glm::angleAxis(m_upright ? 0.0f : glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
         }
         else if (box.bone == 1)
         {
@@ -2095,6 +2285,10 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     SeededRandom random(static_cast<uint64_t>(m_seed) * 6364136223846793005ull + 1442695040888963407ull);
     // A serpent always, of one of its kinds
     m_form = static_cast<Form>(std::min(static_cast<int>(random.Unit() * static_cast<float>(Form::Count)), static_cast<int>(Form::Count) - 1));
+    PickHide(m_form == Form::Starved || m_form == Form::Eel);
+    enum class Head { Snake, Long, Wide, Fanged };
+    const Head skull = static_cast<Head>(std::min(static_cast<int>(random.Unit() * 4.0f), 3));
+    const bool horned = random.Unit() < 0.4f;
     // Really big, some of them
     const float L = 30.0f + 110.0f * std::pow(random.Unit(), 2.0f);
     m_size = L;
@@ -2108,7 +2302,7 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
                          : m_form == Form::Eel ? random.Range(0.035f, 0.045f) : random.Range(0.042f, 0.056f));
     const glm::vec2 squash = m_form == Form::Eel ? glm::vec2(0.72f, 1.15f) : glm::vec2(1.0f);
     const float rings = std::floor(random.Range(18.0f, 30.0f) * (m_form == Form::Armoured ? 0.7f : 1.0f));
-    const float groove = m_form == Form::Armoured ? 0.16f : random.Range(0.08f, 0.13f);
+    const float groove = m_form == Form::Armoured ? 0.16f : m_form == Form::Starved ? 0.03f : random.Range(0.08f, 0.13f);
     const bool crest = m_form == Form::Serpent && random.Unit() < 0.6f;
     const float bumps = 0.05f;
     const uint32_t grain = m_seed * 31u + 7u;
@@ -2119,10 +2313,11 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     const float fine = std::max(head / 60.0f, 0.05f);
     const auto thin = [&](float r, float z) { return std::max(r, (z < head * 1.2f ? fine : cell) * 0.95f); };
     const float skullW = R * random.Range(0.85f, 1.0f);
-    const float snout = random.Range(0.8f, 1.2f);
+    const float snout = skull == Head::Long ? random.Range(1.7f, 2.3f) : skull == Head::Fanged ? random.Range(0.5f, 0.75f) : random.Range(0.8f, 1.2f);
     const auto body = [&](float t)
     {
-        const float neck = 0.72f + 0.28f * glm::smoothstep(head / L, head / L + 0.08f, t);
+        // Drawn in within its skull, so nothing of it stands up through that
+        const float neck = 0.3f + 0.42f * glm::smoothstep(0.1f * head / L, 0.85f * head / L, t) + 0.28f * glm::smoothstep(head / L, head / L + 0.08f, t);
         return R * neck * (1.0f - 0.86f * std::pow(std::clamp(t, 0.0f, 1.0f), 1.5f));
     };
     const auto ringed = [&](float t)
@@ -2134,28 +2329,52 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     m_radius.resize(static_cast<size_t>(N));
     for (int k = 0; k < N; ++k)
     {
-        m_radius[static_cast<size_t>(k)] = std::max(body(static_cast<float>(k) / static_cast<float>(N - 1)), 0.4f);
+        m_radius[static_cast<size_t>(k)] = std::max({body(static_cast<float>(k) / static_cast<float>(N - 1)), k < 3 ? R * 0.7f : 0.0f, 0.4f});
     }
     // The face, a serpent's
     const float mouthY = -0.2f * R;
     const float mouthFront = -0.35f * head * snout;
-    const float mouthBack = 0.75f * head;
+    const float mouthBack = (skull == Head::Wide ? 0.95f : 0.75f) * head;
     const glm::vec3 mouthHalf{skullW * 1.2f, 0.045f * R, (mouthBack - mouthFront) * 0.5f};
     const auto along = [&](float z) { return std::clamp((z - mouthFront) / std::max(mouthBack - mouthFront, 1.0e-3f), 0.0f, 1.0f); };
     const auto skullHalfWidth = [&](float z)
     {
         // The skull's width at a point along it
-        return skullW * (0.42f + 0.58f * std::pow(along(z), 0.6f));
+        const float u = along(z);
+        return skullW * (skull == Head::Long   ? 0.24f + 0.76f * glm::smoothstep(0.5f, 1.0f, u) + 0.05f * std::exp(-u * u * 90.0f)
+                         : skull == Head::Wide ? 0.62f + 0.5f * std::pow(u, 0.5f)
+                                               : 0.42f + 0.58f * std::pow(u, 0.6f));
     };
     // How high its skull stands over the mouth line
-    const auto skullHigh = [&](float z) { return R * (0.3f + 0.42f * std::pow(along(z), 0.75f)); };
-    const auto jawDeep = [&](float z) { return R * (0.2f + 0.3f * along(z)); };
+    const auto skullHigh = [&](float z)
+    {
+        const float u = along(z);
+        return R * (skull == Head::Long     ? 0.19f + 0.53f * std::pow(u, 2.2f)
+                    : skull == Head::Wide   ? 0.2f + 0.42f * u
+                    : skull == Head::Fanged ? 0.48f + 0.28f * std::pow(u, 0.6f)
+                                            : 0.3f + 0.42f * std::pow(u, 0.75f));
+    };
+    const auto jawDeep = [&](float z)
+    {
+        const float u = along(z);
+        return R * (skull == Head::Long ? 0.13f + 0.37f * std::pow(u, 2.0f) : skull == Head::Wide ? 0.13f + 0.3f * u : 0.2f + 0.3f * u);
+    };
     const float tipZ = mouthFront - 0.06f * head;
-    const float eyeZ = glm::mix(mouthFront, mouthBack, 0.52f);
+    const float eyeZ = glm::mix(mouthFront, mouthBack, skull == Head::Long ? 0.76f : 0.56f);
+    // Two eyes to a side: where each lies on the skull, high under the brow, and which way is out from there
+    const auto eyeOn = [&](int k, float side, glm::vec3& out)
+    {
+        const float z = eyeZ + (k == 0 ? 0.0f : 0.17f * head);
+        const float angle = k == 0 ? 0.66f : 0.46f;
+        const float w = skullHalfWidth(z);
+        const float high = skullHigh(z) * 0.62f;
+        out = glm::normalize(glm::vec3(side * std::cos(angle) / w, std::sin(angle) / high, 0.0f));
+        return glm::vec3(side * w * std::cos(angle), mouthY + skullHigh(z) * 0.45f + high * std::sin(angle), z);
+    };
     std::vector<std::pair<glm::vec3, glm::vec3>> teeth;
     {
-        const int count = 10 + static_cast<int>(random.Unit() * 5.0f);
-        const float toothLong = 0.2f * R;
+        const int count = (skull == Head::Long ? 17 : skull == Head::Wide ? 15 : 10) + static_cast<int>(random.Unit() * 5.0f);
+        const float toothLong = (skull == Head::Wide ? 0.27f : skull == Head::Long ? 0.17f : 0.2f) * R;
         for (int i = 0; i < count; ++i)
         {
             const float u = (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
@@ -2180,14 +2399,45 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     std::vector<Fang> fangs;
     {
         const float z = mouthFront + 0.1f * head;
-        const float x = skullHalfWidth(z) * 0.7f;
-        const float upper = R * random.Range(0.45f, 0.65f);
-        const float lower = R * random.Range(0.35f, 0.5f);
+        // The longest ones outside its lips, both ways
+        const bool outside = skull == Head::Fanged;
+        const float x = skullHalfWidth(z) * (outside ? 0.9f : 0.7f);
+        const float longer = skull == Head::Fanged ? 1.7f : skull == Head::Long ? 0.6f : 1.0f;
+        const float upper = R * random.Range(0.45f, 0.65f) * longer;
+        const float lower = R * random.Range(0.35f, 0.5f) * longer;
         for (const float side : {-1.0f, 1.0f})
         {
-            fangs.push_back({glm::vec3(side * x, mouthY + 0.1f * R, z), glm::vec3(side * x * 0.9f, mouthY - upper, z + 0.05f * head), 0.07f * R});
-            fangs.push_back({glm::vec3(side * x * 0.85f, mouthY - 0.1f * R, z + 0.12f * head),
-                             glm::vec3(side * x * 0.95f, mouthY + lower, z + 0.08f * head), 0.06f * R});
+            fangs.push_back({glm::vec3(side * x, mouthY + 0.1f * R, z), glm::vec3(side * x * (outside ? 1.2f : 0.9f), mouthY - upper, z + 0.05f * head), 0.07f * R});
+            fangs.push_back({glm::vec3(side * x * (outside ? 0.98f : 0.85f), mouthY - 0.1f * R, z + 0.12f * head),
+                             glm::vec3(side * x * (outside ? 1.25f : 0.95f), mouthY + lower, z + 0.08f * head), 0.06f * R});
+        }
+    }
+    // Horn down its back, on some
+    std::vector<Fang> horn;
+    {
+        const auto stand = [&](float at, float tall, float lean, float thick)
+        {
+            const float r = body(at);
+            const glm::vec3 base{0.0f, ringed(at) * squash.y * 0.9f, at * L};
+            horn.push_back({base, base + glm::vec3(0.0f, r * tall, lean), r * thick});
+        };
+        if (m_form == Form::Barbed || m_form == Form::Armoured || crest)
+        {
+            const float tall = m_form == Form::Barbed ? 0.95f : m_form == Form::Armoured ? 0.4f : 0.5f;
+            for (float at = head / L + 0.45f / rings; at < 0.93f; at += 1.0f / rings)
+            {
+                if (at > head * 1.2f / L)
+                {
+                    stand(at, tall, 0.55f * tall * L / rings, m_form == Form::Armoured ? 0.24f : 0.17f);
+                }
+            }
+        }
+        else if (m_form == Form::Dragon)
+        {
+            for (int i = 0; i < 11; ++i)
+            {
+                stand((1.1f + 0.24f * static_cast<float>(i)) * head / L, 1.15f - 0.07f * static_cast<float>(i), head * 0.4f, 0.13f);
+            }
         }
     }
     // The mouth line, parted right through the front of its snout
@@ -2213,23 +2463,6 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
         const glm::vec2 across{p.x / std::max(w, 1e-3f), (p.y - mouthY) / std::max(deep, 1e-3f)};
         const float slice = (glm::length(across) - 1.0f) * std::min(w, deep);
         return std::max(slice, std::max(mouthFront + 0.12f * head - p.z, p.z - mouthBack - 0.05f * head));
-    };
-    // A sea dragon's whiskers
-    const auto whiskers = [&](const glm::vec3& p)
-    {
-        float d = 1.0e9f;
-        if (m_form != Form::Dragon || p.z > head * 2.4f)
-        {
-            return d;
-        }
-        for (const float side : {-1.0f, 1.0f})
-        {
-            const glm::vec3 root{side * skullHalfWidth(mouthFront + 0.15f * head) * 0.9f, mouthY + 0.12f * R, mouthFront + 0.15f * head};
-            const glm::vec3 bend = root + glm::vec3(side * 0.7f * R, -0.9f * R, 0.5f * head);
-            d = std::min(d, Sdf::RoundCone(p, root - glm::vec3(side * 0.12f * R, 0.0f, 0.0f), bend, thin(0.07f * R, 0.0f), thin(0.045f * R, 0.0f)));
-            d = std::min(d, Sdf::RoundCone(p, bend, bend + glm::vec3(side * 0.3f * R, -0.5f * R, 1.1f * head), thin(0.045f * R, 0.0f), thin(0.015f * R, 0.0f)));
-        }
-        return d;
     };
     const auto throat = [&](const glm::vec3& p)
     {
@@ -2280,11 +2513,11 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
             for (const float side : {-1.0f, 1.0f})
             {
                 // Brows: ridges slanting down to the snout over each eye
-                const float ew = skullHalfWidth(eyeZ);
-                const float top = mouthY + skullHigh(eyeZ) * 1.0f;
-                h = Sdf::SmoothUnion(h, Sdf::RoundCone(p, glm::vec3(side * ew * 0.55f, top + 0.08f * R, eyeZ + 0.28f * head),
-                                                       glm::vec3(side * ew * 0.92f, top - 0.02f * R, eyeZ - 0.18f * head), 0.1f * R, 0.06f * R),
-                                     R * 0.05f);
+                const float behind = eyeZ + 0.2f * head;
+                const float before = eyeZ - 0.15f * head;
+                h = Sdf::SmoothUnion(h, Sdf::RoundCone(p, glm::vec3(side * skullHalfWidth(behind) * 0.52f, mouthY + skullHigh(behind) * 0.98f, behind),
+                                                       glm::vec3(side * skullHalfWidth(before) * 0.6f, mouthY + skullHigh(before) * 0.93f, before), 0.11f * R, 0.045f * R),
+                                     R * 0.07f);
                 // Its cheeks
                 h = Sdf::SmoothUnion(h, Sdf::Ellipsoid(p - glm::vec3(side * skullW * 0.82f, mouthY + 0.02f * R, mouthBack - 0.12f * head),
                                                        glm::vec3(0.3f * R, 0.3f * R, 0.32f * head)) * 0.8f,
@@ -2293,20 +2526,16 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
                 for (int k = 0; k < 3; ++k)
                 {
                     const float z = eyeZ - 0.12f * head + 0.14f * head * static_cast<float>(k);
-                    h = Sdf::SmoothUnion(h, glm::length(p - glm::vec3(side * skullHalfWidth(z) * 0.78f, mouthY + skullHigh(z) * 1.02f, z)) - 0.07f * R, R * 0.04f);
+                    h = Sdf::SmoothUnion(h, glm::length(p - glm::vec3(side * skullHalfWidth(z) * 0.5f, mouthY + skullHigh(z) * 0.98f, z)) - 0.075f * R, R * 0.05f);
                 }
-                // Bony spikes down the side of the lower jaw, pointing down and back
-                for (int k = 0; k < 4; ++k)
+                if (horned)
                 {
-                    const float z = glm::mix(mouthFront + 0.25f * head, mouthBack - 0.05f * head, static_cast<float>(k) / 3.0f);
-                    const glm::vec3 root{side * skullHalfWidth(z) * 0.88f, mouthY - jawDeep(z) * 0.7f, z};
-                    h = Sdf::SmoothUnion(h, Sdf::RoundCone(p, root, root + glm::vec3(side * 0.18f * R, -0.28f * R, 0.12f * head), 0.07f * R, thin(0.015f * R, 0.0f)), R * 0.03f);
-                }
                 // A horn swept back from behind each brow, and a shorter spine under it
                 const glm::vec3 hornRoot{side * skullHalfWidth(mouthBack) * 0.6f, mouthY + skullHigh(mouthBack) * 0.9f, mouthBack - 0.05f * head};
                 h = Sdf::SmoothUnion(h, Sdf::RoundCone(p, hornRoot, hornRoot + glm::vec3(side * 0.25f * R, 0.35f * R, 0.55f * head), 0.11f * R, thin(0.025f * R, 0.0f)), R * 0.05f);
                 const glm::vec3 spineRoot{side * skullHalfWidth(mouthBack) * 0.9f, mouthY + skullHigh(mouthBack) * 0.45f, mouthBack + 0.05f * head};
                 h = Sdf::SmoothUnion(h, Sdf::RoundCone(p, spineRoot, spineRoot + glm::vec3(side * 0.35f * R, 0.1f * R, 0.4f * head), 0.08f * R, thin(0.02f * R, 0.0f)), R * 0.05f);
+                }
                 // A nostril pit near the snout's end
                 h = Sdf::SmoothCut(h, Sdf::Ellipsoid(p - glm::vec3(side * skullHalfWidth(tipZ) * 0.55f, mouthY + skullHigh(tipZ) * 0.9f, tipZ + 0.12f * head),
                                                      glm::vec3(0.018f * R, 0.03f * R, 0.06f * head)) * 0.8f,
@@ -2323,26 +2552,28 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
             // Its eyes' sockets, under the brow
             for (const float side : {-1.0f, 1.0f})
             {
-                const float ew = skullHalfWidth(eyeZ);
-                const float top = mouthY + skullHigh(eyeZ) * 1.0f;
-                const glm::vec3 first{side * ew * 0.95f, top - 0.16f * R, eyeZ};
-                d = Sdf::SmoothCut(d, Sdf::RoundCone(p, first, first + glm::vec3(side * 0.2f * R, 0.0f, -0.05f * head), 0.13f * R, 0.11f * R), 0.03f * R);
-                const float ew2 = skullHalfWidth(eyeZ + 0.16f * head);
-                const glm::vec3 second{side * ew2 * 0.98f, mouthY + skullHigh(eyeZ + 0.16f * head) - 0.3f * R, eyeZ + 0.16f * head};
-                d = Sdf::SmoothCut(d, Sdf::RoundCone(p, second, second + glm::vec3(side * 0.16f * R, 0.0f, 0.0f), 0.1f * R, 0.085f * R), 0.03f * R);
+                for (int k = 0; k < 2; ++k)
+                {
+                    glm::vec3 out;
+                    const glm::vec3 on = eyeOn(k, side, out);
+                    const float wide = (k == 0 ? 0.115f : 0.09f) * R;
+                    d = Sdf::SmoothCut(d, Sdf::RoundCone(p, on, on + out * (0.2f * R) - glm::vec3(0.0f, 0.0f, 0.04f * head), wide, wide * 0.85f), 0.03f * R);
+                }
+            }
+        }
+        // The skin drawn up round the foot of each
+        for (const Fang& each : horn)
+        {
+            if (std::abs(p.z - each.base.z) < each.r * 6.0f)
+            {
+                d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, each.base - glm::vec3(0.0f, each.r, 0.0f), glm::mix(each.base, each.tip, 0.24f), each.r * 1.7f, each.r * 0.95f), each.r * 0.9f);
             }
         }
         switch (m_form)
         {
         case Form::Serpent:
-            if (crest)
-            {
-                for (int i = 2; i < 12; ++i)
-                {
-                    const float ct = static_cast<float>(i) / 13.0f;
-                    d = Sdf::SmoothUnion(d, 0.55f * Sdf::Ellipsoid(p - glm::vec3(0.0f, body(ct) * 0.85f, ct * L), glm::vec3(thin(0.08f * R, ct * L) * 1.3f, 0.5f * body(ct), 0.035f * L)), R * 0.15f);
-                }
-            }
+        case Form::Armoured:
+        case Form::Barbed:
             break;
         case Form::Eel:
             // A fin the length of its back and under its tail, a ribbon
@@ -2353,34 +2584,6 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
                 if (t > 0.45f)
                 {
                     d = Sdf::SmoothUnion(d, 0.55f * Sdf::Ellipsoid(glm::vec3(p.x, p.y + rise * 0.9f, (t - 0.75f) * L), glm::vec3(thin(0.05f * R, L) * 1.3f, 0.35f * R, 0.28f * L)), R * 0.1f);
-                }
-            }
-            break;
-        case Form::Armoured:
-        case Form::Barbed:
-        {
-            // A plate's ridge
-            const float r = std::fmod(std::max(t - head / L, 0.0f) * rings, 1.0f);
-            const float z = (t - r / rings) * L + 0.25f * L / rings;
-            if (t > head / L && t < 0.93f)
-            {
-                const float at = std::clamp(z / L, 0.0f, 1.0f);
-                const glm::vec3 base{0.0f, ringed(at) * 0.8f, z};
-                const glm::vec3 tip = base + glm::vec3(0.0f, (m_form == Form::Barbed ? 0.7f : 0.3f) * body(at), (m_form == Form::Barbed ? 0.35f : 0.15f) * L / rings);
-                d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, base, tip, thin(0.16f * body(at), z) * 1.2f, thin(0.02f * R, z)), R * 0.05f);
-            }
-            break;
-        }
-        case Form::Frilled:
-            // A frill round its neck, a fan of spines webbed between, laid back
-            if (p.z > head * 0.6f && p.z < head * 2.0f)
-            {
-                for (int i = 0; i < 9; ++i)
-                {
-                    const float a = glm::radians(-150.0f + 300.0f * static_cast<float>(i) / 8.0f);
-                    const glm::vec3 root{std::sin(a) * R * 0.6f, std::cos(a) * R * 0.6f, head * 1.0f};
-                    const glm::vec3 tip = root + glm::vec3(std::sin(a) * R * 1.3f, std::cos(a) * R * 1.3f, head * 0.6f);
-                    d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, root, tip, thin(0.14f * R, L), thin(0.06f * R, L)), R * 0.2f);
                 }
             }
             break;
@@ -2407,17 +2610,6 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
         }
         case Form::Dragon:
         {
-            // A mane of spines down its neck, laid back
-            if (p.z > head * 0.7f && p.z < head * 3.6f)
-            {
-                for (int i = 0; i < 8; ++i)
-                {
-                    const float z = head * (0.9f + 0.33f * static_cast<float>(i));
-                    const float r0 = body(std::clamp(z / L, 0.0f, 1.0f));
-                    const glm::vec3 root{0.0f, r0 * 0.8f, z};
-                    d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, root, root + glm::vec3(0.0f, r0 * 0.9f, head * 0.45f), thin(0.12f * R, L) * 1.2f, thin(0.02f * R, L)), R * 0.08f);
-                }
-            }
             for (const float side : {-1.0f, 1.0f})
             {
                 const float r0 = body(0.17f);
@@ -2427,21 +2619,37 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
             }
             break;
         }
+        case Form::Starved:
+        {
+            // Ribs, a backbone, and its belly drawn up under them
+            const float r = body(t);
+            const float on = glm::smoothstep(0.15f, 0.2f, t) * (1.0f - glm::smoothstep(0.62f, 0.8f, t));
+            const float side = glm::smoothstep(0.25f, 0.65f, std::abs(p.x) / r) * (1.0f - glm::smoothstep(0.45f, 0.85f, p.y / r));
+            d -= on * side * std::cos((t * 30.0f - 0.3f * p.y / r) * kTau) * r * 0.08f;
+            d += on * glm::smoothstep(-0.35f, -0.95f, p.y / r) * r * 0.22f;
+            const float each = 0.03f;
+            const float at = std::max(std::round(t / each) * each, head * 1.3f / L);
+            if (at < 0.96f)
+            {
+                const float size = body(at);
+                d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, glm::vec3(0.0f, size * 0.85f, at * L), glm::vec3(0.0f, size * 1.25f, (at + 0.008f) * L), thin(0.22f * size, L), thin(0.1f * size, L)), size * 0.16f);
+            }
+            break;
+        }
         case Form::Count:
             break;
         }
-        d = std::min(d, whiskers(p));
         return d + (Sdf::Fbm(p / (R * 0.7f), grain, 2) - 0.5f) * R * bumps;
     };
-    const float reachX = R * (m_form == Form::Frilled ? 2.6f : m_form == Form::Paddled ? 2.9f : m_form == Form::Dragon ? 2.3f : 1.8f);
-    const float reachY = R * (m_form == Form::Frilled ? 2.6f : m_form == Form::Barbed ? 2.4f : m_form == Form::Paddled ? 1.9f : m_form == Form::Dragon ? 2.4f : 1.8f) *
+    const float reachX = R * (m_form == Form::Paddled ? 2.9f : m_form == Form::Dragon ? 2.3f : 1.8f);
+    const float reachY = R * (m_form == Form::Barbed ? 2.4f : m_form == Form::Paddled ? 1.9f : m_form == Form::Dragon ? 2.4f : 1.8f) *
                          squash.y;
     // Its lower jaw, apart from the rest
     m_jawHinge = glm::vec3(0.0f, mouthY, mouthBack);
     // How much of a point of its head goes with the jaw as it opens
     const auto jawWeight = [&](const glm::vec3& p)
     {
-        if (p.y > mouthY || whiskers(p) < 0.06f * R)
+        if (p.y > mouthY)
         {
             return 0.0f;
         }
@@ -2509,10 +2717,10 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
         }
     };
     const float front = -1.1f * head * snout - 0.15f * head;
-    const float neckEnd = head * (m_form == Form::Frilled || m_form == Form::Dragon ? 2.2f : 1.5f);
+    const float neckEnd = head * (m_form == Form::Dragon ? 2.2f : 1.5f);
     part([&](const glm::vec3& p) { return std::max(field(p), neckEnd - head * 0.3f - p.z); }, {-reachX, -reachY, neckEnd - head * 0.4f}, {reachX, reachY, 1.04f * L}, cell, 13000,
          false);
-    const glm::vec3 headLo{-std::min(reachX, std::max(skullW * 1.6f, R * 1.4f) + (m_form == Form::Dragon ? R * 1.4f : 0.0f)), -reachY, front};
+    const glm::vec3 headLo{-std::min(reachX, std::max(skullW * 1.6f, R * 1.4f)), -reachY, front};
     const glm::vec3 headHi{-headLo.x, reachY, neckEnd};
     const auto inset = [&](float z) { return cell * 0.35f * glm::smoothstep(neckEnd - head * 0.45f, neckEnd, z); };
     part([&](const glm::vec3& p)
@@ -2525,7 +2733,7 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
          headLo, headHi, fine, 22000, true);
     // Its teeth and fangs
     {
-        const auto cone = [&](const glm::vec3& base, const glm::vec3& tip, float radius)
+        const auto cone = [&](const glm::vec3& base, const glm::vec3& tip, float radius, const glm::vec3& foot = {0.62f, 0.56f, 0.46f}, const glm::vec3& end = {0.9f, 0.87f, 0.78f})
         {
             constexpr int kSides = 10;
             const glm::vec3 axis = glm::normalize(tip - base + glm::vec3(1e-5f));
@@ -2542,12 +2750,12 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
                 MeshVertex ring;
                 ring.position = root + out * radius;
                 ring.normal = glm::normalize(out * length + axis * radius);
-                ring.color = SkinColour(glm::vec3(0.62f, 0.56f, 0.46f), 0.9f);
+                ring.color = SkinColour(foot, 0.9f);
                 mesh.vertices.push_back(ring);
                 MeshVertex point;
                 point.position = tip;
                 point.normal = ring.normal;
-                point.color = SkinColour(glm::vec3(0.9f, 0.87f, 0.78f), 0.9f);
+                point.color = SkinColour(end, 0.9f);
                 mesh.vertices.push_back(point);
             }
             for (int k = 0; k < kSides; ++k)
@@ -2566,6 +2774,10 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
         for (const Fang& fang : fangs)
         {
             cone(fang.base, fang.tip, fang.r);
+        }
+        for (const Fang& each : horn)
+        {
+            cone(each.base, each.tip, each.r, glm::mix(m_look.skin * 0.5f, glm::vec3(0.16f, 0.12f, 0.09f), 0.6f), {0.42f, 0.36f, 0.28f});
         }
     }
 
@@ -2618,11 +2830,10 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
         for (const float side : {-1.0f, 1.0f})
         {
             // In the socket under its brow
-            const float z = eyeZ + 0.16f * head * static_cast<float>(k);
-            const float ew = skullHalfWidth(z);
             const float r = k == 0 ? eyeR : eyeR * 0.8f;
-            const float y = k == 0 ? mouthY + skullHigh(z) - 0.16f * R : mouthY + skullHigh(z) - 0.3f * R;
-            eyes.push_back(glm::vec4(side * (ew * (k == 0 ? 0.95f : 0.98f) - r * 0.35f), y, z - r * 0.2f, r));
+            glm::vec3 out;
+            const glm::vec3 on = eyeOn(k, side, out);
+            eyes.push_back(glm::vec4(on - out * (r * 0.35f) - glm::vec3(0.0f, 0.0f, r * 0.2f), r));
         }
     }
     MakeBeads(eyes, 0.75f);
@@ -2750,7 +2961,16 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
         {
             for (int k = 0; k < N; ++k)
             {
-                spine[static_cast<size_t>(k)] = alongTrail(link * static_cast<float>(k));
+                // Taken over a stretch of the way it went, so a corner in that is rounded as each joint comes to it
+                const float at = link * static_cast<float>(k);
+                const float either = std::min(at, link);
+                glm::vec3 sum = alongTrail(at) * 4.0f;
+                for (int n = 1; n < 4; ++n)
+                {
+                    const float off = either * static_cast<float>(n) * 0.25f;
+                    sum += (alongTrail(at - off) + alongTrail(at + off)) * static_cast<float>(4 - n);
+                }
+                spine[static_cast<size_t>(k)] = sum / 16.0f;
                 // Kept in the water, all of it, unless it means to come up
                 glm::vec3& p = spine[static_cast<size_t>(k)];
                 const float r = k < static_cast<int>(m_radius.size()) ? m_radius[static_cast<size_t>(k)] : 1.0f;
@@ -2839,10 +3059,9 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
                     const glm::vec3 to = spine[static_cast<size_t>(k)] - meant;
                     next = glm::length(to) > 1e-4f ? glm::normalize(to) : last;
                     const float bend = std::acos(std::clamp(glm::dot(last, next), -1.0f, 1.0f));
-                    if (bend > kMostBend)
-                    {
-                        next = glm::normalize(glm::mix(last, next, kMostBend / bend) + glm::vec3(1e-6f));
-                    }
+                    // Stiffer the nearer it comes to as far as it goes
+                    const float over = bend / kMostBend;
+                    next = glm::normalize(glm::mix(last, next, 1.0f / std::sqrt(std::sqrt(1.0f + over * over * over * over))) + glm::vec3(1e-6f));
                 }
                 ways[static_cast<size_t>(k)] = next;
                 meant = spine[static_cast<size_t>(k)];
@@ -2967,12 +3186,13 @@ void Giant::PoseDeadWalker()
         std::vector<GiantRagdoll::Piece> pieces;
         const glm::mat4& hull = m_skinning[0];
         const glm::vec3 middle{hull[3]};
-        const glm::vec3 lengthwise = glm::normalize(glm::vec3(hull[2]) + glm::vec3(0.0f, 0.0f, 1e-5f));
+        const glm::vec3 lengthwise = glm::normalize(glm::vec3(hull[m_upright ? 1 : 2]) + glm::vec3(0.0f, 0.0f, 1e-5f));
+        const float half = m_upright ? m_bodyRadii.y : m_bodyRadii.z;
         GiantRagdoll::Piece body;
         body.bone = 0;
-        body.radius = std::min(m_bodyRadii.x, m_bodyRadii.y) * 0.9f;
-        body.start = middle - lengthwise * m_bodyRadii.z;
-        body.end = middle + lengthwise * m_bodyRadii.z;
+        body.radius = std::min(m_bodyRadii.x, m_upright ? m_bodyRadii.z : m_bodyRadii.y) * 0.9f;
+        body.start = middle - lengthwise * half;
+        body.end = middle + lengthwise * half;
         body.density = 250.0f;
         pieces.push_back(body);
         for (size_t k = 0; k < m_legs.size(); ++k)
@@ -3015,6 +3235,10 @@ void Giant::PoseDeadWalker()
             {
                 carried.emplace_back(ToeBone(k, toe), static_cast<int>(3 + 2 * k));
             }
+        }
+        for (size_t k = 0; k < m_arms.size(); ++k)
+        {
+            carried.emplace_back(ArmBone(k), 0);
         }
         m_ragdoll.Start(m_physics, pieces, m_skinning, m_velocity, carried);
         m_fallSpeed = 0.0f;

@@ -90,10 +90,10 @@ public:
         Serpent,  // a sea serpent, a crest down its back on some
         Eel,
         Armoured,
-        Frilled,  // a frill of webbed spines round its neck
         Barbed,
         Paddled,
         Dragon,   // a sea dragon
+        Starved,  // its bones showing
         Count
     };
 
@@ -360,6 +360,7 @@ private:
     struct Leg
     {
         glm::vec3 hip{0.0f};  // on the hull, in its own frame
+        glm::vec3 stance{0.0f}; // where its foot belongs, from its middle, turned as it is
         glm::vec3 foot{0.0f}; // planted, in the world
         glm::vec3 from{0.0f};
         glm::vec3 to{0.0f};
@@ -482,7 +483,21 @@ private:
     // Dead, a ragdoll (GiantRagdoll)
     GiantRagdoll m_ragdoll;
     float m_legThick = 1.0f;
-    float m_legSpread = 1.0f; // from its middle to its feet, standing
+    // Its skin, and its colours with it where it is bare
+    void PickHide(bool bare);
+    const char* m_hide = nullptr;
+    const char* m_build = "";  // what kind of body it has
+    bool m_upright = false;    // its body on end
+    // A withered arm against its chest
+    struct Arm
+    {
+        glm::vec3 shoulder{0.0f};
+        float side = 1.0f;
+        float phase = 0.0f;
+    };
+    std::vector<Arm> m_arms;
+    float m_armsOut = 0.0f; // held out before it, hunting
+    int ArmBone(size_t arm) const { return static_cast<int>(3 + (4 + kToes) * m_legs.size() + arm); }
     // How far up its foot its ankle is, in thicknesses of its leg; its light's size against its height
     static constexpr float kAnkle = 0.6f;
     static constexpr float kLampSize = 0.02f;

@@ -11,19 +11,27 @@ desktops eventually, and when that work starts it gets a folder beside this one.
 | Script | What it does |
 |---|---|
 | `Play.cmd` | Builds if anything changed, then starts the game. The one to double-click. |
-| `build.cmd [preset]` | Configures if needed, then builds. Default preset `windows-debug`. |
+| `build.cmd [preset] [target]` | Configures if needed, then builds. Default preset `windows-debug`. Waits if another build is running. |
 | `test.cmd [preset]` | Runs the unit tests through CTest. |
-| `run.cmd [preset] [args]` | Starts an already built game. |
-| `smoke.cmd [preset]` | Headless 60-frame run. Requires a screenshot out the other side and fails on any logged error. |
 | `package.cmd [preset]` | Lays out a folder and zips it. With no preset it does two: the shipping build as `ProjectPredation.zip`, and `windows-relwithdebinfo` as `ProjectPredation-dev.zip`, which keeps the console and the debug tools. |
 | `clean.cmd [all]` | Clears vcpkg working trees. `all` also deletes every preset's compiled output, keeping the shared dependency tree. |
 | `vsenv.cmd` | Finds MSVC through `vswhere` and sets up the x64 environment. The others call it; you do not. |
 
 
+## Blender/Suit
+
+What the crew suit is made with. In order, from the full model to the game's own file:
+
+| Script | What it does |
+|---|---|
+| `suitlib.py` `build_body.py` `build_gear.py` `surface.py` | The full-detail suit, built inside Blender. |
+| `game.py` | The light copy for the game: its skeleton, texture layout and export. |
+| `build_options.py` `build_clothes.py` `export_options.py` | The suit locker's other parts and the work clothes, exported without touching `suit.blend`. |
+| `gloves.py` `cuffs.py` `stripe.py` | The hands, their cuffs and the helmet's band, put straight into `suit.psuit` after an export. |
+
 ## The window-holding preamble
 
-Every `.cmd` here starts with the same eleven lines. They are worth explaining once rather than
-eleven times.
+Every `.cmd` here but `vsenv.cmd` starts with the same lines. They are worth explaining once.
 
 When Explorer runs a double-clicked script it starts `cmd /c`, and `/c` closes the window the
 instant the script finishes. Everything the script printed goes with it, so a run that worked and

@@ -27,7 +27,12 @@
       "name": "windows-relwithdebinfo",
       "displayName": "Windows RelWithDebInfo",
       "inherits": "windows-base",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "PRED_DEV_TOOLS": "ON" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "PRED_DEV_TOOLS": "ON",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "/O2 /Ob2 /DNDEBUG",
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "Embedded"
+      }
     },
     {
       "name": "windows-release",

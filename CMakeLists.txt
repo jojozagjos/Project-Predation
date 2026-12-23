@@ -1,9 +1,31 @@
 cmake_minimum_required(VERSION 3.28)
 
+# The libraries are only looked through again when what is asked for has changed: that check takes a minute and says nothing
+file(GLOB_RECURSE _pred_wanted "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ports/*")
+set(_pred_libraries "${VCPKG_TARGET_TRIPLET}")
+foreach(_file IN LISTS _pred_wanted ITEMS "${CMAKE_CURRENT_SOURCE_DIR}/vcpkg.json")
+    file(SHA256 "${_file}" _hash)
+    string(APPEND _pred_libraries " ${_hash}")
+endforeach()
+set(_pred_stamp "${VCPKG_INSTALLED_DIR}/.predation-${VCPKG_TARGET_TRIPLET}")
+set(_pred_installed "")
+if(DEFINED VCPKG_INSTALLED_DIR AND EXISTS "${_pred_stamp}" AND EXISTS "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share")
+    file(READ "${_pred_stamp}" _pred_installed)
+endif()
+if(_pred_installed STREQUAL _pred_libraries)
+    set(VCPKG_MANIFEST_INSTALL OFF CACHE BOOL "Install the libraries as part of configuring" FORCE)
+else()
+    set(VCPKG_MANIFEST_INSTALL ON CACHE BOOL "Install the libraries as part of configuring" FORCE)
+endif()
+
 project(ProjectPredation
     VERSION 0.5.0
     DESCRIPTION "Project Predation - first-person multiplayer horror extraction game"
     LANGUAGES C CXX)
+
+if(DEFINED VCPKG_INSTALLED_DIR)
+    file(WRITE "${_pred_stamp}" "${_pred_libraries}")
+endif()
 
 # ---------------------------------------------------------------------------
 # Global options
@@ -15,6 +37,8 @@ option(PRED_DEV_TOOLS "Build the in-game developer tools: the model editor and i
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# No C++ modules here, so no pass over every file looking for them
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 

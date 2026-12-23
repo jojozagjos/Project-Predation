@@ -49,6 +49,19 @@ enum class HeadShape : uint8_t
     Count
 };
 
+// What is wrong with some of them, whatever their build
+enum class Deformity : uint8_t
+{
+    None,
+    OpenRibs, // the ribs parted and what is inside them showing
+    ManyArms, // rows of thin arms down the body
+    Swollen,
+    LongNeck,
+    Count
+};
+
+const char* DeformityName(Deformity deformity);
+
 const char* BodyBuildName(BodyBuild build);
 const char* HeadShapeName(HeadShape shape);
 
@@ -236,6 +249,7 @@ struct CreatureAnatomy
 
     BodyBuild build = BodyBuild::Ordinary;
     HeadShape headShape = HeadShape::Ordinary;
+    Deformity deformity = Deformity::None;
     // Built as a person is, upright on two legs with long arms
     bool person = false;
     SkinPattern pattern = SkinPattern::Mottled;

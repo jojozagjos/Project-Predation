@@ -1,4 +1,7 @@
 set(PRED_GAME_SOURCES
+    # The slowest to compile first, so that nothing is left waiting for them at the end
+    World/SiteMap.cpp
+    Creature/CreatureSkin.cpp
     PredationGame.h
     PredationGame.cpp
     PredationGameShared.h
@@ -150,13 +153,13 @@ set(PRED_GAME_SOURCES
     Creature/CreatureAnatomy.h
     Creature/CreatureAnatomy.cpp
     Creature/CreatureSkin.h
-    Creature/CreatureSkin.cpp
     Creature/CreatureRig.h
     Creature/CreatureRig.cpp
     Creature/CreatureRagdoll.h
     Creature/CreatureRagdoll.cpp
     Creature/Giant.h
     Creature/Giant.cpp
+    Creature/GiantShape.cpp
     Creature/GiantStrands.cpp
     Creature/GiantRagdoll.cpp
     Creature/Creature.h
@@ -191,7 +194,6 @@ set(PRED_GAME_SOURCES
     World/SitePlan.cpp
     World/SiteTerrain.cpp
     World/SiteMap.h
-    World/SiteMap.cpp
     World/SitePrints.cpp
     World/SeaFloor.cpp
     World/SiteScatter.cpp

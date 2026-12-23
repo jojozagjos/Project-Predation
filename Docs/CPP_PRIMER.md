@@ -259,7 +259,7 @@ Scripts\Windows\test.cmd windows-debug
 ```
 
 ```bash
-Scripts\Windows\run.cmd windows-debug
+Scripts\Windows\Play.cmd windows-debug
 ```
 
 **In VS Code:** install the CMake Tools and C/C++ extensions (already recommended in

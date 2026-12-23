@@ -31,7 +31,7 @@ Or, from a command prompt:
 ```
 Scripts\Windows\build.cmd            (configure + build, preset windows-debug)
 Scripts\Windows\test.cmd             (run unit tests)
-Scripts\Windows\run.cmd              (launch the game)
+Scripts\Windows\Play.cmd             (build what changed, then launch the game)
 ```
 
 What each script does is in [Scripts/README.md](Scripts/README.md).

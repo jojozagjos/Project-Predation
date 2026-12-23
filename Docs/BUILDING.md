@@ -28,13 +28,8 @@ The helper scripts locate MSVC through `vswhere`, set up the x64 environment, an
 Scripts\Windows\build.cmd                    configure + build   (windows-debug)
 Scripts\Windows\build.cmd windows-release    other presets: windows-relwithdebinfo, windows-release
 Scripts\Windows\test.cmd                     run unit tests through CTest
-Scripts\Windows\run.cmd                      launch the game
-Scripts\Windows\smoke.cmd                    headless 60-frame run: screenshot + log check
+Scripts\Windows\Play.cmd                     build what changed and launch the game (windows-relwithdebinfo)
 ```
-
-`smoke.cmd` is the fastest way to answer "is it still fundamentally working?" without looking at a window.
-It runs the game headless for 60 frames, requires a real screenshot to come out the other side, and fails if
-anything logged an error. Run it before every commit.
 
 The first configure builds every dependency through vcpkg (SDL3, bgfx, ImGui, spdlog, Catch2, ...).
 Expect 15 to 30 minutes on a laptop. Later configures reuse the vcpkg binary cache.
@@ -84,7 +79,7 @@ already declares:
 }
 ```
 
-Then build with `Scripts\Windows\build.cmd local-debug`, and set `PRED_BUILD_DIR` before `Scripts\Windows\run.cmd`.
+Then build with `Scripts\Windows\build.cmd local-debug` and start the game from its `bin` folder.
 
 ## 5. Triplets and linking
 
@@ -141,8 +136,8 @@ build\windows-debug\bin\ProjectPredation.exe --frames 30 --screenshot build\shot
 | Preset | What it is |
 |---|---|
 | `windows-debug` | Everyday development. Assertions on, no optimisation, slow. |
-| `windows-relwithdebinfo` | Optimised but debuggable. For chasing something that only happens fast. |
-| `windows-release` | Optimised. What you play while working on the game. |
+| `windows-relwithdebinfo` | Optimised and debuggable. What `Play.cmd` builds and starts, and what you play while working on the game. |
+| `windows-release` | Optimised, with nothing kept for debugging. |
 | `windows-shipping` | What other people get. Same code with `PRED_DEV_TOOLS=OFF`. |
 
 The first three are developer builds: the model editor is on the title screen and its commands are

@@ -98,9 +98,9 @@ TEST_CASE("Every body can stand: legs reach the ground with the knee bent, and t
         const size_t carried = static_cast<size_t>(std::count_if(a.legs.begin(), a.legs.end(), [](const LegPair& pair) { return pair.held; }));
         if (a.plan == BodyPlan::Crawler)
         {
-            REQUIRE((limbs == 2 || limbs == 3));
+            REQUIRE((limbs - carried == 2 || limbs - carried == 3));
             CHECK(a.legs.front().arm);
-            CHECK_FALSE(a.legs.back().arm);
+            CHECK_FALSE(a.legs[limbs - carried - 1].arm);
             CHECK(a.tailLength == 0.0f);
         }
         else if (a.plan == BodyPlan::Hexapod)
@@ -112,7 +112,7 @@ TEST_CASE("Every body can stand: legs reach the ground with the knee bent, and t
         {
             // And arms it carries, if it has any
             REQUIRE(limbs - carried == pairs);
-            CHECK(carried <= 2);
+            CHECK(carried <= (a.deformity == Deformity::ManyArms ? 5u : 2u));
         }
         const size_t pairsDrawn = limbs;
         REQUIRE(pose.legs.size() == pairsDrawn * 2);

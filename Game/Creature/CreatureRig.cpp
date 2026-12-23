@@ -1129,10 +1129,10 @@ void CreatureRig::Update(const RigInput& input)
         if (pair.held && reach <= 0.0f && input.airborne <= 0.0f)
         {
             const float span = pair.upper + pair.lower;
-            const float beat = std::sin(input.time * 1.7f + leg.side * 0.9f) * 0.02f + std::sin(m_stride * glm::pi<float>() / stepLength + (leg.side > 0.0f ? 0.0f : glm::pi<float>())) * 0.05f * pace;
-            const float fidget = std::max(std::sin(input.time * 0.61f + leg.side * 1.3f) - 0.82f, 0.0f) * 0.55f * (1.0f - still);
+            const float beat = std::sin(input.time * 1.7f + leg.side * 0.9f - pair.along * 6.0f) * 0.02f + std::sin(m_stride * glm::pi<float>() / stepLength + (leg.side > 0.0f ? 0.0f : glm::pi<float>())) * 0.05f * pace;
+            const float fidget = std::max(std::sin(input.time * 0.61f + leg.side * 1.3f - pair.along * 4.0f) - 0.82f, 0.0f) * 0.55f * (1.0f - still);
             foot = hip + CreatureAnatomy::HeldAt(pair, leg.side) + glm::vec3(0.0f, span * (beat + fidget * 0.5f), -span * (beat * 0.6f + fidget));
-            if (a.person)
+            if (a.person && pair.along < 0.05f)
             {
                 // Hanging at its sides, swung by its stride, and drawn up the lower it goes
                 const float sway = std::sin(m_stride * glm::pi<float>() / stepLength + (leg.side > 0.0f ? 0.0f : glm::pi<float>())) * 0.16f * span * pace;

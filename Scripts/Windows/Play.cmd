@@ -16,11 +16,12 @@ exit /b %errorlevel%
 setlocal
 set "ROOT=%~dp0..\..\"
 set "PRESET=%~1"
-if "%PRESET%"=="" set "PRESET=windows-release"
+if "%PRESET%"=="" set "PRESET=windows-relwithdebinfo"
 set "EXE=%ROOT%build\%PRESET%\bin\ProjectPredation.exe"
 
 if exist "%EXE%" (
-    echo [play] Building anything that has changed...
+    echo [play] Checking for anything that has changed. This can take a few minutes after a big change;
+    echo [play] the numbers below count up as it goes.
 ) else (
     echo [play] First build. This one takes a while; every one after it is seconds.
 )
@@ -29,7 +30,7 @@ rem A file held for a moment by something else (an antivirus looking at what was
 rem file") fails a build that goes through the next time, so a failed build is tried again, after a pause to let go of it.
 set TRIES=0
 :build
-call "%~dp0build.cmd" %PRESET%
+call "%~dp0build.cmd" %PRESET% ProjectPredation
 if not errorlevel 1 goto :built
 set /a TRIES+=1
 if %TRIES% geq 4 (

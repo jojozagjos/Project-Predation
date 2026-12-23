@@ -78,7 +78,8 @@ TEST_CASE("At rest the skeleton leaves the skin where it was built", "[creature]
     {
         furthest = std::max(furthest, glm::distance(posed[v].position, skin.mesh.vertices[v].position));
     }
-    CHECK(furthest < 0.12f);
+    // The arms it carries work a little
+    CHECK(furthest < 0.16f);
 }
 
 TEST_CASE("Turning on the spot, a creature steps round rather than spinning on planted feet", "[creature][rig]")
@@ -98,8 +99,14 @@ TEST_CASE("Turning on the spot, a creature steps round rather than spinning on p
         input.time += input.dt;
         rig.Update(input);
     }
+    const CreatureAnatomy::RestPose pose = anatomy.Rest();
+    const auto carried = [&](size_t f) { return pose.legs[f].pair->held; };
     for (size_t f = 0; f < start.size(); ++f)
     {
+        if (carried(f))
+        {
+            continue;
+        }
         CHECK(glm::distance(rig.Feet()[f].planted, start[f].planted) < 1e-4f);
     }
     // A half turn
@@ -117,6 +124,10 @@ TEST_CASE("Turning on the spot, a creature steps round rather than spinning on p
     for (size_t f = 0; f < start.size(); ++f)
     {
         INFO("foot " << f);
+        if (carried(f))
+        {
+            continue;
+        }
         CHECK(glm::distance(rig.Feet()[f].planted, start[f].planted) > 0.05f);
         CHECK(std::abs(std::remainder(rig.Feet()[f].yaw - glm::pi<float>(), glm::two_pi<float>())) < 0.3f);
         CHECK_FALSE(rig.Feet()[f].stepping);
@@ -298,6 +309,10 @@ TEST_CASE("Every new part of a body's outline turns up, and each makes a sound s
         {"spurs", [](const CreatureAnatomy& a) { return a.spurs; }},
         {"fins", [](const CreatureAnatomy& a) { return a.fins > 0; }},
         {"a belly", [](const CreatureAnatomy& a) { return a.belly > 0.0f; }},
+        {"ribs open, on all fours", [](const CreatureAnatomy& a) { return a.deformity == Deformity::OpenRibs && !a.person && a.plan != BodyPlan::Crawler; }},
+        {"rows of arms", [](const CreatureAnatomy& a) { return a.deformity == Deformity::ManyArms; }},
+        {"a swollen body", [](const CreatureAnatomy& a) { return a.deformity == Deformity::Swollen; }},
+        {"a long neck", [](const CreatureAnatomy& a) { return a.deformity == Deformity::LongNeck; }},
     };
     for (const Wanted& want : wanted)
     {
@@ -325,6 +340,35 @@ TEST_CASE("Every new part of a body's outline turns up, and each makes a sound s
         }
         CHECK(skin.mesh.ComputeBounds().min.y > -0.06f);
     }
+}
+
+TEST_CASE("A creature whose ribs are open is still one piece, and its rows of arms are never walked on", "[creature][skin]")
+{
+    int open = 0;
+    int armed = 0;
+    for (uint32_t seed = 1; seed <= 400 && (open < 4 || armed < 4); ++seed)
+    {
+        const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
+        INFO("seed " << seed << ": " << anatomy.Describe());
+        if (anatomy.deformity == Deformity::ManyArms && armed < 4)
+        {
+            ++armed;
+            const auto held = std::count_if(anatomy.legs.begin(), anatomy.legs.end(), [](const LegPair& pair) { return pair.held; });
+            CHECK(held >= 2);
+            CHECK(anatomy.legs.size() > static_cast<size_t>(held));
+        }
+        if (anatomy.deformity == Deformity::OpenRibs && open < 4)
+        {
+            ++open;
+            const CreatureSkin skin = CreatureSkin::Build(anatomy);
+            const AABB bounds = skin.mesh.ComputeBounds();
+            // Nothing of it lost with a part cut off
+            CHECK(bounds.max.z - bounds.min.z > anatomy.length * 0.9f);
+            CHECK(bounds.min.y < 0.08f);
+        }
+    }
+    CHECK(open == 4);
+    CHECK(armed == 4);
 }
 
 TEST_CASE("Walking and running, a foot put down is not lifted again the moment it lands: no skipped steps", "[creature][rig]")
@@ -381,11 +425,12 @@ TEST_CASE("Some six-legged builds are many-legged runners: four to seven pairs, 
         const uint32_t seed = CreatureSeed::Chosen(r * 2654435761u, ColourFamily::Slate, CreatureSize::Usual, BodyPlan::Hexapod);
         const CreatureAnatomy a = CreatureAnatomy::FromSeed(seed);
         REQUIRE(a.plan == BodyPlan::Hexapod);
-        if (a.legs.size() > 3)
+        const auto walkedOn = std::count_if(a.legs.begin(), a.legs.end(), [](const LegPair& pair) { return !pair.held; });
+        if (walkedOn > 3)
         {
             ++many;
             example = example == 0 ? seed : example;
-            CHECK(a.legs.size() <= 7);
+            CHECK(walkedOn <= 7);
             CHECK(a.Describe().find("many-legged") != std::string::npos);
         }
     }
