@@ -120,7 +120,17 @@ std::vector<glm::vec3> PredationGame::NavTriangles() const
     std::vector<glm::vec3> all = m_app->GetPhysics().StaticTriangles();
     if (!m_facility.Built())
     {
-        return all;
+        // Parts of vehicles not in use are kept far under the ground
+        std::vector<glm::vec3> above;
+        above.reserve(all.size());
+        for (size_t i = 0; i + 2 < all.size(); i += 3)
+        {
+            if (std::min({all[i].y, all[i + 1].y, all[i + 2].y}) > -200.0f)
+            {
+                above.insert(above.end(), {all[i], all[i + 1], all[i + 2]});
+            }
+        }
+        return above;
     }
     const bool site = NavOfSite();
     const SitePlan& plan = m_facility.Plan();

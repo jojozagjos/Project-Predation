@@ -301,7 +301,6 @@ TEST_CASE("Every new part of a body's outline turns up, and each makes a sound s
         bool (*has)(const CreatureAnatomy&);
     };
     const Wanted wanted[] = {
-        {"a club", [](const CreatureAnatomy& a) { return a.tailEnd == TailEnd::Club; }},
         {"a fan", [](const CreatureAnatomy& a) { return a.tailEnd == TailEnd::Fan; }},
         {"spikes", [](const CreatureAnatomy& a) { return a.tailEnd == TailEnd::Spikes; }},
         {"tusks", [](const CreatureAnatomy& a) { return a.tusks > 0; }},

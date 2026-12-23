@@ -121,7 +121,6 @@ extern CVar<float> cv_vignette;
 extern CVar<float> cv_eyeAdapt;
 extern CVar<float> cv_eyeReference;
 extern CVar<bool> cv_crosshair;
-extern CVar<bool> cv_showKeys;
 extern CVar<bool> cv_showFps;
 extern CVar<bool> cv_voiceEnabled;
 // How a body goes down from the blow that killed it

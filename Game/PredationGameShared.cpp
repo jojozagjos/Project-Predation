@@ -120,7 +120,6 @@ CVar<float> cv_vignette{"r.vignette", 0.35f, "How much the edges of the picture 
 CVar<float> cv_eyeAdapt{"r.adapt", 0.25f, "How far the eye adapts to how bright the picture is: 0 not at all, 1 all the way"};
 CVar<float> cv_eyeReference{"r.adapt_reference", 0.11f, "The brightness the picture is set for, that the eye adapts towards"};
 CVar<bool> cv_crosshair{"hud.crosshair", true, "Draw the crosshair", CVarFlags::Archive};
-CVar<bool> cv_showKeys{"hud.keys", true, "Show the keys for what is in hand and what can be done now", CVarFlags::Archive};
 CVar<bool> cv_showFps{"hud.show_fps", false, "Show the frame rate in the corner", CVarFlags::Archive};
 CVar<bool> cv_voiceEnabled{"audio.voice", true, "Send and hear proximity voice", CVarFlags::Archive};
 glm::vec3 DeathPush(const glm::vec3& direction)

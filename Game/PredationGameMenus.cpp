@@ -1122,11 +1122,6 @@ void PredationGame::DrawSettings()
             check("hud.crosshair", GetSettingBool("hud.crosshair", true));
             ImGui::PopID();
 
-            ImGui::PushID("keys");
-            SettingsRow("Show keys", "hud.keys");
-            check("hud.keys", GetSettingBool("hud.keys", true));
-            ImGui::PopID();
-
             ImGui::PushID("fps");
             SettingsRow("Show frame rate", "hud.show_fps");
             check("hud.show_fps", GetSettingBool("hud.show_fps", false));

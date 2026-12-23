@@ -1497,3 +1497,6 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1438 | (Your note) Things lying in the airlocks | Bags, luggage and fallen chairs are kept out of every airlock, as papers and stains already were |
 | 1439 | (Your note) The slot beside an airlock | An airlock inside a building goes out to the room's wall wherever that is within 2.2 m; it was meant to before, but the gap was always just over the limit and left a dead slot |
 | 1440 | (Your note) A clean room's door saying airlock | Only a way out says it |
+| 1441 | (Your note) No ball on the end of tails | The clubbed tail is gone; those creatures now have plain tails. |
+| 1442 | (Your note) The controls list is off the screen | Removed altogether, with its setting. |
+| 1443 | (Your note) Creatures can be spawned on the test map again | Vehicle parts kept 5 km under the ground were being counted as places to walk, which lost the real floor. They are left out now. |

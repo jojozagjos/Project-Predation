@@ -84,7 +84,6 @@ const char* SkinPatternName(SkinPattern pattern);
 enum class TailEnd : uint8_t
 {
     Plain,
-    Club,
     Fan,
     Spikes,
     Count

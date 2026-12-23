@@ -621,10 +621,6 @@ private:
     void DrawBelt();
     float BeltTop() const;
     void DrawRounds(const WeaponDefinition& weapon);
-    // The keys for what can be done now, over the gauges, as they are bound
-    void DrawKeys();
-    // How far down the screen they come
-    float m_gaugesUp = 0.0f;
     glm::vec2 VisorDrift() const;
     struct HudGauge
     {

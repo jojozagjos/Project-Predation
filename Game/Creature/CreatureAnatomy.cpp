@@ -191,7 +191,7 @@ const char* SkinPatternName(SkinPattern pattern)
 
 const char* TailEndName(TailEnd end)
 {
-    static const char* const kNames[] = {"plain", "club", "fan", "spikes"};
+    static const char* const kNames[] = {"plain", "fan", "spikes"};
     return end < TailEnd::Count ? kNames[static_cast<size_t>(end)] : "?";
 }
 
@@ -762,7 +762,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         if (a.tailLength > 0.3f)
         {
             const float end = more.Unit();
-            a.tailEnd = end < 0.12f ? TailEnd::Club : end < 0.24f ? TailEnd::Plain : end < 0.32f ? TailEnd::Fan : end < 0.42f ? TailEnd::Spikes : TailEnd::Plain;
+            a.tailEnd = end < 0.24f ? TailEnd::Plain : end < 0.32f ? TailEnd::Fan : end < 0.42f ? TailEnd::Spikes : TailEnd::Plain;
         }
         const float mouth = more.Unit();
         if (mouth < 0.14f && a.headShape != HeadShape::Maw)
@@ -943,7 +943,7 @@ std::string CreatureAnatomy::Describe() const
     std::string text = line;
     if (tailEnd != TailEnd::Plain)
     {
-        text += std::string(", its tail ending in ") + (tailEnd == TailEnd::Club ? "a club" : tailEnd == TailEnd::Fan ? "a fan" : "spikes");
+        text += std::string(", its tail ending in ") + (tailEnd == TailEnd::Fan ? "a fan" : "spikes");
     }
     for (const LegPair& pair : legs)
     {

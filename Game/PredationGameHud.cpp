@@ -621,7 +621,6 @@ void PredationGame::DrawHud()
         DrawRounds(*weapon);
     }
 
-    DrawKeys();
     DrawDroneHud();
     DrawMissionHud();
     // What there is to do now, top left, under the microphone meter; the inventory has the whole of it

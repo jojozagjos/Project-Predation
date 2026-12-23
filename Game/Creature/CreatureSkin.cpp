@@ -1819,13 +1819,6 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
              std::max(a.tailThickness * (1.0f - 0.85f * u1), skin.cell * 1.5f), skin.tail[i],
              i == 0 ? 0.05f * scale : skin.cell * 1.5f);
     }
-    // A bony club at the end of the tail
-    if (a.tailEnd == TailEnd::Club && !skin.tail.empty())
-    {
-        const float knot = std::max(a.tailThickness * 1.6f, skin.cell * 2.5f);
-        blob(tailPoints.back() - glm::normalize(tailPoints.back() - tailPoints[tailPoints.size() - 2]) * knot * 0.4f, {knot * 1.1f, knot * 0.85f, knot * 1.3f},
-             noTurn, skin.tail.back(), knot * 0.5f);
-    }
     // A swollen belly hanging under the middle of it
     if (a.belly > 0.0f)
     {
@@ -2691,21 +2684,18 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             break;
         }
         case TailEnd::Spikes:
-        case TailEnd::Club:
         {
-            // On a club, round the knot of it
-            const bool club = a.tailEnd == TailEnd::Club;
-            const float length = thick * (club ? 1.6f : 3.2f);
+            const float length = thick * 3.2f;
             for (int k = 0; k < 4; ++k)
             {
                 const float side = (k % 2 == 0) ? -1.0f : 1.0f;
-                const float upTail = club ? 0.4f : (k < 2 ? 0.0f : 1.6f);
+                const float upTail = k < 2 ? 0.0f : 1.6f;
                 // As thick as the tail is there
                 const float here = std::max(thick * (0.15f + 0.85f * std::min(thick * upTail / std::max(a.tailLength, 0.1f), 1.0f)), skin.cell * 1.5f);
-                const glm::vec3 seat = end - way * (thick * upTail + here * 0.5f) + (across * side * (club ? thick * 1.2f : here * 0.3f)) + upWay * (club ? thick * 0.3f : here * 0.3f);
+                const glm::vec3 seat = end - way * (thick * upTail + here * 0.5f) + (across * side + upWay) * (here * 0.3f);
                 const glm::vec3 rootAt = seat + sunk(seat, thick * 0.12f, bone);
-                const glm::vec3 tip = rootAt + glm::normalize(across * side + upWay * (club ? 0.4f : 0.9f) + way * 0.35f) * length;
-                piece.Append(CurvedTooth(rootAt, tip, way, club ? thick * 0.35f : here * 0.75f, 1.0f), identity);
+                const glm::vec3 tip = rootAt + glm::normalize(across * side + upWay * 0.9f + way * 0.35f) * length;
+                piece.Append(CurvedTooth(rootAt, tip, way, here * 0.75f, 1.0f), identity);
             }
             break;
         }
