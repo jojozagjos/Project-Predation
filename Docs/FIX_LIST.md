@@ -1577,3 +1577,7 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1518 | (Your yes) The windsock was bare colour | Woven cloth that moves with it. |
 | 1519 | (Your note) Some hitboxes were wrong | Rounds were looked for in thin capsules along the bones, so a fifth of a creature's skin, most of its flanks and back, let them through. What they find is now cut from the body itself. A giant's thighs, arms, feet and jaw could not be hit at all; now all of it can. |
 | 1520 | (Your note) The briefing screen hung over a doorway | On the first ship and the Longwatch it was between two marks either side of a door. It is on the wall beside it. |
+| 1521 | (Your rule) Scratched paint | The shuttle's ceiling, hull markings, tanks, drums, containers, generators and ways into the ships still had a scratched paint on them. All of it is plain, and that texture is gone. |
+| 1522 | Outside parts showing in the shuttle's cabin | The dark strip down the middle of the ceiling was the underside of the fairing on the roof, and the drone docks stuck 5 cm through the walls at shin height. Both stop inside the hull now. |
+| 1523 | Paint too dark on the shuttle and the landing gear | Painting them in the campaign's colours took no account of the texture under the paint, so they came out much darker than the colour picked. They now match the ship's hull in the same colour. |
+| 1524 | Clean-up | Nine functions nothing called any more are gone, and the notes on testing creatures match the commands and the brain window as they are now. |

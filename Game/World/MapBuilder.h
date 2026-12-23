@@ -209,13 +209,6 @@ public:
         }
     }
 
-    // Visual only
-    void AddDecoration(const std::string& name, const Transform& transform, MeshHandle mesh,
-                       const Material& material)
-    {
-        Keep(m_scene.CreateMeshEntity(name, transform, mesh, material));
-    }
-
 private:
     // Its shape made on another thread where it is big, the game kept going meanwhile
     BodyHandle SolidBody(const MeshData& data, const Transform& transform)

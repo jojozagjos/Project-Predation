@@ -182,7 +182,6 @@ folder under the same names; an EXR map is converted to PNG through Blender (as 
 - [x] `blast_wall`: heavy cast concrete, stained (the walls round the pad, Kestrel's port wall)
 - [x] `building_cladding`: corrugated or paneled metal siding *tinted*
 - [x] `shed_roof`: ribbed metal roofing
-- [x] `painted_metal`: painted steel *tinted* (freight containers, tanks, the gantry crane)
 - [x] `pipe_steel`: dull steel (pipes, trestles, lamp posts, masts)
 - [ ] `fence_mesh`: chain-link or welded mesh, **with transparency** (the fences)
 - [x] `habitat_shell`: pressurised module skin, panel seams *tinted*

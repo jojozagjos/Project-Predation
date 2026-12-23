@@ -43,10 +43,9 @@ Built (ADR-136):
   where there is no air.
 
 - **Things on the ground, by world** (SiteScatter, 2026-10-12): boulders, spires, ice shards, crystal, basalt, trees,
-  shrubs, grass, dead trees, by biome. Still to come: lava crust, wreckage and old equipment near people, native
-  wildlife (rework answers: yes, on some worlds).
+  shrubs, grass, dead trees, by biome, with native wildlife on some worlds.
 - **Weather that is the world's** (Weather, 2026-10-11): snow, rain, dust, ash, by the world's weather; fog by its
-  visibility. Still to come: wind you can see in the scatter (grass, trees).
+  visibility, and wind you can see in the grass and trees.
 
 Next:
 - Outposts on the world's own ground (they stand on a flat plain), and the same scatter round them.

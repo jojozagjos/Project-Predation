@@ -169,15 +169,6 @@ void LampShadows::Invalidate(const glm::vec3& at, float radius)
     }
 }
 
-void LampShadows::InvalidateAll()
-{
-    for (Slot& slot : m_slots)
-    {
-        slot = Slot{};
-    }
-    m_slotsOf.clear();
-}
-
 void LampShadows::Aim(Slot& slot, const PunctualLight& light)
 {
     slot.position = light.position;

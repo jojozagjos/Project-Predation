@@ -54,11 +54,9 @@ public:
     // Filtered state
     bool IsKeyDown(SDL_Scancode key) const;
     bool WasKeyPressed(SDL_Scancode key) const;
-    bool WasKeyReleased(SDL_Scancode key) const;
     bool IsMouseDown(MouseButton button) const;
     bool WasMousePressed(MouseButton button) const;
     bool WasMousePressedRaw(MouseButton button) const;
-    bool WasMouseReleased(MouseButton button) const;
     glm::vec2 MouseDelta() const;
     glm::vec2 MousePosition() const;
     float WheelDelta() const;
@@ -91,7 +89,6 @@ private:
     std::array<bool, SDL_SCANCODE_COUNT> m_keyReleased{};
     std::array<bool, static_cast<size_t>(MouseButton::Count)> m_mouseDown{};
     std::array<bool, static_cast<size_t>(MouseButton::Count)> m_mousePressed{};
-    std::array<bool, static_cast<size_t>(MouseButton::Count)> m_mouseReleased{};
     glm::vec2 m_mouseDelta{0.0f};
     glm::vec2 m_mousePosition{0.0f};
     float m_wheelDelta = 0.0f;
@@ -102,7 +99,6 @@ private:
 
     bool BindingDown(const Binding& binding) const;
     bool BindingPressed(const Binding& binding) const;
-    bool BindingReleased(const Binding& binding) const;
 };
 
 } // namespace pred

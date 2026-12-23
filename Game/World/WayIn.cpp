@@ -90,10 +90,10 @@ struct Made
 
     ModelPart& Finished(ModelPart part, Finish finish) const
     {
-        part.surface = "painted_metal";
+        part.surface = "helmet_composite";
         part.surfaceScale = 0.8f;
         part.surfaceOnThing = true;
-        part.surfaceWear = 0.6f;
+        part.surfaceKeep = 0.0f;
         part.roughness = 0.6f;
         part.metallic = 0.3f;
         switch (finish)
@@ -105,7 +105,6 @@ struct Made
             part.surface = "deck_plate";
             part.surfaceScale = 1.0f;
             part.surfaceKeep = 0.5f;
-            part.surfaceWear = 0.0f;
             break;
         case Finish::Paint: part.color = paint; break;
         case Finish::Steel: part.color = kSteel; break;
@@ -117,7 +116,6 @@ struct Made
             part.metallic = finish == Finish::Bare ? 0.85f : 0.0f;
             part.surface.clear();
             part.surfaceScale = 0.0f;
-            part.surfaceWear = 0.0f;
             break;
         }
         model.parts.push_back(std::move(part));

@@ -599,8 +599,8 @@ ModelPart& HullCylinder(ModelAsset& model, const std::string& name, const glm::v
 
 namespace
 {
-// A fitting painted and worn like the hull
-void Weathered(ModelAsset& model, float wear = 0.6f)
+// A fitting painted like the hull
+void PaintedLikeHull(ModelAsset& model)
 {
     for (ModelPart& part : model.parts)
     {
@@ -617,10 +617,10 @@ void Weathered(ModelAsset& model, float wear = 0.6f)
         {
             continue;
         }
-        part.surface = "painted_metal";
+        part.surface = "helmet_composite";
         part.surfaceScale = 0.8f;
         part.surfaceOnThing = true;
-        part.surfaceWear = wear;
+        part.surfaceKeep = 0.0f;
         part.metallic = std::min(part.metallic, 0.55f);
         part.roughness = std::max(part.roughness, 0.5f);
     }
@@ -2332,7 +2332,7 @@ ModelAsset ShipMap::GearStrutModel()
     HullCylinder(model, "strut_body", {0.0f, -kStrut * 0.5f, 0.0f}, 0.26f, kStrut, {0.0f, 0.0f, 0.0f}, metal, 0.85f);
     HullCylinder(model, "strut_collar", {0.0f, -kStrut + 0.05f, 0.0f}, 0.31f, 0.1f, {0.0f, 0.0f, 0.0f}, dark, 0.8f);
     HullBox(model, "strut_ram", {-0.06f, -kStrut * 0.85f, 0.15f}, {0.06f, -0.05f, 0.25f}, dark, 0.45f, 0.8f);
-    Weathered(model);
+    PaintedLikeHull(model);
     Stout(model);
     return model;
 }
@@ -2357,7 +2357,7 @@ ModelAsset ShipMap::GearFootModel()
     HullBox(model, "foot_pad", {-kFootHalf, -kFootThick, -kFootHalf}, {kFootHalf, -0.07f, kFootHalf}, dark, 0.7f, 0.6f);
     HullBox(model, "foot_rim", {-kFootHalf - 0.03f, -kFootThick - 0.01f, -kFootHalf - 0.03f}, {kFootHalf + 0.03f, -kFootThick + 0.03f, kFootHalf + 0.03f},
             kGearTrim, 0.6f, 0.7f);
-    Weathered(model);
+    PaintedLikeHull(model);
     Stout(model);
     return model;
 }
@@ -2371,7 +2371,7 @@ ModelAsset ShipMap::PodDoorModel(int side)
             kGearPaint, 0.6f, 0.4f);
     HullBox(model, "door_stripe", {std::min(0.0f, across * 0.15f), -0.045f, -kPodLength * 0.5f}, {std::max(0.0f, across * 0.15f), -0.04f, kPodLength * 0.5f},
             kGearStripe, 0.7f, 0.0f);
-    Weathered(model);
+    PaintedLikeHull(model);
     Stout(model);
     return model;
 }
@@ -2423,15 +2423,15 @@ void ShipMap::GearHousings(ModelAsset& hull, const glm::vec3& shell)
         HullBox(hull, n + "_end_b", {hinge.x - podHalf, bottom, z1}, {hinge.x + podHalf, kBelly + 0.02f, z1 + 0.07f}, shell, 0.3f, 0.4f);
         HullBox(hull, n + "_lining", {hinge.x - podHalf, kBelly - 0.02f, z0}, {hinge.x + podHalf, kBelly + 0.01f, z1}, lining);
     }
-    // The pods painted and worn like the rest of the hull
+    // The pods painted like the rest of the hull
     for (ModelPart& part : hull.parts)
     {
         if (part.name.rfind("gear_pod", 0) == 0 && part.name.find("_lining") == std::string::npos)
         {
-            part.surface = "painted_metal";
+            part.surface = "helmet_composite";
             part.surfaceScale = 1.2f;
             part.surfaceOnThing = true;
-            part.surfaceWear = 0.45f;
+            part.surfaceKeep = 0.0f;
             part.roughness = 0.6f;
         }
     }
@@ -2547,7 +2547,7 @@ ModelAsset ShipMap::StairLandingModel()
     HullCylinder(model, "fx_stair_hinge", {kStairEdge, kStairTop - 0.09f, (kStairFrom + kStairTo) * 0.5f}, 0.1f, kStairTo - kStairFrom - 0.3f,
                  {90.0f, 0.0f, 0.0f}, dark, 0.7f);
     StairLugs(model, kStairEdge, kLandingRailEnd);
-    Weathered(model);
+    PaintedLikeHull(model);
     return model;
 }
 
@@ -2557,7 +2557,7 @@ ModelAsset ShipMap::StairPostModel(int side)
     ModelAsset model;
     model.name = "stair_post";
     StairRail(model, side, kStairEdge, kLandingRailEnd);
-    Weathered(model);
+    PaintedLikeHull(model);
     return model;
 }
 
@@ -2566,7 +2566,7 @@ ModelAsset ShipMap::StairRailModel(int side)
     ModelAsset model;
     model.name = "stair_rail";
     StairRail(model, side, kStairEdge - kStairLength, kStairEdge);
-    Weathered(model);
+    PaintedLikeHull(model);
     return model;
 }
 
@@ -2592,7 +2592,7 @@ ModelAsset ShipMap::StairRampModel()
         HullBox(model, "fx_stair_foot", {foot + 0.02f, kStairTop - 0.1f, z}, {foot + 0.3f, kStairTop - 0.05f, z + 0.3f}, rubber, 0.95f, 0.0f);
     }
     StairLugs(model, foot, kStairEdge);
-    Weathered(model);
+    PaintedLikeHull(model);
     return model;
 }
 
@@ -2612,7 +2612,7 @@ ModelAsset ShipMap::StairFlapModel(const glm::vec3& paint)
     HullBox(model, "stair_flap", {0.005f, 0.003f, kStairSlotFrom + 0.008f}, {0.045f, high, kStairSlotTo - 0.008f}, paint, 0.55f, 0.55f);
     HullBox(model, "fx_stair_flap_stripe", {0.001f, high - 0.07f, kStairSlotFrom + 0.06f}, {0.006f, high - 0.03f, kStairSlotTo - 0.06f},
             {0.80f, 0.62f, 0.12f}, 0.6f, 0.3f);
-    Weathered(model);
+    PaintedLikeHull(model);
     return model;
 }
 

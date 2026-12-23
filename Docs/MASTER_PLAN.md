@@ -263,8 +263,8 @@ should look like vents, and the lamp path is not loved. From the worlds plan F1-
   tower over a lower hall, some wings lower than the rest -- with the rooms planned inside it and the walls, roofs and
   parapets following it; and an outside by its type: cladding colour and finish, windows in a steady rhythm (strips, punched
   or tall), bands, ribs, a stripe in its accent colour, corner piers, door frames and canopies, and on its roofs plant,
-  vents, stacks, panels, masts, dishes and an observatory's dome. Still to come: the structures round them by type
-  (headframes, tanks, pipe racks), owners and condition on the outside, and windows that are real from inside.*
+  vents, stacks, panels, masts, dishes and an observatory's dome. Since then: the structures round them by type (FIX 178), windows
+  that are real from inside, and condition on the outside.*
 - **Joined underground, now and then (you, 2026-10-26: sometimes, not often):** some sites' buildings linked by a tunnel
   under the ground between their lower levels, as well as (or instead of) going outside. *Done 2026-10-26: on about one
   site in seven or eight, the main building and a neighbour each with a floor under the ground and a doorway there, a lit
@@ -1122,18 +1122,10 @@ more often, work only on contracts, ratings), the rest to build:*
 
 *Phase 7 (creatures, wildlife and the AI) -- built: no nest/lairs/healing, placement by the place, needs, sizes, packs, weather,
 standing up rarely, swimming and floating, bodies' new parts, recorded sounds, difficulty by distance, giants and leviathans
-with their own minds. Left:*
-1. Wildlife: harmless or skittish animals on some worlds (fliers, grazers, scuttlers, fish) that go quiet or run.
-2. The signs reworked: tracks in mud and snow, drag marks, feeding remains, scratched doors, shed skin -- how long ago and
-   how big. (Growths climbing walls and buildings: done, FIX 482.)
-3. Kinds fighting each other: a big one hunting a small one, rivals over ground.
-4. Small ones in numbers (vent-sized swarms) and many-legged runners as body plans of their own.
-5. The animation: feet placed on stairs and slopes, weight shifting, a gait for each size.
-6. Creatures riding lifts.
+with their own minds. The six things then left are done too: wildlife, the signs, animation, swarms and riding lifts (FIX 682-685);
+kinds fighting each other was built and taken out again at your word (FIX 705).*
 
-*Elsewhere:* the shuttle's return still dissolves into the docking (to be made one flight, as the way down is); a credits screen
-before any release (two CC-BY recordings need crediting where players see it); the outposts' redo waits for the upgrades and
-the tutorial, as you said.
+*Elsewhere:* a credits screen before any release (two CC-BY recordings need crediting where players see it): Phase 15.
 
 **2026-11-22 -- your feedback round (FIX 617-667).** The AI, airlocks, giants, leviathans, cutscenes for clients, multiplayer
 sync and the old breaker box (617-656); then this round: F3 crash (656), no visor drops in cutscenes (657), no edge of the

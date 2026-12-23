@@ -43,7 +43,6 @@ public:
     int SlotFor(uint32_t key) const;
     // Draw again every lamp that could see anything within `radius` of `at`
     void Invalidate(const glm::vec3& at, float radius);
-    void InvalidateAll();
 
     // x = how many slots are fine ones, y = whether textures start at the bottom
     glm::vec4 Params() const;

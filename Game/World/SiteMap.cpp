@@ -1942,13 +1942,13 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     const Material pipeMaterial = Surfaces::Apply(kPipePlain, "pipe_steel", 1.0f, 0.3f);
     const Material supportMaterial = Surfaces::Apply(kSupportPlain, "pipe_steel", 1.0f, 0.3f);
     // Painted steel, the paint worn through here and there
-    const Material tankMaterial = Surfaces::ApplyWorn(kTankPlain, "painted_metal", 2.0f, 0.35f);
+    const Material tankMaterial = Surfaces::Apply(kTankPlain, "helmet_composite", 2.0f, 0.0f);
     const Material poleMaterial = Surfaces::Apply(kPolePlain, "pipe_steel", 1.0f, 0.3f);
     // The field generator's housing, painted a dull green and worn
-    const Material gensetMaterial = Surfaces::ApplyWorn(Material::Diffuse({0.22f, 0.28f, 0.22f}, 0.55f), "painted_metal", 1.5f, 0.35f);
+    const Material gensetMaterial = Surfaces::Apply(Material::Diffuse({0.22f, 0.28f, 0.22f}, 0.55f), "helmet_composite", 1.5f, 0.0f);
     const Material grilleMaterial = Material::Diffuse({0.05f, 0.05f, 0.055f}, 0.6f);
     // What stands round the buildings by what the place is (SiteStructures)
-    const Material hazardMaterial = Surfaces::ApplyWorn(Material::Diffuse({0.78f, 0.6f, 0.12f}, 0.5f), "painted_metal", 2.0f, 0.35f);
+    const Material hazardMaterial = Surfaces::Apply(Material::Diffuse({0.78f, 0.6f, 0.12f}, 0.5f), "helmet_composite", 2.0f, 0.0f);
     const Material flameMaterial = [] {
         Material flame = Material::Diffuse({1.0f, 0.55f, 0.15f}, 1.0f);
         flame.emissive = {6.0f, 2.6f, 0.6f};
@@ -2875,7 +2875,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 // Floating on the sea over a site on its floor
                 const glm::vec2 along = glm::vec2(m_plan.rampFoot.position.x - m_plan.landing.x, m_plan.rampFoot.position.z - m_plan.landing.z);
                 const Material deckMaterial = Surfaces::ApplyWorn(Material::Diffuse({0.3f, 0.31f, 0.32f}, 0.55f), "deck_plate", 2.0f, 0.4f);
-                const Material floatMaterial = Surfaces::ApplyWorn(Material::Diffuse({0.72f, 0.36f, 0.08f}, 0.5f), "painted_metal", 2.0f, 0.4f);
+                const Material floatMaterial = Surfaces::Apply(Material::Diffuse({0.72f, 0.36f, 0.08f}, 0.5f), "helmet_composite", 2.0f, 0.0f);
                 std::vector<PontoonLamp> padLamps;
                 m_haveDeck = true;
                 m_deckMiddle = m_plan.landing;
@@ -4244,7 +4244,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     }
 
     mark("shuttle");
-    const Material housingMaterial = Surfaces::ApplyWorn(Material::Diffuse({0.16f, 0.17f, 0.18f}, 0.5f), "painted_metal", 1.0f, 0.3f);
+    const Material housingMaterial = Surfaces::Apply(Material::Diffuse({0.16f, 0.17f, 0.18f}, 0.5f), "helmet_composite", 1.0f, 0.0f);
     const auto between = [&](const std::string& name, glm::vec3 from, glm::vec3 to, float radius, const Material& material)
     {
         // A rod from one point to another

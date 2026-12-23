@@ -13,7 +13,6 @@ class Paths
 public:
     static void Init(const char* argv0, const std::filesystem::path& assetsOverride = {});
 
-    static const std::filesystem::path& ExecutableDir();
     static const std::filesystem::path& AssetsRoot();
     static const std::filesystem::path& UserDataDir();
     // Where the player.s own key bindings live, beside their settings

@@ -191,8 +191,6 @@ public:
     // A leviathan lying under the silt, and where that is thrown up as it comes out of it
     bool Lying() const { return m_kind == GiantKind::Swimmer && m_signal == kLying; }
     std::vector<glm::vec3> TakeSilt() { return std::exchange(m_silt, {}); }
-    // How much of it whoever it is after can see, 0 to 1
-    float SeenShare() const { return m_seenShare; }
     // For testing (giant_do)
     void Force(Mode mode, int target, const glm::vec3& at, float time);
     // A leviathan up to the surface for a while

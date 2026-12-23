@@ -16,7 +16,7 @@ s.reset()
 box, cyl, socket, turned, boxpart = s.box, s.cyl, s.socket, s.turned_box, s.boxpart
 
 # Materials
-paint = s.mat("shuttle_paint", (0.26, 0.27, 0.285), 0.6, 0.4, surface="painted_metal", surface_scale=1.4, surface_on_thing=1, surface_wear=0.65)
+paint = s.mat("shuttle_paint", (0.26, 0.27, 0.285), 0.6, 0.4, surface="helmet_composite", surface_scale=1.4, surface_on_thing=1, surface_keep=0.0)
 trim = s.mat("shuttle_trim", (0.07, 0.075, 0.08), 0.55, 0.55, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
 lining = s.mat("shuttle_lining", (0.42, 0.43, 0.43), 0.62, 0.15, surface="helmet_composite", surface_scale=1.2, surface_on_thing=1, surface_keep=0.0)
 panel = s.mat("shuttle_panel", (0.56, 0.57, 0.55), 0.55, 0.1, surface="helmet_composite", surface_scale=1.2, surface_on_thing=1, surface_keep=0.0)
@@ -25,10 +25,10 @@ casing = s.mat("shuttle_casing", (0.2, 0.21, 0.22), 0.55, 0.5, surface="helmet_c
 cap = s.mat("shuttle_cap", (0.07, 0.075, 0.08), 0.5, 0.0)
 bare = s.mat("shuttle_bare", (0.5, 0.51, 0.52), 0.4, 0.9)
 nozzle = s.mat("shuttle_nozzle", (0.2, 0.19, 0.18), 0.45, 1.0, surface="hull_scorched", surface_scale=1.5, surface_on_thing=1, surface_keep=0.6)
-hazard_y = s.mat("shuttle_hazard", (0.80, 0.62, 0.12), 0.65, 0.2, surface="painted_metal", surface_scale=1.0, surface_on_thing=1, surface_wear=0.6)
+hazard_y = s.mat("shuttle_hazard", (0.80, 0.62, 0.12), 0.65, 0.2, surface="helmet_composite", surface_scale=1.0, surface_on_thing=1, surface_keep=0.0)
 hazard_k = s.mat("shuttle_hazard_black", (0.04, 0.04, 0.04), 0.7, 0.2)
-lettering = s.mat("shuttle_lettering", (0.86, 0.84, 0.78), 0.6, 0.1, surface="painted_metal", surface_scale=0.8, surface_on_thing=1, surface_wear=0.45)
-mark_bar = s.mat("shuttle_mark_bar", (0.9, 0.42, 0.1), 0.6, 0.1, surface="painted_metal", surface_scale=0.8, surface_on_thing=1, surface_wear=0.45)
+lettering = s.mat("shuttle_lettering", (0.86, 0.84, 0.78), 0.6, 0.1, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
+mark_bar = s.mat("shuttle_mark_bar", (0.9, 0.42, 0.1), 0.6, 0.1, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
 seat_fabric = s.mat("shuttle_seat", (0.24, 0.23, 0.21), 0.85, 0.0, surface="fabric_cushion", surface_scale=0.16, surface_on_thing=1, surface_keep=0.15)
 seat_side = s.mat("shuttle_seat_side", (0.13, 0.13, 0.135), 0.7, 0.0, surface="fabric_cushion", surface_scale=0.1, surface_on_thing=1, surface_keep=0.1)
 strap = s.mat("shuttle_strap", (0.33, 0.29, 0.2), 0.9, 0.0, surface="fabric_cushion", surface_scale=0.07, surface_on_thing=1, surface_keep=0.3)
@@ -229,11 +229,12 @@ cyl("blister", (0.0, 0.5, -6.0), 0.22, 0.2, "y", trim, segments=16, radius2=0.16
 box("bumper", (-0.75, 0.86, -6.85), (0.75, 0.95, -6.75), rubber, bevel=0.01)
 
 # On top: a fairing along the roof, the fin at the back, the mast and its light, an aerial
-def fairing_ring(z, half, top, bottom):
+def fairing_ring(z, half, top):
+    # Its foot halfway into the skin, clear of the ceiling
+    bottom = max(y for _, y in at_z(z)) - SKIN * 0.5
     return [(-half, bottom), (half, bottom), (half * 0.65, top), (-half * 0.65, top)]
 
-s.loft("spine", [(-4.3, fairing_ring(-4.3, 0.2, 3.47, 3.4)), (-3.4, fairing_ring(-3.4, 0.5, 3.68, 3.4)),
-                 (1.6, fairing_ring(1.6, 0.5, 3.68, 3.4)), (2.9, fairing_ring(2.9, 0.3, 3.52, 3.38))], paint, closed=True, cap_start=True, cap_end=True)
+s.loft("spine", [(z, fairing_ring(z, half, top)) for z, half, top in ((-4.3, 0.2, 3.5), (-3.4, 0.5, 3.68), (0.0, 0.5, 3.68), (1.6, 0.5, 3.68), (2.5, 0.35, 3.57), (2.9, 0.3, 3.52))], paint, closed=True, cap_start=True, cap_end=True)
 fin_sides = [[(x, 3.6, 0.7), (x * 0.45, 4.55, 2.0), (x * 0.45, 4.55, 2.6), (x, 3.45, 2.85)] for x in (-0.08, 0.08)]
 fin = bpy.data.meshes.new("fin")
 bm = bmesh.new()
@@ -460,7 +461,7 @@ box("supply_back", (LX - 0.04, 1.0, LZ0), (LX, 2.2, LZ1), casing)
 for z in (LZ0, LZ1 - 0.035):
     box("supply_side", (LX - 0.36, 1.0, z), (LX - 0.02, 2.2, z + 0.035), casing, bevel=0.006)
 for y in (1.0, 1.37, 1.74, 2.165):
-    box("supply_shelf", (LX - 0.35, y, LZ0 + 0.02), (LX - 0.02, y + 0.03, LZ1 - 0.02), trim)
+    box("supply_shelf", (LX - 0.35, y + 0.004, LZ0 + 0.02), (LX - 0.02, y + 0.03, LZ1 - 0.02), trim)
     if y < 2.0:
         box("supply_lip", (LX - 0.36, y + 0.01, LZ0 + 0.03), (LX - 0.345, y + 0.075, LZ1 - 0.03), bare)
 cyl("supply_roller", (LX - 0.29, 2.11, (LZ0 + LZ1) / 2), 0.055, LZ1 - LZ0 - 0.08, "z", casing, segments=16)
@@ -559,15 +560,18 @@ for sx in (-1, 1):
 # The support drones' docks, low on her flanks fore and aft: a locker each, its hatch hinged at its foot, and the cradle that slides out
 DOCK_HALF = 0.36
 for i, (sx, z) in enumerate(((-1, -3.05), (1, -3.05), (-1, 2.36), (1, 2.36))):
-    x0, x1 = sx * 2.2, sx * 2.72
+    x0, x1 = sx * 2.215, sx * 2.72
     y0, y1 = 0.72, 1.26
     z0, z1 = z - DOCK_HALF, z + DOCK_HALF
     T = 0.035
     n = "drone_dock_shell"
     box(n, (x0, y0, z0), (x1, y0 + T, z1), paint, bevel=0.008)
-    box(n, (x0, y1 - T, z0), (x1, y1, z1), paint, bevel=0.008)
-    box(n, (x0, y0 + T, z0), (x1, y1 - T, z0 + T), paint, bevel=0.004)
-    box(n, (x0, y0 + T, z1 - T), (x1, y1 - T, z1), paint, bevel=0.004)
+    # Let into the skin and no further: she draws in under its foot
+    wall, low = sx * 2.258, 0.8
+    box(n, (wall, y1 - T, z0), (x1, y1, z1), paint, bevel=0.008)
+    for za, zb in ((z0, z0 + T), (z1 - T, z1)):
+        box(n, (x0, y0 + T, za), (x1, low, zb), paint)
+        box(n, (wall, low, za), (x1, y1 - T, zb), paint)
     # Lined, with a lamp along the top
     box("drone_dock_back", (sx * 2.31, y0 + T, z0 + T), (sx * 2.345, y1 - T, z1 - T), casing)
     for k in range(4):
@@ -584,7 +588,7 @@ for i, (sx, z) in enumerate(((-1, -3.05), (1, -3.05), (-1, 2.36), (1, 2.36))):
     box(h, (sx * 2.709, y0 + T + 0.006, z0 + T + 0.006), (sx * 2.7205, y1 - T - 0.006, z1 - T - 0.006), casing)
     for k in range(6):
         zz = z0 + 0.08 + k * 0.112
-        box(h, (sx * 2.745, y0 + 0.03, zz - 0.026), (sx * 2.7462, y0 + 0.075, zz + 0.026), hazard_y if k % 2 == 0 else hazard_k)
+        box(h, (sx * 2.74, y0 + 0.03, zz - 0.026), (sx * 2.749, y0 + 0.075, zz + 0.026), hazard_y if k % 2 == 0 else hazard_k)
     box(h, (sx * 2.745, y1 - 0.09, z - 0.07), (sx * 2.757, y1 - 0.06, z + 0.07), trim, bevel=0.004)
     # The cradle, in
     c = "dock_cradle_%d" % i

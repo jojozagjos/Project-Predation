@@ -83,7 +83,6 @@ void Input::BeginFrame()
     m_keyPressed.fill(false);
     m_keyReleased.fill(false);
     m_mousePressed.fill(false);
-    m_mouseReleased.fill(false);
     m_mouseDelta = glm::vec2(0.0f);
     m_wheelDelta = 0.0f;
 }
@@ -132,7 +131,6 @@ void Input::HandleEvent(const SDL_Event& event)
         if (button != MouseButton::Count)
         {
             m_mouseDown[static_cast<size_t>(button)] = false;
-            m_mouseReleased[static_cast<size_t>(button)] = true;
         }
         break;
     }
@@ -231,11 +229,6 @@ bool Input::WasKeyPressed(SDL_Scancode key) const
     return !m_keyboardBlocked && WasKeyPressedRaw(key);
 }
 
-bool Input::WasKeyReleased(SDL_Scancode key) const
-{
-    return !m_keyboardBlocked && WasKeyReleasedRaw(key);
-}
-
 bool Input::IsMouseDown(MouseButton button) const
 {
     return !m_mouseBlocked && button != MouseButton::Count && m_mouseDown[static_cast<size_t>(button)];
@@ -250,11 +243,6 @@ bool Input::WasMousePressedRaw(MouseButton button) const
 bool Input::WasMousePressed(MouseButton button) const
 {
     return !m_mouseBlocked && button != MouseButton::Count && m_mousePressed[static_cast<size_t>(button)];
-}
-
-bool Input::WasMouseReleased(MouseButton button) const
-{
-    return !m_mouseBlocked && button != MouseButton::Count && m_mouseReleased[static_cast<size_t>(button)];
 }
 
 glm::vec2 Input::MouseDelta() const
@@ -505,12 +493,6 @@ bool Input::BindingPressed(const Binding& binding) const
 {
     return binding.kind == Binding::Kind::Key ? WasKeyPressed(static_cast<SDL_Scancode>(binding.code))
                                               : WasMousePressed(static_cast<MouseButton>(binding.code));
-}
-
-bool Input::BindingReleased(const Binding& binding) const
-{
-    return binding.kind == Binding::Kind::Key ? WasKeyReleased(static_cast<SDL_Scancode>(binding.code))
-                                              : WasMouseReleased(static_cast<MouseButton>(binding.code));
 }
 
 } // namespace pred

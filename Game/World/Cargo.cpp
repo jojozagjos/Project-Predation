@@ -60,13 +60,13 @@ ModelPart& Cylinder(ModelAsset& model, const std::string& name, const glm::vec3&
     return model.parts.back();
 }
 
-// Painted metal, worn (Material::surfaceWear)
-void Worn(ModelPart& part, float wear)
+// Plain painted metal
+void Painted(ModelPart& part)
 {
-    part.surface = "painted_metal";
+    part.surface = "helmet_composite";
     part.surfaceScale = 0.8f;
     part.surfaceOnThing = true;
-    part.surfaceWear = wear;
+    part.surfaceKeep = 0.0f;
 }
 
 } // namespace
@@ -77,13 +77,13 @@ ModelAsset Drum(const glm::vec3& colour)
     model.name = "drum";
     const float d = 0.572f;
     const float h = 0.88f;
-    Worn(Cylinder(model, "drum_body", {0.0f, h * 0.5f, 0.0f}, d, h - 0.02f, Lying::Upright, colour, 0.5f, 0.35f), 0.6f);
+    Painted(Cylinder(model, "drum_body", {0.0f, h * 0.5f, 0.0f}, d, h - 0.02f, Lying::Upright, colour, 0.5f, 0.35f));
     // The chimes, top and bottom
-    Worn(Cylinder(model, "drum_chime", {0.0f, 0.0125f, 0.0f}, d + 0.014f, 0.025f, Lying::Upright, colour * 0.9f, 0.5f, 0.35f), 0.8f);
-    Worn(Cylinder(model, "drum_chime", {0.0f, h - 0.0125f, 0.0f}, d + 0.014f, 0.025f, Lying::Upright, colour * 0.9f, 0.5f, 0.35f), 0.8f);
+    Painted(Cylinder(model, "drum_chime", {0.0f, 0.0125f, 0.0f}, d + 0.014f, 0.025f, Lying::Upright, colour * 0.9f, 0.5f, 0.35f));
+    Painted(Cylinder(model, "drum_chime", {0.0f, h - 0.0125f, 0.0f}, d + 0.014f, 0.025f, Lying::Upright, colour * 0.9f, 0.5f, 0.35f));
     for (const float y : {h / 3.0f, h * 2.0f / 3.0f})
     {
-        Worn(Cylinder(model, "drum_hoop", {0.0f, y, 0.0f}, d + 0.026f, 0.03f, Lying::Upright, colour * 0.9f, 0.5f, 0.35f), 0.9f);
+        Painted(Cylinder(model, "drum_hoop", {0.0f, y, 0.0f}, d + 0.026f, 0.03f, Lying::Upright, colour * 0.9f, 0.5f, 0.35f));
     }
     const glm::vec3 bung{0.25f, 0.25f, 0.26f};
     Cylinder(model, "drum_bung", {0.17f, h + 0.006f, 0.0f}, 0.07f, 0.012f, Lying::Upright, bung, 0.5f, 0.7f);
@@ -193,7 +193,7 @@ ModelAsset ShippingContainer(float length, const glm::vec3& colour)
     skin.color = colour;
     skin.roughness = 0.6f;
     skin.metallic = 0.4f;
-    Worn(skin, 0.6f);
+    Painted(skin);
 
     for (const float sx : {-1.0f, 1.0f})
     {
@@ -201,7 +201,7 @@ ModelAsset ShippingContainer(float length, const glm::vec3& colour)
         {
             const float x0 = sx < 0.0f ? -w : w - post;
             const float z0 = sz < 0.0f ? -l : l - post;
-            Worn(Box(model, "container_post", {x0, 0.006f, z0}, {x0 + post, h, z0 + post}, frame, 0.6f, 0.4f), 0.7f);
+            Painted(Box(model, "container_post", {x0, 0.006f, z0}, {x0 + post, h, z0 + post}, frame, 0.6f, 0.4f));
             for (const float y : {0.0f, h - 0.118f})
             {
                 const float cx = sx < 0.0f ? -w - 0.006f : w - 0.172f;
@@ -213,7 +213,7 @@ ModelAsset ShippingContainer(float length, const glm::vec3& colour)
         for (const float y : {0.006f, h - rail})
         {
             const float x0 = sx < 0.0f ? -w : w - 0.11f;
-            Worn(Box(model, "container_rail", {x0, y, -l + post}, {x0 + 0.11f, y + rail, l - post}, frame, 0.6f, 0.4f), 0.7f);
+            Painted(Box(model, "container_rail", {x0, y, -l + post}, {x0 + 0.11f, y + rail, l - post}, frame, 0.6f, 0.4f));
         }
     }
     for (const float sz : {-1.0f, 1.0f})
@@ -221,7 +221,7 @@ ModelAsset ShippingContainer(float length, const glm::vec3& colour)
         for (const float y : {0.006f, h - rail})
         {
             const float z0 = sz < 0.0f ? -l : l - 0.11f;
-            Worn(Box(model, "container_end_rail", {-w + post, y, z0}, {w - post, y + rail, z0 + 0.11f}, frame, 0.6f, 0.4f), 0.7f);
+            Painted(Box(model, "container_end_rail", {-w + post, y, z0}, {w - post, y + rail, z0 + 0.11f}, frame, 0.6f, 0.4f));
         }
     }
     Box(model, "container_floor", {-w + 0.11f, 0.03f, -l + post}, {w - 0.11f, rail - 0.01f, l - post}, steel * 0.7f, 0.85f, 0.3f);
@@ -231,11 +231,10 @@ ModelAsset ShippingContainer(float length, const glm::vec3& colour)
     {
         const float x0 = s < 0.0f ? -w + post + 0.004f : 0.004f;
         const float x1 = s < 0.0f ? -0.004f : w - post - 0.004f;
-        Worn(Box(model, "container_door", {x0, rail, l - 0.07f}, {x1, h - rail, l - 0.035f}, colour, 0.6f, 0.4f), 0.55f);
+        Painted(Box(model, "container_door", {x0, rail, l - 0.07f}, {x1, h - rail, l - 0.035f}, colour, 0.6f, 0.4f));
         for (const float y : {0.75f, h - 0.75f})
         {
-            Worn(Box(model, "container_door_rib", {x0 + 0.03f, y - 0.05f, l - 0.035f}, {x1 - 0.03f, y + 0.05f, l - 0.015f}, colour * 0.92f, 0.6f, 0.4f),
-                 0.6f);
+            Painted(Box(model, "container_door_rib", {x0 + 0.03f, y - 0.05f, l - 0.035f}, {x1 - 0.03f, y + 0.05f, l - 0.015f}, colour * 0.92f, 0.6f, 0.4f));
         }
         for (const float x : {s * 0.18f, s * (w - post - 0.3f)})
         {

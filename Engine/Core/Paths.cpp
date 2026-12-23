@@ -135,11 +135,6 @@ void Paths::Init(const char* argv0, const std::filesystem::path& assetsOverride)
     state.searchRoots.push_back(state.assetsRoot);
 }
 
-const std::filesystem::path& Paths::ExecutableDir()
-{
-    return State().executableDir;
-}
-
 const std::filesystem::path& Paths::AssetsRoot()
 {
     return State().assetsRoot;

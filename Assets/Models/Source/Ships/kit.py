@@ -416,18 +416,18 @@ def window_lining_z(z_wall, z_skin, x0, x1, y0, y1, pal):
 def hull_materials():
     """The starter's paints and metals (promise_hull.py's): every ship painted alike -- the crew's colours on paint_primary,
     paint_secondary and paint_accent -- and worn alike, patched in primer, bare where the paint went, scorched aft."""
-    paint = dict(surface="painted_metal", surface_scale=2.2, surface_on_thing=1, surface_wear=0.55)
+    paint = dict(surface="helmet_composite", surface_scale=2.2, surface_on_thing=1, surface_keep=0.0)
     return dict(
         primary=s.mat("paint_primary", (0.26, 0.27, 0.285), 0.6, 0.45, **paint),
-        secondary=s.mat("paint_secondary", (0.09, 0.095, 0.1), 0.62, 0.6, surface="painted_metal", surface_scale=1.6, surface_on_thing=1, surface_wear=0.4),
-        accent=s.mat("paint_accent", (0.92, 0.52, 0.14), 0.5, 0.5, surface="painted_metal", surface_scale=1.2, surface_on_thing=1, surface_wear=0.35),
-        patch=s.mat("patch_primer", (0.30, 0.33, 0.28), 0.7, 0.35, surface="painted_metal", surface_scale=1.4, surface_on_thing=1, surface_wear=0.75),
+        secondary=s.mat("paint_secondary", (0.09, 0.095, 0.1), 0.62, 0.6, surface="helmet_composite", surface_scale=1.6, surface_on_thing=1, surface_keep=0.0),
+        accent=s.mat("paint_accent", (0.92, 0.52, 0.14), 0.5, 0.5, surface="helmet_composite", surface_scale=1.2, surface_on_thing=1, surface_keep=0.0),
+        patch=s.mat("patch_primer", (0.30, 0.33, 0.28), 0.7, 0.35, surface="helmet_composite", surface_scale=1.4, surface_on_thing=1, surface_keep=0.0),
         bare=s.mat("bare_metal", (0.42, 0.42, 0.43), 0.5, 0.85, surface="hull_plating", surface_scale=2.0, surface_on_thing=1, surface_keep=0.5),
         dark=s.mat("frame_dark", (0.12, 0.12, 0.13), 0.55, 0.8, surface="hull_dark", surface_scale=2.0, surface_on_thing=1, surface_keep=0.4),
         scorch=s.mat("scorched", (0.07, 0.065, 0.06), 0.8, 0.5, surface="hull_scorched", surface_scale=2.5, surface_on_thing=1, surface_keep=0.5),
-        hazard_y=s.mat("hazard_yellow", (0.78, 0.58, 0.1), 0.65, 0.2, surface="painted_metal", surface_scale=1.0, surface_on_thing=1, surface_wear=0.6),
+        hazard_y=s.mat("hazard_yellow", (0.78, 0.58, 0.1), 0.65, 0.2, surface="helmet_composite", surface_scale=1.0, surface_on_thing=1, surface_keep=0.0),
         hazard_k=s.mat("hazard_black", (0.04, 0.04, 0.04), 0.7, 0.2),
-        lettering=s.mat("lettering", (0.86, 0.84, 0.78), 0.6, 0.1, surface="painted_metal", surface_scale=0.8, surface_on_thing=1, surface_wear=0.45),
+        lettering=s.mat("lettering", (0.86, 0.84, 0.78), 0.6, 0.1, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0),
         nozzle=s.mat("nozzle_metal", (0.2, 0.19, 0.18), 0.45, 1.0, surface="hull_scorched", surface_scale=1.5, surface_on_thing=1, surface_keep=0.6),
         red=s.mat("lamp_red", (1.0, 0.12, 0.08), 0.4, 0.0, glow=(1.0, 0.12, 0.08), glow_strength=4.0),
         green=s.mat("lamp_green", (0.1, 1.0, 0.2), 0.4, 0.0, glow=(0.1, 1.0, 0.2), glow_strength=4.0),

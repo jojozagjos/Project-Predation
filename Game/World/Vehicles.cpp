@@ -319,6 +319,23 @@ bool SameMaterial(const Material& a, const Material& b)
            a.steepColorTexture == b.steepColorTexture && a.steepScale == b.steepScale && a.organic == b.organic;
 }
 
+// A part's material, in a colour
+Material MaterialOf(const ModelPart& part, const glm::vec3& colour)
+{
+    Material material = Material::Diffuse(colour, part.roughness);
+    material.metallic = part.metallic;
+    material.emissive = colour * part.emissive;
+    material.glass = part.glass;
+    material.surfaceOnThing = part.glass > 0.0f; // Rain on it goes with it
+    if (!part.surface.empty())
+    {
+        material = part.surfaceWear > 0.0f ? Surfaces::ApplyWorn(material, part.surface, part.surfaceScale, part.surfaceWear)
+                                           : Surfaces::Apply(material, part.surface, part.surfaceScale, part.surfaceKeep);
+        material.surfaceOnThing = part.surfaceOnThing;
+    }
+    return material;
+}
+
 glm::mat4 Matrix(const CinePose& pose)
 {
     return glm::translate(glm::mat4(1.0f), pose.position) * glm::mat4_cast(pose.rotation);
@@ -364,17 +381,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
     std::vector<Gathered> gathered;
     for (const ModelPart& part : m_model->parts)
     {
-        Material material = Material::Diffuse(part.color, part.roughness);
-        material.metallic = part.metallic;
-        material.emissive = part.color * part.emissive;
-        material.glass = part.glass;
-        material.surfaceOnThing = part.glass > 0.0f; // Rain on it goes with it
-        if (!part.surface.empty())
-        {
-            material = part.surfaceWear > 0.0f ? Surfaces::ApplyWorn(material, part.surface, part.surfaceScale, part.surfaceWear)
-                                               : Surfaces::Apply(material, part.surface, part.surfaceScale, part.surfaceKeep);
-            material.surfaceOnThing = part.surfaceOnThing;
-        }
+        const Material material = MaterialOf(part, part.color);
         const bool collider = part.name.rfind("solid_", 0) == 0;
         if (m_merged)
         {
@@ -728,7 +735,7 @@ void VehicleProp::Repaint(Scene& scene, const glm::vec3& from, const glm::vec3& 
         MeshRenderer* renderer = scene.GetMeshRenderer(m_parts[i]);
         if (renderer != nullptr && glm::all(glm::lessThan(glm::abs(m_model->parts[i].color - from), glm::vec3(0.004f))))
         {
-            renderer->material.baseColor = to;
+            renderer->material.baseColor = MaterialOf(m_model->parts[i], to).baseColor;
         }
     }
 }

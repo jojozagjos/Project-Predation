@@ -80,7 +80,6 @@ public:
     void Bear(bool something) { m_bears = something; }
     // It is saying something this loud (0 to 1) just now, to somebody there
     void Speak(float loud, const glm::vec3& to);
-    float Speaking() const { return m_speaking; }
     BodyHandle Body() const { return m_body; }
     // Moved a certain way for a moment, to look at it
     void Show(RigAction action);

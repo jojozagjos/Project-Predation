@@ -52,7 +52,6 @@ public:
 
     const std::string& Name() const { return m_name; }
     const std::string& Description() const { return m_description; }
-    CVarFlags Flags() const { return m_flags; }
     CVarType Type() const { return m_type; }
     bool HasFlag(CVarFlags flag) const { return pred::HasFlag(m_flags, flag); }
 
