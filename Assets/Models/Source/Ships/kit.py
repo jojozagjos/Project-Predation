@@ -84,22 +84,24 @@ def lamp(x, y, z):
     s.socket("lamp_ceiling_%d" % _lamps[0], (x, y, z))
     _lamps[0] += 1
 
-def lamps(r, every=4.5, inset=1.2, holes=()):
+def lamp_spots(a, c, every=3.6, inset=1.2):
+    """Where a row of lamps hangs between two walls."""
+    n = max(1, int(round((c - a - 2 * inset) / every)) + 1)
+    if n == 1 or (c - a - 2 * inset) / (n - 1) < 1.75:  # One in the middle rather than two crowded
+        return [(a + c) / 2]
+    return [a + inset + (c - a - 2 * inset) * k / (n - 1) for k in range(n)]
+
+def lamps(r, every=3.6, inset=1.2, holes=()):
     """Ceiling lamps over a room (as room() returns it), in rows about `every` apart; those that would hang in a hole in its ceiling
     (x0, x1, z0, z1: a stairwell's) beside it."""
-    def spots(a, c):
-        n = max(1, int(round((c - a - 2 * inset) / every)) + 1)
-        if n == 1:
-            return [(a + c) / 2]
-        return [a + inset + (c - a - 2 * inset) * k / (n - 1) for k in range(n)]
     put = []
-    for x0 in spots(r["x0"], r["x1"]):
-        for z in spots(r["z0"], r["z1"]):
+    for x0 in lamp_spots(r["x0"], r["x1"], every, inset):
+        for z in lamp_spots(r["z0"], r["z1"], every, inset):
             x = x0
             for h in holes:
                 if h[0] - 0.4 < x < h[1] + 0.4 and h[2] - 0.4 < z < h[3] + 0.4:
                     x = h[0] - 0.7 if h[0] - r["x0"] > r["x1"] - h[1] else h[1] + 0.7
-            if r["x0"] + 0.5 < x < r["x1"] - 0.5 and all(math.hypot(x - p[0], z - p[1]) > 2.0 for p in put):
+            if r["x0"] + 0.5 < x < r["x1"] - 0.5 and all(math.hypot(x - p[0], z - p[1]) > 1.7 for p in put):
                 put.append((x, z))
                 lamp(x, r["y1"] - 0.04, z)
 

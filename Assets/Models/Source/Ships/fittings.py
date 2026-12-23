@@ -263,24 +263,24 @@ def reactor(pal, length, r=0.72, y=1.1):
     """The plant, lying fore and aft, its middle at the origin: a ribbed vessel on saddles, the core's glow in its ports, the feed
     heads at its ends."""
     h = length / 2
-    s.cyl("vessel", (0.0, y, 0.0), r, length - 0.7, "z", pal["casing"], segments=28)
+    s.cyl("vessel", (0.0, y, 0.0), r, length - 0.7, "z", pal["casing"], segments=48)
     for e in (-1.0, 1.0):
-        s.cyl("vessel_head", (0.0, y, e * (h - 0.22)), r * 0.62 if e < 0 else r, 0.26, "z", pal["bare"], segments=28, radius2=r if e < 0 else r * 0.62)
-        s.cyl("vessel_flange", (0.0, y, e * (h - 0.37)), r * 1.09, 0.1, "z", pal["dark"], segments=28)
+        s.cyl("vessel_head", (0.0, y, e * (h - 0.22)), r * 0.62 if e < 0 else r, 0.26, "z", pal["bare"], segments=48, radius2=r if e < 0 else r * 0.62)
+        s.cyl("vessel_flange", (0.0, y, e * (h - 0.37)), r * 1.09, 0.1, "z", pal["dark"], segments=48)
     # Its aft end fed
     s.cyl("vessel_nozzle", (0.0, y, h - 0.05), r * 0.28, 0.14, "z", pal["pipe"], segments=16)
-    s.cyl("sight_rim", (0.0, y, -h + 0.07), r * 0.36, 0.1, "z", pal["trim"], segments=28)
-    s.cyl("sight_seat", (0.0, y, -h + 0.06), r * 0.29, 0.1, "z", pal["dark"], segments=28)
+    s.cyl("sight_rim", (0.0, y, -h + 0.07), r * 0.36, 0.1, "z", pal["trim"], segments=48)
+    s.cyl("sight_seat", (0.0, y, -h + 0.06), r * 0.29, 0.1, "z", pal["dark"], segments=48)
     s.cyl("fx_sight_glass", (0.0, y, -h + 0.055), r * 0.24, 0.1, "z", pal["glow_c"], segments=24)
     for k in range(12):
         t = 2 * math.pi * (k + 0.5) / 12
         s.cyl("head_bolt", (r * 0.5 * math.cos(t), y + r * 0.5 * math.sin(t), -h + 0.09), 0.028, 0.05, "z", pal["dark"], segments=6)
     n = max(3, int(length / 0.7))
     for k in range(n):
-        s.cyl("vessel_rib", (0.0, y, -h + 0.6 + (length - 1.2) * k / (n - 1)), r * 1.05, 0.06, "z", pal["frame"], segments=28)
+        s.cyl("vessel_rib", (0.0, y, -h + 0.6 + (length - 1.2) * k / (n - 1)), r * 1.05, 0.06, "z", pal["frame"], segments=48)
     for k in range(n - 1):
         z = -h + 0.6 + (length - 1.2) * (k + 0.5) / (n - 1)
-        s.cyl("coil", (0.0, y, z), r * 1.025, 0.16, "z", pal["copper"] if k % 2 else pal["bare"], segments=28)
+        s.cyl("coil", (0.0, y, z), r * 1.025, 0.16, "z", pal["copper"] if k % 2 else pal["bare"], segments=48)
         for sg in (-1.0, 1.0):
             s.cyl("port_rim", (sg * r, y, z), 0.1, 0.12, "x", pal["dark"], segments=16)
             s.cyl("fx_core_port", (sg * (r + 0.055), y, z), 0.07, 0.02, "x", pal["glow_c"], segments=16)
@@ -387,8 +387,18 @@ def engine_room(r, pal, length=None, doors=()):
     for sg in (-1.0, 1.0):
         x = sg * rr * 0.5
         hullkit.pipe([(x, 1.1 + rr * 0.8, mid + 0.4), (x, top - 0.28, mid + 0.4), (x, top - 0.28, z1 - 0.01)], 0.07, pal["hot"], "feed", 12)
-        for z in (mid + 0.9, z1 - 0.4):
-            s.box("feed_hanger", (x - 0.1, top - 0.37, z - 0.02), (x + 0.1, top - 0.004, z + 0.02), pal["dark"])
+        s.cyl("feed_collar", (x, 1.1 + rr * 0.9, mid + 0.4), 0.115, 0.09, "y", pal["bare"], segments=20, bevel=0.01)
+        s.cyl("feed_collar", (x, top - 0.28, z1 - 0.025), 0.125, 0.05, "z", pal["bare"], segments=20, bevel=0.01)
+        # Clamped up between the lamps
+        for z in (mid + 0.75, z1 - 0.45):
+            while any(abs(z - lamp) < 0.35 for lamp in kit.lamp_spots(z0, z1)):
+                z += 0.05
+            if z > z1 - 0.12:
+                continue
+            s.cyl("feed_clamp", (x, top - 0.28, z), 0.082, 0.035, "z", pal["bare"], segments=18)
+            s.box("feed_lug", (x - 0.012, top - 0.215, z - 0.014), (x + 0.012, top - 0.17, z + 0.014), pal["bare"])
+            s.cyl("feed_rod", (x, top - 0.095, z), 0.008, 0.18, "y", pal["bare"], segments=8)
+            s.box("feed_plate", (x - 0.05, top - 0.012, z - 0.03), (x + 0.05, top - 0.002, z + 0.03), pal["bare"])
         if w < 6.0:
             continue
         wall = r["x1"] if sg > 0 else r["x0"]
@@ -606,7 +616,9 @@ def module_lab(pal, w):
     s.box("fx_cold_lamp", (c - 0.18, 1.76, -0.57), (c + 0.18, 1.785, -0.552), pal["glow_w"])
     for lo, hi in (((c - 0.22, 0.47), (c - 0.19, 1.83)), ((c + 0.19, 0.47), (c + 0.22, 1.83)), ((c - 0.22, 0.46), (c + 0.22, 0.5)), ((c - 0.22, 1.8), (c + 0.22, 1.84))):
         s.box("cold_frame", (lo[0], lo[1], -0.6), (hi[0], hi[1], -0.55), pal["bare"])
-    s.cyl("cold_handle", (c - 0.2, 1.15, -0.625), 0.011, 0.3, "y", pal["bare"], segments=8)
+    s.cyl("cold_handle", (c - 0.205, 1.15, -0.635), 0.011, 0.3, "y", pal["bare"], segments=8)
+    for y in (1.03, 1.27):
+        s.cyl("cold_lug", (c - 0.205, y, -0.615), 0.009, 0.045, "z", pal["bare"], segments=8)
     kit.solid((c - 0.25, 0.0, -0.6), (c + 0.25, 2.0, 0.0))
     with at(w / 2 - 0.7, 0.0):  # the analyser
         s.box("analyser_body", (-0.6, 0.0, -0.8), (0.6, 1.0, 0.0), pal["casing"], bevel=0.02)
@@ -631,7 +643,7 @@ def module_lab(pal, w):
 def module_armoury(pal, w):
     """A gun room: long guns upright in a barred rack, sidearms on a board, ammunition on the shelves and a bench to work at."""
     r0, r1 = -w / 2 + 0.1, -w / 2 + 2.2
-    s.box("rack_plinth", (r0, 0.0, -0.46), (r1, 0.14, 0.0), pal["dark"])
+    s.box("rack_plinth", (r0 + 0.004, 0.0, -0.452), (r1 - 0.004, 0.14, 0.0), pal["dark"])
     s.box("rack_back", (r0, 0.12, -0.05), (r1, 2.1, 0.0), pal["frame"])
     s.box("rack_head", (r0, 2.0, -0.46), (r1, 2.1, 0.0), pal["frame"], bevel=0.01)
     for x in (r0, r1 - 0.05):
@@ -657,7 +669,7 @@ def module_armoury(pal, w):
         x = r0 + 0.28 + (r1 - r0 - 0.56) * k / 4
         s.box("pistol_peg", (x - 0.01, 1.62, -0.12), (x + 0.01, 1.64, -0.04), pal["bare"])
         s.box("pistol_slide", (x - 0.09, 1.64, -0.1), (x + 0.1, 1.68, -0.07), pal["dark"], bevel=0.004)
-        s.box("pistol_grip", (x + 0.04, 1.54, -0.1), (x + 0.085, 1.65, -0.072), pal["seat"], bevel=0.004)
+        s.box("pistol_grip", (x + 0.04, 1.54, -0.097), (x + 0.085, 1.65, -0.073), pal["seat"], bevel=0.004)
     s.box("fx_rack_lamp", (r0 + 0.2, 1.985, -0.36), (r1 - 0.2, 2.0, -0.3), pal["glow_w"])
     kit.solid((r0, 0.0, -0.48), (r1, 2.1, 0.0))
     half = w / 2 - 0.1 - (r1 + 0.1)

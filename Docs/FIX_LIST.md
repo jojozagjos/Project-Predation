@@ -1570,3 +1570,5 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1511 | The sun in an acid lake was a hard white blob, and its fumes could hardly be seen | A small sun with a haze round it, and three times the fumes, thicker, lying along the lake. |
 | 1512 | The radio still came up into the middle of the view while talking | Lower again, clear of the middle. |
 | 1513 | Legs showed through acid as an embossed outline, and nothing frothed round them | The shading of corners is taken from the acid's own surface, and it seethes white round whoever stands in it. |
+| 1514 | Engine rooms' pipes hung from solid black slabs, one through a lamp | Clamped on rods clear of the lamps, collared where they leave the plant and go through the wall; the plant is round rather than many-sided. |
+| 1515 | In the ships' modules a cabinet's handle floated and a gun rack's foot flickered | The handle is on two lugs; the rack's foot is set back from its sides. Lamps hang a little closer together, so halls are not dim at their ends. |
