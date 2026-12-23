@@ -681,7 +681,7 @@ void PredationGame::RegisterSiteCommands()
                                 PRED_LOG_INFO(Gameplay, "site_vent: {} of {} at {:.1f} {:.1f}, strength {:.2f}, goes up every {:.0f} s", k, vents.size(), vent.at.x, vent.at.z, vent.strength, vent.every);
                             });
     console.RegisterCommand("site_cave", "Stand at the end of an adit out to one of the site's caves, facing into the cave: site_cave [n] [adit] [back] (adit 0 the mine's, 1 on another building's joined to it; back: from the cave); "
-                            "site_cave [n] water: over the water in its lowest chamber, if it is flooded; site_cave [n] dug <0 to 1>: so far along its track; site_cave [n] sink: beside where its roof has fallen in",
+                            "site_cave [n] water: over the water in its lowest chamber, if it is flooded; site_cave [n] dug <0 to 1>: so far along its track; site_cave [n] cart [n]: behind one of its mine carts; site_cave [n] sink: beside where its roof has fallen in",
                             [this](const std::vector<std::string>& args)
                             {
                                 const SitePlan& plan = m_facility.Plan();
@@ -721,6 +721,21 @@ void PredationGame::RegisterSiteCommands()
                                     m_player.Teleport({at.x, m_facility.Terrain().Height(at.x, at.y) + 0.3f, at.y});
                                     m_lookYaw = 0.0f;
                                     m_lookPitch = -0.7f;
+                                    return;
+                                }
+                                if (args.size() >= 3 && args[2] == "cart")
+                                {
+                                    const std::vector<CaveWorks::Cart> carts = CaveWorks::Of(cave).carts;
+                                    const size_t n = args.size() >= 4 ? std::strtoul(args[3].c_str(), nullptr, 10) : 0;
+                                    if (n >= carts.size())
+                                    {
+                                        m_app->GetConsole().PrintError("No such cart: that cave has " + std::to_string(carts.size()) + ".");
+                                        return;
+                                    }
+                                    const glm::vec3 way = glm::normalize(glm::vec3(carts[n].way.x, 0.0f, carts[n].way.z));
+                                    m_player.Teleport(carts[n].at - way * 2.4f + glm::vec3(0.0f, 0.3f, 0.0f));
+                                    m_lookYaw = std::atan2(way.x, -way.z);
+                                    m_lookPitch = -0.35f;
                                     return;
                                 }
                                 if (args.size() >= 3 && args[2] == "dug")

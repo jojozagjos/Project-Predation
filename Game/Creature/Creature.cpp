@@ -785,21 +785,17 @@ void Creature::BuildVisual(MeshLibrary& meshes)
 
     m_rig.Init(m_anatomy, skin, m_position, m_yaw);
 
-    // A capsule round every bone with any thickness to it
+    // What of the skin goes with each bone, as a solid
     for (size_t b = 0; b < skin.bones.size(); ++b)
     {
-        const SkinBone& bone = skin.bones[b];
-        if (bone.kind == BoneKind::Jaw)
+        std::vector<glm::vec3> solid = HitPieces(skin.mesh, skin.weights, static_cast<int>(b), 1).front();
+        for (glm::vec3& at : solid)
         {
-            continue;
+            at = glm::vec3(skin.bones[b].restInverse * glm::vec4(at, 1.0f));
         }
-        const float length = glm::distance(bone.head, bone.tail);
-        const float radius = std::clamp(bone.radius * 1.1f, 0.02f, std::max(length * 0.7f, 0.03f));
         Hitbox hitbox;
         hitbox.bone = static_cast<int>(b);
-        hitbox.halfLength = length * 0.5f;
-        hitbox.body = m_physics.CreateCapsule(std::max(length * 0.5f - radius * 0.5f, 0.005f), radius, Transform{},
-                                              BodyMotion::Kinematic, 1000.0f, PhysicsLayer::Hitbox);
+        hitbox.body = m_physics.CreateHull(solid, Transform{}, BodyMotion::Kinematic, 1000.0f, PhysicsLayer::Hitbox);
         if (hitbox.body.IsValid())
         {
             m_hitboxes.push_back(hitbox);
@@ -2067,7 +2063,7 @@ void Creature::PlaceHitboxes(const std::vector<glm::mat4>& local, bool away)
         else
         {
             const glm::mat4 world = Unscaled(root * local[static_cast<size_t>(hitbox.bone)]);
-            transform.position = glm::vec3(world * glm::vec4(0.0f, hitbox.halfLength, 0.0f, 1.0f));
+            transform.position = glm::vec3(world[3]);
             transform.rotation = glm::quat_cast(glm::mat3(world));
         }
         m_physics.SetTransform(hitbox.body, transform);

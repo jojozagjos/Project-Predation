@@ -1800,6 +1800,7 @@ TEST_CASE("A sinkhole is open to the sky, a fall that does no harm, on to a heap
 TEST_CASE("A building is broken into a cave (a mine's always): an adit into passages and chambers, open, under nothing built, indoors", "[site]")
 {
     int caves = 0;
+    int carts = 0;
     int flooded = 0;
     for (uint16_t base = 1; base <= 120 && (caves < 4 || flooded == 0); ++base)
     {
@@ -1824,6 +1825,18 @@ TEST_CASE("A building is broken into a cave (a mine's always): an adit into pass
             for (const CaveWorks::Lamp& lamp : works.lamps)
             {
                 CHECK(cave.Distance(lamp.at) < 0.0f);
+            }
+            // Its carts stand clear of the rock, with room to walk by
+            carts += static_cast<int>(works.carts.size());
+            for (const CaveWorks::Cart& cart : works.carts)
+            {
+                const glm::vec3 side = glm::normalize(glm::vec3(cart.way.z, 0.0f, -cart.way.x));
+                for (const float end : {-0.7f, 0.0f, 0.7f})
+                {
+                    CHECK(cave.Distance(cart.at + cart.way * end + glm::vec3(0.0f, 0.7f, 0.0f)) < 0.0f);
+                }
+                const glm::vec3 walk = side * (CaveWorks::kCartWide + 0.8f) + glm::vec3(0.0f, 0.9f, 0.0f);
+                CHECK((cave.Distance(cart.at + walk) < 0.0f || cave.Distance(cart.at - side * (CaveWorks::kCartWide + 0.8f) + glm::vec3(0.0f, 0.9f, 0.0f)) < 0.0f));
             }
             CHECK_FALSE(building.caves.empty());
             CHECK(cave.passages.size() >= 4);
@@ -1871,6 +1884,7 @@ TEST_CASE("A building is broken into a cave (a mine's always): an adit into pass
     }
     CHECK(caves >= 2);
     CHECK(flooded >= 1);
+    CHECK(carts > 0);
 }
 
 TEST_CASE("Other buildings are joined to a cave now and then, each by an adit of its own and a way open all along into it", "[site]")

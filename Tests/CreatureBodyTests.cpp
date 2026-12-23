@@ -425,3 +425,75 @@ TEST_CASE("Some six-legged builds are many-legged runners: four to seven pairs, 
     CHECK(many > 20);
     CHECK(many < 180);
 }
+
+TEST_CASE("A round finds a creature wherever its skin is seen, and nothing past it", "[creature][hits]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    REQUIRE(physics.Init(settings));
+    double skinAll = 0.0;
+    double skinMissed = 0.0;
+    int past = 0;
+    int asked = 0;
+    for (uint32_t seed = 1; seed <= 24; ++seed)
+    {
+        const CreatureSkin skin = CreatureSkin::Build(CreatureAnatomy::FromSeed(seed));
+        std::vector<BodyHandle> bodies;
+        for (size_t b = 0; b < skin.bones.size(); ++b)
+        {
+            const BodyHandle body = physics.CreateHull(HitPieces(skin.mesh, skin.weights, static_cast<int>(b), 1).front(), Transform{}, BodyMotion::Kinematic, 1000.0f, PhysicsLayer::Hitbox);
+            if (body.IsValid())
+            {
+                bodies.push_back(body);
+            }
+        }
+        physics.OptimizeBroadPhase();
+        for (size_t t = 0; t + 2 < skin.mesh.indices.size(); t += 3 * 17)
+        {
+            const glm::vec3 a = skin.mesh.vertices[skin.mesh.indices[t]].position;
+            const glm::vec3 b = skin.mesh.vertices[skin.mesh.indices[t + 1]].position;
+            const glm::vec3 c = skin.mesh.vertices[skin.mesh.indices[t + 2]].position;
+            const glm::vec3 across = glm::cross(b - a, c - a);
+            const float area = glm::length(across) * 0.5f;
+            if (area < 1.0e-9f)
+            {
+                continue;
+            }
+            const glm::vec3 out = across / (area * 2.0f);
+            const glm::vec3 at = (a + b + c) / 3.0f;
+            skinAll += area;
+            skinMissed += physics.RayCast(at + out * 0.3f, -out, 0.34f) ? 0.0 : area;
+        }
+        // Past it: from outside its bounds all round, no hit where the skin is well clear
+        AABB bounds;
+        for (const MeshVertex& vertex : skin.mesh.vertices)
+        {
+            bounds.Expand(vertex.position);
+        }
+        const glm::vec3 size = bounds.max - bounds.min;
+        for (int u = 0; u < 24; ++u)
+        {
+            for (int v = 0; v < 24; ++v)
+            {
+                const glm::vec3 from = bounds.min + glm::vec3(-0.5f, size.y * (static_cast<float>(v) + 0.5f) / 24.0f, size.z * (static_cast<float>(u) + 0.5f) / 24.0f);
+                float nearest = 1.0e9f;
+                for (const MeshVertex& vertex : skin.mesh.vertices)
+                {
+                    nearest = std::min(nearest, std::hypot(vertex.position.y - from.y, vertex.position.z - from.z));
+                }
+                if (nearest > 0.08f)
+                {
+                    ++asked;
+                    past += physics.RayCast(from, glm::vec3(1.0f, 0.0f, 0.0f), size.x + 1.0f) ? 1 : 0;
+                }
+            }
+        }
+        for (const BodyHandle body : bodies)
+        {
+            physics.DestroyBody(body);
+        }
+    }
+    INFO(skinMissed / skinAll << " of the skin not hit; " << past << " of " << asked << " rays past it hit");
+    CHECK(skinMissed / skinAll < 0.02);
+    CHECK(past < asked / 25);
+}

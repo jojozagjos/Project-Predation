@@ -265,9 +265,9 @@ def collar():
     lumps(p, "Own", inner, outer, 0.07, -0.4, 3.0, 0.2)
     return p
 
-def stone(p, at, size, seed, kind="Own", tint=(1, 1, 1)):
+def stone(p, at, size, seed, kind="Own", tint=(1, 1, 1), fine_=3):
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+    bmesh.ops.create_icosphere(bm, subdivisions=fine_, radius=1.0)
     cuts = []
     rng = p.rng
     for _ in range(9):
@@ -324,7 +324,91 @@ def spoil():
         stone(p, (rng.uniform(-0.7, 0.7), size * 0.4, rng.uniform(0.0, 1.0)), (size, size * 0.7, size), k * 1.7)
     return p
 
+RUST = (0.62, 0.33, 0.16)
+
+def cart():
+    """A side-tipping tub on its frame, standing on the rails: nought is the top of them, along z."""
+    p = Prop("mine_cart", 11)
+    length = 0.62
+    skin = [(-0.45, 1.1), (-0.45, 0.88), (-0.19, 0.5), (0.19, 0.5), (0.45, 0.88), (0.45, 1.1)]
+    inside = [(-0.438, 1.1), (-0.438, 0.884), (-0.184, 0.512), (0.184, 0.512), (0.438, 0.884), (0.438, 1.1)]
+    for k in range(5):
+        p.prism("Paint", [skin[k], skin[k + 1], inside[k + 1], inside[k]], "z", -length, length, 0.0, 1, tint=RUST)
+    for s in (-1, 1):
+        p.prism("Paint", inside, "z", *sorted((s * length, s * (length - 0.012))), 0.0, 1, tint=RUST)
+        # The angle round its rim, and two straps under it
+        p.box("DarkSteel", (s * 0.45 - 0.022, 1.075, -length - 0.02), (s * 0.45 + 0.022, 1.115, length + 0.02), 0.006, 2)
+        p.box("DarkSteel", (-0.43, 1.075, s * length - 0.022), (0.43, 1.115, s * length + 0.022), 0.006, 2)
+        for a, b in zip(skin, skin[1:]):
+            out = Vector((b[1] - a[1], a[0] - b[0])).normalized() * 0.014
+            z = s * 0.3
+            p.prism("DarkSteel", [a, b, (b[0] + out.x, b[1] + out.y), (a[0] + out.x, a[1] + out.y)], "z", z - 0.03, z + 0.03, 0.0)
+        for x, y in ((-0.38, 0.98), (0.38, 0.98), (-0.2, 0.62), (0.2, 0.62), (0.0, 0.98), (0.0, 0.58)):
+            p.cyl("DarkSteel", (x, y, s * (length + 0.004)), 0.011, 0.012, "z", 8)
+        # Its frame: a channel each side, a buffer at each end
+        x = s * 0.21
+        p.box("DarkSteel", (x - 0.03, 0.27, -0.66), (x + 0.03, 0.375, 0.66), 0.006, 2)
+        p.box("DarkSteel", (-0.3, 0.255, s * 0.66 - 0.035), (0.3, 0.385, s * 0.66 + 0.035), 0.01, 2)
+        p.cyl("DarkSteel", (0, 0.32, s * 0.725), 0.075, 0.07, "z", 18, bevel=0.008)
+        p.tube("Steel", [(0, 0.27, s * 0.7), (0, 0.18, s * 0.72), (0, 0.165, s * 0.78), (0, 0.22, s * 0.79)], 0.011, 8, bend=0.02)
+        # The cradle it tips in
+        z = s * 0.45
+        p.prism("DarkSteel", [(-0.24, 0.37), (0.24, 0.37), (0.15, 0.505), (-0.15, 0.505)], "z", z - 0.022, z + 0.022, 0.004)
+        p.cyl("Steel", (0, 0.46, z), 0.028, 0.075, "z", 14, bevel=0.004)
+        # The catch that keeps it up
+        p.box("DarkSteel", (s * 0.235 - 0.012, 0.36, -0.03), (s * 0.235 + 0.012, 0.6, 0.03), 0.004)
+        # An axle, its boxes, and a flanged wheel on each rail
+        p.cyl("DarkSteel", (0, 0.15, s * 0.32), 0.024, 0.84, "x", 14)
+        for t in (-1, 1):
+            p.box("DarkSteel", (t * 0.24 - 0.05, 0.1, s * 0.32 - 0.05), (t * 0.24 + 0.05, 0.28, s * 0.32 + 0.05), 0.01, 2)
+            wheel = [(0.03, 0.34), (0.166, 0.338), (0.172, 0.343), (0.17, 0.35), (0.15, 0.354), (0.147, 0.404), (0.128, 0.404), (0.12, 0.384), (0.06, 0.38), (0.052, 0.415), (0.03, 0.415)]
+            rim = wheel + [wheel[0]]
+            p.lathe("Steel", [(r, t * x) for r, x in (rim if t > 0 else rim)][::t], (0, 0.15, s * 0.32), "x", 28)
+    return p
+
+ORE = [(0.95, 0.78, 0.64), (0.74, 0.6, 0.5), (1.08, 0.9, 0.76)]
+
+def mound(p, half, deep, low, high, seed, tint):
+    """The heap itself, small stuff, which the stones lie in."""
+    bm = bmesh.new()
+    n, m = 14, 18
+    rows = []
+    for i in range(n + 1):
+        row = []
+        for j in range(m + 1):
+            u, v = i / n * 2 - 1, j / m * 2 - 1
+            up = max(0.0, 1.0 - u * u) * max(0.0, 1.0 - v * v)
+            q = Vector((u * half, 0.0, v * deep))
+            q.y = low + (high - low) * up + 0.035 * noise.noise(q * 9.0 + Vector((seed, 0, 0)))
+            row.append(bm.verts.new(q))
+        rows.append(row)
+    for a, b in zip(rows, rows[1:]):
+        for j in range(m):
+            bm.faces.new((a[j], a[j + 1], b[j + 1], b[j]))
+    p.add("Rubble", bm, tint, 30.0)
+
+def cart_load():
+    p = Prop("mine_cart_load", 12)
+    rng = p.rng
+    mound(p, 0.436, 0.606, 0.95, 1.14, 3.0, ORE[1])
+    for k in range(90):
+        x, z = rng.uniform(-0.36, 0.36), rng.uniform(-0.53, 0.53)
+        up = (1.0 - (x / 0.436) ** 2) * (1.0 - (z / 0.606) ** 2)
+        size = rng.uniform(0.035, 0.1)
+        stone(p, (x, 0.95 + 0.19 * up + size * 0.1, z), (size, size * rng.uniform(0.6, 0.9), size * rng.uniform(0.75, 1.1)), 3.0 + k * 2.3, "Rubble", ORE[k % 3], 2)
+    return p
+
+def cart_spill():
+    """What ran out of one gone over: from the rim out, over x, on a flat floor."""
+    p = Prop("mine_cart_spill", 13)
+    rng = p.rng
+    for k in range(80):
+        out = rng.random() ** 1.6
+        size = rng.uniform(0.035, 0.12) * (1.0 - 0.5 * out)
+        stone(p, (0.02 + out * 0.9, size * 0.45 + 0.16 * (1.0 - out) ** 3, rng.gauss(0, 0.26 + 0.14 * out)), (size, size * 0.75, size * rng.uniform(0.75, 1.1)), 90.0 + k * 1.9, "Rubble", ORE[k % 3], 2)
+    return p
+
 def everything():
-    return [timber_set(), timber_bay(), steel_set(), steel_bay(), concrete_bay(), concrete_rib(), head(), collar(), breach(), spoil()]
+    return [timber_set(), timber_bay(), steel_set(), steel_bay(), concrete_bay(), concrete_rib(), head(), collar(), breach(), spoil(), cart(), cart_load(), cart_spill()]
 
 export([everything], "caves")

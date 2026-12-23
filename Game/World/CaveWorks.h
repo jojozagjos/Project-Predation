@@ -33,7 +33,18 @@ struct CaveWorks
         MeshData sleepers;
         MeshData cable;
     };
+    // A mine cart left on the track, or gone over beside it
+    struct Cart
+    {
+        glm::vec3 at{0.0f}; // the top of the rails under its middle, or the floor under one gone over
+        glm::vec3 way{0.0f, 0.0f, 1.0f};
+        bool loaded = false;
+        float over = 0.0f; // which side it lies on: 1, -1, or 0 standing
+    };
+    static constexpr float kCartHalf = 0.8f; // buffer to buffer
+    static constexpr float kCartWide = 0.48f;
     std::vector<Set> sets;
+    std::vector<Cart> carts;
     std::vector<Lamp> lamps;
     std::vector<Stretch> stretches;
     // The middle of the way along it, on the floor

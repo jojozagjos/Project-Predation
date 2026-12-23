@@ -74,8 +74,8 @@ kit.nav_table(0.0, -8.9, 180.0, pal)
 s.socket("anchor_cockpit", (0.0, 0.0, -7.6))
 
 # The hall, her meeting room
-for i, x in enumerate((-2.8, 2.8)):  # Each 2.4 wide
-    s.socket("briefing_screen_%d" % i, (x, 1.6, -5.95), 0.0)
+for i in range(2):  # Beside the bridge's door
+    s.socket("briefing_screen_%d" % i, (-2.6, 1.6, -5.95), 0.0)
 kit.meeting_table(0.0, -2.4, pal)
 kit.contract_terminal(-C, -C + 0.6, -3.2, -1.6, -90.0, pal)
 s.socket("anchor_briefing", (0.0, 0.0, 2.6))

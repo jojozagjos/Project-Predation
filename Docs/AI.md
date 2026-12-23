@@ -233,7 +233,7 @@ Only some creatures take people. A grab, and being carried off after it, is for 
 with a carrying-off trait above a half. The rest fight and kill, or keep away.
 
 `ai.temperament predator|territorial|timid|curious` makes every new creature that temperament, to try one
-out. The brain inspector shows it on a tag at the top, and for each player whether it means them harm.
+out. The brain inspector shows it with its nature, and for each player whether it means them harm.
 
 ### Attacks
 

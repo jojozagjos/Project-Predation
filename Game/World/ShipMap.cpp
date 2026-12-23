@@ -301,8 +301,8 @@ constexpr int kSpareFieldCircuit = 9003;
 constexpr size_t kFieldLamps = Outpost::kMaxLamps;
 // The cockpit's side windows
 constexpr Opening kSideWindow{-16.3f, -13.0f, 1.0f, 2.1f};
-// The two screens on the ops room's forward wall, either side of the door
-constexpr float kScreenWidth = 2.4f;
+// The briefing screen
+constexpr float kScreenWidth = 1.8f;
 
 void BayDressing(Builder& b);
 void HatchFrame(Builder& b);
@@ -3039,10 +3039,10 @@ CinePose ShipMap::OpsTerminal() const
 
 CinePose ShipMap::BriefingScreen(int index, float& width) const
 {
-    // One screen in the middle of its wall, its two halves one over the other
+    // One screen between its two marks, its halves one over the other
     CinePose pose = Fitting("briefing_screen_0");
     pose.position = (pose.position + Fitting("briefing_screen_1").position) * 0.5f;
-    width = kScreenWidth * 0.75f;
+    width = kScreenWidth;
     pose.position += pose.rotation * glm::vec3(0.0f, (index == 0 ? 0.5f : -0.5f) * width * kBriefingAspect, 0.0f);
     return pose;
 }

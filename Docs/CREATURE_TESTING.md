@@ -14,16 +14,18 @@ lab                           (the creature lab: a flat, lit test ground with do
 
 | Command | What it does |
 |---|---|
-| `spawn_creature [seed] [ahead [m [turn°]]] [tiny\|small\|usual\|big] [four\|six\|two\|crawler] [predator\|territorial\|timid\|curious] [colour] [pack N] [asleep\|hungry\|tired]` | Makes a creature. `spawn_creature 11 ahead 10` puts one 10 m in front of you. |
+| `spawn_creature [seed] [ahead [m [turn°]]] [tiny\|small\|usual\|big] [four\|six\|two\|crawler\|person] [plain\|arms\|swollen\|longneck] [predator\|territorial\|timid\|curious] [colour] [pack N] [asleep\|hungry\|tired]` | Makes a creature. `spawn_creature 11 ahead 10` puts one 10 m in front of you. A number alone is that exact creature; a number with describing words is the same one of those each time. |
 | `spawn_creature giant [seed] ahead 150` / `spawn_creature leviathan [seed] ahead 40` | Makes a giant (on land) or a leviathan (needs water: `test_site oceanic flat seabed any 5`). |
 | `creature_do <what> [n] [seconds]` | **Makes the creature nearest you do something now, at you**: hunt, attack, stalk, ambush, flank, lure, retreat, search, observe, avoid, warn, playdead, investigate, feed, roam, sleep. For 25 s unless you give seconds. Tab completes the words. |
-| `giant_do <mode>` | **Makes the giant do something now, at you**: roam, notice, approach, hunt, strike, linger. |
+| `giant_do <mode> [player]` | **Makes the giant do something now, at you**: roam, notice, approach, hunt, strike, linger. |
 | `creature_mind` | What the watched creature is doing, why, and its last decisions. |
-| `ai_brain` | The brain inspector on screen: what it sees, hears, remembers, every option and its score. |
+| `ai_brain` | The brain inspector on screen: every creature in a list to pick from, then its health, what it is doing and why, its senses, memory, nature and log. `ai_brain do` and the rest open a page of it. |
 | `giant_mind` | What the giant is doing, where its head is, how many feet are on roofs. |
 | `creature_hurt [amount]` / `giant_hurt [amount]` | As if you shot it (all its health kills it). |
 | `grab_me` | The nearest creature takes hold of you. |
 | `creature_clear` | Removes every creature. |
+| `voice_show [seconds]` | As if you were talking, with no microphone. |
+| `bring <player id> [metres]` | Host: puts another player in front of you. |
 | `giant_view [side\|front\|quarter\|above\|below] [m]` | Puts the free camera by a giant's head (`fly` to get back). |
 | `view_head [degrees] [m]` | The free camera at the watched creature's head. |
 | `day_hour <0-24>` | Sets the time of day (night is when they are worst). |

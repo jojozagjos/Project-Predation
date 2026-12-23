@@ -345,7 +345,7 @@ def devices():
     for name, seed, w, h, d, tint, grip in (
             ("item_motion_tracker", 40, 0.13, 0.05, 0.17, OLIVE, True), ("item_direction_finder", 41, 0.12, 0.05, 0.16, AMBER, True),
             ("item_objective_tracker", 42, 0.12, 0.05, 0.16, (0.34, 0.36, 0.32), True), ("item_wide_tracker", 43, 0.2, 0.05, 0.13, AMBER, True),
-            ("item_site_map", 44, 0.14, 0.02, 0.2, (0.28, 0.31, 0.34), False)):
+            ("item_ore_tracker", 45, 0.13, 0.05, 0.17, (0.62, 0.3, 0.1), True), ("item_site_map", 44, 0.14, 0.02, 0.2, (0.28, 0.31, 0.34), False)):
         p = Prop(name, seed)
         x, y, z = w / 2, h / 2, d / 2
         # Its case: its corners in rubber, a bezel standing round the screen
@@ -374,6 +374,15 @@ def devices():
             for s in (-1, 1):
                 p.box("DarkPlastic", (s * 0.04 - 0.008, -0.006, -z - 0.008), (s * 0.04 + 0.008, 0.01, -z + 0.006), 0.003, 2)
             p.tube("DarkPlastic", [(-0.04, 0.002, -z), (-0.04, 0.002, -z - 0.05), (0.04, 0.002, -z - 0.05), (0.04, 0.002, -z)], 0.0045, 10, bend=0.018)
+        if "ore" in name:
+            # A ribbed drum of a pickup across its far edge, a lead back from it to the case
+            p.cyl("DarkSteel", (0, -0.006, -z - 0.026), 0.021, 0.13, "x", 24, bevel=0.002)
+            for k in range(7):
+                p.cyl("Steel", (-0.048 + k * 0.016, -0.006, -z - 0.026), 0.0245, 0.006, "x", 24, bevel=0.0015)
+            for s in (-1, 1):
+                p.cyl("DarkPlastic", (s * 0.068, -0.006, -z - 0.026), 0.027, 0.014, "x", 24, bevel=0.003)
+                p.box("DarkPlastic", (s * 0.044 - 0.007, -0.016, -z - 0.022), (s * 0.044 + 0.007, 0.004, -z + 0.006), 0.003, 2)
+            p.tube("DarkPlastic", [(0.075, -0.006, -z - 0.026), (0.087, -0.006, -z - 0.022), (0.087, -0.004, -z + 0.03), (x - 0.004, -0.004, -z + 0.034)], 0.0035, 8, bend=0.01)
         if "wide" in name:
             # Two flat aerials hinged out from its sides
             for s in (-1, 1):

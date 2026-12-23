@@ -92,6 +92,9 @@ struct CreatureSkin
     static CreatureSkin Build(const CreatureAnatomy& anatomy);
 };
 
+// What of a skinned mesh follows a bone, cut across its longest way into so many pieces, each to be made a solid for rounds to find
+std::vector<std::vector<glm::vec3>> HitPieces(const MeshData& mesh, const std::vector<SkinWeights>& weights, int bone, int pieces);
+
 // A bone's frame
 glm::mat4 BoneFrame(const glm::vec3& head, const glm::vec3& tail, const glm::vec3& up);
 

@@ -22,6 +22,7 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/TransformedShape.h>
@@ -266,6 +267,7 @@ struct PhysicsWorld::Impl
         Box,
         Sphere,
         Capsule,
+        Hull,
         Mesh
     };
 
@@ -521,6 +523,58 @@ BodyHandle PhysicsWorld::CreateCapsule(float halfHeight, float radius, const Tra
     record.motion = motion;
     record.radius = safeRadius;
     record.halfHeight = safeHalfHeight;
+    return impl.AddBody(result.Get(), transform, motion, layer, record);
+}
+
+BodyHandle PhysicsWorld::CreateHull(const std::vector<glm::vec3>& points, const Transform& transform, BodyMotion motion, float density, PhysicsLayer layer)
+{
+    Impl& impl = *m_impl;
+    if (!impl.initialized || points.size() < 8)
+    {
+        return BodyHandle{};
+    }
+    // The furthest of them each way is all it needs
+    constexpr int kWays = 72;
+    JPH::Array<JPH::Vec3> corners;
+    std::vector<size_t> taken;
+    AABB bounds;
+    for (int k = 0; k < kWays; ++k)
+    {
+        const float up = 1.0f - 2.0f * (static_cast<float>(k) + 0.5f) / static_cast<float>(kWays);
+        const float flat = std::sqrt(std::max(1.0f - up * up, 0.0f));
+        const float round = static_cast<float>(k) * 2.39996f;
+        const glm::vec3 way{std::cos(round) * flat, up, std::sin(round) * flat};
+        size_t far = 0;
+        float most = -1.0e9f;
+        for (size_t i = 0; i < points.size(); ++i)
+        {
+            const float out = glm::dot(points[i], way);
+            if (out > most)
+            {
+                most = out;
+                far = i;
+            }
+        }
+        if (std::find(taken.begin(), taken.end(), far) == taken.end())
+        {
+            taken.push_back(far);
+            corners.push_back(JPH::Vec3(points[far].x, points[far].y, points[far].z));
+            bounds.Expand(points[far]);
+        }
+    }
+    JPH::ConvexHullShapeSettings shapeSettings(corners, 0.005f);
+    shapeSettings.SetEmbedded();
+    shapeSettings.SetDensity(density);
+    const JPH::ShapeSettings::ShapeResult result = shapeSettings.Create();
+    if (result.HasError())
+    {
+        return BodyHandle{};
+    }
+    Impl::BodyRecord record;
+    record.kind = Impl::ShapeKind::Hull;
+    record.motion = motion;
+    record.meshBounds = bounds;
+    record.halfExtents = bounds.HalfExtents();
     return impl.AddBody(result.Get(), transform, motion, layer, record);
 }
 
@@ -1093,10 +1147,11 @@ void PhysicsWorld::DebugDraw(class DebugDraw& draw) const
             draw.Line(transform.position + up, transform.position - up, color);
             break;
         }
+        case Impl::ShapeKind::Hull:
         case Impl::ShapeKind::Mesh:
             if (record.meshBounds.IsValid())
             {
-                draw.BoxOriented(transform.Matrix(), record.meshBounds.HalfExtents(), color);
+                draw.BoxOriented(glm::translate(transform.Matrix(), (record.meshBounds.min + record.meshBounds.max) * 0.5f), record.meshBounds.HalfExtents(), color);
             }
             break;
         }

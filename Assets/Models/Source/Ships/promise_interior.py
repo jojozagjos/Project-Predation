@@ -211,8 +211,8 @@ OPS_FRONT = -11.375
 # The crew's meeting room
 kit.meeting_table(0.0, -8.5, dict(top=top, frame=dark, dark=rubber, glow_a=glow_amber, casing=casing, bare=bare, seat=seat_leather))
 socket("anchor_briefing", (0.0, 0.0, -6.4))
-for i, x in enumerate((-2.05, 2.05)):
-    socket("briefing_screen_%d" % i, (x, 1.55, OPS_FRONT + 0.05))
+for i in range(2):  # Beside the cockpit's door
+    socket("briefing_screen_%d" % i, (-2.03, 1.6, OPS_FRONT + 0.05))
 # The contract terminal's desk on the starboard wall, its screen over it (the game's)
 box("desk", (HALF - 0.55, 0.0, -10.0), (HALF, 0.88, -8.4), furniture, bevel=0.015)
 box("desk_top", (HALF - 0.6, 0.88, -10.05), (HALF, 0.92, -8.35), top, bevel=0.01)

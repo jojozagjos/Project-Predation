@@ -122,7 +122,6 @@
         0.2,
         0.06
       ],
-      "body": "motion_tracker",
       "device": "ore",
       "emissive": 0.15,
       "hold_hand": [-0.1, 0.14, -0.02],

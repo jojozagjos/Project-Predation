@@ -1572,3 +1572,8 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1513 | Legs showed through acid as an embossed outline, and nothing frothed round them | The shading of corners is taken from the acid's own surface, and it seethes white round whoever stands in it. |
 | 1514 | Engine rooms' pipes hung from solid black slabs, one through a lamp | Clamped on rods clear of the lamps, collared where they leave the plant and go through the wall; the plant is round rather than many-sided. |
 | 1515 | In the ships' modules a cabinet's handle floated and a gun rack's foot flickered | The handle is on two lugs; the rack's foot is set back from its sides. Lamps hang a little closer together, so halls are not dim at their ends. |
+| 1516 | (Your yes) Mine carts | Side-tipping carts on the dug caves' tracks, some full, one gone over with its load run out, always with room to walk by. In the test map's yard too. |
+| 1517 | (Your yes) The ore tracker had the motion tracker's body | Its own: a ribbed pickup across the front, a lead back to a rust-coloured case. |
+| 1518 | (Your yes) The windsock was bare colour | Woven cloth that moves with it. |
+| 1519 | (Your note) Some hitboxes were wrong | Rounds were looked for in thin capsules along the bones, so a fifth of a creature's skin, most of its flanks and back, let them through. What they find is now cut from the body itself. A giant's thighs, arms, feet and jaw could not be hit at all; now all of it can. |
+| 1520 | (Your note) The briefing screen hung over a doorway | On the first ship and the Longwatch it was between two marks either side of a door. It is on the wall beside it. |

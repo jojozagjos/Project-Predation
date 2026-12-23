@@ -1691,24 +1691,25 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     MakeVisual(meshes, m_rest, m_glowRest.indices.empty() ? nullptr : &m_glowRest, &m_eyeRest, true, true);
     MakeStrands(meshes);
 
-    // What rounds find
-    const auto box = [&](int bone, float halfLength, float radius, bool head)
+    // What rounds find: all of it but its toes, its body in pieces
+    for (int bone = 0; bone < static_cast<int>(m_skinning.size()); ++bone)
     {
-        BoneBox b;
-        b.bone = bone;
-        b.halfLength = halfLength;
-        b.head = head;
-        b.body = m_physics.CreateCapsule(std::max(halfLength, 0.05f), std::max(radius, 0.2f), Transform{}, BodyMotion::Kinematic, 1000.0f, PhysicsLayer::Hitbox);
-        if (b.body.IsValid())
+        if (bone >= ToeBone(0, 0) && bone < HipBone(0))
         {
-            m_boxes.push_back(b);
+            continue;
         }
-    };
-    box(0, (m_upright ? radii.y : radii.z) * 0.7f, m_upright ? radii.x : radii.y, false);
-    box(1, h * 0.05f, h * 0.045f, true);
-    for (size_t k = 0; k < m_legs.size(); ++k)
-    {
-        box(3 + 2 * static_cast<int>(k), m_legs[k].lower * 0.5f, thick * 1.2f, false);
+        const int pieces = bone == 0 ? 6 : bone == 1 || bone == m_jawBone ? 2 : bone < FootBone(0) || bone >= ArmBone(0) ? 3 : 1;
+        for (const std::vector<glm::vec3>& flesh : HitPieces(m_rest, m_weights, bone, pieces))
+        {
+            BoneBox box;
+            box.bone = bone;
+            box.head = bone == 1 || (m_jawBone > 1 && bone == m_jawBone);
+            box.body = m_physics.CreateHull(flesh, Transform{}, BodyMotion::Kinematic, 1000.0f, PhysicsLayer::Hitbox);
+            if (box.body.IsValid())
+            {
+                m_boxes.push_back(box);
+            }
+        }
     }
     m_bodyY = m_position.y + h;
 }
@@ -2351,21 +2352,8 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
     {
         const glm::mat4& bone = m_skinning[static_cast<size_t>(box.bone)];
         Transform transform;
-        if (box.bone == 0)
-        {
-            transform.position = glm::vec3(bone[3]);
-            transform.rotation = glm::quat_cast(glm::mat3(Unscaled(bone))) * glm::angleAxis(m_upright ? 0.0f : glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
-        }
-        else if (box.bone == 1)
-        {
-            transform.position = m_head;
-            transform.rotation = glm::quat_cast(glm::mat3(Unscaled(bone))) * glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
-        }
-        else
-        {
-            transform.position = glm::vec3(bone * glm::vec4(0.0f, box.halfLength, 0.0f, 1.0f));
-            transform.rotation = glm::quat_cast(glm::mat3(Unscaled(bone)));
-        }
+        transform.position = glm::vec3(bone[3]);
+        transform.rotation = glm::quat_cast(glm::mat3(Unscaled(bone)));
         m_physics.SetTransform(box.body, transform);
     }
 }

@@ -246,6 +246,83 @@ CaveWorks CaveWorks::Of(const SitePlan::Cave& cave)
     }
     finish();
 
+    // Carts, where the track runs straight and there is room to walk by
+    {
+        const float railTop = 0.144f;
+        const auto room = [&](size_t i, float side)
+        {
+            float least = 4.0f;
+            for (const int step : {-2, 0, 2})
+            {
+                const size_t k = static_cast<size_t>(static_cast<int>(i) + step);
+                const glm::vec3 way = wayAt(k);
+                const glm::vec3 across{way.z, 0.0f, -way.x};
+                for (const float up : {0.5f, 1.2f, 1.8f})
+                {
+                    float out = 0.4f;
+                    while (out < least && cave.Distance(line[k] + across * (side * out) + glm::vec3(0.0f, up, 0.0f)) < -0.05f)
+                    {
+                        out += 0.1f;
+                    }
+                    least = std::min(least, out);
+                }
+            }
+            for (const Set& set : works.sets)
+            {
+                if (glm::distance(set.at, line[i]) < 1.6f)
+                {
+                    least -= 0.3f;
+                    break;
+                }
+            }
+            return least;
+        };
+        SeededRandom pick(static_cast<uint64_t>(cave.seed) ^ 0xCA27ull);
+        const int most = 2 + static_cast<int>(pick.Range(0.0f, 1.99f));
+        size_t first = from + 4 + static_cast<size_t>(pick.Range(0.0f, 8.0f));
+        for (size_t i = first; i + 6 < line.size() && static_cast<int>(works.carts.size()) < most; ++i)
+        {
+            const glm::vec3 way = glm::normalize(line[i + 2] - line[i - 2]);
+            const glm::vec3 flat = wayAt(i);
+            const bool straight = glm::dot(wayAt(i - 2), flat) > 0.985f && glm::dot(wayAt(i + 2), flat) > 0.985f && std::abs(way.y) < 0.2f;
+            const float bend = std::abs(line[i].y - (line[i - 1].y + line[i + 1].y) * 0.5f);
+            if (!straight || bend > 0.03f || line[i].y < cave.water + 0.1f)
+            {
+                continue;
+            }
+            // Not in the middle of a chamber
+            if (std::any_of(cave.chambers.begin(), cave.chambers.end(), [&](const glm::vec4& c) { return glm::distance(glm::vec2(c.x, c.z), glm::vec2(line[i].x, line[i].z)) < 1.6f; }))
+            {
+                continue;
+            }
+            const float right = room(i, 1.0f);
+            const float left = room(i, -1.0f);
+            const float wider = std::max(right, left);
+            if (wider < kCartWide + 1.25f)
+            {
+                continue;
+            }
+            Cart cart;
+            cart.way = way;
+            const float side = right > left ? 1.0f : -1.0f;
+            // Gone over the wider side, the track left clear to walk
+            if (wider > 2.6f && !works.carts.empty() && std::none_of(works.carts.begin(), works.carts.end(), [](const Cart& c) { return c.over != 0.0f; }))
+            {
+                cart.over = side;
+                cart.way = flat;
+                cart.at = line[i] + glm::vec3(flat.z, 0.0f, -flat.x) * (side * 0.95f);
+                cart.at.y = cave.FloorUnder(cart.at + glm::vec3(0.0f, 0.4f, 0.0f));
+            }
+            else
+            {
+                cart.at = line[i] + glm::vec3(0.0f, railTop, 0.0f);
+                cart.loaded = pick.Range(0.0f, 1.0f) < 0.6f;
+            }
+            works.carts.push_back(cart);
+            i += static_cast<size_t>(pick.Range(8.0f, 16.0f) / kStep);
+        }
+    }
+
     // Its end at a lamp
     if (!hangs.empty())
     {

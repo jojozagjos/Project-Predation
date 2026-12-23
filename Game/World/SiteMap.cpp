@@ -122,12 +122,13 @@ MeshData SockShape(const glm::vec3& pivot, float angle, float strength, float se
     const glm::vec3 out{std::cos(angle), 0.0f, std::sin(angle)};
     const glm::vec3 side{-out.z, 0.0f, out.x};
     MeshData mesh;
-    const auto add = [&](const glm::vec3& p, const glm::vec3& n, uint32_t colour)
+    const auto add = [&](const glm::vec3& p, const glm::vec3& n, uint32_t colour, const glm::vec2& cloth = glm::vec2(0.0f))
     {
         MeshVertex v;
         v.position = p;
         v.normal = n;
         v.color = colour;
+        v.uv = cloth;
         mesh.vertices.push_back(v);
         return static_cast<uint32_t>(mesh.vertices.size() - 1);
     };
@@ -201,20 +202,20 @@ MeshData SockShape(const glm::vec3& pivot, float angle, float strength, float se
             const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
             for (int i = band * kBand; i <= (band + 1) * kBand; ++i)
             {
-                for (int s = 0; s < kSides; ++s)
+                for (int s = 0; s <= kSides; ++s)
                 {
-                    const size_t at = static_cast<size_t>(i * kSides + s);
-                    add(ring[at], normal[at] * sign, colour);
+                    const size_t at = static_cast<size_t>(i * kSides + s % kSides);
+                    add(ring[at], normal[at] * sign, colour, {static_cast<float>(s) / static_cast<float>(kSides), static_cast<float>(i) / static_cast<float>(kRings) * 1.8f});
                 }
             }
             for (int i = 0; i < kBand; ++i)
             {
                 for (int s = 0; s < kSides; ++s)
                 {
-                    const uint32_t a = base + static_cast<uint32_t>(i * kSides + s);
-                    const uint32_t b = base + static_cast<uint32_t>(i * kSides + (s + 1) % kSides);
-                    const uint32_t c = a + kSides;
-                    const uint32_t d = b + kSides;
+                    const uint32_t a = base + static_cast<uint32_t>(i * (kSides + 1) + s);
+                    const uint32_t b = a + 1;
+                    const uint32_t c = a + kSides + 1;
+                    const uint32_t d = b + kSides + 1;
                     if (face == 0)
                     {
                         mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
@@ -812,7 +813,7 @@ void BuildStilts(const FacilityLayout& building, float lift, MapBuilder& builder
 }
 
 // What was left down a cave by whoever worked it (SiteMap::BuildFrom)
-void CaveCaches(const SitePlan::Cave& cave, WorldObjects::Placements& placements)
+void CaveCaches(const SitePlan::Cave& cave, const CaveWorks& works, WorldObjects::Placements& placements)
 {
     for (size_t c = 0; c < cave.chambers.size(); ++c)
     {
@@ -824,9 +825,19 @@ void CaveCaches(const SitePlan::Cave& cave, WorldObjects::Placements& placements
         {
             continue;
         }
-        const float angle = static_cast<float>(roll % 360u) * glm::pi<float>() / 180.0f;
-        const glm::vec3 out{std::cos(angle), 0.0f, std::sin(angle)};
-        const glm::vec3 at = glm::vec3(chamber.x, floor, chamber.z) + out * (chamber.w * 0.38f); // Its floor reaches about 0.57 of it out
+        // Its floor reaches about 0.57 of it out; clear of a cart standing there
+        glm::vec3 out{0.0f};
+        glm::vec3 at{0.0f};
+        for (int turn = 0; turn < 6; ++turn)
+        {
+            const float angle = static_cast<float>((roll + static_cast<uint32_t>(turn) * 60u) % 360u) * glm::pi<float>() / 180.0f;
+            out = {std::cos(angle), 0.0f, std::sin(angle)};
+            at = glm::vec3(chamber.x, floor, chamber.z) + out * (chamber.w * 0.38f);
+            if (std::none_of(works.carts.begin(), works.carts.end(), [&](const CaveWorks::Cart& cart) { return glm::distance(glm::vec2(cart.at.x, cart.at.z), glm::vec2(at.x, at.z)) < 2.2f; }))
+            {
+                break;
+            }
+        }
         const glm::vec3 across{-out.z, 0.0f, out.x};
         const auto onFloor = [&cave](glm::vec3 p)
         {
@@ -1299,6 +1310,40 @@ void BuildCaveWorks(const SitePlan::Cave& cave, const CaveWorks& works, MapBuild
         {
             builder.AddMesh(model, where, part.mesh, FacilityMap::PartMaterial(part.kind), true);
         }
+    }
+    for (const CaveWorks::Cart& cart : works.carts)
+    {
+        const auto stand = [&](const char* name, const glm::vec3& at, const glm::quat& turn, bool solid)
+        {
+            Transform where;
+            where.position = at;
+            where.rotation = turn;
+            for (const PropKit::Part& part : PropKit::Find(name))
+            {
+                builder.AddMesh(name, where, part.mesh, FacilityMap::PartMaterial(part.kind), solid);
+            }
+        };
+        const glm::quat along = glm::angleAxis(std::atan2(cart.way.x, cart.way.z), glm::vec3(0.0f, 1.0f, 0.0f));
+        if (cart.over != 0.0f)
+        {
+            // On its rim and its wheels
+            const float lean = -cart.over * 1.6296f;
+            const glm::quat turn = along * glm::angleAxis(lean, glm::vec3(0.0f, 0.0f, 1.0f));
+            const glm::vec3 lift = glm::angleAxis(lean, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::vec3(cart.over * 0.41f, 0.15f, 0.0f);
+            stand("mine_cart", cart.at - glm::vec3(0.0f, lift.y, 0.0f), turn, true);
+            const glm::vec3 aside = along * glm::vec3(cart.over, 0.0f, 0.0f);
+            stand("mine_cart_spill", cart.at + aside * 1.0f, along * glm::angleAxis(cart.over > 0.0f ? 0.0f : glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f)), false);
+        }
+        else
+        {
+            const glm::quat turn = along * glm::angleAxis(-std::atan2(cart.way.y, std::hypot(cart.way.x, cart.way.z)), glm::vec3(1.0f, 0.0f, 0.0f));
+            stand("mine_cart", cart.at, turn, true);
+            if (cart.loaded)
+            {
+                stand("mine_cart_load", cart.at, turn, true);
+            }
+        }
+        PRED_LOG_DEBUG(Gameplay, "Site cart at {:.1f} {:.1f} {:.1f}, way {:.2f} {:.2f}, over {:.0f}", cart.at.x, cart.at.y, cart.at.z, cart.way.x, cart.way.z, cart.over);
     }
     for (const CaveWorks::Stretch& stretch : works.stretches)
     {
@@ -2204,8 +2249,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             const SitePlan::Cave& cave = m_plan.caves[c];
             BuildCave(cave, m_terrain, c < m_terrain.CaveOpenings().size() ? m_terrain.CaveOpenings()[c] : std::pair<glm::vec2, glm::vec2>{}, builder, caveRock,
                       caveMouthGround);
-            CaveCaches(cave, m_placements);
             const CaveWorks works = CaveWorks::Of(cave);
+            CaveCaches(cave, works, m_placements);
             BuildCaveWorks(cave, works, builder);
             if (lights == nullptr)
             {
@@ -4390,7 +4435,12 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         const MeshHandle mesh = meshes.CreateDynamic(SockShape(m_windsockPivot, 0.0f, 0.0f, 0.0f), m_tag + "_windsock");
         m_meshHandles.push_back(mesh);
         m_windsockMesh = mesh;
-        m_windsock = scene.CreateMeshEntity("site_windsock", Transform{}, mesh, Material::Diffuse(glm::vec3(1.0f), 0.85f));
+        // Coarse cloth, laid by the sock's own length and girth so that it moves with it
+        Material cloth = Material::Diffuse(glm::vec3(1.0f), 0.85f);
+        cloth.normalTexture = Surfaces::Apply(cloth, "fabric_cushion", 1.0f).normalTexture;
+        cloth.normalByUV = true;
+        cloth.weave = 48.0f;
+        m_windsock = scene.CreateMeshEntity("site_windsock", Transform{}, mesh, cloth);
         m_entities.push_back(m_windsock);
     }
     // What stands out on the land round it (an outpost's)

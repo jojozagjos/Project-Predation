@@ -258,7 +258,7 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
         }
     }
     const std::vector<std::string> doors{"door_", "locker", "ammo_crate"};
-    const std::vector<std::string> caves{"adit_"};
+    const std::vector<std::string> caves{"adit_", "mine_cart"};
     const std::vector<std::string> outside{"pad_", "sea_", "site_", "tank_"};
     const std::vector<std::string> scenes{"scene_"};
     const std::vector<std::string> rocks{"deposit_", "outcrop_"};

@@ -92,6 +92,9 @@ public:
     // Capsule total height is 2 * (halfHeight + radius)
     BodyHandle CreateCapsule(float halfHeight, float radius, const Transform& transform, BodyMotion motion,
                              float density = 1000.0f, PhysicsLayer layer = PhysicsLayer::Moving);
+    // The tight solid round some points, in the body's own space; not valid if they are too few or flat
+    BodyHandle CreateHull(const std::vector<glm::vec3>& points, const Transform& transform, BodyMotion motion,
+                          float density = 1000.0f, PhysicsLayer layer = PhysicsLayer::Moving);
 
     uint32_t AddSwingTwistJoint(BodyHandle parent, BodyHandle child, const glm::vec3& pivot,
                                 const glm::vec3& twistAxis, const glm::vec3& planeAxis, float normalHalfCone,

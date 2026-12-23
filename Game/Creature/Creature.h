@@ -415,7 +415,6 @@ private:
     {
         BodyHandle body;
         int bone = -1;
-        float halfLength = 0.0f;
     };
     std::vector<Hitbox> m_hitboxes;
 

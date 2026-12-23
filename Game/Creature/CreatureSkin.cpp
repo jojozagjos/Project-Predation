@@ -739,6 +739,45 @@ const char* BoneKindName(BoneKind kind)
     return "?";
 }
 
+std::vector<std::vector<glm::vec3>> HitPieces(const MeshData& mesh, const std::vector<SkinWeights>& weights, int bone, int pieces)
+{
+    // Where two bones share it, both have it
+    constexpr float kShared = 0.3f;
+    std::vector<glm::vec3> on;
+    glm::vec3 low(1.0e9f);
+    glm::vec3 high(-1.0e9f);
+    for (size_t v = 0; v < mesh.vertices.size() && v < weights.size(); ++v)
+    {
+        float share = 0.0f;
+        for (size_t k = 0; k < 4; ++k)
+        {
+            share += weights[v].bone[k] == bone ? weights[v].weight[k] : 0.0f;
+        }
+        if (share >= kShared)
+        {
+            on.push_back(mesh.vertices[v].position);
+            low = glm::min(low, on.back());
+            high = glm::max(high, on.back());
+        }
+    }
+    std::vector<std::vector<glm::vec3>> found(static_cast<size_t>(std::max(pieces, 1)));
+    if (on.empty() || pieces <= 1)
+    {
+        found.front() = std::move(on);
+        return found;
+    }
+    const glm::vec3 size = high - low;
+    const int axis = size.x > size.y && size.x > size.z ? 0 : size.y > size.z ? 1 : 2;
+    const float thick = size[axis] / static_cast<float>(pieces);
+    for (size_t p = 0; p < found.size(); ++p)
+    {
+        const float from = low[axis] + thick * (static_cast<float>(p) - 0.12f);
+        const float to = low[axis] + thick * (static_cast<float>(p) + 1.12f);
+        std::copy_if(on.begin(), on.end(), std::back_inserter(found[p]), [&](const glm::vec3& at) { return at[axis] >= from && at[axis] <= to; });
+    }
+    return found;
+}
+
 glm::mat4 BoneFrame(const glm::vec3& head, const glm::vec3& tail, const glm::vec3& up)
 {
     const glm::vec3 along = tail - head;
