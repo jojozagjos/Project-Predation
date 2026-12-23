@@ -2,6 +2,7 @@
 
 #include "Engine/Render/Material.h"
 #include "Game/Creature/CreatureTraits.h"
+#include "Game/World/Surfaces.h"
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
@@ -9,17 +10,27 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <cstdio>
 
 namespace pred
 {
 namespace
 {
-constexpr int kSides = 8;
-// The fish drawn at most at once, round the eye
+constexpr int kSides = 10;
+// The fish there are at most at once, round the eye
 constexpr int kMostFish = 240;
 constexpr float kFishCell = 16.0f;
+// How far off a school comes to be, and is let go: past what can be made out through the water
+constexpr float kFishNear = 42.0f;
+constexpr float kFishFar = 56.0f;
+constexpr float kTau = 6.2831853f;
+
+// A wave by the clock, kept fine however long the clock has run
+float Wave(double clock, double rate, double phase)
+{
+    return static_cast<float>(std::sin(std::fmod(clock * rate + phase, glm::two_pi<double>())));
+}
 
 uint32_t Pack(const glm::vec3& c)
 {
@@ -37,157 +48,264 @@ float Hash(int x, int y, int z, uint32_t salt)
     return static_cast<float>(h & 0xFFFFu) / 65535.0f;
 }
 
-void Vertex(MeshData& mesh, const glm::vec3& at, const glm::vec3& normal, const glm::vec3& colour)
+void Vertex(MeshData& mesh, const glm::vec3& at, const glm::vec3& normal, const glm::vec2& uv, const glm::vec3& colour)
 {
     MeshVertex vertex;
     vertex.position = at;
     vertex.normal = glm::length(normal) > 1e-5f ? glm::normalize(normal) : glm::vec3(0.0f, 1.0f, 0.0f);
+    vertex.uv = uv;
     vertex.color = Pack(colour);
     mesh.vertices.push_back(vertex);
 }
 
-// A flat piece seen from both sides
-void TwoSided(MeshData& mesh, const std::vector<glm::vec3>& points, const glm::vec3& colour, const glm::vec3& under)
+// Where on the picture each part is painted: its corner, and how far across and down
+constexpr glm::vec4 kWing{0.0f, 0.0f, 0.5f, 0.5f};
+constexpr glm::vec4 kTail{0.5f, 0.0f, 0.25f, 0.5f};
+constexpr glm::vec4 kCoat{0.752f, 0.045f, 0.24f, 0.45f};
+constexpr glm::vec2 kPlain{0.985f, 0.02f};
+constexpr glm::vec4 kFlank{0.0f, 0.502f, 0.5f, 0.496f};
+constexpr glm::vec4 kTailFin{0.502f, 0.502f, 0.247f, 0.496f};
+constexpr glm::vec4 kFin{0.752f, 0.502f, 0.246f, 0.496f};
+glm::vec2 On(const glm::vec4& part, float u, float v)
 {
-    glm::vec3 normal{0.0f, 1.0f, 0.0f};
-    if (points.size() >= 3)
-    {
-        const glm::vec3 n = glm::cross(points[1] - points[0], points[2] - points[0]);
-        normal = glm::length(n) > 1e-7f ? glm::normalize(n) : normal;
-    }
-    for (int side = 0; side < 2; ++side)
-    {
-        const auto first = static_cast<uint32_t>(mesh.vertices.size());
-        for (const glm::vec3& p : points)
-        {
-            Vertex(mesh, p, side == 0 ? normal : -normal, side == 0 ? colour : under);
-        }
-        for (uint32_t k = 1; k + 1 < points.size(); ++k)
-        {
-            if (side == 0)
-            {
-                mesh.indices.insert(mesh.indices.end(), {first, first + k, first + k + 1});
-            }
-            else
-            {
-                mesh.indices.insert(mesh.indices.end(), {first, first + k + 1, first + k});
-            }
-        }
-    }
+    return {part.x + part.z * u, part.y + part.w * v};
 }
 
-// A body round a line down -z
-void Body(MeshData& mesh, const std::vector<glm::vec4>& stations, const std::vector<float>& sideways, const glm::vec3& dark,
-          const glm::vec3& light)
+// A sheet of points, `across` by `down`, each made by a function; seen from both sides
+template <typename Point>
+void Sheet(MeshData& mesh, int across, int down, const Point& point, const glm::vec4& part, const std::function<glm::vec3(float, float)>& colour)
 {
     const auto first = static_cast<uint32_t>(mesh.vertices.size());
-    const size_t rings = stations.size();
-    for (size_t r = 0; r < rings; ++r)
+    for (int j = 0; j <= down; ++j)
     {
-        const glm::vec4& s = stations[r];
-        for (int k = 0; k < kSides; ++k)
+        for (int i = 0; i <= across; ++i)
         {
-            const float a = glm::two_pi<float>() * static_cast<float>(k) / static_cast<float>(kSides);
-            const glm::vec3 n{std::cos(a) / std::max(s.y, 1e-4f), std::sin(a) / std::max(s.z, 1e-4f), 0.0f};
-            const glm::vec3 at{std::cos(a) * s.y + sideways[r], std::sin(a) * s.z + s.w, s.x};
-            const float up = glm::normalize(n + glm::vec3(1e-6f)).y;
-            Vertex(mesh, at, n, glm::mix(light, dark, glm::smoothstep(-0.35f, 0.45f, up)));
+            const float u = static_cast<float>(i) / static_cast<float>(across);
+            const float v = static_cast<float>(j) / static_cast<float>(down);
+            constexpr float kStep = 0.05f;
+            const glm::vec3 over = point(std::min(u + kStep, 1.0f), v) - point(std::max(u - kStep, 0.0f), v);
+            const glm::vec3 along = point(u, std::min(v + kStep, 1.0f)) - point(u, std::max(v - kStep, 0.0f));
+            Vertex(mesh, point(u, v), glm::cross(along, over), On(part, u, v), colour(u, v));
         }
     }
-    for (size_t r = 0; r + 1 < rings; ++r)
+    const auto row = static_cast<uint32_t>(across + 1);
+    for (uint32_t j = 0; j < static_cast<uint32_t>(down); ++j)
     {
-        for (int k = 0; k < kSides; ++k)
+        for (uint32_t i = 0; i < static_cast<uint32_t>(across); ++i)
         {
-            const uint32_t a = first + static_cast<uint32_t>(r * kSides + static_cast<size_t>(k));
-            const uint32_t b = first + static_cast<uint32_t>(r * kSides + static_cast<size_t>((k + 1) % kSides));
-            const uint32_t c = a + kSides;
-            const uint32_t d = b + kSides;
-            mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
+            const uint32_t k = first + j * row + i;
+            mesh.indices.insert(mesh.indices.end(), {k, k + row, k + 1, k + 1, k + row, k + row + 1});
         }
     }
-    // Its ends closed
-    for (int end = 0; end < 2; ++end)
+}
+
+struct Ring
+{
+    float z = 0.0f;
+    float wide = 0.0f;
+    float tall = 0.0f;
+    float up = 0.0f;
+    float side = 0.0f;
+};
+// A body round a line, from its back end to its front, closed at both
+void Body(MeshData& mesh, const std::vector<Ring>& rings, const std::function<glm::vec2(size_t ring, float round, float up)>& uv,
+          const std::function<glm::vec3(size_t ring, float up)>& colour)
+{
+    const auto first = static_cast<uint32_t>(mesh.vertices.size());
+    constexpr auto kRow = static_cast<uint32_t>(kSides + 1);
+    for (size_t r = 0; r < rings.size(); ++r)
     {
-        const size_t r = end == 0 ? 0 : rings - 1;
-        const glm::vec4& s = stations[r];
-        const float out = end == 0 ? 1.0f : -1.0f;
+        const Ring& ring = rings[r];
+        const Ring& behind = rings[r > 0 ? r - 1 : r];
+        const Ring& ahead = rings[std::min(r + 1, rings.size() - 1)];
+        const float run = std::max(behind.z - ahead.z, 1.0e-5f);
+        const float slope = ((ahead.wide + ahead.tall) - (behind.wide + behind.tall)) * 0.5f / run;
+        for (int k = 0; k <= kSides; ++k)
+        {
+            // From its back down each side
+            const float a = kTau * (static_cast<float>(k) / static_cast<float>(kSides) + 0.25f);
+            const glm::vec3 round{std::cos(a), std::sin(a), 0.0f};
+            glm::vec3 normal = glm::normalize(glm::vec3(round.x / std::max(ring.wide, 1e-4f), round.y / std::max(ring.tall, 1e-4f), 0.0f));
+            normal.z = slope;
+            Vertex(mesh, {round.x * ring.wide + ring.side, round.y * ring.tall + ring.up, ring.z}, normal, uv(r, static_cast<float>(k) / static_cast<float>(kSides), round.y),
+                   colour(r, round.y));
+        }
+    }
+    for (uint32_t r = 0; r + 1 < rings.size(); ++r)
+    {
+        for (uint32_t k = 0; k < static_cast<uint32_t>(kSides); ++k)
+        {
+            const uint32_t at = first + r * kRow + k;
+            mesh.indices.insert(mesh.indices.end(), {at, at + kRow, at + 1, at + 1, at + kRow, at + kRow + 1});
+        }
+    }
+    for (const bool front : {false, true})
+    {
+        const Ring& ring = front ? rings.back() : rings.front();
+        const uint32_t edge = first + (front ? static_cast<uint32_t>(rings.size() - 1) * kRow : 0u);
         const auto tip = static_cast<uint32_t>(mesh.vertices.size());
-        Vertex(mesh, {sideways[r], s.w, s.x + out * std::max(s.y, s.z) * 0.6f}, {0.0f, 0.0f, out}, dark);
-        for (int k = 0; k < kSides; ++k)
+        const size_t which = front ? rings.size() - 1 : 0;
+        Vertex(mesh, {ring.side, ring.up, ring.z + (front ? -0.5f : 0.5f) * std::max(ring.wide, ring.tall)}, {0.0f, 0.0f, front ? -1.0f : 1.0f}, uv(which, 0.5f, 0.0f), colour(which, 0.0f));
+        for (uint32_t k = 0; k < static_cast<uint32_t>(kSides); ++k)
         {
-            const uint32_t a = first + static_cast<uint32_t>(r * kSides + static_cast<size_t>(k));
-            const uint32_t b = first + static_cast<uint32_t>(r * kSides + static_cast<size_t>((k + 1) % kSides));
-            if (end == 0)
+            const uint32_t at = edge + k;
+            if (front)
             {
-                mesh.indices.insert(mesh.indices.end(), {tip, b, a});
+                mesh.indices.insert(mesh.indices.end(), {tip, at + 1, at});
             }
             else
             {
-                mesh.indices.insert(mesh.indices.end(), {tip, a, b});
+                mesh.indices.insert(mesh.indices.end(), {tip, at, at + 1});
             }
         }
     }
 }
 
+struct Plumage
+{
+    glm::vec3 dark{0.2f};
+    glm::vec3 light{0.6f};
+    glm::vec3 tips{0.1f};
+    glm::vec3 bill{0.1f};
+    float broad = 0.0f; // its wings: 0 long and pointed, 1 broad and square
+    float bar = 0.0f;   // barred across, or a pale stripe on them
+};
+
 // A bird, `span` across its wings, forward down -z
-MeshData Bird(float span, float flap, float fold, bool broad, const glm::vec3& dark, const glm::vec3& light)
+MeshData BirdShape(float span, float flap, float lag, float fold, const Plumage& plumage)
 {
     MeshData mesh;
-    const float L = span * 0.4f;
-    const float r = span * 0.06f;
-    Body(mesh,
-         {{0.5f * L, r * 0.25f, r * 0.2f, 0.0f},
-          {0.25f * L, r * 0.75f, r * 0.7f, 0.0f},
-          {0.0f, r, r * 0.95f, 0.0f},
-          {-0.25f * L, r * 0.8f, r * 0.8f, r * 0.15f},
-          {-0.4f * L, r * 0.55f, r * 0.6f, r * 0.35f},
-          {-0.52f * L, r * 0.12f, r * 0.12f, r * 0.3f}},
-         std::vector<float>(6, 0.0f), dark, light);
-    // Its tail, fanned behind it
-    TwoSided(mesh, {{0.0f, r * 0.2f, 0.45f * L}, {-r * 1.3f, r * 0.15f, 0.85f * L}, {r * 1.3f, r * 0.15f, 0.85f * L}}, dark, light);
-    const float chord = broad ? 0.26f : 0.18f;
+    const float L = span * 0.42f;
+    const float r = span * 0.058f;
+    const std::vector<Ring> rings{{0.5f * L, r * 0.22f, r * 0.16f, r * 0.12f},  {0.34f * L, r * 0.62f, r * 0.5f, 0.05f * r},
+                                  {0.14f * L, r * 0.95f, r * 0.86f, 0.0f},       {-0.08f * L, r * 1.04f, r * 1.0f, -0.05f * r},
+                                  {-0.24f * L, r * 0.84f, r * 0.84f, 0.06f * r}, {-0.34f * L, r * 0.56f, r * 0.58f, 0.26f * r},
+                                  {-0.43f * L, r * 0.55f, r * 0.56f, 0.38f * r}, {-0.5f * L, r * 0.34f, r * 0.36f, 0.32f * r}};
+    Body(
+        mesh, rings,
+        [&](size_t ring, float round, float) { return On(kCoat, round, 1.0f - static_cast<float>(ring) / static_cast<float>(rings.size() - 1)); },
+        [&](size_t ring, float up)
+        {
+            // Dark over, light under and at the head of a pale one
+            const float over = glm::smoothstep(-0.3f, 0.35f, up);
+            const float head = ring >= 6 ? 0.6f * glm::smoothstep(0.4f, 0.8f, glm::length(plumage.light)) : 0.0f;
+            return glm::mix(plumage.light, plumage.dark, over * (1.0f - head));
+        });
+    // Its bill, down at the end, and its eyes
+    const glm::vec3 face{0.0f, 0.27f * r, -0.5f * L};
+    const float bill = r * (1.1f - 0.35f * plumage.broad);
+    const auto base = static_cast<uint32_t>(mesh.vertices.size());
+    for (const glm::vec3& p : {glm::vec3(-0.2f * r, 0.0f, 0.0f), glm::vec3(0.0f, 0.24f * r, 0.0f), glm::vec3(0.2f * r, 0.0f, 0.0f), glm::vec3(0.0f, -0.16f * r, 0.0f), glm::vec3(0.0f, -0.12f * r, -bill)})
+    {
+        Vertex(mesh, face + p, glm::vec3(p.x, p.y, 0.0f) + glm::vec3(0.0f, 0.02f * r, 0.0f), kPlain, plumage.bill);
+    }
+    for (uint32_t k = 0; k < 4; ++k)
+    {
+        mesh.indices.insert(mesh.indices.end(), {base + 4, base + (k + 1) % 4, base + k});
+    }
     for (const float side : {-1.0f, 1.0f})
     {
-        const glm::vec3 shoulder{side * r * 0.6f, r * 0.45f, -0.05f * L};
-        const float inner = span * 0.24f * (1.0f - 0.35f * fold);
-        const float outer = span * 0.27f * (1.0f - 0.55f * fold);
-        const glm::quat up = glm::angleAxis(side * flap, glm::vec3(0.0f, 0.0f, -1.0f));
-        const glm::vec3 elbow = shoulder + up * glm::vec3(side * inner, 0.0f, 0.0f);
-        const glm::quat upMore = glm::angleAxis(side * flap * 1.5f, glm::vec3(0.0f, 0.0f, -1.0f));
-        const glm::vec3 tip = elbow + upMore * glm::vec3(side * outer, 0.0f, span * 0.05f);
-        const glm::vec3 lead = glm::vec3(0.0f, 0.0f, -span * chord * 0.45f);
-        const glm::vec3 trail = glm::vec3(0.0f, 0.0f, span * chord * 0.55f);
-        TwoSided(mesh, {shoulder + lead, elbow + lead * 0.85f, elbow + trail, shoulder + trail}, dark, light);
-        TwoSided(mesh, {elbow + lead * 0.85f, tip + (broad ? lead * 0.5f : glm::vec3(0.0f)), tip + trail * (broad ? 0.6f : 0.15f), elbow + trail}, dark,
-                 light);
+        const glm::vec3 eye{side * 0.53f * r, 0.5f * r, -0.44f * L};
+        const auto at = static_cast<uint32_t>(mesh.vertices.size());
+        for (int k = 0; k < 4; ++k)
+        {
+            const float a = kTau * static_cast<float>(k) / 4.0f;
+            Vertex(mesh, eye + glm::vec3(0.0f, std::cos(a), std::sin(a)) * (0.12f * r), {side, 0.3f, 0.0f}, kPlain, glm::vec3(0.012f));
+        }
+        mesh.indices.insert(mesh.indices.end(), {at, at + 1, at + 2, at, at + 2, at + 3});
+    }
+    // Its tail, spread as it slows
+    const float spread = (0.75f + 0.35f * std::abs(flap)) * (1.0f - 0.5f * fold) * (1.0f + 0.35f * plumage.broad);
+    Sheet(
+        mesh, 2, 2,
+        [&](float u, float v) { return glm::vec3((u - 0.5f) * r * 5.2f * spread, r * (0.16f - 0.25f * std::abs(u - 0.5f)), 0.42f * L + v * L * 0.5f); }, kTail,
+        [&](float, float v) { return glm::mix(plumage.dark, plumage.bar > 0.0f ? plumage.tips : plumage.light, 0.65f * v); });
+    // Its wings: the arm goes with the beat, the hand after it
+    const float reach = span * 0.5f * (1.0f - 0.62f * fold);
+    const float chord = span * glm::mix(0.17f, 0.25f, plumage.broad);
+    for (const float side : {-1.0f, 1.0f})
+    {
+        std::array<glm::vec2, 11> line{};
+        const float step = reach / 10.0f;
+        for (size_t k = 1; k < line.size(); ++k)
+        {
+            const float s = static_cast<float>(k) / 10.0f;
+            const float angle = glm::mix(flap, flap * 0.45f + lag * 1.15f, glm::smoothstep(0.3f, 0.85f, s));
+            line[k] = line[k - 1] + glm::vec2(std::cos(angle), std::sin(angle)) * step;
+        }
+        const auto point = [&](float u, float v)
+        {
+            const float at = std::clamp(u, 0.0f, 1.0f) * 10.0f;
+            const size_t k = std::min(static_cast<size_t>(at), size_t{9});
+            const glm::vec2 out = glm::mix(line[k], line[k + 1], at - static_cast<float>(k));
+            const float wide = chord * glm::mix(glm::mix(1.0f, 0.3f, glm::smoothstep(0.45f, 1.0f, u)), glm::mix(1.0f, 0.82f, u * u), plumage.broad);
+            // Its front edge forward to the wrist and back again
+            const float front = -0.55f * chord - span * 0.05f * std::sin(std::min(u / 0.45f, 1.0f) * glm::half_pi<float>()) +
+                                span * (0.16f * (1.0f - 0.6f * plumage.broad) + 0.35f * fold) * glm::smoothstep(0.4f, 1.0f, u);
+            const float camber = std::sin(glm::pi<float>() * std::pow(v, 0.6f)) * wide * 0.1f;
+            return glm::vec3(side * (r * 0.55f + out.x), r * 0.4f + out.y + camber, front + wide * v);
+        };
+        const auto colour = [&](float u, float v)
+        {
+            glm::vec3 c = glm::mix(plumage.dark, plumage.tips, glm::smoothstep(0.72f, 0.92f, u) * glm::smoothstep(0.1f, 0.4f, v));
+            if (plumage.bar > 0.0f)
+            {
+                c = glm::mix(c, plumage.light, plumage.bar * glm::smoothstep(0.3f, 0.6f, v) * (0.5f + 0.5f * std::cos(v * 20.0f)));
+            }
+            return c;
+        };
+        Sheet(mesh, 6, 3, point, kWing, colour);
     }
     return mesh;
 }
 
-// A fish, `length` long, forward down -z, its body bent by `wag` and its tail fin with it
-MeshData Fish(float length, float wag, const glm::vec3& dark, const glm::vec3& light)
+// The shapes of fish there are: deep and forked, long and thin, tall and flat
+struct FishBuild
+{
+    float tall;
+    float wide;
+    float tail;
+    float fin;
+    int bars;
+};
+constexpr std::array<FishBuild, 3> kFishBuilds{FishBuild{0.15f, 0.07f, 0.17f, 0.12f, 0}, FishBuild{0.085f, 0.055f, 0.12f, 0.07f, 0}, FishBuild{0.24f, 0.055f, 0.16f, 0.13f, 4}};
+
+// A fish one metre long, forward down -z
+MeshData FishShape(int kind, const glm::vec3& dark, const glm::vec3& light)
 {
     MeshData mesh;
-    const float L = length;
-    const std::vector<float> zs{0.5f * L, 0.32f * L, 0.1f * L, -0.15f * L, -0.35f * L, -0.48f * L};
-    std::vector<float> sideways;
-    for (const float z : zs)
+    const FishBuild& build = kFishBuilds[static_cast<size_t>(kind)];
+    constexpr std::array<glm::vec3, 9> kLine{glm::vec3(0.36f, 0.2f, 0.17f), glm::vec3(0.27f, 0.32f, 0.36f), glm::vec3(0.14f, 0.62f, 0.72f),
+                                             glm::vec3(0.0f, 0.9f, 0.95f),  glm::vec3(-0.13f, 1.0f, 1.0f),  glm::vec3(-0.25f, 0.98f, 0.9f),
+                                             glm::vec3(-0.35f, 0.84f, 0.7f), glm::vec3(-0.43f, 0.56f, 0.44f), glm::vec3(-0.485f, 0.24f, 0.17f)};
+    std::vector<Ring> rings;
+    for (const glm::vec3& at : kLine)
     {
-        const float back = std::clamp(z / L + 0.5f, 0.0f, 1.0f);
-        sideways.push_back(std::sin(wag - back * 3.0f) * L * 0.09f * back * back);
+        rings.push_back({at.x, build.wide * at.y, build.tall * at.z, 0.0f, 0.0f});
     }
-    Body(mesh,
-         {{zs[0], L * 0.02f, L * 0.035f, 0.0f},
-          {zs[1], L * 0.045f, L * 0.09f, 0.0f},
-          {zs[2], L * 0.07f, L * 0.13f, 0.0f},
-          {zs[3], L * 0.07f, L * 0.12f, 0.0f},
-          {zs[4], L * 0.05f, L * 0.08f, 0.0f},
-          {zs[5], L * 0.015f, L * 0.025f, 0.0f}},
-         sideways, dark, light);
-    const float tailSide = sideways[0] * 1.6f;
-    const glm::vec3 root{sideways[0], 0.0f, zs[0]};
-    TwoSided(mesh, {root, {tailSide, L * 0.16f, 0.72f * L}, {tailSide * 0.9f, 0.0f, 0.62f * L}, {tailSide, -L * 0.16f, 0.72f * L}}, dark, light);
-    TwoSided(mesh, {{sideways[3], L * 0.11f, zs[3]}, {sideways[2], L * 0.2f, zs[2] + L * 0.05f}, {sideways[1], L * 0.08f, zs[1]}}, dark, dark);
+    const auto paint = [&](float z, float up)
+    {
+        glm::vec3 c = glm::mix(light, dark, glm::smoothstep(-0.25f, 0.6f, up));
+        if (build.bars > 0)
+        {
+            c = glm::mix(c, dark * 0.5f, 0.8f * glm::smoothstep(0.35f, 0.75f, std::sin((z + 0.5f) * kTau * static_cast<float>(build.bars))));
+        }
+        return c;
+    };
+    Body(
+        mesh, rings, [&](size_t ring, float, float up) { return On(kFlank, std::clamp((rings[ring].z + 0.5f) / 0.88f, 0.0f, 1.0f), 0.5f - 0.5f * up); },
+        [&](size_t ring, float up) { return paint(rings[ring].z, up); });
+    const glm::vec3 fins = glm::mix(dark, light, 0.35f);
+    const auto of = [&](const glm::vec3& c) { return [c](float, float) { return c; }; };
+    // Its tail, then a fin along its back and under it, and one each side
+    Sheet(mesh, 3, 2, [&](float u, float v) { return glm::vec3(0.0f, (0.5f - v) * 2.0f * build.tail, 0.34f + 0.2f * u); }, kTailFin, of(fins));
+    Sheet(mesh, 3, 1, [&](float u, float v) { return glm::vec3(0.0f, build.tall * (0.96f - 0.5f * u * u) - 0.012f + build.fin * (1.0f - v), -0.2f + 0.44f * u); }, kFin, of(fins));
+    Sheet(mesh, 2, 1, [&](float u, float v) { return glm::vec3(0.0f, -build.tall * (0.8f - 0.35f * u) + 0.01f - build.fin * 0.7f * (1.0f - v), 0.06f + 0.2f * u); }, kFin, of(fins));
+    for (const float side : {-1.0f, 1.0f})
+    {
+        const glm::vec3 root{side * build.wide * 0.9f, -build.tall * 0.25f, -0.2f};
+        Sheet(mesh, 2, 1, [&](float u, float v) { return root + glm::vec3(side * 0.07f * (1.0f - v), -0.05f * (1.0f - v) - 0.03f * u, 0.05f * (1.0f - v) + 0.1f * u); }, kFin, of(fins));
+    }
     return mesh;
 }
 
@@ -203,6 +321,14 @@ void Place(std::vector<MeshVertex>& out, size_t at, const MeshData& shape, const
         bounds.Expand(vertex.position);
         out[at + k] = vertex;
     }
+}
+
+float ToLine(const glm::vec3& p, const glm::vec3& from, const glm::vec3& to, glm::vec3& at)
+{
+    const glm::vec3 along = to - from;
+    const float t = std::clamp(glm::dot(p - from, along) / std::max(glm::dot(along, along), 1.0e-4f), 0.0f, 1.0f);
+    at = from + along * t;
+    return glm::distance(p, at);
 }
 
 void Hide(std::vector<MeshVertex>& out, size_t at, size_t count, const glm::vec3& where)
@@ -297,8 +423,12 @@ void Wildlife::Build(Scene& scene, MeshLibrary& meshes, const Setup& setup)
             flock.phase = random.Range(0.0f, glm::two_pi<float>()) * (random.Unit() < 0.5f ? 1.0f : -1.0f);
             for (int k = 0; k < count; ++k)
             {
-                flock.offsets.emplace_back(random.Range(-1.0f, 1.0f), random.Range(-0.35f, 0.35f), random.Range(-1.0f, 1.0f));
-                flock.beats.push_back(random.Range(0.0f, glm::two_pi<float>()));
+                Bird bird;
+                bird.offset = {random.Range(-1.0f, 1.0f), random.Range(-0.35f, 0.35f), random.Range(-1.0f, 1.0f)};
+                bird.beat = random.Range(0.0f, glm::two_pi<float>());
+                bird.burst = {random.Range(-1.0f, 1.0f), random.Range(-0.1f, 0.8f), random.Range(-1.0f, 1.0f)};
+                bird.late = random.Range(0.0f, 0.35f);
+                flock.birds.push_back(bird);
             }
             m_birdCount += count;
             m_flocks.push_back(std::move(flock));
@@ -309,16 +439,14 @@ void Wildlife::Build(Scene& scene, MeshLibrary& meshes, const Setup& setup)
         MeshData all;
         for (const Flock& flock : m_flocks)
         {
-            for (size_t k = 0; k < flock.offsets.size(); ++k)
+            for (size_t k = 0; k < flock.birds.size(); ++k)
             {
-                all.Append(Bird(flock.wingspan, 0.0f, 0.0f, flock.kind == Kind::Hawk, flock.dark, flock.light), glm::mat4(1.0f));
+                all.Append(BirdShape(flock.wingspan, 0.0f, 0.0f, 0.0f, Plumage{}), glm::mat4(1.0f));
             }
         }
         m_birdVertices = all.vertices;
         m_birdMesh = meshes.CreateDynamic(all, "wildlife_birds_" + std::to_string(setup.seed));
-        Material feathers = Material::Diffuse(glm::vec3(1.0f), 0.9f);
-        feathers.weathering = 0.0f;
-        m_birdEntity = scene.CreateMeshEntity("wildlife_birds", Transform{}, m_birdMesh, feathers);
+        m_birdEntity = scene.CreateMeshEntity("wildlife_birds", Transform{}, m_birdMesh, Coat());
         if (MeshRenderer* renderer = scene.GetMeshRenderer(m_birdEntity))
         {
             renderer->castsShadow = false;
@@ -332,12 +460,12 @@ void Wildlife::Build(Scene& scene, MeshLibrary& meshes, const Setup& setup)
         MeshData all;
         for (int k = 0; k < kMostFish; ++k)
         {
-            all.Append(Fish(1.0f, 0.0f, glm::vec3(0.2f), glm::vec3(0.7f)), glm::mat4(1.0f));
+            all.Append(FishShape(0, glm::vec3(0.2f), glm::vec3(0.7f)), glm::mat4(1.0f));
         }
         m_fishVertices = all.vertices;
         m_fishMesh = meshes.CreateDynamic(all, "wildlife_fish_" + std::to_string(setup.seed));
-        Material scales = Material::Diffuse(glm::vec3(1.0f), 0.35f);
-        scales.weathering = 0.0f;
+        Material scales = Coat();
+        scales.roughness = 0.38f;
         m_fishEntity = scene.CreateMeshEntity("wildlife_fish", Transform{}, m_fishMesh, scales);
         if (MeshRenderer* renderer = scene.GetMeshRenderer(m_fishEntity))
         {
@@ -359,6 +487,43 @@ void Wildlife::Forget()
     m_birdCount = 0;
     m_birdVertices.clear();
     m_fishVertices.clear();
+    m_schools.clear();
+    m_struck.clear();
+}
+
+Material Wildlife::Coat()
+{
+    Material coat = Material::Diffuse(glm::vec3(1.0f), 0.85f);
+    coat.baseColorTexture = Surfaces::Card("wildlife");
+    coat.cutout = coat.baseColorTexture.IsValid();
+    coat.still = true;
+    coat.weathering = 0.0f;
+    return coat;
+}
+
+std::vector<Wildlife::Struck> Wildlife::TakeStruck()
+{
+    return std::exchange(m_struck, {});
+}
+
+std::vector<glm::vec3> Wildlife::BirdsOf(size_t flock) const
+{
+    std::vector<glm::vec3> out;
+    for (const Bird& bird : m_flocks[flock].birds)
+    {
+        out.push_back(bird.at);
+    }
+    return out;
+}
+
+std::vector<glm::vec3> Wildlife::FishOf(size_t school) const
+{
+    std::vector<glm::vec3> out;
+    for (const Swimmer& fish : m_schools[school].fish)
+    {
+        out.push_back(fish.at);
+    }
+    return out;
 }
 
 std::vector<Entity> Wildlife::Entities() const
@@ -393,7 +558,7 @@ std::string Wildlife::Describe() const
     std::string line;
     for (const Flock& flock : m_flocks)
     {
-        line += (line.empty() ? "" : ", ") + std::to_string(flock.offsets.size()) + " " + kNames[static_cast<size_t>(flock.kind)];
+        line += (line.empty() ? "" : ", ") + std::to_string(flock.birds.size()) + " " + kNames[static_cast<size_t>(flock.kind)];
     }
     if (m_setup.water)
     {
@@ -402,179 +567,486 @@ std::string Wildlife::Describe() const
     return line.empty() ? "none" : line;
 }
 
+namespace
+{
+// Each kind of bird's feathers
+Plumage Feathers(int kind, const glm::vec3& dark, const glm::vec3& light)
+{
+    Plumage plumage;
+    plumage.dark = dark;
+    plumage.light = light;
+    switch (kind)
+    {
+    case 0: // gull
+        plumage.tips = {0.05f, 0.05f, 0.055f};
+        plumage.bill = {0.62f, 0.42f, 0.08f};
+        plumage.broad = 0.1f;
+        break;
+    case 1: // crow
+        plumage.tips = dark;
+        plumage.bill = {0.03f, 0.03f, 0.035f};
+        plumage.broad = 0.65f;
+        break;
+    case 2: // finch
+        plumage.tips = dark * 0.55f;
+        plumage.bill = {0.28f, 0.22f, 0.16f};
+        plumage.broad = 0.45f;
+        plumage.bar = 0.35f;
+        break;
+    default: // hawk
+        plumage.tips = dark * 0.45f;
+        plumage.bill = {0.09f, 0.08f, 0.07f};
+        plumage.broad = 1.0f;
+        plumage.bar = 0.3f;
+        break;
+    }
+    return plumage;
+}
+
+struct Livery
+{
+    glm::vec3 dark;
+    glm::vec3 light;
+};
+constexpr std::array<Livery, 5> kLiveries{Livery{{0.1f, 0.17f, 0.24f}, {0.74f, 0.78f, 0.8f}}, Livery{{0.2f, 0.21f, 0.11f}, {0.66f, 0.62f, 0.44f}},
+                                          Livery{{0.32f, 0.12f, 0.07f}, {0.74f, 0.5f, 0.38f}}, Livery{{0.09f, 0.1f, 0.11f}, {0.5f, 0.53f, 0.55f}},
+                                          Livery{{0.3f, 0.26f, 0.1f}, {0.8f, 0.74f, 0.5f}}};
+} // namespace
+
+std::vector<std::pair<std::string, MeshData>> Wildlife::Shapes()
+{
+    std::vector<std::pair<std::string, MeshData>> out;
+    out.emplace_back("gull", BirdShape(1.3f, 0.15f, 0.05f, 0.0f, Feathers(0, {0.42f, 0.44f, 0.47f}, {0.86f, 0.86f, 0.84f})));
+    out.emplace_back("crow", BirdShape(0.9f, 0.15f, 0.05f, 0.0f, Feathers(1, {0.04f, 0.04f, 0.05f}, {0.08f, 0.08f, 0.09f})));
+    out.emplace_back("finch", BirdShape(0.26f, 0.15f, 0.05f, 0.0f, Feathers(2, {0.3f, 0.22f, 0.15f}, {0.62f, 0.55f, 0.45f})));
+    out.emplace_back("hawk", BirdShape(1.8f, 0.15f, 0.05f, 0.0f, Feathers(3, {0.24f, 0.16f, 0.1f}, {0.6f, 0.5f, 0.38f})));
+    for (int kind = 0; kind < static_cast<int>(kFishBuilds.size()); ++kind)
+    {
+        const Livery& livery = kLiveries[static_cast<size_t>(kind)];
+        MeshData fish;
+        fish.Append(FishShape(kind, livery.dark, livery.light), glm::scale(glm::mat4(1.0f), glm::vec3(0.5f)));
+        out.emplace_back("fish " + std::to_string(kind + 1), std::move(fish));
+    }
+    return out;
+}
+
 void Wildlife::Update(Scene& scene, MeshLibrary& meshes, double clock, float dt, const glm::vec3& eye, float daylight, float storm,
-                      const std::vector<glm::vec3>& shots)
+                      const std::vector<Shot>& shots, const std::vector<glm::vec4>& threats)
 {
     (void)scene;
-    const float t = static_cast<float>(std::fmod(clock, 100000.0));
-    // The birds: out by day and not in a storm
+    ++m_frame;
     if (m_birdMesh.IsValid())
     {
-        const bool out = daylight > 0.15f && storm < 0.6f;
-        m_out = out;
-        AABB bounds;
-        size_t at = 0;
-        m_centres.clear();
-        for (Flock& flock : m_flocks)
-        {
-            // A shot near them
-            for (const glm::vec3& shot : shots)
-            {
-                const glm::vec3 centre{flock.home.x, shot.y, flock.home.y};
-                if (glm::distance(glm::vec2(shot.x, shot.z), flock.home) < flock.radius + 140.0f)
-                {
-                    flock.scare = 1.0f;
-                    glm::vec3 away = centre - shot;
-                    away.y = 0.0f;
-                    flock.away = glm::length(away) > 1.0f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
-                }
-            }
-            flock.scare = std::max(flock.scare - dt / 30.0f, 0.0f);
-            // Flying off over a few seconds, the way turning as it goes
-            const float wanted = glm::smoothstep(0.0f, 0.6f, flock.scare);
-            flock.fled += (wanted - flock.fled) * (1.0f - std::exp(-dt * (wanted > flock.fled ? 0.7f : 0.2f)));
-            flock.fledWay = glm::normalize(glm::mix(flock.fledWay, flock.away, 1.0f - std::exp(-dt * 1.2f)) + glm::vec3(1e-5f, 0.0f, 0.0f));
-            const float scared = flock.fled;
-            // Round its own circle, drifting about the site, a little up and down
-            const float turnRate = flock.speed / flock.radius * (flock.phase < 0.0f ? -1.0f : 1.0f);
-            const glm::vec2 drift = flock.home + glm::vec2(std::sin(t * 0.004f + flock.phase), std::cos(t * 0.003f + flock.phase * 1.7f)) * (m_setup.size * 0.25f);
-            const auto centreAt = [&](float when)
-            {
-                const float a = flock.phase + turnRate * when;
-                glm::vec3 c{drift.x + std::cos(a) * flock.radius, 0.0f, drift.y + std::sin(a) * flock.radius};
-                const float ground = m_setup.ground ? m_setup.ground(c.x, c.z) : 0.0f;
-                c.y = ground + flock.height + 5.0f * std::sin(when * 0.05f + flock.phase);
-                return c + flock.fledWay * (70.0f * scared) + glm::vec3(0.0f, 25.0f * scared, 0.0f);
-            };
-            const glm::vec3 centre = centreAt(t);
-            m_centres.push_back(centre);
-            glm::vec3 heading = centreAt(t + 0.25f) - centre;
-            heading = glm::length(heading) > 1e-4f ? glm::normalize(heading) : glm::vec3(0.0f, 0.0f, -1.0f);
-            const float yaw = std::atan2(-heading.x, -heading.z);
-            const glm::quat facing = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-            for (size_t k = 0; k < flock.offsets.size(); ++k)
-            {
-                const float i = static_cast<float>(k);
-                const glm::vec3 wander{std::sin(t * 0.3f + i * 1.3f), 0.5f * std::sin(t * 0.4f + i * 2.1f), std::cos(t * 0.35f + i * 0.7f)};
-                const glm::vec3 offset = (flock.offsets[k] + wander * 0.3f) * (flock.spread * (1.0f + 1.5f * scared));
-                const glm::vec3 position = centre + facing * offset;
-                // Its wings: gulls and hawks gliding as much as beating
-                float flap = 0.0f;
-                float fold = 0.0f;
-                const float beat = flock.beats[k];
-                switch (flock.kind)
-                {
-                case Kind::Gull:
-                    flap = 0.1f + 0.55f * std::sin(t * 6.0f + beat) * glm::smoothstep(0.2f, 0.7f, std::sin(t * 0.3f + beat) + scared);
-                    break;
-                case Kind::Crow:
-                    flap = 0.05f + 0.6f * std::sin(t * 7.5f + beat);
-                    break;
-                case Kind::Finch:
-                {
-                    const bool burst = std::sin(t * 2.2f + beat) > -0.2f || scared > 0.3f;
-                    flap = burst ? 0.1f + 0.7f * std::sin(t * 18.0f + beat) : 0.0f;
-                    fold = burst ? 0.0f : 0.9f;
-                    break;
-                }
-                case Kind::Hawk:
-                    flap = 0.14f + 0.04f * std::sin(t * 0.8f + beat) + scared * 0.5f * std::sin(t * 5.0f + beat);
-                    break;
-                }
-                // Banked into its turn
-                const glm::quat bank = glm::angleAxis(-0.35f * (turnRate > 0.0f ? 1.0f : -1.0f), glm::vec3(0.0f, 0.0f, -1.0f));
-                const glm::mat4 placed = glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(facing * bank);
-                const MeshData shape = Bird(flock.wingspan, flap, fold, flock.kind == Kind::Hawk, flock.dark, flock.light);
-                if (out)
-                {
-                    Place(m_birdVertices, at, shape, placed, bounds);
-                }
-                else
-                {
-                    Hide(m_birdVertices, at, shape.vertices.size(), position + glm::vec3(0.0f, -1000.0f, 0.0f));
-                    bounds.Expand(position);
-                }
-                at += shape.vertices.size();
-            }
-        }
-        meshes.UpdateDynamic(m_birdMesh, m_birdVertices, bounds);
+        UpdateBirds(meshes, clock, dt, daylight, storm, shots);
     }
     if (m_fishMesh.IsValid())
     {
-        AABB bounds;
-        size_t at = 0;
-        int drawn = 0;
-        const size_t each = m_fishVertices.size() / static_cast<size_t>(kMostFish);
-        const glm::ivec3 middle = glm::ivec3(glm::floor(eye / kFishCell));
-        for (int z = -2; z <= 2 && drawn < kMostFish; ++z)
+        UpdateFish(meshes, std::min(dt, 0.1f), eye, shots, threats);
+    }
+}
+
+// Out by day and not in a storm
+void Wildlife::UpdateBirds(MeshLibrary& meshes, double clock, float dt, float daylight, float storm, const std::vector<Shot>& shots)
+{
+    const bool out = daylight > 0.15f && storm < 0.6f;
+    const bool seen = out && m_out && !m_centres.empty();
+    m_out = out;
+    AABB bounds;
+    size_t at = 0;
+    m_centres.clear();
+    for (Flock& flock : m_flocks)
+    {
+        const Plumage plumage = Feathers(static_cast<int>(flock.kind), flock.dark, flock.light);
+        for (const Shot& shot : shots)
         {
-            for (int y = -1; y <= 1 && drawn < kMostFish; ++y)
+            if (!seen)
             {
-                for (int x = -2; x <= 2 && drawn < kMostFish; ++x)
+                break;
+            }
+            for (Bird& bird : flock.birds)
+            {
+                glm::vec3 hit{0.0f};
+                if (!bird.shot && ToLine(bird.at, shot.from, shot.to, hit) < flock.wingspan * 0.16f + 0.05f)
                 {
-                    const glm::ivec3 cell = middle + glm::ivec3(x, y, z);
-                    if (Hash(cell.x, cell.y, cell.z, 1u) > 0.25f)
+                    const glm::vec3 way = glm::normalize(shot.to - shot.from + glm::vec3(1.0e-5f, 0.0f, 0.0f));
+                    bird.shot = true;
+                    bird.velocity += way * 4.0f;
+                    bird.spin = glm::vec3(bird.burst.z, bird.burst.x, bird.burst.y) * 9.0f;
+                    m_struck.push_back({bird.at, way, glm::mix(flock.dark, flock.light, 0.4f), flock.wingspan, false});
+                }
+            }
+            // Heard from far off, and worse going by them
+            glm::vec3 passes{0.0f};
+            const float near = ToLine(flock.centre, shot.from, shot.to, passes);
+            if (glm::distance(shot.from, flock.centre) < 190.0f || near < 30.0f)
+            {
+                glm::vec3 away = flock.centre - (near < 30.0f ? passes : shot.from);
+                away.y = 0.0f;
+                away = glm::length(away) > 1.0f ? glm::normalize(away) : flock.fledWay;
+                if (flock.fled < 0.05f)
+                {
+                    flock.fledWay = away;
+                }
+                flock.away = away;
+                flock.scare = 1.0f;
+            }
+        }
+        flock.scare = std::max(flock.scare - dt / 30.0f, 0.0f);
+        // Off as fast as they can fly, then drifting back over a while
+        const float wanted = glm::smoothstep(0.0f, 0.5f, flock.scare);
+        const float pull = wanted > flock.fled ? 0.85f : 0.22f;
+        const float step = std::min(dt, 0.1f);
+        flock.fledSpeed += ((wanted - flock.fled) * pull * pull - flock.fledSpeed * 2.0f * pull) * step;
+        flock.fled = std::clamp(flock.fled + flock.fledSpeed * step, 0.0f, 1.0f);
+        flock.fledWay = glm::normalize(glm::mix(flock.fledWay, flock.away, 1.0f - std::exp(-dt * 0.8f)) + glm::vec3(1e-5f, 0.0f, 0.0f));
+        const float scared = flock.fled;
+        const float panic = glm::smoothstep(0.55f, 1.0f, flock.scare);
+        // Round its own circle, drifting about the site, a little up and down
+        const double way = flock.phase < 0.0f ? -1.0 : 1.0;
+        const double turnRate = static_cast<double>(flock.speed / flock.radius) * way;
+        const glm::vec2 drift = flock.home + glm::vec2(Wave(clock, 0.004, flock.phase), Wave(clock, 0.003, flock.phase * 1.7 + 1.5707963)) * (m_setup.size * 0.25f);
+        const auto centreAt = [&](double when)
+        {
+            glm::vec3 c{drift.x + Wave(when, turnRate, flock.phase + 1.5707963) * flock.radius, 0.0f, drift.y + Wave(when, turnRate, flock.phase) * flock.radius};
+            // Over the land's rise and fall, not every bump of it
+            float ground = 0.0f;
+            if (m_setup.ground)
+            {
+                for (const glm::vec2& off : {glm::vec2(0.0f), glm::vec2(14.0f, 0.0f), glm::vec2(-14.0f, 0.0f), glm::vec2(0.0f, 14.0f), glm::vec2(0.0f, -14.0f)})
+                {
+                    ground += 0.2f * m_setup.ground(c.x + off.x, c.z + off.y);
+                }
+            }
+            c.y = ground + flock.height + 5.0f * Wave(when, 0.05, flock.phase);
+            return c;
+        };
+        const glm::vec3 circling = centreAt(clock);
+        flock.centre = circling + flock.fledWay * (80.0f * scared) + glm::vec3(0.0f, 22.0f * scared, 0.0f);
+        m_centres.push_back(flock.centre);
+        glm::vec3 going = (centreAt(clock + 0.5) - circling) / 0.5f + flock.fledWay * (80.0f * flock.fledSpeed);
+        const glm::vec3 level{going.x, 0.0f, going.z};
+        const glm::vec3 heading = glm::length(level) > 1e-3f ? glm::normalize(level) : glm::vec3(0.0f, 0.0f, -1.0f);
+        const float wantedYaw = std::atan2(-heading.x, -heading.z);
+        const float over = std::remainder(wantedYaw - flock.yaw, kTau);
+        flock.yaw += seen ? std::clamp(over, -0.8f * step, 0.8f * step) : over;
+        const glm::quat facing = glm::angleAxis(flock.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+        for (size_t k = 0; k < flock.birds.size(); ++k)
+        {
+            Bird& bird = flock.birds[k];
+            const double i = static_cast<double>(k);
+            float flap = 0.0f;
+            float lag = 0.0f;
+            float fold = 0.0f;
+            glm::quat turn = facing;
+            if (bird.shot)
+            {
+                float surface = 0.0f;
+                const float floor = m_setup.ground ? m_setup.ground(bird.at.x, bird.at.z) : 0.0f;
+                if (!bird.down)
+                {
+                    bird.velocity += glm::vec3(0.0f, -9.8f, 0.0f) * step - bird.velocity * (0.7f * step);
+                    bird.at += bird.velocity * step;
+                    bird.turn = glm::normalize(glm::quat(0.0f, bird.spin.x * step * 0.5f, bird.spin.y * step * 0.5f, bird.spin.z * step * 0.5f) * bird.turn + bird.turn);
+                    const bool wet = m_setup.depth && m_setup.depth(bird.at, surface) > 0.05f;
+                    if (wet || bird.at.y < floor + flock.wingspan * 0.05f)
                     {
-                        continue;
+                        // Down, on its side or its back
+                        bird.down = true;
+                        bird.at.y = wet ? surface : floor + flock.wingspan * 0.045f;
+                        const float roll = bird.burst.x > 0.0f ? 2.7f : 0.4f;
+                        bird.turn = glm::angleAxis(bird.beat, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(roll, glm::vec3(0.0f, 0.0f, 1.0f));
                     }
-                    const glm::vec3 home = (glm::vec3(cell) + glm::vec3(Hash(cell.x, cell.y, cell.z, 2u), Hash(cell.x, cell.y, cell.z, 3u), Hash(cell.x, cell.y, cell.z, 4u))) * kFishCell;
-                    float surface = 0.0f;
-                    const float depth = m_setup.depth ? m_setup.depth(home, surface) : 0.0f;
-                    const float floor = m_setup.ground ? m_setup.ground(home.x, home.z) : home.y - 10.0f;
-                    if (depth < 1.5f || home.y > surface - 1.0f || home.y < floor + 1.0f)
-                    {
-                        continue;
-                    }
-                    const float length = 0.2f + 0.45f * Hash(cell.x, cell.y, cell.z, 5u);
-                    const glm::vec3 dark = glm::mix(glm::vec3(0.12f, 0.16f, 0.2f), glm::vec3(0.22f, 0.2f, 0.12f), Hash(cell.x, cell.y, cell.z, 6u));
-                    const glm::vec3 light{0.72f, 0.75f, 0.76f};
-                    const float radius = 1.5f + 3.0f * Hash(cell.x, cell.y, cell.z, 7u);
-                    const float speed = (0.2f + 0.3f * Hash(cell.x, cell.y, cell.z, 8u)) * (Hash(cell.x, cell.y, cell.z, 9u) < 0.5f ? 1.0f : -1.0f);
-                    const int count = 8 + static_cast<int>(Hash(cell.x, cell.y, cell.z, 10u) * 12.0f);
-                    for (int f = 0; f < count && drawn < kMostFish; ++f)
-                    {
-                        const auto own = static_cast<uint32_t>(f) * 7919u + 11u;
-                        const float lane = radius * (0.6f + 0.7f * Hash(cell.x, cell.y, cell.z, own));
-                        const float angle = t * speed / std::max(lane, 0.5f) * 1.5f + Hash(cell.x, cell.y, cell.z, own + 1u) * 1.2f;
-                        glm::vec3 position = home + glm::vec3(std::cos(angle) * lane, 0.8f * (Hash(cell.x, cell.y, cell.z, own + 2u) - 0.5f) + 0.2f * std::sin(t * 0.6f + static_cast<float>(f)),
-                                                              std::sin(angle) * lane);
-                        glm::vec3 way = glm::normalize(glm::vec3(-std::sin(angle), 0.0f, std::cos(angle)) * (speed > 0.0f ? 1.0f : -1.0f));
-                        // Off from somebody close
-                        const glm::vec3 fromEye = position - eye;
-                        const float near = glm::length(fromEye);
-                        float quick = 1.0f;
-                        if (near < 4.0f && near > 1e-3f)
-                        {
-                            position += fromEye / near * (4.0f - near) * 1.2f;
-                            way = glm::normalize(glm::mix(way, fromEye / near, 0.7f));
-                            quick = 2.5f;
-                        }
-                        const float out = glm::length(position - eye);
-                        if (out > kFishCell * 2.5f)
-                        {
-                            continue;
-                        }
-                        // Smaller towards the edge of where they are drawn, to nothing at it
-                        const float shown = 1.0f - glm::smoothstep(kFishCell * 1.8f, kFishCell * 2.5f, out);
-                        if (shown <= 0.02f)
-                        {
-                            continue;
-                        }
-                        const float yaw = std::atan2(-way.x, -way.z);
-                        const glm::mat4 placed = glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
-                        const MeshData shape = Fish(length * shown, t * 9.0f * quick + static_cast<float>(f), dark, light);
-                        Place(m_fishVertices, at, shape, placed, bounds);
-                        at += each;
-                        ++drawn;
-                    }
+                }
+                turn = bird.turn;
+                flap = bird.down ? 0.05f : 0.9f;
+                lag = bird.down ? -0.1f : 1.2f;
+                fold = bird.down ? 0.45f : 0.3f;
+            }
+            else
+            {
+                const glm::vec3 wander{Wave(clock, 0.3, i * 1.3), 0.5f * Wave(clock, 0.4, i * 2.1), Wave(clock, 0.35, i * 0.7 + 1.5707963)};
+                const float loose = std::clamp((scared - bird.late * 0.3f) / (1.0f - bird.late * 0.3f), 0.0f, 1.0f);
+                const glm::vec3 offset = (bird.offset + wander * 0.3f) * (flock.spread * (1.0f + 0.8f * loose)) + bird.burst * (flock.spread * 1.6f * loose);
+                const glm::vec3 now = flock.centre + facing * offset;
+                bird.velocity = seen && dt > 1.0e-4f ? glm::mix(bird.velocity, glm::clamp((now - bird.at) / dt, glm::vec3(-40.0f), glm::vec3(40.0f)), 0.2f) : going;
+                bird.at = now;
+                const auto beat = [&](double rate, float& arm, float& hand)
+                {
+                    arm = Wave(clock, rate, bird.beat);
+                    hand = Wave(clock, rate, bird.beat - 0.9);
+                };
+                float arm = 0.0f;
+                float hand = 0.0f;
+                float glide = 0.0f; // held out still, gulls and hawks as much as beating
+                float strength = 0.6f;
+                switch (flock.kind)
+                {
+                case Kind::Gull:
+                    beat(6.0, arm, hand);
+                    glide = (1.0f - glm::smoothstep(0.2f, 0.7f, Wave(clock, 0.3, bird.beat))) * (1.0f - panic);
+                    break;
+                case Kind::Crow: beat(7.5, arm, hand); break;
+                case Kind::Finch:
+                {
+                    beat(18.0, arm, hand);
+                    const float shut = glm::smoothstep(0.15f, 0.4f, -Wave(clock, 2.2, bird.beat)) * (1.0f - panic);
+                    fold = 0.9f * shut;
+                    glide = shut;
+                    strength = 0.75f;
+                    break;
+                }
+                case Kind::Hawk:
+                    beat(4.4, arm, hand);
+                    glide = 1.0f - std::max(panic, glm::smoothstep(0.86f, 0.97f, Wave(clock, 0.21, bird.beat)));
+                    strength = 0.5f;
+                    break;
+                }
+                const float held = flock.kind == Kind::Hawk ? 0.17f : 0.09f;
+                flap = glm::mix(0.08f + strength * arm, held + 0.02f * Wave(clock, 0.9, bird.beat), glide);
+                lag = glm::mix(strength * hand, held * 0.6f, glide);
+                // Banked into its turn, its body level with the way it goes
+                const float bank = -0.3f * static_cast<float>(way) * (1.0f - scared) - 0.25f * wander.x;
+                const float climb = std::clamp(going.y / std::max(glm::length(going), 1.0f), -0.4f, 0.4f);
+                turn = facing * glm::angleAxis(0.12f * wander.z, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(climb + 0.08f, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(bank, glm::vec3(0.0f, 0.0f, -1.0f));
+                bird.turn = turn;
+            }
+            const glm::mat4 placed = glm::translate(glm::mat4(1.0f), bird.at) * glm::mat4_cast(turn);
+            const MeshData shape = BirdShape(flock.wingspan, flap, lag, fold, plumage);
+            if (out || bird.shot)
+            {
+                Place(m_birdVertices, at, shape, placed, bounds);
+            }
+            else
+            {
+                Hide(m_birdVertices, at, shape.vertices.size(), bird.at + glm::vec3(0.0f, -1000.0f, 0.0f));
+                bounds.Expand(bird.at);
+            }
+            at += shape.vertices.size();
+        }
+    }
+    meshes.UpdateDynamic(m_birdMesh, m_birdVertices, bounds);
+}
+
+// Schools come to be where they can't yet be seen, and once there stay until nobody could see them go
+void Wildlife::MakeSchools(const glm::vec3& eye)
+{
+    std::erase_if(m_schools, [&](const School& school) { return glm::distance(school.home, eye) > kFishFar; });
+    int there = 0;
+    for (const School& school : m_schools)
+    {
+        there += static_cast<int>(school.fish.size());
+    }
+    const glm::ivec3 middle = glm::ivec3(glm::floor(eye / kFishCell));
+    std::vector<std::pair<float, glm::ivec3>> near;
+    for (int z = -3; z <= 3; ++z)
+    {
+        for (int y = -2; y <= 2; ++y)
+        {
+            for (int x = -3; x <= 3; ++x)
+            {
+                const glm::ivec3 cell = middle + glm::ivec3(x, y, z);
+                if (Hash(cell.x, cell.y, cell.z, 1u) > 0.25f || std::any_of(m_schools.begin(), m_schools.end(), [&](const School& school) { return school.cell == cell; }))
+                {
+                    continue;
+                }
+                const glm::vec3 home = (glm::vec3(cell) + glm::vec3(Hash(cell.x, cell.y, cell.z, 2u), Hash(cell.x, cell.y, cell.z, 3u), Hash(cell.x, cell.y, cell.z, 4u))) * kFishCell;
+                if (const float off = glm::distance(home, eye); off < kFishNear)
+                {
+                    near.emplace_back(off, cell);
                 }
             }
         }
-        // The rest of its room folded away out of sight, under the eye
-        Hide(m_fishVertices, at, m_fishVertices.size() - at, eye + glm::vec3(0.0f, -500.0f, 0.0f));
-        bounds.Expand(eye);
-        meshes.UpdateDynamic(m_fishMesh, m_fishVertices, bounds);
     }
+    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [off, cell] : near)
+    {
+        const auto roll = [&, at = cell](uint32_t salt) { return Hash(at.x, at.y, at.z, salt); };
+        const int count = 8 + static_cast<int>(roll(10u) * 12.0f);
+        if (there + count > kMostFish)
+        {
+            break;
+        }
+        School school;
+        school.cell = cell;
+        school.home = (glm::vec3(cell) + glm::vec3(roll(2u), roll(3u), roll(4u))) * kFishCell;
+        school.radius = 2.0f + 3.5f * roll(7u);
+        // All the way round it open water
+        bool open = true;
+        for (int k = 0; k < 9 && open; ++k)
+        {
+            const float a = kTau * static_cast<float>(k) / 8.0f;
+            const glm::vec3 p = school.home + (k < 8 ? glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (school.radius + 1.2f) : glm::vec3(0.0f));
+            const float depth = m_setup.depth ? m_setup.depth(p, school.surface) : 0.0f;
+            const float floor = m_setup.ground ? m_setup.ground(p.x, p.z) : p.y - 10.0f;
+            open = depth >= 1.5f && p.y > floor + 0.9f;
+        }
+        if (!open)
+        {
+            continue;
+        }
+        school.speed = 0.5f + 0.6f * roll(8u);
+        school.speed *= roll(9u) < 0.5f ? 1.0f : -1.0f;
+        school.along = kTau * roll(11u);
+        school.kind = static_cast<int>(roll(12u) * 2.999f);
+        const Livery& livery = kLiveries[static_cast<size_t>(roll(6u) * 4.999f)];
+        school.dark = livery.dark;
+        school.light = livery.light;
+        const float size = 0.2f + 0.4f * roll(5u);
+        for (int f = 0; f < count; ++f)
+        {
+            const auto own = static_cast<uint32_t>(f) * 7919u + 23u;
+            Swimmer fish;
+            const float share = std::cbrt(roll(own));
+            const float a = kTau * roll(own + 1u);
+            const float up = 2.0f * roll(own + 2u) - 1.0f;
+            const float flat = std::sqrt(1.0f - up * up);
+            const float wide = size * (1.3f + 0.16f * static_cast<float>(count));
+            fish.slot = glm::vec3(std::cos(a) * flat * 0.6f, up * 0.4f, std::sin(a) * flat) * (share * wide);
+            fish.size = size * (0.8f + 0.4f * roll(own + 3u));
+            fish.beat = kTau * roll(own + 4u);
+            fish.at = school.home + glm::vec3(std::cos(school.along) * school.radius, 0.0f, std::sin(school.along) * school.radius) + fish.slot;
+            school.fish.push_back(fish);
+        }
+        there += count;
+        m_schools.push_back(std::move(school));
+    }
+}
+
+void Wildlife::UpdateFish(MeshLibrary& meshes, float dt, const glm::vec3& eye, const std::vector<Shot>& shots, const std::vector<glm::vec4>& threats)
+{
+    MakeSchools(eye);
+    AABB bounds;
+    size_t at = 0;
+    const size_t each = m_fishVertices.size() / static_cast<size_t>(kMostFish);
+    for (School& school : m_schools)
+    {
+        float worst = 0.0f;
+        for (const Swimmer& fish : school.fish)
+        {
+            worst = std::max(worst, fish.dead < 0.0f ? fish.fear : 0.0f);
+        }
+        // Round its own winding way
+        school.along += school.speed / school.radius * (1.0f + 1.5f * worst) * dt;
+        const auto leads = [&](float along)
+        {
+            return school.home + glm::vec3(std::cos(along) * school.radius, 0.45f * std::sin(along * 0.7f + school.radius), std::sin(along) * school.radius * (0.75f + 0.2f * std::sin(along * 0.5f)));
+        };
+        const glm::vec3 lead = leads(school.along);
+        const glm::vec3 going = (leads(school.along + 0.02f) - lead) / 0.02f * (school.speed / school.radius);
+        const glm::vec3 ahead = glm::normalize(glm::vec3(going.x, 0.0f, going.z) + glm::vec3(0.0f, 0.0f, 1.0e-4f));
+        const glm::vec3 right{-ahead.z, 0.0f, ahead.x};
+        const MeshData rest = FishShape(school.kind, school.dark, school.light);
+        for (size_t f = 0; f < school.fish.size(); ++f)
+        {
+            Swimmer& fish = school.fish[f];
+            if ((m_frame + static_cast<int>(f)) % 6 == 0 || fish.floor < -1.0e8f)
+            {
+                fish.floor = m_setup.ground ? m_setup.ground(fish.at.x, fish.at.z) : -1.0e8f;
+            }
+            const float top = school.surface - fish.size * 0.4f;
+            float roll = 0.0f;
+            if (fish.dead < 0.0f)
+            {
+                for (const Shot& shot : shots)
+                {
+                    glm::vec3 passes{0.0f};
+                    const float off = ToLine(fish.at, shot.from, shot.to, passes);
+                    if (off < fish.size * 0.22f + 0.04f)
+                    {
+                        const glm::vec3 way = glm::normalize(shot.to - shot.from + glm::vec3(1.0e-5f, 0.0f, 0.0f));
+                        fish.dead = 0.0f;
+                        fish.velocity += way * 1.5f;
+                        m_struck.push_back({fish.at, way, school.light, fish.size, true});
+                    }
+                    else if (off < 7.0f)
+                    {
+                        fish.fear = 1.0f;
+                        fish.velocity += (fish.at - passes) / std::max(off, 0.2f) * (4.5f * (1.0f - off / 7.0f));
+                    }
+                    else if (glm::distance(shot.from, fish.at) < 25.0f)
+                    {
+                        fish.fear = std::max(fish.fear, 0.5f);
+                    }
+                }
+                glm::vec3 wanted = lead + right * fish.slot.x + glm::vec3(0.0f, fish.slot.y, 0.0f) + ahead * fish.slot.z;
+                wanted += glm::vec3(std::sin(fish.beat * 0.06f), 0.5f * std::sin(fish.beat * 0.047f + 1.0f), std::cos(fish.beat * 0.053f)) * (fish.size * 0.5f);
+                glm::vec3 push{0.0f};
+                for (const glm::vec4& threat : threats)
+                {
+                    const glm::vec3 off = fish.at - glm::vec3(threat);
+                    const float near = glm::length(off);
+                    if (near < threat.w && near > 1.0e-3f)
+                    {
+                        const float share = 1.0f - near / threat.w;
+                        push += off / near * (share * 5.0f);
+                        fish.fear = std::max(fish.fear, share);
+                    }
+                }
+                const float cruise = std::abs(school.speed);
+                glm::vec3 want = going + (wanted - fish.at) * 0.8f;
+                const float most = cruise * (1.8f + 5.0f * fish.fear) + 0.3f;
+                if (const float fast = glm::length(want); fast > most)
+                {
+                    want *= most / fast;
+                }
+                want += push;
+                fish.velocity += (want - fish.velocity) * (1.0f - std::exp(-dt * (1.8f + 3.0f * fish.fear)));
+                fish.fear = std::max(fish.fear - dt / 4.0f, 0.0f);
+            }
+            else
+            {
+                // Over onto its back and slowly up
+                fish.dead += dt;
+                fish.velocity += (glm::vec3(0.0f, fish.at.y < top ? 0.16f : 0.0f, 0.0f) - fish.velocity) * (1.0f - std::exp(-dt * 1.1f));
+                roll = glm::pi<float>() * glm::smoothstep(0.3f, 3.5f, fish.dead);
+            }
+            fish.at += fish.velocity * dt;
+            fish.at.y = std::min(std::max(fish.at.y, fish.floor + 0.25f + fish.size * 0.2f), std::max(top, fish.floor + 0.3f));
+            const float fast = glm::length(fish.velocity);
+            if (fish.dead < 0.0f && fast > 0.05f)
+            {
+                const glm::vec3 level{fish.velocity.x, std::clamp(fish.velocity.y, -0.5f * fast, 0.5f * fast), fish.velocity.z};
+                const glm::vec3 to = glm::normalize(level);
+                fish.way = glm::normalize(glm::mix(fish.way, to, 1.0f - std::exp(-dt * (4.0f + 6.0f * fish.fear))) + right * 1.0e-4f);
+            }
+            fish.beat += dt * (fish.dead < 0.0f ? 5.0f + 7.0f * std::min(fast, 3.5f) : 0.0f);
+            const float off = glm::distance(fish.at, eye);
+            // Smaller at the end of where they can be made out, to nothing at it
+            const float shown = fish.size * (1.0f - glm::smoothstep(kFishNear * 0.8f, kFishNear, off));
+            if (shown <= 0.002f)
+            {
+                Hide(m_fishVertices, at, each, eye + glm::vec3(0.0f, -500.0f, 0.0f));
+                at += each;
+                continue;
+            }
+            const float yaw = std::atan2(-fish.way.x, -fish.way.z);
+            const float pitch = std::asin(std::clamp(fish.way.y, -1.0f, 1.0f));
+            const glm::mat4 placed = glm::translate(glm::mat4(1.0f), fish.at) *
+                                     glm::mat4_cast(glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(pitch, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(roll, glm::vec3(0.0f, 0.0f, 1.0f))) *
+                                     glm::scale(glm::mat4(1.0f), glm::vec3(shown));
+            const glm::mat3 turn(placed);
+            const float swing = fish.dead < 0.0f ? 0.05f + 0.03f * std::min(fast, 2.0f) : 0.02f;
+            for (size_t k = 0; k < rest.vertices.size() && at + k < m_fishVertices.size(); ++k)
+            {
+                MeshVertex vertex = rest.vertices[k];
+                // Bent in a wave running back along it, most at its tail
+                const float back = std::clamp(vertex.position.z + 0.5f, 0.0f, 1.1f);
+                const float phase = fish.beat - back * 4.0f;
+                vertex.position.x += std::sin(phase) * swing * (0.15f + back * back * 1.6f);
+                vertex.normal.z -= vertex.normal.x * std::cos(phase) * swing * back * 4.0f;
+                vertex.position = glm::vec3(placed * glm::vec4(vertex.position, 1.0f));
+                vertex.normal = glm::normalize(turn * vertex.normal);
+                m_fishVertices[at + k] = vertex;
+            }
+            bounds.Expand(fish.at + glm::vec3(1.0f));
+            bounds.Expand(fish.at - glm::vec3(1.0f));
+            at += each;
+        }
+    }
+    // The rest of its room folded away out of sight, under the eye
+    Hide(m_fishVertices, at, m_fishVertices.size() - at, eye + glm::vec3(0.0f, -500.0f, 0.0f));
+    bounds.Expand(eye);
+    meshes.UpdateDynamic(m_fishMesh, m_fishVertices, bounds);
 }
 
 } // namespace pred

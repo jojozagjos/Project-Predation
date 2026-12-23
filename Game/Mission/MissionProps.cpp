@@ -942,6 +942,7 @@ void MissionProps::BuildTransmitter(Scene& scene, MeshLibrary& meshes, TextureLi
     const float bottom = -box.y * 0.5f;
     const glm::vec3 body{box.x, kCaseTop - bottom, box.z};
     const glm::vec3 bodyMiddle{0.0f, (kCaseTop + bottom) * 0.5f, 0.0f};
+    const size_t inside = m_parts.size();
     m_transmitter.body = Model(scene, "mission_transmitter", at, turn, bodyMiddle);
     m_transmitter.at = at;
     m_transmitter.turn = turn;
@@ -971,6 +972,15 @@ void MissionProps::BuildTransmitter(Scene& scene, MeshLibrary& meshes, TextureLi
     m_transmitter.powerLed = Model(scene, "mission_transmitter_led", kGlassMaterial, at, turn, {kPowerAt.x, kCaseTop + 0.004f, 0.065f}, false);
     Control(scene, interactions, m_transmitter.senderBase, InteractionKind::Terminal, MissionRules::kCaseSender, {0.0f, 0.04f, 0.0f}, 1.9f, true);
     Control(scene, interactions, m_transmitter.powerBase, InteractionKind::Terminal, MissionRules::kCasePower, {0.0f, 0.04f, 0.0f}, 1.9f, true);
+
+    // All under the lid, out of the weather
+    for (size_t i = inside; i < m_parts.size(); ++i)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(m_parts[i]))
+        {
+            renderer->material.weathering = 0.0f;
+        }
+    }
 
     // Its lid, hung along the back and lifted over, its latches at the front
     const float lidHigh = box.y * 0.5f - kCaseTop;

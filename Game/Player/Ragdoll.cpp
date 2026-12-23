@@ -1,5 +1,7 @@
 #include "Game/Player/Ragdoll.h"
 
+#include "Game/Player/PlayerTypes.h"
+
 #include "Engine/Physics/PhysicsWorld.h"
 
 #include <glm/geometric.hpp>
@@ -187,12 +189,24 @@ void Ragdoll::Step(PhysicsWorld& physics, float dt)
 
     // Verlet: the velocity is wherever the point was last step
     float fastest = 0.0f;
+    bool afloat = false;
     for (size_t i = 0; i < m_positions.size(); ++i)
     {
-        const glm::vec3 velocity = (m_positions[i] - m_previous[i]) * m_settings.damping;
+        glm::vec3 velocity = (m_positions[i] - m_previous[i]) * m_settings.damping;
+        float pull = m_settings.gravity;
+        if (m_water != nullptr && m_water->depth && m_water->depth(m_positions[i]) > 0.0f)
+        {
+            // Held up by the air in the suit, slowed and carried by the water
+            const float under = glm::clamp((m_water->SurfaceAt(m_positions[i]) + 0.12f - m_positions[i].y) / 0.3f, 0.0f, 1.0f);
+            constexpr float kLift = 4.0f;
+            pull = glm::mix(m_settings.gravity, kLift, under);
+            const glm::vec3 carried = m_water->current ? m_water->current(m_positions[i], 0.3f) * dt : glm::vec3(0.0f);
+            velocity += (carried - velocity) * std::min(2.4f * under * dt, 1.0f);
+            afloat = afloat || under > 0.0f && (m_water->rise || m_water->current);
+        }
         fastest = std::max(fastest, glm::length(velocity) / dt);
         m_previous[i] = m_positions[i];
-        m_positions[i] += velocity + glm::vec3(0.0f, m_settings.gravity, 0.0f) * dt * dt;
+        m_positions[i] += velocity + glm::vec3(0.0f, pull, 0.0f) * dt * dt;
 
         // Into the scenery
         const glm::vec3 moved = m_positions[i] - m_previous[i];
@@ -307,6 +321,12 @@ void Ragdoll::Step(PhysicsWorld& physics, float dt)
         m_previous[i].y = m_positions[i].y + velocity.y * m_settings.bounce;
     }
 
+    // On moving water it goes on moving
+    if (afloat)
+    {
+        m_stillFor = 0.0f;
+        return;
+    }
     // At rest after a few seconds whatever
     if (m_age > kRestAfter)
     {

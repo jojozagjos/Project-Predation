@@ -145,6 +145,22 @@ ParticleLook Particles::BloodMist()
     return look;
 }
 
+ParticleLook Particles::Feathers(const glm::vec3& colour, float size)
+{
+    // Knocked loose, stopped by the air at once and rocking down
+    ParticleLook look = Chips(colour);
+    look.size = size;
+    look.endSize = size;
+    look.life = 6.0f;
+    look.speed = 5.0f;
+    look.spread = 1.3f;
+    look.gravity = 2.2f;
+    look.drag = 3.2f;
+    look.bounce = 0.0f;
+    look.spin = 3.0f;
+    return look;
+}
+
 ParticleLook Particles::GunSmoke()
 {
     ParticleLook look = Dust({0.62f, 0.63f, 0.65f}, 0.5f);
@@ -186,6 +202,38 @@ ParticleLook Particles::FlareSmoke()
     look.speed = 0.7f;
     look.gravity = -0.9f;
     look.drag = 1.6f;
+    return look;
+}
+
+ParticleLook Particles::AcidFroth()
+{
+    ParticleLook look;
+    look.look = Sprite::Look::Drop;
+    look.colour = {0.8f, 0.82f, 0.5f};
+    look.endColour = look.colour;
+    look.alpha = 0.75f;
+    look.size = 0.012f;
+    look.endSize = 0.02f;
+    look.vary = 0.6f;
+    look.life = 0.35f;
+    look.speed = 0.9f;
+    look.spread = 0.5f;
+    look.drag = 1.0f;
+    look.bounce = 0.0f;
+    look.clear = 0.6f;
+    look.vanishOnLanding = true;
+    return look;
+}
+
+ParticleLook Particles::AcidSmoke()
+{
+    ParticleLook look = Dust({0.78f, 0.78f, 0.56f}, 0.5f);
+    look.alpha = 0.16f;
+    look.size = 0.06f;
+    look.life = 1.5f;
+    look.speed = 0.5f;
+    look.gravity = -0.7f;
+    look.drag = 1.4f;
     return look;
 }
 

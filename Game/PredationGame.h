@@ -149,8 +149,9 @@ private:
     std::vector<std::unique_ptr<Creature>> m_creatures;
     // Sounds made since the creatures last listened
     std::vector<Noise> m_noises;
-    // Where shots were fired since the site's wildlife last heard
-    std::vector<glm::vec3> m_shotsHeard;
+    // The shots fired since the site's wildlife last heard, whoever fired them
+    std::vector<Wildlife::Shot> m_shotsHeard;
+    void DisturbWildlife(float dt, float daylight, float storm);
     // A test following one of the site's flocks with the free camera (wildlife_view)
     int m_wildlifeFollow = -1;
     float m_wildlifeFollowMetres = 10.0f;
@@ -2014,6 +2015,7 @@ private:
     };
     // Records where a tracer's round struck in the frame of the body it struck, if that body moves
     void AnchorTracer(Tracer& tracer) const;
+    void AddTracer(Tracer& tracer);
     std::vector<Tracer> m_tracers;
     // Heard where a round landed
     void PlayImpact(const Tracer& tracer);
@@ -3039,8 +3041,20 @@ private:
     double m_roamToldAt = -100.0;
     // Where the player last stood in water shallow enough to wade, to be put back to from the deep
     glm::vec3 m_lastWadable{0.0f};
-    // Burns from acid or lava not yet dealt, each player's
-    std::unordered_map<uint8_t, float> m_liquidBurns;
+    // Standing in what burns (PredationGameAcid.cpp)
+    struct LiquidBurn
+    {
+        float on = 0.0f;   // how much of it is on them, 0 to 1
+        float owed = 0.0f; // not yet dealt
+        float puff = 0.0f;
+        VoiceId hiss = kInvalidVoice;
+    };
+    void UpdateLiquidBurns(float dt);
+    void ClearBurns();
+    void AcidFumes(std::vector<Sprite>& out, const glm::vec3& eye);
+    std::unordered_map<uint8_t, LiquidBurn> m_liquidBurns;
+    std::vector<glm::vec3> m_fumeCells; // on the lake, where they rise
+    bool m_fumesFound = false;
 
     SuitChoice MySuit() const;
     std::string SuitCampaign() const;

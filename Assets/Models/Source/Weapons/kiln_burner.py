@@ -174,7 +174,8 @@ def on_can(turn=0.0, x=0.0, y=0.0, z=0.0, back=20.0):
     # The palm on its left side, the fingers round the front, going round with it
     a = turn - back
     spot = about((R + 0.002, 0, -0.010), a)
-    return HOLD.at((CAN[0] + spot[0] + x, CAN[1] - 0.012 + y, CAN[2] + spot[2] + z), about((-1, 0, 0.15), a), about((0, 0.18, 1), a))
+    along = about((0, 0.18, 1), a)
+    return HOLD.at((CAN[0] + spot[0] - along[0] * 0.036 + x, CAN[1] - 0.018 + y, CAN[2] + spot[2] - along[2] * 0.036 + z), about((-1, 0, 0.15), a), along)
 
 
 def spare(t, hand, x=0.0, y=0.0, z=0.0, turn=0.0, visible=1):

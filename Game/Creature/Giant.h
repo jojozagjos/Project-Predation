@@ -45,6 +45,8 @@ struct GiantWorld
     std::function<glm::vec3(const glm::vec3&, float, const glm::vec3&)> outOf;
     // What a line from one point to another has to go by to clear the buildings between them
     std::function<void(const glm::vec3&, const glm::vec3&, float, std::vector<glm::vec3>&)> over;
+    // The nearest window in the sea to somebody's chest that they could be seen through, and the way out through it
+    std::function<bool(const glm::vec3&, glm::vec3&, glm::vec3&)> seaWindow;
     // Where something that thick gets to going from one point towards another, slid along whatever solid it meets
     std::function<glm::vec3(const glm::vec3&, const glm::vec3&, float)> slide;
     glm::vec2 middle{0.0f};                                          // the site's middle
@@ -94,8 +96,23 @@ public:
         Paddled,
         Dragon,   // a sea dragon
         Starved,  // its bones showing
+        Gulper,   // all head and throat, and a whip of a body after it
+        Ribbon,   // thin and very deep, a crest the length of it
+        Broad,    // flattened, a skirt rippling down either side
         Count
     };
+
+    // How a leviathan likes to get somebody
+    enum class Way : uint8_t
+    {
+        Stalker, // off into the murk and round behind them
+        Coiler,  // its whole length laid round them, closing in
+        Lier,    // under the silt on the sea's floor until somebody comes by
+        Riser,   // straight up from under them
+        Count
+    };
+    static const char* WayName(Way way);
+    Way HuntsBy() const { return m_way; }
 
     Giant(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, GiantKind kind, uint32_t seed, const glm::vec3& at, float yaw);
     ~Giant();
@@ -171,6 +188,11 @@ public:
     const glm::vec3& Head() const { return m_head; }
     // A leviathan's body as something solid
     glm::vec3 OutOfBody(const glm::vec3& point, float pad) const;
+    // A leviathan lying under the silt, and where that is thrown up as it comes out of it
+    bool Lying() const { return m_kind == GiantKind::Swimmer && m_signal == kLying; }
+    std::vector<glm::vec3> TakeSilt() { return std::exchange(m_silt, {}); }
+    // How much of it whoever it is after can see, 0 to 1
+    float SeenShare() const { return m_seenShare; }
     // For testing (giant_do)
     void Force(Mode mode, int target, const glm::vec3& at, float time);
     // A leviathan up to the surface for a while
@@ -293,6 +315,50 @@ private:
     // How many times it has thrown somebody away
     int m_slams = 0;
     // A leviathan's way of coming at somebody (Hunt)
+    enum Flank : int
+    {
+        kOff = 0, // away into the murk
+        kRound,   // round behind them out there
+        kIn,      // at them
+        kRing,    // round and round them, closing
+        kUnder,   // down under them
+        kPass,    // by them once, for a look
+    };
+    Way m_way = Way::Stalker;
+    // What a leviathan's body is doing that every machine shows, sent as a strider's signals are
+    static constexpr int kTail = 6;
+    static constexpr int kLying = 7;
+    void Watched(const GiantWorld& world, const GiantSensed& who, float time, float dt);
+    void TailSweep(const std::vector<GiantSensed>& people, float time);
+    bool LieInWait(const GiantWorld& world, const std::vector<GiantSensed>& people, float time, float dt);
+    bool FleeHurt(const GiantWorld& world, float time, float dt);
+    float NearBody(const glm::vec3& point, float from) const;
+    float m_seenShare = 0.0f;
+    float m_seenFor = 0.0f;
+    float m_nextLookAt = 0.0f;
+    int m_brokeOff = 0;
+    int m_rushes = 0;
+    bool m_played = false;     // its own way of coming at them tried since its last rush
+    bool m_looked = false;     // been by for a look at somebody
+    float m_blindUntil = -1.0f; // not coming back before then
+    glm::vec3 m_passWay{0.0f};
+    float m_nextSweepAt = 0.0f;
+    bool m_sweepLanded = true;
+    float m_hurtLately = 0.0f;
+    float m_fleeUntil = -1.0f;
+    glm::vec3 m_fleeFrom{0.0f};
+    bool m_haveLie = false;
+    glm::vec3 m_lieAt{0.0f};
+    float m_lieUntil = 0.0f;
+    float m_lieEase = 0.0f;
+    bool m_wasLying = false;
+    std::vector<glm::vec3> m_silt;
+    int m_windowPass = 0;      // along a window they can be seen through: 0 not, 1 to one end, 2 to the other
+    float m_nextWindowAt = 0.0f;
+    glm::vec3 m_passFrom{0.0f};
+    glm::vec3 m_passTo{0.0f};
+    float m_glowNow = 1.0f;
+    glm::vec3 m_glowFull{0.0f};
     int m_flankPhase = 0;
     float m_flankSince = 0.0f;
     // Getting nowhere (Steer)

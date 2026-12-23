@@ -1,26 +1,43 @@
 #pragma once
 
+#include "Engine/Render/Material.h"
 #include "Engine/Render/Mesh.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace pred
 {
 
-// What grows on the floor of a sea: kelp, grass, corals, sponges, urchins
+// What grows on the floor of a sea: kelp, grass, corals, sponges, starfish, urchins
 namespace SeaFloor
 {
+// What each part of it is made of
+enum class Stuff : uint8_t
+{
+    Cups,   // branching and plated coral
+    Folds,  // round coral
+    Sponge, // sponges, starfish, urchins
+    Weed,   // kelp, grass and fronds, on cards
+    Count
+};
+constexpr size_t kStuffs = static_cast<size_t>(Stuff::Count);
+using Meshes = std::array<MeshData, kStuffs>;
+Material Look(Stuff stuff);
+
 // All of it in one square of the floor, about its own corner
 struct Cell
 {
     glm::vec3 at{0.0f};
-    MeshData mesh;
+    Meshes meshes;
     std::vector<glm::vec4> solid; // what is big enough to walk into, each as a ball: where, and how wide
 };
 
@@ -35,6 +52,8 @@ struct Ground
 };
 
 std::vector<Cell> Grow(uint32_t seed, const Ground& ground);
+// One of each, to be looked at
+std::vector<std::pair<std::string, Meshes>> Shapes();
 } // namespace SeaFloor
 
 } // namespace pred

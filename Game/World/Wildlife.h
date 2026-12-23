@@ -1,15 +1,19 @@
 #pragma once
 
 #include "Engine/Core/Math.h"
+#include "Engine/Render/Material.h"
 #include "Engine/Render/Mesh.h"
 #include "Engine/Scene/Scene.h"
 
+#include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pred
@@ -36,13 +40,37 @@ public:
     void Forget();
     std::vector<Entity> Entities() const;
     std::vector<MeshHandle> Meshes() const;
-    // Where everything is now, by the campaign's clock
+    struct Shot
+    {
+        glm::vec3 from{0.0f};
+        glm::vec3 to{0.0f};
+    };
+    // One of them hit
+    struct Struck
+    {
+        glm::vec3 at{0.0f};
+        glm::vec3 way{0.0f, 0.0f, -1.0f};
+        glm::vec3 colour{0.5f};
+        float size = 0.2f;
+        bool fish = false;
+    };
+    // Where everything is now: the birds by the campaign's clock, the fish swimming on their own. `threats`: what
+    // fish keep off, each a place and how near it may come
     void Update(Scene& scene, MeshLibrary& meshes, double clock, float dt, const glm::vec3& eye, float daylight, float storm,
-                const std::vector<glm::vec3>& shots);
+                const std::vector<Shot>& shots, const std::vector<glm::vec4>& threats = {});
+    std::vector<Struck> TakeStruck();
     std::string Describe() const;
     // Where each flock is now (as last updated)
     const std::vector<glm::vec3>& FlockCentres() const { return m_centres; }
     bool BirdsOut() const { return m_out; }
+    // Where each bird of a flock, and each fish of a school, is drawn
+    std::vector<glm::vec3> BirdsOf(size_t flock) const;
+    std::vector<glm::vec3> FishOf(size_t school) const;
+    size_t Schools() const { return m_schools.size(); }
+    glm::ivec3 SchoolOf(size_t school) const { return m_schools[school].cell; }
+    // One of each kind as it is made, to be looked at
+    static std::vector<std::pair<std::string, MeshData>> Shapes();
+    static Material Coat();
 
 private:
     enum class Kind : uint8_t
@@ -51,6 +79,21 @@ private:
         Crow,
         Finch,
         Hawk
+    };
+    struct Bird
+    {
+        glm::vec3 offset{0.0f};
+        float beat = 0.0f;
+        glm::vec3 at{0.0f};
+        // How it bursts out of the flock when frightened, and how soon after the rest
+        glm::vec3 burst{0.0f};
+        float late = 0.0f;
+        // Shot: falling, then lying where it fell
+        bool shot = false;
+        bool down = false;
+        glm::vec3 velocity{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec3 spin{0.0f};
     };
     struct Flock
     {
@@ -64,14 +107,45 @@ private:
         float wingspan = 1.0f;
         glm::vec3 dark{0.1f};
         glm::vec3 light{0.2f};
-        std::vector<glm::vec3> offsets;
-        std::vector<float> beats;
+        std::vector<Bird> birds;
         float scare = 0.0f;
         glm::vec3 away{1.0f, 0.0f, 0.0f};
-        // How far it has got away (0 to 1) and which way, eased
+        // How far it has got away (0 to 1), how fast it goes, and which way
         float fled = 0.0f;
+        float fledSpeed = 0.0f;
         glm::vec3 fledWay{1.0f, 0.0f, 0.0f};
+        glm::vec3 centre{0.0f};
+        float yaw = 0.0f;
     };
+    struct Swimmer
+    {
+        glm::vec3 at{0.0f};
+        glm::vec3 velocity{0.0f};
+        glm::vec3 way{0.0f, 0.0f, -1.0f};
+        glm::vec3 slot{0.0f};
+        float beat = 0.0f;
+        float size = 0.3f;
+        float fear = 0.0f;
+        float floor = -1.0e9f;
+        float dead = -1.0f; // how long since, or under nought alive
+    };
+    struct School
+    {
+        glm::ivec3 cell{0};
+        glm::vec3 home{0.0f};
+        float radius = 3.0f;
+        float speed = 0.6f;
+        float along = 0.0f;
+        float surface = 0.0f;
+        int kind = 0;
+        glm::vec3 dark{0.2f};
+        glm::vec3 light{0.7f};
+        std::vector<Swimmer> fish;
+    };
+
+    void UpdateBirds(MeshLibrary& meshes, double clock, float dt, float daylight, float storm, const std::vector<Shot>& shots);
+    void UpdateFish(MeshLibrary& meshes, float dt, const glm::vec3& eye, const std::vector<Shot>& shots, const std::vector<glm::vec4>& threats);
+    void MakeSchools(const glm::vec3& eye);
 
     Setup m_setup;
     std::vector<Flock> m_flocks;
@@ -84,6 +158,9 @@ private:
     MeshHandle m_fishMesh;
     Entity m_fishEntity;
     std::vector<MeshVertex> m_fishVertices;
+    std::vector<School> m_schools;
+    std::vector<Struck> m_struck;
+    int m_frame = 0;
 };
 
 } // namespace pred

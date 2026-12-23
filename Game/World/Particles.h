@@ -65,9 +65,13 @@ public:
     static ParticleLook Blood();
     static ParticleLook BloodDrops();
     static ParticleLook BloodMist();
+    static ParticleLook Feathers(const glm::vec3& colour, float size);
     static ParticleLook GunSmoke();
     static ParticleLook FlareSparks();
     static ParticleLook FlareSmoke();
+    // Acid at somebody's legs
+    static ParticleLook AcidFroth();
+    static ParticleLook AcidSmoke();
     static ParticleLook Exhaust();
     static ParticleLook SnowSpray();
     static ParticleLook PadGrit(const glm::vec3& ground);

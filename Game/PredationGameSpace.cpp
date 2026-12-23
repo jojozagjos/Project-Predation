@@ -726,8 +726,10 @@ void PredationGame::SetFarWorld(const Body& body, const glm::dvec3& eye, const g
     }
     // Round the site, the colour its land is far off
     const bool air = body.air >= 0.015f;
-    m_planets.SetSite(AreaOnGlobe(body.regions[static_cast<size_t>(region)]), SiteFarColour(), (air ? 60000.0f : 11500.0f) * ground / radius,
-                      (air ? 300000.0f : 40000.0f) * ground / radius);
+    // Given way to over as much of the world as is in sight, from however high
+    const float high = static_cast<float>(std::max(glm::length(eye - glm::dvec3(centre)) - static_cast<double>(radius), 0.0));
+    const float gone = std::max(air ? 300000.0f : 40000.0f, high * 2.2f);
+    m_planets.SetSite(AreaOnGlobe(body.regions[static_cast<size_t>(region)]), SiteFarColour(), air ? 60000.0f / radius : 11500.0f / radius, gone / radius);
     m_planets.SetBehind(true, depth, glm::vec4(environment.farColor, ground), everywhere, 1.0f - sky);
     // Not that one colour but the land its own comes round to at its rim
     const glm::dvec3 apart = eye - glm::dvec3(centre);

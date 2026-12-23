@@ -158,8 +158,8 @@ tipped = ((-0.070, 0.045, -0.030), (-6, 6, -26))
 
 
 def on_block(x, y=0.0, z=0.0, palm=(-1, 0.12, 0), along=(0, 0.25, 1)):
-    # The palm flat against the block's outer end, the fingers along it
-    return HOLD.at((0.0350 + FULL[0] + x, BORE + y - 0.004, z - 0.006), palm, along)
+    # The palm against the back of the block's outer end, the fingers along it and round its front
+    return HOLD.at((0.0350 + FULL[0] + x, BORE + y - 0.012, z - 0.040), palm, along)
 
 
 def spare(t, hand, x, y=0.0, z=0.0, turn=(0, 0, 0), visible=1):

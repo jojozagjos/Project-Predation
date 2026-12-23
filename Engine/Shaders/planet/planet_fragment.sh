@@ -33,6 +33,16 @@ vec2 BakedAt(vec3 d)
 	return vec2(u, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
 }
 
+// A star's colours, from its coolest gas to its hottest
+void StarColours(vec3 star, out vec3 low, out vec3 mid, out vec3 high)
+{
+	// A yellow or red one goes down through orange to a dull red, a blue one to a deep blue
+	float warm = clamp((star.r - star.b) * 2.2 + 0.35, 0.0, 1.0);
+	low = star * star * star * mix(vec3(0.5, 0.6, 0.75), vec3(0.62, 0.13, 0.022), warm);
+	mid = star * star * mix(vec3(0.8, 0.9, 1.0), vec3(1.05, 0.47, 0.13), warm);
+	high = mix(star, vec3(1.0, 0.96, 0.86), 0.45) * mix(vec3_splat(1.0), vec3(1.05, 0.9, 0.62), warm);
+}
+
 // The weather over the land at `n`: its colour, and how much of the ground it hides
 vec4 WeatherOver(vec3 n)
 {
@@ -214,26 +224,30 @@ void main()
 	}
 	if (mode > 1.5 && mode < 2.5)
 	{
-		// The corona round a star, on a square facing the camera
+		// The light round a star and the fire standing off its edge, on a square facing the camera
 		vec2 p = v_texcoord0 * 2.0 - vec2_splat(1.0);
 		float r = length(p);
-		float angle = atan2(p.y, p.x);
-		vec3 round = vec3(cos(angle), sin(angle), u_planetMode.z * 0.01);
-		float past = max(r - 0.2, 0.0);
-		// Long streamers, each its own length, and the fine rays in them
-		float streamer = PlanetFbmN(round * vec3(2.2, 2.2, 1.0) + vec3(0.0, 0.0, past * 0.8), 3);
-		float ray = PlanetNoise(vec3(round.xy * 26.0, u_planetMode.z * 0.015 + past));
-		float reach = mix(5.5, 8.5, 1.0 - smoothstep(0.3, 0.75, streamer));
-		float corona = exp(-past * reach) * (0.86 + 0.14 * ray) * 0.4;
-		// The bright skin of it
-		float skin = exp(-past * 60.0) * 0.9;
-		// Fire standing off its edge here and there
-		float arch = smoothstep(0.55, 0.75, PlanetFbmN(vec3(round.xy * 6.0, u_planetMode.z * 0.02 + 5.0), 3));
-		float height = 0.006 + 0.022 * arch * PlanetNoise(vec3(round.xy * 16.0, u_planetMode.z * 0.05));
-		float fire = arch * smoothstep(height, 0.0, past);
-		float inside = smoothstep(0.196, 0.202, r);
-		vec3 pale = mix(u_planetLightColor.rgb, vec3_splat(1.0), 0.3);
-		vec3 colour = pale * (corona + skin) * mix(0.35, 1.0, inside) + u_planetLightColor.rgb * vec3(1.0, 0.36, 0.16) * fire * inside * 0.7;
+		vec3 round = vec3(p / max(r, 1.0e-4), u_planetMode.z * 0.006);
+		float past = max(r - 0.2, 0.0) / 0.2; // in the star's own radii
+		vec3 low;
+		vec3 mid;
+		vec3 high;
+		StarColours(u_planetLightColor.rgb, low, mid, high);
+		// Drawn out along the way it blows, thicker one side than another, no two streams alike
+		float bent = PlanetFbmN(vec3(round.xy * 1.7, past * 0.6 + round.z), 3) - 0.5;
+		vec2 blown = mul(mat2(cos(bent * 0.9), -sin(bent * 0.9), sin(bent * 0.9), cos(bent * 0.9)), round.xy);
+		float thick = PlanetFbmN(vec3(blown * 2.6, past * 0.25 + round.z), 4);
+		float wisp = PlanetFbmN(vec3(blown * 7.0, past * 0.9 - round.z * 3.0), 4);
+		float reach = mix(3.6, 2.0, smoothstep(0.3, 0.7, thick));
+		float corona = exp(-past * reach) * (0.8 + 0.4 * wisp) * 0.3 + exp(-past * 8.0) * 0.45 + exp(-past * 30.0) * 0.4;
+		// Tongues and arches of it, a few places round the edge, torn as they rise
+		float where = smoothstep(0.52, 0.68, PlanetFbmN(vec3(round.xy * 2.3, round.z * 2.0 + 5.0), 3));
+		vec2 torn = round.xy * 13.0 + vec2_splat((PlanetFbmN(vec3(round.xy * 9.0, past * 7.0 + round.z * 4.0), 3) - 0.5) * 2.4);
+		float tongue = PlanetFbmN(vec3(torn, past * 9.0 - round.z * 8.0), 4);
+		float high_ = 0.03 + 0.24 * where;
+		float fire = smoothstep(0.42, 0.68, tongue + 0.3 * (1.0 - past / high_)) * smoothstep(high_, high_ * 0.35, past) * (0.25 + 0.75 * where);
+		float inside = smoothstep(0.193, 0.203, r);
+		vec3 colour = (mix(mid, high, exp(-past * 5.0) * 0.6) * corona + mix(low * 2.2, mid, tongue) * fire * 1.15) * mix(0.22, 1.0, inside);
 		colour *= smoothstep(1.0, 0.55, r);
 		gl_FragColor = vec4(Develop(colour), 1.0);
 		return;
@@ -271,47 +285,43 @@ void main()
 #endif
 	if (mode > 0.5 && mode < 1.5)
 	{
-		// A star: its surface a boil of small cells, a spot or two
+		// A star: hot gas drawn into lanes and whirls, brightest where it is stirred up, dark threads lying over it
 		float mu = max(dot(N, V), 0.0);
-		vec3 drift = vec3_splat(u_planetMode.z * 0.05);
+		float time = u_planetMode.z * 0.05;
+		vec3 drift = vec3_splat(time);
+		vec3 own = vec3_splat(u_planetMode.y);
 		float foot = length(fwidth(n));
-		// Its skin stirred, so the cells run in lanes and whirls
-		vec3 stir = vec3(PlanetFbmN(n * 5.0 + drift, 3), PlanetFbmN(n * 5.0 + vec3_splat(3.7) - drift, 3), PlanetFbmN(n * 5.0 + vec3_splat(9.1), 3)) - vec3_splat(0.5);
-		vec3 at = n + stir * 0.16;
-		float cells = mix(0.5, abs(PlanetNoise(at * 60.0 + drift) * 2.0 - 1.0), 1.0 - smoothstep(0.2, 0.6, foot * 60.0));
-		float small = mix(0.5, PlanetNoise(at * 170.0 - drift), 1.0 - smoothstep(0.2, 0.6, foot * 170.0));
-		float lanes = PlanetFbmN(at * 11.0 + drift, 4);
-		float active_ = PlanetFbmN(n * 3.2 + vec3_splat(u_planetMode.y), 4);
-		// Its spots: small ones in groups where it is stirred up, either side of its middle, each in a paler ring
-		float belt = smoothstep(0.04, 0.14, abs(n.y)) * smoothstep(0.62, 0.42, abs(n.y)) * smoothstep(0.46, 0.56, active_);
-		float ring = 0.0;
-		float dark = 0.0;
-		if (belt > 0.0)
-		{
-			vec3 q = (n + stir * 0.012) * 15.0;
-			vec3 near = floor(q - vec3_splat(0.5));
-			for (int s = 0; s < 8; ++s)
-			{
-				vec3 c = near + vec3(float(s / 4), float((s / 2) - (s / 4) * 2), float(s - (s / 2) * 2));
-				float big = PlanetHash(c + vec3_splat(u_planetMode.y));
-				vec3 middle = c + vec3_splat(0.3) + 0.4 * vec3(PlanetHash(c + vec3(1.3, 4.1, 2.9)), PlanetHash(c + vec3(7.1, 0.4, 3.3)), PlanetHash(c + vec3(2.2, 3.7, 5.3)));
-				float away = length(q - middle) / (0.08 + 0.4 * big * big * big);
-				ring = max(ring, 1.0 - smoothstep(0.7, 1.05, away + (small - 0.5) * 0.25));
-				dark = max(dark, 1.0 - smoothstep(0.38, 0.55, away));
-			}
-			ring *= belt;
-			dark *= belt;
-		}
-		vec3 hot = mix(u_planetLightColor.rgb, vec3_splat(1.0), 0.6);
-		vec3 warm = u_planetLightColor.rgb * vec3(1.0, 0.72, 0.42);
-		vec3 deep = u_planetLightColor.rgb * vec3(0.85, 0.36, 0.13);
-		float heat = clamp(0.62 + 0.36 * (lanes - 0.5) + 0.34 * (cells - 0.5) + 0.2 * (small - 0.5), 0.0, 1.0);
-		vec3 surface = heat < 0.5 ? mix(deep, warm, heat * 2.0) : mix(warm, hot, heat * 2.0 - 1.0);
-		// The bright net round where it is stirred up, plainest near its edge
-		surface += hot * smoothstep(0.52, 0.64, active_) * (1.0 - ring) * (0.06 + 0.3 * (1.0 - mu)) * (0.4 + small);
-		surface *= vec3_splat(1.0) - ring * vec3(0.25, 0.34, 0.42) - dark * vec3(0.4, 0.42, 0.42);
-		surface = mix(surface * vec3(1.0, 0.68, 0.42), surface, pow(mu, 0.55)) * (0.42 + 0.58 * pow(mu, 0.6));
-		gl_FragColor = vec4(Develop(surface * 1.5), 1.0);
+		float fine = 1.0 - smoothstep(0.2, 0.7, foot * 90.0);
+		float finest = 1.0 - smoothstep(0.2, 0.7, foot * 230.0);
+		vec3 stir = vec3(PlanetFbmN(n * 3.4 + drift + own, 4), PlanetFbmN(n * 3.4 + vec3_splat(3.7) - drift, 4), PlanetFbmN(n * 3.4 + vec3_splat(9.1) + own, 4)) - vec3_splat(0.5);
+		vec3 at = n + stir * 0.55;
+		float broad = PlanetFbmN(at * 2.2 + own, 4);
+		float lanes = 1.0 - abs(PlanetFbmN(at * 8.0 + drift, 5) * 2.0 - 1.0);
+		float threads = 1.0 - abs(PlanetFbmN((n + stir * 0.3) * 22.0 - drift, 4) * 2.0 - 1.0);
+		float cells = mix(0.5, abs(PlanetNoise((n + stir * 0.05) * 90.0 + drift * 2.0) * 2.0 - 1.0), fine);
+		float grains = mix(0.5, PlanetNoise((n + stir * 0.05) * 230.0 - drift * 3.0), finest);
+		// Where it is stirred up, in two belts either side of its middle
+		float belt = smoothstep(0.05, 0.2, abs(n.y)) * smoothstep(0.75, 0.4, abs(n.y));
+		float stirred = smoothstep(0.42, 0.78, broad * (0.75 + 0.35 * belt));
+		float heat = 0.33 + 0.5 * (broad - 0.45) + 0.22 * pow(lanes, 3.0) * (0.3 + stirred) + 0.2 * (threads - 0.6) + 0.18 * (cells - 0.5) + 0.12 * (grains - 0.5);
+		heat += stirred * (0.12 + 0.34 * pow(threads, 5.0));
+		// Threads of cooler gas hung over it, and a few spots in the midst of the brightest
+		float cool = smoothstep(0.93, 0.985, 1.0 - abs(PlanetFbmN((n + stir * 0.22) * 4.6 + own * 2.0, 4) * 2.0 - 1.0)) * smoothstep(0.45, 0.58, PlanetFbmN(n * 2.6 + own + vec3_splat(4.0), 3));
+		heat -= cool * 0.3;
+		float spot = smoothstep(0.7, 0.76, PlanetFbmN((n + stir * 0.02) * 13.0 + own, 3)) * stirred * belt;
+		heat -= spot * 0.75;
+		heat = clamp(heat, 0.0, 1.15);
+		vec3 low;
+		vec3 mid;
+		vec3 high;
+		StarColours(u_planetLightColor.rgb, low, mid, high);
+		vec3 surface = mix(low * 0.4, low, smoothstep(0.0, 0.22, heat));
+		surface = mix(surface, mid, smoothstep(0.16, 0.55, heat));
+		surface = mix(surface, high * 1.25, smoothstep(0.52, 1.1, heat));
+		// Seen through more of its air towards the edge: deeper, then alight in a thin skin at the very rim
+		surface = mix(surface * vec3(0.8, 0.66, 0.6), surface, smoothstep(0.0, 0.7, mu));
+		surface += mid * pow(1.0 - mu, 4.0) * 0.75;
+		gl_FragColor = vec4(Develop(surface * 1.25), 1.0);
 		return;
 	}
 
@@ -461,6 +471,9 @@ void main()
 	if (u_planetSite.w > 0.0 && u_planetSite.w > u_planetSiteColor.w)
 	{
 		siteNear = smoothstep(u_planetSiteColor.w, u_planetSite.w, dot(n, u_planetSite.xyz));
+#ifdef PLANET_BEHIND
+		siteNear *= clamp(u_planetBehindFog.w, 0.0, 1.0);
+#endif
 		// Its craters, its grain and its lie kept, only in the land's colour
 		vec3 usual = max((u_planetA.rgb + u_planetB.rgb) * 0.5, vec3_splat(0.02));
 		float wantLuma = dot(u_planetSiteColor.rgb, vec3(0.2126, 0.7152, 0.0722));

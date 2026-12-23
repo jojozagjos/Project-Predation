@@ -1,6 +1,7 @@
 #include "Game/World/SeaFloor.h"
 
 #include "Engine/Core/Background.h"
+#include "Game/World/Surfaces.h"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -92,9 +93,10 @@ void Branch(MeshData& mesh, Dice& dice, const glm::vec3& from, const glm::vec3& 
     std::vector<Ring> rings{{from, way, thick, body}, {middle, way, thick * 0.86f, body}, {end, bent, thick * 0.7f, tip}};
     if (depth == 0)
     {
+        rings.erase(rings.begin() + 1);
         rings.push_back({end + bent * thick * 0.6f, bent, thick * 0.05f, tip});
     }
-    Skin(mesh, rings, 6);
+    Skin(mesh, rings, 5);
     if (depth == 0)
     {
         return;
@@ -165,8 +167,8 @@ float Boulder(MeshData& mesh, Dice& dice, const glm::vec3& at, const glm::vec3& 
     const float size = dice.Range(0.22f, 0.6f);
     const float squat = dice.Range(0.6f, 0.85f);
     const float turn = dice.Range(0.0f, 50.0f);
-    const int rows = 14;
-    const int sides = 26;
+    const int rows = 9;
+    const int sides = 18;
     const auto first = static_cast<uint32_t>(mesh.vertices.size());
     for (int r = 0; r <= rows; ++r)
     {
@@ -177,10 +179,12 @@ float Boulder(MeshData& mesh, Dice& dice, const glm::vec3& at, const glm::vec3& 
             const glm::vec3 out{std::sin(tilt) * std::cos(a), std::cos(tilt), std::sin(tilt) * std::sin(a)};
             const float fold = std::sin(out.x * 17.0f + 2.4f * std::sin(out.z * 9.0f + turn)) * std::cos(out.y * 13.0f + 2.0f * std::sin(out.x * 7.0f + turn));
             MeshVertex vertex;
-            vertex.position = at + out * glm::vec3(1.0f, squat, 1.0f) * (size * (1.0f + 0.035f * fold));
+            // Lumped, no two sides alike
+            const float lump = std::sin(out.x * 3.1f + turn) * std::sin(out.z * 2.7f + turn * 1.7f) + 0.5f * std::sin(out.y * 4.0f + out.x * 2.0f + turn);
+            vertex.position = at + out * glm::vec3(1.0f, squat, 1.0f) * (size * (1.0f + 0.012f * fold + 0.09f * lump));
             vertex.normal = glm::normalize(out / glm::vec3(1.0f, squat, 1.0f));
             vertex.uv = {static_cast<float>(s) / static_cast<float>(sides), static_cast<float>(r) / static_cast<float>(rows)};
-            vertex.color = Paint(colour * (0.72f + 0.28f * fold));
+            vertex.color = Paint(colour * (0.88f + 0.12f * fold));
             mesh.vertices.push_back(vertex);
         }
     }
@@ -215,7 +219,7 @@ void Sponge(MeshData& mesh, Dice& dice, const glm::vec3& at, const glm::vec3& co
         Skin(mesh,
              {{foot, way, wide * 0.7f, low}, {foot + way * tall * 0.5f, way, wide * 0.9f, high}, {foot + way * tall * 0.94f, way, wide * 1.12f, high},
               {foot + way * tall, way, wide * 1.0f, high}, {foot + way * tall * 0.97f, way, wide * 0.72f, dark}, {foot + way * tall * 0.75f, way, wide * 0.1f, dark}},
-             10);
+             8);
     }
 }
 
@@ -224,10 +228,10 @@ void Urchin(MeshData& mesh, Dice& dice, const glm::vec3& at)
     const float size = dice.Range(0.04f, 0.075f);
     const uint32_t colour = Paint(glm::vec3(0.07f, 0.05f, 0.08f));
     const uint32_t tip = Paint(glm::vec3(0.2f, 0.14f, 0.2f));
-    for (int i = 0; i < 46; ++i)
+    for (int i = 0; i < 34; ++i)
     {
         // Evenly over it
-        const float y = 1.0f - 1.35f * (static_cast<float>(i) + 0.5f) / 46.0f;
+        const float y = 1.0f - 1.35f * (static_cast<float>(i) + 0.5f) / 34.0f;
         const float a = 2.3999632f * static_cast<float>(i);
         const float flat = std::sqrt(std::max(1.0f - y * y, 0.0f));
         const glm::vec3 way = glm::normalize(glm::vec3(std::cos(a) * flat, y, std::sin(a) * flat) + glm::vec3(dice.Range(-0.12f, 0.12f)));
@@ -236,94 +240,122 @@ void Urchin(MeshData& mesh, Dice& dice, const glm::vec3& at)
     }
 }
 
-// One blade of grass, bent over with the water, seen from both sides
-void Blade(MeshData& mesh, Dice& dice, const glm::vec3& at, float tall, float lean, const glm::vec3& colour)
+// The four pictures on the weed's sheet, side by side
+constexpr float kPicture = 0.25f;
+
+// A strip of card up from its foot along a line, one of the sheet's pictures on it
+template <typename Line>
+void Card(MeshData& mesh, int picture, int steps, const Line& line, const glm::vec3& across, float half, const glm::vec3& low, const glm::vec3& high)
 {
-    const float turn = dice.Range(0.0f, kTau);
-    const glm::vec3 right{std::cos(turn), 0.0f, std::sin(turn)};
-    const glm::vec3 over{std::cos(lean), 0.0f, std::sin(lean)};
-    const float bend = dice.Range(0.1f, 0.45f) * tall;
-    const float wide = dice.Range(0.008f, 0.016f);
-    constexpr int kSteps = 3;
-    for (int face = 0; face < 2; ++face)
+    const auto first = static_cast<uint32_t>(mesh.vertices.size());
+    for (int k = 0; k <= steps; ++k)
     {
-        const auto first = static_cast<uint32_t>(mesh.vertices.size());
-        const float sign = face == 0 ? 1.0f : -1.0f;
-        for (int k = 0; k <= kSteps; ++k)
+        const float t = static_cast<float>(k) / static_cast<float>(steps);
+        const glm::vec3 centre = line(t);
+        const glm::vec3 along = line(std::min(t + 0.05f, 1.0f)) - line(std::max(t - 0.05f, 0.0f));
+        const glm::vec3 facing = glm::cross(across, along);
+        for (const float side : {-1.0f, 1.0f})
         {
-            const float t = static_cast<float>(k) / static_cast<float>(kSteps);
-            const glm::vec3 centre = at + glm::vec3(0.0f, tall * (t - 0.12f * t * t), 0.0f) + over * (bend * t * t);
-            for (const float side : {-1.0f, 1.0f})
-            {
-                MeshVertex vertex;
-                vertex.position = centre + right * (wide * side * (1.0f - 0.85f * t * t));
-                vertex.normal = glm::normalize(glm::cross(right, glm::vec3(0.0f, 1.0f, 0.0f)) * sign + glm::vec3(0.0f, 0.8f, 0.0f));
-                vertex.uv = {side < 0.0f ? 0.0f : 1.0f, 1.0f - t};
-                vertex.color = Paint(colour * (0.45f + 0.65f * t));
-                mesh.vertices.push_back(vertex);
-            }
+            MeshVertex vertex;
+            vertex.position = centre + across * (half * side);
+            vertex.normal = glm::length(facing) > 1.0e-7f ? glm::normalize(facing) : glm::vec3(0.0f, 1.0f, 0.0f);
+            vertex.uv = {(static_cast<float>(picture) + 0.5f + side * 0.49f) * kPicture, 1.0f - t * 0.995f};
+            vertex.color = Paint(glm::mix(low, high, t));
+            mesh.vertices.push_back(vertex);
         }
-        for (uint32_t k = 0; k < static_cast<uint32_t>(kSteps); ++k)
+    }
+    for (uint32_t k = 0; k < static_cast<uint32_t>(steps); ++k)
+    {
+        const uint32_t v = first + k * 2;
+        mesh.indices.insert(mesh.indices.end(), {v, v + 1, v + 2, v + 1, v + 3, v + 2});
+    }
+}
+
+// A tuft of grass, bent over with the water
+void Tuft(MeshData& mesh, Dice& dice, const glm::vec3& at, float tall, float lean, const glm::vec3& colour)
+{
+    const glm::vec3 over{std::cos(lean), 0.0f, std::sin(lean)};
+    const float start = dice.Range(0.0f, kTau);
+    for (int card = 0; card < 3; ++card)
+    {
+        const float a = start + glm::pi<float>() * static_cast<float>(card) / 3.0f + dice.Range(-0.2f, 0.2f);
+        const float up = tall * dice.Range(0.85f, 1.15f);
+        const float bend = up * dice.Range(0.12f, 0.4f);
+        const glm::vec3 foot = at + glm::vec3(dice.Range(-0.06f, 0.06f), -0.03f, dice.Range(-0.06f, 0.06f));
+        Card(
+            mesh, 1 + dice.Of(2), 2, [&](float t) { return foot + glm::vec3(0.0f, up * (t - 0.12f * t * t), 0.0f) + over * (bend * t * t); }, {std::cos(a), 0.0f, std::sin(a)}, up * 0.3f,
+            colour * 0.55f, colour * 1.15f);
+    }
+}
+
+// A branching frond standing up: red weed, or a sea fan across the water's way
+void Frond(MeshData& mesh, Dice& dice, const glm::vec3& at, float tall, float lean, bool fan, const glm::vec3& colour)
+{
+    const int cards = fan ? 1 + dice.Of(2) : 3;
+    const glm::vec3 over{std::cos(lean), 0.0f, std::sin(lean)};
+    for (int card = 0; card < cards; ++card)
+    {
+        const float a = lean + glm::half_pi<float>() + (fan ? dice.Range(-0.25f, 0.25f) : glm::pi<float>() * static_cast<float>(card) / 3.0f);
+        const float up = tall * dice.Range(0.8f, 1.1f);
+        const float bend = up * (fan ? 0.06f : dice.Range(0.1f, 0.3f));
+        const glm::vec3 foot = at + over * (fan ? 0.08f * static_cast<float>(card) : 0.0f) - glm::vec3(0.0f, 0.03f, 0.0f);
+        Card(
+            mesh, 3, 2, [&](float t) { return foot + glm::vec3(0.0f, up * t, 0.0f) + over * (bend * t * t); }, {std::cos(a), 0.0f, std::sin(a)}, up * 0.52f, colour * 0.7f, colour * 1.1f);
+    }
+}
+
+// Five arms laid over what is under it
+void Starfish(MeshData& mesh, Dice& dice, const glm::vec3& at, const glm::vec3& colour)
+{
+    const float size = dice.Range(0.07f, 0.15f);
+    const float turn = dice.Range(0.0f, kTau);
+    constexpr int kRound = 40;
+    constexpr int kOut = 5;
+    const auto first = static_cast<uint32_t>(mesh.vertices.size());
+    const auto point = [&](float a, float t)
+    {
+        const float arm = std::pow(0.5f + 0.5f * std::cos(a * 5.0f), 2.2f);
+        const float reach = size * (0.3f + 0.7f * arm);
+        const float curl = 0.25f * std::sin(turn * 3.0f) * t * t;
+        const float high = size * 0.24f * std::pow(std::max(1.0f - t * t, 0.0f), 0.6f) * (0.55f + 0.45f * arm);
+        return glm::vec3(std::cos(a + turn + curl) * reach * t, high, std::sin(a + turn + curl) * reach * t);
+    };
+    for (int r = 0; r <= kOut; ++r)
+    {
+        for (int k = 0; k <= kRound; ++k)
         {
-            const uint32_t a = first + k * 2;
-            if (face == 0)
-            {
-                mesh.indices.insert(mesh.indices.end(), {a, a + 2, a + 1, a + 1, a + 2, a + 3});
-            }
-            else
-            {
-                mesh.indices.insert(mesh.indices.end(), {a, a + 1, a + 2, a + 1, a + 3, a + 2});
-            }
+            const float a = kTau * static_cast<float>(k) / static_cast<float>(kRound);
+            const float t = static_cast<float>(r) / static_cast<float>(kOut);
+            const glm::vec3 out = point(a, std::min(t + 0.05f, 1.0f)) - point(a, std::max(t - 0.05f, 0.0f));
+            const glm::vec3 around = point(a + 0.05f, std::max(t, 0.05f)) - point(a - 0.05f, std::max(t, 0.05f));
+            const glm::vec3 normal = glm::cross(around, out);
+            MeshVertex vertex;
+            vertex.position = at + point(a, t);
+            vertex.normal = glm::length(normal) > 1.0e-9f ? glm::normalize(normal) : glm::vec3(0.0f, 1.0f, 0.0f);
+            vertex.color = Paint(colour * (1.1f - 0.35f * t));
+            mesh.vertices.push_back(vertex);
+        }
+    }
+    const auto across = static_cast<uint32_t>(kRound + 1);
+    for (uint32_t r = 0; r < static_cast<uint32_t>(kOut); ++r)
+    {
+        for (uint32_t k = 0; k < static_cast<uint32_t>(kRound); ++k)
+        {
+            const uint32_t v = first + r * across + k;
+            mesh.indices.insert(mesh.indices.end(), {v, v + 1, v + across, v + 1, v + across + 1, v + across});
         }
     }
 }
 
-// A leaf off a stalk of kelp: long, rippled at its edges, hanging over, seen from both sides
+// A leaf off a stalk of kelp: long, rippled at its edges, hanging over
 void Leaf(MeshData& mesh, Dice& dice, const glm::vec3& from, const glm::vec3& out, float length, float wide, const glm::vec3& colour)
 {
-    constexpr int kSteps = 6;
-    const glm::vec3 across = glm::normalize(glm::cross(out, glm::vec3(0.0f, 1.0f, 0.0f)));
+    const glm::vec3 flat = glm::normalize(glm::cross(out, glm::vec3(0.0f, 1.0f, 0.0f)));
+    const float twist = dice.Range(-0.7f, 0.7f);
+    const glm::vec3 across = glm::normalize(flat * std::cos(twist) + glm::vec3(0.0f, std::sin(twist), 0.0f));
     const float droop = dice.Range(-0.5f, 0.35f);
-    const float ripple = dice.Range(0.0f, kTau);
-    std::array<glm::vec3, (kSteps + 1) * 2> at{};
-    for (int k = 0; k <= kSteps; ++k)
-    {
-        const float t = static_cast<float>(k) / static_cast<float>(kSteps);
-        const glm::vec3 centre = from + out * (length * t) + glm::vec3(0.0f, length * (0.55f * t - (0.55f - droop) * t * t), 0.0f);
-        const float half = wide * std::sin(glm::pi<float>() * std::pow(0.06f + 0.94f * t, 0.6f)) + 0.003f;
-        const float wave = std::sin(t * 13.0f + ripple) * half * 0.45f;
-        at[static_cast<size_t>(k) * 2] = centre - across * half + glm::vec3(0.0f, wave, 0.0f);
-        at[static_cast<size_t>(k) * 2 + 1] = centre + across * half - glm::vec3(0.0f, wave, 0.0f);
-    }
-    for (int face = 0; face < 2; ++face)
-    {
-        const auto first = static_cast<uint32_t>(mesh.vertices.size());
-        for (size_t v = 0; v < at.size(); ++v)
-        {
-            const size_t row = v / 2;
-            const size_t near = std::min(row, static_cast<size_t>(kSteps - 1));
-            const glm::vec3 along = at[(near + 1) * 2] + at[(near + 1) * 2 + 1] - at[near * 2] - at[near * 2 + 1];
-            const glm::vec3 normal = glm::cross(at[row * 2 + 1] - at[row * 2], along);
-            MeshVertex vertex;
-            vertex.position = at[v];
-            vertex.normal = glm::length(normal) > 1.0e-7f ? glm::normalize(normal) * (face == 0 ? 1.0f : -1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
-            vertex.uv = {v % 2 == 0 ? 0.0f : 1.0f, static_cast<float>(row) / static_cast<float>(kSteps)};
-            vertex.color = Paint(colour * (0.8f + 0.35f * vertex.uv.y));
-            mesh.vertices.push_back(vertex);
-        }
-        for (uint32_t k = 0; k < static_cast<uint32_t>(kSteps); ++k)
-        {
-            const uint32_t v = first + k * 2;
-            if (face == 0)
-            {
-                mesh.indices.insert(mesh.indices.end(), {v, v + 1, v + 2, v + 1, v + 3, v + 2});
-            }
-            else
-            {
-                mesh.indices.insert(mesh.indices.end(), {v, v + 2, v + 1, v + 1, v + 2, v + 3});
-            }
-        }
-    }
+    Card(
+        mesh, 0, 4, [&](float t) { return from + out * (length * t) + glm::vec3(0.0f, length * (0.55f * t - (0.55f - droop) * t * t), 0.0f); }, across, wide, colour * 0.8f, colour * 1.15f);
 }
 
 // A stalk of kelp up through the water, leaves all the way
@@ -343,13 +375,19 @@ void Kelp(MeshData& mesh, Dice& dice, const glm::vec3& at, float tall, float lea
         const float t = static_cast<float>(k) / static_cast<float>(lengths);
         rings.push_back({stalk(t), glm::normalize(stalk(t + 0.02f) - stalk(t)), glm::mix(0.016f, 0.005f, t), Paint(colour * 0.6f)});
     }
+    const size_t bare = mesh.vertices.size();
     Skin(mesh, rings, 5);
+    // The stalk on the leaf's own rib
+    for (size_t v = bare; v < mesh.vertices.size(); ++v)
+    {
+        mesh.vertices[v].uv = {0.5f * kPicture, 0.94f};
+    }
     const int leaves = static_cast<int>(tall / 0.17f);
     for (int i = 0; i < leaves; ++i)
     {
         const float t = 0.12f + 0.88f * (static_cast<float>(i) + 0.5f) / static_cast<float>(leaves);
         const float a = lean + (i % 2 == 0 ? 0.9f : -0.9f) + dice.Range(-0.9f, 0.9f);
-        Leaf(mesh, dice, stalk(t), {std::cos(a), 0.0f, std::sin(a)}, dice.Range(0.35f, 0.65f) * (1.15f - 0.45f * t), dice.Range(0.03f, 0.055f), colour * dice.Range(0.85f, 1.15f));
+        Leaf(mesh, dice, stalk(t), {std::cos(a), 0.0f, std::sin(a)}, dice.Range(0.4f, 0.75f) * (1.15f - 0.45f * t), dice.Range(0.07f, 0.12f), colour * dice.Range(0.85f, 1.15f));
     }
 }
 
@@ -361,6 +399,11 @@ using Cells = std::map<std::pair<int, int>, Cell>;
 
 constexpr std::array<glm::vec3, 6> kCorals{glm::vec3(0.62f, 0.36f, 0.3f), glm::vec3(0.6f, 0.47f, 0.24f), glm::vec3(0.44f, 0.33f, 0.46f),
                                            glm::vec3(0.6f, 0.55f, 0.46f), glm::vec3(0.36f, 0.44f, 0.3f),  glm::vec3(0.56f, 0.24f, 0.18f)};
+
+MeshData& In(Cell& cell, Stuff stuff)
+{
+    return cell.meshes[static_cast<size_t>(stuff)];
+}
 
 // One lot of what grows, from its own dice, so that several can be grown at once
 struct Bed
@@ -415,7 +458,7 @@ struct Bed
             const glm::vec2 middle = Anywhere();
             const float reach = dice.Range(1.8f, 5.0f);
             const float tall = dice.Range(0.35f, 0.95f);
-            const glm::vec3 green = glm::mix(glm::vec3(0.16f, 0.27f, 0.1f), glm::vec3(0.3f, 0.32f, 0.12f), dice.Range(0.0f, 1.0f));
+            const glm::vec3 green = glm::mix(glm::vec3(0.24f, 0.42f, 0.15f), glm::vec3(0.45f, 0.48f, 0.18f), dice.Range(0.0f, 1.0f));
             const int tufts = static_cast<int>(reach * reach * 3.4f);
             for (int t = 0; t < tufts; ++t)
             {
@@ -427,12 +470,7 @@ struct Bed
                 }
                 Cell& cell = At(tuft);
                 const float sparse = 1.0f - 0.55f * glm::distance(tuft, middle) / reach;
-                const int blades = 4 + dice.Of(5);
-                for (int b = 0; b < blades; ++b)
-                {
-                    const glm::vec3 off{dice.Range(-0.09f, 0.09f), -0.03f, dice.Range(-0.09f, 0.09f)};
-                    Blade(cell.mesh, dice, foot + off - cell.at, tall * sparse * dice.Range(0.6f, 1.15f), current + dice.Range(-0.7f, 0.7f), green * dice.Range(0.8f, 1.2f));
-                }
+                Tuft(In(cell, Stuff::Weed), dice, foot - cell.at, tall * sparse * dice.Range(0.7f, 1.2f), current + dice.Range(-0.5f, 0.5f), green * dice.Range(0.8f, 1.2f));
             }
         }
     }
@@ -454,7 +492,7 @@ struct Bed
                 }
                 Cell& cell = At(at);
                 const float tall = std::min(dice.Range(3.0f, 9.0f), ground.surface - foot.y - 1.2f);
-                Kelp(cell.mesh, dice, foot - cell.at, tall, current + dice.Range(-0.3f, 0.3f), glm::vec3(0.36f, 0.33f, 0.12f) * dice.Range(0.75f, 1.15f));
+                Kelp(In(cell, Stuff::Weed), dice, foot - cell.at, tall, current + dice.Range(-0.3f, 0.3f), glm::vec3(0.52f, 0.45f, 0.15f) * dice.Range(0.75f, 1.15f));
             }
         }
     }
@@ -471,27 +509,38 @@ struct Bed
                 return;
             }
             Cell& cell = At(at);
+            const glm::vec3 there = foot - cell.at;
             const float roll = dice.Range(0.0f, 1.0f);
-            if (roll < 0.38f)
+            if (roll < 0.3f)
             {
-                Staghorn(cell.mesh, dice, foot - cell.at, colour);
+                Staghorn(In(cell, Stuff::Cups), dice, there, colour);
             }
-            else if (roll < 0.55f)
+            else if (roll < 0.45f)
             {
-                Table(cell.mesh, dice, foot - cell.at, colour);
+                Table(In(cell, Stuff::Cups), dice, there, colour);
                 cell.solid.emplace_back(foot - glm::vec3(0.0f, 0.1f, 0.0f), 0.32f);
             }
-            else if (roll < 0.76f)
+            else if (roll < 0.63f)
             {
-                cell.solid.emplace_back(foot, Boulder(cell.mesh, dice, foot - cell.at, colour));
+                cell.solid.emplace_back(foot, Boulder(In(cell, Stuff::Folds), dice, there, colour));
             }
-            else if (roll < 0.94f)
+            else if (roll < 0.77f)
             {
-                Sponge(cell.mesh, dice, foot - cell.at, colour);
+                Sponge(In(cell, Stuff::Sponge), dice, there, colour);
+            }
+            else if (roll < 0.92f)
+            {
+                const bool fan = dice.Of(2) == 0;
+                Frond(In(cell, Stuff::Weed), dice, there, fan ? dice.Range(0.45f, 0.95f) : dice.Range(0.25f, 0.5f), current + dice.Range(-0.3f, 0.3f), fan,
+                      fan ? glm::mix(glm::vec3(0.5f, 0.2f, 0.42f), glm::vec3(0.75f, 0.42f, 0.16f), dice.Range(0.0f, 1.0f)) : glm::vec3(0.5f, 0.12f, 0.12f));
+            }
+            else if (roll < 0.96f)
+            {
+                Starfish(In(cell, Stuff::Sponge), dice, there, glm::mix(glm::vec3(0.62f, 0.2f, 0.08f), glm::vec3(0.35f, 0.2f, 0.36f), dice.Range(0.0f, 1.0f)));
             }
             else
             {
-                Urchin(cell.mesh, dice, foot - cell.at);
+                Urchin(In(cell, Stuff::Sponge), dice, there);
             }
         };
         for (int reef = 0; reef < reefs; ++reef)
@@ -561,7 +610,10 @@ std::vector<Cell> Grow(uint32_t seed, const Ground& ground)
         {
             Cell& into = all[key];
             into.at = cell.at;
-            Join(into.mesh, std::move(cell.mesh));
+            for (size_t k = 0; k < kStuffs; ++k)
+            {
+                Join(into.meshes[k], std::move(cell.meshes[k]));
+            }
             into.solid.insert(into.solid.end(), cell.solid.begin(), cell.solid.end());
         }
     }
@@ -572,6 +624,47 @@ std::vector<Cell> Grow(uint32_t seed, const Ground& ground)
         grown.push_back(std::move(cell));
     }
     return grown;
+}
+
+Material Look(Stuff stuff)
+{
+    const Material plain = Material::Diffuse(glm::vec3(0.8f), 0.9f);
+    switch (stuff)
+    {
+    case Stuff::Cups: return Surfaces::Apply(plain, "coral_polyps", 0.22f, 0.2f);
+    case Stuff::Folds: return Surfaces::Apply(plain, "coral_brain", 0.3f, 0.2f);
+    case Stuff::Sponge: return Surfaces::Apply(plain, "coral_sponge", 0.2f, 0.2f);
+    default: break;
+    }
+    Material weed = Material::Diffuse(glm::vec3(1.0f), 0.6f);
+    weed.baseColorTexture = Surfaces::Card("sea_weed");
+    weed.cutout = weed.baseColorTexture.IsValid();
+    weed.undersea = true;
+    weed.weathering = 0.0f;
+    return weed;
+}
+
+std::vector<std::pair<std::string, Meshes>> Shapes()
+{
+    std::vector<std::pair<std::string, Meshes>> out;
+    Dice dice{std::mt19937(11u)};
+    const auto add = [&](const char* name, Stuff stuff, const std::function<void(MeshData&)>& make)
+    {
+        Meshes meshes;
+        make(meshes[static_cast<size_t>(stuff)]);
+        out.emplace_back(name, std::move(meshes));
+    };
+    add("staghorn coral", Stuff::Cups, [&](MeshData& m) { Staghorn(m, dice, {}, kCorals[1]); });
+    add("table coral", Stuff::Cups, [&](MeshData& m) { Table(m, dice, {}, kCorals[0]); });
+    add("brain coral", Stuff::Folds, [&](MeshData& m) { Boulder(m, dice, {}, kCorals[4]); });
+    add("sponge", Stuff::Sponge, [&](MeshData& m) { Sponge(m, dice, {}, kCorals[5]); });
+    add("starfish", Stuff::Sponge, [&](MeshData& m) { Starfish(m, dice, {}, {0.62f, 0.2f, 0.08f}); });
+    add("urchin", Stuff::Sponge, [&](MeshData& m) { Urchin(m, dice, {}); });
+    add("sea grass", Stuff::Weed, [&](MeshData& m) { Tuft(m, dice, {}, 0.8f, 0.4f, {0.3f, 0.44f, 0.16f}); });
+    add("red weed", Stuff::Weed, [&](MeshData& m) { Frond(m, dice, {}, 0.45f, 0.4f, false, {0.5f, 0.12f, 0.12f}); });
+    add("sea fan", Stuff::Weed, [&](MeshData& m) { Frond(m, dice, {}, 0.9f, 1.4f, true, {0.6f, 0.28f, 0.34f}); });
+    add("kelp", Stuff::Weed, [&](MeshData& m) { Kelp(m, dice, {}, 4.0f, 0.3f, {0.52f, 0.45f, 0.15f}); });
+    return out;
 }
 
 } // namespace pred::SeaFloor

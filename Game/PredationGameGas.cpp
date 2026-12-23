@@ -27,6 +27,7 @@ float Unit()
 void PredationGame::BuildGas()
 {
     ClearGas();
+    ClearBurns();
     if (m_facility.Built() && !m_facility.GetLook().airless)
     {
         for (const GasLeak& leak : GasLeak::Of(m_facility.Plan()))

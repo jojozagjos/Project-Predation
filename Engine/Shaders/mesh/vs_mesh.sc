@@ -74,7 +74,17 @@ void main()
 		colour = vec4(vec3_splat(shade), grown);
 	}
 	// A plant's card
-	if (u_materialParams.w > 0.5 && abs(u_materialParams.w - 1.25) > 0.1)
+	if (abs(u_materialParams.w - 1.4) < 0.05)
+	{
+		// Under the sea (Material::undersea): slow, back and forth with the swell
+		float loose = 1.0 - a_texcoord0.y;
+		vec2 along = worldPosition.xz;
+		float swell = sin(u_wind.z * 0.6 - dot(along, vec2(0.21, 0.16)));
+		float eddy = sin(u_wind.z * 1.5 + dot(along, vec2(1.7, 1.3)) + worldPosition.y * 0.9);
+		worldPosition.xz += (vec2(0.8, 0.6) * (swell * 0.15 + 0.05) + vec2(-0.6, 0.8) * eddy * 0.05) * loose * loose;
+		worldPosition.y -= 0.04 * swell * swell * loose;
+	}
+	else if (u_materialParams.w > 0.5 && abs(u_materialParams.w - 1.25) > 0.1)
 	{
 		float up = 1.0 - fract(a_texcoord0.y * 2.0);
 		float strength = max(length(u_wind.xy), 1.5);

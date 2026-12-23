@@ -46,6 +46,34 @@ function cells(u, v, across, down, seed, jitter) {
   return { d1, d2, id, dx, dy };
 }
 
+// Winding ridges, -1 to 1: noise left to sort itself into bands all of one width
+const F = 256;
+let folded = null;
+function folds() {
+  if (folded) return folded;
+  let field = new Float32Array(F * F);
+  for (let k = 0; k < F * F; ++k) field[k] = hash(k % F, Math.floor(k / F), 213) * 2 - 1;
+  const blur = (from, r) => {
+    let out = from;
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 0], [0, 1]]) {
+      const next = new Float32Array(F * F);
+      for (let y = 0; y < F; ++y) for (let x = 0; x < F; ++x) {
+        let sum = 0;
+        for (let k = -r; k <= r; ++k) sum += out[wrap(y + k * dy, F) * F + wrap(x + k * dx, F)];
+        next[y * F + x] = sum / (2 * r + 1);
+      }
+      out = next;
+    }
+    return out;
+  };
+  for (let step = 0; step < 26; ++step) {
+    const near = blur(field, 2), far = blur(field, 5);
+    for (let k = 0; k < F * F; ++k) field[k] = Math.tanh((near[k] - far[k]) * 9);
+  }
+  folded = blur(field, 1);
+  return folded;
+}
+
 // Each gives a height (0 to 1), how light, and how rough
 const sets = {
   // Thick skin: long folds across it, creases between them, a fine grain
@@ -144,6 +172,36 @@ const sets = {
     const worn = clouds(u, v, 6, 91, 4);
     const h = 0.1 + 0.4 * belly + 0.17 * bundle + 0.05 * grain + 0.1 * vein + 0.12 * worn;
     return [h, 0.24 + 0.2 * belly + 0.13 * bundle + 0.1 * (c.id - 0.5) + 0.05 * grain + 0.28 * web - 0.14 * vein + 0.2 * (worn - 0.5), 0.72 - 0.14 * belly - 0.06 * bundle + 0.16 * web + 0.12 * (worn - 0.5)];
+  },
+  // Coral: small cups close together, each with its ridges
+  coral_polyps(u, v) {
+    const c = cells(u, v, 17, 17, 201, 0.85);
+    const e = (c.d2 - c.d1) / (c.d1 + c.d2);
+    const wide = 0.26 + 0.12 * c.id;
+    const wall = Math.exp(-Math.pow((c.d1 - wide) / 0.085, 2));
+    const cup = 1 - smooth(wide * 0.4, wide, c.d1);
+    const ridges = 0.5 + 0.5 * Math.cos(Math.atan2(c.dy, c.dx) * 12);
+    const grain = clouds(u, v, 40, 205, 2), worn = clouds(u, v, 5, 207, 3);
+    const h = 0.4 + 0.42 * wall - 0.34 * cup + 0.1 * ridges * smooth(0.08, 0.2, c.d1) + 0.06 * grain + 0.06 * smooth(0, 0.3, e);
+    return [h, 0.42 + 0.3 * wall - 0.24 * cup + 0.1 * grain + 0.3 * (worn - 0.5), 0.9 - 0.12 * wall];
+  },
+  // Coral whose cups have run together into winding valleys
+  coral_brain(u, v) {
+    const f = folds();
+    const at = (x, y) => f[wrap(y, F) * F + wrap(x, F)];
+    const x = u * F - 0.5, y = v * F - 0.5, i = Math.floor(x), j = Math.floor(y);
+    const fold = mix(mix(at(i, j), at(i + 1, j), x - i), mix(at(i, j + 1), at(i + 1, j + 1), x - i), y - j) * 0.5 + 0.5;
+    const top = smooth(0.1, 0.75, fold), groove = smooth(0.9, 0.99, fold);
+    const teeth = noise(u, v, 90, 214), worn = clouds(u, v, 5, 215, 3);
+    return [0.12 + 0.72 * top - 0.12 * groove + 0.2 * teeth * top * (1 - top) * 4, 0.24 + 0.36 * top - 0.05 * groove + 0.1 * teeth + 0.2 * (worn - 0.5), 0.92 - 0.14 * top];
+  },
+  // Sponge: felted, holed all over, holes of two sizes
+  coral_sponge(u, v) {
+    const a = cells(u, v, 11, 11, 221, 1), b = cells(u, v, 34, 34, 222, 1);
+    const big = 1 - smooth(0.12 + 0.12 * a.id, 0.22 + 0.16 * a.id, a.d1), small = 1 - smooth(0.12, 0.34, b.d1);
+    const rim = Math.exp(-Math.pow((a.d1 - 0.28 - 0.16 * a.id) / 0.07, 2));
+    const felt = clouds(u, v, 30, 223, 3), worn = clouds(u, v, 4, 224, 3);
+    return [0.55 + 0.16 * rim - 0.5 * big - 0.22 * small * (1 - big) + 0.16 * felt, 0.46 + 0.12 * rim - 0.32 * big - 0.14 * small + 0.16 * (felt - 0.5) + 0.26 * (worn - 0.5), 0.95];
   },
 };
 

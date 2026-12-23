@@ -49,6 +49,9 @@ public:
         float lift = 0.0f;
         // What stands up through it
         std::vector<glm::vec3> posts;
+        // The low cloud along the horizon, and how much of the horizon it is
+        glm::vec3 overcast{0.0f};
+        float overcastShare = 0.0f;
         // Weather between it and the eye (PostProcess::DrawStorm), with one pixel of the picture
         bgfx::TextureHandle storm = BGFX_INVALID_HANDLE;
         glm::vec2 pixel{0.0f};

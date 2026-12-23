@@ -48,7 +48,7 @@ constexpr float kDepthFirstRatio = 0.03f;
 // How the shaders are told a material is cut out (u_materialParams.w)
 float CutoutKind(const Material& material)
 {
-    return !material.cutout ? 0.0f : material.cover ? 2.0f : material.still ? 1.25f : 1.0f;
+    return !material.cutout ? 0.0f : material.cover ? 2.0f : material.undersea ? 1.4f : material.still ? 1.25f : 1.0f;
 }
 
 // A mesh as a sphere in the world

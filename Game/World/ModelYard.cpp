@@ -12,11 +12,13 @@
 #include "Game/World/Lettering.h"
 #include "Game/World/MapBuilder.h"
 #include "Game/World/PropKit.h"
+#include "Game/World/SeaFloor.h"
 #include "Game/World/ShipMap.h"
 #include "Game/World/SiteScatter.h"
 #include "Game/World/SiteStructures.h"
 #include "Game/World/Surfaces.h"
 #include "Game/World/Vehicles.h"
+#include "Game/World/Wildlife.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -333,6 +335,26 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
                 yard.Show(std::string(each.name) + " " + std::to_string(variant + 1), parts);
             }
         }
+    }
+
+    yard.Section("on the sea floor");
+    for (const auto& [name, made] : SeaFloor::Shapes())
+    {
+        Parts parts;
+        for (size_t k = 0; k < SeaFloor::kStuffs; ++k)
+        {
+            if (!made[k].vertices.empty())
+            {
+                parts.emplace_back(SeaFloor::Look(static_cast<SeaFloor::Stuff>(k)), made[k]);
+            }
+        }
+        yard.Show(name, parts);
+    }
+
+    yard.Section("birds and fish");
+    for (const auto& [name, made] : Wildlife::Shapes())
+    {
+        yard.Show(name, {{Wildlife::Coat(), made}});
     }
 
     yard.Section("round the buildings");

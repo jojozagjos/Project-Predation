@@ -315,7 +315,10 @@ void PredationGame::GatherFireLights(std::vector<PunctualLight>& lights) const
         if (!shared && lit.size() < 4)
         {
             lit.push_back(&patch);
-            fire(patch.at + patch.normal * 0.45f, 7.0f * std::min(patch.left, 1.0f), kLit, 0xF1FE0000u + (patch.seed & 0xFFFFu));
+            const auto near = std::count_if(m_flames.Patches().begin(), m_flames.Patches().end(), [&](const Flames::Patch& other) { return glm::distance(other.at, patch.at) < 3.0f; });
+            const float big = std::min(std::sqrt(static_cast<float>(near)), 2.2f);
+            // Off what burns, or it is all that is lit
+            fire(patch.at + patch.normal * (patch.normal.y < -0.5f ? 1.1f : 0.85f), (4.5f + 2.5f * big) * (patch.normal.y < -0.5f ? 0.6f : 1.0f) * std::min(patch.left, 1.0f), kLit * (0.85f + 0.15f * big), 0xF1FE0000u + (patch.seed & 0xFFFFu));
         }
     }
     for (const auto& [key, alight] : m_alight)

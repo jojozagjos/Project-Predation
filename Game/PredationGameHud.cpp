@@ -658,7 +658,9 @@ void PredationGame::DrawHud()
             }
             else if (m_everybodyDownFor > 0.0f)
             {
-                ImGui::TextDisabled("Everybody is down. Back in %d", static_cast<int>(std::ceil(m_everybodyDownFor)));
+                // On a job, it is over with them
+                const bool job = m_mission.stage != MissionState::Stage::None && m_mission.stage != MissionState::Stage::Over;
+                ImGui::TextDisabled(job ? "Everybody is down." : "Everybody is down. Back in %d", static_cast<int>(std::ceil(m_everybodyDownFor)));
             }
         }
         ImGui::End();

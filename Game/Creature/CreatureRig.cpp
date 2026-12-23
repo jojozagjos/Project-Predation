@@ -911,7 +911,7 @@ void CreatureRig::Update(const RigInput& input)
     }
     const float jawLength = glm::distance(jawBone.head, jawBone.tail);
     gape *= std::clamp(0.3f / std::max(jawLength, 0.05f), 0.35f, 1.0f);
-    gape = std::max(gape, 0.0f);
+    gape = std::max(gape, glm::degrees(skin.leastGape));
     const glm::vec3 headSide = glm::normalize(glm::vec3(m_bones[static_cast<size_t>(skin.head)][0]));
     const float jawDrop = glm::radians(gape) - skin.restGape;
     chin = Apply(RotateAbout(hinge, glm::angleAxis(-jawDrop, headSide)), chin);

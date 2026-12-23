@@ -1049,6 +1049,29 @@ void PredationGame::RegisterCampaignCommands()
                             });
     console.RegisterCommand("land_region","Pick where the shuttle goes down on the world the ship is over, as the map does: land_region <region>",
                             [this](const std::vector<std::string>& args) { ChooseLandingRegion(args.size() >= 2 ? std::atoi(args[1].c_str()) : 0); });
+    console.RegisterCommand("contract_go", "Take on the first contract offered in this system and put the ship in orbit over it (the host)",
+                            [this](const std::vector<std::string>&)
+                            {
+                                if (!m_campaignOpen || m_sessionMode == SessionMode::Client)
+                                {
+                                    return;
+                                }
+                                for (const CampaignState::Contract& offered : m_campaign.contracts)
+                                {
+                                    if (offered.Closed() || offered.system != m_campaign.system || offered.body != m_campaign.body)
+                                    {
+                                        continue;
+                                    }
+                                    const int region = offered.region;
+                                    AskCampaign(CampaignAction::AcceptContract, static_cast<int>(offered.id));
+                                    Travel::Lift(m_campaign);
+                                    m_campaign.doorOpen = false;
+                                    CampaignChanged();
+                                    ChooseLandingRegion(region);
+                                    return;
+                                }
+                                m_app->GetConsole().PrintError("No contract offered on the world the ship is at");
+                            });
     console.RegisterCommand("orbit_here", "Put the ship in orbit of the body it is landed on, without the cinematic (the host)",
                             [this](const std::vector<std::string>&)
                             {

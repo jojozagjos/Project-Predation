@@ -395,7 +395,7 @@ float SiteTerrain::SeabedDepth(uint32_t seed)
     return random.Unit() < 0.5f ? random.Range(12.0f, 25.0f) : random.Range(40.0f, 55.0f);
 }
 
-float SiteTerrain::PastRoam(float x, float z) const
+float SiteTerrain::PastRoam(float x, float z, float rounded) const
 {
     const glm::vec2 at{x, z};
     const glm::vec2 local = at - (m_origin + glm::vec2(m_size * 0.5f));
@@ -415,7 +415,8 @@ float SiteTerrain::PastRoam(float x, float z) const
             const float t = std::clamp(glm::dot(at - a, ab) / std::max(glm::dot(ab, ab), 1.0e-4f), 0.0f, 1.0f);
             nearest = std::min(nearest, glm::distance(at, a + ab * t) - arm.halfWidth);
         }
-        past = std::min(past, nearest);
+        const float close = rounded > 0.0f ? std::max(rounded - std::abs(past - nearest), 0.0f) / rounded : 0.0f;
+        past = std::min(past, nearest) - close * close * rounded * 0.25f;
     }
     return past;
 }
@@ -465,9 +466,16 @@ float SiteTerrain::Passages(float x, float z, float* openness) const
             h += 22.0f * grown * (Smooth(w + 2.0f, w + 17.0f, nearest) - Smooth(w + 60.0f, w + 170.0f, nearest));
             break;
         case Passage::Riverbed:
-            // A dry channel down its middle, a few metres deep
-            h -= 5.0f * grown * (1.0f - Smooth(w * 0.8f, w * 0.97f, nearest));
+        {
+            // A dry channel down its middle, a few metres deep: cut steep on the outside of each bend, a shelving bar on the inside
+            const float bank = Fbm(x, z, 46.0f, 2, m_seed + 113u);
+            const float lip = w * (0.96f + 0.1f * bank);
+            const float foot = lip - glm::mix(5.5f, std::max(w * 0.7f, 7.0f), Smooth(-0.25f, 0.35f, bank));
+            const float out = std::clamp((nearest - foot) / (lip - foot), 0.0f, 1.0f);
+            h -= 5.0f * grown * (1.0f - glm::mix(out, Smooth(0.0f, 1.0f, out), 0.6f));
+            h -= 0.5f * grown * (1.0f - Smooth(0.0f, w * 0.35f, std::abs(nearest - w * 0.3f * (1.0f + bank))));
             break;
+        }
         case Passage::Ridge:
             h += 12.0f * grown * (1.0f - Smooth(w * 0.85f, w * 1.3f, nearest));
             break;
@@ -492,7 +500,7 @@ float SiteTerrain::Edge(float x, float z) const
     }
     const glm::vec2 local = glm::vec2(x, z) - (m_origin + glm::vec2(m_size * 0.5f));
     constexpr float kFrom = 40.0f;
-    const float past = PastRoam(x, z) + kFrom;
+    const float past = PastRoam(x, z, 40.0f) + kFrom;
     if (past <= 0.0f)
     {
         return 0.0f;
@@ -730,6 +738,17 @@ float SiteTerrain::RangeRise(float x, float z) const
     }
     // Round the skyline: high here, a gap there
     const float round = Fbm(way.x * 1000.0f, way.y * 1000.0f, 850.0f, 3, s);
+    // Here and there a world shows nothing but its own level land to the horizon, or a rise or two far off
+    const float open = Hash(3, 17, s);
+    if (kind != Kind::Cones && open < (m_shape == Shape::Mountainous || m_shape == Shape::Glacial ? 0.12f : 0.4f))
+    {
+        if (open < (m_shape == Shape::Mountainous || m_shape == Shape::Glacial ? 0.0f : 0.25f))
+        {
+            return 0.0f;
+        }
+        share = std::min(share, 0.18f);
+        tall *= 0.6f;
+    }
     float here = Smooth(0.42f - share, 0.8f - share, round);
     if (m_water == Water::Coast)
     {
@@ -1657,7 +1676,9 @@ void SiteTerrain::PlanRavine(const SitePlan& plan, const std::vector<std::pair<g
                 continue;
             }
             const float edge = out - wide * (1.0f + 0.5f * Fbm(p.x, p.y, 13.0f, 3, m_seed + 91u));
-            const float wall = 1.0f - Smooth(-0.6f, 2.0f, edge);
+            // No steeper than the ground's own grid can show without stepping
+            const float up = std::clamp((edge + 1.2f) / 4.8f, 0.0f, 1.0f);
+            const float wall = 1.0f - glm::mix(up, Smooth(0.0f, 1.0f, up), 0.35f);
             const float worn = 0.5f * std::exp(-std::max(edge, 0.0f) / 2.5f) * std::min(down / 6.0f, 1.0f);
             m_heights[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)] -=
                 wall * (down + 0.9f * Fbm(p.x, p.y, 8.0f, 2, m_seed + 92u) * std::min(down / 6.0f, 1.0f)) + worn * (1.0f - wall);
@@ -2261,7 +2282,16 @@ float SiteTerrain::Height(float x, float z) const
     const float b = At(i + 1, j);
     const float c = At(i, j + 1);
     const float d = At(i + 1, j + 1);
+    if (OtherWay(i, j))
+    {
+        return tx >= tz ? a + (b - a) * tx + (d - b) * tz : a + (d - c) * tx + (c - a) * tz;
+    }
     return tx + tz <= 1.0f ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1.0f - tx) + (b - d) * (1.0f - tz);
+}
+
+bool SiteTerrain::OtherWay(int i, int j) const
+{
+    return std::abs(At(i, j) - At(i + 1, j + 1)) + 0.05f < std::abs(At(i + 1, j) - At(i, j + 1));
 }
 
 glm::vec3 SiteTerrain::Normal(float x, float z) const
@@ -2278,8 +2308,9 @@ glm::vec3 SiteTerrain::VertexNormal(int i, int j) const
     const int ir = std::min(i + 1, m_cells);
     const int jd = std::max(j - 1, 0);
     const int ju = std::min(j + 1, m_cells);
-    const float dx = (At(ir, j) - At(il, j)) / (static_cast<float>(ir - il) * kCell);
-    const float dz = (At(i, ju) - At(i, jd)) / (static_cast<float>(ju - jd) * kCell);
+    // Over the corners beside it too, so a wall running aslant the grid is lit as one wall
+    const float dx = ((At(ir, j) - At(il, j)) * 0.5f + (At(ir, jd) - At(il, jd) + At(ir, ju) - At(il, ju)) * 0.25f) / (static_cast<float>(ir - il) * kCell);
+    const float dz = ((At(i, ju) - At(i, jd)) * 0.5f + (At(il, ju) - At(il, jd) + At(ir, ju) - At(ir, jd)) * 0.25f) / (static_cast<float>(ju - jd) * kCell);
     return glm::normalize(glm::vec3(-dx, 1.0f, -dz));
 }
 
@@ -2292,7 +2323,13 @@ void SiteTerrain::DrawnCorners(float x, float z, int (&i)[3], int (&j)[3], float
     const int cj = static_cast<int>(v);
     const float tx = u - static_cast<float>(ci);
     const float tz = v - static_cast<float>(cj);
-    if (tx + tz <= 1.0f)
+    if (OtherWay(ci, cj))
+    {
+        i[0] = ci;     j[0] = cj;     weight[0] = 1.0f - std::max(tx, tz);
+        i[1] = tx >= tz ? ci + 1 : ci; j[1] = tx >= tz ? cj : cj + 1; weight[1] = std::abs(tx - tz);
+        i[2] = ci + 1; j[2] = cj + 1; weight[2] = std::min(tx, tz);
+    }
+    else if (tx + tz <= 1.0f)
     {
         i[0] = ci;     j[0] = cj;     weight[0] = 1.0f - tx - tz;
         i[1] = ci + 1; j[1] = cj;     weight[1] = tx;
@@ -2519,7 +2556,14 @@ MeshData SiteTerrain::Mesh(int chunkX, int chunkZ, const glm::vec3& ground, cons
                 const uint32_t b = a + 1;
                 const uint32_t c = a + static_cast<uint32_t>(across);
                 const uint32_t d = c + 1;
-                mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
+                if (OtherWay(i, j))
+                {
+                    mesh.indices.insert(mesh.indices.end(), {a, c, d, a, d, b});
+                }
+                else
+                {
+                    mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
+                }
                 continue;
             }
             std::sort(xs.begin(), xs.end());
@@ -3308,6 +3352,15 @@ glm::vec3 SiteTerrain::Colour(float x, float z, const glm::vec3& normal, const g
         // The trails worn bare by people going to and fro
         soil = glm::mix(soil, glm::mix(ground * 0.72f, rock * 0.85f, 0.3f) * glm::vec3(1.04f, 0.97f, 0.88f), Worn(x, z) * 0.95f);
         soil = glm::mix(soil, glm::mix(ground * 0.8f, rock * 0.9f, 0.45f) + glm::vec3(0.03f), Road(x, z));
+    }
+    if (m_crusted && HasWater())
+    {
+        const float up = Height(x, z) - m_waterLevel + 0.35f * Fbm(x, z, 7.0f, 2, m_seed + 131u);
+        const float band = Smooth(-0.6f, -0.1f, up) * (1.0f - Smooth(0.35f, 0.8f, up));
+        const float stained = Smooth(0.2f, 0.7f, up) * (1.0f - Smooth(0.7f, 1.3f, up));
+        const float tone = 0.5f + 0.5f * Fbm(x, z, 5.0f, 2, m_seed + 132u);
+        soil = glm::mix(soil, glm::vec3(0.5f, 0.27f, 0.09f), stained * 0.55f);
+        soil = glm::mix(soil, glm::mix(glm::vec3(0.78f, 0.6f, 0.12f), glm::vec3(0.82f, 0.78f, 0.55f), tone), band * 0.85f);
     }
     return glm::min(glm::mix(soil, rock, Rockiness(normal)) / Paint(ground, rock), glm::vec3(1.0f));
 }

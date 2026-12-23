@@ -147,6 +147,35 @@ GiantWorld PredationGame::GiantWorldHere()
         out = best->Through() * (glm::dot(chest - best->centre, best->Through()) > 0.0f ? -1.0f : 1.0f);
         return true;
     };
+    // The nearest window onto the sea they could be seen through
+    world.seaWindow = [this](const glm::vec3& chest, glm::vec3& at, glm::vec3& out)
+    {
+        const FacilityMap::Glass* best = nullptr;
+        float nearest = 14.0f;
+        for (int window = 0; window < m_facility.WindowCount(); ++window)
+        {
+            const FacilityMap::Glass& glass = *m_facility.Window(window);
+            const float off = glm::distance(glass.centre, chest);
+            if (!glass.sea || glass.indoor || off >= nearest || std::abs(glass.Through().y) > 0.5f)
+            {
+                continue;
+            }
+            const glm::vec3 way = (chest - glass.centre) / std::max(off, 1.0e-3f);
+            if (off > 0.6f && RayCastPastGlass(glass.centre, way, off - 0.3f, true))
+            {
+                continue;
+            }
+            nearest = off;
+            best = &glass;
+        }
+        if (best == nullptr)
+        {
+            return false;
+        }
+        at = best->centre;
+        out = best->Through() * (glm::dot(chest - best->centre, best->Through()) > 0.0f ? -1.0f : 1.0f);
+        return true;
+    };
     // How high what is built stands at a place, over the ground there
     world.builtUp = [&site](float x, float z)
     {
@@ -309,7 +338,50 @@ bool PredationGame::SpawnGiant(GiantKind kind, uint32_t seed, const glm::vec3& a
     {
         return false;
     }
-    m_giant = std::make_unique<Giant>(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), kind, seed, at, yaw);
+    glm::vec3 from = at;
+    if (kind == GiantKind::Swimmer)
+    {
+        // Where the whole of it lies clear of what is built, its head as near that way as can be
+        const GiantWorld world = GiantWorldHere();
+        const auto clearFor = [&](const glm::vec3& head, float way)
+        {
+            constexpr float kLongest = 150.0f;
+            for (float along = 0.0f; along < kLongest; along += 4.0f)
+            {
+                const glm::vec3 p = head + glm::vec3(std::sin(way), 0.0f, std::cos(way)) * along;
+                for (const float side : {-6.0f, 0.0f, 6.0f})
+                {
+                    if (world.builtUp(p.x + std::cos(way) * side, p.z - std::sin(way) * side) > 0.0f)
+                    {
+                        return along;
+                    }
+                }
+            }
+            return kLongest;
+        };
+        float best = -1.0f;
+        const glm::vec3 wanted = at;
+        const float wantedYaw = yaw;
+        for (const float out : {0.0f, 25.0f, 50.0f, 80.0f})
+        {
+            for (int k = 0; k < (out > 0.0f ? 8 : 1) && best < 149.0f; ++k)
+            {
+                const float a = glm::two_pi<float>() * static_cast<float>(k) / 8.0f;
+                const glm::vec3 head = wanted + glm::vec3(std::sin(a), 0.0f, std::cos(a)) * out;
+                for (int turn = 0; turn < 16; ++turn)
+                {
+                    const float way = wantedYaw + (turn % 2 == 0 ? 1.0f : -1.0f) * glm::two_pi<float>() * static_cast<float>((turn + 1) / 2) / 16.0f;
+                    if (const float clear = clearFor(head, way); clear > best + 1.0f)
+                    {
+                        best = clear;
+                        from = head;
+                        yaw = way;
+                    }
+                }
+            }
+        }
+    }
+    m_giant = std::make_unique<Giant>(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), kind, seed, from, yaw);
     return true;
 }
 
@@ -477,7 +549,7 @@ void PredationGame::UpdateGiant(float dt)
         }
         UpdateGiantHold(dt);
         // The leviathan heard in the water now and then
-        if (m_giant->Kind() == GiantKind::Swimmer && !m_giant->Dead() && m_creatureClock >= m_giantMoanAt)
+        if (m_giant->Kind() == GiantKind::Swimmer && !m_giant->Dead() && !m_giant->Lying() && m_creatureClock >= m_giantMoanAt)
         {
             m_giantMoanAt = m_creatureClock + 18.0f + static_cast<float>(std::rand() % 22);
             ShareGiant(std::rand() % 2 == 0 ? "Creature/call" : "Creature/growl", m_giant->Head(), 1.0f, 0.22f + 0.06f * static_cast<float>(std::rand() % 4) / 4.0f);
@@ -495,6 +567,25 @@ void PredationGame::UpdateGiant(float dt)
     m_giant->SetSwayClock(m_campaignOpen ? static_cast<float>(std::fmod(m_campaign.clock, 36000.0)) : m_creatureClock);
     m_giant->Animate(world, m_creatureClock, dt);
     GiantWake(dt);
+    // Up out of the silt, the bed thrown up all along where it lay
+    if (const std::vector<glm::vec3> silt = m_giant->TakeSilt(); !silt.empty())
+    {
+        const std::vector<float>& thick = m_giant->SpineRadii();
+        for (size_t k = 0; k < silt.size(); ++k)
+        {
+            const float r = k < thick.size() ? thick[k] : 1.0f;
+            const float floor = m_facility.Terrain().GroundHeight(silt[k].x, silt[k].z);
+            ParticleLook cloud = Particles::Dust(m_facility.GroundTint(silt[k].x, silt[k].z) * 0.8f, 1.6f + r * 1.5f);
+            cloud.alpha = 0.34f;
+            cloud.life = 6.0f;
+            cloud.speed = 2.6f;
+            cloud.spread = 0.95f;
+            cloud.drag = 1.6f;
+            m_particles.Emit(glm::vec3(silt[k].x, floor + 0.4f, silt[k].z), {0.0f, 1.0f, 0.0f}, 7, cloud, floor + 0.02f);
+        }
+        m_tremor = std::max(m_tremor, std::clamp(1.0f - glm::distance(m_giant->Head(), m_renderEye) / 60.0f, 0.0f, 1.0f));
+        PlayGiant("Creature/lunge", m_giant->Head(), 1.0f, 0.32f);
+    }
     // A leviathan's body is solid to whoever is in the water with it
     if (m_giant->Kind() == GiantKind::Swimmer && m_player.State().alive && m_giantHeld != LocalPlayerId())
     {

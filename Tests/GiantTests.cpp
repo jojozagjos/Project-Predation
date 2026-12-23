@@ -192,7 +192,7 @@ TEST_CASE("A leviathan is a serpent or of a serpent's kind, opens its jaws to bi
         Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Swimmer, seed, {0.0f, -20.0f, 0.0f}, 0.0f);
         const std::string what = giant.Describe();
         CHECK((what.find("serpent") != std::string::npos || what.find("eel") != std::string::npos || what.find("sea reptile") != std::string::npos ||
-               what.find("sea dragon") != std::string::npos));
+               what.find("sea dragon") != std::string::npos || what.find("gulper") != std::string::npos));
         GiantSensed person;
         person.id = 0;
         person.feet = {0.0f, -6.0f, -25.0f};
@@ -777,4 +777,107 @@ TEST_CASE("A leviathan never rushes at somebody up out of its reach over the wat
         }
         CHECK(struck);
     }
+}
+
+TEST_CASE("A leviathan keeps the whole of itself out of what is built on the sea's floor, however it swims by it", "[giant][leviathan]")
+{
+    GiantLab lab(true);
+    // A building, forty by thirty, on a floor sixty metres down
+    const glm::vec2 low{-20.0f, -75.0f};
+    const glm::vec2 high{20.0f, -45.0f};
+    const float roof = -46.0f;
+    lab.world.ground = [](float, float) { return -60.0f; };
+    lab.world.builtUp = [&](float x, float z) { return x > low.x - 6.0f && x < high.x + 6.0f && z > low.y - 6.0f && z < high.y + 6.0f ? roof + 60.0f : 0.0f; };
+    lab.world.outOf = [&](const glm::vec3& at, float pad, const glm::vec3& from)
+    {
+        glm::vec3 p = at;
+        if (p.y > roof + pad || p.x < low.x - pad || p.x > high.x + pad || p.z < low.y - pad || p.z > high.y + pad)
+        {
+            return p;
+        }
+        const float ways[5] = {from.y >= roof + pad - 0.05f ? 0.0f : roof + pad - p.y, p.x - low.x + pad, high.x + pad - p.x, p.z - low.y + pad, high.y + pad - p.z};
+        switch (std::min_element(std::begin(ways), std::end(ways)) - std::begin(ways))
+        {
+        case 0: p.y = roof + pad; break;
+        case 1: p.x = low.x - pad; break;
+        case 2: p.x = high.x + pad; break;
+        case 3: p.z = low.y - pad; break;
+        default: p.z = high.y + pad; break;
+        }
+        return p;
+    };
+    for (const uint32_t seed : {7u, 12u, 77u})
+    {
+        INFO("seed " << seed);
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Swimmer, seed, {0.0f, -50.0f, 0.0f}, 0.0f);
+        // Somebody on the far side of it, going from end to end
+        GiantSensed swimmer;
+        swimmer.id = 0;
+        swimmer.inWater = true;
+        const float dt = 1.0f / 30.0f;
+        float time = 0.0f;
+        float deepest = 0.0f;
+        giant.TakeDamage(1.0f, swimmer.id, 0.0f);
+        for (int frame = 0; frame < 30 * 50; ++frame)
+        {
+            swimmer.feet = {28.0f * std::sin(time * 0.2f), -52.0f, -84.0f};
+            giant.Think(lab.world, {swimmer}, time, dt);
+            giant.Animate(lab.world, time, dt);
+            (void)giant.TakeBlows();
+            for (const glm::vec3& p : giant.Spine())
+            {
+                if (time > 2.0f && p.y < roof)
+                {
+                    deepest = std::max(deepest, std::min({p.x - low.x, high.x - p.x, p.z - low.y, high.y - p.z, roof - p.y}));
+                }
+            }
+            time += dt;
+        }
+        // Its middle line never in through a wall
+        CHECK(deepest < 1.0f);
+    }
+}
+
+TEST_CASE("A leviathan that lies in wait goes under the silt, and comes up out of it at whoever comes by", "[giant][leviathan]")
+{
+    GiantLab lab(true);
+    lab.world.ground = [](float, float) { return -30.0f; };
+    uint32_t seed = 1;
+    while (true)
+    {
+        const Giant one(lab.scene, lab.meshes, lab.physics, GiantKind::Swimmer, seed, {0.0f, -20.0f, 0.0f}, 0.0f);
+        if (one.HuntsBy() == Giant::Way::Lier)
+        {
+            break;
+        }
+        ++seed;
+        REQUIRE(seed < 40);
+    }
+    Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Swimmer, seed, {0.0f, -20.0f, 0.0f}, 0.0f);
+    const float dt = 1.0f / 30.0f;
+    float time = 0.0f;
+    for (; time < 170.0f && !giant.Lying(); time += dt)
+    {
+        giant.Think(lab.world, {}, time, dt);
+        giant.Animate(lab.world, time, dt);
+    }
+    REQUIRE(giant.Lying());
+    for (const float until = time + 14.0f; time < until; time += dt)
+    {
+        giant.Think(lab.world, {}, time, dt);
+        giant.Animate(lab.world, time, dt);
+    }
+    // All of it down on the bed, half in it
+    for (size_t k = 0; k < giant.Spine().size(); ++k)
+    {
+        CHECK(giant.Spine()[k].y < -30.0f + giant.SpineRadii()[k] * 0.8f);
+    }
+    GiantSensed swimmer;
+    swimmer.id = 0;
+    swimmer.inWater = true;
+    swimmer.feet = giant.Head() + glm::vec3(3.0f, 9.0f, 0.0f);
+    giant.Think(lab.world, {swimmer}, time, dt);
+    giant.Animate(lab.world, time, dt);
+    CHECK(giant.CurrentMode() == Giant::Mode::Strike);
+    CHECK_FALSE(giant.TakeSilt().empty());
 }

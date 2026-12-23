@@ -21,6 +21,47 @@ void SolidShape::Add(const MeshData& mesh, const glm::mat4& transform)
     }
 }
 
+void SolidShape::Add(const MeshData& mesh, const glm::mat4& transform, const glm::vec3& low, const glm::vec3& high)
+{
+    std::vector<glm::vec3> piece;
+    std::vector<glm::vec3> next;
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+    {
+        piece.clear();
+        for (size_t k = 0; k < 3; ++k)
+        {
+            piece.push_back(glm::vec3(transform * glm::vec4(mesh.vertices[mesh.indices[i + k]].position, 1.0f)));
+        }
+        for (int plane = 0; plane < 6 && piece.size() >= 3; ++plane)
+        {
+            const int axis = plane / 2;
+            const bool under = plane % 2 == 0;
+            const auto in = [&](const glm::vec3& p) { return under ? high[axis] - p[axis] : p[axis] - low[axis]; };
+            next.clear();
+            for (size_t k = 0; k < piece.size(); ++k)
+            {
+                const glm::vec3& a = piece[k];
+                const glm::vec3& b = piece[(k + 1) % piece.size()];
+                const float da = in(a);
+                const float db = in(b);
+                if (da >= 0.0f)
+                {
+                    next.push_back(a);
+                }
+                if ((da >= 0.0f) != (db >= 0.0f))
+                {
+                    next.push_back(glm::mix(a, b, da / (da - db)));
+                }
+            }
+            piece.swap(next);
+        }
+        for (size_t k = 1; k + 1 < piece.size(); ++k)
+        {
+            m_corners.insert(m_corners.end(), {piece[0], piece[k], piece[k + 1]});
+        }
+    }
+}
+
 void SolidShape::Close()
 {
     m_solid.clear();

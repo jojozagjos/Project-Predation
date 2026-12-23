@@ -75,7 +75,8 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     const glm::vec3 hazed = environment.fogColor * 2.6f + glm::vec3(0.06f, 0.07f, 0.08f);
     const float roof = look.roofed ? 0.02f : 1.0f;
     const glm::vec3 zenith = glm::mix(open, hazed * 0.92f, haze) * look.skyBrightness * roof;
-    const glm::vec3 horizon = hazed * look.skyBrightness * roof;
+    const float overcast = look.below || look.roofed ? 0.0f : std::clamp(look.overcastShare, 0.0f, 1.0f);
+    const glm::vec3 horizon = glm::mix(hazed * look.skyBrightness, look.overcast, overcast) * roof;
     const glm::vec3 towardsSun = glm::normalize(-environment.sunDirection);
     // How much of the sun reaches the water
     const float sunReach = std::clamp(environment.sunIntensity, 0.0f, 2.0f) * glm::smoothstep(-0.02f, 0.08f, towardsSun.y) *
@@ -88,7 +89,7 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     const glm::vec3 ambient = (environment.ambientSky * 0.8f + environment.ambientGround * 0.2f) * (look.roofed ? 0.05f : 1.0f);
     const float ambientUniform[4] = {ambient.r, ambient.g, ambient.b, environment.exposure};
     const float indoorAir = look.roofed ? (1.0f - std::clamp(environment.eyeOutdoors, 0.0f, 1.0f)) * (1.0f - std::clamp(environment.eyeInMedium, 0.0f, 1.0f)) : 0.0f;
-    const glm::vec3 fogColor = environment.fogColor * glm::mix(1.0f, 0.06f, indoorAir); // Not with the eye under water
+    const glm::vec3 fogColor = glm::mix(environment.fogColor, look.overcast, overcast) * glm::mix(1.0f, 0.06f, indoorAir); // Not with the eye under water
     const float fog[4] = {fogColor.r, fogColor.g, fogColor.b, environment.eyeOutdoors};
     const int ripples = std::min(static_cast<int>(look.ripples.size()), kMostRipples);
     const float fogParams[4] = {environment.fogStart, environment.fogEnd, look.roofed ? 0.0f : std::max(environment.lightning, 0.0f), static_cast<float>(ripples)};
@@ -104,7 +105,8 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     const float rim[4] = {environment.fogFrom.x, environment.fogFrom.z, std::clamp(environment.fogFromAmount, 0.0f, 1.0f), std::max(environment.fogFromReach, 1.0f)};
     bgfx::setUniform(m_uRim, rim);
     const float hazeHeight[4] = {environment.fogHeight > 1.0f ? 1.0f / environment.fogHeight : 0.0f, environment.farColor.r, environment.farColor.g, environment.farColor.b};
-    bgfx::setUniform(m_uFarHaze, glm::value_ptr(environment.farHaze));
+    const glm::vec4 farHaze(glm::mix(glm::vec3(environment.farHaze), look.overcast, overcast), environment.farHaze.w);
+    bgfx::setUniform(m_uFarHaze, glm::value_ptr(farHaze));
     bgfx::setUniform(m_uHaze, hazeHeight);
     bgfx::setUniform(m_uTint, tint);
     const float kind[4] = {static_cast<float>(look.kind), look.below ? 1.0f : 0.0f, look.fineReach, look.roofed ? 1.0f : 0.0f};

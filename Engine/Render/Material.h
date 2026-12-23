@@ -63,6 +63,8 @@ struct Material
     bool cutout = false;
     // Not a plant
     bool still = false;
+    // A plant under the sea, going with the water; its card's foot at the picture's bottom
+    bool undersea = false;
     // See-through
     float glass = 0.0f;
     // Glass that is a glow over the world

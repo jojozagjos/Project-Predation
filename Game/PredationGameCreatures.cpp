@@ -784,10 +784,6 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
 {
     MakeNoise(NoiseKind::Gunshot, origin, NoiseReach::kGunshot, shooter);
     m_downShot = m_downShot || (shooter >= 0 && AtSite());
-    if (m_shotsHeard.size() < 32)
-    {
-        m_shotsHeard.push_back(origin);
-    }
     GasSpark(origin, shooter);
     if (IsAuthority() && shooter >= 0 && result)
     {
@@ -1977,6 +1973,7 @@ void PredationGame::UpdateCreatureVisuals(float dt)
         UpdateIce(dt);
         UpdateGeysers(dt);
         UpdateGas(dt);
+        UpdateLiquidBurns(dt);
         // Shaking dies away, whatever set it off
         m_tremor = std::max(m_tremor - dt * 2.2f, 0.0f);
     }
@@ -3217,7 +3214,7 @@ void PredationGame::RegisterCreatureCommands()
         "Make a creature, several of a kind, a giant or a leviathan, its words in any order: spawn_creature [seed] [ahead [metres [turn degrees]]] "
         "[tiny|small|usual|big] [four|six|two|crawler|person] [plain|arms|swollen|longneck] [predator|territorial|timid|curious] [pack <how many>] [asleep|hungry|tired] "
         "[a colour family: ember, blood, ochre, abyss, bone, moss, toxic, violet, ice, sand, iridescent, flesh, amber, jungle, slate, obsidian]; "
-        "giant [heavy|starved|ribbed|swollen|upright|long] [light]; leviathan [serpent|eel|armoured|barbed|paddled|dragon|starved]",
+        "giant [heavy|starved|ribbed|swollen|upright|long] [light]; leviathan [serpent|eel|armoured|barbed|paddled|dragon|starved|gulper|ribbon|broad]",
         [this](const std::vector<std::string>& args)
         {
             if (ForwardToHost(args))

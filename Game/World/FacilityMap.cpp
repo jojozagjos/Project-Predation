@@ -936,8 +936,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
             }
             for (const Span& run : raised)
             {
-                face(alongX, std::min(inner, outer), std::max(inner, outer), run.a, run.b, {}, Kind::Wall, body, roofTop);
-                face(alongX, std::min(outer, skin), std::max(outer, skin), run.a, run.b, {}, Kind::Cladding, body, roofTop);
+                face(alongX, std::min(inner, skin), std::max(inner, skin), run.a, run.b, {}, layout.outside.roofing ? Kind::Roofing : Kind::Floor, body, roofTop);
             }
         }
         // A sill across each way out, through the whole wall
@@ -970,7 +969,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
         const bool broke = std::max(layout.ruin.Height(mine.x + corner.out.x, mine.y), layout.ruin.Height(mine.x, mine.y + corner.out.y)) >= corner.high;
         const float top = buried ? Base(corner.high) - 0.12f
                           : layout.outside.standalone && !broke ? Base(corner.high) + kParapet + kCapHeight + kPostProud
-                          : broke                               ? Base(corner.high) + 0.04f
+                          : broke                               ? Base(corner.high) - 0.09f
                                                                 : Base(corner.high) + 0.03f;
         const float under = Base(layout.ground) - 0.25f;
         if (foot < under)
@@ -978,6 +977,11 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
             Box(out, Kind::Foundation, {std::min(at.x, far.x), foot, std::min(at.y, far.y)}, {std::max(at.x, far.x), under, std::max(at.y, far.y)});
         }
         Box(out, Kind::Cladding, {std::min(at.x, far.x), std::max(foot, under), std::min(at.y, far.y)}, {std::max(at.x, far.x), top, std::max(at.y, far.y)});
+        if (broke && !buried)
+        {
+            Box(out, layout.outside.roofing ? Kind::Roofing : Kind::Floor, {std::min(at.x, far.x), top, std::min(at.y, far.y)},
+                {std::max(at.x, far.x), Base(corner.high) + 0.03f, std::max(at.y, far.y)});
+        }
     }
 }
 

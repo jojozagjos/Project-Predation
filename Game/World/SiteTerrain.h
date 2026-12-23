@@ -123,6 +123,8 @@ public:
     float Lie(float x, float z) const;
     // Which of those the second ground keeps to
     void SetSecondLow(bool low) { m_secondLow = low; }
+    // Crusted with what an acid lake leaves as it dries back
+    void SetCrusted(bool crusted) { m_crusted = crusted; }
     float SecondLean(float x, float z) const { return m_secondLow ? -Lie(x, z) : Lie(x, z); }
     // How far a place is from being levelled ground
     float Wildness(float x, float z) const;
@@ -159,7 +161,9 @@ public:
     // What RangeMesh's colours are painted over
     static glm::vec3 RangePaint(const glm::vec3& ground, const glm::vec3& rock) { return glm::max(Paint(ground, rock), glm::vec3(0.86f, 0.88f, 0.92f)); }
     // How far anybody may go
-    float PastRoam(float x, float z) const;
+    float PastRoam(float x, float z) const { return PastRoam(x, z, 0.0f); }
+    // The corners where a valley leaves it rounded off over so far
+    float PastRoam(float x, float z, float rounded) const;
     // What a way out of the site is, as the land has it
     enum class Passage : uint8_t
     {
@@ -203,6 +207,8 @@ public:
     static constexpr float kLeanKnown = -8191.0f;
 
 private:
+    // Which way a cell is cut in two: along whichever corners are nearest level, so a wall aslant the grid has no teeth
+    bool OtherWay(int i, int j) const;
     float At(int i, int j) const { return m_heights[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)]; }
     // The normal the drawn ground has at a corner of its grid
     glm::vec3 VertexNormal(int i, int j) const;
@@ -250,6 +256,7 @@ private:
     std::vector<float> m_wild;
     std::vector<float> m_lie;
     bool m_secondLow = false;
+    bool m_crusted = false;
     // How much of each corner of it is a stream's bed (0 to 1)
     std::vector<float> m_bed;
     std::vector<float> m_farLines; // FarLines, kept for GroundHeight

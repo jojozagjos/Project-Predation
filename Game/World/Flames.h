@@ -56,6 +56,15 @@ private:
         bool landed = false;
         float seed = 0.0f;
     };
+    struct Group
+    {
+        glm::vec3 middle{0.0f};
+        float size = 0.0f;  // 0 on its own, 1 one of several
+        float heart = 1.0f; // 1 in the midst of them
+    };
+    Group GroupOf(const Patch& patch) const;
+    void Standing(std::vector<Sprite>& out, const Patch& patch, const Group& group, float strength) const;
+    void UnderCeiling(std::vector<Sprite>& out, const Patch& patch, const Group& group, float strength) const;
     float Random();
     std::vector<Gout> m_gouts;
     std::vector<Patch> m_patches;

@@ -280,6 +280,7 @@ public:
     std::vector<CorpsePart> LeaveCorpse(Scene& scene, glm::vec3& middle) const;
     bool IsCollapsed() const { return m_ragdoll.Active(); }
     const Ragdoll& GetRagdoll() const { return m_ragdoll; }
+    void SetWater(const WaterQuery* water) { m_ragdoll.SetWater(water); }
 
     void DebugDraw(class DebugDraw& draw) const;
 
@@ -563,17 +564,40 @@ private:
     struct FingerFit
     {
         FingerClose close{};
+        FingerClose touch{};
         glm::mat4 from{0.0f};
         std::array<float, 5> rest{};
+        const SolidShape* on = nullptr;
         float weight = 0.0f;
     };
     std::array<FingerFit, 2> m_fingerFit;
     SolidShape m_heldShape;
+    // The weapon where each hand holds it, and each part of it a hand takes hold of, in that part's frame
+    struct GunShape
+    {
+        SolidShape shape;
+        int part = -1; // -1: goes with the whole weapon
+    };
+    std::array<GunShape, 2> m_gunAt;
+    std::vector<GunShape> m_gunParts;
+    // How far each palm has been brought onto the part it has hold of
+    std::array<float, 2> m_palmOnto{};
+    void BuildGunShapes();
+    const GunShape* GunPartAt(const glm::vec3& at, float within) const;
+    void FitToGun(int side, const glm::mat4& hand, float dt);
     // How far each hand is off the weapon, a clip having it elsewhere
     std::array<float, 2> m_handAway{};
     MeshLibrary* m_meshes = nullptr;
 
     std::vector<Entity> m_weaponParts;
+    // The rounds in the magazine drawn down to each row of them, and how full it has to be for that row
+    struct RoundsShown
+    {
+        size_t part = 0;
+        std::vector<std::pair<float, MeshHandle>> rows;
+    };
+    std::vector<RoundsShown> m_roundsShown;
+    void BuildRoundsShown(MeshLibrary& meshes, const std::string& key);
     std::vector<ThrownMagazine> m_thrown;
     void ThrowMagazine(Scene& scene);
     std::vector<Transform> m_weaponPartTransforms;

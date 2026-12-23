@@ -19,9 +19,13 @@ public:
     void Clear();
     // Called for every part of it, then Close once
     void Add(const MeshData& mesh, const glm::mat4& transform);
+    // Only what of it is in a box
+    void Add(const MeshData& mesh, const glm::mat4& transform, const glm::vec3& low, const glm::vec3& high);
     void Close();
     bool Empty() const { return m_solid.empty(); }
     bool Inside(const glm::vec3& p) const;
+    glm::vec3 Middle() const { return m_low + glm::vec3(m_cells) * (m_cell * 0.5f); }
+    glm::vec3 Half() const { return glm::vec3(m_cells) * (m_cell * 0.5f); }
 
 private:
     std::vector<glm::vec3> m_corners; // three to a triangle, until it is closed

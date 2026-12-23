@@ -2057,6 +2057,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                                                m_terrain.HasWater() ? m_look.blendShore : 0.0f);
     }
     m_terrain.SetSecondLow(Surfaces::GathersLow(m_look.blend));
+    m_terrain.SetCrusted(m_look.liquid == Look::Liquid::Acid);
     m_groundMaterial = terrainMaterial;
     m_cliffColour = cliffColour;
     // Made side by side, a row of pieces a thread
@@ -3154,15 +3155,17 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         // What grows on the sea's floor
         if (seaGrowth.valid())
         {
-            const Material living = Material::Diffuse(glm::vec3(1.0f), 0.85f);
             builder.SetShadows(false);
             const std::vector<SeaFloor::Cell> bed = LoadingAwait(seaGrowth);
             mark("sea floor grown");
             for (const SeaFloor::Cell& cell : bed)
             {
-                if (!cell.mesh.vertices.empty())
+                for (size_t k = 0; k < SeaFloor::kStuffs; ++k)
                 {
-                    builder.AddMesh("site_seafloor", Transform{cell.at}, cell.mesh, living, false);
+                    if (!cell.meshes[k].vertices.empty())
+                    {
+                        builder.AddMesh("site_seafloor", Transform{cell.at}, cell.meshes[k], SeaFloor::Look(static_cast<SeaFloor::Stuff>(k)), false);
+                    }
                 }
                 for (const glm::vec4& ball : cell.solid)
                 {

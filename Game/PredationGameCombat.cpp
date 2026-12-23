@@ -552,8 +552,7 @@ void PredationGame::ResolveShots()
             tracer.surface = predicted.surface;
             tracer.body = predicted.body;
             tracer.normal = predicted.normal;
-            AnchorTracer(tracer);
-            m_tracers.push_back(tracer);
+            AddTracer(tracer);
             PlayImpact(tracer);
             continue;
         }
@@ -577,8 +576,7 @@ void PredationGame::ResolveShots()
         }
         else
         {
-            AnchorTracer(tracer);
-            m_tracers.push_back(tracer);
+            AddTracer(tracer);
             PlayImpact(tracer);
         }
 
@@ -734,6 +732,16 @@ void PredationGame::GiveAmmunition(int crateIndex, int rounds, ItemId gun)
         {
             PlaySound(m_sounds.pickup.Pick(), where->position, 0.55f, 0.85f);
         }
+    }
+}
+
+void PredationGame::AddTracer(Tracer& tracer)
+{
+    AnchorTracer(tracer);
+    m_tracers.push_back(tracer);
+    if (m_shotsHeard.size() < 32)
+    {
+        m_shotsHeard.push_back({tracer.origin, tracer.to});
     }
 }
 

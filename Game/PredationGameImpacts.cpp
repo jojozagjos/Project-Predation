@@ -268,6 +268,56 @@ void PredationGame::Bleed(const glm::vec3& at, const glm::vec3& way, const glm::
     }
 }
 
+void PredationGame::DisturbWildlife(float dt, float daylight, float storm)
+{
+    // What the fish keep away from
+    std::vector<glm::vec4> threats;
+    if (m_player.State().alive)
+    {
+        threats.emplace_back(m_player.State().position + glm::vec3(0.0f, 0.9f, 0.0f), 3.6f);
+    }
+    for (const RemotePlayerView& remote : RemotePlayers())
+    {
+        threats.emplace_back(remote.position + glm::vec3(0.0f, 0.9f, 0.0f), 3.6f);
+    }
+    if (m_giant && m_giant->Kind() == GiantKind::Swimmer)
+    {
+        threats.emplace_back(m_giant->Head(), 16.0f);
+        const std::vector<glm::vec3>& spine = m_giant->Spine();
+        for (size_t k = 0; k < spine.size(); k += 4)
+        {
+            threats.emplace_back(spine[k], 8.0f);
+        }
+    }
+    m_facility.UpdateWildlife(m_scene, m_app->GetMeshes(), m_campaign.clock, dt, m_renderEye, daylight, storm, m_shotsHeard, threats);
+    for (const Wildlife::Struck& struck : m_facility.TakeWildlifeStruck())
+    {
+        if (struck.fish)
+        {
+            // A little blood hanging in the water, and a few scales
+            ParticleLook blood = Particles::BloodMist();
+            blood.life = 5.0f;
+            blood.speed = 0.35f;
+            blood.gravity = 0.0f;
+            blood.size = struck.size * 0.2f;
+            blood.endSize = struck.size * 1.3f;
+            Burst(struck.at, struck.way, 3, blood);
+            ParticleLook scales = Particles::Chips(struck.colour);
+            scales.size = 0.006f;
+            scales.endSize = 0.006f;
+            scales.gravity = 0.3f;
+            scales.drag = 4.0f;
+            scales.life = 3.0f;
+            Burst(struck.at, struck.way, 8, scales);
+        }
+        else
+        {
+            Burst(struck.at, struck.way, 16, Particles::Feathers(struck.colour, 0.012f + 0.016f * struck.size));
+            Burst(struck.at, struck.way, 2, Particles::BloodMist());
+        }
+    }
+}
+
 void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const glm::vec3& way, float size, bool drop)
 {
     MeshLibrary& meshes = m_app->GetMeshes();

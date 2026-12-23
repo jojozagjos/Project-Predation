@@ -2241,6 +2241,22 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
 
     // Teeth, right round the front of each jaw: small ones there, a long pair either side, and shorter to the corner
     {
+        // How far a tooth is into the other jaw with the mouth this far open
+        const auto intoOther = [&](bool under, const glm::vec3& root, const glm::vec3& tip, float thick, float gape)
+        {
+            const glm::mat4 shut = glm::translate(identity, hinge) *
+                                   glm::mat4_cast(glm::angleAxis((under ? 1.0f : -1.0f) * (restGape - gape), glm::vec3(1.0f, 0.0f, 0.0f))) * glm::translate(identity, -hinge);
+            float in = 0.0f;
+            for (const float along : {0.5f, 0.75f, 0.97f})
+            {
+                const glm::vec3 p = glm::vec3(shut * glm::vec4(glm::mix(root, tip, along), 1.0f));
+                in = std::max(in, thick * (1.0f - along) - sculpture.DistanceOf(under ? skin.head : skin.jaw, p));
+            }
+            return in;
+        };
+        // They are cut to fit it a little open, and it never shuts further than the longest of them lets it
+        const float fits = glm::radians(5.0f);
+        const float most = glm::radians(13.0f);
         const float needle = a.headShape == HeadShape::Maw ? 0.62f : 1.0f;
         for (const bool under : {false, true})
         {
@@ -2278,8 +2294,30 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                     const float down = under ? 1.0f : -1.0f;
                     const glm::vec3 lean = glm::vec3(0.0f, 0.0f, 0.22f + 0.2f * t) + glm::vec3(Detail(a.seed, 500u + id) - 0.5f, 0.0f, Detail(a.seed, 540u + id) - 0.5f) * 0.24f;
                     const glm::vec3 root = at - glm::vec3(0.0f, down * radius * 0.6f, 0.0f);
-                    const glm::vec3 tip = root + glm::normalize(glm::vec3(0.0f, down, 0.0f) + out * 0.08f + lean) * (length + radius * 0.6f);
                     const glm::vec3 in = sunk(root, radius * 0.7f, under ? skin.jaw : skin.head);
+                    glm::vec3 tip{0.0f};
+                    bool clear = false;
+                    for (const float share : {1.0f, 0.82f, 0.66f})
+                    {
+                        for (const float splay : {0.08f, 0.26f, 0.44f})
+                        {
+                            tip = root + glm::normalize(glm::vec3(0.0f, down, 0.0f) + out * splay + lean) * (length * share + radius * 0.6f);
+                            clear = intoOther(under, root + in, tip + in, radius, fits) <= 0.0f;
+                            if (clear)
+                            {
+                                break;
+                            }
+                        }
+                        if (clear)
+                        {
+                            break;
+                        }
+                    }
+                    for (skin.leastGape = std::max(skin.leastGape, clear ? fits : 0.0f);
+                         skin.leastGape < most && intoOther(under, root + in, tip + in, radius, skin.leastGape) > 0.0f;)
+                    {
+                        skin.leastGape += glm::radians(1.0f);
+                    }
                     teeth.Append(CurvedTooth(root + in, tip + in, glm::normalize(out * 0.8f - glm::vec3(0.0f, 0.0f, 0.5f)), radius, 0.78f), identity);
                     roots.resize(teeth.vertices.size(), root + in);
                 }

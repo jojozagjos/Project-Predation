@@ -191,14 +191,15 @@ public:
     void UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& eye, float detail);
     // Its birds and fish (Wildlife), where they are now
     void UpdateWildlife(Scene& scene, MeshLibrary& meshes, double clock, float dt, const glm::vec3& eye, float daylight, float storm,
-                        const std::vector<glm::vec3>& shots)
+                        const std::vector<Wildlife::Shot>& shots, const std::vector<glm::vec4>& threats)
     {
         if (m_built)
         {
-            m_wildlife.Update(scene, meshes, clock, dt, eye, daylight, storm, shots);
+            m_wildlife.Update(scene, meshes, clock, dt, eye, daylight, storm, shots, threats);
         }
     }
     const Wildlife& Animals() const { return m_wildlife; }
+    std::vector<Wildlife::Struck> TakeWildlifeStruck() { return m_wildlife.TakeStruck(); }
 
 private:
     Look m_look;

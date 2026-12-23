@@ -223,7 +223,8 @@ Giant::Form FormOf(SeededRandom& random)
     return static_cast<Giant::Form>(std::min(static_cast<int>(random.Unit() * static_cast<float>(kMany)), kMany - 1));
 }
 
-constexpr std::array<const char*, static_cast<size_t>(Giant::Form::Count)> kFormWords{"serpent", "eel", "armoured", "barbed", "paddled", "dragon", "starved"};
+constexpr std::array<const char*, static_cast<size_t>(Giant::Form::Count)> kFormWords{"serpent", "eel", "armoured", "barbed", "paddled", "dragon", "starved",
+                                                                                                    "gulper", "ribbon", "broad"};
 } // namespace
 
 std::string Giant::ShapeOf(GiantKind kind, uint32_t seed)
@@ -257,7 +258,23 @@ const char* Giant::FormName(Form form)
     case Form::Paddled: return "paddled sea reptile";
     case Form::Dragon: return "sea dragon";
     case Form::Starved: return "starved serpent";
+    case Form::Gulper: return "gulper";
+    case Form::Ribbon: return "ribbon serpent";
+    case Form::Broad: return "broad-bodied serpent";
     case Form::Count: break;
+    }
+    return "?";
+}
+
+const char* Giant::WayName(Way way)
+{
+    switch (way)
+    {
+    case Way::Stalker: return "comes round behind";
+    case Way::Coiler: return "lays itself round them";
+    case Way::Lier: return "lies in the silt";
+    case Way::Riser: return "comes up from under";
+    case Way::Count: break;
     }
     return "?";
 }
@@ -328,8 +345,8 @@ std::string Giant::Describe() const
     }
     else
     {
-        std::snprintf(line, sizeof(line), "a leviathan %.0f m long, %s %s; %s, %s%s (%.0f of %.0f health)", m_size, m_form == Form::Armoured || m_form == Form::Eel ? "an" : "a", FormName(m_form), ColourFamilyName(m_look.family),
-                      SkinPatternName(m_look.pattern), m_glowMesh.IsValid() ? ", glowing" : "", m_health, m_maxHealth);
+        std::snprintf(line, sizeof(line), "a leviathan %.0f m long, %s %s; %s, %s%s; %s (%.0f of %.0f health)", m_size, m_form == Form::Armoured || m_form == Form::Eel ? "an" : "a", FormName(m_form), ColourFamilyName(m_look.family),
+                      SkinPatternName(m_look.pattern), m_glowMesh.IsValid() ? ", glowing" : "", WayName(m_way), m_health, m_maxHealth);
     }
     return line;
 }
@@ -839,6 +856,7 @@ void Giant::MakeVisual(MeshLibrary& meshes, const MeshData& skin, const MeshData
         Material lights = Material::Diffuse(glm::vec3(0.02f), 0.3f);
         lights.emissive = (glm::length(m_look.glow) > 0.01f ? m_look.glow : m_look.eyeGlow) * 3.0f;
         lights.weathering = 0.0f;
+        m_glowFull = lights.emissive;
         m_glowEntity = m_scene.CreateMeshEntity(prefix + "_glow", Transform{}, m_glowMesh, lights);
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_glowEntity))
         {
@@ -2359,7 +2377,8 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     SeededRandom random = SwimmerStream(m_seed);
     // A serpent always, of one of its kinds
     m_form = FormOf(random);
-    PickHide(m_form == Form::Starved || m_form == Form::Eel);
+    m_way = static_cast<Way>(((m_seed * 2654435761u) >> 20) % static_cast<uint32_t>(Way::Count));
+    PickHide(m_form == Form::Starved || m_form == Form::Eel || m_form == Form::Gulper || m_form == Form::Ribbon);
     enum class Head { Snake, Long, Wide, Fanged };
     const Head skull = static_cast<Head>(std::min(static_cast<int>(random.Unit() * 4.0f), 3));
     const bool horned = random.Unit() < 0.4f;
@@ -2373,26 +2392,32 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     const int N = m_spineBones;
     // How thick it is, by its kind and its own
     const float R = L * (m_form == Form::Armoured ? random.Range(0.055f, 0.07f) : m_form == Form::Paddled ? random.Range(0.06f, 0.075f)
-                         : m_form == Form::Eel ? random.Range(0.035f, 0.045f) : random.Range(0.042f, 0.056f));
-    const glm::vec2 squash = m_form == Form::Eel ? glm::vec2(0.72f, 1.15f) : glm::vec2(1.0f);
+                         : m_form == Form::Eel ? random.Range(0.035f, 0.045f) : m_form == Form::Broad ? random.Range(0.05f, 0.06f) : random.Range(0.042f, 0.056f));
+    const glm::vec2 squash = m_form == Form::Eel      ? glm::vec2(0.72f, 1.15f)
+                             : m_form == Form::Ribbon ? glm::vec2(0.5f, 1.45f)
+                             : m_form == Form::Broad  ? glm::vec2(1.5f, 0.68f)
+                                                      : glm::vec2(1.0f);
     const float rings = std::floor(random.Range(18.0f, 30.0f) * (m_form == Form::Armoured ? 0.7f : 1.0f));
-    const float groove = m_form == Form::Armoured ? 0.16f : m_form == Form::Starved ? 0.03f : random.Range(0.08f, 0.13f);
+    const float groove = m_form == Form::Armoured ? 0.16f : m_form == Form::Starved ? 0.03f : m_form == Form::Gulper || m_form == Form::Broad ? 0.045f : random.Range(0.08f, 0.13f);
     const bool crest = m_form == Form::Serpent && random.Unit() < 0.6f;
     const float bumps = 0.05f;
     const uint32_t grain = m_seed * 31u + 7u;
-    const float head = L * random.Range(0.12f, 0.15f);
+    const float grand = m_form == Form::Gulper ? 1.45f : m_form == Form::Ribbon ? 0.8f : 1.0f; // Its skull against its body
+    const float head = L * random.Range(0.12f, 0.15f) * (m_form == Form::Gulper ? 1.3f : 1.0f);
     m_headLength = head;
     // How closely its body and its head are sampled, and the thinnest thing each can hold
     const float cell = std::max(L / 150.0f, 0.2f);
     const float fine = std::max(head / 60.0f, 0.05f);
     const auto thin = [&](float r, float z) { return std::max(r, (z < head * 1.2f ? fine : cell) * 0.95f); };
-    const float skullW = R * random.Range(0.85f, 1.0f);
+    const float skullW = R * random.Range(0.85f, 1.0f) * (m_form == Form::Ribbon ? 0.62f : m_form == Form::Gulper ? 1.35f : m_form == Form::Broad ? 1.2f : 1.0f);
     const float snout = skull == Head::Long ? random.Range(1.7f, 2.3f) : skull == Head::Fanged ? random.Range(0.5f, 0.75f) : random.Range(0.8f, 1.2f);
     const auto body = [&](float t)
     {
         // Drawn in within its skull, so nothing of it stands up through that
         const float neck = 0.3f + 0.42f * glm::smoothstep(0.1f * head / L, 0.85f * head / L, t) + 0.28f * glm::smoothstep(head / L, head / L + 0.08f, t);
-        return R * neck * (1.0f - 0.86f * std::pow(std::clamp(t, 0.0f, 1.0f), 1.5f));
+        // A gulper's falls away to a whip behind its throat
+        const float whip = m_form == Form::Gulper ? 1.0f - 0.6f * glm::smoothstep(1.2f * head / L, 2.6f * head / L, t) : 1.0f;
+        return R * neck * whip * (1.0f - 0.86f * std::pow(std::clamp(t, 0.0f, 1.0f), 1.5f));
     };
     const auto ringed = [&](float t)
     {
@@ -2423,7 +2448,7 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     const auto skullHigh = [&](float z)
     {
         const float u = along(z);
-        return R * (skull == Head::Long     ? 0.19f + 0.53f * std::pow(u, 2.2f)
+        return R * grand * (skull == Head::Long     ? 0.19f + 0.53f * std::pow(u, 2.2f)
                     : skull == Head::Wide   ? 0.2f + 0.42f * u
                     : skull == Head::Fanged ? 0.48f + 0.28f * std::pow(u, 0.6f)
                                             : 0.3f + 0.42f * std::pow(u, 0.75f));
@@ -2431,7 +2456,9 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     const auto jawDeep = [&](float z)
     {
         const float u = along(z);
-        return R * (skull == Head::Long ? 0.13f + 0.37f * std::pow(u, 2.0f) : skull == Head::Wide ? 0.13f + 0.3f * u : 0.2f + 0.3f * u);
+        // A gulper's hangs in a pouch
+        const float pouch = m_form == Form::Gulper ? 1.0f + 0.7f * std::sin(glm::pi<float>() * std::clamp(u * 1.1f, 0.0f, 1.0f)) : 1.0f;
+        return R * grand * pouch * (skull == Head::Long ? 0.13f + 0.37f * std::pow(u, 2.0f) : skull == Head::Wide ? 0.13f + 0.3f * u : 0.2f + 0.3f * u);
     };
     const float tipZ = mouthFront - 0.06f * head;
     const float eyeZ = glm::mix(mouthFront, mouthBack, skull == Head::Long ? 0.76f : 0.56f);
@@ -2661,6 +2688,36 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
                 }
             }
             break;
+        case Form::Gulper:
+            // A low fin down the back of its whip
+            if (t > 0.3f)
+            {
+                d = Sdf::SmoothUnion(d, 0.55f * Sdf::Ellipsoid(glm::vec3(p.x, p.y - body(t) * 0.8f, (t - 0.68f) * L), glm::vec3(thin(0.04f * R, L) * 1.3f, 0.3f * R, 0.34f * L)), R * 0.08f);
+            }
+            break;
+        case Form::Ribbon:
+            // Its crest from the back of its head to its tail, its edge ragged
+            if (p.z > head * 0.85f)
+            {
+                const float ragged = 1.0f + 0.16f * std::sin(p.z * kTau / (L * 0.035f)) * std::sin(p.z * kTau / (L * 0.021f));
+                const float tall = R * 1.05f * ragged * glm::smoothstep(head * 0.85f / L, head * 1.7f / L, t);
+                d = Sdf::SmoothUnion(d, 0.5f * Sdf::Ellipsoid(glm::vec3(p.x, p.y - body(t) * squash.y * 0.85f, (t - 0.55f) * L), glm::vec3(thin(0.045f * R, L) * 1.3f, std::max(tall, 0.1f * R), 0.47f * L)), R * 0.08f);
+            }
+            break;
+        case Form::Broad:
+            // The skirt, standing in ripples down each side
+            if (p.z > head * 1.1f)
+            {
+                const float out = R * 1.5f * glm::smoothstep(head * 1.1f / L, head * 2.4f / L, t) * (1.0f - glm::smoothstep(0.75f, 1.0f, t));
+                if (out > 0.05f * R)
+                {
+                    const float edge = glm::smoothstep(0.5f * R, body(t) * squash.x + out, std::abs(p.x));
+                    const float lift = edge * 0.34f * R * std::sin(p.z * kTau / (L * 0.055f) + (p.x > 0.0f ? 0.0f : 1.3f));
+                    const float sheet = std::max(std::abs(p.y - lift) - thin(0.05f * R, L), std::abs(p.x) - body(t) * squash.x - out);
+                    d = Sdf::SmoothUnion(d, 0.5f * sheet, R * 0.12f);
+                }
+            }
+            break;
         case Form::Paddled:
         {
             for (const float at : {0.2f, 0.52f})
@@ -2715,8 +2772,8 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
         }
         return d + (Sdf::Fbm(p / (R * 0.7f), grain, 2) - 0.5f) * R * bumps;
     };
-    const float reachX = R * (m_form == Form::Paddled ? 2.9f : m_form == Form::Dragon ? 2.3f : 1.8f);
-    const float reachY = R * (m_form == Form::Barbed ? 2.4f : m_form == Form::Paddled ? 1.9f : m_form == Form::Dragon ? 2.4f : 1.8f) *
+    const float reachX = R * (m_form == Form::Paddled ? 2.9f : m_form == Form::Broad ? 3.4f : m_form == Form::Gulper ? 2.4f : m_form == Form::Dragon ? 2.3f : 1.8f);
+    const float reachY = R * (m_form == Form::Barbed ? 2.4f : m_form == Form::Ribbon ? 2.2f : m_form == Form::Gulper || m_form == Form::Broad ? 2.8f : m_form == Form::Paddled ? 1.9f : m_form == Form::Dragon ? 2.4f : 1.8f) *
                          squash.y;
     // Its lower jaw, apart from the rest
     m_jawHinge = glm::vec3(0.0f, mouthY, mouthBack);
@@ -3022,6 +3079,33 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
         // Its beat as quick as it is going
         m_swimPhase += dt * (0.12f + speed / std::max(L * 0.35f, 1.0f));
     }
+    // Down in the silt, and up out of it in a cloud
+    if (Lying())
+    {
+        m_lieEase = std::min(m_lieEase + dt / 7.0f, 1.0f);
+    }
+    else
+    {
+        if (m_wasLying && m_lieEase > 0.3f && !dead)
+        {
+            m_silt = m_spineAt;
+        }
+        m_lieEase = std::max(m_lieEase - dt * 1.2f, 0.0f);
+    }
+    m_wasLying = Lying();
+    // Its lights out as it comes at somebody, and all of them up as it goes for them
+    if (MeshRenderer* renderer = m_glowEntity.IsValid() ? m_scene.GetMeshRenderer(m_glowEntity) : nullptr)
+    {
+        const float breath = 0.5f + 0.5f * std::sin(time * 0.7f + static_cast<float>(m_seed % 13u));
+        const float wanted = dead || Lying() ? 0.0f
+                             : m_mode == Mode::Strike ? 1.7f
+                             : m_mode == Mode::Hunt ? 0.02f
+                             : m_mode == Mode::Notice ? (std::sin(time * 9.0f) > 0.0f ? 1.2f : 0.25f)
+                             : m_mode == Mode::Approach ? 0.45f
+                                                        : 0.55f + 0.45f * breath;
+        m_glowNow += (wanted - m_glowNow) * std::min(dt * (m_mode == Mode::Strike || m_mode == Mode::Notice ? 9.0f : 1.6f), 1.0f);
+        renderer->material.emissive = m_glowFull * m_glowNow;
+    }
     // Dead, a ragdoll
     std::vector<glm::mat4> frames(static_cast<size_t>(N));
     if (dead)
@@ -3059,6 +3143,12 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
                         p.y = std::min(p.y, surface - r * glm::mix(1.6f, 0.2f, m_breach * front));
                     }
                     p.y = std::max(p.y, floor + r * 0.6f);
+                    p.y = glm::mix(p.y, floor + r * 0.12f, glm::smoothstep(0.0f, 1.0f, m_lieEase));
+                }
+                // Out of whatever is built down there, the same side as the rest of it
+                if (world.outOf)
+                {
+                    p = world.outOf(p, r + 0.6f, k > 0 ? spine[static_cast<size_t>(k - 1)] : p);
                 }
             }
         }
@@ -3097,8 +3187,16 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
             spine = m_spineEased;
         }
         // Its swimming: a wave down it, growing to the tail
-        const float effort = std::clamp(speed / std::max(m_speed, 0.5f), 0.2f, 1.0f);
-        const float amplitude = m_form == Form::Eel ? 0.05f : m_form == Form::Armoured ? 0.028f : 0.04f;
+        const float effort = std::clamp(speed / std::max(m_speed, 0.5f), 0.2f, 1.0f) * (1.0f - 0.97f * m_lieEase);
+        const float amplitude = m_form == Form::Eel || m_form == Form::Gulper ? 0.05f : m_form == Form::Ribbon ? 0.06f : m_form == Form::Armoured || m_form == Form::Broad ? 0.028f : 0.04f;
+        // Its tail drawn aside, and swept through
+        float sweep = 0.0f;
+        if (m_signal == kTail)
+        {
+            const float at = time - m_signalSince;
+            const float through = glm::smoothstep(0.5f, 0.95f, at);
+            sweep = -0.5f * glm::smoothstep(0.0f, 0.5f, at) * (1.0f - through) + through * (1.0f - glm::smoothstep(1.05f, 2.0f, at));
+        }
         {
             std::vector<glm::vec3> waved = spine;
             for (int k = 0; k < N; ++k)
@@ -3107,7 +3205,11 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
                 const glm::vec3 along = spine[static_cast<size_t>(std::min(k + 1, N - 1))] - spine[static_cast<size_t>(std::max(k - 1, 0))];
                 glm::vec3 right = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), along);
                 right = glm::length(right) > 1e-4f ? glm::normalize(right) : glm::vec3(1.0f, 0.0f, 0.0f);
-                waved[static_cast<size_t>(k)] += right * (amplitude * L * std::pow(t, 0.8f) * std::sin(m_swimPhase * kTau - t * 6.0f) * effort);
+                waved[static_cast<size_t>(k)] += right * (amplitude * L * std::pow(t, 0.8f) * std::sin(m_swimPhase * kTau - t * 6.0f) * effort + 0.17f * L * std::pow(t, 2.2f) * sweep);
+                if (world.outOf && k > 0)
+                {
+                    waved[static_cast<size_t>(k)] = world.outOf(waved[static_cast<size_t>(k)], (k < static_cast<int>(m_radius.size()) ? m_radius[static_cast<size_t>(k)] : 1.0f) + 0.4f, spine[static_cast<size_t>(k)]);
+                }
             }
             spine = std::move(waved);
         }
@@ -3134,7 +3236,7 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
                     next = glm::length(to) > 1e-4f ? glm::normalize(to) : last;
                     const float bend = std::acos(std::clamp(glm::dot(last, next), -1.0f, 1.0f));
                     // Stiffer the nearer it comes to as far as it goes
-                    const float over = bend / kMostBend;
+                    const float over = bend / (link * static_cast<float>(k - 2) < m_headLength ? kMostBend * 0.72f : kMostBend); // And stiffest where its head sits
                     next = glm::normalize(glm::mix(last, next, 1.0f / std::sqrt(std::sqrt(1.0f + over * over * over * over))) + glm::vec3(1e-6f));
                 }
                 ways[static_cast<size_t>(k)] = next;
@@ -3171,6 +3273,10 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
         else if (m_mode == Mode::Notice || m_mode == Mode::Approach)
         {
             wanted = 0.25f;
+        }
+        if (Lying())
+        {
+            wanted = 0.0f;
         }
         if (m_gapeHeld >= 0.0f)
         {
@@ -3386,6 +3492,11 @@ bool Giant::Sees(const GiantWorld& world, const GiantSensed& who) const
         {
             return false;
         }
+        // Felt along its side, wherever its head is
+        if (NearBody(chest, 0.0f) < 3.5f)
+        {
+            return true;
+        }
     }
     else if (away > 300.0f)
     {
@@ -3480,6 +3591,15 @@ void Giant::Steer(const GiantWorld& world, const glm::vec3& goal, float speed, f
                 {
                     return true;
                 }
+                // And its own thickness either side
+                if (m_kind == GiantKind::Swimmer && !m_radius.empty())
+                {
+                    const glm::vec3 side = Yawed(angle) * glm::vec3(m_radius.front() + 2.0f, 0.0f, 0.0f);
+                    if (world.builtUp(at.x + side.x, at.z + side.z) > 0.0f || world.builtUp(at.x - side.x, at.z - side.z) > 0.0f)
+                    {
+                        return true;
+                    }
+                }
             }
             return false;
         };
@@ -3557,8 +3677,16 @@ void Giant::Steer(const GiantWorld& world, const glm::vec3& goal, float speed, f
     if (m_kind == GiantKind::Swimmer)
     {
         // Up and down slowly, its depth eased, but as steep as its rush needs
-        const bool rush = m_mode == Mode::Strike || (m_mode == Mode::Hunt && m_flankPhase == 2);
-        const float climb = rush ? std::max(pace * 0.65f, 1.6f) : 1.6f;
+        const bool rush = m_mode == Mode::Strike || (m_mode == Mode::Hunt && m_flankPhase >= kIn);
+        const bool rises = m_way == Way::Riser && m_mode == Mode::Strike && wanted.y > m_head.y;
+        if (rises)
+        {
+            // Up more than along
+            const float along = std::clamp(Flat(m_head, wanted) / std::max(wanted.y - m_head.y, 1.0f), 0.3f, 1.0f);
+            velocity.x *= along;
+            velocity.z *= along;
+        }
+        const float climb = rush ? std::max(pace * (rises ? 1.1f : 0.65f), 1.6f) : 1.6f;
         const float eager = rush ? pace / std::max(glm::distance(m_head, wanted), 4.0f) + 0.35f : 0.35f;
         velocity.y = std::clamp((wanted.y - m_position.y) * eager, -climb, climb);
     }
@@ -3635,6 +3763,14 @@ void Giant::Steer(const GiantWorld& world, const glm::vec3& goal, float speed, f
 
 void Giant::Enter(Mode mode, float time, const char* goal)
 {
+    if (mode != Mode::Linger)
+    {
+        m_windowPass = 0;
+    }
+    if (mode == Mode::Hunt && m_mode != Mode::Hunt && m_flankPhase > kIn)
+    {
+        m_flankPhase = kOff;
+    }
     if (mode != Mode::Feel && mode != Mode::Hold)
     {
         m_reachingIn = false;
@@ -3652,6 +3788,233 @@ void Giant::Enter(Mode mode, float time, const char* goal)
         m_modeSince = time;
     }
     m_goal = goal;
+}
+
+// What a leviathan does with the whole of its body
+
+float Giant::NearBody(const glm::vec3& point, float from) const
+{
+    float nearest = 1.0e9f;
+    for (size_t k = static_cast<size_t>(from * static_cast<float>(m_spineAt.size())); k < m_spineAt.size() && k < m_radius.size(); ++k)
+    {
+        nearest = std::min(nearest, glm::distance(point, m_spineAt[k]) - m_radius[k]);
+    }
+    return nearest;
+}
+
+void Giant::Watched(const GiantWorld& world, const GiantSensed& who, float time, float dt)
+{
+    // Which of it, head to tail, is in front of their eyes, near enough to be made out and not behind anything
+    constexpr float kMurk = 60.0f;
+    if (time >= m_nextLookAt && !m_spineAt.empty())
+    {
+        m_nextLookAt = time + 0.2f;
+        const glm::vec3 eye = who.feet + glm::vec3(0.0f, who.height * 0.9f, 0.0f);
+        const glm::vec3 look = glm::normalize(who.look + glm::vec3(1e-5f));
+        int seen = 0;
+        int all = 0;
+        for (size_t k = 0; k < m_spineAt.size(); k += 2)
+        {
+            ++all;
+            const glm::vec3 to = m_spineAt[k] - eye;
+            const float away = glm::length(to);
+            if (away < kMurk && glm::dot(to, look) > away * std::cos(glm::radians(52.0f)) &&
+                (!world.clear || world.clear(eye, m_spineAt[k] - to / std::max(away, 0.1f) * std::min(m_radius[std::min(k, m_radius.size() - 1)] * 1.2f, away * 0.5f))))
+            {
+                ++seen;
+            }
+        }
+        m_seenShare = static_cast<float>(seen) / static_cast<float>(std::max(all, 1));
+    }
+    m_seenFor = m_seenShare > 0.0f ? m_seenFor + dt : 0.0f;
+}
+
+void Giant::TailSweep(const std::vector<GiantSensed>& people, float time)
+{
+    constexpr float kLands = 0.78f;
+    if (m_signal == kTail)
+    {
+        const float at = time - m_signalSince;
+        if (at >= kLands && !m_sweepLanded)
+        {
+            m_sweepLanded = true;
+            for (const GiantSensed& who : people)
+            {
+                const glm::vec3 chest = who.feet + glm::vec3(0.0f, 0.9f, 0.0f);
+                if (!who.alive || who.roofed || !who.inWater || NearBody(chest, 0.5f) > 4.5f)
+                {
+                    continue;
+                }
+                size_t nearest = m_spineAt.size() / 2;
+                for (size_t k = nearest; k < m_spineAt.size(); ++k)
+                {
+                    nearest = glm::distance(m_spineAt[k], chest) < glm::distance(m_spineAt[nearest], chest) ? k : nearest;
+                }
+                Blow blow;
+                blow.player = who.id;
+                blow.at = m_spineAt[nearest];
+                blow.damage = 12.0f + 10.0f * m_annoyed;
+                blow.push = glm::normalize(chest - m_spineAt[nearest] + glm::vec3(0.0f, 0.3f, 0.01f)) * 12.0f;
+                m_blows.push_back(blow);
+            }
+        }
+        if (at > 2.0f)
+        {
+            m_signal = 0;
+        }
+        return;
+    }
+    if (time < m_nextSweepAt || Lying() || (m_target < 0 && m_annoyed < 0.2f) || (m_mode == Mode::Strike && !m_struck))
+    {
+        return;
+    }
+    // Somebody by the back half of it
+    for (const GiantSensed& who : people)
+    {
+        if (who.alive && who.inWater && !who.roofed && NearBody(who.feet + glm::vec3(0.0f, 0.9f, 0.0f), 0.55f) < 3.2f)
+        {
+            m_signal = kTail;
+            m_signalSince = time;
+            m_sweepLanded = false;
+            m_nextSweepAt = time + 9.0f;
+            return;
+        }
+    }
+}
+
+bool Giant::FleeHurt(const GiantWorld& world, float time, float dt)
+{
+    m_hurtLately = std::max(m_hurtLately - m_maxHealth * 0.008f * dt, 0.0f);
+    if (time >= m_fleeUntil)
+    {
+        return false;
+    }
+    if (m_mode != Mode::Roam)
+    {
+        m_strike = 0.0f;
+        m_rushStarted = false;
+        m_target = -1;
+        Enter(Mode::Roam, time, "hurt; off into the deep");
+        for (auto& [id, aware] : m_aware)
+        {
+            aware = 0.0f;
+        }
+        m_blindUntil = m_fleeUntil;
+        m_call = true;
+    }
+    m_goal = "hurt; off into the deep";
+    glm::vec3 away{m_position.x - m_fleeFrom.x, 0.0f, m_position.z - m_fleeFrom.z};
+    away = glm::length(away) > 1.0f ? glm::normalize(away) : Yawed(m_yaw) * glm::vec3(0.0f, 0.0f, -1.0f);
+    Steer(world, m_position + away * 80.0f + glm::vec3(0.0f, -14.0f, 0.0f), m_speed * 2.3f, dt);
+    m_lookAt = m_position + away * 60.0f;
+    m_haveRoam = false;
+    return true;
+}
+
+bool Giant::LieInWait(const GiantWorld& world, const std::vector<GiantSensed>& people, float time, float dt)
+{
+    if (m_way != Way::Lier || m_mode != Mode::Roam || m_surfaceUntil > 0.0f || !world.ground || !world.water)
+    {
+        m_signal = m_signal == kLying ? 0 : m_signal;
+        return false;
+    }
+    const float r = m_radius.empty() ? 2.0f : m_radius.front();
+    if (Lying())
+    {
+        m_goal = "lying in the silt, waiting";
+        m_velocity *= std::max(1.0f - dt * 1.5f, 0.0f);
+        m_position += m_velocity * dt;
+        const float floor = world.ground(m_position.x, m_position.z);
+        m_position.y += (floor + r * 0.15f - m_position.y) * std::min(dt * 0.5f, 1.0f);
+        m_lookAt = m_position + Yawed(m_yaw) * glm::vec3(0.0f, 0.0f, -40.0f);
+        if (m_lieEase < 0.95f)
+        {
+            return true;
+        }
+        for (const GiantSensed& who : people)
+        {
+            const glm::vec3 chest = who.feet + glm::vec3(0.0f, 0.9f, 0.0f);
+            const float off = who.alive && who.inWater && !who.roofed ? NearBody(chest, 0.0f) : 1.0e9f;
+            // Over its head, or by any of it
+            if (off < 6.0f || (off < 30.0f && glm::distance(chest, m_head) < r + 15.0f))
+            {
+                m_signal = 0;
+                m_looked = true;
+                m_target = who.id;
+                m_targetAt = who.feet;
+                m_lastSeen = time;
+                m_strikeAt = chest;
+                m_haveLie = false;
+                Enter(Mode::Strike, time, "up out of the silt at them");
+                m_strike = 0.0f;
+                m_struck = false;
+                m_call = true;
+                return false;
+            }
+        }
+        if (time > m_lieUntil)
+        {
+            m_signal = 0;
+            m_haveLie = false;
+        }
+        return true;
+    }
+    if (!m_haveLie)
+    {
+        // Somewhere flat, clear and deep enough, by where people are if there are any
+        SeededRandom random(static_cast<uint64_t>(m_seed) * 31ull + static_cast<uint64_t>(time * 10.0f));
+        for (int tries = 0; tries < 10 && !m_haveLie; ++tries)
+        {
+            const float a = random.Range(0.0f, kTau);
+            glm::vec2 at = world.middle + glm::vec2(std::cos(a), std::sin(a)) * (world.reach * random.Range(0.2f, 0.75f));
+            if (!people.empty() && random.Unit() < 0.7f)
+            {
+                const GiantSensed& who = people[static_cast<size_t>(random.Unit() * static_cast<float>(people.size())) % people.size()];
+                at = glm::vec2(who.feet.x, who.feet.z) + glm::vec2(std::cos(a), std::sin(a)) * random.Range(45.0f, 85.0f);
+            }
+            const float floor = world.ground(at.x, at.y);
+            float surface = 0.0f;
+            bool good = world.water({at.x, floor + 0.5f, at.y}, surface) > r * 2.0f + 6.0f;
+            for (int k = 0; k < 8 && good; ++k)
+            {
+                const float b = kTau * static_cast<float>(k) / 8.0f;
+                const glm::vec2 p = at + glm::vec2(std::cos(b), std::sin(b)) * (m_size * 0.5f);
+                good = std::abs(world.ground(p.x, p.y) - floor) < m_size * 0.12f && (!world.builtUp || world.builtUp(p.x, p.y) <= 0.0f);
+            }
+            if (good)
+            {
+                m_haveLie = true;
+                m_lieAt = {at.x, floor + r + 1.0f, at.y};
+                m_lieUntil = time + 60.0f;
+            }
+        }
+        if (!m_haveLie)
+        {
+            return false;
+        }
+    }
+    // Never where somebody would see it settle
+    bool seen = false;
+    for (const GiantSensed& who : people)
+    {
+        seen = seen || (who.alive && who.inWater && glm::distance(who.feet, m_head) < 38.0f);
+    }
+    if (seen || time > m_lieUntil)
+    {
+        m_haveLie = false;
+        return false;
+    }
+    Steer(world, m_lieAt, m_speed * 0.9f, dt);
+    m_goal = "looking for somewhere to lie";
+    m_lookAt = m_position + Yawed(m_yaw) * glm::vec3(0.0f, -8.0f, -40.0f);
+    if (Flat(m_position, m_lieAt) < 14.0f)
+    {
+        m_signal = kLying;
+        m_signalSince = time;
+        m_lieUntil = time + 240.0f + static_cast<float>(m_seed % 120u);
+    }
+    // Still watching as it goes
+    return m_target < 0;
 }
 
 void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& people, float time, float dt)
@@ -3684,7 +4047,7 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
             m_aware.push_back({who.id, 0.0f});
             found = m_aware.end() - 1;
         }
-        if (Sees(world, who))
+        if (!Lying() && time > m_blindUntil && Sees(world, who))
         {
             const float away = glm::distance(m_head, who.feet);
             const float range = m_kind == GiantKind::Swimmer ? 80.0f : 300.0f;
@@ -3729,6 +4092,20 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
     }
     m_annoyed = std::max(m_annoyed - dt * 0.01f, 0.0f);
     m_hunger = std::min(m_hunger + dt * 0.004f, 1.0f);
+    if (m_kind == GiantKind::Swimmer)
+    {
+        TailSweep(people, time);
+        if (target != nullptr)
+        {
+            Watched(world, *target, time, dt);
+        }
+        if (FleeHurt(world, time, dt) || LieInWait(world, people, time, dt))
+        {
+            m_shownAt = m_position;
+            m_shownYaw = m_yaw;
+            return;
+        }
+    }
     // Now and then
     if (m_kind == GiantKind::Swimmer)
     {
@@ -4013,6 +4390,42 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
             const float apart = glm::length(fromThem);
             const glm::vec3 outward = apart > 0.5f ? fromThem / apart : -flatLook;
             const float depth = -6.0f;
+            const float r = m_radius.empty() ? 2.0f : m_radius.front();
+            const bool calm = m_annoyed < 0.3f;
+            // Somebody new, and it not hungry yet: by them close, for a look, and gone
+            if (!m_looked && m_flankPhase < kIn && calm && m_hunger < 0.8f)
+            {
+                m_looked = true;
+                m_flankPhase = kPass;
+                m_flankSince = time;
+                m_passWay = -outward;
+            }
+            // Its own way of coming at them, before its first rush and after every other one
+            else if (m_flankPhase < kIn && !m_played && (calm || m_rushes % 2 == 1))
+            {
+                m_played = true;
+                if (m_way == Way::Coiler && apart < std::max(50.0f, m_size * 0.6f))
+                {
+                    int walls = 0;
+                    for (int k = 0; k < 8 && world.builtUp; ++k)
+                    {
+                        const float a = kTau * static_cast<float>(k) / 8.0f;
+                        walls += world.builtUp(m_targetAt.x + std::sin(a) * m_size * 0.25f, m_targetAt.z + std::cos(a) * m_size * 0.25f) > 0.0f ? 1 : 0;
+                    }
+                    if (walls < 2)
+                    {
+                        m_flankPhase = kRing;
+                        m_flankSince = time;
+                        const glm::vec3 heading = Yawed(m_yaw) * glm::vec3(0.0f, 0.0f, -1.0f);
+                        m_circleSide = glm::cross(outward, heading).y > 0.0f ? 1.0f : -1.0f;
+                    }
+                }
+                else if (m_way == Way::Riser && world.ground && m_targetAt.y - world.ground(m_targetAt.x, m_targetAt.z) > r * 2.0f + 9.0f)
+                {
+                    m_flankPhase = kUnder;
+                    m_flankSince = time;
+                }
+            }
             // Already close, or already where they are not looking
             if (m_flankPhase < 2)
             {
@@ -4028,7 +4441,8 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
                 // Away, straight out from them, to well past what can be seen down here
                 Steer(world, m_targetAt + outward * (far + 12.0f) + glm::vec3(0.0f, depth, 0.0f), m_speed * 1.3f, dt);
                 m_goal = "swimming off into the murk";
-                if (apart > far || time - m_modeSince > 16.0f)
+                // Until none of it is to be seen from where they are, its tail and all
+                if ((m_seenShare <= 0.0f && apart > 40.0f) || apart > far * 1.3f || time - m_flankSince > 16.0f)
                 {
                     m_flankPhase = 1;
                     m_flankSince = time;
@@ -4041,13 +4455,87 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
                 const float turn = std::atan2(glm::dot(glm::cross(outward, behind), glm::vec3(0.0f, 1.0f, 0.0f)), glm::dot(outward, behind));
                 const float step = std::clamp(turn, -0.6f, 0.6f);
                 const glm::vec3 round = glm::angleAxis(step, glm::vec3(0.0f, 1.0f, 0.0f)) * outward;
-                Steer(world, m_targetAt + round * far + glm::vec3(0.0f, depth, 0.0f), m_speed * 1.4f, dt);
-                m_goal = "going round them, out of sight";
-                if (std::abs(turn) < glm::radians(35.0f) || time - m_flankSince > 14.0f)
+                // Wider while they can see any of it
+                Steer(world, m_targetAt + round * (far + 24.0f * m_seenShare) + glm::vec3(0.0f, depth, 0.0f), m_speed * 1.4f, dt);
+                m_goal = m_seenShare > 0.0f ? "going round them, keeping its tail out of their sight" : "going round them, out of sight";
+                if ((std::abs(turn) < glm::radians(35.0f) && m_seenShare <= 0.0f) || time - m_flankSince > 18.0f)
                 {
                     m_flankPhase = 2;
                     m_flankSince = time;
                 }
+            }
+            else if (m_flankPhase == kPass)
+            {
+                // Aimed to go by them at a little more than its own thickness, an eye on them all the way
+                const glm::vec3 side{-m_passWay.z, 0.0f, m_passWay.x};
+                const bool past = glm::dot(fromThem, m_passWay) > 4.0f;
+                const glm::vec3 goal = past ? m_targetAt + m_passWay * (far * 1.6f) + side * (r * 2.0f + 6.0f) : m_targetAt + side * (r * 1.4f + 5.0f) + m_passWay * 12.0f;
+                Steer(world, goal + glm::vec3(0.0f, past ? depth : 0.0f, 0.0f), m_speed * 1.05f, dt);
+                m_goal = "going by them close, looking them over";
+                m_huntUntil = std::max(m_huntUntil, time + 1.0f);
+                if (!calm)
+                {
+                    m_flankPhase = kIn;
+                    m_flankSince = time;
+                }
+                else if ((past && apart > far) || time - m_flankSince > 26.0f)
+                {
+                    m_target = -1;
+                    for (auto& [id, aware] : m_aware)
+                    {
+                        aware = 0.0f;
+                    }
+                    m_blindUntil = time + 22.0f + static_cast<float>(m_seed % 23u);
+                    m_flankPhase = kOff;
+                    m_haveRoam = true;
+                    m_roamTo = m_position + m_passWay * 90.0f;
+                    Enter(Mode::Roam, time, "seen enough of them for now");
+                    break;
+                }
+            }
+            else if (m_flankPhase == kRing)
+            {
+                // Round and round them, its length closing on itself with them in the middle of it
+                const float tight = std::max(m_size * 0.21f, r * 4.4f);
+                const float ring = glm::mix(tight * 1.5f, tight, glm::smoothstep(0.0f, 8.0f, time - m_flankSince));
+                const glm::vec3 next = glm::angleAxis(0.7f * m_circleSide, glm::vec3(0.0f, 1.0f, 0.0f)) * outward;
+                Steer(world, m_targetAt + next * ring + glm::vec3(0.0f, 1.0f + 3.0f * std::sin(time * 0.55f), 0.0f), m_speed * 1.7f, dt);
+                m_goal = "laying itself round them, closing in";
+                const float on = time - m_flankSince;
+                const bool behind = glm::dot(flatLook, outward) < -0.3f;
+                const bool out = on > 5.0f && apart > ring * 2.0f;
+                if (out || (on > 7.0f && behind) || on > 14.0f)
+                {
+                    m_flankPhase = kIn;
+                    m_flankSince = time;
+                    if (!out)
+                    {
+                        m_huntUntil = time;
+                        m_nextStrikeAt = std::min(m_nextStrikeAt, time);
+                    }
+                }
+            }
+            else if (m_flankPhase == kUnder)
+            {
+                // Down out of sight to the sea's floor, and along it to under them
+                const glm::vec3 under = m_targetAt + target->velocity * 1.2f;
+                const float floor = world.ground ? world.ground(under.x, under.z) : m_targetAt.y - 20.0f;
+                Steer(world, {under.x, std::max(floor + r + 1.5f, m_targetAt.y - 38.0f), under.z}, m_speed * 1.6f, dt);
+                m_goal = "gone down under them";
+                if ((Flat(m_head, under) < std::max(6.0f, r * 1.6f) && m_head.y < m_targetAt.y - r - 5.0f) || time - m_flankSince > 12.0f)
+                {
+                    m_flankPhase = kIn;
+                    m_flankSince = time;
+                    m_huntUntil = time;
+                    m_nextStrikeAt = std::min(m_nextStrikeAt, time);
+                }
+            }
+            else if (m_seenFor > 0.6f && apart > 34.0f && m_brokeOff < 2 && m_annoyed < 0.6f)
+            {
+                ++m_brokeOff;
+                m_flankPhase = kOff;
+                m_flankSince = time;
+                m_goal = "they are looking at it; off into the murk";
             }
             else if (time < m_runOnUntil)
             {
@@ -4072,7 +4560,7 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
                     m_huntUntil = std::max(m_huntUntil, time + 0.5f); // Not its rush from out there
                 }
             }
-            if (m_flankPhase < 2)
+            if (m_flankPhase < kIn || m_flankPhase > kIn)
             {
                 m_huntUntil = std::max(m_huntUntil, time + 0.5f);
             }
@@ -4235,6 +4723,9 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
             }
             m_rushStarted = false;
             m_strike = 0.0f;
+            ++m_rushes;
+            m_played = false;
+            m_brokeOff = 0;
             m_flankPhase = 1;
             m_flankSince = time;
             m_rushNearest = 1.0e9f;
@@ -4382,7 +4873,11 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
                 const glm::vec3 away = glm::normalize(glm::vec3(m_position.x - m_targetAt.x, 0.0f, m_position.z - m_targetAt.z) + glm::vec3(1e-4f, 0.0f, 0.0f));
                 m_lingerSpot = m_targetAt + away * std::max(70.0f, m_size * 1.8f) + glm::vec3(0.0f, -12.0f, 0.0f);
             }
-            if (Flat(m_position, m_lingerSpot) > 12.0f)
+            if (m_windowPass > 0)
+            {
+                // Below
+            }
+            else if (Flat(m_position, m_lingerSpot) > 12.0f)
             {
                 Steer(world, m_lingerSpot, m_speed * 0.5f, dt);
             }
@@ -4393,6 +4888,36 @@ void Giant::Think(const GiantWorld& world, const std::vector<GiantSensed>& peopl
             }
             m_goal = "drawn off, waiting in the murk";
             m_lookAt = m_position + Yawed(m_yaw) * glm::vec3(0.0f, -4.0f, -60.0f);
+            // By a window they can be seen through, now and then, looking in
+            const glm::vec3 chest = m_targetAt + glm::vec3(0.0f, 1.0f, 0.0f);
+            if (m_windowPass == 0 && target != nullptr && target->roofed && world.seaWindow && time > std::max(m_nextWindowAt, m_waitSince + 6.0f))
+            {
+                m_nextWindowAt = time + 4.0f;
+                if (world.seaWindow(chest, pane, paneOut))
+                {
+                    const float off = (m_radius.empty() ? 2.0f : m_radius.front()) * 1.5f + 7.0f;
+                    const glm::vec3 alongWall = glm::normalize(glm::cross(paneOut, glm::vec3(0.0f, 1.0f, 0.0f))) * (glm::dot(glm::cross(paneOut, glm::vec3(0.0f, 1.0f, 0.0f)), m_position - pane) > 0.0f ? 1.0f : -1.0f);
+                    const float reachOut = std::max(m_size * 0.55f, 26.0f);
+                    m_passFrom = pane + paneOut * (off + 9.0f) + alongWall * reachOut;
+                    m_passTo = pane + paneOut * (off + 9.0f) - alongWall * reachOut;
+                    m_passWay = pane + paneOut * off;
+                    m_windowPass = 1;
+                    m_flankSince = time;
+                }
+            }
+            if (m_windowPass > 0)
+            {
+                const glm::vec3 to = m_windowPass == 1 ? m_passFrom : m_windowPass == 2 ? m_passWay : m_passTo;
+                Steer(world, to, m_speed * (m_windowPass == 1 ? 1.1f : 0.6f), dt);
+                m_goal = m_windowPass == 1 ? "coming round to a window" : "going by the window, looking in at them";
+                m_lookAt = chest;
+                if (glm::distance(m_head, to) < std::max(8.0f, m_size * 0.12f) || time - m_flankSince > 30.0f)
+                {
+                    m_windowPass = m_windowPass < 3 ? m_windowPass + 1 : 0;
+                    m_flankSince = time;
+                    m_nextWindowAt = time + 45.0f + static_cast<float>(m_seed % 40u);
+                }
+            }
         }
         else if (!HasStrands() && Flat(m_position, m_targetAt) < m_bodyHeight * 1.2f)
         {
@@ -4665,6 +5190,20 @@ void Giant::TakeDamage(float amount, int byPlayer, float time, BodyHandle hit)
     // Felt, not feared
     m_annoyed = std::min(std::max(m_annoyed, 0.35f) + amount / 250.0f, 1.0f);
     m_lastHurt = time;
+    if (m_kind == GiantKind::Swimmer)
+    {
+        m_looked = true;
+        m_blindUntil = -1.0f;
+        m_signal = m_signal == kLying ? 0 : m_signal;
+        m_hurtLately += amount;
+        if (m_hurtLately > m_maxHealth * 0.16f)
+        {
+            // Enough for now
+            m_hurtLately = 0.0f;
+            m_fleeUntil = time + 20.0f + static_cast<float>(m_seed % 11u);
+            m_fleeFrom = m_targetAt;
+        }
+    }
     if (m_holding >= 0)
     {
         m_hurtHolding += amount;
@@ -5037,6 +5576,12 @@ Giant::ShownExtras Giant::Extras(float time) const
     extras.thrown = m_throwSince >= 0.0f ? time - m_throwSince : -1.0f;
     extras.pullOut = std::max(m_pullOutUntil - time, 0.0f);
     const float said = time - m_signalSince;
+    if (m_kind == GiantKind::Swimmer)
+    {
+        extras.signal = m_signal;
+        extras.signalFor = m_signal == kTail ? std::max(said, 0.0f) : 0.0f;
+        return extras;
+    }
     extras.signal = said >= 0.0f && SignalLit(m_signal, said) >= 0.0f ? m_signal : 0;
     extras.signalFor = extras.signal > 0 ? said : 0.0f;
     return extras;

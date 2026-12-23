@@ -38,6 +38,7 @@ add_executable(PredationTests
     MissionTests.cpp
     CinematicTests.cpp
     ShipTests.cpp
+    WildlifeTests.cpp
     MimicTests.cpp
     TacticLearnerTests.cpp
     FacilityTests.cpp

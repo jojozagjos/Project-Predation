@@ -460,13 +460,67 @@ void main()
 	// The foam along it kept, up to its last few centimetres
 	alpha = max(alpha * smoothstep(0.0, 0.22, depth + edgeShift), foam * 0.8 * smoothstep(0.0, 0.04, depth + edgeShift));
 
-	// Acid: thick and opaque, its own sickly colour more than the sky's
+	// Acid: milky with what it has eaten out of the ground, pale at the shore and deep green out from it, sulphur crusted along its edge and
+	// afloat on it, gas coming up through it
 	if (u_waterKind.x > 1.5 && u_waterKind.x < 2.5)
 	{
-		vec3 scum = (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * 0.3) * vec3(0.7, 0.72, 0.32);
-		colour = mix(body + vec3(0.014, 0.02, 0.0), sky * vec3(0.75, 0.85, 0.4), fresnel * 0.5) + glint * 0.6 + torchGlint;
-		colour = mix(colour, scum, max(foam, caps * 0.6));
-		alpha = max(max(mix(0.97, 0.45, through), fresnel * 0.5), foam * 0.8) * smoothstep(0.0, 0.06, depth);
+		vec2 p = v_worldPos.xz;
+		vec2 bent = vec2(WaterNoise(p * 0.045 + vec2(t * 0.006, 3.1)), WaterNoise(p * 0.045 + vec2(7.7, -t * 0.005))) - vec2_splat(0.5);
+		vec2 q = p + bent * 16.0;
+		float swirl = WaterTorn(q * 0.1 + vec2(t * 0.008, 0.0));
+		float vein = 1.0 - abs(WaterTorn(q * 0.23 + bent * 3.0 + vec2_splat(5.0)) * 2.0 - 1.0);
+		float down = depth + (swirl - 0.5) * 0.9 * smoothstep(0.1, 0.9, depth);
+		vec3 milk = mix(vec3(0.34, 0.33, 0.08), vec3(0.17, 0.24, 0.07), smoothstep(0.08, 0.7, down));
+		milk = mix(milk, vec3(0.055, 0.14, 0.07), smoothstep(0.6, 2.2, down));
+		milk = mix(milk, vec3(0.018, 0.075, 0.055), smoothstep(1.8, 5.0, down));
+		milk = mix(milk, vec3(0.62, 0.66, 0.36), smoothstep(0.86, 1.0, vein) * 0.14 * WaterKeep(0.4, pixel));
+		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0) * 0.9 + onTop + torchHere * 0.6 + vec3(0.75, 0.8, 1.0) * flash * 0.6;
+		colour = mix(milk * lit, sky * vec3(0.85, 0.9, 0.65), fresnel * 0.55) + glint * 0.5 + torchGlint * 0.7;
+		// Gas coming up through it in patches: froth, and bubbles that swell and break
+		float fizz = smoothstep(0.56, 0.74, WaterNoise(p * 0.13 + vec2(t * 0.02, 11.0)) * 0.7 + WaterNoise(p * 0.5 + vec2_splat(2.0)) * 0.3) * smoothstep(0.05, 0.3, depth);
+		float keepFizz = WaterKeep(3.0, pixel);
+		if (fizz * keepFizz > 0.01)
+		{
+			for (int size_ = 0; size_ < 2; ++size_)
+			{
+				float scale = size_ == 0 ? 1.6 : 4.5;
+				vec2 b = p * scale + vec2_splat(float(size_) * 13.7);
+				vec2 cell = floor(b);
+				float own = WaterHash(cell + vec2_splat(3.1));
+				float life = fract(t * (0.35 + 0.5 * WaterHash(cell + vec2_splat(6.4))) + own);
+				vec2 at = cell + vec2(0.3, 0.3) + 0.4 * vec2(WaterHash(cell + vec2_splat(5.3)), WaterHash(cell + vec2_splat(1.7)));
+				float swell = (0.1 + 0.18 * own) * smoothstep(0.0, 0.7, life);
+				float from = length(b - at);
+				float there = step(own, fizz * 0.8);
+				// Domed until it breaks, then a ring going out
+				float dome = (1.0 - smoothstep(swell * 0.85, swell, from)) * step(life, 0.75);
+				float rim = dome * smoothstep(swell * 0.6, swell * 0.95, from);
+				float shine = 1.0 - smoothstep(0.0, swell * 0.35, length(b - at - vec2(-0.3, 0.3) * swell));
+				float out_ = 0.12 + 1.2 * max(life - 0.75, 0.0);
+				float ring_ = (1.0 - smoothstep(0.0, 0.06, abs(from - out_))) * step(0.75, life) * (1.0 - smoothstep(0.78, 1.0, life));
+				colour += (vec3(0.5, 0.52, 0.32) * lit * (rim * 0.55 + ring_ * 0.3) + sky * shine * step(life, 0.75) * 0.5) * there * keepFizz;
+			}
+			float froth = smoothstep(0.55, 0.8, WaterTorn(p * 3.1 + vec2(t * 0.15, 0.0))) * smoothstep(0.35, 0.9, fizz);
+			colour = mix(colour, vec3(0.72, 0.73, 0.5) * lit, froth * 0.5 * keepFizz);
+		}
+		// The crust: in plates grown out from the shore and rafts broken off it
+		float ragged = WaterTorn(p * 0.55 + vec2_splat(8.0));
+		float shoreCrust = 1.0 - smoothstep(0.24, 0.44, depth + (ragged - 0.5) * 0.55);
+		vec2 raftAt = q + vec2(t * 0.03, t * 0.02);
+		float rafts = smoothstep(0.64, 0.68, WaterNoise(raftAt * 0.07 + vec2_splat(21.0)) * 0.72 + ragged * 0.28) * smoothstep(0.2, 0.6, depth);
+		vec2 plateAt = mix(p, raftAt, step(shoreCrust, 0.5)) * 1.15 + (vec2(WaterNoise(p * 1.9), WaterNoise(p * 1.9 + vec2_splat(4.0))) - vec2_splat(0.5)) * 0.5;
+		float seam = WaterPlates(plateAt);
+		float crust = max(shoreCrust, rafts) * mix(0.85, smoothstep(0.03, 0.09, seam + (ragged - 0.5) * 0.04), WaterKeep(1.2, pixel));
+		if (crust > 0.01)
+		{
+			float tone = WaterTorn(p * 0.8 + vec2_splat(14.0));
+			vec3 sulphur = mix(vec3(0.42, 0.31, 0.045), vec3(0.44, 0.4, 0.22), smoothstep(0.4, 0.7, tone));
+			sulphur = mix(sulphur, vec3(0.24, 0.11, 0.03), smoothstep(0.62, 0.8, WaterTorn(p * 0.4 + vec2_splat(3.0))) * 0.7);
+			// Thicker in its middle than at its broken edge
+			sulphur *= 0.72 + 0.4 * smoothstep(0.03, 0.4, seam) + 0.25 * (mix(0.5, WaterNoise(p * 9.0), WaterKeep(9.0, pixel)) - 0.5);
+			colour = mix(colour, sulphur * lit, crust);
+		}
+		alpha = smoothstep(0.0, 0.07, depth + edgeShift * 0.4);
 	}
 	// Lava: a crust of cooled rock in plates, drifting slowly as it is carried
 	else if (u_waterKind.x > 0.5 && u_waterKind.x < 1.5)
@@ -677,7 +731,9 @@ void main()
 	}
 
 	// From under it
-	bool crestOver = u_waterKind.x < 0.5 && !flowing && v_flow.x < 0.01 && v_worldPos.y > u_waterEye.y + 0.02 && v_worldPos.y < u_waterEye.y + 3.0;
+	// A crest over the eye too, but only its underside: the near face of a swell is seen from outside
+	bool crestOver = u_waterKind.x < 0.5 && !flowing && v_flow.x < 0.01 && v_worldPos.y > u_waterEye.y + 0.02 && v_worldPos.y < u_waterEye.y + 3.0 &&
+	                 dot(vec3(-v_wave.x, 1.0, -v_wave.y), V) < 0.0;
 	if ((u_waterKind.y > 0.5 && u_waterKind.x < 2.5) || crestOver)
 	{
 		float waver = 0.85 + 0.3 * WaterNoise(v_worldPos.xz * 0.8 + slope * 3.0 + vec2(t * 0.4, -t * 0.3));

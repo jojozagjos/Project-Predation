@@ -146,8 +146,14 @@ void main()
 
 	// The sun, as a glow
 	float toSun = max(dot(ray, normalize(u_skySun.xyz)), 0.0);
-	float halo = pow(toSun, max(u_skySun.w, 1.0));
-	float core = pow(toSun, max(u_skySun.w, 1.0) * 24.0);
+	float offSun = acos(clamp(toSun, -1.0, 1.0));
+	float sunPixel = max(length(fwidth(ray)), 0.00005);
+	// Its disc, too bright to look at, and the air round it lit by it, strongest close in
+	float sunWide = clamp(u_skyRings.z, 0.0065, 0.03);
+	float sunFace = 1.0 - smoothstep(sunWide - sunPixel, sunWide + sunPixel, offSun);
+	float offEdge = max(offSun - sunWide, 0.0);
+	float aureole = exp(-offEdge / (sunWide * 1.6)) * 1.3 + exp(-offEdge / 0.045) * 0.34 + exp(-offEdge / 0.16) * 0.11 + exp(-offEdge / 0.55) * 0.035;
+	vec3 sunWhite = mix(u_skySunColor.rgb, vec3(1.0, 0.97, 0.9), 0.55);
 	// In space there is no horizon and no air to light
 	float inSpace = step(0.001, u_skySpace.x) * (1.0 - smoothstep(0.0, 0.25, u_skyAir.w));
 	// Through air at night the sky is still a sky
@@ -156,7 +162,8 @@ void main()
 	// Through a storm's haze, a pale smudge
 	float haze = clamp(u_skyZenith.w, 0.0, 1.0);
 	float spread = pow(toSun, max(u_skySun.w, 1.0) * 0.08);
-	color += u_skySunColor.rgb * u_skySunColor.w * mix(halo * 0.35 + core, spread * 0.12, haze) * clamp(up * 4.0 + 0.4, 0.0, 1.0) * (1.0 - inSpace);
+	vec3 sunLight = mix(sunWhite * sunFace * 24.0 + mix(u_skySunColor.rgb, sunWhite, exp(-offEdge / 0.05)) * aureole, u_skySunColor.rgb * spread * 0.12, haze);
+	color += sunLight * u_skySunColor.w * clamp(up * 4.0 + 0.4, 0.0, 1.0) * step(0.001, u_skySun.w) * (1.0 - inSpace);
 	// Sunset and sunrise, through air
 	{
 		vec3 sunWay = normalize(u_skySun.xyz);
@@ -183,23 +190,13 @@ void main()
 		vec3 rim = u_skySunColor.rgb * vec3(1.0, 0.78, 0.6);
 		vec3 face = mix(rim, hot, 0.35 + 0.65 * mu) * (0.45 + 0.55 * mu);
 		float outside = max(angle - discR, 0.0);
-		// A broad soft bloom round it, as an eye sees a light far too bright to look at
-		float glare = exp(-outside / (discR * 1.2 + pixelAngle * 2.0)) * 0.7 + exp(-outside / (discR * 7.0 + 0.01)) * 0.16 +
-					  exp(-outside / 0.07) * 0.22 + exp(-angle / 0.4) * 0.05;
-		vec3 across = abs(sunDir.y) < 0.95 ? normalize(cross(sunDir, vec3(0.0, 1.0, 0.0))) : vec3(1.0, 0.0, 0.0);
-		vec3 over = cross(across, sunDir);
-		vec2 p = vec2(dot(ray, across), dot(ray, over));
-		vec2 q = vec2(p.x + p.y, p.x - p.y) * 0.7071;
-		// Fine rays in it
-		vec2 spoke = p / max(length(p), 1.0e-6);
-		float beams = smoothstep(0.3, 0.75, SkyFbm(vec3(spoke * 26.0, 5.0))) * (0.55 + 0.9 * SkyNoise(vec3(spoke * 7.0, 2.0)));
-		glare += (exp(-outside / (discR * 1.8 + 0.01)) * 0.3 + exp(-outside / 0.09) * 0.035) * beams * step(0.0, dot(ray, sunDir));
-		float thin = 1.0 / max(pixelAngle * 1.5, 0.0003);
-		float spikes = (exp(-abs(q.y) * thin) * exp(-abs(q.x) * 18.0) + exp(-abs(q.x) * thin) * exp(-abs(q.y) * 18.0)) *
-					   step(0.0, dot(ray, sunDir));
+		// The light of it spilled round it, as an eye sees a light far too bright to look at
+		float glare = exp(-outside / (discR * 0.8 + pixelAngle * 2.0)) * 0.9 + exp(-outside / (discR * 3.5 + 0.004)) * 0.3 +
+					  exp(-outside / 0.05) * 0.14 + exp(-angle / 0.22) * 0.05;
+		glare *= step(0.0, dot(ray, sunDir));
 		// A star is far too bright to look at
 		vec3 discColour = mix(face, vec3(1.0, 0.99, 0.97) * (0.5 + 0.5 * mu), 0.35); // White at its heart, its colour clear
-		color += (discColour * disc * 80.0 + mix(hot, u_skySunColor.rgb, 0.4) * (glare + spikes * 0.05)) * u_skySunColor.w * inSpace;
+		color += (discColour * disc * 80.0 + mix(u_skySunColor.rgb, hot, exp(-outside / (discR * 3.0))) * glare) * u_skySunColor.w * inSpace;
 	}
 
 	// A second sun, where the system has a companion star (u_skySun2)

@@ -27,6 +27,7 @@ set(PRED_GAME_SOURCES
     PredationGameSurvey.cpp
     PredationGameRack.cpp
     PredationGameWindows.cpp
+    PredationGameAcid.cpp
     PredationGameIce.cpp
     PredationGameGeysers.cpp
     PredationGameGas.cpp

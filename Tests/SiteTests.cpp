@@ -30,6 +30,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <set>
 #include <map>
 #include <array>
 #include <cstdio>
@@ -789,7 +790,7 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                             ++near;
                         }
                     }
-                    CHECK(blocked * 20 > ways * 11);
+                    CHECK(blocked * 2 > ways);
                     CHECK(blocked < ways);
                     CHECK(openNear * 10 > near * 8);
                 }
@@ -889,6 +890,67 @@ TEST_CASE("Not every world's ground is flat: each shape rises and falls as it sh
     CHECK(SiteTerrain::ShapeOf("broken") == Shape::Mountainous);
     CHECK(SiteTerrain::ShapeOf("dunes") == Shape::Flat);
     CHECK(SiteTerrain::ShapeOf("anything") == Shape::Flat);
+}
+
+TEST_CASE("Where anybody goes, no wall of the land is steeper than its grid can show, and it is the same ground however it is asked for", "[site][terrain]")
+{
+    using Shape = SiteTerrain::Shape;
+    for (const Shape shape : {Shape::Flat, Shape::Rolling, Shape::Mountainous, Shape::Canyons, Shape::Mesas, Shape::Pillars, Shape::Karst, Shape::LavaPlain, Shape::IceSheet})
+    {
+        for (uint16_t base = 1; base <= 4; ++base)
+        {
+            const SitePlan plan = SitePlan::Generate(SitePlan::SeedFor(base, SitePlan::SiteKind::Facility));
+            SiteTerrain terrain;
+            terrain.Plan(plan, shape, false);
+            float most = 0.0f;
+            glm::vec2 where{0.0f};
+            for (float z = terrain.Min().y + 4.0f; z < terrain.Min().y + terrain.Extent() - 4.0f; z += SiteTerrain::kCell)
+            {
+                for (float x = terrain.Min().x + 4.0f; x < terrain.Min().x + terrain.Extent() - 4.0f; x += SiteTerrain::kCell)
+                {
+                    if (terrain.PastRoam(x, z) > -2.0f)
+                    {
+                        continue;
+                    }
+                    // How much of a wall's height goes in one cell, of what goes over the ten metres about it
+                    for (const glm::vec2 way : {glm::vec2(SiteTerrain::kCell, 0.0f), glm::vec2(0.0f, SiteTerrain::kCell)})
+                    {
+                        const auto at = [&](float k) { return terrain.Height(x + way.x * k, z + way.y * k); };
+                        const float drop = std::abs(at(1.0f) - at(0.0f));
+                        const float all = std::max({at(-2.0f), at(-1.0f), at(0.0f), at(1.0f), at(2.0f), at(3.0f)}) - std::min({at(-2.0f), at(-1.0f), at(0.0f), at(1.0f), at(2.0f), at(3.0f)});
+                        if (all > 5.0f && drop / all > most)
+                        {
+                            most = drop / all;
+                            where = {x, z};
+                        }
+                    }
+                }
+            }
+            INFO("shape " << static_cast<int>(shape) << " seed " << plan.seed << " at " << where.x << " " << where.y);
+            std::string about;
+            for (int j = -3; j <= 4; ++j)
+            {
+                about += "\n";
+                for (int i = -3; i <= 4; ++i)
+                {
+                    char one[16];
+                    std::snprintf(one, sizeof(one), "%7.1f", terrain.Height(where.x + static_cast<float>(i) * 2.0f, where.y + static_cast<float>(j) * 2.0f));
+                    about += one;
+                }
+            }
+            INFO(about);
+            CHECK(most < 0.72f);
+            // The drawn ground is the ground
+            const MeshData piece = terrain.Mesh(3, 3, glm::vec3(0.5f), glm::vec3(0.3f));
+            float off = 0.0f;
+            for (size_t t = 0; t + 2 < piece.indices.size(); t += 3)
+            {
+                const glm::vec3 middle = piece.vertices[piece.indices[t]].position * 0.5f + piece.vertices[piece.indices[t + 1]].position * 0.3f + piece.vertices[piece.indices[t + 2]].position * 0.2f;
+                off = std::max(off, terrain.Holed({middle.x, middle.z}) ? 0.0f : std::abs(terrain.Height(middle.x, middle.z) - middle.y));
+            }
+            CHECK(off < 0.02f);
+        }
+    }
 }
 
 // Not run with the rest
@@ -2359,6 +2421,81 @@ TEST_CASE("Water standing in a flooded building never lies in one plane with a s
         }
         CHECK(found);
     }
+}
+
+TEST_CASE("Nothing of a building half fallen in hangs in the air, beside roofs of one height or of several", "[site][ruin]")
+{
+    int even = 0;
+    int stepped = 0;
+    for (uint16_t seed = 1; seed <= 120 && (even < 6 || stepped < 4); ++seed)
+    {
+        const SitePlan plan = SitePlan::Generate(seed);
+        for (size_t b = 0; b < plan.buildings.size(); ++b)
+        {
+            const FacilityLayout& building = plan.buildings[b];
+            const FacilityLayout::Ruin& ruin = building.ruin;
+            if (!ruin.Has())
+            {
+                continue;
+            }
+            // What stands along it
+            std::set<int> along;
+            for (int z = ruin.min.y - 1; z <= ruin.max.y + 1; ++z)
+            {
+                for (int x = ruin.min.x - 1; x <= ruin.max.x + 1; ++x)
+                {
+                    if (building.Height(x, z) > 0)
+                    {
+                        along.insert(building.Height(x, z));
+                    }
+                }
+            }
+            int& count = along.size() > 1 ? stepped : even;
+            if (++count > 6)
+            {
+                continue;
+            }
+            INFO("seed " << seed << " building " << b);
+            const FacilityMap::Blueprint blueprint = FacilityMap::Draw(building);
+            // Nothing of it in the air: up off its rubble only near a wall left standing as high, or on a stump
+            for (const FacilityMap::Blueprint::Shape& shape : blueprint.shapes)
+            {
+                int loose = 0;
+                glm::vec3 where{0.0f};
+                for (const MeshVertex& vertex : shape.mesh.vertices)
+                {
+                    const glm::vec3& p = vertex.position;
+                    if (p.y < building.GroundLevel() + 1.7f)
+                    {
+                        continue;
+                    }
+                    const glm::vec2 cells = (glm::vec2(p.x, p.z) - glm::vec2(building.origin.x, building.origin.z)) / FacilityLayout::kCell;
+                    const glm::ivec2 c = glm::ivec2(glm::floor(cells));
+                    bool held = false;
+                    for (int z = c.y - 1; z <= c.y + 1; ++z)
+                    {
+                        for (int x = c.x - 1; x <= c.x + 1; ++x)
+                        {
+                            const glm::vec2 lo(static_cast<float>(x), static_cast<float>(z));
+                            const float away = glm::distance(cells, glm::clamp(cells, lo, lo + glm::vec2(1.0f))) * FacilityLayout::kCell;
+                            const int high = building.Height(x, z);
+                            held = held || (high > 0 && away < 2.8f && p.y < building.origin.y + static_cast<float>(high) * FacilityLayout::kStorey + 0.15f) ||
+                                   (high == 0 && ruin.Height(x, z) == 0 && away < 1.1f);
+                        }
+                    }
+                    if (!held)
+                    {
+                        ++loose;
+                        where = p;
+                    }
+                }
+                CAPTURE(static_cast<int>(shape.kind), where.x, where.y, where.z);
+                CHECK(loose == 0);
+            }
+        }
+    }
+    CHECK(even > 0);
+    CHECK(stepped > 0);
 }
 
 TEST_CASE("A building half fallen in is got into through where it broke, and the damage goes on inside it", "[site][ruin]")

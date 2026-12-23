@@ -189,6 +189,7 @@ bool PredationGame::OnInit(Application& app)
     // Its textures before it is built
     m_body.SetTextureLibrary(app.GetTextures());
     m_body.Build(m_scene, app.GetMeshes(), m_player.Config());
+    m_body.SetWater(&m_swimWater);
 
     app.ShowLoading("Loading sounds", 0.7f);
     // Every sound the game makes, from a file on disk
@@ -964,6 +965,7 @@ void PredationGame::ChangeFacility(uint16_t seed, bool slowly)
     m_facility.SetLook(SiteLookHere());
     m_climateAmount = m_facility.GetLook().weatherAmount;
     m_lastWadable = glm::vec3(0.0f);
+    ClearBurns();
     m_weatherHeld = false;
     m_weatherSet = false;
     // An outpost's buildings first
@@ -2246,41 +2248,6 @@ void PredationGame::OnFixedUpdate(double fixedDt)
             }
         }
     }
-    if (IsAuthority() && m_facility.Built() && (liquid == Liquid::Acid || liquid == Liquid::Lava))
-    {
-        std::vector<std::pair<uint8_t, glm::vec3>> here;
-        if (m_player.State().alive)
-        {
-            here.emplace_back(LocalPlayerId(), m_player.State().position);
-        }
-        if (m_sessionMode == SessionMode::Host)
-        {
-            for (const RemotePlayerView& remote : m_host.Remotes())
-            {
-                if (remote.id != LocalPlayerId() && remote.alive)
-                {
-                    here.emplace_back(remote.id, remote.position);
-                }
-            }
-        }
-        for (const auto& [id, at] : here)
-        {
-            if (!m_facility.Contains(at))
-            {
-                continue;
-            }
-            // Over the feet
-            const float depth = std::min(m_facility.Terrain().WaterDepth(at.x, at.z), m_facility.Terrain().WaterSurface(at.x, at.z) - at.y);
-            const bool burning = depth > (liquid == Liquid::Acid ? 0.05f : 0.02f);
-            float& burn = m_liquidBurns[id];
-            burn += burning ? dt * (liquid == Liquid::Acid ? 8.0f : 35.0f + 150.0f * std::min(depth, 1.0f)) : 0.0f;
-            if (burn >= 4.0f)
-            {
-                ApplyPlayerDamage(id, burn, kNoKiller, glm::vec3(0.0f, -1.0f, 0.0f), liquid == Liquid::Lava ? "lava" : "acid");
-                burn = 0.0f;
-            }
-        }
-    }
     // The suit against the world, for everybody (PredationGameSuit.cpp)
     UpdateSuits(dt);
     UpdateDrone(input, dt);
@@ -2965,7 +2932,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const Environment& heavens = m_scene.GetEnvironment();
             const float daylight = glm::smoothstep(-0.05f, 0.15f, -heavens.sunDirection.y);
             const float storm = Weather::KindOf(look.weather) != Weather::Kind::None ? std::clamp(m_climateAmount, 0.0f, 1.0f) : 0.0f;
-            m_facility.UpdateWildlife(m_scene, m_app->GetMeshes(), m_campaign.clock, WorldSeconds(deltaSeconds), m_renderEye, daylight, storm, m_shotsHeard);
+            DisturbWildlife(WorldSeconds(deltaSeconds), daylight, storm);
             const std::vector<glm::vec3>& flocks = m_facility.Animals().FlockCentres();
             if (m_wildlifeFollow >= 0 && m_cameraMode == CameraMode::Fly && static_cast<size_t>(m_wildlifeFollow) < flocks.size())
             {
@@ -4920,6 +4887,14 @@ void PredationGame::OnRender()
             waterLook.skyBrightness = cv_skyBrightness.Get();
             waterLook.linear = app.GetPostProcess().Active();
             waterLook.storm = storm;
+            {
+                // The low cloud over the far sea is what it meets, and is lost into (fs_post_final's deck)
+                const Environment& seen = m_scene.GetEnvironment();
+                const float cover = app.GetPostProcess().Active() && m_facility.Built() && cv_clouds.Get() ? seen.deckCover : 0.0f;
+                waterLook.overcast = (seen.ambientSky * glm::mix(1.6f, 0.7f, seen.cloudDark) + seen.fogColor * 0.25f) * 0.6f +
+                                     seen.sunColor * seen.sunIntensity * (0.2f + 0.25f * std::max(-seen.sunDirection.y, 0.0f));
+                waterLook.overcastShare = cover * glm::smoothstep(0.45f, 0.85f, cover);
+            }
             waterLook.pixel = {1.0f / static_cast<float>(std::max(app.GetRenderer().Width(), 1)), 1.0f / static_cast<float>(std::max(app.GetRenderer().Height(), 1))};
             // The water in the ice's holes under what stands out over it
             if (const Mesh* holes = m_facility.IceHoles().IsValid() ? app.GetMeshes().Get(m_facility.IceHoles()) : nullptr)
@@ -4996,6 +4971,7 @@ void PredationGame::OnRender()
         Vents::Plumes(m_facility.GetVents(), m_facility.GetLook().biome, std::fmod(m_campaign.clock, 86400.0),
                       glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y),
                       m_scene.GetEnvironment(), viewPosition, m_airSprites);
+        AcidFumes(m_airSprites, viewPosition);
         if (m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water)
         {
             for (const Fall& fall : m_facility.Terrain().Falls())

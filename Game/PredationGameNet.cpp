@@ -183,8 +183,7 @@ void PredationGame::ServeClientRequests()
         tracer.hit = event.flag;
         tracer.surface = event.flag2;
         tracer.normal = SurfaceNormalAt(m_app->GetPhysics(), tracer.origin, tracer.to, &tracer.body);
-        AnchorTracer(tracer);
-        m_tracers.push_back(tracer);
+        AddTracer(tracer);
         PlayImpact(tracer);
         if (pellet)
         {
@@ -630,8 +629,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
                 FlamePuff(event.player, *theirs, tracer.from, tracer.origin, tracer.to, tracer.surface, tracer.normal, tracer.body);
                 break;
             }
-            AnchorTracer(tracer);
-            m_tracers.push_back(tracer);
+            AddTracer(tracer);
             PlayImpact(tracer);
             // A shot's other pellets make no sound of their own
             if (event.amount < 0.5f)
@@ -1449,6 +1447,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             fresh->id = remote.id;
             fresh->body.SetTextureLibrary(m_app->GetTextures());
             fresh->body.Build(m_scene, m_app->GetMeshes(), config);
+            fresh->body.SetWater(&m_swimWater);
             // Other people have heads
             fresh->body.Tuning().hideHead = false;
             fresh->view.eyeHeight = config.EyeHeightForStance(remote.stance);

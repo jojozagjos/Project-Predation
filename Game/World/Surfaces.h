@@ -15,6 +15,8 @@ namespace Surfaces
 {
 // The foliage atlas (Foliage::Atlas), made and uploaded the first time it is wanted
 TextureHandle FoliageAtlas();
+// A cut-out picture of Assets/Textures (Tools/CreatureSkins/cards.js)
+TextureHandle Card(const std::string& name);
 // Every page, label and screen the props carry (Assets/Models/Source/Props/prints)
 TextureHandle Prints();
 // A building's own sheet of them (SitePrints), and given back when it is taken away

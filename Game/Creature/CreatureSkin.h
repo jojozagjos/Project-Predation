@@ -65,6 +65,8 @@ struct CreatureSkin
     float glintRadius = 0.004f;
     // How far open the jaw was sculpted, in radians
     float restGape = 0.07f;
+    // The least its mouth can shut before a tooth would be in the other jaw, in radians
+    float leastGape = 0.0f;
 
     int pelvis = -1;
     int chest = -1;

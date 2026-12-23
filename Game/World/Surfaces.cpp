@@ -82,6 +82,24 @@ TextureHandle FoliageAtlas()
     return made.IsValid() ? made : g_textures->UploadCutout(Foliage::Atlas(), "foliage_atlas");
 }
 
+TextureHandle Card(const std::string& name)
+{
+    if (g_textures == nullptr)
+    {
+        return TextureHandle{};
+    }
+    if (const TextureHandle made = g_textures->Find("card/" + name); made.IsValid())
+    {
+        return made;
+    }
+    ImageData image;
+    if (!LoadImageFile((Paths::AssetsRoot() / "Textures" / (name + ".png")).string(), image))
+    {
+        return TextureHandle{};
+    }
+    return g_textures->UploadCutout(image, "card/" + name);
+}
+
 TextureHandle Prints()
 {
     if (g_textures == nullptr)

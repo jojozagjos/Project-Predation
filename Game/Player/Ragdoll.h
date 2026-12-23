@@ -9,6 +9,7 @@
 namespace pred
 {
 class PhysicsWorld;
+struct WaterQuery;
 
 // A body that has stopped being animated
 class Ragdoll
@@ -34,6 +35,8 @@ public:
     float Age() const { return m_age; }
 
     void Step(PhysicsWorld& physics, float dt);
+    // The water it floats in, where there is any
+    void SetWater(const WaterQuery* water) { m_water = water; }
     // Writes the joint positions back into a pose
     void ApplyTo(const Skeleton& skeleton, Pose& pose);
 
@@ -70,6 +73,7 @@ private:
     std::vector<glm::vec3> m_groundSampledAt;
     std::vector<glm::vec3> m_boneFront;
     std::vector<Constraint> m_constraints;
+    const WaterQuery* m_water = nullptr;
     float m_age = 0.0f;
     float m_stillFor = 0.0f;
     bool m_active = false;
