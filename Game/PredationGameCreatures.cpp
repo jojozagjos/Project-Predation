@@ -3784,7 +3784,7 @@ void PredationGame::RegisterCreatureCommands()
         },
         "creature_do <behaviour> [n] [seconds]");
     console.RegisterCommand(
-        "giant_do", "Make the giant here do something now, at you: giant_do <roam|notice|approach|hunt|strike|linger|surface>",
+        "giant_do", "Make the giant here do something now, at you or another player: giant_do <roam|notice|approach|hunt|strike|linger|surface> [player]",
         [this](const std::vector<std::string>& args)
         {
             if (!m_giant || args.size() < 2)
@@ -3792,9 +3792,12 @@ void PredationGame::RegisterCreatureCommands()
                 m_app->GetConsole().PrintError("Usage: giant_do <roam|notice|approach|hunt|strike|linger> (and a giant: spawn_creature giant|leviathan)");
                 return;
             }
+            const uint8_t player = args.size() >= 3 ? static_cast<uint8_t>(std::atoi(args[2].c_str())) : LocalPlayerId();
+            glm::vec3 where = m_player.State().position;
+            PlayerPositionIfKnown(player, where);
             if (args[1] == "surface")
             {
-                m_giant->Force(Giant::Mode::Roam, LocalPlayerId(), m_player.State().position, m_creatureClock);
+                m_giant->Force(Giant::Mode::Roam, player, where, m_creatureClock);
                 m_giant->Surface(m_creatureClock);
                 return;
             }
@@ -3802,14 +3805,14 @@ void PredationGame::RegisterCreatureCommands()
             {
                 if (args[1] == Giant::ModeName(static_cast<Giant::Mode>(m)))
                 {
-                    m_giant->Force(static_cast<Giant::Mode>(m), LocalPlayerId(), m_player.State().position, m_creatureClock);
+                    m_giant->Force(static_cast<Giant::Mode>(m), player, where, m_creatureClock);
                     m_app->GetConsole().Print(std::string("The giant made to ") + args[1] + " (giant_mind shows what it is doing).");
                     return;
                 }
             }
             m_app->GetConsole().PrintError("No such mode: " + args[1]);
         },
-        "giant_do <roam|notice|approach|hunt|strike|linger|surface>");
+        "giant_do <roam|notice|approach|hunt|strike|linger|surface> [player]");
     console.SetCompleter("creature_do", [](size_t argument)
                          {
                              return argument == 1 ? std::vector<std::string>{"hunt", "attack", "stalk", "ambush", "flank", "lure", "retreat", "search", "observe", "avoid",

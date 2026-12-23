@@ -1172,7 +1172,12 @@ void PredationGame::UpdateShuttleScreens(float dt)
         counted += remote.alive && (Seated(remote.id) || (which == 1 && here.Aboard(PlayerPosition(remote.id)))) ? 1 : 0;
     }
     row(which == 0 ? "CREW SEATED" : "CREW ABOARD", std::to_string(counted) + " OF " + std::to_string(everybody), counted == everybody ? good : amber);
-    if (which == 1)
+    const std::string flight = m_cine.Active() ? m_cine.Playing().name : std::string();
+    if (flight == "ship_launch" || flight == "surface_insertion" || flight == "surface_extraction" || flight == "ship_docking")
+    {
+        row("FLIGHT", flight == "surface_extraction" ? "CLIMBING" : flight == "ship_docking" ? "DOCKING" : which == 0 && m_cine.Time() < 12.0f ? "LAUNCHING" : "DESCENDING", good);
+    }
+    else if (which == 1)
     {
         row("DEPARTURE", m_mission.Launching() ? "T-" + std::to_string(static_cast<int>(std::ceil(m_mission.launchIn))) + " S"
                          : !ShuttleShut(1)      ? "RAMP OPEN"

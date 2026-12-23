@@ -128,6 +128,7 @@ private:
     Debug m_debug;
     bool m_attached = false;
     bool m_letGo = false; // by what held it, and not down yet
+    float m_letGoFor = 0.0f;
     // Just out of the water
     bool m_standFromWater = false;
     // Just taken hold of a ladder at its top by walking forward onto it

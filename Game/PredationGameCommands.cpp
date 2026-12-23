@@ -122,6 +122,23 @@ void PredationGame::RegisterCommands()
                                 }
                             });
     // For looking at what the player's own torch and body do somewhere
+    console.RegisterCommand("bring", "Hosting, put another player in front of you: bring <player> [metres]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (m_sessionMode != SessionMode::Host || args.size() < 2)
+                                {
+                                    m_app->GetConsole().PrintError("Only a host brings anybody: bring <player> [metres]");
+                                    return;
+                                }
+                                const float ahead = args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 2.0f;
+                                const glm::vec3 way = m_player.View().Forward();
+                                WorldEventMessage event;
+                                event.kind = WorldEventKind::PlayerRespawned;
+                                event.player = static_cast<uint8_t>(std::atoi(args[1].c_str()));
+                                event.position = m_player.State().position + glm::vec3(way.x, 0.0f, way.z) * ahead + glm::vec3(0.0f, 0.1f, 0.0f);
+                                m_host.RespawnPlayer(event.player, event.position);
+                                m_host.Broadcast(event);
+                            });
     console.RegisterCommand("yard", "Stand in front of a model in the test map's yard: yard <part of its name> [n]",
                             [this](const std::vector<std::string>& args)
                             {

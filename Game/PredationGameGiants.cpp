@@ -526,6 +526,10 @@ void PredationGame::UpdateGiant(float dt)
                 // Taken up: held where it holds them until it is done with them
                 m_giantHeld = blow.player;
                 m_giantStruggle = 0.0f;
+                if (m_sessionMode == SessionMode::Host)
+                {
+                    m_host.TakeJumpPresses(static_cast<uint8_t>(m_giantHeld)); // jumps from before it had them do not count
+                }
                 ShareSound("Creature/grab", blow.at, 0.8f);
             }
             // Let go only when it lets go (Giant::Blow::release)

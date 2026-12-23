@@ -792,9 +792,11 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         }
         m_state.fallPeakSpeed = 0.0f;
     }
+    // Still taken as on the ground for a moment where it was let go of
+    m_letGoFor += dt;
     if (m_state.grounded)
     {
-        m_letGo = false;
+        m_letGo = m_letGo && m_letGoFor < 0.15f;
         m_state.fallPeakSpeed = 0.0f;
         m_state.timeSinceGrounded = 0.0f;
     }
@@ -1232,6 +1234,7 @@ void PlayerController::Detach(const glm::vec3& footPosition)
 {
     m_attached = false;
     m_letGo = true;
+    m_letGoFor = 0.0f;
     Teleport(footPosition);
 }
 

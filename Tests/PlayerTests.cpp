@@ -399,6 +399,35 @@ TEST_CASE("Falling far enough causes damage, and a short drop does not", "[playe
     }
 }
 
+TEST_CASE("Let go of from high up by what held them, somebody is hurt but lives, jumping as they are let go or not", "[player][grab]")
+{
+    for (const bool jumping : {false, true})
+    {
+        PlayerHarness harness;
+        harness.Spawn({0.0f, 0.05f, 0.0f});
+        harness.Simulate(PlayerInput{}, 60);
+        REQUIRE(harness.State().grounded);
+        for (int i = 0; i < 90; ++i)
+        {
+            harness.player.Attach({0.0f, static_cast<float>(i) * 0.35f, 0.0f}, 0.0f);
+            harness.Simulate(PlayerInput{}, 1);
+        }
+        harness.player.Detach({0.0f, 31.0f, 0.0f});
+        PlayerInput input;
+        for (int i = 0; i < 400; ++i)
+        {
+            input.jump = jumping && i % 12 < 6;
+            harness.Simulate(input, 1);
+        }
+        harness.Simulate(PlayerInput{}, 90);
+        INFO("jumping " << jumping << ", health " << harness.State().health);
+        CHECK(harness.State().grounded);
+        CHECK(harness.State().alive);
+        CHECK(harness.State().health >= 64.9f);
+        CHECK(harness.State().health < 100.0f);
+    }
+}
+
 TEST_CASE("Respawn restores health, position and stance", "[player]")
 {
     PlayerHarness harness;
